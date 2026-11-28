@@ -62,6 +62,54 @@ Newest first. One line: date, what changed, what to watch.
 - **2026-11-28** — `camera_devices` row 609 `SNIPER 318`: `do_not_use` → null, `mhelp_product_id` → `1832148` (James's go;
   he cleared DO NOT USE in mHelp). One row, no audit row, watchdog `ok`. Still held for `identity_mismatch` until the 2027
   tracker drops "- DO NOT USE" from its name. Record and rollback `tech-checks/docs/db-changes/20261128_sniper318_check_back_on.md`.
+- **2026-11-28** — **Board asks the saved board to rebuild** (James: "I need this to work"). Live `cos-operations-pages` v170
+  answers `features.durableFleetBoard: true`, so every app reads the **saved board** (`cos_fleet_board_private.runs`), not
+  `/api/field-map` (repo `main` says `false`: the deployed bundle differs). Runs start only when an app POSTs
+  `/api/fleet-saved-board/refresh`; none did after the 10:51 failures (mHelp down 9:50-11:51), so the board kept the 10:29 run
+  and mHelp's 9:50 read all afternoon. Now the COS Board's Refresh, and its own old-copy check, POST that refresh (FleetDashboard
+  `refreshInventory`). Check runs with: `select started_at,state,error_code from cos_fleet_board_private.runs order by 1 desc`.
+- **2026-11-28** — **Board re-reads mHelp** (James's go). A phone left open kept the 9:05 mHelp list all afternoon and the
+  board said "not read since 9:50, reconnect" while mHelp was fine. Now `CosBoardLanding` gets `refreshInventory` (Fleet's
+  `readMap(true)`): Refresh calls it, and the board calls it itself when its copy's `lastApiReadAt` is over 25 min old (at most
+  every 10 min). The red box says when mHelp was last read and only sends you to reconnect if it stays after Refresh.
+  Also: new test layer `tests/cos-look-source.mjs` + `cos-look-preservation.json` records the look's `App.tsx` imports and this
+  `FleetDashboard.tsx` prop, innermost in the four preservation chains; it fixes the unit `verify` failures #607/#615 added.
+  A next edit to `App.tsx` or `FleetDashboard.tsx` must add its own layer (or update this one's candidate blob).
+- **2026-11-28** — Operations: MPPT load output tracked (James's go, migration `cos_vrm_mppt_load_output`). `public.cos_vrm_mppt_save` (anchored edit) now also keeps `/Load/State`, `/Load/I`, `/Mode`, `/DeviceOffReason`; `cos-vrm-mppt-sync` **v2** reads them (read only at Victron; still no writes there). Source of truth `tech-checks/operations/db/20261125_cos_vrm_mppt_readings.sql` updated to match. Purpose: learn whether the DD3 load output feeds the cameras before any remote restart. Record and rollback: `tech-checks/docs/db-changes/20261128_cos_vrm_mppt_load_output.sql`.
+- **2026-11-28** — **COS look, Fleet screens** (James's go). New `tech-checks/operations/src/cosThemeFleet.css`, imported after
+  `cosThemeApp.css`: Map / Fleet health / Camera status tabs, gold Refresh, graphite cards and to-do cards. Left as they were on
+  purpose: status colours, source warnings, "In Shop" tag, the map and its pin controls, `.cos-fleet-unit-row`. The Fleet
+  tests pin `.cos-fleet-stat` with no gradient and `.cos-fleet-refresh` text `rgb(18,26,38)`; the file keeps both.
+- **2026-11-28** — **COS look, app screens** (James's go). New `tech-checks/operations/src/cosThemeApp.css`, imported last-but-one
+  in `App.tsx`: dark mode only, everything scoped under `#root#root .operations-shell`, built from the same `--cos-*` values.
+  Panels graphite, main panel buttons gold, tool links graphite with gold titles (Tech Check, More, InHand Routers). The
+  Victron workspace is excluded (it already has the look). Status colours, the red COS mark and red bottom bar unchanged.
+  Not yet: older Fleet health / Map / Camera status tabs, Team. Restyling a screen? Add to that file, not new colours.
+- **2026-11-28** — Operations: Helios battery health trend (James's go, applied ~17:50 UTC, migration
+  `cos_vrm_battery_health`). New `cos_vrm_private.battery_health_nights` (one row per Helios per completed night:
+  energy out after dark over the charge it took = capacity Wh; kept 400 days), `cos_vrm_private.battery_health_refresh()`
+  and `public.cos_vrm_battery_health_read()` (service_role only). New Operations **cron job `cos-vrm-battery-health`**
+  at `17 13 * * *` (free minute; jobs 1-3 unchanged). Backfilled 35 nights, 12 units, 2756-3178 Wh. Only reads
+  `power_history`; the Victron sync is unchanged. `cos-vrm-mppt-read` **v3** adds `health` to its answer (an extra:
+  if it cannot be read, readings still go out). Record and rollback: `tech-checks/docs/db-changes/20261128_cos_vrm_battery_health.sql`.
+- **2026-11-28** — **COS look** (James: "I want this theme on my entire program"). New `tech-checks/operations/src/cosTheme.ts`:
+  `COS_THEME_VARS` (champagne `--cos-lux`, graphite `--cos-card`, gold main button) is the one source of the look;
+  `COS_BOARD_THEME_CSS` is appended last in the board's shadow style (`boardApp.ts`). Only looks change. Status colours
+  (`--up/--warn/--down/--unk`) are never touched; champagne is chrome, never a status. Next: Tech Check, Team, More, Fleet,
+  each from these values. Restyling a screen? Use the `--cos-*` values, not new colours.
+- **2026-11-28** — Tech Check: **Watchful setup check** (James's spec of 11/27; **applied ~15:55 UTC**, James's go; screens publish when PR #603 merges). New
+  `app_private.ws_*` tables, `public.ws_*_v1` functions, private bucket `techcheck-watchful-setup` and its two
+  `storage.objects` policies, in `tech-checks/database-maintenance/watchful-setup-check-v1.sql` (built from
+  `tech-checks/watchful-setup/sql/`; rollback file beside it). No existing object, cron job or edge function changed;
+  no `camera_inventory_audit` row or action value; `camera_devices` is only read. Screens in `tech-checks/watchful-setup/`
+  loaded from `index.html`; the button shows only once `ws_home_v1` answers. Migrations `watchful_setup_check_v1` (the
+  file, SHA-256-checked) and `watchful_setup_unit_labels_v1`. Record: `tech-checks/docs/db-changes/20261128_watchful_setup_check.md`.
+- **2026-11-28** — Tech Check: routers matched to units (James's go). 17 hand A# links in `cos_mhelp_unit_link`, and
+  5 `camera_unit_routers.unit_key` renames to the unit's own spelling (ids 91, 116, 124, 126, 190) plus SOLARSPOTTER 310's
+  A#. Unplaced router rows 30 → 8. No audit row. Record `tech-checks/docs/db-changes/20261127_router_units_matched.md`.
+- **2026-11-27** — Tech Check: `app_private.cos_router_swaps_compute()` now lists an unlinked router that is online
+  in an InHand pull from the last 2 hours (`observed_at`), not by `last_seen` (InHand's last *connect* time). Spotter
+  265's swap is listed again; not applied. Record in `tech-checks/docs/db-changes/20261127_router_swap_seen_fix.md`.
 - **2026-11-28** — Board: **Not monitored** state (`src/cosBoard/boardApp.ts`, James's go). A field unit from mHelp with
   no camera feed reads `nm` (not Unknown) when it is a Wall-E (the stand a Recon goes on) or one of the witness Spotters
   052 / 088 (A# 1713914 / 2036036, `WITNESS_PIDS`). It counts in the field, sits on the map at its mHelp site, is left out

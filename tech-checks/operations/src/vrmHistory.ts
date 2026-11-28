@@ -264,7 +264,11 @@ export function tonightSteps(t: Tonight): string[] {
  * from the last 48 h. 29.5 Wh per 1% (measured on the Field units). Counts to empty: when the cameras go dark.
  * fromNow starts at the battery now (less any amount the system number ran ahead); full starts at 100%.
  * Cloudy days still give some charge, so real runs are longer: this is the floor. Null without enough data. */
-export type WithoutSun = {fromNow: number; full: number; watts: number; soc: number};
+/** The battery in every Helios: GAGO DD3 solar box, 22.2 V / 126 Ah ternary lithium = 2772 Wh (maker's spec).
+ * The maker rates runtime at 80% depth of discharge. Measured on the fleet: ~29.5 Wh per 1%, within 6% of spec. */
+export const DD3_BATTERY_WH = 2772;
+export const DD3_SAFE_DOD = 0.8;
+export type WithoutSun = {fromNow: number; full: number; safe: number; watts: number; soc: number; usedWh: number};
 export function withoutSun(points: readonly HistoryPoint[] | null | undefined, now: number): WithoutSun | null {
   if (!points?.length) return null;
   const nowS = now / 1000, last = [...points].reverse().find(p => p[1] !== null);
@@ -275,13 +279,54 @@ export function withoutSun(points: readonly HistoryPoint[] | null | undefined, n
   const day = median(recent.filter(p => hour(p) >= 10 && hour(p) < 16 && (p[2] ?? 0) > 50).map(p => (p[2] as number) - (p[3] as number)).filter(w => w > 0));
   if (night === null || recent.filter(p => (p[3] as number) < 0).length < 6) return null;
   const hoursDark = darkHours(new Date(now)), watts = (night * hoursDark + (day ?? night) * (24 - hoursDark)) / 24;
-  const perDay = watts * 24 / WH_PER_POINT;
-  if (perDay <= 0) return null;
-  const soc = Math.max(0, (last[1] as number) - systemLead(points, now));
-  return {fromNow: Math.round(soc / perDay * 10) / 10, full: Math.round(100 / perDay * 10) / 10, watts: Math.round(watts), soc: Math.round(soc)};
+  const usedWh = watts * 24;
+  if (usedWh <= 0) return null;
+  const soc = Math.max(0, (last[1] as number) - systemLead(points, now)), days = (wh: number) => Math.round(wh / usedWh * 10) / 10;
+  return {fromNow: days(DD3_BATTERY_WH * soc / 100), full: days(DD3_BATTERY_WH), safe: days(DD3_BATTERY_WH * DD3_SAFE_DOD),
+    watts: Math.round(watts), soc: Math.round(soc), usedWh: Math.round(usedWh)};
 }
 /** Hours without useful sun in a day at this time of year (Texas): ~14 in winter, ~10 in summer. */
 export function darkHours(d: Date): number {
   const day = (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 864e5;
   return Math.round((12 + 2 * Math.cos((day + 10) / 365 * 2 * Math.PI)) * 10) / 10;
+}
+
+/** Battery health from the nights in the saved history: energy out of the battery after dark (no sun) over the
+ * charge it took, scaled to 100%. A healthy DD3 measures 2.8-3.1 kWh (rated 2772 Wh). Each night needs an 8-point
+ * drop so the 1% charge steps do not swamp it; nights are averaged. Null until one good night is saved. */
+export const HEALTH_WARN = 0.8;
+export type BatteryHealth = {capacityWh: number; health: number; nights: number};
+export function batteryHealth(points: readonly HistoryPoint[] | null | undefined): BatteryHealth | null {
+  if (!points?.length) return null;
+  const nights = new Map<string, {wh: number; hi: number; lo: number; n: number}>();
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], hours = (b[0] - a[0]) / 3600;
+    if (hours <= 0 || hours > 1 || a[1] === null || b[1] === null || a[3] === null || b[3] === null) continue;
+    if ((a[3] as number) >= 0 || (b[3] as number) >= 0 || (a[2] ?? 0) >= 5 || (b[2] ?? 0) >= 5) continue;
+    const h = new Date(a[0] * 1000).getHours();
+    if (h >= 6 && h < 19) continue;
+    const key = new Date((a[0] - 12 * 3600) * 1000).toDateString();
+    const k = nights.get(key) ?? {wh: 0, hi: -Infinity, lo: Infinity, n: 0};
+    k.wh += -((a[3] as number) + (b[3] as number)) / 2 * hours;
+    k.hi = Math.max(k.hi, a[1] as number); k.lo = Math.min(k.lo, b[1] as number); k.n++;
+    nights.set(key, k);
+  }
+  const good = [...nights.values()].filter(k => k.n >= 8 && k.hi - k.lo >= 8).map(k => k.wh / (k.hi - k.lo) * 100);
+  if (!good.length) return null;
+  const capacityWh = Math.round(good.reduce((s, v) => s + v, 0) / good.length);
+  return {capacityWh, health: Math.round(capacityWh / DD3_BATTERY_WH * 100) / 100, nights: good.length};
+}
+/** "100%+" for a battery that measures at or above its rating; otherwise the rounded percent. */
+export const healthLabel = (h: BatteryHealth) => h.health >= 1 ? '100%+' : Math.round(h.health * 100) + '%';
+
+/** Battery health from the saved nights (up to 60): the middle of the last 7 nights, and, once 14 nights are
+ * saved, the change from the first week of the last 30 days to the last week. Steadier than the 2-day view. */
+export type HealthTrend = BatteryHealth & {changeWh: number | null; series: [string, number][]};
+export function healthTrend(nights: readonly [string, number][] | null | undefined): HealthTrend | null {
+  if (!nights?.length) return null;
+  const mid = (v: number[]) => { const x = [...v].sort((a, b) => a - b); return x[Math.floor(x.length / 2)]; };
+  const series = nights.slice(-30), recent = series.slice(-7).map(n => n[1]);
+  const capacityWh = mid(recent);
+  const changeWh = series.length >= 14 ? capacityWh - mid(series.slice(0, 7).map(n => n[1])) : null;
+  return {capacityWh, health: Math.round(capacityWh / DD3_BATTERY_WH * 100) / 100, nights: nights.length, changeWh, series};
 }

@@ -11,6 +11,7 @@
  */
 import mapData from './boardMap.json';
 import {BOARD_CSS} from './boardStyle';
+import {COS_BOARD_THEME_CSS} from '../cosTheme';
 import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTrouble';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 
@@ -70,7 +71,7 @@ const VENDOR_CSS = `
 @media (max-width:520px){.ven .vdays{grid-template-columns:1fr 1fr 1fr}.ven .vdays b:first-child,.ven .vday{grid-column:1/-1}.ven .vdays b:first-child{display:none}}
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + TROUBLE_CSS + ROUTER_CSS + VENDOR_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + TROUBLE_CSS + ROUTER_CSS + VENDOR_CSS + COS_BOARD_THEME_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -262,7 +263,7 @@ function render(){
   /* James, 27 Nov: mHelpDesk refused COS's saved login at 2 AM and nobody knew until 3 PM, while Snipers and CAM Vs
      sat at Unknown. mHelp is read every 15 minutes; three missed reads in a row says so in red above the counts. */
   const mhAge = S.mh && S.mh.meta && S.mh.meta.at ? Date.now()/1000 - S.mh.meta.at : 0;
-  const mhLate = mhAge > 50*60 ? h("p",{class:"mgerr",role:"alert",style:"flex-basis:100%;margin:0 0 4px",text:"mHelpDesk has not been read since "+when(S.mh.meta.at)+". Usually it needs reconnecting: the Owner opens Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk. Until then Snipers and CAM Vs can read Unknown."}) : null;
+  const mhLate = mhAge > 50*60 ? h("p",{class:"mgerr",role:"alert",style:"flex-basis:100%;margin:0 0 4px",text:"mHelpDesk was last read "+when(S.mh.meta.at)+". COS tries again every 15 minutes; tap Refresh to read it now. "+(mhAge > 24*3600 ? "Camera checks have stopped using the old list, so Snipers and CAM Vs can read Unknown. The Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk." : "Camera checks keep using the last good mHelp list for 24 hours. If this stays after Refresh for over an hour, the Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk.")}) : null;
   $("modeRow").replaceChildren(...(mhLate ? [mhLate] : []), h("span",{class:"hint",text: S.mh ? "One count: mHelp, the official list"+(S.mh.meta.at ? ", read "+when(S.mh.meta.at) : "")+". A unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here."
     : "The mHelp list has not loaded, so this shows only what the camera systems can see. It is not the official count."}));
   /* James read the board twice within a minute and got two different counts, because the first read came before
@@ -659,6 +660,7 @@ function diagnose(v){
   if(u.pw && u.pw.hf) ck.push({k:"Victron history", s:"warn", t:u.pw.hf.join(" · ")});
   if(u.pw && u.pw.sk && u.pw.sk.w) ck.push({k:"Weather, Victron", s:"warn", t:u.pw.sk.w});
   if(u.pw && u.pw.mp && u.pw.mp.w) ck.push({k:"Solar charger, Victron", s:"bad", t:u.pw.mp.w.join(" · ")});
+  if(u.pw && u.pw.bh && u.pw.bh.w) ck.push({k:"Battery, Victron", s:"warn", t:"Battery holds about "+u.pw.bh.k.toFixed(1)+" kWh ("+u.pw.bh.l+" of rated) · plan a replacement"});
   if(u.pw) ck.push({k:"Battery, Victron", s:u.pw.al && u.pw.q!=="stale" && u.pw.q!=="off" ? (u.pw.al.l===2 ? "bad" : "warn") : (PWQ[u.pw.q]||"unk"), t:powerText(u.pw)+(u.pw.t ? " · "+when(u.pw.t) : "")});
   if(fs==="issues"){ const off=offCams(v); if(off.length) ck.unshift({k:"Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
   if(u.lo && fs!=="up") ck.push({k:"Last online", s:"info", t:when(u.lo)+" · "+ago(u.lo)+" ago"});
@@ -1119,7 +1121,12 @@ function powerBox(v){
     p.tn.s.length ? h("ol",null,...p.tn.s.map(step => h("li",{text:step}))) : null) : null;
   const sky = p.sk ? h("p",{class:"pwsky"+(p.sk.w ? " flag" : "")},h("span",{text:"Sun ahead "}),h("b",{text:p.sk.o}),p.sk.w ? h("small",{text:p.sk.w}) : null) : null;
   const panels = p.mp ? h("p",{class:"pwsky"+(p.mp.w ? " flag" : "")},h("span",{text:"Panels "}),h("b",{text:p.mp.l}),p.mp.w ? h("small",{text:p.mp.w.join(" · ")}) : null) : null;
-  return h("div",{class:"box pwbox"},h("h3",{text:"Power"}),alarm,tn,tiles,hist,sky,panels,h("p",{class:"note",text:note}),go?h("div",{class:"links"},go):null);
+  const reserve = p.ds || p.bh ? h("p",{class:"pwsky"+(p.bh && p.bh.w ? " flag" : "")},
+    p.ds ? h("span",{text:"Without sun "}) : null, p.ds ? h("b",{text:"about "+p.ds.n.toFixed(1)+" days from now"}) : null,
+    p.ds ? h("small",{text:"("+p.ds.f.toFixed(1)+" from full)"}) : null,
+    p.bh ? h("span",{text:(p.ds ? " · " : "")+"Battery health "}) : null, p.bh ? h("b",{text:p.bh.l+" · "+p.bh.k.toFixed(1)+" kWh"}) : null,
+    p.bh && p.bh.w ? h("small",{text:"Wearing out · plan a replacement"}) : null) : null;
+  return h("div",{class:"box pwbox"},h("h3",{text:"Power"}),alarm,tn,tiles,hist,reserve,sky,panels,h("p",{class:"note",text:note}),go?h("div",{class:"links"},go):null);
 }
 function drawPanel(){
   const v = S.vmap && S.vmap[S.openId]; if(!v){ closeUnit(); return; }

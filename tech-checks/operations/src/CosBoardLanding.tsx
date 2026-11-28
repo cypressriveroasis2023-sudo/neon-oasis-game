@@ -50,6 +50,9 @@ export type CosBoardLandingProps = {
   onNone?: () => void;
   /** A unit another COS screen asked for. The board opens its own card for it; n changes on every new ask. */
   unitAsked?: {name: string; n: number} | null;
+  /** Reads the mHelp inventory (the Fleet map) again. Refresh calls it, and so does the board when the copy it holds
+   *  is old, so a phone left open never keeps an old mHelp list after mHelp has been read again (James, 28 Nov). */
+  refreshInventory?: () => unknown;
 };
 
 type Board = {update(data: unknown): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; openByName(name: string): boolean};
@@ -60,6 +63,9 @@ type Report = {
 type Reading = Report & {units: UnitCameraStatus[]};
 
 const REREAD_MS = 5 * 60 * 1000;
+/** mHelp is read every 15 minutes; a copy older than this is behind. */
+const INVENTORY_OLD_MS = 25 * 60 * 1000;
+const INVENTORY_RETRY_MS = 10 * 60 * 1000;
 /** Fleet settles on its reading over a few quick steps as it opens. Wait for the last one. */
 const SETTLE_MS = 1500;
 
@@ -74,7 +80,23 @@ function checked(value: unknown): Reading {
  * holds and is counted by the shared count's own unit list, so its tiles are a
  * split of the Fleet headline and never a second count.
  */
-export default function CosBoardLanding({feed, recorderRows, now, fieldMap, routers, upload, addresses, onFeed, onReady, onNone, unitAsked = null}: CosBoardLandingProps) {
+export default function CosBoardLanding({feed, recorderRows, now, fieldMap, routers, upload, addresses, onFeed, onReady, onNone, unitAsked = null, refreshInventory}: CosBoardLandingProps) {
+  const rereadInventory = useRef(refreshInventory);
+  rereadInventory.current = refreshInventory;
+  // The mHelp copy this screen holds is older than mHelp's own read cadence: ask for it again, at most every 10 minutes.
+  const inventoryAsked = useRef(0);
+  useEffect(() => {
+    const read = (upload as {lastApiReadAt?: unknown} | null)?.lastApiReadAt;
+    const at = typeof read === 'string' ? Date.parse(read) : NaN;
+    const tick = () => {
+      if (!Number.isFinite(at) || Date.now() - at < INVENTORY_OLD_MS || Date.now() - inventoryAsked.current < INVENTORY_RETRY_MS) return;
+      inventoryAsked.current = Date.now();
+      try { void Promise.resolve(rereadInventory.current?.()).catch(() => undefined); } catch { /* the next tick tries again */ }
+    };
+    tick();
+    const timer = window.setInterval(tick, 60000);
+    return () => window.clearInterval(timer);
+  }, [upload]);
   const host = useRef<HTMLDivElement>(null), board = useRef<Board | null>(null), tvOn = useRef(false), tvKeep = useRef(0);
   const deliver = useRef(onFeed);
   deliver.current = onFeed;
@@ -98,6 +120,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   }, []);
   // Saved Victron history (best-effort, every 15 minutes): last night's low and history flags on Helios cards.
   const [history, setHistory] = useState<Map<number, HistoryPoint[]> | null>(null);
+  const [healthNights, setHealthNights] = useState<ReadonlyMap<number, [string, number][]> | null>(null);
   const [mppt, setMppt] = useState<Map<number, Mppt> | null>(null);
   // mHelp's own Field/Shop for any Helios the saved equipment list does not hold (so its site gets a forecast too).
   const [places, setPlaces] = useState<MhelpPlace[] | null>(null);
@@ -105,11 +128,11 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     let live = true;
     const read = () => {
       void readVrmHistory().then(units => { if (live && units) setHistory(new Map(units.map(u => [u.installationId, u.points]))); });
-      void readVrmExtras().then(extra => { if (!live) return; if (extra.mppt) setMppt(extra.mppt); if (extra.places?.length) setPlaces(extra.places); });
+      void readVrmExtras().then(extra => { if (!live) return; if (extra.mppt) setMppt(extra.mppt); if (extra.places?.length) setPlaces(extra.places); if (extra.health) setHealthNights(extra.health); });
     };
     read();
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') read(); }, 15 * 60 * 1000);
-    const drop = () => { setHistory(null); setMppt(null); setPlaces(null); };
+    const drop = () => { setHistory(null); setMppt(null); setPlaces(null); setHealthNights(null); };
     window.addEventListener('cos-private-data-invalidated', drop);
     return () => { live = false; window.clearInterval(timer); window.removeEventListener('cos-private-data-invalidated', drop); };
   }, []);
@@ -134,7 +157,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     if (sky) for (const [key, days] of sky) { const o = sunOutlook(days, now); if (o.length) out.set(key, o); }
     return out;
   }, [sky, now]);
-  const power = useMemo<Map<string, BoardPower> | null>(() => vrm ? boardPowerByUnit(vrm.data, Math.max(vrm.at, now), history, weather, mppt) : null, [vrm, now, history, weather, mppt]);
+  const power = useMemo<Map<string, BoardPower> | null>(() => vrm ? boardPowerByUnit(vrm.data, Math.max(vrm.at, now), history, weather, mppt, healthNights) : null, [vrm, now, history, weather, mppt, healthNights]);
   const data = useMemo(() => {
     if (!feed) return null;
     const clock = cameraFeedClock(feed, now);
@@ -219,6 +242,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       onRefresh: async (say?: (text: string) => void) => {
         if (writing.current) throw new Error('A save is still in progress.');
         const started = generation.current;
+        // The mHelp list is read again alongside the cameras, so Refresh never leaves an old mHelp copy on screen.
+        try { void Promise.resolve(rereadInventory.current?.()).catch(() => undefined); } catch { /* cameras still read */ }
         let plan: CheckNowPlan | null = null, quiet = false;
         try { plan = readCheckNowPlan((await api.post('/api/unit-camera-status/check-now', {})).data); } catch (error) { plan = null; quiet = checkNowFailureIsQuiet(error); }
         if (plan) {
