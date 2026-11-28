@@ -59,6 +59,7 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-11-28** — **Parked** (James): units on mHelp's sticky `api_equipment_label_changed` hold (10 Products; only Sniper 318 loses monitoring). Nothing changed. Why it never clears and what a fix needs: `tech-checks/docs/mhelp-rename-hold-handoff-20261128.md`.
 - **2026-11-28** — Tech Check: the camera sweep runs in edge region **us-east-1** (16:33 CT, James's
   go). Cron job 2 and `cos_check_now_v1`'s sweep call send `x-region: us-east-1`; shards follow.
   Why: every "checker refused" dip came from us-east-2 workers egressing on 77.113.x / 77.114.x (40 of
