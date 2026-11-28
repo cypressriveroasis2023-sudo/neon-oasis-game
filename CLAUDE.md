@@ -59,6 +59,7 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-11-28** — Boards count tiles (James's go): on a phone the tiles go two to a row and each tile's line under the number spans the tile (it sat in the 13px icon column). `cosThemeApp.css`, scoped to `.cos-daily-board .cos-fleet-counts-only`; layout only.
 - **2026-11-28** — **Board asks the saved board to rebuild** (James: "I need this to work"). Live `cos-operations-pages` v170
   answers `features.durableFleetBoard: true`, so every app reads the **saved board** (`cos_fleet_board_private.runs`), not
   `/api/field-map` (repo `main` says `false`: the deployed bundle differs). Runs start only when an app POSTs
