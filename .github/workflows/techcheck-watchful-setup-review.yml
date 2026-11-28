@@ -29,7 +29,7 @@ jobs:
         run: npm ci
         working-directory: tech-checks/operations
       - name: Spec acceptance tests on the real change file, screen logic, rollback
-        run: node --test tests/watchful-setup-sql.test.mjs tests/watchful-setup-model.test.mjs tests/watchful-setup-rollback.test.mjs
+        run: node --test tests/watchful-setup-sql.test.mjs tests/watchful-setup-model.test.mjs tests/watchful-setup-rollback.test.mjs tests/watchful-setup-models.test.mjs
         working-directory: tech-checks/operations
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
