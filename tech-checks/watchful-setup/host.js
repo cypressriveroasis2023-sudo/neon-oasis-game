@@ -13,7 +13,8 @@ const KINDS = [['new', 'New install', 'Going out to a site for the first time'],
   ['recommission', 'Re-check a unit already out there', 'Bring a unit that is already live up to the standard']];
 const RESULT_ICON = {done: '✓', na: '–', waived: '✓', cannot_complete: '!', pending: '○'};
 
-export function openWatchful(context, {onChange = () => {}, start = null} = {}) {
+export function openWatchful(context, {onChange = () => {}, start = null, find = ''} = {}) {
+  let prefill = String(find || '').trim(); // a unit to look up straight away (from a handoff card)
   const client = wsClient(context);
   const dialog = node('dialog', '', 'ws-dialog'), bar = node('div', '', 'ws-bar'), status = node('p', '', 'ws-status'), body = node('div', '', 'ws-body');
   const back = button('‹', () => goBack(), 'ws-icon'); back.setAttribute('aria-label', 'Back');
@@ -150,7 +151,7 @@ export function openWatchful(context, {onChange = () => {}, start = null} = {}) 
       }, 300);
     };
     input.addEventListener('input', search);
-    setTimeout(() => input.focus(), 50);
+    if (prefill) { input.value = prefill; prefill = ''; search(); } else setTimeout(() => input.focus(), 50);
   }
   function typeScreen() {
     title('What kind of unit is ' + start_.unit.label + '?', 'Step 2 of 4');
@@ -710,7 +711,7 @@ export function openWatchful(context, {onChange = () => {}, start = null} = {}) 
   }
 
   // ---------------------------------------------------------------- go
-  if (start) openCheck(start); else home();
+  if (start) openCheck(start); else if (prefill) { home(); go(findUnitScreen); } else home();
   return close;
 }
 
@@ -776,5 +777,10 @@ if (typeof document !== 'undefined') {
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-owner-route']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow', 'online']) window.addEventListener(e, () => { lastCount = 0; schedule(); });
   document.addEventListener('visibilitychange', () => { lastCount = 0; schedule(); });
+  // Another screen (a handoff card, the start screen) can open the check, looking up a unit: one way in, the same screens.
+  window.addEventListener('techcheck:watchful-start', e => {
+    const s = scope(); if (!s) return;
+    closePanel?.(); closePanel = openWatchful(s.c, {find: e.detail?.find || '', onChange: () => { lastCount = 0; }});
+  });
   setInterval(() => void count(), 60000); schedule();
 }
