@@ -1,0 +1,42 @@
+/* COS look on the Fleet screens (Map, Fleet health, Camera status), James 28 Nov 2026. Uses the --cos-* values set
+   in cosThemeApp.css. Dark theme only. Looks only.
+   Left exactly as they were: status colours (online / offline / unknown numbers, dots and to-do bars), the source
+   warnings (mHelp / connection alerts), the "In Shop" tag, and the map and its own controls (pins, pin-view switch). */
+
+/* View tabs: the picked one graphite with a champagne edge, not blue. */
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-fleet-tabs>button{color:var(--cos-mute)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-fleet-tabs>button[aria-current=page]{background:var(--cos-card) var(--cos-card-flat)!important;border:1px solid var(--cos-lux)!important;color:var(--cos-lux-strong)!important;box-shadow:0 0 0 1px var(--cos-lux-faint),var(--cos-card-edge)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-approved-fleet-tools>summary{background:var(--cos-card) var(--cos-card-flat)!important;border:1px solid var(--cos-lux-faint)!important;border-radius:14px!important;color:var(--cos-ink)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-approved-fleet-tools>summary *{color:inherit!important}
+
+/* Main buttons: gold. */
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board :is(.cos-fleet-refresh,.cos-camera-status-read>button):not(:disabled){background:var(--cos-gold-button) var(--cos-lux)!important;color:#121a26!important;border:1px solid rgba(255,240,205,.45)!important;border-radius:12px!important;box-shadow:0 6px 18px -8px rgba(216,191,138,.55),inset 0 1px 0 rgba(255,255,255,.45)!important}
+
+/* Second buttons: outlined champagne. */
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board :is(.cos-fleet-map-jump,.cos-todo-card button,.cos-equipment-actions button){background:transparent var(--cos-card-flat)!important;background-color:var(--cos-card-flat)!important;border:1px solid var(--cos-lux-soft)!important;color:var(--cos-ink)!important;border-radius:12px!important;box-shadow:none!important;text-decoration:none!important}
+
+/* Cards: graphite with a fine champagne edge. */
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board :is(.cos-equipment-total-card,.cos-equipment-card,.cos-todo-card){background:var(--cos-card) var(--cos-card-flat)!important;border:1px solid var(--cos-lux-faint)!important;border-radius:var(--cos-radius)!important;box-shadow:var(--cos-card-edge)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board :is(.cos-fleet-tab-summary,.cos-equipment-admin,.cos-phone-board-info)>summary{border-color:var(--cos-lux-faint)!important}
+
+/* The to-do cards were white; on graphite their words go light. The coloured bar beside each stays. */
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-todo-card{color:var(--cos-ink)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-todo-copy strong{color:var(--cos-ink)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-todo-copy span{color:var(--cos-mute)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-todo-group h3{color:var(--cos-lux)!important}
+
+/* Headings and small labels. */
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board :is(.cos-equipment-total-card,.cos-equipment-card) :is(h2,h3){font-weight:400!important;color:var(--cos-ink)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-camera-status-board .cos-shared-count-block>h3{color:var(--cos-lux)!important;letter-spacing:.14em}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-equipment-total-card footer button{color:var(--cos-lux)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-fleet-stat>span{color:var(--cos-mute)!important}
+
+/* Fields. */
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board :is(.cos-camera-status-search input,.cos-fleet-filter-row :is(input,select)){border-color:#8a7a58!important;border-radius:12px}
+
+/* The to-do card's button had no room for its words. */
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-todo-card>button{padding:8px 18px!important;font-size:.9rem!important;text-decoration-line:none!important;white-space:nowrap}
+
+/* The Fleet totals tiles: flat graphite (their tests keep them free of a gradient), champagne edge. The unit list rows
+   keep their own dark surface. */
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-fleet-stat{background:var(--cos-card-flat)!important;border:1px solid var(--cos-lux-faint)!important;border-radius:var(--cos-radius)!important;box-shadow:var(--cos-card-edge)!important}
