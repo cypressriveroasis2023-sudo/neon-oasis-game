@@ -59,6 +59,12 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-11-28** — Tech Check: the camera sweep runs in edge region **us-east-1** (16:33 CT, James's
+  go). Cron job 2 and `cos_check_now_v1`'s sweep call send `x-region: us-east-1`; shards follow.
+  Why: every "checker refused" dip came from us-east-2 workers egressing on 77.113.x / 77.114.x (40 of
+  40 runs refused; AWS addresses 0 of 388); a manual us-east-1 run in a dip published 38 of 45. Same
+  function v104, schedule and body. A later edit of job 2 or `cos_check_now_v1` must keep the header.
+  Record and rollback `tech-checks/docs/db-changes/20261128_camera_sweep_us_east_1.sql`.
 - **2026-11-28** — Boards count tiles (James's go): on a phone the tiles go two to a row and each tile's line under the number spans the tile (it sat in the 13px icon column). `cosThemeApp.css`, scoped to `.cos-daily-board .cos-fleet-counts-only`; layout only.
 - **2026-11-28** — `camera_devices` row 609 `SNIPER 318`: `do_not_use` → null, `mhelp_product_id` → `1832148` (James's go;
   he cleared DO NOT USE in mHelp). One row, no audit row, watchdog `ok`. Still held for `identity_mismatch` until the 2027
