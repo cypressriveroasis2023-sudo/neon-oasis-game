@@ -70,7 +70,7 @@ export async function readSunForecast(spots: ReadonlyMap<string, Spot>, fetcher:
   }
   if (!coords.length) return new Map();
   const q = '?latitude=' + coords.map(c => c.lat).join(',') + '&longitude=' + coords.map(c => c.lon).join(',')
-    + '&daily=shortwave_radiation_sum,cloud_cover_mean&forecast_days=4&timezone=America%2FChicago';
+    + '&daily=shortwave_radiation_sum,cloud_cover_mean&forecast_days=5&timezone=America%2FChicago';
   try {
     const res = await fetcher(URL_ + q, {credentials: 'omit', referrerPolicy: 'no-referrer'});
     if (!res.ok) return null;
