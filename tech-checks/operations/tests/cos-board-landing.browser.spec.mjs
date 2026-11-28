@@ -163,8 +163,11 @@ test('Refresh on the board reads the camera feed again and Fleet follows', async
   await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
   // Spotter 002 comes back before the next read.
   server.units = server.units.map(row => row.unit === 'SPOTTER 002' ? unit('SPOTTER 002', {observedAt: '2026-10-06T17:58:00Z'}) : row);
+  const mapReads = () => state.calls.filter(call => call.path === '/api/field-map').length, before = mapReads();
   await inBoard(host, root => root.getElementById('refresh').click());
   await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera issues': '1', Unknown: '1', Up: '2'});
+  // The mHelp list (the Fleet map) is read again too, so an open phone never keeps an old mHelp copy (James, 28 Nov).
+  await expect.poll(mapReads).toBeGreaterThan(before);
   await expect(readout(app)).toHaveText(['2', '1', '1']);
   await expect.poll(() => toastText(host)).toContain('New reading: Star4Live');
   // The message sits above COS's bottom bar, never on top of it.

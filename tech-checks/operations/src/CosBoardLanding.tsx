@@ -50,6 +50,9 @@ export type CosBoardLandingProps = {
   onNone?: () => void;
   /** A unit another COS screen asked for. The board opens its own card for it; n changes on every new ask. */
   unitAsked?: {name: string; n: number} | null;
+  /** Reads the mHelp inventory (the Fleet map) again. Refresh calls it, and so does the board when the copy it holds
+   *  is old, so a phone left open never keeps an old mHelp list after mHelp has been read again (James, 28 Nov). */
+  refreshInventory?: () => unknown;
 };
 
 type Board = {update(data: unknown): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; openByName(name: string): boolean};
@@ -60,6 +63,9 @@ type Report = {
 type Reading = Report & {units: UnitCameraStatus[]};
 
 const REREAD_MS = 5 * 60 * 1000;
+/** mHelp is read every 15 minutes; a copy older than this is behind. */
+const INVENTORY_OLD_MS = 25 * 60 * 1000;
+const INVENTORY_RETRY_MS = 10 * 60 * 1000;
 /** Fleet settles on its reading over a few quick steps as it opens. Wait for the last one. */
 const SETTLE_MS = 1500;
 
@@ -74,7 +80,23 @@ function checked(value: unknown): Reading {
  * holds and is counted by the shared count's own unit list, so its tiles are a
  * split of the Fleet headline and never a second count.
  */
-export default function CosBoardLanding({feed, recorderRows, now, fieldMap, routers, upload, addresses, onFeed, onReady, onNone, unitAsked = null}: CosBoardLandingProps) {
+export default function CosBoardLanding({feed, recorderRows, now, fieldMap, routers, upload, addresses, onFeed, onReady, onNone, unitAsked = null, refreshInventory}: CosBoardLandingProps) {
+  const rereadInventory = useRef(refreshInventory);
+  rereadInventory.current = refreshInventory;
+  // The mHelp copy this screen holds is older than mHelp's own read cadence: ask for it again, at most every 10 minutes.
+  const inventoryAsked = useRef(0);
+  useEffect(() => {
+    const read = (upload as {lastApiReadAt?: unknown} | null)?.lastApiReadAt;
+    const at = typeof read === 'string' ? Date.parse(read) : NaN;
+    const tick = () => {
+      if (!Number.isFinite(at) || Date.now() - at < INVENTORY_OLD_MS || Date.now() - inventoryAsked.current < INVENTORY_RETRY_MS) return;
+      inventoryAsked.current = Date.now();
+      try { void Promise.resolve(rereadInventory.current?.()).catch(() => undefined); } catch { /* the next tick tries again */ }
+    };
+    tick();
+    const timer = window.setInterval(tick, 60000);
+    return () => window.clearInterval(timer);
+  }, [upload]);
   const host = useRef<HTMLDivElement>(null), board = useRef<Board | null>(null), tvOn = useRef(false), tvKeep = useRef(0);
   const deliver = useRef(onFeed);
   deliver.current = onFeed;
@@ -220,6 +242,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       onRefresh: async (say?: (text: string) => void) => {
         if (writing.current) throw new Error('A save is still in progress.');
         const started = generation.current;
+        // The mHelp list is read again alongside the cameras, so Refresh never leaves an old mHelp copy on screen.
+        try { void Promise.resolve(rereadInventory.current?.()).catch(() => undefined); } catch { /* cameras still read */ }
         let plan: CheckNowPlan | null = null, quiet = false;
         try { plan = readCheckNowPlan((await api.post('/api/unit-camera-status/check-now', {})).data); } catch (error) { plan = null; quiet = checkNowFailureIsQuiet(error); }
         if (plan) {

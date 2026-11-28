@@ -59,6 +59,13 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-11-28** — **Board re-reads mHelp** (James's go). A phone left open kept the 9:05 mHelp list all afternoon and the
+  board said "not read since 9:50, reconnect" while mHelp was fine. Now `CosBoardLanding` gets `refreshInventory` (Fleet's
+  `readMap(true)`): Refresh calls it, and the board calls it itself when its copy's `lastApiReadAt` is over 25 min old (at most
+  every 10 min). The red box says when mHelp was last read and only sends you to reconnect if it stays after Refresh.
+  Also: new test layer `tests/cos-look-source.mjs` + `cos-look-preservation.json` records the look's `App.tsx` imports and this
+  `FleetDashboard.tsx` prop, innermost in the four preservation chains; it fixes the unit `verify` failures #607/#615 added.
+  A next edit to `App.tsx` or `FleetDashboard.tsx` must add its own layer (or update this one's candidate blob).
 - **2026-11-28** — Operations: MPPT load output tracked (James's go, migration `cos_vrm_mppt_load_output`). `public.cos_vrm_mppt_save` (anchored edit) now also keeps `/Load/State`, `/Load/I`, `/Mode`, `/DeviceOffReason`; `cos-vrm-mppt-sync` **v2** reads them (read only at Victron; still no writes there). Source of truth `tech-checks/operations/db/20261125_cos_vrm_mppt_readings.sql` updated to match. Purpose: learn whether the DD3 load output feeds the cameras before any remote restart. Record and rollback: `tech-checks/docs/db-changes/20261128_cos_vrm_mppt_load_output.sql`.
 - **2026-11-28** — **COS look, Fleet screens** (James's go). New `tech-checks/operations/src/cosThemeFleet.css`, imported after
   `cosThemeApp.css`: Map / Fleet health / Camera status tabs, gold Refresh, graphite cards and to-do cards. Left as they were on
