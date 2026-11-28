@@ -1,0 +1,101 @@
+import {test,expect} from '@playwright/test';
+import {mountTransfers,SERVICE,passServiceChecks,setFamily} from './helpers/transfer-fixture.mjs';
+// The guided trail: "What are you doing?" -> one step per screen -> signed, against the real handoff rules.
+const photo={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64')};
+let f;test.afterEach(async()=>{await f?.close();f=null;});
+const shots=process.env.SH_SHOTS||'';let n=0;
+const snap=async(page,name)=>{if(shots)await page.screenshot({path:`${shots}/${String(++n).padStart(2,'0')}-${name}.png`});};
+const startHere=page=>page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
+const step=page=>page.locator('.tc-guide-count');
+const next=page=>page.getByRole('button',{name:'Next ›',exact:true});
+const said=page=>page.locator('[data-transfer-submit-error]');
+async function signAs(page,name){await page.getByRole('radio',{name:'Type signature',exact:true}).check();await page.getByRole('textbox',{name:'Type your full name',exact:true}).fill(name);await page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true}).check();}
+
+test('IT: Check a unit OUT for an install, one step per screen, to signed and sent',async({page})=>{
+ await page.setViewportSize({width:390,height:844});f=await mountTransfers(page);await startHere(page);
+ const panel=page.locator('[data-cos-start-here]');
+ await expect(panel.getByRole('heading',{name:'What are you doing?'})).toBeVisible();
+ for(const name of [/Check a unit OUT to a Service tech/,/Check a unit OUT for an install/,/Check a unit IN/,/Where is a unit\?/])await expect(panel.getByRole('button',{name})).toBeVisible();
+ await snap(page,'it-start');
+ await panel.getByRole('button',{name:/Check a unit OUT for an install/}).click();
+ await expect(panel).toBeHidden();
+ await expect(step(page)).toHaveText(/Step 1 of \d+/);await expect(page.locator('.tc-guide-name')).toHaveText('What is it for, and who gets it?');
+ await expect(page.getByLabel('What is this equipment for?',{exact:true})).toHaveValue('installation');
+ await expect(page.getByLabel('Search equipment',{exact:true})).toBeHidden();
+ await next(page).click();await expect(said(page)).toContainText('Answer "Receiving Service technician"');
+ await page.getByLabel('Receiving Service technician').selectOption(SERVICE);await snap(page,'it-step-who');await next(page).click();
+ await expect(page.locator('.tc-guide-name')).toHaveText('Which unit?');
+ await next(page).click();await expect(said(page)).toContainText('Find the unit, pick it');
+ await page.getByLabel('Search equipment',{exact:true}).fill('001');await page.getByLabel('Select equipment').selectOption('sniper:001');await page.getByRole('button',{name:'Add unit to handoff'}).click();
+ await expect(page.locator('.tc-guide-added')).toContainText('Sniper 001 added');await expect(page.locator('.tc-guide-name')).toHaveText('Which unit?');await snap(page,'it-step-unit');
+ await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — the unit');
+ await expect(page.getByLabel('Equipment photo 1',{exact:true})).toBeHidden();
+ await page.getByLabel('Exact SIM numbers (one per line; blank only when none) 1',{exact:true}).fill('00123456789012345670');
+ await page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true}).fill('2');
+ await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('SD card | 1');await snap(page,'it-step-details');
+ await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — checks');
+ await next(page).click();await expect(said(page)).toContainText('Tick or answer every line');
+ for(const c of await page.locator('fieldset input[type=checkbox]:visible').all())await c.check();await snap(page,'it-step-checks');
+ await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — photo');
+ await next(page).click();await expect(said(page)).toContainText('Take the photo of Sniper 001');
+ await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img')).toBeVisible();await snap(page,'it-step-photo');
+ await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Anything to note?');
+ await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sign and send');await expect(next(page)).toBeHidden();
+ await signAs(page,'Synthetic IT');await snap(page,'it-step-sign');
+ await page.getByRole('button',{name:'Sign & send handoff',exact:true}).click();
+ await expect(page.getByText('Awaiting Service verification',{exact:true}).first()).toBeVisible();
+ await expect(panel).toBeVisible();
+ const rows=(await f.db.query('select state,purpose,service_actor from app_private.techcheck_transfers')).rows;
+ expect(rows).toEqual([{state:'awaiting_service',purpose:'installation',service_actor:SERVICE}]);
+ expect(f.errors).toEqual([]);
+});
+
+test('IT: the spare-for-a-truck job presets truck replenishment; a missed answer at signing jumps back to its step',async({page})=>{
+ await page.setViewportSize({width:390,height:844});f=await mountTransfers(page);await startHere(page);
+ await page.locator('[data-cos-start-here]').getByRole('button',{name:/Check a unit OUT to a Service tech/}).click();
+ await expect(page.getByLabel('What is this equipment for?',{exact:true})).toHaveValue('truck_replenishment');
+ await page.getByLabel('Receiving Service technician').selectOption(SERVICE);await next(page).click();
+ await page.getByLabel('Select equipment').selectOption('ranger:002');await page.getByRole('button',{name:'Add unit to handoff'}).click();
+ // jump the long way round: "Show everything on one page" and back is always there
+ await page.getByRole('button',{name:'Show everything on one page'}).click();await expect(step(page)).toHaveCount(0);
+ await expect(page.getByLabel('Equipment photo 1',{exact:true})).toBeVisible();
+});
+
+test('Service: Sign for a unit IT gave me, step by step; an install then leads straight to the Watchful setup check',async({page})=>{
+ await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true});
+ await page.evaluate(()=>{const home=document.createElement('div');home.id='wlSvcHome';home.innerHTML='<div class="wl-service-action-list"><button data-wl-service-truck-inventory>Truck Inventory</button></div>';document.getElementById('view-svc').prepend(home);
+  window.watchfulAsked=[];addEventListener('techcheck:watchful-start',e=>watchfulAsked.push(e.detail.find));});
+ await startHere(page);
+ const panel=page.locator('[data-cos-start-here]');
+ for(const name of [/Bring a unit back to the shop/,/Sign for a unit IT gave me/,/Set up a unit at an install/,/Give a unit to another tech/,/Where is a unit\?/])await expect(panel.getByRole('button',{name})).toBeVisible();
+ await snap(page,'svc-start');
+ await panel.getByRole('button',{name:/Sign for a unit IT gave me/}).click();
+ await expect(step(page)).toHaveText(/Step 1 of \d+/);await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — the unit');
+ await next(page).click();await expect(said(page)).toBeVisible();
+ await setFamily(page,'Sniper');await page.getByLabel('Unit number 1',{exact:true}).fill('001');
+ await page.getByLabel('Exact SIM numbers (one per line; blank only when none) 1',{exact:true}).fill('00123456789012345670');
+ await page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true}).fill('2');
+ await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('SD card | 1');await snap(page,'svc-step-details');
+ await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — checks');
+ await passServiceChecks(page);await snap(page,'svc-step-checks');
+ await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — photo');
+ await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img').last()).toBeVisible();
+ await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Anything to note?');
+ await next(page).click();await signAs(page,'Synthetic Service');await snap(page,'svc-step-sign');
+ await page.getByRole('button',{name:'Sign & verify received equipment'}).click();
+ await expect(page.getByText('Received by Service',{exact:true}).first()).toBeVisible();
+ await expect(page.getByRole('status').or(page.getByRole('alert')).filter({hasText:'Next: at the site'})).toBeVisible();
+ const go=page.getByRole('button',{name:'📡 Set up Sniper 001 at the site (Watchful setup)'});await expect(go).toBeVisible();await snap(page,'svc-received-next');
+ await go.click();expect(await page.evaluate(()=>watchfulAsked)).toEqual(['Sniper 001']);
+ expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('accepted');
+ expect(f.errors).toEqual([]);
+});
+
+test('Where is a unit? shows the last step of a handed-over unit',async({page})=>{
+ await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{seedHandoff:true});await startHere(page);
+ await page.locator('[data-cos-start-here]').getByRole('button',{name:/Where is a unit\?/}).click();
+ await page.getByRole('searchbox',{name:'Unit number'}).fill('001');
+ const card=page.locator('.sh-unit').filter({hasText:'Sniper 001'});
+ await expect(card).toContainText('Now: Checked out by');await expect(card).toContainText('waiting for them to check it and sign');
+ await snap(page,'where-is-it');
+});

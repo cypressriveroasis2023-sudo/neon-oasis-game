@@ -16,3 +16,21 @@
 .tc-transfer .tc-purpose{display:block;width:fit-content;max-width:100%;margin:8px 0;padding:5px 9px;border:1px solid #aeb9c6;border-radius:6px;color:#eef6ff;background:#293542;font-size:15px;overflow-wrap:anywhere}
 .tc-transfer .tc-purpose-note{padding:10px 12px;border-left:3px solid #aeb9c6;background:#252c33;line-height:1.5}
 .tc-transfer .tc-original-evidence{margin:12px 0}.tc-transfer .tc-original-evidence img{max-height:220px}.tc-transfer .tc-original-evidence figcaption{font-size:13px;color:#c6c6c6;overflow-wrap:anywhere}
+/* Step by step: one part of the same form per screen. Hidden parts keep their answers and are still checked when signing. */
+.tc-transfer form.tc-guided [data-g]:not(.g-on),.tc-transfer form.tc-guided fieldset[data-gf]:not(.g-on){display:none!important}
+.tc-transfer .tc-guide{position:sticky;top:0;z-index:2;margin:0 -4px 14px;padding:12px 4px 10px;background:#171717;border-bottom:1px solid #3a3a3a}
+.tc-transfer .tc-guide-count{font:800 14px/1.2 Arial;letter-spacing:.08em;text-transform:uppercase;color:#d8bf8a}
+.tc-transfer .tc-guide-bar{height:10px;border-radius:999px;background:#2b2b2b;overflow:hidden;margin:8px 0}
+.tc-transfer .tc-guide-bar>div{height:100%;border-radius:999px;background:linear-gradient(180deg,#f0dcae,#d8bf8a 55%,#b99a5c);transition:width .25s}
+.tc-transfer .tc-guide-name{margin:6px 0 0;font-size:24px;line-height:1.25}
+.tc-transfer .tc-guide-added{margin:8px 0 0;padding:0;list-style:none;color:#8be0ad;font-weight:700}
+.tc-transfer .tc-guide-moves{display:grid;grid-template-columns:1fr 2fr;gap:12px;margin:22px 0 10px}
+.tc-transfer .tc-guide-moves button{min-height:64px;font-size:19px}
+.tc-transfer .tc-guide-moves button[hidden]{display:none}
+.tc-transfer .tc-guide-moves button[hidden]+button{grid-column:1/-1}
+.tc-transfer .tc-guide-next{background:linear-gradient(180deg,#f0dcae 0%,#d8bf8a 55%,#b99a5c 100%);color:#1b1408;border-color:#e6d8b8}
+.tc-transfer form.tc-guided button[type=submit]{display:block;width:100%;min-height:68px;font-size:20px;margin-top:16px}
+.tc-transfer .tc-guide-all{display:block;width:100%;margin-top:8px;font-size:14px;min-height:44px;opacity:.85}
+.tc-transfer form.tc-guided fieldset{border-color:#4a4a4a}
+.tc-transfer form.tc-guided label{font-size:17px}
+@media (prefers-reduced-motion:reduce){.tc-transfer .tc-guide-bar>div{transition:none}}

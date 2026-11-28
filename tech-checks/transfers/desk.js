@@ -34,6 +34,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   let alert=root.querySelector('[data-transfer-submit-error]');
   if(!alert){alert=element('p','','tc-submit-error');alert.setAttribute('role','alert');alert.dataset.transferSubmitError='';const submit=root.querySelector('button[type=submit]');if(submit)submit.before(alert);else root.append(alert);}
   alert.textContent=detail;
+  if(control?.isConnected&&draft?.guided){const key=control.closest('[data-g]')?.dataset.g;if(key&&key!==draft.gstep){draft.gstep=key;applyStep();}}
   if(control?.isConnected){control.setAttribute('aria-invalid','true');control.scrollIntoView({block:'center'});control.focus({preventScroll:true});}
   else alert.scrollIntoView({block:'center'});
  };
@@ -109,7 +110,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
  function heading(text,detail){root.append(element('small','CAMERAS ONSITE · TECHCHECK'),element('h1',text));if(detail)root.append(element('p',detail));}
  async function load(notice=''){
   const turn=++revision;reset();heading(role==='it'?'Equipment handoffs':'Equipment received from IT');message('Reading your saved handoffs…');
-  try{const [result,rules,sims]=await Promise.all([client.read(),contract?Promise.resolve(contract):fetch(new URL('./checklist-contract.json',import.meta.url)).then(r=>{if(!r.ok)throw new Error('Equipment checks unavailable.');return r.json();}),role==='it'&&client.simDrawer?client.simDrawer():Promise.resolve(null)]);guard();if(turn!==revision)return;if(result.role!==role)throw new Error('Your current role does not match this screen.');data=result;drawerSims=sims;contract=rules;home(notice);}
+  try{const [result,rules,sims]=await Promise.all([client.read(),contract?Promise.resolve(contract):fetch(new URL('./checklist-contract.json',import.meta.url)).then(r=>{if(!r.ok)throw new Error('Equipment checks unavailable.');return r.json();}),role==='it'&&client.simDrawer?client.simDrawer():Promise.resolve(null)]);guard();if(turn!==revision)return;if(result.role!==role)throw new Error('Your current role does not match this screen.');data=result;drawerSims=sims;contract=rules;home(notice);if(pendingJob)runJob(pendingJob);}
   catch(e){if(current()&&turn===revision){if(onUnavailable){onUnavailable(e.reason||'unavailable');return;}message('Handoffs unavailable. '+e.message+' Saved handoff status could not be verified.',true);root.append(button('Retry handoffs',()=>load()));}}
  }
  function home(notice=''){
@@ -136,6 +137,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     }
    }else if(t.state==='discrepancy')c.append(element('p','This handoff needs IT / Owner review. Reload to check its saved receipt details before continuing.'));
    if(role==='service'&&canRecordReceipt(t))c.append(button('Verify equipment received',()=>start('receipt',t)));
+   if(role==='service'&&t.state==='accepted'&&t.purpose==='installation')for(const i of t.manifest){const w=button('📡 Set up '+i.family+' '+i.unit_tag+' at the site (Watchful setup)',()=>window.dispatchEvent(new CustomEvent('techcheck:watchful-start',{detail:{find:i.family+' '+i.unit_tag}})));w.dataset.watchfulNext='';c.append(w);}
    if(role==='it'&&t.state==='accepted')c.append(button('Check in this handoff',()=>start('return',t)));
    const details=element('details');details.append(element('summary','Saved checks, notes and evidence'));
    for(const e of t.events||[]){const block=element('div');block.append(element('p',`${e.actor_name} · ${e.kind} · ${new Date(e.signed_at).toLocaleString('en-US',{timeZone:'America/Chicago',hour12:false})} Central`),element('p',e.snapshot?.notes||''));
@@ -237,8 +239,8 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    paint();
   }catch(error){message(error.message,true);}
  }
- function chooseReturns(){reset();heading('Check In / Return','Choose a handoff accepted by Service. Returns remain held for inventory review or repair.');root.append(button('Back',()=>home(),true));const rows=data.transfers.filter(t=>t.state==='accepted');if(!rows.length)root.append(element('p','No accepted handoffs are available for return.'));for(const t of rows)root.append(button(t.service_name+' · '+t.manifest.map(i=>i.family+' '+i.unit_tag).join(', '),()=>start('return',t)));}
- async function start(kind,transfer=null){
+ function chooseReturns(guided=false){reset();heading('Check In / Return','Choose a handoff accepted by Service. Returns remain held for inventory review or repair.');root.append(button('Back',()=>home(),true));const rows=data.transfers.filter(t=>t.state==='accepted');if(!rows.length)root.append(element('p','No accepted handoffs are available for return.'));for(const t of rows)root.append(button(t.service_name+' · '+t.manifest.map(i=>i.family+' '+i.unit_tag).join(', '),()=>start('return',t,{guided})));}
+ async function start(kind,transfer=null,opts={}){
   if(busy)return;const turn=++revision;storageKey=client.actor+':'+kind+':'+(transfer?.id||'new');
   try{const saved=await deviceDraft(storageKey);guard();if(turn!==revision)return;
    if(kind==='receipt'&&!canRecordReceipt(transfer)&&(!saved?.request||!(transfer.events||[]).some(event=>event.kind==='receipt'&&event.id===saved.request.p_request_id))){home('This handoff already needs IT / Owner review. Check the saved receipt below; do not submit it again.');return;}
@@ -254,6 +256,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     root.append(button('Discard stale draft and review latest handoff',async()=>{if(busy)return;try{guard();await deviceDraft(storageKey,undefined,true);guard();draft=null;await load('The old unsent draft was discarded. Review the latest handoff and verify the equipment yourself.');}catch(error){message(error.message,true);}},true),button('Back to handoffs',()=>load(),true));
     return;
    }
+   if(opts.guided===true&&!draft.request){draft.guided=true;if(kind==='checkout'&&hasTransferPurpose(opts.purpose)&&!draft.items.length)draft.purpose=opts.purpose;}
    await persist();render(transfer);
   }catch(e){message(e.message,true);}
  }
@@ -356,6 +359,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   form.append(createDailySignoff({state:draft.signature,actorName:name,statementText:TRANSFER_STATEMENT,isBusy:()=>busy,onChange:()=>persist().catch(e=>message(e.message,true))}));
   const submit=element('button',draft.kind==='checkout'?'Sign & send handoff':draft.kind==='return'?'Sign & record return':draft.purpose==='truck_replenishment'?'Sign & confirm received':'Sign & verify received equipment');submit.type='submit';form.append(submit);root.append(form,element('p','A saved transfer does not update permanent truck stock, physical Field/Shop placement, or camera health.','tc-draft-note'));
   updateReceiptReview();
+  if(draft.guided)guide(form,transfer);
  }
  async function complete(transfer){
   if(busy)return;const issue=validateBeforeSubmit();if(issue){showSubmitError(issue.detail,issue.control);return;}busy=true;const controls=[...root.querySelectorAll('button,input,select,textarea')].map(n=>[n,n.disabled]);for(const [n] of controls)n.disabled=true;
@@ -376,10 +380,102 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    }else photos=draft.submissionPhotos;
    const result=await client.submit(draft.request,photos,(n,total)=>message(`Saving evidence ${n} of ${total}…`));guard();
    await deviceDraft(storageKey,null,true).catch(()=>{});guard();
-   await load(result.replayed&&transfer?.purpose_revision&&result.purpose_revision!==transfer.purpose_revision?'Earlier receipt verified and saved. Review the current handoff purpose; any new confirmation is shown below.':result.state==='discrepancy'?'Receipt saved. IT / Owner must review the differences. You do not need to submit it again.':transferTitle(result.state)+'. Saved in COS; check the saved report below for delivery status.');
+   await load(result.replayed&&transfer?.purpose_revision&&result.purpose_revision!==transfer.purpose_revision?'Earlier receipt verified and saved. Review the current handoff purpose; any new confirmation is shown below.':result.state==='discrepancy'?'Receipt saved. IT / Owner must review the differences. You do not need to submit it again.':transferTitle(result.state)+'. Saved in COS; check the saved report below for delivery status.'+(role==='service'&&result.state==='accepted'&&draft?.purpose==='installation'?' Next: at the site, tap "Set up … at the site" below.':''));
   }catch(e){if(current()){if(e.unavailable&&onUnavailable){onUnavailable(e.reason||'unavailable');return;}if(e.receiptRecorded){await load(e.message);return;}if(e.rejected&&draft){draft.request=null;draft.submissionPhotos=null;await persist().catch(()=>{});if(draft.kind==='receipt'){await load(e.message);return;}render(transfer);}else if(draft?.request)render(transfer);showSubmitError(e.message);}}
   finally{busy=false;for(const [n,disabled] of controls)if(n.isConnected)n.disabled=disabled;}
  }
+ // ---- Step by step: the same form, one part per screen, with Back and Next. Same fields, same checks, same signing.
+ let guideState=null;
+ const stepName=(key,form)=>{
+  if(key==='who')return 'What is it for, and who gets it?';
+  if(key==='units')return 'Which unit?';
+  if(key==='notes')return 'Anything to note?';
+  if(key==='sign')return draft.kind==='checkout'?'Sign and send':draft.kind==='return'?'Sign the check-in':'Sign for it';
+  const [u,part]=key.split('-'),legend=form.querySelector('fieldset[data-gf="'+u+'"] > legend')?.textContent||'Unit';
+  return legend+' — '+({details:'the unit',checks:'checks',photo:'photo'}[part]||part);
+ };
+ function guide(form,transfer){
+  form.classList.add('tc-guided');
+  const tag=(n,key)=>{n.dataset.g=key;};
+  let fieldIndex=0;
+  for(const c of [...form.children]){
+   if(c.tagName==='FIELDSET'){
+    const u='u'+fieldIndex++;c.dataset.gf=u;let phase='details';
+    for(const k of [...c.children]){
+     if(k.tagName==='LEGEND')continue;
+     if(k.querySelector?.('input[data-transfer-photo]')||(k.classList.contains('tc-evidence')&&!k.classList.contains('tc-original-evidence')&&k.previousElementSibling?.dataset.g===u+'-photo')){tag(k,u+'-photo');continue;}
+     if(k.classList.contains('tc-service-checks')){tag(k,u+'-checks');continue;}
+     if(draft.kind==='checkout'&&k.tagName==='SMALL'&&/checks\./.test(k.textContent))phase='checks';
+     if(draft.kind==='return'&&k.querySelector?.('select option[value="false"]')&&/repair/i.test(k.textContent))phase='checks';
+     if(k.tagName==='BUTTON'&&k.textContent==='Remove unit'){tag(k,u+'-details');continue;}
+     tag(k,u+'-'+phase);
+    }
+    continue;
+   }
+   if(c.matches('.cos-daily-signoff,button[type=submit]')){tag(c,'sign');continue;}
+   if(c.matches('.tc-note-ready,.tc-receipt-comparison,details')||c.querySelector?.('textarea[aria-label="Transfer notes"]')){tag(c,'notes');continue;}
+   if(draft.kind==='checkout')tag(c,c.querySelector?.('select[aria-label="What is this equipment for?"],select[aria-label="Receiving Service technician"]')||c.classList.contains('tc-purpose-note')?'who':'units');
+  }
+  const keys=[];for(const n of form.querySelectorAll('[data-g]'))if(!keys.includes(n.dataset.g))keys.push(n.dataset.g);
+  const order=k=>k==='who'?0:k==='units'?1:k==='notes'?8e3:k==='sign'?9e3:10+Number(k.slice(1,k.indexOf('-')))*10+({details:0,checks:1,photo:2}[k.split('-')[1]]??3);
+  keys.sort((a,b)=>order(a)-order(b));
+  const nav=element('div','','tc-guide');nav.setAttribute('aria-label','Step by step');
+  const count=element('small','','tc-guide-count'),name=element('h2','','tc-guide-name'),bar=element('div','','tc-guide-bar'),fill=element('div');bar.append(fill);
+  const added=element('ul','','tc-guide-added');
+  nav.append(count,bar,name,added);form.prepend(nav);
+  const moves=element('div','','tc-guide-moves');
+  const back=button('‹ Back',()=>go(-1),true),next=button('Next ›',()=>go(1));next.classList.add('tc-guide-next');
+  moves.append(back,next);
+  const all=button('Show everything on one page',()=>{draft.guided=false;persist().catch(()=>{});render(transfer);},true);all.classList.add('tc-guide-all');
+  form.append(moves,all);
+  guideState={form,keys,count,name,fill,added,back,next};
+  if(!keys.includes(draft.gstep))draft.gstep=keys[0];
+  applyStep();
+ }
+ function applyStep(){
+  const g=guideState;if(!g||!g.form.isConnected)return;
+  const at=Math.max(0,g.keys.indexOf(draft.gstep)),key=g.keys[at],u=key.startsWith('u')?key.slice(0,key.indexOf('-')):'';
+  for(const n of g.form.querySelectorAll('[data-g]'))n.classList.toggle('g-on',n.dataset.g===key);
+  for(const n of g.form.querySelectorAll('fieldset[data-gf]'))n.classList.toggle('g-on',n.dataset.gf===u);
+  g.count.textContent='Step '+(at+1)+' of '+g.keys.length;g.name.textContent=stepName(key,g.form);g.fill.style.width=Math.round((at+1)/g.keys.length*100)+'%';
+  g.added.replaceChildren();if(key==='units')for(const i of draft.items)g.added.append(element('li','✓ '+i.family+' '+i.unit_tag+' added'));
+  g.back.hidden=at===0;g.next.hidden=at===g.keys.length-1;
+  root.querySelector('[data-transfer-submit-error]')?.remove();
+ }
+ function stepProblem(key){
+  const g=guideState;
+  for(const n of g.form.querySelectorAll('[data-g="'+key+'"]')){
+   const bad=[...n.querySelectorAll('input,select,textarea')].concat(n.matches('input,select,textarea')?[n]:[]).find(c=>c.willValidate&&!c.checkValidity());
+   if(bad){const caption=bad.getAttribute('aria-label')||bad.closest('label')?.firstChild?.textContent?.trim()||'this';return {detail:bad.type==='checkbox'?'Tick or answer every line on this screen before you go on. If something is not right, say so in the notes instead of ticking it.':'Answer "'+caption.replace(/\s\d+$/,'')+'" before you go on.',control:bad};}
+  }
+  if(key==='units'&&draft.kind==='checkout'&&!draft.items.length)return {detail:'Find the unit, pick it, then tap "Add unit to handoff".'};
+  if(key.endsWith('-photo')){const index=Number(key.slice(1,key.indexOf('-'))),item=draft.items[index];if(item&&!item.missing&&needsPhoto(item)&&!draft.photos.some(p=>p.equipment_key===item.equipment_key))return {detail:'Take the photo of '+item.family+' '+item.unit_tag+' before you go on.',control:g.form.querySelector('[data-transfer-photo="'+index+'"]')};}
+  if(key.endsWith('-details')&&draft.kind!=='return'){const index=Number(key.slice(1,key.indexOf('-'))),item=draft.items[index];if(item)try{parts(item.partsText);}catch(e){return {detail:e.message,control:fieldFor(index,'partsText')};}}
+  return null;
+ }
+ function go(step){
+  const g=guideState;if(!g||busy)return;const at=g.keys.indexOf(draft.gstep);
+  if(step>0){const issue=stepProblem(draft.gstep);if(issue){showSubmitError(issue.detail,issue.control);return;}}
+  draft.gstep=g.keys[Math.min(g.keys.length-1,Math.max(0,at+step))];persist().catch(()=>{});applyStep();
+  g.form.scrollIntoView({block:'start'});
+ }
+ // The start screen asks for a job by name; it opens here, step by step.
+ let pendingJob=null;
+ function runJob(job){
+  if(!current())return;if(!data){pendingJob=job;return;}pendingJob=null;
+  if(role==='it'&&job.kind==='checkout')return void start('checkout',null,{guided:true,purpose:job.purpose});
+  if(role==='it'&&job.kind==='return')return chooseReturns(true);
+  if(role==='service'&&job.kind==='receipt'){
+   const waiting=data.transfers.filter(canRecordReceipt);
+   if(waiting.length===1)return void start('receipt',waiting[0],{guided:true});
+   reset();heading(waiting.length?'Which one are you signing for?':'Nothing from IT is waiting for you',waiting.length?'Pick the equipment IT handed you.':'When IT hands you equipment, it shows here.');
+   root.append(button('Back',()=>home(),true));
+   for(const t of waiting)root.append(button(t.it_name+' → you · '+t.manifest.map(i=>i.family+' '+i.unit_tag).join(', ')+' · '+transferPurposeLabel(t.purpose),()=>start('receipt',t,{guided:true})));
+   root.scrollIntoView({block:'start'});
+  }
+ }
+ const onJob=e=>runJob(e.detail||{});
+ window.addEventListener('techcheck:start-job',onJob);
  void load();
- return ()=>{disposed=true;revision++;for(const u of urls)URL.revokeObjectURL(u);urls.clear();root.replaceChildren();};
+ return ()=>{window.removeEventListener('techcheck:start-job',onJob);disposed=true;revision++;for(const u of urls)URL.revokeObjectURL(u);urls.clear();root.replaceChildren();};
 }
