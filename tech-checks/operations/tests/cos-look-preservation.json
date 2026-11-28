@@ -1,0 +1,30 @@
+{
+  "contract": "COS_LOOK_PRESERVATION_V1",
+  "scope": "Reviewed reversal of the COS look (James, 28 Nov 2026): App.tsx loads the two look stylesheets; FleetDashboard.tsx hands the COS Board a way to read the mHelp list again. This layer sits inside the fresh-status layer (newest first). Inner baselines are unchanged.",
+  "files": [
+    {
+      "path": "App.tsx",
+      "candidateBlob": "04a3dc0bc74f5c274661fe4810a8cfe508682905",
+      "baselineBlob": "39b2b9edbde81019f2a534889694704b0bd9a1ae",
+      "replacements": [
+        {
+          "from": "import './continuation.css';\n",
+          "to": "import './continuation.css';\n// The COS look across the app (28 Nov 2026). Loaded after the other app styles; values in ./cosTheme.ts.\nimport './cosThemeApp.css';\nimport './cosThemeFleet.css';\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "FleetDashboard.tsx",
+      "candidateBlob": "f455294f416aff451faa37111dba8c8315a1dc3a",
+      "baselineBlob": "64ca4dd132ba9f003ff02615f4900fe588140ff4",
+      "replacements": [
+        {
+          "from": " unitAsked={boardAsk.n?boardAsk:null}/>}",
+          "to": " unitAsked={boardAsk.n?boardAsk:null} refreshInventory={durableFleet?undefined:()=>readMap(true)}/>}",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}
