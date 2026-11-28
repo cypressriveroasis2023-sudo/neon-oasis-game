@@ -65,6 +65,10 @@ Newest first. One line: date, what changed, what to watch.
   40 runs refused; AWS addresses 0 of 388); a manual us-east-1 run in a dip published 38 of 45. Same
   function v104, schedule and body. A later edit of job 2 or `cos_check_now_v1` must keep the header.
   Record and rollback `tech-checks/docs/db-changes/20261128_camera_sweep_us_east_1.sql`.
+- **2026-11-28** — Boards count tiles (James's go): on a phone the tiles go two to a row and each tile's line under the number spans the tile (it sat in the 13px icon column). `cosThemeApp.css`, scoped to `.cos-daily-board .cos-fleet-counts-only`; layout only.
+- **2026-11-28** — `camera_devices` row 609 `SNIPER 318`: `do_not_use` → null, `mhelp_product_id` → `1832148` (James's go;
+  he cleared DO NOT USE in mHelp). One row, no audit row, watchdog `ok`. Still held for `identity_mismatch` until the 2027
+  tracker drops "- DO NOT USE" from its name. Record and rollback `tech-checks/docs/db-changes/20261128_sniper318_check_back_on.md`.
 - **2026-11-28** — **Board asks the saved board to rebuild** (James: "I need this to work"). Live `cos-operations-pages` v170
   answers `features.durableFleetBoard: true`, so every app reads the **saved board** (`cos_fleet_board_private.runs`), not
   `/api/field-map` (repo `main` says `false`: the deployed bundle differs). Runs start only when an app POSTs
