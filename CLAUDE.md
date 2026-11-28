@@ -59,6 +59,12 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-11-28** — Tech Check: the camera sweep runs in edge region **us-east-1** (16:33 CT, James's
+  go). Cron job 2 and `cos_check_now_v1`'s sweep call send `x-region: us-east-1`; shards follow.
+  Why: every "checker refused" dip came from us-east-2 workers egressing on 77.113.x / 77.114.x (40 of
+  40 runs refused; AWS addresses 0 of 388); a manual us-east-1 run in a dip published 38 of 45. Same
+  function v104, schedule and body. A later edit of job 2 or `cos_check_now_v1` must keep the header.
+  Record and rollback `tech-checks/docs/db-changes/20261128_camera_sweep_us_east_1.sql`.
 - **2026-11-28** — **Board asks the saved board to rebuild** (James: "I need this to work"). Live `cos-operations-pages` v170
   answers `features.durableFleetBoard: true`, so every app reads the **saved board** (`cos_fleet_board_private.runs`), not
   `/api/field-map` (repo `main` says `false`: the deployed bundle differs). Runs start only when an app POSTs
