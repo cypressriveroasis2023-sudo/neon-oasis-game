@@ -292,9 +292,12 @@ test('a hand fix on the board is saved through the Camera status route and shows
   // None of these fixture units has an A#, so Add A# is offered with the other record fixes (James, 25 Nov).
   await expect.poll(() => fixButtons(host)).toEqual(['Move to shop', 'Change site', 'Rename', 'Correct IP', 'Add A#']);
   // What is wrong comes first, then troubleshooting; fixing the record comes after the unit's own pages.
-  const heads = await inBoard(host, root => [...root.querySelectorAll('#panel .box > h3')].map(head => head.textContent));
-  expect(heads[0]).toBe('Diagnosis');
-  expect(heads.indexOf('Fix the record')).toBe(heads.indexOf('Open') + 1);
+  const heads = await inBoard(host, root => [...root.querySelectorAll('#panel .box > h3, #panel details.fold > summary .ft')].map(head => head.textContent));
+  // James, 28 Nov: the answer and what to do come first; every other section folds to one line that says what is in it.
+  expect(heads[0]).toBe("What's going on");
+  expect(heads.indexOf('Fix the record')).toBe(heads.indexOf('Open in other apps') + 1);
+  expect(await inBoard(host, root => root.querySelectorAll('#panel button.fixbtn, #panel .tools .tool').length)).toBeGreaterThan(0);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#panel button')].filter(b => /^Check this unit now/.test(b.textContent)).length)).toBeLessThan(2);
   await pressFix(host, 'Move to shop');
   // The save says what it did to the count, once the saved reading is on the board.
   await expect.poll(() => toastText(host)).toBe('Saved. The count changed: Down 1 to 0.');
@@ -310,7 +313,7 @@ test('a hand fix on the board is saved through the Camera status route and shows
   // The unit page says it was set by hand, by whom, and offers the way back.
   const sheet = await panel(host);
   expect(sheet).toContain('Shop · set by hand');
-  expect(sheet).toContain('Set by hand on this unit');
+  expect(sheet).toContain('Set by hand');
   expect(sheet).toContain('Fixture Owner set placement to “Shop”');
   expect(await fixButtons(host)).toEqual(['Move to field', 'Change site', 'Rename', 'Correct IP', 'Add A#', 'Undo hand edits']);
   // The Changes tab lists every hand fix in force.
@@ -386,7 +389,7 @@ test('an address is saved as typed, against the revision it was read with, and s
   await typeAndSave(host, 'pinInput', '300 Main St, Houston, TX 77002');
   await expect.poll(() => server.sent.length).toBe(2);
   expect(server.sent[1]).toMatchObject({unitKey: 'SPOTTER 003', field: 'address', value: '300 Main St, Houston, TX 77002', expectedAddressRevision: null});
-  await expect.poll(() => panel(host)).toContain('Pin is from the address typed by hand in COS, at 29.76000, -95.36000.');
+  await expect.poll(() => panel(host)).toContain('Pin is from the address typed by hand in COS.');
   expect(state.errors).toEqual([]);
 });
 
@@ -1042,11 +1045,11 @@ test('a unit with cameras off names them and walks a tech through it without lea
   // The diagnosis names the camera that is off, instead of saying "listed below".
   expect(card).toContain('Off: SPOTTER 003 / Cam 2');
   expect(card).not.toContain('listed below');
-  const heads = await inBoard(host, root => [...root.querySelectorAll('#panel .box > h3')].map(head => head.textContent));
-  expect(heads.indexOf('Troubleshoot')).toBeGreaterThan(heads.indexOf('Diagnosis'));
+  const heads = await inBoard(host, root => [...root.querySelectorAll('#panel .box > h3, #panel details.fold > summary .ft')].map(head => head.textContent));
+  expect(heads.indexOf('Troubleshoot')).toBeGreaterThan(heads.indexOf("What's going on"));
   // James: the tools must not blend in. A bright bar right under the diagnosis names them and jumps to them.
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel .tools .tool b')].map(b => b.textContent))).toContain('Troubleshoot');
-  expect(await inBoard(host, root => root.querySelector('#panel .tools')?.previousElementSibling?.querySelector('h3')?.textContent)).toBe('Diagnosis');
+  expect(await inBoard(host, root => root.querySelector('#panel .tools')?.previousElementSibling?.querySelector('h3')?.textContent)).toBe("What's going on");
   expect(heads.indexOf('Troubleshoot')).toBeLessThan(heads.indexOf('Fix the record'));
   const answer = label => inBoard(host, (root, wanted) => { const b = [...root.querySelectorAll('#panel .trbtn')].find(x => x.textContent === wanted); b?.click(); return Boolean(b); }, label);
   if (process.env.SHOT) { await inBoard(host, root => root.querySelector('#panel .tools').scrollIntoView({block: 'center'})); await page.screenshot({path: process.env.SHOT.replace('.png', '-top.png')}); }
