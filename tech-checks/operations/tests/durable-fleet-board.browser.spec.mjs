@@ -162,3 +162,26 @@ test('with the saved board on, the COS Board Refresh asks the server to rebuild 
  await host.evaluate(element=>element.cosBoardRoot.getElementById('refresh').click());
  await expect.poll(posts).toBeGreaterThan(before);
 });
+
+test('a COS Board left up on the shop TV asks for a rebuild by itself when its mHelp copy is old, with nobody tapping',async({page},info)=>{
+ test.skip(info.project.name!=='mobile-390','the COS Board is the phone Fleet screen');
+ const f=fieldProductFixture();
+ // As live: the list comes from mHelp's own API and says when it was last read, here long ago.
+ Object.assign(f.field.uploadInventory,{source:'mhelpdesk_api',lastApiReadAt:'2026-10-06T17:00:00Z'});
+ const unit={unit:'HELIOS 1',placement:'FIELD',site:'Fixture yard',siteNamePending:false,state:'GREEN',cameras:1,online:1,offline:0,unknown:0,down:[],onlineInShop:false,publicIp:null,observedAt:f.health.refreshedAt||new Date().toISOString(),cameraList:[{name:'HELIOS 1 / Cam 1',status:'online',atSite:true}],source:'star4live'};
+ const {app,state}=await mountFleet(page,false,{field:f.field,health:f.health,productConnections:f.connections,features:{durableFleetBoard:true},skipInitialFieldCount:true,
+  cameraStatus:{contract:'COS_STAR_UNIT_STATUS_V1',units:[unit],counts:{units:1},feed:{provider:'star4live',syncedAt:unit.observedAt,status:'ok',enabled:true,fresh:true,ageMs:1000},handEditsRead:true,otherSourcesRead:true,canEdit:false,refreshedAt:unit.observedAt,source:'Star4Live'}});
+ const board=completedBoard(f.health,f.field,f.connections,null,f.now);
+ const saved={contract:'COS_DURABLE_FLEET_RESPONSE_V1',latest:{id:'completed-1',payload:board},refresh:{state:'completed'},history:[]};
+ await page.route('**/functions/v1/cos-operations-pages',async route=>{
+  if(route.request().method()!=='POST')return route.fallback();const req=route.request().postDataJSON();
+  if(!req.path.startsWith('/api/fleet-saved-board'))return route.fallback();state.calls.push(req);
+  return route.fulfill({headers:{'access-control-allow-origin':'http://127.0.0.1:4173'},json:saved});
+ });
+ await page.reload();
+ const host=app.locator('.cos-board-host');await expect(host).toBeVisible();
+ // The fixture's mHelp read is long past, as on a TV left up overnight.
+ await host.evaluate(element=>element.cosBoardRoot.getElementById('tvGo').click());
+ await expect.poll(()=>host.evaluate(element=>element.cosBoardRoot.getElementById('cosb').classList.contains('tv'))).toBe(true);
+ await expect.poll(()=>state.calls.filter(c=>c.path==='/api/fleet-saved-board/refresh'&&c.method==='POST').length,{timeout:15000}).toBeGreaterThan(0);
+});
