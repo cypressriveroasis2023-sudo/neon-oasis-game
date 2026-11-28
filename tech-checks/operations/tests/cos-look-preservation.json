@@ -1,6 +1,6 @@
 {
   "contract": "COS_LOOK_PRESERVATION_V1",
-  "scope": "Reviewed reversal of the COS look (James, 28 Nov 2026): App.tsx loads the two look stylesheets; FleetDashboard.tsx hands the COS Board a way to read the mHelp list again. This layer sits inside the fresh-status layer (newest first). Inner baselines are unchanged.",
+  "scope": "Reviewed reversal of the COS look (James, 28 Nov 2026): App.tsx loads the two look stylesheets; FleetDashboard.tsx hands the COS Board a way to read the mHelp list again (a saved-board rebuild where the saved board is on, otherwise a map read). This layer sits inside the fresh-status layer (newest first). Inner baselines are unchanged.",
   "files": [
     {
       "path": "App.tsx",
@@ -16,12 +16,12 @@
     },
     {
       "path": "FleetDashboard.tsx",
-      "candidateBlob": "f455294f416aff451faa37111dba8c8315a1dc3a",
+      "candidateBlob": "3a5ae8953f8c49c070e1f495dc7433dd1617bfbc",
       "baselineBlob": "64ca4dd132ba9f003ff02615f4900fe588140ff4",
       "replacements": [
         {
           "from": " unitAsked={boardAsk.n?boardAsk:null}/>}",
-          "to": " unitAsked={boardAsk.n?boardAsk:null} refreshInventory={durableFleet?undefined:()=>readMap(true)}/>}",
+          "to": " unitAsked={boardAsk.n?boardAsk:null} refreshInventory={durableFleet?()=>api.post('/api/fleet-saved-board/refresh',{}).then(()=>cameras.refresh()):()=>readMap(true)}/>}",
           "count": 1
         }
       ]

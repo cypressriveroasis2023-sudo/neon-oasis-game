@@ -59,6 +59,12 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-11-28** — **Board asks the saved board to rebuild** (James: "I need this to work"). Live `cos-operations-pages` v170
+  answers `features.durableFleetBoard: true`, so every app reads the **saved board** (`cos_fleet_board_private.runs`), not
+  `/api/field-map` (repo `main` says `false`: the deployed bundle differs). Runs start only when an app POSTs
+  `/api/fleet-saved-board/refresh`; none did after the 10:51 failures (mHelp down 9:50-11:51), so the board kept the 10:29 run
+  and mHelp's 9:50 read all afternoon. Now the COS Board's Refresh, and its own old-copy check, POST that refresh (FleetDashboard
+  `refreshInventory`). Check runs with: `select started_at,state,error_code from cos_fleet_board_private.runs order by 1 desc`.
 - **2026-11-28** — **Board re-reads mHelp** (James's go). A phone left open kept the 9:05 mHelp list all afternoon and the
   board said "not read since 9:50, reconnect" while mHelp was fine. Now `CosBoardLanding` gets `refreshInventory` (Fleet's
   `readMap(true)`): Refresh calls it, and the board calls it itself when its copy's `lastApiReadAt` is over 25 min old (at most

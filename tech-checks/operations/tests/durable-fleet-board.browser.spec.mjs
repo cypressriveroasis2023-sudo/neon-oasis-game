@@ -142,3 +142,23 @@ for(const outcome of ['succeeds','fails'])test('reopening with only the compact 
   await expect(stat('online')).toHaveText(shown.online);await expect(board.locator('.cos-fleet-heading')).not.toContainText('No successful saved health read');
  }
 });
+
+test('with the saved board on, the COS Board Refresh asks the server to rebuild it, so mHelp never stays on an old copy',async({page},info)=>{
+ test.skip(info.project.name!=='mobile-390','the COS Board is the phone Fleet screen');
+ const f=fieldProductFixture();
+ const first=completedBoard(f.health,f.field,f.connections,null,f.now);
+ const value={contract:'COS_DURABLE_FLEET_RESPONSE_V1',latest:{id:'completed-1',payload:first},refresh:{state:'completed'},history:[]};
+ const calls=[];
+ await page.route('**/functions/v1/cos-operations-pages',async route=>{
+  if(route.request().method()!=='POST')return route.fallback();const req=route.request().postDataJSON();
+  if(!req.path.startsWith('/api/fleet-saved-board'))return route.fallback();calls.push(req);
+  return route.fulfill({headers:{'access-control-allow-origin':'http://127.0.0.1:4173'},json:value});
+ });
+ const unit={unit:'HELIOS 1',placement:'FIELD',site:'Fixture yard',siteNamePending:false,state:'GREEN',cameras:1,online:1,offline:0,unknown:0,down:[],onlineInShop:false,publicIp:null,observedAt:f.health.refreshedAt||new Date().toISOString(),cameraList:[{name:'HELIOS 1 / Cam 1',status:'online',atSite:true}],source:'star4live'};
+ const {app,state}=await mountFleet(page,false,{field:f.field,health:f.health,productConnections:f.connections,features:{durableFleetBoard:true},skipInitialFieldCount:true,
+  cameraStatus:{contract:'COS_STAR_UNIT_STATUS_V1',units:[unit],counts:{units:1},feed:{provider:'star4live',syncedAt:unit.observedAt,status:'ok',enabled:true,fresh:true,ageMs:1000},handEditsRead:true,otherSourcesRead:true,canEdit:false,refreshedAt:unit.observedAt,source:'Star4Live'}});
+ const host=app.locator('.cos-board-host');await expect(host).toBeVisible();
+ const posts=()=>[...calls,...state.calls].filter(c=>c.path==='/api/fleet-saved-board/refresh'&&c.method==='POST').length,before=posts();
+ await host.evaluate(element=>element.cosBoardRoot.getElementById('refresh').click());
+ await expect.poll(posts).toBeGreaterThan(before);
+});
