@@ -5,6 +5,18 @@ import {start} from './watchful-setup-e2e/server.mjs';
 // The whole job on a phone, against the real rules: a Service tech checks a Spotter from start to
 // "sent to the office", IT signs it off, then IT imports Watchful's last-event list.
 let server;
+// r5 (11/29): every upload needs the "covered" tick, a job starts with its trigger and mHelp ticket, step 7 is recorded
+// per camera, a walk-test pass needs the alert ID and the step-9 tick, and the office checks every photo before sign-off.
+async function covered(dlg, label) {
+  const box = dlg.locator('.ws-cover', {hasText: label}).first();
+  await box.locator('.ws-cover-tick input').check();
+  await box.locator('input[type=file]').setInputFiles(photo);
+}
+async function install(dlg) {
+  await dlg.getByRole('button', {name: /^Install/}).click();
+  await dlg.getByLabel('mHelp ticket number').fill('48213');
+  await dlg.getByRole('button', {name: 'Start the job'}).click();
+}
 const shots = process.env.WS_SHOTS || '';
 if (shots) mkdirSync(shots, {recursive: true});
 let n = 0;
@@ -22,14 +34,14 @@ test('a Service tech takes a Spotter from start to the office, IT signs it off',
   const dlg = page.locator('dialog.ws-dialog');
   await expect(dlg.getByRole('heading', {name: 'Watchful setup check'})).toBeVisible();
   await snap(page, 'home');
-  await dlg.getByRole('button', {name: /Start a check on a unit/}).click();
+  await dlg.getByRole('button', {name: /Start a Signal Job/}).click();
   await dlg.getByLabel('Unit number').fill('236');
   await dlg.getByRole('button', {name: /Spotter 236HD/}).click();
   await snap(page, 'type');
   await dlg.getByRole('button', {name: /Spotter \(NVR trailer\).*COS says/}).click();
   await dlg.getByLabel('Site name').fill('District West Phase 3');
   await dlg.getByRole('button', {name: 'Next'}).click();
-  await dlg.getByRole('button', {name: /New install/}).click();
+  await install(dlg);
   await expect(dlg.getByText('COS has this recorder on file as')).toBeVisible();
   await snap(page, 'recorder');
   await dlg.getByRole('button', {name: /Yes, the label says ALI-NR040F-1/}).click();
@@ -49,11 +61,13 @@ test('a Service tech takes a Spotter from start to the office, IT signs it off',
   const walkTitle = dlg.getByRole('heading', {name: 'Walk test', exact: true});
   let shotItem = false, shotPhoto = false, shotHours = false;
   for (let guard = 0; guard < 200 && !(await walkTitle.isVisible()); guard++) {
-    const next = dlg.getByRole('button', {name: /Do the next step/});
+    const next = dlg.getByRole('button', {name: /Do the next step|Step 7: check recording/});
     const done = dlg.getByRole('button', {name: /✓ Done — it is set like this/});
     const take = dlg.locator('label.ws-photo', {hasText: 'Take the photo'});
+    const rec = dlg.locator('.ws-cover', {hasText: 'Pass: screenshot the playback'});
     const option = dlg.locator('button.ws-pick').first();
-    if (await take.isVisible()) { if (!shotPhoto) { await snap(page, 'photo-needed'); shotPhoto = true; } await take.locator('input').setInputFiles(photo); }
+    if (await rec.isVisible()) await covered(dlg, 'Pass: screenshot the playback');
+    else if (await take.isVisible()) { if (!shotPhoto) { await snap(page, 'photo-needed'); shotPhoto = true; } await covered(dlg, 'Take the photo'); }
     else if (await done.isVisible()) { if (!shotItem) { await snap(page, 'step'); shotItem = true; } await done.click(); }
     else if (await option.isVisible()) { if (!shotHours) { await snap(page, 'step-choice'); shotHours = true; } await option.click(); }
     else if (await next.isVisible()) await next.click();
@@ -61,7 +75,7 @@ test('a Service tech takes a Spotter from start to the office, IT signs it off',
   }
   await expect(walkTitle).toBeVisible();
   await snap(page, 'walk-start');
-  await dlg.locator('label.ws-photo', {hasText: 'Test mode is ON'}).locator('input').setInputFiles(photo);
+  await covered(dlg, 'Test mode is ON');
   await expect(dlg.getByText(/Test mode on —/)).toBeVisible();
   for (let ch = 1; ch <= 4; ch++) {
     await dlg.getByRole('button', {name: `Test Spotter 236HD ch${ch}`}).click();
@@ -72,11 +86,13 @@ test('a Service tech takes a Spotter from start to the office, IT signs it off',
     }
     await dlg.getByRole('button', {name: /Watchful got the event/}).click();
     if (ch === 1) await snap(page, 'event-time');
-    await dlg.locator('label.ws-photo', {hasText: 'Screenshot the event'}).locator('input').setInputFiles(photo);
+    await dlg.getByLabel('Alert ID').fill('A-548990' + ch);
+    await dlg.locator('.ws-step9 input').check();
+    await covered(dlg, 'Screenshot the alert');
     await expect(dlg.getByText(`✓ Spotter 236HD ch${ch} passed.`)).toBeVisible();
   }
   await snap(page, 'walk-all-passed');
-  await dlg.locator('label.ws-photo', {hasText: 'Test mode is OFF'}).locator('input').setInputFiles(photo);
+  await covered(dlg, 'Test mode is OFF');
   await expect(dlg.getByText(/Every step is done/)).toBeVisible();
   await snap(page, 'send');
   await dlg.getByRole('button', {name: 'Send to the office'}).click();
@@ -90,11 +106,14 @@ test('a Service tech takes a Spotter from start to the office, IT signs it off',
   await snap(page, 'office');
   await dlg.getByLabel('Cameras sending events').fill('3');
   await dlg.getByLabel('Cameras in Watchful').fill('4');
-  await dlg.locator('label.ws-photo', {hasText: 'Screenshot of that card'}).locator('input').setInputFiles(photo);
+  await covered(dlg, 'Screenshot of that card');
   await dlg.getByRole('button', {name: /Sign off/}).click();
   await expect(dlg.locator('.ws-status')).toHaveText(/don't match/);
   await snap(page, 'office-mismatch');
+  await dlg.getByRole('button', {name: /I opened all \d+: none shows a token/}).click();
   await dlg.getByLabel('Cameras sending events').fill('4');
+  await dlg.getByLabel('Cameras in Watchful').fill('4');
+  await covered(dlg, 'Screenshot of that card');
   await dlg.getByRole('button', {name: /Sign off/}).click();
   await expect(dlg.getByText(/is signed off and live/)).toBeVisible();
   await snap(page, 'signed-off');
@@ -133,12 +152,12 @@ test('a Helios fills its cameras and speaker from COS; a model not on the list a
   await page.goto(server.url + '/?as=josh');
   await page.getByRole('button', {name: /Watchful setup check/}).click();
   const dlg = page.locator('dialog.ws-dialog');
-  await dlg.getByRole('button', {name: /Start a check on a unit/}).click();
+  await dlg.getByRole('button', {name: /Start a Signal Job/}).click();
   await dlg.getByLabel('Unit number').fill('helios 005');
   await dlg.getByRole('button', {name: /Helios 005/}).first().click();
   await dlg.getByRole('button', {name: /Helios.*COS says/}).click();
   await dlg.getByRole('button', {name: 'Next'}).click();
-  await dlg.getByRole('button', {name: /New install/}).click();
+  await install(dlg);
   await expect(dlg.getByText('Model: ALI-PZ40-UZAI-D  ✓ from COS')).toBeVisible();
   await expect(dlg.getByText(/Model: model not read/)).toBeVisible();
   await snap(page, 'helios-cameras');
@@ -148,12 +167,12 @@ test('a Helios fills its cameras and speaker from COS; a model not on the list a
   // a Solar Spotter whose camera model is not on the list
   await page.goto(server.url + '/?as=josh');
   await page.getByRole('button', {name: /Watchful setup check/}).click();
-  await dlg.getByRole('button', {name: /Start a check on a unit/}).click();
+  await dlg.getByRole('button', {name: /Start a Signal Job/}).click();
   await dlg.getByLabel('Unit number').fill('029');
   await dlg.getByRole('button', {name: /SolarSpotter 029/}).click();
   await dlg.getByRole('button', {name: /Solar Spotter \(SS\).*COS says/}).click();
   await dlg.getByRole('button', {name: 'Next'}).click();
-  await dlg.getByRole('button', {name: /New install/}).click();
+  await install(dlg);
   // COS has cameras and no recorder for it: no recorder question, straight to the cameras
   await expect(dlg.getByRole('heading', {name: 'The cameras'})).toBeVisible();
   await expect(dlg.getByRole('button', {name: /This unit has a recorder/})).toBeVisible();

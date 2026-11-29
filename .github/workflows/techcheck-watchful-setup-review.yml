@@ -5,6 +5,8 @@ on:
       - 'tech-checks/watchful-setup/**'
       - 'tech-checks/database-maintenance/watchful-setup-*.sql'
       - 'tech-checks/database-maintenance/watchful-morning-*.sql'
+      - 'tech-checks/database-maintenance/watchful-signal-*.sql'
+      - 'tech-checks/operations/tests/watchful-signal*'
       - 'tech-checks/operations/tests/watchful-morning-*'
       - 'tech-checks/operations/tests/watchful-setup*'
       - 'tech-checks/operations/tests/playwright.watchful.config.mjs'
@@ -25,13 +27,17 @@ jobs:
           cache-dependency-path: tech-checks/operations/package-lock.json
       - name: The change file matches its sources
         run: node tech-checks/watchful-setup/tools/assemble.mjs --check
+      - name: The r5 change file and its rollback match their sources
+        run: node tech-checks/watchful-setup/tools/assemble-v2.mjs --check
       - name: Screens parse
-        run: node --check tech-checks/watchful-setup/host.js && node --check tech-checks/watchful-setup/client.js && node --check tech-checks/watchful-setup/model.js
+        run: node --check tech-checks/watchful-setup/host.js && node --check tech-checks/watchful-setup/client.js && node --check tech-checks/watchful-setup/model.js && node --check tech-checks/watchful-setup/signal-model.js && node --check tech-checks/watchful-setup/edge/signal-imports.js
       - name: Install locked review dependencies
         run: npm ci
         working-directory: tech-checks/operations
       - name: Spec acceptance tests on the real change file, screen logic, rollback
         run: node --test tests/watchful-setup-sql.test.mjs tests/watchful-setup-model.test.mjs tests/watchful-setup-rollback.test.mjs tests/watchful-setup-models.test.mjs tests/watchful-morning-message.test.mjs
+      - name: r5 Signal Jobs acceptance tests (spec section 13), rollback, model and import route
+        run: node --test tests/watchful-signal-sql.test.mjs tests/watchful-signal-model.test.mjs tests/watchful-signal-rollback.test.mjs tests/watchful-signal-api.test.mjs
         working-directory: tech-checks/operations
       - name: Install Chromium
         run: npx playwright install --with-deps chromium

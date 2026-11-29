@@ -1,0 +1,100 @@
+-- Rollback of the r5 Signal Jobs change (watchful-signal-check-v2.sql). Restores GB-24 v1 exactly as applied.
+-- Keeps: the audit log (append-only, as always) and the enum value 'closed' (Postgres cannot drop an enum value;
+-- nothing in v1 uses it). Stops with a message, changing nothing, if a row would not fit v1 again.
+do $$ begin
+  if exists (select 1 from app_private.ws_installs where status::text = 'closed') then
+    raise exception 'Rollback stopped: % closed Pickup job(s) exist. Decide what they become in v1 first.', (select count(*) from app_private.ws_installs where status::text = 'closed');
+  end if;
+  if exists (select 1 from app_private.ws_unit_placement where placement in ('archived','unknown')) then
+    raise exception 'Rollback stopped: % unit placement(s) are archived/unknown, which v1 does not have. Decide what they become first.',
+      (select count(*) from app_private.ws_unit_placement where placement in ('archived','unknown'));
+  end if;
+end $$;
+
+-- triggers on v1 tables
+drop trigger if exists ws_signal_item_scope on app_private.ws_install_items;
+drop trigger if exists ws_keep_signal_cameras on app_private.ws_install_cameras;
+drop trigger if exists ws_walk_attempt_immutable on app_private.ws_walk_test_attempts;
+drop trigger if exists ws_evidence_sha on app_private.ws_evidence;
+drop trigger if exists ws_evidence_no_delete on app_private.ws_evidence;
+drop trigger if exists ws_office_shot_checked on app_private.ws_evidence;
+drop trigger if exists ws_signal_live_gate on app_private.ws_installs;
+drop trigger if exists ws_names_last_events on app_private.ws_camera_last_events;
+drop trigger if exists ws_names_name_map on app_private.ws_camera_name_mappings;
+drop trigger if exists ws_names_unit_cameras on app_private.ws_unit_cameras;
+
+-- v2 public calls
+do $$ declare f record;
+begin
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'public' and p.proname like 'ws\_signal\_%\_v1' loop
+    execute format('drop function %s', f.sig);
+  end loop;
+end $$;
+
+-- v1 objects that r5 replaced, restored from the v1 source
+drop view app_private.ws_walk_test_status;
+-- @v1 view app_private.ws_walk_test_status
+-- @v1 function app_private.ws_camera_last_item_done
+-- @v1 function app_private.ws_submit_blockers
+-- @v1 function app_private.ws_status_text
+-- @v1 function app_private.ws_file_ok
+-- @v1 function public.ws_import_v1
+
+-- v2 functions
+do $$ declare f record;
+begin
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'app_private' and p.proname in (
+             'ws_signal_item_step','ws_signal_steps_for','ws_trg_signal_item_scope','ws_signal_latest_step','ws_signal_record_step',
+             'ws_trg_walk_attempt_immutable','ws_signal_walk','ws_trg_evidence_sha','ws_signal_redaction_ok','ws_signal_blockers',
+             'ws_trg_signal_live_gate','ws_trg_office_shot_checked','ws_signal_start','ws_signal_close_pickup','ws_signal_confirm_assumption',
+             'ws_trg_keep_signal_cameras','ws_serial_shaped','ws_has_ipv4','ws_clean_name','ws_clean_column','ws_lower_keys','ws_try_time',
+             'ws_trg_no_serial_names','ws_unit_for_name','ws_clean_dropped','ws_signal_import_inhand','ws_signal_import_placement',
+             'ws_watchful_row','ws_signal_import_watchful','ws_signal_map_router','ws_unit_live_days','ws_walk_alert_time',
+             'ws_signal_daily_check','ws_signal_summary_line','ws_signal_ack','ws_signal_photo','ws_signal_extras','ws_signal_report',
+             'ws_signal_daily_json','ws_packet_json') loop
+    -- cascade only reaches r5's own triggers on r5's own tables: its triggers on v1 tables were dropped above
+    execute format('drop function if exists %s cascade', f.sig);
+  end loop;
+end $$;
+
+-- v2 tables
+drop table app_private.ws_packet_files;
+drop table app_private.ws_missed_alarm_packets;
+drop table app_private.ws_signal_acks;
+drop table app_private.ws_daily_check_cameras;
+drop table app_private.ws_daily_check_units;
+drop table app_private.ws_daily_check_runs;
+drop table app_private.ws_router_unit_map;
+drop table app_private.ws_inhand_rows;
+drop table app_private.ws_import_rejects;
+drop table app_private.ws_signal_imports;
+drop table app_private.ws_signal_assumptions;
+drop table app_private.ws_signal_steps;
+drop table app_private.ws_signal_step_map;
+drop table app_private.ws_signal_scope;
+
+-- v2 columns
+alter table app_private.ws_installs drop column trigger_type, drop column mhelp_ticket;
+alter table app_private.ws_walk_test_attempts drop column alert_id, drop column names_camera_ok;
+alter table app_private.ws_evidence drop column sha256, drop column redaction_confirmed, drop column office_redaction_ok_by, drop column office_redaction_ok_at;
+alter table app_private.ws_alert_settings drop column walk_window_min;
+alter table app_private.ws_event_imports drop column file_sha256, drop column rejected_count, drop column dropped_column_names;
+alter table app_private.ws_camera_last_events drop column health_probe;
+alter table app_private.ws_unit_placement drop column read_at;
+alter table app_private.ws_unit_placement drop constraint ws_unit_placement_placement_check;
+alter table app_private.ws_unit_placement add constraint ws_unit_placement_placement_check check (placement in ('field','shop','test','burn_in'));
+
+-- grants as v1 left them
+revoke all on function public.ws_import_v1(text, timestamptz, jsonb) from public, anon;
+grant execute on function public.ws_import_v1(text, timestamptz, jsonb) to authenticated;
+do $$ declare f record;
+begin
+  for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+           where n.nspname = 'app_private' and p.proname like 'ws\_%' and p.proname <> 'ws_file_ok' loop
+    execute format('revoke all on function %s from public, anon, authenticated', f.sig);
+  end loop;
+end $$;
+grant execute on function app_private.ws_file_ok(text, boolean) to authenticated;
+revoke all on app_private.ws_walk_test_status from public, anon, authenticated;

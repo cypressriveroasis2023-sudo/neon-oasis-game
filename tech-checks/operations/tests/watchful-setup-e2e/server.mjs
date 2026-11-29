@@ -9,6 +9,7 @@ import {PGlite} from '@electric-sql/pglite';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));   // tech-checks/
 const change = readFileSync(join(root, 'database-maintenance/watchful-setup-check-v1.sql'), 'utf8');
+const signal = readFileSync(join(root, 'database-maintenance/watchful-signal-check-v2.sql'), 'utf8');   // r5, on top of v1
 export const PEOPLE = {
   josh: '00000000-0000-4000-8000-0000000000a1', teddy: '00000000-0000-4000-8000-0000000000b1', james: '00000000-0000-4000-8000-0000000000c1'};
 const TYPES = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.json': 'application/json'};
@@ -16,7 +17,7 @@ const TYPES = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'tex
 export async function start(port = 0) {
   const db = new PGlite();
   await db.exec(`
-    create role anon; create role authenticated;
+    create role anon; create role authenticated; create role service_role;
     create schema auth; create schema storage; create schema app_private;
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('test.actor',true),'')::uuid$$;
     create type public.app_role as enum ('pending','it','service','owner');
@@ -36,6 +37,7 @@ export async function start(port = 0) {
       ('HELIOS 013','Helios 013 / PTZ Cam 003 & Cam 004','IPC','ALI-PZ40-UZAI-D','Helios'), ('RII005 - Newmark/Gembler','Camera 1: F1DC','Reconeyez detector','detector_hdr_xrl','Recon');
   `);
   await db.exec(change);
+  await db.exec(signal);
   const files = new Map();
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
