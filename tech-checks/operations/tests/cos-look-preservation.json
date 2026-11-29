@@ -16,12 +16,12 @@
     },
     {
       "path": "FleetDashboard.tsx",
-      "candidateBlob": "3a5ae8953f8c49c070e1f495dc7433dd1617bfbc",
+      "candidateBlob": "0dcf7eb0eecb12f6bc8907ce6fdfd2d78be39aaf",
       "baselineBlob": "64ca4dd132ba9f003ff02615f4900fe588140ff4",
       "replacements": [
         {
           "from": " unitAsked={boardAsk.n?boardAsk:null}/>}",
-          "to": " unitAsked={boardAsk.n?boardAsk:null} refreshInventory={durableFleet?()=>api.post('/api/fleet-saved-board/refresh',{}).then(()=>cameras.refresh()):()=>readMap(true)}/>}",
+          "to": " unitAsked={boardAsk.n?boardAsk:null} refreshInventory={durableFleet?(background?:boolean)=>api.post('/api/fleet-saved-board/refresh',{}).then(()=>background?void window.setTimeout(()=>void cameras.refresh(),35000):cameras.refresh()):()=>readMap(true)}/>}",
           "count": 1
         }
       ]
