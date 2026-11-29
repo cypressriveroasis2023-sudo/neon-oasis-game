@@ -11,6 +11,7 @@
  */
 import mapData from './boardMap.json';
 import {BOARD_CSS} from './boardStyle';
+import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
 import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTrouble';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
@@ -71,7 +72,7 @@ const VENDOR_CSS = `
 @media (max-width:520px){.ven .vdays{grid-template-columns:1fr 1fr 1fr}.ven .vdays b:first-child,.ven .vday{grid-column:1/-1}.ven .vdays b:first-child{display:none}}
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + TROUBLE_CSS + ROUTER_CSS + VENDOR_CSS + COS_BOARD_THEME_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + TROUBLE_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -593,7 +594,7 @@ function rowEl(v){
 function setFilter(k){ S.filter = (S.filter===k && k!=="field") ? "field" : k; render(); }
 
 /* ---------- one unit ---------- */
-function openUnit(id){ S.openId=id; S.form=null; S.ipShown=false; S.tr={unit:id, ans:{}}; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
+function openUnit(id){ S.openId=id; S.fold={}; S.form=null; S.ipShown=false; S.tr={unit:id, ans:{}}; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
 function closeUnit(){ S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
@@ -670,7 +671,6 @@ function diagnose(v){
     else { const cur = v.hand.place ? v.e.place : v.feedPlace;
       ck.push(cur!==m.rec.place ? {k:"Shop or field", s:"warn", t:"mHelp says "+m.rec.place+". "+SRC(v)+" says "+cur+"."} : {k:"Shop or field", s:"ok", t:"mHelp and "+SRC(v)+" agree: "+m.rec.place}); }
   }
-  ck.push({k:"IP on record", s: v.ip ? "info" : "unk", t: v.ip ? ipCard(v.ip) : "None"});
   let cause;
   if(v.status==="notin") cause="This has a camera record but is not in mHelp, so it is not counted.";
   else if(v.place==="shop") cause = (fs==="up"||fs==="issues") ? "Online, but filed under shop. If it is really on a site, the placement is what needs fixing." : "In the shop. Nothing to troubleshoot unless it should be on a site.";
@@ -685,10 +685,25 @@ function diagnose(v){
   else cause = v.why || "No fresh reading. Do not treat this as down.";
   return { cause, ck };
 }
-function diagBox(v){ const d=diagnose(v);
-  return h("div",{class:"box"},h("h3",{text:"Diagnosis"}),h("p",{class:"cause",text:d.cause}),
-    h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}))])),
-    h("p",{class:"note",text:"Router readings are a hint only. A router online does not prove the cameras work."})); }
+/* A box folded to one line: its title and what is inside. Open or closed is remembered while the unit stays open. */
+function fold(box, title, line, openFirst){
+  if(!box) return null;
+  const h3=[...box.children].find(k=>k.tagName==="H3");
+  if(!S.fold) S.fold={};
+  const d=h("details",{class:box.className+" fold",id:box.id||null});
+  if(title in S.fold ? S.fold[title] : openFirst) d.open=true;
+  d.addEventListener("toggle",()=>{ S.fold[title]=d.open; });
+  d.append(h("summary",null,h("span",{class:"ft",text:title}),line ? h("span",{class:"fl",text:line}) : null));
+  for(const k of [...box.childNodes]) if(k!==h3) d.append(k);
+  return d;
+}
+/* James, 28 Nov: "I don't want to have to look for things." The answer and what to do now sit together at the top;
+   the steps join the diagnosis instead of a separate box further down. */
+function diagBox(v, todo){ const d=diagnose(v);
+  const st = todo ? todo.filter(t=>t && !/^Nothing to do\b/.test(t)) : [];
+  return h("div",{class:"box diag"},h("h3",{text:"What's going on"}),h("p",{class:"cause",text:d.cause}),
+    st.length ? h("div",{class:"todo"},h("b",{text:"What to do"}),h("ol",{class:"steps"},st.map(t=>h("li",{text:t})))) : null,
+    h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}))]))); }
 function camsBox(v){
   if(v.u.s==="a" || v.mhOnly) return null;
   const list = S.dev && S.dev[v.k];
@@ -740,7 +755,7 @@ function routerBox(v){
   if(r.carrier) kv.push(["Carrier", r.carrier]);
   kv.push(["Router", [r.model, r.serial].filter(Boolean).join(" · ")]);
   if(r.fw) kv.push(["Firmware", r.fw]);
-  if(r.ip) kv.push(["Router IP", r.ip+(r.ipFrom==="cos" ? " (from the COS record)" : "")]);
+  if(r.ip) kv.push(["Router IP", ipCard(r.ip)+(r.ipFrom==="cos" ? " (from the COS record)" : "")]);
   let far=null;
   if(r.gps){
     const pin=pinOf(v), maps="https://www.google.com/maps?q="+r.gps.lat.toFixed(5)+","+r.gps.lng.toFixed(5);
@@ -1153,14 +1168,7 @@ function drawPanel(){
   const dl=h("dl",{class:"kv"}); for(const [a,b] of kv) dl.append(h("dt",{text:a}),h("dd",{text:b}));
 
   const tb = troubleBox(v), ob = openBox(v);
-  const tbx = tb || h("div",{class:"box"},h("h3",{text:"What to do"}),h("ol",{class:"steps"},steps(v).map(s=>h("li",{text:s}))));
-  const dg = diagBox(v);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, camsBox(v), routerBox(v),
-    tbx,
-    ob, vendorBox(v, mm), locBox(v), logBox(v),
-    h("div",{class:"box"},h("h3",{text:"Details"}),dl, v.why?h("p",{class:"note",text:v.why}):null) ];
-  if(v.type==="Helios") body.push(powerBox(v));
-
+  const dg = diagBox(v, tb ? null : steps(v));
   /* Fix it */
   const can = S.can===true;
   const fx=h("div",{class:"box"},h("h3",{text:"Fix the record"}),h("p",{class:"note",text:"Only when COS has this unit's facts wrong. These change the record, not the cameras."}));
@@ -1195,31 +1203,36 @@ function drawPanel(){
     }
     fx.append(h("p",{class:"note",text:"A fix made by hand wins in COS and stays until someone undoes it. No new reading from mHelp or Star4Live replaces it. It is saved with your name and the time. mHelp is the official count, so make the same change in mHelp."}));
   }
-  /* Fixing the record comes after troubleshooting and the unit's own pages: most problems are not the record. */
-  body.splice(body.indexOf(ob)+1,0,fx);
-
-  /* Checking sits right before Troubleshoot, which uses it. James chose (25 Nov) to put troubleshooting ahead of
-     record fixes: the red record buttons under the diagnosis looked like the answer to a camera fault and are not.
-     Drawn only where the app can run a check and there is an A# to check against. */
+  /* One "Check this unit now": the bright button in the tools bar. Its answer shows right under it. */
+  let cb=null;
   if(!v.mhOnly && hooks && typeof hooks.onCheckUnit==="function"){
     const c = S.chk && S.chk.unit===v.id ? S.chk : null, pid = checkPid(v);
-    const cb=h("div",{class:"box chkb",id:"chkBox"},h("h3",{text:"Check it now"}));
-    if(!pid) cb.append(h("p",{class:"note",text:"This unit has no A# in COS yet, so there is nothing to check it against. "+(canLinkA(v) && S.can===true ? "Add it under Fix the record with Add A#." : "Give it an A# in mHelp first.")}));
-    else {
-      cb.append(h("div",{class:"fix"},h("button",{class:"fixbtn",type:"button",disabled:S.busy,
-        onclick:()=>checkNow(v)}, c && c.state==="run" ? "Checking…" : "Check this unit now")));
-      if(c && c.state!=="run") cb.append(h("p",{class:"note"+(c.state==="fail" ? " s-down" : c.tone==="up" ? " s-up" : c.tone==="down" ? " s-down" : ""),text:c.said}));
-      cb.append(h("p",{class:"note",text:"This asks the cameras at this unit right now instead of waiting for the next reading. It changes nothing in mHelp, Star4Live or InHand."}));
-    }
-    body.splice(body.indexOf(tbx),0,cb);
+    if(!pid) cb=h("p",{class:"note",id:"chkBox",style:"margin:-4px 2px 0",text:"This unit has no A# in COS yet, so there is nothing to check it against. "+(canLinkA(v) && S.can===true ? "Add it under Fix the record with Add A#." : "Give it an A# in mHelp first.")});
+    else if(c) cb=h("div",{class:"box chkb",id:"chkBox"},h("p",{class:"note"+(c.state==="run" ? "" : c.state==="fail" ? " s-down" : c.tone==="up" ? " s-up" : c.tone==="down" ? " s-down" : ""),
+      text: c.state==="run" ? "Checking the cameras now…" : c.said}));
   }
-  /* James: "i would have missed it cause it blends in." The tools sit in one bright bar right under the diagnosis,
-     so nobody has to scroll or search for them. Each one jumps to its box or runs straight away. */
-  const tools = toolsBar(v, tb);
-  if(tools) body.splice(body.indexOf(dg)+1,0,tools);
-  /* Anything sent to IT for this unit shows right under the tools, Open until someone closes it. */
-  const sbx = sentBox(v); if(sbx) body.splice(body.indexOf(tools || dg)+1,0,sbx);
-  body.push(histBox(v));
+  const tools = toolsBar(v, tb), sbx = sentBox(v);
+  /* James, 28 Nov: everything below the answer folds to one line that already says what is inside, so nothing has to
+     be hunted for and nothing long is in the way. A fold opens by itself when it holds a problem or a form in use. */
+  const rr = !v.mhOnly && S.rd ? (S.rd.get(unitKeyOf(v.k)) || S.rd.get(unitKeyOf(v.name))) : null;
+  const rFresh = rr && rr.at && Date.now()-Date.parse(rr.at) < ROUTER_DETAIL_FRESH_MS;
+  const rWord = !rr ? "No router linked" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : rr.status==="offline" ? "Offline" : "Unknown";
+  const rLine = [rWord, rr && rFresh && rr.status==="online" ? signalWord(rr.sig) && signalWord(rr.sig)+" signal" : "", rr && rr.carrier].filter(Boolean).join(" · ");
+  const pw = v.u.pw, pLine = !pw ? "No Victron reading" : typeof pw.b==="number" ? "Battery "+pw.b+"%"+(typeof pw.w==="number" ? " · "+pw.w+" W solar" : "") : (powerText(pw)||"No Victron reading");
+  const linkNames = ob ? [...ob.querySelectorAll(".links > .lk, .links > a")].map(x=>x.textContent).filter(t=>!/IP$/.test(t)) : [];
+  const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
+  const hx = (v.u && v.u.hx) || [];
+  const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
+  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, sbx, cb, camsBox(v), tb,
+    fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
+    v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
+    fold(locBox(v), "Where it is", where, S.form==="pin"),
+    fold(ob, "Open in other apps", linkNames.slice(0,5).join(" · ")+(linkNames.length>5 ? " · more" : ""), false),
+    fold(fx, "Fix the record", "Move, rename, correct the IP"+(canLinkA(v) ? ", add A#" : ""), fixOpen),
+    fold(vendorBox(v, mm), "Email a vendor", "Cancel a SIM · Eyeforce account", false),
+    fold(h("div",{class:"box"},h("h3",{text:"Details"}),dl, v.why?h("p",{class:"note",text:v.why}):null), "Details",
+      [v.place==="field" ? "Field" : "Shop", v.site, mm ? "A# "+mm.rec.id : ""].filter(Boolean).join(" · "), false),
+    hx.length ? fold(histBox(v), "Set by hand", hx.length+" change"+(hx.length===1?"":"s")+(hx[0] && hx[0].by ? " · latest by "+hx[0].by : ""), false) : null ];
 
   P.className="panel s-"+v.status;
   P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:LABEL[v.status]}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),h("div",{class:"pbody"},body));
@@ -1261,7 +1274,7 @@ function locBox(v){
   if(v.place!=="field" && !hand) return null;
   const addr = typed || (rec && rec.addr ? rec.addr : "") || (v.u && v.u.ad) || "";
   const dest = hand ? pin.lat+","+pin.lng : addr ? addr : pin ? pin.lat+","+pin.lng : "";
-  const says = hand ? "Pin is from the address typed by hand in COS, at "+llText(pin)+"."
+  const says = hand ? "Pin is from the address typed by hand in COS."
     : typed ? "This address was typed by hand in COS. COS could not place a pin for it"+(pin ? ", so the map still shows the mHelp address." : ", so it is not on the map.")
     : !pin ? "No pin yet, so it is not on the map."
     : pin.kind==="r" ? "Pin is from the mHelp address and is approximate."
