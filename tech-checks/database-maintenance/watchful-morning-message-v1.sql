@@ -1,5 +1,5 @@
 -- Watchful setup check: the 7 AM message (spec 2026-11-27, "quiet-camera alerts" and the daily digest).
--- Tech Check (goqrnolcvqnirjmzaeyk). NOT APPLIED until James says go.
+-- Tech Check (goqrnolcvqnirjmzaeyk). APPLIED 2026-11-29 ~01:52 UTC, James's go (migration watchful_morning_message_v1).
 --
 -- What: once a day, on the first run of the router-down alert job (16, :11/:41) at or after the digest time
 -- (ws_alert_settings global digest_time, 07:00 Central), public.ws_morning_alerts_v1() builds the day's digest
