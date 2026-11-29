@@ -145,8 +145,9 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
             results.append(b);
           }
           const typed = q.toUpperCase();
-          results.append(node('p', found.length ? 'Not the right one?' : 'COS has no unit called "' + q + '".', 'ws-note'));
-          results.append(button('Use "' + typed + '" exactly as typed', () => { start_.unit = {key: typed, label: q, cameras: []}; start_.type = ''; go(typeScreen); }, 'ws-big'));
+          // Not finding a unit is normal for a new or recommissioned one (its cameras are not in COS's camera list yet).
+          results.append(node('p', found.length ? 'Not the right one?' : '"' + q + '" is not in the camera list yet. That is normal for a new unit. Tap below to set it up; you pick its cameras on the next screens.', 'ws-note'));
+          results.append(button(found.length ? 'Use "' + typed + '" exactly as typed' : '➕ Set up ' + typed, () => { start_.unit = {key: typed, label: q, cameras: []}; start_.type = ''; go(typeScreen); }, 'ws-big' + (found.length ? '' : ' ws-go')));
         } catch (e) { if (mine === seq) tell(e.message, 'error'); }
       }, 300);
     };
