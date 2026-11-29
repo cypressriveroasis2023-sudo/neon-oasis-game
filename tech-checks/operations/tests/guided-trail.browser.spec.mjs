@@ -85,7 +85,7 @@ test('Service: Sign for a unit IT gave me, step by step; an install then leads s
  await page.getByRole('button',{name:'Sign & verify received equipment'}).click();
  await expect(page.getByText('Received by Service',{exact:true}).first()).toBeVisible();
  await expect(page.getByRole('status').or(page.getByRole('alert')).filter({hasText:'Next: at the site'})).toBeVisible();
- const go=page.getByRole('button',{name:'📡 Set up Sniper 001 at the site (Watchful setup)'});await expect(go).toBeVisible();await snap(page,'svc-received-next');
+ const go=page.getByRole('button',{name:'Set up Sniper 001 at the site (Watchful setup)'});await expect(go).toBeVisible();await snap(page,'svc-received-next');
  await go.click();expect(await page.evaluate(()=>watchfulAsked)).toEqual(['Sniper 001']);
  expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('accepted');
  expect(f.errors).toEqual([]);

@@ -137,7 +137,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     }
    }else if(t.state==='discrepancy')c.append(element('p','This handoff needs IT / Owner review. Reload to check its saved receipt details before continuing.'));
    if(role==='service'&&canRecordReceipt(t))c.append(button('Verify equipment received',()=>start('receipt',t)));
-   if(role==='service'&&t.state==='accepted'&&t.purpose==='installation')for(const i of t.manifest){const w=button('📡 Set up '+i.family+' '+i.unit_tag+' at the site (Watchful setup)',()=>window.dispatchEvent(new CustomEvent('techcheck:watchful-start',{detail:{find:i.family+' '+i.unit_tag}})));w.dataset.watchfulNext='';c.append(w);}
+   if(role==='service'&&t.state==='accepted'&&t.purpose==='installation')for(const i of t.manifest){const w=button('Set up '+i.family+' '+i.unit_tag+' at the site (Watchful setup)',()=>window.dispatchEvent(new CustomEvent('techcheck:watchful-start',{detail:{find:i.family+' '+i.unit_tag}})));w.dataset.watchfulNext='';c.append(w);}
    if(role==='it'&&t.state==='accepted')c.append(button('Check in this handoff',()=>start('return',t)));
    const details=element('details');details.append(element('summary','Saved checks, notes and evidence'));
    for(const e of t.events||[]){const block=element('div');block.append(element('p',`${e.actor_name} · ${e.kind} · ${new Date(e.signed_at).toLocaleString('en-US',{timeZone:'America/Chicago',hour12:false})} Central`),element('p',e.snapshot?.notes||''));

@@ -26,6 +26,8 @@ on:
       - 'tech-checks/operations/tests/service-basics.browser.spec.mjs'
       - 'tech-checks/operations/tests/playwright.transfer.config.mjs'
       - 'tech-checks/start-here/**'
+      - 'tech-checks/cos-look/**'
+      - 'tech-checks/operations/tests/guided-trail-look.browser.spec.mjs'
       - 'tech-checks/operations/tests/guided-trail.browser.spec.mjs'
       - 'tech-checks/operations/tests/start-here-model.test.mjs'
 permissions:
