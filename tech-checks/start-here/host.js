@@ -15,7 +15,8 @@ function job(icon, title, sub, fn, cls = '') {
 }
 const startJob = detail => window.dispatchEvent(new CustomEvent('techcheck:start-job', {detail}));
 const watchful = find => window.dispatchEvent(new CustomEvent('techcheck:watchful-start', {detail: {find}}));
-const click = sel => { const b = document.querySelector(sel); if (b) { b.click(); return true; } return false; };
+// The app keeps hidden copies of some buttons; press the one the tech can see.
+const click = sel => { const all = [...document.querySelectorAll(sel)]; const b = all.find(x => x.offsetParent !== null) || all[0]; if (b) { b.click(); return true; } return false; };
 // Wait for a screen another script mounts (the handoff desk), then ask it for the job.
 function whenMounted(sel, then, ms = 15000) {
   const t0 = Date.now();
@@ -30,10 +31,11 @@ const scope = () => {
   return {c, id, role};
 };
 function placeFor(role) {
-  if (role === 'service') return document.querySelector('#wlSvcHome .wl-service-action-list');
+  // Service: above the home's button grid, full width (inside the grid it would get half a column).
+  if (role === 'service') { const list = document.querySelector('#wlSvcHome .wl-service-action-list'); return list ? {before: list} : null; }
   // IT: the phone handoff desk lives in #cosITDailyHost; the start screen goes above it.
   const host = document.getElementById('cosITDailyHost');
-  return host?.querySelector('.tc-transfer') ? host : null;
+  return host?.querySelector('.tc-transfer') ? {first: host} : null;
 }
 
 function panelFor(s) {
@@ -175,12 +177,13 @@ function sync() {
   const at = placeFor(s.role);
   if (!at) { mounted?.remove(); mounted = null; return; }
   if (!mounted) mounted = panelFor(s);
-  if (at.firstElementChild !== mounted) at.prepend(mounted);
+  if (at.before) { if (at.before.previousElementSibling !== mounted) at.before.before(mounted); }
+  else if (at.first.firstElementChild !== mounted) at.first.prepend(mounted);
   // While a handoff form is open, the start screen folds away so the form is all the tech sees.
-  mounted.hidden = Boolean(at.querySelector('.tc-transfer form'));
+  mounted.hidden = Boolean((at.first || at.before.parentElement).querySelector('.tc-transfer form'));
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sh-v1', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sh-v2', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow']) window.addEventListener(e, schedule);

@@ -94,3 +94,7 @@
 .ws-checkrow input{width:26px;height:26px;accent-color:#d8bf8a}
 @media (prefers-reduced-motion:reduce){.ws-progress>div{transition:none}}
 @media (max-width:640px){.ws-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;padding:0 14px calc(28px + env(safe-area-inset-bottom))}.ws-bar{padding-top:calc(10px + env(safe-area-inset-top))}}
+
+/* The Service and IT homes force a red background on every button; the launch button keeps the COS look. */
+html body #appView :is(#view-it,#view-svc,#view-service) .ws-launch{background:var(--cos-card)!important;color:var(--cos-lux-strong)!important;border:1px solid var(--cos-lux-soft)!important;border-radius:var(--cos-radius)!important;box-shadow:var(--cos-card-edge)!important;min-height:64px!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .ws-launch.ws-launch-alert{background:#2a1216!important;border-color:#ff5a6b!important;color:#fff!important}
