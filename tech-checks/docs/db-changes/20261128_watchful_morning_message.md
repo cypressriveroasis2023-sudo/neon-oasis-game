@@ -1,6 +1,7 @@
 # Watchful setup check: the 7 AM message (2026-11-28)
 
-**Status: prepared, not applied.** Needs James's go. Tech Check `goqrnolcvqnirjmzaeyk`.
+**Status: APPLIED 2026-11-29 ~01:52 UTC (19:52 CT 28 Nov), James's go** (migration `watchful_morning_message_v1`, the file as merged in #629). Tech Check `goqrnolcvqnirjmzaeyk`.
+Checked after: hooked on both answers of `cos_router_down_alerts_v1`; both functions service_role only; camera sweep watchdog `ok`.
 
 - Change: `tech-checks/database-maintenance/watchful-morning-message-v1.sql`
 - Rollback: `tech-checks/database-maintenance/watchful-morning-message-v1-rollback.sql`
