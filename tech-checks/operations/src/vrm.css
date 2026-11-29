@@ -545,7 +545,7 @@ html[data-theme='light'] .cos-energy-story{color:#3b4656}html[data-theme='light'
 @media(max-width:700px){.vrm-sun-facts div:nth-child(3){grid-column:1/-1}}
 
 /* Sun forecast strip on the Without sun card. */
-.vrm-sky-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0 0}
+.vrm-sky-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;margin:16px 0 0}
 .vrm-sky-day{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px 9px;border:1px solid rgba(255,255,255,.07);border-radius:12px;background:rgba(255,255,255,.025);text-align:center}
 .vrm-sky-name{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#8d97a6}
 .vrm-sky-day svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}

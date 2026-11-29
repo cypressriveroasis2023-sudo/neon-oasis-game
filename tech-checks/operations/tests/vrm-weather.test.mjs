@@ -122,3 +122,11 @@ test('fleet sky: the middle forecast across units for each day', () => {
   assert.deepEqual(fleetSky(sky, ['A', 'B', 'C'], now, 2).map(x => [x.label, x.mj, x.gray]), [['Today', 10, false], ['Tomorrow', 4, true]]);
   assert.deepEqual(fleetSky(sky, [], now), []);
 });
+
+test('sun strip keeps four days after 3 PM (forecast reaches five days out)', () => {
+  const days = ['2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02'].map(date => ({date, mj: 12, cloud: 20}));
+  const afternoon = new Date(2026, 10, 28, 16, 0).getTime();
+  const out = sunOutlook(days, afternoon, 4);
+  assert.deepEqual(out.map(d => d.date), ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']);
+  assert.equal(out[0].label, 'Tomorrow');
+});

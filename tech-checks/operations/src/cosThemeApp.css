@@ -69,3 +69,10 @@ html:not([data-theme='light']) #root#root .operations-shell.cos-approved-shell .
 /* Boards: the Day / Week switch is a choice, not a main button. Both outlined; the picked one graphite with a champagne edge. */
 html:not([data-theme='light']) #root#root#root .operations-shell.operations-shell .daily-board-range>button{background:transparent var(--cos-card-flat)!important;background-color:var(--cos-card-flat)!important;border:1px solid var(--cos-lux-soft)!important;color:var(--cos-mute)!important;box-shadow:none!important;border-radius:12px!important}
 html:not([data-theme='light']) #root#root#root .operations-shell.operations-shell .daily-board-range>button.active{background:var(--cos-card) var(--cos-card-flat)!important;border-color:var(--cos-lux)!important;color:var(--cos-lux-strong)!important;box-shadow:0 0 0 1px var(--cos-lux-faint),var(--cos-card-edge)!important;outline-color:var(--cos-lux-soft)!important}
+
+/* Boards: the count tiles. Each tile's line under the number sat in the 13px icon column, one word per line. On a phone
+   the tiles go two to a row and that line spans the whole tile. Layout only; numbers and status colours unchanged. */
+@media (max-width: 700px){
+ #root#root#root .cos-daily-board .cos-fleet-counts-only .cos-fleet-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+#root#root#root .cos-daily-board .cos-fleet-counts-only .cos-fleet-stats .cos-fleet-stat-explanation{grid-column:1/-1!important}

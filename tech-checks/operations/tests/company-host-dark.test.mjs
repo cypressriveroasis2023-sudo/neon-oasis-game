@@ -14,7 +14,10 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   // Reviewed extension: the Watchful setup check (James's install checklist spec, PR #603).
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v1"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
-  const originalHost=html.replace(watchfulTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=20261016e"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
+  // Reviewed extension: the "What are you doing?" start screen for IT and Service.
+  const startHereTag='    <script type="module" src="./start-here/host.js?v=sh-v1"></script>\n';
+  assert.equal(html.split(startHereTag).length-1,1);
+  const originalHost=html.replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=20261016e"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
   assert.equal(html.split('verified-it-fleet-host.js?v=it-fleet-parity-20261022').length-1,1);
