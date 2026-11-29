@@ -1,6 +1,7 @@
 # Watchful setup check: 4 more camera models (2026-11-28)
 
-**Status: prepared, not applied.** Needs James's go. Tech Check `goqrnolcvqnirjmzaeyk`.
+**Status: APPLIED 2026-11-29 00:00 UTC (18:00 CT 28 Nov), James's go** (migration `watchful_setup_models_20261128`, the file without its `begin`/`commit`). Tech Check `goqrnolcvqnirjmzaeyk`.
+Checked after: all 4 on their unit type's pick list with a published checklist (17 steps for each camera, 13 for each recorder, none CONFIRMED); camera sweep watchdog `ok` (38 of 45 fresh).
 
 - Change: `tech-checks/database-maintenance/watchful-setup-models-20261128.sql`
 - Rollback: `tech-checks/database-maintenance/watchful-setup-models-20261128-rollback.sql`

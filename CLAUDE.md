@@ -59,6 +59,7 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-11-28** — Tech Check: Watchful setup check gets 4 more camera models (James's go, 18:00 CT): ALI-PB50-UAI-D, ALI-FB81-LUA-D, ALI-NR080F-1, ALI-HR040F-1, each with a checklist borrowed from its closest model, all UNCONFIRMED. Only `ws_*` rows; no audit row, watchdog `ok`. Record and rollback `tech-checks/docs/db-changes/20261128_watchful_setup_more_models.md`.
 - **2026-11-28** — **Parked** (James): units on mHelp's sticky `api_equipment_label_changed` hold (10 Products; only Sniper 318 loses monitoring). Nothing changed. Why it never clears and what a fix needs: `tech-checks/docs/mhelp-rename-hold-handoff-20261128.md`.
 - **2026-11-28** — Tech Check: the camera sweep runs in edge region **us-east-1** (16:33 CT, James's
   go). Cron job 2 and `cos_check_now_v1`'s sweep call send `x-region: us-east-1`; shards follow.
