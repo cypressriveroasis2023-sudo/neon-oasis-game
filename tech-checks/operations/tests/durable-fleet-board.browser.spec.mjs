@@ -164,6 +164,7 @@ test('with the saved board on, the COS Board Refresh asks the server to rebuild 
 });
 
 test('a COS Board left up on the shop TV asks for a rebuild by itself when its mHelp copy is old, with nobody tapping',async({page},info)=>{
+ test.setTimeout(90000);
  test.skip(info.project.name!=='mobile-390','the COS Board is the phone Fleet screen');
  const f=fieldProductFixture();
  // As live: the list comes from mHelp's own API and says when it was last read, here long ago.
@@ -183,5 +184,11 @@ test('a COS Board left up on the shop TV asks for a rebuild by itself when its m
  // The fixture's mHelp read is long past, as on a TV left up overnight.
  await host.evaluate(element=>element.cosBoardRoot.getElementById('tvGo').click());
  await expect.poll(()=>host.evaluate(element=>element.cosBoardRoot.getElementById('cosb').classList.contains('tv'))).toBe(true);
- await expect.poll(()=>state.calls.filter(c=>c.path==='/api/fleet-saved-board/refresh'&&c.method==='POST').length,{timeout:15000}).toBeGreaterThan(0);
+ const asks=()=>state.calls.filter(c=>c.path==='/api/fleet-saved-board/refresh'&&c.method==='POST').length;
+ // Opening the board never waits on a rebuild: the saved board shows first and nothing is asked in the first seconds.
+ await expect(app.locator('.cos-board-host')).toBeVisible();
+ await page.waitForTimeout(5000);
+ expect(asks()).toBe(0);
+ // Then, about 20 s after opening, the board asks for the rebuild by itself.
+ await expect.poll(asks,{timeout:30000}).toBeGreaterThan(0);
 });
