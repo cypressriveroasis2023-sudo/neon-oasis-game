@@ -181,6 +181,9 @@ test('a COS Board left up on the shop TV asks for a rebuild by itself when its m
  });
  await page.reload();
  const host=app.locator('.cos-board-host');await expect(host).toBeVisible();
+ // Just opened with last night's mHelp read: a quiet note that the list is being fetched, not the red box.
+ await expect.poll(()=>host.evaluate(element=>!!element.cosBoardRoot.querySelector('.mhcatch'))).toBe(true);
+ expect(await host.evaluate(element=>!!element.cosBoardRoot.querySelector('.mgerr'))).toBe(false);
  // The fixture's mHelp read is long past, as on a TV left up overnight.
  await host.evaluate(element=>element.cosBoardRoot.getElementById('tvGo').click());
  await expect.poll(()=>host.evaluate(element=>element.cosBoardRoot.getElementById('cosb').classList.contains('tv'))).toBe(true);

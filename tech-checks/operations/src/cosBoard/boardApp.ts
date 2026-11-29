@@ -83,6 +83,10 @@ const onDoc=(type,fn,opt)=>{ document.addEventListener(type,fn,opt); cleanups.pu
 const VCC_STALE_MIN = 45;                          // board reading older than this = stale banner
 const TZ = "America/Chicago";
 /* ---------- state ---------- */
+/** When the board was last opened or brought back on screen; the mHelp catch-up runs from here. */
+let BOARD_SHOWN_AT = Date.now();
+const MH_CATCH_UP_MS = 2 * 60 * 1000;
+try { document.addEventListener("visibilitychange", () => { if(!document.hidden) BOARD_SHOWN_AT = Date.now(); }); } catch { /* no document: nothing to watch */ }
 const S = { meta:null, units:[], edits:{}, filter:"down", fam:"all", q:"", view:"board", openId:null, form:null,
             db:null, user:null, mcp:null, uid:null, canWrite:null, feedNote:"", editsReady:false, busy:false,
             mh:null, pdone:{}, psec:"place", pins0:null, checks:{}, tc:null, tcOpen:false, chk:null, tr:null };
@@ -264,8 +268,12 @@ function render(){
   /* James, 27 Nov: mHelpDesk refused COS's saved login at 2 AM and nobody knew until 3 PM, while Snipers and CAM Vs
      sat at Unknown. mHelp is read every 15 minutes; three missed reads in a row says so in red above the counts. */
   const mhAge = S.mh && S.mh.meta && S.mh.meta.at ? Date.now()/1000 - S.mh.meta.at : 0;
-  const mhLate = mhAge > 50*60 ? h("p",{class:"mgerr",role:"alert",style:"flex-basis:100%;margin:0 0 4px",text:"mHelpDesk was last read "+when(S.mh.meta.at)+". COS tries again every 15 minutes; tap Refresh to read it now. "+(mhAge > 24*3600 ? "Camera checks have stopped using the old list, so Snipers and CAM Vs can read Unknown. The Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk." : "Camera checks keep using the last good mHelp list for 24 hours. If this stays after Refresh for over an hour, the Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk.")}) : null;
-  $("modeRow").replaceChildren(...(mhLate ? [mhLate] : []), h("span",{class:"hint",text: S.mh ? "One count: mHelp, the official list"+(S.mh.meta.at ? ", read "+when(S.mh.meta.at) : "")+". A unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here."
+  /* James, 29 Nov: the red box met him every morning. Nothing rebuilds the saved board overnight, so the first look of the
+     day always shows last night's mHelp read, and the board asks for a fresh one by itself within a minute. Until that has
+     had its two minutes, say so quietly; red only if the copy is still old after that. */
+  const mhCatchingUp = mhAge > 50*60 && Date.now() - BOARD_SHOWN_AT < MH_CATCH_UP_MS;
+  const mhLate = mhAge > 50*60 && !mhCatchingUp ? h("p",{class:"mgerr",role:"alert",style:"flex-basis:100%;margin:0 0 4px",text:"mHelpDesk was last read "+when(S.mh.meta.at)+". COS tries again every 15 minutes; tap Refresh to read it now. "+(mhAge > 24*3600 ? "Camera checks have stopped using the old list, so Snipers and CAM Vs can read Unknown. The Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk." : "Camera checks keep using the last good mHelp list for 24 hours. If this stays after Refresh for over an hour, the Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk.")}) : null;
+  $("modeRow").replaceChildren(...(mhLate ? [mhLate] : []), ...(mhCatchingUp ? [h("p",{class:"hint mhcatch",style:"margin:0 0 4px",text:"Getting the latest mHelp list. The counts below are from mHelp's read of "+when(S.mh.meta.at)+" and update by themselves in about a minute."})] : []), h("span",{class:"hint",text: S.mh ? "One count: mHelp, the official list"+(S.mh.meta.at ? ", read "+when(S.mh.meta.at) : "")+". A unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here."
     : "The mHelp list has not loaded, so this shows only what the camera systems can see. It is not the official count."}));
   /* James read the board twice within a minute and got two different counts, because the first read came before
      the mHelp list arrived. Both counts were honest: without mHelp the board can only count the camera records
