@@ -1,0 +1,41 @@
+/* COS look for Tech Check (Service home and its launch buttons). Same values as the COS app
+   (tech-checks/operations/src/cosTheme.ts). Champagne is chrome only; status colours keep their meaning:
+   green = done today. The red COS mark stays. Selectors start "html body #appView #view-svc #wlSvcHome"
+   because the Service home forces every button red at two-id strength. */
+:root{--cl-lux:#d8bf8a;--cl-lux-strong:#e6d8b8;--cl-lux-soft:rgba(216,191,138,.34);--cl-lux-faint:rgba(216,191,138,.14);--cl-ink:#f6f0e4;--cl-mute:#98a1b0;
+  --cl-card:radial-gradient(130% 90% at 0% 0%,#1a1f29 0%,#10131a 60%,#0b0d12 100%);--cl-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28)}
+
+/* The icon tile, everywhere it is used */
+.cl-ico{display:inline-grid;place-items:center;flex:0 0 auto;width:44px;height:44px;border-radius:12px;background:#0d1118;border:1px solid var(--cl-lux-soft);color:var(--cl-lux);box-sizing:border-box}
+.cl-ico svg{width:26px;height:26px;display:block}
+
+/* Page */
+html body #appView:has(#view-svc:not(.hidden)){background:radial-gradient(900px 520px at 70% -10%,#151a23 0%,transparent 60%),#07090d!important}
+html body #appView:has(#view-svc:not(.hidden))>.mobileTop{background:linear-gradient(180deg,#0c1119,#080b11)!important;border:1px solid var(--cl-lux-faint)!important;box-shadow:var(--cl-edge)!important}
+html body #appView #view-svc #wlSvcHome .wl-service-simple-kicker{color:var(--cl-lux)!important;letter-spacing:.18em!important;font-weight:700!important}
+html body #appView #view-svc #wlSvcHome h1{color:var(--cl-ink)!important;letter-spacing:-.01em}
+html body #appView #view-svc #wlSvcHome :is(.cos-service-basics-flow,.wl-service-help,[role=status]){color:var(--cl-mute)!important}
+
+/* The daily buttons: graphite cards, icon on top, words under it, gold arrow in the corner */
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button{position:relative!important;display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:flex-start!important;gap:10px!important;
+  min-height:118px!important;padding:14px 14px 16px!important;text-align:left!important;background:var(--cl-card)!important;color:var(--cl-ink)!important;
+  border:1px solid var(--cl-lux-faint)!important;border-radius:16px!important;box-shadow:var(--cl-edge)!important;font:700 16px/1.25 system-ui,Arial,sans-serif!important}
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button:hover,
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button:focus-visible{border-color:var(--cl-lux)!important;outline:none!important}
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button>span:not(.cl-ico){display:flex!important;flex-direction:column!important;gap:4px!important;color:var(--cl-ink)!important;font:700 16px/1.25 system-ui,Arial,sans-serif!important}
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button small{color:var(--cl-mute)!important;font:600 13px/1.35 system-ui,Arial,sans-serif!important;letter-spacing:0!important}
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button>b{position:absolute!important;top:14px!important;right:14px!important;color:var(--cl-lux)!important;font-size:18px!important}
+/* Done today keeps its green (a status) */
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button.complete{border-color:#3e6a58!important}
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button.complete>b{color:#91d6b8!important}
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button.complete>.cl-ico{border-color:#3e6a58!important;color:#91d6b8!important}
+/* Launch buttons other screens add (My truck, Equipment swaps & returns, Watchful setup) take the same card */
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button.cl-has-ico:not(.wl-service-action-pill){justify-content:flex-start!important}
+
+/* The same icons on launch buttons outside the Service home (IT phone home, handoff cards) */
+html body #appView :is(#view-it,#view-svc) button.cl-has-ico:not(.wl-service-action-pill){display:flex!important;align-items:center!important;gap:12px!important;text-align:left!important}
+
+/* Small inline marks inside screens */
+.cl-inline{display:inline-flex;vertical-align:-.2em;margin-right:.4em;color:var(--cl-lux,#d8bf8a)}
+.cl-inline svg{width:1.15em;height:1.15em;display:block}
+.ws-bad .cl-inline,.ws-amber-text .cl-inline,.ws-warnbtn .cl-inline{color:currentColor}

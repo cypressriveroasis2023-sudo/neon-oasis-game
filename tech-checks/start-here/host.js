@@ -4,18 +4,21 @@
 import {transferClient} from '../transfers/client.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
+import {cosIcon} from '../cos-look/icons.js';
+import '../cos-look/service.js'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 function job(icon, title, sub, fn, cls = '') {
   const b = node('button', '', 'sh-job ' + cls); b.type = 'button';
-  b.append(node('span', icon, 'sh-icon'), Object.assign(node('span', '', 'sh-text'), {}));
+  b.append(cosIcon(icon, 'cl-ico sh-icon'), node('span', '', 'sh-text'));
   b.lastChild.append(node('strong', title), node('small', sub));
   b.addEventListener('click', e => { e.stopPropagation(); fn(); });
   return b;
 }
 const startJob = detail => window.dispatchEvent(new CustomEvent('techcheck:start-job', {detail}));
 const watchful = find => window.dispatchEvent(new CustomEvent('techcheck:watchful-start', {detail: {find}}));
-const click = sel => { const b = document.querySelector(sel); if (b) { b.click(); return true; } return false; };
+// The app keeps hidden copies of some buttons; press the one the tech can see.
+const click = sel => { const all = [...document.querySelectorAll(sel)]; const b = all.find(x => x.offsetParent !== null) || all[0]; if (b) { b.click(); return true; } return false; };
 // Wait for a screen another script mounts (the handoff desk), then ask it for the job.
 function whenMounted(sel, then, ms = 15000) {
   const t0 = Date.now();
@@ -30,10 +33,11 @@ const scope = () => {
   return {c, id, role};
 };
 function placeFor(role) {
-  if (role === 'service') return document.querySelector('#wlSvcHome .wl-service-action-list');
+  // Service: above the home's button grid, full width (inside the grid it would get half a column).
+  if (role === 'service') { const list = document.querySelector('#wlSvcHome .wl-service-action-list'); return list ? {before: list} : null; }
   // IT: the phone handoff desk lives in #cosITDailyHost; the start screen goes above it.
   const host = document.getElementById('cosITDailyHost');
-  return host?.querySelector('.tc-transfer') ? host : null;
+  return host?.querySelector('.tc-transfer') ? {first: host} : null;
 }
 
 function panelFor(s) {
@@ -45,22 +49,22 @@ function panelFor(s) {
   const list = node('div', '', 'sh-list'); panel.append(list);
   if (s.role === 'it') {
     list.append(
-      job('🚚', 'Check a unit OUT to a Service tech', 'A spare for their truck', () => startJob({kind: 'checkout', purpose: 'truck_replenishment'})),
-      job('🏗️', 'Check a unit OUT for an install', 'It goes to a job site', () => startJob({kind: 'checkout', purpose: 'installation'})),
-      job('📥', 'Check a unit IN', 'A unit came back to the shop', () => checkInChoice(s), 'sh-in'),
+      job('outToTech', 'Check a unit OUT to a Service tech', 'A spare for their truck', () => startJob({kind: 'checkout', purpose: 'truck_replenishment'})),
+      job('outToSite', 'Check a unit OUT for an install', 'It goes to a job site', () => startJob({kind: 'checkout', purpose: 'installation'})),
+      job('checkIn', 'Check a unit IN', 'A unit came back to the shop', () => checkInChoice(s), 'sh-in'),
     );
   } else {
     list.append(
-      job('📥', 'Bring a unit back to the shop', 'Swap, pick up, or return unused', () => click('[data-cos-ticketfree-returns]')),
-      job('✍️', 'Sign for a unit IT gave me', 'Check it and sign, step by step', () => {
+      job('bringBack', 'Bring a unit back to the shop', 'Swap, pick up, or return unused', () => click('[data-cos-ticketfree-returns]')),
+      job('signFor', 'Sign for a unit IT gave me', 'Check it and sign, step by step', () => {
         if (!click('[data-wl-service-truck-inventory]')) return;
         whenMounted('[data-techcheck-service-transfers]', () => startJob({kind: 'receipt'}));
       }),
-      job('📡', 'Set up a unit at an install', 'Watchful setup check, start to finish', () => watchful('')),
-      job('🔁', 'Give a unit to another tech', 'From my truck to theirs', () => click('[data-cos-my-truck]')),
+      job('install', 'Set up a unit at an install', 'Watchful setup check, start to finish', () => watchful('')),
+      job('handOver', 'Give a unit to another tech', 'From my truck to theirs', () => click('[data-cos-my-truck]')),
     );
   }
-  list.append(job('🔎', 'Where is a unit?', 'Type its number and see its last step', () => whereIs(s), 'sh-where'));
+  list.append(job('whereIs', 'Where is a unit?', 'Type its number and see its last step', () => whereIs(s), 'sh-where'));
   return panel;
 }
 
@@ -78,9 +82,9 @@ function sheet(titleText) {
 async function checkInChoice(s) {
   const {body, done} = sheet('Check a unit IN');
   const waiting = node('small', 'Checking how many are waiting…');
-  body.append(job('🧰', 'A Service tech brought it back', 'Swap, pick-up or unused return', () => { done(); click('[data-cos-ticketfree-returns]'); }),
+  body.append(job('bringBack', 'A Service tech brought it back', 'Swap, pick-up or unused return', () => { done(); click('[data-cos-ticketfree-returns]'); }),
     waiting,
-    job('↩️', 'A unit IT handed over is coming back', 'Close out that handoff', () => { done(); startJob({kind: 'return'}); }));
+    job('checkIn', 'A unit IT handed over is coming back', 'Close out that handoff', () => { done(); startJob({kind: 'return'}); }));
   try { const d = await ticketfreeClient(s.c).read(); waiting.textContent = d.pending_count ? d.pending_count + ' brought back and waiting for you' : 'Nothing brought back is waiting right now'; }
   catch { waiting.textContent = ''; }
 }
@@ -175,12 +179,13 @@ function sync() {
   const at = placeFor(s.role);
   if (!at) { mounted?.remove(); mounted = null; return; }
   if (!mounted) mounted = panelFor(s);
-  if (at.firstElementChild !== mounted) at.prepend(mounted);
+  if (at.before) { if (at.before.previousElementSibling !== mounted) at.before.before(mounted); }
+  else if (at.first.firstElementChild !== mounted) at.first.prepend(mounted);
   // While a handoff form is open, the start screen folds away so the form is all the tech sees.
-  mounted.hidden = Boolean(at.querySelector('.tc-transfer form'));
+  mounted.hidden = Boolean((at.first || at.before.parentElement).querySelector('.tc-transfer form'));
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sh-v1', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sh-v3', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow']) window.addEventListener(e, schedule);

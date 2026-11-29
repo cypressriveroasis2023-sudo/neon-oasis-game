@@ -2,6 +2,7 @@
 // Phone first: one question per screen, big buttons, and a "Do the next step" button so nobody has to hunt.
 // Service, IT and the owner do the steps; IT or the owner check Watchful's camera count and sign off.
 // The server checks every rule again; nothing here can skip one.
+import {cosIcon, withIcon} from '../cos-look/icons.js';
 import {wsClient} from './client.js?v=ws-v1';
 import * as M from './model.js?v=ws-v1';
 
@@ -54,14 +55,14 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
   function photoButton(label, onFile, cls = 'ws-big ws-photo') {
     const input = node('input'); input.type = 'file'; input.accept = 'image/*'; input.setAttribute('capture', 'environment'); input.className = 'ws-file';
     input.setAttribute('aria-label', label);
-    const wrap = node('label', '', cls); wrap.append(node('span', '📷 ' + label), input);
+    const wrap = node('label', '', cls); wrap.append(withIcon(node('span', label), 'photo'), input);
     input.addEventListener('change', () => { const f = input.files?.[0]; input.value = ''; if (f) onFile(f); });
     return wrap;
   }
   function thumbs(paths) {
     const row = node('div', '', 'ws-thumbs');
     for (const p of paths.slice(0, 6)) {
-      const a = node('a', '', 'ws-thumb'); a.target = '_blank'; a.rel = 'noopener'; a.textContent = '📷';
+      const a = node('a', '', 'ws-thumb'); a.target = '_blank'; a.rel = 'noopener'; a.append(cosIcon('photo', 'cl-inline')); a.setAttribute('aria-label', 'Photo');
       client.photoUrl(p).then(url => { if (!valid()) return; a.href = url; const img = node('img'); img.alt = 'Photo'; img.src = url; a.replaceChildren(img); }).catch(() => {});
       row.append(a);
     }
@@ -79,7 +80,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
   function homeScreen() {
     title('Watchful setup check');
     note('Every camera has to prove it sends an event to Watchful before a unit goes live. This walks you through it one step at a time.');
-    body.append(button('➕ Start a check on a unit', () => go(findUnitScreen), 'ws-big ws-go'));
+    body.append(withIcon(button('Start a check on a unit', () => go(findUnitScreen), 'ws-big ws-go'), 'add'));
     const list = node('div'); body.append(list);
     const paint = d => {
       list.replaceChildren();
@@ -95,8 +96,8 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
       if (!me.canOffice && d.waiting.length) { list.append(node('h2', 'With the office', 'ws-h2')); for (const c of d.waiting) list.append(checkCard(c)); }
       if (me.canOffice && d.quiet) {
         const q = d.quiet, bad = q.quiet + q.neverSent;
-        const b = button('📡 Quiet cameras' + (bad ? ' — ' + bad + ' need a look' : '') + (q.unknown ? ' · ' + q.unknown + ' unknown' : ''), () => go(quietScreen), 'ws-big ' + (bad ? 'ws-warnbtn' : ''));
-        list.append(b);
+        const b = button('Quiet cameras' + (bad ? ' — ' + bad + ' need a look' : '') + (q.unknown ? ' · ' + q.unknown + ' unknown' : ''), () => go(quietScreen), 'ws-big ' + (bad ? 'ws-warnbtn' : ''));
+        list.append(withIcon(b, 'watchful'));
       }
       if (d.recent.length) {
         const c = node('section', '', 'ws-card ws-quiet'); c.append(node('h2', 'Done and live'));
@@ -147,7 +148,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
           const typed = q.toUpperCase();
           // Not finding a unit is normal for a new or recommissioned one (its cameras are not in COS's camera list yet).
           results.append(node('p', found.length ? 'Not the right one?' : '"' + q + '" is not in the camera list yet. That is normal for a new unit. Tap below to set it up; you pick its cameras on the next screens.', 'ws-note'));
-          results.append(button(found.length ? 'Use "' + typed + '" exactly as typed' : '➕ Set up ' + typed, () => { start_.unit = {key: typed, label: q, cameras: []}; start_.type = ''; go(typeScreen); }, 'ws-big' + (found.length ? '' : ' ws-go')));
+          results.append(button(found.length ? 'Use "' + typed + '" exactly as typed' : 'Set up ' + typed, () => { start_.unit = {key: typed, label: q, cameras: []}; start_.type = ''; go(typeScreen); }, 'ws-big' + (found.length ? '' : ' ws-go')));
         } catch (e) { if (mine === seq) tell(e.message, 'error'); }
       }, 300);
     };
@@ -328,7 +329,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     if (chk.status === 'awaiting_office') card('ws-cos').append(node('p', 'Sent to the office' + (chk.techSignedBy ? ' by ' + chk.techSignedBy : '') + '. IT or the owner checks Watchful\'s camera count and signs off.'));
     if (chk.status === 'live') card('ws-good-card').append(node('p', '✓ Done and live. Signed off by ' + chk.officeSignedBy + ', ' + M.formatCT(chk.officeSignedAt) + '.'));
     if (M.allItems(chk).some(i => i.standardStatus === 'UNCONFIRMED') && chk.notices?.standard_unconfirmed) {
-      const d = node('details', '', 'ws-amber'); d.append(node('summary', '⚠ Some settings are not confirmed yet — tap to read why'), node('p', chk.notices.standard_unconfirmed.body));
+      const d = node('details', '', 'ws-amber'); d.append(withIcon(node('summary', 'Some settings are not confirmed yet — tap to read why'), 'warning'), node('p', chk.notices.standard_unconfirmed.body));
       d.append(node('p', 'Do them anyway; they count. The walk test is what proves the camera works.')); body.append(d);
     }
     const nextLabel = {equipment: 'Pick the equipment', item: 'Do the next step', walk: 'Walk test the cameras', submit: 'Send it to the office', stuck: 'A step needs the owner',
@@ -344,7 +345,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
         const row = button('', () => { itemId = it.id; go(itemScreen); }, 'ws-item ws-item-' + (it.standardStatus === 'PLACEHOLDER' ? 'grey' : it.result) + (it.reopened ? ' ws-reopened' : ''));
         row.append(node('span', it.standardStatus === 'PLACEHOLDER' ? '·' : it.reopened && it.result === 'pending' ? '↩' : RESULT_ICON[it.result], 'ws-item-icon'),
           node('span', it.title + (it.value ? ': ' + it.value : ''), 'ws-item-title'),
-          node('span', M.photoNeeded(chk, it) ? '📷 needed' : it.standardStatus === 'PLACEHOLDER' ? 'pending standard' : it.standardStatus === 'UNCONFIRMED' ? 'unconfirmed' : '', 'ws-item-tag'));
+          node('span', M.photoNeeded(chk, it) ? 'photo needed' : it.standardStatus === 'PLACEHOLDER' ? 'pending standard' : it.standardStatus === 'UNCONFIRMED' ? 'unconfirmed' : '', 'ws-item-tag'));
         d.append(row);
       }
       body.append(d);
@@ -404,11 +405,11 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
         for (const o of it.options) body.append(button(o, () => save('done', {value: o}), 'ws-big ws-pick' + (it.value === o ? ' ws-on' : '')));
       } else body.append(button(it.result === 'done' ? '✓ Done (tap to save again)' : '✓ Done — it is set like this', () => save('done'), 'ws-big ws-go'));
     }
-    if (it.evidence === 'never') body.append(node('p', '🚫 Do not photograph this field.', 'ws-bad ws-q'));
+    if (it.evidence === 'never') body.append(withIcon(node('p', 'Do not photograph this field.', 'ws-bad ws-q'), 'noPhoto'));
     else if (it.evidence !== 'optional' || it.photos.length) {
       const need = M.photoNeeded(chk, it);
       const covered = it.evidence === 'required' && !it.photos.length && it.result === 'done' && !need;
-      body.append(node('p', it.evidence === 'required' ? (covered ? '📷 Photo: covered by the same screenshot on another step' : '📷 Photo needed') : '📷 Photo (recommended)', 'ws-q'));
+      body.append(node('p', it.evidence === 'required' ? (covered ? 'Photo: covered by the same screenshot on another step' : 'Photo needed') : 'Photo (recommended)', 'ws-q'));
       if (it.photos.length) body.append(thumbs(it.photos.map(p => p.path)));
       if (can) {
         body.append(node('p', M.PHOTO_WARNING, 'ws-warn'));
@@ -627,8 +628,8 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
       const d = quietData; if (!d) return;
       if (d.lastImport) box.append(node('p', 'Last import: ' + M.formatCT(d.lastImport.at) + ' by ' + (d.lastImport.by || '?') + ' — ' + d.lastImport.matched + ' of ' + d.lastImport.rows + ' cameras matched.', 'ws-sub'));
       else box.append(node('p', 'No Watchful list imported yet.', 'ws-bad'));
-      box.append(button('⬆ Import the Watchful last-event list', () => go(importScreen), 'ws-big ws-go'));
-      if (d.unmatched.length) box.append(button('🔗 ' + d.unmatched.length + ' Watchful name' + (d.unmatched.length === 1 ? '' : 's') + ' to match', () => go(unmatchedScreen), 'ws-big ws-warnbtn'));
+      box.append(withIcon(button('Import the Watchful last-event list', () => go(importScreen), 'ws-big ws-go'), 'upload'));
+      if (d.unmatched.length) box.append(withIcon(button(d.unmatched.length + ' Watchful name' + (d.unmatched.length === 1 ? '' : 's') + ' to match', () => go(unmatchedScreen), 'ws-big ws-warnbtn'), 'link'));
       const tabs = node('div', '', 'ws-tabs');
       for (const [k, label] of M.QUIET_TABS) {
         const n = M.quietTab(d.cameras, k).length;
@@ -643,9 +644,9 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
         k.append(node('h2', c.camera), node('p', c.unit + (c.site ? ' · ' + c.site : '') + (c.model ? ' · ' + c.model : ''), 'ws-sub'));
         k.append(node('p', c.lastEvent ? 'Last event ' + M.formatCT(c.lastEvent) + (c.daysQuiet != null ? ' — ' + c.daysQuiet + ' days before the reading' : '') : (c.note || 'No event recorded')));
         if (c.note && c.lastEvent) k.append(node('p', c.note, 'ws-sub'));
-        if (c.flags) k.append(node('p', '⚑ ' + c.flags, 'ws-amber-text'));
+        if (c.flags) k.append(withIcon(node('p', c.flags, 'ws-amber-text'), 'flag'));
         if (c.legacy) k.append(node('p', 'Legacy: not checklisted', 'ws-sub'));
-        if (c.alert?.ackNote) k.append(node('p', '👤 ' + c.alert.ackBy + ': ' + c.alert.ackNote, 'ws-good'));
+        if (c.alert?.ackNote) k.append(withIcon(node('p', c.alert.ackBy + ': ' + c.alert.ackNote, 'ws-good'), 'person'));
         if (c.alert) k.append(button(c.alert.ackNote ? 'Update who is on it' : 'I\'m on it / who is on it', () => { ackFor = c; go(ackScreen); }, 'ws-small'));
         k.append(button(c.placement === 'field' ? 'Unit is in the shop / testing' : 'Unit is back in the field', () => { placeTarget = c; go(placementScreen); }, 'ws-small ws-quietbtn'));
         box.append(k);
@@ -748,7 +749,7 @@ function sync() {
   if (!inPlace) {
     mounted?.remove();
     mounted = document.createElement('button'); mounted.type = 'button'; mounted.className = 'ws-launch'; mounted.dataset.cosWatchfulSetup = '';
-    mounted.textContent = '📡 Watchful setup check';
+    mounted.textContent = 'Watchful setup check';
     mounted.addEventListener('click', e => { e.stopPropagation(); closePanel?.(); closePanel = openWatchful(s.c, {onChange: () => { lastCount = 0; }}); });
     if (at.how === 'prepend') at.el.prepend(mounted); else if (at.how === 'before') at.el.before(mounted); else at.el.after(mounted);
   }
@@ -767,13 +768,13 @@ async function count() {
     const back = d.open.filter(c => c.status === 'returned').length, waiting = d.me.canOffice ? d.waiting.length : 0, open = d.open.length;
     const quiet = d.quiet ? d.quiet.quiet + d.quiet.neverSent : 0;
     const bits = [back && back + ' sent back', waiting && waiting + ' to sign off', !back && open && open + ' open', quiet && quiet + ' quiet'].filter(Boolean);
-    b.textContent = '📡 Watchful setup check' + (bits.length ? ' — ' + bits.join(' · ') : '');
+    b.textContent = 'Watchful setup check' + (bits.length ? ' — ' + bits.join(' · ') : '');
     b.classList.toggle('ws-launch-alert', Boolean(back || waiting));
   } catch { /* not available yet (or no signal): no button until the server answers */ }
   finally { counting = false; }
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=ws-v2', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=ws-v3', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-owner-route']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow', 'online']) window.addEventListener(e, () => { lastCount = 0; schedule(); });
