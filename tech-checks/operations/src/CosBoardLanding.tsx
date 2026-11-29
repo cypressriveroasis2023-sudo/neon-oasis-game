@@ -52,7 +52,7 @@ export type CosBoardLandingProps = {
   unitAsked?: {name: string; n: number} | null;
   /** Reads the mHelp inventory (the Fleet map) again. Refresh calls it, and so does the board when the copy it holds
    *  is old, so a phone left open never keeps an old mHelp list after mHelp has been read again (James, 28 Nov). */
-  refreshInventory?: () => unknown;
+  refreshInventory?: (background?: boolean) => unknown;
 };
 
 type Board = {update(data: unknown): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; openByName(name: string): boolean};
@@ -66,6 +66,8 @@ const REREAD_MS = 5 * 60 * 1000;
 /** mHelp is read every 15 minutes; a copy older than this is behind. */
 const INVENTORY_OLD_MS = 25 * 60 * 1000;
 const INVENTORY_RETRY_MS = 10 * 60 * 1000;
+/** The first automatic check waits this long after the board opens, so opening COS is never slowed by a rebuild. */
+const INVENTORY_FIRST_CHECK_MS = 20 * 1000;
 /** Fleet settles on its reading over a few quick steps as it opens. Wait for the last one. */
 const SETTLE_MS = 1500;
 
@@ -91,11 +93,12 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     const tick = () => {
       if (!Number.isFinite(at) || Date.now() - at < INVENTORY_OLD_MS || Date.now() - inventoryAsked.current < INVENTORY_RETRY_MS) return;
       inventoryAsked.current = Date.now();
-      try { void Promise.resolve(rereadInventory.current?.()).catch(() => undefined); } catch { /* the next tick tries again */ }
+      try { void Promise.resolve(rereadInventory.current?.(true)).catch(() => undefined); } catch { /* the next tick tries again */ }
     };
-    tick();
+    // Not at the moment the app opens: the screen first shows the copy it has, then the rebuild runs behind it.
+    const first = window.setTimeout(tick, INVENTORY_FIRST_CHECK_MS);
     const timer = window.setInterval(tick, 60000);
-    return () => window.clearInterval(timer);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); };
   }, [upload]);
   const host = useRef<HTMLDivElement>(null), board = useRef<Board | null>(null), tvOn = useRef(false), tvKeep = useRef(0);
   const deliver = useRef(onFeed);

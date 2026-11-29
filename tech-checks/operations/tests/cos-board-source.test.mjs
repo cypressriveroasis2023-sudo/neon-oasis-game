@@ -11,13 +11,13 @@ test('the board carries no fleet data and reads nothing itself', () => {
   // This repository is public. Unit names, customers, addresses and IPs reach the board from the signed-in feed only.
   const files = readdirSync(new URL('../src/cosBoard/', import.meta.url), {recursive: true}).map(name => String(name).replace(/\\/g, '/')).sort();
   assert.deepEqual(files, [
-    'boardApp.ts', 'boardData.ts', 'boardEdit.ts', 'boardFonts.ts', 'boardMap.json', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
+    'boardApp.ts', 'boardCard.ts', 'boardData.ts', 'boardEdit.ts', 'boardFonts.ts', 'boardMap.json', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
   ]);
   const map = JSON.parse(read('../src/cosBoard/boardMap.json'));
   // A plain base map of Texas and its projection numbers. No pins, units or sites.
   assert.deepEqual(Object.keys(map).sort(), ['N', 'W', 'counties', 'h', 'hl', 'hwy', 'kx', 'lakes', 'land', 'places', 'rivers', 'roads', 'states', 'urban', 'w']);
-  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts')]) {
+  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts')]) {
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|googleapis|gstatic|supabase\.co|execute_sql/i);
   }
 });
@@ -150,7 +150,7 @@ test('the board is the Fleet screen, and the older screen only stands in when th
   const css = read('../src/sourceAttention.css');
   // Fleet hands the board what it needs, why a unit asked for from another screen could not be opened, and a way to
   // read the mHelp list again (Refresh, or an old copy on an open phone; James, 28 Nov).
-  assert.ok(fleet.includes(' onFeed={setCameraUnits} notice={selectionNotice} unitAsked={boardAsk.n?boardAsk:null} refreshInventory={durableFleet?()=>api.post(\'/api/fleet-saved-board/refresh\',{}).then(()=>cameras.refresh()):()=>readMap(true)}/>}'));
+  assert.ok(fleet.includes(' onFeed={setCameraUnits} notice={selectionNotice} unitAsked={boardAsk.n?boardAsk:null} refreshInventory={durableFleet?(background?:boolean)=>api.post(\'/api/fleet-saved-board/refresh\',{}).then(()=>background?void window.setTimeout(()=>void cameras.refresh(),35000):cameras.refresh()):()=>readMap(true)}/>}'));
   // A unit asked for from another screen opens on the board's own card, not the older details drawer (James, 25 Nov).
   assert.ok(fleet.includes('if(boardShownHere()&&(matches.length===1||initialUnitLabel)){'));
   assert.match(board, /\{notice && <p className='cos-board-notice' role='status'>\{notice\}<\/p>\}\s*<Suspense /);
@@ -244,7 +244,8 @@ test('the board counts one way, and a hand fix comes first on the card and says 
   assert.ok(app.includes('(v.excl && !S.mh) ? "excl"'));
   assert.ok(app.includes('const feeds = !S.mh;'));
   // Fixing the record sits after troubleshooting and the unit's own pages, and the save waits for the saved reading before saying how the count moved.
-  assert.ok(app.includes('body.splice(body.indexOf(ob)+1,0,fx);'));
+  // James, 28 Nov: every section below the answer folds to one line; Fix the record still comes right after the unit's own pages.
+  assert.match(app, /fold\(ob, "Open in other apps"[^\n]*\n\s+fold\(fx, "Fix the record"/);
   assert.equal(app.includes('body.push(fx);'), false);
   assert.match(app, /S\.saved=\{was, said: said \|\| "Saved\.", unit:v\.id, ip:steps\.some\(x=>x\.field==="public_ip"\)\}; clearTimeout\(savedTimer\); savedTimer=setTimeout\(saidSaved, 1500\);/);
   // A corrected IP is kept for every unit, and the save names the system that still decides Up or Down.
@@ -299,7 +300,8 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // Checking sits right before Troubleshoot, which tells the tech to use it; fixing the record comes later on the card.
-  assert.match(app, /body\.splice\(body\.indexOf\(tbx\),0,cb\);/);
+  // One "Check this unit now" (the tools bar); its answer sits right under it, before Troubleshoot (James, 28 Nov).
+  assert.match(app, /dg, tools, sbx, cb, camsBox\(v\), tb,/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.

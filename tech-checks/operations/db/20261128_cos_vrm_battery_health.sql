@@ -58,6 +58,7 @@ $$;
 revoke all on function public.cos_vrm_battery_health_read() from public, anon, authenticated;
 grant execute on function public.cos_vrm_battery_health_read() to service_role;
 
--- Every morning at 7:17 AM Central (13:17 UTC; 12:17 in summer), after the night has ended. Free minute on Operations.
-select cron.schedule('cos-vrm-battery-health', '17 13 * * *', $$select cos_vrm_private.battery_health_refresh()$$);
+-- Every day at 12:17 PM Central (18:17 UTC; 1:17 PM in summer). A night counts as finished only after noon the next day
+-- (the night runs noon to noon), so a morning run would always be a day behind. Free minute on Operations.
+select cron.schedule('cos-vrm-battery-health', '17 18 * * *', $$select cos_vrm_private.battery_health_refresh()$$);
 select cos_vrm_private.battery_health_refresh();
