@@ -118,7 +118,7 @@ function reconfirmAccess(value,generation){
   },0);
 }
 // A computer shows the board; it shows the handoff desk only when asked (Tech Check tab in the board).
-let deskHandoff=false,deskHandoffUsed=false;
+let deskHandoff=false;
 const handoffView=value=>value.phone?!phoneBoard:deskHandoff;
 function phoneNavigation(value,generation){
   const nav=document.createElement('nav');nav.className='cos-it-handoff-actions';nav.setAttribute('aria-label','IT daily views');
@@ -202,7 +202,7 @@ async function open(value, generation, handoffFailure = null) {
     setFieldMapDisplay(currentFrame,false);scheduleFrameFit();
   });
   board.append(frame,pending);
-  root.replaceChildren(board,...(value.phone||deskHandoffUsed?[phoneNavigation(value,generation)]:[]));
+  root.replaceChildren(board,...(value.phone?[phoneNavigation(value,generation)]:[]));
   boardLoadTimer=setTimeout(()=>{if(!current())return;note.textContent='The board is taking longer than usual to open. You can keep waiting or retry.';retry.hidden=false;},20000);
   scheduleFrameFit();
 }
@@ -237,7 +237,7 @@ function present() {
   if (value.role==='it') for (const id of ['view-owner','view-svc','view-morning']) shield(document.getElementById(id));
   scheduleFrameFit();
   if (next===scopeKey) return;
-  revision++;scopeKey=next;phoneBoard=false;deskHandoff=false;deskHandoffUsed=false;clearFrame();status(value.phone?'Opening equipment Check Out / Check In…':'Opening Camera Health and Fleet Map…');void open(value,revision);
+  revision++;scopeKey=next;phoneBoard=false;deskHandoff=false;clearFrame();status(value.phone?'Opening equipment Check Out / Check In…':'Opening Camera Health and Fleet Map…');void open(value,revision);
 }
 if (IT_DAILY_ONLY) {
   const style=document.createElement('style');
@@ -265,7 +265,7 @@ if (IT_DAILY_ONLY) {
     else if(data?.type==='COS_OPERATIONS_NAVIGATE' && data.route==='camera-health') location.assign('./camera-health.html?itDaily=1&diagnostics=1');
     else if(data?.type==='COS_OPERATIONS_NAVIGATE' && data.route==='logout') window.logout?.();
     // The board's Tech Check tab ("Open my IT Tech Checks") comes back here: show the check out / check in desk.
-    else if(data?.type==='COS_OPERATIONS_NAVIGATE' && data.route==='it' && current()) {phoneBoard=false;deskHandoff=deskHandoffUsed=true;clearFrame();root.replaceChildren();void open(value,++revision);window.scrollTo?.(0,0);}
+    else if(data?.type==='COS_OPERATIONS_NAVIGATE' && data.route==='it' && current()) {phoneBoard=false;deskHandoff=true;clearFrame();root.replaceChildren();void open(value,++revision);window.scrollTo?.(0,0);}
     // Only Camera Health and sign-out leave this page; 'it' only switches the view inside it.
   });
   let scheduled=false;
