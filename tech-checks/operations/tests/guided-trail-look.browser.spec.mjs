@@ -31,7 +31,9 @@ test('IT phone home: every button has its COS icon, none red, no emoji',async({p
  try{
   await page.addStyleTag({url:'/tech-checks/company-host-theme.css'});
   await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
+  await page.addScriptTag({type:'module',url:'/tech-checks/ticketfree-returns/host.js'});
   await expect(page.locator('[data-cos-start-here]')).toBeVisible();
+  await expect(page.locator('#view-it [data-cos-ticketfree-returns]')).toBeVisible();
   await expect(page.getByRole('button',{name:'Check Out / Hand Off',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Fleet map & troubleshooting',exact:true})).toBeVisible();
   await page.waitForTimeout(300);
@@ -48,5 +50,23 @@ test('IT phone home: every button has its COS icon, none red, no emoji',async({p
   await expect(next).toBeVisible();
   expect(await next.evaluate(b=>getComputedStyle(b).backgroundImage)).toContain('gradient');
   if(process.env.SH_SHOTS)await page.screenshot({path:process.env.SH_SHOTS+'/real-it-step.png'});
+ }finally{await f.close();}
+});
+
+// The board's Tech Check tab sends "open my IT tech checks" to this page: it must switch to Check out / Check in,
+// not sit on "Opening your IT tech checks…".
+test('IT phone: the board\'s Tech Check tab opens Check out / Check in',async({page})=>{
+ const {mountTransfers}=await import('./helpers/transfer-fixture.mjs');
+ await page.setViewportSize({width:390,height:844});
+ const f=await mountTransfers(page);
+ try{
+  await expect(page.getByRole('button',{name:'Check Out / Hand Off',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Fleet map & troubleshooting',exact:true}).click();
+  await expect(page.locator('#cosITDailyFrame')).toBeAttached();
+  await expect(page.getByRole('button',{name:'Check Out / Hand Off',exact:true})).toHaveCount(0);
+  await page.evaluate(()=>{const frame=document.getElementById('cosITDailyFrame');dispatchEvent(new MessageEvent('message',{origin:location.origin,source:frame.contentWindow,data:{type:'COS_OPERATIONS_NAVIGATE',route:'it'}}));});
+  await expect(page.getByRole('button',{name:'Check Out / Hand Off',exact:true})).toBeVisible();
+  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Check out / check in',exact:true})).toHaveAttribute('aria-pressed','true');
  }finally{await f.close();}
 });

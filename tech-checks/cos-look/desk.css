@@ -46,3 +46,8 @@ html body #appView #view-it .cos-it-daily-status>button{background:#141922!impor
 
 /* "Cameras Onsite · TechCheck" over each handoff screen: the same gold kicker as the start panel */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer>small:first-child{color:var(--cl-lux)!important;font:700 12px/1.3 system-ui,Arial,sans-serif!important;letter-spacing:.18em!important}
+
+/* "Returned by Service — Check In" on the IT home: a graphite row like the start panel, not a red bar */
+html body #appView #view-it button.cos-ticketfree-launch{display:flex!important;align-items:center!important;gap:12px!important;width:100%!important;min-height:72px!important;padding:12px 14px!important;margin:12px 0!important;text-align:left!important;
+  background:var(--cl-card)!important;color:var(--cl-ink)!important;border:1px solid var(--cl-lux-faint)!important;border-radius:16px!important;box-shadow:var(--cl-edge)!important;font:700 17px/1.25 system-ui,Arial,sans-serif!important}
+html body #appView #view-it button.cos-ticketfree-launch:is(:hover,:focus-visible){border-color:var(--cl-lux)!important;outline:none!important}
