@@ -31,8 +31,12 @@ export type BoardUnit = {
   fst: string;
   fip: string;
   n: number; on: number; off: number;
-  /** Reading time and last-known connection, in seconds. 0 when there is none. `lv` names who reported it. */
-  t: number; lo: number; lv: string;
+  /**
+   * `t` is the reading time. `lo` is the last proof of a connection, in seconds,
+   * and `lv` names who reported it. Both are 0 / '' when there is no proof.
+   * `lr` is an offline reading time, shown apart from last seen. 0 when there is none.
+   */
+  t: number; lo: number; lv: string; lr: number;
   ip: string;
   /** Counted cameras that are not online, by name. */
   bad: string;
@@ -112,58 +116,73 @@ const SEEN_CLOCK = new Intl.DateTimeFormat('en-US', {
 
 /**
  * Which already-synced feed a last-connected time came from.
- * Star4Live and VCC are the two provider names COS uses for the same camera
- * rows (source `vigilant_control_center`). A camera-health row labels that
- * source Star4Live. A row that says VCC is kept as VCC so the newer of the
- * two can win. COS check is the fallback, used only when neither has a time.
+ * Live camera health only labels a provider Star4Live or Reconeyez
+ * (`cameraEvidence`). VCC is accepted if a row ever arrives with that name;
+ * the live read does not send it. COS check is a proof this program made:
+ * a successful port probe, or a direct check that found the unit online.
  */
-const providerVia = (source: string): 'Star4Live' | 'VCC' | null => {
+const providerVia = (source: string): 'Star4Live' | 'VCC' | 'Reconeyez' | null => {
   const name = source.trim().toLowerCase().replace(/\s+/g, ' ');
   if (name === 'star4live' || name === 'vigilant_star4live') return 'Star4Live';
+  if (name === 'reconeyez' || name === 'recon') return 'Reconeyez';
   if (name === 'vcc' || name === 'vigilant control center' || name === 'vigilant_control_center' || name === 'videocloud' || name === 'video cloud') return 'VCC';
   return null;
 };
 
-export type LastSeen = {sec: number; via: string};
+export type LastSeen = {sec: number; via: string; read: number};
+
+/** An offline observation, kept off the last-seen line. 0 when there is none. */
+function offlineReading(unit: UnitCameraStatus, nowMs: number): number {
+  if (unit.directCheck?.status === 'offline') {
+    const at = pastSeconds(unit.directCheck.at, nowMs);
+    if (at) return at;
+  }
+  if ((unit.online || 0) === 0 && (unit.offline || 0) > 0) return pastSeconds(unit.observedAt, nowMs);
+  return 0;
+}
 
 /**
  * Last time this unit was connected, from data the board is already handed.
- * Nothing is guessed.
+ * `nowMs` is the feed clock, the same clock the list uses to judge a reading.
+ * Nothing is guessed, and an offline reading is not a connection.
  *
- * 1. Newest provider last-online on the camera-health rows for this unit.
- *    That is `evidence.lastOnlineAt` (`camera_devices.last_online_at` from the
- *    VCC/Star4Live sync). The row's source says Star4Live or VCC.
- * 2. `latestOnline` on that same row, when the health read includes it. The
- *    Star4Live sync already stores this in `source_metadata.latestOnline`, but
- *    the health read does not send it yet. A newer one is labeled Star4Live.
- * 3. Only when neither exists: COS's own last check-in, the newest of the
- *    unit's `observedAt`, its direct check, and a successful port probe
- *    (`serviceEvidence.lastOnlineAt`). Labeled "COS check".
- * 4. Otherwise `{sec: 0}` and the row says it was never recorded.
+ * 1. Newest provider `lastOnlineAt` on this unit's camera-health rows.
+ *    Star4Live and Reconeyez are what the live read sends. VCC is accepted too.
+ * 2. `latestOnline` on a Star4Live or VCC row, when that read includes it.
+ *    The sync stores it, and the health read does not send it yet.
+ * 3. Only when neither provider has a time: a successful port probe
+ *    (`serviceEvidence.lastOnlineAt`), or `directCheck.at` when that check
+ *    was online. Labeled "COS check".
+ * 4. Otherwise `sec` is 0 and the row says it was never recorded.
+ * `read` is the offline observation, for a separate line. It never fills `sec`.
  */
 export function lastSeenOf(unit: UnitCameraStatus, health: readonly CameraRow[] | null | undefined, nowMs: number): LastSeen {
   const key = exactUnitName(unit.unit);
+  const read = offlineReading(unit, nowMs);
   let sec = 0;
-  let via: 'Star4Live' | 'VCC' | '' = '';
+  let via: 'Star4Live' | 'VCC' | 'Reconeyez' | '' = '';
   for (const row of health || []) {
     if (exactUnitName(row?.unit) !== key || !row.evidence || row.evidence.kind !== 'provider') continue;
     const who = providerVia(row.evidence.source || '');
     if (!who) continue;
     const at = pastSeconds(row.evidence.lastOnlineAt, nowMs);
     if (at > sec) { sec = at; via = who; }
+    if (who === 'Reconeyez') continue;
     const star = pastSeconds((row as {latestOnline?: unknown}).latestOnline, nowMs);
     if (star > sec) { sec = star; via = 'Star4Live'; }
   }
-  if (sec) return {sec, via};
-  let check = pastSeconds(unit.observedAt, nowMs);
-  const direct = pastSeconds(unit.directCheck?.at, nowMs);
-  if (direct > check) check = direct;
+  if (sec) return {sec, via, read};
+  let check = 0;
+  if (unit.directCheck?.status === 'online') {
+    const at = pastSeconds(unit.directCheck.at, nowMs);
+    if (at > check) check = at;
+  }
   for (const row of health || []) {
     if (exactUnitName(row?.unit) !== key) continue;
     const probe = pastSeconds(row.serviceEvidence?.lastOnlineAt, nowMs);
     if (probe > check) check = probe;
   }
-  return check ? {sec: check, via: 'COS check'} : {sec: 0, via: ''};
+  return check ? {sec: check, via: 'COS check', read} : {sec: 0, via: '', read};
 }
 
 const seenClock = (sec: number) => {
@@ -193,6 +212,12 @@ export function lastSeenLine(sec: number, nowMs: number, via = ''): string {
 export function lastSeenDetail(sec: number, nowMs: number, via = ''): string {
   if (!Number.isFinite(sec) || sec <= 0) return 'never recorded';
   return `${seenClock(sec)}${via ? ` via ${via}` : ''} ${lastSeenAge(sec, nowMs)}`;
+}
+
+/** An offline observation, worded so it cannot be read as a connection. */
+export function offlineReadingLine(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '';
+  return `Last reading (offline) ${seenClock(sec)}`;
 }
 
 const VERDICT: Record<UnitCameraStatus['state'], BoardVerdict> = {GREEN: 'up', YELLOW: 'issues', RED: 'down', UNKNOWN: 'unknown'};
@@ -412,7 +437,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
       fst: line(unit.providerSite !== undefined ? unit.providerSite : unit.site),
       fip: line(unit.providerPublicIp !== undefined ? unit.providerPublicIp : unit.publicIp),
       n: decided.cameras, on: decided.online, off: decided.offline,
-      t: observed, ...((seen => ({lo: seen.sec, lv: seen.via}))(lastSeenOf(unit, health, now))),
+      t: observed, ...((seen => ({lo: seen.sec, lv: seen.via, lr: seen.read}))(lastSeenOf(unit, health, now))),
       ip: line(unit.publicIp),
       bad: witness?.state === 'online' ? '' : notOnline(unit, decided.place, now),
       pid: line(unit.productId),

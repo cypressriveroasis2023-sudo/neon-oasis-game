@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cameraFeedCensus, cameraFeedClock, fleetCountsFromCameraFeed} from '../src/sharedFleetCounts.ts';
-import {boardData, boardMhelp, boardTally, lastSeenLine, lastSeenOf} from '../src/cosBoard/boardData.ts';
+import {boardData, boardMhelp, boardTally, lastSeenLine, lastSeenOf, offlineReadingLine} from '../src/cosBoard/boardData.ts';
 import {boardEditState, handFixRequest} from '../src/cosBoard/boardEdit.ts';
 
 const now = Date.parse('2026-11-18T13:10:00Z');
@@ -96,6 +96,9 @@ test('a down unit prefers the newer of Star4Live and VCC, and names that source'
   assert.equal(row.lo, Math.round(Date.parse(starAt) / 1000));
   assert.equal(row.lv, 'Star4Live');
   assert.equal(lastSeenLine(row.lo, now, row.lv), 'Last seen Wed 11/18 5:38 AM CT via Star4Live (1h 32m ago)');
+  // The offline check stays on its own line and is not called a connection.
+  assert.equal(row.lr, Math.round(Date.parse(fresh) / 1000));
+  assert.equal(offlineReadingLine(row.lr), 'Last reading (offline) Wed 11/18 7:05 AM CT');
   const flipped = board([down], {health: [healthRow('SPOTTER 282', 'Star4Live', vccAt), healthRow('SPOTTER 282', 'VCC', starAt)]}).units[0];
   assert.equal(flipped.lv, 'VCC');
   assert.equal(flipped.lo, Math.round(Date.parse(starAt) / 1000));
@@ -104,17 +107,35 @@ test('a down unit prefers the newer of Star4Live and VCC, and names that source'
   const withApi = board([down], {health: [{...healthRow('SPOTTER 282', 'VCC', vccAt), latestOnline: apiAt}]}).units[0];
   assert.equal(withApi.lv, 'Star4Live');
   assert.equal(withApi.lo, Math.round(Date.parse(apiAt) / 1000));
-  // The clock the row prints. November is CST, still labeled CT.
+  // November is CST. July is CDT. Both are labeled CT.
   const seen = Math.round(Date.parse('2026-11-30T15:02:00Z') / 1000);
   assert.equal(lastSeenLine(seen, Date.parse('2026-11-30T16:34:00Z'), 'Star4Live'), 'Last seen Mon 11/30 9:02 AM CT via Star4Live (1h 32m ago)');
+  const summer = Math.round(Date.parse('2026-07-15T15:02:00Z') / 1000);
+  assert.equal(lastSeenLine(summer, Date.parse('2026-07-15T16:34:00Z'), 'Star4Live'), 'Last seen Wed 7/15 10:02 AM CT via Star4Live (1h 32m ago)');
   assert.equal(lastSeenLine(0, now), 'Last seen: never recorded');
-  // No provider time: COS's own last check-in. A future stamp is not a time, and a blank unit stays blank.
+  // An offline reading, even a fresh one, is not a connection. A future stamp is not a time.
   const blank = {unit: 'SPOTTER 005', placement: 'FIELD', site: null, siteNamePending: false, state: 'RED', cameras: 1, online: 0, offline: 1, unknown: 0, down: [], onlineInShop: false, publicIp: null, observedAt: null};
-  assert.deepEqual(lastSeenOf(blank, [], now), {sec: 0, via: ''});
-  assert.deepEqual(lastSeenOf({...blank, observedAt: '2026-12-01T00:00:00Z'}, [], now), {sec: 0, via: ''});
-  assert.equal(lastSeenOf({...blank, directCheck: {status: 'offline', at: starAt, confirmed: true}}, [], now).via, 'COS check');
+  assert.deepEqual(lastSeenOf(blank, [], now), {sec: 0, via: '', read: 0});
+  assert.deepEqual(lastSeenOf({...blank, observedAt: '2026-12-01T00:00:00Z'}, [], now), {sec: 0, via: '', read: 0});
+  const offlineCheck = lastSeenOf({...blank, observedAt: fresh, directCheck: {status: 'offline', at: starAt, confirmed: true}}, [], now);
+  assert.equal(offlineCheck.sec, 0);
+  assert.equal(offlineCheck.via, '');
+  assert.equal(offlineCheck.read, Math.round(Date.parse(starAt) / 1000));
+  // A direct check counts only when it found the unit online. A successful port probe does too.
+  assert.equal(lastSeenOf({...blank, directCheck: {status: 'online', at: starAt, confirmed: false}}, [], now).via, 'COS check');
+  const probed = lastSeenOf(blank, [{id: 'p', name: 'SPOTTER 005', unit: 'SPOTTER 005', status: 'offline', serviceEvidence: {kind: 'service_port', source: 'Direct service-port check', status: 'online', observedAt: null, lastOnlineAt: starAt}}], now);
+  assert.equal(probed.via, 'COS check');
+  assert.equal(probed.sec, Math.round(Date.parse(starAt) / 1000));
+  // Reconeyez last-online is named, including one from days ago.
+  const reconAt = at(3 * 24 * 60);
+  const recon = unit('RII-040', {source: 'reconeyez', state: 'RED', online: 0, offline: 1, observedAt: fresh});
+  const reconRow = board([recon], {health: [healthRow('RII-040', 'Reconeyez', reconAt)]}).units[0];
+  assert.equal(reconRow.lv, 'Reconeyez');
+  assert.equal(reconRow.lo, Math.round(Date.parse(reconAt) / 1000));
+  assert.equal(lastSeenLine(reconRow.lo, now, reconRow.lv), 'Last seen Sun 11/15 7:10 AM CT via Reconeyez (3d 0h ago)');
+  // The shared feed: an offline observation is not last seen.
   const listed = Object.fromEntries(board().units.map(item => [item.k, [item.lo, item.lv]]));
-  assert.deepEqual(listed['SPOTTER 003'], [Math.round(Date.parse(fresh) / 1000), 'COS check']);
+  assert.deepEqual(listed['SPOTTER 003'], [0, '']);
   assert.deepEqual(listed['SPOTTER 005'], [0, '']);
 });
 

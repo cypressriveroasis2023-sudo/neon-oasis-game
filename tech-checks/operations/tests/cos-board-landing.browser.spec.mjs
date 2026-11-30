@@ -123,20 +123,23 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   await expect(readout(app)).toHaveText(['1', '2', '1']);
   // It opens on what is down. A shop unit is never listed as down.
   expect(await inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent)])).toEqual(['1 field units down', 'Spotter 002']);
-  // The down row names when COS last had a reading for that unit, and the line stays inside the screen.
-  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen Tue 10/6 12:55 PM CT via COS check (5m ago)');
+  // An offline check is not a connection. The row says so, and names the offline reading apart from it.
+  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen: never recorded');
+  expect(await inBoard(host, root => root.querySelector('#list .row .read').textContent)).toBe('Last reading (offline) Tue 10/6 12:55 PM CT');
   expect(await inBoard(host, root => {
     const row = root.querySelector('#list .row');
     const seen = row.querySelector('.seen');
-    return row.scrollWidth <= row.clientWidth + 2 && seen.scrollWidth <= seen.clientWidth + 2;
+    const read = row.querySelector('.read');
+    return row.scrollWidth <= row.clientWidth + 2 && seen.scrollWidth <= seen.clientWidth + 2 && read.scrollWidth <= read.clientWidth + 2;
   })).toBe(true);
   // A unit page: diagnosis, cameras, and the IP held back until asked for.
   await openUnit(host, 'Spotter 002');
   const sheet = await panel(host);
   expect(await inBoard(host, root => root.getElementById('sheet').classList.contains('open'))).toBe(true);
   expect(sheet).toContain('Star4Live: 0 of 1 online, 1 offline');
-  expect(sheet).toContain('Last seen');
-  expect(sheet).toContain('Tue 10/6 12:55 PM CT via COS check');
+  expect(sheet).toContain('never recorded');
+  expect(sheet).toContain('Last reading (offline) Tue 10/6 12:55 PM CT');
+  expect(sheet).not.toContain('via COS check');
   expect(sheet).toContain('SPOTTER 002 / Cam 1');
   expect(sheet).toContain('ending .42');
   expect(sheet).not.toContain('203.0.113.42');
@@ -144,7 +147,8 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   expect(await inBoard(host, root => root.getElementById('sheet').classList.contains('open'))).toBe(false);
   // Unknown is its own tile, never Down.
   await inBoard(host, root => root.querySelector('.tile.t-issues').click());
-  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen Tue 10/6 12:55 PM CT via COS check (5m ago)');
+  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen: never recorded');
+  expect(await inBoard(host, root => root.querySelector('#list .row .read'))).toBeNull();
   await inBoard(host, root => root.querySelector('.tile.t-unknown').click());
   expect(await inBoard(host, root => [...root.querySelectorAll('#list .row .name')].map(name => name.textContent))).toEqual(['Spotter 004']);
   expect(await inBoard(host, root => root.querySelector('#list .row .seen'))).toBeNull();
@@ -752,14 +756,17 @@ test('on a desk the board is one screen: a slim bar, the counts in a row, the li
   expect(first.map.bottom).toBeLessThanOrEqual(first.tall + 1);
   expect(Math.abs(first.map.w / first.map.h - 649.5 / 660)).toBeLessThan(0.02);
   // The list scrolls inside its own pane, which ends at the bottom of the window.
-  // A down unit takes a second line for when it was last seen. That line stays inside the row.
+  // A down unit adds its last-seen line, and the offline reading under it. Both stay inside the row.
   expect(first.listScrolls).toBe('auto');
   expect(first.main.bottom).toBeLessThanOrEqual(first.tall + 1);
   expect(first.rowTall).toBeGreaterThan(50);
   expect(first.rowTall).toBeLessThan(90);
   expect(await inBoard(host, root => {
-    const seen = root.querySelector('#list .row .seen');
-    return Boolean(seen) && seen.textContent.startsWith('Last seen ') && seen.scrollWidth <= seen.clientWidth + 2;
+    const row = root.querySelector('#list .row');
+    const seen = row.querySelector('.seen');
+    const read = row.querySelector('.read');
+    const fits = node => node.scrollWidth <= node.clientWidth + 2;
+    return seen.textContent === 'Last seen: never recorded' && read.textContent.startsWith('Last reading (offline) ') && fits(seen) && fits(read) && fits(row);
   })).toBe(true);
   // The board opens on what is down, and so does the map beside it.
   expect(first.pins).toEqual(['2 units here: 2 Down', 'Spotter 103, Down']);
