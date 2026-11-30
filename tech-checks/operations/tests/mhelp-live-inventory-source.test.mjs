@@ -64,3 +64,20 @@ test('queued refresh caps actual forced paths and drains failed workers before r
  }}),/bound exceeded/);
  assert.equal(forced,12);assert.equal(inFlight,0);assert.equal(verified,0);
 });
+
+test('an Owner-accepted rename clears the sticky label hold only for the exact accepted name and mHelp edit time',async()=>{
+ const at='2026-11-28T15:04:36.0353094+00:00',held={...old,unitNumber:'Sniper 318',holdReason:'api_equipment_label_changed'};
+ const run=async(item,accepted,prior=held)=>{const v={...review,items:[{...source,name:'Sniper 318 ',updatedAt:at,...item}]};return (await readInventorySource(reader({review:v,verifyEquipment:async()=>v,baseline:{...baseline,records:[prior],...(accepted===undefined?{}:{acceptedLabelChanges:accepted})}}))).records[0].holdReason;};
+ const ok=[{productId:'1',label:'Sniper 318',apiUpdatedAt:at}];
+ assert.equal(await run({},undefined),'api_equipment_label_changed');
+ assert.equal(await run({},ok),null);
+ assert.equal(await run({updatedAt:'2026-11-29T00:00:00Z'},ok),'api_equipment_label_changed');
+ assert.equal(await run({name:'Sniper 318A'},ok),'api_equipment_label_changed');
+ assert.equal(await run({},[{...ok[0],productId:'2'}]),'api_equipment_label_changed');
+ assert.equal(await run({},[...ok,...ok]),'api_equipment_label_changed');
+ assert.equal(await run({},'bad'),'api_equipment_label_changed');
+ assert.equal(await run({},ok,{...held,holdReason:'no_existing_registry_identity_match'}),'no_existing_registry_identity_match');
+ assert.equal(await run({},ok,{...held,category:'Spotter'}),'api_equipment_type_changed');
+ const r=await readInventorySource(reader({review:{...review,items:[{...source,name:'Sniper 318',updatedAt:at}]},verifyEquipment:async()=>({...review,items:[{...source,name:'Sniper 318',updatedAt:at}]}),baseline:{...baseline,records:[held],acceptedLabelChanges:ok}}));
+ assert.equal(r.records[0].binding,null);assert.equal(r.summary.held,0);
+});

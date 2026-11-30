@@ -6,6 +6,13 @@ const id=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0?String(v
 const text=(v:unknown,max=600)=>v==null?'':typeof v==='number'&&Number.isSafeInteger(v)?String(v):typeof v==='string'&&v.length<=max&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f<>]/.test(v)&&!/(?:password|passwd|token|secret|credential|gate[ -]*code|access[ -]*code)\s*[:=]/i.test(v)?v.trim():(()=>{throw Error('Unsafe source field');})();
 const same=(a:Row,b:Row)=>['equipmentId','name','model','equipmentTypeId','customerId','serviceLocationId','active','updatedAt'].every(k=>a[k]===b[k]);
 export function sameUnitName(a:string,b:string){return a.trim().replace(/\s+/g,' ')===b.trim().replace(/\s+/g,' ');}
+/** Owner-accepted mHelp rename: clears a sticky label-changed hold only while the
+ * Product still carries exactly the name and mHelp edit time the Owner accepted. */
+export function acceptedRename(baseline:Row,e:Row,old:Row|undefined,exactPrior:boolean,typeChanged:boolean){
+ if(!old||!exactPrior||typeChanged||old.holdReason!=='api_equipment_label_changed'||!Array.isArray(baseline.acceptedLabelChanges))return false;
+ const a=baseline.acceptedLabelChanges.filter((x:unknown)=>object(x)&&x.productId===e.equipmentId);
+ return a.length===1&&typeof a[0].label==='string'&&typeof a[0].apiUpdatedAt==='string'&&typeof e.updatedAt==='string'&&a[0].apiUpdatedAt===e.updatedAt&&sameUnitName(a[0].label,e.name);
+}
 export async function readInventorySource(options:{review:Row;baseline:Row;refreshEquipmentIds?:string[];read:(path:string,refresh?:boolean)=>Promise<any>;observedAt?:(path:string)=>string|undefined;readStats?:()=>{cacheHits:number;resourceCacheMisses:number};verifyEquipment:()=>Promise<any>;now?:()=>string}){
  const {review,baseline}=options;
  const requested=options.refreshEquipmentIds??baseline.publisherRefreshEquipmentIds??[];
@@ -65,7 +72,7 @@ export async function readInventorySource(options:{review:Row;baseline:Row;refre
   const lifecycle=e.active===false||/\b(?:DO\s+NOT\s+USE|RETIRED|DECOMMISSIONED|STOLEN)\b/i.test(e.name)?'DO_NOT_USE':/\bMISSING\b/i.test(e.name)?'MISSING':'UNFLAGGED';
   records[index]={productId:e.equipmentId,unitNumber,category,customerId:e.customerId,customer:composite,placement:shop?'SHOP':'FIELD',lifecycle,
    sourceAddress:{street:site?text(site.address1):'',city:site?text(site.city):'',state:site?text(site.state,40):'',zip:site?text(site.zip,20):''},
-   sourceRow:index+2,sourceDates:{apiUpdatedAt:e.updatedAt,...(options.observedAt?{apiCustomerObservedAt:observations.get('parent:'+e.customerId),apiAddressObservedAt:site?observations.get(e.customerId===e.serviceLocationId||p.isServiceLocation===true&&!e.serviceLocationId?'parent:'+e.customerId:'services:'+e.customerId):null,apiCategoryObservedAt:observations.get('categories')}: {})},binding,holdReason:!exactPrior&&old?'api_equipment_label_changed':typeChanged?'api_equipment_type_changed':old?.holdReason||null,
+   sourceRow:index+2,sourceDates:{apiUpdatedAt:e.updatedAt,...(options.observedAt?{apiCustomerObservedAt:observations.get('parent:'+e.customerId),apiAddressObservedAt:site?observations.get(e.customerId===e.serviceLocationId||p.isServiceLocation===true&&!e.serviceLocationId?'parent:'+e.customerId:'services:'+e.customerId):null,apiCategoryObservedAt:observations.get('categories')}: {})},binding,holdReason:acceptedRename(baseline,e,old,exactPrior,typeChanged)?null:!exactPrior&&old?'api_equipment_label_changed':typeChanged?'api_equipment_type_changed':old?.holdReason||null,
    possibleAliasUnitIds:binding?[]:[...new Set([...(old?.possibleAliasUnitIds||[]),...(old?.binding?[old.binding.trackerId,old.binding.nativeUnitId].filter(Boolean):[])])],
    ...(exactPrior&&old?.displayUnitNumber?{displayUnitNumber:old.displayUnitNumber,displayAuthorizationSha256:old.displayAuthorizationSha256}:{}),
    apiAssignment:{customerId:e.customerId,serviceLocationId:e.serviceLocationId,equipmentTypeId:e.equipmentTypeId,active:e.active,fullLabel:e.name,
