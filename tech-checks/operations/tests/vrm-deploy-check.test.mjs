@@ -132,6 +132,20 @@ test('battery_health_refresh SQL saves a clean night, drops a 2-hour hole, keeps
       saved_at timestamptz not null default now(),
       primary key (installation_id, night));
   `);
+  const rollback = sql.slice(sql.indexOf('-- ===== ROLLBACK'));
+  const restored = [];
+  let inFn = false;
+  for (const line of rollback.split('\n')) {
+    if (line.startsWith('-- create or replace function')) inFn = true;
+    if (!inFn) continue;
+    restored.push(line.slice(3));
+    if (line.startsWith('-- end $$')) break;
+  }
+  await db.exec(restored.join('\n'));
+  const before = await db.query(`select md5(p.prosrc) as h from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'cos_vrm_private' and p.proname = 'battery_health_refresh'`);
+  assert.equal(before.rows[0].h, '9fe3ccd9a20f505f6769970cc7229e3a');
   await db.exec(apply);
   const finger = await db.query(`select md5(p.prosrc) as h from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
