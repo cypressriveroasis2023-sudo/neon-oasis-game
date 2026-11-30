@@ -123,19 +123,31 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   await expect(readout(app)).toHaveText(['1', '2', '1']);
   // It opens on what is down. A shop unit is never listed as down.
   expect(await inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent)])).toEqual(['1 field units down', 'Spotter 002']);
+  // The down row names when COS last had a reading for that unit, and the line stays inside the screen.
+  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toMatch(/^Last seen Tue 10\/6 12:55 PM CT \(\d+d \d+h ago\)$/);
+  expect(await inBoard(host, root => {
+    const row = root.querySelector('#list .row');
+    const seen = row.querySelector('.seen');
+    return row.scrollWidth <= row.clientWidth + 2 && seen.scrollWidth <= seen.clientWidth + 2;
+  })).toBe(true);
   // A unit page: diagnosis, cameras, and the IP held back until asked for.
   await openUnit(host, 'Spotter 002');
   const sheet = await panel(host);
   expect(await inBoard(host, root => root.getElementById('sheet').classList.contains('open'))).toBe(true);
   expect(sheet).toContain('Star4Live: 0 of 1 online, 1 offline');
+  expect(sheet).toContain('Last seen');
+  expect(sheet).toContain('Tue 10/6 12:55 PM CT');
   expect(sheet).toContain('SPOTTER 002 / Cam 1');
   expect(sheet).toContain('ending .42');
   expect(sheet).not.toContain('203.0.113.42');
   await inBoard(host, root => root.querySelector('#panel .close').click());
   expect(await inBoard(host, root => root.getElementById('sheet').classList.contains('open'))).toBe(false);
   // Unknown is its own tile, never Down.
+  await inBoard(host, root => root.querySelector('.tile.t-issues').click());
+  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toMatch(/^Last seen Tue 10\/6 12:55 PM CT /);
   await inBoard(host, root => root.querySelector('.tile.t-unknown').click());
   expect(await inBoard(host, root => [...root.querySelectorAll('#list .row .name')].map(name => name.textContent))).toEqual(['Spotter 004']);
+  expect(await inBoard(host, root => root.querySelector('#list .row .seen'))).toBeNull();
   // Nothing of the board is reachable by a page-wide lookup, so the rest of COS is found exactly as before.
   await expect(app.getByRole('button', {name: 'Refresh', exact: true})).toHaveCount(0);
   await expect(app.getByText('Camera issues', {exact: true})).toHaveCount(0);
@@ -739,14 +751,22 @@ test('on a desk the board is one screen: a slim bar, the counts in a row, the li
   expect(first.map.h).toBeGreaterThanOrEqual(420);
   expect(first.map.bottom).toBeLessThanOrEqual(first.tall + 1);
   expect(Math.abs(first.map.w / first.map.h - 649.5 / 660)).toBeLessThan(0.02);
-  // The list scrolls inside its own pane, which ends at the bottom of the window, and a unit is one line in it.
+  // The list scrolls inside its own pane, which ends at the bottom of the window.
+  // A down unit takes a second line for when it was last seen. That line stays inside the row.
   expect(first.listScrolls).toBe('auto');
   expect(first.main.bottom).toBeLessThanOrEqual(first.tall + 1);
-  expect(first.rowTall).toBeLessThan(50);
+  expect(first.rowTall).toBeGreaterThan(50);
+  expect(first.rowTall).toBeLessThan(90);
+  expect(await inBoard(host, root => {
+    const seen = root.querySelector('#list .row .seen');
+    return Boolean(seen) && seen.textContent.startsWith('Last seen ') && seen.scrollWidth <= seen.clientWidth + 2;
+  })).toBe(true);
   // The board opens on what is down, and so does the map beside it.
   expect(first.pins).toEqual(['2 units here: 2 Down', 'Spotter 103, Down']);
   await tile('Up');
   await expect.poll(async () => (await layout()).pins).toEqual(['2 units here: 2 Up', 'Spotter 301, Up', 'Spotter 401, Up']);
+  // A unit that is up has no last-seen line, so its row stays one line.
+  expect((await layout()).rowTall).toBeLessThan(50);
   // Tapping the same tile again shows every field unit, in the list and on the map.
   await tile('Up');
   await expect.poll(async () => (await layout()).pins).toEqual(['2 units here: 2 Down', '3 units here: 1 Down, 2 Up', 'Spotter 301, Up', 'Spotter 401, Up']);

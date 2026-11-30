@@ -31,7 +31,7 @@ export type BoardUnit = {
   fst: string;
   fip: string;
   n: number; on: number; off: number;
-  /** Reading time and last-online time, in seconds. 0 when there is none. */
+  /** Reading time and last-known connection, in seconds. 0 when there is none. */
   t: number; lo: number;
   ip: string;
   /** Counted cameras that are not online, by name. */
@@ -98,6 +98,79 @@ const seconds = (value: unknown) => {
   const at = typeof value === 'string' ? Date.parse(value) : NaN;
   return Number.isFinite(at) ? Math.round(at / 1000) : 0;
 };
+
+/** A time the feed already carries, in seconds. 0 when it is missing or still in the future. */
+const pastSeconds = (value: unknown, nowMs: number) => {
+  const sec = seconds(value);
+  return sec > 0 && sec * 1000 <= nowMs + 60_000 ? sec : 0;
+};
+
+const SEEN_CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago', weekday: 'short', month: 'numeric', day: 'numeric',
+  hour: 'numeric', minute: '2-digit', hour12: true,
+});
+
+/**
+ * Last time COS knows this unit was connected, in seconds. 0 when the feed has
+ * no such time. Nothing here is guessed.
+ *
+ * The most accurate stamp already on the unit wins:
+ * 1. the newest camera `lastReportedAt` whose `lastReportedStatus` is `online`;
+ * 2. `directCheck.at` when that check's own status is `online`;
+ * 3. `observedAt` while the unit still has a camera online (that reading is itself a connection);
+ * 4. otherwise `observedAt`, the last reading the status feed already carries
+ *    (newest `source_last_seen_at` for Star4Live, the check's `checked_at` for an
+ *    Avigilon unit, or the Recon report time). An offline `directCheck` is not
+ *    used on its own: that is a failed check, not a connection.
+ */
+export function lastSeenSeconds(unit: UnitCameraStatus, nowMs: number): number {
+  const times: number[] = [];
+  for (const camera of [...(unit.down || []), ...(unit.cameraList || []), ...(unit.awayFromSite || [])]) {
+    if (camera.lastReportedStatus === 'online') {
+      const at = pastSeconds(camera.lastReportedAt, nowMs);
+      if (at) times.push(at);
+    }
+  }
+  if (unit.directCheck?.status === 'online') {
+    const at = pastSeconds(unit.directCheck.at, nowMs);
+    if (at) times.push(at);
+  }
+  if ((unit.online || 0) > 0) {
+    const at = pastSeconds(unit.observedAt, nowMs);
+    if (at) times.push(at);
+  }
+  if (times.length) return Math.max(...times);
+  return pastSeconds(unit.observedAt, nowMs);
+}
+
+const seenClock = (sec: number) => {
+  const parts = SEEN_CLOCK.formatToParts(new Date(sec * 1000));
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? '';
+  return `${get('weekday')} ${get('month')}/${get('day')} ${get('hour')}:${get('minute')} ${get('dayPeriod')} CT`;
+};
+
+/** How long ago `sec` was, as `(1h 32m ago)`. Days drop the minutes. */
+export function lastSeenAge(sec: number, nowMs: number): string {
+  const mins = Math.max(0, Math.floor((nowMs / 1000 - sec) / 60));
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins % 1440) / 60);
+  const minutes = mins % 60;
+  if (days > 0) return `(${days}d ${hours}h ago)`;
+  if (hours > 0) return `(${hours}h ${minutes}m ago)`;
+  return `(${minutes}m ago)`;
+}
+
+/** The down-row sentence. A missing time stays missing. */
+export function lastSeenLine(sec: number, nowMs: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return 'Last seen: never recorded';
+  return `Last seen ${seenClock(sec)} ${lastSeenAge(sec, nowMs)}`;
+}
+
+/** The same clock, without the "Last seen" prefix, for the unit card's label. */
+export function lastSeenDetail(sec: number, nowMs: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return 'never recorded';
+  return `${seenClock(sec)} ${lastSeenAge(sec, nowMs)}`;
+}
 
 const VERDICT: Record<UnitCameraStatus['state'], BoardVerdict> = {GREEN: 'up', YELLOW: 'issues', RED: 'down', UNKNOWN: 'unknown'};
 
@@ -314,7 +387,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power}
       fst: line(unit.providerSite !== undefined ? unit.providerSite : unit.site),
       fip: line(unit.providerPublicIp !== undefined ? unit.providerPublicIp : unit.publicIp),
       n: decided.cameras, on: decided.online, off: decided.offline,
-      t: observed, lo: 0,
+      t: observed, lo: lastSeenSeconds(unit, now),
       ip: line(unit.publicIp),
       bad: witness?.state === 'online' ? '' : notOnline(unit, decided.place, now),
       pid: line(unit.productId),

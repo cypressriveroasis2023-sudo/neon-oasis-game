@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cameraFeedCensus, cameraFeedClock, fleetCountsFromCameraFeed} from '../src/sharedFleetCounts.ts';
-import {boardData, boardMhelp, boardTally} from '../src/cosBoard/boardData.ts';
+import {boardData, boardMhelp, boardTally, lastSeenLine, lastSeenSeconds} from '../src/cosBoard/boardData.ts';
 import {boardEditState, handFixRequest} from '../src/cosBoard/boardEdit.ts';
 
 const now = Date.parse('2026-11-18T13:10:00Z');
@@ -78,6 +78,36 @@ test('the unit page lists each camera and says when one is not at the site', () 
   assert.deepEqual(data.cameras['RANGER 007'][1], {name: 'RANGER 007 / Old', type: 'Taken off this unit by hand', model: '', fw: '', st: null, lo: 0});
   assert.equal(data.cameras['SPOTTER 004'][0].st, null);
   assert.equal(data.cameras['SNIPER 008'], undefined);
+});
+
+test('a down unit keeps the last time it was online, in Chicago, and never invents one', () => {
+  const onlineAt = at(92);
+  const down = unit('SPOTTER 282', {
+    state: 'RED', online: 0, offline: 1, observedAt: fresh, site: 'AT&T Beaumont',
+    cameraList: [{name: 'SPOTTER 282 / Cam 1', status: 'offline', atSite: true, lastReportedStatus: 'online', lastReportedAt: onlineAt}],
+  });
+  const row = board([down]).units[0];
+  // The newer offline check is not the connection. The camera's own last online report is.
+  assert.equal(row.lo, Math.round(Date.parse(onlineAt) / 1000));
+  assert.notEqual(row.lo, Math.round(Date.parse(fresh) / 1000));
+  assert.equal(lastSeenLine(row.lo, now), 'Last seen Wed 11/18 5:38 AM CT (1h 32m ago)');
+  // The clock the row prints, on the example James asked for. November is CST, still labeled CT.
+  const seen = Math.round(Date.parse('2026-11-30T15:02:00Z') / 1000);
+  assert.equal(lastSeenLine(seen, Date.parse('2026-11-30T16:34:00Z')), 'Last seen Mon 11/30 9:02 AM CT (1h 32m ago)');
+  assert.equal(lastSeenLine(0, now), 'Last seen: never recorded');
+  // No stamp at all, and an offline check by itself, stay blank. A future stamp is not a time.
+  const blank = {unit: 'SPOTTER 005', placement: 'FIELD', site: null, siteNamePending: false, state: 'RED', cameras: 1, online: 0, offline: 1, unknown: 0, down: [], onlineInShop: false, publicIp: null, observedAt: null};
+  assert.equal(lastSeenSeconds(blank, now), 0);
+  assert.equal(lastSeenSeconds({...blank, directCheck: {status: 'offline', at: onlineAt, confirmed: true}}, now), 0);
+  assert.equal(lastSeenSeconds({...blank, observedAt: '2026-12-01T00:00:00Z'}, now), 0);
+  // COS's own check last finding it online is used when no camera report says so.
+  assert.equal(lastSeenSeconds({...blank, directCheck: {status: 'online', at: onlineAt, confirmed: false}}, now), Math.round(Date.parse(onlineAt) / 1000));
+  // A unit that is online now is last seen at that reading, not at an older report.
+  assert.equal(lastSeenSeconds({...blank, state: 'GREEN', online: 1, offline: 0, observedAt: fresh, cameraList: [{name: 'Cam', status: 'online', lastReportedStatus: 'online', lastReportedAt: onlineAt}]}, now), Math.round(Date.parse(fresh) / 1000));
+  // The shared feed: a down unit with only a check-in time uses that, and a missing one stays 0.
+  const listed = Object.fromEntries(board().units.map(item => [item.k, item.lo]));
+  assert.equal(listed['SPOTTER 003'], Math.round(Date.parse(fresh) / 1000));
+  assert.equal(listed['SPOTTER 005'], 0);
 });
 
 test('an exact recorder reading fills a unit the feed could not read, on the board and in the count alike', () => {
