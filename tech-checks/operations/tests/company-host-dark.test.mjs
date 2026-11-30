@@ -15,7 +15,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v1"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
-  const startHereTag='    <script type="module" src="./start-here/host.js?v=sh-v1"></script>\n';
+  const startHereTag='    <script type="module" src="./start-here/host.js?v=sh-v2"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   const originalHost=html.replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=20261016e"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
@@ -23,7 +23,8 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(html.split('verified-it-fleet-host.js?v=it-fleet-parity-20261022').length-1,1);
   assert.equal(html.split('it-ticket-instructions-host.js?v=service-ticket-instructions-20261010').length-1,1);
   // Exact reviewed cache version; the PR267 diagnostics and session repairs remain intact.
-  const dailyHostTags=['it-fleet-parity-20261022']
+  // it-tech-check-tab-20261129: new version so phones fetch the fix for the board's Tech Check tab.
+  const dailyHostTags=['it-fleet-parity-20261022','it-tech-check-tab-20261129']
     .map(version=>`<script type="module" src="./it-daily-host.js?v=${version}"></script>`)
     .filter(tag=>html.includes(tag));
   assert.equal(dailyHostTags.length,1);
