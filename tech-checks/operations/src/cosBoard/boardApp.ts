@@ -599,7 +599,7 @@ function rowEl(v){
   // Every list that draws this row (the down card, camera issues, the map's lists)
   // says when a unit whose cameras are down was last connected.
   const seen = v.fs==="down" || v.fs==="issues"
-    ? h("span",{class:"seen",text:lastSeenLine(v.u.lo, Date.now())}) : null;
+    ? h("span",{class:"seen",text:lastSeenLine(v.u.lo, Date.now(), v.u.lv)}) : null;
   return h("button",{class:"row s-"+v.status,type:"button",onclick:()=>openUnit(v.id)},
     h("span",{class:"name",text:v.name}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
@@ -679,7 +679,7 @@ function diagnose(v){
   if(u.pw && u.pw.bh && u.pw.bh.w) ck.push({k:"Battery, Victron", s:"warn", t:"Battery holds about "+u.pw.bh.k.toFixed(1)+" kWh ("+u.pw.bh.l+" of rated) · plan a replacement"});
   if(u.pw) ck.push({k:"Battery, Victron", s:u.pw.al && u.pw.q!=="stale" && u.pw.q!=="off" ? (u.pw.al.l===2 ? "bad" : "warn") : (PWQ[u.pw.q]||"unk"), t:powerText(u.pw)+(u.pw.t ? " · "+when(u.pw.t) : "")});
   if(fs==="issues"){ const off=offCams(v); if(off.length) ck.unshift({k:"Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
-  if(fs==="down" || fs==="issues") ck.push({k:"Last seen", s:"info", t:lastSeenDetail(u.lo, Date.now())});
+  if(fs==="down" || fs==="issues") ck.push({k:"Last seen", s:"info", t:lastSeenDetail(u.lo, Date.now(), u.lv)});
   const m = S.mh && S.rec ? S.rec.match[v.id] : null;
   if(S.mh){
     if(!m) ck.push({k:"mHelp", s:"warn", t:"Nothing by this name. Not counted."});
@@ -1169,7 +1169,7 @@ function drawPanel(){
   const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.off ? "Not online" : "No reading", u.bad.split(";").join(", ")]);
-  if(v.fs==="down" || v.fs==="issues") kv.push(["Last seen", lastSeenDetail(u.lo, Date.now())]);
+  if(v.fs==="down" || v.fs==="issues") kv.push(["Last seen", lastSeenDetail(u.lo, Date.now(), u.lv)]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
   const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
   if(mm) kv.push(["mHelp", (mm.rec.place==="field"?"Field":"Shop")+(mm.rec.cust?" · "+mm.rec.cust:"")+" · A# "+mm.rec.id+(mm.fuzzy?" · listed as "+mm.rec.label:"")+(mm.rec.flag==="D"?" · marked DO NOT USE":"")]);

@@ -124,7 +124,7 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   // It opens on what is down. A shop unit is never listed as down.
   expect(await inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent)])).toEqual(['1 field units down', 'Spotter 002']);
   // The down row names when COS last had a reading for that unit, and the line stays inside the screen.
-  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen Tue 10/6 12:55 PM CT (5m ago)');
+  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen Tue 10/6 12:55 PM CT via COS check (5m ago)');
   expect(await inBoard(host, root => {
     const row = root.querySelector('#list .row');
     const seen = row.querySelector('.seen');
@@ -136,7 +136,7 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   expect(await inBoard(host, root => root.getElementById('sheet').classList.contains('open'))).toBe(true);
   expect(sheet).toContain('Star4Live: 0 of 1 online, 1 offline');
   expect(sheet).toContain('Last seen');
-  expect(sheet).toContain('Tue 10/6 12:55 PM CT');
+  expect(sheet).toContain('Tue 10/6 12:55 PM CT via COS check');
   expect(sheet).toContain('SPOTTER 002 / Cam 1');
   expect(sheet).toContain('ending .42');
   expect(sheet).not.toContain('203.0.113.42');
@@ -144,7 +144,7 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   expect(await inBoard(host, root => root.getElementById('sheet').classList.contains('open'))).toBe(false);
   // Unknown is its own tile, never Down.
   await inBoard(host, root => root.querySelector('.tile.t-issues').click());
-  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toMatch(/^Last seen Tue 10\/6 12:55 PM CT /);
+  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen Tue 10/6 12:55 PM CT via COS check (5m ago)');
   await inBoard(host, root => root.querySelector('.tile.t-unknown').click());
   expect(await inBoard(host, root => [...root.querySelectorAll('#list .row .name')].map(name => name.textContent))).toEqual(['Spotter 004']);
   expect(await inBoard(host, root => root.querySelector('#list .row .seen'))).toBeNull();

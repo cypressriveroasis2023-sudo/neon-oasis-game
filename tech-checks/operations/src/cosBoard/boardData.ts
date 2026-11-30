@@ -1,7 +1,7 @@
 import {presentedCameraState, type CountUnit} from '../sharedFleetCounts';
 import {unitVerdict, type UnitCameraStatus} from '../../shared/starUnitStatus';
 import {exactUnitName, ROUTER_FRESHNESS_MS, type RouterRow} from '../../../supabase/functions/cos-operations-pages/routers';
-import {CAMERA_FRESH_MS, RECON_FRESH_MS} from '../cameraEvidence';
+import {CAMERA_FRESH_MS, RECON_FRESH_MS, type CameraRow} from '../cameraEvidence';
 import type {MhelpAddressMapResult} from '../mhelpAddressMapPins';
 
 /**
@@ -31,8 +31,8 @@ export type BoardUnit = {
   fst: string;
   fip: string;
   n: number; on: number; off: number;
-  /** Reading time and last-known connection, in seconds. 0 when there is none. */
-  t: number; lo: number;
+  /** Reading time and last-known connection, in seconds. 0 when there is none. `lv` names who reported it. */
+  t: number; lo: number; lv: string;
   ip: string;
   /** Counted cameras that are not online, by name. */
   bad: string;
@@ -111,36 +111,59 @@ const SEEN_CLOCK = new Intl.DateTimeFormat('en-US', {
 });
 
 /**
- * Last time COS knows this unit was connected, in seconds. 0 when the feed has
- * no such time. Nothing here is guessed.
- *
- * The most accurate stamp already on the unit wins:
- * 1. the newest camera `lastReportedAt` whose `lastReportedStatus` is `online`;
- * 2. `directCheck.at` when that check's own status is `online`;
- * 3. `observedAt` while the unit still has a camera online (that reading is itself a connection);
- * 4. otherwise `observedAt`, the last reading the status feed already carries
- *    (newest `source_last_seen_at` for Star4Live, the check's `checked_at` for an
- *    Avigilon unit, or the Recon report time). An offline `directCheck` is not
- *    used on its own: that is a failed check, not a connection.
+ * Which already-synced feed a last-connected time came from.
+ * Star4Live and VCC are the two provider names COS uses for the same camera
+ * rows (source `vigilant_control_center`). A camera-health row labels that
+ * source Star4Live. A row that says VCC is kept as VCC so the newer of the
+ * two can win. COS check is the fallback, used only when neither has a time.
  */
-export function lastSeenSeconds(unit: UnitCameraStatus, nowMs: number): number {
-  const times: number[] = [];
-  for (const camera of [...(unit.down || []), ...(unit.cameraList || []), ...(unit.awayFromSite || [])]) {
-    if (camera.lastReportedStatus === 'online') {
-      const at = pastSeconds(camera.lastReportedAt, nowMs);
-      if (at) times.push(at);
-    }
+const providerVia = (source: string): 'Star4Live' | 'VCC' | null => {
+  const name = source.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (name === 'star4live' || name === 'vigilant_star4live') return 'Star4Live';
+  if (name === 'vcc' || name === 'vigilant control center' || name === 'vigilant_control_center' || name === 'videocloud' || name === 'video cloud') return 'VCC';
+  return null;
+};
+
+export type LastSeen = {sec: number; via: string};
+
+/**
+ * Last time this unit was connected, from data the board is already handed.
+ * Nothing is guessed.
+ *
+ * 1. Newest provider last-online on the camera-health rows for this unit.
+ *    That is `evidence.lastOnlineAt` (`camera_devices.last_online_at` from the
+ *    VCC/Star4Live sync). The row's source says Star4Live or VCC.
+ * 2. `latestOnline` on that same row, when the health read includes it. The
+ *    Star4Live sync already stores this in `source_metadata.latestOnline`, but
+ *    the health read does not send it yet. A newer one is labeled Star4Live.
+ * 3. Only when neither exists: COS's own last check-in, the newest of the
+ *    unit's `observedAt`, its direct check, and a successful port probe
+ *    (`serviceEvidence.lastOnlineAt`). Labeled "COS check".
+ * 4. Otherwise `{sec: 0}` and the row says it was never recorded.
+ */
+export function lastSeenOf(unit: UnitCameraStatus, health: readonly CameraRow[] | null | undefined, nowMs: number): LastSeen {
+  const key = exactUnitName(unit.unit);
+  let sec = 0;
+  let via: 'Star4Live' | 'VCC' | '' = '';
+  for (const row of health || []) {
+    if (exactUnitName(row?.unit) !== key || !row.evidence || row.evidence.kind !== 'provider') continue;
+    const who = providerVia(row.evidence.source || '');
+    if (!who) continue;
+    const at = pastSeconds(row.evidence.lastOnlineAt, nowMs);
+    if (at > sec) { sec = at; via = who; }
+    const star = pastSeconds((row as {latestOnline?: unknown}).latestOnline, nowMs);
+    if (star > sec) { sec = star; via = 'Star4Live'; }
   }
-  if (unit.directCheck?.status === 'online') {
-    const at = pastSeconds(unit.directCheck.at, nowMs);
-    if (at) times.push(at);
+  if (sec) return {sec, via};
+  let check = pastSeconds(unit.observedAt, nowMs);
+  const direct = pastSeconds(unit.directCheck?.at, nowMs);
+  if (direct > check) check = direct;
+  for (const row of health || []) {
+    if (exactUnitName(row?.unit) !== key) continue;
+    const probe = pastSeconds(row.serviceEvidence?.lastOnlineAt, nowMs);
+    if (probe > check) check = probe;
   }
-  if ((unit.online || 0) > 0) {
-    const at = pastSeconds(unit.observedAt, nowMs);
-    if (at) times.push(at);
-  }
-  if (times.length) return Math.max(...times);
-  return pastSeconds(unit.observedAt, nowMs);
+  return check ? {sec: check, via: 'COS check'} : {sec: 0, via: ''};
 }
 
 const seenClock = (sec: number) => {
@@ -160,16 +183,16 @@ export function lastSeenAge(sec: number, nowMs: number): string {
   return `(${minutes}m ago)`;
 }
 
-/** The down-row sentence. A missing time stays missing. */
-export function lastSeenLine(sec: number, nowMs: number): string {
+/** The down-row sentence. A missing time stays missing, and a real time names its source. */
+export function lastSeenLine(sec: number, nowMs: number, via = ''): string {
   if (!Number.isFinite(sec) || sec <= 0) return 'Last seen: never recorded';
-  return `Last seen ${seenClock(sec)} ${lastSeenAge(sec, nowMs)}`;
+  return `Last seen ${seenClock(sec)}${via ? ` via ${via}` : ''} ${lastSeenAge(sec, nowMs)}`;
 }
 
 /** The same clock, without the "Last seen" prefix, for the unit card's label. */
-export function lastSeenDetail(sec: number, nowMs: number): string {
+export function lastSeenDetail(sec: number, nowMs: number, via = ''): string {
   if (!Number.isFinite(sec) || sec <= 0) return 'never recorded';
-  return `${seenClock(sec)} ${lastSeenAge(sec, nowMs)}`;
+  return `${seenClock(sec)}${via ? ` via ${via}` : ''} ${lastSeenAge(sec, nowMs)}`;
 }
 
 const VERDICT: Record<UnitCameraStatus['state'], BoardVerdict> = {GREEN: 'up', YELLOW: 'issues', RED: 'down', UNKNOWN: 'unknown'};
@@ -340,9 +363,11 @@ export type BoardInput = {
   addresses?: MhelpAddressMapResult | null;
   /** Victron power by exact Helios number (boardPowerByUnit). Absent until the Victron fleet has been read. */
   power?: Map<string, BoardPower> | null;
+  /** Camera-health rows already loaded for Fleet. They carry VCC/Star4Live last-online times. */
+  health?: readonly CameraRow[] | null;
 };
 
-export function boardData({feed, census, now, routers, upload, addresses, power}: BoardInput): BoardData {
+export function boardData({feed, census, now, routers, upload, addresses, power, health}: BoardInput): BoardData {
   const routerByUnit = new Map<string, RouterRow>();
   for (const router of routers || []) {
     const key = exactUnitName(router.unitKey), held = routerByUnit.get(key);
@@ -387,7 +412,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power}
       fst: line(unit.providerSite !== undefined ? unit.providerSite : unit.site),
       fip: line(unit.providerPublicIp !== undefined ? unit.providerPublicIp : unit.publicIp),
       n: decided.cameras, on: decided.online, off: decided.offline,
-      t: observed, lo: lastSeenSeconds(unit, now),
+      t: observed, ...((seen => ({lo: seen.sec, lv: seen.via}))(lastSeenOf(unit, health, now))),
       ip: line(unit.publicIp),
       bad: witness?.state === 'online' ? '' : notOnline(unit, decided.place, now),
       pid: line(unit.productId),

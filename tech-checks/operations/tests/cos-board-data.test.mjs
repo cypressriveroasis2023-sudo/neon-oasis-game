@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cameraFeedCensus, cameraFeedClock, fleetCountsFromCameraFeed} from '../src/sharedFleetCounts.ts';
-import {boardData, boardMhelp, boardTally, lastSeenLine, lastSeenSeconds} from '../src/cosBoard/boardData.ts';
+import {boardData, boardMhelp, boardTally, lastSeenLine, lastSeenOf} from '../src/cosBoard/boardData.ts';
 import {boardEditState, handFixRequest} from '../src/cosBoard/boardEdit.ts';
 
 const now = Date.parse('2026-11-18T13:10:00Z');
@@ -80,34 +80,42 @@ test('the unit page lists each camera and says when one is not at the site', () 
   assert.equal(data.cameras['SNIPER 008'], undefined);
 });
 
-test('a down unit keeps the last time it was online, in Chicago, and never invents one', () => {
-  const onlineAt = at(92);
-  const down = unit('SPOTTER 282', {
-    state: 'RED', online: 0, offline: 1, observedAt: fresh, site: 'AT&T Beaumont',
-    cameraList: [{name: 'SPOTTER 282 / Cam 1', status: 'offline', atSite: true, lastReportedStatus: 'online', lastReportedAt: onlineAt}],
-  });
-  const row = board([down]).units[0];
-  // The newer offline check is not the connection. The camera's own last online report is.
-  assert.equal(row.lo, Math.round(Date.parse(onlineAt) / 1000));
-  assert.notEqual(row.lo, Math.round(Date.parse(fresh) / 1000));
-  assert.equal(lastSeenLine(row.lo, now), 'Last seen Wed 11/18 5:38 AM CT (1h 32m ago)');
-  // The clock the row prints, on the example James asked for. November is CST, still labeled CT.
+const healthRow = (name, source, lastOnlineAt, extra = {}) => ({
+  id: name + source, name, unit: name, status: 'offline',
+  evidence: {kind: 'provider', source, status: 'offline', observedAt: fresh, lastOnlineAt},
+  ...extra,
+});
+
+test('a down unit prefers the newer of Star4Live and VCC, and names that source', () => {
+  const starAt = at(92);
+  const vccAt = at(200);
+  const down = unit('SPOTTER 282', {state: 'RED', online: 0, offline: 1, observedAt: fresh, site: 'AT&T Beaumont'});
+  const health = [healthRow('SPOTTER 282', 'Star4Live', starAt), healthRow('SPOTTER 282', 'VCC', vccAt)];
+  const row = board([down], {health}).units[0];
+  // The newer provider time wins. The offline check on the unit is not the connection.
+  assert.equal(row.lo, Math.round(Date.parse(starAt) / 1000));
+  assert.equal(row.lv, 'Star4Live');
+  assert.equal(lastSeenLine(row.lo, now, row.lv), 'Last seen Wed 11/18 5:38 AM CT via Star4Live (1h 32m ago)');
+  const flipped = board([down], {health: [healthRow('SPOTTER 282', 'Star4Live', vccAt), healthRow('SPOTTER 282', 'VCC', starAt)]}).units[0];
+  assert.equal(flipped.lv, 'VCC');
+  assert.equal(flipped.lo, Math.round(Date.parse(starAt) / 1000));
+  // Star4Live's own latestOnline, when the health row already carries it, beats an older VCC time.
+  const apiAt = at(30);
+  const withApi = board([down], {health: [{...healthRow('SPOTTER 282', 'VCC', vccAt), latestOnline: apiAt}]}).units[0];
+  assert.equal(withApi.lv, 'Star4Live');
+  assert.equal(withApi.lo, Math.round(Date.parse(apiAt) / 1000));
+  // The clock the row prints. November is CST, still labeled CT.
   const seen = Math.round(Date.parse('2026-11-30T15:02:00Z') / 1000);
-  assert.equal(lastSeenLine(seen, Date.parse('2026-11-30T16:34:00Z')), 'Last seen Mon 11/30 9:02 AM CT (1h 32m ago)');
+  assert.equal(lastSeenLine(seen, Date.parse('2026-11-30T16:34:00Z'), 'Star4Live'), 'Last seen Mon 11/30 9:02 AM CT via Star4Live (1h 32m ago)');
   assert.equal(lastSeenLine(0, now), 'Last seen: never recorded');
-  // No stamp at all, and an offline check by itself, stay blank. A future stamp is not a time.
+  // No provider time: COS's own last check-in. A future stamp is not a time, and a blank unit stays blank.
   const blank = {unit: 'SPOTTER 005', placement: 'FIELD', site: null, siteNamePending: false, state: 'RED', cameras: 1, online: 0, offline: 1, unknown: 0, down: [], onlineInShop: false, publicIp: null, observedAt: null};
-  assert.equal(lastSeenSeconds(blank, now), 0);
-  assert.equal(lastSeenSeconds({...blank, directCheck: {status: 'offline', at: onlineAt, confirmed: true}}, now), 0);
-  assert.equal(lastSeenSeconds({...blank, observedAt: '2026-12-01T00:00:00Z'}, now), 0);
-  // COS's own check last finding it online is used when no camera report says so.
-  assert.equal(lastSeenSeconds({...blank, directCheck: {status: 'online', at: onlineAt, confirmed: false}}, now), Math.round(Date.parse(onlineAt) / 1000));
-  // A unit that is online now is last seen at that reading, not at an older report.
-  assert.equal(lastSeenSeconds({...blank, state: 'GREEN', online: 1, offline: 0, observedAt: fresh, cameraList: [{name: 'Cam', status: 'online', lastReportedStatus: 'online', lastReportedAt: onlineAt}]}, now), Math.round(Date.parse(fresh) / 1000));
-  // The shared feed: a down unit with only a check-in time uses that, and a missing one stays 0.
-  const listed = Object.fromEntries(board().units.map(item => [item.k, item.lo]));
-  assert.equal(listed['SPOTTER 003'], Math.round(Date.parse(fresh) / 1000));
-  assert.equal(listed['SPOTTER 005'], 0);
+  assert.deepEqual(lastSeenOf(blank, [], now), {sec: 0, via: ''});
+  assert.deepEqual(lastSeenOf({...blank, observedAt: '2026-12-01T00:00:00Z'}, [], now), {sec: 0, via: ''});
+  assert.equal(lastSeenOf({...blank, directCheck: {status: 'offline', at: starAt, confirmed: true}}, [], now).via, 'COS check');
+  const listed = Object.fromEntries(board().units.map(item => [item.k, [item.lo, item.lv]]));
+  assert.deepEqual(listed['SPOTTER 003'], [Math.round(Date.parse(fresh) / 1000), 'COS check']);
+  assert.deepEqual(listed['SPOTTER 005'], [0, '']);
 });
 
 test('an exact recorder reading fills a unit the feed could not read, on the board and in the count alike', () => {

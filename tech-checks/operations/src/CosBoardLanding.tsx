@@ -165,7 +165,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     if (!feed) return null;
     const clock = cameraFeedClock(feed, now);
     const census = cameraFeedCensus(feed, recorderLinksFromHealth(recorderRows), clock, fieldMap) || [];
-    return boardData({feed, census, now: clock, routers, upload, addresses, power});
+    return boardData({feed, census, now: clock, routers, upload, addresses, power, health: recorderRows});
   }, [feed, recorderRows, now, fieldMap, routers, upload, addresses, power]);
   // A full reading: the units go to Fleet, and it says whether this person may make hand fixes.
   const vccHeld = useRef<unknown>(null), morningHeld = useRef<unknown>(null), swapsHeld = useRef<unknown>(null), reportsHeld = useRef<unknown>(null);
