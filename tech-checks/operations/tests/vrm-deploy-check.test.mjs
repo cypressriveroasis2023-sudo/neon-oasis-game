@@ -154,6 +154,22 @@ test('battery_health_refresh SQL saves a clean night, drops a 2-hour hole, keeps
   await load(1, '2026-11-22', {holeFrom: 180, holeMin: 45, stepMin: 15}); // 45 minutes, still inside 1 hour
   await load(1, '2026-11-23', {hours: 8});                               // 8 of 11 hours: under 80%
   await load(2, '2026-11-20', {skipUntilMin: 120, hours: 6});            // history starts at 21:00; the 19:00 start has aged out
+  // One hour of charging in the middle. The charge is not wear, so it is left out of the drop.
+  // max(soc) - min(soc2) still spans it, and would save a different capacity.
+  {
+    const start = Date.parse('2026-11-24T19:00:00-06:00');
+    const charge0 = start + 4 * 3600000, charge1 = charge0 + 3600000;
+    let soc = 90;
+    for (let t = start, prev = null; t <= start + 11 * 3600000; prev = t, t += 1800000) {
+      if (prev != null) {
+        const hours = (t - prev) / 3600000;
+        const charging = prev >= charge0 && prev < charge1;
+        soc += charging ? 8 * hours : -1.2 * hours;
+      }
+      const charging = t >= charge0 && t < charge1;
+      await db.query('insert into cos_vrm_private.power_history values ($1,$2,$3,$4,0)', [1, new Date(t).toISOString(), soc, charging ? 80 : -36]);
+    }
+  }
   const old = await db.query(`
     with p as (
       select h.installation_id, h.observed_at t, h.soc, h.battery_w bw, h.solar_w sw,
@@ -173,6 +189,7 @@ test('battery_health_refresh SQL saves a clean night, drops a 2-hour hole, keeps
   const oldCap = (id, night) => old.rows.find(r => r.installation_id === id && r.night === night)?.cap;
   assert.equal(oldCap(1, '2026-11-20'), 3000);
   assert.equal(oldCap(1, '2026-11-21'), 2372);   // the worn-battery bug: the hole's charge is counted, its energy is not
+  assert.equal(oldCap(1, '2026-11-24'), undefined); // max-min across the charge is under 8, so the old formula saves nothing
   await db.query(`insert into cos_vrm_private.battery_health_nights (installation_id, night, energy_wh, soc_drop, capacity_wh)
     values (1, '2026-11-21', 474.3, 20, 2372), (2, '2026-11-20', 396, 13.2, 3000)`);
   await db.query('select cos_vrm_private.battery_health_refresh()');
@@ -180,7 +197,8 @@ test('battery_health_refresh SQL saves a clean night, drops a 2-hour hole, keeps
   const got = saved.rows.map(r => [r.installation_id, r.night, r.capacity_wh]);
   assert.deepEqual(got, [
     [1, '2026-11-20', 3000],   // clean night, same capacity as the old function
-    [1, '2026-11-22', 3000],   // a 45-minute hole is still inside an hour
+    [1, '2026-11-22', 3000],   // a 45-minute hole is still inside 1 hour
+    [1, '2026-11-24', 3000],   // the charging hour is left out of the drop; max-min would not save 3000
     [2, '2026-11-20', 3000],   // start of the night has aged out of the 8-day history: the old row stays
   ]);
 });
