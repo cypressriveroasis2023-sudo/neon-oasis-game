@@ -91,6 +91,8 @@ export type BoardData = {
   mhelp: BoardMhelp | null;
   /** Every hand edit in force across the fleet, newest first. */
   changes: BoardChange[];
+  /** Camera-health rows, so an offline camera can be given its own last-online time. */
+  health: readonly CameraRow[];
 };
 
 export type BoardTally = {up: number; issues: number; down: number; unknown: number; shop: number; shopOnline: number; excluded: number};
@@ -183,6 +185,24 @@ export function lastSeenOf(unit: UnitCameraStatus, health: readonly CameraRow[] 
     if (probe > check) check = probe;
   }
   return check ? {sec: check, via: 'COS check', read} : {sec: 0, via: '', read};
+}
+
+/**
+ * One offline camera's own last-online time, in seconds. 0 when that camera has
+ * none. This is never the unit's newest connection: a camera still online must
+ * not lend its time to one that is off.
+ */
+export function offCameraSince(unitKey: string, cameraName: string, health: readonly CameraRow[] | null | undefined, nowMs: number): number {
+  const unit = exactUnitName(unitKey);
+  const name = exactUnitName(cameraName);
+  if (!unit || !name) return 0;
+  let best = 0;
+  for (const row of health || []) {
+    if (!row || exactUnitName(row.unit) !== unit || exactUnitName(row.name) !== name) continue;
+    const at = pastSeconds(row.evidence?.lastOnlineAt, nowMs);
+    if (at > best) best = at;
+  }
+  return best;
 }
 
 const seenClock = (sec: number) => {
@@ -459,7 +479,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
     };
   });
   changes.sort((left, right) => right.at - left.at || left.k.localeCompare(right.k, undefined, {numeric: true}) || left.f.localeCompare(right.f));
-  return {meta: {gen: Math.round(now / 1000), v: newestStar, rl: Array.isArray(routers)}, units, cameras, mhelp: boardMhelp(upload, addresses), changes};
+  return {meta: {gen: Math.round(now / 1000), v: newestStar, rl: Array.isArray(routers)}, units, cameras, mhelp: boardMhelp(upload, addresses), changes, health: health || []};
 }
 
 /** The board's tiles when it counts by the camera systems. Checked against the shared count in the tests. */

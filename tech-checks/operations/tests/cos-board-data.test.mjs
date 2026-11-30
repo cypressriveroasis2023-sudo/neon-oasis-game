@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cameraFeedCensus, cameraFeedClock, fleetCountsFromCameraFeed} from '../src/sharedFleetCounts.ts';
-import {boardData, boardMhelp, boardTally, lastSeenLine, lastSeenOf, offlineReadingLine} from '../src/cosBoard/boardData.ts';
+import {readFileSync} from 'node:fs';
+import {boardData, boardMhelp, boardTally, lastSeenLine, lastSeenOf, offCameraSince, offlineReadingLine} from '../src/cosBoard/boardData.ts';
+import {troubleKnown} from '../src/cosBoard/boardTrouble.ts';
 import {boardEditState, handFixRequest} from '../src/cosBoard/boardEdit.ts';
 
 const now = Date.parse('2026-11-18T13:10:00Z');
@@ -137,6 +139,38 @@ test('a down unit prefers the newer of Star4Live and VCC, and names that source'
   const listed = Object.fromEntries(board().units.map(item => [item.k, [item.lo, item.lv]]));
   assert.deepEqual(listed['SPOTTER 003'], [0, '']);
   assert.deepEqual(listed['SPOTTER 005'], [0, '']);
+});
+
+test('an off camera uses its own last online, never the unit newest', () => {
+  const clock = Date.parse('2026-11-30T18:00:00Z');
+  const minsAgo = minutes => new Date(clock - minutes * 60 * 1000).toISOString();
+  const row = (name, status, minutes) => ({
+    id: name, name, unit: 'RII-003', status,
+    evidence: {kind: 'provider', source: 'Reconeyez', status, observedAt: minsAgo(2), lastOnlineAt: minsAgo(minutes)},
+  });
+  const health = [row('Det 1', 'online', 2), row('Det 2', 'online', 4), row('Det 3', 'offline', 600)];
+  const recon = {
+    unit: 'RII-003', placement: 'FIELD', site: 'Yard', siteNamePending: false, state: 'YELLOW',
+    cameras: 3, online: 2, offline: 1, unknown: 0, down: [{name: 'Det 3', status: 'offline'}],
+    onlineInShop: false, publicIp: null, observedAt: minsAgo(2), source: 'reconeyez',
+  };
+  const seen = lastSeenOf(recon, health, clock);
+  const twoMinutes = Math.round(Date.parse(minsAgo(2)) / 1000);
+  const tenHours = Math.round(Date.parse(minsAgo(600)) / 1000);
+  assert.equal(seen.sec, twoMinutes);
+  assert.equal(seen.via, 'Reconeyez');
+  const det3 = offCameraSince('RII-003', 'Det 3', health, clock);
+  assert.equal(det3, tenHours);
+  assert.notEqual(det3, twoMinutes);
+  assert.equal(offCameraSince('RII-003', 'Det 9', health, clock), 0);
+  const facts = {status: 'issues', place: 'field', routerOn: false, routerOff: false, power: null, canCheck: false, routerPage: false, camPages: false};
+  const line = troubleKnown({...facts, offCams: [{name: 'Det 3', since: det3}]}, () => 'clock', () => '10 h')[0];
+  assert.equal(line, 'Det 3 is off since clock (10 h)');
+  assert.equal(troubleKnown({...facts, offCams: [{name: 'Det 3', since: 0}]}, () => 'clock', () => '2 min')[0], 'Det 3 is off');
+  const fallback = readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
+  const fn = fallback.slice(fallback.indexOf('function offCams'), fallback.indexOf('function lowBattery'));
+  assert.match(fn, /offCameraSince\(v\.k, name, S\.health, feedNowMs\(\)\)/);
+  assert.doesNotMatch(fn, /v\.u\.lo/);
 });
 
 test('an exact recorder reading fills a unit the feed could not read, on the board and in the count alike', () => {

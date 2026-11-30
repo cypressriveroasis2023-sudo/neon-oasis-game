@@ -16,7 +16,7 @@ import {COS_BOARD_THEME_CSS} from '../cosTheme';
 import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTrouble';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
-import {lastSeenDetail, lastSeenLine, offlineReadingLine} from './boardData';
+import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -835,11 +835,12 @@ async function loadRouters(){
     if(S.view==="punch" && S.meta) drawPunch();
   }catch(_){ /* the card simply has no router box */ }
 }
-/* The cameras COS has as off right now, by name, with when each was last online. The camera list first; the unit's own list as a fallback. */
+/* The cameras COS has as off right now, by name, with when each was last online. The camera list first.
+   With no list, each name is looked up on the health rows. A missing time stays 0. The unit's newest connection is not used. */
 function offCams(v){
   const list = S.dev && S.dev[v.k];
   if(list && list.length) return list.filter(c=>c.st===0).map(c=>({name:c.name, since:c.lo||0}));
-  return v.u.bad ? v.u.bad.split(";").map(x=>x.trim()).filter(Boolean).map(name=>({name, since:v.u.lo||0})) : [];
+  return v.u.bad ? v.u.bad.split(";").map(x=>x.trim()).filter(Boolean).map(name=>({name, since: offCameraSince(v.k, name, S.health, feedNowMs())})) : [];
 }
 /* Out of power means the battery reading itself is low (under 20%), from a current reading. A Victron alarm on a full battery
    (Felix found 95% flagged) is shown as an alarm on the card, but it is not a reason to tell a tech the unit ran out of power. */
@@ -2190,7 +2191,7 @@ cleanups.push(()=>clearInterval(rtrTick));
 function update(data){
   if(!data || !data.meta || !Array.isArray(data.units)) return;
   const units = data.units.map(u=>Object.assign({}, u, {id:unitId(u.k)}));
-  S.dev = data.cameras || {}; S.devAt = data.meta.v;
+  S.dev = data.cameras || {}; S.devAt = data.meta.v; S.health = Array.isArray(data.health) ? data.health : [];
   S.mh = data.mhelp || null;
   S.meta = data.meta; S.units = units; S.feedNote = ""; S.changes = Array.isArray(data.changes) ? data.changes : [];
   render();
