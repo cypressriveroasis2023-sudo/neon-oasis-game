@@ -10,10 +10,16 @@
 -- cleanup does not remove a saved night unless history still reaches that night's 19:00. Run the
 -- refresh at midday.
 --
--- Readback, after apply. md5(prosrc) is 15bbd99a11621551b849491b469a665e
+-- Before apply, md5(prosrc) of the live function must be 9fe3ccd9a20f505f6769970cc7229e3a
+-- (the 2026-11-28 function) or already 15bbd99a11621551b849491b469a665e (this version).
+-- APPLY raises otherwise, inside the same transaction, and rolls back.
+-- Readback is the second DO block, still inside that transaction. md5(prosrc) after apply
+-- is 15bbd99a11621551b849491b469a665e
 -- (the body before the aged-out guard was ef471c82ece55e32eb246affb5f59b4b).
 --   select md5(prosrc) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 --   where n.nspname = 'cos_vrm_private' and p.proname = 'battery_health_refresh';
+-- The cron is not changed. It stays '17 18 * * *' (12:17 PM CT). The next time it fires
+-- it runs this new function. APPLY does not call the refresh.
 -- After the midday refresh James approves:
 --   select installation_id, night, energy_wh, soc_drop, capacity_wh
 --   from cos_vrm_private.battery_health_nights order by night desc limit 20;
@@ -23,6 +29,15 @@
 
 -- ===== APPLY =====
 begin;
+do $$
+declare live text := (select md5(p.prosrc) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'cos_vrm_private' and p.proname = 'battery_health_refresh');
+begin
+  if live is distinct from '9fe3ccd9a20f505f6769970cc7229e3a'
+     and live is distinct from '15bbd99a11621551b849491b469a665e' then
+    raise exception 'battery_health_refresh live md5 % is not the 28 Nov function (9fe3ccd9a20f505f6769970cc7229e3a) or this version (15bbd99a11621551b849491b469a665e)', live;
+  end if;
+end $$;
 create or replace function cos_vrm_private.battery_health_refresh()
 returns integer language plpgsql security definer set search_path = '' as $$
 declare n integer;
@@ -83,6 +98,14 @@ begin
   return n;
 end $$;
 revoke all on function cos_vrm_private.battery_health_refresh() from public, anon, authenticated;
+do $$
+declare live text := (select md5(p.prosrc) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'cos_vrm_private' and p.proname = 'battery_health_refresh');
+begin
+  if live is distinct from '15bbd99a11621551b849491b469a665e' then
+    raise exception 'battery_health_refresh md5 % is not the reviewed body', live;
+  end if;
+end $$;
 commit;
 
 -- The refresh itself is not run here. James runs it at midday after he approves the function:
@@ -105,7 +128,7 @@ commit;
 --     where t2 - t <= interval '1 hour' and t2 > t and bw < 0 and bw2 < 0 and coalesce(sw, 0) < 5 and coalesce(sw2, 0) < 5
 --       and soc is not null and soc2 is not null
 --       and (extract(hour from t at time zone 'America/Chicago') >= 19 or extract(hour from t at time zone 'America/Chicago') < 6)
---       and night < ((now() at time zone 'America/Chicago') - interval '12 hours')::date
+--       and night < ((now() at time zone 'America/Chicago') - interval '12 hours')::date   -- completed nights only
 --     group by 1, 2)
 --   insert into cos_vrm_private.battery_health_nights (installation_id, night, energy_wh, soc_drop, capacity_wh)
 --   select installation_id, night, round(wh::numeric, 1), soc_drop, round(wh / soc_drop * 100)::int

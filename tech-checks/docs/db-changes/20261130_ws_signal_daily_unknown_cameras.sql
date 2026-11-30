@@ -5,14 +5,21 @@
 -- live step: it replaces only ws_signal_daily_check, then checks the body fingerprint.
 -- The 7 AM cron stays off. Do not re-apply the whole v2 file.
 --
--- Readback is the DO block at the end of APPLY. It raises unless the body md5 is
--- 850f617d255f32b7bddbc3b473349806 and both camera notes are present.
--- Before apply, md5(prosrc) of the live function is 5b0fe2eeba562ef24b4f35f188b7ee8f.
--- That is the fingerprint the ROLLBACK function restores.
--- Also, on the next run (still with the cron off; a manual ws_signal_daily_check):
+-- Readback is the DO block at the end of APPLY, still inside the transaction.
+-- It raises unless the body md5 is 850f617d255f32b7bddbc3b473349806 and both camera notes are present.
+-- Before apply, md5(prosrc) of the live function must be 5b0fe2eeba562ef24b4f35f188b7ee8f
+-- or already 850f617d255f32b7bddbc3b473349806. APPLY raises otherwise and rolls back.
+-- 5b0fe2eeba562ef24b4f35f188b7ee8f is the fingerprint the ROLLBACK function restores.
+--
+-- A manual ws_signal_daily_check is a WRITE, not part of APPLY, and needs its own go.
+-- It inserts a row in ws_daily_check_runs and clears signal acknowledgements
+-- (the update of ws_signal_acks). The 7 AM cron stays off. Do not run it with APPLY.
+--   select app_private.ws_signal_daily_check(now(), '<actor uuid>') as run_id;
+-- Then, for that returned id only (not every run ever saved):
 --   select count(*) from app_private.ws_daily_check_cameras c
 --   join app_private.ws_daily_check_units u on u.run_id = c.run_id and u.unit_key = c.unit_key
---   where u.bucket in ('A','D') and c.state in ('not_reaching','never_sent');
+--   where c.run_id = '<run_id>'
+--     and u.bucket in ('A','D') and c.state in ('not_reaching','never_sent');
 --   -- expect 0.
 --
 -- Rollback: run the ROLLBACK function below (the definition that is live today).
@@ -20,6 +27,15 @@
 
 -- ===== APPLY =====
 begin;
+do $$
+declare live text := (select md5(p.prosrc) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'app_private' and p.proname = 'ws_signal_daily_check');
+begin
+  if live is distinct from '5b0fe2eeba562ef24b4f35f188b7ee8f'
+     and live is distinct from '850f617d255f32b7bddbc3b473349806' then
+    raise exception 'ws_signal_daily_check live md5 % is not the function live today (5b0fe2eeba562ef24b4f35f188b7ee8f) or this version (850f617d255f32b7bddbc3b473349806)', live;
+  end if;
+end $$;
 create or replace function app_private.ws_signal_daily_check(p_now timestamptz, p_actor uuid)
 returns uuid language plpgsql security definer set search_path = app_private, public, pg_temp as $$
 declare run uuid; prev uuid; u record; c record; n int; sh int; bk text; why text; placement text; place_at timestamptz;
