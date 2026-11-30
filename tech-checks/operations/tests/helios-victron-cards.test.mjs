@@ -28,6 +28,15 @@ test('stale, failed and zero readings never animate; missing stays unreported',(
  assert.doesNotMatch(flow({row:{...power,errorCode:'provider'}}),/is-flowing/);
  assert.doesNotMatch(flow({row:{...power,measurements:[measurement('solar_power',0)]}}),/is-flowing/);
  assert.match(flow({row:undefined}),/Not reported/);
+ const old = new Date(now - 3 * 864e5).toISOString();
+ const staleSoc = flow({row:{...power, measurements:[{...measurement('battery_soc', 41, '%'), observedAt: old}]}});
+ assert.match(staleSoc, /is-stale/);
+ assert.match(staleSoc, /Old reading · last connected /);
+ assert.doesNotMatch(staleSoc, /is-charging|is-full|is-on-battery/);
+ assert.doesNotMatch(staleSoc, />41</);
+ const noSun = flow({row:{...power, measurements:[measurement('battery_power', -40), measurement('load_power', 40)]}});
+ assert.match(noSun, /Solar is unknown/);
+ assert.doesNotMatch(noSun, /The sun is covering|no sun|Not enough sun/);
 });
 test('duplicate native or provider identity cannot inherit another unit dashboard',()=>{
  assert.equal(fleetDashboardRows([unit,{...unit,id:'other'}],null,[],vrm,now)[0].vrmInstallation,null);

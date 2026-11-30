@@ -10,7 +10,7 @@ import { heliosPlacement, placementLabel, victronFleetView, victronNeedsAttentio
 import { canonicalCameraUnit } from './fieldCameraHealth';
 import { mpptLine, readVrmExtras, type HealthNights, type MhelpPlace, type Mppt } from './vrmMppt';
 import { cloudyWarning, darkSpell, fleetSky, harvestWh, heliosSpots, outlookLine, readSunForecast, sayDay, sunOutlook, type SunDay } from './vrmWeather';
-import { dayPeak, historyFlags, isNightForecastTime, nightLoad, last24h, overnightLow, withoutSun, DD3_BATTERY_WH, batteryHealth, healthLabel, healthTrend, HEALTH_WARN, readVrmHistory, solarVsYesterday, systemLead, tonightBasis, tonightForecast, tonightHeadline, tonightSteps, type HistoryPoint, type Tonight } from './vrmHistory';
+import { dayPeak, historyFlags, isNightForecastTime, nightLoad, last24h, overnightLow, withoutSun, DD3_BATTERY_WH, batteryFadeLine, batteryHealth, healthLabel, healthReadout, healthTrend, HEALTH_WARN, readVrmHistory, solarVsYesterday, systemLead, tonightBasis, tonightForecast, tonightHeadline, tonightSteps, type HistoryPoint, type Tonight } from './vrmHistory';
 import VrmTechGuide from './VrmTechGuide';
 import VrmNightReport, { nightLevel } from './VrmNightReport';
 import { nightReport } from './vrmNightReport';
@@ -201,7 +201,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
   });
   const reserve = units.filter(u => place.get(u.installationId) === 'field').flatMap(u => { const r = withoutSun(history?.get(u.installationId), now); return r ? [{...r, installationId: u.installationId, name: u.name}] : []; })
     .sort((a, b) => a.fromNow - b.fromNow || a.name.localeCompare(b.name, undefined, {numeric: true}));
-  const unitHealth = (id: number) => healthTrend(healthNights?.get(id)) ?? batteryHealth(history?.get(id));
+  const unitHealth = (id: number) => healthTrend(healthNights?.get(id), now) ?? batteryHealth(history?.get(id), now);
   const healths = reserve.flatMap(r => { const h = unitHealth(r.installationId); return h ? [{...h, installationId: r.installationId, name: r.name}] : []; });
   const weak = healths.filter(h => h.health < HEALTH_WARN && h.nights >= 2).sort((a, b) => a.health - b.health);
   const watch = healths.filter(h => h.health < HEALTH_WARN && h.nights < 2);
@@ -227,8 +227,10 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     : [{installationId: sorted[0].installationId, name: sorted.length + ' units', kind: 'darkspell' as const,
         line: 'Dark spell · ' + gd(Math.max(...sorted.map(d => d.grayDays))) + ' · under 20% by ' + sayDay(sorted[0].by) + ': ' + sorted.map(d => short(d.name) + ' ' + d.low + '%').join(', ') + ' · lowest first'}];
   const fading = healths.flatMap(h => { const c = (h as {changeWh?: number | null}).changeWh; return c !== undefined && c !== null && c <= -0.1 * DD3_BATTERY_WH ? [{...h, changeWh: c}] : []; });
-  const fadeLines = fading.filter(h => !weak.some(w => w.installationId === h.installationId)).map(h => ({installationId: h.installationId, name: h.name, kind: 'darkspell' as const,
-    line: 'Battery fading · lost about ' + (Math.abs(h.changeWh) / 1000).toFixed(1) + ' kWh in 30 days, now ' + (h.capacityWh / 1000).toFixed(1) + ' kWh · plan a replacement before winter'}));
+  const fadeLines = fading.filter(h => !weak.some(w => w.installationId === h.installationId)).flatMap(h => {
+    const line = batteryFadeLine(h.changeWh, h.capacityWh);
+    return line ? [{installationId: h.installationId, name: h.name, kind: 'darkspell' as const, line}] : [];
+  });
   const weakLines = weak.map(h => ({installationId: h.installationId, name: h.name, kind: 'darkspell' as const,
     line: 'Battery wearing out · holds about ' + (h.capacityWh / 1000).toFixed(1) + ' kWh (' + healthLabel(h) + ' of rated) · plan a replacement'}));
   const keep = attentionAll.filter(item => item.kind !== 'monitors' && !(item.kind === 'cloudy' && spellIds.has(item.installationId)));
@@ -368,11 +370,11 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
           <li className={night && night.low < 30 ? 'bad' : ''}><span>Overnight low</span><b>{night ? night.low + '%' : '—'}</b></li>
           <li className={sun && sun.share < 0.5 ? 'warn' : ''}><span>Solar vs yesterday</span><b>{sun ? Math.round(sun.share * 100) + '%' : '—'}</b></li>
           {(() => { const peak = dayPeak(points, now); return <li className={peak && peak.peak < 95 ? 'warn' : ''}><span>{peak ? 'Best battery ' + peak.label : 'Best battery today'}</span><b>{peak ? peak.peak + '%' : '—'}</b></li>; })()}
-          {(() => { const bh = unitHealth(unit.installationId); return <li className={bh && bh.health < HEALTH_WARN ? (bh.nights >= 2 ? 'bad' : 'warn') : ''} title={bh ? 'Measured over ' + bh.nights + ' night' + (bh.nights > 1 ? 's' : '') + ' from the energy the battery gave after dark. Rated 2.77 kWh (GAGO DD3).' : 'Needs one night with an 8-point drop'}><span>Battery health</span><b>{bh ? healthLabel(bh) + ' · ' + (bh.capacityWh / 1000).toFixed(1) + ' kWh' + (bh.health < HEALTH_WARN && bh.nights < 2 ? ' (1 night)' : '') : '—'}</b></li>; })()}
+          {(() => { const bh = unitHealth(unit.installationId); return <li className={bh && bh.health < HEALTH_WARN ? (bh.nights >= 2 ? 'bad' : 'warn') : ''} title={bh ? 'Measured over ' + bh.nights + ' night' + (bh.nights > 1 ? 's' : '') + ' from the energy the battery gave after dark. Rated 2.77 kWh (GAGO DD3).' : 'No recent night to measure. Not a percent.'}><span>Battery health</span><b>{healthReadout(bh)}</b></li>; })()}
           {(() => { const load = nightLoad(points, now); return <li className={load?.high ? 'warn' : ''}><span>Night power use</span><b>{load ? load.recent + ' W' + (load.high ? ' (normal ' + load.normal + ')' : '') : '—'}</b></li>; })()}
         </ul>
         {(() => {
-          const t = healthTrend(healthNights?.get(unit.installationId));
+          const t = healthTrend(healthNights?.get(unit.installationId), now);
           if (!t || t.series.length < 2) return null;
           const v = t.series.map(n => n[1]), lo = Math.min(...v, DD3_BATTERY_WH * 0.75), hi = Math.max(...v, DD3_BATTERY_WH * 1.15);
           const x = (i: number) => 4 + i / (v.length - 1) * 232, y = (w: number) => 4 + (hi - w) / (hi - lo) * 40;

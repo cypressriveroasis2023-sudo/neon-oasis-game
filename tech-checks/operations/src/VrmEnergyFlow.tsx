@@ -16,19 +16,24 @@ export default function VrmEnergyFlow({row,now,paused=false}:{row?:SafeVrmPower;
  const flowing=(r:typeof solar)=>live(r)&&Boolean(r&&r.value>0);
  const label=(r:typeof solar)=>r?r.value.toLocaleString(undefined,{maximumFractionDigits:1})+' '+r.unit:'Not reported';
  const bw=live(batt)?batt!.value:null, sw=live(solar)?solar!.value:null, lw=live(load)?load!.value:null;
- const full=live(soc)&&soc!.value>=99.5&&(bw===null||Math.abs(bw)<10);
+ const socFresh=live(soc);
+ const full=socFresh&&soc!.value>=99.5&&(bw===null||Math.abs(bw)<10);
  const state=bw===null?'':full?'Full':bw>=10?'Charging':bw<=-10?'On battery':'Holding';
  const fromBattery=bw!==null&&bw<=-10;
- const story=!state?'':full?(sw&&sw>5?'Battery full. The sun is covering the '+(lw!==null?w(lw)+' ':'')+'load.':'Battery full.')
+ const solarKnown=sw!==null;
+ const story=!state?'':!solarKnown?'Solar is unknown.'
+  :full?(sw>5?'Battery full. The sun is covering the '+(lw!==null?w(lw)+' ':'')+'load.':'Battery full.')
   :state==='Charging'?'The sun is covering the '+(lw!==null?w(lw)+' ':'')+'load and putting '+w(bw!)+' into the battery.'
-  :state==='On battery'?(sw&&sw>5?'Not enough sun yet: the battery is making up '+w(bw!)+'.':'Running on battery: '+w(bw!)+' out, no sun.')
+  :state==='On battery'?(sw>5?'Not enough sun yet: the battery is making up '+w(bw!)+'.':'Running on battery: '+w(bw!)+' out, no sun.')
   :'Sun and load are about even.';
+ const socStale=Boolean(soc&&!socFresh);
+ const oldWhen=socStale&&soc?.observedAt?new Date(soc.observedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'}):'';
  return <div className={'cos-energy-flow'+(fromBattery?' is-on-battery':'')} aria-label='Saved solar, battery and DC power flow'>
   <div className='cos-energy-node'><span aria-hidden='true'><FlowIcon d={SUN}/></span><small>Solar</small><strong>{label(solar)}</strong></div>
   <div className={'cos-energy-line cos-energy-in'+(flowing(solar)?' is-flowing':'')} aria-hidden='true'><i/></div>
-  <div className={'cos-energy-node cos-energy-hub'+(state?' is-'+state.toLowerCase().replace(' ','-'):'')}>
-   <span aria-hidden='true' className='cos-energy-soc' style={soc?{['--soc' as string]:Math.max(0,Math.min(100,soc.value))+'%'}:undefined}><b>{soc?Math.round(soc.value):'–'}</b><em>%</em></span>
-   <small>Battery</small><strong>{state||'Victron'}</strong></div>
+  <div className={'cos-energy-node cos-energy-hub'+(socStale?' is-stale':'')+(state?' is-'+state.toLowerCase().replace(' ','-'):'')}>
+   <span aria-hidden='true' className='cos-energy-soc' style={socFresh&&soc?{['--soc' as string]:Math.max(0,Math.min(100,soc.value))+'%'}:undefined}><b>{socFresh&&soc?Math.round(soc.value):'–'}</b><em>%</em></span>
+   <small>Battery</small><strong>{socStale?'Old reading'+(oldWhen?' · last connected '+oldWhen:''):state||'Victron'}</strong></div>
   <div className={'cos-energy-line cos-energy-out'+(flowing(load)?' is-flowing':'')} aria-hidden='true'><i/></div>
   <div className='cos-energy-node'><span aria-hidden='true'><FlowIcon d={BOLT}/></span><small>DC load</small><strong>{label(load)}</strong></div>
   {story&&<p className='cos-energy-story'>{story}</p>}

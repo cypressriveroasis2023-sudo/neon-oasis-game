@@ -74,7 +74,7 @@ export function boardPowerByUnit(fleetData: unknown, now: number, history?: Read
       })(weather?.get(key))),
       ...((points => {
         const d = tile.fresh ? withoutSun(points, now) : null;
-        const h = healthTrend(healthNights?.get(item.installationId)) ?? batteryHealth(points);
+        const h = healthTrend(healthNights?.get(item.installationId), now) ?? batteryHealth(points, now);
         return {...(d ? {ds: {n: d.fromNow, f: d.full}} : {}),
           ...(h ? {bh: {l: healthLabel(h), k: Math.round(h.capacityWh / 100) / 10, n: h.nights, w: h.health < HEALTH_WARN && h.nights >= 2}} : {})};
       })(history?.get(item.installationId))),
@@ -87,6 +87,24 @@ export function boardPowerByUnit(fleetData: unknown, now: number, history?: Read
     });
   }
   return out;
+}
+
+/** The fold line under Power. A stale, missing or off reading never prints a battery percent or solar watts.
+ * It does keep the last-connected time the old wording showed. */
+export function powerFoldLine(p: {q?: string; b?: number | null; w?: number | null; ls?: number} | null | undefined, now = Date.now()): string {
+  if (!p) return 'No Victron reading';
+  const connected = p.ls ? ' · last connected ' + new Intl.DateTimeFormat('en-US', (now - p.ls * 1000 < 6 * 864e5)
+    ? {weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago'}
+    : {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago'}).format(new Date(p.ls * 1000)) : '';
+  if (p.q === 'off') return 'Victron: not in the latest sync' + connected;
+  if (p.q === 'stale' || p.q === 'none') return 'No current Victron reading' + connected;
+  if (typeof p.b === 'number') return 'Battery ' + p.b + '%' + (typeof p.w === 'number' ? ' · ' + p.w + ' W solar' : '');
+  return 'No Victron reading';
+}
+/** Battery health on the unit card. No saved night recent enough is the word Unknown, never a percent. */
+export function batteryHealthText(bh: BoardPower['bh'] | null | undefined): string {
+  if (!bh || typeof bh.k !== 'number' || !Number.isFinite(bh.k)) return 'Unknown';
+  return bh.l + ' · ' + bh.k.toFixed(1) + ' kWh';
 }
 
 export function boardPowerFor(power: Map<string, BoardPower> | null | undefined, unitName: string): BoardPower | undefined {

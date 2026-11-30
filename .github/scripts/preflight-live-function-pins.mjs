@@ -13,6 +13,9 @@
 // Pin refresh 2026-11-27: camera v25/2927fdeb became v26 (last-direct-check-v25).
 // Pin refresh 2026-11-27: camera v26/d1136141 became v27 (check-now-v26).
 // Pin refresh 2026-11-28: camera v27/81a7a8a5 became v28 (recon-window-v27).
+// 2026-11-30: recon-offline-limit-v29 is prepared, not live. Version and archive
+// stay v28 / e1fd4e2f until James says go. The Offline limit in that patch is
+// a 48 h placeholder; he picks 24 h, 48 h or 72 h before that.
 export const LIVE_FUNCTION_PINS = Object.freeze({
   'cos-unit-camera-status': Object.freeze({
     version: 28,
