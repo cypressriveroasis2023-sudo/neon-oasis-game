@@ -71,9 +71,9 @@ test('daily landing has no extra Fleet launch and shared modes preserve existing
 
 test('IT desktop lands on Fleet Map while phone mounts named handoffs without legacy prep controls',()=>{
  const host=read('it-daily-host.js'),app=read('operations/src/App.tsx');
- assert.match(host,/#fleet-dashboard/);assert.match(host,/if\(value.phone&&!phoneBoard\)/);
+ assert.match(host,/#fleet-dashboard/);assert.match(host,/const handoffView=value=>value.phone\?!phoneBoard:deskHandoff;/);assert.match(host,/let deskHandoff=false;/);assert.match(host,/if\(handoffSelected\) \{/);
  assert.match(host,/disposeTransfer=mountTransferDesk/);
- assert.match(host,/const handoffSelected=value.phone&&!phoneBoard;/);
+ assert.match(host,/const handoffSelected=handoffView\(value\);/);
  assert.match(host,/root.replaceChildren\(handoffFallback,phoneNavigation\(value,generation\)\)/);
  assert.match(host,/button.disabled=true/);
  assert.match(app,/setRouteLocation\(\{workspace:'Fleet Dashboard'/);

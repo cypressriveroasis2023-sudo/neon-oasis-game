@@ -117,14 +117,17 @@ function reconfirmAccess(value,generation){
     }finally{if(accessRecheck===check)accessRecheck=null;}
   },0);
 }
+// A computer shows the board; it shows the handoff desk only when asked (Tech Check tab in the board).
+let deskHandoff=false;
+const handoffView=value=>value.phone?!phoneBoard:deskHandoff;
 function phoneNavigation(value,generation){
   const nav=document.createElement('nav');nav.className='cos-it-handoff-actions';nav.setAttribute('aria-label','IT daily views');
   for(const [label,board] of [['Check out / check in',false],['Fleet map & troubleshooting',true]]){
-    const button=document.createElement('button');button.type='button';button.textContent=label;button.setAttribute('aria-pressed',String(phoneBoard===board));
+    const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.cosItView=board?'fleet':'handoffs';button.setAttribute('aria-pressed',String(!handoffView(value)===board));
     button.onclick=()=>{
-      if(generation!==revision||key(scope())!==key(value)||board===phoneBoard)return;
+      if(generation!==revision||key(scope())!==key(value)||board===!handoffView(value))return;
       if(root.querySelector('form')){let note=root.querySelector('[data-daily-switch-note]');if(!note){note=document.createElement('p');note.dataset.dailySwitchNote='';note.setAttribute('role','status');nav.after(note);}note.textContent='Finish or close the current handoff form before switching views.';return;}
-      phoneBoard=board;clearFrame();root.replaceChildren();void open(value,++revision);
+      phoneBoard=board;deskHandoff=!board;clearFrame();root.replaceChildren();void open(value,++revision);
     };nav.append(button);
   }
   return nav;
@@ -144,7 +147,7 @@ async function open(value, generation, handoffFailure = null) {
   }
   // Handoffs remain the phone default. Fleet is an explicit verified read view,
   // never an automatic substitute for an unavailable transfer backend.
-  const handoffSelected=value.phone&&!phoneBoard;
+  const handoffSelected=handoffView(value);
   let handoffFallback = null;
   if(handoffSelected){
     const readiness=handoffFailure?{ready:false,reason:handoffFailure}:await transferReadiness(context(),'it');
@@ -158,12 +161,12 @@ async function open(value, generation, handoffFailure = null) {
     retry.onclick=()=>{if(generation!==revision || key(scope())!==key(value))return;scopeKey='';present();};
     const actions=document.createElement('div');actions.className='cos-it-handoff-actions';
     for(const label of ['Check Out / Hand Off','Check In / Return']){
-      const button=document.createElement('button');button.type='button';button.textContent=label;button.disabled=true;actions.append(button);
+      const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset[label.startsWith('Check Out')?'tcCheckout':'tcReturn']='';button.disabled=true;actions.append(button);
     }
     const title=document.createElement('h1');title.textContent='Equipment Check Out / Check In';
     handoffFallback.append(title,actions,note,retry);
   }
-  if(value.phone&&!phoneBoard) {
+  if(handoffSelected) {
     // A failed rollout must not display a substitute workflow on the phone.
     root.replaceChildren(handoffFallback,phoneNavigation(value,generation));
     return;
@@ -234,7 +237,7 @@ function present() {
   if (value.role==='it') for (const id of ['view-owner','view-svc','view-morning']) shield(document.getElementById(id));
   scheduleFrameFit();
   if (next===scopeKey) return;
-  revision++;scopeKey=next;phoneBoard=false;clearFrame();status(value.phone?'Opening equipment Check Out / Check In…':'Opening Camera Health and Fleet Map…');void open(value,revision);
+  revision++;scopeKey=next;phoneBoard=false;deskHandoff=false;clearFrame();status(value.phone?'Opening equipment Check Out / Check In…':'Opening Camera Health and Fleet Map…');void open(value,revision);
 }
 if (IT_DAILY_ONLY) {
   const style=document.createElement('style');
@@ -261,7 +264,9 @@ if (IT_DAILY_ONLY) {
     } else if(data?.type==='COS_FIELD_MAP_DISPLAY_MODE' && typeof data.active==='boolean') {setFieldMapDisplay(frame,data.active);scheduleFrameFit();}
     else if(data?.type==='COS_OPERATIONS_NAVIGATE' && data.route==='camera-health') location.assign('./camera-health.html?itDaily=1&diagnostics=1');
     else if(data?.type==='COS_OPERATIONS_NAVIGATE' && data.route==='logout') window.logout?.();
-    // Only the allowed Camera Health tool and sign-out can leave this frame.
+    // The board's Tech Check tab ("Open my IT Tech Checks") comes back here: show the check out / check in desk.
+    else if(data?.type==='COS_OPERATIONS_NAVIGATE' && data.route==='it' && current()) {phoneBoard=false;deskHandoff=true;clearFrame();root.replaceChildren();void open(value,++revision);window.scrollTo?.(0,0);}
+    // Only Camera Health and sign-out leave this page; 'it' only switches the view inside it.
   });
   let scheduled=false;
   new MutationObserver(()=>{if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;present();});}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style']});
