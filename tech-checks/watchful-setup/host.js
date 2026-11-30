@@ -892,7 +892,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     const w = window.open('', '_blank');
     if (!w) return tell('Allow pop-ups to open the printable page.', 'error');
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' + titleText.replace(/[<&]/g, '') + '</title><link rel="stylesheet" href="'
-      + new URL('./style.css?v=ws-v3', import.meta.url).href + '"></head><body class="rp-page">' + html
+      + new URL('./style.css?v=ws-v4', import.meta.url).href + '"></head><body class="rp-page">' + html
       + '<p class="rp-noprint"><button onclick="print()">Print / Save as PDF</button></p></body></html>');
     w.document.close();
   }
@@ -1157,10 +1157,10 @@ function placeFor(role) {
     const ws = document.querySelector('#wlItHome .wl-it-command-workspace');
     return ws ? {el: ws, how: 'before'} : {el: document.getElementById('wlItHome'), how: 'prepend'};
   }
-  const view = document.getElementById('view-owner'), page = document.getElementById('ownerRouteView');
-  if (role === 'owner' && view && !view.classList.contains('hidden') && ['today', 'units', 'review'].includes(view.dataset.ownerRoute) && page) {
-    const header = page.querySelector('.ownerAppPageHeader'); return header ? {el: header, how: 'after'} : {el: page, how: 'prepend'};
-  }
+  // The Owner works mostly in the COS Board / Fleet frame, which covers the Tech Check pages, so a button
+  // inside those pages is never seen. James: "right center somewhere I can see it". It floats over every
+  // Owner screen, just above the bottom bar.
+  if (role === 'owner') return {el: document.body, how: 'float'};
   return {el: null};
 }
 const scope = () => {
@@ -1175,13 +1175,13 @@ function sync() {
   if (!ready) { void count(); return; }
   const at = placeFor(s.role);
   if (!at.el) { mounted?.remove(); mounted = null; return; }
-  const inPlace = mounted?.isConnected && (at.how === 'prepend' ? mounted.parentElement === at.el : at.how === 'before' ? mounted.nextElementSibling === at.el : mounted.previousElementSibling === at.el);
+  const inPlace = mounted?.isConnected && (at.how === 'float' ? mounted.parentElement === at.el : at.how === 'prepend' ? mounted.parentElement === at.el : at.how === 'before' ? mounted.nextElementSibling === at.el : mounted.previousElementSibling === at.el);
   if (!inPlace) {
     mounted?.remove();
     mounted = document.createElement('button'); mounted.type = 'button'; mounted.className = 'ws-launch'; mounted.dataset.cosWatchfulSetup = '';
-    mounted.textContent = 'Watchful setup check';
+    mounted.textContent = 'Watchful setup check'; if (at.how === 'float') mounted.classList.add('ws-launch-float');
     mounted.addEventListener('click', e => { e.stopPropagation(); closePanel?.(); closePanel = openWatchful(s.c, {onChange: () => { lastCount = 0; }}); });
-    if (at.how === 'prepend') at.el.prepend(mounted); else if (at.how === 'before') at.el.before(mounted); else at.el.after(mounted);
+    if (at.how === 'prepend' || at.how === 'float') at.el.prepend(mounted); else if (at.how === 'before') at.el.before(mounted); else at.el.after(mounted);
   }
   void count();
 }
@@ -1207,7 +1207,7 @@ async function count() {
   finally { counting = false; }
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=ws-v3', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=ws-v4', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-owner-route']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow', 'online']) window.addEventListener(e, () => { lastCount = 0; schedule(); });

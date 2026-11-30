@@ -138,3 +138,10 @@ html body #appView :is(#view-it,#view-svc,#view-service) .ws-launch.ws-launch-al
 .rp-photo small{font-size:8px;word-break:break-all;color:#555}
 .rp footer{margin-top:14px;border-top:2px solid #111;padding-top:6px;color:#333}
 @media print{.rp-noprint{display:none}}
+
+/* Owner: always on screen, centred just above the bottom bar (over the COS Board / Fleet frame too) */
+html body .ws-launch.ws-launch-float{position:fixed!important;left:50%!important;transform:translateX(-50%)!important;bottom:calc(96px + env(safe-area-inset-bottom))!important;z-index:2147483000!important;width:auto!important;max-width:calc(100vw - 32px)!important;min-height:52px!important;margin:0!important;padding:12px 24px!important;border-radius:999px!important;border:1px solid #b99a5c!important;background:var(--cos-gold-button)!important;color:var(--cos-gold-button-ink)!important;font:800 17px/1.2 system-ui!important;text-align:center!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;box-shadow:0 10px 28px rgba(0,0,0,.55)!important}
+html body .ws-launch.ws-launch-float.ws-launch-alert{background:#c8102e!important;border-color:#ff5a6b!important;color:#fff!important}
+/* Icon size inside the Watchful screens even where cos-look/service.css has not loaded */
+.ws-dialog .cl-inline,.ws-launch .cl-inline{display:inline-flex;vertical-align:-.2em;margin-right:.4em}
+.ws-dialog .cl-inline svg,.ws-launch .cl-inline svg{width:1.15em;height:1.15em;display:block}

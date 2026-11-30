@@ -12,7 +12,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=owner-handoff-desk-20261022"></script>';
   assert.equal(html.split(ownerHostTag).length-1,1);
   // Reviewed extension: the Watchful setup check (James's install checklist spec, PR #603).
-  const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v2"></script>\n';
+  const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v3"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
   const startHereTag='    <script type="module" src="./start-here/host.js?v=sh-v2"></script>\n';
