@@ -34,6 +34,16 @@ export function partnerPreviewDiagnostic(cause:unknown):{providerOperation:'acco
 }
 `;
 const SPREAD='...partnerPreviewDiagnostic(cause),';
+// Reviewed rename-accept addition to source.ts (Owner-accepted mHelp rename).
+const RENAME_HELPER=`/** Owner-accepted mHelp rename: clears a sticky label-changed hold only while the
+ * Product still carries exactly the name and mHelp edit time the Owner accepted. */
+export function acceptedRename(baseline:Row,e:Row,old:Row|undefined,exactPrior:boolean,typeChanged:boolean){
+ if(!old||!exactPrior||typeChanged||old.holdReason!=='api_equipment_label_changed'||!Array.isArray(baseline.acceptedLabelChanges))return false;
+ const a=baseline.acceptedLabelChanges.filter((x:unknown)=>object(x)&&x.productId===e.equipmentId);
+ return a.length===1&&typeof a[0].label==='string'&&typeof a[0].apiUpdatedAt==='string'&&typeof e.updatedAt==='string'&&a[0].apiUpdatedAt===e.updatedAt&&sameUnitName(a[0].label,e.name);
+}
+`;
+const RENAME_USE='acceptedRename(baseline,e,old,exactPrior,typeChanged)?null:';
 
 test('inventory repo matches live v31 except the #408 diagnostic',()=>{
  const index=read('cos-mhelp-inventory-sync/index.ts');
@@ -44,6 +54,7 @@ test('inventory repo matches live v31 except the #408 diagnostic',()=>{
  assert.equal(restored.includes('partnerPreviewDiagnostic'),false);
  for(const [name,hash] of Object.entries(LIVE)){
   if(name.endsWith('/index.ts'))continue;
+  if(name.endsWith('/source.ts')){const src=read(name);assert.equal(src.split(RENAME_HELPER).length-1,1);assert.equal(src.split(RENAME_USE).length-1,1);assert.equal(sha256(src.replace(RENAME_HELPER,'').replace(RENAME_USE,'')),hash,name);continue;}
   assert.equal(sha256(read(name)),hash,name);
  }
 });
