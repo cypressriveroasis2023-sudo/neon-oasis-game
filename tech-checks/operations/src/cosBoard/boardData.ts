@@ -1,7 +1,7 @@
 import {presentedCameraState, type CountUnit} from '../sharedFleetCounts';
 import {unitVerdict, type UnitCameraStatus} from '../../shared/starUnitStatus';
 import {exactUnitName, ROUTER_FRESHNESS_MS, type RouterRow} from '../../../supabase/functions/cos-operations-pages/routers';
-import {CAMERA_FRESH_MS, RECON_FRESH_MS} from '../cameraEvidence';
+import {CAMERA_FRESH_MS, RECON_FRESH_MS, type CameraRow} from '../cameraEvidence';
 import type {MhelpAddressMapResult} from '../mhelpAddressMapPins';
 
 /**
@@ -31,8 +31,12 @@ export type BoardUnit = {
   fst: string;
   fip: string;
   n: number; on: number; off: number;
-  /** Reading time and last-online time, in seconds. 0 when there is none. */
-  t: number; lo: number;
+  /**
+   * `t` is the reading time. `lo` is the last proof of a connection, in seconds,
+   * and `lv` names who reported it. Both are 0 / '' when there is no proof.
+   * `lr` is an offline reading time, shown apart from last seen. 0 when there is none.
+   */
+  t: number; lo: number; lv: string; lr: number;
   ip: string;
   /** Counted cameras that are not online, by name. */
   bad: string;
@@ -87,6 +91,8 @@ export type BoardData = {
   mhelp: BoardMhelp | null;
   /** Every hand edit in force across the fleet, newest first. */
   changes: BoardChange[];
+  /** Camera-health rows, so an offline camera can be given its own last-online time. */
+  health: readonly CameraRow[];
 };
 
 export type BoardTally = {up: number; issues: number; down: number; unknown: number; shop: number; shopOnline: number; excluded: number};
@@ -98,6 +104,141 @@ const seconds = (value: unknown) => {
   const at = typeof value === 'string' ? Date.parse(value) : NaN;
   return Number.isFinite(at) ? Math.round(at / 1000) : 0;
 };
+
+/** A time the feed already carries, in seconds. 0 when it is missing or still in the future. */
+const pastSeconds = (value: unknown, nowMs: number) => {
+  const sec = seconds(value);
+  return sec > 0 && sec * 1000 <= nowMs + 60_000 ? sec : 0;
+};
+
+const SEEN_CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Chicago', weekday: 'short', month: 'numeric', day: 'numeric',
+  hour: 'numeric', minute: '2-digit', hour12: true,
+});
+
+/**
+ * Which already-synced feed a last-connected time came from.
+ * Live camera health only labels a provider Star4Live or Reconeyez
+ * (`cameraEvidence`). VCC is accepted if a row ever arrives with that name;
+ * the live read does not send it. COS check is a proof this program made:
+ * a successful port probe, or a direct check that found the unit online.
+ */
+const providerVia = (source: string): 'Star4Live' | 'VCC' | 'Reconeyez' | null => {
+  const name = source.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (name === 'star4live' || name === 'vigilant_star4live') return 'Star4Live';
+  if (name === 'reconeyez' || name === 'recon') return 'Reconeyez';
+  if (name === 'vcc' || name === 'vigilant control center' || name === 'vigilant_control_center' || name === 'videocloud' || name === 'video cloud') return 'VCC';
+  return null;
+};
+
+export type LastSeen = {sec: number; via: string; read: number};
+
+/** An offline observation, kept off the last-seen line. 0 when there is none. */
+function offlineReading(unit: UnitCameraStatus, nowMs: number): number {
+  if (unit.directCheck?.status === 'offline') {
+    const at = pastSeconds(unit.directCheck.at, nowMs);
+    if (at) return at;
+  }
+  if ((unit.online || 0) === 0 && (unit.offline || 0) > 0) return pastSeconds(unit.observedAt, nowMs);
+  return 0;
+}
+
+/**
+ * Last time this unit was connected, from data the board is already handed.
+ * `nowMs` is the feed clock, the same clock the list uses to judge a reading.
+ * Nothing is guessed, and an offline reading is not a connection.
+ *
+ * 1. Newest provider `lastOnlineAt` on this unit's camera-health rows.
+ *    Star4Live and Reconeyez are what the live read sends. VCC is accepted too.
+ * 2. `latestOnline` on a Star4Live or VCC row, when that read includes it.
+ *    The sync stores it, and the health read does not send it yet.
+ * 3. Only when neither provider has a time: a successful port probe
+ *    (`serviceEvidence.lastOnlineAt`), or `directCheck.at` when that check
+ *    was online. Labeled "COS check".
+ * 4. Otherwise `sec` is 0 and the row says it was never recorded.
+ * `read` is the offline observation, for a separate line. It never fills `sec`.
+ */
+export function lastSeenOf(unit: UnitCameraStatus, health: readonly CameraRow[] | null | undefined, nowMs: number): LastSeen {
+  const key = exactUnitName(unit.unit);
+  const read = offlineReading(unit, nowMs);
+  let sec = 0;
+  let via: 'Star4Live' | 'VCC' | 'Reconeyez' | '' = '';
+  for (const row of health || []) {
+    if (exactUnitName(row?.unit) !== key || !row.evidence || row.evidence.kind !== 'provider') continue;
+    const who = providerVia(row.evidence.source || '');
+    if (!who) continue;
+    const at = pastSeconds(row.evidence.lastOnlineAt, nowMs);
+    if (at > sec) { sec = at; via = who; }
+    if (who === 'Reconeyez') continue;
+    const star = pastSeconds((row as {latestOnline?: unknown}).latestOnline, nowMs);
+    if (star > sec) { sec = star; via = 'Star4Live'; }
+  }
+  if (sec) return {sec, via, read};
+  let check = 0;
+  if (unit.directCheck?.status === 'online') {
+    const at = pastSeconds(unit.directCheck.at, nowMs);
+    if (at > check) check = at;
+  }
+  for (const row of health || []) {
+    if (exactUnitName(row?.unit) !== key) continue;
+    const probe = pastSeconds(row.serviceEvidence?.lastOnlineAt, nowMs);
+    if (probe > check) check = probe;
+  }
+  return check ? {sec: check, via: 'COS check', read} : {sec: 0, via: '', read};
+}
+
+/**
+ * One offline camera's own last-online time, in seconds. 0 when that camera has
+ * none. This is never the unit's newest connection: a camera still online must
+ * not lend its time to one that is off.
+ */
+export function offCameraSince(unitKey: string, cameraName: string, health: readonly CameraRow[] | null | undefined, nowMs: number): number {
+  const unit = exactUnitName(unitKey);
+  const name = exactUnitName(cameraName);
+  if (!unit || !name) return 0;
+  let best = 0;
+  for (const row of health || []) {
+    if (!row || exactUnitName(row.unit) !== unit || exactUnitName(row.name) !== name) continue;
+    const at = pastSeconds(row.evidence?.lastOnlineAt, nowMs);
+    if (at > best) best = at;
+  }
+  return best;
+}
+
+const seenClock = (sec: number) => {
+  const parts = SEEN_CLOCK.formatToParts(new Date(sec * 1000));
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? '';
+  return `${get('weekday')} ${get('month')}/${get('day')} ${get('hour')}:${get('minute')} ${get('dayPeriod')} CT`;
+};
+
+/** How long ago `sec` was, as `(1h 32m ago)`. Days drop the minutes. */
+export function lastSeenAge(sec: number, nowMs: number): string {
+  const mins = Math.max(0, Math.floor((nowMs / 1000 - sec) / 60));
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins % 1440) / 60);
+  const minutes = mins % 60;
+  if (days > 0) return `(${days}d ${hours}h ago)`;
+  if (hours > 0) return `(${hours}h ${minutes}m ago)`;
+  return `(${minutes}m ago)`;
+}
+
+/** The down-row sentence. A missing time stays missing, and a real time names its source. */
+export function lastSeenLine(sec: number, nowMs: number, via = ''): string {
+  if (!Number.isFinite(sec) || sec <= 0) return 'Last seen: never recorded';
+  return `Last seen ${seenClock(sec)}${via ? ` via ${via}` : ''} ${lastSeenAge(sec, nowMs)}`;
+}
+
+/** The same clock, without the "Last seen" prefix, for the unit card's label. */
+export function lastSeenDetail(sec: number, nowMs: number, via = ''): string {
+  if (!Number.isFinite(sec) || sec <= 0) return 'never recorded';
+  return `${seenClock(sec)}${via ? ` via ${via}` : ''} ${lastSeenAge(sec, nowMs)}`;
+}
+
+/** An offline observation, worded so it cannot be read as a connection. */
+export function offlineReadingLine(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '';
+  return `Last reading (offline) ${seenClock(sec)}`;
+}
 
 const VERDICT: Record<UnitCameraStatus['state'], BoardVerdict> = {GREEN: 'up', YELLOW: 'issues', RED: 'down', UNKNOWN: 'unknown'};
 
@@ -267,9 +408,11 @@ export type BoardInput = {
   addresses?: MhelpAddressMapResult | null;
   /** Victron power by exact Helios number (boardPowerByUnit). Absent until the Victron fleet has been read. */
   power?: Map<string, BoardPower> | null;
+  /** Camera-health rows already loaded for Fleet. They carry VCC/Star4Live last-online times. */
+  health?: readonly CameraRow[] | null;
 };
 
-export function boardData({feed, census, now, routers, upload, addresses, power}: BoardInput): BoardData {
+export function boardData({feed, census, now, routers, upload, addresses, power, health}: BoardInput): BoardData {
   const routerByUnit = new Map<string, RouterRow>();
   for (const router of routers || []) {
     const key = exactUnitName(router.unitKey), held = routerByUnit.get(key);
@@ -314,7 +457,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power}
       fst: line(unit.providerSite !== undefined ? unit.providerSite : unit.site),
       fip: line(unit.providerPublicIp !== undefined ? unit.providerPublicIp : unit.publicIp),
       n: decided.cameras, on: decided.online, off: decided.offline,
-      t: observed, lo: 0,
+      t: observed, ...((seen => ({lo: seen.sec, lv: seen.via, lr: seen.read}))(lastSeenOf(unit, health, now))),
       ip: line(unit.publicIp),
       bad: witness?.state === 'online' ? '' : notOnline(unit, decided.place, now),
       pid: line(unit.productId),
@@ -336,7 +479,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power}
     };
   });
   changes.sort((left, right) => right.at - left.at || left.k.localeCompare(right.k, undefined, {numeric: true}) || left.f.localeCompare(right.f));
-  return {meta: {gen: Math.round(now / 1000), v: newestStar, rl: Array.isArray(routers)}, units, cameras, mhelp: boardMhelp(upload, addresses), changes};
+  return {meta: {gen: Math.round(now / 1000), v: newestStar, rl: Array.isArray(routers)}, units, cameras, mhelp: boardMhelp(upload, addresses), changes, health: health || []};
 }
 
 /** The board's tiles when it counts by the camera systems. Checked against the shared count in the tests. */
