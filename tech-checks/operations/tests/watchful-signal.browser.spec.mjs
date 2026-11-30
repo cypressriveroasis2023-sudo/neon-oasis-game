@@ -233,3 +233,23 @@ test('S10 settings show every ASSUMPTION / CONFIRM badge; S9 packet has no send 
   await expect(dlg.getByRole('button', {name: /send|email/i})).toHaveCount(0);
   await snap(page, 'S9-packet');
 });
+
+test('Owner: the button floats over every screen, centred above the bottom bar, even over the COS Board frame', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(server.url + '/?as=james');
+  // Stand-in for the COS Board / Fleet frame that covers the Owner's Tech Check pages.
+  await page.evaluate(() => { const f = document.createElement('div'); f.id = 'fakeFleetFrame';
+    f.style.cssText = 'position:fixed;inset:0;background:#0b0f17;z-index:1000'; document.body.append(f); });
+  const b = page.locator('button.ws-launch-float');
+  await expect(b).toBeVisible();
+  await expect(page.locator('button.ws-launch')).toHaveCount(1);
+  const box = await b.boundingBox();
+  expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThan(2);
+  expect(844 - (box.y + box.height)).toBeGreaterThan(80);
+  expect(844 - (box.y + box.height)).toBeLessThan(160);
+  expect(await page.evaluate(() => { const r = document.querySelector('.ws-launch-float').getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.ws-launch-float') !== null; })).toBe(true);
+  await b.click();
+  const dlg = page.locator('dialog.ws-dialog');
+  await expect(dlg.getByRole('button', {name: 'Settings and things to confirm'})).toBeVisible();
+});
