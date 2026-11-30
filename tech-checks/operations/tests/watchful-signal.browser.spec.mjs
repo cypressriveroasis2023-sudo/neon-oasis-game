@@ -134,9 +134,10 @@ test('S3 → S5 → S6: a tech runs an Install Signal Job, the office checks eve
   if (shots) { writeFileSync(`${shots}/S6-job.pdf`, pdf); await popup.screenshot({path: `${shots}/S6-job-pdf.png`, fullPage: false}); }
   const text = await pdfText(pdf);
   // the PDF's embedded font maps "-" to a private-use code point; read it back as a dash
-  const flat = text.replace(/[\uE000-\uF8FF]/g, '-').replace(/\s+/g, '');
+  // PDF text comes back with ligatures and odd spacing ("O ffi ce"): compare it without spaces, ligatures unfolded
+  const flat = text.normalize('NFKC').replace(/[\uE000-\uF8FF]/g, '-').replace(/\s+/g, '');
   for (let ch = 1; ch <= 4; ch++) expect(flat).toContain('A-54899' + (10 + ch));
-  expect(text).toMatch(/Tech: Josh Rivera/); expect(text).toMatch(/Office: Teddy/);
+  expect(flat).toContain('Tech:JoshRivera'); expect(flat).toContain('Office:Teddy');
   expect(text).not.toMatch(NEVER);
   await popup.close();
 });
