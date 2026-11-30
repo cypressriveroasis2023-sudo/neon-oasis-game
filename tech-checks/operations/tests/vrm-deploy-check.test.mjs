@@ -81,18 +81,36 @@ test('Without sun: all-day use (night draw after dark, daytime load in daylight)
   assert.ok(darkHours(new Date(2026, 5, 21)) < 10.5 && darkHours(new Date(2026, 11, 21)) > 13.5);
 });
 
-import {batteryHealth, healthLabel} from '../src/vrmHistory.ts';
+import {readFileSync} from 'node:fs';
+import {batteryFadeLine, batteryHealth, healthLabel, healthReadout} from '../src/vrmHistory.ts';
 test('battery health: night energy out over the charge it took, against the DD3 rating', () => {
   const start = Math.round(new Date(2026, 10, 27, 19, 0).getTime() / 1000), pts = [];
+  // Judged the afternoon after this night, so the freshness rule does not depend on the wall clock.
+  const now = new Date(2026, 10, 28, 14, 0).getTime();
   // 11 hours after dark at 36 W, 30 Wh per 1% → ~13 points down: a healthy 3.0 kWh battery.
   for (let i = 0; i <= 22; i++) pts.push([start + i * 1800, 96 - i * 0.6, 0, -36]);
-  const h = batteryHealth(pts);
+  const h = batteryHealth(pts, now);
   assert.equal(h.nights, 1); assert.ok(h.capacityWh > 2900 && h.capacityWh < 3100, String(h.capacityWh)); assert.equal(healthLabel(h), '100%+');
   // A worn battery: same draw, the charge falls twice as fast → about half the energy.
   const worn = pts.map(([t, s, sw, bw], i) => [t, 96 - i * 1.2, sw, bw]);
-  const w = batteryHealth(worn); assert.ok(w.health < 0.6, String(w.health)); assert.match(healthLabel(w), /^\d+%$/);
+  const w = batteryHealth(worn, now); assert.ok(w.health < 0.6, String(w.health)); assert.match(healthLabel(w), /^\d+%$/);
   // Daytime, charging, or too small a drop: no reading.
-  assert.equal(batteryHealth(pts.map(([t, s]) => [t, s, 200, 150])), null);
-  assert.equal(batteryHealth(pts.slice(0, 6)), null);
-  assert.equal(batteryHealth([]), null);
+  assert.equal(batteryHealth(pts.map(([t, s]) => [t, s, 200, 150]), now), null);
+  assert.equal(batteryHealth(pts.slice(0, 6), now), null);
+  assert.equal(batteryHealth([], now), null);
+  // A 2-hour hole in the night is skipped, not counted as a worn battery.
+  const gapped = pts.filter((_, i) => i < 8 || i > 12);
+  assert.equal(batteryHealth(gapped, now), null);
+  // The newest night 3 days later is Unknown, not the old percent.
+  assert.equal(batteryHealth(pts, new Date(2026, 10, 31, 14, 0).getTime()), null);
+  assert.equal(healthReadout(null), 'Unknown');
+  assert.equal(healthReadout(h).includes('%'), true);
+  assert.equal(batteryFadeLine(null, h.capacityWh), null);
+  assert.equal(batteryFadeLine(undefined, undefined), null);
+  const sql = readFileSync(new URL('../../docs/db-changes/20261130_cos_vrm_battery_health_gaps.sql', import.meta.url), 'utf8');
+  const fn = sql.slice(sql.indexOf('create or replace function cos_vrm_private.battery_health_refresh'), sql.indexOf('-- ===== ROLLBACK'));
+  assert.match(fn, /sum\(soc - soc2\)/);
+  assert.match(fn, /bool_or\(t2 - t > interval '1 hour'\)/);
+  assert.match(fn, /0\.8 \* 11 \* 3600/);
+  assert.doesNotMatch(fn, /max\(soc\) - min\(soc2\)/);
 });

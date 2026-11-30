@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {projectIpCheckUnits, projectReconUnits, mergeUnitSources, unconfirmedMiss, DOWN_AFTER_MISSES, RECON_REPORT_FRESH_MS} from '../shared/otherUnitStatus.ts';
+import {projectIpCheckUnits, projectReconUnits, mergeUnitSources, unconfirmedMiss, DOWN_AFTER_MISSES, RECON_REPORT_FRESH_MS, RECON_OFFLINE_FRESH_MS} from '../shared/otherUnitStatus.ts';
 import {applyHandEdits, countUnits} from '../shared/starUnitStatus.ts';
 
 const NOW = Date.parse('2026-11-13T21:40:00Z');
@@ -284,7 +284,9 @@ test('a Recon detector that said Offline and went quiet is Down, with when it wa
   const [unit] = projectReconUnits([detector()], [check({camera_device_id: 10, overall_status: 'offline', checked_at: '2026-11-12T19:00:00Z'})], reconFeed, NOW);
   assert.deepEqual([unit.state, unit.offline, unit.unknown], ['RED', 1, 0]);
   assert.deepEqual(unit.down[0], {name: 'CAM 1', status: 'offline', lastReportedStatus: 'offline', lastReportedAt: '2026-11-12T19:00:00.000Z'});
-  assert.equal(unit.observedAt, new Date(Date.parse(reconFeed.syncedAt)).toISOString());
+  // 26 hours is inside the 48-hour placeholder, so it stays Down. The time is the report, not the inventory sync.
+  assert.equal(unit.observedAt, '2026-11-12T19:00:00.000Z');
+  assert.notEqual(unit.observedAt, new Date(Date.parse(reconFeed.syncedAt)).toISOString());
   // Only while the Reconeyez feed itself is current.
   for (const feed of [{...reconFeed, syncedAt: '2026-11-13T20:50:00Z'}, {...reconFeed, status: 'error'}, {...reconFeed, enabled: false}, null]) {
     const [held] = projectReconUnits([detector()], [check({camera_device_id: 10, overall_status: 'offline', checked_at: '2026-11-12T19:00:00Z'})], feed, NOW);
@@ -298,12 +300,36 @@ test('RII005 and RII022 as they stood on 27 Nov: some detectors up, some quiet a
     [check({camera_device_id: 10, checked_at: t}), check({camera_device_id: 11, overall_status: 'offline', checked_at: '2026-11-03T17:11:00Z'}),
      check({camera_device_id: 12, overall_status: 'offline', checked_at: '2026-11-13T06:39:00Z'}), check({camera_device_id: 13, checked_at: '2026-11-13T21:22:00Z'}),
      check({camera_device_id: 14, checked_at: '2026-11-13T21:22:00Z'}), check({camera_device_id: 15, checked_at: t})], reconFeed, NOW);
-  assert.deepEqual([rii022.state, rii022.online, rii022.offline, rii022.unknown], ['YELLOW', 4, 2, 0]);
+  // Camera 11's Offline is 10 days old, past the 48-hour placeholder, so it is Unknown and keeps the report.
+  // Camera 12's Offline is about 15 hours old and stays Down. The old expectation (2 offline, 0 unknown) had no age limit.
+  assert.deepEqual([rii022.state, rii022.online, rii022.offline, rii022.unknown], ['YELLOW', 4, 1, 1]);
   assert.equal(rii022.observedAt, '2026-11-13T21:22:00.000Z');
+  assert.equal(rii022.down.find(c => c.lastReportedAt === '2026-11-03T17:11:00.000Z').status, 'unknown');
   const [rii005] = projectReconUnits([10, 11, 12].map(id => detector({id})),
     [check({camera_device_id: 10, checked_at: t}), check({camera_device_id: 11, overall_status: 'offline', checked_at: '2026-11-05T17:23:00Z'})], reconFeed, NOW);
-  assert.deepEqual([rii005.state, rii005.online, rii005.offline, rii005.unknown], ['YELLOW', 1, 1, 1]);
+  // The 5 Nov Offline is about 8 days old, so this unit is Unknown (1 online, 0 offline, 2 unknown), not Yellow.
+  assert.deepEqual([rii005.state, rii005.online, rii005.offline, rii005.unknown], ['UNKNOWN', 1, 0, 2]);
   assert.equal(rii005.observedAt, t.replace('Z', '.000Z'));
+  assert.ok(Date.parse(rii005.observedAt) <= Date.parse(t));
+});
+
+test('a Recon Offline report past the placeholder limit is Unknown and keeps when it was last heard', () => {
+  assert.equal(RECON_OFFLINE_FRESH_MS, 48 * 3600000);
+  const oldAt = new Date(NOW - RECON_OFFLINE_FRESH_MS - 1000).toISOString();
+  const [old] = projectReconUnits([detector()], [check({camera_device_id: 10, overall_status: 'offline', checked_at: oldAt})], reconFeed, NOW);
+  assert.equal(old.state, 'UNKNOWN');
+  assert.deepEqual([old.offline, old.unknown], [0, 1]);
+  assert.deepEqual(old.down[0], {name: 'CAM 1', status: 'unknown', lastReportedStatus: 'offline', lastReportedAt: new Date(Date.parse(oldAt)).toISOString()});
+  assert.equal(old.observedAt, new Date(Date.parse(oldAt)).toISOString());
+  assert.notEqual(old.observedAt, reconFeed.syncedAt);
+  const recentAt = new Date(NOW - 3600000).toISOString();
+  const [recent] = projectReconUnits([detector()], [check({camera_device_id: 10, overall_status: 'offline', checked_at: recentAt})], reconFeed, NOW);
+  assert.deepEqual([recent.state, recent.offline], ['RED', 1]);
+  assert.equal(recent.observedAt, new Date(Date.parse(recentAt)).toISOString());
+  assert.ok(Date.parse(recent.observedAt) <= Date.parse(recentAt));
+  const [online] = projectReconUnits([detector()], [check({camera_device_id: 10, checked_at: recentAt})], reconFeed, NOW);
+  assert.equal(online.state, 'GREEN');
+  assert.equal(online.observedAt, new Date(Date.parse(recentAt)).toISOString());
 });
 
 test('a Recon unit rests on its oldest Online report, and a missing report is Not verified', () => {

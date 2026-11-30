@@ -15,6 +15,7 @@ import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
 import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTrouble';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
+import {batteryHealthText, powerFoldLine} from './boardPower';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -1144,11 +1145,11 @@ function powerBox(v){
     p.tn.s.length ? h("ol",null,...p.tn.s.map(step => h("li",{text:step}))) : null) : null;
   const sky = p.sk ? h("p",{class:"pwsky"+(p.sk.w ? " flag" : "")},h("span",{text:"Sun ahead "}),h("b",{text:p.sk.o}),p.sk.w ? h("small",{text:p.sk.w}) : null) : null;
   const panels = p.mp ? h("p",{class:"pwsky"+(p.mp.w ? " flag" : "")},h("span",{text:"Panels "}),h("b",{text:p.mp.l}),p.mp.w ? h("small",{text:p.mp.w.join(" · ")}) : null) : null;
-  const reserve = p.ds || p.bh ? h("p",{class:"pwsky"+(p.bh && p.bh.w ? " flag" : "")},
+  const reserve = h("p",{class:"pwsky"+(p.bh && p.bh.w ? " flag" : "")},
     p.ds ? h("span",{text:"Without sun "}) : null, p.ds ? h("b",{text:"about "+p.ds.n.toFixed(1)+" days from now"}) : null,
     p.ds ? h("small",{text:"("+p.ds.f.toFixed(1)+" from full)"}) : null,
-    p.bh ? h("span",{text:(p.ds ? " · " : "")+"Battery health "}) : null, p.bh ? h("b",{text:p.bh.l+" · "+p.bh.k.toFixed(1)+" kWh"}) : null,
-    p.bh && p.bh.w ? h("small",{text:"Wearing out · plan a replacement"}) : null) : null;
+    h("span",{text:(p.ds ? " · " : "")+"Battery health "}), h("b",{text:batteryHealthText(p.bh)}),
+    p.bh && p.bh.w ? h("small",{text:"Wearing out · plan a replacement"}) : null);
   return h("div",{class:"box pwbox"},h("h3",{text:"Power"}),alarm,tn,tiles,hist,reserve,sky,panels,h("p",{class:"note",text:note}),go?h("div",{class:"links"},go):null);
 }
 function drawPanel(){
@@ -1226,7 +1227,7 @@ function drawPanel(){
   const rFresh = rr && rr.at && Date.now()-Date.parse(rr.at) < ROUTER_DETAIL_FRESH_MS;
   const rWord = !rr ? "No router linked" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : rr.status==="offline" ? "Offline" : "Unknown";
   const rLine = [rWord, rr && rFresh && rr.status==="online" ? signalWord(rr.sig) && signalWord(rr.sig)+" signal" : "", rr && rr.carrier].filter(Boolean).join(" · ");
-  const pw = v.u.pw, pLine = !pw ? "No Victron reading" : typeof pw.b==="number" ? "Battery "+pw.b+"%"+(typeof pw.w==="number" ? " · "+pw.w+" W solar" : "") : (powerText(pw)||"No Victron reading");
+  const pw = v.u.pw, pLine = powerFoldLine(pw);
   const linkNames = ob ? [...ob.querySelectorAll(".links > .lk, .links > a")].map(x=>x.textContent).filter(t=>!/IP$/.test(t)) : [];
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];

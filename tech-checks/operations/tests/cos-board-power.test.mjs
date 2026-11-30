@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {boardPowerByUnit, boardPowerFor} from '../src/cosBoard/boardPower.ts';
+import {batteryHealthText, boardPowerByUnit, boardPowerFor, powerFoldLine} from '../src/cosBoard/boardPower.ts';
 import {boardData} from '../src/cosBoard/boardData.ts';
 import {cameraFeedCensus, cameraFeedClock} from '../src/sharedFleetCounts.ts';
 
@@ -55,11 +55,29 @@ test('Board power carries days without sun and battery health, from saved nights
   const S = Math.round(now / 1000), points = [];
   for (let t = S - 40 * 3600; t <= S - 120; t += 1800) { const h = new Date(t * 1000).getHours(), dark = h < 6 || h >= 19, sun = h >= 10 && h < 16;
     points.push([t, 86, sun ? 300 : 0, dark ? -36 : sun ? 271 : -30]); }
-  const power = boardPowerByUnit(fleet, now, new Map([[1, points]]), null, null, new Map([[1, [['2026-11-22', 3010], ['2026-11-23', 2990]]]]));
+  // Five of the seven nights ending on the newest completed night (22 Nov, the afternoon of the 24th).
+  // Two nights used to be enough and printed 100%+; that was the stale-row bug, so the fixture now has a real week.
+  const week = [['2026-11-18', 2980], ['2026-11-19', 2990], ['2026-11-20', 3000], ['2026-11-21', 3010], ['2026-11-22', 3020]];
+  const power = boardPowerByUnit(fleet, now, new Map([[1, points]]), null, null, new Map([[1, week]]));
   const p = boardPowerFor(power, 'HELIOS 001');
   assert.ok(p.ds && p.ds.f > 3 && p.ds.f < 4 && p.ds.n < p.ds.f, JSON.stringify(p.ds));
-  assert.deepEqual(p.bh, {l: '100%+', k: 3, n: 2, w: false});
-  const worn = boardPowerFor(boardPowerByUnit(fleet, now, null, null, null, new Map([[1, [['2026-11-22', 2000], ['2026-11-23', 2050]]]])), 'HELIOS 001');
-  assert.deepEqual(worn.bh, {l: '74%', k: 2.1, n: 2, w: true});
+  assert.deepEqual(p.bh, {l: '100%+', k: 3, n: 5, w: false});
+  assert.match(batteryHealthText(p.bh), /%/);
+  const worn = boardPowerFor(boardPowerByUnit(fleet, now, null, null, null, new Map([[1, week.map(([d]) => [d, 2000])]])), 'HELIOS 001');
+  assert.deepEqual(worn.bh, {l: '72%', k: 2, n: 5, w: true});
   assert.equal(worn.ds, undefined);   // no history, no estimate
+  const thin = boardPowerFor(boardPowerByUnit(fleet, now, null, null, null, new Map([[1, [['2026-11-19', 3000], ['2026-11-20', 3000], ['2026-11-21', 3000], ['2026-11-22', 3000]]]])), 'HELIOS 001');
+  assert.equal(thin.bh, undefined);
+  assert.equal(batteryHealthText(thin.bh), 'Unknown');
+  assert.doesNotMatch(batteryHealthText(thin.bh), /%/);
+});
+
+test('a stale Victron fold line never prints a battery percent or solar watts', () => {
+  const stale = {q: 'stale', b: 40, w: 12};
+  assert.equal(powerFoldLine(stale), 'No current Victron reading');
+  assert.doesNotMatch(powerFoldLine(stale), /40|12/);
+  assert.equal(powerFoldLine({q: 'none', b: 40, w: 12}), 'No current Victron reading');
+  assert.equal(powerFoldLine({q: 'off', b: 40, w: 12}), 'Victron: not in the latest sync');
+  assert.equal(powerFoldLine({q: 'good', b: 80, w: 100}), 'Battery 80% · 100 W solar');
+  assert.equal(powerFoldLine(null), 'No Victron reading');
 });

@@ -446,6 +446,12 @@ begin
       src := case when last_ is null then null when walk is not null and (lr.last_event_at is null or walk > lr.last_event_at) then 'walk_test' else 'watchful' end;
       note_ := null; soon := false;
       if bk = 'X' then st := 'excluded';
+      -- A unit already unknown (no router report, or the unit's own data is missing or stale) does not
+      -- judge its cameras. A quiet camera here is not "not reaching Watchful".
+      elsif bk in ('A', 'D') then
+        st := 'unknown';
+        note_ := case when bk = 'A' then 'Router not reporting in InHand: camera not judged'
+                      else 'Unit data missing or stale: camera not judged' end;
       elsif ref is null then st := 'unknown'; note_ := 'No Watchful reading for this site yet';
       elsif ref < p_now - make_interval(hours => sh) then st := 'unknown'; note_ := 'The last Watchful reading for this site is older than ' || sh || ' hours';
       elsif lr.read_at is null then st := 'unknown'; note_ := 'Not in the Watchful export, or its name is not matched yet';
@@ -466,7 +472,8 @@ begin
       values (run, c.id, u.unit_key, c.camera_name, last_, src,
               case when last_ is not null and ref is not null then round(extract(epoch from ref - last_) / 86400.0, 1) end,
               coalesce(lr.health_probe, 'unknown'), st, note_, soon,
-              case when st in ('not_reaching','never_sent','unknown') and prev_state is distinct from st then 'new'
+              case when bk in ('A', 'D') then 'same'
+                   when st in ('not_reaching','never_sent','unknown') and prev_state is distinct from st then 'new'
                    when st in ('ok','pending','excluded') and prev_state in ('not_reaching','never_sent','unknown') then 'cleared' else 'same' end);
     end loop;
     if bk is null then
@@ -504,6 +511,21 @@ begin
     from app_private.ws_daily_check_units where run_id = run)
   where id = run;
   return run;
+end $$;
+
+-- The body above is the reviewed one. Applying this file checks that, and fails if a later edit
+-- changed the function without changing this fingerprint.
+do $$
+declare src text := (select p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'app_private' and p.proname = 'ws_signal_daily_check');
+begin
+  if src is null or src not like '%Router not reporting in InHand: camera not judged%'
+     or src not like '%Unit data missing or stale: camera not judged%' then
+    raise exception 'ws_signal_daily_check is missing the A/D unknown-camera branch';
+  end if;
+  if md5(src) is distinct from '220033a87bb1884ecca4d531a050662d' then
+    raise exception 'ws_signal_daily_check md5 % is not the reviewed body', md5(src);
+  end if;
 end $$;
 
 create or replace function app_private.ws_signal_summary_line(s jsonb) returns text

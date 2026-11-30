@@ -7,7 +7,7 @@ import {LIVE_FUNCTION_PINS, livePinsMatch} from './preflight-live-function-pins.
 const source = readFileSync(new URL('./preflight-live-function-pins.mjs', import.meta.url));
 
 test('the live archive pins record camera v28 and operations-pages v170 and the file writes nothing', () => {
-  assert.equal(createHash('sha256').update(source).digest('hex'), '1a6a6ee1f73e4c31cba0831181cbb0e1b4f40d8ca7e135ea3c49596936f39e30');
+  assert.equal(createHash('sha256').update(source).digest('hex'), '665a75abbe40a6c13a9736c885decde2891f9d2fd021158dee6dce3ed45e1e54');
   assert.equal(LIVE_FUNCTION_PINS['cos-unit-camera-status'].version, 28);
   assert.equal(LIVE_FUNCTION_PINS['cos-unit-camera-status'].ezbr_sha256, 'e1fd4e2f7455c949cdbe3f9e36ae53e5d802695898c4186d520431c5b933c709');
   assert.equal(LIVE_FUNCTION_PINS['cos-operations-pages'].version, 170);

@@ -243,11 +243,16 @@ test('battery health nights: bounded on the server, parsed on the page, trended'
   const page = parseHealth({health: body.units});
   assert.deepEqual(page.get(7), [['2026-11-25', 3033], ['2026-11-26', 3040]]);
   assert.equal(parseHealth({health: null}), null);
-  const short = healthTrend(page.get(7));
-  assert.equal(short.capacityWh, 3040); assert.equal(short.changeWh, null); assert.equal(short.health, 1.1);
-  // 30 nights fading from 3.0 to 2.4 kWh: the change is the first week against the last week.
+  // Two saved nights are fewer than 5 of the last 7, so the trend is Unknown. The old assertion
+  // (capacityWh 3040 from the last two rows, with no age check) was the bug this fixes.
+  const when = Date.parse('2026-11-27T18:00:00Z');
+  assert.equal(healthTrend(page.get(7), when), null);
+  // 30 nights fading from 3.0 to 2.4 kWh, judged the afternoon after the last night: same middle and same change.
   const fade = Array.from({length: 30}, (_, i) => ['2026-10-' + String(i + 1).padStart(2, '0'), 3000 - i * 20]);
-  const t = healthTrend(fade);
+  const t = healthTrend(fade, Date.parse('2026-10-31T18:00:00Z'));
   assert.equal(t.capacityWh, 2480); assert.equal(t.changeWh, -460); assert.equal(t.series.length, 30);
-  assert.equal(healthTrend([]), null);
+  assert.equal(healthTrend([], when), null);
+  assert.equal(healthTrend(fade.slice(0, 27), Date.parse('2026-10-31T18:00:00Z')), null); // newest night 3 days old
+  const four = ['2026-10-24', '2026-10-26', '2026-10-28', '2026-10-30'].map(d => [d, 3000]);
+  assert.equal(healthTrend(four, Date.parse('2026-10-31T18:00:00Z')), null); // 4 of the last 7
 });

@@ -369,6 +369,37 @@ test('13.5 13.5a §8 and §14.5 give the same bucket for every fixture; missing 
   assert.match(reasons, /Router not reporting in InHand/);
 });
 
+test('13.5b an A or D unit does not call a quiet camera "not reaching" (r5 §2, §14.5)', async () => {
+  // The fixtures and the §8 bucket assertions above are unchanged. This only reads that run.
+  const unit = async key => (await q('select bucket, cameras_silent, reason from app_private.ws_daily_check_units where run_id = $1 and unit_key = $2', [run, key]))[0];
+  const cams = async key => q('select state, changed_since_prev, state_note from app_private.ws_daily_check_cameras where run_id = $1 and unit_key = $2 order by camera_name', [run, key]);
+  for (const [key, bucket] of [['FX M3', 'A'], ['FX D1', 'D'], ['FX D2', 'D']]) {
+    const u = await unit(key);
+    assert.equal(u.bucket, bucket, key);
+    assert.equal(u.cameras_silent, 0, key + ' cameras_silent');
+    assert.doesNotMatch(u.reason, /not reaching/i, key + ' summary line');
+    const rows = await cams(key);
+    assert.ok(rows.length >= 1, key);
+    for (const row of rows) {
+      assert.equal(row.state, 'unknown', key);
+      assert.equal(row.changed_since_prev, 'same', key);
+      assert.doesNotMatch(row.state, /not_reaching|never_sent/);
+    }
+  }
+  const blamed = await q(`select count(*)::int n from app_private.ws_daily_check_cameras c
+    join app_private.ws_daily_check_units u on u.run_id = c.run_id and u.unit_key = c.unit_key
+    where c.run_id = $1 and u.unit_key in ('FX M3','FX D1','FX D2') and c.state in ('not_reaching','never_sent')`, [run]);
+  assert.equal(blamed[0].n, 0);
+  // Control, its own run, so the r5 fixtures stay as they were: a connected router and a camera
+  // quiet 12 days is still bucket B and not_reaching.
+  await fixtures({'FX C12': {placement: 'field', router: 'connected', cams: [{days: 12}]}});
+  const again = (await q('select app_private.ws_signal_daily_check(now(), null) id'))[0].id;
+  const control = (await q('select bucket, cameras_silent from app_private.ws_daily_check_units where run_id = $1 and unit_key = $2', [again, 'FX C12']))[0];
+  assert.equal(control.bucket, 'B');
+  assert.equal(control.cameras_silent, 1);
+  assert.equal((await q('select state from app_private.ws_daily_check_cameras where run_id = $1 and unit_key = $2', [again, 'FX C12']))[0].state, 'not_reaching');
+});
+
 test('13.6 daily totals: units first, then cameras; 4 bad cameras on one unit count as 1 unit', async () => {
   const d = await call(teddy, 'ws_signal_daily_v1', {p_run: run});
   const s = d.check.summary;

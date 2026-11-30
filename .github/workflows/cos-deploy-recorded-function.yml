@@ -49,6 +49,8 @@ on:
           - rollback-to-v26-entry
           - recon-window-v27
           - rollback-to-v27-entry
+          - recon-offline-limit-v29
+          - rollback-to-v28-entry
           - rollback-to-v22-entry
       confirm:
         description: 'Type the patch name again to confirm. Deploying changes production immediately.'
@@ -155,14 +157,20 @@ jobs:
       - name: Pin the recon window rollback file
         if: inputs.patch == 'rollback-to-v27-entry'
         run: printf '%s  %s\n' 'ea011bfee0854c4d11c4234f09539f0a061e0b6788072db5ad9047eb6d968c1d' '.github/function-patches/cos-unit-camera-status/rollback-to-v27-entry.json' | sha256sum -c -
+      - name: Pin the recon offline limit patch file
+        if: inputs.patch == 'recon-offline-limit-v29'
+        run: printf '%s  %s\n' 'a0cb505c7081ded4749baf653957cfeb482941ee3bc16713c96458254f834d03' '.github/function-patches/cos-unit-camera-status/recon-offline-limit-v29.json' | sha256sum -c -
+      - name: Pin the recon offline limit rollback file
+        if: inputs.patch == 'rollback-to-v28-entry'
+        run: printf '%s  %s\n' '0d1f42745afa449b955246641c567bd291797d574ddb008fd02add97a45d5f56' '.github/function-patches/cos-unit-camera-status/rollback-to-v28-entry.json' | sha256sum -c -
       - name: Pin the read-only live archive preflight
-        run: printf '%s  %s\n' '1a6a6ee1f73e4c31cba0831181cbb0e1b4f40d8ca7e135ea3c49596936f39e30' '.github/scripts/preflight-live-function-pins.mjs' | sha256sum -c -
+        run: printf '%s  %s\n' '665a75abbe40a6c13a9736c885decde2891f9d2fd021158dee6dce3ed45e1e54' '.github/scripts/preflight-live-function-pins.mjs' | sha256sum -c -
       - name: Choose the recorded patch path
         id: recorded
         run: |
           name="${{ inputs.patch }}"
           case "$name" in
-            camera-routes-only-v16|rollback-to-v16-entry|troubleshoot-route-v17|rollback-to-v17-entry|camera-ports-v18|rollback-to-v18-entry|a-links-v19|rollback-to-v19-entry|vcc-moves-v20|rollback-to-v20-entry|morning-list-v21|rollback-to-v21-entry|down-needs-two-misses-v22|rollback-to-v22-entry|router-swap-v23|rollback-to-v23-entry|send-to-it-loop-v24|rollback-to-v24-entry|last-direct-check-v25|rollback-to-v25-entry|check-now-v26|rollback-to-v26-entry|recon-window-v27|rollback-to-v27-entry)
+            camera-routes-only-v16|rollback-to-v16-entry|troubleshoot-route-v17|rollback-to-v17-entry|camera-ports-v18|rollback-to-v18-entry|a-links-v19|rollback-to-v19-entry|vcc-moves-v20|rollback-to-v20-entry|morning-list-v21|rollback-to-v21-entry|down-needs-two-misses-v22|rollback-to-v22-entry|router-swap-v23|rollback-to-v23-entry|send-to-it-loop-v24|rollback-to-v24-entry|last-direct-check-v25|rollback-to-v25-entry|check-now-v26|rollback-to-v26-entry|recon-window-v27|rollback-to-v27-entry|recon-offline-limit-v29|rollback-to-v28-entry)
               echo "file=.github/function-patches/cos-unit-camera-status/${name}.json" >> "$GITHUB_OUTPUT"
               ;;
             *)

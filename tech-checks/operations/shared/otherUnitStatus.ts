@@ -119,13 +119,15 @@ export function projectIpCheckUnits(
  * report by event, about once an hour, independently of the inventory sync.
  * The feed itself must be current (synced within 45 minutes). Then:
  * - an Online report counts for six hours (the board's own Recon window);
- * - an Offline report stands until the detector reports again: a detector that
- *   said it was offline and has gone quiet is Down, not Not verified
- *   (James, 27 Nov 2026), and the card carries when it was last heard;
+ * - an Offline report counts for RECON_OFFLINE_FRESH_MS, then it is Unknown and
+ *   the card keeps the last Offline report. The unlimited Offline was intentional
+ *   (James, 27 Nov 2026). The hours below are a placeholder until he picks 24, 48 or 72;
  * - a detector with no report, or an Online report over six hours old, is Not verified.
  * A fresh inventory pull never renews a detector's own report.
  */
 export const RECON_REPORT_FRESH_MS = 6 * 60 * 60 * 1000;
+/** PLACEHOLDER until James picks the Offline limit: 24 h, 48 h or 72 h. 48 h is the recommendation. */
+export const RECON_OFFLINE_FRESH_MS = 48 * 60 * 60 * 1000;
 export function projectReconUnits(
   devices: OtherDeviceRow[] | null | undefined, health: DeviceHealthRow[] | null | undefined,
   feed: OtherFeed, now = Date.now(), maxAgeMs = RECON_REPORT_FRESH_MS,
@@ -146,7 +148,7 @@ export function projectReconUnits(
       const reportedAt = Date.parse(text(check?.checked_at));
       const heard = Number.isFinite(reportedAt) && reportedAt - now <= 60000;
       const status: Status = !feedFresh || !heard ? 'unknown'
-        : said === 'offline' ? 'offline'
+        : said === 'offline' && fresh(check?.checked_at, now, RECON_OFFLINE_FRESH_MS) ? 'offline'
         : said === 'online' && fresh(check?.checked_at, now, maxAgeMs) ? 'online' : 'unknown';
       return {name: text(row.device_name) || unit, status,
         ...((status === 'unknown' && (said === 'online' || said === 'offline')) || status === 'offline' ? {
@@ -161,13 +163,14 @@ export function projectReconUnits(
     const organization = text(members.find(row => text(row.organization))?.organization);
     // Reconeyez has no shop folder; the unit's own label says when it is not out.
     const placement: 'FIELD' | 'SHOP' = NOT_DEPLOYED.test(unit) || SHOP_ORGANIZATIONS.has(organization.toLowerCase()) ? 'SHOP' : 'FIELD';
-    // The time the unit's readings rest on. Up readings need their own reports,
-    // so it is the oldest Online report; an Offline report stands on its own, so a
-    // unit with no Online detector rests on the feed being current. With neither,
-    // it is the oldest report, as before. It never makes an Online report look newer.
+    // The time the unit's readings rest on: a report time, never the inventory sync.
+    // Up readings use the oldest Online report. An Offline unit uses the oldest
+    // Offline report still inside the limit. Otherwise the oldest report. It is
+    // never newer than the newest report.
     const onlineAt = cameras.filter(c => c.status === 'online').map(c => c.reportedAt);
+    const offlineAt = cameras.filter(c => c.status === 'offline').map(c => c.reportedAt);
     const observedAt = onlineAt.length ? new Date(Math.min(...onlineAt)).toISOString()
-      : offline > 0 ? new Date(Date.parse(text(feed?.syncedAt))).toISOString()
+      : offlineAt.length ? new Date(Math.min(...offlineAt)).toISOString()
       : cameras.every(c => Number.isFinite(c.reportedAt) && c.reportedAt <= now + 60000) ? new Date(Math.min(...cameras.map(c => c.reportedAt))).toISOString() : null;
     units.push({
       unit, placement,

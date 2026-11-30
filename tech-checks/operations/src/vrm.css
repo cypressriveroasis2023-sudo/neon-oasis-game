@@ -526,6 +526,8 @@ html[data-theme='light'] #root#root#root .operations-shell .vrm-workspace .vrm-s
 #root#root#root .operations-shell .cos-energy-flow .cos-energy-hub>.cos-energy-soc{position:relative;display:flex;align-items:baseline;justify-content:center;width:min(64px,100%);height:auto;aspect-ratio:1;max-width:100%;border:0!important;border-radius:50%!important;padding-top:20px;box-sizing:border-box;
   background:radial-gradient(closest-side,#10141c 78%,transparent 80% 100%),conic-gradient(var(--soc-col,#4fd18b) var(--soc,0%),rgba(255,255,255,.09) 0)!important;color:#f4ecdc!important;box-shadow:0 0 22px rgba(79,209,139,.12)!important}
 .cos-energy-soc b{font-size:20px;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.cos-energy-soc em{font-style:normal;font-size:10px;color:#9aa4b2;margin-left:1px}
+.cos-energy-hub.is-stale>.cos-energy-soc{filter:grayscale(1);opacity:.55}
+.cos-energy-hub.is-stale strong{color:#9aa4b2!important}
 .cos-energy-hub.is-charging{--soc-col:#4fd18b}.cos-energy-hub.is-full{--soc-col:#4fd18b}.cos-energy-hub.is-on-battery{--soc-col:#f5b942}.cos-energy-hub.is-holding{--soc-col:#d8bf8a}
 .cos-energy-hub.is-charging>.cos-energy-soc,.cos-energy-hub.is-full>.cos-energy-soc{--soc-col:#4fd18b}.cos-energy-hub.is-on-battery>.cos-energy-soc{--soc-col:#f5b942}
 .cos-energy-hub strong{white-space:normal;overflow-wrap:anywhere}.cos-energy-hub strong em{font-style:normal;font-size:.8em;color:#9aa4b2}

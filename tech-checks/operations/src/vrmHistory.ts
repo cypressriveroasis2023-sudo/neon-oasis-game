@@ -292,41 +292,92 @@ export function darkHours(d: Date): number {
 }
 
 /** Battery health from the nights in the saved history: energy out of the battery after dark (no sun) over the
- * charge it took, scaled to 100%. A healthy DD3 measures 2.8-3.1 kWh (rated 2772 Wh). Each night needs an 8-point
- * drop so the 1% charge steps do not swamp it; nights are averaged. Null until one good night is saved. */
+ * charge it took, scaled to 100%. A healthy DD3 measures 2.8-3.1 kWh (rated 2772 Wh). The charge is the sum of
+ * the drops on the same intervals as the energy, so a gap is not counted as wear. A night with any gap over
+ * 1 hour, or under 80% of the 19:00-06:00 window, is skipped. Null when nothing recent qualifies: the newest
+ * point's night more than 2 nights old is Unknown, not a percent. */
 export const HEALTH_WARN = 0.8;
 export type BatteryHealth = {capacityWh: number; health: number; nights: number};
-export function batteryHealth(points: readonly HistoryPoint[] | null | undefined): BatteryHealth | null {
+const ymdLocal = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const shiftDays = (iso: string, days: number) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+};
+/** Newest night that has finished: Chicago wall clock, back 12 hours, then the day before. */
+export function completedNightAnchor(now = Date.now()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(now));
+  const num = (type: string) => Number(parts.find(part => part.type === type)?.value);
+  const hour = num('hour') === 24 ? 0 : num('hour');
+  const shifted = new Date(Date.UTC(num('year'), num('month') - 1, num('day'), hour) - 12 * 3600e3);
+  return shiftDays(shifted.toISOString().slice(0, 10), -1);
+}
+const localAnchor = (now: number) => { const d = new Date(now - 12 * 3600e3); d.setDate(d.getDate() - 1); return ymdLocal(d); };
+const localNight = (sec: number) => ymdLocal(new Date((sec - 12 * 3600) * 1000));
+export function batteryHealth(points: readonly HistoryPoint[] | null | undefined, now = Date.now()): BatteryHealth | null {
   if (!points?.length) return null;
-  const nights = new Map<string, {wh: number; hi: number; lo: number; n: number}>();
+  const anchor = localAnchor(now);
+  if (localNight(points[points.length - 1][0]) < shiftDays(anchor, -2)) return null;
+  type Night = {wh: number; drop: number; n: number; covered: number; gap: boolean; last: number};
+  const nights = new Map<string, Night>();
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1], b = points[i], hours = (b[0] - a[0]) / 3600;
-    if (hours <= 0 || hours > 1 || a[1] === null || b[1] === null || a[3] === null || b[3] === null) continue;
-    if ((a[3] as number) >= 0 || (b[3] as number) >= 0 || (a[2] ?? 0) >= 5 || (b[2] ?? 0) >= 5) continue;
-    const h = new Date(a[0] * 1000).getHours();
-    if (h >= 6 && h < 19) continue;
-    const key = new Date((a[0] - 12 * 3600) * 1000).toDateString();
-    const k = nights.get(key) ?? {wh: 0, hi: -Infinity, lo: Infinity, n: 0};
-    k.wh += -((a[3] as number) + (b[3] as number)) / 2 * hours;
-    k.hi = Math.max(k.hi, a[1] as number); k.lo = Math.min(k.lo, b[1] as number); k.n++;
+    if (hours <= 0) continue;
+    const clock = new Date(a[0] * 1000).getHours();
+    if (clock >= 6 && clock < 19) continue;
+    const key = localNight(a[0]);
+    if (key > anchor) continue;
+    const k = nights.get(key) ?? {wh: 0, drop: 0, n: 0, covered: 0, gap: false, last: a[0]};
+    if (a[0] - k.last > 3600 || hours > 1) k.gap = true;
+    k.last = b[0];
+    const counted = hours <= 1 && a[1] !== null && b[1] !== null && a[3] !== null && b[3] !== null
+      && (a[3] as number) < 0 && (b[3] as number) < 0 && (a[2] ?? 0) < 5 && (b[2] ?? 0) < 5;
+    if (counted) {
+      k.wh += -((a[3] as number) + (b[3] as number)) / 2 * hours;
+      k.drop += (a[1] as number) - (b[1] as number);
+      k.covered += hours * 3600;
+      k.n++;
+    }
     nights.set(key, k);
   }
-  const good = [...nights.values()].filter(k => k.n >= 8 && k.hi - k.lo >= 8).map(k => k.wh / (k.hi - k.lo) * 100);
+  const good = [...nights.values()].filter(k => !k.gap && k.covered >= 0.8 * 11 * 3600 && k.n >= 8 && k.drop >= 8 && k.wh > 0
+    && k.wh / k.drop * 100 >= 200 && k.wh / k.drop * 100 <= 20000);
   if (!good.length) return null;
-  const capacityWh = Math.round(good.reduce((s, v) => s + v, 0) / good.length);
+  const capacityWh = Math.round(good.reduce((sum, k) => sum + k.wh / k.drop * 100, 0) / good.length);
   return {capacityWh, health: Math.round(capacityWh / DD3_BATTERY_WH * 100) / 100, nights: good.length};
 }
 /** "100%+" for a battery that measures at or above its rating; otherwise the rounded percent. */
 export const healthLabel = (h: BatteryHealth) => h.health >= 1 ? '100%+' : Math.round(h.health * 100) + '%';
+/** What the Victron page prints. Missing or stale health is the word Unknown, never a percent. */
+export const healthReadout = (h: BatteryHealth | null | undefined) =>
+  h && Number.isFinite(h.capacityWh) ? healthLabel(h) + ' · ' + (h.capacityWh / 1000).toFixed(1) + ' kWh' : 'Unknown';
+/** The "plan a replacement" line. Unknown (no change, no capacity) never produces it. */
+export function batteryFadeLine(changeWh: number | null | undefined, capacityWh: number | null | undefined): string | null {
+  if (typeof changeWh !== 'number' || typeof capacityWh !== 'number' || !Number.isFinite(changeWh) || !Number.isFinite(capacityWh)) return null;
+  if (!(changeWh <= -0.1 * DD3_BATTERY_WH)) return null;
+  return 'Battery fading · lost about ' + (Math.abs(changeWh) / 1000).toFixed(1) + ' kWh in 30 days, now ' + (capacityWh / 1000).toFixed(1) + ' kWh · plan a replacement before winter';
+}
 
-/** Battery health from the saved nights (up to 60): the middle of the last 7 nights, and, once 14 nights are
- * saved, the change from the first week of the last 30 days to the last week. Steadier than the 2-day view. */
+/** Battery health from the saved nights. Calendar nights, not "the last 30 rows": a missing night counts as
+ * missing. Unknown when the newest saved night is more than 2 nights old, or fewer than 5 of the last 7
+ * nights exist. The 30-day change needs 5 nights in the first week and 5 in the last week. */
 export type HealthTrend = BatteryHealth & {changeWh: number | null; series: [string, number][]};
-export function healthTrend(nights: readonly [string, number][] | null | undefined): HealthTrend | null {
+export function healthTrend(nights: readonly [string, number][] | null | undefined, now = Date.now()): HealthTrend | null {
   if (!nights?.length) return null;
+  const anchor = completedNightAnchor(now);
+  const byDate = new Map<string, number>();
+  for (const [day, wh] of nights) if (/^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(wh)) byDate.set(day, wh);
+  const newest = [...byDate.keys()].sort().at(-1);
+  if (!newest || newest < shiftDays(anchor, -2)) return null;
+  const dates = (back: number, len: number) => Array.from({length: len}, (_, i) => shiftDays(anchor, -back + i));
+  const present = (days: string[]) => days.flatMap(day => byDate.has(day) ? [byDate.get(day)!] : []);
+  const last7 = dates(6, 7), recent = present(last7);
+  if (recent.length < 5) return null;
+  const last30 = dates(29, 30);
+  const series = last30.filter(day => byDate.has(day)).map(day => [day, byDate.get(day)!] as [string, number]);
   const mid = (v: number[]) => { const x = [...v].sort((a, b) => a - b); return x[Math.floor(x.length / 2)]; };
-  const series = nights.slice(-30), recent = series.slice(-7).map(n => n[1]);
-  const capacityWh = mid(recent);
-  const changeWh = series.length >= 14 ? capacityWh - mid(series.slice(0, 7).map(n => n[1])) : null;
-  return {capacityWh, health: Math.round(capacityWh / DD3_BATTERY_WH * 100) / 100, nights: nights.length, changeWh, series};
+  const capacityWh = mid(recent), firstWeek = present(last30.slice(0, 7));
+  const changeWh = firstWeek.length >= 5 ? capacityWh - mid(firstWeek) : null;
+  return {capacityWh, health: Math.round(capacityWh / DD3_BATTERY_WH * 100) / 100, nights: recent.length, changeWh, series};
 }
