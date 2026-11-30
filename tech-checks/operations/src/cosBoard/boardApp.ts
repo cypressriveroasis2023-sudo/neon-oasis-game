@@ -16,6 +16,7 @@ import {COS_BOARD_THEME_CSS} from '../cosTheme';
 import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTrouble';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
+import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -586,6 +587,8 @@ async function markPunch(it, on){
   catch(err){ if(err&&err.code==="invalid_argument") S.canWrite=false; toast("Not saved. "+(err&&err.code==="invalid_argument" ? "This sign-in can't change the board." : "The board couldn't be reached. Try again in a moment.")); }
   S.busy=false; drawPunch();
 }
+/* The list is judged on the feed clock (meta.gen). Last-seen ages use that same clock, so a row does not grow older than the reading the filter used. */
+function feedNowMs(){ return S.meta && S.meta.gen ? S.meta.gen * 1000 : Date.now(); }
 function rowEl(v){
   const sub=[h("span",{class:"pill",text:LABEL[v.status]})];
   sub.push(v.place==="field" ? (v.site||"No site on record") : (v.site||(v.retired?"Retired":"Shop")));
@@ -595,10 +598,16 @@ function rowEl(v){
   if(v.srcDiff) sub.push(h("span",{class:"tag",text:SRC(v)+": "+v.feedPlace}));
   if(v.u.fl.includes("x")) sub.push(h("span",{class:"tag",text:"Do not use"}));
   if(v.u.pw) sub.push(powerChip(v.u.pw));
+  // Every list that draws this row (the down card, camera issues, the map's lists)
+  // says when a unit whose cameras are down was last connected.
+  const downish = v.fs==="down" || v.fs==="issues";
+  const seen = downish ? h("span",{class:"seen",text:lastSeenLine(v.u.lo, feedNowMs(), v.u.lv)}) : null;
+  const read = downish && v.u.lr ? h("span",{class:"read",text:offlineReadingLine(v.u.lr)}) : null;
   return h("button",{class:"row s-"+v.status,type:"button",onclick:()=>openUnit(v.id)},
     h("span",{class:"name",text:v.name}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
-    h("span",{class:"sub"},sub));
+    h("span",{class:"sub"},sub),
+    seen, read);
 }
 function setFilter(k){ S.filter = (S.filter===k && k!=="field") ? "field" : k; render(); }
 
@@ -673,7 +682,8 @@ function diagnose(v){
   if(u.pw && u.pw.bh && u.pw.bh.w) ck.push({k:"Battery, Victron", s:"warn", t:"Battery holds about "+u.pw.bh.k.toFixed(1)+" kWh ("+u.pw.bh.l+" of rated) · plan a replacement"});
   if(u.pw) ck.push({k:"Battery, Victron", s:u.pw.al && u.pw.q!=="stale" && u.pw.q!=="off" ? (u.pw.al.l===2 ? "bad" : "warn") : (PWQ[u.pw.q]||"unk"), t:powerText(u.pw)+(u.pw.t ? " · "+when(u.pw.t) : "")});
   if(fs==="issues"){ const off=offCams(v); if(off.length) ck.unshift({k:"Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
-  if(u.lo && fs!=="up") ck.push({k:"Last online", s:"info", t:when(u.lo)+" · "+ago(u.lo)+" ago"});
+  if(fs==="down" || fs==="issues") ck.push({k:"Last seen", s:"info", t:lastSeenDetail(u.lo, feedNowMs(), u.lv)});
+  if((fs==="down" || fs==="issues") && u.lr) ck.push({k:"Last reading", s:"info", t:offlineReadingLine(u.lr)});
   const m = S.mh && S.rec ? S.rec.match[v.id] : null;
   if(S.mh){
     if(!m) ck.push({k:"mHelp", s:"warn", t:"Nothing by this name. Not counted."});
@@ -825,11 +835,12 @@ async function loadRouters(){
     if(S.view==="punch" && S.meta) drawPunch();
   }catch(_){ /* the card simply has no router box */ }
 }
-/* The cameras COS has as off right now, by name, with when each was last online. The camera list first; the unit's own list as a fallback. */
+/* The cameras COS has as off right now, by name, with when each was last online. The camera list first.
+   With no list, each name is looked up on the health rows. A missing time stays 0. The unit's newest connection is not used. */
 function offCams(v){
   const list = S.dev && S.dev[v.k];
   if(list && list.length) return list.filter(c=>c.st===0).map(c=>({name:c.name, since:c.lo||0}));
-  return v.u.bad ? v.u.bad.split(";").map(x=>x.trim()).filter(Boolean).map(name=>({name, since:v.u.lo||0})) : [];
+  return v.u.bad ? v.u.bad.split(";").map(x=>x.trim()).filter(Boolean).map(name=>({name, since: offCameraSince(v.k, name, S.health, feedNowMs())})) : [];
 }
 /* Out of power means the battery reading itself is low (under 20%), from a current reading. A Victron alarm on a full battery
    (Felix found 95% flagged) is shown as an alarm on the card, but it is not a reason to tell a tech the unit ran out of power. */
@@ -1163,7 +1174,8 @@ function drawPanel(){
   const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.off ? "Not online" : "No reading", u.bad.split(";").join(", ")]);
-  if(u.lo && v.fs!=="up") kv.push(["Last online", when(u.lo)]);
+  if(v.fs==="down" || v.fs==="issues") kv.push(["Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
+  if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push(["Last reading", offlineReadingLine(u.lr)]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
   const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
   if(mm) kv.push(["mHelp", (mm.rec.place==="field"?"Field":"Shop")+(mm.rec.cust?" · "+mm.rec.cust:"")+" · A# "+mm.rec.id+(mm.fuzzy?" · listed as "+mm.rec.label:"")+(mm.rec.flag==="D"?" · marked DO NOT USE":"")]);
@@ -2179,7 +2191,7 @@ cleanups.push(()=>clearInterval(rtrTick));
 function update(data){
   if(!data || !data.meta || !Array.isArray(data.units)) return;
   const units = data.units.map(u=>Object.assign({}, u, {id:unitId(u.k)}));
-  S.dev = data.cameras || {}; S.devAt = data.meta.v;
+  S.dev = data.cameras || {}; S.devAt = data.meta.v; S.health = Array.isArray(data.health) ? data.health : [];
   S.mh = data.mhelp || null;
   S.meta = data.meta; S.units = units; S.feedNote = ""; S.changes = Array.isArray(data.changes) ? data.changes : [];
   render();
