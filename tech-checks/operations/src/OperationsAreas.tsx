@@ -3,12 +3,15 @@ import {workspaceLabel} from './workspaceNavigation';
 import {matchingApprovedTools} from './approvedToolSearch';
 import {approvedToolGroups} from './approvedCosNavigation';
 import './approvedCosToolSearch.css';
+import {WATCHFUL_SETUP_TOOL,openWatchfulSetup} from './watchfulSetupDoor';
 
 const toolLabel=(name:string)=>name==='Units On Hand'?'Shop inventory':workspaceLabel(name);
 // The tools in daily use are on the page as it opens. The older screens stay folded until asked for.
 const inUse:string=approvedToolGroups[0].label;
 
-export default function OperationsAreas({navigate,trackerVisible=false}:{navigate:(workspace:string)=>void;trackerVisible?:boolean}) {
+export default function OperationsAreas({navigate:openWorkspace,trackerVisible=false}:{navigate:(workspace:string)=>void;trackerVisible?:boolean}) {
+  // Every tool opens through here; the Watchful setup check is opened by the Tech Check page around this app.
+  const navigate=(name:string)=>{if(name===WATCHFUL_SETUP_TOOL)openWatchfulSetup();else openWorkspace(name);};
   const [query,setQuery]=useState('');
   const search=useRef<HTMLInputElement>(null);
   const searching=query.trim().length>0;
