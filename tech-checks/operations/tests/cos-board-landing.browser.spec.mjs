@@ -124,7 +124,7 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   // It opens on what is down. A shop unit is never listed as down.
   expect(await inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent)])).toEqual(['1 field units down', 'Spotter 002']);
   // The down row names when COS last had a reading for that unit, and the line stays inside the screen.
-  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toMatch(/^Last seen Tue 10\/6 12:55 PM CT \(\d+d \d+h ago\)$/);
+  expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen Tue 10/6 12:55 PM CT (5m ago)');
   expect(await inBoard(host, root => {
     const row = root.querySelector('#list .row');
     const seen = row.querySelector('.seen');
