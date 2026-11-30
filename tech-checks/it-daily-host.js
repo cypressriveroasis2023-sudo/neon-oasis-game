@@ -120,7 +120,7 @@ function reconfirmAccess(value,generation){
 function phoneNavigation(value,generation){
   const nav=document.createElement('nav');nav.className='cos-it-handoff-actions';nav.setAttribute('aria-label','IT daily views');
   for(const [label,board] of [['Check out / check in',false],['Fleet map & troubleshooting',true]]){
-    const button=document.createElement('button');button.type='button';button.textContent=label;button.setAttribute('aria-pressed',String(phoneBoard===board));
+    const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.cosItView=board?'fleet':'handoffs';button.setAttribute('aria-pressed',String(phoneBoard===board));
     button.onclick=()=>{
       if(generation!==revision||key(scope())!==key(value)||board===phoneBoard)return;
       if(root.querySelector('form')){let note=root.querySelector('[data-daily-switch-note]');if(!note){note=document.createElement('p');note.dataset.dailySwitchNote='';note.setAttribute('role','status');nav.after(note);}note.textContent='Finish or close the current handoff form before switching views.';return;}
@@ -158,7 +158,7 @@ async function open(value, generation, handoffFailure = null) {
     retry.onclick=()=>{if(generation!==revision || key(scope())!==key(value))return;scopeKey='';present();};
     const actions=document.createElement('div');actions.className='cos-it-handoff-actions';
     for(const label of ['Check Out / Hand Off','Check In / Return']){
-      const button=document.createElement('button');button.type='button';button.textContent=label;button.disabled=true;actions.append(button);
+      const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset[label.startsWith('Check Out')?'tcCheckout':'tcReturn']='';button.disabled=true;actions.append(button);
     }
     const title=document.createElement('h1');title.textContent='Equipment Check Out / Check In';
     handoffFallback.append(title,actions,note,retry);

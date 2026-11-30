@@ -115,14 +115,14 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
  }
  function home(notice=''){
   reset();draft=null;heading(role==='it'?'Check equipment. Hand it over.':'Equipment received from IT',role==='it'?'Check only the equipment being transferred. Service completes their own truck inventory.':'Physically verify the equipment assigned to you. IT sending it does not mean you accepted it.');
-  if(role==='it'){const actions=element('div','','tc-actions');actions.append(button('Check Out / Hand Off',()=>start('checkout')),button('Check In / Return',()=>chooseReturns(),true));root.append(actions);}
+  if(role==='it'){const actions=element('div','','tc-actions');const out=button('Check Out / Hand Off',()=>start('checkout')),back=button('Check In / Return',()=>chooseReturns(),true);out.dataset.tcCheckout='';back.dataset.tcReturn='';actions.append(out,back);root.append(actions);}
   const relevant=data.transfers.filter(t=>role==='it'||['awaiting_service','discrepancy','accepted'].includes(t.state));
   root.append(element('h2',role==='it'?'Handoffs and returns':'Your equipment handoffs'));
   if(!relevant.length)root.append(element('p','No handoffs in the current saved view.'));
   for(const t of relevant){const c=element('article','','tc-card');c.append(element('h3',t.manifest.map(i=>i.family+' '+i.unit_tag).join(' · ')),element('strong',transferPurposeLabel(t.purpose),'tc-purpose'),element('p',`${t.it_name} → ${t.service_name}`),element('strong',transferTitle(t.state)),element('small','Handoff '+t.id));
    const receipt=latestReceiptEvent(t);
    if(!hasTransferPurpose(t.purpose)&&['awaiting_service','discrepancy'].includes(t.state))c.append(element('p','IT / Owner must record whether this equipment is for truck replenishment or installation. Service can confirm receipt after that purpose is saved.','tc-purpose-note'));
-   if(t.can_classify_purpose)c.append(button('Choose handoff purpose',()=>classifyPurpose(t),true));
+   if(t.can_classify_purpose){const b=button('Choose handoff purpose',()=>classifyPurpose(t),true);b.dataset.tcPurpose='';c.append(b);}
    if(client.owner()&&receipt&&['awaiting_service','discrepancy'].includes(t.state))c.append(button('Complete as Owner',()=>ownerResolve(t)));
    if(role==='it'){
     const homeRevision=revision;void deviceDraft(client.actor+':purpose:'+t.id).then(savedPurpose=>{if(!current()||homeRevision!==revision||!c.isConnected||!savedPurpose?.request)return;c.append(button('Verify saved purpose update',()=>classifyPurpose(t),true));}).catch(()=>{});
@@ -136,18 +136,18 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
      const homeRevision=revision;void deviceDraft(client.actor+':receipt:'+t.id).then(savedDraft=>{if(!current()||homeRevision!==revision||!c.isConnected||!savedDraft?.request||!(t.events||[]).some(event=>event.kind==='receipt'&&event.id===savedDraft.request.p_request_id))return;c.append(button('Verify saved submission',()=>start('receipt',t),true));}).catch(()=>{});
     }
    }else if(t.state==='discrepancy')c.append(element('p','This handoff needs IT / Owner review. Reload to check its saved receipt details before continuing.'));
-   if(role==='service'&&canRecordReceipt(t))c.append(button('Verify equipment received',()=>start('receipt',t)));
+   if(role==='service'&&canRecordReceipt(t)){const b=button('Verify equipment received',()=>start('receipt',t));b.dataset.tcReceive='';c.append(b);}
    if(role==='service'&&t.state==='accepted'&&t.purpose==='installation')for(const i of t.manifest){const w=button('Set up '+i.family+' '+i.unit_tag+' at the site (Watchful setup)',()=>window.dispatchEvent(new CustomEvent('techcheck:watchful-start',{detail:{find:i.family+' '+i.unit_tag}})));w.dataset.watchfulNext='';c.append(w);}
-   if(role==='it'&&t.state==='accepted')c.append(button('Check in this handoff',()=>start('return',t)));
+   if(role==='it'&&t.state==='accepted'){const b=button('Check in this handoff',()=>start('return',t));b.dataset.tcCheckin='';c.append(b);}
    const details=element('details');details.append(element('summary','Saved checks, notes and evidence'));
    for(const e of t.events||[]){const block=element('div');block.append(element('p',`${e.actor_name} · ${e.kind} · ${new Date(e.signed_at).toLocaleString('en-US',{timeZone:'America/Chicago',hour12:false})} Central`),element('p',e.snapshot?.notes||''));
     if(e.report_url){const link=element('a',e.kind==='purpose_amendment'?'Open purpose update report':'Open signed handoff report');link.href=e.report_url;link.target='_blank';link.rel='noopener noreferrer';block.append(link);}
     if(e.delivery)block.append(element('small',e.delivery==='sent'?'Report saved in Drive and emailed':e.delivery==='review'?'Report delivery needs IT review':'Report delivery pending'));
     if(e.snapshot?.differences?.length)block.append(element('pre',JSON.stringify(e.snapshot.differences,null,2),'tc-expected'));
-    for(const p of e.photos||[])block.append(button('View '+(p.kind==='signature'?'signature':'equipment photo'),async()=>{try{const url=await client.photoUrl(p.path);guard();const a=element('a','Open saved photo');a.href=url;a.target='_blank';a.rel='noopener noreferrer';block.append(a);}catch(err){message(err.message,true);}},true));details.append(block);
+    for(const p of e.photos||[]){const v=button('View '+(p.kind==='signature'?'signature':'equipment photo'),async()=>{try{const url=await client.photoUrl(p.path);guard();const a=element('a','Open saved photo');a.href=url;a.target='_blank';a.rel='noopener noreferrer';block.append(a);}catch(err){message(err.message,true);}},true);v.dataset.tcPhoto='';block.append(v);}details.append(block);
    }c.append(details);root.append(c);
   }
-  root.append(button('Reload handoffs',()=>load(),true),element('p','Signed handoff reports and photos save to TechCheck Drive. Delivery retries automatically.','tc-draft-note'));
+  const reload=button('Reload handoffs',()=>load(),true);reload.dataset.tcReload='';root.append(reload,element('p','Signed handoff reports and photos save to TechCheck Drive. Delivery retries automatically.','tc-draft-note'));
   if(notice)message(notice);
  }
  async function classifyPurpose(transfer){

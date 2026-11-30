@@ -1,0 +1,48 @@
+/* COS look for the IT phone home and the handoff screens (Check out / Check in / Sign for), on IT and Service.
+   Same values as the Service home (service.css) and the COS app (operations/src/cosTheme.ts).
+   Champagne is chrome only. Status boxes keep their colours: red = error, green = receipt saved,
+   blue-grey = purpose note. Selectors start "html body #appView :is(#view-it,#view-svc,#view-service)"
+   because company-host-theme.css forces every button there red at two-id strength. */
+
+/* Page behind the IT home, same as the Service home */
+html body #appView:has(#view-it:not(.hidden)){background:radial-gradient(900px 520px at 70% -10%,#151a23 0%,transparent 60%),#07090d!important}
+html body #appView:has(#view-it:not(.hidden))>.mobileTop{background:linear-gradient(180deg,#0c1119,#080b11)!important;border:1px solid var(--cl-lux-faint)!important;box-shadow:var(--cl-edge)!important}
+
+/* The handoff screen itself */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer{background:var(--cl-card)!important;border:1px solid var(--cl-lux-faint)!important;box-shadow:var(--cl-edge)!important;color:var(--cl-ink)!important;border-radius:18px!important;font-family:system-ui,Arial,sans-serif!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer :is(h1,h3,legend){color:var(--cl-ink)!important;letter-spacing:-.01em!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer>h2{color:var(--cl-lux)!important;font:700 13px/1.3 system-ui,Arial,sans-serif!important;letter-spacing:.18em!important;text-transform:uppercase!important;margin:22px 0 10px!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-card{background:#0e1218!important;border:1px solid var(--cl-lux-faint)!important;border-radius:14px!important;box-shadow:var(--cl-edge)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer fieldset{border-color:#2a303b!important;border-radius:12px!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer summary{color:var(--cl-lux)!important;cursor:pointer}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer a{color:var(--cl-lux-strong)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-guide{background:#0e1218!important;border-bottom-color:var(--cl-lux-faint)!important}
+
+/* Buttons: graphite with a champagne edge */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button{background:#141922!important;color:var(--cl-ink)!important;border:1px solid var(--cl-lux-soft)!important;border-radius:12px!important;font:700 15px/1.3 system-ui,Arial,sans-serif!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button:not(:disabled):is(:hover,:focus-visible){border-color:var(--cl-lux)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button:disabled{opacity:.55!important}
+/* The main move on a screen is the gold COS button: Next, Sign / Submit, Verify equipment received, Check in this handoff */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer :is(button[type=submit],button.tc-guide-next,button[data-tc-receive],button[data-tc-checkin]){background:linear-gradient(180deg,#f0dcae 0%,#d8bf8a 55%,#b99a5c 100%)!important;color:#1b1408!important;border-color:#e6d8b8!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer :is(button[data-tc-receive],button[data-tc-checkin]) .cl-ico{background:rgba(27,20,8,.12)!important;border-color:rgba(27,20,8,.35)!important;color:#1b1408!important}
+
+/* Check Out / Check In: big graphite cards, icon on top, like the Service home */
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.tc-transfer .tc-actions,.cos-it-handoff-actions)>button{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:flex-start!important;gap:10px!important;text-align:left!important;
+  background:var(--cl-card)!important;color:var(--cl-ink)!important;border:1px solid var(--cl-lux-faint)!important;border-radius:16px!important;box-shadow:var(--cl-edge)!important;padding:14px!important;font:700 17px/1.25 system-ui,Arial,sans-serif!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-actions>button{min-height:118px!important}
+
+/* Smaller icon tile on in-line buttons (Reload, View photo, Choose purpose) */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.cl-has-ico:not(.tc-actions>button) .cl-ico{width:34px;height:34px;border-radius:10px}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.cl-has-ico:not(.tc-actions>button) .cl-ico svg{width:20px;height:20px}
+
+/* IT phone: the two views under the desk (Check out / check in, Fleet map). The open one is marked in champagne. */
+html body #appView #view-it .cos-it-handoff-actions>button{min-height:96px!important}
+html body #appView #view-it .cos-it-handoff-actions>button[aria-pressed=true]{border-color:var(--cl-lux)!important;background:linear-gradient(180deg,rgba(216,191,138,.16),rgba(216,191,138,.04)),#10131a!important;color:var(--cl-lux-strong)!important}
+html body #appView #view-it .cos-it-handoff-actions>button:disabled{opacity:.55!important;cursor:not-allowed!important}
+
+/* Opening / not-available panel */
+html body #appView #view-it .cos-it-daily-status{background:var(--cl-card)!important;border:1px solid var(--cl-lux-faint)!important;box-shadow:var(--cl-edge)!important;border-radius:18px!important;color:var(--cl-ink)!important}
+html body #appView #view-it .cos-it-daily-status>button{background:#141922!important;color:var(--cl-ink)!important;border:1px solid var(--cl-lux-soft)!important;border-radius:12px!important}
+
+/* "Cameras Onsite · TechCheck" over each handoff screen: the same gold kicker as the start panel */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer>small:first-child{color:var(--cl-lux)!important;font:700 12px/1.3 system-ui,Arial,sans-serif!important;letter-spacing:.18em!important}
