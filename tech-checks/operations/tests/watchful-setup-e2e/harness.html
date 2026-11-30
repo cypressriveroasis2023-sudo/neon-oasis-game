@@ -22,6 +22,6 @@
   };
   window.TechCheckContext = Object.freeze({db, getSession: () => ({user: {id}}), getRole: () => role,
     getProfile: () => ({user_id: id, role, active: true, archived_at: null, full_name: name})});
-  await import('/watchful-setup/host.js?v=ws-v1');
+  await import('/watchful-setup/host.js?v=ws-v2');
   window.harnessReady = true;
 </script></body></html>
