@@ -1154,6 +1154,9 @@ let mounted = null, owner = '', closePanel = null, scheduled = false, counting =
 function placeFor(role) {
   if (role === 'service') return {el: document.querySelector('#wlSvcHome .wl-service-action-list'), how: 'prepend'};
   if (role === 'it') {
+    // On a phone IT works in the daily screen (Check out / check in, Fleet map): the button sits under its two view buttons.
+    const daily = document.querySelector('#cosITDailyHost nav.cos-it-handoff-actions[aria-label="IT daily views"]');
+    if (daily && daily.getClientRects().length) return {el: daily, how: 'after'};
     const ws = document.querySelector('#wlItHome .wl-it-command-workspace');
     return ws ? {el: ws, how: 'before'} : {el: document.getElementById('wlItHome'), how: 'prepend'};
   }
@@ -1216,11 +1219,23 @@ if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { lastCount = 0; schedule(); });
   // Another screen (a handoff card, the start screen) can open the check, looking up a unit: one way in, the same screens.
   // The COS app (More > In use > Watchful setup check) runs in a frame of this page and asks for it by message.
+  // It answers COS_WATCHFUL_OPENED once the panel is open; without an answer the app opens this page with ?watchful=1.
+  const openWhenSignedIn = async (reply) => {
+    for (let i = 0; i < 40 && !scope(); i++) await new Promise(r => setTimeout(r, 250));
+    const s = scope(); if (!s) return false;
+    closePanel?.(); closePanel = openWatchful(s.c, {onChange: () => { lastCount = 0; }});
+    try { reply?.postMessage({type: 'COS_WATCHFUL_OPENED'}, location.origin); } catch { /* frame gone */ }
+    return true;
+  };
   window.addEventListener('message', e => {
     if (e.origin !== location.origin || e.data?.type !== 'COS_WATCHFUL_OPEN') return;
-    const s = scope(); if (!s) return;
-    closePanel?.(); closePanel = openWatchful(s.c, {onChange: () => { lastCount = 0; }});
+    void openWhenSignedIn(e.source);
   });
+  if (new URLSearchParams(location.search).get('watchful') === '1') {
+    const u = new URL(location.href); u.searchParams.delete('watchful');
+    try { history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch { /* keep the address */ }
+    void (async () => { for (let i = 0; i < 8 && !(await openWhenSignedIn(null)); i++); })();
+  }
   window.addEventListener('techcheck:watchful-start', e => {
     const s = scope(); if (!s) return;
     closePanel?.(); closePanel = openWatchful(s.c, {find: e.detail?.find || '', onChange: () => { lastCount = 0; }});

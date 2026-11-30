@@ -251,3 +251,34 @@ test('a message of another type, or one only meant for another page, does not op
   await page.waitForTimeout(400);
   await expect(page.locator('dialog.ws-dialog')).toHaveCount(0);
 });
+
+test('Owner: More in the COS app frame opens it, the page answers, and nothing reloads', async ({page}) => {
+  // A stand-in for the COS app frame (same origin) running the same request as src/watchfulSetupDoor.ts.
+  await page.route('**/fake-cos-app.html', r => r.fulfill({contentType: 'text/html', body: `<button id=b>Watchful setup check</button><script>
+    window.answered = false; addEventListener('message', e => { if (e.data?.type === 'COS_WATCHFUL_OPENED') window.answered = true; });
+    b.onclick = () => parent.postMessage({type: 'COS_WATCHFUL_OPEN'}, location.origin);</script>`}));
+  await page.goto(server.url + '/?as=james');
+  await page.evaluate(() => { const f = document.createElement('iframe'); f.id = 'cosApp'; f.src = '/fake-cos-app.html';
+    f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:5'; document.body.append(f); });
+  await page.frameLocator('#cosApp').locator('#b').click();
+  await expect(page.locator('dialog.ws-dialog').getByRole('button', {name: 'Settings and things to confirm'})).toBeVisible();
+  await expect.poll(() => page.frame({url: /fake-cos-app/}).evaluate(() => window.answered)).toBe(true);
+});
+test('Owner: the Tech Check page opened with ?watchful=1 opens it and clears the address', async ({page}) => {
+  await page.goto(server.url + '/?as=james&watchful=1');
+  await expect(page.locator('dialog.ws-dialog').getByRole('button', {name: 'Settings and things to confirm'})).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('watchful')).toBeNull();
+});
+test('IT phone: the button sits under the two IT view buttons, in the COS look', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(server.url + '/?as=teddy');
+  await page.evaluate(() => { const v = document.createElement('section'); v.id = 'view-it'; const host = document.createElement('section'); host.id = 'cosITDailyHost';
+    host.innerHTML = '<section><h1>Equipment Check Out / Check In</h1></section><nav class="cos-it-handoff-actions" aria-label="IT daily views"><button>Check out / check in</button><button>Fleet map &amp; troubleshooting</button></nav>';
+    v.append(host); document.getElementById('appView').append(v); document.getElementById('wlItHome').hidden = true; });
+  const b = page.locator('#cosITDailyHost nav[aria-label="IT daily views"] + button.ws-launch');
+  await expect(b).toBeVisible();
+  await expect(page.locator('button.ws-launch')).toHaveCount(1);
+  expect(await b.evaluate(n => getComputedStyle(n).position)).not.toBe('fixed');
+  await b.click();
+  await expect(page.locator('dialog.ws-dialog')).toBeVisible();
+});

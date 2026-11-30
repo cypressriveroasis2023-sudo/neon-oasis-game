@@ -11,7 +11,9 @@ test('More > In use lists the Watchful setup check first', () => {
 });
 test('the More item asks the Tech Check page to open it, same origin only, and nothing else', () => {
   const door = src('watchfulSetupDoor.ts');
-  assert.match(door, /postMessage\(\{ type: 'COS_WATCHFUL_OPEN' \}, location\.origin\)/);
+  assert.match(door, /const ask = \{ type: 'COS_WATCHFUL_OPEN' \};/);
+  assert.match(door, /window\.parent\.postMessage\(ask, location\.origin\)/);
+  assert.match(door, /'\.\.\/\.\.\/index\.html\?watchful=1'/);
   assert.doesNotMatch(door, /\bfetch\b|api\.|localStorage|'\*'/);
   assert.match(src('OperationsAreas.tsx'), /if\(name===WATCHFUL_SETUP_TOOL\)openWatchfulSetup\(\);else openWorkspace\(name\);/);
 });
