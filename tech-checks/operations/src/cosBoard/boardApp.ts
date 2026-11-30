@@ -1227,7 +1227,7 @@ function drawPanel(){
   const rFresh = rr && rr.at && Date.now()-Date.parse(rr.at) < ROUTER_DETAIL_FRESH_MS;
   const rWord = !rr ? "No router linked" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : rr.status==="offline" ? "Offline" : "Unknown";
   const rLine = [rWord, rr && rFresh && rr.status==="online" ? signalWord(rr.sig) && signalWord(rr.sig)+" signal" : "", rr && rr.carrier].filter(Boolean).join(" · ");
-  const pw = v.u.pw, pLine = powerFoldLine(pw);
+  const pw = v.u.pw, pLine = powerFoldLine(pw, Date.now());
   const linkNames = ob ? [...ob.querySelectorAll(".links > .lk, .links > a")].map(x=>x.textContent).filter(t=>!/IP$/.test(t)) : [];
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];

@@ -82,6 +82,7 @@ test('Without sun: all-day use (night draw after dark, daytime load in daylight)
 });
 
 import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
 import {batteryFadeLine, batteryHealth, healthLabel, healthReadout} from '../src/vrmHistory.ts';
 test('battery health: night energy out over the charge it took, against the DD3 rating', () => {
   const start = Math.round(new Date(2026, 10, 27, 19, 0).getTime() / 1000), pts = [];
@@ -113,4 +114,73 @@ test('battery health: night energy out over the charge it took, against the DD3 
   assert.match(fn, /bool_or\(t2 - t > interval '1 hour'\)/);
   assert.match(fn, /0\.8 \* 11 \* 3600/);
   assert.doesNotMatch(fn, /max\(soc\) - min\(soc2\)/);
+});
+
+test('battery_health_refresh SQL saves a clean night, drops a 2-hour hole, keeps 45 minutes, and skips thin coverage', async () => {
+  const sql = readFileSync(new URL('../../docs/db-changes/20261130_cos_vrm_battery_health_gaps.sql', import.meta.url), 'utf8');
+  const apply = sql.slice(sql.indexOf('-- ===== APPLY ====='), sql.indexOf('-- ===== ROLLBACK'));
+  const db = new PGlite();
+  await db.exec(`
+    create role anon; create role authenticated; create schema cos_vrm_private;
+    create table cos_vrm_private.power_history (
+      installation_id bigint, observed_at timestamptz, soc numeric, battery_w numeric, solar_w numeric);
+    create table cos_vrm_private.battery_health_nights (
+      installation_id bigint not null, night date not null,
+      energy_wh numeric not null check (energy_wh > 0),
+      soc_drop numeric not null check (soc_drop >= 8),
+      capacity_wh integer not null check (capacity_wh between 200 and 20000),
+      saved_at timestamptz not null default now(),
+      primary key (installation_id, night));
+  `);
+  await db.exec(apply);
+  const finger = await db.query(`select md5(p.prosrc) as h from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'cos_vrm_private' and p.proname = 'battery_health_refresh'`);
+  assert.equal(finger.rows[0].h, '15bbd99a11621551b849491b469a665e');
+  // 30-minute samples across 19:00-06:00 Chicago. A hole skips the open interval (from, to).
+  const load = async (id, day, {holeFrom = null, holeMin = 0, skipUntilMin = 0, stepMin = 30, watts = -36, dropPerHour = 1.2, hours = 11} = {}) => {
+    const start = Date.parse(day + 'T19:00:00-06:00');
+    const hole0 = holeFrom == null ? null : start + holeFrom * 60000;
+    const stop = start + hours * 3600000;
+    for (let t = start; t <= stop; t += stepMin * 60000) {
+      if (t < start + skipUntilMin * 60000) continue;
+      if (hole0 != null && t > hole0 && t < hole0 + holeMin * 60000) continue;
+      const into = (t - start) / 3600000;
+      await db.query('insert into cos_vrm_private.power_history values ($1,$2,$3,$4,0)', [id, new Date(t).toISOString(), 96 - into * dropPerHour, watts]);
+    }
+  };
+  await load(1, '2026-11-20');                                          // clean: 3000 Wh
+  await load(1, '2026-11-21', {holeFrom: 180, holeMin: 120, watts: -52.7, dropPerHour: 20 / 11}); // 22:00 to 00:00 missing
+  await load(1, '2026-11-22', {holeFrom: 180, holeMin: 45, stepMin: 15}); // 45 minutes, still inside 1 hour
+  await load(1, '2026-11-23', {hours: 8});                               // 8 of 11 hours: under 80%
+  await load(2, '2026-11-20', {skipUntilMin: 120, hours: 6});            // history starts at 21:00; the 19:00 start has aged out
+  const old = await db.query(`
+    with p as (
+      select h.installation_id, h.observed_at t, h.soc, h.battery_w bw, h.solar_w sw,
+        lead(h.observed_at) over w t2, lead(h.soc) over w soc2, lead(h.battery_w) over w bw2, lead(h.solar_w) over w sw2,
+        ((h.observed_at at time zone 'America/Chicago') - interval '12 hours')::date night
+      from cos_vrm_private.power_history h
+      window w as (partition by h.installation_id order by h.observed_at)),
+    nights as (
+      select installation_id, night, sum(-(bw + bw2) / 2 * extract(epoch from t2 - t) / 3600) wh, max(soc) - min(soc2) soc_drop, count(*) k
+      from p
+      where t2 - t <= interval '1 hour' and t2 > t and bw < 0 and bw2 < 0 and coalesce(sw, 0) < 5 and coalesce(sw2, 0) < 5
+        and soc is not null and soc2 is not null
+        and (extract(hour from t at time zone 'America/Chicago') >= 19 or extract(hour from t at time zone 'America/Chicago') < 6)
+      group by 1, 2)
+    select installation_id, night::text, round(wh / soc_drop * 100)::int cap
+    from nights where k >= 8 and soc_drop >= 8 and wh > 0`);
+  const oldCap = (id, night) => old.rows.find(r => r.installation_id === id && r.night === night)?.cap;
+  assert.equal(oldCap(1, '2026-11-20'), 3000);
+  assert.equal(oldCap(1, '2026-11-21'), 2372);   // the worn-battery bug: the hole's charge is counted, its energy is not
+  await db.query(`insert into cos_vrm_private.battery_health_nights (installation_id, night, energy_wh, soc_drop, capacity_wh)
+    values (1, '2026-11-21', 474.3, 20, 2372), (2, '2026-11-20', 396, 13.2, 3000)`);
+  await db.query('select cos_vrm_private.battery_health_refresh()');
+  const saved = await db.query(`select installation_id, night::text, capacity_wh from cos_vrm_private.battery_health_nights order by 1, 2`);
+  const got = saved.rows.map(r => [r.installation_id, r.night, r.capacity_wh]);
+  assert.deepEqual(got, [
+    [1, '2026-11-20', 3000],   // clean night, same capacity as the old function
+    [1, '2026-11-22', 3000],   // a 45-minute hole is still inside an hour
+    [2, '2026-11-20', 3000],   // start of the night has aged out of the 8-day history: the old row stays
+  ]);
 });

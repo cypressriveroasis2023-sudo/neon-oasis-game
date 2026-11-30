@@ -5,10 +5,16 @@
 -- (soc - soc2) over those same intervals. A night with any gap over 1 hour between readings in the
 -- 19:00-06:00 window, or under 80% coverage of that 11-hour window, is not saved. A night this run
 -- can see and rejects is removed, so an old bad row does not stay. The cron is unchanged.
+-- power_history keeps only 8 days. A one-time refresh between about 7 PM and 6 AM Central can see
+-- only the tail of a night whose start has aged out, and that tail looks like a bad night. The
+-- cleanup does not remove a saved night unless history still reaches that night's 19:00. Run the
+-- refresh at midday.
 --
--- Readback, after apply and one refresh James approves:
+-- Readback, after apply. md5(prosrc) is 15bbd99a11621551b849491b469a665e
+-- (the body before the aged-out guard was ef471c82ece55e32eb246affb5f59b4b).
 --   select md5(prosrc) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 --   where n.nspname = 'cos_vrm_private' and p.proname = 'battery_health_refresh';
+-- After the midday refresh James approves:
 --   select installation_id, night, energy_wh, soc_drop, capacity_wh
 --   from cos_vrm_private.battery_health_nights order by night desc limit 20;
 --
@@ -16,6 +22,7 @@
 -- Do not unschedule the cron; this change does not touch it.
 
 -- ===== APPLY =====
+begin;
 create or replace function cos_vrm_private.battery_health_refresh()
 returns integer language plpgsql security definer set search_path = '' as $$
 declare n integer;
@@ -36,6 +43,10 @@ begin
       and (extract(hour from t at time zone 'America/Chicago') >= 19
         or extract(hour from t at time zone 'America/Chicago') < 6)
       and night < ((now() at time zone 'America/Chicago') - interval '12 hours')::date),
+  oldest as (
+    select installation_id, min(observed_at) as first_at
+    from cos_vrm_private.power_history
+    group by 1),
   nights as (
     select installation_id, night,
       bool_or(t2 - t > interval '1 hour') as has_gap,
@@ -54,7 +65,9 @@ begin
   removed as (
     delete from cos_vrm_private.battery_health_nights b
     using nights n
+    join oldest o on o.installation_id = n.installation_id
     where b.installation_id = n.installation_id and b.night = n.night
+      and o.first_at <= ((n.night + time '19:00') at time zone 'America/Chicago')
       and not exists (select 1 from good g where g.installation_id = n.installation_id and g.night = n.night)
     returning 1),
   saved as (
@@ -70,8 +83,9 @@ begin
   return n;
 end $$;
 revoke all on function cos_vrm_private.battery_health_refresh() from public, anon, authenticated;
+commit;
 
--- The refresh itself is not run here. James runs it after he approves the function:
+-- The refresh itself is not run here. James runs it at midday after he approves the function:
 --   select cos_vrm_private.battery_health_refresh();
 
 -- ===== ROLLBACK (2026-11-28 definition; do not run with APPLY) =====

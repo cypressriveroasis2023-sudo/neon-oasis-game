@@ -73,11 +73,14 @@ test('Board power carries days without sun and battery health, from saved nights
 });
 
 test('a stale Victron fold line never prints a battery percent or solar watts', () => {
-  const stale = {q: 'stale', b: 40, w: 12};
-  assert.equal(powerFoldLine(stale), 'No current Victron reading');
-  assert.doesNotMatch(powerFoldLine(stale), /40|12/);
-  assert.equal(powerFoldLine({q: 'none', b: 40, w: 12}), 'No current Victron reading');
-  assert.equal(powerFoldLine({q: 'off', b: 40, w: 12}), 'Victron: not in the latest sync');
-  assert.equal(powerFoldLine({q: 'good', b: 80, w: 100}), 'Battery 80% · 100 W solar');
+  const now = Date.parse('2026-11-30T18:00:00Z');
+  const stale = {q: 'stale', b: 40, w: 12, ls: Math.round(Date.parse('2026-11-27T15:00:00Z') / 1000)};
+  const line = powerFoldLine(stale, now);
+  assert.match(line, /^No current Victron reading · last connected /);
+  assert.doesNotMatch(line, /40%|12 W/);
+  assert.equal(powerFoldLine({q: 'stale', b: 40, w: 12}, now), 'No current Victron reading');
+  assert.equal(powerFoldLine({q: 'none', b: 40, w: 12}, now), 'No current Victron reading');
+  assert.match(powerFoldLine({q: 'off', b: 40, w: 12, ls: stale.ls}, now), /^Victron: not in the latest sync · last connected /);
+  assert.equal(powerFoldLine({q: 'good', b: 80, w: 100}, now), 'Battery 80% · 100 W solar');
   assert.equal(powerFoldLine(null), 'No Victron reading');
 });

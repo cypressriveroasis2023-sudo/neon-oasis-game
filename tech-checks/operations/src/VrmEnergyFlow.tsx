@@ -27,12 +27,13 @@ export default function VrmEnergyFlow({row,now,paused=false}:{row?:SafeVrmPower;
   :state==='On battery'?(sw>5?'Not enough sun yet: the battery is making up '+w(bw!)+'.':'Running on battery: '+w(bw!)+' out, no sun.')
   :'Sun and load are about even.';
  const socStale=Boolean(soc&&!socFresh);
+ const oldWhen=socStale&&soc?.observedAt?new Date(soc.observedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'}):'';
  return <div className={'cos-energy-flow'+(fromBattery?' is-on-battery':'')} aria-label='Saved solar, battery and DC power flow'>
   <div className='cos-energy-node'><span aria-hidden='true'><FlowIcon d={SUN}/></span><small>Solar</small><strong>{label(solar)}</strong></div>
   <div className={'cos-energy-line cos-energy-in'+(flowing(solar)?' is-flowing':'')} aria-hidden='true'><i/></div>
   <div className={'cos-energy-node cos-energy-hub'+(socStale?' is-stale':'')+(state?' is-'+state.toLowerCase().replace(' ','-'):'')}>
    <span aria-hidden='true' className='cos-energy-soc' style={socFresh&&soc?{['--soc' as string]:Math.max(0,Math.min(100,soc.value))+'%'}:undefined}><b>{socFresh&&soc?Math.round(soc.value):'–'}</b><em>%</em></span>
-   <small>Battery</small><strong>{socStale?'Old reading':state||'Victron'}</strong></div>
+   <small>Battery</small><strong>{socStale?'Old reading'+(oldWhen?' · last connected '+oldWhen:''):state||'Victron'}</strong></div>
   <div className={'cos-energy-line cos-energy-out'+(flowing(load)?' is-flowing':'')} aria-hidden='true'><i/></div>
   <div className='cos-energy-node'><span aria-hidden='true'><FlowIcon d={BOLT}/></span><small>DC load</small><strong>{label(load)}</strong></div>
   {story&&<p className='cos-energy-story'>{story}</p>}

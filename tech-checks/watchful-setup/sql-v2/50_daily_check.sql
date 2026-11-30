@@ -472,6 +472,7 @@ begin
       values (run, c.id, u.unit_key, c.camera_name, last_, src,
               case when last_ is not null and ref is not null then round(extract(epoch from ref - last_) / 86400.0, 1) end,
               coalesce(lr.health_probe, 'unknown'), st, note_, soon,
+              -- camera-level 'same' isn't a real diff: an A or D camera was not judged
               case when bk in ('A', 'D') then 'same'
                    when st in ('not_reaching','never_sent','unknown') and prev_state is distinct from st then 'new'
                    when st in ('ok','pending','excluded') and prev_state in ('not_reaching','never_sent','unknown') then 'cleared' else 'same' end);
@@ -523,7 +524,7 @@ begin
      or src not like '%Unit data missing or stale: camera not judged%' then
     raise exception 'ws_signal_daily_check is missing the A/D unknown-camera branch';
   end if;
-  if md5(src) is distinct from '220033a87bb1884ecca4d531a050662d' then
+  if md5(src) is distinct from '850f617d255f32b7bddbc3b473349806' then
     raise exception 'ws_signal_daily_check md5 % is not the reviewed body', md5(src);
   end if;
 end $$;

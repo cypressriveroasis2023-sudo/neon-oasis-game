@@ -31,7 +31,7 @@ test('stale, failed and zero readings never animate; missing stays unreported',(
  const old = new Date(now - 3 * 864e5).toISOString();
  const staleSoc = flow({row:{...power, measurements:[{...measurement('battery_soc', 41, '%'), observedAt: old}]}});
  assert.match(staleSoc, /is-stale/);
- assert.match(staleSoc, /Old reading/);
+ assert.match(staleSoc, /Old reading · last connected /);
  assert.doesNotMatch(staleSoc, /is-charging|is-full|is-on-battery/);
  assert.doesNotMatch(staleSoc, />41</);
  const noSun = flow({row:{...power, measurements:[measurement('battery_power', -40), measurement('load_power', 40)]}});
