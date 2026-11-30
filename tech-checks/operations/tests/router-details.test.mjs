@@ -47,7 +47,8 @@ test('signal words, distance, suggestions and keys', () => {
 
 test('unit card draws the router box with the :8080 button and never a SIM number', () => {
   const src = fs.readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
-  assert.match(src, /camsBox\(v\), routerBox\(v\)/);
+  // James, 28 Nov: the router box folds to one line under the cameras. It is still drawn, with the same button.
+  assert.match(src, /camsBox\(v\), tb,\s*fold\(routerBox\(v\), "Router"/);
   assert.match(src, /"http:\/\/"\+r\.ip\+":"\+\(r\.port\|\|8080\)/);
   assert.match(src, /Router status is a hint, not camera health/);
   assert.doesNotMatch(src.slice(src.indexOf('function routerBox'), src.indexOf('async function loadRouters')), /iccid|imsi|imei/i);
