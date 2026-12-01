@@ -390,6 +390,27 @@ function powerFixture(item,{stale=false}={}){
   {metric:'load_power',value:33.3,unit:'W',source:'system',instance:0,observedAt},
  ]};
 }
+test('Owner refresh distinguishes a newer Helios power measurement from just a newer fleet sync',async({page})=>{
+ const unit=syntheticUnit(3700007,'HELIOS 007');
+ let power=powerFixture(unit,{stale:true}), attempt=0;
+ power.measurements[0].value=31.5;
+ const {frame,requests}=await mount(page,{onVrmRequest:async request=>{
+   if(request.path.endsWith('/refresh')&&++attempt===2)power=powerFixture(unit);
+   return {data:{...fleet([unit],{...currentSync,lastSuccessAt:new Date(Date.now()+attempt*1000).toISOString()}),power:[power]}};
+ }});
+ await openVrm(frame);
+ const charge=frame.getByRole('article',{name:'Battery charge'}).locator('.vrm-native-value');
+ await expect(charge).toHaveText('31.5 %');
+ await fleetButton(frame).click();
+ await expect(frame.getByText('No newer power readings. Showing the latest saved readings.',{exact:true})).toBeVisible();
+ await expect(charge).toHaveText('31.5 %');
+ await fleetButton(frame).click();
+ await expect(frame.getByText('Newer power readings received for 1 installation.',{exact:true})).toBeVisible();
+ await expect(charge).toHaveText('98.5 %');
+ expect(requests.filter(request=>request.path==='/api/vrm-fleet/refresh')).toHaveLength(2);
+ const size=await frame.locator('body').evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);
+ expect(size[0]).toBeLessThanOrEqual(size[1]);
+});
 // Full-page screenshots of the outer host do not scroll the native iframe. Capture
 // each real card and caption at the project's unchanged width, with viewport context.
 async function captureNativePower(page,panel,testInfo,prefix){
