@@ -57,7 +57,7 @@ export function createOperationsSessionRecovery({read, mode, changed, defer = ca
   changed: (state: SessionRecoveryState) => void;
   defer?: (callback: () => void) => void;
 }) {
-  let active = true, epoch = 0, baseline: string | null = null, verifiedMode: string | null = null;
+  let active = true, epoch = 0, baseline: string | null = null, ownerBaseline = false, verifiedMode: string | null = null;
   let verificationTimer: ReturnType<typeof setTimeout> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let quietTimer: ReturnType<typeof setTimeout> | undefined;
@@ -101,6 +101,7 @@ export function createOperationsSessionRecovery({read, mode, changed, defer = ca
       if (recovering && (!baseline || fingerprint !== baseline)) { blocked(); return; }
       renewalRestarted = false;
       baseline = fingerprint;
+      ownerBaseline = fingerprint != null && ownerSessionFingerprint(data, requestMode) === fingerprint;
       verifiedMode = requestMode;
       phase = 'idle';
       publish({...state, session:data, checking:false, error:'', reloadRequired:false, generation:state.generation+1});
@@ -151,11 +152,13 @@ export function createOperationsSessionRecovery({read, mode, changed, defer = ca
       phase = 'queued';
       defer(() => { if (active && phase === 'queued' && !state.reloadRequired) void verify(true); });
     },
-    /** Re-read the signed-in session without clearing the TV or accepting a new actor. */
+    /** Re-read the signed-in session without clearing the TV or accepting a new actor.
+     * Quiet refresh stays Owner-only. A queued or in-flight recovery has already
+     * cleared the session, so that gap is not a different actor. */
     quietRefresh() {
       if (!active || state.reloadRequired) return;
-      if (!baseline || ownerSessionFingerprint(state.session, mode()) !== baseline || verifiedMode !== mode()) { blocked(); return; }
       if (phase === 'verifying' || phase === 'queued') return;
+      if (!baseline || !ownerBaseline || verifiedMode !== mode()) { blocked(); return; }
       epoch++;
       phase = 'queued';
       publish({...state, checking:true, error:''});
