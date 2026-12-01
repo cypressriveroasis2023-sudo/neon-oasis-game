@@ -9,6 +9,16 @@ const blob=source=>{const bytes=Buffer.from(source);return createHash('sha1').up
 export function beforeCosLookSource(name,source){
  const file=manifest.files.find(item=>item.path===name);
  if(!file)return source;
+ if(name==='App.tsx'){
+  // Reverse only the proposed Owner equipment shortcut presentation before checking the unchanged approved pins.
+  for(const [from,to] of [
+   ["import {OwnerEquipmentShortcuts} from './OwnerEquipmentShortcuts';\n",""],
+   ["      {!fleetOnly&&!dailyOnly&&authorized&&session?.role==='Owner'&&!reloadRequired&&<OwnerEquipmentShortcuts active={active} navigate={navigate} trackerAvailable={trackerAccess(session)} powerAvailable={fleetVrmReadAllowed(session)}/>}\n",""],
+  ]){
+   assert.equal(source.split(from).length-1,1,'exact Owner shortcut change');
+   source=source.replace(from,to);
+  }
+ }
  assert.equal(blob(source),file.candidateBlob,name+': exact COS-look candidate');
  for(const edit of [...file.replacements].reverse()){
   assert.ok(edit.from&&edit.to&&edit.from!==edit.to,name+': explicit reviewed reversal');

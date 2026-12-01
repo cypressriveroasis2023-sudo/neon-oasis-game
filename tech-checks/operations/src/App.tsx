@@ -9,6 +9,7 @@ import OperationsAreas from './OperationsAreas';
 import UnitsOnHand from './UnitsOnHand';
 import FleetInventoryOverview from './FleetInventoryOverview';
 import ApprovedCosNavigation, {ApprovedCosIcon} from './ApprovedCosNavigation';
+import {OwnerEquipmentShortcuts} from './OwnerEquipmentShortcuts';
 import {approvedArea,approvedWorkspaceLabel} from './approvedCosNavigation';
 import './approvedCosNavigation.css';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -274,6 +275,7 @@ function OwnerApp() {
       <button type='button' className='secondary operations-menu-close' onClick={()=>setMenu(false)}>Close menu <span aria-hidden='true'>×</span></button>
       <p className='company-nav-heading'>Your workspace</p>
       <nav className='operations-area-nav' aria-label='COS Operations'>{fleetOnly||dailyOnly?fleetWorkspaces.filter(workspace=>!dailyOnly||workspace!=='IT Dashboard').map(workspace=>({workspace,label:label(workspace),icon:({'IT Dashboard':'dashboard','Fleet Dashboard':'map','InHand Routers':'router','Camera Health':'camera','Victron VRM':'power','MHelp':'operations','Unit Tracker':'units','Tech Check':'operations'} as Record<string,string>)[workspace]||'dashboard'})).map(area=><button type='button' key={area.workspace} className={selectedArea===area.workspace?'active':''} onClick={()=>navigate(area.workspace)} aria-current={selectedArea===area.workspace?'page':undefined}><AreaIcon name={area.icon}/>{area.label}</button>):<ApprovedCosNavigation active={active} navigate={navigate}/>}</nav>
+      {!fleetOnly&&!dailyOnly&&authorized&&session?.role==='Owner'&&!reloadRequired&&<OwnerEquipmentShortcuts active={active} navigate={navigate} trackerAvailable={trackerAccess(session)} powerAvailable={fleetVrmReadAllowed(session)}/>}
       {menu&&!fleetOnly&&!dailyOnly&&<div className='cos-approved-more-drawer'><h2>More</h2><OperationsAreas navigate={navigate} trackerVisible={trackerAccess(session)}/></div>}
       <div className='company-sidebar-footer'><div className='company-sidebar-actions'>{fleetOnly&&!dailyOnly&&<button type='button' onClick={()=>navigate('Tech Check')}>Tech Checks</button>}<button type='button' onClick={()=>{setMenu(false);openLegacy('logout');}}>Sign out</button></div><div className='company-owner'><span aria-hidden='true'>{ownerInitials}</span><div><strong>{session?.name||'Owner'}</strong><small>COS workspace</small></div></div></div>
     </aside>

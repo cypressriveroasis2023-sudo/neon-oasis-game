@@ -1,0 +1,22 @@
+/* Keep the Owner's existing primary and phone navigation; surface the
+   equipment tools as a separate group when the desktop sidebar is open. */
+#root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts {
+  border-top: 1px solid #294057;
+  margin-top: 12px;
+  padding-top: 12px;
+  gap: 4px !important;
+}
+#root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts button {
+  min-height: 44px !important;
+  padding: 7px 9px !important;
+  gap: 8px !important;
+}
+#root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts svg {
+  width: 17px;
+  height: 17px;
+}
+@media (max-width:700px) {
+  #root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts {
+    display: none !important;
+  }
+}
