@@ -2,13 +2,24 @@
 // units coming to me, units IT gave me, and giving a unit to another tech.
 // One question per screen, big buttons. The server checks everything again.
 import {truckClient, myUnits} from './client.js?v=truck-extras-v1';
-import {transferJpeg} from '../transfers/client.js';
+import {deviceDraft, transferJpeg} from '../transfers/client.js';
 import {createDailySignoff, newSignature, signatureJpeg, hasSignatureInk} from '../service-signoff-ui.js';
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 const button = (text, run, cls = 'tm-big') => { const b = node('button', text, cls); b.type = 'button'; b.addEventListener('click', run); return b; };
 const unitName = u => u.type + ' ' + u.tag;
 const first = name => (name || '').split(' ')[0] || name;
+// Serialize the same device draft across close/reopen so an older photo encoding never
+// overwrites a newer step, and a completed handoff never comes back as a draft.
+const draftOps = new Map();
+function draftOperation(key, work) {
+  const pending = (draftOps.get(key) || Promise.resolve()).catch(() => {}).then(work);
+  draftOps.set(key, pending);
+  const release = () => { if (draftOps.get(key) === pending) draftOps.delete(key); };
+  pending.then(release, release);
+  return pending;
+}
+
 const uuid = () => crypto.randomUUID();
 const CHECKS = [
   ['number_matches', u => 'Does the unit say ' + unitName(u) + '?', 'Yes, it matches', 'No, different number'],
@@ -24,34 +35,100 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
   bar.append(node('div', 'CAMERAS ONSITE', 'tm-brand'), refresh, closeButton);
   dialog.append(bar, status, body); document.body.append(dialog);
   let alive = true, busy = false, data = null, flow = null;
+  const drafts = new Map();
+  const draftKey = slot => 'truck-moves:v1:' + client.actor + ':' + slot;
+  function remember(slot, state) {
+    if (!valid()) return;
+    // Keep the photo/condition/note, but require a fresh signature after reopening.
+    const {signature, ...rest} = state;
+    const snapshot = structuredClone(rest);
+    drafts.set(slot, snapshot);
+    const key = draftKey(slot);
+    const update = (message) => {
+      const output = body.querySelector('.tm-draft-status');
+      if (valid() && flow?.slot === slot && flow?.snapshot === snapshot && output) output.textContent = message;
+    };
+    if (flow?.slot === slot) flow.snapshot = snapshot;
+    update('Saving draft…');
+    // Newer input supersedes queued snapshots; avoid encoding the same photos once per keystroke.
+    return draftOperation(key, () => drafts.get(slot) === snapshot ? deviceDraft(key, snapshot) : undefined).then(
+      () => update('Draft saved on this device.'),
+      () => update('Draft could not be saved on this device. Keep this screen open to finish.'));
+  }
+  async function removeDraft(slot) {
+    drafts.delete(slot);
+    const key = draftKey(slot);
+    try { await draftOperation(key, () => deviceDraft(key, undefined, true)); }
+    catch { if (valid()) tell('This device could not remove the saved draft.', true); }
+  }
+  async function readDrafts() {
+    const slots = ['give', ...data.coming.map(m => 'take:' + m.id)];
+    let failed = false;
+    await Promise.all(slots.map(async slot => {
+      const key = draftKey(slot);
+      try {
+        const d = await draftOperation(key, () => deviceDraft(key));
+        if (!valid() || drafts.has(slot)) return;
+        if (d && Array.isArray(d.photos) && d.photos.every(p => p instanceof Blob)) drafts.set(slot, d);
+      } catch { failed = true; }
+    }));
+    const g = drafts.get('give');
+    if (g && (data.sent.some(m => m.id === g.move) || data.recent.some(m => m.id === g.move))) await removeDraft('give');
+    return failed;
+  }
+  function draftStatus() {
+    const message = node('p', '', 'tm-note tm-draft-status');
+    message.setAttribute('aria-live', 'polite'); body.append(message);
+  }
   const valid = () => alive && client.current() && dialog.isConnected;
   const tell = (text, error = false) => { if (!valid()) return; status.textContent = text; status.setAttribute('role', error ? 'alert' : 'status'); status.classList.toggle('tm-error', error); if (error) dialog.scrollTop = 0; };
-  function close() { if (busy) return; alive = false; dialog.close(); dialog.remove(); }
-  dialog.addEventListener('cancel', e => { e.preventDefault(); if (flow) { flow = null; render(); } else close(); });
+  function close() { if (busy) return; alive = false; releasePhotoUrls(); dialog.close(); dialog.remove(); }
+  dialog.addEventListener('cancel', e => { e.preventDefault(); if (busy) return; if (flow) { flow = null; render(); } else close(); });
   dialog.showModal();
 
   async function run(label, work) {
     if (busy) return; busy = true; tell(label);
-    for (const b of dialog.querySelectorAll('button')) b.disabled = true;
+    const buttons = [...dialog.querySelectorAll('button')].filter(b => !b.disabled);
+    for (const b of buttons) b.disabled = true;
     try { const next = await work(); if (!valid()) return; if (next) data = next; onChange(); return true; }
     catch (e) { tell(e.message, true); return false; }
-    finally { busy = false; if (valid()) for (const b of dialog.querySelectorAll('button')) b.disabled = false; }
+    finally { busy = false; if (valid()) for (const b of buttons) b.disabled = false; }
   }
   async function load(message = '') {
-    if (!(await run('Loading your truck…', () => client.read()))) return;
-    flow = null; render(); tell(message);
+    if (busy) return;
+    const prior = flow?.slot;
+    let failed;
+    if (!(await run('Loading your truck…', async () => {
+      data = await client.read();
+      failed = await readDrafts();
+      return data;
+    }))) return;
+    if (!valid()) return;
+    flow = null;
+    const incoming = prior?.startsWith('take:') && data.coming.find(m => 'take:' + m.id === prior);
+    if (prior === 'give' && drafts.has('give')) startGive(drafts.get('give'));
+    else if (incoming && drafts.has(prior)) startTake(incoming, drafts.get(prior));
+    else render();
+    tell(failed ? 'Saved drafts could not be read on this device.' : message, failed);
   }
 
   // ------------------------------------------------------------- home
+  function releasePhotoUrls() {
+    for (const image of body.querySelectorAll('img[data-draft-photo]')) URL.revokeObjectURL(image.src);
+  }
   function render() {
+    releasePhotoUrls();
     body.replaceChildren();
     if (!data) return;
-    if (flow) return flow.render();
+    if (flow) { flow.render(); draftStatus(); return; }
     body.append(node('h1', 'My truck', 'tm-title'));
     for (const m of data.coming) {
       const card = node('section', '', 'tm-card tm-alert');
       card.append(node('h2', first(m.from) + ' is giving you ' + unitName(m)), node('p', 'It goes on your truck when you check it and sign.'));
-      card.append(button('Check it and sign', () => startTake(m), 'tm-big tm-go'));
+      const slot = 'take:' + m.id;
+      const saved = drafts.get(slot);
+      card.append(button(saved ? 'Resume check for ' + unitName(m) : 'Check it and sign', () => startTake(m, saved), 'tm-big tm-go'));
+      if (saved) card.append(button('Discard draft for ' + unitName(m), async () => { await removeDraft(slot); if (valid()) render(); }, 'tm-small'));
       body.append(card);
     }
     for (const u of data.fromIt) {
@@ -76,9 +153,16 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
     }
     body.append(grid);
     const units = myUnits(data);
+    const giveDraft = drafts.get('give');
+    if (giveDraft) {
+      const card = node('section', '', 'tm-card');
+      card.append(node('h2', 'Unfinished handoff'), button('Resume handoff' + (giveDraft.unit ? ' for ' + unitName(giveDraft.unit) : ''), () => startGive(giveDraft), 'tm-big tm-go'),
+        button('Discard handoff draft', async () => { await removeDraft('give'); if (valid()) render(); }, 'tm-small'));
+      body.append(card);
+    }
     const give = button('Give a unit to another tech', () => startGive(), 'tm-big tm-go');
     if (!units.length || !data.techs.length) { give.disabled = true; give.title = units.length ? 'No other Service tech is set up.' : 'No units on your truck.'; }
-    body.append(give);
+    if (!giveDraft) body.append(give);
     if (data.sent.length) {
       const sec = node('section', '', 'tm-card');
       sec.append(node('h2', 'Sent, waiting'));
@@ -117,73 +201,95 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
     const take = node('label', '', 'tm-big tm-photo'); take.append(node('span', state.photos.length ? '📷 Take another photo' : '📷 Take photo'), input);
     input.addEventListener('change', async () => {
       if (busy) return; busy = true; tell('Saving the photo…');
-      try { for (const f of input.files) { if (state.photos.length >= 8) throw new Error('Use no more than 8 photos.'); state.photos.push(await transferJpeg(f)); } tell(''); }
-      catch (e) { tell(e.message, true); } finally { busy = false; if (valid()) render(); }
+      try {
+        const files = [...input.files];
+        if (state.photos.length + files.length > 8) throw new Error('Use no more than 8 photos.');
+        const photos = await Promise.all(files.map(transferJpeg));
+        if (!valid()) return;
+        state.photos.push(...photos); tell('');
+      }
+      catch (e) { tell(e.message, true); } finally { busy = false; if (valid()) { render(); remember(flow.slot, state); } }
     });
     body.append(take);
     if (state.photos.length) {
       const row = node('div', '', 'tm-thumbs');
-      for (const blob of state.photos) { const img = node('img'); img.alt = 'Photo'; img.src = URL.createObjectURL(blob); row.append(img); }
+      for (const blob of state.photos) { const img = node('img'); img.alt = 'Photo'; img.dataset.draftPhoto = ''; img.src = URL.createObjectURL(blob); row.append(img); }
       body.append(row, node('p', state.photos.length + ' photo' + (state.photos.length > 1 ? 's' : '') + ' taken', 'tm-note'));
       body.append(button('Next', onNext, 'tm-big tm-go'));
     }
   }
 
   // ------------------------------------------------------------- give
-  function startGive() {
-    const g = {move: uuid(), unit: null, to: null, photos: [], note: '', at: 1};
-    flow = {render() {
+  function startGive(saved) {
+    const g = saved || {move: uuid(), unit: null, to: null, photos: [], note: '', at: 1};
+    const slot = 'give';
+    let notice = '';
+    if (g.unit && !myUnits(data).some(u => u.type === g.unit.type && u.tag === g.unit.tag)) {
+      g.unit = null; g.to = null; g.photos = []; g.note = ''; g.at = 1;
+      notice = 'The saved unit is no longer on your truck. Select a current unit.';
+    } else if (g.to) {
+      const recipient = data.techs.find(t => t.id === g.to.id);
+      if (recipient) g.to = recipient;
+      else { g.to = null; g.at = 2; notice = 'The saved recipient is unavailable. Select a current technician.'; }
+    }
+    const redraw = () => { render(); remember(slot, g); };
+    flow = {slot, render() {
       if (g.at === 1) {
         step(1, 4, 'Which unit are you giving?', () => { flow = null; render(); });
-        for (const u of myUnits(data)) body.append(button(unitName(u) + (u.extra ? ' (extra)' : ''), () => { g.unit = u; g.at = 2; render(); }, 'tm-big tm-pick'));
+        for (const u of myUnits(data)) body.append(button(unitName(u) + (u.extra ? ' (extra)' : ''), () => { if (g.unit && unitName(g.unit) !== unitName(u)) { g.photos = []; g.note = ''; } g.unit = u; g.at = 2; redraw(); }, 'tm-big tm-pick'));
       } else if (g.at === 2) {
-        step(2, 4, 'Who are you giving ' + unitName(g.unit) + ' to?', () => { g.at = 1; render(); });
-        for (const t of data.techs) body.append(button(t.name, () => { g.to = t; g.at = 3; render(); }, 'tm-big tm-pick'));
+        step(2, 4, 'Who are you giving ' + unitName(g.unit) + ' to?', () => { g.at = 1; redraw(); });
+        for (const t of data.techs) body.append(button(t.name, () => { g.to = t; g.at = 3; redraw(); }, 'tm-big tm-pick'));
       } else if (g.at === 3) {
-        step(3, 4, 'Take a photo of ' + unitName(g.unit), () => { g.at = 2; render(); });
+        step(3, 4, 'Take a photo of ' + unitName(g.unit), () => { g.at = 2; redraw(); });
         body.append(node('p', 'Show the unit number in the photo.', 'tm-note'));
-        photoStep(g, 'Photo of the unit you are giving', () => { g.at = 4; render(); });
+        photoStep(g, 'Photo of the unit you are giving', () => { g.at = 4; redraw(); });
       } else {
-        step(4, 4, 'Send it', () => { g.at = 3; render(); });
+        step(4, 4, 'Send it', () => { g.at = 3; redraw(); });
         const sum = node('div', '', 'tm-summary');
         sum.append(node('div', unitName(g.unit), 'tm-count'), node('p', 'to ' + g.to.name));
         body.append(sum);
         const note = node('textarea'); note.rows = 2; note.maxLength = 500; note.value = g.note; note.placeholder = 'Note (optional), like where the unit is';
-        note.setAttribute('aria-label', 'Note for ' + g.to.name); note.addEventListener('input', () => { g.note = note.value; });
+        note.setAttribute('aria-label', 'Note for ' + g.to.name); note.addEventListener('input', () => { g.note = note.value; remember(slot, g); });
         body.append(note, node('p', 'It stays on your truck until ' + first(g.to.name) + ' checks it and signs.', 'tm-note'));
-        body.append(button('Send to ' + first(g.to.name), () => run('Sending…', () => client.give({move: g.move, to: g.to.id, type: g.unit.type, tag: g.unit.tag, photos: g.photos, note: g.note}))
-          .then(ok => { if (ok) { flow = null; render(); tell('Sent. ' + first(g.to.name) + ' has to check ' + unitName(g.unit) + ' and sign.'); } }), 'tm-big tm-go'));
+        body.append(button('Send to ' + first(g.to.name), () => run('Sending…', async () => {
+          const next = await client.give({move: g.move, to: g.to.id, type: g.unit.type, tag: g.unit.tag, photos: g.photos, note: g.note});
+          await removeDraft(slot); return next;
+        }).then(ok => { if (ok && valid()) { flow = null; render(); tell('Sent. ' + first(g.to.name) + ' has to check ' + unitName(g.unit) + ' and sign.'); } }), 'tm-big tm-go'));
       }
     }};
-    render(); tell('');
+    if (saved) redraw(); else render();
+    tell(notice);
   }
 
   // ------------------------------------------------------------- take
-  function startTake(m) {
-    const t = {checks: {}, photos: [], note: '', signature: newSignature(), at: 1, refusing: false};
+  function startTake(m, saved) {
+    const slot = 'take:' + m.id;
+    const t = {checks: {}, photos: [], note: '', at: 1, refusing: false, ...saved, signature: newSignature()};
+    const redraw = () => { render(); remember(slot, t); };
     const problems = () => CHECKS.filter(([k]) => t.checks[k] === 'problem').length;
     const total = 5;
-    flow = {render() {
+    flow = {slot, render() {
       if (t.refusing) {
-        step(1, 1, "Don't take " + unitName(m), () => { t.refusing = false; render(); });
+        step(1, 1, "Don't take " + unitName(m), () => { t.refusing = false; redraw(); });
         const why = node('textarea'); why.rows = 3; why.maxLength = 500; why.value = t.note; why.placeholder = 'Why? For example: the number says 017, not 007';
-        why.setAttribute('aria-label', 'Why you are not taking it'); why.addEventListener('input', () => { t.note = why.value; });
+        why.setAttribute('aria-label', 'Why you are not taking it'); why.addEventListener('input', () => { t.note = why.value; remember(slot, t); });
         body.append(why, node('p', 'It stays on ' + first(m.from) + "'s truck. " + first(m.from) + ' gets your reason.', 'tm-note'));
-        body.append(button("Send: I'm not taking it", () => run('Sending…', () => client.refuse(m.id, t.note)).then(ok => { if (ok) { flow = null; render(); tell('Sent. ' + unitName(m) + ' stays on ' + first(m.from) + "'s truck."); } }), 'tm-big tm-stop'));
+        body.append(button("Send: I'm not taking it", () => run('Sending…', async () => { const next = await client.refuse(m.id, t.note); await removeDraft(slot); return next; }).then(ok => { if (ok && valid()) { flow = null; render(); tell('Sent. ' + unitName(m) + ' stays on ' + first(m.from) + "'s truck."); } }), 'tm-big tm-stop'));
         return;
       }
-      const refuse = () => button("Don't take it", () => { t.refusing = true; render(); }, 'tm-big tm-stop');
+      const refuse = () => button("Don't take it", () => { t.refusing = true; redraw(); }, 'tm-big tm-stop');
       if (t.at === 1) {
         step(1, total, first(m.from) + ' is giving you ' + unitName(m), () => { flow = null; render(); });
         if (m.note) body.append(node('p', first(m.from) + ' wrote: ' + m.note, 'tm-card'));
         const pics = node('div', '', 'tm-thumbs'); body.append(pics);
         for (const p of m.photos.slice(0, 3)) client.photoUrl(p).then(url => { if (!valid()) return; const img = node('img'); img.alt = first(m.from) + "'s photo"; img.src = url; pics.append(img); }).catch(() => {});
-        body.append(node('p', 'Find the unit and look at it before you go on.', 'tm-note'), button('I have it in front of me', () => { t.at = 2; render(); }, 'tm-big tm-go'), refuse());
+        body.append(node('p', 'Find the unit and look at it before you go on.', 'tm-note'), button('I have it in front of me', () => { t.at = 2; redraw(); }, 'tm-big tm-go'), refuse());
       } else if (t.at === 2) {
-        step(2, total, 'Check the unit', () => { t.at = 1; render(); });
+        step(2, total, 'Check the unit', () => { t.at = 1; redraw(); });
         for (const [key, ask, yes, no] of CHECKS) {
           const q = node('fieldset', '', 'tm-check'); q.append(node('legend', ask(m)));
-          const pick = v => () => { t.checks[key] = v; render(); };
+          const pick = v => () => { t.checks[key] = v; redraw(); };
           const a = button(yes, pick('pass'), 'tm-big tm-choice' + (t.checks[key] === 'pass' ? ' tm-on' : '')); a.setAttribute('aria-pressed', String(t.checks[key] === 'pass'));
           const b = button(no, pick('problem'), 'tm-big tm-choice tm-bad' + (t.checks[key] === 'problem' ? ' tm-on' : '')); b.setAttribute('aria-pressed', String(t.checks[key] === 'problem'));
           q.append(a, b); body.append(q);
@@ -191,22 +297,22 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
         if (t.checks.number_matches === 'problem') {
           body.append(node('p', "The number doesn't match, so don't take it.", 'tm-card tm-alert'), refuse());
         } else if (CHECKS.every(([k]) => t.checks[k])) {
-          body.append(button('Next', () => { t.at = 3; render(); }, 'tm-big tm-go'));
+          body.append(button('Next', () => { t.at = 3; redraw(); }, 'tm-big tm-go'));
         }
       } else if (t.at === 3) {
-        step(3, total, 'Take a photo of ' + unitName(m), () => { t.at = 2; render(); });
+        step(3, total, 'Take a photo of ' + unitName(m), () => { t.at = 2; redraw(); });
         body.append(node('p', problems() ? 'Show the problem in the photo.' : 'Show the unit number in the photo.', 'tm-note'));
-        photoStep(t, 'Photo of the unit you are taking', () => { t.at = 4; render(); });
+        photoStep(t, 'Photo of the unit you are taking', () => { t.at = 4; redraw(); });
       } else if (t.at === 4) {
-        step(4, total, problems() ? 'Write what is wrong' : 'Anything to add?', () => { t.at = 3; render(); });
+        step(4, total, problems() ? 'Write what is wrong' : 'Anything to add?', () => { t.at = 3; redraw(); });
         const note = node('textarea'); note.rows = 3; note.maxLength = 500; note.value = t.note;
         note.placeholder = problems() ? 'Required: what is damaged or missing' : 'Optional'; note.setAttribute('aria-label', 'Note');
-        const next = button('Next', () => { t.at = 5; render(); }, 'tm-big tm-go');
+        const next = button('Next', () => { t.at = 5; redraw(); }, 'tm-big tm-go');
         const gate = () => { next.disabled = problems() > 0 && t.note.trim().length < 5; };
-        note.addEventListener('input', () => { t.note = note.value; gate(); });
+        note.addEventListener('input', () => { t.note = note.value; gate(); remember(slot, t); });
         body.append(note, next); gate();
       } else {
-        step(5, total, 'Sign for ' + unitName(m), () => { t.at = 4; render(); });
+        step(5, total, 'Sign for ' + unitName(m), () => { t.at = 4; redraw(); });
         const sign = button('Sign and put it on my truck', () => submitTake(), 'tm-big tm-go');
         const ready = () => { sign.disabled = !(t.signature.confirmed && (t.signature.method === 'typed' ? t.signature.typedName.trim() : hasSignatureInk(t.signature))); };
         body.append(createDailySignoff({state: t.signature, actorName: data.me.name, isBusy: () => busy, onChange: ready,
@@ -218,11 +324,13 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
     async function submitTake() {
       const ok = await run('Saving your signature…', async () => {
         if (t.signature.method === 'drawn' && !t.signature.blob) t.signature.blob = await signatureJpeg(t.signature);
-        return client.take({move: m.id, checks: t.checks, photos: t.photos, signature: t.signature, note: t.note});
+        const next = await client.take({move: m.id, checks: t.checks, photos: t.photos, signature: t.signature, note: t.note});
+        await removeDraft(slot); return next;
       });
-      if (ok) { flow = null; render(); tell(unitName(m) + ' is on your truck.'); }
+      if (ok && valid()) { flow = null; render(); tell(unitName(m) + ' is on your truck.'); }
     }
-    render(); tell('');
+    if (saved) redraw(); else render();
+    tell('');
   }
 
   void load();

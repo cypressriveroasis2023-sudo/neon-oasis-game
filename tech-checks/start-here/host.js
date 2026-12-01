@@ -60,7 +60,7 @@ function panelFor(s) {
         if (!click('[data-wl-service-truck-inventory]')) return;
         whenMounted('[data-techcheck-service-transfers]', () => startJob({kind: 'receipt'}));
       }),
-      job('install', 'Set up a unit at an install', 'Watchful setup check, start to finish', () => watchful('')),
+      job('install', 'Camera tests', 'Start a camera test or resume your job', () => watchful('')),
       job('handOver', 'Give a unit to another tech', 'From my truck to theirs', () => click('[data-cos-my-truck]')),
     );
   }

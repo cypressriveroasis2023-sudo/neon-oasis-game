@@ -2,6 +2,7 @@
 // Phone first: one question per screen, big buttons, and a "Do the next step" button so nobody has to hunt.
 // Service, IT and the owner do the steps; IT or the owner check Watchful's camera count and sign off.
 // The server checks every rule again; nothing here can skip one.
+import {deviceDraft, transferJpeg} from '../transfers/client.js';
 import {cosIcon, withIcon} from '../cos-look/icons.js';
 import {wsClient} from './client.js?v=ws-v2';
 import * as M from './model.js?v=ws-v2';
@@ -32,7 +33,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     status.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     if (kind === 'error') dialog.scrollTop = 0;
   };
-  function close() { if (busy) return; alive = false; dialog.close(); dialog.remove(); }
+  function close() { if (busy && valid()) return; alive = false; dialog.close(); dialog.remove(); }
   dialog.addEventListener('cancel', e => { e.preventDefault(); goBack(); });
   dialog.showModal();
 
@@ -90,15 +91,61 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
   function bar_(pct) { const b = node('div', '', 'ws-progress'); const f = node('div'); f.style.width = Math.max(0, Math.min(100, pct)) + '%'; b.append(f); b.setAttribute('role', 'progressbar'); b.setAttribute('aria-valuenow', String(pct)); return b; }
 
   // ================================================================ home
-  let homeData = null;
+  let homeData = null, localStart = null, localError = '';
+  const localKey = 'watchful-setup:v1:' + client.role + ':' + client.actor;
+  // Serialize reads and writes across closing/reopening the panel on this device.
+  const queueLocal = (task) => {
+    const next = (localQueues.get(localKey) || Promise.resolve()).catch(() => {}).then(task);
+    localQueues.set(localKey, next);
+    const free = () => { if (localQueues.get(localKey) === next) localQueues.delete(localKey); };
+    next.then(free, free);
+    return next;
+  };
+  let localStep = '', equipmentId = '', equipmentDirty = false;
+  const loadLocal = key => queueLocal(() => deviceDraft(key)).catch(() => { localError = 'Saved drafts on this device could not be read.'; return null; });
+  const saveLocal = () => {
+    if (!valid()) return;
+    const value = localStep && (start_.query || start_.unit) ? {step:localStep, form:structuredClone(start_)} : null;
+    if (value) {
+      localStart = value;
+      void queueLocal(() => deviceDraft(localKey, value)).catch(localFailed);
+    }
+    if (equipmentId && draft && equipmentDirty) {
+      const key = localKey + ':' + equipmentId, snapshot = structuredClone(draft);
+      void queueLocal(() => deviceDraft(key, snapshot)).catch(localFailed);
+    }
+  };
+  function localFailed() {
+    localError = 'This device could not save the draft. Keep this screen open and retry.';
+    tell(localError, 'error');
+  }
+  function clearLocal(key) { return queueLocal(() => deviceDraft(key, null, true)).catch(localFailed); }
+  function startStep(key) { localStep = key; saveLocal(); }
+  function startCameraTest() {
+    Object.assign(start_, newStart());
+    if (localStart?.step) { Object.assign(start_, localStart.form); localStep = localStart.step; }
+    else localStep = 'unit';
+    const steps = {unit:findUnitScreen, type:typeScreen, site:siteScreen, kind:kindScreen, ticket:ticketScreen};
+    const path = ['unit','type','site','kind','ticket'];
+    const desired = localStep;
+    go(steps.unit);
+    for (const k of path.slice(1, path.indexOf(desired) + 1)) go(steps[k]);
+  }
   function homeScreen() {
     title('Watchful setup check');
     note('Every camera has to prove it sends an event to Watchful before a unit goes live. This walks you through it one step at a time.');
-    body.append(withIcon(button('Start a Signal Job on a unit', () => go(findUnitScreen), 'ws-big ws-go'), 'add'));
     const list = node('div'); body.append(list);
     const paint = d => {
       list.replaceChildren();
       const me = d.me;
+      const actions = node('section', '', 'ws-card ws-tools');
+      actions.append(withIcon(button(localStart?.step ? 'Resume my job' : 'Start camera test', startCameraTest, 'ws-big ws-go'), 'add'));
+      if (localStart?.step) actions.append(button('Discard setup draft', () => go(discardStartScreen), 'ws-small'));
+      if (!me.canOffice) {
+        actions.append(withIcon(button(localStart?.step ? 'My saved camera jobs' : 'Resume my job', () => { jobsFilter.status = 'open'; go(jobsScreen); }, 'ws-big ws-quietbtn'), 'ticket'));
+      }
+      list.append(actions);
+      if (localError) list.append(node('p', localError, 'ws-bad'));
       const mine = d.open.filter(c => c.status === 'returned');
       for (const c of mine) list.append(checkCard(c, 'Sent back: ' + (c.returnedReason || 'see the steps marked'), 'ws-alert'));
       if (me.canOffice && d.waiting.length) {
@@ -110,13 +157,14 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
       if (!me.canOffice && d.waiting.length) { list.append(node('h2', 'With the office', 'ws-h2')); for (const c of d.waiting) list.append(checkCard(c)); }
       if (me.canOffice) {
         const tools = node('section', '', 'ws-card ws-tools'); tools.append(node('h2', 'Office'));
-        tools.append(withIcon(button('Daily Signal Check', () => go(dailyScreen), 'ws-big ws-go'), 'watchful'),
+        tools.append(withIcon(button('Review and sign off', () => { jobsFilter.status = 'awaiting_office'; go(jobsScreen); }, 'ws-big'), 'ticket'),
+          withIcon(button('Daily Signal Check', () => go(dailyScreen), 'ws-big ws-go'), 'watchful'),
           withIcon(button('Imports: InHand, mHelp, Watchful', () => go(importsScreen), 'ws-big'), 'upload'),
           withIcon(button('All Signal Jobs', () => go(jobsScreen), 'ws-big'), 'ticket'),
           withIcon(button('Missed-alarm packets', () => go(packetsScreen), 'ws-big'), 'flag'),
           withIcon(button('Settings and things to confirm', () => go(settingsScreen), 'ws-big ws-quietbtn'), 'warning'));
         list.append(tools);
-      } else list.append(withIcon(button('My Signal Jobs', () => go(jobsScreen), 'ws-big ws-quietbtn'), 'ticket'));
+      }
       if (me.canOffice && d.quiet) {
         const q = d.quiet, bad = q.quiet + q.neverSent;
         const b = button('Quiet cameras' + (bad ? ' — ' + bad + ' need a look' : '') + (q.unknown ? ' · ' + q.unknown + ' unknown' : ''), () => go(quietScreen), 'ws-big ' + (bad ? 'ws-warnbtn' : ''));
@@ -129,8 +177,30 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
       }
       if (!d.open.length && !d.waiting.length) list.append(node('p', 'No checks open right now.', 'ws-note'));
     };
-    if (homeData) paint(homeData);
-    run('Loading…', async () => { homeData = await client.home(); }).then(ok => { if (ok && screen === homeScreen) paint(homeData); });
+    void run('Loading camera tests…', async () => {
+      let timeout;
+      try {
+        const load = client.jobs().then(async jobs => [jobs, await client.home(), await loadLocal(localKey)]);
+        const [jobs, readyHome, saved] = await Promise.race([load, new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('Camera tests took too long to load.')), 12000);
+        })]);
+        if (!Array.isArray(jobs) || !readyHome?.me || !Array.isArray(readyHome.open) || !Array.isArray(readyHome.waiting)
+          || !Array.isArray(readyHome.recent)) throw new Error('Camera tests returned incomplete data.');
+        homeData = readyHome;
+        localStart = saved;
+        return homeData;
+      } finally { clearTimeout(timeout); }
+    }).then(ok => {
+      if (!valid() || screen !== homeScreen) return;
+      if (ok) {
+        paint(homeData);
+        if (prefill && !localStart?.step) startCameraTest();
+      } else {
+        list.replaceChildren(node('p', 'Camera tests couldn’t load. Check your connection, then try again.', 'ws-note'),
+          button('Try again', () => home(), 'ws-big ws-go'));
+        tell('Camera tests aren’t available right now.', 'error');
+      }
+    });
   }
   function checkCard(c, line = '', cls = '') {
     const box = node('section', '', 'ws-card ' + cls);
@@ -143,9 +213,25 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
   }
 
   // ================================================================ start: unit, type, site, why
-  const start_ = {unit: null, type: '', site: '', kind: 'new', trigger: '', ticket: '', positions: []};
+  const newStart = () => ({query:'', unit: null, type: '', site: '', trigger: '', ticket: '', positions: []});
+  const start_ = newStart();
+  function chooseStartUnit(unit) {
+    if (start_.unit?.key !== unit.key) Object.assign(start_, newStart(), {query:start_.query});
+    start_.unit = unit;
+    start_.type ||= unit.suggestedType || '';
+    go(typeScreen);
+  }
+  function discardStartScreen() {
+    title('Discard the setup draft?');
+    note('This only discards the unfinished setup on this device. It won’t cancel a saved job.');
+    body.append(button('Keep my draft', goBack, 'ws-big ws-go'), button('Discard draft', async () => {
+      const discarded = await run('Discarding…', () => queueLocal(() => deviceDraft(localKey, null, true)));
+      if (!discarded) return;
+      localStep = ''; localStart = null; Object.assign(start_, newStart()); home();
+    }, 'ws-big'));
+  }
   function findUnitScreen() {
-    title('Which unit?', 'Step 1 of 5');
+    startStep('unit'); title('Which unit?', 'Step 1 of 5');
     const input = node('input'); input.type = 'search'; input.placeholder = 'Type the unit number, like 236 or SS003'; input.className = 'ws-input';
     input.setAttribute('aria-label', 'Unit number'); input.autocomplete = 'off';
     body.append(input);
@@ -163,7 +249,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
           for (const u of found) {
             const b = button('', () => {
               if (u.openCheck) { openCheck(u.openCheck); return; }
-              start_.unit = u; start_.type = u.suggestedType || ''; go(typeScreen);
+              chooseStartUnit(u);
             }, 'ws-big ws-pick');
             b.append(node('strong', u.label), node('span', (u.suggestedType || u.family || '') + (u.openCheck ? ' · check open — continue it' : u.signedOff ? ' · checked before' : ''), 'ws-pick-sub'));
             results.append(b);
@@ -171,40 +257,45 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
           const typed = q.toUpperCase();
           // Not finding a unit is normal for a new or recommissioned one (its cameras are not in COS's camera list yet).
           results.append(node('p', found.length ? 'Not the right one?' : '"' + q + '" is not in the camera list yet. That is normal for a new unit. Tap below to set it up; you pick its cameras on the next screens.', 'ws-note'));
-          results.append(button(found.length ? 'Use "' + typed + '" exactly as typed' : 'Set up ' + typed, () => { start_.unit = {key: typed, label: q, cameras: []}; start_.type = ''; go(typeScreen); }, 'ws-big' + (found.length ? '' : ' ws-go')));
+          results.append(button(found.length ? 'Use "' + typed + '" exactly as typed' : 'Set up ' + typed, () => chooseStartUnit({key: typed, label: q, cameras: []}), 'ws-big' + (found.length ? '' : ' ws-go')));
         } catch (e) { if (mine === seq) tell(e.message, 'error'); }
       }, 300);
     };
-    input.addEventListener('input', search);
-    if (prefill) { input.value = prefill; prefill = ''; search(); } else setTimeout(() => input.focus(), 50);
+    input.addEventListener('input', () => { start_.query = input.value; saveLocal(); search(); });
+    input.value = prefill || start_.query;
+    if (prefill) { start_.query = prefill; prefill = ''; saveLocal(); }
+    if (input.value) search();
+    setTimeout(() => { if (input.isConnected) input.focus(); }, 50);
   }
   function typeScreen() {
-    title('What kind of unit is ' + start_.unit.label + '?', 'Step 2 of 5');
+    startStep('type'); title('What kind of unit is ' + start_.unit.label + '?', 'Step 2 of 5');
     if (start_.unit.suggestedType) note('COS has it as a ' + start_.unit.suggestedType + '. Tap it if that is right.');
     const types = homeData?.types || ['Spotter (NVR trailer)', 'Solar Spotter (SS)', 'Helios', 'Ranger', 'Sniper', 'CAM V / RSU', 'Recon II (Reconeyez)', 'Recon (Reconeyez)', 'Wall-E'];
     const ordered = start_.unit.suggestedType ? [start_.unit.suggestedType, ...types.filter(t => t !== start_.unit.suggestedType)] : types;
     for (const t of ordered) body.append(button(t + (t === start_.unit.suggestedType ? '  ✓ COS says' : ''), () => { start_.type = t; go(siteScreen); }, 'ws-big ws-pick' + (t === start_.unit.suggestedType ? ' ws-on' : '')));
   }
   function siteScreen() {
-    title('What site is it at?', 'Step 3 of 5');
+    startStep('site'); title('What site is it at?', 'Step 3 of 5');
     const input = node('input'); input.className = 'ws-input'; input.placeholder = 'Site name, like District West Phase 3'; input.value = start_.site; input.maxLength = 120;
     input.setAttribute('aria-label', 'Site name');
+    input.addEventListener('input', () => { start_.site = input.value; saveLocal(); });
     body.append(input, node('p', 'Use the same name the site has in Watchful. Leave it empty if the unit is still in the shop.', 'ws-note'));
     body.append(button('Next', () => { start_.site = input.value.trim(); go(kindScreen); }, 'ws-big ws-go'));
   }
   // r5 §3: why the unit is being touched decides the steps
   function kindScreen() {
-    title('Why are you touching ' + start_.unit.label + '?', 'Step 4 of 5');
+    startStep('kind'); title('Why are you touching ' + start_.unit.label + '?', 'Step 4 of 5');
     for (const [k, label, sub, steps] of S.TRIGGERS) {
       const b = button('', () => { start_.trigger = k; start_.positions = []; go(ticketScreen); }, 'ws-big ws-pick');
       b.append(node('strong', label), node('span', sub + ' — ' + steps, 'ws-pick-sub')); body.append(b);
     }
   }
   function ticketScreen() {
-    title('The mHelp ticket', 'Step 5 of 5');
+    startStep('ticket'); title('The mHelp ticket', 'Step 5 of 5');
     note(S.triggerLabel(start_.trigger) + ' on ' + start_.unit.label + '. Every Signal Job is filed with its mHelp ticket.');
     const t = node('input'); t.className = 'ws-input'; t.inputMode = 'text'; t.placeholder = 'mHelp ticket number, like 48213'; t.maxLength = 20; t.value = start_.ticket;
     t.setAttribute('aria-label', 'mHelp ticket number'); body.append(t);
+    t.addEventListener('input', () => { start_.ticket = t.value; saveLocal(); });
     let picks = null;
     if (start_.trigger === 'swap' || start_.trigger === 'change') {
       body.append(node('p', start_.trigger === 'swap' ? 'Which cameras were swapped (or are on the swapped NVR / router)?' : 'Which cameras did the change touch?', 'ws-q'));
@@ -215,6 +306,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
         const l = node('label', '', 'ws-checkrow'); const cb = node('input'); cb.type = 'checkbox'; cb.value = String(i); cb.checked = start_.positions.includes(i);
         l.append(cb, node('span', 'Camera ' + i + (cam ? ' — ' + cam.name : ''))); picks.append(l);
       }
+      picks.addEventListener('change', () => { start_.positions = [...picks.querySelectorAll('input:checked')].map(x => +x.value); saveLocal(); });
       body.append(picks);
     }
     body.append(button('Start the job', () => {
@@ -229,6 +321,8 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     const chk = await run('Starting the job…', () => client.signalStart({unit: start_.unit.key, label: start_.unit.label, site: start_.site, type: start_.type,
       trigger: start_.trigger, ticket: start_.ticket, positions: start_.positions}));
     if (!chk) return;
+    localStep = ''; localStart = null; await clearLocal(localKey);
+    if (!valid()) return;
     history.length = 0; homeData = null;
     if (chk.signal?.trigger === 'pickup') { current = chk; show(overviewScreen); return; }
     if (chk.status === 'draft' || !chk.selection.cameras.length) startEquipment(chk); else { current = chk; show(overviewScreen); }
@@ -254,26 +348,36 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     const unit = start_.unit && start_.unit.key === chk.unitKey ? start_.unit : ((await run('Loading…', () => client.findUnits(chk.unitKey))) || []).find(u => u.key === chk.unitKey) || {key: chk.unitKey, label: chk.unitLabel, cameras: []};
     options = await run('Loading the models…', () => client.options(chk.unitType));
     if (!options) return;
-    draft = M.prefill(unit, options, chk.unitType);
+    equipmentId = chk.id;
+    const saved = await loadLocal(localKey + ':' + chk.id);
+    if (!valid()) return;
+    equipmentDirty = Boolean(saved?.cameras?.length);
+    draft = equipmentDirty ? saved : M.prefill(unit, options, chk.unitType);
     // COS already says: cameras but no recorder (a standalone Solar Spotter) -> straight to the cameras
     const camerasOnly = options.hasRecorder && !draft.recorderFromCos && (unit.cameras || []).length > 0;
-    go(!options.hasRecorder || camerasOnly ? camerasScreen : draft.recorder && draft.recorderFromCos ? recorderScreen : recorderPickScreen);
+    go(equipmentDirty ? (!draft.noRecorder && !draft.system && !draft.recorder && draft.recorderNotOnFile ? recorderNotOnFileScreen : camerasScreen) : !options.hasRecorder || camerasOnly ? camerasScreen : draft.recorder && draft.recorderFromCos ? recorderScreen : recorderPickScreen);
+  }
+  function equipChanged() { equipmentDirty = true; saveLocal(); }
+  async function keepSetupPhoto(file, apply, redraw) {
+    const photo = await run('Preparing photo…', () => transferJpeg(file));
+    if (!photo || !valid()) return;
+    apply(photo); equipChanged(); show(redraw);
   }
   const noRecorderButton = () => button('This unit has no recorder (cameras only)', () => { draft.noRecorder = true; draft.recorder = null; draft.recorderNotOnFile = '';
-    draft.cameras = draft.cameras.map(c => c.role === 'camera_on_nvr_channel' ? {...c, role: 'camera_standalone', model: null} : c); go(camerasScreen); }, 'ws-big ws-quietbtn');
+    draft.cameras = draft.cameras.map(c => c.role === 'camera_on_nvr_channel' ? {...c, role: 'camera_standalone', model: null} : c); equipChanged(); go(camerasScreen); }, 'ws-big ws-quietbtn');
   function recorderScreen() {
     title('The recorder (NVR)', current.unitLabel);
     const c = card('ws-cos'); c.append(node('p', 'COS has this recorder on file as'), node('div', draft.recorder.model, 'ws-model'));
     body.append(node('p', 'Look at the label on the recorder. Does it say ' + draft.recorder.model + '?', 'ws-q'));
-    body.append(button('Yes, the label says ' + draft.recorder.model, () => { draft.noRecorder = false; go(camerasScreen); }, 'ws-big ws-go'));
-    body.append(button('No, it says something else', () => { draft.recorder = null; go(recorderPickScreen); }, 'ws-big'));
+    body.append(button('Yes, the label says ' + draft.recorder.model, () => { draft.noRecorder = false; equipChanged(); go(camerasScreen); }, 'ws-big ws-go'));
+    body.append(button('No, it says something else', () => { draft.recorder = null; equipChanged(); go(recorderPickScreen); }, 'ws-big'));
     body.append(noRecorderButton());
   }
   function recorderPickScreen() {
     title('Which recorder model is it?', current.unitLabel);
     note('Read the model off the label on the recorder.');
     for (const m of options.choices.nvr || []) body.append(button(m.model, () => { draft.recorder = m; draft.noRecorder = false; draft.recorderNotOnFile = '';
-      draft.cameras = draft.cameras.map(c => c.role === 'camera_standalone' && !c.fromCos ? {...c, role: 'camera_on_nvr_channel', model: null} : c); go(camerasScreen); }, 'ws-big ws-pick'));
+      draft.cameras = draft.cameras.map(c => c.role === 'camera_standalone' && !c.fromCos ? {...c, role: 'camera_on_nvr_channel', model: null} : c); equipChanged(); go(camerasScreen); }, 'ws-big ws-pick'));
     body.append(button('Not on the list', () => go(recorderNotOnFileScreen), 'ws-big'));
     if (draft.recorderFromCos && !draft.recorder) note('COS has "' + draft.recorderFromCos + '" on file for this unit, which is not on the list. Check the label.');
     body.append(noRecorderButton());
@@ -284,11 +388,12 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     const input = node('input'); input.className = 'ws-input'; input.value = draft.recorderNotOnFile || draft.recorderFromCos || ''; input.maxLength = 60; input.placeholder = 'Model on the label';
     input.setAttribute('aria-label', 'Recorder model on the label');
     body.append(input);
+    input.addEventListener('input', () => { draft.recorderNotOnFile = input.value; equipChanged(); });
     if (draft.recorderLabelFile) body.append(node('p', '✓ Label photo taken', 'ws-good'));
-    body.append(photoButton(draft.recorderLabelFile ? 'Take the label photo again' : 'Take a photo of the label', f => { draft.recorderLabelFile = f; draft.recorderLabelPath = null; draft.recorderNotOnFile = input.value; show(recorderNotOnFileScreen); }));
+    body.append(photoButton(draft.recorderLabelFile ? 'Take the label photo again' : 'Take a photo of the label', f => void keepSetupPhoto(f, photo => { draft.recorderLabelFile = photo; draft.recorderLabelPath = null; draft.recorderNotOnFile = input.value; }, recorderNotOnFileScreen)));
     body.append(button('Next', () => { draft.recorderNotOnFile = input.value.trim(); draft.recorder = null; draft.noRecorder = false;
       if (!draft.recorderNotOnFile) return tell('Type the model first.', 'error');
-      if (!draft.recorderLabelFile) return tell('Take a photo of the label first.', 'error'); go(camerasScreen); }, 'ws-big ws-go'));
+      if (!draft.recorderLabelFile) return tell('Take a photo of the label first.', 'error'); equipChanged(); go(camerasScreen); }, 'ws-big ws-go'));
   }
   const rowChoices = row => {
     const ch = options.choices;
@@ -301,14 +406,14 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     title(draft.system ? 'Cameras on ' + current.unitLabel : draft.noRecorder ? 'The cameras' : 'Cameras plugged into the recorder', current.unitLabel);
     if (draft.system) note(draft.system.brand + ': nothing to set on the device here. Never log in to it. Just list the cameras so each one gets a walk test.');
     else note('One row per camera. Check each model against its label. Tap a row to change it.');
-    if (options.hasRecorder && draft.noRecorder && !draft.system) body.append(button('This unit has a recorder (NVR)', () => { draft.noRecorder = false; go(recorderPickScreen); }, 'ws-small ws-quietbtn'));
+    if (options.hasRecorder && draft.noRecorder && !draft.system) body.append(button('This unit has a recorder (NVR)', () => { draft.noRecorder = false; equipChanged(); go(recorderPickScreen); }, 'ws-small ws-quietbtn'));
     draft.cameras.forEach((c, i) => {
       const box = card(c.model ? '' : 'ws-alert');
       const head = node('div', '', 'ws-row'); head.append(node('h2', M.roleWord(c.role) + ' ' + (i + 1)));
-      if (draft.cameras.length > 1) head.append(button('Remove', () => { draft.cameras.splice(i, 1); show(camerasScreen); }, 'ws-small'));
+      if (draft.cameras.length > 1) head.append(button('Remove', () => { draft.cameras.splice(i, 1); equipChanged(); show(camerasScreen); }, 'ws-small'));
       box.append(head);
       const name = node('input'); name.className = 'ws-input'; name.value = c.name; name.maxLength = 80; name.setAttribute('aria-label', 'Camera ' + (i + 1) + ' name in Watchful');
-      name.addEventListener('input', () => { c.name = name.value; });
+      name.addEventListener('input', () => { c.name = name.value; equipChanged(); });
       box.append(field('Name (as it shows in Watchful)', name));
       const model = c.model ? c.model.model : c.notOnFile ? c.notOnFile + ' (not on the list' + (c.labelFile ? ', label photo taken' : ', label photo needed') + ')' : 'Pick the model';
       box.append(node('p', 'Model: ' + model + (c.fromCos && c.model ? '  ✓ from COS' : ''), c.model ? 'ws-sub' : 'ws-bad'));
@@ -316,7 +421,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     });
     if (!draft.system || draft.cameras.length < 8) body.append(button('+ Add a camera', () => {
       const n = draft.cameras.length + 1, role = draft.system ? draft.system.role : draft.noRecorder ? 'camera_standalone' : 'camera_on_nvr_channel';
-      draft.cameras.push({position: n, role, model: draft.system || null, notOnFile: '', name: current.unitLabel + (draft.noRecorder || draft.system ? ' Cam ' : ' ch') + n}); show(camerasScreen);
+      draft.cameras.push({position: n, role, model: draft.system || null, notOnFile: '', name: current.unitLabel + (draft.noRecorder || draft.system ? ' Cam ' : ' ch') + n}); equipChanged(); show(camerasScreen);
     }, 'ws-big ws-quietbtn'));
     body.append(button('Next: check the list', () => { try { checkDraft(); go(confirmScreen); } catch (e) { tell(e.message, 'error'); } }, 'ws-big ws-go'));
   }
@@ -332,7 +437,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     title('Which model is ' + (c.name || M.roleWord(c.role) + ' ' + (rowEdit + 1)) + '?', current.unitLabel);
     note('Read it off the label on the camera.');
     for (const m of rowChoices(c)) body.append(button(m.model + (m.role === 'camera_ptz' ? '  (PTZ)' : m.role === 'ip_speaker' ? '  (IP speaker)' : ''),
-      () => { c.model = m; c.role = m.role; c.notOnFile = ''; c.labelFile = null; c.labelPath = null; goBack(); }, 'ws-big ws-pick' + (c.model?.id === m.id ? ' ws-on' : '')));
+      () => { c.model = m; c.role = m.role; c.notOnFile = ''; c.labelFile = null; c.labelPath = null; equipChanged(); goBack(); }, 'ws-big ws-pick' + (c.model?.id === m.id ? ' ws-on' : '')));
     body.append(button('Not on the list', () => go(rowNotOnFileScreen), 'ws-big'));
   }
   function rowNotOnFileScreen() {
@@ -346,13 +451,15 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
       const o = node('option', t); o.value = v; o.selected = c.role === v; kind.append(o);
     }
     body.append(field('What kind is it?', kind));
+    input.addEventListener('input', () => { c.notOnFile = input.value; equipChanged(); });
+    kind.addEventListener('change', () => { c.role = kind.value; equipChanged(); });
     if (c.labelFile) body.append(node('p', '✓ Label photo taken', 'ws-good'));
-    body.append(photoButton(c.labelFile ? 'Take the label photo again' : 'Take a photo of the label', f => { c.labelFile = f; c.labelPath = null; c.notOnFile = input.value; c.role = kind.value; show(rowNotOnFileScreen); }));
+    body.append(photoButton(c.labelFile ? 'Take the label photo again' : 'Take a photo of the label', f => void keepSetupPhoto(f, photo => { c.labelFile = photo; c.labelPath = null; c.notOnFile = input.value; c.role = kind.value; }, rowNotOnFileScreen)));
     body.append(button('Save this camera', () => {
       c.notOnFile = input.value.trim(); c.role = kind.value;
       if (!c.notOnFile) return tell('Type the model first.', 'error');
       if (!c.labelFile) return tell('Take a photo of the label first.', 'error');
-      c.model = null; history.pop(); goBack();
+      c.model = null; equipChanged(); history.pop(); goBack();
     }, 'ws-big ws-go'));
   }
   function confirmScreen() {
@@ -367,6 +474,8 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     body.append(button('Yes, build the checklist', async () => {
       const chk = await run('Saving and building the checklist…', () => client.saveSelection(current.id, draft));
       if (!chk) return;
+      equipmentDirty = false; const key = localKey + ':' + equipmentId; equipmentId = ''; await clearLocal(key);
+      if (!valid()) return;
       current = chk; history.length = 0; show(overviewScreen); tell('Checklist ready. Tap "Do the next step" and follow along.', 'ok');
     }, 'ws-big ws-go'));
     body.append(button('Change something', () => goBack(), 'ws-big'));
@@ -1143,16 +1252,17 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
   }
 
   // ---------------------------------------------------------------- go
-  if (start) openCheck(start); else if (prefill) { home(); go(findUnitScreen); } else home();
+  if (start) openCheck(start); else home();
   return close;
 }
 
 // ================================================================ the big button on each home screen
 // The button shows only once the server answers, so this file can be published before the
 // database change is applied: until then nobody sees a button that would only show an error.
+const localQueues = new Map();
 let mounted = null, owner = '', closePanel = null, scheduled = false, counting = false, lastCount = 0, ready = false, lastProbe = 0;
 function placeFor(role) {
-  if (role === 'service') return {el: document.querySelector('#wlSvcHome .wl-service-action-list'), how: 'prepend'};
+  if (role === 'service') return {el: document.querySelector('#wlSvcHome [data-cos-start-here]') ? null : document.querySelector('#wlSvcHome .wl-service-action-list'), how: 'prepend'};
   if (role === 'it') {
     // On a phone IT works in the daily screen (Check out / check in, Fleet map): the button sits under its two view buttons.
     const daily = document.querySelector('#cosITDailyHost nav.cos-it-handoff-actions[aria-label="IT daily views"]');

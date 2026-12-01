@@ -34,7 +34,7 @@ test('a Service tech takes a Spotter from start to the office, IT signs it off',
   const dlg = page.locator('dialog.ws-dialog');
   await expect(dlg.getByRole('heading', {name: 'Watchful setup check'})).toBeVisible();
   await snap(page, 'home');
-  await dlg.getByRole('button', {name: /Start a Signal Job/}).click();
+  await dlg.getByRole('button', {name: /Start camera test/}).click();
   await dlg.getByLabel('Unit number').fill('236');
   await dlg.getByRole('button', {name: /Spotter 236HD/}).click();
   await snap(page, 'type');
@@ -152,7 +152,7 @@ test('a Helios fills its cameras and speaker from COS; a model not on the list a
   await page.goto(server.url + '/?as=josh');
   await page.getByRole('button', {name: /Watchful setup check/}).click();
   const dlg = page.locator('dialog.ws-dialog');
-  await dlg.getByRole('button', {name: /Start a Signal Job/}).click();
+  await dlg.getByRole('button', {name: /Start camera test/}).click();
   await dlg.getByLabel('Unit number').fill('helios 005');
   await dlg.getByRole('button', {name: /Helios 005/}).first().click();
   await dlg.getByRole('button', {name: /Helios.*COS says/}).click();
@@ -167,7 +167,7 @@ test('a Helios fills its cameras and speaker from COS; a model not on the list a
   // a Solar Spotter whose camera model is not on the list
   await page.goto(server.url + '/?as=josh');
   await page.getByRole('button', {name: /Watchful setup check/}).click();
-  await dlg.getByRole('button', {name: /Start a Signal Job/}).click();
+  await dlg.getByRole('button', {name: /Start camera test/}).click();
   await dlg.getByLabel('Unit number').fill('029');
   await dlg.getByRole('button', {name: /SolarSpotter 029/}).click();
   await dlg.getByRole('button', {name: /Solar Spotter \(SS\).*COS says/}).click();
