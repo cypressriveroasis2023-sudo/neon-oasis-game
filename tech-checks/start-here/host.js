@@ -5,7 +5,7 @@ import {transferClient} from '../transfers/client.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
 import {cosIcon} from '../cos-look/icons.js';
-import '../cos-look/service.js?v=cl-v2'; // the COS look and icons on the rest of the home
+import '../cos-look/service.js?v=it-compact-20261201'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 function job(icon, title, sub, fn, cls = '') {

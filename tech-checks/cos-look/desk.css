@@ -51,3 +51,45 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer>small:firs
 html body #appView #view-it button.cos-ticketfree-launch{display:flex!important;align-items:center!important;gap:12px!important;width:100%!important;min-height:72px!important;padding:12px 14px!important;margin:12px 0!important;text-align:left!important;
   background:var(--cl-card)!important;color:var(--cl-ink)!important;border:1px solid var(--cl-lux-faint)!important;border-radius:16px!important;box-shadow:var(--cl-edge)!important;font:700 17px/1.25 system-ui,Arial,sans-serif!important}
 html body #appView #view-it button.cos-ticketfree-launch:is(:hover,:focus-visible){border-color:var(--cl-lux)!important;outline:none!important}
+
+/* Desktop IT only: one compact row for branding, identity and actions, plus a
+   touch-sized return shortcut. Phone, Service, and Owner home are unchanged. */
+@media (min-width:901px) {
+  html body #appView:has(>#view-it:not(.hidden))>.mobileTop {
+    grid-template-columns:minmax(0,1fr) auto!important;
+    padding:4px 14px!important;
+    margin-bottom:6px!important;
+  }
+  html body #appView:has(>#view-it:not(.hidden))>.mobileTop>.hero {
+    min-height:44px!important;
+    gap:10px!important;
+  }
+  html body #appView:has(>#view-it:not(.hidden))>.mobileTop .cos-vision-brand>.cos-company-logo {
+    width:142px!important;
+  }
+  html body #appView:has(>#view-it:not(.hidden))>.mobileTop>.accountbar {
+    flex-wrap:nowrap!important;
+    gap:10px!important;
+  }
+  html body #appView:has(>#view-it:not(.hidden))>.mobileTop>.accountbar>div:first-child {
+    flex:0 1 auto;
+    padding:2px 8px!important;
+  }
+  html body #appView:has(>#view-it:not(.hidden))>.mobileTop>.accountbar>.accountActions {
+    flex-wrap:nowrap!important;
+    margin:0!important;
+  }
+  html body #appView:has(>#view-it:not(.hidden))>.mobileTop>.accountbar .accountActions button {
+    padding:5px 10px!important;
+    min-height:36px!important;
+  }
+  html body #appView #view-it #cosITDailyHost button.cos-ticketfree-launch {
+    min-height:44px!important;
+    margin:0 0 6px!important;
+    padding:5px 10px!important;
+  }
+  html body #appView #view-it #cosITDailyHost button.cos-ticketfree-launch .cl-ico {
+    width:28px;
+    height:28px;
+  }
+}
