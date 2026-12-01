@@ -182,6 +182,18 @@ test('approved IT sees only the two Eyeforce forms, and can look up the unit cam
   assert.equal((await server({who: it}).post({action: 'send', kind: 'sim_cancel_vendera', request_id: randomUUID(), values: {...unit, sim: SIM, reason: 'x'}})).status, 403);
 });
 
+test('all three owner-only camera-card actions still reject IT preview and send', async () => {
+  const s = server({who: it});
+  for (const kind of ['sim_cancel_vendera', 'sim_cancel_simetry', 'monitor_remove']) {
+    for (const action of ['preview', 'send']) {
+      const r = await s.post({action, kind, request_id: randomUUID(),
+        values: {...unit, sim: SIM, eye: 'EYE17351', date: '11/25/2026', reason: 'Test only'}});
+      assert.equal(r.status, 403, kind + ' ' + action);
+    }
+  }
+  assert.equal(s.seen.length, 0);
+});
+
 test('the account form checks its lists and blanks in plain words', async () => {
   const bad = {...form(), foliage: 'maybe', customer_type: 'OTHER', s_sun_start: 'Same as above', audio: 'YES', speakers: ''};
   for (let i = 1; i <= 16; i++) delete bad['cam' + i + '_name'];
