@@ -18,8 +18,7 @@ const reloadMessage = 'Your session changed. Reload COS Operations to verify you
 const transientReasons = new Set(['token-renewed', 'parent-timeout']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Only the server's verified Owner identity can establish same-actor recovery.
-// IT's display-cache identity does not enable Owner-only session recovery.
+// Owner-only fingerprint remains the contract for the quiet TV/Board path.
 export function ownerSessionFingerprint(session: OperationsSession | null, mode: string): string | null {
   if (!session || session.authorized !== true || session.legacyOwner !== true || session.role !== 'Owner' ||
       typeof session.productionOwnerUserId !== 'string' || !uuid.test(session.productionOwnerUserId)) return null;
@@ -28,6 +27,23 @@ export function ownerSessionFingerprint(session: OperationsSession | null, mode:
   const keys = Object.keys(features).sort();
   if (!keys.length || keys.some(key => typeof features[key] !== 'boolean')) return null;
   return JSON.stringify([session.productionOwnerUserId, session.legacyOwner, session.role, mode,
+    keys.map(key => [key, features[key]])]);
+}
+
+// IT Fleet can recover only from a fresh server-verified session for the
+// same native technician, role, mode and exact permission map. A host role
+// hint, display name or refreshed token on its own is not enough.
+function sessionFingerprint(session: OperationsSession | null, mode: string): string | null {
+  const owner = ownerSessionFingerprint(session, mode);
+  if (owner) return owner;
+  if (mode !== 'fleet' || !session || session.authorized !== true || session.legacyOwner !== false ||
+      session.role !== 'IT' || typeof session.productionTechnicianUserId !== 'string' ||
+      !uuid.test(session.productionTechnicianUserId) || session.productionOwnerUserId != null) return null;
+  const features = session.features;
+  if (!features || typeof features !== 'object' || Array.isArray(features) || features.fleetAccess !== true) return null;
+  const keys = Object.keys(features).sort();
+  if (keys.some(key => typeof features[key] !== 'boolean')) return null;
+  return JSON.stringify([session.productionTechnicianUserId, session.legacyOwner, session.role, mode,
     keys.map(key => [key, features[key]])]);
 }
 
@@ -81,7 +97,7 @@ export function createOperationsSessionRecovery({read, mode, changed, defer = ca
       if (!active || requestEpoch !== epoch) return;
       if (requestMode !== mode()) { blocked(); return; }
       if (!data || typeof data.authorized !== 'boolean') throw new Error('Operations authorization could not be verified.');
-      const fingerprint = ownerSessionFingerprint(data, requestMode);
+      const fingerprint = sessionFingerprint(data, requestMode);
       if (recovering && (!baseline || fingerprint !== baseline)) { blocked(); return; }
       renewalRestarted = false;
       baseline = fingerprint;
@@ -117,7 +133,7 @@ export function createOperationsSessionRecovery({read, mode, changed, defer = ca
       epoch++;
       const verifying = phase === 'verifying';
       // A delayed parent refresh can replace the token during recovery itself.
-      // Discard that read and verify the replacement against the original Owner.
+      // Discard that read and verify the replacement against the original verified actor.
       // Bound this to one restart; never accept an old response or replay writes.
       const retryTimeout = verifying && reason === 'parent-timeout' && Boolean(baseline) &&
         verifiedMode === mode() && !state.reloadRequired;
@@ -138,7 +154,7 @@ export function createOperationsSessionRecovery({read, mode, changed, defer = ca
     /** Re-read the signed-in session without clearing the TV or accepting a new actor. */
     quietRefresh() {
       if (!active || state.reloadRequired) return;
-      if (!baseline || verifiedMode !== mode()) { blocked(); return; }
+      if (!baseline || ownerSessionFingerprint(state.session, mode()) !== baseline || verifiedMode !== mode()) { blocked(); return; }
       if (phase === 'verifying' || phase === 'queued') return;
       epoch++;
       phase = 'queued';

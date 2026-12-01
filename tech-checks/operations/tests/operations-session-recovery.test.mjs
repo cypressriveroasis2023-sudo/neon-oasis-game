@@ -6,8 +6,8 @@ import {createOperationsSessionRecovery,ownerSessionFingerprint,guardSessionCall
 const owner={authorized:true,legacyOwner:true,role:'Owner',name:'Synthetic Owner',productionOwnerUserId:'11111111-1111-4111-8111-111111111111',features:{fleetAccess:true,vrmRead:true,fleetPlacementEdit:true}};
 const flush=()=>setImmediate();
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
-async function fixture(session=owner){
- const requests=[],queue=[],states=[];let mode='';
+async function fixture(session=owner, initialMode=''){
+ const requests=[],queue=[],states=[];let mode=initialMode;
  const controller=createOperationsSessionRecovery({read:()=>{const request=deferred();requests.push(request);return request.promise;},mode:()=>mode,changed:state=>states.push(state),defer:fn=>queue.push(fn)});
  const initial=controller.check();requests[0].resolve(structuredClone(session));await initial;
  return {controller,requests,queue,states,get state(){return states.at(-1);},set mode(value){mode=value;},run(){queue.splice(0).forEach(fn=>fn());}};
@@ -31,6 +31,32 @@ for(const [label,change] of [
 for(const session of [{...owner,legacyOwner:false,role:'IT',productionOwnerUserId:null},{...owner,productionOwnerUserId:undefined},{...owner,features:{}}])test('a session without a complete verified Owner identity never automatically revalidates',async()=>{
  const f=await fixture(session);f.controller.invalidate('token-renewed');f.run();assert.equal(f.requests.length,1);assert.equal(f.state.session,null);assert.equal(f.state.reloadRequired,true);
 });
+const fleetIt={...owner,legacyOwner:false,role:'IT',productionOwnerUserId:null,productionTechnicianUserId:'33333333-3333-4333-8333-333333333333'};
+for(const reason of ['token-renewed','parent-timeout'])test('verified Fleet IT reconnects after '+reason+' only with a fresh exact match',async()=>{
+ const f=await fixture(fleetIt,'fleet'); const generation=f.state.generation;
+ f.controller.invalidate(reason);assert.equal(f.state.session,null);assert.equal(f.controller.isCurrent(generation),false);
+ f.run();assert.equal(f.requests.length,2);assert.equal(f.state.session,null);
+ f.requests[1].resolve({...fleetIt,name:'Updated display text'});await flush();
+ assert.equal(f.state.session.role,'IT');assert.equal(f.state.reloadRequired,false);assert.equal(f.controller.isCurrent(generation),false);
+});
+for(const [label,change] of [
+ ['another technician',{productionTechnicianUserId:'44444444-4444-4444-8444-444444444444'}],
+ ['missing technician identity',{productionTechnicianUserId:null}],
+ ['owner identity',{productionOwnerUserId:owner.productionOwnerUserId}],
+ ['changed permissions',{features:{...fleetIt.features,fleetPlacementEdit:false}}],
+ ['revoked access',{authorized:false}],
+])test('verified Fleet IT cannot reconnect with '+label,async()=>{
+ const f=await fixture(fleetIt,'fleet'); f.controller.invalidate('token-renewed');f.run();
+ f.requests[1].resolve({...fleetIt,...change});await flush();assert.equal(f.state.session,null);assert.equal(f.state.reloadRequired,true);
+});
+test('IT reconnect is not available in another mode, on a permission denial, or through the Owner quiet path',async()=>{
+ for(const [mode,action] of [['production-assignments','token-renewed'],['fleet','authentication-denied'],['fleet','quiet']]){
+  const f=await fixture(fleetIt,mode);
+  if(action==='quiet') f.controller.quietRefresh(); else f.controller.invalidate(action);
+  f.run();assert.equal(f.requests.length,1);assert.equal(f.state.session,null);assert.equal(f.state.reloadRequired,true);
+ }
+});
+
 test('a TV data denial re-reads the same signed-in session and does not require reload',async()=>{
  const f=await fixture(),generation=f.state.generation;
  f.controller.quietRefresh();assert.equal(f.state.session.productionOwnerUserId,owner.productionOwnerUserId);assert.equal(f.state.reloadRequired,false);assert.equal(f.state.checking,true);
