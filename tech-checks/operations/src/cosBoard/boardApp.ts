@@ -975,7 +975,17 @@ function vendorBox(v, mm){
   if(!VEN.kind){
     box.append(h("p",{class:"note",text: owner ? "Pick what you need. COS fills in what it knows, shows you the exact email, and sends it from your Gmail with IT@ in copy."
       : "Fill in Eyeforce's form here. COS emails it to Eyeforce TechOps from James's Gmail, with IT@ in copy and the filled form attached."}));
-    for(const [label,kinds] of groups) box.append(h("p",{class:"vlabel",text:label}),h("div",{class:"vbtns"},...kinds.filter(k=>VEN.tpls[k]).map(k=>h("button",{class:"vbtn",type:"button",onclick:()=>start(k)},VEN.tpls[k].button))));
+    const approvalLabels={sim_cancel_vendera:"Cancel SIM: Vendera",sim_cancel_simetry:"Cancel SIM: Simetry",monitor_remove:"Remove account"};
+    if(Object.keys(approvalLabels).some(k=>!VEN.tpls[k])){
+      box.append(h("p",{class:"note",id:"venOwnerOnly",text:"Only the owner can send SIM cancellation or monitoring account removal requests."}));
+    }
+    for(const [label,kinds] of groups){
+      const buttons=kinds.flatMap(k=>VEN.tpls[k]
+        ? [h("button",{class:"vbtn",type:"button",onclick:()=>start(k)},VEN.tpls[k].button)]
+        : approvalLabels[k] ? [h("button",{class:"vbtn",type:"button",disabled:true,"aria-describedby":"venOwnerOnly"},
+            approvalLabels[k])] : []);
+      if(buttons.length) box.append(h("p",{class:"vlabel",text:label}),h("div",{class:"vbtns"},...buttons));
+    }
     const acct=vendorAccountRow(v); if(acct) box.append(acct);
   } else {
     const t=VEN.tpls[VEN.kind];

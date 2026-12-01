@@ -124,6 +124,24 @@ async function formServer(page) {
   });
   return seen;
 }
+test('approved IT sees the same vendor actions, without permission to send cancellations', async ({page}) => {
+  const host = await board(page);
+  const seen = await formServer(page);
+  await openUnit(host, 'Spotter 002');
+  await expect.poll(() => venText(host)).toContain('Only the owner can send SIM cancellation');
+  const actions = await inBoard(host, root => [...root.querySelectorAll('#venBox .vbtn')].map(b => [b.textContent.trim(), b.disabled, b.getAttribute('aria-describedby')]));
+  expect(actions).toEqual([
+    ['Cancel SIM: Vendera', true, 'venOwnerOnly'],
+    ['Cancel SIM: Simetry', true, 'venOwnerOnly'],
+    ['Add account', false, null],
+    ['Remove account', true, 'venOwnerOnly'],
+    ['Swap unit at account', false, null],
+  ]);
+  await inBoard(host, root => [...root.querySelectorAll('#venBox .vbtn:disabled')].forEach(b => b.click()));
+  expect(await venText(host)).not.toContain('Preview email');
+  expect(seen.filter(r => ['preview', 'send'].includes(r.action))).toEqual([]);
+});
+
 const pick = (host, label, value) => inBoard(host, (root, [wanted, text]) => { const f = root.querySelector('#venBox [aria-label="' + wanted + '"]'); f.value = text; f.dispatchEvent(new Event('change', {bubbles: true})); return f.value; }, [label, value]);
 
 test('IT fills the Eyeforce account form on the card: cameras from COS, plain problems, the email and the attached form', async ({page}, info) => {
@@ -133,7 +151,7 @@ test('IT fills the Eyeforce account form on the card: cameras from COS, plain pr
   await openUnit(host, 'Spotter 002');
   await expect.poll(() => venText(host)).toContain("Fill in Eyeforce's form here");
   const start = await venText(host);
-  expect(start).not.toContain('Cancel SIM');
+  expect(start).toContain('Only the owner can send SIM cancellation or monitoring account removal requests.');
   expect(start).not.toContain('deactivation sheet');
   await tap(host, 'Add account');
   await expect.poll(() => venText(host)).toContain('2 cameras filled in from COS');
