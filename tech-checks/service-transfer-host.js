@@ -1,5 +1,5 @@
 // The existing morning form remains usable across an absent or staged backend.
-import {mountTransferDesk} from './transfers/desk.js';
+import {mountTransferDesk} from './transfers/desk.js?v=ticket-free-handoff-20261201';
 import {transferReadiness,transferReadinessMessage} from './transfers/readiness.js';
 let mounted=null,dispose=null,identity='',cardFor=null,queued=false,generation=0;
 const scope=()=>{

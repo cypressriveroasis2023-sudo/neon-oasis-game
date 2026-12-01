@@ -1,4 +1,4 @@
-import {mountTransferDesk} from './transfers/desk.js';
+import {mountTransferDesk} from './transfers/desk.js?v=ticket-free-handoff-20261201';
 import {isPhoneSurface} from './transfers/model.js';
 import {transferReadiness,transferReadinessMessage} from './transfers/readiness.js';
 import {IT_DAILY_ONLY} from './it-feature-availability.js';
@@ -117,12 +117,13 @@ function reconfirmAccess(value,generation){
     }finally{if(accessRecheck===check)accessRecheck=null;}
   },0);
 }
-// A computer shows the board; it shows the handoff desk only when asked (Tech Check tab in the board).
+// Keep the desktop Fleet landing, with a direct path to the ticket-free handoff desk.
 let deskHandoff=false;
 const handoffView=value=>value.phone?!phoneBoard:deskHandoff;
-function phoneNavigation(value,generation){
+function dailyNavigation(value,generation,{assignmentShortcut=false}={}){
   const nav=document.createElement('nav');nav.className='cos-it-handoff-actions';nav.setAttribute('aria-label','IT daily views');
-  for(const [label,board] of [['Check out / check in',false],['Fleet map & troubleshooting',true]]){
+  const views=assignmentShortcut?[['Assign equipment to Service',false]]:[['Check out / check in',false],['Fleet map & troubleshooting',true]];
+  for(const [label,board] of views){
     const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.cosItView=board?'fleet':'handoffs';button.setAttribute('aria-pressed',String(!handoffView(value)===board));
     button.onclick=()=>{
       if(generation!==revision||key(scope())!==key(value)||board===!handoffView(value))return;
@@ -152,7 +153,7 @@ async function open(value, generation, handoffFailure = null) {
   if(handoffSelected){
     const readiness=handoffFailure?{ready:false,reason:handoffFailure}:await transferReadiness(context(),'it');
     if(generation!==revision || key(scope())!==key(value) || !root)return;
-    if(readiness.ready){const host=document.createElement('section');root.replaceChildren(host,phoneNavigation(value,generation));disposeTransfer=mountTransferDesk(host,context(),{role:'it',onUnavailable:reason=>{if(generation!==revision||key(scope())!==key(value))return;status('Checking equipment handoff availability…');void open(value,generation,reason);}});return;}
+    if(readiness.ready){const host=document.createElement('section');root.replaceChildren(host,dailyNavigation(value,generation));disposeTransfer=mountTransferDesk(host,context(),{role:'it',onUnavailable:reason=>{if(generation!==revision||key(scope())!==key(value))return;status('Checking equipment handoff availability…');void open(value,generation,reason);}});return;}
     handoffFallback=document.createElement('section');handoffFallback.className='cos-it-daily-status';
     handoffFallback.setAttribute('aria-label','Equipment handoff availability');
     const note=document.createElement('p');note.setAttribute('role','status');
@@ -168,7 +169,7 @@ async function open(value, generation, handoffFailure = null) {
   }
   if(handoffSelected) {
     // A failed rollout must not display a substitute workflow on the phone.
-    root.replaceChildren(handoffFallback,phoneNavigation(value,generation));
+    root.replaceChildren(handoffFallback,dailyNavigation(value,generation));
     return;
   }
   frame = document.createElement('iframe'); frame.id='cosITDailyFrame'; frame.title='Fleet Dashboard and Camera Health';
@@ -202,7 +203,8 @@ async function open(value, generation, handoffFailure = null) {
     setFieldMapDisplay(currentFrame,false);scheduleFrameFit();
   });
   board.append(frame,pending);
-  root.replaceChildren(board,...(value.phone?[phoneNavigation(value,generation)]:[]));
+  if(value.phone)root.replaceChildren(board,dailyNavigation(value,generation));
+  else root.replaceChildren(dailyNavigation(value,generation,{assignmentShortcut:true}),board);
   boardLoadTimer=setTimeout(()=>{if(!current())return;note.textContent='The board is taking longer than usual to open. You can keep waiting or retry.';retry.hidden=false;},20000);
   scheduleFrameFit();
 }

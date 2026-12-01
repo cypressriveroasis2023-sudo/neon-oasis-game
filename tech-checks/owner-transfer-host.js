@@ -1,5 +1,5 @@
 // Add the existing equipment desk to the Owner route without altering legacy checks.
-import {mountTransferDesk} from './transfers/desk.js';
+import {mountTransferDesk} from './transfers/desk.js?v=ticket-free-handoff-20261201';
 let mounted=null,dispose=null,identity='',pageFor=null,queued=false;
 const scope=()=>{
  const c=window.TechCheckContext,id=c?.getSession()?.user?.id,p=c?.getProfile?.();
