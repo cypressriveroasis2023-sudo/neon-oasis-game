@@ -34,7 +34,7 @@ test('S3 → S5 → S6: a tech runs an Install Signal Job, the office checks eve
   await page.goto(server.url + '/?as=josh');
   await page.getByRole('button', {name: /Watchful setup check/}).click();
   const dlg = page.locator('dialog.ws-dialog');
-  await dlg.getByRole('button', {name: /Start a Signal Job/}).click();
+  await dlg.getByRole('button', {name: /Start camera test/}).click();
   await dlg.getByLabel('Unit number').fill('236');
   await dlg.getByRole('button', {name: /Spotter 236HD/}).click();
   await dlg.getByRole('button', {name: /Spotter \(NVR trailer\).*COS says/}).click();
