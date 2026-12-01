@@ -164,7 +164,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   const data = useMemo(() => {
     if (!feed) return null;
     const clock = cameraFeedClock(feed, now);
-    const census = cameraFeedCensus(feed, recorderLinksFromHealth(recorderRows), clock, fieldMap) || [];
+    const census = cameraFeedCensus(feed, recorderLinksFromHealth(recorderRows), clock, fieldMap, routers) || [];
     return boardData({feed, census, now: clock, routers, upload, addresses, power, health: recorderRows});
   }, [feed, recorderRows, now, fieldMap, routers, upload, addresses, power]);
   // A full reading: the units go to Fleet, and it says whether this person may make hand fixes.

@@ -40,11 +40,11 @@ test('Camera status lists Avigilon, Reconeyez and Star4Live units with their sou
  await expect(app.locator('.cos-camera-status-read')).toContainText('12:55:00 PM CT');
  await expect(app.getByText('All Avigilon on board: 3')).toBeVisible();
  await expect(app.locator('.cos-camera-status-row')).toHaveCount(9);
- await expect(row(app,'SNIPER 004').locator('.cos-camera-status-detail')).toContainText('AvigilonDown');
- await expect(row(app,'SNIPER 004')).toContainText('The unit did not answer.');
- await expect(row(app,'SNIPER 007').locator('.cos-camera-status-detail')).toContainText('AvigilonNot verified');
- await expect(row(app,'CAMV 002').locator('.cos-camera-status-detail')).toContainText('AvigilonUp');
- await expect(row(app,'CAMV 002')).toContainText('The unit answers. Each camera is not checked.');
+ await expect(row(app,'SNIPER 004').locator('.cos-camera-status-detail')).toContainText('AvigilonUnknown');
+ await expect(row(app,'SNIPER 004')).toContainText("Last address check didn't answer (shown as Unknown).");
+ await expect(row(app,'SNIPER 007').locator('.cos-camera-status-detail')).toContainText('AvigilonUnknown');
+ await expect(row(app,'CAMV 002').locator('.cos-camera-status-detail')).toContainText('AvigilonUnknown');
+ await expect(row(app,'CAMV 002')).toContainText('the router is not confirmed online');
  await expect(row(app,'RII010 - Arcosa').locator('.cos-camera-status-detail')).toContainText('Recon IINot verified · 2 of 3 up');
  await expect(row(app,'SPOTTER 306').locator('.cos-camera-status-detail')).toContainText('AlibiAll cameras up · 2 of 2 up');
  await expect(row(app,'HELIOS 001').locator('.cos-camera-status-victron')).toContainText('Victron · Charge 80 %');
@@ -115,10 +115,9 @@ test('clicking a count tile shows exactly the units it counts, and the list says
  const rows=app.locator('.cos-camera-status-row');
  await expect(rows).toHaveCount(9);
  await app.getByRole('button',{name:/^DOWN/}).click();
- // Both units reading all-cameras-down, and only those.
- await expect(rows).toHaveCount(2);
+ // A failed Avigilon address check is Unknown, so only the Star4Live outage is Down.
+ await expect(rows).toHaveCount(1);
  await expect(rows.first()).toContainText('SPOTTER 102');
- await expect(rows.nth(1)).toContainText('SNIPER 004');
  await expect(app.locator('.cos-camera-status-note')).toContainText('Showing only all cameras down');
  await app.getByRole('button',{name:/^SOME CAMERAS DOWN/}).click();
  // Two cameras up and one never checked is not a partial outage.
@@ -251,10 +250,9 @@ test('make-filtered status totals match the rows and map selection reveals anoth
  const rows=app.locator('.cos-camera-status-row');
  await app.getByRole('button',{name:/^AVIGILON/}).click();
  await expect(rows).toHaveCount(3);
- await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('1');
+ await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('0');
  await app.getByRole('button',{name:/^DOWN/}).click();
- await expect(rows).toHaveCount(1);
- await expect(rows.first()).toContainText('SNIPER 004');
+ await expect(rows).toHaveCount(0);
  await expect(app.locator('.cos-camera-status-note')).toContainText('Showing Avigilon only.');
  await app.locator('.cos-camera-status-map [data-unit-id="SPOTTER 101"]').click();
  await expect(rows).toHaveCount(1);
@@ -262,5 +260,5 @@ test('make-filtered status totals match the rows and map selection reveals anoth
  await expect(app.getByRole('button',{name:/^ALL MAKES/})).toHaveAttribute('aria-pressed','true');
  await app.getByRole('button',{name:/^ALL MAKES/}).click();
  await expect(rows).toHaveCount(9);
- await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('2');
+ await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('1');
 });

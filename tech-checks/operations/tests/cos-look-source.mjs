@@ -19,6 +19,13 @@ export function beforeCosLookSource(name,source){
    source=source.replace(from,to);
   }
  }
+ if(name==='FleetDashboard.tsx'){
+  // The shared camera headline now receives the same router list as the board.
+  const from='fleetCountsFromCameraFeed(cameraUnits,recorderLinksFromHealth(cameras.data?.rows),snapshotNow,map||undefined,phoneTodos,routers?.items)';
+  const to='fleetCountsFromCameraFeed(cameraUnits,recorderLinksFromHealth(cameras.data?.rows),snapshotNow,map||undefined,phoneTodos)';
+  assert.equal(source.split(from).length-1,1,'exact Avigilon router count');
+  source=source.replace(from,to);
+ }
  assert.equal(blob(source),file.candidateBlob,name+': exact COS-look candidate');
  for(const edit of [...file.replacements].reverse()){
   assert.ok(edit.from&&edit.to&&edit.from!==edit.to,name+': explicit reviewed reversal');

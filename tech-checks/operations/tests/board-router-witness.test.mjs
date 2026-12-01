@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cameraFeedCensus} from '../src/sharedFleetCounts.ts';
-import {boardData, routerWitness, ROUTER_WITNESS_SOURCE, ROUTER_WITNESS_FRESH_MS, ROUTER_WITNESS_MAX_GAP_MS} from '../src/cosBoard/boardData.ts';
+import {boardData} from '../src/cosBoard/boardData.ts';
 import {projectIpCheckUnits} from '../shared/otherUnitStatus.ts';
 
 const now = Date.parse('2026-11-26T21:10:00Z');
@@ -18,10 +18,10 @@ const said = (status, minutesAgo, more = {}) => ({overall_status: status, checke
 const router = (unitKey, reportedStatus, minutesAgo, more = {}) => ({
   id: 'r-' + unitKey + (more.n || ''), unitKey, name: unitKey, model: 'IR615', publicIp: null, unitIp: null, port: null, protocol: null,
   probeStatus: 'unknown', checkedAt: null, lastRecoveredAt: null,
-  reportedStatus, reportedAt: minutesAgo === null ? null : at(minutesAgo), reportedSource: ROUTER_WITNESS_SOURCE,
+  reportedStatus, reportedAt: minutesAgo === null ? null : at(minutesAgo), reportedSource: 'InHand live pull',
   savedLatencyMs: null, match: 'exact_name', candidateUnit: null, gps: null, ...more,
 });
-const board = (feed, routers) => boardData({feed, census: cameraFeedCensus(feed, [], now), now, routers}).units;
+const board = (feed, routers) => boardData({feed, census: cameraFeedCensus(feed, [], now, undefined, routers), now, routers}).units;
 
 test('the feed carries what the check last found, whatever its age, and it is never a status', () => {
   const quiet = sniper('SNIPER 301', said('online', 200));
@@ -98,13 +98,11 @@ test('only a single, current InHand report newer than the check counts', () => {
   no([router('SNIPER 3010', 'online', 8)]);                       // another unit's router
   // COS's own probe of the router is not a witness: it rides the same checker.
   no([router('SNIPER 301', 'Unknown', 8, {probeStatus: 'online', checkedAt: at(3)})]);
-  assert.equal(ROUTER_WITNESS_FRESH_MS, 45 * 60 * 1000);
 });
 
 test('a check quiet for more than six hours is Not verified whatever the router says', () => {
   const [u] = board([sniper('SNIPER 301', said('online', 365))], [router('SNIPER 301', 'online', 8)]);
   assert.equal(u.vd, 'unknown'); assert.equal(u.w, undefined);
-  assert.equal(ROUTER_WITNESS_MAX_GAP_MS, 6 * 60 * 60 * 1000);
 });
 
 test('no saved check, no IP, a shop unit or another kind of unit is never spoken for', () => {
@@ -118,9 +116,10 @@ test('no saved check, no IP, a shop unit or another kind of unit is never spoken
     const [u] = board(feed, [router(feed[0].unit, 'online', 8)]);
     assert.notEqual(u.vd, 'up'); assert.equal(u.w, undefined);
   }
-  assert.equal(routerWitness(quietStar, [router('SPOTTER 400', 'online', 8)], now), null);
 });
 
+// Every check in this fixture is 195 minutes old, past the 20-minute window, so a
+// router reading cannot make any of them Up. That is why all 30 stay Unknown.
 test('a quiet address check stays Unknown even when the router agrees with it', () => {
   const feed = [], routers = [];
   for (let n = 1; n <= 29; n++) {

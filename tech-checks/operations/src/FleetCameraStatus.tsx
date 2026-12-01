@@ -30,7 +30,8 @@ import {readPowerAlarmSettings} from './cosPowerAlarms';
 import {batteryAlarmPower, fleetProblems, victronInstallationsByUnit} from './technicianTodos';
 import TechnicianTodoList from './TechnicianTodoList';
 import CameraStatusBoardView from './CameraStatusBoardView';
-import {cameraStatusCounts, routerOfflineFact, IN_SHOP_LABEL, type FleetCountSnapshot} from './sharedFleetCounts';
+import {avigilonAddressFinding, avigilonRouterFor, avigilonRouterVerdict, cameraStatusCounts, presentAvigilonUnit, routerOfflineFact, IN_SHOP_LABEL, type FleetCountSnapshot} from './sharedFleetCounts';
+import type {RouterRow} from '../../supabase/functions/cos-operations-pages/routers';
 import {SHOP_CAMERA_RULE, SHOP_CAMERA_ONLINE_LABEL, applyShopCameraView, cameraStatusBoard, decideShopCameras, inShopLabel, liveFeedShopRows, type ShopCameraRule} from '../shared/shopCameraStatus';
 import {presentedCameraHealth, type CameraHealthChip} from './cameraEvidence';
 
@@ -51,10 +52,21 @@ const STATE_LABEL:Record<UnitCameraStatus['state'],string>={GREEN:'All cameras u
 // Where each reading comes from. Avigilon units (Snipers, CAMVs) are a reachability
 // check on the unit, so they are Up or Down as a whole, never camera by camera.
 const SOURCE_NAME_LABEL='The provider';
-const AVIGILON_STATE:Record<UnitCameraStatus['state'],string>={GREEN:'Up',YELLOW:'Down',RED:'Down',UNKNOWN:'Not verified'};
+const AVIGILON_STATE:Record<UnitCameraStatus['state'],string>={GREEN:'Up',YELLOW:'Unknown',RED:'Unknown',UNKNOWN:'Unknown'};
 /** Online or Down only while the observation itself is inside the 20-minute window. */
 function healthChip(status:'online'|'offline'|'unknown', observedAt:string|null|undefined, now:number):CameraHealthChip{
  return presentedCameraHealth({status, observedAt}, now);
+}
+function avigilonLine(unit:UnitCameraStatus, routers:readonly RouterRow[]|null|undefined, now:number):string{
+ if(!unit.publicIp)return 'No IP on file for this unit.';
+ const finding=avigilonAddressFinding(unit, now);
+ const router=avigilonRouterVerdict(avigilonRouterFor(unit.unit, routers), now);
+ if(finding==='up'&&router==='online')return 'The unit answers. Each camera is not checked.';
+ if(finding==='miss')return "Last address check didn't answer (shown as Unknown).";
+ if(finding==='up')return router==='offline'
+  ? 'The address answered, but the router is not online, so this stays Unknown.'
+  : 'The address answered, but the router is not confirmed online, so this stays Unknown.';
+ return 'No recent check on this unit.';
 }
 function unitHealthStatus(unit:UnitCameraStatus):'online'|'offline'|'unknown'{
  return unit.state==='GREEN'?'online':unit.state==='RED'||unit.state==='YELLOW'?'offline':'unknown';
@@ -159,7 +171,7 @@ export default function FleetCameraStatus({now=Date.now(),savedAddresses,address
  const routerIndex=useMemo(()=>routerEvidenceByUnit(routers,now),[routers,now]);
  const mhelpIndex=useMemo(()=>mhelpEvidenceByUnit(fieldMap),[fieldMap]);
  const victron=useMemo(()=>report?victronByUnit(report.units,vrm,now):new Map<string,SafeVrmPower>(),[report,vrm,now]);
- const mirrorUnits=useMemo(()=>report?report.units.map(presentedUnit):[],[report]);
+ const mirrorUnits=useMemo(()=>report?report.units.map(unit=>presentedUnit(presentAvigilonUnit(unit, routers?.items, now))):[],[report, routers, now]);
  const liveFeed=useMemo(()=>liveFeedShopRows(mirrorUnits,fieldMap),[mirrorUnits,fieldMap]);
  const shopInputs=liveFeed.inputs;
  const shopReport=useMemo(()=>decideShopCameras(shopInputs,shopRule),[shopInputs,shopRule]);
@@ -304,7 +316,7 @@ export default function FleetCameraStatus({now=Date.now(),savedAddresses,address
   {error&&<p className='cos-camera-status-error' role='alert'>{error}{report?' The readings below are from the time above.':''}</p>}
   {uncertain&&<p role='alert'>The save could not be confirmed. Refresh and review the saved address before making another edit.</p>}
   {saved&&<p className='cos-camera-status-saved' role='status'>{saved}</p>}
-  {report&&(group==='field'||group==='attention')&&<UnitStatusMap savedAddresses={savedAddresses} units={group==='attention'?units.filter(unit=>unit.placement==='FIELD'&&unit.state!=='GREEN'):units}
+  {report&&(group==='field'||group==='attention')&&<UnitStatusMap savedAddresses={savedAddresses} units={group==='attention'?units.filter(unit=>unit.placement==='FIELD'&&unit.state!=='GREEN'&&!(sourceOf(unit)==='ip_check'&&unit.state==='UNKNOWN')):units}
    onSelect={unit=>{setStateFilter('all');setFamily('all');setQuery(unit);}}/>}
   <div className='cos-camera-status-search'>
    <label className='sr-only' htmlFor='cos-camera-status-search'>Find a unit or site</label>
@@ -327,7 +339,7 @@ export default function FleetCameraStatus({now=Date.now(),savedAddresses,address
      </div>
      <div className='cos-camera-status-detail'>
       <span><b className={'cos-camera-status-source cos-camera-family-'+familyOf(unit)}>{FAMILY_LABEL[familyOf(unit)]}</b>{staleHealth?<b className='cos-camera-health-chip' style={{color:chip.color}}>Unknown</b>:inShop?SHOP_CAMERA_ONLINE_LABEL:sourceOf(unit)==='ip_check'?AVIGILON_STATE[unit.state]:STATE_LABEL[unit.state]+' · '+unit.online+' of '+unit.cameras+' up'}</span>
-      {!inShop&&!staleHealth&&(sourceOf(unit)==='ip_check'?<small>{unit.state==='GREEN'?'The unit answers. Each camera is not checked.':unit.publicIp?unit.state==='UNKNOWN'?'No recent check on this unit.':'The unit did not answer.':'No IP on file for this unit.'}</small>
+      {!inShop&&!staleHealth&&(sourceOf(unit)==='ip_check'?<small>{avigilonLine(unit, routers?.items, now)}</small>
        :unit.down.length>0&&<small>{unit.down.some(camera=>camera.status==='offline')?'Down: ':'Not verified: '}{unit.down.map(camera=>{const prior=priorCameraReading(camera);return camera.name+(camera.status==='unknown'?' (not verified'+(prior?'; last reported '+prior.status+' '+cameraTime(prior.at,now):'')+')':'');}).join(', ')}</small>)}
       {victron.has(unit.unit)&&<><small className='cos-camera-status-victron'>Victron · {victronLine(victron.get(unit.unit)!)||'no saved power readings'} · <a href={vrmPortalUrl(victron.get(unit.unit)!.installationId)} target='_blank' rel='noopener noreferrer'>Open Victron ↗</a></small><CosPowerChecks measurements={victron.get(unit.unit)!.measurements} now={now} settings={powerSettings}/></>}
       <small>{unit.observedAt?'read '+cameraTime(unit.observedAt,now):'no reading time'}</small>
