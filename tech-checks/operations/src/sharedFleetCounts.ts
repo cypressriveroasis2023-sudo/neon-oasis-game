@@ -244,13 +244,20 @@ export function censusFromCameraUnits(units: readonly UnitCameraStatus[], now = 
     const marked = unit as UnitCameraStatus & { doNotUse?: boolean; exception?: boolean };
     const placement = unit.placement === 'SHOP' ? 'shop' : unit.placement === 'FIELD' ? 'field' : 'unknown';
     const listed = (unit.cameraList || []).filter(camera => !camera.removed && (placement !== 'field' || camera.atSite !== false));
-    const cameras = listed.length
+    const rawCameras = listed.length
       ? listed.map(camera => cameraFromStatus(camera.status, unit.observedAt))
       : [
         ...Array.from({ length: unit.online || 0 }, () => cameraFromStatus('online', unit.observedAt)),
         ...Array.from({ length: unit.offline || 0 }, () => cameraFromStatus('offline', unit.observedAt)),
         ...Array.from({ length: unit.unknown || 0 }, () => cameraFromStatus('unknown', unit.observedAt)),
       ];
+    // Snipers and CAM Vs are one address check, not a camera login. A miss is
+    // Unknown in the same count the board tiles use, never an outage. Up still
+    // needs the router, which this list does not have, so that half is decided
+    // with the routers when the board is drawn.
+    const cameras = unit.source === 'ip_check'
+      ? rawCameras.map(camera => camera.state === 'offline' ? {...camera, state: 'unknown' as const} : camera)
+      : rawCameras;
     const onlineAt = unit.observedAt && cameras.some(camera => camera.state === 'online' && presentedCameraState(camera, now) === 'online')
       ? Date.parse(unit.observedAt) : NaN;
     return {

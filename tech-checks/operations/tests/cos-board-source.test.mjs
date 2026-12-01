@@ -252,7 +252,7 @@ test('the board counts one way, and a hand fix comes first on the card and says 
   assert.match(app, /still = !moved\.length && ip && v && \["down","issues","unknown"\]\.includes\(v\.status\);/);
   assert.ok(app.includes('b("Correct IP","ip",true),'));
   assert.equal(app.includes('u.s==="v" ? b("Correct IP","ip",true) : null'), false);
-  assert.ok(app.includes("Up or Down comes from COS's own check of this unit, so it clears at the next check that finds its cameras online."));
+  assert.ok(app.includes("Up needs the router online and a fresh check of this unit's address. A failed check stays Unknown."));
   assert.ok(app.includes("Up or Down comes from the Recon cloud's own reading, so it clears when Recon sees the cameras online."));
   // A Sniper with no IP saved is Unknown for good, and the card says so and sends him to the fix.
   assert.match(app, /if\(v\.status==="unknown"\) return v\.u\.s==="a" && !v\.u\.ip/);

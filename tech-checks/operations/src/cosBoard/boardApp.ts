@@ -217,7 +217,7 @@ function view(u){
   const unk = Math.max(0,u.n-u.on-u.off), fs = u.vd || "unknown";
   if(u.s==="a") v.last = u.on ? "online" : u.off ? "offline" : "";
   v.fs = fs; v.unk = unk; v.excl = !!u.x;
-  v.why = fs!=="unknown" ? "" : u.s==="a" ? (u.ip ? "No fresh check of this unit's address." : "COS has no IP address saved for this unit, so there is nothing to check.") : u.s==="r" ? "The Recon cloud has no fresh reading for this unit." : "Star4Live has no fresh reading for every camera on this unit.";
+  v.why = fs!=="unknown" ? "" : u.s==="a" ? (u.ip ? (u.on ? "The address answered, but the router is not online, so this stays Unknown." : "No fresh check of this unit's address.") : "COS has no IP address saved for this unit, so there is nothing to check.") : u.s==="r" ? "The Recon cloud has no fresh reading for this unit." : "Star4Live has no fresh reading for every camera on this unit.";
   v.status = (v.excl && !S.mh) ? "excl" : place==="shop" ? (u.so ? "shopOnline" : "shop") : fs;
   v.side = (u.s==="a" || u.on+u.off===0) ? "" : (u.on+"/"+(u.on+u.off));
   return v;
@@ -700,7 +700,7 @@ function diagnose(v){
   else if(fs==="issues"){ const off=offCams(v);
     cause = off.length ? "The unit is reachable. Off: "+off.map(c=>c.name+(c.since ? " (since "+when(c.since)+")" : "")).join(", ")+". Troubleshoot below walks you through it."
       : "The unit is reachable. Some cameras are off. Troubleshoot below walks you through it."; }
-  else if(fs==="up") cause = r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date." : "Nothing wrong. All cameras are reporting.";
+  else if(fs==="up") cause = u.s==="a" ? "The address answered and the router is online. COS did not log in." : r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date." : "Nothing wrong. All cameras are reporting.";
   else cause = v.why || "No fresh reading. Do not treat this as down.";
   return { cause, ck };
 }
@@ -1471,7 +1471,7 @@ function saidSaved(){ if(!S.saved) return; const was=S.saved.was, said=S.saved.s
      Down after its IP was fixed is not a puzzle. */
   const v=S.vmap && S.vmap[id], still = !moved.length && ip && v && ["down","issues","unknown"].includes(v.status);
   toast(said+(moved.length ? " The count changed: "+moved.join(", ")+"." : "")
-    +(still ? " "+v.name+" still shows "+LABEL[v.status]+": "+(v.u.s==="a" ? "Up or Down comes from COS's own check of this unit, so it clears at the next check that finds its cameras online." : v.u.s==="r" ? "Up or Down comes from the Recon cloud's own reading, so it clears when Recon sees the cameras online." : "Up or Down comes from Star4Live's own reading of its cameras, so it clears when Star4Live sees them online.") : ""), still ? 14000 : 9000); }
+    +(still ? " "+v.name+" still shows "+LABEL[v.status]+": "+(v.u.s==="a" ? "Up needs the router online and a fresh check of this unit's address. A failed check stays Unknown." : v.u.s==="r" ? "Up or Down comes from the Recon cloud's own reading, so it clears when Recon sees the cameras online." : "Up or Down comes from Star4Live's own reading of its cameras, so it clears when Star4Live sees them online.") : ""), still ? 14000 : 9000); }
 /* ---------- saving a hand fix ---------- */
 /* The board sends nothing itself. It hands Fleet the edits in order, and Fleet saves each one through the same
    route as Camera status. An empty value clears a hand fix, and only where there is one to clear. */

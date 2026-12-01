@@ -44,7 +44,7 @@ test('every board tile is a slice of the shared count', () => {
   const counts = fleetCountsFromCameraFeed(feed, [], now);
   const data = board();
   const tally = boardTally(data.units);
-  assert.deepEqual(tally, {up: 3, issues: 1, down: 2, unknown: 3, shop: 2, shopOnline: 1, excluded: 2});
+  assert.deepEqual(tally, {up: 3, issues: 1, down: 1, unknown: 4, shop: 2, shopOnline: 1, excluded: 2});
   assert.equal(tally.up, counts.units.online);
   assert.equal(tally.issues + tally.down, counts.units.offline);
   assert.equal(tally.unknown, counts.units.unknown);
@@ -70,6 +70,9 @@ test('a shop unit is never down and an old reading is Unknown', () => {
   assert.equal(byName['SNIPER 011'].x, true);
   assert.equal(byName['SNIPER 011'].fl, 'x');
   assert.deepEqual([byName['SPOTTER 001'].s, byName['SNIPER 013'].s, byName['RII-012'].s], ['v', 'a', 'r']);
+  // A failed Avigilon address check is Unknown, never Down. Star4Live is unchanged.
+  assert.equal(byName['SNIPER 013'].vd, 'unknown');
+  assert.equal(byName['SPOTTER 003'].vd, 'down');
 });
 
 test('the unit page lists each camera and says when one is not at the site', () => {

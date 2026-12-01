@@ -269,7 +269,9 @@ function call(feed: UnitCameraStatus, unit: CountUnit | undefined, now: number):
 
 function cameraRows(feed: UnitCameraStatus, now: number): BoardCamera[] {
   return (feed.cameraList || []).map(camera => {
-    const state = camera.removed ? 'unknown' : presentedCameraState({state: camera.status, observedAt: feed.observedAt}, now, freshWindow(feed));
+    const read = camera.removed ? 'unknown' : presentedCameraState({state: camera.status, observedAt: feed.observedAt}, now, freshWindow(feed));
+    // A failed address check is not an offline camera. The unit stays Unknown.
+    const state = feed.source === 'ip_check' && read === 'offline' ? 'unknown' : read;
     return {
       name: camera.name,
       type: camera.removed ? 'Taken off this unit by hand' : camera.atSite === false ? 'In the shop, not at the site' : '',
@@ -317,6 +319,10 @@ export type RouterWitness = {state: 'online' | 'offline'; at: string; checkAt: s
  * unconfirmed miss, or the router and the check disagreeing. A router that is
  * online does not prove the cameras are, which is why it can only uphold a
  * reading the check itself made, and why the card says which one it is showing.
+ *
+ * The board does not call this. A Sniper or CAM V is Up only when its own
+ * address check is still fresh and the router is online. A quiet check stays
+ * Unknown, including one this helper would have upheld.
  */
 export function routerWitness(feed: UnitCameraStatus, routers: readonly RouterRow[], now: number): RouterWitness | null {
   const check = feed.directCheck;
@@ -328,6 +334,16 @@ export function routerWitness(feed: UnitCameraStatus, routers: readonly RouterRo
   if (check.status === 'online' && says === 'online') return {state: 'online', at: router.reportedAt!, checkAt: check.at};
   if (check.status === 'offline' && check.confirmed === true && says === 'offline') return {state: 'offline', at: router.reportedAt!, checkAt: check.at};
   return null;
+}
+
+/**
+ * The router reading the unit card already shows: COS's own check when it is
+ * fresh and online, otherwise a fresh InHand report when COS is not reporting
+ * the router offline. The same 20-minute window as every other router line.
+ */
+export function avigilonRouterOnline(row: RouterRow | undefined, now: number): boolean {
+  const fields = routerFields(row, now);
+  return fields.rs === 'on' || (fields.rs !== 'of' && fields.rr === 'on');
 }
 
 /** A router reading is reference only. An old or missing reading is Unknown, never Offline. */
@@ -418,26 +434,23 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
     const key = exactUnitName(router.unitKey), held = routerByUnit.get(key);
     if (!held || seconds(router.checkedAt) > seconds(held.checkedAt)) routerByUnit.set(key, router);
   }
-  const routersByUnit = new Map<string, RouterRow[]>();
-  for (const router of routers || []) {
-    const key = exactUnitName(router.unitKey);
-    routersByUnit.set(key, [...routersByUnit.get(key) || [], router]);
-  }
   const cameras: Record<string, BoardCamera[]> = {};
   const changes: BoardChange[] = [];
   let newestStar = 0;
   const units = feed.map((unit, index): BoardUnit => {
     const counted = census[index] && census[index].name === unit.unit ? census[index] : undefined;
     const own = call(unit, counted, now);
-    // Only a counted field unit whose own check has no current reading can be
-    // spoken for by its router. A current reading always wins.
-    const witness = counted?.placement === 'field' && own.place === 'field' && own.verdict === 'unknown'
-      ? routerWitness(unit, routersByUnit.get(exactUnitName(unit.unit)) || [], now) : null;
-    const decided: Call = witness
-      ? {...own, verdict: witness.state === 'online' ? 'up' : 'down', online: witness.state === 'online' ? 1 : 0, offline: witness.state === 'offline' ? 1 : 0, cameras: 1}
+    // Sniper and CAM V only. The address check is the fresh port answer the
+    // sweep already recorded (no login). Up needs that and an online router.
+    // Stale, missing and failed checks stay Unknown, never Down.
+    const avigilonField = unit.source === 'ip_check' && own.place === 'field';
+    const addressUp = own.verdict === 'up';
+    const routerRow = routerByUnit.get(exactUnitName(unit.unit));
+    const decided: Call = avigilonField && !(addressUp && avigilonRouterOnline(routerRow, now))
+      ? {...own, verdict: 'unknown', online: addressUp ? own.online : 0, offline: 0}
       : own;
     const source = unit.source === 'ip_check' ? 'a' : unit.source === 'reconeyez' ? 'r' : 'v';
-    const observed = witness ? seconds(witness.at) : seconds(unit.observedAt);
+    const observed = seconds(unit.observedAt);
     if (source === 'v' && observed > newestStar) newestStar = observed;
     const list = cameraRows(unit, now);
     if (list.length) cameras[unit.unit] = list;
@@ -459,7 +472,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
       n: decided.cameras, on: decided.online, off: decided.offline,
       t: observed, ...((seen => ({lo: seen.sec, lv: seen.via, lr: seen.read}))(lastSeenOf(unit, health, now))),
       ip: line(unit.publicIp),
-      bad: witness?.state === 'online' ? '' : notOnline(unit, decided.place, now),
+      bad: notOnline(unit, decided.place, now),
       pid: line(unit.productId),
       fl: counted?.doNotUse === true || counted?.exception === true ? 'x' : '',
       vd: decided.verdict,
@@ -472,8 +485,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
       ar: typeof unit.addressRevision === 'string' ? unit.addressRevision : null,
       ...(point && decided.place === 'field' ? {hp: point} : {}),
       ...(typed ? {ad: typed} : {}),
-      ...routerFields(routerByUnit.get(exactUnitName(unit.unit)), now),
-      ...(witness ? {w: 'r' as const, wt: seconds(witness.checkAt)} : {}),
+      ...routerFields(routerRow, now),
       ri: '', rp: '',
       ...((pw => pw ? {pw} : {})(boardPowerFor(power, unit.unit) ?? boardPowerFor(power, line(unit.displayName)))),
     };
