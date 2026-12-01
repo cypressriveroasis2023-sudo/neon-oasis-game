@@ -37,7 +37,7 @@ import {presentedCameraHealth, type CameraHealthChip} from './cameraEvidence';
 
 type Report=UnitCameraStatusReport&{refreshedAt?:string;source?:string;handEditsRead?:boolean;otherSourcesRead?:boolean;canEdit?:boolean;
  recorded?:{unit:string;field:string;action:string;value:string|null;by:string;role:string;duplicate:boolean;pinned?:boolean;pinNote?:string|null}};
-import {type Group,type StateFilter,type FamilyFilter,type UnitFamily,GROUPS,FAMILY_LABEL,familyBoardCounts,familyFieldCounts,familyOf,sourceOf,unitName,groupedUnits} from './cameraStatusFilters';
+import {type Group,type StateFilter,type FamilyFilter,type UnitFamily,GROUPS,FAMILY_LABEL,familyBoardCounts,familyFieldCounts,familyOf,fieldNeedsAttention,sourceOf,unitName,groupedUnits} from './cameraStatusFilters';
 export {groupedUnits};
 type Draft={unit:string;placement:'FIELD'|'SHOP';site:string;address:string;publicIp:string;name:string;reason:string};
 
@@ -63,6 +63,7 @@ function avigilonLine(unit:UnitCameraStatus, routers:readonly RouterRow[]|null|u
  const router=avigilonRouterVerdict(avigilonRouterFor(unit.unit, routers), now);
  if(finding==='up'&&router==='online')return 'The unit answers. Each camera is not checked.';
  if(finding==='miss')return "Last address check didn't answer (shown as Unknown).";
+ if(finding==='stale')return 'Last address check is over 20 min old.';
  if(finding==='up')return router==='offline'
   ? 'The address answered, but the router is not online, so this stays Unknown.'
   : 'The address answered, but the router is not confirmed online, so this stays Unknown.';
@@ -105,14 +106,14 @@ const FIX_SAYS:Record<FixItAction,string>={
 };
 const draftOf=(unit:UnitCameraStatus):Draft=>({unit:unit.unit,placement:unit.placement,site:unit.site||'',address:unit.address||'',publicIp:unit.publicIp||'',name:unit.displayName||'',reason:''});
 
-export default function FleetCameraStatus({now=Date.now(),savedAddresses,addressReviews,fleetCounts,onCameraUnits,shopRule=SHOP_CAMERA_RULE}:{now?:number;savedAddresses?:readonly SavedAddressPin[]|null;addressReviews?:readonly {unitNumber:string;productId:string;address?:string}[]|null;fleetCounts:FleetCountSnapshot|null;onCameraUnits?:(units:UnitCameraStatus[])=>void;shopRule?:ShopCameraRule}){
+export default function FleetCameraStatus({now=Date.now(),routers=null,savedAddresses,addressReviews,fleetCounts,onCameraUnits,shopRule=SHOP_CAMERA_RULE}:{now?:number;routers?:{items?:readonly RouterRow[]}|null;savedAddresses?:readonly SavedAddressPin[]|null;addressReviews?:readonly {unitNumber:string;productId:string;address?:string}[]|null;fleetCounts:FleetCountSnapshot|null;onCameraUnits?:(units:UnitCameraStatus[])=>void;shopRule?:ShopCameraRule}){
  const [report,setReport]=useState<Report|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
  const [group,setGroup]=useState<Group>('field'),[query,setQuery]=useState(''),[stateFilter,setStateFilter]=useState<StateFilter>('all');
  const [family,setFamily]=useState<FamilyFilter>('all');
  // Which field a Fix it choice sent the person to, and what it told them.
  const [fixStep,setFixStep]=useState<{action:FixItAction;says:string}|null>(null);
  const [draft,setDraft]=useState<Draft|null>(null),[saving,setSaving]=useState(false),[saveError,setSaveError]=useState(''),[saved,setSaved]=useState('');
- const [vrm,setVrm]=useState<any>(null),[vrmReady,setVrmReady]=useState(false),[routers,setRouters]=useState<any>(null),[fieldMap,setFieldMap]=useState<any>(null);
+ const [vrm,setVrm]=useState<any>(null),[vrmReady,setVrmReady]=useState(false),[fieldMap,setFieldMap]=useState<any>(null);
  // Victron readings for Helios lines. A failed or refused read leaves the lines without power; it is never an outage.
  useEffect(()=>{let cancelled=false;api.get('/api/vrm-fleet').then(result=>{if(!cancelled)setVrm(result.data);}).catch(()=>{}).finally(()=>{if(!cancelled)setVrmReady(true);});return ()=>{cancelled=true;};},[]);
  // Router evidence for the troubleshooting checks. A failure here leaves the
@@ -120,7 +121,6 @@ export default function FleetCameraStatus({now=Date.now(),savedAddresses,address
  // What mHelp holds about placement, for the mHelp location check. A failure
  // here leaves that check reading No current evidence, which is truthful.
  useEffect(()=>{let cancelled=false;api.fleetSource('fieldMap').then(map=>{if(!cancelled)setFieldMap(map);}).catch(()=>{});return ()=>{cancelled=true;};},[]);
- useEffect(()=>{let cancelled=false;api.get('/api/routers').then(result=>{if(!cancelled)setRouters(result.data);}).catch(()=>{});return ()=>{cancelled=true;};},[]);
  const readGeneration=useRef(0);
  const read=useCallback(async(signal?:{cancelled:boolean})=>{
   const generation=++readGeneration.current;
@@ -171,7 +171,10 @@ export default function FleetCameraStatus({now=Date.now(),savedAddresses,address
  const routerIndex=useMemo(()=>routerEvidenceByUnit(routers,now),[routers,now]);
  const mhelpIndex=useMemo(()=>mhelpEvidenceByUnit(fieldMap),[fieldMap]);
  const victron=useMemo(()=>report?victronByUnit(report.units,vrm,now):new Map<string,SafeVrmPower>(),[report,vrm,now]);
- const mirrorUnits=useMemo(()=>report?report.units.map(unit=>presentedUnit(presentAvigilonUnit(unit, routers?.items, now))):[],[report, routers, now]);
+ const routerRows=routers?.items??null;
+ // Presentation clears a failed check's offline count. The sentence still has to describe the check that was saved.
+ const rawByUnit=useMemo(()=>{const map=new Map<string,UnitCameraStatus>();for(const unit of report?.units||[])map.set(unit.unit,unit);return map;},[report]);
+ const mirrorUnits=useMemo(()=>report?report.units.map(unit=>presentedUnit(presentAvigilonUnit(unit, routerRows, now))):[],[report, routerRows, now]);
  const liveFeed=useMemo(()=>liveFeedShopRows(mirrorUnits,fieldMap),[mirrorUnits,fieldMap]);
  const shopInputs=liveFeed.inputs;
  const shopReport=useMemo(()=>decideShopCameras(shopInputs,shopRule),[shopInputs,shopRule]);
@@ -316,7 +319,7 @@ export default function FleetCameraStatus({now=Date.now(),savedAddresses,address
   {error&&<p className='cos-camera-status-error' role='alert'>{error}{report?' The readings below are from the time above.':''}</p>}
   {uncertain&&<p role='alert'>The save could not be confirmed. Refresh and review the saved address before making another edit.</p>}
   {saved&&<p className='cos-camera-status-saved' role='status'>{saved}</p>}
-  {report&&(group==='field'||group==='attention')&&<UnitStatusMap savedAddresses={savedAddresses} units={group==='attention'?units.filter(unit=>unit.placement==='FIELD'&&unit.state!=='GREEN'&&!(sourceOf(unit)==='ip_check'&&unit.state==='UNKNOWN')):units}
+  {report&&(group==='field'||group==='attention')&&<UnitStatusMap savedAddresses={savedAddresses} units={group==='attention'?units.filter(fieldNeedsAttention):units}
    onSelect={unit=>{setStateFilter('all');setFamily('all');setQuery(unit);}}/>}
   <div className='cos-camera-status-search'>
    <label className='sr-only' htmlFor='cos-camera-status-search'>Find a unit or site</label>
@@ -339,7 +342,7 @@ export default function FleetCameraStatus({now=Date.now(),savedAddresses,address
      </div>
      <div className='cos-camera-status-detail'>
       <span><b className={'cos-camera-status-source cos-camera-family-'+familyOf(unit)}>{FAMILY_LABEL[familyOf(unit)]}</b>{staleHealth?<b className='cos-camera-health-chip' style={{color:chip.color}}>Unknown</b>:inShop?SHOP_CAMERA_ONLINE_LABEL:sourceOf(unit)==='ip_check'?AVIGILON_STATE[unit.state]:STATE_LABEL[unit.state]+' · '+unit.online+' of '+unit.cameras+' up'}</span>
-      {!inShop&&!staleHealth&&(sourceOf(unit)==='ip_check'?<small>{avigilonLine(unit, routers?.items, now)}</small>
+      {!inShop&&!staleHealth&&(sourceOf(unit)==='ip_check'?<small>{avigilonLine(rawByUnit.get(unit.unit)||unit, routerRows, now)}</small>
        :unit.down.length>0&&<small>{unit.down.some(camera=>camera.status==='offline')?'Down: ':'Not verified: '}{unit.down.map(camera=>{const prior=priorCameraReading(camera);return camera.name+(camera.status==='unknown'?' (not verified'+(prior?'; last reported '+prior.status+' '+cameraTime(prior.at,now):'')+')':'');}).join(', ')}</small>)}
       {victron.has(unit.unit)&&<><small className='cos-camera-status-victron'>Victron · {victronLine(victron.get(unit.unit)!)||'no saved power readings'} · <a href={vrmPortalUrl(victron.get(unit.unit)!.installationId)} target='_blank' rel='noopener noreferrer'>Open Victron ↗</a></small><CosPowerChecks measurements={victron.get(unit.unit)!.measurements} now={now} settings={powerSettings}/></>}
       <small>{unit.observedAt?'read '+cameraTime(unit.observedAt,now):'no reading time'}</small>

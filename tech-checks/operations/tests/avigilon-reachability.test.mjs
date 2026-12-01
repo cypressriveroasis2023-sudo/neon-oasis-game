@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cameraFeedCensus, fleetCountsFromCameraFeed, presentAvigilonUnit} from '../src/sharedFleetCounts.ts';
+import {groupedUnits} from '../src/cameraStatusFilters.ts';
+import {readFileSync} from 'node:fs';
 import {CAMERA_FRESH_MS} from '../src/cameraEvidence.ts';
 import {boardData, avigilonRouterOnline} from '../src/cosBoard/boardData.ts';
 import {ROUTER_FRESHNESS_MS} from '../../supabase/functions/cos-operations-pages/routers.ts';
@@ -148,6 +150,36 @@ test('a Recon unit stays Down when its detectors are offline, with or without a 
   assert.equal(shown([recon], routers).vd, 'down');
   assert.equal(shown([recon], []).vd, 'down');
   assert.equal(fleetCountsFromCameraFeed([recon], [], now, undefined, [], routers).units.offline, 1);
+});
+
+test('two routers checked at the same time keep the smaller id on the tile, the card and the headline', () => {
+  const feed = [unit('SNIPER 318', check('online', 5))];
+  const atSame = at(3);
+  const offline = router('SNIPER 318', {id: 'a', probeStatus: 'offline', checkedAt: atSame, reportedStatus: 'unknown', reportedAt: null});
+  const online = router('SNIPER 318', {id: 'b', probeStatus: 'online', checkedAt: atSame, reportedStatus: 'unknown', reportedAt: null});
+  for (const routers of [[online, offline], [offline, online]]) {
+    const row = shown(feed, routers);
+    assert.equal(row.vd, 'unknown');
+    assert.equal(row.rs, 'of');
+    assert.equal(fleetCountsFromCameraFeed(feed, [], now, undefined, [], routers).units.online, 0);
+  }
+  const kept = shown(feed, [
+    router('SNIPER 318', {id: 'b', probeStatus: 'offline', checkedAt: atSame, reportedStatus: 'unknown', reportedAt: null}),
+    router('SNIPER 318', {id: 'a', probeStatus: 'online', checkedAt: atSame, reportedStatus: 'unknown', reportedAt: null}),
+  ]);
+  assert.equal(kept.vd, 'up');
+  assert.equal(kept.rs, 'on');
+});
+
+test('a stale address check says it is old, and an Unknown Sniper stays off the attention list', () => {
+  const row = shown([unit('SNIPER 318', check('offline', 40, {consecutive_failures: 2, confirmed_outage: true}))], [router('SNIPER 318')]);
+  assert.equal(row.af, 'stale');
+  assert.equal(row.vd, 'unknown');
+  assert.match(readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8'), /Last address check is over 20 min old/);
+  const sniper = {unit: 'SNIPER 318', placement: 'FIELD', state: 'UNKNOWN', source: 'ip_check', site: '', address: '', down: [], onlineInShop: false, cameras: 1, online: 0, offline: 0, unknown: 1};
+  const spotter = {unit: 'SPOTTER 003', placement: 'FIELD', state: 'RED', source: 'star4live', site: '', address: '', down: [], onlineInShop: false, cameras: 1, online: 0, offline: 1, unknown: 0};
+  assert.deepEqual(groupedUnits([sniper, spotter], 'attention', '').map(item => item.unit), ['SPOTTER 003']);
+  assert.deepEqual(groupedUnits([sniper], 'field', '').map(item => item.unit), ['SNIPER 318']);
 });
 
 test('a shop Sniper is unchanged, and a Star4Live unit stays Down when its cameras are offline', () => {

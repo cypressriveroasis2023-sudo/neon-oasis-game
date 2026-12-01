@@ -252,12 +252,15 @@ function addressStampFresh(at: string | null | undefined, now: number): boolean 
  * `up` is a fresh port answer. `miss` is a fresh check that did not answer.
  * `none` is missing or older than the window.
  */
-export function avigilonAddressFinding(unit: UnitCameraStatus, now = Date.now()): 'up' | 'miss' | 'none' {
+export function avigilonAddressFinding(unit: UnitCameraStatus, now = Date.now()): 'up' | 'miss' | 'stale' | 'none' {
   if (unit.source !== 'ip_check') return 'none';
   const answered = (unit.online || 0) > 0 && (unit.offline || 0) === 0 && (unit.unknown || 0) === 0;
   if (addressStampFresh(unit.observedAt, now) && answered) return 'up';
   if (unit.directCheck?.status === 'offline' && addressStampFresh(unit.directCheck.at, now)) return 'miss';
   if (addressStampFresh(unit.observedAt, now) && (unit.offline || 0) > 0) return 'miss';
+  const stamp = unit.directCheck?.at || unit.observedAt;
+  const time = stamp ? Date.parse(stamp) : NaN;
+  if (Number.isFinite(time) && time <= now + 60_000 && now - time > CAMERA_FRESH_MS) return 'stale';
   return 'none';
 }
 
@@ -283,17 +286,25 @@ export function avigilonRouterVerdict(row: RouterRow | undefined, now = Date.now
 }
 
 export function avigilonRouterFor(unitKey: string, routers: readonly RouterRow[] | null | undefined): RouterRow | undefined {
-  return routerIndex(routers).get(exactUnitName(unitKey));
+  return routersByUnit(routers).get(exactUnitName(unitKey));
 }
 
-function routerIndex(routers: readonly RouterRow[] | null | undefined): Map<string, RouterRow> {
+/** Newest check wins. A shared timestamp keeps the smaller id, whatever order the rows arrived in. */
+function routerBeats(candidate: RouterRow, held: RouterRow): boolean {
+  const at = candidate.checkedAt ? Date.parse(candidate.checkedAt) : NaN;
+  const heldAt = held.checkedAt ? Date.parse(held.checkedAt) : NaN;
+  const next = Number.isFinite(at) ? at : -1;
+  const prev = Number.isFinite(heldAt) ? heldAt : -1;
+  if (next !== prev) return next > prev;
+  return String(candidate.id ?? '') < String(held.id ?? '');
+}
+
+export function routersByUnit(routers: readonly RouterRow[] | null | undefined): Map<string, RouterRow> {
   const map = new Map<string, RouterRow>();
   for (const router of routers || []) {
     const key = exactUnitName(router.unitKey);
     const held = map.get(key);
-    const at = router.checkedAt ? Date.parse(router.checkedAt) : NaN;
-    const heldAt = held?.checkedAt ? Date.parse(held.checkedAt) : NaN;
-    if (!held || (Number.isFinite(at) && (!Number.isFinite(heldAt) || at >= heldAt))) map.set(key, router);
+    if (!held || routerBeats(router, held)) map.set(key, router);
   }
   return map;
 }
@@ -305,7 +316,7 @@ function gateAvigilonRouters(
   routers: readonly RouterRow[] | null | undefined,
   now: number,
 ): CountUnit[] {
-  const byUnit = routerIndex(routers);
+  const byUnit = routersByUnit(routers);
   return census.map((row, index) => {
     const unit = units[index];
     if (!unit || unit.unit !== row.name || unit.source !== 'ip_check' || row.placement !== 'field') return row;

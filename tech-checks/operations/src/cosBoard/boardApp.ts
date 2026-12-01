@@ -666,11 +666,13 @@ function routerConfirmed(u){ return u.rs==="of" || (u.rs!=="on" && u.rr==="of") 
 function avigilonWhy(u){
   if(!u.ip) return "COS has no IP address saved for this unit, so there is nothing to check.";
   if(u.af==="miss") return "Last address check didn't answer (shown as Unknown).";
+  if(u.af==="stale") return "Last address check is over 20 min old.";
   if(u.af==="up") return "The address answered, but "+routerConfirmed(u)+", so this stays Unknown.";
   return "No fresh check of this unit's address.";
 }
 function avigilonReading(u){
   if(u.af==="miss") return "Last address check didn't answer (shown as Unknown).";
+  if(u.af==="stale") return "Last address check is over 20 min old.";
   if(u.af==="up" && u.t) return "Online · checked "+when(u.t);
   return u.ip ? "No check on record" : "No IP address saved, so COS has never checked it";
 }

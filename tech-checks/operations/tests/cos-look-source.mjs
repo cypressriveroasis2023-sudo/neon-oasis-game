@@ -20,6 +20,11 @@ export function beforeCosLookSource(name,source){
   }
  }
  if(name==='FleetDashboard.tsx'){
+  // Camera status uses the board clock and the dashboard's router list.
+  const statusFrom='<FleetCameraStatus now={snapshotNow} routers={routers} fleetCounts={cameraCounts}';
+  const statusTo='<FleetCameraStatus fleetCounts={cameraCounts}';
+  assert.equal(source.split(statusFrom).length-1,1,'exact Camera status clock');
+  source=source.replace(statusFrom,statusTo);
   // The shared camera headline now receives the same router list as the board.
   const from='fleetCountsFromCameraFeed(cameraUnits,recorderLinksFromHealth(cameras.data?.rows),snapshotNow,map||undefined,phoneTodos,routers?.items)';
   const to='fleetCountsFromCameraFeed(cameraUnits,recorderLinksFromHealth(cameras.data?.rows),snapshotNow,map||undefined,phoneTodos)';

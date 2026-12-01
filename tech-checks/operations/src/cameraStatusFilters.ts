@@ -49,10 +49,15 @@ export function familyBoardCounts(units:UnitCameraStatus[]):Record<UnitFamily,nu
 
 export const GROUPS:{id:Group;label:string;note:string}[]=[
  {id:'field',label:'In the field',note:'Units with a camera reporting from a customer site.'},
- {id:'attention',label:'Needs attention',note:'Field units with at least one camera not reporting as online.'},
+ {id:'attention',label:'Needs attention',note:'Field units that are down or not verified. An Unknown Avigilon address check is not an outage, so it stays on the field list.'},
  {id:'shop-online',label:'Online in the shop',note:'Online, still in root. It stays in the shop until somebody moves it to a site.'},
  {id:'shop',label:'In the shop',note:'Everything in root, online or not. Shop units never count as a field outage.'},
 ];
+
+/** Unknown Avigilon address checks stay off the attention list and its map. They are not outages. */
+export function fieldNeedsAttention(unit:UnitCameraStatus):boolean{
+ return unit.placement==='FIELD'&&unit.state!=='GREEN'&&!(sourceOf(unit)==='ip_check'&&unit.state==='UNKNOWN');
+}
 
 export function groupedUnits(units:UnitCameraStatus[],group:Group,query:string,state:StateFilter='all',family:FamilyFilter='all'):UnitCameraStatus[]{
  const text=query.trim().toLowerCase();
@@ -62,7 +67,7 @@ export function groupedUnits(units:UnitCameraStatus[],group:Group,query:string,s
   // or address that happens to contain 'alibi' is not an Alibi unit.
   if(family!=='all'&&familyOf(unit)!==family)return false;
   if(group==='field'&&unit.placement!=='FIELD')return false;
-  if(group==='attention'&&!(unit.placement==='FIELD'&&unit.state!=='GREEN'))return false;
+  if(group==='attention'&&!fieldNeedsAttention(unit))return false;
   if(group==='shop-online'&&!unit.onlineInShop)return false;
   if(group==='shop'&&unit.placement!=='SHOP')return false;
   if(!text)return true;

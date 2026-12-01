@@ -55,10 +55,12 @@ test('up evidence stays make-scoped and never labels a connection as verified vi
  await openFleetView(app,'Camera status');
  await app.locator('.cos-camera-about > summary').click();
  const explanation=app.getByLabel('What the up count proves',{exact:true});
- await expect(explanation).toContainText('1 unit connections reachable · 1 camera groups reported up · 1 detector groups reported up');
+ // SNIPER 001 is marked up in this fixture but has no check time and no router,
+ // so the address rule does not count it as a reachable connection.
+ await expect(explanation).toContainText('0 unit connections reachable · 1 camera groups reported up · 1 detector groups reported up');
  await expect(explanation).toContainText('These checks do not verify live video or recording');
  await app.getByRole('button',{name:/AVIGILON/}).click();
- await expect(explanation).toContainText('1 unit connections reachable · 0 camera groups reported up · 0 detector groups reported up');
+ await expect(explanation).toContainText('0 unit connections reachable · 0 camera groups reported up · 0 detector groups reported up');
  await expect(explanation).toContainText('Shop units excluded');
  await app.getByRole('button',{name:/ALL MAKES/}).click();
  await expect(explanation).toContainText('1 camera groups reported up · 1 detector groups reported up');

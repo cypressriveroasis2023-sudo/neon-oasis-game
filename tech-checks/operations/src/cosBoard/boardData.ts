@@ -1,4 +1,4 @@
-import {avigilonAddressFinding, avigilonRouterVerdict, presentedCameraState, type CountUnit} from '../sharedFleetCounts';
+import {avigilonAddressFinding, avigilonRouterVerdict, presentedCameraState, routersByUnit, type CountUnit} from '../sharedFleetCounts';
 import {unitVerdict, type UnitCameraStatus} from '../../shared/starUnitStatus';
 import {exactUnitName, ROUTER_FRESHNESS_MS, type RouterRow} from '../../../supabase/functions/cos-operations-pages/routers';
 import {CAMERA_FRESH_MS, RECON_FRESH_MS, type CameraRow} from '../cameraEvidence';
@@ -65,7 +65,7 @@ export type BoardUnit = {
   /** Helios only: the Victron battery and solar reading for this unit, matched by exact Helios number. */
   pw?: BoardPower;
   /** Avigilon address check inside the 20-minute window: answered, missed, or absent. */
-  af?: 'up' | 'miss';
+  af?: 'up' | 'miss' | 'stale';
 };
 
 /** One hand edit that is in force. `at` is in milliseconds, 0 when the record has no time. */
@@ -381,11 +381,7 @@ export type BoardInput = {
 };
 
 export function boardData({feed, census, now, routers, upload, addresses, power, health}: BoardInput): BoardData {
-  const routerByUnit = new Map<string, RouterRow>();
-  for (const router of routers || []) {
-    const key = exactUnitName(router.unitKey), held = routerByUnit.get(key);
-    if (!held || seconds(router.checkedAt) > seconds(held.checkedAt)) routerByUnit.set(key, router);
-  }
+  const routerByUnit = routersByUnit(routers);
   const cameras: Record<string, BoardCamera[]> = {};
   const changes: BoardChange[] = [];
   let newestStar = 0;
@@ -433,7 +429,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
       ...(point && decided.place === 'field' ? {hp: point} : {}),
       ...(typed ? {ad: typed} : {}),
       ...routerFields(routerRow, now),
-      ...(finding === 'up' || finding === 'miss' ? {af: finding} : {}),
+      ...(finding === 'up' || finding === 'miss' || finding === 'stale' ? {af: finding} : {}),
       ri: '', rp: '',
       ...((pw => pw ? {pw} : {})(boardPowerFor(power, unit.unit) ?? boardPowerFor(power, line(unit.displayName)))),
     };
