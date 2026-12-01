@@ -10,20 +10,57 @@ const identities = {
   service: { legacy: '78e54fbd-c2db-4d18-8e3d-a9740adcf285', actor: '7b3b8561-5dc1-46ff-8cdd-129ce2a2afb8', department: 'service', role: 'service_technician', name: 'Abel Cervantes' },
   unlinked: { legacy: 'a0000000-0000-4000-8000-000000000001', department: 'owner', role: 'owner' },
 };
-function bridge(who, { active = true, roleActive = true } = {}) {
+function bridge(who, { active = true, roleActive = true, fixture } = {}) {
   const calls = [];
-  const handler = createOperationsHandler({ platformUrl: 'https://native.example', serviceKey: 'synthetic-test-key', fetch: async (url) => {
+  const handler = createOperationsHandler({ platformUrl: 'https://native.example', serviceKey: 'synthetic-test-key', ...(fixture?{vrm:{getAccessToken:()=> 'synthetic-vrm-token'}}:{}), fetch: async (url, init) => {
     calls.push(url);
     const json = value => new Response(JSON.stringify(value), { status: 200 });
     if (url.includes('/auth/v1/user')) return json({ id: who.legacy });
     if (url.includes('/rest/v1/profiles?')) return json([{ user_id: who.legacy, full_name: who.name || 'Fixture', role: who.department, active, archived_at: null }]);
     if (url.includes('/rest/v1/user_profiles?')) return json([{ user_id: who.actor, display_name: who.name || 'Fixture', department: who.department, active }]);
     if (url.includes('/rest/v1/user_roles?')) return json(roleActive ? [{ role_id: 'b0000000-0000-4000-8000-000000000001', roles: { code: who.role, organization_id: org } }] : []);
+    if (fixture) return json(fixture(url,init));
     throw new Error('Unexpected transport: ' + url);
   } });
   const request = (path, method = 'GET') => handler(new Request('https://bridge.example', { method: 'POST', headers: { Authorization: 'Bearer synthetic-token', 'Content-Type': 'application/json', Origin: 'https://cypressriveroasis2023-sudo.github.io' }, body: JSON.stringify({ path, method, body: null }) }));
   return { request, calls };
 }
+
+test('Owner refresh requests actual Victron battery telemetry, unlike a saved fleet read', async () => {
+  const now = Math.floor(Date.now()/1000);
+  const item = {installationId:3700007,name:'HELIOS 007'};
+  let power = [];
+  const fixture = (url,init) => {
+    const path = new URL(url).pathname;
+    if(path.endsWith('/cos_vrm_fleet_snapshot'))return {items:[item],power,lastSuccessAt:new Date(now*1000).toISOString(),lastAttemptAt:null,errorCode:null,retryAfterAt:null,syncing:false,scheduleActive:true};
+    if(path.endsWith('/cos_vrm_dashboard_embeds'))return {};
+    if(path.endsWith('/cos_vrm_fleet_begin'))return {leaseId:'11111111-1111-4111-8111-111111111111'};
+    if(path.endsWith('/cos_vrm_fleet_finish')){
+      const installed=JSON.parse(init.body).p_items[0];
+      assert.equal(installed.installationId,item.installationId);
+      if(installed.power)power=[{...item,measurements:installed.power.observations,lastAttemptAt:installed.power.checkedAt,errorCode:installed.power.errorCode}];
+      return true;
+    }
+    if(path==='/v2/users/me')return {success:true,user:{id:1}};
+    if(path==='/v2/users/1/installations')return {success:true,records:[{idSite:item.installationId,name:item.name}]};
+    if(path===`/v2/installations/${item.installationId}/diagnostics`){
+      assert.equal(init.method,'GET');
+      return {success:true,num_records:1,records:[{idSite:item.installationId,timestamp:now,instance:0,dbusServiceType:'system',dbusPath:'/Dc/Battery/Soc',rawValue:82.5}]};
+    }
+    throw Error('Unexpected test request: '+path);
+  };
+  const owner=bridge(identities.owner,{fixture});
+  assert.equal((await owner.request('/api/vrm-fleet')).status,200);
+  assert.equal(owner.calls.some(url=>url.includes('vrmapi.')),false);
+  const it=bridge(identities.teddy,{fixture});
+  assert.equal((await it.request('/api/vrm-fleet/refresh')).status,403);
+  assert.equal(it.calls.some(url=>url.includes('vrmapi.')),false);
+  const response=await owner.request('/api/vrm-fleet/refresh');
+  assert.equal(response.status,200);
+  const data=await response.json();
+  assert.equal(data.power[0]?.measurements[0]?.value,82.5);
+  assert.equal(data.power[0]?.measurements[0]?.observedAt,new Date(now*1000).toISOString());
+});
 
 test('linked Owner advertises the Victron read already allowed by the backend', async () => {
   const f = bridge(identities.owner);

@@ -2,6 +2,7 @@ import { deployCheck, newlyDeployed } from './vrmDeployCheck';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, OperationsApiError } from './api';
 import { getVrmFleet } from './vrmFleetApi';
+import { vrmRefreshOutcome } from './vrmRefreshOutcome';
 import { readVrmFleetConfig, type VrmUnit } from '../../supabase/functions/cos-operations-pages/vrm';
 import './vrm.css';
 import VrmReadOnlyDashboard from './VrmReadOnlyDashboard';
@@ -31,7 +32,7 @@ function syncDescription(sync:FleetSync) {
     not_configured:'Automatic fleet sync is not configured.',
     idle:'Fleet sync is waiting for its first run.',
     syncing:'Fleet sync is in progress.',
-    current:'Fleet is up to date.',
+    current:'Fleet list synced.',
     stale:'Fleet sync is delayed. Showing the last saved installations.',
     error:'Fleet sync could not complete.',
   }[sync.state];
@@ -76,6 +77,8 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
+  const [refreshNote, setRefreshNote] = useState('');
+  const lastPower = useRef<ReturnType<typeof readDashboardPower>>({rows:[],invalid:false});
   const [revision, setRevision] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // Field or Shop per mHelp, read once. Until it loads (or if it fails) every unit stays "Placement unknown" and nothing is flagged.
@@ -104,18 +107,22 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
   const request = useRef(0);
   const hint = useRef<SelectionHint>({initialUnit,initialInstallationId});
   const latestUnits = useRef<VrmUnit[]>([]);
-  const refresh = useCallback(async (discover = false) => {
+  const refresh = useCallback(async (discover = false, manual = false) => {
     if (!mounted.current || !valid.current || running.current) return;
     running.current = true;
     const current = ++request.current;
     setLoading(true);
+    if (manual) setRefreshNote('');
     try {
       const data = (await getVrmFleet(api, discover && canDiscover)).data;
       const fleet = readVrmFleetConfig(data);
       if (!mounted.current || !valid.current || current !== request.current) return;
       latestUnits.current = fleet.items;
       setUnits(fleet.items);
-      setPower(readDashboardPower(data.power, fleet.items));
+      const nextPower = readDashboardPower(data.power, fleet.items);
+      if (manual) setRefreshNote(vrmRefreshOutcome(lastPower.current,nextPower,fleet.sync));
+      lastPower.current = nextPower;
+      setPower(nextPower);
       setNow(Date.now());
       setSync(fleet.sync);
       setSelected(previous => fleet.items.some(item => item.installationId === previous)
@@ -127,7 +134,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
       // A transient read failure retains the last successful fleet. Failed
       // authorization clears all installation details and approved sharing links.
       if (cause instanceof OperationsApiError && [401,403].includes(cause.response.status)) {
-        latestUnits.current = []; setUnits([]); setPower({rows:[],invalid:false}); setSelected(null); setSync(null); setLoaded(false);
+        latestUnits.current = []; lastPower.current = {rows:[],invalid:false}; setRefreshNote(''); setUnits([]); setPower({rows:[],invalid:false}); setSelected(null); setSync(null); setLoaded(false);
       }
       setError(cause instanceof Error ? cause.message : 'The Victron fleet could not be loaded.');
     } finally {
@@ -142,7 +149,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     let active = true;
     const clear = () => {
       valid.current = false; request.current += 1; running.current = false;
-      latestUnits.current = []; setUnits([]); setPower({rows:[],invalid:false}); setSelected(null); setSync(null); setLoaded(false); setLoading(false); setPrivateInvalidated(true);
+      latestUnits.current = []; lastPower.current = {rows:[],invalid:false}; setRefreshNote(''); setUnits([]); setPower({rows:[],invalid:false}); setSelected(null); setSync(null); setLoaded(false); setLoading(false); setPrivateInvalidated(true);
       setError('Your session changed. Reload COS Operations to verify the current account.');
     };
     const parentMessage = (event:MessageEvent) => { if (event.origin === location.origin && event.source === window.parent && event.data?.type === 'COS_OPERATIONS_HIDE_PRIVATE_EVIDENCE') clear(); };
@@ -251,9 +258,10 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
       </div>}
       <div className='purchase-actions vrm-hero-actions'>
         <a className='operations-reference-link vrm-hero-btn vrm-hero-primary' href='https://vrm.victronenergy.com/installation-overview' target='_blank' rel='noopener noreferrer'><svg viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5'/></svg>Open in VRM</a>
-        <button className='secondary vrm-hero-btn' onClick={() => void refresh(canDiscover)} disabled={loading || privateInvalidated}><svg className={loading ? 'vrm-spin' : ''} viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7'/></svg>{loading ? 'Checking fleet…' : canDiscover ? 'Refresh fleet' : 'Reload saved fleet'}</button>
+        <button className='secondary vrm-hero-btn' onClick={() => void refresh(canDiscover, true)} disabled={loading || privateInvalidated}><svg className={loading ? 'vrm-spin' : ''} viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d='M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7'/></svg>{loading ? 'Checking fleet…' : canDiscover ? 'Refresh fleet' : 'Reload saved fleet'}</button>
       </div>
     </div>
+    {!error && refreshNote && <p role='status' className='vrm-sync-line'>{refreshNote}</p>}
     {error && <p role='alert'>{error}{privateInvalidated ? '' : loaded ? ' Showing the last successfully loaded fleet; it may be out of date.' : ' Reload the fleet to try again.'}</p>}
     {units.length > 0 && <ul className='vrm-fleet-summary' aria-label='Fleet power summary'>{summary.map(item => <li key={item.label} className={'vrm-tone-'+item.key}><strong>{item.value}</strong><span>{item.label}</span></li>)}</ul>}
     {units.length > 0 && placed > 0 && <section className={'vrm-attention' + (attention.length ? '' : ' vrm-attention-clear')} aria-label='Needs attention'>
@@ -401,6 +409,6 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     })()}
     <p className='vrm-note'>{enabled} embedded dashboards · {units.length-enabled} COS read-only power views. New installations appear automatically after discovery. Installation names and portal links come from the saved fleet; battery and solar readings come from Victron.</p>
     </>}
-    <details className='vrm-help'><summary>Dashboard help &amp; reporting</summary><p>Battery, solar, and load readings are supplied by Victron. Additional measurements depend on the equipment reporting from this installation. Use its VRM portal for history, alarms, and detailed charts. Tile colors: green 50% and up, amber 20–49%, red under 20%, grey when the reading is older than 45 minutes or missing. Units mHelp says are in the shop sit at the bottom; one that is not powered says Not powered and is not counted as down.</p><p>Readings update at this unit’s configured VRM reporting interval. Check the dashboard’s last-update time before treating a reading as current. Reload view reloads the selected dashboard. {canDiscover ? 'Refresh fleet asks the server to discover installations now.' : 'Reload saved fleet reads the current saved installations. Fleet discovery and sharing settings remain with your Owner.'} This visible workspace checks the saved fleet every minute; automatic discovery runs separately every 15 minutes when configured.</p><p>For history, alarms, trends, and installation settings, use Open in VRM with your Victron account. COS displays existing approved Victron embeds or its own read-only power view. New installations do not need public sharing for the COS view. Neither view changes equipment settings.</p></details>
+    <details className='vrm-help'><summary>Dashboard help &amp; reporting</summary><p>Battery, solar, and load readings are supplied by Victron. Additional measurements depend on the equipment reporting from this installation. Use its VRM portal for history, alarms, and detailed charts. Tile colors: green 50% and up, amber 20–49%, red under 20%, grey when the reading is older than 45 minutes or missing. Units mHelp says are in the shop sit at the bottom; one that is not powered says Not powered and is not counted as down.</p><p>Readings update at this unit’s configured VRM reporting interval. Check the dashboard’s last-update time before treating a reading as current. Reload view reloads the selected dashboard. {canDiscover ? 'Refresh fleet checks for installations and newer power readings from Victron. It cannot force a unit to send a new reading.' : 'Reload saved fleet reads the current saved installations. Fleet discovery and sharing settings remain with your Owner.'} This visible workspace checks the saved fleet every minute; automatic discovery runs separately every 15 minutes when configured.</p><p>For history, alarms, trends, and installation settings, use Open in VRM with your Victron account. COS displays existing approved Victron embeds or its own read-only power view. New installations do not need public sharing for the COS view. Neither view changes equipment settings.</p></details>
   </section>;
 }
