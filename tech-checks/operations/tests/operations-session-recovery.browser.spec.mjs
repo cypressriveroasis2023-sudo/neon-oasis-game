@@ -12,9 +12,9 @@ const unit={id:unitId,unitNumber:'Helios 1',modelName:'Helios',status:'field',cu
 const health=snapshot([resource('9001','Helios 1')]);
 const field={items:[unit],inventoryItems:[unit],summary:{fieldUnits:1,mappedUnits:1,unitGps:0,missingGps:0},generatedAt:fresh};
 const deferred=()=>{let resolve;const promise=new Promise(done=>resolve=done);return {promise,resolve};};
-async function mount(page,{it=false,locationWrites=false,tv=false}={}){
- const session={...structuredClone(owner),features:{...owner.features,fieldLocationVerification:locationWrites}};
- const state={session:it?{...session,legacyOwner:false,role:'IT',productionOwnerUserId:null}:session,calls:[],errors:[],sessionGate:null,healthGate:null,routerStatus:200,sessionStatus:200,sessionReads:0};
+async function mount(page,{it=false,verifiedIt=false,locationWrites=false,tv=false}={}){
+ const session={...structuredClone(owner),features:{...owner.features,fieldLocationVerification:locationWrites,fleetPlacementEdit:verifiedIt}};
+ const state={session:it?{...session,legacyOwner:false,role:'IT',productionOwnerUserId:null,...(verifiedIt?{productionTechnicianUserId:'33333333-3333-4333-8333-333333333333'}:{})}:session,calls:[],errors:[],sessionGate:null,healthGate:null,routerStatus:200,sessionStatus:200,sessionReads:0};
  page.on('pageerror',error=>state.errors.push(error.message));
  await page.addInitScript(()=>{window.recoveryInvalidations=[];window.recoveryHides=0;window.addEventListener('message',event=>{if(event.origin===location.origin&&event.source===window.parent&&event.data?.type==='COS_OPERATIONS_HIDE_PRIVATE_EVIDENCE')window.recoveryHides++;});window.addEventListener('cos-private-data-invalidated',event=>window.recoveryInvalidations.push({reason:event.detail?.reason||'untyped',at:Date.now()}));});
  await page.clock.install({time:new Date(now-60000)});await page.clock.pauseAt(new Date(now));
@@ -27,6 +27,10 @@ async function mount(page,{it=false,locationWrites=false,tv=false}={}){
   const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, content-type'};
   if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
   const body=request.postDataJSON();state.calls.push(body);
+  if(verifiedIt&&body.path==='/api/fleet/units/'+unitId+'/shop-placement'){
+   const baseline={contract:'COS_FLEET_SHOP_PLACEMENT_V1',unitId,unitNumber:'Helios 1',proof:'a'.repeat(64),auditId:null,placement:'UNKNOWN'};
+   return route.fulfill({headers,json:body.method==='POST'?{...baseline,placement:'SHOP',saved:true,auditId:body.body.requestId,recordedAt:new Date(now+1000).toISOString()}:baseline});
+  }
   if(body.method!=='GET')return route.fulfill({status:400,headers,json:{error:'Synthetic writes disabled'}});
   if(body.path==='/api/session'){
    state.sessionReads++;const data=structuredClone(state.session),status=state.sessionStatus,gate=state.sessionGate;
@@ -96,6 +100,35 @@ for(const trigger of ['host-hide','pagehide','untyped-security-event','second-to
 test('verification 401 is one failed attempt with no recursive retry',async({page})=>{
  const {app,state,initialSessions}=await mount(page);state.sessionStatus=401;await renewal(page,app);await blocked(app);await page.clock.runFor(20*60000);expect(state.sessionReads).toBe(initialSessions+1);readOnly(state);
 });
+test('verified Fleet IT reconnects during a save without replaying it; one explicit retry succeeds',async({page})=>{
+ const {app,state,initialSessions}=await mount(page,{it:true,verifiedIt:true});
+ const field=app.locator('.cos-fleet-stat-field strong');
+ const prepare=async()=>{
+  await app.locator('.cos-fleet-unit-row').filter({hasText:'Helios 1'}).click();
+  const placement=app.getByRole('region',{name:'Unit placement'});
+  await placement.getByRole('button',{name:'Move to Shop / ROOT',exact:true}).click();
+  await placement.getByLabel('Shop move reason').fill('Synthetic return');
+  const confirm=placement.getByRole('button',{name:'Confirm move to Shop / ROOT'});
+  await expect(confirm).toBeEnabled();
+  return {placement,confirm};
+ };
+ const first=await prepare(),gate=deferred();state.sessionGate=gate;
+ await page.evaluate(()=>window.syntheticSession='synthetic-it-new-session');
+ await clickAfterTrial(first.confirm);
+ await expect.poll(()=>reasons(app)).toContain('token-renewed');
+ await page.clock.runFor(1);
+ await expect.poll(()=>state.sessionReads).toBe(initialSessions+1);
+ await expect(privateView(app)).toHaveCount(0);
+ expect(state.calls.filter(call=>call.method==='POST')).toHaveLength(0);
+ gate.resolve();await expect(field).toHaveText('1');
+ expect(state.calls.filter(call=>call.method==='POST')).toHaveLength(0);
+ const fresh=await prepare();
+ await clickAfterTrial(fresh.confirm);
+ await expect(fresh.placement.getByRole('status')).toContainText('Shop / ROOT confirmed for Helios 1');
+ expect(state.calls.filter(call=>call.method==='POST')).toHaveLength(1);
+ expect(state.errors).toEqual([]);
+});
+
 test('late old saved-data responses cannot reopen a cleared unit drawer after recovery',async({page})=>{
  const {app,state}=await mount(page),gate=deferred();await app.locator('.cos-fleet-unit-row').first().click();await expect(app.getByRole('dialog')).toBeVisible();
  state.healthGate=gate;await app.getByRole('dialog').getByRole('button',{name:'↻ Refresh data',exact:true}).click();await expect.poll(()=>state.healthGate).toBe(null);
