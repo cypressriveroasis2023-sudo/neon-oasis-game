@@ -13,7 +13,7 @@ import mapData from './boardMap.json';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
-import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTrouble';
+import {FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
@@ -41,7 +41,7 @@ const ROUTER_CSS = `
 .rtr dd a{color:inherit}
 `;
 
-const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div>\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>One count here, and it is mHelp’s camera units. mHelp’s own field total is higher because it counts stands and poles as well. The camera systems see fewer, because some units in mHelp have no camera record in COS yet; those show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
+const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div>\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>In Field is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
 /* A shadow root can be attached to an element only once, so a host that is mounted again gets its first root back. */
 const ROOTS = new WeakMap();
 
@@ -74,7 +74,7 @@ const VENDOR_CSS = `
 @media (max-width:520px){.ven .vdays{grid-template-columns:1fr 1fr 1fr}.ven .vdays b:first-child,.ven .vday{grid-column:1/-1}.ven .vdays b:first-child{display:none}}
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + TROUBLE_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -91,7 +91,7 @@ const MH_CATCH_UP_MS = 2 * 60 * 1000;
 try { document.addEventListener("visibilitychange", () => { if(!document.hidden) BOARD_SHOWN_AT = Date.now(); }); } catch { /* no document: nothing to watch */ }
 const S = { meta:null, units:[], edits:{}, filter:"down", fam:"all", q:"", view:"board", openId:null, form:null,
             db:null, user:null, mcp:null, uid:null, canWrite:null, feedNote:"", editsReady:false, busy:false,
-            mh:null, pdone:{}, psec:"place", pins0:null, checks:{}, tc:null, tcOpen:false, chk:null, tr:null };
+            mh:null, pdone:{}, psec:"place", pins0:null, checks:{}, tc:null, tcOpen:false, chk:null };
 /* One count. A device that had picked a way of counting forgets it. */
 try{ localStorage.removeItem("cos-count-mode"); }catch(_){}
 const $ = id => root.getElementById(id);
@@ -225,11 +225,11 @@ function view(u){
 
 /* ---------- drawing ---------- */
 /* A unit that is in mHelp but has no camera record. It still counts, because mHelp is the official count. */
-function pseudo(r){ const f=famOfCat(r.cat), place=r.place, nm = place==="field" && notMonitored(r);
+function pseudo(r, support = false){ const f=famOfCat(r.cat), place=r.place, nm = place==="field" && (support || notMonitored(r));
   const fam = ({SP:1,SS:1,RG:1,HE:1}[f]) ? "Alibi" : ({SN:1,S4:1,CV:1,TH:1,RD:1,RSU:1}[f]) ? "Avigilon" : (f==="RC"||f==="Recon") ? "Recon II" : "Other";
   return { id:"mh~"+r.id, k:r.label, name:r.label.replace(/\s*-?\s*DO NOT USE/i,"").trim(), fam, type:r.cat, place, site: place==="field" ? r.cust : "", ip:"", note:"", hand:{}, e:S.edits["mh~"+r.id]||{}, edited:false,
-    mhOnly:true, nm, counted:true, rec:r, fs: nm ? "nm" : "unknown", status: nm ? "nm" : place==="field" ? "unknown" : "shop", side:"",
-    why: nm ? (r.cat==="Wall-E" ? "Equipment that goes with a Recon. It has no cameras of its own, so there is nothing to check." : "A witness camera: watched, not monitored, so COS does not check it.")
+    mhOnly:true, nm, support, counted:true, rec:r, fs: nm ? "nm" : "unknown", status: nm ? "nm" : place==="field" ? "unknown" : "shop", side:"",
+    why: support ? "This equipment has no camera health status." : nm ? (r.cat==="Wall-E" ? "Equipment that goes with a Recon. It has no cameras of its own, so there is nothing to check." : "A witness camera: watched, not monitored, so COS does not check it.")
       : "mHelp lists this unit. COS has no camera record under this name, so the board cannot tell whether it is up.",
     u:{ s:"m", o:"", n:0, on:0, off:0, t:0, lo:0, ip:"", bad:"", pid:r.id, fl:r.flag==="D"?"x":"", rs:"", rt:0, ri:"", rp:"", rr:"", ro:0, rm:"" } }; }
 /* mHelp is the official count: a unit counts only if mHelp has it, and mHelp decides shop or field unless someone set it by hand here. */
@@ -257,14 +257,21 @@ function render(){
   if(S.refreshNote) sub.push(S.refreshNote);
   $("asofSub").replaceChildren(...sub.map(t=>h("span",{class:"warnline",text:t})));
 
-  const vs = allViews(); const c = {down:0,issues:0,up:0,unknown:0,shop:0,shopOnline:0,notin:0,excl:0};
+  const vs = allViews(); const c = {down:0,issues:0,up:0,unknown:0,shop:0,shopOnline:0,notin:0,excl:0,nm:0};
   /* Count what the family chips are showing. The tiles used to count every unit
      while the list under them obeyed the chips, so with Avigilon picked the tile
      could read "2 online in shop" above a list that said nothing matches. A tile
      and the list it sits over must never disagree. The TV board has no chips. */
   const inFamily = (v:any) => S.fam === "all" || v.fam === S.fam;
-  for(const v of (TV.on ? vs : vs.filter(inFamily))) c[v.status]++;
-  if(TV.on){ drawTv(vs, c); return; }
+  if(TV.on){ for(const v of vs) c[v.status]++; drawTv(vs, c); return; }
+  const health = (v:any) => v.place==="field" && (!v.mhOnly || (v.fam!=="Other" && !v.nm));
+  const wholeField = S.mh ? [
+    ...vs.filter(v => (v.mhOnly ? v.rec : v.mh && v.mh.rec)?.place === "field")
+      .map(v => v.place === "field" ? (v.mhOnly && !health(v) && !v.nm ? pseudo(v.rec,true) : v) : pseudo(v.mh.rec)),
+    ...(S.mh.fieldSupport || []).map(r => pseudo(r,true)),
+  ] : vs.filter(v => v.place==="field" && v.status!=="excl");
+  for(const v of wholeField) if(v.support || !S.vmap[v.id]) S.vmap[v.id]=v;
+  for(const v of vs.filter(inFamily)) if(v.status!=="unknown" || health(v)) c[v.status]++;
   /* One count. mHelp is the official list: a unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here. */
   if(S.mh ? S.filter==="excl" : S.filter==="notin") S.filter="field";
   /* James, 27 Nov: mHelpDesk refused COS's saved login at 2 AM and nobody knew until 3 PM, while Snipers and CAM Vs
@@ -283,20 +290,24 @@ function render(){
      is worse, so it stays, marked so it cannot be taken for the official one. A sentence above the tiles did not
      do that: a glance takes in the numbers, not the caveat. Dimmed, dashed and labelled in the block, it does. */
   $("kpi").classList.toggle("prov", !S.mh);
-  const tile=(key,cls)=>h("button",{class:"tile "+cls,type:"button","aria-pressed":String(S.filter===key),onclick:()=>setFilter(key)},h("span",{class:"num",text:c[key]}),h("span",{class:"lab",text:LABEL[key]}));
-  $("tiles").replaceChildren(tile("down","t-down"),tile("issues","t-issues"),tile("unknown","t-unknown"),tile("up","t-up"));
-  const mini=(key,num,lab)=>h("button",{class:"mini",type:"button","aria-pressed":String(S.filter===key),onclick:()=>setFilter(key)},h("b",{text:num}),lab);
-  $("shoprow").replaceChildren(...[mini("field",c.down+c.issues+c.up+c.unknown,"in the field"),mini("shopAll",c.shop+c.shopOnline,"in the shop"),mini("shopOnline",c.shopOnline,"online in shop"), !S.mh ? (c.excl ? mini("excl",c.excl,"marked do not use") : null) : mini("notin",c.notin,"not in mHelp")].filter(Boolean));
+  const tile=(key,cls,lab)=>h("button",{class:"tile "+cls,type:"button","aria-pressed":String(S.filter===key),"aria-controls":"list",onclick:()=>openCount(key)},
+    h("span",{class:"num",text:c[key]}),h("span",{class:"lab",text:lab}));
+  $("fieldHeadline").replaceChildren(h("button",{class:"field-total",type:"button","aria-pressed":String(S.filter==="field" && S.fam==="all"),"aria-controls":"list",onclick:()=>openCount("field")},
+    h("span",null,h("b",{text:"In Field"}),h("small",{text:S.mh ? "All equipment · mHelp" : "mHelp total unavailable"})),h("strong",{text:S.mh ? S.mh.meta.field : "—"})));
+  $("tiles").replaceChildren(tile("up","t-up","Online"),tile("down","t-down","Offline"),tile("unknown","t-unknown","Unknown"),tile("issues","t-issues","Camera Issues"));
+  const mini=(key,num,lab)=>h("button",{class:"mini",type:"button","aria-pressed":String(S.filter===key),"aria-controls":"list",onclick:()=>openCount(key)},
+    h("b",{text:num}),lab);
+  $("shoprow").replaceChildren(...[mini("shopAll",c.shop+c.shopOnline,"in the shop"),mini("shopOnline",c.shopOnline,"online in shop"), !S.mh ? (c.excl ? mini("excl",c.excl,"marked do not use") : null) : mini("notin",c.notin,"not in mHelp")].filter(Boolean));
   $("provNote").textContent = S.mh ? "" : "Not the official count. These are what the camera systems can see, until mHelp has loaded.";
   $("provNote").hidden = Boolean(S.mh);
   const fams=[["all","All"],["Alibi","Alibi"],["Avigilon","Avigilon"],["Recon II","Recon II"]];
   $("fam").replaceChildren(...fams.map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(S.fam===k),onclick:()=>{S.fam=k;render();}},l)));
 
   const q=S.q.trim().toLowerCase();
-  const rows = vs.filter(v=>{
-    if(S.filter==="field"){ if(v.place!=="field" || v.status==="notin" || v.status==="excl") return false; }
+  const rows = (S.filter==="field" ? wholeField : vs).filter(v=>{
+    if(S.filter==="field"){ /* Already selected from mHelp placement above. */ }
     else if(S.filter==="shopAll"){ if(v.place!=="shop" || v.status==="notin" || v.status==="excl") return false; }
-    else if(v.status!==S.filter) return false;
+    else if(v.status!==S.filter || (S.filter==="unknown" && !health(v))) return false;
     if(S.fam!=="all" && v.fam!==S.fam) return false;
     if(q && !(v.name+" "+v.k+" "+v.site+" "+v.u.o+" "+v.type+" "+(v.u.pid||"")+" "+(v.ip||"")+" "+v.note).toLowerCase().includes(q)) return false;
     return true;
@@ -593,7 +604,7 @@ function rowEl(v){
   const sub=[h("span",{class:"pill",text:LABEL[v.status]})];
   sub.push(v.place==="field" ? (v.site||"No site on record") : (v.site||(v.retired?"Retired":"Shop")));
   if(v.edited) sub.push(h("span",{class:"tag",text:"By hand"}));
-  if(v.mhOnly) sub.push(h("span",{class:"tag",text: v.nm ? (v.type==="Wall-E" ? "Equipment" : "Witness") : "No camera feed"}));
+  if(v.mhOnly) sub.push(h("span",{class:"tag",text: v.nm ? (v.support || v.type==="Wall-E" ? "Equipment" : "Witness") : "No camera feed"}));
   if(v.status==="down"){ const r=routerRead(v.u); if(r.off) sub.push(h("span",{class:"tag",text:"Router down too"})); else if(r.on) sub.push(h("span",{class:"tag",text:"Router up"})); }
   if(v.srcDiff) sub.push(h("span",{class:"tag",text:SRC(v)+": "+v.feedPlace}));
   if(v.u.fl.includes("x")) sub.push(h("span",{class:"tag",text:"Do not use"}));
@@ -609,10 +620,22 @@ function rowEl(v){
     h("span",{class:"sub"},sub),
     seen, read);
 }
-function setFilter(k){ S.filter = (S.filter===k && k!=="field") ? "field" : k; render(); }
+/* A count is a direct link to those rows, not an on/off toggle. Searches narrow the
+   rows but not the tiles, so a count opens the full matching set for the current family. */
+function openCount(key){
+  S.filter=key;
+  if(key==="field") S.fam="all";
+  if(S.q){ S.q=""; $("q").value=""; }
+  render();
+  const count=$("count");
+  count.tabIndex=-1;
+  count.focus({preventScroll:true});
+  if($("cosb").classList.contains("wide")) $("boardList").scrollTop=0;
+  else count.scrollIntoView({block:"start",behavior:"instant"});
+}
 
 /* ---------- one unit ---------- */
-function openUnit(id){ S.openId=id; S.fold={}; S.form=null; S.ipShown=false; S.tr={unit:id, ans:{}}; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
+function openUnit(id){ S.openId=id; S.fold={}; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
 function closeUnit(){ S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
@@ -698,8 +721,8 @@ function diagnose(v){
     : r.on ? "The router answers, but nothing behind it is reporting. Think power to the cameras or recorder, the switch, or cabling."
     : "Cameras are not reporting and there is no router reading to narrow it down. Start with site power.";
   else if(fs==="issues"){ const off=offCams(v);
-    cause = off.length ? "The unit is reachable. Off: "+off.map(c=>c.name+(c.since ? " (since "+when(c.since)+")" : "")).join(", ")+". Troubleshoot below walks you through it."
-      : "The unit is reachable. Some cameras are off. Troubleshoot below walks you through it."; }
+    cause = off.length ? "The unit is reachable. Off: "+off.map(c=>c.name+(c.since ? " (since "+when(c.since)+")" : "")).join(", ")+". Check power and cabling on the affected cameras."
+      : "The unit is reachable. Some cameras are off. Check their power and cabling."; }
   else if(fs==="up") cause = r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date." : "Nothing wrong. All cameras are reporting.";
   else cause = v.why || "No fresh reading. Do not treat this as down.";
   return { cause, ck };
@@ -831,6 +854,18 @@ async function loadRouters(){
     const res = await hooks.loadRouters();
     if(!res || res.ok!==true || !res.data) return;
     S.rd = new Map(res.data.routers.map(r=>[unitKeyOf(r.unit), r]));
+    // The fast path only shows unique saved COS links. A display alias, IP,
+    // duplicate unit or shared serial cannot stand in for a saved match.
+    const units=new Map(), serials=new Map();
+    for(const r of res.data.routers){
+      const key=unitKeyOf(r.unit), serial=String(r.serial).trim().toUpperCase();
+      units.set(key,(units.get(key)||0)+1);
+      serials.set(serial,(serials.get(serial)||0)+1);
+    }
+    S.verifiedRouters=new Map(res.data.routers.filter(r=>{
+      const serial=String(r.serial).trim().toUpperCase();
+      return serial && units.get(unitKeyOf(r.unit))===1 && serials.get(serial)===1;
+    }).map(r=>[unitKeyOf(r.unit),r]));
     if(S.meta) render(); else if(S.openId) drawPanel();
     if(S.view==="punch" && S.meta) drawPunch();
   }catch(_){ /* the card simply has no router box */ }
@@ -845,76 +880,34 @@ function offCams(v){
 /* Out of power means the battery reading itself is low (under 20%), from a current reading. A Victron alarm on a full battery
    (Felix found 95% flagged) is shown as an alarm on the card, but it is not a reason to tell a tech the unit ran out of power. */
 function lowBattery(pw){ return !!(pw && pw.q!=="off" && pw.q!=="stale" && pw.q!=="none" && typeof pw.b==="number" && pw.b<20); }
-function troubleFacts(v){
-  const u=v.u, r=routerRead(u), pw=u.pw, live = pw && pw.q!=="off" && pw.q!=="stale" && pw.q!=="none";
-  return { status:v.fs, place:v.place, offCams:v.fs==="issues" ? offCams(v) : [], routerOn:r.on, routerOff:r.off,
-    power: live ? {low:lowBattery(pw), battery:pw.b, nightLow: typeof pw.nl==="number" ? pw.nl : null} : null,
-    canCheck: !!(hooks && typeof hooks.onCheckUnit==="function" && checkPid(v)),
-    routerPage: !!(u.ri && IPV4.test(u.ri) && /^\d+$/.test(u.rp)),
-    camPages: !!(v.ip && IPV4.test(v.ip) && (u.s==="a" || u.s==="v")) };
+/* Preserve the one-unit checker without a questionnaire or a send step. */
+function toolsBar(v){
+  if(v.mhOnly || !hooks || typeof hooks.onCheckUnit!=="function" || !checkPid(v)) return null;
+  const checking = S.chk && S.chk.unit===v.id && S.chk.state==="run";
+  return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy,onclick:()=>checkNow(v)},
+    h("b",{text:checking ? "Checking…" : "Check this unit now"}),
+    h("span",{text:checking ? "Waiting for the latest result" : "Run a live connection check"})));
 }
-/* Send to IT: the result goes onto the next daily IT sheet, Manager help YES flagged, instead of being copied by hand.
-   Sent once per result; a new answer makes a new result. Drawn only where the app can send. */
-function sendBox(v, at, note, tr){
-  if(!hooks || typeof hooks.onSendTrouble!=="function") return null;
-  const key = JSON.stringify(tr.ans), st = tr.sent && tr.sent.key===key ? tr.sent : null;
-  if(st && st.state==="done") return h("p",{class:"note s-up trsent",text:"Sent to IT"+(st.by ? " by "+st.by : "")+" · "+st.at+". It goes on the next IT sheet"+(at.managerHelp ? ", flagged for the manager." : ".")});
-  const go = async () => {
-    if(tr.sent && tr.sent.state==="run") return;
-    tr.sent = {key, state:"run", id: (tr.sent && tr.sent.key===key && tr.sent.id) || crypto.randomUUID()};
-    drawPanel();
-    try{
-      const got = await hooks.onSendTrouble({requestId: tr.sent.id, unitKey: v.k, unitName: v.name, result: at.title, next: at.next || "", managerHelp: !!at.managerHelp, note});
-      tr.sent = {key, state:"done", id: tr.sent.id, by: got && got.by || "", at: got && got.at ? when(Math.round(Date.parse(got.at)/1000)) : "just now"};
-    }catch(err){
-      tr.sent = {key, state:"fail", id: tr.sent.id, said: (err && err.message) || "COS could not send it. Copy the note instead."};
+/* Show the saved router beside the checker, not as a camera result. */
+function routerQuickLine(v){
+  if(v.place!=="field" || v.mhOnly) return null;
+  const r = S.verifiedRouters?.get(unitKeyOf(v.k));
+  const age = r?.at ? Date.now()-Date.parse(r.at) : NaN;
+  const fresh = Number.isFinite(age) && age>=0 && age<ROUTER_DETAIL_FRESH_MS;
+  const tone = fresh && r?.status==="online" ? "online" : fresh && r?.status==="offline" ? "offline" : "unknown";
+  const label = !r ? "Not confirmed" : !fresh ? "No fresh reading" : tone==="online" ? "Connected" : tone==="offline" ? "Offline" : "Unknown";
+  const detail = [r?.carrier, tone==="online" && signalWord(r.sig) ? signalWord(r.sig)+" signal" : "", r?.at ? "Read "+when(secOf(r.at)) : ""].filter(Boolean).join(" · ");
+  const open = () => {
+    const fold = $("panel").querySelector("#rtrBox");
+    if(fold instanceof HTMLDetailsElement){
+      fold.open=true;
+      fold.querySelector("summary")?.focus({preventScroll:true});
+      fold.scrollIntoView({block:"start"});
     }
-    drawPanel();
   };
-  return h("div",null,
-    h("button",{class:"trbtn go trsend",type:"button",disabled: !!(st && st.state==="run"),onclick:go}, st && st.state==="run" ? "Sending…" : "Send to IT"),
-    st && st.state==="fail" ? h("p",{class:"note s-down",text:st.said}) : null);
-}
-/* The bar of tools under the diagnosis: Troubleshoot and Check this unit now, big and in color. Null when the card has neither. */
-function toolsBar(v, tb){
-  const pid = !v.mhOnly && hooks && typeof hooks.onCheckUnit==="function" ? checkPid(v) : "";
-  if(!tb && !pid) return null;
-  const c = S.chk && S.chk.unit===v.id ? S.chk : null;
-  const jump = id => { const el=$("panel").querySelector("#"+id); if(el) el.scrollIntoView({behavior:"smooth", block:"start"}); };
-  return h("div",{class:"tools"},
-    tb ? h("button",{class:"tool t-tr",type:"button",onclick:()=>jump("trBox")},h("b",{text:"Troubleshoot"}),h("span",{text:"Step by step, from what COS knows"})) : null,
-    pid ? h("button",{class:"tool t-ck",type:"button",disabled:S.busy,onclick:()=>{ checkNow(v); jump("chkBox"); }},
-      h("b",{text: c && c.state==="run" ? "Checking…" : "Check this unit now"}),h("span",{text:"Ask the cameras right now"})) : null);
-}
-/* Troubleshoot: what COS knows first, then one question at a time. Returns null where there is nothing to troubleshoot. */
-function troubleBox(v){
-  if(v.mhOnly || v.u.s==="r") return null;
-  const f=troubleFacts(v), tr = S.tr && S.tr.unit===v.id ? S.tr : (S.tr={unit:v.id, ans:{}});
-  const walk=troubleWalk(f, tr.ans); if(!walk.at) return null;
-  const known=troubleKnown(f, when, s=>ago(s));
-  const box=h("div",{class:"box trb",id:"trBox"},h("h3",{text:"Troubleshoot"}));
-  if(known.length) box.append(h("ul",{class:"trknown"},known.map(k=>h("li",{text:k}))),h("p",{class:"note",text:"COS already knows this, so you don't have to look it up."}));
-  if(walk.trail.length) box.append(h("ol",{class:"trtrail"},walk.trail.map((t,i)=>t.auto ? h("li",null,
-    h("div",{class:"trback trauto"},h("span",{text:t.question}),h("b",{text:t.answer}))) : h("li",null,
-    h("button",{class:"trback",type:"button",onclick:()=>{ const keep={}; walk.trail.slice(0,i).forEach(x=>keep[x.id]=tr.ans[x.id]); tr.ans=keep; drawPanel(); }},
-      h("span",{text:t.question}),h("b",{text:t.answer}))))));
-  const at=walk.at;
-  if(at.kind==="step"){
-    box.append(h("span",{class:"trwho",text:at.who}),h("p",{class:"trq",text:at.question}),
-      h("ol",{class:"steps trhow"},at.how.map(t=>h("li",{text:t}))),
-      h("div",{class:"tropts"},at.options.map(o=>h("button",{class:"trbtn",type:"button",onclick:()=>{ tr.ans[at.id]=o.key; drawPanel(); }},o.label))));
-  } else {
-    const note=troubleNote(v.name, known, walk, fmtDate.format(new Date()));
-    box.append(h("div",{class:"trres t-"+at.tone},h("p",{class:"trq",text:at.title}),h("ul",null,at.todo.map(t=>h("li",{text:t}))),
-        h("p",{class:"trhelp",text:"Manager help: "+(at.managerHelp ? "YES — write what is needed; the manager arranges any visit." : "No")})),
-      h("pre",{class:"trnote",text:note}),
-      sendBox(v, at, note, tr),
-      h("div",{class:"tropts two"},
-        h("button",{class:"trbtn go",type:"button",onclick:()=>{ try{ navigator.clipboard.writeText(note).then(()=>toast("Note copied."),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy note"),
-        h("button",{class:"trbtn",type:"button",onclick:()=>{ tr.ans={}; drawPanel(); }},"Start over")));
-  }
-  if(walk.trail.length && at.kind==="step") box.append(h("p",{class:"note",text:"Tap an answer above to change it."}));
-  return box;
+  return h("section",{class:"router-quick router-"+tone,"aria-label":"Router reference, not camera health"},
+    h("div",null,h("span",{class:"router-quick-k",text:"Router · InHand"}),h("strong",{text:label}),detail ? h("small",{text:detail}) : null),
+    r ? h("button",{class:"router-quick-open",type:"button",onclick:open},"Router details") : null);
 }
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 /* Cards show the last part of an IP only. Copy IP and the unit links still use the whole address. */
@@ -1198,8 +1191,8 @@ function drawPanel(){
   if(v.note) kv.push(["Note", v.note]);
   const dl=h("dl",{class:"kv"}); for(const [a,b] of kv) dl.append(h("dt",{text:a}),h("dd",{text:b}));
 
-  const tb = troubleBox(v), ob = openBox(v);
-  const dg = diagBox(v, tb ? null : steps(v));
+  const ob = openBox(v);
+  const dg = diagBox(v, null);
   /* Fix it */
   const can = S.can===true;
   const fx=h("div",{class:"box"},h("h3",{text:"Fix the record"}),h("p",{class:"note",text:"Only when COS has this unit's facts wrong. These change the record, not the cameras."}));
@@ -1239,10 +1232,14 @@ function drawPanel(){
   if(!v.mhOnly && hooks && typeof hooks.onCheckUnit==="function"){
     const c = S.chk && S.chk.unit===v.id ? S.chk : null, pid = checkPid(v);
     if(!pid) cb=h("p",{class:"note",id:"chkBox",style:"margin:-4px 2px 0",text:"This unit has no A# in COS yet, so there is nothing to check it against. "+(canLinkA(v) && S.can===true ? "Add it under Fix the record with Add A#." : "Give it an A# in mHelp first.")});
-    else if(c) cb=h("div",{class:"box chkb",id:"chkBox"},h("p",{class:"note"+(c.state==="run" ? "" : c.state==="fail" ? " s-down" : c.tone==="up" ? " s-up" : c.tone==="down" ? " s-down" : ""),
-      text: c.state==="run" ? "Checking the cameras now…" : c.said}));
+    else if(c){
+      const tone = c.state==="run" ? "checking" : c.state==="fail" ? "unconfirmed" : c.tone==="up" ? "reachable" : c.tone==="down" ? "down" : "unconfirmed";
+      const heading={checking:"Checking the cameras",unconfirmed:"No confirmed result",reachable:"Connection check: Online",down:"Connection check: Offline"}[tone];
+      cb=h("div",{class:"box chkb check-"+tone,id:"chkBox",role:"status","aria-live":"polite"},
+        h("strong",{class:"check-title",text:heading}),c.said ? h("p",{class:"check-detail",text:c.said}) : null);
+    }
   }
-  const tools = toolsBar(v, tb), sbx = sentBox(v);
+  const tools = toolsBar(v), sbx = sentBox(v);
   /* James, 28 Nov: everything below the answer folds to one line that already says what is inside, so nothing has to
      be hunted for and nothing long is in the way. A fold opens by itself when it holds a problem or a form in use. */
   const rr = !v.mhOnly && S.rd ? (S.rd.get(unitKeyOf(v.k)) || S.rd.get(unitKeyOf(v.name))) : null;
@@ -1254,7 +1251,7 @@ function drawPanel(){
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
   const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, sbx, cb, camsBox(v), tb,
+  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, routerQuickLine(v), camsBox(v), sbx,
     fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
     v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
     fold(locBox(v), "Where it is", where, S.form==="pin"),

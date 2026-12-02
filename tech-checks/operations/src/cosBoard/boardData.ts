@@ -81,6 +81,7 @@ export type BoardMhelpRecord = {
 export type BoardMhelp = {
   meta: {at: number; total: number; field: number; shop: number; stands: number; standsField: number};
   recs: BoardMhelpRecord[];
+  fieldSupport: BoardMhelpRecord[];
 };
 
 export type BoardData = {
@@ -374,16 +375,18 @@ function address(value: unknown): string {
 export function boardMhelp(upload: unknown, addresses?: MhelpAddressMapResult | null): BoardMhelp | null {
   if (!record(upload) || !Array.isArray(upload.records)) return null;
   const pins = new Map((addresses?.pins || []).map(pin => [pin.productId, pin]));
-  const recs: BoardMhelpRecord[] = [];
+  const recs: BoardMhelpRecord[] = [], fieldSupport: BoardMhelpRecord[] = [];
   let field = 0, stands = 0, standsField = 0, total = 0;
   for (const item of upload.records) {
     if (!record(item) || typeof item.productId !== 'string') continue;
     total += 1;
     const place = item.placement === 'FIELD' ? 'field' : 'shop', cat = line(item.category);
     if (place === 'field') field += 1;
-    if (STANDS.has(cat)) { stands += 1; if (place === 'field') standsField += 1; continue; }
+    const isStand = STANDS.has(cat);
+    if (isStand) { stands += 1; if (place === 'field') standsField += 1; }
     const pin = pins.get(item.productId);
-    recs.push({
+    if (isStand && place !== 'field') continue;
+    (isStand ? fieldSupport : recs).push({
       id: item.productId, label: line(item.unitNumber), cat,
       flag: item.uploadLifecycle === 'DO_NOT_USE' ? 'D' : item.uploadLifecycle === 'MISSING' ? 'M' : '',
       place,
@@ -395,7 +398,7 @@ export function boardMhelp(upload: unknown, addresses?: MhelpAddressMapResult | 
   }
   recs.sort((left, right) => left.cat.localeCompare(right.cat) || left.label.localeCompare(right.label, undefined, {numeric: true}));
   const at = seconds(upload.source === 'mhelpdesk_api' ? upload.lastApiReadAt : upload.receivedAt);
-  return {meta: {at, total, field, shop: total - field, stands, standsField}, recs};
+  return {meta: {at, total, field, shop: total - field, stands, standsField}, recs, fieldSupport};
 }
 
 export type BoardInput = {
