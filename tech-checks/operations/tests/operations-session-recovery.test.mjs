@@ -74,6 +74,50 @@ test('a superseded TV session re-read checks the actor again and still drops a d
  f.requests[2].resolve({...owner,productionOwnerUserId:'22222222-2222-4222-8222-222222222222'});await flush();
  assert.equal(f.state.session,null);assert.equal(f.state.reloadRequired,true);
 });
+for(const phase of ['queued','verifying'])test('Owner TV quiet refresh during a '+phase+' token renewal restores the same session',async()=>{
+ const f=await fixture(owner,'tv');
+ f.controller.invalidate('token-renewed');
+ if(phase==='verifying')f.run();
+ f.controller.quietRefresh();
+ assert.equal(f.state.reloadRequired,false);
+ assert.equal(f.state.session,null);
+ f.run();
+ assert.equal(f.requests.length,2);
+ f.requests[1].resolve(structuredClone(owner));await flush();
+ assert.equal(f.state.reloadRequired,false);
+ assert.equal(f.state.checking,false);
+ assert.equal(f.state.session.role,'Owner');
+ assert.equal(f.state.session.productionOwnerUserId,owner.productionOwnerUserId);
+});
+test('Owner TV quiet refresh during a waiting recovery restores the same session',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const f=await fixture(owner,'tv');
+ f.controller.invalidate('token-renewed');f.run();
+ f.requests[1].reject(new TypeError('Offline'));await flush();
+ assert.equal(f.state.reloadRequired,false);
+ f.controller.quietRefresh();
+ assert.equal(f.state.reloadRequired,false);
+ f.run();
+ assert.equal(f.requests.length,3);
+ f.requests[2].resolve(structuredClone(owner));await flush();
+ assert.equal(f.state.reloadRequired,false);
+ assert.equal(f.state.session.role,'Owner');
+ assert.equal(f.state.session.productionOwnerUserId,owner.productionOwnerUserId);
+ f.controller.stop();
+});
+for(const phase of ['queued','verifying'])test('quiet refresh during '+phase+' Fleet IT recovery lets that recovery finish',async()=>{
+ const f=await fixture(fleetIt,'fleet');
+ f.controller.invalidate('token-renewed');
+ if(phase==='verifying')f.run();
+ f.controller.quietRefresh();
+ assert.equal(f.state.reloadRequired,false);
+ f.run();
+ assert.equal(f.requests.length,2);
+ f.requests[1].resolve({...fleetIt,name:'Updated display text'});await flush();
+ assert.equal(f.state.reloadRequired,false);
+ assert.equal(f.state.session.role,'IT');
+ assert.equal(f.state.session.productionTechnicianUserId,fleetIt.productionTechnicianUserId);
+});
 for(const reason of [undefined,'unknown','authentication-denied','security-hide',{},''])test('hard or unrecognized reason '+JSON.stringify(reason)+' requires reload without another read',async()=>{
  const f=await fixture();f.controller.invalidate(reason);f.run();assert.equal(f.state.reloadRequired,true);assert.equal(f.state.session,null);assert.equal(f.requests.length,1);
 });
