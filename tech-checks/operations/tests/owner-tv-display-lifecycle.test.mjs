@@ -8,6 +8,7 @@ import * as approvedNavigation from '../src/approvedCosNavigation.ts';
 import {primaryAreas} from '../src/visionAreas.ts';
 import {createOperationsSessionRecovery,guardSessionCallback} from '../src/operationsSessionRecovery.ts';
 import * as tvSessionHoldModule from '../src/tvSessionHold.ts';
+import {fleetVrmReadAllowed} from '../src/fleetDashboardModel.ts';
 
 // Execute OwnerApp's actual JSX/callback wiring and DailyBoard's actual display
 // effect. The hook host supplies only state/memo semantics, not a DOM or browser.
@@ -53,7 +54,7 @@ async function fixture(){
   './approvedCosNavigation':approvedNavigation,
   './visionAreas':{primaryAreas},'./VisionAreas':{default:'VisionAreas',AreaIcon:'AreaIcon',primaryWorkspace:active=>active},
   './unitTracker':{trackerAccess:()=>false},'../../it-feature-availability':{IT_DAILY_ONLY:false},
-  './tvSessionHold':tvSessionHoldModule,
+  './tvSessionHold':tvSessionHoldModule,'./fleetDashboardModel':{fleetVrmReadAllowed},
  };
  const exports={};vm.runInNewContext(appCode,{exports,window,location,history,URLSearchParams,Date,Event,require:name=>modules[name]||{default:name.slice(2)}},{filename:'App.tsx'});
  const context={window,location,history,URL,URLSearchParams,tvSessionHold:tvSessionHoldModule.tvSessionHold};vm.createContext(context);vm.runInContext(displayCode,context,{filename:'DailyBoard display effect'});

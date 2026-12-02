@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 
 // Live cos-mhelp-inventory-sync v31, archive 7a213eff89804ee4…, read 2026-11-17.
 // Every served file must match that archive. index.ts may differ only by the
-// reviewed #408 partnerPreviewDiagnostic addition.
+// reviewed #408 partnerPreviewDiagnostic and #659 renewal-lease changes.
 const root=new URL('../../supabase/functions/',import.meta.url);
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 const read=name=>readFileSync(new URL(name,root),'utf8');
@@ -35,7 +35,23 @@ export function partnerPreviewDiagnostic(cause:unknown):{providerOperation:'acco
 `;
 const SPREAD='...partnerPreviewDiagnostic(cause),';
 
-test('inventory repo matches live v31 except the #408 diagnostic',()=>{
+const TOKEN_SESSION='cos-operations-pages/mhelpTokenSession.ts';
+// PR #659 (b5295acf): reverse only the reviewed lease safeguards. The
+// original v31 hash stays pinned, so unrelated changes still fail this guard.
+const RENEWAL_LEASE_REVIEWED_EDITS = [
+ ["   // A missing or broken response does not mean the provider did not\n   // rotate the token. Keep the existing lease across uncertain outcomes so\n   // another worker cannot instantly replay a potentially consumed grant.\n   retainLease=true;\n", ""],
+ ["   if(cause instanceof MhelpTokenRenewalError&&cause.diagnostic.stage==='token_response'&&\n    cause.diagnostic.httpStatus!==null&&cause.diagnostic.httpStatus>=400&&cause.diagnostic.httpStatus<500&&cause.diagnostic.httpStatus!==408)retainLease=false;\n", ""],
+ ["   // Ambiguous provider outcomes and failed persistence retain the lease until expiry.\n", "   // A failed persistence attempt retains its lease until expiry to prevent overlapping rotations.\n"],
+];
+function undoReviewedRenewalLease(text){
+ for(const [current,previous] of RENEWAL_LEASE_REVIEWED_EDITS){
+  assert.equal(text.split(current).length-1,1,'Missing or duplicated reviewed #659 edit');
+  text=text.replace(current,previous);
+ }
+ return text;
+}
+
+test('inventory repo matches live v31 outside reviewed #408 and #659 edits',()=>{
  const index=read('cos-mhelp-inventory-sync/index.ts');
  assert.equal(index.split(ADDITION).length-1,1);
  assert.equal(index.split(SPREAD).length-1,1);
@@ -44,6 +60,7 @@ test('inventory repo matches live v31 except the #408 diagnostic',()=>{
  assert.equal(restored.includes('partnerPreviewDiagnostic'),false);
  for(const [name,hash] of Object.entries(LIVE)){
   if(name.endsWith('/index.ts'))continue;
-  assert.equal(sha256(read(name)),hash,name);
+  const source=read(name);
+  assert.equal(sha256(name===TOKEN_SESSION?undoReviewedRenewalLease(source):source),hash,name);
  }
 });

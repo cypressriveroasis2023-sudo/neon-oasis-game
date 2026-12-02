@@ -278,8 +278,39 @@ for(const boundary of ['actor','permissions','role','mode','logout','security-hi
  await page.clock.runFor(60000);await expect(tvBoard(app)).toBeVisible();await expect(app.locator('.tech-check-tv-card,.leaflet-marker-icon')).toHaveCount(0);readOnly(state);
 });
 test('TV remains quarantined during temporary verification failure then restores only after same-Owner proof',async({page})=>{
- const {app,state}=await mount(page,{tv:true});state.sessionStatus=503;await renewTv(page,app,'synthetic-retrying-tv');
- await expect(tvBoard(app)).toBeVisible();await expect(app.getByRole('status').filter({hasText:'Reconnecting'})).toBeVisible();
+ const {app,state,initialSessions}=await mount(page,{tv:true});state.sessionStatus=503;
+ // Observe scheduling only; keep the genuine recovery timer and its delay.
+ await app.locator('body').evaluate(()=>{
+  const original=window.setTimeout.bind(window),json=Response.prototype.json;
+  let consumed503=false;
+  Response.prototype.json=async function(...args){
+   const body=await json.apply(this,args);
+   if(this.status===503&&body?.error==='Synthetic authorization denied')consumed503=true;
+   return body;
+  };
+  window.syntheticRecoveryRetryCount=0;
+  window.setTimeout=(fn,delay,...args)=>{
+   if(consumed503&&delay===30000)window.syntheticRecoveryRetryCount++;
+   return original(fn,delay,...args);
+  };
+ });
+ const rejected=page.waitForResponse(response=>response.status()===503&&response.request().method()==='POST'&&response.request().postDataJSON()?.path==='/api/session');
+ await renewTv(page,app,'synthetic-retrying-tv');await (await rejected).finished();
+ const reconnecting=app.getByRole('status').filter({hasText:'Reconnecting'});
+ await expect(tvBoard(app)).toBeVisible();await expect(reconnecting).toBeVisible();
  await expect(app.locator('.tech-check-tv-card,.leaflet-marker-icon')).toHaveCount(0);
- state.sessionStatus=200;await page.clock.runFor(30000);await expect(tvBoard(app)).toBeVisible();await expect(app.getByRole('status').filter({hasText:'Reconnecting'})).toHaveCount(0);readOnly(state);
+ expect(state.sessionReads).toBe(initialSessions+1);
+
+ // The reconnecting screen also appears before the 503 has been handled.
+ // Don't advance the virtual clock until the retry timer is actually scheduled.
+ await expect.poll(()=>app.locator('body').evaluate(()=>window.syntheticRecoveryRetryCount)).toBe(1);
+ const verified=deferred();state.sessionStatus=200;state.sessionGate=verified;
+ try {
+  await page.clock.runFor(29999);expect(state.sessionReads).toBe(initialSessions+1);
+  await page.clock.runFor(1);
+  await expect.poll(()=>state.sessionReads).toBe(initialSessions+2);
+  await expect(reconnecting).toBeVisible();
+  await expect(app.locator('.tech-check-tv-card,.leaflet-marker-icon')).toHaveCount(0);
+ }finally{verified.resolve();}
+ await expect(tvBoard(app)).toBeVisible();await expect(reconnecting).toHaveCount(0);readOnly(state);
 });

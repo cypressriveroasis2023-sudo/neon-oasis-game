@@ -23,7 +23,7 @@ test('only Wall-E and the two named witness Spotters are not monitored', () => {
 test('a not-monitored unit is its own state: field, on the map, never Unknown', () => {
   assert.match(src, /nm:"Not monitored"/);
   assert.match(src, /status: nm \? "nm" : place==="field" \? "unknown" : "shop"/);
-  assert.match(src, /const nm = place==="field" && notMonitored\(r\)|nm = place==="field" && notMonitored\(r\)/);
+  assert.match(src, /nm\s*=\s*place==="field" && \(support \|\| notMonitored\(r\)\)/);
   // The four camera counts and the TV list never include it.
   assert.match(src, /function countNow\(\)\{ const c=\{down:0,issues:0,unknown:0,up:0\};/);
   // It stays on the map with its own colour, and out of the punch list's "Field, no camera feed".

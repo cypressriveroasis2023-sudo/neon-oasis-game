@@ -20,24 +20,27 @@ const rows = async db => (await db.query('select installation_id::int id, extrac
 
 test('each saved Helios reading leaves one history point; repeats and non-Helios rows add nothing', async () => {
   const db = await setup();
-  await save(db, 1, 'HELIOS 001', [obs('battery_soc', 80, '%', '2026-11-24T10:00:00Z')]);
+  const first = new Date(Math.floor(Date.now()/1000)*1000 - 30 * 60000).toISOString();
+  const second = new Date(Date.parse(first) + 15 * 60000).toISOString();
+  await save(db, 1, 'HELIOS 001', [obs('battery_soc', 80, '%', first)]);
   await db.exec(migration);
   // The migration seeds the reading already saved.
   assert.equal((await rows(db)).length, 1);
-  await save(db, 1, 'HELIOS 001', [obs('battery_soc', 75, '%', '2026-11-24T10:15:00Z'), obs('battery_soc', 60, '%', '2026-11-24T10:15:00Z', 'battery', 278),
-    obs('solar_power', 300, 'W', '2026-11-24T10:15:00Z'), obs('battery_power', -20, 'W', '2026-11-24T10:15:00Z'), obs('battery_voltage', 25.8, 'V', '2026-11-24T10:15:00Z')]);
+  await save(db, 1, 'HELIOS 001', [obs('battery_soc', 75, '%', second), obs('battery_soc', 60, '%', second, 'battery', 278),
+    obs('solar_power', 300, 'W', second), obs('battery_power', -20, 'W', second), obs('battery_voltage', 25.8, 'V', second)]);
   // Same reading saved again (an unplugged unit): no new point.
-  await save(db, 1, 'HELIOS 001', [obs('battery_soc', 75, '%', '2026-11-24T10:15:00Z')]);
-  await save(db, 2, 'Shop bench', [obs('battery_soc', 50, '%', '2026-11-24T10:15:00Z')]);
+  await save(db, 1, 'HELIOS 001', [obs('battery_soc', 75, '%', second)]);
+  await save(db, 2, 'Shop bench', [obs('battery_soc', 50, '%', second)]);
   const r = await rows(db);
   assert.equal(r.length, 2);
   // System reading wins over the separate battery monitor; never an average.
-  assert.deepEqual(r[1], {id: 1, t: Date.parse('2026-11-24T10:15:00Z') / 1000, soc: 75, solar_w: 300, battery_w: -20, voltage: 25.8});
+  assert.deepEqual(r[1], {id: 1, t: Date.parse(second) / 1000, soc: 75, solar_w: 300, battery_w: -20, voltage: 25.8});
 });
 
 test('without a system reading the lowest single battery is kept', async () => {
   const db = await setup(); await db.exec(migration);
-  await save(db, 3, 'HELIOS 003', [obs('battery_soc', 90, '%', '2026-11-24T11:00:00Z', 'battery', 278), obs('battery_soc', 15, '%', '2026-11-24T11:00:00Z', 'battery', 512)]);
+  const recent = new Date(Date.now() - 60000).toISOString();
+  await save(db, 3, 'HELIOS 003', [obs('battery_soc', 90, '%', recent, 'battery', 278), obs('battery_soc', 15, '%', recent, 'battery', 512)]);
   assert.equal((await rows(db))[0].soc, 15);
 });
 
