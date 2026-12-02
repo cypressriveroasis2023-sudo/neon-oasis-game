@@ -37,6 +37,7 @@ import PhoneTechLanding from './PhoneTechLanding';
 import PhoneFleetBoard from './PhoneFleetBoard';
 import {boardShownHere} from './FleetBoard';
 import {phoneBoardCounts, phoneTechnicianTodos} from './phoneTechLanding';
+import {prepareAvigilonFeed} from './cameraStatusFilters';
 import FleetCountReadout from './FleetCountReadout';
 import InventoryUnverifiedList from './InventoryUnverifiedList';
 import {censusFromCommandProducts,fleetCountsFromCameraFeed,fleetDashboardCounts,recorderLinksFromHealth,routerOfflineFact,selectFleetCounts} from './sharedFleetCounts';
@@ -311,7 +312,8 @@ function FleetDashboardLive({countsOnly=false,readingKey,initialPresentation,ope
  const addressTodos=(mhelpAddresses?.reviews||[]).map((review:{unitNumber:string;productId:string;address?:string})=>({unit:review.unitNumber,productId:review.productId,placement:'FIELD' as const,address:review.address}));
  const rowTodos=phoneTechnicianTodos(rows.map(row=>{const facts=(row.routers||[]).map(router=>routerOfflineFact(router,snapshotNow)).filter(fact=>fact.offline);const routerObservedAt=facts.reduce<number|null>((latest,fact)=>fact.at!==null&&(latest===null||fact.at>latest)?fact.at:latest,null);const cameraAt=row.cameraState==='online'&&row.camera.checkedAt?Date.parse(row.camera.checkedAt):NaN;return {name:row.displayName||row.name,placement:row.placement,cameraState:row.cameraState,support:row.support,routerOffline:facts.length>0,routerObservedAt,cameraOnlineAt:Number.isFinite(cameraAt)?cameraAt:null};}),addressTodos);
  const victronFeedFresh=!sourceErrors.victron&&Boolean(vrm)&&typeof vrm?.sync?.error!=='string';
- const phoneTodos=cameraUnits?.length?fleetProblems({cameras:cameraUnits.map(unit=>({unit:unit.unit,placement:unit.placement,state:unit.state,offline:unit.offline||0,online:unit.online||0,unknown:unit.unknown||0})),routers:rowTodos.filter(todo=>todo.kind==='router_offline').map(todo=>({unit:todo.unit,placement:'FIELD' as const,routerOffline:true as const,routerObservedAt:null,cameraOnlineAt:null})),addresses:addressTodos,power:batteryAlarmPower(cameraUnits,vrm,snapshotNow,readPowerAlarmSettings(typeof localStorage==='undefined'?null:localStorage),victronFeedFresh),victronFeedFresh,units:cameraUnits,unitNow:snapshotNow,unitRouters:routers?.items}):rowTodos;
+ const presentedCameras=cameraUnits?.length?prepareAvigilonFeed(cameraUnits, cameras.data?.rows, routers&&Array.isArray(routers.items)?routers.items:null, snapshotNow):null;
+ const phoneTodos=presentedCameras?fleetProblems({cameras:presentedCameras.map(unit=>({unit:unit.unit,placement:unit.placement,state:unit.state,offline:unit.offline||0,online:unit.online||0,unknown:unit.unknown||0})),routers:rowTodos.filter(todo=>todo.kind==='router_offline').map(todo=>({unit:todo.unit,placement:'FIELD' as const,routerOffline:true as const,routerObservedAt:null,cameraOnlineAt:null})),addresses:addressTodos,power:batteryAlarmPower(presentedCameras,vrm,snapshotNow,readPowerAlarmSettings(typeof localStorage==='undefined'?null:localStorage),victronFeedFresh),victronFeedFresh,units:presentedCameras,unitNow:snapshotNow,unitRouters:routers&&Array.isArray(routers.items)?routers.items:null}):rowTodos;
  const cameraCounts=fleetCountsFromCameraFeed(cameraUnits,recorderLinksFromHealth(cameras.data?.rows),snapshotNow,map||undefined,phoneTodos,routers?.items);
  const inventoryCounts=inventoryCensus?fleetDashboardCounts(inventoryCensus,snapshotNow,phoneTodos):null;
  const sharedCounts=cameraCounts??(inventoryCounts??selectFleetCounts([],snapshotNow,phoneTodos));

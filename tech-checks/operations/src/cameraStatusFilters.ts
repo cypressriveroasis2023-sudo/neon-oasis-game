@@ -3,7 +3,7 @@
 import type {UnitCameraStatus,UnitSource} from '../shared/starUnitStatus';
 import {canonicalCameraUnit} from './fieldCameraHealth';
 import {CAMERA_FRESH_MS} from './cameraEvidence';
-import {avigilonCheckAge, avigilonCheckAt, avigilonRouterFor, avigilonRouterVerdict} from './sharedFleetCounts';
+import {avigilonCheckAge, avigilonCheckAt, avigilonRouterFor, avigilonRouterVerdict, presentAvigilonUnit} from './sharedFleetCounts';
 import {exactUnitName, type RouterRow} from '../../supabase/functions/cos-operations-pages/routers';
 
 /** Where a unit's up/down reading comes from. */
@@ -130,10 +130,28 @@ const bySilence=(left:AvigilonSilence&{rank:number}, right:AvigilonSilence&{rank
  right.silenceMs-left.silenceMs||left.unit.localeCompare(right.unit, undefined, {numeric:true});
 
 /**
- * Unknown field Avigilon units. Failed checks come first, longest failing first
- * (from the first failure after the last success, when that time is known).
- * Then units whose router is not online, then units with no router row.
- * Star4Live and Recon units are not in this split.
+ * The server unit has no lastAnsweredAt. The last successful probe is already on
+ * the camera-health summary as serviceEvidence.lastOnlineAt. A row the server
+ * marked online or offline, with only observedAt, is that check.
+ * Then the same Unknown presentation the Camera status row uses.
+ */
+export function prepareAvigilonFeed(units:readonly UnitCameraStatus[], health:readonly {unit?:string;serviceEvidence?:{lastOnlineAt?:string|null}|null}[]|null|undefined, routers:readonly RouterRow[]|null|undefined, now:number):UnitCameraStatus[]{
+ return units.map(unit=>{
+  if(sourceOf(unit)!=='ip_check')return unit;
+  const answered=lastAnsweredIso(unit, health);
+  let next:UnitCameraStatus=answered&&unit.lastAnsweredAt!==answered?{...unit, lastAnsweredAt:answered}:unit;
+  if(!next.directCheck&&next.observedAt){
+   if((next.offline||0)>0)next={...next, directCheck:{status:'offline', at:next.observedAt, confirmed:next.state==='RED'}};
+   else if((next.online||0)>0&&(next.unknown||0)===0)next={...next, directCheck:{status:'online', at:next.observedAt, confirmed:false}};
+  }
+  return presentAvigilonUnit(next, routers, now);
+ });
+}
+
+/**
+ * Unknown field Avigilon units. Failed checks come first, longest since the last
+ * successful probe first. Then units whose router is not online, then units with
+ * no router row. Star4Live and Recon units are not in this split.
  */
 export function avigilonNotVerified(units:readonly UnitCameraStatus[], routerPlace:(unit:string)=>RouterPlace, now:number):AvigilonNotVerified{
  const failed:Array<AvigilonSilence&{rank:number}>=[], router:Array<AvigilonSilence&{rank:number}>=[], noRouter:Array<AvigilonSilence&{rank:number}>=[];

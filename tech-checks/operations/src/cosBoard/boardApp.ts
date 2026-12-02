@@ -17,7 +17,10 @@ import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTroubl
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
-import {avigilonCheckAge, avigilonStaleLine} from '../sharedFleetCounts';
+import {avigilonStaleLine} from '../sharedFleetCounts';
+
+/** Star4Live and the other board times. Avigilon silence uses avigilonCheckAge instead. */
+export function boardAgo(sec, nowSec){ const m=Math.max(0,Math.round(((nowSec||Date.now()/1000)-sec)/60)); if(m<60) return m+" min"; const hr=Math.round(m/60); if(hr<48) return hr+" h"; return Math.round(hr/24)+" days"; }
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -110,7 +113,7 @@ function h(tag, attrs, ...kids){
 const fmtDay = new Intl.DateTimeFormat("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZone:TZ});
 const fmtDate = new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:TZ});
 function when(sec){ if(!sec) return ""; const d=new Date(sec*1000); return (Date.now()-d.getTime() < 6*864e5 ? fmtDay : fmtDate).format(d); }
-function ago(sec, nowSec){ return avigilonCheckAge(sec*1000, (nowSec||Date.now()/1000)*1000); }
+function ago(sec, nowSec){ return boardAgo(sec, nowSec); }
 let toastTimer=null;
 function toast(msg, keep){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"), keep||7000); }
 

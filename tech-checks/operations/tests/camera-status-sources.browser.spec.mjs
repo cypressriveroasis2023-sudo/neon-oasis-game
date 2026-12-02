@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {mountFleet,fresh} from './fleet-dashboard-fixtures.mjs';
-import {now} from './fixtures/camera-evidence-fixtures.mjs';
+import {now, resource, snapshot, port} from './fixtures/camera-evidence-fixtures.mjs';
 import {openFleetView} from './fleet-view-navigation-helper.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
 
@@ -267,25 +267,36 @@ test('make-filtered status totals match the rows and map selection reveals anoth
 test('Needs attention shows the Not verified group, the last answer, and a no-router unit apart',async({page})=>{
  const answeredAt=new Date(now-134*60*60*1000).toISOString();
  const checkAt=fresh;
- const failed={unit:'SNIPER 168',placement:'FIELD',site:'Yard',siteNamePending:false,state:'RED',cameras:1,online:0,offline:1,unknown:0,down:[{name:'Avigilon check',status:'offline'}],onlineInShop:false,publicIp:'203.0.113.168',observedAt:checkAt,source:'ip_check',directCheck:{status:'offline',at:checkAt,confirmed:true},lastAnsweredAt:answeredAt,location:{latitude:29.76,longitude:-95.36,matchedAddress:null,source:'hand'}};
- const quiet={...failed,unit:'CAMV 013',state:'GREEN',online:1,offline:0,unknown:0,down:[],publicIp:'203.0.113.13',directCheck:{status:'online',at:checkAt,confirmed:false},lastAnsweredAt:checkAt,location:{latitude:29.77,longitude:-95.37,matchedAddress:null,source:'hand'}};
+ const failed={unit:'SNIPER 168',placement:'FIELD',site:'Yard',siteNamePending:false,state:'RED',cameras:1,online:0,offline:1,unknown:0,down:[{name:'Avigilon check',status:'offline'}],onlineInShop:false,publicIp:'203.0.113.168',observedAt:checkAt,source:'ip_check',location:{latitude:29.76,longitude:-95.36,matchedAddress:null,source:'hand'}};
+ const quiet={...failed,unit:'CAMV 013',state:'GREEN',online:1,offline:0,unknown:0,down:[],publicIp:'203.0.113.13',observedAt:checkAt,location:{latitude:29.77,longitude:-95.37,matchedAddress:null,source:'hand'}};
  const units=[failed,quiet];
  const body={contract:'COS_STAR_UNIT_STATUS_V1',units,counts:countUnits(units),feed:{provider:'star4live',syncedAt:fresh,status:'ok',enabled:true,fresh:true,ageMs:1000},handEditsRead:true,otherSourcesRead:true,canEdit:false};
  const router={id:'r-168',unitKey:'SNIPER 168',name:'SNIPER 168',model:'IR615',publicIp:null,unitIp:null,port:null,protocol:null,probeStatus:'offline',checkedAt:fresh,lastRecoveredAt:null,reportedStatus:'offline',reportedAt:fresh,reportedSource:'InHand live pull',savedLatencyMs:null,match:'unmatched',candidateUnit:null,gps:null};
- const {app}=await mountFleet(page,false,{routers:[router]});
+ const health=snapshot([
+  resource(168,'SNIPER 168',{serviceEvidence:port({lastOnlineAt:answeredAt,observedAt:checkAt,status:'offline'})}),
+  resource(13,'CAMV 013',{serviceEvidence:port({lastOnlineAt:checkAt,observedAt:checkAt,status:'online'})}),
+ ]);
+ const {app}=await mountFleet(page,false,{routers:[router],health});
  const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
  await page.route('**/functions/v1/cos-unit-camera-status',route=>route.request().method()==='OPTIONS'?route.fulfill({status:204,headers:cors}):route.fulfill({status:200,headers:cors,json:body}));
  await openFleetView(app,'Camera status');
  await app.locator('.cos-camera-about > summary').click();
  await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('0');
  await app.getByRole('button',{name:/Needs attention/}).click();
- await expect(app.getByRole('heading',{name:'Unknown / Not verified'})).toBeVisible();
- await expect(app.getByRole('heading',{name:'No router on record'})).toBeVisible();
- const failedRow=app.locator('.cos-camera-status-row').filter({hasText:'SNIPER 168'});
- const quietRow=app.locator('.cos-camera-status-row').filter({hasText:'CAMV 013'});
+ const list=app.locator('.cos-camera-status-list');
+ await expect(list.getByRole('heading',{name:'Unknown / Not verified'})).toBeVisible();
+ await expect(list.getByRole('heading',{name:'No router on record'})).toBeVisible();
+ const failedRow=list.locator('.cos-camera-status-row').filter({hasText:'SNIPER 168'});
+ const quietRow=list.locator('.cos-camera-status-row').filter({hasText:'CAMV 013'});
  await expect(failedRow).toContainText("didn't answer at the last check, 5 min ago");
  await expect(failedRow).toContainText('no answer for 134 h');
  await expect(quietRow).toContainText('answered 5 min ago · no router on record');
+ const todo=app.getByLabel('Technician to-do');
+ await expect(todo.getByRole('heading',{name:'Unknown / Not verified'})).toBeVisible();
+ await expect(todo).toContainText("didn't answer at the last check, 5 min ago");
+ await expect(todo).toContainText('no answer for 134 h');
+ await expect(todo).toContainText('answered 5 min ago · no router on record');
+ await expect(todo).not.toContainText('confirmed camera offline');
  await expect(failedRow.locator('.cos-camera-not-verified-age')).not.toContainText('no router on record');
  await expect(app.locator('.cos-camera-status-map [data-unit-id="SNIPER 168"]')).toHaveAttribute('data-health','unknown');
 });

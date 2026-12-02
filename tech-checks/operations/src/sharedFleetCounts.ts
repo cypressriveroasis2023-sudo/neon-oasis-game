@@ -272,16 +272,17 @@ export function avigilonCheckAt(unit: {directCheck?: {at?: string | null} | null
 }
 
 /**
- * How old a stamp is. Minutes under an hour are kept, and a fraction is never
- * rounded back under a whole minute: 20.4 min is 21 min, not 20.
+ * How old a stamp is. Round half up, the same way a minute is spoken:
+ * 20.4 min is 20 min, 20.5 min is 21 min, 59.5 min is 1 h, and 61 min is 1 h.
+ * Hours run through a week, so 47.6 h is 48 h and 134 h stays in hours.
  */
 export function avigilonCheckAge(atMs: number, now: number): string {
   const minutes = Math.max(0, now - atMs) / 60_000;
-  if (minutes < 60) return `${minutes === 0 ? 0 : Math.ceil(minutes - 1e-6)} min`;
+  const shownMin = Math.round(minutes);
+  if (shownMin < 60) return `${shownMin} min`;
   const hours = minutes / 60;
-  // Stay in hours through a week, so 47.6 h is 48 h and 134 h stays in hours.
-  if (hours < 24 * 7) return `${Math.ceil(hours - 1e-6)} h`;
-  const days = Math.ceil(hours / 24 - 1e-6);
+  if (hours < 24 * 7) return `${Math.max(1, Math.round(hours))} h`;
+  const days = Math.max(1, Math.round(hours / 24));
   return `${days} day${days === 1 ? '' : 's'}`;
 }
 

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {avigilonCheckAge, avigilonRouterFor, avigilonStaleLine, cameraFeedCensus, fleetCountsFromCameraFeed, presentAvigilonUnit} from '../src/sharedFleetCounts.ts';
-import {avigilonNotVerified, avigilonRouterPlace, lastAnsweredIso, fieldNeedsAttention, groupedUnits} from '../src/cameraStatusFilters.ts';
+import {avigilonNotVerified, avigilonRouterPlace, lastAnsweredIso, prepareAvigilonFeed, fieldNeedsAttention, groupedUnits} from '../src/cameraStatusFilters.ts';
 import {avigilonUnverifiedTodos, fleetProblems, technicianTodos} from '../src/technicianTodos.ts';
 import {countUnits} from '../shared/starUnitStatus.ts';
 import {needsYouRows} from '../src/fleetNeedsYou.ts';
@@ -14,6 +14,7 @@ import {CAMERA_FRESH_MS} from '../src/cameraEvidence.ts';
 import {boardData, avigilonRouterOnline} from '../src/cosBoard/boardData.ts';
 import {ROUTER_FRESHNESS_MS} from '../../supabase/functions/cos-operations-pages/routers.ts';
 import {projectIpCheckUnits} from '../shared/otherUnitStatus.ts';
+import {boardAgo} from '../src/cosBoard/boardApp.ts';
 
 const now = Date.parse('2026-12-01T22:15:00Z');
 const at = minutes => new Date(now - minutes * 60 * 1000).toISOString();
@@ -189,7 +190,13 @@ test('a stale address check says how old it is, and an Unknown Sniper stays on t
   assert.equal(avigilonStaleLine(row.ac * 1000, now), 'Last address check is 40 min old.');
   assert.equal(avigilonStaleLine(now - 3 * 24 * 60 * 60 * 1000, now), 'Last address check is 72 h old.');
   assert.equal(avigilonCheckAge(now - 47.6 * 60 * 60 * 1000, now), '48 h');
-  assert.equal(avigilonCheckAge(now - 20.4 * 60 * 1000, now), '21 min');
+  assert.equal(avigilonCheckAge(now - 20.4 * 60 * 1000, now), '20 min');
+  assert.equal(avigilonCheckAge(now - 20.5 * 60 * 1000, now), '21 min');
+  assert.equal(avigilonCheckAge(now - 59 * 60 * 1000, now), '59 min');
+  assert.equal(avigilonCheckAge(now - 59.1 * 60 * 1000, now), '59 min');
+  assert.equal(avigilonCheckAge(now - 59.5 * 60 * 1000, now), '1 h');
+  assert.equal(avigilonCheckAge(now - 61 * 60 * 1000, now), '1 h');
+  assert.equal(avigilonCheckAge(now - 90 * 60 * 1000, now), '2 h');
   const board = readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
   const camera = readFileSync(new URL('../src/FleetCameraStatus.tsx', import.meta.url), 'utf8');
   assert.match(board, /avigilonStaleLine/);
@@ -308,6 +315,118 @@ test('a fresh failed check keeps an old last answer, and a missing router read i
   assert.doesNotMatch(unread.failed[0].line, /no router on record/);
   const blank = {...failed, unit: 'SNIPER 000', lastAnsweredAt: null, directCheck: undefined, observedAt: null};
   assert.equal(avigilonNotVerified([blank], place, now).noRouter[0].line, 'never answered on record · no router on record');
+});
+
+test('raw server units, with no lastAnsweredAt, pick up the health summary before the problem list', () => {
+  const stamp = minutes => new Date(now - minutes * 60 * 1000).toISOString();
+  const answered = {unit: 'SNIPER 004', placement: 'FIELD', state: 'GREEN', source: 'ip_check', site: 'Yard', address: '', down: [], onlineInShop: false, cameras: 1, online: 1, offline: 0, unknown: 0, publicIp: '203.0.113.4', observedAt: stamp(20)};
+  const missed = {unit: 'SNIPER 168', placement: 'FIELD', state: 'RED', source: 'ip_check', site: 'Yard', address: '', down: [{name: 'Avigilon check', status: 'offline'}], onlineInShop: false, cameras: 1, online: 0, offline: 1, unknown: 0, publicIp: '203.0.113.168', observedAt: stamp(5)};
+  const noRouter = {unit: 'CAMV 013', placement: 'FIELD', state: 'GREEN', source: 'ip_check', site: 'Yard', address: '', down: [], onlineInShop: false, cameras: 1, online: 1, offline: 0, unknown: 0, publicIp: '203.0.113.13', observedAt: stamp(5)};
+  const health = [
+    {unit: 'SNIPER 004', serviceEvidence: {lastOnlineAt: stamp(20)}},
+    {unit: 'SNIPER 168', serviceEvidence: {lastOnlineAt: stamp(134 * 60)}},
+    {unit: 'CAMV 013', serviceEvidence: {lastOnlineAt: stamp(5)}},
+  ];
+  const routers = [router('SNIPER 004', {probeStatus: 'offline'}), router('SNIPER 168', {probeStatus: 'offline'})];
+  const presented = prepareAvigilonFeed([answered, missed, noRouter], health, routers, now);
+  assert.equal(presented.find(item => item.unit === 'SNIPER 004').lastAnsweredAt, stamp(20));
+  assert.equal(presented.find(item => item.unit === 'SNIPER 004').state, 'UNKNOWN');
+  assert.equal(presented.find(item => item.unit === 'SNIPER 168').state, 'UNKNOWN');
+  assert.equal(presented.find(item => item.unit === 'SNIPER 168').offline, 0);
+  const problems = fleetProblems({
+    cameras: presented.map(item => ({unit: item.unit, placement: item.placement, state: item.state, offline: item.offline || 0, online: item.online || 0, unknown: item.unknown || 0})),
+    units: presented,
+    unitNow: now,
+    unitRouters: routers,
+  });
+  assert.equal(problems.filter(item => item.kind === 'camera_offline').length, 0);
+  const byUnit = new Map(problems.map(item => [item.unit, item.detail]));
+  assert.equal(byUnit.get('SNIPER 004'), 'answered 20 min ago · router not online');
+  assert.equal(byUnit.get('SNIPER 168'), "didn't answer at the last check, 5 min ago · no answer for 134 h · router not online");
+  assert.equal(byUnit.get('CAMV 013'), 'answered 5 min ago · no router on record');
+  const checkOnly = prepareAvigilonFeed([{...missed, observedAt: stamp(5)}], [], routers, now);
+  assert.match(avigilonNotVerified(checkOnly, name => avigilonRouterPlace(name, routers, now), now).failed[0].line, /never answered on record/);
+});
+
+test('a raw server feed puts every Not verified Sniper on the list, and none of them as Offline', () => {
+  const stamp = minutes => new Date(now - minutes * 60 * 1000).toISOString();
+  const raw = (name, state, minutesAgo) => ({
+    unit: name, placement: 'FIELD', state, source: 'ip_check', site: 'Yard', address: '',
+    down: state === 'RED' ? [{name: 'Avigilon check', status: 'offline'}] : [],
+    onlineInShop: false, cameras: 1, online: state === 'GREEN' ? 1 : 0, offline: state === 'RED' ? 1 : 0, unknown: 0,
+    publicIp: '203.0.113.20', observedAt: stamp(minutesAgo),
+  });
+  const missed = [
+    ['SNIPER 2 347', null],
+    ['SNIPER 227', null],
+    ['SNIPER 168', 134 * 60],
+    ['SNIPER 302', 40 * 60],
+  ];
+  const routerOff = [['SNIPER 318', 8], ['SNIPER 335', 3]];
+  const noRouter = ['CAMV 013', 'SNIPER 334', 'SNIPER 179', 'SNIPER 308', 'SNIPER 304', 'SNIPER 331', 'SNIPER 320', 'SNIPER 228', 'SNIPER 324'];
+  const up = raw('SNIPER 001', 'GREEN', 4);
+  const star = {unit: 'SPOTTER 003', placement: 'FIELD', state: 'RED', source: 'star4live', site: 'Yard', address: '', down: [{name: 'Cam 1', status: 'offline'}], onlineInShop: false, cameras: 1, online: 0, offline: 1, unknown: 0, observedAt: stamp(10)};
+  const units = [
+    ...missed.map(([name]) => raw(name, 'RED', 5)),
+    ...routerOff.map(([name, minutesAgo]) => raw(name, 'GREEN', minutesAgo)),
+    ...noRouter.map((name, index) => raw(name, 'GREEN', 9 - index)),
+    up,
+    star,
+  ];
+  const health = [
+    ...missed.filter(([, age]) => age).map(([name, age]) => ({unit: name, serviceEvidence: {lastOnlineAt: stamp(age)}})),
+    ...routerOff.map(([name, age]) => ({unit: name, serviceEvidence: {lastOnlineAt: stamp(age)}})),
+    ...noRouter.map((name, index) => ({unit: name, serviceEvidence: {lastOnlineAt: stamp(9 - index)}})),
+    {unit: 'SNIPER 001', serviceEvidence: {lastOnlineAt: stamp(4)}},
+  ];
+  const routers = [
+    ...missed.map(([name]) => router(name, {probeStatus: 'offline'})),
+    ...routerOff.map(([name]) => router(name, {probeStatus: 'offline'})),
+    router('SNIPER 001'),
+  ];
+  const presented = prepareAvigilonFeed(units, health, routers, now);
+  assert.equal(presented.find(item => item.unit === 'SNIPER 2 347').state, 'UNKNOWN');
+  assert.equal(presented.find(item => item.unit === 'SNIPER 335').state, 'UNKNOWN');
+  assert.equal(presented.find(item => item.unit === 'CAMV 013').state, 'UNKNOWN');
+  assert.equal(presented.find(item => item.unit === 'SNIPER 001').state, 'GREEN');
+  assert.equal(presented.find(item => item.unit === 'SPOTTER 003').state, 'RED');
+  const split = avigilonNotVerified(presented, name => avigilonRouterPlace(name, routers, now), now);
+  const order = [...split.failed, ...split.router, ...split.noRouter].map(item => item.unit);
+  assert.deepEqual(order, [
+    'SNIPER 2 347', 'SNIPER 227', 'SNIPER 168', 'SNIPER 302', 'SNIPER 318', 'SNIPER 335',
+    ...noRouter,
+  ]);
+  assert.equal(order.length, 15);
+  const problems = fleetProblems({
+    cameras: presented.map(item => ({unit: item.unit, placement: item.placement, state: item.state, offline: item.offline || 0, online: item.online || 0, unknown: item.unknown || 0})),
+    units: presented,
+    unitNow: now,
+    unitRouters: routers,
+  });
+  assert.deepEqual(problems.filter(item => item.kind === 'avigilon_unverified').map(item => item.unit), order);
+  assert.deepEqual(problems.filter(item => item.kind === 'camera_offline').map(item => item.unit), ['SPOTTER 003']);
+  const skipped = avigilonNotVerified(units, name => avigilonRouterPlace(name, routers, now), now);
+  assert.ok([...skipped.failed, ...skipped.router, ...skipped.noRouter].length < 15, 'raw rows that are not already Unknown drop out');
+});
+
+test('Star4Live keeps the board age line it had before the Avigilon clock', () => {
+  const nowSec = now / 1000;
+  const back = minutes => nowSec - minutes * 60;
+  assert.equal(boardAgo(back(20.4), nowSec), '20 min');
+  assert.equal(boardAgo(back(20.5), nowSec), '21 min');
+  assert.equal(boardAgo(back(59), nowSec), '59 min');
+  assert.equal(boardAgo(back(61), nowSec), '1 h');
+  assert.equal(boardAgo(back(90), nowSec), '2 h');
+  assert.equal(boardAgo(back(24 * 60), nowSec), '24 h');
+  assert.equal(boardAgo(back(47.6 * 60), nowSec), '2 days');
+  assert.equal(boardAgo(back(48 * 60), nowSec), '2 days');
+  assert.equal(boardAgo(back(72 * 60), nowSec), '3 days');
+  assert.equal(avigilonCheckAge(now - 47.6 * 60 * 60 * 1000, now), '48 h');
+  assert.equal(avigilonCheckAge(now - 72 * 60 * 60 * 1000, now), '72 h');
+  const board = readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
+  assert.match(board, /function ago\(sec, nowSec\)\{ return boardAgo\(sec, nowSec\); \}/);
+  assert.doesNotMatch(board, /function ago\(sec, nowSec\)\{ return avigilonCheckAge/);
+  assert.equal(board.split('ago(').length - 1, 5);
 });
 
 test('a shop Sniper is unchanged, and a Star4Live unit stays Down when its cameras are offline', () => {

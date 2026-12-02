@@ -30,14 +30,14 @@ import {readPowerAlarmSettings} from './cosPowerAlarms';
 import {avigilonUnverifiedTodos, batteryAlarmPower, fleetProblems, victronInstallationsByUnit} from './technicianTodos';
 import TechnicianTodoList from './TechnicianTodoList';
 import CameraStatusBoardView from './CameraStatusBoardView';
-import {avigilonAddressFinding, avigilonCheckAt, avigilonRouterFor, avigilonRouterVerdict, avigilonStaleLine, cameraStatusCounts, presentAvigilonUnit, routerOfflineFact, IN_SHOP_LABEL, type FleetCountSnapshot} from './sharedFleetCounts';
+import {avigilonAddressFinding, avigilonCheckAt, avigilonRouterFor, avigilonRouterVerdict, avigilonStaleLine, cameraStatusCounts, routerOfflineFact, IN_SHOP_LABEL, type FleetCountSnapshot} from './sharedFleetCounts';
 import type {RouterRow} from '../../supabase/functions/cos-operations-pages/routers';
 import {SHOP_CAMERA_RULE, SHOP_CAMERA_ONLINE_LABEL, applyShopCameraView, cameraStatusBoard, decideShopCameras, inShopLabel, liveFeedShopRows, type ShopCameraRule} from '../shared/shopCameraStatus';
 import {presentedCameraHealth, type CameraHealthChip} from './cameraEvidence';
 
 type Report=UnitCameraStatusReport&{refreshedAt?:string;source?:string;handEditsRead?:boolean;otherSourcesRead?:boolean;canEdit?:boolean;
  recorded?:{unit:string;field:string;action:string;value:string|null;by:string;role:string;duplicate:boolean;pinned?:boolean;pinNote?:string|null}};
-import {type Group,type StateFilter,type FamilyFilter,type UnitFamily,GROUPS,FAMILY_LABEL,NOT_VERIFIED_LABEL,NO_ROUTER_LABEL,avigilonNotVerified,avigilonRouterPlace,lastAnsweredIso,familyBoardCounts,familyFieldCounts,familyOf,fieldNeedsAttention,sourceOf,unitName,groupedUnits} from './cameraStatusFilters';
+import {type Group,type StateFilter,type FamilyFilter,type UnitFamily,GROUPS,FAMILY_LABEL,NOT_VERIFIED_LABEL,NO_ROUTER_LABEL,avigilonNotVerified,avigilonRouterPlace,prepareAvigilonFeed,familyBoardCounts,familyFieldCounts,familyOf,fieldNeedsAttention,sourceOf,unitName,groupedUnits} from './cameraStatusFilters';
 export {groupedUnits};
 type Draft={unit:string;placement:'FIELD'|'SHOP';site:string;address:string;publicIp:string;name:string;reason:string};
 
@@ -174,11 +174,7 @@ export default function FleetCameraStatus({now=Date.now(),routers=null,health=nu
  const routerRows=routers&&Array.isArray(routers.items)?routers.items:null;
  // Presentation clears a failed check's offline count. The sentence still has to describe the check that was saved.
  const rawByUnit=useMemo(()=>{const map=new Map<string,UnitCameraStatus>();for(const unit of report?.units||[])map.set(unit.unit,unit);return map;},[report]);
- const mirrorUnits=useMemo(()=>report?report.units.map(unit=>{
-  const answered=lastAnsweredIso(unit, health);
-  const withAnswer=answered?{...unit, lastAnsweredAt:answered}:unit;
-  return presentedUnit(presentAvigilonUnit(withAnswer, routerRows, now));
- }):[],[report, routerRows, now, health]);
+ const mirrorUnits=useMemo(()=>report?prepareAvigilonFeed(report.units, health, routerRows, now).map(unit=>presentedUnit(unit)):[],[report, routerRows, now, health]);
  const liveFeed=useMemo(()=>liveFeedShopRows(mirrorUnits,fieldMap),[mirrorUnits,fieldMap]);
  const shopInputs=liveFeed.inputs;
  const shopReport=useMemo(()=>decideShopCameras(shopInputs,shopRule),[shopInputs,shopRule]);

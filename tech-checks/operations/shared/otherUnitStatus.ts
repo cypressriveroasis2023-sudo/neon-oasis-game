@@ -18,7 +18,7 @@ export type OtherDeviceRow = {
 };
 export type DeviceHealthRow = {
   camera_device_id?: number | string | null; overall_status?: string | null; checked_at?: string | null;
-  confirmed_outage?: boolean | null; consecutive_failures?: number | null; first_failed_at?: string | null;
+  confirmed_outage?: boolean | null; consecutive_failures?: number | null;
 };
 /**
  * A direct check that misses once is not an outage. Over the week to 25 Nov 2026,
@@ -67,8 +67,7 @@ const fresh = (at: unknown, now: number, maxAgeMs: number) => {
 function lastCheck(check: DeviceHealthRow | null | undefined, said: string) {
   const at = Date.parse(text(check?.checked_at));
   if ((said !== 'online' && said !== 'offline') || !Number.isFinite(at)) return null;
-  const failedSince = text(check?.first_failed_at);
-  return {status: said as 'online' | 'offline', at: new Date(at).toISOString(), confirmed: check?.confirmed_outage === true, ...(failedSince ? {failedSince} : {})};
+  return {status: said as 'online' | 'offline', at: new Date(at).toISOString(), confirmed: check?.confirmed_outage === true};
 }
 
 /**

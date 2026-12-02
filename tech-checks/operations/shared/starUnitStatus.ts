@@ -66,7 +66,7 @@ export type UnitCameraStatus = {
   lastAnsweredAt?: string | null;
   // IP-checked units only: what COS's own check last found and when, whatever its
   // age. `confirmed` is a confirmed outage (three misses). Never a status by itself.
-  directCheck?: {status: 'online' | 'offline'; at: string; confirmed: boolean; failedSince?: string | null};
+  directCheck?: {status: 'online' | 'offline'; at: string; confirmed: boolean};
   providerPlacement?: 'FIELD' | 'SHOP';
   providerSite?: string | null;
   providerPublicIp?: string | null;
