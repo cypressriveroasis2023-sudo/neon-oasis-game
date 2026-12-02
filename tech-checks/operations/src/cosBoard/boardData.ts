@@ -1,4 +1,4 @@
-import {avigilonAddressFinding, avigilonRouterVerdict, presentedCameraState, routersByUnit, type CountUnit} from '../sharedFleetCounts';
+import {avigilonAddressFinding, avigilonCheckAt, avigilonRouterVerdict, presentedCameraState, routersByUnit, type CountUnit} from '../sharedFleetCounts';
 import {unitVerdict, type UnitCameraStatus} from '../../shared/starUnitStatus';
 import {exactUnitName, ROUTER_FRESHNESS_MS, type RouterRow} from '../../../supabase/functions/cos-operations-pages/routers';
 import {CAMERA_FRESH_MS, RECON_FRESH_MS, type CameraRow} from '../cameraEvidence';
@@ -66,6 +66,8 @@ export type BoardUnit = {
   pw?: BoardPower;
   /** Avigilon address check inside the 20-minute window: answered, missed, or absent. */
   af?: 'up' | 'miss' | 'stale';
+  /** Seconds of the same address-check stamp Camera status uses. 0 when there is none. */
+  ac?: number;
 };
 
 /** One hand edit that is in force. `at` is in milliseconds, 0 when the record has no time. */
@@ -429,7 +431,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
       ...(point && decided.place === 'field' ? {hp: point} : {}),
       ...(typed ? {ad: typed} : {}),
       ...routerFields(routerRow, now),
-      ...(finding === 'up' || finding === 'miss' || finding === 'stale' ? {af: finding} : {}),
+      ...(finding === 'up' || finding === 'miss' || finding === 'stale' ? {af: finding, ac: Math.round((avigilonCheckAt(unit) || 0) / 1000)} : {}),
       ri: '', rp: '',
       ...((pw => pw ? {pw} : {})(boardPowerFor(power, unit.unit) ?? boardPowerFor(power, line(unit.displayName)))),
     };

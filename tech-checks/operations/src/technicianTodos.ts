@@ -4,7 +4,8 @@ import {parseAddress} from '../../supabase/functions/camera-field-geocode/census
 import {safeVrmPower, type SafeVrmPower} from '../../supabase/functions/cos-operations-pages/vrmSafePower';
 import {simCancelTodo} from './simCancelChecklist';
 import {cameraProvesRouterUp} from './sharedFleetCounts';
-import {avigilonNotVerified, NO_ROUTER_LABEL} from './cameraStatusFilters';
+import {avigilonNotVerified, avigilonRouterPlace, type RouterPlace} from './cameraStatusFilters';
+import type {RouterRow} from '../../supabase/functions/cos-operations-pages/routers';
 import type {UnitCameraStatus} from '../shared/starUnitStatus';
 
 export type TodoGroup = 'offline' | 'unverified' | 'cleanup';
@@ -51,17 +52,17 @@ export type TodoRouter = {
 const shop = (placement?: string) => placement === 'SHOP' || placement === 'shop';
 const fieldUnit = (placement?: string) => placement === 'FIELD';
 
-/** Unknown Avigilon units are attention items. They are not offline jobs, so they never join the outage count. */
-export function avigilonUnverifiedTodos(units: readonly UnitCameraStatus[], hasRouter: (unit: string) => boolean, now: number): TechnicianTodo[] {
-  const split = avigilonNotVerified(units, hasRouter, now);
-  return [...split.withRouter, ...split.noRouter].map(item => ({
+/** Unknown Avigilon units are attention items. They are Not verified, never a Down job. */
+export function avigilonUnverifiedTodos(units: readonly UnitCameraStatus[], routerPlace: (unit: string) => RouterPlace, now: number): TechnicianTodo[] {
+  const split = avigilonNotVerified(units, routerPlace, now);
+  return [...split.failed, ...split.router, ...split.noRouter].map(item => ({
     id: 'avigilon-unverified:'+item.unit,
     kind: 'avigilon_unverified' as const,
     unit: item.unit,
     group: 'unverified' as const,
     severity: 'unverified' as const,
     action: 'Open unit',
-    detail: split.noRouter.some(row => row.unit === item.unit) ? item.line+' · '+NO_ROUTER_LABEL : item.line,
+    detail: item.line,
   }));
 }
 
@@ -177,8 +178,10 @@ export function batteryAlarmPower(
  * erroring feed (`victronFeedFresh: false`) drops power evidence entirely.
  * Shop is never a Problem. Address and SIM-cancel cleanup stay.
  */
-export function fleetProblems(input: Parameters<typeof technicianTodos>[0] & { victronFeedFresh?: boolean } = {}): TechnicianTodo[] {
-  const {victronFeedFresh, ...rest} = input;
+export function fleetProblems(input: Parameters<typeof technicianTodos>[0] & { victronFeedFresh?: boolean; units?: readonly UnitCameraStatus[]; unitNow?: number; unitRouters?: readonly RouterRow[] | null } = {}): TechnicianTodo[] {
+  const {victronFeedFresh, units, unitNow, unitRouters, ...rest} = input;
   const power = victronFeedFresh === false ? [] : rest.power;
-  return technicianTodos({...rest, power}).filter(todo => todo.kind !== 'power_silent');
+  const jobs = technicianTodos({...rest, power}).filter(todo => todo.kind !== 'power_silent');
+  if (!units || !Number.isFinite(unitNow)) return jobs;
+  return [...jobs, ...avigilonUnverifiedTodos(units, name => avigilonRouterPlace(name, unitRouters, unitNow as number), unitNow as number)];
 }

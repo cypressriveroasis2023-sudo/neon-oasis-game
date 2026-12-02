@@ -2,6 +2,9 @@
 // rule the screen follows can be checked on its own.
 import type {UnitCameraStatus,UnitSource} from '../shared/starUnitStatus';
 import {canonicalCameraUnit} from './fieldCameraHealth';
+import {CAMERA_FRESH_MS} from './cameraEvidence';
+import {avigilonCheckAge, avigilonCheckAt, avigilonRouterFor, avigilonRouterVerdict} from './sharedFleetCounts';
+import {exactUnitName, type RouterRow} from '../../supabase/functions/cos-operations-pages/routers';
 
 /** Where a unit's up/down reading comes from. */
 export const SOURCE_LABEL:Record<UnitSource,string>={star4live:'Star4Live',ip_check:'Avigilon',reconeyez:'Reconeyez'};
@@ -61,38 +64,90 @@ export function fieldNeedsAttention(unit:UnitCameraStatus):boolean{
 
 export const NOT_VERIFIED_LABEL='Unknown / Not verified';
 export const NO_ROUTER_LABEL='No router on record';
+export const ROUTER_NOT_ONLINE='router not online';
 
-/** How long since the last answer, as "no answer for 3 h" or "no answer for 3 days". */
-export function noAnswerFor(atMs:number, now:number):string{
- if(!Number.isFinite(atMs))return 'no answer on record';
- const hours=Math.max(0, now-atMs)/3_600_000;
- if(hours<48)return 'no answer for '+Math.max(1, Math.round(hours))+' h';
- const days=Math.max(1, Math.round(hours/24));
- return 'no answer for '+days+(days===1?' day':' days');
+export type RouterPlace='online'|'offline'|'unconfirmed'|'none'|'unavailable';
+export type AvigilonSilence={unit:string;silenceMs:number;line:string};
+export type AvigilonNotVerified={failed:AvigilonSilence[];router:AvigilonSilence[];noRouter:AvigilonSilence[]};
+
+/** Where this unit's router reading sits. `unavailable` means the router list did not load. `none` means it loaded and this unit has no row. */
+export function avigilonRouterPlace(unit:string, routers:readonly RouterRow[]|null|undefined, now:number):RouterPlace{
+ if(!routers)return 'unavailable';
+ const row=avigilonRouterFor(unit, routers);
+ if(!row)return 'none';
+ return avigilonRouterVerdict(row, now);
 }
 
-export type AvigilonSilence={unit:string;silenceMs:number;line:string};
+/** Last successful address answer already on the client: the health row's service last-online time is camera_devices.last_probe_online_at. An online check is itself an answer. */
+export function lastAnsweredIso(unit:UnitCameraStatus, health?:readonly {unit?:string;serviceEvidence?:{lastOnlineAt?:string|null}|null}[]|null):string|null{
+ if(unit.lastAnsweredAt)return unit.lastAnsweredAt;
+ const key=exactUnitName(unit.unit);
+ let best=0, iso:string|null=null;
+ for(const row of health||[]){
+  if(!row||exactUnitName(row.unit)!==key)continue;
+  const stamp=row.serviceEvidence?.lastOnlineAt;
+  const at=stamp?Date.parse(stamp):NaN;
+  if(Number.isFinite(at)&&at>best){best=at; iso=stamp!;}
+ }
+ if(iso)return iso;
+ if(unit.directCheck?.status==='online'&&unit.directCheck.at)return unit.directCheck.at;
+ return null;
+}
 
-function silenceOf(unit:UnitCameraStatus, now:number):{silenceMs:number;line:string}{
- const onlineAt=unit.directCheck?.status==='online'?Date.parse(unit.directCheck.at):NaN;
- const fallback=Date.parse(unit.directCheck?.at||unit.observedAt||'');
- const at=Number.isFinite(onlineAt)?onlineAt:fallback;
- if(!Number.isFinite(at))return {silenceMs:Number.POSITIVE_INFINITY, line:'no answer on record'};
- return {silenceMs:Math.max(0, now-at), line:noAnswerFor(at, now)};
+function checkAge(atMs:number, now:number):string{
+ return Number.isFinite(atMs)?avigilonCheckAge(atMs, now):'';
 }
 
 /**
- * Unknown field Avigilon units for the Not verified group. Longest silent first.
- * A unit with no router row is listed apart from one whose router is merely offline or stale.
+ * What the Not verified row can actually say.
+ * A fresh answer says it answered. A failed check says the check didn't answer.
+ * Silence with no failed check is counted from the last successful answer.
+ */
+function routerNote(place:RouterPlace):string{
+ if(place==='none')return ' · no router on record';
+ if(place==='unavailable')return ' · router data unavailable';
+ if(place==='online')return '';
+ return ' · '+ROUTER_NOT_ONLINE;
+}
+
+function notVerifiedLine(unit:UnitCameraStatus, place:RouterPlace, now:number):{line:string;rankMs:number}{
+ const checkAt=avigilonCheckAt(unit);
+ const fresh=Number.isFinite(checkAt)&&now-checkAt<=CAMERA_FRESH_MS&&checkAt<=now+60_000;
+ const missed=unit.directCheck?.status==='offline'&&Number.isFinite(checkAt);
+ const answered=unit.directCheck?.status==='online'&&Number.isFinite(checkAt);
+ const answerAt=Date.parse(lastAnsweredIso(unit)||'');
+ const sinceAnswer=Number.isFinite(answerAt)?Math.max(0, now-answerAt):Number.POSITIVE_INFINITY;
+ if(missed){
+  const howLong=Number.isFinite(answerAt)?' · no answer for '+checkAge(answerAt, now):' · never answered on record';
+  return {line:"didn't answer at the last check, "+checkAge(checkAt, now)+' ago'+howLong+routerNote(place), rankMs:sinceAnswer};
+ }
+ if(answered&&fresh)return {line:'answered '+checkAge(checkAt, now)+' ago'+routerNote(place), rankMs:Math.max(0, now-checkAt)};
+ if(Number.isFinite(answerAt))return {line:'no answer for '+checkAge(answerAt, now)+routerNote(place), rankMs:sinceAnswer};
+ return {line:'never answered on record'+routerNote(place), rankMs:Number.POSITIVE_INFINITY};
+}
+
+const bySilence=(left:AvigilonSilence&{rank:number}, right:AvigilonSilence&{rank:number})=>
+ right.silenceMs-left.silenceMs||left.unit.localeCompare(right.unit, undefined, {numeric:true});
+
+/**
+ * Unknown field Avigilon units. Failed checks come first, longest failing first
+ * (from the first failure after the last success, when that time is known).
+ * Then units whose router is not online, then units with no router row.
  * Star4Live and Recon units are not in this split.
  */
-export function avigilonNotVerified(units:readonly UnitCameraStatus[], hasRouter:(unit:string)=>boolean, now:number):{withRouter:AvigilonSilence[];noRouter:AvigilonSilence[]}{
- const ranked=units.filter(unit=>unit.placement==='FIELD'&&sourceOf(unit)==='ip_check'&&unit.state==='UNKNOWN').map(unit=>{
-  const silence=silenceOf(unit, now);
-  return {unit:unit.unit, ...silence, noRouter:!hasRouter(unit.unit)};
- });
- ranked.sort((left, right)=>right.silenceMs-left.silenceMs||left.unit.localeCompare(right.unit, undefined, {numeric:true}));
- return {withRouter:ranked.filter(item=>!item.noRouter).map(({unit, silenceMs, line})=>({unit, silenceMs, line})), noRouter:ranked.filter(item=>item.noRouter).map(({unit, silenceMs, line})=>({unit, silenceMs, line}))};
+export function avigilonNotVerified(units:readonly UnitCameraStatus[], routerPlace:(unit:string)=>RouterPlace, now:number):AvigilonNotVerified{
+ const failed:Array<AvigilonSilence&{rank:number}>=[], router:Array<AvigilonSilence&{rank:number}>=[], noRouter:Array<AvigilonSilence&{rank:number}>=[];
+ for(const unit of units){
+  if(unit.placement!=='FIELD'||sourceOf(unit)!=='ip_check'||unit.state!=='UNKNOWN')continue;
+  const place=routerPlace(unit.unit);
+  const said=notVerifiedLine(unit, place, now);
+  const failedCheck=unit.directCheck?.status==='offline'&&Number.isFinite(avigilonCheckAt(unit));
+  const row={unit:unit.unit, silenceMs:said.rankMs, line:said.line, rank:failedCheck?0:place==='none'?2:1};
+  (row.rank===0?failed:place==='none'?noRouter:router).push(row);
+ }
+ failed.sort(bySilence); router.sort(bySilence); noRouter.sort(bySilence);
+ const bare=({unit, silenceMs, line}:AvigilonSilence)=>({unit, silenceMs, line});
+ return {failed:failed.map(bare), router:router.map(bare), noRouter:noRouter.map(bare)};
 }
 
 export function groupedUnits(units:UnitCameraStatus[],group:Group,query:string,state:StateFilter='all',family:FamilyFilter='all'):UnitCameraStatus[]{

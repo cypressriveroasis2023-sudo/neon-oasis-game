@@ -17,7 +17,7 @@ import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTroubl
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
-import {avigilonStaleLine} from '../sharedFleetCounts';
+import {avigilonCheckAge, avigilonStaleLine} from '../sharedFleetCounts';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -110,7 +110,7 @@ function h(tag, attrs, ...kids){
 const fmtDay = new Intl.DateTimeFormat("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZone:TZ});
 const fmtDate = new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:TZ});
 function when(sec){ if(!sec) return ""; const d=new Date(sec*1000); return (Date.now()-d.getTime() < 6*864e5 ? fmtDay : fmtDate).format(d); }
-function ago(sec, nowSec){ const m=Math.max(0,Math.round(((nowSec||Date.now()/1000)-sec)/60)); if(m<60) return m+" min"; const hr=Math.round(m/60); if(hr<48) return hr+" h"; return Math.round(hr/24)+" days"; }
+function ago(sec, nowSec){ return avigilonCheckAge(sec*1000, (nowSec||Date.now()/1000)*1000); }
 let toastTimer=null;
 function toast(msg, keep){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"), keep||7000); }
 
@@ -664,7 +664,7 @@ function routerRead(u){
 const WORD = { ok:"OK", warn:"Check", bad:"Problem", unk:"Unknown" }, RW = { on:"Online", of:"Offline", un:"Unknown" };
 /* A fresh router reading that says offline is "not online". Missing or older than 20 minutes is "not confirmed". */
 function routerConfirmed(u){ return u.rs==="of" || (u.rs!=="on" && u.rr==="of") ? "the router is not online" : "the router is not confirmed online"; }
-function avigilonAge(u){ return avigilonStaleLine(u.t > 0 ? u.t * 1000 : NaN, feedNowMs()); }
+function avigilonAge(u){ const at=u.ac>0?u.ac*1000:u.t>0?u.t*1000:NaN; return avigilonStaleLine(at, feedNowMs()); }
 function avigilonWhy(u){
   if(!u.ip) return "COS has no IP address saved for this unit, so there is nothing to check.";
   if(u.af==="miss") return "Last address check didn't answer (shown as Unknown).";

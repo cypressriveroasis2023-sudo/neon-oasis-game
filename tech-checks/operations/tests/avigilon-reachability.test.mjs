@@ -3,9 +3,9 @@
 // check stays Unknown. It is never Offline. Other families are unchanged.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {avigilonRouterFor, avigilonStaleLine, cameraFeedCensus, fleetCountsFromCameraFeed, presentAvigilonUnit} from '../src/sharedFleetCounts.ts';
-import {avigilonNotVerified, fieldNeedsAttention, groupedUnits, noAnswerFor} from '../src/cameraStatusFilters.ts';
-import {avigilonUnverifiedTodos, technicianTodos} from '../src/technicianTodos.ts';
+import {avigilonCheckAge, avigilonRouterFor, avigilonStaleLine, cameraFeedCensus, fleetCountsFromCameraFeed, presentAvigilonUnit} from '../src/sharedFleetCounts.ts';
+import {avigilonNotVerified, avigilonRouterPlace, lastAnsweredIso, fieldNeedsAttention, groupedUnits} from '../src/cameraStatusFilters.ts';
+import {avigilonUnverifiedTodos, fleetProblems, technicianTodos} from '../src/technicianTodos.ts';
 import {countUnits} from '../shared/starUnitStatus.ts';
 import {needsYouRows} from '../src/fleetNeedsYou.ts';
 import {unitPins, PIN_COLOUR} from '../src/unitStatusPins.ts';
@@ -185,8 +185,11 @@ test('a stale address check says how old it is, and an Unknown Sniper stays on t
   const row = shown([unit('SNIPER 318', check('offline', 40, {consecutive_failures: 2, confirmed_outage: true}))], [router('SNIPER 318')]);
   assert.equal(row.af, 'stale');
   assert.equal(row.vd, 'unknown');
-  assert.equal(avigilonStaleLine(row.t * 1000, now), 'Last address check is 40 min old.');
-  assert.equal(avigilonStaleLine(now - 3 * 24 * 60 * 60 * 1000, now), 'Last address check is 3 days old.');
+  assert.equal(row.ac, row.t);
+  assert.equal(avigilonStaleLine(row.ac * 1000, now), 'Last address check is 40 min old.');
+  assert.equal(avigilonStaleLine(now - 3 * 24 * 60 * 60 * 1000, now), 'Last address check is 72 h old.');
+  assert.equal(avigilonCheckAge(now - 47.6 * 60 * 60 * 1000, now), '48 h');
+  assert.equal(avigilonCheckAge(now - 20.4 * 60 * 1000, now), '21 min');
   const board = readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
   const camera = readFileSync(new URL('../src/FleetCameraStatus.tsx', import.meta.url), 'utf8');
   assert.match(board, /avigilonStaleLine/);
@@ -210,17 +213,16 @@ test('Unknown Avigilon units are their own Not verified group, longest silent fi
   const recon = {unit: 'RII010', placement: 'FIELD', state: 'UNKNOWN', source: 'reconeyez', site: 'Yard', address: '', down: [], onlineInShop: false, cameras: 1, online: 0, offline: 0, unknown: 1, observedAt: hours(30)};
   const units = [recent, noRouter, down, quiet, recon];
   const routers = [router('SNIPER 010', {probeStatus: 'offline'}), router('SNIPER 002', {probeStatus: 'offline'})];
-  const hasRouter = name => routers.some(row => row.unitKey === name);
+  const place = name => avigilonRouterPlace(name, routers, now);
   assert.equal(fieldNeedsAttention(quiet), true);
   assert.deepEqual(groupedUnits(units, 'attention', '').map(item => item.unit), ['SNIPER 002', 'SNIPER 007', 'SPOTTER 003', 'SNIPER 010', 'RII010']);
-  const split = avigilonNotVerified(units, hasRouter, now);
-  assert.deepEqual(split.withRouter.map(item => item.unit), ['SNIPER 010', 'SNIPER 002']);
-  assert.equal(split.withRouter[0].line, 'no answer for 3 days');
-  assert.equal(split.withRouter[1].line, 'no answer for 5 h');
+  const split = avigilonNotVerified(units, place, now);
+  assert.deepEqual(split.router.map(item => item.unit), ['SNIPER 010', 'SNIPER 002']);
+  assert.equal(split.router[0].line, 'no answer for 72 h · router not online');
+  assert.equal(split.router[1].line, 'no answer for 5 h · router not online');
   assert.deepEqual(split.noRouter.map(item => item.unit), ['SNIPER 007']);
-  assert.equal(split.noRouter[0].line, 'no answer for 8 h');
-  assert.equal(noAnswerFor(now - 3 * 24 * 60 * 60 * 1000, now), 'no answer for 3 days');
-  assert.deepEqual(avigilonNotVerified([recon, down], hasRouter, now), {withRouter: [], noRouter: []});
+  assert.equal(split.noRouter[0].line, 'no answer for 8 h · no router on record');
+  assert.deepEqual(avigilonNotVerified([recon, down], place, now), {failed: [], router: [], noRouter: []});
   const before = countUnits([down, recon]);
   const after = countUnits(units);
   assert.equal(after.field.red, before.field.red);
@@ -228,10 +230,10 @@ test('Unknown Avigilon units are their own Not verified group, longest silent fi
   assert.equal(needsYouRows(units).total, needsYouRows([down]).total);
   const outages = technicianTodos({cameras: units.map(item => ({unit: item.unit, placement: item.placement, state: item.state, offline: item.offline, online: item.online, unknown: item.unknown}))});
   assert.equal(outages.filter(item => item.group === 'offline' || item.severity === 'offline').length, 1);
-  const attention = avigilonUnverifiedTodos(units, hasRouter, now);
+  const attention = avigilonUnverifiedTodos(units, place, now);
   assert.deepEqual(attention.map(item => item.unit), ['SNIPER 010', 'SNIPER 002', 'SNIPER 007']);
   assert.ok(attention.every(item => item.group === 'unverified' && item.severity === 'unverified' && item.kind === 'avigilon_unverified'));
-  assert.match(attention.find(item => item.unit === 'SNIPER 007').detail, /No router on record/);
+  assert.match(attention.find(item => item.unit === 'SNIPER 007').detail, /no router on record/);
   assert.doesNotMatch(attention.find(item => item.unit === 'SNIPER 010').detail, /Down|Offline/);
   const pin = unitPins([{...quiet, location: {latitude: 29.7, longitude: -95.4, matchedAddress: null, source: 'hand'}}]) .pins[0];
   assert.equal(pin.colour, PIN_COLOUR.UNKNOWN);
@@ -239,6 +241,73 @@ test('Unknown Avigilon units are their own Not verified group, longest silent fi
   assert.notEqual(pin.colour, PIN_COLOUR.RED);
   const starPin = unitPins([{...down, location: {latitude: 29.8, longitude: -95.5, matchedAddress: null, source: 'hand'}}]).pins[0];
   assert.equal(starPin.colour, PIN_COLOUR.RED);
+});
+
+test('a fresh answer says it answered, a failed check says so, and a long failure sorts first', () => {
+  const stamp = minutes => new Date(now - minutes * 60 * 1000).toISOString();
+  const row = (name, status, minutesAgo, extra = {}) => ({
+    unit: name, placement: 'FIELD', state: 'UNKNOWN', source: 'ip_check', site: 'Yard', address: '',
+    down: [], onlineInShop: false, cameras: 1, online: 0, offline: 0, unknown: 1,
+    observedAt: stamp(minutesAgo),
+    directCheck: {status, at: stamp(minutesAgo), confirmed: status === 'offline', ...extra},
+  });
+  const answered = row('SNIPER 004', 'online', 5);
+  const noRouter = row('SNIPER 009', 'online', 5);
+  const recentFail = row('SNIPER 011', 'offline', 5, {});
+  recentFail.lastAnsweredAt = stamp(60);
+  const longFail = row('SNIPER 318', 'offline', 5, {});
+  longFail.lastAnsweredAt = stamp(3 * 24 * 60);
+  const routers = [router('SNIPER 004', {probeStatus: 'offline'}), router('SNIPER 011'), router('SNIPER 318')];
+  const place = name => avigilonRouterPlace(name, routers, now);
+  const split = avigilonNotVerified([answered, noRouter, recentFail, longFail], place, now);
+  assert.deepEqual(split.failed.map(item => item.unit), ['SNIPER 318', 'SNIPER 011']);
+  assert.equal(split.failed[0].line, "didn't answer at the last check, 5 min ago · no answer for 72 h");
+  assert.equal(split.failed[1].line, "didn't answer at the last check, 5 min ago · no answer for 1 h");
+  assert.ok(split.failed[0].silenceMs > split.failed[1].silenceMs);
+  assert.deepEqual(split.router.map(item => item.unit), ['SNIPER 004']);
+  assert.equal(split.router[0].line, 'answered 5 min ago · router not online');
+  assert.deepEqual(split.noRouter.map(item => item.unit), ['SNIPER 009']);
+  assert.equal(split.noRouter[0].line, 'answered 5 min ago · no router on record');
+  const problems = fleetProblems({
+    cameras: [answered, noRouter, longFail].map(item => ({unit: item.unit, placement: 'FIELD', state: 'UNKNOWN', offline: 0})),
+    units: [answered, noRouter, longFail],
+    unitNow: now,
+    unitRouters: routers,
+  });
+  assert.equal(problems.filter(item => item.group === 'offline').length, 0);
+  assert.deepEqual(problems.filter(item => item.group === 'unverified').map(item => item.unit), ['SNIPER 318', 'SNIPER 004', 'SNIPER 009']);
+  assert.ok(problems.every(item => !/Down|Offline/.test(item.detail)));
+});
+
+test('a fresh failed check keeps an old last answer, and a missing router read is not "no router"', () => {
+  const stamp = minutes => new Date(now - minutes * 60 * 1000).toISOString();
+  const failed = {
+    unit: 'SNIPER 168', placement: 'FIELD', state: 'UNKNOWN', source: 'ip_check', site: 'Yard', address: '',
+    down: [], onlineInShop: false, cameras: 1, online: 0, offline: 0, unknown: 1,
+    observedAt: stamp(5), directCheck: {status: 'offline', at: stamp(5), confirmed: true},
+    lastAnsweredAt: stamp(134 * 60),
+  };
+  const healthOnly = {
+    ...failed, unit: 'SNIPER 227', lastAnsweredAt: undefined,
+    directCheck: {status: 'offline', at: stamp(5), confirmed: true},
+  };
+  const health = [{unit: 'SNIPER 227', serviceEvidence: {lastOnlineAt: stamp(92 * 60)}}];
+  assert.equal(lastAnsweredIso(healthOnly, health), stamp(92 * 60));
+  const withHealth = {...healthOnly, lastAnsweredAt: lastAnsweredIso(healthOnly, health)};
+  const routers = [router('SNIPER 168'), router('SNIPER 227')];
+  const place = name => avigilonRouterPlace(name, routers, now);
+  const split = avigilonNotVerified([failed, withHealth], place, now);
+  assert.deepEqual(split.failed.map(item => item.unit), ['SNIPER 168', 'SNIPER 227']);
+  assert.equal(split.failed[0].line, "didn't answer at the last check, 5 min ago · no answer for 134 h");
+  assert.equal(split.failed[1].line, "didn't answer at the last check, 5 min ago · no answer for 92 h");
+  assert.ok(split.failed[0].silenceMs > 100 * 60 * 60 * 1000, 'ranking uses the last answer, not the 5 min check');
+  assert.ok(Math.abs(split.failed[0].silenceMs - 134 * 60 * 60 * 1000) < 1000);
+  const unread = avigilonNotVerified([failed], name => avigilonRouterPlace(name, null, now), now);
+  assert.equal(unread.noRouter.length, 0);
+  assert.match(unread.failed[0].line, /router data unavailable/);
+  assert.doesNotMatch(unread.failed[0].line, /no router on record/);
+  const blank = {...failed, unit: 'SNIPER 000', lastAnsweredAt: null, directCheck: undefined, observedAt: null};
+  assert.equal(avigilonNotVerified([blank], place, now).noRouter[0].line, 'never answered on record · no router on record');
 });
 
 test('a shop Sniper is unchanged, and a Star4Live unit stays Down when its cameras are offline', () => {

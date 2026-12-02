@@ -25,6 +25,16 @@ export function beforeCosLookSource(name,source){
   const statusTo='<FleetCameraStatus fleetCounts={cameraCounts}';
   assert.equal(source.split(statusFrom).length-1,1,'exact Camera status clock');
   source=source.replace(statusFrom,statusTo);
+  // Camera status reads the health summary the dashboard already loaded, for last_probe_online_at.
+  const healthFrom=' fleetCounts={cameraCounts} health={cameras.data?.rows??null}';
+  const healthTo=' fleetCounts={cameraCounts}';
+  assert.equal(source.split(healthFrom).length-1,1,'exact last-answer health');
+  source=source.replace(healthFrom,healthTo);
+  // Unknown Avigilon units join the shared problem list as Not verified.
+  const todoFrom=',victronFeedFresh,units:cameraUnits,unitNow:snapshotNow,unitRouters:routers?.items}):rowTodos;';
+  const todoTo=',victronFeedFresh}):rowTodos;';
+  assert.equal(source.split(todoFrom).length-1,1,'exact Not verified problem list');
+  source=source.replace(todoFrom,todoTo);
   // The shared camera headline now receives the same router list as the board.
   const from='fleetCountsFromCameraFeed(cameraUnits,recorderLinksFromHealth(cameras.data?.rows),snapshotNow,map||undefined,phoneTodos,routers?.items)';
   const to='fleetCountsFromCameraFeed(cameraUnits,recorderLinksFromHealth(cameras.data?.rows),snapshotNow,map||undefined,phoneTodos)';

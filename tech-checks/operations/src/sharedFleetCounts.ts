@@ -264,13 +264,24 @@ export function avigilonAddressFinding(unit: UnitCameraStatus, now = Date.now())
   return 'none';
 }
 
-/** Age of a saved check, in the words the board already uses: "40 min", "2 h", "3 days". */
+/** The stamp the address check is judged on: the saved check, otherwise the row time. */
+export function avigilonCheckAt(unit: {directCheck?: {at?: string | null} | null; observedAt?: string | null}): number {
+  const stamp = unit.directCheck?.at || unit.observedAt;
+  const time = stamp ? Date.parse(stamp) : NaN;
+  return Number.isFinite(time) ? time : NaN;
+}
+
+/**
+ * How old a stamp is. Minutes under an hour are kept, and a fraction is never
+ * rounded back under a whole minute: 20.4 min is 21 min, not 20.
+ */
 export function avigilonCheckAge(atMs: number, now: number): string {
-  const minutes = Math.max(0, Math.round((now - atMs) / 60_000));
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} h`;
-  const days = Math.round(hours / 24);
+  const minutes = Math.max(0, now - atMs) / 60_000;
+  if (minutes < 60) return `${minutes === 0 ? 0 : Math.ceil(minutes - 1e-6)} min`;
+  const hours = minutes / 60;
+  // Stay in hours through a week, so 47.6 h is 48 h and 134 h stays in hours.
+  if (hours < 24 * 7) return `${Math.ceil(hours - 1e-6)} h`;
+  const days = Math.ceil(hours / 24 - 1e-6);
   return `${days} day${days === 1 ? '' : 's'}`;
 }
 
