@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {mountFleet,fresh} from './fleet-dashboard-fixtures.mjs';
+import {now, resource, snapshot, port} from './fixtures/camera-evidence-fixtures.mjs';
 import {openFleetView} from './fleet-view-navigation-helper.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
 
@@ -40,11 +41,11 @@ test('Camera status lists Avigilon, Reconeyez and Star4Live units with their sou
  await expect(app.locator('.cos-camera-status-read')).toContainText('12:55:00 PM CT');
  await expect(app.getByText('All Avigilon on board: 3')).toBeVisible();
  await expect(app.locator('.cos-camera-status-row')).toHaveCount(9);
- await expect(row(app,'SNIPER 004').locator('.cos-camera-status-detail')).toContainText('AvigilonDown');
- await expect(row(app,'SNIPER 004')).toContainText('The unit did not answer.');
- await expect(row(app,'SNIPER 007').locator('.cos-camera-status-detail')).toContainText('AvigilonNot verified');
- await expect(row(app,'CAMV 002').locator('.cos-camera-status-detail')).toContainText('AvigilonUp');
- await expect(row(app,'CAMV 002')).toContainText('The unit answers. Each camera is not checked.');
+ await expect(row(app,'SNIPER 004').locator('.cos-camera-status-detail')).toContainText('AvigilonUnknown');
+ await expect(row(app,'SNIPER 004')).toContainText("Last address check didn't answer (shown as Unknown).");
+ await expect(row(app,'SNIPER 007').locator('.cos-camera-status-detail')).toContainText('AvigilonUnknown');
+ await expect(row(app,'CAMV 002').locator('.cos-camera-status-detail')).toContainText('AvigilonUnknown');
+ await expect(row(app,'CAMV 002')).toContainText('the router is not confirmed online');
  await expect(row(app,'RII010 - Arcosa').locator('.cos-camera-status-detail')).toContainText('Recon IINot verified · 2 of 3 up');
  await expect(row(app,'SPOTTER 306').locator('.cos-camera-status-detail')).toContainText('AlibiAll cameras up · 2 of 2 up');
  await expect(row(app,'HELIOS 001').locator('.cos-camera-status-victron')).toContainText('Victron · Charge 80 %');
@@ -115,10 +116,9 @@ test('clicking a count tile shows exactly the units it counts, and the list says
  const rows=app.locator('.cos-camera-status-row');
  await expect(rows).toHaveCount(9);
  await app.getByRole('button',{name:/^DOWN/}).click();
- // Both units reading all-cameras-down, and only those.
- await expect(rows).toHaveCount(2);
+ // A failed Avigilon address check is Unknown, so only the Star4Live outage is Down.
+ await expect(rows).toHaveCount(1);
  await expect(rows.first()).toContainText('SPOTTER 102');
- await expect(rows.nth(1)).toContainText('SNIPER 004');
  await expect(app.locator('.cos-camera-status-note')).toContainText('Showing only all cameras down');
  await app.getByRole('button',{name:/^SOME CAMERAS DOWN/}).click();
  // Two cameras up and one never checked is not a partial outage.
@@ -251,10 +251,9 @@ test('make-filtered status totals match the rows and map selection reveals anoth
  const rows=app.locator('.cos-camera-status-row');
  await app.getByRole('button',{name:/^AVIGILON/}).click();
  await expect(rows).toHaveCount(3);
- await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('1');
+ await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('0');
  await app.getByRole('button',{name:/^DOWN/}).click();
- await expect(rows).toHaveCount(1);
- await expect(rows.first()).toContainText('SNIPER 004');
+ await expect(rows).toHaveCount(0);
  await expect(app.locator('.cos-camera-status-note')).toContainText('Showing Avigilon only.');
  await app.locator('.cos-camera-status-map [data-unit-id="SPOTTER 101"]').click();
  await expect(rows).toHaveCount(1);
@@ -262,5 +261,42 @@ test('make-filtered status totals match the rows and map selection reveals anoth
  await expect(app.getByRole('button',{name:/^ALL MAKES/})).toHaveAttribute('aria-pressed','true');
  await app.getByRole('button',{name:/^ALL MAKES/}).click();
  await expect(rows).toHaveCount(9);
- await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('2');
+ await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('1');
+});
+
+test('Needs attention shows the Not verified group, the last answer, and a no-router unit apart',async({page})=>{
+ const answeredAt=new Date(now-134*60*60*1000).toISOString();
+ const checkAt=fresh;
+ const failed={unit:'SNIPER 168',placement:'FIELD',site:'Yard',siteNamePending:false,state:'RED',cameras:1,online:0,offline:1,unknown:0,down:[{name:'Avigilon check',status:'offline'}],onlineInShop:false,publicIp:'203.0.113.168',observedAt:checkAt,source:'ip_check',location:{latitude:29.76,longitude:-95.36,matchedAddress:null,source:'hand'}};
+ const quiet={...failed,unit:'CAMV 013',state:'GREEN',online:1,offline:0,unknown:0,down:[],publicIp:'203.0.113.13',observedAt:checkAt,location:{latitude:29.77,longitude:-95.37,matchedAddress:null,source:'hand'}};
+ const units=[failed,quiet];
+ const body={contract:'COS_STAR_UNIT_STATUS_V1',units,counts:countUnits(units),feed:{provider:'star4live',syncedAt:fresh,status:'ok',enabled:true,fresh:true,ageMs:1000},handEditsRead:true,otherSourcesRead:true,canEdit:false};
+ const router={id:'r-168',unitKey:'SNIPER 168',name:'SNIPER 168',model:'IR615',publicIp:null,unitIp:null,port:null,protocol:null,probeStatus:'offline',checkedAt:fresh,lastRecoveredAt:null,reportedStatus:'offline',reportedAt:fresh,reportedSource:'InHand live pull',savedLatencyMs:null,match:'unmatched',candidateUnit:null,gps:null};
+ const health=snapshot([
+  resource(168,'SNIPER 168',{serviceEvidence:port({lastOnlineAt:answeredAt,observedAt:checkAt,status:'offline'})}),
+  resource(13,'CAMV 013',{serviceEvidence:port({lastOnlineAt:checkAt,observedAt:checkAt,status:'online'})}),
+ ]);
+ const {app}=await mountFleet(page,false,{routers:[router],health});
+ const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
+ await page.route('**/functions/v1/cos-unit-camera-status',route=>route.request().method()==='OPTIONS'?route.fulfill({status:204,headers:cors}):route.fulfill({status:200,headers:cors,json:body}));
+ await openFleetView(app,'Camera status');
+ await app.locator('.cos-camera-about > summary').click();
+ await expect(app.getByRole('button',{name:/^DOWN/}).locator('strong')).toHaveText('0');
+ await app.getByRole('button',{name:/Needs attention/}).click();
+ const list=app.locator('.cos-camera-status-list');
+ await expect(list.getByRole('heading',{name:'Unknown / Not verified'})).toBeVisible();
+ await expect(list.getByRole('heading',{name:'No router on record'})).toBeVisible();
+ const failedRow=list.locator('.cos-camera-status-row').filter({hasText:'SNIPER 168'});
+ const quietRow=list.locator('.cos-camera-status-row').filter({hasText:'CAMV 013'});
+ await expect(failedRow).toContainText("didn't answer at the last check, 5 min ago");
+ await expect(failedRow).toContainText('no answer for 134 h');
+ await expect(quietRow).toContainText('answered 5 min ago · no router on record');
+ const todo=app.getByLabel('Technician to-do');
+ await expect(todo.getByRole('heading',{name:'Unknown / Not verified'})).toBeVisible();
+ await expect(todo).toContainText("didn't answer at the last check, 5 min ago");
+ await expect(todo).toContainText('no answer for 134 h');
+ await expect(todo).toContainText('answered 5 min ago · no router on record');
+ await expect(todo).not.toContainText('confirmed camera offline');
+ await expect(failedRow.locator('.cos-camera-not-verified-age')).not.toContainText('no router on record');
+ await expect(app.locator('.cos-camera-status-map [data-unit-id="SNIPER 168"]')).toHaveAttribute('data-health','unknown');
 });

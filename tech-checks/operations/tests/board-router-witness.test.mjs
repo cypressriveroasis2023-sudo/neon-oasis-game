@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cameraFeedCensus} from '../src/sharedFleetCounts.ts';
-import {boardData, routerWitness, ROUTER_WITNESS_SOURCE, ROUTER_WITNESS_FRESH_MS, ROUTER_WITNESS_MAX_GAP_MS} from '../src/cosBoard/boardData.ts';
+import {boardData} from '../src/cosBoard/boardData.ts';
 import {projectIpCheckUnits} from '../shared/otherUnitStatus.ts';
 
 const now = Date.parse('2026-11-26T21:10:00Z');
@@ -18,10 +18,10 @@ const said = (status, minutesAgo, more = {}) => ({overall_status: status, checke
 const router = (unitKey, reportedStatus, minutesAgo, more = {}) => ({
   id: 'r-' + unitKey + (more.n || ''), unitKey, name: unitKey, model: 'IR615', publicIp: null, unitIp: null, port: null, protocol: null,
   probeStatus: 'unknown', checkedAt: null, lastRecoveredAt: null,
-  reportedStatus, reportedAt: minutesAgo === null ? null : at(minutesAgo), reportedSource: ROUTER_WITNESS_SOURCE,
+  reportedStatus, reportedAt: minutesAgo === null ? null : at(minutesAgo), reportedSource: 'InHand live pull',
   savedLatencyMs: null, match: 'exact_name', candidateUnit: null, gps: null, ...more,
 });
-const board = (feed, routers) => boardData({feed, census: cameraFeedCensus(feed, [], now), now, routers}).units;
+const board = (feed, routers) => boardData({feed, census: cameraFeedCensus(feed, [], now, undefined, routers), now, routers}).units;
 
 test('the feed carries what the check last found, whatever its age, and it is never a status', () => {
   const quiet = sniper('SNIPER 301', said('online', 200));
@@ -36,32 +36,34 @@ test('the feed carries what the check last found, whatever its age, and it is ne
   assert.equal('directCheck' in sniper('SNIPER 301', {overall_status: 'online', checked_at: 'not a time'}), false);
 });
 
-test('a current check always wins: the router is not consulted', () => {
-  for (const [check, verdict] of [[said('online', 5), 'up'], [said('offline', 5, {confirmed_outage: true, consecutive_failures: 3}), 'down']]) {
-    for (const reported of ['online', 'offline']) {
-      const [u] = board([sniper('SNIPER 301', check)], [router('SNIPER 301', reported, 2)]);
-      assert.equal(u.vd, verdict); assert.equal(u.w, undefined); assert.equal(u.t, sec(check.checked_at));
-    }
+test('a fresh address answer is Up only when the router is online, and a failed check is never Down', () => {
+  const online = said('online', 5);
+  const [up] = board([sniper('SNIPER 301', online)], [router('SNIPER 301', 'online', 2)]);
+  assert.equal(up.vd, 'up'); assert.equal(up.w, undefined); assert.equal(up.t, sec(online.checked_at));
+  const [noRouter] = board([sniper('SNIPER 301', online)], [router('SNIPER 301', 'offline', 2)]);
+  assert.equal(noRouter.vd, 'unknown'); assert.equal(noRouter.off, 0); assert.equal(noRouter.w, undefined);
+  const failed = said('offline', 5, {confirmed_outage: true, consecutive_failures: 3});
+  for (const reported of ['online', 'offline']) {
+    const [u] = board([sniper('SNIPER 301', failed)], [router('SNIPER 301', reported, 2)]);
+    assert.equal(u.vd, 'unknown', reported); assert.equal(u.off, 0); assert.equal(u.w, undefined);
   }
 });
 
-test('the check last said Online and has gone quiet; the router reports online: Up, shown as the router\'s report', () => {
+test('a check that has gone quiet stays Unknown, router online or not', () => {
   for (const quietFor of [25, 60, 215, 355]) {
     const feed = [sniper('SNIPER 301', said('online', quietFor))];
     assert.equal(board(feed, [])[0].vd, 'unknown', 'without a router it is Not verified');
     const [u] = board(feed, [router('SNIPER 301', 'online', 8)]);
-    assert.equal(u.vd, 'up'); assert.equal(u.on, 1); assert.equal(u.off, 0); assert.equal(u.n, 1);
-    assert.equal(u.w, 'r'); assert.equal(u.t, sec(at(8))); assert.equal(u.wt, sec(at(quietFor)));
-    assert.equal(u.bad, '');
+    assert.equal(u.vd, 'unknown'); assert.equal(u.on, 0); assert.equal(u.off, 0);
+    assert.equal(u.w, undefined);
   }
 });
 
-test('the check last confirmed an outage and has gone quiet; the router reports offline: Down', () => {
+test('a confirmed outage that has gone quiet stays Unknown when the router is offline', () => {
   const feed = [sniper('SNIPER 168', said('offline', 90, {confirmed_outage: true, consecutive_failures: 3}))];
   assert.equal(board(feed, [])[0].vd, 'unknown');
   const [u] = board(feed, [router('SNIPER 168', 'offline', 8)]);
-  assert.equal(u.vd, 'down'); assert.equal(u.off, 1); assert.equal(u.on, 0); assert.equal(u.w, 'r');
-  assert.equal(u.bad, 'Avigilon check');
+  assert.equal(u.vd, 'unknown'); assert.equal(u.off, 0); assert.equal(u.on, 0); assert.equal(u.w, undefined);
 });
 
 test('the router never overturns the check: disagreement stays Not verified', () => {
@@ -96,13 +98,11 @@ test('only a single, current InHand report newer than the check counts', () => {
   no([router('SNIPER 3010', 'online', 8)]);                       // another unit's router
   // COS's own probe of the router is not a witness: it rides the same checker.
   no([router('SNIPER 301', 'Unknown', 8, {probeStatus: 'online', checkedAt: at(3)})]);
-  assert.equal(ROUTER_WITNESS_FRESH_MS, 45 * 60 * 1000);
 });
 
 test('a check quiet for more than six hours is Not verified whatever the router says', () => {
   const [u] = board([sniper('SNIPER 301', said('online', 365))], [router('SNIPER 301', 'online', 8)]);
   assert.equal(u.vd, 'unknown'); assert.equal(u.w, undefined);
-  assert.equal(ROUTER_WITNESS_MAX_GAP_MS, 6 * 60 * 60 * 1000);
 });
 
 test('no saved check, no IP, a shop unit or another kind of unit is never spoken for', () => {
@@ -116,20 +116,21 @@ test('no saved check, no IP, a shop unit or another kind of unit is never spoken
     const [u] = board(feed, [router(feed[0].unit, 'online', 8)]);
     assert.notEqual(u.vd, 'up'); assert.equal(u.w, undefined);
   }
-  assert.equal(routerWitness(quietStar, [router('SPOTTER 400', 'online', 8)], now), null);
 });
 
-test('26 Nov: 29 Snipers quiet for hours with routers online read Up; the one really down stays Down; counts follow', () => {
+// Every check in this fixture is 195 minutes old, past the 20-minute window, so a
+// router reading cannot make any of them Up. That is why all 30 stay Unknown.
+test('a quiet address check stays Unknown even when the router agrees with it', () => {
   const feed = [], routers = [];
   for (let n = 1; n <= 29; n++) {
     const name = 'SNIPER ' + (300 + n);
     feed.push({...sniper(name, said('online', 195)), unit: name});
-    if (n <= 18) routers.push(router(name, 'online', 3));   // 18 of them have a linked InHand router
+    if (n <= 18) routers.push(router(name, 'online', 3));
   }
   feed.push({...sniper('SNIPER 168', said('offline', 195, {confirmed_outage: true, consecutive_failures: 3})), unit: 'SNIPER 168'});
   routers.push(router('SNIPER 168', 'offline', 3));
   const before = board(feed, []), after = board(feed, routers);
   const tally = units => units.reduce((t, u) => ({...t, [u.vd]: (t[u.vd] || 0) + 1}), {});
   assert.deepEqual(tally(before), {unknown: 30});
-  assert.deepEqual(tally(after), {up: 18, unknown: 11, down: 1});
+  assert.deepEqual(tally(after), {unknown: 30});
 });

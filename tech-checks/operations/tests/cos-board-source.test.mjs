@@ -132,13 +132,13 @@ test('the TV board is the board itself drawn large, switched on and off, with no
 
 test('Fleet hands the board the same feed, clock and field map as its headline', () => {
   const fleet = read('../src/FleetDashboard.tsx');
-  assert.ok(fleet.includes('fleetCountsFromCameraFeed(cameraUnits,recorderLinksFromHealth(cameras.data?.rows),snapshotNow,map||undefined,phoneTodos)'));
+  assert.ok(fleet.includes('fleetCountsFromCameraFeed(cameraUnits,recorderLinksFromHealth(cameras.data?.rows),snapshotNow,map||undefined,phoneTodos,routers?.items)'));
   assert.ok(fleet.includes('<PhoneFleetBoard feed={cameraUnits} recorderRows={cameras.data?.rows} now={snapshotNow} fieldMap={map||undefined} '));
   // Fleet and Camera Health are the two ways into this screen, and both open on the board.
   assert.ok(fleet.includes("{(view==='map'||view==='fleet')&&<PhoneFleetBoard "));
   assert.ok(fleet.indexOf('<PhoneFleetBoard ') < fleet.indexOf('<ApprovedFleetViews compact>'));
   const landing = read('../src/CosBoardLanding.tsx');
-  assert.match(landing, /if \(!feed\) return null;\s+const clock = cameraFeedClock\(feed, now\);\s+const census = cameraFeedCensus\(feed, recorderLinksFromHealth\(recorderRows\), clock, fieldMap\) \|\| \[\];\s+return boardData\(\{feed, census, now: clock, /);
+  assert.match(landing, /if \(!feed\) return null;\s+const clock = cameraFeedClock\(feed, now\);\s+const census = cameraFeedCensus\(feed, recorderLinksFromHealth\(recorderRows\), clock, fieldMap, routers\) \|\| \[\];\s+return boardData\(\{feed, census, now: clock, /);
   // Nothing is drawn from a feed that is not there.
   assert.match(landing, /useEffect\(\(\) => \{ if \(data\) board\.current\?\.update\(data\); \}, \[data\]\);/);
   assert.match(read('../src/PhoneFleetBoard.tsx'), /export \{default\} from '\.\/FleetBoard';/);
@@ -252,7 +252,7 @@ test('the board counts one way, and a hand fix comes first on the card and says 
   assert.match(app, /still = !moved\.length && ip && v && \["down","issues","unknown"\]\.includes\(v\.status\);/);
   assert.ok(app.includes('b("Correct IP","ip",true),'));
   assert.equal(app.includes('u.s==="v" ? b("Correct IP","ip",true) : null'), false);
-  assert.ok(app.includes("Up or Down comes from COS's own check of this unit, so it clears at the next check that finds its cameras online."));
+  assert.ok(app.includes("Up needs the router online and a fresh check of this unit's address. A failed check stays Unknown."));
   assert.ok(app.includes("Up or Down comes from the Recon cloud's own reading, so it clears when Recon sees the cameras online."));
   // A Sniper with no IP saved is Unknown for good, and the card says so and sends him to the fix.
   assert.match(app, /if\(v\.status==="unknown"\) return v\.u\.s==="a" && !v\.u\.ip/);

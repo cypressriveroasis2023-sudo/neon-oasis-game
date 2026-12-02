@@ -17,6 +17,10 @@ import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTroubl
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
+import {avigilonStaleLine} from '../sharedFleetCounts';
+
+/** Star4Live and the other board times. Avigilon silence uses avigilonCheckAge instead. */
+export function boardAgo(sec, nowSec){ const m=Math.max(0,Math.round(((nowSec||Date.now()/1000)-sec)/60)); if(m<60) return m+" min"; const hr=Math.round(m/60); if(hr<48) return hr+" h"; return Math.round(hr/24)+" days"; }
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -109,7 +113,7 @@ function h(tag, attrs, ...kids){
 const fmtDay = new Intl.DateTimeFormat("en-US",{weekday:"short",hour:"numeric",minute:"2-digit",timeZone:TZ});
 const fmtDate = new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:TZ});
 function when(sec){ if(!sec) return ""; const d=new Date(sec*1000); return (Date.now()-d.getTime() < 6*864e5 ? fmtDay : fmtDate).format(d); }
-function ago(sec, nowSec){ const m=Math.max(0,Math.round(((nowSec||Date.now()/1000)-sec)/60)); if(m<60) return m+" min"; const hr=Math.round(m/60); if(hr<48) return hr+" h"; return Math.round(hr/24)+" days"; }
+function ago(sec, nowSec){ return boardAgo(sec, nowSec); }
 let toastTimer=null;
 function toast(msg, keep){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"), keep||7000); }
 
@@ -215,9 +219,9 @@ function view(u){
   v.ip = u.ip; v.place = place; v.site = site; v.note = "";
   v.edited = Object.keys(v.hand).length>0;
   const unk = Math.max(0,u.n-u.on-u.off), fs = u.vd || "unknown";
-  if(u.s==="a") v.last = u.on ? "online" : u.off ? "offline" : "";
+  if(u.s==="a") v.last = u.af==="up" ? "online" : u.af==="miss" ? "miss" : "";
   v.fs = fs; v.unk = unk; v.excl = !!u.x;
-  v.why = fs!=="unknown" ? "" : u.s==="a" ? (u.ip ? "No fresh check of this unit's address." : "COS has no IP address saved for this unit, so there is nothing to check.") : u.s==="r" ? "The Recon cloud has no fresh reading for this unit." : "Star4Live has no fresh reading for every camera on this unit.";
+  v.why = fs!=="unknown" ? "" : u.s==="a" ? avigilonWhy(u) : u.s==="r" ? "The Recon cloud has no fresh reading for this unit." : "Star4Live has no fresh reading for every camera on this unit.";
   v.status = (v.excl && !S.mh) ? "excl" : place==="shop" ? (u.so ? "shopOnline" : "shop") : fs;
   v.side = (u.s==="a" || u.on+u.off===0) ? "" : (u.on+"/"+(u.on+u.off));
   return v;
@@ -661,11 +665,27 @@ function routerRead(u){
   return { on: u.rs==="on" || (u.rs!=="of" && rr==="on"), off: u.rs==="of" || (u.rs!=="on" && rr==="of") };
 }
 const WORD = { ok:"OK", warn:"Check", bad:"Problem", unk:"Unknown" }, RW = { on:"Online", of:"Offline", un:"Unknown" };
+/* A fresh router reading that says offline is "not online". Missing or older than 20 minutes is "not confirmed". */
+function routerConfirmed(u){ return u.rs==="of" || (u.rs!=="on" && u.rr==="of") ? "the router is not online" : "the router is not confirmed online"; }
+function avigilonAge(u){ const at=u.ac>0?u.ac*1000:u.t>0?u.t*1000:NaN; return avigilonStaleLine(at, feedNowMs()); }
+function avigilonWhy(u){
+  if(!u.ip) return "COS has no IP address saved for this unit, so there is nothing to check.";
+  if(u.af==="miss") return "Last address check didn't answer (shown as Unknown).";
+  if(u.af==="stale") return avigilonAge(u);
+  if(u.af==="up") return "The address answered, but "+routerConfirmed(u)+", so this stays Unknown.";
+  return "No fresh check of this unit's address.";
+}
+function avigilonReading(u){
+  if(u.af==="miss") return "Last address check didn't answer (shown as Unknown).";
+  if(u.af==="stale") return avigilonAge(u);
+  if(u.af==="up" && u.t) return "Online · checked "+when(u.t);
+  return u.ip ? "No check on record" : "No IP address saved, so COS has never checked it";
+}
 /* Read the signs we have and say what is most likely wrong. A router reading is a hint only, never proof the cameras work. */
 function diagnose(v){
   const u=v.u, fs=v.fs, r=routerRead(u), ck=[];
   let cam;
-  if(u.s==="a") cam = u.w && v.last ? "Router reports "+v.last+" (InHand) · "+when(u.t)+". COS's own check last read this unit "+when(u.wt)+" and cannot reach it now." : u.t && v.last ? "COS checked this unit's address · "+v.last+" · "+when(u.t) : (u.ip ? "No check on record" : "No IP address saved, so COS has never checked it");
+  if(u.s==="a") cam = u.af==="up" && u.t ? "COS checked this unit's address · online · "+when(u.t) : avigilonReading(u);
   else cam = (u.s==="r" ? "Recon cloud" : "Star4Live")+": "+u.on+" of "+u.n+" online"+(u.off ? ", "+u.off+" offline" : "")+(v.unk ? ", "+v.unk+" no reading" : "");
   ck.push({k:"Cameras", s: fs==="up"?"ok":fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam});
   if(u.rs) ck.push({k:"Router, COS check", s: u.rs==="on"?"ok":u.rs==="of"?"bad":"unk", t:(RW[u.rs]||u.rs)+(u.rt ? " · "+when(u.rt) : "")});
@@ -700,7 +720,7 @@ function diagnose(v){
   else if(fs==="issues"){ const off=offCams(v);
     cause = off.length ? "The unit is reachable. Off: "+off.map(c=>c.name+(c.since ? " (since "+when(c.since)+")" : "")).join(", ")+". Troubleshoot below walks you through it."
       : "The unit is reachable. Some cameras are off. Troubleshoot below walks you through it."; }
-  else if(fs==="up") cause = r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date." : "Nothing wrong. All cameras are reporting.";
+  else if(fs==="up") cause = u.s==="a" ? "The address answered and the router is online. COS did not log in." : r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date." : "Nothing wrong. All cameras are reporting.";
   else cause = v.why || "No fresh reading. Do not treat this as down.";
   return { cause, ck };
 }
@@ -1179,7 +1199,7 @@ function drawPanel(){
   const u=v.u, P=$("panel");
   const src = u.s==="v" ? "Star4Live" : u.s==="a" ? (u.w ? "Router (InHand)" : "COS's own check") : "Recon cloud";
   let reading;
-  if(u.s==="a") reading = u.w && v.last ? (v.last==="online"?"Online":"Offline")+" · reported "+when(u.t)+" · COS's own check last read it "+when(u.wt) : u.t && v.last ? (v.last==="online"?"Online":"Offline")+" · checked "+when(u.t) : "No check on record";
+  if(u.s==="a") reading = avigilonReading(u);
   else reading = u.on+" of "+u.n+" online"+(u.off?" · "+u.off+" offline":"")+(v.unk?" · "+v.unk+" no reading":"")+(u.s==="r"&&u.t?" · last heard "+when(u.t):"");
   const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
@@ -1471,7 +1491,7 @@ function saidSaved(){ if(!S.saved) return; const was=S.saved.was, said=S.saved.s
      Down after its IP was fixed is not a puzzle. */
   const v=S.vmap && S.vmap[id], still = !moved.length && ip && v && ["down","issues","unknown"].includes(v.status);
   toast(said+(moved.length ? " The count changed: "+moved.join(", ")+"." : "")
-    +(still ? " "+v.name+" still shows "+LABEL[v.status]+": "+(v.u.s==="a" ? "Up or Down comes from COS's own check of this unit, so it clears at the next check that finds its cameras online." : v.u.s==="r" ? "Up or Down comes from the Recon cloud's own reading, so it clears when Recon sees the cameras online." : "Up or Down comes from Star4Live's own reading of its cameras, so it clears when Star4Live sees them online.") : ""), still ? 14000 : 9000); }
+    +(still ? " "+v.name+" still shows "+LABEL[v.status]+": "+(v.u.s==="a" ? "Up needs the router online and a fresh check of this unit's address. A failed check stays Unknown." : v.u.s==="r" ? "Up or Down comes from the Recon cloud's own reading, so it clears when Recon sees the cameras online." : "Up or Down comes from Star4Live's own reading of its cameras, so it clears when Star4Live sees them online.") : ""), still ? 14000 : 9000); }
 /* ---------- saving a hand fix ---------- */
 /* The board sends nothing itself. It hands Fleet the edits in order, and Fleet saves each one through the same
    route as Camera status. An empty value clears a hand fix, and only where there is one to clear. */

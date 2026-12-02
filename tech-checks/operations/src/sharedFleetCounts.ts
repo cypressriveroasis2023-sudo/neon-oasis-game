@@ -183,13 +183,16 @@ export function cameraFeedClock(units: readonly UnitCameraStatus[] | null, now =
 /**
  * The unit list behind the camera-feed count, one entry per feed unit and in the
  * feed's own order. The board screen reads this same list, so a tile and the
- * headline can never disagree.
+ * headline can never disagree. `routers` is the same list the board uses: a
+ * field Sniper or CAM V counts online only when its address check is fresh and
+ * that router is online.
  */
 export function cameraFeedCensus(
   units: readonly UnitCameraStatus[] | null,
   recorders: readonly RecorderLink[] = [],
   now = Date.now(),
   fieldMap?: unknown,
+  routers?: readonly RouterRow[] | null,
 ): CountUnit[] | null {
   if (!units) return null;
   const clock = cameraFeedClock(units, now);
@@ -205,7 +208,7 @@ export function cameraFeedCensus(
       return unit;
     });
   }
-  return census;
+  return gateAvigilonRouters(units, census, routers, clock);
 }
 
 /**
@@ -219,9 +222,10 @@ export function fleetCountsFromCameraFeed(
   now = Date.now(),
   fieldMap?: unknown,
   problems: readonly TechnicianTodo[] = [],
+  routers?: readonly RouterRow[] | null,
 ): FleetCountSnapshot | null {
   const clock = cameraFeedClock(units, now);
-  const census = cameraFeedCensus(units, recorders, clock, fieldMap);
+  const census = cameraFeedCensus(units, recorders, clock, fieldMap, routers);
   return census ? selectFleetCounts(census, clock, problems) : null;
 }
 
@@ -238,19 +242,164 @@ function cameraFromStatus(status: string, observedAt: string | null): CountCamer
   return { state, observedAt };
 }
 
+/** True when `at` is still inside the camera freshness window. Equal to the window counts; one millisecond past it does not. */
+function addressStampFresh(at: string | null | undefined, now: number): boolean {
+  return presentedCameraState({state: 'online', observedAt: at || null}, now) === 'online';
+}
+
+/**
+ * What the saved no-login address check says, judged on the 20-minute window.
+ * `up` is a fresh port answer. `miss` is a fresh check that did not answer.
+ * `none` is missing or older than the window.
+ */
+export function avigilonAddressFinding(unit: UnitCameraStatus, now = Date.now()): 'up' | 'miss' | 'stale' | 'none' {
+  if (unit.source !== 'ip_check') return 'none';
+  const answered = (unit.online || 0) > 0 && (unit.offline || 0) === 0 && (unit.unknown || 0) === 0;
+  if (addressStampFresh(unit.observedAt, now) && answered) return 'up';
+  if (unit.directCheck?.status === 'offline' && addressStampFresh(unit.directCheck.at, now)) return 'miss';
+  if (addressStampFresh(unit.observedAt, now) && (unit.offline || 0) > 0) return 'miss';
+  const stamp = unit.directCheck?.at || unit.observedAt;
+  const time = stamp ? Date.parse(stamp) : NaN;
+  if (Number.isFinite(time) && time <= now + 60_000 && now - time > CAMERA_FRESH_MS) return 'stale';
+  return 'none';
+}
+
+/** The stamp the address check is judged on: the saved check, otherwise the row time. */
+export function avigilonCheckAt(unit: {directCheck?: {at?: string | null} | null; observedAt?: string | null}): number {
+  const stamp = unit.directCheck?.at || unit.observedAt;
+  const time = stamp ? Date.parse(stamp) : NaN;
+  return Number.isFinite(time) ? time : NaN;
+}
+
+/**
+ * How old a stamp is. Under an hour, round up, so a check just past 20 minutes
+ * never reads as 20 min: 20.4 min is 21 min, and 59.1 min is 1 h.
+ * From one hour on, round half up: 61 min is 1 h and 47.6 h is 48 h.
+ * 167.5 h is 7 days, the same boundary as 168 h.
+ */
+export function avigilonCheckAge(atMs: number, now: number): string {
+  const minutes = Math.max(0, now - atMs) / 60_000;
+  if (minutes < 60) {
+    const shown = minutes === 0 ? 0 : Math.ceil(minutes - 1e-6);
+    if (shown >= 60) return '1 h';
+    return `${shown} min`;
+  }
+  const hours = minutes / 60;
+  const shownHours = Math.round(hours);
+  if (shownHours < 24 * 7) return `${Math.max(1, shownHours)} h`;
+  const days = Math.max(1, Math.round(hours / 24));
+  return `${days} day${days === 1 ? '' : 's'}`;
+}
+
+/** A check past the 20-minute window says how old it is. A missing time stays the plain stale line. */
+export function avigilonStaleLine(atMs: number, now: number): string {
+  if (!Number.isFinite(atMs)) return 'Last address check is over 20 min old.';
+  return `Last address check is ${avigilonCheckAge(atMs, now)} old.`;
+}
+
+function routerStampFresh(at: string | null | undefined, now: number): boolean {
+  const time = at ? Date.parse(at) : NaN;
+  return Number.isFinite(time) && time <= now && now - time <= ROUTER_FRESHNESS_MS;
+}
+
+/** Online, explicitly offline, or not confirmed (missing or older than 20 minutes). */
+export function avigilonRouterVerdict(row: RouterRow | undefined, now = Date.now()): 'online' | 'offline' | 'unconfirmed' {
+  if (!row) return 'unconfirmed';
+  const word = (status: string, at: string | null) => {
+    const name = status.trim().toLowerCase();
+    if (!routerStampFresh(at, now)) return 'un' as const;
+    return name === 'online' ? 'on' as const : name === 'offline' ? 'of' as const : 'un' as const;
+  };
+  const rs: string = word(row.probeStatus || '', row.checkedAt);
+  const reported = (row.reportedStatus || '').trim().toLowerCase();
+  const rr: string = reported === 'online' || reported === 'offline' ? word(reported, row.reportedAt) : '';
+  if (rs === 'on' || (rs !== 'of' && rr === 'on')) return 'online';
+  if (rs === 'of' || (rs !== 'on' && rr === 'of')) return 'offline';
+  return 'unconfirmed';
+}
+
+export function avigilonRouterFor(unitKey: string, routers: readonly RouterRow[] | null | undefined): RouterRow | undefined {
+  return routersByUnit(routers).get(exactUnitName(unitKey));
+}
+
+/** Newest check wins. A shared timestamp keeps the smaller id, whatever order the rows arrived in. */
+function routerBeats(candidate: RouterRow, held: RouterRow): boolean {
+  const at = candidate.checkedAt ? Date.parse(candidate.checkedAt) : NaN;
+  const heldAt = held.checkedAt ? Date.parse(held.checkedAt) : NaN;
+  const next = Number.isFinite(at) ? at : -1;
+  const prev = Number.isFinite(heldAt) ? heldAt : -1;
+  if (next !== prev) return next > prev;
+  return String(candidate.id ?? '') < String(held.id ?? '');
+}
+
+export function routersByUnit(routers: readonly RouterRow[] | null | undefined): Map<string, RouterRow> {
+  const map = new Map<string, RouterRow>();
+  for (const router of routers || []) {
+    const key = exactUnitName(router.unitKey);
+    const held = map.get(key);
+    if (!held || routerBeats(router, held)) map.set(key, router);
+  }
+  return map;
+}
+
+/** Field Sniper / CAM V cameras count online only with a fresh port answer and an online router. */
+function gateAvigilonRouters(
+  units: readonly UnitCameraStatus[],
+  census: CountUnit[],
+  routers: readonly RouterRow[] | null | undefined,
+  now: number,
+): CountUnit[] {
+  const byUnit = routersByUnit(routers);
+  return census.map((row, index) => {
+    const unit = units[index];
+    if (!unit || unit.unit !== row.name || unit.source !== 'ip_check' || row.placement !== 'field') return row;
+    const softened = row.cameras.map(camera => camera.state === 'offline' ? {...camera, state: 'unknown' as const} : camera);
+    const answered = softened.some(camera => presentedCameraState(camera, now) === 'online');
+    if (answered && avigilonRouterVerdict(byUnit.get(exactUnitName(unit.unit)), now) === 'online') return {...row, cameras: softened};
+    return {
+      ...row,
+      cameras: softened.map(camera => ({...camera, state: 'unknown' as const})),
+      newestOnlineAt: null,
+    };
+  });
+}
+
+/** Camera status rows for a field Sniper or CAM V. Up only on the shared rule; every other reading is Unknown, never Down. */
+export function presentAvigilonUnit(unit: UnitCameraStatus, routers: readonly RouterRow[] | null | undefined, now = Date.now()): UnitCameraStatus {
+  if (unit.source !== 'ip_check' || unit.placement !== 'FIELD') return unit;
+  const finding = avigilonAddressFinding(unit, now);
+  const router = avigilonRouterFor(unit.unit, routers);
+  if (finding === 'up' && avigilonRouterVerdict(router, now) === 'online') {
+    return {...unit, state: 'GREEN', online: 1, offline: 0, unknown: 0, down: []};
+  }
+  return {
+    ...unit,
+    state: 'UNKNOWN',
+    online: 0,
+    offline: 0,
+    unknown: Math.max(unit.cameras || 1, 1),
+    down: finding === 'miss' ? [{name: 'Address check', status: 'unknown'}] : unit.down,
+  };
+}
+
 /** Star / unit-camera-status rows. Shop is kept so it can be shown as In Shop and then ignored by the totals. */
 export function censusFromCameraUnits(units: readonly UnitCameraStatus[], now = Date.now()): CountUnit[] {
   return units.map(unit => {
     const marked = unit as UnitCameraStatus & { doNotUse?: boolean; exception?: boolean };
     const placement = unit.placement === 'SHOP' ? 'shop' : unit.placement === 'FIELD' ? 'field' : 'unknown';
     const listed = (unit.cameraList || []).filter(camera => !camera.removed && (placement !== 'field' || camera.atSite !== false));
-    const cameras = listed.length
+    const rawCameras = listed.length
       ? listed.map(camera => cameraFromStatus(camera.status, unit.observedAt))
       : [
         ...Array.from({ length: unit.online || 0 }, () => cameraFromStatus('online', unit.observedAt)),
         ...Array.from({ length: unit.offline || 0 }, () => cameraFromStatus('offline', unit.observedAt)),
         ...Array.from({ length: unit.unknown || 0 }, () => cameraFromStatus('unknown', unit.observedAt)),
       ];
+    // A failed Avigilon address check is not an outage. The router half of Up
+    // is applied once the census is built, in gateAvigilonRouters.
+    const cameras = unit.source === 'ip_check'
+      ? rawCameras.map(camera => camera.state === 'offline' ? {...camera, state: 'unknown' as const} : camera)
+      : rawCameras;
     const onlineAt = unit.observedAt && cameras.some(camera => camera.state === 'online' && presentedCameraState(camera, now) === 'online')
       ? Date.parse(unit.observedAt) : NaN;
     return {

@@ -1023,7 +1023,7 @@ test('a corrected IP can be saved on any unit, and the save names the system tha
   await typeAndSave(host, 'fixInput', '203.0.113.77');
   await expect.poll(() => server.sent.length).toBe(1);
   expect(server.sent[0]).toMatchObject({unitKey: 'SNIPER 200', field: 'public_ip', value: '203.0.113.77'});
-  await expect.poll(() => toastText(host)).toBe("Saved. Sniper 200 still shows Down: Up or Down comes from COS's own check of this unit, so it clears at the next check that finds its cameras online.");
+  await expect.poll(() => toastText(host)).toBe("Saved. Sniper 200 still shows Unknown: Up needs the router online and a fresh check of this unit's address. A failed check stays Unknown.");
   expect(state.errors).toEqual([]);
 });
 

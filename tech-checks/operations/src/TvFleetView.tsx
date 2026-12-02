@@ -156,7 +156,7 @@ export default function TvFleetView({api,enabled,mode,page,width,height,refreshI
         cameraState:row.health.state,
         checkedAt:row.health.checkedAt||null,
       })),now);
-    const feed=data.cameraUnits?fleetCountsFromCameraFeed(data.cameraUnits,[],now,data.fieldSource):null;
+    const feed=data.cameraUnits?fleetCountsFromCameraFeed(data.cameraUnits,[],now,data.fieldSource,[],data.routers?.items):null;
     const snapshot=feed??tvFleetCounts(counted,now);
     onSharedCounts({
       units:snapshot.units,
@@ -293,7 +293,7 @@ export default function TvFleetView({api,enabled,mode,page,width,height,refreshI
   },[mode,height,width,area]);
   const locationsAvailable=Boolean(data.readAt);
   const healthAvailable=Boolean(data.health)&&(!census.board||census.board.healthVerified);
-  const feedCounts=data.cameraUnits?fleetCountsFromCameraFeed(data.cameraUnits,[],snapshotClock,data.fieldSource):null;
+  const feedCounts=data.cameraUnits?fleetCountsFromCameraFeed(data.cameraUnits,[],snapshotClock,data.fieldSource,[],data.routers?.items):null;
   const totals=feedCounts?{online:feedCounts.units.online,offline:feedCounts.units.offline,unknown:feedCounts.units.unknown,mapped:tvPins.gpsVerified}:{online:census.board?.counts.online??rows.filter(r=>r.health.state==='online').length,offline:census.board?.counts.offline??rows.filter(r=>r.health.state==='offline').length,unknown:census.board?.counts.unverified??rows.filter(r=>r.health.state==='unknown').length,mapped:tvPins.gpsVerified};
   const sourceFacts=fleetSourceFacts({now:clock,map:data.fieldSource||undefined,connectionState:typeof data.fieldSource?.productConnectionsState==='string'?data.fieldSource.productConnectionsState:undefined,boardCheckedAt:data.readAt,trackerVerifiedAt:typeof data.fieldSource?.productConnections?.trackerVerifiedAt==='string'?data.fieldSource.productConnections.trackerVerifiedAt:null,includeTracker:Boolean(data.fieldSource)});
   return <div className='tv-fleet-view' hidden={!mode} aria-label={mode==='map'?'TV Field Map':'TV Camera Health'}>
