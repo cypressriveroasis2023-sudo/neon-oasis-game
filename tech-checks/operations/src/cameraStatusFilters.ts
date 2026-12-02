@@ -118,14 +118,14 @@ function notVerifiedLine(unit:UnitCameraStatus, place:RouterPlace, now:number):{
  const answerAt=Date.parse(lastAnsweredIso(unit)||'');
  const sinceAnswer=Number.isFinite(answerAt)?Math.max(0, now-answerAt):Number.POSITIVE_INFINITY;
  const pending=unit.lastAnswerPending===true;
- const unknownAnswer=pending?' · last answer not loaded':' · never answered on record';
+ const unknownAnswer=pending?' · last answer unavailable':' · never answered on record';
  if(missed){
   const howLong=Number.isFinite(answerAt)?' · no answer for '+checkAge(answerAt, now):unknownAnswer;
   return {line:"didn't answer at the last check, "+checkAge(checkAt, now)+' ago'+howLong+routerNote(place), rankMs:sinceAnswer};
  }
  if(answered&&fresh)return {line:'answered '+checkAge(checkAt, now)+' ago'+routerNote(place), rankMs:Math.max(0, now-checkAt)};
  if(Number.isFinite(answerAt))return {line:'no answer for '+checkAge(answerAt, now)+routerNote(place), rankMs:sinceAnswer};
- return {line:(pending?'last answer not loaded':'never answered on record')+routerNote(place), rankMs:Number.POSITIVE_INFINITY};
+ return {line:(pending?'last answer unavailable':'never answered on record')+routerNote(place), rankMs:Number.POSITIVE_INFINITY};
 }
 
 const bySilence=(left:AvigilonSilence&{rank:number}, right:AvigilonSilence&{rank:number})=>
@@ -137,6 +137,12 @@ const bySilence=(left:AvigilonSilence&{rank:number}, right:AvigilonSilence&{rank
  * marked online or offline, with only observedAt, is that check.
  * Then the same Unknown presentation the Camera status row uses.
  */
+/** Rows from a summary that arrived. Loading and a failed read are both missing, so a miss is not called "never answered". */
+export function avigilonHealthRows<T>(read:{data?:{rows?:readonly T[]|null}|null;loading?:boolean;error?:string|null}|null|undefined):readonly T[]|null{
+ if(!read||read.loading||read.error||!read.data)return null;
+ return read.data.rows??null;
+}
+
 export function prepareAvigilonFeed(units:readonly UnitCameraStatus[], health:readonly {unit?:string;serviceEvidence?:{lastOnlineAt?:string|null}|null}[]|null|undefined, routers:readonly RouterRow[]|null|undefined, now:number):UnitCameraStatus[]{
  const healthLoaded=health!=null;
  return units.map(unit=>{

@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {avigilonCheckAge, avigilonRouterFor, avigilonStaleLine, cameraFeedCensus, fleetCountsFromCameraFeed, presentAvigilonUnit} from '../src/sharedFleetCounts.ts';
-import {avigilonNotVerified, avigilonRouterPlace, lastAnsweredIso, prepareAvigilonFeed, fieldNeedsAttention, groupedUnits} from '../src/cameraStatusFilters.ts';
+import {avigilonHealthRows, avigilonNotVerified, avigilonRouterPlace, lastAnsweredIso, prepareAvigilonFeed, fieldNeedsAttention, groupedUnits} from '../src/cameraStatusFilters.ts';
 import {avigilonUnverifiedTodos, fleetProblems, technicianTodos} from '../src/technicianTodos.ts';
 import {countUnits} from '../shared/starUnitStatus.ts';
 import {needsYouRows} from '../src/fleetNeedsYou.ts';
@@ -192,6 +192,8 @@ test('a stale address check says how old it is, and an Unknown Sniper stays on t
   assert.equal(avigilonCheckAge(now - 47.6 * 60 * 60 * 1000, now), '48 h');
   assert.equal(avigilonCheckAge(now - 20 * 60 * 1000, now), '20 min');
   assert.equal(avigilonCheckAge(now - 20.4 * 60 * 1000, now), '21 min');
+  assert.equal(avigilonStaleLine(now - 20.4 * 60 * 1000, now), 'Last address check is 21 min old.');
+  assert.equal(avigilonStaleLine(now - 20.01 * 60 * 1000, now), 'Last address check is 21 min old.');
   assert.equal(avigilonCheckAge(now - 20.5 * 60 * 1000, now), '21 min');
   assert.equal(avigilonCheckAge(now - 59 * 60 * 1000, now), '59 min');
   assert.equal(avigilonCheckAge(now - 59.1 * 60 * 1000, now), '1 h');
@@ -360,20 +362,32 @@ test('a health summary that has not loaded is not called never answered, and the
   const answered = {...missed, unit: 'CAMV 013', state: 'GREEN', online: 1, offline: 0, down: []};
   const routers = [router('SNIPER 168', {probeStatus: 'offline'}), router('SNIPER 227', {probeStatus: 'offline'})];
   const place = name => avigilonRouterPlace(name, routers, now);
-  const pending = prepareAvigilonFeed([missed, partial, answered], null, routers, now);
+  const loading = avigilonHealthRows({data: null, loading: true, error: ''});
+  const failedRead = avigilonHealthRows({data: {rows: [{unit: 'SNIPER 168', serviceEvidence: {lastOnlineAt: stamp(134 * 60)}}]}, loading: false, error: 'Camera Health could not be loaded.'});
+  assert.equal(loading, null);
+  assert.equal(failedRead, null);
+  for (const health of [loading, failedRead]) {
+    const presented = prepareAvigilonFeed([missed], health, routers, now);
+    const line = avigilonNotVerified(presented, place, now).failed[0].line;
+    assert.match(line, /last answer unavailable/);
+    assert.doesNotMatch(line, /never answered on record/);
+  }
+  const pending = prepareAvigilonFeed([missed, partial, answered], loading, routers, now);
   const pendingLine = avigilonNotVerified(pending, place, now).failed.find(item => item.unit === 'SNIPER 168').line;
-  assert.match(pendingLine, /last answer not loaded/);
+  assert.match(pendingLine, /last answer unavailable/);
   assert.doesNotMatch(pendingLine, /never answered on record/);
   assert.equal(pending.find(item => item.unit === 'SNIPER 168').directCheck.confirmed, true);
   assert.equal(pending.find(item => item.unit === 'SNIPER 227').directCheck.confirmed, false);
   assert.equal(pending.find(item => item.unit === 'CAMV 013').directCheck.confirmed, false);
   const answeredLine = avigilonNotVerified(pending, name => avigilonRouterPlace(name, [], now), now).noRouter.find(item => item.unit === 'CAMV 013').line;
   assert.match(answeredLine, /answered 5 min ago/);
-  assert.doesNotMatch(answeredLine, /last answer not loaded/);
+  assert.doesNotMatch(answeredLine, /last answer unavailable/);
+  const arrived = avigilonHealthRows({data: {rows: [{unit: 'SNIPER 168', serviceEvidence: {lastOnlineAt: stamp(134 * 60)}}]}, loading: false, error: ''});
+  assert.match(avigilonNotVerified(prepareAvigilonFeed([missed], arrived, routers, now), place, now).failed[0].line, /no answer for 134 h/);
   const loaded = prepareAvigilonFeed([missed], [], routers, now);
   const loadedLine = avigilonNotVerified(loaded, place, now).failed[0].line;
   assert.match(loadedLine, /never answered on record/);
-  assert.doesNotMatch(loadedLine, /last answer not loaded/);
+  assert.doesNotMatch(loadedLine, /last answer unavailable/);
   const kept = prepareAvigilonFeed([
     {...missed, directCheck: {status: 'offline', at: stamp(5), confirmed: false}},
     {...missed, unit: 'SNIPER 302', directCheck: {status: 'offline', at: stamp(5), confirmed: true}},
@@ -430,7 +444,7 @@ test('a raw server feed puts every Not verified Sniper on the list, and none of 
     'SNIPER 2 347', 'SNIPER 227', 'SNIPER 168', 'SNIPER 302', 'SNIPER 318', 'SNIPER 335',
     ...noRouter,
   ]);
-  assert.equal(order.length, 15);
+  assert.equal(order.length, missed.length + routerOff.length + noRouter.length);
   const problems = fleetProblems({
     cameras: presented.map(item => ({unit: item.unit, placement: item.placement, state: item.state, offline: item.offline || 0, online: item.online || 0, unknown: item.unknown || 0})),
     units: presented,
@@ -440,7 +454,7 @@ test('a raw server feed puts every Not verified Sniper on the list, and none of 
   assert.deepEqual(problems.filter(item => item.kind === 'avigilon_unverified').map(item => item.unit), order);
   assert.deepEqual(problems.filter(item => item.kind === 'camera_offline').map(item => item.unit), ['SPOTTER 003']);
   const skipped = avigilonNotVerified(units, name => avigilonRouterPlace(name, routers, now), now);
-  assert.ok([...skipped.failed, ...skipped.router, ...skipped.noRouter].length < 15, 'raw rows that are not already Unknown drop out');
+  assert.ok([...skipped.failed, ...skipped.router, ...skipped.noRouter].length < order.length, 'raw rows that are not already Unknown drop out');
 });
 
 test('Star4Live keeps the board age line it had before the Avigilon clock', () => {

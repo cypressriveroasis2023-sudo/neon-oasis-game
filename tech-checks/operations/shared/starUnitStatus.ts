@@ -67,7 +67,7 @@ export type UnitCameraStatus = {
   // IP-checked units only: what COS's own check last found and when, whatever its
   // age. `confirmed` is a confirmed outage (three misses). Never a status by itself.
   directCheck?: {status: 'online' | 'offline'; at: string; confirmed: boolean};
-  /** The health summary has not arrived, so a missing last answer is not yet a fact. */
+  /** The health summary is still loading or the read failed, so a missing last answer is not yet a fact. */
   lastAnswerPending?: boolean;
   providerPlacement?: 'FIELD' | 'SHOP';
   providerSite?: string | null;

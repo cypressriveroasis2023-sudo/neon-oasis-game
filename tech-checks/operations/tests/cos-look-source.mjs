@@ -26,15 +26,15 @@ export function beforeCosLookSource(name,source){
   assert.equal(source.split(statusFrom).length-1,1,'exact Camera status clock');
   source=source.replace(statusFrom,statusTo);
   // Camera status reads the health summary the dashboard already loaded, for last_probe_online_at.
-  const healthFrom=' fleetCounts={cameraCounts} health={cameras.data?.rows??null}';
+  const healthFrom=' fleetCounts={cameraCounts} health={healthRows}';
   const healthTo=' fleetCounts={cameraCounts}';
   assert.equal(source.split(healthFrom).length-1,1,'exact last-answer health');
   source=source.replace(healthFrom,healthTo);
   // The problem list is built from units after the last answer is attached and Unknown is presented.
-  const prepFrom="import {prepareAvigilonFeed} from './cameraStatusFilters';\n";
+  const prepFrom="import {avigilonHealthRows, prepareAvigilonFeed} from './cameraStatusFilters';\n";
   assert.equal(source.split(prepFrom).length-1,1,'exact prepare import');
   source=source.replace(prepFrom,'');
-  const todoFrom=' const presentedCameras=cameraUnits?.length?prepareAvigilonFeed(cameraUnits, cameras.data?.rows, routers&&Array.isArray(routers.items)?routers.items:null, snapshotNow):null;\n const phoneTodos=presentedCameras?fleetProblems({cameras:presentedCameras.map(unit=>({unit:unit.unit,placement:unit.placement,state:unit.state,offline:unit.offline||0,online:unit.online||0,unknown:unit.unknown||0})),routers:rowTodos.filter(todo=>todo.kind===\'router_offline\').map(todo=>({unit:todo.unit,placement:\'FIELD\' as const,routerOffline:true as const,routerObservedAt:null,cameraOnlineAt:null})),addresses:addressTodos,power:batteryAlarmPower(presentedCameras,vrm,snapshotNow,readPowerAlarmSettings(typeof localStorage===\'undefined\'?null:localStorage),victronFeedFresh),victronFeedFresh,units:presentedCameras,unitNow:snapshotNow,unitRouters:routers&&Array.isArray(routers.items)?routers.items:null}):rowTodos;';
+  const todoFrom=' const healthRows=avigilonHealthRows(cameras);\n const presentedCameras=cameraUnits?.length?prepareAvigilonFeed(cameraUnits, healthRows, routers&&Array.isArray(routers.items)?routers.items:null, snapshotNow):null;\n const phoneTodos=presentedCameras?fleetProblems({cameras:presentedCameras.map(unit=>({unit:unit.unit,placement:unit.placement,state:unit.state,offline:unit.offline||0,online:unit.online||0,unknown:unit.unknown||0})),routers:rowTodos.filter(todo=>todo.kind===\'router_offline\').map(todo=>({unit:todo.unit,placement:\'FIELD\' as const,routerOffline:true as const,routerObservedAt:null,cameraOnlineAt:null})),addresses:addressTodos,power:batteryAlarmPower(presentedCameras,vrm,snapshotNow,readPowerAlarmSettings(typeof localStorage===\'undefined\'?null:localStorage),victronFeedFresh),victronFeedFresh,units:presentedCameras,unitNow:snapshotNow,unitRouters:routers&&Array.isArray(routers.items)?routers.items:null}):rowTodos;';
   const todoTo=' const phoneTodos=cameraUnits?.length?fleetProblems({cameras:cameraUnits.map(unit=>({unit:unit.unit,placement:unit.placement,state:unit.state,offline:unit.offline||0,online:unit.online||0,unknown:unit.unknown||0})),routers:rowTodos.filter(todo=>todo.kind===\'router_offline\').map(todo=>({unit:todo.unit,placement:\'FIELD\' as const,routerOffline:true as const,routerObservedAt:null,cameraOnlineAt:null})),addresses:addressTodos,power:batteryAlarmPower(cameraUnits,vrm,snapshotNow,readPowerAlarmSettings(typeof localStorage===\'undefined\'?null:localStorage),victronFeedFresh),victronFeedFresh}):rowTodos;';
   assert.equal(source.split(todoFrom).length-1,1,'exact Not verified problem list');
   source=source.replace(todoFrom,todoTo);
