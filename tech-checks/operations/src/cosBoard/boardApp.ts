@@ -13,7 +13,7 @@ import mapData from './boardMap.json';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
-import {FLEET_FOCUS_CSS} from './boardFleetFocus';
+import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
@@ -41,7 +41,7 @@ const ROUTER_CSS = `
 .rtr dd a{color:inherit}
 `;
 
-const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div>\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>In Field is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
+const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>In Field is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
 /* A shadow root can be attached to an element only once, so a host that is mounted again gets its first root back. */
 const ROOTS = new WeakMap();
 
@@ -74,7 +74,66 @@ const VENDOR_CSS = `
 @media (max-width:520px){.ven .vdays{grid-template-columns:1fr 1fr 1fr}.ven .vdays b:first-child,.ven .vday{grid-column:1/-1}.ven .vdays b:first-child{display:none}}
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS;
+const RESPONSIVE_BOARD_CSS = `
+/* One grid gives field, camera, and shop count buttons the same footprint. */
+.cosb:not(.tv) #kpi{
+  --count-height:92px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-auto-flow:row;gap:8px;margin-bottom:12px
+}
+.cosb.mid:not(.tv) #kpi,.cosb.wide:not(.tv) #kpi{grid-template-columns:repeat(5,minmax(0,1fr))}
+.cosb.wide:not(.tv) #kpi{--count-height:86px;margin-bottom:0}
+.cosb:not(.tv) #kpi :is(#fieldHeadline,#tiles,#shoprow){display:contents}
+.cosb:not(.tv) #kpi #provNote{grid-column:1/-1;order:-2;margin:0}
+.cosb:not(.tv) #kpi .fleet-health-label{grid-column:1/-1;order:-1;margin:0;color:#c7d5e9;font-size:13px}
+.cosb.mid:not(.tv) #kpi .fleet-health-label,.cosb.wide:not(.tv) #kpi .fleet-health-label{grid-column:2/-1}
+.cosb:not(.tv) #kpi :is(.field-total,.tile,.mini){
+  box-sizing:border-box;width:100%;height:var(--count-height);min-width:0;min-height:0;
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px;
+  padding:10px 11px 8px;text-align:left
+}
+.cosb:not(.tv) #kpi :is(.field-total strong,.tile .num,.mini b){
+  order:-1;font-size:30px;line-height:1.05;font-variant-numeric:tabular-nums;
+  letter-spacing:-.02em;font-family:var(--display);padding-right:15px
+}
+.cosb:not(.tv) #kpi :is(.field-total b,.tile .lab,.mini .lab){
+  font-size:13px;font-weight:780;line-height:1.15;white-space:normal;overflow-wrap:normal
+}
+.cosb:not(.tv) #kpi .field-total span{gap:2px}
+.cosb:not(.tv) #kpi .field-total small{font-size:11px;line-height:1.1}
+.cosb:not(.tv) #kpi .mini .lab{color:var(--tx2)}
+.cosb.wide:not(.tv) #viewBoard{
+  grid-template-columns:minmax(0,1fr) minmax(245px,39%);
+  grid-template-rows:auto auto minmax(0,1fr);gap:8px 16px
+}
+.cosb.wide:not(.tv) #boardSide{width:auto;min-width:0;min-height:0}
+.cosb.wide:not(.tv) #boardSide #mapGo{flex-wrap:wrap;overflow:visible}
+.cosb.wide:not(.tv) #boardSide .mapwrap{max-width:100%;align-self:center}
+.cosb.wide:not(.tv) #boardList .controls{flex-wrap:wrap;gap:6px 10px;padding-top:2px}
+.cosb.wide:not(.tv) #boardList #fam{max-width:100%;flex-wrap:wrap}
+.cosb.wide:not(.tv) #boardList .search{flex:1 1 208px;min-width:0}
+.cosb.wide:not(.tv) #boardList #list .row .name{font-weight:820}
+.cosb.wide:not(.tv) #boardList #list .row .sub{color:#c7d6e9}
+.cosb.wide:not(.roomy):not(.tv) #list .row{
+  grid-template-columns:minmax(110px,135px) minmax(0,1fr) auto;gap:2px 8px;padding:8px 10px
+}
+.cosb.wide:not(.roomy):not(.tv) #list .row .name{font-size:17px}
+.cosb.wide:not(.roomy):not(.tv) #list .row .sub{grid-column:2;grid-row:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cosb.wide:not(.roomy):not(.tv) #list .row .side{grid-column:3;grid-row:1;font-size:17px}
+.cosb.wide:not(.roomy):not(.tv) #list .row .seen{grid-row:2}
+.cosb.wide:not(.roomy):not(.tv) #list .row .read{grid-row:3}
+.cosb.wide:not(.roomy):not(.tv) .panel{width:min(440px,46vw)}
+.cosb.wide:not(.tv) .top .wrap{gap:12px}
+.cosb.wide:not(.tv) .top .tab{white-space:nowrap;min-width:0}
+@media (max-height:560px){
+  .cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(250px,1fr)}
+}
+
+@media (max-width:619px){
+  .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;overflow:visible}
+  .tabs .tab{min-width:0;min-height:44px;padding:6px 2px;font-size:clamp(10px,3.2vw,14px);line-height:1.15;white-space:normal;overflow-wrap:anywhere}
+}
+`;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -255,7 +314,8 @@ function render(){
   else $("asofMain").replaceChildren(stale ? "Old reading. " : "", "Star4Live read ", h("b",{text:when(S.meta.v)}), " · "+ago(S.meta.v)+" ago"+(stale ? ". Tap Refresh for a new one." : "")+(S.feedNote ? " · "+S.feedNote : ""));
   const sub=[];
   if(S.refreshNote) sub.push(S.refreshNote);
-  $("asofSub").replaceChildren(...sub.map(t=>h("span",{class:"warnline",text:t})));
+  $("asofSub").replaceChildren(...sub.map(t=>h("span",{class:"warnline",text:t})),
+    ...(S.mh?.meta.at ? [h("span",{text:"mHelp read "+when(S.mh.meta.at)})] : []));
 
   const vs = allViews(); const c = {down:0,issues:0,up:0,unknown:0,shop:0,shopOnline:0,notin:0,excl:0,nm:0};
   /* Count what the family chips are showing. The tiles used to count every unit
@@ -282,8 +342,8 @@ function render(){
      had its two minutes, say so quietly; red only if the copy is still old after that. */
   const mhCatchingUp = mhAge > 50*60 && Date.now() - BOARD_SHOWN_AT < MH_CATCH_UP_MS;
   const mhLate = mhAge > 50*60 && !mhCatchingUp ? h("p",{class:"mgerr",role:"alert",style:"flex-basis:100%;margin:0 0 4px",text:"mHelpDesk was last read "+when(S.mh.meta.at)+". COS tries again every 15 minutes; tap Refresh to read it now. "+(mhAge > 24*3600 ? "Camera checks have stopped using the old list, so Snipers and CAM Vs can read Unknown. The Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk." : "Camera checks keep using the last good mHelp list for 24 hours. If this stays after Refresh for over an hour, the Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk.")}) : null;
-  $("modeRow").replaceChildren(...(mhLate ? [mhLate] : []), ...(mhCatchingUp ? [h("p",{class:"hint mhcatch",style:"margin:0 0 4px",text:"Getting the latest mHelp list. The counts below are from mHelp's read of "+when(S.mh.meta.at)+" and update by themselves in about a minute."})] : []), h("span",{class:"hint",text: S.mh ? "One count: mHelp, the official list"+(S.mh.meta.at ? ", read "+when(S.mh.meta.at) : "")+". A unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here."
-    : "The mHelp list has not loaded, so this shows only what the camera systems can see. It is not the official count."}));
+  $("modeRow").hidden = !mhLate && !mhCatchingUp;
+  $("modeRow").replaceChildren(...(mhLate ? [mhLate] : []), ...(mhCatchingUp ? [h("p",{class:"hint mhcatch",style:"margin:0 0 4px",text:"Getting the latest mHelp list. Using the saved list for now."})] : []));
   /* James read the board twice within a minute and got two different counts, because the first read came before
      the mHelp list arrived. Both counts were honest: without mHelp the board can only count the camera records
      COS holds, which is a different set of units. That count is still worth showing, and a board with no numbers
@@ -292,11 +352,11 @@ function render(){
   $("kpi").classList.toggle("prov", !S.mh);
   const tile=(key,cls,lab)=>h("button",{class:"tile "+cls,type:"button","aria-pressed":String(S.filter===key),"aria-controls":"list",onclick:()=>openCount(key)},
     h("span",{class:"num",text:c[key]}),h("span",{class:"lab",text:lab}));
-  $("fieldHeadline").replaceChildren(h("button",{class:"field-total",type:"button","aria-pressed":String(S.filter==="field" && S.fam==="all"),"aria-controls":"list",onclick:()=>openCount("field")},
-    h("span",null,h("b",{text:"In Field"}),h("small",{text:S.mh ? "All equipment · mHelp" : "mHelp total unavailable"})),h("strong",{text:S.mh ? S.mh.meta.field : "—"})));
+  $("fieldHeadline").replaceChildren(h("button",{class:"field-total",type:"button","aria-controls":"viewMap",onclick:()=>{setView("map");$("tabMap").focus();}},
+    h("span",null,h("b",{text:"In Field"}),h("small",{text:S.mh ? "All field equipment" : "Field total unavailable"})),h("strong",{text:S.mh ? S.mh.meta.field : "—"})));
   $("tiles").replaceChildren(tile("up","t-up","Online"),tile("down","t-down","Offline"),tile("unknown","t-unknown","Unknown"),tile("issues","t-issues","Camera Issues"));
   const mini=(key,num,lab)=>h("button",{class:"mini",type:"button","aria-pressed":String(S.filter===key),"aria-controls":"list",onclick:()=>openCount(key)},
-    h("b",{text:num}),lab);
+    h("b",{text:num}),h("span",{class:"lab",text:lab}));
   $("shoprow").replaceChildren(...[mini("shopAll",c.shop+c.shopOnline,"in the shop"),mini("shopOnline",c.shopOnline,"online in shop"), !S.mh ? (c.excl ? mini("excl",c.excl,"marked do not use") : null) : mini("notin",c.notin,"not in mHelp")].filter(Boolean));
   $("provNote").textContent = S.mh ? "" : "Not the official count. These are what the camera systems can see, until mHelp has loaded.";
   $("provNote").hidden = Boolean(S.mh);
@@ -747,16 +807,18 @@ function diagBox(v, todo){ const d=diagnose(v);
     st.length ? h("div",{class:"todo"},h("b",{text:"What to do"}),h("ol",{class:"steps"},st.map(t=>h("li",{text:t})))) : null,
     h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}))]))); }
 function camsBox(v){
-  if(v.u.s==="a" || v.mhOnly) return null;
+  if(v.mhOnly) return null;
   const list = S.dev && S.dev[v.k];
-  if(!list || !list.length) return null;
+  const provider = v.u.s==="a" ? "Avigilon/COS" : v.u.s==="r" ? "Recon cloud" : "Star4Live";
+  if(!list || !list.length) return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}),
+    h("p",{class:"note",text:"No individual camera readings available here from "+provider+". A unit connection result is not a camera-by-camera test."}));
   /* James, 25 Nov: "a link to each cameras interface directly." Each camera's own page through the router's forwarded
      port (1400 → .14, 1500 → .15, 1600 → .16, 1700 → .17, 1900 → .19; https on the same port + 43). */
   const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
-  const camLinks = c => ip && c.p ? h("span",{class:"camlinks"},
+  const camLinks = c => v.u.s!=="a" && ip && c.p ? h("span",{class:"camlinks"},
     h("a",{class:"lk camlk",href:"http://"+ip+":"+c.p,target:"_blank",rel:"noopener noreferrer"},"Web"),
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
-  return h("div",{class:"box"},h("h3",{text:"Cameras on this unit"}), list.map(c=>h("div",{class:"cam"},
+  return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), list.map(c=>h("div",{class:"cam"},
     h("div",null,h("b",{text:c.name}),h("span",{text:[c.type,c.model,c.fw ? "firmware "+c.fw : ""].filter(Boolean).join(" · ")}),camLinks(c)),
     h("span",{class:"cst "+(c.st===1?"ok":c.st===0?"bad":"unk"),text: c.st===1 ? "Online" : c.st===0 ? "Offline"+(c.lo ? " since "+when(c.lo) : "") : "No reading"}))),
     S.devAt ? h("p",{class:"note",text:"Camera list read "+when(S.devAt)+"."}) : null); }
@@ -882,11 +944,31 @@ function offCams(v){
 function lowBattery(pw){ return !!(pw && pw.q!=="off" && pw.q!=="stale" && pw.q!=="none" && typeof pw.b==="number" && pw.b<20); }
 /* Preserve the one-unit checker without a questionnaire or a send step. */
 function toolsBar(v){
-  if(v.mhOnly || !hooks || typeof hooks.onCheckUnit!=="function" || !checkPid(v)) return null;
   const checking = S.chk && S.chk.unit===v.id && S.chk.state==="run";
-  return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy,onclick:()=>checkNow(v)},
+  const unavailable = !hooks || typeof hooks.onCheckUnit!=="function" ? "This check is not available in this view."
+    : v.place!=="field" ? "Live connection check is for Field equipment."
+    : !checkPid(v) ? "No verified mHelp A# is available for this check." : "";
+  const open = id => {
+    const box = $(id);
+    if(!box) return;
+    if(box instanceof HTMLDetailsElement) box.open=true;
+    const focus=box instanceof HTMLDetailsElement ? box.querySelector("summary") : box;
+    if(focus===box) box.tabIndex=-1;
+    focus?.focus({preventScroll:true});
+    box.scrollIntoView({block:"start"});
+  };
+  const shortcuts = [
+    ["Cameras","cameraRows",false],
+    ["Router","rtrBox",!S.verifiedRouters?.get(unitKeyOf(v.k))],
+    ["Other apps","cardApps",false],
+    ["Fix record","cardFix",false],
+  ];
+  return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy || Boolean(unavailable),"aria-busy":String(Boolean(checking)),onclick:()=>checkNow(v)},
     h("b",{text:checking ? "Checking…" : "Check this unit now"}),
-    h("span",{text:checking ? "Waiting for the latest result" : "Run a live connection check"})));
+    h("span",{text:checking ? "Waiting for the latest result" : unavailable || "Run a live connection check"})),
+    h("div",{class:"card-shortcuts","aria-label":"Camera card sections"},shortcuts.map(([label,id,off])=>h("button",{
+      class:"lk",type:"button",disabled:off,"aria-controls":off ? null : id,onclick:()=>open(id)
+    },label,off ? h("small",{text:"Not confirmed"}) : null))));
 }
 /* Show the saved router beside the checker, not as a camera result. */
 function routerQuickLine(v){
@@ -1192,10 +1274,11 @@ function drawPanel(){
   const dl=h("dl",{class:"kv"}); for(const [a,b] of kv) dl.append(h("dt",{text:a}),h("dd",{text:b}));
 
   const ob = openBox(v);
+  if(ob) ob.id="cardApps";
   const dg = diagBox(v, null);
   /* Fix it */
   const can = S.can===true;
-  const fx=h("div",{class:"box"},h("h3",{text:"Fix the record"}),h("p",{class:"note",text:"Only when COS has this unit's facts wrong. These change the record, not the cameras."}));
+  const fx=h("div",{class:"box",id:"cardFix"},h("h3",{text:"Fix the record"}),h("p",{class:"note",text:"Only when COS has this unit's facts wrong. These change the record, not the cameras."}));
   if(!can) fx.append(h("p",{class:"note",text: S.canWhy || "Hand fixes are not available right now."}));
   else {
     const b=(label,key,alt)=>h("button",{class:"fixbtn"+(alt?" alt":""),type:"button",disabled:S.busy,onclick:()=>{S.form=key;drawPanel();}},label);
@@ -1251,7 +1334,7 @@ function drawPanel(){
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
   const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, routerQuickLine(v), camsBox(v), sbx,
+  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, routerQuickLine(v), camsBox(v), h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), sbx,
     fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
     v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
     fold(locBox(v), "Where it is", where, S.form==="pin"),
@@ -1330,14 +1413,20 @@ const NS="http://www.w3.org/2000/svg";
 function sv(tag, attrs, ...kids){ const e=document.createElementNS(NS,tag);
   if(attrs) for(const [k,val] of Object.entries(attrs)){ if(val==null||val===false) continue; if(k==="text") e.textContent=val; else if(k.startsWith("on")) e.addEventListener(k.slice(2),val); else e.setAttribute(k,val); }
   for(const kid of kids.flat()){ if(kid) e.append(kid); } return e; }
-const M = { data:null, failed:false, built:false, z:1, tx:0, ty:0, w:0, h:0, f:"all", pts:[], none:[], sel:null, drop:null, focus:null, fitted:false, raf:0, dragged:false };
+const M = { data:null, failed:false, built:false, z:1, tx:0, ty:0, w:0, h:0, f:"all", pts:[], none:[], sel:null, drop:null, focus:null, fitted:false, manualFrame:false, raf:0, dragged:false };
 const SEV = { down:0, issues:1, unknown:2, up:3, nm:4 }, PCOL = { down:"var(--down)", issues:"var(--warn)", unknown:"var(--unk)", up:"var(--up)", nm:"var(--nm)" };
 const ZMAX = 900, clampZ = z => Math.max(zMin(), Math.min(ZMAX, z));
-function sizeMap(){ const r=$("mapWrap").getBoundingClientRect(); if(r.width>50){ M.w=r.width; M.h=r.height; } }
+function sizeMap(){
+  const r=$("mapWrap").getBoundingClientRect();
+  if(r.width<=50) return;
+  const resized=Math.abs(M.w-r.width)>1 || Math.abs(M.h-r.height)>1;
+  M.w=r.width; M.h=r.height;
+  if(resized && W.wide && W.side && !TV.on && M.fitted && !M.manualFrame) fitPts(M.pts,36,60);
+}
 function centerOn(x,y,z){ M.z=clampZ(z); M.tx=M.w/2-x*M.z; M.ty=M.h/2-y*M.z; paint(); }
 function fitPts(pts,pad,zcap){ if(!pts.length||!M.w) return; let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(const q of pts){ x0=Math.min(x0,q.x); y0=Math.min(y0,q.y); x1=Math.max(x1,q.x); y1=Math.max(y1,q.y); }
   pad=pad||40; let z=Math.min((M.w-2*pad)/Math.max(x1-x0,.01),(M.h-2*pad)/Math.max(y1-y0,.01),zcap||60); if(z<zMin()*1.25) z=zMin(); centerOn((x0+x1)/2,(y0+y1)/2,z); }
-function zoomAt(px,py,f){ const nz=clampZ(M.z*f), k=nz/M.z; M.tx=px-(px-M.tx)*k; M.ty=py-(py-M.ty)*k; M.z=nz; paint(); }
+function zoomAt(px,py,f){ M.manualFrame=true; const nz=clampZ(M.z*f), k=nz/M.z; M.tx=px-(px-M.tx)*k; M.ty=py-(py-M.ty)*k; M.z=nz; paint(); }
 /* The drawing has edges, so it is held inside its box: it can never be dragged away to leave the box empty.
    Pins beyond the drawn map still count as part of it, so every unit can be reached.
    When all of it already fits top to bottom there is nothing to move that way, so an up-or-down swipe scrolls the page. */
@@ -1412,26 +1501,25 @@ function drawSel(){
   const vs=M.sel.ids.map(id=>S.vmap&&S.vmap[id]).filter(Boolean); if(!vs.length){ M.sel=null; el.hidden=true; return; }
   vs.sort((a,b)=>(SEV[a.status]??2)-(SEV[b.status]??2)||a.name.localeCompare(b.name,undefined,{numeric:true}));
   el.replaceChildren(h("div",{class:"selhead"},h("span",{text:M.sel.title}),
-    h("span",{class:"links"}, M.sel.zoom ? h("button",{class:"lk",type:"button",onclick:()=>{ const pts=M.pts.filter(q=>M.sel.ids.includes(q.v.id)); M.sel=null; drawSel(); fitPts(pts,70,ZMAX); }},"Zoom in") : null,
+    h("span",{class:"links"}, M.sel.zoom ? h("button",{class:"lk",type:"button",onclick:()=>{ const pts=M.pts.filter(q=>M.sel.ids.includes(q.v.id)); M.sel=null; drawSel(); M.manualFrame=true; fitPts(pts,70,ZMAX); }},"Zoom in") : null,
       h("button",{class:"lk",type:"button",onclick:()=>{ M.sel=null; drawSel(); }},"Close"))),
     h("div",{class:"list"},vs.map(rowEl)));
   el.hidden=false; el.scrollTop=0;
 }
 function drawMsg(){ $("mapMsg").hidden=true; }
 function showOnMap(v){ const pin=pinOf(v); if(!pin) return; closeUnit(); M.focus=v.id; M.f="all"; M.sel=null; M.drop=null; setView("map");
-  const [x,y]=toXY(pin.lat,pin.lng); M.fitted=true; centerOn(x,y,Math.max(M.z,40)); }
+  const [x,y]=toXY(pin.lat,pin.lng); M.fitted=true; M.manualFrame=true; centerOn(x,y,Math.max(M.z,40)); }
 const GO = [["All units",null],["Houston",29.80,-95.42,7.5],["Austin",30.22,-97.72,9],["San Antonio",29.45,-98.5,11],["Dallas–Fort Worth",32.7,-97.2,8]];
 function drawMap(vs){
   if(!(S.view==="map" || W.side || TV.on) || !S.meta) return;
-  fitMap();
   vs = vs || allViews();
   const field = vs.filter(v=>v.place==="field" && v.status!=="notin" && v.status!=="excl"), pts=[], none=[];
   for(const v of field){ const p=pinOf(v); if(p){ const [x,y]=toXY(p.lat,p.lng); pts.push({v,p,x,y}); } else none.push(v); }
   M.pts=pts; M.none=none;
   const cnt={all:pts.length}; for(const q of pts) cnt[q.v.status]=(cnt[q.v.status]||0)+1;
   $("mapChips").replaceChildren(...[["all","All"],["down","Down"],["issues","Camera issues"],["unknown","Unknown"],["up","Up"]].map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(M.f===k),onclick:()=>{ M.f=k; M.sel=null; drawMap(); }}, k==="all" ? null : h("i",{class:"dot s-"+k,"aria-hidden":"true"}), l+" "+(cnt[k]||0))));
-  $("mapGo").replaceChildren(...GO.map(([l,la,lo,z])=>h("button",{class:"chip",type:"button",onclick:()=>{ M.sel=null; drawSel(); if(la==null) fitPts(M.pts.filter(q=>M.f==="all"||q.v.status===M.f),36,60); else { const [x,y]=toXY(la,lo); centerOn(x,y,z*(M.w/390)); } }},l)));
-  sizeMap(); buildBase();
+  $("mapGo").replaceChildren(...GO.map(([l,la,lo,z])=>h("button",{class:"chip",type:"button",onclick:()=>{ M.sel=null; drawSel(); M.manualFrame=la!=null; if(la==null) fitPts(M.pts.filter(q=>M.f==="all"||q.v.status===M.f),36,60); else { const [x,y]=toXY(la,lo); centerOn(x,y,z*(M.w/390)); } }},l)));
+  fitMap(); sizeMap(); buildBase();
   if(!M.fitted && pts.length && M.w){ fitPts(pts,36,60); M.fitted=true; }
   const hand=pts.filter(q=>q.p.kind==="hand").length;
   // The board's tiles count every field unit; the map can only draw the ones
@@ -1446,7 +1534,7 @@ function drawMap(vs){
   svg.addEventListener("pointerdown",ev=>{ if(ev.isPrimary) ptrs.clear(); ptrs.set(ev.pointerId,{x:ev.clientX,y:ev.clientY,sx:ev.clientX,sy:ev.clientY}); if(ptrs.size===1) M.dragged=false; if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; pinch=Math.hypot(a.x-b.x,a.y-b.y); M.dragged=true; } });
   svg.addEventListener("pointermove",ev=>{ const p=ptrs.get(ev.pointerId); if(!p) return;
     if(ptrs.size===1){ if(!M.dragged){ if(Math.hypot(ev.clientX-p.sx,ev.clientY-p.sy)<7) return; M.dragged=true; try{ svg.setPointerCapture(ev.pointerId); }catch(_){} }
-      M.tx+=ev.clientX-p.x; M.ty+=ev.clientY-p.y; p.x=ev.clientX; p.y=ev.clientY; paint(); }
+      M.manualFrame=true; M.tx+=ev.clientX-p.x; M.ty+=ev.clientY-p.y; p.x=ev.clientX; p.y=ev.clientY; paint(); }
     else if(ptrs.size===2){ p.x=ev.clientX; p.y=ev.clientY; const [a,b]=[...ptrs.values()], d=Math.hypot(a.x-b.x,a.y-b.y), r=svg.getBoundingClientRect(); if(pinch>0 && d>0) zoomAt((a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top,d/pinch); pinch=d; } });
   const up=ev=>{ ptrs.delete(ev.pointerId); if(ptrs.size<2) pinch=0; if(ptrs.size===1){ const p=[...ptrs.values()][0]; p.sx=p.x; p.sy=p.y; } };
   svg.addEventListener("pointerup",up); svg.addEventListener("pointercancel",up); svg.addEventListener("pointerleave",up);
@@ -1516,7 +1604,7 @@ function checkPid(v){
   return (mm && !mm.fuzzy && mm.rec && mm.rec.id) || "";
 }
 async function checkNow(v){
-  if(S.busy || v.mhOnly || !hooks || typeof hooks.onCheckUnit!=="function") return;
+  if(S.busy || v.mhOnly || v.place!=="field" || !checkPid(v) || !hooks || typeof hooks.onCheckUnit!=="function") return;
   S.busy=true; S.chk={unit:v.id, state:"run", said:""}; drawPanel();
   try{
     const got = await hooks.onCheckUnit(v.k, checkPid(v));
@@ -1996,7 +2084,7 @@ function mgTools(){
 }
 
 /* ---------- wide screens ----------
-   On a desk the board is one screen: a slim bar, the counts in one row, then the list and the live map side by
+   On a desk the board is one screen: a slim bar, grouped counts, then the list and the live map side by
    side, each filling the window. The board's own width decides, so it is right at any size inside the app's frame. */
 const W = { wide:false, side:false };
 /* The one map lives on the Map tab, and on a wide Board tab it sits beside the list. */
@@ -2010,14 +2098,14 @@ function placeMap(){
   $("boardSide").hidden = !side;
   /* On the board the count tiles choose what the map shows. On its own tab the map shows everything again. */
   const withList = side || onBoard;
-  if(W.side!==withList){ W.side=withList; M.fitted=false; M.sel=null; M.w=0; if(!withList) M.f="all"; }
+  if(W.side!==withList){ W.side=withList; M.fitted=false; M.manualFrame=false; M.sel=null; M.w=0; if(!withList) M.f="all"; }
   sideFilter();
 }
 function sideFilter(){ if(!W.side) return; const f=["down","issues","unknown","up"].includes(S.filter) ? S.filter : "all"; if(M.f!==f){ M.f=f; M.sel=null; } }
-/* On a desk the tabs sit in the top bar beside the name. On a phone they are the first thing under it, as before. */
+/* On a desk the tabs sit in the header beside the actions; on a phone they are first in the main content. */
 function placeTabs(){
   const tabs=root.querySelector(".tabs"), bar=root.querySelector(".top .wrap"), main=root.querySelector("main");
-  if(W.wide){ if(tabs.parentNode!==bar) bar.insertBefore(tabs, bar.querySelector(".logo").nextSibling); }
+  if(W.wide){ if(tabs.parentNode!==bar) bar.insertBefore(tabs, bar.firstChild); }
   else if(tabs.parentNode!==main) main.insertBefore(tabs, main.firstChild);
 }
 /* The map is as tall as the pane it is in and keeps the drawing's own shape, so all of it shows.
@@ -2028,11 +2116,13 @@ function fitMap(){
   const above = W.side ? $("mapGo").getBoundingClientRect().height + 8 : 0;
   const tall = pane.clientHeight - above - (W.side ? 0 : 14);
   const across = $("cosb").getBoundingClientRect().width, room = across - 56 - 18 - (W.side ? 480 : 380);
-  const size = Math.floor(Math.max(240, Math.min(tall, room / 0.9841)));
+  const horizontal = W.side ? pane.clientWidth : room;
+  const size = Math.floor(Math.max(180, Math.min(tall, horizontal / 0.9841)));
   if(W.mh!==size){ W.mh=size; $("cosb").style.setProperty("--mh", size+"px"); }
 }
 function measureWide(){
-  const across = $("cosb").getBoundingClientRect().width, on = across >= 880;
+  const across = $("cosb").getBoundingClientRect().width, on = across >= 840;
+  $("cosb").classList.toggle("mid", across >= 680 && !on);
   $("cosb").classList.toggle("roomy", across >= 1200);
   if(W.wide!==on){ W.wide=on; $("cosb").classList.toggle("wide",on); placeTabs(); placeMap(); if(S.meta) render(); }
 }

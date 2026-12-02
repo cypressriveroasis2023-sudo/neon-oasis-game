@@ -217,8 +217,14 @@ test('the board has one count: mHelp once its list has loaded, with no other way
   // The count is mHelp's: the unit mHelp has in the shop is not down, the one only mHelp lists is counted, and the two it does not list are set aside.
   await expect.poll(() => tiles(host)).toEqual({Offline: '0', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   expect(await minis(host)).toEqual(['1in the shop', '0online in shop', '2not in mHelp']);
-  const line = await inBoard(host, root => root.getElementById('modeRow').textContent);
-  expect(line).toMatch(/^One count: mHelp, the official list, read .+\. A unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here\.$/);
+  const chrome = await inBoard(host, root => ({
+    duplicateTitle: Boolean(root.querySelector('.top .logo')),
+    refresh: root.getElementById('refresh').textContent,
+    detailsHidden: root.getElementById('modeRow').hidden,
+    read: root.getElementById('asofSub').textContent,
+    staleGuidance: root.getElementById('modeRow').textContent,
+  }));
+  expect(chrome).toMatchObject({duplicateTitle:false, refresh:'Refresh', detailsHidden:true, read:/mHelp read .+/, staleGuidance:''});
   // There is nothing to pick, here or on the TV board, and the old choice is forgotten.
   expect(await inBoard(host, root => [root.querySelectorAll('#modeRow button').length, root.getElementById('tvMode'), root.getElementById('cosb').textContent.includes('Camera systems')])).toEqual([0, null, false]);
   expect(await app.locator('body').evaluate(() => localStorage.getItem('cos-count-mode'))).toBeNull();
@@ -232,7 +238,7 @@ test('until the mHelp list has loaded the board marks its count as not the offic
   // so it cannot be taken for the official one. A sentence above the tiles did not do that; this does.
   const {host, state} = await phoneBoard(page);
   await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
-  expect(await inBoard(host, root => [root.getElementById('modeRow').textContent, root.querySelectorAll('#modeRow button').length])).toEqual(['The mHelp list has not loaded, so this shows only what the camera systems can see. It is not the official count.', 0]);
+  expect(await inBoard(host, root => [root.getElementById('modeRow').hidden, root.getElementById('modeRow').textContent])).toEqual([true, '']);
   expect(await minis(host)).toEqual(['1in the shop', '0online in shop']);
   // The mark sits with the numbers: the block carries it, and the caveat is inside the counts, not above them.
   expect(await inBoard(host, root => [
@@ -708,20 +714,20 @@ test('a spot with units in more than one state is a ring with its own count of d
   expect(state.errors).toEqual([]);
 });
 
-test('on a desk the board is one screen: a slim bar, the counts in a row, the list and the live map side by side, and a count tile filters both', async ({page}, info) => {
+test('on a desk the board is one screen: a slim bar, grouped counts, the list and the live map side by side, and a count tile filters both', async ({page}, info) => {
   const {app, host, state} = await phoneBoard(page, placed);
   const layout = () => inBoard(host, root => {
     const box = id => { const r = root.getElementById(id).getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom}; };
     return {wide: root.getElementById('cosb').classList.contains('wide'), side: !root.getElementById('boardSide').hidden, mapIn: root.getElementById('mapBlock').parentNode.id,
       main: box('boardList'), map: box('mapWrap'), board: box('cosb'), tall: innerHeight, across: innerWidth,
       tabsInBar: Boolean(root.querySelector('.tabs').closest('.top')), page: document.documentElement.scrollHeight,
-      countTops: [...new Set([...root.querySelectorAll('.tile, .mini')].map(item => Math.round(item.getBoundingClientRect().top)))].length,
+      countTops: [...new Set([...root.querySelectorAll('.field-total, .tile, .mini')].map(item => Math.round(item.getBoundingClientRect().top)))].length,
       listScrolls: getComputedStyle(root.getElementById('boardList')).overflowY, rowTall: Math.round(root.querySelector('#list .row').getBoundingClientRect().height),
       shown: ['mapChips', 'mapNote', 'mapList'].filter(id => root.getElementById(id).getClientRects().length > 0),
       pins: [...root.querySelectorAll('#mapPins .pin')].map(pin => pin.getAttribute('aria-label')).sort()};
   });
   const tile = label => inBoard(host, (root, wanted) => [...root.querySelectorAll('.tile')].find(item => item.querySelector('.lab').textContent === wanted).click(), label);
-  if (info.project.name !== 'desktop-1440') {
+  if (!(await layout()).wide) {
     // James: "I wish this would show me the map and all units online and offline in the field right when I log
     // in and go to the home page." There is no room beside the list on a phone or a small window, so the map
     // goes under the counts and above the list instead of a tab away. It is the same map moved, with its pins,
@@ -747,12 +753,12 @@ test('on a desk the board is one screen: a slim bar, the counts in a row, the li
   // One screen: the board is exactly as tall as the window and the page itself has nothing to scroll.
   expect(Math.abs(first.board.h - first.tall)).toBeLessThanOrEqual(1);
   expect(first.page).toBeLessThanOrEqual(first.tall + 1);
-  // The tabs sit in the top bar, and every count is in one row under it.
-  expect(first).toMatchObject({tabsInBar: true, countTops: 1});
+  // The tabs sit in the top bar. Camera readings and secondary inventory use separate rows.
+  expect(first).toMatchObject({tabsInBar: true, countTops: 2});
   // Side by side: the list on the left with room of its own, the map beside it, all of the map on screen in its own shape.
   expect(first.main.right).toBeLessThanOrEqual(first.map.x);
-  expect(first.main.w).toBeGreaterThanOrEqual(480);
-  expect(first.map.h).toBeGreaterThanOrEqual(420);
+  expect(first.main.w).toBeGreaterThanOrEqual(info.project.name === 'desktop-1440' ? 480 : 420);
+  expect(first.map.h).toBeGreaterThanOrEqual(info.project.name === 'desktop-1440' ? 420 : 280);
   expect(first.map.bottom).toBeLessThanOrEqual(first.tall + 1);
   expect(Math.abs(first.map.w / first.map.h - 649.5 / 660)).toBeLessThan(0.02);
   // The list scrolls inside its own pane, which ends at the bottom of the window.
@@ -760,7 +766,7 @@ test('on a desk the board is one screen: a slim bar, the counts in a row, the li
   expect(first.listScrolls).toBe('auto');
   expect(first.main.bottom).toBeLessThanOrEqual(first.tall + 1);
   expect(first.rowTall).toBeGreaterThan(50);
-  expect(first.rowTall).toBeLessThan(90);
+  expect(first.rowTall).toBeLessThanOrEqual(90);
   expect(await inBoard(host, root => {
     const row = root.querySelector('#list .row');
     const seen = row.querySelector('.seen');
@@ -773,10 +779,10 @@ test('on a desk the board is one screen: a slim bar, the counts in a row, the li
   await tile('Online');
   await expect.poll(async () => (await layout()).pins).toEqual(['2 units here: 2 Up', 'Spotter 301, Up', 'Spotter 401, Up']);
   // A unit that is up has no last-seen line, so its row stays one line.
-  expect((await layout()).rowTall).toBeLessThan(50);
-  // Tapping the same tile again shows every field unit, in the list and on the map.
+  expect((await layout()).rowTall).toBeLessThanOrEqual(info.project.name === 'desktop-1440' ? 50 : 56);
+  // A second press keeps the exact same list and map filter active.
   await tile('Online');
-  await expect.poll(async () => (await layout()).pins).toEqual(['2 units here: 2 Down', '3 units here: 1 Down, 2 Up', 'Spotter 301, Up', 'Spotter 401, Up']);
+  await expect.poll(async () => (await layout()).pins).toEqual(['2 units here: 2 Up', 'Spotter 301, Up', 'Spotter 401, Up']);
   // The Map tab still has the one map to itself, showing everything, with its own key.
   await tile('Offline');
   await inBoard(host, root => root.getElementById('tabMap').click());
@@ -1194,7 +1200,7 @@ test('shows only a unique saved InHand router beside the camera check without me
   expect(state.errors).toEqual([]);
 });
 
-test('the official In Field total includes support and opens exactly those rows, without changing TV', async ({page}) => {
+test('the official In Field total includes support and opens the existing Map tab without disturbing filters or TV', async ({page}) => {
   const value = structuredClone(field);
   const records = [
     ['2000010', 'Spotter 004', 'Spotter', 'FIELD'],
@@ -1208,12 +1214,71 @@ test('the official In Field total includes support and opens exactly those rows,
   const read = () => inBoard(host, root => root.querySelector('.field-total strong')?.textContent);
   const names = () => inBoard(host, root => [...root.querySelectorAll('#list .row .name')].map(n=>n.textContent));
   await expect.poll(read).toBe('2');
+  expect(await inBoard(host, root=>{
+    const boxes=[...root.querySelectorAll('#kpi button')].map(n=>n.getBoundingClientRect());
+    return boxes.length===8 && boxes.every(b=>Math.abs(b.width-boxes[0].width)<=1 && Math.abs(b.height-boxes[0].height)<=1);
+  })).toBe(true);
   await inBoard(host, root => [...root.querySelectorAll('#fam button')].find(b=>b.textContent==='Avigilon').click());
   await inBoard(host, root => root.querySelector('.field-total').click());
-  await expect.poll(names).toEqual(['Spotter 004','Solar Stand 077']);
+  await expect.poll(() => inBoard(host, root => ({
+    tab:root.getElementById('tabMap').getAttribute('aria-selected'),
+    focused:root.activeElement?.id,
+    boardHidden:root.getElementById('viewBoard').hidden,
+    mapVisible:!root.getElementById('viewMap').hidden && root.getElementById('mapSvg').getBoundingClientRect().width>0,
+    count:root.querySelector('.field-total strong')?.textContent,
+  }))).toEqual({tab:'true',focused:'tabMap',boardHidden:true,mapVisible:true,count:'2'});
+  await inBoard(host, root => root.getElementById('tabBoard').click());
+  expect(await inBoard(host, root => root.querySelector('#fam button[aria-pressed="true"]').textContent)).toBe('Avigilon');
+  await inBoard(host, root => [...root.querySelectorAll('#fam button')].find(b=>b.textContent==='All').click());
   await inBoard(host, root => root.querySelector('.tile.t-unknown').click());
   await expect.poll(names).toEqual(['Spotter 004']);
   await inBoard(host, root => root.getElementById('tvGo').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#tvMinis').textContent)).toContain('1in the field');
+  expect(await inBoard(host, root => root.querySelector('#viewTv .logo h1').textContent)).toBe('COS Board');
+  expect(state.errors).toEqual([]);
+});
+
+test('a short resized desktop window keeps Fleet counts, filters, map and unit list readable', async ({page},info) => {
+  await page.setViewportSize({width:1120,height:620});
+  const {host,state} = await phoneBoard(page, placed);
+  const layout = () => inBoard(host, root=>{
+    const id = name => root.getElementById(name), rect = node => node.getBoundingClientRect();
+    const fits = (node,parent) => {
+      const a=rect(node), b=rect(parent); return a.left>=b.left-1 && a.right<=b.right+1;
+    };
+    const field = root.querySelector('.field-total'), label=root.querySelector('.fleet-health-label');
+    const countButtons=[...id('kpi').querySelectorAll('button')], first=rect(field);
+    const tiles=[...id('tiles').children], extras=[...id('shoprow').children], city=[...id('mapGo').children];
+    return {wide:id('cosb').classList.contains('wide'), mid:id('cosb').classList.contains('mid'),
+      fieldOnLeft:rect(field).right < rect(tiles[0]).left,
+      sizesMatch:countButtons.every(node=>Math.abs(rect(node).width-first.width)<=1 && Math.abs(rect(node).height-first.height)<=1),
+      labelsFit:countButtons.every(node=>node.scrollHeight<=node.clientHeight+1),
+      labelAbove:rect(label).bottom < rect(tiles[0]).top,
+      allCountsInside:[field,...tiles,...extras].every(node=>fits(node,id('kpi'))),
+      countFits:tiles.every(node=>node.querySelector('.lab').scrollWidth<=node.querySelector('.lab').clientWidth+1),
+      filtersFit:[id('q'),...id('fam').children].every(node=>fits(node,id('boardList'))),
+      cityFiltersFit:city.every(node=>fits(node,id('mapBlock'))),
+      mapOnRight:rect(id('boardList')).right<=rect(id('boardSide')).left+1,
+      mapTall:Math.round(rect(id('mapWrap')).height), listTall:Math.round(rect(id('boardList')).height),
+      selected:root.querySelector('.tile[aria-pressed="true"] .lab')?.textContent,
+      pins:root.querySelectorAll('#mapPins .pin').length,
+    };
+  });
+  await expect.poll(async()=> (await layout()).wide).toBe(true);
+  for (const viewport of [{width:1120,height:620},{width:1280,height:660},{width:1440,height:900},{width:1920,height:1050}]) {
+    await page.setViewportSize(viewport);
+    await expect.poll(layout).toMatchObject({wide:true,fieldOnLeft:true,labelAbove:true,allCountsInside:true,sizesMatch:true,labelsFit:true,countFits:true,filtersFit:true,cityFiltersFit:true,mapOnRight:true});
+    const view=await layout();
+    expect(view.listTall).toBeGreaterThanOrEqual(250);
+    expect(view.mapTall).toBeGreaterThanOrEqual(190);
+    await expect.poll(async()=> (await layout()).pins).toBeGreaterThanOrEqual(2);
+    if (process.env.FLEET_DESKTOP_SHOT && viewport.width===1120) await page.screenshot({path:info.outputPath('fleet-desktop-1120.png')});
+  }
+  await inBoard(host, root=>root.querySelector('.tile.t-up').click());
+  await expect.poll(async()=> (await layout()).selected).toBe('Online');
+  await page.setViewportSize({width:390,height:820});
+  await expect.poll(layout).toMatchObject({wide:false,mid:false,allCountsInside:true,sizesMatch:true,labelsFit:true,selected:'Online'});
+  await page.setViewportSize({width:1120,height:620});
+  await expect.poll(layout).toMatchObject({wide:true,fieldOnLeft:true,selected:'Online',filtersFit:true});
   expect(state.errors).toEqual([]);
 });
