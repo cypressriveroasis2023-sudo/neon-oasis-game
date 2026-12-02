@@ -84,7 +84,7 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
   // One screen: the board is as tall as the window, the tabs sit in its top bar, and each tab scrolls inside it.
   assert.match(style, /\.cosb\.wide:not\(\.tv\)\{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden\}/);
   assert.match(style, /\.cosb\.wide>main>section\{flex:1;min-height:0;overflow-y:auto;/);
-  assert.match(app, /if\(W\.wide\)\{ if\(tabs\.parentNode!==bar\) bar\.insertBefore\(tabs, bar\.querySelector\("\.logo"\)\.nextSibling\); \}\n  else if\(tabs\.parentNode!==main\) main\.insertBefore\(tabs, main\.firstChild\);/);
+  assert.match(app, /if\(W\.wide\)\{ if\(tabs\.parentNode!==bar\) bar\.insertBefore\(tabs, bar\.firstChild\); \}\n  else if\(tabs\.parentNode!==main\) main\.insertBefore\(tabs, main\.firstChild\);/);
   // The counts are one row, then the list, which scrolls on its own, and the map beside it.
   assert.match(style, /\.cosb\.wide #viewBoard\{display:grid;grid-template-columns:minmax\(0,1fr\) auto;grid-template-rows:auto auto minmax\(0,1fr\);grid-template-areas:\\"kpi kpi\\" \\"mode mode\\" \\"list map\\";/);
   assert.match(style, /\.cosb\.wide #kpi\{grid-area:kpi;display:grid;grid-template-columns:repeat\(4,minmax\(0,1\.3fr\)\);grid-auto-flow:column;grid-auto-columns:minmax\(0,1fr\);/);
@@ -238,8 +238,9 @@ test('the board counts one way, and a hand fix comes first on the card and says 
   assert.equal(app.includes('localStorage.setItem("cos-count-mode"'), false);
   assert.ok(app.includes('try{ localStorage.removeItem("cos-count-mode"); }catch(_){}'));
   assert.ok(app.includes('if(S.mh){'));
-  assert.ok(app.includes('One count: mHelp, the official list'));
-  assert.ok(app.includes('The mHelp list has not loaded, so this shows only what the camera systems can see. It is not the official count.'));
+  assert.ok(app.includes('"mHelp read "+when(S.mh.meta.at)'));
+  assert.ok(app.includes('Not the official count. These are what the camera systems can see, until mHelp has loaded.'));
+  assert.ok(!app.includes('One count: mHelp, the official list'));
   // What the camera systems see on their own is only the fallback, and so is its DO NOT USE exclusion.
   assert.ok(app.includes('(v.excl && !S.mh) ? "excl"'));
   assert.ok(app.includes('const feeds = !S.mh;'));
@@ -289,7 +290,7 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   assert.match(app, /await hooks\.onCheckUnit\(v\.k, checkPid\(v\)\)/);
   assert.doesNotMatch(app, /product-connections\/verify/);
 
-  // A button that cannot do anything is worse than no button: drawn only where the app supplies the hook.
+  // The slot stays visible across providers; an unavailable hook never runs.
   assert.match(app, /typeof hooks\.onCheckUnit==="function"/);
   // And only where there is an A# to check against, rather than silently checking nothing.
   assert.match(app, /nothing to check it against/);
@@ -298,9 +299,9 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   assert.match(app, /catch\(err\)\{\s*S\.chk=\{unit:v\.id, state:"fail"/);
 
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
-  assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
+  assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| v\.place!=="field" \|\| !checkPid\(v\) \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // A single check button is followed immediately by its result, without a quiz.
-  assert.match(app, /dg, tools, cb, routerQuickLine\(v\), camsBox\(v\), sbx,/);
+  assert.match(app, /dg, tools, cb, routerQuickLine\(v\), camsBox\(v\), h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.

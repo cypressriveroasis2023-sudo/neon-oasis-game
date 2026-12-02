@@ -96,3 +96,11 @@ export const FLEET_FOCUS_CSS = `
   .cosb:not(.tv) #kpi .tile {min-height:80px;padding-right:25px}
 }
 `;
+
+export const CAMERA_CARD_PARITY_CSS = `
+.cosb #panel .card-shortcuts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0 0}
+.cosb #panel .card-shortcuts button {min-height:45px;white-space:normal;line-height:1.2;text-align:center;font-weight:750}
+.cosb #panel .card-shortcuts small {display:block;font-size:11px}
+.cosb #panel .card-shortcuts button:disabled,.cosb #panel .t-ck:disabled:not([aria-busy="true"]) {background:#202d44;color:#c9d5e8;border-color:#536786;cursor:not-allowed;opacity:1}
+.cosb #panel .card-playback {font-size:13px;color:#b4c3da;margin:0 2px 10px}
+`;

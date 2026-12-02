@@ -217,8 +217,14 @@ test('the board has one count: mHelp once its list has loaded, with no other way
   // The count is mHelp's: the unit mHelp has in the shop is not down, the one only mHelp lists is counted, and the two it does not list are set aside.
   await expect.poll(() => tiles(host)).toEqual({Offline: '0', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   expect(await minis(host)).toEqual(['1in the shop', '0online in shop', '2not in mHelp']);
-  const line = await inBoard(host, root => root.getElementById('modeRow').textContent);
-  expect(line).toMatch(/^One count: mHelp, the official list, read .+\. A unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here\.$/);
+  const chrome = await inBoard(host, root => ({
+    duplicateTitle: Boolean(root.querySelector('.top .logo')),
+    refresh: root.getElementById('refresh').textContent,
+    detailsHidden: root.getElementById('modeRow').hidden,
+    read: root.getElementById('asofSub').textContent,
+    staleGuidance: root.getElementById('modeRow').textContent,
+  }));
+  expect(chrome).toMatchObject({duplicateTitle:false, refresh:'Refresh', detailsHidden:true, read:/mHelp read .+/, staleGuidance:''});
   // There is nothing to pick, here or on the TV board, and the old choice is forgotten.
   expect(await inBoard(host, root => [root.querySelectorAll('#modeRow button').length, root.getElementById('tvMode'), root.getElementById('cosb').textContent.includes('Camera systems')])).toEqual([0, null, false]);
   expect(await app.locator('body').evaluate(() => localStorage.getItem('cos-count-mode'))).toBeNull();
@@ -232,7 +238,7 @@ test('until the mHelp list has loaded the board marks its count as not the offic
   // so it cannot be taken for the official one. A sentence above the tiles did not do that; this does.
   const {host, state} = await phoneBoard(page);
   await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
-  expect(await inBoard(host, root => [root.getElementById('modeRow').textContent, root.querySelectorAll('#modeRow button').length])).toEqual(['The mHelp list has not loaded, so this shows only what the camera systems can see. It is not the official count.', 0]);
+  expect(await inBoard(host, root => [root.getElementById('modeRow').hidden, root.getElementById('modeRow').textContent])).toEqual([true, '']);
   expect(await minis(host)).toEqual(['1in the shop', '0online in shop']);
   // The mark sits with the numbers: the block carries it, and the caveat is inside the counts, not above them.
   expect(await inBoard(host, root => [
@@ -1194,7 +1200,7 @@ test('shows only a unique saved InHand router beside the camera check without me
   expect(state.errors).toEqual([]);
 });
 
-test('the official In Field total includes support and opens exactly those rows, without changing TV', async ({page}) => {
+test('the official In Field total includes support and opens the existing Map tab without disturbing filters or TV', async ({page}) => {
   const value = structuredClone(field);
   const records = [
     ['2000010', 'Spotter 004', 'Spotter', 'FIELD'],
@@ -1210,10 +1216,20 @@ test('the official In Field total includes support and opens exactly those rows,
   await expect.poll(read).toBe('2');
   await inBoard(host, root => [...root.querySelectorAll('#fam button')].find(b=>b.textContent==='Avigilon').click());
   await inBoard(host, root => root.querySelector('.field-total').click());
-  await expect.poll(names).toEqual(['Spotter 004','Solar Stand 077']);
+  await expect.poll(() => inBoard(host, root => ({
+    tab:root.getElementById('tabMap').getAttribute('aria-selected'),
+    focused:root.activeElement?.id,
+    boardHidden:root.getElementById('viewBoard').hidden,
+    mapVisible:!root.getElementById('viewMap').hidden && root.getElementById('mapSvg').getBoundingClientRect().width>0,
+    count:root.querySelector('.field-total strong')?.textContent,
+  }))).toEqual({tab:'true',focused:'tabMap',boardHidden:true,mapVisible:true,count:'2'});
+  await inBoard(host, root => root.getElementById('tabBoard').click());
+  expect(await inBoard(host, root => root.querySelector('#fam button[aria-pressed="true"]').textContent)).toBe('Avigilon');
+  await inBoard(host, root => [...root.querySelectorAll('#fam button')].find(b=>b.textContent==='All').click());
   await inBoard(host, root => root.querySelector('.tile.t-unknown').click());
   await expect.poll(names).toEqual(['Spotter 004']);
   await inBoard(host, root => root.getElementById('tvGo').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#tvMinis').textContent)).toContain('1in the field');
+  expect(await inBoard(host, root => root.querySelector('#viewTv .logo h1').textContent)).toBe('COS Board');
   expect(state.errors).toEqual([]);
 });
