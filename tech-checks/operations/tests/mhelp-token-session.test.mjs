@@ -39,8 +39,8 @@ test('a lost commit acknowledgement is retried with the exact pair and lease',as
 test('simultaneous renewals share one request and use a stored rotated refresh token',async()=>{
  const f=fixture();const [a,b]=await Promise.all([f.manager.renewAccess(),f.manager.renewAccess()]);assert.deepEqual(a,b);assert.equal(f.calls.filter(v=>v.kind==='fetch'&&v.url.includes('login.mhelpdesk.com')).length,1);
 });
-test('failed issuance is sanitized and releases the existing lease; failed persistence retains it',async()=>{
- const f=fixture({fetchFailure:true});await assert.rejects(f.manager.renewAccess(),e=>e.message==='mHelpDesk secure token renewal is unavailable');assert(f.calls.some(v=>v.p_action==='release'));assert.equal(f.committed(),null);
+test('ambiguous issuance and failed persistence retain the existing lease',async()=>{
+ const f=fixture({fetchFailure:true});await assert.rejects(f.manager.renewAccess(),e=>e.message==='mHelpDesk secure token renewal is unavailable');assert(!f.calls.some(v=>v.p_action==='release'));assert.equal(f.committed(),null);
  const g=fixture({commitFailures:2});await assert.rejects(g.manager.renewAccess());assert(!g.calls.some(v=>v.p_action==='release'));
 });
 test('rotation rejects malformed responses and different portals; an omitted refresh token preserves the stored token',async()=>{

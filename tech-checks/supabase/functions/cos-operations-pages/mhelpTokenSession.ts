@@ -119,6 +119,10 @@ export function createMhelpTokenManager(options:{getConfig:()=>Config;fetch:type
    // latest pair is returned by the claim, so a due-check never rotates it again.
    if(onlyIfDue&&!due(claimed))return current(claimed);
    const form=new URLSearchParams({client_id:config.clientId,client_secret:config.clientSecret,grant_type:'refresh_token',scope:'openid profile offline_access mhdapi',refresh_token:claimed.refresh_token as string});
+   // A missing or broken response does not mean the provider did not
+   // rotate the token. Keep the existing lease across uncertain outcomes so
+   // another worker cannot instantly replay a potentially consumed grant.
+   retainLease=true;
    const issued=await tokenRequest(options.fetch,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'application/json'},body:form.toString(),redirect:'error',cache:'no-store',signal:controller.signal},controller.signal);
    rotated=true;
    if(!validToken(issued.access_token)||typeof issued.token_type!=='string'||issued.token_type.toLowerCase()!=='bearer'||!Number.isInteger(issued.expires_in)||Number(issued.expires_in)<60||Number(issued.expires_in)>86400)fail();
@@ -145,11 +149,13 @@ export function createMhelpTokenManager(options:{getConfig:()=>Config;fetch:type
     if(result.allowed!==false||(!Number.isSafeInteger(result.revision)||Number(result.revision)<1))fail();
     retainLease=false;throw new MhelpReconnectRequiredError();
    }
+   if(cause instanceof MhelpTokenRenewalError&&cause.diagnostic.stage==='token_response'&&
+    cause.diagnostic.httpStatus!==null&&cause.diagnostic.httpStatus>=400&&cause.diagnostic.httpStatus<500&&cause.diagnostic.httpStatus!==408)retainLease=false;
    if(!(cause instanceof MhelpReconnectRequiredError)&&observedRevision&&options.recordFailure)await options.recordFailure(observedRevision).catch(()=>{});
    if(cause instanceof MhelpTokenRenewalError||cause instanceof MhelpReconnectRequiredError)throw cause;fail();
   }finally{
    clearTimeout(timer);
-   // A failed persistence attempt retains its lease until expiry to prevent overlapping rotations.
+   // Ambiguous provider outcomes and failed persistence retain the lease until expiry.
    if(lease&&!rotated&&!retainLease)await options.session({p_action:'release',p_session:lease}).catch(()=>{});
   }
  };
