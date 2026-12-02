@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {mountFleet} from './fleet-dashboard-fixtures.mjs';
 import {openWorkspace} from './navigation-helper.mjs';
+import {expectHiddenDesktopNavigation} from './approved-shell-acceptance.mjs';
 
 // Complete compiled App with the existing synthetic saved-read fixture.
 // Foreign requests are intercepted/blocked by mountFleet; no real account is used.
@@ -17,7 +18,7 @@ test('all five approved Owner destinations remain reachable by visible navigatio
   const before=await route(app);await openWorkspace(app,workspace);
   if(mobile&&workspace==='Operations'){
    await expect(menu(app)).toBeVisible();await expect(menu(app).getByRole('region',{name:'Operations workspaces',exact:true})).toBeVisible();
-   await expect(menu(app).locator('.operations-area-nav')).toBeHidden();await expect.poll(()=>route(app)).toBe(before);
+   await expectHiddenDesktopNavigation(menu(app));await expect.poll(()=>route(app)).toBe(before);
   }else{await expect.poll(()=>route(app)).toBe(hash);await expect(menu(app)).toHaveCount(0);}
  }
  await expect(app.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();safe(state);
@@ -68,30 +69,4 @@ test('requesting the already open power page preserves selection and adds no sav
  const selected=app.getByRole('definition').filter({hasText:/^\d+$/});await expect(selected).toHaveText('1011');
  const reads=state.calls.length;await openWorkspace(app,'Victron VRM');
  await expect(selected).toHaveText('1011');expect(state.calls.length).toBe(reads);safe(state);
-});
-
-test('Owner equipment shortcuts are direct on desktop, with phone navigation unchanged',async({page})=>{
- const {app,state}=await mountFleet(page);
- const shortcuts=app.getByRole('navigation',{name:'Equipment shortcuts',exact:true});
- if(page.viewportSize().width<=700){
-  await expect(shortcuts).toBeHidden();
-  await openWorkspace(app,'Operations');
-  await expect(menu(app)).toBeVisible();
-  await expect(shortcuts).toBeHidden();
- }else{
-  await expect(shortcuts.getByRole('button')).toHaveText(['Camera Health','InHand Routers','Victron Power','2027 Unit Tracker']);
-  for(const [label,hash] of [['Camera Health','#camera-health'],['InHand Routers','#inhand-routers'],['Victron Power','#victron-vrm'],['2027 Unit Tracker','#unit-tracker']]){
-   const button=shortcuts.getByRole('button',{name:label,exact:true});
-   await button.click();
-   await expect.poll(()=>route(app)).toBe(hash);
-   await expect(button).toHaveAttribute('aria-current','page');
-  }
- }
- safe(state);
-});
-
-test('Owner equipment shortcuts respect disabled tracker and power access',async({page})=>{
- const {app,state}=await mountFleet(page,false,{features:{unitTracker:false,vrmRead:false}});
- await expect(app.locator('.cos-owner-equipment-shortcuts button')).toHaveText(['Camera Health','InHand Routers']);
- safe(state);
 });

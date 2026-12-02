@@ -3,6 +3,7 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import {fleetVrmReadAllowed} from '../src/fleetDashboardModel.ts';
 import * as navigation from '../src/workspaceNavigation.ts';
 import * as approvedNavigation from '../src/approvedCosNavigation.ts';
 import {primaryAreas} from '../src/visionAreas.ts';
@@ -53,6 +54,7 @@ async function fixture(){
   './approvedCosNavigation':approvedNavigation,
   './visionAreas':{primaryAreas},'./VisionAreas':{default:'VisionAreas',AreaIcon:'AreaIcon',primaryWorkspace:active=>active},
   './unitTracker':{trackerAccess:()=>false},'../../it-feature-availability':{IT_DAILY_ONLY:false},
+  './fleetDashboardModel':{fleetVrmReadAllowed},
   './tvSessionHold':tvSessionHoldModule,
  };
  const exports={};vm.runInNewContext(appCode,{exports,window,location,history,URLSearchParams,Date,Event,require:name=>modules[name]||{default:name.slice(2)}},{filename:'App.tsx'});

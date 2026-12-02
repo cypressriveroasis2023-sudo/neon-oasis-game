@@ -23,7 +23,15 @@ test('only Wall-E and the two named witness Spotters are not monitored', () => {
 test('a not-monitored unit is its own state: field, on the map, never Unknown', () => {
   assert.match(src, /nm:"Not monitored"/);
   assert.match(src, /status: nm \? "nm" : place==="field" \? "unknown" : "shop"/);
-  assert.match(src, /const nm = place==="field" && notMonitored\(r\)|nm = place==="field" && notMonitored\(r\)/);
+  // Exercise the actual classifier for a witness, ordinary camera and support equipment.
+  const classifier = pick(/function pseudo\(r,[\s\S]*?\}; \}/);
+  const witness = pick(/const WITNESS_PIDS = [^\n]+\nconst notMonitored = [^\n]+/);
+  const pseudo = new Function('famOfCat', 'S', witness + '\n' + classifier + '\nreturn pseudo;')(() => 'SP', {edits:{}});
+  const row = {id:'1713914', cat:'Spotter', label:'Synthetic witness', place:'field'};
+  assert.equal(pseudo(row).status, 'nm');
+  assert.equal(pseudo({...row,place:'shop'}).status, 'shop');
+  assert.equal(pseudo({...row,id:'fixture-camera'}).status, 'unknown');
+  assert.equal(pseudo({...row,id:'fixture-support'},true).status, 'nm');
   // The four camera counts and the TV list never include it.
   assert.match(src, /function countNow\(\)\{ const c=\{down:0,issues:0,unknown:0,up:0\};/);
   // It stays on the map with its own colour, and out of the punch list's "Field, no camera feed".
