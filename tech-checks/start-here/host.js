@@ -26,7 +26,7 @@ function whenMounted(sel, then, ms = 15000) {
   tick();
 }
 
-let mounted = null, owner = '', scheduled = false;
+let mounted = null, owner = '', scheduled = false, completedDialog = null;
 const scope = () => {
   const c = window.TechCheckContext, p = c?.getProfile?.(), id = c?.getSession?.()?.user?.id, role = c?.getRole?.();
   if (!id || p?.user_id !== id || p.active !== true || p.archived_at || !['service', 'it'].includes(role) || document.getElementById('appView')?.classList.contains('hidden') || document.body.classList.contains('owner-test-role-preview')) return null;
@@ -54,15 +54,42 @@ function panelFor(s) {
       job('checkIn', 'Check a unit IN', 'A unit came back to the shop', () => checkInChoice(s), 'sh-in'),
     );
   } else {
+    panel.classList.add('sh-service-home');
+    panel.setAttribute('aria-label', 'Service Tech home');
+    head.replaceChildren(node('p', 'SERVICE TECH', 'sh-kicker'), node('h2', 'Before you leave', 'sh-title'));
+    const checks = node('div', '', 'sh-day');
+    const tools = [
+      ['1', 'Truck inspection', 'Walk around and check the truck.', "[data-wl-svc='inspect']"],
+      ['2', 'Trailer inspection', 'Only when taking a trailer.', '[data-wl-service-trailer-inspection]'],
+      ['3', 'Truck inventory', 'Count stock. Add photos and sign.', '[data-wl-service-truck-inventory]'],
+    ];
+    for (const [num, title, note, selector] of tools) {
+      const action = job(num === '2' ? 'trailer' : 'checkIn', title, note,
+        () => click('#wlSvcHome '+selector), 'sh-check');
+      action.dataset.checkSource=selector;
+      action.append(node('span', 'Checking…', 'sh-state'));
+      checks.append(action);
+    }
+    const daily = node('p', '', 'sh-daily');
+    head.after(checks, daily, node('h2','Field work','sh-title sh-field-title'));
+    const startReturn = mode => window.dispatchEvent(new CustomEvent('techcheck:service-return-start', {detail:{mode}}));
     list.append(
-      job('bringBack', 'Bring a unit back to the shop', 'Swap, pick up, or return unused', () => click('[data-cos-ticketfree-returns]')),
-      job('signFor', 'Sign for a unit IT gave me', 'Check it and sign, step by step', () => {
-        if (!click('[data-wl-service-truck-inventory]')) return;
-        whenMounted('[data-techcheck-service-transfers]', () => startJob({kind: 'receipt'}));
-      }),
-      job('install', 'Camera tests', 'Start a camera test or resume your job', () => watchful('')),
-      job('handOver', 'Give a unit to another tech', 'From my truck to theirs', () => click('[data-cos-my-truck]')),
+      job('bringBack', 'Swap a unit', 'Choose the replacement and the unit coming back.', () => startReturn('swap')),
+      job('checkIn', 'Pick up or return a unit', 'Choose a pickup or unused return. Add a photo.', () => startReturn('')),
+      job('install', 'Field test', 'Choose the unit. Start or resume a test.', () => watchful('')),
+      job('install', 'Test a returned unit', 'Open a checked-in unit in the camera test.', () => testReturned(s)),
+      job('whereIs', 'Completed', 'See saved receipts and what’s still waiting.', () => completed(s)),
     );
+    const more = node('details', '', 'sh-service-more');
+    more.append(node('summary', 'More tools'),
+      job('signFor', 'Sign for a unit IT gave me', 'Open your handoff and sign for the equipment.', () => {
+        if (!click('[data-wl-service-truck-inventory]')) return;
+        whenMounted('[data-techcheck-service-transfers]', () => startJob({kind:'receipt'}));
+      }),
+      job('handOver','My Truck','Hand a unit to another tech or see your truck.', () => click('[data-cos-my-truck]')),
+      job('whereIs','Where is a unit?','Search the unit number and see its last saved step.', () => whereIs(s)));
+    panel.append(more);
+    return panel;
   }
   list.append(job('whereIs', 'Where is a unit?', 'Type its number and see its last step', () => whereIs(s), 'sh-where'));
   return panel;
@@ -172,22 +199,94 @@ function whereIs(s) {
   setTimeout(() => input.focus(), 50);
 }
 
+async function testReturned(s) {
+  const {d,body,done}=sheet('Test a returned unit');
+  completedDialog=d;
+  body.append(node('p','Reading saved check-ins…','sh-note'));
+  try {
+    const data=await ticketfreeClient(s.c).read();
+    if(!d.open || scope()?.id!==s.id) return;
+    const seen=new Set();
+    const recent=(data.returns||[]).filter(q=>['checked_in','repair'].includes(q.state))
+      .sort((a,b)=>String(b.received_at||'').localeCompare(String(a.received_at||'')));
+    body.replaceChildren(node('p','This opens the existing camera test. It does not change the return or mark the equipment ready.','sh-note'));
+    for(const q of recent) {
+      const unit=q.family+' '+q.unit_tag, key=q.equipment_key||unit;
+      if(seen.has(key)) continue;
+      seen.add(key);
+      body.append(job('install',unit,(RETURN_STEP[q.state])(q),()=>{done();watchful(unit);}));
+      if(seen.size>=30) break;
+    }
+    if(!seen.size) body.append(node('p','No completed check-ins on your account yet. After IT checks a return in, it will appear here.','sh-note'));
+  } catch {
+    if(d.open && scope()?.id===s.id) body.replaceChildren(node('p','Check-ins could not be read. Close and reopen to retry.','sh-note'));
+  }
+}
+
+async function completed(s) {
+  const {d, body} = sheet('Completed');
+  completedDialog=d;
+  const active = () => d.isConnected && scope()?.id === s.id && scope()?.role === 'service';
+  const daily = node('p', document.querySelector('#wlSvcHome [data-daily-delivery-status]')?.textContent || 'Daily report status is not available yet.', 'sh-note');
+  body.append(daily, node('p','Reading saved receipts…','sh-note'));
+  const [returns, transfers, camera] = await Promise.allSettled([ticketfreeClient(s.c).read(), transferClient(s.c).read(), wsClient(s.c).home()]);
+  if (!active()) { d.close(); return; }
+  const content = node('div', '', 'sh-list');
+  const add = (title, rows, empty) => {
+    content.append(node('h3',title));
+    if (!rows.length) content.append(node('p',empty,'sh-note'));
+    for (const [title,detail,at] of rows) {
+      const card=node('article','','sh-unit');
+      card.append(node('h3',title),node('p',detail,'sh-now'));
+      if(at) card.append(node('small',when(at)+' Central'));
+      content.append(card);
+    }
+  };
+  const r=returns.status==='fulfilled' ? (returns.value.returns || []) : [];
+  const t=transfers.status==='fulfilled' ? (transfers.value.transfers || []) : [];
+  const retRow=q=>[q.family+' '+q.unit_tag,(RETURN_STEP[q.state]||(()=>q.state))(q),q.received_at||q.submitted_at];
+  add('Completed check-ins', r.filter(q=>['checked_in','repair'].includes(q.state)).slice(0,30).map(retRow),
+    returns.status==='rejected'?'Return receipts could not be read. Close and reopen to retry.':'No saved check-ins yet.');
+  add('Signed handoffs', t.filter(q=>['accepted','discrepancy','returned_review','returned_repair'].includes(q.state)).slice(0,30).flatMap(q=>(q.manifest||[]).map(i=>[i.family+' '+i.unit_tag,(TRANSFER_STEP[q.state]||(()=>q.state))(q),q.updated_at||q.created_at])),
+    transfers.status==='rejected'?'Handoff receipts could not be read. Close and reopen to retry.':'No signed handoffs yet.');
+  const cameraDone=camera.status==='fulfilled' && Array.isArray(camera.value?.recent) ? camera.value.recent : null;
+  add('Signed-off camera tests', (cameraDone || []).filter(q=>q.officeSignedAt).slice(0,30).map(q=>[q.unitLabel,'Signed off by '+(q.officeSignedBy||'the office'),q.officeSignedAt]),
+    cameraDone?'No signed-off camera tests yet.':'Camera test receipts could not be read. Close and reopen to retry.');
+  const pending=r.filter(q=>['waiting_it','identity_review'].includes(q.state));
+  if(pending.length) add('Waiting for IT',pending.slice(0,30).map(retRow),'');
+  body.replaceChildren(daily,content);
+}
+function serviceChecks(panel, home) {
+  for (const action of panel.querySelectorAll('[data-check-source]')) {
+    const raw=home.querySelector(action.dataset.checkSource);
+    const label=raw?.querySelector('small')?.textContent || 'Checking…';
+    const state=action.querySelector('.sh-state');
+    if(state.textContent!==label) state.textContent=label;
+    action.classList.toggle('sh-done',Boolean(raw?.classList.contains('complete')));
+    action.disabled=!raw || raw.disabled;
+  }
+  const daily=panel.querySelector('.sh-daily');
+  const message=home.querySelector('[data-daily-delivery-status]')?.textContent || '';
+  if(daily.textContent!==message) daily.textContent=message;
+}
+
 function sync() {
   const s = scope(), identity = s ? s.id + ':' + s.role : '';
-  if (owner !== identity) { mounted?.remove(); mounted = null; owner = identity; }
+  if (owner !== identity) { if(completedDialog?.open) completedDialog.close(); completedDialog=null; mounted?.remove(); mounted = null; owner = identity; }
   if (!s) return;
   const at = placeFor(s.role);
   if (!at) { mounted?.remove(); mounted = null; return; }
   if (!mounted) mounted = panelFor(s);
   if (at.before) { if (at.before.previousElementSibling !== mounted) at.before.before(mounted); }
   else if (at.first.firstElementChild !== mounted) at.first.prepend(mounted);
+  if(s.role==='service') serviceChecks(mounted,at.before.parentElement);
   // While a handoff form is open, the start screen folds away so the form is all the tech sees.
   mounted.hidden = Boolean((at.first || at.before.parentElement).querySelector('.tc-transfer form'));
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sh-v3', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sh-service-home-v1', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
-  new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
+  new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, characterData:true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow']) window.addEventListener(e, schedule);
   schedule();
 }

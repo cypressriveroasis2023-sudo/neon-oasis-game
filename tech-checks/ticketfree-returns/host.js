@@ -11,7 +11,7 @@ function choose(options,value='',label='') {
  const s=node('select');if(label)s.setAttribute('aria-label',label);
  for(const [v,t] of options){const o=node('option',t);o.value=v;s.append(o);}s.value=value;return s;
 }
-export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
+export function openTicketfreeReturns(context,{onSaved=()=>{},mode=''}={}) {
  const client=ticketfreeClient(context),dialog=node('dialog','','cos-ticketfree-dialog'),title=node('div','CAMERAS ONSITE','cos-simple-brand'),status=node('p','','cos-ticketfree-status'),body=node('div'),toolbar=node('div','','cos-ticketfree-toolbar');
  let alive=true,generation=0,data=null,draft=null,draftKey='',busy=false,saveChain=Promise.resolve();
  const valid=()=>alive&&client.current()&&dialog.isConnected;
@@ -24,7 +24,12 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
  async function load(message='') {
   const rev=++generation;tell('Loading saved truck and return records…');refresh.disabled=true;
   try{const next=await client.read();if(!valid()||rev!==generation)return;data=next;
-   if(client.role==='service'&&!draft){draftKey='ticketfree:submit:'+client.actor;draft=batchDraft(await deviceDraft(draftKey)||freshDraft('submit'),data.equipment);if(!valid()||rev!==generation)return;}
+   if(client.role==='service'&&!draft){draftKey='ticketfree:submit:'+client.actor;draft=batchDraft(await deviceDraft(draftKey)||freshDraft('submit'),data.equipment);if(!valid()||rev!==generation)return;
+    // A shortcut may seed an empty draft, but can never discard a saved or uncertain return.
+    if(mode==='swap' && !draft.request && !draft.items.length && !draft.simpleMode && !draft.notes && !draft.photos.length) {
+      draft.simpleMode='swap';draft.simpleStep='form';
+    }
+   }
    render();dialog.scrollTop=0;tell(message||'');
   }catch(e){tell(e.message,true);}finally{if(valid())refresh.disabled=false;}
  }
@@ -148,6 +153,10 @@ if(typeof document!=='undefined'){
  const css=node('link');css.rel='stylesheet';css.href=new URL('./style.css?v=simple-20261020',import.meta.url).href;document.head.append(css);
  new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});
  for(const event of ['techcheck:view-changed','techcheck:data-refreshed','pageshow','online'])window.addEventListener(event,schedule);
+ window.addEventListener('techcheck:service-return-start', e=>{
+  const s=scope();if(s?.role!=='service')return;
+  closePanel?.();closePanel=openTicketfreeReturns(s.c,{mode:e.detail?.mode,onSaved:()=>window.dispatchEvent(new CustomEvent('techcheck:ticketfree-return-saved'))});
+ });
  document.addEventListener('visibilitychange',()=>{lastCountAt=0;schedule();});
  setInterval(()=>void updateCount(),60000);schedule();
 }

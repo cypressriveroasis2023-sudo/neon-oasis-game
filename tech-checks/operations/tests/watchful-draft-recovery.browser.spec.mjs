@@ -86,15 +86,15 @@ test('Watchful keeps the model evidence for a saved job when Service reopens it'
  }finally{await srv.close();}
 });
 
-test('Service has just one Camera tests entry when Start Here is present',async({page})=>{
+test('Service uses the Field test tile instead of a separate Camera tests entry',async({page})=>{
  const srv=await start();
  try {
   await page.goto(srv.url+'/?as=josh');
   await page.waitForFunction(()=>window.harnessReady);
   await page.addScriptTag({type:'module',url:srv.url+'/start-here/host.js'});
-  await expect(page.locator('[data-cos-start-here]').getByRole('button',{name:/^Camera tests/})).toHaveCount(1);
+  await expect(page.locator('[data-cos-start-here]').getByRole('button',{name:/^Field test/})).toHaveCount(1);
   await expect(page.locator('[data-cos-watchful-setup]')).toHaveCount(0);
-  await page.locator('[data-cos-start-here]').getByRole('button',{name:/^Camera tests/}).click();
+  await page.locator('[data-cos-start-here]').getByRole('button',{name:/^Field test/}).click();
   const d=page.locator('dialog.ws-dialog');
   await expect(get(d,'Start camera test')).toBeVisible();
   await expect(get(d,'Resume my job')).toBeVisible();

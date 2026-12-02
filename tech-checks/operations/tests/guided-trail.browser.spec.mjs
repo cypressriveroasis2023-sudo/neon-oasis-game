@@ -67,7 +67,8 @@ test('Service: Sign for a unit IT gave me, step by step; an install then leads s
   window.watchfulAsked=[];addEventListener('techcheck:watchful-start',e=>watchfulAsked.push(e.detail.find));});
  await startHere(page);
  const panel=page.locator('[data-cos-start-here]');
- for(const name of [/Bring a unit back to the shop/,/Sign for a unit IT gave me/,/Camera tests/,/Give a unit to another tech/,/Where is a unit\?/])await expect(panel.getByRole('button',{name})).toBeVisible();
+ await panel.getByText("More tools",{exact:true}).click();
+ for(const name of [/Pick up or return a unit/,/Sign for a unit IT gave me/,/Field test/,/My Truck/,/Where is a unit\?/])await expect(panel.getByRole('button',{name})).toBeVisible();
  await snap(page,'svc-start');
  await panel.getByRole('button',{name:/Sign for a unit IT gave me/}).click();
  await expect(step(page)).toHaveText(/Step 1 of \d+/);await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — the unit');

@@ -9,8 +9,8 @@ test('start screen on the real Service home: full width, COS look',async({page})
  const panel=page.locator('[data-cos-start-here]');await expect(panel).toBeVisible();
  const list=page.locator('#wlSvcHome .wl-service-action-list');
  expect(await panel.evaluate(e=>e.nextElementSibling?.classList.contains('wl-service-action-list'))).toBe(true);
- const [p,l]=[await panel.boundingBox(),await list.boundingBox()];
- expect(Math.abs(p.width-l.width)).toBeLessThan(2);
+ await expect(list).toBeHidden();
+ await panel.getByText("More tools",{exact:true}).click();
  const job=panel.getByRole('button',{name:/Sign for a unit IT gave me/});
  await expect(job).toHaveCSS('background-color','rgb(20, 25, 34)');
  await expect(job).toHaveCSS('text-align','left');
