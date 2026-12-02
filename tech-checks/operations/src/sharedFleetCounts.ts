@@ -264,6 +264,22 @@ export function avigilonAddressFinding(unit: UnitCameraStatus, now = Date.now())
   return 'none';
 }
 
+/** Age of a saved check, in the words the board already uses: "40 min", "2 h", "3 days". */
+export function avigilonCheckAge(atMs: number, now: number): string {
+  const minutes = Math.max(0, Math.round((now - atMs) / 60_000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'}`;
+}
+
+/** A check past the 20-minute window says how old it is. A missing time stays the plain stale line. */
+export function avigilonStaleLine(atMs: number, now: number): string {
+  if (!Number.isFinite(atMs)) return 'Last address check is over 20 min old.';
+  return `Last address check is ${avigilonCheckAge(atMs, now)} old.`;
+}
+
 function routerStampFresh(at: string | null | undefined, now: number): boolean {
   const time = at ? Date.parse(at) : NaN;
   return Number.isFinite(time) && time <= now && now - time <= ROUTER_FRESHNESS_MS;

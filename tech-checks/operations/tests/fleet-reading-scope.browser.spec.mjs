@@ -48,22 +48,22 @@ test('unavailable sources are unknown coverage, not zero healthy units',async({p
 });
 
 test('up evidence stays make-scoped and never labels a connection as verified video',async({page})=>{
- const {app,state}=await mountFleet(page);
- const upUnits=units.map(unit=>({...unit,state:'GREEN',online:1,unknown:0}));
+ // SNIPER 001 has a fresh address check and an online router, so the address rule counts it as one reachable connection.
+ const sniperRouter={id:'r-sniper-001',unitKey:'SNIPER 001',name:'SNIPER 001',model:'IR615',publicIp:null,unitIp:null,port:null,protocol:null,probeStatus:'online',checkedAt:fresh,lastRecoveredAt:null,reportedStatus:'online',reportedAt:fresh,reportedSource:'InHand live pull',savedLatencyMs:null,match:'unmatched',candidateUnit:null,gps:null};
+ const {app,state}=await mountFleet(page,false,{routers:[sniperRouter]});
+ const upUnits=units.map(item=>item.unit==='SNIPER 001'?{...item,state:'GREEN',online:1,offline:0,unknown:0,observedAt:fresh,publicIp:'203.0.113.1'}:{...item,state:'GREEN',online:1,unknown:0});
  const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
  await page.route('**/functions/v1/cos-unit-camera-status',route=>route.request().method()==='OPTIONS'?route.fulfill({status:204,headers:cors}):route.fulfill({status:200,headers:cors,json:{...report,units:upUnits,counts:countUnits(upUnits)}}));
  await openFleetView(app,'Camera status');
  await app.locator('.cos-camera-about > summary').click();
  const explanation=app.getByLabel('What the up count proves',{exact:true});
- // SNIPER 001 is marked up in this fixture but has no check time and no router,
- // so the address rule does not count it as a reachable connection.
- await expect(explanation).toContainText('0 unit connections reachable · 1 camera groups reported up · 1 detector groups reported up');
+ await expect(explanation).toContainText('1 unit connections reachable · 1 camera groups reported up · 1 detector groups reported up');
  await expect(explanation).toContainText('These checks do not verify live video or recording');
  await app.getByRole('button',{name:/AVIGILON/}).click();
- await expect(explanation).toContainText('0 unit connections reachable · 0 camera groups reported up · 0 detector groups reported up');
+ await expect(explanation).toContainText('1 unit connections reachable · 0 camera groups reported up · 0 detector groups reported up');
  await expect(explanation).toContainText('Shop units excluded');
  await app.getByRole('button',{name:/ALL MAKES/}).click();
- await expect(explanation).toContainText('1 camera groups reported up · 1 detector groups reported up');
+ await expect(explanation).toContainText('1 unit connections reachable · 1 camera groups reported up · 1 detector groups reported up');
  expect(state.calls.filter(call=>call.method==='POST'&&!call.path.includes('refresh'))).toEqual([]);
 });
 

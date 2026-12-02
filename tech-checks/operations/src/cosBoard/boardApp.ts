@@ -17,6 +17,7 @@ import {troubleWalk, troubleKnown, troubleNote, TROUBLE_CSS} from './boardTroubl
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
+import {avigilonStaleLine} from '../sharedFleetCounts';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -663,16 +664,17 @@ function routerRead(u){
 const WORD = { ok:"OK", warn:"Check", bad:"Problem", unk:"Unknown" }, RW = { on:"Online", of:"Offline", un:"Unknown" };
 /* A fresh router reading that says offline is "not online". Missing or older than 20 minutes is "not confirmed". */
 function routerConfirmed(u){ return u.rs==="of" || (u.rs!=="on" && u.rr==="of") ? "the router is not online" : "the router is not confirmed online"; }
+function avigilonAge(u){ return avigilonStaleLine(u.t > 0 ? u.t * 1000 : NaN, feedNowMs()); }
 function avigilonWhy(u){
   if(!u.ip) return "COS has no IP address saved for this unit, so there is nothing to check.";
   if(u.af==="miss") return "Last address check didn't answer (shown as Unknown).";
-  if(u.af==="stale") return "Last address check is over 20 min old.";
+  if(u.af==="stale") return avigilonAge(u);
   if(u.af==="up") return "The address answered, but "+routerConfirmed(u)+", so this stays Unknown.";
   return "No fresh check of this unit's address.";
 }
 function avigilonReading(u){
   if(u.af==="miss") return "Last address check didn't answer (shown as Unknown).";
-  if(u.af==="stale") return "Last address check is over 20 min old.";
+  if(u.af==="stale") return avigilonAge(u);
   if(u.af==="up" && u.t) return "Online · checked "+when(u.t);
   return u.ip ? "No check on record" : "No IP address saved, so COS has never checked it";
 }

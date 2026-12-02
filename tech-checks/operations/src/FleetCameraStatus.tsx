@@ -30,7 +30,7 @@ import {readPowerAlarmSettings} from './cosPowerAlarms';
 import {batteryAlarmPower, fleetProblems, victronInstallationsByUnit} from './technicianTodos';
 import TechnicianTodoList from './TechnicianTodoList';
 import CameraStatusBoardView from './CameraStatusBoardView';
-import {avigilonAddressFinding, avigilonRouterFor, avigilonRouterVerdict, cameraStatusCounts, presentAvigilonUnit, routerOfflineFact, IN_SHOP_LABEL, type FleetCountSnapshot} from './sharedFleetCounts';
+import {avigilonAddressFinding, avigilonRouterFor, avigilonRouterVerdict, avigilonStaleLine, cameraStatusCounts, presentAvigilonUnit, routerOfflineFact, IN_SHOP_LABEL, type FleetCountSnapshot} from './sharedFleetCounts';
 import type {RouterRow} from '../../supabase/functions/cos-operations-pages/routers';
 import {SHOP_CAMERA_RULE, SHOP_CAMERA_ONLINE_LABEL, applyShopCameraView, cameraStatusBoard, decideShopCameras, inShopLabel, liveFeedShopRows, type ShopCameraRule} from '../shared/shopCameraStatus';
 import {presentedCameraHealth, type CameraHealthChip} from './cameraEvidence';
@@ -63,7 +63,7 @@ function avigilonLine(unit:UnitCameraStatus, routers:readonly RouterRow[]|null|u
  const router=avigilonRouterVerdict(avigilonRouterFor(unit.unit, routers), now);
  if(finding==='up'&&router==='online')return 'The unit answers. Each camera is not checked.';
  if(finding==='miss')return "Last address check didn't answer (shown as Unknown).";
- if(finding==='stale')return 'Last address check is over 20 min old.';
+ if(finding==='stale'){const stamp=unit.directCheck?.at||unit.observedAt;return avigilonStaleLine(stamp?Date.parse(stamp):NaN, now);}
  if(finding==='up')return router==='offline'
   ? 'The address answered, but the router is not online, so this stays Unknown.'
   : 'The address answered, but the router is not confirmed online, so this stays Unknown.';
