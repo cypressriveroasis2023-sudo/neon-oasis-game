@@ -362,10 +362,14 @@ test('a health summary that has not loaded is not called never answered, and the
   const answered = {...missed, unit: 'CAMV 013', state: 'GREEN', online: 1, offline: 0, down: []};
   const routers = [router('SNIPER 168', {probeStatus: 'offline'}), router('SNIPER 227', {probeStatus: 'offline'})];
   const place = name => avigilonRouterPlace(name, routers, now);
+  const held = [{unit: 'SNIPER 168', serviceEvidence: {lastOnlineAt: stamp(136 * 60)}}];
+  const refreshing = avigilonHealthRows({data: {rows: held}, loading: true, error: ''});
   const loading = avigilonHealthRows({data: null, loading: true, error: ''});
-  const failedRead = avigilonHealthRows({data: {rows: [{unit: 'SNIPER 168', serviceEvidence: {lastOnlineAt: stamp(134 * 60)}}]}, loading: false, error: 'Camera Health could not be loaded.'});
+  const failedRead = avigilonHealthRows({data: {rows: held}, loading: false, error: 'Camera Health could not be loaded.'});
+  assert.equal(refreshing, held);
   assert.equal(loading, null);
   assert.equal(failedRead, null);
+  assert.match(avigilonNotVerified(prepareAvigilonFeed([missed], refreshing, routers, now), place, now).failed[0].line, /no answer for 136 h/);
   for (const health of [loading, failedRead]) {
     const presented = prepareAvigilonFeed([missed], health, routers, now);
     const line = avigilonNotVerified(presented, place, now).failed[0].line;
@@ -471,10 +475,46 @@ test('Star4Live keeps the board age line it had before the Avigilon clock', () =
   assert.equal(boardAgo(back(72 * 60), nowSec), '3 days');
   assert.equal(avigilonCheckAge(now - 47.6 * 60 * 60 * 1000, now), '48 h');
   assert.equal(avigilonCheckAge(now - 72 * 60 * 60 * 1000, now), '72 h');
+  const historical = (sec, nowSec) => {
+    const m = Math.max(0, Math.round(((nowSec || Date.now() / 1000) - sec) / 60));
+    if (m < 60) return m + ' min';
+    const hr = Math.round(m / 60);
+    if (hr < 48) return hr + ' h';
+    return Math.round(hr / 24) + ' days';
+  };
+  for (const minutes of [0, 1, 20, 20.4, 20.5, 59, 59.6, 61, 90, 24 * 60, 47.6 * 60, 48 * 60, 72 * 60, 136 * 60]) {
+    assert.equal(boardAgo(back(minutes), nowSec), historical(back(minutes), nowSec), minutes + ' min');
+  }
   const board = readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
   assert.match(board, /function ago\(sec, nowSec\)\{ return boardAgo\(sec, nowSec\); \}/);
   assert.doesNotMatch(board, /function ago\(sec, nowSec\)\{ return avigilonCheckAge/);
-  assert.equal(board.split('ago(').length - 1, 5);
+  assert.match(board, /Star4Live read ", h\("b",\{text:when\(S\.meta\.v\)\}\), " · "\+ago\(S\.meta\.v\)\+" ago"/);
+  assert.match(board, /"Star4Live read ", h\("b",\{text:when\(at\)\}\), " · "\+ago\(at\)\+" ago"/);
+  assert.doesNotMatch(board, /Star4Live read[\s\S]{0,120}avigilonCheckAge/);
+});
+
+test('a refresh keeps the health rows, and a failed read does not, on the Fleet path', () => {
+  const stamp = minutes => new Date(now - minutes * 60 * 1000).toISOString();
+  const missed = {unit: 'SNIPER 168', placement: 'FIELD', state: 'RED', source: 'ip_check', site: 'Yard', address: '', down: [{name: 'Avigilon check', status: 'offline'}], onlineInShop: false, cameras: 1, online: 0, offline: 1, unknown: 0, publicIp: '203.0.113.168', observedAt: stamp(5)};
+  const rows = [{unit: 'SNIPER 168', serviceEvidence: {lastOnlineAt: stamp(136 * 60)}}];
+  const routers = [router('SNIPER 168', {probeStatus: 'offline'})];
+  const place = name => avigilonRouterPlace(name, routers, now);
+  const line = health => avigilonNotVerified(prepareAvigilonFeed([missed], health, routers, now), place, now).failed[0].line;
+  const refreshing = avigilonHealthRows({data: {rows}, loading: true, error: ''});
+  assert.equal(refreshing, rows);
+  assert.match(line(refreshing), /no answer for 136 h/);
+  assert.doesNotMatch(line(refreshing), /last answer unavailable/);
+  const errored = avigilonHealthRows({data: {rows}, loading: true, error: 'Camera Health could not be loaded.'});
+  assert.equal(errored, null);
+  assert.match(line(errored), /last answer unavailable/);
+  assert.doesNotMatch(line(errored), /never answered on record/);
+  const cold = avigilonHealthRows({data: null, loading: true, error: ''});
+  assert.equal(cold, null);
+  assert.match(line(cold), /last answer unavailable/);
+  const dash = readFileSync(new URL('../src/FleetDashboard.tsx', import.meta.url), 'utf8');
+  assert.match(dash, /const healthRows=avigilonHealthRows\(cameras\);/);
+  assert.match(dash, /prepareAvigilonFeed\(cameraUnits, healthRows,/);
+  assert.doesNotMatch(dash, /prepareAvigilonFeed\(cameraUnits, cameras\.data\?\.rows/);
 });
 
 test('a shop Sniper is unchanged, and a Star4Live unit stays Down when its cameras are offline', () => {

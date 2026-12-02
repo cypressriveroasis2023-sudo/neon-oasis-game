@@ -137,9 +137,13 @@ const bySilence=(left:AvigilonSilence&{rank:number}, right:AvigilonSilence&{rank
  * marked online or offline, with only observedAt, is that check.
  * Then the same Unknown presentation the Camera status row uses.
  */
-/** Rows from a summary that arrived. Loading and a failed read are both missing, so a miss is not called "never answered". */
+/**
+ * Rows already on screen. A refresh sets loading while the previous summary stays,
+ * and that summary is still the last answer. No data yet, or a read that errored
+ * (even with old rows still attached), is unavailable.
+ */
 export function avigilonHealthRows<T>(read:{data?:{rows?:readonly T[]|null}|null;loading?:boolean;error?:string|null}|null|undefined):readonly T[]|null{
- if(!read||read.loading||read.error||!read.data)return null;
+ if(!read||read.error||!read.data)return null;
  return read.data.rows??null;
 }
 
