@@ -71,7 +71,7 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
   assert.match(css, /@media\(min-width:701px\)\{\n #root#root \.operations-shell>main:has\(>\.cos-fleet-dashboard>\.cos-board-landing\[data-board='on'\]\):not\(:has\(>\.cos-fleet-dashboard>\.cos-fleet-drawer\[hidden\]\)\)\{padding:0!important\}/);
   assert.match(css, /:not\(:has\(>\.cos-fleet-dashboard>\.cos-fleet-drawer\[hidden\]\)\)>\.company-utility-bar\{display:none\}/);
   // The board's own width decides, read again whenever it changes.
-  assert.match(app, /const across = \$\("cosb"\)\.getBoundingClientRect\(\)\.width, on = across >= 880;/);
+  assert.match(app, /const across = \$\("cosb"\)\.getBoundingClientRect\(\)\.width, on = across >= 840;/);
   assert.match(app, /\$\("cosb"\)\.classList\.toggle\("roomy", across >= 1200\);/);
   assert.match(app, /new ResizeObserver\(\(\)=>\{ measureWide\(\);/);
   assert.match(app, /cleanups\.push\(\(\)=>seen\.disconnect\(\)\);/);
@@ -85,13 +85,16 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
   assert.match(style, /\.cosb\.wide:not\(\.tv\)\{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden\}/);
   assert.match(style, /\.cosb\.wide>main>section\{flex:1;min-height:0;overflow-y:auto;/);
   assert.match(app, /if\(W\.wide\)\{ if\(tabs\.parentNode!==bar\) bar\.insertBefore\(tabs, bar\.firstChild\); \}\n  else if\(tabs\.parentNode!==main\) main\.insertBefore\(tabs, main\.firstChild\);/);
-  // The counts are one row, then the list, which scrolls on its own, and the map beside it.
+  // The counts group field equipment and camera readings; the independent list scrolls beside the map.
   assert.match(style, /\.cosb\.wide #viewBoard\{display:grid;grid-template-columns:minmax\(0,1fr\) auto;grid-template-rows:auto auto minmax\(0,1fr\);grid-template-areas:\\"kpi kpi\\" \\"mode mode\\" \\"list map\\";/);
   assert.match(style, /\.cosb\.wide #kpi\{grid-area:kpi;display:grid;grid-template-columns:repeat\(4,minmax\(0,1\.3fr\)\);grid-auto-flow:column;grid-auto-columns:minmax\(0,1fr\);/);
   assert.match(style, /\.cosb\.wide #boardList\{grid-area:list;min-width:0;min-height:0;overflow-y:auto;/);
+  assert.match(app, /#kpi :is\(#fieldHeadline,#tiles,#shoprow\)\{display:contents\}/);
+  assert.match(app, /#boardSide #mapGo\{flex-wrap:wrap;overflow:visible\}/);
   // The map is as tall as its pane and keeps the drawing's own shape, so the whole of it is on screen. The list keeps room of its own.
   assert.match(style, /\.cosb\.wide \.mapwrap\{aspect-ratio:auto;min-height:0;max-height:none;min-width:0;height:var\(--mh,480px\);width:calc\(var\(--mh,480px\) \* 0\.9841\)\}/);
-  assert.match(app, /const size = Math\.floor\(Math\.max\(240, Math\.min\(tall, room \/ 0\.9841\)\)\);/);
+  assert.match(app, /const horizontal = W\.side \? pane\.clientWidth : room;/);
+  assert.match(app, /const size = Math\.floor\(Math\.max\(180, Math\.min\(tall, horizontal \/ 0\.9841\)\)\);/);
   assert.match(app, /room = across - 56 - 18 - \(W\.side \? 480 : 380\);/);
   // A unit opens at the side. The page is never made a positioning box, so the panel and the message stay fixed to the window.
   assert.match(style, /\.cosb\.wide \.panel\{margin:0 0 0 auto;width:min\(620px,48%\);/);

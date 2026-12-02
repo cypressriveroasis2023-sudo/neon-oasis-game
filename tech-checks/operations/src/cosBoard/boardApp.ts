@@ -75,10 +75,58 @@ const VENDOR_CSS = `
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
 const RESPONSIVE_BOARD_CSS = `
-.cosb.wide:not(.tv) #kpi{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-flow:row;gap:8px}
-.cosb.wide:not(.tv) #kpi > :is(#provNote,#fieldHeadline,.fleet-health-label,#shoprow){grid-column:1/-1}
-.cosb.wide:not(.tv) #kpi #shoprow{display:grid;grid-template-columns:repeat(auto-fit,minmax(94px,1fr));gap:8px}
-.cosb.wide:not(.tv) #kpi .tile .lab{white-space:normal;overflow-wrap:anywhere}
+/* One grid gives field, camera, and shop count buttons the same footprint. */
+.cosb:not(.tv) #kpi{
+  --count-height:92px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-auto-flow:row;gap:8px;margin-bottom:12px
+}
+.cosb.mid:not(.tv) #kpi,.cosb.wide:not(.tv) #kpi{grid-template-columns:repeat(5,minmax(0,1fr))}
+.cosb.wide:not(.tv) #kpi{--count-height:86px;margin-bottom:0}
+.cosb:not(.tv) #kpi :is(#fieldHeadline,#tiles,#shoprow){display:contents}
+.cosb:not(.tv) #kpi #provNote{grid-column:1/-1;order:-2;margin:0}
+.cosb:not(.tv) #kpi .fleet-health-label{grid-column:1/-1;order:-1;margin:0;color:#c7d5e9;font-size:13px}
+.cosb.mid:not(.tv) #kpi .fleet-health-label,.cosb.wide:not(.tv) #kpi .fleet-health-label{grid-column:2/-1}
+.cosb:not(.tv) #kpi :is(.field-total,.tile,.mini){
+  box-sizing:border-box;width:100%;height:var(--count-height);min-width:0;min-height:0;
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px;
+  padding:10px 11px 8px;text-align:left
+}
+.cosb:not(.tv) #kpi :is(.field-total strong,.tile .num,.mini b){
+  order:-1;font-size:30px;line-height:1.05;font-variant-numeric:tabular-nums;
+  letter-spacing:-.02em;font-family:var(--display);padding-right:15px
+}
+.cosb:not(.tv) #kpi :is(.field-total b,.tile .lab,.mini .lab){
+  font-size:13px;font-weight:780;line-height:1.15;white-space:normal;overflow-wrap:normal
+}
+.cosb:not(.tv) #kpi .field-total span{gap:2px}
+.cosb:not(.tv) #kpi .field-total small{font-size:11px;line-height:1.1}
+.cosb:not(.tv) #kpi .mini .lab{color:var(--tx2)}
+.cosb.wide:not(.tv) #viewBoard{
+  grid-template-columns:minmax(0,1fr) minmax(245px,39%);
+  grid-template-rows:auto auto minmax(0,1fr);gap:8px 16px
+}
+.cosb.wide:not(.tv) #boardSide{width:auto;min-width:0;min-height:0}
+.cosb.wide:not(.tv) #boardSide #mapGo{flex-wrap:wrap;overflow:visible}
+.cosb.wide:not(.tv) #boardSide .mapwrap{max-width:100%;align-self:center}
+.cosb.wide:not(.tv) #boardList .controls{flex-wrap:wrap;gap:6px 10px;padding-top:2px}
+.cosb.wide:not(.tv) #boardList #fam{max-width:100%;flex-wrap:wrap}
+.cosb.wide:not(.tv) #boardList .search{flex:1 1 208px;min-width:0}
+.cosb.wide:not(.tv) #boardList #list .row .name{font-weight:820}
+.cosb.wide:not(.tv) #boardList #list .row .sub{color:#c7d6e9}
+.cosb.wide:not(.roomy):not(.tv) #list .row{
+  grid-template-columns:minmax(110px,135px) minmax(0,1fr) auto;gap:2px 8px;padding:8px 10px
+}
+.cosb.wide:not(.roomy):not(.tv) #list .row .name{font-size:17px}
+.cosb.wide:not(.roomy):not(.tv) #list .row .sub{grid-column:2;grid-row:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cosb.wide:not(.roomy):not(.tv) #list .row .side{grid-column:3;grid-row:1;font-size:17px}
+.cosb.wide:not(.roomy):not(.tv) #list .row .seen{grid-row:2}
+.cosb.wide:not(.roomy):not(.tv) #list .row .read{grid-row:3}
+.cosb.wide:not(.roomy):not(.tv) .panel{width:min(440px,46vw)}
+.cosb.wide:not(.tv) .top .wrap{gap:12px}
+.cosb.wide:not(.tv) .top .tab{white-space:nowrap;min-width:0}
+@media (max-height:560px){
+  .cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(250px,1fr)}
+}
 
 @media (max-width:619px){
   .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;overflow:visible}
@@ -308,7 +356,7 @@ function render(){
     h("span",null,h("b",{text:"In Field"}),h("small",{text:S.mh ? "All field equipment" : "Field total unavailable"})),h("strong",{text:S.mh ? S.mh.meta.field : "—"})));
   $("tiles").replaceChildren(tile("up","t-up","Online"),tile("down","t-down","Offline"),tile("unknown","t-unknown","Unknown"),tile("issues","t-issues","Camera Issues"));
   const mini=(key,num,lab)=>h("button",{class:"mini",type:"button","aria-pressed":String(S.filter===key),"aria-controls":"list",onclick:()=>openCount(key)},
-    h("b",{text:num}),lab);
+    h("b",{text:num}),h("span",{class:"lab",text:lab}));
   $("shoprow").replaceChildren(...[mini("shopAll",c.shop+c.shopOnline,"in the shop"),mini("shopOnline",c.shopOnline,"online in shop"), !S.mh ? (c.excl ? mini("excl",c.excl,"marked do not use") : null) : mini("notin",c.notin,"not in mHelp")].filter(Boolean));
   $("provNote").textContent = S.mh ? "" : "Not the official count. These are what the camera systems can see, until mHelp has loaded.";
   $("provNote").hidden = Boolean(S.mh);
@@ -1365,14 +1413,20 @@ const NS="http://www.w3.org/2000/svg";
 function sv(tag, attrs, ...kids){ const e=document.createElementNS(NS,tag);
   if(attrs) for(const [k,val] of Object.entries(attrs)){ if(val==null||val===false) continue; if(k==="text") e.textContent=val; else if(k.startsWith("on")) e.addEventListener(k.slice(2),val); else e.setAttribute(k,val); }
   for(const kid of kids.flat()){ if(kid) e.append(kid); } return e; }
-const M = { data:null, failed:false, built:false, z:1, tx:0, ty:0, w:0, h:0, f:"all", pts:[], none:[], sel:null, drop:null, focus:null, fitted:false, raf:0, dragged:false };
+const M = { data:null, failed:false, built:false, z:1, tx:0, ty:0, w:0, h:0, f:"all", pts:[], none:[], sel:null, drop:null, focus:null, fitted:false, manualFrame:false, raf:0, dragged:false };
 const SEV = { down:0, issues:1, unknown:2, up:3, nm:4 }, PCOL = { down:"var(--down)", issues:"var(--warn)", unknown:"var(--unk)", up:"var(--up)", nm:"var(--nm)" };
 const ZMAX = 900, clampZ = z => Math.max(zMin(), Math.min(ZMAX, z));
-function sizeMap(){ const r=$("mapWrap").getBoundingClientRect(); if(r.width>50){ M.w=r.width; M.h=r.height; } }
+function sizeMap(){
+  const r=$("mapWrap").getBoundingClientRect();
+  if(r.width<=50) return;
+  const resized=Math.abs(M.w-r.width)>1 || Math.abs(M.h-r.height)>1;
+  M.w=r.width; M.h=r.height;
+  if(resized && W.wide && W.side && !TV.on && M.fitted && !M.manualFrame) fitPts(M.pts,36,60);
+}
 function centerOn(x,y,z){ M.z=clampZ(z); M.tx=M.w/2-x*M.z; M.ty=M.h/2-y*M.z; paint(); }
 function fitPts(pts,pad,zcap){ if(!pts.length||!M.w) return; let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(const q of pts){ x0=Math.min(x0,q.x); y0=Math.min(y0,q.y); x1=Math.max(x1,q.x); y1=Math.max(y1,q.y); }
   pad=pad||40; let z=Math.min((M.w-2*pad)/Math.max(x1-x0,.01),(M.h-2*pad)/Math.max(y1-y0,.01),zcap||60); if(z<zMin()*1.25) z=zMin(); centerOn((x0+x1)/2,(y0+y1)/2,z); }
-function zoomAt(px,py,f){ const nz=clampZ(M.z*f), k=nz/M.z; M.tx=px-(px-M.tx)*k; M.ty=py-(py-M.ty)*k; M.z=nz; paint(); }
+function zoomAt(px,py,f){ M.manualFrame=true; const nz=clampZ(M.z*f), k=nz/M.z; M.tx=px-(px-M.tx)*k; M.ty=py-(py-M.ty)*k; M.z=nz; paint(); }
 /* The drawing has edges, so it is held inside its box: it can never be dragged away to leave the box empty.
    Pins beyond the drawn map still count as part of it, so every unit can be reached.
    When all of it already fits top to bottom there is nothing to move that way, so an up-or-down swipe scrolls the page. */
@@ -1447,26 +1501,25 @@ function drawSel(){
   const vs=M.sel.ids.map(id=>S.vmap&&S.vmap[id]).filter(Boolean); if(!vs.length){ M.sel=null; el.hidden=true; return; }
   vs.sort((a,b)=>(SEV[a.status]??2)-(SEV[b.status]??2)||a.name.localeCompare(b.name,undefined,{numeric:true}));
   el.replaceChildren(h("div",{class:"selhead"},h("span",{text:M.sel.title}),
-    h("span",{class:"links"}, M.sel.zoom ? h("button",{class:"lk",type:"button",onclick:()=>{ const pts=M.pts.filter(q=>M.sel.ids.includes(q.v.id)); M.sel=null; drawSel(); fitPts(pts,70,ZMAX); }},"Zoom in") : null,
+    h("span",{class:"links"}, M.sel.zoom ? h("button",{class:"lk",type:"button",onclick:()=>{ const pts=M.pts.filter(q=>M.sel.ids.includes(q.v.id)); M.sel=null; drawSel(); M.manualFrame=true; fitPts(pts,70,ZMAX); }},"Zoom in") : null,
       h("button",{class:"lk",type:"button",onclick:()=>{ M.sel=null; drawSel(); }},"Close"))),
     h("div",{class:"list"},vs.map(rowEl)));
   el.hidden=false; el.scrollTop=0;
 }
 function drawMsg(){ $("mapMsg").hidden=true; }
 function showOnMap(v){ const pin=pinOf(v); if(!pin) return; closeUnit(); M.focus=v.id; M.f="all"; M.sel=null; M.drop=null; setView("map");
-  const [x,y]=toXY(pin.lat,pin.lng); M.fitted=true; centerOn(x,y,Math.max(M.z,40)); }
+  const [x,y]=toXY(pin.lat,pin.lng); M.fitted=true; M.manualFrame=true; centerOn(x,y,Math.max(M.z,40)); }
 const GO = [["All units",null],["Houston",29.80,-95.42,7.5],["Austin",30.22,-97.72,9],["San Antonio",29.45,-98.5,11],["Dallas–Fort Worth",32.7,-97.2,8]];
 function drawMap(vs){
   if(!(S.view==="map" || W.side || TV.on) || !S.meta) return;
-  fitMap();
   vs = vs || allViews();
   const field = vs.filter(v=>v.place==="field" && v.status!=="notin" && v.status!=="excl"), pts=[], none=[];
   for(const v of field){ const p=pinOf(v); if(p){ const [x,y]=toXY(p.lat,p.lng); pts.push({v,p,x,y}); } else none.push(v); }
   M.pts=pts; M.none=none;
   const cnt={all:pts.length}; for(const q of pts) cnt[q.v.status]=(cnt[q.v.status]||0)+1;
   $("mapChips").replaceChildren(...[["all","All"],["down","Down"],["issues","Camera issues"],["unknown","Unknown"],["up","Up"]].map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(M.f===k),onclick:()=>{ M.f=k; M.sel=null; drawMap(); }}, k==="all" ? null : h("i",{class:"dot s-"+k,"aria-hidden":"true"}), l+" "+(cnt[k]||0))));
-  $("mapGo").replaceChildren(...GO.map(([l,la,lo,z])=>h("button",{class:"chip",type:"button",onclick:()=>{ M.sel=null; drawSel(); if(la==null) fitPts(M.pts.filter(q=>M.f==="all"||q.v.status===M.f),36,60); else { const [x,y]=toXY(la,lo); centerOn(x,y,z*(M.w/390)); } }},l)));
-  sizeMap(); buildBase();
+  $("mapGo").replaceChildren(...GO.map(([l,la,lo,z])=>h("button",{class:"chip",type:"button",onclick:()=>{ M.sel=null; drawSel(); M.manualFrame=la!=null; if(la==null) fitPts(M.pts.filter(q=>M.f==="all"||q.v.status===M.f),36,60); else { const [x,y]=toXY(la,lo); centerOn(x,y,z*(M.w/390)); } }},l)));
+  fitMap(); sizeMap(); buildBase();
   if(!M.fitted && pts.length && M.w){ fitPts(pts,36,60); M.fitted=true; }
   const hand=pts.filter(q=>q.p.kind==="hand").length;
   // The board's tiles count every field unit; the map can only draw the ones
@@ -1481,7 +1534,7 @@ function drawMap(vs){
   svg.addEventListener("pointerdown",ev=>{ if(ev.isPrimary) ptrs.clear(); ptrs.set(ev.pointerId,{x:ev.clientX,y:ev.clientY,sx:ev.clientX,sy:ev.clientY}); if(ptrs.size===1) M.dragged=false; if(ptrs.size===2){ const [a,b]=[...ptrs.values()]; pinch=Math.hypot(a.x-b.x,a.y-b.y); M.dragged=true; } });
   svg.addEventListener("pointermove",ev=>{ const p=ptrs.get(ev.pointerId); if(!p) return;
     if(ptrs.size===1){ if(!M.dragged){ if(Math.hypot(ev.clientX-p.sx,ev.clientY-p.sy)<7) return; M.dragged=true; try{ svg.setPointerCapture(ev.pointerId); }catch(_){} }
-      M.tx+=ev.clientX-p.x; M.ty+=ev.clientY-p.y; p.x=ev.clientX; p.y=ev.clientY; paint(); }
+      M.manualFrame=true; M.tx+=ev.clientX-p.x; M.ty+=ev.clientY-p.y; p.x=ev.clientX; p.y=ev.clientY; paint(); }
     else if(ptrs.size===2){ p.x=ev.clientX; p.y=ev.clientY; const [a,b]=[...ptrs.values()], d=Math.hypot(a.x-b.x,a.y-b.y), r=svg.getBoundingClientRect(); if(pinch>0 && d>0) zoomAt((a.x+b.x)/2-r.left,(a.y+b.y)/2-r.top,d/pinch); pinch=d; } });
   const up=ev=>{ ptrs.delete(ev.pointerId); if(ptrs.size<2) pinch=0; if(ptrs.size===1){ const p=[...ptrs.values()][0]; p.sx=p.x; p.sy=p.y; } };
   svg.addEventListener("pointerup",up); svg.addEventListener("pointercancel",up); svg.addEventListener("pointerleave",up);
@@ -2031,7 +2084,7 @@ function mgTools(){
 }
 
 /* ---------- wide screens ----------
-   On a desk the board is one screen: a slim bar, the counts in one row, then the list and the live map side by
+   On a desk the board is one screen: a slim bar, grouped counts, then the list and the live map side by
    side, each filling the window. The board's own width decides, so it is right at any size inside the app's frame. */
 const W = { wide:false, side:false };
 /* The one map lives on the Map tab, and on a wide Board tab it sits beside the list. */
@@ -2045,7 +2098,7 @@ function placeMap(){
   $("boardSide").hidden = !side;
   /* On the board the count tiles choose what the map shows. On its own tab the map shows everything again. */
   const withList = side || onBoard;
-  if(W.side!==withList){ W.side=withList; M.fitted=false; M.sel=null; M.w=0; if(!withList) M.f="all"; }
+  if(W.side!==withList){ W.side=withList; M.fitted=false; M.manualFrame=false; M.sel=null; M.w=0; if(!withList) M.f="all"; }
   sideFilter();
 }
 function sideFilter(){ if(!W.side) return; const f=["down","issues","unknown","up"].includes(S.filter) ? S.filter : "all"; if(M.f!==f){ M.f=f; M.sel=null; } }
@@ -2063,11 +2116,13 @@ function fitMap(){
   const above = W.side ? $("mapGo").getBoundingClientRect().height + 8 : 0;
   const tall = pane.clientHeight - above - (W.side ? 0 : 14);
   const across = $("cosb").getBoundingClientRect().width, room = across - 56 - 18 - (W.side ? 480 : 380);
-  const size = Math.floor(Math.max(240, Math.min(tall, room / 0.9841)));
+  const horizontal = W.side ? pane.clientWidth : room;
+  const size = Math.floor(Math.max(180, Math.min(tall, horizontal / 0.9841)));
   if(W.mh!==size){ W.mh=size; $("cosb").style.setProperty("--mh", size+"px"); }
 }
 function measureWide(){
-  const across = $("cosb").getBoundingClientRect().width, on = across >= 880;
+  const across = $("cosb").getBoundingClientRect().width, on = across >= 840;
+  $("cosb").classList.toggle("mid", across >= 680 && !on);
   $("cosb").classList.toggle("roomy", across >= 1200);
   if(W.wide!==on){ W.wide=on; $("cosb").classList.toggle("wide",on); placeTabs(); placeMap(); if(S.meta) render(); }
 }
