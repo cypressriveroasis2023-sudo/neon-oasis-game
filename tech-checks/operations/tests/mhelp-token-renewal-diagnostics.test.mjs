@@ -49,11 +49,12 @@ test('POST transport exceptions and deadline discard caught messages, causes, st
  const original=setTimeout;t.mock.method(globalThis,'setTimeout',(fn,delay,...args)=>original(fn,delay===45000?1:delay,...args));
  const expired=fixture(({signal})=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error(secret)),{once:true})));
  await assert.rejects(expired.manager.renewAccess(),e=>safe(e,{stage:'token_request',reason:'deadline',httpStatus:null,oauthError:null}));
- assert.deepEqual(expired.actions,['read','claim','release']);
+ assert.deepEqual(f.actions,['read','claim']);assert.deepEqual(expired.actions,['read','claim']);
 });
 test('bounded error parsing distinguishes missing, oversized and invalid responses without reflecting bodies',async()=>{
  for(const [respond,reason,status] of [
   [()=>new Response(null,{status:503}),'response_missing',503],
+  [()=>new Response(null,{status:408}),'response_missing',408],
   [()=>new Response(secret,{status:400}),'response_invalid',400],
   [()=>json([secret],400),'response_invalid',400],
   [()=>json(null,200),'response_invalid',200],
@@ -63,7 +64,7 @@ test('bounded error parsing distinguishes missing, oversized and invalid respons
   [()=>new Response(new ReadableStream({start(c){c.error(Error(secret));}}),{status:200}),'response_invalid',200],
  ]){
   const f=fixture(respond);await assert.rejects(f.manager.renewAccess(),e=>safe(e,responseDiagnostic(reason,status)));
-  assert.equal(f.requests(),1);assert.deepEqual(f.actions,['read','claim','release']);
+  assert.equal(f.requests(),1);assert.deepEqual(f.actions,status>=400&&status<500&&status!==408?['read','claim','release']:['read','claim']);
  }
 });
 test('renewal POST diagnostics pass through existing reader category into only the allowlisted log object',async()=>{
@@ -119,7 +120,20 @@ test('abort-ignoring POST is bounded and its late response is cancelled without 
  let finish,cancelled=0;
  const f=fixture(()=>new Promise(resolve=>{finish=resolve;}));
  await assert.rejects(f.manager.renewAccess(),e=>safe(e,{stage:'token_request',reason:'deadline',httpStatus:null,oauthError:null}));
- assert.equal(f.requests(),1);assert.deepEqual(f.actions,['read','claim','release']);
+ assert.equal(f.requests(),1);assert.deepEqual(f.actions,['read','claim']);
  finish(new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(JSON.stringify({access_token:secret,refresh_token:secret,token_type:'Bearer',expires_in:3600})));},cancel(){cancelled++;return new Promise(()=>{});}}),{status:200}));
- await new Promise(resolve=>setImmediate(resolve));assert.equal(cancelled,1);assert.deepEqual(f.actions,['read','claim','release']);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(cancelled,1);assert.deepEqual(f.actions,['read','claim']);
+});
+
+test('an independent worker cannot replay a refresh after a lost provider response',async()=>{
+ let held=false,requests=0;
+ const options={getConfig:()=>({clientId:secret,clientSecret:secret}),session:async body=>{
+  if(body.p_action==='read')return {configured:true,access_token:secret,portal_id:portal,revision:1};
+  if(body.p_action==='claim'){if(held)throw Error('Lease already held');held=true;return {configured:true,refresh_token:secret,portal_id:portal,lease_id:lease,revision:1};}
+  if(body.p_action==='release'){held=false;return {released:true};}
+  throw Error('Unexpected action');
+ },fetch:async()=>{requests++;throw Error('The provider response was lost');}};
+ await assert.rejects(createMhelpTokenManager(options).renewAccess(),e=>e.diagnostic.reason==='transport_failed');
+ await assert.rejects(createMhelpTokenManager(options).renewAccess());
+ assert.equal(requests,1);assert.equal(held,true);
 });
