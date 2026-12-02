@@ -190,13 +190,18 @@ test('a stale address check says how old it is, and an Unknown Sniper stays on t
   assert.equal(avigilonStaleLine(row.ac * 1000, now), 'Last address check is 40 min old.');
   assert.equal(avigilonStaleLine(now - 3 * 24 * 60 * 60 * 1000, now), 'Last address check is 72 h old.');
   assert.equal(avigilonCheckAge(now - 47.6 * 60 * 60 * 1000, now), '48 h');
-  assert.equal(avigilonCheckAge(now - 20.4 * 60 * 1000, now), '20 min');
+  assert.equal(avigilonCheckAge(now - 20 * 60 * 1000, now), '20 min');
+  assert.equal(avigilonCheckAge(now - 20.4 * 60 * 1000, now), '21 min');
   assert.equal(avigilonCheckAge(now - 20.5 * 60 * 1000, now), '21 min');
   assert.equal(avigilonCheckAge(now - 59 * 60 * 1000, now), '59 min');
-  assert.equal(avigilonCheckAge(now - 59.1 * 60 * 1000, now), '59 min');
+  assert.equal(avigilonCheckAge(now - 59.1 * 60 * 1000, now), '1 h');
   assert.equal(avigilonCheckAge(now - 59.5 * 60 * 1000, now), '1 h');
   assert.equal(avigilonCheckAge(now - 61 * 60 * 1000, now), '1 h');
   assert.equal(avigilonCheckAge(now - 90 * 60 * 1000, now), '2 h');
+  assert.equal(avigilonCheckAge(now - 167.4 * 60 * 60 * 1000, now), '167 h');
+  assert.equal(avigilonCheckAge(now - 167.5 * 60 * 60 * 1000, now), '7 days');
+  assert.equal(avigilonCheckAge(now - 167.6 * 60 * 60 * 1000, now), '7 days');
+  assert.equal(avigilonCheckAge(now - 168 * 60 * 60 * 1000, now), '7 days');
   const board = readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
   const camera = readFileSync(new URL('../src/FleetCameraStatus.tsx', import.meta.url), 'utf8');
   assert.match(board, /avigilonStaleLine/);
@@ -346,6 +351,35 @@ test('raw server units, with no lastAnsweredAt, pick up the health summary befor
   assert.equal(byUnit.get('CAMV 013'), 'answered 5 min ago · no router on record');
   const checkOnly = prepareAvigilonFeed([{...missed, observedAt: stamp(5)}], [], routers, now);
   assert.match(avigilonNotVerified(checkOnly, name => avigilonRouterPlace(name, routers, now), now).failed[0].line, /never answered on record/);
+});
+
+test('a health summary that has not loaded is not called never answered, and the confirmed flag is kept', () => {
+  const stamp = minutes => new Date(now - minutes * 60 * 1000).toISOString();
+  const missed = {unit: 'SNIPER 168', placement: 'FIELD', state: 'RED', source: 'ip_check', site: 'Yard', address: '', down: [{name: 'Avigilon check', status: 'offline'}], onlineInShop: false, cameras: 1, online: 0, offline: 1, unknown: 0, publicIp: '203.0.113.168', observedAt: stamp(5)};
+  const partial = {...missed, unit: 'SNIPER 227', state: 'YELLOW'};
+  const answered = {...missed, unit: 'CAMV 013', state: 'GREEN', online: 1, offline: 0, down: []};
+  const routers = [router('SNIPER 168', {probeStatus: 'offline'}), router('SNIPER 227', {probeStatus: 'offline'})];
+  const place = name => avigilonRouterPlace(name, routers, now);
+  const pending = prepareAvigilonFeed([missed, partial, answered], null, routers, now);
+  const pendingLine = avigilonNotVerified(pending, place, now).failed.find(item => item.unit === 'SNIPER 168').line;
+  assert.match(pendingLine, /last answer not loaded/);
+  assert.doesNotMatch(pendingLine, /never answered on record/);
+  assert.equal(pending.find(item => item.unit === 'SNIPER 168').directCheck.confirmed, true);
+  assert.equal(pending.find(item => item.unit === 'SNIPER 227').directCheck.confirmed, false);
+  assert.equal(pending.find(item => item.unit === 'CAMV 013').directCheck.confirmed, false);
+  const answeredLine = avigilonNotVerified(pending, name => avigilonRouterPlace(name, [], now), now).noRouter.find(item => item.unit === 'CAMV 013').line;
+  assert.match(answeredLine, /answered 5 min ago/);
+  assert.doesNotMatch(answeredLine, /last answer not loaded/);
+  const loaded = prepareAvigilonFeed([missed], [], routers, now);
+  const loadedLine = avigilonNotVerified(loaded, place, now).failed[0].line;
+  assert.match(loadedLine, /never answered on record/);
+  assert.doesNotMatch(loadedLine, /last answer not loaded/);
+  const kept = prepareAvigilonFeed([
+    {...missed, directCheck: {status: 'offline', at: stamp(5), confirmed: false}},
+    {...missed, unit: 'SNIPER 302', directCheck: {status: 'offline', at: stamp(5), confirmed: true}},
+  ], [], routers, now);
+  assert.equal(kept.find(item => item.unit === 'SNIPER 168').directCheck.confirmed, false);
+  assert.equal(kept.find(item => item.unit === 'SNIPER 302').directCheck.confirmed, true);
 });
 
 test('a raw server feed puts every Not verified Sniper on the list, and none of them as Offline', () => {
