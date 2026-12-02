@@ -4,16 +4,18 @@ import {parseAddress} from '../../supabase/functions/camera-field-geocode/census
 import {safeVrmPower, type SafeVrmPower} from '../../supabase/functions/cos-operations-pages/vrmSafePower';
 import {simCancelTodo} from './simCancelChecklist';
 import {cameraProvesRouterUp} from './sharedFleetCounts';
+import {avigilonNotVerified, NO_ROUTER_LABEL} from './cameraStatusFilters';
+import type {UnitCameraStatus} from '../shared/starUnitStatus';
 
-export type TodoGroup = 'offline' | 'cleanup';
+export type TodoGroup = 'offline' | 'unverified' | 'cleanup';
 
 export type TechnicianTodo = {
   id: string;
-  kind: 'camera_offline' | 'router_offline' | 'battery_alarm' | 'power_silent' | 'mhelp_address' | 'sim_cancel';
+  kind: 'camera_offline' | 'router_offline' | 'battery_alarm' | 'power_silent' | 'mhelp_address' | 'sim_cancel' | 'avigilon_unverified';
   unit: string;
   detail: string;
   group?: TodoGroup;
-  severity?: 'offline' | 'alarm' | 'cleanup';
+  severity?: 'offline' | 'alarm' | 'cleanup' | 'unverified';
   action?: string;
 };
 
@@ -49,7 +51,21 @@ export type TodoRouter = {
 const shop = (placement?: string) => placement === 'SHOP' || placement === 'shop';
 const fieldUnit = (placement?: string) => placement === 'FIELD';
 
-/** Jobs a technician can act on. Unknown, shop, and unset thresholds are not jobs. */
+/** Unknown Avigilon units are attention items. They are not offline jobs, so they never join the outage count. */
+export function avigilonUnverifiedTodos(units: readonly UnitCameraStatus[], hasRouter: (unit: string) => boolean, now: number): TechnicianTodo[] {
+  const split = avigilonNotVerified(units, hasRouter, now);
+  return [...split.withRouter, ...split.noRouter].map(item => ({
+    id: 'avigilon-unverified:'+item.unit,
+    kind: 'avigilon_unverified' as const,
+    unit: item.unit,
+    group: 'unverified' as const,
+    severity: 'unverified' as const,
+    action: 'Open unit',
+    detail: split.noRouter.some(row => row.unit === item.unit) ? item.line+' · '+NO_ROUTER_LABEL : item.line,
+  }));
+}
+
+/** Jobs a technician can act on. Unknown Star4Live and Recon readings, shop, and unset thresholds are not jobs. */
 export function technicianTodos(input: {
   cameras?: TodoCamera[];
   routers?: TodoRouter[];

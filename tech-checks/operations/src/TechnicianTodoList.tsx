@@ -1,9 +1,9 @@
 import type {TechnicianTodo, TodoGroup} from './technicianTodos';
 
-const GROUP_LABEL: Record<TodoGroup, string> = { offline: 'Offline', cleanup: 'Data cleanup' };
+const GROUP_LABEL: Record<TodoGroup, string> = { offline: 'Offline', unverified: 'Unknown / Not verified', cleanup: 'Data cleanup' };
 
 const groupOf = (todo: TechnicianTodo): TodoGroup => todo.group ?? (todo.kind === 'mhelp_address' || todo.kind === 'sim_cancel' ? 'cleanup' : 'offline');
-const severityOf = (todo: TechnicianTodo) => todo.severity ?? (groupOf(todo) === 'offline' ? 'offline' : 'cleanup');
+const severityOf = (todo: TechnicianTodo) => todo.severity ?? (groupOf(todo) === 'offline' ? 'offline' : groupOf(todo) === 'unverified' ? 'unverified' : 'cleanup');
 
 function card(todo: TechnicianTodo, onOpen?: (todo: TechnicianTodo) => void) {
   const title = todo.kind === 'sim_cancel' ? todo.detail : todo.unit;
@@ -20,7 +20,7 @@ function card(todo: TechnicianTodo, onOpen?: (todo: TechnicianTodo) => void) {
 
 /** Offline problems sit above address and other data cleanup. Shop never appears. */
 export default function TechnicianTodoList({todos, onOpen}:{todos: TechnicianTodo[]; onOpen?: (todo: TechnicianTodo) => void}) {
-  const groups: TodoGroup[] = ['offline', 'cleanup'];
+  const groups: TodoGroup[] = ['offline', 'unverified', 'cleanup'];
   return <section className='cos-tech-todos' aria-label='Technician to-do'>
     <h2>To do</h2>
     {todos.length ? groups.map(group => {
@@ -30,6 +30,6 @@ export default function TechnicianTodoList({todos, onOpen}:{todos: TechnicianTod
         <h3>{GROUP_LABEL[group]}</h3>
         <ul className='cos-todo-cards'>{items.map(todo => card(todo, onOpen))}</ul>
       </div>;
-    }) : <p>No evidence-backed jobs. Unknown readings stay off this list.</p>}
+    }) : <p>No evidence-backed jobs. A Star4Live or Recon reading that is not verified stays off this list.</p>}
   </section>;
 }

@@ -49,14 +49,50 @@ export function familyBoardCounts(units:UnitCameraStatus[]):Record<UnitFamily,nu
 
 export const GROUPS:{id:Group;label:string;note:string}[]=[
  {id:'field',label:'In the field',note:'Units with a camera reporting from a customer site.'},
- {id:'attention',label:'Needs attention',note:'Field units that are down or not verified. An Unknown Avigilon address check is not an outage, so it stays on the field list.'},
+ {id:'attention',label:'Needs attention',note:'Field units that are down, plus Avigilon units that are not verified. Not verified is its own group. It is not Down or Offline.'},
  {id:'shop-online',label:'Online in the shop',note:'Online, still in root. It stays in the shop until somebody moves it to a site.'},
  {id:'shop',label:'In the shop',note:'Everything in root, online or not. Shop units never count as a field outage.'},
 ];
 
-/** Unknown Avigilon address checks stay off the attention list and its map. They are not outages. */
+/** Field units that are not up. Unknown Avigilon units are included. They are not outages. */
 export function fieldNeedsAttention(unit:UnitCameraStatus):boolean{
- return unit.placement==='FIELD'&&unit.state!=='GREEN'&&!(sourceOf(unit)==='ip_check'&&unit.state==='UNKNOWN');
+ return unit.placement==='FIELD'&&unit.state!=='GREEN';
+}
+
+export const NOT_VERIFIED_LABEL='Unknown / Not verified';
+export const NO_ROUTER_LABEL='No router on record';
+
+/** How long since the last answer, as "no answer for 3 h" or "no answer for 3 days". */
+export function noAnswerFor(atMs:number, now:number):string{
+ if(!Number.isFinite(atMs))return 'no answer on record';
+ const hours=Math.max(0, now-atMs)/3_600_000;
+ if(hours<48)return 'no answer for '+Math.max(1, Math.round(hours))+' h';
+ const days=Math.max(1, Math.round(hours/24));
+ return 'no answer for '+days+(days===1?' day':' days');
+}
+
+export type AvigilonSilence={unit:string;silenceMs:number;line:string};
+
+function silenceOf(unit:UnitCameraStatus, now:number):{silenceMs:number;line:string}{
+ const onlineAt=unit.directCheck?.status==='online'?Date.parse(unit.directCheck.at):NaN;
+ const fallback=Date.parse(unit.directCheck?.at||unit.observedAt||'');
+ const at=Number.isFinite(onlineAt)?onlineAt:fallback;
+ if(!Number.isFinite(at))return {silenceMs:Number.POSITIVE_INFINITY, line:'no answer on record'};
+ return {silenceMs:Math.max(0, now-at), line:noAnswerFor(at, now)};
+}
+
+/**
+ * Unknown field Avigilon units for the Not verified group. Longest silent first.
+ * A unit with no router row is listed apart from one whose router is merely offline or stale.
+ * Star4Live and Recon units are not in this split.
+ */
+export function avigilonNotVerified(units:readonly UnitCameraStatus[], hasRouter:(unit:string)=>boolean, now:number):{withRouter:AvigilonSilence[];noRouter:AvigilonSilence[]}{
+ const ranked=units.filter(unit=>unit.placement==='FIELD'&&sourceOf(unit)==='ip_check'&&unit.state==='UNKNOWN').map(unit=>{
+  const silence=silenceOf(unit, now);
+  return {unit:unit.unit, ...silence, noRouter:!hasRouter(unit.unit)};
+ });
+ ranked.sort((left, right)=>right.silenceMs-left.silenceMs||left.unit.localeCompare(right.unit, undefined, {numeric:true}));
+ return {withRouter:ranked.filter(item=>!item.noRouter).map(({unit, silenceMs, line})=>({unit, silenceMs, line})), noRouter:ranked.filter(item=>item.noRouter).map(({unit, silenceMs, line})=>({unit, silenceMs, line}))};
 }
 
 export function groupedUnits(units:UnitCameraStatus[],group:Group,query:string,state:StateFilter='all',family:FamilyFilter='all'):UnitCameraStatus[]{

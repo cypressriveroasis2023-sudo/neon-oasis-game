@@ -36,7 +36,10 @@ export function unitPins(units:readonly UnitCameraStatus[],saved?:readonly Saved
  const bySaved=savedAddressByUnit(saved);
  const pins:UnitPin[]=field.flatMap((unit):UnitPin[]=>{
   const at=unit.location;
-  const common={unit:unit.unit,state:unit.state,colour:PIN_COLOUR[unit.state],label:PIN_LABEL[unit.state],site:unit.site,online:unit.online,cameras:unit.cameras};
+  // An Unknown Avigilon unit is not an outage. Its pin stays the neutral grey, never red.
+  const neutral=unit.source==='ip_check'&&unit.state!=='GREEN';
+  const state:UnitCameraStatus['state']=neutral?'UNKNOWN':unit.state;
+  const common={unit:unit.unit,state,colour:PIN_COLOUR[state],label:neutral?'Not verified':PIN_LABEL[unit.state],site:unit.site,online:unit.online,cameras:unit.cameras};
   // An address a person typed wins over the one already on the unit list.
   if(at&&typeof at.latitude==='number'&&typeof at.longitude==='number'&&Number.isFinite(at.latitude)&&Number.isFinite(at.longitude))
    return [{...common,latitude:at.latitude,longitude:at.longitude,address:unit.address??null,source:'hand' as const}];

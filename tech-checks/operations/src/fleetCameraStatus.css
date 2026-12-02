@@ -53,6 +53,10 @@
 .cos-camera-status-row.cos-camera-state-yellow{border-left-color:#b54708}
 .cos-camera-status-row.cos-camera-state-red{border-left-color:#b42318}
 .cos-camera-status-row.cos-camera-state-unknown{border-left-color:#667085}
+.cos-camera-not-verified{border-left-color:#8a8f98;background:rgba(138,143,152,.08)}
+.cos-camera-not-verified-heading{border-left-color:#8a8f98;background:transparent;padding:8px 12px 0}
+.cos-camera-not-verified-heading h3{margin:0;font-size:.72rem;letter-spacing:.05em;text-transform:uppercase;color:#8a8f98}
+.cos-camera-not-verified-age{color:#8a8f98;font-weight:600;opacity:1}
 .cos-camera-status-unit{display:flex;flex-direction:column;gap:2px;min-width:0}
 .cos-camera-status-unit strong{display:flex;align-items:center;gap:7px;font-size:.95rem}
 .cos-camera-status-unit small,.cos-camera-status-detail small{font-size:.74rem;opacity:.78}

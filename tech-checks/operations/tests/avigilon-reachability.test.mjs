@@ -4,7 +4,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {avigilonRouterFor, avigilonStaleLine, cameraFeedCensus, fleetCountsFromCameraFeed, presentAvigilonUnit} from '../src/sharedFleetCounts.ts';
-import {groupedUnits} from '../src/cameraStatusFilters.ts';
+import {avigilonNotVerified, fieldNeedsAttention, groupedUnits, noAnswerFor} from '../src/cameraStatusFilters.ts';
+import {avigilonUnverifiedTodos, technicianTodos} from '../src/technicianTodos.ts';
+import {countUnits} from '../shared/starUnitStatus.ts';
+import {needsYouRows} from '../src/fleetNeedsYou.ts';
+import {unitPins, PIN_COLOUR} from '../src/unitStatusPins.ts';
 import {readFileSync} from 'node:fs';
 import {CAMERA_FRESH_MS} from '../src/cameraEvidence.ts';
 import {boardData, avigilonRouterOnline} from '../src/cosBoard/boardData.ts';
@@ -177,7 +181,7 @@ test('two routers checked at the same time keep the smaller id on the tile, the 
   assert.equal(presentAvigilonUnit(feed[0], keptRouters, now).state, 'GREEN');
 });
 
-test('a stale address check says how old it is, and an Unknown Sniper stays off the attention list', () => {
+test('a stale address check says how old it is, and an Unknown Sniper stays on the field list', () => {
   const row = shown([unit('SNIPER 318', check('offline', 40, {consecutive_failures: 2, confirmed_outage: true}))], [router('SNIPER 318')]);
   assert.equal(row.af, 'stale');
   assert.equal(row.vd, 'unknown');
@@ -188,9 +192,53 @@ test('a stale address check says how old it is, and an Unknown Sniper stays off 
   assert.match(board, /avigilonStaleLine/);
   assert.match(camera, /avigilonStaleLine/);
   const sniper = {unit: 'SNIPER 318', placement: 'FIELD', state: 'UNKNOWN', source: 'ip_check', site: '', address: '', down: [], onlineInShop: false, cameras: 1, online: 0, offline: 0, unknown: 1};
-  const spotter = {unit: 'SPOTTER 003', placement: 'FIELD', state: 'RED', source: 'star4live', site: '', address: '', down: [], onlineInShop: false, cameras: 1, online: 0, offline: 1, unknown: 0};
-  assert.deepEqual(groupedUnits([sniper, spotter], 'attention', '').map(item => item.unit), ['SPOTTER 003']);
   assert.deepEqual(groupedUnits([sniper], 'field', '').map(item => item.unit), ['SNIPER 318']);
+});
+
+test('Unknown Avigilon units are their own Not verified group, longest silent first, and they do not raise the Down count', () => {
+  const hours = minutes => new Date(now - minutes * 60 * 1000).toISOString();
+  const silent = (name, minutesAgo, extra = {}) => ({
+    unit: name, placement: 'FIELD', state: 'UNKNOWN', source: 'ip_check', site: 'Yard', address: '',
+    down: [], onlineInShop: false, cameras: 1, online: 0, offline: 0, unknown: 1,
+    observedAt: hours(minutesAgo), directCheck: {status: 'online', at: hours(minutesAgo), confirmed: false},
+    ...extra,
+  });
+  const quiet = silent('SNIPER 010', 3 * 24 * 60);
+  const recent = silent('SNIPER 002', 5 * 60);
+  const noRouter = silent('SNIPER 007', 8 * 60);
+  const down = {unit: 'SPOTTER 003', placement: 'FIELD', state: 'RED', source: 'star4live', site: 'Yard', address: '', down: [], onlineInShop: false, cameras: 1, online: 0, offline: 1, unknown: 0, observedAt: hours(10)};
+  const recon = {unit: 'RII010', placement: 'FIELD', state: 'UNKNOWN', source: 'reconeyez', site: 'Yard', address: '', down: [], onlineInShop: false, cameras: 1, online: 0, offline: 0, unknown: 1, observedAt: hours(30)};
+  const units = [recent, noRouter, down, quiet, recon];
+  const routers = [router('SNIPER 010', {probeStatus: 'offline'}), router('SNIPER 002', {probeStatus: 'offline'})];
+  const hasRouter = name => routers.some(row => row.unitKey === name);
+  assert.equal(fieldNeedsAttention(quiet), true);
+  assert.deepEqual(groupedUnits(units, 'attention', '').map(item => item.unit), ['SNIPER 002', 'SNIPER 007', 'SPOTTER 003', 'SNIPER 010', 'RII010']);
+  const split = avigilonNotVerified(units, hasRouter, now);
+  assert.deepEqual(split.withRouter.map(item => item.unit), ['SNIPER 010', 'SNIPER 002']);
+  assert.equal(split.withRouter[0].line, 'no answer for 3 days');
+  assert.equal(split.withRouter[1].line, 'no answer for 5 h');
+  assert.deepEqual(split.noRouter.map(item => item.unit), ['SNIPER 007']);
+  assert.equal(split.noRouter[0].line, 'no answer for 8 h');
+  assert.equal(noAnswerFor(now - 3 * 24 * 60 * 60 * 1000, now), 'no answer for 3 days');
+  assert.deepEqual(avigilonNotVerified([recon, down], hasRouter, now), {withRouter: [], noRouter: []});
+  const before = countUnits([down, recon]);
+  const after = countUnits(units);
+  assert.equal(after.field.red, before.field.red);
+  assert.equal(after.field.camerasDown, before.field.camerasDown);
+  assert.equal(needsYouRows(units).total, needsYouRows([down]).total);
+  const outages = technicianTodos({cameras: units.map(item => ({unit: item.unit, placement: item.placement, state: item.state, offline: item.offline, online: item.online, unknown: item.unknown}))});
+  assert.equal(outages.filter(item => item.group === 'offline' || item.severity === 'offline').length, 1);
+  const attention = avigilonUnverifiedTodos(units, hasRouter, now);
+  assert.deepEqual(attention.map(item => item.unit), ['SNIPER 010', 'SNIPER 002', 'SNIPER 007']);
+  assert.ok(attention.every(item => item.group === 'unverified' && item.severity === 'unverified' && item.kind === 'avigilon_unverified'));
+  assert.match(attention.find(item => item.unit === 'SNIPER 007').detail, /No router on record/);
+  assert.doesNotMatch(attention.find(item => item.unit === 'SNIPER 010').detail, /Down|Offline/);
+  const pin = unitPins([{...quiet, location: {latitude: 29.7, longitude: -95.4, matchedAddress: null, source: 'hand'}}]) .pins[0];
+  assert.equal(pin.colour, PIN_COLOUR.UNKNOWN);
+  assert.equal(pin.label, 'Not verified');
+  assert.notEqual(pin.colour, PIN_COLOUR.RED);
+  const starPin = unitPins([{...down, location: {latitude: 29.8, longitude: -95.5, matchedAddress: null, source: 'hand'}}]).pins[0];
+  assert.equal(starPin.colour, PIN_COLOUR.RED);
 });
 
 test('a shop Sniper is unchanged, and a Star4Live unit stays Down when its cameras are offline', () => {

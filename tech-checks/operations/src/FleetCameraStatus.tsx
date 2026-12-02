@@ -27,7 +27,7 @@ import {fleetSourceFacts} from './fleetSourceFacts';
 import {cameraSourceNotice} from './sourceAttention';
 import {CosPowerChecks} from './CosPowerAlarmPanel';
 import {readPowerAlarmSettings} from './cosPowerAlarms';
-import {batteryAlarmPower, fleetProblems, victronInstallationsByUnit} from './technicianTodos';
+import {avigilonUnverifiedTodos, batteryAlarmPower, fleetProblems, victronInstallationsByUnit} from './technicianTodos';
 import TechnicianTodoList from './TechnicianTodoList';
 import CameraStatusBoardView from './CameraStatusBoardView';
 import {avigilonAddressFinding, avigilonRouterFor, avigilonRouterVerdict, avigilonStaleLine, cameraStatusCounts, presentAvigilonUnit, routerOfflineFact, IN_SHOP_LABEL, type FleetCountSnapshot} from './sharedFleetCounts';
@@ -37,7 +37,7 @@ import {presentedCameraHealth, type CameraHealthChip} from './cameraEvidence';
 
 type Report=UnitCameraStatusReport&{refreshedAt?:string;source?:string;handEditsRead?:boolean;otherSourcesRead?:boolean;canEdit?:boolean;
  recorded?:{unit:string;field:string;action:string;value:string|null;by:string;role:string;duplicate:boolean;pinned?:boolean;pinNote?:string|null}};
-import {type Group,type StateFilter,type FamilyFilter,type UnitFamily,GROUPS,FAMILY_LABEL,familyBoardCounts,familyFieldCounts,familyOf,fieldNeedsAttention,sourceOf,unitName,groupedUnits} from './cameraStatusFilters';
+import {type Group,type StateFilter,type FamilyFilter,type UnitFamily,GROUPS,FAMILY_LABEL,NO_ROUTER_LABEL,NOT_VERIFIED_LABEL,avigilonNotVerified,familyBoardCounts,familyFieldCounts,familyOf,fieldNeedsAttention,sourceOf,unitName,groupedUnits} from './cameraStatusFilters';
 export {groupedUnits};
 type Draft={unit:string;placement:'FIELD'|'SHOP';site:string;address:string;publicIp:string;name:string;reason:string};
 
@@ -202,8 +202,30 @@ export default function FleetCameraStatus({now=Date.now(),routers=null,savedAddr
   power:batteryAlarmPower(units,vrm,now,powerSettings,victronFeedFresh),
   victronFeedFresh,
  }),[units,routerTodos,addressReviews,vrm,now,powerSettings,victronFeedFresh]);
- const todos=useMemo(()=>fleetCounts?fleetCounts.problems:cameraStatusCounts(null,now,localProblems).problems,[fleetCounts,now,localProblems]);
+ const hasRouter=(name:string)=>Boolean(avigilonRouterFor(name, routerRows));
+ const unverifiedTodos=useMemo(()=>avigilonUnverifiedTodos(units, hasRouter, now),[units, routerRows, now]);
+ const todos=useMemo(()=>{
+  const jobs=fleetCounts?fleetCounts.problems:cameraStatusCounts(null,now,localProblems).problems;
+  return [...jobs, ...unverifiedTodos];
+ },[fleetCounts,now,localProblems,unverifiedTodos]);
  const shown=useMemo(()=>report?groupedUnits(units,group,query,stateFilter,family):[],[report,units,group,query,stateFilter,family]);
+ const attentionRows=useMemo(()=>{
+  if(group!=='attention')return shown.map(unit=>({unit, silence:'', noRouter:false, heading:''}));
+  const split=avigilonNotVerified(shown, hasRouter, now);
+  const marked=new Set([...split.withRouter, ...split.noRouter].map(item=>item.unit));
+  const byUnit=new Map(shown.map(unit=>[unit.unit, unit]));
+  const rows:{unit?:UnitCameraStatus;heading?:string;silence?:string;noRouter?:boolean}[]=[];
+  for(const unit of shown)if(!marked.has(unit.unit))rows.push({unit});
+  if(split.withRouter.length||split.noRouter.length){
+   rows.push({heading:NOT_VERIFIED_LABEL});
+   for(const item of split.withRouter)rows.push({unit:byUnit.get(item.unit), silence:item.line});
+  }
+  if(split.noRouter.length){
+   rows.push({heading:NO_ROUTER_LABEL});
+   for(const item of split.noRouter)rows.push({unit:byUnit.get(item.unit), silence:item.line, noRouter:true});
+  }
+  return rows;
+ },[shown, group, routerRows, now]);
  // Counted off the same units the list shows, so a brand tile and the rows
  // under it can never disagree.
  // Worst first, off the same units the list shows.
@@ -327,7 +349,7 @@ export default function FleetCameraStatus({now=Date.now(),routers=null,savedAddr
    {query&&<button type='button' aria-label='Clear search' onClick={()=>setQuery('')}>×</button>}
   </div>
   <ul className='cos-camera-status-list'>
-   {shown.map(unit=>{const decision=shopDecision(unit);const inShop=decision?.inShop===true;const chip=healthChip(inShop?'online':unitHealthStatus(unit), unit.observedAt, now);const staleHealth=chip.state==='unknown'&&(inShop||unitHealthStatus(unit)!=='unknown');const dot=staleHealth?'unknown':inShop?'online':DOT[unit.state];return (<li key={unit.unit} className={'cos-camera-status-row cos-camera-state-'+(staleHealth?'unknown':unit.state.toLowerCase())}>
+   {attentionRows.map(entry=>{if(entry.heading)return <li key={'heading-'+entry.heading} className='cos-camera-not-verified-heading'><h3>{entry.heading}</h3></li>;const unit=entry.unit!;const decision=shopDecision(unit);const inShop=decision?.inShop===true;const chip=healthChip(inShop?'online':unitHealthStatus(unit), unit.observedAt, now);const staleHealth=chip.state==='unknown'&&(inShop||unitHealthStatus(unit)!=='unknown');const dot=staleHealth?'unknown':inShop?'online':DOT[unit.state];const notVerified=Boolean(entry.silence);return (<li key={unit.unit} className={'cos-camera-status-row'+(notVerified?' cos-camera-not-verified':'')+' cos-camera-state-'+(notVerified||staleHealth?'unknown':unit.state.toLowerCase())}>
     <div className='cos-camera-status-main'>
      <div className='cos-camera-status-unit'>
       <strong><i className={'cos-board-status-dot cos-board-dot-'+dot} style={staleHealth?{background:chip.color}:undefined} aria-hidden='true'/>{unitName(unit)}</strong>
@@ -342,6 +364,7 @@ export default function FleetCameraStatus({now=Date.now(),routers=null,savedAddr
      </div>
      <div className='cos-camera-status-detail'>
       <span><b className={'cos-camera-status-source cos-camera-family-'+familyOf(unit)}>{FAMILY_LABEL[familyOf(unit)]}</b>{staleHealth?<b className='cos-camera-health-chip' style={{color:chip.color}}>Unknown</b>:inShop?SHOP_CAMERA_ONLINE_LABEL:sourceOf(unit)==='ip_check'?AVIGILON_STATE[unit.state]:STATE_LABEL[unit.state]+' · '+unit.online+' of '+unit.cameras+' up'}</span>
+      {notVerified&&<small className='cos-camera-not-verified-age'>{entry.silence}{entry.noRouter?' · '+NO_ROUTER_LABEL:''}</small>}
       {!inShop&&!staleHealth&&(sourceOf(unit)==='ip_check'?<small>{avigilonLine(rawByUnit.get(unit.unit)||unit, routerRows, now)}</small>
        :unit.down.length>0&&<small>{unit.down.some(camera=>camera.status==='offline')?'Down: ':'Not verified: '}{unit.down.map(camera=>{const prior=priorCameraReading(camera);return camera.name+(camera.status==='unknown'?' (not verified'+(prior?'; last reported '+prior.status+' '+cameraTime(prior.at,now):'')+')':'');}).join(', ')}</small>)}
       {victron.has(unit.unit)&&<><small className='cos-camera-status-victron'>Victron · {victronLine(victron.get(unit.unit)!)||'no saved power readings'} · <a href={vrmPortalUrl(victron.get(unit.unit)!.installationId)} target='_blank' rel='noopener noreferrer'>Open Victron ↗</a></small><CosPowerChecks measurements={victron.get(unit.unit)!.measurements} now={now} settings={powerSettings}/></>}

@@ -20,6 +20,7 @@
 .cos-todo-card{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0f172a}
 .cos-todo-severity{display:block;width:8px;height:100%;min-height:36px;border-radius:999px;background:#64748b}
 .cos-todo-offline .cos-todo-severity{background:#b42318}
+.cos-todo-unverified .cos-todo-severity{background:#8a8f98}
 .cos-todo-alarm .cos-todo-severity{background:#9f1239}
 .cos-todo-cleanup .cos-todo-severity{background:#92400e}
 .cos-todo-copy{display:grid;gap:2px;min-width:0}
