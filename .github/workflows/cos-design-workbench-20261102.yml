@@ -38,7 +38,7 @@ jobs:
       - name: Actual visible navigation and affected workflows
         run: |
           mapfile -t cases < <(node --input-type=module -e "import{readFileSync}from'node:fs';for(const x of JSON.parse(readFileSync('tests/fleet-view-navigation-preservation.json')))console.log('tests/'+x.path)")
-          npm run test:browser -- "${cases[@]}" tests/approved-fleet-test-navigation.browser.spec.mjs tests/approved-layout.browser.spec.mjs tests/approved-workspace-navigation.browser.spec.mjs --workers=2 --retries=0
+          npm run test:browser -- "${cases[@]}" tests/approved-fleet-test-navigation.browser.spec.mjs tests/approved-layout.browser.spec.mjs tests/approved-workspace-navigation.browser.spec.mjs tests/owner-equipment-shortcuts.browser.spec.mjs --workers=2 --retries=0
       - name: Retain verification evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
