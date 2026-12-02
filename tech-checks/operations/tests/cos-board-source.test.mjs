@@ -11,7 +11,7 @@ test('the board carries no fleet data and reads nothing itself', () => {
   // This repository is public. Unit names, customers, addresses and IPs reach the board from the signed-in feed only.
   const files = readdirSync(new URL('../src/cosBoard/', import.meta.url), {recursive: true}).map(name => String(name).replace(/\\/g, '/')).sort();
   assert.deepEqual(files, [
-    'boardApp.ts', 'boardCard.ts', 'boardData.ts', 'boardEdit.ts', 'boardFonts.ts', 'boardMap.json', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
+    'boardApp.ts', 'boardCard.ts', 'boardData.ts', 'boardEdit.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
   ]);
   const map = JSON.parse(read('../src/cosBoard/boardMap.json'));
@@ -40,7 +40,7 @@ test('the board is isolated from the rest of COS and sends nothing itself', () =
   // close the loop; the report itself is never changed), and asking COS to run the camera checks now when Refresh is
   // tapped (James, 27 Nov: "click refresh and it will refresh and update"; it sends no data, Tech Check checks the
   // person and will not start a second check on top of one). The count stays exact so a ninth has to be argued for here.
-  assert.equal(landing.split('api.post(').length - 1, 8);
+  assert.equal(landing.split('api.post(').length - 1, 7);
   assert.equal(landing.split("api.post('/api/unit-camera-status/check-now', {})").length - 1, 1);
   assert.match(app, /await hooks\.onRefresh\(text =>/);
   assert.equal(landing.split("api.post('/api/unit-camera-status/troubleshoot-close', {id, outcome, note})").length - 1, 1);
@@ -51,8 +51,8 @@ test('the board is isolated from the rest of COS and sends nothing itself', () =
   assert.match(app, /await hooks\.onVccMove\(it\.key\)/);
   assert.equal(landing.split("api.post('/api/unit-camera-status/link-a', {unitKey, productId})").length - 1, 1);
   assert.match(app, /await hooks\.onLinkA\(v\.k, pid\)/);
-  assert.equal(landing.split("api.post('/api/unit-camera-status/troubleshoot', report)").length - 1, 1);
-  assert.match(app, /await hooks\.onSendTrouble\(\{requestId: tr\.sent\.id/);
+  assert.equal(landing.split("api.post('/api/unit-camera-status/troubleshoot', report)").length - 1, 0);
+  assert.doesNotMatch(app, /onSendTrouble|troubleWalk\(/);
   assert.equal(landing.split("api.post('/api/product-connections/verify', {productIds: [productId]})").length - 1, 1);
   // The work log and the board's own tech check form would need that store, so they are off.
   assert.match(app, /function logBox\(\)\{ return null; \}/);
@@ -101,7 +101,7 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
 test('the TV board is the board itself drawn large, switched on and off, with no count of its own', () => {
   // One tally, drawn two ways: the TV takes the views and the counts the board has just worked out.
   // The board's tiles count what its family chips are showing; the TV has no chips and counts every unit.
-  assert.match(app, /for\(const v of \(TV\.on \? vs : vs\.filter\(inFamily\)\)\) c\[v\.status\]\+\+;\n  if\(TV\.on\)\{ drawTv\(vs, c\); return; \}/);
+  assert.match(app, /if\(TV\.on\)\{ for\(const v of vs\) c\[v\.status\]\+\+; drawTv\(vs, c\); return; \}/);
   assert.match(app, /const inFamily = \(v:any\) => S\.fam === "all" \|\| v\.fam === S\.fam;/);
   assert.match(app, /const tile=\(key,cls\)=>h\("div",\{class:"tile "\+cls\+\(c\[key\]\?"":" zero"\)\},h\("span",\{class:"num",text:c\[key\]\}\),h\("span",\{class:"lab",text:LABEL\[key\]\}\)\);/);
   // It lists what needs someone: down first, then camera issues. Never a unit in the shop, never an unknown one as down.
@@ -272,7 +272,7 @@ test('the board counts one way, and a hand fix comes first on the card and says 
   // The Tech check tab goes where this sign-in's checks are: an IT sign-in, known by its refused manager read, goes to its own.
   assert.ok(app.includes('$("tabTech").addEventListener("click",()=>hooks.onTechCheck(MG.on===true || MG.state!=="failed"))'));
   // The board says in one line why the three counts in COS differ.
-  assert.ok(app.includes('mHelp\u2019s own field total is higher because it counts stands and poles as well.'));
+  assert.ok(app.includes('In Field is the mHelp equipment total, including stands and poles.'));
   // What a person set by hand is settled: off the open punch list for as long as the hand fix stands.
   assert.match(app, /sec:"place", fixed:!!v\.hand\.place,/);
   assert.match(app, /sec:"name", fixed:!!v\.hand\.name,/);
@@ -299,15 +299,17 @@ test('checking one unit asks the app, never the network, and never fakes a readi
 
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
-  // Checking sits right before Troubleshoot, which tells the tech to use it; fixing the record comes later on the card.
-  // One "Check this unit now" (the tools bar); its answer sits right under it, before Troubleshoot (James, 28 Nov).
-  assert.match(app, /dg, tools, sbx, cb, camsBox\(v\), tb,/);
+  // A single check button is followed immediately by its result, without a quiz.
+  assert.match(app, /dg, tools, cb, routerQuickLine\(v\), camsBox\(v\), sbx,/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.
   assert.doesNotMatch(app, /Checked just now/);
-  assert.match(app, /c\.tone==="up" \? " s-up"/);
+  assert.match(app, /c\.state==="fail" \? "unconfirmed" : c\.tone==="up" \? "reachable"/);
   assert.doesNotMatch(app, /s-"\+\(c\.state==="fail"\?"down":"up"\)/);
+  assert.match(app, /const r = S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\);/);
+  assert.match(app, /units\.get\(unitKeyOf\(r\.unit\)\)===1 && serials\.get\(serial\)===1/);
+  assert.match(app, /aria-label":"Router reference, not camera health"/);
   // Felix: it could check the wrong unit. The unit's own A# comes first, and a fuzzy mHelp name match is never used.
   assert.match(app, /if\(v\.u\.pid\) return v\.u\.pid;/);
   assert.match(app, /mm && !mm\.fuzzy && mm\.rec && mm\.rec\.id/);
@@ -332,7 +334,6 @@ test('a full battery with a Victron alarm is not called out of power', () => {
   // On the board, out of power means the battery reading itself is under 20%, from a current reading.
   assert.match(app, /function lowBattery\(pw\)\{ return !!\(pw && pw\.q!=="off" && pw\.q!=="stale" && pw\.q!=="none" && typeof pw\.b==="number" && pw\.b<20\); \}/);
   assert.match(app, /fs==="down" && lowBattery\(u\.pw\)/);
-  assert.match(app, /power: live \? \{low:lowBattery\(pw\), battery:pw\.b, nightLow:/);
   assert.doesNotMatch(app, /u\.pw\.q==="low"\) cause/);
 });
 

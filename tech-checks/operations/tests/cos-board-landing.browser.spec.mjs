@@ -97,8 +97,8 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   const {app, state} = await mountFleet(page, false, {cameraStatus: report});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
-  expect(await minis(host)).toEqual(['4in the field', '1in the shop', '0online in shop']);
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
+  expect(await minis(host)).toEqual(['1in the shop', '0online in shop']);
   // The board's five tabs, as on the board itself.
   expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Map', 'Tech check', 'Punch list', 'Changes']);
   // The board is the Fleet screen at every width. Nothing of the older screen is on it: not its view, not its
@@ -164,7 +164,7 @@ for (const it of [false, true]) test('Camera Health opens on the same board, for
   const {app, state} = await mountFleet(page, it, {hash: '#camera-health', cameraStatus: report});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   await expect(app.locator('.cos-board-landing')).toHaveAttribute('data-board', 'on');
   await expect(app.locator('.cos-fleet-content')).toBeHidden();
   await expect(app.locator('nav.cos-fleet-tabs')).toBeHidden();
@@ -176,12 +176,12 @@ for (const it of [false, true]) test('Camera Health opens on the same board, for
 test('Refresh on the board reads the camera feed again and Fleet follows', async ({page}, info) => {
   test.skip(info.project.name !== 'mobile-390', 'the board is the phone Fleet screen');
   const {app, state, host, server} = await phoneBoard(page);
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   // Spotter 002 comes back before the next read.
   server.units = server.units.map(row => row.unit === 'SPOTTER 002' ? unit('SPOTTER 002', {observedAt: '2026-10-06T17:58:00Z'}) : row);
   const mapReads = () => state.calls.filter(call => call.path === '/api/field-map').length, before = mapReads();
   await inBoard(host, root => root.getElementById('refresh').click());
-  await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera issues': '1', Unknown: '1', Up: '2'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '0', 'Camera Issues': '1', Unknown: '1', Online: '2'});
   // The mHelp list (the Fleet map) is read again too, so an open phone never keeps an old mHelp copy (James, 28 Nov).
   await expect.poll(mapReads).toBeGreaterThan(before);
   await expect(readout(app)).toHaveText(['2', '1', '1']);
@@ -195,7 +195,7 @@ test('Refresh on the board reads the camera feed again and Fleet follows', async
   // Asked again before Star4Live has been read again, it says so. It does not call the same reading new.
   await inBoard(host, root => root.getElementById('refresh').click());
   await expect.poll(() => toastText(host)).toMatch(/^No newer Star4Live reading yet\. Last read .+\.$/);
-  await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera issues': '1', Unknown: '1', Up: '2'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '0', 'Camera Issues': '1', Unknown: '1', Online: '2'});
   expect(server.sent).toEqual([]);
   expect(state.errors).toEqual([]);
 });
@@ -215,8 +215,8 @@ test('the board has one count: mHelp once its list has loaded, with no other way
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   // The count is mHelp's: the unit mHelp has in the shop is not down, the one only mHelp lists is counted, and the two it does not list are set aside.
-  await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera issues': '1', Unknown: '1', Up: '1'});
-  expect(await minis(host)).toEqual(['3in the field', '1in the shop', '0online in shop', '2not in mHelp']);
+  await expect.poll(() => tiles(host)).toEqual({Offline: '0', 'Camera Issues': '1', Unknown: '1', Online: '1'});
+  expect(await minis(host)).toEqual(['1in the shop', '0online in shop', '2not in mHelp']);
   const line = await inBoard(host, root => root.getElementById('modeRow').textContent);
   expect(line).toMatch(/^One count: mHelp, the official list, read .+\. A unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here\.$/);
   // There is nothing to pick, here or on the TV board, and the old choice is forgotten.
@@ -231,9 +231,9 @@ test('until the mHelp list has loaded the board marks its count as not the offic
   // different set of units. That count still shows, because a board with no numbers is worse, but it is marked
   // so it cannot be taken for the official one. A sentence above the tiles did not do that; this does.
   const {host, state} = await phoneBoard(page);
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   expect(await inBoard(host, root => [root.getElementById('modeRow').textContent, root.querySelectorAll('#modeRow button').length])).toEqual(['The mHelp list has not loaded, so this shows only what the camera systems can see. It is not the official count.', 0]);
-  expect(await minis(host)).toEqual(['4in the field', '1in the shop', '0online in shop']);
+  expect(await minis(host)).toEqual(['1in the shop', '0online in shop']);
   // The mark sits with the numbers: the block carries it, and the caveat is inside the counts, not above them.
   expect(await inBoard(host, root => [
     root.getElementById('kpi').classList.contains('prov'),
@@ -263,17 +263,17 @@ test('what is fixed by hand is off the punch list and stays off', async ({page},
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   // mHelp wins over Star4Live for Spotter 002, so it is in the field and down. The hand fix wins for Spotter 003, so it is in the shop.
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '0', Unknown: '0', Up: '1'});
-  expect(await minis(host)).toEqual(['2in the field', '1in the shop', '1online in shop', '0not in mHelp']);
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '0', Unknown: '0', Online: '1'});
+  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0not in mHelp']);
   // A tile and the list under it can never disagree. Picking a family none of
   // these units belongs to empties the list, so every tile reads zero too. The
   // tiles used to count every unit whatever the chips said, which is how the
   // board came to show "1 online in shop" over a list that said nothing matches.
   await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'Recon II').click());
-  expect(await minis(host)).toEqual(['0in the field', '0in the shop', '0online in shop', '0not in mHelp']);
-  await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera issues': '0', Unknown: '0', Up: '0'});
+  expect(await minis(host)).toEqual(['0in the shop', '0online in shop', '0not in mHelp']);
+  await expect.poll(() => tiles(host)).toEqual({Offline: '0', 'Camera Issues': '0', Unknown: '0', Online: '0'});
   await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'All').click());
-  expect(await minis(host)).toEqual(['2in the field', '1in the shop', '1online in shop', '0not in mHelp']);
+  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0not in mHelp']);
   await inBoard(host, root => root.getElementById('tabPunch').click());
   const chips = () => inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].map(chip => chip.textContent));
   // Only the unit nobody has settled is open. The one set by hand is under its own heading, with what mHelp still says.
@@ -296,7 +296,7 @@ test('a corrected IP is saved, and the save says that Up or Down still comes fro
   expect(server.sent[0]).toMatchObject({unitKey: 'SPOTTER 002', field: 'public_ip', value: '203.0.113.77'});
   await expect.poll(() => toastText(host)).toBe("Saved. Spotter 002 still shows Down: Up or Down comes from Star4Live's own reading of its cameras, so it clears when Star4Live sees them online.");
   // The unit is still down, and the corrected IP is kept on its card as a hand fix.
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   expect(await fixButtons(host)).toContain('Undo hand edits');
   expect(state.errors).toEqual([]);
 });
@@ -323,8 +323,8 @@ test('a hand fix on the board is saved through the Camera status route and shows
   expect(server.sent[0]).toMatchObject({unitKey: 'SPOTTER 002', field: 'placement', value: 'SHOP'});
   expect(server.sent[0].requestId).toMatch(UUID);
   // A unit in the shop is never down, on the board and in the Fleet count alike.
-  await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera issues': '1', Unknown: '1', Up: '1'});
-  expect(await minis(host)).toEqual(['3in the field', '2in the shop', '0online in shop']);
+  await expect.poll(() => tiles(host)).toEqual({Offline: '0', 'Camera Issues': '1', Unknown: '1', Online: '1'});
+  expect(await minis(host)).toEqual(['2in the shop', '0online in shop']);
   await expect(readout(app)).toHaveText(['1', '1', '1']);
   // The unit page says it was set by hand, by whom, and offers the way back.
   const sheet = await panel(host);
@@ -347,7 +347,7 @@ test('a hand fix on the board is saved through the Camera status route and shows
   await expect.poll(() => server.sent.length).toBe(2);
   expect(server.sent[1]).toMatchObject({unitKey: 'SPOTTER 002', field: 'placement', action: 'clear'});
   expect('value' in server.sent[1]).toBe(false);
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   await expect.poll(() => fixButtons(host)).toEqual(['Move to shop', 'Change site', 'Rename', 'Correct IP', 'Add A#']);
   expect(state.errors).toEqual([]);
 });
@@ -365,7 +365,7 @@ test('moving a shop unit to a site sends the placement, then the site', async ({
   await expect.poll(() => server.sent.length).toBe(2);
   expect(server.sent.map(edit => [edit.unitKey, edit.field, edit.value])).toEqual([['SNIPER 4-100', 'placement', 'FIELD'], ['SNIPER 4-100', 'site', 'Fixture yard 2']]);
   expect(server.sent[0].requestId).not.toBe(server.sent[1].requestId);
-  await expect.poll(() => minis(host)).toEqual(['5in the field', '0in the shop', '0online in shop']);
+  await expect.poll(() => minis(host)).toEqual(['0in the shop', '0online in shop']);
   const sheet = await panel(host);
   expect(sheet).toContain('Field · set by hand');
   expect(sheet).toContain('Fixture yard 2');
@@ -484,7 +484,7 @@ test('a unit asked for from another screen that cannot be opened is explained ab
   await expect(app.locator('.cos-fleet-content')).toBeHidden();
   await expect(app.locator('nav.cos-fleet-tabs')).toBeHidden();
   await expect(app.locator('.cos-fleet-drawer')).toHaveCount(0);
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   expect(state.errors).toEqual([]);
 });
 
@@ -500,7 +500,7 @@ test('a unit opened from another screen shows in its own panel, and closing it l
   await expect(host).toBeVisible();
   await expect(app.locator('.cos-fleet-content')).toBeHidden();
   await expect(app.locator('nav.cos-fleet-tabs')).toBeHidden();
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   expect(state.errors).toEqual([]);
 });
 
@@ -528,7 +528,7 @@ test('a device that has shown the board opens straight to it, and the older scre
   await expect(app.locator('.cos-board-notice')).toHaveCount(0);
   // The feed arrives, and the same screen fills in.
   await app.locator('body').evaluate(() => window.cosTestReleaseFeed());
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   await expect(board).toHaveAttribute('data-board', 'on');
   await expect(app.locator('.cos-fleet-content')).toBeHidden();
   expect(await app.locator('body').evaluate(() => localStorage.getItem('cos.fleetBoard.shown'))).toBe('1');
@@ -546,7 +546,7 @@ test('the first time on a device, the older screen gives way once the board is o
   await app.locator('body').evaluate(() => window.cosTestReleaseFeed());
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   await expect(app.locator('.cos-fleet-content')).toBeHidden();
   await expect(app.locator('nav.cos-fleet-tabs')).toBeHidden();
   await expect.poll(() => app.locator('body').evaluate(() => localStorage.getItem('cos.fleetBoard.shown'))).toBe('1');
@@ -572,7 +572,7 @@ test('when the board cannot load on a device that has shown it, Fleet says so ab
   await notice.getByRole('button', {name: 'Try again', exact: true}).click();
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   await expect(app.locator('.cos-board-landing')).toHaveAttribute('data-board', 'on');
   await expect(app.locator('.cos-fleet-content')).toBeHidden();
   await expect(app.locator('.cos-board-notice')).toHaveCount(0);
@@ -623,7 +623,7 @@ test('the map always fills its box and cannot be dragged out of it, and on a pho
   const {app, state} = await mountFleet(page, false, {cameraStatus: report});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
-  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera issues': '1', Unknown: '1', Up: '1'});
+  await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   await inBoard(host, root => root.getElementById('tabMap').click());
   const read = () => mapView(host);
   await expect.poll(async () => (await read()).z).toBeGreaterThan(0);
@@ -770,15 +770,15 @@ test('on a desk the board is one screen: a slim bar, the counts in a row, the li
   })).toBe(true);
   // The board opens on what is down, and so does the map beside it.
   expect(first.pins).toEqual(['2 units here: 2 Down', 'Spotter 103, Down']);
-  await tile('Up');
+  await tile('Online');
   await expect.poll(async () => (await layout()).pins).toEqual(['2 units here: 2 Up', 'Spotter 301, Up', 'Spotter 401, Up']);
   // A unit that is up has no last-seen line, so its row stays one line.
   expect((await layout()).rowTall).toBeLessThan(50);
   // Tapping the same tile again shows every field unit, in the list and on the map.
-  await tile('Up');
+  await tile('Online');
   await expect.poll(async () => (await layout()).pins).toEqual(['2 units here: 2 Down', '3 units here: 1 Down, 2 Up', 'Spotter 301, Up', 'Spotter 401, Up']);
   // The Map tab still has the one map to itself, showing everything, with its own key.
-  await tile('Down');
+  await tile('Offline');
   await inBoard(host, root => root.getElementById('tabMap').click());
   await expect.poll(async () => (await layout()).mapIn).toBe('viewMap');
   const alone = await layout();
@@ -1048,7 +1048,7 @@ test('a unit with no A# can be given one from the card, and Check it now then us
   expect(state.errors).toEqual([]);
 });
 
-test('a unit with cameras off names them and walks a tech through it without leaving COS', async ({page}, info) => {
+test('a camera issue names the affected camera and offers one real check without a quiz or Send to IT', async ({page}, info) => {
   test.skip(info.project.name !== 'mobile-390', 'the board is the phone Fleet screen');
   const record = (id, unitNumber, placement) => ({recordId: 'mhelp_product:' + id, productId: String(id), unitNumber, category: 'Spotter', placement, uploadLifecycle: 'UNFLAGGED', customer: 'Fixture Homes'});
   const value = structuredClone(field);
@@ -1060,8 +1060,8 @@ test('a unit with cameras off names them and walks a tech through it without lea
   for (const unit of withPorts.units) if (/SPOTTER 003/i.test(unit.unit)) unit.publicIp = '203.0.113.130';
   const {app, state} = await mountFleet(page, false, {cameraStatus: withPorts, field: value, skipInitialFieldCount: true});
   const host = app.locator('.cos-board-host');
-  await expect.poll(() => tiles(host)).toMatchObject({'Camera issues': '1'});
-  await inBoard(host, root => [...root.querySelectorAll('.tile')].find(tile => tile.querySelector('.lab').textContent === 'Camera issues').click());
+  await expect.poll(() => tiles(host)).toMatchObject({'Camera Issues': '1'});
+  await inBoard(host, root => [...root.querySelectorAll('.tile')].find(tile => tile.querySelector('.lab').textContent === 'Camera Issues').click());
   await openUnit(host, 'Spotter 003');
   const card = await panel(host);
   const camLinks = await inBoard(host, root => [...root.querySelectorAll('#panel .camlinks a')].map(a => a.textContent + ' ' + new URL(a.href).port));
@@ -1073,40 +1073,147 @@ test('a unit with cameras off names them and walks a tech through it without lea
   expect(card).toContain('Off: SPOTTER 003 / Cam 2');
   expect(card).not.toContain('listed below');
   const heads = await inBoard(host, root => [...root.querySelectorAll('#panel .box > h3, #panel details.fold > summary .ft')].map(head => head.textContent));
-  expect(heads.indexOf('Troubleshoot')).toBeGreaterThan(heads.indexOf("What's going on"));
-  // James: the tools must not blend in. A bright bar right under the diagnosis names them and jumps to them.
-  expect(await inBoard(host, root => [...root.querySelectorAll('#panel .tools .tool b')].map(b => b.textContent))).toContain('Troubleshoot');
+  expect(heads).toContain("What's going on");
+  expect(heads).not.toContain('Troubleshoot');
+  expect(card).not.toMatch(/Does it go off at night|Send to IT/);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#panel .tools .tool b')].map(b => b.textContent))).toEqual(['Check this unit now']);
   expect(await inBoard(host, root => root.querySelector('#panel .tools')?.previousElementSibling?.querySelector('h3')?.textContent)).toBe("What's going on");
-  expect(heads.indexOf('Troubleshoot')).toBeLessThan(heads.indexOf('Fix the record'));
-  const answer = label => inBoard(host, (root, wanted) => { const b = [...root.querySelectorAll('#panel .trbtn')].find(x => x.textContent === wanted); b?.click(); return Boolean(b); }, label);
-  if (process.env.SHOT) { await inBoard(host, root => root.querySelector('#panel .tools').scrollIntoView({block: 'center'})); await page.screenshot({path: process.env.SHOT.replace('.png', '-top.png')}); }
-  expect(await answer('No, or not sure')).toBe(true);
-  if (process.env.SHOT) { await inBoard(host, root => root.querySelector('#panel .trb').scrollIntoView()); await page.screenshot({path: process.env.SHOT.replace('.png', '-step.png')}); }
-  // Every step points somewhere in COS, never to Star4Live.
-  expect(await inBoard(host, root => root.querySelector('#panel .trb').textContent)).not.toMatch(/Star4Live/);
-  for (const label of ['Still off', 'Yes, it answers', 'Still off']) {
-    if (!(await answer(label))) break;
-  }
-  await expect.poll(() => inBoard(host, root => root.querySelector('#panel .trres')?.textContent || '')).toContain('Manager help');
-  // Send to IT: the result goes to COS for the next IT sheet, with the note as shown and nothing scheduled.
-  const sent = [];
-  await page.route('**/functions/v1/cos-unit-camera-status', async route => {
-    const request = route.request();
-    if (request.method() === 'OPTIONS') return route.fallback();
-    const envelope = JSON.parse(request.postData() || '{}');
-    if (envelope.path !== '/api/unit-camera-status/troubleshoot') return route.fallback();
-    sent.push(envelope.body);
-    return route.fulfill({status: 200, headers: {'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'},
-      json: {contract: 'COS_TROUBLESHOOT_SENT_V1', id: envelope.body.requestId, recordedAt: '2026-11-25T18:00:00Z', by: 'Fixture Owner', duplicate: false}});
-  });
-  expect(await inBoard(host, root => { const b = root.querySelector('#panel .trsend'); b?.click(); return Boolean(b); })).toBe(true);
-  await expect.poll(() => inBoard(host, root => root.querySelector('#panel .trsent')?.textContent || '')).toContain('Sent to IT by Fixture Owner');
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toMatchObject({unitName: 'Spotter 003', managerHelp: true, result: 'The camera itself is likely bad'});
-  expect(sent[0].note).toContain('SPOTTER 003 / Cam 2 is off');
-  expect(sent[0].note).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
-  expect(await inBoard(host, root => root.querySelector('#panel .trnote').textContent)).toContain('SPOTTER 003 / Cam 2 is off');
-  // Answering troubleshooting writes nothing anywhere.
   expect(state.errors).toEqual([]);
-  if (process.env.SHOT) { await inBoard(host, root => root.querySelector('#panel .trb').scrollIntoView()); await page.screenshot({path: process.env.SHOT}); }
+
+});
+
+test('count boxes keep the selected group and bring its complete list into view', async ({page}, info) => {
+  const {host, state} = await phoneBoard(page);
+  if (process.env.FLEET_SHOT && info.project.name === 'mobile-390') await page.screenshot({path: process.env.FLEET_SHOT + '-overview.png'});
+  const pick = label => inBoard(host, (root, wanted) => [...root.querySelectorAll('#kpi button')].find(item => (item.querySelector('.lab')?.textContent || item.textContent).includes(wanted)).click(), label);
+  await inBoard(host, root => { const input = root.getElementById('q'); input.value = 'no matching site'; input.dispatchEvent(new Event('input', {bubbles: true})); });
+  await pick('Offline');
+  const selection = () => inBoard(host, root => ({
+    search: root.getElementById('q').value,
+    selected: root.querySelector('.tile[aria-pressed="true"]')?.querySelector('.lab')?.textContent,
+    rows: [...root.querySelectorAll('#list .row .name')].map(n => n.textContent),
+    focused: root.activeElement?.id, inView: root.getElementById('count').getBoundingClientRect().top < innerHeight,
+  }));
+  await expect.poll(selection).toEqual({search:'', selected:'Offline', rows:['Spotter 002'], focused:'count', inView:true});
+  await pick('Offline');
+  expect(await selection()).toMatchObject({selected:'Offline', rows:['Spotter 002']});
+  await pick('Camera Issues');
+  expect(await selection()).toMatchObject({selected:'Camera Issues', rows:['Spotter 003']});
+  await pick('Unknown');
+  expect(await selection()).toMatchObject({selected:'Unknown', rows:['Spotter 004']});
+  await pick('Online');
+  expect(await selection()).toMatchObject({selected:'Online', rows:['Helios 001']});
+  await pick('in the shop');
+  expect(await selection()).toMatchObject({rows:['Sniper 4-100']});
+  expect(state.errors).toEqual([]);
+});
+
+test('the bold checker uses the exact A#, retains a blocked reason, and only colors confirmed results', async ({page}, info) => {
+  test.skip(info.project.name !== 'mobile-390', 'mobile card workflow');
+  const target = '1832148';
+  const rows = units.map(row => row.unit === 'SPOTTER 002' ? {...row, productId: target} : row);
+  const {host, state} = await phoneBoard(page, rows);
+  const sent = [];
+  const blocked = 'Current tracker and mHelp source disagree for this Product ID.';
+  let next = {status:'unknown', reason:blocked, checkedAt:null};
+  let finish, gate = new Promise(resolve => { finish=resolve; });
+  await page.route('**/functions/v1/cos-operations-pages', async route => {
+    const request=route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    const envelope=request.postDataJSON();
+    if(envelope.path !== '/api/product-connections/verify') return route.fallback();
+    sent.push(envelope.body);
+    await gate;
+    return route.fulfill({headers:{'access-control-allow-origin': request.headers().origin || '*'},json:{
+      contract:'COS_VERIFY_PRODUCTS_NOW_V1',items:[{productId:target,...next}]
+    }});
+  });
+  await openUnit(host, 'Spotter 002');
+  const run = () => inBoard(host, root => root.querySelector('#panel .tool.t-ck').click());
+  const result = () => inBoard(host, root => {
+    const box=root.getElementById('chkBox');
+    return {tone:box?.className, title:box?.querySelector('strong')?.textContent, detail:box?.querySelector('p')?.textContent,
+      control:root.querySelector('#panel .tool.t-ck')?.disabled,
+      quiz:Boolean(root.querySelector('#panel .trb, #panel .trsend'))};
+  });
+  await run();
+  await expect.poll(result).toMatchObject({tone:'box chkb check-checking', control:true, quiz:false});
+  finish();
+  await expect.poll(result).toMatchObject({tone:'box chkb check-unconfirmed', title:'No confirmed result', control:false});
+  expect((await result()).detail).toContain(blocked);
+  expect((await result()).detail).toContain('Still showing the last reading.');
+  const grab = async suffix => {
+    if (!process.env.FLEET_SHOT) return;
+    await inBoard(host, root => root.querySelector('#panel .tools').scrollIntoView({block:'center'}));
+    await page.screenshot({path:process.env.FLEET_SHOT + '-' + suffix + '.png'});
+  };
+  await grab('check-unconfirmed');
+  next={status:'online', reason:'Fixture service port responds.', checkedAt:fresh};
+  await run();
+  await expect.poll(result).toMatchObject({tone:'box chkb check-reachable', title:'Connection check: Online', control:false});
+  await grab('check-online');
+  next={status:'offline', reason:'Fixture service port does not respond.', checkedAt:fresh};
+  await run();
+  await expect.poll(result).toMatchObject({tone:'box chkb check-down', title:'Connection check: Offline', control:false});
+  expect(sent).toEqual([{productIds:[target]},{productIds:[target]},{productIds:[target]}]);
+  expect(state.errors).toEqual([]);
+});
+
+test('shows only a unique saved InHand router beside the camera check without merging their statuses', async ({page}, info) => {
+  test.skip(info.project.name !== 'mobile-390', 'mobile card workflow');
+  const {host, state} = await phoneBoard(page);
+  await page.route('**/functions/v1/cos-router-details', async route => {
+    const headers = {'access-control-allow-origin': route.request().headers().origin || '*', 'access-control-allow-methods': 'POST,OPTIONS', 'access-control-allow-headers': 'authorization,content-type'};
+    if (route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
+    return route.fulfill({headers,json:{routers:[
+      {unit:'SPOTTER 002',serial:'TEST001',status:'online',at:fresh,carrier:'Fixture LTE',sig:{level:5}},
+      {unit:'SPOTTER 003',serial:'TEST002',status:'online',at:'2026-10-01T00:00:00Z'},
+      {unit:'SPOTTER 004',serial:'TEST003',status:'online',at:fresh},
+      {unit:'SNIPER 4-100',serial:'TEST003',status:'online',at:fresh},
+    ],units:[],unmatched:[]}});
+  });
+  await page.reload();
+  await expect(host).toBeVisible();
+  const pick = selector => inBoard(host, (root,s) => root.querySelector(s).click(), selector);
+  const quick = () => inBoard(host, root => root.querySelector('#panel .router-quick')?.textContent || '');
+  await expect.poll(() => tiles(host)).toMatchObject({Down:'1'});
+  await openUnit(host, 'Spotter 002');
+  await expect.poll(quick).toContain('Connected');
+  expect(await panel(host)).toContain('Down');
+  await pick('#panel .router-quick-open');
+  expect(await inBoard(host, root => root.getElementById('rtrBox').open)).toBe(true);
+  await pick('#panel .close');
+  await pick('.tile.t-issues');
+  await openUnit(host, 'Spotter 003');
+  await expect.poll(quick).toContain('No fresh reading');
+  await pick('#panel .close');
+  await pick('.tile.t-unknown');
+  await openUnit(host, 'Spotter 004');
+  await expect.poll(quick).toContain('Not confirmed');
+  expect(await quick()).not.toContain('Router details');
+  expect(state.errors).toEqual([]);
+});
+
+test('the official In Field total includes support and opens exactly those rows, without changing TV', async ({page}) => {
+  const value = structuredClone(field);
+  const records = [
+    ['2000010', 'Spotter 004', 'Spotter', 'FIELD'],
+    ['2000011', 'Solar Stand 077', 'Solar Stand 72', 'FIELD'],
+    ['2000012', 'Solar Stand 078', 'Solar Stand 72', 'SHOP'],
+  ].map(([productId, unitNumber, category, placement]) => ({recordId:'mhelp_product:'+productId, productId, unitNumber, category, placement, uploadLifecycle:'UNFLAGGED', customer:'Fixture Homes'}));
+  value.uploadInventory = {contract:'COS_MHELP_UPLOAD_INVENTORY_V1', source:'mhelpdesk_api', countBasis:'mhelp_product_records_not_unique_physical_units', sourceSha256:'a'.repeat(64), receivedAt:fresh, lastApiReadAt:fresh, records,
+    summary:{totalRecords:3, fieldRecords:2, shopRecords:1, unflaggedFieldRecords:2, doNotUseRecords:0, missingRecords:0}};
+  const {app, state} = await mountFleet(page, false, {cameraStatus:report, field:value, skipInitialFieldCount:true});
+  const host = app.locator('.cos-board-host');
+  const read = () => inBoard(host, root => root.querySelector('.field-total strong')?.textContent);
+  const names = () => inBoard(host, root => [...root.querySelectorAll('#list .row .name')].map(n=>n.textContent));
+  await expect.poll(read).toBe('2');
+  await inBoard(host, root => [...root.querySelectorAll('#fam button')].find(b=>b.textContent==='Avigilon').click());
+  await inBoard(host, root => root.querySelector('.field-total').click());
+  await expect.poll(names).toEqual(['Spotter 004','Solar Stand 077']);
+  await inBoard(host, root => root.querySelector('.tile.t-unknown').click());
+  await expect.poll(names).toEqual(['Spotter 004']);
+  await inBoard(host, root => root.getElementById('tvGo').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#tvMinis').textContent)).toContain('1in the field');
+  expect(state.errors).toEqual([]);
 });
