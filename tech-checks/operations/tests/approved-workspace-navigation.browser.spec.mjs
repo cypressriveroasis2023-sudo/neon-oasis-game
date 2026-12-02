@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {mountFleet} from './fleet-dashboard-fixtures.mjs';
 import {openWorkspace} from './navigation-helper.mjs';
+import {expectHiddenDesktopNavigation} from './approved-shell-acceptance.mjs';
 
 // Complete compiled App with the existing synthetic saved-read fixture.
 // Foreign requests are intercepted/blocked by mountFleet; no real account is used.
@@ -17,7 +18,7 @@ test('all five approved Owner destinations remain reachable by visible navigatio
   const before=await route(app);await openWorkspace(app,workspace);
   if(mobile&&workspace==='Operations'){
    await expect(menu(app)).toBeVisible();await expect(menu(app).getByRole('region',{name:'Operations workspaces',exact:true})).toBeVisible();
-   await expect(menu(app).locator('.operations-area-nav')).toBeHidden();await expect.poll(()=>route(app)).toBe(before);
+   await expectHiddenDesktopNavigation(menu(app));await expect.poll(()=>route(app)).toBe(before);
   }else{await expect.poll(()=>route(app)).toBe(hash);await expect(menu(app)).toHaveCount(0);}
  }
  await expect(app.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();safe(state);

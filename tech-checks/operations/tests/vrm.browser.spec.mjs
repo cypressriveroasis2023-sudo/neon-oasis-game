@@ -300,7 +300,8 @@ test('An initial failed read recovers through one explicit fleet refresh',async(
 });
 
 test('Overview Battery & solar opens the saved fleet and new installations arrive without discovery',async({page})=>{
- await page.clock.install({time:new Date('2026-10-09T12:00:00Z')});await page.clock.pauseAt(new Date('2026-10-09T12:00:00Z'));
+ await page.clock.install({time:new Date('2026-10-09T11:59:00Z')});
+ await page.clock.pauseAt(new Date('2026-10-09T12:00:00Z'));
  let items=[syntheticUnit(3300001,'Initial installation')];
  const {frame,requests}=await mount(page,{initialHash:'#today',onVrmRequest:async()=>({data:fleet(items)})});
  await frame.getByRole('navigation',{name:'Equipment systems'}).getByRole('button',{name:'Battery & solar',exact:true}).click();
@@ -334,7 +335,8 @@ test('A forbidden dynamic fleet never falls back to a legacy installation list',
 });
 
 test('Overview Battery & solar uses 404-only saved-fleet fallback and hard-stops on a later denial',async({page})=>{
- await page.clock.install({time:new Date('2026-10-09T12:00:00Z')});await page.clock.pauseAt(new Date('2026-10-09T12:00:00Z'));
+ await page.clock.install({time:new Date('2026-10-09T11:59:00Z')});
+ await page.clock.pauseAt(new Date('2026-10-09T12:00:00Z'));
  let forbidden=false;
  const {frame,requests}=await mount(page,{initialHash:'#today',onVrmRequest:async request=>request.path==='/api/vrm-portal'?{data:{items:vrmPortalConfig().items}}:{status:forbidden?403:404,data:{error:forbidden?'Synthetic access denied':'Route unavailable'}}});
  await frame.getByRole('navigation',{name:'Equipment systems'}).getByRole('button',{name:'Battery & solar',exact:true}).click();
