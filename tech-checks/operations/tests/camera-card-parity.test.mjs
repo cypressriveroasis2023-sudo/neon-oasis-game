@@ -5,7 +5,7 @@ const src=readFileSync(new URL('../src/cosBoard/boardApp.ts',import.meta.url),'u
 test('camera card uses common visible controls without granting missing actions',()=>{
  const tools=src.slice(src.indexOf('function toolsBar('),src.indexOf('function routerQuickLine('));
  assert.match(tools,/Check this unit now/);
- assert.match(tools,/\["Cameras","cameraRows",false\][\s\S]*\["Router","rtrBox",!S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\)\][\s\S]*\["Other apps","cardApps",false\][\s\S]*\["Fix record","cardFix",false\]/);
+ assert.match(tools,/\["Cameras","cameraRows",false\][\s\S]*\["Router","rtrBox",!S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\)\][\s\S]*\["Other apps","cardApps",false\][\s\S]*\.\.\.\(S\.can===true \? \[\["Fix record","cardFix",false\]\] : \[\]\)/);
  assert.match(tools,/disabled:S\.busy \|\| Boolean\(unavailable\)/);
  assert.match(tools,/No verified mHelp A#/);
  assert.match(tools,/Live connection check is for Field equipment/);

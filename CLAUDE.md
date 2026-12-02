@@ -59,6 +59,7 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-02** — Camera card shortcuts are `card-jump` buttons. Fix record shows only when `S.can===true`, so it stays hidden for a person who may not edit and when saved hand fixes could not be read. Those shortcuts only scroll. `operations/dist` rebuilt. No database, cron, or function change.
 - **2026-11-30** — An offline camera with no camera list takes its own health-row last-online time. It does not borrow the unit's newest connection. No time stays blank. `operations/dist` rebuilt.
 - **2026-11-30** — COS Board last seen counts only a connection: Star4Live or Reconeyez `lastOnlineAt` (VCC accepted if a row says so; the live read does not), else a successful port probe or an online direct check. An offline `observedAt` is a separate "Last reading (offline)" line. Age uses the feed clock. `operations/dist` rebuilt. No database, cron, or function change.
 - **2026-11-30** — Live-step runbook only, still not applied. Battery rollback is the 28 Nov function (md5 `9fe3ccd9a20f505f6769970cc7229e3a`); both APPLYs refuse any other live md5. The Watchful count is one new run, and that manual run is a separate write. v29 stays prepared. `tech-checks/docs/db-changes/20261130_live_steps_runbook.md`.
