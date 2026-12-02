@@ -961,13 +961,13 @@ function toolsBar(v){
     ["Cameras","cameraRows",false],
     ["Router","rtrBox",!S.verifiedRouters?.get(unitKeyOf(v.k))],
     ["Other apps","cardApps",false],
-    ["Fix record","cardFix",false],
+    ...(S.can===true ? [["Fix record","cardFix",false]] : []),
   ];
   return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy || Boolean(unavailable),"aria-busy":String(Boolean(checking)),onclick:()=>checkNow(v)},
     h("b",{text:checking ? "Checking…" : "Check this unit now"}),
     h("span",{text:checking ? "Waiting for the latest result" : unavailable || "Run a live connection check"})),
     h("div",{class:"card-shortcuts","aria-label":"Camera card sections"},shortcuts.map(([label,id,off])=>h("button",{
-      class:"lk",type:"button",disabled:off,"aria-controls":off ? null : id,onclick:()=>open(id)
+      class:"card-jump",type:"button",disabled:off,"aria-controls":off ? null : id,onclick:()=>open(id)
     },label,off ? h("small",{text:"Not confirmed"}) : null))));
 }
 /* Show the saved router beside the checker, not as a camera result. */

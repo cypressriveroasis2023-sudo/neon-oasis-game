@@ -450,6 +450,10 @@ for (const [title, flags, says] of [
   // What is left is looking, not changing.
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel button.lk')].map(button => button.textContent))).toEqual(['Show IP', 'Copy IP']);
   expect(server.sent).toEqual([]);
+  // The shortcut row only scrolls. Fix record is absent, and nothing is sent.
+  expect(await inBoard(host, root => [...root.querySelectorAll('#panel .card-shortcuts button')].map(button => button.firstChild.textContent))).toEqual(['Cameras', 'Router', 'Other apps']);
+  await inBoard(host, root => { for (const button of root.querySelectorAll('#panel .card-shortcuts button')) button.click(); });
+  expect(server.sent).toEqual([]);
   expect(state.errors).toEqual([]);
 });
 
