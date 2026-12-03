@@ -1,0 +1,94 @@
+// cos-fix-list: the COS Board Fix list's Continue (James, 3 Dec 2026: "i should be able to fix it and press
+// continue somewhere and it should update and fix").
+//
+// Small and standalone, on Tech Check. It checks the caller's own Tech Check sign-in and profile (active Owner or
+// IT; the database functions also require an approved IT account), then:
+//   read     -> the mHelp "label changed" holds (Operations cos-fix-holds) and the last 7 days of Continues
+//   refresh  -> public.cos_fix_refresh_v1: asks mHelp, Star4Live/VCC, Recon and the camera sweep for a reading now
+//   release  -> Operations cos-fix-holds release: clears one hold for that exact current mHelp name, then logs it
+//   log      -> public.cos_fix_log_v1: what a Continue found
+// Nothing is ever written to mHelpDesk, VCC, InHand or Reconeyez.
+import {allowed, readFixAsk, actorName, type Profile} from './rules.ts';
+
+const OPS_HOLDS = 'https://tughscoxralhofrckvxy.supabase.co/functions/v1/cos-fix-holds';
+const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
+
+export function createFixList(o: {getEnv: (n: string) => string | undefined; fetch?: typeof fetch}) {
+  const request = o.fetch ?? fetch;
+  const URL_ = o.getEnv('SUPABASE_URL') ?? '', SERVICE = o.getEnv('SUPABASE_SERVICE_ROLE_KEY') ?? '', ANON = o.getEnv('SUPABASE_ANON_KEY') ?? '';
+  function headers(req: Request): Headers {
+    const h = new Headers({'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
+    const origin = req.headers.get('Origin');
+    if (origin && ORIGINS.has(origin)) {
+      h.set('Access-Control-Allow-Origin', origin); h.set('Access-Control-Allow-Headers', 'authorization, content-type');
+      h.set('Access-Control-Allow-Methods', 'POST, OPTIONS'); h.set('Vary', 'Origin');
+    }
+    return h;
+  }
+  async function profileOf(token: string): Promise<Profile | null> {
+    const user = await request(URL_ + '/auth/v1/user', {headers: {apikey: ANON || SERVICE, Authorization: 'Bearer ' + token}, signal: AbortSignal.timeout(10000)});
+    if (!user.ok) return null;
+    const u = await user.json();
+    if (!u || typeof u.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(u.id)) return null;
+    const rows = await request(URL_ + '/rest/v1/profiles?select=user_id,full_name,role,active,archived_at&user_id=eq.' + u.id + '&limit=1',
+      {headers: {apikey: SERVICE, Authorization: 'Bearer ' + SERVICE}, signal: AbortSignal.timeout(10000)});
+    if (!rows.ok) return null;
+    const list = await rows.json(), p = Array.isArray(list) ? list[0] : null;
+    if (!p || p.user_id !== u.id || p.archived_at) return null;
+    return {id: u.id, name: typeof p.full_name === 'string' ? p.full_name : '', role: String(p.role || ''), active: p.active === true};
+  }
+  /** A database refusal (an approved-account check, a stale name) is a sentence for the person; anything else is not. */
+  async function rpc(name: string, args: unknown) {
+    const r = await request(URL_ + '/rest/v1/rpc/' + name, {method: 'POST', headers: {apikey: SERVICE, Authorization: 'Bearer ' + SERVICE, 'Content-Type': 'application/json'},
+      body: JSON.stringify(args), signal: AbortSignal.timeout(15000)});
+    const v = await r.json().catch(() => null);
+    if (!r.ok) throw Object.assign(new Error(typeof v?.message === 'string' && v.message.length < 300 ? v.message : 'rpc'), {status: v?.code === '42501' ? 403 : 503});
+    return v;
+  }
+  async function holds(body: unknown) {
+    const secret = await rpc('cos_vendor_log_secret_v1', {});
+    if (typeof secret !== 'string' || !secret) throw Object.assign(new Error('rpc'), {status: 503});
+    const r = await request(OPS_HOLDS, {method: 'POST', redirect: 'error', headers: {'Content-Type': 'application/json', 'x-camera-cron-secret': secret},
+      body: JSON.stringify(body), signal: AbortSignal.timeout(25000)});
+    const v = await r.json().catch(() => null);
+    if (!r.ok) throw Object.assign(new Error(typeof v?.error === 'string' ? v.error : 'mHelp holds are unavailable right now.'), {status: r.status === 409 ? 409 : 503});
+    return v;
+  }
+  return async (req: Request): Promise<Response> => {
+    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status, headers: headers(req)});
+    if (req.method === 'OPTIONS') return new Response(null, {status: 204, headers: headers(req)});
+    if (req.method !== 'POST') return reply({error: 'Use POST.'}, 405);
+    if (!URL_ || !SERVICE) return reply({error: 'The Fix list is unavailable.'}, 503);
+    const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (!token || token.length > 8192) return reply({error: 'Sign in to COS to continue.'}, 401);
+    let body: unknown; try { body = await req.json(); } catch { return reply({error: 'The request could not be read.'}, 400); }
+    const ask = readFixAsk(body);
+    if (!ask) return reply({error: 'The request could not be read.'}, 400);
+    let profile: Profile | null = null;
+    try { profile = await profileOf(token); } catch { return reply({error: 'Your sign-in could not be checked.'}, 503); }
+    if (!allowed(profile)) return reply({error: 'The Fix list is for COS Owner and IT accounts.'}, 403);
+    const p = profile!, name = actorName(p);
+    try {
+      if (ask.action === 'read') {
+        const recent = await rpc('cos_fix_recent_v1', {p_actor: p.id});
+        // The holds come from another project; the list still opens without them, and says so.
+        let mhelpHolds: unknown = null, holdsError = '';
+        try { mhelpHolds = (await holds({action: 'list'}))?.items ?? null; } catch (e) { holdsError = (e as Error).message; }
+        return reply({contract: 'COS_FIX_LIST_V1', recent, mhelpHolds, holdsError: holdsError || undefined});
+      }
+      if (ask.action === 'refresh') return reply(await rpc('cos_fix_refresh_v1', {p_actor: p.id}));
+      if (ask.action === 'release') {
+        await rpc('cos_fix_recent_v1', {p_actor: p.id}); // approved account first, before anything is written
+        const done = await holds({action: 'release', productId: ask.productId, unitNumber: ask.unitNumber, by: name});
+        await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: 'mhelp_hold', p_key: 'hold:' + ask.productId, p_unit: ask.unitNumber,
+          p_result: 'released', p_detail: {productId: ask.productId, already: done?.already === true}}).catch(() => null);
+        return reply(done);
+      }
+      return reply(await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: ask.kind, p_key: ask.key, p_unit: ask.unit,
+        p_result: ask.result, p_detail: ask.detail}));
+    } catch (e) {
+      const status = (e as {status?: number}).status ?? 503, msg = (e as Error).message;
+      return reply({error: msg && msg !== 'rpc' ? msg : 'The Fix list is unavailable right now.'}, status);
+    }
+  };
+}

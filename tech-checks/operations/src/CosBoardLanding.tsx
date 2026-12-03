@@ -18,6 +18,7 @@ import {readSchedule, type Schedule} from './mhelpSchedule';
 import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend} from './routerDetails';
 import {readSpeakers} from './heliosSpeakers';
+import {askFreshReading, logContinue, readFixList, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {mountCosBoard} from './cosBoard/boardApp';
 import {readCheckNowPlan, checkNowWaitMs, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
@@ -379,6 +380,14 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // The Helios IP speaker check (port 1700), Owner and IT only.
       loadSpeakers: () => readSpeakers(),
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
+      // The Fix list (James, 3 Dec): each card's Continue. The board decides what to ask; these only carry it to
+      // Tech Check's cos-fix-list, which checks the person (Owner or approved IT) before anything is read or written.
+      fix: {
+        read: () => readFixList(),
+        refresh: () => askFreshReading(),
+        release: (productId: string, unitNumber: string) => releaseHold(productId, unitNumber),
+        log: (kind: string, key: string, unit: string, result: string, detail: Record<string, unknown>) => logContinue(kind, key, unit, result, detail),
+      },
       // Email a vendor from the unit card (James, 25 Nov): SIM cancellations and Eyeforce account changes.
       // The server keeps the templates, decides who may send which, and sends from James's Gmail with IT@ in copy.
       vendor: managerHost() ? {
