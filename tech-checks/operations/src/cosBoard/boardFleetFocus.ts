@@ -70,9 +70,13 @@ export const FLEET_FOCUS_CSS = `
 }
 .cosb:not(.tv) #panel .chkb.check-reachable {--check-ink:var(--fleet-up)}
 .cosb:not(.tv) #panel .chkb.check-down {--check-ink:var(--fleet-red)}
+.cosb:not(.tv) #panel .chkb.check-problem {--check-ink:var(--fleet-yellow)}
+.cosb:not(.tv) #panel .chkb.check-check {--check-ink:var(--fleet-unknown)}
 .cosb:not(.tv) #panel .chkb.check-unconfirmed {--check-ink:var(--fleet-yellow)}
 .cosb:not(.tv) #panel .check-title {color:var(--check-ink);font-weight:840;font-size:17px}
 .cosb:not(.tv) #panel .check-detail {color:#e4edff;font-size:15px;line-height:1.4;margin:0}
+.cosb:not(.tv) #panel .check-cams {list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.cosb:not(.tv) #panel .check-cams li {color:#e4edff;font-size:14px;line-height:1.35}
 /* Router presentation is deliberately distinct from the POSITIVE camera check. */
 .cosb:not(.tv) #panel .router-quick {
   --router-ink:var(--fleet-unknown);

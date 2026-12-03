@@ -75,7 +75,7 @@ test('a shop unit is never down and an old reading is Unknown', () => {
 test('the unit page lists each camera and says when one is not at the site', () => {
   const data = board();
   assert.deepEqual(data.cameras['HELIOS 006'].map(camera => [camera.name, camera.st, camera.type]), [
-    ['HELIOS 006 / Cam 1', 1, ''], ['HELIOS 006 / Spare', 0, 'In the shop, not at the site'],
+    ['HELIOS 006 / Cam 1', 1, ''], ['HELIOS 006 / Spare', null, 'In the shop, not at the site'],
   ]);
   assert.deepEqual(data.cameras['RANGER 007'][1], {name: 'RANGER 007 / Old', type: 'Taken off this unit by hand', model: '', fw: '', st: null, lo: 0});
   assert.equal(data.cameras['SPOTTER 004'][0].st, null);

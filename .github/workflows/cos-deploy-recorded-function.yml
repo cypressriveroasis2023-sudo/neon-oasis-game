@@ -52,6 +52,8 @@ on:
           - recon-offline-limit-v29
           - rollback-to-v28-entry
           - rollback-to-v22-entry
+          - camera-port-probe-v173
+          - rollback-camera-port-probe-to-v173
       confirm:
         description: 'Type the patch name again to confirm. Deploying changes production immediately.'
         required: true
@@ -163,8 +165,14 @@ jobs:
       - name: Pin the recon offline limit rollback file
         if: inputs.patch == 'rollback-to-v28-entry'
         run: printf '%s  %s\n' '0d1f42745afa449b955246641c567bd291797d574ddb008fd02add97a45d5f56' '.github/function-patches/cos-unit-camera-status/rollback-to-v28-entry.json' | sha256sum -c -
+      - name: Pin the read-only camera probe patch file
+        if: inputs.patch == 'camera-port-probe-v173'
+        run: printf '%s  %s\n' '70ceddcb386071bffe865fe04d69c0366bce7b6aa300654d04d62f4cc164f395' '.github/function-patches/cos-operations-pages/camera-port-probe-v173.json' | sha256sum -c -
+      - name: Pin the read-only camera probe rollback file
+        if: inputs.patch == 'rollback-camera-port-probe-to-v173'
+        run: printf '%s  %s\n' '0ed0bc702b7ef5ad7c462f8e99bc81fb9f33406c94b7a140a6756b6a3ef5d813' '.github/function-patches/cos-operations-pages/rollback-camera-port-probe-to-v173.json' | sha256sum -c -
       - name: Pin the read-only live archive preflight
-        run: printf '%s  %s\n' '665a75abbe40a6c13a9736c885decde2891f9d2fd021158dee6dce3ed45e1e54' '.github/scripts/preflight-live-function-pins.mjs' | sha256sum -c -
+        run: printf '%s  %s\n' '9194a1b49a5702fdc14e6dca204ea9207b30a9e659bcafcdcf597e7163e886d9' '.github/scripts/preflight-live-function-pins.mjs' | sha256sum -c -
       - name: Choose the recorded patch path
         id: recorded
         run: |

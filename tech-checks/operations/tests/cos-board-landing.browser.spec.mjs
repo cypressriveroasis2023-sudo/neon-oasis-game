@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import {mountFleet, field, fresh, units as fleetUnits} from './fleet-dashboard-fixtures.mjs';
+import {resource, snapshot} from './fixtures/camera-evidence-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
 
 const unit = (name, extra = {}) => ({
@@ -1161,13 +1162,138 @@ test('the bold checker uses the exact A#, retains a blocked reason, and only col
   await grab('check-unconfirmed');
   next={status:'online', reason:'Fixture service port responds.', checkedAt:fresh};
   await run();
-  await expect.poll(result).toMatchObject({tone:'box chkb check-reachable', title:'Connection check: Online', control:false});
+  // The shared tracker port answered. This unit's own camera is still offline, so the card must not say Online.
+  await expect.poll(result).toMatchObject({tone:'box chkb check-problem', title:'Connection check: Problem', control:false});
+  expect((await result()).detail).toContain('Cam 1 offline (Star4Live)');
+  expect((await result()).detail).not.toContain('Connection check: Online');
+  expect(await inBoard(host, root => root.querySelector('#cameraRows .cam').textContent)).toContain('Offline · Star4Live');
   await grab('check-online');
   next={status:'offline', reason:'Fixture service port does not respond.', checkedAt:fresh};
   await run();
-  await expect.poll(result).toMatchObject({tone:'box chkb check-down', title:'Connection check: Offline', control:false});
+  await expect.poll(result).toMatchObject({tone:'box chkb check-problem', title:'Connection check: Problem', control:false});
+  expect((await result()).detail).toContain('Cam 1 offline (Star4Live)');
   expect(sent).toEqual([{productIds:[target]},{productIds:[target]},{productIds:[target]}]);
   expect(state.errors).toEqual([]);
+});
+
+test('the read-only probe covers a shared port set: all answering is Online, one miss is Check', async ({page}, info) => {
+  test.skip(info.project.name !== 'mobile-390', 'mobile card workflow');
+  const address = '203.0.113.10';
+  const ports = [1400, 1500, 1600];
+  const helios = unit('HELIOS 006', {
+    productId: '1833006', cameras: 3, online: 3, publicIp: address,
+    cameraList: [
+      {name: 'Helios 006 / Cam 001', status: 'online', atSite: true, port: 1400},
+      {name: 'Helios 006 / Cam 002', status: 'online', atSite: true, port: 1500},
+      {name: 'Helios 006 / PTZ 003 & 004', status: 'online', atSite: true, port: 1600},
+    ],
+  });
+  // These rows are the saved connections, not extra cameras. A provider name would be listed beside the three real cameras.
+  const saved = {kind: 'service_port', source: 'Direct service-port check', resource: 'service', active: true, status: 'online', observedAt: fresh, lastOnlineAt: null};
+  const health = snapshot([11, 12, 13].map(id => resource(id, 'HELIOS 006', {status: 'review', connection: {publicIp: address, ports}, evidence: saved})));
+  const probes = [];
+  const writes = [];
+  let miss = 0;
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf([helios]), health});
+  await editServer(page, [helios]);
+  await page.route('**/functions/v1/cos-router-details', async route => {
+    const headers = {'access-control-allow-origin': route.request().headers().origin || '*', 'access-control-allow-methods': 'POST,OPTIONS', 'access-control-allow-headers': 'authorization,content-type'};
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    return route.fulfill({headers, json: {routers: [{unit: 'HELIOS 006', serial: 'TEST006', status: 'online', at: fresh, carrier: 'Fixture LTE'}], units: [], unmatched: []}});
+  });
+  await page.route('**/functions/v1/cos-operations-pages', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    const envelope = request.postDataJSON();
+    if (envelope.path === '/api/product-connections/verify') {
+      return route.fulfill({headers: {'access-control-allow-origin': request.headers().origin || '*'}, json: {
+        contract: 'COS_VERIFY_PRODUCTS_NOW_V1',
+        items: [{productId: '1833006', status: 'online', reason: 'Fixture shared port answered.', checkedAt: fresh}],
+      }});
+    }
+    if (typeof envelope.path === 'string' && envelope.path.endsWith('/probe')) {
+      probes.push(envelope.body);
+      return route.fulfill({headers: {'access-control-allow-origin': request.headers().origin || '*'}, json: {
+        contract: 'COS_CAMERA_PORT_PROBE_V1', probeOnly: true,
+        deviceId: Number(envelope.path.split('/')[4]), unitKey: envelope.body.unitKey, publicIp: envelope.body.publicIp, mode: 'ports',
+        checkedAt: fresh,
+        ports: envelope.body.ports.map(port => ({port, reachable: port !== miss, latencyMs: port === miss ? null : 4})),
+      }});
+    }
+    if (typeof envelope.path === 'string' && envelope.path.endsWith('/check')) {
+      writes.push(envelope.path);
+      return route.fulfill({status: 500, json: {error: 'writing path'}});
+    }
+    return route.fallback();
+  });
+  await page.reload();
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(() => tiles(host)).toMatchObject({Online: '1'});
+  await inBoard(host, root => [...root.querySelectorAll('.tile')].find(tile => tile.querySelector('.lab').textContent === 'Online').click());
+  await openUnit(host, 'Helios 006');
+  await expect.poll(() => inBoard(host, root => root.querySelector('#panel .router-quick')?.textContent || '')).toContain('Connected');
+  const result = () => inBoard(host, root => {
+    const box = root.getElementById('chkBox');
+    return {title: box?.querySelector('strong')?.textContent || '', detail: box?.querySelector('p')?.textContent || '', cameras: [...root.querySelectorAll('#cameraRows .cam')].map(row => row.textContent)};
+  });
+  await inBoard(host, root => root.querySelector('#panel .tool.t-ck').click());
+  await expect.poll(async () => ({...(await result()), probes: probes.length, errors: state.errors.slice()})).toMatchObject({title: 'Connection check: Online', probes: 1, errors: []});
+  expect((await result()).detail).toContain('Router online · 3 of 3 cameras answering');
+  expect(probes).toHaveLength(1);
+  expect(writes).toEqual([]);
+  miss = 1400;
+  await inBoard(host, root => root.querySelector('#panel .tool.t-ck').click());
+  await expect.poll(() => result()).toMatchObject({title: 'Connection check: Check'});
+  expect((await result()).detail).toContain('Cam 001 not answering');
+  expect((await result()).detail).not.toContain('Offline');
+  expect((await result()).cameras.join('\n')).toContain('Not answering');
+  expect((await result()).cameras.join('\n')).not.toContain('Offline');
+  expect(probes).toHaveLength(2);
+  expect(writes).toEqual([]);
+});
+
+test('a missing read-only probe says it is not on the server yet and does not call the writing check', async ({page}, info) => {
+  test.skip(info.project.name !== 'mobile-390', 'mobile card workflow');
+  const address = '203.0.113.10';
+  const helios = unit('HELIOS 006', {
+    productId: '1833006', cameras: 1, online: 1, publicIp: address,
+    cameraList: [{name: 'Helios 006 / Cam 001', status: 'online', atSite: true, port: 1400}],
+  });
+  const saved = {kind: 'service_port', source: 'Direct service-port check', resource: 'service', active: true, status: 'online', observedAt: fresh, lastOnlineAt: null};
+  const health = snapshot([resource(11, 'HELIOS 006', {status: 'review', connection: {publicIp: address, ports: [1400]}, evidence: saved})]);
+  const writes = [];
+  const {app} = await mountFleet(page, false, {cameraStatus: reportOf([helios]), health});
+  await editServer(page, [helios]);
+  await page.route('**/functions/v1/cos-operations-pages', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    const envelope = request.postDataJSON();
+    if (envelope.path === '/api/product-connections/verify') {
+      return route.fulfill({headers: {'access-control-allow-origin': request.headers().origin || '*'}, json: {
+        contract: 'COS_VERIFY_PRODUCTS_NOW_V1',
+        items: [{productId: '1833006', status: 'online', reason: 'Fixture shared port answered.', checkedAt: fresh}],
+      }});
+    }
+    if (typeof envelope.path === 'string' && envelope.path.endsWith('/probe')) {
+      return route.fulfill({status: 404, headers: {'access-control-allow-origin': request.headers().origin || '*'}, json: {error: 'COS endpoint not found.'}});
+    }
+    if (typeof envelope.path === 'string' && envelope.path.endsWith('/check')) {
+      writes.push(envelope.path);
+      return route.fulfill({status: 500, json: {error: 'writing path'}});
+    }
+    return route.fallback();
+  });
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(() => tiles(host)).toMatchObject({Online: '1'});
+  await inBoard(host, root => [...root.querySelectorAll('.tile')].find(tile => tile.querySelector('.lab').textContent === 'Online').click());
+  await openUnit(host, 'Helios 006');
+  await inBoard(host, root => root.querySelector('#panel .tool.t-ck').click());
+  const detail = () => inBoard(host, root => root.getElementById('chkBox')?.textContent || '');
+  await expect.poll(detail).toContain('Connection check: Check');
+  expect(await detail()).toContain('The read-only camera probe is not on the server yet, so this is not an Online result.');
+  expect(writes).toEqual([]);
 });
 
 test('shows only a unique saved InHand router beside the camera check without merging their statuses', async ({page}, info) => {

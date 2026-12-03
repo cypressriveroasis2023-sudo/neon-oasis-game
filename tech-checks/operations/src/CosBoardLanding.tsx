@@ -1,6 +1,10 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {api, openLegacy} from './api';
 import {readSingleVerification} from './fleetVerificationRun';
+import {readConnectionCheck} from './connectionCheckResult';
+import {assignProbes, camerasOnUnit, probeTargets, providerCameras, unitCheckPath, type LiveCameraFact} from './liveCameraCheck';
+import {CAMERA_PORT_PROBE_CONTRACT} from '../../supabase/functions/cos-operations-pages/cameraPortProbe';
+import {exactUnitName} from '../../supabase/functions/cos-operations-pages/routers';
 import {cameraFeedCensus, cameraFeedClock, recorderLinksFromHealth} from './sharedFleetCounts';
 import {STAR_UNIT_STATUS_CONTRACT, type UnitCameraStatus} from '../shared/starUnitStatus';
 import type {CameraRow} from './cameraEvidence';
@@ -27,6 +31,68 @@ import {addSims, managerHost, managerKnown, managerPhoto, markSim, requireSims, 
  * Tells the page around the frame that the board is, or is no longer, the TV display, so it gives the frame the
  * whole window and takes it back afterwards. It is the message the older TV display sends.
  */
+/**
+ * Probe each distinct saved address once. The server checks the address and
+ * ports against the saved record. The writing camera check is not called.
+ * A missing read-only route means the probe is not deployed yet.
+ */
+async function probeListedCameras(
+  unitKey: string,
+  listed: readonly {name: string; status: 'online' | 'offline' | 'unknown'; port: number | null}[],
+  rows: readonly CameraRow[] | null | undefined,
+  providerLabel: string,
+): Promise<{cameras: LiveCameraFact[]; unavailable: boolean}> {
+  const key = exactUnitName(unitKey);
+  const devices: {id: string; publicIp: string; ports: number[]; unit: string}[] = [];
+  const seen = new Set<string>();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const connection = row?.connection;
+    const id = String(row?.id ?? '');
+    if (!key || exactUnitName(row?.unit) !== key || row?.trackerOnly || seen.has(id)) continue;
+    if (!connection?.publicIp || !Array.isArray(connection.ports) || !connection.ports.length) continue;
+    seen.add(id);
+    devices.push({id, publicIp: connection.publicIp, ports: connection.ports, unit: row.unit});
+  }
+  const targets = probeTargets(devices);
+  const probed: {ports: number[]; outcome: 'error' | 'unavailable' | {port: number; reachable: boolean}[]}[] = [];
+  let unavailable = false;
+  for (const target of targets) {
+    if (unavailable) {
+      probed.push({ports: target.ports, outcome: 'unavailable'});
+      continue;
+    }
+    const device = {id: target.id, unit: devices.find(row => row.id === target.id)?.unit || unitKey, connection: {publicIp: target.publicIp, ports: target.ports}};
+    try {
+      const response = await api.post('/api/camera-health/devices/' + target.id + '/probe', {
+        unitKey: device.unit, publicIp: target.publicIp, ports: target.ports, mode: 'ports',
+      });
+      const data = response.data as {contract?: string; probeOnly?: boolean};
+      if (data?.contract !== CAMERA_PORT_PROBE_CONTRACT || data.probeOnly !== true) {
+        unavailable = true;
+        probed.push({ports: target.ports, outcome: 'unavailable'});
+        continue;
+      }
+      const result = readConnectionCheck(response.data, device, 'ports');
+      probed.push({ports: target.ports, outcome: result.ports.map(port => ({port: port.port, reachable: port.reachable}))});
+    } catch (error) {
+      const status = Number((error as {response?: {status?: number}})?.response?.status);
+      if (status === 404 || status === 405 || status === 501) {
+        unavailable = true;
+        probed.push({ports: target.ports, outcome: 'unavailable'});
+      } else {
+        probed.push({ports: target.ports, outcome: 'error'});
+      }
+    }
+  }
+  const probes = assignProbes(listed, probed);
+  return {
+    unavailable,
+    cameras: listed.map((camera, index) => ({
+      name: camera.name, port: camera.port, provider: camera.status, providerLabel, probe: probes[index],
+    })),
+  };
+}
+
 function showTv(on: boolean) {
   if (window.parent === window || window.location.origin === 'null') return;
   window.parent.postMessage({type: 'COS_TV_BOARD_DISPLAY_MODE', active: on}, window.location.origin);
@@ -105,6 +171,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   deliver.current = onFeed;
   const held = useRef(feed);
   held.current = feed;
+  const healthRows = useRef(recorderRows);
+  healthRows.current = recorderRows;
   const ready = useRef(onReady);
   ready.current = onReady;
   const none = useRef(onNone);
@@ -278,14 +346,32 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         // reached, is not a check: the card keeps the old reading and says so.
         const item = readSingleVerification((await api.post('/api/product-connections/verify', {productIds: [productId]})).data, productId);
         if (item.status === 'unknown') throw new Error('The check did not reach the cameras' + (item.reason ? ': ' + item.reason : '.') + ' Still showing the last reading.');
-        const at = item.checkedAt ? new Date(item.checkedAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
-        const found = (item.status === 'online' ? 'Online' : 'Offline') + (at ? ' at ' + at : '') + (item.reason ? ' · ' + item.reason : '');
-        const tone = item.status === 'online' ? 'up' as const : 'down' as const;
+        const unit = held.current?.find(row => row.unit === _unitKey);
+        const listed = unit ? camerasOnUnit(unit, providerCameras(healthRows.current, unit.unit)).filter(camera => camera.onUnit) : [];
+        const path = unitCheckPath(unit?.source, listed.length);
+        // Only Avigilon, which has no per-camera feed, keeps the unit service-port result.
+        if (path === 'avigilon') {
+          const at = item.checkedAt ? new Date(item.checkedAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
+          const found = (item.status === 'online' ? 'Online' : 'Offline') + (at ? ' at ' + at : '') + (item.reason ? ' · ' + item.reason : '');
+          const tone = item.status === 'online' ? 'up' as const : 'down' as const;
+          const result = checked((await api.get('/api/unit-camera-status')).data);
+          if (started !== generation.current) return {said: found + '. The board had already moved on, so tap Refresh to see it.', tone};
+          take.current(result);
+          return {said: found + '.', tone};
+        }
+        if (path === 'unlisted') {
+          const result = checked((await api.get('/api/unit-camera-status')).data);
+          if (started === generation.current) take.current(result);
+          return {said: 'No camera on this unit was listed for a live check. This is not an Online result.', tone: 'check' as const, cameras: []};
+        }
+        const probed = await probeListedCameras(_unitKey, listed, healthRows.current, unit?.source === 'reconeyez' ? 'Recon cloud' : 'Star4Live');
         const result = checked((await api.get('/api/unit-camera-status')).data);
-        // The board moved on while the check ran. The answer is still true; this reading may not be.
-        if (started !== generation.current) return {said: found + '. The board had already moved on, so tap Refresh to see it.', tone};
-        take.current(result);
-        return {said: found + '.', tone};
+        const note = [
+          probed.unavailable ? 'The read-only camera probe is not on the server yet, so this is not an Online result.' : '',
+          started !== generation.current ? 'The board had already moved on, so tap Refresh to see it.' : '',
+        ].filter(Boolean).join(' ');
+        if (started === generation.current) take.current(result);
+        return {said: '', tone: 'info' as const, cameras: probed.cameras, note};
       },
       // An A# linked by hand from the unit card (James, 25 Nov), for a unit mHelp could not match by name. Tech Check
       // checks the person and the A#; only the server's own confirmation is called linked.

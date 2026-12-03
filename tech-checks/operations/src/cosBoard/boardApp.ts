@@ -17,6 +17,7 @@ import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
+import {liveCameraCard} from '../liveCameraCheck';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -828,22 +829,31 @@ function diagBox(v, todo){ const d=diagnose(v);
     h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}))]))); }
 function camsBox(v){
   if(v.mhOnly) return null;
-  const list = S.dev && S.dev[v.k];
+  const list = (S.dev && S.dev[v.k]) || [];
+  const live = S.chk && S.chk.unit===v.id && S.chk.state==="done" && Array.isArray(S.chk.lines) ? S.chk.lines : null;
   const provider = v.u.s==="a" ? "Avigilon/COS" : v.u.s==="r" ? "Recon cloud" : "Star4Live";
-  const ip0 = v.ip && IPV4.test(v.ip) ? v.ip : "";
-  const addr = ip0 ? addrLine(ip0, v.hand.ip) : h("p",{class:"note s-down",text:"COS has no IP address saved for this unit. Owner or IT can add it under Fix the record."});
-  if(!list || !list.length) return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
-    v.u.s==="a" && ip0 ? portRows(ip0, [["Web",80,"http"],["HTTPS",443,"https"],["HTTPS",8443,"https"]]) : null,
+  const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
+  const addr = ip ? addrLine(ip, v.hand.ip) : h("p",{class:"note s-down",text:"COS has no IP address saved for this unit. Owner or IT can add it under Fix the record."});
+  if(!list.length && !(live && live.length)) return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
+    v.u.s==="a" && ip ? portRows(ip, [["Web",80,"http"],["HTTPS",443,"https"],["HTTPS",8443,"https"]]) : null,
     h("p",{class:"note",text:"No individual camera readings available here from "+provider+". A unit connection result is not a camera-by-camera test."}));
   /* James, 25 Nov: "a link to each cameras interface directly." Each camera's own page through the router's forwarded
      port (1400 → .14, 1500 → .15, 1600 → .16, 1700 → .17, 1900 → .19; https on the same port + 43). */
-  const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
   const camLinks = c => v.u.s!=="a" && ip && c.p ? h("span",{class:"camlinks"},
     h("a",{class:"lk camlk",href:"http://"+ip+":"+c.p,target:"_blank",rel:"noopener noreferrer"},"Web"),
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
-  return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr, list.map(c=>h("div",{class:"cam"},
-    h("div",null,h("b",{text:c.name}),h("span",{text:[c.type,c.model,c.fw ? "firmware "+c.fw : ""].filter(Boolean).join(" · ")}),camAddr(ip,c),camLinks(c)),
-    h("span",{class:"cst "+(c.st===1?"ok":c.st===0?"bad":"unk"),text: c.st===1 ? "Online" : c.st===0 ? "Offline"+(c.lo ? " since "+when(c.lo) : "") : "No reading"}))),
+  const liveOf = name => live && live.find(line => String(line.name).toUpperCase()===String(name||"").toUpperCase());
+  const row = c => {
+    const own = liveOf(c.name);
+    const text = own ? own.label : (c.st===1 ? "Online" : c.st===0 ? "Offline"+(c.lo ? " since "+when(c.lo) : "") : "No reading");
+    const tone = own ? (own.state==="answering" ? "ok" : own.state==="offline" ? "bad" : "unk") : (c.st===1 ? "ok" : c.st===0 ? "bad" : "unk");
+    return h("div",{class:"cam"},
+      h("div",null,h("b",{text:c.name}),h("span",{text:[c.type,c.model,c.fw ? "firmware "+c.fw : ""].filter(Boolean).join(" · ")}),camAddr(ip,c),camLinks(c)),
+      h("span",{class:"cst "+tone,text:text}));
+  };
+  const listed = new Set(list.map(c => String(c.name).toUpperCase()));
+  const missing = live ? live.filter(line => !listed.has(String(line.name).toUpperCase())).map(line => row({name:line.name, type:"", model:"", fw:"", st:null})) : [];
+  return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr, list.map(row), missing,
     S.devAt ? h("p",{class:"note",text:"Camera list read "+when(S.devAt)+"."}) : null); }
 /* Addresses on the card (James, 3 Dec 2026: "I don't even see the current IP address and ports"). A camera answers on
    the unit's public IP at its forwarded port; inside the unit it is 192.168.10.<port/100> (1400 -> .14). */
@@ -1349,10 +1359,12 @@ function drawPanel(){
     const c = S.chk && S.chk.unit===v.id ? S.chk : null, pid = checkPid(v);
     if(!pid) cb=h("p",{class:"note",id:"chkBox",style:"margin:-4px 2px 0",text:"This unit has no A# in COS yet, so there is nothing to check it against. "+(canLinkA(v) && S.can===true ? "Add it under Fix the record with Add A#." : "Give it an A# in mHelp first.")});
     else if(c){
-      const tone = c.state==="run" ? "checking" : c.state==="fail" ? "unconfirmed" : c.tone==="up" ? "reachable" : c.tone==="down" ? "down" : "unconfirmed";
-      const heading={checking:"Checking the cameras",unconfirmed:"No confirmed result",reachable:"Connection check: Online",down:"Connection check: Offline"}[tone];
+      const tone = c.state==="run" ? "checking" : c.state==="fail" ? "unconfirmed" : c.tone==="up" ? "reachable" : c.tone==="down" ? "down" : c.tone==="problem" ? "problem" : c.tone==="check" ? "check" : "unconfirmed";
+      const heading={checking:"Checking the cameras",unconfirmed:"No confirmed result",reachable:"Connection check: Online",down:"Connection check: Offline",problem:"Connection check: Problem",check:"Connection check: Check"}[tone];
+      const lines = Array.isArray(c.lines) ? c.lines : [];
       cb=h("div",{class:"box chkb check-"+tone,id:"chkBox",role:"status","aria-live":"polite"},
-        h("strong",{class:"check-title",text:heading}),c.said ? h("p",{class:"check-detail",text:c.said}) : null);
+        h("strong",{class:"check-title",text:heading}),c.said ? h("p",{class:"check-detail",text:c.said}) : null,
+        lines.length ? h("ul",{class:"check-cams"}, lines.map(cam => h("li",null, h("b",{text:cam.name}), " · "+cam.label))) : null);
     }
   }
   const tools = toolsBar(v), sbx = sentBox(v);
@@ -1641,8 +1653,15 @@ async function checkNow(v){
   S.busy=true; S.chk={unit:v.id, state:"run", said:""}; drawPanel();
   try{
     const got = await hooks.onCheckUnit(v.k, checkPid(v));
-    const said = got && typeof got==="object" ? got.said : got, tone = got && typeof got==="object" ? got.tone : "info";
-    S.chk={unit:v.id, state:"done", tone: tone==="up"||tone==="down" ? tone : "info", said: said || "The check finished, but COS was not told what it found. Tap Refresh."};
+    let said = got && typeof got==="object" ? got.said : got, tone = got && typeof got==="object" ? got.tone : "info", lines = null;
+    if (got && typeof got==="object" && Array.isArray(got.cameras) && got.cameras.length) {
+      const ih = inhandNow(v.u).st;
+      const card = liveCameraCard({router: ih==="on" ? "online" : ih==="of" ? "offline" : "unknown", cameras: got.cameras});
+      said = card.detail + (got.note ? " " + got.note : "");
+      tone = card.tone;
+      lines = card.lines;
+    }
+    S.chk={unit:v.id, state:"done", tone: tone==="up"||tone==="down"||tone==="problem"||tone==="check" ? tone : "info", said: said || "The check finished, but COS was not told what it found. Tap Refresh.", lines};
   }catch(err){
     S.chk={unit:v.id, state:"fail", said: (err && err.message) || "COS could not run the check."};
   }
