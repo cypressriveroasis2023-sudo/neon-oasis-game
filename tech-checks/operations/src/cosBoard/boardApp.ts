@@ -135,6 +135,9 @@ const RESPONSIVE_BOARD_CSS = `
 `;
 /* Field stands: a colour of their own that is none of the camera states, and a square, so shape says it too. */
 const STAND_CSS = `
+#mapNote .mapkey summary{cursor:pointer;list-style-position:inside}
+#mapNote .mapkey summary:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:6px}
+#mapNote .mapkeytext{display:block;margin-top:6px}
 :host{--stand:#b794f6}
 .s-stand{--c:var(--stand)}
 .dot.s-stand,.chip .dot.s-stand{border-radius:2px}
@@ -1563,7 +1566,11 @@ function drawMap(vs){
   // The board's tiles count every field unit; the map can only draw the ones
   // with a pin. Saying "193 of 198" here ties the two screens together, so the
   // gap reads as units without a pin rather than as the two screens disagreeing.
-  $("mapNote").textContent = unitPts+" of "+field.length+" field units on the map"+(hand ? ", "+hand+" from an address typed by hand" : "")+(stands.length ? ", and "+standPts+" of "+stands.length+" field stands. A stand is a square: a square pin where it is the only thing at a site, a small square on a camera pin where it shares the site. Stands have no cameras, so they never change a pin's colour" : "")+". A full colour means every unit at that spot is in that state. A ring is a mix, and its red number is how many are down. Tap a pin to open it. Pins mark the site address from mHelp unless someone typed an address in COS. Shop units are not on the map."+(M.failed ? " The background map didn't load, but the pins still work." : "");
+  /* James, 3 Dec: the paragraph under the map is hidden. One short line says how much is on the map; a tap opens
+     how to read it, and it stays open or closed as he left it. */
+  const noteHead = unitPts+" of "+field.length+" field units on the map"+(stands.length ? " · "+standPts+" of "+stands.length+" stands" : "");
+  const noteBody = (hand ? hand+" from an address typed by hand. " : "")+(stands.length ? "A stand is a square: a square pin where it is the only thing at a site, a small square on a camera pin where it shares the site. Stands have no cameras, so they never change a pin's colour. " : "")+"A full colour means every unit at that spot is in that state. A ring is a mix, and its red number is how many are down. Tap a pin to open it. Pins mark the site address from mHelp unless someone typed an address in COS. Shop units are not on the map."+(M.failed ? " The background map didn't load, but the pins still work." : "");
+  $("mapNote").replaceChildren(h("details",{class:"mapkey",open:M.keyOpen===true,ontoggle:ev=>{ M.keyOpen=ev.currentTarget.open; }},h("summary",{text:noteHead}),h("span",{class:"mapkeytext",text:noteBody})));
   $("mapList").replaceChildren(...(none.length ? [h("div",{class:"count",text:none.length+" field unit"+(none.length===1?"":"s")+" with no pin yet."}), ...none.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(rowEl)] : []));
   drawMsg(); drawSel(); paint();
 }

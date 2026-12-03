@@ -1287,13 +1287,21 @@ test('field stands are on the map and have a list of their own, and never touch 
   expect(await inBoard(host, root => [...root.querySelectorAll('#mapChips .chip')].map(chip => [chip.textContent, chip.querySelector('.dot')?.className ?? '']))).toEqual([
     ['All 1', ''], ['Stands 2', 'dot s-stand'], ['Down 0', 'dot s-down'], ['Camera issues 0', 'dot s-issues'], ['Unknown 1', 'dot s-unknown'], ['Up 0', 'dot s-up'],
   ]);
-  expect(await inBoard(host, root => root.getElementById('mapNote').textContent)).toContain('1 of 1 field units on the map, and 2 of 2 field stands.');
+  // Under the map there is one short line. How to read the map is folded away until it is tapped, and stays as it was left.
+  expect(await inBoard(host, root => root.querySelector('#mapNote summary').textContent)).toBe('1 of 1 field units on the map · 2 of 2 stands');
+  const key = () => inBoard(host, root => { const details = root.querySelector('#mapNote details'); return {open: details.open, shown: root.querySelector('#mapNote .mapkeytext').checkVisibility()}; });
+  expect(await key()).toEqual({open: false, shown: false});
+  expect(await inBoard(host, root => root.getElementById('mapNote').textContent)).toContain('A stand is a square');
+  await inBoard(host, root => root.querySelector('#mapNote summary').click());
+  await expect.poll(key).toEqual({open: true, shown: true});
   // Stands alone: both are squares.
   await inBoard(host, root => [...root.querySelectorAll('#mapChips .chip')].find(chip => chip.textContent.startsWith('Stands')).click());
   await expect.poll(pins).toEqual([
     {label:'Solar Stand 077, Solar Stand', circle:'', square:'var(--stand)', badge:0},
     {label:'ST 051, Stand', circle:'', square:'var(--stand)', badge:0},
   ]);
+  // The key was opened before the Stands chip redrew the map, and it is still open.
+  expect(await key()).toEqual({open: true, shown: true});
   // Tapping one opens it, and it says what it is.
   await inBoard(host, root => [...root.querySelectorAll('#mapPins .pin')].find(pin => pin.getAttribute('aria-label').startsWith('ST 051')).dispatchEvent(new MouseEvent('click', {bubbles:true})));
   await expect.poll(() => inBoard(host, root => root.getElementById('panel').textContent)).toContain('A stand. It has no cameras of its own, so there is nothing to check.');
