@@ -113,4 +113,12 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 .unitlk{all:unset;cursor:pointer;color:var(--cos-lux-strong);font-size:13.5px;text-decoration:underline;text-underline-offset:3px}
 .unitlk:focus-visible{outline:2px solid var(--cos-lux);outline-offset:2px}
 @media(max-width:700px){.camrow{grid-template-columns:minmax(0,1fr) auto}.camrow .camaddr{grid-column:1/-1}}
+/* The card's camera lines: the address, its inside address and Copy sit on one spaced line (3 Dec 2026). */
+#cosb #panel .cam div span.camaddr,#cosb #panel .cam div span.camlinks{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px}
+#cosb #panel .cam div span.camaddr small{color:var(--cos-mute);font-size:12.5px}
+#cosb #panel .cam div span.camaddr b{display:inline;font-size:15px}
+#cosb #panel .cam{align-items:flex-start;padding:12px 0}
+/* While a live check runs, Check this unit now stays the COS gold button, a little dimmed. */
+#cosb:not(.tv) #panel .tool.t-ck[aria-busy="true"]{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border:0;opacity:.85}
+#cosb:not(.tv) #panel .tool.t-ck[aria-busy="true"] *{color:var(--cos-gold-button-ink)}
 `;

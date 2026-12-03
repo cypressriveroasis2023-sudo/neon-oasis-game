@@ -17,6 +17,7 @@ import {readVrmExtras, type MhelpPlace, type Mppt} from './vrmMppt';
 import {readSchedule, type Schedule} from './mhelpSchedule';
 import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend} from './routerDetails';
+import {readSpeakers} from './heliosSpeakers';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {mountCosBoard} from './cosBoard/boardApp';
 import {readCheckNowPlan, checkNowWaitMs, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
@@ -375,6 +376,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // The board is the screen James works from, so the other COS screens open from it, not only from More.
       // The unit card's router box: InHand status, signal and the :8080 link, read from Tech Check.
       loadRouters: () => readRouterDetails(),
+      // The Helios IP speaker check (port 1700), Owner and IT only.
+      loadSpeakers: () => readSpeakers(),
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
       // Email a vendor from the unit card (James, 25 Nov): SIM cancellations and Eyeforce account changes.
       // The server keeps the templates, decides who may send which, and sends from James's Gmail with IT@ in copy.
