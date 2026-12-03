@@ -182,7 +182,7 @@ test('Today\'s schedule shows each tech, what they are on now and next, with the
     techs: [...root.querySelectorAll('#tvList .tvtech')].map(card => ({on: card.classList.contains('on'), name: card.querySelector('.tvtname').textContent,
       count: card.querySelector('.tvtcount').textContent, now: card.querySelector('.tvtnow').textContent, next: card.querySelector('.tvtnext')?.textContent ?? null})),
     map: !root.getElementById('tvMap').hidden, day: !root.getElementById('tvDay').hidden,
-    lanes: [...root.querySelectorAll('#tvDay .tvdname')].map(n => n.textContent), blocks: root.querySelectorAll('#tvDay .tvdjob').length,
+    lanes: [...root.querySelectorAll('#tvDay .tvdname')].map(n => n.textContent.replace('\n', ' ')), blocks: root.querySelectorAll('#tvDay .tvdjob').length,
     now: root.querySelector('#tvDay .tvdnowlab span')?.textContent ?? null, title: root.getElementById('tvMapTitle').textContent,
   }));
   expect(day.map).toBe(false);

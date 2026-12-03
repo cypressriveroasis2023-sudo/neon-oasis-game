@@ -81,36 +81,53 @@ const TV_SCREENS_CSS = `
 .cosb.tv .tvtnext .tvtwhen{flex:none;font-weight:800;color:var(--cos-lux-strong)}
 .cosb.tv .tvtnext .tvtwhere{font-size:1em}
 .cosb.tv .tvtnote{font-size:clamp(11px,1.6vh,23px);color:var(--cos-lux-strong);font-style:italic}
-.cosb.tv .tvday{min-height:0;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:clamp(8px,1.2vh,18px);background:var(--cos-card);border:1px solid var(--cos-hair);
-  border-radius:clamp(16px,2vh,28px);box-shadow:var(--cos-card-edge);padding:clamp(14px,2vh,32px) clamp(14px,1.3vw,30px);--lab:clamp(96px,9vw,210px);--g:clamp(10px,1vw,22px)}
+.cosb.tv .tvday{min-height:0;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:clamp(6px,1vh,14px);
+  background:radial-gradient(120% 80% at 100% 0%,rgba(216,191,138,.07),transparent 55%),linear-gradient(180deg,#151a23,#0f131a);
+  border:1px solid rgba(216,191,138,.16);border-radius:clamp(18px,2.2vh,30px);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 18px 50px rgba(0,0,0,.35);
+  padding:clamp(16px,2.2vh,36px) clamp(16px,1.5vw,34px) clamp(14px,2vh,30px);--lab:clamp(120px,10.5vw,240px);--g:clamp(12px,1.1vw,26px)}
 .cosb.tv .tvday[hidden],.cosb.tv .tvmap[hidden]{display:none}
-.cosb.tv .tvdhead,.cosb.tv .tvdlane{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);gap:var(--g);align-items:center}
-.cosb.tv .tvdticks{position:relative;height:1.6em;font-size:clamp(11px,1.5vh,22px)}
-.cosb.tv .tvdtick{position:absolute;top:0;transform:translateX(-50%);color:var(--cos-mute);font-weight:700;letter-spacing:.06em}
-.cosb.tv .tvdlanes{position:relative;display:grid;grid-template-rows:repeat(var(--lanes,3),minmax(0,1fr));gap:clamp(8px,1.2vh,16px);min-height:0}
-.cosb.tv .tvdname{font-family:var(--display);font-weight:800;font-size:clamp(14px,2.2vh,32px);color:var(--cos-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cosb.tv .tvdtrack{position:relative;height:100%;box-sizing:border-box;border-radius:clamp(10px,1.4vh,18px);background:repeating-linear-gradient(90deg,var(--cos-hair) 0,var(--cos-hair) 1px,transparent 1px,transparent calc(100%/var(--hrs,11))),rgba(255,255,255,.02);outline:1px solid var(--cos-hair);outline-offset:0}
-.cosb.tv .tvdjob{position:absolute;top:8%;bottom:8%;min-width:6px;border-radius:clamp(8px,1.1vh,14px);padding:.35em .6em;overflow:hidden;display:flex;flex-direction:column;justify-content:center;
-  background:linear-gradient(180deg,#232a37,#171c25);border:1px solid var(--cos-lux-soft);color:var(--cos-ink);font-size:clamp(11px,1.6vh,22px);line-height:1.15}
-.cosb.tv .tvdjob b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cosb.tv .tvdjob em{font-style:normal;color:var(--cos-mute);font-size:.82em;margin-top:.3em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
-.cosb.tv .tvdjob.st-now em{color:rgba(27,20,8,.7)}
-.cosb.tv .tvdjob span{color:var(--cos-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.86em}
-.cosb.tv .tvdjob{container-type:inline-size}
-.cosb.tv .tvdjob{justify-content:flex-start;padding:.5em .65em}
+.cosb.tv .tvdhead,.cosb.tv .tvdlane{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);gap:var(--g);align-items:stretch}
+.cosb.tv .tvdhead{align-items:end;padding-bottom:clamp(4px,.6vh,10px);border-bottom:1px solid rgba(216,191,138,.14)}
+.cosb.tv .tvdticks{position:relative;height:1.7em;font-size:clamp(11px,1.55vh,23px)}
+.cosb.tv .tvdtick{position:absolute;bottom:0;transform:translateX(-50%);color:var(--cos-mute);font-weight:650;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.cosb.tv .tvdlanes{position:relative;display:grid;grid-template-rows:repeat(var(--lanes,2),minmax(0,1fr));gap:clamp(10px,1.4vh,20px);min-height:0}
+.cosb.tv .tvdwho{display:flex;align-items:center;gap:clamp(8px,.8vw,16px);min-width:0}
+.cosb.tv .tvdmark{flex:none;display:grid;place-items:center;width:clamp(34px,4.6vh,64px);height:clamp(34px,4.6vh,64px);border-radius:50%;
+  font-family:var(--display);font-weight:800;font-size:clamp(12px,1.7vh,24px);letter-spacing:.04em;color:var(--cos-lux-strong);
+  background:radial-gradient(circle at 30% 25%,rgba(216,191,138,.22),rgba(216,191,138,.04));border:1px solid rgba(216,191,138,.45);box-shadow:0 0 0 4px rgba(216,191,138,.05)}
+.cosb.tv .tvdwhotxt{min-width:0}
+.cosb.tv .tvdname{white-space:pre-line;font-family:var(--display);font-weight:800;font-size:clamp(14px,2.1vh,31px);line-height:1.08;color:var(--cos-ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cosb.tv .tvdsub{font-size:clamp(10px,1.35vh,19px);color:var(--cos-mute);letter-spacing:.06em;margin-top:.2em}
+.cosb.tv .tvdtrack{position:relative;height:100%;box-sizing:border-box;border-radius:clamp(12px,1.6vh,22px);
+  background:repeating-linear-gradient(90deg,rgba(255,255,255,.055) 0,rgba(255,255,255,.055) 1px,transparent 1px,transparent calc(100%/var(--hrs,11))),
+    repeating-linear-gradient(90deg,rgba(255,255,255,.018) 0,rgba(255,255,255,.018) calc(100%/var(--hrs,11)),transparent calc(100%/var(--hrs,11)),transparent calc(200%/var(--hrs,11)));
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+.cosb.tv .tvdpast{position:absolute;top:0;bottom:0;left:calc(var(--lab) + var(--g));right:0;pointer-events:none;z-index:1}
+.cosb.tv .tvdpast::before{content:"";position:absolute;top:0;bottom:0;left:0;width:var(--x);background:linear-gradient(90deg,rgba(6,8,12,.05),rgba(6,8,12,.32));border-radius:clamp(12px,1.6vh,22px) 0 0 clamp(12px,1.6vh,22px)}
+.cosb.tv .tvdjob{position:absolute;min-width:6px;box-sizing:border-box;border-radius:clamp(10px,1.3vh,18px);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;
+  padding:.65em .8em .65em 1em;color:var(--cos-ink);font-size:clamp(11px,1.6vh,23px);line-height:1.2;z-index:2;container-type:inline-size;
+  background:linear-gradient(180deg,rgba(38,45,58,.96),rgba(24,29,38,.96));border:1px solid rgba(216,191,138,.22);box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.cosb.tv .tvdjob::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--cos-lux-soft)}
+.cosb.tv .tvdjob b{font-family:var(--display);font-weight:800;font-size:1.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cosb.tv .tvdjob span{color:var(--cos-lux);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.82em;letter-spacing:.02em;margin-top:.2em}
+.cosb.tv .tvdjob em{font-style:italic;color:var(--cos-mute);font-size:.82em;margin-top:.45em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+.cosb.tv .tvdjob.st-now{background:linear-gradient(160deg,#f1dcab,#d8bf8a 55%,#b99a5c);color:var(--cos-gold-button-ink);border-color:transparent;box-shadow:0 10px 30px rgba(216,191,138,.28),inset 0 1px 0 rgba(255,255,255,.5)}
+.cosb.tv .tvdjob.st-now::before{background:rgba(27,20,8,.35)}
+.cosb.tv .tvdjob.st-now span{color:rgba(27,20,8,.78)}
+.cosb.tv .tvdjob.st-now em{color:rgba(27,20,8,.68)}
+.cosb.tv .tvdjob.st-done,.cosb.tv .tvdjob.st-off{opacity:.42;filter:saturate(.6);box-shadow:none}
+.cosb.tv .tvdjob.st-done::before,.cosb.tv .tvdjob.st-off::before{background:rgba(255,255,255,.18)}
+.cosb.tv .tvdjob.st-late{border-style:dashed}
 .cosb.tv .tvdjob i{display:none;font-style:normal;font-weight:800;text-align:center}
 .cosb.tv .tvdjob.packed em{display:none}
-@container (max-width:70px){.cosb.tv .tvdjob b{display:none!important}.cosb.tv .tvdjob i{display:block}}
-@container (max-width:120px){.cosb.tv .tvdjob span,.cosb.tv .tvdjob em{display:none}.cosb.tv .tvdjob b{white-space:normal;font-size:.86em;line-height:1.1;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}.cosb.tv .tvdjob{padding:.35em .3em}}
-.cosb.tv .tvdjob.st-now{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border-color:transparent;box-shadow:0 6px 22px rgba(216,191,138,.28)}
-.cosb.tv .tvdjob.st-now span{color:rgba(27,20,8,.72)}
-.cosb.tv .tvdjob.st-done,.cosb.tv .tvdjob.st-off{opacity:.45;border-color:var(--cos-hair)}
-.cosb.tv .tvdjob.st-late{border-style:dashed}
-.cosb.tv .tvdnow{position:absolute;top:0;bottom:0;left:calc(var(--lab) + var(--g));right:0;pointer-events:none}
-.cosb.tv .tvdnow::before{content:"";position:absolute;top:0;bottom:0;left:var(--x);width:2px;margin-left:-1px;background:linear-gradient(180deg,var(--cos-lux-strong),rgba(216,191,138,.25));box-shadow:0 0 14px rgba(216,191,138,.55)}
-.cosb.tv .tvdnowrow{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);gap:var(--g);height:clamp(18px,2.6vh,36px)}
+@container (max-width:70px){.cosb.tv .tvdjob b{display:none!important}.cosb.tv .tvdjob i{display:block}.cosb.tv .tvdjob{padding:.4em .2em .4em .35em}}
+@container (max-width:120px){.cosb.tv .tvdjob span,.cosb.tv .tvdjob em{display:none}.cosb.tv .tvdjob b{white-space:normal;font-size:.86em;line-height:1.1;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}}
+.cosb.tv .tvdnow{position:absolute;top:0;bottom:0;left:calc(var(--lab) + var(--g));right:0;pointer-events:none;z-index:3}
+.cosb.tv .tvdnow::before{content:"";position:absolute;top:-6px;bottom:0;left:var(--x);width:2px;margin-left:-1px;background:linear-gradient(180deg,#f1dcab,rgba(216,191,138,.15));box-shadow:0 0 16px rgba(216,191,138,.6)}
+.cosb.tv .tvdnow::after{content:"";position:absolute;top:-10px;left:var(--x);width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#f1dcab;box-shadow:0 0 0 4px rgba(216,191,138,.2),0 0 14px rgba(216,191,138,.7)}
+.cosb.tv .tvdnowrow{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);gap:var(--g);height:clamp(20px,2.8vh,38px)}
 .cosb.tv .tvdnowlab{position:relative}
-.cosb.tv .tvdnowlab span{position:absolute;top:0;transform:translateX(-50%);z-index:2;background:var(--cos-gold-button);color:var(--cos-gold-button-ink);font-weight:800;font-size:clamp(10px,1.35vh,19px);padding:.2em .6em;border-radius:999px;white-space:nowrap}
+.cosb.tv .tvdnowlab span{position:absolute;top:0;transform:translateX(-50%);z-index:4;background:var(--cos-gold-button);color:var(--cos-gold-button-ink);font-weight:800;font-size:clamp(10px,1.4vh,20px);letter-spacing:.06em;padding:.25em .8em;border-radius:999px;white-space:nowrap;box-shadow:0 4px 14px rgba(216,191,138,.3)}
 .cosb.tv .tvdall{color:var(--cos-mute);font-size:clamp(12px,1.6vh,22px)}
 .cosb.tv .tvdall b{color:var(--cos-lux)}
 .cosb.tv .tvdold{color:var(--cos-lux-strong);font-style:italic}
@@ -2447,8 +2464,11 @@ function drawDay(today){
   for(const l of lanes){ const ends=[]; l.row=new Map();
     for(const j of l.jobs.slice().sort((x,y)=>span(x)[0]-span(y)[0])){ const [a,b]=span(j); let r=ends.findIndex(e=>e<=a+1e-6); if(r<0){ r=ends.length; ends.push(b); } else ends[r]=b; l.row.set(j,r); }
     l.rows=Math.max(1,ends.length); }
+  const initials=n=>n.split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join("").toUpperCase();
   const lane=l=>h("div",{class:"tvdlane"},
-    h("div",{class:"tvdname",text:l.name}),
+    h("div",{class:"tvdwho"}, h("span",{class:"tvdmark",text:initials(l.name)}),
+      h("div",{class:"tvdwhotxt"}, h("div",{class:"tvdname",text:l.name.replace(" ","\n")}),
+        h("div",{class:"tvdsub",text:l.jobs.length+(l.jobs.length===1?" job":" jobs")}))),
     h("div",{class:"tvdtrack"}, ...l.jobs.map(j=>{
       const [a,b]=span(j), st=jobState(j,now)[0], r=l.row.get(j), n=l.rows;
       const top=(4+r*92/n).toFixed(2), tall=(92/n-(n>1?2:0)).toFixed(2);
@@ -2461,7 +2481,7 @@ function drawDay(today){
   box.replaceChildren(...[
     h("div",{class:"tvdhead"}, h("div",{}), h("div",{class:"tvdticks"}, ...ticks)),
     h("div",{class:"tvdnowrow"}, h("div",{}), h("div",{class:"tvdnowlab"}, ...(showNow ? [h("span",{style:"left:"+pct(nowHr),text:"Now · "+ctTime(now)})] : []))),
-    h("div",{class:"tvdlanes"}, ...[...lanes.map(lane), showNow ? h("div",{class:"tvdnow",style:"--x:"+pct(nowHr)}) : null].filter(Boolean)),
+    h("div",{class:"tvdlanes"}, ...[showNow ? h("div",{class:"tvdpast",style:"--x:"+pct(nowHr)}) : null, ...lanes.map(lane), showNow ? h("div",{class:"tvdnow",style:"--x:"+pct(nowHr)}) : null].filter(Boolean)),
     all.length ? h("div",{class:"tvdall"}, h("b",{text:"All day"}), " · "+all.map(j=>(j.tech||"Not assigned")+": "+j.site).join(" · ")) : null].filter(Boolean));
 }
 function tvBuild(){
