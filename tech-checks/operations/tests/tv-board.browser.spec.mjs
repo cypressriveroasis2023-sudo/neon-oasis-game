@@ -33,8 +33,8 @@ test('the TV board is the board drawn large: the same count, the down units by n
   const {frame, host, errors} = await mount(page, {manager: manager()}, reportOf(placed));
   await expect.poll(async () => (await boardTiles(host)).length).toBe(4);
   const counted = await boardTiles(host);
-  // The board's own tiles read Online / Offline now; the TV keeps Down / Camera issues / Unknown / Up. Same numbers.
-  expect(counted).toEqual(['5 Online', '2 Offline', '0 Unknown', '1 Camera Issues']);
+  // The board's own tiles and the TV both say Up / Down (James, 3 Dec: one pair of words everywhere). Same numbers.
+  expect(counted).toEqual(['5 Up', '2 Down', '0 Unknown', '1 Camera Issues']);
   const wide = info.project.name !== 'mobile-390';
   // On a desk the board has a TV button. Everywhere, Boards opens the TV board.
   expect(await inBoard(host, root => root.getElementById('tvGo').getClientRects().length > 0)).toBe(wide);
