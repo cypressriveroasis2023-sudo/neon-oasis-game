@@ -42,8 +42,15 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
  };
  const hasProblem=item=>Object.values(item?.checks||{}).includes(false);
  const RECEIPT_SKIPPED_BATTERY_CHECKS=['delivery_batteries_charged_ok','helios_battery_box_installed_ok','helios_battery_120v_charged_ok'];
+ const selectedEquipment=item=>data.equipment?.find(row=>row.equipment_key===item.equipment_key);
+ const checkoutIdentityIssue=item=>{
+  const row=selectedEquipment(item);
+  if(!row||!TRANSFER_FAMILIES.includes(row.family)||row.family!==row.workflow_type)return 'This unit has no matching handoff checklist. Remove it and review the equipment selection.';
+  if(item.family!==row.family||item.unit_tag!==row.unit_tag)return 'You selected '+row.family+' '+row.unit_tag+'. Confirm that family and number, or remove it and select the correct unit.';
+  return null;
+ };
  const receiptChecks=(item,expected)=>{
-  const type=item.workflow_type||data?.equipment?.find(e=>e.equipment_key===item.equipment_key)?.workflow_type||expected?.family||item.family;
+  const type=expected?.family||selectedEquipment(item)?.family||item.family;
   if(!type||!window.TechCheckRules?.itChecklist)return [];
   return window.TechCheckRules.itChecklist({equipment_type:type,purpose:draft.purpose==='installation'?'DELIVERY':'BACKUP',unit_tag:expected?.unit_tag||item.unit_tag,required_battery_count:installationBatteryPlan(type,item.batteryConfiguration).minimum??0},1)
    .filter(s=>s.kind==='bool'&&(draft.purpose!=='truck_replenishment'||!RECEIPT_SKIPPED_BATTERY_CHECKS.includes(s.field)));
@@ -81,6 +88,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   if(!['return','cancel'].includes(draft.kind)&&!hasTransferPurpose(draft.purpose))return {detail:'IT / Owner must choose whether this handoff is for truck replenishment or installation before it can be signed.'};
   for(let index=0;index<draft.items.length;index++){
    const item=draft.items[index];if(item.missing)continue;
+   if(draft.kind==='checkout'&&checkoutIdentityIssue(item))return {detail:checkoutIdentityIssue(item),control:fieldFor(index,'family')};
    if(draft.kind==='receipt'&&draft.purpose==='truck_replenishment'&&item.receiptMode!=='difference'&&!item.receivedAsListed)return {detail:'Confirm that you received '+item.family+' '+item.unit_tag+' as listed, or report what is different or missing.',control:fieldFor(index,'receivedAsListed')};
    try{parts(item.partsText);}catch(error){return {detail:error.message,control:fieldFor(index,'partsText')};}
    if(draft.kind==='checkout'&&draft.purpose==='installation'){
@@ -253,6 +261,28 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     const simpleReceipt=kind==='receipt'&&purpose==='truck_replenishment',independent=kind==='receipt'&&!simpleReceipt;
     return {...i,family:independent?'':i.family,unit_tag:independent?'':i.unit_tag,simText:independent?'':i.sims.join('\n'),batteryText:kind==='receipt'?'':String(i.battery_count??''),batteryConfiguration:i.battery_configuration||installationBatteryPlan(i.family).configuration,partsText:independent?'':i.parts.map(p=>p.name+' | '+p.quantity).join('\n'),receiptMode:'as_listed',receivedAsListed:false,checks:{},missing:false};
    }),photos:[],signature:newSignature(),notes:'',request:null};
+   if(saved&&(kind==='checkout'||kind==='receipt')){
+    const changedItems=draft.items.filter(item=>{
+     if(kind==='checkout')return item.workflow_type!==selectedEquipment(item)?.workflow_type||checkoutIdentityIssue(item);
+     const sent=transfer?.manifest.find(row=>row.equipment_key===item.equipment_key);
+     return sent&&item.workflow_type&&item.workflow_type!==sent.family;
+    });
+    if(draft.request&&changedItems.length&&!data.transfers.some(t=>t.events?.some(e=>e.kind===kind&&e.id===draft.request.p_request_id))){
+     reset();heading('Verify this handoff before retrying','The saved checklist and equipment do not match. The signed request is still on this device. Ask IT to verify whether this handoff was recorded before retrying.');
+     root.append(element('small','Handoff '+draft.request.p_request_id),button('Back to handoffs',()=>load(),true));return;
+    }
+    if(!draft.request&&changedItems.length){
+     for(const item of changedItems){
+      item.checks={};
+      if(kind==='checkout'){
+       item.workflow_type=selectedEquipment(item)?.workflow_type;
+       item.batteryConfiguration='';item.batteryText='';
+      }else item.workflow_type=transfer.manifest.find(row=>row.equipment_key===item.equipment_key).family;
+     }
+     draft.signature=newSignature();draft.gstep='u'+draft.items.indexOf(changedItems[0])+'-details';
+     draft.familyReview=true;
+    }
+   }
    if(transfer&&draft.revision!==transfer.revision&&!draft.request){
     reset();heading('Handoff changed','Your unsent draft refers to an older revision. Review the latest saved details before recording what you actually received.');
     root.append(element('small','Handoff '+transfer.id+' · current revision '+transfer.revision));
@@ -281,6 +311,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
  function render(transfer){
   reset();heading({checkout:'Check Out / Hand Off',receipt:'Verify equipment received',return:'Check In / Return',cancel:'Cancel this handoff'}[draft.kind],draft.kind==='cancel'?'Use this when it went to the wrong tech, or the unit is not going out after all. The unit goes back to the Shop list. The signed record is kept.':'');root.append(button('Back to handoffs',()=>load(),true));
   if(draft.request){root.append(element('p','This submission may already be saved. Retry exactly the same submission to verify it; do not create a duplicate.'),button('Retry same submission',()=>complete(transfer)));return;}
+  if(draft.familyReview)root.append(element('p','The saved checklist did not match the selected equipment. Verify the unit details, complete its checks again and sign.'));
   const form=element('form');form.noValidate=true;form.setAttribute('aria-label','Equipment transfer form');form.onsubmit=e=>{e.preventDefault();void complete(transfer);};
   if(draft.kind==='checkout'){
    const purpose=element('select');purpose.required=true;purpose.setAttribute('aria-label','What is this equipment for?');purpose.append(new Option('Choose the handoff purpose',''));for(const [value,caption] of Object.entries(TRANSFER_PURPOSES))purpose.append(new Option(caption,value));purpose.value=draft.purpose;purpose.onchange=()=>{draft.purpose=purpose.value;for(const item of draft.items){item.checks={};item.batteryText=purpose.value==='installation'&&installationBatteryPlan(item.workflow_type||item.family).count===0?'0':'';item.batteryConfiguration=installationBatteryPlan(item.workflow_type||item.family).configuration;}changed();render(transfer);};form.append(label('What is this equipment for?',purpose));
@@ -308,7 +339,9 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    if(draft.purpose==='truck_replenishment'&&draft.kind!=='cancel')form.append(element('p','Confirm the equipment you received. Spare batteries are counted separately in your daily truck inventory.','tc-purpose-note'));
   }
   draft.items.forEach((item,index)=>{
-   const expected=transfer?.manifest.find(i=>i.equipment_key===item.equipment_key),group=element('fieldset');group.append(element('legend',(expected?.family||item.family)+' '+(expected?.unit_tag||item.unit_tag)));
+   const expected=transfer?.manifest.find(i=>i.equipment_key===item.equipment_key),group=element('fieldset');
+   const identity=expected||(draft.kind==='checkout'&&selectedEquipment(item))||item;
+   group.append(element('legend',identity.family+' '+identity.unit_tag));
    const simpleReceipt=draft.kind==='receipt'&&draft.purpose==='truck_replenishment',asListed=simpleReceipt&&item.receiptMode!=='difference';
    if(expected)group.append(element('pre','IT sent:\n'+expectedText(expected,draft.purpose),'tc-expected'));
    if(simpleReceipt){
@@ -344,9 +377,9 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
      if(draft.kind==='receipt'&&field==='batteryText')group.append(element('small','Count batteries of the required installation type shown above. If that type was not received, enter 0 and explain the difference in Notes.'));
     }
     const skippedBatteryChecks=['delivery_batteries_charged_ok','helios_battery_box_installed_ok','helios_battery_120v_charged_ok'];
-    const fields=draft.kind==='checkout'?(window.TechCheckRules.itChecklist({equipment_type:item.workflow_type,purpose:draft.purpose==='installation'?'DELIVERY':'BACKUP',unit_tag:item.unit_tag,required_battery_count:installationBatteryPlan(item.workflow_type,item.batteryConfiguration).minimum??0},1).filter(s=>s.kind==='bool'&&(draft.purpose!=='truck_replenishment'||!skippedBatteryChecks.includes(s.field)))):draft.kind==='return'?INTAKE_CHECKS.filter(field=>draft.purpose!=='truck_replenishment'||field!=='batteries_ok').map(field=>({field,label:field.replaceAll('_',' ')})):[];
+    const fields=draft.kind==='checkout'?(window.TechCheckRules.itChecklist({equipment_type:identity.family,purpose:draft.purpose==='installation'?'DELIVERY':'BACKUP',unit_tag:identity.unit_tag,required_battery_count:installationBatteryPlan(identity.family,item.batteryConfiguration).minimum??0},1).filter(s=>s.kind==='bool'&&(draft.purpose!=='truck_replenishment'||!skippedBatteryChecks.includes(s.field)))):draft.kind==='return'?INTAKE_CHECKS.filter(field=>draft.purpose!=='truck_replenishment'||field!=='batteries_ok').map(field=>({field,label:field.replaceAll('_',' ')})):[];
     if(draft.kind==='checkout')group.append(element('small',draft.purpose==='installation'?'Installation preparation checks. Service verifies the received installation package.':'Truck replenishment equipment checks. Daily truck inventory records spare batteries separately.'));
-    for(const step of fields){let caption=step.label.replaceAll('{UNIT}',item.unit_tag).replaceAll('2026 Unit Tracker','2027 Unit Tracker');if(draft.purpose==='truck_replenishment'&&item.workflow_type==='Ranger'&&step.field==='functions_ok')caption='Camera, MPPT, router and all required functions work correctly';if(draft.purpose==='installation'&&item.workflow_type==='Ranger'&&step.field==='delivery_batteries_charged_ok')caption='Is the required LiFePO4 battery charged and ready with this Ranger?';if(draft.kind==='return'){const n=element('select');n.required=true;n.append(new Option('Choose result',''),new Option('Pass','true'),new Option('Needs repair / attention','false'));n.value=item.checks[step.field]===undefined?'':String(item.checks[step.field]);n.onchange=()=>{item.checks[step.field]=n.value===''?undefined:n.value==='true';changed();};group.append(label(caption,n));}else{const n=element('input');n.type='checkbox';n.required=true;n.checked=item.checks[step.field]===true;n.onchange=()=>{item.checks[step.field]=n.checked;changed();};group.append(label(caption,n));}}
+    for(const step of fields){let caption=step.label.replaceAll('{UNIT}',item.unit_tag).replaceAll('2026 Unit Tracker','2027 Unit Tracker');if(draft.purpose==='truck_replenishment'&&identity.family==='Ranger'&&step.field==='functions_ok')caption='Camera, MPPT, router and all required functions work correctly';if(draft.purpose==='installation'&&identity.family==='Ranger'&&step.field==='delivery_batteries_charged_ok')caption='Is the required LiFePO4 battery charged and ready with this Ranger?';if(draft.kind==='return'){const n=element('select');n.required=true;n.append(new Option('Choose result',''),new Option('Pass','true'),new Option('Needs repair / attention','false'));n.value=item.checks[step.field]===undefined?'':String(item.checks[step.field]);n.onchange=()=>{item.checks[step.field]=n.value===''?undefined:n.value==='true';changed();};group.append(label(caption,n));}else{const n=element('input');n.type='checkbox';n.required=true;n.checked=item.checks[step.field]===true;n.onchange=()=>{item.checks[step.field]=n.checked;changed();};group.append(label(caption,n));}}
     photoField(group,item,index);
    }
    if(draft.kind==='checkout')group.append(button('Remove unit',()=>{draft.items.splice(index,1);draft.photos=draft.photos.filter(p=>p.equipment_key!==item.equipment_key);changed();render(transfer);},true));form.append(group);
@@ -455,7 +488,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   }
   if(key==='units'&&draft.kind==='checkout'&&!draft.items.length)return {detail:'Find the unit, pick it, then tap "Add unit to handoff".'};
   if(key.endsWith('-photo')){const index=Number(key.slice(1,key.indexOf('-'))),item=draft.items[index];if(item&&!item.missing&&needsPhoto(item)&&!draft.photos.some(p=>p.equipment_key===item.equipment_key))return {detail:'Take the photo of '+item.family+' '+item.unit_tag+' before you go on.',control:g.form.querySelector('[data-transfer-photo="'+index+'"]')};}
-  if(key.endsWith('-details')&&draft.kind!=='return'){const index=Number(key.slice(1,key.indexOf('-'))),item=draft.items[index];if(item)try{parts(item.partsText);}catch(e){return {detail:e.message,control:fieldFor(index,'partsText')};}}
+  if(key.endsWith('-details')&&draft.kind!=='return'){const index=Number(key.slice(1,key.indexOf('-'))),item=draft.items[index];if(item&&draft.kind==='checkout'&&checkoutIdentityIssue(item))return {detail:checkoutIdentityIssue(item),control:fieldFor(index,'family')};if(item)try{parts(item.partsText);}catch(e){return {detail:e.message,control:fieldFor(index,'partsText')};}}
   return null;
  }
  function go(step){
