@@ -1,5 +1,5 @@
 -- Tech Check: units that are not on mHelp no longer show on IT's Check Out list at all.
--- James's go 2026-12-03 ("240 and 227 are not in mhelp / yes proceed go"). Safe to run twice. Rollback at the end.
+-- Applied 2026-12-03 15:36 UTC, James's go ("240 and 227 are not in mhelp / yes proceed go"). Safe to run twice. Rollback at the end.
 --
 -- Why: after techcheck-mhelp-follow-v1 the old 2026-tracker rows that mHelp does not list (101 the handoff
 -- supports, 224 in all) still showed on the list as "Not on the mHelp equipment list". They read as missing units.
