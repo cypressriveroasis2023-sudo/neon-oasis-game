@@ -2,11 +2,14 @@
  * Scheduled self-repair for the mHelpDesk connection (James, 3 Dec 2026).
  *
  * When mHelpDesk has rejected COS's saved renewal key, this signs in with the saved mHelpDesk user name and
- * password, and hands the fresh pair to the SAME reviewed reconnect path the Owner's Reconnect form uses.
+ * password, and hands the fresh pair to the shared reconnect function (claim, portal check, one renewal, commit).
+ * The Owner form's reauthorize check re-reads the signed-in Owner. This one calls `stillCurrent` and throws 403
+ * unless this attempt is still the newest, still started, and under 3 minutes old. Nothing is saved on that 403.
  * While mHelpDesk is connected it does nothing and contacts nobody at mHelpDesk.
  *
  * No credential, token or provider body may leave this handler or reach a log.
  */
+import {MhelpReconnectError} from '../cos-operations-pages/mhelpReconnect.ts';
 const NATIVE='https://tughscoxralhofrckvxy.supabase.co';
 const AUTH='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/camera-mhelp-readiness';
 const TOKEN='https://login.mhelpdesk.com/connect/token';
@@ -18,8 +21,10 @@ export type AutoReconnectOptions={
  /** Resolves while mHelpDesk is connected; rejects with `reconnectRequired` when the saved key was rejected. */
  connected:()=>Promise<unknown>;
  reconnectRequired:(cause:unknown)=>boolean;
- reconnect:{status:(value:unknown)=>Promise<Row>;reconnect:(value:unknown,reauthorize?:()=>Promise<void>)=>Promise<Row>};
- /** Durable limiter: opens at most one attempt at a time and spaces refused sign-ins hours apart. */
+ reconnect:{status:(value:unknown)=>Promise<{state?:unknown;revision?:unknown}>;reconnect:(value:unknown,reauthorize?:()=>Promise<void>)=>Promise<{state?:unknown;revision?:unknown}>};
+ /** True only while this opened attempt is still the one the limiter may finish. */
+ stillCurrent:(attempt:number)=>Promise<boolean>;
+ /** Opens one attempt. Every opened row counts, whatever later outcome it gets. */
  gate:(revision:number)=>Promise<Row>;
  record:(attempt:number,outcome:string)=>Promise<unknown>;
 };
@@ -91,12 +96,18 @@ export function createAutoReconnect(options:AutoReconnectOptions){
   // 3. Sign in, then hand the pair to the existing reconnect path, which verifies the portal and a renewal before saving.
   const signed=await signIn(options);
   if('reason' in signed)return finish(signed.reason,{ok:false,action:'sign_in',state:'reconnect_required',reason:signed.reason,...(signed.oauthError?{oauthError:signed.oauthError}:{})});
+  const reauthorize=async()=>{
+   let current=false;
+   try{current=await options.stillCurrent(attempt);}catch{current=false;}
+   if(current!==true)throw new MhelpReconnectError(403);
+  };
   try{
-   const saved=await options.reconnect.reconnect({accessToken:signed.pair.accessToken,refreshToken:signed.pair.refreshToken,expectedRevision:revision,requestId:crypto.randomUUID()},async()=>{});
+   const saved=await options.reconnect.reconnect({accessToken:signed.pair.accessToken,refreshToken:signed.pair.refreshToken,expectedRevision:revision,requestId:crypto.randomUUID()},reauthorize);
    if(saved.state!=='committed')return finish('reconnect_unconfirmed',{ok:false,action:'reconnect',state:'reconnect_required',reason:'reconnect_unconfirmed'});
    return finish('reconnected',{ok:true,action:'reconnected',state:'connected',revision:Number.isSafeInteger(saved.revision)?saved.revision:null});
   }catch(cause){
-   const status=row(cause)&&Number.isInteger((cause as Row).status)?Number((cause as Row).status):503;
+   const status=cause instanceof MhelpReconnectError?cause.status:row(cause)&&Number.isInteger((cause as Row).status)?Number((cause as Row).status):503;
+   if(status===403)return finish('reconnect_failed',{ok:false,action:'reconnect',state:'reconnect_required',reason:'attempt_not_current'},403);
    return finish('reconnect_failed',{ok:false,action:'reconnect',state:'reconnect_required',reason:status===409?'reconnect_already_running':'reconnect_failed'});
   }
  };
