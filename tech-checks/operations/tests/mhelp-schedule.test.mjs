@@ -29,6 +29,9 @@ test('city, tech and what they are doing, with no phone, email or contact', () =
   assert.equal(whatOf('', 'Ramiro is the new contact 832-555-1212. Check gate camera.'), 'Check gate camera.');
   assert.equal(whatOf('', 'Gate code 1234. Replace router.'), 'Replace router.');
   assert.equal(cleanName('CityZen Properties LLC - GATE CODE 8675'), 'CityZen Properties LLC');
+  assert.equal(whatOf('Pick up Nov 30th, STOP DECEMBERS BILLING', 'Teddy Good Morning,'), 'Pick up Nov 30th, STOP DECEMBERS BILLING');
+  assert.equal(whatOf('', '16217 NORTH FREEWAY HOUSTON 77090 RII029 Replace battery Victor 11/16/2026'), 'RII029 Replace battery');
+  assert.equal(whatOf('', 'Solar spotter 023 is offline/ swap batteries, and try to move it to where it is getting sun/JM 12-3-26'), 'Solar spotter 023 is offline/ swap batteries, and try to move it to where it is getting sun');
   assert.equal(cleanName('Acme (lockbox 4411)'), 'Acme');
 });
 test('one job from an appointment and its ticket; deleted and hidden never show', () => {

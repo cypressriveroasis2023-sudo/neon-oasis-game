@@ -55,52 +55,79 @@ root.replaceChildren();
 const TV_SCREENS_CSS = `
 .tvscr{color:var(--tx2);font-weight:650;white-space:nowrap}
 /* Today's schedule. Champagne and graphite only: gold marks the time now, never a camera status. */
-.cosb.tv .tvjob{display:grid;grid-template-columns:clamp(74px,6.4vw,150px) minmax(0,1fr);gap:clamp(10px,1vw,24px);align-items:center;position:relative;overflow:hidden;
-  background:var(--cos-card);border:1px solid var(--cos-hair);border-radius:clamp(14px,1.8vh,26px);box-shadow:var(--cos-card-edge);padding:clamp(10px,1.4vh,24px) clamp(14px,1.2vw,28px)}
-.cosb.tv .tvjob::before{content:"";position:absolute;inset:0 auto 0 0;width:clamp(4px,.4vw,8px);background:var(--cos-lux-soft)}
-.cosb.tv .tvjt{display:flex;flex-direction:column;align-items:flex-start;line-height:1;border-right:1px solid var(--cos-hair);padding-right:clamp(8px,.8vw,18px)}
-.cosb.tv .tvjt b{font-family:var(--display);font-weight:800;font-size:clamp(22px,3.6vh,58px);letter-spacing:-.02em;color:var(--cos-ink)}
-.cosb.tv .tvjt span{font-size:clamp(11px,1.5vh,22px);font-weight:750;letter-spacing:.14em;color:var(--cos-lux);margin-top:.25em}
-.cosb.tv .tvjt i{font-style:normal;font-size:clamp(11px,1.45vh,21px);color:var(--cos-mute);margin-top:.45em;white-space:nowrap}
-.cosb.tv .tvjb{min-width:0;display:grid;gap:clamp(2px,.4vh,8px)}
-.cosb.tv .tvjtech{display:flex;align-items:center;gap:.7em;min-width:0}
-.cosb.tv .tvjwho{font-family:var(--display);font-weight:800;font-size:clamp(18px,3vh,46px);line-height:1.08;color:var(--cos-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cosb.tv .tvjpill{margin-left:auto;flex:none;font-size:clamp(10px,1.35vh,20px);font-weight:800;letter-spacing:.1em;text-transform:uppercase;padding:.38em .9em;border-radius:999px;
-  border:1px solid var(--cos-lux-soft);color:var(--cos-lux-strong);background:var(--cos-lux-faint)}
-.cosb.tv .tvjsite{font-size:clamp(13px,2vh,30px);color:var(--cos-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cosb.tv .tvjsite em{font-style:normal;font-weight:800;color:var(--cos-lux)}
-.cosb.tv .tvjplace{color:var(--cos-mute)}
-.cosb.tv .tvjwhat{font-size:clamp(12px,1.75vh,26px);color:var(--cos-mute);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.cosb.tv .tvjob.st-now{border-color:var(--cos-lux-soft);background:linear-gradient(100deg,rgba(216,191,138,.16),rgba(216,191,138,.03) 55%),var(--cos-card-flat);box-shadow:0 0 0 1px rgba(216,191,138,.18),0 10px 34px rgba(216,191,138,.12)}
-.cosb.tv .tvjob.st-now::before{background:var(--cos-gold-button)}
-.cosb.tv .tvjob.st-now .tvjpill{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border-color:transparent}
-.cosb.tv .tvjob.st-done,.cosb.tv .tvjob.st-off{opacity:.5}
-.cosb.tv .tvjob.st-done::before,.cosb.tv .tvjob.st-off::before{background:var(--cos-hair)}
-.cosb.tv .tvjob.st-done .tvjpill,.cosb.tv .tvjob.st-off .tvjpill,.cosb.tv .tvjob.st-late .tvjpill{color:var(--cos-mute);border-color:var(--cos-hair);background:transparent}
-.cosb.tv .tvjob.st-late .tvjpill{border-style:dashed}
-.cosb.tv .tvday{min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:clamp(8px,1.2vh,18px);background:var(--cos-card);border:1px solid var(--cos-hair);
-  border-radius:clamp(16px,2vh,28px);box-shadow:var(--cos-card-edge);padding:clamp(14px,2vh,32px) clamp(14px,1.3vw,30px);--lab:clamp(96px,9vw,210px);--g:clamp(10px,1vw,22px)}
+.cosb.tv .tvtech{position:relative;overflow:hidden;display:grid;gap:clamp(3px,.6vh,10px);background:var(--cos-card);border:1px solid var(--cos-hair);border-radius:clamp(14px,1.8vh,26px);
+  box-shadow:var(--cos-card-edge);padding:clamp(8px,1.15vh,20px) clamp(16px,1.4vw,32px)}
+.cosb.tv .tvtech::before{content:"";position:absolute;inset:0 auto 0 0;width:clamp(4px,.4vw,8px);background:var(--cos-lux-soft)}
+.cosb.tv .tvtech.on{border-color:var(--cos-lux-soft);background:linear-gradient(110deg,rgba(216,191,138,.13),rgba(216,191,138,.02) 60%),var(--cos-card-flat);box-shadow:0 0 0 1px rgba(216,191,138,.16),0 12px 36px rgba(0,0,0,.35)}
+.cosb.tv .tvtech.on::before{background:var(--cos-gold-button)}
+.cosb.tv .tvthead{display:flex;align-items:baseline;gap:.8em;min-width:0}
+.cosb.tv .tvtname{font-family:var(--display);font-weight:800;font-size:clamp(18px,2.9vh,46px);letter-spacing:-.01em;color:var(--cos-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cosb.tv .tvtcount{margin-left:auto;flex:none;font-size:clamp(11px,1.55vh,22px);color:var(--cos-mute);letter-spacing:.04em}
+.cosb.tv .tvtcount b{font-family:var(--display);font-weight:800;font-size:1.35em;color:var(--cos-lux)}
+.cosb.tv .tvtnow{display:grid;gap:clamp(2px,.35vh,6px);padding:clamp(5px,.8vh,14px) clamp(10px,1vw,20px);border-radius:clamp(10px,1.3vh,18px);background:rgba(255,255,255,.025);border:1px solid var(--cos-hair)}
+.cosb.tv .tvtech.on .tvtnow{border-color:rgba(216,191,138,.28);background:rgba(216,191,138,.06)}
+.cosb.tv .tvtlab{display:flex;align-items:center;gap:.8em;font-size:clamp(10px,1.35vh,20px)}
+.cosb.tv .tvtlab b{font-weight:800;letter-spacing:.14em;text-transform:uppercase;padding:.3em .85em;border-radius:999px;background:var(--cos-gold-button);color:var(--cos-gold-button-ink)}
+.cosb.tv .tvtnow.idle .tvtlab b{background:transparent;color:var(--cos-mute);border:1px solid var(--cos-hair);letter-spacing:.1em}
+.cosb.tv .tvtlab span{color:var(--cos-lux-strong);font-weight:750;letter-spacing:.04em}
+.cosb.tv .tvtwhere{font-size:clamp(14px,2.1vh,33px);color:var(--cos-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cosb.tv .tvtwhere em{font-style:normal;font-weight:800;color:var(--cos-lux)}
+.cosb.tv .tvtplace{color:var(--cos-mute)}
+.cosb.tv .tvtwhat{font-size:clamp(12px,1.7vh,26px);color:var(--cos-mute);line-height:1.25;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.cosb.tv .tvtbar{height:clamp(4px,.55vh,8px);border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:.2em}
+.cosb.tv .tvtbar i{display:block;height:100%;border-radius:inherit;background:var(--cos-gold-button);box-shadow:0 0 12px rgba(216,191,138,.5)}
+.cosb.tv .tvtnext{display:flex;align-items:baseline;gap:.7em;min-width:0;font-size:clamp(12px,1.7vh,26px);color:var(--cos-ink)}
+.cosb.tv .tvtnext b{flex:none;font-size:.72em;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--cos-mute)}
+.cosb.tv .tvtnext .tvtwhen{flex:none;font-weight:800;color:var(--cos-lux-strong)}
+.cosb.tv .tvtnext .tvtwhere{font-size:1em}
+.cosb.tv .tvtnote{font-size:clamp(11px,1.6vh,23px);color:var(--cos-lux-strong);font-style:italic}
+.cosb.tv .tvday{min-height:0;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:clamp(6px,1vh,14px);
+  background:radial-gradient(120% 80% at 100% 0%,rgba(216,191,138,.07),transparent 55%),linear-gradient(180deg,#151a23,#0f131a);
+  border:1px solid rgba(216,191,138,.16);border-radius:clamp(18px,2.2vh,30px);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 18px 50px rgba(0,0,0,.35);
+  padding:clamp(16px,2.2vh,36px) clamp(16px,1.5vw,34px) clamp(14px,2vh,30px);--lab:clamp(120px,10.5vw,240px);--g:clamp(12px,1.1vw,26px)}
 .cosb.tv .tvday[hidden],.cosb.tv .tvmap[hidden]{display:none}
-.cosb.tv .tvdhead,.cosb.tv .tvdlane{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);gap:var(--g);align-items:center}
-.cosb.tv .tvdticks{position:relative;height:1.6em;font-size:clamp(11px,1.5vh,22px)}
-.cosb.tv .tvdtick{position:absolute;top:0;transform:translateX(-50%);color:var(--cos-mute);font-weight:700;letter-spacing:.06em}
-.cosb.tv .tvdlanes{position:relative;display:grid;align-content:stretch;grid-auto-rows:minmax(clamp(52px,8vh,100px),clamp(110px,17vh,220px));gap:clamp(8px,1.2vh,16px);min-height:0}
-.cosb.tv .tvdname{font-family:var(--display);font-weight:800;font-size:clamp(14px,2.2vh,32px);color:var(--cos-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cosb.tv .tvdtrack{position:relative;height:100%;border-radius:clamp(10px,1.4vh,18px);background:repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/11 - 1px),var(--cos-hair) calc(100%/11 - 1px),var(--cos-hair) calc(100%/11)),rgba(255,255,255,.02);border:1px solid var(--cos-hair)}
-.cosb.tv .tvdjob{position:absolute;top:10%;bottom:10%;min-width:6px;border-radius:clamp(8px,1.1vh,14px);padding:.35em .6em;overflow:hidden;display:flex;flex-direction:column;justify-content:center;
-  background:linear-gradient(180deg,#232a37,#171c25);border:1px solid var(--cos-lux-soft);color:var(--cos-ink);font-size:clamp(11px,1.6vh,22px);line-height:1.15}
-.cosb.tv .tvdjob b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cosb.tv .tvdjob span{color:var(--cos-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.86em}
-.cosb.tv .tvdjob{container-type:inline-size}
-.cosb.tv .tvdjob i{display:none;font-style:normal;font-weight:800;text-align:center;font-size:.92em}
-@container (max-width:84px){.cosb.tv .tvdjob b,.cosb.tv .tvdjob span{display:none}.cosb.tv .tvdjob i{display:block}.cosb.tv .tvdjob{padding:.2em}}
-.cosb.tv .tvdjob.st-now{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border-color:transparent;box-shadow:0 6px 22px rgba(216,191,138,.28)}
-.cosb.tv .tvdjob.st-now span{color:rgba(27,20,8,.72)}
-.cosb.tv .tvdjob.st-done,.cosb.tv .tvdjob.st-off{opacity:.45;border-color:var(--cos-hair)}
+.cosb.tv .tvdhead,.cosb.tv .tvdlane{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);gap:var(--g);align-items:stretch}
+.cosb.tv .tvdhead{align-items:end;padding-bottom:clamp(4px,.6vh,10px);border-bottom:1px solid rgba(216,191,138,.14)}
+.cosb.tv .tvdticks{position:relative;height:1.7em;font-size:clamp(11px,1.55vh,23px)}
+.cosb.tv .tvdtick{position:absolute;bottom:0;transform:translateX(-50%);color:var(--cos-mute);font-weight:650;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.cosb.tv .tvdlanes{position:relative;display:grid;grid-template-rows:repeat(var(--lanes,2),minmax(0,1fr));gap:clamp(10px,1.4vh,20px);min-height:0}
+.cosb.tv .tvdwho{display:flex;align-items:center;gap:clamp(8px,.8vw,16px);min-width:0}
+.cosb.tv .tvdmark{flex:none;display:grid;place-items:center;width:clamp(34px,4.6vh,64px);height:clamp(34px,4.6vh,64px);border-radius:50%;
+  font-family:var(--display);font-weight:800;font-size:clamp(12px,1.7vh,24px);letter-spacing:.04em;color:var(--cos-lux-strong);
+  background:radial-gradient(circle at 30% 25%,rgba(216,191,138,.22),rgba(216,191,138,.04));border:1px solid rgba(216,191,138,.45);box-shadow:0 0 0 4px rgba(216,191,138,.05)}
+.cosb.tv .tvdwhotxt{min-width:0}
+.cosb.tv .tvdname{white-space:pre-line;font-family:var(--display);font-weight:800;font-size:clamp(14px,2.1vh,31px);line-height:1.08;color:var(--cos-ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cosb.tv .tvdsub{font-size:clamp(10px,1.35vh,19px);color:var(--cos-mute);letter-spacing:.06em;margin-top:.2em}
+.cosb.tv .tvdtrack{position:relative;height:100%;box-sizing:border-box;border-radius:clamp(12px,1.6vh,22px);
+  background:repeating-linear-gradient(90deg,rgba(255,255,255,.055) 0,rgba(255,255,255,.055) 1px,transparent 1px,transparent calc(100%/var(--hrs,11))),
+    repeating-linear-gradient(90deg,rgba(255,255,255,.018) 0,rgba(255,255,255,.018) calc(100%/var(--hrs,11)),transparent calc(100%/var(--hrs,11)),transparent calc(200%/var(--hrs,11)));
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}
+.cosb.tv .tvdpast{position:absolute;top:0;bottom:0;left:calc(var(--lab) + var(--g));right:0;pointer-events:none;z-index:1}
+.cosb.tv .tvdpast::before{content:"";position:absolute;top:0;bottom:0;left:0;width:var(--x);background:linear-gradient(90deg,rgba(6,8,12,.05),rgba(6,8,12,.32));border-radius:clamp(12px,1.6vh,22px) 0 0 clamp(12px,1.6vh,22px)}
+.cosb.tv .tvdjob{position:absolute;min-width:6px;box-sizing:border-box;border-radius:clamp(10px,1.3vh,18px);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start;
+  padding:.65em .8em .65em 1em;color:var(--cos-ink);font-size:clamp(11px,1.6vh,23px);line-height:1.2;z-index:2;container-type:inline-size;
+  background:linear-gradient(180deg,rgba(38,45,58,.96),rgba(24,29,38,.96));border:1px solid rgba(216,191,138,.22);box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.cosb.tv .tvdjob::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--cos-lux-soft)}
+.cosb.tv .tvdjob b{font-family:var(--display);font-weight:800;font-size:1.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cosb.tv .tvdjob span{color:var(--cos-lux);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.82em;letter-spacing:.02em;margin-top:.2em}
+.cosb.tv .tvdjob em{font-style:italic;color:var(--cos-mute);font-size:.82em;margin-top:.45em;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+.cosb.tv .tvdjob.st-now{background:linear-gradient(160deg,#f1dcab,#d8bf8a 55%,#b99a5c);color:var(--cos-gold-button-ink);border-color:transparent;box-shadow:0 10px 30px rgba(216,191,138,.28),inset 0 1px 0 rgba(255,255,255,.5)}
+.cosb.tv .tvdjob.st-now::before{background:rgba(27,20,8,.35)}
+.cosb.tv .tvdjob.st-now span{color:rgba(27,20,8,.78)}
+.cosb.tv .tvdjob.st-now em{color:rgba(27,20,8,.68)}
+.cosb.tv .tvdjob.st-done,.cosb.tv .tvdjob.st-off{opacity:.42;filter:saturate(.6);box-shadow:none}
+.cosb.tv .tvdjob.st-done::before,.cosb.tv .tvdjob.st-off::before{background:rgba(255,255,255,.18)}
 .cosb.tv .tvdjob.st-late{border-style:dashed}
-.cosb.tv .tvdnow{position:absolute;top:0;bottom:0;left:calc(var(--lab) + var(--g));right:0;pointer-events:none}
-.cosb.tv .tvdnow::before{content:"";position:absolute;top:0;bottom:0;left:var(--x);width:2px;margin-left:-1px;background:linear-gradient(180deg,var(--cos-lux-strong),rgba(216,191,138,.25));box-shadow:0 0 14px rgba(216,191,138,.55)}
-.cosb.tv .tvdnow span{position:absolute;top:calc(-1 * (1.7em + clamp(8px,1.2vh,18px)));left:var(--x);transform:translateX(-50%);z-index:2;background:var(--cos-gold-button);color:var(--cos-gold-button-ink);font-weight:800;font-size:clamp(10px,1.35vh,19px);padding:.2em .6em;border-radius:999px;white-space:nowrap}
+.cosb.tv .tvdjob i{display:none;font-style:normal;font-weight:800;text-align:center}
+.cosb.tv .tvdjob.packed em{display:none}
+@container (max-width:70px){.cosb.tv .tvdjob b{display:none!important}.cosb.tv .tvdjob i{display:block}.cosb.tv .tvdjob{padding:.4em .2em .4em .35em}}
+@container (max-width:120px){.cosb.tv .tvdjob span,.cosb.tv .tvdjob em{display:none}.cosb.tv .tvdjob b{white-space:normal;font-size:.86em;line-height:1.1;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}}
+.cosb.tv .tvdnow{position:absolute;top:0;bottom:0;left:calc(var(--lab) + var(--g));right:0;pointer-events:none;z-index:3}
+.cosb.tv .tvdnow::before{content:"";position:absolute;top:-6px;bottom:0;left:var(--x);width:2px;margin-left:-1px;background:linear-gradient(180deg,#f1dcab,rgba(216,191,138,.15));box-shadow:0 0 16px rgba(216,191,138,.6)}
+.cosb.tv .tvdnow::after{content:"";position:absolute;top:-10px;left:var(--x);width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#f1dcab;box-shadow:0 0 0 4px rgba(216,191,138,.2),0 0 14px rgba(216,191,138,.7)}
+.cosb.tv .tvdnowrow{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);gap:var(--g);height:clamp(20px,2.8vh,38px)}
+.cosb.tv .tvdnowlab{position:relative}
+.cosb.tv .tvdnowlab span{position:absolute;top:0;transform:translateX(-50%);z-index:4;background:var(--cos-gold-button);color:var(--cos-gold-button-ink);font-weight:800;font-size:clamp(10px,1.4vh,20px);letter-spacing:.06em;padding:.25em .8em;border-radius:999px;white-space:nowrap;box-shadow:0 4px 14px rgba(216,191,138,.3)}
 .cosb.tv .tvdall{color:var(--cos-mute);font-size:clamp(12px,1.6vh,22px)}
 .cosb.tv .tvdall b{color:var(--cos-lux)}
 .cosb.tv .tvdold{color:var(--cos-lux-strong);font-style:italic}
@@ -2369,17 +2396,47 @@ function schedToday(){
   const old=!sc.readAt || (Date.now()-sc.readAt)/60000 > SCHED_OLD_MIN;
   return {jobs:sc.jobs.slice().sort((a,b)=>a.start-b.start||String(a.tech||"~").localeCompare(String(b.tech||"~"))), old, readAt:sc.readAt};
 }
-function tvJobRow(j){
-  const now=Date.now(), [st,word]=jobState(j,now);
-  /* The first job still to come for each tech says "Up next". */
-  const next = st==="next" && !(TV.rows||[]).some(o=>o!==j && (o.tech||"")===(j.tech||"") && o.start<j.start && jobState(o,now)[0]==="next");
-  const t=ctTime(j.start).split(" ");
-  return h("div",{class:"tvjob st-"+st},
-    h("div",{class:"tvjt"}, ...(j.allDay ? [h("b",{text:"All day"})] : [h("b",{text:t[0]}), h("span",{text:t[1]||""}), h("i",{text:"to "+ctTime(j.end)})])),
-    h("div",{class:"tvjb"},
-      h("div",{class:"tvjtech"}, h("span",{class:"tvjwho",text:j.tech||"Not assigned"}), h("span",{class:"tvjpill",text:next ? "Up next" : word})),
-      h("div",{class:"tvjsite"}, ...[h("em",{text:j.job}), " · ", h("span",{text:j.site}), j.place ? h("span",{class:"tvjplace",text:" · "+j.place}) : null].filter(Boolean)),
-      ...(j.what ? [h("div",{class:"tvjwhat",text:j.what})] : [])));
+/* One card per tech: what they are on now, what is next, and how the day is going. */
+function schedTechs(jobs){
+  const now=Date.now(), techs=[];
+  for(const j of jobs){ const k=j.tech||"Not assigned"; let t=techs.find(x=>x.name===k); if(!t){ t={name:k,jobs:[]}; techs.push(t); } t.jobs.push(j); }
+  for(const t of techs){
+    const st=t.jobs.map(j=>jobState(j,now)[0]);
+    t.now=t.jobs.find((j,i)=>st[i]==="now"&&!j.allDay)||t.jobs.find((j,i)=>st[i]==="now")||null;
+    t.next=t.jobs.find((j,i)=>st[i]==="next")||null;
+    t.done=st.filter(x=>x==="done").length; t.total=t.jobs.filter(j=>j.stage!=="withdrawn").length;
+    t.back=t.jobs.filter((j,i)=>st[i]==="back"); t.late=t.jobs.filter((j,i)=>st[i]==="late");
+  }
+  /* Whoever is on a job now first, then by their next start. */
+  const key=t=>t.now ? t.now.start : t.next ? t.next.start : 9e15;
+  return techs.sort((a,b)=>(Number(!a.now)-Number(!b.now))||(key(a)-key(b))||a.name.localeCompare(b.name));
+}
+/* "Phoenix Forest Oak Middle School - Ft. Worth" already says Fort Worth. */
+const schedSays = (site, place) => { const last=String(place).trim().split(/\s+/).pop().toLowerCase(); return !!last && String(site).toLowerCase().includes(last); };
+const span2 = j => j.allDay ? "All day" : ctTime(j.start).replace(/ [AP]M$/, ctTime(j.start).slice(-2)===ctTime(j.end).slice(-2) ? "" : ctTime(j.start).slice(-3))+"–"+ctTime(j.end);
+function tvTechRow(t){
+  const now=Date.now();
+  const where=j=>[h("em",{text:j.job}), " · ", h("span",{text:j.site}), ...(j.place && !schedSays(j.site,j.place) ? [h("span",{class:"tvtplace",text:" · "+j.place})] : [])];
+  let main;
+  if(t.now){
+    const j=t.now, p=j.allDay ? null : Math.max(0,Math.min(1,(now-j.start)/Math.max(1,j.end-j.start)));
+    main=h("div",{class:"tvtnow"},
+      h("div",{class:"tvtlab"}, h("b",{text:"Now"}), h("span",{text:span2(j)})),
+      h("div",{class:"tvtwhere"}, ...where(j)),
+      ...(j.what ? [h("div",{class:"tvtwhat",text:j.what})] : []),
+      ...(p===null ? [] : [h("div",{class:"tvtbar"}, h("i",{style:"width:"+(p*100).toFixed(1)+"%"}))]));
+  } else {
+    const word = t.total && t.done>=t.total ? "Day done" : t.next && t.done===0 && !t.late.length ? "Not started yet" : "Between jobs";
+    main=h("div",{class:"tvtnow idle"}, h("div",{class:"tvtlab"}, h("b",{text:word})));
+  }
+  const more=[];
+  if(t.next) more.push(h("div",{class:"tvtnext"}, h("b",{text:"Next"}), h("span",{class:"tvtwhen",text:ctTime(t.next.start)}), h("span",{class:"tvtwhere"}, ...where(t.next))));
+  if(t.back.length) more.push(h("div",{class:"tvtnote",text:"Return trip needed · "+t.back.map(j=>j.site).join(" · ")}));
+  if(t.late.length) more.push(h("div",{class:"tvtnote",text:"Not marked done in mHelp · "+t.late.map(j=>j.site).join(" · ")}));
+  return h("div",{class:"tvtech"+(t.now?" on":"")},
+    h("div",{class:"tvthead"}, h("span",{class:"tvtname",text:t.name}),
+      h("span",{class:"tvtcount"}, h("b",{text:String(t.done)}), " of "+t.total+" done")),
+    main, ...more);
 }
 /* The day at a glance: one lane per tech, each job where it sits in the day, and a gold line for now. */
 function drawDay(today){
@@ -2389,19 +2446,31 @@ function drawDay(today){
   let from=Math.min(7, ...jobs.map(j=>Math.floor(span(j)[0]))), to=Math.max(18, ...jobs.map(j=>Math.ceil(span(j)[1])));
   from=Math.max(0,from); to=Math.min(24,Math.max(from+4,to));
   const pct=hr=>((Math.max(from,Math.min(to,hr))-from)/(to-from)*100).toFixed(2)+"%";
-  const ticks=[]; for(let hr=from; hr<=to; hr++) ticks.push(h("span",{class:"tvdtick",style:"left:"+pct(hr),text:hr===0||hr===24?"12a":hr===12?"12p":hr>12?(hr-12)+"p":hr+"a"}));
+  const lab=hr=>hr===0||hr===24?"12a":hr===12?"12p":hr>12?(hr-12)+"p":hr+"a";
+  const ticks=[]; for(let hr=from; hr<=to; hr++) ticks.push(h("span",{class:"tvdtick",style:"left:"+pct(hr),text:lab(hr)}));
   const nowHr=ctHour(now), showNow=nowHr>=from && nowHr<=to;
+  /* Jobs that overlap in one tech's day stack in rows instead of covering each other. */
+  for(const l of lanes){ const ends=[]; l.row=new Map();
+    for(const j of l.jobs.slice().sort((x,y)=>span(x)[0]-span(y)[0])){ const [a,b]=span(j); let r=ends.findIndex(e=>e<=a+1e-6); if(r<0){ r=ends.length; ends.push(b); } else ends[r]=b; l.row.set(j,r); }
+    l.rows=Math.max(1,ends.length); }
+  const initials=n=>n.split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join("").toUpperCase();
   const lane=l=>h("div",{class:"tvdlane"},
-    h("div",{class:"tvdname",text:l.name}),
+    h("div",{class:"tvdwho"}, h("span",{class:"tvdmark",text:initials(l.name)}),
+      h("div",{class:"tvdwhotxt"}, h("div",{class:"tvdname",text:l.name.replace(" ","\n")}),
+        h("div",{class:"tvdsub",text:l.jobs.length+(l.jobs.length===1?" job":" jobs")}))),
     h("div",{class:"tvdtrack"}, ...l.jobs.map(j=>{
-      const [a,b]=span(j), st=jobState(j,now)[0];
-      return h("div",{class:"tvdjob st-"+st, style:"left:"+pct(a)+";width:calc("+pct(b)+" - "+pct(a)+")", title:j.site},
-        h("b",{text:j.site}), h("span",{text:ctTime(j.start)+" · "+j.job}), h("i",{text:ctTime(j.start).replace(/ [AP]M$/,"")}));
+      const [a,b]=span(j), st=jobState(j,now)[0], r=l.row.get(j), n=l.rows;
+      const top=(4+r*92/n).toFixed(2), tall=(92/n-(n>1?2:0)).toFixed(2);
+      return h("div",{class:"tvdjob st-"+st+(n>1?" packed":""), style:"left:"+pct(a)+";width:calc("+pct(b)+" - "+pct(a)+");top:"+top+"%;bottom:auto;height:"+tall+"%", title:j.site},
+        h("b",{text:j.site}), h("span",{text:ctTime(j.start)+" · "+j.job}), ...(j.what ? [h("em",{text:j.what})] : []), h("i",{text:ctTime(j.start).replace(/:00/,"").replace(/ ([AP])M$/,(m,x)=>x.toLowerCase())}));
     })));
   const all=today.jobs.filter(j=>j.allDay);
+  box.style.setProperty("--hrs", String(to-from));
+  box.style.setProperty("--lanes", String(Math.max(2,lanes.length)));
   box.replaceChildren(...[
     h("div",{class:"tvdhead"}, h("div",{}), h("div",{class:"tvdticks"}, ...ticks)),
-    h("div",{class:"tvdlanes"}, ...[...lanes.map(lane), showNow ? h("div",{class:"tvdnow",style:"--x:"+pct(nowHr)}, h("span",{text:ctTime(now)})) : null].filter(Boolean)),
+    h("div",{class:"tvdnowrow"}, h("div",{}), h("div",{class:"tvdnowlab"}, ...(showNow ? [h("span",{style:"left:"+pct(nowHr),text:"Now · "+ctTime(now)})] : []))),
+    h("div",{class:"tvdlanes"}, ...[showNow ? h("div",{class:"tvdpast",style:"--x:"+pct(nowHr)}) : null, ...lanes.map(lane), showNow ? h("div",{class:"tvdnow",style:"--x:"+pct(nowHr)}) : null].filter(Boolean)),
     all.length ? h("div",{class:"tvdall"}, h("b",{text:"All day"}), " · "+all.map(j=>(j.tech||"Not assigned")+": "+j.site).join(" · ")) : null].filter(Boolean));
 }
 function tvBuild(){
@@ -2419,10 +2488,12 @@ function tvBuild(){
     down:{rows:down, row:tvRow, only:v=>v.status==="down"||v.status==="issues", head:said.join(" · "), none:["Nothing is down.","No field unit is down or showing camera issues on this reading."]},
     field:{rows:TV.areas, row:tvAreaRow, only:null, head:field+" in the field · "+(c.up|0)+" up"},
   };
-  const today=schedToday(), techs=today ? new Set(today.jobs.map(j=>j.tech||"Not assigned")).size : 0;
+  const today=schedToday(), techs=today ? schedTechs(today.jobs) : [];
   TV.today=today;
-  TV.sets.sched={rows:today ? today.jobs : [], row:tvJobRow, only:()=>false,
-    head:today && today.jobs.length ? today.jobs.length+(today.jobs.length===1?" job":" jobs")+" · "+techs+(techs===1?" tech":" techs")+(today.old ? " · old: mHelp last read "+(today.readAt ? ctTime(today.readAt) : "never") : "") : "",
+  const tally=k=>today ? today.jobs.filter(j=>jobState(j,Date.now())[0]===k).length : 0;
+  const bits=today && today.jobs.length ? [today.jobs.length+(today.jobs.length===1?" job":" jobs"), tally("now")+" on the job", tally("done")+" done"] : [];
+  TV.sets.sched={rows:techs, row:tvTechRow, only:()=>false,
+    head:bits.join(" · ")+(today && today.jobs.length && today.old ? " · old: mHelp last read "+(today.readAt ? ctTime(today.readAt) : "never") : ""),
     none:["Nothing scheduled today.","mHelpDesk has no appointments for today."]};
 }
 /* The screens that take a turn: ticked, in the saved order, and with something on them. Field totals always has. */
