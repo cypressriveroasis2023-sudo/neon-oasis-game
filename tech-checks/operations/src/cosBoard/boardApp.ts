@@ -497,7 +497,9 @@ function render(){
     return true;
   }).sort((a,b)=>ORDER[a.status]-ORDER[b.status] || (S.filter==="stands" ? a.type.localeCompare(b.type) : 0) || a.name.localeCompare(b.name,undefined,{numeric:true}));
   const what = {stands:"stands in the field",field:"units in the field",shopAll:"units in the shop",shopOnline:"units online in the shop",down:"field units down",issues:"field units with camera issues",up:"field units up",unknown:"field units unknown",notin:"camera records not in mHelp (not counted)",excl:"units marked DO NOT USE (not counted)"}[S.filter];
-  $("count").textContent = rows.length+" "+what+(S.fam!=="all" && S.filter!=="stands"?" · "+S.fam:"")+(q?" · matching “"+S.q.trim()+"”":"");
+  /* One unit reads "1 field unit down", not "1 field units down". */
+  const said = rows.length===1 ? what.replace(/^(stands|units|records)\b/, w=>w.slice(0,-1)).replace(/^(field|camera) (units|records)\b/, (m,a,b)=>a+" "+b.slice(0,-1)) : what;
+  $("count").textContent = rows.length+" "+said+(S.fam!=="all" && S.filter!=="stands"?" · "+S.fam:"")+(q?" · matching “"+S.q.trim()+"”":"");
   $("list").replaceChildren(...(rows.length ? rows.map(rowEl) : [h("div",{class:"empty",text: S.filter==="down"||S.filter==="issues" ? "None right now." : "Nothing matches."})]));
   if(S.openId) drawPanel();
   if(S.view==="activity") drawActivity();
