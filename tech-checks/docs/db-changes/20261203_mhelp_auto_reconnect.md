@@ -117,12 +117,27 @@ that comment and still imports `c26fea5` on purpose, so it is not something to d
 The `verify` workflow pins `tech-checks/supabase/migrations/` to four files since `f9725fc7`; a new file there
 fails that check, so this SQL stays under `docs/db-changes`.
 
+**SQL first, then deploy; never the function alone.** The replacement function signs in before it asks
+`still_current`. If that function is deployed while the live gate is still the #672 gate, `still_current` is
+missing, every run records `reconnect_failed`, and nothing is saved. The live gate does not count that
+outcome, so the schedule can make up to 96 password logins a day. Apply the SQL first, so the new gate and
+`still_current` are there, and only then deploy the function.
+
+The apply refuses to run when the gate is missing, so it cannot half-create the replacement on a database
+that does not already have #672. It also refuses unless the gate md5 is `61226382140893c003810df5fd9fe30b` or
+already `97b3ea265937ab546da9b0474423c093`, and unless `cos_mhelp_auto_reconnect_result` is still
+`ee20806e5b0b4bb5bd0b7cd34a0216e4`. Go-live step 1 above is the historical apply. Do not run it again:
+`create function` fails with "already exists", and that block has no guard and no transaction.
+
 Rules the replacement enforces, for every opened attempt, including `sign_in_unavailable`, `reconnect_failed`,
 `reconnect_unconfirmed`, a row left at `started`, and a new token revision:
 
 - at most 3 in any rolling 24 hours, which is also at most 3 on one America/Chicago calendar day
 - at most 3 on one token revision inside that same 24 hours, so a new revision does not get another budget
-  that day, and the next day can open again on the same revision
+  that day. Unavailable, failed, unconfirmed, and a row left at `started` can open again the next day
+- 3 `sign_in_refused` on one token revision stops for good (`refused_too_often`), checked before the 6-hour
+  wait. That stop does not reset the next day. A new token revision starts that count over, and still shares
+  the day's budget of 3
 - 10 minutes, then 1 hour, then 4 hours between attempts
 - 6 hours after `sign_in_refused` on that same token revision
 
@@ -130,9 +145,15 @@ Rules the replacement enforces, for every opened attempt, including `sign_in_una
 `started`, and under 3 minutes old. `serve.ts` passes that as the reconnect reauthorize check. A false answer
 throws 403 and the reconnect function does not claim or commit the token pair.
 
-## After this fix is reviewed: repin or bundle, then record the hash
+## After this fix is reviewed: SQL first, then repin or bundle
 
-Do not deploy from this PR. After the owner merges it, the reviewed commit is that merge. Write the full SHA
+Do not deploy from this PR. **SQL first, then deploy; never the function alone.** Apply
+`20261203_mhelp_auto_reconnect_limits_NOT_APPLIED.sql` before any deploy of this function. The function alone,
+on the live #672 gate, allows up to 96 password logins a day with nothing saved: the sign-in runs before
+`still_current`, that call fails because the function does not exist yet, and the old gate does not count the
+`reconnect_failed` row.
+
+After the owner merges it, the reviewed commit is that merge. Write the full SHA
 on the line below before changing what is deployed.
 
 Reviewed merge commit for this fix: `(write the full SHA here after merge, before any repin or bundle)`
@@ -196,10 +217,20 @@ drop table cos_mhelp_placement_private.auto_reconnect_attempts;
 Then redeploy `cos-mhelp-auto-reconnect` as a 410 stub and remove the two secrets. The Reconnect form and the
 hourly renewal are untouched by all of this.
 
-Rollback of the NOT APPLIED limiter file only, and only if it was applied: run the gate and the two grants from
-step 1 again (that restores md5 `61226382140893c003810df5fd9fe30b`), then
-`drop function public.cos_mhelp_auto_reconnect_still_current(bigint);`. Do not drop the attempts table, and do
-not unschedule cron job 17, for that rollback.
+Rollback of the NOT APPLIED limiter only, and only if it was applied. Do not re-run go-live step 1. That block
+uses `create function`, which fails with "already exists", and it has no guard and no transaction.
+
+Order:
+
+1. FIRST redeploy the v1 loader (commit `c26fea512eafd60741430289f751df549421c3e4`, or the v1 archive
+   `cad0d021d575b596645566cbee55f252cfbd84d42217063748f0b78cb3093200`).
+2. THEN run `tech-checks/docs/db-changes/20261203_mhelp_auto_reconnect_limits_rollback_NOT_APPLIED.sql`.
+
+That file is one transaction. It runs only when the gate md5 is the replacement
+(`97b3ea265937ab546da9b0474423c093`) or already #672 (`61226382140893c003810df5fd9fe30b`), restores the #672
+gate with `create or replace`, drops `cos_mhelp_auto_reconnect_still_current`, and checks the restored md5.
+It does not drop the attempts table, does not replace the result function, and does not unschedule cron job 17.
+Dropping `still_current` before the v1 loader is back is the 96-login case above.
 
 ## Watch
 

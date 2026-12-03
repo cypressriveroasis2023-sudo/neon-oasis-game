@@ -5,7 +5,12 @@ import {PGlite} from '@electric-sql/pglite';
 
 const sqlPath = new URL('../../docs/db-changes/20261203_mhelp_auto_reconnect_limits_NOT_APPLIED.sql', import.meta.url);
 const sql = readFileSync(sqlPath, 'utf8');
+const rollback = readFileSync(new URL('../../docs/db-changes/20261203_mhelp_auto_reconnect_limits_rollback_NOT_APPLIED.sql', import.meta.url), 'utf8');
 const doc = readFileSync(new URL('../../docs/db-changes/20261203_mhelp_auto_reconnect.md', import.meta.url), 'utf8');
+const liveGate = '61226382140893c003810df5fd9fe30b';
+const replacementGate = '97b3ea265937ab546da9b0474423c093';
+const liveResult = 'ee20806e5b0b4bb5bd0b7cd34a0216e4';
+const step1 = [...doc.matchAll(/```sql\n([\s\S]*?)```/g)].map(match => match[1]).find(block => block.includes('create function public.cos_mhelp_auto_reconnect_gate'));
 const loader = readFileSync(new URL('../../supabase/functions/cos-mhelp-auto-reconnect/loader.ts', import.meta.url), 'utf8');
 const serve = readFileSync(new URL('../../supabase/functions/cos-mhelp-auto-reconnect/serve.ts', import.meta.url), 'utf8');
 const handler = readFileSync(new URL('../../supabase/functions/cos-mhelp-auto-reconnect/index.ts', import.meta.url), 'utf8');
@@ -15,11 +20,28 @@ function value(row){
   return typeof gate === 'string' ? JSON.parse(gate) : gate;
 }
 
-async function database(){
+async function emptyDatabase(){
   const db = new PGlite();
   await db.exec('create role anon; create role authenticated; create role service_role;');
+  return db;
+}
+
+/** Live go-live step 1, then the replacement. The apply refuses a database that has no gate. */
+async function database(){
+  const db = await emptyDatabase();
+  await installLive(db);
   await db.exec(sql);
   return db;
+}
+
+async function installLive(db){
+  await db.exec('create schema if not exists cos_mhelp_placement_private;');
+  await db.exec(step1);
+}
+
+async function fingerprint(db, name){
+  const rows = (await db.query("select md5(p.prosrc) as md5 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [name])).rows;
+  return rows.length === 1 ? rows[0].md5 : null;
 }
 
 async function age(db, minutes){
@@ -50,17 +72,28 @@ async function slots(db, ticks, step, revisionFor, finish){
   return opened;
 }
 
-function perDay(opened){
-  const days = [0, 0, 0];
-  for(const tick of opened) days[Math.floor(tick / 96)] += 1;
-  return days;
+function perDay(opened, days = 3){
+  const counts = Array(days).fill(0);
+  for(const tick of opened) counts[Math.floor(tick / 96)] += 1;
+  return counts;
 }
 
 test('the replacement is a NOT APPLIED record, outside the pinned migrations folder', () => {
   assert.match(sqlPath.pathname, /docs\/db-changes\/20261203_mhelp_auto_reconnect_limits_NOT_APPLIED\.sql$/);
   assert.doesNotMatch(sqlPath.pathname, /supabase\/migrations/);
   assert.match(sql, /^-- NOT APPLIED\./);
+  assert.equal(typeof step1, 'string');
   assert.match(sql, /61226382140893c003810df5fd9fe30b/);
+  assert.match(sql, new RegExp(replacementGate));
+  assert.match(sql, new RegExp(liveResult));
+  assert.match(sql, /refusing to apply/);
+  assert.match(sql, /refused_too_often/);
+  assert.match(rollback, /NOT APPLIED/);
+  assert.match(rollback, /create or replace function public\.cos_mhelp_auto_reconnect_gate/);
+  assert.doesNotMatch(rollback, /create function public\.cos_mhelp_auto_reconnect_gate/);
+  assert.match(rollback, new RegExp(replacementGate));
+  assert.match(rollback, new RegExp(liveGate));
+  assert.match(doc, /SQL first, then deploy; never the function alone/);
   assert.match(sql, /interval '10 minutes'/);
   assert.match(sql, /interval '1 hour'/);
   assert.match(sql, /interval '4 hours'/);
@@ -79,6 +112,30 @@ test('the replacement is a NOT APPLIED record, outside the pinned migrations fol
   assert.doesNotMatch(doc, /exactly what the Owner's Reconnect form does/);
   assert.match(doc, /NOT APPLIED/);
   assert.match(doc, /cad0d021d575b596645566cbee55f252cfbd84d42217063748f0b78cb3093200/);
+});
+
+test('apply loads onto the live step-1 functions and refuses a missing or unexpected gate', async() => {
+  const fresh = await emptyDatabase();
+  try{
+    await assert.rejects(fresh.exec(sql), /refusing to apply/);
+    await fresh.exec('rollback');
+    assert.equal(await fingerprint(fresh, 'cos_mhelp_auto_reconnect_gate'), null);
+    assert.equal(await fingerprint(fresh, 'cos_mhelp_auto_reconnect_still_current'), null);
+  }finally{await fresh.close();}
+
+  const db = await emptyDatabase();
+  try{
+    await installLive(db);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_gate'), liveGate);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_result'), liveResult);
+    await db.exec("create or replace function public.cos_mhelp_auto_reconnect_gate(p_revision bigint) returns jsonb language sql as $$ select '{}'::jsonb $$");
+    await assert.rejects(db.exec(sql), /not the #672 function or this replacement/);
+    await db.exec('rollback');
+    assert.notEqual(await fingerprint(db, 'cos_mhelp_auto_reconnect_gate'), liveGate);
+    assert.notEqual(await fingerprint(db, 'cos_mhelp_auto_reconnect_gate'), replacementGate);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_still_current'), null);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_result'), liveResult);
+  }finally{await db.close();}
 });
 
 test('each previously uncapped case allows 3 of 96 in 24h and 3 per day over 3 days', async() => {
@@ -125,6 +182,20 @@ test('backoff is 10 minutes, then 1 hour, then 4 hours, and a fourth in the same
   }finally{await db.close();}
 });
 
+test('three refusals on one revision stop for good across 3 and 7 days; unavailable and failed still allow 3 a day', async() => {
+  const db = await database();
+  try{
+    const refusedThree = await slots(db, 96 * 3, 15, () => 4, 'sign_in_refused');
+    assert.equal(refusedThree.length, 3);
+    assert.equal((await gate(db, 4)).reason, 'refused_too_often');
+    const refusedWeek = await slots(db, 96 * 7, 15, () => 4, 'sign_in_refused');
+    assert.equal(refusedWeek.length, 3);
+    assert.equal((await gate(db, 4)).reason, 'refused_too_often');
+    assert.deepEqual(perDay(await slots(db, 96 * 3, 15, () => 4, 'sign_in_unavailable')), [3, 3, 3]);
+    assert.deepEqual(perDay(await slots(db, 96 * 3, 15, () => 4, 'reconnect_failed')), [3, 3, 3]);
+  }finally{await db.close();}
+});
+
 test('a refused sign-in on the same token revision still waits 6 hours', async() => {
   const db = await database();
   try{
@@ -148,6 +219,19 @@ test('three attempts fill the day for every revision, and the same revision can 
     assert.equal((await gate(db, 10)).reason, 'rolling_limit');
     await age(db, 24 * 60);
     assert.equal((await gate(db, 9)).allowed, true);
+  }finally{await db.close();}
+});
+
+test('rollback restores the #672 gate only after the replacement, and a second run is the same', async() => {
+  const db = await database();
+  try{
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_gate'), replacementGate);
+    await db.exec(rollback);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_gate'), liveGate);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_still_current'), null);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_result'), liveResult);
+    await db.exec(rollback);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_gate'), liveGate);
   }finally{await db.close();}
 });
 
