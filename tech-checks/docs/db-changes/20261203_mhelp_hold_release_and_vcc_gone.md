@@ -12,6 +12,8 @@ James removed these from VCC (last seen 2 Dec 23:03–23:18 UTC). All 17 were li
 (SPOTTER 181/195/227/244/287, SNIPER 240, Sniper Alibi 243/244/246, 1400/1500/1600/1700 test, AI BOX,
 Boob Camera 1, RandomFB21, PS40_4). All `root`, all `monitoring_enabled=false`.
 
+Added 09:23 CT: id 461 `Sniper Alibi 245` (James: removed from VCC, "not a unit we have"; VCC last listed it 15:18 UTC). Same backup table, 18 rows in all.
+
 ```sql
 create table app_private.camera_devices_vcc_removed_backup_20261203 as select d.* from public.camera_devices d where d.id in (...17 ids...) and d.activation_state='active' ...;
 update public.camera_devices set activation_state='deactivated', updated_at=now() where id in (select id from app_private.camera_devices_vcc_removed_backup_20261203);
