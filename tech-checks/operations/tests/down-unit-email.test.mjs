@@ -357,7 +357,7 @@ test('Tech Check SQL: idempotent; claim once; save and load round trip; Unknown 
       activation_state text, organization text, monitoring_profile text);
     create table public.camera_health_current(camera_device_id bigint, overall_status text, checked_at timestamptz);
     create table public.camera_unit_routers(unit_key text, current_status text);`);
-  const sql = readFileSync(new URL('../../docs/db-changes/20261203_down_unit_email_techcheck_NOT_APPLIED.sql', import.meta.url), 'utf8');
+  const sql = readFileSync(new URL('../../docs/db-changes/20261203_down_unit_email_techcheck.sql', import.meta.url), 'utf8');
   await db.exec(sql); await db.exec(sql);
   const one = async (q, p = []) => Object.values((await db.query(q, p)).rows[0])[0];
   assert.equal((await one('select public.cos_down_email_load_v1()')).config.mode, 'off');
@@ -406,4 +406,28 @@ test('more than 10 solar units down at once: IT is not flooded, James is alerted
   assert.equal(w.sends.length, 1);
   assert.match(w.sends[0].subject, /DOWN EMAILS HELD\] 12 down emails/);
   assert.deepEqual(w.sends[0].to, [JAMES]);
+});
+
+test('mHelp ticket wording: Withdrawn and COMPLETE types are not open; a completed swap does not take a unit out of scope', async () => {
+  const {isOpen, isPickupOrSwap} = await import('../../supabase/functions/cos-down-unit-email/rules.ts');
+  const t = (status, type) => ({equipmentId: '100', number: '1', status, type, created: '2026-12-03T12:00:00Z', scheduled: null});
+  assert.equal(isOpen(t('Open', '*EMAILED/CALLED CUSTOMER/SERVICE CALL PENDING*')), true);
+  assert.equal(isOpen(t('New', '*SERVICE CALL*')), true);
+  assert.equal(isOpen(t('Withdrawn', '*SERVICE CALL*')), false);
+  assert.equal(isOpen(t('Closed', '*SERVICE CALL COMPLETE*')), false);
+  assert.equal(isOpen(t('New', '*UNIT SWAP COMPLETE*')), false);
+  assert.equal(isPickupOrSwap(t('New', '*UNIT SWAP COMPLETE*')), false);
+  assert.equal(isPickupOrSwap(t('Open', 'Unit Swap')), true);
+});
+
+test('tickets count as known for a unit only once the census has read that unit', async () => {
+  const w = world({config: {mode: 'live'}}); await settled(w);
+  w.roster.tickets = [{equipmentId: '100', number: '23092', status: 'Open', type: '*SERVICE CALL RETURN TRIP REQUIRED*', created: '2026-12-02T15:00:00Z', scheduled: null}];
+  w.roster.ticketCovered = [];                      // census running, but has not reached this unit yet
+  await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z');
+  assert.match(w.sends[0].subject, /HELD: ticket check unavailable/);
+  const v = world({config: {mode: 'live'}}); await settled(v);
+  v.roster.tickets = w.roster.tickets; v.roster.ticketCovered = ['100'];
+  await v.at('2026-12-03T19:00:00Z'); await v.at('2026-12-03T19:05:00Z');
+  assert.match(v.sends[0].subject, /HELD: open ticket #23092/);
 });

@@ -90,10 +90,12 @@ export type Item = {productId: string; label: string; category: string; placemen
 export type Ticket = {equipmentId: string; number: string; status: string; type: string; created: string; scheduled: string | null};
 export type Classified = {cls: Cls; why: string};
 
-const CLOSED = /clos|complete|cancel|void|invoic|resolv|done/i;
+// mHelp statuses seen 3 Dec: New, Open, Closed, Withdrawn. Its "type" carries the stage, e.g. "*UNIT SWAP COMPLETE*" on a
+// ticket still marked New, so a COMPLETE type is done work, never an open ticket.
+const CLOSED = /clos|complete|cancel|void|invoic|resolv|done|withdraw/i;
 const PICKUP = /pick\s*-?\s*up|swap|remov|retriev/i;
-export const isOpen = (t: Ticket) => !CLOSED.test(t.status || '');
-export const isPickupOrSwap = (t: Ticket) => PICKUP.test(t.type || '');
+export const isOpen = (t: Ticket) => !CLOSED.test(t.status || '') && !/complete/i.test(t.type || '');
+export const isPickupOrSwap = (t: Ticket) => PICKUP.test(t.type || '') && !/complete/i.test(t.type || '');
 
 /** 110 or solar from the other field equipment at the same customer site (design 1.3), plus solar stands on open tickets. */
 export function classify(items: Item[], tickets: Ticket[], overrides: Record<string, Cls> = {}): Map<string, Classified> {

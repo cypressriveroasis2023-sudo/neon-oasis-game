@@ -16,7 +16,8 @@ export function createRosterHandler(o: {verify: (secret: string) => Promise<bool
     try {
       const r = await o.read();
       if (r.fresh !== true) return reply({fresh: false, reason: String(r.reason || 'inventory_not_current'), items: [], contacts: [], tickets: [], ticketsKnown: false});
-      return reply({fresh: true, items: r.items || [], contacts: r.contacts || [], tickets: r.tickets || [], ticketsKnown: r.tickets_known === true, asOf: r.as_of});
+      return reply({fresh: true, items: r.items || [], contacts: r.contacts || [], tickets: r.tickets || [], ticketsKnown: r.tickets_known === true,
+        ticketCovered: Array.isArray(r.ticket_covered) ? r.ticket_covered : [], asOf: r.as_of});
     } catch { return reply({fresh: false, reason: 'roster_read_failed', items: [], contacts: [], tickets: [], ticketsKnown: false}); }
   };
 }

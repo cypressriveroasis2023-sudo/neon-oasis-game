@@ -10,7 +10,8 @@ Status: **DRY RUN, live since Thu 3 Dec 2026 ~4:55 PM CT** (James: "GO … send 
   - 138 units up; 10 already down when first seen (baseline, no email): Sniper 168, 227, 302, 304, Spotter 183, 258, 264, 273, 312, Solar Spotter 059.
   - 5 field units not watched (no Tech Check record).
   - Gmail send confirmed (summary message `1a23e1c645a5686e`).
-- **Ticket census is still OFF**, so every 110 unit is held, and James gets an "IT/James" note with the exact customer email inside.
+- **Ticket census ON** since ~23:10 UTC (James: "ticket go"): cron job 24, `25,55`. A unit's tickets count as known only after the census has read that unit's own list (2 units per run, a full pass in about 4.5 days). Until then, the unit's 110 customer email is held, and James gets the note with the exact customer email inside.
+- **Not on the census list:** 91 field units aren't in `links`, so the census never reads their tickets, and their customer emails stay held. Decide before going live.
 - **Going live** is `update app_private.down_email_config set mode = 'live' … where singleton;`, only on James's separate go after the week (about Thu 10 Dec).
 Built to "Down-unit emails: build spec for Claude" (James's decisions, Thu 3 Dec 2026).
 

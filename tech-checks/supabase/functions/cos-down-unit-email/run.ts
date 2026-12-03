@@ -18,7 +18,7 @@ export type Outage = {id: string; unit_key: string; product_id: string; label: s
   facts: {unit: string; category: string; customer: string; site: string; city: string; contactName: string | null; recorder: boolean}};
 export type TcUnit = {key: string; name: string; ips: string[]; cams: number; offlineFresh: number; routerOnline: boolean | null};
 export type Roster = {fresh: boolean; reason?: string; items: Item[]; contacts: Array<{customerId: string; name: string | null; email: string | null}>;
-  tickets: Ticket[]; ticketsKnown: boolean};
+  tickets: Ticket[]; ticketsKnown: boolean; ticketCovered?: string[]};
 export type LogRow = {unit_key: string | null; product_id: string | null; kind: 'check' | 'decision' | 'email' | 'run'; decision: string;
   detail: Record<string, unknown>; mode: string; at: string};
 export type Deps = {
@@ -76,6 +76,8 @@ export async function runOnce(d: Deps) {
   const contacts = new Map<string, {name: string | null; emails: string[]}>();
   for (const c of roster.contacts) { const x = contacts.get(c.customerId) || {name: c.name, emails: []}; if (c.email) x.emails.push(c.email); contacts.set(c.customerId, x); }
   const touched = new Set<string>();
+  // Tickets are known for a unit only once the census has read that unit's own ticket list.
+  const covered = new Set(roster.ticketCovered || []);
   const rosterKeys = new Set(roster.items.filter(i => UNIT_CATEGORIES.has(i.category)).map(i => unitKeyOf(i.label)).filter(Boolean) as string[]);
   const jobs: Array<{outage: Outage; kind: 'down' | 'back' | 'internal_down' | 'internal_back' | 'internal_note'; mail: Mail; customer: boolean}> = [];
 
@@ -146,7 +148,7 @@ export async function runOnce(d: Deps) {
     st.site_key = site; st.placement = i.placement;
     states.set(key, st);
 
-    const tk = ticketState(i.productId, roster.tickets, roster.ticketsKnown, now, cfg);
+    const tk = ticketState(i.productId, roster.tickets, roster.ticketsKnown && (roster.ticketCovered === undefined || covered.has(i.productId)), now, cfg);
     let out: string | null = null;
     if (i.placement !== 'FIELD') out = 'not in the field';
     else if (i.lifecycle !== 'UNFLAGGED') out = 'mHelp ' + i.lifecycle;
