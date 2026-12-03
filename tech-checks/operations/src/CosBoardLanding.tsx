@@ -56,7 +56,7 @@ export type CosBoardLandingProps = {
   refreshInventory?: (background?: boolean) => unknown;
 };
 
-type Board = {update(data: unknown): void; setSchedule(schedule: Schedule | null): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; openByName(name: string): boolean};
+type Board = {update(data: unknown): void; setSchedule(schedule: Schedule | null): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; showView(view: string): void; openByName(name: string): boolean};
 type Report = {
   contract?: string; units?: UnitCameraStatus[]; canEdit?: boolean; handEditsRead?: boolean;
   recorded?: {pinned?: boolean; pinNote?: string | null};
@@ -408,7 +408,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         wasKnown: () => managerKnown(),
       } : undefined,
       // Tech Check sends the owner here to the manager view, and Boards sends anyone here to the TV board.
-      startView: takeBoardView(),
+      // Camera Health in the side menu opens the board's Cameras tab (James, 3 Dec 2026).
+      startView: /^#camera-health\b/.test(window.location.hash) ? 'cams' : takeBoardView(),
       // The TV board is the board itself, drawn large. The app around the frame is told so it clears its own chrome,
       // and the session is held through a silent re-login the way the older TV display held it.
       onTv: (on: boolean) => {
@@ -420,6 +421,9 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     });
     board.current = mounted;
     mounted.setSchedule(scheduleNow.current);
+    // Camera Health and Fleet are the same board: the side menu's choice picks its tab while it is open.
+    const followHash = () => { const hash = window.location.hash; if (/^#camera-health\b/.test(hash)) mounted.showView('cams'); else if (/^#fleet-dashboard\b/.test(hash)) mounted.showView('board'); };
+    window.addEventListener('hashchange', followHash);
     if (vccHeld.current) mounted.setVcc(vccHeld.current);
     if (morningHeld.current) mounted.setMorning(morningHeld.current);
     if (swapsHeld.current) mounted.setSwaps(swapsHeld.current);
@@ -429,7 +433,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     // Fleet keeps only the units from its own read. Read once more to learn whether this person may make hand fixes.
     void reread.current();
     ready.current?.();
-    return () => { board.current = null; mounted.destroy(); window.clearInterval(tvKeep.current); if (tvOn.current) { tvOn.current = false; showTv(false); } };
+    return () => { window.removeEventListener('hashchange', followHash); board.current = null; mounted.destroy(); window.clearInterval(tvKeep.current); if (tvOn.current) { tvOn.current = false; showTv(false); } };
   }, []);
   // While the board is up, a sign-in hiccup refreshes quietly instead of dropping it.
   useEffect(() => { setBoardSessionHold(true); return () => setBoardSessionHold(false); }, []);
