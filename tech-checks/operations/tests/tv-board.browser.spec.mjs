@@ -23,7 +23,7 @@ const tv = host => inBoard(host, root => {
     minis: [...root.querySelectorAll('#tvMinis span')].map(mini => mini.textContent), head: text('tvHead'),
     rows: [...root.querySelectorAll('#tvList .tvrow')].map(row => [...row.children].map(child => child.textContent).join(' | ')),
     title: text('tvMapTitle'), mapIn: root.getElementById('mapWrap').parentNode.id, pins: root.querySelectorAll('#mapPins .pin').length,
-    read: text('tvRead'), clock: text('tvClock'), note: text('tvNote'),
+    read: text('tvRead'), clock: text('tvClock'), note: text('tvNote'), scr: text('tvScr'),
   };
 });
 const boardTiles = host => inBoard(host, root => [...root.querySelectorAll('#tiles .tile')].map(tile => tile.querySelector('.num').textContent + ' ' + tile.querySelector('.lab').textContent));
@@ -33,8 +33,9 @@ test('the TV board is the board drawn large: the same count, the down units by n
   const {frame, host, errors} = await mount(page, {manager: manager()}, reportOf(placed));
   await expect.poll(async () => (await boardTiles(host)).length).toBe(4);
   const counted = await boardTiles(host);
-  expect(counted).toEqual(['2 Down', '1 Camera issues', '0 Unknown', '5 Up']);
-  const wide = info.project.name === 'desktop-1440';
+  // The board's own tiles read Online / Offline now; the TV keeps Down / Camera issues / Unknown / Up. Same numbers.
+  expect(counted).toEqual(['5 Online', '2 Offline', '0 Unknown', '1 Camera Issues']);
+  const wide = info.project.name !== 'mobile-390';
   // On a desk the board has a TV button. Everywhere, Boards opens the TV board.
   expect(await inBoard(host, root => root.getElementById('tvGo').getClientRects().length > 0)).toBe(wide);
   if (wide) await inBoard(host, root => root.getElementById('tvGo').click());
@@ -44,30 +45,41 @@ test('the TV board is the board drawn large: the same count, the down units by n
   const first = await tv(host);
   expect(first).toMatchObject({on: true, screen: true, board: false, mapIn: 'tvMap'});
   // One count, drawn two ways.
-  expect(first.tiles).toEqual(counted);
+  expect(first.tiles).toEqual(['2 Down', '1 Camera issues', '0 Unknown', '5 Up']);
   expect(first.minis).toEqual(['8in the field', '1in the shop', '0online in shop']);
   // What needs someone, by name: down first, then camera issues.
-  expect(first.head).toBe('2 down · 1 with camera issues');
+  // With no Helios and no Recon in this reading those two screens are skipped, so Down units comes first.
+  expect(first.head).toBe('Down units · 2 down · 1 with camera issues');
+  expect(first.scr).toBe('Screen 1 of 2 · Down units · 10 s each');
   expect(first.rows).toEqual([
     'Spotter 103 | Down | Fixture depot · 0 of 1 online', 'Spotter 201 | Down | Fixture lot · 0 of 1 online', 'Spotter 302 | Camera issues | Fixture plaza · 1 of 2 online',
   ]);
   expect(first.read).toBe('Star4Live read Tue 12:55 PM · 5 min ago');
   expect(first.clock).toBe('1:00 PM');
   expect(first.note).toContain('A unit in the shop never counts as down.');
-  expect(first.title).toBe('All field units · 8 units · 2 down · 1 with camera issues1 / 5');
+  // Its map shows the down units only.
+  expect(first.title).toBe('Down units · 3 on the map');
+  expect(first.pins).toBe(3);
   // The Tech Check app around the frame gives the TV the whole window.
   await expect.poll(() => frameStyle(page)).toEqual({position: 'fixed', inset: '0px'});
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
 
-  // It turns by itself. An arrow key steps it by hand: each area in turn, then round again.
+  // It turns by itself. An arrow key steps it by hand: the next screen, Field totals, walks each area in turn, then round again.
   const titles = [first.title];
   // A key goes to the frame once someone has clicked in it, as the person who opened the TV board has.
   await host.click({position: {x: 20, y: 20}});
-  for (let step = 0; step < 5; step += 1) { await page.keyboard.press('ArrowRight'); titles.push((await tv(host)).title); }
+  const seen = [];
+  for (let step = 0; step < 6; step += 1) { await page.keyboard.press('ArrowRight'); seen.push(await tv(host)); titles.push(seen[step].title); }
   expect(titles.slice(1)).toEqual([
-    'Houston · 3 units · 1 down2 / 5', 'Austin · 2 units · 1 down3 / 5', 'San Antonio · 1 unit4 / 5', 'Dallas–Fort Worth · 2 units · 1 with camera issues5 / 5',
     'All field units · 8 units · 2 down · 1 with camera issues1 / 5',
+    'Houston · 3 units · 1 down2 / 5', 'Austin · 2 units · 1 down3 / 5', 'San Antonio · 1 unit4 / 5', 'Dallas–Fort Worth · 2 units · 1 with camera issues5 / 5',
+    'Down units · 3 on the map',
   ]);
+  const totals = seen[0];
+  // A shorter screen pages the list, and then the heading ends with the page count.
+  expect(totals.head.startsWith('Field totals · 8 in the field · 5 up')).toBe(true);
+  expect(totals.rows[0]).toBe('All field units | 8 units | 5 up · 2 down · 1 with camera issues');
+  expect(totals.scr).toBe('Screen 2 of 2 · Field totals · 10 s each');
 
   // Escape closes it: the board is back as it was, with its one map where it belongs, and the window is handed back.
   await page.keyboard.press('Escape');
@@ -96,4 +108,51 @@ test('Boards opens the TV board on a device that shows the board, and its Exit b
   await expect.poll(async () => (await tv(host)).on).toBe(false);
   expect(await tv(host)).toMatchObject({screen: false, board: true});
   await expect.poll(() => frameStyle(page)).toEqual({position: '', inset: ''});
+});
+
+test('the TV board takes turns between Helios power, Recons, Down units and Field totals, and Screens sets which, in what order and for how long', async ({page}, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'One wide run covers the screens and their settings.');
+  const mixed = [...placed, unit('HELIOS 001', {...at(29.90, -95.60), site: 'Fixture ranch'}),
+    unit('RII005 - Fixture gate', {...at(30.20, -97.80), source: 'reconeyez', site: 'Fixture gate'})];
+  const {host, errors} = await mount(page, {manager: manager()}, reportOf(mixed));
+  await expect.poll(async () => (await boardTiles(host)).length).toBe(4);
+  await inBoard(host, root => root.getElementById('tvGo').click());
+  await expect.poll(async () => (await tv(host)).pins).toBeGreaterThan(0);
+  const power = await tv(host);
+  expect(power.head).toBe('Helios power · 1 in the field · 0 in the shop');
+  expect(power.rows).toHaveLength(1);
+  expect(power.rows[0].startsWith('Helios 001 | ')).toBe(true);
+  expect(power.rows[0]).toContain('Fixture ranch');
+  expect(power.title).toBe('Helios power · 1 on the map');
+  expect(power.pins).toBe(1);
+  expect(power.scr).toBe('Screen 1 of 4 · Helios power · 10 s each');
+  await host.click({position: {x: 20, y: 20}});
+  await page.keyboard.press('ArrowRight');
+  const recon = await tv(host);
+  expect(recon.head).toBe('Recons · 1 in the field');
+  expect(recon.title).toBe('Recons · 1 on the map');
+  expect(recon.pins).toBe(1);
+  await page.keyboard.press('ArrowRight');
+  expect((await tv(host)).head).toBe('Down units · 2 down · 1 with camera issues');
+  await page.keyboard.press('ArrowRight');
+  expect((await tv(host)).scr).toBe('Screen 4 of 4 · Field totals · 10 s each');
+
+  // Screens: untick Helios power, move Field totals to the top, and give each screen 20 seconds.
+  const panel = () => inBoard(host, root => ({open: !root.getElementById('tvSet').hidden,
+    rows: [...root.querySelectorAll('#tvSet .tvsetrow')].map(row => row.dataset.tvScreen + (row.querySelector('input').checked ? '' : ' off'))}));
+  await inBoard(host, root => root.getElementById('tvScreens').click());
+  expect(await panel()).toEqual({open: true, rows: ['power', 'recon', 'down', 'field']});
+  await inBoard(host, root => root.querySelector('#tvSet [data-tv-screen="power"] input').click());
+  await inBoard(host, root => { for (let n = 0; n < 3; n += 1) root.querySelector('#tvSet [data-tv-screen="field"] [data-tv-move="up"]').click(); });
+  await inBoard(host, root => { const box = root.getElementById('tvEvery'); box.value = '20'; box.dispatchEvent(new Event('change')); });
+  expect((await panel()).rows).toEqual(['field', 'power off', 'recon', 'down']);
+  await inBoard(host, root => root.getElementById('tvSetDone').click());
+  const set = await tv(host);
+  expect((await panel()).open).toBe(false);
+  expect(set.scr).toBe('Screen 1 of 3 · Field totals · 20 s each');
+  expect(set.head).toBe('Field totals · 10 in the field · 7 up');
+  // The choice is kept on this screen.
+  expect(await page.evaluate(() => { for (const frame of document.querySelectorAll('iframe')) { try { const v = frame.contentWindow.localStorage.getItem('cos-tv-screens'); if (v) return JSON.parse(v); } catch (_) { /* another origin */ } } return JSON.parse(localStorage.getItem('cos-tv-screens') || 'null'); }))
+    .toEqual({order: ['field', 'power', 'recon', 'down'], off: ['power'], every: 20});
+  expect(errors).toEqual([]);
 });
