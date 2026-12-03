@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {centralDay, jobKind, cityOf, techName, whatOf, scrub, plain, projectJob, createSchedule} from '../../supabase/functions/cos-mhelp-schedule/index.ts';
+import {centralDay, jobKind, cityOf, techName, whatOf, scrub, plain, projectJob, createSchedule, cleanName} from '../../supabase/functions/cos-mhelp-schedule/index.ts';
 
 test('the day is the Chicago calendar day, DST days keep their real length', () => {
   assert.deepEqual(centralDay(new Date('2026-12-03T16:30:00Z')), {day: '2026-12-03', startUtc: '2026-12-03T06:00:00.000Z', endUtc: '2026-12-04T06:00:00.000Z'});
@@ -23,7 +23,12 @@ test('city, tech and what they are doing, with no phone, email or contact', () =
   assert.equal(scrub('call Maria 713-306-8211 or maria@x.com'), '');
   assert.equal(whatOf('', plain('ADDRESS:1317 Hawthorne St, Houston, TX 77006<br>CONTACT: Maria Ngo 713-306-8211<br><br>No cameras on Gate 2')), 'No cameras on Gate 2');
   assert.equal(whatOf('Pick up Nov 30th, STOP DECEMBERS', ''), 'Pick up Nov 30th, STOP DECEMBERS');
-  assert.equal(whatOf('', 'Sniper 2 347 is offline again, call 713 555 1212'), 'Sniper 2 347 is offline again');
+  assert.equal(whatOf('', 'Sniper 2 347 is offline again. Emailed Bridget to have her check power. Will follow up with a call.'), 'Sniper 2 347 is offline again. Emailed Bridget to have her check power.');
+  assert.equal(whatOf('', 'No connection on CAM 3. Please replace the batteries. 10:56am 11/23/26 Teddy'), 'No connection on CAM 3. Please replace the batteries.');
+  assert.equal(whatOf('', 'Ramiro is the new contact 832-555-1212. Check gate camera.'), 'Check gate camera.');
+  assert.equal(whatOf('', 'Gate code 1234. Replace router.'), 'Replace router.');
+  assert.equal(cleanName('CityZen Properties LLC - GATE CODE 8675'), 'CityZen Properties LLC');
+  assert.equal(cleanName('Acme (lockbox 4411)'), 'Acme');
 });
 test('one job from an appointment and its ticket; deleted and hidden never show', () => {
   const names = {team: {'674685': 'Marin, Nick'}, customer: {'37123019': 'Vantage Owners'}};

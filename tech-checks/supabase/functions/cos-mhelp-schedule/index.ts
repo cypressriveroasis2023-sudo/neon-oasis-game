@@ -100,12 +100,23 @@ export function techName(team:unknown):string|null{
  const m=/^([^,]{1,40}),\s*([^,]{1,40})$/.exec(t);
  return m?(m[2]+' '+m[1]).replace(/\s+/g,' ').trim():t;
 }
-/** What the tech is doing: the ticket's own words after the address and contact lines, kept short. */
+/** Anything that opens a door or reaches a person stays off the wall: gate codes, lock combos, contact lines. */
+const PRIVATE=/\b(contact|poc|phone|cell|e-?mail|gate\s*code|code\s*[:#]|lock|combo|password|passcode|key\s*box|lockbox)\b/i;
+/** A name with any private tail cut off: "CityZen Properties LLC - GATE CODE 8675" → "CityZen Properties LLC". */
+export function cleanName(v:string):string{
+ const cut=v.search(PRIVATE);const s=(cut>=0?v.slice(0,cut):v).replace(EMAIL,'').replace(PHONE,'');
+ return s.replace(/[\s,;:·(\[-]+$/,'').replace(/\s{2,}/g,' ').trim();
+}
+/** What the tech is doing: the ticket's own words, whole sentences only, never a contact, code or sign-off. */
 export function whatOf(subjectRest:string,summary:string):string|null{
- const lines=[subjectRest,...summary.split('\n')].map(s=>s.trim()).filter(Boolean)
-  .filter(s=>!/^(address|addr|contact|poc|phone|cell|email|gate code|code|site contact)\b/i.test(s));
- for(const line of lines){const s=scrub(line.replace(/^\*+|\*+$/g,'').replace(/\*{2,}/g,' · '));if(s.length>=3)return clip(s.charAt(0).toUpperCase()+s.slice(1),110);}
- return null;
+ const sentences=[subjectRest,...summary.split('\n')].flatMap(line=>line.replace(/^\*+|\*+$/g,'').replace(/\*{2,}/g,'. ').split(/(?<=[.!?])\s+/))
+  .map(s=>s.replace(/\b\d{1,2}:\d{2}\s*(am|pm)\b.*$/i,'').trim())
+  .filter(s=>s.length>=3&&!/^(address|addr)\b/i.test(s)&&!PRIVATE.test(s)&&s.search(PHONE)<0&&s.search(EMAIL)<0&&/[a-z]{3}/i.test(s));
+ let out='';
+ for(const s of sentences){const next=out?out+' '+s:s;if(out&&next.length>100)break;out=next;if(out.length>=60)break;}
+ if(!out)return null;
+ out=out.charAt(0).toUpperCase()+out.slice(1);
+ return clip(out,110);
 }
 /** One saved job from an appointment and the ticket behind it. Null for anything that should not show. */
 export function projectJob(appointment:unknown,ticket:unknown,names:{team:Record<string,string>;customer:Record<string,string>}):Job|null{
@@ -120,9 +131,9 @@ export function projectJob(appointment:unknown,ticket:unknown,names:{team:Record
  const status=id(t.statusId);
  const stage:Job['stage']=status==='4'?'withdrawn':status==='3'?'done':kind.stage;
  const customer=customerId?names.customer[customerId]||null:null;
- const site=clip(scrub(sitePart.replace(/\*+/g,' ').replace(/\s+/g,' ').trim())||customer||'Job',90);
+ const site=clip(cleanName(sitePart.replace(/\*+/g,' ').replace(/\s+/g,' ').trim())||(customer?cleanName(customer):'')||'Job',90);
  return {id:aid,start:new Date(start).toISOString(),end:new Date(end).toISOString(),allDay:appointment.isAllDay===true,
-  tech:team?techName(names.team[team]):null,team,site,customer:customer&&customer.toLowerCase()!==site.toLowerCase()?clip(customer,80):null,
+  tech:team?techName(names.team[team]):null,team,site,customer:customer&&cleanName(customer)&&cleanName(customer).toLowerCase()!==site.toLowerCase()?clip(cleanName(customer),80):null,
   job:kind.job,stage,what:whatOf(rest.join(' '),summary),place:cityOf(summary)||cityOf(plain(appointment.description,2000)),ticket:id(t.ticketNumber)};
 }
 
