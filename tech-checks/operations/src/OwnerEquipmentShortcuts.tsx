@@ -9,7 +9,7 @@ const equipmentShortcuts = [
 ] as const;
 
 export function OwnerEquipmentShortcuts({active,navigate,trackerAvailable,powerAvailable}:{active:string;navigate:(workspace:string)=>void;trackerAvailable:boolean;powerAvailable:boolean}) {
-  return <nav className='operations-area-nav cos-owner-equipment-shortcuts' aria-label='Equipment shortcuts'>
+  return <nav className='cos-owner-equipment-shortcuts' aria-label='Equipment shortcuts'>
     {equipmentShortcuts.filter(({workspace})=>(workspace!=='Unit Tracker'||trackerAvailable)&&(workspace!=='Victron VRM'||powerAvailable)).map(({workspace,label,icon})=><button
       type='button' key={workspace} className={active===workspace?'cos-approved-selected':''}
       aria-current={active===workspace?'page':undefined} onClick={()=>navigate(workspace)}

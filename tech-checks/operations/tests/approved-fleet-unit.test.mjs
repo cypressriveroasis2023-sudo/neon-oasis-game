@@ -128,5 +128,8 @@ test('stylesheet is imported once only by approved navigation',()=>{
 
 test('approved navigation component changes only by its presentation import',()=>{
  const s=readFileSync(new URL('../src/ApprovedCosNavigation.tsx',import.meta.url),'utf8').replace("import './approvedFleetUnit.css';\n",'');
- assert.equal(createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex'),'8bfe64298a899af1c233334c859f831d1b3754f9');
+ // #679 (3 Dec 2026): the lit item is approvedSelectedArea(active, !mobile). On a desk an
+ // Owner shortcut lights only that shortcut; the phone bar still lights Fleet. This hash is
+ // that component with the presentation import removed (1430 bytes).
+ assert.equal(createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex'),'93c6620451326e9b35430e17e4e78094af6d0435');
 });

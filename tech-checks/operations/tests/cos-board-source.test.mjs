@@ -59,10 +59,14 @@ test('the board is isolated from the rest of COS and sends nothing itself', () =
   assert.doesNotMatch(app, /drawTechForm|techCard|sendTech/);
   // Links open outside the app's own frame.
   const links = app.match(/h\("a",\{class:"(?:lk|mgshot)[^}]*\}/g) || [];
-  // On a unit's page: the system and port links, and each camera's Web and HTTPS page; on the manager view a
-  // handoff's signed report and each of its photos; on the Punch list, Router far from site's map link; and (3 Dec 2026)
-  // an Avigilon unit's port links on its card plus each camera's Web and HTTPS links on the Cameras tab.
-  assert.equal(links.length, 12);
+  // On a unit's page: the system links and each other camera's Web and HTTPS page; on the manager view a
+  // handoff's signed report and each of its photos; on the Punch list, Router far from site's map link.
+  // Avigilon (Snipers included) and Spotter 179HDC-4 have no login link. Their IP and ports stay as text.
+  assert.equal(links.length, 9);
+  assert.match(app, /function blocksDeviceLogin\(v, cam\)/);
+  assert.doesNotMatch(app, /Web :80/);
+  assert.match(app, /st: v\.fs==="up" \? "on" : "unk"/);
+  assert.doesNotMatch(app, /\(v\.fs==="down"\|\|v\.fs==="issues"\) \? "off"/);
   for (const link of links) assert.match(link, /href:[^,}]+,target:"_blank",rel:"noopener noreferrer"/);
 });
 

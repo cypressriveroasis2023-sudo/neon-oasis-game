@@ -15,6 +15,9 @@ test('camera card uses common visible controls without granting missing actions'
 test('provider channels display only when reported; no added Avigilon forwarded ports',()=>{
  const list=src.slice(src.indexOf('function camsBox'),src.indexOf('const secOf'));
  assert.match(list,/No individual camera readings available here from/);
- assert.match(list,/const camLinks = c => v\.u\.s!=="a" && ip && c\.p/);
+ // Avigilon still gets no camera login link. The check now lives in blocksDeviceLogin,
+ // which also refuses Spotter 179HDC-4. The IP and port stay as text.
+ assert.match(list,/const camLinks = c => !blocksDeviceLogin\(v, c\) && ip && c\.p/);
+ assert.match(src,/if\(\(v\.u && v\.u\.s==="a"\) \|\| v\.fam==="Avigilon"\) return true;/);
  assert.match(list,/c\.st===1 \? "Online" : c\.st===0 \? "Offline"[\s\S]*"No reading"/);
 });
