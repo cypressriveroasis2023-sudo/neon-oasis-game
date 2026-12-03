@@ -86,11 +86,27 @@ export function createSchedule(options:ScheduleOptions){
    if(new URL(req.url).search||!row(input)||Object.keys(input).length!==1)throw Error('Invalid request');
    action=input.action;
   }catch{return reply({error:'Invalid request'},400);}
-  if(action!=='describe')return reply({error:'Invalid request'},400);
+  if(action!=='describe'&&action!=='describe_detail')return reply({error:'Invalid request'},400);
   let portalId:string;
   try{const config=await options.config();if(typeof config.portalId!=='string'||!/^[1-9][0-9]{0,14}$/.test(config.portalId))throw Error('Portal unavailable');portalId=config.portalId;}
   catch(cause){return reply({ok:false,reason:options.reconnectRequired(cause)?'reconnect_required':'connection_state_unavailable'},503);}
   const day=centralDay(now()),prefix='/portal/'+portalId;
+  if(action==='describe_detail'){
+   // Second look: the ticket behind each of today's appointments, and where the tech's name can be read.
+   const found=await get(prefix+'/Appointments',{startDateUtc:day.startUtc,endDateUtc:day.endUtc,pageSize:'500',sort:'StartUtc'}).catch(()=>({status:0,body:null}));
+   const live=(rowsOf(found.body)||[]).filter(row).filter(a=>a.isDeleted!==true);
+   const ids=[...new Set(live.map(a=>a.ticketId).filter(v=>Number.isSafeInteger(v)&&Number(v)>0))].slice(0,3) as number[];
+   const teams=[...new Set(live.map(a=>a.teamId).filter(v=>Number.isSafeInteger(v)&&Number(v)>0))].slice(0,2) as number[];
+   const details=[];for(const id of ids)details.push(await describe(prefix+'/Tickets/'+id,{},0).then(async d=>({...d,example:await get(prefix+'/Tickets/'+id).then(r=>row(r.body)?Object.fromEntries(Object.entries(r.body).filter(([,v])=>!Array.isArray(v)&&!row(v)).slice(0,120).map(([k,v])=>[k,clip(v)])):null).catch(()=>null)})));
+   const customerId=details.map(d=>row(d.example)?d.example.customerId:null).find(v=>Number.isSafeInteger(v)&&Number(v)>0);
+   return reply({ok:true,contract:'cos-mhelp-schedule-describe-detail-v1',day,liveAppointments:live.length,ticketIds:ids.length,teamIds:teams,
+    details:details.map(({example,httpStatus})=>({httpStatus,example})),
+    teamList:await describe(prefix+'/teams',{},5),team:teams.length?await describe(prefix+'/teams/'+teams[0],{},1):null,
+    usersRoot:await describe('/users',{},3),
+    customer:customerId?await describe(prefix+'/customers/'+customerId,{Fields:'customerId,name'},1):null,
+    ticketsPlain:await describe(prefix+'/Tickets',{appointmentStart:day.startUtc.replace('.000Z','Z'),appointmentEnd:day.endUtc.replace('.000Z','Z'),pageSize:'50'},0),
+    mhelpWrites:0});
+  }
   const tickets=await describe(prefix+'/Tickets',{appointmentStart:day.startUtc,appointmentEnd:day.endUtc,pageSize:'500',sort:'ticketId'},3);
   const appointments=await describe(prefix+'/Appointments',{startDateUtc:day.startUtc,endDateUtc:day.endUtc,pageSize:'500',sort:'StartUtc'},3);
   const statuses=await describe(prefix+'/ticketstatus',{},40);
