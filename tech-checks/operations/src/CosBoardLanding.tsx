@@ -14,6 +14,7 @@ import {heliosSpots, readSunForecast, sunOutlook, type OutlookDay, type SunDay} 
 import {getVrmFleet} from './vrmFleetApi';
 import {readVrmHistory, type HistoryPoint} from './vrmHistory';
 import {readVrmExtras, type MhelpPlace, type Mppt} from './vrmMppt';
+import {readSchedule, type Schedule} from './mhelpSchedule';
 import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend} from './routerDetails';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
@@ -55,7 +56,7 @@ export type CosBoardLandingProps = {
   refreshInventory?: (background?: boolean) => unknown;
 };
 
-type Board = {update(data: unknown): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; showView(view: string): void; openByName(name: string): boolean};
+type Board = {update(data: unknown): void; setSchedule(schedule: Schedule | null): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; showView(view: string): void; openByName(name: string): boolean};
 type Report = {
   contract?: string; units?: UnitCameraStatus[]; canEdit?: boolean; handEditsRead?: boolean;
   recorded?: {pinned?: boolean; pinNote?: string | null};
@@ -136,6 +137,18 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     read();
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') read(); }, 15 * 60 * 1000);
     const drop = () => { setHistory(null); setMppt(null); setPlaces(null); setHealthNights(null); };
+    window.addEventListener('cos-private-data-invalidated', drop);
+    return () => { live = false; window.clearInterval(timer); window.removeEventListener('cos-private-data-invalidated', drop); };
+  }, []);
+  // Today's mHelpDesk schedule for the wall screen (best-effort, every 5 minutes; mHelp itself is read four times an hour).
+  const [schedule, setSchedule] = useState<Schedule | null>(null);
+  const scheduleNow = useRef<Schedule | null>(null); scheduleNow.current = schedule;
+  useEffect(() => {
+    let live = true;
+    const read = () => { void readSchedule().then(s => { if (live && s) setSchedule(s); }); };
+    read();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') read(); }, 5 * 60 * 1000);
+    const drop = () => setSchedule(null);
     window.addEventListener('cos-private-data-invalidated', drop);
     return () => { live = false; window.clearInterval(timer); window.removeEventListener('cos-private-data-invalidated', drop); };
   }, []);
@@ -407,6 +420,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       },
     });
     board.current = mounted;
+    mounted.setSchedule(scheduleNow.current);
     // Camera Health and Fleet are the same board: the side menu's choice picks its tab while it is open.
     const followHash = () => { const hash = window.location.hash; if (/^#camera-health\b/.test(hash)) mounted.showView('cams'); else if (/^#fleet-dashboard\b/.test(hash)) mounted.showView('board'); };
     window.addEventListener('hashchange', followHash);
@@ -424,6 +438,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   // While the board is up, a sign-in hiccup refreshes quietly instead of dropping it.
   useEffect(() => { setBoardSessionHold(true); return () => setBoardSessionHold(false); }, []);
   useEffect(() => { if (data) board.current?.update(data); }, [data]);
+  useEffect(() => { board.current?.setSchedule(schedule); }, [schedule]);
   // "Take me to the unit in COS" lands on the board's own unit card, not the older Fleet details drawer.
   useEffect(() => { if (unitAsked?.name) board.current?.openByName(unitAsked.name); }, [unitAsked?.n]);
   // COS has a bar across the bottom of a phone. Tell the board how much room it takes, so its messages sit above it.

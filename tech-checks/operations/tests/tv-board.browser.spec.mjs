@@ -141,11 +141,11 @@ test('the TV board takes turns between Helios power, Recons, Down units and Fiel
   const panel = () => inBoard(host, root => ({open: !root.getElementById('tvSet').hidden,
     rows: [...root.querySelectorAll('#tvSet .tvsetrow')].map(row => row.dataset.tvScreen + (row.querySelector('input').checked ? '' : ' off'))}));
   await inBoard(host, root => root.getElementById('tvScreens').click());
-  expect(await panel()).toEqual({open: true, rows: ['power', 'recon', 'down', 'field']});
+  expect(await panel()).toEqual({open: true, rows: ['power', 'recon', 'down', 'field', 'sched']});
   await inBoard(host, root => root.querySelector('#tvSet [data-tv-screen="power"] input').click());
   await inBoard(host, root => { for (let n = 0; n < 3; n += 1) root.querySelector('#tvSet [data-tv-screen="field"] [data-tv-move="up"]').click(); });
   await inBoard(host, root => { const box = root.getElementById('tvEvery'); box.value = '20'; box.dispatchEvent(new Event('change')); });
-  expect((await panel()).rows).toEqual(['field', 'power off', 'recon', 'down']);
+  expect((await panel()).rows).toEqual(['field', 'power off', 'recon', 'down', 'sched']);
   await inBoard(host, root => root.getElementById('tvSetDone').click());
   const set = await tv(host);
   expect((await panel()).open).toBe(false);
@@ -153,6 +153,50 @@ test('the TV board takes turns between Helios power, Recons, Down units and Fiel
   expect(set.head).toBe('Field totals · 10 in the field · 7 up');
   // The choice is kept on this screen.
   expect(await page.evaluate(() => { for (const frame of document.querySelectorAll('iframe')) { try { const v = frame.contentWindow.localStorage.getItem('cos-tv-screens'); if (v) return JSON.parse(v); } catch (_) { /* another origin */ } } return JSON.parse(localStorage.getItem('cos-tv-screens') || 'null'); }))
-    .toEqual({order: ['field', 'power', 'recon', 'down'], off: ['power'], every: 20});
+    .toEqual({order: ['field', 'power', 'recon', 'down', 'sched'], off: ['power'], every: 20});
+  expect(errors).toEqual([]);
+});
+
+// Today's mHelpDesk schedule (James: the tech, the job and what they are doing). Sample names only.
+const job = (id, tech, start, end, jobName, site, place, what, stage = 'scheduled') => ({id: String(id), start, end, allDay: false, tech, site, customer: null, job: jobName, stage, what, place, ticket: String(23000 + id)});
+export const sampleSchedule = {contract: 'cos-mhelp-schedule-v1', day: '2026-10-06', readAt: '2026-10-06T17:53:00Z', saved: true, lastAttemptAt: '2026-10-06T17:53:00Z', lastOkAt: '2026-10-06T17:53:00Z', lastReason: null, jobs: [
+  job(1, 'Avery Lane', '2026-10-06T12:30:00Z', '2026-10-06T22:00:00Z', 'Pick-up', 'Oak Middle School', 'Fort Worth', 'Pick up both units. Stop billing at month end.'),
+  job(2, 'Jordan Reyes', '2026-10-06T13:00:00Z', '2026-10-06T14:00:00Z', 'Service call', 'Sample Plaza', 'Houston', 'No connection on CAM 3. Replace the batteries.', 'done'),
+  job(3, 'Sam Ortiz', '2026-10-06T15:00:00Z', '2026-10-06T16:00:00Z', 'Delivery', 'North Yard', 'Austin', 'Deliver a Solar Spotter to the north gate.'),
+  job(4, 'Jordan Reyes', '2026-10-06T17:30:00Z', '2026-10-06T19:00:00Z', 'Service call', 'Riverside Lofts', 'Houston', 'Solar Spotter 023 is offline. Swap batteries and move it into the sun.'),
+  job(5, 'Sam Ortiz', '2026-10-06T18:30:00Z', '2026-10-06T20:00:00Z', 'Installation', 'Cedar Park Site', 'Cedar Park', 'Install a Sniper 2 on the north fence.'),
+  job(6, 'Jordan Reyes', '2026-10-06T20:00:00Z', '2026-10-06T21:00:00Z', 'Unit swap', 'Gateway Center', 'Houston', 'Swap Spotter 201 for a charged unit.'),
+  job(7, 'Sam Ortiz', '2026-10-06T21:00:00Z', '2026-10-06T22:00:00Z', 'Modem swap', 'Lakeline Mall', 'Austin', null),
+]};
+test('Today\'s schedule shows each tech, the job and what they are doing, with the day laid out and a line for now', async ({page}, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'One wide run covers the schedule screen.');
+  const {host, errors} = await mount(page, {manager: manager(), schedule: sampleSchedule}, reportOf(placed));
+  await expect.poll(async () => (await boardTiles(host)).length).toBe(4);
+  await inBoard(host, root => root.getElementById('tvGo').click());
+  await expect.poll(async () => (await tv(host)).pins).toBeGreaterThan(0);
+  await host.click({position: {x: 20, y: 20}});
+  for (let n = 0; n < 12 && !(await tv(host)).scr.includes("Today's schedule"); n += 1) await page.keyboard.press('ArrowRight');
+  const shown = await tv(host);
+  expect(shown.scr).toContain("Today's schedule");
+  expect(shown.head.startsWith("Today's schedule · 7 jobs · 3 techs")).toBe(true);
+  const day = await inBoard(host, root => ({
+    jobs: [...root.querySelectorAll('#tvList .tvjob')].map(row => ({state: row.className.replace('tvjob st-', ''), tech: row.querySelector('.tvjwho').textContent,
+      pill: row.querySelector('.tvjpill').textContent, site: row.querySelector('.tvjsite').textContent, what: row.querySelector('.tvjwhat')?.textContent ?? null})),
+    map: !root.getElementById('tvMap').hidden, day: !root.getElementById('tvDay').hidden,
+    lanes: [...root.querySelectorAll('#tvDay .tvdname')].map(n => n.textContent), blocks: root.querySelectorAll('#tvDay .tvdjob').length,
+    now: root.querySelector('#tvDay .tvdnow span')?.textContent ?? null, title: root.getElementById('tvMapTitle').textContent,
+  }));
+  expect(day.map).toBe(false);
+  expect(day.day).toBe(true);
+  expect(day.lanes).toEqual(['Avery Lane', 'Jordan Reyes', 'Sam Ortiz']);
+  expect(day.blocks).toBe(7);
+  expect(day.now).toBe('1 PM');
+  expect(day.title).toBe('Tuesday, October 6 · mHelp read 12:53 PM');
+  expect(day.jobs[0]).toEqual({state: 'now', tech: 'Avery Lane', pill: 'On the job now', site: 'Pick-up · Oak Middle School · Fort Worth', what: 'Pick up both units. Stop billing at month end.'});
+  expect(day.jobs.map(j => j.pill)).toEqual(['On the job now', 'Done', 'Past its window', 'On the job now', 'Up next', 'Up next', 'Coming up'].slice(0, day.jobs.length));
+  if (process.env.SH_SHOTS) await page.screenshot({path: process.env.SH_SHOTS + '/6-todays-schedule.png'});
+  // Leaving the TV board brings the map back for the next time.
+  await page.keyboard.press('Escape');
+  expect(await inBoard(host, root => !root.getElementById('tvMap').hidden && root.getElementById('tvDay').hidden)).toBe(true);
   expect(errors).toEqual([]);
 });
