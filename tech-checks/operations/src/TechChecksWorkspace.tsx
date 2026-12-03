@@ -1,5 +1,5 @@
 import ApprovedCheckManagement from './ApprovedCheckManagement';
-import ManagerDoor from './ManagerDoor';
+import ManagerDoor, {ManagerViewButton} from './ManagerDoor';
 import { openLegacy } from './api';
 
 // These destinations retain the original authenticated checks and saved evidence.
@@ -20,6 +20,7 @@ const tools = [
 
 export default function TechChecksWorkspace() {
   return <ManagerDoor><section className='panel module operations-tools cos-approved-checks' aria-label='Tech Check workspaces'>
+    <ManagerViewButton/>
     <div className='panelhead'><h2>Start or continue a check</h2><span>Use your existing account</span></div>
     <div className='operations-tool-grid cos-approved-primary-checks'>
       <button onClick={()=>openLegacy('it')}><b>IT check in / out</b><span>Open your existing equipment preparation and intake workflow</span></button>

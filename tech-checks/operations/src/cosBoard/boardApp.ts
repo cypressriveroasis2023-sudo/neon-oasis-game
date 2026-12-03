@@ -2781,6 +2781,6 @@ function openByName(name){
 function setEdit(state){ S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(S.meta) render(); }
 function destroy(){ for(const fn of cleanups.splice(0)){ try{ fn(); }catch(_){} } clearTimeout(toastTimer); clearTimeout(announceTimer); clearTimeout(savedTimer); cancelAnimationFrame(M.raf); root.replaceChildren(); }
 /* "leaveCams": the side menu went back to Fleet. Only the Cameras tab gives way; any other tab (Manager, Punch list) stays. */
-const showView = vw => { if(vw==="leaveCams"){ if(S.view==="cams") setView("board"); return; } if(VIEWS[vw] && S.view!==vw) setView(vw); };
+const showView = vw => { if(vw==="manager" && MGK && !MG.on) mgShow(true); if(vw==="leaveCams"){ if(S.view==="cams") setView("board"); return; } if(VIEWS[vw] && S.view!==vw) setView(vw); };
 return { update, setEdit, setVcc, setMorning, setSwaps, setReports, setSchedule, destroy, root, setTurn: tvTurn, openByName, showView };
 }

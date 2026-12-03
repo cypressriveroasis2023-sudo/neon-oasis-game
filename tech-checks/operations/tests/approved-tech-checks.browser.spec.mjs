@@ -27,7 +27,7 @@ async function fits(hub){
 
 test('routine checks stay visible while management starts collapsed',async({page},info)=>{
  const {hub,state}=await mount(page);
- await expect(hub.locator('button')).toHaveCount(13);await expect(hub.locator('details')).not.toHaveAttribute('open','');
+ await expect(hub.locator('button')).toHaveCount(14);await expect(hub.getByRole('button',{name:/^Open the manager view/})).toBeVisible();await expect(hub.locator('details')).not.toHaveAttribute('open','');
  for(const label of [/^IT check in \/ out/,/^Service handoffs/,/^Check handoffs & returns/,/^Checks needing attention/,/^Check history/])await expect(hub.getByRole('button',{name:label})).toBeVisible();
  await expect(hub.getByRole('button',{name:/^Technician accounts/})).toBeHidden();await expect(hub).toContainText('Required checks, photos and signatures still apply.');await expect(hub).toContainText('Service jobs are created in mHelp.');
  await fits(hub);await page.screenshot({path:info.outputPath('tech-check-primary.png')});safe(state);
