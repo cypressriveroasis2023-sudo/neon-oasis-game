@@ -1,5 +1,5 @@
 import './approvedFleetUnit.css';
-import {approvedArea,approvedPrimaryAreas,type ApprovedIcon} from './approvedCosNavigation';
+import {approvedSelectedArea,approvedPrimaryAreas,type ApprovedIcon} from './approvedCosNavigation';
 
 export function ApprovedCosIcon({name}:{name:ApprovedIcon}) {
   const paths:Record<ApprovedIcon,string>={
@@ -14,10 +14,11 @@ export function ApprovedCosIcon({name}:{name:ApprovedIcon}) {
 
 /** Owner presentation only; App keeps the existing IT/Service eligibility gates. */
 export default function ApprovedCosNavigation({active,navigate,mobile=false}:{active:string;navigate:(workspace:string)=>void;mobile?:boolean}) {
+  const lit=approvedSelectedArea(active,!mobile);
   return <>{approvedPrimaryAreas.filter(area=>!mobile||area.workspace!=='Operations').map(area=><button
     type='button' key={area.workspace}
-    className={approvedArea(active)===area.workspace?'cos-approved-selected':''}
-    aria-current={approvedArea(active)===area.workspace?'page':undefined}
+    className={lit===area.workspace?'cos-approved-selected':''}
+    aria-current={lit===area.workspace?'page':undefined}
     onClick={()=>navigate(area.workspace)}
   ><ApprovedCosIcon name={area.icon}/><span>{area.label}</span></button>)}</>;
 }

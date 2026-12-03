@@ -3,6 +3,7 @@ import {api,openLegacy} from './api';
 import './directoryWorkspace.css';
 import {teamRecords} from './directoryData.js';
 import type {Row} from './directoryData.js';
+import {readinessWords} from './teamReadiness';
 const errorText=(cause:unknown,fallback:string)=>cause instanceof Error?cause.message:fallback;
 function readiness(data:any):Row[] {
   if(!data||!Array.isArray(data.readiness)||data.readiness.some((row:any)=>!row||typeof row!=='object'||typeof row.userId!=='string'||typeof row.status!=='string')) throw new Error('Team readiness returned an incomplete snapshot.');
@@ -42,9 +43,9 @@ export default function TeamWorkspace({show,openWorkspace}:{show:(message:string
       const check=checks?.find(row=>row.userId===member.userId);
       return <div className='record op-record' key={member.userId}>
         <div><strong>{member.displayName}</strong><small>{String(member.department).toUpperCase()} Technician</small>
-          <div className='audit-mini'><span>Readiness: {check?check.status:checks?'No readiness record':'Unavailable'}</span></div>
+          <div className='audit-mini'><span>Readiness: {check?readinessWords(check.status):checks?'No readiness record':'Unavailable'}</span></div>
         </div>
-        <em>{member.active?'ACTIVE PROFILE':'INACTIVE PROFILE'}</em>
+        <em>{member.active?'Active':'Inactive'}</em>
       </div>;
     }):<div className='loading'>{query||department?'No team members match this view.':'No active production technicians found.'}</div>}</div>}
     <div className='purchase-actions'>

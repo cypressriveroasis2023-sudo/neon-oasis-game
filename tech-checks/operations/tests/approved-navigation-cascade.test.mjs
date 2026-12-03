@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {approvedPrimaryAreas,approvedArea} from '../src/approvedCosNavigation.ts';
+import {approvedPrimaryAreas,approvedArea,approvedSelectedArea} from '../src/approvedCosNavigation.ts';
 const read=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
 
 test('approved selection opts out of legacy generic active rules without touching global theme',()=>{
  const component=read('ApprovedCosNavigation.tsx');
- assert.match(component,/className=\{approvedArea\(active\)===area.workspace\?'cos-approved-selected':''\}/);
+ assert.match(component,/const lit=approvedSelectedArea\(active,!mobile\);/);
+ assert.match(component,/className=\{lit===area.workspace\?'cos-approved-selected':''\}/);
  assert.doesNotMatch(component,/\?'active':''/);
- assert.match(component,/aria-current=\{approvedArea\(active\)===area.workspace\?'page':undefined\}/);
+ assert.match(component,/aria-current=\{lit===area.workspace\?'page':undefined\}/);
  assert.match(component,/onClick=\{\(\)=>navigate\(area.workspace\)\}/);
 });
 test('both approved primary navigation layouts use the same selected style',()=>{
@@ -39,4 +40,14 @@ test('work dialog hides when closed and keeps a 48px sticky close target',()=>{
  const css=read('boardRecordDetails.css');
  assert.match(css,/:has\(\.cos-board-record\):not\(\[open\]\)\s*\{display:none;/);
  assert.match(css,/button:first-child\s*\{[^}]*position:sticky; top:0;[^}]*min-height:48px!important;/);
+});
+
+test('in the desktop sidebar a shortcut screen lights only its shortcut; the phone bar still lights Fleet',()=>{
+ for(const workspace of ['Camera Health','InHand Routers','Victron VRM','Unit Tracker']){
+  assert.equal(approvedSelectedArea(workspace,true),'');
+  assert.equal(approvedSelectedArea(workspace,false),'Fleet Dashboard');
+ }
+ assert.equal(approvedSelectedArea('Fleet Dashboard',true),'Fleet Dashboard');
+ assert.equal(approvedSelectedArea('Team',true),'Team');
+ assert.equal(approvedSelectedArea('Owner Tasks',true),'Operations');
 });
