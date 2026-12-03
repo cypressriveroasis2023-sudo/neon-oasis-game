@@ -11,7 +11,7 @@ export const DEACTIVATION_SHEET = '1ygv0GfUm-0_irHrZiIbF04e6bDEHz61UWhjh8JXrpwI'
 export const DEACTIVATION_TAB = 'Deactivation History';
 
 // One signature, typed once (James: the signature must appear only once).
-const SIGNATURE = ['James Martin', 'Operations Manager', 'Cameras Onsite LLC', '9949 West Sam Houston Pkwy N', 'Houston, Texas 77064',
+export const SIGNATURE = ['James Martin', 'Operations Manager', 'Cameras Onsite LLC', '9949 West Sam Houston Pkwy N', 'Houston, Texas 77064',
   'Cell: (346) 314-9208', 'Office: (281) 517-7600'].join('\n');
 
 export type Kind = 'sim_cancel_vendera' | 'sim_cancel_simetry' | 'monitor_add' | 'monitor_remove' | 'monitor_swap';

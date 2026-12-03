@@ -122,7 +122,7 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   // The older screen's count is still kept underneath, out of sight, and it is the same count: Up is online, Down plus Camera issues is offline.
   await expect(readout(app)).toHaveText(['1', '2', '1']);
   // It opens on what is down. A shop unit is never listed as down.
-  expect(await inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent)])).toEqual(['1 field units down', 'Spotter 002']);
+  expect(await inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent)])).toEqual(['1 field unit down', 'Spotter 002']);
   // An offline check is not a connection. The row says so, and names the offline reading apart from it.
   expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen: never recorded');
   expect(await inBoard(host, root => root.querySelector('#list .row .read').textContent)).toBe('Last reading (offline) Tue 10/6 12:55 PM CT');
