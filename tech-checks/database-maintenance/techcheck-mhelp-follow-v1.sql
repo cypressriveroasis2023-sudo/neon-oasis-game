@@ -72,6 +72,7 @@ begin
     return v_out;
   end if;
 
+  drop table if exists _mh, _mk, _ms, _mv; -- a second call in the same transaction starts clean
   create temporary table _mh on commit drop as
     select public.cos_read_unit_name(r->>'unitNumber') as key, r->>'productId' as product_id, r->>'unitNumber' as unit_number,
            upper(coalesce(r->>'placement','')) as placement, coalesce(r->>'lifecycle','') as lifecycle, r->>'category' as category
