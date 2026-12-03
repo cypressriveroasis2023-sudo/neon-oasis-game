@@ -41,9 +41,9 @@ Deno.serve(createDownEmailHandler({
     now: () => new Date(),
     load: () => rpc('cos_down_email_load_v1'),
     techcheck: async () => ((await rpc('cos_down_email_techcheck_v1')) as Array<Omit<TcUnit, 'key'>> || []).flatMap(t => { const key = unitKeyOf(t.name); return key ? [{...t, key}] : []; }),
-    roster: async () => {
+    roster: async want => {
       const r = await fetch(ROSTER, {method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20000),
-        headers: {'Content-Type': 'application/json', 'x-camera-cron-secret': cronSecret}, body: '{"action":"roster"}'});
+        headers: {'Content-Type': 'application/json', 'x-camera-cron-secret': cronSecret}, body: JSON.stringify({action: 'roster', want})});
       if (!r.ok) { await r.body?.cancel().catch(() => {}); throw new Error('roster_unavailable_' + r.status); }
       return (await r.json()) as Roster;
     },
