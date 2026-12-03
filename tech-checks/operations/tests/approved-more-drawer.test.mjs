@@ -13,7 +13,7 @@ test('duplicate primary row is hidden only in the approved Owner phone drawer',(
 });
 test('shared phone acceptance retains route, keyboard focus and duplicate-menu checks',()=>{
  const text=readFileSync(new URL('./approved-shell-acceptance.mjs',import.meta.url),'utf8');
- assert.match(text,/expect\(dialog\.locator\('\.operations-area-nav'\)\)\.toBeHidden\(\)/);
+ assert.match(text,/expect\(dialog\.locator\('\.operations-area-nav:visible'\)\)\.toHaveCount\(0\)/); // 3 Dec 2026: the Owner's Equipment shortcuts are a second, hidden nav in the phone menu
  assert.match(text,/toBe\(priorHash\)/);
  assert.match(text,/toBeFocused\(\)/);
  assert.doesNotMatch(text,/force:true|location\.hash\s*=|location\.href\s*=/);

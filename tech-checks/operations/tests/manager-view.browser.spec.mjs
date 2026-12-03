@@ -8,7 +8,7 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   // The manager view is offered by the Tech Check app around the board, to the owner sign-in.
   await expect.poll(() => seen(host, 'tabManager')).toBe(true);
   expect(await seen(host, 'tabTech')).toBe(false);
-  expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Map', 'Manager', 'Punch list', 'Changes']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Map', 'Cameras', 'Manager', 'Punch list', 'Changes']);
 
   await openWorkspace(frame, 'Tech Check');
   await expect.poll(() => frame.locator('body').evaluate(() => location.hash)).toBe('#fleet-dashboard');
