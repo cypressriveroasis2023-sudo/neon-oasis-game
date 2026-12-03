@@ -193,9 +193,13 @@ test('imported tracker families stay visible and colored without inventing map c
 test('native card quick actions expose safe endpoints, exact field identity and separate timestamps',async({page},info)=>{
  const {frame,state}=await mount(page,{nativeOverview:true,accessCase:true});const card=frame.locator('.camera-overview-card').filter({hasText:'SNIPER 2 005'});
  await expect(card.locator('.camera-card-main')).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
- await expect(card.getByRole('link',{name:'Open 203.0.113.12 ↗',exact:true})).toHaveAttribute('href','http://203.0.113.12');
- await expect(card.getByRole('link',{name:'Open 203.0.113.12:443 ↗',exact:true})).toHaveAttribute('href','https://203.0.113.12');
+ await expect(card.locator('a[href*="203.0.113.12"]')).toHaveCount(0);
  await expect(card.locator('a[href*="554"],a[href*="38880"]')).toHaveCount(0);
+ await card.locator('.camera-card-main').click();
+ const detail=frame.getByRole('dialog',{name:'Camera Health unit details'});
+ await expect(detail).toContainText('203.0.113.12');
+ await expect(detail.locator('a[href*="203.0.113.12"]')).toHaveCount(0);
+ await page.keyboard.press('Escape');
  await expect(card.getByRole('link',{name:'Edit IP address',exact:true})).toHaveAttribute('href','../../camera-detail.html?id=101&action=edit-ip');
  await expect(card.getByRole('link',{name:'Edit field information',exact:true})).toHaveAttribute('href','../../camera-health.html?unit=SNIPER%202%20005&action=edit-field');
  await expect(card.getByRole('link',{name:'Fleet Dashboard',exact:true})).toHaveAttribute('href','../../?fieldUnit=SNIPER%202%20005');

@@ -17,6 +17,7 @@ import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
+import {blocksDeviceLogin} from '../deviceLoginBlock';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -1025,15 +1026,6 @@ function routerQuickLine(v){
     r ? h("button",{class:"router-quick-open",type:"button",onclick:open},"Router details") : null);
 }
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
-/* Company rule: never open an Avigilon login page (Snipers included) or Spotter 179HDC-4.
-   The address and port stay on the card as text. Other cameras keep their Web / HTTPS buttons. */
-function blocksDeviceLogin(v, cam){
-  if(!v) return false;
-  if((v.u && v.u.s==="a") || v.fam==="Avigilon") return true;
-  const raw=[v.k, v.name, v.type, cam && cam.model, cam && cam.name].filter(Boolean).join(" ");
-  if(/179\s*hdc-?4/i.test(raw)) return true;
-  return /spotter/i.test(raw) && /(?:^|[^0-9])179(?![0-9])/.test(raw) && /hdc-?4/i.test(raw);
-}
 /* Cards show the last part of an IP only. Copy IP and the unit links still use the whole address. */
 /* James, 3 Dec 2026: the card shows the full IP to him and IT (only they see the board). Printed IT sheets keep the last digits only. */
 const ipCard = ip => String(ip||"");
@@ -1046,9 +1038,11 @@ function openBox(v){
   if(u.rs || u.rr || u.ri) sys.push(lk("InHand routers","https://iot.inhandnetworks.com/device/list"));
   if(v.type==="Helios" || /^Helios/.test(v.type)) sys.push(lk("Victron VRM","https://vrm.victronenergy.com/"));
   sys.push(lk("Watchful","https://v2.watchful.co.nz/alerts"));
-  if(v.ip && IPV4.test(v.ip)){
-    const ports = u.s==="a" ? [["Web","http",80],["HTTPS","https",443],["HTTPS 8443","https",8443]] : u.s==="v" ? [["Port 80","http",80],["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : [];
-    for(const [label,proto,port] of ports) own.push(lk(label, proto+"://"+v.ip+((port===80||port===443) ? "" : ":"+port)));
+  const devicePorts = v.ip && IPV4.test(v.ip) ? (u.s==="a" ? [["Web","http",80],["HTTPS","https",443],["HTTPS 8443","https",8443]] : u.s==="v" ? [["Port 80","http",80],["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : []) : [];
+  const deviceText = devicePorts.map(([label,,port]) => label+" "+v.ip+((port===80||port===443) ? "" : ":"+port)).join(" · ");
+  /* Avigilon / Sniper and SPOTTER 179 keep the address as text. Router page stays a link. */
+  if(!blocksDeviceLogin(v)){
+    for(const [label,proto,port] of devicePorts) own.push(lk(label, proto+"://"+v.ip+((port===80||port===443) ? "" : ":"+port)));
   }
   if(u.ri && IPV4.test(u.ri) && /^\d+$/.test(u.rp)) own.push(lk("Router page", "http://"+u.ri+":"+u.rp));
   /* SIM and cell signal (James, 25 Nov): carrier coverage at the site, carrier outages, and Simetry to work on the SIM.
@@ -1060,6 +1054,7 @@ function openBox(v){
     h("div",{class:"links"},sys,copy),
     h("p",{class:"note",style:"margin-top:10px",text:"SIM and cell signal: check the carrier's coverage at the site, look for a carrier outage, and work on the SIM in Simetry."}),
     h("div",{class:"links simtools"},sim),
+    blocksDeviceLogin(v) && deviceText ? h("p",{class:"note",style:"margin-top:10px",text:deviceText}) : null,
     own.length ? h("p",{class:"note",style:"margin-top:10px",text:"This unit's own pages. They only open if the unit is online and your network can reach it."}) : null,
     own.length ? h("div",{class:"links"},own) : null); }
 function logBox(){ return null; }

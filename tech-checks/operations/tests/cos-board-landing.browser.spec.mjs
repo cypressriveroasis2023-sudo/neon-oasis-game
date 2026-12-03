@@ -1315,8 +1315,8 @@ test('Avigilon and Spotter 179HDC-4 camera rows render no login link, and camera
   const rows = [
     unit('SNIPER 410', {state: 'RED', online: 0, offline: 1, source: 'ip_check', publicIp: sniperIp,
       cameraList: [{name: 'SNIPER 410 / Cam 1', status: 'offline', atSite: true, port: 1400}]}),
-    unit('SPOTTER 179HDC-4', {publicIp: hdcIp,
-      cameraList: [{name: 'SPOTTER 179HDC-4 / Cam 1', status: 'online', atSite: true, port: 1400}]}),
+    unit('SPOTTER 179', {publicIp: hdcIp,
+      cameraList: [{name: 'SPOTTER 179 / Cam 1', status: 'online', atSite: true, port: 1400}]}),
     unit('SPOTTER 330', {state: 'YELLOW', cameras: 2, online: 1, offline: 1, publicIp: '203.0.113.52', cameraList: []}),
     unit('SPOTTER 221', {publicIp: otherIp,
       cameraList: [{name: 'SPOTTER 221 / Cam 1', status: 'online', atSite: true, port: 1500}]}),
@@ -1332,7 +1332,7 @@ test('Avigilon and Spotter 179HDC-4 camera rows render no login link, and camera
   const find = (rowsNow, bit) => rowsNow.find(row => row.text.includes(bit));
   const all = await shown();
   const sniper = find(all, 'SNIPER 410');
-  const hdc = find(all, '179HDC-4');
+  const hdc = find(all, 'SPOTTER 179');
   const issues = find(all, 'Spotter 330');
   const other = find(all, 'SPOTTER 221');
   expect(sniper.links).toEqual([]);
@@ -1345,13 +1345,27 @@ test('Avigilon and Spotter 179HDC-4 camera rows render no login link, and camera
   expect(issues.text).not.toContain('Offline');
   expect(other.links).toEqual(['Web', 'HTTPS']);
   expect(other.text).toContain(otherIp + ':1500');
-  await inBoard(host, root => [...root.querySelectorAll('#camList .unitlk')].find(button => button.textContent.startsWith('Sniper 410')).click());
-  const card = await inBoard(host, root => ({
-    text: root.getElementById('cameraRows').textContent,
-    links: [...root.querySelectorAll('#cameraRows a')].map(link => link.textContent),
-  }));
-  expect(card.links).toEqual([]);
-  expect(card.text).toContain(sniperIp);
-  expect(card.text).toContain(sniperIp + ':1400');
+  const apps = () => inBoard(host, (root, ip) => ({
+    text: root.getElementById('cardApps')?.textContent || '',
+    hrefs: [...root.querySelectorAll('#cardApps a')].map(link => link.getAttribute('href') || ''),
+  }), null);
+  const openApps = async (label, ip) => {
+    await inBoard(host, (root, name) => [...root.querySelectorAll('#camList .unitlk')].find(button => button.textContent.startsWith(name)).click(), label);
+    await expect.poll(async () => (await apps()).text).toContain(ip);
+    const box = await apps();
+    expect(box.hrefs.some(href => href.includes(ip))).toBe(false);
+    expect(box.text).toMatch(/80|1400|443|8443/);
+    if (label.startsWith('Sniper')) {
+      const rows = await inBoard(host, root => ({
+        text: root.getElementById('cameraRows').textContent,
+        links: [...root.querySelectorAll('#cameraRows a')].map(link => link.getAttribute('href') || ''),
+      }));
+      expect(rows.links.some(href => href.includes(ip))).toBe(false);
+      expect(rows.text).toContain(ip);
+    }
+    await inBoard(host, root => root.querySelector('#panel .close').click());
+  };
+  await openApps('Sniper 410', sniperIp);
+  await openApps('Spotter 179', hdcIp);
   expect(state.errors).toEqual([]);
 });
