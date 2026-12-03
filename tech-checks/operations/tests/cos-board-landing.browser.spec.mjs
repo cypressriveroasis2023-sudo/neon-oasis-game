@@ -1161,11 +1161,16 @@ test('the bold checker uses the exact A#, retains a blocked reason, and only col
   await grab('check-unconfirmed');
   next={status:'online', reason:'Fixture service port responds.', checkedAt:fresh};
   await run();
-  await expect.poll(result).toMatchObject({tone:'box chkb check-reachable', title:'Connection check: Online', control:false});
+  // The shared tracker port answered. This unit's own camera is still offline, so the card must not say Online.
+  await expect.poll(result).toMatchObject({tone:'box chkb check-problem', title:'Connection check: Problem', control:false});
+  expect((await result()).detail).toContain('Cam 1 offline (Star4Live)');
+  expect((await result()).detail).not.toContain('Connection check: Online');
+  expect(await inBoard(host, root => root.querySelector('#cameraRows .cam').textContent)).toContain('Offline · Star4Live');
   await grab('check-online');
   next={status:'offline', reason:'Fixture service port does not respond.', checkedAt:fresh};
   await run();
-  await expect.poll(result).toMatchObject({tone:'box chkb check-down', title:'Connection check: Offline', control:false});
+  await expect.poll(result).toMatchObject({tone:'box chkb check-problem', title:'Connection check: Problem', control:false});
+  expect((await result()).detail).toContain('Cam 1 offline (Star4Live)');
   expect(sent).toEqual([{productIds:[target]},{productIds:[target]},{productIds:[target]}]);
   expect(state.errors).toEqual([]);
 });

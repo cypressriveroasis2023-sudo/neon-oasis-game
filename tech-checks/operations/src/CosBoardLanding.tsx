@@ -1,6 +1,9 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {api, openLegacy} from './api';
 import {readSingleVerification} from './fleetVerificationRun';
+import {readConnectionCheck} from './connectionCheckResult';
+import {assignProbes, camerasOnUnit, providerCameras, type LiveCameraFact} from './liveCameraCheck';
+import {exactUnitName} from '../../supabase/functions/cos-operations-pages/routers';
 import {cameraFeedCensus, cameraFeedClock, recorderLinksFromHealth} from './sharedFleetCounts';
 import {STAR_UNIT_STATUS_CONTRACT, type UnitCameraStatus} from '../shared/starUnitStatus';
 import type {CameraRow} from './cameraEvidence';
@@ -27,6 +30,43 @@ import {addSims, managerHost, managerKnown, managerPhoto, markSim, requireSims, 
  * Tells the page around the frame that the board is, or is no longer, the TV display, so it gives the frame the
  * whole window and takes it back afterwards. It is the message the older TV display sends.
  */
+/** Probe each camera's own saved port with the existing no-login check. A failed call is an error, never an offline. */
+async function probeListedCameras(
+  unitKey: string,
+  listed: readonly {name: string; status: 'online' | 'offline' | 'unknown'; port: number | null}[],
+  rows: readonly CameraRow[] | null | undefined,
+  providerLabel: string,
+): Promise<LiveCameraFact[]> {
+  const key = exactUnitName(unitKey);
+  const seen = new Set<string>();
+  const devices: CameraRow[] = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const connection = row?.connection;
+    const id = String(row?.id ?? '');
+    if (!key || exactUnitName(row?.unit) !== key || row?.trackerOnly || seen.has(id)) continue;
+    if (!connection?.publicIp || !Array.isArray(connection.ports) || !connection.ports.length || !/^[1-9]\d{0,14}$/.test(id)) continue;
+    seen.add(id);
+    devices.push(row);
+    if (devices.length === 8) break;
+  }
+  const probed = await Promise.all(devices.map(async device => {
+    const ports = device.connection!.ports;
+    try {
+      const response = await api.post('/api/camera-health/devices/' + device.id + '/check', {
+        unitKey: device.unit, publicIp: device.connection!.publicIp, ports, mode: 'ports',
+      });
+      const result = readConnectionCheck(response.data, device, 'ports');
+      return {ports, outcome: result.ports.map(port => ({port: port.port, reachable: port.reachable}))};
+    } catch {
+      return {ports, outcome: 'error' as const};
+    }
+  }));
+  const probes = assignProbes(listed, probed);
+  return listed.map((camera, index) => ({
+    name: camera.name, port: camera.port, provider: camera.status, providerLabel, probe: probes[index],
+  }));
+}
+
 function showTv(on: boolean) {
   if (window.parent === window || window.location.origin === 'null') return;
   window.parent.postMessage({type: 'COS_TV_BOARD_DISPLAY_MODE', active: on}, window.location.origin);
@@ -105,6 +145,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   deliver.current = onFeed;
   const held = useRef(feed);
   held.current = feed;
+  const healthRows = useRef(recorderRows);
+  healthRows.current = recorderRows;
   const ready = useRef(onReady);
   ready.current = onReady;
   const none = useRef(onNone);
@@ -278,14 +320,23 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         // reached, is not a check: the card keeps the old reading and says so.
         const item = readSingleVerification((await api.post('/api/product-connections/verify', {productIds: [productId]})).data, productId);
         if (item.status === 'unknown') throw new Error('The check did not reach the cameras' + (item.reason ? ': ' + item.reason : '.') + ' Still showing the last reading.');
-        const at = item.checkedAt ? new Date(item.checkedAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
-        const found = (item.status === 'online' ? 'Online' : 'Offline') + (at ? ' at ' + at : '') + (item.reason ? ' · ' + item.reason : '');
-        const tone = item.status === 'online' ? 'up' as const : 'down' as const;
+        const unit = held.current?.find(row => row.unit === _unitKey);
+        const listed = unit && unit.source !== 'ip_check' ? camerasOnUnit(unit, providerCameras(healthRows.current, unit.unit)).filter(camera => camera.onUnit) : [];
+        // Avigilon stays the unit service-port result. A unit with its own cameras is judged per camera.
+        if (!listed.length) {
+          const at = item.checkedAt ? new Date(item.checkedAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
+          const found = (item.status === 'online' ? 'Online' : 'Offline') + (at ? ' at ' + at : '') + (item.reason ? ' · ' + item.reason : '');
+          const tone = item.status === 'online' ? 'up' as const : 'down' as const;
+          const result = checked((await api.get('/api/unit-camera-status')).data);
+          if (started !== generation.current) return {said: found + '. The board had already moved on, so tap Refresh to see it.', tone};
+          take.current(result);
+          return {said: found + '.', tone};
+        }
+        const cameras = await probeListedCameras(_unitKey, listed, healthRows.current, unit?.source === 'reconeyez' ? 'Recon cloud' : 'Star4Live');
         const result = checked((await api.get('/api/unit-camera-status')).data);
-        // The board moved on while the check ran. The answer is still true; this reading may not be.
-        if (started !== generation.current) return {said: found + '. The board had already moved on, so tap Refresh to see it.', tone};
-        take.current(result);
-        return {said: found + '.', tone};
+        const note = started !== generation.current ? 'The board had already moved on, so tap Refresh to see it.' : '';
+        if (!note) take.current(result);
+        return {said: '', tone: 'info' as const, cameras, note};
       },
       // An A# linked by hand from the unit card (James, 25 Nov), for a unit mHelp could not match by name. Tech Check
       // checks the person and the A#; only the server's own confirmation is called linked.

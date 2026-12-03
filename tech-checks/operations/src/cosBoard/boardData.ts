@@ -13,6 +13,7 @@ import type {MhelpAddressMapResult} from '../mhelpAddressMapPins';
  *   Up = units online, Camera issues + Down = units offline, Unknown = unknown.
  */
 import {boardPowerFor, type BoardPower} from './boardPower';
+import {camerasOnUnit, providerCameras} from '../liveCameraCheck';
 
 export type BoardVerdict = 'up' | 'issues' | 'down' | 'unknown';
 
@@ -268,16 +269,17 @@ function call(feed: UnitCameraStatus, unit: CountUnit | undefined, now: number):
   return {excluded, place: 'field', verdict: VERDICT[unitVerdict(online, offline, states.length - online - offline)], online, offline, cameras: states.length};
 }
 
-function cameraRows(feed: UnitCameraStatus, now: number): BoardCamera[] {
-  return (feed.cameraList || []).map(camera => {
+function cameraRows(feed: UnitCameraStatus, now: number, extras: readonly {name: string; status: 'online' | 'offline' | 'unknown'}[] = []): BoardCamera[] {
+  return camerasOnUnit(feed, extras).map(camera => {
     const state = camera.removed ? 'unknown' : presentedCameraState({state: camera.status, observedAt: feed.observedAt}, now, freshWindow(feed));
+    const port = typeof camera.port === 'number' && [1400, 1500, 1600, 1700, 1900].includes(camera.port) ? camera.port : null;
     return {
       name: camera.name,
-      type: camera.removed ? 'Taken off this unit by hand' : camera.atSite === false ? 'In the shop, not at the site' : '',
+      type: camera.removed ? 'Taken off this unit by hand' : camera.away ? 'In the shop, not at the site' : '',
       model: '', fw: '',
-      st: state === 'online' ? 1 : state === 'offline' ? 0 : null,
+      st: camera.removed ? null : state === 'online' ? 1 : state === 'offline' ? 0 : null,
       lo: 0,
-      ...(typeof camera.port === 'number' && [1400, 1500, 1600, 1700, 1900].includes(camera.port) ? {p: camera.port} : {}),
+      ...(port ? {p: port} : {}),
     };
   });
 }
@@ -442,7 +444,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
     const source = unit.source === 'ip_check' ? 'a' : unit.source === 'reconeyez' ? 'r' : 'v';
     const observed = witness ? seconds(witness.at) : seconds(unit.observedAt);
     if (source === 'v' && observed > newestStar) newestStar = observed;
-    const list = cameraRows(unit, now);
+    const list = cameraRows(unit, now, providerCameras(health, unit.unit));
     if (list.length) cameras[unit.unit] = list;
     const point = unit.location && Number.isFinite(unit.location.latitude) && Number.isFinite(unit.location.longitude)
       ? [unit.location.latitude, unit.location.longitude] as [number, number] : undefined;
