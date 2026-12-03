@@ -22,8 +22,10 @@ Continue (`continueFix` in `boardApp.ts`):
 - **recheck**: `public.cos_fix_refresh_v1` asks mHelp (as cron job 11), Star4Live/VCC and Recon (jobs 4, 5) and the
   camera sweep (job 2, skipped in the timer's own window) for a reading now; the board waits (about 100 s, mHelp's
   read takes ~85 s), reloads, and says **Fixed** or **Not fixed yet: <what COS still finds>**.
-Every Continue is logged (`app_private.cos_fix_log`) with who, what and the answer. Owner and approved IT only
-(`cos_verified_fleet_actor`). Nothing is written to mHelpDesk, VCC, InHand or Reconeyez.
+Every Continue is logged (`app_private.cos_fix_log`) with who, what and the answer. Owner or IT, and an IT
+account has to be an approved one (`cos_verified_fleet_actor`). James, 3 Dec 3:36 PM CT: releasing an mHelp
+name hold is for the Owner or IT, not the Owner alone. The live `cos-fix-list` v1 already does that.
+Nothing is written to mHelpDesk, VCC, InHand or Reconeyez.
 
 ## Pieces
 

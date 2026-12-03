@@ -27,7 +27,9 @@ update public.camera_devices d set activation_state=b.activation_state, updated_
 from app_private.camera_devices_vcc_removed_backup_20261203 b where d.id=b.id;
 ```
 
-## 2. Operations: Owner hold releases for `api_equipment_label_changed`
+## 2. Operations: Owner or IT hold releases for `api_equipment_label_changed`
+
+James, 3 Dec 3:36 PM CT: IT users are allowed to release these holds on the COS Fix list, in addition to the Owner. The live `cos-fix-list` v1 already lets an IT sign-in do that. The database still requires an approved IT account before a release is written.
 
 Why: `cos-mhelp-inventory-sync` carries `holdReason` forward from the baseline (`old?.holdReason`), so a
 label-changed hold never clears, even after the name goes back
@@ -50,7 +52,7 @@ new hold; the release no longer matches the new name. Bindings are untouched; no
 
 A later replace of `cos_mhelp_inventory_baseline` must keep the `apply_hold_releases(...)` wrapper.
 
-To release another unit (Owner decision only):
+To release another unit (an Owner or IT decision):
 ```sql
 insert into cos_mhelp_placement_private.hold_releases(product_id,unit_number,hold_reason,approved_by,note)
 values ('<A#>','<exact mHelp name>','api_equipment_label_changed','<who>','<why>');
