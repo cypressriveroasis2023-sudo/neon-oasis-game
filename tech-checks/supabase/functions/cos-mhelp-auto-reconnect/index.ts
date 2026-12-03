@@ -75,10 +75,12 @@ export function createAutoReconnect(options:AutoReconnectOptions){
    if(new URL(req.url).search||!row(input)||Object.keys(input).length!==1||input.action!=='auto_reconnect')throw Error('Invalid request');
   }catch{return reply({error:'Invalid request'},400);}
   // 1. Connected? Then there is nothing to repair and nothing is sent to mHelpDesk.
-  try{await options.connected();return reply({ok:true,action:'none',state:'connected'});}
+  // loginConfigured is a yes/no only, so the saved user can be confirmed in place before it is ever needed.
+  const loginConfigured=text(options.env('COS_MHELP_LOGIN_USERNAME'),320)&&text(options.env('COS_MHELP_LOGIN_PASSWORD'),1024);
+  try{await options.connected();return reply({ok:true,action:'none',state:'connected',loginConfigured});}
   catch(cause){if(!options.reconnectRequired(cause))return reply({ok:false,action:'none',state:'unknown',reason:'connection_state_unavailable'},503);}
   // 2. A reconnect is needed. Never sign in without the saved user, and never more often than the limiter allows.
-  if(!text(options.env('COS_MHELP_LOGIN_USERNAME'),320)||!text(options.env('COS_MHELP_LOGIN_PASSWORD'),1024))return reply({ok:false,action:'none',state:'reconnect_required',reason:'login_not_configured'});
+  if(!loginConfigured)return reply({ok:false,action:'none',state:'reconnect_required',reason:'login_not_configured'});
   let revision:number;
   try{const status=await options.reconnect.status({});if(!Number.isSafeInteger(status.revision)||Number(status.revision)<1||status.state==='pending')return reply({ok:false,action:'none',state:'reconnect_required',reason:status.state==='pending'?'reconnect_already_running':'store_unavailable'});revision=Number(status.revision);}
   catch{return reply({ok:false,action:'none',state:'reconnect_required',reason:'store_unavailable'},503);}

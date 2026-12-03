@@ -29,8 +29,10 @@ function fixture(change={}){
 test('connected: does nothing and never contacts the mHelpDesk sign-in', async()=>{
  const f=fixture({connected:async()=>({accessToken:'x',portalId:'224643'})});
  const r=await f.call();
- assert.deepEqual(r.body,{ok:true,action:'none',state:'connected'});
+ assert.deepEqual(r.body,{ok:true,action:'none',state:'connected',loginConfigured:true});
  assert.deepEqual(f.kinds(),['auth','connected']);
+ const bare=fixture({connected:async()=>({accessToken:'x',portalId:'224643'}),env:{COS_MHELP_LOGIN_PASSWORD:undefined}});
+ assert.deepEqual((await bare.call()).body,{ok:true,action:'none',state:'connected',loginConfigured:false});
 });
 test('reconnect required: signs in once and saves through the existing reconnect path', async()=>{
  const f=fixture();
