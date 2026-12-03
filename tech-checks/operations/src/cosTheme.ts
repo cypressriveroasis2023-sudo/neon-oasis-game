@@ -121,6 +121,15 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 /* While a live check runs, Check this unit now stays the COS gold button, a little dimmed. */
 #cosb:not(.tv) #panel .tool.t-ck[aria-busy="true"]{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border:0;opacity:.85}
 #cosb:not(.tv) #panel .tool.t-ck[aria-busy="true"] *{color:var(--cos-gold-button-ink)}
+/* Phone (James, 3 Dec, fix list item 5): the four equipment counts share one short row, so the down list comes up
+   sooner. The four camera tiles stay big. Desk and mid widths are untouched (they carry .wide or .mid). */
+#cosb:not(.wide):not(.mid):not(.tv) #kpi{grid-template-columns:repeat(4,minmax(0,1fr))}
+#cosb:not(.wide):not(.mid):not(.tv) #kpi .tile{grid-column:span 2}
+#cosb:not(.wide):not(.mid):not(.tv) #kpi :is(.field-total,.mini){height:64px;padding:8px 6px 6px 8px;gap:2px;justify-content:flex-start;align-items:flex-start;flex-direction:column}
+#cosb:not(.wide):not(.mid):not(.tv) #kpi :is(.field-total strong,.mini b){font-size:21px;padding-right:8px}
+#cosb:not(.wide):not(.mid):not(.tv) #kpi :is(.field-total b,.mini .lab){font-size:10.5px;letter-spacing:.02em;line-height:1.1}
+#cosb:not(.wide):not(.mid):not(.tv) #kpi .field-total small{display:none}
+#cosb:not(.wide):not(.mid):not(.tv) #kpi :is(.field-total,.mini)::after{display:none}
 /* VCC and Star4Live on the card's top row: the same size as the jump buttons, champagne text because they leave COS. */
 #cosb #panel .card-shortcuts a.card-app{display:flex;align-items:center;justify-content:center;min-height:45px;text-decoration:none;font-weight:750;font-size:14.5px;background:var(--s2);border:1px solid var(--line2);border-radius:10px;padding:10px 13px;color:var(--cos-lux)}
 #cosb #panel .card-shortcuts a.card-app::after{content:" \\2197";margin-left:6px;font-size:12px}
