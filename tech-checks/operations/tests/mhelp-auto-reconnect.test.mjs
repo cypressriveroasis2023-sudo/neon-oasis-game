@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createAutoReconnect} from '../../supabase/functions/cos-mhelp-auto-reconnect/index.ts';
+import {createMhelpReconnect} from '../../supabase/functions/cos-operations-pages/mhelpReconnect.ts';
 const NATIVE='https://tughscoxralhofrckvxy.supabase.co';
 const secret='synthetic-auto-reconnect-secret';
 class Required extends Error{}
@@ -18,8 +19,9 @@ function fixture(change={}){
   },
   connected:async()=>{events.push({kind:'connected'});if(change.connected)return change.connected();throw new Required();},
   reconnectRequired:cause=>cause instanceof Required,
-  reconnect:{status:async()=>{events.push({kind:'status'});return change.status||{state:'ready',revision:7};},
+  reconnect:change.reconnectPath||{status:async()=>{events.push({kind:'status'});return change.status||{state:'ready',revision:7};},
    reconnect:async(value,reauthorize)=>{events.push({kind:'reconnect',value});await reauthorize();if(change.reconnect)return change.reconnect();return {state:'committed',revision:8};}},
+  stillCurrent:change.stillCurrent||(async()=>true),
   gate:async revision=>{events.push({kind:'gate',revision});return change.gate||{allowed:true,attempt:41};},
   record:async(attempt,outcome)=>{events.push({kind:'record',attempt,outcome});return {recorded:true};},
  });
@@ -86,6 +88,24 @@ test('a reconnect already in progress, or one that does not commit, is not repor
  assert.equal(r.body.reason,'reconnect_unconfirmed');assert.equal(f.events.at(-1).outcome,'reconnect_unconfirmed');
  f=fixture({reconnect:()=>{throw Object.assign(Error(secret),{status:409});}});r=await f.call();
  assert.equal(r.body.reason,'reconnect_already_running');assert.equal(f.events.at(-1).outcome,'reconnect_failed');assert.ok(!r.text.includes(secret));
+});
+test('a stale attempt gets a 403 and the reconnect path saves nothing', async()=>{
+ for(const stillCurrent of [async()=>false, async()=>{throw Error(secret);}]){
+  const writes=[];
+  const path=createMhelpReconnect({
+   getConfig:()=>({clientId:secret+'-client',clientSecret:secret+'-client-secret',portalId:'224643'}),
+   fetch:async()=>{throw Error('reconnect must not call out');},
+   session:async body=>{writes.push(String(body.p_action));return {};},
+  });
+  const f=fixture({stillCurrent,reconnectPath:{status:async()=>({state:'ready',revision:7}),reconnect:path.reconnect}});
+  const r=await f.call();
+  assert.equal(r.status,403);
+  assert.equal(r.body.reason,'attempt_not_current');
+  assert.deepEqual(writes,[]);
+  assert.equal(f.events.at(-1).outcome,'reconnect_failed');
+  assert.ok(!r.text.includes(secret));
+  assert.ok(!r.text.includes('Owner'));
+ }
 });
 test('only the scheduled caller with the cron secret and the exact request may run it', async()=>{
  let f=fixture({auth:()=>reply({authenticated:false})});assert.equal((await f.call()).status,403);assert.deepEqual(f.kinds(),['auth']);
