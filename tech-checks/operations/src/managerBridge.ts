@@ -45,7 +45,10 @@ export type ManagerGaps = {
   late: {units: string[]; from: string; to: string; state: string; hours: number | null}[];
   /** Units Service sent back that IT has not checked in after 4 hours. */
   returns: {unit: string; from: string; state: string; hours: number | null}[];
+  /** Last night's handoff self-test; null when none has run or it could not be read. */
+  selftest?: ManagerSelftest | null;
 };
+export type ManagerSelftest = {at: string | null; passed: number; failed: number; unit: string; fails: {step: string; got: string}[]};
 /** One truck as it should be after the save. A blank unit comes off the truck; a blank SIM is left as it is. */
 export type TruckKit = {units: Record<string, string>; sims: Record<string, string>; stock: Record<string, number>};
 
@@ -119,6 +122,11 @@ function parseExchange(value: unknown): ManagerExchange | null {
 }
 
 const gapKinds: ManagerGapKind[] = ['owner_override', 'owner_edit_no_reason', 'system', 'log_mode'];
+function parseSelftest(value: unknown): ManagerSelftest | null {
+  if (!record(value) || !Number.isInteger(value.passed) || !Number.isInteger(value.failed)) return null;
+  return {at: time(value.at), passed: Math.max(0, value.passed as number), failed: Math.max(0, value.failed as number), unit: text(value.unit, 60),
+    fails: list(value.fails, 5).filter(record).map(row => ({step: text(row.step, 120), got: text(row.got, 200)})).filter(row => row.step)};
+}
 function parseGaps(value: unknown): ManagerGaps | null {
   if (!record(value)) return null;
   return {
@@ -130,6 +138,7 @@ function parseGaps(value: unknown): ManagerGaps | null {
       hours: typeof row.hours === 'number' && Number.isFinite(row.hours) ? Math.max(0, Math.min(99999, row.hours)) : null})).filter(row => row.unit),
     late: list(value.late, 100).filter(record).map(row => ({units: list(row.units, 20).map(item => text(item, 90)).filter(Boolean), from: text(row.from, 80) || 'IT', to: text(row.to, 80) || 'Service',
       state: text(row.state, 40) || 'unknown', hours: typeof row.hours === 'number' && Number.isFinite(row.hours) ? Math.max(0, Math.min(99999, row.hours)) : null})),
+    selftest: parseSelftest(value.selftest),
   };
 }
 

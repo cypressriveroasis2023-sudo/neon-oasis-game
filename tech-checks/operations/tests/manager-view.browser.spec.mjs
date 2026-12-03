@@ -385,3 +385,22 @@ test('when the vendor list cannot be read the rest of the Manager tab still show
   await expect.poll(() => textOf(host, 'mgVen')).toContain('The vendor list could not be read just now.');
   expect(await textOf(host, 'mgChecks')).not.toBe('');
 });
+
+test('the Handoff check shows last night\'s handoff self-test, red with the failed step', async ({page}) => {
+  const fixture = {manager: manager()};
+  fixture.manager.gaps = {mode: 'enforce', on_truck_without_handoff: [], loaded_without_handoff: [], handoffs_not_finished: []};
+  fixture.manager.selftest = {ran_at: '2026-12-03T08:29:00Z', passed: 40, failed: 1, unit: 'Spotter 006', fails: [{step: 'IT checks it in as Ready', got: 'Take at least one photo of the equipment.'}]};
+  const {frame, host} = await mount(page, fixture);
+  await openManager(frame, host);
+  await expect.poll(() => textOf(host, 'mgSelftest')).toContain('Handoff self-test: 1 of 41 steps failed');
+  expect(await textOf(host, 'mgSelftest')).toContain('IT checks it in as Ready: Take at least one photo of the equipment.');
+  expect(await inBoard(host, root => root.getElementById('mgSelftest').className)).toContain('s-down');
+});
+
+test('with no self-test run yet the Handoff check says when it runs', async ({page}) => {
+  const fixture = {manager: manager()};
+  fixture.manager.gaps = {mode: 'enforce', on_truck_without_handoff: [], loaded_without_handoff: [], handoffs_not_finished: []};
+  const {frame, host} = await mount(page, fixture);
+  await openManager(frame, host);
+  await expect.poll(() => textOf(host, 'mgSelftest')).toContain('no run yet');
+});
