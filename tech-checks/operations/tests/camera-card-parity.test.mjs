@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const src=readFileSync(new URL('../src/cosBoard/boardApp.ts',import.meta.url),'utf8');
 test('camera card uses common visible controls without granting missing actions',()=>{
- const tools=src.slice(src.indexOf('function toolsBar('),src.indexOf('function routerQuickLine('));
+ const tools=src.slice(src.indexOf('function toolsBar('),src.indexOf('const IPV4 = '));
  assert.match(tools,/Check this unit now/);
  assert.match(tools,/\["Cameras","cameraRows",false\][\s\S]*\["Router","rtrBox",!S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\)\][\s\S]*\["Other apps","cardApps",false\][\s\S]*\.\.\.\(S\.can===true \? \[\["Fix record","cardFix",false\]\] : \[\]\)/);
  assert.match(tools,/disabled:S\.busy \|\| Boolean\(unavailable\)/);

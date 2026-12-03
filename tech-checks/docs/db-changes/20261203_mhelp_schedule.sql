@@ -89,6 +89,10 @@ grant execute on function public.cos_mhelp_schedule_read(date) to service_role;
 -- Tech Check cron job 20 (applied 3 Dec 2026 ~16:40 UTC):
 -- select cron.schedule('cos-mhelp-schedule-refresh', '23,31,53,59 10-23,0-1 * * *', $$select net.http_post(url := 'https://tughscoxralhofrckvxy.supabase.co/functions/v1/cos-mhelp-schedule', headers := jsonb_build_object('Content-Type','application/json','x-camera-cron-secret',(select decrypted_secret from vault.decrypted_secrets where name='camera_health_cron_secret')), body := '{"action":"refresh"}'::jsonb, timeout_milliseconds := 75000);$$);
 
+-- 3 Dec 2026 ~21:45 UTC (James: "yes" to every 10 minutes):
+-- select cron.alter_job((select jobid from cron.job where jobname='cos-mhelp-schedule-refresh'), schedule := '3,13,23,33,43,53 12-23,0 * * *');
+-- Back to the first schedule: schedule := '23,31,53,59 10-23,0-1 * * *'
+
 -- Rollback:
 -- select cron.unschedule('cos-mhelp-schedule-refresh');   -- on Tech Check, first
 -- drop function if exists public.cos_mhelp_schedule_read(date), public.cos_mhelp_schedule_fail(text),
