@@ -286,7 +286,7 @@ test('the board counts one way, and a hand fix comes first on the card and says 
   // The Tech check tab goes where this sign-in's checks are: an IT sign-in, known by its refused manager read, goes to its own.
   assert.ok(app.includes('$("tabTech").addEventListener("click",()=>hooks.onTechCheck(MG.on===true || MG.state!=="failed"))'));
   // The board says in one line why the three counts in COS differ.
-  assert.ok(app.includes('In Field is the mHelp equipment total, including stands and poles.'));
+  assert.ok(app.includes('Field equipment is the mHelp equipment total, including stands and poles.'));
   // What a person set by hand is settled: off the open punch list for as long as the hand fix stands.
   assert.match(app, /sec:"place", fixed:!!v\.hand\.place,/);
   assert.match(app, /sec:"name", fixed:!!v\.hand\.name,/);

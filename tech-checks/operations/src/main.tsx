@@ -12,6 +12,10 @@ import './visionAreas.css';
 import './mhelpTicketPrivateSample.css';
 // The approved company workspace is dark, including technician assignment mode.
 document.documentElement.dataset.theme = 'dark';
+// James, 3 Dec 2026: COS always opens on the Fleet board. Camera Health is the board's Cameras tab, and the app keeps the
+// last screen in the address, so reopening or reloading after a visit to Camera Health would open on it. Only a page
+// load is moved; tapping Camera Health in the menu still opens it, and a link to one unit (?unit=) is kept.
+if (/^#camera-health$/.test(location.hash)) history.replaceState(history.state, '', '#fleet-dashboard');
 function DevTicketSitePicker() {
   const [node, setNode] = useState<React.ReactNode>(null);
   useEffect(() => {
