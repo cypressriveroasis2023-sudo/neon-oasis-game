@@ -121,4 +121,8 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 /* While a live check runs, Check this unit now stays the COS gold button, a little dimmed. */
 #cosb:not(.tv) #panel .tool.t-ck[aria-busy="true"]{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border:0;opacity:.85}
 #cosb:not(.tv) #panel .tool.t-ck[aria-busy="true"] *{color:var(--cos-gold-button-ink)}
+/* VCC and Star4Live on the card's top row: the same size as the jump buttons, champagne text because they leave COS. */
+#cosb #panel .card-shortcuts a.card-app{display:flex;align-items:center;justify-content:center;min-height:45px;text-decoration:none;font-weight:750;font-size:14.5px;background:var(--s2);border:1px solid var(--line2);border-radius:10px;padding:10px 13px;color:var(--cos-lux)}
+#cosb #panel .card-shortcuts a.card-app::after{content:" \\2197";margin-left:6px;font-size:12px}
+#cosb #panel .card-shortcuts a.card-app:focus-visible{outline:3px solid var(--cos-lux);outline-offset:2px}
 `;
