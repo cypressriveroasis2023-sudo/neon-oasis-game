@@ -29,6 +29,8 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
  const guard=()=>{client.assert();if(disposed||!root.isConnected)throw new Error('This transfer screen is no longer active.');};
  const message=(text,error=false)=>{if(!current())return;if(!statusNode?.isConnected){statusNode=element('p','','tc-status');root.append(statusNode);}statusNode.textContent=text;statusNode.setAttribute('role',error?'alert':'status');};
 
+ // The big tiles on the home show how many handoffs wait; they get the numbers from this read, not a second one.
+ const announce=()=>{try{window.dispatchEvent(new CustomEvent('techcheck:handoffs-read',{detail:{role,actor:client.actor,awaiting:data.transfers.filter(t=>t.state==='awaiting_service').length,review:data.transfers.filter(t=>t.state==='discrepancy').length,toSign:data.transfers.filter(canRecordReceipt).length}}));}catch{}};
  const showSubmitError=(detail,control=null)=>{
   if(!current())return;
   let alert=root.querySelector('[data-transfer-submit-error]');
@@ -66,6 +68,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   if(!draft||draft.request)return null;
   const form=root.querySelector('form');
   if(!form)return null;
+  if(draft.kind==='cancel'&&!String(draft.notes||'').trim())return {detail:'Write why you are cancelling before you sign.',control:form.querySelector('textarea')};
   const invalid=[...form.querySelectorAll('input,select,textarea')].find(control=>control.willValidate&&!control.checkValidity());
   if(invalid){
    const caption=invalid.getAttribute('aria-label')||invalid.closest('label')?.firstChild?.textContent?.trim()||'required field';
@@ -75,7 +78,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   if(draft.kind==='checkout'&&noteSaysNeeded(draft.notes)&&draft.noteReady!==true)return {detail:'Your note says something is still needed. Fix it before handing over, or tick "This note is only information — the equipment is ready".'};
   if(draft.kind==='receipt'&&noteSaysNeeded(draft.notes)&&draft.noteReady!==true&&!draft.items.some(i=>i.missing||i.receiptMode==='difference'||Object.values(i.checks||{}).includes(false)))return {detail:'Your note says something is wrong or missing. Mark that check as Problem, or tick "This note is only information — the equipment is ready".'};
   if(draft.kind==='receipt'&&!String(draft.notes||'').trim()&&draft.items.some(item=>!item.missing&&Object.values(item.checks||{}).includes(false)))return {detail:'You marked a check as Problem. Write in Notes what is wrong before you sign.'};
-  if(draft.kind!=='return'&&!hasTransferPurpose(draft.purpose))return {detail:'IT / Owner must choose whether this handoff is for truck replenishment or installation before it can be signed.'};
+  if(!['return','cancel'].includes(draft.kind)&&!hasTransferPurpose(draft.purpose))return {detail:'IT / Owner must choose whether this handoff is for truck replenishment or installation before it can be signed.'};
   for(let index=0;index<draft.items.length;index++){
    const item=draft.items[index];if(item.missing)continue;
    if(draft.kind==='receipt'&&draft.purpose==='truck_replenishment'&&item.receiptMode!=='difference'&&!item.receivedAsListed)return {detail:'Confirm that you received '+item.family+' '+item.unit_tag+' as listed, or report what is different or missing.',control:fieldFor(index,'receivedAsListed')};
@@ -91,7 +94,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   if(draft.signature.method==='drawn'&&!hasSignatureInk(draft.signature))return {detail:'Draw your signature, or select Type signature and enter your account name.',control:form.querySelector('.cos-signature-canvas')};
   return null;
  }
- const reset=()=>{for(const url of urls)URL.revokeObjectURL(url);urls.clear();root.replaceChildren();statusNode=null;};
+ const reset=()=>{for(const url of urls)URL.revokeObjectURL(url);urls.clear();root.replaceChildren();statusNode=null;delete root.dataset.tcScreen;};
  const persist=async()=>{guard();await deviceDraft(storageKey,draft);guard();};
  const invalidate=()=>{if(draft?.signature)draft.signature.confirmed=false;const c=root.querySelector('.cos-daily-signoff input[type=checkbox]');if(c)c.checked=false;};
  const changed=()=>{invalidate();updateReceiptReview();persist().catch(e=>message(e.message,true));};
@@ -110,11 +113,11 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
  function heading(text,detail){root.append(element('small','CAMERAS ONSITE · TECHCHECK'),element('h1',text));if(detail)root.append(element('p',detail));}
  async function load(notice=''){
   const turn=++revision;reset();heading(role==='it'?'Equipment handoffs':'Equipment received from IT');message('Reading your saved handoffs…');
-  try{const [result,rules,sims]=await Promise.all([client.read(),contract?Promise.resolve(contract):fetch(new URL('./checklist-contract.json',import.meta.url)).then(r=>{if(!r.ok)throw new Error('Equipment checks unavailable.');return r.json();}),role==='it'&&client.simDrawer?client.simDrawer():Promise.resolve(null)]);guard();if(turn!==revision)return;if(result.role!==role)throw new Error('Your current role does not match this screen.');data=result;drawerSims=sims;contract=rules;home(notice);if(pendingJob)runJob(pendingJob);}
+  try{const [result,rules,sims]=await Promise.all([client.read(),contract?Promise.resolve(contract):fetch(new URL('./checklist-contract.json',import.meta.url)).then(r=>{if(!r.ok)throw new Error('Equipment checks unavailable.');return r.json();}),role==='it'&&client.simDrawer?client.simDrawer():Promise.resolve(null)]);guard();if(turn!==revision)return;if(result.role!==role)throw new Error('Your current role does not match this screen.');data=result;drawerSims=sims;contract=rules;announce();home(notice);if(pendingJob)runJob(pendingJob);}
   catch(e){if(current()&&turn===revision){if(onUnavailable){onUnavailable(e.reason||'unavailable');return;}message('Handoffs unavailable. '+e.message+' Saved handoff status could not be verified.',true);root.append(button('Retry handoffs',()=>load()));}}
  }
  function home(notice=''){
-  reset();draft=null;heading(role==='it'?'Check equipment. Hand it over.':'Equipment received from IT',role==='it'?'Check only the equipment being transferred. Service completes their own truck inventory.':'Physically verify the equipment assigned to you. IT sending it does not mean you accepted it.');
+  reset();draft=null;root.dataset.tcScreen='home';heading(role==='it'?'Check equipment. Hand it over.':'Equipment received from IT',role==='it'?'Check only the equipment being transferred. Service completes their own truck inventory.':'Physically verify the equipment assigned to you. IT sending it does not mean you accepted it.');
   if(role==='it'){const actions=element('div','','tc-actions');const out=button('Check Out / Hand Off',()=>start('checkout')),back=button('Check In / Return',()=>chooseReturns(),true);out.dataset.tcCheckout='';back.dataset.tcReturn='';actions.append(out,back);root.append(actions);}
   const relevant=data.transfers.filter(t=>role==='it'||['awaiting_service','discrepancy','accepted'].includes(t.state));
   root.append(element('h2',role==='it'?'Handoffs and returns':'Your equipment handoffs'));
@@ -139,6 +142,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    if(role==='service'&&canRecordReceipt(t)){const b=button('Verify equipment received',()=>start('receipt',t));b.dataset.tcReceive='';c.append(b);}
    if(role==='service'&&t.state==='accepted'&&t.purpose==='installation')for(const i of t.manifest){const w=button('Set up '+i.family+' '+i.unit_tag+' at the site (Watchful setup)',()=>window.dispatchEvent(new CustomEvent('techcheck:watchful-start',{detail:{find:i.family+' '+i.unit_tag}})));w.dataset.watchfulNext='';c.append(w);}
    if(role==='it'&&t.state==='accepted'){const b=button('Check in this handoff',()=>start('return',t));b.dataset.tcCheckin='';c.append(b);}
+   if(role==='it'&&['awaiting_service','discrepancy'].includes(t.state)){const b=button('Cancel this handoff',()=>start('cancel',t),true);b.dataset.tcCancel='';c.append(b);}
    const details=element('details');details.append(element('summary','Saved checks, notes and evidence'));
    for(const e of t.events||[]){const block=element('div');block.append(element('p',`${e.actor_name} · ${e.kind} · ${new Date(e.signed_at).toLocaleString('en-US',{timeZone:'America/Chicago',hour12:false})} Central`),element('p',e.snapshot?.notes||''));
     if(e.report_url){const link=element('a',e.kind==='purpose_amendment'?'Open purpose update report':'Open signed handoff report');link.href=e.report_url;link.target='_blank';link.rel='noopener noreferrer';block.append(link);}
@@ -245,7 +249,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   try{const saved=await deviceDraft(storageKey);guard();if(turn!==revision)return;
    if(kind==='receipt'&&!canRecordReceipt(transfer)&&(!saved?.request||!(transfer.events||[]).some(event=>event.kind==='receipt'&&event.id===saved.request.p_request_id))){home('This handoff already needs IT / Owner review. Check the saved receipt below; do not submit it again.');return;}
    const purpose=transfer?.purpose||'';
-   draft=saved||{kind,id:crypto.randomUUID(),transferId:transfer?.id||null,revision:transfer?.revision||0,serviceActor:transfer?.service_actor||'',purpose,items:(transfer?.manifest||[]).map(i=>{
+   draft=saved||{kind,id:crypto.randomUUID(),transferId:transfer?.id||null,revision:transfer?.revision||0,serviceActor:transfer?.service_actor||'',purpose,items:(kind==='cancel'?[]:transfer?.manifest||[]).map(i=>{
     const simpleReceipt=kind==='receipt'&&purpose==='truck_replenishment',independent=kind==='receipt'&&!simpleReceipt;
     return {...i,family:independent?'':i.family,unit_tag:independent?'':i.unit_tag,simText:independent?'':i.sims.join('\n'),batteryText:kind==='receipt'?'':String(i.battery_count??''),batteryConfiguration:i.battery_configuration||installationBatteryPlan(i.family).configuration,partsText:independent?'':i.parts.map(p=>p.name+' | '+p.quantity).join('\n'),receiptMode:'as_listed',receivedAsListed:false,checks:{},missing:false};
    }),photos:[],signature:newSignature(),notes:'',request:null};
@@ -275,7 +279,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   group.append(label('Equipment photo — required',photoInput),preview);
  }
  function render(transfer){
-  reset();heading({checkout:'Check Out / Hand Off',receipt:'Verify equipment received',return:'Check In / Return'}[draft.kind]);root.append(button('Back to handoffs',()=>load(),true));
+  reset();heading({checkout:'Check Out / Hand Off',receipt:'Verify equipment received',return:'Check In / Return',cancel:'Cancel this handoff'}[draft.kind],draft.kind==='cancel'?'Use this when it went to the wrong tech, or the unit is not going out after all. The unit goes back to the Shop list. The signed record is kept.':'');root.append(button('Back to handoffs',()=>load(),true));
   if(draft.request){root.append(element('p','This submission may already be saved. Retry exactly the same submission to verify it; do not create a duplicate.'),button('Retry same submission',()=>complete(transfer)));return;}
   const form=element('form');form.noValidate=true;form.setAttribute('aria-label','Equipment transfer form');form.onsubmit=e=>{e.preventDefault();void complete(transfer);};
   if(draft.kind==='checkout'){
@@ -300,7 +304,8 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    form.append(label('Equipment',equipment),button('Add unit to handoff',()=>{if(!hasTransferPurpose(draft.purpose))return message('Choose the handoff purpose first.',true);const e=data.equipment.find(i=>i.equipment_key===equipment.value);if(!equipmentEligible(e))return message(e?equipmentHold(e):'Select an available Shop unit.',true);if(draft.items.some(i=>i.equipment_key===e.equipment_key))return message('That unit is already included.',true);if(draft.items.length>=20)return message('Use at most 20 units.',true);const plan=installationBatteryPlan(e.workflow_type||e.family);draft.items.push({placement_evidence:e.placement_evidence,equipment_key:e.equipment_key,family:e.family,unit_tag:e.unit_tag,workflow_type:e.workflow_type,simText:'',batteryText:draft.purpose==='installation'&&plan.count===0?'0':'',batteryConfiguration:plan.configuration,partsText:'',checks:{},missing:false});changed();render(transfer);},true));
   }else{
    form.append(element('strong',transferPurposeLabel(draft.purpose),'tc-purpose'),element('p',`${transfer.it_name} → ${transfer.service_name}`),element('small','Handoff '+transfer.id));
-   if(draft.purpose==='truck_replenishment')form.append(element('p','Confirm the equipment you received. Spare batteries are counted separately in your daily truck inventory.','tc-purpose-note'));
+   if(draft.kind==='cancel')for(const item of transfer.manifest)form.append(element('pre',expectedText(item,draft.purpose||'truck_replenishment'),'tc-expected'));
+   if(draft.purpose==='truck_replenishment'&&draft.kind!=='cancel')form.append(element('p','Confirm the equipment you received. Spare batteries are counted separately in your daily truck inventory.','tc-purpose-note'));
   }
   draft.items.forEach((item,index)=>{
    const expected=transfer?.manifest.find(i=>i.equipment_key===item.equipment_key),group=element('fieldset');group.append(element('legend',(expected?.family||item.family)+' '+(expected?.unit_tag||item.unit_tag)));
@@ -346,7 +351,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    }
    if(draft.kind==='checkout')group.append(button('Remove unit',()=>{draft.items.splice(index,1);draft.photos=draft.photos.filter(p=>p.equipment_key!==item.equipment_key);changed();render(transfer);},true));form.append(group);
   });
-  const notes=input('textarea',draft.notes,value=>{draft.notes=value;changed();});notes.maxLength=2000;notes.setAttribute('aria-label','Transfer notes');const notesLabel=label('Notes / problems / missing parts',notes);if(draft.kind==='receipt'&&draft.purpose==='truck_replenishment'){const optional=element('details');optional.append(element('summary','Add a note (optional)'),notesLabel);form.append(optional);}else form.append(notesLabel);
+  const notes=input('textarea',draft.notes,value=>{draft.notes=value;changed();});notes.maxLength=2000;notes.setAttribute('aria-label',draft.kind==='cancel'?'Why are you cancelling?':'Transfer notes');if(draft.kind==='cancel')notes.required=true;const notesLabel=label(draft.kind==='cancel'?'Why are you cancelling? (required)':'Notes / problems / missing parts',notes);if(draft.kind==='receipt'&&draft.purpose==='truck_replenishment'){const optional=element('details');optional.append(element('summary','Add a note (optional)'),notesLabel);form.append(optional);}else form.append(notesLabel);
   if(draft.kind==='checkout'||draft.kind==='receipt'){
    const box=element('div','','tc-note-ready');box.dataset.noteReady='';
    const sync=()=>{const problem=draft.kind==='receipt'&&draft.items.some(i=>i.missing||i.receiptMode==='difference'||Object.values(i.checks||{}).includes(false));box.hidden=!noteSaysNeeded(draft.notes)||problem;};
@@ -357,7 +362,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   if(draft.kind==='receipt'){const review=element('section','','tc-receipt-comparison');review.dataset.receiptComparison='';review.setAttribute('aria-label','Receipt comparison');form.append(review);}
   const name=context.getProfile()?.full_name||context.getProfile()?.username||'';
   form.append(createDailySignoff({state:draft.signature,actorName:name,statementText:TRANSFER_STATEMENT,isBusy:()=>busy,onChange:()=>persist().catch(e=>message(e.message,true))}));
-  const submit=element('button',draft.kind==='checkout'?'Sign & send handoff':draft.kind==='return'?'Sign & record return':draft.purpose==='truck_replenishment'?'Sign & confirm received':'Sign & verify received equipment');submit.type='submit';form.append(submit);root.append(form,element('p','A saved transfer does not update permanent truck stock, physical Field/Shop placement, or camera health.','tc-draft-note'));
+  const submit=element('button',draft.kind==='checkout'?'Sign & send handoff':draft.kind==='cancel'?'Sign & cancel handoff':draft.kind==='return'?'Sign & record return':draft.purpose==='truck_replenishment'?'Sign & confirm received':'Sign & verify received equipment');submit.type='submit';form.append(submit);root.append(form,element('p','A saved transfer does not update permanent truck stock, physical Field/Shop placement, or camera health.','tc-draft-note'));
   updateReceiptReview();
   if(draft.guided)guide(form,transfer);
  }
@@ -367,7 +372,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    guard();if(pending)throw new Error('Wait for the photo to finish saving.');if(!navigator.onLine)throw new Error('Offline. Your draft stays on this device; reconnect and retry.');
    let photos;
    if(!draft.request){
-    const items=normalizeManifest(draft.items.filter(i=>!i.missing).map(item=>itemInput(item,draft.purpose)),{allowEmpty:draft.kind==='receipt',purpose:draft.purpose,requirePlan:draft.kind==='checkout'});
+    const items=normalizeManifest(draft.items.filter(i=>!i.missing).map(item=>itemInput(item,draft.purpose)),{allowEmpty:['receipt','cancel'].includes(draft.kind),purpose:draft.purpose,requirePlan:draft.kind==='checkout'});
     if(draft.kind==='checkout')for(const item of items){const proof=draft.items.find(i=>i.equipment_key===item.equipment_key)?.placement_evidence;if(proof)item.placement_evidence=proof;}
     if(!draft.signature.confirmed)throw new Error('Sign and confirm the accuracy statement.');
     const name=context.getProfile()?.full_name||context.getProfile()?.username||'';const sig={method:draft.signature.method,name:draft.signature.method==='typed'?draft.signature.typedName:name,confirmed:true};
@@ -380,7 +385,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    }else photos=draft.submissionPhotos;
    const result=await client.submit(draft.request,photos,(n,total)=>message(`Saving evidence ${n} of ${total}…`));guard();
    await deviceDraft(storageKey,null,true).catch(()=>{});guard();
-   await load(result.replayed&&transfer?.purpose_revision&&result.purpose_revision!==transfer.purpose_revision?'Earlier receipt verified and saved. Review the current handoff purpose; any new confirmation is shown below.':result.state==='discrepancy'?'Receipt saved. IT / Owner must review the differences. You do not need to submit it again.':transferTitle(result.state)+'. Saved in COS; check the saved report below for delivery status.'+(role==='service'&&result.state==='accepted'&&draft?.purpose==='installation'?' Next: at the site, tap "Set up … at the site" below.':''));
+   await load(result.state==='cancelled'?'Handoff cancelled. The unit is back on the Shop list and can be handed over again.':result.replayed&&transfer?.purpose_revision&&result.purpose_revision!==transfer.purpose_revision?'Earlier receipt verified and saved. Review the current handoff purpose; any new confirmation is shown below.':result.state==='discrepancy'?'Receipt saved. IT / Owner must review the differences. You do not need to submit it again.':transferTitle(result.state)+'. Saved in COS; check the saved report below for delivery status.'+(role==='service'&&result.state==='accepted'&&draft?.purpose==='installation'?' Next: at the site, tap "Set up … at the site" below.':''));
   }catch(e){if(current()){if(e.unavailable&&onUnavailable){onUnavailable(e.reason||'unavailable');return;}if(e.receiptRecorded){await load(e.message);return;}if(e.rejected&&draft){draft.request=null;draft.submissionPhotos=null;await persist().catch(()=>{});if(draft.kind==='receipt'){await load(e.message);return;}render(transfer);}else if(draft?.request)render(transfer);showSubmitError(e.message);}}
   finally{busy=false;for(const [n,disabled] of controls)if(n.isConnected)n.disabled=disabled;}
  }
@@ -475,7 +480,8 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   }
  }
  const onJob=e=>runJob(e.detail||{});
- window.addEventListener('techcheck:start-job',onJob);
+ const onAsk=()=>{if(current()&&data)announce();};
+ window.addEventListener('techcheck:start-job',onJob);window.addEventListener('techcheck:handoffs-ask',onAsk);
  void load();
- return ()=>{window.removeEventListener('techcheck:start-job',onJob);disposed=true;revision++;for(const u of urls)URL.revokeObjectURL(u);urls.clear();root.replaceChildren();};
+ return ()=>{window.removeEventListener('techcheck:start-job',onJob);window.removeEventListener('techcheck:handoffs-ask',onAsk);disposed=true;revision++;for(const u of urls)URL.revokeObjectURL(u);urls.clear();root.replaceChildren();};
 }

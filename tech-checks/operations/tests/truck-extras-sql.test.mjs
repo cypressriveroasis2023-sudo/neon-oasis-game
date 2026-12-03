@@ -273,3 +273,50 @@ test('the owner sees every truck against the standard, can change the standard, 
   assert.equal(kind(board.trucks.find(t => t.name === 'Abel Cervantes'), 'Spotter').extras.length, 0);
   await assert.rejects(call(james, 'owner_truck_extra_remove_v1', [extra, 'Counted twice by mistake']), /no longer on the truck/);
 });
+
+// ---- techcheck-handoff-loopholes-v1.sql (prepared 2026-12-03): two gaps the end-to-end test found.
+test('before the fix: a unit sent back to IT, or installed in a swap, could go straight back on the truck', async () => {
+  for (const [type, tag] of [['Spotter', '402'], ['Ranger', '007']])
+    assert.ok((await db.query('select app_private.techcheck_handoff_covering_v1($1,$2,$3) c', [josh, type, tag])).rows[0].c, type + ' ' + tag + ' was still covered');
+});
+
+test('after the fix: a returned or installed unit needs a new handoff; a unit still on the truck does not', async () => {
+  const fix = sql('techcheck-handoff-loopholes-v1.sql');
+  // the file checks the text it replaces: give it the live md5 by matching the loaded text
+  const live = (await db.query("select md5(p.prosrc) m from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='app_private' and p.proname='techcheck_handoff_covering_v1'")).rows[0].m;
+  const run = fix.replace('596b1782b935b7427efc2f86c669653c', live);
+  await db.exec(run);
+  await db.exec(run); // running it twice changes nothing
+  // Josh sent Spotter 402 back to IT: it does not go back on without a new handoff, and he is told what to do
+  await assert.rejects(asSave(josh, "update public.service_truck_units set unit_tag='402', status='assigned' where service_tech_id=$1 and equipment_type='Spotter'", [josh]), /NEXT STEP/);
+  // Ranger 007 went to a site in a swap: the same
+  await assert.rejects(asSave(josh, "update public.service_truck_units set unit_tag='007', status='assigned' where service_tech_id=$1 and equipment_type='Ranger'", [josh]), /NEXT STEP/);
+  // Spotter 401 went from Josh to Abel in the app and is still on Abel's truck: it stays covered for Abel, and is not Josh's any more
+  assert.ok((await db.query('select app_private.techcheck_handoff_covering_v1($1,$2,$3) c', [abel, 'Spotter', '401'])).rows[0].c);
+  assert.equal((await db.query('select app_private.techcheck_handoff_covering_v1($1,$2,$3) c', [josh, 'Spotter', '401'])).rows[0].c, null);
+  // a new handoff of 402 to Josh covers it again
+  const again = randomUUID();
+  await db.query(`insert into app_private.techcheck_transfers(id,it_actor,service_actor,it_name,service_name,manifest,state,purpose,updated_at)
+    values($1,$2,$3,'Teddy Hopper','Josh Mireles',$4,'accepted','truck_replenishment',clock_timestamp())`,
+    [again, teddy, josh, JSON.stringify([{equipment_key: 'spotter:402', family: 'Spotter', unit_tag: '402'}])]);
+  assert.equal((await db.query('select app_private.techcheck_handoff_covering_v1($1,$2,$3) c', [josh, 'Spotter', '402'])).rows[0].c, again);
+  // and it is not Abel's
+  assert.equal((await db.query('select app_private.techcheck_handoff_covering_v1($1,$2,$3) c', [abel, 'Spotter', '402'])).rows[0].c, null);
+});
+
+test('after the fix: a passed "Check in this handoff" frees the unit; a failed one keeps it held', async () => {
+  const [ok, bad] = [await equipment('Sniper', '611'), await equipment('Sniper', '612')];
+  const [t1, t2] = [randomUUID(), randomUUID()];
+  for (const [id, key, tag] of [[t1, ok, '611'], [t2, bad, '612']]) {
+    await db.query(`insert into app_private.techcheck_transfers(id,it_actor,service_actor,manifest,state,purpose) values($1,$2,$3,$4,'accepted','installation')`,
+      [id, teddy, josh, JSON.stringify([{equipment_key: key, family: 'Sniper', unit_tag: tag}])]);
+    await db.query('insert into app_private.techcheck_transfer_reservations values($1,$2)', [key, id]);
+  }
+  const held = async key => (await db.query('select count(*)::int n from app_private.techcheck_transfer_reservations where equipment_key=$1', [key])).rows[0].n;
+  await db.query("update app_private.techcheck_transfers set state='returned_review', revision=revision+1 where id=$1", [t1]);
+  await db.query("update app_private.techcheck_transfers set state='returned_repair', revision=revision+1 where id=$1", [t2]);
+  assert.deepEqual([await held(ok), await held(bad)], [0, 1]);
+  // an unrelated change to a finished handoff does nothing more
+  await db.query('update app_private.techcheck_transfers set updated_at=now() where id=$1', [t2]);
+  assert.equal(await held(bad), 1);
+});

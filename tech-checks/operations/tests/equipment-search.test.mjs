@@ -14,3 +14,14 @@ test('search never overrides any eligibility hold',()=>{
  const item={...solar,...delta};assert.equal(matchesEquipment(item,'53'),true);assert.equal(equipmentEligible(item),false);assert.ok(equipmentHold(item));
  }
 });
+test('a unit whose name says DO NOT USE is found by search but never offered',async()=>{
+ const {doNotUse}=await import('../../transfers/equipment-search.js');
+ const base={equipment_key:'sniper:003',family:'Sniper',unit_tag:'003',workflow_type:'Sniper',tracker_state:'shop',supported:true,reserved:false,hold_reason:null};
+ for(const unit_name of ['Sniper 003 - DO NOT USE','Spotter 031 (SOLAR COMPATIBLE) - do not use','Thermal Sniper 148 -DO  NOT USE']){
+  const item={...base,unit_name};assert.equal(doNotUse(item),true);assert.equal(matchesEquipment(item,'003')||matchesEquipment(item,'031')||matchesEquipment(item,'148'),true);
+  assert.equal(equipmentEligible(item),false);assert.equal(equipmentHold(item),'Marked DO NOT USE');
+ }
+ const fine={...base,unit_name:'Sniper 003'};assert.equal(doNotUse(fine),false);assert.equal(equipmentEligible(fine),true);assert.equal(equipmentHold(fine),'');
+ // a hold the server gives is still the reason shown
+ assert.equal(equipmentHold({...base,unit_name:'Sniper 003 - DO NOT USE',hold_reason:'Assigned truck equipment'}),'Assigned truck equipment');
+});
