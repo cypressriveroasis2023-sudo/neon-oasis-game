@@ -1,5 +1,6 @@
 -- Tech Check follows mHelp: the Check Out list's Shop / Field, and holds for units mHelp flags or does not have.
--- PREPARED, NOT APPLIED. Needs James's go. Safe to run twice. Rollback at the end.
+-- APPLIED 2026-12-03 15:02 UTC (James: "GO AND YES"), migration techcheck_mhelp_follow_v1. Safe to run twice. Rollback at the end.
+-- The hold function's md5 after the edit is e679437ae8de0df2b3c73914e50c7179. Cron jobs 18 and 19.
 --
 -- Why: equipment_master placement came from a hand copy of mHelp made 2026-11-24. Nothing refreshed it, so the
 -- Check Out list drifted (422 offered; 56 flagged in mHelp, 87 not on mHelp, 2 in the field, 1 wrongly blocked).
