@@ -1,8 +1,17 @@
-# 2026-12-03 — mHelpDesk auto reconnect (PREPARED, NOT LIVE)
+# 2026-12-03 — mHelpDesk auto reconnect (LIVE 14:50 UTC)
 
-James (3 Dec): "Yes" to building it. He does not want a second mHelpDesk user, so COS repairs the connection
-itself with his existing login. Nothing in this file is applied or deployed yet. Going live needs his go and
-his two secrets.
+James (3 Dec): "Yes" to building it, then "go live". He does not want a second mHelpDesk user, so COS repairs
+the connection itself with his existing login.
+
+**Live state (3 Dec 2026):**
+- Operations migration `cos_mhelp_auto_reconnect_limiter_20261203` applied (the table and two functions in step 1).
+- Operations function `cos-mhelp-auto-reconnect` **v1**, `verify_jwt` off, a loader pinned to commit
+  `c26fea512eafd60741430289f751df549421c3e4`.
+- Tech Check cron **job 17** `cos-mhelp-auto-reconnect` at `2,17,32,47 * * * *` (scheduled 14:50 UTC).
+- First call, with mHelpDesk connected, answered `{"ok":true,"action":"none","state":"connected","loginConfigured":true}`:
+  the shared token runtime at that commit reads the live store, and both of James's secrets are present.
+- **Not yet proven:** a real sign-in and the reconnect that follows. That first happens the next time mHelpDesk
+  rejects the saved key. Check then: `select * from cos_mhelp_placement_private.auto_reconnect_attempts order by id desc`.
 
 ## Why
 
@@ -36,7 +45,7 @@ Tests: `tech-checks/operations/tests/mhelp-auto-reconnect.test.mjs` (9 pass).
 Never typed in a chat, a file or a log. Until both exist the function answers `login_not_configured` and does
 nothing. Changing the mHelpDesk password means updating the second secret.
 
-## Go-live steps, in order (each needs James's go)
+## Go-live steps, in the order they were run
 
 **1. Operations database** (dry-run in a rolled-back block on 3 Dec: every rule answered as written above):
 
