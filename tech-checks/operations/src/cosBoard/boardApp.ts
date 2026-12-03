@@ -1124,7 +1124,9 @@ function trendBox(unit){
   if(!t) return h("div",{class:"trend"},h("p",{class:"note",text: got.busy ? "Reading signal history…" : "Signal history could not be read right now."}));
   const words=trendWords(t), pts=t.points.filter(p=>typeof p.rsrp==="number");
   const wrap=h("div",{class:"trend"+(t.verdict==="worse"?" worse":"")},h("p",{class:"tt"},h("b",{text:"Signal, last 7 days"})));
-  if(pts.length>=2){
+  /* James, 3 Dec (fix list): a router offline most of the week drew an almost empty chart. Under 24 readings (about
+     half a day) the sentence below says it alone. */
+  if(pts.length>=24){
     const W=300,H=64,lo=-125,hi=-65,t1=Date.now(),t0=t1-7*864e5;
     const X=ms=>Math.round(((ms-t0)/(t1-t0))*W*10)/10, Y=v=>Math.round((1-(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo))*H*10)/10;
     const NS="http://www.w3.org/2000/svg", el=(n,a)=>{ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,String(a[k])); return e; };
@@ -1222,28 +1224,10 @@ function toolsBar(v){
     h("span",{text:checking ? "Waiting for the latest result" : unavailable || "Run a live connection check"})),
     h("div",{class:"card-shortcuts","aria-label":"Camera card sections"},shortcuts.map(([label,id,off])=>h("button",{
       class:"card-jump",type:"button",disabled:off,"aria-controls":off ? null : id,onclick:()=>open(id)
-    },label,off ? h("small",{text:"Not confirmed"}) : null))));
-}
-/* Show the saved router beside the checker, not as a camera result. */
-function routerQuickLine(v){
-  if(v.place!=="field" || v.mhOnly) return null;
-  const r = S.verifiedRouters?.get(unitKeyOf(v.k));
-  const age = r?.at ? Date.now()-Date.parse(r.at) : NaN;
-  const fresh = Number.isFinite(age) && age>=0 && age<ROUTER_DETAIL_FRESH_MS;
-  const tone = fresh && r?.status==="online" ? "online" : fresh && r?.status==="offline" ? "offline" : "unknown";
-  const label = !r ? "Not confirmed" : !fresh ? "No fresh reading" : tone==="online" ? "Connected" : tone==="offline" ? "Offline" : "Unknown";
-  const detail = [r?.carrier, tone==="online" && signalWord(r.sig) ? signalWord(r.sig)+" signal" : "", r?.at ? "Read "+when(secOf(r.at)) : ""].filter(Boolean).join(" · ");
-  const open = () => {
-    const fold = $("panel").querySelector("#rtrBox");
-    if(fold instanceof HTMLDetailsElement){
-      fold.open=true;
-      fold.querySelector("summary")?.focus({preventScroll:true});
-      fold.scrollIntoView({block:"start"});
-    }
-  };
-  return h("section",{class:"router-quick router-"+tone,"aria-label":"Router reference, not camera health"},
-    h("div",null,h("span",{class:"router-quick-k",text:"Router · InHand"}),h("strong",{text:label}),detail ? h("small",{text:detail}) : null),
-    r ? h("button",{class:"router-quick-open",type:"button",onclick:open},"Router details") : null);
+    },label,off ? h("small",{text:"Not confirmed"}) : null)),
+    /* James, 3 Dec (fix list): VCC and Star4Live one tap away at the top, not only inside Open in other apps. */
+    ...(v.u && v.u.s==="v" ? [h("a",{class:"card-jump card-app",href:"https://www.vigilantcontrolcenter.com/login",target:"_blank",rel:"noopener noreferrer"},"VCC"),
+      h("a",{class:"card-jump card-app",href:"https://global.star4live.com/userWeb/device/device-management",target:"_blank",rel:"noopener noreferrer"},"Star4Live")] : [])));
 }
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 /* Cards show the last part of an IP only. Copy IP and the unit links still use the whole address. */
@@ -1514,7 +1498,7 @@ function drawPanel(){
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.off ? "Not online" : "No reading", u.bad.split(";").join(", ")]);
   if(v.fs==="down" || v.fs==="issues") kv.push(["Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
-  if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push(["Last reading", offlineReadingLine(u.lr)]);
+  if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push(["Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
   const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
   if(mm) kv.push(["mHelp", (mm.rec.place==="field"?"Field":"Shop")+(mm.rec.cust?" · "+mm.rec.cust:"")+" · A# "+mm.rec.id+(mm.fuzzy?" · listed as "+mm.rec.label:"")+(mm.rec.flag==="D"?" · marked DO NOT USE":"")]);
@@ -1581,14 +1565,17 @@ function drawPanel(){
      be hunted for and nothing long is in the way. A fold opens by itself when it holds a problem or a form in use. */
   const rr = !v.mhOnly && S.rd ? (S.rd.get(unitKeyOf(v.k)) || S.rd.get(unitKeyOf(v.name))) : null;
   const rFresh = rr && rr.at && Date.now()-Date.parse(rr.at) < ROUTER_DETAIL_FRESH_MS;
-  const rWord = !rr ? "No router linked" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : rr.status==="offline" ? "Offline" : "Unknown";
-  const rLine = [rWord, rr && rFresh && rr.status==="online" ? signalWord(rr.sig) && signalWord(rr.sig)+" signal" : "", rr && rr.carrier].filter(Boolean).join(" · ");
+  /* James, 3 Dec (fix list): the router showed three times. Its one line is now this fold's summary, which says
+     Not confirmed, as the old Router · InHand box did, when the link to this unit is not a verified one. */
+  const rOk = !!S.verifiedRouters?.get(unitKeyOf(v.k));
+  const rWord = !rr ? "No router linked" : !rOk ? "Not confirmed" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : rr.status==="offline" ? "Offline" : "Unknown";
+  const rLine = [rWord, rr && rOk && rFresh && rr.status==="online" ? signalWord(rr.sig) && signalWord(rr.sig)+" signal" : "", rr && rOk && rr.carrier, rr && rOk && rr.at ? "read "+when(secOf(rr.at)) : ""].filter(Boolean).join(" · ");
   const pw = v.u.pw, pLine = powerFoldLine(pw, Date.now());
   const linkNames = ob ? [...ob.querySelectorAll(".links > .lk, .links > a")].map(x=>x.textContent).filter(t=>!/IP$/.test(t)) : [];
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
   const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, routerQuickLine(v), camsBox(v), h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), sbx,
+  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), sbx,
     fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
     v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
     fold(locBox(v), "Where it is", where, S.form==="pin"),
@@ -2364,8 +2351,10 @@ function placeMap(){
   /* The board is the first screen of the day, so the map is on it, not a tab away. On a desk it sits beside the
      list; on a phone there is no room beside, so it goes under the counts and above the list. Same map either way. */
   const side = W.wide && S.view==="board", onBoard = !W.wide && S.view==="board";
-  const block=$("mapBlock"), home = side ? $("boardSide") : onBoard ? $("boardMain") : $("viewMap");
-  if(block.parentNode!==home){ if(onBoard) $("boardMain").insertBefore(block, $("boardList")); else home.append(block); }
+  const block=$("mapBlock"), home = side ? $("boardSide") : onBoard ? $("boardList") : $("viewMap");
+  /* James, 3 Dec (fix list item 5): on a phone the list comes right after the counts, so what is down shows first;
+     the map follows the list. */
+  if(block.parentNode!==home || (onBoard && block.nextSibling!==$("screensRow"))){ if(onBoard) $("boardList").insertBefore(block, $("screensRow")); else home.append(block); }
   block.classList.toggle("onboard", onBoard);
   $("boardSide").hidden = !side;
   /* On the board the count tiles choose what the map shows. On its own tab the map shows everything again. */

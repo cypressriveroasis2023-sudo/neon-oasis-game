@@ -78,8 +78,8 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
   assert.match(app, /new ResizeObserver\(\(\)=>\{ measureWide\(\);/);
   assert.match(app, /cleanups\.push\(\(\)=>seen\.disconnect\(\)\);/);
   // One map. Beside the list on a wide Board tab, otherwise on its own tab; beside the list the count tiles choose what it shows.
-  // The map now lives on the board on a phone too, so the desk case names boardSide and the phone case boardMain.
-  assert.match(app, /const block=\$\("mapBlock"\), home = side \? \$\("boardSide"\) : onBoard \? \$\("boardMain"\) : \$\("viewMap"\);/);
+  // The map lives on the board on a phone too: the desk case names boardSide, the phone case boardList (after the list, James 3 Dec).
+  assert.match(app, /const block=\$\("mapBlock"\), home = side \? \$\("boardSide"\) : onBoard \? \$\("boardList"\) : \$\("viewMap"\);/);
   assert.equal(app.split('id=\\"mapSvg\\"').length - 1, 1);
   assert.match(app, /function sideFilter\(\)\{ if\(!W\.side\) return; const f=\["down","issues","unknown","up"\]\.includes\(S\.filter\) \? S\.filter : "all";/);
   assert.match(app, /if\(!withList\) M\.f="all";/);
@@ -314,16 +314,18 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| v\.place!=="field" \|\| !checkPid\(v\) \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // A single check button is followed immediately by its result, without a quiz.
-  assert.match(app, /dg, tools, cb, routerQuickLine\(v\), camsBox\(v\), h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
+  assert.match(app, /dg, tools, cb, camsBox\(v\), h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.
   assert.doesNotMatch(app, /Checked just now/);
   assert.match(app, /c\.state==="fail" \? "unconfirmed" : c\.tone==="up" \? "reachable"/);
   assert.doesNotMatch(app, /s-"\+\(c\.state==="fail"\?"down":"up"\)/);
-  assert.match(app, /const r = S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\);/);
+  // James, 3 Dec: the router shows once, as the Router fold's line. It still trusts only a verified link to this unit.
+  assert.match(app, /const rOk = !!S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\);/);
+  assert.match(app, /!rr \? "No router linked" : !rOk \? "Not confirmed"/);
   assert.match(app, /units\.get\(unitKeyOf\(r\.unit\)\)===1 && serials\.get\(serial\)===1/);
-  assert.match(app, /aria-label":"Router reference, not camera health"/);
+  assert.doesNotMatch(app, /function routerQuickLine/);
   // Felix: it could check the wrong unit. The unit's own A# comes first, and a fuzzy mHelp name match is never used.
   assert.match(app, /if\(v\.u\.pid\) return v\.u\.pid;/);
   assert.match(app, /mm && !mm\.fuzzy && mm\.rec && mm\.rec\.id/);
@@ -387,8 +389,8 @@ test('the map is on the board itself, on a phone as well as a desk', () => {
   // James: "I wish this would show me the map and all units online and offline in the field right when I log in
   // and go to the home page." On a desk the map already sat beside the list; on a phone it was a tab away.
   assert.match(app, /const side = W\.wide && S\.view==="board", onBoard = !W\.wide && S\.view==="board";/);
-  // On a phone it goes under the counts and above the list, not after it.
-  assert.match(app, /if\(onBoard\) \$\("boardMain"\)\.insertBefore\(block, \$\("boardList"\)\);/);
+  // On a phone it went under the counts and above the list. James, 3 Dec (fix list item 5): the down list first, then the map.
+  assert.match(app, /if\(onBoard\) \$\("boardList"\)\.insertBefore\(block, \$\("screensRow"\)\);/);
   // One map, moved: never a second copy drawn somewhere else.
   assert.equal(app.split('id=\\"mapSvg\\"').length - 1, 1);
   // The count tiles filter the map in both places, so tapping Down shows the down units on the map too.
