@@ -4,7 +4,7 @@
 // the cloud right away (TCP connect, 443 then 80; no sign-in, no device API). Check again >= 5 minutes later. Only when
 // BOTH get no answer is it down. Any answer means no email. A check that errors or cannot run is Unknown, never down.
 // A unit the cloud has never reached (firewall ignores us) is Unknown too, and the dry-run digest lists it.
-import {classify, customerBackMail, customerDownMail, ctDay, forMode, inCustomerWindow, internalBackMail, internalDownMail, readConfig,
+import {classify, isOpen, isPickupOrSwap, customerBackMail, customerDownMail, ctDay, forMode, inCustomerWindow, internalBackMail, internalDownMail, readConfig,
   routeFor, siteKeyOf, ticketState, unitKeyOf, UNIT_CATEGORIES, JAMES, IT,
   type Cls, type Config, type Item, type Mail, type ProbeOutcome, type Route, type Ticket, type TicketState} from './rules.ts';
 
@@ -85,12 +85,16 @@ export async function runOnce(d: Deps) {
     since: new Date(o.started_at), confirmedAt: new Date(o.confirmed_at), checks: st.checks.map(c => ({at: new Date(c.at), outcome: c.outcome, detail: c.detail})), tickets: tk, note});
 
   /** The customer email for a confirmed 110 outage, or the reason it is held. Internal notes go any time. */
+  const heldCopy = (o: Outage, st: UnitState, tk: TicketState) => {
+    const m = customerDownMail(downFacts(o, st, tk), o.route, cfg);
+    return '\n--- The customer email that is held (would go to ' + m.to.join(', ') + (m.cc.length ? '; Cc ' + m.cc.join(', ') : '') + ') ---\nSubject: ' + m.subject + '\n\n' + m.body;
+  };
   function customerStep(o: Outage, st: UnitState, tk: TicketState) {
     if (tk.known && tk.hold) {
       if (o.customer_state !== 'held_ticket') {
         o.customer_state = 'held_ticket';
         jobs.push({outage: o, kind: 'internal_note', customer: false, mail: {...internalDownMail(downFacts(o, st, tk), 'HELD: open ticket #' + tk.hold.number,
-          'Customer email HELD: open ticket #' + tk.hold.number + ' opened ' + tk.hold.created.slice(0, 10) + ' (under ' + cfg.ticket_hold_days + ' days).'), to: [IT], bcc: [JAMES]}});
+          'Customer email HELD: open ticket #' + tk.hold.number + ' opened ' + tk.hold.created.slice(0, 10) + ' (under ' + cfg.ticket_hold_days + ' days).' + heldCopy(o, st, tk)), to: [IT], bcc: [JAMES]}});
       }
       return;
     }
@@ -98,7 +102,7 @@ export async function runOnce(d: Deps) {
       if (o.customer_state !== 'held_ticket_unknown') {
         o.customer_state = 'held_ticket_unknown';
         jobs.push({outage: o, kind: 'internal_note', customer: false, mail: {...internalDownMail(downFacts(o, st, tk), 'HELD: ticket check unavailable',
-          'Customer email HELD: the mHelp ticket read has no current data, so COS cannot tell whether the customer was already called.'), to: [IT], bcc: [JAMES]}});
+          'Customer email HELD: the mHelp ticket read has no current data, so COS cannot tell whether the customer was already called.' + heldCopy(o, st, tk)), to: [IT], bcc: [JAMES]}});
       }
       return;
     }
@@ -108,15 +112,31 @@ export async function runOnce(d: Deps) {
 
   // Background reachability: a unit the cloud has never reached would always look down from here.
   const baseline: Array<{st: UnitState; t: TcUnit}> = [];
+  // Tech Check names some solar-compatible Spotters "SOLARSPOTTER 285"; mHelp calls them "Spotter 285 - SOLAR COMPATIBLE".
+  // Only when mHelp has no Solar Spotter of that number (Spotter 023 is not Solar Spotter 023).
+  const tcFor = (i: Item, key: string) => tcByKey.get(key) ?? (key.startsWith('SPOTTER:') && /solar\s*compatible|HDC\dS\b/i.test(i.label) && !rosterKeys.has('SOLAR ' + key) ? tcByKey.get('SOLAR ' + key) : undefined);
+
+  // Every check this run needs is made first, 8 at a time, so a run with many units down stays short.
+  const need = new Map<string, string[]>();
+  for (const i of roster.items) {
+    if (!UNIT_CATEGORIES.has(i.category) || i.placement !== 'FIELD' || i.lifecycle !== 'UNFLAGGED') continue;
+    const key = unitKeyOf(i.label), t = key ? tcFor(i, key) : undefined, prev = key ? states.get(key) : undefined;
+    if (!key || !t || !prev || need.has(key)) continue;
+    if (roster.tickets.some(x => x.equipmentId === i.productId && isOpen(x) && isPickupOrSwap(x))) continue; // out of scope below
+    const off = t.cams > 0 && t.offlineFresh === t.cams;
+    if ((prev.state === 'up' && off) || (prev.state === 'unknown' && off && !(ms(prev.last_probe_at) > now.getTime() - 15 * 60000))
+      || (prev.state === 'pending' && off && now.getTime() - ms(prev.pending_since) >= cfg.recheck_minutes * 60000) || prev.state === 'down') need.set(key, t.ips);
+  }
+  const probed = new Map<string, Check>();
+  await pool([...need.entries()], 8, async ([key, ips]) => { probed.set(key, await probeUnit(ips, cfg, d.probe, d.now())); });
+  const checkOf = (key: string): Check => probed.get(key) || {at: iso(d.now()), outcome: 'error', detail: 'check was not run this time'};
 
   for (const i of roster.items) {
     if (!UNIT_CATEGORIES.has(i.category)) continue;
     const key = unitKeyOf(i.label);
     if (!key || touched.has(key)) continue;
     touched.add(key);
-    // Tech Check names some solar-compatible Spotters "SOLARSPOTTER 285"; mHelp calls them "Spotter 285 - SOLAR COMPATIBLE".
-    // Only when mHelp has no Solar Spotter of that number (Spotter 023 is not Solar Spotter 023).
-    const t = tcByKey.get(key) ?? (key.startsWith('SPOTTER:') && /solar\s*compatible|HDC\dS\b/i.test(i.label) && !rosterKeys.has('SOLAR ' + key) ? tcByKey.get('SOLAR ' + key) : undefined);
+    const t = tcFor(i, key);
     const prev = states.get(key);
     const site = siteKeyOf(i.customerId, i.street, i.zip);
     const st: UnitState = prev ? {...prev, label: i.label, product_id: i.productId} : {unit_key: key, product_id: i.productId, label: i.label, state: 'up',
@@ -131,7 +151,7 @@ export async function runOnce(d: Deps) {
     if (i.placement !== 'FIELD') out = 'not in the field';
     else if (i.lifecycle !== 'UNFLAGGED') out = 'mHelp ' + i.lifecycle;
     else if (!t) out = 'no active monitored Tech Check record';
-    else if (tk.open.some(x => /pick\s*-?\s*up|swap|remov|retriev/i.test(x.type || ''))) out = 'open pickup or swap ticket';
+    else if (tk.open.some(isPickupOrSwap)) out = 'open pickup or swap ticket';
     else if (ms(st.site_since) > now.getTime() - 86400000) out = 'moved in the last 24 h';
     if (out) {
       if (st.state !== 'out_of_scope') L(key, i.productId, 'decision', 'out_of_scope', {reason: out});
@@ -162,7 +182,7 @@ export async function runOnce(d: Deps) {
           break; }
         // Unknown is checked again every 15 minutes, never every minute.
         if (st.state === 'unknown' && ms(st.last_probe_at) > now.getTime() - 15 * 60000) break;
-        const c = await probeUnit(tcu.ips, cfg, d.probe, d.now()); record(c);
+        const c = checkOf(key); record(c);
         if (c.outcome === 'answered') { st.state = 'up'; st.reason = null; L(key, i.productId, 'decision', 'check1_answered_no_email'); break; }
         if (c.outcome === 'error') { if (st.state === 'unknown' && st.reason === c.detail) break; st.state = 'unknown'; st.reason = c.detail; L(key, i.productId, 'decision', 'unknown', {reason: c.detail}); break; }
         if (!cloudSeen) { const was = st.reason; st.state = 'unknown'; st.reason = 'the COS cloud has not reached this unit in ' + cfg.cloud_seen_days + ' days'; if (was !== st.reason) L(key, i.productId, 'decision', 'unknown', {reason: st.reason}); break; }
@@ -173,7 +193,7 @@ export async function runOnce(d: Deps) {
       case 'pending': {
         if (!showsOffline) { st.state = 'up'; st.checks = []; st.pending_since = null; L(key, i.productId, 'decision', 'shows_online_before_check2'); break; }
         if (now.getTime() - ms(st.pending_since) < cfg.recheck_minutes * 60000) break;
-        const c = await probeUnit(tcu.ips, cfg, d.probe, d.now()); record(c);
+        const c = checkOf(key); record(c);
         if (c.outcome === 'answered') { st.state = 'up'; st.checks = []; st.pending_since = null; L(key, i.productId, 'decision', 'check2_answered_no_email'); break; }
         if (c.outcome === 'error') { st.state = 'unknown'; st.reason = c.detail; st.checks = []; L(key, i.productId, 'decision', 'unknown', {reason: c.detail}); break; }
         st.checks.push(c);
@@ -195,7 +215,7 @@ export async function runOnce(d: Deps) {
       case 'down': {
         const o = st.outage_id ? outages.get(st.outage_id) : undefined;
         if (!o || o.closed_at) { st.state = 'up'; st.outage_id = null; st.checks = []; break; }
-        const c = await probeUnit(tcu.ips, cfg, d.probe, d.now()); record(c);
+        const c = checkOf(key); record(c);
         if (c.outcome === 'answered') {
           o.closed_at = c.at; st.state = 'up'; st.outage_id = null; st.checks = []; st.pending_since = null;
           L(key, i.productId, 'decision', 'back_online', {outage: o.id});
@@ -224,23 +244,24 @@ export async function runOnce(d: Deps) {
 
   // Background reachability checks, oldest first.
   baseline.sort((a, b) => (ms(a.st.last_probe_at) || 0) - (ms(b.st.last_probe_at) || 0));
-  for (const {st, t} of baseline.slice(0, cfg.baseline_per_run)) {
+  await pool(baseline.slice(0, cfg.baseline_per_run), 8, async ({st, t}) => {
     const c = await probeUnit(t.ips, cfg, d.probe, d.now());
     st.last_probe_at = c.at; st.last_probe_result = c.outcome + ': ' + c.detail;
     if (c.outcome === 'answered') st.last_answer_at = c.at;
     L(st.unit_key, st.product_id, 'check', c.outcome, {detail: c.detail, state: st.state, background: true});
-  }
+  });
 
   // Too many customer emails at once means something systemic: hold them all and tell James.
-  const customerDowns = jobs.filter(j => j.customer && j.kind === 'down');
+  // Internal down emails count too: a mass outage must not flood IT either.
+  const customerDowns = jobs.filter(j => (j.customer && j.kind === 'down') || j.kind === 'internal_down');
   let send = jobs;
   if (customerDowns.length > cfg.max_customer_per_run) {
-    for (const j of customerDowns) j.outage.customer_state = 'held_cap';
-    send = jobs.filter(j => !(j.customer && j.kind === 'down'));
+    for (const j of customerDowns) if (j.kind === 'down') j.outage.customer_state = 'held_cap';
+    send = jobs.filter(j => !customerDowns.includes(j));
     L(null, null, 'run', 'customer_cap_hit', {would_send: customerDowns.length, cap: cfg.max_customer_per_run, units: customerDowns.map(j => j.outage.label)});
     const alert: Outage = {...customerDowns[0].outage, id: 'cap-' + ctDay(now)};
-    send.push({outage: alert, kind: 'internal_note', customer: false, mail: {to: [JAMES], cc: [], bcc: [], subject: '[DOWN EMAILS HELD] ' + customerDowns.length + ' customer emails in one run',
-      body: customerDowns.length + ' units confirmed down in one run (cap ' + cfg.max_customer_per_run + '). No customer email was sent. Something systemic may be wrong (an internet or cloud problem). Units: ' + customerDowns.map(j => j.outage.label).join(', ') + '.'}});
+    send.push({outage: alert, kind: 'internal_note', customer: false, mail: {to: [JAMES], cc: [], bcc: [], subject: '[DOWN EMAILS HELD] ' + customerDowns.length + ' down emails in one run',
+      body: customerDowns.length + ' units confirmed down in one run (cap ' + cfg.max_customer_per_run + '). No down email was sent, to customers or IT. Something systemic may be wrong (an internet or cloud problem). Units: ' + customerDowns.map(j => j.outage.label).join(', ') + '.'}});
   }
 
   let sent = 0;
@@ -265,3 +286,7 @@ export async function runOnce(d: Deps) {
   return {mode: cfg.mode, sent, jobs: send.length, unknown: [...states.values()].filter(u => u.state === 'unknown').map(u => u.label)};
 }
 
+async function pool<T>(items: T[], size: number, fn: (x: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({length: Math.min(size, items.length)}, async () => { while (next < items.length) await fn(items[next++]); }));
+}

@@ -281,6 +281,9 @@ test('no ticket data: customer email held (fail safe), IT told; an open pickup t
   await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z');
   assert.match(w.sends[0].subject, /HELD: ticket check unavailable/);
   assert.deepEqual(w.sends[0].to, [IT]);
+  // The note carries the exact customer email that is held, so the dry-run week shows it.
+  assert.match(w.sends[0].body, /The customer email that is held \(would go to pat@example.com, lee@example.com; Cc IT@camerasonsite.com\)/);
+  assert.match(w.sends[0].body, /please check power \(Sniper 302\)[\s\S]*110 V power/);
   const v = world(); await settled(v);
   v.roster.tickets = [{equipmentId: '100', number: '22290', status: 'Scheduled', type: 'Pick Up', created: '2026-11-01T00:00:00Z', scheduled: null}];
   await v.at('2026-12-03T19:00:00Z');
@@ -298,7 +301,7 @@ test('more than 10 customer emails in one run: none go, James is alerted', async
   await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z');
   assert.equal(w.sends.length, 1);
   assert.deepEqual(w.sends[0].to, [JAMES]);
-  assert.match(w.sends[0].subject, /DOWN EMAILS HELD\] 11 customer emails/);
+  assert.match(w.sends[0].subject, /DOWN EMAILS HELD\] 11 down emails/);
   assert.ok(w.outages.every(o => o.customer_state === 'held_cap'));
 });
 
@@ -387,4 +390,20 @@ test('Tech Check SQL: idempotent; claim once; save and load round trip; Unknown 
   const s = await one('select public.cos_down_email_summary_v1(7)');
   assert.equal(s.mode, 'off');
   assert.ok(s.decisions['decision:confirmed_down'] >= 1);
+});
+
+test('more than 10 solar units down at once: IT is not flooded, James is alerted; checks run in parallel', async () => {
+  const items = [], tc = {}, answers = {};
+  for (let n = 0; n < 12; n++) { items.push(item('8' + n, 'Solar Spotter 0' + (10 + n), 'Solar Spotter', 'S' + n, n + ' Road')); tc['SOLAR SPOTTER:' + (10 + n)] = {ips: ['192.0.2.' + (150 + n)], cams: 4, off: 0}; answers['192.0.2.' + (150 + n)] = 'answer'; }
+  const w = world({config: {mode: 'live'}, tc, answers});
+  w.roster = {fresh: true, items, contacts: [], tickets: [], ticketsKnown: true};
+  await w.at('2026-12-03T18:00:00Z');
+  for (const k of Object.keys(tc)) tc[k].off = 4; for (const k of Object.keys(answers)) answers[k] = 'none';
+  let inFlight = 0, most = 0; const plain = w.deps.probe;
+  w.deps.probe = async (ip, port) => { inFlight++; most = Math.max(most, inFlight); await new Promise(r => setTimeout(r, 5)); try { return await plain(ip, port); } finally { inFlight--; } };
+  await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z');
+  assert.ok(most > 1 && most <= 8, 'parallel, at most 8 at once: ' + most);
+  assert.equal(w.sends.length, 1);
+  assert.match(w.sends[0].subject, /DOWN EMAILS HELD\] 12 down emails/);
+  assert.deepEqual(w.sends[0].to, [JAMES]);
 });
