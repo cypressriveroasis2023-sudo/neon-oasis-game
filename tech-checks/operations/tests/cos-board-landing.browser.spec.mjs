@@ -1254,7 +1254,7 @@ test('a short resized desktop window keeps Fleet counts, filters, map and unit l
     const countButtons=[...id('kpi').querySelectorAll('button')], first=rect(field);
     const tiles=[...id('tiles').children], extras=[...id('shoprow').children], city=[...id('mapGo').children];
     return {wide:id('cosb').classList.contains('wide'), mid:id('cosb').classList.contains('mid'),
-      fieldOnLeft:rect(field).right < rect(tiles[0]).left,
+      fieldBelow:rect(field).top > rect(tiles[0]).bottom && Math.abs(rect(field).left-rect(tiles[0]).left)<=1,
       sizesMatch:countButtons.every(node=>Math.abs(rect(node).width-first.width)<=1 && Math.abs(rect(node).height-first.height)<=1),
       labelsFit:countButtons.every(node=>node.scrollHeight<=node.clientHeight+1),
       labelAbove:rect(label).bottom < rect(tiles[0]).top,
@@ -1271,7 +1271,7 @@ test('a short resized desktop window keeps Fleet counts, filters, map and unit l
   await expect.poll(async()=> (await layout()).wide).toBe(true);
   for (const viewport of [{width:1120,height:620},{width:1280,height:660},{width:1440,height:900},{width:1920,height:1050}]) {
     await page.setViewportSize(viewport);
-    await expect.poll(layout).toMatchObject({wide:true,fieldOnLeft:true,labelAbove:true,allCountsInside:true,sizesMatch:true,labelsFit:true,countFits:true,filtersFit:true,cityFiltersFit:true,mapOnRight:true});
+    await expect.poll(layout).toMatchObject({wide:true,fieldBelow:true,labelAbove:true,allCountsInside:true,sizesMatch:true,labelsFit:true,countFits:true,filtersFit:true,cityFiltersFit:true,mapOnRight:true});
     const view=await layout();
     expect(view.listTall).toBeGreaterThanOrEqual(250);
     expect(view.mapTall).toBeGreaterThanOrEqual(190);
@@ -1283,6 +1283,6 @@ test('a short resized desktop window keeps Fleet counts, filters, map and unit l
   await page.setViewportSize({width:390,height:820});
   await expect.poll(layout).toMatchObject({wide:false,mid:false,allCountsInside:true,sizesMatch:true,labelsFit:true,selected:'Online'});
   await page.setViewportSize({width:1120,height:620});
-  await expect.poll(layout).toMatchObject({wide:true,fieldOnLeft:true,selected:'Online',filtersFit:true});
+  await expect.poll(layout).toMatchObject({wide:true,fieldBelow:true,selected:'Online',filtersFit:true});
   expect(state.errors).toEqual([]);
 });

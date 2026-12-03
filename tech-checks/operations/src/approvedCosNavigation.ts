@@ -16,6 +16,17 @@ export function approvedArea(workspace:string):string {
   if(workspace==='Team')return 'Team';
   return 'Operations';
 }
+/** The Owner's equipment shortcuts, which sit in the desktop sidebar under the main areas (OwnerEquipmentShortcuts). */
+export const ownerShortcutWorkspaces:readonly string[] = ['Camera Health','InHand Routers','Victron VRM','Unit Tracker'];
+/**
+ * Which main area is lit. In the desktop sidebar a screen that has its own shortcut lights only that shortcut, so Fleet
+ * is not lit at the same time (James, 3 Dec 2026: only the screen you are on). The phone bar has no shortcuts, so
+ * there Fleet still stands for them.
+ */
+export function approvedSelectedArea(workspace:string, withShortcuts:boolean):string {
+  if(withShortcuts&&ownerShortcutWorkspaces.includes(workspace))return '';
+  return approvedArea(workspace);
+}
 export function approvedWorkspaceLabel(workspace:string, fallback=workspace):string {
   return approvedPrimaryAreas.find(area=>area.workspace===workspace)?.label || fallback;
 }

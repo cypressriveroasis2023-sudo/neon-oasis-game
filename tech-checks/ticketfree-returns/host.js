@@ -56,10 +56,12 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
   if(review.length){const held=section('Received — Unit ID review ('+review.length+')',parent);for(const r of review)held.append(returnCard(r));}
   if(recent.length){const details=node('details','','cos-simple-details');details.append(node('summary','Recent check-ins'));parent.append(details);for(const r of recent.slice(0,30))details.append(returnCard(r));}
  }
+ // The card names a unit the way the picker did (mHelp's own name), so two units that share a family and number do not read the same.
+ const unitName=(key,family,tag)=>(key&&data?.equipment?.find(e=>e.equipment_key===key)?.name)||family+' '+tag;
  function returnCard(r,allowAction=true) {
   const card=node('article','','cos-ticketfree-return cos-simple-it-card');card.dataset.returnId=r.id;
-  card.append(node('small',reasonLabel(savedReturnReason(r)),'cos-simple-badge'),node('h3',r.family+' '+r.unit_tag),node('p','From '+r.service_tech_name));
-  if(r.used_key)card.append(node('p','Installed: '+r.used_family+' '+r.used_tag,'cos-simple-installed'));
+  card.append(node('small',reasonLabel(savedReturnReason(r)),'cos-simple-badge'),node('h3',unitName(r.returned_key,r.family,r.unit_tag)),node('p','From '+r.service_tech_name));
+  if(r.used_key)card.append(node('p','Installed: '+unitName(r.used_key,r.used_family,r.used_tag),'cos-simple-installed'));
   if(allowAction&&client.role!=='service'&&r.state==='waiting_it')card.append(button('Receive & inspect',()=>void beginIntake(r),'cos-ticketfree-primary cos-simple-receive'));
   else card.append(node('span',stateLabel(r.state)));
   if(r.identity_state==='needs_review')card.append(node('p','IT must verify this unit ID before it becomes available.'));
@@ -79,7 +81,7 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
  }
  function renderIntake() {
   const r=data.returns.find(x=>x.id===draft.returnId);if(!r){tell('This return is no longer in the queue. Refresh before continuing.',true);return;}
-  const s=section('Check in '+r.family+' '+r.unit_tag);s.append(returnCard(r,false));
+  const s=section('Check in '+unitName(r.returned_key,r.family,r.unit_tag));s.append(returnCard(r,false));
   const form=node('form'),fields=node('fieldset');fields.disabled=Boolean(draft.request);
   if(draft.request)s.append(node('p','Retry this saved receipt to verify it before starting another check-in.','cos-ticketfree-warning'));
   for(const [key,label] of INTAKE_CHECKS){const select=choose([['','Choose…'],['true','Pass / not applicable'],['false','Issue found']],typeof draft.checks[key]==='boolean'?String(draft.checks[key]):'',label);
