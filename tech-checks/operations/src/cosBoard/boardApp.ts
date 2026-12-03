@@ -41,7 +41,7 @@ const ROUTER_CSS = `
 .rtr dd a{color:inherit}
 `;
 
-const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>In Field is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
+const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>In Field is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
 /* A shadow root can be attached to an element only once, so a host that is mounted again gets its first root back. */
 const ROOTS = new WeakMap();
 
@@ -50,6 +50,25 @@ export function mountCosBoard(host, hooks){
 let root = ROOTS.get(host);
 if(!root){ root = host.attachShadow({mode:'closed'}); ROOTS.set(host, root); }
 root.replaceChildren();
+/* The wall screen's Screens panel and its "Screen 2 of 4" line. Chrome only: no status colour is set here. */
+const TV_SCREENS_CSS = `
+.tvscr{color:var(--tx2);font-weight:650;white-space:nowrap}
+.cosb.tv .tvrow.tvcount .pill{color:var(--tx2);background:transparent;border-color:var(--line2)}
+.tvset{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:rgba(0,0,0,.62);padding:3vh 3vw}
+.tvset[hidden]{display:none}
+.tvsetin{width:min(640px,100%);max-height:100%;overflow:auto;background:var(--s1);border:1px solid var(--line2);border-radius:18px;padding:22px 24px;color:var(--tx);font-size:17px}
+.tvsetin h2{margin:0 0 6px;font-family:var(--display);font-weight:800;font-size:26px}
+.tvsethelp{margin:0 0 14px;color:var(--tx2);font-size:15px;line-height:1.4}
+.tvsetrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.tvsetrow label{display:flex;align-items:center;gap:12px;font-weight:750;font-size:19px;min-height:48px;cursor:pointer}
+.tvsetrow input[type=checkbox]{width:26px;height:26px;flex:none;accent-color:var(--cos-lux,#c9a45c)}
+.tvsetin button{min-height:48px;border:1px solid var(--line2);border-radius:12px;padding:10px 14px;font-weight:750;font-size:15px;background:var(--s2);color:var(--tx);cursor:pointer}
+.tvsetin button[disabled]{opacity:.35;cursor:default}
+.tvsetsec{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:12px;align-items:center;padding:14px 0 6px;border-top:1px solid var(--line);font-weight:750}
+.tvsetsec input{min-height:48px;border:1px solid var(--line2);border-radius:12px;padding:8px 12px;font-size:20px;font-weight:800;background:var(--s2);color:var(--tx);width:100%}
+.tvsetend{display:flex;justify-content:flex-end;padding-top:12px}
+.tvsetin .tvsetdone{min-width:140px;font-size:17px}
+`;
 const VENDOR_CSS = `
 .ven .vlabel{margin:12px 0 6px;font-weight:800;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--tx2)}
 .ven .vbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
@@ -133,7 +152,7 @@ const RESPONSIVE_BOARD_CSS = `
   .tabs .tab{min-width:0;min-height:44px;padding:6px 2px;font-size:clamp(10px,3.2vw,14px);line-height:1.15;white-space:normal;overflow-wrap:anywhere}
 }
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -1444,7 +1463,7 @@ function hold(){
 function buildBase(){ if(M.built||!M.data) return; const d=M.data, P=(cls,dd)=>dd?sv("path",{class:cls,d:dd}):null;
   $("mapBase").replaceChildren(...[P("m-land",d.land),P("m-urban",d.urban),P("m-water",d.lakes),P("m-river",d.rivers),P("m-county",d.counties),P("m-road",d.roads),P("m-state",d.states),P("m-hwy",d.hwy)].filter(Boolean)); M.built=true; }
 function clusters(){
-  const show = M.pts.filter(q=>M.f==="all"||q.v.status===M.f).map(q=>({q,sx:q.x*M.z+M.tx,sy:q.y*M.z+M.ty})).filter(a=>a.sx>-24&&a.sy>-24&&a.sx<M.w+24&&a.sy<M.h+24);
+  const show = M.pts.filter(q=>(M.f==="all"||q.v.status===M.f)&&(!M.only||M.only(q.v))).map(q=>({q,sx:q.x*M.z+M.tx,sy:q.y*M.z+M.ty})).filter(a=>a.sx>-24&&a.sy>-24&&a.sx<M.w+24&&a.sy<M.h+24);
   show.sort((a,b)=>(SEV[a.q.v.status]??2)-(SEV[b.q.v.status]??2));
   const cl=[]; for(const a of show){ let c=cl.find(c=>Math.hypot(c.sx-a.sx,c.sy-a.sy)<(M.near||26)); if(!c){ c={sx:a.sx,sy:a.sy,m:[]}; cl.push(c); } c.m.push(a.q); }
   return cl;
@@ -1484,7 +1503,7 @@ function paintNow(){
       kids.push(sv("text",{class:"mix",y:4*PK,text:String(n)}));
       if(by.down){ const b=R*.82; kids.push(sv("circle",{class:"bad",cx:b.toFixed(1),cy:(-b).toFixed(1),r:(7.4*PK).toFixed(1)}), sv("text",{class:"badn",x:b.toFixed(1),y:(-b+3.6*PK).toFixed(1),text:String(by.down)})); }
     }
-    if(M.pk && n===1 && st==="down"){ const left=c.sx>M.w*.68; kids.push(sv("text",{class:"tvlab"+(left?" l":""),x:(left?-14:14)*PK,y:5*PK,text:c.m[0].v.name})); }
+    if(M.pk && n===1 && (st==="down" || M.names)){ const left=c.sx>M.w*.68; kids.push(sv("text",{class:"tvlab"+(left?" l":""),x:(left?-14:14)*PK,y:5*PK,text:c.m[0].v.name})); }
     G.push(sv("g",{class:"pin",role:"button",tabindex:"0","aria-label":label,transform:"translate("+c.sx.toFixed(1)+","+c.sy.toFixed(1)+")",onclick:ev=>{ if(M.drop) return; ev.stopPropagation(); if(!M.dragged) pick(c); },onkeydown:ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(c); } }}, kids)); }
   if(M.drop && M.drop.ll){ const [x,y]=toXY(M.drop.ll.lat,M.drop.ll.lng), sx=x*M.z+M.tx, sy=y*M.z+M.ty;
     G.push(sv("g",{transform:"translate("+sx.toFixed(1)+","+sy.toFixed(1)+")"},sv("path",{d:"M0,0 L-9,-18 A10,10 0 1 1 9,-18 Z",fill:"var(--brand)",stroke:"#fff","stroke-width":2}),sv("circle",{cy:-21,r:3.5,fill:"#fff"}))); }
@@ -2135,7 +2154,23 @@ function watchWidth(){
 /* ---------- the TV board ---------- */
 /* The same reading and the same count as the board, drawn to be read from across the shop. Nothing on it needs
    a tap: it lists the field units that are down or have camera issues, and walks the map one area at a time. */
-const TV = { on:false, step:0, every: Math.max(5, Math.min(300, (hooks && +hooks.tvEvery) || 10)), turn:null, tick:null, areas:[], rows:[] };
+const TV = { on:false, step:0, scr:0, pages:1, listPages:1, kind:"field", count:1, every: Math.max(5, Math.min(300, (hooks && +hooks.tvEvery) || 10)), turn:null, tick:null, areas:[], rows:[], vs:[], c:null, sets:null, set:null };
+/* The wall screen takes turns between screens. Which ones, in what order and for how long is kept on this
+   screen (per browser), so the shop TV and a phone can each have their own. Storage can be missing: never throw. */
+const TV_SCREENS = [["power","Helios power"],["recon","Recons"],["down","Down units"],["field","Field totals"]];
+const TV_NAME = Object.fromEntries(TV_SCREENS);
+const TV_SET_KEY = "cos-tv-screens";
+function tvSaved(){
+  let v=null; try{ v=JSON.parse(localStorage.getItem(TV_SET_KEY)||"null"); }catch(_){ v=null; }
+  const ids=TV_SCREENS.map(x=>x[0]);
+  const order=(v && Array.isArray(v.order)) ? v.order.filter((id,i,a)=>ids.includes(id) && a.indexOf(id)===i) : [];
+  for(const id of ids) if(!order.includes(id)) order.push(id);
+  const off={}; if(v && Array.isArray(v.off)) for(const id of v.off) if(ids.includes(id)) off[id]=true;
+  const every=(v && Number.isFinite(+v.every) && +v.every>0) ? Math.max(5,Math.min(300,Math.round(+v.every))) : 0;
+  return {order, off, every};
+}
+function tvSave(){ try{ localStorage.setItem(TV_SET_KEY, JSON.stringify({order:TV.set.order, off:TV.set.order.filter(id=>TV.set.off[id]), every:TV.every})); }catch(_){} }
+TV.set = tvSaved(); if(TV.set.every) TV.every = TV.set.every;
 /* The TV board is a wall screen: a reload must not drop it back to the board.
    Only Exit TV or Escape turns it off, so the choice is remembered per browser
    and read back at start. Storage can be unavailable, so never let it throw. */
@@ -2150,20 +2185,80 @@ function tvRow(v){
   const more=[];
   if(v.side) more.push(v.side.replace("/"," of ")+" online");
   if(v.status==="down"){ const r=routerRead(v.u); if(r.off) more.push("router down too"); else if(r.on) more.push("router up"); }
+  if((v.status==="down"||v.status==="issues") && v.u && v.u.lo>0) more.push(lastSeenLine(v.u.lo, feedNowMs(), v.u.lv));
   return h("div",{class:"tvrow s-"+v.status},
     h("span",{class:"name",text:v.name}),
     h("span",{class:"pill",text:LABEL[v.status]}),
     h("span",{class:"site"},v.site||"No site on record", more.length ? h("span",{class:"more",text:" · "+more.join(" · ")}) : null));
 }
+function tvLine(name,pill,cls,site,more){
+  return h("div",{class:"tvrow s-"+cls}, h("span",{class:"name",text:name}), h("span",{class:"pill",text:pill}), h("span",{class:"site"}, site, more ? h("span",{class:"more",text:" · "+more}) : null));
+}
+const tvIsHelios = v => /^HELIOS/i.test(v.name||"");
+const tvIsRecon = v => !!(v.u && v.u.s==="r");
+const tvInField = v => ["down","issues","unknown","up","nm"].includes(v.status);
+/* Helios: the battery decides the colour. Under 20% is the same line the board uses for "out of power". */
+function tvPowerRow(v){
+  const p=v.u && v.u.pw, live=!!p && typeof p.b==="number" && p.q!=="off" && p.q!=="stale" && p.q!=="none";
+  const cls=!live ? "unknown" : p.b<20 ? "down" : p.b<40 ? "issues" : "up";
+  const pill=!live ? "No reading" : p.b<20 ? "Low battery" : (p.f && p.f.s==="charging") ? "Charging" : (p.f && p.f.s==="draining") ? "On battery" : "Holding";
+  return tvLine(v.name, pill, cls, tvInField(v) ? (v.site||"No site on record") : (LABEL[v.status]||"In shop"), powerFoldLine(p, Date.now()));
+}
+function tvAreaRow(a){
+  const cnt={}; for(const q of a.pts) cnt[q.v.status]=(cnt[q.v.status]||0)+1;
+  const n=a.pts.length, bits=[(cnt.up||0)+" up"]; if(cnt.down) bits.push(cnt.down+" down"); if(cnt.issues) bits.push(cnt.issues+" with camera issues"); if(cnt.unknown) bits.push(cnt.unknown+" unknown");
+  const row=tvLine(a.name, n+(n===1?" unit":" units"), cnt.down ? "down" : cnt.issues ? "issues" : "up", bits.join(" · "), "");
+  row.classList.add("tvcount"); // a count is not a status: the pill stays plain, the edge keeps the area's colour
+  return row;
+}
+/* What each screen has to show, from the reading the board already holds. Nothing is read again. */
+function tvBuild(){
+  const vs=TV.vs||[], c=TV.c||{}, byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true});
+  const rank=v=>{ const r={down:0,issues:1,unknown:2,up:3,nm:4}[v.status]; return r==null ? 5 : r; };
+  const helios=vs.filter(tvIsHelios).sort((a,b)=>(Number(tvInField(b))-Number(tvInField(a)))||byName(a,b));
+  const recon=vs.filter(tvIsRecon).sort((a,b)=>(rank(a)-rank(b))||byName(a,b));
+  const down=[...vs.filter(v=>v.status==="down").sort(byName), ...vs.filter(v=>v.status==="issues").sort(byName)];
+  const nDown=down.filter(v=>v.status==="down").length, said=[]; if(nDown) said.push(nDown+" down"); if(down.length-nDown) said.push((down.length-nDown)+" with camera issues");
+  const hf=helios.filter(tvInField).length, rf=recon.filter(tvInField), rd=rf.filter(v=>v.status==="down").length;
+  const field=(c.down|0)+(c.issues|0)+(c.up|0)+(c.unknown|0);
+  TV.sets={
+    power:{rows:helios, row:tvPowerRow, only:tvIsHelios, head:hf+" in the field · "+(helios.length-hf)+" in the shop"},
+    recon:{rows:recon, row:tvRow, only:tvIsRecon, head:rf.length+" in the field"+(rd ? " · "+rd+" down" : "")},
+    down:{rows:down, row:tvRow, only:v=>v.status==="down"||v.status==="issues", head:said.join(" · "), none:["Nothing is down.","No field unit is down or showing camera issues on this reading."]},
+    field:{rows:TV.areas, row:tvAreaRow, only:null, head:field+" in the field · "+(c.up|0)+" up"},
+  };
+}
+/* The screens that take a turn: ticked, in the saved order, and with something on them. Field totals always has. */
+function tvActive(){
+  const s=TV.sets, ticked=TV.set.order.filter(id=>!TV.set.off[id]);
+  const on=ticked.filter(id=>id==="field" || s[id].rows.length);
+  return on.length ? on : [ticked[0] || "field"];
+}
+function tvShow(){
+  tvBuild();
+  const on=tvActive(); TV.count=on.length; TV.scr=((TV.scr%on.length)+on.length)%on.length; TV.kind=on[TV.scr];
+  const set=TV.sets[TV.kind]; TV.rows=set.rows; M.only=set.only; M.sel=null;
+  /* A screen about one kind of unit names its pins, while they are few enough to read from across a room. */
+  M.names=!!set.only && TV.kind!=="down" && M.pts.filter(q=>set.only(q.v)).length<=20;
+  tvList(); tvTour();
+  TV.pages=Math.max(TV.listPages||1, TV.kind==="field" ? TV.areas.length : 1);
+  if(TV.step>=TV.pages) TV.step=0;
+  $("tvScr").textContent=(on.length>1 ? "Screen "+(TV.scr+1)+" of "+on.length+" · " : "")+TV_NAME[TV.kind]+" · "+TV.every+" s each";
+}
+/* One step on: the next page of this screen, and after its last page the next screen. */
+function tvNext(d){
+  TV.step+=d;
+  if(TV.step>=Math.max(1,TV.pages||1)){ TV.step=0; TV.scr++; } else if(TV.step<0){ TV.step=0; TV.scr--; }
+  tvShow();
+}
 /* As many rows as fit, never a cut-off one. More than fit take turns, a screenful at a time. */
 function tvList(){
-  const box=$("tvList"), rows=TV.rows, head=$("tvHead");
-  if(!rows.length){ head.replaceChildren(); box.replaceChildren(h("div",{class:"tvnone"},h("b",{text:"Nothing is down."}),h("span",{text:"No field unit is down or showing camera issues on this reading."}))); return; }
-  const down=rows.filter(v=>v.status==="down").length, issues=rows.length-down, said=[];
-  if(down) said.push(down+" down"); if(issues) said.push(issues+" with camera issues");
+  const box=$("tvList"), rows=TV.rows, head=$("tvHead"), set=(TV.sets && TV.sets[TV.kind])||{}, draw=set.row||tvRow, name=TV_NAME[TV.kind]||"";
+  TV.listPages=1;
+  if(!rows.length){ const none=set.none||["Nothing to show.",""]; head.replaceChildren(h("b",{text:name})); box.classList.remove("two"); box.replaceChildren(h("div",{class:"tvnone"},h("b",{text:none[0]}),h("span",{text:none[1]}))); return; }
   let per=rows.length;
   if(box.clientHeight>40 && !matchMedia("(max-width:899px)").matches){
-    const probe=tvRow(rows[0]); box.classList.remove("two"); box.replaceChildren(probe);
+    const probe=draw(rows[0]); box.classList.remove("two"); box.replaceChildren(probe);
     const rh=probe.getBoundingClientRect().height, gap=parseFloat(getComputedStyle(box).rowGap)||0;
     const down1=rh>0 ? Math.max(1,Math.floor((box.clientHeight+gap)/(rh+gap))) : rows.length;
     /* One column while everything fits in it. Two when it does not and there is the width for them. */
@@ -2171,9 +2266,9 @@ function tvList(){
     box.classList.toggle("two",two);
     per = down1*(two?2:1);
   }
-  const pages=Math.max(1,Math.ceil(rows.length/per)), page=TV.step%pages;
-  head.replaceChildren(...[h("span",{text:said.join(" · ")}), pages>1 ? h("span",{class:"tvstep",text:(page+1)+" / "+pages}) : null].filter(Boolean));
-  box.replaceChildren(...rows.slice(page*per,page*per+per).map(tvRow));
+  const pages=Math.max(1,Math.ceil(rows.length/per)), page=TV.step%pages; TV.listPages=pages;
+  head.replaceChildren(...[h("b",{text:name}), set.head ? h("span",{text:" · "+set.head}) : null, pages>1 ? h("span",{class:"tvstep",text:(page+1)+" / "+pages}) : null].filter(Boolean));
+  box.replaceChildren(...rows.slice(page*per,page*per+per).map(draw));
 }
 /* Pins near a city are that city's page. A city holding every pin would only repeat the first page. */
 function tvAreas(){
@@ -2185,11 +2280,18 @@ function tvAreas(){
 }
 function tvTour(){
   const title=$("tvMapTitle");
+  if(TV.kind!=="field"){
+    const pts=M.pts.filter(q=>!M.only||M.only(q.v)), n=pts.length;
+    title.replaceChildren(h("b",{text:TV_NAME[TV.kind]||"Map"}), " · "+(n ? n+" on the map" : "none has a map pin"));
+    if(n && M.w) fitPts(pts, Math.max(44, Math.min(M.w,M.h)*.1), 60);
+    paint(); return;
+  }
   if(!M.pts.length){ title.replaceChildren(h("b",{text:"Map"})," · no field unit has a pin yet"); paint(); return; }
   const at=TV.step%TV.areas.length, a=TV.areas[at], n=a.pts.length, cnt={}; for(const q of a.pts) cnt[q.v.status]=(cnt[q.v.status]||0)+1;
   const said=[n+(n===1?" unit":" units")]; if(cnt.down) said.push(cnt.down+" down"); if(cnt.issues) said.push(cnt.issues+" with camera issues");
   title.replaceChildren(...[h("b",{text:a.name}), " · "+said.join(" · "), TV.areas.length>1 ? h("span",{class:"tvstep",text:(at+1)+" / "+TV.areas.length}) : null].filter(Boolean));
   if(M.w) fitPts(a.pts, Math.max(44, Math.min(M.w,M.h)*.1), 60);
+  paint();
 }
 /* The map panel takes the drawing's own shape, as tall as the screen allows. The counts and the list take the rest. */
 function tvSize(){
@@ -2210,17 +2312,16 @@ function drawTv(vs, c){
   $("tvTiles").replaceChildren(tile("down","t-down"),tile("issues","t-issues"),tile("unknown","t-unknown"),tile("up","t-up"));
   const mini=(num,lab)=>h("span",{},h("b",{text:num}),lab);
   $("tvMinis").replaceChildren(mini(c.down+c.issues+c.up+c.unknown,"in the field"),mini(c.shop+c.shopOnline,"in the shop"),mini(c.shopOnline,"online in shop"));
-  const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true});
-  TV.rows=[...vs.filter(v=>v.status==="down").sort(byName), ...vs.filter(v=>v.status==="issues").sort(byName)];
+  TV.vs=vs; TV.c=c;
   const feeds = !S.mh;
   $("tvNote").textContent=(feeds ? "Not the official count: what the camera systems see, until mHelp has loaded." : "Counting what mHelp lists.")+" A unit in the shop never counts as down. A reading that is missing or too old shows Unknown, never Down.";
-  tvSize(); tvList();
-  drawMap(vs); tvAreas(); tvTour();
+  tvSize();
+  drawMap(vs); tvAreas(); tvShow();
 }
 /* On and off. The one map moves onto the TV screen and back to where it was. */
 function tvEnter(){
   if(TV.on) return;
-  closeUnit(); TV.on=true; TV.step=0; tvRemember(true);
+  closeUnit(); TV.on=true; TV.step=0; TV.scr=0; tvRemember(true);
   $("cosb").classList.add("tv"); $("viewTv").hidden=false;
   $("tvMap").append($("mapWrap"));
   M.near=40;                                        // bigger pins need more room before they share a circle
@@ -2231,7 +2332,7 @@ function tvEnter(){
 }
 function tvLeave(){
   if(!TV.on) return;
-  TV.on=false; tvRemember(false); clearInterval(TV.tick); clearInterval(TV.turn);
+  TV.on=false; tvRemember(false); clearInterval(TV.tick); clearInterval(TV.turn); M.only=null; M.names=false; tvSetClose();
   $("cosb").classList.remove("tv"); $("viewTv").hidden=true;
   $("mapBlock").insertBefore($("mapWrap"), $("mapNote"));
   M.near=0; M.pk=0; M.fitted=false; M.sel=null; M.w=0;
@@ -2241,12 +2342,13 @@ function tvLeave(){
 function tvStart(){
   $("tvGo").addEventListener("click",tvEnter);
   $("tvRefresh").addEventListener("click",refresh);
+  $("tvScreens").addEventListener("click",tvSetOpen);
   $("tvFull").addEventListener("click",async()=>{ try{ if(document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen(); }catch(_){ toast("Use the browser's own full-screen option to fill the TV."); } });
   $("tvExit").addEventListener("click",tvLeave); $("tvExitTop").addEventListener("click",tvLeave);
   /* Escape leaves. The arrow keys step to the next or the last page by hand, and the turn starts again from there. */
   onDoc("keydown",ev=>{ if(!TV.on || S.openId) return;
-    if(ev.key==="Escape") tvLeave();
-    else if(ev.key==="ArrowRight" || ev.key==="ArrowLeft"){ TV.step=Math.max(0,TV.step+(ev.key==="ArrowRight"?1:-1)); tvTurn(TV.every); if(S.meta){ tvList(); tvTour(); } } });
+    if(ev.key==="Escape"){ if(!$("tvSet").hidden) tvSetClose(); else tvLeave(); }
+    else if((ev.key==="ArrowRight" || ev.key==="ArrowLeft") && $("tvSet").hidden){ tvTurn(TV.every); if(S.meta) tvNext(ev.key==="ArrowRight"?1:-1); } });
   onWin("resize",()=>{ if(TV.on && S.meta) render(); });
   cleanups.push(()=>{ clearInterval(TV.tick); clearInterval(TV.turn); });
   if((hooks && hooks.startView==="tv") || tvWanted()) tvEnter();
@@ -2254,8 +2356,26 @@ function tvStart(){
 /* How long each page stays up. */
 function tvTurn(seconds){
   TV.every=Math.max(5,Math.min(300,+seconds||15)); clearInterval(TV.turn);
-  TV.turn=setInterval(()=>{ TV.step++; if(S.meta){ tvList(); tvTour(); } }, TV.every*1000);
+  TV.turn=setInterval(()=>{ if(S.meta && $("tvSet").hidden) tvNext(1); }, TV.every*1000);
 }
+/* Screens: which ones this TV shows, in what order, and for how long. Every change is kept and shown at once. */
+function tvSetOpen(){
+  const box=$("tvSet"), set=TV.set;
+  const apply=()=>{ tvSave(); TV.scr=0; TV.step=0; if(S.meta) tvShow(); draw(); };
+  const move=(i,to)=>{ set.order.splice(to,0,set.order.splice(i,1)[0]); apply(); };
+  const draw=()=>box.replaceChildren(h("div",{class:"tvsetin",role:"dialog","aria-label":"Screens"},
+    h("h2",{text:"Screens"}),
+    h("p",{class:"tvsethelp",text:"Tick the screens this TV shows, put them in order, and set how long each one stays up. Saved on this screen only. A screen with nothing on it is skipped."}),
+    ...set.order.map((id,i)=>h("div",{class:"tvsetrow","data-tv-screen":id},
+      h("label",{}, h("input",{type:"checkbox",checked:!set.off[id],onchange:ev=>{ set.off[id]=!ev.target.checked; apply(); }}), h("span",{text:TV_NAME[id]})),
+      h("button",{type:"button","data-tv-move":"up",disabled:i===0,onclick:()=>move(i,i-1)},"Move up"),
+      h("button",{type:"button","data-tv-move":"down",disabled:i===set.order.length-1,onclick:()=>move(i,i+1)},"Move down"))),
+    h("label",{class:"tvsetsec"}, h("span",{text:"Seconds each screen stays up (5 to 300)"}),
+      h("input",{type:"number",id:"tvEvery",min:"5",max:"300",step:"1",value:String(TV.every),onchange:ev=>{ tvTurn(ev.target.value); ev.target.value=String(TV.every); tvSave(); if(S.meta) tvShow(); }})),
+    h("div",{class:"tvsetend"}, h("button",{type:"button",class:"tvsetdone",id:"tvSetDone",onclick:tvSetClose},"Done"))));
+  draw(); box.hidden=false;
+}
+function tvSetClose(){ const box=$("tvSet"); if(!box) return; box.hidden=true; box.replaceChildren(); }
 
 /* ---------- start ---------- */
 const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };

@@ -108,14 +108,20 @@ test('the TV board is the board itself drawn large, switched on and off, with no
   assert.match(app, /const inFamily = \(v:any\) => S\.fam === "all" \|\| v\.fam === S\.fam;/);
   assert.match(app, /const tile=\(key,cls\)=>h\("div",\{class:"tile "\+cls\+\(c\[key\]\?"":" zero"\)\},h\("span",\{class:"num",text:c\[key\]\}\),h\("span",\{class:"lab",text:LABEL\[key\]\}\)\);/);
   // It lists what needs someone: down first, then camera issues. Never a unit in the shop, never an unknown one as down.
-  assert.match(app, /TV\.rows=\[\.\.\.vs\.filter\(v=>v\.status==="down"\)\.sort\(byName\), \.\.\.vs\.filter\(v=>v\.status==="issues"\)\.sort\(byName\)\];/);
+  assert.match(app, /const down=\[\.\.\.vs\.filter\(v=>v\.status==="down"\)\.sort\(byName\), \.\.\.vs\.filter\(v=>v\.status==="issues"\)\.sort\(byName\)\];/);
+  // The screens take turns from the board's own units: nothing here reads a feed or counts on its own.
+  assert.match(app, /const TV_SCREENS = \[\["power","Helios power"\],\["recon","Recons"\],\["down","Down units"\],\["field","Field totals"\]\];/);
+  assert.match(app, /TV\.vs=vs; TV\.c=c;/);
+  // A screen's map shows that screen's units only, and the board's own map gets every pin back on leaving.
+  assert.match(app, /M\.pts\.filter\(q=>\(M\.f==="all"\|\|q\.v\.status===M\.f\)&&\(!M\.only\|\|M\.only\(q\.v\)\)\)/);
+  assert.match(app, /M\.only=null; M\.names=false; tvSetClose\(\);/);
   // The one map moves onto the TV screen and back to where it was.
   assert.match(app, /\$\("tvMap"\)\.append\(\$\("mapWrap"\)\);/);
   assert.match(app, /\$\("mapBlock"\)\.insertBefore\(\$\("mapWrap"\), \$\("mapNote"\)\);/);
   assert.equal(app.split('id=\\"mapSvg\\"').length - 1, 1);
   // Leaving is always possible: a button, a second button on a small screen, and Escape.
   assert.match(app, /\$\("tvExit"\)\.addEventListener\("click",tvLeave\); \$\("tvExitTop"\)\.addEventListener\("click",tvLeave\);/);
-  assert.match(app, /if\(ev\.key==="Escape"\) tvLeave\(\);/);
+  assert.match(app, /if\(ev\.key==="Escape"\)\{ if\(!\$\("tvSet"\)\.hidden\) tvSetClose\(\); else tvLeave\(\); \}/);
   assert.match(app, /if\(hooks && typeof hooks\.onTv==="function"\) hooks\.onTv\(false\);/);
   // It stands over the whole frame without making the page a positioning box for anything else.
   assert.match(style, /\.cosb\.tv\{position:fixed;inset:0;z-index:2147482000;overflow:hidden;/);
