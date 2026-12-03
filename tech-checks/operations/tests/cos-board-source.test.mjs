@@ -314,16 +314,18 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| v\.place!=="field" \|\| !checkPid\(v\) \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // A single check button is followed immediately by its result, without a quiz.
-  assert.match(app, /dg, tools, cb, routerQuickLine\(v\), camsBox\(v\), h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
+  assert.match(app, /dg, tools, cb, camsBox\(v\), h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.
   assert.doesNotMatch(app, /Checked just now/);
   assert.match(app, /c\.state==="fail" \? "unconfirmed" : c\.tone==="up" \? "reachable"/);
   assert.doesNotMatch(app, /s-"\+\(c\.state==="fail"\?"down":"up"\)/);
-  assert.match(app, /const r = S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\);/);
+  // James, 3 Dec: the router shows once, as the Router fold's line. It still trusts only a verified link to this unit.
+  assert.match(app, /const rOk = !!S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\);/);
+  assert.match(app, /!rr \? "No router linked" : !rOk \? "Not confirmed"/);
   assert.match(app, /units\.get\(unitKeyOf\(r\.unit\)\)===1 && serials\.get\(serial\)===1/);
-  assert.match(app, /aria-label":"Router reference, not camera health"/);
+  assert.doesNotMatch(app, /function routerQuickLine/);
   // Felix: it could check the wrong unit. The unit's own A# comes first, and a fuzzy mHelp name match is never used.
   assert.match(app, /if\(v\.u\.pid\) return v\.u\.pid;/);
   assert.match(app, /mm && !mm\.fuzzy && mm\.rec && mm\.rec\.id/);
