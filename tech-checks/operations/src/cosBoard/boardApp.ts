@@ -230,7 +230,7 @@ const RESPONSIVE_BOARD_CSS = `
   .tabs .tab{min-width:0;min-height:44px;padding:6px 2px;font-size:clamp(10px,3.2vw,14px);line-height:1.15;white-space:normal;overflow-wrap:anywhere}
 }
 `;
-/* Field stands: a colour of their own that is none of the camera states, and a square, so shape says it too. */
+/* Field stands: a round pin like the others, in a purple of their own that is none of the camera states. */
 const STAND_CSS = `
 #mapNote .mapkey summary{cursor:pointer;list-style-position:inside}
 #mapNote .mapkey summary:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:6px}
@@ -238,8 +238,8 @@ const STAND_CSS = `
 :host{--stand:#b794f6}
 .s-stand{--c:var(--stand)}
 .dot.s-stand,.chip .dot.s-stand{border-radius:2px}
-.pin rect.standpin{stroke:#060a11;stroke-width:2}
-.pin rect.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
+.pin circle.standpin{stroke:#060a11;stroke-width:2}
+.pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
 const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
@@ -497,7 +497,9 @@ function render(){
     return true;
   }).sort((a,b)=>ORDER[a.status]-ORDER[b.status] || (S.filter==="stands" ? a.type.localeCompare(b.type) : 0) || a.name.localeCompare(b.name,undefined,{numeric:true}));
   const what = {stands:"stands in the field",field:"units in the field",shopAll:"units in the shop",shopOnline:"units online in the shop",down:"field units down",issues:"field units with camera issues",up:"field units up",unknown:"field units unknown",notin:"camera records not in mHelp (not counted)",excl:"units marked DO NOT USE (not counted)"}[S.filter];
-  $("count").textContent = rows.length+" "+what+(S.fam!=="all" && S.filter!=="stands"?" · "+S.fam:"")+(q?" · matching “"+S.q.trim()+"”":"");
+  /* One unit reads "1 field unit down", not "1 field units down". */
+  const said = rows.length===1 ? what.replace(/^(stands|units|records)\b/, w=>w.slice(0,-1)).replace(/^(field|camera) (units|records)\b/, (m,a,b)=>a+" "+b.slice(0,-1)) : what;
+  $("count").textContent = rows.length+" "+said+(S.fam!=="all" && S.filter!=="stands"?" · "+S.fam:"")+(q?" · matching “"+S.q.trim()+"”":"");
   $("list").replaceChildren(...(rows.length ? rows.map(rowEl) : [h("div",{class:"empty",text: S.filter==="down"||S.filter==="issues" ? "None right now." : "Nothing matches."})]));
   if(S.openId) drawPanel();
   if(S.view==="activity") drawActivity();
@@ -1628,15 +1630,15 @@ function paintNow(){
   const G=[]; M.cl=cl;
   for(let i=cl.length-1;i>=0;i--){ const all=cl[i].m, cams=all.filter(q=>!q.v.stand), ns=all.length-cams.length, focus = M.focus && all.some(q=>q.v.id===M.focus);
     /* A stand shares its site with the camera unit on it. The pin is drawn from the camera units alone, so one glance
-       still reads camera health; the stands there show as a small square on the pin's shoulder. A spot with only
-       stands is a square pin in the stand colour, so it is told apart by shape as well as colour. */
+       still reads camera health; the stands there show as a small purple dot on the pin's shoulder. A spot with only
+       stands is a round pin in the stand purple, like any other pin. */
     const c={sx:cl[i].sx,sy:cl[i].sy,m:cams.length ? cams : all}, n=c.m.length, st=c.m[0].v.status, only = !cams.length;
     const by={}; for(const q of c.m) by[q.v.status]=(by[q.v.status]||0)+1;
     const kinds=["down","issues","unknown","up","nm"].filter(k=>by[k]), mixed=kinds.length>1;
     const more = ns && !only ? ", "+ns+" stand"+(ns===1?"":"s") : "";
     const label = (n===1 ? c.m[0].v.name+", "+stateWord(c.m[0].v) : only ? n+" stands here" : n+" units here: "+kinds.map(k=>by[k]+" "+LABEL[k]).join(", "))+more;
     const R=(n===1?(st==="down"?10:8.5):n>99?17:n>9?15:13.5)*PK, kids=[focus ? sv("circle",{class:"ring",r:(R+5*PK).toFixed(1)}) : null];
-    if(only) kids.push(sv("rect",{class:"standpin",x:(-R).toFixed(1),y:(-R).toFixed(1),width:(2*R).toFixed(1),height:(2*R).toFixed(1),rx:(3*PK).toFixed(1),fill:PCOL.stand}), n>1 ? sv("text",{y:4*PK,text:String(n)}) : null);
+    if(only) kids.push(sv("circle",{class:"standpin",r:R.toFixed(1),fill:PCOL.stand}), n>1 ? sv("text",{y:4*PK,text:String(n)}) : null);
     else if(!mixed) kids.push(sv("circle",{r:R.toFixed(1),fill:PCOL[st]||"var(--unk)"}), n>1 ? sv("text",{y:4*PK,text:String(n)}) : null);
     else {
       /* Units in more than one state at one spot. The ring shows the mix, the middle says how many there are in
@@ -1648,7 +1650,7 @@ function paintNow(){
       kids.push(sv("text",{class:"mix",y:4*PK,text:String(n)}));
       if(by.down){ const b=R*.82; kids.push(sv("circle",{class:"bad",cx:b.toFixed(1),cy:(-b).toFixed(1),r:(7.4*PK).toFixed(1)}), sv("text",{class:"badn",x:b.toFixed(1),y:(-b+3.6*PK).toFixed(1),text:String(by.down)})); }
     }
-    if(more){ const b=R*.82, q=4.6*PK; kids.push(sv("rect",{class:"standbadge",x:(b-q).toFixed(1),y:(b-q).toFixed(1),width:(2*q).toFixed(1),height:(2*q).toFixed(1),rx:(1.5*PK).toFixed(1)})); }
+    if(more){ const b=R*.82; kids.push(sv("circle",{class:"standbadge",cx:b.toFixed(1),cy:b.toFixed(1),r:(4.8*PK).toFixed(1)})); }
     if(M.pk && n===1 && (st==="down" || M.names)){ const left=c.sx>M.w*.68; kids.push(sv("text",{class:"tvlab"+(left?" l":""),x:(left?-14:14)*PK,y:5*PK,text:c.m[0].v.name})); }
     G.push(sv("g",{class:"pin",role:"button",tabindex:"0","aria-label":label,transform:"translate("+c.sx.toFixed(1)+","+c.sy.toFixed(1)+")",onclick:ev=>{ if(M.drop) return; ev.stopPropagation(); if(!M.dragged) pick(cl[i]); },onkeydown:ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(cl[i]); } }}, kids)); }
   if(M.drop && M.drop.ll){ const [x,y]=toXY(M.drop.ll.lat,M.drop.ll.lng), sx=x*M.z+M.tx, sy=y*M.z+M.ty;
@@ -1700,7 +1702,7 @@ function drawMap(vs){
   /* James, 3 Dec: the paragraph under the map is hidden. One short line says how much is on the map; a tap opens
      how to read it, and it stays open or closed as he left it. */
   const noteHead = unitPts+" of "+field.length+" camera units in the field on the map"+(field.length>unitPts ? ", "+(field.length-unitPts)+" with no pin" : "")+(stands.length ? " · "+standPts+" of "+stands.length+" stands" : "");
-  const noteBody = (hand ? hand+" from an address typed by hand. " : "")+(stands.length ? "A stand is a square: a square pin where it is the only thing at a site, a small square on a camera pin where it shares the site. Stands have no cameras, so they never change a pin's colour. " : "")+"A full colour means every unit at that spot is in that state. A ring is a mix, and its red number is how many are down. Tap a pin to open it. Pins mark the site address from mHelp unless someone typed an address in COS. Shop units are not on the map."+(M.failed ? " The background map didn't load, but the pins still work." : "");
+  const noteBody = (hand ? hand+" from an address typed by hand. " : "")+(stands.length ? "A stand is purple: a purple pin where it is the only thing at a site, a small purple dot on a camera pin where it shares the site. Stands have no cameras, so they never change a pin's colour. " : "")+"A full colour means every unit at that spot is in that state. A ring is a mix, and its red number is how many are down. Tap a pin to open it. Pins mark the site address from mHelp unless someone typed an address in COS. Shop units are not on the map."+(M.failed ? " The background map didn't load, but the pins still work." : "");
   $("mapNote").replaceChildren(h("details",{class:"mapkey",open:M.keyOpen===true,ontoggle:ev=>{ M.keyOpen=ev.currentTarget.open; }},h("summary",{text:noteHead}),h("span",{class:"mapkeytext",text:noteBody})));
   $("mapList").replaceChildren(...(none.length ? [h("div",{class:"count",text:none.length+" field unit"+(none.length===1?"":"s")+" with no pin yet."}), ...none.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(rowEl)] : []));
   drawMsg(); drawSel(); paint();

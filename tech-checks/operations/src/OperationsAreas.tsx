@@ -19,7 +19,7 @@ export default function OperationsAreas({navigate:openWorkspace,trackerVisible=f
   const count=groups.reduce((total,group)=>total+group.items.length,0);
   const clear=()=>{setQuery('');search.current?.focus();};
   return <section className='operations-directory cos-approved-tools' aria-label='Operations workspaces'>
-    <p className='cos-approved-tools-note'>Open an existing COS tool. Service jobs are created in mHelp.</p>
+    <p className='cos-approved-tools-note'>Open an existing COS tool.</p>
     <div className='cos-approved-tool-search'>
       <label><span>Find a tool</span><input ref={search} type='search' value={query} maxLength={120} onChange={event=>setQuery(event.target.value)} placeholder='Camera, tracker, power…' autoComplete='off' spellCheck={false}/></label>
       <button type='button' className='secondary' disabled={!query} onClick={clear}>Clear search</button>

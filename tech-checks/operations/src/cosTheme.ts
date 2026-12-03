@@ -130,6 +130,23 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 #cosb:not(.wide):not(.mid):not(.tv) #kpi :is(.field-total b,.mini .lab){font-size:10.5px;letter-spacing:.02em;line-height:1.1}
 #cosb:not(.wide):not(.mid):not(.tv) #kpi .field-total small{display:none}
 #cosb:not(.wide):not(.mid):not(.tv) #kpi :is(.field-total,.mini)::after{display:none}
+/* Phone top (James, 3 Dec: "the top is spaced too much"): Refresh sits beside the read times instead of on a row of
+   its own, every tab fits on one row, and the four camera tiles are a little shorter. */
+@media (max-width:619px){
+  #cosb:not(.tv){position:relative}
+  #cosb:not(.tv) .top{position:absolute;top:0;right:0;z-index:3;background:none;border:0}
+  #cosb:not(.tv) .top .wrap{padding-top:8px;padding-bottom:0}
+  #cosb:not(.tv) .top .refresh{padding:8px 14px;font-size:14px;border-radius:10px}
+  #cosb:not(.tv) .asof .wrap{padding-right:112px;min-height:40px;align-content:center}
+  #cosb:not(.tv) .tabs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+  #cosb:not(.tv) .tabs{gap:3px}
+  #cosb:not(.tv) .tabs .tab{min-height:40px;padding:4px 1px;font-size:12px;overflow-wrap:normal;word-break:normal;hyphens:none}
+  #cosb:not(.wide):not(.mid):not(.tv) #kpi .tile{min-height:0;height:72px}
+}
+/* Phone city buttons (fix list): the row scrolls sideways, so its right edge fades to show there is more. */
+@media (max-width:619px){
+  #cosb:not(.tv) #mapGo{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent);padding-right:64px}
+}
 /* VCC and Star4Live on the card's top row: the same size as the jump buttons, champagne text because they leave COS. */
 #cosb #panel .card-shortcuts a.card-app{display:flex;align-items:center;justify-content:center;min-height:45px;text-decoration:none;font-weight:750;font-size:14.5px;background:var(--s2);border:1px solid var(--line2);border-radius:10px;padding:10px 13px;color:var(--cos-lux)}
 #cosb #panel .card-shortcuts a.card-app::after{content:" \\2197";margin-left:6px;font-size:12px}
