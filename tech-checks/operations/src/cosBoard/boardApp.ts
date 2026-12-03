@@ -133,7 +133,15 @@ const RESPONSIVE_BOARD_CSS = `
   .tabs .tab{min-width:0;min-height:44px;padding:6px 2px;font-size:clamp(10px,3.2vw,14px);line-height:1.15;white-space:normal;overflow-wrap:anywhere}
 }
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS;
+/* Field stands: a colour of their own that is none of the camera states, and a square, so shape says it too. */
+const STAND_CSS = `
+:host{--stand:#b794f6}
+.s-stand{--c:var(--stand)}
+.dot.s-stand,.chip .dot.s-stand{border-radius:2px}
+.pin rect.standpin{stroke:#060a11;stroke-width:2}
+.pin rect.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
+`;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + STAND_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -252,14 +260,22 @@ function reconcile(vs, mh){
   return out;
 }
 const FAM = { v:"Alibi", a:"Avigilon", r:"Recon II", x:"Other" };
-const LABEL = { down:"Down", issues:"Camera issues", up:"Up", unknown:"Unknown", shop:"In shop", shopOnline:"Online in shop", notin:"Not in mHelp", excl:"Not counted", nm:"Not monitored" };
+const LABEL = { down:"Down", issues:"Camera issues", up:"Up", unknown:"Unknown", shop:"In shop", shopOnline:"Online in shop", notin:"Not in mHelp", excl:"Not counted", nm:"Not monitored", stand:"Stand" };
 /* Field equipment James says is not monitored (28 Nov 2026). It still counts in the field and sits on the map
    at its mHelp site, but it has no camera status, so it is never Unknown. Wall-E is the stand a Recon goes on;
    the two Spotters at David Weekley Sunfield are witness cameras that are watched but not monitored. */
 const WITNESS_PIDS = { "1713914":"Spotter 052", "2036036":"Spotter 088" };
 const notMonitored = r => r.cat==="Wall-E" || Object.prototype.hasOwnProperty.call(WITNESS_PIDS, String(r.id));
 const SRC = v => v.hand && v.hand.place ? "COS, by hand" : v.u.s==="v" ? "Star4Live" : v.u.s==="a" ? "COS record" : "Recon cloud";
-const ORDER = { down:0, issues:1, unknown:2, up:3, nm:3.5, shopOnline:4, shop:5, notin:6, excl:7 };
+const ORDER = { down:0, issues:1, unknown:2, up:3, nm:3.5, stand:3.6, shopOnline:4, shop:5, notin:6, excl:7 };
+/* James, 3 Dec 2026: stands assigned in the field go on the map and get a place of their own. mHelp keeps them in
+   categories of their own, and a Stand (ST) is not a Solar Stand (SS), so each keeps its mHelp category. A stand has
+   no cameras: it is never Down, Unknown or Up, and it never changes the colour of a camera pin it shares a site with. */
+const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pole 72":"Solar Pole", "Solar Skid 144":"Solar Skid" };
+const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
+/* What a unit is called on its pill: a stand says which kind of stand it is. */
+const stateWord = v => v.stand ? STAND_CATS[v.type] : LABEL[v.status];
+const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat)) : [];
 
 /* Turn one unit from the app's camera feed into what the board shows. Shop or field, and up or down, are the
    app's own calls: the same ones its shared count makes, so a tile here always equals the headline.
@@ -291,6 +307,8 @@ function pseudo(r, support = false){ const f=famOfCat(r.cat), place=r.place, nm 
     why: support ? "This equipment has no camera health status." : nm ? (r.cat==="Wall-E" ? "Equipment that goes with a Recon. It has no cameras of its own, so there is nothing to check." : "A witness camera: watched, not monitored, so COS does not check it.")
       : "mHelp lists this unit. COS has no camera record under this name, so the board cannot tell whether it is up.",
     u:{ s:"m", o:"", n:0, on:0, off:0, t:0, lo:0, ip:"", bad:"", pid:r.id, fl:r.flag==="D"?"x":"", rs:"", rt:0, ri:"", rp:"", rr:"", ro:0, rm:"" } }; }
+/* A field stand from mHelp. It is its own state on the map and in the list, and stays not monitored everywhere else. */
+function standView(r){ const v=pseudo(r,true); if(v.nm && isStandCat(r.cat)){ v.stand=true; v.status="stand"; v.why="A "+STAND_CATS[r.cat].toLowerCase()+". It has no cameras of its own, so there is nothing to check."; } return v; }
 /* mHelp is the official count: a unit counts only if mHelp has it, and mHelp decides shop or field unless someone set it by hand here. */
 function allViews(){
   const vs = S.units.map(view), rec = reconcile(vs, S.mh); S.rec = rec;
@@ -328,7 +346,7 @@ function render(){
   const wholeField = S.mh ? [
     ...vs.filter(v => (v.mhOnly ? v.rec : v.mh && v.mh.rec)?.place === "field")
       .map(v => v.place === "field" ? (v.mhOnly && !health(v) && !v.nm ? pseudo(v.rec,true) : v) : pseudo(v.mh.rec)),
-    ...(S.mh.fieldSupport || []).map(r => pseudo(r,true)),
+    ...(S.mh.fieldSupport || []).map(standView),
   ] : vs.filter(v => v.place==="field" && v.status!=="excl");
   for(const v of wholeField) if(v.support || !S.vmap[v.id]) S.vmap[v.id]=v;
   for(const v of vs.filter(inFamily)) if(v.status!=="unknown" || health(v)) c[v.status]++;
@@ -361,19 +379,25 @@ function render(){
   $("provNote").textContent = S.mh ? "" : "Not the official count. These are what the camera systems can see, until mHelp has loaded.";
   $("provNote").hidden = Boolean(S.mh);
   const fams=[["all","All"],["Alibi","Alibi"],["Avigilon","Avigilon"],["Recon II","Recon II"]];
-  $("fam").replaceChildren(...fams.map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(S.fam===k),onclick:()=>{S.fam=k;render();}},l)));
+  /* Stands sit beside the camera families: one tap lists every stand in the field, by its mHelp category. The chip
+     shows only when mHelp has a stand in the field. Picking a family again goes back to the units in the field. */
+  const nStands = fieldStands().length, onStands = S.filter==="stands";
+  $("fam").replaceChildren(...fams.map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(S.fam===k && !onStands),onclick:()=>{S.fam=k;if(S.filter==="stands")S.filter="field";render();}},l)),
+    ...(nStands ? [h("button",{class:"chip",type:"button","data-stands":"","aria-pressed":String(onStands),onclick:()=>{ if(S.q){ S.q=""; $("q").value=""; } S.filter = onStands ? "field" : "stands"; render(); }}, h("i",{class:"dot s-stand","aria-hidden":"true"}), "Stands "+nStands)] : []));
 
   const q=S.q.trim().toLowerCase();
-  const rows = (S.filter==="field" ? wholeField : vs).filter(v=>{
-    if(S.filter==="field"){ /* Already selected from mHelp placement above. */ }
+  if(S.filter==="stands" && !S.mh) S.filter="field";
+  const rows = (S.filter==="field" || S.filter==="stands" ? wholeField : vs).filter(v=>{
+    if(S.filter==="stands"){ if(!v.stand) return false; }
+    else if(S.filter==="field"){ /* Already selected from mHelp placement above. */ }
     else if(S.filter==="shopAll"){ if(v.place!=="shop" || v.status==="notin" || v.status==="excl") return false; }
     else if(v.status!==S.filter || (S.filter==="unknown" && !health(v))) return false;
-    if(S.fam!=="all" && v.fam!==S.fam) return false;
+    if(S.fam!=="all" && v.fam!==S.fam && S.filter!=="stands") return false;
     if(q && !(v.name+" "+v.k+" "+v.site+" "+v.u.o+" "+v.type+" "+(v.u.pid||"")+" "+(v.ip||"")+" "+v.note).toLowerCase().includes(q)) return false;
     return true;
-  }).sort((a,b)=>ORDER[a.status]-ORDER[b.status] || a.name.localeCompare(b.name,undefined,{numeric:true}));
-  const what = {field:"units in the field",shopAll:"units in the shop",shopOnline:"units online in the shop",down:"field units down",issues:"field units with camera issues",up:"field units up",unknown:"field units unknown",notin:"camera records not in mHelp (not counted)",excl:"units marked DO NOT USE (not counted)"}[S.filter];
-  $("count").textContent = rows.length+" "+what+(S.fam!=="all"?" · "+S.fam:"")+(q?" · matching “"+S.q.trim()+"”":"");
+  }).sort((a,b)=>ORDER[a.status]-ORDER[b.status] || (S.filter==="stands" ? a.type.localeCompare(b.type) : 0) || a.name.localeCompare(b.name,undefined,{numeric:true}));
+  const what = {stands:"stands in the field",field:"units in the field",shopAll:"units in the shop",shopOnline:"units online in the shop",down:"field units down",issues:"field units with camera issues",up:"field units up",unknown:"field units unknown",notin:"camera records not in mHelp (not counted)",excl:"units marked DO NOT USE (not counted)"}[S.filter];
+  $("count").textContent = rows.length+" "+what+(S.fam!=="all" && S.filter!=="stands"?" · "+S.fam:"")+(q?" · matching “"+S.q.trim()+"”":"");
   $("list").replaceChildren(...(rows.length ? rows.map(rowEl) : [h("div",{class:"empty",text: S.filter==="down"||S.filter==="issues" ? "None right now." : "Nothing matches."})]));
   if(S.openId) drawPanel();
   if(S.view==="activity") drawActivity();
@@ -423,7 +447,7 @@ function drawPunch(vs){
       h("span",{class:"lb",text:"In the field"}),h("b",{text:mf}),h("b",{text:sf}),
       h("span",{class:"lb",text:"In the shop"}),h("b",{text:cam-mf}),h("b",{text:real.length-sf}),
       h("span",{class:"lb",text:"Camera units"}),h("b",{text:cam}),h("b",{text:real.length})),
-    h("p",{class:"note",text:"mHelp is the official count: "+mh.meta.total+" pieces of equipment, "+mh.meta.field+" in the field and "+mh.meta.shop+" in the shop. "+mh.meta.stands+" of those are stands, poles and skids ("+mh.meta.standsField+" in the field). They count, but they have no cameras, so they are not listed on this board."}),
+    h("p",{class:"note",text:"mHelp is the official count: "+mh.meta.total+" pieces of equipment, "+mh.meta.field+" in the field and "+mh.meta.shop+" in the shop. "+mh.meta.stands+" of those are stands, poles and skids ("+mh.meta.standsField+" in the field). They count, but they have no cameras, so they are never Down or Unknown. The ones in the field are on the map, and the Stands button above the list shows them all."}),
     h("p",{class:"note",text:"mHelp read "+when(mh.meta.at)+". Camera systems read "+when(S.meta.v)+"."}));
   cnt.vcc = S.vcc ? S.vcc.items.length : 0;
   cnt.routers = routerProblems(vs).length;
@@ -661,10 +685,10 @@ async function markPunch(it, on){
 /* The list is judged on the feed clock (meta.gen). Last-seen ages use that same clock, so a row does not grow older than the reading the filter used. */
 function feedNowMs(){ return S.meta && S.meta.gen ? S.meta.gen * 1000 : Date.now(); }
 function rowEl(v){
-  const sub=[h("span",{class:"pill",text:LABEL[v.status]})];
+  const sub=[h("span",{class:"pill",text:stateWord(v)})];
   sub.push(v.place==="field" ? (v.site||"No site on record") : (v.site||(v.retired?"Retired":"Shop")));
   if(v.edited) sub.push(h("span",{class:"tag",text:"By hand"}));
-  if(v.mhOnly) sub.push(h("span",{class:"tag",text: v.nm ? (v.support || v.type==="Wall-E" ? "Equipment" : "Witness") : "No camera feed"}));
+  if(v.mhOnly && !v.stand) sub.push(h("span",{class:"tag",text: v.nm ? (v.support || v.type==="Wall-E" ? "Equipment" : "Witness") : "No camera feed"}));
   if(v.status==="down"){ const r=routerRead(v.u); if(r.off) sub.push(h("span",{class:"tag",text:"Router down too"})); else if(r.on) sub.push(h("span",{class:"tag",text:"Router up"})); }
   if(v.srcDiff) sub.push(h("span",{class:"tag",text:SRC(v)+": "+v.feedPlace}));
   if(v.u.fl.includes("x")) sub.push(h("span",{class:"tag",text:"Do not use"}));
@@ -1215,7 +1239,7 @@ function drawMhPanel(v){
   const P=$("panel"), r=v.rec, dl=h("dl",{class:"kv"});
   for(const [a,b] of [["Where",(v.place==="field"?"Field":"Shop")+" · per mHelp"],["Site",v.site||"—"],["Type",v.type+" · "+v.fam],["mHelp","A# "+r.id+" · listed as "+r.label+(r.flag==="D"?" · marked DO NOT USE":"")],["Camera feed",v.nm ? "None. Not monitored" : "None under this name"]]) dl.append(h("dt",{text:a}),h("dd",{text:b}));
   P.className="panel s-"+v.status;
-  P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:LABEL[v.status]}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),
+  P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),
     h("div",{class:"pbody"}, h("div",{class:"box"},h("h3",{text:"What it says"}),dl,h("p",{class:"note",text:v.why})),
       h("div",{class:"box"},h("h3",{text:"What to do"}),h("ol",{class:"steps"},steps(v).map(t=>h("li",{text:t})))),
       resBox(resFor(v.name, v.k)), locBox(v), openBox(v), logBox(v),
@@ -1346,7 +1370,7 @@ function drawPanel(){
     hx.length ? fold(histBox(v), "Set by hand", hx.length+" change"+(hx.length===1?"":"s")+(hx[0] && hx[0].by ? " · latest by "+hx[0].by : ""), false) : null ];
 
   P.className="panel s-"+v.status;
-  P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:LABEL[v.status]}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),h("div",{class:"pbody"},body));
+  P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),h("div",{class:"pbody"},body));
 }
 const FIELD = { place:"placement", site:"site", name:"name", ip:"IP", address:"address" };
 /* A hand fix as it reads on a card: an IP by its last part only, and Shop or Field in plain words. */
@@ -1414,7 +1438,7 @@ function sv(tag, attrs, ...kids){ const e=document.createElementNS(NS,tag);
   if(attrs) for(const [k,val] of Object.entries(attrs)){ if(val==null||val===false) continue; if(k==="text") e.textContent=val; else if(k.startsWith("on")) e.addEventListener(k.slice(2),val); else e.setAttribute(k,val); }
   for(const kid of kids.flat()){ if(kid) e.append(kid); } return e; }
 const M = { data:null, failed:false, built:false, z:1, tx:0, ty:0, w:0, h:0, f:"all", pts:[], none:[], sel:null, drop:null, focus:null, fitted:false, manualFrame:false, raf:0, dragged:false };
-const SEV = { down:0, issues:1, unknown:2, up:3, nm:4 }, PCOL = { down:"var(--down)", issues:"var(--warn)", unknown:"var(--unk)", up:"var(--up)", nm:"var(--nm)" };
+const SEV = { down:0, issues:1, unknown:2, up:3, nm:4, stand:5 }, PCOL = { down:"var(--down)", issues:"var(--warn)", unknown:"var(--unk)", up:"var(--up)", nm:"var(--nm)", stand:"var(--stand)" };
 const ZMAX = 900, clampZ = z => Math.max(zMin(), Math.min(ZMAX, z));
 function sizeMap(){
   const r=$("mapWrap").getBoundingClientRect();
@@ -1468,12 +1492,18 @@ function paintNow(){
   }
   $("mapLabels").replaceChildren(...L);
   const G=[]; M.cl=cl;
-  for(let i=cl.length-1;i>=0;i--){ const c=cl[i], n=c.m.length, st=c.m[0].v.status, focus = M.focus && c.m.some(q=>q.v.id===M.focus);
+  for(let i=cl.length-1;i>=0;i--){ const all=cl[i].m, cams=all.filter(q=>!q.v.stand), ns=all.length-cams.length, focus = M.focus && all.some(q=>q.v.id===M.focus);
+    /* A stand shares its site with the camera unit on it. The pin is drawn from the camera units alone, so one glance
+       still reads camera health; the stands there show as a small square on the pin's shoulder. A spot with only
+       stands is a square pin in the stand colour, so it is told apart by shape as well as colour. */
+    const c={sx:cl[i].sx,sy:cl[i].sy,m:cams.length ? cams : all}, n=c.m.length, st=c.m[0].v.status, only = !cams.length;
     const by={}; for(const q of c.m) by[q.v.status]=(by[q.v.status]||0)+1;
     const kinds=["down","issues","unknown","up","nm"].filter(k=>by[k]), mixed=kinds.length>1;
-    const label = n===1 ? c.m[0].v.name+", "+LABEL[st] : n+" units here: "+kinds.map(k=>by[k]+" "+LABEL[k]).join(", ");
+    const more = ns && !only ? ", "+ns+" stand"+(ns===1?"":"s") : "";
+    const label = (n===1 ? c.m[0].v.name+", "+stateWord(c.m[0].v) : only ? n+" stands here" : n+" units here: "+kinds.map(k=>by[k]+" "+LABEL[k]).join(", "))+more;
     const R=(n===1?(st==="down"?10:8.5):n>99?17:n>9?15:13.5)*PK, kids=[focus ? sv("circle",{class:"ring",r:(R+5*PK).toFixed(1)}) : null];
-    if(!mixed) kids.push(sv("circle",{r:R.toFixed(1),fill:PCOL[st]||"var(--unk)"}), n>1 ? sv("text",{y:4*PK,text:String(n)}) : null);
+    if(only) kids.push(sv("rect",{class:"standpin",x:(-R).toFixed(1),y:(-R).toFixed(1),width:(2*R).toFixed(1),height:(2*R).toFixed(1),rx:(3*PK).toFixed(1),fill:PCOL.stand}), n>1 ? sv("text",{y:4*PK,text:String(n)}) : null);
+    else if(!mixed) kids.push(sv("circle",{r:R.toFixed(1),fill:PCOL[st]||"var(--unk)"}), n>1 ? sv("text",{y:4*PK,text:String(n)}) : null);
     else {
       /* Units in more than one state at one spot. The ring shows the mix, the middle says how many there are in
          all, and the red number on its shoulder is how many are down. One down unit never paints the rest red. */
@@ -1484,8 +1514,9 @@ function paintNow(){
       kids.push(sv("text",{class:"mix",y:4*PK,text:String(n)}));
       if(by.down){ const b=R*.82; kids.push(sv("circle",{class:"bad",cx:b.toFixed(1),cy:(-b).toFixed(1),r:(7.4*PK).toFixed(1)}), sv("text",{class:"badn",x:b.toFixed(1),y:(-b+3.6*PK).toFixed(1),text:String(by.down)})); }
     }
+    if(more){ const b=R*.82, q=4.6*PK; kids.push(sv("rect",{class:"standbadge",x:(b-q).toFixed(1),y:(b-q).toFixed(1),width:(2*q).toFixed(1),height:(2*q).toFixed(1),rx:(1.5*PK).toFixed(1)})); }
     if(M.pk && n===1 && st==="down"){ const left=c.sx>M.w*.68; kids.push(sv("text",{class:"tvlab"+(left?" l":""),x:(left?-14:14)*PK,y:5*PK,text:c.m[0].v.name})); }
-    G.push(sv("g",{class:"pin",role:"button",tabindex:"0","aria-label":label,transform:"translate("+c.sx.toFixed(1)+","+c.sy.toFixed(1)+")",onclick:ev=>{ if(M.drop) return; ev.stopPropagation(); if(!M.dragged) pick(c); },onkeydown:ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(c); } }}, kids)); }
+    G.push(sv("g",{class:"pin",role:"button",tabindex:"0","aria-label":label,transform:"translate("+c.sx.toFixed(1)+","+c.sy.toFixed(1)+")",onclick:ev=>{ if(M.drop) return; ev.stopPropagation(); if(!M.dragged) pick(cl[i]); },onkeydown:ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(cl[i]); } }}, kids)); }
   if(M.drop && M.drop.ll){ const [x,y]=toXY(M.drop.ll.lat,M.drop.ll.lng), sx=x*M.z+M.tx, sy=y*M.z+M.ty;
     G.push(sv("g",{transform:"translate("+sx.toFixed(1)+","+sy.toFixed(1)+")"},sv("path",{d:"M0,0 L-9,-18 A10,10 0 1 1 9,-18 Z",fill:"var(--brand)",stroke:"#fff","stroke-width":2}),sv("circle",{cy:-21,r:3.5,fill:"#fff"}))); }
   $("mapPins").replaceChildren(...G);
@@ -1494,7 +1525,8 @@ function pick(c){
   if(M.drop) return;
   if(c.m.length===1){ M.focus=c.m[0].v.id; openUnit(c.m[0].v.id); paint(); return; }
   let spread=0; for(const q of c.m) spread=Math.max(spread,Math.hypot(q.x-c.m[0].x,q.y-c.m[0].y));
-  M.sel={ ids:c.m.map(q=>q.v.id), zoom: spread>0.03 && M.z<ZMAX*0.8, title:c.m.length+" units here" }; drawSel();
+  const ns=c.m.filter(q=>q.v.stand).length, nu=c.m.length-ns;
+  M.sel={ ids:c.m.map(q=>q.v.id), zoom: spread>0.03 && M.z<ZMAX*0.8, title: !ns ? c.m.length+" units here" : !nu ? ns+" stands here" : nu+" unit"+(nu===1?"":"s")+" and "+ns+" stand"+(ns===1?"":"s")+" here" }; drawSel();
 }
 function drawSel(){
   const el=$("mapSel"); if(!M.sel || M.drop){ el.hidden=true; return; }
@@ -1513,11 +1545,17 @@ const GO = [["All units",null],["Houston",29.80,-95.42,7.5],["Austin",30.22,-97.
 function drawMap(vs){
   if(!(S.view==="map" || W.side || TV.on) || !S.meta) return;
   vs = vs || allViews();
+  /* Field stands come from mHelp's own stand categories. They are pins too, but never part of a camera count:
+     "All" stays the camera units, as the tiles count them, and Stands is a count of its own. The TV wall keeps
+     to camera health. */
+  const stands = TV.on ? [] : fieldStands().map(r=>{ const v=standView(r); if(S.vmap) S.vmap[v.id]=v; return v; });
   const field = vs.filter(v=>v.place==="field" && v.status!=="notin" && v.status!=="excl"), pts=[], none=[];
-  for(const v of field){ const p=pinOf(v); if(p){ const [x,y]=toXY(p.lat,p.lng); pts.push({v,p,x,y}); } else none.push(v); }
+  for(const v of [...field, ...stands]){ const p=pinOf(v); if(p){ const [x,y]=toXY(p.lat,p.lng); pts.push({v,p,x,y}); } else none.push(v); }
   M.pts=pts; M.none=none;
-  const cnt={all:pts.length}; for(const q of pts) cnt[q.v.status]=(cnt[q.v.status]||0)+1;
-  $("mapChips").replaceChildren(...[["all","All"],["down","Down"],["issues","Camera issues"],["unknown","Unknown"],["up","Up"]].map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(M.f===k),onclick:()=>{ M.f=k; M.sel=null; drawMap(); }}, k==="all" ? null : h("i",{class:"dot s-"+k,"aria-hidden":"true"}), l+" "+(cnt[k]||0))));
+  const standPts = pts.filter(q=>q.v.stand).length, unitPts = pts.length-standPts;
+  if(M.f==="stand" && !stands.length) M.f="all";
+  const cnt={all:unitPts}; for(const q of pts) cnt[q.v.status]=(cnt[q.v.status]||0)+1;
+  $("mapChips").replaceChildren(...[["all","All"],...(stands.length ? [["stand","Stands"]] : []),["down","Down"],["issues","Camera issues"],["unknown","Unknown"],["up","Up"]].map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(M.f===k),onclick:()=>{ M.f=k; M.sel=null; drawMap(); }}, k==="all" ? null : h("i",{class:"dot s-"+k,"aria-hidden":"true"}), l+" "+(cnt[k]||0))));
   $("mapGo").replaceChildren(...GO.map(([l,la,lo,z])=>h("button",{class:"chip",type:"button",onclick:()=>{ M.sel=null; drawSel(); M.manualFrame=la!=null; if(la==null) fitPts(M.pts.filter(q=>M.f==="all"||q.v.status===M.f),36,60); else { const [x,y]=toXY(la,lo); centerOn(x,y,z*(M.w/390)); } }},l)));
   fitMap(); sizeMap(); buildBase();
   if(!M.fitted && pts.length && M.w){ fitPts(pts,36,60); M.fitted=true; }
@@ -1525,7 +1563,7 @@ function drawMap(vs){
   // The board's tiles count every field unit; the map can only draw the ones
   // with a pin. Saying "193 of 198" here ties the two screens together, so the
   // gap reads as units without a pin rather than as the two screens disagreeing.
-  $("mapNote").textContent = pts.length+" of "+field.length+" field units on the map"+(hand ? ", "+hand+" from an address typed by hand" : "")+". A full colour means every unit at that spot is in that state. A ring is a mix, and its red number is how many are down. Tap a pin to open it. Pins mark the site address from mHelp unless someone typed an address in COS. Shop units are not on the map."+(M.failed ? " The background map didn't load, but the pins still work." : "");
+  $("mapNote").textContent = unitPts+" of "+field.length+" field units on the map"+(hand ? ", "+hand+" from an address typed by hand" : "")+(stands.length ? ", and "+standPts+" of "+stands.length+" field stands. A stand is a square: a square pin where it is the only thing at a site, a small square on a camera pin where it shares the site. Stands have no cameras, so they never change a pin's colour" : "")+". A full colour means every unit at that spot is in that state. A ring is a mix, and its red number is how many are down. Tap a pin to open it. Pins mark the site address from mHelp unless someone typed an address in COS. Shop units are not on the map."+(M.failed ? " The background map didn't load, but the pins still work." : "");
   $("mapList").replaceChildren(...(none.length ? [h("div",{class:"count",text:none.length+" field unit"+(none.length===1?"":"s")+" with no pin yet."}), ...none.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(rowEl)] : []));
   drawMsg(); drawSel(); paint();
 }
@@ -2101,7 +2139,7 @@ function placeMap(){
   if(W.side!==withList){ W.side=withList; M.fitted=false; M.manualFrame=false; M.sel=null; M.w=0; if(!withList) M.f="all"; }
   sideFilter();
 }
-function sideFilter(){ if(!W.side) return; const f=["down","issues","unknown","up"].includes(S.filter) ? S.filter : "all"; if(M.f!==f){ M.f=f; M.sel=null; } }
+function sideFilter(){ if(!W.side) return; const f=["down","issues","unknown","up"].includes(S.filter) ? S.filter : "all"; const g = S.filter==="stands" ? "stand" : f; if(M.f!==g){ M.f=g; M.sel=null; } }
 /* On a desk the tabs sit in the header beside the actions; on a phone they are first in the main content. */
 function placeTabs(){
   const tabs=root.querySelector(".tabs"), bar=root.querySelector(".top .wrap"), main=root.querySelector("main");

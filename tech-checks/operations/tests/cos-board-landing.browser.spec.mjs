@@ -1242,6 +1242,65 @@ test('the official In Field total includes support and opens the existing Map ta
   expect(state.errors).toEqual([]);
 });
 
+test('field stands are on the map and have a list of their own, and never touch a camera count or a camera pin colour', async ({page}) => {
+  const value = structuredClone(field), source = 'a'.repeat(64), payload = 'b'.repeat(64);
+  const rows = [
+    ['2000010', 'Spotter 004', 'Spotter', 'FIELD', 30, -96],
+    ['2000011', 'Solar Stand 077', 'Solar Stand 72', 'FIELD', 30, -96],   // shares the Spotter's site
+    ['2000013', 'ST 051', 'Stand', 'FIELD', 29.76, -95.37],              // a stand alone at its site
+    ['2000012', 'Solar Stand 078', 'Solar Stand 72', 'SHOP', null, null],
+  ];
+  const records = rows.map(([productId, unitNumber, category, placement]) => ({recordId:'mhelp_product:'+productId, productId, unitNumber, category, placement, uploadLifecycle:'UNFLAGGED', customer:'Fixture Homes'}));
+  value.uploadInventory = {contract:'COS_MHELP_UPLOAD_INVENTORY_V1', source:'mhelpdesk_api', countBasis:'mhelp_product_records_not_unique_physical_units', sourceSha256:source, payloadSha256:payload, receivedAt:fresh, lastApiReadAt:fresh, records,
+    summary:{totalRecords:4, fieldRecords:3, shopRecords:1, unflaggedFieldRecords:3, doNotUseRecords:0, missingRecords:0}};
+  value.mhelpAddressMap = {contract:'COS_MHELP_CENSUS_ADDRESS_MAP_V1', sourceSha256:source, payloadSha256:payload, totalProducts:4, fieldProducts:3, shopProducts:1, verifiedGps:false, liveGps:false, confidence:'mhelpdesk_customer_address_reference_only',
+    items: rows.filter(row => row[3]==='FIELD').map(([productId, unitNumber, category, , latitude, longitude]) => ({productId, sourceRowSha256:'c'.repeat(64), unitNumber, customer:'Fixture Homes', category, placement:'FIELD', lifecycle:'UNFLAGGED', placementHeld:false,
+      sourceAddress:{street:'123 Example Rd', city:'Houston', state:'TX', zip:'77064'}, status:'matched', reason:null, matchedAddress:'123 EXAMPLE RD, HOUSTON, TX, 77064',
+      latitude, longitude, geocodedAt:fresh, geocodeSource:'us_census_address_range', verified:false, liveGps:false, confidence:'mhelpdesk_address_census_range_unverified'}))};
+  const {app, state} = await mountFleet(page, false, {cameraStatus:report, field:value, skipInitialFieldCount:true});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => inBoard(host, root => root.querySelector('.field-total strong')?.textContent)).toBe('3');
+  const before = await tiles(host);
+  // The count row is unchanged: stands are not a camera count.
+  expect(await inBoard(host, root => root.querySelectorAll('#kpi button').length)).toBe(8);
+  // A Stands button sits after the camera families, with how many stands are in the field.
+  const fams = () => inBoard(host, root => [...root.querySelectorAll('#fam .chip')].map(chip => [chip.textContent, chip.getAttribute('aria-pressed'), chip.querySelector('.dot')?.className ?? '']));
+  expect(await fams()).toEqual([['All','true',''],['Alibi','false',''],['Avigilon','false',''],['Recon II','false',''],['Stands 2','false','dot s-stand']]);
+  await inBoard(host, root => root.querySelector('#fam .chip[data-stands]').click());
+  const rowsShown = () => inBoard(host, root => [...root.querySelectorAll('#list .row')].map(row => [row.querySelector('.name').textContent, row.querySelector('.pill').textContent, [...row.querySelectorAll('.tag')].map(tag => tag.textContent).join('|'), row.className]));
+  // Each stand keeps its own mHelp category: a Stand (ST) is not a Solar Stand.
+  await expect.poll(rowsShown).toEqual([['Solar Stand 077','Solar Stand','','row s-stand'],['ST 051','Stand','','row s-stand']]);
+  expect(await inBoard(host, root => root.getElementById('count').textContent)).toBe('2 stands in the field');
+  expect((await fams()).map(chip => chip[1])).toEqual(['false','false','false','false','true']);
+  expect(await tiles(host)).toEqual(before);
+  // Picking a camera family goes back to the units in the field.
+  await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'All').click());
+  await expect.poll(async () => (await fams()).map(chip => chip[1])).toEqual(['true','false','false','false','false']);
+  // On the map a stand is a square. Sharing a site, it is a small square on the camera pin, whose colour stays the camera's.
+  await inBoard(host, root => root.getElementById('tabMap').click());
+  const pins = () => inBoard(host, root => [...root.querySelectorAll('#mapPins .pin')].map(pin => ({label: pin.getAttribute('aria-label'),
+    circle: pin.querySelector('circle:not(.ring)')?.getAttribute('fill') ?? '', square: pin.querySelector('rect.standpin')?.getAttribute('fill') ?? '', badge: pin.querySelectorAll('rect.standbadge').length})).sort((a, b) => a.label.localeCompare(b.label)));
+  await expect.poll(pins).toEqual([
+    {label:'Spotter 004, Unknown, 1 stand', circle:'var(--unk)', square:'', badge:1},
+    {label:'ST 051, Stand', circle:'', square:'var(--stand)', badge:0},
+  ]);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#mapChips .chip')].map(chip => [chip.textContent, chip.querySelector('.dot')?.className ?? '']))).toEqual([
+    ['All 1', ''], ['Stands 2', 'dot s-stand'], ['Down 0', 'dot s-down'], ['Camera issues 0', 'dot s-issues'], ['Unknown 1', 'dot s-unknown'], ['Up 0', 'dot s-up'],
+  ]);
+  expect(await inBoard(host, root => root.getElementById('mapNote').textContent)).toContain('1 of 1 field units on the map, and 2 of 2 field stands.');
+  // Stands alone: both are squares.
+  await inBoard(host, root => [...root.querySelectorAll('#mapChips .chip')].find(chip => chip.textContent.startsWith('Stands')).click());
+  await expect.poll(pins).toEqual([
+    {label:'Solar Stand 077, Solar Stand', circle:'', square:'var(--stand)', badge:0},
+    {label:'ST 051, Stand', circle:'', square:'var(--stand)', badge:0},
+  ]);
+  // Tapping one opens it, and it says what it is.
+  await inBoard(host, root => [...root.querySelectorAll('#mapPins .pin')].find(pin => pin.getAttribute('aria-label').startsWith('ST 051')).dispatchEvent(new MouseEvent('click', {bubbles:true})));
+  await expect.poll(() => inBoard(host, root => root.getElementById('panel').textContent)).toContain('A stand. It has no cameras of its own, so there is nothing to check.');
+  expect(await tiles(host)).toEqual(before);
+  expect(state.errors).toEqual([]);
+});
+
 test('a short resized desktop window keeps Fleet counts, filters, map and unit list readable', async ({page},info) => {
   await page.setViewportSize({width:1120,height:620});
   const {host,state} = await phoneBoard(page, placed);
