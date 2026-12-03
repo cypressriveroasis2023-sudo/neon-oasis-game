@@ -78,4 +78,24 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 .empty{background:var(--cos-card);border-color:var(--cos-lux-faint)}
 .mapwrap{border-color:var(--cos-lux-faint);border-radius:var(--cos-radius)}
 .toast{background:#141821;border-color:var(--cos-lux-faint);border-left-color:var(--cos-lux)}
+/* ---- Style kit, 3 Dec 2026 (James: "go" on the before/after). Counts in two labelled rows: camera status
+   on top, equipment under it. In Field counts all field equipment (stands too), so it joins the equipment
+   row instead of sitting beside the camera counts. Same buttons, same numbers, same filters. ---- */
+#cosb:not(.tv) #kpi .fleet-health-label{grid-column:1/-1;order:-1;margin:0;font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--cos-lux)}
+#cosb:not(.tv) #kpi #tiles>*{order:0}
+#cosb:not(.tv) #kpi #shoprow::before{content:"Equipment";grid-column:1/-1;order:1;margin:6px 0 0;font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--cos-lux)}
+#cosb:not(.tv) #kpi :is(#fieldHeadline,#shoprow)>*{order:2}
+#cosb.mid:not(.tv) #kpi,#cosb.wide:not(.tv) #kpi{grid-template-columns:repeat(4,minmax(0,1fr))}
+/* The second label adds a line, so the desk count boxes give back a few pixels to keep the list as tall as before. */
+#cosb.wide:not(.tv) #kpi{--count-height:78px;row-gap:6px}
+#cosb:not(.tv) #kpi #shoprow::before{margin-top:2px;line-height:1.2}
+#cosb.mid:not(.tv) #kpi .fleet-health-label,#cosb.wide:not(.tv) #kpi .fleet-health-label{grid-column:1/-1}
+#cosb:not(.tv) #kpi .field-total{background:var(--cos-card);border:1px solid var(--cos-lux-faint);box-shadow:var(--cos-card-edge)}
+#cosb:not(.tv) #kpi .field-total strong{color:var(--cos-ink)}
+#cosb:not(.tv) #kpi .field-total small{color:var(--cos-mute)}
+/* The unit card's main action is the COS gold button, and "What's going on" is a COS card. */
+#cosb:not(.tv) #panel .tool.t-ck:not(:disabled){background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border:0;box-shadow:0 6px 18px -8px rgba(216,191,138,.55),inset 0 1px 0 rgba(255,255,255,.45)}
+#cosb:not(.tv) #panel .tool.t-ck:not(:disabled) *{color:var(--cos-gold-button-ink)}
+#cosb:not(.tv) #panel .box.diag{background:var(--cos-card);border-color:var(--cos-lux-faint)}
+#cosb:not(.tv) #panel .box.diag h3{color:var(--cos-lux)}
 `;

@@ -76,3 +76,12 @@ html:not([data-theme='light']) #root#root#root .operations-shell.operations-shel
  #root#root#root .cos-daily-board .cos-fleet-counts-only .cos-fleet-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 }
 #root#root#root .cos-daily-board .cos-fleet-counts-only .cos-fleet-stats .cos-fleet-stat-explanation{grid-column:1/-1!important}
+
+/* Team (style kit, 3 Dec 2026): one card per person, the name large, readiness and profile as pills. Looks only. */
+html:not([data-theme='light']) #root#root .operations-shell .operations-team .records{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
+html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:6px 12px;margin:0;padding:18px}
+html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record strong{display:block;font-size:19px;font-weight:650;color:var(--cos-ink)}
+html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record small{display:block;font-size:14px;color:var(--cos-mute)}
+html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record .audit-mini{display:inline-flex;margin-top:10px;padding:5px 12px;border:1px solid var(--cos-lux-soft);border-radius:999px;background:var(--cos-lux-faint)}
+html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record .audit-mini span{font-size:13px;font-weight:600;color:var(--cos-lux-strong)}
+html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record>em{font-style:normal;font-size:12px;font-weight:650;letter-spacing:.04em;padding:5px 11px;border-radius:999px;border:1px solid var(--cos-lux-soft);color:var(--cos-ink)}
