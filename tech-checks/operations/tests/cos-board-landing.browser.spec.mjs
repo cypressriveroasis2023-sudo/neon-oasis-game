@@ -1278,13 +1278,13 @@ test('field stands are on the map and have a list of their own, and never touch 
   // Picking a camera family goes back to the units in the field.
   await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'All').click());
   await expect.poll(async () => (await fams()).map(chip => chip[1])).toEqual(['true','false','false','false','false']);
-  // On the map a stand is a square. Sharing a site, it is a small square on the camera pin, whose colour stays the camera's.
+  // On the map a stand is a round purple pin like the others. Sharing a site, it is a small purple dot on the camera pin, whose colour stays the camera's.
   await inBoard(host, root => root.getElementById('tabMap').click());
   const pins = () => inBoard(host, root => [...root.querySelectorAll('#mapPins .pin')].map(pin => ({label: pin.getAttribute('aria-label'),
-    circle: pin.querySelector('circle:not(.ring)')?.getAttribute('fill') ?? '', square: pin.querySelector('rect.standpin')?.getAttribute('fill') ?? '', badge: pin.querySelectorAll('rect.standbadge').length})).sort((a, b) => a.label.localeCompare(b.label)));
+    circle: pin.querySelector('circle:not(.ring):not(.standpin):not(.standbadge)')?.getAttribute('fill') ?? '', stand: pin.querySelector('circle.standpin')?.getAttribute('fill') ?? '', badge: pin.querySelectorAll('circle.standbadge').length, squares: pin.querySelectorAll('rect').length})).sort((a, b) => a.label.localeCompare(b.label)));
   await expect.poll(pins).toEqual([
-    {label:'Spotter 004, Unknown, 1 stand', circle:'var(--unk)', square:'', badge:1},
-    {label:'ST 051, Stand', circle:'', square:'var(--stand)', badge:0},
+    {label:'Spotter 004, Unknown, 1 stand', circle:'var(--unk)', stand:'', badge:1, squares:0},
+    {label:'ST 051, Stand', circle:'', stand:'var(--stand)', badge:0, squares:0},
   ]);
   expect(await inBoard(host, root => [...root.querySelectorAll('#mapChips .chip')].map(chip => [chip.textContent, chip.querySelector('.dot')?.className ?? '']))).toEqual([
     ['All 1', ''], ['Stands 2', 'dot s-stand'], ['Down 0', 'dot s-down'], ['Camera issues 0', 'dot s-issues'], ['Unknown 1', 'dot s-unknown'], ['Up 0', 'dot s-up'],
@@ -1293,14 +1293,14 @@ test('field stands are on the map and have a list of their own, and never touch 
   expect(await inBoard(host, root => root.querySelector('#mapNote summary').textContent)).toBe('1 of 1 camera units in the field on the map · 2 of 2 stands');
   const key = () => inBoard(host, root => { const details = root.querySelector('#mapNote details'); return {open: details.open, shown: root.querySelector('#mapNote .mapkeytext').checkVisibility()}; });
   expect(await key()).toEqual({open: false, shown: false});
-  expect(await inBoard(host, root => root.getElementById('mapNote').textContent)).toContain('A stand is a square');
+  expect(await inBoard(host, root => root.getElementById('mapNote').textContent)).toContain('A stand is purple');
   await inBoard(host, root => root.querySelector('#mapNote summary').click());
   await expect.poll(key).toEqual({open: true, shown: true});
-  // Stands alone: both are squares.
+  // Stands alone: both are round purple pins.
   await inBoard(host, root => [...root.querySelectorAll('#mapChips .chip')].find(chip => chip.textContent.startsWith('Stands')).click());
   await expect.poll(pins).toEqual([
-    {label:'Solar Stand 077, Solar Stand', circle:'', square:'var(--stand)', badge:0},
-    {label:'ST 051, Stand', circle:'', square:'var(--stand)', badge:0},
+    {label:'Solar Stand 077, Solar Stand', circle:'', stand:'var(--stand)', badge:0, squares:0},
+    {label:'ST 051, Stand', circle:'', stand:'var(--stand)', badge:0, squares:0},
   ]);
   // The key was opened before the Stands chip redrew the map, and it is still open.
   expect(await key()).toEqual({open: true, shown: true});
