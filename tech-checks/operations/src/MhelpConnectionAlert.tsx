@@ -1,3 +1,4 @@
+import {cosTime} from './cosTime';
 type Props={value:unknown;canReconnect:boolean;onReconnect:()=>void};
 const row=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 
@@ -18,6 +19,6 @@ export default function MhelpConnectionAlert({value,canReconnect,onReconnect}:Pr
  const retry=typeof inventory?.nextEligibleAt==='string'&&Number.isFinite(Date.parse(inventory.nextEligibleAt))&&Date.parse(inventory.nextEligibleAt)>Date.now()?inventory.nextEligibleAt:null;
  if(!failed&&!retry)return null;
  return <section className='cos-fleet-message' role='status' aria-label='mHelpDesk update delayed'><strong>mHelpDesk update delayed</strong>
-  <p>{retry?<>Waiting for mHelpDesk. Automatic retry is eligible at <time dateTime={retry}>{new Date(retry).toLocaleString()}</time>.</>:sync.errorCode==='source_rate_limited'?'mHelpDesk is limiting requests. COS will retry automatically.':'Automatic inventory updates could not finish. Showing saved inventory; camera health is separate.'}</p>
+  <p>{retry?<>Waiting for mHelpDesk. Automatic retry is eligible at <time dateTime={retry}>{cosTime(retry)}</time>.</>:sync.errorCode==='source_rate_limited'?'mHelpDesk is limiting requests. COS will retry automatically.':'Automatic inventory updates could not finish. Showing saved inventory; camera health is separate.'}</p>
  </section>;
 }

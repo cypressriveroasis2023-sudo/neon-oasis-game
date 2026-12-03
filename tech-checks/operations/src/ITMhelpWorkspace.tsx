@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {cosTime} from './cosTime';
 import { openLegacy } from './api';
 import { readITMhelpInfo, type ITMhelpInfo } from './itMhelpBridge';
 import './itMhelpWorkspace.css';
@@ -65,7 +66,7 @@ export default function ITMhelpWorkspace() {
       {hasFilter && <button type='button' className='secondary' onClick={resetFilters}>Clear filters</button>}
     </div>
     {loading ? <p className='it-mhelp-state' role='status'>Loading your current Ticket Lead references…</p> : error ? <p className='it-mhelp-state it-mhelp-error' role='alert'>{error}</p> : snapshot && <>
-      <p className='it-mhelp-caption' role='status'>{visible.length} of {items.length} references · Read {new Date(snapshot.generatedAt).toLocaleString()}</p>
+      <p className='it-mhelp-caption' role='status'>{visible.length} of {items.length} references · Read {cosTime(snapshot.generatedAt)}</p>
       {items.length === 0 ? <p className='it-mhelp-state'>No MHelp references were returned for your current Ticket Lead tickets.</p> : visible.length === 0 ? <p className='it-mhelp-state'>No references match these filters.</p> : <div className='it-mhelp-list'>
         {visible.map(item => <article className='it-mhelp-ticket' key={item.ticketNumber} aria-label={'MHelpDesk reference ' + item.ticketNumber}>
           <header><h3>MHelpDesk #{item.ticketNumber}</h3><span className={'it-mhelp-status ' + (item.finished ? 'is-finished' : '')}>{item.finished ? 'Tech Check finished' : 'Open Tech Check work'}</span></header>
