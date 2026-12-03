@@ -1186,12 +1186,14 @@ test('shows only a unique saved InHand router beside the camera check without me
   await page.reload();
   await expect(host).toBeVisible();
   const pick = selector => inBoard(host, (root,s) => root.querySelector(s).click(), selector);
-  const quick = () => inBoard(host, root => root.querySelector('#panel .router-quick')?.textContent || '');
+  // James, 3 Dec: the router shows once, as the Router fold's one line; the Router shortcut opens it.
+  const quick = () => inBoard(host, root => root.querySelector('#panel #rtrBox summary .fl')?.textContent || '');
   await expect.poll(() => tiles(host)).toMatchObject({Down:'1'});
   await openUnit(host, 'Spotter 002');
   await expect.poll(quick).toContain('Connected');
+  expect(await inBoard(host, root => root.querySelectorAll('#panel .router-quick').length)).toBe(0);
   expect(await panel(host)).toContain('Down');
-  await pick('#panel .router-quick-open');
+  await pick('#panel .card-shortcuts [aria-controls="rtrBox"]');
   expect(await inBoard(host, root => root.getElementById('rtrBox').open)).toBe(true);
   await pick('#panel .close');
   await pick('.tile.t-issues');
@@ -1201,7 +1203,6 @@ test('shows only a unique saved InHand router beside the camera check without me
   await pick('.tile.t-unknown');
   await openUnit(host, 'Spotter 004');
   await expect.poll(quick).toContain('Not confirmed');
-  expect(await quick()).not.toContain('Router details');
   expect(state.errors).toEqual([]);
 });
 
