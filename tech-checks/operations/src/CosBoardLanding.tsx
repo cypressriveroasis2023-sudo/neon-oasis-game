@@ -425,7 +425,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     board.current = mounted;
     mounted.setSchedule(scheduleNow.current);
     // Camera Health and Fleet are the same board: the side menu's choice picks its tab while it is open.
-    const followHash = () => { const hash = window.location.hash; if (/^#camera-health\b/.test(hash)) mounted.showView('cams'); else if (/^#fleet-dashboard\b/.test(hash)) mounted.showView('board'); };
+    const followHash = () => { const hash = window.location.hash; if (/^#camera-health\b/.test(hash)) mounted.showView('cams'); else if (/^#fleet-dashboard\b/.test(hash)) mounted.showView(takeBoardView() || 'leaveCams'); };
     window.addEventListener('hashchange', followHash);
     if (vccHeld.current) mounted.setVcc(vccHeld.current);
     if (morningHeld.current) mounted.setMorning(morningHeld.current);

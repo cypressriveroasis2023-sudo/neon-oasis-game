@@ -143,6 +143,11 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
   #cosb:not(.tv) .tabs .tab{min-height:40px;padding:4px 1px;font-size:12px;overflow-wrap:normal;word-break:normal;hyphens:none}
   #cosb:not(.wide):not(.mid):not(.tv) #kpi .tile{min-height:0;height:72px}
 }
+/* Changes tab: a change you can tap opens its unit. */
+#cosb #viewActivity .controls{margin:6px 0 4px}
+#cosb #viewActivity .chips{margin-top:8px}
+#cosb #activity li.hist-open{cursor:pointer;border-radius:10px}
+#cosb #activity li.hist-open:hover,#cosb #activity li.hist-open:focus-visible{background:var(--cos-card);outline:1px solid var(--cos-lux-faint)}
 /* Phone city buttons (fix list): the row scrolls sideways, so its right edge fades to show there is more. */
 @media (max-width:619px){
   #cosb:not(.tv) #mapGo{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent);padding-right:64px}
