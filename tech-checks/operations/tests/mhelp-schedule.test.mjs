@@ -23,6 +23,7 @@ test('city, tech and what they are doing, with no phone, email or contact', () =
   assert.equal(scrub('call Maria 713-306-8211 or maria@x.com'), '');
   assert.equal(whatOf('', plain('ADDRESS:1317 Hawthorne St, Houston, TX 77006<br>CONTACT: Maria Ngo 713-306-8211<br><br>No cameras on Gate 2')), 'No cameras on Gate 2');
   assert.equal(whatOf('Pick up Nov 30th, STOP DECEMBERS', ''), 'Pick up Nov 30th, STOP DECEMBERS');
+  assert.equal(whatOf('Pick up Nov 30th', 'Pick up Nov 30th.'), 'Pick up Nov 30th');
   assert.equal(whatOf('', 'Sniper 2 347 is offline again. Emailed Bridget to have her check power. Will follow up with a call.'), 'Sniper 2 347 is offline again. Emailed Bridget to have her check power.');
   assert.equal(whatOf('', 'No connection on CAM 3. Please replace the batteries. 10:56am 11/23/26 Teddy'), 'No connection on CAM 3. Please replace the batteries.');
   assert.equal(whatOf('', 'Ramiro is the new contact 832-555-1212. Check gate camera.'), 'Check gate camera.');

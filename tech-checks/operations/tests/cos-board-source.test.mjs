@@ -110,11 +110,13 @@ test('the TV board is the board itself drawn large, switched on and off, with no
   // It lists what needs someone: down first, then camera issues. Never a unit in the shop, never an unknown one as down.
   assert.match(app, /const down=\[\.\.\.vs\.filter\(v=>v\.status==="down"\)\.sort\(byName\), \.\.\.vs\.filter\(v=>v\.status==="issues"\)\.sort\(byName\)\];/);
   // The screens take turns from the board's own units: nothing here reads a feed or counts on its own.
-  assert.match(app, /const TV_SCREENS = \[\["power","Helios power"\],\["recon","Recons"\],\["down","Down units"\],\["field","Field totals"\]\];/);
+  assert.match(app, /const TV_SCREENS = \[\["power","Helios power"\],\["recon","Recons"\],\["down","Down units"\],\["field","Field totals"\],\["sched","Today's schedule"\]\];/);
+  // The schedule screen only shows what COS saved from mHelpDesk; an old read says so, and another day's never shows.
+  assert.match(app, /if\(sc\.day!==CT_DAY\.format\(new Date\(\)\)\) return \{jobs:\[\], old:true, stale:true, readAt:sc\.readAt\};/);
   assert.match(app, /TV\.vs=vs; TV\.c=c;/);
   // A screen's map shows that screen's units only, and the board's own map gets every pin back on leaving.
   assert.match(app, /M\.pts\.filter\(q=>\(M\.f==="all"\|\|q\.v\.status===M\.f\)&&\(!M\.only\|\|M\.only\(q\.v\)\)\)/);
-  assert.match(app, /M\.only=null; M\.names=false; tvSetClose\(\);/);
+  assert.match(app, /M\.only=null; M\.names=false; tvSetClose\(\); \$\("tvMap"\)\.hidden=false; \$\("tvDay"\)\.hidden=true;/);
   // The one map moves onto the TV screen and back to where it was.
   assert.match(app, /\$\("tvMap"\)\.append\(\$\("mapWrap"\)\);/);
   assert.match(app, /\$\("mapBlock"\)\.insertBefore\(\$\("mapWrap"\), \$\("mapNote"\)\);/);

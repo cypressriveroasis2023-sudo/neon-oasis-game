@@ -112,8 +112,8 @@ export function whatOf(subjectRest:string,summary:string):string|null{
  const sentences=[subjectRest,...summary.split('\n')].flatMap(line=>line.replace(/^\*+|\*+$/g,'').replace(/\*{2,}/g,'. ').split(/(?<=[.!?])\s+/))
   .map(s=>s.replace(/\b\d{1,2}:\d{2}\s*(am|pm)\b.*$/i,'').trim())
   .filter(s=>s.length>=3&&!/^(address|addr)\b/i.test(s)&&!PRIVATE.test(s)&&s.search(PHONE)<0&&s.search(EMAIL)<0&&/[a-z]{3}/i.test(s));
- let out='';
- for(const s of sentences){const next=out?out+' '+s:s;if(out&&next.length>100)break;out=next;if(out.length>=60)break;}
+ let out='';const seen=new Set<string>();
+ for(const s of sentences){const key=s.toLowerCase().replace(/[^a-z0-9]/g,'');if(seen.has(key))continue;seen.add(key);const next=out?out+' '+s:s;if(out&&next.length>100)break;out=next;if(out.length>=60)break;}
  if(!out)return null;
  out=out.charAt(0).toUpperCase()+out.slice(1);
  return clip(out,110);

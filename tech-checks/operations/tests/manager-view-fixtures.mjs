@@ -135,6 +135,7 @@ export async function mount(page, fixture = {manager: manager()}, feed = report)
     if (url.origin === 'https://photos.fixture.test') return route.fulfill({contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#9cc4ff"/></svg>'});
     const headers = {'access-control-allow-origin': origin, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'authorization, content-type'};
     if (url.pathname.endsWith('/functions/v1/cos-unit-camera-status')) return route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers}) : route.fulfill({headers, json: feed});
+    if (url.pathname.endsWith('/functions/v1/cos-mhelp-schedule')) return route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers}) : fixture.schedule ? route.fulfill({headers, json: fixture.schedule}) : route.fulfill({status: 503, headers, json: {error: 'unavailable'}});
     if (url.href !== edge) return route.abort('blockedbyclient');
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     const request = route.request().postDataJSON();
