@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {cosTime} from './cosTime';
 import { onHandInventory } from './visionAreas';
 import {useFleetInventory} from './useFleetInventory';
 import './dailyWorkspace.css';
@@ -24,7 +25,7 @@ function RegistryReadiness({ api, navigate }: { api: Api; navigate(workspace: st
   return <section className='panel module' aria-label='Registry readiness records'>
     <div className='panelhead'><h2>Registry readiness records</h2><span>{units ? `${units.length} registry shop records · ${units.filter(unit => unit.status === 'available').length} available` : 'Checking placement'}</span></div>
     <div className='purchase-actions'><input aria-label='Search units on hand' value={query} onChange={event => setQuery(event.target.value)} placeholder='Search unit, model or status…'/><button className='secondary' disabled={loading} onClick={() => void load()}>Refresh inventory</button><button className='secondary' onClick={() => navigate('Equipment')}>Manage equipment registry</button></div>
-    {snapshot && <p>{snapshot.source} snapshot · imported {new Date(snapshot.importedAt).toLocaleString()}. Shop placement does not confirm deployment readiness.</p>}
+    {snapshot && <p>{snapshot.source} snapshot · imported {cosTime(snapshot.importedAt)}. Shop placement does not confirm deployment readiness.</p>}
     {units && unknown > 0 && <p role='status'>{unknown} registry units have no recorded placement. Confirm their shop or field location in the equipment registry.</p>}
     {error && <p role='alert'>{error}{units && ' Showing the last successful inventory.'}</p>}
     {!units && !error && <p role='status'>Loading inventory…</p>}
