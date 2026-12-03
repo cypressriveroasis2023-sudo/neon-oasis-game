@@ -22,7 +22,7 @@ async function setup(page){
       {family:'Sniper',unit_tag:'176',name:'Sniper 176',equipment_key:'sniper:176'},
       {family:'Spotter',unit_tag:'257HDC2',name:'Spotter 257HDC2',equipment_key:'spotter:257HDC2'},
       {family:'Ranger',unit_tag:'002',name:'Ranger 002',equipment_key:'ranger:002'},
-      {family:'Solar Spotter',unit_tag:'005',name:'Solar Spotter 005',equipment_key:'solar_spotter:005'}],returns:structuredClone(f.returns)}};
+      {family:'Solar Spotter',unit_tag:'005',name:'Solar Spotter 005',equipment_key:'solar_spotter:005'}].map(e=>({...e,name:f.names?.[e.equipment_key]||e.name})),returns:structuredClone(f.returns)}};
    }
    if(name==='submit_techcheck_ticketfree_return_batch_v1'){
     for(const i of args.p_items)if(!f.receipts[i.request_id]){
@@ -174,4 +174,22 @@ test('a return needs at least one photo from Service, and IT needs one at check-
  await addPhoto(page);await page.getByRole('button',{name:'Complete IT check-in'}).click();
  await expect(page.locator('.cos-ticketfree-status')).not.toContainText('Take at least one photo');
  expect(await page.evaluate(()=>returnFixture.calls.filter(c=>c.name.startsWith('receive_')).length)).toBe(1);
+});
+
+test('IT check-in card names a unit the way the picker did, and falls back to family and number',async({page})=>{
+ await setup(page);await open(page);
+ await page.evaluate(()=>{
+  returnFixture.names={'sniper:176':'Thermal Sniper 176','ranger:002':'RSU 002 (Ranger 002)'};
+  const row=(id,key,family,tag,extra={})=>({id,service_tech_name:'Synthetic Service',family,unit_tag:tag,returned_key:key,identity_state:key?'matched':'needs_review',used_key:null,source_mode:'field_return',notes:'',photos:['p.jpg'],state:'waiting_it',revision:1,submitted_at:new Date().toISOString(),...extra});
+  returnFixture.returns.push(row('11111111-1111-4111-8111-111111111111','sniper:176','Sniper','176',{used_key:'ranger:002',used_family:'Ranger',used_tag:'002',source_mode:'swap'}),
+   row('22222222-2222-4222-8222-222222222222','gone:9','Spotter','900'),row('33333333-3333-4333-8333-333333333333',null,'Sniper','001'));
+ });
+ await asIT(page);
+ await expect(page.getByRole('heading',{name:'Thermal Sniper 176',exact:true})).toBeVisible();
+ await expect(page.getByText('Installed: RSU 002 (Ranger 002)',{exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Sniper 176',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Spotter 900',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Sniper 001',exact:true})).toBeVisible();
+ await page.locator('[data-return-id="11111111-1111-4111-8111-111111111111"]').getByRole('button',{name:'Receive & inspect',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Check in Thermal Sniper 176',exact:true})).toBeVisible();
 });
