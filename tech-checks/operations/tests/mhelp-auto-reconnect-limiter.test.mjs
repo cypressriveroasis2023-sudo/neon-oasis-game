@@ -93,6 +93,7 @@ test('the replacement is a NOT APPLIED record, outside the pinned migrations fol
   assert.doesNotMatch(rollback, /create function public\.cos_mhelp_auto_reconnect_gate/);
   assert.match(rollback, new RegExp(replacementGate));
   assert.match(rollback, new RegExp(liveGate));
+  assert.match(rollback, /do \$check\$[\s\S]*nspname = 'public' and p\.proname = 'cos_mhelp_auto_reconnect_gate'/);
   assert.match(doc, /SQL first, then deploy; never the function alone/);
   assert.match(sql, /interval '10 minutes'/);
   assert.match(sql, /interval '1 hour'/);
@@ -136,6 +137,21 @@ test('apply loads onto the live step-1 functions and refuses a missing or unexpe
     assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_still_current'), null);
     assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_result'), liveResult);
   }finally{await db.close();}
+
+  const result = await emptyDatabase();
+  try{
+    await installLive(result);
+    await result.exec("create or replace function public.cos_mhelp_auto_reconnect_result(p_attempt bigint, p_outcome text) returns jsonb language sql as $$ select '{\"recorded\":false}'::jsonb $$");
+    const gateBefore = await fingerprint(result, 'cos_mhelp_auto_reconnect_gate');
+    const resultBefore = await fingerprint(result, 'cos_mhelp_auto_reconnect_result');
+    await assert.rejects(result.exec(sql), /cos_mhelp_auto_reconnect_result md5/);
+    await result.exec('rollback');
+    assert.equal(await fingerprint(result, 'cos_mhelp_auto_reconnect_gate'), gateBefore);
+    assert.equal(gateBefore, liveGate);
+    assert.equal(await fingerprint(result, 'cos_mhelp_auto_reconnect_result'), resultBefore);
+    assert.notEqual(resultBefore, liveResult);
+    assert.equal(await fingerprint(result, 'cos_mhelp_auto_reconnect_still_current'), null);
+  }finally{await result.close();}
 });
 
 test('each previously uncapped case allows 3 of 96 in 24h and 3 per day over 3 days', async() => {
@@ -232,6 +248,46 @@ test('rollback restores the #672 gate only after the replacement, and a second r
     assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_result'), liveResult);
     await db.exec(rollback);
     assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_gate'), liveGate);
+    const grants = [];
+    for(const name of ['anon', 'authenticated', 'public', 'service_role']){
+      const row = (await db.query("select has_function_privilege($1, 'public.cos_mhelp_auto_reconnect_gate(bigint)', 'execute') as allowed", [name])).rows[0];
+      grants.push({rolname: name, allowed: row.allowed});
+    }
+    assert.deepEqual(grants, [
+      {rolname: 'anon', allowed: false},
+      {rolname: 'authenticated', allowed: false},
+      {rolname: 'public', allowed: false},
+      {rolname: 'service_role', allowed: true},
+    ]);
+    await db.exec('set role anon');
+    await assert.rejects(db.query('select public.cos_mhelp_auto_reconnect_gate(1)'), /permission denied/);
+    await db.exec('reset role');
+    await db.exec('set role service_role');
+    assert.equal(value((await db.query('select public.cos_mhelp_auto_reconnect_gate(1) v')).rows[0]).allowed, true);
+  }finally{await db.close();}
+});
+
+test('a rollback with the wrong gate md5 aborts and changes nothing', async() => {
+  const db = await database();
+  try{
+    await db.exec("create or replace function public.cos_mhelp_auto_reconnect_gate(p_revision bigint) returns jsonb language sql as $$ select '{\"allowed\":false}'::jsonb $$");
+    await db.query('insert into cos_mhelp_placement_private.auto_reconnect_attempts (token_revision) values (1)');
+    const before = {
+      gate: await fingerprint(db, 'cos_mhelp_auto_reconnect_gate'),
+      current: await fingerprint(db, 'cos_mhelp_auto_reconnect_still_current'),
+      result: await fingerprint(db, 'cos_mhelp_auto_reconnect_result'),
+      rows: (await db.query('select count(*)::int as n from cos_mhelp_placement_private.auto_reconnect_attempts')).rows[0].n,
+    };
+    assert.notEqual(before.gate, liveGate);
+    assert.notEqual(before.gate, replacementGate);
+    assert.equal(before.result, liveResult);
+    assert.equal(before.rows, 1);
+    await assert.rejects(db.exec(rollback), /neither the replacement nor #672/);
+    await db.exec('rollback');
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_gate'), before.gate);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_still_current'), before.current);
+    assert.equal(await fingerprint(db, 'cos_mhelp_auto_reconnect_result'), before.result);
+    assert.equal((await db.query('select count(*)::int as n from cos_mhelp_placement_private.auto_reconnect_attempts')).rows[0].n, before.rows);
   }finally{await db.close();}
 });
 

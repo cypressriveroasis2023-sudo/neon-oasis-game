@@ -52,7 +52,11 @@ drop function if exists public.cos_mhelp_auto_reconnect_still_current(bigint);
 
 do $check$
 begin
-  if (select md5(prosrc) from pg_proc where proname = 'cos_mhelp_auto_reconnect_gate') is distinct from '61226382140893c003810df5fd9fe30b' then
+  if (
+    select md5(p.prosrc) from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'cos_mhelp_auto_reconnect_gate'
+  ) is distinct from '61226382140893c003810df5fd9fe30b' then
     raise exception 'rollback gate md5 mismatch';
   end if;
 end
