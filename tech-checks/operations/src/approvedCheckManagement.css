@@ -55,3 +55,8 @@
 #root#root .operations-shell.cos-approved-shell .cos-approved-checks .operations-tool-grid > button.secondary span {
   color:#4d5d71 !important;
 }
+
+/* Tech Check page: the owner's way to the board's Manager tab (3 Dec 2026). */
+#root#root .operations-shell.cos-approved-shell .cos-approved-checks .cos-manager-door-open{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;margin:0 0 16px;padding:16px 20px;border:0;border-radius:14px;cursor:pointer;text-align:left;background:var(--cos-gold-button,#d9b45a)!important;color:var(--cos-gold-button-ink,#1a1406)!important;font:inherit;box-shadow:0 6px 18px -8px rgba(216,191,138,.55)!important}
+#root#root .operations-shell.cos-approved-shell .cos-approved-checks .cos-manager-door-open b{font-size:18px}
+#root#root .operations-shell.cos-approved-shell .cos-approved-checks .cos-manager-door-open span{font-size:13px;opacity:.85}

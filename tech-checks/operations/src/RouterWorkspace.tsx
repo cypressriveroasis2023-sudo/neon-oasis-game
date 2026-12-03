@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {cosTime} from './cosTime';
 import { useRouters } from './useRouters';
 import { type RouterRow } from '../../supabase/functions/cos-operations-pages/routers';
 import { api } from './api';
@@ -6,7 +7,7 @@ import { inventoryPlacement } from './fleetSnapshot';
 import { INHAND_ROUTER_FRESHNESS_MS, routerLiveReading } from './inhandRouterStatus';
 import { readRouterDetails, linkRouter, suggestUnit, type RouterDetails } from './routerDetails';
 import './routers.css';
-export const routerTime = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : 'Not recorded';
+export const routerTime = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? cosTime(value) : 'Not recorded';
 export { routerLiveReading };
 export function RouterBadge({ row, now, placement }: { row: RouterRow; now: number; placement?: string | null }) {
   const reading = routerLiveReading(row, placement, now);
@@ -102,7 +103,7 @@ export default function RouterWorkspace({ openMap }: { openMap: (unitId: string)
   };
   const tiles: Array<[string, string, number | undefined]> = [['online', 'Online', summary?.online], ['offline', 'Offline', summary?.offline], ['unknown', 'Unknown', summary?.unknown], ['in_shop', 'In Shop', summary?.inShop]];
   return <section className='panel module router-workspace' aria-label='InHand Routers workspace'>
-    <div className='panelhead'><div><h2>InHand router status</h2><span>{data ? items.length + ' router records' : 'InHand feed'}{newest !== null ? ' · last reading ' + routerAge(new Date(newest).toISOString(), now).toLowerCase() : ''}</span></div><button disabled={loading} onClick={() => void refresh()}>{loading ? 'Refreshing routers…' : 'Refresh routers'}</button></div>
+    <div className='panelhead'><div><h2>InHand router status</h2><span>{data && placements.ready ? items.length + ' router records' : 'InHand feed'}{newest !== null ? ' · last reading ' + routerAge(new Date(newest).toISOString(), now).toLowerCase() : ''}</span></div><button disabled={loading} onClick={() => void refresh()}>{loading ? 'Refreshing routers…' : 'Refresh routers'}</button></div>
     {error && <p className='operations-error' role='alert'>{error}{data && ' Showing the last successful inventory.'}</p>}
     {feedStale && <div className='router-stale' role='status'><b>InHand feed is behind</b><span>{newest === null ? 'No router has an InHand time yet.' : 'Newest reading is from ' + routerTime(new Date(newest).toISOString()) + ' (' + routerAge(new Date(newest).toISOString(), now) + ').'} Routers show Unknown until a reading less than {freshMinutes} minutes old comes in. Unknown is not Offline.</span></div>}
     {summary && <div className='router-tiles' role='group' aria-label='Router status counts'>{tiles.map(([key, label, count]) => <button type='button' key={key} className={'router-tile router-tile-' + key + (filter === key ? ' on' : '')} aria-pressed={filter === key} onClick={() => setFilter(filter === key ? 'all' : key)}><b>{count ?? '—'}</b><span>{label}</span></button>)}</div>}

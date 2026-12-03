@@ -53,7 +53,7 @@ test('the host hands the manager view only what it draws, in a fixed shape', asy
     ? {data: {service_techs: [boardRow(), {name: 'No id is dropped'}, boardRow({user_id: '00000000-0000-4000-8000-00000000a009', name: 'Test Service'})], it_techs: [{name: 'Jordan Fixture'}, {name: 'Test IT'}]}, error: null}
     : {data: {transfers}, error: null}});
   const {snapshot} = await answer({kind: 'read'});
-  assert.deepEqual(calls.map(call => call.name), ['owner_tech_command_board_v2', 'techcheck_transfer_context_v1', 'techcheck_handoff_gaps_v1', 'sim_drawer_v1', 'owner_truck_board_v1']);
+  assert.deepEqual(calls.map(call => call.name), ['owner_tech_command_board_v2', 'techcheck_transfer_context_v1', 'techcheck_handoff_gaps_v1', 'techcheck_selftest_latest_v1', 'sim_drawer_v1', 'owner_truck_board_v1']);
   assert.deepEqual(snapshot.gaps, {enforced: true, noHandoff: [], loaded: [], late: [], returns: []});
   assert.match(calls[0].args.p_date, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(snapshot.day, /^\d{4}-\d{2}-\d{2}$/);
@@ -125,7 +125,7 @@ test('a truck save is the truck editor call with an exact, checked shape, and no
   assert.equal(refused.state.refreshed, 0);
   // Every database call in the manager part is one of these three.
   const block = hostSource.slice(hostSource.indexOf('// ---- Manager view'), hostSource.indexOf("window.addEventListener('message', async event => {"));
-  assert.deepEqual([...block.matchAll(/\.rpc\('([a-z0-9_]+)'/g)].map(match => match[1]), ['owner_tech_command_board_v2', 'techcheck_transfer_context_v1', 'techcheck_handoff_gaps_v1', 'sim_drawer_v1', 'owner_truck_board_v1', 'sim_drawer_add_v1', 'sim_drawer_mark_v1', 'sim_drawer_require_v1', 'owner_truck_standard_set_v1', 'owner_truck_extra_remove_v1', 'owner_save_service_truck_inventory_batch_v1']);
+  assert.deepEqual([...block.matchAll(/\.rpc\('([a-z0-9_]+)'/g)].map(match => match[1]), ['owner_tech_command_board_v2', 'techcheck_transfer_context_v1', 'techcheck_handoff_gaps_v1', 'techcheck_selftest_latest_v1', 'sim_drawer_v1', 'owner_truck_board_v1', 'sim_drawer_add_v1', 'sim_drawer_mark_v1', 'sim_drawer_require_v1', 'owner_truck_standard_set_v1', 'owner_truck_extra_remove_v1', 'owner_save_service_truck_inventory_batch_v1']);
   assert.doesNotMatch(block, /\.from\('(?!techcheck-transfer-evidence'\))|\.(?:insert|update|delete|upsert|upload|remove)\(|fetch\(|localStorage|innerHTML/);
 });
 
@@ -177,9 +177,11 @@ test('the door only wraps the Tech Check page, and the manager view is drawn by 
   const door = read('../src/ManagerDoor.tsx'), page = read('../src/TechChecksWorkspace.tsx'), bridge = read('../src/managerBridge.ts'), landing = read('../src/CosBoardLanding.tsx');
   assert.equal(page.split('<ManagerDoor>').length - 1, 1);
   assert.match(page, /return <ManagerDoor><section className='panel module operations-tools cos-approved-checks' aria-label='Tech Check workspaces'>/);
-  assert.match(door, /return waiting \? <p className='cos-manager-door' role='status'>Opening the manager view…<\/p> : <>\{children\}<\/>;/);
-  // Only a device that has shown the manager view waits for it; any other has the page at once, whatever a timer does.
-  assert.match(door, /const \[waiting, setWaiting\] = useState\(\(\) => managerHost\(\) && managerKnown\(\)\);/);
+  // 3 Dec 2026: Tech Check stays on its page; the manager view is a button, never an automatic jump.
+  assert.match(door, /return <>\{children\}<\/>;/);
+  assert.doesNotMatch(door, /useEffect|setTimeout|managerHello/);
+  assert.match(page, /<ManagerViewButton\/>/);
+  assert.match(landing, /mounted\.showView\(takeBoardView\(\) \|\| 'leaveCams'\)/);
   assert.doesNotMatch(door, /cloneElement|Children\.|openLegacy|api\.|fetch\(|localStorage/);
   // Nothing here reaches the network or a database: the bridge is messages to the page around the frame, on this origin only.
   assert.doesNotMatch(bridge, /fetch\(|XMLHttpRequest|supabase|api\.(?:get|post)|\.rpc\(/);

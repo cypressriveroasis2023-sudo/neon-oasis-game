@@ -8,9 +8,14 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   // The manager view is offered by the Tech Check app around the board, to the owner sign-in.
   await expect.poll(() => seen(host, 'tabManager')).toBe(true);
   expect(await seen(host, 'tabTech')).toBe(false);
-  expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Map', 'Manager', 'Punch list', 'Changes']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Map', 'Cameras', 'Manager', 'Punch list', 'Changes']);
 
+  // 3 Dec 2026: Tech Check stays on its page (it used to jump on to the board and land on Fleet). The manager view is a button there.
   await openWorkspace(frame, 'Tech Check');
+  await expect(frame.getByRole('button', {name: /^IT check in \/ out/})).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(await frame.locator('body').evaluate(() => location.hash)).toBe('#tech-check');
+  await frame.getByRole('button', {name: /^Open the manager view/}).click();
   await expect.poll(() => frame.locator('body').evaluate(() => location.hash)).toBe('#fleet-dashboard');
   await expect.poll(() => seen(host, 'viewManager')).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabManager').getAttribute('aria-selected'))).toBe('true');
@@ -155,12 +160,9 @@ test('every handoff between IT and Service is listed with who signed, and its ph
   await press(host, '#mgTools', 'Handoffs desk');
   await expect.poll(() => page.evaluate(() => window.fixture.routes)).toEqual(['handoffs']);
   await expect(page.getByRole('heading', {name: 'handoffs check tool'})).toBeVisible();
-  // Coming back from one of those screens lands on the manager view again, not on a tech's check.
+  // Coming back from one of those screens lands on the Tech Check page, with the manager view one tap away.
   await page.locator('#cosOperationsReturn').click();
-  await expect(frame.locator('.cos-board-host')).toBeVisible();
-  await expect.poll(() => seen(frame.locator('.cos-board-host'), 'viewManager')).toBe(true);
-  await expect.poll(() => frame.locator('body').evaluate(() => location.hash)).toBe('#fleet-dashboard');
-  await expect(frame.getByRole('button', {name: /^IT check in \/ out/})).toHaveCount(0);
+  await expect(frame.getByRole('button', {name: /^Open the manager view/})).toBeVisible();
 });
 
 test('when the handoff log cannot be read the trucks and inspections still show', async ({page}) => {
@@ -188,6 +190,7 @@ test('where the manager records cannot be read, Tech Check is the page it was an
 test('an owner the database turns away is told so on the Manager tab and offered the older screen', async ({page}) => {
   const {frame, host} = await mount(page, {manager: null});
   await openWorkspace(frame, 'Tech Check');
+  await frame.getByRole('button', {name: /^Open the manager view/}).click();
   await expect.poll(() => seen(host, 'viewManager')).toBe(true);
   await expect.poll(() => textOf(host, 'mgChecks')).toContain('Trucks and inspections could not be read just now.');
   expect(await inBoard(host, root => [...root.querySelectorAll('#mgChecks button')].map(button => button.textContent))).toEqual(['Try again', 'Open the older truck screen']);
@@ -381,4 +384,23 @@ test('when the vendor list cannot be read the rest of the Manager tab still show
   await openManager(frame, host);
   await expect.poll(() => textOf(host, 'mgVen')).toContain('The vendor list could not be read just now.');
   expect(await textOf(host, 'mgChecks')).not.toBe('');
+});
+
+test('the Handoff check shows last night\'s handoff self-test, red with the failed step', async ({page}) => {
+  const fixture = {manager: manager()};
+  fixture.manager.gaps = {mode: 'enforce', on_truck_without_handoff: [], loaded_without_handoff: [], handoffs_not_finished: []};
+  fixture.manager.selftest = {ran_at: '2026-12-03T08:29:00Z', passed: 40, failed: 1, unit: 'Spotter 006', fails: [{step: 'IT checks it in as Ready', got: 'Take at least one photo of the equipment.'}]};
+  const {frame, host} = await mount(page, fixture);
+  await openManager(frame, host);
+  await expect.poll(() => textOf(host, 'mgSelftest')).toContain('Handoff self-test: 1 of 41 steps failed');
+  expect(await textOf(host, 'mgSelftest')).toContain('IT checks it in as Ready: Take at least one photo of the equipment.');
+  expect(await inBoard(host, root => root.getElementById('mgSelftest').className)).toContain('s-down');
+});
+
+test('with no self-test run yet the Handoff check says when it runs', async ({page}) => {
+  const fixture = {manager: manager()};
+  fixture.manager.gaps = {mode: 'enforce', on_truck_without_handoff: [], loaded_without_handoff: [], handoffs_not_finished: []};
+  const {frame, host} = await mount(page, fixture);
+  await openManager(frame, host);
+  await expect.poll(() => textOf(host, 'mgSelftest')).toContain('no run yet');
 });

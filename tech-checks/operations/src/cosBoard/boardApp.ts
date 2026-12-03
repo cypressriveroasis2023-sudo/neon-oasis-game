@@ -43,7 +43,7 @@ const ROUTER_CSS = `
 .rtr dd a{color:inherit}
 `;
 
-const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
+const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
 /* A shadow root can be attached to an element only once, so a host that is mounted again gets its first root back. */
 const ROOTS = new WeakMap();
 
@@ -249,7 +249,7 @@ const RESPONSIVE_BOARD_CSS = `
   .tabs .tab{min-width:0;min-height:44px;padding:6px 2px;font-size:clamp(10px,3.2vw,14px);line-height:1.15;white-space:normal;overflow-wrap:anywhere}
 }
 `;
-/* Field stands: a colour of their own that is none of the camera states, and a square, so shape says it too. */
+/* Field stands: a round pin like the others, in a purple of their own that is none of the camera states. */
 const STAND_CSS = `
 #mapNote .mapkey summary{cursor:pointer;list-style-position:inside}
 #mapNote .mapkey summary:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:6px}
@@ -257,8 +257,8 @@ const STAND_CSS = `
 :host{--stand:#b794f6}
 .s-stand{--c:var(--stand)}
 .dot.s-stand,.chip .dot.s-stand{border-radius:2px}
-.pin rect.standpin{stroke:#060a11;stroke-width:2}
-.pin rect.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
+.pin circle.standpin{stroke:#060a11;stroke-width:2}
+.pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
 const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
@@ -516,7 +516,9 @@ function render(){
     return true;
   }).sort((a,b)=>ORDER[a.status]-ORDER[b.status] || (S.filter==="stands" ? a.type.localeCompare(b.type) : 0) || a.name.localeCompare(b.name,undefined,{numeric:true}));
   const what = {stands:"stands in the field",field:"units in the field",shopAll:"units in the shop",shopOnline:"units online in the shop",down:"field units down",issues:"field units with camera issues",up:"field units up",unknown:"field units unknown",notin:"camera records not in mHelp (not counted)",excl:"units marked DO NOT USE (not counted)"}[S.filter];
-  $("count").textContent = rows.length+" "+what+(S.fam!=="all" && S.filter!=="stands"?" · "+S.fam:"")+(q?" · matching “"+S.q.trim()+"”":"");
+  /* One unit reads "1 field unit down", not "1 field units down". */
+  const said = rows.length===1 ? what.replace(/^(stands|units|records)\b/, w=>w.slice(0,-1)).replace(/^(field|camera) (units|records)\b/, (m,a,b)=>a+" "+b.slice(0,-1)) : what;
+  $("count").textContent = rows.length+" "+said+(S.fam!=="all" && S.filter!=="stands"?" · "+S.fam:"")+(q?" · matching “"+S.q.trim()+"”":"");
   $("list").replaceChildren(...(rows.length ? rows.map(rowEl) : [h("div",{class:"empty",text: S.filter==="down"||S.filter==="issues" ? "None right now." : "Nothing matches."})]));
   if(S.openId) drawPanel();
   if(S.view==="activity") drawActivity();
@@ -1625,10 +1627,30 @@ function histLi(x, unitName){
     h("time",{text: x.at ? when(Math.round(x.at/1000)) : "no time on record"}));
 }
 /* Every hand fix that is in force, across the fleet. COS keeps who made each one and when. */
+/* James, 3 Dec (fix list): the list could not be narrowed. A search box (unit, person or value), one row of kinds of
+   change and one of people; tap a change to open that unit. Filters live only on this screen and reset on reload. */
+const ACT = { q:"", f:"all", by:"all" };
 function drawActivity(){
   const all=S.changes||[];
   $("actNote").textContent = all.length ? "Every hand fix in force in COS, newest first." : "No hand fixes are in force. When someone moves, renames or fixes a unit, it shows here with who and when.";
-  $("activity").replaceChildren(...all.slice(0,300).map(x=>{ const v=S.vmap && S.vmap[unitId(x.k)]; return histLi(x, v ? v.name : (x.nm || x.k)); }));
+  $("actControls").hidden = !all.length;
+  const nameOf = x => { const v=S.vmap && S.vmap[unitId(x.k)]; return v ? v.name : (x.nm || x.k); };
+  const kinds = [...new Set(all.map(x=>x.f))].filter(Boolean), people = [...new Set(all.map(x=>x.by||"Someone"))].sort();
+  if(ACT.f!=="all" && !kinds.includes(ACT.f)) ACT.f="all";
+  if(ACT.by!=="all" && !people.includes(ACT.by)) ACT.by="all";
+  const chip=(label,on,go)=>h("button",{class:"chip",type:"button","aria-pressed":String(on),onclick:go},label);
+  $("actKinds").replaceChildren(chip("All changes",ACT.f==="all",()=>{ACT.f="all";drawActivity();}),
+    ...kinds.map(k=>chip((FIELD[k]||k).replace(/^./,c=>c.toUpperCase())+" "+all.filter(x=>x.f===k).length,ACT.f===k,()=>{ACT.f=k;drawActivity();})));
+  $("actPeople").replaceChildren(...(people.length>1 ? [chip("Everyone",ACT.by==="all",()=>{ACT.by="all";drawActivity();}),
+    ...people.map(p=>chip(p,ACT.by===p,()=>{ACT.by=p;drawActivity();}))] : []));
+  const q=ACT.q.trim().toLowerCase();
+  const rows=all.filter(x=>(ACT.f==="all"||x.f===ACT.f) && (ACT.by==="all"||(x.by||"Someone")===ACT.by)
+    && (!q || [nameOf(x), x.k, x.by, handValue(x), x.why].some(t=>String(t||"").toLowerCase().includes(q))));
+  $("actCount").textContent = rows.length===all.length ? "" : rows.length+" of "+all.length+" changes";
+  $("activity").replaceChildren(...(rows.length ? rows.slice(0,300).map(x=>{ const v=S.vmap && S.vmap[unitId(x.k)]; const li=histLi(x, nameOf(x));
+    if(v){ li.classList.add("hist-open"); li.tabIndex=0; li.setAttribute("role","button"); li.title="Open "+v.name;
+      li.onclick=()=>openUnit(v.id); li.onkeydown=ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); openUnit(v.id); } }; }
+    return li; }) : (all.length ? [h("li",{class:"empty",text:"No change matches."})] : [])));
 }
 
 
@@ -1738,15 +1760,15 @@ function paintNow(){
   const G=[]; M.cl=cl;
   for(let i=cl.length-1;i>=0;i--){ const all=cl[i].m, cams=all.filter(q=>!q.v.stand), ns=all.length-cams.length, focus = M.focus && all.some(q=>q.v.id===M.focus);
     /* A stand shares its site with the camera unit on it. The pin is drawn from the camera units alone, so one glance
-       still reads camera health; the stands there show as a small square on the pin's shoulder. A spot with only
-       stands is a square pin in the stand colour, so it is told apart by shape as well as colour. */
+       still reads camera health; the stands there show as a small purple dot on the pin's shoulder. A spot with only
+       stands is a round pin in the stand purple, like any other pin. */
     const c={sx:cl[i].sx,sy:cl[i].sy,m:cams.length ? cams : all}, n=c.m.length, st=c.m[0].v.status, only = !cams.length;
     const by={}; for(const q of c.m) by[q.v.status]=(by[q.v.status]||0)+1;
     const kinds=["down","issues","unknown","up","nm"].filter(k=>by[k]), mixed=kinds.length>1;
     const more = ns && !only ? ", "+ns+" stand"+(ns===1?"":"s") : "";
     const label = (n===1 ? c.m[0].v.name+", "+stateWord(c.m[0].v) : only ? n+" stands here" : n+" units here: "+kinds.map(k=>by[k]+" "+LABEL[k]).join(", "))+more;
     const R=(n===1?(st==="down"?10:8.5):n>99?17:n>9?15:13.5)*PK, kids=[focus ? sv("circle",{class:"ring",r:(R+5*PK).toFixed(1)}) : null];
-    if(only) kids.push(sv("rect",{class:"standpin",x:(-R).toFixed(1),y:(-R).toFixed(1),width:(2*R).toFixed(1),height:(2*R).toFixed(1),rx:(3*PK).toFixed(1),fill:PCOL.stand}), n>1 ? sv("text",{y:4*PK,text:String(n)}) : null);
+    if(only) kids.push(sv("circle",{class:"standpin",r:R.toFixed(1),fill:PCOL.stand}), n>1 ? sv("text",{y:4*PK,text:String(n)}) : null);
     else if(!mixed) kids.push(sv("circle",{r:R.toFixed(1),fill:PCOL[st]||"var(--unk)"}), n>1 ? sv("text",{y:4*PK,text:String(n)}) : null);
     else {
       /* Units in more than one state at one spot. The ring shows the mix, the middle says how many there are in
@@ -1758,7 +1780,7 @@ function paintNow(){
       kids.push(sv("text",{class:"mix",y:4*PK,text:String(n)}));
       if(by.down){ const b=R*.82; kids.push(sv("circle",{class:"bad",cx:b.toFixed(1),cy:(-b).toFixed(1),r:(7.4*PK).toFixed(1)}), sv("text",{class:"badn",x:b.toFixed(1),y:(-b+3.6*PK).toFixed(1),text:String(by.down)})); }
     }
-    if(more){ const b=R*.82, q=4.6*PK; kids.push(sv("rect",{class:"standbadge",x:(b-q).toFixed(1),y:(b-q).toFixed(1),width:(2*q).toFixed(1),height:(2*q).toFixed(1),rx:(1.5*PK).toFixed(1)})); }
+    if(more){ const b=R*.82; kids.push(sv("circle",{class:"standbadge",cx:b.toFixed(1),cy:b.toFixed(1),r:(4.8*PK).toFixed(1)})); }
     if(M.pk && n===1 && (st==="down" || M.names)){ const left=c.sx>M.w*.68; kids.push(sv("text",{class:"tvlab"+(left?" l":""),x:(left?-14:14)*PK,y:5*PK,text:c.m[0].v.name})); }
     G.push(sv("g",{class:"pin",role:"button",tabindex:"0","aria-label":label,transform:"translate("+c.sx.toFixed(1)+","+c.sy.toFixed(1)+")",onclick:ev=>{ if(M.drop) return; ev.stopPropagation(); if(!M.dragged) pick(cl[i]); },onkeydown:ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(cl[i]); } }}, kids)); }
   if(M.drop && M.drop.ll){ const [x,y]=toXY(M.drop.ll.lat,M.drop.ll.lng), sx=x*M.z+M.tx, sy=y*M.z+M.ty;
@@ -1810,7 +1832,7 @@ function drawMap(vs){
   /* James, 3 Dec: the paragraph under the map is hidden. One short line says how much is on the map; a tap opens
      how to read it, and it stays open or closed as he left it. */
   const noteHead = unitPts+" of "+field.length+" camera units in the field on the map"+(field.length>unitPts ? ", "+(field.length-unitPts)+" with no pin" : "")+(stands.length ? " · "+standPts+" of "+stands.length+" stands" : "");
-  const noteBody = (hand ? hand+" from an address typed by hand. " : "")+(stands.length ? "A stand is a square: a square pin where it is the only thing at a site, a small square on a camera pin where it shares the site. Stands have no cameras, so they never change a pin's colour. " : "")+"A full colour means every unit at that spot is in that state. A ring is a mix, and its red number is how many are down. Tap a pin to open it. Pins mark the site address from mHelp unless someone typed an address in COS. Shop units are not on the map."+(M.failed ? " The background map didn't load, but the pins still work." : "");
+  const noteBody = (hand ? hand+" from an address typed by hand. " : "")+(stands.length ? "A stand is purple: a purple pin where it is the only thing at a site, a small purple dot on a camera pin where it shares the site. Stands have no cameras, so they never change a pin's colour. " : "")+"A full colour means every unit at that spot is in that state. A ring is a mix, and its red number is how many are down. Tap a pin to open it. Pins mark the site address from mHelp unless someone typed an address in COS. Shop units are not on the map."+(M.failed ? " The background map didn't load, but the pins still work." : "");
   $("mapNote").replaceChildren(h("details",{class:"mapkey",open:M.keyOpen===true,ontoggle:ev=>{ M.keyOpen=ev.currentTarget.open; }},h("summary",{text:noteHead}),h("span",{class:"mapkeytext",text:noteBody})));
   $("mapList").replaceChildren(...(none.length ? [h("div",{class:"count",text:none.length+" field unit"+(none.length===1?"":"s")+" with no pin yet."}), ...none.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(rowEl)] : []));
   drawMsg(); drawSel(); paint();
@@ -2121,7 +2143,13 @@ function mgGaps(d){
   const total=g.noHandoff.length+g.loaded.length+g.late.length+(g.returns||[]).length;
   const row=(cls, main, sub)=>h("div",{class:"prow "+cls},h("div",{class:"pmain"},h("span",{class:"name",text:main}),h("span",{class:"sub",text:sub})));
   const part=(head, rows)=>rows.length ? h("div",null,h("p",null,h("b",{text:head})),...rows) : null;
-  return h("div",{class:"box",id:"mgGapBox"},title,
+  const st=g.selftest;
+  const selftest=st ? h("div",{class:"prow "+(st.failed ? "s-down" : "s-up"),id:"mgSelftest"},h("div",{class:"pmain"},
+      h("span",{class:"name",text: st.failed ? "Handoff self-test: "+st.failed+" of "+(st.passed+st.failed)+" steps failed" : "Handoff self-test: all "+st.passed+" steps passed"}),
+      h("span",{class:"sub",text:(st.at ? "Ran "+mgWhen(st.at) : "Last run")+(st.unit ? " on "+st.unit : "")+" · IT to Service and back, as the test accounts, undone after"}),
+      ...st.fails.map(f=>h("span",{class:"sub",text:f.step+(f.got ? ": "+f.got : "")}))))
+    : h("p",{class:"note",id:"mgSelftest",text:"Handoff self-test: no run yet. It runs every night at 2:29 AM."});
+  return h("div",{class:"box",id:"mgGapBox"},title,selftest,
     h("p",{class:"big",text: total ? mgPlural(total,"thing")+" to look at." : "All clear. Every unit on a truck came through a signed handoff."}),
     part("On a truck with no handoff", g.noHandoff.map(x=>row("s-down", x.tech+" · "+x.unit,
       (x.by ? "Put on by "+x.by : "On the truck")+(x.at ? " · "+mgWhen(x.at) : "")+(x.listed ? "" : " · Not in the COS equipment list")))),
@@ -2770,6 +2798,7 @@ $("tabBoard").addEventListener("click",()=>setView("board"));
 $("tabMap").addEventListener("click",()=>setView("map"));
 $("tabCams").addEventListener("click",()=>setView("cams"));
 $("camQ").addEventListener("input",e=>{ S.camQ=e.target.value; drawCams(); });
+$("actQ").addEventListener("input",e=>{ ACT.q=e.target.value; drawActivity(); });
 
 $("tabPunch").addEventListener("click",()=>setView("punch"));
 $("tabActivity").addEventListener("click",()=>setView("activity"));
@@ -2870,6 +2899,7 @@ function openByName(name){
 /* Whether this person may make a hand fix right now, and the reason when not. */
 function setEdit(state){ S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(S.meta) render(); }
 function destroy(){ for(const fn of cleanups.splice(0)){ try{ fn(); }catch(_){} } clearTimeout(toastTimer); clearTimeout(announceTimer); clearTimeout(savedTimer); cancelAnimationFrame(M.raf); root.replaceChildren(); }
-const showView = vw => { if(VIEWS[vw] && S.view!==vw) setView(vw); };
+/* "leaveCams": the side menu went back to Fleet. Only the Cameras tab gives way; any other tab (Manager, Punch list) stays. */
+const showView = vw => { if(vw==="manager" && MGK && !MG.on) mgShow(true); if(vw==="leaveCams"){ if(S.view==="cams") setView("board"); return; } if(VIEWS[vw] && S.view!==vw) setView(vw); };
 return { update, setEdit, setVcc, setMorning, setSwaps, setReports, setSchedule, destroy, root, setTurn: tvTurn, openByName, showView };
 }

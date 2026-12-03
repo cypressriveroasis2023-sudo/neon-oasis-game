@@ -122,7 +122,7 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   // The older screen's count is still kept underneath, out of sight, and it is the same count: Up is online, Down plus Camera issues is offline.
   await expect(readout(app)).toHaveText(['1', '2', '1']);
   // It opens on what is down. A shop unit is never listed as down.
-  expect(await inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent)])).toEqual(['1 field units down', 'Spotter 002']);
+  expect(await inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent)])).toEqual(['1 field unit down', 'Spotter 002']);
   // An offline check is not a connection. The row says so, and names the offline reading apart from it.
   expect(await inBoard(host, root => root.querySelector('#list .row .seen').textContent)).toBe('Last seen: never recorded');
   expect(await inBoard(host, root => root.querySelector('#list .row .read').textContent)).toBe('Last reading (offline) Tue 10/6 12:55 PM CT');
@@ -738,12 +738,14 @@ test('on a desk the board is one screen: a slim bar, grouped counts, the list an
     // goes under the counts and above the list instead of a tab away. It is the same map moved, with its pins,
     // and the map tab's own filters and list stay off it there.
     await expect.poll(async () => (await layout()).pins.length).toBeGreaterThan(0);
-    expect(await layout()).toMatchObject({wide: false, side: false, mapIn: 'boardMain', shown: [], tabsInBar: false});
-    // Moved, not copied: one map in the document, and it sits between the counts and the list.
+    // 3 Dec 2026 (James, phone board): the down list comes right after the counts and the map after the list.
+    expect(await layout()).toMatchObject({wide: false, side: false, mapIn: 'boardList', shown: [], tabsInBar: false});
+    // Moved, not copied: one map in the document, after the list and before the other screens' links.
     expect(await inBoard(host, root => [
       root.querySelectorAll('#mapWrap').length,
       [...root.getElementById('boardMain').children].map(child => child.id),
-    ])).toEqual([1, ['modeRow', 'kpi', 'mapBlock', 'boardList']]);
+      root.getElementById('mapBlock').nextElementSibling?.id,
+    ])).toEqual([1, ['modeRow', 'kpi', 'boardList'], 'screensRow']);
     return;
   }
   await expect.poll(async () => (await layout()).pins.length).toBeGreaterThan(0);
@@ -825,7 +827,7 @@ test('the other COS screens open from the board, by the names IT sees', async ({
   await expect.poll(() => inBoard(host, screens)).toEqual(['Camera Health', 'InHand Routers', 'Victron Power', '2027 Unit Tracker']);
   expect(await inBoard(host, root => root.getElementById('screensRow').hidden)).toBe(false);
   // The board says why COS's three counts differ, so nobody has to ask.
-  expect(await inBoard(host, root => root.querySelector('.foot').textContent)).toContain('counts stands and poles as well');
+  expect(await inBoard(host, root => root.querySelector('.foot').textContent)).toContain('the mHelp equipment total, including stands and poles');
   await inBoard(host, root => { [...root.querySelectorAll('#screensLinks button')].find(button => button.textContent === 'Camera Health').click(); });
   await expect.poll(() => host.evaluate(element => element.ownerDocument.defaultView.location.hash)).toBe('#camera-health');
 });
@@ -1014,8 +1016,9 @@ test('a Sniper with no IP saved says why it is Unknown and sends you to the fix'
   await inBoard(host, root => [...root.querySelectorAll('.tile')].find(tile => tile.querySelector('.lab').textContent === 'Unknown').click());
   await openUnit(host, 'Sniper 400');
   const card = await panel(host);
-  expect(card).toContain('COS has no IP address for this unit, so it cannot be checked at all');
-  expect(card).toContain('Add the IP under Fix the record');
+  expect(card).toContain('COS has no IP address saved for this unit, so there is nothing to check.');
+  // The fix itself is the Correct IP button below; on a phone the written steps sit folded on the card (3 Dec 2026 unit card).
+  if (!test.info().project.name.startsWith('mobile')) expect(card).toContain('Add the IP under Fix the record');
   // Not the answer for a unit COS cannot reach at all.
   expect(card).not.toContain('Tap Refresh on the board. If it stays Unknown');
   expect(await fixButtons(host)).toContain('Correct IP');
@@ -1222,7 +1225,8 @@ test('the official In Field total includes support and opens the existing Map ta
   await expect.poll(read).toBe('2');
   expect(await inBoard(host, root=>{
     const boxes=[...root.querySelectorAll('#kpi button')].map(n=>n.getBoundingClientRect());
-    return boxes.length===8 && boxes.every(b=>Math.abs(b.width-boxes[0].width)<=1 && Math.abs(b.height-boxes[0].height)<=1);
+    // Each button matches the others in its own row (a phone's camera tiles are wider than its equipment counts).
+    return boxes.length===8 && boxes.every(b=>boxes.filter(o=>Math.abs(o.top-b.top)<=1).every(o=>Math.abs(o.width-b.width)<=1 && Math.abs(o.height-b.height)<=1));
   })).toBe(true);
   await inBoard(host, root => [...root.querySelectorAll('#fam button')].find(b=>b.textContent==='Avigilon').click());
   await inBoard(host, root => root.querySelector('.field-total').click());
@@ -1278,13 +1282,13 @@ test('field stands are on the map and have a list of their own, and never touch 
   // Picking a camera family goes back to the units in the field.
   await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'All').click());
   await expect.poll(async () => (await fams()).map(chip => chip[1])).toEqual(['true','false','false','false','false']);
-  // On the map a stand is a square. Sharing a site, it is a small square on the camera pin, whose colour stays the camera's.
+  // On the map a stand is a round purple pin like the others. Sharing a site, it is a small purple dot on the camera pin, whose colour stays the camera's.
   await inBoard(host, root => root.getElementById('tabMap').click());
   const pins = () => inBoard(host, root => [...root.querySelectorAll('#mapPins .pin')].map(pin => ({label: pin.getAttribute('aria-label'),
-    circle: pin.querySelector('circle:not(.ring)')?.getAttribute('fill') ?? '', square: pin.querySelector('rect.standpin')?.getAttribute('fill') ?? '', badge: pin.querySelectorAll('rect.standbadge').length})).sort((a, b) => a.label.localeCompare(b.label)));
+    circle: pin.querySelector('circle:not(.ring):not(.standpin):not(.standbadge)')?.getAttribute('fill') ?? '', stand: pin.querySelector('circle.standpin')?.getAttribute('fill') ?? '', badge: pin.querySelectorAll('circle.standbadge').length, squares: pin.querySelectorAll('rect').length})).sort((a, b) => a.label.localeCompare(b.label)));
   await expect.poll(pins).toEqual([
-    {label:'Spotter 004, Unknown, 1 stand', circle:'var(--unk)', square:'', badge:1},
-    {label:'ST 051, Stand', circle:'', square:'var(--stand)', badge:0},
+    {label:'Spotter 004, Unknown, 1 stand', circle:'var(--unk)', stand:'', badge:1, squares:0},
+    {label:'ST 051, Stand', circle:'', stand:'var(--stand)', badge:0, squares:0},
   ]);
   expect(await inBoard(host, root => [...root.querySelectorAll('#mapChips .chip')].map(chip => [chip.textContent, chip.querySelector('.dot')?.className ?? '']))).toEqual([
     ['All 1', ''], ['Stands 2', 'dot s-stand'], ['Down 0', 'dot s-down'], ['Camera issues 0', 'dot s-issues'], ['Unknown 1', 'dot s-unknown'], ['Up 0', 'dot s-up'],
@@ -1293,14 +1297,14 @@ test('field stands are on the map and have a list of their own, and never touch 
   expect(await inBoard(host, root => root.querySelector('#mapNote summary').textContent)).toBe('1 of 1 camera units in the field on the map · 2 of 2 stands');
   const key = () => inBoard(host, root => { const details = root.querySelector('#mapNote details'); return {open: details.open, shown: root.querySelector('#mapNote .mapkeytext').checkVisibility()}; });
   expect(await key()).toEqual({open: false, shown: false});
-  expect(await inBoard(host, root => root.getElementById('mapNote').textContent)).toContain('A stand is a square');
+  expect(await inBoard(host, root => root.getElementById('mapNote').textContent)).toContain('A stand is purple');
   await inBoard(host, root => root.querySelector('#mapNote summary').click());
   await expect.poll(key).toEqual({open: true, shown: true});
-  // Stands alone: both are squares.
+  // Stands alone: both are round purple pins.
   await inBoard(host, root => [...root.querySelectorAll('#mapChips .chip')].find(chip => chip.textContent.startsWith('Stands')).click());
   await expect.poll(pins).toEqual([
-    {label:'Solar Stand 077, Solar Stand', circle:'', square:'var(--stand)', badge:0},
-    {label:'ST 051, Stand', circle:'', square:'var(--stand)', badge:0},
+    {label:'Solar Stand 077, Solar Stand', circle:'', stand:'var(--stand)', badge:0, squares:0},
+    {label:'ST 051, Stand', circle:'', stand:'var(--stand)', badge:0, squares:0},
   ]);
   // The key was opened before the Stands chip redrew the map, and it is still open.
   expect(await key()).toEqual({open: true, shown: true});
@@ -1324,7 +1328,8 @@ test('a short resized desktop window keeps Fleet counts, filters, map and unit l
     const tiles=[...id('tiles').children], extras=[...id('shoprow').children], city=[...id('mapGo').children];
     return {wide:id('cosb').classList.contains('wide'), mid:id('cosb').classList.contains('mid'),
       fieldBelow:rect(field).top > rect(tiles[0]).bottom && Math.abs(rect(field).left-rect(tiles[0]).left)<=1,
-      sizesMatch:countButtons.every(node=>Math.abs(rect(node).width-first.width)<=1 && Math.abs(rect(node).height-first.height)<=1),
+      // 3 Dec 2026 (phone board): count buttons match the others in their own row; a phone's camera tiles are wider than its equipment counts.
+      sizesMatch:countButtons.every(node=>{const r=rect(node), row=countButtons.map(rect).filter(o=>Math.abs(o.top-r.top)<=1); return row.every(o=>Math.abs(o.width-r.width)<=1 && Math.abs(o.height-r.height)<=1);}),
       labelsFit:countButtons.every(node=>node.scrollHeight<=node.clientHeight+1),
       labelAbove:rect(label).bottom < rect(tiles[0]).top,
       allCountsInside:[field,...tiles,...extras].every(node=>fits(node,id('kpi'))),

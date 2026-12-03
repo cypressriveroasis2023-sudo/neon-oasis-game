@@ -95,6 +95,7 @@ const hostPage = fixture => readFileSync(resolve(repo, 'tech-checks/index.html')
       if(name==='owner_truck_board_v1')return fixture.manager.truckStd?{data:JSON.parse(JSON.stringify(fixture.manager.truckStd)),error:null}:{data:null,error:{message:'held'}};
       if(name==='owner_truck_standard_set_v1'){const t=fixture.manager.truckStd;t.standard.find(x=>x.type===args.p_type).required=args.p_required;for(const tr of t.trucks)for(const k of tr.kinds)if(k.type===args.p_type)k.required=args.p_required;return{data:{},error:null};}
       if(name==='owner_truck_extra_remove_v1'){if(String(args.p_reason).trim().length<10)return{data:null,error:{message:'Write why this extra is coming off the truck (at least 10 characters).'}};for(const tr of fixture.manager.truckStd.trucks)for(const k of tr.kinds){const n=k.extras.length;k.extras=k.extras.filter(x=>x.id!==args.p_extra);k.have-=n-k.extras.length;}return{data:{},error:null};}
+      if(name==='techcheck_selftest_latest_v1')return fixture.manager.selftest?{data:JSON.parse(JSON.stringify(fixture.manager.selftest)),error:null}:{data:null,error:null};
       if(name==='techcheck_handoff_gaps_v1')return fixture.manager.gaps?{data:JSON.parse(JSON.stringify(fixture.manager.gaps)),error:null}:{data:null,error:{message:'held'}};
       if(name==='owner_save_service_truck_inventory_batch_v1'){
         if(fixture.saveError)return{data:null,error:{message:fixture.saveError}};
