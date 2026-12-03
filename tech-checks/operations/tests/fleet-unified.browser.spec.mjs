@@ -5,6 +5,14 @@ import {mountFleet,units,field,fresh} from './fleet-dashboard-fixtures.mjs';
 import {traverseIframeHistory} from './helpers/iframeHistory.mjs';
 import {nextScheduledFleetRead} from './helpers/scheduled-fleet-read.mjs';
 
+/* COS opens on the Fleet board: a page loaded at exactly #camera-health is moved to #fleet-dashboard (main.tsx).
+   Camera Health is still one tap away, so these tests load the app and then go to Camera Health in it. */
+async function mountCameraHealth(page,it){
+ const mounted=await mountFleet(page,it,{hash:'#camera-health'});
+ await mounted.app.locator('body').evaluate(()=>{location.hash='#camera-health';});
+ return mounted;
+}
+
 for(const it of [false,true])test(`${it?'Verified IT':'Owner'} has a visible direct Fleet Dashboard entry and one operational map`,async({page})=>{
  const {app,state}=await mountFleet(page,it,{hash:it?'#fleet-dashboard':'#today'});
  if(it)await expect(app.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
@@ -98,7 +106,7 @@ test('installation workflows share the same canvas and retain unsaved pin coordi
 });
 
 for(const it of [false,true])test(`${it?'IT':'Owner'} Camera Health and Field View reuse one workspace and selected-unit detail`,async({page})=>{
- const {app,state}=await mountFleet(page,it,{hash:'#camera-health'});
+ const {app,state}=await mountCameraHealth(page,it);
  await expect(app.locator('.cos-fleet-dashboard')).toHaveCount(1);
  await expect(app.locator('.camera-overview')).toHaveCount(0);
  await app.locator('.cos-equipment-comparison > summary').click();
@@ -126,7 +134,7 @@ for(const it of [false,true])test(`${it?'IT':'Owner'} Camera Health and Field Vi
 });
 
 test('Owner advanced diagnostics remains a secondary authorized tool',async({page})=>{
- const {app,state}=await mountFleet(page,false,{hash:'#camera-health'});
+ const {app,state}=await mountCameraHealth(page,false);
  await app.locator('summary').filter({hasText:'Authorized tools'}).click();
  await app.getByRole('button',{name:'Advanced camera diagnostics',exact:true}).click();
  await expect.poll(()=>app.locator('body').evaluate(()=>location.hash)).toBe('#camera-health?diagnostics=1');
@@ -136,7 +144,7 @@ test('Owner advanced diagnostics remains a secondary authorized tool',async({pag
 });
 
 test('daily IT has no Owner advanced-diagnostics launch or paused action',async({page})=>{
- const {app}=await mountFleet(page,true,{hash:'#camera-health'});
+ const {app}=await mountCameraHealth(page,true);
  await expect(app.getByRole('button',{name:'Advanced camera diagnostics',exact:true})).toHaveCount(0);
  await app.locator('.cos-equipment-comparison > summary').click();
  await app.locator('.cos-fleet-table-wrap tbody tr').filter({hasText:'Helios 1'}).getByRole('button',{name:'Details →',exact:true}).click();
@@ -146,7 +154,7 @@ test('daily IT has no Owner advanced-diagnostics launch or paused action',async(
 });
 
 for(const it of [false,true])test(`${it?'IT':'Owner'} repeated Camera Health and Field View entries select their advertised modes`,async({page})=>{
- const {app,state}=await mountFleet(page,it,{hash:'#camera-health'});
+ const {app,state}=await mountCameraHealth(page,it);
  const entries=app.getByRole('navigation',{name:'Fleet dashboard views'});
  const enter=async(label)=>{
   const mobile=app.getByRole('navigation',{name:'Mobile Operations navigation',exact:true});
