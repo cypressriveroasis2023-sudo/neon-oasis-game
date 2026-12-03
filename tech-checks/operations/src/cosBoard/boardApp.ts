@@ -884,7 +884,8 @@ function diagnose(v){
   else if(fs==="issues"){ const off=offCams(v);
     cause = off.length ? "The unit is reachable. Off: "+off.map(c=>c.name+(c.since ? " (since "+when(c.since)+")" : "")).join(", ")+". Check power and cabling on the affected cameras."
       : "The unit is reachable. Some cameras are off. Check their power and cabling."; }
-  else if(fs==="up") cause = r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date." : "Nothing wrong. All cameras are reporting.";
+  else if(fs==="up") cause = r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date."
+    : speakerOf(v)?.st==="off" ? "All cameras are reporting. The IP speaker is not answering on port "+SPEAKER_PORT+": check its power (24 V) and the port 1700 forward." : "Nothing wrong. All cameras are reporting.";
   else cause = v.why || "No fresh reading. Do not treat this as down.";
   return { cause, ck };
 }
