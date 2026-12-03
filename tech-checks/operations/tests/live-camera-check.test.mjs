@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assignProbes, camerasOnUnit, liveCameraCard, providerCameras} from '../src/liveCameraCheck.ts';
+import {assignProbes, camerasOnUnit, liveCameraCard, probeTargets, providerCameras, unitCheckPath} from '../src/liveCameraCheck.ts';
 import {boardData} from '../src/cosBoard/boardData.ts';
 import {cameraFeedCensus, cameraFeedClock} from '../src/sharedFleetCounts.ts';
 
@@ -25,17 +25,55 @@ test('router online and every camera answering is Online, naming none of them as
   assert.doesNotMatch(card.detail, /Offline|not answering|unknown/i);
 });
 
-test('router online and one camera not answering is a Problem and names that camera', () => {
+test('one camera not answering is Check, and names that camera, unless a source says offline', () => {
   const card = liveCameraCard({router: 'online', cameras: [
     cam('Helios 006 / Cam 002', 'answering', 'online', 'Star4Live', 1500),
     cam('Helios 006 / PTZ 003 & 004', 'answering', 'online', 'Star4Live', 1600),
     cam('Helios 006 / Cam 001', 'not_answering', 'online', 'Star4Live', 1400),
   ]});
-  assert.equal(card.tone, 'problem');
+  assert.equal(card.tone, 'check');
   assert.equal(card.detail, 'Router online · 2 of 3 cameras answering · Cam 001 not answering');
   assert.equal(card.lines.find(line => line.short === 'Cam 001').label, 'Not answering');
   assert.doesNotMatch(card.detail, /Offline/);
-  assert.ok(card.lines.every(line => line.label !== 'Offline'));
+  const confirmed = liveCameraCard({router: 'online', cameras: [
+    cam('Helios 006 / Cam 002', 'answering', 'online', 'Star4Live', 1500),
+    cam('Helios 006 / Cam 001', 'not_answering', 'offline', 'Star4Live', 1400),
+  ]});
+  assert.equal(confirmed.tone, 'problem');
+  assert.match(confirmed.detail, /Cam 001 offline \(Star4Live\)/);
+});
+
+test('an unknown or offline router is Check, not Online, when the cameras answered', () => {
+  const cameras = [cam('Helios 006 / Cam 001', 'answering', 'online', 'Star4Live', 1400)];
+  const unknown = liveCameraCard({router: 'unknown', cameras});
+  const offline = liveCameraCard({router: 'offline', cameras});
+  assert.equal(unknown.tone, 'check');
+  assert.match(unknown.detail, /Router not confirmed/);
+  assert.equal(offline.tone, 'check');
+  assert.match(offline.detail, /Router offline/);
+  assert.doesNotMatch(unknown.detail + offline.detail, /Offline · /);
+});
+
+test('three device records that share one port set are probed once and mapped to each camera', () => {
+  const ports = [1400, 1500, 1600, 1700, 1900, 80, 443, 554, 8000, 8080, 8443, 9000, 5544, 1554, 2554, 3554, 4554, 5554];
+  const records = [11, 12, 13].map(id => ({id: String(id), publicIp: '192.0.3.10', ports}));
+  const targets = probeTargets(records);
+  assert.equal(targets.length, 1);
+  assert.deepEqual(targets[0].ports, [...ports].sort((left, right) => left - right));
+  const outcome = targets[0].ports.map(port => ({port, reachable: port !== 1400}));
+  const shared = [outcome, outcome, outcome].map(ports => ({ports: targets[0].ports, outcome: ports}));
+  const cameras = [
+    {name: 'Helios 006 / Cam 001', port: 1400},
+    {name: 'Helios 006 / Cam 002', port: 1500},
+    {name: 'Helios 006 / PTZ 003 & 004', port: 1600},
+  ];
+  assert.deepEqual(assignProbes(cameras, shared), ['not_answering', 'answering', 'answering']);
+  const card = liveCameraCard({router: 'online', cameras: cameras.map((camera, index) => ({
+    ...camera, provider: index === 0 ? 'offline' : 'online', providerLabel: 'Star4Live',
+    probe: assignProbes(cameras, shared)[index],
+  }))});
+  assert.equal(card.tone, 'problem');
+  assert.match(card.detail, /Cam 001 offline \(Star4Live\)/);
 });
 
 test('a camera probe error is Unknown, never Offline', () => {
@@ -113,4 +151,31 @@ test('an Avigilon unit does not grow a camera from its unit-level down line', ()
     down: [{name: 'Avigilon check', status: 'offline'}],
   });
   assert.deepEqual(listed, []);
+  assert.equal(unitCheckPath('ip_check', 0), 'avigilon');
+});
+
+test('a repeated camera name is one row, and a unit with no listed camera is not the Avigilon fallback', () => {
+  const listed = camerasOnUnit({
+    source: 'star4live',
+    cameraList: [{name: 'Helios 006 / Cam 001', status: 'online', atSite: true, port: 1400}],
+    down: [{name: 'Cam 001', status: 'offline'}],
+  });
+  assert.deepEqual(listed.map(camera => [camera.name, camera.status, camera.port]), [
+    ['Helios 006 / Cam 001', 'offline', 1400],
+  ]);
+  assert.equal(unitCheckPath('star4live', 0), 'unlisted');
+  assert.equal(unitCheckPath('reconeyez', 0), 'unlisted');
+  assert.equal(unitCheckPath('star4live', 2), 'cameras');
+});
+
+test('a shop unit and a camera that is away are not red Offline', () => {
+  const feed = [{
+    unit: 'HELIOS 020', placement: 'SHOP', site: null, siteNamePending: false, state: 'RED',
+    cameras: 1, online: 0, offline: 1, unknown: 0, down: [{name: 'Helios 020 / Cam 001', status: 'offline'}],
+    onlineInShop: false, publicIp: null, observedAt: fresh, source: 'star4live',
+    cameraList: [{name: 'Helios 020 / Cam 001', status: 'offline', atSite: true}],
+  }];
+  const data = boardData({feed, census: cameraFeedCensus(feed, [], now), now: cameraFeedClock(feed, now)});
+  assert.equal(data.cameras['HELIOS 020'][0].st, null);
+  assert.equal(data.cameras['HELIOS 020'][0].type, 'In the shop');
 });

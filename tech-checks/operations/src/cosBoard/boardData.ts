@@ -273,11 +273,12 @@ function cameraRows(feed: UnitCameraStatus, now: number, extras: readonly {name:
   return camerasOnUnit(feed, extras).map(camera => {
     const state = camera.removed ? 'unknown' : presentedCameraState({state: camera.status, observedAt: feed.observedAt}, now, freshWindow(feed));
     const port = typeof camera.port === 'number' && [1400, 1500, 1600, 1700, 1900].includes(camera.port) ? camera.port : null;
+    const parked = camera.away || feed.placement === 'SHOP';
     return {
       name: camera.name,
-      type: camera.removed ? 'Taken off this unit by hand' : camera.away ? 'In the shop, not at the site' : '',
+      type: camera.removed ? 'Taken off this unit by hand' : camera.away ? 'In the shop, not at the site' : feed.placement === 'SHOP' ? 'In the shop' : '',
       model: '', fw: '',
-      st: camera.removed ? null : state === 'online' ? 1 : state === 'offline' ? 0 : null,
+      st: camera.removed || (parked && state !== 'online') ? null : state === 'online' ? 1 : state === 'offline' ? 0 : null,
       lo: 0,
       ...(port ? {p: port} : {}),
     };

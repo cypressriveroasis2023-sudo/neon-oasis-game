@@ -43,7 +43,8 @@ test('the board is isolated from the rest of COS and sends nothing itself', () =
   // existing no-login connection check (the unit's shared tracker port is not that camera). The count stays exact
   // so a ninth has to be argued for here.
   assert.equal(landing.split('api.post(').length - 1, 8);
-  assert.equal(landing.split("api.post('/api/camera-health/devices/' + device.id + '/check'").length - 1, 1);
+  assert.equal(landing.split("api.post('/api/camera-health/devices/' + target.id + '/probe'").length - 1, 1);
+  assert.equal(landing.split("'/check'").length - 1, 0);
   assert.equal(landing.split("api.post('/api/unit-camera-status/check-now', {})").length - 1, 1);
   assert.match(app, /await hooks\.onRefresh\(text =>/);
   assert.equal(landing.split("api.post('/api/unit-camera-status/troubleshoot-close', {id, outcome, note})").length - 1, 1);

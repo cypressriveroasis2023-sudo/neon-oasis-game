@@ -51,10 +51,30 @@ export function camerasOnUnit(unit: CameraFeedUnit, extras: readonly {name: stri
   const removed = new Set(list.filter(camera => camera?.removed && camera.name).map(camera => String(camera.name).trim().toUpperCase()));
   const out: ListedCamera[] = [];
   const seen = new Set<string>();
+  const same = (left: string, right: string) => {
+    const a = left.trim().toUpperCase();
+    const b = right.trim().toUpperCase();
+    return a === b || (cameraShortName(left).toUpperCase() === cameraShortName(right).toUpperCase() && cameraShortName(left).length > 0);
+  };
+  const worse = (left: ProviderStatus, right: ProviderStatus): ProviderStatus =>
+    left === 'offline' || right === 'offline' ? 'offline' : left === 'online' || right === 'online' ? 'online' : 'unknown';
   const add = (name: string, status: ProviderStatus, port: number | null, removedFlag: boolean, away: boolean) => {
     const trimmed = name.trim();
     const key = trimmed.toUpperCase();
-    if (!key || seen.has(key) || (removed.has(key) && !removedFlag)) return;
+    if (!key || (removed.has(key) && !removedFlag)) return;
+    const index = out.findIndex(camera => same(camera.name, trimmed));
+    if (index >= 0) {
+      const held = out[index];
+      if (held.removed || removedFlag) return;
+      if (trimmed.includes('/') && !held.name.includes('/')) held.name = trimmed;
+      held.status = worse(held.status, removedFlag ? 'unknown' : status);
+      if (held.port == null && port != null) held.port = port;
+      if (!away) held.away = false;
+      held.onUnit = !held.removed && !held.away;
+      seen.add(key);
+      return;
+    }
+    if (seen.has(key)) return;
     seen.add(key);
     out.push({name: trimmed, status: removedFlag ? 'unknown' : status, port, removed: removedFlag, away, onUnit: !removedFlag && !away});
   };
@@ -96,25 +116,50 @@ export function cameraShortName(name: string): string {
 
 export type DeviceProbe = {
   ports: readonly number[];
-  outcome: 'error' | readonly {port: number; reachable: boolean}[];
+  outcome: 'error' | 'unavailable' | readonly {port: number; reachable: boolean}[];
 };
 
+export type ProbeTarget = {id: string; publicIp: string; ports: number[]};
+
+/** One probe per saved address and port list. Records that share it reuse the result. */
+export function probeTargets(devices: readonly {id: string; publicIp: string; ports: readonly number[]}[]): ProbeTarget[] {
+  const grouped = new Map<string, ProbeTarget>();
+  for (const device of devices) {
+    const ports = [...new Set(device.ports.filter(port => Number.isInteger(port) && port >= 1 && port <= 65535))].sort((left, right) => left - right);
+    if (!device.publicIp || !ports.length || !/^[1-9]\d{0,14}$/.test(device.id)) continue;
+    const key = device.publicIp + '\n' + ports.join(',');
+    if (!grouped.has(key)) grouped.set(key, {id: device.id, publicIp: device.publicIp, ports});
+  }
+  return [...grouped.values()];
+}
+
 /**
- * The result of this camera's own port. No answer and a broken probe stay
- * distinct from a confirmed offline. A port claimed by more than one device
- * is not guessed.
+ * The result of this camera's own port. Records that share a port set carry
+ * the same result. No answer and a broken probe stay distinct from a
+ * confirmed offline. A missing read-only probe is unavailable, not a miss.
  */
 export function assignProbes(cameras: readonly {port: number | null}[], devices: readonly DeviceProbe[]): ProbeResult[] {
+  const read = (device: DeviceProbe, port: number): ProbeResult => {
+    if (device.outcome === 'unavailable') return 'none';
+    if (device.outcome === 'error') return 'error';
+    const found = device.outcome.find(item => item.port === port);
+    if (!found || typeof found.reachable !== 'boolean') return 'error';
+    return found.reachable ? 'answering' : 'not_answering';
+  };
   return cameras.map(camera => {
     if (camera.port == null) return 'none';
-    const hits = devices.filter(device => device.ports.includes(camera.port as number));
-    if (hits.length !== 1) return hits.length ? 'error' : 'none';
-    const hit = hits[0];
-    if (hit.outcome === 'error') return 'error';
-    const port = hit.outcome.find(item => item.port === camera.port);
-    if (!port || typeof port.reachable !== 'boolean') return 'error';
-    return port.reachable ? 'answering' : 'not_answering';
+    const hits = devices.filter(device => device.ports.includes(camera.port as number)).map(device => read(device, camera.port as number));
+    if (!hits.length) return 'none';
+    const distinct = new Set(hits);
+    if (distinct.size !== 1) return 'error';
+    return hits[0];
   });
+}
+
+/** Avigilon keeps the unit service-port result. Every other unit with no listed camera is Check, never Online. */
+export function unitCheckPath(source: string | null | undefined, onUnitCameras: number): 'avigilon' | 'cameras' | 'unlisted' {
+  if (source === 'ip_check') return 'avigilon';
+  return onUnitCameras > 0 ? 'cameras' : 'unlisted';
 }
 
 export type LiveCameraFact = {
@@ -156,13 +201,13 @@ function named(line: LiveCameraLine, camera: LiveCameraFact): string {
   return line.short + ' unknown';
 }
 
-/** Router online and every camera answering is Online. Any camera that fails is Problem. A probe error is Check, and that camera is Unknown. */
+/** Router online and every camera answering is Online. A source that says offline is Problem. One miss, a probe error, or an unknown router is Check. */
 export function liveCameraCard(input: {router: 'online' | 'offline' | 'unknown'; cameras: readonly LiveCameraFact[]}): LiveCheckCard {
   const lines = input.cameras.map(lineOf);
   const answering = lines.filter(line => line.state === 'answering').length;
-  const failed = lines.some(line => line.state === 'offline' || line.state === 'not_answering');
+  const confirmedDown = lines.some(line => line.state === 'offline');
   const allAnswering = lines.length > 0 && answering === lines.length;
-  const tone: LiveCheckCard['tone'] = failed ? 'problem' : !allAnswering || input.router !== 'online' ? 'check' : 'up';
+  const tone: LiveCheckCard['tone'] = confirmedDown ? 'problem' : !allAnswering || input.router !== 'online' ? 'check' : 'up';
   const router = input.router === 'online' ? 'Router online' : input.router === 'offline' ? 'Router offline' : 'Router not confirmed';
   const pending = lines.flatMap((line, index) => line.state === 'answering' ? [] : [named(line, input.cameras[index])]);
   const detail = router + ' · ' + answering + ' of ' + lines.length + ' cameras answering' + (pending.length ? ' · ' + pending.join(' · ') : '');

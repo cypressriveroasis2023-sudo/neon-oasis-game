@@ -2,6 +2,7 @@ import {savedFleetBoard,acceptFleetBatch,completedBoard} from './savedFleetBoard
 import {projectManualShop} from './fleetShopProjection.ts';
 import {createFleetShopPlacement,FleetShopError} from './fleetShopPlacement.ts';
 import {checkSavedCamera,CameraDiagnosticError} from './cameraDiagnostics.ts';
+import {probeSavedCamera} from './cameraPortProbe.ts';
 import {withMhelpAddressMap} from './mhelpAddressMap.ts';
 import {validatedLocationProofs} from './validatedLocationProofs.ts';
 import {projectMhelpFleetLocations} from './mhelpFleetLocationProjection.ts';
@@ -606,6 +607,16 @@ export function createOperationsHandler(options) {
         if (!(context.legacyOwner && context.actorId) && !verifiedFleetIt) fail('An active COS Owner or verified IT account is required.',403);
         if (method !== 'POST') fail('Use POST for a connection check.',405);
         try { return json(await checkSavedCamera({id:path.split('/')[4],body,headers:context.headers,fetcher:requestFetch,signal:request.signal})); }
+        catch(error) { if(error instanceof CameraDiagnosticError)return json({error:error.message},error.status); throw error; }
+      }
+
+      // Read-only. Not the writing camera-health-check. Deploy this function before the card can use it.
+      if (/^\/api\/camera-health\/devices\/[^/]+\/probe$/.test(path)) {
+        if (!(context.legacyOwner && context.actorId) && !verifiedFleetIt) fail('An active COS Owner or verified IT account is required.',403);
+        if (method !== 'POST') fail('Use POST for a read-only connection probe.',405);
+        const connect = (globalThis as {Deno?: {connect?: (options: {hostname: string; port: number; signal: AbortSignal}) => Promise<{close(): void}>}}).Deno?.connect;
+        if (!connect) return json({error: 'The read-only camera probe is not available.'}, 501);
+        try { return json(await probeSavedCamera({id:path.split('/')[4],body,headers:context.headers,fetcher:requestFetch,signal:request.signal,connect:(host,port,signal)=>connect({hostname:host,port,signal})})); }
         catch(error) { if(error instanceof CameraDiagnosticError)return json({error:error.message},error.status); throw error; }
       }
 
