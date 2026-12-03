@@ -1,4 +1,5 @@
 import {itDailyCameraUrl} from '../../it-feature-availability';
+import {blocksDeviceLogin} from './deviceLoginBlock';
 import {cameraTimestamp,type CameraRow} from './cameraEvidence';
 import {cameraResourcePath} from './cameraHealthCounts';
 /** Saved destinations, never credentials or a claim of verified video. */
@@ -6,6 +7,7 @@ export function cameraCardLinks(rows:CameraRow[]){
   const found=new Map<string,{url:string;label:string}>();
   for(const row of rows){
     if(row.trackerOnly)continue;
+    if(blocksDeviceLogin(row))continue;
     if(row.evidence?.kind==='provider'&&row.evidence.source==='Reconeyez'){found.set('https://na.reconeyez.com',{url:'https://na.reconeyez.com',label:'Open Reconeyez cameras'});continue;}
     const ip=row.connection?.publicIp;
     if(typeof ip!=='string'||! /^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip)||ip.split('.').some(p=>Number(p)>255||p.length>1&&p.startsWith('0')))continue;

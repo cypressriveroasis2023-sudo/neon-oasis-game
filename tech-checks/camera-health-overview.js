@@ -88,9 +88,12 @@
     const real=g.ds.filter(d=>!d.__trackerOnly),destinations=new Map();
     for(const d of real){
       if(cameraGroup(d)==='Reconeyez'){destinations.set('https://na.reconeyez.com',{url:'https://na.reconeyez.com',label:'Open Reconeyez cameras'});continue;}
-      for(const link of root.CameraHealthHistory.connections(d,{},d.public_ip).filter(link=>link.url))destinations.set(link.url,{url:link.url,label:link.port===null?'Open public IP (HTTP default) · '+link.address:'Open '+link.address});
+      for(const link of root.CameraHealthHistory.connections(d,{},d.public_ip)){
+        if(link.url) destinations.set(link.url,{url:link.url,label:link.port===null?'Open public IP (HTTP default) · '+link.address:'Open '+link.address});
+        else destinations.set('text:'+link.address,{url:'',label:(link.label||'Address')+' · '+link.address});
+      }
     }
-    const access=[...destinations.values()].map(link=>'<a class="mini" target="_blank" rel="noopener noreferrer" href="'+esc(link.url)+'">'+esc(link.label)+' ↗</a>').join('');
+    const access=[...destinations.values()].map(link=>link.url?'<a class="mini" target="_blank" rel="noopener noreferrer" href="'+esc(link.url)+'">'+esc(link.label)+' ↗</a>':'<span class="mini">'+esc(link.label)+'</span>').join('');
     const edits=canEditConnection?real.filter(d=>cameraGroup(d)!=='Reconeyez').map(d=>'<a class="mini" href="./camera-detail.html?id='+encodeURIComponent(d.id)+'&action=edit-ip">Edit IP · '+esc(d.device_name||g.k)+'</a>').join(''):'';
     const quick='<div class="unit-card-quick-actions" aria-label="'+esc(g.k)+' quick actions">'+access+'<button type="button" class="mini unit-troubleshoot" data-unit="'+esc(g.k)+'">Troubleshoot</button><a class="mini unit-field-map-link" href="./?fieldUnit='+encodeURIComponent(root.CameraEffectivePlacement?.fieldLabel(g.ds[0])||g.k)+'">Fleet Dashboard →</a>'+(canManage&&real.length&&g.scope==='field'?'<button type="button" class="mini move-field-unit" data-unit="'+esc(g.k)+'">Edit field information</button>':'')+edits+'</div>';
     return '<article class="unitcard compact-unit '+esc(displayState)+'" data-unit="'+esc(g.k)+'"><button type="button" class="unit-card-open" aria-label="Open '+esc(g.k)+' unit details">'+

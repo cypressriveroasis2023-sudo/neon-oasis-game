@@ -8,6 +8,7 @@ const list=readFileSync(resolve(repo,'tech-checks/camera-health.html'),'utf8');
 const detail=readFileSync(resolve(repo,'tech-checks/camera-detail.html'),'utf8');
 const overview=readFileSync(resolve(repo,'tech-checks/camera-health-overview.js'),'utf8');
 const helper=readFileSync(resolve(repo,'tech-checks/camera-health-history.js'),'utf8');
+const loginRule=readFileSync(resolve(repo,'tech-checks/device-login-block.js'),'utf8').replace(/^export /m,'');
 function section(source,start,end){const a=source.indexOf(start),b=source.indexOf(end,a+start.length);if(a<0||b<0)throw new Error('Missing real presentation function');return source.slice(a,b);}
 const listRender=section(list,'function renderUnits()','\nfunction ');
 const detailRender=section(detail,'function render(){','  const liveNow=')+'}';
@@ -22,7 +23,7 @@ const sourceDetail=section(detail,'function sourceDetailText()','\n\nfunction is
 const freshCheck=section(detail,'function checkFresh(h','\nfunction hasDirectLiveProof');
 const effective=section(list,'function effectiveHealth(d)','\nfunction isCountedCamera');
 const escape="const esc=v=>String(v??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#039;'}[c]));";
-const shared=`${helper}\n${escape}
+const shared=`${loginRule}\n${helper}\n${escape}
  const $=id=>document.getElementById(id);const cameraGroup=d=>d.group||'Vigilant';
  const fixedNow=Date.parse('2026-10-06T12:30:00Z');Date.now=()=>fixedNow;
  const evidenceFresh=value=>CameraHealthHistory.timestamp(value).state==='fresh';

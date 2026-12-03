@@ -825,7 +825,9 @@ test('the other COS screens open from the board, by the names IT sees', async ({
   await expect.poll(() => inBoard(host, screens)).toEqual(['Camera Health', 'InHand Routers', 'Victron Power', '2027 Unit Tracker']);
   expect(await inBoard(host, root => root.getElementById('screensRow').hidden)).toBe(false);
   // The board says why COS's three counts differ, so nobody has to ask.
-  expect(await inBoard(host, root => root.querySelector('.foot').textContent)).toContain('counts stands and poles as well');
+  // In Field is every mHelp equipment row. The camera tiles are a smaller set. The sentence
+  // was rewritten on 2 Dec when those two counts were split; it still names stands and poles.
+  expect(await inBoard(host, root => root.querySelector('.foot').textContent)).toContain('In Field is the mHelp equipment total, including stands and poles.');
   await inBoard(host, root => { [...root.querySelectorAll('#screensLinks button')].find(button => button.textContent === 'Camera Health').click(); });
   await expect.poll(() => host.evaluate(element => element.ownerDocument.defaultView.location.hash)).toBe('#camera-health');
 });
@@ -1187,7 +1189,8 @@ test('shows only a unique saved InHand router beside the camera check without me
   await expect(host).toBeVisible();
   const pick = selector => inBoard(host, (root,s) => root.querySelector(s).click(), selector);
   const quick = () => inBoard(host, root => root.querySelector('#panel .router-quick')?.textContent || '');
-  await expect.poll(() => tiles(host)).toMatchObject({Down:'1'});
+  // The camera tiles were renamed Online / Offline on 2 Dec. The card's own word for that unit stays Down.
+  await expect.poll(() => tiles(host)).toMatchObject({Offline:'1'});
   await openUnit(host, 'Spotter 002');
   await expect.poll(quick).toContain('Connected');
   expect(await panel(host)).toContain('Down');
@@ -1303,5 +1306,64 @@ test('the Cameras tab lists every field camera with its address and port, and th
   await inBoard(host, root => root.querySelector('#camList .unitlk').click());
   await expect.poll(() => panel(host)).toContain('Unit IP203.0.113.42');
   expect(await panel(host)).toContain('203.0.113.42:1400');
+  expect(state.errors).toEqual([]);
+});
+
+test('Avigilon and Spotter 179HDC-4 camera rows render no login link, and camera issues with no list read No reading', async ({page}) => {
+  // 203.0.113.0/24 is the documentation range. Nothing here is a real unit address.
+  const sniperIp = '203.0.113.50', hdcIp = '203.0.113.51', otherIp = '203.0.113.53';
+  const rows = [
+    unit('SNIPER 410', {state: 'RED', online: 0, offline: 1, source: 'ip_check', publicIp: sniperIp,
+      cameraList: [{name: 'SNIPER 410 / Cam 1', status: 'offline', atSite: true, port: 1400}]}),
+    unit('SPOTTER 179', {publicIp: hdcIp,
+      cameraList: [{name: 'SPOTTER 179 / Cam 1', status: 'online', atSite: true, port: 1400}]}),
+    unit('SPOTTER 330', {state: 'YELLOW', cameras: 2, online: 1, offline: 1, publicIp: '203.0.113.52', cameraList: []}),
+    unit('SPOTTER 221', {publicIp: otherIp,
+      cameraList: [{name: 'SPOTTER 221 / Cam 1', status: 'online', atSite: true, port: 1500}]}),
+  ];
+  const {host, state} = await phoneBoard(page, rows);
+  await inBoard(host, root => root.getElementById('tabCams').click());
+  await inBoard(host, root => [...root.querySelectorAll('#camChips .chip')].find(chip => chip.textContent.startsWith('All')).click());
+  const shown = () => inBoard(host, root => [...root.querySelectorAll('#camList .camrow')].map(row => ({
+    text: row.textContent,
+    links: [...row.querySelectorAll('a.camlk, a.lk')].map(link => link.textContent),
+  })));
+  await expect.poll(async () => (await shown()).length).toBe(4);
+  const find = (rowsNow, bit) => rowsNow.find(row => row.text.includes(bit));
+  const all = await shown();
+  const sniper = find(all, 'SNIPER 410');
+  const hdc = find(all, 'SPOTTER 179');
+  const issues = find(all, 'Spotter 330');
+  const other = find(all, 'SPOTTER 221');
+  expect(sniper.links).toEqual([]);
+  expect(sniper.text).toContain(sniperIp + ':1400');
+  expect(sniper.text).not.toMatch(/\bWeb\b|\bHTTPS\b/);
+  expect(hdc.links).toEqual([]);
+  expect(hdc.text).toContain(hdcIp + ':1400');
+  expect(hdc.text).not.toMatch(/\bWeb\b|\bHTTPS\b/);
+  expect(issues.text).toContain('No reading');
+  expect(issues.text).not.toContain('Offline');
+  expect(other.links).toEqual(['Web', 'HTTPS']);
+  expect(other.text).toContain(otherIp + ':1500');
+  const apps = () => inBoard(host, (root, ip) => ({
+    text: root.getElementById('cardApps')?.textContent || '',
+    hrefs: [...root.querySelectorAll('#cardApps a')].map(link => link.getAttribute('href') || ''),
+  }), null);
+  const openApps = async (label, ip) => {
+    await inBoard(host, (root, name) => [...root.querySelectorAll('#camList .unitlk')].find(button => button.textContent.startsWith(name)).click(), label);
+    await expect.poll(async () => (await apps()).text).toContain(ip);
+    const box = await apps();
+    expect(box.hrefs.some(href => href.includes(ip))).toBe(false);
+    expect(box.text).toMatch(/80|1400|443|8443/);
+    const rows = await inBoard(host, root => ({
+      text: root.getElementById('cameraRows').textContent,
+      links: [...root.querySelectorAll('#cameraRows a')].map(link => link.textContent),
+    }));
+    expect(rows.links).toEqual([]);
+    expect(rows.text).toContain(ip + ':1400');
+    await inBoard(host, root => root.querySelector('#panel .close').click());
+  };
+  await openApps('Sniper 410', sniperIp);
+  await openApps('Spotter 179', hdcIp);
   expect(state.errors).toEqual([]);
 });

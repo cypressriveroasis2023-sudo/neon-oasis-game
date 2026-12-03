@@ -17,6 +17,7 @@ import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
+import {blocksDeviceLogin} from '../deviceLoginBlock';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -838,7 +839,7 @@ function camsBox(v){
   /* James, 25 Nov: "a link to each cameras interface directly." Each camera's own page through the router's forwarded
      port (1400 → .14, 1500 → .15, 1600 → .16, 1700 → .17, 1900 → .19; https on the same port + 43). */
   const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
-  const camLinks = c => v.u.s!=="a" && ip && c.p ? h("span",{class:"camlinks"},
+  const camLinks = c => !blocksDeviceLogin(v, c) && ip && c.p ? h("span",{class:"camlinks"},
     h("a",{class:"lk camlk",href:"http://"+ip+":"+c.p,target:"_blank",rel:"noopener noreferrer"},"Web"),
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr, list.map(c=>h("div",{class:"cam"},
@@ -854,7 +855,7 @@ function camAddr(ip, c){
   const at = ip ? ip+":"+c.p : ":"+c.p;
   return h("span",{class:"camaddr"},h("b",{text:at}),h("small",{text:"inside 192.168.10."+(c.p/100)}),ip ? copyBtn(at,"Address copied.") : null);
 }
-function portRows(ip, ports){ return h("div",{class:"camaddr ports"},...ports.map(([label,port,proto])=>h("a",{class:"lk camlk",href:proto+"://"+ip+((port===80||port===443)?"":":"+port),target:"_blank",rel:"noopener noreferrer"},label+" :"+port))); }
+function portRows(ip, ports){ return h("div",{class:"camaddr ports"},...ports.map(([label,port])=>h("span",null,h("b",{text:ip+((port===80||port===443)?"":":"+port)}),h("small",{text:label+" :"+port})))); }
 /* The unit's InHand router, from the 30-minute InHand pull. A hint only: router up never means the cameras are up.
    No SIM numbers ever reach the board. The router page is plain http on a public address, so it opens in a new tab. */
 const secOf = iso => { const t=Date.parse(iso||""); return isFinite(t) ? Math.round(t/1000) : 0; };
@@ -1037,9 +1038,11 @@ function openBox(v){
   if(u.rs || u.rr || u.ri) sys.push(lk("InHand routers","https://iot.inhandnetworks.com/device/list"));
   if(v.type==="Helios" || /^Helios/.test(v.type)) sys.push(lk("Victron VRM","https://vrm.victronenergy.com/"));
   sys.push(lk("Watchful","https://v2.watchful.co.nz/alerts"));
-  if(v.ip && IPV4.test(v.ip)){
-    const ports = u.s==="a" ? [["Web","http",80],["HTTPS","https",443],["HTTPS 8443","https",8443]] : u.s==="v" ? [["Port 80","http",80],["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : [];
-    for(const [label,proto,port] of ports) own.push(lk(label, proto+"://"+v.ip+((port===80||port===443) ? "" : ":"+port)));
+  const devicePorts = v.ip && IPV4.test(v.ip) ? (u.s==="a" ? [["Web","http",80],["HTTPS","https",443],["HTTPS 8443","https",8443]] : u.s==="v" ? [["Port 80","http",80],["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : []) : [];
+  const deviceText = devicePorts.map(([label,,port]) => label+" "+v.ip+((port===80||port===443) ? "" : ":"+port)).join(" · ");
+  /* Avigilon / Sniper and SPOTTER 179 keep the address as text. Router page stays a link. */
+  if(!blocksDeviceLogin(v)){
+    for(const [label,proto,port] of devicePorts) own.push(lk(label, proto+"://"+v.ip+((port===80||port===443) ? "" : ":"+port)));
   }
   if(u.ri && IPV4.test(u.ri) && /^\d+$/.test(u.rp)) own.push(lk("Router page", "http://"+u.ri+":"+u.rp));
   /* SIM and cell signal (James, 25 Nov): carrier coverage at the site, carrier outages, and Simetry to work on the SIM.
@@ -1051,6 +1054,7 @@ function openBox(v){
     h("div",{class:"links"},sys,copy),
     h("p",{class:"note",style:"margin-top:10px",text:"SIM and cell signal: check the carrier's coverage at the site, look for a carrier outage, and work on the SIM in Simetry."}),
     h("div",{class:"links simtools"},sim),
+    blocksDeviceLogin(v) && deviceText ? h("p",{class:"note",style:"margin-top:10px",text:deviceText}) : null,
     own.length ? h("p",{class:"note",style:"margin-top:10px",text:"This unit's own pages. They only open if the unit is online and your network can reach it."}) : null,
     own.length ? h("div",{class:"links"},own) : null); }
 function logBox(){ return null; }
@@ -1308,7 +1312,9 @@ function drawPanel(){
 
   const ob = openBox(v);
   if(ob) ob.id="cardApps";
-  const dg = diagBox(v, null);
+  /* The Dec 2 inventory split passed null here and the what-to-do steps dropped off the card.
+     A Sniper with no IP still has to say why it is Unknown and point at Fix the record. */
+  const dg = diagBox(v, steps(v));
   /* Fix it */
   const can = S.can===true;
   const fx=h("div",{class:"box",id:"cardFix"},h("h3",{text:"Fix the record"}),h("p",{class:"note",text:"Only when COS has this unit's facts wrong. These change the record, not the cameras."}));
@@ -2432,8 +2438,10 @@ function camItems(){
     const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
     const list = S.dev && S.dev[v.k];
     if(list && list.length) for(const c of list) out.push({v, ip, name:c.name, p:c.p, st: c.st===1 ? "on" : c.st===0 ? "off" : "unk", lo:c.lo, cam:c});
+    /* No named camera, so there is no per-camera offline reading. Up can still say Online.
+       Down and camera issues stay Unknown / No reading: failures never map to Offline. */
     else out.push({v, ip, name: v.u.s==="a" ? "Avigilon unit (one check for the whole unit)" : v.u.s==="r" ? "Recon unit (no camera list)" : "No camera list", p:0,
-      st: v.fs==="up" ? "on" : (v.fs==="down"||v.fs==="issues") ? "off" : "unk", lo:0, unitOnly:true});
+      st: v.fs==="up" ? "on" : "unk", lo:0, unitOnly:true});
   }
   return out;
 }
@@ -2454,14 +2462,14 @@ function drawCams(){
 function camRow(x){
   const st = x.st==="on" ? ["ok","Online"] : x.st==="off" ? ["bad","Offline"+(x.lo ? " since "+when(x.lo) : "")] : ["unk","No reading"];
   const links=[];
-  if(x.ip && x.p){ links.push(h("a",{class:"lk camlk",href:"http://"+x.ip+":"+x.p,target:"_blank",rel:"noopener noreferrer"},"Web")); links.push(h("a",{class:"lk camlk",href:"https://"+x.ip+":"+(x.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")); }
-  else if(x.ip && x.v.u.s==="a"){ links.push(h("a",{class:"lk camlk",href:"http://"+x.ip,target:"_blank",rel:"noopener noreferrer"},"Web :80")); links.push(h("a",{class:"lk camlk",href:"https://"+x.ip+":8443",target:"_blank",rel:"noopener noreferrer"},"HTTPS :8443")); }
+  if(x.ip && x.p && !blocksDeviceLogin(x.v, x.cam)){ links.push(h("a",{class:"lk camlk",href:"http://"+x.ip+":"+x.p,target:"_blank",rel:"noopener noreferrer"},"Web")); links.push(h("a",{class:"lk camlk",href:"https://"+x.ip+":"+(x.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")); }
   const addr = x.ip ? (x.p ? x.ip+":"+x.p : x.ip) : "No IP saved";
+  const portNote = x.p ? h("small",{text:"inside 192.168.10."+(x.p/100)}) : (x.unitOnly && x.ip && x.v.u.s==="a" ? h("small",{text:"80 · 443 · 8443"}) : null);
   return h("div",{class:"camrow c-"+x.st},
     h("div",{class:"cw"},h("b",{text:x.name}),
       h("button",{class:"unitlk",type:"button",onclick:()=>openUnit(x.v.id)},x.v.name+(x.v.site?" · "+x.v.site:""))),
     h("span",{class:"cst "+st[0],text:st[1]}),
-    h("div",{class:"camaddr"},h("b",{text:addr}),x.p ? h("small",{text:"inside 192.168.10."+(x.p/100)}) : null,x.ip ? copyBtn(x.p ? x.ip+":"+x.p : x.ip,"Address copied.") : null,...links));
+    h("div",{class:"camaddr"},h("b",{text:addr}),portNote,x.ip ? copyBtn(x.p ? x.ip+":"+x.p : x.ip,"Address copied.") : null,...links));
 }
 
 /* ---------- data in ---------- */

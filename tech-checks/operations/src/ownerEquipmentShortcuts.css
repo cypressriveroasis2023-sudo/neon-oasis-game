@@ -1,15 +1,39 @@
 /* Keep the Owner's existing primary and phone navigation; surface the
    equipment tools as a separate group when the desktop sidebar is open. */
 #root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
   border-top: 1px solid #294057;
   margin-top: 12px;
   padding-top: 12px;
   gap: 4px !important;
 }
 #root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts button {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start !important;
+  width: 100%;
   min-height: 44px !important;
   padding: 7px 9px !important;
   gap: 8px !important;
+  border: 0 !important;
+  border-radius: 9px !important;
+  background: transparent !important;
+  color: #e8eef5 !important;
+  font-weight: 600 !important;
+  text-align: left !important;
+}
+#root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts button.cos-approved-selected {
+  background: var(--approved-red) !important;
+  color: #fff !important;
+}
+#root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts button:hover:not(.cos-approved-selected) {
+  background: #223e59 !important;
+  color: #fff !important;
+}
+#root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts button:focus-visible {
+  outline: 3px solid #fff !important;
+  outline-offset: -4px;
 }
 #root .operations-shell.cos-approved-shell .operations-sidebar .cos-owner-equipment-shortcuts svg {
   width: 17px;

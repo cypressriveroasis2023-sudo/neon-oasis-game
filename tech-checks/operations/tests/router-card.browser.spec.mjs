@@ -62,7 +62,7 @@ test('a unit card shows its router: Connected, the :8080 button, signal and carr
   expect(box.text).not.toMatch(/iccid|imsi|89\d{15,}/i);
   // A field unit with no router linked says so, and points to the InHand Routers screen.
   await inBoard(host, root => root.querySelector('#panel .close').click());
-  await inBoard(host, root => [...root.querySelectorAll('.tile')].find(t => t.querySelector('.lab').textContent === 'Up')?.click());
+  await inBoard(host, root => [...root.querySelectorAll('.tile')].find(t => t.querySelector('.lab').textContent === 'Online')?.click());
   await openUnit(host, 'Helios 001');
   await expect.poll(() => inBoard(host, root => root.getElementById('panel').textContent)).toContain('No InHand router is linked to this unit');
 });
