@@ -11,7 +11,10 @@ Status: **DRY RUN, live since Thu 3 Dec 2026 ~4:55 PM CT** (James: "GO … send 
   - 5 field units not watched (no Tech Check record).
   - Gmail send confirmed (summary message `1a23e1c645a5686e`).
 - **Ticket census ON** since ~23:10 UTC (James: "ticket go"): cron job 24, `25,55`. A unit's tickets count as known only after the census has read that unit's own list (2 units per run, a full pass in about 4.5 days). Until then, the unit's 110 customer email is held, and James gets the note with the exact customer email inside.
-- **Not on the census list:** 91 field units aren't in `links`, so the census never reads their tickets, and their customer emails stay held. Decide before going live.
+- **Tickets are checked first** (James, 17:03 CT: "always need to check mhelp tickets before it has an issue"; `20261203_down_unit_email_ticket_first_v3.sql`):
+  - The census reads from a queue: units about to be emailed first, then every field unit in rotation (the 91 missing from `links` included).
+  - A customer email goes only after a read of that unit's own mHelp tickets made after it went down.
+  - It waits quietly up to 60 minutes. After that, James gets a held note with the email inside.
 - **Going live** is `update app_private.down_email_config set mode = 'live' … where singleton;`, only on James's separate go after the week (about Thu 10 Dec).
 Built to "Down-unit emails: build spec for Claude" (James's decisions, Thu 3 Dec 2026).
 

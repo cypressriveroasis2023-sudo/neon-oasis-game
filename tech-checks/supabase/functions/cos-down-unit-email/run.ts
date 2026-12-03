@@ -13,18 +13,18 @@ export type UnitState = {unit_key: string; product_id: string; label: string; st
   pending_since: string | null; last_answer_at: string | null; last_probe_at: string | null; last_probe_result: string | null;
   site_key: string | null; site_since: string | null; placement: string | null; outage_id: string | null; checks: Check[]; reason: string | null};
 export type Outage = {id: string; unit_key: string; product_id: string; label: string; started_at: string; confirmed_at: string; cls: Cls; why: string;
-  route: Route; customer_state: 'not_customer' | 'sent' | 'held_hours' | 'held_ticket' | 'held_ticket_unknown' | 'held_cap';
+  route: Route; customer_state: 'not_customer' | 'sent' | 'held_hours' | 'held_ticket' | 'held_ticket_unknown' | 'waiting_ticket' | 'held_cap';
   internal_sent: boolean; closed_at: string | null; back_state: 'none' | 'pending_window' | 'sent' | 'not_needed';
   facts: {unit: string; category: string; customer: string; site: string; city: string; contactName: string | null; recorder: boolean}};
 export type TcUnit = {key: string; name: string; ips: string[]; cams: number; offlineFresh: number; routerOnline: boolean | null};
 export type Roster = {fresh: boolean; reason?: string; items: Item[]; contacts: Array<{customerId: string; name: string | null; email: string | null}>;
-  tickets: Ticket[]; ticketsKnown: boolean; ticketCovered?: string[]};
+  tickets: Ticket[]; ticketsKnown: boolean; ticketCovered?: string[]; ticketChecked?: Record<string, string>};
 export type LogRow = {unit_key: string | null; product_id: string | null; kind: 'check' | 'decision' | 'email' | 'run'; decision: string;
   detail: Record<string, unknown>; mode: string; at: string};
 export type Deps = {
   now: () => Date;
   load: () => Promise<{config: Record<string, unknown>; units: UnitState[]; outages: Outage[]}>;
-  roster: () => Promise<Roster>;
+  roster: (want: string[]) => Promise<Roster>;
   techcheck: () => Promise<TcUnit[]>;
   probe: (ip: string, port: number) => Promise<{ok: boolean; error?: string}>;
   claim: (outageId: string, kind: string, mode: string, mail: Mail, recipients: Mail) => Promise<boolean>;
@@ -64,7 +64,12 @@ export async function runOnce(d: Deps) {
 
   // Inputs must be current, or nothing is decided this run.
   let roster: Roster, tc: TcUnit[];
-  try { [roster, tc] = await Promise.all([d.roster(), d.techcheck()]); }
+  // Units about to be emailed go to the front of the mHelp ticket read (James: always check mHelp tickets first).
+  // Only until the unit's tickets have been read since it went down (a long outage does not take a read slot every run).
+  const waiting = new Set(loaded.outages.filter(o => !o.closed_at && (o.customer_state === 'waiting_ticket' || o.customer_state === 'held_ticket_unknown')).map(o => o.unit_key));
+  const want = loaded.units.filter(u => (u.state === 'pending' || (u.state === 'down' && waiting.has(u.unit_key))) && /^[1-9][0-9]{0,14}$/.test(u.product_id || ''))
+    .map(u => u.product_id).slice(0, 20);
+  try { [roster, tc] = await Promise.all([d.roster(want), d.techcheck()]); }
   catch (e) { L(null, null, 'run', 'inputs_unavailable', {error: String((e as Error).message).slice(0, 200)}); await d.save({units: [], outages: [], log}); return {mode: cfg.mode, stopped: 'inputs_unavailable'}; }
   if (!roster.fresh) { L(null, null, 'run', 'inputs_not_current', {reason: roster.reason || 'mHelp read not current'}); await d.save({units: [], outages: [], log}); return {mode: cfg.mode, stopped: 'inputs_not_current'}; }
 
@@ -101,10 +106,12 @@ export async function runOnce(d: Deps) {
       return;
     }
     if (!tk.known && cfg.ticket_unknown_policy === 'hold') {
+      // The unit is first in line for the next ticket read (every 30 min): wait quietly up to an hour for it.
+      if (now.getTime() - ms(o.confirmed_at) < 60 * 60000) { if (o.customer_state !== 'held_ticket_unknown') o.customer_state = 'waiting_ticket'; return; }
       if (o.customer_state !== 'held_ticket_unknown') {
         o.customer_state = 'held_ticket_unknown';
         jobs.push({outage: o, kind: 'internal_note', customer: false, mail: {...internalDownMail(downFacts(o, st, tk), 'HELD: ticket check unavailable',
-          'Customer email HELD: the mHelp ticket read has no current data, so COS cannot tell whether the customer was already called.' + heldCopy(o, st, tk)), to: [IT], bcc: [JAMES]}});
+          'Customer email HELD: mHelp tickets for this unit have not been read since it went down, so COS cannot tell whether the customer was already called. It goes once they are read and show no open ticket.' + heldCopy(o, st, tk)), to: [IT], bcc: [JAMES]}});
       }
       return;
     }
@@ -148,7 +155,11 @@ export async function runOnce(d: Deps) {
     st.site_key = site; st.placement = i.placement;
     states.set(key, st);
 
-    const tk = ticketState(i.productId, roster.tickets, roster.ticketsKnown && (roster.ticketCovered === undefined || covered.has(i.productId)), now, cfg);
+    // Tickets are known for a unit only from a read of that unit's own mHelp tickets made after it went down.
+    const since = st.pending_since ? ms(st.pending_since) : now.getTime() - 86400000;
+    const readAt = roster.ticketChecked ? ms(roster.ticketChecked[i.productId] || null) : NaN;
+    const tk = ticketState(i.productId, roster.tickets, roster.ticketsKnown && (roster.ticketChecked ? readAt >= since
+      : roster.ticketCovered === undefined || covered.has(i.productId)), now, cfg);
     let out: string | null = null;
     if (i.placement !== 'FIELD') out = 'not in the field';
     else if (i.lifecycle !== 'UNFLAGGED') out = 'mHelp ' + i.lifecycle;
