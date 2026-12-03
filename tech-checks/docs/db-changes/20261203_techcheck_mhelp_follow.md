@@ -62,7 +62,7 @@ drop table app_private.techcheck_equipment_mhelp, app_private.cos_mhelp_follow_s
 
 ## Follow-up, same day: rows mHelp does not list are left off the Check Out list
 
-**Applied 2026-12-03 15:42 UTC**, James's go ("240 and 227 are not in mhelp / yes proceed go"), migration
+**Applied 2026-12-03 15:36 UTC**, James's go ("240 and 227 are not in mhelp / yes proceed go"), migration
 `techcheck_mhelp_follow_hide_v1`. Source: `tech-checks/database-maintenance/techcheck-mhelp-follow-hide-v1.sql`.
 
 - Why: the 101 handoff rows held as "Not on the mHelp equipment list" (224 rows in all) read as missing units. They are
