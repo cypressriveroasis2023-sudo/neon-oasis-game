@@ -4,12 +4,15 @@ import {CameraDiagnosticError} from './cameraDiagnostics.ts';
 /**
  * Read-only port probe for "Check this unit now".
  *
- * NOT DEPLOYED. The live camera-health-check function writes: it updates a
- * router's current status, saves a camera offline after one short miss, and
- * increments failure counts. This path connects to the saved public address
- * and returns what answered. It does not call that function and it does not
- * write. The owner deploys cos-operations-pages before the card can use it.
+ * NOT DEPLOYED. The copy under tech-checks/supabase/functions/cos-operations-pages
+ * is not what production runs. The live function is the recorded v173 bundle.
+ * The same route is a reviewed patch, camera-port-probe-v173, applied by
+ * "Deploy recorded cos-operations-pages patch" after the owner says yes.
  * Until that deploy, the route is missing and the card shows Check.
+ *
+ * This path connects to the saved public address and returns what answered.
+ * It does not call camera-health-check and it does not write. Sniper and
+ * Avigilon (ip_check) records are refused before any connect.
  */
 export const CAMERA_PORT_PROBE_CONTRACT = 'COS_CAMERA_PORT_PROBE_V1' as const;
 
@@ -30,17 +33,36 @@ function deny(message: string, status = 503): never {
   throw new CameraDiagnosticError(message, status);
 }
 
-/** One TCP attempt. A miss is not saved. A second attempt is the caller's choice. */
+/**
+ * One TCP attempt. A miss is not saved. The timer is raced with the connect,
+ * the same way camera-health-check bounds a connect, so a connect that ignores
+ * the abort signal still ends. A second attempt is the caller's choice.
+ */
 export async function connectPort(connect: ProbeConnect, host: string, port: number, signal: AbortSignal, timeoutMs = 2200): Promise<{reachable: boolean; latencyMs: number | null}> {
   const started = Date.now();
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.addEventListener('abort', cancel, {once: true});
-  const timer = setTimeout(cancel, timeoutMs);
+  if (signal.aborted) controller.abort();
   let opened: {close(): void} | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    if (signal.aborted) return {reachable: false, latencyMs: null};
-    opened = await connect(host, port, controller.signal);
+    const connection = Promise.resolve(connect(host, port, controller.signal)).then(conn => {
+      if (controller.signal.aborted) {
+        try { conn.close(); } catch { /* already closed */ }
+        throw new Error('timeout');
+      }
+      return conn;
+    });
+    opened = await Promise.race([
+      connection,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error('timeout'));
+        }, timeoutMs);
+      }),
+    ]);
     if (controller.signal.aborted) return {reachable: false, latencyMs: null};
     return {reachable: true, latencyMs: Math.max(0, Date.now() - started)};
   } catch {
@@ -86,11 +108,13 @@ export async function probeSavedCamera(input: {
   const timer = setTimeout(cancel, 25000);
   const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co';
   try {
-    const saved = await fetcher(base + '/rest/v1/camera_devices?id=eq.' + id + '&select=id,unit_key,public_ip,expected_ports,monitoring_enabled', {headers, signal: controller.signal});
+    const saved = await fetcher(base + '/rest/v1/camera_devices?id=eq.' + id + '&select=id,unit_key,public_ip,expected_ports,monitoring_enabled,monitoring_profile', {headers, signal: controller.signal});
     if (!saved.ok) deny('The saved camera connection could not be verified.', [401, 403].includes(saved.status) ? saved.status : 503);
     const rows = await saved.json();
     if (!Array.isArray(rows) || rows.length !== 1) deny('This camera record is unavailable. Refresh the unit.', 409);
     const device = rows[0];
+    const profile = String(device.monitoring_profile || '').trim().toLowerCase();
+    if (profile === 'sniper' || profile === 'ip_check') deny('Avigilon units are checked as one unit, not camera by camera.', 409);
     const connection = savedCameraConnection(device.public_ip, device.expected_ports);
     if (!connection || device.monitoring_enabled === false) deny('This camera has no enabled public connection to check.', 409);
     const ports = [...new Set(sent.ports as number[])].sort((left, right) => left - right);

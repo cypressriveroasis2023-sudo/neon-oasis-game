@@ -69,7 +69,8 @@ export function camerasOnUnit(unit: CameraFeedUnit, extras: readonly {name: stri
       if (trimmed.includes('/') && !held.name.includes('/')) held.name = trimmed;
       held.status = worse(held.status, removedFlag ? 'unknown' : status);
       if (held.port == null && port != null) held.port = port;
-      if (!away) held.away = false;
+      // Away wins. A camera also named on the down list is still away, and is not probed.
+      if (away) held.away = true;
       held.onUnit = !held.removed && !held.away;
       seen.add(key);
       return;

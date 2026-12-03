@@ -1,0 +1,60 @@
+{
+  "description": "Add POST /api/camera-health/devices/:id/probe to the recorded v173 bundle. TCP only, no camera-health-check write. Sniper and ip_check records are refused before any connect. Requires live v173 archive dad48cbb1d774c7e5eacb95cd336f505b1de6d391fb08e016bbce6d2d5664a91. Preparation only. Do not deploy from this pull request.",
+  "authorization": "Preparation only. Dispatch still requires the owner to type the patch name. This file does not deploy anything.",
+  "releaseStatus": "PREPARATION_ONLY",
+  "slug": "cos-operations-pages",
+  "projectRef": "tughscoxralhofrckvxy",
+  "sourceRecord": "tech-checks/docs/cos-operations-pages-v173-live/serve.ts",
+  "sourceDir": "tech-checks/docs/vision-native-preview-20261107/source",
+  "sourceCommit": "recorded from live v173 on 2026-12-03",
+  "deployedFileNames": {
+    "deno.json": "cos-operations-pages/deno.json",
+    "productCheckSource.ts": "cos-operations-pages/productCheckSource.ts",
+    "productTcpRuntime.ts": "cos-operations-pages/productTcpRuntime.ts",
+    "productVerifyNow.ts": "cos-operations-pages/productVerifyNow.ts",
+    "savedFleetBoard.mjs": "cos-operations-pages/savedFleetBoard.mjs",
+    "serve.ts": "cos-operations-pages/serve.ts",
+    "trackerEndpointProducer.mjs": "cos-operations-pages/trackerEndpointProducer.mjs",
+    "trackerEndpointRead.mjs": "cos-operations-pages/trackerEndpointRead.mjs"
+  },
+  "entrypointPath": "cos-operations-pages/serve.ts",
+  "importMapPath": "cos-operations-pages/deno.json",
+  "verifyJwt": false,
+  "sourceOverrides": {
+    "serve.ts": "tech-checks/docs/cos-operations-pages-v173-live/serve.ts",
+    "savedFleetBoard.mjs": "tech-checks/docs/cos-operations-pages-v168-entry/savedFleetBoard.mjs"
+  },
+  "requireLiveBeforeDeploy": {
+    "status": "ACTIVE",
+    "version": 173,
+    "ezbr_sha256": "dad48cbb1d774c7e5eacb95cd336f505b1de6d391fb08e016bbce6d2d5664a91"
+  },
+  "edits": [
+    {
+      "file": "serve.ts",
+      "needle": "try{return json(await CosInlineCameraDiagnostics.checkSavedCamera({id:path.split(\"/\")[4],body,headers:context.headers,fetcher:requestFetch,signal:request.signal}));}catch(error){if(error instanceof CosInlineCameraDiagnostics.CameraDiagnosticError)return json({error:error.message},error.status);throw error;}}",
+      "replacement": "try{return json(await CosInlineCameraDiagnostics.checkSavedCamera({id:path.split(\"/\")[4],body,headers:context.headers,fetcher:requestFetch,signal:request.signal}));}catch(error){if(error instanceof CosInlineCameraDiagnostics.CameraDiagnosticError)return json({error:error.message},error.status);throw error;}}async function probeSavedCameraLive(input){const id=input.id,body=input.body,headers=input.headers,fetcher=input.fetcher,connect=input.connect;const deny=(message,status=503)=>{throw new CosInlineCameraDiagnostics.CameraDiagnosticError(message,status)};if(!/^[1-9]\\d{0,14}$/.test(id)||!Number.isSafeInteger(Number(id)))deny(\"Invalid camera record.\",400);const sent=body;if(!sent||typeof sent!==\"object\"||Array.isArray(sent)||Object.keys(sent).sort().join(\",\")!==\"mode,ports,publicIp,unitKey\"||sent.mode!==\"ports\"||typeof sent.unitKey!==\"string\"||sent.unitKey.length>250||typeof sent.publicIp!==\"string\"||!Array.isArray(sent.ports)||!sent.ports.length||sent.ports.length>32||sent.ports.some(port=>!Number.isInteger(port)||port<1||port>65535))deny(\"Use the saved camera connection.\",400);const controller=new AbortController(),cancel=()=>controller.abort();input.signal&&input.signal.addEventListener(\"abort\",cancel,{once:true});if(input.signal&&input.signal.aborted)cancel();const outer=setTimeout(cancel,25000);const base=\"https://goqrnolcvqnirjmzaeyk.supabase.co\";const savedProbeConnection=(ip,ports)=>{if(typeof ip!==\"string\")return;const address=ip.replace(/\\/32$/,\"\"),parts=address.split(\".\");if(parts.length!==4||parts.some(part=>!/^(?:0|[1-9]\\d{0,2})$/.test(part)||Number(part)>255))return;const a=Number(parts[0]),b=Number(parts[1]),c=Number(parts[2]);if(a===0||a===10||a===127||a>=224||a===100&&b>=64&&b<=127||a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&(b===168||b===0&&(c===0||c===2))||a===198&&(b===18||b===19||b===51&&c===100)||a===203&&b===0&&c===113)return;return {publicIp:address,ports:Array.isArray(ports)?[...new Set(ports.filter(p=>typeof p===\"number\"&&Number.isInteger(p)&&p>=1&&p<=65535))].sort((x,y)=>x-y):[]}};const connectPort=async(host,port,signal,timeoutMs=2200)=>{const started=Date.now(),own=new AbortController(),stop=()=>own.abort();signal.addEventListener(\"abort\",stop,{once:true});if(signal.aborted)own.abort();let opened,beat;try{const connection=Promise.resolve(connect(host,port,own.signal)).then(conn=>{if(own.signal.aborted){try{conn.close()}catch(e){}throw new Error(\"timeout\")}return conn});opened=await Promise.race([connection,new Promise((_,reject)=>{beat=setTimeout(()=>{own.abort();reject(new Error(\"timeout\"))},timeoutMs)})]);if(own.signal.aborted)return {reachable:false,latencyMs:null};return {reachable:true,latencyMs:Math.max(0,Date.now()-started)}}catch(e){return {reachable:false,latencyMs:null}}finally{clearTimeout(beat);signal.removeEventListener(\"abort\",stop);try{opened&&opened.close()}catch(e){}}};const probePort=async(host,port,signal)=>{const first=await connectPort(host,port,signal);if(first.reachable||signal.aborted)return first;return connectPort(host,port,signal)};try{const saved=await fetcher(base+\"/rest/v1/camera_devices?id=eq.\"+id+\"&select=id,unit_key,public_ip,expected_ports,monitoring_enabled,monitoring_profile\",{headers,signal:controller.signal});if(!saved.ok)deny(\"The saved camera connection could not be verified.\",[401,403].includes(saved.status)?saved.status:503);const rows=await saved.json();if(!Array.isArray(rows)||rows.length!==1)deny(\"This camera record is unavailable. Refresh the unit.\",409);const device=rows[0];const profile=String(device.monitoring_profile||\"\").trim().toLowerCase();if(profile===\"sniper\"||profile===\"ip_check\")deny(\"Avigilon units are checked as one unit, not camera by camera.\",409);const connection=savedProbeConnection(device.public_ip,device.expected_ports);if(!connection||device.monitoring_enabled===false)deny(\"This camera has no enabled public connection to check.\",409);const ports=[...new Set(sent.ports)].sort((x,y)=>x-y);if(device.unit_key!==sent.unitKey||connection.publicIp!==sent.publicIp||JSON.stringify(connection.ports)!==JSON.stringify(ports))deny(\"The saved connection changed. Refresh this unit before checking it.\",409);const checked=await Promise.all(ports.map(async port=>{const result=await probePort(connection.publicIp,port,controller.signal);return {port,reachable:result.reachable,latencyMs:result.latencyMs}}));return {contract:\"COS_CAMERA_PORT_PROBE_V1\",probeOnly:true,deviceId:Number(id),unitKey:device.unit_key,publicIp:connection.publicIp,mode:\"ports\",checkedAt:new Date().toISOString(),ports:checked}}catch(error){if(error instanceof CosInlineCameraDiagnostics.CameraDiagnosticError)throw error;return deny(\"The read-only connection check could not be completed. Nothing was saved.\")}finally{clearTimeout(outer);input.signal&&input.signal.removeEventListener(\"abort\",cancel)}}if(/^\\/api\\/camera-health\\/devices\\/[^/]+\\/probe$/.test(path)){if(!(context.legacyOwner&&context.actorId)&&!verifiedFleetIt)fail16(\"An active COS Owner or verified IT account is required.\",403);if(method!==\"POST\")fail16(\"Use POST for a read-only connection probe.\",405);const connectFn=globalThis.Deno&&globalThis.Deno.connect;if(!connectFn)return json({error:\"The read-only camera probe is not available.\"},501);try{return json(await probeSavedCameraLive({id:path.split(\"/\")[4],body,headers:context.headers,fetcher:requestFetch,signal:request.signal,connect:(host,port,signal)=>connectFn({hostname:host,port,signal})}))}catch(error){if(error instanceof CosInlineCameraDiagnostics.CameraDiagnosticError)return json({error:error.message},error.status);throw error}}",
+      "occurrences": 1
+    }
+  ],
+  "expectedBefore": {
+    "deno.json": "c9c2133a7e174b1092ba12c48275ffebf3f904562cb057072fb01f359e9ca1be",
+    "productCheckSource.ts": "1f3fecc56b7752f7052735a19048e30dc82b5fb57e4cc96077f92015079f62f7",
+    "productTcpRuntime.ts": "0bfa306792b2989cbd63108c01ea84bb0c5db564d24e469f7942691004e44e5e",
+    "productVerifyNow.ts": "e7f3f02c633fe12a66646cdc4c005f813577f716b282234202011cd9b9ab9e92",
+    "savedFleetBoard.mjs": "f93b82b3c9aee80bb7921617fb1cca50ad72758dcd0a86d29e578cc796f2957a",
+    "serve.ts": "559d73fbd35673c1b0b747b8c6b4d30eacba4c2a86375a50f84aa9d08a80c25d",
+    "trackerEndpointProducer.mjs": "8bf105fccfbd89729ced6763ca4f7e5572a98b7563bec37628b43ada52ee362c",
+    "trackerEndpointRead.mjs": "593e3b46bfbf300906dac021917b556de8fe76c7104e4a9a2b27a5019347f420"
+  },
+  "expectedAfter": {
+    "deno.json": "c9c2133a7e174b1092ba12c48275ffebf3f904562cb057072fb01f359e9ca1be",
+    "productCheckSource.ts": "1f3fecc56b7752f7052735a19048e30dc82b5fb57e4cc96077f92015079f62f7",
+    "productTcpRuntime.ts": "0bfa306792b2989cbd63108c01ea84bb0c5db564d24e469f7942691004e44e5e",
+    "productVerifyNow.ts": "e7f3f02c633fe12a66646cdc4c005f813577f716b282234202011cd9b9ab9e92",
+    "savedFleetBoard.mjs": "f93b82b3c9aee80bb7921617fb1cca50ad72758dcd0a86d29e578cc796f2957a",
+    "serve.ts": "52b996e7f55af92e4c80c7f3c2a3c91d089b3d955932591a8aedc43b8e8abbe6",
+    "trackerEndpointProducer.mjs": "8bf105fccfbd89729ced6763ca4f7e5572a98b7563bec37628b43ada52ee362c",
+    "trackerEndpointRead.mjs": "593e3b46bfbf300906dac021917b556de8fe76c7104e4a9a2b27a5019347f420"
+  }
+}

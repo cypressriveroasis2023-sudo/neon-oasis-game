@@ -16,14 +16,16 @@
 // 2026-11-30: recon-offline-limit-v29 is prepared, not live. Version and archive
 // stay v28 / e1fd4e2f until James says go. The Offline limit in that patch is
 // a 48 h placeholder; he picks 24 h, 48 h or 72 h before that.
+// Pin refresh 2026-12-03: operations-pages v170/69802c4e became v173.
+// Archive read from the live function. Nothing was sent.
 export const LIVE_FUNCTION_PINS = Object.freeze({
   'cos-unit-camera-status': Object.freeze({
     version: 28,
     ezbr_sha256: 'e1fd4e2f7455c949cdbe3f9e36ae53e5d802695898c4186d520431c5b933c709',
   }),
   'cos-operations-pages': Object.freeze({
-    version: 170,
-    ezbr_sha256: '69802c4effb4fcee77d2bfbe0e117356f3834e102ff98aa8e723e24f82b99c8e',
+    version: 173,
+    ezbr_sha256: 'dad48cbb1d774c7e5eacb95cd336f505b1de6d391fb08e016bbce6d2d5664a91',
   }),
 });
 

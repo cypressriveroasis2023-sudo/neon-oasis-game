@@ -56,7 +56,7 @@ test('an unknown or offline router is Check, not Online, when the cameras answer
 
 test('three device records that share one port set are probed once and mapped to each camera', () => {
   const ports = [1400, 1500, 1600, 1700, 1900, 80, 443, 554, 8000, 8080, 8443, 9000, 5544, 1554, 2554, 3554, 4554, 5554];
-  const records = [11, 12, 13].map(id => ({id: String(id), publicIp: '192.0.3.10', ports}));
+  const records = [11, 12, 13].map(id => ({id: String(id), publicIp: '203.0.113.10', ports}));
   const targets = probeTargets(records);
   assert.equal(targets.length, 1);
   assert.deepEqual(targets[0].ports, [...ports].sort((left, right) => left - right));
@@ -166,6 +166,21 @@ test('a repeated camera name is one row, and a unit with no listed camera is not
   assert.equal(unitCheckPath('star4live', 0), 'unlisted');
   assert.equal(unitCheckPath('reconeyez', 0), 'unlisted');
   assert.equal(unitCheckPath('star4live', 2), 'cameras');
+});
+
+test('a camera named both down and away stays away and is not a probe target', () => {
+  const listed = camerasOnUnit({
+    source: 'star4live',
+    cameraList: [{name: 'Helios 006 / Cam 001', status: 'offline', atSite: true, port: 1400}],
+    down: [{name: 'Helios 006 / Cam 001', status: 'offline'}],
+    awayFromSite: [{name: 'Cam 001', status: 'offline'}],
+  });
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].away, true);
+  assert.equal(listed[0].onUnit, false);
+  assert.equal(listed[0].port, 1400);
+  const onUnit = listed.filter(camera => camera.onUnit);
+  assert.equal(onUnit.length, 0);
 });
 
 test('a shop unit and a camera that is away are not red Offline', () => {
