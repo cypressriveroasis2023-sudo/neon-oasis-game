@@ -24,7 +24,7 @@ export async function openApprovedMore(frame) {
   if(mobile){
     await expect(dialog).toHaveCount(1);
     await expect(dialog.getByRole('button',{name:'Close menu'})).toBeFocused();
-    await expect(dialog.locator('.operations-area-nav')).toBeHidden();
+    await expect(dialog.locator('.operations-area-nav:visible')).toHaveCount(0);
     expect(await frame.locator('body').evaluate(()=>location.hash)).toBe(priorHash);
   }else{
     await expect(dialog).toHaveCount(0);

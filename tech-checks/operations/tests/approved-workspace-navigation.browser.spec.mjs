@@ -17,7 +17,7 @@ test('all five approved Owner destinations remain reachable by visible navigatio
   const before=await route(app);await openWorkspace(app,workspace);
   if(mobile&&workspace==='Operations'){
    await expect(menu(app)).toBeVisible();await expect(menu(app).getByRole('region',{name:'Operations workspaces',exact:true})).toBeVisible();
-   await expect(menu(app).locator('.operations-area-nav')).toBeHidden();await expect.poll(()=>route(app)).toBe(before);
+   await expect(menu(app).locator('.operations-area-nav:visible')).toHaveCount(0);await expect.poll(()=>route(app)).toBe(before);
   }else{await expect.poll(()=>route(app)).toBe(hash);await expect(menu(app)).toHaveCount(0);}
  }
  await expect(app.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();safe(state);
