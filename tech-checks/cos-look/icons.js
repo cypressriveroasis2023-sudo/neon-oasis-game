@@ -8,6 +8,8 @@ const P = {
   install: '<path d="M3.5 6.5h10l2.5 2.5-2.5 2.5h-10z"/><path d="M8 11.5V21M5 21h6"/><path d="M18.5 4.5a6 6 0 0 1 0 9"/><path d="M20.8 2.5a9 9 0 0 1 0 13"/>',
   handOver: '<path d="M3.5 8h13"/><path d="m13.5 4.5 3.5 3.5-3.5 3.5"/><path d="M20.5 16h-13"/><path d="m10.5 12.5-3.5 3.5 3.5 3.5"/>',
   whereIs: '<path d="M11.5 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0"/><circle cx="11.5" cy="10" r="2.2"/><circle cx="17" cy="17" r="2.7"/><path d="m19 19 2.5 2.5"/>',
+  // IT takes a handoff back: the unit, and the arrow turning round to it
+  cancelHandoff: '<rect x="3" y="10.5" width="8" height="8" rx="1.3"/><path d="M3 13.8h8"/><path d="M21 16a5.5 5.5 0 0 0-5.5-5.5H14"/><path d="m16.3 8-2.5 2.5 2.5 2.5"/>',
   // Daily tools
   truck: '<path d="M2.5 6.5h11v10h-11z"/><path d="M13.5 9.5h4l3.5 3.5v3.5h-7.5"/><circle cx="6.5" cy="18" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/>',
   truckCheck: '<path d="M2.5 9.5h9v7h-9z"/><path d="M11.5 11.5h3.5l3 3v2h-6.5"/><circle cx="6" cy="18.3" r="1.6"/><circle cx="15" cy="18.3" r="1.6"/><path d="m14 5 2 2 4.5-4.5"/>',

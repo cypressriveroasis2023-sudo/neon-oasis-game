@@ -7,7 +7,9 @@ export function matchesEquipment(item,query){
  const compact=words.join('');
  return wanted.every(word=>/^\d+$/.test(word)?words.includes(word):words.some(w=>w.includes(word))||compact.includes(word));
 }
+// A unit whose own name says DO NOT USE is never offered, whatever else the list says.
+export const doNotUse=item=>/\bdo\s*not\s*use\b/i.test(String(item?.unit_name??''));
 export function equipmentHold(item){
- return item.hold_reason||(item.reserved?'Already held or reserved':!item.supported?'Equipment mapping needs review':item.tracker_state==='field'?'In Field — unavailable for Shop handoff':item.tracker_state!=='shop'?'Shop placement is not verified':'');
+ return item.hold_reason||(doNotUse(item)?'Marked DO NOT USE':item.reserved?'Already held or reserved':!item.supported?'Equipment mapping needs review':item.tracker_state==='field'?'In Field — unavailable for Shop handoff':item.tracker_state!=='shop'?'Shop placement is not verified':'');
 }
-export function equipmentEligible(item){return !!item&&!item.reserved&&!!item.supported&&item.tracker_state==='shop'&&!item.hold_reason;}
+export function equipmentEligible(item){return !!item&&!doNotUse(item)&&!item.reserved&&!!item.supported&&item.tracker_state==='shop'&&!item.hold_reason;}

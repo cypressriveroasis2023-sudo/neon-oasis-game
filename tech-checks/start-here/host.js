@@ -1,11 +1,12 @@
-// "What are you doing?" — one start screen for IT and Service techs. Each job opens the screen that already
+// Tech Check home: big tiles, one per job, for IT and Service techs. Each tile opens the screen that already
 // does it (handoff desk, returns, My truck, Watchful setup), step by step. Nothing here writes anything:
 // every save goes through those screens and the server checks it again.
 import {transferClient} from '../transfers/client.js';
+import {canRecordReceipt} from '../transfers/model.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
 import {cosIcon} from '../cos-look/icons.js';
-import '../cos-look/service.js?v=it-compact-20261201'; // the COS look and icons on the rest of the home
+import '../cos-look/service.js?v=tiles-20261203'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 function job(icon, title, sub, fn, cls = '') {
@@ -14,6 +15,28 @@ function job(icon, title, sub, fn, cls = '') {
   b.lastChild.append(node('strong', title), node('small', sub));
   b.addEventListener('click', e => { e.stopPropagation(); fn(); });
   return b;
+}
+// A big tile on the home: icon on top, a few big words, one short line, and a number when something waits.
+function tile(key, icon, title, sub, fn, cls = '') {
+  const b = node('button', '', 'sh-job sh-tile ' + cls); b.type = 'button'; b.dataset.shTile = key;
+  const text = node('span', '', 'sh-text'), line = node('small', sub); line.dataset.shSub = sub;
+  text.append(node('strong', title), line);
+  const badge = node('span', '', 'sh-badge'); badge.hidden = true;
+  b.append(cosIcon(icon, 'cl-ico sh-icon'), text, badge);
+  b.addEventListener('click', e => { e.stopPropagation(); fn(); });
+  return b;
+}
+// Show how many wait on a tile (0 puts its usual line back). Never a guess: no number until a read answers.
+export function setWaiting(panel, key, count, line = '') {
+  const b = panel?.querySelector('[data-sh-tile="' + key + '"]'); if (!b) return;
+  const n = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0, badge = b.querySelector('.sh-badge'), sub = b.querySelector('small');
+  // Change the page only when the number changed: this screen redraws on every change it sees.
+  const shown = n ? String(n) : '';
+  if (badge.textContent !== shown) badge.textContent = shown;
+  if (badge.hidden !== !n) badge.hidden = !n;
+  if (b.classList.contains('sh-hot') !== n > 0) b.classList.toggle('sh-hot', n > 0);
+  const text = (n || line) && line ? line : sub.dataset.shSub;
+  if (sub.textContent !== text) sub.textContent = text;
 }
 const startJob = detail => window.dispatchEvent(new CustomEvent('techcheck:start-job', {detail}));
 const watchful = find => window.dispatchEvent(new CustomEvent('techcheck:watchful-start', {detail: {find}}));
@@ -41,31 +64,87 @@ function placeFor(role) {
 }
 
 function panelFor(s) {
-  const panel = node('section', '', 'sh-panel'); panel.dataset.cosStartHere = '';
-  panel.setAttribute('aria-label', 'What are you doing?');
+  const panel = node('section', '', 'sh-panel sh-board'); panel.dataset.cosStartHere = ''; panel.dataset.shRole = s.role;
+  panel.setAttribute('aria-label', 'Tech Check');
   const head = node('div', '', 'sh-head');
-  head.append(node('p', 'START HERE', 'sh-kicker'), node('h2', 'What are you doing?', 'sh-title'));
+  head.append(node('p', 'TECH CHECK', 'sh-kicker'), node('h2', 'Equipment in and out', 'sh-title'));
   panel.append(head);
-  const list = node('div', '', 'sh-list'); panel.append(list);
+  const list = node('div', '', 'sh-list sh-tiles'); panel.append(list);
   if (s.role === 'it') {
     list.append(
-      job('outToTech', 'Check a unit OUT to a Service tech', 'A spare for their truck', () => startJob({kind: 'checkout', purpose: 'truck_replenishment'})),
-      job('outToSite', 'Check a unit OUT for an install', 'It goes to a job site', () => startJob({kind: 'checkout', purpose: 'installation'})),
-      job('checkIn', 'Check a unit IN', 'A unit came back to the shop', () => checkInChoice(s), 'sh-in'),
+      tile('out-truck', 'outToTech', 'Send to a Service tech', 'A spare for their truck', () => startJob({kind: 'checkout', purpose: 'truck_replenishment'})),
+      tile('out-install', 'outToSite', 'Send for an install', 'It goes to a job site', () => startJob({kind: 'checkout', purpose: 'installation'})),
+      tile('in', 'checkIn', 'Check a unit in', 'It came back to the shop', () => checkInChoice(s), 'sh-wide sh-in'),
+      tile('waiting', 'signFor', 'Waiting on Service', 'Sent, not signed yet', () => waitingOnService(s)),
+      tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
     );
   } else {
     list.append(
-      job('bringBack', 'Bring a unit back to the shop', 'Swap, pick up, or return unused', () => click('[data-cos-ticketfree-returns]')),
-      job('signFor', 'Sign for a unit IT gave me', 'Check it and sign, step by step', () => {
+      tile('get', 'signFor', 'Get a unit from IT', 'Check it and sign', () => {
         if (!click('[data-wl-service-truck-inventory]')) return;
         whenMounted('[data-techcheck-service-transfers]', () => startJob({kind: 'receipt'}));
-      }),
-      job('install', 'Camera tests', 'Start a camera test or resume your job', () => watchful('')),
-      job('handOver', 'Give a unit to another tech', 'From my truck to theirs', () => click('[data-cos-my-truck]')),
+      }, 'sh-wide'),
+      tile('back', 'bringBack', 'Bring a unit back', 'Swap, pick up or unused', () => click('[data-cos-ticketfree-returns]')),
+      tile('truck', 'truck', 'My truck', 'Give or take a unit', () => click('[data-cos-my-truck]')),
+      tile('tests', 'install', 'Camera tests', 'Start or resume a test', () => watchful('')),
+      tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
     );
   }
-  list.append(job('whereIs', 'Where is a unit?', 'Type its number and see its last step', () => whereIs(s), 'sh-where'));
   return panel;
+}
+
+// ---- Numbers on the tiles. Each comes from a read that already exists; a failed read shows no number.
+let handoffCounts = null, serviceRead = 0, serviceReading = false;
+if (typeof window !== 'undefined') window.addEventListener('techcheck:handoffs-read', e => { handoffCounts = e.detail || null; paintWaiting(); });
+const launchNumber = (sel, pattern) => { const m = [...document.querySelectorAll(sel)].map(b => b.textContent.match(pattern)).find(Boolean); return m ? Number(m[1]) : 0; };
+function paintWaiting() {
+  const s = scope(); if (!s || !mounted) return;
+  if (s.role === 'it') {
+    const back = launchNumber('#cosITDailyHost [data-cos-ticketfree-returns]', /\((\d+)\)/);
+    setWaiting(mounted, 'in', back, back ? back + ' brought back, waiting for you' : '');
+    const c = handoffCounts?.role === 'it' && handoffCounts.actor === s.id ? handoffCounts : null;
+    const n = c ? c.awaiting + c.review : 0;
+    setWaiting(mounted, 'waiting', n, !c ? '' : n ? [c.awaiting ? c.awaiting + ' not signed yet' : '', c.review ? c.review + ' to review' : ''].filter(Boolean).join(' · ') : 'Nothing waiting');
+  } else {
+    const sign = launchNumber('#wlSvcHome [data-cos-my-truck]', /(\d+) to sign for/), short = launchNumber('#wlSvcHome [data-cos-my-truck]', /short (\d+)/);
+    setWaiting(mounted, 'truck', sign, sign ? sign + ' ready to go on' : short ? 'Short ' + short + (short === 1 ? ' unit' : ' units') : '');
+    const c = handoffCounts?.role === 'service' && handoffCounts.actor === s.id ? handoffCounts : null;
+    setWaiting(mounted, 'get', c ? c.toSign : 0, !c ? '' : c.toSign ? c.toSign + ' waiting for you to sign' : c.review ? c.review + ' with IT for review' : 'Nothing waiting');
+  }
+}
+// The Service home has no handoff list open, so its number is read here (their own handoffs only, at most once a minute).
+async function readServiceWaiting(force = false) {
+  const s = scope(); if (!s || s.role !== 'service' || !mounted || mounted.hidden || serviceReading || document.hidden || (!force && Date.now() - serviceRead < 60000)) return;
+  serviceReading = true; serviceRead = Date.now();
+  try {
+    const d = await transferClient(s.c).read();
+    if (scope()?.id !== s.id) return;
+    handoffCounts = {role: 'service', actor: s.id, toSign: d.transfers.filter(canRecordReceipt).length, review: d.transfers.filter(t => t.state === 'discrepancy').length, awaiting: 0};
+  } catch { if (handoffCounts?.actor !== s.id) handoffCounts = null; }
+  finally { serviceReading = false; paintWaiting(); }
+}
+
+// IT: what Service has not signed for yet, and what came back with a difference. Reads only.
+async function waitingOnService(s) {
+  const {body} = sheet('Waiting on Service');
+  body.append(node('p', 'Reading saved handoffs…', 'sh-note'));
+  try {
+    const d = await transferClient(s.c).read();
+    const open = d.transfers.filter(t => ['awaiting_service', 'discrepancy'].includes(t.state));
+    body.replaceChildren();
+    if (!open.length) body.append(node('p', 'Nothing is waiting. Every handoff has been signed for.', 'sh-note'));
+    for (const t of open) {
+      const card = node('section', '', 'sh-unit');
+      card.append(node('h3', (t.manifest || []).map(i => i.family + ' ' + i.unit_tag).join(' · ')),
+        node('p', 'Now: ' + (TRANSFER_STEP[t.state] || (() => t.state))(t), 'sh-now'));
+      const at = (t.events || []).map(e => e.signed_at).filter(Boolean).sort().pop() || t.updated_at || t.created_at;
+      if (at) card.append(node('small', when(at) + ' Central'));
+      card.append(node('p', t.state === 'awaiting_service'
+        ? 'NEXT STEP: ' + t.service_name + ' opens Tech Check and taps "Get a unit from IT". Sent to the wrong tech? Close this and tap "Cancel this handoff" on its card.'
+        : 'NEXT STEP: James reviews it and completes it, or you cancel it on its card and hand it over again.', 'sh-note'));
+      body.append(card);
+    }
+  } catch (e) { body.replaceChildren(node('p', e.message || 'Handoffs could not be read. Close this and try again.', 'sh-note')); }
 }
 
 function sheet(titleText) {
@@ -80,7 +159,7 @@ function sheet(titleText) {
 }
 
 async function checkInChoice(s) {
-  const {body, done} = sheet('Check a unit IN');
+  const {body, done} = sheet('Check a unit in');
   const waiting = node('small', 'Checking how many are waiting…');
   body.append(job('bringBack', 'A Service tech brought it back', 'Swap, pick-up or unused return', () => { done(); click('[data-cos-ticketfree-returns]'); }),
     waiting,
@@ -178,16 +257,19 @@ function sync() {
   if (!s) return;
   const at = placeFor(s.role);
   if (!at) { mounted?.remove(); mounted = null; return; }
-  if (!mounted) mounted = panelFor(s);
+  if (!mounted) { mounted = panelFor(s); if (s.role === 'it') window.dispatchEvent(new CustomEvent('techcheck:handoffs-ask')); }
   if (at.before) { if (at.before.previousElementSibling !== mounted) at.before.before(mounted); }
   else if (at.first.firstElementChild !== mounted) at.first.prepend(mounted);
   // While a handoff form is open, the start screen folds away so the form is all the tech sees.
   mounted.hidden = Boolean((at.first || at.before.parentElement).querySelector('.tc-transfer form'));
+  paintWaiting(); void readServiceWaiting();
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sh-v3', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sh-tiles-v1', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow']) window.addEventListener(e, schedule);
+  for (const e of ['techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => void readServiceWaiting(true));
+  document.addEventListener('visibilitychange', () => void readServiceWaiting(true));
   schedule();
 }

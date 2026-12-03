@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {mountTransfers,SERVICE,passServiceChecks,setFamily} from './helpers/transfer-fixture.mjs';
-// The guided trail: "What are you doing?" -> one step per screen -> signed, against the real handoff rules.
+// The guided trail: a big tile -> one step per screen -> signed, against the real handoff rules.
 const photo={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64')};
 let f;test.afterEach(async()=>{await f?.close();f=null;});
 const shots=process.env.SH_SHOTS||'';let n=0;
@@ -14,10 +14,10 @@ async function signAs(page,name){await page.getByRole('radio',{name:'Type signat
 test('IT: Check a unit OUT for an install, one step per screen, to signed and sent',async({page})=>{
  await page.setViewportSize({width:390,height:844});f=await mountTransfers(page);await startHere(page);
  const panel=page.locator('[data-cos-start-here]');
- await expect(panel.getByRole('heading',{name:'What are you doing?'})).toBeVisible();
- for(const name of [/Check a unit OUT to a Service tech/,/Check a unit OUT for an install/,/Check a unit IN/,/Where is a unit\?/])await expect(panel.getByRole('button',{name})).toBeVisible();
+ await expect(panel.getByRole('heading',{name:'Equipment in and out'})).toBeVisible();
+ for(const name of [/Send to a Service tech/,/Send for an install/,/Check a unit in/,/Waiting on Service/,/Where is a unit\?/])await expect(panel.getByRole('button',{name})).toBeVisible();
  await snap(page,'it-start');
- await panel.getByRole('button',{name:/Check a unit OUT for an install/}).click();
+ await panel.getByRole('button',{name:/Send for an install/}).click();
  await expect(panel).toBeHidden();
  await expect(step(page)).toHaveText(/Step 1 of \d+/);await expect(page.locator('.tc-guide-name')).toHaveText('What is it for, and who gets it?');
  await expect(page.getByLabel('What is this equipment for?',{exact:true})).toHaveValue('installation');
@@ -52,7 +52,7 @@ test('IT: Check a unit OUT for an install, one step per screen, to signed and se
 
 test('IT: the spare-for-a-truck job presets truck replenishment; a missed answer at signing jumps back to its step',async({page})=>{
  await page.setViewportSize({width:390,height:844});f=await mountTransfers(page);await startHere(page);
- await page.locator('[data-cos-start-here]').getByRole('button',{name:/Check a unit OUT to a Service tech/}).click();
+ await page.locator('[data-cos-start-here]').getByRole('button',{name:/Send to a Service tech/}).click();
  await expect(page.getByLabel('What is this equipment for?',{exact:true})).toHaveValue('truck_replenishment');
  await page.getByLabel('Receiving Service technician').selectOption(SERVICE);await next(page).click();
  await page.getByLabel('Select equipment').selectOption('ranger:002');await page.getByRole('button',{name:'Add unit to handoff'}).click();
@@ -67,9 +67,12 @@ test('Service: Sign for a unit IT gave me, step by step; an install then leads s
   window.watchfulAsked=[];addEventListener('techcheck:watchful-start',e=>watchfulAsked.push(e.detail.find));});
  await startHere(page);
  const panel=page.locator('[data-cos-start-here]');
- for(const name of [/Bring a unit back to the shop/,/Sign for a unit IT gave me/,/Camera tests/,/Give a unit to another tech/,/Where is a unit\?/])await expect(panel.getByRole('button',{name})).toBeVisible();
+ for(const name of [/Get a unit from IT/,/Bring a unit back/,/My truck/,/Camera tests/,/Where is a unit\?/])await expect(panel.getByRole('button',{name})).toBeVisible();
+ // IT handed this tech one unit: the tile shows the number and says what it is waiting for
+ await expect(panel.locator('[data-sh-tile="get"] .sh-badge')).toHaveText('1');
+ await expect(panel.locator('[data-sh-tile="get"]')).toContainText('1 waiting for you to sign');
  await snap(page,'svc-start');
- await panel.getByRole('button',{name:/Sign for a unit IT gave me/}).click();
+ await panel.getByRole('button',{name:/Get a unit from IT/}).click();
  await expect(step(page)).toHaveText(/Step 1 of \d+/);await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — the unit');
  await next(page).click();await expect(said(page)).toBeVisible();
  await setFamily(page,'Sniper');await page.getByLabel('Unit number 1',{exact:true}).fill('001');
@@ -98,4 +101,40 @@ test('Where is a unit? shows the last step of a handed-over unit',async({page})=
  const card=page.locator('.sh-unit').filter({hasText:'Sniper 001'});
  await expect(card).toContainText('Now: Checked out by');await expect(card).toContainText('waiting for them to check it and sign');
  await snap(page,'where-is-it');
+});
+
+test('IT cancels a handoff that went to the wrong tech: a reason and a signature, then the unit is free again',async({page})=>{
+ await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{seedHandoff:true});await startHere(page);
+ const board=page.locator('[data-cos-start-here]');
+ await expect(board.locator('[data-sh-tile="waiting"] .sh-badge')).toHaveText('1');
+ const card=page.locator('.tc-card').filter({hasText:'Sniper 001'});
+ await expect(card.getByText('Awaiting Service verification',{exact:true})).toBeVisible();
+ await card.getByRole('button',{name:'Cancel this handoff',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Cancel this handoff'})).toBeVisible();
+ await expect(page.locator('.tc-expected')).toContainText('Sniper 001');
+ await expect(board).toBeHidden();
+ // no reason, no cancel
+ await signAs(page,'Synthetic IT');
+ await page.getByRole('button',{name:'Sign & cancel handoff',exact:true}).click();
+ await expect(said(page)).toHaveText('Write why you are cancelling before you sign.');
+ expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('awaiting_service');
+ await page.getByLabel('Why are you cancelling?',{exact:true}).fill('Sent to the wrong tech');
+ await signAs(page,'Synthetic IT');await snap(page,'it-cancel');
+ await page.getByRole('button',{name:'Sign & cancel handoff',exact:true}).click();
+ await expect(page.getByRole('status').filter({hasText:'Handoff cancelled'})).toBeVisible();
+ await expect(page.locator('.tc-card').filter({hasText:'Sniper 001'}).getByText('Cancelled — history retained',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Cancel this handoff',exact:true})).toHaveCount(0);
+ // the record is kept, the hold is gone, and nothing is left waiting
+ expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('cancelled');
+ expect((await f.db.query("select count(*)::int n from app_private.techcheck_transfer_events where kind='cancel' and snapshot->>'notes'='Sent to the wrong tech'")).rows[0].n).toBe(1);
+ expect((await f.db.query('select count(*)::int n from app_private.techcheck_transfer_reservations')).rows[0].n).toBe(0);
+ await expect(board.locator('[data-sh-tile="waiting"] .sh-badge')).toBeHidden();
+ await expect(board.locator('[data-sh-tile="waiting"]')).toContainText('Nothing waiting');
+ expect(f.errors).toEqual([]);
+});
+
+test('Service cannot cancel, and a signed-for handoff has no Cancel',async({page})=>{
+ await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true});
+ await expect(page.getByRole('button',{name:'Verify equipment received',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Cancel this handoff',exact:true})).toHaveCount(0);
 });

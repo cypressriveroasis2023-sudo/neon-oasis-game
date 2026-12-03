@@ -19,6 +19,7 @@ export const COS_BUTTON_ICONS = [
   ['[data-tc-checkout]', 'outToTech'],
   ['[data-tc-return]', 'checkIn'],
   ['[data-tc-checkin]', 'checkIn'],
+  ['[data-tc-cancel]', 'cancelHandoff'],
   ['[data-tc-receive]', 'signFor'],
   ['[data-tc-purpose]', 'flag'],
   ['[data-tc-reload]', 'refresh'],
