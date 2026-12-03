@@ -16,6 +16,7 @@ import {COS_BOARD_THEME_CSS} from '../cosTheme';
 import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
+import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
@@ -862,6 +863,7 @@ function diagnose(v){
   if(u.pw && u.pw.sk && u.pw.sk.w) ck.push({k:"Weather, Victron", s:"warn", t:u.pw.sk.w});
   if(u.pw && u.pw.mp && u.pw.mp.w) ck.push({k:"Solar charger, Victron", s:"bad", t:u.pw.mp.w.join(" · ")});
   if(u.pw && u.pw.bh && u.pw.bh.w) ck.push({k:"Battery, Victron", s:"warn", t:"Battery holds about "+u.pw.bh.k.toFixed(1)+" kWh ("+u.pw.bh.l+" of rated) · plan a replacement"});
+  { const sp=speakerOf(v); if(sp) ck.push({k:"IP speaker", s: sp.st==="on" ? "ok" : sp.st==="off" ? "bad" : "unk", t:sp.text}); }
   if(u.pw) ck.push({k:"Battery, Victron", s:u.pw.al && u.pw.q!=="stale" && u.pw.q!=="off" ? (u.pw.al.l===2 ? "bad" : "warn") : (PWQ[u.pw.q]||"unk"), t:powerText(u.pw)+(u.pw.t ? " · "+when(u.pw.t) : "")});
   if(fs==="issues"){ const off=offCams(v); if(off.length) ck.unshift({k:"Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
   if(fs==="down" || fs==="issues") ck.push({k:"Last seen", s:"info", t:lastSeenDetail(u.lo, feedNowMs(), u.lv)});
@@ -923,6 +925,7 @@ function camsBox(v){
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr, list.map(c=>h("div",{class:"cam"},
     h("div",null,h("b",{text:c.name}),h("span",{text:[c.type,c.model,c.fw ? "firmware "+c.fw : ""].filter(Boolean).join(" · ")}),camAddr(ip,c),camLinks(c)),
     h("span",{class:"cst "+(c.st===1?"ok":c.st===0?"bad":"unk"),text: c.st===1 ? "Online" : c.st===0 ? "Offline"+(c.lo ? " since "+when(c.lo) : "") : "No reading"}))),
+    speakerRow(v, ip),
     S.devAt ? h("p",{class:"note",text:"Camera list read "+when(S.devAt)+"."}) : null); }
 /* Addresses on the card (James, 3 Dec 2026: "I don't even see the current IP address and ports"). A camera answers on
    the unit's public IP at its forwarded port; inside the unit it is 192.168.10.<port/100> (1400 -> .14). */
@@ -1021,6 +1024,32 @@ function trendBox(unit){
   }
   wrap.append(h("p",{class:"note"+(t.verdict==="worse"?" warn":""),text:words}));
   return wrap;
+}
+/* The Helios IP speaker (James, 3 Dec 2026): port 1700 on the unit's IP, inside 192.168.10.17, checked every 30 minutes
+   by Tech Check. Shown beside the cameras and in What's going on; it does not change the unit's Up or Down. */
+const isHelios = v => /^helios\b/i.test(String(v.k||v.name||""));
+async function loadSpeakers(){
+  if(!hooks || typeof hooks.loadSpeakers!=="function") return;
+  try{ const res = await hooks.loadSpeakers(); if(!res || res.ok!==true) return;
+    S.spk = new Map(res.speakers.map(x=>[unitKeyOf(x.unit), x])); render(); }catch(_){ /* the card simply leaves the speaker out */ }
+}
+function speakerOf(v){
+  if(!S.spk || !isHelios(v) || v.mhOnly) return null;
+  const x = S.spk.get(unitKeyOf(v.k)) || S.spk.get(unitKeyOf(v.name));
+  if(!x){ if(v.place!=="field") return null; return {st:"unk", ip:"", text: v.ip ? "Not checked yet. The check runs every 30 minutes." : "No IP saved for this unit, so the speaker cannot be checked."}; }
+  const t = Date.parse(x.at), fresh = isFinite(t) && Date.now()-t < SPEAKER_FRESH_MS;
+  if(!fresh) return {st:"unk", ip:x.ip, at:t, text:"No current reading · last check "+when(t/1000)};
+  return x.ok ? {st:"on", ip:x.ip, at:t, text:"Answering on port "+SPEAKER_PORT+" · "+when(t/1000)}
+    : {st:"off", ip:x.ip, at:t, lo: x.lastOk ? Date.parse(x.lastOk)/1000 : 0, text:"Not answering on port "+SPEAKER_PORT+" · "+when(t/1000)+(x.lastOk ? " · last answered "+when(Date.parse(x.lastOk)/1000) : "")};
+}
+function speakerRow(v, ip){
+  const sp=speakerOf(v); if(!sp) return null;
+  const at = ip || sp.ip;
+  return h("div",{class:"cam"},
+    h("div",null,h("b",{text:(v.name||v.k)+" / IP speaker"}),
+      at ? h("span",{class:"camaddr"},h("b",{text:at+":"+SPEAKER_PORT}),h("small",{text:"inside 192.168.10.17"}),copyBtn(at+":"+SPEAKER_PORT,"Address copied.")) : null,
+      at ? h("span",{class:"camlinks"},h("a",{class:"lk camlk",href:"http://"+at+":"+SPEAKER_PORT,target:"_blank",rel:"noopener noreferrer"},"Web")) : null),
+    h("span",{class:"cst "+(sp.st==="on"?"ok":sp.st==="off"?"bad":"unk"),text: sp.st==="on" ? "Online" : sp.st==="off" ? "Offline"+(sp.lo ? " since "+when(sp.lo) : "") : "No reading"}));
 }
 async function loadRouters(){
   if(!hooks || typeof hooks.loadRouters!=="function") return;
@@ -2586,8 +2615,8 @@ measureWide(); watchWidth();
 /* Camera Health in the side menu opens this board on its Cameras tab (James, 3 Dec 2026). The page around the board says which. */
 setView(MGK && hooks.startView==="manager" ? "manager" : hooks.startView==="cams" ? "cams" : "board");
 tvStart();
-void loadRouters();
-const rtrTick=setInterval(()=>{ void loadRouters(); }, 15*60000);
+void loadRouters(); void loadSpeakers();
+const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
 
 /* ---------- Cameras tab: every camera, one row each, with its address and port ---------- */
@@ -2602,6 +2631,8 @@ function camItems(){
     if(list && list.length) for(const c of list) out.push({v, ip, name:c.name, p:c.p, st: c.st===1 ? "on" : c.st===0 ? "off" : "unk", lo:c.lo, cam:c});
     else out.push({v, ip, name: v.u.s==="a" ? "Avigilon unit (one check for the whole unit)" : v.u.s==="r" ? "Recon unit (no camera list)" : "No camera list", p:0,
       st: v.fs==="up" ? "on" : (v.fs==="down"||v.fs==="issues") ? "off" : "unk", lo:0, unitOnly:true});
+    const sp=speakerOf(v);
+    if(sp) out.push({v, ip: ip || sp.ip, name:(v.name||v.k)+" / IP speaker", p:SPEAKER_PORT, st:sp.st, lo:sp.lo||0, speaker:true});
   }
   return out;
 }
@@ -2617,12 +2648,13 @@ function drawCams(){
   const word={off:"offline",unk:"with no reading",on:"online",all:""}[f];
   $("camCount").textContent = rows.length+" camera"+(rows.length===1?"":"s")+(word?" "+word:"")+(S.camShop?"":" in the field")+(q?" · matching “"+S.camQ.trim()+"”":"");
   $("camList").replaceChildren(...(rows.length ? rows.slice(0,400).map(camRow) : [h("div",{class:"empty",text:"Nothing matches."})]));
-  $("camNote").textContent = (S.devAt ? "Camera list read "+when(S.devAt)+". " : "")+"Tap a unit to open its card. Avigilon units have one check for the whole unit, so they show as one line.";
+  $("camNote").textContent = (S.devAt ? "Camera list read "+when(S.devAt)+". " : "")+"Tap a unit to open its card. Avigilon units have one check for the whole unit, so they show as one line. Each Helios also lists its IP speaker (port 1700, checked every 30 minutes).";
 }
 function camRow(x){
   const st = x.st==="on" ? ["ok","Online"] : x.st==="off" ? ["bad","Offline"+(x.lo ? " since "+when(x.lo) : "")] : ["unk","No reading"];
   const links=[];
-  if(x.ip && x.p){ links.push(h("a",{class:"lk camlk",href:"http://"+x.ip+":"+x.p,target:"_blank",rel:"noopener noreferrer"},"Web")); links.push(h("a",{class:"lk camlk",href:"https://"+x.ip+":"+(x.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")); }
+  if(x.speaker && x.ip) links.push(h("a",{class:"lk camlk",href:"http://"+x.ip+":"+x.p,target:"_blank",rel:"noopener noreferrer"},"Web"));
+  else if(x.ip && x.p){ links.push(h("a",{class:"lk camlk",href:"http://"+x.ip+":"+x.p,target:"_blank",rel:"noopener noreferrer"},"Web")); links.push(h("a",{class:"lk camlk",href:"https://"+x.ip+":"+(x.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")); }
   else if(x.ip && x.v.u.s==="a"){ links.push(h("a",{class:"lk camlk",href:"http://"+x.ip,target:"_blank",rel:"noopener noreferrer"},"Web :80")); links.push(h("a",{class:"lk camlk",href:"https://"+x.ip+":8443",target:"_blank",rel:"noopener noreferrer"},"HTTPS :8443")); }
   const addr = x.ip ? (x.p ? x.ip+":"+x.p : x.ip) : "No IP saved";
   return h("div",{class:"camrow c-"+x.st},
