@@ -78,8 +78,8 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
   assert.match(app, /new ResizeObserver\(\(\)=>\{ measureWide\(\);/);
   assert.match(app, /cleanups\.push\(\(\)=>seen\.disconnect\(\)\);/);
   // One map. Beside the list on a wide Board tab, otherwise on its own tab; beside the list the count tiles choose what it shows.
-  // The map now lives on the board on a phone too, so the desk case names boardSide and the phone case boardMain.
-  assert.match(app, /const block=\$\("mapBlock"\), home = side \? \$\("boardSide"\) : onBoard \? \$\("boardMain"\) : \$\("viewMap"\);/);
+  // The map lives on the board on a phone too: the desk case names boardSide, the phone case boardList (after the list, James 3 Dec).
+  assert.match(app, /const block=\$\("mapBlock"\), home = side \? \$\("boardSide"\) : onBoard \? \$\("boardList"\) : \$\("viewMap"\);/);
   assert.equal(app.split('id=\\"mapSvg\\"').length - 1, 1);
   assert.match(app, /function sideFilter\(\)\{ if\(!W\.side\) return; const f=\["down","issues","unknown","up"\]\.includes\(S\.filter\) \? S\.filter : "all";/);
   assert.match(app, /if\(!withList\) M\.f="all";/);
@@ -389,8 +389,8 @@ test('the map is on the board itself, on a phone as well as a desk', () => {
   // James: "I wish this would show me the map and all units online and offline in the field right when I log in
   // and go to the home page." On a desk the map already sat beside the list; on a phone it was a tab away.
   assert.match(app, /const side = W\.wide && S\.view==="board", onBoard = !W\.wide && S\.view==="board";/);
-  // On a phone it goes under the counts and above the list, not after it.
-  assert.match(app, /if\(onBoard\) \$\("boardMain"\)\.insertBefore\(block, \$\("boardList"\)\);/);
+  // On a phone it went under the counts and above the list. James, 3 Dec (fix list item 5): the down list first, then the map.
+  assert.match(app, /if\(onBoard\) \$\("boardList"\)\.insertBefore\(block, \$\("screensRow"\)\);/);
   // One map, moved: never a second copy drawn somewhere else.
   assert.equal(app.split('id=\\"mapSvg\\"').length - 1, 1);
   // The count tiles filter the map in both places, so tapping Down shows the down units on the map too.

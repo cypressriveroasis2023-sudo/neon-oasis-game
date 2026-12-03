@@ -2241,8 +2241,10 @@ function placeMap(){
   /* The board is the first screen of the day, so the map is on it, not a tab away. On a desk it sits beside the
      list; on a phone there is no room beside, so it goes under the counts and above the list. Same map either way. */
   const side = W.wide && S.view==="board", onBoard = !W.wide && S.view==="board";
-  const block=$("mapBlock"), home = side ? $("boardSide") : onBoard ? $("boardMain") : $("viewMap");
-  if(block.parentNode!==home){ if(onBoard) $("boardMain").insertBefore(block, $("boardList")); else home.append(block); }
+  const block=$("mapBlock"), home = side ? $("boardSide") : onBoard ? $("boardList") : $("viewMap");
+  /* James, 3 Dec (fix list item 5): on a phone the list comes right after the counts, so what is down shows first;
+     the map follows the list. */
+  if(block.parentNode!==home || (onBoard && block.nextSibling!==$("screensRow"))){ if(onBoard) $("boardList").insertBefore(block, $("screensRow")); else home.append(block); }
   block.classList.toggle("onboard", onBoard);
   $("boardSide").hidden = !side;
   /* On the board the count tiles choose what the map shows. On its own tab the map shows everything again. */
