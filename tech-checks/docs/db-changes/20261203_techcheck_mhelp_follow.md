@@ -83,3 +83,21 @@ drop table app_private.techcheck_equipment_mhelp, app_private.cos_mhelp_follow_s
   returns list (`techcheck_ticketfree_context_v1`) still shows every `equipment_master` row; not changed here.
 - Rollback: re-create `app_private.techcheck_transfer_context_core_v1` without that line (text with md5
   `0c9536b4fb2ccbf74c6107c5e77244c1`, in `techcheck-handoff-activation-v1.sql`).
+
+## Follow-up 2, same day: the same rows are left off Service's returns picker
+
+**Applied 2026-12-03 15:40 UTC**, James's go ("go"), migration `techcheck_mhelp_follow_hide_returns_v1`. Source:
+`tech-checks/database-maintenance/techcheck-mhelp-follow-hide-returns-v1.sql`.
+
+- What: `app_private.techcheck_ticketfree_context_v1` (anchored edit, md5 `5998958f…` -> `434e00d6…`): the `equipment`
+  list ("What are you bringing back?") leaves out a row flagged `on_mhelp = false`. Picker 1149 -> 925 rows.
+- Not changed: `equipment_master`, the `truck` and `returns` parts of the same answer, saved returns (they carry their
+  own unit name), and the truck key lookup inside that function (0 truck units match two equipment rows today).
+- The migration proved itself before committing: read as Test Service, truck, returns and pending count identical before
+  and after, picker shorter by exactly the flagged rows, no flagged row left. After: read 10 ms, handoff check all clear.
+- This supersedes the "ticket-free returns list still shows every row" note above.
+- Found, not changed: 29 names appear twice in that picker, because it shows family + number
+  (`canonical_family || ' ' || unit_tag`) and two mHelp units can share those. It was so before this change.
+- Rollback: re-create `app_private.techcheck_ticketfree_context_v1` without the `and not exists(...
+  techcheck_equipment_mhelp ...)` condition (text with md5 `5998958fa809808e666e635f54f2aa8d`, in
+  `techcheck-truck-extras-v1.sql`).
