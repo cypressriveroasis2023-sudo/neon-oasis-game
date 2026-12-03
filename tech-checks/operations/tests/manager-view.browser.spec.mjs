@@ -10,7 +10,12 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   expect(await seen(host, 'tabTech')).toBe(false);
   expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Map', 'Cameras', 'Manager', 'Punch list', 'Changes']);
 
+  // 3 Dec 2026: Tech Check stays on its page (it used to jump on to the board and land on Fleet). The manager view is a button there.
   await openWorkspace(frame, 'Tech Check');
+  await expect(frame.getByRole('button', {name: /^IT check in \/ out/})).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(await frame.locator('body').evaluate(() => location.hash)).toBe('#tech-check');
+  await frame.getByRole('button', {name: /^Open the manager view/}).click();
   await expect.poll(() => frame.locator('body').evaluate(() => location.hash)).toBe('#fleet-dashboard');
   await expect.poll(() => seen(host, 'viewManager')).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabManager').getAttribute('aria-selected'))).toBe('true');
@@ -155,12 +160,9 @@ test('every handoff between IT and Service is listed with who signed, and its ph
   await press(host, '#mgTools', 'Handoffs desk');
   await expect.poll(() => page.evaluate(() => window.fixture.routes)).toEqual(['handoffs']);
   await expect(page.getByRole('heading', {name: 'handoffs check tool'})).toBeVisible();
-  // Coming back from one of those screens lands on the manager view again, not on a tech's check.
+  // Coming back from one of those screens lands on the Tech Check page, with the manager view one tap away.
   await page.locator('#cosOperationsReturn').click();
-  await expect(frame.locator('.cos-board-host')).toBeVisible();
-  await expect.poll(() => seen(frame.locator('.cos-board-host'), 'viewManager')).toBe(true);
-  await expect.poll(() => frame.locator('body').evaluate(() => location.hash)).toBe('#fleet-dashboard');
-  await expect(frame.getByRole('button', {name: /^IT check in \/ out/})).toHaveCount(0);
+  await expect(frame.getByRole('button', {name: /^Open the manager view/})).toBeVisible();
 });
 
 test('when the handoff log cannot be read the trucks and inspections still show', async ({page}) => {
@@ -188,6 +190,7 @@ test('where the manager records cannot be read, Tech Check is the page it was an
 test('an owner the database turns away is told so on the Manager tab and offered the older screen', async ({page}) => {
   const {frame, host} = await mount(page, {manager: null});
   await openWorkspace(frame, 'Tech Check');
+  await frame.getByRole('button', {name: /^Open the manager view/}).click();
   await expect.poll(() => seen(host, 'viewManager')).toBe(true);
   await expect.poll(() => textOf(host, 'mgChecks')).toContain('Trucks and inspections could not be read just now.');
   expect(await inBoard(host, root => [...root.querySelectorAll('#mgChecks button')].map(button => button.textContent))).toEqual(['Try again', 'Open the older truck screen']);
