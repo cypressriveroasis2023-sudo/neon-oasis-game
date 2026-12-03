@@ -120,12 +120,12 @@ function world(over = {}) {
       contacts: [{customerId: 'A', name: 'Pat', email: 'pat@example.com, lee@example.com'}, {customerId: 'B', name: 'Sam', email: 'sam@example.com'}],
       tickets: [], ticketsKnown: true},
     tc: {'SNIPER:302': {ips: ['192.0.2.10'], cams: 1, off: 0}, 'SOLAR SPOTTER:2': {ips: ['192.0.2.20'], cams: 4, off: 0}},
-    answers: {'192.0.2.10': 'answer', '192.0.2.20': 'answer'}, probes: [], ...over,
+    answers: {'192.0.2.10': 'answer', '192.0.2.20': 'answer'}, probes: [], wants: [], ...over,
   };
   w.deps = {
     now: () => w.now,
     load: async () => ({config: w.config, units: structuredClone(w.units), outages: structuredClone(w.outages)}),
-    roster: async () => w.roster,
+    roster: async (want) => { w.wants.push(want); return w.roster; },
     techcheck: async () => Object.entries(w.tc).map(([key, t]) => ({key, name: key, ips: t.ips, cams: t.cams, offlineFresh: t.off, routerOnline: t.router ?? null})),
     probe: async (ip, port) => { w.probes.push(ip + ':' + port); const a = w.answers[ip]; if (a === 'throw') throw new Error('x');
       return a === 'answer' ? {ok: true} : a === 'refused' ? {ok: false, error: 'refused'} : a === 'error' ? {ok: false, error: 'error'} : {ok: false, error: 'timeout'}; },
@@ -278,7 +278,10 @@ test('open service ticket under 7 days: customer email held, IT and James told i
 
 test('no ticket data: customer email held (fail safe), IT told; an open pickup ticket takes the unit out of scope', async () => {
   const w = world({config: {mode: 'live'}}); await settled(w); w.roster.ticketsKnown = false;
-  await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z');
+  await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z'); await w.at('2026-12-03T19:30:00Z');
+  assert.equal(w.sends.length, 0, 'waits quietly up to an hour for the ticket read');
+  assert.equal(w.outages[0].customer_state, 'waiting_ticket');
+  await w.at('2026-12-03T20:06:00Z');
   assert.match(w.sends[0].subject, /HELD: ticket check unavailable/);
   assert.deepEqual(w.sends[0].to, [IT]);
   // The note carries the exact customer email that is held, so the dry-run week shows it.
@@ -357,7 +360,7 @@ test('Tech Check SQL: idempotent; claim once; save and load round trip; Unknown 
       activation_state text, organization text, monitoring_profile text);
     create table public.camera_health_current(camera_device_id bigint, overall_status text, checked_at timestamptz);
     create table public.camera_unit_routers(unit_key text, current_status text);`);
-  const sql = readFileSync(new URL('../../docs/db-changes/20261203_down_unit_email_techcheck_NOT_APPLIED.sql', import.meta.url), 'utf8');
+  const sql = readFileSync(new URL('../../docs/db-changes/20261203_down_unit_email_techcheck.sql', import.meta.url), 'utf8');
   await db.exec(sql); await db.exec(sql);
   const one = async (q, p = []) => Object.values((await db.query(q, p)).rows[0])[0];
   assert.equal((await one('select public.cos_down_email_load_v1()')).config.mode, 'off');
@@ -406,4 +409,89 @@ test('more than 10 solar units down at once: IT is not flooded, James is alerted
   assert.equal(w.sends.length, 1);
   assert.match(w.sends[0].subject, /DOWN EMAILS HELD\] 12 down emails/);
   assert.deepEqual(w.sends[0].to, [JAMES]);
+});
+
+test('mHelp ticket wording: Withdrawn and COMPLETE types are not open; a completed swap does not take a unit out of scope', async () => {
+  const {isOpen, isPickupOrSwap} = await import('../../supabase/functions/cos-down-unit-email/rules.ts');
+  const t = (status, type) => ({equipmentId: '100', number: '1', status, type, created: '2026-12-03T12:00:00Z', scheduled: null});
+  assert.equal(isOpen(t('Open', '*EMAILED/CALLED CUSTOMER/SERVICE CALL PENDING*')), true);
+  assert.equal(isOpen(t('New', '*SERVICE CALL*')), true);
+  assert.equal(isOpen(t('Withdrawn', '*SERVICE CALL*')), false);
+  assert.equal(isOpen(t('Closed', '*SERVICE CALL COMPLETE*')), false);
+  assert.equal(isOpen(t('New', '*UNIT SWAP COMPLETE*')), false);
+  assert.equal(isPickupOrSwap(t('New', '*UNIT SWAP COMPLETE*')), false);
+  assert.equal(isPickupOrSwap(t('Open', 'Unit Swap')), true);
+});
+
+test('tickets count as known for a unit only once the census has read that unit', async () => {
+  const w = world({config: {mode: 'live'}}); await settled(w);
+  w.roster.tickets = [{equipmentId: '100', number: '23092', status: 'Open', type: '*SERVICE CALL RETURN TRIP REQUIRED*', created: '2026-12-02T15:00:00Z', scheduled: null}];
+  w.roster.ticketCovered = [];                      // census running, but has not reached this unit yet
+  await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z'); await w.at('2026-12-03T20:06:00Z');
+  assert.match(w.sends[0].subject, /HELD: ticket check unavailable/);
+  const v = world({config: {mode: 'live'}}); await settled(v);
+  v.roster.tickets = w.roster.tickets; v.roster.ticketCovered = ['100'];
+  await v.at('2026-12-03T19:00:00Z'); await v.at('2026-12-03T19:05:00Z');
+  assert.match(v.sends[0].subject, /HELD: open ticket #23092/);
+});
+
+test('always check mHelp tickets first: a down unit is put first in line, and its email waits for a read made after it went down', async () => {
+  const w = world({config: {mode: 'live'}}); await settled(w);
+  w.roster.ticketChecked = {'100': '2026-12-03T10:00:00Z'};   // read this morning, before it went down
+  await w.at('2026-12-03T19:00:00Z');
+  await w.at('2026-12-03T19:05:00Z');
+  assert.deepEqual(w.wants.at(-1), ['100'], 'the pending unit is asked for first');
+  assert.equal(w.sends.length, 0, 'no email from a read made before the drop');
+  assert.equal(w.outages[0].customer_state, 'waiting_ticket');
+  await w.at('2026-12-03T19:20:00Z');
+  assert.deepEqual(w.wants.at(-1), ['100'], 'still asked for while waiting');
+  w.roster.ticketChecked = {'100': '2026-12-03T19:25:00Z'};   // the census read it at :25, no open ticket
+  await w.at('2026-12-03T19:26:00Z');
+  assert.equal(w.sends.length, 1);
+  assert.deepEqual(w.sends[0].to, ['pat@example.com', 'lee@example.com']);
+  await w.at('2026-12-03T19:27:00Z');
+  assert.deepEqual(w.wants.at(-1), [], 'not asked for again once read and emailed');
+  // Read after the drop and an open ticket shows: held, IT and James told.
+  const v = world({config: {mode: 'live'}}); await settled(v); v.roster.ticketChecked = {};
+  await v.at('2026-12-03T19:00:00Z'); await v.at('2026-12-03T19:05:00Z');
+  assert.equal(v.sends.length, 0);
+  v.roster.ticketChecked = {'100': '2026-12-03T19:25:00Z'};
+  v.roster.tickets = [{equipmentId: '100', number: '23104', status: 'Open', type: '*EMAILED/CALLED CUSTOMER/SERVICE CALL PENDING*', created: '2026-12-03T19:10:00Z', scheduled: null}];
+  await v.at('2026-12-03T19:26:00Z');
+  assert.match(v.sends[0].subject, /HELD: open ticket #23104/);
+});
+
+test('Operations SQL v3: census queue puts wanted units first, then least recently read; each census step marks one unit read', async () => {
+  const db = new PGlite();
+  await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth; create schema cos_mhelp_placement_private;
+    create function auth.role() returns text language sql as $$ select 'service_role' $$;
+    create table cos_mhelp_placement_private.live_inventory_control(singleton boolean primary key, enabled boolean, last_success_at timestamptz, active_source_sha256 text);
+    create table cos_mhelp_placement_private.upload_batches(source_sha256 text primary key, records jsonb);
+    create table cos_mhelp_placement_private.links(equipment_id text);
+    create table cos_mhelp_placement_private.census_mhelp_ticket(ticket_id text, ticket_number text, status_label text, type_label text, created_at timestamptz, scheduled_at timestamptz, equipment_id text, fetched_at timestamptz);
+    create table cos_mhelp_placement_private.census_mhelp_ticket_cursor(singleton boolean primary key, cursor jsonb, updated_at timestamptz default now());
+    create table public.customers(id uuid primary key, customer_number text); create table public.customer_contacts(id uuid, customer_id uuid, name text, email text, is_primary boolean);
+    insert into cos_mhelp_placement_private.live_inventory_control values (true, true, now(), 'a');
+    insert into cos_mhelp_placement_private.census_mhelp_ticket_cursor values (true, '{"equipmentOrdinal":0,"equipmentSweepCount":0}', now());`);
+  const unit = (id, cat, placement = 'FIELD') => ({productId: id, unitNumber: 'U' + id, category: cat, placement, lifecycle: 'UNFLAGGED', customerId: 'C', customer: 'X', sourceAddress: {street: 's', zip: 'z'}});
+  await db.query('insert into cos_mhelp_placement_private.upload_batches values ($1, $2)', ['a', JSON.stringify([unit('11', 'Sniper ES'), unit('12', 'Spotter'), unit('13', 'Solar Spotter'), unit('14', 'Stand'), unit('15', 'Sniper ES', 'SHOP')])]);
+  const sql = readFileSync(new URL('../../docs/db-changes/20261203_down_unit_email_ticket_first_v3.sql', import.meta.url), 'utf8');
+  await db.exec(sql); await db.exec(sql);
+  const one = async (q, p = []) => Object.values((await db.query(q, p)).rows[0])[0];
+  const hand = async () => (await one('select public.cos_mhelp_census_ticket_equipment(0)')).equipmentIds;
+  const step = async (n) => db.query(`update cos_mhelp_placement_private.census_mhelp_ticket_cursor set cursor = jsonb_set(cursor, '{equipmentOrdinal}', to_jsonb((cursor->>'equipmentOrdinal')::int + $1)), updated_at = now()`, [n]);
+  assert.deepEqual(await hand(), ['11', '12'], 'field units of the down-email kinds only (no stand, no shop unit)');
+  await step(1);
+  let r = await one('select public.cos_down_email_roster_v1()');
+  assert.deepEqual(Object.keys(r.ticket_checked), ['11'], 'one census step = the first unit handed out');
+  await step(1);
+  r = await one('select public.cos_down_email_roster_v1()');
+  assert.deepEqual(Object.keys(r.ticket_checked).sort(), ['11', '12']);
+  assert.deepEqual(await hand(), ['13', '11'], 'never read first, then least recently read');
+  assert.equal(await one(`select public.cos_down_email_want_v1(array['12'])`), 1);
+  assert.deepEqual((await hand())[0], '12', 'a wanted unit goes first');
+  await step(1);
+  assert.equal(await one(`select public.cos_down_email_want_v1(array['12'])`), 1, 'asked again after its read: a new request');
+  assert.equal(await one(`select public.cos_down_email_want_v1(array['12'])`), 0, 'but not twice before the next read');
+  assert.equal(r.tickets_known, true);
 });
