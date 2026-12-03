@@ -59,3 +59,27 @@ drop function public.cos_mhelp_follow_apply_v1(bigint, boolean); drop function p
 -- placement changes it made: app_private.cos_mhelp_follow_log (from_value is the old state); put those back, then
 drop table app_private.techcheck_equipment_mhelp, app_private.cos_mhelp_follow_state, app_private.cos_mhelp_follow_log;
 ```
+
+## Follow-up, same day: rows mHelp does not list are left off the Check Out list
+
+**Applied 2026-12-03 15:42 UTC**, James's go ("240 and 227 are not in mhelp / yes proceed go"), migration
+`techcheck_mhelp_follow_hide_v1`. Source: `tech-checks/database-maintenance/techcheck-mhelp-follow-hide-v1.sql`.
+
+- Why: the 101 handoff rows held as "Not on the mHelp equipment list" (224 rows in all) read as missing units. They are
+  rows from the 22 Sep "2026 UNIT TRACKER.pdf" import. None was ever handed over, returned, on a truck or in the registry.
+  8 are a real unit that mHelp lists under another name and that is right under that name (Radar Sniper 500 and Solar
+  Spotter 016 in Shop and available; RANGER 029 .2, Solar Spotter 015 / 023 / 028 / 030, Spotter 254 - SOLAR COMPATIBLE in
+  Field). Sniper 240 and Spotter 227 still have a VCC camera row but are not in mHelp (James confirmed).
+- What: `app_private.techcheck_transfer_context_core_v1` (anchored edit, md5 `0c9536b4…` -> `0cf0d00b…`) leaves out an
+  equipment row whose flag in `app_private.techcheck_equipment_mhelp` says `on_mhelp = false`.
+- **`equipment_master` was not changed** (1149 rows, 826 Shop, 316 Field, 7 retired, as before), so the camera check and
+  every other reader see what they saw. The hold in `techcheck_transfer_custody_hold_v1` stays, so the server still
+  refuses such a unit. A row comes back by itself once mHelp lists its name (flags are rebuilt every 30 minutes).
+- The migration proved itself before committing: same offered units before and after, list shorter by exactly the
+  flagged rows, none left blocked for that reason. After: list 1149 -> 925 rows, 280 offered (unchanged), read 190 ms,
+  handoff check all clear.
+- Watch: the held `operations/transfer-placement-review/wiring.sql` replaces this function and anchors on the old md5;
+  it must carry the `where not exists(... techcheck_equipment_mhelp ...)` line before it is used. The ticket-free
+  returns list (`techcheck_ticketfree_context_v1`) still shows every `equipment_master` row; not changed here.
+- Rollback: re-create `app_private.techcheck_transfer_context_core_v1` without that line (text with md5
+  `0c9536b4fb2ccbf74c6107c5e77244c1`, in `techcheck-handoff-activation-v1.sql`).
