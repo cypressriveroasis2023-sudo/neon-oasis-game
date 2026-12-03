@@ -143,6 +143,10 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
   #cosb:not(.tv) .tabs .tab{min-height:40px;padding:4px 1px;font-size:12px;overflow-wrap:normal;word-break:normal;hyphens:none}
   #cosb:not(.wide):not(.mid):not(.tv) #kpi .tile{min-height:0;height:72px}
 }
+/* Phone city buttons (fix list): the row scrolls sideways, so its right edge fades to show there is more. */
+@media (max-width:619px){
+  #cosb:not(.tv) #mapGo{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent);padding-right:64px}
+}
 /* VCC and Star4Live on the card's top row: the same size as the jump buttons, champagne text because they leave COS. */
 #cosb #panel .card-shortcuts a.card-app{display:flex;align-items:center;justify-content:center;min-height:45px;text-decoration:none;font-weight:750;font-size:14.5px;background:var(--s2);border:1px solid var(--line2);border-radius:10px;padding:10px 13px;color:var(--cos-lux)}
 #cosb #panel .card-shortcuts a.card-app::after{content:" \\2197";margin-left:6px;font-size:12px}
