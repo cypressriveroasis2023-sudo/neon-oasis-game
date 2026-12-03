@@ -13,6 +13,16 @@ export async function expectApprovedAreas(frame) {
   await expect(frame.locator('.company-utility-bar .operations-open-menu')).toHaveCount(0);
   return nav;
 }
+export async function expectHiddenDesktopNavigation(dialog) {
+  // Hidden landmarks have no computed accessible name. Check each declared label
+  // and require the group to exist before checking its mobile visibility.
+  for(const label of ['COS Operations','Equipment shortcuts']){
+    const group=dialog.locator(`nav[aria-label="${label}"]`);
+    await expect(group).toHaveCount(1);
+    await expect(group).toBeHidden();
+  }
+  await expect(dialog.locator('.operations-area-nav:visible')).toHaveCount(0);
+}
 export async function openApprovedMore(frame) {
   const mobile=await frame.locator('body').evaluate(()=>innerWidth<=700);
   const priorHash=await frame.locator('body').evaluate(()=>location.hash);
@@ -24,7 +34,7 @@ export async function openApprovedMore(frame) {
   if(mobile){
     await expect(dialog).toHaveCount(1);
     await expect(dialog.getByRole('button',{name:'Close menu'})).toBeFocused();
-    await expect(dialog.locator('.operations-area-nav')).toBeHidden();
+    await expectHiddenDesktopNavigation(dialog);
     expect(await frame.locator('body').evaluate(()=>location.hash)).toBe(priorHash);
   }else{
     await expect(dialog).toHaveCount(0);
