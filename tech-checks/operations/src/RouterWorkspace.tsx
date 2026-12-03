@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import {cosTime} from './cosTime';
 import { useRouters } from './useRouters';
 import { type RouterRow } from '../../supabase/functions/cos-operations-pages/routers';
 import { api } from './api';
@@ -6,7 +7,7 @@ import { inventoryPlacement } from './fleetSnapshot';
 import { INHAND_ROUTER_FRESHNESS_MS, routerLiveReading } from './inhandRouterStatus';
 import { readRouterDetails, linkRouter, suggestUnit, type RouterDetails } from './routerDetails';
 import './routers.css';
-export const routerTime = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : 'Not recorded';
+export const routerTime = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? cosTime(value) : 'Not recorded';
 export { routerLiveReading };
 export function RouterBadge({ row, now, placement }: { row: RouterRow; now: number; placement?: string | null }) {
   const reading = routerLiveReading(row, placement, now);

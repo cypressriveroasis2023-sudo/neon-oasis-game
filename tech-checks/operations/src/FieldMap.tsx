@@ -1,4 +1,5 @@
 import {sameFieldMapSourceSnapshot} from './fieldMapSnapshot';
+import {cosTime} from './cosTime';
 import {ReconBatteryDetails} from './CameraHealthOverview';
 import {canonicalCameraUnit} from './fieldCameraHealth';
 import HeliosPowerDetails from './HeliosPowerDetails';
@@ -596,7 +597,7 @@ export default function FieldMap({powerReadEnabled=true,show,initialUnitId='',in
       <p>Online observations: {onlineBasis.camera} camera / detector, {onlineBasis.recorder} recorder, {onlineBasis.connection} IP / port{onlineBasis.provider?', '+onlineBasis.provider+' other source':''}. These observations do not verify video or complete camera coverage.</p>
       <p>Offline observations: {offlineBasis.camera} camera / detector, {offlineBasis.recorder} recorder, {offlineBasis.connection} IP / port{offlineBasis.provider?', '+offlineBasis.provider+' other source':''}. Recorder and service outages do not establish individual camera outages.</p>
       <p>{data?items.filter(hasCoords).length:'—'} verified map pins. Status and location verification are separate.</p>
-      <p>Saved status refreshes every 15 minutes · Map loaded {data?new Date(data.generatedAt).toLocaleString():'pending'}</p>
+      <p>Saved status refreshes every 15 minutes · Map loaded {data?cosTime(data.generatedAt):'pending'}</p>
       <p>Health data read {cameras.data?cameraTime(cameras.data.refreshedAt,cameras.now):'not available'} · Pin colors use each source observation’s age.</p>
     {!!data?.placementReviews?.length&&<section className='panel' aria-label='Placement records needing review'><h3>Placement needs review ({data.placementReviews.length})</h3><p>These units remain in inventory. Their map pins are held until the unit mapping is resolved.</p><ul>{data.placementReviews.filter(row=>!search||[row.unitNumber,row.reason].some(value=>value.toLowerCase().includes(search.toLowerCase()))).map((row,index)=><li key={row.unitNumber+'-'+index}><strong>{row.unitNumber}</strong> · {row.reason} <a href={itDailyCameraUrl('../../camera-health.html?q='+encodeURIComponent(row.unitNumber))} target='_top'>Open Camera Health →</a></li>)}</ul></section>}
     {estimates.size>0&&<p className='field-map-estimate-notice' role='status'>{estimates.size} unverified map points available outside nearby mode. EST marks an address estimate; SRC marks literal tracker-recorded coordinates with unknown measurement time. Each point needs verification. Address estimates may share a site point. Tracker coordinates retain each recorded point. Connection colors are independent; tracker coordinates and address estimates are excluded from nearby distances.</p>}
@@ -640,9 +641,9 @@ export default function FieldMap({powerReadEnabled=true,show,initialUnitId='',in
             <div><dt>Location verified</dt><dd>{selected.locationVerifiedAt?routerTime(selected.locationVerifiedAt):'Not yet verified for this address'}</dd></div>
             <div><dt>Active job</dt><dd>{selected.activeJobNumber||'—'}</dd></div>
             <div><dt>Map source</dt><dd>{selectedEstimate?addressEstimateLabel(selectedEstimate):sourceLabel(selected.coordinateSource)}</dd></div>
-            <div><dt>Last unit GPS</dt><dd>{selected.gpsRecordedAt?new Date(selected.gpsRecordedAt).toLocaleString():'Not recorded'}</dd></div>
+            <div><dt>Last unit GPS</dt><dd>{selected.gpsRecordedAt?cosTime(selected.gpsRecordedAt):'Not recorded'}</dd></div>
             {selected.recordSource && <div><dt>Location record</dt><dd>{selected.recordSource}</dd></div>}
-            {selected.readOnly && <div><dt>Placement verified</dt><dd>{selected.sourceVerifiedAt?new Date(selected.sourceVerifiedAt).toLocaleString():'Not recorded'}</dd></div>}
+            {selected.readOnly && <div><dt>Placement verified</dt><dd>{selected.sourceVerifiedAt?cosTime(selected.sourceVerifiedAt):'Not recorded'}</dd></div>}
           </dl>
 
           {canonicalCameraUnit(selected.unitNumber)?.startsWith('RECON2|')&&selectedHealth?.identity==='matched'&&<section aria-label='Recon II detector batteries'><h3>Recon II battery evidence</h3>{selectedHealth.rows.filter(row=>row.evidence?.source==='Reconeyez').map(row=><div key={row.id}><strong>{row.name}</strong><ReconBatteryDetails battery={row.batteryEvidence} now={cameras.now}/></div>)}</section>}

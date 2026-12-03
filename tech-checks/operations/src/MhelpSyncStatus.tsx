@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {cosTime} from './cosTime';
 import {mhelpSyncStatus} from './mhelpSyncStatus';
 export default function MhelpSyncStatus({snapshot,readFailed,canReconnect=false,onReconnect}:{snapshot:unknown;readFailed:boolean;canReconnect?:boolean;onReconnect?:()=>void}){
  const [now,setNow]=useState(Date.now);
@@ -10,10 +11,10 @@ export default function MhelpSyncStatus({snapshot,readFailed,canReconnect=false,
  return <section className='unit-tracker-connection' aria-label='Automatic inventory status'>
   <h3>Automatic inventory updates</h3>
   <p role='status'><strong>{readFailed?'Not yet verified':status.label}</strong></p>
-  {status.retryAt&&!readFailed&&<p>Automatic retry is eligible at <time dateTime={status.retryAt}>{new Date(status.retryAt).toLocaleString()}</time>. A successful update has not yet been confirmed.</p>}
+  {status.retryAt&&!readFailed&&<p>Automatic retry is eligible at <time dateTime={status.retryAt}>{cosTime(status.retryAt)}</time>. A successful update has not yet been confirmed.</p>}
   <dl className='unit-tracker-values'>
    <div><dt>Connection</dt><dd>{status.connection}</dd></div>
-   <div><dt>Last successful inventory update</dt><dd>{status.lastSuccess?<time dateTime={status.lastSuccess}>{new Date(status.lastSuccess).toLocaleString()}</time>:blank}</dd></div>
+   <div><dt>Last successful inventory update</dt><dd>{status.lastSuccess?<time dateTime={status.lastSuccess}>{cosTime(status.lastSuccess)}</time>:blank}</dd></div>
    <div><dt>Field equipment</dt><dd>{status.field??blank}</dd></div>
    <div><dt>Shop equipment</dt><dd>{status.shop??blank}</dd></div>
    <div><dt>Inventory records needing review</dt><dd>{status.exceptions??blank}</dd></div>

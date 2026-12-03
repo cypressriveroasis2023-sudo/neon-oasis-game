@@ -1,7 +1,8 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {cosTime} from './cosTime';
 import {api,openLegacy} from './api';
 import {checkedLegacyInstallEvidence,legacyDispositionLabels,type LegacyInstallSnapshot} from './legacyInstallEvidenceData';
-const when=(value:string|null)=>value?new Date(value).toLocaleString():'Not recorded';
+const when=(value:string|null)=>cosTime(value);
 export default function LegacyInstallEvidence(){
   const [data,setData]=useState<LegacyInstallSnapshot|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
   const revision=useRef(0),active=useRef(false),busy=useRef(false),expiry=useRef<ReturnType<typeof setTimeout>|null>(null);
