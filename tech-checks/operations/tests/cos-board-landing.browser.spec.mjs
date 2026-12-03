@@ -1355,14 +1355,12 @@ test('Avigilon and Spotter 179HDC-4 camera rows render no login link, and camera
     const box = await apps();
     expect(box.hrefs.some(href => href.includes(ip))).toBe(false);
     expect(box.text).toMatch(/80|1400|443|8443/);
-    if (label.startsWith('Sniper')) {
-      const rows = await inBoard(host, root => ({
-        text: root.getElementById('cameraRows').textContent,
-        links: [...root.querySelectorAll('#cameraRows a')].map(link => link.getAttribute('href') || ''),
-      }));
-      expect(rows.links.some(href => href.includes(ip))).toBe(false);
-      expect(rows.text).toContain(ip);
-    }
+    const rows = await inBoard(host, root => ({
+      text: root.getElementById('cameraRows').textContent,
+      links: [...root.querySelectorAll('#cameraRows a')].map(link => link.textContent),
+    }));
+    expect(rows.links).toEqual([]);
+    expect(rows.text).toContain(ip + ':1400');
     await inBoard(host, root => root.querySelector('#panel .close').click());
   };
   await openApps('Sniper 410', sniperIp);

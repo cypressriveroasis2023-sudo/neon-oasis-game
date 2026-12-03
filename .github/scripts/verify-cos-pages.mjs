@@ -32,6 +32,7 @@ const files = [
   'tech-checks/camera-effective-placement.js',
   'tech-checks/camera-effective-placement.css',
   'tech-checks/camera-health-history.js',
+  'tech-checks/device-login-block.js',
   'tech-checks/camera-diagnostic-report.js',
   'tech-checks/camera-health-history.css',
   'tech-checks/camera-health-overview.js',

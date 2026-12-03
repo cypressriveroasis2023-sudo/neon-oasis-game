@@ -116,7 +116,8 @@
     const observed = health.port_status && typeof health.port_status === 'object' && !Array.isArray(health.port_status) ? Object.keys(health.port_status) : [];
     const ports = [...new Set([...expected, ...observed].filter(validPort).map(Number))].sort((a, b) => a - b);
     const labels = device.port_labels && typeof device.port_labels === 'object' ? device.port_labels : {};
-    const blocked = typeof root.blocksDeviceLogin === 'function' && root.blocksDeviceLogin(device);
+    // No rule yet means no device URL. A late module must not leave a login link up.
+    const blocked = typeof root.blocksDeviceLogin !== 'function' || root.blocksDeviceLogin(device);
     const result = [{address: ip, url: blocked ? null : 'http://' + ip, label: blocked ? 'Public IP' : 'Open public IP', port: null}];
     for (const value of ports) {
       const endpoint = ip + ':' + value;

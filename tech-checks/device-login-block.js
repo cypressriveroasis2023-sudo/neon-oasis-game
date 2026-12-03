@@ -1,7 +1,7 @@
 /* One rule for a one-tap login to a camera or recorder.
    Block ip_check / Avigilon (Snipers and CAM V included) and unit_key SPOTTER 179.
-   Loaded as a classic script by the Camera Health pages. The Operations app
-   evaluates this same file. Router pages and InHand :8080 links are not this rule. */
+   An ES module: the Camera Health pages load it, and the Operations app imports it.
+   Router pages and InHand :8080 links are not this rule. */
 export function blocksDeviceLogin(subject, cam) {
   if (!subject || typeof subject !== 'object') return false;
   var read = function (value) { return value == null ? '' : String(value); };

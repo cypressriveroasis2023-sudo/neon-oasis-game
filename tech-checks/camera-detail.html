@@ -179,8 +179,8 @@ button,a{font:inherit}button{cursor:pointer}.shell{width:100%;max-width:980px;ma
   </main>
 </div>
 
-<script type="module" src="./device-login-block.js?v=20261203"></script>
-<script src="./camera-health-history.js?v=device-login-20261203"></script>
+<script type="module" src="./device-login-block.js?v=20261203b"></script>
+<script src="./camera-health-history.js?v=device-login-20261203b"></script>
 <script src="./recon-battery.js?v=20261007-battery"></script>
 <script>
 const SUPABASE_URL='https://goqrnolcvqnirjmzaeyk.supabase.co';
@@ -467,6 +467,7 @@ function canEditSavedConnection(){return profile?.active===true&&(String(profile
 
 async function boot(){
   try{
+    try{await import('./device-login-block.js?v=20261203b')}catch(e){}
     if(!window.supabase?.createClient){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://unpkg.com/@supabase/supabase-js@2';s.onload=resolve;s.onerror=reject;document.head.appendChild(s)})}
     db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
     const {data:{session}}=await db.auth.getSession();if(!session)throw new Error('Please sign in to Tech Check first.');

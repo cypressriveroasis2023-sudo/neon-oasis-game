@@ -26,6 +26,16 @@ test('one shared rule blocks ip_check, Sniper, Avigilon and unit_key SPOTTER 179
   assert.match(rule, /source === 'a' \|\| source === 'ip_check'/);
 });
 
+test('connections with no rule loaded returns no device URLs', () => {
+  const context = vm.createContext({Intl});
+  vm.runInContext(history, context);
+  const rows = context.CameraHealthHistory.connections({expected_ports: [80, 443, 8443], unit_key: 'RANGER 022'}, {}, '203.0.113.22');
+  assert.ok(rows.length > 0);
+  assert.ok(rows.every(row => row.url == null));
+  assert.ok(rows.some(row => row.address === '203.0.113.22'));
+  assert.ok(rows.some(row => row.address === '203.0.113.22:8443'));
+});
+
 test('camera detail connections keep a blocked address as text and still link a Ranger', () => {
   const context = vm.createContext({Intl, blocksDeviceLogin});
   vm.runInContext(history, context);
@@ -44,10 +54,13 @@ test('camera detail connections keep a blocked address as text and still link a 
 });
 
 test('Camera Health troubleshoot and both pages call the same rule', () => {
-  assert.match(html, /blocksDeviceLogin\(d\)/);
+  assert.match(html, /typeof blocksDeviceLogin!=='function'\|\|blocksDeviceLogin\(d\)/);
+  assert.match(history, /typeof root\.blocksDeviceLogin !== 'function' \|\| root\.blocksDeviceLogin\(device\)/);
   assert.match(html, /item\.url\?'<a class="web-link"/);
-  assert.match(html, /type="module" src="\.\/device-login-block\.js\?v=20261203"/);
-  assert.match(detail, /type="module" src="\.\/device-login-block\.js\?v=20261203"/);
+  assert.match(html, /type="module" src="\.\/device-login-block\.js\?v=20261203b"/);
+  assert.match(detail, /type="module" src="\.\/device-login-block\.js\?v=20261203b"/);
+  assert.match(html, /await import\('\.\/device-login-block\.js\?v=20261203b'\)/);
+  assert.match(detail, /await import\('\.\/device-login-block\.js\?v=20261203b'\)/);
   assert.match(html, /InHand Router/);
   assert.match(overview, /link\.url\?'<a class="mini"/);
   assert.match(overview, /'<span class="mini">'/);

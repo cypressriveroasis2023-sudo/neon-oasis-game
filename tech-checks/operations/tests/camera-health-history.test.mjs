@@ -61,10 +61,10 @@ test('CSV refresh preserves success history and both views share source-aware fo
  const list=readFileSync(new URL('../../camera-health.html',import.meta.url),'utf8');
  const detail=readFileSync(new URL('../../camera-detail.html',import.meta.url),'utf8');
  assert.match(readFileSync(new URL('../../camera-health-overview.js',import.meta.url),'utf8'),/CameraHealthHistory\.strip\(\[d\],health,cameraGroup\)/);
- assert.match(list,/device-login-block\.js\?v=20261203/);
- assert.match(detail,/device-login-block\.js\?v=20261203/);
- assert.match(list,/camera-health-history\.js\?v=device-login-20261203/);
- assert.match(detail,/camera-health-history\.js\?v=device-login-20261203/);
+ assert.match(list,/device-login-block\.js\?v=20261203b/);
+ assert.match(detail,/device-login-block\.js\?v=20261203b/);
+ assert.match(list,/camera-health-history\.js\?v=device-login-20261203b/);
+ assert.match(detail,/camera-health-history\.js\?v=device-login-20261203b/);
  assert.doesNotMatch(list,/last_online_at:null|✓ LAST SUCCESS|No successful ping recorded/);
  assert.doesNotMatch(detail,/latestSuccessfulPing|Last successful live check/);
  assert.match(detail,/sourceStatusCard.*className='card '/);

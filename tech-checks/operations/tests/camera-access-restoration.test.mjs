@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {cameraFamily,cameraResourcePath,cameraUnitStatusLabel,cameraOverview} from '../src/cameraHealthCounts.ts';
+import {blocksDeviceLogin} from '../src/deviceLoginBlock.ts';
 import {resource,port,snapshot,now} from './fixtures/camera-evidence-fixtures.mjs';
 const list=readFileSync(new URL('../../camera-health.html',import.meta.url),'utf8');
 const helper=readFileSync(new URL('../../camera-health-history.js',import.meta.url),'utf8');
-const context=vm.createContext({Intl,cameraGroup:d=>d.family});vm.runInContext(helper,context);
+const context=vm.createContext({Intl,cameraGroup:d=>d.family,blocksDeviceLogin});vm.runInContext(helper,context);
 const start=list.indexOf('function fleetMatches(');vm.runInContext(list.slice(start,list.indexOf('\n',start)),context);
 const {connections}=context.CameraHealthHistory;
 
