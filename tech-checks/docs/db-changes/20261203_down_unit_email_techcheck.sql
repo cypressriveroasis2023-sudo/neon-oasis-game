@@ -1,8 +1,10 @@
--- NOT_APPLIED. Do not run without James's explicit go.
+-- APPLIED 2026-12-03 ~22:50 UTC on James's go ("GO", 16:47 CT), migration cos_down_email_v1 (this text without the
+-- cron comments). Mode set to 'dry_run' (James only). AT&T contact set in config at apply time (not in the repo).
+-- Cron jobs 22 and 23 scheduled as below.
 --
 -- Tech Check (goqrnolcvqnirjmzaeyk). Down-unit emails (James, Thu 3 Dec 2026), function cos-down-unit-email.
 -- Not under tech-checks/supabase/migrations/ (pinned by the verify workflow).
--- Rollback: 20261203_down_unit_email_techcheck_rollback_NOT_APPLIED.sql. Runbook: 20261203_down_unit_email.md.
+-- Rollback: 20261203_down_unit_email_techcheck_rollback.sql. Runbook: 20261203_down_unit_email.md.
 --
 -- Touches: new app_private tables and public functions only. camera_devices, camera_health_current and
 -- camera_unit_routers are READ, never written. No camera_inventory_audit row and no new audit action value, so the
@@ -227,7 +229,7 @@ end $function$;
 revoke all on function public.cos_down_email_recent_v1(integer) from public, anon;
 grant execute on function public.cos_down_email_recent_v1(integer) to authenticated;
 
--- ---------- cron job 22 (NOT scheduled by this file; run on James's go, after the deploy) ----------
+-- ---------- cron job 22 (scheduled 2026-12-03 by the statement below, not by this file) ----------
 -- Every minute, so the second check lands 5-6 minutes after the first. This shares minutes with other jobs; the
 -- function is light (only units showing offline are checked, plus <= 20 background checks) and holds no lock.
 -- us-east-1 as the camera sweep and speaker check (us-east-2 workers are refused by the AT&T range).
@@ -240,8 +242,8 @@ grant execute on function public.cos_down_email_recent_v1(integer) to authentica
 --     body := '{}'::jsonb, timeout_milliseconds := 55000)
 -- $cron$);
 --
--- Dry-run week summary to James, Mondays 8:13 AM CT (14:13 UTC):
--- select cron.schedule('cos-down-unit-email-summary', '13 14 * * 1', $cron$
+-- Cron job 23: rolling 7-day summary to James, daily 7:26 AM CST (13:26 UTC):
+-- select cron.schedule('cos-down-unit-email-summary', '26 13 * * *', $cron$
 --   select net.http_post(url := 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-down-unit-email',
 --     headers := jsonb_build_object('Content-Type', 'application/json',
 --       'x-camera-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'camera_health_cron_secret')),

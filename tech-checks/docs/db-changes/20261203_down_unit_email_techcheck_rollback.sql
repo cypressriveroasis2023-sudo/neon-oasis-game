@@ -1,4 +1,4 @@
--- NOT_APPLIED. Rollback for 20261203_down_unit_email_techcheck_NOT_APPLIED.sql (Tech Check goqrnolcvqnirjmzaeyk).
+-- Rollback for 20261203_down_unit_email_techcheck.sql (Tech Check goqrnolcvqnirjmzaeyk).
 -- Stops all down-unit emails at once. The tables stay, for the audit (design 5).
 begin;
 select cron.unschedule(jobid) from cron.job where jobname in ('cos-down-unit-email', 'cos-down-unit-email-summary');

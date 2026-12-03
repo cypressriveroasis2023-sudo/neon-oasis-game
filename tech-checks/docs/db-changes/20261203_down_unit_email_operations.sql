@@ -1,4 +1,5 @@
--- NOT_APPLIED. Do not run without James's explicit go.
+-- APPLIED 2026-12-03 ~22:48 UTC on James's go, migration cos_down_email_roster_v1. Edge function cos-down-unit-roster v1
+-- (verify_jwt off) is a loader pinned to commit 78d27cf.
 --
 -- Operations (tughscoxralhofrckvxy). Read-only roster for the down-unit emails, called by edge function
 -- cos-down-unit-roster (Operations), which is called by cos-down-unit-email (Tech Check) with the camera cron secret.

@@ -1,6 +1,17 @@
 # Down-unit emails: change record and runbook (NOT_APPLIED)
 
-Status: **built, nothing applied, deployed, scheduled or sent.** Every step below needs James's explicit go.
+Status: **DRY RUN, live since Thu 3 Dec 2026 ~4:55 PM CT** (James: "GO … send these downed units to my email first … then after 7 days we send them to customers").
+
+- **Applied:** Operations migration `cos_down_email_roster_v1` and Tech Check migration `cos_down_email_v1`.
+- **Deployed:** `cos-down-unit-roster` v1 (Operations) and `cos-down-unit-email` v1 (Tech Check). Both are verify_jwt off, with loaders pinned to commit `78d27cf`.
+- **Config:** `mode = 'dry_run'`, so every email goes to jmartin@ only. `att_contact` is set; `office_phone` is not set.
+- **Cron:** job 22 `cos-down-unit-email` runs `* * * * *`. Job 23 `cos-down-unit-email-summary` runs `26 13 * * *` (7:26 AM CST) and emails James the rolling 7-day summary.
+- **First run:**
+  - 138 units up; 10 already down when first seen (baseline, no email): Sniper 168, 227, 302, 304, Spotter 183, 258, 264, 273, 312, Solar Spotter 059.
+  - 5 field units not watched (no Tech Check record).
+  - Gmail send confirmed (summary message `1a23e1c645a5686e`).
+- **Ticket census is still OFF**, so every 110 unit is held, and James gets an "IT/James" note with the exact customer email inside.
+- **Going live** is `update app_private.down_email_config set mode = 'live' … where singleton;`, only on James's separate go after the week (about Thu 10 Dec).
 Built to "Down-unit emails: build spec for Claude" (James's decisions, Thu 3 Dec 2026).
 
 ## What it does
@@ -32,9 +43,9 @@ Built to "Down-unit emails: build spec for Claude" (James's decisions, Thu 3 Dec
 - `tech-checks/supabase/functions/cos-down-unit-email/`: Tech Check function: `rules.ts`, `run.ts`, `index.ts`, `serve.ts` (entry).
 - `tech-checks/supabase/functions/cos-down-unit-roster/`: Operations function, read-only: the mHelp units and stands, contact cards and ticket census rows.
 - `tech-checks/supabase/functions/cos-vendor-request/templates.ts`: `SIGNATURE` is now exported (one word), so the signature appears once.
-- `20261203_down_unit_email_techcheck_NOT_APPLIED.sql` and its `_rollback_NOT_APPLIED.sql`.
-- `20261203_down_unit_email_operations_NOT_APPLIED.sql`.
-- Tests: `tech-checks/operations/tests/down-unit-email.test.mjs` (23 tests, including the Tech Check SQL run twice in PGlite).
+- `20261203_down_unit_email_techcheck.sql` and its `_rollback.sql`.
+- `20261203_down_unit_email_operations.sql`.
+- Tests: `tech-checks/operations/tests/down-unit-email.test.mjs` (24 tests, including the Tech Check SQL run twice in PGlite).
 
 ## Rollout (each line is its own go)
 
@@ -60,7 +71,7 @@ Built to "Down-unit emails: build spec for Claude" (James's decisions, Thu 3 Dec
 6. **James reviews the summary.** Fix classes with `class_overrides` (for example `{"SPOTTER:230": "solar"}`) and fix contacts.
 7. **Live, on James's separate go:** `update app_private.down_email_config set mode = 'live' … where singleton;`
 
-**Rollback:** `20261203_down_unit_email_techcheck_rollback_NOT_APPLIED.sql`. It unschedules the jobs and sets the mode to `off`; the tables stay for the audit.
+**Rollback:** `20261203_down_unit_email_techcheck_rollback.sql`. It unschedules the jobs and sets the mode to `off`; the tables stay for the audit.
 
 ## Checked against live data (read-only, 3 Dec ~4:30 PM CT)
 
