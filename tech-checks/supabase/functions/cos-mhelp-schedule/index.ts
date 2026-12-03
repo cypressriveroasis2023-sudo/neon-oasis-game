@@ -110,7 +110,13 @@ export function cleanName(v:string):string{
 /** What the tech is doing: the ticket's own words, whole sentences only, never a contact, code or sign-off. */
 export function whatOf(subjectRest:string,summary:string):string|null{
  const sentences=[subjectRest,...summary.split('\n')].flatMap(line=>line.replace(/^\*+|\*+$/g,'').replace(/\*{2,}/g,'. ').split(/(?<=[.!?])\s+/))
-  .map(s=>s.replace(/\b\d{1,2}:\d{2}\s*(am|pm)\b.*$/i,'').trim())
+  .map(s=>s.replace(/\b\d{1,2}:\d{2}\s*(am|pm)\b.*$/i,'')
+   // A street address at the front ("16217 NORTH FREEWAY HOUSTON 77090 ...") belongs to the map, not the note.
+   .replace(/^\d{2,6}\s+[A-Za-z0-9 .,'-]{3,80}?\b\d{5}(?:-\d{4})?\b[\s,]*/,'')
+   // A sign-off: "Victor 11/16/2026", "/JM 12-3-26", "Teddy".
+   .replace(/[\s/]+(?:[A-Z][a-z]+|[A-Z]{2,3})\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\s*$/,'').replace(/\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\s*$/,'')
+   .split(/(?:^|\s+)(?:[A-Z][a-z]+\s+)?(?:good (?:morning|afternoon|evening)|hello|hi there|thanks|thank you)\b/i)[0]
+   .trim())
   .filter(s=>s.length>=3&&!/^(address|addr)\b/i.test(s)&&!PRIVATE.test(s)&&s.search(PHONE)<0&&s.search(EMAIL)<0&&/[a-z]{3}/i.test(s));
  let out='';const seen=new Set<string>();
  for(const s of sentences){const key=s.toLowerCase().replace(/[^a-z0-9]/g,'');if(seen.has(key))continue;seen.add(key);const next=out?out+' '+s:s;if(out&&next.length>100)break;out=next;if(out.length>=60)break;}

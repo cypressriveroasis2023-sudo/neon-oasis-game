@@ -168,7 +168,7 @@ export const sampleSchedule = {contract: 'cos-mhelp-schedule-v1', day: '2026-10-
   job(6, 'Jordan Reyes', '2026-10-06T20:00:00Z', '2026-10-06T21:00:00Z', 'Unit swap', 'Gateway Center', 'Houston', 'Swap Spotter 201 for a charged unit.'),
   job(7, 'Sam Ortiz', '2026-10-06T21:00:00Z', '2026-10-06T22:00:00Z', 'Modem swap', 'Lakeline Mall', 'Austin', null),
 ]};
-test('Today\'s schedule shows each tech, the job and what they are doing, with the day laid out and a line for now', async ({page}, info) => {
+test('Today\'s schedule shows each tech, what they are on now and next, with the day laid out and a line for now', async ({page}, info) => {
   test.skip(info.project.name !== 'desktop-1440', 'One wide run covers the schedule screen.');
   const {host, errors} = await mount(page, {manager: manager(), schedule: sampleSchedule}, reportOf(placed));
   await expect.poll(async () => (await boardTiles(host)).length).toBe(4);
@@ -178,22 +178,26 @@ test('Today\'s schedule shows each tech, the job and what they are doing, with t
   for (let n = 0; n < 12 && !(await tv(host)).scr.includes("Today's schedule"); n += 1) await page.keyboard.press('ArrowRight');
   const shown = await tv(host);
   expect(shown.scr).toContain("Today's schedule");
-  expect(shown.head.startsWith("Today's schedule · 7 jobs · 3 techs")).toBe(true);
   const day = await inBoard(host, root => ({
-    jobs: [...root.querySelectorAll('#tvList .tvjob')].map(row => ({state: row.className.replace('tvjob st-', ''), tech: row.querySelector('.tvjwho').textContent,
-      pill: row.querySelector('.tvjpill').textContent, site: row.querySelector('.tvjsite').textContent, what: row.querySelector('.tvjwhat')?.textContent ?? null})),
+    techs: [...root.querySelectorAll('#tvList .tvtech')].map(card => ({on: card.classList.contains('on'), name: card.querySelector('.tvtname').textContent,
+      count: card.querySelector('.tvtcount').textContent, now: card.querySelector('.tvtnow').textContent, next: card.querySelector('.tvtnext')?.textContent ?? null})),
     map: !root.getElementById('tvMap').hidden, day: !root.getElementById('tvDay').hidden,
     lanes: [...root.querySelectorAll('#tvDay .tvdname')].map(n => n.textContent), blocks: root.querySelectorAll('#tvDay .tvdjob').length,
-    now: root.querySelector('#tvDay .tvdnow span')?.textContent ?? null, title: root.getElementById('tvMapTitle').textContent,
+    now: root.querySelector('#tvDay .tvdnowlab span')?.textContent ?? null, title: root.getElementById('tvMapTitle').textContent,
   }));
   expect(day.map).toBe(false);
   expect(day.day).toBe(true);
   expect(day.lanes).toEqual(['Avery Lane', 'Jordan Reyes', 'Sam Ortiz']);
   expect(day.blocks).toBe(7);
-  expect(day.now).toBe('1 PM');
+  expect(day.now).toBe('Now · 1 PM');
   expect(day.title).toBe('Tuesday, October 6 · mHelp read 12:53 PM');
-  expect(day.jobs[0]).toEqual({state: 'now', tech: 'Avery Lane', pill: 'On the job now', site: 'Pick-up · Oak Middle School · Fort Worth', what: 'Pick up both units. Stop billing at month end.'});
-  expect(day.jobs.map(j => j.pill)).toEqual(['On the job now', 'Done', 'Past its window', 'On the job now', 'Up next', 'Up next', 'Coming up'].slice(0, day.jobs.length));
+  // One card per tech, whoever is on a job first: what they are on now, what is next, how many are done.
+  expect(day.techs.map(t => [t.name, t.on, t.count])).toEqual([['Avery Lane', true, '0 of 1 done'], ['Jordan Reyes', true, '1 of 3 done'], ['Sam Ortiz', false, '0 of 3 done']]);
+  expect(day.techs[0].now).toBe('Now7:30 AM–5 PMPick-up · Oak Middle School · Fort WorthPick up both units. Stop billing at month end.');
+  expect(day.techs[1].next).toBe('Next3 PMUnit swap · Gateway Center · Houston');
+  expect(day.techs[2].now).toBe('Between jobs');
+  expect(day.techs[2].next).toBe('Next1:30 PMInstallation · Cedar Park Site');
+  expect(shown.head.startsWith("Today's schedule · 7 jobs · 2 on the job · 1 done")).toBe(true);
   if (process.env.SH_SHOTS) await page.screenshot({path: process.env.SH_SHOTS + '/6-todays-schedule.png'});
   // Leaving the TV board brings the map back for the next time.
   await page.keyboard.press('Escape');
