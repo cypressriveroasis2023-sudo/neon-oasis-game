@@ -97,14 +97,15 @@ export function createSchedule(options:ScheduleOptions){
    const live=(rowsOf(found.body)||[]).filter(row).filter(a=>a.isDeleted!==true);
    const ids=[...new Set(live.map(a=>a.ticketId).filter(v=>Number.isSafeInteger(v)&&Number(v)>0))].slice(0,3) as number[];
    const teams=[...new Set(live.map(a=>a.teamId).filter(v=>Number.isSafeInteger(v)&&Number(v)>0))].slice(0,2) as number[];
-   const details=[];for(const id of ids)details.push(await describe(prefix+'/Tickets/'+id,{},0).then(async d=>({...d,example:await get(prefix+'/Tickets/'+id).then(r=>row(r.body)?Object.fromEntries(Object.entries(r.body).filter(([,v])=>!Array.isArray(v)&&!row(v)).slice(0,120).map(([k,v])=>[k,clip(v)])):null).catch(()=>null)})));
-   const customerId=details.map(d=>row(d.example)?d.example.customerId:null).find(v=>Number.isSafeInteger(v)&&Number(v)>0);
-   return reply({ok:true,contract:'cos-mhelp-schedule-describe-detail-v1',day,liveAppointments:live.length,ticketIds:ids.length,teamIds:teams,
-    details:details.map(({example,httpStatus})=>({httpStatus,example})),
-    teamList:await describe(prefix+'/teams',{},5),team:teams.length?await describe(prefix+'/teams/'+teams[0],{},1):null,
-    usersRoot:await describe('/users',{},3),
-    customer:customerId?await describe(prefix+'/customers/'+customerId,{Fields:'customerId,name'},1):null,
-    ticketsPlain:await describe(prefix+'/Tickets',{appointmentStart:day.startUtc.replace('.000Z','Z'),appointmentEnd:day.endUtc.replace('.000Z','Z'),pageSize:'50'},0),
+   const flat=(v:unknown)=>row(v)?Object.fromEntries(Object.entries(v).filter(([,x])=>!Array.isArray(x)&&!row(x)).slice(0,60).map(([k,x])=>[k,clip(x)])):Array.isArray(v)?'(array of '+v.length+')':clip(v);
+   const nested=[];for(const id of ids.slice(0,2)){const t=await get(prefix+'/Tickets/'+id).catch(()=>({status:0,body:null}));const b=row(t.body)?t.body:{};
+    nested.push({httpStatus:t.status,assigneeName:clip(b.assigneeName),customer:flat(b.customer),serviceLocation:flat(b.serviceLocation),appointment:Array.isArray(b.appointments)?flat(b.appointments[0]):flat(b.appointments)});}
+   const dict=await get(prefix+'/ticketstatus').catch(()=>({status:0,body:null}));
+   const types=await get(prefix+'/tickettypes').catch(()=>({status:0,body:null}));
+   return reply({ok:true,contract:'cos-mhelp-schedule-describe-detail-v2',day,nested,
+    statuses:(rowsOf(dict.body)||[]).filter(row).slice(0,60).map(r=>({statusId:clip(r.statusId),parentId:clip(r.parentId),statusText:clip(r.statusText),displayText:clip(r.displayText)})),
+    types:{httpStatus:types.status,rows:(rowsOf(types.body)||[]).filter(row).slice(0,60).map(r=>flat(r))},
+    appointments:live.map(a=>({start:clip(a.startUTC),end:clip(a.endUTC),teamId:clip(a.teamId),ticketId:clip(a.ticketId),isHidden:clip(a.isHidden),isAllDay:clip(a.isAllDay),workflowStatusId:clip(a.workflowStatusId)})),
     mhelpWrites:0});
   }
   const tickets=await describe(prefix+'/Tickets',{appointmentStart:day.startUtc,appointmentEnd:day.endUtc,pageSize:'500',sort:'ticketId'},3);
