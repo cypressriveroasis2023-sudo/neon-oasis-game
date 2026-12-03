@@ -123,3 +123,33 @@ drop table app_private.techcheck_equipment_mhelp, app_private.cos_mhelp_follow_s
 - Not changed: IT's check-in card and the saved return rows still print family + number.
 - Rollback: in `app_private.techcheck_ticketfree_context_v1` put `'name',canonical_family||' '||unit_tag)` back (text
   with md5 `434e00d608410e93f11d359c0ab28a5e`), then drop `app_private.techcheck_equipment_display_name_v1(text, text, text, text)`.
+
+## Follow-up 4, same day: ALPHA 010 comes off both lists
+
+**Applied 2026-12-03 15:48 UTC**, James ("alpha 010 is not a unit anymore, i have helios 010 now"), migration
+`techcheck_mhelp_follow_unreadable_v1`. Source: `tech-checks/database-maintenance/techcheck-mhelp-follow-unreadable-v1.sql`.
+
+- Why: `equipment_master` row `helios:010`, label "ALPHA 010", has a name Tech Check cannot read, so its flag was
+  unknown (`on_mhelp` null) and it stayed on IT's Check Out list and in Service's returns picker. mHelp lists the unit
+  as Helios 010 (row `mhelp:2339017`, Field), which is untouched.
+- What: one word in `public.cos_mhelp_follow_apply_v1` (anchored edit, md5 now `b0a611df...`): the flag for a Tech Check
+  name that cannot be read is `false`, not null. The refresh was then run once to rebuild the flags.
+- It is the only such row, and the refresh only adds rows whose names it can read, so nothing else changes.
+- `equipment_master` is not changed (the row stays `field_or_unknown`).
+- The migration proved itself before committing. After: flags 924 on mHelp, 225 not, 0 unknown; both lists 924 rows,
+  neither has `helios:010`; the server refuses it as "Not on the mHelp equipment list"; 280 offered as before;
+  handoff check all clear.
+- Rollback: put `then null` back in `case when x.key is null then false else k.key is not null end` and run
+  `select public.cos_mhelp_follow_apply_v1();`.
+
+## Follow-up 5, same day: IT's check-in card names a unit the way the picker did (screen only)
+
+- `tech-checks/ticketfree-returns/host.js`: the return card title, its "Installed:" line and the "Check in ..." heading
+  use the picker's name for the unit's equipment key (mHelp's own name), and fall back to family + number when the key
+  is not in the list or the unit has no key yet. So a returned ST 051 no longer reads the same as SOLAR STAND 051.
+- Versions bumped so phones load it: `service-basics-host.js?v=returns-names-v1` (in `index.html` and the test pin),
+  `ticketfree-returns/host.js?v=names-20261203`.
+- No database change. Browser tests: 74 of 74 (returns, truck moves, handoffs), one new case for these names.
+- Known, not changed: Tech Check files mHelp's Stand category (ST 0xx) under the family "Solar Stand 72", the same as
+  SOLAR STAND 0xx. James: ST (stand) and SS (solar stand) are different units. The names now tell them apart; the
+  family itself is still wrong for ST rows and shows in brackets ("ST 051 (Solar Stand 72 51)").
