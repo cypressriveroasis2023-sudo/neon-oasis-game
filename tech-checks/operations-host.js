@@ -351,6 +351,13 @@ async function managerRead() {
     const read = await db.rpc('techcheck_handoff_gaps_v1', { p_since:new Date(Date.now() - 7 * 864e5).toISOString() });
     if (!read?.error && read?.data && typeof read.data === 'object') gaps = managerGaps(read.data);
   } catch {}
+  // Last night's handoff self-test (James, 3 Dec 2026). Read only; Owner or IT.
+  if (gaps) try {
+    const read = await db.rpc('techcheck_selftest_latest_v1');
+    const t = read?.error ? null : read?.data;
+    if (t && typeof t === 'object' && Number.isInteger(t.passed) && Number.isInteger(t.failed)) gaps.selftest = { at:managerTime(t.ran_at), passed:t.passed, failed:t.failed, unit:managerText(t.unit, 60),
+      fails:(Array.isArray(t.fails) ? t.fails : []).slice(0, 5).map(f => ({ step:managerText(f?.step, 120), got:managerText(f?.got, 200) })).filter(f => f.step) };
+  } catch {}
   // The SIM drawer: every card on hand and where each went. Read only here.
   let sims = null;
   try {

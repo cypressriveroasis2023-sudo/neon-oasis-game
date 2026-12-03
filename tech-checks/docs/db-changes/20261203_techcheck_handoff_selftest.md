@@ -21,3 +21,19 @@ drop function app_private.techcheck_selftest_run_v1(), app_private.techcheck_sel
   app_private.techcheck_selftest_as_v1(uuid,text);
 drop table app_private.techcheck_selftest_log;
 ```
+
+## Scheduled (2026-12-03 ~23:59 UTC, James: "merge 708 and schedule it")
+
+Migrations `techcheck_handoff_selftest_schedule_v1` and `techcheck_handoff_selftest_newest_by_id`, text in
+`tech-checks/database-maintenance/techcheck-handoff-selftest-schedule-v1.sql`:
+
+- **Cron job 25** `techcheck-handoff-selftest` at `29 8 * * *` (2:29 AM Central; minute 29 was free).
+- `public.techcheck_selftest_alerts_v1()` / `_safe_v1()` (service_role), state `app_private.techcheck_selftest_alert_watch`:
+  one "Tech Check handoff self-test failed" alert per failed run (first failed step in the text), one "passes again" when it
+  recovers, to Owner + IT (in-app `camera_health` / `camera_recovered`; pushed by job 16).
+- `cos_router_down_alerts_v1` (anchored on md5 `bc72d684…`, now `89e91869…`, both return lines): appends
+  `techcheck_selftest_alerts_safe_v1()` after `ws_morning_alerts_safe_v1()`. A later replace must keep that call.
+- `public.techcheck_selftest_latest_v1()` (Owner / IT, read only) feeds the Manager tab's Handoff check line.
+- Checked: job 25 active; alert call present twice; failure and recovery alerts tested in a rolled-back block; watchdog `ok`.
+
+Rollback: at the end of the schedule SQL file.

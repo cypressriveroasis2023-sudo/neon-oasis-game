@@ -2033,7 +2033,13 @@ function mgGaps(d){
   const total=g.noHandoff.length+g.loaded.length+g.late.length+(g.returns||[]).length;
   const row=(cls, main, sub)=>h("div",{class:"prow "+cls},h("div",{class:"pmain"},h("span",{class:"name",text:main}),h("span",{class:"sub",text:sub})));
   const part=(head, rows)=>rows.length ? h("div",null,h("p",null,h("b",{text:head})),...rows) : null;
-  return h("div",{class:"box",id:"mgGapBox"},title,
+  const st=g.selftest;
+  const selftest=st ? h("div",{class:"prow "+(st.failed ? "s-down" : "s-up"),id:"mgSelftest"},h("div",{class:"pmain"},
+      h("span",{class:"name",text: st.failed ? "Handoff self-test: "+st.failed+" of "+(st.passed+st.failed)+" steps failed" : "Handoff self-test: all "+st.passed+" steps passed"}),
+      h("span",{class:"sub",text:(st.at ? "Ran "+mgWhen(st.at) : "Last run")+(st.unit ? " on "+st.unit : "")+" · IT to Service and back, as the test accounts, undone after"}),
+      ...st.fails.map(f=>h("span",{class:"sub",text:f.step+(f.got ? ": "+f.got : "")}))))
+    : h("p",{class:"note",id:"mgSelftest",text:"Handoff self-test: no run yet. It runs every night at 2:29 AM."});
+  return h("div",{class:"box",id:"mgGapBox"},title,selftest,
     h("p",{class:"big",text: total ? mgPlural(total,"thing")+" to look at." : "All clear. Every unit on a truck came through a signed handoff."}),
     part("On a truck with no handoff", g.noHandoff.map(x=>row("s-down", x.tech+" · "+x.unit,
       (x.by ? "Put on by "+x.by : "On the truck")+(x.at ? " · "+mgWhen(x.at) : "")+(x.listed ? "" : " · Not in the COS equipment list")))),
