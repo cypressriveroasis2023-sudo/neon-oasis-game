@@ -40,25 +40,81 @@ The only address in the captured source is the private speaker address already n
 
 It does open a TCP connection to each Helios unit's public address on port 1700 and then closes it. The function comment calls that port the speaker. Targets are `unit_key ilike 'helios%'` only, so a Sniper is not probed. Ports 1743 and 1754, and the speaker's own ports 81 and 554, are not checked.
 
+## A screen that shows this
+
+Any future screen that reads these results must show `ok: false` as **Speaker not answering / Unknown**. It must never show that result as Offline. A unit that is in the shop is not an outage and must not be counted as one. The check itself saves every Helios it can address, shop included, so the screen has to apply that rule.
+
 ## Undo (not run)
 
-Stop the schedule first. Then remove the function, then the SQL. Leave the vault secret in place.
+Leave the vault secret `camera_health_cron_secret` in place. The camera sweep uses it.
+
+The SQL below is one transaction. It was not run. The unschedule matches this job's command and does nothing if that job is already gone, so a second run does not error on the schedule. The block then refuses to drop a function whose body is no longer the captured one. If it raises, the whole transaction rolls back, including the unschedule and any copy.
+
+The live `md5(command)` on 3 Dec 2026 is `917ab6897d9afcff538e2e358c365c31`. The live `md5(prosrc)` values start with `2863e1cd`, `65afdf85` and `49431060`.
 
 ```sql
-select cron.unschedule('cos-helios-speaker-check');
+begin;
+
+-- Optional first step. Uncomment to keep the saved checks.
+-- The copy remains after commit. A raise before commit rolls it back.
+-- create table app_private.helios_speaker_checks_kept_20261203 as
+--   select * from app_private.helios_speaker_checks;
+
+select cron.unschedule(jobid)
+  from cron.job
+ where jobname = 'cos-helios-speaker-check'
+   and md5(command) = '917ab6897d9afcff538e2e358c365c31';
+
+do $undo$
+declare
+  v_save text;
+  v_targets text;
+  v_speakers text;
+begin
+  select md5(p.prosrc) into v_save
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'cos_helios_speaker_save_v1'
+     and pg_get_function_identity_arguments(p.oid) = 'p_rows jsonb';
+  if v_save is null or v_save not like '2863e1cd%' then
+    raise exception 'refusing to drop cos_helios_speaker_save_v1: md5(prosrc) is %', coalesce(v_save, 'missing');
+  end if;
+
+  select md5(p.prosrc) into v_targets
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'cos_helios_speaker_targets_v1'
+     and pg_get_function_identity_arguments(p.oid) = '';
+  if v_targets is null or v_targets not like '65afdf85%' then
+    raise exception 'refusing to drop cos_helios_speaker_targets_v1: md5(prosrc) is %', coalesce(v_targets, 'missing');
+  end if;
+
+  select md5(p.prosrc) into v_speakers
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname = 'cos_helios_speakers_v1'
+     and pg_get_function_identity_arguments(p.oid) = '';
+  if v_speakers is null or v_speakers not like '49431060%' then
+    raise exception 'refusing to drop cos_helios_speakers_v1: md5(prosrc) is %', coalesce(v_speakers, 'missing');
+  end if;
+end
+$undo$;
+
+drop function public.cos_helios_speakers_v1();
+drop function public.cos_helios_speaker_targets_v1();
+drop function public.cos_helios_speaker_save_v1(jsonb);
+drop table app_private.helios_speaker_checks;
+
+commit;
 ```
 
-`cron.unschedule(21)` is the same job only while it is still job 21.
+Deleting the edge function is not part of that transaction. The Supabase connector cannot delete functions. After the transaction commits, the owner logs in with the Supabase CLI and runs:
 
 ```bash
 supabase functions delete cos-helios-speaker-check --project-ref goqrnolcvqnirjmzaeyk
 ```
 
-```sql
-drop function if exists public.cos_helios_speakers_v1();
-drop function if exists public.cos_helios_speaker_targets_v1();
-drop function if exists public.cos_helios_speaker_save_v1(jsonb);
-drop table if exists app_private.helios_speaker_checks;
-```
-
-Dropping the table removes the saved checks and the id sequence.
+If the transaction rolls back, leave the edge function in place. Dropping the table removes the saved checks and the id sequence. A job with this name and a different command is left scheduled.

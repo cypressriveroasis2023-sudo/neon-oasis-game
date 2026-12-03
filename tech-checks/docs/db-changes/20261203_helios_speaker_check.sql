@@ -35,8 +35,12 @@
 -- bundle sha256 25f7f34ad8105df0d2cbf8f8fd46748e82f9c403a2e73395d46500fbac2784f1.
 -- Source: tech-checks/supabase/functions/cos-helios-speaker-check/index.ts
 --
--- Undo is in 20261203_helios_speaker_check.md. Do not run it from this file.
+-- Undo is one guarded transaction in 20261203_helios_speaker_check.md.
+-- Do not run it from this file. It unschedules only this command's md5,
+-- refuses a later function body, and was not run.
 -- Do not drop vault secret camera_health_cron_secret: the camera sweep uses it.
+-- A screen that reads these results shows ok:false as
+-- "Speaker not answering / Unknown", never Offline, and a shop unit is not an outage.
 
 create sequence app_private.helios_speaker_checks_id_seq
   as bigint
