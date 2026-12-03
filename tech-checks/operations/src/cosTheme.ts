@@ -143,6 +143,11 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
   #cosb:not(.tv) .tabs .tab{min-height:40px;padding:4px 1px;font-size:12px;overflow-wrap:normal;word-break:normal;hyphens:none}
   #cosb:not(.wide):not(.mid):not(.tv) #kpi .tile{min-height:0;height:72px}
 }
+/* Changes tab: a change you can tap opens its unit. */
+#cosb #viewActivity .controls{margin:6px 0 4px}
+#cosb #viewActivity .chips{margin-top:8px}
+#cosb #activity li.hist-open{cursor:pointer;border-radius:10px}
+#cosb #activity li.hist-open:hover,#cosb #activity li.hist-open:focus-visible{background:var(--cos-card);outline:1px solid var(--cos-lux-faint)}
 /* VCC and Star4Live on the card's top row: the same size as the jump buttons, champagne text because they leave COS. */
 #cosb #panel .card-shortcuts a.card-app{display:flex;align-items:center;justify-content:center;min-height:45px;text-decoration:none;font-weight:750;font-size:14.5px;background:var(--s2);border:1px solid var(--line2);border-radius:10px;padding:10px 13px;color:var(--cos-lux)}
 #cosb #panel .card-shortcuts a.card-app::after{content:" \\2197";margin-left:6px;font-size:12px}
