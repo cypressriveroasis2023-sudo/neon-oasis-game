@@ -6,10 +6,10 @@ import { createHash } from 'node:crypto';
 const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
 const css=readFileSync(new URL('../../company-host-theme.css',import.meta.url),'utf8');
 test('dark host preserves script bodies and URLs except reviewed extensions and integration cache versions',()=>{
-  assert.equal(html.split('service-basics-host.js?v=truck-draft-v1').length-1,1);
+  assert.equal(html.split('service-basics-host.js?v=ticket-free-handoff-20261201').length-1,1);
   assert.equal(html.split('service-basics-host.css?v=20261016e').length-1,1);
   assert.equal(html.split('app.js?v=owner-session-recovery-20261022').length-1,1);
-  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=owner-handoff-desk-20261022"></script>';
+  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=ticket-free-handoff-20261201"></script>';
   assert.equal(html.split(ownerHostTag).length-1,1);
   // Reviewed extension: the Watchful setup check (James's install checklist spec, PR #603).
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>\n';
@@ -17,14 +17,15 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
   const startHereTag='    <script type="module" src="./start-here/host.js?v=sh-v3"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
-  const originalHost=html.replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=truck-draft-v1"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
+  const originalHost=html.replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=ticket-free-handoff-20261201"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
   assert.equal(html.split('verified-it-fleet-host.js?v=it-fleet-parity-20261022').length-1,1);
   assert.equal(html.split('it-ticket-instructions-host.js?v=service-ticket-instructions-20261010').length-1,1);
   // Exact reviewed cache version; the PR267 diagnostics and session repairs remain intact.
   // it-tech-check-tab-20261129: new version so phones fetch the fix for the board's Tech Check tab.
-  const dailyHostTags=['it-fleet-parity-20261022','it-tech-check-tab-20261129']
+  // The desktop handoff shortcut changes only the IT host's cache key.
+  const dailyHostTags=['it-fleet-parity-20261022','it-tech-check-tab-20261129','it-direct-equipment-handoff-20261201']
     .map(version=>`<script type="module" src="./it-daily-host.js?v=${version}"></script>`)
     .filter(tag=>html.includes(tag));
   assert.equal(dailyHostTags.length,1);
