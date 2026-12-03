@@ -101,3 +101,25 @@ drop table app_private.techcheck_equipment_mhelp, app_private.cos_mhelp_follow_s
 - Rollback: re-create `app_private.techcheck_ticketfree_context_v1` without the `and not exists(...
   techcheck_equipment_mhelp ...)` condition (text with md5 `5998958fa809808e666e635f54f2aa8d`, in
   `techcheck-truck-extras-v1.sql`).
+
+## Follow-up 3, same day: Service's returns picker shows mHelp's own unit name
+
+**Applied 2026-12-03 15:45 UTC**, James's go ("go"), migration `techcheck_returns_picker_names_v1`. Source:
+`tech-checks/database-maintenance/techcheck-returns-picker-names-v1.sql`.
+
+- Why: the picker printed family + number, so 29 names showed twice (SOLAR STAND 051 and ST 051 both read
+  "Solar Stand 72 51"; Sniper 148 and Thermal Sniper 148 both read "Sniper 148").
+- What: new `app_private.techcheck_equipment_display_name_v1(key, family, tag, label)`; the `name` of each row in
+  `app_private.techcheck_ticketfree_context_v1`'s `equipment` list (anchored edit, md5 `434e00d6...` -> `454dad20...`) is
+  now mHelp's unit name. When that name lacks the family and number a tech may type, they follow in brackets:
+  "RSU 012 (CAMV 12)", "ST 051 (Solar Stand 72 51)" (389 rows). A row with no mHelp name uses Tech Check's own label.
+- Display only: the picker sends the same equipment key, nothing is stored from the name, `equipment_master` is not
+  changed.
+- The first try was refused by its own check and changed nothing: it gave the one row with no mHelp name ("ALPHA 010",
+  key `helios:010`) plain family + number, which read the same as the real Helios 010. The applied version shows it as
+  "ALPHA 010 (Helios 010)".
+- The migration proved itself before committing: same units in the same order, truck and returns identical, 925
+  different names for 925 rows, every unit still found by its old family + number. After: read 59 ms, handoff check all clear.
+- Not changed: IT's check-in card and the saved return rows still print family + number.
+- Rollback: in `app_private.techcheck_ticketfree_context_v1` put `'name',canonical_family||' '||unit_tag)` back (text
+  with md5 `434e00d608410e93f11d359c0ab28a5e`), then drop `app_private.techcheck_equipment_display_name_v1(text, text, text, text)`.
