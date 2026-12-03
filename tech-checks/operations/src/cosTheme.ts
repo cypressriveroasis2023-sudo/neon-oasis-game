@@ -98,4 +98,19 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 #cosb:not(.tv) #panel .tool.t-ck:not(:disabled) *{color:var(--cos-gold-button-ink)}
 #cosb:not(.tv) #panel .box.diag{background:var(--cos-card);border-color:var(--cos-lux-faint)}
 #cosb:not(.tv) #panel .box.diag h3{color:var(--cos-lux)}
+/* Addresses (3 Dec 2026): the unit IP and each camera's IP:port on the card, and the Cameras tab. */
+.addr{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--cos-lux-faint);border-radius:12px;background:#0b0e14}
+.addr .k{font-size:11.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--cos-lux)}
+.addr .ipline,.ipline{font-size:18px;font-weight:700;letter-spacing:.02em;color:var(--cos-ink);font-variant-numeric:tabular-nums}
+.addr small,.camaddr small{color:var(--cos-mute);font-size:12.5px}
+.camaddr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px}
+.camaddr b{font-size:15px;font-weight:700;color:var(--cos-ink);font-variant-numeric:tabular-nums}
+.camrow{display:grid;grid-template-columns:minmax(0,1.2fr) auto minmax(0,1.6fr);align-items:center;gap:8px 14px;padding:12px 14px;margin:0 0 8px;border:1px solid var(--cos-lux-faint);border-left:4px solid var(--unk);border-radius:12px;background:var(--cos-card)}
+.camrow.c-off{border-left-color:var(--down)}.camrow.c-on{border-left-color:var(--up)}
+.camrow .cw{display:flex;flex-direction:column;gap:3px;min-width:0}
+.camrow .cw b{font-size:16px;color:var(--cos-ink)}
+.camrow .camaddr{margin:0}
+.unitlk{all:unset;cursor:pointer;color:var(--cos-lux-strong);font-size:13.5px;text-decoration:underline;text-underline-offset:3px}
+.unitlk:focus-visible{outline:2px solid var(--cos-lux);outline-offset:2px}
+@media(max-width:700px){.camrow{grid-template-columns:minmax(0,1fr) auto}.camrow .camaddr{grid-column:1/-1}}
 `;

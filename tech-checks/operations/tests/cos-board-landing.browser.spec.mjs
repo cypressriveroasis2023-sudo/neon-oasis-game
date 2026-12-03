@@ -100,7 +100,7 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   await expect.poll(() => tiles(host)).toEqual({Offline: '1', 'Camera Issues': '1', Unknown: '1', Online: '1'});
   expect(await minis(host)).toEqual(['1in the shop', '0online in shop']);
   // The board's five tabs, as on the board itself.
-  expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Map', 'Tech check', 'Punch list', 'Changes']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Map', 'Cameras', 'Tech check', 'Punch list', 'Changes']);
   // The board is the Fleet screen at every width. Nothing of the older screen is on it: not its view, not its
   // row of tabs, not its jump button, and no button to bring any of them back.
   const board = app.locator('.cos-board-landing');
@@ -141,8 +141,9 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   expect(sheet).toContain('Last reading (offline) Tue 10/6 12:55 PM CT');
   expect(sheet).not.toContain('via COS check');
   expect(sheet).toContain('SPOTTER 002 / Cam 1');
-  expect(sheet).toContain('ending .42');
-  expect(sheet).not.toContain('203.0.113.42');
+  // James, 3 Dec 2026: the card shows the full IP to him and IT.
+  expect(sheet).toContain('Unit IP203.0.113.42');
+  expect(sheet).not.toContain('ending .42');
   await inBoard(host, root => root.querySelector('#panel .close').click());
   expect(await inBoard(host, root => root.getElementById('sheet').classList.contains('open'))).toBe(false);
   // Unknown is its own tile, never Down.
@@ -448,7 +449,7 @@ for (const [title, flags, says] of [
   await expect.poll(() => panel(host)).toContain(says);
   expect(await fixButtons(host)).toEqual([]);
   // What is left is looking, not changing.
-  expect(await inBoard(host, root => [...root.querySelectorAll('#panel button.lk')].map(button => button.textContent))).toEqual(['Show IP', 'Copy IP']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#panel button.lk')].map(button => button.textContent))).toEqual(['Copy', 'Copy IP']);
   expect(server.sent).toEqual([]);
   // The shortcut row only scrolls. Fix record is absent, and nothing is sent.
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel .card-shortcuts button')].map(button => button.firstChild.textContent))).toEqual(['Cameras', 'Router', 'Other apps']);
@@ -1351,5 +1352,23 @@ test('a short resized desktop window keeps Fleet counts, filters, map and unit l
   await expect.poll(layout).toMatchObject({wide:false,mid:false,allCountsInside:true,sizesMatch:true,labelsFit:true,selected:'Online'});
   await page.setViewportSize({width:1120,height:620});
   await expect.poll(layout).toMatchObject({wide:true,fieldBelow:true,selected:'Online',filtersFit:true});
+  expect(state.errors).toEqual([]);
+});
+
+test('the Cameras tab lists every field camera with its address and port, and the card shows the full unit IP', async ({page}) => {
+  const cams = [unit('SPOTTER 210', {state: 'YELLOW', cameras: 2, offline: 1, site: 'Fixture yard', publicIp: '203.0.113.42',
+    cameraList: [{name: 'SPOTTER 210 / Cam 1', status: 'online', atSite: true, port: 1400}, {name: 'SPOTTER 210 / Cam 2', status: 'offline', atSite: true, port: 1500}]})];
+  const {host, state} = await phoneBoard(page, cams);
+  await inBoard(host, root => root.getElementById('tabCams').click());
+  await expect.poll(() => inBoard(host, root => root.getElementById('camCount').textContent)).toContain('1 camera offline');
+  const first = () => inBoard(host, root => root.querySelector('#camList .camrow').textContent);
+  await expect.poll(first).toContain('SPOTTER 210 / Cam 2');
+  expect(await first()).toContain('203.0.113.42:1500');
+  expect(await first()).toContain('inside 192.168.10.15');
+  await inBoard(host, root => [...root.querySelectorAll('#camChips .chip')].find(chip => chip.textContent.startsWith('All')).click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#camList .camrow').length)).toBe(2);
+  await inBoard(host, root => root.querySelector('#camList .unitlk').click());
+  await expect.poll(() => panel(host)).toContain('Unit IP203.0.113.42');
+  expect(await panel(host)).toContain('203.0.113.42:1400');
   expect(state.errors).toEqual([]);
 });
