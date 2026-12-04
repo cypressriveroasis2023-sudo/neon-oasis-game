@@ -491,6 +491,9 @@ test('Operations SQL v3: census queue puts wanted units first, then least recent
   assert.equal(await one(`select public.cos_down_email_want_v1(array['12'])`), 1);
   assert.deepEqual((await hand())[0], '12', 'a wanted unit goes first');
   await step(1);
+  // PGlite's clock can give the read and the next request the same now(); a request at the very moment of a read
+  // counts as already answered (wanted_at <= checked_at), so let the clock move on before asking again.
+  await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(await one(`select public.cos_down_email_want_v1(array['12'])`), 1, 'asked again after its read: a new request');
   assert.equal(await one(`select public.cos_down_email_want_v1(array['12'])`), 0, 'but not twice before the next read');
   assert.equal(r.tickets_known, true);
