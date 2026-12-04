@@ -1,0 +1,112 @@
+// Run: node --experimental-strip-types --test tech-checks/supabase/functions/cos-fix-list/index_test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {allowed, readFixAsk, actorName} from './rules.ts';
+import {createFixList} from './index.ts';
+
+test('only active Owner and IT', () => {
+  assert.equal(allowed({id: 'x', name: '', role: 'owner', active: true}), true);
+  assert.equal(allowed({id: 'x', name: '', role: 'it', active: true}), true);
+  assert.equal(allowed({id: 'x', name: '', role: 'service', active: true}), false);
+  assert.equal(allowed({id: 'x', name: '', role: 'owner', active: false}), false);
+  assert.equal(allowed(null), false);
+});
+
+test('requests are exact', () => {
+  assert.deepEqual(readFixAsk({action: 'read'}), {action: 'read'});
+  assert.deepEqual(readFixAsk({action: 'refresh'}), {action: 'refresh'});
+  assert.equal(readFixAsk({action: 'refresh', x: 1}), null);
+  assert.deepEqual(readFixAsk({action: 'release', productId: '1832148', unitNumber: 'Sniper 318'}), {action: 'release', productId: '1832148', unitNumber: 'Sniper 318'});
+  assert.equal(readFixAsk({action: 'release', productId: 'x', unitNumber: 'Sniper 318'}), null);
+  assert.equal(readFixAsk({action: 'release', productId: '1', unitNumber: ''}), null);
+  assert.deepEqual(readFixAsk({action: 'log', kind: 'place', key: 'p:1', unit: 'SPOTTER 1', result: 'fixed', detail: {}}).result, 'fixed');
+  assert.equal(readFixAsk({action: 'log', kind: 'Place!', key: 'p:1', unit: 'S', result: 'fixed', detail: {}}), null);
+  assert.equal(readFixAsk({action: 'log', kind: 'place', key: 'p:1', unit: 'S', result: 'deleted', detail: {}}), null);
+  assert.equal(readFixAsk({action: 'log', kind: 'place', key: 'p:1', unit: 'S', result: 'fixed', detail: []}), null);
+  assert.equal(readFixAsk({action: 'log', kind: 'place', key: 'p:1', unit: 'S', result: 'fixed', detail: {x: 'y'.repeat(5000)}}), null);
+  assert.equal(readFixAsk({action: 'drop'}), null);
+});
+
+test('names say who and from where', () => {
+  assert.equal(actorName({id: 'x', name: 'James Martin', role: 'owner', active: true}), 'James Martin (Owner, Fix list)');
+  assert.equal(actorName({id: 'x', name: '', role: 'it', active: true}), 'COS user (IT, Fix list)');
+});
+
+const env = {SUPABASE_URL: 'https://tc.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', SUPABASE_ANON_KEY: 'anon'};
+const USER = 'e4abc521-1ef3-45a6-9829-b87faff78210';
+function fake(role, rpcs = {}, opsReply = {items: []}) {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    url = String(url); calls.push([url, init.body ? JSON.parse(init.body) : null]);
+    if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({id: USER}));
+    if (url.includes('/rest/v1/profiles')) return new Response(JSON.stringify([{user_id: USER, full_name: 'James Martin', role, active: true, archived_at: null}]));
+    if (url.includes('/rest/v1/rpc/')) { const n = url.split('/rpc/')[1]; const v = rpcs[n]; return v instanceof Response ? v : new Response(JSON.stringify(v ?? {})); }
+    if (url.includes('cos-fix-holds')) return opsReply instanceof Response ? opsReply : new Response(JSON.stringify(opsReply));
+    return new Response('{}', {status: 404});
+  };
+  return {calls, handler: createFixList({getEnv: n => env[n], fetch})};
+}
+const post = body => new Request('https://x/', {method: 'POST', headers: {Authorization: 'Bearer t'}, body: JSON.stringify(body)});
+
+test('a Service sign-in is refused before anything is read', async () => {
+  const {calls, handler} = fake('service');
+  assert.equal((await handler(post({action: 'read'}))).status, 403);
+  assert.equal(calls.some(([u]) => u.includes('/rpc/') || u.includes('cos-fix-holds')), false);
+});
+
+test('no sign-in, no answer', async () => {
+  const {handler} = fake('owner');
+  const r = await handler(new Request('https://x/', {method: 'POST', body: '{"action":"read"}'}));
+  assert.equal(r.status, 401);
+});
+
+test('read still answers when the mHelp holds cannot be reached', async () => {
+  const {handler} = fake('owner', {cos_fix_recent_v1: [], cos_vendor_log_secret_v1: 'sec'}, new Response('{"error":"down"}', {status: 503}));
+  const v = await (await handler(post({action: 'read'}))).json();
+  assert.equal(v.contract, 'COS_FIX_LIST_V1');
+  assert.equal(v.mhelpHolds, null);
+  assert.ok(v.holdsError);
+});
+
+test('Owner can release a hold, IT can release a hold, and any other role cannot', async () => {
+  const released = {contract: 'COS_FIX_HOLD_RELEASED_V1', productId: '1832148', unitNumber: 'Sniper 318', already: false};
+  const rpcs = {cos_fix_recent_v1: [], cos_vendor_log_secret_v1: 'sec', cos_fix_log_v1: {id: 1}};
+  const body = {action: 'release', productId: '1832148', unitNumber: 'Sniper 318'};
+  for (const role of ['owner', 'it']) {
+    const {calls, handler} = fake(role, rpcs, released);
+    const r = await handler(post(body));
+    assert.equal(r.status, 200, role);
+    assert.deepEqual(await r.json(), released);
+    const ops = calls.find(([u]) => u.includes('cos-fix-holds'));
+    assert.ok(ops, role);
+    assert.equal(ops[1].action, 'release');
+    assert.equal(ops[1].productId, '1832148');
+    assert.equal(ops[1].unitNumber, 'Sniper 318');
+    assert.match(ops[1].by, role === 'owner' ? /\(Owner, Fix list\)$/ : /\(IT, Fix list\)$/);
+  }
+  for (const role of ['service', 'manager', 'admin', 'guest', '']) {
+    const {calls, handler} = fake(role, rpcs, released);
+    const r = await handler(post(body));
+    assert.equal(r.status, 403, role || 'empty role');
+    assert.equal(calls.some(([u]) => u.includes('cos-fix-holds') || u.includes('/rpc/')), false, role || 'empty role');
+  }
+});
+
+test('release checks the account, releases the exact name, then logs it', async () => {
+  const {calls, handler} = fake('owner', {cos_fix_recent_v1: [], cos_vendor_log_secret_v1: 'sec', cos_fix_log_v1: {id: 1}},
+    {contract: 'COS_FIX_HOLD_RELEASED_V1', productId: '1832148', unitNumber: 'Sniper 318', already: false});
+  const r = await handler(post({action: 'release', productId: '1832148', unitNumber: 'Sniper 318'}));
+  assert.equal(r.status, 200);
+  const order = calls.map(([u]) => u.split('/').pop());
+  assert.ok(order.indexOf('cos_fix_recent_v1') < order.indexOf('cos-fix-holds'));
+  const ops = calls.find(([u]) => u.includes('cos-fix-holds'))[1];
+  assert.deepEqual(ops, {action: 'release', productId: '1832148', unitNumber: 'Sniper 318', by: 'James Martin (Owner, Fix list)'});
+  assert.ok(order.includes('cos_fix_log_v1'));
+});
+
+test('an unapproved IT account is refused by the database, and nothing is released', async () => {
+  const {calls, handler} = fake('it', {cos_fix_recent_v1: new Response(JSON.stringify({code: '42501', message: 'An active Owner or approved IT account is required'}), {status: 403})});
+  const r = await handler(post({action: 'release', productId: '1832148', unitNumber: 'Sniper 318'}));
+  assert.equal(r.status, 403);
+  assert.equal(calls.some(([u]) => u.includes('cos-fix-holds')), false);
+});
