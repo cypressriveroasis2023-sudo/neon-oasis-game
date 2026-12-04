@@ -16,8 +16,19 @@
 export const VCC_URL = "https://www.vigilantcontrolcenter.com/login";
 export const INHAND_URL = "https://iot.inhandnetworks.com/device/list";
 
+/* James, 4 Dec: mHelp site names can carry a note between stars ("AT&T: Presidio Square Blvd *Need extension
+   Ladder for sniper 325*"). The card names the site without it and shows the note on its own line, so it is not lost. */
+export function splitSite(site){
+  const raw = String(site||""), notes = [];
+  const clean = raw.replace(/\*([^*]*)\*/g, (_, n) => { if(n.trim()) notes.push(n.trim()); return " "; })
+    .replace(/\s{2,}/g, " ").trim().replace(/[\s,;:\-]+$/, "");
+  return {site: clean, note: notes.join(" · ")};
+}
+const siteName = s => splitSite(s).site;
+const siteNote = (...ss) => ss.map(s=>splitSite(s).note).filter(Boolean).filter((n,i,a)=>a.indexOf(n)===i).join(" · ");
+
 const pl = p => p==="field" ? "in the field" : "in the shop";
-const placeWords = (place, site) => place==="field" ? (site ? "at "+site : "in the field (no site named)") : "in the shop";
+const placeWords = (place, site0) => { const site = siteName(site0); return place==="field" ? (site ? "at "+site : "in the field (no site named)") : "in the shop"; };
 const feedName = v => v.u && v.u.s==="v" ? "VCC" : v.u && v.u.s==="r" ? "the Recon cloud" : "COS's own record";
 const isAvigilon = v => v.u && v.u.s==="a";
 const sevOf = (place, status) => place==="field" ? (status==="down" ? 0 : status==="unknown" ? 1 : 2) : 4;
@@ -33,7 +44,7 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
     const v = vmap[it.unit] || null, mhText = (it.text||[]).find(([a])=>/^mHelp/.test(a)), mh = mhText ? mhText[1] : "";
     if(it.sec==="place" && v){
       const mhPlace = v.mh && v.mh.rec ? v.mh.rec.place : (v.place==="field" ? "field" : "shop");
-      const mhSite = v.mh && v.mh.rec ? v.mh.rec.cust : "";
+      const mhSite0 = v.mh && v.mh.rec ? v.mh.rec.cust : "", mhSite = siteName(mhSite0);
       const src = feedName(v);
       const steps = isAvigilon(v)
         ? ["Check where "+it.name+" really is.", "If mHelp is right, COS follows mHelp by itself within 30 minutes: tap Continue to check now.", "If mHelp is wrong, fix the job in mHelp first, then tap Continue."]
@@ -42,6 +53,7 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
         : ["Open the Recon cloud and move "+it.name+" to match mHelp: "+placeWords(mhPlace, mhSite)+".", "If mHelp is the one that's wrong, fix mHelp instead.", "Tap Continue."];
       out.push({id:"fix:"+it.id, src:it.id, kind:"place", unit:v.id, name:it.name, sev:sevOf(mhPlace, v.status),
         what:"mHelp has it "+placeWords(mhPlace, mhSite)+". "+src+" has it "+placeWords(v.feedPlace||v.place, v.feedSite||v.site)+".",
+        note:siteNote(mhSite0, v.feedSite||v.site),
         where: v.u.s==="v" ? {label:"VCC", href:VCC_URL} : v.u.s==="r" ? {label:"Recon cloud"} : {label:"mHelp"},
         steps, cont:{type:"recheck"}});
     } else if(it.sec==="noip" && v){
@@ -77,7 +89,8 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
     if(!["down","issues","unknown"].includes(v.status)) continue;
     const word = v.status==="down" ? "is down" : v.status==="issues" ? "has a camera off" : "has no fresh reading";
     out.push({id:"fix:cam~"+v.id, src:"cam~"+v.id, kind:"camera_"+v.status, unit:v.id, name:v.name, sev:v.status==="down" ? 0 : v.status==="unknown" ? 1 : 2,
-      what:v.name+" "+word+(v.site ? " at "+v.site : "")+"."+(v.why ? " "+v.why : ""),
+      what:v.name+" "+word+(siteName(v.site) ? " at "+siteName(v.site) : "")+"."+(v.why ? " "+v.why : ""),
+      note:siteNote(v.site),
       where:{label:"At the unit (open the card to send IT)", card:true},
       steps: v.status==="unknown" && isAvigilon(v) && !v.ip
         ? ["Add the unit's IP under Fix the record on its card.", "Tap Continue."]

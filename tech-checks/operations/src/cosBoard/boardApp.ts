@@ -155,6 +155,8 @@ const FIX_CSS = `
 .fixc .fname{font-weight:800;font-size:17px;background:transparent;border:0;padding:0;color:var(--tx);text-align:left;cursor:pointer}
 .fixc .fname[disabled]{cursor:default}
 .fixc .fwhat{font-size:15.5px;line-height:1.4}
+#viewPunch > #punchTop:last-child{margin-top:16px}
+.fixc .fnote{font-size:14px;line-height:1.4;color:var(--cos-lux,#d8c08a);margin-top:4px}
 .fixc .fwhere{font-size:13.5px;color:var(--tx2)}.fixc .fwhere b{color:var(--tx)}.fixc .fwhere a{color:inherit}
 .fixc ol{margin:0;padding-left:20px;font-size:14.5px;line-height:1.45}
 .fixc .frow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -582,6 +584,8 @@ function drawPunch(vs){
   cnt.sent = S.tsr ? S.tsr.filter(r=>!r.closed).length : 0;
   cnt.fix = fixList().length;
   $("punchChips").replaceChildren(...PSEC.filter(([k])=>(k!=="vcc" || S.vcc) && (k!=="morning" || S.morning) && (k!=="swap" || (S.swaps && S.swaps.length)) && (k!=="sent" || S.tsr)).map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(S.psec===k),onclick:()=>{S.psec=k;drawPunch();}},l+" · "+(cnt[k]||0))));
+  /* James, 4 Dec: on the Fix list the cards come first; the mHelp vs camera systems table moves below them. */
+  { const sect=$("viewPunch"); if(S.psec==="fix") sect.append(top); else sect.prepend(top); }
   if(S.psec==="fix"){ drawFix(); return; }
   if(S.psec==="vcc"){ drawVcc(); return; }
   if(S.psec==="morning"){ drawMorning(); return; }
@@ -698,7 +702,8 @@ function drawFix(){
     const go = can ? h("button",{class:"fgo",type:"button",disabled:!!FX.busy,onclick:()=>continueFix(it)}, busy ? "Working…" : "Continue") : null;
     return h("div",{class:"fixc"+(uv?" s-"+uv.status:"")},
       h("div",{class:"fhead"},h("button",{class:"fname",type:"button",disabled:!uv,onclick:()=>{ if(uv) openUnit(uv.id); }},it.name)),
-      h("div",{class:"fwhat",text:it.what}), where,
+      h("div",{class:"fwhat",text:it.what}),
+      it.note ? h("div",{class:"fnote"},h("b",{text:"mHelp note: "}),it.note) : null, where,
       h("ol",null,...it.steps.map(t=>h("li",{text:t}))),
       said ? h("div",{class:"fsaid "+said.tone,text:said.text}) : null,
       h("div",{class:"frow"},go,open));
