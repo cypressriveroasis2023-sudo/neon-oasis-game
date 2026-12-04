@@ -227,7 +227,7 @@ for(const [technician,identityOptions,subject] of [
   await assertReadBoundary(page,state);
 });
 
-test('desktop IT can switch map to health and retain Back Forward and reload',async({page})=>{
+test('desktop IT can switch map to health, retain Back Forward, and reload onto the Fleet board',async({page})=>{
   await desktop(page);
   const {frame,state}=await mount(page,options());
   await readyFleet(frame);
@@ -238,8 +238,10 @@ test('desktop IT can switch map to health and retain Back Forward and reload',as
   await readyFleet(frame);
   await frame.locator('body').evaluate(()=>history.forward());
   await expect(frame.locator('.cos-equipment-card')).toBeVisible();
+  // COS opens on the Fleet board: a page load at exactly #camera-health is moved to #fleet-dashboard (main.tsx).
   await frame.locator('body').evaluate(()=>location.reload());
-  await expect(frame.locator('.cos-equipment-card')).toBeVisible();
+  await readyFleet(frame);
+  await expect.poll(()=>frame.locator('body').evaluate(()=>location.hash)).toBe('#fleet-dashboard');
   await assertReadBoundary(page,state);
 });
 
