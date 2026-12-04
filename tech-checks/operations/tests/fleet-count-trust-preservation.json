@@ -398,7 +398,7 @@
     {
       "path": "it-daily-mode.browser.spec.mjs",
       "baselineBlob": "30566c2f5e51ff34d9d95bb8195d84f85de472c1",
-      "candidateBlob": "ef735d372273d291df42c033fcd688a18f60ef47",
+      "candidateBlob": "583ee997deab4240882bd129ff2a1cc10987b416",
       "replacements": [
         {
           "from": "  const readCount=()=>state.calls.filter(call=>call.path===sourcePaths.cameras).length;\n  const scheduledRead=async()=>{\n    const before=readCount(),current=await frame.locator('body').evaluate(()=>Date.now());\n    await page.clock.pauseAt(new Date(current+1000));\n    await page.clock.setSystemTime(new Date(current+10*60000));\n    for(let tick=0;tick<61&&readCount()===before;tick++)await page.clock.runFor(1000);\n    await page.clock.resume();await expect.poll(readCount).toBe(before+1);\n  };\n  state.fail[sourcePaths.cameras]=true;\n  await scheduledRead();\n  await expect(frame.locator('.cos-fleet-message[role=\"alert\"]')).toContainText('source');\n  await expect(frame.locator('.cos-fleet-map-canvas')).toBeVisible();\n  delete state.fail[sourcePaths.cameras];\n  await scheduledRead();\n  await expect(frame.locator('.cos-fleet-message[role=\"alert\"]').filter({hasText:'Synthetic source unavailable'})).toHaveCount(0);\n  await expect(frame.locator('.cos-fleet-map-canvas')).toBeVisible();\n  await assertReadBoundary(page,state);\n});\n",
@@ -413,6 +413,16 @@
         {
           "from": "  for(const hash of ['#mhelp','#tech-check','#unit-tracker','#victron-vrm','#it-dashboard','#jobs','#dispatch']){\n    await frame.locator('body').evaluate((_,value)=>{location.hash=value;},hash);\n    await expect.poll(()=>frame.locator('body').evaluate(()=>location.hash)).toBe('#fleet-dashboard');\n    await readyFleet(frame);\n  }\n  expect(state.calls.some(call=>/\\/api\\/(?:unit-tracker|tech\\/|jobs|mhelp)/.test(call.path))).toBe(false);",
           "to": "  // Management is still the owner's and a typed URL does not get a tech in.\n  // The equipment screens are no longer on this list: a tech reaches every\n  // stand and every camera, so the tracker, Victron and tech checks open.\n  for(const hash of ['#mhelp','#it-dashboard','#jobs','#dispatch']){\n    await frame.locator('body').evaluate((_,value)=>{location.hash=value;},hash);\n    await expect.poll(()=>frame.locator('body').evaluate(()=>location.hash)).toBe('#fleet-dashboard');\n    await readyFleet(frame);\n  }\n  expect(state.calls.some(call=>/\\/api\\/(?:jobs|mhelp)/.test(call.path))).toBe(false);",
+          "count": 1
+        },
+        {
+          "from": "test('desktop IT can switch map to health and retain Back Forward and reload',async({page})=>{",
+          "to": "test('desktop IT can switch map to health, retain Back Forward, and reload onto the Fleet board',async({page})=>{",
+          "count": 1
+        },
+        {
+          "from": "  await frame.locator('body').evaluate(()=>location.reload());\n  await expect(frame.locator('.cos-equipment-card')).toBeVisible();\n  await assertReadBoundary(page,state);",
+          "to": "  // COS opens on the Fleet board: a page load at exactly #camera-health is moved to #fleet-dashboard (main.tsx).\n  await frame.locator('body').evaluate(()=>location.reload());\n  await readyFleet(frame);\n  await expect.poll(()=>frame.locator('body').evaluate(()=>location.hash)).toBe('#fleet-dashboard');\n  await assertReadBoundary(page,state);",
           "count": 1
         }
       ]
