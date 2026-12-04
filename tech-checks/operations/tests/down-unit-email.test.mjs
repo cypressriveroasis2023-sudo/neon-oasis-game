@@ -498,3 +498,19 @@ test('Operations SQL v3: census queue puts wanted units first, then least recent
   assert.equal(await one(`select public.cos_down_email_want_v1(array['12'])`), 0, 'but not twice before the next read');
   assert.equal(r.tickets_known, true);
 });
+
+test('4 Dec repeat: a bookkeeping failure after a send, or a run that dies before saving, never sends the same email twice', async () => {
+  // finish() fails every time (as the empty 204 answer did): one email only.
+  const w = world({config: {mode: 'dry_run'}}); await settled(w, 'SOLAR SPOTTER:2', '192.0.2.20');
+  w.deps.finish = async () => { throw new Error('Unexpected end of JSON input'); };
+  for (const t of ['19:00', '19:05', '19:06', '19:07', '19:08']) await w.at('2026-12-03T' + t + ':00Z');
+  assert.equal(w.sends.length, 1);
+  // save() dies after the send, so the next run starts from the old state: same outage id, claim refuses, no resend.
+  const v = world({config: {mode: 'dry_run'}}); await settled(v, 'SOLAR SPOTTER:2', '192.0.2.20');
+  await v.at('2026-12-03T19:00:00Z');
+  const keep = v.deps.save; v.deps.save = async () => { throw new Error('store_unavailable'); };
+  for (const t of ['19:05', '19:06', '19:07']) await v.at('2026-12-03T' + t + ':00Z').catch(() => undefined);
+  v.deps.save = keep;
+  await v.at('2026-12-03T19:08:00Z');
+  assert.equal(v.sends.length, 1, 'one email, whatever happened to the saves');
+});
