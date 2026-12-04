@@ -1,3 +1,5 @@
+> **Status, 4 Dec 2026 04:40 UTC: the limiter replacement below is LIVE.** Gate md5 `97b3ea265937ab546da9b0474423c093`, `cos_mhelp_auto_reconnect_still_current` md5 `2463bdce458f38891a5aab16588c5868`, result md5 `ee20806e5b0b4bb5bd0b7cd34a0216e4`; Operations function `cos-mhelp-auto-reconnect` v2 (deployed 18:46 UTC) is a loader pinned to the #687 merge `5479c1f96fac62bca568df88172ee6c2abf0fdc4`. The SQL was applied by hand (no `schema_migrations` row). "NOT APPLIED" below and in the two file names is history; the rollback still runs from those files, v1 loader first.
+
 # 2026-12-03 — mHelpDesk auto reconnect (LIVE 14:50 UTC)
 
 James (3 Dec): "Yes" to building it, then "go live". He does not want a second mHelpDesk user, so COS repairs
