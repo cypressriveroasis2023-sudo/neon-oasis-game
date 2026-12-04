@@ -1,3 +1,4 @@
+-- STATUS 4 Dec 2026: APPLIED (live since 3 Dec; gate md5 97b3ea265937ab546da9b0474423c093). Do not re-run.
 -- NOT APPLIED. Do not run this on Operations until the owner says so.
 -- Operations project tughscoxralhofrckvxy only. This file does not deploy a function and does not change a cron.
 --
