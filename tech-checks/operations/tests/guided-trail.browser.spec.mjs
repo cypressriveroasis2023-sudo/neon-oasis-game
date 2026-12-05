@@ -19,17 +19,18 @@ test('IT: Check a unit OUT for an install, one step per screen, to signed and se
  await snap(page,'it-start');
  await panel.getByRole('button',{name:/Send for an install/}).click();
  await expect(panel).toBeHidden();
- await expect(step(page)).toHaveText(/Step 1 of \d+/);await expect(page.locator('.tc-guide-name')).toHaveText('What is it for, and who gets it?');
- await expect(page.getByLabel('What is this equipment for?',{exact:true})).toHaveValue('installation');
+ await expect(step(page)).toHaveText(/Step 1 of \d+/);await expect(page.locator('.tc-guide-name')).toHaveText('Who gets it?');
+ await expect(page.getByLabel('What is this equipment for?',{exact:true})).toHaveValue('installation');await expect(page.getByLabel('What is this equipment for?',{exact:true})).toBeHidden();
  await expect(page.getByLabel('Search equipment',{exact:true})).toBeHidden();
- await next(page).click();await expect(said(page)).toContainText('Answer "Receiving Service technician"');
+ await next(page).click();await expect(said(page)).toContainText('Answer "Which Service tech gets it?"');
  await page.getByLabel('Receiving Service technician').selectOption(SERVICE);await snap(page,'it-step-who');await next(page).click();
  await expect(page.locator('.tc-guide-name')).toHaveText('Which unit?');
- await next(page).click();await expect(said(page)).toContainText('Find the unit, pick it');
- await page.getByLabel('Search equipment',{exact:true}).fill('001');await page.getByLabel('Select equipment').selectOption('sniper:001');await page.getByRole('button',{name:'Add unit to handoff'}).click();
+ await next(page).click();await expect(said(page)).toContainText('Type the unit number, then pick the unit.');
+ await expect(page.getByRole('button',{name:'Add unit to handoff'})).toBeHidden();await expect(page.getByText('A saved transfer does not update')).toBeHidden();
+ await page.getByLabel('Search equipment',{exact:true}).fill('001');await page.getByLabel('Select equipment').selectOption('sniper:001');
  await expect(page.locator('.tc-guide-added')).toContainText('Sniper 001 added');await expect(page.locator('.tc-guide-name')).toHaveText('Which unit?');await snap(page,'it-step-unit');
  await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — the unit');
- await expect(page.getByLabel('Equipment photo 1',{exact:true})).toBeHidden();
+ await expect(page.getByLabel('Equipment photo 1',{exact:true})).toBeHidden();await expect(page.getByRole('button',{name:'Take the photo',exact:true})).toBeHidden();await expect(page.getByLabel('Unit number 1',{exact:true})).toBeHidden();
  await page.getByLabel('Exact SIM numbers (one per line; blank only when none) 1',{exact:true}).fill('00123456789012345670');
  await page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true}).fill('2');
  await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('SD card | 1');await snap(page,'it-step-details');
@@ -38,7 +39,8 @@ test('IT: Check a unit OUT for an install, one step per screen, to signed and se
  for(const c of await page.locator('fieldset input[type=checkbox]:visible').all())await c.check();await snap(page,'it-step-checks');
  await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — photo');
  await next(page).click();await expect(said(page)).toContainText('Take the photo of Sniper 001');
- await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img')).toBeVisible();await snap(page,'it-step-photo');
+ await expect(page.getByRole('button',{name:'Take the photo',exact:true})).toBeVisible();
+ await snap(page,'it-step-photo-before');await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img')).toBeVisible();await expect(page.getByRole('button',{name:'Take it again',exact:true})).toBeVisible();await snap(page,'it-step-photo');
  await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Anything to note?');
  await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sign and send');await expect(next(page)).toBeHidden();
  await signAs(page,'Synthetic IT');await snap(page,'it-step-sign');
@@ -55,7 +57,7 @@ test('IT: the spare-for-a-truck job presets truck replenishment; a missed answer
  await page.locator('[data-cos-start-here]').getByRole('button',{name:/Send to a Service tech/}).click();
  await expect(page.getByLabel('What is this equipment for?',{exact:true})).toHaveValue('truck_replenishment');
  await page.getByLabel('Receiving Service technician').selectOption(SERVICE);await next(page).click();
- await page.getByLabel('Select equipment').selectOption('ranger:002');await page.getByRole('button',{name:'Add unit to handoff'}).click();
+ await page.getByLabel('Select equipment').selectOption('ranger:002');await expect(page.locator('.tc-guide-added')).toContainText('Ranger 002 added');
  // jump the long way round: "Show everything on one page" and back is always there
  await page.getByRole('button',{name:'Show everything on one page'}).click();await expect(step(page)).toHaveCount(0);
  await expect(page.getByLabel('Equipment photo 1',{exact:true})).toBeVisible();
@@ -80,7 +82,9 @@ test('Service: Sign for a unit IT gave me, step by step; an install then leads s
  await page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true}).fill('2');
  await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('SD card | 1');await snap(page,'svc-step-details');
  await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — checks');
- await passServiceChecks(page);await snap(page,'svc-step-checks');
+ await snap(page,'svc-step-checks-before');for(const b of await page.getByRole('button',{name:'Pass',exact:true}).all())await b.click();
+ for(const v of await page.locator('select[data-service-check]').evaluateAll(n=>n.map(x=>x.value)))expect(v).toBe('true');
+ await expect(page.getByRole('button',{name:'Pass',exact:true}).first()).toHaveAttribute('aria-pressed','true');await snap(page,'svc-step-checks');
  await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — photo');
  await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img').last()).toBeVisible();
  await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Anything to note?');
