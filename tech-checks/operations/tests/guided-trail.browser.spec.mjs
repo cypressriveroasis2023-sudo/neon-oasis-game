@@ -76,11 +76,12 @@ test('Service: Sign for a unit IT gave me, step by step; an install then leads s
  await snap(page,'svc-start');
  await panel.getByRole('button',{name:/Get a unit from IT/}).click();
  await expect(step(page)).toHaveText(/Step 1 of \d+/);await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — the unit');
- await next(page).click();await expect(said(page)).toBeVisible();
- await setFamily(page,'Sniper');await page.getByLabel('Unit number 1',{exact:true}).fill('001');
- await page.getByLabel('Exact SIM numbers (one per line; blank only when none) 1',{exact:true}).fill('00123456789012345670');
- await page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true}).fill('2');
- await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('SD card | 1');await snap(page,'svc-step-details');
+ await next(page).click();await expect(said(page)).toContainText('Same as what IT sent? Tick the box.');
+ // an install handoff: Service sees what IT sent and ticks one box; nothing to type
+ await expect(page.locator('.tc-expected').first()).toContainText('IT sent:');await expect(page.locator('.tc-expected').first()).toContainText('00123456789012345670');
+ await expect(page.getByLabel('Unit family / name 1',{exact:true})).toHaveCount(0);await expect(page.getByLabel('Exact SIM numbers (one per line; blank only when none) 1',{exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Something is different or missing',exact:true})).toBeVisible();
+ await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();await snap(page,'svc-step-details');
  await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Sniper 001 — checks');
  await snap(page,'svc-step-checks-before');for(const b of await page.getByRole('button',{name:'Pass',exact:true}).all())await b.click();
  for(const v of await page.locator('select[data-service-check]').evaluateAll(n=>n.map(x=>x.value)))expect(v).toBe('true');
@@ -95,6 +96,9 @@ test('Service: Sign for a unit IT gave me, step by step; an install then leads s
  const go=page.getByRole('button',{name:'Set up Sniper 001 at the site (Watchful setup)'});await expect(go).toBeVisible();await snap(page,'svc-received-next');
  await go.click();expect(await page.evaluate(()=>watchfulAsked)).toEqual(['Sniper 001']);
  expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('accepted');
+ // the saved receipt carries IT's own list, battery count included, and records no difference
+ const saved=(await f.db.query("select snapshot from app_private.techcheck_transfer_events where kind='receipt'")).rows[0].snapshot;
+ expect(saved.actual[0]).toMatchObject({family:'Sniper',unit_tag:'001',sims:['00123456789012345670'],battery_count:2});expect(saved.differences||[]).toHaveLength(0);
  expect(f.errors).toEqual([]);
 });
 
@@ -141,4 +145,20 @@ test('Service cannot cancel, and a signed-for handoff has no Cancel',async({page
  await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true});
  await expect(page.getByRole('button',{name:'Verify equipment received',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Cancel this handoff',exact:true})).toHaveCount(0);
+});
+test('install receipt: Something is different opens blank boxes, and Receive as listed goes back to the one tick',async({page})=>{
+ await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true});
+ await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
+ const tick=page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true});
+ await expect(tick).toBeVisible();await expect(page.getByLabel('Equipment photo 1',{exact:true})).toHaveCount(1);
+ await page.getByRole('button',{name:'Something is different or missing',exact:true}).click();
+ await expect(tick).toHaveCount(0);
+ for(const name of ['Unit number 1','Exact SIM numbers (one per line; blank only when none) 1','Batteries / battery boxes on this unit 1','Additional parts (one per line: name | quantity) 1'])await expect(page.getByLabel(name,{exact:true})).toHaveValue('');
+ await expect(page.getByLabel('I did not receive this item',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Receive this equipment as listed',exact:true}).click();
+ await expect(tick).toBeVisible();await expect(tick).not.toBeChecked();await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveCount(0);
+ // signing without the tick is refused in plain words
+ await passServiceChecks(page);await page.getByRole('button',{name:'Sign & verify received equipment',exact:true}).click();
+ await expect(page.locator('[data-transfer-submit-error]')).toContainText('Confirm that you received Sniper 001 as listed');
+ expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('awaiting_service');
 });

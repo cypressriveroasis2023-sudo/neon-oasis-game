@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {mountTransfers,passServiceChecks,setFamily} from './helpers/transfer-fixture.mjs';
+import {mountTransfers,passServiceChecks,setFamily,reportDifferent} from './helpers/transfer-fixture.mjs';
 
 const photo={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64')};
 let f;
@@ -24,7 +24,7 @@ for(const width of [390,1440]){
     await page.setViewportSize({width,height:900});
     f=await mountTransfers(page,{role:'service',seedHandoff:true});
     await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
-    await expect(page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true})).toHaveValue('');
+    await reportDifferent(page);await expect(page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true})).toHaveValue('');
     await fillReceipt(page);
     await expect(page.getByRole('region',{name:'Receipt comparison'})).toContainText('IT sent 2; receipt records 1');
     await sign(page);
@@ -76,8 +76,8 @@ test('unsent stale receipt is explicitly discarded before reviewing the changed 
   await expect(page.getByRole('heading',{name:'Handoff changed',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Discard stale draft and review latest handoff',exact:true}).click();
   await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
-  await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');
-  await expect(page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true})).toHaveValue('');
+  await reportDifferent(page);await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');
+  await reportDifferent(page);await expect(page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true})).toHaveValue('');
   expect(f.calls.filter(call=>call.name==='submit_techcheck_transfer_v2')).toHaveLength(0);
   expect(f.errors).toEqual([]);
 });
@@ -106,7 +106,7 @@ test('frozen but unsaved receipt requires explicit stale-draft recovery after th
   await expect(page.getByRole('button',{name:'Verify equipment received',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();await expect(page.getByRole('heading',{name:'Handoff changed',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Discard stale draft and review latest handoff',exact:true}).click();await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
-  await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');
+  await reportDifferent(page);await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');
   await expect(page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true})).not.toBeChecked();
   expect(f.calls.filter(call=>call.name==='submit_techcheck_transfer_v2')).toHaveLength(0);expect(f.errors).toEqual([]);
 });
