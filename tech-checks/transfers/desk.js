@@ -72,6 +72,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   if(!form)return null;
   if(draft.kind==='cancel'&&!String(draft.notes||'').trim())return {detail:'Write why you are cancelling before you sign.',control:form.querySelector('textarea')};
   const invalid=[...form.querySelectorAll('input,select,textarea')].find(control=>control.willValidate&&!control.checkValidity());
+  if(invalid?.dataset.transferField==='receivedAsListed'){const item=draft.items[Number(invalid.dataset.transferItem)];return {detail:'Confirm that you received '+item.family+' '+item.unit_tag+' as listed, or report what is different or missing.',control:invalid};}
   if(invalid){
    const caption=invalid.getAttribute('aria-label')||invalid.closest('label')?.firstChild?.textContent?.trim()||'required field';
    return {detail:invalid.type==='checkbox'?'Finish the required equipment check before sending. Every required check must pass; report failed checks instead of marking them as passed.':'Complete '+caption+' before sending.',control:invalid};
@@ -83,7 +84,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   if(!['return','cancel'].includes(draft.kind)&&!hasTransferPurpose(draft.purpose))return {detail:'IT / Owner must choose whether this handoff is for truck replenishment or installation before it can be signed.'};
   for(let index=0;index<draft.items.length;index++){
    const item=draft.items[index];if(item.missing)continue;
-   if(draft.kind==='receipt'&&draft.purpose==='truck_replenishment'&&item.receiptMode!=='difference'&&!item.receivedAsListed)return {detail:'Confirm that you received '+item.family+' '+item.unit_tag+' as listed, or report what is different or missing.',control:fieldFor(index,'receivedAsListed')};
+   if(draft.kind==='receipt'&&item.receiptMode!=='difference'&&!item.receivedAsListed)return {detail:'Confirm that you received '+item.family+' '+item.unit_tag+' as listed, or report what is different or missing.',control:fieldFor(index,'receivedAsListed')};
    try{parts(item.partsText);}catch(error){return {detail:error.message,control:fieldFor(index,'partsText')};}
    if(draft.kind==='checkout'&&draft.purpose==='installation'){
     const plan=installationBatteryPlan(item.workflow_type||item.family,item.batteryConfiguration),count=number(item.batteryText);
@@ -102,11 +103,11 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
  const changed=()=>{invalidate();updateReceiptReview();persist().catch(e=>message(e.message,true));};
  function updateReceiptReview(){
   const review=root.querySelector('[data-receipt-comparison]');if(!review||draft?.kind!=='receipt')return;
-  review.hidden=draft.purpose==='truck_replenishment'&&draft.items.every(item=>item.receiptMode!=='difference'&&!item.missing);
+  review.hidden=draft.items.every(item=>item.receiptMode!=='difference'&&!item.missing);
   if(review.hidden)return;
   review.replaceChildren(element('h2','Before you sign'));
   try{
-   if(draft.purpose==='truck_replenishment'&&draft.items.some(item=>!item.missing&&item.receiptMode!=='difference'&&!item.receivedAsListed))throw new Error('Confirm receipt first.');
+   if(draft.items.some(item=>!item.missing&&item.receiptMode!=='difference'&&!item.receivedAsListed))throw new Error('Confirm receipt first.');
    const transfer=data.transfers.find(t=>t.id===draft.transferId),items=normalizeManifest(draft.items.filter(i=>!i.missing).map(item=>itemInput(item,draft.purpose)),{allowEmpty:true,purpose:draft.purpose,requirePlan:false}),differences=receiptDifferences(transfer.manifest,items,{purpose:draft.purpose});
    if(differences.length){review.append(element('p','These details differ from IT’s handoff. Your receipt will be saved for IT / Owner review. Record what you actually received.'));const list=element('ul');for(const diff of differences)list.append(element('li',differenceText(diff)));review.append(list);}
    else review.append(element('p','Your entries match IT’s handoff. Sign only after you have physically checked the equipment.'));
@@ -252,8 +253,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    if(kind==='receipt'&&!canRecordReceipt(transfer)&&(!saved?.request||!(transfer.events||[]).some(event=>event.kind==='receipt'&&event.id===saved.request.p_request_id))){home('This handoff already needs IT / Owner review. Check the saved receipt below; do not submit it again.');return;}
    const purpose=transfer?.purpose||'';
    draft=saved||{kind,id:crypto.randomUUID(),transferId:transfer?.id||null,revision:transfer?.revision||0,serviceActor:transfer?.service_actor||'',purpose,items:(kind==='cancel'?[]:transfer?.manifest||[]).map(i=>{
-    const simpleReceipt=kind==='receipt'&&purpose==='truck_replenishment',independent=kind==='receipt'&&!simpleReceipt;
-    return {...i,family:independent?'':i.family,unit_tag:independent?'':i.unit_tag,simText:independent?'':i.sims.join('\n'),batteryText:kind==='receipt'?'':String(i.battery_count??''),batteryConfiguration:i.battery_configuration||installationBatteryPlan(i.family).configuration,partsText:independent?'':i.parts.map(p=>p.name+' | '+p.quantity).join('\n'),receiptMode:'as_listed',receivedAsListed:false,checks:{},missing:false};
+    return {...i,family:i.family,unit_tag:i.unit_tag,simText:i.sims.join('\n'),batteryText:kind==='receipt'&&purpose==='truck_replenishment'?'':String(i.battery_count??''),batteryConfiguration:i.battery_configuration||installationBatteryPlan(i.family).configuration,partsText:i.parts.map(p=>p.name+' | '+p.quantity).join('\n'),receiptMode:'as_listed',receivedAsListed:false,checks:{},missing:false};
    }),photos:[],signature:newSignature(),notes:'',request:null};
    if(transfer&&draft.revision!==transfer.revision&&!draft.request){
     reset();heading('Handoff changed','Your unsent draft refers to an older revision. Review the latest saved details before recording what you actually received.');
@@ -308,21 +308,25 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    form.append(element('strong',transferPurposeLabel(draft.purpose),'tc-purpose'),element('p',`${transfer.it_name} → ${transfer.service_name}`),element('small','Handoff '+transfer.id,'tc-handoff-id'));
    if(draft.kind==='cancel')for(const item of transfer.manifest)form.append(element('pre',expectedText(item,draft.purpose||'truck_replenishment'),'tc-expected'));
    if(draft.purpose==='truck_replenishment'&&draft.kind!=='cancel')form.append(element('p','Confirm the equipment you received. Spare batteries are counted separately in your daily truck inventory.','tc-purpose-note'));
+   if(draft.purpose==='installation'&&draft.kind==='receipt')form.append(element('p','Look at the unit and at what IT sent. Same? Tick the box. Not the same? Tap "Something is different or missing".','tc-purpose-note'));
   }
   draft.items.forEach((item,index)=>{
    const expected=transfer?.manifest.find(i=>i.equipment_key===item.equipment_key),group=element('fieldset');group.append(element('legend',(expected?.family||item.family)+' '+(expected?.unit_tag||item.unit_tag)));
-   const simpleReceipt=draft.kind==='receipt'&&draft.purpose==='truck_replenishment',asListed=simpleReceipt&&item.receiptMode!=='difference';
+   const simpleReceipt=draft.kind==='receipt',install=draft.purpose==='installation',asListed=simpleReceipt&&item.receiptMode!=='difference';
+   // "As listed" means exactly what IT sent, so the saved receipt carries IT's own list (an older draft on a phone may hold blanks).
+   const listed=()=>{item.family=expected.family;item.unit_tag=expected.unit_tag;item.simText=expected.sims.join('\n');item.partsText=expected.parts.map(p=>p.name+' | '+p.quantity).join('\n');if(install){item.batteryText=String(expected.battery_count??'');item.batteryConfiguration=expected.battery_configuration||item.batteryConfiguration;}};
+   if(asListed&&expected)listed();
    if(expected)group.append(element('pre','IT sent:\n'+expectedText(expected,draft.purpose),'tc-expected'));
    if(simpleReceipt){
-    originalEvidence(group,transfer,item,expected);
+    if(!install)originalEvidence(group,transfer,item,expected);
     if(asListed){
      const confirm=element('input');confirm.type='checkbox';confirm.required=true;confirm.checked=item.receivedAsListed===true;confirm.dataset.transferItem=String(index);confirm.dataset.transferField='receivedAsListed';confirm.onchange=()=>{item.receivedAsListed=confirm.checked;item.missing=false;changed();};group.append(label('I received this equipment as listed',confirm));
-     group.append(button('Something is different or missing',()=>{item.receiptMode='difference';item.receivedAsListed=false;item.family='';item.unit_tag='';item.simText='';item.partsText='';changed();render(transfer);},true));
-     if(item.requirePhoto||hasProblem(item)){if(!item.requirePhoto)group.append(element('p','You marked a Problem. Take a photo that shows it.','tc-purpose-note'));photoField(group,item,index);}
-    }else group.append(element('p','Record what you actually received. The differences will be saved for IT / Owner review.'),button('Receive this equipment as listed',()=>{item.receiptMode='as_listed';item.receivedAsListed=false;item.missing=false;item.family=expected.family;item.unit_tag=expected.unit_tag;item.simText=expected.sims.join('\n');item.partsText=expected.parts.map(p=>p.name+' | '+p.quantity).join('\n');draft.photos=draft.photos.filter(photo=>photo.equipment_key!==item.equipment_key);changed();render(transfer);},true));
+     group.append(button('Something is different or missing',()=>{item.receiptMode='difference';item.receivedAsListed=false;item.family='';item.unit_tag='';item.simText='';item.partsText='';if(install)item.batteryText='';changed();render(transfer);},true));
+    }else group.append(element('p','Record what you actually received. The differences will be saved for IT / Owner review.'),button('Receive this equipment as listed',()=>{item.receiptMode='as_listed';item.receivedAsListed=false;item.missing=false;listed();if(!install)draft.photos=draft.photos.filter(photo=>photo.equipment_key!==item.equipment_key);changed();render(transfer);},true));
    }
    if(draft.kind==='receipt'&&!asListed){const missing=element('input');missing.type='checkbox';missing.checked=item.missing;missing.onchange=()=>{item.missing=missing.checked;changed();render(transfer);};group.append(label('I did not receive this item',missing));}
    if(draft.kind==='receipt'&&!item.missing)serviceChecks(group,item,expected,transfer);
+   if(asListed&&(install||item.requirePhoto||hasProblem(item))){if(!install&&!item.requirePhoto)group.append(element('p','You marked a Problem. Take a photo that shows it.','tc-purpose-note'));photoField(group,item,index);}
    if(!item.missing&&!asListed){
     const inputs=[['family','Unit family / name','text'],['unit_tag','Unit number','text'],['simText','Exact SIM numbers (one per line; blank only when none)','textarea']];
     if(draft.purpose!=='truck_replenishment')inputs.push(['batteryText','Batteries / battery boxes on this unit','number']);
@@ -455,6 +459,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   const g=guideState;
   for(const n of g.form.querySelectorAll('[data-g="'+key+'"]')){
    const bad=[...n.querySelectorAll('input,select,textarea')].concat(n.matches('input,select,textarea')?[n]:[]).find(c=>c.willValidate&&!c.checkValidity());
+   if(bad?.dataset.transferField==='receivedAsListed')return {detail:'Same as what IT sent? Tick the box. Not the same? Tap "Something is different or missing".',control:bad};
    if(bad){const shown=bad.closest('label')?.firstChild?.textContent?.trim();const caption=(shown&&shown.length<=60?shown:'')||bad.getAttribute('aria-label')||shown||'this';return {detail:bad.type==='checkbox'?'Tick or answer every line on this screen before you go on. If something is not right, say so in the notes instead of ticking it.':'Answer "'+caption.replace(/\s\d+$/,'')+'" before you go on.',control:bad};}
   }
   if(key==='units'&&draft.kind==='checkout'&&!draft.items.length)return {detail:'Type the unit number, then pick the unit.',control:g.form.querySelector('input[aria-label="Search equipment"]')};
