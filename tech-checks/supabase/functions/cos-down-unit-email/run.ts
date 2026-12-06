@@ -213,7 +213,8 @@ export async function runOnce(d: Deps) {
         // Both checks failed: one outage, one email per recipient group.
         const k = classes.get(i.productId) || {cls: 'ambiguous' as Cls, why: 'not classified'};
         const route = routeFor(k.cls, i.customer, contacts.get(i.customerId)?.emails || [], cfg);
-        const o: Outage = {id: crypto.randomUUID(), unit_key: key, product_id: i.productId, label: i.label, started_at: st.pending_since!, confirmed_at: c.at,
+        // Same unit + same first failed check = same outage id, so a run that dies before saving can never make a second outage.
+        const o: Outage = {id: key + '@' + st.pending_since, unit_key: key, product_id: i.productId, label: i.label, started_at: st.pending_since!, confirmed_at: c.at,
           cls: k.cls, why: k.why, route, customer_state: route.group === 'customer' ? 'held_hours' : 'not_customer', internal_sent: false, closed_at: null,
           back_state: 'none', facts: factsOf(i, tcu)};
         outages.set(o.id, o); st.state = 'down'; st.outage_id = o.id;
@@ -279,20 +280,26 @@ export async function runOnce(d: Deps) {
 
   let sent = 0;
   for (const j of send) {
-    const mail = forMode(j.mail, cfg.mode);
+    const mail = forMode(j.mail, cfg.mode, j.kind === 'internal_note');
     const kind = j.kind === 'internal_note' ? 'internal_note:' + j.outage.customer_state : j.kind;
-    if (!await d.claim(j.outage.id, kind, cfg.mode, mail, j.mail)) { L(j.outage.unit_key, j.outage.product_id, 'email', 'already_sent', {kind}); continue; }
-    try {
-      const id = await d.send(mail, j.outage.id + '-' + kind.replace(/[^a-z_]/g, '-'));
-      await d.finish(j.outage.id, kind, 'sent', id, null); sent++;
+    let claimed = false;
+    try { claimed = await d.claim(j.outage.id, kind, cfg.mode, mail, j.mail); } catch { claimed = false; }
+    if (!claimed) { L(j.outage.unit_key, j.outage.product_id, 'email', 'already_sent_or_unclaimed', {kind}); continue; }
+    let id: string;
+    try { id = await d.send(mail, j.outage.id + '-' + kind.replace(/[^a-z_]/g, '-')); }
+    catch (e) {
+      const m = String((e as Error).message || e).slice(0, 200), review = /abort|timeout/i.test(m);
+      await d.finish(j.outage.id, kind, review ? 'review' : 'failed', null, m).catch(() => undefined);
+      L(j.outage.unit_key, j.outage.product_id, 'email', review ? 'review' : 'failed', {kind, error: m});
+      continue;
+    }
+    // Sent. From here nothing may throw: a failed bookkeeping write must never cause a second email.
+    {
+      await d.finish(j.outage.id, kind, 'sent', id, null).catch(e => L(j.outage.unit_key, j.outage.product_id, 'email', 'finish_failed', {kind, error: String((e as Error)?.message || e).slice(0, 200)})); sent++;
       if (j.kind === 'down') j.outage.customer_state = 'sent';
       if (j.kind === 'internal_down' || (j.kind === 'internal_note' && !j.outage.id.startsWith('cap-'))) j.outage.internal_sent = true;
       if (j.kind === 'back') j.outage.back_state = 'sent';
       L(j.outage.unit_key, j.outage.product_id, 'email', 'sent', {kind, to: j.mail.to, cc: j.mail.cc, bcc: j.mail.bcc, delivered_to: mail.to, subject: mail.subject, gmail_id: id});
-    } catch (e) {
-      const m = String((e as Error).message || e).slice(0, 200), review = /abort|timeout/i.test(m);
-      await d.finish(j.outage.id, kind, review ? 'review' : 'failed', null, m);
-      L(j.outage.unit_key, j.outage.product_id, 'email', review ? 'review' : 'failed', {kind, error: m});
     }
   }
   await d.save({units: [...states.values()].filter(u => touched.has(u.unit_key)), outages: [...outages.values()].filter(o => !o.id.startsWith('cap-')), log});

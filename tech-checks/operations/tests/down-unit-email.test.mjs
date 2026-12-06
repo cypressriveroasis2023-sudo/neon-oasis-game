@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {classify, customerDownMail, forMode, inCustomerWindow, rawEmail, readConfig, routeFor, splitEmails, unitKeyOf, assertClean, IT, JAMES}
+import {classify, customerDownMail, forMode, inCustomerWindow, rawEmail, readConfig, routeFor, splitEmails, unitKeyOf, assertClean, IT, JAMES, VALARM}
   from '../../supabase/functions/cos-down-unit-email/rules.ts';
 import {runOnce, probeUnit} from '../../supabase/functions/cos-down-unit-email/run.ts';
 import {createDownEmailHandler} from '../../supabase/functions/cos-down-unit-email/index.ts';
@@ -89,7 +89,7 @@ const facts = (over = {}) => ({unit: 'Sniper 302', category: 'Sniper ES', produc
   why: '110 V stand', since: new Date('2026-12-03T19:00:00Z'), confirmedAt: new Date('2026-12-03T19:06:00Z'), checks: [], contactName: 'Pat', recorder: false,
   tickets: {known: true, hold: null, open: []}, ...over});
 
-test('emails: no IP or long numbers, one signature, dry run goes to James only', () => {
+test('emails: no IP or long numbers, one signature, dry-run previews go only to valarm', () => {
   const cfg = readConfig({mode: 'dry_run'});
   const m = customerDownMail(facts(), {group: 'customer', to: ['pat@example.com'], cc: [IT], bcc: [], label: 'CUSTOMER'}, cfg);
   assert.match(m.subject, /please check power \(Sniper 302\)/);
@@ -102,8 +102,11 @@ test('emails: no IP or long numbers, one signature, dry run goes to James only',
   assert.throws(() => assertClean({to: [], cc: [], bcc: [], subject: 'x', body: 'host 192.0.2.10'}), /blocked/);
   assert.throws(() => assertClean({to: [], cc: [], bcc: [], subject: 'x', body: 'SIM 89852350800000000000'}), /blocked/);
   const d = forMode(m, 'dry_run');
-  assert.deepEqual([d.to, d.cc, d.bcc], [[JAMES], [], []]);
-  assert.match(d.subject, /^\[DRY RUN would send to: To pat@example.com; Cc IT@camerasonsite.com\] /);
+  assert.deepEqual([d.to, d.cc, d.bcc], [[VALARM], [], []]);
+  assert.match(d.subject, /^\[DRY RUN\] /);
+  assert.doesNotMatch(d.subject, /pat@example\.com/);
+  const diagnostic = forMode(m, 'dry_run', true);
+  assert.deepEqual([diagnostic.to, diagnostic.cc, diagnostic.bcc], [[JAMES], [], []]);
   assert.equal(forMode(m, 'live'), m);
   const raw = (x) => Buffer.from(x.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString();
   assert.match(raw(rawEmail({to: [IT], cc: [], bcc: [JAMES], subject: 's', body: 'b'}, 'id1')), /\r\nBcc: jmartin@camerasonsite.com\r\n/);
@@ -165,7 +168,7 @@ test('inputs not current: the run stops and logs why', async () => {
   assert.equal(w.log[0].decision, 'inputs_not_current');
 });
 
-test('110 unit: both checks fail 5 minutes apart -> one customer email (dry run: James only), back-online email, no repeat', async () => {
+test('110 unit: both checks fail 5 minutes apart -> one customer email (dry run: valarm only), back-online email, no repeat', async () => {
   const w = world(); await settled(w);
   await w.at('2026-12-03T19:00:00Z');
   assert.equal(w.unit('SNIPER:302').state, 'pending');
@@ -176,8 +179,8 @@ test('110 unit: both checks fail 5 minutes apart -> one customer email (dry run:
   assert.equal(w.unit('SNIPER:302').state, 'down');
   assert.equal(w.sends.length, 1);
   const m = w.sends[0];
-  assert.deepEqual(m.to, [JAMES]);
-  assert.match(m.subject, /^\[DRY RUN would send to: To pat@example.com, lee@example.com; Cc IT@camerasonsite.com\] Camera unit offline/);
+  assert.deepEqual([m.to, m.cc, m.bcc], [[VALARM], [], []]);
+  assert.match(m.subject, /^\[DRY RUN\] Camera unit offline/);
   assert.doesNotMatch(m.body, /192\.0\.2/);
   await w.at('2026-12-03T19:20:00Z'); await w.at('2026-12-03T20:20:00Z');
   assert.equal(w.sends.length, 1, 'one email per outage');
@@ -185,7 +188,8 @@ test('110 unit: both checks fail 5 minutes apart -> one customer email (dry run:
   await w.at('2026-12-03T20:30:00Z');
   assert.equal(w.unit('SNIPER:302').state, 'up');
   assert.equal(w.sends.length, 2);
-  assert.match(w.sends[1].subject, /would send to: To pat@example.com, lee@example.com; Cc IT@camerasonsite.com\] Back online: Sniper 302/);
+  assert.deepEqual([w.sends[1].to, w.sends[1].cc, w.sends[1].bcc], [[VALARM], [], []]);
+  assert.match(w.sends[1].subject, /^\[DRY RUN\] Back online: Sniper 302/);
   assert.ok(w.log.some(l => l.kind === 'check' && l.unit_key === 'SNIPER:302'));
   // A new outage only after it was back online.
   w.answers['192.0.2.10'] = 'none'; w.tc['SNIPER:302'].off = 1;
@@ -497,4 +501,20 @@ test('Operations SQL v3: census queue puts wanted units first, then least recent
   assert.equal(await one(`select public.cos_down_email_want_v1(array['12'])`), 1, 'asked again after its read: a new request');
   assert.equal(await one(`select public.cos_down_email_want_v1(array['12'])`), 0, 'but not twice before the next read');
   assert.equal(r.tickets_known, true);
+});
+
+test('4 Dec repeat: a bookkeeping failure after a send, or a run that dies before saving, never sends the same email twice', async () => {
+  // finish() fails every time (as the empty 204 answer did): one email only.
+  const w = world({config: {mode: 'dry_run'}}); await settled(w, 'SOLAR SPOTTER:2', '192.0.2.20');
+  w.deps.finish = async () => { throw new Error('Unexpected end of JSON input'); };
+  for (const t of ['19:00', '19:05', '19:06', '19:07', '19:08']) await w.at('2026-12-03T' + t + ':00Z');
+  assert.equal(w.sends.length, 1);
+  // save() dies after the send, so the next run starts from the old state: same outage id, claim refuses, no resend.
+  const v = world({config: {mode: 'dry_run'}}); await settled(v, 'SOLAR SPOTTER:2', '192.0.2.20');
+  await v.at('2026-12-03T19:00:00Z');
+  const keep = v.deps.save; v.deps.save = async () => { throw new Error('store_unavailable'); };
+  for (const t of ['19:05', '19:06', '19:07']) await v.at('2026-12-03T' + t + ':00Z').catch(() => undefined);
+  v.deps.save = keep;
+  await v.at('2026-12-03T19:08:00Z');
+  assert.equal(v.sends.length, 1, 'one email, whatever happened to the saves');
 });

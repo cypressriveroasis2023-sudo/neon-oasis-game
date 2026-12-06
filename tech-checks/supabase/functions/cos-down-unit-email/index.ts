@@ -1,5 +1,5 @@
 // cos-down-unit-email (Tech Check). Scheduled only: the cron sends the camera cron secret, as for the camera sweep.
-//   {}                    one run (see run.ts). mode 'off' does nothing; 'dry_run' sends every email to James only.
+//   {}                    one run (see run.ts). mode 'off' does nothing; 'dry_run' routes outage previews to valarm and diagnostic notices to James.
 //   {"action":"summary"}  the dry-run week summary, emailed to James only.
 // Never signs in to a camera, NVR, Sniper or router. The only device contact is a TCP connect (443, then 80).
 import {forMode, JAMES, rawEmail, SENDER, type Mail} from './rules.ts';
