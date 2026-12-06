@@ -2,7 +2,7 @@
 //   {}                    one run (see run.ts). mode 'off' does nothing; 'dry_run' sends every email to James only.
 //   {"action":"summary"}  the dry-run week summary, emailed to James only.
 // Never signs in to a camera, NVR, Sniper or router. The only device contact is a TCP connect (443, then 80).
-import {forMode, JAMES, rawEmail, SENDER, type Mail} from './rules.ts';
+import {DRY_RUN_TO, forMode, JAMES, rawEmail, SENDER, type Mail} from './rules.ts';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}});
 
@@ -61,5 +61,5 @@ export function summaryMail(s: {days: number; decisions: Record<string, number>;
     'Field units not watched (' + (s.unwatched || []).length + '):', ...(s.unwatched || []).map(u => '  ' + u.unit + ': ' + u.reason), '',
     'Classes used for confirmed outages:', ...s.classes.map(c => '  ' + c.unit + ': ' + c.cls + ' (' + c.why + ')'), '',
     'To change a class, set class_overrides in the config. Live sending changes only on your go.'];
-  return forMode({to: [JAMES], cc: [], bcc: [], subject: 'Down-unit emails: ' + s.days + '-day summary', body: lines.join('\n')}, 'live');
+  return forMode({to: [mode === 'live' ? JAMES : DRY_RUN_TO], cc: [], bcc: [], subject: 'Down-unit emails: ' + s.days + '-day summary', body: lines.join('\n')}, 'live');
 }

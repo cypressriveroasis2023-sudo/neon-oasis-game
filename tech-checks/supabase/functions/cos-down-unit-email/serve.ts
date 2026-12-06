@@ -15,7 +15,9 @@ async function rpc(name: string, body: Record<string, unknown> = {}): Promise<an
   const r = await fetch(TECH_CHECK + '/rest/v1/rpc/' + name, {method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20000),
     headers: {apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   if (!r.ok) { await r.body?.cancel().catch(() => {}); throw new Error('store_unavailable_' + name); }
-  return r.json();
+  // A function that returns nothing answers 204 with an empty body: that is success, not an error.
+  const text = await r.text();
+  return text ? JSON.parse(text) : null;
 }
 
 /** TCP connect only. Nothing is sent to the device; the connection is closed at once. */

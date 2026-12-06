@@ -7,6 +7,8 @@ import {SENDER, SIGNATURE} from '../cos-vendor-request/templates.ts';
 export {SENDER};
 export const IT = 'IT@camerasonsite.com';
 export const JAMES = SENDER; // jmartin@camerasonsite.com
+/** James, Sun 6 Dec 2026: dry-run copies go to valarm@, not his own inbox. */
+export const DRY_RUN_TO = 'valarm@camerasonsite.com';
 export type Mode = 'off' | 'dry_run' | 'live';
 export type Cls = 'solar' | '110' | '110_presumed' | 'ambiguous';
 export type ProbeOutcome = 'answered' | 'no_answer' | 'error';
@@ -228,11 +230,11 @@ export function internalBackMail(f: {unit: string; site: string; at: Date; since
     body: f.unit + ' at ' + f.site + ' answered again at ' + ctTime(f.at) + ' CT ' + ctDate(f.at) + '. Down since ' + ctTime(f.since) + ' CT ' + ctDate(f.since) + '.'});
 }
 
-/** dry_run: every email goes only to James, with who it would have gone to in the subject. */
+/** dry_run: every email goes only to DRY_RUN_TO (valarm@), with who it would have gone to in the subject. */
 export function forMode(m: Mail, mode: Mode): Mail {
   if (mode === 'live') return m;
   const who = 'To ' + m.to.join(', ') + (m.cc.length ? '; Cc ' + m.cc.join(', ') : '') + (m.bcc.length ? '; Bcc ' + m.bcc.join(', ') : '');
-  return {to: [JAMES], cc: [], bcc: [], subject: '[DRY RUN would send to: ' + who + '] ' + m.subject, body: m.body};
+  return {to: [DRY_RUN_TO], cc: [], bcc: [], subject: '[DRY RUN would send to: ' + who + '] ' + m.subject, body: m.body};
 }
 
 /** Gmail API raw message. Gmail delivers to Bcc and strips the header. */

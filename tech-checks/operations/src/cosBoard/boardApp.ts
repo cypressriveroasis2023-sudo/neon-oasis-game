@@ -19,6 +19,7 @@ import {batteryHealthText, powerFoldLine} from './boardPower';
 import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere} from './boardFix';
+import {downView, tabLabel} from './boardDown';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -43,7 +44,7 @@ const ROUTER_CSS = `
 .rtr dd a{color:inherit}
 `;
 
-const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
+const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabDown\" aria-selected=\"false\" type=\"button\" aria-label=\"Down alerts\" hidden>Alerts</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewDown\" hidden>\n    <div id=\"dnBody\"><p class=\"note\">Loading the down alerts…</p></div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
 /* A shadow root can be attached to an element only once, so a host that is mounted again gets its first root back. */
 const ROOTS = new WeakMap();
 
@@ -149,6 +150,20 @@ const TV_SCREENS_CSS = `
 .tvsetin .tvsetdone{min-width:140px;font-size:17px}
 `;
 /* The Fix list cards (James, 3 Dec): what, where, steps, Continue. Big, plain and easy to spot. */
+const DOWN_CSS = `
+/* Down alerts tab (6 Dec 2026) */
+#dnBody{display:flex;flex-direction:column;gap:12px;padding-bottom:28px}
+.dnmode .big em{color:var(--cos-lux-strong,var(--warn))}
+.dn-off .big em{color:var(--unk)}
+.dnsec .list,.dnsec .prow{margin-top:8px}
+.dnrow .pmain{display:block;width:100%;font-family:inherit;color:inherit;cursor:pointer}
+.dnwhy{display:flex!important;align-items:flex-start;gap:8px}
+.dnwhy .dot{flex:none;margin-top:6px}
+.dnsmall{font-size:13px!important;color:var(--tx3)!important}
+.hist li .dnto{display:block;font-size:13px;color:var(--tx3);overflow-wrap:anywhere;margin-top:2px}
+.dnsec .chips{margin-top:6px}
+.cosb.wide .top .tabs{flex-basis:760px}
+`;
 const FIX_CSS = `
 .fixc{background:var(--s1);border:1px solid var(--line);border-left:6px solid var(--c,var(--line2));border-radius:var(--rad);padding:14px 14px 12px;display:grid;gap:8px}
 .fixc .fhead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
@@ -262,7 +277,7 @@ const STAND_CSS = `
 .pin circle.standpin{stroke:#060a11;stroke-width:2}
 .pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -2795,13 +2810,14 @@ function tvSetOpen(){
 function tvSetClose(){ const box=$("tvSet"); if(!box) return; box.hidden=true; box.replaceChildren(); }
 
 /* ---------- start ---------- */
-const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
+const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
 function setView(vw){ S.view=vw; placeMap(); for(const [k,[sec,tab]] of Object.entries(VIEWS)){ $(sec).hidden = k!==vw; $(tab).setAttribute("aria-selected",String(k===vw)); }
   if(vw!=="map"){ M.drop=null; M.sel=null; }
-  if(vw==="activity") drawActivity(); if(vw==="cams") drawCams(); if(vw==="punch" && S.meta) drawPunch(); if(vw==="map" || W.side) drawMap(); if(vw==="manager") mgOpen(); }
+  if(vw==="activity") drawActivity(); if(vw==="cams") drawCams(); if(vw==="down") drawDown(); if(vw==="punch" && S.meta) drawPunch(); if(vw==="map" || W.side) drawMap(); if(vw==="manager") mgOpen(); }
 $("tabBoard").addEventListener("click",()=>setView("board"));
 $("tabMap").addEventListener("click",()=>setView("map"));
 $("tabCams").addEventListener("click",()=>setView("cams"));
+$("tabDown").addEventListener("click",()=>{ setView("down"); void loadDown(); });
 $("camQ").addEventListener("input",e=>{ S.camQ=e.target.value; drawCams(); });
 $("actQ").addEventListener("input",e=>{ ACT.q=e.target.value; drawActivity(); });
 
@@ -2828,6 +2844,76 @@ const fixTick=setInterval(()=>{ void loadFix(); }, 15*60000);
 cleanups.push(()=>clearInterval(fixTick));
 const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
+void loadDown();
+const dnTick=setInterval(()=>{ void loadDown(); }, 2*60000);
+cleanups.push(()=>clearInterval(dnTick));
+
+/* ---------- Down alerts (James, 6 Dec 2026: "I want something to be able to use this info on COS") ----------
+   What the down-unit email watch knows right now: who is down, what was emailed and to whom, what is held and why,
+   which units keep dropping. Owner and IT only; when the read is refused or fails the tab stays hidden. Read only:
+   nothing here sends an email or changes the watch. */
+const DN = { view:null, at:0, more:false };
+async function loadDown(){
+  if(!hooks || typeof hooks.loadDown!=="function") return;
+  try{
+    const r = await hooks.loadDown();
+    if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabDown").hidden = true; if(S.view==="down") drawDown(); return; }
+    DN.view = downView(r.data, Date.now()); DN.at = Date.now();
+    const t=$("tabDown"); t.hidden=false; t.textContent=tabLabel(DN.view); t.classList.toggle("alert", DN.view.counts.down>0);
+    if(S.view==="down") drawDown();
+  }catch(_){ /* the tab keeps its last answer */ }
+}
+const dnWhen = ms => ms ? when(ms/1000) : "";
+const dnUnit = (name, ...lines) => dnUnitAs("s-down", name, ...lines);
+const dnUnitAs = (cls, name, ...lines) => h("div",{class:"prow "+cls+" dnrow"},
+  h("button",{class:"pmain",type:"button","aria-label":"Open "+name,onclick:()=>openByName(name)},h("span",{class:"name",text:name}),...lines),
+  h("button",{class:"pdone",type:"button",onclick:()=>openByName(name)},"Open"));
+const dnLine = (text, cls) => text ? h("span",{class:"sub"+(cls?" "+cls:""),text}) : null;
+const dnDot = (tone, text) => h("span",{class:"sub dnwhy"},h("i",{class:"dot "+tone}),h("span",{text}));
+function dnSection(title, note, kids){ return h("div",{class:"box dnsec"},h("h3",{text:title}),note ? h("p",{class:"note",text:note}) : null,...kids); }
+function drawDown(){
+  const box=$("dnBody"); if(!box) return;
+  const v=DN.view;
+  if(!v){ box.replaceChildren(h("p",{class:"note",text:"The down alerts could not be read yet. They load again every 2 minutes."})); return; }
+  const c=v.counts, out=[];
+  const num=(n,label,tone)=>h("div",{class:"mgnum",style:"--c:var(--"+tone+")"},h("b",{text:String(n)}),h("span",{text:label}));
+  out.push(h("div",{class:"box dnmode dn-"+v.mode.tone},
+    h("p",{class:"big"},"Email watch: ",h("em",{text:v.mode.title})),
+    h("p",{class:"note",text:v.mode.text}),
+    h("div",{class:"mgnums"}, num(c.down,"Down now","down"), num(c.checking,"Checking again","warn"), num(c.repeat,"Keep dropping","warn"), num(c.emailsToday,"Emails today","unk")),
+    h("p",{class:"note",text:c.downToday+" went down today · "+c.backToday+" came back today · read "+dnWhen(DN.at)})));
+  if(v.repeat.length) out.push(dnSection("Keep dropping", "Down 3 or more times in the last 24 hours. That is power or signal at the unit, not one outage. Send a tech before these emails go live.",
+    v.repeat.map(r=>dnUnitAs("s-issues",r.unit, dnLine("Down "+r.times+" times in 24 h"+(r.site?" · "+r.site:"")), dnLine("Last drop "+dnWhen(r.last),"dnsmall")))));
+  out.push(dnSection("Down now", v.down.length ? "Two checks 5 minutes apart got no answer from the unit's IP." : null,
+    v.down.length ? v.down.map(u=>dnUnit(u.unit,
+      dnLine([u.customer, u.site].filter(Boolean).join(" · ")),
+      dnLine("Down since "+dnWhen(u.since)+(u.forHow?" ("+u.forHow+")":"")+(u.repeat?" · keeps dropping":"")),
+      dnDot(u.customer_.tone, u.customer_.text),
+      u.to.length ? dnLine((v.live?"Goes to ":"Would go to ")+u.to.join(", ")+(u.cc.length?" · Cc "+u.cc.join(", "):""),"dnsmall") : null,
+      dnLine(u.check+(u.lastAnswer?" · last answered "+dnWhen(u.lastAnswer):""),"dnsmall")))
+    : [h("div",{class:"empty",text:"No field unit is down right now."})]));
+  if(v.checking.length) out.push(dnSection("Checking again", "Missed one check. COS checks again in 5 minutes before anyone is emailed.",
+    v.checking.map(u=>dnUnitAs("s-issues",u.unit, dnLine("First miss "+dnWhen(u.since)), dnLine(u.check,"dnsmall")))));
+  const em = DN.more ? v.emails : v.emails.slice(0,25);
+  out.push(dnSection("Emails, last 48 hours", v.live ? null : "Dry run: each one went to valarm@ instead of the people listed.",
+    v.emails.length ? [h("ul",{class:"hist"},...em.map(e=>h("li",null,
+      h("time",{text:dnWhen(e.at)+" · "+e.kind+(e.state && e.state!=="sent" ? " · "+e.state : "")}),
+      h("b",{text:e.unit}),
+      h("span",{class:"dnsmall",text:" "+e.subject.replace(/^\[[A-Z ]+\]\s*/,"")}),
+      h("span",{class:"dnto",text:"Meant for "+[...e.to, ...e.cc.map(x=>"Cc "+x), ...e.bcc.map(x=>"Bcc "+x)].join(", ")+(e.deliveredTo.length && e.dry ? " · went to "+e.deliveredTo.join(", ") : "")})))),
+      v.emails.length>25 ? h("button",{class:"lk",type:"button",onclick:()=>{ DN.more=!DN.more; drawDown(); }},DN.more ? "Show fewer" : "Show all "+v.emails.length) : null]
+    : [h("div",{class:"empty",text:"No emails in the last 48 hours."})]));
+  const back=v.recent.filter(r=>!r.open).slice(0,40);
+  if(back.length) out.push(dnSection("Down and back, last 48 hours", null,
+    [h("ul",{class:"hist"},...back.map(r=>h("li",null,h("time",{text:dnWhen(r.started)+" to "+dnWhen(r.closed)+" · "+r.lasted}),h("b",{text:r.unit}),r.site?h("span",{class:"dnsmall",text:" · "+r.site}):null)))]));
+  if(v.standing.length) out.push(dnSection("Down before the watch started", "Already down when the email watch began, so no email goes for these. They are on the Board's down list.",
+    [h("div",{class:"chips"},...v.standing.map(u=>h("button",{class:"chip",type:"button",onclick:()=>openByName(u.unit)},u.unit)))]));
+  out.push(h("ul",{class:"foot"},
+    h("li",{text:"The watch checks every field unit's IP from the COS cloud every minute: a connection on 443, then 80. It never signs in."}),
+    h("li",{text:"A unit is down after two missed checks 5 minutes apart. 110 V units email the customer (7 AM to 7 PM, after mHelp tickets are read); solar units email IT."}),
+    h("li",{text:"Tap a unit to open its card on the Board."})));
+  box.replaceChildren(...out);
+}
 
 /* ---------- Cameras tab: every camera, one row each, with its address and port ---------- */
 const CAM_F = [["off","Offline"],["unk","No reading"],["on","Online"],["all","All"]];
