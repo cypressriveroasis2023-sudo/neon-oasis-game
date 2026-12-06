@@ -85,3 +85,11 @@ html:not([data-theme='light']) #root#root .operations-shell .operations-team .re
 html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record .audit-mini{display:inline-flex;margin-top:10px;padding:5px 12px;border:1px solid var(--cos-lux-soft);border-radius:999px;background:var(--cos-lux-faint)}
 html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record .audit-mini span{font-size:13px;font-weight:600;color:var(--cos-lux-strong)}
 html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record>em{font-style:normal;font-size:12px;font-weight:650;letter-spacing:.04em;padding:5px 11px;border-radius:999px;border:1px solid var(--cos-lux-soft);color:var(--cos-ink)}
+
+/* Phone bar with the Victron Power button (6 Dec 2026): six across instead of five. */
+@media (max-width:700px){
+  #root#root .operations-shell.cos-approved-shell .operations-bottom-nav:has(> button:nth-child(6)){grid-template-columns:repeat(6,minmax(0,1fr)) !important}
+}
+@media (orientation: landscape) and (pointer: coarse) and (min-width: 701px) and (max-width: 1000px) and (max-height: 560px){
+  #root#root#root .cos-approved-shell:has(.cos-fleet-dashboard) .operations-bottom-nav:has(> button:nth-child(6)){grid-template-columns:repeat(6,minmax(0,1fr)) !important}
+}
