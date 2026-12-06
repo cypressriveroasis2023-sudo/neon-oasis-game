@@ -6,7 +6,9 @@ export const approvedPrimaryAreas = [
   {workspace:'Team', label:'Team', icon:'team'},
   {workspace:'Operations', label:'More', icon:'more'},
 ] as const;
-export type ApprovedIcon = typeof approvedPrimaryAreas[number]['icon'];
+export type ApprovedIcon = typeof approvedPrimaryAreas[number]['icon'] | 'power';
+/** The phone bar's Victron button (6 Dec 2026). Not a main area: the desktop sidebar has it as an Owner shortcut. */
+export const approvedPowerArea = {workspace:'Victron VRM', label:'Power', icon:'power'} as const;
 
 const fleetAreas = new Set(['Fleet Dashboard','Camera Health','Unit Tracker','Units On Hand','InHand Routers','Victron VRM','Equipment']);
 export function approvedArea(workspace:string):string {

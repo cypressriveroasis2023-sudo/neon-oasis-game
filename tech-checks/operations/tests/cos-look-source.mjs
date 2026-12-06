@@ -14,6 +14,8 @@ export function beforeCosLookSource(name,source){
   for(const [from,to] of [
    ["import {OwnerEquipmentShortcuts} from './OwnerEquipmentShortcuts';\n",""],
    ["      {!fleetOnly&&!dailyOnly&&authorized&&session?.role==='Owner'&&!reloadRequired&&<OwnerEquipmentShortcuts active={active} navigate={navigate} trackerAvailable={trackerAccess(session)} powerAvailable={fleetVrmReadAllowed(session)}/>}\n",""],
+   // Phone bar Power button (6 Dec 2026): the one prop it adds to the phone navigation.
+   ["<ApprovedCosNavigation active={active} navigate={navigate} mobile powerAvailable={!!session&&fleetVrmReadAllowed(session)}/>","<ApprovedCosNavigation active={active} navigate={navigate} mobile/>"],
   ]){
    assert.equal(source.split(from).length-1,1,'exact Owner shortcut change');
    source=source.replace(from,to);
