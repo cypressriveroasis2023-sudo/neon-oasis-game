@@ -103,3 +103,59 @@ export function tabLabel(view){
   const n = view.counts.down + view.repeat.filter(r => !view.down.some(d => d.key === r.key)).length;
   return n ? "Alerts " + n : "Alerts";
 }
+
+/* ---------- What needs a decision (James, 6 Dec: "Elegant. Simple to see and understand what I need to make a decision") ----------
+   One card per thing a person has to decide, most urgent first. Each card says what is happening in one line and
+   what to do in one line. Everything else (emails, history) stays folded away under the cards. */
+
+const DAY_MS = 24 * 3600e3;
+
+/** tone: "bad" acts now, "warn" acts today, "info" is handled and only worth knowing. */
+export function decisions(view, nowMs = Date.now()){
+  if(!view) return [];
+  const out = [];
+  const repeatKeys = new Set(view.repeat.map(r => r.key));
+  for(const r of view.repeat){
+    out.push({key: r.key, unit: r.unit, site: r.site, tone: "warn", rank: 1,
+      title: "Keeps dropping",
+      what: "Down " + r.times + " times in the last 24 hours.",
+      todo: "Send a tech to check power and signal at the unit."});
+  }
+  for(const u of view.down){
+    if(repeatKeys.has(u.key)) continue;
+    const s = u.customer_ && u.customer_.text || "";
+    const long = u.since && nowMs - u.since > DAY_MS;
+    const noIp = /No IP saved/.test(u.check);
+    let tone = "warn", rank = 2, title = "Down " + (u.forHow || ""), todo = "";
+    if(noIp){ tone = "bad"; rank = 0; title = "Can't be checked"; todo = "Save the unit's IP on its card so COS can check it."; }
+    else if(/could not be read/.test(s)){ tone = "bad"; rank = 0; todo = "Check this unit's tickets in mHelp. The customer email is held until they are read."; }
+    else if(/too many/.test(s)){ tone = "bad"; rank = 0; todo = "Many units went down at once. Check them by hand before any customer is emailed."; }
+    else if(/open mHelp ticket/.test(s)){ tone = "info"; rank = 4; todo = "A ticket is already open. Follow the ticket."; }
+    else if(/IT is told/.test(s)){ todo = long ? "Down over a day. Schedule a tech for the solar." : "IT has it. Check the solar and battery if it is not back by tonight."; }
+    else if(/outside 7 AM/.test(s)){ tone = "info"; rank = 3; todo = "The customer is emailed at 7 AM. Nothing to do unless you want to call first."; }
+    else if(/reading this unit's mHelp tickets/.test(s)){ tone = "info"; rank = 3; todo = "COS is checking mHelp tickets first. The customer email follows within the hour."; }
+    else if(/Customer emailed/.test(s)){ todo = long ? "Down over a day. Send a tech." : "Customer is told. Send a tech if it is not back today."; }
+    else todo = "Open the unit to see what is wrong.";
+    // Down over a day is a decision whatever the email did, unless a ticket already covers it.
+    if(long && !noIp && !/open mHelp ticket|could not be read|too many/.test(s)){
+      tone = "bad"; rank = 0;
+      todo = /outside 7 AM/.test(s) ? "Down over a day. Send a tech. The customer is emailed at 7 AM." : /IT is told/.test(s) ? "Down over a day. Schedule a tech for the solar." : "Down over a day. Send a tech.";
+    }
+    out.push({key: u.key, unit: u.unit, site: [u.customer, u.site].filter(Boolean).join(" · "), tone, rank, title,
+      what: [u.check, s].filter(Boolean).join(" · "), todo, to: u.to, cc: u.cc});
+  }
+  if(view.standing.length){
+    out.push({key: "standing", unit: view.standing.length + " unit" + (view.standing.length === 1 ? "" : "s") + " already down", site: "", tone: "info", rank: 5,
+      title: "Down before the watch", what: view.standing.map(s => s.unit).join(", "),
+      todo: "No email goes for these. Fix them or move them to the shop in mHelp.", group: view.standing.map(s => s.unit)});
+  }
+  return out.sort((a, b) => a.rank - b.rank || String(a.unit).localeCompare(String(b.unit), undefined, {numeric: true}));
+}
+
+/** The one sentence at the top of the tab. */
+export function headline(view, cards){
+  if(!view) return "";
+  const act = cards.filter(c => c.tone !== "info").length;
+  if(!view.down.length && !view.repeat.length) return "All field units are answering.";
+  return act ? act + (act === 1 ? " thing needs" : " things need") + " you" : "Nothing needs you right now";
+}
