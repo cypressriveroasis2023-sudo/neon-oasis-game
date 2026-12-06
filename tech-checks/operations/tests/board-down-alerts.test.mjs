@@ -40,9 +40,9 @@ test('the tab is built from the watch answer, in plain words', () => {
 });
 
 test('the tab label counts units down plus repeat droppers that are not down now', () => {
-  assert.equal(tabLabel(downView(answer, NOW)), 'Down alerts 3');
-  assert.equal(tabLabel(downView({mode: 'dry_run'}, NOW)), 'Down alerts');
-  assert.equal(tabLabel(null), 'Down alerts');
+  assert.equal(tabLabel(downView(answer, NOW)), 'Alerts 3');
+  assert.equal(tabLabel(downView({mode: 'dry_run'}, NOW)), 'Alerts');
+  assert.equal(tabLabel(null), 'Alerts');
 });
 
 test('every customer email state has its own words; live drops "(dry run)"', () => {
@@ -87,7 +87,7 @@ test('the reader keeps the answer only from the right contract, and stays quiet 
 
 test('the board wires the tab in and reads it every 2 minutes, hidden until an Owner or IT read answers', () => {
   const src = readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
-  assert.match(src, /id=\\"tabDown\\"[^>]*hidden>Down alerts</);
+  assert.match(src, /id=\\"tabDown\\"[^>]*hidden>Alerts</);
   assert.match(src, /down:\["viewDown","tabDown"\]/);
   assert.match(src, /setInterval\(\(\)=>\{ void loadDown\(\); \}, 2\*60000\)/);
   assert.match(src, /r\.status===401 \|\| r\.status===403\)\) \$\("tabDown"\)\.hidden = true/);

@@ -97,9 +97,9 @@ export function downView(data, nowMs = Date.now()){
   };
 }
 
-/** The tab's label: the number is units down now plus units that keep dropping, so it is never 0 while one flaps. */
+/** The tab's label (short, so the tab row still fits a phone): the number is units down now plus units that keep dropping, so it is never 0 while one flaps. */
 export function tabLabel(view){
-  if(!view) return "Down alerts";
+  if(!view) return "Alerts";
   const n = view.counts.down + view.repeat.filter(r => !view.down.some(d => d.key === r.key)).length;
-  return n ? "Down alerts " + n : "Down alerts";
+  return n ? "Alerts " + n : "Alerts";
 }
