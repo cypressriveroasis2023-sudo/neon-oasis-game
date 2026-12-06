@@ -19,7 +19,7 @@ import {batteryHealthText, powerFoldLine} from './boardPower';
 import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere} from './boardFix';
-import {downView, tabLabel} from './boardDown';
+import {downView, tabLabel, decisions, headline} from './boardDown';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -151,17 +151,46 @@ const TV_SCREENS_CSS = `
 `;
 /* The Fix list cards (James, 3 Dec): what, where, steps, Continue. Big, plain and easy to spot. */
 const DOWN_CSS = `
-/* Down alerts tab (6 Dec 2026) */
-#dnBody{display:flex;flex-direction:column;gap:12px;padding-bottom:28px}
-.dnmode .big em{color:var(--cos-lux-strong,var(--warn))}
-.dn-off .big em{color:var(--unk)}
-.dnsec .list,.dnsec .prow{margin-top:8px}
-.dnrow .pmain{display:block;width:100%;font-family:inherit;color:inherit;cursor:pointer}
-.dnwhy{display:flex!important;align-items:flex-start;gap:8px}
-.dnwhy .dot{flex:none;margin-top:6px}
-.dnsmall{font-size:13px!important;color:var(--tx3)!important}
-.hist li .dnto{display:block;font-size:13px;color:var(--tx3);overflow-wrap:anywhere;margin-top:2px}
-.dnsec .chips{margin-top:6px}
+/* Alerts tab (6 Dec 2026): a decision list. One sentence, cards that need you, the rest folded away. */
+#dnBody{display:flex;flex-direction:column;gap:14px;padding-bottom:28px;max-width:820px}
+.dnhead{padding:4px 2px 2px}
+.dnmode{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--cos-lux,#d9c08c)}
+.dnmode i{width:8px;height:8px;border-radius:50%;background:var(--cos-lux,#d9c08c);box-shadow:0 0 0 4px color-mix(in srgb,var(--cos-lux,#d9c08c) 18%,transparent)}
+.dnmode.dn-live{color:var(--up)}.dnmode.dn-live i{background:var(--up)}
+.dnmode.dn-off{color:var(--unk)}.dnmode.dn-off i{background:var(--unk)}
+.dnh{font-family:var(--display);font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;margin:10px 0 12px;color:var(--tx)}
+.dnstats{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--tx2)}
+.dnstat{display:inline-flex;align-items:baseline;gap:6px}
+.dnstat b{font-family:var(--display);font-weight:800;font-size:20px;color:var(--c);font-variant-numeric:tabular-nums}
+.dnstat.zero b{color:var(--tx3)}
+.dncards{display:grid;gap:12px}
+@media (min-width:760px){.dncards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dncard{position:relative;background:var(--cos-card,var(--s1));border:1px solid var(--line);border-radius:16px;padding:14px 16px 15px;box-shadow:var(--cos-card-edge,none);overflow:hidden}
+.dncard::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--c)}
+.dncard.t-bad{--c:var(--down)}.dncard.t-warn{--c:var(--warn)}.dncard.t-info{--c:#5b7fb3}
+.dntop{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dntag{font-size:12px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--c)}
+.dncard h3{font-family:var(--display);font-weight:800;font-size:21px;line-height:1.15;margin:6px 0 2px;color:var(--tx);overflow-wrap:anywhere}
+.dnsite{margin:0;font-size:13.5px;color:var(--tx3);overflow-wrap:anywhere}
+.dnwhat{margin:10px 0 0;font-size:14.5px;color:var(--tx2);line-height:1.45}
+.dntodo{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--c) 10%,transparent);font-size:15px;line-height:1.4;color:var(--tx)}
+.dntodo b{color:var(--c)}
+.dnto{margin:8px 0 0;font-size:12.5px;color:var(--tx3);overflow-wrap:anywhere}
+.dnopen{background:var(--cos-gold-button,var(--brand));color:var(--cos-gold-button-ink,#fff);border:0;border-radius:10px;padding:7px 14px;font-weight:700;font-size:14px}
+.dnchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dnclear{display:flex;flex-direction:column;gap:4px;background:var(--cos-card,var(--s1));border:1px solid var(--line);border-left:4px solid var(--up);border-radius:16px;padding:16px}
+.dnclear b{font-family:var(--display);font-size:20px;color:var(--up)}.dnclear span{color:var(--tx2)}
+.dnfold{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:0 14px}
+.dnfold summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;list-style:none;padding:13px 0;font-weight:650;color:var(--tx2)}
+.dnfold summary::-webkit-details-marker{display:none}
+.dnfold summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--tx3);border-bottom:2px solid var(--tx3);transform:rotate(45deg);margin-left:12px;transition:transform .15s}
+.dnfold[open] summary::after{transform:rotate(225deg)}
+.dnfold summary b{margin-left:auto;font-family:var(--display);color:var(--tx3);font-weight:750}
+.dnfold .note{margin:0 0 10px}
+.dnlist{display:flex;flex-direction:column;gap:6px;padding-bottom:12px}
+.dnrow2{display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:inherit;font-family:inherit}
+.dnrow2 b{font-weight:700;font-size:15px}.dnrow2 span{font-size:13px;color:var(--tx3);overflow-wrap:anywhere}
+.dnfoot{font-size:12.5px;color:var(--tx3);margin:2px}
 .cosb.wide .top .tabs{flex-basis:760px}
 `;
 const FIX_CSS = `
@@ -2864,56 +2893,49 @@ async function loadDown(){
   }catch(_){ /* the tab keeps its last answer */ }
 }
 const dnWhen = ms => ms ? when(ms/1000) : "";
-const dnUnit = (name, ...lines) => dnUnitAs("s-down", name, ...lines);
-const dnUnitAs = (cls, name, ...lines) => h("div",{class:"prow "+cls+" dnrow"},
-  h("button",{class:"pmain",type:"button","aria-label":"Open "+name,onclick:()=>openByName(name)},h("span",{class:"name",text:name}),...lines),
-  h("button",{class:"pdone",type:"button",onclick:()=>openByName(name)},"Open"));
-const dnLine = (text, cls) => text ? h("span",{class:"sub"+(cls?" "+cls:""),text}) : null;
-const dnDot = (tone, text) => h("span",{class:"sub dnwhy"},h("i",{class:"dot "+tone}),h("span",{text}));
-function dnSection(title, note, kids){ return h("div",{class:"box dnsec"},h("h3",{text:title}),note ? h("p",{class:"note",text:note}) : null,...kids); }
+/* The tab reads top to bottom as a decision: one sentence, the cards that need you, then everything else folded away. */
 function drawDown(){
   const box=$("dnBody"); if(!box) return;
   const v=DN.view;
-  if(!v){ box.replaceChildren(h("p",{class:"note",text:"The down alerts could not be read yet. They load again every 2 minutes."})); return; }
-  const c=v.counts, out=[];
-  const num=(n,label,tone)=>h("div",{class:"mgnum",style:"--c:var(--"+tone+")"},h("b",{text:String(n)}),h("span",{text:label}));
-  out.push(h("div",{class:"box dnmode dn-"+v.mode.tone},
-    h("p",{class:"big"},"Email watch: ",h("em",{text:v.mode.title})),
-    h("p",{class:"note",text:v.mode.text}),
-    h("div",{class:"mgnums"}, num(c.down,"Down now","down"), num(c.checking,"Checking again","warn"), num(c.repeat,"Keep dropping","warn"), num(c.emailsToday,"Emails today","unk")),
-    h("p",{class:"note",text:c.downToday+" went down today · "+c.backToday+" came back today · read "+dnWhen(DN.at)})));
-  if(v.repeat.length) out.push(dnSection("Keep dropping", "Down 3 or more times in the last 24 hours. That is power or signal at the unit, not one outage. Send a tech before these emails go live.",
-    v.repeat.map(r=>dnUnitAs("s-issues",r.unit, dnLine("Down "+r.times+" times in 24 h"+(r.site?" · "+r.site:"")), dnLine("Last drop "+dnWhen(r.last),"dnsmall")))));
-  out.push(dnSection("Down now", v.down.length ? "Two checks 5 minutes apart got no answer from the unit's IP." : null,
-    v.down.length ? v.down.map(u=>dnUnit(u.unit,
-      dnLine([u.customer, u.site].filter(Boolean).join(" · ")),
-      dnLine("Down since "+dnWhen(u.since)+(u.forHow?" ("+u.forHow+")":"")+(u.repeat?" · keeps dropping":"")),
-      dnDot(u.customer_.tone, u.customer_.text),
-      u.to.length ? dnLine((v.live?"Goes to ":"Would go to ")+u.to.join(", ")+(u.cc.length?" · Cc "+u.cc.join(", "):""),"dnsmall") : null,
-      dnLine(u.check+(u.lastAnswer?" · last answered "+dnWhen(u.lastAnswer):""),"dnsmall")))
-    : [h("div",{class:"empty",text:"No field unit is down right now."})]));
-  if(v.checking.length) out.push(dnSection("Checking again", "Missed one check. COS checks again in 5 minutes before anyone is emailed.",
-    v.checking.map(u=>dnUnitAs("s-issues",u.unit, dnLine("First miss "+dnWhen(u.since)), dnLine(u.check,"dnsmall")))));
+  if(!v){ box.replaceChildren(h("p",{class:"note",text:"The alerts could not be read yet. They load again every 2 minutes."})); return; }
+  const c=v.counts, cards=decisions(v, Date.now()), out=[];
+  out.push(h("div",{class:"dnhead"},
+    h("div",{class:"dnmode dn-"+v.mode.tone},h("i"),v.mode.title==="Dry run" ? "Dry run · emails go to valarm@" : "Emails "+v.mode.title.toLowerCase()),
+    h("h2",{class:"dnh",text:headline(v, cards)}),
+    h("div",{class:"dnstats"},
+      dnStat(c.down,"down now","down"), dnStat(c.repeat,"keep dropping","warn"), dnStat(c.checking,"checking","unk"),
+      dnStat(c.downToday,"down today","unk"), dnStat(c.backToday,"back today","up"))));
+  if(cards.length) out.push(h("div",{class:"dncards"},...cards.map(dnCard)));
+  else out.push(h("div",{class:"dnclear"},h("b",{text:"All clear"}),h("span",{text:"No field unit is down and none keep dropping."})));
+  out.push(dnFold("Checking again", v.checking.length, "Missed one check. COS checks again in 5 minutes before anyone is emailed.",
+    v.checking.map(u=>dnLine2(u.unit, "First miss "+dnWhen(u.since)+(u.check?" · "+u.check:""), u.unit))));
   const em = DN.more ? v.emails : v.emails.slice(0,25);
-  out.push(dnSection("Emails, last 48 hours", v.live ? null : "Dry run: each one went to valarm@ instead of the people listed.",
-    v.emails.length ? [h("ul",{class:"hist"},...em.map(e=>h("li",null,
-      h("time",{text:dnWhen(e.at)+" · "+e.kind+(e.state && e.state!=="sent" ? " · "+e.state : "")}),
-      h("b",{text:e.unit}),
-      h("span",{class:"dnsmall",text:" "+e.subject.replace(/^\[[A-Z ]+\]\s*/,"")}),
-      h("span",{class:"dnto",text:"Meant for "+[...e.to, ...e.cc.map(x=>"Cc "+x), ...e.bcc.map(x=>"Bcc "+x)].join(", ")+(e.deliveredTo.length && e.dry ? " · went to "+e.deliveredTo.join(", ") : "")})))),
-      v.emails.length>25 ? h("button",{class:"lk",type:"button",onclick:()=>{ DN.more=!DN.more; drawDown(); }},DN.more ? "Show fewer" : "Show all "+v.emails.length) : null]
-    : [h("div",{class:"empty",text:"No emails in the last 48 hours."})]));
+  out.push(dnFold("Emails, last 48 hours", v.emails.length, v.live ? "" : "Dry run: each one went to valarm@ instead of the people listed.",
+    [...em.map(e=>dnLine2(e.unit, dnWhen(e.at)+" · "+e.kind+" · to "+[...e.to, ...e.cc].join(", "), e.unit)),
+     v.emails.length>25 ? h("button",{class:"lk",type:"button",onclick:()=>{ DN.more=!DN.more; drawDown(); }},DN.more ? "Show fewer" : "Show all "+v.emails.length) : null]));
   const back=v.recent.filter(r=>!r.open).slice(0,40);
-  if(back.length) out.push(dnSection("Down and back, last 48 hours", null,
-    [h("ul",{class:"hist"},...back.map(r=>h("li",null,h("time",{text:dnWhen(r.started)+" to "+dnWhen(r.closed)+" · "+r.lasted}),h("b",{text:r.unit}),r.site?h("span",{class:"dnsmall",text:" · "+r.site}):null)))]));
-  if(v.standing.length) out.push(dnSection("Down before the watch started", "Already down when the email watch began, so no email goes for these. They are on the Board's down list.",
-    [h("div",{class:"chips"},...v.standing.map(u=>h("button",{class:"chip",type:"button",onclick:()=>openByName(u.unit)},u.unit)))]));
-  out.push(h("ul",{class:"foot"},
-    h("li",{text:"The watch checks every field unit's IP from the COS cloud every minute: a connection on 443, then 80. It never signs in."}),
-    h("li",{text:"A unit is down after two missed checks 5 minutes apart. 110 V units email the customer (7 AM to 7 PM, after mHelp tickets are read); solar units email IT."}),
-    h("li",{text:"Tap a unit to open its card on the Board."})));
+  out.push(dnFold("Down and back, last 48 hours", back.length, "",
+    back.map(r=>dnLine2(r.unit, dnWhen(r.started)+" to "+dnWhen(r.closed)+" · "+r.lasted+(r.site?" · "+r.site:""), r.unit))));
+  out.push(h("p",{class:"dnfoot",text:"COS checks every field unit's IP every minute. Down means two missed checks 5 minutes apart. Read "+dnWhen(DN.at)+"."}));
   box.replaceChildren(...out);
 }
+const dnStat = (n,label,tone) => h("span",{class:"dnstat"+(n?"":" zero"),style:"--c:var(--"+tone+")"},h("b",{text:String(n)}),label);
+function dnCard(d){
+  const open = d.group ? null : h("button",{class:"dnopen",type:"button","aria-label":"Open "+d.unit,onclick:()=>openByName(d.unit)},"Open");
+  return h("article",{class:"dncard t-"+d.tone},
+    h("div",{class:"dntop"},h("span",{class:"dntag",text:d.title}),open),
+    h("h3",{text:d.unit}),
+    d.site ? h("p",{class:"dnsite",text:d.site}) : null,
+    d.group ? h("div",{class:"dnchips"},...d.group.map(n=>h("button",{class:"chip",type:"button",onclick:()=>openByName(n)},n))) : (d.what ? h("p",{class:"dnwhat",text:d.what}) : null),
+    h("p",{class:"dntodo"},h("b",{text:"Do: "}),d.todo),
+    d.to && d.to.length ? h("p",{class:"dnto",text:"Email "+(DN.view.live?"goes":"would go")+" to "+d.to.join(", ")+(d.cc&&d.cc.length?" · Cc "+d.cc.join(", "):"")}) : null);
+}
+function dnFold(title, n, note, kids){
+  return h("details",{class:"dnfold"},h("summary",null,h("span",{text:title}),h("b",{text:String(n)})),
+    note ? h("p",{class:"note",text:note}) : null,
+    n ? h("div",{class:"dnlist"},...kids) : h("p",{class:"note",text:"Nothing here."}));
+}
+const dnLine2 = (name, sub, open) => h("button",{class:"dnrow2",type:"button",onclick:()=>openByName(open)},h("b",{text:name}),h("span",{text:sub}));
 
 /* ---------- Cameras tab: every camera, one row each, with its address and port ---------- */
 const CAM_F = [["off","Offline"],["unk","No reading"],["on","Online"],["all","All"]];

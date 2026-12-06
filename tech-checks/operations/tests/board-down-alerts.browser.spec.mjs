@@ -26,7 +26,10 @@ test('Alerts tab: hidden until an Owner or IT read answers, then shows the watch
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabDown').hidden), {timeout: 15000}).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabDown').textContent)).toBe('Alerts 3');
   await inBoard(host, root => root.getElementById('tabDown').click());
-  await expect.poll(() => inBoard(host, root => root.getElementById('dnBody').textContent)).toContain('Keep dropping');
+  await expect.poll(() => inBoard(host, root => root.getElementById('dnBody').textContent)).toContain('Keeps dropping');
   const text = await inBoard(host, root => root.getElementById('dnBody').textContent);
-  for (const s of ['Dry run', 'valarm@camerasonsite.com', 'Down 30 times in 24 h', 'Customer email waiting: outside 7 AM to 7 PM', 'Would go to office@example.com', 'went to valarm@camerasonsite.com', 'Down before the watch started']) expect(text).toContain(s);
+  for (const s of ['Dry run · emails go to valarm@', 'things need you', 'Down 30 times in the last 24 hours.', 'Do: Send a tech to check power and signal at the unit.', 'Email would go to office@example.com', 'Down before the watch', 'Emails, last 48 hours']) expect(text).toContain(s);
+  // Most urgent first: the unit down over a day leads; the folded lists stay closed.
+  expect(await inBoard(host, root => root.querySelector('.dncard h3').textContent)).toBe('Spotter 260HD');
+  expect(await inBoard(host, root => [...root.querySelectorAll('.dnfold')].every(d => !d.open))).toBe(true);
 });

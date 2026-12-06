@@ -94,3 +94,37 @@ test('the board wires the tab in and reads it every 2 minutes, hidden until an O
   const landing = readFileSync(new URL('../src/CosBoardLanding.tsx', import.meta.url), 'utf8');
   assert.match(landing, /loadDown: \(\) => readDownAlerts\(\)/);
 });
+
+import {decisions, headline} from '../src/cosBoard/boardDown.ts';
+
+test('the cards say what needs a decision, most urgent first, each with one thing to do', () => {
+  const v = downView(answer, NOW);
+  const cards = decisions(v, NOW);
+  assert.deepEqual(cards.map(c => [c.unit, c.tone]), [
+    ['Spotter 260HD', 'bad'],          // customer emailed, down over a day
+    ['Solar Spotter 002', 'warn'],     // keeps dropping
+    ['SOLAR SPOTTER 050', 'warn'],     // solar, IT told
+    ['1 unit already down', 'info'],   // before the watch
+  ]);
+  assert.equal(cards[0].todo, 'Down over a day. Send a tech.');
+  assert.equal(cards[1].todo, 'Send a tech to check power and signal at the unit.');
+  assert.match(cards[2].todo, /IT has it/);
+  assert.deepEqual(cards[3].group, ['Sniper 302']);
+  assert.equal(headline(v, cards), '3 things need you');
+});
+
+test('a unit with no IP, held tickets or a mass outage is red and says exactly what to do', () => {
+  const one = (o) => decisions(downView({mode: 'dry_run', down: [{unit: 'U 1', key: 'U:1', since: new Date(NOW - 600000).toISOString(), group: 'customer', ...o}]}, NOW), NOW)[0];
+  assert.equal(one({lastResult: 'no IP on file', customerState: 'sent'}).todo, "Save the unit's IP on its card so COS can check it.");
+  assert.match(one({customerState: 'held_ticket_unknown'}).todo, /Check this unit's tickets in mHelp/);
+  assert.match(one({customerState: 'held_cap'}).todo, /Check them by hand/);
+  assert.equal(one({customerState: 'held_hours'}).tone, 'info');
+  assert.equal(one({customerState: 'held_ticket'}).tone, 'info');
+});
+
+test('nothing down reads all clear', () => {
+  const v = downView({mode: 'dry_run'}, NOW);
+  assert.deepEqual(decisions(v, NOW), []);
+  assert.equal(headline(v, []), 'All field units are answering.');
+  assert.deepEqual(decisions(null), []);
+});
