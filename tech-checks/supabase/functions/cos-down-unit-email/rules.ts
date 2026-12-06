@@ -6,6 +6,7 @@ import {SENDER, SIGNATURE} from '../cos-vendor-request/templates.ts';
 
 export {SENDER};
 export const IT = 'IT@camerasonsite.com';
+export const VALARM = 'valarm@camerasonsite.com';
 export const JAMES = SENDER; // jmartin@camerasonsite.com
 export type Mode = 'off' | 'dry_run' | 'live';
 export type Cls = 'solar' | '110' | '110_presumed' | 'ambiguous';
@@ -228,9 +229,10 @@ export function internalBackMail(f: {unit: string; site: string; at: Date; since
     body: f.unit + ' at ' + f.site + ' answered again at ' + ctTime(f.at) + ' CT ' + ctDate(f.at) + '. Down since ' + ctTime(f.since) + ' CT ' + ctDate(f.since) + '.'});
 }
 
-/** dry_run: every email goes only to James, with who it would have gone to in the subject. */
-export function forMode(m: Mail, mode: Mode): Mail {
+/** Dry-run outage previews go to valarm; separate diagnostic notices keep their existing owner route. */
+export function forMode(m: Mail, mode: Mode, diagnostic = false): Mail {
   if (mode === 'live') return m;
+  if (!diagnostic) return {to: [VALARM], cc: [], bcc: [], subject: '[DRY RUN] ' + m.subject, body: m.body};
   const who = 'To ' + m.to.join(', ') + (m.cc.length ? '; Cc ' + m.cc.join(', ') : '') + (m.bcc.length ? '; Bcc ' + m.bcc.join(', ') : '');
   return {to: [JAMES], cc: [], bcc: [], subject: '[DRY RUN would send to: ' + who + '] ' + m.subject, body: m.body};
 }
