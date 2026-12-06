@@ -19,7 +19,9 @@ valarm@camerasonsite.com from now on".
 Rollback: redeploy the v4 loader (one line: `import '.../0391c10c5abf6cb5a20a04743a3578ae2d30ad42/tech-checks/supabase/functions/cos-down-unit-email/serve.ts';`).
 That sends dry-run copies to jmartin@ again.
 
-## 2. Down alerts tab (NOT APPLIED, needs James's go)
+## 2. Down alerts tab (LIVE: James "Go" 10:45 AM CT)
+
+Applied ~16:45 UTC as migration `cos_down_alerts_board_v1` (execute: postgres, service_role only; first answer: dry_run, 4 down, 75 emails in 48 h). `cos-down-alerts` v1 deployed (verify_jwt off). PR #720 merged 16:50 UTC (`7f94c19`).
 
 - Tech Check: `public.cos_down_alerts_board_v1()` (read only, security definer, service_role only):
   `tech-checks/database-maintenance/cos-down-alerts-board-v1.sql`. Reads `app_private.down_email_*`; writes nothing.
