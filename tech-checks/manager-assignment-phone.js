@@ -92,7 +92,21 @@ export function guideManagerAssignment(form) {
     }
   }
   paint();
-  form.addEventListener('techcheck:assignment-saved', () => go(0));
+  // The original save re-enables this button on success and failure. Only success
+  // clears both required inputs. Follow that confirmed reset without invoking submit.
+  const submit = grid.querySelector('[data-wl-owner-assign]');
+  const ticket = grid.querySelector('#ownerAssignTicket');
+  const description = grid.querySelector('#ownerAssignDescription');
+  if (submit && ticket && description) {
+    let submitted = false;
+    submit.addEventListener('click', () => { submitted = Boolean(ticket.value.trim() && description.value.trim()); });
+    const settled = new MutationObserver(changes => {
+      if (!submitted || submit.disabled || !changes.some(change => change.oldValue !== null)) return;
+      submitted = false;
+      if (!ticket.value && !description.value) go(0);
+    });
+    settled.observe(submit, {attributes:true, attributeOldValue:true, attributeFilter:['disabled']});
+  }
   const resized = () => { if (grid.isConnected) paint(); else media.removeEventListener('change', resized); };
   media.addEventListener('change', resized);
 }

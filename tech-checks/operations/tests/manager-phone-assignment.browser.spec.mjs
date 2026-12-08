@@ -44,6 +44,18 @@ test('the manager reaches assignment review using the original fields, one quest
   await expect(area.getByRole('button',{name:'Create Assignment'})).toBeVisible();
   await expect(ranger).toBeHidden();
   await expect(ranger).toHaveValue('2');
-  await area.evaluate(form => form.dispatchEvent(new Event('techcheck:assignment-saved')));
+  const submit = area.getByRole('button',{name:'Create Assignment'});
+  await submit.click();
+  await submit.evaluate(node => { node.disabled = true; node.disabled = false; });
+  await expect(area.getByRole('heading',{name:'Create this assignment?'})).toBeVisible();
+  await expect(area.locator('#ownerAssignTicket')).toHaveValue('fixture-only');
+  await submit.click();
+  await submit.evaluate(node => { node.disabled = true; });
+  await expect(area.getByRole('heading',{name:'Create this assignment?'})).toBeVisible();
+  await area.evaluate(form => {
+    form.querySelector('[data-wl-owner-assign]').disabled = false;
+    form.querySelector('#ownerAssignTicket').value = '';
+    form.querySelector('#ownerAssignDescription').value = '';
+  });
   await expect(area.getByRole('heading', {name:'What kind of work is this?'})).toBeVisible();
 });
