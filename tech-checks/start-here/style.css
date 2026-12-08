@@ -116,3 +116,9 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-
   .sh-daily-feedback {flex-basis:100%;color:#ffb7bc}.sh-daily-feedback:empty{display:none}
 }
 @media (min-width:901px){[data-sh-exit-receipt],[data-sh-daily-head],.sh-daily-nav{display:none!important}}
+@media (max-width:900px) {
+  html body #appView #view-svc #wlInspection:has(.sh-inspection-question) > .wl-head > h2,
+  html body #appView #view-svc #wlInspection .wl-question:has(.sh-inspection-question) > .qtext {display:none!important}
+  html body #appView #view-svc #wlInspection:has(.sh-inspection-question) > .wl-head {background:transparent!important;border:0!important;box-shadow:none!important;padding:8px 4px!important}
+  html body #appView #view-svc #wlInspection .wl-question h2.sh-inspection-question {margin:0 0 16px!important;color:#f6f0e4!important;font:750 25px/1.24 system-ui!important;text-transform:none!important}
+}

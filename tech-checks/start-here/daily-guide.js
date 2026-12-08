@@ -95,3 +95,45 @@ export function syncDailyGuide(card) {
   card.dataset.shDaily = '';
   render(false);
 }
+
+// The legacy safety check draws the same item in its progress header and answer
+// card. On a phone the heading belongs with the Yes / No buttons.
+const inspectionQuestions = {
+  'Fuel level sufficient for today’s route': 'Do you have enough fuel for today’s route?',
+  'Tires appear safe and properly inflated': 'Do the truck tires look safe and properly inflated?',
+  'Headlights / signals / brake lights working': 'Are the headlights, turn signals and brake lights working?',
+  'Windshield and mirrors are safe and clear': 'Are the windshield and mirrors safe and clear?',
+  'No visible fluid leaks': 'Is the truck free of visible fluid leaks?',
+  'Required tools and service supplies onboard': 'Are the required tools and service supplies on board?',
+  'Ladders / cargo / equipment secured': 'Are the ladders, cargo and equipment secured?',
+  'Truck cab and bed organized': 'Are the truck cab and bed organized?',
+  'Trailer tires appear safe and properly inflated': 'Do the trailer tires look safe and properly inflated?',
+  'Hitch / coupler fully secured': 'Are the hitch and coupler fully secured?',
+  'Safety chains attached correctly': 'Are the safety chains attached correctly?',
+  'Trailer plug connected; lights and signals working': 'Is the trailer plug connected, with its lights and signals working?',
+  'Jack / supports secured for travel': 'Are the jack and supports secured for travel?',
+  'Load balanced and equipment tied down': 'Is the load balanced and the equipment tied down?',
+  'No visible structural damage or unsafe condition': 'Is the trailer free of visible structural damage or unsafe conditions?'
+};
+export function syncInspectionQuestion(card, enabled) {
+  const options = card?.querySelector('.wl-question .wl-options');
+  if (!options) return;
+  const existing = card.querySelector('.sh-inspection-question');
+  if (!enabled) {
+    if (!existing) return;
+    existing.remove();
+    options.removeAttribute('role');
+    options.removeAttribute('aria-labelledby');
+    return;
+  }
+  if (existing) return;
+  const item = card.querySelector('.wl-head h2')?.textContent.trim();
+  if (!item) return;
+  const heading = document.createElement('h2');
+  heading.className = 'sh-inspection-question';
+  heading.id = 'sh-inspection-question';
+  heading.textContent = inspectionQuestions[item] || item;
+  options.before(heading);
+  options.setAttribute('role', 'group');
+  options.setAttribute('aria-labelledby', heading.id);
+}

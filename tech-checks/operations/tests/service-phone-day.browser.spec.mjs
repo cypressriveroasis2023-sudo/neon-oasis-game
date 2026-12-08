@@ -52,3 +52,44 @@ test('Service phone completes a signed morning from its tile, one inventory answ
   await panel.getByRole('button',{name:'Completed',exact:true}).click();
   await expect(page.getByRole('dialog')).toContainText('Daily truck check');
 });
+
+test('Service safety inspection has one accessible question per phone screen and preserves safety stops and Back',async ({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await mountServiceBasics(page);
+  await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
+  await page.getByRole('button',{name:/Start my day/}).click();
+  await page.getByRole('dialog').getByRole('button',{name:/Truck and trailer inspection/}).click();
+  const card=page.locator('#wlInspection');
+  const visibleQuestion=async text=>{
+    const heading=card.getByRole('heading',{name:text,exact:true});
+    await expect(heading).toBeVisible();
+    await expect(heading).toHaveCSS('text-transform','none');
+    await expect(card.getByRole('heading')).toHaveCount(1);
+    await expect(card.locator('.wl-head h2')).toBeHidden();
+    await expect(card.locator('.qtext')).toBeHidden();
+    await expect(card.getByRole('group',{name:text,exact:true}).getByRole('button')).toHaveCount(2);
+  };
+  await visibleQuestion('Do you have enough fuel for today’s route?');
+  await expect(card.locator('.kicker')).toHaveText('TRUCK CHECK · 1 OF 8');
+  await card.locator('[data-wl-answer="fail"]').click();
+  await expect(card.locator('.wl-stop')).toContainText('STOP — FIX THIS BEFORE CONTINUING.');
+  await visibleQuestion('Do you have enough fuel for today’s route?');
+  await card.locator('[data-wl-answer="pass"]').click();
+  await visibleQuestion('Do the truck tires look safe and properly inflated?');
+  await expect(card.locator('.kicker')).toHaveText('TRUCK CHECK · 2 OF 8');
+  await card.locator('[data-wl-inspect-prev]').click();
+  await visibleQuestion('Do you have enough fuel for today’s route?');
+  await page.setViewportSize({width:1024,height:900});
+  await expect(card.locator('.sh-inspection-question')).toHaveCount(0);
+  await expect(card.locator('.wl-head h2')).toBeVisible();
+  await expect(card.locator('.qtext')).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await visibleQuestion('Do you have enough fuel for today’s route?');
+  for(let i=0;i<8;i++) await card.locator('[data-wl-answer="pass"]').click();
+  await visibleQuestion('Are you taking a trailer today?');
+  await card.locator('[data-wl-trailer="yes"]').click();
+  await visibleQuestion('Do the trailer tires look safe and properly inflated?');
+  await expect(card.locator('.kicker')).toHaveText('TRAILER CHECK · 1 OF 7');
+  for(let i=0;i<7;i++) await card.locator('[data-wl-answer="pass"]').click();
+  await expect(card.locator('[data-wl-submit-inspection]')).toBeVisible();
+});

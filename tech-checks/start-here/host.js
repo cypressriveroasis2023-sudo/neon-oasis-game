@@ -2,7 +2,7 @@
 // does it (handoff desk, returns, My truck, Watchful setup), step by step. Nothing here writes anything:
 // every save goes through those screens and the server checks it again.
 import {transferClient} from '../transfers/client.js';
-import {syncDailyGuide} from './daily-guide.js';
+import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=inspection-phone-v1';
 import {canRecordReceipt,isPhoneSurface} from '../transfers/model.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
@@ -361,6 +361,7 @@ function whereIs(s) {
 
 function sync() {
   const s = scope(), phone = isPhoneSurface(), identity = s ? s.id + ':' + s.role + ':' + phone : '';
+  syncInspectionQuestion(document.getElementById('wlInspection'), s?.role === 'service' && phone);
   if (s?.role === 'service') {
     const card = document.getElementById('wlSvcTruckInventory');
     if (card && (card.style.display === 'none' || card.classList.contains('hidden'))) delete card.dataset.shReceiving;
@@ -384,7 +385,7 @@ function sync() {
   paintWaiting(); void readServiceWaiting();
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=phone-jobs-20261208', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=inspection-phone-v1', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   window.matchMedia('(max-width: 900px)').addEventListener('change', schedule);
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
