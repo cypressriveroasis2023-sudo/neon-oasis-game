@@ -1,6 +1,5 @@
 import {test, expect} from '@playwright/test';
 import {openWorkspace} from './navigation-helper.mjs';
-import {now} from './fleet-dashboard-fixtures.mjs';
 import {AVERY, RILEY, manager, mount, inBoard, seen, textOf, press, fill, rpcCalls, openManager, phoneManager} from './manager-view-fixtures.mjs';
 
 test('the owner gets a Manager tab instead of a tech check, and Tech Check opens it', async ({page}) => {
@@ -71,7 +70,7 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   // The read used the owner's own signed-in client, for today in Central time.
   const reads = await rpcCalls(page, 'owner_tech_command_board_v2');
   expect(reads.length).toBeGreaterThan(0);
-  expect(reads[0].args).toEqual({p_date: new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Chicago'}).format(new Date(now))});
+  expect(reads[0].args).toEqual({p_date: '2026-10-06'});
   expect(await rpcCalls(page, 'owner_save_service_truck_inventory_batch_v1')).toEqual([]);
   expect(errors).toEqual([]);
 });

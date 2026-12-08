@@ -15,6 +15,7 @@ import {MANAGER_PHONE_MEDIA} from '../managerBridge';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
+import {chicagoDay} from '../dailyBoardData';
 import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
@@ -2728,7 +2729,6 @@ function tvAreaRow(a){
 /* ---------- Today's schedule (James: the tech, the job and what they are doing) ----------
    Times are Chicago times. Nothing here decides a camera status; gold marks the time now, never a unit's state. */
 const CT_TIME = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
-const CT_DAY = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit"});
 const CT_LONG = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",weekday:"long",month:"long",day:"numeric"});
 const CT_HOUR = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",hourCycle:"h23"});
 const SCHED_OLD_MIN = 45;
@@ -2746,7 +2746,7 @@ function jobState(j, now){
 }
 function schedToday(){
   const sc=S.sched; if(!sc) return null;
-  if(sc.day!==CT_DAY.format(new Date())) return {jobs:[], old:true, stale:true, readAt:sc.readAt};
+  if(sc.day!==chicagoDay(new Date())) return {jobs:[], old:true, stale:true, readAt:sc.readAt};
   const old=!sc.readAt || (Date.now()-sc.readAt)/60000 > SCHED_OLD_MIN;
   return {jobs:sc.jobs.slice().sort((a,b)=>a.start-b.start||String(a.tech||"~").localeCompare(String(b.tech||"~"))), old, readAt:sc.readAt};
 }

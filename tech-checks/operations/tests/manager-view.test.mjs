@@ -14,7 +14,7 @@ const kitOf = (overrides = {}) => ({
 });
 
 // The manager part of the host script, run by itself against a stand-in database client.
-function host({role = 'owner', effectiveRole = role, hidden = false, client = true, rpc} = {}) {
+function host({role = 'owner', effectiveRole = role, hidden = false, client = true, rpc, intl = Intl, clock = Date} = {}) {
   const start = hostSource.indexOf('// ---- Manager view'), end = hostSource.indexOf("window.addEventListener('message', async event => {");
   assert.ok(start > 0 && end > start);
   const calls = [], signed = [], state = {role, effectiveRole, hidden, refreshed: 0};
@@ -27,7 +27,7 @@ function host({role = 'owner', effectiveRole = role, hidden = false, client = tr
     context: () => ({getEffectiveRole: () => state.effectiveRole, db}),
     document: {getElementById: () => ({classList: {contains: () => state.hidden}})},
     window: {refreshData: () => { state.refreshed += 1; }},
-    Intl, Date, Promise, Set, Object, Number, String, Array, Math,
+    Intl: intl, Date: clock, Promise, Set, Object, Number, String, Array, Math,
   };
   vm.runInNewContext(hostSource.slice(start, end) + '\nthis.manager={managerAnswer,managerReady,managerKit,managerTech,managerExchange};', sandbox);
   const plain = value => JSON.parse(JSON.stringify(value));
@@ -86,6 +86,20 @@ test('the trucks still come back when the handoff log cannot be read, and nothin
   assert.equal(snapshot.techs.length, 1);
   const none = host({rpc: () => ({data: null, error: {message: 'Owner/Admin access required.'}})});
   await assert.rejects(none.managerAnswer({kind: 'read'}), /unavailable/);
+});
+
+test('Manager reads the Central calendar day in ISO order when the browser displays month/day/year', async () => {
+  const intl = {DateTimeFormat: class extends Intl.DateTimeFormat {
+    constructor(locale, options) { super('en-US', options); }
+  }};
+  const clock = class extends Date {
+    constructor(...args) { super(...(args.length ? args : ['2026-01-01T04:59:00Z'])); }
+  };
+  const {answer, calls} = host({intl, clock, rpc: name => name === 'owner_tech_command_board_v2'
+    ? {data:{service_techs:[]}, error:null} : {data:null, error:{message:'unavailable'}}});
+  const {snapshot} = await answer({kind:'read'});
+  assert.equal(calls[0].args.p_date, '2025-12-31');
+  assert.equal(parseManagerSnapshot(snapshot).day, '2025-12-31');
 });
 
 test('a photo link is made only for a file the last read listed, from the handoff evidence store, for five minutes', async () => {

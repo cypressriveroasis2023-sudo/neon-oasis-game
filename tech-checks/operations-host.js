@@ -345,7 +345,9 @@ function managerTruckStd(data) {
 }
 async function managerRead() {
   const db = context().db;
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone:'America/Chicago' }).format(new Date());
+  const parts = new Intl.DateTimeFormat('en-US', {timeZone:'America/Chicago', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date());
+  const date = Object.fromEntries(parts.map(({type, value}) => [type, value]));
+  const day = [date.year, date.month, date.day].join('-');
   const board = await db.rpc('owner_tech_command_board_v2', { p_date:day });
   if (board?.error || !Array.isArray(board?.data?.service_techs)) throw new Error('unavailable');
   let exchanges = null;
