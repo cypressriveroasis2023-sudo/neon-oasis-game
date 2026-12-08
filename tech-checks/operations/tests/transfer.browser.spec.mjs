@@ -80,7 +80,12 @@ test('IT handoff displays required-field and checklist errors instead of silentl
  expect(f.errors).toEqual([]);
 });
 test('Service sees only its own handoffs; mismatched number and SIM are recorded as unresolved',async({page},info)=>{
- f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true});await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();await reportDifferent(page);await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');await fillUnit(page,'999','009999');await sign(page,'Synthetic Service');await page.screenshot({path:info.outputPath('Service-phone-verification.png'),fullPage:true});await page.getByRole('button',{name:'Sign & verify received equipment'}).click();await expect(page.getByText('Discrepancy — not accepted',{exact:true})).toBeVisible();
+ f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true});await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();await reportDifferent(page);await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');await fillUnit(page,'999','009999');await sign(page,'Synthetic Service');const desktopSize=page.viewportSize();
+ await page.setViewportSize({width:390,height:844});await expect(page.locator('.tc-phone-guide')).toBeVisible();
+ await page.setViewportSize(desktopSize);await expect(page.locator('form.tc-guided')).toHaveCount(0);
+ await expect(page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true})).toBeChecked();
+ await page.screenshot({path:info.outputPath('Service-desktop-verification.png'),fullPage:true});
+ await page.getByRole('button',{name:'Sign & verify received equipment'}).click();await expect(page.getByText('Discrepancy — not accepted',{exact:true})).toBeVisible();
  const state=(await f.db.query('select state from app_private.techcheck_transfers')).rows[0];expect(state.state).toBe('discrepancy');await page.evaluate(actor=>changeActor(actor),OTHER);await expect(page.getByText('No handoffs in the current saved view.')).toBeVisible();await expect(page.getByRole('button',{name:'Verify equipment received'})).toHaveCount(0);expect(f.errors).toEqual([]);
 });
 test('Service exact receipt is accepted; reloading cannot create a duplicate receipt',async({page})=>{

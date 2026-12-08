@@ -283,7 +283,11 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     root.append(button('Discard stale draft and review latest handoff',async()=>{if(busy)return;try{guard();await deviceDraft(storageKey,undefined,true);guard();draft=null;await load('The old unsent draft was discarded. Review the latest handoff and verify the equipment yourself.');}catch(error){message(error.message,true);}},true),button('Back to handoffs',()=>load(),true));
     return;
    }
-   if((opts.guided===true||phone.matches)&&!draft.request){draft.guided=true;if(kind==='checkout'&&hasTransferPurpose(opts.purpose)&&!draft.items.length&&!draft.purpose)draft.purpose=opts.purpose;}
+   if(!draft.request){
+    if(opts.guided===true&&!draft.desktopGuide)draft.guided=true;
+    if(opts.guided===true&&kind==='checkout'&&hasTransferPurpose(opts.purpose)&&!draft.items.length&&!draft.purpose)draft.purpose=opts.purpose;
+    syncGuideLayout();
+   }
    await persist();render(transfer);
   }catch(e){message(e.message,true);}
  }
@@ -573,9 +577,25 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    root.scrollIntoView({block:'start'});
   }
  }
+ function syncGuideLayout(){
+  // A narrow window must use the phone flow. Remember the original desktop
+  // presentation and step so rotation, resizing and print previews are reversible.
+  if(phone.matches){
+   if(!draft.desktopGuide){
+    draft.desktopGuide={guided:draft.guided===true,step:draft.gstep||null};
+    draft.gstep=draft.phoneStep||draft.gstep;
+   }
+   draft.guided=true;
+  }else if(draft.desktopGuide){
+   draft.phoneStep=draft.gstep;
+   draft.guided=draft.desktopGuide.guided;
+   draft.gstep=draft.desktopGuide.step;
+   delete draft.desktopGuide;
+  }
+ }
  const onLayoutChange=()=>{
   if(!draft||draft.request||busy||pending||!root.querySelector('form'))return;
-  if(phone.matches)draft.guided=true;
+  syncGuideLayout();
   render(data.transfers.find(t=>t.id===draft.transferId));
  };
  phone.addEventListener('change',onLayoutChange);
