@@ -93,3 +93,50 @@ test('Service safety inspection has one accessible question per phone screen and
   for(let i=0;i<7;i++) await card.locator('[data-wl-answer="pass"]').click();
   await expect(card.locator('[data-wl-submit-inspection]')).toBeVisible();
 });
+
+for (const action of ['remain', 'back', 'sign out']) test('Receive a unit follows the native asynchronous card and desk redraw when the technician chooses to '+action, async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await mountServiceBasics(page);
+  await page.evaluate(()=>{
+    const nativeRpc=window.TechCheckContext.db.rpc;
+    const readiness={version:1,actor_id:fixture.actor,role:'service',ready:true,enabled:true,
+      dependencies:{read:true,submit:true,privateEvidence:true},release:{reports:true,receiptLink:true,custody:true}};
+    window.receiptJobs=0;
+    window.addEventListener('techcheck:start-job',event=>{if(event.detail?.kind==='receipt')window.receiptJobs++;});
+    window.TechCheckContext.db.rpc=async(name,args)=>{
+      if(name==='techcheck_transfer_readiness_v1')return {data:readiness};
+      if(name==='techcheck_transfer_context_v1')return {data:{version:1,purpose_version:2,role:'service',technicians:[],equipment:[],transfers:[]}};
+      if(name==='techcheck_checkout_sim_policy_v1')return {data:1};
+      if(name==='service_departure_readiness_v1'&&window.holdInventory){
+        await new Promise(resolve=>{window.finishInventory=resolve;});
+      }
+      return nativeRpc(name,args);
+    };
+    // The native authenticated launcher can finish on a later turn. Wait at that boundary,
+    // then run the unchanged Service inventory renderer, which replaces its loading DOM.
+    const launch=document.querySelector('#wlSvcHome [data-wl-service-truck-inventory]');
+    launch.addEventListener('click',function delay(event){
+      event.stopImmediatePropagation();launch.removeEventListener('click',delay,true);
+      window.openInventory=()=>{window.holdInventory=true;void window.showServiceTruckInventoryCheck();};
+    },{capture:true});
+  });
+  await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
+  await page.getByRole('button',{name:/Receive a unit/}).click();
+  await expect(page.locator('#wlSvcTruckInventory')).toHaveCount(0);
+  await page.evaluate(()=>window.openInventory());
+  const empty=page.getByRole('heading',{name:'Nothing from IT is waiting for you'});
+  await expect(empty).toBeVisible();
+  if(action==='back')await page.getByRole('button',{name:'Back to Tech Check'}).click();
+  if(action==='sign out')await page.evaluate(()=>window.logout());
+  await page.evaluate(()=>{window.holdInventory=false;window.finishInventory();});
+  if(action==='remain'){
+    await expect.poll(()=>page.evaluate(()=>window.receiptJobs)).toBe(2);
+    await expect(empty).toBeVisible();
+    await expect(page.getByRole('button',{name:'Back to Tech Check'})).toHaveCount(1);
+  }else{
+    if(action==='back')await expect(page.getByRole('button',{name:/Receive a unit/})).toBeVisible();
+    await expect(page.locator('#wlSvcTruckInventory[data-sh-receiving]')).toHaveCount(0);
+    await expect(empty).toBeHidden();
+    expect(await page.evaluate(()=>window.receiptJobs)).toBe(1);
+  }
+});

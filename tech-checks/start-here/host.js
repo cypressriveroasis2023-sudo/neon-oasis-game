@@ -52,6 +52,11 @@ function whenMounted(sel, then, ms = 15000) {
 }
 
 let mounted = null, owner = '', scheduled = false;
+let phoneReceipt = null;
+function clearPhoneReceipt() {
+  if (phoneReceipt?.card) delete phoneReceipt.card.dataset.shReceiving;
+  phoneReceipt = null;
+}
 const scope = () => {
   const c = window.TechCheckContext, p = c?.getProfile?.(), id = c?.getSession?.()?.user?.id, role = c?.getRole?.();
   if (!id || p?.user_id !== id || p.active !== true || p.archived_at || !['service', 'it'].includes(role) || document.getElementById('appView')?.classList.contains('hidden') || document.body.classList.contains('owner-test-role-preview')) return null;
@@ -77,11 +82,9 @@ function phonePanel(s, panel, list) {
   };
   const openReceipt = () => {
     if (!click(forRole('[data-wl-service-truck-inventory]'))) return;
-    const card = document.getElementById('wlSvcTruckInventory');
-    if (card) card.dataset.shReceiving = '';
-    whenMounted('#wlSvcTruckInventory [data-techcheck-service-transfers]', () => {
-      if (scope()?.id === s.id && card?.hasAttribute('data-sh-receiving')) startJob({kind: 'receipt'});
-    });
+    // The legacy button may authorize asynchronously before its inventory card exists.
+    phoneReceipt = {actor:s.id, card:null, desk:null};
+    sync();
   };
   if (s.role === 'it') {
     list.append(
@@ -362,12 +365,25 @@ function whereIs(s) {
 function sync() {
   const s = scope(), phone = isPhoneSurface(), identity = s ? s.id + ':' + s.role + ':' + phone : '';
   syncInspectionQuestion(document.getElementById('wlInspection'), s?.role === 'service' && phone);
+  if (phoneReceipt && (!phone || s?.role !== 'service' || s.id !== phoneReceipt.actor)) clearPhoneReceipt();
   if (s?.role === 'service') {
     const card = document.getElementById('wlSvcTruckInventory');
-    if (card && (card.style.display === 'none' || card.classList.contains('hidden'))) delete card.dataset.shReceiving;
+    if (card && (card.style.display === 'none' || card.classList.contains('hidden'))) {
+      if (phoneReceipt?.card === card) clearPhoneReceipt();
+      delete card.dataset.shReceiving;
+    } else if (card && phoneReceipt) {
+      phoneReceipt.card = card;
+      card.dataset.shReceiving = '';
+      // Readiness can redraw the legacy card. Route the successor desk once too.
+      const desk = card.querySelector('[data-techcheck-service-transfers]');
+      if (desk && phoneReceipt.desk !== desk) {
+        phoneReceipt.desk = desk;
+        startJob({kind:'receipt'});
+      }
+    }
     if (card && phone && card.hasAttribute('data-sh-receiving') && !card.querySelector('[data-sh-exit-receipt]')) {
-      const back = node('button', 'Back to Tech Check', 'wl-back'); back.type = 'button'; back.dataset.shExitReceipt = '';
-      back.onclick = () => { delete card.dataset.shReceiving; click('#wlSvcTruckInventory [data-wl-home="svc"]'); };
+      const back = node('button', 'Back to Tech Check', 'wl-back'); back.type = 'button'; back.dataset.shExitReceipt = ''; back.dataset.wlHome = 'svc';
+      back.onclick = clearPhoneReceipt;
       card.prepend(back);
     }
     if (phone) syncDailyGuide(card);
@@ -386,6 +402,9 @@ function sync() {
 }
 if (typeof document !== 'undefined') {
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=inspection-phone-v1', import.meta.url).href; document.head.append(css);
+  document.addEventListener('click', e => {
+    if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
+  }, true);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   window.matchMedia('(max-width: 900px)').addEventListener('change', schedule);
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});

@@ -11,7 +11,7 @@ const form = template.replace('\${techCheckDateKey(new Date())}','2026-12-08')
 const css = readFileSync(new URL('../../operations-host.css', import.meta.url),'utf8');
 const guide = readFileSync(new URL('../../manager-assignment-phone.js', import.meta.url),'utf8');
 test('the manager reaches assignment review using the original fields, one question at a time on a phone', async ({page}) => {
-  await page.setContent('<style>'+css+'</style><div id="view-owner"><details open id="ownerJobAssignments">'+form+'</details></div>');
+  await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"><style>'+css+'</style><div id="view-owner"><details open id="ownerJobAssignments">'+form+'</details></div>');
   await page.addScriptTag({type:'module', content:guide+'\nguideManagerAssignment(document.querySelector("details"));'});
   const area = page.locator('#ownerJobAssignments');
   if (page.viewportSize().width > 767) {
