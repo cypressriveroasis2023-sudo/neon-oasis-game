@@ -3,10 +3,10 @@ import {openLegacy} from './api';
 import {readManager, type ManagerSnapshot, type ManagerTech} from './managerBridge';
 import './managerPhone.css';
 
-type Menu = 'home' | 'attention' | 'trucks' | 'completed' | 'tools' | 'records' | 'testTrucks';
+type Menu = 'home' | 'attention' | 'trucks' | 'completed' | 'tools' | 'records' | 'followup' | 'workTools' | 'teamTools' | 'testTrucks';
 const labels: Record<Menu, string> = {
   home: 'What do you need to do?', attention: 'What needs attention?', trucks: 'Which truck?',
-  completed: 'What do you want to review?', tools: 'Which tool?', records: 'Which records?', testTrucks: 'Which test truck?',
+  completed: 'What do you want to review?', tools: 'Which tool?', records: 'Which records?', followup: 'What do you want to follow up?', testTrucks: 'Which test truck?', workTools: 'Which check or workspace?', teamTools: 'Which team tool?',
 };
 function truckSummary(tech: ManagerTech) {
   const issues = [];
@@ -39,7 +39,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
   const tile = (label: string, action: () => void, note?: string) => <Tile key={label} label={label} note={note} action={action}/>;
   const board = (section: string) => () => openDetail(section);
   const legacy = (route: string) => () => openLegacy(route);
-  const back: Menu = menu === 'records' || menu === 'testTrucks' ? 'tools' : 'home';
+  const back: Menu = menu === 'followup' ? 'records' : menu === 'testTrucks' ? 'teamTools' : ['records','workTools','teamTools'].includes(menu) ? 'tools' : 'home';
   const truckTile = (tech: ManagerTech) => <Tile key={tech.id} label={tech.name} note={truckSummary(tech)} action={board('truck/' + tech.id)}/>;
   return <section className="manager-phone" aria-label="Manager Tech Check">
     {menu !== 'home' && <button type="button" className="manager-phone-back" onClick={() => setMenu(back)}>‹ Back</button>}
@@ -68,14 +68,23 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
     </>}
     {menu === 'tools' && <>
       {tile('Stock settings & records', () => setMenu('records'))}
+      {tile('Checks & workspaces', () => setMenu('workTools'))}
+      {tile('Team & accounts', () => setMenu('teamTools'))}
+    </>}
+    {menu === 'workTools' && <>
       {tile('Check schedule', legacy('calendar'))}{tile('Handoffs & returns', legacy('handoffs'))}
       {tile('IT workspace', legacy('it'))}{tile('Service workspace', legacy('service'))}
-      {tile('Checked equipment', legacy('units'))}{tile('Check activity', legacy('activity'))}
+      {tile('Check activity', legacy('activity'))}
+    </>}
+    {menu === 'teamTools' && <>
       {tile('Truck & team readiness', legacy('team'))}{tile('Technician accounts', legacy('accounts'))}
       {tile('Test trucks', () => setMenu('testTrucks'))}{tile('Owner test center', legacy('testcenter'))}
     </>}
     {menu === 'records' && <>
       {tile('Truck standards & transfers', board('standard'))}{tile('SIM drawer', board('sim'))}
+      {tile('Checked equipment', legacy('units'))}{tile('Handoffs & follow-up', () => setMenu('followup'))}
+    </>}
+    {menu === 'followup' && <>
       {tile('Handoff checks', board('gaps'))}{tile('Handoff history', board('handoffs'))}
       {tile('Vendor follow-up', board('vendor'))}{tile('Camera status', board('cameras'))}
     </>}

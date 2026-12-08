@@ -164,13 +164,14 @@ export const fill = (host, label, value) => inBoard(host, (root, [wanted, text])
   const input = field.querySelector('input'); input.value = text; input.dispatchEvent(new Event('input', {bubbles: true}));
 }, [label, value]);
 export const rpcCalls = (page, name) => page.evaluate(wanted => window.fixture.rpc.filter(call => call.name === wanted), name);
-export const phoneManager = frame => frame.locator('body').evaluate(() => matchMedia('(max-width:767px)').matches);
+export const phoneManager = frame => frame.locator('body').evaluate(() => matchMedia('(max-width: 767px), (max-width: 950px) and (max-height: 540px) and (pointer: coarse)').matches);
 export const openManager = async (frame, host, section = 'Handoff checks') => {
   await expect.poll(() => seen(host, 'tabManager')).toBe(true);
   await inBoard(host, root => root.getElementById('tabManager').click());
   if (await phoneManager(frame)) {
     await frame.getByRole('button', {name:'More manager tools'}).click();
     await frame.getByRole('button', {name:/^Stock settings & records/}).click();
+    if (['Handoff checks','Handoff history','Vendor follow-up','Camera status'].includes(section)) await frame.getByRole('button', {name:'Handoffs & follow-up'}).click();
     await frame.getByRole('button', {name:new RegExp('^'+section)}).click();
     await expect.poll(() => seen(host, 'viewManager')).toBe(true);
   } else {

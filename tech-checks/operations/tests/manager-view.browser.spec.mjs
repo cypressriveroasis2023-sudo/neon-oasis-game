@@ -241,6 +241,7 @@ test('an owner the database turns away is told so on the Manager tab and offered
     await expect(frame.getByRole('button', {name:'Try again'})).toBeVisible();
     await frame.getByRole('button', {name:'‹ Back'}).click();
     await frame.getByRole('button', {name:'More manager tools'}).click();
+    await frame.getByRole('button', {name:/Team & accounts/}).click();
     await frame.getByRole('button', {name:/Truck & team readiness/}).click();
     await expect.poll(() => page.evaluate(() => window.fixture.routes)).toEqual(['team']);
     return;
@@ -297,6 +298,13 @@ const typeInRow = (host, sim, value) => inBoard(host, (root, [wanted, text]) => 
   const field = row.querySelector('input'); field.value = text; field.dispatchEvent(new Event('input', {bubbles: true})); return true;
 }, [sim, value]);
 
+async function tapStock(host,label) {
+  await expect.poll(()=>inBoard(host,(root,label)=>{
+    const control=[...root.querySelectorAll('.mg-phone-flow button,#mgBack')].find(b=>(b.querySelector('b')||b).textContent.trim()===label && !b.disabled);
+    if(!control)return false;control.click();return true;
+  },label)).toBe(true);
+}
+const fieldsOnPhone=host=>inBoard(host,root=>root.querySelectorAll('.mg-phone-flow input,.mg-phone-flow textarea').length);
 test('the SIM drawer shows what is in the drawer and what is out, and the owner adds and marks cards', async ({page}) => {
   const fixture = {manager: manager()};
   fixture.manager.sims = {require_listed: false,
@@ -305,6 +313,29 @@ test('the SIM drawer shows what is in the drawer and what is out, and the owner 
     not_in_drawer: [{sim: '89012600000000000077', detail: 'Handed over in Sniper 332 to Riley Fixture', by: 'Jordan Fixture', at: '2026-11-25T16:00:00Z'}]};
   const {frame, host} = await mount(page, fixture);
   await openManager(frame, host, 'SIM drawer');
+  if(await phoneManager(frame)){
+    await expect.poll(()=>textOf(host,'mgSim')).toContain('What do you need to do with SIMs?');
+    expect(await textOf(host,'mgSim')).not.toContain('890126');
+    await tapStock(host,'Unlisted handoffs');expect(await textOf(host,'mgSim')).toContain('89012600000000000077');
+    await tapStock(host,'‹ Back');await tapStock(host,'Find a SIM');await tapStock(host,'Out');
+    await tapStock(host,'89012600000000000002');expect(await textOf(host,'mgSim')).toContain('Sniper 332 → Riley Fixture');
+    for(let i=0;i<3;i++)await tapStock(host,'‹ Back');
+    await tapStock(host,'Add SIM cards');expect(await fieldsOnPhone(host)).toBe(1);
+    await typeIn(host,'#mgSim textarea','8901 2600 0000 0000 003\n89012600000000000001\n12');
+    await tapStock(host,'Next');expect(await fieldsOnPhone(host)).toBe(1);await typeIn(host,'#mgSim input','Vendera');
+    await tapStock(host,'Next');expect(await fieldsOnPhone(host)).toBe(1);await tapStock(host,'Next');
+    expect(await fieldsOnPhone(host)).toBe(0);expect((await rpcCalls(page,'sim_drawer_add_v1')).length).toBe(0);
+    await tapStock(host,'Add to drawer');await expect.poll(()=>textOf(host,'mgSim')).toContain('1 added. 1 already listed. Invalid entries: 12.');
+    await tapStock(host,'SIM drawer');await tapStock(host,'Find a SIM');await tapStock(host,'In the drawer');
+    await tapStock(host,'89012600000000000001');await tapStock(host,'Mark bad');await tapStock(host,'Save SIM status');
+    expect(await textOf(host,'mgSim')).toContain('Write why first.');
+    await typeIn(host,'#mgSim input','Will not register');await tapStock(host,'Save SIM status');
+    await expect.poll(()=>textOf(host,'mgSim')).toContain('89012600000000000001 · Bad');
+    await tapStock(host,'SIM drawer');await tapStock(host,'Find a SIM');await tapStock(host,'Bad or deactivated');
+    await tapStock(host,'89012600000000000001');expect(await textOf(host,'mgSim')).toContain('Will not register');
+    expect((await page.evaluate(()=>window.fixture.rpc)).map(c=>c.name).filter(n=>n.startsWith('sim_drawer_')&&n!=='sim_drawer_v1')).toEqual(['sim_drawer_add_v1','sim_drawer_mark_v1']);
+    return;
+  }
   await expect.poll(() => textOf(host, 'mgSim')).toContain('1 SIM in the drawer.');
   let text = await textOf(host, 'mgSim');
   for (const part of ['1 out in units or on trucks · 0 bad or deactivated.', '1 SIM handed out that were not on the drawer list', '89012600000000000077', '89012600000000000001 · Simetry']) expect(text).toContain(part);
@@ -317,7 +348,6 @@ test('the SIM drawer shows what is in the drawer and what is out, and the owner 
   await typeIn(host, '#mgSim textarea', '8901 2600 0000 0000 003\n89012600000000000001\n12');
   await typeIn(host, '#mgSim input[list="simCarriers"]', 'Vendera');
   await press(host, '#mgSim', 'Add to drawer');
-  await page.waitForTimeout(1500);console.log('RPC', JSON.stringify((await page.evaluate(() => window.fixture.rpc)).filter(c=>c.name.startsWith('sim'))));
   await expect.poll(() => textOf(host, 'mgSim')).toContain('2 SIMs in the drawer.');
   text = await textOf(host, 'mgSim');
   for (const part of ['1 SIM added. 1 already on the list. Not SIM numbers: 12.', '8901260000000000003 · Vendera']) expect(text).toContain(part);
@@ -348,6 +378,22 @@ test('the Manager tab shows every truck against the standard; the owner changes 
     moves: [{type: 'Ranger', tag: '011', from: 'Riley Fixture', to: 'Avery Fixture', state: 'accepted', decided_at: '2026-10-06T15:00:00Z'}]};
   const {frame, host} = await mount(page, fixture);
   await openManager(frame, host, 'Truck standards');
+  if(await phoneManager(frame)){
+    await tapStock(host,'Set a truck standard');await tapStock(host,'Ranger');expect(await fieldsOnPhone(host)).toBe(1);
+    await typeIn(host,'#mgStd input','2');await tapStock(host,'Next');expect(await fieldsOnPhone(host)).toBe(0);
+    expect(await rpcCalls(page,'owner_truck_standard_set_v1')).toHaveLength(0);
+    await tapStock(host,'Save standard');await expect.poll(()=>textOf(host,'mgStd')).toContain('Each truck now carries 2 Ranger.');
+    await tapStock(host,'Truck standards');await tapStock(host,'Recent transfers');
+    expect(await textOf(host,'mgStd')).toContain('Riley Fixture → Avery Fixture · Signed');
+    await tapStock(host,'‹ Back');await tapStock(host,'Review a truck');await tapStock(host,'Riley Fixture');
+    expect(await textOf(host,'mgStd')).toContain('Waiting for signature');await tapStock(host,'‹ Back');
+    await tapStock(host,'Avery Fixture');await tapStock(host,'Ranger');await tapStock(host,'Take 011 off');
+    await tapStock(host,'Take it off');expect(await textOf(host,'mgStd')).toContain('Write why (at least 10 characters).');
+    await typeIn(host,'#mgStd input','Counted twice by mistake');await tapStock(host,'Take it off');
+    await expect.poll(()=>textOf(host,'mgStd')).toContain('Ranger 011 removed from Avery Fixture');
+    expect((await page.evaluate(()=>window.fixture.rpc)).map(c=>c.name).filter(n=>n.startsWith('owner_truck_')&&n!=='owner_truck_board_v1')).toEqual(['owner_truck_standard_set_v1','owner_truck_extra_remove_v1']);
+    return;
+  }
   await expect.poll(() => textOf(host, 'mgStd')).toContain('1 type short on a truck.');
   let text = await textOf(host, 'mgStd');
   for (const part of ['Riley Fixture: Ranger 0 of 1', 'Ranger: has 2 of 1', '007 · 011 (extra)', 'On its way: Sniper 102 from Riley Fixture to Avery Fixture',
@@ -372,6 +418,17 @@ test('the owner turns "SIMs must come from the drawer" on after a warning, and o
     not_in_drawer: [{sim: '89012600000000000077', detail: 'Handed over in Sniper 332 to Riley Fixture', by: 'Jordan Fixture', at: '2026-11-25T16:00:00Z'}]};
   const {frame, host} = await mount(page, fixture);
   await openManager(frame, host, 'SIM drawer');
+  if(await phoneManager(frame)){
+    await tapStock(host,'Drawer policy');await tapStock(host,'Turn on');
+    expect(await textOf(host,'mgSim')).toContain('IT cannot hand over');await tapStock(host,'‹ Back');
+    expect(await rpcCalls(page,'sim_drawer_require_v1')).toHaveLength(0);
+    await tapStock(host,'Turn on');await tapStock(host,'Yes, turn it on');
+    await expect.poll(()=>textOf(host,'mgSim')).toContain('Drawer policy is on.');
+    await tapStock(host,'SIM drawer');await tapStock(host,'Drawer policy');await tapStock(host,'Turn off');await tapStock(host,'Yes, turn it off');
+    await expect.poll(()=>textOf(host,'mgSim')).toContain('Drawer policy is off.');
+    expect((await rpcCalls(page,'sim_drawer_require_v1')).map(c=>c.args)).toEqual([{p_on:true},{p_on:false}]);
+    return;
+  }
   await expect.poll(() => textOf(host, 'mgSim')).toContain('SIMs must come from the drawer: Off');
   expect(await textOf(host, 'mgSim')).toContain('Any SIM can be handed over.');
   await press(host, '#mgSim', 'Turn on');
@@ -460,4 +517,51 @@ test('with no self-test run yet the Handoff check says when it runs', async ({pa
   const {frame, host} = await mount(page, fixture);
   await openManager(frame, host);
   await expect.poll(() => textOf(host, 'mgSelftest')).toContain('no run yet');
+});
+
+test.describe('Manager phone stock navigation', () => {
+  test.use({hasTouch: true});
+  test('stock screens stay legible across themes and Back discards an unsubmitted change', async ({page}, info) => {
+    const viewport = info.project.name === 'desktop-1024' ? {width:844,height:390} :
+      info.project.name === 'desktop-1440' ? {width:320,height:660} : {width:390,height:844};
+    await page.setViewportSize(viewport);
+    const fixture = {manager:manager()};
+    fixture.manager.sims = {require_listed:false,cards:[],not_in_drawer:[]};
+    const {frame,host,errors} = await mount(page, fixture);
+    await openManager(frame, host, 'SIM drawer');
+    await expect.poll(() => textOf(host,'mgSim')).toContain('What do you need to do with SIMs?');
+    for (const [theme,background,foreground] of [
+      ['dark','rgb(29, 42, 59)','rgb(244, 247, 251)'],
+      ['light','rgb(248, 250, 252)','rgb(20, 40, 63)'],
+    ]) {
+      await frame.locator('html').evaluate((root,theme) => { root.dataset.theme=theme; },theme);
+      const visual = await inBoard(host, root => {
+        const button=root.querySelector('.mg-phone-option'), text=button.querySelector('b'), box=button.getBoundingClientRect();
+        return {background:getComputedStyle(button).backgroundColor,foreground:getComputedStyle(text).color,
+          height:box.height, fits:box.left>=0 && box.right<=innerWidth,chrome:root.querySelector('.top').getClientRects().length};
+      });
+      expect(visual).toMatchObject({background,foreground,fits:true,chrome:0});
+      expect(visual.height).toBeGreaterThanOrEqual(60);
+    }
+    await tapStock(host,'Add SIM cards');
+    await typeIn(host,'#mgSim textarea','89012600000000000044');
+    await tapStock(host,'Next');
+    await typeIn(host,'#mgSim input','Carrier fixture');
+    await tapStock(host,'Next');
+    await tapStock(host,'‹ Back');
+    expect(await inBoard(host,root=>root.querySelector('#mgSim input').value)).toBe('Carrier fixture');
+    await tapStock(host,'‹ Back');
+    expect(await inBoard(host,root=>root.querySelector('#mgSim textarea').value)).toBe('89012600000000000044');
+    await tapStock(host,'‹ Back');
+    await tapStock(host,'‹ Tech Check');
+    await expect(frame.locator('.manager-phone-tile b')).toHaveText(['Needs attention','Trucks & stock','Assign a check','Completed']);
+    expect(await rpcCalls(page,'sim_drawer_add_v1')).toEqual([]);
+    await frame.getByRole('button',{name:'More manager tools'}).click();
+    await frame.getByRole('button',{name:/^Stock settings & records/}).click();
+    await frame.getByRole('button',{name:'SIM drawer'}).click();
+    await tapStock(host,'Add SIM cards');
+    expect(await inBoard(host,root=>root.querySelector('#mgSim textarea').value)).toBe('');
+    expect(await inBoard(host,root=>[...root.querySelectorAll('dialog[open], [aria-modal="true"]')].filter(el=>el.getClientRects().length))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });

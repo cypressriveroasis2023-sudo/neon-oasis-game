@@ -251,7 +251,7 @@ async function waitingOnService(s) {
       const at = (t.events || []).map(e => e.signed_at).filter(Boolean).sort().pop() || t.updated_at || t.created_at;
       if (at) card.append(node('small', when(at) + ' Central'));
       card.append(node('p', t.state === 'awaiting_service'
-        ? 'NEXT STEP: ' + t.service_name + ' opens Tech Check and taps "Get a unit from IT". Sent to the wrong tech? Close this and tap "Cancel this handoff" on its card.'
+        ? t.service_name + ' can sign on their phone. Open Tech Check and tap “Receive a unit”. To correct the recipient, open this handoff and tap “Cancel this handoff”.'
         : 'NEXT STEP: James reviews it and completes it, or you cancel it on its card and hand it over again.', 'sh-note'));
       body.append(card);
     }

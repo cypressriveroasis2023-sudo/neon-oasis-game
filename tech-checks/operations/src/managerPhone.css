@@ -1,4 +1,4 @@
-#root .operations-shell .manager-phone {
+#root .operations-shell :is(.manager-phone, .cos-board-host) {
   --manager-card: #1d2a3b;
   --manager-active: #26364a;
   --manager-edge: #4b5b70;
@@ -6,13 +6,15 @@
   --manager-status: #c9d6e6;
   --manager-accent: #ebcc91;
   --manager-focus: #92caff;
+}
+#root .operations-shell .manager-phone {
   display: grid;
   gap: .65rem;
   max-width: 38rem;
   margin: 0 auto;
   padding: .5rem .25rem 1rem;
 }
-html[data-theme='light'] #root .operations-shell .manager-phone {
+html[data-theme='light'] #root .operations-shell :is(.manager-phone, .cos-board-host) {
   --manager-card: #f8fafc;
   --manager-active: #e8eff6;
   --manager-edge: #96a5b5;

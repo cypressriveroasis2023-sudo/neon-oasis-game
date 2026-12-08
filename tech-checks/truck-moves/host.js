@@ -4,6 +4,7 @@
 import {truckClient, myUnits} from './client.js?v=truck-extras-v1';
 import {openTicketfreeReturns} from '../ticketfree-returns/host.js';
 import {deviceDraft, transferJpeg} from '../transfers/client.js';
+import {isPhoneSurface} from '../transfers/model.js';
 import {createDailySignoff, newSignature, signatureJpeg, hasSignatureInk} from '../service-signoff-ui.js';
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -320,13 +321,14 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
         for (const p of m.photos.slice(0, 3)) client.photoUrl(p).then(url => { if (!valid()) return; const img = node('img'); img.alt = first(m.from) + "'s photo"; img.src = url; pics.append(img); }).catch(() => {});
         body.append(node('p', 'Find the unit and look at it before you go on.', 'tm-note'), button('I have it in front of me', () => { t.at = 2; redraw(); }, 'tm-big tm-go'), refuse());
       } else if (t.at === 2) {
+        const oneAtATime = Boolean(initialTask) || isPhoneSurface();
         const question = Math.max(0, Math.min(CHECKS.length - 1, Number(t.question) || 0));
-        step(2, total, initialTask ? unitName(m) : 'Check the unit', () => {
-          if (initialTask && question) t.question = question - 1;
+        step(2, total, oneAtATime ? unitName(m) : 'Check the unit', () => {
+          if (oneAtATime && question) t.question = question - 1;
           else t.at = 1;
           redraw();
         });
-        for (const [key, ask, yes, no] of initialTask ? [CHECKS[question]] : CHECKS) {
+        for (const [key, ask, yes, no] of oneAtATime ? [CHECKS[question]] : CHECKS) {
           const q = node('fieldset', '', 'tm-check'); q.append(node('legend', ask(m)));
           const pick = v => () => { t.checks[key] = v; redraw(); };
           const a = button(yes, pick('pass'), 'tm-big tm-choice' + (t.checks[key] === 'pass' ? ' tm-on' : '')); a.setAttribute('aria-pressed', String(t.checks[key] === 'pass'));
@@ -335,7 +337,7 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
         }
         if (t.checks.number_matches === 'problem') {
           body.append(node('p', "The number doesn't match, so don't take it.", 'tm-card tm-alert'), refuse());
-        } else if (initialTask && question < CHECKS.length - 1) {
+        } else if (oneAtATime && question < CHECKS.length - 1) {
           if (t.checks[CHECKS[question][0]]) body.append(button('Next', () => { t.question = question + 1; redraw(); }, 'tm-big tm-go'));
         } else if (CHECKS.every(([k]) => t.checks[k])) {
           body.append(button('Next', () => { t.at = 3; redraw(); }, 'tm-big tm-go'));

@@ -104,8 +104,12 @@ test('taking a unit: look, three checks, photo, note, sign; then it is on my tru
   await expect(page.getByText('Abel wrote: For the site swap')).toBeVisible();
   await page.getByRole('button', {name: 'I have it in front of me'}).click();
   await expect(page.getByRole('button', {name: 'Next'})).toHaveCount(0);
+  const phone = page.viewportSize().width <= 900;
+  if (phone) await expect(page.getByRole('button', {name: 'No damage'})).toHaveCount(0);
   await page.getByRole('button', {name: 'Yes, it matches'}).click();
+  if (phone) await page.getByRole('button', {name: 'Next'}).click();
   await page.getByRole('button', {name: 'No damage'}).click();
+  if (phone) await page.getByRole('button', {name: 'Next'}).click();
   await page.getByRole('button', {name: 'Something missing'}).click();
   await page.getByRole('button', {name: 'Next'}).click();
   await expect(page.getByText('Show the problem in the photo.')).toBeVisible();

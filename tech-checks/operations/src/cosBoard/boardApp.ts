@@ -10,6 +10,8 @@
  *    still sends nothing. The work log and the board's own tech check form need a place to save and are off.
  */
 import mapData from './boardMap.json';
+import {managerStockPhone} from './managerStockPhone';
+import {MANAGER_PHONE_MEDIA} from '../managerBridge';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
@@ -237,6 +239,19 @@ const VENDOR_CSS = `
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
 const RESPONSIVE_BOARD_CSS = `
+.mg-phone-flow.box{background:var(--manager-card,var(--cos-card));border-color:var(--manager-edge,var(--line));color:var(--manager-title,var(--cos-ink))}
+.mg-phone-flow .mg-phone-list{display:grid;gap:10px}
+.mg-phone-flow :is(h3,.mgfield,p){color:var(--manager-title,var(--cos-ink))}
+.mg-phone-flow :is(.lk,.tin){background:var(--manager-card,var(--s1));border-color:var(--manager-edge,var(--line));color:var(--manager-title,var(--cos-ink))}
+.mg-phone-flow .mg-phone-option small{color:var(--manager-status,var(--cos-mute))}
+.mg-phone-flow :is(button,input,textarea):focus-visible{outline:3px solid var(--manager-focus,var(--cos-lux));outline-offset:2px}
+
+.mg-phone-flow h3{font-size:1.35rem;line-height:1.25;text-transform:none;letter-spacing:normal;margin-bottom:16px}
+.mg-phone-flow .mg-phone-option{display:grid;align-content:center;gap:4px;text-align:left;min-height:62px;width:100%;padding:12px 16px;overflow-wrap:anywhere}
+.mg-phone-flow .mg-phone-option small{font-weight:400}
+.mg-phone-flow .mgfield{display:grid;gap:6px}
+.mg-phone-flow .tin{width:100%;box-sizing:border-box;min-height:48px}
+
 /* One grid gives field, camera, and shop count buttons the same footprint. */
 .cosb:not(.tv) #kpi{
   --count-height:92px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
@@ -315,7 +330,7 @@ const onDoc=(type,fn,opt)=>{ document.addEventListener(type,fn,opt); cleanups.pu
 
 style.textContent += `
 #mgBack {min-height:44px;margin:.4rem 0 .7rem}
-@media(max-width:767px) {
+@media ${MANAGER_PHONE_MEDIA} {
   .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > .top,
   .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > .asof,
   .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > main > .tabs {display:none!important}
@@ -2038,15 +2053,19 @@ function managerDetail(view) {
   return route === 'manager' && Object.hasOwn(phoneManagerSections, section) ? {section, id} : null;
 }
 let detail = managerDetail(hooks.startView);
+const stockPhone = managerStockPhone(MGK, () => { mgDraw('phoneStock'); $('viewManager')?.querySelector('.mg-phone-flow h3')?.focus({preventScroll:true}); },
+  snapshot => { MG.data=snapshot; MG.at=Date.now(); }, value=>simSplit(value));
+const isStockDetail = () => detail && matchMedia(MANAGER_PHONE_MEDIA).matches && ['sim','standard'].includes(detail.section);
 function drawManagerDetail(part, vs) {
   const {section, id} = detail;
   const parent = $('viewManager'), visible = phoneManagerSections[section];
   let back = $('mgBack');
   if (!back) {
-    back = h('button', {id:'mgBack', class:'lk', type:'button', onclick:() => hooks.onTechCheck(true)}, '‹ Tech Check');
+    back = h('button', {id:'mgBack', class:'lk', type:'button', onclick:() => { if (!isStockDetail() || !stockPhone.back()) hooks.onTechCheck(true); }}, '‹ Tech Check');
     parent.prepend(back);
   }
-  back.hidden = false; back.disabled = MG.busy;
+  back.hidden = false; back.disabled = MG.busy || (isStockDetail() && stockPhone.busy());
+  back.textContent = isStockDetail() && stockPhone.hasBack() ? '‹ Back' : '‹ Tech Check';
   for (const panel of parent.children) if (panel !== back) panel.hidden = panel.id !== visible;
   const box = $(visible), d = MG.data;
   if (section === 'cameras') { if (!part || part === 'feed') mgNow(vs); return; }
@@ -2054,6 +2073,10 @@ function drawManagerDetail(part, vs) {
     const failed = MG.state === 'failed';
     box.replaceChildren(h('p', {role:'status'}, failed ? MG.err : 'Reading Tech Check records…'),
       ...(failed ? [h('button', {class:'lk', type:'button', onclick:() => mgLoad(true)}, 'Try again')] : []));
+    return;
+  }
+  if (isStockDetail()) {
+    if (!part || part==='phoneStock') box.replaceChildren(stockPhone.render(section,d));
     return;
   }
   const openDetail = (target, techId) => { detail = {section:target, id:techId}; mgDraw(); $('mgBack')?.focus(); };
@@ -2114,7 +2137,7 @@ function mgLoad(fresh){
 }
 function mgStart(){
   $("tabManager").addEventListener("click",()=>{
-    if (matchMedia("(max-width: 767px)").matches && hooks.onTechCheck) { hooks.onTechCheck(true); return; }
+    if (matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) { hooks.onTechCheck(true); return; }
     detail = null;
     for (const panel of $("viewManager").children) panel.hidden = panel.id === "mgBack";
     setView("manager");
@@ -3009,7 +3032,10 @@ cleanups.push(()=>clearInterval(tick));
 M.data = mapData;
 measureWide(); watchWidth();
 /* Camera Health in the side menu opens this board on its Cameras tab (James, 3 Dec 2026). The page around the board says which. */
-setView(MGK && (hooks.startView==="manager" || detail) ? "manager" : hooks.startView==="cams" ? "cams" : "board");
+if (MGK && hooks.startView==="manager" && matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) {
+  setView("board");
+  queueMicrotask(()=>hooks.onTechCheck(true));
+} else setView(MGK && (hooks.startView==="manager" || detail) ? "manager" : hooks.startView==="cams" ? "cams" : "board");
 tvStart();
 void loadRouters(); void loadSpeakers();
 void loadFix();
@@ -3158,8 +3184,9 @@ function setEdit(state){ S.can = !!(state && state.can===true); S.canWhy = (stat
 function destroy(){ for(const fn of cleanups.splice(0)){ try{ fn(); }catch(_){} } clearTimeout(toastTimer); clearTimeout(announceTimer); clearTimeout(savedTimer); cancelAnimationFrame(M.raf); root.replaceChildren(); }
 /* "leaveCams": the side menu went back to Fleet. Only the Cameras tab gives way; any other tab (Manager, Punch list) stays. */
 const showView = vw => {
+  if (vw==="manager" && MGK && matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) { hooks.onTechCheck(true); return; }
   if (MGK && managerDetail(vw)) {
-    detail = managerDetail(vw);
+    stockPhone.reset(); detail = managerDetail(vw);
     if (!MG.on) mgShow(true);
     setView("manager");
     return;

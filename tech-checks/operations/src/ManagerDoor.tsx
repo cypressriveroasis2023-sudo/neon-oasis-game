@@ -1,6 +1,6 @@
 import {useEffect, useState, useSyncExternalStore, type ReactNode} from 'react';
 import ManagerPhone from './ManagerPhone';
-import {managerHello, managerHost, requestBoardView} from './managerBridge';
+import {MANAGER_PHONE_MEDIA, managerHello, managerHost, requestBoardView} from './managerBridge';
 import {workspaceHash} from './workspaceNavigation';
 
 /**
@@ -24,7 +24,7 @@ export function ManagerViewButton() {
   </button>;
 }
 
-const phoneMedia = '(max-width: 767px)';
+const phoneMedia = MANAGER_PHONE_MEDIA;
 const subscribePhone = (changed: () => void) => {
   const media = window.matchMedia(phoneMedia);
   media.addEventListener('change', changed);

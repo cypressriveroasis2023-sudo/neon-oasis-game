@@ -78,17 +78,23 @@ function perDay(opened, days = 3){
   return counts;
 }
 
-test('the replacement is a NOT APPLIED record, outside the pinned migrations folder', () => {
+test('the manually applied limiter and its unapplied rollback are recorded outside pinned migrations', () => {
   assert.match(sqlPath.pathname, /docs\/db-changes\/20261203_mhelp_auto_reconnect_limits_NOT_APPLIED\.sql$/);
   assert.doesNotMatch(sqlPath.pathname, /supabase\/migrations/);
-  assert.match(sql, /^-- NOT APPLIED\./);
+  const [status, historicalHold] = sql.split('\n', 2);
+  assert.equal(status, `-- STATUS 4 Dec 2026: APPLIED (live since 3 Dec; gate md5 ${replacementGate}). Do not re-run.`);
+  assert.match(historicalHold, /^-- NOT APPLIED\. Do not run this on Operations until the owner says so\.$/);
+  const recordedRelease = doc.split('\n', 1)[0];
+  assert.match(recordedRelease, /limiter replacement below is LIVE/);
+  assert.ok(recordedRelease.includes(replacementGate));
+  assert.match(recordedRelease, /SQL was applied by hand \(no `schema_migrations` row\)/);
   assert.equal(typeof step1, 'string');
   assert.match(sql, /61226382140893c003810df5fd9fe30b/);
   assert.match(sql, new RegExp(replacementGate));
   assert.match(sql, new RegExp(liveResult));
   assert.match(sql, /refusing to apply/);
   assert.match(sql, /refused_too_often/);
-  assert.match(rollback, /NOT APPLIED/);
+  assert.match(rollback, /^-- NOT APPLIED\. Do not run this until the owner says so\./);
   assert.match(rollback, /create or replace function public\.cos_mhelp_auto_reconnect_gate/);
   assert.doesNotMatch(rollback, /create function public\.cos_mhelp_auto_reconnect_gate/);
   assert.match(rollback, new RegExp(replacementGate));

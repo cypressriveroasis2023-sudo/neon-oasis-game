@@ -8,6 +8,8 @@
  * answers, and then there is simply no manager view.
  */
 
+export const MANAGER_PHONE_MEDIA = '(max-width: 767px), (max-width: 950px) and (max-height: 540px) and (pointer: coarse)';
+
 export type ManagerHeld = 'assigned' | 'used' | 'missing';
 export type ManagerUnit = {type: string; tag: string; status: ManagerHeld; ticket: string};
 export type ManagerSim = {slot: number; number: string; status: ManagerHeld; ticket: string};

@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {mountTransfers,SERVICE} from './helpers/transfer-fixture.mjs';
+import {mountTransfers,SERVICE,OTHER} from './helpers/transfer-fixture.mjs';
 // The guided trail: a big tile -> one step per screen -> signed, against the real handoff rules.
 const photo={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64')};
 let f;test.afterEach(async()=>{await f?.close();f=null;});
@@ -75,6 +75,20 @@ test('IT: truck stock skips SIM and restarting a selected unit preserves the oth
  expect(saved.units).toEqual(['ranger:002']);expect(saved.keys).toEqual(['ranger:002']);expect(saved.bytes[0]).toBeGreaterThan(0);
  expect((await f.db.query('select count(*)::int n from app_private.techcheck_transfers')).rows[0].n).toBe(0);
 
+});
+
+test('Service can find a newly assigned handoff from an empty receipt screen', async ({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ f=await mountTransfers(page,{role:'service',seedHandoff:true,serviceActor:OTHER});
+ await expect(page.getByRole('heading',{name:'Equipment received from IT',exact:true})).toBeVisible();
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('techcheck:start-job',{detail:{kind:'receipt'}})));
+ await expect(page.getByRole('heading',{name:'Nothing from IT is waiting for you'})).toBeVisible();
+ // Make the fixture's signed checkout available to the technician after the empty read.
+ await f.db.query('update app_private.techcheck_transfers set service_actor=$1 where id=$2',[SERVICE,f.handoff.transfer_id]);
+ await page.getByRole('button',{name:'Check for new handoffs',exact:true}).click();
+ await expect(page.locator('.tc-guide-name')).toHaveText('Did you receive this unit as listed?');
+ await expect(page.locator('.tc-expected').first()).toContainText('Sniper 001');
+ expect((await f.db.query('select state from app_private.techcheck_transfers where id=$1',[f.handoff.transfer_id])).rows[0].state).toBe('awaiting_service');
 });
 
 test('Service: Sign for a unit IT gave me, step by step; an install then leads straight to the Watchful setup check',async({page})=>{

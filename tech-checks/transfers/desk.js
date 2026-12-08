@@ -572,6 +572,26 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    const waiting=data.transfers.filter(canRecordReceipt);
    if(waiting.length===1)return void start('receipt',waiting[0],{guided:true});
    reset();heading(waiting.length?'Which one are you signing for?':'Nothing from IT is waiting for you',waiting.length?'Pick the equipment IT handed you.':'When IT hands you equipment, it shows here.');
+   if(!waiting.length && phone.matches){
+    const refresh=button('Check for new handoffs',async()=>{
+     refresh.disabled=true;
+     refresh.textContent='Checking for handoffs…';
+     try {
+      const result=await client.read();
+      if(!current() || !refresh.getClientRects().length)return;
+      if(result.role!==role)throw new Error('Your account changed. Reopen Tech Check.');
+      data=result;
+      announce();
+      runJob({kind:'receipt'});
+     } catch(error) {
+      if(current() && refresh.getClientRects().length)message('Could not check for new handoffs. '+error.message,true);
+     } finally {
+      refresh.disabled=false;
+      refresh.textContent='Check for new handoffs';
+     }
+    });
+    root.append(refresh);
+   }
    root.append(button('Back',()=>home(),true));
    for(const t of waiting)root.append(button(t.it_name+' → you · '+t.manifest.map(i=>i.family+' '+i.unit_tag).join(', ')+' · '+transferPurposeLabel(t.purpose),()=>start('receipt',t,{guided:true})));
    root.scrollIntoView({block:'start'});
