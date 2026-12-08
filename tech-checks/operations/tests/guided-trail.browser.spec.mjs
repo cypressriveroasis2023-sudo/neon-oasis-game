@@ -58,10 +58,21 @@ test('IT: truck stock skips SIM and restarting a selected unit preserves the oth
  await page.getByRole('button',{name:'Include a SIM (optional)'}).click();await expect(page.locator('[data-transfer-field="simText"]:visible')).toHaveCount(1);await next(page).click();
  await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('Spare fuse | 1');
  await expect(page.getByRole('button',{name:'Show everything on one page'})).toHaveCount(0);
- await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('button',{name:'Start over',exact:true}).click();
- await page.getByRole('button',{name:'Sniper 001',exact:true}).click();await page.getByRole('button',{name:'Yes, start over'}).click();
+ await next(page).click();
+ const checks=await page.locator('fieldset[data-gf="u0"] [data-check]').count();
+ for(let i=0;i<checks;i++){await page.locator('[data-check]:visible input').check();await next(page).click();}
+ await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img').first()).toBeVisible();await next(page).click();
+ await expect(page.locator('.tc-phone-context')).toHaveText('Sniper 001');
+ await page.getByRole('button',{name:'Start over',exact:true}).click();await expect(page.getByRole('heading',{name:'Start over on Sniper 001?'})).toBeVisible();
+ await page.getByRole('button',{name:'Yes, start over'}).click();await expect(page.locator('.tc-phone-context')).toHaveText('Selected: Ranger 002');
+ await page.getByRole('button',{name:'Save and exit',exact:true}).click();await page.reload();await startHere(page);await page.getByRole('button',{name:/Check out a unit/}).click();
  await expect(page.locator('.tc-phone-context')).toHaveText('Selected: Ranger 002');
  await next(page).click();await next(page).click();await expect(page.locator('[data-transfer-field="partsText"]:visible')).toHaveValue('Spare fuse | 1');
+ const saved=await page.evaluate(async()=>{
+  const {deviceDraft}=await import('/tech-checks/transfers/client.js'),d=await deviceDraft(fixture.actor+':checkout:new');
+  return {keys:d.photos.map(p=>p.equipment_key),bytes:d.photos.map(p=>p.blob.size),units:d.items.map(i=>i.equipment_key)};
+ });
+ expect(saved.units).toEqual(['ranger:002']);expect(saved.keys).toEqual(['ranger:002']);expect(saved.bytes[0]).toBeGreaterThan(0);
  expect((await f.db.query('select count(*)::int n from app_private.techcheck_transfers')).rows[0].n).toBe(0);
 
 });

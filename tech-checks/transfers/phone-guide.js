@@ -92,7 +92,7 @@ export function markPhoneSteps(form, draft) {
 }
 
 export function createPhoneGuide({form,draft,transfer,needsPhoto,actorName,simRule,parts,installationBatteryPlan,
-  hasSignatureInk,technicianName,purposeLabel,locked,persist,showError,restart}) {
+  hasSignatureInk,technicianName,purposeLabel,locked,persist,showError,restart,removeUnit}) {
   const make = (type, text, className) => {
     const el = document.createElement(type); el.textContent = text;
     if (className) el.className = className;
@@ -110,6 +110,12 @@ export function createPhoneGuide({form,draft,transfer,needsPhoto,actorName,simRu
   heading.tabIndex = -1;
   const context = make('p','','tc-phone-context');
   header.append(count,context,heading); form.prepend(header);
+  if(draft.kind==='checkout' && draft.items.length){
+    const edit=make('details','');
+    edit.dataset.g='units';edit.append(make('summary','Edit selected units ('+draft.items.length+')'));
+    for(const item of draft.items)edit.append(action('Remove '+labelFor(item),()=>{if(!locked())removeUnit(item);},true));
+    header.after(edit);
+  }
   const moves = make('div','','tc-guide-moves');
   const previous = action('Back',() => move(-1),true);
   const forward = action('Next',() => move(1));

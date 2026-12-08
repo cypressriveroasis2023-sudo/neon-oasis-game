@@ -446,7 +446,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     technicianName:data.technicians?.find(t=>t.id===draft.serviceActor)?.name||transfer?.service_name,
     purposeLabel:CHECKOUT_INTENT[checkoutIntent()]||transferPurposeLabel(draft.purpose),
     locked:()=>busy||pending>0||Boolean(draft.request),persist:()=>persist().catch(e=>message(e.message,true)),
-    showError:showSubmitError, restart:index=>restartPhoneDraft(index,transfer)});
+    showError:showSubmitError, restart:index=>restartPhoneDraft(index,transfer),removeUnit:item=>removeCheckoutUnit(item,transfer)});
   }else if(draft.guided)guide(form,transfer);
  }
  async function complete(transfer){

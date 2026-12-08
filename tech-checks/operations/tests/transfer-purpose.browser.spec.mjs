@@ -135,7 +135,7 @@ test('Service cannot classify an unlabelled legacy handoff',async({page})=>{
 });
 
 test('audited legacy purpose update preserves four receipts and asks Service for exactly one new confirmation',async({page})=>{
- await page.setViewportSize({width:390,height:844});const legacySolar={...solar,battery_count:1};delete legacySolar.battery_configuration;
+ const legacySolar={...solar,battery_count:1};delete legacySolar.battery_configuration;
  f=await mountDesktopTransferForm(page,{role:'it',seedHandoff:true,legacyHandoff:true,seedItems:[legacySolar],legacyReceiptCounts:[0,0,0,4]});
  const before=(await f.db.query('select id,request,snapshot,photos from app_private.techcheck_transfer_events order by id')).rows;
  expect(before).toHaveLength(5);
