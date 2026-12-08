@@ -1,6 +1,6 @@
 import {ticketfreeClient} from './client.js?v=simple-20261020';
 import {batchDraft,prepareBatch,reasonLabel,savedReturnReason} from './batch-model.js?v=simple-20261020';
-import {servicePicker} from './service-picker.js?v=simple-20261020';
+import {servicePicker} from './service-picker.js?v=start-over-20261208';
 import {INTAKE_CHECKS,stateLabel,freshDraft,assertIntake} from './model.js?v=multi-20261020';
 import {deviceDraft,transferJpeg} from '../transfers/client.js';
 const node=(tag,text='',cls='')=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -17,6 +17,45 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
  const valid=()=>alive&&client.current()&&dialog.isConnected;
  const tell=(text,error=false)=>{if(!valid())return;status.textContent=text;status.setAttribute('role',error?'alert':'status');if(error)dialog.scrollTop=0;};
  const keep=()=>{const snapshot=structuredClone(draft),key=draftKey;saveChain=saveChain.catch(()=>{}).then(()=>deviceDraft(key,snapshot));return saveChain;};
+ function resetButton(item=null,name='') {
+  const control=button('Start over',()=>void startOver(item,name),'cos-ticketfree-start-over');
+  if(item)control.setAttribute('aria-label','Start over for '+name);
+  return control;
+ }
+ async function startOver(item=null,name='') {
+  if(busy||refresh.disabled||!draft||draft.request||!valid())return;
+  const previous=draft,key=draftKey;
+  const receiving=previous.kind==='receive';
+  const individual=!receiving&&previous.items.length>1;
+  if(individual&&(!item||!previous.items.some(entry=>entry.id===item.id)))return;
+  const label=receiving?'this IT check-in':'this Service form';
+  const message=individual
+   ? 'Start over for '+name+'? This removes its equipment selections. Other units and shared notes and photos will stay.'
+   : 'Start over? This clears the unfinished selections, answers, notes, and photos in '+label+'. Submitted work will not change.';
+  if(!window.confirm(message))return;
+  busy=true;
+  const controls=[...dialog.querySelectorAll('button,input,select,textarea')].map(n=>[n,n.disabled]);
+  for(const [n] of controls)n.disabled=true;
+  try {
+   await saveChain.catch(()=>{});
+   if(!valid()||draft!==previous||draftKey!==key)return;
+   const next=individual
+    ? {...previous,items:previous.items.filter(entry=>entry.id!==item.id),simpleStep:'form',choiceTarget:null,choiceId:null,pendingUsedKey:'',query:'',page:0}
+    : receiving?freshDraft('receive',previous.returnId):batchDraft(freshDraft('submit'),data.equipment);
+   if(receiving){
+    next.returnRevision=previous.returnRevision;
+    next.needsReview=previous.needsReview;
+    if(next.needsReview)next.disposition='review';
+   }
+   if(individual)await deviceDraft(key,next);
+   else await deviceDraft(key,null,true);
+   if(!valid()||draft!==previous||draftKey!==key)return;
+   draft=next;render();dialog.scrollTop=0;tell(individual?'Cleared '+name+'. Other units and shared notes and photos were kept.':'Started over. Submitted work was not changed.');
+   body.querySelector('h2,h3')?.setAttribute('tabindex','-1');
+   body.querySelector('h2,h3')?.focus({preventScroll:true});
+  }catch(e){tell('Could not clear the draft. Your work was kept. Try again.',true);}
+  finally{busy=false;for(const [n,wasDisabled] of controls)if(n.isConnected)n.disabled=wasDisabled;}
+ }
  const close=()=>{if(busy)return;if(draft)void keep().catch(()=>{});alive=false;generation++;dialog.close();dialog.remove();};
  const refresh=button('Refresh',()=>void load());
  refresh.textContent='↻';refresh.setAttribute('aria-label','Refresh');const closeButton=button('✕',close);closeButton.setAttribute('aria-label','Close');toolbar.append(title,refresh,closeButton);dialog.append(toolbar,status,body);document.body.append(dialog);
@@ -37,7 +76,9 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
  }
  function renderService() {
   const root=section('');
-  servicePicker(root,{data,draft,save:keep,redraw:render,appendEvidence:appendNotes,appendPhotos,submit:()=>void submit(),tell});
+  servicePicker(root,{data,draft,save:keep,redraw:render,appendEvidence:appendNotes,appendPhotos,submit:()=>void submit(),tell,resetUnit:resetButton});
+   const hasProgress=(draft.simpleStep&&draft.simpleStep!=='home')||draft.items.length||draft.notes||draft.photos.length;
+   if(!draft.request&&draft.items.length<=1&&hasProgress)root.append(resetButton());
  }
  function appendNotesPhotos(fields) {appendNotes(fields);appendPhotos(fields);}
  function appendNotes(fields) {
@@ -88,7 +129,8 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
    select.onchange=()=>{if(select.value==='')delete draft.checks[key];else draft.checks[key]=select.value==='true';void keep();};fields.append(labeled(label,select));}
   const received=node('input');received.type='checkbox';received.checked=draft.received;received.onchange=()=>{draft.received=received.checked;void keep();};fields.append(labeled('I have physically received and verified this unit.',received));
   const disposition=choose(draft.needsReview?[['review','Received — Unit ID review required']]:[['','Choose inventory destination'],['ready','Ready Shop inventory'],['repair','Needs repair — not available stock']],draft.disposition,'Inventory destination');disposition.onchange=()=>{draft.disposition=disposition.value;void keep();};fields.append(labeled('Inventory destination',disposition));appendNotesPhotos(fields);
-  form.append(fields,button(draft.request?'Retry and verify check-in':'Complete IT check-in',()=>void submit(),'cos-ticketfree-primary'));
+  if(!draft.request)form.append(resetButton());
+   form.append(fields,button(draft.request?'Retry and verify check-in':'Complete IT check-in',()=>void submit(),'cos-ticketfree-primary'));
   form.onsubmit=e=>{e.preventDefault();void submit();};s.append(form,button('Back to return queue',()=>{void keep();draft=null;draftKey='';render();}));
  }
  async function submit() {
@@ -147,7 +189,7 @@ async function updateCount() {
 }
 function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;sync();});}
 if(typeof document!=='undefined'){
- const css=node('link');css.rel='stylesheet';css.href=new URL('./style.css?v=simple-20261020',import.meta.url).href;document.head.append(css);
+ const css=node('link');css.rel='stylesheet';css.href=new URL('./style.css?v=start-over-20261208',import.meta.url).href;document.head.append(css);
  new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});
  for(const event of ['techcheck:view-changed','techcheck:data-refreshed','pageshow','online'])window.addEventListener(event,schedule);
  document.addEventListener('visibilitychange',()=>{lastCountAt=0;schedule();});

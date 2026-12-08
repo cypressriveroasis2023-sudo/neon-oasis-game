@@ -1,7 +1,7 @@
 import {selectionKey,itemName,itemReason,reasonLabel,selectItem,cataloguePage} from './batch-model.js?v=simple-20261020';
 const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
 const button=(text,fn,cls='')=>{const b=node('button',text,cls);b.type='button';b.onclick=fn;return b;};
-export function servicePicker(root,{data,draft,save,redraw,appendEvidence,appendPhotos,submit,tell}) {
+export function servicePicker(root,{data,draft,save,redraw,appendEvidence,appendPhotos,submit,tell,resetUnit}) {
  const dialog=root.closest('dialog'),locked=Boolean(draft.request),fields=node('fieldset');fields.disabled=locked;root.append(fields);
  const change=()=>{save().catch(e=>tell(e.message,true));};
  const render=()=>{change();redraw();if(dialog)dialog.scrollTop=0;};
@@ -77,7 +77,15 @@ export function servicePicker(root,{data,draft,save,redraw,appendEvidence,append
   for(const e of available){
    const label=node('label','','cos-return-pick'),input=node('input'),copy=node('span');input.type='checkbox';input.checked=selected(e);input.setAttribute('aria-label','Return '+itemName(e));input.onchange=()=>{selectItem(draft,e,'truck');render();};copy.append(node('strong',itemName(e)));if(!e.equipment_key)copy.append(node('small','IT will verify the unit ID.'));label.append(input,copy);grid.append(label);
   }
-  fields.append(grid);if(!available.length)fields.append(node('p','No unused equipment is assigned to your truck.'));
+  fields.append(grid);
+  if(draft.items.length>1&&resetUnit){
+   const resets=node('div','','cos-simple-pair');resets.append(node('p','Clear one selected unit:'));
+   for(const item of draft.items){
+    const control=resetUnit(item,itemName(item));control.textContent='Start over for '+itemName(item);resets.append(control);
+   }
+   fields.append(resets);
+  }
+  if(!available.length)fields.append(node('p','No unused equipment is assigned to your truck.'));
  }else{
   const entries=draft.items.length?draft.items:[null];
   for(const item of entries){
@@ -92,6 +100,7 @@ export function servicePicker(root,{data,draft,save,redraw,appendEvidence,append
     if(used)pair.append(node('p',itemName(used)+' leaves truck stock','cos-return-used'));
    }
    if(item)extraActions.push(button('Remove '+itemName(item),()=>{draft.items=draft.items.filter(i=>i.id!==item.id);render();},'cos-simple-remove'));
+   if(item&&draft.items.length>1&&resetUnit)pair.append(resetUnit(item,itemName(item)));
    fields.append(pair);
   }
   if(draft.items.length&&mode!=='batch')extraActions.push(button(mode==='swap'?'Add another swap':'Add another unit',()=>{draft.pendingUsedKey='';choose('returned');},'cos-simple-unused'));

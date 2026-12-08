@@ -132,7 +132,7 @@ test('failed inspection remains repair-held and requires an explanation',async({
 
 test('lost save response retains original IDs and retries from the simple screen once',async({page})=>{
  await setup(page);await swap(page);await page.evaluate(()=>returnFixture.loseOnce=true);await addPhoto(page);await page.getByRole('button',{name:'Save swap',exact:true}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('same request is retained');await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
- await page.getByRole('button',{name:'Equipment swaps & returns',exact:true}).click();await expect(page.getByRole('heading',{name:'Verify saved return'})).toBeVisible();await page.getByRole('button',{name:'Retry saved returns',exact:true}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
+ await page.getByRole('button',{name:'Equipment swaps & returns',exact:true}).click();await expect(page.getByRole('heading',{name:'Verify saved return'})).toBeVisible();await expect(page.getByRole('button',{name:/^Start over/})).toHaveCount(0);await page.getByRole('button',{name:'Retry saved returns',exact:true}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
  const calls=await page.evaluate(writes);expect(calls).toHaveLength(2);expect(calls[0].args).toEqual(calls[1].args);expect(await page.evaluate(()=>returnFixture.returns.length)).toBe(1);
 });
 
@@ -192,4 +192,42 @@ test('IT check-in card names a unit the way the picker did, and falls back to fa
  await expect(page.getByRole('heading',{name:'Sniper 001',exact:true})).toBeVisible();
  await page.locator('[data-return-id="11111111-1111-4111-8111-111111111111"]').getByRole('button',{name:'Receive & inspect',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Check in Thermal Sniper 176',exact:true})).toBeVisible();
+});
+
+test('Service can discard a single unfinished swap, but cancel leaves it intact',async({page})=>{
+ await setup(page);await swap(page);await addPhoto(page);
+ await page.getByText('Notes & more',{exact:true}).click();await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Wrong unit draft');
+ const startOver=page.getByRole('button',{name:'Start over',exact:true});
+ page.once('dialog',d=>d.dismiss());await startOver.click();
+ await expect(page.getByRole('textbox',{name:'Notes',exact:true})).toHaveValue('Wrong unit draft');
+ page.once('dialog',d=>d.accept());await startOver.click();
+ await expect(page.getByRole('heading',{name:'What are you doing?'})).toBeVisible();
+ await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();await open(page);
+ await page.getByRole('button',{name:'Swap equipment',exact:true}).click();
+ await expect(page.getByRole('button',{name:'I am bringing back: Choose equipment',exact:true})).toBeVisible();
+ expect(await page.evaluate(writes)).toHaveLength(0);
+});
+
+test('IT Start over clears intake answers and evidence without altering the queued return',async({page})=>{
+ await setup(page);await pickup(page);await addPhoto(page);
+ await page.getByRole('button',{name:'Save pickup',exact:true}).click();await expect(page.getByText(/1 unit\(s\) sent to IT/)).toBeVisible();
+ await asIT(page);await page.getByRole('button',{name:'Receive & inspect',exact:true}).click();
+ await intake(page);await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Draft only');await addPhoto(page);
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Start over',exact:true}).click();
+ await expect(page.getByRole('combobox',{name:'Physical condition'})).toHaveValue('');
+ await expect(page.getByRole('combobox',{name:'Inventory destination'})).toHaveValue('');
+ await expect(page.getByRole('textbox',{name:'Notes',exact:true})).toHaveValue('');
+ await expect(page.getByText('0 photo(s) in this draft',{exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>returnFixture.returns.map(r=>r.state))).toEqual(['waiting_it']);
+});
+
+test('Service can restart one unit in a batch without clearing the other unit or shared evidence',async({page})=>{
+ await setup(page);await pickup(page);await page.getByText('Notes & more',{exact:true}).click();
+ await page.getByRole('button',{name:'Add another unit',exact:true}).click();await page.getByRole('searchbox').fill('Sniper 176');await page.getByRole('button',{name:'Select Sniper 176',exact:true}).click();
+ await addPhoto(page);
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Start over for Spotter 257HDC2',exact:true}).click();
+ await expect(page.getByRole('button',{name:'I am bringing back: Sniper 176',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'I am bringing back: Spotter 257HDC2',exact:true})).toHaveCount(0);
+ await expect(page.getByText('1 photo(s) in this draft',{exact:true})).toBeVisible();
+ expect(await page.evaluate(writes)).toHaveLength(0);
 });
