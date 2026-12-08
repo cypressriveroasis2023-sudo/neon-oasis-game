@@ -1,7 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {openWorkspace} from './navigation-helper.mjs';
 import {now} from './fleet-dashboard-fixtures.mjs';
-import {AVERY, RILEY, manager, mount, inBoard, seen, textOf, press, fill, rpcCalls, openManager} from './manager-view-fixtures.mjs';
+import {AVERY, RILEY, manager, mount, inBoard, seen, textOf, press, fill, rpcCalls, openManager, phoneManager} from './manager-view-fixtures.mjs';
 
 test('the owner gets a Manager tab instead of a tech check, and Tech Check opens it', async ({page}) => {
   const {frame, host, errors} = await mount(page);
@@ -12,6 +12,20 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
 
   // 3 Dec 2026: Tech Check stays on its page (it used to jump on to the board and land on Fleet). The manager view is a button there.
   await openWorkspace(frame, 'Tech Check');
+  if (await phoneManager(frame)) {
+    const phone = frame.getByRole('region', {name:'Manager Tech Check'});
+    await expect(phone.locator('.manager-phone-tile b')).toHaveText(['Needs attention','Trucks & stock','Assign a check','Completed']);
+    await expect(phone).toContainText('1 of 2 ready');
+    await phone.getByRole('button', {name:/Trucks & stock/}).click();
+    await phone.getByRole('button', {name:/Avery Fixture/}).click();
+    await expect.poll(() => textOf(host, 'mgTrucks')).toContain('Spotter 002 is on this truck, but the board has it in the field');
+    expect(await textOf(host, 'mgTrucks')).not.toContain('Riley Fixture');
+    expect(await seen(host, 'mgSim')).toBe(false);
+    await inBoard(host, root => root.getElementById('mgBack').click());
+    await expect(phone.locator('.manager-phone-tile b')).toHaveCount(4);
+    expect(await rpcCalls(page, 'owner_save_service_truck_inventory_batch_v1')).toEqual([]);
+    return;
+  }
   await expect(frame.getByRole('button', {name: /^IT check in \/ out/})).toBeVisible();
   await page.waitForTimeout(1500);
   expect(await frame.locator('body').evaluate(() => location.hash)).toBe('#tech-check');
@@ -64,6 +78,33 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
 
 test('a truck is changed from the manager view, saved in the same shape as the truck editor, and the tech is sent to check it again', async ({page}) => {
   const {frame, host} = await mount(page);
+  if (await phoneManager(frame)) {
+    await expect.poll(() => seen(host, 'tabManager')).toBe(true);
+    await inBoard(host, root => root.getElementById('tabManager').click());
+    await frame.getByRole('button', {name:/Trucks & stock/}).click();
+    await frame.getByRole('button', {name:/Riley Fixture/}).click();
+    await expect.poll(() => textOf(host, 'mgTrucks')).toContain('Riley Fixture');
+    await press(host, '#mgTrucks', 'Add or remove');
+    await press(host, '#mgEdit', 'Unit on this truck');
+    await press(host, '#mgEdit', 'Sniper · 102');
+    await press(host, '#mgEdit', 'Remove from this truck');
+    await press(host, '#mgEdit', 'Change another item');
+    await press(host, '#mgEdit', 'Unit on this truck');
+    await press(host, '#mgEdit', 'Ranger · Empty');
+    await fill(host, 'Ranger', '031');
+    await press(host, '#mgEdit', 'Review change');
+    expect(await textOf(host, 'mgDiff')).toContain('Sniper 102 comes off the truck');
+    expect(await textOf(host, 'mgDiff')).toContain('Ranger 031 goes on the truck');
+    await page.evaluate(() => { window.fixture.saveError = 'Already on another truck'; });
+    await press(host, '#mgEdit', 'Save truck');
+    await expect.poll(() => textOf(host, 'mgDiff')).toContain('Already on another truck');
+    await page.evaluate(() => { window.fixture.saveError = null; });
+    await press(host, '#mgEdit', 'Save truck');
+    await expect.poll(() => seen(host, 'mgEdit')).toBe(false);
+    expect(await textOf(host, 'mgTrucks')).toContain('Ranger 031');
+    expect((await rpcCalls(page, 'owner_save_service_truck_inventory_batch_v1')).map(call => call.args.p_service_tech_id)).toEqual([RILEY,RILEY]);
+    return;
+  }
   await openManager(frame, host);
   await press(host, '#mgTrucks .mgtruck:nth-child(2)', 'Add or remove');
   await expect.poll(() => seen(host, 'mgEdit')).toBe(true);
@@ -119,7 +160,7 @@ test('a truck is changed from the manager view, saved in the same shape as the t
 
 test('every handoff between IT and Service is listed with who signed, and its photos and signatures open in place', async ({page}) => {
   const {frame, host} = await mount(page);
-  await openManager(frame, host);
+  await openManager(frame, host, 'Handoff history');
   await expect.poll(() => textOf(host, 'mgX')).toContain('2 handoffs on record, 1 still open.');
   const rows = () => inBoard(host, root => [...root.querySelectorAll('#mgX .mgx')].map(row => ({
     name: row.querySelector('.name').textContent, sub: [...row.querySelectorAll('.sub')].map(sub => sub.textContent), state: row.querySelector('.pill').textContent,
@@ -156,21 +197,25 @@ test('every handoff between IT and Service is listed with who signed, and its ph
 
   // The older screens stay one tap away, off the page until asked for.
   expect(await inBoard(host, root => [...root.querySelectorAll('#mgTools .mgmore button')].length)).toBe(0);
-  await press(host, '#mgTools', 'Other Tech Check screens');
-  await press(host, '#mgTools', 'Handoffs desk');
+  if (await phoneManager(frame)) await press(host, '#mgX', 'Open the handoffs desk');
+  else {
+    await press(host, '#mgTools', 'Other Tech Check screens');
+    await press(host, '#mgTools', 'Handoffs desk');
+  }
   await expect.poll(() => page.evaluate(() => window.fixture.routes)).toEqual(['handoffs']);
   await expect(page.getByRole('heading', {name: 'handoffs check tool'})).toBeVisible();
   // Coming back from one of those screens lands on the Tech Check page, with the manager view one tap away.
   await page.locator('#cosOperationsReturn').click();
-  await expect(frame.getByRole('button', {name: /^Open the manager view/})).toBeVisible();
+  await expect(frame.getByRole('button', {name: await phoneManager(frame) ? /^Needs attention/ : /^Open the manager view/})).toBeVisible();
 });
 
 test('when the handoff log cannot be read the trucks and inspections still show', async ({page}) => {
   const fixture = {manager: manager()}; fixture.manager.context = null;
   const {frame, host} = await mount(page, fixture);
-  await openManager(frame, host);
+  await openManager(frame, host, 'Handoff history');
   await expect.poll(() => textOf(host, 'mgX')).toContain('The handoff log could not be read just now.');
-  expect(await textOf(host, 'mgChecks')).toContain('1 of 2 trucks ready.');
+  if (await phoneManager(frame)) expect(await seen(host, 'mgChecks')).toBe(false);
+  else expect(await textOf(host, 'mgChecks')).toContain('1 of 2 trucks ready.');
 });
 
 test('where the manager records cannot be read, Tech Check is the page it was and there is no Manager tab', async ({page}) => {
@@ -190,6 +235,16 @@ test('where the manager records cannot be read, Tech Check is the page it was an
 test('an owner the database turns away is told so on the Manager tab and offered the older screen', async ({page}) => {
   const {frame, host} = await mount(page, {manager: null});
   await openWorkspace(frame, 'Tech Check');
+  if (await phoneManager(frame)) {
+    await frame.getByRole('button', {name:/Trucks & stock/}).click();
+    await expect(frame.getByRole('alert')).toContainText('Trucks and inspections could not be read');
+    await expect(frame.getByRole('button', {name:'Try again'})).toBeVisible();
+    await frame.getByRole('button', {name:'‹ Back'}).click();
+    await frame.getByRole('button', {name:'More manager tools'}).click();
+    await frame.getByRole('button', {name:/Truck & team readiness/}).click();
+    await expect.poll(() => page.evaluate(() => window.fixture.routes)).toEqual(['team']);
+    return;
+  }
   await frame.getByRole('button', {name: /^Open the manager view/}).click();
   await expect.poll(() => seen(host, 'viewManager')).toBe(true);
   await expect.poll(() => textOf(host, 'mgChecks')).toContain('Trucks and inspections could not be read just now.');
@@ -224,7 +279,8 @@ test('the handoff check says all clear when nothing is missing, and says so when
   ({frame, host} = await mount(page, {manager: manager()}));
   await openManager(frame, host);
   await expect.poll(() => textOf(host, 'mgGap')).toContain('The handoff check could not be read just now.');
-  expect(await textOf(host, 'mgChecks')).toContain('1 of 2 trucks ready.');
+  if (await phoneManager(frame)) expect(await seen(host, 'mgChecks')).toBe(false);
+  else expect(await textOf(host, 'mgChecks')).toContain('1 of 2 trucks ready.');
 });
 
 // Small helpers for the SIM drawer box, which lives outside the truck editor.
@@ -248,7 +304,7 @@ test('the SIM drawer shows what is in the drawer and what is out, and the owner 
       {sim: '89012600000000000002', carrier: 'Vendera', status: 'in_unit', location: 'Sniper 332 → Riley Fixture', note: null, updated_by: 'Jordan Fixture', updated_at: '2026-11-25T16:00:00Z'}],
     not_in_drawer: [{sim: '89012600000000000077', detail: 'Handed over in Sniper 332 to Riley Fixture', by: 'Jordan Fixture', at: '2026-11-25T16:00:00Z'}]};
   const {frame, host} = await mount(page, fixture);
-  await openManager(frame, host);
+  await openManager(frame, host, 'SIM drawer');
   await expect.poll(() => textOf(host, 'mgSim')).toContain('1 SIM in the drawer.');
   let text = await textOf(host, 'mgSim');
   for (const part of ['1 out in units or on trucks · 0 bad or deactivated.', '1 SIM handed out that were not on the drawer list', '89012600000000000077', '89012600000000000001 · Simetry']) expect(text).toContain(part);
@@ -291,7 +347,7 @@ test('the Manager tab shows every truck against the standard; the owner changes 
         waiting: [{type: 'Sniper', tag: '102', from: 'Riley Fixture', to: 'Avery Fixture', state: 'waiting'}]}],
     moves: [{type: 'Ranger', tag: '011', from: 'Riley Fixture', to: 'Avery Fixture', state: 'accepted', decided_at: '2026-10-06T15:00:00Z'}]};
   const {frame, host} = await mount(page, fixture);
-  await openManager(frame, host);
+  await openManager(frame, host, 'Truck standards');
   await expect.poll(() => textOf(host, 'mgStd')).toContain('1 type short on a truck.');
   let text = await textOf(host, 'mgStd');
   for (const part of ['Riley Fixture: Ranger 0 of 1', 'Ranger: has 2 of 1', '007 · 011 (extra)', 'On its way: Sniper 102 from Riley Fixture to Avery Fixture',
@@ -315,7 +371,7 @@ test('the owner turns "SIMs must come from the drawer" on after a warning, and o
     cards: [{sim: '89012600000000000001', carrier: 'Simetry', status: 'in_drawer', location: null, note: null, updated_by: 'Owner Fixture', updated_at: '2026-11-25T15:00:00Z'}],
     not_in_drawer: [{sim: '89012600000000000077', detail: 'Handed over in Sniper 332 to Riley Fixture', by: 'Jordan Fixture', at: '2026-11-25T16:00:00Z'}]};
   const {frame, host} = await mount(page, fixture);
-  await openManager(frame, host);
+  await openManager(frame, host, 'SIM drawer');
   await expect.poll(() => textOf(host, 'mgSim')).toContain('SIMs must come from the drawer: Off');
   expect(await textOf(host, 'mgSim')).toContain('Any SIM can be handed over.');
   await press(host, '#mgSim', 'Turn on');
@@ -350,7 +406,7 @@ test('Waiting on vendor lists every open email, flags old and failed ones, and a
     if (req.action === 'open' || req.action === 'close') return route.fulfill({headers, json: {ok: true, open, done}});
     return route.fulfill({status: 403, headers, json: {error: 'no'}});
   });
-  await openManager(frame, host);
+  await openManager(frame, host, 'Vendor follow-up');
   await expect.poll(() => textOf(host, 'mgVen')).toContain('2 emails waiting on a vendor.');
   let text = await textOf(host, 'mgVen');
   for (const part of ['1 email sent 3 or more days ago with no answer marked. Follow up with the vendor.', '1 email did not go out cleanly.', 'Add account · Helios 002', 'Sent to techops@eyeforce.com by Teddy Hopper',
@@ -381,9 +437,10 @@ test('Waiting on vendor lists every open email, flags old and failed ones, and a
 test('when the vendor list cannot be read the rest of the Manager tab still shows', async ({page}) => {
   const {frame, host} = await mount(page, {manager: manager()});
   await page.route('**/functions/v1/cos-vendor-request', route => route.fulfill({status: 500, headers: {'access-control-allow-origin': '*'}, json: {}}));
-  await openManager(frame, host);
+  await openManager(frame, host, 'Vendor follow-up');
   await expect.poll(() => textOf(host, 'mgVen')).toContain('The vendor list could not be read just now.');
-  expect(await textOf(host, 'mgChecks')).not.toBe('');
+  if (await phoneManager(frame)) expect(await seen(host, 'mgChecks')).toBe(false);
+  else expect(await textOf(host, 'mgChecks')).not.toBe('');
 });
 
 test('the Handoff check shows last night\'s handoff self-test, red with the failed step', async ({page}) => {

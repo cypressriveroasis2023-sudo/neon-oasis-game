@@ -1,5 +1,6 @@
 import {CHECKOUT_INTENT,SIM_CHECKS,checkoutSimRule,transferPurposeForIntent} from './checkout-sim-policy.js';
 import '../tech-check-rules.js';
+import {createPhoneGuide,guideHandoffAmendment} from './phone-guide.js';
 import {matchesEquipment,equipmentHold,equipmentEligible} from './equipment-search.js';
 import {createDailySignoff,newSignature,signatureJpeg,hasSignatureInk} from '../service-signoff-ui.js';
 import {normalizeManifest,receiptDifferences,latestReceiptEvent,canRecordReceipt,TRANSFER_STATEMENT,INTAKE_CHECKS,transferTitle,TRANSFER_PURPOSES,transferPurposeLabel,hasTransferPurpose,installationBatteryPlan} from './model.js';
@@ -22,12 +23,14 @@ const differenceLabel={family:'Unit family',unit_tag:'Unit number',sims:'SIM num
 const differenceValue=value=>Array.isArray(value)?value.map(v=>typeof v==='object'?v.name+' × '+v.quantity:v).join(', ')||'None':String(value??'None');
 const differenceText=diff=>String(diff.field).startsWith('check:')?'Service marked a check as Problem: '+String(diff.field).slice(6).replace(/_ok$/,'').replaceAll('_',' ')+'.':(differenceLabel[diff.field]||diff.field)+': IT sent '+differenceValue(diff.expected)+'; receipt records '+differenceValue(diff.actual)+'.';
 function input(type,value,changed){const n=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')n.type=type;n.value=value??'';n.addEventListener('input',()=>changed(n.value));return n;}
-function loadStyle(){if(document.querySelector('[data-transfer-style]'))return;const l=document.createElement('link');l.rel='stylesheet';l.href=new URL('./desk.css?v=simple-20261205',import.meta.url).href;l.dataset.transferStyle='';document.head.append(l);}
+function loadStyle(){if(document.querySelector('[data-transfer-style]'))return;const l=document.createElement('link');l.rel='stylesheet';l.href=new URL('./desk.css?v=phone-20261208',import.meta.url).href;l.dataset.transferStyle='';document.head.append(l);}
 // Mounts inside the original TechCheck page, using its current account and database.
 export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}){
  loadStyle();root.classList.add('tc-transfer');root.setAttribute('aria-label',role==='it'?'IT equipment check in and check out':'Equipment received from IT');
  const client=transferClient(context),urls=new Set();let disposed=false,data=null,simPolicy=false,drawerSims=null,contract=null,draft=null,storageKey='',busy=false,pending=0,statusNode=null,revision=0;
  const picker={query:'',selected:''};
+ const phone=window.matchMedia('(max-width: 900px)');
+ let draftWrites=Promise.resolve(),phoneGuide=null,revealAmendmentField=null;
  const checkoutIntent=()=>draft.checkoutIntent||draft.purpose;
  const simRule=item=>checkoutSimRule(checkoutIntent(),item);
  const fieldSimIssue=(item,index)=>{const rule=simRule(item);return rule.error?{detail:item.family+' '+item.unit_tag+': '+rule.error,control:fieldFor(index,rule.field)}:null;};
@@ -42,13 +45,14 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   let alert=root.querySelector('[data-transfer-submit-error]');
   if(!alert){alert=element('p','','tc-submit-error');alert.setAttribute('role','alert');alert.dataset.transferSubmitError='';const submit=root.querySelector('button[type=submit]');if(submit)submit.before(alert);else root.append(alert);}
   alert.textContent=detail;
-  if(control?.isConnected&&draft?.guided){const key=control.closest('[data-g]')?.dataset.g;if(key&&key!==draft.gstep){draft.gstep=key;applyStep();}}
-  if(control?.isConnected){control.setAttribute('aria-invalid','true');control.scrollIntoView({block:'center'});control.focus({preventScroll:true});}
+  if(control?.isConnected&&revealAmendmentField)revealAmendmentField(control);
+  if(control?.isConnected&&draft?.guided){const key=control.closest('[data-g]')?.dataset.g;if(key&&key!==draft.gstep){draft.gstep=key;if(phoneGuide)phoneGuide.show();else applyStep();}}
+  if(control?.isConnected){control.setAttribute('aria-invalid','true');control.scrollIntoView({block:'center'});const target=control.closest('.tc-phone-native-choice')?.nextElementSibling?.querySelector('button')||control;target.focus({preventScroll:true});}
   else alert.scrollIntoView({block:'center'});
  };
  const hasProblem=item=>Object.values(item?.checks||{}).includes(false);
  const RECEIPT_SKIPPED_BATTERY_CHECKS=['delivery_batteries_charged_ok','helios_battery_box_installed_ok','helios_battery_120v_charged_ok'];
- const receiptChecks=(item,expected)=>{
+ const receiptChecks=(item,expected,transfer)=>{
   const type=item.workflow_type||data?.equipment?.find(e=>e.equipment_key===item.equipment_key)?.workflow_type||expected?.family||item.family;
   if(!type||!window.TechCheckRules?.itChecklist)return [];
   const checkout=transfer?.events?.find(e=>e.kind==='checkout')?.snapshot?.checks;
@@ -60,7 +64,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     &&(!noSimReceipt?.skipChecks||noSimReceipt?.error||!SIM_CHECKS.includes(s.field)));
  };
  function serviceChecks(group,item,expected,transfer){
-  const steps=receiptChecks(item,expected);if(!steps.length)return;
+  const steps=receiptChecks(item,expected,transfer);if(!steps.length)return;
   const box=element('div','','tc-service-checks');
   box.append(element('strong','Check it yourself before you sign'),element('small','Answer every line. Pick Problem for anything that is not right and say what is wrong in Notes. IT or James will review it.'));
   for(const step of steps){
@@ -108,8 +112,14 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   if(draft.signature.method==='drawn'&&!hasSignatureInk(draft.signature))return {detail:'Draw your signature, or select Type signature and enter your account name.',control:form.querySelector('.cos-signature-canvas')};
   return null;
  }
- const reset=()=>{for(const url of urls)URL.revokeObjectURL(url);urls.clear();root.replaceChildren();statusNode=null;delete root.dataset.tcScreen;};
- const persist=async()=>{guard();await deviceDraft(storageKey,draft);guard();};
+ const reset=()=>{phoneGuide=null;revealAmendmentField=null;for(const url of urls)URL.revokeObjectURL(url);urls.clear();root.replaceChildren();statusNode=null;delete root.dataset.tcScreen;};
+ const persist=()=>{
+  guard();
+  const key=storageKey,snapshot=structuredClone(draft);
+  const write=draftWrites.then(()=>deviceDraft(key,snapshot));
+  draftWrites=write.catch(()=>{});
+  return write;
+ };
  const invalidate=()=>{if(draft?.signature)draft.signature.confirmed=false;const c=root.querySelector('.cos-daily-signoff input[type=checkbox]');if(c)c.checked=false;};
  const changed=()=>{invalidate();updateReceiptReview();persist().catch(e=>message(e.message,true));};
  function updateReceiptReview(){
@@ -192,6 +202,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     }
     if(state.purpose==='truck_replenishment')form.append(element('p','Service will confirm the equipment received. Spare batteries remain in the separate daily truck inventory.','tc-purpose-note'));
     const reason=input('textarea',state.reason,value=>{state.reason=value;void remember();});reason.required=true;reason.maxLength=2000;reason.setAttribute('aria-label','Reason for purpose update');form.append(label('Reason for purpose update',reason));const submit=element('button','Save purpose & request confirmation');submit.type='submit';form.append(submit);root.append(form);
+    if(phone.matches)revealAmendmentField=guideHandoffAmendment(form,state,transfer,remember,showSubmitError);
    };
    const save=async()=>{
     if(busy)return;
@@ -237,11 +248,12 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     for(const item of actual)received.append(element('pre',expectedText(item,state.purpose),'tc-expected'));
     if(selected?.snapshot?.differences?.length){const list=element('ul');for(const diff of selected.snapshot.differences)list.append(element('li',differenceText(diff)));received.append(list);}
     for(const photo of selected?.photos||[]){if(photo.kind!=='unit')continue;received.append(button('View saved equipment photo',async()=>{try{const url=await client.photoUrl(photo.path);guard();const a=element('a','Open saved equipment photo');a.href=url;a.target='_blank';a.rel='noopener noreferrer';received.append(a);}catch(error){message(error.message,true);}},true));}
-    form.append(received);
+    received.dataset.ownerEvidence='';form.append(received);
     const confirmed=element('input');confirmed.type='checkbox';confirmed.required=true;confirmed.checked=state.confirmed===true;confirmed.setAttribute('aria-label','I reviewed the saved equipment photo and confirm the exact unit identity');confirmed.onchange=()=>{state.confirmed=confirmed.checked;void remember();};form.append(label('I reviewed the saved Service equipment photo and confirm it shows the exact unit number recorded in this receipt.',confirmed));
     const reason=input('textarea',state.reason,value=>{state.reason=value;void remember();});reason.required=true;reason.minLength=5;reason.maxLength=2000;reason.setAttribute('aria-label','Owner resolution reason');form.append(label('Owner resolution reason',reason));
     form.append(element('p','Completing this handoff will accept the saved equipment receipt under your Owner account. Original checkout and Service receipt records remain unchanged.','tc-purpose-note'));
     const submit=element('button','Complete handoff as Owner');submit.type='submit';form.append(submit);root.append(form);
+    if(phone.matches)revealAmendmentField=guideHandoffAmendment(form,state,transfer,remember,showSubmitError);
    };
    const save=async()=>{
     if(busy)return;
@@ -260,12 +272,10 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
  function chooseReturns(guided=false){reset();heading('Check In / Return','Choose a handoff accepted by Service. Returns remain held for inventory review or repair.');root.append(button('Back',()=>home(),true));const rows=data.transfers.filter(t=>t.state==='accepted');if(!rows.length)root.append(element('p','No accepted handoffs are available for return.'));for(const t of rows)root.append(button(t.service_name+' · '+t.manifest.map(i=>i.family+' '+i.unit_tag).join(', '),()=>start('return',t,{guided})));}
  async function start(kind,transfer=null,opts={}){
   if(busy)return;const turn=++revision;storageKey=client.actor+':'+kind+':'+(transfer?.id||'new');
-  try{const saved=await deviceDraft(storageKey);guard();if(turn!==revision)return;
+  try{await draftWrites;const saved=await deviceDraft(storageKey);guard();if(turn!==revision)return;
    if(kind==='receipt'&&!canRecordReceipt(transfer)&&(!saved?.request||!(transfer.events||[]).some(event=>event.kind==='receipt'&&event.id===saved.request.p_request_id))){home('This handoff already needs IT / Owner review. Check the saved receipt below; do not submit it again.');return;}
    const purpose=transfer?.purpose||'';
-   draft=saved||{kind,id:crypto.randomUUID(),transferId:transfer?.id||null,revision:transfer?.revision||0,serviceActor:transfer?.service_actor||'',purpose,items:(kind==='cancel'?[]:transfer?.manifest||[]).map(i=>{
-    return {...i,family:i.family,unit_tag:i.unit_tag,simText:i.sims.join('\n'),batteryText:kind==='receipt'&&purpose==='truck_replenishment'?'':String(i.battery_count??''),batteryConfiguration:i.battery_configuration||installationBatteryPlan(i.family).configuration,partsText:i.parts.map(p=>p.name+' | '+p.quantity).join('\n'),receiptMode:'as_listed',receivedAsListed:false,checks:{},missing:false};
-   }),photos:[],signature:newSignature(),notes:'',request:null};
+   draft=saved||{kind,id:crypto.randomUUID(),transferId:transfer?.id||null,revision:transfer?.revision||0,serviceActor:transfer?.service_actor||'',purpose,items:(kind==='cancel'?[]:transfer?.manifest||[]).map(i=>initialItem(i,kind,purpose)),photos:[],signature:newSignature(),notes:'',request:null};
    if(transfer&&draft.revision!==transfer.revision&&!draft.request){
     reset();heading('Handoff changed','Your unsent draft refers to an older revision. Review the latest saved details before recording what you actually received.');
     root.append(element('small','Handoff '+transfer.id+' · current revision '+transfer.revision));
@@ -273,14 +283,14 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     root.append(button('Discard stale draft and review latest handoff',async()=>{if(busy)return;try{guard();await deviceDraft(storageKey,undefined,true);guard();draft=null;await load('The old unsent draft was discarded. Review the latest handoff and verify the equipment yourself.');}catch(error){message(error.message,true);}},true),button('Back to handoffs',()=>load(),true));
     return;
    }
-   if(opts.guided===true&&!draft.request){draft.guided=true;if(kind==='checkout'&&hasTransferPurpose(opts.purpose)&&!draft.items.length)draft.purpose=opts.purpose;}
+   if((opts.guided===true||phone.matches)&&!draft.request){draft.guided=true;if(kind==='checkout'&&hasTransferPurpose(opts.purpose)&&!draft.items.length&&!draft.purpose)draft.purpose=opts.purpose;}
    await persist();render(transfer);
   }catch(e){message(e.message,true);}
  }
  function originalEvidence(group,transfer,item,expected=item){
   const event=(transfer?.events||[]).find(event=>event.kind==='checkout');
   const photo=(event?.photos||[]).find(photo=>photo.kind==='unit'&&photo.equipment_key===item.equipment_key);
-  const fallback=()=>{if(!group.isConnected||group.querySelector('[data-add-current-photo]')||item.requirePhoto)return;const add=button('Add a current equipment photo',()=>{item.requirePhoto=true;changed();render(transfer);},true);add.dataset.addCurrentPhoto='';group.append(element('small','The original IT photo is unavailable. Add a current equipment photo to complete the receipt.'),add);};
+  const fallback=()=>{if(!group.isConnected||group.querySelector('[data-add-current-photo]')||item.requirePhoto)return;const add=button('Add a current equipment photo',()=>{item.requirePhoto=true;changed();render(transfer);},true);add.dataset.addCurrentPhoto='';const note=element('small','The original IT photo is unavailable. Add a current equipment photo to complete the receipt.');if(phoneGuide){const key=group.dataset.gf+'-receipt';for(const n of [note,add]){n.dataset.g=key;n.classList.toggle('g-on',draft.gstep===key);}}group.append(note,add);};
   if(!photo){queueMicrotask(fallback);return;}
   const evidence=element('figure','','tc-evidence tc-original-evidence');evidence.append(element('figcaption','Original IT handoff photo — provided by '+transfer.it_name));group.append(evidence);
   void client.photoUrl(photo.path).then(url=>{if(!current()||!evidence.isConnected)return;const img=element('img');img.alt='Original IT handoff photo for '+expected.family+' '+expected.unit_tag;img.onerror=fallback;img.src=url;evidence.prepend(img);}).catch(fallback);
@@ -291,12 +301,43 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   photoInput.onchange=async()=>{if(busy||!photoInput.files[0])return;const ownerDraft=draft,formRevision=revision;pending++;photoInput.disabled=true;try{const blob=await transferJpeg(photoInput.files[0]);guard();if(draft!==ownerDraft||formRevision!==revision)return;draft.photos=draft.photos.filter(p=>p.equipment_key!==item.equipment_key).concat({equipment_key:item.equipment_key,kind:'unit',blob});invalidate();await persist();show(blob);root.querySelector('[data-transfer-submit-error]')?.remove();message(draft.guided?'Photo saved.':'Photo saved in this device draft.');}catch(e){message(e.message,true);}finally{pending--;photoInput.disabled=false;photoInput.value='';}};
   group.append(label('Equipment photo — required',photoInput),take,preview);
  }
+ function initialItem(i,kind,purpose){
+  return {...i,simText:i.sims.join('\n'),batteryText:kind==='receipt'&&purpose==='truck_replenishment'?'':String(i.battery_count??''),
+   batteryConfiguration:i.battery_configuration||installationBatteryPlan(i.family).configuration,partsText:i.parts.map(p=>p.name+' | '+p.quantity).join('\n'),
+   receiptMode:'as_listed',receivedAsListed:false,checks:{},missing:false};
+ }
+ function restartPhoneDraft(index,transfer){
+  if(busy||pending||!draft||draft.request)return;
+  const item=draft.items[index],single=draft.items.length<=1;
+  if(item){
+   const source=transfer?.manifest.find(i=>i.equipment_key===item.equipment_key);
+   if(draft.kind!=='checkout'&&!source)return;
+   if(draft.kind==='checkout')draft.items.splice(index,1);
+   else draft.items[index]=initialItem(source,draft.kind,draft.purpose);
+   draft.photos=draft.photos.filter(p=>p.equipment_key!==item.equipment_key);
+  }
+  if(single){draft.notes='';delete draft.noteReady;}
+  if(draft.kind==='checkout'&&single){draft.purpose='';delete draft.checkoutIntent;draft.serviceActor='';}
+  draft.signature=newSignature();picker.query='';picker.selected='';
+  draft.gstep=draft.kind==='checkout'?(single?'purpose':'units'):item?'u'+index+'-receipt':'notes';
+  changed();render(transfer);root.scrollIntoView({block:'start'});
+ }
+ function removeCheckoutUnit(item,transfer){
+  if(busy||draft?.kind!=='checkout'||draft.request||!draft.items.includes(item))return;
+  if(!window.confirm('Remove '+item.family+' '+item.unit_tag+' from this unfinished handoff? Its draft answers and photos will be cleared.'))return;
+  draft.items=draft.items.filter(entry=>entry!==item);
+  draft.photos=draft.photos.filter(photo=>photo.equipment_key!==item.equipment_key);
+  draft.gstep='units';changed();render(transfer);
+ }
  function render(transfer){
-  reset();heading({checkout:'Check Out / Hand Off',receipt:'Verify equipment received',return:'Check In / Return',cancel:'Cancel this handoff'}[draft.kind],draft.kind==='cancel'?'Use this when it went to the wrong tech, or the unit is not going out after all. The unit goes back to the Shop list. The signed record is kept.':'');root.append(button('Back to handoffs',()=>load(),true));
+  reset();heading({checkout:'Check Out / Hand Off',receipt:'Verify equipment received',return:'Check In / Return',cancel:'Cancel this handoff'}[draft.kind],draft.kind==='cancel'?'Use this when it went to the wrong tech, or the unit is not going out after all. The unit goes back to the Shop list. The signed record is kept.':'');root.append(button(phone.matches&&!draft.request?'Save and exit':'Back to handoffs',async()=>{
+   if(busy||pending){message('Wait for the current save to finish.',true);return;}
+   try{if(!draft.request)await persist();await load();}catch(error){message(error.message,true);}
+  },true));
   if(draft.request){root.append(element('p','This submission may already be saved. Retry exactly the same submission to verify it; do not create a duplicate.'),button('Retry same submission',()=>complete(transfer)));return;}
-  const form=element('form');form.noValidate=true;form.setAttribute('aria-label','Equipment transfer form');form.onsubmit=e=>{e.preventDefault();void complete(transfer);};
+  const form=element('form');form.noValidate=true;form.setAttribute('aria-label','Equipment transfer form');form.onsubmit=e=>{e.preventDefault();if(phoneGuide&&draft.gstep!=='confirm'){phoneGuide.next();return;}void complete(transfer);};
   if(draft.kind==='checkout'){
-   const purpose=element('select');purpose.required=true;purpose.setAttribute('aria-label','What is this equipment for?');purpose.append(new Option('Choose the handoff purpose',''));for(const [value,caption] of Object.entries(simPolicy?CHECKOUT_INTENT:TRANSFER_PURPOSES))purpose.append(new Option(caption,value));purpose.value=simPolicy?checkoutIntent():draft.purpose;purpose.onchange=()=>{draft.checkoutIntent=simPolicy?purpose.value:undefined;draft.purpose=transferPurposeForIntent(purpose.value);for(const item of draft.items){item.checks={};delete item.simIncluded;item.batteryText=draft.purpose==='installation'&&installationBatteryPlan(item.workflow_type||item.family).count===0?'0':'';item.batteryConfiguration=installationBatteryPlan(item.workflow_type||item.family).configuration;}changed();render(transfer);};const preset=draft.guided===true&&hasTransferPurpose(draft.purpose);const purposeLabel=label('What is this equipment for?',purpose);if(preset&&!simPolicy)purposeLabel.classList.add('tc-g-quiet');form.append(purposeLabel);
+   const purpose=element('select');purpose.required=true;purpose.setAttribute('aria-label','What is this equipment for?');purpose.append(new Option('Choose the handoff purpose',''));for(const [value,caption] of Object.entries(simPolicy?CHECKOUT_INTENT:TRANSFER_PURPOSES))purpose.append(new Option(caption,value));purpose.value=simPolicy?checkoutIntent():draft.purpose;purpose.onchange=()=>{if(phone.matches&&draft.items.length&&purpose.value!==checkoutIntent()&&!window.confirm('Change the purpose for every unit in this handoff and redo its preparation checks?')){purpose.value=checkoutIntent();return;}draft.checkoutIntent=simPolicy?purpose.value:undefined;draft.purpose=transferPurposeForIntent(purpose.value);for(const item of draft.items){item.checks={};delete item.simIncluded;item.batteryText=draft.purpose==='installation'&&installationBatteryPlan(item.workflow_type||item.family).count===0?'0':'';item.batteryConfiguration=installationBatteryPlan(item.workflow_type||item.family).configuration;}changed();render(transfer);};const preset=draft.guided===true&&hasTransferPurpose(draft.purpose);const purposeLabel=label('What is this equipment for?',purpose);if(preset&&!simPolicy&&!phone.matches)purposeLabel.classList.add('tc-g-quiet');form.append(purposeLabel);
    if(draft.purpose==='truck_replenishment')form.append(element('p',preset?'A spare for their truck.':'Truck replenishment — add these units to the truck. Spare batteries are counted separately in the daily truck inventory.','tc-purpose-note'));
    if(draft.purpose==='installation')form.append(element('p',simPolicy?(checkoutIntent()==='swap'?'For a replacement at a site. Say whether a new SIM is going with each unit.':'For a new install. A SIM is required for each unit.'):(preset?'For an install at a job site.':'Installation — prepare the equipment and its required installation battery package.'),'tc-purpose-note'));
    const recipient=element('select');recipient.required=true;recipient.setAttribute('aria-label','Receiving Service technician');recipient.append(new Option('Choose Service technician',''));for(const tech of data.technicians)recipient.append(new Option(tech.name,tech.id));recipient.value=draft.serviceActor;recipient.onchange=()=>{draft.serviceActor=recipient.value;changed();};form.append(label(draft.guided?'Which Service tech gets it?':'Hand off to',recipient));
@@ -322,7 +363,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    if(draft.purpose==='installation'&&draft.kind==='receipt')form.append(element('p','Look at the unit and at what IT sent. Same? Tick the box. Not the same? Tap "Something is different or missing".','tc-purpose-note'));
   }
   draft.items.forEach((item,index)=>{
-   const expected=transfer?.manifest.find(i=>i.equipment_key===item.equipment_key),group=element('fieldset');group.append(element('legend',(expected?.family||item.family)+' '+(expected?.unit_tag||item.unit_tag)));
+   const expected=transfer?.manifest.find(i=>i.equipment_key===item.equipment_key),group=element('fieldset');group.dataset.itemIndex=String(index);group.append(element('legend',(expected?.family||item.family)+' '+(expected?.unit_tag||item.unit_tag)));
    const simpleReceipt=draft.kind==='receipt',install=draft.purpose==='installation',asListed=simpleReceipt&&item.receiptMode!=='difference';
    // "As listed" means exactly what IT sent, so the saved receipt carries IT's own list (an older draft on a phone may hold blanks).
    const listed=()=>{item.family=expected.family;item.unit_tag=expected.unit_tag;item.simText=expected.sims.join('\n');item.partsText=expected.parts.map(p=>p.name+' | '+p.quantity).join('\n');if(install){item.batteryText=String(expected.battery_count??'');item.batteryConfiguration=expected.battery_configuration||item.batteryConfiguration;}};
@@ -335,9 +376,9 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
      group.append(button('Something is different or missing',()=>{item.receiptMode='difference';item.receivedAsListed=false;item.family='';item.unit_tag='';item.simText='';item.partsText='';if(install)item.batteryText='';changed();render(transfer);},true));
     }else group.append(element('p','Record what you actually received. The differences will be saved for IT / Owner review.'),button('Receive this equipment as listed',()=>{item.receiptMode='as_listed';item.receivedAsListed=false;item.missing=false;listed();if(!install)draft.photos=draft.photos.filter(photo=>photo.equipment_key!==item.equipment_key);changed();render(transfer);},true));
    }
-   if(draft.kind==='receipt'&&!asListed){const missing=element('input');missing.type='checkbox';missing.checked=item.missing;missing.onchange=()=>{item.missing=missing.checked;changed();render(transfer);};group.append(label('I did not receive this item',missing));}
+   if(draft.kind==='receipt'&&!asListed){const missing=element('input');missing.type='checkbox';missing.checked=item.missing;missing.onchange=()=>{item.missing=missing.checked;changed();render(transfer);};const missingLabel=label('I did not receive this item',missing);missingLabel.dataset.missingChoice='';group.append(missingLabel);}
    if(draft.kind==='receipt'&&!item.missing)serviceChecks(group,item,expected,transfer);
-   if(asListed&&(install||item.requirePhoto||hasProblem(item))){if(!install&&!item.requirePhoto)group.append(element('p','You marked a Problem. Take a photo that shows it.','tc-purpose-note'));photoField(group,item,index);}
+   if(asListed&&(install||item.requirePhoto||hasProblem(item))){if(!install&&!item.requirePhoto){const note=element('p','You marked a Problem. Take a photo that shows it.','tc-purpose-note');note.dataset.photoNote='';group.append(note);}photoField(group,item,index);}
    if(!item.missing&&!asListed){
     const usePolicy=simPolicy&&draft.kind==='checkout';
     const swapping=usePolicy&&checkoutIntent()==='swap';
@@ -350,36 +391,42 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
      sim.onchange=()=>{item.simIncluded=sim.value==='yes'?true:sim.value==='no'?false:undefined;if(item.simIncluded===false)item.simText='';for(const field of SIM_CHECKS)delete item.checks[field];changed();render(transfer);};
      group.append(label('Is a SIM included for this swap?',sim));
     }
-    if(!swapping||item.simIncluded===true)inputs.push(['simText',usePolicy?(checkoutIntent()==='truck_replenishment'?'SIM numbers (optional)':'SIM numbers (required, one per line)'):'Exact SIM numbers (one per line; blank only when none)','textarea']);
+    if((!swapping||item.simIncluded===true)&&!(phone.matches&&draft.guided&&draft.kind==='checkout'&&simPolicy&&checkoutIntent()==='truck_replenishment'&&!item.recordStockSIM&&!lines(item.simText).length))inputs.push(['simText',usePolicy?(checkoutIntent()==='truck_replenishment'?'SIM numbers (optional)':'SIM numbers (required, one per line)'):'Exact SIM numbers (one per line; blank only when none)','textarea']);
 
     if(draft.purpose!=='truck_replenishment')inputs.push(['batteryText','Batteries / battery boxes on this unit','number']);
     inputs.push(['partsText','Additional parts (one per line: name | quantity)','textarea']);
     if(draft.purpose==='installation'){
      const plan=installationBatteryPlan(expected?.family||item.workflow_type||item.family,item.batteryConfiguration);
      if(plan.selectable){const configuration=element('select');configuration.required=true;configuration.setAttribute('aria-label','Installation battery setup '+(index+1));configuration.dataset.transferItem=String(index);configuration.dataset.transferField='batteryConfiguration';configuration.append(new Option('Choose installation battery setup',''));for(const option of plan.options)configuration.append(new Option(option.label,option.value));configuration.value=item.batteryConfiguration;configuration.disabled=draft.kind==='return';configuration.onchange=()=>{item.batteryConfiguration=configuration.value;changed();render(transfer);};group.append(label('Installation battery setup',configuration));}
-     else group.append(element('p','Required installation package: '+plan.description,'tc-purpose-note'));
+     else{const note=element('p','Required installation package: '+plan.description,'tc-purpose-note');note.dataset.batteryNote='';group.append(note);}
     }
     const plain=draft.guided?{family:'What kind of unit is it?',simText:draft.kind==='checkout'?'SIM card number (pick it above, or type it)':'SIM card number',batteryText:'How many batteries / battery boxes?',partsText:'Extra parts (optional)'}:{};
     for(const [field,caption,type] of inputs){
      if(field==='family'&&draft.kind==='receipt'){const OTHER='__other__';const pick=element('select');pick.required=true;pick.setAttribute('aria-label',caption+' '+(index+1));pick.dataset.transferItem=String(index);pick.dataset.transferField=field;pick.append(new Option('Choose the unit type',''));for(const f of TRANSFER_FAMILIES)pick.append(new Option(f,f));pick.append(new Option('Something else (type it)',OTHER));const typed=String(item.family||'').trim(),known=TRANSFER_FAMILIES.find(f=>f.toLowerCase()===typed.toLowerCase());if(known&&known!==item.family)item.family=known;const other=Boolean(typed&&!known)||item.familyOther===true;pick.value=other?OTHER:(known||'');group.append(label(plain[field]||caption,pick));if(other){const box=input('text',known?'':item.family,value=>{item.family=value;changed();});box.required=true;box.setAttribute('aria-label','Other unit type '+(index+1));group.append(label('What unit type did you receive?',box));}pick.onchange=()=>{if(pick.value===OTHER){item.familyOther=true;item.family='';}else{item.familyOther=false;item.family=pick.value;}changed();render(transfer);};continue;}
      const n=input(type,item[field],value=>{item[field]=value;if(usePolicy&&field==='simText'&&checkoutIntent()==='truck_replenishment')for(const f of SIM_CHECKS)delete item.checks[f];changed();});if(usePolicy&&field==='simText'&&checkoutIntent()==='truck_replenishment')n.addEventListener('change',()=>render(transfer));n.setAttribute('aria-label',caption+' '+(index+1));n.dataset.transferItem=String(index);n.dataset.transferField=field;if(['family','unit_tag','batteryText'].includes(field))n.required=true;if(draft.kind==='return')n.readOnly=true;if(type==='number'){n.min='0';n.max='9999';n.step='1';}const fieldLabel=label(plain[field]||(field==='partsText'?'Additional parts (optional — name | quantity, or N/A for none)':caption),n);if(draft.guided&&draft.kind!=='receipt'&&(field==='family'||field==='unit_tag'))fieldLabel.classList.add('tc-g-quiet');group.append(fieldLabel);if(field==='partsText')group.append(element('small',draft.guided?'One per line, like: SD card x 1. Leave blank if there are none.':'Example: SD card | 1. Leave blank if no additional parts.'));if(field==='simText'&&draft.guided&&draft.kind!=='return')group.append(element('small',usePolicy&&checkoutIntent()!=='truck_replenishment'?'Enter the actual card number. Do not enter N/A.':'One per line. Leave blank if there is no SIM.'));
+     if(phone.matches&&draft.guided&&usePolicy&&checkoutIntent()==='truck_replenishment'&&field==='partsText'){
+      const addSim=button(lines(item.simText).length?'Edit optional SIM':'Include a SIM (optional)',()=>{
+       item.recordStockSIM=true;draft.gstep='u'+index+'-simText';persist().catch(e=>message(e.message,true));render(transfer);
+      },true);
+      addSim.dataset.optionalStockSim='';group.append(addSim);
+     }
      if(draft.kind==='checkout'&&field==='simText'&&Array.isArray(drawerSims)){
       const inUse=new Set(draft.items.flatMap(i=>lines(i.simText)).map(v=>String(v).replace(/[^0-9A-Za-z]/g,'').toUpperCase()));
       const pick=element('select');pick.setAttribute('aria-label','Pick a SIM from the drawer '+(index+1));
       pick.append(new Option(drawerSims.length?'Pick a SIM from the drawer ('+drawerSims.length+' in the drawer)':'The SIM drawer is empty — ask James to add cards',''));
       for(const c of drawerSims)if(!inUse.has(c.sim))pick.append(new Option('…'+c.sim.slice(-6)+' · '+c.sim+(c.carrier?' · '+c.carrier:''),c.sim));
       pick.onchange=()=>{if(!pick.value)return;item.simText=[...lines(item.simText).filter(v=>!/^N\/?A$/i.test(String(v).trim())),pick.value].join('\n');changed();render(transfer);};
-      if(draft.guided)fieldLabel.before(label('Pick the SIM from the drawer',pick),element('small','Picking a SIM fills in its number below.'));else group.append(label('SIM from the drawer',pick),element('small','Picking a SIM adds its full number above. A SIM handed over here leaves the drawer list.'));
+      if(draft.guided){const pickerLabel=label('Pick the SIM from the drawer',pick);pickerLabel.dataset.phoneSim='';fieldLabel.before(pickerLabel,element('small','Picking a SIM fills in its number below.'));}else group.append(label('SIM from the drawer',pick),element('small','Picking a SIM adds its full number above. A SIM handed over here leaves the drawer list.'));
      }
      if(draft.kind==='receipt'&&field==='batteryText')group.append(element('small','Count batteries of the required installation type shown above. If that type was not received, enter 0 and explain the difference in Notes.'));
     }
     const skippedBatteryChecks=['delivery_batteries_charged_ok','helios_battery_box_installed_ok','helios_battery_120v_charged_ok'];
     const fields=draft.kind==='checkout'?(window.TechCheckRules.itChecklist({equipment_type:item.workflow_type,purpose:draft.purpose==='installation'?'DELIVERY':'BACKUP',unit_tag:item.unit_tag,required_battery_count:installationBatteryPlan(item.workflow_type,item.batteryConfiguration).minimum??0},1).filter(s=>s.kind==='bool'&&(draft.purpose!=='truck_replenishment'||!skippedBatteryChecks.includes(s.field))&&(!simPolicy||!simRule(item).skipChecks||!SIM_CHECKS.includes(s.field)))):draft.kind==='return'?INTAKE_CHECKS.filter(field=>draft.purpose!=='truck_replenishment'||field!=='batteries_ok').map(field=>({field,label:field.replaceAll('_',' ')})):[];
-    if(draft.kind==='checkout')group.append(element('small',draft.purpose==='installation'?'Installation preparation checks. Service verifies the received installation package.':'Truck replenishment equipment checks. Daily truck inventory records spare batteries separately.'));
-    for(const step of fields){let caption=step.label.replaceAll('{UNIT}',item.unit_tag).replaceAll('2026 Unit Tracker','2027 Unit Tracker');if(draft.purpose==='truck_replenishment'&&item.workflow_type==='Ranger'&&step.field==='functions_ok')caption='Camera, MPPT, router and all required functions work correctly';if(draft.purpose==='installation'&&item.workflow_type==='Ranger'&&step.field==='delivery_batteries_charged_ok')caption='Is the required LiFePO4 battery charged and ready with this Ranger?';if(draft.kind==='return'){const n=element('select');n.required=true;n.append(new Option('Choose result',''),new Option('Pass','true'),new Option('Needs repair / attention','false'));n.value=item.checks[step.field]===undefined?'':String(item.checks[step.field]);n.onchange=()=>{item.checks[step.field]=n.value===''?undefined:n.value==='true';changed();};group.append(label(caption,n),twoWay(n,'Pass','Needs repair'));}else{const n=element('input');n.type='checkbox';n.required=true;n.checked=item.checks[step.field]===true;n.onchange=()=>{item.checks[step.field]=n.checked;changed();};group.append(label(caption,n));}}
+    if(draft.kind==='checkout'){const note=element('small',draft.purpose==='installation'?'Installation preparation checks. Service verifies the received installation package.':'Truck replenishment equipment checks. Daily truck inventory records spare batteries separately.');note.dataset.checkCaption='';group.append(note);}
+    for(const step of fields){let caption=step.label.replaceAll('{UNIT}',item.unit_tag).replaceAll('2026 Unit Tracker','2027 Unit Tracker');if(draft.purpose==='truck_replenishment'&&item.workflow_type==='Ranger'&&step.field==='functions_ok')caption='Camera, MPPT, router and all required functions work correctly';if(draft.purpose==='installation'&&item.workflow_type==='Ranger'&&step.field==='delivery_batteries_charged_ok')caption='Is the required LiFePO4 battery charged and ready with this Ranger?';if(draft.kind==='return'){const n=element('select');n.required=true;n.append(new Option('Choose result',''),new Option('Pass','true'),new Option('Needs repair / attention','false'));n.value=item.checks[step.field]===undefined?'':String(item.checks[step.field]);n.onchange=()=>{item.checks[step.field]=n.value===''?undefined:n.value==='true';changed();};const checkLabel=label(caption,n);checkLabel.dataset.check=step.field;group.append(checkLabel,twoWay(n,'Pass','Needs repair'));}else{const n=element('input');n.type='checkbox';n.required=true;n.checked=item.checks[step.field]===true;n.onchange=()=>{item.checks[step.field]=n.checked;changed();};const checkLabel=label(caption,n);checkLabel.dataset.check=step.field;group.append(checkLabel);}}
     photoField(group,item,index);
    }
-   if(draft.kind==='checkout')group.append(button('Remove unit',()=>{draft.items.splice(index,1);draft.photos=draft.photos.filter(p=>p.equipment_key!==item.equipment_key);changed();render(transfer);},true));form.append(group);
+   if(draft.kind==='checkout'){const remove=button('Remove unit',()=>removeCheckoutUnit(item,transfer),true);remove.dataset.removeUnit='';group.append(remove);}form.append(group);
   });
   const notes=input('textarea',draft.notes,value=>{draft.notes=value;changed();});notes.maxLength=2000;notes.setAttribute('aria-label',draft.kind==='cancel'?'Why are you cancelling?':'Transfer notes');if(draft.kind==='cancel')notes.required=true;const notesLabel=label(draft.kind==='cancel'?'Why are you cancelling? (required)':'Notes / problems / missing parts',notes);if(draft.kind==='receipt'&&draft.purpose==='truck_replenishment'){const optional=element('details');optional.append(element('summary','Add a note (optional)'),notesLabel);form.append(optional);}else form.append(notesLabel);
   if(draft.kind==='checkout'||draft.kind==='receipt'){
@@ -394,7 +441,13 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   form.append(createDailySignoff({state:draft.signature,actorName:name,statementText:TRANSFER_STATEMENT,isBusy:()=>busy,onChange:()=>persist().catch(e=>message(e.message,true))}));
   const submit=element('button',draft.kind==='checkout'?'Sign & send handoff':draft.kind==='cancel'?'Sign & cancel handoff':draft.kind==='return'?'Sign & record return':draft.purpose==='truck_replenishment'?'Sign & confirm received':'Sign & verify received equipment');submit.type='submit';form.append(submit);root.append(form,element('p','A saved transfer does not update permanent truck stock, physical Field/Shop placement, or camera health.','tc-draft-note'));
   updateReceiptReview();
-  if(draft.guided)guide(form,transfer);
+  if(phone.matches&&draft.guided){
+   phoneGuide=createPhoneGuide({form,draft,transfer,needsPhoto,actorName:name,simRule,parts,installationBatteryPlan,hasSignatureInk,
+    technicianName:data.technicians?.find(t=>t.id===draft.serviceActor)?.name||transfer?.service_name,
+    purposeLabel:CHECKOUT_INTENT[checkoutIntent()]||transferPurposeLabel(draft.purpose),
+    locked:()=>busy||pending>0||Boolean(draft.request),persist:()=>persist().catch(e=>message(e.message,true)),
+    showError:showSubmitError, restart:index=>restartPhoneDraft(index,transfer)});
+  }else if(draft.guided)guide(form,transfer);
  }
  async function complete(transfer){
   if(busy)return;const issue=validateBeforeSubmit();if(issue){showSubmitError(issue.detail,issue.control);return;}busy=true;const controls=[...root.querySelectorAll('button,input,select,textarea')].map(n=>[n,n.disabled]);for(const [n] of controls)n.disabled=true;
@@ -457,7 +510,16 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   const nav=element('div','','tc-guide');nav.setAttribute('aria-label','Step by step');
   const count=element('small','','tc-guide-count'),name=element('h2','','tc-guide-name'),bar=element('div','','tc-guide-bar'),fill=element('div');bar.append(fill);
   const added=element('ul','','tc-guide-added');
-  nav.append(count,bar,name,added);form.prepend(nav);
+  nav.append(count,bar,name,added);
+  if(draft.kind==='checkout'&&draft.items.length){
+   const edit=element('details','','tc-edit-handoff-units');
+   edit.append(element('summary','Edit units ('+draft.items.length+')'),element('p','Only this unfinished handoff changes.'));
+   const add=button('Add another unit',()=>{if(busy||draft.request)return;draft.gstep='units';edit.open=false;persist().catch(()=>{});applyStep();form.querySelector('input[aria-label="Search equipment"]')?.focus();},true);
+   edit.append(add);
+   for(const item of draft.items)edit.append(button('Remove '+item.family+' '+item.unit_tag,()=>removeCheckoutUnit(item,transfer),true));
+   nav.append(edit);
+  }
+  form.prepend(nav);
   const moves=element('div','','tc-guide-moves');
   const back=button('‹ Back',()=>go(-1),true),next=button('Next ›',()=>go(1));next.classList.add('tc-guide-next');
   moves.append(back,next);
@@ -511,9 +573,15 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    root.scrollIntoView({block:'start'});
   }
  }
+ const onLayoutChange=()=>{
+  if(!draft||draft.request||busy||pending||!root.querySelector('form'))return;
+  if(phone.matches)draft.guided=true;
+  render(data.transfers.find(t=>t.id===draft.transferId));
+ };
+ phone.addEventListener('change',onLayoutChange);
  const onJob=e=>runJob(e.detail||{});
  const onAsk=()=>{if(current()&&data)announce();};
  window.addEventListener('techcheck:start-job',onJob);window.addEventListener('techcheck:handoffs-ask',onAsk);
  void load();
- return ()=>{window.removeEventListener('techcheck:start-job',onJob);window.removeEventListener('techcheck:handoffs-ask',onAsk);disposed=true;revision++;for(const u of urls)URL.revokeObjectURL(u);urls.clear();root.replaceChildren();};
+ return ()=>{phone.removeEventListener('change',onLayoutChange);window.removeEventListener('techcheck:start-job',onJob);window.removeEventListener('techcheck:handoffs-ask',onAsk);disposed=true;revision++;for(const u of urls)URL.revokeObjectURL(u);urls.clear();root.replaceChildren();};
 }

@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {mountTransfers,IT,SERVICE,OWNER,passServiceChecks,setFamily} from './helpers/transfer-fixture.mjs';
+import {mountDesktopTransferForm,IT,SERVICE,OWNER,passServiceChecks,setFamily} from './helpers/transfer-fixture.mjs';
 
 const photo={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64')};
 const solar={equipment_key:'solar_spotter:039',family:'Solar Spotter',unit_tag:'039',sims:['00123456789012345670'],battery_count:null,battery_configuration:null,parts:[]};
@@ -26,8 +26,8 @@ async function asService(page){
  },SERVICE);
 }
 
-test('current placement proof travels through mobile installation and signed submission',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{placementEvidence:true});
+test('current placement proof travels through desktop installation and signed submission',async({page})=>{
+ f=await mountDesktopTransferForm(page,{placementEvidence:true});
  await page.getByRole('button',{name:'Check Out / Hand Off',exact:true}).click();await page.getByLabel('What is this equipment for?',{exact:true}).selectOption('installation');
  await page.getByLabel('Receiving Service technician').selectOption(SERVICE);await page.getByLabel('Select equipment').selectOption('solar_spotter:039');await page.getByRole('button',{name:'Add unit to handoff',exact:true}).click();
  await expect(page.getByText('Required installation package: 4 × 12V 110Ah per Solar Stand',{exact:true})).toBeVisible();

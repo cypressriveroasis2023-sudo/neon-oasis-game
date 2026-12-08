@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {mountTransfers,IT,SERVICE,OWNER,passServiceChecks,setFamily} from './helpers/transfer-fixture.mjs';
+import {mountTransfers,mountDesktopTransferForm,IT,SERVICE,OWNER,passServiceChecks,setFamily} from './helpers/transfer-fixture.mjs';
 
 const photo={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64')};
 const solar={equipment_key:'solar_spotter:039',family:'Solar Spotter',unit_tag:'039',sims:['00123456789012345670'],battery_count:null,battery_configuration:null,parts:[]};
@@ -26,9 +26,9 @@ async function asService(page){
  },SERVICE);
 }
 
-for(const width of [390,1440])test('truck receipt is one equipment confirmation with original IT photo at '+width+'px',async({page},info)=>{
+for(const width of [1024,1440])test('truck receipt is one equipment confirmation with original IT photo at '+width+'px',async({page},info)=>{
  await page.setViewportSize({width,height:900});
- f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment',seedItems:[solar]});
+ f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment',seedItems:[solar]});
  await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
  await expect(page.getByText('Truck replenishment',{exact:true})).toBeVisible();
  await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveCount(0);
@@ -57,7 +57,7 @@ for(const width of [390,1440])test('truck receipt is one equipment confirmation 
 });
 
 test('IT must choose a purpose and truck replenishment has no battery questions',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page);
+ f=await mountDesktopTransferForm(page);
  await page.getByRole('button',{name:'Check Out / Hand Off',exact:true}).click();
  const purpose=page.getByLabel('What is this equipment for?',{exact:true});await expect(purpose).toHaveValue('');
  await page.getByLabel('Select equipment').selectOption('solar_spotter:039');await page.getByRole('button',{name:'Add unit to handoff',exact:true}).click();
@@ -76,7 +76,7 @@ test('IT must choose a purpose and truck replenishment has no battery questions'
 });
 
 test('installation Solar Spotter requires four 12V110Ah batteries and delivery readiness',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page);
+ f=await mountDesktopTransferForm(page);
  await page.getByRole('button',{name:'Check Out / Hand Off',exact:true}).click();await page.getByLabel('What is this equipment for?',{exact:true}).selectOption('installation');
  await page.getByLabel('Receiving Service technician').selectOption(SERVICE);await page.getByLabel('Select equipment').selectOption('solar_spotter:039');await page.getByRole('button',{name:'Add unit to handoff',exact:true}).click();
  await expect(page.getByText('Required installation package: 4 × 12V 110Ah per Solar Stand',{exact:true})).toBeVisible();
@@ -94,7 +94,7 @@ test('installation Solar Spotter requires four 12V110Ah batteries and delivery r
 });
 
 test('truck discrepancy asks for actual unit evidence, ignores battery counts, and stays saved once',async({page})=>{
- f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment',seedItems:[solar]});
+ f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment',seedItems:[solar]});
  await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();await page.getByRole('button',{name:'Something is different or missing',exact:true}).click();
  await details(page,{tag:'040'});await expect(page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true})).toHaveCount(0);await sign(page);
  await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();await expect(page.locator('.tc-submit-error')).toContainText('required equipment photo');
@@ -106,7 +106,7 @@ test('truck discrepancy asks for actual unit evidence, ignores battery counts, a
 });
 
 test('one missing truck unit does not require a new photo for another unchanged unit',async({page})=>{
- f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment',seedItems:[sniper,solar]});
+ f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment',seedItems:[sniper,solar]});
  await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
  const groups=page.locator('fieldset');await groups.nth(0).getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();
  await groups.nth(1).getByRole('button',{name:'Something is different or missing',exact:true}).click();await groups.nth(1).getByRole('checkbox',{name:'I did not receive this item',exact:true}).check();
@@ -118,7 +118,7 @@ test('one missing truck unit does not require a new photo for another unchanged 
 });
 
 test('an installation receipt can report an unknown wrong family without bypassing discrepancy review',async({page})=>{
- f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'installation',seedItems:[{...solar,battery_count:4,battery_configuration:'agm_4x_12v_110ah'}]});
+ f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true,handoffPurpose:'installation',seedItems:[{...solar,battery_count:4,battery_configuration:'agm_4x_12v_110ah'}]});
  await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();await details(page,{family:'Different camera',tag:'040',batteries:'0'});
  await expect(page.getByRole('region',{name:'Receipt comparison'})).toContainText('Unit family: IT sent Solar Spotter; receipt records Different camera');
  await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img')).toBeVisible();await sign(page);await page.getByRole('button',{name:'Sign & verify received equipment',exact:true}).click();
@@ -128,7 +128,7 @@ test('an installation receipt can report an unknown wrong family without bypassi
 });
 
 test('Service cannot classify an unlabelled legacy handoff',async({page})=>{
- f=await mountTransfers(page,{role:'service',seedHandoff:true,legacyHandoff:true});
+ f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true,legacyHandoff:true});
  await expect(page.getByText('Purpose needs IT / Owner confirmation',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Verify equipment received',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Choose handoff purpose',exact:true})).toHaveCount(0);
  expect(f.calls.filter(call=>call.name==='classify_techcheck_transfer_purpose_v1')).toHaveLength(0);
@@ -136,7 +136,7 @@ test('Service cannot classify an unlabelled legacy handoff',async({page})=>{
 
 test('audited legacy purpose update preserves four receipts and asks Service for exactly one new confirmation',async({page})=>{
  await page.setViewportSize({width:390,height:844});const legacySolar={...solar,battery_count:1};delete legacySolar.battery_configuration;
- f=await mountTransfers(page,{role:'it',seedHandoff:true,legacyHandoff:true,seedItems:[legacySolar],legacyReceiptCounts:[0,0,0,4]});
+ f=await mountDesktopTransferForm(page,{role:'it',seedHandoff:true,legacyHandoff:true,seedItems:[legacySolar],legacyReceiptCounts:[0,0,0,4]});
  const before=(await f.db.query('select id,request,snapshot,photos from app_private.techcheck_transfer_events order by id')).rows;
  expect(before).toHaveLength(5);
  await page.getByRole('button',{name:'Choose handoff purpose',exact:true}).click();await page.getByLabel('What is this equipment for?',{exact:true}).selectOption('truck_replenishment');
@@ -157,7 +157,7 @@ test('audited legacy purpose update preserves four receipts and asks Service for
 
 test('Owner opens equipment desk and completes legacy four-receipt replenishment with one audited resolution',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
- f=await mountTransfers(page,{role:'service',seedHandoff:true,legacyHandoff:true,seedItems:[{...solar,battery_count:4}],legacyReceiptCounts:[0,0,0,4]});
+ f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true,legacyHandoff:true,seedItems:[{...solar,battery_count:4}],legacyReceiptCounts:[0,0,0,4]});
  const before=(await f.db.query('select * from app_private.techcheck_transfer_events order by signed_at,id')).rows;
  const outbox=(await f.db.query('select count(*)::int n from app_private.techcheck_transfer_outbox')).rows[0].n;
  await page.evaluate(async owner=>{fixture.actor=owner;fixture.role='owner';show('owner');const view=document.getElementById('view-owner');view.dataset.ownerRoute='handoffs';view.innerHTML='<main id="ownerRouteView"><header class="ownerAppPageHeader">Owner handoffs</header><p>Legacy ticket preparation</p></main>';await import('/tech-checks/owner-transfer-host.js');},OWNER);
@@ -177,5 +177,32 @@ test('Owner opens equipment desk and completes legacy four-receipt replenishment
  const events=(await f.db.query('select * from app_private.techcheck_transfer_events order by signed_at,id')).rows;
  expect(events.filter(e=>e.kind==='receipt')).toHaveLength(4);expect(events.filter(e=>e.kind==='owner_resolution')).toHaveLength(1);expect(events.filter(e=>e.kind!=='owner_resolution')).toEqual(before);expect(events.at(-1).actor_id).toBe(OWNER);
  expect((await f.db.query('select count(*)::int n from app_private.techcheck_transfer_outbox')).rows[0].n).toBe(outbox);
+ expect(f.errors).toEqual([]);
+});
+
+for(const owner of [false,true])test('phone '+(owner?'Owner resolution':'legacy purpose update')+' reviews one answer at a time before saving',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ f=await mountTransfers(page,{role:owner?'service':'it',seedHandoff:true,legacyHandoff:true,seedItems:[{...solar,battery_count:4}],legacyReceiptCounts:[0,0,0,4]});
+ const next=page.getByRole('button',{name:'Next',exact:true});
+ if(owner){
+  await page.evaluate(async id=>{fixture.actor=id;fixture.role='owner';show('owner');const view=document.getElementById('view-owner');view.dataset.ownerRoute='handoffs';view.innerHTML='<main id="ownerRouteView"><header class="ownerAppPageHeader">Handoffs</header></main>';await import('/tech-checks/owner-transfer-host.js');},OWNER);
+  await page.getByRole('button',{name:'Complete as Owner',exact:true}).click();
+  await expect(page.getByLabel('Owner handoff purpose')).toBeVisible();
+  await expect(page.getByLabel('Signed Service receipt')).toBeHidden();await next.click();await next.click();
+  await page.getByRole('button',{name:'View saved equipment photo',exact:true}).click();
+  await expect(page.getByRole('link',{name:'Open saved equipment photo'})).toBeVisible();
+  await next.click();await expect(page.locator('[data-transfer-submit-error]')).toBeVisible();
+  await page.getByLabel('I reviewed the saved equipment photo and confirm the exact unit identity',{exact:true}).check();await next.click();
+  await page.getByLabel('Owner resolution reason').fill('Reviewed the signed receipt and equipment photo.');await next.click();
+  await page.getByRole('button',{name:'Complete handoff as Owner',exact:true}).click();
+  await expect(page.getByRole('status')).toContainText('Owner completion saved');
+ }else{
+  await page.getByRole('button',{name:'Choose handoff purpose',exact:true}).click();
+  await expect(page.getByLabel('Reason for purpose update')).toBeHidden();
+  await page.getByLabel('What is this equipment for?').selectOption('truck_replenishment');
+  await next.click();await page.getByLabel('Reason for purpose update').fill('Confirmed service truck replenishment.');await next.click();
+  await page.getByRole('button',{name:'Save purpose & request confirmation'}).click();
+  await expect(page.getByRole('status')).toContainText('Purpose saved');
+ }
  expect(f.errors).toEqual([]);
 });

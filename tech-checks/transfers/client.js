@@ -36,13 +36,18 @@ function database(){if(!storePromise)storePromise=new Promise((resolve,reject)=>
 // Safari in private mode (and the iPhone test browser) refuses to keep Blob
 // photos in on-device storage. Keep them as plain bytes and turn them back into
 // photos when the draft is read. Drafts saved earlier with real Blobs still open.
-async function draftBytes(value){
- if(value instanceof Blob)return {__cosBlob:1,type:value.type,bytes:await value.arrayBuffer()};
+const encodedPhotos = new WeakMap();
+export async function draftBytes(value){
+ if(value instanceof Blob){
+  // Editing a quantity can save the same set of photos many times.
+  if(!encodedPhotos.has(value))encodedPhotos.set(value,value.arrayBuffer().catch(error=>{encodedPhotos.delete(value);throw error;}));
+  return {__cosBlob:1,type:value.type,bytes:await encodedPhotos.get(value)};
+ }
  if(Array.isArray(value))return Promise.all(value.map(draftBytes));
  if(value&&typeof value==='object'&&Object.getPrototypeOf(value)===Object.prototype){const out={};for(const [k,v] of Object.entries(value))out[k]=await draftBytes(v);return out;}
  return value;
 }
-function draftBlobs(value){
+export function draftBlobs(value){
  if(value&&typeof value==='object'&&value.__cosBlob===1&&value.bytes instanceof ArrayBuffer)return new Blob([value.bytes],{type:value.type||'image/jpeg'});
  if(Array.isArray(value))return value.map(draftBlobs);
  if(value&&typeof value==='object'&&Object.getPrototypeOf(value)===Object.prototype){const out={};for(const [k,v] of Object.entries(value))out[k]=draftBlobs(v);return out;}

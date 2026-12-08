@@ -1,3 +1,4 @@
+import {draftBytes, draftBlobs} from './transfers/client.js?v=photo-draft-bytes';
 import {createDailySignoff,newSignature,signatureJpeg} from './service-signoff-ui.js?v=20261016';
 // Daily evidence and one atomic completion. Authorization stays on the server.
 const context = () => window.TechCheckContext;
@@ -27,10 +28,26 @@ async function device(mode, action) {
   });
 }
 const key = id => id+':'+day();
-const save = () => {
-  const item=draft, storageKey=current+':'+currentDay;
-  return device('readwrite',store=>store.put(item,storageKey));
-};
+const pendingWrites = new Map();
+function queueWrite(storageKey, work) {
+  const next = (pendingWrites.get(storageKey) || Promise.resolve()).catch(() => {}).then(work);
+  pendingWrites.set(storageKey, next);
+  const release = () => { if (pendingWrites.get(storageKey) === next) pendingWrites.delete(storageKey); };
+  next.then(release, release);
+  return next;
+}
+function save() {
+  const storageKey = current + ':' + currentDay;
+  // Take a snapshot before the async conversion. Keep the immutable Blob references
+  // so the byte encoder can reuse images between edits on the same report.
+  const item = structuredClone({...draft,photos:[],signature:draft.signature ? {...draft.signature,blob:null} : null});
+  item.photos = draft.photos.map(photo => ({...photo}));
+  if (item.signature) item.signature.blob = draft.signature.blob;
+  return queueWrite(storageKey, async () => {
+    const stored = await draftBytes(item);
+    return device('readwrite', store => store.put(stored, storageKey));
+  });
+}
 function message(text,error=false) {
   const target=document.querySelector('#wlSvcTruckInventory [data-wl-truck-save-status]');
   if(target){target.textContent=text;target.classList.add('cos-daily-status');target.setAttribute('role',error?'alert':'status');}
@@ -127,7 +144,7 @@ function decorate(card) {
   if(card.dataset.dailyEvidenceKey!==current+':'+currentDay){card.querySelector('.cos-daily-evidence')?.remove();card.dataset.dailyEvidenceKey=current+':'+currentDay;}
   if(card.querySelector('.cos-daily-evidence') || !card.querySelector('[data-wl-save-truck-inventory]') || !draft)return;
   restoreValues(card);
-  const section=document.createElement('section');section.className='cos-daily-evidence';
+  const section=document.createElement('section');section.className='cos-daily-evidence';section.dataset.reportId=draft.id;
   const heading=document.createElement('h3');heading.textContent='Truck photos';
   const info=document.createElement('p');info.textContent='Photograph the actual stock today. Each unit needs a clear front photo and a rear photo showing its unit tag. Photograph each battery type separately. Each of the three SIM cards needs its own front and back photo, with the SIM number readable.';section.append(heading,info);
   for(const category of [...types,...batteryTypes,...simCards]){
@@ -170,7 +187,7 @@ async function sync() {
     document.querySelectorAll('.cos-daily-evidence').forEach(node=>node.remove());
     document.querySelectorAll('#wlSvcTruckInventory input').forEach(input=>{input.value='';input.checked=false;});
   }
-  if(id!==current || currentDay!==day()){current=id;currentDay=day();draft=null;changes++;statusKey='';if(id){const version=changes;try{const saved=await device('readonly',store=>store.get(key(id)));if(actor()!==id||changes!==version)return;draft=saved||{id:crypto.randomUUID(),photos:[],values:null};if(!draft.signature||draft.photos.some(photo=>['SIM cards','Batteries'].includes(photo.category))){draft.id=crypto.randomUUID();draft.photos=draft.photos.filter(photo=>!['SIM cards','Batteries'].includes(photo.category));draft.signature ||= newSignature();await save();}}catch(error){message(error.message,true);return;}}}
+  if(id!==current || currentDay!==day()){current=id;currentDay=day();draft=null;changes++;statusKey='';if(id){const version=changes;try{const storageKey=key(id);await pendingWrites.get(storageKey)?.catch(()=>{});const saved=await device('readonly',store=>store.get(storageKey));if(actor()!==id||changes!==version)return;draft=saved?draftBlobs(saved):{id:crypto.randomUUID(),photos:[],values:null};if(!draft.signature||draft.photos.some(photo=>['SIM cards','Batteries'].includes(photo.category))){draft.id=crypto.randomUUID();draft.photos=draft.photos.filter(photo=>!['SIM cards','Batteries'].includes(photo.category));draft.signature ||= newSignature();await save();}}catch(error){message(error.message,true);return;}}}
   if(!id)return;
   const card=document.getElementById('wlSvcTruckInventory');if(card)decorate(card);
   await homeStatus(id);
@@ -232,7 +249,8 @@ document.addEventListener('click',async event=>{
     if(!saved?.inventory_ready)throw new Error('The server has not confirmed truck readiness. Your draft is preserved.');
     assertIdentity();
     // Accepted submission remains authoritative even if device cleanup fails.
-    await device('readwrite',store=>store.delete(key(id))).catch(()=>{});
+    const storageKey = current + ':' + currentDay;
+    await queueWrite(storageKey, () => device('readwrite',store=>store.delete(storageKey))).catch(()=>{});
     draft={id:crypto.randomUUID(),photos:[],values:null};statusKey='';
     const back=document.querySelector('#wlSvcTruckInventory [data-wl-home="svc"]');if(back){back.disabled=false;back.click();}
     context().db.functions.invoke('service-daily-delivery',{body:{report_id:saved.id}}).then(()=>{statusKey='';schedule();}).catch(()=>{});

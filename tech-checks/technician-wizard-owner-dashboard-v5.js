@@ -9234,6 +9234,7 @@ async function ownerAssignJob() {
   ownerAIDispatchPrepared=false;
   ownerAIDispatchLastParse=null;
   await installOwnerAssignments(true);
+  document.getElementById('ownerJobAssignments')?.dispatchEvent(new Event('techcheck:assignment-saved'));
   const target = ownerAutomaticFlowLabel(workType,role);
   alert('Assigned to ' + target + ' in Tech Check.' + pushMessage + ' MHelpDesk remains unchanged.');
 }

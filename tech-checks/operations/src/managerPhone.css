@@ -1,0 +1,7 @@
+#root .operations-shell .manager-phone { display:grid; gap:.65rem; max-width:38rem; margin:0 auto; padding:.5rem .25rem 1rem; }
+#root .operations-shell .manager-phone h2 { margin:.25rem 0 .6rem; font-size:clamp(1.4rem,5.8vw,2rem); line-height:1.15; }
+#root .operations-shell .manager-phone .manager-phone-tile { display:flex; align-items:center; justify-content:space-between; gap:1rem; width:100%; min-height:4.5rem; padding:.85rem 1rem; text-align:left; border:1px solid #555044; border-radius:14px; background:#151a23; color:#f8f6ef; }
+#root .operations-shell .manager-phone-tile b { display:block; font-size:1.15rem; line-height:1.25; }
+#root .operations-shell .manager-phone-tile small { display:block; margin-top:.25rem; color:#c5cad5; font-size:.92rem; }
+#root .operations-shell .manager-phone-tile > span:last-child { color:#ead3a4; font-size:1.55rem; }
+#root .operations-shell .manager-phone .manager-phone-back { justify-self:start; padding:.6rem .25rem; min-height:44px; color:#ead3a4; background:transparent; border:0; font-weight:650; }

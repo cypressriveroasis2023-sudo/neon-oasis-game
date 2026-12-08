@@ -1,0 +1,54 @@
+import {test, expect} from '@playwright/test';
+import {mountServiceBasics} from './helpers/service-basics-fixture.mjs';
+
+const photo = {name:'inventory.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGOUM/JmwAaYsIoOWgkAfr0Aq1lxSPMAAAAASUVORK5CYII=','base64')};
+
+test('Service phone completes a signed morning from its tile, one inventory answer or photo at a time', async ({page}) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({width:390,height:844});
+  await mountServiceBasics(page);
+  await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
+  const panel = page.locator('[data-sh-phone]');
+  await expect(panel.locator('.sh-tiles button:visible')).toHaveCount(3);
+  await panel.getByRole('button',{name:/Start my day/}).click();
+  await page.getByRole('dialog').getByRole('button',{name:/Truck and trailer inspection/}).click();
+  for(let i=0;i<8;i++) await page.locator('#wlInspection [data-wl-answer="pass"]').click();
+  await page.locator('[data-wl-trailer="no"]').click();
+  await page.locator('[data-wl-submit-inspection]').click();
+  const card = page.locator('#wlSvcTruckInventory');
+  const next = card.getByRole('button',{name:'Next',exact:true});
+  const back = card.getByRole('button',{name:'Back',exact:true});
+  const number = card.getByRole('textbox',{name:'Sniper unit number',exact:true});
+  await expect(number).toBeVisible();
+  await expect(card.getByRole('textbox',{name:'Ranger unit number',exact:true})).toBeHidden();
+  await next.click(); await expect(card.locator('.sh-daily-feedback')).toContainText('Enter the number');
+  await number.fill('001'); await next.click();
+  await expect(card.locator('[data-daily-photo]:visible')).toHaveCount(1);
+  await back.click(); await expect(number).toHaveValue('001'); await next.click();
+  const minimums = {wlTruckReconQty:'25',wlTruckAgmQty:'4',wlTruckLiTimeQty:'2',wlTruck35AhQty:'4'};
+  for(let i=0;i<40;i++){
+    if(await card.locator('.cos-daily-signoff').isVisible()) break;
+    const entry = card.locator('[data-wl-truck-unit-entry]:visible');
+    const sim = card.locator('[data-wl-truck-sim-entry]:visible');
+    const battery = card.locator('.wl-truck-stock-grid input:visible');
+    const image = card.locator('[data-daily-photo]:visible');
+    if(await entry.count()) await entry.fill('0'+(i+2));
+    else if(await sim.count()) await sim.fill('0012345678901234567'+await sim.getAttribute('data-wl-truck-sim-entry'));
+    else if(await battery.count()) await battery.fill(minimums[await battery.getAttribute('id')]);
+    else if(await image.count() && !(await image.getAttribute('data-daily-photo')).endsWith(':2')) {
+      await image.setInputFiles(photo);
+      await expect(image.locator('..').locator('img')).toBeVisible();
+    }
+    await next.click();
+  }
+  await card.getByRole('radio',{name:'Type signature',exact:true}).check();
+  await card.getByRole('textbox',{name:'Type your full name',exact:true}).fill('Synthetic Service');
+  await next.click();
+  await card.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true}).check();
+  await card.getByRole('button',{name:'Complete & Send to Ops Manager'}).click();
+  await expect(panel).toBeVisible();
+  const saved=await page.evaluate(()=>fixture.calls.filter(c=>c.name==='complete_service_daily_report_v4'));
+  expect(saved).toHaveLength(1);expect(saved[0].args.p_photos).toHaveLength(18);
+  await panel.getByRole('button',{name:'Completed',exact:true}).click();
+  await expect(page.getByRole('dialog')).toContainText('Daily truck check');
+});

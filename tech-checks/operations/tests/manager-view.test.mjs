@@ -179,7 +179,9 @@ test('the door only wraps the Tech Check page, and the manager view is drawn by 
   assert.match(page, /return <ManagerDoor><section className='panel module operations-tools cos-approved-checks' aria-label='Tech Check workspaces'>/);
   // 3 Dec 2026: Tech Check stays on its page; the manager view is a button, never an automatic jump.
   assert.match(door, /return <>\{children\}<\/>;/);
-  assert.doesNotMatch(door, /useEffect|setTimeout|managerHello/);
+  assert.match(door, /if \(phone && allowed\) return <ManagerPhone/);
+  assert.match(door, /managerHello\(\)\.then/);
+  assert.doesNotMatch(door, /setTimeout/);
   assert.match(page, /<ManagerViewButton\/>/);
   assert.match(landing, /mounted\.showView\(takeBoardView\(\) \|\| 'leaveCams'\)/);
   assert.doesNotMatch(door, /cloneElement|Children\.|openLegacy|api\.|fetch\(|localStorage/);

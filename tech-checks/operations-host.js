@@ -213,7 +213,17 @@ function navigate(route, updateHistory = true) {
     } else if (ownerRoutes.has(route)) {
       window.show?.('owner');
       legacyOpen = true;
-      window.ownerAppNavigate?.(route);
+      const opened = window.ownerAppNavigate?.(route);
+      if (route === 'assign') {
+        Promise.resolve(opened).then(async () => {
+          if (activeTool !== 'assign' || !owner() || context()?.getEffectiveRole() !== 'owner') return;
+          const form = document.getElementById('ownerJobAssignments');
+          if (form?.querySelector?.('.owner-assign-command-grid')) {
+            const {guideManagerAssignment} = await import('./manager-assignment-phone.js');
+            guideManagerAssignment(form);
+          }
+        }).catch(() => {}); // The original assignment form remains available if it could not be prepared.
+      }
     }
   } finally { changingView = false; }
   present();
