@@ -1,5 +1,6 @@
 import {test, expect} from '@playwright/test';
 import {openWorkspace} from './navigation-helper.mjs';
+import {now} from './fleet-dashboard-fixtures.mjs';
 import {AVERY, RILEY, manager, mount, inBoard, seen, textOf, press, fill, rpcCalls, openManager, phoneManager} from './manager-view-fixtures.mjs';
 
 test('the owner gets a Manager tab instead of a tech check, and Tech Check opens it', async ({page}) => {
