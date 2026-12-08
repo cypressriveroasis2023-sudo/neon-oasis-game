@@ -2,7 +2,9 @@
 // units coming to me, units IT gave me, and giving a unit to another tech.
 // One question per screen, big buttons. The server checks everything again.
 import {truckClient, myUnits} from './client.js?v=truck-extras-v1';
+import {openTicketfreeReturns} from '../ticketfree-returns/host.js';
 import {deviceDraft, transferJpeg} from '../transfers/client.js';
+import {isPhoneSurface} from '../transfers/model.js';
 import {createDailySignoff, newSignature, signatureJpeg, hasSignatureInk} from '../service-signoff-ui.js';
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -27,7 +29,7 @@ const CHECKS = [
   ['all_parts', () => 'Is everything with it? (cables, mount, antenna)', 'All there', 'Something missing'],
 ];
 
-export function openMyTruck(context, {onChange = () => {}} = {}) {
+export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {}) {
   const client = truckClient(context);
   const dialog = node('dialog', '', 'tm-dialog'), bar = node('div', '', 'tm-bar'), status = node('p', '', 'tm-status'), body = node('div', '', 'tm-body');
   const closeButton = button('✕', () => close(), 'tm-icon'); closeButton.setAttribute('aria-label', 'Close');
@@ -108,6 +110,7 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
     const incoming = prior?.startsWith('take:') && data.coming.find(m => 'take:' + m.id === prior);
     if (prior === 'give' && drafts.has('give')) startGive(drafts.get('give'));
     else if (incoming && drafts.has(prior)) startTake(incoming, drafts.get(prior));
+    else if (initialTask === 'give' && myUnits(data).length && data.techs.length) startGive(drafts.get('give'));
     else render();
     tell(failed ? 'Saved drafts could not be read on this device.' : message, failed);
   }
@@ -116,11 +119,33 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
   function releasePhotoUrls() {
     for (const image of body.querySelectorAll('img[data-draft-photo]')) URL.revokeObjectURL(image.src);
   }
+  function addFromIt(u) {
+    return run('Saving…', () => client.putFromIt(u.type, u.tag)).then(ok => {
+      if (ok) { render(); tell(unitName(u) + ' is on your truck.'); }
+    });
+  }
+  function showTask() {
+    if (initialTask === 'give') {
+      body.append(node('h1', 'Give a unit to another tech', 'tm-title'));
+      if (myUnits(data).length && data.techs.length) body.append(button(drafts.has('give') ? 'Resume handoff' : 'Choose a unit', () => startGive(drafts.get('give')), 'tm-big tm-go'));
+      else body.append(node('p', myUnits(data).length ? 'No receiving technician is available.' : 'There are no units available on your truck.'));
+    } else if (initialTask === 'take') {
+      body.append(node('h1', 'Which unit are you receiving?', 'tm-title'));
+      for (const m of data.coming) body.append(button(unitName(m) + ' from ' + m.from, () => startTake(m, drafts.get('take:' + m.id)), 'tm-big tm-pick'));
+      if (!data.coming.length) body.append(node('p', 'No units from another technician are waiting for you.'));
+    } else {
+      body.append(node('h1', 'Which signed unit are you adding?', 'tm-title'));
+      for (const u of data.fromIt) body.append(button('Put ' + unitName(u) + ' on my truck', () => addFromIt(u), 'tm-big tm-go'));
+      if (!data.fromIt.length) body.append(node('p', 'No signed IT units are waiting to go on your truck.'));
+    }
+    body.append(button('Back to Tech Check', close, 'tm-small'));
+  }
   function render() {
     releasePhotoUrls();
     body.replaceChildren();
     if (!data) return;
     if (flow) { flow.render(); draftStatus(); return; }
+    if (initialTask) return showTask();
     body.append(node('h1', 'My truck', 'tm-title'));
     for (const m of data.coming) {
       const card = node('section', '', 'tm-card tm-alert');
@@ -134,7 +159,7 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
     for (const u of data.fromIt) {
       const card = node('section', '', 'tm-card tm-alert');
       card.append(node('h2', 'IT gave you ' + unitName(u)), node('p', 'You signed for it. Put it on your truck in the app.'));
-      card.append(button('Put ' + unitName(u) + ' on my truck', () => run('Saving…', () => client.putFromIt(u.type, u.tag)).then(ok => { if (ok) { render(); tell(unitName(u) + ' is on your truck.'); } }), 'tm-big tm-go'));
+      card.append(button('Put ' + unitName(u) + ' on my truck', () => addFromIt(u), 'tm-big tm-go'));
       body.append(card);
     }
     const grid = node('section', '', 'tm-grid');
@@ -153,6 +178,16 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
     }
     body.append(grid);
     const units = myUnits(data);
+    const manage = node('section', '', 'tm-card');
+    manage.append(node('h2', 'Manage truck equipment'), node('p', 'Add from IT, return unused equipment to the shop, or hand it to another tech.'));
+    const receive = document.querySelector('[data-cos-start-here][data-sh-role="service"] [data-sh-tile="get"]');
+    if (receive) manage.append(button('Add equipment from IT', () => { if (busy || !valid()) return; close(); receive.click(); }, 'tm-big tm-go'));
+    manage.append(button('Return equipment to the shop', () => {
+      if (busy || !valid()) return;
+      close();
+      openTicketfreeReturns(context, {startWithUnusedReturn:true,onSaved:onChange});
+    }, 'tm-big tm-pick'));
+    body.append(manage);
     const giveDraft = drafts.get('give');
     if (giveDraft) {
       const card = node('section', '', 'tm-card');
@@ -286,8 +321,14 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
         for (const p of m.photos.slice(0, 3)) client.photoUrl(p).then(url => { if (!valid()) return; const img = node('img'); img.alt = first(m.from) + "'s photo"; img.src = url; pics.append(img); }).catch(() => {});
         body.append(node('p', 'Find the unit and look at it before you go on.', 'tm-note'), button('I have it in front of me', () => { t.at = 2; redraw(); }, 'tm-big tm-go'), refuse());
       } else if (t.at === 2) {
-        step(2, total, 'Check the unit', () => { t.at = 1; redraw(); });
-        for (const [key, ask, yes, no] of CHECKS) {
+        const oneAtATime = Boolean(initialTask) || isPhoneSurface();
+        const question = Math.max(0, Math.min(CHECKS.length - 1, Number(t.question) || 0));
+        step(2, total, oneAtATime ? unitName(m) : 'Check the unit', () => {
+          if (oneAtATime && question) t.question = question - 1;
+          else t.at = 1;
+          redraw();
+        });
+        for (const [key, ask, yes, no] of oneAtATime ? [CHECKS[question]] : CHECKS) {
           const q = node('fieldset', '', 'tm-check'); q.append(node('legend', ask(m)));
           const pick = v => () => { t.checks[key] = v; redraw(); };
           const a = button(yes, pick('pass'), 'tm-big tm-choice' + (t.checks[key] === 'pass' ? ' tm-on' : '')); a.setAttribute('aria-pressed', String(t.checks[key] === 'pass'));
@@ -296,6 +337,8 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
         }
         if (t.checks.number_matches === 'problem') {
           body.append(node('p', "The number doesn't match, so don't take it.", 'tm-card tm-alert'), refuse());
+        } else if (oneAtATime && question < CHECKS.length - 1) {
+          if (t.checks[CHECKS[question][0]]) body.append(button('Next', () => { t.question = question + 1; redraw(); }, 'tm-big tm-go'));
         } else if (CHECKS.every(([k]) => t.checks[k])) {
           body.append(button('Next', () => { t.at = 3; redraw(); }, 'tm-big tm-go'));
         }
@@ -354,6 +397,11 @@ function sync() {
     mounted?.remove();
     mounted = button('🚚 My truck', () => { closePanel?.(); closePanel = openMyTruck(s.c, {onChange: () => { lastCount = 0; void count(); }}); }, 'tm-launch');
     mounted.dataset.cosMyTruck = '';
+    mounted.addEventListener('techcheck:truck-task', e => {
+      if (!['give', 'take', 'add'].includes(e.detail) || scope()?.id !== s.id) return;
+      closePanel?.();
+      closePanel = openMyTruck(s.c, {initialTask:e.detail,onChange:() => { lastCount = 0; void count(); }});
+    });
     target.prepend(mounted);
   }
   void count();

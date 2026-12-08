@@ -63,3 +63,15 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-two bu
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-card .tc-handoff-id{display:none!important}
 /* A button with a COS icon is display:flex!important there, so say again that a part of another step stays hidden. */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided [data-g]:not(.g-on){display:none!important}
+.tc-transfer form.tc-phone-guide .tc-guide{position:static}
+.tc-transfer .tc-phone-context,.tc-transfer .tc-phone-review{font-weight:700;overflow-wrap:anywhere}
+.tc-transfer .tc-phone-context{margin:5px 0;color:#eed9ae}
+.tc-transfer .tc-phone-restart button{display:block;width:100%;min-height:54px;margin:8px 0}
+html body .tc-transfer form.tc-phone-guide .tc-restart-hidden{display:none!important}
+.tc-transfer form.tc-phone-guide .tc-service-checks:has([data-g]):not(:has(.g-on)){display:none}
+.tc-transfer form.tc-phone-guide [data-gf]>legend{display:none}
+
+.tc-transfer form.tc-phone-guide .tc-phone-options.g-on{display:grid;gap:8px}
+.tc-transfer form.tc-phone-guide .tc-phone-options button{min-height:55px;text-align:left}
+.tc-transfer form.tc-phone-guide .tc-phone-options [aria-pressed=true]{border-color:#efcf88;background:#3b3223}
+.tc-transfer form.tc-phone-guide .tc-phone-native-choice.g-on{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;padding:0}

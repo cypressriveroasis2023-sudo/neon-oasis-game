@@ -2,9 +2,11 @@
 // does it (handoff desk, returns, My truck, Watchful setup), step by step. Nothing here writes anything:
 // every save goes through those screens and the server checks it again.
 import {transferClient} from '../transfers/client.js';
-import {canRecordReceipt} from '../transfers/model.js';
+import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=inspection-phone-v1';
+import {canRecordReceipt,isPhoneSurface} from '../transfers/model.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
+import {truckClient} from '../truck-moves/client.js?v=truck-extras-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import '../cos-look/service.js?v=tiles-20261203'; // the COS look and icons on the rest of the home
 
@@ -50,6 +52,11 @@ function whenMounted(sel, then, ms = 15000) {
 }
 
 let mounted = null, owner = '', scheduled = false;
+let phoneReceipt = null;
+function clearPhoneReceipt() {
+  if (phoneReceipt?.card) delete phoneReceipt.card.dataset.shReceiving;
+  phoneReceipt = null;
+}
 const scope = () => {
   const c = window.TechCheckContext, p = c?.getProfile?.(), id = c?.getSession?.()?.user?.id, role = c?.getRole?.();
   if (!id || p?.user_id !== id || p.active !== true || p.archived_at || !['service', 'it'].includes(role) || document.getElementById('appView')?.classList.contains('hidden') || document.body.classList.contains('owner-test-role-preview')) return null;
@@ -63,18 +70,122 @@ function placeFor(role) {
   return host?.querySelector('.tc-transfer') ? {first: host} : null;
 }
 
+// A phone starts with three jobs. The other tools stay accessible after a deliberate choice.
+function phonePanel(s, panel, list) {
+  panel.dataset.shPhone = '';
+  const forRole = selector => '#wlSvcHome ' + selector;
+  const openChoices = (title, choices) => {
+    const {body, done} = sheet(title);
+    for (const [icon, label, detail, select] of choices) {
+      body.append(job(icon, label, detail, () => { done(); select(); }));
+    }
+  };
+  const openReceipt = () => {
+    if (!click(forRole('[data-wl-service-truck-inventory]'))) return;
+    // The legacy button may authorize asynchronously before its inventory card exists.
+    phoneReceipt = {actor:s.id, card:null, desk:null};
+    sync();
+  };
+  if (s.role === 'it') {
+    list.append(
+      tile('out', 'outToTech', 'Check out a unit', 'Truck stock, install or swap', () => startJob({kind: 'checkout'})),
+      tile('in', 'checkIn', 'Check in a return', 'Receive a unit at the shop', () => checkInChoice(s)),
+      tile('waiting', 'signFor', 'My handoffs', 'Review handoffs and follow up', () => {
+        panel.dataset.shRecords = '';
+        const host = panel.parentElement;
+        host.querySelector('.tc-transfer')?.scrollIntoView({block: 'start'});
+        host.querySelector('.tc-transfer h2')?.focus?.();
+      })
+    );
+  } else {
+    const dailyChoice = () => {
+      const status = selector => document.querySelector(forRole(selector))?.querySelector('small')?.textContent || '';
+      openChoices('Which daily check?', [
+        ['truckCheck', 'Truck and trailer inspection', status('[data-wl-svc="inspect"]'), () => click(forRole('[data-wl-svc="inspect"]'))],
+        ['inventory', 'Truck inventory and photos', status('[data-wl-service-truck-inventory]'), () => click(forRole('[data-wl-service-truck-inventory]'))]
+      ]);
+    };
+    const truckTask = task => document.querySelector(forRole('[data-cos-my-truck]'))?.dispatchEvent(
+      new CustomEvent('techcheck:truck-task', {detail: task})
+    );
+    const moveChoice = () => openChoices('What do you need to do with this unit?', [
+      ['handOver', 'Give a unit to another tech', 'Send from your truck', () => truckTask('give')],
+      ['truck', 'Receive from another tech', 'Check and sign for the unit', () => truckTask('take')],
+      ['inventory', 'Put a signed IT unit on my truck', 'Equipment you already received from IT', () => truckTask('add')],
+      ['bringBack', 'Return a unit to IT', 'Swap, pickup or unused equipment', () => click(forRole('[data-cos-ticketfree-returns]'))]
+    ]);
+    list.append(
+      tile('day', 'truckCheck', 'Start my day', 'Inspect and check truck stock', dailyChoice),
+      tile('get', 'signFor', 'Receive a unit', 'Check and sign for equipment from IT', openReceipt),
+      tile('truck', 'handOver', 'Move or return a unit', 'Another truck or back to IT', moveChoice)
+    );
+  }
+  const links = node('div', '', 'sh-tools');
+  const link = (icon, title, run) => {
+    const button = node('button', title); button.type = 'button'; button.prepend(cosIcon(icon));
+    button.onclick = run; return button;
+  };
+  links.append(link('signFor', 'Completed', () => void completed(s)), link('whereIs', 'More tools', () => {
+    const choices = [['whereIs', 'Find a unit', 'Search handoffs, returns and setup', () => whereIs(s)]];
+    if (s.role === 'service') choices.push(['truck', 'My truck stock and history', 'Review units and earlier moves', () => click(forRole('[data-cos-my-truck]'))]);
+    if (s.role === 'it') choices.push(['signFor', 'Waiting on Service', 'Who still needs to sign', () => waitingOnService(s)]);
+    if (s.role === 'service' || document.querySelector('#cosITDailyHost [data-cos-watchful-setup]')) {
+      choices.push(['install', 'Camera tests', 'Start or resume a test', () => watchful('')]);
+    }
+    openChoices('More Tech Check tools', choices);
+  }));
+  panel.append(links);
+  if (s.role === 'it') {
+    const back = link('bringBack', 'Back to Tech Check', () => { delete panel.dataset.shRecords; panel.querySelector('[data-sh-tile="waiting"]')?.focus(); });
+    back.className = 'sh-records-back'; panel.append(back);
+  }
+  return panel;
+}
+async function completed(s) {
+  const {body} = sheet('Completed');
+  body.append(node('p', 'Reading completed checks…', 'sh-note'));
+  const reads = [transferClient(s.c).read().then(d => d.transfers.flatMap(t =>
+    ['accepted', 'returned_review', 'returned_repair'].includes(t.state) ? [{
+      title: (t.manifest || []).map(item => item.family + ' ' + item.unit_tag).join(' · '),
+      detail: t.state === 'accepted' ? 'Signed for by ' + t.service_name : 'Checked back in by IT',
+      at: t.updated_at || t.created_at
+    }] : [])),
+    ticketfreeClient(s.c).read().then(d => (d.returns || []).filter(r => ['checked_in', 'repair'].includes(r.state)).map(r => ({
+      title: r.family + ' ' + r.unit_tag, detail: r.state === 'repair' ? 'Checked in for repair' : 'Returned to IT', at: r.received_at
+    })))];
+  if (s.role === 'service') reads.push(truckClient(s.c).read().then(d => d.recent.filter(m => m.state === 'accepted').map(m => ({
+    title: m.type + ' ' + m.tag, detail: 'Signed truck transfer · ' + m.from + ' → ' + m.to, at: m.decidedAt
+  }))));
+  if (s.role === 'service') reads.push(s.c.db.rpc('service_daily_report_status_v1', {}).then(({data,error}) => {
+    if (error) throw error;
+    return (data || []).map(r => ({title: 'Daily truck check', detail: 'Inspection, inventory and photos saved', at: r.submitted_at}));
+  }));
+  const results = await Promise.allSettled(reads);
+  if (!body.isConnected || scope()?.id !== s.id) return;
+  const entries = results.flatMap(r => r.status === 'fulfilled' ? r.value : []).sort((a,b) => String(b.at || '').localeCompare(String(a.at || '')));
+  body.replaceChildren();
+  for (const entry of entries) {
+    const card = node('article', '', 'sh-unit'); card.append(node('h3', entry.title), node('p', entry.detail));
+    if (entry.at) card.append(node('small', when(entry.at) + ' Central'));
+    body.append(card);
+  }
+  if (results.some(r => r.status === 'rejected')) body.append(node('p', 'Some completed records could not be read. Reopen Completed to retry.', 'sh-note'));
+  else if (!entries.length) body.append(node('p', 'No completed checks in the current records.', 'sh-note'));
+}
+
 function panelFor(s) {
   const panel = node('section', '', 'sh-panel sh-board'); panel.dataset.cosStartHere = ''; panel.dataset.shRole = s.role;
   panel.setAttribute('aria-label', 'Tech Check');
   const head = node('div', '', 'sh-head');
-  head.append(node('p', 'TECH CHECK', 'sh-kicker'), node('h2', 'Equipment in and out', 'sh-title'));
+  head.append(node('p', 'TECH CHECK', 'sh-kicker'), node('h2', isPhoneSurface() ? 'What do you need to do?' : 'Equipment in and out', 'sh-title'));
   panel.append(head);
   const list = node('div', '', 'sh-list sh-tiles'); panel.append(list);
+  if (isPhoneSurface()) return phonePanel(s, panel, list);
   if (s.role === 'it') {
     list.append(
-      tile('out-truck', 'outToTech', 'Send to a Service tech', 'A spare for their truck', () => startJob({kind: 'checkout', purpose: 'truck_replenishment'})),
+      tile('out-truck', 'outToTech', 'Send to a Service tech', 'Add equipment to their truck', () => startJob({kind: 'checkout', purpose: 'truck_replenishment'})),
       tile('out-install', 'outToSite', 'Send for an install', 'It goes to a job site', () => startJob({kind: 'checkout', purpose: 'installation'})),
-      tile('in', 'checkIn', 'Check a unit in', 'It came back to the shop', () => checkInChoice(s), 'sh-wide sh-in'),
+      tile('in', 'checkIn', 'Check a unit in', 'Accept a truck or site return to the shop', () => checkInChoice(s), 'sh-wide sh-in'),
       tile('waiting', 'signFor', 'Waiting on Service', 'Sent, not signed yet', () => waitingOnService(s)),
       tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
     );
@@ -85,7 +196,7 @@ function panelFor(s) {
         whenMounted('[data-techcheck-service-transfers]', () => startJob({kind: 'receipt'}));
       }, 'sh-wide'),
       tile('back', 'bringBack', 'Bring a unit back', 'Swap, pick up or unused', () => click('[data-cos-ticketfree-returns]')),
-      tile('truck', 'truck', 'My truck', 'Give or take a unit', () => click('[data-cos-my-truck]')),
+      tile('truck', 'truck', 'My truck', 'Add, return, or hand off equipment', () => click('[data-cos-my-truck]')),
       tile('tests', 'install', 'Camera tests', 'Start or resume a test', () => watchful('')),
       tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
     );
@@ -140,7 +251,7 @@ async function waitingOnService(s) {
       const at = (t.events || []).map(e => e.signed_at).filter(Boolean).sort().pop() || t.updated_at || t.created_at;
       if (at) card.append(node('small', when(at) + ' Central'));
       card.append(node('p', t.state === 'awaiting_service'
-        ? 'NEXT STEP: ' + t.service_name + ' opens Tech Check and taps "Get a unit from IT". Sent to the wrong tech? Close this and tap "Cancel this handoff" on its card.'
+        ? t.service_name + ' can sign on their phone. Open Tech Check and tap “Receive a unit”. To correct the recipient, open this handoff and tap “Cancel this handoff”.'
         : 'NEXT STEP: James reviews it and completes it, or you cancel it on its card and hand it over again.', 'sh-note'));
       body.append(card);
     }
@@ -252,8 +363,32 @@ function whereIs(s) {
 }
 
 function sync() {
-  const s = scope(), identity = s ? s.id + ':' + s.role : '';
-  if (owner !== identity) { mounted?.remove(); mounted = null; owner = identity; }
+  const s = scope(), phone = isPhoneSurface(), identity = s ? s.id + ':' + s.role + ':' + phone : '';
+  syncInspectionQuestion(document.getElementById('wlInspection'), s?.role === 'service' && phone);
+  if (phoneReceipt && (!phone || s?.role !== 'service' || s.id !== phoneReceipt.actor)) clearPhoneReceipt();
+  if (s?.role === 'service') {
+    const card = document.getElementById('wlSvcTruckInventory');
+    if (card && (card.style.display === 'none' || card.classList.contains('hidden'))) {
+      if (phoneReceipt?.card === card) clearPhoneReceipt();
+      delete card.dataset.shReceiving;
+    } else if (card && phoneReceipt) {
+      phoneReceipt.card = card;
+      card.dataset.shReceiving = '';
+      // Readiness can redraw the legacy card. Route the successor desk once too.
+      const desk = card.querySelector('[data-techcheck-service-transfers]');
+      if (desk && phoneReceipt.desk !== desk) {
+        phoneReceipt.desk = desk;
+        startJob({kind:'receipt'});
+      }
+    }
+    if (card && phone && card.hasAttribute('data-sh-receiving') && !card.querySelector('[data-sh-exit-receipt]')) {
+      const back = node('button', 'Back to Tech Check', 'wl-back'); back.type = 'button'; back.dataset.shExitReceipt = ''; back.dataset.wlHome = 'svc';
+      back.onclick = clearPhoneReceipt;
+      card.prepend(back);
+    }
+    if (phone) syncDailyGuide(card);
+  }
+  if (owner !== identity) { mounted?.remove(); mounted = null; owner = identity; document.querySelectorAll('.sh-sheet[open]').forEach(d => d.close()); }
   if (!s) return;
   const at = placeFor(s.role);
   if (!at) { mounted?.remove(); mounted = null; return; }
@@ -261,12 +396,17 @@ function sync() {
   if (at.before) { if (at.before.previousElementSibling !== mounted) at.before.before(mounted); }
   else if (at.first.firstElementChild !== mounted) at.first.prepend(mounted);
   // While a handoff form is open, the start screen folds away so the form is all the tech sees.
-  mounted.hidden = Boolean((at.first || at.before.parentElement).querySelector('.tc-transfer form'));
+  const desk = at.first?.querySelector('.tc-transfer');
+  mounted.hidden = desk && phone ? desk.dataset.tcScreen !== 'home' : Boolean((at.first || at.before.parentElement).querySelector('.tc-transfer form'));
   paintWaiting(); void readServiceWaiting();
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sh-tiles-v1', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=inspection-phone-v1', import.meta.url).href; document.head.append(css);
+  document.addEventListener('click', e => {
+    if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
+  }, true);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
+  window.matchMedia('(max-width: 900px)').addEventListener('change', schedule);
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow']) window.addEventListener(e, schedule);
   for (const e of ['techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => void readServiceWaiting(true));

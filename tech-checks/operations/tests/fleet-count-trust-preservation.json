@@ -398,7 +398,7 @@
     {
       "path": "it-daily-mode.browser.spec.mjs",
       "baselineBlob": "30566c2f5e51ff34d9d95bb8195d84f85de472c1",
-      "candidateBlob": "583ee997deab4240882bd129ff2a1cc10987b416",
+      "candidateBlob": "ea3d90e40200e306c822762bbcc772d203fcff30",
       "replacements": [
         {
           "from": "  const readCount=()=>state.calls.filter(call=>call.path===sourcePaths.cameras).length;\n  const scheduledRead=async()=>{\n    const before=readCount(),current=await frame.locator('body').evaluate(()=>Date.now());\n    await page.clock.pauseAt(new Date(current+1000));\n    await page.clock.setSystemTime(new Date(current+10*60000));\n    for(let tick=0;tick<61&&readCount()===before;tick++)await page.clock.runFor(1000);\n    await page.clock.resume();await expect.poll(readCount).toBe(before+1);\n  };\n  state.fail[sourcePaths.cameras]=true;\n  await scheduledRead();\n  await expect(frame.locator('.cos-fleet-message[role=\"alert\"]')).toContainText('source');\n  await expect(frame.locator('.cos-fleet-map-canvas')).toBeVisible();\n  delete state.fail[sourcePaths.cameras];\n  await scheduledRead();\n  await expect(frame.locator('.cos-fleet-message[role=\"alert\"]').filter({hasText:'Synthetic source unavailable'})).toHaveCount(0);\n  await expect(frame.locator('.cos-fleet-map-canvas')).toBeVisible();\n  await assertReadBoundary(page,state);\n});\n",
@@ -423,6 +423,11 @@
         {
           "from": "  await frame.locator('body').evaluate(()=>location.reload());\n  await expect(frame.locator('.cos-equipment-card')).toBeVisible();\n  await assertReadBoundary(page,state);",
           "to": "  // COS opens on the Fleet board: a page load at exactly #camera-health is moved to #fleet-dashboard (main.tsx).\n  await frame.locator('body').evaluate(()=>location.reload());\n  await readyFleet(frame);\n  await expect.poll(()=>frame.locator('body').evaluate(()=>location.hash)).toBe('#fleet-dashboard');\n  await assertReadBoundary(page,state);",
+          "count": 1
+        },
+        {
+          "from": "    if (url.origin === origin && ['/it-daily-host.js', '/it-feature-availability.js', '/field-map-display-host.js', '/verified-it-fleet-host.js', '/production-assignments-host.js', '/it-ticket-instructions-host.js', '/it-mhelp-projection.js', '/transfers/desk.js', '/transfers/equipment-search.js', '/transfers/model.js', '/transfers/readiness.js', '/transfers/client.js', '/service-signoff-ui.js', '/tech-check-rules.js'].includes(url.pathname)) {\n",
+          "to": "    if (url.origin === origin && ['/it-daily-host.js', '/it-feature-availability.js', '/field-map-display-host.js', '/verified-it-fleet-host.js', '/production-assignments-host.js', '/it-ticket-instructions-host.js', '/it-mhelp-projection.js', '/transfers/desk.js', '/transfers/phone-guide.js', '/transfers/checkout-sim-policy.js', '/transfers/equipment-search.js', '/transfers/model.js', '/transfers/readiness.js', '/transfers/client.js', '/service-signoff-ui.js', '/tech-check-rules.js'].includes(url.pathname)) {\n",
           "count": 1
         }
       ]

@@ -131,3 +131,20 @@ html body.cos-operations-legacy #appView #view-owner #ownerApp #ownerAppPage .ow
 html:has(body.cos-operations-host){width:100%;max-width:100%;overflow-x:hidden;overscroll-behavior-x:none}
 @supports(overflow:clip){html:has(body.cos-operations-host){overflow-x:clip}}
 body.cos-operations-host,#cosOperationsMount,#cosOperationsFrame{max-width:100%;min-width:0;overscroll-behavior-x:none}
+
+.manager-assign-prompt,.manager-assign-note,.manager-assign-controls {display:none}
+@media(max-width:767px) {
+  #view-owner #ownerJobAssignments .manager-assign-active {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:.8rem}
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-path,
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-path > .manager-assign-visible {min-width:0;grid-column:1/-1!important}
+  #view-owner #ownerJobAssignments .manager-assign-active.manager-assign-path > :not(.manager-assign-visible),
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-path > :not(.manager-assign-visible) {display:none!important}
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-prompt,
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-note:not(:empty),
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-controls {display:block}
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-note:empty {display:none}
+  #view-owner #ownerJobAssignments .manager-assign-active button {min-height:48px}
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-prompt button {display:block;width:100%;margin:.45rem 0;text-align:left}
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-controls {display:flex;gap:.65rem}
+  #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-controls button {flex:1}
+}

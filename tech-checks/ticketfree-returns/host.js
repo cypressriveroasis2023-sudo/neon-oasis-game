@@ -1,6 +1,7 @@
 import {ticketfreeClient} from './client.js?v=simple-20261020';
 import {batchDraft,prepareBatch,reasonLabel,savedReturnReason} from './batch-model.js?v=simple-20261020';
-import {servicePicker} from './service-picker.js?v=simple-20261020';
+import {servicePicker} from './service-picker.js?v=phone-20261208';
+import {phoneReturnView,intakeSteps} from './phone-steps.js';
 import {INTAKE_CHECKS,stateLabel,freshDraft,assertIntake} from './model.js?v=multi-20261020';
 import {deviceDraft,transferJpeg} from '../transfers/client.js';
 const node=(tag,text='',cls='')=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -11,33 +12,97 @@ function choose(options,value='',label='') {
  const s=node('select');if(label)s.setAttribute('aria-label',label);
  for(const [v,t] of options){const o=node('option',t);o.value=v;s.append(o);}s.value=value;return s;
 }
-export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
+export function openTicketfreeReturns(context,{onSaved=()=>{},startWithUnusedReturn=false}={}) {
  const client=ticketfreeClient(context),dialog=node('dialog','','cos-ticketfree-dialog'),title=node('div','CAMERAS ONSITE','cos-simple-brand'),status=node('p','','cos-ticketfree-status'),body=node('div'),toolbar=node('div','','cos-ticketfree-toolbar');
  let alive=true,generation=0,data=null,draft=null,draftKey='',busy=false,saveChain=Promise.resolve();
  const valid=()=>alive&&client.current()&&dialog.isConnected;
  const tell=(text,error=false)=>{if(!valid())return;status.textContent=text;status.setAttribute('role',error?'alert':'status');if(error)dialog.scrollTop=0;};
  const keep=()=>{const snapshot=structuredClone(draft),key=draftKey;saveChain=saveChain.catch(()=>{}).then(()=>deviceDraft(key,snapshot));return saveChain;};
- const close=()=>{if(busy)return;if(draft)void keep().catch(()=>{});alive=false;generation++;dialog.close();dialog.remove();};
+ function resetButton(item=null,name='') {
+  const control=button('Start over',()=>void startOver(item,name),'cos-ticketfree-start-over');
+  if(item)control.setAttribute('aria-label','Start over for '+name);
+  return control;
+ }
+ async function startOver(item=null,name='') {
+  if(busy||refresh.disabled||!draft||draft.request||!valid())return;
+  const previous=draft,key=draftKey;
+  const receiving=previous.kind==='receive';
+  const individual=!receiving&&previous.items.length>1;
+  if(individual&&(!item||!previous.items.some(entry=>entry.id===item.id)))return;
+  const record=receiving?data.returns.find(r=>r.id===previous.returnId):null;
+  const selection=receiving?null:previous.items[0]||data.truck.find(t=>t.equipment_key===previous.pendingUsedKey);
+  const unit=record?unitName(record.returned_key,record.family,record.unit_tag):selection&&(selection.name||selection.family+' '+selection.unit_tag);
+  const label=(receiving?'this IT check-in':'this Service return')+(unit?' for '+unit:'');
+  const message=individual
+   ? 'Start over for '+name+'? This removes its equipment selections. Other units and shared notes and photos will stay.'
+   : 'Start over? This clears the unfinished selections, answers, notes, and photos in '+label+'. Submitted work will not change.';
+  if(!window.confirm(message))return;
+  busy=true;
+  const controls=[...dialog.querySelectorAll('button,input,select,textarea')].map(n=>[n,n.disabled]);
+  for(const [n] of controls)n.disabled=true;
+  try {
+   await saveChain.catch(()=>{});
+   if(!valid()||draft!==previous||draftKey!==key)return;
+   const next=individual
+    ? {...previous,items:previous.items.filter(entry=>entry.id!==item.id),simpleStep:'form',phoneStep:'review',choiceTarget:null,choiceId:null,pendingUsedKey:'',query:'',page:0}
+    : receiving?freshDraft('receive',previous.returnId):batchDraft(freshDraft('submit'),data.equipment);
+   if(receiving){
+    next.returnRevision=previous.returnRevision;
+    next.needsReview=previous.needsReview;
+    if(next.needsReview)next.disposition='review';
+   }
+   if(individual)await deviceDraft(key,next);
+   else await deviceDraft(key,null,true);
+   if(!valid()||draft!==previous||draftKey!==key)return;
+   draft=next;render();dialog.scrollTop=0;tell(individual?'Cleared '+name+'. Other units and shared notes and photos were kept.':'Started over. Submitted work was not changed.');
+   body.querySelector('h2,h3')?.setAttribute('tabindex','-1');
+   body.querySelector('h2,h3')?.focus({preventScroll:true});
+  }catch(e){tell('Could not clear the draft. Your work was kept. Try again.',true);}
+  finally{busy=false;for(const [n,wasDisabled] of controls)if(n.isConnected)n.disabled=wasDisabled;}
+ }
+ const dismiss=()=>{alive=false;generation++;dialog.close();dialog.remove();};
+ async function close(){
+  if(busy)return;
+  if(!draft){dismiss();return;}
+  busy=true;dialog.inert=true;
+  try{await keep();if(valid())dismiss();}
+  catch(e){tell('Could not save this draft on the device. Keep this check open and retry.',true);}
+  finally{busy=false;dialog.inert=false;}
+ }
  const refresh=button('Refresh',()=>void load());
  refresh.textContent='↻';refresh.setAttribute('aria-label','Refresh');const closeButton=button('✕',close);closeButton.setAttribute('aria-label','Close');toolbar.append(title,refresh,closeButton);dialog.append(toolbar,status,body);document.body.append(dialog);
  dialog.addEventListener('cancel',e=>{e.preventDefault();close();});dialog.showModal();
  async function load(message='') {
   const rev=++generation;tell('Loading saved truck and return records…');refresh.disabled=true;
   try{const next=await client.read();if(!valid()||rev!==generation)return;data=next;
-   if(client.role==='service'&&!draft){draftKey='ticketfree:submit:'+client.actor;draft=batchDraft(await deviceDraft(draftKey)||freshDraft('submit'),data.equipment);if(!valid()||rev!==generation)return;}
+   if(client.role==='service'&&!draft){
+    draftKey='ticketfree:submit:'+client.actor;
+    const saved=await deviceDraft(draftKey);
+    if(!valid()||rev!==generation)return;
+    draft=batchDraft(saved||freshDraft('submit'),data.equipment);
+    if(startWithUnusedReturn&&(!saved||!saved.simpleStep||saved.simpleStep==='home')&&!draft.request&&!draft.items.length&&!draft.notes&&!draft.photos.length&&!draft.pendingUsedKey){
+     draft.simpleMode='truck_return';draft.simpleStep=phoneReturnView()?'choose':'form';draft.choiceTarget='returned';
+    }
+    startWithUnusedReturn=false;
+   }
    render();dialog.scrollTop=0;tell(message||'');
   }catch(e){tell(e.message,true);}finally{if(valid())refresh.disabled=false;}
  }
  function section(label,parent=body){const s=node('section','','cos-ticketfree-section');if(label)s.append(node('h3',label));parent.append(s);return s;}
  function render() {
   if(!valid()||!data)return;body.replaceChildren();
+  const inProgress=draft&&(draft.kind==='receive'||draft.items?.length||draft.simpleStep&&draft.simpleStep!=='home');
+  const closeLabel=phoneReturnView()&&inProgress?'Save & close':'Close';
+  closeButton.setAttribute('aria-label',closeLabel);if(closeButton.textContent!== (closeLabel==='Close'?'✕':closeLabel))closeButton.textContent=closeLabel==='Close'?'✕':closeLabel;
   if(draft?.kind==='receive'){renderIntake();return;}
   if(client.role==='service'){renderService();if((draft.simpleStep||(!draft.items.length?'home':'form'))==='home'){const history=node('details','','cos-simple-details');history.append(node('summary','My returns ('+data.pending_count+')'));body.append(history);renderReturns(history);}return;}
   body.append(node('h2','Equipment coming back'));renderReturns();
  }
  function renderService() {
   const root=section('');
-  servicePicker(root,{data,draft,save:keep,redraw:render,appendEvidence:appendNotes,appendPhotos,submit:()=>void submit(),tell});
+  servicePicker(root,{data,draft,save:keep,redraw:render,appendEvidence:appendNotes,appendPhotos,submit:()=>void submit(),tell,resetUnit:resetButton});
+   const hasProgress=(draft.simpleStep&&draft.simpleStep!=='home')||draft.items.length||draft.notes||draft.photos.length;
+   if(!draft.request&&draft.items.length<=1&&hasProgress)root.append(resetButton());
  }
  function appendNotesPhotos(fields) {appendNotes(fields);appendPhotos(fields);}
  function appendNotes(fields) {
@@ -45,7 +110,7 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
  }
  function appendPhotos(fields) {
   const photos=node('input');photos.type='file';photos.accept='image/*';photos.multiple=true;photos.setAttribute('capture','environment');photos.setAttribute('aria-label','Add equipment photos');
-  photos.onchange=async()=>{if(busy)return;busy=true;const rev=generation;try{for(const file of photos.files){if(draft.photos.length>=8)throw new Error('Use no more than eight photos.');const jpeg=await transferJpeg(file);if(!valid()||rev!==generation)return;draft.photos.push(jpeg);}await keep();if(valid()){render();tell('Photos kept in this device draft until submission.');}}catch(e){tell(e.message,true);}finally{busy=false;}};
+  photos.onchange=async()=>{if(busy)return;busy=true;dialog.inert=true;const rev=generation;try{for(const file of photos.files){if(draft.photos.length>=8)throw new Error('Use no more than eight photos.');const jpeg=await transferJpeg(file);if(!valid()||rev!==generation)return;draft.photos.push(jpeg);}await keep();if(valid()){render();tell('Photos kept in this device draft until submission.');}}catch(e){tell(e.message,true);}finally{busy=false;dialog.inert=false;}};
   fields.append(labeled(draft.kind==='receive'?'Photos (required — at least one of the unit as it arrived)':'Photos (required — at least one of what you are bringing back)',photos),node('small',draft.photos.length+' photo(s) in this draft'));
   if(draft.photos.length)fields.append(button('Clear draft photos',()=>{draft.photos=[];void keep();render();}));
  }
@@ -81,14 +146,21 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
  }
  function renderIntake() {
   const r=data.returns.find(x=>x.id===draft.returnId);if(!r){tell('This return is no longer in the queue. Refresh before continuing.',true);return;}
-  const s=section('Check in '+unitName(r.returned_key,r.family,r.unit_tag));s.append(returnCard(r,false));
+  const name=unitName(r.returned_key,r.family,r.unit_tag);
+  if(phoneReturnView()){
+   const queue=async()=>{if(busy)return;const current=draft;try{await keep();if(valid()&&draft===current){draft=null;draftKey='';render();}}catch(e){tell(e.message,true);}};
+   intakeSteps(section(''),{draft,name,save:keep,render,appendNotes,appendPhotos,reset:resetButton,queue,submit:()=>void submit(),tell});
+   return;
+  }
+  const s=section('Check in '+name);s.append(returnCard(r,false));
   const form=node('form'),fields=node('fieldset');fields.disabled=Boolean(draft.request);
   if(draft.request)s.append(node('p','Retry this saved receipt to verify it before starting another check-in.','cos-ticketfree-warning'));
   for(const [key,label] of INTAKE_CHECKS){const select=choose([['','Choose…'],['true','Pass / not applicable'],['false','Issue found']],typeof draft.checks[key]==='boolean'?String(draft.checks[key]):'',label);
    select.onchange=()=>{if(select.value==='')delete draft.checks[key];else draft.checks[key]=select.value==='true';void keep();};fields.append(labeled(label,select));}
   const received=node('input');received.type='checkbox';received.checked=draft.received;received.onchange=()=>{draft.received=received.checked;void keep();};fields.append(labeled('I have physically received and verified this unit.',received));
   const disposition=choose(draft.needsReview?[['review','Received — Unit ID review required']]:[['','Choose inventory destination'],['ready','Ready Shop inventory'],['repair','Needs repair — not available stock']],draft.disposition,'Inventory destination');disposition.onchange=()=>{draft.disposition=disposition.value;void keep();};fields.append(labeled('Inventory destination',disposition));appendNotesPhotos(fields);
-  form.append(fields,button(draft.request?'Retry and verify check-in':'Complete IT check-in',()=>void submit(),'cos-ticketfree-primary'));
+  if(!draft.request)form.append(resetButton());
+   form.append(fields,button(draft.request?'Retry and verify check-in':'Complete IT check-in',()=>void submit(),'cos-ticketfree-primary'));
   form.onsubmit=e=>{e.preventDefault();void submit();};s.append(form,button('Back to return queue',()=>{void keep();draft=null;draftKey='';render();}));
  }
  async function submit() {
@@ -118,7 +190,7 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
   finally{busy=false;for(const [n,disabled]of controls)if(n.isConnected)n.disabled=disabled;}
  }
  void load();
- return ()=>{busy=false;close();};
+ return ()=>{if(draft&&!busy)void keep().catch(()=>{});dismiss();};
 }
 let mounted=null,owner='',closePanel=null,scheduled=false,lastCountAt=0,countBusy=false;
 const scope=()=>{
@@ -147,7 +219,7 @@ async function updateCount() {
 }
 function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;sync();});}
 if(typeof document!=='undefined'){
- const css=node('link');css.rel='stylesheet';css.href=new URL('./style.css?v=simple-20261020',import.meta.url).href;document.head.append(css);
+ const css=node('link');css.rel='stylesheet';css.href=new URL('./style.css?v=phone-20261208',import.meta.url).href;document.head.append(css);
  new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});
  for(const event of ['techcheck:view-changed','techcheck:data-refreshed','pageshow','online'])window.addEventListener(event,schedule);
  document.addEventListener('visibilitychange',()=>{lastCountAt=0;schedule();});

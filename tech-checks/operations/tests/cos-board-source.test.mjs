@@ -13,11 +13,12 @@ test('the board carries no fleet data and reads nothing itself', () => {
   assert.deepEqual(files, [
     'boardApp.ts', 'boardCard.ts', 'boardData.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
+    'managerStockPhone.ts',
   ]);
   const map = JSON.parse(read('../src/cosBoard/boardMap.json'));
   // A plain base map of Texas and its projection numbers. No pins, units or sites.
   assert.deepEqual(Object.keys(map).sort(), ['N', 'W', 'counties', 'h', 'hl', 'hwy', 'kx', 'lakes', 'land', 'places', 'rivers', 'roads', 'states', 'urban', 'w']);
-  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardDown.ts')]) {
+  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts')]) {
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|googleapis|gstatic|supabase\.co|execute_sql/i);
   }
 });
@@ -114,7 +115,7 @@ test('the TV board is the board itself drawn large, switched on and off, with no
   // The screens take turns from the board's own units: nothing here reads a feed or counts on its own.
   assert.match(app, /const TV_SCREENS = \[\["power","Helios power"\],\["recon","Recons"\],\["down","Down units"\],\["field","Field totals"\],\["sched","Today's schedule"\]\];/);
   // The schedule screen only shows what COS saved from mHelpDesk; an old read says so, and another day's never shows.
-  assert.match(app, /if\(sc\.day!==CT_DAY\.format\(new Date\(\)\)\) return \{jobs:\[\], old:true, stale:true, readAt:sc\.readAt\};/);
+  assert.match(app, /if\(sc\.day!==chicagoDay\(new Date\(\)\)\) return \{jobs:\[\], old:true, stale:true, readAt:sc\.readAt\};/);
   assert.match(app, /TV\.vs=vs; TV\.c=c;/);
   // A screen's map shows that screen's units only, and the board's own map gets every pin back on leaving.
   assert.match(app, /M\.pts\.filter\(q=>\(M\.f==="all"\|\|q\.v\.status===M\.f\)&&\(!M\.only\|\|M\.only\(q\.v\)\)\)/);

@@ -10,9 +10,12 @@
  *    still sends nothing. The work log and the board's own tech check form need a place to save and are off.
  */
 import mapData from './boardMap.json';
+import {managerStockPhone} from './managerStockPhone';
+import {MANAGER_PHONE_MEDIA} from '../managerBridge';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
+import {chicagoDay} from '../dailyBoardData';
 import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
@@ -237,6 +240,19 @@ const VENDOR_CSS = `
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
 const RESPONSIVE_BOARD_CSS = `
+.mg-phone-flow.box{background:var(--manager-card,var(--cos-card));border-color:var(--manager-edge,var(--line));color:var(--manager-title,var(--cos-ink))}
+.mg-phone-flow .mg-phone-list{display:grid;gap:10px}
+.mg-phone-flow :is(h3,.mgfield,p){color:var(--manager-title,var(--cos-ink))}
+.mg-phone-flow :is(.lk,.tin){background:var(--manager-card,var(--s1));border-color:var(--manager-edge,var(--line));color:var(--manager-title,var(--cos-ink))}
+.mg-phone-flow .mg-phone-option small{color:var(--manager-status,var(--cos-mute))}
+.mg-phone-flow :is(button,input,textarea):focus-visible{outline:3px solid var(--manager-focus,var(--cos-lux));outline-offset:2px}
+
+.mg-phone-flow h3{font-size:1.35rem;line-height:1.25;text-transform:none;letter-spacing:normal;margin-bottom:16px}
+.mg-phone-flow .mg-phone-option{display:grid;align-content:center;gap:4px;text-align:left;min-height:62px;width:100%;padding:12px 16px;overflow-wrap:anywhere}
+.mg-phone-flow .mg-phone-option small{font-weight:400}
+.mg-phone-flow .mgfield{display:grid;gap:6px}
+.mg-phone-flow .tin{width:100%;box-sizing:border-box;min-height:48px}
+
 /* One grid gives field, camera, and shop count buttons the same footprint. */
 .cosb:not(.tv) #kpi{
   --count-height:92px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
@@ -313,6 +329,18 @@ const cleanups=[];
 const onWin=(type,fn,opt)=>{ window.addEventListener(type,fn,opt); cleanups.push(()=>window.removeEventListener(type,fn,opt)); };
 const onDoc=(type,fn,opt)=>{ document.addEventListener(type,fn,opt); cleanups.push(()=>document.removeEventListener(type,fn,opt)); };
 
+style.textContent += `
+#mgBack {min-height:44px;margin:.4rem 0 .7rem}
+@media ${MANAGER_PHONE_MEDIA} {
+  .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > .top,
+  .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > .asof,
+  .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > main > .tabs {display:none!important}
+}
+#mgEdit.mgphoneedit {display:grid;gap:.7rem}
+#mgEdit.mgphoneedit button {min-height:48px;width:100%;text-align:left}
+#mgEdit.mgphoneedit h3 {font-size:1.2rem;text-transform:none;letter-spacing:0}
+#viewManager > [hidden] {display:none!important}
+`;
 /* ---------- settings ---------- */
 const VCC_STALE_MIN = 45;                          // board reading older than this = stale banner
 const TZ = "America/Chicago";
@@ -2017,6 +2045,86 @@ const mgQty = v => /^\d{1,4}$/.test(String(v).trim()) ? Number(String(v).trim())
 const mgTool = (route,label) => h("button",{class:"lk",type:"button",onclick:()=>MGK.open(route)},label);
 const mgCheck = (tone,label,text) => h("div",{class:"chk"},h("span",{class:"dot "+tone}),h("div",null,h("b",{text:label}),h("span",{text:text})));
 
+const phoneManagerSections = {
+  truck: 'mgTrucks', inspection: 'mgChecks', conflicts: 'mgTrucks', handoff: 'mgX', received: 'mgX', handoffs: 'mgX', standard: 'mgStd',
+  sim: 'mgSim', vendor: 'mgVen', gaps: 'mgGap', cameras: 'mgNow',
+};
+function managerDetail(view) {
+  const [route, section, id] = String(view || '').split('/');
+  return route === 'manager' && Object.hasOwn(phoneManagerSections, section) ? {section, id} : null;
+}
+let detail = managerDetail(hooks.startView);
+const stockPhone = managerStockPhone(MGK, () => { mgDraw('phoneStock'); $('viewManager')?.querySelector('.mg-phone-flow h3')?.focus({preventScroll:true}); },
+  snapshot => { MG.data=snapshot; MG.at=Date.now(); }, value=>simSplit(value));
+const isStockDetail = () => detail && matchMedia(MANAGER_PHONE_MEDIA).matches && ['sim','standard'].includes(detail.section);
+function drawManagerDetail(part, vs) {
+  const {section, id} = detail;
+  const parent = $('viewManager'), visible = phoneManagerSections[section];
+  let back = $('mgBack');
+  if (!back) {
+    back = h('button', {id:'mgBack', class:'lk', type:'button', onclick:() => { if (!isStockDetail() || !stockPhone.back()) hooks.onTechCheck(true); }}, '‹ Tech Check');
+    parent.prepend(back);
+  }
+  back.hidden = false; back.disabled = MG.busy || (isStockDetail() && stockPhone.busy());
+  back.textContent = isStockDetail() && stockPhone.hasBack() ? '‹ Back' : '‹ Tech Check';
+  for (const panel of parent.children) if (panel !== back) panel.hidden = panel.id !== visible;
+  const box = $(visible), d = MG.data;
+  if (section === 'cameras') { if (!part || part === 'feed') mgNow(vs); return; }
+  if (!d) {
+    const failed = MG.state === 'failed';
+    box.replaceChildren(h('p', {role:'status'}, failed ? MG.err : 'Reading Tech Check records…'),
+      ...(failed ? [h('button', {class:'lk', type:'button', onclick:() => mgLoad(true)}, 'Try again')] : []));
+    return;
+  }
+  if (isStockDetail()) {
+    if (!part || part==='phoneStock') box.replaceChildren(stockPhone.render(section,d));
+    return;
+  }
+  const openDetail = (target, techId) => { detail = {section:target, id:techId}; mgDraw(); $('mgBack')?.focus(); };
+  if (section === 'conflicts') {
+    const idx = mgIndex(vs), conflicts = [];
+    for (const tech of d.techs.filter(t => !t.test)) {
+      for (const item of tech.units.filter(u => u.tag && u.status !== 'missing')) {
+        const name = item.type + ' ' + item.tag, unit = mgUnitOf(idx, name);
+        if (unit?.place === 'field') conflicts.push(h('button', {type:'button', class:'lk',
+          onclick:() => openDetail('truck', tech.id)}, name + ' · ' + tech.name + '’s truck / field board'));
+      }
+    }
+    const message = S.meta ? 'No truck units also appear in the field on this board reading.' : 'Waiting for the field board reading…';
+    box.replaceChildren(h('h3', {text:'Truck and field conflicts'}), ...(conflicts.length ? conflicts : [h('p', {role:'status',text:message})]));
+    return;
+  }
+  if (section === 'inspection') {
+    const tech = d.techs.find(t => t.id === id);
+    box.replaceChildren(tech ? mgChecks(d,[tech]) : h('p',{role:'status'},'This truck is no longer on the list.'));
+    if (tech) box.append(h('button', {type:'button',class:'lk',onclick:() => openDetail('truck',id)}, 'View truck stock'));
+    return;
+  }
+  if (section === 'truck') {
+    if (part && !['trucks', 'feed'].includes(part)) return;
+    const tech = d.techs.find(t => t.id === id);
+    if (!tech) { box.replaceChildren(h('p', {role:'status'}, 'This truck is no longer on the list.')); return; }
+    if (MG.edit && $('mgEdit') && part !== 'trucks') return;
+    box.replaceChildren(mgTruck(tech, mgIndex(vs)));
+    if (MG.edit) mgEditSync(tech);
+    else box.append(h('button', {type:'button',class:'lk',onclick:() => openDetail('inspection',id)}, 'View inspection results'));
+    return;
+  }
+  if (part === 'feed') return;
+  if (section === 'handoff') {
+    const x = d.exchanges?.find(row => row.id === id);
+    box.replaceChildren(x ? mgExchange(x, mgIndex(vs)) : h('p', {role:'status'}, d.exchanges ? 'This handoff is no longer on the list.' : 'The handoff log could not be read.'));
+  } else if (section === 'received') {
+    const rows = d.exchanges?.filter(row => row.state === 'accepted');
+    box.replaceChildren(h('h3', {text:'Received handoffs'}), ...(rows?.length ? rows.map(x => mgExchange(x, mgIndex(vs))) :
+      [h('p', {role:'status'}, rows ? 'No received handoffs.' : 'The handoff log could not be read.')]));
+  } else if (section === 'handoffs') box.replaceChildren(mgExchanges(d, mgIndex(vs)));
+  else if (section === 'vendor') box.replaceChildren(mgVendors() || h('p', {role:'status'}, 'Vendor follow-up is unavailable.'));
+  else if (section === 'sim') box.replaceChildren(mgSims(d));
+  else if (section === 'standard') box.replaceChildren(mgStd(d));
+  else if (section === 'gaps') box.replaceChildren(mgGaps(d));
+}
+
 function mgShow(on){ MG.on=on; $("tabManager").hidden=!on;
   $("tabTech").hidden = on || !(hooks && typeof hooks.onTechCheck==="function");
   if(MGK && typeof MGK.known==="function") MGK.known(on);
@@ -2029,12 +2137,17 @@ function mgLoad(fresh){
    .then(()=>{ if(S.view==="manager") mgDraw(); });
 }
 function mgStart(){
-  $("tabManager").addEventListener("click",()=>setView("manager"));
+  $("tabManager").addEventListener("click",()=>{
+    if (matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) { hooks.onTechCheck(true); return; }
+    detail = null;
+    for (const panel of $("viewManager").children) panel.hidden = panel.id === "mgBack";
+    setView("manager");
+  });
   if(!MGK) return;
-  if(hooks.startView==="manager" || (typeof MGK.wasKnown==="function" && MGK.wasKnown())) mgShow(true);
+  if(detail || hooks.startView==="manager" || (typeof MGK.wasKnown==="function" && MGK.wasKnown())) mgShow(true);
   mgLoad(false);
 }
-function mgOpen(){ vqLoad(); mgDraw(); if(MG.state==="idle" || MG.state==="failed" || (MG.state==="ready" && Date.now()-MG.at>60000 && !MG.edit && !MG.busy)) mgLoad(true); }
+function mgOpen(){ if (!detail || detail.section === "vendor") vqLoad(); mgDraw(); if(MG.state==="idle" || MG.state==="failed" || (MG.state==="ready" && Date.now()-MG.at>60000 && !MG.edit && !MG.busy)) mgLoad(true); }
 /* Which board unit a truck's unit is, when exactly one carries that name. */
 function mgIndex(vs){ const idx={}; for(const v of vs){ if(v.mhOnly && !v.name) continue; const k=mgKey(v.name); if(k) (idx[k]=idx[k]||[]).push(v); } return idx; }
 const mgUnitOf = (idx, name) => { const hit=idx[mgKey(name)]; return hit && hit.length===1 ? hit[0] : null; };
@@ -2042,6 +2155,7 @@ const mgUnitOf = (idx, name) => { const hit=idx[mgKey(name)]; return hit && hit.
 /* part: nothing for everything, or one of "checks", "trucks", "x", "tools"; "feed" is what a new camera reading can change. */
 function mgDraw(part){
   const vs = S.meta ? allViews() : [], feed = part==="feed";
+  if (detail) { drawManagerDetail(part, vs); return; }
   if(!part || feed) mgNow(vs);
   const d=MG.data;
   if(!d){
@@ -2140,9 +2254,62 @@ function mgChanges(t, e){ const out=[];
 /* Only a real change is worth a save: a save always sends the tech back to check the truck. */
 function mgReal(t, e){ return t.units.some(u=>(e.units[u.type]||"").trim()!==u.tag) || t.sims.some(s=>{ const now=(e.sims[String(s.slot)]||"").trim(); return now && now!==s.number; }) || t.stock.some(s=>{ const now=mgQty(e.stock[s.key]); return now!==null && now!==s.have; }); }
 function mgBad(t, e){ for(const s of t.stock) if(mgQty(e.stock[s.key])===null) return "Enter a whole number for "+s.label+"."; return ""; }
+function mgPhoneEditor(t, field) {
+  const draft = MG.edit;
+  const edit = draft.phone || (draft.phone = {step:'category', category:'', key:''});
+  const go = step => {
+    edit.step = step; draft.err = '';
+    if (step === 'value') edit.input = String((edit.category === 'unit' ? draft.units : edit.category === 'sim' ? draft.sims : draft.stock)[edit.key] ?? '');
+    mgDraw('trucks');
+    ($('mgEdit')?.querySelector('input') || $('mgEdit')?.querySelector('h3'))?.focus();
+  };
+  const pick = (label, action) => h('button', {type:'button', class:'lk', onclick:action}, label);
+  const title = text => h('h3', {tabindex:'-1', text});
+  const rows = edit.category === 'unit' ? t.units.map(u => ({key:u.type, label:u.type, current:u.tag || 'Empty'}))
+    : edit.category === 'sim' ? t.sims.map(s => ({key:String(s.slot), label:'SIM ' + s.slot, current:s.number || 'Empty'}))
+    : t.stock.map(s => ({key:s.key, label:s.label, current:s.have + ' of ' + s.need}));
+  const selected = rows.find(row => row.key === edit.key);
+  const cancel = pick('Cancel edit', () => { if (!MG.busy) { MG.edit = null; mgDraw('trucks'); } });
+  const controls = [];
+  if (edit.step === 'category') {
+    controls.push(title('What do you want to change?'));
+    for (const [key, label] of [['unit','Unit on this truck'],['sim','Spare SIM'],['stock','Battery count']])
+      controls.push(pick(label, () => { edit.category = key; edit.key = ''; go('item'); }));
+  } else if (edit.step === 'item') {
+    controls.push(title(edit.category === 'stock' ? 'Which battery?' : edit.category === 'unit' ? 'Which unit slot?' : 'Which SIM slot?'));
+    for (const row of rows) controls.push(pick(row.label + ' · ' + row.current, () => { edit.key = row.key; go(edit.category === 'unit' && t.units.find(u => u.type === row.key)?.tag ? 'action' : 'value'); }));
+    if (!rows.length) controls.push(h('p', {text:'No items in this category.'}));
+    controls.push(pick('Back', () => go('category')));
+  } else if (edit.step === 'action' && selected) {
+    controls.push(title('What should happen to ' + selected.label + ' ' + selected.current + '?'),
+      pick('Remove from this truck', () => { draft.units[edit.key] = ''; go('review'); }),
+      pick('Replace this unit', () => go('value')), pick('Back', () => go('item')));
+  } else if (edit.step === 'value' && selected) {
+    const values = edit.category === 'unit' ? draft.units : edit.category === 'sim' ? draft.sims : draft.stock;
+    const question = edit.category === 'unit' ? 'Which ' + selected.label + ' number goes on this truck?' :
+      edit.category === 'sim' ? 'Which SIM number goes in this slot?' : 'How many ' + selected.label + ' are on the truck?';
+    controls.push(title(question), field(selected.label, edit.input ?? '', value => { edit.input = value; },
+      edit.category === 'stock' ? {inputmode:'numeric',maxlength:'4'} : {}),
+      h('p', {id:'mgValueError', role:'alert'}), pick('Review change', () => {
+        const message = edit.category === 'stock' && mgQty(edit.input) === null ? 'Enter a whole battery count.' : !String(edit.input || '').trim() ? 'Enter a number to continue.' : '';
+        if (!message) values[edit.key] = edit.input;
+        if (message || !mgReal(t, draft)) { $('mgValueError').textContent = message || 'Enter a different value to save a change.'; return; }
+        go('review');
+      }), pick('Back', () => go('item')));
+  } else {
+    controls.push(title('Save this truck change?'), h('div', {id:'mgDiff'}),
+      h('button', {class:'fixbtn', id:'mgSave', type:'button', onclick:() => mgSave(t)}, 'Save truck'),
+      pick('Change another item', () => { if (!MG.busy) go('category'); }));
+  }
+  cancel.id = 'mgCancel';
+  return h('div', {class:'box mgtruck mgedit mgphoneedit',id:'mgEdit'},
+    h('p', {class:'who',text:t.name + '’s truck'}), ...controls, cancel);
+}
+
 function mgEditor(t){ const e=MG.edit;
   const field=(label, value, set, attrs)=>h("label",{class:"mgfield"},h("span",{text:label}),
     h("input",Object.assign({class:"tin",value:value,autocomplete:"off",autocapitalize:"characters",spellcheck:"false",maxlength:"40",oninput:ev=>{ set(ev.target.value); e.err=""; mgEditSync(t); }},attrs||{})));
+  if (detail?.section === "truck") return mgPhoneEditor(t, field);
   return h("div",{class:"tcard mgtruck mgedit",id:"mgEdit"},
     h("div",{class:"mgwho"},h("span",{class:"who",text:"Change "+t.name+"’s truck"})),
     h("h3",{text:"Units"}),
@@ -2167,7 +2334,8 @@ function mgEditSync(t){ const e=MG.edit, box=$("mgDiff"), btn=$("mgSave"); if(!e
             h("p",{class:"note",text:"It is saved with your name. "+mgFirst(t.name)+" then has to check the truck again in Tech Check before leaving."})]
          : h("p",{class:"note",text:"Nothing is changed yet."})].flat().filter(Boolean));
   btn.disabled = MG.busy || !real || !!bad; btn.textContent = MG.busy ? "Saving…" : "Save truck"; $("mgCancel").disabled = MG.busy;
-  for(const input of $("mgEdit").querySelectorAll("input")) input.disabled = MG.busy; }
+  for(const input of $("mgEdit").querySelectorAll("input")) input.disabled = MG.busy;
+  if (detail && $("mgBack")) $("mgBack").disabled = MG.busy; }
 async function mgSave(t){ const e=MG.edit; if(!e || MG.busy || !mgReal(t,e) || mgBad(t,e)) return;
   const kit={ units:{}, sims:{}, stock:{} };
   for(const u of t.units) kit.units[u.type]=(e.units[u.type]||"").trim();
@@ -2561,7 +2729,6 @@ function tvAreaRow(a){
 /* ---------- Today's schedule (James: the tech, the job and what they are doing) ----------
    Times are Chicago times. Nothing here decides a camera status; gold marks the time now, never a unit's state. */
 const CT_TIME = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
-const CT_DAY = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit"});
 const CT_LONG = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",weekday:"long",month:"long",day:"numeric"});
 const CT_HOUR = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",hourCycle:"h23"});
 const SCHED_OLD_MIN = 45;
@@ -2579,7 +2746,7 @@ function jobState(j, now){
 }
 function schedToday(){
   const sc=S.sched; if(!sc) return null;
-  if(sc.day!==CT_DAY.format(new Date())) return {jobs:[], old:true, stale:true, readAt:sc.readAt};
+  if(sc.day!==chicagoDay(new Date())) return {jobs:[], old:true, stale:true, readAt:sc.readAt};
   const old=!sc.readAt || (Date.now()-sc.readAt)/60000 > SCHED_OLD_MIN;
   return {jobs:sc.jobs.slice().sort((a,b)=>a.start-b.start||String(a.tech||"~").localeCompare(String(b.tech||"~"))), old, readAt:sc.readAt};
 }
@@ -2865,7 +3032,10 @@ cleanups.push(()=>clearInterval(tick));
 M.data = mapData;
 measureWide(); watchWidth();
 /* Camera Health in the side menu opens this board on its Cameras tab (James, 3 Dec 2026). The page around the board says which. */
-setView(MGK && hooks.startView==="manager" ? "manager" : hooks.startView==="cams" ? "cams" : "board");
+if (MGK && hooks.startView==="manager" && matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) {
+  setView("board");
+  queueMicrotask(()=>hooks.onTechCheck(true));
+} else setView(MGK && (hooks.startView==="manager" || detail) ? "manager" : hooks.startView==="cams" ? "cams" : "board");
 tvStart();
 void loadRouters(); void loadSpeakers();
 void loadFix();
@@ -3013,6 +3183,14 @@ function openByName(name){
 function setEdit(state){ S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(S.meta) render(); }
 function destroy(){ for(const fn of cleanups.splice(0)){ try{ fn(); }catch(_){} } clearTimeout(toastTimer); clearTimeout(announceTimer); clearTimeout(savedTimer); cancelAnimationFrame(M.raf); root.replaceChildren(); }
 /* "leaveCams": the side menu went back to Fleet. Only the Cameras tab gives way; any other tab (Manager, Punch list) stays. */
-const showView = vw => { if(vw==="manager" && MGK && !MG.on) mgShow(true); if(vw==="leaveCams"){ if(S.view==="cams") setView("board"); return; } if(VIEWS[vw] && S.view!==vw) setView(vw); };
+const showView = vw => {
+  if (vw==="manager" && MGK && matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) { hooks.onTechCheck(true); return; }
+  if (MGK && managerDetail(vw)) {
+    stockPhone.reset(); detail = managerDetail(vw);
+    if (!MG.on) mgShow(true);
+    setView("manager");
+    return;
+  }
+  if(vw==="manager" && MGK && !MG.on) mgShow(true); if(vw==="leaveCams"){ if(S.view==="cams") setView("board"); return; } if(VIEWS[vw] && S.view!==vw) setView(vw); };
 return { update, setEdit, setVcc, setMorning, setSwaps, setReports, setSchedule, destroy, root, setTurn: tvTurn, openByName, showView };
 }

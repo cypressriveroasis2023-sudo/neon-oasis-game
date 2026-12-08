@@ -1,0 +1,95 @@
+import {useEffect, useRef, useState} from 'react';
+import {openLegacy} from './api';
+import {readManager, type ManagerSnapshot, type ManagerTech} from './managerBridge';
+import './managerPhone.css';
+
+type Menu = 'home' | 'attention' | 'trucks' | 'completed' | 'tools' | 'records' | 'followup' | 'workTools' | 'teamTools' | 'testTrucks';
+const labels: Record<Menu, string> = {
+  home: 'What do you need to do?', attention: 'What needs attention?', trucks: 'Which truck?',
+  completed: 'What do you want to review?', tools: 'Which tool?', records: 'Which records?', followup: 'What do you want to follow up?', testTrucks: 'Which test truck?', workTools: 'Which check or workspace?', teamTools: 'Which team tool?',
+};
+function truckSummary(tech: ManagerTech) {
+  const issues = [];
+  if (!tech.inspection.done) issues.push('Inspection due');
+  else if (!tech.inspection.truck || tech.inspection.trailer === 'not_done') issues.push('Inspection needs review');
+  const missing = tech.units.filter(unit => unit.status === 'missing').map(unit => unit.type);
+  if (missing.length) issues.push('Missing ' + missing.join(', '));
+  else if (tech.stockCheck.state !== 'done') issues.push(tech.stockCheck.state === 'verify' ? 'Stock check due' : 'Stock short');
+  return issues.join(' · ') || (tech.ready ? 'Ready' : 'Readiness needs review');
+}
+function Tile({label, note, action}: {label: string; note?: string; action: () => void}) {
+  return <button type="button" className="manager-phone-tile" onClick={action}><span><b>{label}</b>{note && <small>{note}</small>}</span><span aria-hidden="true">›</span></button>;
+}
+export default function ManagerPhone({openDetail}: {openDetail: (section: string) => void}) {
+  const [menu, setMenu] = useState<Menu>('home');
+  const [snapshot, setSnapshot] = useState<ManagerSnapshot | null>(null);
+  const [error, setError] = useState('');
+  const [attempt, retry] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    let current = true;
+    readManager(attempt > 0, true).then(data => { if (current) { setSnapshot(data); setError(''); } },
+      reason => { if (current) setError(reason instanceof Error ? reason.message : 'Truck records could not be read.'); });
+    return () => { current = false; };
+  }, [attempt]);
+  useEffect(() => { heading.current?.focus({preventScroll: true}); }, [menu]);
+  const techs = snapshot?.techs.filter(tech => !tech.test);
+  const unready = techs?.filter(tech => !tech.ready);
+  const open = snapshot?.exchanges?.filter(x => ['awaiting_service', 'discrepancy'].includes(x.state));
+  const tile = (label: string, action: () => void, note?: string) => <Tile key={label} label={label} note={note} action={action}/>;
+  const board = (section: string) => () => openDetail(section);
+  const legacy = (route: string) => () => openLegacy(route);
+  const back: Menu = menu === 'followup' ? 'records' : menu === 'testTrucks' ? 'teamTools' : ['records','workTools','teamTools'].includes(menu) ? 'tools' : 'home';
+  const truckTile = (tech: ManagerTech) => <Tile key={tech.id} label={tech.name} note={truckSummary(tech)} action={board('truck/' + tech.id)}/>;
+  return <section className="manager-phone" aria-label="Manager Tech Check">
+    {menu !== 'home' && <button type="button" className="manager-phone-back" onClick={() => setMenu(back)}>‹ Back</button>}
+    <h2 ref={heading} tabIndex={-1}>{labels[menu]}</h2>
+    {menu === 'home' && <>
+      {tile('Needs attention', () => setMenu('attention'), unready && unready.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : undefined)}
+      {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
+      {tile('Assign a check', legacy('assign'))}
+      {tile('Completed', () => setMenu('completed'))}
+      <button type="button" className="manager-phone-back" onClick={() => setMenu('tools')}>More manager tools</button>
+    </>}
+    {menu === 'attention' && <>
+      {unready?.map(truckTile)}
+      {open?.map(x => <Tile key={x.id} label={x.items.join(', ') || 'Equipment handoff'} note={x.state === 'discrepancy' ? 'Differences to review' : 'Waiting for ' + x.to} action={board('handoff/' + x.id)}/>)}
+      {snapshot && !snapshot.exchanges && <p role="status">The handoff list could not be read.</p>}
+      {unready?.length === 0 && open?.length === 0 && <p>No open handoffs or truck readiness issues.</p>}
+      {tile('Truck and field conflicts', board('conflicts'))}
+      {tile('Other checks needing attention', legacy('attention'))}
+    </>}
+    {menu === 'trucks' && <>{techs?.map(truckTile)}{techs?.length === 0 && <p>No Service trucks are set up.</p>}</>}
+    {menu === 'testTrucks' && <>{snapshot?.techs.filter(t => t.test).map(truckTile)}{snapshot && !snapshot.techs.some(t => t.test) && <p>No test trucks are set up.</p>}</>}
+    {menu === 'completed' && <>
+      {tile('Completed checks', legacy('review'))}
+      {tile('Received handoffs', board('received'))}
+      {tile('Check history', legacy('history'))}
+    </>}
+    {menu === 'tools' && <>
+      {tile('Stock settings & records', () => setMenu('records'))}
+      {tile('Checks & workspaces', () => setMenu('workTools'))}
+      {tile('Team & accounts', () => setMenu('teamTools'))}
+    </>}
+    {menu === 'workTools' && <>
+      {tile('Check schedule', legacy('calendar'))}{tile('Handoffs & returns', legacy('handoffs'))}
+      {tile('IT workspace', legacy('it'))}{tile('Service workspace', legacy('service'))}
+      {tile('Check activity', legacy('activity'))}
+    </>}
+    {menu === 'teamTools' && <>
+      {tile('Truck & team readiness', legacy('team'))}{tile('Technician accounts', legacy('accounts'))}
+      {tile('Test trucks', () => setMenu('testTrucks'))}{tile('Owner test center', legacy('testcenter'))}
+    </>}
+    {menu === 'records' && <>
+      {tile('Truck standards & transfers', board('standard'))}{tile('SIM drawer', board('sim'))}
+      {tile('Checked equipment', legacy('units'))}{tile('Handoffs & follow-up', () => setMenu('followup'))}
+    </>}
+    {menu === 'followup' && <>
+      {tile('Handoff checks', board('gaps'))}{tile('Handoff history', board('handoffs'))}
+      {tile('Vendor follow-up', board('vendor'))}{tile('Camera status', board('cameras'))}
+    </>}
+    {(!snapshot || error) && ['attention','trucks','testTrucks'].includes(menu) && (error ?
+      <div role="alert"><p>{error}</p><button type="button" className="manager-phone-back" onClick={() => { setError(''); retry(n => n + 1); }}>Try again</button></div> :
+      <p role="status">Reading Tech Check records…</p>)}
+  </section>;
+}

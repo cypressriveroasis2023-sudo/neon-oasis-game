@@ -20,7 +20,17 @@ async function mount(page){
  await page.clock.install({time:new Date(start-60000)});await page.clock.pauseAt(new Date(start));
  await page.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url());
-  if(url.pathname==='/saved-camera-refresh-fixture')return route.fulfill({contentType:'text/html',body:`<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}iframe{width:100%;height:100vh;border:0}</style><iframe src="/#fleet-dashboard"></iframe><script>addEventListener('message',e=>{if(e.origin===location.origin&&e.data.type==='COS_OPERATIONS_TOKEN_REQUEST')e.source.postMessage({type:'COS_OPERATIONS_TOKEN_RESPONSE',requestId:e.data.requestId,role:'owner',accessToken:'synthetic-saved-refresh-only'},location.origin)})</script>`});
+  if(url.pathname==='/saved-camera-refresh-fixture')return route.fulfill({contentType:'text/html',body:`<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}iframe{width:100%;height:100vh;border:0}</style><iframe src="/#fleet-dashboard"></iframe><script>
+   addEventListener('message',e=>{
+    if(e.origin!==location.origin||e.source!==document.querySelector('iframe').contentWindow)return;
+    const {type,kind,requestId}=e.data;
+    if(type==='COS_OPERATIONS_TOKEN_REQUEST')e.source.postMessage({type:'COS_OPERATIONS_TOKEN_RESPONSE',requestId,role:'owner',accessToken:'synthetic-saved-refresh-only'},e.origin);
+    if(type==='COS_MANAGER_REQUEST'){
+     const reply=kind==='hello'?{}:kind==='read'?{snapshot:{day:'2026-10-13',techs:[],exchanges:[]}}:{error:'forbidden'};
+     e.source.postMessage({type:'COS_MANAGER_RESPONSE',requestId,...reply},e.origin);
+    }
+   });
+  </script>`});
   if(url.hostname==='127.0.0.1')return route.continue();
   if(/(?:^|\.)(?:tile\.openstreetmap\.org|basemaps\.cartocdn\.com)$/.test(url.hostname))return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'});
   if(!url.pathname.endsWith('/functions/v1/cos-operations-pages'))return route.abort('blockedbyclient');
@@ -93,11 +103,15 @@ test('hidden tabs pause saved reads and visibility resumes one coalesced pair',a
 test('returning to Fleet keeps the cached pair original refresh deadline',async({page})=>{
  const {app,state}=await mount(page);
  const savedHealth=app.locator('.cos-fleet-heading > div > small'),originalRead=await savedHealth.innerText();
- // Use the static Tech Check directory while Fleet is unmounted. Phone More
- // is a dialog over Fleet, so it does not exercise unmount/reentry. An unrelated workspace's
- // authenticated polling must not run through this synthetic clock jump.
+ // Tech Check unmounts Fleet. Its owner landing reads a single saved snapshot on phones.
+ // Phone More would leave Fleet mounted beneath its dialog.
  await openWorkspace(app,'Tech Check');
- await expect(app.getByRole('region',{name:'Tech Check workspaces',exact:true})).toBeVisible();
+ if(page.viewportSize().width<=767){
+  const manager=app.getByRole('region',{name:'Manager Tech Check',exact:true});
+  await expect(manager.getByRole('button',{name:/^Trucks & stock.*0 of 0 ready/})).toBeVisible();
+ }else{
+  await expect(app.getByRole('region',{name:'Tech Check workspaces',exact:true})).toBeVisible();
+ }
  await expect(app.locator('.cos-fleet-dashboard')).toHaveCount(0);
  await page.clock.runFor(537000); // Nine minutes from the original saved pair.
  expect(await app.locator('body').evaluate(()=>Date.now())).toBe(start+540000);

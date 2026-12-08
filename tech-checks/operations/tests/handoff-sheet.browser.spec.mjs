@@ -1,155 +1,176 @@
 import {test,expect} from '@playwright/test';
-import {mountTransfers,SERVICE,passServiceChecks,setFamily} from './helpers/transfer-fixture.mjs';
+import {mountTransfers} from './helpers/transfer-fixture.mjs';
 
-// Walks the printed "COS Equipment Handoff — How To" sheet step by step, on a phone,
-// with the real Tech Check screens and the handoff rules loaded in the test database.
-// If a step on the sheet stops being true, this file fails.
+// The two sides of the handoff sheet, driven through the real phone questions.
+// The fixture executes the signed handoff and custody rules in a disposable database.
 const photo={name:'unit.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64')};
-let f;test.afterEach(async()=>{await f?.close();f=null;});
-const typedSignature=async(page,name)=>{await page.getByRole('radio',{name:'Type signature',exact:true}).check();await page.getByRole('textbox',{name:'Type your full name',exact:true}).fill(name);const c=page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true});if(!(await c.isChecked()))await c.check();};
+const SIM='89852350825066019344';
 const NOTE_OK='This note is only information — the equipment is ready';
+let f;
+test.afterEach(async()=>{await f?.close();f=null;});
+test.beforeEach(async({page})=>{
+  const viewport=page.viewportSize();
+  if(!viewport||viewport.width>900)await page.setViewportSize({width:390,height:844});
+});
+const button=(page,name)=>page.getByRole('button',{name,exact:true});
+const next=page=>button(page,'Next').click();
+const title=page=>page.locator('.tc-guide-name');
+const error=page=>page.locator('[data-transfer-submit-error]');
+const receiptRows=async()=> (await f.db.query("select snapshot from app_private.techcheck_transfer_events where kind='receipt'")).rows;
+
+async function stockUnit(page,{currentPolicy=false}={}){
+  await button(page,'Check Out / Hand Off').click();
+  await expect(title(page)).toHaveText('What is this unit for?');
+  await expect(button(page,currentPolicy?'New install':'Installation')).toBeVisible();
+  if(currentPolicy)await expect(button(page,'Swap a unit')).toBeVisible();
+  await button(page,currentPolicy?'Service truck stock':'Truck replenishment').click();
+  await next(page);
+  await button(page,'Synthetic Service').click();
+  await next(page);
+  await page.getByLabel('Select equipment',{exact:true}).selectOption('sniper:001');
+  await expect(page.locator('.tc-phone-context')).toContainText('Sniper 001');
+  await next(page);
+}
+async function openReceipt(page,purpose='truck_replenishment'){
+  f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:purpose});
+  await expect(page.getByText('Equipment received from IT').first()).toBeVisible();
+  await button(page,'Verify equipment received').click();
+  await expect(title(page)).toHaveText('Did you receive this unit as listed?');
+}
+async function asListed(page){
+  await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();
+  await next(page);
+}
+async function serviceChecks(page,{firstProblem=false,checkBlank=false}={}){
+  const picks=page.locator('select[data-service-check]');
+  const total=await picks.count();
+  expect(total).toBeGreaterThan(3);
+  await expect(picks.first().locator('option')).toHaveText(['Choose Pass or Problem','Pass','Problem']);
+  for(let i=0;i<total;i++){
+    await expect(title(page)).toHaveText('How did this check go?');
+    const pass=button(page,'Pass'),problem=button(page,'Problem');
+    await expect(pass).toHaveCount(1);await expect(problem).toHaveCount(1);
+    if(i===0&&checkBlank){
+      await next(page);await expect(error(page)).toContainText('Answer this question');
+      await expect(button(page,'Sign & confirm received')).toBeHidden();
+      expect(await receiptRows()).toHaveLength(0);
+    }
+    const answer=i===0&&firstProblem?problem:pass;
+    await answer.click();await expect(answer).toHaveAttribute('aria-pressed','true');await next(page);
+  }
+}
+async function takePhoto(page){
+  await expect(title(page)).toHaveText('Can you photograph this unit?');
+  await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);
+  await expect(page.locator('.tc-evidence:not(.tc-original-evidence) img').last()).toBeVisible();
+  await next(page);
+}
+async function note(page,text){
+  await expect(title(page)).toHaveText('Anything to note?');
+  const field=page.getByLabel('Transfer notes',{exact:true});
+  if(!await field.isVisible())await page.getByText('Add a note (optional)',{exact:true}).click();
+  await field.fill(text);await next(page);
+}
+async function confirmNote(page,warning){
+  await expect(title(page)).toHaveText('Is the equipment ready?');
+  await expect(page.locator('[data-note-ready]')).toContainText(warning);
+  await next(page);await expect(error(page)).toContainText('Correct the note or confirm');
+  await page.getByRole('checkbox',{name:NOTE_OK,exact:true}).check();await next(page);
+}
+async function reviewSignature(page,name,submit){
+  await expect(title(page)).toHaveText('Can you sign for this work?');
+  await expect(button(page,submit)).toBeHidden();
+  await page.getByRole('radio',{name:'Type signature',exact:true}).check();
+  await page.getByRole('textbox',{name:'Type your full name',exact:true}).fill(name);await next(page);
+  await expect(title(page)).toHaveText('Ready to submit?');
+  await page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true}).check();
+  await expect(button(page,submit)).toBeVisible();
+}
 
 test('page 1 (IT): every step on the sheet works as written',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page);
- await f.db.query("insert into app_private.sim_drawer(sim_number,carrier) values('89852350825066019344','Smart SIM 2.0')");
- await page.reload();
- // 1. Open Tech Check and tap Check Out / Hand Off
- await page.getByRole('button',{name:'Check Out / Hand Off',exact:true}).click();
- // 2. Pick what it is for: Truck replenishment or Installation
- const purpose=page.getByLabel('What is this equipment for?',{exact:true});
- await expect(purpose.locator('option')).toContainText(['Truck replenishment','Installation']);
- await purpose.selectOption('truck_replenishment');
- // 3. Pick the tech under Receiving Service technician
- await page.getByLabel('Receiving Service technician').selectOption(SERVICE);
- // 4. Pick the unit under Select equipment, then tap Add unit to handoff
- await page.getByLabel('Select equipment').selectOption('sniper:001');
- await page.getByRole('button',{name:'Add unit to handoff',exact:true}).click();
- await setFamily(page,'Sniper');await page.getByLabel('Unit number 1',{exact:true}).fill('001');
- await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('N/A');
- // 5. SIM: use Pick a SIM from the drawer (fills the full number; no typing)
- await page.getByLabel('Pick a SIM from the drawer 1',{exact:true}).selectOption('89852350825066019344');
- await expect(page.getByLabel('Exact SIM numbers (one per line; blank only when none) 1',{exact:true})).toHaveValue('89852350825066019344');
- // 6. Tick every check and take the unit photo. A check left unticked stops the handoff.
- const checks=await page.locator('fieldset input[type=checkbox]').all();expect(checks.length).toBeGreaterThan(3);
- for(const c of checks.slice(1))await c.check();
- await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img')).toBeVisible();
- await typedSignature(page,'Synthetic IT');
- await page.getByRole('button',{name:'Sign & send handoff',exact:true}).click();
- await expect(page.locator('.tc-submit-error')).toContainText('Finish the required equipment check');
- expect((await f.db.query('select * from app_private.techcheck_transfers')).rows).toHaveLength(0);
- await checks[0].check();
- // 7. Notes: a note that says something is still needed stops the handoff until fixed or confirmed
- await page.getByLabel('Transfer notes',{exact:true}).fill('Need semitry sim.');
- await typedSignature(page,'Synthetic IT');
- await page.getByRole('button',{name:'Sign & send handoff',exact:true}).click();
- await expect(page.locator('.tc-submit-error')).toContainText('Your note says something is still needed');
- expect((await f.db.query('select * from app_private.techcheck_transfers')).rows).toHaveLength(0);
- await page.getByRole('checkbox',{name:NOTE_OK,exact:true}).check();
- // 8. Sign and tap Sign & send handoff → Awaiting Service verification
- await typedSignature(page,'Synthetic IT');
- await page.getByRole('button',{name:'Sign & send handoff',exact:true}).click();
- await expect(page.getByText('Awaiting Service verification',{exact:true})).toBeVisible();
- // The SIM left the drawer and went with the unit.
- expect((await f.db.query("select status,location from app_private.sim_drawer where sim_number='89852350825066019344'")).rows[0]).toEqual({status:'in_unit',location:'Sniper 001 → Synthetic Service'});
+  f=await mountTransfers(page); // Legacy policy: a SIM actually issued with truck stock can still be recorded.
+  await f.db.query("insert into app_private.sim_drawer(sim_number,carrier) values($1,'Smart SIM 2.0')",[SIM]);
+  await page.reload();await stockUnit(page);
+  await expect(title(page)).toHaveText('Which SIM goes with this unit?');
+  await page.getByLabel('Pick a SIM from the drawer 1',{exact:true}).selectOption(SIM);
+  await expect(page.locator('[data-transfer-field="simText"]:visible')).toHaveValue(SIM);await next(page);
+  await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('N/A');await next(page);
+  const total=await page.locator('[data-check]').count();expect(total).toBeGreaterThan(3);
+  for(let i=0;i<total;i++){
+    await expect(title(page)).toHaveText('Does this check pass?');
+    const control=page.locator('[data-check]:visible input');await expect(control).toHaveCount(1);
+    if(i===0){
+      await next(page);await expect(error(page)).toContainText('Confirm this check');
+      expect((await f.db.query('select * from app_private.techcheck_transfers')).rows).toHaveLength(0);
+    }
+    await control.check();await next(page);
+  }
+  await takePhoto(page);await note(page,'Need semitry sim.');
+  await confirmNote(page,'Your note says something is still needed');
+  const submit='Sign & send handoff';await reviewSignature(page,'Synthetic IT',submit);
+  expect((await f.db.query('select * from app_private.techcheck_transfers')).rows).toHaveLength(0);
+  await button(page,submit).click();
+  await expect(page.getByText('Awaiting Service verification',{exact:true}).first()).toBeVisible();
+  expect((await f.db.query('select status,location from app_private.sim_drawer where sim_number=$1',[SIM])).rows[0]).toEqual({status:'in_unit',location:'Sniper 001 → Synthetic Service'});
 });
 
 test('page 1 (IT): an empty SIM drawer says to ask James',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page);
- await page.getByRole('button',{name:'Check Out / Hand Off',exact:true}).click();
- await page.getByLabel('What is this equipment for?',{exact:true}).selectOption('truck_replenishment');
- await page.getByLabel('Receiving Service technician').selectOption(SERVICE);
- await page.getByLabel('Select equipment').selectOption('sniper:001');await page.getByRole('button',{name:'Add unit to handoff',exact:true}).click();
- await expect(page.getByLabel('Pick a SIM from the drawer 1',{exact:true}).locator('option').first()).toHaveText('The SIM drawer is empty — ask James to add cards');
+  f=await mountTransfers(page,{checkoutSimPolicy:true});await stockUnit(page,{currentPolicy:true});
+  await expect(title(page)).toHaveText('Are any extra parts included?');
+  await button(page,'Include a SIM (optional)').click();
+  await expect(title(page)).toHaveText('Which SIM goes with this unit?');
+  await expect(page.getByLabel('Pick a SIM from the drawer 1',{exact:true}).locator('option').first()).toHaveText('The SIM drawer is empty — ask James to add cards');
 });
 
 test('page 2 (Service): received as listed — every step on the sheet works as written',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment'});
- // 1. Equipment received from IT → Verify equipment received
- await expect(page.getByText('Equipment received from IT').first()).toBeVisible();
- await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
- // 2. Answer every check, Pass or Problem; a blank check stops signing
- await expect(page.getByText('Check it yourself before you sign',{exact:true})).toBeVisible();
- const picks=page.locator('select[data-service-check]');expect(await picks.count()).toBeGreaterThan(3);
- await expect(picks.first().locator('option')).toHaveText(['Choose Pass or Problem','Pass','Problem']);
- // 3. Got exactly what IT listed? Tick I received this equipment as listed
- await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();
- await typedSignature(page,'Synthetic Service');
- await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
- await expect(picks.first()).toBeFocused();
- expect((await f.db.query("select * from app_private.techcheck_transfer_events where kind='receipt'")).rows).toHaveLength(0);
- await passServiceChecks(page);
- // 6. Sign and tap Sign & confirm received → received
- await typedSignature(page,'Synthetic Service');
- await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
- await expect(page.getByText('Received by Service',{exact:true})).toBeVisible();
- expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('accepted');
+  await openReceipt(page);await asListed(page);await serviceChecks(page,{checkBlank:true});
+  await expect(title(page)).toHaveText('Anything to note?');await next(page);
+  const submit='Sign & confirm received';await reviewSignature(page,'Synthetic Service',submit);
+  expect(await receiptRows()).toHaveLength(0);
+  await button(page,submit).click();await expect(page.getByText('Received by Service',{exact:true}).first()).toBeVisible();
+  expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('accepted');
 });
 
 test('page 2 (Service): a Problem needs a note and goes to review; sign once',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment'});
- await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
- await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();
- await passServiceChecks(page);await page.locator('select[data-service-check]').first().selectOption('false');
- await typedSignature(page,'Synthetic Service');
- await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
- await expect(page.locator('.tc-submit-error')).toContainText('Write in Notes what is wrong');
- await page.getByText('Add a note (optional)').click();
- await page.getByLabel('Transfer notes',{exact:true}).fill('Will not power on.');
- // a Problem also needs a photo that shows it
- await expect(page.getByText('You marked a Problem. Take a photo that shows it.',{exact:true})).toBeVisible();
- await typedSignature(page,'Synthetic Service');
- await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
- await expect(page.locator('.tc-submit-error')).toContainText('required equipment photo');
- await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence:not(.tc-original-evidence) img')).toBeVisible();
- await typedSignature(page,'Synthetic Service');
- await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
- await expect(page.getByRole('region',{name:'Saved Service receipt'})).toContainText('Receipt saved — needs review');
- // Sign once: the button is gone after a receipt is saved.
- await expect(page.getByRole('button',{name:'Verify equipment received',exact:true})).toHaveCount(0);
- expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('discrepancy');
+  await openReceipt(page);await asListed(page);await serviceChecks(page,{firstProblem:true});
+  await expect(page.getByText('You marked a Problem. Take a photo that shows it.',{exact:true})).toBeVisible();
+  await next(page);await expect(error(page)).toContainText('Take the required photo');
+  expect(await receiptRows()).toHaveLength(0);
+  await takePhoto(page);await next(page);await expect(error(page)).toContainText('Describe the problem');
+  await note(page,'Will not power on.');
+  const submit='Sign & confirm received';await reviewSignature(page,'Synthetic Service',submit);await button(page,submit).click();
+  await expect(page.getByRole('region',{name:'Saved Service receipt'})).toContainText('Receipt saved — needs review');
+  await expect(button(page,'Verify equipment received')).toHaveCount(0);
+  expect(await receiptRows()).toHaveLength(1);
+  expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('discrepancy');
 });
 
 test('page 2 (Service): note says something is wrong but every check passed',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment'});
- await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
- await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();
- await passServiceChecks(page);
- await page.getByText('Add a note (optional)').click();
- await page.getByLabel('Transfer notes',{exact:true}).fill('Missing the SD card');
- await typedSignature(page,'Synthetic Service');
- await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
- await expect(page.locator('.tc-submit-error')).toContainText('Your note says something is wrong or missing');
- await page.getByRole('checkbox',{name:NOTE_OK,exact:true}).check();
- await typedSignature(page,'Synthetic Service');
- await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
- await expect(page.getByText('Received by Service',{exact:true})).toBeVisible();
+  await openReceipt(page);await asListed(page);await serviceChecks(page);await note(page,'Missing the SD card');
+  await confirmNote(page,'Your note says something is wrong or missing');expect(await receiptRows()).toHaveLength(0);
+  const submit='Sign & confirm received';await reviewSignature(page,'Synthetic Service',submit);await button(page,submit).click();
+  await expect(page.getByText('Received by Service',{exact:true}).first()).toBeVisible();
 });
 
 test('page 2 (Service): something different or missing — unit type list, photo, did-not-receive',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment'});
- await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
- // 5. Something is different or missing → pick the unit type you actually got
- await page.getByRole('button',{name:'Something is different or missing',exact:true}).click();
- await expect(page.getByLabel('Unit family / name 1',{exact:true}).locator('option')).toHaveText(['Choose the unit type','Sniper','Ranger','Spotter','Solar Spotter','Recon 2','Helios','Something else (type it)']);
- await expect(page.getByRole('checkbox',{name:'I did not receive this item',exact:true})).toBeVisible();
- await setFamily(page,'Sniper');await page.getByLabel('Unit number 1',{exact:true}).fill('002');
- await page.getByLabel('Exact SIM numbers (one per line; blank only when none) 1',{exact:true}).fill('00123456789012345670');
- await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('N/A');
- await passServiceChecks(page);
- await typedSignature(page,'Synthetic Service');
- // ...and take a photo of it: required
- await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
- await expect(page.locator('.tc-submit-error')).toContainText('required equipment photo');
- await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence:not(.tc-original-evidence) img')).toBeVisible();
- await typedSignature(page,'Synthetic Service');
- await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
- await expect(page.getByRole('region',{name:'Saved Service receipt'})).toContainText('Receipt saved — needs review');
- const [e]=(await f.db.query("select snapshot from app_private.techcheck_transfer_events where kind='receipt'")).rows;
- expect(e.snapshot.differences.map(d=>d.field)).toContain('unit_tag');
+  await openReceipt(page);await button(page,'Something is different or missing').click();await next(page);
+  await expect(page.getByRole('checkbox',{name:'I did not receive this item',exact:true})).toBeVisible();await next(page);
+  const family=page.getByLabel('Unit family / name 1',{exact:true});
+  await expect(family.locator('option')).toHaveText(['Choose the unit type','Sniper','Ranger','Spotter','Solar Spotter','Recon 2','Helios','Something else (type it)']);
+  await family.selectOption({label:'Sniper'});await next(page);
+  await page.getByLabel('Unit number 1',{exact:true}).fill('002');await next(page);
+  await page.locator('[data-transfer-field="simText"]:visible').fill('00123456789012345670');await next(page);
+  await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('N/A');await next(page);
+  await serviceChecks(page);await next(page);await expect(error(page)).toContainText('Take the required photo');
+  expect(await receiptRows()).toHaveLength(0);
+  await takePhoto(page);await next(page);
+  const submit='Sign & confirm received';await reviewSignature(page,'Synthetic Service',submit);await button(page,submit).click();
+  await expect(page.getByRole('region',{name:'Saved Service receipt'})).toContainText('Receipt saved — needs review');
+  const [event]=await receiptRows();expect(event.snapshot.differences.map(d=>d.field)).toContain('unit_tag');
 });
 
 test('page 2 (Service): installs use Sign & verify received equipment',async({page})=>{
- await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'installation'});
- await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
- await expect(page.getByRole('button',{name:'Sign & verify received equipment',exact:true})).toBeVisible();
+  await openReceipt(page,'installation');await asListed(page);await serviceChecks(page);await takePhoto(page);await next(page);
+  await reviewSignature(page,'Synthetic Service','Sign & verify received equipment');
+  expect(await receiptRows()).toHaveLength(0);
 });

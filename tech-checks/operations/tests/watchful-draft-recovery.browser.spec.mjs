@@ -92,9 +92,17 @@ test('Service has just one Camera tests entry when Start Here is present',async(
   await page.goto(srv.url+'/?as=josh');
   await page.waitForFunction(()=>window.harnessReady);
   await page.addScriptTag({type:'module',url:srv.url+'/start-here/host.js'});
-  await expect(page.locator('[data-cos-start-here]').getByRole('button',{name:/^Camera tests/})).toHaveCount(1);
+  const home=page.locator('[data-cos-start-here]');
+  let entry=home;
+  if(page.viewportSize().width<=900){
+    await expect(home.getByRole('button',{name:/^Camera tests/})).toHaveCount(0);
+    await home.getByRole('button',{name:'More tools'}).click();
+    entry=page.getByRole('dialog');
+  }
+  const cameraTests=entry.getByRole('button',{name:/^Camera tests/});
+  await expect(cameraTests).toHaveCount(1);
   await expect(page.locator('[data-cos-watchful-setup]')).toHaveCount(0);
-  await page.locator('[data-cos-start-here]').getByRole('button',{name:/^Camera tests/}).click();
+  await cameraTests.click();
   const d=page.locator('dialog.ws-dialog');
   await expect(get(d,'Start camera test')).toBeVisible();
   await expect(get(d,'Resume my job')).toBeVisible();
