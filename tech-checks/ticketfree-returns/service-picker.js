@@ -99,7 +99,10 @@ export function servicePicker(root,{data,draft,save,redraw,appendEvidence,append
     const key=item?.usedKey||(!item?draft.pendingUsedKey:''),used=data.truck.find(t=>key&&t.equipment_key===key);
     if(used)pair.append(node('p',itemName(used)+' leaves truck stock','cos-return-used'));
    }
-   if(item)extraActions.push(button('Remove '+itemName(item),()=>{draft.items=draft.items.filter(i=>i.id!==item.id);render();},'cos-simple-remove'));
+   if(item)pair.append(button('Remove '+itemName(item)+' from draft',()=>{
+    if(!window.confirm('Remove '+itemName(item)+' from this unfinished list? This will not move any equipment.'))return;
+    draft.items=draft.items.filter(i=>i.id!==item.id);render();
+   },'cos-simple-remove'));
    if(item&&draft.items.length>1&&resetUnit)pair.append(resetUnit(item,itemName(item)));
    fields.append(pair);
   }

@@ -231,3 +231,20 @@ test('Service can restart one unit in a batch without clearing the other unit or
  await expect(page.getByText('1 photo(s) in this draft',{exact:true})).toBeVisible();
  expect(await page.evaluate(writes)).toHaveLength(0);
 });
+
+test('My truck return entry opens unused truck equipment without moving stock',async({page})=>{
+ await setup(page);
+ await page.evaluate(async()=>{const {openTicketfreeReturns}=await import('/tech-checks/ticketfree-returns/host.js');openTicketfreeReturns(TechCheckContext,{startWithUnusedReturn:true});});
+ await expect(page.getByRole('heading',{name:'Return unused equipment',exact:true})).toBeVisible();
+ await page.getByRole('checkbox',{name:'Return Sniper 001',exact:true}).check();
+ await page.getByRole('checkbox',{name:'Return Sniper 001',exact:true}).uncheck();
+ expect(await page.evaluate(writes)).toHaveLength(0);
+ expect(await page.evaluate(()=>returnFixture.truck.find(x=>x.unit_tag==='001').status)).toBe('assigned');
+});
+
+test('Service can remove a picked unit directly from the unfinished list',async({page})=>{
+ await setup(page);await pickup(page);await addPhoto(page);
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Remove Spotter 257HDC2 from draft',exact:true}).click();
+ await expect(page.getByRole('button',{name:'I am bringing back: Choose equipment',exact:true})).toBeVisible();
+ expect(await page.evaluate(writes)).toHaveLength(0);
+});

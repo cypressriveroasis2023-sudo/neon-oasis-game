@@ -2,6 +2,7 @@
 // units coming to me, units IT gave me, and giving a unit to another tech.
 // One question per screen, big buttons. The server checks everything again.
 import {truckClient, myUnits} from './client.js?v=truck-extras-v1';
+import {openTicketfreeReturns} from '../ticketfree-returns/host.js';
 import {deviceDraft, transferJpeg} from '../transfers/client.js';
 import {createDailySignoff, newSignature, signatureJpeg, hasSignatureInk} from '../service-signoff-ui.js';
 
@@ -153,6 +154,16 @@ export function openMyTruck(context, {onChange = () => {}} = {}) {
     }
     body.append(grid);
     const units = myUnits(data);
+    const manage = node('section', '', 'tm-card');
+    manage.append(node('h2', 'Manage truck equipment'), node('p', 'Add from IT, return unused equipment to the shop, or hand it to another tech.'));
+    const receive = document.querySelector('[data-cos-start-here][data-sh-role="service"] [data-sh-tile="get"]');
+    if (receive) manage.append(button('Add equipment from IT', () => { if (busy || !valid()) return; close(); receive.click(); }, 'tm-big tm-go'));
+    manage.append(button('Return equipment to the shop', () => {
+      if (busy || !valid()) return;
+      close();
+      openTicketfreeReturns(context, {startWithUnusedReturn:true,onSaved:onChange});
+    }, 'tm-big tm-pick'));
+    body.append(manage);
     const giveDraft = drafts.get('give');
     if (giveDraft) {
       const card = node('section', '', 'tm-card');

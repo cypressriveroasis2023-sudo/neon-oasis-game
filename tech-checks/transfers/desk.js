@@ -280,6 +280,13 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   photoInput.onchange=async()=>{if(busy||!photoInput.files[0])return;const ownerDraft=draft,formRevision=revision;pending++;photoInput.disabled=true;try{const blob=await transferJpeg(photoInput.files[0]);guard();if(draft!==ownerDraft||formRevision!==revision)return;draft.photos=draft.photos.filter(p=>p.equipment_key!==item.equipment_key).concat({equipment_key:item.equipment_key,kind:'unit',blob});invalidate();await persist();show(blob);root.querySelector('[data-transfer-submit-error]')?.remove();message(draft.guided?'Photo saved.':'Photo saved in this device draft.');}catch(e){message(e.message,true);}finally{pending--;photoInput.disabled=false;photoInput.value='';}};
   group.append(label('Equipment photo — required',photoInput),take,preview);
  }
+ function removeCheckoutUnit(item,transfer){
+  if(busy||draft?.kind!=='checkout'||draft.request||!draft.items.includes(item))return;
+  if(!window.confirm('Remove '+item.family+' '+item.unit_tag+' from this unfinished handoff? Its draft answers and photos will be cleared.'))return;
+  draft.items=draft.items.filter(entry=>entry!==item);
+  draft.photos=draft.photos.filter(photo=>photo.equipment_key!==item.equipment_key);
+  draft.gstep='units';changed();render(transfer);
+ }
  function render(transfer){
   reset();heading({checkout:'Check Out / Hand Off',receipt:'Verify equipment received',return:'Check In / Return',cancel:'Cancel this handoff'}[draft.kind],draft.kind==='cancel'?'Use this when it went to the wrong tech, or the unit is not going out after all. The unit goes back to the Shop list. The signed record is kept.':'');root.append(button('Back to handoffs',()=>load(),true));
   if(draft.request){root.append(element('p','This submission may already be saved. Retry exactly the same submission to verify it; do not create a duplicate.'),button('Retry same submission',()=>complete(transfer)));return;}
@@ -356,7 +363,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     for(const step of fields){let caption=step.label.replaceAll('{UNIT}',item.unit_tag).replaceAll('2026 Unit Tracker','2027 Unit Tracker');if(draft.purpose==='truck_replenishment'&&item.workflow_type==='Ranger'&&step.field==='functions_ok')caption='Camera, MPPT, router and all required functions work correctly';if(draft.purpose==='installation'&&item.workflow_type==='Ranger'&&step.field==='delivery_batteries_charged_ok')caption='Is the required LiFePO4 battery charged and ready with this Ranger?';if(draft.kind==='return'){const n=element('select');n.required=true;n.append(new Option('Choose result',''),new Option('Pass','true'),new Option('Needs repair / attention','false'));n.value=item.checks[step.field]===undefined?'':String(item.checks[step.field]);n.onchange=()=>{item.checks[step.field]=n.value===''?undefined:n.value==='true';changed();};group.append(label(caption,n),twoWay(n,'Pass','Needs repair'));}else{const n=element('input');n.type='checkbox';n.required=true;n.checked=item.checks[step.field]===true;n.onchange=()=>{item.checks[step.field]=n.checked;changed();};group.append(label(caption,n));}}
     photoField(group,item,index);
    }
-   if(draft.kind==='checkout')group.append(button('Remove unit',()=>{draft.items.splice(index,1);draft.photos=draft.photos.filter(p=>p.equipment_key!==item.equipment_key);changed();render(transfer);},true));form.append(group);
+   if(draft.kind==='checkout')group.append(button('Remove unit',()=>removeCheckoutUnit(item,transfer),true));form.append(group);
   });
   const notes=input('textarea',draft.notes,value=>{draft.notes=value;changed();});notes.maxLength=2000;notes.setAttribute('aria-label',draft.kind==='cancel'?'Why are you cancelling?':'Transfer notes');if(draft.kind==='cancel')notes.required=true;const notesLabel=label(draft.kind==='cancel'?'Why are you cancelling? (required)':'Notes / problems / missing parts',notes);if(draft.kind==='receipt'&&draft.purpose==='truck_replenishment'){const optional=element('details');optional.append(element('summary','Add a note (optional)'),notesLabel);form.append(optional);}else form.append(notesLabel);
   if(draft.kind==='checkout'||draft.kind==='receipt'){
@@ -434,7 +441,16 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   const nav=element('div','','tc-guide');nav.setAttribute('aria-label','Step by step');
   const count=element('small','','tc-guide-count'),name=element('h2','','tc-guide-name'),bar=element('div','','tc-guide-bar'),fill=element('div');bar.append(fill);
   const added=element('ul','','tc-guide-added');
-  nav.append(count,bar,name,added);form.prepend(nav);
+  nav.append(count,bar,name,added);
+  if(draft.kind==='checkout'&&draft.items.length){
+   const edit=element('details','','tc-edit-handoff-units');
+   edit.append(element('summary','Edit units ('+draft.items.length+')'),element('p','Only this unfinished handoff changes.'));
+   const add=button('Add another unit',()=>{if(busy||draft.request)return;draft.gstep='units';edit.open=false;persist().catch(()=>{});applyStep();form.querySelector('input[aria-label="Search equipment"]')?.focus();},true);
+   edit.append(add);
+   for(const item of draft.items)edit.append(button('Remove '+item.family+' '+item.unit_tag,()=>removeCheckoutUnit(item,transfer),true));
+   nav.append(edit);
+  }
+  form.prepend(nav);
   const moves=element('div','','tc-guide-moves');
   const back=button('‹ Back',()=>go(-1),true),next=button('Next ›',()=>go(1));next.classList.add('tc-guide-next');
   moves.append(back,next);

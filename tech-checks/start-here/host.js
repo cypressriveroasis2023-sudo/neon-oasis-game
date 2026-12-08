@@ -72,9 +72,9 @@ function panelFor(s) {
   const list = node('div', '', 'sh-list sh-tiles'); panel.append(list);
   if (s.role === 'it') {
     list.append(
-      tile('out-truck', 'outToTech', 'Send to a Service tech', 'A spare for their truck', () => startJob({kind: 'checkout', purpose: 'truck_replenishment'})),
+      tile('out-truck', 'outToTech', 'Send to a Service tech', 'Add equipment to their truck', () => startJob({kind: 'checkout', purpose: 'truck_replenishment'})),
       tile('out-install', 'outToSite', 'Send for an install', 'It goes to a job site', () => startJob({kind: 'checkout', purpose: 'installation'})),
-      tile('in', 'checkIn', 'Check a unit in', 'It came back to the shop', () => checkInChoice(s), 'sh-wide sh-in'),
+      tile('in', 'checkIn', 'Check a unit in', 'Accept a truck or site return to the shop', () => checkInChoice(s), 'sh-wide sh-in'),
       tile('waiting', 'signFor', 'Waiting on Service', 'Sent, not signed yet', () => waitingOnService(s)),
       tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
     );
@@ -85,7 +85,7 @@ function panelFor(s) {
         whenMounted('[data-techcheck-service-transfers]', () => startJob({kind: 'receipt'}));
       }, 'sh-wide'),
       tile('back', 'bringBack', 'Bring a unit back', 'Swap, pick up or unused', () => click('[data-cos-ticketfree-returns]')),
-      tile('truck', 'truck', 'My truck', 'Give or take a unit', () => click('[data-cos-my-truck]')),
+      tile('truck', 'truck', 'My truck', 'Add, return, or hand off equipment', () => click('[data-cos-my-truck]')),
       tile('tests', 'install', 'Camera tests', 'Start or resume a test', () => watchful('')),
       tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
     );

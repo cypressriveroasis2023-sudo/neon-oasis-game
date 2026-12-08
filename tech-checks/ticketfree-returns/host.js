@@ -11,7 +11,7 @@ function choose(options,value='',label='') {
  const s=node('select');if(label)s.setAttribute('aria-label',label);
  for(const [v,t] of options){const o=node('option',t);o.value=v;s.append(o);}s.value=value;return s;
 }
-export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
+export function openTicketfreeReturns(context,{onSaved=()=>{},startWithUnusedReturn=false}={}) {
  const client=ticketfreeClient(context),dialog=node('dialog','','cos-ticketfree-dialog'),title=node('div','CAMERAS ONSITE','cos-simple-brand'),status=node('p','','cos-ticketfree-status'),body=node('div'),toolbar=node('div','','cos-ticketfree-toolbar');
  let alive=true,generation=0,data=null,draft=null,draftKey='',busy=false,saveChain=Promise.resolve();
  const valid=()=>alive&&client.current()&&dialog.isConnected;
@@ -63,7 +63,16 @@ export function openTicketfreeReturns(context,{onSaved=()=>{}}={}) {
  async function load(message='') {
   const rev=++generation;tell('Loading saved truck and return records…');refresh.disabled=true;
   try{const next=await client.read();if(!valid()||rev!==generation)return;data=next;
-   if(client.role==='service'&&!draft){draftKey='ticketfree:submit:'+client.actor;draft=batchDraft(await deviceDraft(draftKey)||freshDraft('submit'),data.equipment);if(!valid()||rev!==generation)return;}
+   if(client.role==='service'&&!draft){
+    draftKey='ticketfree:submit:'+client.actor;
+    const saved=await deviceDraft(draftKey);
+    if(!valid()||rev!==generation)return;
+    draft=batchDraft(saved||freshDraft('submit'),data.equipment);
+    if(startWithUnusedReturn&&(!saved||!saved.simpleStep||saved.simpleStep==='home')&&!draft.request&&!draft.items.length&&!draft.notes&&!draft.photos.length&&!draft.pendingUsedKey){
+     draft.simpleMode='truck_return';draft.simpleStep='form';
+    }
+    startWithUnusedReturn=false;
+   }
    render();dialog.scrollTop=0;tell(message||'');
   }catch(e){tell(e.message,true);}finally{if(valid())refresh.disabled=false;}
  }
