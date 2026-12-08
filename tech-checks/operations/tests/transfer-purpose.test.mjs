@@ -141,3 +141,35 @@ test('spare return omits battery check and remains held for inventory review',as
 test('signed events are immutable; private historical submit cannot be called by technicians; no inventory writes',async()=>{
  const r=await issue();await assert.rejects(db.query('update app_private.techcheck_transfer_events set actor_name=$1 where id=$2',['Someone else',r.p_request_id]),/immutable/);await assert.rejects(db.query('delete from app_private.techcheck_transfer_events where id=$1',[r.p_request_id]),/immutable/);await as(svc,()=>assert.rejects(db.query('select * from app_private.techcheck_transfer_events'),/permission denied/));await as(svc,()=>assert.rejects(db.query('select app_private.submit_techcheck_transfer_pre_purpose_v1(null,null,null,null,null,null,null,null,null,null)'),/permission denied/));const source=await readFile(new URL('../../database-maintenance/techcheck-transfer-purpose-v2.sql',import.meta.url),'utf8');assert.doesNotMatch(source,/(?:update|insert into|delete from)\s+public\.(?:equipment_master|camera_devices|service_truck|morning_checks|unit_registry|unit_returns|prep_items)/i);assert.equal((await db.query('select count(*)::int n from public.service_truck_units')).rows[0].n,0);
 });
+
+test('SIM policy installs after receipt checks and enforces signed stock, install and swap choices',async()=>{
+ for(const name of ['techcheck-service-receipt-checks-v1.sql','techcheck-checkout-sim-policy-v1.sql','techcheck-checkout-sim-policy-v1-verify.sql']) {
+  await db.exec(await readFile(new URL('../../database-maintenance/'+name,import.meta.url),'utf8'));
+ }
+ for(const mode of ['stock','install','swap-no','swap-yes']){
+  const r=await request({purpose:mode==='stock'?'truck_replenishment':'installation'});
+  const item=r.p_items[0],key=item.equipment_key;
+  const noSim=mode==='stock'||mode==='swap-no';
+  if(mode.startsWith('swap')){
+   r.p_checks._checkout_intent='swap';
+   r.p_checks[key].sim_included=!noSim;
+   const missing=structuredClone(r);delete missing.p_checks[key].sim_included;
+   await assert.rejects(submit(missing),/Choose Yes or No/);
+  }
+  if(noSim){
+   item.sims=[];delete r.p_checks[key].delivery_sim_ok;
+  }else{
+   const missing=structuredClone(r);missing.p_items[0].sims=[];
+   await assert.rejects(submit(missing),/Enter the actual SIM number/);
+  }
+  await seed(r);
+  assert.equal((await submit(r)).state,'awaiting_service');
+  assert.equal((await submit(r)).replayed,true);
+  const received=receipt(r,{photos:mode!=='stock'});
+  const omitted=['delivery_batteries_charged_ok','helios_battery_box_installed_ok','helios_battery_120v_charged_ok'];
+  received.p_checks[key]=Object.fromEntries(contract.families.Sniper.bool_fields.filter(f=>
+   !(noSim&&f==='delivery_sim_ok')&&!(mode==='stock'&&omitted.includes(f))).map(f=>[f,true]));
+  await seed(received);
+  assert.equal((await submit(received,svc)).state,'accepted');
+ }
+});
