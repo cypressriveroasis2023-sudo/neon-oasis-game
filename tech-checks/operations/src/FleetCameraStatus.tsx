@@ -1,5 +1,4 @@
 import WatchfulStatusCard from './WatchfulStatusCard';
-import './watchfulStatusCard.css';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {api} from './api';
 import {cameraTime} from './fieldCameraHealth';

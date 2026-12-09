@@ -1,5 +1,4 @@
 import WatchfulStatusCard from './WatchfulStatusCard';
-import './watchfulStatusCard.css';
 import HeliosPowerDetails from './HeliosPowerDetails';
 import MhelpUnitRefresh from './MhelpUnitRefresh';
 import OwnerIdentityReview from './OwnerIdentityReview';
