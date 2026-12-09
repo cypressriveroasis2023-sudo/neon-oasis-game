@@ -1,4 +1,4 @@
-import {mountTransferDesk} from './transfers/desk.js';
+import {mountTransferDesk} from './transfers/desk.js?v=team-watchful-v1';
 import {isPhoneSurface} from './transfers/model.js';
 import {transferReadiness,transferReadinessMessage} from './transfers/readiness.js';
 import {IT_DAILY_ONLY} from './it-feature-availability.js';

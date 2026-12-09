@@ -2,7 +2,7 @@
 // This is product presentation, not a replacement for server authorization.
 import './auth-mobile-host.js?v=20261016';
 import './ticketfree-returns/host.js';
-import './service-transfer-host.js?v=named-handoffs-v1';
+import './service-transfer-host.js?v=team-watchful-v1';
 import './truck-moves/host.js?v=truck-tasks-20261208';
 import './service-daily-report-host.js?v=phone-day-20261208';
 export const SERVICE_BASICS_ONLY = true;
