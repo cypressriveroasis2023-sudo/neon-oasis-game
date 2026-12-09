@@ -420,7 +420,7 @@ export type BoardInput = {
 
 export function boardData({feed, census, now, routers, upload, addresses, power, health, valarm}: BoardInput): BoardData {
   const productCounts=new Map<string,number>();
-  if(import.meta.env.DEV&&valarm) for(const unit of feed) {
+  if(valarm) for(const unit of feed) {
     const pid=line(unit.productId);
     if(pid) productCounts.set(pid,(productCounts.get(pid)??0)+1);
   }
@@ -472,7 +472,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
       ip: line(unit.publicIp),
       bad: witness?.state === 'online' ? '' : notOnline(unit, decided.place, now),
       pid: line(unit.productId),
-      ...(import.meta.env.DEV&&valarm&&decided.place==='field'&&!decided.excluded&&productCounts.get(line(unit.productId))===1
+      ...(valarm&&decided.place==='field'&&!decided.excluded&&productCounts.get(line(unit.productId))===1
         ? {valarm:valarm.get(line(unit.productId))} : {}),
       fl: counted?.doNotUse === true || counted?.exception === true ? 'x' : '',
       vd: decided.verdict,
