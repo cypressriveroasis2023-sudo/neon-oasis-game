@@ -319,3 +319,17 @@ test.describe('One question at a time on phones',()=>{
   await expect(page.locator('.cos-ticketfree-status')).toContainText('Unit ID review');
  });
 });
+
+
+test('empty IT returns explain both paths and open the existing handoff flow without writing',async({page})=>{
+ await setup(page);await open(page);await asIT(page);
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByText('No equipment is waiting for IT check-in.')).toBeVisible();
+ await expect(dialog.getByText(/ask them to save the return in Tech Check/)).toBeVisible();
+ await dialog.getByRole('button',{name:'Refresh Service returns',exact:true}).click();
+ await expect(dialog.getByText('No equipment is waiting for IT check-in.')).toBeVisible();
+ await page.evaluate(()=>window.addEventListener('techcheck:start-job',e=>window.openedReturnKind=e.detail.kind,{once:true}));
+ await dialog.getByRole('button',{name:'Find an earlier IT handoff',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>window.openedReturnKind)).toBe('return');
+ expect(await page.evaluate(()=>returnFixture.calls.filter(c=>/^(submit|receive)_/.test(c.name)))).toHaveLength(0);
+});
