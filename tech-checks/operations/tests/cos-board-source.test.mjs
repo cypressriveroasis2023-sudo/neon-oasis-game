@@ -32,7 +32,7 @@ test('the board is isolated from the rest of COS and sends nothing itself', () =
   assert.doesNotMatch(app, /unit-camera-status|\bapi\.(?:get|post)\(|from '\.\.?\/api'/);
   const landing = read('../src/CosBoardLanding.tsx');
   assert.equal(landing.split("api.post('/api/unit-camera-status/edit', handFixRequest(unit, step, crypto.randomUUID()))").length - 1, 1);
-  // Exactly four sends, each named here on purpose: the hand fix, checking one unit on demand, sending a
+  // Exactly eight app-mediated POSTs, each named here on purpose: the hand fix, checking one unit on demand, sending a
   // Troubleshoot result to IT (James, 25 Nov: it goes on the next IT sheet instead of being copied by hand; it
   // schedules nothing and changes no unit), and linking an A# by hand (James, 25 Nov: "build a# button"; Tech Check
   // checks the person and the A#), and applying one Moved in VCC item (James, 25 Nov: "build move in VCC"; Tech Check
@@ -40,8 +40,12 @@ test('the board is isolated from the rest of COS and sends nothing itself', () =
   // "build router swap"; Tech Check checks again first), and closing a Send to IT report with a note (James, 26 Nov:
   // close the loop; the report itself is never changed), and asking COS to run the camera checks now when Refresh is
   // tapped (James, 27 Nov: "click refresh and it will refresh and update"; it sends no data, Tech Check checks the
-  // person and will not start a second check on top of one). The count stays exact so a ninth has to be argued for here.
-  assert.equal(landing.split('api.post(').length - 1, 7);
+  // person and will not start a second check on top of one), plus the authenticated unit work-note save.
+  // No requests originate inside the board; new host POSTs must be explicitly enumerated.
+  assert.equal(landing.split('api.post(').length - 1, 8);
+  assert.equal(landing.split("api.post('/api/unit-work-updates', input)").length - 1, 1);
+  assert.match(app, /await hooks\.onRecordWork\(\{productId:id,/);
+  assert.doesNotMatch(app, /\/api\/unit-work-updates/);
   assert.equal(landing.split("api.post('/api/unit-camera-status/check-now', {})").length - 1, 1);
   assert.match(app, /await hooks\.onRefresh\(text =>/);
   assert.equal(landing.split("api.post('/api/unit-camera-status/troubleshoot-close', {id, outcome, note})").length - 1, 1);
@@ -315,7 +319,7 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| v\.place!=="field" \|\| !checkPid\(v\) \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // A single check button is followed immediately by its result, without a quiz.
-  assert.match(app, /dg, tools, cb, camsBox\(v\), h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
+  assert.match(app, /dg, workBox\(v\), tools, cb, camsBox\(v\), h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.
