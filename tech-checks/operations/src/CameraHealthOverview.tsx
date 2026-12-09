@@ -126,7 +126,7 @@ export default function CameraHealthOverview({fieldMap,healthReadSucceeded=true,
       {powerReadEnabled&&inventoryUnit&&<HeliosPowerDetails key={inventoryUnit.unitNumber} unitNumber={inventoryUnit.unitNumber}/>}
       {inventoryUnit&&<MhelpUnitRefresh key={inventoryUnit.id} unit={inventoryUnit} onUpdated={()=>onIdentityChanged?.()}/>}
       <UnitDiagnosticReport key={selected.key} unit={fieldUnit||{id:selected.key,unitNumber:selected.name}} rows={selected.rows} now={now} trusted={health.evidenceVersion===2} refreshedAt={health.refreshedAt} identity={fieldUnit?'matched':mappingAmbiguous?'ambiguous':'missing'}/>
-    {fieldUnit&&<WatchfulStatusCard now={now}/>}
+    {fieldUnit&&<WatchfulStatusCard now={now} unitId={fieldUnit.id}/>}
       <CameraResourceObservations rows={selected.rows} now={now} fieldRecorderObservation={selected.fieldRecorderVerified?selected.observation:undefined} trusted={health.evidenceVersion===2}/>
       {fieldUnit&&<p>Field record: {fieldUnit.unitNumber}. Customer and site stay with the saved equipment record.</p>}
       {!fieldUnit&&<p>No unique current field record is linked to this Camera Health unit. Select the correct unit in Fleet Dashboard before creating its ticket; customer and site will not be guessed.</p>}

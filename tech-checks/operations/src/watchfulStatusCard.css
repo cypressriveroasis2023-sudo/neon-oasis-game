@@ -1,9 +1,48 @@
-.cos-watchful-evidence{display:grid;gap:7px;margin:12px 0;padding:13px 14px;border:1px solid var(--cos-fleet-line,#364253);border-radius:12px;background:var(--cos-fleet-panel,#131a24);color:#f1f3f7}
-.cos-watchful-evidence header{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;min-height:0;margin:0;padding:0;border:0;background:transparent}
-.cos-watchful-evidence h3,.cos-watchful-evidence p{margin:0}
-.cos-watchful-evidence h3{font-size:15px;line-height:1.35}
-.cos-watchful-evidence p,.cos-watchful-evidence small{color:#b4bdca;font-size:13px;line-height:1.5}
-.cos-watchful-badge{border-radius:999px;border:1px solid #627083;background:#232b37;color:#e3e8ef;padding:4px 9px;font-size:12px;font-weight:750;line-height:1.2}
-.cos-watchful-online{border-color:#427159;background:#182e25;color:#9be4b5}
-.cos-watchful-offline{border-color:#a15962;background:#381f25;color:#ffb7bd}
-.cos-watchful-partial{border-color:#8c7144;background:#332918;color:#f5d48d}
+.cos-watchful-evidence {
+  --watchful-accent:#71b5ff;
+  display:grid;gap:12px;margin:12px 0;padding:14px;
+  color:var(--cos-text,#e6edf7);background:var(--cos-vision-panel,#111b2a);
+  border:1px solid var(--cos-border,#2c3b51);border-radius:14px;
+  box-shadow:0 8px 24px #0002;
+}
+.cos-watchful-evidence .cos-watchful-heading {
+  display:flex;align-items:center;justify-content:flex-start;gap:10px;
+  min-height:0;margin:0;padding:0;border:0;background:none;position:static;
+}
+.cos-watchful-mark {
+  display:grid;place-items:center;flex:0 0 36px;height:36px;
+  color:var(--watchful-accent);background:#408ded1c;border:1px solid #579afa57;border-radius:10px;
+}
+.cos-watchful-mark svg {width:21px;height:21px}
+.cos-watchful-kicker {display:block;color:var(--watchful-accent);font-size:9px;letter-spacing:.11em;text-transform:uppercase;font-weight:800;line-height:1.35}
+.cos-watchful-evidence h3,.cos-watchful-evidence h4,.cos-watchful-evidence p {margin:0}
+.cos-watchful-evidence h3 {font-size:17px;font-weight:750;letter-spacing:-.015em;line-height:1.3}
+.cos-watchful-live {display:grid;gap:5px;padding:9px 10px;border:1px solid var(--cos-border,#2c3b51);border-radius:9px;background:var(--cos-vision-bg,#0b111c)}
+.cos-watchful-line {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 9px}
+.cos-watchful-line strong,.cos-watchful-evidence h4 {font-size:13px;font-weight:750}
+.cos-watchful-evidence p,.cos-watchful-evidence small {color:var(--cos-muted,#a3b3ca);font-size:12px;line-height:1.45}
+.cos-watchful-badge,.cos-watchful-preview-tag {border-radius:999px;border:1px solid #53647a;background:#243146;color:#edf3fc;padding:4px 8px;font-size:11px;font-weight:720;line-height:1.2}
+.cos-watchful-online {border-color:#427159;background:#182e25;color:#9be4b5}
+.cos-watchful-offline {border-color:#a15962;background:#381f25;color:#ffb7bd}
+.cos-watchful-partial {border-color:#8c7144;background:#332918;color:#f5d48d}
+.cos-watchful-preview-tag {color:var(--watchful-accent);border-color:#579afa57;background:#408ded12}
+.cos-watchful-mail-preview {display:grid;gap:7px;min-width:0}
+.cos-watchful-evidence .cos-watchful-alerts {list-style:none;display:grid;gap:0;padding:0 9px;margin:0;border:1px solid var(--cos-border,#2c3b51);border-radius:9px;background:var(--cos-vision-raised,#172337)}
+.cos-watchful-evidence .cos-watchful-alert {
+  --alert-tone:#8ce0b4;
+  display:grid;grid-template-columns:7px minmax(0,1fr) auto;align-items:center;gap:8px;
+  min-width:0;padding:7px 0;margin:0;line-height:1.3;
+}
+.cos-watchful-alert+.cos-watchful-alert {border-top:1px solid var(--cos-border,#2c3b51)}
+.cos-watchful-evidence .cos-watchful-alert-failing {--alert-tone:#ffa9b0}
+.cos-watchful-alert-dot {width:6px;height:6px;border-radius:50%;background:var(--alert-tone)}
+.cos-watchful-alert strong,.cos-watchful-alert time {display:block;overflow-wrap:anywhere}
+.cos-watchful-alert strong {font-size:12px}
+.cos-watchful-alert time {font-size:11px;color:var(--cos-muted,#a3b3ca);margin-top:2px}
+.cos-watchful-alert-status {color:var(--alert-tone);font-size:11px;font-weight:730;text-align:right}
+
+.cos-watchful-online {color:#57f2a3;background:#08291e;border-color:#2d7a54}
+.cos-watchful-offline {color:#ff7789;background:#341823;border-color:#a34452}
+.cos-watchful-unknown,.cos-watchful-partial {color:#ffe169;background:#2c250e;border-color:#8f762b}
+.cos-watchful-evidence .cos-watchful-alert {--alert-tone:#57f2a3}
+.cos-watchful-evidence .cos-watchful-alert-failing {--alert-tone:#ff7789}
