@@ -22,6 +22,7 @@ import {createUnitTracker,UnitTrackerError} from './unitTracker.ts';
 import {createSheetsConnection,SheetsConnectionError} from './googleSheets.ts';
 import {read2027ProductIpsFromGoogle} from './mhelp2027ProductIpReader.ts';
 import {currentMhelpProductConnectionCensus} from './mhelpProductConnectionSource.ts';
+import {parseUnitWorkUpdate} from './unitWorkUpdates.ts';
 import {buildExactProductConnections} from '../../../operations/src/exactProductConnection.ts';
 import {createMhelpPartnerHandler,MhelpPartnerError} from './mhelpPartner.ts';
 import {createMhelpUnitLocationReader} from './mhelpUnitLocation.ts';
@@ -702,6 +703,26 @@ if(path==="/api/fleet-saved-board"||path==="/api/fleet-saved-board/refresh"||pat
  const saved=await savedFleetBoard({rpc,payloadText,read,force,targets,followTargets,abort:()=>batchController.abort(),project:completedBoard,waitUntil:task=>EdgeRuntime.waitUntil(task)});
  return new Response(saved,{status:200,headers:cors});
 }
+
+      if (path === '/api/unit-work-updates') {
+        if (method === 'GET') return json(await rpc('cos_unit_work_updates_read_v1',actorPayload,request.signal));
+        if (method !== 'POST') fail('Use POST to record a work update.',405);
+        if (body === null) body = await requestBody(request);
+        const update = parseUnitWorkUpdate(body);
+        if (!update) return json({error:'Choose a work update and enter a valid date.'},422);
+        const receipt = await rpc('cos_mhelp_placement_snapshot',actorPayload,request.signal);
+        let records;
+        try { records = currentMhelpProductConnectionCensus(receipt?.upload).census.records; }
+        catch { fail('The current mHelp inventory is unavailable. Nothing was saved.',503); }
+        const matches = records.filter(row=>String(row.productId)===update.productId);
+        if (matches.length!==1 || matches[0].binding.state==='held' || matches[0].uploadLifecycle!=='UNFLAGGED')
+          return json({error:'The exact active mHelp product could not be verified. Nothing was saved.'},409);
+        return json(await rpc('cos_unit_work_updates_append_v1',{
+          ...actorPayload,p_id:update.requestId,p_product_id:update.productId,p_kind:update.kind,
+          p_status:update.status,p_work_date:update.workDate,p_note:update.note,
+          p_actor_name:String(context.name||'COS team member').slice(0,120),
+        },request.signal));
+      }
 
       if (path === '/api/product-connections') {
         // Independent Owner/IT read: no browser-supplied IP, Product ID,
