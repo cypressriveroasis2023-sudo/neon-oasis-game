@@ -15,6 +15,7 @@ import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA} from '../managerBridge';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
+import {WORK_KINDS,workProductId,workLabel,workDateLabel} from '../unitWorkUpdates';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
 import {chicagoDay} from '../dailyBoardData';
 import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
@@ -1003,6 +1004,61 @@ function savedIpRow(v){
   const ip=typeof v.ip==="string"&&IPV4.test(v.ip)&&v.ip.split(".").every(part=>Number(part)<=255)?v.ip:"";
   return h("span",{class:"saved-unit-ip"},h("span",{text:"Saved IP"}),h(ip?"code":"span",{text:ip||"Not on file"}));
 }
+function workId(v){
+ const m = S.mh && S.rec?.match[v.id];
+ return !v.mhOnly && m ? workProductId(v.u.pid,m.rec?.id,m.fuzzy===true) : null;
+}
+function workFor(v){return S.work?.get(workId(v)) || [];}
+function setWork(rows){
+ if(!rows){S.work=null;S.workDraft=null;}
+ else{
+   S.work=new Map();
+   for(const row of rows){const items=S.work.get(row.productId)||[];items.push(row);S.work.set(row.productId,items);}
+ }
+ if(S.meta)render();
+}
+function workBox(v){
+ const id=workId(v);
+ if(!S.work || !id)return null;
+ const d=S.workDraft?.productId===id?S.workDraft:null;
+ const box=h("section",{class:"box work-box","aria-label":"Work updates"},h("h3",{text:"Work updates"}));
+ const items=workFor(v);
+ for(const row of items)box.append(h("p",{class:"work-entry"},h("strong",{class:"work-chip",text:workLabel(row)}),
+   " "+workDateLabel(row.workDate)+" · "+row.actor,row.note ? h("span",{class:"work-description",text:row.note}) : null));
+ if(!items.length)box.append(h("p",{class:"note",text:"No work updates recorded."}));
+ if(S.can!==true||typeof hooks?.onRecordWork!=="function")return box;
+ if(!d){box.append(h("button",{type:"button",class:"fixbtn alt",onclick:()=>{
+   S.workDraft={productId:id,kind:"pickup",status:"planned",workDate:chicagoDay(new Date()),note:"",requestId:crypto.randomUUID(),busy:false,error:""};
+   drawPanel();root.getElementById("workKind")?.focus();
+ }},"Add update"));return box;}
+ const edit=()=>{d.requestId=crypto.randomUUID();d.error="";};
+ const kind=h("select",{id:"workKind",disabled:d.busy},Object.entries(WORK_KINDS).map(([value,label])=>h("option",{value,selected:d.kind===value,text:label})));
+ const status=h("select",{id:"workStatus",disabled:d.busy},h("option",{value:"planned",selected:d.status==="planned",text:"Planned"}),h("option",{value:"done",selected:d.status==="done",text:"Done"}));
+ kind.addEventListener("change",()=>{d.kind=kind.value;if(d.kind==="customer_email")d.status="done";edit();drawPanel();root.getElementById("workKind")?.focus();});
+ status.addEventListener("change",()=>{d.status=status.value;edit();});
+ const date=h("input",{id:"workDate",type:"date",required:true,value:d.workDate,disabled:d.busy});
+ date.addEventListener("change",()=>{d.workDate=date.value;edit();});
+ const note=h("input",{id:"workNote",maxlength:"300",type:"text",value:d.note,placeholder:"e.g., mHelp job number or next step",disabled:d.busy});
+ note.addEventListener("input",()=>{d.note=note.value;edit();});
+ box.append(h("form",{class:"form work-form",onsubmit:async ev=>{
+   ev.preventDefault();if(d.busy||S.workDraft!==d)return;
+   d.busy=true;d.error="";drawPanel();
+   try{
+     const rows=await hooks.onRecordWork({productId:id,kind:d.kind,status:d.kind==="customer_email"?"done":d.status,
+       workDate:d.workDate,note:d.note,requestId:d.requestId});
+     if(S.workDraft!==d)return;
+     S.workDraft=null;setWork(rows);toast("Work update saved.");
+   }catch(e){if(S.workDraft!==d)return;d.error=e?.message||"Could not confirm the save.";d.busy=false;drawPanel();}
+ }},h("label",{for:"workKind",text:"Update type"}),kind,
+   d.kind==="customer_email"?null:[h("label",{for:"workStatus",text:"Status"}),status],
+   h("label",{for:"workDate",text:d.kind==="customer_email"?"Date emailed":"Work date"}),date,
+   h("label",{for:"workNote",text:"Short note (optional)"}),note,
+   h("small",{text:"COS log only. No email or dispatch. Do not enter passwords or access codes."}),
+   d.error?h("p",{role:"alert",text:d.error}):null,
+   h("div",{class:"btns"},h("button",{type:"submit",class:"fixbtn",disabled:d.busy},d.busy?"Saving…":"Save update"),
+     h("button",{type:"button",class:"fixbtn alt",disabled:d.busy,onclick:()=>{S.workDraft=null;drawPanel();}},"Cancel"))));
+ return box;
+}
 function rowEl(v){
   const sub=[h("span",{class:"pill",text:stateWord(v)})];
   sub.push(v.place==="field" ? (v.site||"No site on record") : (v.site||(v.retired?"Retired":"Shop")));
@@ -1021,7 +1077,7 @@ function rowEl(v){
     h("span",{class:"name",text:v.name}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
     h("span",{class:"sub"},sub),
-    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read);
+    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read, workFor(v).slice(0,2).map(row=>h("span",{class:"work-chip work-summary",text:workLabel(row)+" · "+workDateLabel(row.workDate)})));
 }
 /* A count is a direct link to those rows, not an on/off toggle. Searches narrow the
    rows but not the tiles, so a count opens the full matching set for the current family. */
@@ -1706,7 +1762,7 @@ function drawPanel(){
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
   const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), sbx,
+  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, workBox(v), tools, cb, camsBox(v), h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), sbx,
     import.meta.env.DEV ? valarmBox(v.u.valarm) : null,
     fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
     v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
@@ -3218,5 +3274,5 @@ const showView = vw => {
     return;
   }
   if(vw==="manager" && MGK && !MG.on) mgShow(true); if(vw==="leaveCams"){ if(S.view==="cams") setView("board"); return; } if(VIEWS[vw] && S.view!==vw) setView(vw); };
-return { update, setEdit, setVcc, setMorning, setSwaps, setReports, setSchedule, destroy, root, setTurn: tvTurn, openByName, showView };
+return { update, setEdit, setVcc, setMorning, setSwaps, setReports, setWork, setSchedule, destroy, root, setTurn: tvTurn, openByName, showView };
 }

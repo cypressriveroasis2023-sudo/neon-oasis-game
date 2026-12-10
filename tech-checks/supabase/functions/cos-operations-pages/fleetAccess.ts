@@ -7,7 +7,8 @@ export function verifiedItFleet(context: any): boolean {
      (context.legacyId === '05bf20fe-19f7-4db7-ac05-5b2a5f681fdf' && context.actorId === 'c9a7c3e9-953c-4ad6-a080-5eacbcd1d1c7'));
 }
 export function fleetRouteAllowed(method: string, path: string): boolean {
-  return method === 'GET' && /^\/api\/fleet-saved-board\/history\/[a-f0-9-]{36}$/i.test(path) || method === 'GET' && (path === '/api/unit-tracker' || /^\/api\/unit-tracker\/(?:requests\/)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(path))
+  return (method === 'GET' || method === 'POST') && path === '/api/unit-work-updates'
+    || method === 'GET' && /^\/api\/fleet-saved-board\/history\/[a-f0-9-]{36}$/i.test(path) || method === 'GET' && (path === '/api/unit-tracker' || /^\/api\/unit-tracker\/(?:requests\/)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(path))
     || method === 'POST' && (path === '/api/fleet-saved-board/refresh' || path === '/api/fleet-saved-board/produce' || path === '/api/unit-tracker/requests'||path === '/api/mhelpdesk/partner/unit-location'||path === '/api/unit-camera-status/edit')
     || method === 'GET' && new Set([
     '/api/fleet-map-source', '/api/fleet-saved-board', '/api/session', '/api/field-map', '/api/camera-health/summary',

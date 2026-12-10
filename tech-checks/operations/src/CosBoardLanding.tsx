@@ -23,6 +23,7 @@ import {readDownAlerts} from './downAlerts';
 import {askFreshReading, logContinue, readFixList, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {mountCosBoard} from './cosBoard/boardApp';
+import {workUpdates, type WorkUpdate, type WorkRecord} from './unitWorkUpdates';
 import {readCheckNowPlan, checkNowWaitMs, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
 import {loadBoardFonts} from './cosBoard/boardFonts';
 import {vendorAccount, vendorAccountSet, vendorCameras, vendorCheck, vendorClose, vendorForm, vendorOpen, vendorPreview, vendorRecent, vendorSend, vendorTemplates} from './vendorRequest';
@@ -60,7 +61,7 @@ export type CosBoardLandingProps = {
   refreshInventory?: (background?: boolean) => unknown;
 };
 
-type Board = {update(data: unknown): void; setSchedule(schedule: Schedule | null): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; showView(view: string): void; openByName(name: string): boolean};
+type Board = {update(data: unknown): void; setSchedule(schedule: Schedule | null): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; setWork(rows: WorkUpdate[] | null): void; destroy(): void; root: ShadowRoot; showView(view: string): void; openByName(name: string): boolean};
 type Report = {
   contract?: string; units?: UnitCameraStatus[]; canEdit?: boolean; handEditsRead?: boolean;
   recorded?: {pinned?: boolean; pinNote?: string | null};
@@ -253,6 +254,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     const element = host.current;
     if (!element) return;
     loadBoardFonts();
+    let workVersion = 0;
     const mounted: Board = mountCosBoard(element, {
       // The person asked for a new reading (James, 27 Nov: "click refresh and it will refresh and update"). Refresh
       // first asks COS to run the camera checks now, waits for them, then reads. If the request fails the saved
@@ -284,6 +286,17 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         return {live};
       },
       onEdit: (unitKey: string, steps: BoardFixStep[]) => fix.current(unitKey, steps),
+      onRecordWork: async (input: WorkRecord) => {
+        workVersion++;
+        const saved = (await api.post('/api/unit-work-updates', input)).data;
+        if (saved?.contract !== 'COS_UNIT_WORK_SAVE_V1' || saved.id !== input.requestId || saved.productId !== input.productId)
+          throw new Error('Could not confirm the save. Try the same update again.');
+        const rows = workUpdates((await api.get('/api/unit-work-updates')).data);
+        if (!rows.some(row=>row.id === input.requestId && row.productId === input.productId))
+          throw new Error('Could not confirm the current update. Reload the card before changing it.');
+        workVersion++;
+        return rows;
+      },
       // A tech standing at a unit asks the cameras now rather than waiting for the next sweep. This is the same
       // check Verify now runs, for one unit, followed by a fresh board read so the card shows what came back.
       // A check that cannot run throws: the board says so and keeps showing the old reading as old.
@@ -437,6 +450,23 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     });
     board.current = mounted;
     mounted.setSchedule(scheduleNow.current);
+    const readWork = async () => {
+      const version = workVersion;
+      try {
+        const rows = workUpdates((await api.get('/api/unit-work-updates')).data);
+        if (board.current === mounted && version === workVersion) mounted.setWork(rows);
+      } catch { if (board.current === mounted && version === workVersion) mounted.setWork(null); }
+    };
+    const showWork = () => { if (!document.hidden) { workVersion++; void readWork(); } };
+    const clearWork = (e: MessageEvent) => {
+      if (e.origin === location.origin && e.source === parent && e.data?.type === 'COS_OPERATIONS_HIDE_PRIVATE_EVIDENCE') {
+        workVersion++; mounted.setWork(null);
+      }
+    };
+    document.addEventListener('visibilitychange',showWork);
+    window.addEventListener('message',clearWork);
+    void readWork();
+
     // Camera Health and Fleet are the same board: the side menu's choice picks its tab while it is open.
     const followHash = () => { const hash = window.location.hash; if (/^#camera-health\b/.test(hash)) mounted.showView('cams'); else if (/^#fleet-dashboard\b/.test(hash)) mounted.showView(takeBoardView() || 'leaveCams'); };
     window.addEventListener('hashchange', followHash);
@@ -449,7 +479,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     // Fleet keeps only the units from its own read. Read once more to learn whether this person may make hand fixes.
     void reread.current();
     ready.current?.();
-    return () => { window.removeEventListener('hashchange', followHash); board.current = null; mounted.destroy(); window.clearInterval(tvKeep.current); if (tvOn.current) { tvOn.current = false; showTv(false); } };
+    return () => { document.removeEventListener('visibilitychange',showWork); window.removeEventListener('message',clearWork); window.removeEventListener('hashchange', followHash); board.current = null; mounted.destroy(); window.clearInterval(tvKeep.current); if (tvOn.current) { tvOn.current = false; showTv(false); } };
   }, []);
   // While the board is up, a sign-in hiccup refreshes quietly instead of dropping it.
   useEffect(() => { setBoardSessionHold(true); return () => setBoardSessionHold(false); }, []);
