@@ -3,7 +3,7 @@
 // reject a broken saved NVR schedule, alert IT (James on Bcc) once per phase.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {alertItems, alertMail, applyUnits, awaitingRestore, Hold, missingOriginals, phaseRows, restoreDueFor, runStep, validNvrWeekPlan, writeAccepted} from '../../supabase/functions/holiday-shared/holiday.ts';
+import {alertItems, alertMail, applyStamp, applyUnits, awaitingRestore, Hold, missingOriginals, phaseRows, restoreDueFor, runStep, unsavedChannels, validNvrWeekPlan, writeAccepted} from '../../supabase/functions/holiday-shared/holiday.ts';
 
 const row = (unit_key, applied_at = null, restored_at = null, restore_due = null) => ({unit_key, applied_at, restored_at, restore_due});
 const ok = '2026-12-10T16:20:37Z';
@@ -135,14 +135,15 @@ test('an approved camera with no saved original is reported held, not dropped', 
 });
 
 /** A camera in memory: the schedule it holds, and what each save wrote to its record. */
-function fakeCamera({holds, writeFails = false, acceptsBeforeFailing = true}) {
+function fakeCamera({holds, writeFails = false, acceptsBeforeFailing = true, refuses = false, prior = null, due = 'restore_christmas'}) {
   const cam = {holds, saved: []};
   const canon = p => JSON.stringify(p);
   return {cam, step: (kind, live = true) => runStep({
-    kind, live, restoreDue: 'restore_christmas', original: 'NORMAL', holiday: '24/7', canon,
+    kind, live, restoreDue: due, prior, original: 'NORMAL', holiday: '24/7', canon,
     read: async () => cam.holds,
     write: async plan => {
       if (writeFails) { if (acceptsBeforeFailing) cam.holds = plan; throw new Error('reply lost (timeout)'); }
+      if (refuses) return {http: 200, ResponseCode: 1, StatusCode: 5, StatusString: 'Busy'};
       cam.holds = plan; return {http: 200, ResponseCode: 0, StatusCode: 0};
     },
     save: async patch => { cam.saved.push(patch); },
@@ -190,4 +191,58 @@ test('a camera someone changed by hand is held, not overwritten', async () => {
   await assert.rejects(step('apply'), e => e instanceof Hold);
   await assert.rejects(fakeCamera({holds: 'SOMETHING ELSE'}).step('restore'), e => e instanceof Hold);
   assert.deepEqual(cam.saved, []);
+});
+
+// ---- second review of #732 (GPT, 10 Dec, at 09cf0a2) ----
+
+test('a failed restore stays queued until a fresh read confirms the camera is back', async () => {
+  const applied = {unit_key: 'HELIOS 012', applied_at: '2025-12-24T23:31:00Z', restored_at: null, restore_due: 'restore_christmas'}; // in the past, so a restore stamped now is later
+  // First restore call: the camera refuses the write and still holds the holiday plan.
+  const first = fakeCamera({holds: '24/7', refuses: true, prior: applied});
+  assert.equal((await first.step('restore')).result, 'written_NOT_verified');
+  assert.equal(first.cam.holds, '24/7');
+  const afterFail = Object.assign({}, applied, ...first.cam.saved);
+  assert.equal(afterFail.restored_at, null, 'a failed restore is not stamped done');
+  assert.equal(afterFail.restored_verified, false);
+  assert.match(afterFail.last_error, /still owed/);
+  assert.equal(phaseRows('restore_christmas', [afterFail], choices).length, 1, 'the next call tries again');
+  // Lost reply on a restore: nothing is stamped, so it is still owed.
+  const lost = fakeCamera({holds: '24/7', writeFails: true, acceptsBeforeFailing: false, prior: afterFail});
+  await assert.rejects(lost.step('restore'), /reply lost/);
+  assert.equal(phaseRows('restore_christmas', [Object.assign({}, afterFail, ...lost.cam.saved)], choices).length, 1);
+  // Next call: the write goes through and the read-back confirms it; only now is it closed.
+  const second = fakeCamera({holds: '24/7', prior: afterFail});
+  assert.equal((await second.step('restore')).result, 'written_verified');
+  const done = Object.assign({}, afterFail, ...second.cam.saved);
+  assert.equal(done.restored_verified, true);
+  assert.equal(awaitingRestore(done), false);
+  // And a camera put back by hand meanwhile: a fresh read shows the original, which closes it.
+  const byHand = fakeCamera({holds: 'NORMAL', prior: afterFail});
+  assert.equal((await byHand.step('restore')).result, 'already_in_place');
+  assert.equal(awaitingRestore(Object.assign({}, afterFail, ...byHand.cam.saved)), false);
+});
+
+test('a retried apply keeps the first restore date, even after the answer changes', async () => {
+  const first = {unit_key: 'SPOTTER 221', applied_at: '2026-12-24T23:31:00Z', restored_at: null, restore_due: 'restore_christmas'};
+  // Retry at 23:35 after the customer switched to whole break: the camera already holds the holiday plan.
+  const retry = fakeCamera({holds: '24/7', prior: first, due: restoreDueFor('apply_christmas', 'closed_whole_break')});
+  assert.equal((await retry.step('apply')).result, 'already_in_place');
+  const r = Object.assign({}, first, ...retry.cam.saved);
+  assert.deepEqual([r.restore_due, r.applied_at], ['restore_christmas', '2026-12-24T23:31:00Z']);
+  // Same when the retry has to write (the first attempt's reply was lost before the camera changed).
+  const rewrite = fakeCamera({holds: 'NORMAL', prior: first, due: 'restore_newyear'});
+  assert.equal((await rewrite.step('apply')).result, 'written_verified');
+  assert.equal(Object.assign({}, first, ...rewrite.cam.saved).restore_due, 'restore_christmas');
+  // A row restored at Christmas and applied again at New Year starts a new obligation with the new date.
+  const back = {...first, restored_at: '2026-12-26T13:05:00Z'};
+  assert.equal(applyStamp(back, 'restore_newyear', '2026-12-31T23:31:00Z').restore_due, 'restore_newyear');
+  assert.equal(applyStamp(back, 'restore_newyear', '2026-12-31T23:31:00Z').applied_at, '2026-12-31T23:31:00Z');
+});
+
+test('NVR originals are checked per channel: one saved channel does not hide another', () => {
+  const infos = [{ID: 1, SerialNumber: 'A1'}, {ID: 2, SerialNumber: 'B2'}, {ID: 3, SerialNumber: ''}, {ID: 4, SerialNumber: 'D4'}];
+  assert.deepEqual(unsavedChannels(infos, new Set([1])).map(c => c.channel), [2, 4], 'channel 3 has no camera');
+  assert.deepEqual(unsavedChannels(infos, new Set([1, 2, 4])), []);
+  const items = alertItems([{unit: 'SPOTTER 221', nvr_id: 399, channel: 2, result: 'held', detail: 'no saved original'}], 'nvr', false, new Set());
+  assert.deepEqual(items.map(x => x.key), ['nvr:399/2']);
 });

@@ -11,8 +11,11 @@
 //     (holiday-shared phaseRows, restore_due); the answer at restore time is not read;
 //   - the restore obligation is saved BEFORE the write (runStep), so a recorder
 //     that takes the write but whose reply is lost is still restored;
-//   - apply uses approved answers only, and an approved NVR with no saved
-//     channel schedules is reported held (missingOriginals), never dropped;
+//   - a failed restore is not stamped done; it stays owed until a fresh read
+//     shows the original, and a retried apply keeps its first restore date;
+//   - apply uses approved answers only; an approved NVR with no saved channel
+//     schedules (missingOriginals), or any channel with a camera but no saved
+//     original (unsavedChannels), is reported held, never dropped;
 //   - a write counts only when the recorder's own answer is a success AND the
 //     read-back matches (writeAccepted);
 //   - a saved schedule must list days 1 to 7 once each (validNvrWeekPlan);
@@ -33,7 +36,7 @@
 
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { alertItems, alertMail, applyUnits, approvedChoices, Hold, isPhase, LABEL, missingOriginals, PHASES, phaseRows, restoreDueFor, runStep, validNvrWeekPlan, writeSays, type PhaseName } from "../holiday-shared/holiday.ts";
+import { alertItems, alertMail, applyUnits, approvedChoices, Hold, isPhase, LABEL, missingOriginals, PHASES, phaseRows, restoreDueFor, runStep, unsavedChannels, validNvrWeekPlan, writeSays, type PhaseName } from "../holiday-shared/holiday.ts";
 import { gmailSender } from "../cos-down-unit-email/index.ts";
 import { IT, JAMES } from "../cos-down-unit-email/rules.ts";
 
@@ -255,6 +258,16 @@ Deno.serve(async (req: Request) => {
         s = await login(host, chRows[0].port, c0.username, c0.password);
         const info = await get(s, "/LAPI/V1.0/System/DeviceInfo");
         if (String(info?.SerialNumber ?? "").trim() !== String(d.device_serial ?? "").trim()) throw new Hold(`recorder serial ${info?.SerialNumber} does not match COS ${d.device_serial}`);
+        // Apply: a channel with a camera on it but no saved original is reported held, per channel
+        // (one saved channel must not hide another; review of #732).
+        if (phase.kind === "apply" && !isTest && !onlyChannels) {
+          const infos = ((await get(s, "/LAPI/V1.0/Channels/System/DeviceInfos"))?.DeviceInfos ?? []) as any[];
+          for (const c of unsavedChannels(infos, new Set(chRows.map((r) => Number(r.channel))))) {
+            const detail = `channel ${c.channel} (camera ${c.serial}) has no saved original; run holiday-nvr-window capture for this NVR, then apply again`;
+            results.push({ unit: d.unit_key, nvr_id: nvrId, channel: c.channel, result: "held", detail });
+            events.push({ run_id: runId, unit_key: d.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}`, outcome: "held", detail });
+          }
+        }
       } catch (e) {
         const kind = e instanceof Hold ? "held" : e instanceof Unreachable ? "unreachable" : e instanceof LoginFail ? "login_failed" : "failed";
         chRows.forEach((r) => { push(r, { result: kind, detail: String((e as any)?.message || e).slice(0, 160) }); events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}`, outcome: kind, detail: `channel ${r.channel}: ${String((e as any)?.message || e).slice(0, 200)}` }); });
@@ -271,7 +284,7 @@ Deno.serve(async (req: Request) => {
           const holiday = allDay(original);
           out.target = text(phase.kind === "apply" ? holiday : original);
           const step = await runStep({
-            kind: phase.kind, live, original, holiday, canon,
+            kind: phase.kind, live, original, holiday, canon, prior: r,
             restoreDue: restoreDueFor(mode as PhaseName, approved.get(String(r.unit_key).toUpperCase())),
             read: () => get(s, wpPath(r.channel)),
             write: (plan) => put(s, wpPath(r.channel), plan),

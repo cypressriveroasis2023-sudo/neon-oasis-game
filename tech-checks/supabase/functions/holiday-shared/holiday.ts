@@ -107,17 +107,32 @@ export function missingOriginals(kind: "camera" | "nvr", units: string[], device
 export class Hold extends Error {}
 export type Step = {
   kind: "apply" | "restore"; live: boolean; restoreDue: RestorePhase | null;
+  /** The saved row as it stands, so a retried apply keeps the restore it already committed to. */
+  prior?: Row | null;
   original: unknown; holiday: unknown; canon: (p: unknown) => string;
   read: () => Promise<unknown>; write: (plan: unknown) => Promise<WriteReply>; save: (patch: Record<string, unknown>) => Promise<void>;
 };
+
+/**
+ * What an apply stamps. While the row still owes a restore (a retry of the same window, or a lost reply),
+ * its first applied_at and restore_due are KEPT: a retry, or an answer edited since, never moves the
+ * restore date that was committed when the camera was first changed.
+ */
+export function applyStamp(prior: Row | null | undefined, freshDue: RestorePhase | null, now: string) {
+  return prior && awaitingRestore(prior)
+    ? { applied_at: prior.applied_at, restore_due: (prior.restore_due as RestorePhase | null) ?? freshDue }
+    : { applied_at: now, restore_due: freshDue };
+}
+
 export async function runStep(s: Step): Promise<{ result: string; current: unknown; after?: unknown; write?: WriteReply; detail?: string }> {
   const target = s.kind === "apply" ? s.holiday : s.original;
   const other = s.kind === "apply" ? s.original : s.holiday;
   const stamp = () => new Date().toISOString();
   const current = await s.read();
   if (s.canon(current) === s.canon(target)) {
+    // A fresh read shows the target: this, and only this, closes a restore.
     if (s.live) await s.save(s.kind === "apply"
-      ? { applied_payload: target, applied_at: stamp(), applied_verified: true, restore_due: s.restoreDue, last_error: null }
+      ? { applied_payload: target, ...applyStamp(s.prior, s.restoreDue, stamp()), applied_verified: true, last_error: null }
       : { restored_at: stamp(), restored_verified: true, last_error: null });
     return { result: "already_in_place", current };
   }
@@ -127,15 +142,26 @@ export async function runStep(s: Step): Promise<{ result: string; current: unkno
       : "schedule is no longer the holiday plan this writer applied; someone changed it, so not overwriting");
   }
   if (!s.live) return { result: "would_write", current };
-  if (s.kind === "apply") await s.save({ applied_payload: target, applied_at: stamp(), applied_verified: false, restore_due: s.restoreDue, last_error: "apply sent, not yet confirmed" });
+  if (s.kind === "apply") await s.save({ applied_payload: target, ...applyStamp(s.prior, s.restoreDue, stamp()), applied_verified: false, last_error: "apply sent, not yet confirmed" });
   const w = await s.write(target);
   const after = await s.read();
   const accepted = writeAccepted(w), matches = s.canon(after) === s.canon(target), ok = accepted && matches;
   const why = [accepted ? "" : `not confirmed by the device (${writeSays(w)})`, matches ? "" : "readback did not match"].filter(Boolean).join("; ");
+  // A restore is stamped done only when it is verified. A failed restore keeps restored_at as it was,
+  // so the row still owes a restore and every later call tries again (review of #732, 10 Dec).
   await s.save(s.kind === "apply"
     ? { applied_verified: ok, last_error: ok ? null : `apply ${why}` }
-    : { restored_at: stamp(), restored_verified: ok, last_error: ok ? null : `restore ${why}` });
+    : ok ? { restored_at: stamp(), restored_verified: true, last_error: null }
+      : { restored_verified: false, last_error: `restore ${why}; still owed, retried on the next call` });
   return { result: ok ? "written_verified" : "written_NOT_verified", current, after, write: w, ...(ok ? {} : { detail: why }) };
+}
+
+/** Channels the recorder reports with a camera on them that have no saved original: each one is reported held. */
+export function unsavedChannels(deviceInfos: { ID?: unknown; SerialNumber?: unknown }[], savedChannels: Set<number>) {
+  return (Array.isArray(deviceInfos) ? deviceInfos : [])
+    .map((c) => ({ channel: Number(c?.ID), serial: String(c?.SerialNumber ?? "").trim() }))
+    .filter((c) => Number.isInteger(c.channel) && c.serial && !savedChannels.has(c.channel))
+    .sort((a, b) => a.channel - b.channel);
 }
 
 export type WriteReply = { http?: number; ResponseCode?: number; StatusCode?: number; StatusString?: string } | null | undefined;

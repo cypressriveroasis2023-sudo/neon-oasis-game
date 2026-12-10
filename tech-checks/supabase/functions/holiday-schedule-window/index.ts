@@ -12,6 +12,8 @@
 //     (holiday-shared phaseRows, restore_due); the answer at restore time is not read;
 //   - the restore obligation is saved BEFORE the write (runStep), so a camera
 //     that takes the write but whose reply is lost is still restored;
+//   - a failed restore is not stamped done; it stays owed until a fresh read
+//     shows the original, and a retried apply keeps its first restore date;
 //   - apply uses approved answers only, and an approved camera with no saved
 //     original is reported held (missingOriginals), never dropped;
 //   - a write counts only when the camera's own answer is a success AND the
@@ -284,7 +286,7 @@ Deno.serve(async (req: Request) => {
     if (serial !== String(d.device_serial ?? "").trim()) throw new Hold(`camera reports serial ${serial || "(none)"}, COS has ${d.device_serial}; not writing`);
 
     const step = await runStep({
-      kind: phase.kind, live, original, holiday, canon,
+      kind: phase.kind, live, original, holiday, canon, prior: r,
       restoreDue: restoreDueFor(phaseName as PhaseName, approved.get(String(r.unit_key).toUpperCase())),
       read: () => getData(s, PLAN),
       write: (plan) => putPlan(s, plan),
