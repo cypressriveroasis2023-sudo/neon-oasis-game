@@ -18,12 +18,14 @@ export const PHASES: Record<PhaseName, { kind: "apply" | "restore"; choices: str
 };
 export const isPhase = (name: string): name is PhaseName => Object.prototype.hasOwnProperty.call(PHASES, name);
 
-type Row = { unit_key: string; applied_at?: string | null; restored_at?: string | null };
-type Choice = { unit_key: string; choice: string };
+export type RestorePhase = "restore_christmas" | "restore_newyear";
+type Row = { unit_key: string; applied_at?: string | null; restored_at?: string | null; restore_due?: string | null };
+type Choice = { unit_key: string; choice: string; approved_at?: string | null };
 const up = (s: unknown) => String(s ?? "").trim().toUpperCase();
 const time = (s: unknown) => { const t = Date.parse(String(s ?? "")); return Number.isFinite(t) ? t : null; };
+const ORDER: Record<RestorePhase, number> = { restore_christmas: 1, restore_newyear: 2 };
 
-/** True when this writer applied the row and has not put it back since. */
+/** True when this writer applied (or started to apply) the row and has not put it back since. */
 export function awaitingRestore(r: Row): boolean {
   const applied = time(r.applied_at);
   if (applied === null) return false;
@@ -31,24 +33,109 @@ export function awaitingRestore(r: Row): boolean {
   return restored === null || restored < applied;
 }
 
+/** Answers that count: approved ones only (review of #732: apply checks the approval, not just the answer). */
+export function approvedChoices(choices: Choice[]): Map<string, string> {
+  const byUnit = new Map<string, string>();
+  for (const c of choices) if (time(c.approved_at) !== null) byUnit.set(up(c.unit_key), String(c.choice));
+  return byUnit;
+}
+
+/** The restore that an apply commits to, decided by the approved answer AT APPLY TIME and saved on the row. */
+export function restoreDueFor(phase: PhaseName, choice: string | undefined): RestorePhase | null {
+  if (phase === "apply_newyear") return "restore_newyear";
+  if (phase === "apply_christmas") return choice === "closed_whole_break" ? "restore_newyear" : "restore_christmas";
+  return null;
+}
+
+/** Approved units this apply phase is for. */
+export function applyUnits(phase: PhaseName, choices: Choice[], onlyUnits: string[] | null = null): string[] {
+  const p = PHASES[phase];
+  if (p.kind !== "apply") return [];
+  const only = onlyUnits?.map(up) ?? null;
+  return [...approvedChoices(choices)].filter(([u, c]) => p.choices.includes(c) && (!only || only.includes(u))).map(([u]) => u).sort();
+}
+
 /**
  * The saved rows a phase acts on.
- * Apply: rows of units whose CURRENT answer needs this phase (as before).
- * Restore: rows this writer applied and has not put back, whatever the answer says now, so a customer who
- * changes their answer after the apply is never left on 24/7. The one exception: the Christmas restore
- * leaves a unit whose current answer is closed_whole_break, which stays 24/7 until the New Year restore.
+ * Apply: rows of units whose APPROVED answer needs this phase.
+ * Restore: rows this writer applied (or started to apply) and has not put back, whose saved restore_due is
+ * this phase or an earlier one. The answer at restore time is never read, so an answer edited after the
+ * apply can neither skip nor postpone a restore that is already due. A row with no restore_due (applied
+ * by v2) falls back to the v2 rule: restore it at whichever restore comes first.
  */
 export function phaseRows<T extends Row>(phase: PhaseName, rows: T[], choices: Choice[], onlyUnits: string[] | null = null): T[] {
   const p = PHASES[phase];
-  const byUnit = new Map<string, string>();
-  for (const c of choices) byUnit.set(up(c.unit_key), String(c.choice));
   const keep = (r: T) => !onlyUnits || onlyUnits.map(up).includes(up(r.unit_key));
   if (p.kind === "apply") {
-    const wanted = new Set([...byUnit].filter(([, c]) => p.choices.includes(c)).map(([u]) => u));
-    return rows.filter((r) => wanted.has(up(r.unit_key)) && keep(r));
+    const wanted = new Set(applyUnits(phase, choices, onlyUnits));
+    return rows.filter((r) => wanted.has(up(r.unit_key)));
   }
+  const now = ORDER[phase as RestorePhase];
   return rows.filter((r) => awaitingRestore(r) && keep(r) &&
-    !(phase === "restore_christmas" && byUnit.get(up(r.unit_key)) === "closed_whole_break"));
+    (r.restore_due == null || (ORDER[r.restore_due as RestorePhase] ?? 0) <= now));
+}
+
+/**
+ * Cameras an apply should reach but cannot, because no original was saved for them. They are reported
+ * as held (and so alerted), never dropped. Standalone cameras go through holiday-schedule-window; a unit
+ * with an NVR goes through holiday-nvr-window, so its own camera rows are left to that writer.
+ */
+export type Device = { id: number; unit_key: string; device_name?: string | null; device_model?: string | null };
+const isNvr = (d: Device) => /^ALI-NR/i.test(String(d.device_model ?? ""));
+export function missingOriginals(kind: "camera" | "nvr", units: string[], devices: Device[], savedIds: Set<number>) {
+  const out: { unit: string; camera_device_id: number | null; camera: string; result: "held"; detail: string }[] = [];
+  for (const unit of units) {
+    const mine = devices.filter((d) => up(d.unit_key) === up(unit));
+    const nvrs = mine.filter(isNvr), cams = mine.filter((d) => !isNvr(d));
+    if (kind === "camera") {
+      if (!mine.length) out.push({ unit, camera_device_id: null, camera: "(no camera on record)", result: "held", detail: "approved for the holiday, but COS has no camera or NVR for this unit" });
+      if (nvrs.length) continue;
+      for (const d of cams) if (!savedIds.has(d.id)) out.push({ unit, camera_device_id: d.id, camera: d.device_name ?? `#${d.id}`, result: "held", detail: "no saved original schedule; run the read-only holiday-schedule-read for this camera, then apply again" });
+    } else {
+      for (const d of nvrs) if (!savedIds.has(d.id)) out.push({ unit, camera_device_id: d.id, camera: d.device_name ?? `NVR #${d.id}`, result: "held", detail: "no saved channel schedules; run holiday-nvr-window capture for this NVR, then apply again" });
+    }
+  }
+  return out;
+}
+
+/**
+ * One camera or NVR channel through one phase. Device I/O is passed in, so the order is tested without a camera:
+ * read; already in place, or held when it holds neither the original nor the holiday plan; dry run stops here.
+ * Apply SAVES THE RESTORE OBLIGATION BEFORE THE WRITE (applied_at + restore_due, not verified), so a camera that
+ * takes the write but whose reply is lost is still restored. Then write, read back, and save the outcome.
+ */
+export class Hold extends Error {}
+export type Step = {
+  kind: "apply" | "restore"; live: boolean; restoreDue: RestorePhase | null;
+  original: unknown; holiday: unknown; canon: (p: unknown) => string;
+  read: () => Promise<unknown>; write: (plan: unknown) => Promise<WriteReply>; save: (patch: Record<string, unknown>) => Promise<void>;
+};
+export async function runStep(s: Step): Promise<{ result: string; current: unknown; after?: unknown; write?: WriteReply; detail?: string }> {
+  const target = s.kind === "apply" ? s.holiday : s.original;
+  const other = s.kind === "apply" ? s.original : s.holiday;
+  const stamp = () => new Date().toISOString();
+  const current = await s.read();
+  if (s.canon(current) === s.canon(target)) {
+    if (s.live) await s.save(s.kind === "apply"
+      ? { applied_payload: target, applied_at: stamp(), applied_verified: true, restore_due: s.restoreDue, last_error: null }
+      : { restored_at: stamp(), restored_verified: true, last_error: null });
+    return { result: "already_in_place", current };
+  }
+  if (s.canon(current) !== s.canon(other)) {
+    throw new Hold(s.kind === "apply"
+      ? "schedule changed since the original was saved; not overwriting"
+      : "schedule is no longer the holiday plan this writer applied; someone changed it, so not overwriting");
+  }
+  if (!s.live) return { result: "would_write", current };
+  if (s.kind === "apply") await s.save({ applied_payload: target, applied_at: stamp(), applied_verified: false, restore_due: s.restoreDue, last_error: "apply sent, not yet confirmed" });
+  const w = await s.write(target);
+  const after = await s.read();
+  const accepted = writeAccepted(w), matches = s.canon(after) === s.canon(target), ok = accepted && matches;
+  const why = [accepted ? "" : `not confirmed by the device (${writeSays(w)})`, matches ? "" : "readback did not match"].filter(Boolean).join("; ");
+  await s.save(s.kind === "apply"
+    ? { applied_verified: ok, last_error: ok ? null : `apply ${why}` }
+    : { restored_at: stamp(), restored_verified: ok, last_error: ok ? null : `restore ${why}` });
+  return { result: ok ? "written_verified" : "written_NOT_verified", current, after, write: w, ...(ok ? {} : { detail: why }) };
 }
 
 export type WriteReply = { http?: number; ResponseCode?: number; StatusCode?: number; StatusString?: string } | null | undefined;
@@ -90,11 +177,13 @@ export function alertItems(results: any[], kind: "camera" | "nvr", final: boolea
   const out: AlertItem[] = [];
   for (const r of results) {
     if (!want.has(String(r?.result))) continue;
-    const id = Number(kind === "nvr" ? r.nvr_id : r.camera_device_id);
-    const key = kind === "nvr" ? `nvr:${id}/${Number(r.channel)}` : `cam:${id}`;
+    const raw = kind === "nvr" ? r.nvr_id : r.camera_device_id;
+    const id = raw === null || raw === undefined ? null : Number(raw);
+    const whole = r.channel === null || r.channel === undefined;
+    const key = id === null ? `unit:${up(r.unit)}` : kind === "nvr" ? `nvr:${id}/${whole ? "all" : Number(r.channel)}` : `cam:${id}`;
     if (alreadySent.has(key) || out.some((x) => x.key === key)) continue;
-    out.push({ key, unit: String(r.unit ?? ""), camera_device_id: id,
-      what: kind === "nvr" ? `NVR channel ${r.channel}` : String(r.camera ?? `camera #${id}`),
+    out.push({ key, unit: String(r.unit ?? ""), camera_device_id: id as number,
+      what: kind === "nvr" ? (whole ? "NVR (all channels)" : `NVR channel ${r.channel}`) : String(r.camera ?? (id === null ? "unit" : `camera #${id}`)),
       result: String(r.result), detail: String(r.detail ?? "").slice(0, 200) });
   }
   return out.sort((a, b) => a.unit.localeCompare(b.unit) || a.what.localeCompare(b.what));

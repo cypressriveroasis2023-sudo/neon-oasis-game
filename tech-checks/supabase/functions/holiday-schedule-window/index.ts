@@ -7,8 +7,13 @@
 // v2 (2026-12-10): reads ONLY the schedule-plan records (rule_path = PLAN);
 // the intrusion-rule records saved by holiday-intrusion are left alone.
 // v3 (2026-12-10, James: "okay" to the fixes from his review with GPT):
-//   - restore acts on every camera this writer applied and has not put back,
-//     whatever the customer's answer says now (holiday-shared phaseRows);
+//   - restore acts on every camera this writer applied (or started to apply)
+//     and has not put back, by the restore date saved at apply time
+//     (holiday-shared phaseRows, restore_due); the answer at restore time is not read;
+//   - the restore obligation is saved BEFORE the write (runStep), so a camera
+//     that takes the write but whose reply is lost is still restored;
+//   - apply uses approved answers only, and an approved camera with no saved
+//     original is reported held (missingOriginals), never dropped;
 //   - a write counts only when the camera's own answer is a success AND the
 //     read-back matches (writeAccepted);
 //   - on a live run, every camera left held, failed or not confirmed is emailed
@@ -43,7 +48,7 @@
 
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { alertItems, alertMail, isPhase, PHASES, phaseRows, writeAccepted, writeSays } from "../holiday-shared/holiday.ts";
+import { alertItems, alertMail, applyUnits, approvedChoices, Hold, isPhase, missingOriginals, PHASES, phaseRows, restoreDueFor, runStep, writeSays, type PhaseName } from "../holiday-shared/holiday.ts";
 import { gmailSender } from "../cos-down-unit-email/index.ts";
 import { IT, JAMES } from "../cos-down-unit-email/rules.ts";
 
@@ -97,7 +102,6 @@ async function digest(s: Session, method: string, uri: string) {
   return h;
 }
 
-class Hold extends Error {}       // not written, on purpose
 class LoginFail extends Error {}  // stop the unit
 class Unreachable extends Error {}
 
@@ -212,11 +216,12 @@ Deno.serve(async (req: Request) => {
   const onlyCams: number[] | null = Array.isArray(body?.camera_device_ids) ? body.camera_device_ids.map(Number) : null;
   const requestedBy = String(body?.requested_by ?? "unspecified").slice(0, 120);
 
-  // Which cameras: apply = sites whose answer needs this phase; restore = every
-  // camera this writer applied and has not put back (holiday-shared phaseRows).
+  // Which cameras (holiday-shared): apply = cameras of sites whose APPROVED answer needs this phase;
+  // restore = every camera this writer applied (or started to) and has not put back, due by this phase.
   const { data: choices, error: chErr } = await db.from("holiday_schedule_choices")
-    .select("unit_key, choice").eq("holiday_label", label);
+    .select("unit_key, choice, approved_at").eq("holiday_label", label);
   if (chErr) return reply(500, { ok: false, error: `choices read failed: ${chErr.message}` });
+  const approved = approvedChoices((choices ?? []) as any[]);
 
   const { data: cred } = await db.rpc("get_camera_playback_secrets");
   const c0 = Array.isArray(cred) ? cred[0] : cred;
@@ -225,7 +230,18 @@ Deno.serve(async (req: Request) => {
   const { data: rows, error: bErr } = await db.from("holiday_schedule_baselines").select("*").eq("holiday_label", label).eq("rule_path", PLAN);
   if (bErr) return reply(500, { ok: false, error: `baselines read failed: ${bErr.message}` });
   let targets = phaseRows(phaseName, (rows ?? []) as any[], (choices ?? []) as any[], onlyUnits);
-  const units = [...new Set(targets.map((r) => String(r.unit_key).toUpperCase()))];
+  // An approved camera with no saved original is reported as held, never dropped.
+  let missing: any[] = [];
+  if (phase.kind === "apply") {
+    const want = applyUnits(phaseName, (choices ?? []) as any[], onlyUnits);
+    const { data: unitDevs, error: uErr } = want.length
+      ? await db.from("camera_devices").select("id, unit_key, device_name, device_model").eq("activation_state", "active").in("unit_key", want)
+      : { data: [], error: null } as any;
+    if (uErr) return reply(500, { ok: false, error: `camera list read failed: ${uErr.message}` });
+    missing = missingOriginals("camera", want, (unitDevs ?? []) as any[], new Set(((rows ?? []) as any[]).map((r) => Number(r.camera_device_id))));
+    if (onlyCams) missing = missing.filter((m) => m.camera_device_id !== null && onlyCams.includes(m.camera_device_id));
+  }
+  const units = [...new Set([...targets.map((r) => String(r.unit_key).toUpperCase()), ...missing.map((m) => String(m.unit).toUpperCase())])];
   if (onlyCams) targets = targets.filter((r) => onlyCams.includes(Number(r.camera_device_id)));
   const devIds = targets.map((r) => r.camera_device_id);
   const { data: devs } = devIds.length
@@ -235,7 +251,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: run } = await db.from("holiday_schedule_runs").insert({
     holiday_label: label, phase: phase.kind, mode: live ? "live" : "dry_run", status: "running",
-    started_at: new Date(started).toISOString(), requested_by: `${phaseName}; ${requestedBy}`, cameras_total: targets.length,
+    started_at: new Date(started).toISOString(), requested_by: `${phaseName}; ${requestedBy}`, cameras_total: targets.length + missing.length,
   }).select("id").single();
   const runId = run?.id ?? null;
 
@@ -243,6 +259,10 @@ Deno.serve(async (req: Request) => {
   const events: any[] = [];
   const ev = (r: any, action: string, outcome: string, detail: string, http: number | null = null) =>
     events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: r.camera_device_id, action, outcome, detail: detail.slice(0, 500), http_status: http });
+  for (const m of missing) {
+    results.push(m);
+    ev({ unit_key: m.unit, camera_device_id: m.camera_device_id }, phase.kind, "held", m.detail);
+  }
 
   async function doCamera(r: any): Promise<void> {
     const d: any = devById.get(r.camera_device_id);
@@ -256,49 +276,37 @@ Deno.serve(async (req: Request) => {
     if (bad) throw new Hold(`saved original is not a valid plan (${bad})`);
     const original = r.baseline_payload;
     const holiday = allDay(original);
-    const target = phase.kind === "apply" ? holiday : original;
-    const other = phase.kind === "apply" ? original : holiday;
+    out.target = byDay(phase.kind === "apply" ? holiday : original);
 
     const s = await login(guarded(r.host), r.host, r.port, c0.username, c0.password);
     const info = await getData(s, INFO);
     const serial = String(info?.SerialNumber ?? info?.DeviceSerial ?? "").trim();
     if (serial !== String(d.device_serial ?? "").trim()) throw new Hold(`camera reports serial ${serial || "(none)"}, COS has ${d.device_serial}; not writing`);
-    const current = await getData(s, PLAN);
-    out.current = byDay(current);
-    out.target = byDay(target);
 
-    if (canon(current) === canon(target)) {
-      out.result = "already_in_place";
+    const step = await runStep({
+      kind: phase.kind, live, original, holiday, canon,
+      restoreDue: restoreDueFor(phaseName as PhaseName, approved.get(String(r.unit_key).toUpperCase())),
+      read: () => getData(s, PLAN),
+      write: (plan) => putPlan(s, plan),
+      save: async (patch) => {
+        const { error } = await db.from("holiday_schedule_baselines").update(patch).eq("id", r.id);
+        if (error) throw new Error(`could not save the camera's record (${error.message}); stopped before writing`);
+      },
+    });
+    out.current = byDay(step.current);
+    out.result = step.result;
+    if (step.after !== undefined) out.after = byDay(step.after);
+    if (step.write) out.write = step.write;
+    if (step.detail) out.detail = step.detail;
+    if (step.result === "already_in_place") {
       out.detail = phase.kind === "apply" ? "camera already covers 24 hours every day; nothing to write" : "camera already holds its original";
       ev(r, `${phase.kind}_check`, "already_in_place", out.detail);
-      if (live) {
-        const patch = phase.kind === "apply"
-          ? { applied_payload: target, applied_at: new Date().toISOString(), applied_verified: true, last_error: null }
-          : { restored_at: new Date().toISOString(), restored_verified: true, last_error: null };
-        await db.from("holiday_schedule_baselines").update(patch).eq("id", r.id);
-      }
-      return;
+    } else if (step.result === "would_write") {
+      ev(r, `${phase.kind}_check`, "would_write", JSON.stringify(out.target));
+    } else {
+      ev(r, phase.kind, step.result === "written_verified" ? "verified" : "not_verified",
+        `device said ${writeSays(step.write)}; ${step.detail ?? "readback matches"}`, step.write?.http ?? null);
     }
-    if (canon(current) !== canon(other)) {
-      throw new Hold(phase.kind === "apply"
-        ? "camera's schedule changed since the original was saved; not overwriting (re-read needed)"
-        : "camera no longer holds the holiday plan this writer applied; someone changed it, so not overwriting");
-    }
-    if (!live) { out.result = "would_write"; ev(r, `${phase.kind}_check`, "would_write", JSON.stringify(out.target)); return; }
-
-    const w = await putPlan(s, target);
-    const after = await getData(s, PLAN);
-    const accepted = writeAccepted(w), matches = canon(after) === canon(target);
-    const ok = accepted && matches;
-    out.write = w; out.after = byDay(after);
-    out.result = ok ? "written_verified" : "written_NOT_verified";
-    if (!ok) out.detail = `${accepted ? "camera said success" : `camera did not say success (${writeSays(w)})`}; readback ${matches ? "matches" : "DOES NOT match"}`;
-    ev(r, phase.kind, ok ? "verified" : "not_verified", `device said ${writeSays(w)}; readback ${matches ? "matches" : "DOES NOT match"}`, w?.http ?? null);
-    const why = `${phase.kind} ${accepted ? "" : "not confirmed by the camera"}${!accepted && !matches ? "; " : ""}${matches ? "" : "readback did not match"}`.trim();
-    const patch = phase.kind === "apply"
-      ? { applied_payload: target, applied_at: new Date().toISOString(), applied_verified: ok, last_error: ok ? null : why }
-      : { restored_at: new Date().toISOString(), restored_verified: ok, last_error: ok ? null : why };
-    await db.from("holiday_schedule_baselines").update(patch).eq("id", r.id);
   }
 
   // Units in parallel (bounded), cameras of a unit one at a time.
@@ -331,7 +339,7 @@ Deno.serve(async (req: Request) => {
   const count = (k: string) => results.filter((x) => x.result === k).length;
   const failed = results.filter((x) => ["failed", "login_failed", "unreachable", "written_NOT_verified"].includes(x.result)).length;
   const summary = {
-    total: targets.length, written_verified: count("written_verified"), would_write: count("would_write"),
+    total: targets.length + missing.length, written_verified: count("written_verified"), would_write: count("would_write"),
     already_in_place: count("already_in_place"), held: count("held"), not_reached: count("not_reached") + count("not_attempted"), failed,
   };
   if (events.length) await db.from("holiday_schedule_events").insert(events);

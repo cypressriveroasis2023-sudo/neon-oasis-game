@@ -21,3 +21,9 @@
 -- Rollback / after Jan 2:
 --   select cron.unschedule('holiday-apply-christmas'); select cron.unschedule('holiday-restore-christmas');
 --   select cron.unschedule('holiday-apply-newyear');   select cron.unschedule('holiday-restore-newyear');
+
+-- 10 Dec ~19:05 UTC, same go (fixes from GPT's review of #732). Migration holiday_baselines_restore_due:
+alter table public.holiday_schedule_baselines add column if not exists restore_due text
+  check (restore_due is null or restore_due in ('restore_christmas','restore_newyear'));
+-- Written by the v3 writers just BEFORE an apply write: the restore approved at that moment. The live v2
+-- writers ignore it. Rollback (only with v2 live):  alter table public.holiday_schedule_baselines drop column restore_due;

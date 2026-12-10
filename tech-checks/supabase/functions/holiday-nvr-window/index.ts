@@ -6,8 +6,13 @@
 // is live" — adds a locked single-camera test: body.test=true, exactly one
 // nvr_id and one channel, confirm "NVR HOLIDAY TEST <PHASE> <nvr>/<ch>".
 // v3 (2026-12-10, James: "okay" to the fixes from his review with GPT):
-//   - restore acts on every channel this writer applied and has not put back,
-//     whatever the customer's answer says now (holiday-shared phaseRows);
+//   - restore acts on every channel this writer applied (or started to apply)
+//     and has not put back, by the restore date saved at apply time
+//     (holiday-shared phaseRows, restore_due); the answer at restore time is not read;
+//   - the restore obligation is saved BEFORE the write (runStep), so a recorder
+//     that takes the write but whose reply is lost is still restored;
+//   - apply uses approved answers only, and an approved NVR with no saved
+//     channel schedules is reported held (missingOriginals), never dropped;
 //   - a write counts only when the recorder's own answer is a success AND the
 //     read-back matches (writeAccepted);
 //   - a saved schedule must list days 1 to 7 once each (validNvrWeekPlan);
@@ -28,7 +33,7 @@
 
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { alertItems, alertMail, isPhase, LABEL, PHASES, phaseRows, validNvrWeekPlan, writeAccepted, writeSays } from "../holiday-shared/holiday.ts";
+import { alertItems, alertMail, applyUnits, approvedChoices, Hold, isPhase, LABEL, missingOriginals, PHASES, phaseRows, restoreDueFor, runStep, validNvrWeekPlan, writeSays, type PhaseName } from "../holiday-shared/holiday.ts";
 import { gmailSender } from "../cos-down-unit-email/index.ts";
 import { IT, JAMES } from "../cos-down-unit-email/rules.ts";
 
@@ -63,7 +68,6 @@ function guarded(host: string, port: number): typeof fetch {
     return real(input, init);
   }) as typeof fetch;
 }
-class Hold extends Error {}
 class Unreachable extends Error {}
 class LoginFail extends Error {}
 async function login(host: string, port: number, user: string, pass: string): Promise<S> {
@@ -201,16 +205,29 @@ Deno.serve(async (req: Request) => {
   const { data: rows0, error: bErr } = await rowsQ;
   if (bErr) return reply(500, { ok: false, error: `baselines read failed: ${bErr.message}` });
   let rows = (rows0 ?? []) as any[];
+  const { data: choices, error: chErr } = await db.from("holiday_schedule_choices").select("unit_key, choice, approved_at").eq("holiday_label", LABEL);
+  if (chErr) return reply(500, { ok: false, error: `choices read failed: ${chErr.message}` });
+  const approved = approvedChoices((choices ?? []) as any[]);
+  let missing: any[] = [];
   if (!isTest) {
-    // Apply = channels of sites whose answer needs this phase; restore = every channel this writer
-    // applied and has not put back (holiday-shared phaseRows). A dry-run apply may preview named units.
-    const { data: choices, error: chErr } = await db.from("holiday_schedule_choices").select("unit_key, choice").eq("holiday_label", LABEL);
-    if (chErr) return reply(500, { ok: false, error: `choices read failed: ${chErr.message}` });
-    rows = !live && onlyUnits && phase.kind === "apply"
-      ? rows.filter((r) => onlyUnits.includes(String(r.unit_key).toUpperCase()))
-      : phaseRows(mode, rows, (choices ?? []) as any[], onlyUnits);
+    // Apply = channels of sites whose APPROVED answer needs this phase; restore = every channel this writer
+    // applied (or started to) and has not put back, due by this phase (holiday-shared). A dry-run apply
+    // may preview named units. An approved NVR with no saved channel schedules is reported held.
+    const previewing = !live && !!onlyUnits && phase.kind === "apply";
+    rows = previewing ? rows.filter((r) => onlyUnits!.includes(String(r.unit_key).toUpperCase())) : phaseRows(mode as PhaseName, rows, (choices ?? []) as any[], onlyUnits);
+    if (phase.kind === "apply") {
+      const want = previewing ? onlyUnits! : applyUnits(mode as PhaseName, (choices ?? []) as any[], onlyUnits);
+      const { data: unitDevs, error: uErr } = want.length
+        ? await db.from("camera_devices").select("id, unit_key, device_name, device_model").eq("activation_state", "active").in("unit_key", want)
+        : { data: [], error: null } as any;
+      if (uErr) return reply(500, { ok: false, error: `NVR list read failed: ${uErr.message}` });
+      const { data: allSaved } = await db.from("holiday_schedule_baselines").select("camera_device_id").eq("holiday_label", LABEL).like("rule_path", "/LAPI/V1.0/Channels/%/Smart/IntrusionDetection/WeekPlan");
+      missing = missingOriginals("nvr", want, (unitDevs ?? []) as any[], new Set((allSaved ?? []).map((r: any) => Number(r.camera_device_id))))
+        .filter((m) => !onlyIds || onlyIds.includes(m.camera_device_id as number))
+        .map((m) => ({ unit: m.unit, nvr_id: m.camera_device_id, channel: null, result: m.result, detail: m.detail }));
+    }
   }
-  const units = [...new Set(rows.map((r) => String(r.unit_key).toUpperCase()))];
+  const units = [...new Set([...rows.map((r) => String(r.unit_key).toUpperCase()), ...missing.map((m) => String(m.unit).toUpperCase())])];
   if (onlyIds) rows = rows.filter((r) => onlyIds.includes(r.camera_device_id));
   if (onlyChannels) rows = rows.filter((r) => onlyChannels.includes(r.channel));
   const byNvr = new Map<number, any[]>();
@@ -219,9 +236,10 @@ Deno.serve(async (req: Request) => {
   const devById = new Map((devs ?? []).map((d: any) => [d.id, d]));
 
   const { data: run } = await db.from("holiday_schedule_runs").insert({ holiday_label: LABEL, phase: phase.kind, mode: live ? "live" : "dry_run", status: "running",
-    started_at: new Date(started).toISOString(), requested_by: `NVR ${isTest ? "TEST " : ""}${mode}; ${String(body?.requested_by ?? "unspecified").slice(0, 100)}`, cameras_total: rows.length }).select("id").single();
+    started_at: new Date(started).toISOString(), requested_by: `NVR ${isTest ? "TEST " : ""}${mode}; ${String(body?.requested_by ?? "unspecified").slice(0, 100)}`, cameras_total: rows.length + missing.length }).select("id").single();
   const runId = run?.id ?? null;
-  const results: any[] = []; const events: any[] = [];
+  const results: any[] = [...missing]; const events: any[] = [];
+  for (const m of missing) events.push({ run_id: runId, unit_key: m.unit, camera_device_id: m.nvr_id, action: `nvr_${phase.kind}`, outcome: "held", detail: m.detail });
   const queue = [...byNvr.entries()];
   async function worker() {
     for (;;) {
@@ -246,36 +264,35 @@ Deno.serve(async (req: Request) => {
         const out = push(r, {});
         try {
           const original = r.baseline_payload?.WeekPlan;
-          if (validWp(original)) throw new Hold("saved original is not a valid schedule");
+          const bad = validWp(original);
+          if (bad) throw new Hold(`saved original is not a valid schedule (${bad})`);
           const ci = await get(s, `/LAPI/V1.0/Channels/${r.channel}/System/DeviceInfo`);
           if (String(ci?.SerialNumber ?? "").trim() !== String(r.baseline_payload?.camera_serial ?? "").trim()) throw new Hold(`channel ${r.channel} now has camera ${ci?.SerialNumber}, original was saved for ${r.baseline_payload?.camera_serial}`);
           const holiday = allDay(original);
-          const target = phase.kind === "apply" ? holiday : original;
-          const other = phase.kind === "apply" ? original : holiday;
-          const cur = await get(s, wpPath(r.channel));
-          out.current = text(cur); out.target = text(target);
-          if (canon(cur) === canon(target)) {
-            out.result = "already_in_place";
-            if (live) await db.from("holiday_schedule_baselines").update(phase.kind === "apply" ? { applied_payload: target, applied_at: new Date().toISOString(), applied_verified: true, last_error: null } : { restored_at: new Date().toISOString(), restored_verified: true, last_error: null }).eq("id", r.id);
-            continue;
+          out.target = text(phase.kind === "apply" ? holiday : original);
+          const step = await runStep({
+            kind: phase.kind, live, original, holiday, canon,
+            restoreDue: restoreDueFor(mode as PhaseName, approved.get(String(r.unit_key).toUpperCase())),
+            read: () => get(s, wpPath(r.channel)),
+            write: (plan) => put(s, wpPath(r.channel), plan),
+            save: async (patch) => {
+              const { error } = await db.from("holiday_schedule_baselines").update(patch).eq("id", r.id);
+              if (error) throw new Error(`could not save the channel's record (${error.message}); stopped before writing`);
+            },
+          });
+          out.current = text(step.current); out.result = step.result;
+          if (step.after !== undefined) out.after = text(step.after);
+          if (step.write) out.write = step.write;
+          if (step.detail) out.detail = step.detail;
+          if (step.result === "written_verified" || step.result === "written_NOT_verified") {
+            events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}${isTest ? "_test" : ""}`, outcome: step.result === "written_verified" ? "verified" : "not_verified",
+              detail: `channel ${r.channel}; device said ${writeSays(step.write)}; ${step.detail ?? "readback matches"}`, http_status: step.write?.http ?? null });
           }
-          if (canon(cur) !== canon(other)) throw new Hold(phase.kind === "apply" ? "schedule changed since the original was saved; not overwriting" : "schedule is no longer the holiday plan this writer applied; someone changed it, so not overwriting");
-          if (!live) { out.result = "would_write"; continue; }
-          const w = await put(s, wpPath(r.channel), target);
-          const after = await get(s, wpPath(r.channel));
-          const accepted = writeAccepted(w), matches = canon(after) === canon(target);
-          const okw = accepted && matches;
-          out.write = w; out.after = text(after); out.result = okw ? "written_verified" : "written_NOT_verified";
-          if (!okw) out.detail = `${accepted ? "recorder said success" : `recorder did not say success (${writeSays(w)})`}; readback ${matches ? "matches" : "DOES NOT match"}`;
-          events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}${isTest ? "_test" : ""}`, outcome: okw ? "verified" : "not_verified", detail: `channel ${r.channel}; device said ${writeSays(w)}; readback ${matches ? "matches" : "DOES NOT match"}`, http_status: w?.http ?? null });
-          const why = `${phase.kind} ${accepted ? "" : "not confirmed by the recorder"}${!accepted && !matches ? "; " : ""}${matches ? "" : "readback did not match"}`.trim();
-          await db.from("holiday_schedule_baselines").update(phase.kind === "apply"
-            ? { applied_payload: target, applied_at: new Date().toISOString(), applied_verified: okw, last_error: okw ? null : why }
-            : { restored_at: new Date().toISOString(), restored_verified: okw, last_error: okw ? null : why }).eq("id", r.id);
         } catch (e) {
           out.result = e instanceof Hold ? "held" : "failed";
           out.detail = String((e as any)?.message || e).slice(0, 200);
           events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}`, outcome: out.result, detail: `channel ${r.channel}: ${out.detail}` });
+          if (live && !(e instanceof Hold)) await db.from("holiday_schedule_baselines").update({ last_error: `${mode}: ${out.detail}` }).eq("id", r.id);
         }
       }
     }
@@ -299,7 +316,7 @@ Deno.serve(async (req: Request) => {
     alert = { needed: items.length, sent: 0 };
     if (items.length) {
       try {
-        alert.gmail_id = await gmailSender((n) => Deno.env.get(n))(alertMail(mode, "nvr", items, IT, JAMES), `holiday-${mode}-nvr-${runId ?? started}`);
+        alert.gmail_id = await gmailSender((n) => Deno.env.get(n))(alertMail(mode as PhaseName, "nvr", items, IT, JAMES), `holiday-${mode}-nvr-${runId ?? started}`);
         alert.sent = items.length;
         await db.from("holiday_schedule_events").insert(items.map((x) => ({ run_id: runId, unit_key: x.unit, camera_device_id: x.camera_device_id, action, outcome: "sent", detail: x.key })));
       } catch (e) {
