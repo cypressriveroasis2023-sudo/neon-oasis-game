@@ -145,8 +145,8 @@ function world(over = {}) {
   return w;
 }
 // One run with the unit showing up (seen, cloud answered), then it shows offline.
-async function settled(w, key = 'SNIPER:302', ip = '192.0.2.10') {
-  await w.at('2026-12-03T18:00:00Z');
+async function settled(w, key = 'SNIPER:302', ip = '192.0.2.10', seenAt = '2026-12-03T18:00:00Z') {
+  await w.at(seenAt);
   assert.equal(w.unit(key).state, 'up');
   assert.ok(w.unit(key).last_answer_at, 'background check reached it');
   w.tc[key].off = w.tc[key].cams; w.answers[ip] = 'none';
@@ -384,7 +384,12 @@ test('Tech Check SQL: idempotent; claim once; save and load round trip; Unknown 
   // A real run's save, then load.
   const w = world(); const keep = w.deps.save; w.deps.save = async p => { await keep(p); await db.query('select public.cos_down_email_save_v1($1)', [p]); };
   w.deps.load = async () => { const l = await one('select public.cos_down_email_load_v1()'); return {...l, config: {...l.config, mode: 'dry_run'}}; };
-  await settled(w); await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z');
+  // Use PGlite's own date so saved events remain within the SQL summary's seven-day window.
+  // Yesterday at 18:00 UTC is already in the past and falls within Central business hours year-round.
+  const seenAt = Date.parse(await one(`select ((date_trunc('day', now() at time zone 'UTC') - interval '6 hours') at time zone 'UTC')::text`));
+  assert.ok(Number.isFinite(seenAt), 'database test clock is valid');
+  const at = minutes => new Date(seenAt + minutes * 60_000).toISOString();
+  await settled(w, 'SNIPER:302', '192.0.2.10', at(0)); await w.at(at(60)); await w.at(at(65));
   const loaded = await one('select public.cos_down_email_load_v1()');
   const u = loaded.units.find(x => x.unit_key === 'SNIPER:302');
   assert.equal(u.state, 'down');
