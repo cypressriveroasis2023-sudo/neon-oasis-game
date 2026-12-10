@@ -5,6 +5,7 @@ import {transferClient} from '../transfers/client.js';
 import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=inspection-phone-v1';
 import {canRecordReceipt,isPhoneSurface} from '../transfers/model.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
+import {teamWatchfulPaused} from '../watchful-setup/team-visibility.js';
 import {wsClient} from '../watchful-setup/client.js';
 import {truckClient} from '../truck-moves/client.js?v=truck-extras-v1';
 import {cosIcon} from '../cos-look/icons.js';
@@ -126,10 +127,10 @@ function phonePanel(s, panel, list) {
     button.onclick = run; return button;
   };
   links.append(link('signFor', 'Completed', () => void completed(s)), link('whereIs', 'More tools', () => {
-    const choices = [['whereIs', 'Find a unit', 'Search handoffs, returns and setup', () => whereIs(s)]];
+    const choices = [['whereIs', 'Find a unit', teamWatchfulPaused(s.role) ? 'Search handoffs and returns' : 'Search handoffs, returns and setup', () => whereIs(s)]];
     if (s.role === 'service') choices.push(['truck', 'My truck stock and history', 'Review units and earlier moves', () => click(forRole('[data-cos-my-truck]'))]);
     if (s.role === 'it') choices.push(['signFor', 'Waiting on Service', 'Who still needs to sign', () => waitingOnService(s)]);
-    if (s.role === 'service' || document.querySelector('#cosITDailyHost [data-cos-watchful-setup]')) {
+    if (!teamWatchfulPaused(s.role) && (s.role === 'service' || document.querySelector('#cosITDailyHost [data-cos-watchful-setup]'))) {
       choices.push(['install', 'Camera tests', 'Start or resume a test', () => watchful('')]);
     }
     openChoices('More Tech Check tools', choices);
@@ -197,7 +198,7 @@ function panelFor(s) {
       }, 'sh-wide'),
       tile('back', 'bringBack', 'Bring a unit back', 'Swap, pick up or unused', () => click('[data-cos-ticketfree-returns]')),
       tile('truck', 'truck', 'My truck', 'Add, return, or hand off equipment', () => click('[data-cos-my-truck]')),
-      tile('tests', 'install', 'Camera tests', 'Start or resume a test', () => watchful('')),
+      ...(teamWatchfulPaused(s.role) ? [] : [tile('tests', 'install', 'Camera tests', 'Start or resume a test', () => watchful(''))]),
       tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
     );
   }
@@ -340,11 +341,11 @@ function whereIs(s) {
       if (norm(q).length < 2) { out.replaceChildren(node('p', 'Type at least 2 letters or numbers.', 'sh-note')); return; }
       out.replaceChildren(node('p', 'Looking…', 'sh-note'));
       try {
-        const [d, w] = await Promise.all([load(), wsClient(s.c).findUnits(q).catch(() => [])]);
+        const [d, w] = await Promise.all([load(), teamWatchfulPaused(s.role) ? [] : wsClient(s.c).findUnits(q).catch(() => [])]);
         if (mine !== seq) return;
         const steps = unitSteps(q, {...d, watchful: w || []});
         out.replaceChildren();
-        if (!steps.length) out.append(node('p', 'No handoff, return or setup check found for "' + q + '".', 'sh-note'));
+        if (!steps.length) out.append(node('p', (teamWatchfulPaused(s.role) ? 'No handoff or return found for "' : 'No handoff, return or setup check found for "') + q + '".', 'sh-note'));
         const byUnit = new Map(); for (const st of steps) { if (!byUnit.has(st.unit)) byUnit.set(st.unit, []); byUnit.get(st.unit).push(st); }
         for (const [unit, list] of byUnit) {
           const card = node('section', '', 'sh-unit'); card.append(node('h3', unit));
@@ -401,7 +402,7 @@ function sync() {
   paintWaiting(); void readServiceWaiting();
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=inspection-phone-v1', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=team-screen-v4', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

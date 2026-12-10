@@ -1,3 +1,4 @@
+import {teamWatchfulPaused} from '../watchful-setup/team-visibility.js';
 import {CHECKOUT_INTENT,SIM_CHECKS,checkoutSimRule,transferPurposeForIntent} from './checkout-sim-policy.js';
 import '../tech-check-rules.js';
 import {createPhoneGuide,guideHandoffAmendment} from './phone-guide.js';
@@ -164,7 +165,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     }
    }else if(t.state==='discrepancy')c.append(element('p','This handoff needs IT / Owner review. Reload to check its saved receipt details before continuing.'));
    if(role==='service'&&canRecordReceipt(t)){const b=button('Verify equipment received',()=>start('receipt',t));b.dataset.tcReceive='';c.append(b);}
-   if(role==='service'&&t.state==='accepted'&&t.purpose==='installation')for(const i of t.manifest){const w=button('Set up '+i.family+' '+i.unit_tag+' at the site (Watchful setup)',()=>window.dispatchEvent(new CustomEvent('techcheck:watchful-start',{detail:{find:i.family+' '+i.unit_tag}})));w.dataset.watchfulNext='';c.append(w);}
+   if(role==='service'&&!teamWatchfulPaused(role)&&t.state==='accepted'&&t.purpose==='installation')for(const i of t.manifest){const w=button('Set up '+i.family+' '+i.unit_tag+' at the site (Watchful setup)',()=>window.dispatchEvent(new CustomEvent('techcheck:watchful-start',{detail:{find:i.family+' '+i.unit_tag}})));w.dataset.watchfulNext='';c.append(w);}
    if(role==='it'&&t.state==='accepted'){const b=button('Check in this handoff',()=>start('return',t));b.dataset.tcCheckin='';c.append(b);}
    if(role==='it'&&['awaiting_service','discrepancy'].includes(t.state)){const b=button('Cancel this handoff',()=>start('cancel',t),true);b.dataset.tcCancel='';c.append(b);}
    const details=element('details');details.append(element('summary','Saved checks, notes and evidence'));

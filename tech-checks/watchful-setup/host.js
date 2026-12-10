@@ -6,6 +6,7 @@ import {deviceDraft, transferJpeg} from '../transfers/client.js';
 import {cosIcon, withIcon} from '../cos-look/icons.js';
 import {wsClient} from './client.js?v=ws-v2';
 import * as M from './model.js?v=ws-v2';
+import {teamWatchfulPaused} from './team-visibility.js';
 import * as S from './signal-model.js?v=ws-v2';
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -1286,7 +1287,7 @@ const scope = () => {
 function sync() {
   const s = scope(), identity = s ? s.id + ':' + s.role : '';
   if (owner !== identity) { closePanel?.(); closePanel = null; mounted?.remove(); mounted = null; owner = identity; lastCount = 0; ready = false; lastProbe = 0; }
-  if (!s) return;
+  if (!s || teamWatchfulPaused(s.role)) return;
   if (!ready) { void count(); return; }
   const at = placeFor(s.role);
   if (!at.el) { mounted?.remove(); mounted = null; return; }
@@ -1302,7 +1303,7 @@ function sync() {
 }
 async function count() {
   const s = scope();
-  if (!s || counting || document.hidden) return;
+  if (!s || teamWatchfulPaused(s.role) || counting || document.hidden) return;
   if (!ready && Date.now() - lastProbe < 600000 && lastProbe) return;
   if (ready && (!mounted?.isConnected || Date.now() - lastCount < 60000)) return;
   counting = true; lastCount = lastProbe = Date.now();
@@ -1333,6 +1334,7 @@ if (typeof document !== 'undefined') {
   const openWhenSignedIn = async (reply) => {
     for (let i = 0; i < 40 && !scope(); i++) await new Promise(r => setTimeout(r, 250));
     const s = scope(); if (!s) return false;
+    if (teamWatchfulPaused(s.role)) return true;
     closePanel?.(); closePanel = openWatchful(s.c, {onChange: () => { lastCount = 0; }});
     try { reply?.postMessage({type: 'COS_WATCHFUL_OPENED'}, location.origin); } catch { /* frame gone */ }
     return true;
@@ -1347,7 +1349,7 @@ if (typeof document !== 'undefined') {
     void (async () => { for (let i = 0; i < 8 && !(await openWhenSignedIn(null)); i++); })();
   }
   window.addEventListener('techcheck:watchful-start', e => {
-    const s = scope(); if (!s) return;
+    const s = scope(); if (!s || teamWatchfulPaused(s.role)) return;
     closePanel?.(); closePanel = openWatchful(s.c, {find: e.detail?.find || '', onChange: () => { lastCount = 0; }});
   });
   setInterval(() => void count(), 60000); schedule();
