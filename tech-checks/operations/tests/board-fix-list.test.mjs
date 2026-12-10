@@ -1,7 +1,7 @@
 // Run: node --experimental-strip-types --test tech-checks/operations/tests/board-fix-list.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fixItems, stillThere, VCC_URL} from '../src/cosBoard/boardFix.ts';
+import {fixItems, stillThere, splitSite, VCC_URL} from '../src/cosBoard/boardFix.ts';
 
 const unit = (id, k, extra = {}) => ({id, k, name: k, place: 'field', feedPlace: 'field', site: 'Site A', feedSite: 'Site A', status: 'up', counted: true, u: {s: 'v'}, ...extra});
 
@@ -62,4 +62,15 @@ test('Continue finds a card again only by its own id', () => {
   const items = [{id: 'fix:a'}, {id: 'fix:b'}];
   assert.equal(stillThere(items, 'fix:a').id, 'fix:a');
   assert.equal(stillThere(items, 'fix:c'), null);
+});
+
+test('an mHelp note between stars is kept out of the site name and shown as its own note (James, 4 Dec)', () => {
+  assert.deepEqual(splitSite('AT&T: Presidio Square Blvd *Need extension Ladder for sniper 325*'),
+    {site: 'AT&T: Presidio Square Blvd', note: 'Need extension Ladder for sniper 325'});
+  assert.deepEqual(splitSite('Fidelis Realty: Burlington'), {site: 'Fidelis Realty: Burlington', note: ''});
+  assert.deepEqual(splitSite(''), {site: '', note: ''});
+  const v = unit('u9', 'SNIPER 168', {status: 'down', site: 'AT&T: Presidio Square Blvd *Need extension Ladder for sniper 325*', u: {s: 'a'}});
+  const [it] = fixItems({vmap: {u9: v}});
+  assert.equal(it.what, 'SNIPER 168 is down at AT&T: Presidio Square Blvd.');
+  assert.equal(it.note, 'Need extension Ladder for sniper 325');
 });

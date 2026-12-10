@@ -54,6 +54,9 @@ const checks=['Physical condition','Accessories and mounting','Batteries','SD ca
 async function intake(page,disposition='ready'){for(const label of checks)await page.getByRole('combobox',{name:label,exact:true}).selectOption('true');await page.getByRole('checkbox',{name:'I have physically received and verified this unit.'}).check();await page.getByRole('combobox',{name:'Inventory destination'}).selectOption(disposition);}
 const writes=()=>returnFixture.calls.filter(c=>c.name==='submit_techcheck_ticketfree_return_batch_v1');
 
+// Preserve the existing full-width contracts as well as the phone-specific tests below.
+test.describe('Full-width equipment returns',()=>{
+test.use({viewport:{width:1024,height:900}});
 test('approved Service home has two big choices and a quiet unused return, with no inventory grid or filters',async({page},info)=>{
  await setup(page);await open(page);
  for(const name of ['Swap equipment','Pick up equipment']){const b=page.getByRole('button',{name,exact:true});await expect(b).toBeVisible();expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(150);}
@@ -132,7 +135,7 @@ test('failed inspection remains repair-held and requires an explanation',async({
 
 test('lost save response retains original IDs and retries from the simple screen once',async({page})=>{
  await setup(page);await swap(page);await page.evaluate(()=>returnFixture.loseOnce=true);await addPhoto(page);await page.getByRole('button',{name:'Save swap',exact:true}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('same request is retained');await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
- await page.getByRole('button',{name:'Equipment swaps & returns',exact:true}).click();await expect(page.getByRole('heading',{name:'Verify saved return'})).toBeVisible();await page.getByRole('button',{name:'Retry saved returns',exact:true}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
+ await page.getByRole('button',{name:'Equipment swaps & returns',exact:true}).click();await expect(page.getByRole('heading',{name:'Verify saved return'})).toBeVisible();await expect(page.getByRole('button',{name:/^Start over/})).toHaveCount(0);await page.getByRole('button',{name:'Retry saved returns',exact:true}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
  const calls=await page.evaluate(writes);expect(calls).toHaveLength(2);expect(calls[0].args).toEqual(calls[1].args);expect(await page.evaluate(()=>returnFixture.returns.length)).toBe(1);
 });
 
@@ -142,7 +145,7 @@ test('logout ignores late account reads and closes private selections',async({pa
 
 test('errors stay explicit and the approved choices and swap form fit 320px',async({page},info)=>{
  await page.setViewportSize({width:320,height:740});await setup(page);await page.evaluate(()=>returnFixture.failRead=true);await page.getByRole('button',{name:'Equipment swaps & returns',exact:true}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('unavailable');await page.evaluate(()=>returnFixture.failRead=false);await page.getByRole('dialog').getByRole('button',{name:'Refresh',exact:true}).click();
- await expect(page.getByRole('heading',{name:'What are you doing?'})).toBeVisible();await page.getByRole('button',{name:'Swap equipment',exact:true}).click();await chooseUsed(page);await chooseReturn(page);
+ await expect(page.getByRole('heading',{name:'What are you doing?'})).toBeVisible();await page.getByRole('button',{name:'Swap equipment',exact:true}).click();await page.getByRole('button',{name:'Select Ranger 002'}).click();await page.getByRole('searchbox').fill('257HDC2');await page.getByRole('button',{name:'Select Spotter 257HDC2'}).click();
  const m=await page.getByRole('dialog').evaluate(d=>({width:d.getBoundingClientRect().width,viewport:innerWidth,scroll:d.scrollWidth,client:d.clientWidth}));expect(m.width).toBeLessThanOrEqual(m.viewport);expect(m.scroll).toBeLessThanOrEqual(m.client+1);await page.screenshot({path:info.outputPath('approved-swap-320.png'),fullPage:true});
 });
 
@@ -192,4 +195,141 @@ test('IT check-in card names a unit the way the picker did, and falls back to fa
  await expect(page.getByRole('heading',{name:'Sniper 001',exact:true})).toBeVisible();
  await page.locator('[data-return-id="11111111-1111-4111-8111-111111111111"]').getByRole('button',{name:'Receive & inspect',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Check in Thermal Sniper 176',exact:true})).toBeVisible();
+});
+
+test('Service can discard a single unfinished swap, but cancel leaves it intact',async({page})=>{
+ await setup(page);await swap(page);await addPhoto(page);
+ await page.getByText('Notes & more',{exact:true}).click();await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Wrong unit draft');
+ const startOver=page.getByRole('button',{name:'Start over',exact:true});
+ page.once('dialog',d=>d.dismiss());await startOver.click();
+ await expect(page.getByRole('textbox',{name:'Notes',exact:true})).toHaveValue('Wrong unit draft');
+ page.once('dialog',d=>d.accept());await startOver.click();
+ await expect(page.getByRole('heading',{name:'What are you doing?'})).toBeVisible();
+ await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();await open(page);
+ await page.getByRole('button',{name:'Swap equipment',exact:true}).click();
+ await expect(page.getByRole('button',{name:'I am bringing back: Choose equipment',exact:true})).toBeVisible();
+ expect(await page.evaluate(writes)).toHaveLength(0);
+});
+
+test('IT Start over clears intake answers and evidence without altering the queued return',async({page})=>{
+ await setup(page);await pickup(page);await addPhoto(page);
+ await page.getByRole('button',{name:'Save pickup',exact:true}).click();await expect(page.getByText(/1 unit\(s\) sent to IT/)).toBeVisible();
+ await asIT(page);await page.getByRole('button',{name:'Receive & inspect',exact:true}).click();
+ await intake(page);await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Draft only');await addPhoto(page);
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Start over',exact:true}).click();
+ await expect(page.getByRole('combobox',{name:'Physical condition'})).toHaveValue('');
+ await expect(page.getByRole('combobox',{name:'Inventory destination'})).toHaveValue('');
+ await expect(page.getByRole('textbox',{name:'Notes',exact:true})).toHaveValue('');
+ await expect(page.getByText('0 photo(s) in this draft',{exact:true})).toBeVisible();
+ expect(await page.evaluate(()=>returnFixture.returns.map(r=>r.state))).toEqual(['waiting_it']);
+});
+
+test('Service can restart one unit in a batch without clearing the other unit or shared evidence',async({page})=>{
+ await setup(page);await pickup(page);await page.getByText('Notes & more',{exact:true}).click();
+ await page.getByRole('button',{name:'Add another unit',exact:true}).click();await page.getByRole('searchbox').fill('Sniper 176');await page.getByRole('button',{name:'Select Sniper 176',exact:true}).click();
+ await addPhoto(page);
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Start over for Spotter 257HDC2',exact:true}).click();
+ await expect(page.getByRole('button',{name:'I am bringing back: Sniper 176',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'I am bringing back: Spotter 257HDC2',exact:true})).toHaveCount(0);
+ await expect(page.getByText('1 photo(s) in this draft',{exact:true})).toBeVisible();
+ expect(await page.evaluate(writes)).toHaveLength(0);
+});
+
+test('My truck return entry opens unused truck equipment without moving stock',async({page})=>{
+ await setup(page);
+ await page.evaluate(async()=>{const {openTicketfreeReturns}=await import('/tech-checks/ticketfree-returns/host.js');openTicketfreeReturns(TechCheckContext,{startWithUnusedReturn:true});});
+ await expect(page.getByRole('heading',{name:'Return unused equipment',exact:true})).toBeVisible();
+ await page.getByRole('checkbox',{name:'Return Sniper 001',exact:true}).check();
+ await page.getByRole('checkbox',{name:'Return Sniper 001',exact:true}).uncheck();
+ expect(await page.evaluate(writes)).toHaveLength(0);
+ expect(await page.evaluate(()=>returnFixture.truck.find(x=>x.unit_tag==='001').status)).toBe('assigned');
+});
+
+test('Service can remove a picked unit directly from the unfinished list',async({page})=>{
+ await setup(page);await pickup(page);await addPhoto(page);
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Remove Spotter 257HDC2 from draft',exact:true}).click();
+ await expect(page.getByRole('button',{name:'I am bringing back: Choose equipment',exact:true})).toBeVisible();
+ expect(await page.evaluate(writes)).toHaveLength(0);
+});
+
+});
+
+test.describe('One question at a time on phones',()=>{
+ test.use({viewport:{width:390,height:844}});
+ const tap=(page,name)=>page.getByRole('button',{name,exact:true}).click();
+ const heading=(page,name)=>expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+ async function pickUnit(page,name){
+  await page.getByRole('searchbox',{name:'Search equipment'}).fill(name);
+  await tap(page,'Select '+name);
+ }
+ async function photoAndReview(page){
+  await tap(page,'Continue');await addPhoto(page);await tap(page,'Continue');await tap(page,'Continue');
+ }
+ async function reviewedPickup(page){
+  await setup(page);await open(page);await tap(page,'Pick up equipment');await pickUnit(page,'Sniper 176');await photoAndReview(page);
+ }
+ test('Service swap pairs exact units, resumes at the saved photo and retries the identical request',async({page})=>{
+  await setup(page);await open(page);await tap(page,'Swap equipment');
+  await expect(page.getByRole('button',{name:'Select Sniper 001',exact:true})).toBeDisabled();
+  await tap(page,'Select Ranger 002');await heading(page,'What are you bringing back?');
+  await pickUnit(page,'Spotter 257HDC2');await heading(page,'Is the return list correct?');await tap(page,'Continue');
+  await expect(page.getByLabel('Notes',{exact:true})).toHaveCount(0);
+  await tap(page,'Continue');await expect(page.locator('.cos-ticketfree-status')).toContainText('at least one photo');expect(await page.evaluate(writes)).toHaveLength(0);
+  await tap(page,'Save & close');await tap(page,'Equipment swaps & returns');await heading(page,'Can you add a photo of the return?');
+  await addPhoto(page);await tap(page,'Continue');await page.getByLabel('Notes',{exact:true}).fill('Photo from pickup');await tap(page,'Continue');
+  await page.evaluate(()=>returnFixture.loseOnce=true);await tap(page,'Save swap');await heading(page,'Verify saved return');
+  await expect(page.getByRole('button',{name:/^Start over/})).toHaveCount(0);await tap(page,'Retry saved returns');
+  await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
+  const calls=await page.evaluate(writes);expect(calls).toHaveLength(2);expect(calls[0].args).toEqual(calls[1].args);
+  expect(calls[0].args.p_items[0]).toMatchObject({returned_key:'spotter:257HDC2',used_key:'ranger:002',notes:'Photo from pickup'});
+ });
+ test('IT intake shows a single condition at a time, sends failures to repair and retains the unit on Back',async({page})=>{
+  await reviewedPickup(page);await tap(page,'Save pickup');await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
+  await asIT(page);await tap(page,'Receive & inspect');await heading(page,'Have you physically received this unit?');await tap(page,'Yes, I have the unit');
+  for(const label of checks){
+   await heading(page,'Did this check pass?');
+   await expect(page.locator('.cos-ticketfree-section small').first()).toHaveText('Sniper 176 · '+label);
+   await tap(page,label==='Power functions'?'Issue found':'Pass / not applicable');
+  }
+  await expect(page.getByRole('button',{name:'Ready Shop inventory',exact:true})).toHaveCount(0);
+  await tap(page,'Back');await expect(page.getByRole('button',{name:'Issue found'})).toHaveAttribute('aria-pressed','true');await tap(page,'Issue found');
+  await tap(page,'Needs repair');await tap(page,'Continue');await expect(page.locator('.cos-ticketfree-status')).toContainText('Describe the problem');
+  await page.getByLabel('Notes',{exact:true}).fill('Power failed on the bench');await tap(page,'Continue');await tap(page,'Continue');
+  await expect(page.locator('.cos-ticketfree-status')).toContainText('at least one photo');await addPhoto(page);await tap(page,'Continue');await tap(page,'Complete IT check-in');
+  await expect(page.locator('.cos-ticketfree-status')).toContainText('Needs repair');
+  expect(await page.evaluate(()=>returnFixture.returns[0].intake_notes)).toBe('Power failed on the bench');
+ });
+ test('removing one unit from a batch preserves its neighbor and the shared photo',async({page})=>{
+  await setup(page);await open(page);await tap(page,'Pick up equipment');await pickUnit(page,'Sniper 176');
+  await tap(page,'Add another unit');await pickUnit(page,'Spotter 257HDC2');await tap(page,'Continue');await addPhoto(page);await tap(page,'Back');
+  await tap(page,'Edit a unit');await tap(page,'Sniper 176');page.once('dialog',d=>d.accept());await tap(page,'Start over for Sniper 176');
+  await heading(page,'Is the return list correct?');await expect(page.locator('.cos-ticketfree-section li')).toHaveCount(1);
+  await expect(page.locator('.cos-ticketfree-section li')).toContainText('Spotter 257HDC2');
+  await tap(page,'Continue');await expect(page.getByText('1 photo(s) in this draft')).toBeVisible();expect(await page.evaluate(writes)).toHaveLength(0);
+ });
+ test('an unmatched unused truck unit stays in identity review after restarting intake',async({page})=>{
+  await setup(page);await open(page);await tap(page,'Return unused equipment');await tap(page,'Select Sniper 001');
+  await photoAndReview(page);await tap(page,'Save return');await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
+  await asIT(page);await tap(page,'Receive & inspect');await tap(page,'Yes, I have the unit');await tap(page,'Pass / not applicable');
+  page.once('dialog',async d=>{expect(d.message()).toContain('Sniper 001');await d.accept()});await tap(page,'Start over');
+  await heading(page,'Have you physically received this unit?');await tap(page,'Yes, I have the unit');
+  for(const check of checks)await tap(page,'Pass / not applicable');
+  await expect(page.getByRole('button',{name:'Ready Shop inventory',exact:true})).toHaveCount(0);
+  await tap(page,'Unit ID review');await tap(page,'Continue');await addPhoto(page);await tap(page,'Continue');await tap(page,'Complete IT check-in');
+  await expect(page.locator('.cos-ticketfree-status')).toContainText('Unit ID review');
+ });
+});
+
+
+test('empty IT returns explain both paths and open the existing handoff flow without writing',async({page})=>{
+ await setup(page);await open(page);await asIT(page);
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByText('No equipment is waiting for IT check-in.')).toBeVisible();
+ await expect(dialog.getByText(/ask them to save the return in Tech Check/)).toBeVisible();
+ await dialog.getByRole('button',{name:'Refresh Service returns',exact:true}).click();
+ await expect(dialog.getByText('No equipment is waiting for IT check-in.')).toBeVisible();
+ await page.evaluate(()=>window.addEventListener('techcheck:start-job',e=>window.openedReturnKind=e.detail.kind,{once:true}));
+ await dialog.getByRole('button',{name:'Find an earlier IT handoff',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>window.openedReturnKind)).toBe('return');
+ expect(await page.evaluate(()=>returnFixture.calls.filter(c=>/^(submit|receive)_/.test(c.name)))).toHaveLength(0);
 });

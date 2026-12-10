@@ -1,0 +1,161 @@
+// @ts-nocheck
+/* Down alerts (James, Sun 6 Dec 2026: "I want something to be able to use this info on COS. This would be helpful.").
+
+   The down-unit email watch (Tech Check cos-down-unit-email, every minute) checks each field unit from the COS cloud
+   and emails the customer (110 V units) or IT (solar units) when a unit is really down: two failed checks five minutes
+   apart, mHelp tickets read first. This turns its answer (cos-down-alerts) into what the Down alerts tab shows:
+   who is down, what was emailed and to whom, what is held and why, and which units keep dropping.
+
+   Pure: reads the answer, decides nothing, sends nothing. Every time is shown by the board's own clock words. */
+
+const arr = v => Array.isArray(v) ? v : [];
+const rows = v => arr(v).filter(x => x && typeof x === "object");
+const str = v => typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+const ms = v => { const t = typeof v === "string" ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : 0; };
+const emails = v => arr(v).map(str).filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+
+/** How long, in plain words: "45 min", "3 h 10 min", "2 days 4 h". */
+export function span(fromMs, toMs){
+  if(!fromMs || !toMs || toMs < fromMs) return "";
+  const m = Math.round((toMs - fromMs) / 60000);
+  if(m < 60) return m + " min";
+  const h = Math.floor(m / 60), r = m % 60;
+  if(h < 24) return h + " h" + (r ? " " + r + " min" : "");
+  const d = Math.floor(h / 24), rh = h % 24;
+  return d + " day" + (d === 1 ? "" : "s") + (rh ? " " + rh + " h" : "");
+}
+
+/** The watch's own mode, in words. Dry run copies go to valarm@ (James, 6 Dec). */
+export function modeWords(mode){
+  if(mode === "live") return {tone: "live", title: "Live", text: "Emails go to customers and IT as shown."};
+  if(mode === "dry_run") return {tone: "dry", title: "Dry run", text: "Nothing goes to customers or IT yet. Every email goes to valarm@camerasonsite.com instead, with who it would have gone to in the subject."};
+  return {tone: "off", title: "Off", text: "The watch is switched off. Nothing is checked or emailed."};
+}
+
+/** What happened to the customer email for one outage. */
+export function customerWords(o, live){
+  const s = str(o && o.customerState), group = str(o && o.group), route = str(o && o.route);
+  const would = live ? "" : " (dry run)";
+  if(s === "not_customer" || group === "internal") return {tone: "info", text: (route === "SOLAR DOWN" ? "Solar unit: " : "") + "IT is told, not the customer" + (o && o.internalSent ? " · IT email sent" + would : "")};
+  if(s === "sent") return {tone: "ok", text: "Customer emailed" + would};
+  if(s === "held_hours") return {tone: "warn", text: "Customer email waiting: outside 7 AM to 7 PM"};
+  if(s === "waiting_ticket") return {tone: "warn", text: "Customer email waiting: reading this unit's mHelp tickets first"};
+  if(s === "held_ticket") return {tone: "warn", text: "Customer email held: open mHelp ticket already"};
+  if(s === "held_ticket_unknown") return {tone: "bad", text: "Customer email held: mHelp tickets could not be read"};
+  if(s === "held_cap") return {tone: "bad", text: "Customer email held: too many down at once (checked by hand first)"};
+  return {tone: "info", text: "No email decision yet"};
+}
+
+/** The last check, in words. The watch only opens a connection to the unit's IP on 443, then 80. */
+export function checkWords(result){
+  const r = str(result);
+  if(!r) return "";
+  if(/^answered/i.test(r)) return "Answered the last check";
+  if(/no IP on file/i.test(r)) return "No IP saved, so it cannot be checked";
+  if(/unreachable/i.test(r)) return "No route to the unit's IP (router or SIM)";
+  if(/timeout/i.test(r)) return "No answer from the unit's IP";
+  return r.replace(/^no_answer:\s*/i, "No answer: ");
+}
+
+const KIND = {down: "Down", back: "Back online", internal_down: "Down (to IT)", internal_back: "Back online (to IT)", internal_note: "Held note"};
+
+/** The whole tab. `data` is cos-down-alerts' answer; `nowMs` is the board's clock. */
+export function downView(data, nowMs = Date.now()){
+  const d = data && typeof data === "object" ? data : {};
+  const mode = str(d.mode) || "off", live = mode === "live";
+  const down = rows(d.down).map(o => {
+    const since = ms(o.since);
+    return {
+      unit: str(o.unit) || str(o.key), key: str(o.key), site: str(o.site), city: str(o.city), customer: str(o.customer),
+      since, confirmed: ms(o.confirmed), forHow: span(since, nowMs), route: str(o.route), cls: str(o.cls),
+      to: emails(o.to), cc: emails(o.cc), customer_: customerWords(o, live),
+      lastAnswer: ms(o.lastAnswer), lastCheck: ms(o.lastCheck), check: checkWords(o.lastResult),
+    };
+  });
+  const checking = rows(d.checking).map(o => ({unit: str(o.unit) || str(o.key), key: str(o.key), since: ms(o.since), lastAnswer: ms(o.lastAnswer), check: checkWords(o.lastResult)}));
+  const standing = rows(d.standing).map(o => ({unit: str(o.unit) || str(o.key), key: str(o.key), lastAnswer: ms(o.lastAnswer), check: checkWords(o.lastResult)}));
+  const repeat = rows(d.repeat).map(o => ({unit: str(o.unit) || str(o.key), key: str(o.key), times: Number(o.times) || 0, last: ms(o.last), site: str(o.site)}))
+    .filter(o => o.times >= 3);
+  const recent = rows(d.recent).map(o => {
+    const started = ms(o.started), closed = ms(o.closed);
+    return {unit: str(o.unit) || str(o.key), key: str(o.key), site: str(o.site), started, closed, open: !closed,
+      lasted: span(started, closed || nowMs), route: str(o.route)};
+  });
+  const sent = rows(d.emails).map(e => ({
+    at: ms(e.at), unit: str(e.unit) || str(e.key), key: str(e.key), kind: KIND[str(e.kind)] || str(e.kind), state: str(e.state),
+    to: emails(e.to), cc: emails(e.cc), bcc: emails(e.bcc), deliveredTo: emails(e.deliveredTo), subject: str(e.subject),
+    dry: str(e.mode) !== "live",
+  }));
+  const today = d.today && typeof d.today === "object" ? d.today : {};
+  const flapKeys = new Set(repeat.map(r => r.key));
+  for(const u of down) u.repeat = flapKeys.has(u.key);
+  return {
+    at: ms(d.at), mode: modeWords(mode), live,
+    counts: {down: down.length, checking: checking.length, standing: standing.length, repeat: repeat.length,
+      downToday: Number(today.down) || 0, backToday: Number(today.back) || 0, emailsToday: Number(today.emails) || 0},
+    down, checking, standing, repeat, recent, emails: sent,
+  };
+}
+
+/** The tab's label (short, so the tab row still fits a phone): the number is units down now plus units that keep dropping, so it is never 0 while one flaps. */
+export function tabLabel(view){
+  if(!view) return "Alerts";
+  const n = view.counts.down + view.repeat.filter(r => !view.down.some(d => d.key === r.key)).length;
+  return n ? "Alerts " + n : "Alerts";
+}
+
+/* ---------- What needs a decision (James, 6 Dec: "Elegant. Simple to see and understand what I need to make a decision") ----------
+   One card per thing a person has to decide, most urgent first. Each card says what is happening in one line and
+   what to do in one line. Everything else (emails, history) stays folded away under the cards. */
+
+const DAY_MS = 24 * 3600e3;
+
+/** tone: "bad" acts now, "warn" acts today, "info" is handled and only worth knowing. */
+export function decisions(view, nowMs = Date.now()){
+  if(!view) return [];
+  const out = [];
+  const repeatKeys = new Set(view.repeat.map(r => r.key));
+  for(const r of view.repeat){
+    out.push({key: r.key, unit: r.unit, site: r.site, tone: "warn", rank: 1,
+      title: "Keeps dropping",
+      what: "Down " + r.times + " times in the last 24 hours.",
+      todo: "Send a tech to check power and signal at the unit."});
+  }
+  for(const u of view.down){
+    if(repeatKeys.has(u.key)) continue;
+    const s = u.customer_ && u.customer_.text || "";
+    const long = u.since && nowMs - u.since > DAY_MS;
+    const noIp = /No IP saved/.test(u.check);
+    let tone = "warn", rank = 2, title = "Down " + (u.forHow || ""), todo = "";
+    if(noIp){ tone = "bad"; rank = 0; title = "Can't be checked"; todo = "Save the unit's IP on its card so COS can check it."; }
+    else if(/could not be read/.test(s)){ tone = "bad"; rank = 0; todo = "Check this unit's tickets in mHelp. The customer email is held until they are read."; }
+    else if(/too many/.test(s)){ tone = "bad"; rank = 0; todo = "Many units went down at once. Check them by hand before any customer is emailed."; }
+    else if(/open mHelp ticket/.test(s)){ tone = "info"; rank = 4; todo = "A ticket is already open. Follow the ticket."; }
+    else if(/IT is told/.test(s)){ todo = long ? "Down over a day. Schedule a tech for the solar." : "IT has it. Check the solar and battery if it is not back by tonight."; }
+    else if(/outside 7 AM/.test(s)){ tone = "info"; rank = 3; todo = "The customer is emailed at 7 AM. Nothing to do unless you want to call first."; }
+    else if(/reading this unit's mHelp tickets/.test(s)){ tone = "info"; rank = 3; todo = "COS is checking mHelp tickets first. The customer email follows within the hour."; }
+    else if(/Customer emailed/.test(s)){ todo = long ? "Down over a day. Send a tech." : "Customer is told. Send a tech if it is not back today."; }
+    else todo = "Open the unit to see what is wrong.";
+    // Down over a day is a decision whatever the email did, unless a ticket already covers it.
+    if(long && !noIp && !/open mHelp ticket|could not be read|too many/.test(s)){
+      tone = "bad"; rank = 0;
+      todo = /outside 7 AM/.test(s) ? "Down over a day. Send a tech. The customer is emailed at 7 AM." : /IT is told/.test(s) ? "Down over a day. Schedule a tech for the solar." : "Down over a day. Send a tech.";
+    }
+    out.push({key: u.key, unit: u.unit, site: [u.customer, u.site].filter(Boolean).join(" · "), tone, rank, title,
+      what: [u.check, s].filter(Boolean).join(" · "), todo, to: u.to, cc: u.cc});
+  }
+  if(view.standing.length){
+    out.push({key: "standing", unit: view.standing.length + " unit" + (view.standing.length === 1 ? "" : "s") + " already down", site: "", tone: "info", rank: 5,
+      title: "Down before the watch", what: view.standing.map(s => s.unit).join(", "),
+      todo: "No email goes for these. Fix them or move them to the shop in mHelp.", group: view.standing.map(s => s.unit)});
+  }
+  return out.sort((a, b) => a.rank - b.rank || String(a.unit).localeCompare(String(b.unit), undefined, {numeric: true}));
+}
+
+/** The one sentence at the top of the tab. */
+export function headline(view, cards){
+  if(!view) return "";
+  const act = cards.filter(c => c.tone !== "info").length;
+  if(!view.down.length && !view.repeat.length) return "All field units are answering.";
+  return act ? act + (act === 1 ? " thing needs" : " things need") + " you" : "Nothing needs you right now";
+}

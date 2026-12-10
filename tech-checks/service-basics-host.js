@@ -1,10 +1,10 @@
 // Service's basic daily tools use the existing inspection and inventory writers.
 // This is product presentation, not a replacement for server authorization.
 import './auth-mobile-host.js?v=20261016';
-import './ticketfree-returns/host.js?v=names-20261203';
+import './ticketfree-returns/host.js';
 import './service-transfer-host.js?v=named-handoffs-v1';
-import './truck-moves/host.js?v=truck-draft-v1';
-import './service-daily-report-host.js?v=20261016-signoff';
+import './truck-moves/host.js?v=truck-tasks-20261208';
+import './service-daily-report-host.js?v=phone-day-20261208';
 export const SERVICE_BASICS_ONLY = true;
 window.COS_SERVICE_BASICS_ONLY = SERVICE_BASICS_ONLY;
 const context = () => window.TechCheckContext;

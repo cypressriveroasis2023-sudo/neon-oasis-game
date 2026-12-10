@@ -265,3 +265,62 @@ test('drawn signature is saved with the report and a changed quantity clears con
   await page.locator('[data-wl-save-truck-inventory]').click();await expect(page.locator('#wlSvcHome')).toBeVisible();
   const saved=await page.evaluate(()=>fixture.calls.find(c=>c.name==='complete_service_daily_report_v4').args);expect(saved.p_signature.method).toBe('drawn');expect(saved.p_signature.path).toContain('/');expect(saved.p_photos.some(p=>p.category==='Technician signature'&&p.path===saved.p_signature.path)).toBe(true);
 });
+
+test('Service resumes same-day localized draft bytes and leaves an existing ISO draft, other days and other actors alone', async ({page}) => {
+  // Seed an existing device before opening the app. The active app saves a blank
+  // draft on a day change, which would intentionally take priority over the legacy key.
+  await page.route('**/draft-device.html', route => route.fulfill({contentType:'text/html',body:'<title>Device</title>'}));
+  await page.goto('/draft-device.html');
+  await page.clock.setFixedTime(new Date('2026-01-01T04:59:00Z'));
+  const state = operation => page.evaluate(async operation => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('techcheck-daily-evidence-v1', 1);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const oldKey = 'synthetic-service:12/31/2025', newKey = 'synthetic-service:2025-12-31';
+    const others = ['other-service:12/31/2025','synthetic-service:12/30/2025'];
+    const stored = (id, firstByte) => ({id, values:null,
+      photos:[{category:'Sniper',view:'front',blob:{__cosBlob:1,type:'image/jpeg',bytes:new Uint8Array([firstByte,2,3]).buffer}}],
+      signature:{method:'typed',typedName:'Synthetic Service',confirmed:true,blob:null}});
+    try {
+      return await new Promise((resolve,reject) => {
+        const tx=db.transaction('drafts',operation==='read'?'readonly':'readwrite');
+        const store=tx.objectStore('drafts');
+        const reads = operation==='read' ? [newKey,oldKey,...others].map(key => store.get(key)) : [];
+        if(operation==='legacy'){
+          store.delete(newKey);
+          store.put(stored('retained-draft',1),oldKey);
+          for(const key of others)store.put(stored('separate-draft',8),key);
+        } else if(operation==='both'){
+          store.put(stored('different-legacy',9),oldKey);
+        }
+        tx.oncomplete=()=>resolve(reads.map(request=>{
+          const row=request.result;
+          return row ? [row.id,row.signature?.confirmed,[...new Uint8Array(row.photos[0]?.blob?.bytes)]] : null;
+        }));
+        tx.onerror=()=>reject(tx.error);tx.onabort=tx.onerror;
+      });
+    } finally {db.close();}
+  },operation);
+  const active=['retained-draft',true,[1,2,3]], unrelated=['separate-draft',true,[8,2,3]];
+  await state('legacy');
+  await page.goto('/tech-checks/');
+  await expect.poll(()=>state('read')).toEqual([active,null,unrelated,unrelated]);
+  await state('both');
+  await page.reload();
+  await expect(page.locator('[data-daily-delivery-status]')).toBeVisible();
+  await expect.poll(()=>state('read')).toEqual([active,['different-legacy',true,[9,2,3]],unrelated,unrelated]);
+  await inventory(page);
+  await fillInventory(page);
+  await photos(page);
+  await page.getByRole('button',{name:'Complete & Send to Ops Manager',exact:true}).click();
+  await expect(page.locator('[data-daily-delivery-status]')).toContainText('delivery is pending');
+  await expect.poll(()=>state('read')).toEqual([null,null,unrelated,unrelated]);
+  await page.reload();
+  await expect(page.locator('[data-daily-delivery-status]')).toBeVisible();
+  const [fresh,old,...otherRecords] = await state('read');
+  expect(old).toBeNull();
+  if(fresh){expect(fresh[0]).not.toBe('different-legacy');expect(fresh[2]).toEqual([]);}
+  expect(otherRecords).toEqual([unrelated,unrelated]);
+});

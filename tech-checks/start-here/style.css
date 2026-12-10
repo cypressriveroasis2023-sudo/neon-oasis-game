@@ -84,3 +84,41 @@ html body #appView #view-it #cosITDailyHost [data-cos-start-here] ~ .tc-transfer
 html body #appView :is(#view-svc,#view-service) #wlSvcHome [data-cos-start-here] + .wl-service-action-list.wl-service-action-list > :is(button[data-cos-my-truck],button[data-cos-ticketfree-returns]),[data-cos-start-here] + .wl-service-action-list > :is([data-cos-my-truck],[data-cos-ticketfree-returns]){display:none!important}
 @media (min-width:700px){html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-where{grid-column:auto!important}}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-kicker,.sh-board .sh-kicker{font-size:13px!important;letter-spacing:.2em!important;white-space:nowrap}
+
+@media (max-width:900px) {
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tiles {grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile {min-height:86px!important;flex-direction:row!important;align-items:center!important;gap:12px!important;padding:12px!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile.sh-hot {padding-right:58px!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile .sh-icon {width:48px!important;height:48px!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tools {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back) {display:inline-flex!important;align-items:center;gap:8px;min-height:48px!important;width:auto!important;background:#161d29!important;color:#f6f0e4!important;font:650 16px/1.2 system-ui!important}
+  .sh-tools .cl-ico,.sh-records-back .cl-ico {width:24px;height:24px}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone]:not([data-sh-records]) .sh-records-back,
+  html body #appView #cosITDailyHost .sh-panel[data-sh-records] > :not(.sh-records-back),
+  html body #appView #cosITDailyHost .sh-panel[data-sh-phone]:not([data-sh-records]) ~ .tc-transfer[data-tc-screen="home"] > :not([role="alert"]):not([role="status"]),
+  html body #appView #cosITDailyHost:has(.tc-transfer form) .cos-it-handoff-actions,
+  html body #appView #wlSvcHome .wl-service-simple-shell:has([data-sh-phone]) > :is(.wl-service-action-list,.cos-service-basics-flow,.wl-service-simple-kicker,h1),
+  html body #appView #cosITDailyHost:has([data-sh-phone]) > .ws-launch {display:none!important}
+  html body #appView #wlSvcTruckInventory[data-sh-receiving] > :not([data-sh-exit-receipt]):not([data-techcheck-service-transfers]):not([aria-label="Equipment handoff availability"]),
+  html body #appView #wlSvcTruckInventory:not([data-sh-receiving]) > [data-sh-exit-receipt],
+  html body #appView #wlSvcTruckInventory[data-sh-daily]:not([data-sh-receiving]) > :not([data-sh-visible]):not(.cos-daily-evidence):not(.sh-daily-nav):not([data-wl-home]):not([data-wl-truck-save-status]),
+  html body #appView #wlSvcTruckInventory[data-sh-daily] :is(.wl-truck-unit-grid,.wl-truck-stock-grid,.cos-daily-evidence) > :not([data-sh-visible]):not([data-sh-daily-head]),
+  html body #appView #wlSvcTruckInventory[data-sh-daily] .cos-daily-evidence > fieldset[data-sh-visible]:not([data-sh-leaf]) > :not([data-sh-visible]),
+  html body #appView #wlSvcTruckInventory[data-sh-daily] .cos-daily-signoff > :not([data-sh-visible]),
+  html body #appView #wlSvcTruckInventory[data-sh-daily] .sh-daily-nav [hidden] {display:none!important}
+  #wlSvcTruckInventory[data-sh-daily] {display:flex;flex-direction:column}
+  #wlSvcTruckInventory[data-sh-daily] .cos-daily-evidence {display:contents}
+  #wlSvcTruckInventory[data-sh-daily] > [data-wl-home] {order:-3}
+  [data-sh-daily-head] {order:-2;padding:12px 0}
+  [data-sh-daily-head] h2 {margin:4px 0 8px;color:#f6f0e4;font:750 24px/1.2 system-ui}
+  .sh-daily-nav {display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+  .sh-daily-nav button {flex:1;min-height:52px}
+  .sh-daily-feedback {flex-basis:100%;color:#ffb7bc}.sh-daily-feedback:empty{display:none}
+}
+@media (min-width:901px){[data-sh-exit-receipt],[data-sh-daily-head],.sh-daily-nav{display:none!important}}
+@media (max-width:900px) {
+  html body #appView #view-svc #wlInspection:has(.sh-inspection-question) > .wl-head > h2,
+  html body #appView #view-svc #wlInspection .wl-question:has(.sh-inspection-question) > .qtext {display:none!important}
+  html body #appView #view-svc #wlInspection:has(.sh-inspection-question) > .wl-head {background:transparent!important;border:0!important;box-shadow:none!important;padding:8px 4px!important}
+  html body #appView #view-svc #wlInspection .wl-question h2.sh-inspection-question {margin:0 0 16px!important;color:#f6f0e4!important;font:750 25px/1.24 system-ui!important;text-transform:none!important}
+}

@@ -1,3 +1,4 @@
+import WatchfulStatusCard from './WatchfulStatusCard';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {api} from './api';
 import {cameraTime} from './fieldCameraHealth';
@@ -357,6 +358,7 @@ export default function FleetCameraStatus({now=Date.now(),savedAddresses,address
      <FleetFixIt unitKey={unit.unit} canEdit={canEdit} onPick={action=>openFix(unit,action)}/>
      {fixStep&&<p className='cos-fixit-step'>{fixStep.says}</p>}
      {unit.displayName&&<p className='cos-camera-status-renamed'>{SOURCE_NAME_LABEL} calls this unit {unit.unit}.</p>}
+    {unit.placement==='FIELD'&&<WatchfulStatusCard now={now}/>}
      <ul className='cos-camera-status-cameras' aria-label={'Cameras on '+unit.unit}>
       {(unit.cameraList||[]).map(camera=>{const cameraChip=healthChip(camera.status==='online'?'online':camera.status==='offline'?'offline':'unknown', unit.observedAt, now);const cameraStale=!camera.removed&&cameraChip.state==='unknown'&&camera.status!=='unknown';return <li key={camera.name} className={'cos-camera-status-camera'+(camera.removed?' cos-camera-status-camera-off':'')}>
        <i className={'cos-board-status-dot cos-board-dot-'+(camera.removed||cameraStale?'unknown':camera.status==='online'?'online':camera.status==='offline'?'offline':'unknown')} style={cameraStale?{background:cameraChip.color}:undefined} aria-hidden='true'/>

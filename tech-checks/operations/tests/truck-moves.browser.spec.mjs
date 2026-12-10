@@ -104,8 +104,12 @@ test('taking a unit: look, three checks, photo, note, sign; then it is on my tru
   await expect(page.getByText('Abel wrote: For the site swap')).toBeVisible();
   await page.getByRole('button', {name: 'I have it in front of me'}).click();
   await expect(page.getByRole('button', {name: 'Next'})).toHaveCount(0);
+  const phone = page.viewportSize().width <= 900;
+  if (phone) await expect(page.getByRole('button', {name: 'No damage'})).toHaveCount(0);
   await page.getByRole('button', {name: 'Yes, it matches'}).click();
+  if (phone) await page.getByRole('button', {name: 'Next'}).click();
   await page.getByRole('button', {name: 'No damage'}).click();
+  if (phone) await page.getByRole('button', {name: 'Next'}).click();
   await page.getByRole('button', {name: 'Something missing'}).click();
   await page.getByRole('button', {name: 'Next'}).click();
   await expect(page.getByText('Show the problem in the photo.')).toBeVisible();
@@ -152,4 +156,27 @@ test('a unit IT handed over goes on the truck with one tap', async ({page}) => {
   await expect(page.locator('.tm-status')).toHaveText('Solar Spotter 039 is on your truck.');
   await expect(page.getByLabel('Solar Spotter: has 1 of 1')).toBeVisible();
   expect((await writes(page))[0]).toMatchObject({name: 'truck_put_from_it_v1', args: {p_type: 'Solar Spotter', p_tag: '039'}});
+});
+
+test('phone Move or return opens the selected task and shows one physical check at a time', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await setup(page,{coming:[{id:'move-7',from:'Nick Marin',from_id:'nick',type:'Ranger',tag:'007',state:'waiting',photos:[]}],fromIt:[{type:'Solar Spotter',tag:'039',from:'Teddy Hopper'}]});
+  await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
+  const openTask=async label=>{
+    await page.getByRole('button',{name:/Move or return a unit/}).click();
+    await page.getByRole('dialog').getByRole('button',{name:label}).click();
+  };
+  await openTask(/Receive from another tech/);
+  await page.getByRole('button',{name:'Ranger 007 from Nick Marin'}).click();
+  await page.getByRole('button',{name:'I have it in front of me'}).click();
+  await expect(page.locator('.tm-check:visible')).toHaveCount(1);
+  await page.getByRole('button',{name:'Yes, it matches'}).click();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(page.locator('.tm-check:visible')).toHaveCount(1);
+  await page.getByRole('button',{name:'No damage',exact:true}).click();
+  await page.getByRole('button',{name:'Close',exact:true}).click();
+  await openTask(/Put a signed IT unit on my truck/);
+  await page.getByRole('button',{name:'Put Solar Spotter 039 on my truck'}).click();
+  await expect(page.locator('.tm-status')).toContainText('Solar Spotter 039 is on your truck');
+  expect((await writes(page)).map(c=>c.name)).toEqual(['truck_put_from_it_v1']);
 });

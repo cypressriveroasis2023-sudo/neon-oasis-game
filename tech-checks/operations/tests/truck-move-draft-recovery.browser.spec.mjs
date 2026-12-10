@@ -99,8 +99,12 @@ test('incoming handoff keeps check, photo and note but never restores an unfinis
   await open(page);
   await button(page, 'Check it and sign').click();
   await button(page, 'I have it in front of me').click();
+  const phone = page.viewportSize().width <= 900;
+  if (phone) await expect(button(page, 'No damage')).toHaveCount(0);
   await button(page, 'Yes, it matches').click();
+  if (phone) await button(page, 'Next').click();
   await button(page, 'No damage').click();
+  if (phone) await button(page, 'Next').click();
   await button(page, 'Something missing').click();
   await button(page, 'Next').click();
   await photo(page, 'Photo of the unit you are taking');

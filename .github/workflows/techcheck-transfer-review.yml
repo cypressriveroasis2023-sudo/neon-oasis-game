@@ -70,7 +70,7 @@ jobs:
         run: npm ci
         working-directory: tech-checks/operations
       - name: PostgreSQL, transfer and existing Service regressions
-        run: node --import tsx --test tests/transfer-core.test.mjs tests/transfer-readiness.test.mjs tests/transfer-rollout-sql.test.mjs tests/transfer-integration.test.mjs tests/transfer-delivery.test.mjs tests/transfer-receipt-*.test.mjs tests/transfer-purpose.test.mjs tests/service-daily-report-sql.test.mjs tests/service-daily-delivery.test.mjs tests/it-daily-availability.test.mjs tests/it-daily-camera.test.mjs tests/start-here-model.test.mjs
+        run: node --import tsx --test tests/transfer-core.test.mjs tests/transfer-readiness.test.mjs tests/transfer-rollout-sql.test.mjs tests/transfer-integration.test.mjs tests/transfer-delivery.test.mjs tests/transfer-receipt-*.test.mjs tests/transfer-purpose.test.mjs tests/checkout-sim-policy.test.mjs tests/service-daily-report-sql.test.mjs tests/service-daily-delivery.test.mjs tests/it-daily-availability.test.mjs tests/it-daily-camera.test.mjs tests/start-here-model.test.mjs
         working-directory: tech-checks/operations
       - name: TypeScript
         run: npm run typecheck

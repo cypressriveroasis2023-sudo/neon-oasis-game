@@ -16,7 +16,8 @@ test('Owner navigation has exactly five unique original destinations',()=>{
 test('mobile exposes four destinations plus the existing More dialog button',()=>{
  assert.deepEqual(approvedPrimaryAreas.filter(x=>x.workspace!=='Operations').map(x=>x.label),['Fleet','Boards','Tech Check','Team']);
  assert.match(source('ApprovedCosNavigation.tsx'),/!mobile\|\|area.workspace!=='Operations'/);
- assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile\/>/);
+ // 6 Dec 2026: the phone bar also gets Victron Power for someone who may read it (James: "I have to hunt it").
+ assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile powerAvailable=\{!!session&&fleetVrmReadAllowed\(session\)\}\/>/);
  assert.match(app,/aria-label='More' aria-expanded=\{menu\}/);
 });
 test('secondary workspaces select their primary area without redirecting',()=>{
@@ -85,4 +86,12 @@ test('new style scope cannot change camera state, map, TV, or login selectors',(
  assert.doesNotMatch(css,/\.(?:cos-fleet|camera-health|cos-daily-board|cos-signal|leaflet|login|cos-tv)/);
  assert.ok(css.includes('grid-template-columns:repeat(5,minmax(0,1fr))'));
  assert.doesNotMatch(css,/^\s*(?::root|body|html)\s*[,{]/m);
+});
+
+test('phone bar: Victron Power sits after Tech Check, only for someone who may read Victron, and lights on its own page',()=>{
+ const nav=source('ApprovedCosNavigation.tsx');
+ assert.match(nav,/const power=mobile&&powerAvailable;/);
+ assert.match(nav,/\[\.\.\.areas\.slice\(0,3\),approvedPowerArea,\.\.\.areas\.slice\(3\)\]/);
+ assert.match(source('approvedCosNavigation.ts'),/approvedPowerArea = \{workspace:'Victron VRM', label:'Power', icon:'power'\}/);
+ assert.match(source('cosThemeApp.css'),/operations-bottom-nav:has\(> button:nth-child\(6\)\)\{grid-template-columns:repeat\(6,minmax\(0,1fr\)\) !important\}/);
 });

@@ -27,7 +27,10 @@ const saveClick = section("  const truckSaveButton=e.target.closest('[data-wl-sa
 const inventoryInput = section("document.addEventListener('input', e=>{", "document.addEventListener('click', async e => {\n  const truckSaveButton");
 const toolClicks = section("  if(e.target.closest('[data-wl-service-trailer-inspection]'))", "  const acceptTruckRestock=e.target.closest('[data-wl-service-accept-truck-restock]');");
 const homeClick = section('  if (e.target.closest("[data-wl-home=\'it\']"))', '  const cr = e.target.closest');
-const sourceHtml = readFileSync(resolve(repo, 'tech-checks/index.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+// Browser network hints can connect before route handlers intercept a request.
+const sourceHtml = readFileSync(resolve(repo, 'tech-checks/index.html'), 'utf8')
+  .replace(/<link\b[^>]*\brel=["'](?:preconnect|dns-prefetch)["'][^>]*>/gi, '')
+  .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
 const script = `
 window.fixture={role:'service',actor:'synthetic-service',online:true,reports:[],uploadFailure:false,loseResponse:false,uploaded:[],calls:[],alerts:[],draft:null,morning:null,failMorning:false,failSave:false,failRead:false,
   readiness:{inspection_ready:false,inventory_ready:false,units:['Sniper','Ranger','Spotter','Solar Spotter'].map(equipment_type=>({equipment_type,unit_tag:'',status:'unassigned'})),
@@ -107,7 +110,13 @@ export async function mountServiceBasics(page) {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== 'http://127.0.0.1:4173') return route.abort('blockedbyclient');
-    if (url.pathname === '/tech-checks/') return route.fulfill({contentType:'text/html',body:html});
+    // WebKit routes object URLs through its inspector. Allow local in-memory photo previews.
+    if (url.protocol === 'blob:') return route.continue();
+    if (url.pathname === '/tech-checks/') return route.fulfill({
+      contentType:'text/html',
+      headers:{'Content-Security-Policy':"default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'none'; form-action 'none'"},
+      body:html
+    });
     const path = resolve(repo, '.' + decodeURIComponent(url.pathname));
     if (path.startsWith(repo + '/') && existsSync(path)) {
       const type = {'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg'}[extname(path)];

@@ -1,0 +1,130 @@
+// Run: node --import tsx --test tech-checks/operations/tests/board-down-alerts.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {downView, tabLabel, customerWords, checkWords, modeWords, span} from '../src/cosBoard/boardDown.ts';
+import {readDownAlerts} from '../src/downAlerts.ts';
+
+const NOW = Date.parse('2026-12-06T16:15:00Z');
+const answer = {
+  contract: 'COS_DOWN_ALERTS_V1', at: '2026-12-06T16:15:00Z', mode: 'dry_run',
+  down: [{unit: 'SOLAR SPOTTER 050', key: 'SOLAR SPOTTER:50', site: '800 N  Friendswood Dr', customer: 'Blazer Building Southwest: Bristol Friendswood',
+    since: '2026-12-06T02:13:02Z', confirmed: '2026-12-06T02:18:05Z', route: 'SOLAR DOWN', group: 'internal', cls: 'solar',
+    customerState: 'not_customer', internalSent: true, to: ['IT@camerasonsite.com'], cc: [], lastAnswer: '2026-12-06T02:12:04Z',
+    lastCheck: '2026-12-06T16:11:02Z', lastResult: 'no_answer: 443 unreachable, 80 unreachable'},
+  {unit: 'Spotter 260HD', key: 'SPOTTER:260', site: '110 Twistleaf', since: '2026-12-04T16:49:05Z', route: 'CUSTOMER', group: 'customer',
+    customerState: 'sent', to: ['ausadmin@dwhomes.com', 'not an email'], cc: ['IT@camerasonsite.com'], lastResult: 'no_answer: 443 timeout, 80 timeout'}],
+  checking: [{unit: 'Solar Spotter 002', key: 'SOLAR SPOTTER:2', since: '2026-12-06T16:06:02Z', lastResult: 'no_answer: 443 timeout, 80 timeout'}],
+  standing: [{unit: 'Sniper 302', key: 'SNIPER:302'}],
+  repeat: [{unit: 'Solar Spotter 002', key: 'SOLAR SPOTTER:2', times: 30, last: '2026-12-06T15:40:05Z', site: 'Lee Rd.'}, {unit: 'X', key: 'X', times: 2}],
+  recent: [{unit: 'Spotter 307', key: 'SPOTTER:307', started: '2026-12-06T15:04:02Z', closed: '2026-12-06T15:45:54Z', route: 'CUSTOMER'}],
+  emails: [{at: '2026-12-06T16:05:17Z', unit: 'Solar Spotter 002', kind: 'internal_back', state: 'sent', mode: 'dry_run', to: ['IT@camerasonsite.com'],
+    cc: [], bcc: ['jmartin@camerasonsite.com'], deliveredTo: ['valarm@camerasonsite.com'], subject: '[BACK ONLINE] Solar Spotter 002 at Lee Rd. (SOLAR DOWN)'}],
+  today: {down: 29, back: 30, emails: 53},
+};
+
+test('the tab is built from the watch answer, in plain words', () => {
+  const v = downView(answer, NOW);
+  assert.equal(v.mode.title, 'Dry run');
+  assert.match(v.mode.text, /valarm@camerasonsite\.com/);
+  assert.deepEqual(v.counts, {down: 2, checking: 1, standing: 1, repeat: 1, downToday: 29, backToday: 30, emailsToday: 53});
+  assert.equal(v.down[0].customer_.text, 'Solar unit: IT is told, not the customer · IT email sent (dry run)');
+  assert.equal(v.down[0].check, "No route to the unit's IP (router or SIM)");
+  assert.equal(v.down[0].forHow, '14 h 2 min');
+  assert.deepEqual(v.down[1].to, ['ausadmin@dwhomes.com'], 'a value that is not an email address is dropped');
+  assert.equal(v.down[1].customer_.text, 'Customer emailed (dry run)');
+  assert.equal(v.repeat.length, 1, 'fewer than 3 drops is not a repeat dropper');
+  assert.equal(v.emails[0].kind, 'Back online (to IT)');
+  assert.deepEqual(v.emails[0].deliveredTo, ['valarm@camerasonsite.com']);
+  assert.equal(v.recent[0].lasted, '42 min');
+});
+
+test('the tab label counts units down plus repeat droppers that are not down now', () => {
+  assert.equal(tabLabel(downView(answer, NOW)), 'Alerts 3');
+  assert.equal(tabLabel(downView({mode: 'dry_run'}, NOW)), 'Alerts');
+  assert.equal(tabLabel(null), 'Alerts');
+});
+
+test('every customer email state has its own words; live drops "(dry run)"', () => {
+  assert.equal(customerWords({customerState: 'held_hours', group: 'customer'}).text, 'Customer email waiting: outside 7 AM to 7 PM');
+  assert.match(customerWords({customerState: 'waiting_ticket', group: 'customer'}).text, /mHelp tickets/);
+  assert.match(customerWords({customerState: 'held_ticket', group: 'customer'}).text, /open mHelp ticket/);
+  assert.equal(customerWords({customerState: 'held_ticket_unknown', group: 'customer'}).tone, 'bad');
+  assert.match(customerWords({customerState: 'held_cap', group: 'customer'}).text, /too many/);
+  assert.equal(customerWords({customerState: 'sent', group: 'customer'}, true).text, 'Customer emailed');
+});
+
+test('check results and modes read plainly', () => {
+  assert.equal(checkWords('answered: 443 refused (host answered)'), 'Answered the last check');
+  assert.equal(checkWords('no IP on file'), 'No IP saved, so it cannot be checked');
+  assert.equal(checkWords('no_answer: 443 timeout, 80 timeout'), "No answer from the unit's IP");
+  assert.equal(checkWords(''), '');
+  assert.equal(modeWords('live').title, 'Live');
+  assert.equal(modeWords('nonsense').title, 'Off');
+  assert.equal(span(0, NOW), '');
+  assert.equal(span(NOW - 2 * 864e5 - 3 * 36e5, NOW), '2 days 3 h');
+});
+
+test('a bad or empty answer never throws', () => {
+  for (const bad of [null, undefined, 'x', {down: 'x', emails: [null], repeat: [{}]}]) {
+    const v = downView(bad, NOW);
+    assert.equal(typeof v.counts.down, 'number');
+  }
+});
+
+test('the reader keeps the answer only from the right contract, and stays quiet when refused', async () => {
+  const reply = (status, body) => async () => new Response(JSON.stringify(body), {status});
+  assert.deepEqual(await readDownAlerts(reply(403, {error: 'no'}), 't'), {ok: false, status: 403});
+  assert.deepEqual(await readDownAlerts(reply(200, {contract: 'OTHER'}), 't'), {ok: false, status: 502});
+  assert.equal((await readDownAlerts(reply(200, answer), 't')).ok, true);
+  assert.deepEqual(await readDownAlerts(reply(200, answer), null), {ok: false, status: 401});
+  let sent;
+  await readDownAlerts(async (url, init) => { sent = {url, init}; return new Response('{}', {status: 200}); }, 'tok');
+  assert.match(String(sent.url), /goqrnolcvqnirjmzaeyk\.supabase\.co\/functions\/v1\/cos-down-alerts$/);
+  assert.equal(sent.init.headers.Authorization, 'Bearer tok');
+  assert.equal(sent.init.body, JSON.stringify({action: 'read'}));
+});
+
+test('the board wires the tab in and reads it every 2 minutes, hidden until an Owner or IT read answers', () => {
+  const src = readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
+  assert.match(src, /id=\\"tabDown\\"[^>]*hidden>Alerts</);
+  assert.match(src, /down:\["viewDown","tabDown"\]/);
+  assert.match(src, /setInterval\(\(\)=>\{ void loadDown\(\); \}, 2\*60000\)/);
+  assert.match(src, /r\.status===401 \|\| r\.status===403\)\) \$\("tabDown"\)\.hidden = true/);
+  const landing = readFileSync(new URL('../src/CosBoardLanding.tsx', import.meta.url), 'utf8');
+  assert.match(landing, /loadDown: \(\) => readDownAlerts\(\)/);
+});
+
+import {decisions, headline} from '../src/cosBoard/boardDown.ts';
+
+test('the cards say what needs a decision, most urgent first, each with one thing to do', () => {
+  const v = downView(answer, NOW);
+  const cards = decisions(v, NOW);
+  assert.deepEqual(cards.map(c => [c.unit, c.tone]), [
+    ['Spotter 260HD', 'bad'],          // customer emailed, down over a day
+    ['Solar Spotter 002', 'warn'],     // keeps dropping
+    ['SOLAR SPOTTER 050', 'warn'],     // solar, IT told
+    ['1 unit already down', 'info'],   // before the watch
+  ]);
+  assert.equal(cards[0].todo, 'Down over a day. Send a tech.');
+  assert.equal(cards[1].todo, 'Send a tech to check power and signal at the unit.');
+  assert.match(cards[2].todo, /IT has it/);
+  assert.deepEqual(cards[3].group, ['Sniper 302']);
+  assert.equal(headline(v, cards), '3 things need you');
+});
+
+test('a unit with no IP, held tickets or a mass outage is red and says exactly what to do', () => {
+  const one = (o) => decisions(downView({mode: 'dry_run', down: [{unit: 'U 1', key: 'U:1', since: new Date(NOW - 600000).toISOString(), group: 'customer', ...o}]}, NOW), NOW)[0];
+  assert.equal(one({lastResult: 'no IP on file', customerState: 'sent'}).todo, "Save the unit's IP on its card so COS can check it.");
+  assert.match(one({customerState: 'held_ticket_unknown'}).todo, /Check this unit's tickets in mHelp/);
+  assert.match(one({customerState: 'held_cap'}).todo, /Check them by hand/);
+  assert.equal(one({customerState: 'held_hours'}).tone, 'info');
+  assert.equal(one({customerState: 'held_ticket'}).tone, 'info');
+});
+
+test('nothing down reads all clear', () => {
+  const v = downView({mode: 'dry_run'}, NOW);
+  assert.deepEqual(decisions(v, NOW), []);
+  assert.equal(headline(v, []), 'All field units are answering.');
+  assert.deepEqual(decisions(null), []);
+});

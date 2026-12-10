@@ -6,7 +6,7 @@ const read=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
 
 test('approved selection opts out of legacy generic active rules without touching global theme',()=>{
  const component=read('ApprovedCosNavigation.tsx');
- assert.match(component,/const lit=approvedSelectedArea\(active,!mobile\);/);
+ assert.match(component,/const lit=power&&active==='Victron VRM'\?'Victron VRM':approvedSelectedArea\(active,!mobile\);/);
  assert.match(component,/className=\{lit===area.workspace\?'cos-approved-selected':''\}/);
  assert.doesNotMatch(component,/\?'active':''/);
  assert.match(component,/aria-current=\{lit===area.workspace\?'page':undefined\}/);

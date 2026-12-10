@@ -9,16 +9,21 @@
  *  - a hand fix is handed to Fleet, which saves it through the same route as Camera status. The board itself
  *    still sends nothing. The work log and the board's own tech check form need a place to save and are off.
  */
+import {summarizeValarm} from '../valarmPreview';
 import mapData from './boardMap.json';
+import {managerStockPhone} from './managerStockPhone';
+import {MANAGER_PHONE_MEDIA} from '../managerBridge';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
+import {chicagoDay} from '../dailyBoardData';
 import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {ROUTER_DETAIL_FRESH_MS, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere} from './boardFix';
+import {downView, tabLabel, decisions, headline} from './boardDown';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -43,7 +48,7 @@ const ROUTER_CSS = `
 .rtr dd a{color:inherit}
 `;
 
-const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
+const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabDown\" aria-selected=\"false\" type=\"button\" aria-label=\"Down alerts\" hidden>Alerts</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewDown\" hidden>\n    <div id=\"dnBody\"><p class=\"note\">Loading the down alerts…</p></div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
 /* A shadow root can be attached to an element only once, so a host that is mounted again gets its first root back. */
 const ROOTS = new WeakMap();
 
@@ -149,12 +154,57 @@ const TV_SCREENS_CSS = `
 .tvsetin .tvsetdone{min-width:140px;font-size:17px}
 `;
 /* The Fix list cards (James, 3 Dec): what, where, steps, Continue. Big, plain and easy to spot. */
+const DOWN_CSS = `
+/* Alerts tab (6 Dec 2026): a decision list. One sentence, cards that need you, the rest folded away. */
+#dnBody{display:flex;flex-direction:column;gap:14px;padding-bottom:28px;max-width:820px}
+.dnhead{padding:4px 2px 2px}
+.dnmode{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--cos-lux,#d9c08c)}
+.dnmode i{width:8px;height:8px;border-radius:50%;background:var(--cos-lux,#d9c08c);box-shadow:0 0 0 4px color-mix(in srgb,var(--cos-lux,#d9c08c) 18%,transparent)}
+.dnmode.dn-live{color:var(--up)}.dnmode.dn-live i{background:var(--up)}
+.dnmode.dn-off{color:var(--unk)}.dnmode.dn-off i{background:var(--unk)}
+.dnh{font-family:var(--display);font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;margin:10px 0 12px;color:var(--tx)}
+.dnstats{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--tx2)}
+.dnstat{display:inline-flex;align-items:baseline;gap:6px}
+.dnstat b{font-family:var(--display);font-weight:800;font-size:20px;color:var(--c);font-variant-numeric:tabular-nums}
+.dnstat.zero b{color:var(--tx3)}
+.dncards{display:grid;gap:12px}
+@media (min-width:760px){.dncards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dncard{position:relative;background:var(--cos-card,var(--s1));border:1px solid var(--line);border-radius:16px;padding:14px 16px 15px;box-shadow:var(--cos-card-edge,none);overflow:hidden}
+.dncard::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--c)}
+.dncard.t-bad{--c:var(--down)}.dncard.t-warn{--c:var(--warn)}.dncard.t-info{--c:#5b7fb3}
+.dntop{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dntag{font-size:12px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--c)}
+.dncard h3{font-family:var(--display);font-weight:800;font-size:21px;line-height:1.15;margin:6px 0 2px;color:var(--tx);overflow-wrap:anywhere}
+.dnsite{margin:0;font-size:13.5px;color:var(--tx3);overflow-wrap:anywhere}
+.dnwhat{margin:10px 0 0;font-size:14.5px;color:var(--tx2);line-height:1.45}
+.dntodo{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--c) 10%,transparent);font-size:15px;line-height:1.4;color:var(--tx)}
+.dntodo b{color:var(--c)}
+.dnto{margin:8px 0 0;font-size:12.5px;color:var(--tx3);overflow-wrap:anywhere}
+.dnopen{background:var(--cos-gold-button,var(--brand));color:var(--cos-gold-button-ink,#fff);border:0;border-radius:10px;padding:7px 14px;font-weight:700;font-size:14px}
+.dnchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dnclear{display:flex;flex-direction:column;gap:4px;background:var(--cos-card,var(--s1));border:1px solid var(--line);border-left:4px solid var(--up);border-radius:16px;padding:16px}
+.dnclear b{font-family:var(--display);font-size:20px;color:var(--up)}.dnclear span{color:var(--tx2)}
+.dnfold{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:0 14px}
+.dnfold summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;list-style:none;padding:13px 0;font-weight:650;color:var(--tx2)}
+.dnfold summary::-webkit-details-marker{display:none}
+.dnfold summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--tx3);border-bottom:2px solid var(--tx3);transform:rotate(45deg);margin-left:12px;transition:transform .15s}
+.dnfold[open] summary::after{transform:rotate(225deg)}
+.dnfold summary b{margin-left:auto;font-family:var(--display);color:var(--tx3);font-weight:750}
+.dnfold .note{margin:0 0 10px}
+.dnlist{display:flex;flex-direction:column;gap:6px;padding-bottom:12px}
+.dnrow2{display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:inherit;font-family:inherit}
+.dnrow2 b{font-weight:700;font-size:15px}.dnrow2 span{font-size:13px;color:var(--tx3);overflow-wrap:anywhere}
+.dnfoot{font-size:12.5px;color:var(--tx3);margin:2px}
+.cosb.wide .top .tabs{flex-basis:760px}
+`;
 const FIX_CSS = `
 .fixc{background:var(--s1);border:1px solid var(--line);border-left:6px solid var(--c,var(--line2));border-radius:var(--rad);padding:14px 14px 12px;display:grid;gap:8px}
 .fixc .fhead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .fixc .fname{font-weight:800;font-size:17px;background:transparent;border:0;padding:0;color:var(--tx);text-align:left;cursor:pointer}
 .fixc .fname[disabled]{cursor:default}
 .fixc .fwhat{font-size:15.5px;line-height:1.4}
+#viewPunch > #punchTop:last-child{margin-top:16px}
+.fixc .fnote{font-size:14px;line-height:1.4;color:var(--cos-lux,#d8c08a);margin-top:4px}
 .fixc .fwhere{font-size:13.5px;color:var(--tx2)}.fixc .fwhere b{color:var(--tx)}.fixc .fwhere a{color:inherit}
 .fixc ol{margin:0;padding-left:20px;font-size:14.5px;line-height:1.45}
 .fixc .frow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -191,6 +241,19 @@ const VENDOR_CSS = `
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
 const RESPONSIVE_BOARD_CSS = `
+.mg-phone-flow.box{background:var(--manager-card,var(--cos-card));border-color:var(--manager-edge,var(--line));color:var(--manager-title,var(--cos-ink))}
+.mg-phone-flow .mg-phone-list{display:grid;gap:10px}
+.mg-phone-flow :is(h3,.mgfield,p){color:var(--manager-title,var(--cos-ink))}
+.mg-phone-flow :is(.lk,.tin){background:var(--manager-card,var(--s1));border-color:var(--manager-edge,var(--line));color:var(--manager-title,var(--cos-ink))}
+.mg-phone-flow .mg-phone-option small{color:var(--manager-status,var(--cos-mute))}
+.mg-phone-flow :is(button,input,textarea):focus-visible{outline:3px solid var(--manager-focus,var(--cos-lux));outline-offset:2px}
+
+.mg-phone-flow h3{font-size:1.35rem;line-height:1.25;text-transform:none;letter-spacing:normal;margin-bottom:16px}
+.mg-phone-flow .mg-phone-option{display:grid;align-content:center;gap:4px;text-align:left;min-height:62px;width:100%;padding:12px 16px;overflow-wrap:anywhere}
+.mg-phone-flow .mg-phone-option small{font-weight:400}
+.mg-phone-flow .mgfield{display:grid;gap:6px}
+.mg-phone-flow .tin{width:100%;box-sizing:border-box;min-height:48px}
+
 /* One grid gives field, camera, and shop count buttons the same footprint. */
 .cosb:not(.tv) #kpi{
   --count-height:92px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
@@ -260,13 +323,25 @@ const STAND_CSS = `
 .pin circle.standpin{stroke:#060a11;stroke-width:2}
 .pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
 const onWin=(type,fn,opt)=>{ window.addEventListener(type,fn,opt); cleanups.push(()=>window.removeEventListener(type,fn,opt)); };
 const onDoc=(type,fn,opt)=>{ document.addEventListener(type,fn,opt); cleanups.push(()=>document.removeEventListener(type,fn,opt)); };
 
+style.textContent += `
+#mgBack {min-height:44px;margin:.4rem 0 .7rem}
+@media ${MANAGER_PHONE_MEDIA} {
+  .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > .top,
+  .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > .asof,
+  .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > main > .tabs {display:none!important}
+}
+#mgEdit.mgphoneedit {display:grid;gap:.7rem}
+#mgEdit.mgphoneedit button {min-height:48px;width:100%;text-align:left}
+#mgEdit.mgphoneedit h3 {font-size:1.2rem;text-transform:none;letter-spacing:0}
+#viewManager > [hidden] {display:none!important}
+`;
 /* ---------- settings ---------- */
 const VCC_STALE_MIN = 45;                          // board reading older than this = stale banner
 const TZ = "America/Chicago";
@@ -582,6 +657,8 @@ function drawPunch(vs){
   cnt.sent = S.tsr ? S.tsr.filter(r=>!r.closed).length : 0;
   cnt.fix = fixList().length;
   $("punchChips").replaceChildren(...PSEC.filter(([k])=>(k!=="vcc" || S.vcc) && (k!=="morning" || S.morning) && (k!=="swap" || (S.swaps && S.swaps.length)) && (k!=="sent" || S.tsr)).map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(S.psec===k),onclick:()=>{S.psec=k;drawPunch();}},l+" · "+(cnt[k]||0))));
+  /* James, 4 Dec: on the Fix list the cards come first; the mHelp vs camera systems table moves below them. */
+  { const sect=$("viewPunch"); if(S.psec==="fix") sect.append(top); else sect.prepend(top); }
   if(S.psec==="fix"){ drawFix(); return; }
   if(S.psec==="vcc"){ drawVcc(); return; }
   if(S.psec==="morning"){ drawMorning(); return; }
@@ -698,7 +775,8 @@ function drawFix(){
     const go = can ? h("button",{class:"fgo",type:"button",disabled:!!FX.busy,onclick:()=>continueFix(it)}, busy ? "Working…" : "Continue") : null;
     return h("div",{class:"fixc"+(uv?" s-"+uv.status:"")},
       h("div",{class:"fhead"},h("button",{class:"fname",type:"button",disabled:!uv,onclick:()=>{ if(uv) openUnit(uv.id); }},it.name)),
-      h("div",{class:"fwhat",text:it.what}), where,
+      h("div",{class:"fwhat",text:it.what}),
+      it.note ? h("div",{class:"fnote"},h("b",{text:"mHelp note: "}),it.note) : null, where,
       h("ol",null,...it.steps.map(t=>h("li",{text:t}))),
       said ? h("div",{class:"fsaid "+said.tone,text:said.text}) : null,
       h("div",{class:"frow"},go,open));
@@ -901,6 +979,30 @@ async function markPunch(it, on){
 }
 /* The list is judged on the feed clock (meta.gen). Last-seen ages use that same clock, so a row does not grow older than the reading the filter used. */
 function feedNowMs(){ return S.meta && S.meta.gen ? S.meta.gen * 1000 : Date.now(); }
+const mailClock = new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+function mailTime(n){return h("time",{datetime:new Date(n.occurredAt).toISOString(),text:mailClock.format(new Date(n.occurredAt))});}
+function valarmRow(notices){
+  const n=summarizeValarm(notices||[]);
+  if(!n) return null;
+  return h("span",{class:"watchful-glance "+n.state},
+    h("span",{class:"watchful-source",text:"Watchful · Last alert"}),
+    h("strong",{class:"watchful-alert-pill "+n.state,text:n.headline}),
+    h("span",{class:"watchful-action",text:n.state==="failing"?"Check feed":"Verify live video"}),mailTime(n));
+}
+function valarmBox(notices){
+  if(!notices?.length) return null;
+  return h("section",{class:"box watchful-box","aria-label":"Watchful Health preview"},
+    h("header",null,h("div",null,h("span",{class:"watchful-source",text:"Monitoring"}),h("h3",{text:"Watchful Health"})),h("span",{class:"watchful-preview",text:"Preview"})),
+    h("div",{class:"watchful-video"},h("strong",{text:"Live video"}),h("span",{class:"watchful-action",text:"Not verified"})),
+    h("h4",{text:"Last vAlarm alerts"}),h("ul",null,...notices.map(n=>h("li",{class:n.state},
+      h("span",null,h("strong",{text:n.label}),mailTime(n)),h("b",{class:"watchful-alert-pill "+n.state,text:n.state==="recovered"?"Recovery reported":"Failure reported"})))),
+    h("p",{class:"note",text:"Alerts don’t verify live video or change Fleet status."}));
+}
+function savedIpRow(v){
+  if(TV.on||v.mhOnly||v.place!=="field"||v.retired||v.u.x) return null;
+  const ip=typeof v.ip==="string"&&IPV4.test(v.ip)&&v.ip.split(".").every(part=>Number(part)<=255)?v.ip:"";
+  return h("span",{class:"saved-unit-ip"},h("span",{text:"Saved IP"}),h(ip?"code":"span",{text:ip||"Not on file"}));
+}
 function rowEl(v){
   const sub=[h("span",{class:"pill",text:stateWord(v)})];
   sub.push(v.place==="field" ? (v.site||"No site on record") : (v.site||(v.retired?"Retired":"Shop")));
@@ -919,7 +1021,7 @@ function rowEl(v){
     h("span",{class:"name",text:v.name}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
     h("span",{class:"sub"},sub),
-    seen, read);
+    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read);
 }
 /* A count is a direct link to those rows, not an on/off toggle. Searches narrow the
    rows but not the tiles, so a count opens the full matching set for the current family. */
@@ -1605,6 +1707,7 @@ function drawPanel(){
   const hx = (v.u && v.u.hx) || [];
   const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
   const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), sbx,
+    import.meta.env.DEV ? valarmBox(v.u.valarm) : null,
     fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
     v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
     fold(locBox(v), "Where it is", where, S.form==="pin"),
@@ -1968,6 +2071,86 @@ const mgQty = v => /^\d{1,4}$/.test(String(v).trim()) ? Number(String(v).trim())
 const mgTool = (route,label) => h("button",{class:"lk",type:"button",onclick:()=>MGK.open(route)},label);
 const mgCheck = (tone,label,text) => h("div",{class:"chk"},h("span",{class:"dot "+tone}),h("div",null,h("b",{text:label}),h("span",{text:text})));
 
+const phoneManagerSections = {
+  truck: 'mgTrucks', inspection: 'mgChecks', conflicts: 'mgTrucks', handoff: 'mgX', received: 'mgX', handoffs: 'mgX', standard: 'mgStd',
+  sim: 'mgSim', vendor: 'mgVen', gaps: 'mgGap', cameras: 'mgNow',
+};
+function managerDetail(view) {
+  const [route, section, id] = String(view || '').split('/');
+  return route === 'manager' && Object.hasOwn(phoneManagerSections, section) ? {section, id} : null;
+}
+let detail = managerDetail(hooks.startView);
+const stockPhone = managerStockPhone(MGK, () => { mgDraw('phoneStock'); $('viewManager')?.querySelector('.mg-phone-flow h3')?.focus({preventScroll:true}); },
+  snapshot => { MG.data=snapshot; MG.at=Date.now(); }, value=>simSplit(value));
+const isStockDetail = () => detail && matchMedia(MANAGER_PHONE_MEDIA).matches && ['sim','standard'].includes(detail.section);
+function drawManagerDetail(part, vs) {
+  const {section, id} = detail;
+  const parent = $('viewManager'), visible = phoneManagerSections[section];
+  let back = $('mgBack');
+  if (!back) {
+    back = h('button', {id:'mgBack', class:'lk', type:'button', onclick:() => { if (!isStockDetail() || !stockPhone.back()) hooks.onTechCheck(true); }}, '‹ Tech Check');
+    parent.prepend(back);
+  }
+  back.hidden = false; back.disabled = MG.busy || (isStockDetail() && stockPhone.busy());
+  back.textContent = isStockDetail() && stockPhone.hasBack() ? '‹ Back' : '‹ Tech Check';
+  for (const panel of parent.children) if (panel !== back) panel.hidden = panel.id !== visible;
+  const box = $(visible), d = MG.data;
+  if (section === 'cameras') { if (!part || part === 'feed') mgNow(vs); return; }
+  if (!d) {
+    const failed = MG.state === 'failed';
+    box.replaceChildren(h('p', {role:'status'}, failed ? MG.err : 'Reading Tech Check records…'),
+      ...(failed ? [h('button', {class:'lk', type:'button', onclick:() => mgLoad(true)}, 'Try again')] : []));
+    return;
+  }
+  if (isStockDetail()) {
+    if (!part || part==='phoneStock') box.replaceChildren(stockPhone.render(section,d));
+    return;
+  }
+  const openDetail = (target, techId) => { detail = {section:target, id:techId}; mgDraw(); $('mgBack')?.focus(); };
+  if (section === 'conflicts') {
+    const idx = mgIndex(vs), conflicts = [];
+    for (const tech of d.techs.filter(t => !t.test)) {
+      for (const item of tech.units.filter(u => u.tag && u.status !== 'missing')) {
+        const name = item.type + ' ' + item.tag, unit = mgUnitOf(idx, name);
+        if (unit?.place === 'field') conflicts.push(h('button', {type:'button', class:'lk',
+          onclick:() => openDetail('truck', tech.id)}, name + ' · ' + tech.name + '’s truck / field board'));
+      }
+    }
+    const message = S.meta ? 'No truck units also appear in the field on this board reading.' : 'Waiting for the field board reading…';
+    box.replaceChildren(h('h3', {text:'Truck and field conflicts'}), ...(conflicts.length ? conflicts : [h('p', {role:'status',text:message})]));
+    return;
+  }
+  if (section === 'inspection') {
+    const tech = d.techs.find(t => t.id === id);
+    box.replaceChildren(tech ? mgChecks(d,[tech]) : h('p',{role:'status'},'This truck is no longer on the list.'));
+    if (tech) box.append(h('button', {type:'button',class:'lk',onclick:() => openDetail('truck',id)}, 'View truck stock'));
+    return;
+  }
+  if (section === 'truck') {
+    if (part && !['trucks', 'feed'].includes(part)) return;
+    const tech = d.techs.find(t => t.id === id);
+    if (!tech) { box.replaceChildren(h('p', {role:'status'}, 'This truck is no longer on the list.')); return; }
+    if (MG.edit && $('mgEdit') && part !== 'trucks') return;
+    box.replaceChildren(mgTruck(tech, mgIndex(vs)));
+    if (MG.edit) mgEditSync(tech);
+    else box.append(h('button', {type:'button',class:'lk',onclick:() => openDetail('inspection',id)}, 'View inspection results'));
+    return;
+  }
+  if (part === 'feed') return;
+  if (section === 'handoff') {
+    const x = d.exchanges?.find(row => row.id === id);
+    box.replaceChildren(x ? mgExchange(x, mgIndex(vs)) : h('p', {role:'status'}, d.exchanges ? 'This handoff is no longer on the list.' : 'The handoff log could not be read.'));
+  } else if (section === 'received') {
+    const rows = d.exchanges?.filter(row => row.state === 'accepted');
+    box.replaceChildren(h('h3', {text:'Received handoffs'}), ...(rows?.length ? rows.map(x => mgExchange(x, mgIndex(vs))) :
+      [h('p', {role:'status'}, rows ? 'No received handoffs.' : 'The handoff log could not be read.')]));
+  } else if (section === 'handoffs') box.replaceChildren(mgExchanges(d, mgIndex(vs)));
+  else if (section === 'vendor') box.replaceChildren(mgVendors() || h('p', {role:'status'}, 'Vendor follow-up is unavailable.'));
+  else if (section === 'sim') box.replaceChildren(mgSims(d));
+  else if (section === 'standard') box.replaceChildren(mgStd(d));
+  else if (section === 'gaps') box.replaceChildren(mgGaps(d));
+}
+
 function mgShow(on){ MG.on=on; $("tabManager").hidden=!on;
   $("tabTech").hidden = on || !(hooks && typeof hooks.onTechCheck==="function");
   if(MGK && typeof MGK.known==="function") MGK.known(on);
@@ -1980,12 +2163,17 @@ function mgLoad(fresh){
    .then(()=>{ if(S.view==="manager") mgDraw(); });
 }
 function mgStart(){
-  $("tabManager").addEventListener("click",()=>setView("manager"));
+  $("tabManager").addEventListener("click",()=>{
+    if (matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) { hooks.onTechCheck(true); return; }
+    detail = null;
+    for (const panel of $("viewManager").children) panel.hidden = panel.id === "mgBack";
+    setView("manager");
+  });
   if(!MGK) return;
-  if(hooks.startView==="manager" || (typeof MGK.wasKnown==="function" && MGK.wasKnown())) mgShow(true);
+  if(detail || hooks.startView==="manager" || (typeof MGK.wasKnown==="function" && MGK.wasKnown())) mgShow(true);
   mgLoad(false);
 }
-function mgOpen(){ vqLoad(); mgDraw(); if(MG.state==="idle" || MG.state==="failed" || (MG.state==="ready" && Date.now()-MG.at>60000 && !MG.edit && !MG.busy)) mgLoad(true); }
+function mgOpen(){ if (!detail || detail.section === "vendor") vqLoad(); mgDraw(); if(MG.state==="idle" || MG.state==="failed" || (MG.state==="ready" && Date.now()-MG.at>60000 && !MG.edit && !MG.busy)) mgLoad(true); }
 /* Which board unit a truck's unit is, when exactly one carries that name. */
 function mgIndex(vs){ const idx={}; for(const v of vs){ if(v.mhOnly && !v.name) continue; const k=mgKey(v.name); if(k) (idx[k]=idx[k]||[]).push(v); } return idx; }
 const mgUnitOf = (idx, name) => { const hit=idx[mgKey(name)]; return hit && hit.length===1 ? hit[0] : null; };
@@ -1993,6 +2181,7 @@ const mgUnitOf = (idx, name) => { const hit=idx[mgKey(name)]; return hit && hit.
 /* part: nothing for everything, or one of "checks", "trucks", "x", "tools"; "feed" is what a new camera reading can change. */
 function mgDraw(part){
   const vs = S.meta ? allViews() : [], feed = part==="feed";
+  if (detail) { drawManagerDetail(part, vs); return; }
   if(!part || feed) mgNow(vs);
   const d=MG.data;
   if(!d){
@@ -2091,9 +2280,62 @@ function mgChanges(t, e){ const out=[];
 /* Only a real change is worth a save: a save always sends the tech back to check the truck. */
 function mgReal(t, e){ return t.units.some(u=>(e.units[u.type]||"").trim()!==u.tag) || t.sims.some(s=>{ const now=(e.sims[String(s.slot)]||"").trim(); return now && now!==s.number; }) || t.stock.some(s=>{ const now=mgQty(e.stock[s.key]); return now!==null && now!==s.have; }); }
 function mgBad(t, e){ for(const s of t.stock) if(mgQty(e.stock[s.key])===null) return "Enter a whole number for "+s.label+"."; return ""; }
+function mgPhoneEditor(t, field) {
+  const draft = MG.edit;
+  const edit = draft.phone || (draft.phone = {step:'category', category:'', key:''});
+  const go = step => {
+    edit.step = step; draft.err = '';
+    if (step === 'value') edit.input = String((edit.category === 'unit' ? draft.units : edit.category === 'sim' ? draft.sims : draft.stock)[edit.key] ?? '');
+    mgDraw('trucks');
+    ($('mgEdit')?.querySelector('input') || $('mgEdit')?.querySelector('h3'))?.focus();
+  };
+  const pick = (label, action) => h('button', {type:'button', class:'lk', onclick:action}, label);
+  const title = text => h('h3', {tabindex:'-1', text});
+  const rows = edit.category === 'unit' ? t.units.map(u => ({key:u.type, label:u.type, current:u.tag || 'Empty'}))
+    : edit.category === 'sim' ? t.sims.map(s => ({key:String(s.slot), label:'SIM ' + s.slot, current:s.number || 'Empty'}))
+    : t.stock.map(s => ({key:s.key, label:s.label, current:s.have + ' of ' + s.need}));
+  const selected = rows.find(row => row.key === edit.key);
+  const cancel = pick('Cancel edit', () => { if (!MG.busy) { MG.edit = null; mgDraw('trucks'); } });
+  const controls = [];
+  if (edit.step === 'category') {
+    controls.push(title('What do you want to change?'));
+    for (const [key, label] of [['unit','Unit on this truck'],['sim','Spare SIM'],['stock','Battery count']])
+      controls.push(pick(label, () => { edit.category = key; edit.key = ''; go('item'); }));
+  } else if (edit.step === 'item') {
+    controls.push(title(edit.category === 'stock' ? 'Which battery?' : edit.category === 'unit' ? 'Which unit slot?' : 'Which SIM slot?'));
+    for (const row of rows) controls.push(pick(row.label + ' · ' + row.current, () => { edit.key = row.key; go(edit.category === 'unit' && t.units.find(u => u.type === row.key)?.tag ? 'action' : 'value'); }));
+    if (!rows.length) controls.push(h('p', {text:'No items in this category.'}));
+    controls.push(pick('Back', () => go('category')));
+  } else if (edit.step === 'action' && selected) {
+    controls.push(title('What should happen to ' + selected.label + ' ' + selected.current + '?'),
+      pick('Remove from this truck', () => { draft.units[edit.key] = ''; go('review'); }),
+      pick('Replace this unit', () => go('value')), pick('Back', () => go('item')));
+  } else if (edit.step === 'value' && selected) {
+    const values = edit.category === 'unit' ? draft.units : edit.category === 'sim' ? draft.sims : draft.stock;
+    const question = edit.category === 'unit' ? 'Which ' + selected.label + ' number goes on this truck?' :
+      edit.category === 'sim' ? 'Which SIM number goes in this slot?' : 'How many ' + selected.label + ' are on the truck?';
+    controls.push(title(question), field(selected.label, edit.input ?? '', value => { edit.input = value; },
+      edit.category === 'stock' ? {inputmode:'numeric',maxlength:'4'} : {}),
+      h('p', {id:'mgValueError', role:'alert'}), pick('Review change', () => {
+        const message = edit.category === 'stock' && mgQty(edit.input) === null ? 'Enter a whole battery count.' : !String(edit.input || '').trim() ? 'Enter a number to continue.' : '';
+        if (!message) values[edit.key] = edit.input;
+        if (message || !mgReal(t, draft)) { $('mgValueError').textContent = message || 'Enter a different value to save a change.'; return; }
+        go('review');
+      }), pick('Back', () => go('item')));
+  } else {
+    controls.push(title('Save this truck change?'), h('div', {id:'mgDiff'}),
+      h('button', {class:'fixbtn', id:'mgSave', type:'button', onclick:() => mgSave(t)}, 'Save truck'),
+      pick('Change another item', () => { if (!MG.busy) go('category'); }));
+  }
+  cancel.id = 'mgCancel';
+  return h('div', {class:'box mgtruck mgedit mgphoneedit',id:'mgEdit'},
+    h('p', {class:'who',text:t.name + '’s truck'}), ...controls, cancel);
+}
+
 function mgEditor(t){ const e=MG.edit;
   const field=(label, value, set, attrs)=>h("label",{class:"mgfield"},h("span",{text:label}),
     h("input",Object.assign({class:"tin",value:value,autocomplete:"off",autocapitalize:"characters",spellcheck:"false",maxlength:"40",oninput:ev=>{ set(ev.target.value); e.err=""; mgEditSync(t); }},attrs||{})));
+  if (detail?.section === "truck") return mgPhoneEditor(t, field);
   return h("div",{class:"tcard mgtruck mgedit",id:"mgEdit"},
     h("div",{class:"mgwho"},h("span",{class:"who",text:"Change "+t.name+"’s truck"})),
     h("h3",{text:"Units"}),
@@ -2118,7 +2360,8 @@ function mgEditSync(t){ const e=MG.edit, box=$("mgDiff"), btn=$("mgSave"); if(!e
             h("p",{class:"note",text:"It is saved with your name. "+mgFirst(t.name)+" then has to check the truck again in Tech Check before leaving."})]
          : h("p",{class:"note",text:"Nothing is changed yet."})].flat().filter(Boolean));
   btn.disabled = MG.busy || !real || !!bad; btn.textContent = MG.busy ? "Saving…" : "Save truck"; $("mgCancel").disabled = MG.busy;
-  for(const input of $("mgEdit").querySelectorAll("input")) input.disabled = MG.busy; }
+  for(const input of $("mgEdit").querySelectorAll("input")) input.disabled = MG.busy;
+  if (detail && $("mgBack")) $("mgBack").disabled = MG.busy; }
 async function mgSave(t){ const e=MG.edit; if(!e || MG.busy || !mgReal(t,e) || mgBad(t,e)) return;
   const kit={ units:{}, sims:{}, stock:{} };
   for(const u of t.units) kit.units[u.type]=(e.units[u.type]||"").trim();
@@ -2512,7 +2755,6 @@ function tvAreaRow(a){
 /* ---------- Today's schedule (James: the tech, the job and what they are doing) ----------
    Times are Chicago times. Nothing here decides a camera status; gold marks the time now, never a unit's state. */
 const CT_TIME = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
-const CT_DAY = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit"});
 const CT_LONG = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",weekday:"long",month:"long",day:"numeric"});
 const CT_HOUR = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",hourCycle:"h23"});
 const SCHED_OLD_MIN = 45;
@@ -2530,7 +2772,7 @@ function jobState(j, now){
 }
 function schedToday(){
   const sc=S.sched; if(!sc) return null;
-  if(sc.day!==CT_DAY.format(new Date())) return {jobs:[], old:true, stale:true, readAt:sc.readAt};
+  if(sc.day!==chicagoDay(new Date())) return {jobs:[], old:true, stale:true, readAt:sc.readAt};
   const old=!sc.readAt || (Date.now()-sc.readAt)/60000 > SCHED_OLD_MIN;
   return {jobs:sc.jobs.slice().sort((a,b)=>a.start-b.start||String(a.tech||"~").localeCompare(String(b.tech||"~"))), old, readAt:sc.readAt};
 }
@@ -2790,13 +3032,14 @@ function tvSetOpen(){
 function tvSetClose(){ const box=$("tvSet"); if(!box) return; box.hidden=true; box.replaceChildren(); }
 
 /* ---------- start ---------- */
-const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
+const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
 function setView(vw){ S.view=vw; placeMap(); for(const [k,[sec,tab]] of Object.entries(VIEWS)){ $(sec).hidden = k!==vw; $(tab).setAttribute("aria-selected",String(k===vw)); }
   if(vw!=="map"){ M.drop=null; M.sel=null; }
-  if(vw==="activity") drawActivity(); if(vw==="cams") drawCams(); if(vw==="punch" && S.meta) drawPunch(); if(vw==="map" || W.side) drawMap(); if(vw==="manager") mgOpen(); }
+  if(vw==="activity") drawActivity(); if(vw==="cams") drawCams(); if(vw==="down") drawDown(); if(vw==="punch" && S.meta) drawPunch(); if(vw==="map" || W.side) drawMap(); if(vw==="manager") mgOpen(); }
 $("tabBoard").addEventListener("click",()=>setView("board"));
 $("tabMap").addEventListener("click",()=>setView("map"));
 $("tabCams").addEventListener("click",()=>setView("cams"));
+$("tabDown").addEventListener("click",()=>{ setView("down"); void loadDown(); });
 $("camQ").addEventListener("input",e=>{ S.camQ=e.target.value; drawCams(); });
 $("actQ").addEventListener("input",e=>{ ACT.q=e.target.value; drawActivity(); });
 
@@ -2815,7 +3058,10 @@ cleanups.push(()=>clearInterval(tick));
 M.data = mapData;
 measureWide(); watchWidth();
 /* Camera Health in the side menu opens this board on its Cameras tab (James, 3 Dec 2026). The page around the board says which. */
-setView(MGK && hooks.startView==="manager" ? "manager" : hooks.startView==="cams" ? "cams" : "board");
+if (MGK && hooks.startView==="manager" && matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) {
+  setView("board");
+  queueMicrotask(()=>hooks.onTechCheck(true));
+} else setView(MGK && (hooks.startView==="manager" || detail) ? "manager" : hooks.startView==="cams" ? "cams" : "board");
 tvStart();
 void loadRouters(); void loadSpeakers();
 void loadFix();
@@ -2823,6 +3069,69 @@ const fixTick=setInterval(()=>{ void loadFix(); }, 15*60000);
 cleanups.push(()=>clearInterval(fixTick));
 const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
+void loadDown();
+const dnTick=setInterval(()=>{ void loadDown(); }, 2*60000);
+cleanups.push(()=>clearInterval(dnTick));
+
+/* ---------- Down alerts (James, 6 Dec 2026: "I want something to be able to use this info on COS") ----------
+   What the down-unit email watch knows right now: who is down, what was emailed and to whom, what is held and why,
+   which units keep dropping. Owner and IT only; when the read is refused or fails the tab stays hidden. Read only:
+   nothing here sends an email or changes the watch. */
+const DN = { view:null, at:0, more:false };
+async function loadDown(){
+  if(!hooks || typeof hooks.loadDown!=="function") return;
+  try{
+    const r = await hooks.loadDown();
+    if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabDown").hidden = true; if(S.view==="down") drawDown(); return; }
+    DN.view = downView(r.data, Date.now()); DN.at = Date.now();
+    const t=$("tabDown"); t.hidden=false; t.textContent=tabLabel(DN.view); t.classList.toggle("alert", DN.view.counts.down>0);
+    if(S.view==="down") drawDown();
+  }catch(_){ /* the tab keeps its last answer */ }
+}
+const dnWhen = ms => ms ? when(ms/1000) : "";
+/* The tab reads top to bottom as a decision: one sentence, the cards that need you, then everything else folded away. */
+function drawDown(){
+  const box=$("dnBody"); if(!box) return;
+  const v=DN.view;
+  if(!v){ box.replaceChildren(h("p",{class:"note",text:"The alerts could not be read yet. They load again every 2 minutes."})); return; }
+  const c=v.counts, cards=decisions(v, Date.now()), out=[];
+  out.push(h("div",{class:"dnhead"},
+    h("div",{class:"dnmode dn-"+v.mode.tone},h("i"),v.mode.title==="Dry run" ? "Dry run · emails go to valarm@" : "Emails "+v.mode.title.toLowerCase()),
+    h("h2",{class:"dnh",text:headline(v, cards)}),
+    h("div",{class:"dnstats"},
+      dnStat(c.down,"down now","down"), dnStat(c.repeat,"keep dropping","warn"), dnStat(c.checking,"checking","unk"),
+      dnStat(c.downToday,"down today","unk"), dnStat(c.backToday,"back today","up"))));
+  if(cards.length) out.push(h("div",{class:"dncards"},...cards.map(dnCard)));
+  else out.push(h("div",{class:"dnclear"},h("b",{text:"All clear"}),h("span",{text:"No field unit is down and none keep dropping."})));
+  out.push(dnFold("Checking again", v.checking.length, "Missed one check. COS checks again in 5 minutes before anyone is emailed.",
+    v.checking.map(u=>dnLine2(u.unit, "First miss "+dnWhen(u.since)+(u.check?" · "+u.check:""), u.unit))));
+  const em = DN.more ? v.emails : v.emails.slice(0,25);
+  out.push(dnFold("Emails, last 48 hours", v.emails.length, v.live ? "" : "Dry run: each one went to valarm@ instead of the people listed.",
+    [...em.map(e=>dnLine2(e.unit, dnWhen(e.at)+" · "+e.kind+" · to "+[...e.to, ...e.cc].join(", "), e.unit)),
+     v.emails.length>25 ? h("button",{class:"lk",type:"button",onclick:()=>{ DN.more=!DN.more; drawDown(); }},DN.more ? "Show fewer" : "Show all "+v.emails.length) : null]));
+  const back=v.recent.filter(r=>!r.open).slice(0,40);
+  out.push(dnFold("Down and back, last 48 hours", back.length, "",
+    back.map(r=>dnLine2(r.unit, dnWhen(r.started)+" to "+dnWhen(r.closed)+" · "+r.lasted+(r.site?" · "+r.site:""), r.unit))));
+  out.push(h("p",{class:"dnfoot",text:"COS checks every field unit's IP every minute. Down means two missed checks 5 minutes apart. Read "+dnWhen(DN.at)+"."}));
+  box.replaceChildren(...out);
+}
+const dnStat = (n,label,tone) => h("span",{class:"dnstat"+(n?"":" zero"),style:"--c:var(--"+tone+")"},h("b",{text:String(n)}),label);
+function dnCard(d){
+  const open = d.group ? null : h("button",{class:"dnopen",type:"button","aria-label":"Open "+d.unit,onclick:()=>openByName(d.unit)},"Open");
+  return h("article",{class:"dncard t-"+d.tone},
+    h("div",{class:"dntop"},h("span",{class:"dntag",text:d.title}),open),
+    h("h3",{text:d.unit}),
+    d.site ? h("p",{class:"dnsite",text:d.site}) : null,
+    d.group ? h("div",{class:"dnchips"},...d.group.map(n=>h("button",{class:"chip",type:"button",onclick:()=>openByName(n)},n))) : (d.what ? h("p",{class:"dnwhat",text:d.what}) : null),
+    h("p",{class:"dntodo"},h("b",{text:"Do: "}),d.todo),
+    d.to && d.to.length ? h("p",{class:"dnto",text:"Email "+(DN.view.live?"goes":"would go")+" to "+d.to.join(", ")+(d.cc&&d.cc.length?" · Cc "+d.cc.join(", "):"")}) : null);
+}
+function dnFold(title, n, note, kids){
+  return h("details",{class:"dnfold"},h("summary",null,h("span",{text:title}),h("b",{text:String(n)})),
+    note ? h("p",{class:"note",text:note}) : null,
+    n ? h("div",{class:"dnlist"},...kids) : h("p",{class:"note",text:"Nothing here."}));
+}
+const dnLine2 = (name, sub, open) => h("button",{class:"dnrow2",type:"button",onclick:()=>openByName(open)},h("b",{text:name}),h("span",{text:sub}));
 
 /* ---------- Cameras tab: every camera, one row each, with its address and port ---------- */
 const CAM_F = [["off","Offline"],["unk","No reading"],["on","Online"],["all","All"]];
@@ -2900,6 +3209,14 @@ function openByName(name){
 function setEdit(state){ S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(S.meta) render(); }
 function destroy(){ for(const fn of cleanups.splice(0)){ try{ fn(); }catch(_){} } clearTimeout(toastTimer); clearTimeout(announceTimer); clearTimeout(savedTimer); cancelAnimationFrame(M.raf); root.replaceChildren(); }
 /* "leaveCams": the side menu went back to Fleet. Only the Cameras tab gives way; any other tab (Manager, Punch list) stays. */
-const showView = vw => { if(vw==="manager" && MGK && !MG.on) mgShow(true); if(vw==="leaveCams"){ if(S.view==="cams") setView("board"); return; } if(VIEWS[vw] && S.view!==vw) setView(vw); };
+const showView = vw => {
+  if (vw==="manager" && MGK && matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) { hooks.onTechCheck(true); return; }
+  if (MGK && managerDetail(vw)) {
+    stockPhone.reset(); detail = managerDetail(vw);
+    if (!MG.on) mgShow(true);
+    setView("manager");
+    return;
+  }
+  if(vw==="manager" && MGK && !MG.on) mgShow(true); if(vw==="leaveCams"){ if(S.view==="cams") setView("board"); return; } if(VIEWS[vw] && S.view!==vw) setView(vw); };
 return { update, setEdit, setVcc, setMorning, setSwaps, setReports, setSchedule, destroy, root, setTurn: tvTurn, openByName, showView };
 }

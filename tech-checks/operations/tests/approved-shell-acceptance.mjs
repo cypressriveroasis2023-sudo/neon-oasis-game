@@ -8,8 +8,10 @@ export async function primaryNav(frame) {
 export async function expectApprovedAreas(frame) {
   const nav=await primaryNav(frame);
   await expect(nav).toBeVisible();
-  await expect(nav.getByRole('button')).toHaveCount(5);
-  for(const name of ['Fleet','Boards','Tech Check','Team','More'])await expect(nav.getByRole('button',{name,exact:true})).toBeVisible();
+  // 6 Dec 2026: the phone bar adds Power (Victron) after Tech Check for someone who may read Victron.
+  const names=['Fleet','Boards','Tech Check','Team','More'];
+  await expect.poll(async()=>(await nav.getByRole('button').allInnerTexts()).map(t=>t.trim()).filter(t=>t!=='Power')).toEqual(names);
+  for(const name of names)await expect(nav.getByRole('button',{name,exact:true})).toBeVisible();
   await expect(frame.locator('.company-utility-bar .operations-open-menu')).toHaveCount(0);
   return nav;
 }

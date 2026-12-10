@@ -1,0 +1,12 @@
+-- Tech Check goqrnolcvqnirjmzaeyk, 10 Dec 2026 ~17:47 UTC, James's go ("Yes").
+-- Why: audit row 103 (action 'rename_device', HELIOS 009 Cam 001/002 name swap, written 17:04 UTC by another
+-- Claude session) is not on the allow-list, so cos_tracker_endpoint_claims_v1 treated the endpoint history as
+-- incomplete and the camera sweep held all 45 Sniper / CAM V units from the 17:15 run (Board: Avigilon Unknown).
+-- Row 103 carries names only (no id / public_ip), so it adds nothing to the claims.
+-- Change (migrations cos_tracker_endpoint_claims_allow_rename_device, cos_sweep_watchdog_allow_rename_device):
+--   both allow-lists gain 'rename_device' (lower case, as written):
+--   public.cos_tracker_endpoint_claims_v1  md5 804840d2adef0f73e3dcb33dc0819907 -> 583519c4d8bd6b1073cf8fadc5394606
+--   public.cos_sweep_watchdog_check_v1     md5 9b8706319179f4521098c5f904f0d8ce -> 1159e959e15568a744e8b170c0efe990
+-- Applied with pg_get_functiondef + one exact replace, guarded by the old md5; grants unchanged.
+-- Rollback (only after row 103 is relabelled or removed, or the sweep blocks again): run the same replace in reverse,
+--   removing ,'rename_device' from both lists.

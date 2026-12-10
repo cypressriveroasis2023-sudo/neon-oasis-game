@@ -1,3 +1,4 @@
+import {valarmByProduct} from './valarmPreview';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {api, openLegacy} from './api';
 import {readSingleVerification} from './fleetVerificationRun';
@@ -18,6 +19,7 @@ import {readSchedule, type Schedule} from './mhelpSchedule';
 import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend} from './routerDetails';
 import {readSpeakers} from './heliosSpeakers';
+import {readDownAlerts} from './downAlerts';
 import {askFreshReading, logContinue, readFixList, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {mountCosBoard} from './cosBoard/boardApp';
@@ -180,7 +182,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     if (!feed) return null;
     const clock = cameraFeedClock(feed, now);
     const census = cameraFeedCensus(feed, recorderLinksFromHealth(recorderRows), clock, fieldMap) || [];
-    return boardData({feed, census, now: clock, routers, upload, addresses, power, health: recorderRows});
+    return boardData({feed, census, now: clock, routers, upload, addresses, power, health: recorderRows, ...(import.meta.env.DEV&&window.__cosValarmPreview?{valarm:valarmByProduct(fieldMap,window.__cosValarmPreview)}:{})});
   }, [feed, recorderRows, now, fieldMap, routers, upload, addresses, power]);
   // A full reading: the units go to Fleet, and it says whether this person may make hand fixes.
   const vccHeld = useRef<unknown>(null), morningHeld = useRef<unknown>(null), swapsHeld = useRef<unknown>(null), reportsHeld = useRef<unknown>(null);
@@ -379,6 +381,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       loadRouters: () => readRouterDetails(),
       // The Helios IP speaker check (port 1700), Owner and IT only.
       loadSpeakers: () => readSpeakers(),
+      // Down alerts (James, 6 Dec): what the down-unit email watch knows now. Owner and IT only.
+      loadDown: () => readDownAlerts(),
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
       // The Fix list (James, 3 Dec): each card's Continue. The board decides what to ask; these only carry it to
       // Tech Check's cos-fix-list, which checks the person (Owner or approved IT) before anything is read or written.

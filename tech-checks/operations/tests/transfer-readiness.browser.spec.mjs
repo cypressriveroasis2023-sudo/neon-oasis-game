@@ -119,8 +119,12 @@ test('IT phone can explicitly open the same Fleet board and return to handoffs',
 test('IT phone keeps an open handoff form when Fleet is selected',async({page})=>{
  await page.setViewportSize({width:390,height:844});f=await mountTransfers(page);
  await page.getByRole('button',{name:'Check Out / Hand Off',exact:true}).click();
+ await page.getByRole('button',{name:'Truck replenishment',exact:true}).click();
+ await page.getByRole('button',{name:'Next',exact:true}).click();
+ const recipient=page.getByRole('button',{name:'Synthetic Service',exact:true});
+ await recipient.click();
  await page.getByRole('navigation',{name:'IT daily views'}).getByRole('button',{name:'Fleet map & troubleshooting'}).click();
  await expect(page.getByRole('status').filter({hasText:'Finish or close the current handoff form'})).toBeVisible();
- await expect(page.getByLabel('Receiving Service technician')).toBeVisible();await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
- expect(f.calls.some(c=>c.name==='submit_techcheck_transfer_v1')).toBe(false);
+ await expect(page.locator('.tc-guide-name')).toHaveText('Who will receive it?');await expect(recipient).toHaveAttribute('aria-pressed','true');await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
+ expect(f.calls.some(c=>/^submit_techcheck_transfer_v[12]$/.test(c.name))).toBe(false);
 });

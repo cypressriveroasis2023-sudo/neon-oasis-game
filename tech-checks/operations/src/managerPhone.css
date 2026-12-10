@@ -1,0 +1,80 @@
+#root .operations-shell :is(.manager-phone, .cos-board-host) {
+  --manager-card: #1d2a3b;
+  --manager-active: #26364a;
+  --manager-edge: #4b5b70;
+  --manager-title: #f4f7fb;
+  --manager-status: #c9d6e6;
+  --manager-accent: #ebcc91;
+  --manager-focus: #92caff;
+}
+#root .operations-shell .manager-phone {
+  display: grid;
+  gap: .65rem;
+  max-width: 38rem;
+  margin: 0 auto;
+  padding: .5rem .25rem 1rem;
+}
+html[data-theme='light'] #root .operations-shell :is(.manager-phone, .cos-board-host) {
+  --manager-card: #f8fafc;
+  --manager-active: #e8eff6;
+  --manager-edge: #96a5b5;
+  --manager-title: #14283f;
+  --manager-status: #364e68;
+  --manager-accent: #674a16;
+  --manager-focus: #005993;
+}
+#root .operations-shell .manager-phone h2 {
+  margin: .25rem 0 .6rem;
+  font-size: clamp(1.4rem, 5.8vw, 2rem);
+  line-height: 1.15;
+}
+/* The Operations theme uses important paint rules on all buttons and their text. */
+#root#root .operations-shell .manager-phone .manager-phone-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: 4.5rem;
+  padding: .85rem 1rem;
+  text-align: left;
+  border: 1px solid var(--manager-edge) !important;
+  border-radius: 14px;
+  background: var(--manager-card) !important;
+  color: var(--manager-title) !important;
+  box-shadow: none !important;
+}
+#root#root .operations-shell .manager-phone-tile b {
+  display: block;
+  font-size: 1.15rem;
+  line-height: 1.25;
+  color: var(--manager-title) !important;
+}
+#root#root .operations-shell .manager-phone-tile small {
+  display: block;
+  margin-top: .25rem;
+  color: var(--manager-status) !important;
+  font-size: .92rem;
+}
+#root#root .operations-shell .manager-phone-tile > span:last-child {
+  color: var(--manager-accent) !important;
+  font-size: 1.55rem;
+}
+#root#root .operations-shell .manager-phone .manager-phone-back {
+  justify-self: start;
+  min-height: 44px;
+  padding: .55rem .75rem;
+  border: 1px solid var(--manager-edge) !important;
+  border-radius: 9px;
+  background: transparent !important;
+  color: var(--manager-accent) !important;
+  box-shadow: none !important;
+  font-weight: 650;
+}
+#root#root .operations-shell .manager-phone button:focus-visible {
+  outline: 3px solid var(--manager-focus) !important;
+  outline-offset: 3px;
+}
+#root#root .operations-shell .manager-phone button:active {
+  background: var(--manager-active) !important;
+}

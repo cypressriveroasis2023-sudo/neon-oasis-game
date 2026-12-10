@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {mountTransfers,passServiceChecks,setFamily} from './helpers/transfer-fixture.mjs';
+import {mountDesktopTransferForm,passServiceChecks,setFamily,reportDifferent} from './helpers/transfer-fixture.mjs';
 
 const photo={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64')};
 let f;
@@ -19,12 +19,12 @@ async function fillReceipt(page,{family='Sniper',batteries='1'}={}){
   await expect(page.locator('.tc-evidence img')).toBeVisible();
 }
 
-for(const width of [390,1440]){
+for(const width of [1024,1440]){
   test('saved discrepancy stops repeat receiving and shows what needs review at '+width+'px',async({page},info)=>{
     await page.setViewportSize({width,height:900});
-    f=await mountTransfers(page,{role:'service',seedHandoff:true});
+    f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true});
     await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
-    await expect(page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true})).toHaveValue('');
+    await reportDifferent(page);await expect(page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true})).toHaveValue('');
     await fillReceipt(page);
     await expect(page.getByRole('region',{name:'Receipt comparison'})).toContainText('IT sent 2; receipt records 1');
     await sign(page);
@@ -44,7 +44,7 @@ for(const width of [390,1440]){
 }
 
 test('lost response for discrepancy survives reload and verifies only the same saved request',async({page})=>{
-  f=await mountTransfers(page,{role:'service',seedHandoff:true});
+  f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true});
   await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
   await fillReceipt(page);await sign(page);
   await page.evaluate(()=>fixture.loseResponse=true);
@@ -64,7 +64,7 @@ test('lost response for discrepancy survives reload and verifies only the same s
 });
 
 test('unsent stale receipt is explicitly discarded before reviewing the changed handoff',async({page})=>{
-  f=await mountTransfers(page,{role:'service',seedHandoff:true});
+  f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true});
   await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
   await fillReceipt(page);await sign(page);
   await page.evaluate(()=>fixture.online=false);
@@ -76,14 +76,14 @@ test('unsent stale receipt is explicitly discarded before reviewing the changed 
   await expect(page.getByRole('heading',{name:'Handoff changed',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Discard stale draft and review latest handoff',exact:true}).click();
   await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
-  await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');
-  await expect(page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true})).toHaveValue('');
+  await reportDifferent(page);await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');
+  await reportDifferent(page);await expect(page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true})).toHaveValue('');
   expect(f.calls.filter(call=>call.name==='submit_techcheck_transfer_v2')).toHaveLength(0);
   expect(f.errors).toEqual([]);
 });
 
 test('receipt comparison omits a case-only family difference but retains exact tag and quantity differences',async({page})=>{
-  f=await mountTransfers(page,{role:'service',seedHandoff:true});
+  f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true});
   await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
   await fillReceipt(page,{family:'sniper',batteries:'2'});
   const comparison=page.getByRole('region',{name:'Receipt comparison'});
@@ -97,7 +97,7 @@ test('receipt comparison omits a case-only family difference but retains exact t
 });
 
 test('frozen but unsaved receipt requires explicit stale-draft recovery after the handoff changes',async({page})=>{
-  f=await mountTransfers(page,{role:'service',seedHandoff:true});
+  f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true});
   await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();await fillReceipt(page);await sign(page);
   await page.evaluate(()=>fixture.uploadFail=true);await page.getByRole('button',{name:'Sign & verify received equipment',exact:true}).click();
   await expect(page.getByRole('button',{name:'Retry same submission',exact:true})).toBeVisible();
@@ -106,7 +106,7 @@ test('frozen but unsaved receipt requires explicit stale-draft recovery after th
   await expect(page.getByRole('button',{name:'Verify equipment received',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();await expect(page.getByRole('heading',{name:'Handoff changed',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Discard stale draft and review latest handoff',exact:true}).click();await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
-  await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');
+  await reportDifferent(page);await expect(page.getByLabel('Unit number 1',{exact:true})).toHaveValue('');
   await expect(page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true})).not.toBeChecked();
   expect(f.calls.filter(call=>call.name==='submit_techcheck_transfer_v2')).toHaveLength(0);expect(f.errors).toEqual([]);
 });
