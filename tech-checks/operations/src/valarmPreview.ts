@@ -2,7 +2,15 @@
 // connected vAlarm Gmail mailbox, never forwarded bodies or user-pasted headers.
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const identity = new RegExp('^'+uuid+'$');
-const row = new RegExp('^.{1,180} https://v2\\.watchful\\.co\\.nz/devices/('+uuid+')/(?:edit|camera/('+uuid+')) (Healthy|Unhealthy|Degraded|Unknown) → (Healthy|Unhealthy|Degraded|Unknown)(?: \\+ [0-9]+ cameras?)?$');
+const watchfulLink = 'https://v2\\.watchful\\.co\\.nz/devices/('+uuid+')/(?:edit|camera/('+uuid+'))';
+const groupedRow = new RegExp('^.{1,180} '+watchfulLink+'$');
+const recoveryHeading = /^Back to healthy \(([1-9]\d{0,2})\)$/;
+const recoveryIntro = 'These recovered on their own and need no action — listed so a device that is quietly flapping is still visible.';
+const recoveryTransition = 'Every device: Unhealthy → Healthy';
+const sectionHeading = /^(?:Back to healthy|NVRs offline|Cameras offline) \([1-9]\d{0,2}\)$/;
+const siteHeading = /^.{1,180} \(([1-9]\d{0,2})\)$/;
+const maxGroupedRows = 100;
+const row = new RegExp('^.{1,180} '+watchfulLink+' (Healthy|Unhealthy|Degraded|Unknown) → (Healthy|Unhealthy|Degraded|Unknown)(?: \\+ [0-9]+ cameras?)?$');
 const clock = /^(\d\d):(\d\d):(\d\d) ([+-])(\d\d):(\d\d)$/;
 const day = 86_400_000;
 const mailbox = 'valarm@camerasonsite.com';
@@ -25,6 +33,33 @@ function eventTime(line:string,received:number) {
   return ts<=received+60_000 && received-ts<=6*3_600_000?ts:NaN;
 }
 
+// Grouped Watchful digests put the transition once under “Back to healthy”,
+// then list counted site groups. Consume the whole section or report nothing:
+// a missing timestamp, count mismatch, duplicate ID or unknown layout must not
+// quietly transplant a recovery onto an unrelated device.
+function groupedRecoveries(lines:readonly string[], start:number, end:number, total:number, sent:number, messageId:string): ValarmNotice[] {
+  if(total>maxGroupedRows||lines[start+1]!==recoveryIntro||lines[start+2]!==recoveryTransition) return [];
+  const result:ValarmNotice[]=[];
+  const seen=new Set<string>();
+  let i=start+3;
+  while(i<end){
+    const site=siteHeading.exec(lines[i++]);
+    if(!site||+site[1]>total-result.length) return [];
+    for(let j=0;j<+site[1];j++){
+      if(i+1>=end) return [];
+      const m=groupedRow.exec(lines[i++]);
+      const occurredAt=eventTime(lines[i++],sent);
+      if(!m||!Number.isFinite(occurredAt)) return [];
+      const [,device,camera]=m;
+      const id=key({device,camera});
+      if(seen.has(id)) return [];
+      seen.add(id);
+      result.push({messageId,device,camera,state:'recovered',occurredAt});
+    }
+  }
+  return result.length===total?result:[];
+}
+
 export function parseValarm(mail:MailEnvelope): ValarmNotice[] {
   const header=(name:string)=>mail.headers.filter(h=>h.name.toLowerCase()===name).map(h=>h.value.trim());
   const from=header('from'), auth=header('authentication-results'), subject=header('subject'), date=header('date');
@@ -40,13 +75,27 @@ export function parseValarm(mail:MailEnvelope): ValarmNotice[] {
   if(lines[0]!=='DEVICE HEALTH UPDATE') return [];
   const end=lines.indexOf('Open Watchful portal https://v2.watchful.co.nz');
   if(end<1) return [];
-  return lines.slice(1,end).flatMap((line,i)=>{
-    const r=row.exec(line);
-    if(!r||r[3]===r[4]) return [];
+  const notices:ValarmNotice[]=[];
+  for(let i=1;i<end;i++){
+    const head=recoveryHeading.exec(lines[i]);
+    if(head){
+      let sectionEnd=i+1;
+      while(sectionEnd<end&&!sectionHeading.test(lines[sectionEnd])) sectionEnd++;
+      // The digest can instead use explicit transitions on each row. Only a
+      // scoped “Every device:” marker invokes the strict grouped grammar.
+      if(lines.slice(i+1,sectionEnd).some(line=>line.startsWith('Every device: '))){
+        notices.push(...groupedRecoveries(lines,i,sectionEnd,+head[1],sent,mail.id));
+        i=sectionEnd-1;
+        continue;
+      }
+    }
+    const r=row.exec(lines[i]);
+    if(!r||r[3]===r[4]||i+1>=end) continue;
     const state=r[4]==='Unhealthy'?'failing':r[4]==='Healthy'&&(r[3]==='Unhealthy'||r[3]==='Degraded')?'recovered':null;
-    const occurredAt=eventTime(lines[i+2],sent);
-    return state&&Number.isFinite(occurredAt)?[{messageId:mail.id,device:r[1],camera:r[2],state,occurredAt}]:[];
-  });
+    const occurredAt=eventTime(lines[i+1],sent);
+    if(state&&Number.isFinite(occurredAt)) notices.push({messageId:mail.id,device:r[1],camera:r[2],state,occurredAt});
+  }
+  return notices;
 }
 
 export function previewWatchfulByUnit(events:readonly ValarmNotice[],bindings:readonly PreviewBinding[], now:number):Record<string,CardNotice[]> {
