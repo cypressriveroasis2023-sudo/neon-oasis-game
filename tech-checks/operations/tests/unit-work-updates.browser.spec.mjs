@@ -41,7 +41,7 @@ test('logs a pickup and shows it in a fresh browser without changing unit health
    const other=await open(await context.newPage(),store);
    await expect.poll(()=>inBoard(other.host,r=>r.querySelector('.work-box')?.textContent)).toContain('mHelp job #23033');
    const shown=await inBoard(other.host,r=>({
-     summary:[...r.querySelectorAll('.row .work-summary')].map(e=>e.textContent),
+     summary:[...r.querySelectorAll('#boardList #list > .row .work-summary')].map(e=>e.textContent),
      health:r.querySelector('.phead .pill')?.textContent,
      overflow:r.querySelector('.work-box').scrollWidth>r.querySelector('.work-box').clientWidth,
    }));
