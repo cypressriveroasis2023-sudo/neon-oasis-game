@@ -116,7 +116,15 @@ export function openTicketfreeReturns(context,{onSaved=()=>{},startWithUnusedRet
  }
  function renderReturns(parent=body) {
   const pending=data.returns.filter(r=>r.state==='waiting_it'),review=data.returns.filter(r=>r.state==='identity_review'),recent=data.returns.filter(r=>!['waiting_it','identity_review'].includes(r.state));
-  const s=section(client.role==='service'?'Waiting for IT ('+data.pending_count+')':'',parent);if(!pending.length)s.append(node('p','No equipment is waiting for IT check-in.'));
+  const s=section(client.role==='service'?'Waiting for IT ('+data.pending_count+')':'',parent);
+  if(!pending.length){
+   s.append(node('p','No equipment is waiting for IT check-in.'));
+   if(client.role==='it'||client.role==='owner'){
+    s.append(node('p','If Service just brought a unit back from a site or truck, ask them to save the return in Tech Check. Then refresh this list. If IT previously handed this unit over, look up the original handoff instead.'),
+     button('Refresh Service returns',()=>{if(!refresh.disabled&&valid())void load();}),
+     button('Find an earlier IT handoff',()=>{if(refresh.disabled||busy||draft||!valid())return;dismiss();window.dispatchEvent(new CustomEvent('techcheck:start-job',{detail:{kind:'return'}}));}));
+   }
+  }
   for(const r of pending)s.append(returnCard(r));
   if(review.length){const held=section('Received — Unit ID review ('+review.length+')',parent);for(const r of review)held.append(returnCard(r));}
   if(recent.length){const details=node('details','','cos-simple-details');details.append(node('summary','Recent check-ins'));parent.append(details);for(const r of recent.slice(0,30))details.append(returnCard(r));}

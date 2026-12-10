@@ -1,3 +1,4 @@
+import type {CardNotice} from '../valarmPreview';
 import {presentedCameraState, type CountUnit} from '../sharedFleetCounts';
 import {unitVerdict, type UnitCameraStatus} from '../../shared/starUnitStatus';
 import {exactUnitName, ROUTER_FRESHNESS_MS, type RouterRow} from '../../../supabase/functions/cos-operations-pages/routers';
@@ -41,6 +42,7 @@ export type BoardUnit = {
   /** Counted cameras that are not online, by name. */
   bad: string;
   pid: string;
+  valarm?: readonly CardNotice[];
   fl: string;
   vd: BoardVerdict;
   /** In the shop and its cameras are answering. */
@@ -413,9 +415,15 @@ export type BoardInput = {
   power?: Map<string, BoardPower> | null;
   /** Camera-health rows already loaded for Fleet. They carry VCC/Star4Live last-online times. */
   health?: readonly CameraRow[] | null;
+  valarm?: ReadonlyMap<string,CardNotice[]>;
 };
 
-export function boardData({feed, census, now, routers, upload, addresses, power, health}: BoardInput): BoardData {
+export function boardData({feed, census, now, routers, upload, addresses, power, health, valarm}: BoardInput): BoardData {
+  const productCounts=new Map<string,number>();
+  if(valarm) for(const unit of feed) {
+    const pid=line(unit.productId);
+    if(pid) productCounts.set(pid,(productCounts.get(pid)??0)+1);
+  }
   const routerByUnit = new Map<string, RouterRow>();
   for (const router of routers || []) {
     const key = exactUnitName(router.unitKey), held = routerByUnit.get(key);
@@ -464,6 +472,8 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
       ip: line(unit.publicIp),
       bad: witness?.state === 'online' ? '' : notOnline(unit, decided.place, now),
       pid: line(unit.productId),
+      ...(valarm&&decided.place==='field'&&!decided.excluded&&productCounts.get(line(unit.productId))===1
+        ? {valarm:valarm.get(line(unit.productId))} : {}),
       fl: counted?.doNotUse === true || counted?.exception === true ? 'x' : '',
       vd: decided.verdict,
       so: decided.place === 'shop' && (unit.onlineInShop === true || (unit.placement !== 'SHOP' && (unit.online || 0) > 0)),
