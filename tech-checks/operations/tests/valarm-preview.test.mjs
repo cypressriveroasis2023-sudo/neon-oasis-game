@@ -47,3 +47,63 @@ test('board bridge uses unique exact Product ID and foregrounds a separate unres
  assert.equal(valarmByProduct({items:[{...row,placement:'SHOP'}]},notices).size,0);
  assert.equal(valarmByProduct({items:[{...row,productId:undefined,unitNumber:'Same label'}]},notices).size,0);
 });
+
+
+const groupedLine=(device,route,time)=>`Example label https://v2.watchful.co.nz/devices/${device}/${route}\r\n\r\n${time} -06:00`;
+const groupedHeading='Back to healthy (2)';
+const groupedIntro='These recovered on their own and need no action — listed so a device that is quietly flapping is still visible.';
+const groupedTransition='Every device: Unhealthy → Healthy';
+const groupedSite='Example site (2)';
+const groupedRows=[groupedLine(a,'edit','22:10:02'),groupedLine(a,`camera/${cam}`,'22:12:00')];
+const groupedBody=(section)=>['DEVICE HEALTH UPDATE','Cameras On Site › Example site',
+ 'All 2 devices that failed are back to healthy, and nothing needs attention. Recorded 22:10–22:12 -06:00.',
+ ...section,'Open Watchful portal https://v2.watchful.co.nz','This is an automated email from Watchful. Please do not reply.'].join('\r\n\r\n');
+const grouped=[groupedHeading,groupedIntro,groupedTransition,groupedSite,...groupedRows];
+const groupedMail=(section=grouped)=>({...mail,text:groupedBody(section)});
+
+test('parses actual grouped recovery shape with CRLF, exact scope and separate per-row timestamps',()=>{
+ const parsed=parseValarm(groupedMail());
+ assert.deepEqual(parsed.map(x=>[x.messageId,x.device,x.camera,x.state,new Date(x.occurredAt).toISOString()]),[
+   ['preview',a,undefined,'recovered','2026-12-09T04:10:02.000Z'],
+   ['preview',a,cam,'recovered','2026-12-09T04:12:00.000Z']]);
+ const byUnit=previewWatchfulByUnit([...parseValarm(mixed),...parsed],bindings,receivedAt);
+ assert.equal(byUnit[u].find(x=>x.label==='Recorder').state,'recovered');
+ assert.equal(byUnit[u].find(x=>x.label==='Camera 2').state,'recovered');
+ assert.deepEqual(previewWatchfulByUnit(parsed,bindings,receivedAt)[v],undefined);
+});
+
+test('contains grouped recovery between boundaries and retains independent explicit failures',()=>{
+ const singleSites=[groupedHeading,groupedIntro,groupedTransition,'Example one (1)',groupedRows[0],
+ 'Example two (1)',groupedRows[1],'NVRs offline (1)','Other site (1)',event(b,'edit','Healthy → Unhealthy','22:14:00'),
+ groupedLine(b,'edit','22:15:00')];
+ const parsed=parseValarm(groupedMail(singleSites));
+ assert.deepEqual(parsed.map(x=>[x.device,x.camera,x.state]),[
+   [a,undefined,'recovered'],[a,cam,'recovered'],[b,undefined,'failing']]);
+});
+
+test('withholds the complete group when orphaned, ambiguous, malformed, unexpected or stale',()=>{
+ const dups=[groupedRows[0],groupedLine(a,'edit','22:12:00')];
+ const cases=[
+   [groupedIntro,groupedTransition,groupedSite,...groupedRows],
+   [groupedHeading,groupedIntro,groupedSite,...groupedRows],
+   [groupedHeading,groupedIntro,'Every device: Degraded → Healthy',groupedSite,...groupedRows],
+   [groupedHeading,groupedIntro,groupedTransition,groupedTransition,groupedSite,...groupedRows],
+   [groupedHeading,groupedIntro,groupedTransition,'Example site (1)',...groupedRows],
+   [groupedHeading,groupedIntro,groupedTransition,groupedSite,groupedRows[0]],
+   [groupedHeading,groupedIntro,groupedTransition,groupedSite,...groupedRows,groupedLine(b,'edit','22:15:00')],
+   [groupedHeading,groupedIntro,groupedTransition,groupedSite,...dups],
+   [groupedHeading,groupedIntro,groupedTransition,groupedSite,groupedRows[0],groupedRows[1].replace('22:12:00','not a timestamp')],
+   [groupedHeading,groupedIntro,groupedTransition,groupedSite,groupedRows[0],groupedRows[1].replace('22:12:00','15:12:00')],
+   [groupedHeading,groupedIntro,groupedTransition,groupedSite,groupedRows[0],groupedRows[1].replace('v2.watchful.co.nz','v2.watchful.co.nz.example.net')],
+   [groupedHeading,groupedIntro,groupedTransition,groupedSite,groupedRows[0],event(b,'edit','Unhealthy → Healthy','22:12:00')],
+   ['Back to healthy (101)',groupedIntro,groupedTransition,'Example site (101)',...Array.from({length:101},(_,i)=>groupedLine('00000000-0000-4000-8000-'+String(i).padStart(12,'0'),'edit','22:12:00'))]
+ ];
+ for (const [i,section] of cases.entries()) assert.deepEqual(parseValarm(groupedMail(section)),[],`case ${i}`);
+});
+
+test('grouped recovery cannot bypass direct mailbox, dry-run, or freshness checks',()=>{
+ const m=groupedMail();
+ assert.deepEqual(parseValarm({...m,mailbox:'forwarded@example.com'}),[]);
+ assert.deepEqual(parseValarm({...m,headers:m.headers.map(h=>h.name==='Subject'?header('Subject','[DRY RUN] Watchful — Sample'):h)}),[]);
+ assert.deepEqual(parseValarm({...m,receivedAt:receivedAt+86_400_000}),[]);
+});
