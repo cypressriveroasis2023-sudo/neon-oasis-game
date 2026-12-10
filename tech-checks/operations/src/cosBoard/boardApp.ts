@@ -9,6 +9,7 @@
  *  - a hand fix is handed to Fleet, which saves it through the same route as Camera status. The board itself
  *    still sends nothing. The work log and the board's own tech check form need a place to save and are off.
  */
+import {summarizeValarm} from '../valarmPreview';
 import mapData from './boardMap.json';
 import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA} from '../managerBridge';
@@ -978,6 +979,30 @@ async function markPunch(it, on){
 }
 /* The list is judged on the feed clock (meta.gen). Last-seen ages use that same clock, so a row does not grow older than the reading the filter used. */
 function feedNowMs(){ return S.meta && S.meta.gen ? S.meta.gen * 1000 : Date.now(); }
+const mailClock = new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+function mailTime(n){return h("time",{datetime:new Date(n.occurredAt).toISOString(),text:mailClock.format(new Date(n.occurredAt))});}
+function valarmRow(notices){
+  const n=summarizeValarm(notices||[]);
+  if(!n) return null;
+  return h("span",{class:"watchful-glance "+n.state},
+    h("span",{class:"watchful-source",text:"Watchful · Last alert"}),
+    h("strong",{class:"watchful-alert-pill "+n.state,text:n.headline}),
+    h("span",{class:"watchful-action",text:n.state==="failing"?"Check feed":"Verify live video"}),mailTime(n));
+}
+function valarmBox(notices){
+  if(!notices?.length) return null;
+  return h("section",{class:"box watchful-box","aria-label":"Watchful Health preview"},
+    h("header",null,h("div",null,h("span",{class:"watchful-source",text:"Monitoring"}),h("h3",{text:"Watchful Health"})),h("span",{class:"watchful-preview",text:"Preview"})),
+    h("div",{class:"watchful-video"},h("strong",{text:"Live video"}),h("span",{class:"watchful-action",text:"Not verified"})),
+    h("h4",{text:"Last vAlarm alerts"}),h("ul",null,...notices.map(n=>h("li",{class:n.state},
+      h("span",null,h("strong",{text:n.label}),mailTime(n)),h("b",{class:"watchful-alert-pill "+n.state,text:n.state==="recovered"?"Recovery reported":"Failure reported"})))),
+    h("p",{class:"note",text:"Alerts don’t verify live video or change Fleet status."}));
+}
+function savedIpRow(v){
+  if(TV.on||v.mhOnly||v.place!=="field"||v.retired||v.u.x) return null;
+  const ip=typeof v.ip==="string"&&IPV4.test(v.ip)&&v.ip.split(".").every(part=>Number(part)<=255)?v.ip:"";
+  return h("span",{class:"saved-unit-ip"},h("span",{text:"Saved IP"}),h(ip?"code":"span",{text:ip||"Not on file"}));
+}
 function rowEl(v){
   const sub=[h("span",{class:"pill",text:stateWord(v)})];
   sub.push(v.place==="field" ? (v.site||"No site on record") : (v.site||(v.retired?"Retired":"Shop")));
@@ -996,7 +1021,7 @@ function rowEl(v){
     h("span",{class:"name",text:v.name}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
     h("span",{class:"sub"},sub),
-    seen, read);
+    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read);
 }
 /* A count is a direct link to those rows, not an on/off toggle. Searches narrow the
    rows but not the tiles, so a count opens the full matching set for the current family. */
@@ -1682,6 +1707,7 @@ function drawPanel(){
   const hx = (v.u && v.u.hx) || [];
   const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
   const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), sbx,
+    import.meta.env.DEV ? valarmBox(v.u.valarm) : null,
     fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
     v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
     fold(locBox(v), "Where it is", where, S.form==="pin"),
