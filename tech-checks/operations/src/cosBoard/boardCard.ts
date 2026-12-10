@@ -54,5 +54,16 @@ details.fold>summary:focus-visible{outline:3px solid #60a5fa;outline-offset:-3px
 @media(max-width:335px){.watchful-glance{gap:5px 6px}.watchful-glance .watchful-source,.watchful-glance time{font-size:10px}}
 
 .saved-unit-ip{grid-column:1/-1;display:flex;align-items:baseline;gap:7px;color:var(--tx2);font-size:11px;line-height:1.4}
+/* Put the saved IP in the desktop list's existing summary row, not between its connection timestamps.
+   Maps and phones retain their original grid and full-width IP line. */
+.cosb.wide:not(.tv) #boardList #list .row:has(>.saved-unit-ip){
+  grid-template-columns:minmax(96px,1.05fr) minmax(0,1.65fr) auto auto;
+}
+.cosb.wide:not(.tv) #boardList #list .row:has(>.saved-unit-ip)>.side{
+  grid-column:4;grid-row:1;
+}
+.cosb.wide:not(.tv) #boardList #list .row>.saved-unit-ip{
+  grid-column:3;grid-row:1;gap:4px;white-space:nowrap
+}
 .saved-unit-ip code{font:inherit;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.02em;color:var(--tx)}
 `;

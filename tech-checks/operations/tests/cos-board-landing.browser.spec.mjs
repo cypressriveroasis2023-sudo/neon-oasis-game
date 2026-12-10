@@ -132,7 +132,11 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
     const read = row.querySelector('.read');
     return row.scrollWidth <= row.clientWidth + 2 && seen.scrollWidth <= seen.clientWidth + 2 && read.scrollWidth <= read.clientWidth + 2;
   })).toBe(true);
-  // A unit page: diagnosis, cameras, and the IP held back until asked for.
+  expect(await inBoard(host, root => {
+    const ip = root.querySelector('#list .row .saved-unit-ip');
+    return [ip.querySelector('span').textContent, ip.querySelector('code').textContent, ip.scrollWidth <= ip.clientWidth + 1];
+  })).toEqual(['Saved IP', '203.0.113.42', true]);
+  // A unit page: diagnosis, cameras, and the matching full saved IP.
   await openUnit(host, 'Spotter 002');
   const sheet = await panel(host);
   expect(await inBoard(host, root => root.getElementById('sheet').classList.contains('open'))).toBe(true);
