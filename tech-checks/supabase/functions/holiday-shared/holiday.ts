@@ -156,6 +156,23 @@ export async function runStep(s: Step): Promise<{ result: string; current: unkno
   return { result: ok ? "written_verified" : "written_NOT_verified", current, after, write: w, ...(ok ? {} : { detail: why }) };
 }
 
+/**
+ * The recorder's channel list, or a Hold. Without a usable list the writer cannot tell whether a channel is
+ * missing its original, so it changes NO channel on that recorder (third review of #732): the whole recorder
+ * is held and alerted. Usable = a non-empty array of objects, each with a whole-number ID and no ID twice.
+ */
+export function channelList(data: any): { ID?: unknown; SerialNumber?: unknown }[] {
+  const list = data?.DeviceInfos;
+  if (!Array.isArray(list) || !list.length) throw new Hold("recorder did not return its channel list; no channel changed on this NVR");
+  const ids = new Set<number>();
+  for (const c of list) {
+    const id = Number(c?.ID);
+    if (!c || typeof c !== "object" || !Number.isInteger(id) || id < 1 || ids.has(id)) throw new Hold("recorder returned a channel list COS cannot read; no channel changed on this NVR");
+    ids.add(id);
+  }
+  return list;
+}
+
 /** Channels the recorder reports with a camera on them that have no saved original: each one is reported held. */
 export function unsavedChannels(deviceInfos: { ID?: unknown; SerialNumber?: unknown }[], savedChannels: Set<number>) {
   return (Array.isArray(deviceInfos) ? deviceInfos : [])

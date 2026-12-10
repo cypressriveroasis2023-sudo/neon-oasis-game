@@ -3,7 +3,8 @@
 // reject a broken saved NVR schedule, alert IT (James on Bcc) once per phase.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {alertItems, alertMail, applyStamp, applyUnits, awaitingRestore, Hold, missingOriginals, phaseRows, restoreDueFor, runStep, unsavedChannels, validNvrWeekPlan, writeAccepted} from '../../supabase/functions/holiday-shared/holiday.ts';
+import {readFileSync} from 'node:fs';
+import {alertItems, alertMail, applyStamp, channelList, applyUnits, awaitingRestore, Hold, missingOriginals, phaseRows, restoreDueFor, runStep, unsavedChannels, validNvrWeekPlan, writeAccepted} from '../../supabase/functions/holiday-shared/holiday.ts';
 
 const row = (unit_key, applied_at = null, restored_at = null, restore_due = null) => ({unit_key, applied_at, restored_at, restore_due});
 const ok = '2026-12-10T16:20:37Z';
@@ -245,4 +246,28 @@ test('NVR originals are checked per channel: one saved channel does not hide ano
   assert.deepEqual(unsavedChannels(infos, new Set([1, 2, 4])), []);
   const items = alertItems([{unit: 'SPOTTER 221', nvr_id: 399, channel: 2, result: 'held', detail: 'no saved original'}], 'nvr', false, new Set());
   assert.deepEqual(items.map(x => x.key), ['nvr:399/2']);
+});
+
+// ---- third review of #732 (GPT, 10 Dec, at d8ddba5): no usable channel list, no channel changed ----
+
+test('a recorder without a usable channel list is held as a whole', () => {
+  for (const bad of [undefined, null, {}, {DeviceInfos: null}, {DeviceInfos: {}}, {DeviceInfos: []},
+    {DeviceInfos: [{ID: 1, SerialNumber: 'A'}, {ID: 1, SerialNumber: 'B'}]}, {DeviceInfos: [{ID: 'x'}]}, {DeviceInfos: [{ID: 0}]}, {DeviceInfos: [null]}]) {
+    assert.throws(() => channelList(bad), e => e instanceof Hold && /no channel changed/.test(e.message), JSON.stringify(bad));
+  }
+  const good = {DeviceInfos: [{ID: 1, SerialNumber: 'A1'}, {ID: 2, SerialNumber: ''}]};
+  assert.equal(channelList(good).length, 2);
+  // A held recorder alerts IT once per channel it knows about, so the whole NVR is on the list.
+  const held = [1, 2].map(ch => ({unit: 'SPOTTER 221', nvr_id: 399, channel: ch, result: 'held', detail: 'recorder did not return its channel list; no channel changed on this NVR'}));
+  assert.deepEqual(alertItems(held, 'nvr', false, new Set()).map(x => x.key), ['nvr:399/1', 'nvr:399/2']);
+});
+
+test('the NVR writer reads the channel list before any channel write, inside the guard that holds the recorder', () => {
+  const src = readFileSync(new URL('../../supabase/functions/holiday-nvr-window/index.ts', import.meta.url), 'utf8');
+  const list = src.indexOf('const infos = channelList(await get(s, "/LAPI/V1.0/Channels/System/DeviceInfos"));');
+  const guard = src.indexOf('const kind = e instanceof Hold ? "held"', list);
+  const skip = src.indexOf('continue;', guard);
+  const loop = src.indexOf('for (const r of chRows.sort((a, b) => a.channel - b.channel))');
+  assert.ok(list > 0 && guard > list && skip > guard && loop > skip, 'channelList -> hold every channel -> skip the recorder -> only then the channel loop');
+  assert.equal(src.includes('?.DeviceInfos ?? []) as any[];\n            const detail'), false, 'no silent empty list on apply');
 });

@@ -36,7 +36,7 @@
 
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { alertItems, alertMail, applyUnits, approvedChoices, Hold, isPhase, LABEL, missingOriginals, PHASES, phaseRows, restoreDueFor, runStep, unsavedChannels, validNvrWeekPlan, writeSays, type PhaseName } from "../holiday-shared/holiday.ts";
+import { alertItems, alertMail, applyUnits, approvedChoices, Hold, isPhase, LABEL, missingOriginals, PHASES, phaseRows, restoreDueFor, runStep, channelList, unsavedChannels, validNvrWeekPlan, writeSays, type PhaseName } from "../holiday-shared/holiday.ts";
 import { gmailSender } from "../cos-down-unit-email/index.ts";
 import { IT, JAMES } from "../cos-down-unit-email/rules.ts";
 
@@ -261,7 +261,8 @@ Deno.serve(async (req: Request) => {
         // Apply: a channel with a camera on it but no saved original is reported held, per channel
         // (one saved channel must not hide another; review of #732).
         if (phase.kind === "apply" && !isTest && !onlyChannels) {
-          const infos = ((await get(s, "/LAPI/V1.0/Channels/System/DeviceInfos"))?.DeviceInfos ?? []) as any[];
+          // No usable list: channelList throws Hold, the catch below holds every channel of this recorder, nothing is written.
+          const infos = channelList(await get(s, "/LAPI/V1.0/Channels/System/DeviceInfos"));
           for (const c of unsavedChannels(infos, new Set(chRows.map((r) => Number(r.channel))))) {
             const detail = `channel ${c.channel} (camera ${c.serial}) has no saved original; run holiday-nvr-window capture for this NVR, then apply again`;
             results.push({ unit: d.unit_key, nvr_id: nvrId, channel: c.channel, result: "held", detail });
