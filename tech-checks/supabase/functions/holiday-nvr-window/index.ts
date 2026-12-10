@@ -5,6 +5,15 @@
 // v2 (11:36): "do it, but revert as soon as you confirm it worked since this
 // is live" — adds a locked single-camera test: body.test=true, exactly one
 // nvr_id and one channel, confirm "NVR HOLIDAY TEST <PHASE> <nvr>/<ch>".
+// v3 (2026-12-10, James: "okay" to the fixes from his review with GPT):
+//   - restore acts on every channel this writer applied and has not put back,
+//     whatever the customer's answer says now (holiday-shared phaseRows);
+//   - a write counts only when the recorder's own answer is a success AND the
+//     read-back matches (writeAccepted);
+//   - a saved schedule must list days 1 to 7 once each (validNvrWeekPlan);
+//   - on a live run, every channel left held, failed or not confirmed is
+//     emailed to IT with James on Bcc, once per phase; unreachable and
+//     out-of-time ones only on the window's last call ({"final":true}).
 //
 // Modes:
 //   capture   READ ONLY. Saves each channel's current intrusion WeekPlan as its
@@ -19,19 +28,15 @@
 
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { alertItems, alertMail, isPhase, LABEL, PHASES, phaseRows, validNvrWeekPlan, writeAccepted, writeSays } from "../holiday-shared/holiday.ts";
+import { gmailSender } from "../cos-down-unit-email/index.ts";
+import { IT, JAMES } from "../cos-down-unit-email/rules.ts";
 
-const LABEL = "christmas_newyear_2026";
 const LOGIN = "/LAPI/V1.0/System/Security/Login";
 const TIMEOUT = 12_000;
 const RUN_BUDGET_MS = 130_000;
 const CONCURRENCY = 6;
 const wpPath = (n: number) => `/LAPI/V1.0/Channels/${n}/Smart/IntrusionDetection/WeekPlan`;
-const PHASES: Record<string, { kind: "apply" | "restore"; choices: string[] }> = {
-  apply_christmas: { kind: "apply", choices: ["closed_christmas", "closed_both_holidays", "closed_whole_break"] },
-  restore_christmas: { kind: "restore", choices: ["closed_christmas", "closed_both_holidays"] },
-  apply_newyear: { kind: "apply", choices: ["closed_both_holidays", "closed_whole_break"] },
-  restore_newyear: { kind: "restore", choices: ["closed_both_holidays", "closed_whole_break"] },
-};
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 const md5 = async (s: string) => hex(await crypto.subtle.digest("MD5", new TextEncoder().encode(s)));
@@ -95,16 +100,7 @@ async function put(s: S, path: string, data: any) {
   }
   return last;
 }
-function validWp(p: any): string | null {
-  if (!p || !Array.isArray(p.Days) || !p.Days.length) return "no days";
-  const t = /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$|^24:00:00$/;
-  for (const d of p.Days) {
-    if (!(Number(d?.ID) >= 1 && Number(d?.ID) <= 8)) return "bad day ID";
-    if (!Array.isArray(d.TimeSectionInfos)) return "bad sections";
-    for (const s of d.TimeSectionInfos) if (!t.test(String(s?.Begin)) || !t.test(String(s?.End))) return "bad time";
-  }
-  return null;
-}
+const validWp = validNvrWeekPlan;
 const canon = (p: any) => JSON.stringify((p?.Days ?? []).map((d: any) => ({ id: Number(d.ID),
   s: (d.TimeSectionInfos ?? []).filter((t: any) => t.Begin !== t.End).map((t: any) => `${t.Begin}-${t.End}/${t.ArmingType ?? 0}`).sort() })).sort((a: any, b: any) => a.id - b.id));
 function text(p: any) {
@@ -193,26 +189,28 @@ Deno.serve(async (req: Request) => {
       results, took_ms: Date.now() - started });
   }
 
+  if (!isPhase(mode)) return reply(400, { ok: false, error: `mode must be capture or one of ${Object.keys(PHASES).join(", ")}` });
   const phase = PHASES[mode];
-  if (!phase) return reply(400, { ok: false, error: `mode must be capture or one of ${Object.keys(PHASES).join(", ")}` });
   const isTest = body?.test === true;
   if (isTest && !(onlyIds?.length === 1 && onlyChannels?.length === 1)) return reply(400, { ok: false, error: "a test needs exactly one nvr_id and one channel" });
   const confirm = isTest ? `NVR HOLIDAY TEST ${mode.toUpperCase()} ${onlyIds![0]}/${onlyChannels![0]}` : `NVR HOLIDAY ${mode.toUpperCase()}`;
   if (live && body?.confirm !== confirm) return reply(400, { ok: false, error: `a live run needs confirm "${confirm}"` });
 
   let rowsQ = db.from("holiday_schedule_baselines").select("*").eq("holiday_label", LABEL).like("rule_path", "/LAPI/V1.0/Channels/%/Smart/IntrusionDetection/WeekPlan");
-  let units: string[] = [];
-  if (isTest) {
-    rowsQ = rowsQ.eq("camera_device_id", onlyIds![0]).eq("channel", onlyChannels![0]);
-  } else {
-    const { data: choices } = await db.from("holiday_schedule_choices").select("unit_key, choice").eq("holiday_label", LABEL).in("choice", phase.choices);
-    const chosen = [...new Set((choices ?? []).map((c: any) => String(c.unit_key).toUpperCase()))];
-    units = live ? (onlyUnits ? chosen.filter((u) => onlyUnits.includes(u)) : chosen) : (onlyUnits ?? chosen);
-    if (!units.length) units = ["__none__"];
-    rowsQ = rowsQ.in("unit_key", units);
-  }
-  const { data: rows0 } = await rowsQ;
+  if (isTest) rowsQ = rowsQ.eq("camera_device_id", onlyIds![0]).eq("channel", onlyChannels![0]);
+  const { data: rows0, error: bErr } = await rowsQ;
+  if (bErr) return reply(500, { ok: false, error: `baselines read failed: ${bErr.message}` });
   let rows = (rows0 ?? []) as any[];
+  if (!isTest) {
+    // Apply = channels of sites whose answer needs this phase; restore = every channel this writer
+    // applied and has not put back (holiday-shared phaseRows). A dry-run apply may preview named units.
+    const { data: choices, error: chErr } = await db.from("holiday_schedule_choices").select("unit_key, choice").eq("holiday_label", LABEL);
+    if (chErr) return reply(500, { ok: false, error: `choices read failed: ${chErr.message}` });
+    rows = !live && onlyUnits && phase.kind === "apply"
+      ? rows.filter((r) => onlyUnits.includes(String(r.unit_key).toUpperCase()))
+      : phaseRows(mode, rows, (choices ?? []) as any[], onlyUnits);
+  }
+  const units = [...new Set(rows.map((r) => String(r.unit_key).toUpperCase()))];
   if (onlyIds) rows = rows.filter((r) => onlyIds.includes(r.camera_device_id));
   if (onlyChannels) rows = rows.filter((r) => onlyChannels.includes(r.channel));
   const byNvr = new Map<number, any[]>();
@@ -265,12 +263,15 @@ Deno.serve(async (req: Request) => {
           if (!live) { out.result = "would_write"; continue; }
           const w = await put(s, wpPath(r.channel), target);
           const after = await get(s, wpPath(r.channel));
-          const okw = canon(after) === canon(target);
+          const accepted = writeAccepted(w), matches = canon(after) === canon(target);
+          const okw = accepted && matches;
           out.write = w; out.after = text(after); out.result = okw ? "written_verified" : "written_NOT_verified";
-          events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}${isTest ? "_test" : ""}`, outcome: okw ? "verified" : "not_verified", detail: `channel ${r.channel}; device said ${w?.StatusString ?? w?.StatusCode}`, http_status: w?.http ?? null });
+          if (!okw) out.detail = `${accepted ? "recorder said success" : `recorder did not say success (${writeSays(w)})`}; readback ${matches ? "matches" : "DOES NOT match"}`;
+          events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}${isTest ? "_test" : ""}`, outcome: okw ? "verified" : "not_verified", detail: `channel ${r.channel}; device said ${writeSays(w)}; readback ${matches ? "matches" : "DOES NOT match"}`, http_status: w?.http ?? null });
+          const why = `${phase.kind} ${accepted ? "" : "not confirmed by the recorder"}${!accepted && !matches ? "; " : ""}${matches ? "" : "readback did not match"}`.trim();
           await db.from("holiday_schedule_baselines").update(phase.kind === "apply"
-            ? { applied_payload: target, applied_at: new Date().toISOString(), applied_verified: okw, last_error: okw ? null : "apply readback did not match" }
-            : { restored_at: new Date().toISOString(), restored_verified: okw, last_error: okw ? null : "restore readback did not match" }).eq("id", r.id);
+            ? { applied_payload: target, applied_at: new Date().toISOString(), applied_verified: okw, last_error: okw ? null : why }
+            : { restored_at: new Date().toISOString(), restored_verified: okw, last_error: okw ? null : why }).eq("id", r.id);
         } catch (e) {
           out.result = e instanceof Hold ? "held" : "failed";
           out.detail = String((e as any)?.message || e).slice(0, 200);
@@ -288,5 +289,24 @@ Deno.serve(async (req: Request) => {
   if (runId) await db.from("holiday_schedule_runs").update({ status: summary.not_reached ? "halted" : failed ? "failed" : "complete", finished_at: new Date().toISOString(),
     cameras_written: summary.written_verified + count("written_NOT_verified"), cameras_verified: summary.written_verified + summary.already_in_place,
     cameras_skipped: summary.held + summary.not_reached, cameras_failed: failed }).eq("id", runId);
-  return reply(200, { ok: failed === 0, run_id: runId, mode, live, test: isTest, units, summary, results, took_ms: Date.now() - started });
+
+  // Live phase runs only (not the one-channel test): email IT (James on Bcc) each channel that needs a person, once per phase.
+  let alert: any = null;
+  if (live && !isTest) {
+    const action = `alert_${mode}`;
+    const { data: sent } = await db.from("holiday_schedule_events").select("detail").eq("action", action).eq("outcome", "sent");
+    const items = alertItems(results, "nvr", body?.final === true, new Set((sent ?? []).map((e: any) => String(e.detail))));
+    alert = { needed: items.length, sent: 0 };
+    if (items.length) {
+      try {
+        alert.gmail_id = await gmailSender((n) => Deno.env.get(n))(alertMail(mode, "nvr", items, IT, JAMES), `holiday-${mode}-nvr-${runId ?? started}`);
+        alert.sent = items.length;
+        await db.from("holiday_schedule_events").insert(items.map((x) => ({ run_id: runId, unit_key: x.unit, camera_device_id: x.camera_device_id, action, outcome: "sent", detail: x.key })));
+      } catch (e) {
+        alert.error = String((e as any)?.message || e).slice(0, 120);
+        await db.from("holiday_schedule_events").insert({ run_id: runId, unit_key: null, camera_device_id: null, action, outcome: "failed", detail: `alert email not sent: ${alert.error}` });
+      }
+    }
+  }
+  return reply(200, { ok: failed === 0, run_id: runId, mode, live, test: isTest, units, summary, alert, results, took_ms: Date.now() - started });
 });
