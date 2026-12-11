@@ -1,0 +1,81 @@
+// Camera Desk (James, 11 Dec 2026: a COS tool to get into a camera, read its info and pull video clips; "a" = incident
+// pulls first). Tech Check's cos-camera-desk does the work with the camera login stored on the server; the login never
+// reaches the app. Owner and IT only (the function checks the sign-in). Alibi cameras only. Read-only at the camera.
+import {readParentAccessToken} from './cosPowerAlarms';
+
+const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-desk';
+
+export type DeskCamera = {id: number; name: string; model: string | null; port: number | null};
+export type DeskSegment = {begin: number; end: number; motion: boolean};
+export type DeskClip = {id?: number; at?: string; cameraId?: number; camera: string; begin: number; seconds: number; bytes: number; by?: string | null; url: string | null; codec?: string; size?: string};
+export type DeskInfo = {camera: string; address: string; model: string | null; firmware: string | null; hardware: string | null; serial: string | null; serialMatches: boolean; manufacturer: string | null; mac: string | null};
+export type DeskAnswer<T> = {ok: true; data: T} | {ok: false; error: string};
+
+const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : NaN;
+const str = (v: unknown, max = 200) => typeof v === 'string' ? v.slice(0, max) : null;
+const https = (v: unknown) => typeof v === 'string' && /^https:\/\/goqrnolcvqnirjmzaeyk\.supabase\.co\//.test(v) ? v : null;
+
+async function call(body: Record<string, unknown>, fetcher: typeof fetch, token?: string | null): Promise<DeskAnswer<any>> {
+  try {
+    const access = token === undefined ? await readParentAccessToken() : token;
+    if (!access) return {ok: false, error: 'Sign in to COS to use the Camera Desk.'};
+    const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'});
+    const json = await response.json().catch(() => null);
+    if (response.status !== 200) return {ok: false, error: str(json?.error) || 'The Camera Desk could not answer (HTTP ' + response.status + ').'};
+    return {ok: true, data: json};
+  } catch { return {ok: false, error: 'The Camera Desk could not be reached. Check the connection and try again.'}; }
+}
+
+export function parseCameras(v: any): DeskCamera[] {
+  return (Array.isArray(v?.cameras) ? v.cameras : []).flatMap((c: any): DeskCamera[] =>
+    num(c?.id) > 0 && typeof c?.name === 'string' ? [{id: c.id, name: c.name.slice(0, 80), model: str(c.model, 40), port: num(c.port) > 0 ? c.port : null}] : []);
+}
+export function parseSegments(v: any): DeskSegment[] {
+  return (Array.isArray(v?.segments) ? v.segments : []).flatMap((s: any): DeskSegment[] =>
+    num(s?.begin) > 0 && num(s?.end) > num(s?.begin) ? [{begin: s.begin, end: s.end, motion: s.motion === true}] : []);
+}
+export function parseClip(c: any): DeskClip | null {
+  if (!c || num(c.begin) <= 0) return null;
+  return {id: num(c.id) > 0 ? c.id : undefined, at: str(c.at, 40) || undefined, cameraId: num(c.cameraId) > 0 ? c.cameraId : undefined,
+    camera: str(c.camera, 80) || 'Camera', begin: c.begin, seconds: num(c.seconds) > 0 ? c.seconds : 0, bytes: num(c.bytes) > 0 ? c.bytes : 0,
+    by: str(c.by, 200), url: https(c.url), codec: str(c.codec, 10) || undefined, size: str(c.size, 20) || undefined};
+}
+
+export const deskCameras = (unit: string, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskCamera[]>> =>
+  call({action: 'cameras', unit}, f, t).then(r => r.ok ? {ok: true, data: parseCameras(r.data)} : r);
+export const deskClips = (unit: string, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip[]>> =>
+  call({action: 'clips', unit}, f, t).then(r => r.ok ? {ok: true, data: (Array.isArray(r.data?.clips) ? r.data.clips : []).map(parseClip).filter(Boolean)} : r);
+export const deskSearch = (cameraId: number, begin: number, end: number, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskSegment[]>> =>
+  call({action: 'search', camera_id: cameraId, begin, end}, f, t).then(r => r.ok ? {ok: true, data: parseSegments(r.data)} : r);
+export const deskClip = (cameraId: number, begin: number, seconds: number, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip>> =>
+  call({action: 'clip', camera_id: cameraId, begin, seconds}, f, t).then(r => {
+    if (!r.ok) return r;
+    const c = parseClip(r.data);
+    return c && c.url ? {ok: true, data: c} : {ok: false, error: 'The clip was made but no link came back. Look under Clips pulled.'};
+  });
+export const deskInfo = (cameraId: number, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskInfo>> =>
+  call({action: 'info', camera_id: cameraId}, f, t).then(r => r.ok ? {ok: true, data: {
+    camera: str(r.data?.camera, 80) || '', address: str(r.data?.address, 40) || '', model: str(r.data?.model, 60), firmware: str(r.data?.firmware, 80),
+    hardware: str(r.data?.hardware, 60), serial: str(r.data?.serial, 60), serialMatches: r.data?.serialMatches === true,
+    manufacturer: str(r.data?.manufacturer, 60), mac: str(r.data?.mac, 40)}} : r);
+
+/** A wall-clock time in Central (America/Chicago) to unix seconds. date "2026-12-10", time "13:15" or "13:15:20". */
+export function centralToUnix(date: string, time: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date), t = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(time);
+  if (!m || !t) return NaN;
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +t[1], +t[2], +(t[3] || 0));
+  const offset = (at: number) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'})
+      .formatToParts(new Date(at)).map(x => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at;
+  };
+  let guess = wall - offset(wall);
+  guess = wall - offset(guess);
+  return Math.floor(guess / 1000);
+}
+/** Unix seconds to Central "YYYY-MM-DD" and "HH:MM:SS". */
+export function unixToCentral(sec: number): {date: string; time: string} {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'})
+    .formatToParts(new Date(sec * 1000)).map(x => [x.type, x.value]));
+  return {date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}:${p.second}`};
+}
