@@ -315,7 +315,7 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| v\.place!=="field" \|\| !checkPid\(v\) \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // A single check button is followed immediately by its result, without a quiz.
-  assert.match(app, /dg, tools, cb, camsBox\(v\), h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
+  assert.match(app, /dg, tools, cb, camsBox\(v\), deskBox\(v\) \|\| h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.
