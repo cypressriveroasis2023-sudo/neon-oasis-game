@@ -27,3 +27,7 @@ drop function if exists public.cos_wall_targets_v1(int,bigint), public.cos_wall_
 drop table if exists app_private.camera_wall;
 ```
 Empty and delete the `camera-wall` bucket from the dashboard; delete the function.
+
+## v8 (11 Dec 2026 ~22:20 UTC)
+
+Pictures from a smaller sub stream showed in the top-left corner of a green frame: the SDP had no size and the one-frame MP4 claimed 1920x1080. `sps.ts` now reads the real width and height from the stream's own SPS (H.264 and H.265; tested on 704x480, 640x360, 1280x720, 1920x1080, 2592x1944). All pictures were marked due and re-taken. Same read-only camera requests.

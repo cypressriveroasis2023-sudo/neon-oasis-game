@@ -1437,14 +1437,28 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
   await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
-    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
-    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)]}}));
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
+    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'offline', 'Offline in the field: COS could not reach the camera (camera or router down)', null, {totalMb: null, freeMb: null}),
+      cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)],
+    schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 1, extra: 1, match: 5, unlinked: 2}, cameras: [
+      {unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'gap', gapMin: 4350, extraMin: 0, gaps: ['Mon 5:00 AM to 7:30 PM'], extras: []},
+      {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'extra', gapMin: 0, extraMin: 600, gaps: [], extras: ['Mon 7:00 AM to 5:00 PM']}]}}}));
   await page.clock.fastForward(15 * 60000 + 5000); // the tab re-reads every 15 minutes
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 1');
   await inBoard(host, root => root.getElementById('tabSd').click());
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBe(1);
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('No video recorded all day');
+  // James, 11 Dec 2026: an unreached camera in the field is Offline, not "could not check"
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Offline in the field');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('In the shop');
+  await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 004');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdpill').textContent)).toBe('Offline');
+  // Watchful vs camera schedule: the gap shows, what detects more is folded away
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sched h2').textContent)).toBe('1 camera miss Watchful time');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sched .schrow.sch-gap').textContent)).toContain('Mon 5:00 AM to 7:30 PM');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sched details').open)).toBe(false);
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-amber').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 003');
   if (info.project.name === 'mobile-390') await page.screenshot({path: test.info().outputPath('sd-cards.png')});
@@ -1472,4 +1486,93 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   await inBoard(host, root => root.querySelector('#wallBody .wtile').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wbig')?.textContent || '')).toContain('the camera is down, so this is how it last looked');
   expect(state.errors).toEqual([]);
+});
+
+// Look pictures only (SHOT_DIR set): the unit card's menus, the Camera Desk with results and the SD cards tab.
+test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => {
+  test.skip(!process.env.SHOT_DIR, 'pictures only');
+  const dir = process.env.SHOT_DIR + '/' + info.project.name;
+  const {host, state} = await (async () => {
+    const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units), advancingClock: true});
+    const host = app.locator('.cos-board-host'); await expect(host).toBeVisible(); return {host, state};
+  })();
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 3, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
+  await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, amber: 2, green: 2, grey: 1, notChecked: 0},
+    schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 2, extra: 1, match: 118, unlinked: 37}, cameras: [
+      {unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', site: 'Mesa Village MHP', watchful: 'Mesa Village MHP', verdict: 'gap', gapMin: 4350, extraMin: 0, gaps: ['Mon 5:00 AM to 7:30 PM', 'Tue 5:00 AM to 7:30 PM', 'Wed 5:00 AM to 7:30 PM', 'Thu 5:00 AM to 7:30 PM'], extras: []},
+      {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 2', site: 'Domain Builders - Metropark Square', watchful: 'Metropark Square', verdict: 'gap', gapMin: 659, extraMin: 0, gaps: ['Sat 6:01 AM to 5:00 PM'], extras: []},
+      {unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 2', site: 'Fixture site', watchful: 'Fixture site', verdict: 'extra', gapMin: 0, extraMin: 600, gaps: [], extras: ['Mon 7:00 AM to 5:00 PM']}]},
+    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 002', 'SPOTTER 002 / Cam 2', 'green', '24 h recorded · 238 GB card', 86400),
+      cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('SPOTTER 003', 'SPOTTER 003 / Cam 2', 'amber', 'Only 19 h of 24 h recorded', 68400),
+      cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'grey', 'In the shop · could not reach the camera', null, {placement: 'SHOP', totalMb: null, freeMb: null}),
+      cam('SPOTTER 005', 'SPOTTER 005 / Cam 1', 'offline', 'Offline in the field: COS could not reach the camera (camera or router down)', null, {totalMb: null, freeMb: null, motion: 0})]}}));
+  await page.route('**/functions/v1/cos-camera-desk', route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    const json = body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}, {id: 416, name: 'SPOTTER 002 / Cam 2', model: 'ALI-PB81-AI-D', port: 1500}]}
+      : body.action === 'clips' ? {clips: [{camera: 'SPOTTER 002 / Cam 1', begin: Math.floor(Date.UTC(2026, 9, 5, 18) / 1000), seconds: 30, url: 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/incident-review/desk/a.mp4?token=t', by: 'jmartin@camerasonsite.com', at: '2026-10-06T01:00:00Z'}]}
+      : body.action === 'search' ? {segments: [{begin: body.begin, end: body.begin + 20000, motion: false}, {begin: body.begin + 25000, end: body.end, motion: false}, {begin: body.begin + 48000, end: body.begin + 48060, motion: true}, {begin: body.begin + 60000, end: body.begin + 60090, motion: true}]}
+      : {};
+    return route.fulfill({status: 200, headers: cors, json});
+  });
+  await page.clock.fastForward(15 * 60000 + 5000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBeGreaterThan(0);
+  await page.screenshot({path: dir + '-sd.png'});
+  await inBoard(host, root => root.querySelector('#sdBody .sdlist').scrollIntoView({block: 'start'}));
+  await page.screenshot({path: dir + '-sd-2.png'});
+  await inBoard(host, root => root.querySelector('#sdBody .sched').scrollIntoView({block: 'start'}));
+  await page.screenshot({path: dir + '-sd-sched.png'});
+  await inBoard(host, root => root.querySelector('#sdBody').scrollIntoView({block: 'start'}));
+  await inBoard(host, root => root.querySelector('#sdBody .sdopen').click());
+  await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe('Spotter 002');
+  await page.screenshot({path: dir + '-card-1.png'});
+  await inBoard(host, root => { const p = root.getElementById('sheet'); p.scrollTop = p.clientHeight * 0.8; });
+  await page.screenshot({path: dir + '-card-2.png'});
+  await inBoard(host, root => root.querySelector('[aria-controls="cardDesk"]').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardDesk .dk-cam').length)).toBe(2);
+  await inBoard(host, root => { const d = root.querySelector('#cardDesk input[type=date]'); d.value = '2026-10-05'; d.dispatchEvent(new Event('change')); });
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => b.textContent === 'Find recordings').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardDesk .dk-bar i').length)).toBe(4);
+  await inBoard(host, root => root.getElementById('cardDesk').scrollIntoView({block: 'start'}));
+  await page.screenshot({path: dir + '-desk.png'});
+  expect(state.errors).toEqual([]);
+});
+
+// Look pictures only (SHOT_DIR set): every tab, at each width, for before/after comparison.
+test('look pictures: every tab', async ({page}, info) => {
+  test.skip(!process.env.SHOT_DIR, 'pictures only');
+  const dir = process.env.SHOT_DIR + '/tabs-' + info.project.name;
+  const {host} = await (async () => {
+    const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units), advancingClock: true});
+    const host = app.locator('.cos-board-host'); await expect(host).toBeVisible(); return {host, state};
+  })();
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const ok = json => route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json});
+  const iso = m => new Date(Date.parse('2026-10-06T17:00:00Z') - m * 60000).toISOString();
+  await page.route('**/functions/v1/cos-down-alerts', ok({contract: 'COS_DOWN_ALERTS_V1', at: iso(0), mode: 'dry_run', today: {down: 3, back: 4, emails: 6},
+    down: [{unit: 'SPOTTER 002', key: 'SPOTTER:2', site: 'Fixture depot', customer: 'Fixture customer', since: iso(840), confirmed: iso(835), route: 'CUSTOMER', group: 'customer', cls: '110_presumed', customerState: 'held_hours', to: ['office@example.com'], cc: []}],
+    checking: [{unit: 'SPOTTER 003', key: 'SPOTTER:3', since: iso(4), lastResult: 'no_answer'}], standing: [], repeat: [{unit: 'SPOTTER 003', key: 'SPOTTER:3', times: 6, last: iso(35), site: 'Fixture yard'}],
+    recent: [{unit: 'HELIOS 001', key: 'HELIOS:1', site: 'Fixture yard', started: iso(70), closed: iso(29), route: 'CUSTOMER'}], emails: []}));
+  const pic = id => 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/' + id + '.mp4?token=t';
+  await page.route('**/functions/v1/cos-camera-wall', ok({cameras: [
+    {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: iso(30), ok: true, url: pic(1)},
+    {id: 2, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: iso(400), ok: false, error: 'camera did not answer', url: pic(2)},
+    {id: 3, unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: iso(50), ok: true, url: pic(3)},
+    {id: 4, unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 2', placement: 'FIELD', customer: 'Fixture', takenAt: iso(50), ok: true, url: pic(4)}]}));
+  await page.route('**/storage/v1/object/sign/camera-wall/**', route => route.fulfill({status: 404}));
+  await page.route('**/functions/v1/cos-sd-check', ok({day: '2026-10-05', checkedAt: iso(500), mailed: true, counts: {red: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
+    cameras: [{id: 1, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', placement: 'FIELD', customer: 'Fixture customer', verdict: 'red', reason: 'No video recorded all day', recordedS: 0, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: iso(500)}]}));
+  await page.clock.fastForward(15 * 60000 + 5000);
+  for (const id of ['tabWall', 'tabDown', 'tabSd']) await inBoard(host, (root, t) => root.getElementById(t).click(), id);
+  await page.waitForTimeout(800);
+  for (const id of ['tabBoard', 'tabMap', 'tabCams', 'tabDown', 'tabWall', 'tabSd', 'tabTech', 'tabManager', 'tabPunch', 'tabActivity']) {
+    const shown = await inBoard(host, (root, t) => { const b = root.getElementById(t); if (!b || b.hidden) return false; b.click(); return true; }, id);
+    if (!shown) continue;
+    await page.waitForTimeout(500);
+    await page.screenshot({path: dir + '-' + id.slice(3).toLowerCase() + '.png'});
+  }
 });

@@ -565,3 +565,43 @@ html[data-theme='light'] .vrm-sky-day{background:#fff;border-color:#e6d8b8}html[
 .vrm-health-rated{stroke:rgba(216,191,138,.55);stroke-dasharray:3 3;vector-effect:non-scaling-stroke}.vrm-health-warn{stroke:rgba(255,107,122,.45);stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
 .vrm-health-trend small{display:block;margin-top:4px;font-size:10.5px;color:#7f8a99}
 html[data-theme='light'] .vrm-health-trend{background:#fff;border-color:#e6d8b8}
+/* James, 11 Dec 2026: battery ring centred and big enough for 100%; Without sun fills its space (facts 2x2, battery runway). */
+#root#root#root .operations-shell .cos-energy-flow .cos-energy-hub>.cos-energy-soc{width:84px;height:84px;aspect-ratio:auto;padding:0!important;align-items:center;justify-content:center;gap:1px}
+.cos-energy-soc b{font-size:22px;font-weight:400;line-height:1}.cos-energy-soc em{font-size:11px;align-self:center;margin-top:3px}
+@media(max-width:480px){#root#root#root .operations-shell .cos-energy-flow .cos-energy-hub>.cos-energy-soc{width:70px;height:70px;padding:0!important}.cos-energy-soc b{font-size:19px}}
+@media(min-width:701px){.vrm-sun-head{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:stretch}
+  .vrm-sun-facts{grid-template-columns:1fr 1fr;align-content:start}.vrm-sun-facts div{padding:12px 14px}.vrm-sun-facts dd{font-size:16px;font-weight:600}}
+.vrm-runway{position:relative;margin:22px 4px 6px;padding-top:24px}
+.vrm-runway-track{position:relative;height:14px;border-radius:99px;background:linear-gradient(90deg,rgba(79,209,139,.22),rgba(79,209,139,.38));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.vrm-runway-low,.vrm-runway-mid{position:absolute;top:0;bottom:0;left:0;border-radius:99px 0 0 99px;background:rgba(229,72,77,.45)}
+.vrm-runway-mid{border-radius:0;background:rgba(245,185,66,.42)}
+.vrm-runway-mark{position:absolute;top:-6px;bottom:-6px;width:2px;margin-left:-1px;background:rgba(244,236,220,.55)}
+.vrm-runway-mark span{position:absolute;bottom:calc(100% + 3px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px;font-weight:600;letter-spacing:.04em;color:#cdbf9f}
+.vrm-runway-mark span{left:auto;right:4px;transform:none}
+.vrm-runway-mark.is-full{background:#f4ecdc}.vrm-runway-mark.is-full span{color:#f4ecdc;left:4px;right:auto}
+.vrm-runway-dot{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#4fd18b;border:2px solid #0f131b;box-shadow:0 0 10px rgba(79,209,139,.7);font-style:normal}
+.vrm-runway-dot.vrm-sun-mid{background:#f5b942;box-shadow:0 0 10px rgba(245,185,66,.8)}.vrm-runway-dot.vrm-sun-low{background:#e5484d;box-shadow:0 0 10px rgba(229,72,77,.9)}
+.vrm-runway-dot span{position:absolute;top:calc(100% + 5px);left:50%;transform:translateX(-50%);color:#ffd9a0!important;font-size:10.5px;font-weight:700;color:#dfe6ef;white-space:nowrap}
+.vrm-runway-axis{position:relative;height:16px;margin-top:26px;font-size:10.5px;color:#8d97a6}
+.vrm-runway-axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}.vrm-runway-axis span:first-child{transform:none}.vrm-runway-axis span:last-child{transform:translateX(-100%)}
+html[data-theme='light'] .vrm-runway-dot span{color:#1e2430}html[data-theme='light'] .vrm-runway-mark span{color:#6b5a32}
+/* James, 11 Dec 2026 ("ugly"): each Field unit's days on battery is a small battery card, coloured by how long it lasts. */
+.vrm-sun-grid{grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid li{--t:#4fd18b}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid li.vrm-sun-mid{--t:#f5b942}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid li.vrm-sun-low{--t:#ff6b7a}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid button{position:relative;overflow:hidden;grid-template-columns:1fr auto;align-items:center;gap:8px 6px;padding:12px 13px 13px!important;border-radius:16px!important;
+  border:1px solid color-mix(in srgb,var(--t) 35%,transparent)!important;
+  background:radial-gradient(120% 90% at 100% 0%,color-mix(in srgb,var(--t) 22%,transparent),transparent 65%),linear-gradient(170deg,#181e29,#10141c)!important;
+  box-shadow:0 10px 22px -16px var(--t),inset 0 1px 0 rgba(255,255,255,.06)!important;color:#eef2f7!important;transition:transform .12s}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid button:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--t) 60%,transparent)!important}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid .vrm-sun-name{justify-self:start;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.08em;color:#0d1118;background:var(--t)}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid strong{font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1;color:#fff!important}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid strong small{font-size:12px;font-weight:600;color:#aab5c3;margin-left:2px}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid .vrm-sun-bar{position:relative;height:14px;margin-right:5px;padding:2px;border-radius:4px;background:transparent;border:1.5px solid color-mix(in srgb,var(--t) 55%,#9aa4b2);overflow:visible}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid .vrm-sun-bar::after{content:"";position:absolute;right:-5px;top:3px;width:3px;height:5px;border-radius:0 2px 2px 0;background:color-mix(in srgb,var(--t) 55%,#9aa4b2)}
+#root#root#root .operations-shell .vrm-workspace .vrm-sun-grid .vrm-sun-bar i{border-radius:2px;background:linear-gradient(90deg,color-mix(in srgb,var(--t) 70%,#000),var(--t))!important;box-shadow:0 0 8px var(--t)}
+@media(max-width:700px){.vrm-sun-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px}
+  #root#root#root .operations-shell .vrm-workspace .vrm-sun-grid button{grid-template-columns:minmax(0,1fr);padding:10px 10px 11px!important;gap:6px}
+  #root#root#root .operations-shell .vrm-workspace .vrm-sun-grid strong{font-size:22px}}
+html[data-theme='light'] #root#root#root .operations-shell .vrm-workspace .vrm-sun-grid button{background:#fff!important;color:#1e2430!important}html[data-theme='light'] #root#root#root .operations-shell .vrm-workspace .vrm-sun-grid strong{color:#1e2430!important}

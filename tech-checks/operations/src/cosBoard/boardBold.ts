@@ -1,0 +1,278 @@
+/* Bold card look (James, 11 Dec 2026: "I really want them to be better and easier to look at and see ... more elegant and
+   bolder and brighter between the colors we have there"; then "include the sd card tab also").
+   Each unit-card section gets its own colour and line icon, so a menu is found by colour before it is read.
+   These colours are chrome only: Up / Down / Unknown keep their own status colours, and a section colour never means a status.
+   Icons are drawn here (24 grid, 2 stroke, the COS line style), never emoji, and carry no text, so no label changes. */
+
+const SVG = (d: string) => '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + d + '</svg>';
+export const BOLD_ICONS: Record<string, string> = {
+  cam: SVG('<path d="M3 7.5h11a2 2 0 0 1 2 2v.8l5-3v9.4l-5-3v.8a2 2 0 0 1-2 2H3z"/>'),
+  router: SVG('<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 13V9.5M17 13V9.5M9 7a4.5 4.5 0 0 1 6 0M6.5 4.5a8 8 0 0 1 11 0"/><path d="M7 16.5h.01M10 16.5h.01"/>'),
+  power: SVG('<path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/>'),
+  pin: SVG('<path d="M12 21s-7-6.1-7-11.4a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.6" r="2.5"/>'),
+  apps: SVG('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
+  fix: SVG('<path d="M14.7 6.3a4 4 0 0 0-5.3 5.2L3 17.9V21h3.1l6.4-6.4a4 4 0 0 0 5.2-5.3l-2.6 2.6-2.5-.5-.5-2.5z"/>'),
+  mail: SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>'),
+  details: SVG('<path d="M9 6h12M9 12h12M9 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>'),
+  hist: SVG('<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5M12 7.5V12l3 2"/>'),
+  desk: SVG('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/>'),
+  alert: SVG('<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2h.01"/>'),
+  eye: SVG('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  cal: SVG('<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3M13 14h3M8 17.5h3"/>'),
+  shop: SVG('<path d="M3.5 10.5 12 4l8.5 6.5V20h-17z"/><path d="M9 20v-5.5h6V20"/>'),
+  plug: SVG('<path d="M9 2.5v4.5M15 2.5v4.5M6.5 7h11v3.5a5.5 5.5 0 0 1-11 0zM12 16v5.5"/><path d="M3 3l18 18"/>'),
+  ok: SVG('<circle cx="12" cy="12" r="9"/><path d="m8 12.2 2.8 2.8L16 9.5"/>'),
+  sd: SVG('<path d="M8 3h7.5L19 6.5V20a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M10.5 3v3.5M13.5 3v3.5"/>'),
+  search: SVG('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
+  clip: SVG('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 6v12M17 6v12M3 10h4M3 14h4M17 10h4M17 14h4"/>'),
+  board: SVG('<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>'),
+  map: SVG('<path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>'),
+  bell: SVG('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>'),
+  wall: SVG('<rect x="3" y="4" width="8" height="6.5" rx="1.5"/><rect x="13" y="4" width="8" height="6.5" rx="1.5"/><rect x="3" y="13.5" width="8" height="6.5" rx="1.5"/><rect x="13" y="13.5" width="8" height="6.5" rx="1.5"/>'),
+  check: SVG('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.3 2.3 4.7-5"/>'),
+  person: SVG('<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
+  punch: SVG('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.3 1.3L7 5M3.5 12l1.3 1.3L7 11M3.5 18l1.3 1.3L7 17"/>'),
+  chip: SVG('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>'),
+};
+
+/* One colour and one icon per section, by the title the card already uses. */
+const TONES: Array<[RegExp, string, string]> = [
+  [/^Cameras/, '#4f9dff', 'cam'],
+  [/^Router/, '#22c3e6', 'router'],
+  [/^Power/, '#ffc94d', 'power'],
+  [/^Where it is/, '#b18cff', 'pin'],
+  [/^(Open in other apps|Other apps|VCC|Star4Live)/, '#7d8bff', 'apps'],
+  [/^Fix (the )?record/, '#ff9b50', 'fix'],
+  [/^Email a vendor/, '#2fd3a6', 'mail'],
+  [/^Details/, '#9aa7bd', 'details'],
+  [/^Set by hand/, '#d8bf8a', 'hist'],
+  [/^Camera Desk/, '#f2c14e', 'desk'],
+];
+export function boldTone(title: string): {c: string, icon: string} {
+  for (const [re, c, icon] of TONES) if (re.test(title)) return {c, icon};
+  return {c: '#9aa7bd', icon: 'details'};
+}
+/* The coloured icon tile. Built with innerHTML from the fixed strings above only. */
+export function boldIcon(name: string, cls = 'fi'): HTMLSpanElement {
+  const s = document.createElement('span');
+  s.className = cls; s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = BOLD_ICONS[name] || BOLD_ICONS.details;
+  return s;
+}
+/* Paint an element (a fold or a shortcut) with its section colour and put the icon first. */
+export function boldPaint(el: HTMLElement | null, title: string, iconInto?: HTMLElement | null): HTMLElement | null {
+  if (!el) return el;
+  const t = boldTone(title);
+  el.style.setProperty('--tone', t.c);
+  el.classList.add('bold');
+  const at = iconInto || el;
+  at.insertBefore(boldIcon(t.icon), at.firstChild);
+  return el;
+}
+
+/* color-mix keeps every tint from the one --tone value; browsers without it fall back to the plain card. */
+/* A line icon as a CSS mask, so a tab gets its icon from CSS alone (its text, which the tests and code read, is untouched). */
+const MASK = (name: string) => 'url("data:image/svg+xml,' + encodeURIComponent(
+  (BOLD_ICONS[name] || '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" ')) + '")';
+/* Each board tab: its icon and colour. Chrome only; the red Alerts / SD cards warning keeps its own red. */
+const TABS: Array<[string, string, string]> = [
+  ['tabBoard', 'board', '#d8bf8a'], ['tabMap', 'map', '#b18cff'], ['tabCams', 'cam', '#4f9dff'], ['tabDown', 'bell', '#ff9b50'],
+  ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#9aa7bd'],
+  ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#7d8bff'],
+];
+const TAB_CSS = TABS.map(([id, icon, c]) => `#${id}{--tone:${c};--ic:${MASK(icon)}}`).join('\n');
+
+export const BOLD_CSS = TAB_CSS + `
+/* ---------- tabs: one coloured icon each; phone = one clean scrolling row ---------- */
+#cosb:not(.tv) .tabs .tab{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:750;white-space:nowrap}
+#cosb:not(.tv) .tabs .tab::before{content:"";flex:none;width:17px;height:17px;background:var(--tone,#9aa7bd);-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat;opacity:.85}
+#cosb:not(.tv) .tabs .tab:hover{color:#eef1f6;border-color:color-mix(in srgb,var(--tone) 45%,transparent)}
+#cosb:not(.tv) .tabs .tab[aria-selected="true"]{color:#fff;border-color:color-mix(in srgb,var(--tone) 75%,transparent);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--tone) 30%,transparent),color-mix(in srgb,var(--tone) 8%,transparent)),#161b25;
+  box-shadow:0 8px 20px -12px var(--tone),inset 0 1px 0 rgba(255,255,255,.08)}
+#cosb:not(.tv) .tabs .tab[aria-selected="true"]::before{opacity:1;filter:drop-shadow(0 0 6px var(--tone))}
+#cosb:not(.tv) .tabs .tab.alert::after{margin-left:2px}
+#cosb:not(.tv) #tabSd.alert,#cosb:not(.tv) #tabDown.alert{color:#fff}
+#cosb:not(.wide):not(.tv) .tabs{display:flex!important;grid-auto-flow:unset;gap:7px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 28px 4px 0;margin-right:-16px;
+  -webkit-mask:linear-gradient(90deg,#000 82%,transparent);mask:linear-gradient(90deg,#000 82%,transparent)}
+#cosb:not(.wide):not(.tv) .tabs .tab{flex:none!important;min-height:42px!important;padding:8px 14px!important;font-size:14.5px!important;border-radius:999px!important;scroll-snap-align:start}
+.cosb.wide:not(.tv) .top .tabs{flex:1 1 auto!important;min-width:0;overflow-x:auto;gap:4px}
+.cosb.wide:not(.tv) .top .tabs .tab{flex:none;padding:7px 10px;font-size:14px;gap:6px}
+.cosb.wide:not(.tv) .top .tabs .tab::before{width:15px;height:15px}
+
+/* ---------- desk: every tab uses the whole width (it shrank to its content, so it was thin and jumped) ---------- */
+#cosb.wide:not(.tv)>main{margin-left:0;margin-right:0;width:100%;max-width:none;box-sizing:border-box;align-self:stretch}
+#cosb.wide:not(.tv) #dnBody{max-width:none}
+#cosb.wide:not(.tv) .dncards{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
+#cosb.wide:not(.tv) #viewPunch>*,#cosb.wide:not(.tv) #viewActivity>*{max-width:none}
+@media (min-width:900px){.sdlist{grid-template-columns:repeat(auto-fill,minmax(440px,1fr))!important}}
+#cosb.wide:not(.tv) .wgrid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+
+/* ---------- Wall: the SD cards look ---------- */
+.wtop{position:relative;overflow:hidden;margin:4px 0 14px;padding:18px 18px 14px;border-radius:20px;border:1px solid rgba(34,195,230,.3);
+  background:radial-gradient(90% 120% at 100% 0%,rgba(34,195,230,.18),transparent 60%),linear-gradient(160deg,#171c27,#0f131b)}
+.wtop h2{margin:2px 0 4px!important;font-size:clamp(22px,3.2vw,28px)!important;font-weight:900;color:#fff!important;letter-spacing:-.015em}
+.wtop h2::before{content:"";display:inline-block;width:26px;height:26px;margin-right:10px;vertical-align:-4px;background:#22c3e6;-webkit-mask:${MASK('wall')} center/contain no-repeat;mask:${MASK('wall')} center/contain no-repeat;filter:drop-shadow(0 0 8px #22c3e6)}
+.wtop .note{color:#b9c3d2}
+.wstat{position:relative;overflow:hidden;min-height:96px;border-radius:18px!important;box-shadow:0 14px 28px -16px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.28)!important;border:0;cursor:pointer}
+.wstat::after{content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;background:rgba(255,255,255,.12)}
+.wstat b{font-size:40px!important;font-weight:900;letter-spacing:-.02em}
+.wstat span{font-size:15px!important;font-weight:850!important}
+.wstat.w-down{background:linear-gradient(155deg,#ff6a6f,#d32a31 55%,#8f1117)!important}
+.wstat.w-unknown{background:linear-gradient(155deg,#7d8799,#4e5668 55%,#30353f)!important}
+.wstat.w-up{background:linear-gradient(155deg,#5ce898,#1fb25f 55%,#0d6c36)!important}
+.wstat.w-pics{background:linear-gradient(155deg,#f3e2b8,#d8bf8a 55%,#9a7b3f)!important}
+.wtile{border-radius:16px!important;box-shadow:0 12px 26px -18px #000!important}
+.wtile video,.wtile .wpic{background:#05070b}
+
+/* ---------- Cameras, Punch list, Changes: cards with a colour edge ---------- */
+#viewCams .row,#camList>*{border-radius:16px}
+#viewCams .count,#viewPunch .count,#viewActivity .count{font-weight:850;letter-spacing:.12em}
+#activity>li,#punchList>.row,#punchList>.fcard{border-radius:16px}
+#viewActivity #actNote,#viewCams #camNote{color:#aeb8c8}
+#cosb:not(.tv) .empty{border-radius:16px;border:1px dashed rgba(216,191,138,.28);background:rgba(216,191,138,.04);color:#cfd6e1;font-weight:650;padding:22px}
+`.replace(/^/, '') + `
+/* ---------- unit card: shortcut tiles ---------- */
+#cosb #panel .card-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 0}
+#cosb #panel .card-shortcuts .card-jump.bold{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:88px;padding:12px 8px 10px;
+  border-radius:16px;border:1px solid color-mix(in srgb,var(--tone) 42%,transparent);color:#f4f6fa;font-size:14px;font-weight:800;letter-spacing:.005em;text-decoration:none;
+  background:#141923;background:radial-gradient(120% 90% at 50% 0%,color-mix(in srgb,var(--tone) 30%,transparent),transparent 70%),linear-gradient(180deg,#171c27,#10141c);
+  box-shadow:0 10px 22px -14px color-mix(in srgb,var(--tone) 80%,transparent),inset 0 1px 0 rgba(255,255,255,.07);transition:transform .12s,box-shadow .12s}
+#cosb #panel .card-shortcuts .card-jump.bold:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 14px 26px -12px color-mix(in srgb,var(--tone) 90%,transparent),inset 0 1px 0 rgba(255,255,255,.1)}
+#cosb #panel .card-shortcuts .card-jump.bold .fi{width:38px;height:38px;border-radius:12px}
+#cosb #panel .card-shortcuts .card-jump.bold small{font-size:11px;font-weight:700;color:color-mix(in srgb,var(--tone) 55%,#dbe2ec)}
+#cosb #panel .card-shortcuts .card-jump.bold:disabled{opacity:.62;cursor:not-allowed;filter:saturate(.55)}
+#cosb #panel .card-shortcuts a.card-app.bold{color:#f4f6fa}
+#cosb #panel .card-shortcuts a.card-app.bold::after{position:absolute;top:8px;right:10px;margin:0;color:color-mix(in srgb,var(--tone) 70%,#fff)}
+@media (min-width:621px){#cosb #panel .card-shortcuts{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}}
+
+/* ---------- unit card: section menus (folds) ---------- */
+#cosb #panel details.fold.bold{position:relative;overflow:hidden;border-radius:18px;border:1px solid color-mix(in srgb,var(--tone) 34%,transparent);
+  background:#11151d;background:linear-gradient(120deg,color-mix(in srgb,var(--tone) 13%,transparent),transparent 58%),#11151d;
+  box-shadow:0 12px 26px -20px color-mix(in srgb,var(--tone) 90%,transparent)}
+#cosb #panel details.fold.bold::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--tone);box-shadow:0 0 14px var(--tone)}
+#cosb #panel details.fold.bold>summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"i t c" "i l c";column-gap:14px;row-gap:2px;align-items:center;padding:13px 14px 13px 18px;min-height:70px}
+#cosb #panel details.fold.bold>summary .fi{grid-area:i}
+#cosb #panel details.fold.bold>summary .ft{grid-area:t;font-size:17.5px;font-weight:850;letter-spacing:-.01em;color:#f6f7fa;line-height:1.15}
+#cosb #panel details.fold.bold>summary .fl{grid-area:l;text-align:left;font-size:13.5px;font-weight:600;color:#c7cfdb;color:color-mix(in srgb,var(--tone) 45%,#d3dae5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cosb #panel details.fold.bold>summary::after{grid-area:c;margin:0;width:30px;height:30px;border:0;border-radius:50%;transform:none;
+  background:color-mix(in srgb,var(--tone) 18%,transparent) no-repeat center/14px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");transition:transform .15s}
+#cosb #panel details.fold.bold[open]>summary::after{transform:rotate(180deg);margin:0}
+#cosb #panel details.fold.bold[open]>summary{background:color-mix(in srgb,var(--tone) 11%,transparent);border-bottom:1px solid color-mix(in srgb,var(--tone) 30%,transparent)}
+#cosb #panel details.fold.bold>summary:focus-visible{outline:3px solid var(--tone);outline-offset:-3px;border-radius:18px}
+
+/* the icon tile, shared */
+.fi{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:13px;color:#0b0e14;
+  background:var(--tone,#9aa7bd);background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
+  box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone) 60%,transparent),inset 0 1px 0 rgba(255,255,255,.45)}
+.fi svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- Camera Desk ---------- */
+.desk .dk-hero{display:flex;align-items:center;gap:12px;margin:4px 0 14px;padding:12px 14px;border-radius:14px;
+  background:linear-gradient(110deg,rgba(242,193,78,.22),rgba(242,193,78,.04) 70%);border:1px solid rgba(242,193,78,.35)}
+.desk .dk-hero>div>b{display:block;font-size:15px;font-weight:850;color:#ffe3a3}
+.desk .dk-hero>div>span{display:block;font-size:12.5px;color:#d9cfb8}
+.desk .dk-cams{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px;margin:0 0 14px}
+.desk .dk-cam{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:#151a24;color:#e7ebf2;font-weight:700;text-align:left}
+.desk .dk-cam .fi{--tone:#4f9dff;width:32px;height:32px;border-radius:10px}
+.desk .dk-cam .fi svg{width:18px;height:18px}
+.desk .dk-cam>span:last-child{font-size:15px;font-weight:850;line-height:1.15}
+.desk .dk-cam small{display:block;font-size:11.5px;font-weight:600;opacity:.7}
+.desk .dk-cam[aria-pressed="true"]{background:linear-gradient(150deg,rgba(242,193,78,.28),rgba(242,193,78,.08));border-color:#f2c14e;color:#fff3d1;box-shadow:0 0 0 1px rgba(242,193,78,.5),0 10px 22px -14px #f2c14e}
+.desk .dk-cam[aria-pressed="true"] .fi{--tone:#f2c14e}
+.desk .dk-step{position:relative;margin:0 0 12px;padding:14px 14px 12px;border-radius:16px;background:#121722;border:1px solid rgba(255,255,255,.08)}
+.desk .dk-step>h4{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:16px;font-weight:850;color:#f6f7fa}
+.desk .dk-step>h4 .n{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:14px;font-weight:900;color:#1b1408;background:linear-gradient(150deg,#ffe29a,#f2c14e 55%,#b9861d);box-shadow:0 4px 12px -4px #f2c14e}
+.desk .dk-row{margin:0 0 4px}
+.desk .dk-row label{font-weight:700;opacity:1;color:#aeb8c8}
+.desk .dk-row input,.desk .dk-row select{border-color:rgba(255,255,255,.16);background:#0b0e15;border-radius:10px;padding:9px 10px}
+.desk .dk-go{border-radius:12px;padding:11px 18px;background:linear-gradient(150deg,#ffe29a,#f2c14e 55%,#c9952a);box-shadow:0 8px 20px -10px #f2c14e,inset 0 1px 0 rgba(255,255,255,.55)}
+.desk .dk-go.alt{background:#1a2030;border:1px solid rgba(255,255,255,.18);box-shadow:none;color:#e9edf4}
+.desk .dk-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 10px}
+.desk .dk-stat{padding:10px 12px;border-radius:12px;background:#0d1119;border:1px solid rgba(255,255,255,.07)}
+.desk .dk-stat b{display:block;font-size:22px;font-weight:900;line-height:1.05;color:#fff}
+.desk .dk-stat span{font-size:12px;font-weight:700;color:#9fb0c6}
+.desk .dk-stat.rec b{color:#6fd3ff}.desk .dk-stat.mot b{color:#ffcf4d}.desk .dk-stat.gap b{color:#ff8a8f}
+.desk .dk-bar{height:44px;border-radius:12px;margin:4px 0 4px;background:#2a1216;
+  background:repeating-linear-gradient(135deg,rgba(255,107,114,.22) 0 6px,rgba(255,107,114,.08) 6px 12px),#170d10;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.desk .dk-bar i{background:linear-gradient(180deg,#5fd0ff,#2f86ff);box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.desk .dk-bar i.m{top:0;bottom:0;min-width:4px;background:linear-gradient(180deg,#ffe07a,#ffb21f);box-shadow:0 0 10px #ffc23d}
+.desk .dk-ticks{position:relative;height:14px;margin:0 0 2px}
+.desk .dk-ticks span{position:absolute;top:0;transform:translateX(-50%);font-size:10.5px;font-weight:700;color:#8494aa;white-space:nowrap}
+.desk .dk-ticks span:first-child{transform:none}.desk .dk-ticks span:last-child{transform:translateX(-100%)}
+.desk .dk-key{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;font-weight:700;color:#aab6c7;margin:2px 0 10px}
+.desk .dk-key i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:6px;vertical-align:-2px}
+.desk .dk-key .r{background:#3aa6ff}.desk .dk-key .m{background:#ffc23d}.desk .dk-key .g{background:repeating-linear-gradient(135deg,rgba(255,107,114,.6) 0 3px,rgba(255,107,114,.2) 3px 6px)}
+.desk .dk-ev{max-height:260px}
+.desk .dk-ev li{padding:9px 4px;gap:10px}
+.desk .dk-ev li>span{display:flex;align-items:center;gap:10px;font-weight:700}
+.desk .dk-ev li>span::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:#ffc23d;box-shadow:0 0 8px #ffc23d}
+.desk .dk-ev.clips li>span::before{background:#5fd0ff;box-shadow:0 0 8px #5fd0ff}
+.desk .dk-ev button{border-radius:10px;border-color:rgba(242,193,78,.55);color:#ffe3a3;font-weight:800;background:rgba(242,193,78,.08)}
+.desk video{border-radius:14px;box-shadow:0 14px 30px -16px #000}
+.desk .dk-info{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.desk .dk-info>div{padding:9px 11px;border-radius:12px;background:#0d1119;border:1px solid rgba(255,255,255,.07)}
+.desk .dk-info dt{font-size:11.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;opacity:1;color:#8fa0b6}
+.desk .dk-info dd{font-weight:700;color:#f1f4f8;word-break:break-word}
+.desk .dk-info dd.bad{color:#ff8a8f}.desk .dk-info dd.good{color:#7ee2a8}
+.desk .dk-msg{border-radius:12px;padding:10px 12px;font-weight:650}
+.desk .dk-step>h4 .fi{--tone:#5fd0ff;width:28px;height:28px;border-radius:9px}
+.desk .dk-step>h4 .fi svg{width:16px;height:16px}
+.desk .dk-hero .fi{width:40px;height:40px}
+
+/* ---------- SD cards tab ---------- */
+.sdhero{position:relative;overflow:hidden;margin:4px 0 14px;padding:18px 18px 16px;border-radius:20px;border:1px solid rgba(216,191,138,.28);
+  background:radial-gradient(90% 120% at 100% 0%,rgba(216,191,138,.20),transparent 60%),linear-gradient(160deg,#171c27,#0f131b)}
+.sdhero .sdeyebrow{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;color:#d8bf8a}
+.sdhero .sdeyebrow .fi{--tone:#d8bf8a;width:34px;height:34px;border-radius:11px}
+.sdhero h2{margin:10px 0 2px;font-size:clamp(22px,3.4vw,30px);font-weight:900;letter-spacing:-.015em;color:#fff;line-height:1.12}
+.sdhero h2 em{font-style:normal;color:#ff7a80}
+.sdhero h2 em.ok{color:#5fe39a}
+.sdhero .sdsub{margin:0 0 14px;font-size:13.5px;color:#b9c3d2}
+.sdribbon{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#232a36;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.sdribbon i{display:block;height:100%}
+.sdribbon .sd-red{background:linear-gradient(90deg,#ff5d63,#d42a31)}.sdribbon .sd-amber{background:linear-gradient(90deg,#ffcf5c,#f19a1c)}
+.sdribbon .sd-offline{background:linear-gradient(90deg,#ff9a5c,#d9541a)}.sdribbon .sd-grey{background:linear-gradient(90deg,#7a8496,#4d5565)}.sdribbon .sd-green{background:linear-gradient(90deg,#4fe08f,#17a356)}
+.sdlegend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 0;font-size:12px;font-weight:700;color:#aeb8c8}
+.sdlegend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--c)}
+.sdhero .sdmeta{margin:12px 0 0;font-size:12px;color:#8e9aad}
+.sdstats{gap:12px;margin:0 0 14px}
+.sdstat{position:relative;overflow:hidden;min-height:112px;padding:14px 16px 14px;border-radius:18px;box-shadow:0 14px 28px -16px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.28)}
+.sdstat::after{content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;background:rgba(255,255,255,.12)}
+.sdstat .fi{position:absolute;right:12px;top:12px;width:36px;height:36px;border-radius:12px;background:rgba(255,255,255,.22);box-shadow:none;color:inherit}
+.sdstat b{font-size:44px;font-weight:900;letter-spacing:-.02em}
+.sdstat span{font-size:16px;font-weight:850}
+.sdstat.sd-red{background:linear-gradient(155deg,#ff6a6f,#d32a31 55%,#8f1117)}
+.sdstat.sd-amber{background:linear-gradient(155deg,#ffd36a,#f5a524 55%,#b86c06)}
+.sdstat.sd-offline{background:linear-gradient(155deg,#ff8a4a,#c2481a 55%,#6e2509)}.sdstat.sd-grey{background:linear-gradient(155deg,#7d8799,#4e5668 55%,#30353f)}
+.sdstat.sd-green{background:linear-gradient(155deg,#5ce898,#1fb25f 55%,#0d6c36)}
+.sdstat[aria-pressed="true"]{outline:3px solid #fff;outline-offset:3px;border-color:transparent}
+.sdbar-ctl{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0 0 12px}
+@media (min-width:900px){.sdbar-ctl{grid-template-columns:minmax(0,1fr) auto;align-items:center}}
+.sdseg{display:flex;gap:4px;padding:4px;border-radius:14px;background:#121722;border:1px solid rgba(255,255,255,.08);overflow-x:auto}
+.sdseg button{flex:none;border:0;border-radius:10px;padding:8px 12px;background:transparent;color:#b8c2d1;font:inherit;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.sdseg button i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--c);vertical-align:1px}
+.sdseg button[aria-pressed="true"]{background:#f4f1ea;color:#141821}
+.sdunit{border-radius:18px;padding:0;border-left:0;overflow:hidden;border:1px solid rgba(255,255,255,.08);background:#121722}
+.sdunit .sdhead{margin:0;padding:14px 16px 12px;align-items:center;background:linear-gradient(100deg,color-mix(in srgb,var(--v) 22%,transparent),transparent 65%)}
+.sdunit .sdhead b{font-size:18px;font-weight:900;letter-spacing:-.01em}
+.sdunit.sd-red{--v:#ff5d63;border-color:rgba(255,93,99,.45)}.sdunit.sd-amber{--v:#ffb52e;border-color:rgba(255,181,46,.35)}
+.sdunit.sd-green{--v:#3fd27f}.sdunit.sd-grey{--v:#7a8496}.sdunit.sd-offline{--v:#ff7a3d}
+.sdunit .sdopen{border:0;background:linear-gradient(150deg,#f3e2b8,#d8bf8a 55%,#b0925a);color:#1b1408;font-weight:850;padding:8px 14px}
+.sdcam{grid-template-columns:auto minmax(0,1fr);gap:12px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.06);align-items:center}
+.sdring{--p:0;--v:#7a8496;position:relative;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;
+  background:conic-gradient(var(--v) calc(var(--p)*1%),rgba(255,255,255,.08) 0)}
+.sdring::before{content:"";position:absolute;inset:6px;border-radius:50%;background:#121722}
+.sdring b{position:relative;font-size:14px;font-weight:900;line-height:1;color:#fff;text-align:center}
+.sdring b small{display:block;font-size:9px;font-weight:800;letter-spacing:.05em;color:#97a3b6;margin-top:2px}
+.sdring.sd-red{--v:#ff5d63}.sdring.sd-amber{--v:#ffb52e}.sdring.sd-green{--v:#3fd27f}.sdring.sd-grey{--v:#7a8496}.sdring.sd-offline{--v:#ff7a3d}
+.sdtxt{min-width:0}
+.sdtxt .sdline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 3px}
+.sdtxt .sdline b{font-size:14.5px;font-weight:800;color:#f2f4f8}
+.sdtxt>span{display:block;font-size:13px;font-weight:600;color:#c6cfdc}
+.sdfacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.sdfacts>span{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:8px;background:rgba(255,255,255,.06);font-size:11.5px;font-weight:750;color:#c2ccd9}
+.sdfacts>span>.fi{width:16px;height:16px;border-radius:5px;box-shadow:none}
+.sdfacts>span>.fi svg{width:11px;height:11px;stroke-width:2.6}
+.sdpill{font-size:10.5px;padding:3px 8px}
+`;
