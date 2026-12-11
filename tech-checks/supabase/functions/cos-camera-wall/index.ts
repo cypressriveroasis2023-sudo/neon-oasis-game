@@ -12,6 +12,7 @@
 //   COS Owner / IT on their own sign-in {action:'snap', camera_id} -> a fresh picture now
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pullClip, toMp4 } from './live.ts';
+import { avcSize, hevcSize } from './sps.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -57,7 +58,9 @@ async function takeOne(db: any, t: Target, u: string, p: string) {
     for (const path of [t.snap_path, '/media/video2', '/media/video1'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
       const r = await pullClip(t.host, t.port + 54, path, 0, 0, u, p, false, 12_000);
       if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) { lastErr = r.stopReason; if (/-> 4\d\d/.test(r.stopReason)) continue; break; }
-      const mp4 = toMp4(r.aus, r.sps, r.pps, r.width, r.height, r.hevc ? r.vps : null);
+      // the stream's own size: the SDP often has none, and guessing 1920x1080 drew small pictures in a green corner
+      const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
+      const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
       const { error } = await db.storage.from(BUCKET).upload(t.camera_device_id + '.mp4', new Blob([mp4], { type: 'video/mp4' }), { contentType: 'video/mp4', upsert: true, cacheControl: '60' });
       if (error) throw new Error('save: ' + error.message);
       Object.assign(row, { ok: true, bytes: mp4.length, snap_path: path });
