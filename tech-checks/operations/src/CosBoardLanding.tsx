@@ -19,6 +19,7 @@ import {readSchedule, type Schedule} from './mhelpSchedule';
 import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend} from './routerDetails';
 import {readSpeakers} from './heliosSpeakers';
+import {readSdCards} from './sdCards';
 import {centralToUnix, deskCameras, deskClip, deskClips, deskInfo, deskSearch, unixToCentral} from './cameraDesk';
 import {readDownAlerts} from './downAlerts';
 import {askFreshReading, logContinue, readFixList, releaseHold} from './fixList';
@@ -395,6 +396,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       },
       // Down alerts (James, 6 Dec): what the down-unit email watch knows now. Owner and IT only.
       loadDown: () => readDownAlerts(),
+      // SD cards (James, 11 Dec 2026): the overnight SD card check. Owner and IT only.
+      loadSd: () => readSdCards(),
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
       // The Fix list (James, 3 Dec): each card's Continue. The board decides what to ask; these only carry it to
       // Tech Check's cos-fix-list, which checks the person (Owner or approved IT) before anything is read or written.

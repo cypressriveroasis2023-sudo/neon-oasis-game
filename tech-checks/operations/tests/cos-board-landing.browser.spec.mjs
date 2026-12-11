@@ -1425,3 +1425,30 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   }
   expect(state.errors).toEqual([]);
 });
+
+// SD cards (James, 11 Dec 2026): the overnight SD card check, service calls first, one card per unit.
+test('the SD cards tab shows service calls first and opens the unit', async ({page}, info) => {
+  const {host, state} = await (async () => {
+    const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units), advancingClock: true});
+    const host = app.locator('.cos-board-host');
+    await expect(host).toBeVisible();
+    return {host, state};
+  })();
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
+  await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
+    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)]}}));
+  await page.clock.fastForward(15 * 60000 + 5000); // the tab re-reads every 15 minutes
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
+  expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 1');
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBe(1);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('No video recorded all day');
+  await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-amber').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 003');
+  if (info.project.name === 'mobile-390') await page.screenshot({path: test.info().outputPath('sd-cards.png')});
+  await inBoard(host, root => root.querySelector('#sdBody .sdopen').click());
+  await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe('Spotter 003');
+  expect(state.errors).toEqual([]);
+});
