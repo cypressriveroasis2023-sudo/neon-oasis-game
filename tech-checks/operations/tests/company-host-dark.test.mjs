@@ -8,14 +8,14 @@ const css=readFileSync(new URL('../../company-host-theme.css',import.meta.url),'
 test('dark host preserves script bodies and URLs except reviewed extensions and integration cache versions',()=>{
   assert.equal(html.split('service-basics-host.js?v=phone-jobs-20261208').length-1,1);
   assert.equal(html.split('service-basics-host.css?v=20261016e').length-1,1);
-  assert.equal(html.split('app.js?v=owner-session-recovery-20261022').length-1,1);
+  assert.equal(html.split('app.js?v=hino-truck-20261211').length-1,1);
   const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=owner-handoff-desk-20261022"></script>';
   assert.equal(html.split(ownerHostTag).length-1,1);
   // Reviewed extension: the Watchful setup check (James's install checklist spec, PR #603).
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
-  const startHereTag='    <script type="module" src="./start-here/host.js?v=inspection-phone-v1"></script>\n';
+  const startHereTag='    <script type="module" src="./start-here/host.js?v=hino-truck-v1"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   const originalHost=html.replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=phone-jobs-20261208"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
@@ -33,7 +33,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const scripts=[...originalHost.replace(dailyHostTags[0],'').replace('<script type="module" src="./it-ticket-instructions-host.js?v=service-ticket-instructions-20261010"></script>','').replace('<script type="module" src="./verified-it-fleet-host.js?v=it-fleet-parity-20261022"></script>','').replace('production-assignments-host.js?v=operations-assigned-prep-20261006','production-assignments-host.js?v=operations-v100-phase2-20261004').replace('<link rel="stylesheet" href="./cos-eye-branding.css?v=20261018-cos-centered">\n<script defer src="./cos-eye-branding.js?v=20261018-cos-centered"></script>\n','').matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(match=>match[0]);
   assert.equal(scripts.length,8);
   // Baseline main 9af5916e: includes full inline bodies and external module URLs.
-  const baselineScripts=scripts.join('\n').replace('app.js?v=owner-session-recovery-20261022','app.js?v=owner-single-paint-20260929d').replace('operations-host.js?v=unified-fleet-20261013','operations-host.js?v=operations-v100-phase2-20261004');
+  const baselineScripts=scripts.join('\n').replace('app.js?v=hino-truck-20261211','app.js?v=owner-single-paint-20260929d').replace('operations-host.js?v=unified-fleet-20261013','operations-host.js?v=operations-v100-phase2-20261004');
   assert.equal(createHash('sha256').update(baselineScripts).digest('hex'),'3794b35dcb29cf38aeacc107c543259c5b53ccde8e454e4b3aa294463319682d');
 });
 test('dark host selects dark browser chrome before blocking styles and preserves state ownership',()=>{

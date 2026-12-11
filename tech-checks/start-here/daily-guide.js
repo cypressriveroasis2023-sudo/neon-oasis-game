@@ -113,7 +113,22 @@ const inspectionQuestions = {
   'Trailer plug connected; lights and signals working': 'Is the trailer plug connected, with its lights and signals working?',
   'Jack / supports secured for travel': 'Are the jack and supports secured for travel?',
   'Load balanced and equipment tied down': 'Is the load balanced and the equipment tied down?',
-  'No visible structural damage or unsafe condition': 'Is the trailer free of visible structural damage or unsafe conditions?'
+  'No visible structural damage or unsafe condition': 'Is the trailer free of visible structural damage or unsafe conditions?',
+  // Hino truck (flatbed with the Donkey forklift); labels from hinoLabels in technician-wizard-owner-dashboard-v5.js.
+  'HINO TRUCK: Tires appear safe and properly inflated': 'Do the Hino truck tires look safe and properly inflated?',
+  'HINO TRUCK: Headlights, turn signals and brake lights working': 'Are the Hino truck headlights, turn signals and brake lights working?',
+  'HINO TRUCK: Windshield and mirrors safe and clear': 'Are the Hino truck windshield and mirrors safe and clear?',
+  'HINO TRUCK: No visible fluid leaks under the truck': 'Is the Hino truck free of visible fluid leaks?',
+  'HINO TRUCK: Fuel level enough for today\'s route': 'Does the Hino truck have enough fuel for today’s route?',
+  'FLATBED: Load strapped or chained down': 'Is the load on the flatbed strapped or chained down?',
+  'FLATBED: Load balanced, nothing loose': 'Is the flatbed load balanced, with nothing loose?',
+  'FLATBED: No body or flatbed damage or unsafe condition': 'Is the truck body and flatbed free of damage or unsafe conditions?',
+  'DONKEY FORKLIFT: Locked on its mount for travel': 'Is the Donkey forklift locked on its mount for travel?',
+  'DONKEY FORKLIFT: Tires safe, no cuts or flats': 'Do the forklift tires look safe, with no cuts or flats?',
+  'DONKEY FORKLIFT: Forks, mast and chains not cracked or bent': 'Are the forklift forks, mast and chains free of cracks and bends?',
+  'DONKEY FORKLIFT: No leaks, fuel and fluid levels OK': 'Is the forklift free of leaks, with fuel and fluids at the right level?',
+  'DONKEY FORKLIFT: Horn, lights and backup alarm working': 'Are the forklift horn, lights and backup alarm working?',
+  'DONKEY FORKLIFT: Brakes, steering, lift and tilt working': 'Do the forklift brakes, steering, lift and tilt work?'
 };
 export function syncInspectionQuestion(card, enabled) {
   const options = card?.querySelector('.wl-question .wl-options');

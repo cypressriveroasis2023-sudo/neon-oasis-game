@@ -53,6 +53,11 @@ const liveDb={auth:{onAuthStateChange:fn=>{subscriptions.push(fn);return {};},ge
       fixture.readiness.inventory_ready=true;fixture.reports=[{id:args.p_report_id,delivery_status:'blocked'}];if(fixture.loseResponse){fixture.loseResponse=false;return {error:{message:'Synthetic response lost'}};}return {data:{id:args.p_report_id,inventory_ready:true}};
     }
     if(name==='service_departure_readiness_v1')return fixture.failRead?{error:{message:'Synthetic unavailable'}}:{data:structuredClone(fixture.readiness)};
+    if(name==='submit_morning_check_v3'){
+      if(fixture.failMorning)return {error:{message:'Synthetic inspection save failed'}};
+      fixture.morning={truck_checks:{},taking_trailer:false,trailer_checks:null,taking_hino:true,hino_checks:args.p_hino_checks};
+      fixture.readiness.inspection_ready=true;return {data:{}};
+    }
     if(name==='submit_morning_check'){
       if(fixture.failMorning)return {error:{message:'Synthetic inspection save failed'}};
       fixture.morning={truck_checks:args.p_truck_checks,taking_trailer:args.p_taking_trailer,trailer_checks:args.p_trailer_checks};
