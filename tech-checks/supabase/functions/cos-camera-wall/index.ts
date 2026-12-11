@@ -18,7 +18,7 @@ const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const BUCKET = 'camera-wall';
-const BATCH = 48, WORKERS = 8, BUDGET_MS = 80_000;
+const BATCH = 96, WORKERS = 8, BUDGET_MS = 80_000;
 
 function headers(request: Request): Headers {
   const h = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
