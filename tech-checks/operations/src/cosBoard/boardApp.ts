@@ -1164,7 +1164,7 @@ function camsBox(v){
      port (1400 → .14, 1500 → .15, 1600 → .16, 1700 → .17, 1900 → .19; https on the same port + 43). */
   const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
   const nvr = nvrWeb(v);
-  const camLinks = c => !nvr && v.u.s!=="a" && ip && c.p ? h("span",{class:"camlinks"},
+  const camLinks = c => !nvrOnly(v) && v.u.s!=="a" && ip && c.p ? h("span",{class:"camlinks"},
     h("a",{class:"lk camlk",href:"http://"+ip+":"+c.p,target:"_blank",rel:"noopener noreferrer"},"Web"),
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
@@ -1186,6 +1186,9 @@ function camAddr(ip, c){
    camera's 1400-1700 port. */
 const NVR_WEB_PORTS = [81, 80, 1900];
 const nvrWeb = v => !!v && (v.type==="Ranger" || v.type==="Spotter");
+/* A Ranger is one NVR: only the unit's web page. A Spotter can carry several cameras, each with its own page, so it
+   keeps those links beside the unit's 81/80/1900. */
+const nvrOnly = v => !!v && v.type==="Ranger";
 function nvrLinks(ip){ return NVR_WEB_PORTS.map(port=>h("a",{class:"lk camlk",href:"http://"+ip+(port===80?"":":"+port),target:"_blank",rel:"noopener noreferrer"},"Web :"+port)); }
 function portRows(ip, ports){ return h("div",{class:"camaddr ports"},...ports.map(([label,port,proto])=>h("a",{class:"lk camlk",href:proto+"://"+ip+((port===80||port===443)?"":":"+port),target:"_blank",rel:"noopener noreferrer"},label+" :"+port))); }
 /* The unit's InHand router, from the 30-minute InHand pull. A hint only: router up never means the cameras are up.
@@ -1381,7 +1384,7 @@ function openBox(v){
   if(v.type==="Helios" || /^Helios/.test(v.type)) sys.push(lk("Victron VRM","https://vrm.victronenergy.com/"));
   sys.push(lk("Watchful","https://v2.watchful.co.nz/alerts"));
   if(v.ip && IPV4.test(v.ip)){
-    const ports = u.s==="v" && nvrWeb(v) ? NVR_WEB_PORTS.map(p=>["Web :"+p,"http",p]) : u.s==="a" ? [["Web","http",80],["HTTPS","https",443],["HTTPS 8443","https",8443]] : u.s==="v" ? [["Port 80","http",80],["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : [];
+    const ports = u.s==="v" && nvrOnly(v) ? NVR_WEB_PORTS.map(p=>["Web :"+p,"http",p]) : u.s==="v" && nvrWeb(v) ? [...NVR_WEB_PORTS.map(p=>["Web :"+p,"http",p]),["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : u.s==="a" ? [["Web","http",80],["HTTPS","https",443],["HTTPS 8443","https",8443]] : u.s==="v" ? [["Port 80","http",80],["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : [];
     for(const [label,proto,port] of ports) own.push(lk(label, proto+"://"+v.ip+((port===80||port===443) ? "" : ":"+port)));
   }
   if(u.ri && IPV4.test(u.ri) && /^\d+$/.test(u.rp)) own.push(lk("Router page", "http://"+u.ri+":"+u.rp));
@@ -3174,7 +3177,7 @@ function drawCams(){
 function camRow(x){
   const st = x.st==="on" ? ["ok","Online"] : x.st==="off" ? ["bad","Offline"+(x.lo ? " since "+when(x.lo) : "")] : ["unk","No reading"];
   const links=[];
-  if(!x.speaker && x.ip && nvrWeb(x.v)) links.push(...nvrLinks(x.ip));
+  if(!x.speaker && x.ip && nvrOnly(x.v)) links.push(...nvrLinks(x.ip));
   else if(x.speaker && x.ip) links.push(h("a",{class:"lk camlk",href:"http://"+x.ip+":"+x.p,target:"_blank",rel:"noopener noreferrer"},"Web"));
   else if(x.ip && x.p){ links.push(h("a",{class:"lk camlk",href:"http://"+x.ip+":"+x.p,target:"_blank",rel:"noopener noreferrer"},"Web")); links.push(h("a",{class:"lk camlk",href:"https://"+x.ip+":"+(x.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")); }
   else if(x.ip && x.v.u.s==="a"){ links.push(h("a",{class:"lk camlk",href:"http://"+x.ip,target:"_blank",rel:"noopener noreferrer"},"Web :80")); links.push(h("a",{class:"lk camlk",href:"https://"+x.ip+":8443",target:"_blank",rel:"noopener noreferrer"},"HTTPS :8443")); }

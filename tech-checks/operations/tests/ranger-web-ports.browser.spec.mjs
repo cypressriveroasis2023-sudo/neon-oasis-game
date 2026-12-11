@@ -9,13 +9,13 @@ const unit = (name, extra = {}) => ({
   cameras: 1, online: 1, offline: 0, unknown: 0, down: [], onlineInShop: false, publicIp: '203.0.113.42', observedAt: fresh,
   cameraList: [{name: name + ' / Cam 1', status: 'online', atSite: true, port: 1400}], source: 'star4live', ...extra,
 });
-const rows = [unit('RANGER 002'), unit('SOLARSPOTTER 001', {publicIp: '203.0.113.43', cameraList: [{name: 'SOLARSPOTTER 001 / Cam 1', status: 'online', atSite: true, port: 1400}]})];
+const rows = [unit('RANGER 002'), unit('SPOTTER 202', {publicIp: '203.0.113.44', cameras: 2, online: 2, cameraList: [{name: 'SPOTTER 202 / Cam 1', status: 'online', atSite: true, port: 1400}, {name: 'SPOTTER 202 / Cam 2', status: 'online', atSite: true, port: 1500}]}), unit('SOLARSPOTTER 001', {publicIp: '203.0.113.43', cameraList: [{name: 'SOLARSPOTTER 001 / Cam 1', status: 'online', atSite: true, port: 1400}]})];
 const report = {contract: 'COS_STAR_UNIT_STATUS_V1', units: rows.map((r, i) => ({...r, productId: String(3000000 + i)})), counts: countUnits(rows),
   feed: {provider: 'star4live', syncedAt: fresh, status: 'ok', enabled: true, fresh: true, ageMs: 1000},
   handEditsRead: true, otherSourcesRead: true, canEdit: true, refreshedAt: fresh, source: 'Star4Live'};
 const inBoard=(host,fn,input)=>host.evaluate((element,[source,a])=>(0,eval)('('+source+')')(element.cosBoardRoot,a),[fn.toString(),input]);
 
-test('Ranger card opens the unit web page at 81, 80 and 1900; a Solar Spotter keeps each camera port', async ({page},info)=>{
+test('Ranger card opens the unit web page at 81, 80 and 1900; a Spotter adds them beside each camera port; a Solar Spotter keeps each camera port', async ({page},info)=>{
   test.skip(info.project.name!=='mobile-390', 'phone width');
   const {app} = await mountFleet(page,false,{cameraStatus:report,skipInitialFieldCount:true});
   const host=app.locator('.cos-board-host');
@@ -28,6 +28,10 @@ test('Ranger card opens the unit web page at 81, 80 and 1900; a Solar Spotter ke
   await page.screenshot({path:info.outputPath('ranger-002-card.png')});
   const apps=await inBoard(host,root=>{ root.querySelector('[aria-controls="cardApps"]').click(); return [...root.querySelectorAll('#cardApps a')].map(a=>a.textContent).filter(t=>/^Web :|^Port /.test(t)); });
   assert.deepEqual(apps,['Web :81','Web :80','Web :1900']);
+  await inBoard(host,root=>root.querySelector('#panel .close').click());
+  const spotter=await open('Spotter 202');
+  assert.deepEqual(spotter.map(x=>x[1]),['http://203.0.113.44:81','http://203.0.113.44','http://203.0.113.44:1900',
+    'http://203.0.113.44:1400','https://203.0.113.44:1443','http://203.0.113.44:1500','https://203.0.113.44:1543']);
   await inBoard(host,root=>root.querySelector('#panel .close').click());
   const solar=await open('Solar Spotter 001');
   assert.deepEqual(solar.map(x=>x[1]),['http://203.0.113.43:1400','https://203.0.113.43:1443']);
