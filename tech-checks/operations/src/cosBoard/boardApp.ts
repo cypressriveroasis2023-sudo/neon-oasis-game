@@ -3291,6 +3291,8 @@ function tvSetClose(){ const box=$("tvSet"); if(!box) return; box.hidden=true; b
 /* ---------- start ---------- */
 const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], sd:["viewSd","tabSd"], wall:["viewWall","tabWall"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
 function setView(vw){ S.view=vw; placeMap(); for(const [k,[sec,tab]] of Object.entries(VIEWS)){ $(sec).hidden = k!==vw; $(tab).setAttribute("aria-selected",String(k===vw)); }
+  /* phone: the tab row scrolls sideways, so keep the chosen tab in sight */
+  if(!W.wide && VIEWS[vw]){ const tb=$(VIEWS[vw][1]), row=tb && tb.parentElement; if(row && row.scrollWidth>row.clientWidth) row.scrollLeft=Math.max(0, tb.offsetLeft - 16); }
   if(vw!=="map"){ M.drop=null; M.sel=null; }
   if(vw==="activity") drawActivity(); if(vw==="cams") drawCams(); if(vw==="down") drawDown(); if(vw==="sd") drawSd(); if(vw==="wall") drawWall(); if(vw==="punch" && S.meta) drawPunch(); if(vw==="map" || W.side) drawMap(); if(vw==="manager") mgOpen(); }
 $("tabBoard").addEventListener("click",()=>setView("board"));

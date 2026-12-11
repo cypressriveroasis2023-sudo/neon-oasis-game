@@ -1519,3 +1519,38 @@ test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => 
   await page.screenshot({path: dir + '-desk.png'});
   expect(state.errors).toEqual([]);
 });
+
+// Look pictures only (SHOT_DIR set): every tab, at each width, for before/after comparison.
+test('look pictures: every tab', async ({page}, info) => {
+  test.skip(!process.env.SHOT_DIR, 'pictures only');
+  const dir = process.env.SHOT_DIR + '/tabs-' + info.project.name;
+  const {host} = await (async () => {
+    const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units), advancingClock: true});
+    const host = app.locator('.cos-board-host'); await expect(host).toBeVisible(); return {host, state};
+  })();
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const ok = json => route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json});
+  const iso = m => new Date(Date.parse('2026-10-06T17:00:00Z') - m * 60000).toISOString();
+  await page.route('**/functions/v1/cos-down-alerts', ok({contract: 'COS_DOWN_ALERTS_V1', at: iso(0), mode: 'dry_run', today: {down: 3, back: 4, emails: 6},
+    down: [{unit: 'SPOTTER 002', key: 'SPOTTER:2', site: 'Fixture depot', customer: 'Fixture customer', since: iso(840), confirmed: iso(835), route: 'CUSTOMER', group: 'customer', cls: '110_presumed', customerState: 'held_hours', to: ['office@example.com'], cc: []}],
+    checking: [{unit: 'SPOTTER 003', key: 'SPOTTER:3', since: iso(4), lastResult: 'no_answer'}], standing: [], repeat: [{unit: 'SPOTTER 003', key: 'SPOTTER:3', times: 6, last: iso(35), site: 'Fixture yard'}],
+    recent: [{unit: 'HELIOS 001', key: 'HELIOS:1', site: 'Fixture yard', started: iso(70), closed: iso(29), route: 'CUSTOMER'}], emails: []}));
+  const pic = id => 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/' + id + '.mp4?token=t';
+  await page.route('**/functions/v1/cos-camera-wall', ok({cameras: [
+    {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: iso(30), ok: true, url: pic(1)},
+    {id: 2, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: iso(400), ok: false, error: 'camera did not answer', url: pic(2)},
+    {id: 3, unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: iso(50), ok: true, url: pic(3)},
+    {id: 4, unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 2', placement: 'FIELD', customer: 'Fixture', takenAt: iso(50), ok: true, url: pic(4)}]}));
+  await page.route('**/storage/v1/object/sign/camera-wall/**', route => route.fulfill({status: 404}));
+  await page.route('**/functions/v1/cos-sd-check', ok({day: '2026-10-05', checkedAt: iso(500), mailed: true, counts: {red: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
+    cameras: [{id: 1, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', placement: 'FIELD', customer: 'Fixture customer', verdict: 'red', reason: 'No video recorded all day', recordedS: 0, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: iso(500)}]}));
+  await page.clock.fastForward(15 * 60000 + 5000);
+  for (const id of ['tabWall', 'tabDown', 'tabSd']) await inBoard(host, (root, t) => root.getElementById(t).click(), id);
+  await page.waitForTimeout(800);
+  for (const id of ['tabBoard', 'tabMap', 'tabCams', 'tabDown', 'tabWall', 'tabSd', 'tabTech', 'tabManager', 'tabPunch', 'tabActivity']) {
+    const shown = await inBoard(host, (root, t) => { const b = root.getElementById(t); if (!b || b.hidden) return false; b.click(); return true; }, id);
+    if (!shown) continue;
+    await page.waitForTimeout(500);
+    await page.screenshot({path: dir + '-' + id.slice(3).toLowerCase() + '.png'});
+  }
+});

@@ -23,6 +23,13 @@ export const BOLD_ICONS: Record<string, string> = {
   sd: SVG('<path d="M8 3h7.5L19 6.5V20a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M10.5 3v3.5M13.5 3v3.5"/>'),
   search: SVG('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
   clip: SVG('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 6v12M17 6v12M3 10h4M3 14h4M17 10h4M17 14h4"/>'),
+  board: SVG('<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>'),
+  map: SVG('<path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/>'),
+  bell: SVG('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>'),
+  wall: SVG('<rect x="3" y="4" width="8" height="6.5" rx="1.5"/><rect x="13" y="4" width="8" height="6.5" rx="1.5"/><rect x="3" y="13.5" width="8" height="6.5" rx="1.5"/><rect x="13" y="13.5" width="8" height="6.5" rx="1.5"/>'),
+  check: SVG('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.3 2.3 4.7-5"/>'),
+  person: SVG('<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
+  punch: SVG('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.3 1.3L7 5M3.5 12l1.3 1.3L7 11M3.5 18l1.3 1.3L7 17"/>'),
   chip: SVG('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>'),
 };
 
@@ -62,7 +69,67 @@ export function boldPaint(el: HTMLElement | null, title: string, iconInto?: HTML
 }
 
 /* color-mix keeps every tint from the one --tone value; browsers without it fall back to the plain card. */
-export const BOLD_CSS = `
+/* A line icon as a CSS mask, so a tab gets its icon from CSS alone (its text, which the tests and code read, is untouched). */
+const MASK = (name: string) => 'url("data:image/svg+xml,' + encodeURIComponent(
+  (BOLD_ICONS[name] || '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" ')) + '")';
+/* Each board tab: its icon and colour. Chrome only; the red Alerts / SD cards warning keeps its own red. */
+const TABS: Array<[string, string, string]> = [
+  ['tabBoard', 'board', '#d8bf8a'], ['tabMap', 'map', '#b18cff'], ['tabCams', 'cam', '#4f9dff'], ['tabDown', 'bell', '#ff9b50'],
+  ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#9aa7bd'],
+  ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#7d8bff'],
+];
+const TAB_CSS = TABS.map(([id, icon, c]) => `#${id}{--tone:${c};--ic:${MASK(icon)}}`).join('\n');
+
+export const BOLD_CSS = TAB_CSS + `
+/* ---------- tabs: one coloured icon each; phone = one clean scrolling row ---------- */
+#cosb:not(.tv) .tabs .tab{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:750;white-space:nowrap}
+#cosb:not(.tv) .tabs .tab::before{content:"";flex:none;width:17px;height:17px;background:var(--tone,#9aa7bd);-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat;opacity:.85}
+#cosb:not(.tv) .tabs .tab:hover{color:#eef1f6;border-color:color-mix(in srgb,var(--tone) 45%,transparent)}
+#cosb:not(.tv) .tabs .tab[aria-selected="true"]{color:#fff;border-color:color-mix(in srgb,var(--tone) 75%,transparent);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--tone) 30%,transparent),color-mix(in srgb,var(--tone) 8%,transparent)),#161b25;
+  box-shadow:0 8px 20px -12px var(--tone),inset 0 1px 0 rgba(255,255,255,.08)}
+#cosb:not(.tv) .tabs .tab[aria-selected="true"]::before{opacity:1;filter:drop-shadow(0 0 6px var(--tone))}
+#cosb:not(.tv) .tabs .tab.alert::after{margin-left:2px}
+#cosb:not(.tv) #tabSd.alert,#cosb:not(.tv) #tabDown.alert{color:#fff}
+#cosb:not(.wide):not(.tv) .tabs{display:flex!important;grid-auto-flow:unset;gap:7px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 28px 4px 0;margin-right:-16px;
+  -webkit-mask:linear-gradient(90deg,#000 82%,transparent);mask:linear-gradient(90deg,#000 82%,transparent)}
+#cosb:not(.wide):not(.tv) .tabs .tab{flex:none!important;min-height:42px!important;padding:8px 14px!important;font-size:14.5px!important;border-radius:999px!important;scroll-snap-align:start}
+.cosb.wide:not(.tv) .top .tabs{flex:1 1 auto!important;min-width:0;overflow-x:auto;gap:4px}
+.cosb.wide:not(.tv) .top .tabs .tab{flex:none;padding:7px 10px;font-size:14px;gap:6px}
+.cosb.wide:not(.tv) .top .tabs .tab::before{width:15px;height:15px}
+
+/* ---------- desk: every tab uses the whole width (it shrank to its content, so it was thin and jumped) ---------- */
+#cosb.wide:not(.tv)>main{margin-left:0;margin-right:0;width:100%;max-width:none;box-sizing:border-box;align-self:stretch}
+#cosb.wide:not(.tv) #dnBody{max-width:none}
+#cosb.wide:not(.tv) .dncards{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
+#cosb.wide:not(.tv) #viewPunch>*,#cosb.wide:not(.tv) #viewActivity>*{max-width:none}
+@media (min-width:900px){.sdlist{grid-template-columns:repeat(auto-fill,minmax(440px,1fr))!important}}
+#cosb.wide:not(.tv) .wgrid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+
+/* ---------- Wall: the SD cards look ---------- */
+.wtop{position:relative;overflow:hidden;margin:4px 0 14px;padding:18px 18px 14px;border-radius:20px;border:1px solid rgba(34,195,230,.3);
+  background:radial-gradient(90% 120% at 100% 0%,rgba(34,195,230,.18),transparent 60%),linear-gradient(160deg,#171c27,#0f131b)}
+.wtop h2{margin:2px 0 4px!important;font-size:clamp(22px,3.2vw,28px)!important;font-weight:900;color:#fff!important;letter-spacing:-.015em}
+.wtop h2::before{content:"";display:inline-block;width:26px;height:26px;margin-right:10px;vertical-align:-4px;background:#22c3e6;-webkit-mask:${MASK('wall')} center/contain no-repeat;mask:${MASK('wall')} center/contain no-repeat;filter:drop-shadow(0 0 8px #22c3e6)}
+.wtop .note{color:#b9c3d2}
+.wstat{position:relative;overflow:hidden;min-height:96px;border-radius:18px!important;box-shadow:0 14px 28px -16px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.28)!important;border:0;cursor:pointer}
+.wstat::after{content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;background:rgba(255,255,255,.12)}
+.wstat b{font-size:40px!important;font-weight:900;letter-spacing:-.02em}
+.wstat span{font-size:15px!important;font-weight:850!important}
+.wstat.w-down{background:linear-gradient(155deg,#ff6a6f,#d32a31 55%,#8f1117)!important}
+.wstat.w-unknown{background:linear-gradient(155deg,#7d8799,#4e5668 55%,#30353f)!important}
+.wstat.w-up{background:linear-gradient(155deg,#5ce898,#1fb25f 55%,#0d6c36)!important}
+.wstat.w-pics{background:linear-gradient(155deg,#f3e2b8,#d8bf8a 55%,#9a7b3f)!important}
+.wtile{border-radius:16px!important;box-shadow:0 12px 26px -18px #000!important}
+.wtile video,.wtile .wpic{background:#05070b}
+
+/* ---------- Cameras, Punch list, Changes: cards with a colour edge ---------- */
+#viewCams .row,#camList>*{border-radius:16px}
+#viewCams .count,#viewPunch .count,#viewActivity .count{font-weight:850;letter-spacing:.12em}
+#activity>li,#punchList>.row,#punchList>.fcard{border-radius:16px}
+#viewActivity #actNote,#viewCams #camNote{color:#aeb8c8}
+#cosb:not(.tv) .empty{border-radius:16px;border:1px dashed rgba(216,191,138,.28);background:rgba(216,191,138,.04);color:#cfd6e1;font-weight:650;padding:22px}
+`.replace(/^/, '') + `
 /* ---------- unit card: shortcut tiles ---------- */
 #cosb #panel .card-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 0}
 #cosb #panel .card-shortcuts .card-jump.bold{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:88px;padding:12px 8px 10px;
