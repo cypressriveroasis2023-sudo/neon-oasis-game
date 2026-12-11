@@ -1385,3 +1385,43 @@ test('the Cameras tab lists every field camera with its address and port, and th
   expect(await panel(host)).toContain('203.0.113.42:1400');
   expect(state.errors).toEqual([]);
 });
+
+// Camera Desk (James, 11 Dec 2026): find recordings, pull a clip and read a camera's own info from the unit card.
+test('the Camera Desk finds recordings, pulls a clip and reads camera info for an Owner', async ({page}, info) => {
+  const {host, state} = await phoneBoard(page);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const asked = [];
+  const day = Math.floor(Date.UTC(2026, 9, 5, 5) / 1000); // 5 Oct 2026, midnight Central (CDT); the fixture clock is 6 Oct
+  await page.route('**/functions/v1/cos-camera-desk', route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON(); asked.push(body);
+    const json = body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
+      : body.action === 'clips' ? {clips: []}
+      : body.action === 'search' ? {segments: [{begin: body.begin, end: body.begin + 20000, motion: false}, {begin: body.begin + 25000, end: body.end, motion: false}, {begin: body.begin + 48000, end: body.begin + 48060, motion: true}]}
+      : body.action === 'clip' ? {camera: 'SPOTTER 002 / Cam 1', begin: body.begin, seconds: 30, codec: 'H.264', size: '1920x1080', bytes: 4000000, url: 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/incident-review/desk/x.mp4?token=t'}
+      : {camera: 'SPOTTER 002 / Cam 1', address: '203.0.113.42:1400', model: 'ALI-PB81-AI-D', firmware: 'GIPC-B6203', serial: '210235UCP', serialMatches: true};
+    return route.fulfill({status: 200, headers: cors, json});
+  });
+  await openUnit(host, 'Spotter 002');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#panel .card-shortcuts button')].map(b => b.firstChild.textContent))).toContain('Camera Desk');
+  await inBoard(host, root => root.querySelector('[aria-controls="cardDesk"]').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardDesk .dk-cam').length)).toBe(1);
+  await inBoard(host, root => { const d = root.querySelector('#cardDesk input[type=date]'); d.value = '2026-10-05'; d.dispatchEvent(new Event('change')); });
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => b.textContent === 'Find recordings').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardDesk .dk-bar i').length)).toBe(3);
+  expect(asked.find(a => a.action === 'search')).toMatchObject({camera_id: 415, begin: day});
+  expect(await inBoard(host, root => root.getElementById('cardDesk').textContent)).toContain('1 motion event');
+  await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').click());
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => b.textContent === 'Pull clip').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk video')?.getAttribute('src') || '')).toContain('/storage/v1/object/sign/incident-review/');
+  expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 30});
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => /info$/.test(b.textContent)).click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk .dk-info')?.textContent || '')).toContain('matches COS');
+  if (info.project.name === 'mobile-390') {
+    await inBoard(host, root => root.getElementById('cardDesk').scrollIntoView({block: 'start'}));
+    await page.screenshot({path: test.info().outputPath('camera-desk-1.png')});
+    await inBoard(host, root => root.querySelector('#cardDesk video').scrollIntoView({block: 'start'}));
+    await page.screenshot({path: test.info().outputPath('camera-desk-2.png')});
+  }
+  expect(state.errors).toEqual([]);
+});

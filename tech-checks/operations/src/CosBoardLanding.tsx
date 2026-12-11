@@ -19,6 +19,7 @@ import {readSchedule, type Schedule} from './mhelpSchedule';
 import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend} from './routerDetails';
 import {readSpeakers} from './heliosSpeakers';
+import {centralToUnix, deskCameras, deskClip, deskClips, deskInfo, deskSearch, unixToCentral} from './cameraDesk';
 import {readDownAlerts} from './downAlerts';
 import {askFreshReading, logContinue, readFixList, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
@@ -381,6 +382,17 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       loadRouters: () => readRouterDetails(),
       // The Helios IP speaker check (port 1700), Owner and IT only.
       loadSpeakers: () => readSpeakers(),
+      // Camera Desk (James, 11 Dec 2026): find recordings, pull a clip, read a camera's info. Owner and IT; the camera
+      // login stays on the server (Tech Check cos-camera-desk), which only reads from the camera.
+      desk: {
+        cameras: (unit: string) => deskCameras(unit),
+        clips: (unit: string) => deskClips(unit),
+        search: (cameraId: number, begin: number, end: number) => deskSearch(cameraId, begin, end),
+        clip: (cameraId: number, begin: number, seconds: number) => deskClip(cameraId, begin, seconds),
+        info: (cameraId: number) => deskInfo(cameraId),
+        toUnix: (date: string, time: string) => centralToUnix(date, time),
+        toCentral: (sec: number) => unixToCentral(sec),
+      },
       // Down alerts (James, 6 Dec): what the down-unit email watch knows now. Owner and IT only.
       loadDown: () => readDownAlerts(),
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
