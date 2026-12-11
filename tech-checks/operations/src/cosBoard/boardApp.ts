@@ -74,6 +74,40 @@ const DESK_CSS = `
 .desk .dk-info dt{opacity:.7}.desk .dk-info dd{margin:0}
 .desk h4{margin:14px 0 6px;font-size:14px;color:var(--cos-lux-strong,#e6d8b8)}
 `;
+/* Video wall (James, 11 Dec 2026): pictures big and edge to edge; the state reads in colour on every tile. */
+const WALL_CSS = `
+.wtop h2{margin:4px 0;font-size:20px;color:var(--cos-lux-strong,#e6d8b8)}
+.wstats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+@media (max-width:620px){.wstats{grid-template-columns:repeat(2,1fr)}}
+.wstat{padding:12px 14px;border-radius:14px;color:#fff;box-shadow:0 8px 20px rgba(0,0,0,.28);display:flex;flex-direction:column}
+.wstat b{font-size:30px;line-height:1}.wstat span{font-weight:700;font-size:14px;margin-top:2px}
+.wstat.w-down{background:linear-gradient(160deg,#e5484d,#a3171c)}.wstat.w-unknown{background:linear-gradient(160deg,#5b6474,#343a46)}
+.wstat.w-up{background:linear-gradient(160deg,#2fb867,#11733a)}.wstat.w-pics{background:linear-gradient(160deg,#d8bf8a,#9a7b3f);color:#1b1408}
+.chip.wdown{border-color:#e5484d;color:#ffb3b5}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:10px}
+@media (max-width:620px){.wgrid{grid-template-columns:1fr 1fr;gap:8px}}
+.wtile{display:block;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--cos-card,#10131a);color:inherit;font:inherit;text-align:left;cursor:pointer;box-shadow:var(--cos-card-edge);outline:3px solid transparent}
+.wtile.w-down{outline-color:#e5484d}.wtile.w-unknown{outline-color:#5b6474}
+.wtile:focus-visible{outline-color:var(--cos-lux,#d8bf8a)}
+.wpic{position:relative;aspect-ratio:16/9;background:#05070a;display:flex;align-items:center;justify-content:center}
+.wpic video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.wpic.big{aspect-ratio:auto;max-height:70vh;border-radius:10px;overflow:hidden}.wpic.big video{object-fit:contain;max-height:70vh}
+.wnone{font-size:12px;opacity:.7;padding:10px;text-align:center}
+.wst{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:800;text-transform:uppercase;background:#2fb867;color:#062012}
+.w-down .wst{background:#e5484d;color:#fff}.w-unknown .wst{background:#5b6474;color:#fff}.w-shop .wst{background:#3a4150;color:#ddd}
+.wage{position:absolute;bottom:6px;right:6px;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(0,0,0,.65);color:#fff}
+.wage.old{background:#f5b33a;color:#1b1408;font-weight:700}
+.wcap{padding:7px 9px}.wcap b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wcap small{display:block;font-size:11px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wbig{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:14px}
+.wbigin{width:min(1100px,100%);max-height:100%;overflow:auto;background:var(--cos-card,#10131a);border-radius:16px;padding:14px}
+.wbighead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}
+.wbighead b{display:block;font-size:17px}.wbighead small{opacity:.75}
+.wbig .dk-go{text-decoration:none;display:inline-block;padding:10px 16px;border-radius:10px;border:0;background:var(--cos-gold-button,#d8bf8a);color:var(--cos-gold-button-ink,#1b1408);font:inherit;font-weight:700;cursor:pointer}
+.wbig .dk-go.alt{background:transparent;color:inherit;border:1px solid rgba(255,255,255,.22);font-weight:600}
+.wbig .dk-msg{margin:6px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.05)}
+.wbig .links{display:flex;gap:8px;flex-wrap:wrap}
+`;
 /* SD cards tab (James, 11 Dec 2026): bold colour blocks so a service call jumps out. */
 const SD_CSS = `
 .sdtop h2{margin:4px 0 4px;font-size:20px;color:var(--cos-lux-strong,#e6d8b8)}
@@ -100,7 +134,7 @@ const SD_CSS = `
 .sdbar em{position:absolute;right:0;top:-18px;font-size:11px;font-style:normal;opacity:.7}
 #tabSd.alert{color:#fff;background:#a3171c}
 `;
-const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabDown\" aria-selected=\"false\" type=\"button\" aria-label=\"Down alerts\" hidden>Alerts</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabSd\" aria-selected=\"false\" type=\"button\" aria-label=\"SD cards\" hidden>SD cards</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewDown\" hidden>\n    <div id=\"dnBody\"><p class=\"note\">Loading the down alerts…</p></div>\n  </section>\n\n  <section id=\"viewSd\" hidden>\n    <div id=\"sdBody\"><p class=\"note\">Loading the SD card report…</p></div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
+const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabDown\" aria-selected=\"false\" type=\"button\" aria-label=\"Down alerts\" hidden>Alerts</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabWall\" aria-selected=\"false\" type=\"button\" aria-label=\"Video wall\" hidden>Wall</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabSd\" aria-selected=\"false\" type=\"button\" aria-label=\"SD cards\" hidden>SD cards</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewDown\" hidden>\n    <div id=\"dnBody\"><p class=\"note\">Loading the down alerts…</p></div>\n  </section>\n\n  <section id=\"viewWall\" hidden>\n    <div id=\"wallBody\"><p class=\"note\">Loading the video wall…</p></div>\n  </section>\n\n  <section id=\"viewSd\" hidden>\n    <div id=\"sdBody\"><p class=\"note\">Loading the SD card report…</p></div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
 /* A shadow root can be attached to an element only once, so a host that is mounted again gets its first root back. */
 const ROOTS = new WeakMap();
 
@@ -375,7 +409,7 @@ const STAND_CSS = `
 .pin circle.standpin{stroke:#060a11;stroke-width:2}
 .pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + SD_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + SD_CSS + WALL_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -3237,15 +3271,16 @@ function tvSetOpen(){
 function tvSetClose(){ const box=$("tvSet"); if(!box) return; box.hidden=true; box.replaceChildren(); }
 
 /* ---------- start ---------- */
-const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], sd:["viewSd","tabSd"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
+const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], sd:["viewSd","tabSd"], wall:["viewWall","tabWall"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
 function setView(vw){ S.view=vw; placeMap(); for(const [k,[sec,tab]] of Object.entries(VIEWS)){ $(sec).hidden = k!==vw; $(tab).setAttribute("aria-selected",String(k===vw)); }
   if(vw!=="map"){ M.drop=null; M.sel=null; }
-  if(vw==="activity") drawActivity(); if(vw==="cams") drawCams(); if(vw==="down") drawDown(); if(vw==="sd") drawSd(); if(vw==="punch" && S.meta) drawPunch(); if(vw==="map" || W.side) drawMap(); if(vw==="manager") mgOpen(); }
+  if(vw==="activity") drawActivity(); if(vw==="cams") drawCams(); if(vw==="down") drawDown(); if(vw==="sd") drawSd(); if(vw==="wall") drawWall(); if(vw==="punch" && S.meta) drawPunch(); if(vw==="map" || W.side) drawMap(); if(vw==="manager") mgOpen(); }
 $("tabBoard").addEventListener("click",()=>setView("board"));
 $("tabMap").addEventListener("click",()=>setView("map"));
 $("tabCams").addEventListener("click",()=>setView("cams"));
 $("tabDown").addEventListener("click",()=>{ setView("down"); void loadDown(); });
 $("tabSd").addEventListener("click",()=>{ setView("sd"); void loadSd(); });
+$("tabWall").addEventListener("click",()=>{ setView("wall"); void loadWall(); });
 $("camQ").addEventListener("input",e=>{ S.camQ=e.target.value; drawCams(); });
 $("actQ").addEventListener("input",e=>{ ACT.q=e.target.value; drawActivity(); });
 
@@ -3275,7 +3310,9 @@ const fixTick=setInterval(()=>{ void loadFix(); }, 15*60000);
 cleanups.push(()=>clearInterval(fixTick));
 const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
-void loadDown(); void loadSd();
+void loadDown(); void loadSd(); void loadWall();
+const wallTick=setInterval(()=>{ void loadWall(); }, 20*60000);
+cleanups.push(()=>clearInterval(wallTick));
 const sdTick=setInterval(()=>{ void loadSd(); }, 15*60000);
 cleanups.push(()=>clearInterval(sdTick));
 const dnTick=setInterval(()=>{ void loadDown(); }, 2*60000);
@@ -3285,6 +3322,99 @@ cleanups.push(()=>clearInterval(dnTick));
    What the down-unit email watch knows right now: who is down, what was emailed and to whom, what is held and why,
    which units keep dropping. Owner and IT only; when the read is refused or fails the tab stays hidden. Read only:
    nothing here sends an email or changes the watch. */
+/* ---------- Video wall (James, 11 Dec 2026) ----------
+   "I want to be able to view the cameras last image on each camera. Is there a way to get a video wall and see what is up
+   or down?" Every Alibi camera's last picture (refreshed about every 2 hours, and on tap), with that camera's own up/down
+   from the board's reading. Pictures load only as they scroll into view. Read-only at the cameras. */
+const WALL = { cams:null, at:0, f:"field", q:"", open:null, busy:false, msg:"", io:null };
+async function loadWall(){
+  if(!hooks || !hooks.wall || typeof hooks.wall.read!=="function") return;
+  try{
+    const r = await hooks.wall.read();
+    if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabWall").hidden = true; if(S.view==="wall") drawWall(); return; }
+    WALL.cams = r.data; WALL.at = Date.now();
+    $("tabWall").hidden = false;
+    if(S.view==="wall") drawWall();
+  }catch(_){ /* the tab keeps its last answer */ }
+}
+/* One wall camera with the board's own reading: unit (by key) and that camera's line (by name). */
+function wallState(c){
+  const k=squash(c.unit), v=S.vmap ? Object.values(S.vmap).find(x=>squash(x.k)===k) : null;
+  const list = v && S.dev && S.dev[v.k], cam = list && list.find(x=>squash(x.name)===squash(c.camera));
+  const shop = (v && v.place==="shop") || c.placement==="SHOP";
+  const st = shop ? "shop" : cam ? (cam.st===1 ? "up" : cam.st===0 ? "down" : "unknown") : v ? (v.status==="up" ? "up" : v.status==="down" ? "down" : "unknown") : "unknown";
+  return {v, st, shop, site: (v && v.site) || c.customer || ""};
+}
+const WALL_WORD = { up:"Up", down:"Down", unknown:"No reading", shop:"Shop" };
+const wallAge = iso => { const t=Date.parse(iso||""); return isFinite(t) ? when(Math.round(t/1000)) : ""; };
+const wallOld = iso => { const t=Date.parse(iso||""); return !isFinite(t) || Date.now()-t > 3*3600e3; };
+function wallVideo(url, eager){
+  /* A one-frame MP4 shows as a still. #t= makes phones paint the first frame without playing. */
+  const el=h("video",{muted:true,playsinline:true,preload:eager ? "auto" : "none","aria-hidden":"true"});
+  el.muted=true;
+  if(eager) el.src=url+"#t=0.01"; else el.dataset.src=url+"#t=0.01";
+  return el;
+}
+function wallLazy(box){
+  try{ if(WALL.io) WALL.io.disconnect(); }catch(_){}
+  if(typeof IntersectionObserver==="undefined"){ box.querySelectorAll("video[data-src]").forEach(v=>{ v.preload="auto"; v.src=v.dataset.src; }); return; }
+  WALL.io=new IntersectionObserver(es=>{ for(const e of es) if(e.isIntersecting){ const v=e.target; v.preload="auto"; v.src=v.dataset.src; v.removeAttribute("data-src"); WALL.io.unobserve(v); } },{rootMargin:"300px"});
+  box.querySelectorAll("video[data-src]").forEach(v=>WALL.io.observe(v));
+}
+function drawWall(){
+  const box=$("wallBody"); if(!box) return;
+  if(!WALL.cams){ box.replaceChildren(h("p",{class:"note",text:"Loading the video wall…"})); return; }
+  const all = WALL.cams.map(c=>Object.assign({c},wallState(c)));
+  const field = all.filter(x=>!x.shop);
+  const n = k => field.filter(x=>x.st===k).length;
+  const want=squash(WALL.q);
+  let list = WALL.f==="all" ? all : WALL.f==="field" ? field : WALL.f==="nopic" ? field.filter(x=>!x.c.url) : field.filter(x=>x.st===WALL.f);
+  if(want) list=list.filter(x=>[x.c.unit,x.c.camera,x.site].some(t=>t && squash(t).includes(want)));
+  const rank={down:0,unknown:1,up:2,shop:3};
+  list=list.slice().sort((a,b)=>rank[a.st]-rank[b.st] || a.c.unit.localeCompare(b.c.unit,undefined,{numeric:true}) || a.c.camera.localeCompare(b.c.camera,undefined,{numeric:true}));
+  const chip=(k,label,count)=>h("button",{class:"chip"+(k==="down"&&count?" wdown":""),type:"button","aria-pressed":String(WALL.f===k),onclick:()=>{ WALL.f=k; drawWall(); }},label+" "+count);
+  const tile=x=>{
+    const c=x.c, old=wallOld(c.takenAt);
+    return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWall(); }},
+      h("div",{class:"wpic"}, c.url ? wallVideo(c.url,false) : h("div",{class:"wnone",text: c.error ? "No picture yet · "+c.error : "No picture yet"}),
+        h("span",{class:"wst",text:WALL_WORD[x.st]}),
+        c.takenAt ? h("span",{class:"wage"+(old?" old":""),text:wallAge(c.takenAt)}) : null),
+      h("div",{class:"wcap"},h("b",{text:c.camera}),h("small",{text:[c.unit,x.site].filter(Boolean).join(" · ")})));
+  };
+  const kids=[
+    h("div",{class:"wtop"},h("h2",{text:"Video wall"}),
+      h("p",{class:"note",text:"Each Alibi camera's last picture, taken about every 2 hours. Up and Down are the board's own reading for that camera. Tap a picture to see it big or take a new one."})),
+    h("div",{class:"wstats"},
+      h("div",{class:"wstat w-down"},h("b",{text:String(n("down"))}),h("span",{text:"Down"})),
+      h("div",{class:"wstat w-unknown"},h("b",{text:String(n("unknown"))}),h("span",{text:"No reading"})),
+      h("div",{class:"wstat w-up"},h("b",{text:String(n("up"))}),h("span",{text:"Up"})),
+      h("div",{class:"wstat w-pics"},h("b",{text:String(field.filter(x=>x.c.url).length)}),h("span",{text:"With a picture"}))),
+    h("div",{class:"controls"},
+      h("input",{class:"search",type:"search",placeholder:"Find a camera, unit or site",value:WALL.q,"aria-label":"Find a camera, unit or site",oninput:ev=>{ WALL.q=ev.target.value; drawWall(); const i=$("wallBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
+      h("div",{class:"chips"},chip("field","Field",field.length),chip("down","Down",n("down")),chip("unknown","No reading",n("unknown")),chip("up","Up",n("up")),chip("nopic","No picture",field.filter(x=>!x.c.url).length),chip("all","With shop",all.length))),
+    list.length ? h("div",{class:"wgrid"},list.map(tile)) : h("div",{class:"empty",text:"Nothing matches."})];
+  const open = WALL.open!=null && all.find(x=>x.c.id===WALL.open);
+  if(open){
+    const c=open.c;
+    kids.push(h("div",{class:"wbig",role:"dialog","aria-modal":"true","aria-label":c.camera,onclick:ev=>{ if(ev.target.classList.contains("wbig")){ WALL.open=null; drawWall(); } }},
+      h("div",{class:"wbigin"},
+        h("div",{class:"wbighead"},h("div",null,h("b",{text:c.camera}),h("small",{text:[c.unit,open.site].filter(Boolean).join(" · ")})),
+          h("button",{class:"close",type:"button",onclick:()=>{ WALL.open=null; drawWall(); }},"Close")),
+        h("div",{class:"wpic big w-"+open.st}, c.url ? wallVideo(c.url,true) : h("div",{class:"wnone",text:"No picture yet"}),h("span",{class:"wst",text:WALL_WORD[open.st]})),
+        h("p",{class:"note",text: c.takenAt ? "Picture taken "+wallAge(c.takenAt)+"."+(wallOld(c.takenAt) ? " This is more than 3 hours old"+(open.st==="down" ? ": the camera is down, so this is how it last looked." : ".") : "") : "COS has no picture from this camera yet."+(c.error ? " Last try: "+c.error+"." : "")}),
+        WALL.msg ? h("p",{class:"dk-msg"+(WALL.busy?" run":" err"),role:"status",text:WALL.msg}) : null,
+        h("div",{class:"links"},
+          hooks.wall && typeof hooks.wall.snap==="function" ? h("button",{class:"dk-go",type:"button",disabled:WALL.busy,onclick:async()=>{
+            WALL.busy=true; WALL.msg="Taking a new picture… a few seconds."; drawWall();
+            const r=await hooks.wall.snap(c.id);
+            WALL.busy=false;
+            if(r && r.ok){ c.url=r.url; c.takenAt=r.takenAt; c.ok=true; c.error=null; WALL.msg=""; } else WALL.msg=(r && r.error) || "No picture came back.";
+            drawWall(); }},WALL.busy ? "Taking…" : "Take a new picture") : null,
+          open.v ? h("button",{class:"dk-go alt",type:"button",onclick:()=>{ WALL.open=null; openByName(c.unit); }},"Open unit") : null))));
+  }
+  box.replaceChildren(...kids);
+  wallLazy(box);
+}
 /* ---------- SD cards (James, 11 Dec 2026) ----------
    "I need a good way to check this and get a daily report so I can see if something is not working, abnormal, or has 0
    footage. That would be a service call." Tech Check's cos-sd-check reads every Alibi camera's card and its recording list
