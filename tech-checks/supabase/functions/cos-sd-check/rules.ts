@@ -49,8 +49,11 @@ export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey'; re
   if (!r.reached) return { verdict: 'grey', reason: 'Could not reach the camera' + (r.error && /refused/i.test(r.error) ? ' (sign-in refused)' : ' (offline or router down)') };
   let v: 'red' | 'amber' | 'green' = 'green', why = '';
   const rec = r.recorded_s ?? 0;
-  if (r.sd_num === 0) { v = 'red'; why = 'No SD card found in the camera'; }
+  /* A camera with no card of its own can still list a full day (Spotters and Hybrids record to the unit's recorder),
+     so a missing card is only a service call when there is no video either. */
+  if (r.sd_num === 0 && rec === 0) { v = 'red'; why = 'No SD card and no video all day'; }
   else if (rec === 0) { v = 'red'; why = 'No video recorded all day'; }
+  else if (r.sd_num === 0) { v = rec < FULL_DAY_S * GAP_SHARE ? 'amber' : 'green'; why = hours(rec) + ' recorded · no SD card in the camera (records to the unit recorder)'; }
   else if (r.sd_status != null && !SD_OK_STATUS.includes(r.sd_status)) { v = 'amber'; why = 'SD card reports status ' + r.sd_status + ' · ' + hours(rec) + ' recorded'; }
   else if (rec < FULL_DAY_S * GAP_SHARE) { v = 'amber'; why = 'Only ' + hours(rec) + ' of 24 h recorded'; }
   else if (r.week_old === false) { v = 'amber'; why = 'Nothing on the card from a week ago (card full early, too small, or replaced)'; }

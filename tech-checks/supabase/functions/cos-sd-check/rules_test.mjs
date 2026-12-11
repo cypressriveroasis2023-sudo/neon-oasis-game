@@ -15,6 +15,7 @@ test('overlaps count once and are clipped to the day', () => {
 test('verdicts', () => {
   assert.equal(judge({reached: false, error: 'timeout'}).verdict, 'grey');
   assert.equal(judge({reached: true, sd_num: 0, recorded_s: 0}).verdict, 'red');
+  assert.equal(judge({reached: true, sd_num: 0, recorded_s: 86400, week_old: true}).verdict, 'green');
   assert.equal(judge({reached: true, sd_num: 1, sd_status: 3, recorded_s: 0}).reason, 'No video recorded all day');
   assert.equal(judge({reached: true, sd_num: 1, sd_status: 3, recorded_s: 36000, week_old: true}).verdict, 'amber');
   assert.equal(judge({reached: true, sd_num: 1, sd_status: 3, recorded_s: 86400, week_old: false}).verdict, 'amber');
