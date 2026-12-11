@@ -1473,3 +1473,49 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wbig')?.textContent || '')).toContain('the camera is down, so this is how it last looked');
   expect(state.errors).toEqual([]);
 });
+
+// Look pictures only (SHOT_DIR set): the unit card's menus, the Camera Desk with results and the SD cards tab.
+test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => {
+  test.skip(!process.env.SHOT_DIR, 'pictures only');
+  const dir = process.env.SHOT_DIR + '/' + info.project.name;
+  const {host, state} = await (async () => {
+    const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units), advancingClock: true});
+    const host = app.locator('.cos-board-host'); await expect(host).toBeVisible(); return {host, state};
+  })();
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 3, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
+  await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, amber: 2, green: 2, grey: 1, notChecked: 0},
+    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 002', 'SPOTTER 002 / Cam 2', 'green', '24 h recorded · 238 GB card', 86400),
+      cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('SPOTTER 003', 'SPOTTER 003 / Cam 2', 'amber', 'Only 19 h of 24 h recorded', 68400),
+      cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'grey', 'In the shop', 0, {placement: 'SHOP'})]}}));
+  await page.route('**/functions/v1/cos-camera-desk', route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    const json = body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}, {id: 416, name: 'SPOTTER 002 / Cam 2', model: 'ALI-PB81-AI-D', port: 1500}]}
+      : body.action === 'clips' ? {clips: [{camera: 'SPOTTER 002 / Cam 1', begin: Math.floor(Date.UTC(2026, 9, 5, 18) / 1000), seconds: 30, url: 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/incident-review/desk/a.mp4?token=t', by: 'jmartin@camerasonsite.com', at: '2026-10-06T01:00:00Z'}]}
+      : body.action === 'search' ? {segments: [{begin: body.begin, end: body.begin + 20000, motion: false}, {begin: body.begin + 25000, end: body.end, motion: false}, {begin: body.begin + 48000, end: body.begin + 48060, motion: true}, {begin: body.begin + 60000, end: body.begin + 60090, motion: true}]}
+      : {};
+    return route.fulfill({status: 200, headers: cors, json});
+  });
+  await page.clock.fastForward(15 * 60000 + 5000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBeGreaterThan(0);
+  await page.screenshot({path: dir + '-sd.png'});
+  await inBoard(host, root => root.querySelector('#sdBody .sdlist').scrollIntoView({block: 'start'}));
+  await page.screenshot({path: dir + '-sd-2.png'});
+  await inBoard(host, root => root.querySelector('#sdBody .sdopen').click());
+  await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe('Spotter 002');
+  await page.screenshot({path: dir + '-card-1.png'});
+  await inBoard(host, root => { const p = root.getElementById('sheet'); p.scrollTop = p.clientHeight * 0.8; });
+  await page.screenshot({path: dir + '-card-2.png'});
+  await inBoard(host, root => root.querySelector('[aria-controls="cardDesk"]').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardDesk .dk-cam').length)).toBe(2);
+  await inBoard(host, root => { const d = root.querySelector('#cardDesk input[type=date]'); d.value = '2026-10-05'; d.dispatchEvent(new Event('change')); });
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => b.textContent === 'Find recordings').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardDesk .dk-bar i').length)).toBe(4);
+  await inBoard(host, root => root.getElementById('cardDesk').scrollIntoView({block: 'start'}));
+  await page.screenshot({path: dir + '-desk.png'});
+  expect(state.errors).toEqual([]);
+});

@@ -10,6 +10,7 @@
  *    still sends nothing. The work log and the board's own tech check form need a place to save and are off.
  */
 import {summarizeValarm} from '../valarmPreview';
+import {BOLD_CSS, boldPaint, boldIcon} from './boardBold';
 import mapData from './boardMap.json';
 import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA} from '../managerBridge';
@@ -409,7 +410,7 @@ const STAND_CSS = `
 .pin circle.standpin{stroke:#060a11;stroke-width:2}
 .pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + SD_CSS + WALL_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + SD_CSS + WALL_CSS + BOLD_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -1226,7 +1227,8 @@ function fold(box, title, line, openFirst){
   const d=h("details",{class:box.className+" fold",id:box.id||null});
   if(title in S.fold ? S.fold[title] : openFirst) d.open=true;
   d.addEventListener("toggle",()=>{ S.fold[title]=d.open; });
-  d.append(h("summary",null,h("span",{class:"ft",text:title}),line ? h("span",{class:"fl",text:line}) : null));
+  const sum=h("summary",null,h("span",{class:"ft",text:title}),line ? h("span",{class:"fl",text:line}) : null);
+  d.append(sum); boldPaint(d, title, sum);
   for(const k of [...box.childNodes]) if(k!==h3) d.append(k);
   return d;
 }
@@ -1440,13 +1442,15 @@ function toolsBar(v){
   return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy || Boolean(unavailable),"aria-busy":String(Boolean(checking)),onclick:()=>checkNow(v)},
     h("b",{text:checking ? "Checking…" : "Check this unit now"}),
     h("span",{text:checking ? "Waiting for the latest result" : unavailable || "Run a live connection check"})),
-    h("div",{class:"card-shortcuts","aria-label":"Camera card sections"},shortcuts.map(([label,id,off])=>h("button",{
+    h("div",{class:"card-shortcuts","aria-label":"Camera card sections"},shortcuts.map(([label,id,off])=>jumpTile(h("button",{
       class:"card-jump",type:"button",disabled:off,"aria-controls":off ? null : id,onclick:()=>open(id)
-    },label,off ? h("small",{text:"Not confirmed"}) : null)),
+    },label,off ? h("small",{text:"Not confirmed"}) : null), label)),
     /* James, 3 Dec (fix list): VCC and Star4Live one tap away at the top, not only inside Open in other apps. */
-    ...(v.u && v.u.s==="v" ? [h("a",{class:"card-jump card-app",href:"https://www.vigilantcontrolcenter.com/login",target:"_blank",rel:"noopener noreferrer"},"VCC"),
-      h("a",{class:"card-jump card-app",href:"https://global.star4live.com/userWeb/device/device-management",target:"_blank",rel:"noopener noreferrer"},"Star4Live")] : [])));
+    ...(v.u && v.u.s==="v" ? [jumpTile(h("a",{class:"card-jump card-app",href:"https://www.vigilantcontrolcenter.com/login",target:"_blank",rel:"noopener noreferrer"},"VCC"),"VCC"),
+      jumpTile(h("a",{class:"card-jump card-app",href:"https://global.star4live.com/userWeb/device/device-management",target:"_blank",rel:"noopener noreferrer"},"Star4Live"),"Star4Live")] : [])));
 }
+/* The shortcut keeps its label as its first child (tests and screen readers read it); the icon is appended and shown first by CSS. */
+function jumpTile(el, label){ boldPaint(el, label); const i=el.querySelector(".fi"); if(i){ el.append(i); i.style.order="-1"; } return el; }
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 /* Cards show the last part of an IP only. Copy IP and the unit links still use the whole address. */
 /* James, 3 Dec 2026: the card shows the full IP to him and IT (only they see the board). Printed IT sheets keep the last digits only. */
@@ -1727,7 +1731,9 @@ function deskBox(v){
   if(!d.el){
     d.body = h("div",{class:"desk-body"});
     d.sum = h("span",{class:"fl",text:"Find recordings · pull a clip · camera info"});
-    d.el = h("details",{class:"box fold desk",id:"cardDesk"},h("summary",null,h("span",{class:"ft",text:"Camera Desk"}),d.sum),d.body);
+    const sum = h("summary",null,h("span",{class:"ft",text:"Camera Desk"}),d.sum);
+    d.el = h("details",{class:"box fold desk",id:"cardDesk"},sum,d.body);
+    boldPaint(d.el, "Camera Desk", sum);
     d.el.addEventListener("toggle",()=>{ if(d.el.open && !d.cams && !d.busy) deskLoad(v, d); });
   }
   deskDraw(v, d);
@@ -1798,52 +1804,64 @@ function deskClipBlock(c){
 function deskDraw(v, d){
   if(!d.body) return;
   const busy = !!d.busy, cam = deskCam(d);
-  const kids = [h("p",{class:"note",text:"COS signs in to the camera with its stored login and only reads. Times are Central."})];
+  const hero = h("div",{class:"dk-hero"},boldIcon("desk"),h("div",null,h("b",{text:"Recorded video, straight from the camera"}),h("span",{text:"COS signs in to the camera with its stored login and only reads. Times are Central."})));
+  hero.firstChild.style.setProperty("--tone","#f2c14e");
+  const kids = [hero];
+  const step = (n, title, ...rest) => h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:String(n)}),title),...rest);
   if(d.cams && d.cams.length){
     kids.push(h("div",{class:"dk-cams",role:"group","aria-label":"Camera"},d.cams.map(c=>h("button",{class:"dk-cam",type:"button","aria-pressed":String(c.id===d.camId),disabled:busy,
-      onclick:()=>{ if(d.camId!==c.id){ d.camId=c.id; d.info=null; d.segs=null; d.msg=null; deskDraw(v,d); } }},c.name))));
+      onclick:()=>{ if(d.camId!==c.id){ d.camId=c.id; d.info=null; d.segs=null; d.msg=null; deskDraw(v,d); } }},boldIcon("cam"),h("span",{title:c.name},c.name.replace(/^.*\/\s*/,"") || c.name,c.port ? h("small",{text:"Port "+c.port}) : null)))));
     /* 1. find recordings */
     const inp = (type, value, set, extra) => h("input",Object.assign({type,value,disabled:busy,onchange:ev=>{ set(ev.target.value); }},extra||{}));
-    kids.push(h("h4",{text:"1. Find recordings"}),
-      h("div",{class:"dk-row"},
+    const s1 = [h("div",{class:"dk-row"},
         h("label",null,"Day",inp("date",d.day,x=>{d.day=x; d.clipDate=x;})),
         h("label",null,"From",inp("time",d.from,x=>d.from=x)),
         h("label",null,"To",inp("time",d.to,x=>d.to=x)),
-        h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>deskSearch(v,d)},"Find recordings")));
+        h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>deskSearch(v,d)},"Find recordings"))];
     if(d.segs && d.segs.list.length && d.segs.cam===(cam&&cam.name)){
       const {list,b,e} = d.segs, span = e-b, pct = x => Math.max(0,Math.min(100,(x-b)/span*100));
       const bar = h("div",{class:"dk-bar",title:"Tap to set the clip start there"},list.map(s=>h("i",{class:s.motion?"m":null,style:"left:"+pct(s.begin)+"%;width:"+Math.max(s.motion?1:.4,pct(s.end)-pct(s.begin))+"%"})));
       bar.addEventListener("click",ev=>{ const r=bar.getBoundingClientRect(); const t=Math.round(b+(ev.clientX-r.left)/r.width*span);
         const c=hooks.desk.toCentral(t); d.clipDate=c.date; d.clipTime=c.time; d.msg=null; deskDraw(v,d); });
       const rec = list.filter(s=>!s.motion).reduce((a,s)=>a+(s.end-s.begin),0), mot = list.filter(s=>s.motion);
-      kids.push(bar, h("div",{class:"dk-axis"},h("span",{text:deskTime(b)}),h("span",{text:"blue = recorded · yellow = motion"}),h("span",{text:deskTime(e)})),
+      const hrs = x => (x/3600 >= 10 ? Math.round(x/3600) : Math.round(x/360)/10)+" h";
+      const tk = sec => { const [H,M] = hooks.desk.toCentral(sec).time.split(":").map(Number); return ((H%12)||12)+(M?":"+String(M).padStart(2,"0"):"")+" "+(H<12?"AM":"PM"); };
+      const ticks = [0,.25,.5,.75,1].map(f=>h("span",{style:"left:"+(f*100)+"%",text:tk(Math.round(b+f*span))}));
+      s1.push(h("div",{class:"dk-stats"},
+          h("div",{class:"dk-stat rec"},h("b",{text:hrs(rec)}),h("span",{text:"recorded of "+hrs(span)})),
+          h("div",{class:"dk-stat mot"},h("b",{text:String(mot.length)}),h("span",{text:"motion event"+(mot.length===1?"":"s")})),
+          h("div",{class:"dk-stat gap"},h("b",{text:hrs(Math.max(0,span-rec))}),h("span",{text:"not recorded"}))),
+        bar, h("div",{class:"dk-ticks"},...ticks),
+        h("div",{class:"dk-key"},h("span",null,h("i",{class:"r"}),"Recorded"),h("span",null,h("i",{class:"m"}),"Motion"),h("span",null,h("i",{class:"g"}),"No recording"),h("span",{text:"Tap the bar to start a clip there"})),
         h("p",{class:"note",text:"Recorded "+Math.round(rec/60)+" of "+Math.round(span/60)+" minutes"+(mot.length?" · "+mot.length+" motion event"+(mot.length===1?"":"s"):" · no motion events")+"."}));
-      if(mot.length) kids.push(h("ul",{class:"dk-ev"},mot.slice(0,60).map(s=>h("li",null,h("span",{text:"Motion "+deskTime(s.begin)+" – "+deskTime(s.end)}),
+      if(mot.length) s1.push(h("ul",{class:"dk-ev"},mot.slice(0,60).map(s=>h("li",null,h("span",{text:"Motion "+deskTime(s.begin)+" – "+deskTime(s.end)}),
         h("button",{type:"button",disabled:busy,onclick:()=>{ const c=hooks.desk.toCentral(Math.max(s.begin-5,b)); d.clipDate=c.date; d.clipTime=c.time; d.msg=null; deskDraw(v,d); }},"Start clip here")))));
     }
+    kids.push(step(1,"Find recordings",...s1));
     /* 2. pull a clip */
-    kids.push(h("h4",{text:"2. Pull a clip"}),
+    kids.push(step(2,"Pull a clip",
       h("div",{class:"dk-row"},
         h("label",null,"Day",inp("date",d.clipDate,x=>d.clipDate=x)),
         h("label",null,"Starts at",inp("time",d.clipTime,x=>d.clipTime=x.length===5?x+":00":x,{step:"1"})),
         h("label",null,"Length",h("select",{disabled:busy,onchange:ev=>{ d.len=Number(ev.target.value); }},DESK_LENS.map(n=>h("option",{value:String(n),selected:n===d.len},n+" seconds")))),
-        h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>deskPull(v,d)},"Pull clip")));
+        h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>deskPull(v,d)},"Pull clip"))));
   }
   if(d.msg) kids.push(h("p",{class:"dk-msg"+(d.msg.err?" err":d.msg.run?" run":""),role:"status","aria-live":"polite",text:d.msg.text}));
   if(d.clip) kids.push(deskClipBlock(d.clip));
   if(d.cams && d.cams.length){
     /* 3. camera info */
-    kids.push(h("h4",{text:"Camera info"}));
+    const s3=[];
     if(d.info && cam && d.info.camera===cam.name){
-      const rows=[["Address",d.info.address],["Model",d.info.model],["Firmware",d.info.firmware],["Hardware",d.info.hardware],["Serial",d.info.serial ? d.info.serial+(d.info.serialMatches?" · matches COS":" · does NOT match COS") : null],["MAC",d.info.mac]].filter(x=>x[1]);
-      const dl=h("dl",{class:"dk-info"}); for(const [a,b] of rows) dl.append(h("dt",{text:a}),h("dd",{text:b})); kids.push(dl);
+      const rows=[["Address",d.info.address],["Model",d.info.model],["Firmware",d.info.firmware],["Hardware",d.info.hardware],["Serial",d.info.serial ? d.info.serial+(d.info.serialMatches?" · matches COS":" · does NOT match COS") : null,d.info.serial ? (d.info.serialMatches?"good":"bad") : null],["MAC",d.info.mac]].filter(x=>x[1]);
+      const dl=h("dl",{class:"dk-info"}); for(const [a,b,c] of rows) dl.append(h("div",null,h("dt",{text:a}),h("dd",{class:c||null,text:b}))); s3.push(dl);
     }
-    kids.push(h("div",{class:"dk-links"},h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>deskInfo(v,d)},d.info && cam && d.info.camera===cam.name ? "Read again" : "Read "+(cam?cam.name:"camera")+" info")));
+    s3.push(h("div",{class:"dk-links"},h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>deskInfo(v,d)},d.info && cam && d.info.camera===cam.name ? "Read again" : "Read "+(cam?cam.name:"camera")+" info")));
+    kids.push(step(3,"Camera info",...s3));
     /* clips already pulled */
     if(d.clips && d.clips.length){
-      kids.push(h("h4",{text:"Clips pulled for this unit (last 30 days)"}),
-        h("ul",{class:"dk-ev"},d.clips.map(c=>h("li",null,h("span",{text:c.camera+" · "+deskDay(c.begin)+" · "+Math.round(c.seconds)+" s"+(c.by?" · "+c.by.replace(/@.*/,""):"")}),
-          h("button",{type:"button",disabled:busy,onclick:()=>{ d.clip=c; deskDraw(v,d); }},"Play")))));
+      kids.push(h("div",{class:"dk-step"},h("h4",null,boldIcon("clip"),"Clips pulled for this unit (last 30 days)"),
+        h("ul",{class:"dk-ev clips"},d.clips.map(c=>h("li",null,h("span",{text:c.camera+" · "+deskDay(c.begin)+" · "+Math.round(c.seconds)+" s"+(c.by?" · "+c.by.replace(/@.*/,""):"")}),
+          h("button",{type:"button",disabled:busy,onclick:()=>{ d.clip=c; deskDraw(v,d); }},"Play"))))));
     }
   } else if(!d.cams && !busy && !d.msg){
     kids.push(h("button",{class:"dk-go",type:"button",onclick:()=>deskLoad(v,d)},"Open the Camera Desk"));
@@ -3445,25 +3463,46 @@ function drawSd(){
     if(want && ![x.unit,x.camera,x.customer].some(v=>v && squash(v).includes(want))) continue;
     if(!units.has(x.unit)) units.set(x.unit,[]); units.get(x.unit).push(x);
   }
+  const SD_ICON={red:"alert",amber:"eye",grey:"plug",green:"ok"};
   const stat=(k,label,sub)=>h("button",{class:"sdstat sd-"+k,type:"button","aria-pressed":String(SD.f===k),onclick:()=>{ SD.f = SD.f===k ? "all" : k; drawSd(); }},
-    h("b",{text:String(c[k]||0)}),h("span",{text:label}),sub ? h("small",{text:sub}) : null);
+    h("b",{text:String(c[k]||0)}),h("span",{text:label}),sub ? h("small",{text:sub}) : null,boldIcon(SD_ICON[k]));
+  const gb = mb => mb>=1024 ? (mb/1024 >= 100 ? Math.round(mb/1024) : Math.round(mb/102.4)/10)+" GB" : Math.round(mb)+" MB";
+  const fact = (icon, tone, text) => { const i=boldIcon(icon); i.style.setProperty("--tone",tone); return h("span",null,i,text); };
   const card=(unit,cams)=>{
     const worst=cams[0].verdict;
     return h("div",{class:"sdunit sd-"+worst},
       h("div",{class:"sdhead"},h("div",null,h("b",{text:unit}),h("small",{text:[cams[0].customer, cams[0].placement==="SHOP" ? "In the shop" : !cams[0].placement ? "Not matched in mHelp" : ""].filter(Boolean).join(" · ")})),
         h("button",{class:"sdopen",type:"button",onclick:()=>openByName(unit)},"Open unit")),
-      ...cams.map(x=>h("div",{class:"sdcam"},
-        h("span",{class:"sdpill sd-"+x.verdict,text:SD_WORD[x.verdict]}),
-        h("div",{class:"sdtxt"},h("b",{text:x.camera}),h("span",{text:x.reason})),
-        x.recordedS!=null ? h("div",{class:"sdbar",title:sdHours(x.recordedS)+" of 24 h recorded"},h("i",{style:"width:"+Math.min(100,Math.round(x.recordedS/864))+"%"}),h("em",{text:sdHours(x.recordedS)})) : null)));
+      ...cams.map(x=>{
+        const pct = x.recordedS==null ? 0 : Math.min(100,Math.round(x.recordedS/864));
+        const facts=[];
+        if(x.totalMb) facts.push(fact("sd","#d8bf8a",gb(x.totalMb)+" card"+(x.freeMb!=null ? " · "+gb(x.freeMb)+" free" : "")));
+        if(x.motion) facts.push(fact("eye","#ffc23d",x.motion+" motion event"+(x.motion===1?"":"s")));
+        if(x.weekOld===false) facts.push(fact("hist","#9aa7bd","Under a week of video"));
+        return h("div",{class:"sdcam"},
+          h("div",{class:"sdring sd-"+x.verdict,style:"--p:"+pct,title:sdHours(x.recordedS)+" of 24 h recorded"},h("b",null,x.recordedS==null ? "—" : sdHours(x.recordedS),h("small",{text:"OF 24 H"}))),
+          h("div",{class:"sdtxt"},h("div",{class:"sdline"},h("b",{text:x.camera}),h("span",{class:"sdpill sd-"+x.verdict,text:SD_WORD[x.verdict]})),h("span",{text:x.reason}),
+            facts.length ? h("div",{class:"sdfacts"},...facts) : null));
+      }));
   };
   const list=[...units.entries()];
+  const total=(c.red||0)+(c.amber||0)+(c.grey||0)+(c.green||0);
+  const head = c.red ? h("h2",null,h("em",{text:c.red+" service call"+(c.red===1?"":"s")})," from last night's SD card check")
+    : h("h2",null,h("em",{class:"ok",text:"No service calls"})," from last night's SD card check");
+  const eyebrow = h("div",{class:"sdeyebrow"},boldIcon("sd"),"SD cards · "+day);
+  const seg = (k,label,color) => h("button",{type:"button","aria-pressed":String(SD.f===k),onclick:()=>{ SD.f=k; drawSd(); }},color ? h("i",{style:"--c:"+color}) : null,label);
   box.replaceChildren(
-    h("div",{class:"sdtop"},h("h2",{text:"SD cards · "+day}),
-      h("p",{class:"note",text:"Each Alibi camera's card and its recording for that whole day, read overnight. Read only: nothing on the cameras is changed."+(r.checkedAt ? " Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "")+(c.notChecked ? " "+c.notChecked+" camera"+(c.notChecked===1?"":"s")+" not checked yet." : "")+(r.mailed ? " Emailed to you and IT." : "")})),
+    h("div",{class:"sdtop sdhero"},eyebrow,head,
+      h("p",{class:"sdsub",text:"Each Alibi camera's card and its recording for that whole day, read overnight. Read only: nothing on the cameras is changed."}),
+      total ? h("div",{class:"sdribbon",role:"img","aria-label":c.red+" service calls, "+c.amber+" to look at, "+c.grey+" not checked, "+c.green+" good"},
+        ...["red","amber","grey","green"].filter(k=>c[k]).map(k=>h("i",{class:"sd-"+k,style:"width:"+(c[k]/total*100)+"%"}))) : null,
+      h("div",{class:"sdlegend"},h("span",{style:"--c:#ff5d63",text:(c.red||0)+" service"}),h("span",{style:"--c:#ffb52e",text:(c.amber||0)+" look at"}),h("span",{style:"--c:#7a8496",text:(c.grey||0)+" not checked"}),h("span",{style:"--c:#3fd27f",text:(c.green||0)+" good"})),
+      h("p",{class:"sdmeta",text:[r.checkedAt ? "Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "", c.notChecked ? c.notChecked+" camera"+(c.notChecked===1?"":"s")+" not checked yet." : "", r.mailed ? "Emailed to you and IT." : ""].filter(Boolean).join(" ")})),
     h("div",{class:"sdstats"},stat("red","Service calls","No card or no video all day"),stat("amber","Look at","Gaps, card status, short history"),stat("grey","Could not check","Offline or in the shop"),stat("green","Good","Recording all day")),
-    h("div",{class:"controls"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
-      h("button",{class:"chip",type:"button","aria-pressed":String(SD.f==="all"),onclick:()=>{ SD.f="all"; drawSd(); }},"All "+r.cameras.length)),
+    h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
+      h("div",{class:"sdseg",role:"group","aria-label":"Show"},
+        h("button",{type:"button","aria-pressed":String(SD.f==="all"),onclick:()=>{ SD.f="all"; drawSd(); }},"All "+r.cameras.length),
+        seg("red","Service","#ff5d63"),seg("amber","Look at","#ffb52e"),seg("grey","Not checked","#7a8496"),seg("green","Good","#3fd27f"))),
     list.length ? h("div",{class:"sdlist"},list.map(([u,cams])=>card(u,cams))) : h("div",{class:"empty",text: SD.f==="red" ? "No service calls. Every camera COS reached recorded." : "Nothing matches."}));
 }
 const DN = { view:null, at:0, more:false };
