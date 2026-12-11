@@ -24,6 +24,24 @@ const truckLabels = [
   'Ladders / cargo / equipment secured',
   'Truck cab and bed organized',
 ];
+// Hino truck (flatbed with the green Donkey forklift on the back). It is its own trailer, so its 14 checks replace
+// the 8 truck checks and the trailer question that day (James Martin, 10-11 Dec 2026).
+const hinoLabels = [
+  'HINO TRUCK: Tires appear safe and properly inflated',
+  'HINO TRUCK: Headlights, turn signals and brake lights working',
+  'HINO TRUCK: Windshield and mirrors safe and clear',
+  'HINO TRUCK: No visible fluid leaks under the truck',
+  'HINO TRUCK: Fuel level enough for today\'s route',
+  'FLATBED: Load strapped or chained down',
+  'FLATBED: Load balanced, nothing loose',
+  'FLATBED: No body or flatbed damage or unsafe condition',
+  'DONKEY FORKLIFT: Locked on its mount for travel',
+  'DONKEY FORKLIFT: Tires safe, no cuts or flats',
+  'DONKEY FORKLIFT: Forks, mast and chains not cracked or bent',
+  'DONKEY FORKLIFT: No leaks, fuel and fluid levels OK',
+  'DONKEY FORKLIFT: Horn, lights and backup alarm working',
+  'DONKEY FORKLIFT: Brakes, steering, lift and tilt working'
+];
 const trailerLabels = [
   'Trailer tires appear safe and properly inflated',
   'Hitch / coupler fully secured',
@@ -53,7 +71,7 @@ let svcQuestionIndex = 0;
 let svcSolarCursor = null;
 let svcHeliosFieldCursor = null;
 let heliosFieldAnswerSubmitting = false;
-let inspection = { step: 0, truck: Array(8).fill(null), takingTrailer: null, trailer: Array(7).fill(null) };
+let inspection = { vehicle: null, step: 0, truck: Array(8).fill(null), takingTrailer: null, trailer: Array(7).fill(null), hino: Array(14).fill(null) };
 let inspectionRecovered = false;
 let serviceReturn = { step: 0, ticket: '', unit: '', type: '', notes: '', noTag:false, photo: null, tagScan: null, conditionPhotos: [], damagePhotos: [], knownUnits: [], submissionId:null, pendingUploadPaths:[] };
 let serviceReturnRecovered = false;
@@ -64,7 +82,7 @@ async function deviceDraftKey(kind) { const tech=await currentTechIdentity().cat
 async function saveDeviceDraft(kind, payload) { const key = await deviceDraftKey(kind); if (!key) return; try { localStorage.setItem(key, JSON.stringify({ ...payload, savedAt: Date.now() })); } catch {} }
 async function loadDeviceDraft(kind) { const key = await deviceDraftKey(kind); if (!key) return null; try { const value=JSON.parse(localStorage.getItem(key)||'null'); if (!value) return null; if (Date.now()-Number(value.savedAt||0)>FIELD_DRAFT_TTL) { localStorage.removeItem(key); return null; } return value; } catch { return null; } }
 async function clearDeviceDraft(kind) { const key = await deviceDraftKey(kind); if (key) try { localStorage.removeItem(key); } catch {} }
-function saveInspectionDraft() { return saveDeviceDraft('inspection',{ step:inspection.step, truck:[...inspection.truck], takingTrailer:inspection.takingTrailer, trailer:[...inspection.trailer] }); }
+function saveInspectionDraft() { return saveDeviceDraft('inspection',{ vehicle:inspection.vehicle||null, step:inspection.step, truck:[...inspection.truck], takingTrailer:inspection.takingTrailer, trailer:[...inspection.trailer], hino:[...(inspection.hino||Array(14).fill(null))] }); }
 function saveServiceReturnDraft() { return saveDeviceDraft('service-return',{ step:serviceReturn.step, ticket:serviceReturn.ticket, unit:serviceReturn.unit, type:serviceReturn.type, notes:serviceReturn.notes, noTag:Boolean(serviceReturn.noTag), offlineEscalationId:serviceReturn.offlineEscalationId||null, submissionId:serviceReturn.submissionId||null, pendingUploadPaths:Array.isArray(serviceReturn.pendingUploadPaths)?serviceReturn.pendingUploadPaths:[] }); }
 const intakeLabels = window.TechCheckITIntake.labels;
 let intakeWizard = window.TechCheckITIntake.getState();
@@ -4850,7 +4868,7 @@ async function latestServiceInspectionToday() {
   const tech=await currentTechIdentity();
   if(!tech?.id) throw new Error('Active Service Tech account required.');
   const dayStart=new Date(); dayStart.setHours(0,0,0,0);
-  const {data,error}=await liveDb.from('morning_checks').select('truck_checks,taking_trailer,trailer_checks,submitted_at')
+  const {data,error}=await liveDb.from('morning_checks').select('truck_checks,taking_trailer,trailer_checks,taking_hino,submitted_at')
     .eq('service_tech_id',tech.id).gte('submitted_at',dayStart.toISOString())
     .order('submitted_at',{ascending:false}).limit(1);
   if(error)throw error;
@@ -4859,15 +4877,16 @@ async function latestServiceInspectionToday() {
 async function startTrailerInspection() {
   try {
     const morning=await latestServiceInspectionToday();
+    if(morning?.taking_hino) return alert('You took the Hino truck today. It is its own trailer, so there is no separate trailer inspection.');
     const truck=truckLabels.map((_,i)=>morning?.truck_checks?.['truck_'+(i+1)]);
     if(truck.every(v=>v===true)) {
-      inspection={step:8,truck,takingTrailer:null,trailer:Array(7).fill(null)};
+      inspection={vehicle:'own',step:8,truck,takingTrailer:null,trailer:Array(7).fill(null),hino:Array(14).fill(null)};
       inspectionRecovered=false;
       await saveInspectionDraft();
       return inspectionQuestion();
     }
     await startInspection();
-    if(inspection.truck.every(v=>v===true)){inspection.step=8;inspectionQuestion();}
+    if(inspection.vehicle!=='hino'&&inspection.truck.every(v=>v===true)){inspection.vehicle='own';inspection.step=8;inspectionQuestion();}
     else document.getElementById('wlInspection')?.insertAdjacentHTML('afterbegin',"<div class='warn'>Complete your truck inspection first, then continue to the trailer questions.</div>");
   }catch(error){alert(error?.message||'Could not load today’s inspection.');}
 }
@@ -4911,7 +4930,7 @@ async function showSvcHome() {
     const [readiness, morning]=await Promise.all([loadMyServiceTruckReadiness(), latestServiceInspectionToday()]);
     const flash=takeTechCompletion('service');
     const truckDone=Boolean(readiness.inspection_ready);
-    const trailerStatus=truckDone&&morning ? (morning.taking_trailer?'Completed Today':'No Trailer Today') : 'Needs Completion';
+    const trailerStatus=truckDone&&morning ? (morning.taking_hino?'Hino Truck Today (its own trailer)':morning.taking_trailer?'Completed Today':'No Trailer Today') : 'Needs Completion';
 
     home.innerHTML=`<div class='wl-service-simple-shell'>
       <div class='wl-service-simple-kicker'>SERVICE TECH</div>
@@ -4919,7 +4938,7 @@ async function showSvcHome() {
       ${techCompletionBanner(flash)}
       <div class='wl-service-action-list'>
         ${pill('Enter Ticket Number','data-wl-service-open-job','Open or continue your job')}
-        ${pill('Truck Inspection',"data-wl-svc='inspect'",truckDone?'Completed Today':'Needs Completion',truckDone)}
+        ${pill('Truck Inspection',"data-wl-svc='inspect'",truckDone?(morning?.taking_hino?'Hino Truck · Completed Today':'Completed Today'):'Needs Completion',truckDone)}
         ${pill('Trailer Inspection','data-wl-service-trailer-inspection',trailerStatus,truckDone&&Boolean(morning))}
         ${pill('Truck Inventory','data-wl-service-truck-inventory',readiness.inventory_ready?'Completed Today':'Needs Completion',Boolean(readiness.inventory_ready))}
         ${pill('Return Equipment to IT','data-wl-service-return','Return equipment for intake or a swap')}
@@ -6155,7 +6174,19 @@ function inspectionQuestion() {
   }
 
   let body = '';
-  if (inspection.step < 8) {
+  if (!inspection.vehicle) {
+    body = `${progress('VEHICLE', 'Which truck are you taking today?', 0, total)}
+      <div class='wl-question'>
+        <div class='qtext'>WHICH TRUCK ARE YOU TAKING TODAY?</div>
+        <div class='wl-options'>
+          <button class='pass' data-wl-vehicle='own'>MY TRUCK</button>
+          <button class='pass' data-wl-vehicle='hino'>HINO TRUCK</button>
+        </div>
+        <div class='small top10'>The Hino truck has the Donkey forklift on the back and is its own trailer.</div>
+      </div>`;
+  } else if (inspection.vehicle === 'hino') {
+    body = inspectionHinoBody();
+  } else if (inspection.step < 8) {
     const i = inspection.step;
     const failed=inspection.truck[i]===false;
     body = `${progress(`TRUCK CHECK · ${i + 1} OF 8`, truckLabels[i], i + 1, total)}
@@ -6200,31 +6231,58 @@ function inspectionQuestion() {
   card.innerHTML = `${inspectionRecovered ? `<div class='warn wl-draft-recovered'><b>Recovered your unfinished inspection.</b></div>` : ''}
     <button class='wl-back' data-wl-home='svc'>← BACK</button>
     ${body}
-    ${inspection.step>0?`<button class='wl-service-backstep' data-wl-inspect-prev>← PREVIOUS QUESTION</button>`:''}`;
+    ${inspection.vehicle?`<button class='wl-service-backstep' data-wl-inspect-prev>← PREVIOUS QUESTION</button>`:''}`;
 
   hideChildren(viewSvc(), [card]);
   resetWizardPosition();
 }
+function inspectionHinoBody() {
+  const total = 14 + 1;
+  if (inspection.step < 14) {
+    const i = inspection.step;
+    const failed=inspection.hino[i]===false;
+    return `${progress(`HINO TRUCK CHECK · ${i + 1} OF 14`, hinoLabels[i], i + 1, total)}
+      <div class='wl-question'>
+        <div class='qtext'>${esc(hinoLabels[i])}</div>
+        <div class='wl-options'>
+          <button class='fail ${failed ? 'on' : ''}' data-wl-answer='fail'>NO</button>
+          <button class='pass ${inspection.hino[i] === true ? 'on' : ''}' data-wl-answer='pass'>YES</button>
+        </div>
+        ${failed?`<div class='wl-stop'><b>STOP — FIX THIS BEFORE CONTINUING.</b><div>Once it is corrected, tap YES.</div><a href='tel:${OPS_TEL}'>CALL OPERATIONS — ${OPS_DISPLAY}</a></div>`:''}
+      </div>`;
+  }
+  return inspection.hino.some(v => v === false)
+    ? `<div class='wl-stop'><b>INSPECTION BLOCKED.</b><div>There is still a NO answer. Go back and correct it before continuing.</div></div>`
+    : `${progress('START-DAY CHECK COMPLETE', 'Hino truck is ready', total, total)}
+       <div class='wl-service-good'>✓ ALL HINO TRUCK CHECKS PASSED</div>
+       <button class='wl-service-start top10' data-wl-submit-inspection>CONTINUE TO REQUIRED TRUCK INVENTORY →</button>`;
+}
 async function startInspection() {
   const saved=await loadDeviceDraft('inspection');
   if (saved && Array.isArray(saved.truck) && Array.isArray(saved.trailer)) {
-    inspection={ step:Number(saved.step||0), truck:saved.truck.slice(0,8), takingTrailer:saved.takingTrailer ?? null, trailer:saved.trailer.slice(0,7) };
+    const vehicle=saved.vehicle==='hino'?'hino':(saved.vehicle==='own'?'own':(Number(saved.step||0)>0||saved.truck.some(v=>v!==null)?'own':null));
+    inspection={ vehicle, step:Number(saved.step||0), truck:saved.truck.slice(0,8), takingTrailer:saved.takingTrailer ?? null, trailer:saved.trailer.slice(0,7), hino:Array.isArray(saved.hino)?saved.hino.slice(0,14):[] };
     while(inspection.truck.length<8) inspection.truck.push(null);
     while(inspection.trailer.length<7) inspection.trailer.push(null);
+    while(inspection.hino.length<14) inspection.hino.push(null);
     const truckFail=inspection.truck.findIndex(v=>v===false);
     const trailerFail=inspection.trailer.findIndex(v=>v===false);
-    if(truckFail>=0) inspection.step=truckFail;
+    const hinoFail=inspection.hino.findIndex(v=>v===false);
+    if(vehicle==='hino') { if(hinoFail>=0) inspection.step=hinoFail; }
+    else if(truckFail>=0) inspection.step=truckFail;
     else if(inspection.takingTrailer===true&&trailerFail>=0) inspection.step=9+trailerFail;
     inspectionRecovered=true;
   } else {
-    inspection={ step:0, truck:Array(8).fill(null), takingTrailer:null, trailer:Array(7).fill(null) };
+    inspection={ vehicle:null, step:0, truck:Array(8).fill(null), takingTrailer:null, trailer:Array(7).fill(null), hino:Array(14).fill(null) };
     inspectionRecovered=false;
   }
   inspectionQuestion();
 }
 async function submitInspection() {
-  if (inspection.truck.some(v => v !== true)) return alert('Every truck question must be YES before continuing.');
-  if (inspection.takingTrailer === true && inspection.trailer.some(v => v !== true)) return alert('Every trailer question must be YES before continuing.');
+  const hino = inspection.vehicle === 'hino';
+  if (hino && inspection.hino.some(v => v !== true)) return alert('Every Hino truck question must be YES before continuing.');
+  if (!hino && inspection.truck.some(v => v !== true)) return alert('Every truck question must be YES before continuing.');
+  if (!hino && inspection.takingTrailer === true && inspection.trailer.some(v => v !== true)) return alert('Every trailer question must be YES before continuing.');
   if (!navigator.onLine) {
     await saveInspectionDraft();
     return alert('No connection. Your inspection is saved on this device, but it has NOT been submitted.');
@@ -6235,17 +6293,28 @@ async function submitInspection() {
   const tickets = [...text.matchAll(/MHelpDesk Ticket\s*#([^·\s]+)/gi)].map(m => m[1]);
   document.body.classList.add('busy');
   try {
-    const { error } = await liveDb.rpc('submit_morning_check', {
-      p_mhelp_reviewed:true,
-      p_truck_checks:truck,
-      p_taking_trailer:inspection.takingTrailer===true,
-      p_trailer_checks:trailer,
-      p_closed_ticket_nos:tickets
-    });
+    const hinoChecks = {}; inspection.hino.forEach((v, i) => hinoChecks[`hino_${i + 1}`] = v);
+    const { error } = hino
+      ? await liveDb.rpc('submit_morning_check_v3', {
+          p_mhelp_reviewed:true,
+          p_truck_checks:{},
+          p_taking_trailer:false,
+          p_trailer_checks:{},
+          p_closed_ticket_nos:tickets,
+          p_taking_hino:true,
+          p_hino_checks:hinoChecks
+        })
+      : await liveDb.rpc('submit_morning_check', {
+          p_mhelp_reviewed:true,
+          p_truck_checks:truck,
+          p_taking_trailer:inspection.takingTrailer===true,
+          p_trailer_checks:trailer,
+          p_closed_ticket_nos:tickets
+        });
     if (error) throw error;
     await clearDeviceDraft('inspection');
     inspectionRecovered=false;
-    rememberTechCompletion('service','', 'TRUCK / TRAILER INSPECTION COMPLETE');
+    rememberTechCompletion('service','', hino ? 'HINO TRUCK INSPECTION COMPLETE' : 'TRUCK / TRAILER INSPECTION COMPLETE');
     return showServiceTruckInventoryCheck();
   } catch(error) {
     await saveInspectionDraft();
@@ -6258,7 +6327,7 @@ async function submitInspection() {
 }
 async function showInspectionHistory() {
   const { data } = await liveDb.from('morning_checks').select('*').order('submitted_at', { ascending: false }).limit(60); let card = document.getElementById('wlSvcHistory'); if (!card) { card = document.createElement('div'); card.id = 'wlSvcHistory'; card.className = 'card wl-history'; viewSvc().append(card); }
-  card.innerHTML = `${progress('Inspection History', 'Submitted truck / trailer checks', 1, 1)}<button class='wl-back' data-wl-home='svc'>← Service Home</button>${(data || []).map(r => { const tv = Object.values(r.truck_checks || {}).filter(v => typeof v === 'boolean'); const rv = Object.values(r.trailer_checks || {}).filter(v => typeof v === 'boolean'); const fail = tv.includes(false) || (r.taking_trailer && rv.includes(false)); return `<details><summary>${new Date(r.submitted_at).toLocaleDateString()} · ${new Date(r.submitted_at).toLocaleTimeString()} · ${fail ? 'FAILED' : 'PASSED'}</summary><div class='body'><b>Truck:</b> ${tv.includes(false) ? 'FAILED' : 'PASS'}<br><b>Trailer:</b> ${!r.taking_trailer ? 'Not taken' : rv.includes(false) ? 'FAILED' : 'PASS'}</div></details>`; }).join('') || '<div class="warn">No submitted inspections yet.</div>'}`;
+  card.innerHTML = `${progress('Inspection History', 'Submitted truck / trailer checks', 1, 1)}<button class='wl-back' data-wl-home='svc'>← Service Home</button>${(data || []).map(r => { const tv = Object.values(r.truck_checks || {}).filter(v => typeof v === 'boolean'); const rv = Object.values(r.trailer_checks || {}).filter(v => typeof v === 'boolean'); const hv = Object.values(r.hino_checks || {}).filter(v => typeof v === 'boolean'); if (r.taking_hino) { const hf = hv.includes(false); return `<details><summary>${new Date(r.submitted_at).toLocaleDateString()} · ${new Date(r.submitted_at).toLocaleTimeString()} · HINO TRUCK · ${hf ? 'FAILED' : 'PASSED'}</summary><div class='body'><b>Hino truck and Donkey forklift:</b> ${hf ? 'FAILED' : 'PASS'}<br><b>Trailer:</b> Hino truck is its own trailer</div></details>`; } const fail = tv.includes(false) || (r.taking_trailer && rv.includes(false)); return `<details><summary>${new Date(r.submitted_at).toLocaleDateString()} · ${new Date(r.submitted_at).toLocaleTimeString()} · ${fail ? 'FAILED' : 'PASSED'}</summary><div class='body'><b>Truck:</b> ${tv.includes(false) ? 'FAILED' : 'PASS'}<br><b>Trailer:</b> ${!r.taking_trailer ? 'Not taken' : rv.includes(false) ? 'FAILED' : 'PASS'}</div></details>`; }).join('') || '<div class="warn">No submitted inspections yet.</div>'}`;
   hideChildren(viewSvc(), [card]); resetWizardPosition();
 }
 async function refreshProofPanel(panel) {
@@ -7044,9 +7113,13 @@ document.addEventListener('click', async e => {
     document
   });
   if(evidenceSignatureResult.handled)return;
-  const ans = e.target.closest('[data-wl-answer]'); if (ans) { const val = ans.dataset.wlAnswer === 'pass'; if (inspection.step < 8) inspection.truck[inspection.step] = val; else if (inspection.takingTrailer === true && inspection.step < 16) inspection.trailer[inspection.step - 9] = val; if (val) inspection.step++; saveInspectionDraft(); return inspectionQuestion(); }
+  const ans = e.target.closest('[data-wl-answer]');
+  const veh = e.target.closest('[data-wl-vehicle]'); if (veh) { inspection.vehicle = veh.dataset.wlVehicle === 'hino' ? 'hino' : 'own'; inspection.step = 0; saveInspectionDraft(); return inspectionQuestion(); }
+  if (ans && inspection.vehicle === 'hino' && document.getElementById('wlInspection')?.contains(ans)) { const val = ans.dataset.wlAnswer === 'pass'; if (inspection.step < 14) inspection.hino[inspection.step] = val; if (val) inspection.step++; saveInspectionDraft(); return inspectionQuestion(); }
+  if (ans) { const val = ans.dataset.wlAnswer === 'pass'; if (inspection.step < 8) inspection.truck[inspection.step] = val; else if (inspection.takingTrailer === true && inspection.step < 16) inspection.trailer[inspection.step - 9] = val; if (val) inspection.step++; saveInspectionDraft(); return inspectionQuestion(); }
   const tr = e.target.closest('[data-wl-trailer]'); if (tr) { inspection.takingTrailer = tr.dataset.wlTrailer === 'yes'; inspection.step = inspection.takingTrailer ? 9 : 16; saveInspectionDraft(); return inspectionQuestion(); }
   if (e.target.closest('[data-wl-inspect-next]')) { if (inspection.step < 8 && inspection.truck[inspection.step] === null) return alert('Choose PASS or FAIL first.'); if (inspection.step === 8 && inspection.takingTrailer === null) return alert('Choose whether you are taking a trailer.'); if (inspection.takingTrailer === true && inspection.step >= 9 && inspection.step < 16 && inspection.trailer[inspection.step - 9] === null) return alert('Choose PASS or FAIL first.'); inspection.step++; if (inspection.step === 9 && inspection.takingTrailer === false) inspection.step = 16; saveInspectionDraft(); return inspectionQuestion(); }
+  if (e.target.closest('[data-wl-inspect-prev]') && (inspection.vehicle === 'hino' || (inspection.vehicle === 'own' && inspection.step === 0))) { if (inspection.step === 0) inspection.vehicle = null; else inspection.step = Math.max(0, inspection.step - 1); saveInspectionDraft(); return inspectionQuestion(); }
   if (e.target.closest('[data-wl-inspect-prev]')) { if(document.getElementById('wlTruck110Qty')) { inspection.load.qty110=document.getElementById('wlTruck110Qty').value; inspection.load.charged110=document.getElementById('wlTruck110Charged')?.checked===true; inspection.load.qtyLi=document.getElementById('wlTruckLiQty')?.value||''; inspection.load.chargedLi=document.getElementById('wlTruckLiCharged')?.checked===true; inspection.load.backup=document.getElementById('wlTruckBackup')?.value||''; } if (inspection.step === 16 && inspection.takingTrailer === false) inspection.step = 8; else inspection.step = Math.max(0, inspection.step - 1); saveInspectionDraft(); return inspectionQuestion(); }
   if (e.target.closest('[data-wl-submit-inspection]')) return submitInspection();
 });

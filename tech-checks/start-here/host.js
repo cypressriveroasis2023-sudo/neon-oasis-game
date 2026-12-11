@@ -2,7 +2,7 @@
 // does it (handoff desk, returns, My truck, Watchful setup), step by step. Nothing here writes anything:
 // every save goes through those screens and the server checks it again.
 import {transferClient} from '../transfers/client.js';
-import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=inspection-phone-v1';
+import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=hino-truck-v1';
 import {canRecordReceipt,isPhoneSurface} from '../transfers/model.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';

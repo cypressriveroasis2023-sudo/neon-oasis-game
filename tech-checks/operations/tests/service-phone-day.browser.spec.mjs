@@ -12,6 +12,7 @@ test('Service phone completes a signed morning from its tile, one inventory answ
   await expect(panel.locator('.sh-tiles button:visible')).toHaveCount(3);
   await panel.getByRole('button',{name:/Start my day/}).click();
   await page.getByRole('dialog').getByRole('button',{name:/Truck and trailer inspection/}).click();
+  await page.locator('#wlInspection [data-wl-vehicle="own"]').click();
   for(let i=0;i<8;i++) await page.locator('#wlInspection [data-wl-answer="pass"]').click();
   await page.locator('[data-wl-trailer="no"]').click();
   await page.locator('[data-wl-submit-inspection]').click();
@@ -69,6 +70,7 @@ test('Service safety inspection has one accessible question per phone screen and
     await expect(card.locator('.qtext')).toBeHidden();
     await expect(card.getByRole('group',{name:text,exact:true}).getByRole('button')).toHaveCount(2);
   };
+  await card.locator('[data-wl-vehicle="own"]').click();
   await visibleQuestion('Do you have enough fuel for today’s route?');
   await expect(card.locator('.kicker')).toHaveText('TRUCK CHECK · 1 OF 8');
   await card.locator('[data-wl-answer="fail"]').click();
