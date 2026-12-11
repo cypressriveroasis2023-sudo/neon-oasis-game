@@ -1,14 +1,17 @@
 // cos-sd-check: the daily SD card check (James, 11 Dec 2026: "I have all of my stored video on sd card currently for my
 // entire fleet. I need a good way to check this and get a daily report so I can see if something is not working,
 // abnormal, or has 0 footage. That would be a service call." Chose email + board tab; replaces his Windows COS SD task).
-// READ-ONLY at the camera: LAPI login PUT, GET DeviceInfo, GET record search, GET storage pages. No setting is written.
+// READ-ONLY at the camera: LAPI login PUT, GET DeviceInfo, GET record search, GET storage pages, GET intrusion week plan.
+// No setting is written. The week plan feeds the Watchful schedule check (11 Dec 2026, James: option A).
 // The camera login comes from get_camera_playback_secrets() on the server and is never returned.
 // Callers:
 //   cron (x-camera-cron-secret) {action:'run'}   -> check up to 40 cameras not yet checked for yesterday (Central)
-//   cron (x-camera-cron-secret) {action:'email'} -> once a day, email the report to James and IT@
+//   cron (x-camera-cron-secret) {action:'watchful'} -> read every Watchful site's arming schedule (read only in Watchful)
+//   cron (x-camera-cron-secret) {action:'email'} -> once a day, email the report (SD cards + schedule gaps) to James and IT@
 //   COS Owner / IT on their own sign-in {action:'read', day?} -> the report for the board's SD cards tab
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { get, guarded, login, SEARCH } from './camera.ts';
+import { get, guarded, login, PLAN, SEARCH } from './camera.ts';
+import { readSchedules, signIn } from './watchful.ts';
 import { centralDay, dayWindow, judge, mailFor, rawEmail, unionSeconds } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
@@ -69,13 +72,16 @@ async function checkOne(t: Target, day: string, user: string, pass: string) {
     for (let x = b; x < e; x += 6 * 3600) segs.push(...await segments(s, x, Math.min(e, x + 6 * 3600)));
     const weekB = b - 7 * 86400;
     const old = await segments(s, weekB + 12 * 3600, weekB + 13 * 3600).catch(() => null);
+    // the intrusion week plan for the Watchful schedule check; a camera that will not answer it still gets its SD result
+    const planData = await get(s, PLAN).then(r => r.json?.Data).catch(() => null);
+    const plan = planData && Array.isArray(planData.Day) ? planData : null;
     const row = { ...base, reached: true, error: null,
       sd_num: Number.isFinite(Number(det.SDNum)) ? Number(det.SDNum) : sd.length,
       sd_status: sd[0] ? Number(sd[0].Status) : null, total_mb: sd[0] ? Number(sd[0].TotalCapacity) : null, free_mb: sd[0] ? Number(sd[0].RemainCapacity) : null,
       recorded_s: unionSeconds(segs.filter(x => !x.motion), b, e) || unionSeconds(segs, b, e),
       segments: segs.filter(x => !x.motion).length, motion_events: segs.filter(x => x.motion).length,
       week_old: old === null ? null : old.length > 0 };
-    return { ...row, ...judge(row) };
+    return { ...row, ...judge(row), plan };
   } catch (err) {
     const m = String((err as Error)?.message || err).slice(0, 160);
     return { ...base, reached: false, error: m, sd_num: null, sd_status: null, total_mb: null, free_mb: null, recorded_s: null, segments: null, motion_events: null, week_old: null,
@@ -111,16 +117,29 @@ Deno.serve(async request => {
       let i = 0;
       const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await checkOne(t, day, c0.username, c0.password)); } };
       await Promise.all(Array.from({ length: WORKERS }, worker));
-      const { error: saveError } = await db.rpc('cos_sd_save_v1', { p_day: day, p_rows: rows });
+      const { error: saveError } = await db.rpc('cos_sd_save_v1', { p_day: day, p_rows: rows.map(({ plan: _p, ...r }) => r) });
       if (saveError) return reply({ ok: false, error: 'save_failed', detail: saveError.message }, 502);
-      return reply({ ok: true, day, checked: rows.length, reached: rows.filter(r => r.reached).length, ms: Date.now() - started });
+      const plans = rows.filter(r => r.plan).map(r => ({ camera_device_id: r.camera_device_id, unit_key: r.unit_key, camera: r.camera, plan: r.plan }));
+      const { data: planned } = plans.length ? await db.rpc('cos_sched_plan_save_v1', { p_rows: plans }) : { data: 0 };
+      return reply({ ok: true, day, checked: rows.length, reached: rows.filter(r => r.reached).length, plans: planned ?? 0, ms: Date.now() - started });
+    }
+    if (action === 'watchful') {
+      const user = (Deno.env.get('WATCHFUL_BOT_EMAIL') ?? '').trim(), pass = Deno.env.get('WATCHFUL_BOT_PASSWORD') ?? '';
+      if (!user || !pass) return reply({ ok: false, error: 'watchful automation login not set' }, 503);
+      try {
+        const got = await readSchedules(await signIn(user, pass));
+        const { data: saved, error: e2 } = await db.rpc('cos_sched_watchful_save_v1', { p_rows: got.read });
+        if (e2) return reply({ ok: false, error: 'save_failed', detail: e2.message }, 502);
+        return reply({ ok: true, sites: got.sites, saved, failed: got.failed.slice(0, 20) });
+      } catch (e) { return reply({ ok: false, error: String((e as Error)?.message || e).slice(0, 160) }, 502); }
     }
     if (action === 'email') {
       const { data: report, error } = await db.rpc('cos_sd_report_v1', { p_day: day });
       if (error || !report) return reply({ ok: false, error: 'report_failed' }, 502);
       if ((report as any).mailed && body.force !== true) return reply({ ok: true, day, already: true });
       if (!((report as any).cameras ?? []).length) return reply({ ok: false, day, error: 'nothing_checked' }, 409);
-      const mail = mailFor(report as any, TO);
+      const { data: sched } = await db.rpc('cos_sched_report_v1');
+      const mail = mailFor(report as any, TO, (sched as any) ?? null);
       const id = await sendGmail(mail, 'sd-' + day);
       await db.rpc('cos_sd_mail_mark_v1', { p_day: day, p_gmail: id, p_counts: (report as any).counts });
       return reply({ ok: true, day, gmail: id, counts: (report as any).counts });
@@ -136,7 +155,8 @@ Deno.serve(async request => {
   if (!ok) return reply({ error: 'The SD card report is for COS Owner and IT accounts.' }, 403);
   const { data, error } = await db.rpc('cos_sd_report_v1', { p_day: askedDay });
   if (error) return reply({ error: 'The SD card report is unavailable right now.' }, 503);
-  return reply(data);
+  const { data: sched } = await db.rpc('cos_sched_report_v1');
+  return reply({ ...(data as any), schedule: sched ?? null });
 });
 
 /** James's Gmail, the same connection and secrets as cos-down-unit-email and cos-vendor-request. */
