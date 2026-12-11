@@ -1452,3 +1452,24 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe('Spotter 003');
   expect(state.errors).toEqual([]);
 });
+
+// Video wall (James, 11 Dec 2026): each camera's last picture with that camera's own up/down.
+test('the Wall tab shows every camera with its state, down first, and opens big', async ({page}, info) => {
+  const {host, state} = await phoneBoard(page);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const pic = id => 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/' + id + '.mp4?token=t';
+  await page.route('**/functions/v1/cos-camera-wall', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {cameras: [
+    {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: '2026-10-06T17:00:00Z', ok: true, url: pic(1)},
+    {id: 2, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: '2026-10-06T09:00:00Z', ok: false, error: 'camera did not answer', url: pic(2)}]}}));
+  await page.route('**/storage/v1/object/sign/camera-wall/**', route => route.fulfill({status: 404}));
+  // The tab shows once a read answers; tapping it reads again (here the first read had no answer yet).
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#wallBody .wtile').length)).toBe(2);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile')].map(t => t.querySelector('.wst').textContent))).toEqual(['Down', 'Up']);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile .wage').classList.contains('old'))).toBe(true);
+  if (info.project.name === 'mobile-390') await page.screenshot({path: test.info().outputPath('wall.png')});
+  await inBoard(host, root => root.querySelector('#wallBody .wtile').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wbig')?.textContent || '')).toContain('the camera is down, so this is how it last looked');
+  expect(state.errors).toEqual([]);
+});
