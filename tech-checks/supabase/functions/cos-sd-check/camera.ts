@@ -6,12 +6,14 @@ export const INFO = "/LAPI/V1.0/System/DeviceInfo";
 export const SEARCH = "/LAPI/V1.0/Channel/0/Media/Video/Streams/0/Records";
 /** Read-only storage pages tried for the SD card status (Alibi / Uniview LAPI). */
 export const STORAGE_PATHS = ["/LAPI/V1.0/Storage/Containers/DetailInfos"];
+/** The intrusion week plan, read (never written) for the nightly Watchful schedule check (11 Dec 2026). */
+export const PLAN = "/LAPI/V1.0/Channel/0/Plan/WeekPlan/IntrosionZone";
 export const CAM_PORTS = [1400, 1500, 1600, 1700, 80];
 const TIMEOUT = 15_000;
 
 export function guarded(host: string): typeof fetch {
   const real = globalThis.fetch;
-  const allowed: [string, string][] = [["PUT", LOGIN], ["GET", INFO], ["GET", SEARCH], ...STORAGE_PATHS.map((p): [string, string] => ["GET", p])];
+  const allowed: [string, string][] = [["PUT", LOGIN], ["GET", INFO], ["GET", SEARCH], ["GET", PLAN], ...STORAGE_PATHS.map((p): [string, string] => ["GET", p])];
   return ((input: any, init?: RequestInit) => {
     const u = new URL(typeof input === "string" ? input : input.url);
     const m = String(init?.method ?? "GET").toUpperCase();

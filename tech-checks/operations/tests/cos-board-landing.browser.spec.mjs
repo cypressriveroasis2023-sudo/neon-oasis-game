@@ -1437,14 +1437,28 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
   await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
-    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
-    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)]}}));
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
+    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'offline', 'Offline in the field: COS could not reach the camera (camera or router down)', null, {totalMb: null, freeMb: null}),
+      cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)],
+    schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 1, extra: 1, match: 5, unlinked: 2}, cameras: [
+      {unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'gap', gapMin: 4350, extraMin: 0, gaps: ['Mon 5:00 AM to 7:30 PM'], extras: []},
+      {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'extra', gapMin: 0, extraMin: 600, gaps: [], extras: ['Mon 7:00 AM to 5:00 PM']}]}}}));
   await page.clock.fastForward(15 * 60000 + 5000); // the tab re-reads every 15 minutes
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 1');
   await inBoard(host, root => root.getElementById('tabSd').click());
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBe(1);
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('No video recorded all day');
+  // James, 11 Dec 2026: an unreached camera in the field is Offline, not "could not check"
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Offline in the field');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('In the shop');
+  await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 004');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdpill').textContent)).toBe('Offline');
+  // Watchful vs camera schedule: the gap shows, what detects more is folded away
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sched h2').textContent)).toBe('1 camera miss Watchful time');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sched .schrow.sch-gap').textContent)).toContain('Mon 5:00 AM to 7:30 PM');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sched details').open)).toBe(false);
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-amber').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 003');
   if (info.project.name === 'mobile-390') await page.screenshot({path: test.info().outputPath('sd-cards.png')});
@@ -1485,10 +1499,15 @@ test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => 
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 3, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
   await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
-    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, amber: 2, green: 2, grey: 1, notChecked: 0},
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, amber: 2, green: 2, grey: 1, notChecked: 0},
+    schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 2, extra: 1, match: 118, unlinked: 37}, cameras: [
+      {unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', site: 'Mesa Village MHP', watchful: 'Mesa Village MHP', verdict: 'gap', gapMin: 4350, extraMin: 0, gaps: ['Mon 5:00 AM to 7:30 PM', 'Tue 5:00 AM to 7:30 PM', 'Wed 5:00 AM to 7:30 PM', 'Thu 5:00 AM to 7:30 PM'], extras: []},
+      {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 2', site: 'Domain Builders - Metropark Square', watchful: 'Metropark Square', verdict: 'gap', gapMin: 659, extraMin: 0, gaps: ['Sat 6:01 AM to 5:00 PM'], extras: []},
+      {unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 2', site: 'Fixture site', watchful: 'Fixture site', verdict: 'extra', gapMin: 0, extraMin: 600, gaps: [], extras: ['Mon 7:00 AM to 5:00 PM']}]},
     cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 002', 'SPOTTER 002 / Cam 2', 'green', '24 h recorded · 238 GB card', 86400),
       cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('SPOTTER 003', 'SPOTTER 003 / Cam 2', 'amber', 'Only 19 h of 24 h recorded', 68400),
-      cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'grey', 'In the shop', 0, {placement: 'SHOP'})]}}));
+      cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'grey', 'In the shop · could not reach the camera', null, {placement: 'SHOP', totalMb: null, freeMb: null}),
+      cam('SPOTTER 005', 'SPOTTER 005 / Cam 1', 'offline', 'Offline in the field: COS could not reach the camera (camera or router down)', null, {totalMb: null, freeMb: null, motion: 0})]}}));
   await page.route('**/functions/v1/cos-camera-desk', route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON();
@@ -1505,6 +1524,9 @@ test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => 
   await page.screenshot({path: dir + '-sd.png'});
   await inBoard(host, root => root.querySelector('#sdBody .sdlist').scrollIntoView({block: 'start'}));
   await page.screenshot({path: dir + '-sd-2.png'});
+  await inBoard(host, root => root.querySelector('#sdBody .sched').scrollIntoView({block: 'start'}));
+  await page.screenshot({path: dir + '-sd-sched.png'});
+  await inBoard(host, root => root.querySelector('#sdBody').scrollIntoView({block: 'start'}));
   await inBoard(host, root => root.querySelector('#sdBody .sdopen').click());
   await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe('Spotter 002');
   await page.screenshot({path: dir + '-card-1.png'});
