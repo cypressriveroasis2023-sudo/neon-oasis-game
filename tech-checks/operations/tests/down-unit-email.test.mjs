@@ -391,6 +391,9 @@ test('Tech Check SQL: idempotent; claim once; save and load round trip; Unknown 
   assert.equal(loaded.outages.length, 1);
   assert.deepEqual(loaded.outages[0].route.to, ['pat@example.com', 'lee@example.com']);
   assert.ok(await one(`select count(*)::int from app_private.down_email_log where kind = 'check'`) >= 3);
+  // The run above is replayed on fixed December dates; the summary counts the last N days from now().
+  // Move those log rows to now so this check does not depend on the date the test runs.
+  await db.exec(`update app_private.down_email_log set at = now()`);
   const s = await one('select public.cos_down_email_summary_v1(7)');
   assert.equal(s.mode, 'off');
   assert.ok(s.decisions['decision:confirmed_down'] >= 1);
