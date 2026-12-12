@@ -101,7 +101,7 @@ const WALL_CSS = `
 .wtile.w-down{outline-color:#e5484d}.wtile.w-unknown{outline-color:#5b6474}.wtile.w-issues{outline-color:#f2c14e}
 .wtile:focus-visible{outline-color:var(--cos-lux,#d8bf8a)}
 .wpic{position:relative;aspect-ratio:16/9;background:#05070a;display:flex;align-items:center;justify-content:center}
-.wpic video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.wpic video,.wpic img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .wpic.big{aspect-ratio:auto;max-height:70vh;border-radius:10px;overflow:hidden}.wpic.big video{object-fit:contain;max-height:70vh}
 .wnone{font-size:12px;opacity:.7;padding:10px;text-align:center}
 .wst{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:800;text-transform:uppercase;background:#2fb867;color:#062012}
@@ -3424,7 +3424,7 @@ async function loadWall(){
   try{
     const r = await hooks.wall.read();
     if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabWall").hidden = true; if(S.view==="wall") drawWall(); return; }
-    WALL.cams = r.data; WALL.at = Date.now(); WALL.vids = new Map(); WALL.memo = null;   // new links: old players go
+    WALL.cams = r.data; WALL.at = Date.now(); WALL.vids = new Map(); WALL.memo = null; WALL.q2 = [];   // new links: old players go
     $("tabWall").hidden = false;
     if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true) WALL.drops=d.data; }catch(_){} }
     if(S.view==="wall") drawWall();
@@ -3464,20 +3464,60 @@ function wallWhy(x){
 }
 const wallAge = iso => { const t=Date.parse(iso||""); return isFinite(t) ? when(Math.round(t/1000)) : ""; };
 const wallOld = iso => { const t=Date.parse(iso||""); return !isFinite(t) || Date.now()-t > 3*3600e3; };
+/* James, 12 Dec 2026 (screen recording: most wall tiles black). Each picture is a one-frame MP4, and an iPhone keeps only
+   a few video players alive on a page, so most tiles never drew. Now each picture is decoded once, a few at a time, by a
+   player that is then let go, and kept as an ordinary image (JPEG in memory). If a phone will not hand the frame over
+   (no CORS, or it times out), that tile falls back to the old player. A tile's image is kept, so a redraw reuses it. */
+const WALL_DECODE_AT_ONCE = 3;
 function wallVideo(url, eager){
-  /* A one-frame MP4 shows as a still. #t= makes phones paint the first frame without playing. A tile's player is kept, so
-     a redraw moves the picture already loaded instead of fetching it again. */
-  if(!eager){ WALL.vids=WALL.vids||new Map(); const kept=WALL.vids.get(url); if(kept) return kept; }
-  const el=h("video",{muted:true,playsinline:true,preload:eager ? "auto" : "none","aria-hidden":"true"});
-  el.muted=true;
-  if(eager) el.src=url+"#t=0.01"; else { el.dataset.src=url+"#t=0.01"; WALL.vids.set(url, el); }
-  return el;
+  WALL.vids=WALL.vids||new Map();
+  const kept=WALL.vids.get(url); if(kept && !eager) return kept;
+  const done=WALL.pics && WALL.pics.get(url);
+  const img=h("img",{alt:"","aria-hidden":"true",decoding:"async"});
+  if(done) img.src=done;
+  else if(eager) wallDecode(url, img, true);
+  else img.dataset.src=url;
+  if(!eager) WALL.vids.set(url, img);
+  return img;
+}
+function wallDecode(url, img, first){
+  WALL.q2=WALL.q2||[]; WALL.busyN=WALL.busyN||0;
+  if(first) WALL.q2.unshift([url,img]); else WALL.q2.push([url,img]);
+  wallPump();
+}
+function wallPump(){
+  while(WALL.busyN < WALL_DECODE_AT_ONCE && WALL.q2.length){
+    const [url,img]=WALL.q2.shift();
+    const have=WALL.pics && WALL.pics.get(url); if(have){ img.src=have; continue; }
+    WALL.busyN++;
+    wallFrame(url).then(src=>{ (WALL.pics=WALL.pics||new Map()).set(url, src); img.src=src; },
+      ()=>{ const v=h("video",{muted:true,playsinline:true,preload:"auto","aria-hidden":"true"}); v.muted=true; v.src=url+"#t=0.01"; img.replaceWith(v); })
+      .finally(()=>{ WALL.busyN--; wallPump(); });
+  }
+}
+function wallFrame(url){
+  return new Promise((ok,no)=>{
+    const v=document.createElement("video"); v.muted=true; v.playsInline=true; v.setAttribute("playsinline",""); v.crossOrigin="anonymous"; v.preload="auto";
+    v.style.cssText="position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:0;pointer-events:none";
+    let over=false;
+    const end=(e,src)=>{ if(over) return; over=true; clearTimeout(t); try{ v.removeAttribute("src"); v.load(); v.remove(); }catch(_){} e ? no(e) : ok(src); };
+    const t=setTimeout(()=>end(new Error("slow")), 12000);
+    v.addEventListener("error",()=>end(new Error("load")));
+    v.addEventListener("loadeddata",()=>{ requestAnimationFrame(()=>{ try{
+      const w=v.videoWidth, hh=v.videoHeight; if(!w||!hh) return end(new Error("size"));
+      const sc=Math.min(1, 1280/w), cv=document.createElement("canvas"); cv.width=Math.round(w*sc); cv.height=Math.round(hh*sc);
+      cv.getContext("2d").drawImage(v,0,0,cv.width,cv.height);
+      cv.toBlob(b=>b ? end(null, URL.createObjectURL(b)) : end(new Error("blob")), "image/jpeg", 0.82);
+    }catch(e){ end(e); } }); });
+    document.body.appendChild(v); v.src=url+"#t=0.01";
+  });
 }
 function wallLazy(box){
   try{ if(WALL.io) WALL.io.disconnect(); }catch(_){}
-  if(typeof IntersectionObserver==="undefined"){ box.querySelectorAll("video[data-src]").forEach(v=>{ v.preload="auto"; v.src=v.dataset.src; }); return; }
-  WALL.io=new IntersectionObserver(es=>{ for(const e of es) if(e.isIntersecting){ const v=e.target; v.preload="auto"; v.src=v.dataset.src; v.removeAttribute("data-src"); WALL.io.unobserve(v); } },{rootMargin:"300px"});
-  box.querySelectorAll("video[data-src]").forEach(v=>WALL.io.observe(v));
+  const go=el=>{ const u=el.dataset.src; el.removeAttribute("data-src"); if(u) wallDecode(u, el, false); };
+  if(typeof IntersectionObserver==="undefined"){ box.querySelectorAll("img[data-src]").forEach(go); return; }
+  WALL.io=new IntersectionObserver(es=>{ for(const e of es) if(e.isIntersecting){ WALL.io.unobserve(e.target); go(e.target); } },{rootMargin:"300px"});
+  box.querySelectorAll("img[data-src]").forEach(v=>WALL.io.observe(v));
 }
 function drawWall(){
   const box=$("wallBody"); if(!box) return;
