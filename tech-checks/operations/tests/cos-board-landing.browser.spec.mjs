@@ -1411,12 +1411,14 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardDesk .dk-bar i').length)).toBe(3);
   expect(asked.find(a => a.action === 'search')).toMatchObject({camera_id: 415, begin: day});
   expect(await inBoard(host, root => root.getElementById('cardDesk').textContent)).toContain('1 motion event');
+  // James, 12 Dec 2026: one tap on a motion event pulls its clip (from 5 s before, long enough to cover it, at most 55 s)
+  expect(await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').textContent)).toBe('Pull this clip');
   await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').click());
-  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => b.textContent === 'Pull clip').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk video')?.getAttribute('src') || '')).toContain('/storage/v1/object/sign/incident-review/');
-  expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 30});
+  expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 55});
   await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => /info$/.test(b.textContent)).click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk .dk-info')?.textContent || '')).toContain('matches COS');
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#cardDesk .dk-ev').scrollIntoView({block: 'center'})); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-desk.png'}); }
   if (info.project.name === 'mobile-390') {
     await inBoard(host, root => root.getElementById('cardDesk').scrollIntoView({block: 'start'}));
     await page.screenshot({path: test.info().outputPath('camera-desk-1.png')});
@@ -1520,22 +1522,29 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   // The tab shows once a read answers; tapping it reads again (here the first read had no answer yet).
   await inBoard(host, root => root.getElementById('tabWall').click());
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
-  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#wallBody .wtile').length)).toBe(2);
-  expect(await inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile')].map(t => t.querySelector('.wst').textContent))).toEqual(['Down', 'Up']);
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#wallBody .wtile:not(.wunit)').length)).toBe(2);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile:not(.wunit)')].map(t => t.querySelector('.wst').textContent))).toEqual(['Down', 'Up']);
+  // James, 12 Dec 2026 ("I need all numbers to match everywhere all the time"): the wall's numbers are the board's unit counts
+  const boardNums = await inBoard(host, root => ['t-down','t-unknown','t-up','t-issues'].map(k => root.querySelector('#tiles .'+k+' .num').textContent));
+  expect(await inBoard(host, root => ['w-down','w-unknown','w-up','w-issues'].map(k => root.querySelector('#wallBody .wstat.'+k+' b').textContent))).toEqual(boardNums);
+  // every down unit is on the wall: with its cameras, or as a unit tile saying why it has no picture
+  await inBoard(host, root => [...root.querySelectorAll('#wallBody .chip')].find(b => b.textContent.startsWith('Down')).click());
+  expect(await inBoard(host, root => new Set([...root.querySelectorAll('#wallBody .wtile')].map(t => t.querySelector('.wcap small').textContent.split(' · ')[0] || t.querySelector('.wcap b').textContent)).size)).toBe(Number(boardNums[0]));
+  await inBoard(host, root => [...root.querySelectorAll('#wallBody .chip')].find(b => b.textContent.startsWith('Field')).click());
   expect(await inBoard(host, root => root.querySelector('#wallBody .wtile .wage').classList.contains('old'))).toBe(true);
   // James, 12 Dec 2026: a camera whose latest try failed keeps its last good picture, marked as such
-  expect(await inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile')].map(t => t.querySelector('.wfail')?.textContent || ''))).toEqual(['Last try failed', '']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile:not(.wunit)')].map(t => t.querySelector('.wfail')?.textContent || ''))).toEqual(['Last try failed', '']);
   if (info.project.name === 'mobile-390') await page.screenshot({path: test.info().outputPath('wall.png')});
   if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#wallBody .wgrid').scrollIntoView({block: 'center'})); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-wall.png'}); }
   // James, 11 Dec 2026 ("slow when I click it"): opening a picture keeps the grid; it is not rebuilt.
-  await inBoard(host, root => { root.__firstTile = root.querySelector('#wallBody .wtile'); });
-  await inBoard(host, root => root.querySelector('#wallBody .wtile').click());
+  await inBoard(host, root => { root.__firstTile = root.querySelector('#wallBody .wtile:not(.wunit)'); });
+  await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit)').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wbig')?.textContent || '')).toContain('the camera is down, so this is how it last looked');
   expect(await inBoard(host, root => root.querySelector('#wallBody .wbig').textContent)).toContain('Latest try: camera did not answer, so this is the last good picture.');
-  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile') === root.__firstTile)).toBe(true);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit)') === root.__firstTile)).toBe(true);
   await inBoard(host, root => root.querySelector('#wallBody .wbig .close').click());
   // Before it went offline (James, 11 Dec 2026, "a"): the unit card shows the 30 s from the SD card, and what is still waiting
-  await inBoard(host, root => root.querySelector('#wallBody .wtile').click());
+  await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit)').click());
   await inBoard(host, root => [...root.querySelectorAll('#wallBody .wbig .dk-go')].find(b => b.textContent === 'Open unit').click());
   await expect.poll(() => inBoard(host, root => !!root.getElementById('cardDrops'))).toBe(true);
   expect(await inBoard(host, root => ({open: root.getElementById('cardDrops').open, video: root.querySelector('#cardDrops video')?.getAttribute('src'),
