@@ -3,7 +3,8 @@
 // reaches the app. Owner and IT only (the function checks the sign-in). Alibi cameras only. Read-only at the camera.
 import {readParentAccessToken} from './cosPowerAlarms';
 
-const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-desk';
+// us-east-1: the region whose connections the camera routers accept (cron sends the same; 11 Dec 2026, taps from a phone landed elsewhere and were refused)
+const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-desk?forceFunctionRegion=us-east-1';
 
 export type DeskCamera = {id: number; name: string; model: string | null; port: number | null};
 export type DeskSegment = {begin: number; end: number; motion: boolean};

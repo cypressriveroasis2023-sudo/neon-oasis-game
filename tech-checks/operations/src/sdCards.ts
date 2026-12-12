@@ -3,7 +3,8 @@
 // Best-effort: when it cannot be read, the tab stays hidden and the board is unchanged.
 import {readParentAccessToken} from './cosPowerAlarms';
 
-const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-sd-check';
+// us-east-1: the region whose connections the camera routers accept (cron sends the same; 11 Dec 2026, taps from a phone landed elsewhere and were refused)
+const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-sd-check?forceFunctionRegion=us-east-1';
 export type SdVerdict = 'red' | 'offline' | 'login' | 'amber' | 'green' | 'grey';
 export type SdCamera = {id: number; unit: string; camera: string; placement: string | null; customer: string | null; verdict: SdVerdict; reason: string; todo: string | null;
   recordedS: number | null; motion: number | null; weekOld: boolean | null; totalMb: number | null; freeMb: number | null; at: string | null};

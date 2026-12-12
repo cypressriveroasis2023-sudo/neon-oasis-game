@@ -1392,7 +1392,7 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const asked = [];
   const day = Math.floor(Date.UTC(2026, 9, 5, 5) / 1000); // 5 Oct 2026, midnight Central (CDT); the fixture clock is 6 Oct
-  await page.route('**/functions/v1/cos-camera-desk', route => {
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON(); asked.push(body);
     const json = body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
@@ -1436,7 +1436,7 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   })();
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
-  await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
     day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, login: 0, amber: 1, green: 1, grey: 0, notChecked: 0},
     cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'offline', 'Offline since Dec 10, 3:00 PM. Star4Live shows it offline too.', null, {totalMb: null, freeMb: null, todo: 'Check power and the router at the site.'}),
       cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)],
@@ -1489,7 +1489,7 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const pic = id => 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/' + id + '.mp4?token=t';
   const clipUrl = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/incident-review/drops/SPOTTER_002/a.mp4?token=t';
-  await page.route('**/functions/v1/cos-camera-wall', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.request().postDataJSON().action === 'drops'
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.request().postDataJSON().action === 'drops'
     ? route.fulfill({status: 200, headers: cors, json: {drops: [
       {id: 1, cameraId: 2, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', droppedAt: '2026-10-06T09:00:00Z', backAt: '2026-10-06T11:00:00Z', state: 'pulled', error: null, seconds: 30, url: clipUrl},
       {id: 2, cameraId: 3, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 2', droppedAt: '2026-10-06T09:00:00Z', backAt: null, state: 'waiting', error: null, seconds: null, url: null}]}})
@@ -1542,7 +1542,7 @@ test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => 
   })();
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 3, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
-  await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
     day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, login: 1, amber: 2, green: 2, grey: 1, notChecked: 0},
     schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 2, extra: 1, match: 118, unlinked: 37}, cameras: [
       {unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', site: 'Mesa Village MHP', watchful: 'Mesa Village MHP', verdict: 'gap', gapMin: 4350, extraMin: 0, gaps: ['Mon 5:00 AM to 7:30 PM', 'Tue 5:00 AM to 7:30 PM', 'Wed 5:00 AM to 7:30 PM', 'Thu 5:00 AM to 7:30 PM'], extras: []},
@@ -1553,7 +1553,7 @@ test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => 
       cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'grey', 'In the shop · could not reach the camera', null, {placement: 'SHOP', totalMb: null, freeMb: null}),
       cam('SPOTTER 005', 'SPOTTER 005 / Cam 1', 'offline', 'Offline since Dec 10, 3:00 PM. Star4Live shows it offline too.', null, {totalMb: null, freeMb: null, motion: 0, todo: 'Check power and the router at the site. Once it is back online it is checked again that night.'}),
       cam('RANGER 001', 'Ranger 001', 'login', "Online, but the camera did not take any of COS's saved passwords.", null, {totalMb: null, freeMb: null, motion: 0, todo: "IT: the camera's password is not one COS has. Set it back to the company camera password, or give James the new one."})]}}));
-  await page.route('**/functions/v1/cos-camera-desk', route => {
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON();
     const json = body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}, {id: 416, name: 'SPOTTER 002 / Cam 2', model: 'ALI-PB81-AI-D', port: 1500}]}
@@ -1605,13 +1605,13 @@ test('look pictures: every tab', async ({page}, info) => {
     checking: [{unit: 'SPOTTER 003', key: 'SPOTTER:3', since: iso(4), lastResult: 'no_answer'}], standing: [], repeat: [{unit: 'SPOTTER 003', key: 'SPOTTER:3', times: 6, last: iso(35), site: 'Fixture yard'}],
     recent: [{unit: 'HELIOS 001', key: 'HELIOS:1', site: 'Fixture yard', started: iso(70), closed: iso(29), route: 'CUSTOMER'}], emails: []}));
   const pic = id => 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/' + id + '.mp4?token=t';
-  await page.route('**/functions/v1/cos-camera-wall', ok({cameras: [
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, ok({cameras: [
     {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: iso(30), ok: true, url: pic(1)},
     {id: 2, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: iso(400), ok: false, error: 'camera did not answer', url: pic(2)},
     {id: 3, unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: iso(50), ok: true, url: pic(3)},
     {id: 4, unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 2', placement: 'FIELD', customer: 'Fixture', takenAt: iso(50), ok: true, url: pic(4)}]}));
   await page.route('**/storage/v1/object/sign/camera-wall/**', route => route.fulfill({status: 404}));
-  await page.route('**/functions/v1/cos-sd-check', ok({day: '2026-10-05', checkedAt: iso(500), mailed: true, counts: {red: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, ok({day: '2026-10-05', checkedAt: iso(500), mailed: true, counts: {red: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
     cameras: [{id: 1, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', placement: 'FIELD', customer: 'Fixture customer', verdict: 'red', reason: 'No video recorded all day', recordedS: 0, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: iso(500)}]}));
   await page.clock.fastForward(15 * 60000 + 5000);
   for (const id of ['tabWall', 'tabDown', 'tabSd']) await inBoard(host, (root, t) => root.getElementById(t).click(), id);
