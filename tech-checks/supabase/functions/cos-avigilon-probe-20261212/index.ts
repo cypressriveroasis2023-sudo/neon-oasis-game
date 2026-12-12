@@ -5,6 +5,7 @@ import tls from "node:tls";
 import net from "node:net";
 import https from "node:https";
 import { insecureRequest } from "./tls13.ts";
+import { pinnedRequest } from "./pinned.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
@@ -74,5 +75,11 @@ Deno.serve(async (req) => {
     const r = await insecureRequest(host, Number(g.port || 443), 'GET', String(g.path || '/'));
     gx.push({ host, port: g.port, path: g.path, status: r.status, headers: r.headers, body: new TextDecoder('latin1').decode(r.body.subarray(0, Number(g.max || 2500))), bytes: r.body.length, error: r.error, ms: r.ms });
   }
-  return Response.json({ ok: true, out, fx, hx, gx });
+  const px: unknown[] = [];
+  for (const g of (body.pinned ?? []).slice(0, 8)) {
+    const host = String(g.host || ''); if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) continue;
+    const r = await pinnedRequest(host, Number(g.port || 443), 'GET', String(g.path || '/'));
+    px.push({ host, port: g.port, path: g.path, cn: r.cn, status: r.status, headers: r.headers, body: new TextDecoder('latin1').decode(r.body.subarray(0, Number(g.max || 2500))), bytes: r.body.length, error: r.error, ms: r.ms });
+  }
+  return Response.json({ ok: true, out, fx, hx, gx, px });
 });
