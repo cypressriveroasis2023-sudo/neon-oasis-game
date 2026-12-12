@@ -1,6 +1,6 @@
 // RTSP replay -> MP4 for the Camera Desk. Copied from incident-clip (11 Dec 2026). Read-only: DESCRIBE/SETUP/PLAY/TEARDOWN.
 import { crypto } from "jsr:@std/crypto@1";
-import { Muxer, ArrayBufferTarget } from "npm:mp4-muxer@5";
+import { Muxer, StreamTarget } from "npm:mp4-muxer@5";
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 const md5 = async (s: string) => hex(await crypto.subtle.digest("MD5", new TextEncoder().encode(s)));
@@ -24,12 +24,17 @@ export async function pullClip(host: string, port: number, replayPath: string, t
   const enc = new TextEncoder(), dec = new TextDecoder("latin1");
   let buf = new Uint8Array(0); let cseq = 0; let auth: any = null; let session = "";
   const t0 = Date.now(); const deadline = t0 + budgetMs;
+  // one read buffer for the whole pull (12 Dec 2026: a fresh 512 KB buffer per read ran a 30 s 4K clip out of CPU time)
+  const rd = new Uint8Array(262144);
   const fill = async () => {
-    const c = new Uint8Array(524288);
+    const c = rd;
     const left = deadline - Date.now(); if (left <= 0) throw new Error("time budget");
     // a recorder goes quiet when its window is sent: once video has come, 2.5 s of quiet ends it
     const idle = recorder && aus.length ? 2500 : 8000;
-    const n = await Promise.race([conn.read(c), new Promise<null | "to">((r) => setTimeout(() => r("to"), Math.min(idle, left)))]);
+    // the quiet timer is cleared after each read (before, every read left an 8 s timer running: thousands per clip)
+    let timer: number | undefined;
+    const n = await Promise.race([conn.read(c), new Promise<null | "to">((r) => { timer = setTimeout(() => r("to"), Math.min(idle, left)); })])
+      .finally(() => clearTimeout(timer));
     if (n === "to") throw new Error("camera stopped sending");
     if (n === null) throw new Error("camera closed the stream");
     buf = buf.length ? cat([buf, c.subarray(0, n as number)]) : c.slice(0, n as number);
@@ -104,7 +109,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       if (buf[0] !== 0x24) { const s2 = dec.decode(buf.subarray(0, Math.min(buf.length, 2000))); const he = s2.indexOf("\r\n\r\n"); if (he < 0) { await fill(); continue; } const cl = Number((s2.match(/content-length:\s*(\d+)/i) || [])[1] || 0); buf = buf.subarray(he + 4 + cl); continue; }
       const chn = buf[1], len = (buf[2] << 8) | buf[3];
       if (buf.length < 4 + len) { await fill(); continue; }
-      const pkt = buf.slice(4, 4 + len); buf = buf.subarray(4 + len);
+      const pkt = buf.subarray(4, 4 + len); buf = buf.subarray(4 + len);
       if (chn !== 0 || pkt.length < 13) continue;
       const cc = pkt[0] & 0x0f, ext = (pkt[0] & 0x10) !== 0;
       const raw = ((pkt[4] << 24) >>> 0) + (pkt[5] << 16) + (pkt[6] << 8) + pkt[7];
@@ -144,26 +149,40 @@ function hvcC(vps: Uint8Array, sps: Uint8Array, pps: Uint8Array) {
   const arr = (type: number, n: Uint8Array) => cat([new Uint8Array([0x80 | type, 0, 1, n.length >> 8, n.length & 255]), n]);
   return cat([new Uint8Array([1]), ptl, new Uint8Array([0xf0, 0x00, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0, 0x0f, 3]), arr(32, vps), arr(33, sps), arr(34, pps)]);
 }
-export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number, height: number, vps: Uint8Array | null = null) {
+/** MP4 from the access units, built to use little memory (12 Dec 2026, James: Ranger 026 4K clip "HTTP 546", the
+ *  function's memory limit): each frame is written once into the file's pieces and then dropped from the list, and the
+ *  pieces become the Blob without one big copy. moov at the end (iOS and browsers play it; storage answers ranges). */
+export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number, height: number, vps: Uint8Array | null = null): Blob {
   const isH = !!vps;
   const desc = isH ? hvcC(vps!, sps, pps) : cat([new Uint8Array([1, sps[1], sps[2], sps[3], 0xff, 0xe1, sps.length >> 8, sps.length & 255]), sps, new Uint8Array([1, pps.length >> 8, pps.length & 255]), pps]);
   const codecStr = isH ? "hvc1.1.6.L120.90" : "avc1.640028";
-  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: isH ? "hevc" : "avc", width, height }, fastStart: "in-memory", firstTimestampBehavior: "offset" });
-  // 12 Dec 2026: recorders' frame clocks jump; a gap over 2 s or a step back becomes the usual frame gap
+  const pieces: { pos: number; data: Uint8Array }[] = [];
+  let end = 0;
+  const onData = (data: Uint8Array, pos: number) => {
+    if (pos >= end) { pieces.push({ pos, data }); end = pos + data.length; return; }
+    // a header patched in place (the mdat size): write it into the pieces it falls on
+    for (const p of pieces) {
+      const a = Math.max(pos, p.pos), b = Math.min(pos + data.length, p.pos + p.data.length);
+      if (a < b) p.data.set(data.subarray(a - pos, b - pos), a - p.pos);
+    }
+    if (pos + data.length > end) { const extra = data.subarray(end - pos); pieces.push({ pos: end, data: extra }); end += extra.length; }
+  };
+  const muxer = new Muxer({ target: new StreamTarget({ onData }), video: { codec: isH ? "hevc" : "avc", width, height }, fastStart: false, firstTimestampBehavior: "offset" });
+  // recorders' frame clocks jump; a gap over 2 s or a step back becomes the usual frame gap
   const gaps = aus.slice(1).map((a, i) => a.ts - aus[i].ts).filter((g) => g > 0 && g <= 180000).sort((x, y) => x - y);
   const usual = gaps.length ? gaps[gaps.length >> 1] : 3600;
   let clock = 0;
   const fixed = aus.map((a, i) => { if (i) { const g = a.ts - aus[i - 1].ts; clock += g > 0 && g <= 180000 ? g : usual; } return clock; });
-  for (let i = 0; i < aus.length; i++) aus[i] = { ...aus[i], ts: fixed[i] };
-  const t0 = aus[0].ts;
   for (let i = 0; i < aus.length; i++) {
     const a = aus[i];
-    const next = aus[i + 1]?.ts ?? (a.ts + usual);
-    const data = cat(a.nals.flatMap((n) => [new Uint8Array([n.length >>> 24, (n.length >> 16) & 255, (n.length >> 8) & 255, n.length & 255]), n]));
-    const tsUs = Math.round(((a.ts - t0) / 90000) * 1e6), durUs = Math.max(1, Math.round(((next - a.ts) / 90000) * 1e6));
+    const next = i + 1 < aus.length ? fixed[i + 1] : fixed[i] + usual;
+    const size = a.nals.reduce((n, x) => n + 4 + x.length, 0);
+    const data = new Uint8Array(size); let o = 0;
+    for (const n of a.nals) { data[o] = n.length >>> 24; data[o + 1] = (n.length >> 16) & 255; data[o + 2] = (n.length >> 8) & 255; data[o + 3] = n.length & 255; data.set(n, o + 4); o += 4 + n.length; }
+    const tsUs = Math.round((fixed[i] / 90000) * 1e6), durUs = Math.max(1, Math.round(((next - fixed[i]) / 90000) * 1e6));
     muxer.addVideoChunkRaw(data, a.key ? "key" : "delta", tsUs, durUs, i === 0 ? { decoderConfig: { codec: codecStr, codedWidth: width, codedHeight: height, description: desc } } : undefined);
+    aus[i] = { ts: fixed[i], nals: [], key: a.key };   // the frame's data now lives only in the file
   }
   muxer.finalize();
-  return new Uint8Array((muxer.target as ArrayBufferTarget).buffer);
+  return new Blob(pieces.sort((x, y) => x.pos - y.pos).map((p) => p.data), { type: "video/mp4" });
 }
-

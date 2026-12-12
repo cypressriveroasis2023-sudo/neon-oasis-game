@@ -1879,7 +1879,10 @@ function deskDraw(v, d){
         h("div",{class:"dk-key"},h("span",null,h("i",{class:"r"}),"Recorded"),h("span",null,h("i",{class:"m"}),"Motion"),h("span",null,h("i",{class:"g"}),"No recording"),h("span",{text:"Tap the bar to start a clip there"})),
         h("p",{class:"note",text:"Recorded "+Math.round(rec/60)+" of "+Math.round(span/60)+" minutes"+(mot.length?" · "+mot.length+" motion event"+(mot.length===1?"":"s"):" · no motion events")+"."}));
       if(mot.length) s1.push(h("ul",{class:"dk-ev"},mot.slice(0,60).map(s=>h("li",null,h("span",{text:"Motion "+deskTime(s.begin)+" – "+deskTime(s.end)}),
-        h("button",{type:"button",disabled:busy,onclick:()=>{ const c=hooks.desk.toCentral(Math.max(s.begin-5,b)); d.clipDate=c.date; d.clipTime=c.time; d.msg=null; deskDraw(v,d); }},"Start clip here")))));
+        /* James, 12 Dec 2026 ("clicking the motion clips, I don't get anything"): one tap pulls the clip, from 5 s before
+           the motion, long enough to cover it (up to 55 s) */
+        h("button",{type:"button",disabled:busy,onclick:()=>{ const st=Math.max(s.begin-5,b), c=hooks.desk.toCentral(st);
+          d.clipDate=c.date; d.clipTime=c.time; d.len=DESK_LENS.find(n=>n>=s.end-st+5)||DESK_LENS[DESK_LENS.length-1]; d.msg=null; deskPull(v,d); }},"Pull this clip")))));
     }
     kids.push(step(1,"Find recordings",...s1));
     /* 2. pull a clip */

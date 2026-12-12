@@ -1411,12 +1411,14 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardDesk .dk-bar i').length)).toBe(3);
   expect(asked.find(a => a.action === 'search')).toMatchObject({camera_id: 415, begin: day});
   expect(await inBoard(host, root => root.getElementById('cardDesk').textContent)).toContain('1 motion event');
+  // James, 12 Dec 2026: one tap on a motion event pulls its clip (from 5 s before, long enough to cover it, at most 55 s)
+  expect(await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').textContent)).toBe('Pull this clip');
   await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').click());
-  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => b.textContent === 'Pull clip').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk video')?.getAttribute('src') || '')).toContain('/storage/v1/object/sign/incident-review/');
-  expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 30});
+  expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 55});
   await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => /info$/.test(b.textContent)).click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk .dk-info')?.textContent || '')).toContain('matches COS');
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#cardDesk .dk-ev').scrollIntoView({block: 'center'})); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-desk.png'}); }
   if (info.project.name === 'mobile-390') {
     await inBoard(host, root => root.getElementById('cardDesk').scrollIntoView({block: 'start'}));
     await page.screenshot({path: test.info().outputPath('camera-desk-1.png')});

@@ -264,12 +264,12 @@ Deno.serve(async request => {
       r.aus.length = 0;
       const safe = (v: string) => v.replace(/[^A-Za-z0-9_.-]+/g, '_');
       const path = `desk/${safe(cam.unit_key)}/${safe(camName)}/clip_${t}_${seconds}s.mp4`;
-      const { error } = await db.storage.from(BUCKET).upload(path, new Blob([mp4], { type: 'video/mp4' }), { contentType: 'video/mp4', upsert: true });
+      const { error } = await db.storage.from(BUCKET).upload(path, mp4, { contentType: 'video/mp4', upsert: true });
       if (error) return reply({ error: 'The clip could not be saved.' }, 502);
       const { data: s } = await db.storage.from(BUCKET).createSignedUrl(path, 7 * 86400);
-      await db.from('incident_review_clips').insert({ camera_device_id: id, camera: camName, begin_unix: t, seconds: videoSeconds, path, bytes: mp4.length,
+      await db.from('incident_review_clips').insert({ camera_device_id: id, camera: camName, begin_unix: t, seconds: videoSeconds, path, bytes: mp4.size,
         signed_url: s?.signedUrl, case_label: 'camera-desk', requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
-      return reply({ camera: camName, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.length, url: s?.signedUrl ?? null });
+      return reply({ camera: camName, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, url: s?.signedUrl ?? null });
     } catch (e) { return reply({ error: plainError(e) }, 502); }
   }
 
