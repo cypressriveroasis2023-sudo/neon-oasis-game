@@ -1,0 +1,14 @@
+{
+  "record": "Accepted baseline of the ACTIVE cos-operations-pages deployment, taken read-only from the platform's function list (version and archive digest only).",
+  "why": "The nightly 'Deployed function drift' check failed every day against the v134 record because the function has since been deployed as v135-v174 (pinned-loader patches under .github/function-patches/cos-operations-pages/ and later hand deploys). James approved re-recording on 2026-12-12 ('All of the above now', item 5).",
+  "slug": "cos-operations-pages",
+  "version": 174,
+  "deployedAtUtc": "2026-12-02T13:10:10Z",
+  "retrievedAtUtc": "2026-12-12T19:55:00Z",
+  "ezbr_sha256": "dad48cbb1d774c7e5eacb95cd336f505b1de6d391fb08e016bbce6d2d5664a91",
+  "entrypoint": "source/cos-operations-pages/serve.ts (import map deno.json)",
+  "files": [],
+  "filesNote": "Empty on purpose: the platform's body endpoint returns no file list for this function (the drift run reports 'file-level source verification: unavailable'), so no file digest was taken. If the body endpoint starts returning files, the check will report them as not in the record: then retrieve and record them here by hand.",
+  "notReviewed": "This record says what is deployed, not that it was reviewed. v170 onward was already noted in CLAUDE.md (28 Nov) as differing from main. The v134 record and its source are kept unchanged in ../deployed-cos-operations-pages-v134/.",
+  "mustNeverAutoUpdateTheseDigests": true
+}
