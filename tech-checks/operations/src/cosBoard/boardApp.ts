@@ -3575,7 +3575,8 @@ function drawSd(){
       ...cams.map(x=>{
         const pct = x.recordedS==null ? 0 : Math.min(100,Math.round(x.recordedS/864));
         const facts=[];
-        if(x.totalMb) facts.push(fact("sd","#d8bf8a",gb(x.totalMb)+" card"+(x.freeMb!=null ? " · "+gb(x.freeMb)+" free" : "")));
+        /* a recorder (.19) reports its hard drive, which runs full and overwrites, so its free space is left out */
+        if(x.totalMb) facts.push(fact("sd","#d8bf8a",gb(x.totalMb)+(x.recorder ? " recorder drive" : " card"+(x.freeMb!=null ? " · "+gb(x.freeMb)+" free" : ""))));
         if(x.motion) facts.push(fact("eye","#ffc23d",x.motion+" motion event"+(x.motion===1?"":"s")));
         if(x.weekOld===false) facts.push(fact("hist","#9aa7bd","Under a week of video"));
         return h("div",{class:"sdcam"},

@@ -1439,7 +1439,8 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
     day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, login: 0, amber: 1, green: 1, grey: 0, notChecked: 0},
     cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'offline', 'Offline since Dec 10, 3:00 PM. Star4Live shows it offline too.', null, {totalMb: null, freeMb: null, todo: 'Check power and the router at the site.'}),
-      cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)],
+      cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400),
+      cam('SPOTTER 006', 'Spotter 006HDC-4', 'amber', 'Nothing on the recorder drive from a week ago (drive small or replaced)', 86400, {recorder: true, totalMb: 953869, freeMb: 0}), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)],
     schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 1, extra: 1, match: 5, unlinked: 2}, cameras: [
       {unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'gap', gapMin: 4350, extraMin: 0, gaps: ['Mon 5:00 AM to 7:30 PM'], extras: []},
       {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'extra', gapMin: 0, extraMin: 600, gaps: [], extras: ['Mon 7:00 AM to 5:00 PM']}]}}}));
@@ -1472,6 +1473,10 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await inBoard(host, root => root.getElementById('tabSd').click());
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-amber').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 003');
+  // a recorder (.19) shows its hard drive, not a card, and no free space (the drive runs full and overwrites)
+  const rec = await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdunit')].find(u => u.textContent.includes('SPOTTER 006'))?.textContent || '');
+  expect(rec).toContain('932 GB recorder drive');
+  expect(rec).not.toContain('free');
   if (info.project.name === 'mobile-390') await page.screenshot({path: test.info().outputPath('sd-cards.png')});
   await inBoard(host, root => root.querySelector('#sdBody .sdopen').click());
   await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe('Spotter 003');
