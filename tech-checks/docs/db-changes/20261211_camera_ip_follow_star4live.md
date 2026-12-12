@@ -1,4 +1,4 @@
-# Camera IP follows VCC / Star4Live (prepared 11 Dec 2026)
+# Camera IP follows VCC / Star4Live (applied 11 Dec 2026 ~01:05 UTC 12 Dec, migration camera_ip_follow_star4live_v1)
 
 James Martin: "when vcc reads the cameras it updates the active ip address" (SPOTTER 261 new SIM, 38.246.194.24).
 
