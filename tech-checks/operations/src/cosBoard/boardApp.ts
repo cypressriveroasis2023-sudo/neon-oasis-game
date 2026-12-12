@@ -107,6 +107,7 @@ const WALL_CSS = `
 .wst{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:800;text-transform:uppercase;background:#2fb867;color:#062012}
 .w-down .wst{background:#e5484d;color:#fff}.w-unknown .wst{background:#5b6474;color:#fff}.w-shop .wst{background:#3a4150;color:#ddd}
 .wage{position:absolute;bottom:6px;right:6px;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(0,0,0,.65);color:#fff}
+.wfail{position:absolute;bottom:6px;left:6px;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(150,30,30,.85);color:#fff}
 .wage.old{background:#f5b33a;color:#1b1408;font-weight:700}
 .wcap{padding:7px 9px}.wcap b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wcap small{display:block;font-size:11px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1815,7 +1816,7 @@ function deskPull(v, d){
   const t = hooks.desk.toUnix(d.clipDate, d.clipTime);
   if(!isFinite(t)){ d.msg={err:true,text:"Pick the day and the time the clip starts."}; deskDraw(v,d); return; }
   if(t > Date.now()/1000 - 30){ d.msg={err:true,text:"Pick a start time in the past."}; deskDraw(v,d); return; }
-  return deskRun(v, d, "Pulling "+d.len+" s from "+cam.name+". This takes up to a minute; keep this card open.", async ()=>{
+  return deskRun(v, d, "Pulling "+d.len+" s from "+cam.name+". Usually a few seconds; keep this card open.", async ()=>{
     const r = await hooks.desk.clip(cam.id, t, d.len);
     if(!r.ok){ d.msg={err:true,text:r.error}; return; }
     d.clip = r.data;
@@ -3487,7 +3488,8 @@ function drawWall(){
     return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWallBig(); }},
       h("div",{class:"wpic"}, c.url ? wallVideo(c.url,false) : h("div",{class:"wnone",text: wallWhy(x)}),
         h("span",{class:"wst",text:WALL_WORD[x.st]}),
-        c.takenAt ? h("span",{class:"wage"+(old?" old":""),text:wallAge(c.takenAt)}) : null),
+        c.takenAt ? h("span",{class:"wage"+(old?" old":""),text:wallAge(c.takenAt)}) : null,
+        c.url && c.ok===false ? h("span",{class:"wfail",text:"Last try failed"}) : null),
       h("div",{class:"wcap"},h("b",{text:c.camera}),h("small",{text:[c.unit,x.site].filter(Boolean).join(" · ")})));
   };
   const kids=[
@@ -3517,7 +3519,7 @@ function drawWallBig(){
         h("div",{class:"wbighead"},h("div",null,h("b",{text:c.camera}),h("small",{text:[c.unit,open.site].filter(Boolean).join(" · ")})),
           h("button",{class:"close",type:"button",onclick:()=>{ WALL.open=null; drawWallBig(); }},"Close")),
         h("div",{class:"wpic big w-"+open.st}, c.url ? wallVideo(c.url,true) : h("div",{class:"wnone",text:"No picture yet"}),h("span",{class:"wst",text:WALL_WORD[open.st]})),
-        h("p",{class:"note",text: c.takenAt ? "Picture taken "+wallAge(c.takenAt)+"."+(wallOld(c.takenAt) ? " This is more than 3 hours old"+(open.st==="down" ? ": the camera is down, so this is how it last looked." : ".") : "") : "COS has no picture from this camera yet."+(c.error ? " Last try: "+c.error+"." : "")}),
+        h("p",{class:"note",text: c.takenAt ? "Picture taken "+wallAge(c.takenAt)+"."+(wallOld(c.takenAt) ? " This is more than 3 hours old"+(open.st==="down" ? ": the camera is down, so this is how it last looked." : ".") : "")+(c.ok===false && c.error ? " Latest try"+(c.triedAt ? " "+wallAge(c.triedAt) : "")+": "+c.error+", so this is the last good picture." : "") : "COS has no picture from this camera yet."+(c.error ? " Last try: "+c.error+"." : "")}),
         WALL.msg ? h("p",{class:"dk-msg"+(WALL.busy?" run":" err"),role:"status",text:WALL.msg}) : null,
         h("div",{class:"links"},
           hooks.wall && typeof hooks.wall.snap==="function" ? h("button",{class:"dk-go",type:"button",disabled:WALL.busy,onclick:async()=>{

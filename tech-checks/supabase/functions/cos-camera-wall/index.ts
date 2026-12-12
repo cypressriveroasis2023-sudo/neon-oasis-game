@@ -83,9 +83,11 @@ async function takeWith(db: any, t: Target, u: string, p: string) {
   const row: Record<string, unknown> = { camera_device_id: t.camera_device_id, ok: false, error: null, bytes: null, snap_path: t.snap_path, auth: false };
   try {
     let lastErr = '';
-    for (const path of [t.snap_path, '/media/video2', '/media/video1'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
+    // 12 Dec 2026 (James: "Find a way to get me results"): a stream that opens and then stops sending is tried on the
+    // next stream too, ending with the smallest one (352x288), since some units only get video through when it is small.
+    for (const path of [t.snap_path, '/media/video2', '/media/video1', '/media/video3'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
       const r = await pullClip(t.host, rtspPort(t.port), path, 0, 0, u, p, false, 12_000);
-      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) { lastErr = r.stopReason; if (isAuth(r.stopReason)) break; if (/-> 4\d\d/.test(r.stopReason)) continue; break; }
+      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) { lastErr = r.stopReason; if (isAuth(r.stopReason)) break; if (/-> 4\d\d|stopped sending/.test(r.stopReason)) continue; break; }
       // the stream's own size: the SDP often has none, and guessing 1920x1080 drew small pictures in a green corner
       const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
       const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
