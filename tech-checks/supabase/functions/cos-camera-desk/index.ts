@@ -9,11 +9,13 @@
 //   info    {camera_id}                 -> model, firmware, serial, and whether the serial matches COS
 //   search  {camera_id, begin, end}     -> recorded segments (continuous / motion) on the camera's SD card, max 24 h
 //   clip    {camera_id, begin, seconds} -> MP4 of the recording, max 55 s, saved privately, link for 7 days
+//                                          (fast replay first, normal speed if the camera refuses it; real picture size)
 //   clips   {unit}                      -> clips already pulled for this unit (last 30 days), fresh 2-hour links
 // The camera allows one playback session at a time, so one clip per request.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAM_PORTS, get, guarded, INFO, login, SEARCH } from './camera.ts';
 import { pullClip, toMp4 } from './clip.ts';
+import { avcSize, hevcSize } from './sps.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -100,10 +102,14 @@ Deno.serve(async request => {
     const { data: rows, error: e2 } = await db.from('incident_review_clips').select('id, created_at, camera_device_id, camera, begin_unix, seconds, path, bytes, requested_by_email')
       .in('camera_device_id', cams.map(c => c.id)).gte('created_at', since).order('created_at', { ascending: false }).limit(40);
     if (e2) return reply({ error: 'Saved clips unavailable right now.' }, 503);
+    // one signing call for every clip (was one call per clip, up to 40 in a row)
+    const list = rows ?? [];
+    const { data: signed } = list.length ? await db.storage.from(BUCKET).createSignedUrls(list.map(r => r.path), 7200) : { data: [] };
+    const urlOf = new Map((signed ?? []).filter((x: any) => x?.signedUrl).map((x: any) => [x.path, x.signedUrl]));
     const clips = [];
-    for (const r of rows ?? []) {
-      const { data: s } = await db.storage.from(BUCKET).createSignedUrl(r.path, 7200);
-      if (s?.signedUrl) clips.push({ id: r.id, at: r.created_at, cameraId: r.camera_device_id, camera: r.camera, begin: r.begin_unix, seconds: r.seconds, bytes: r.bytes, by: r.requested_by_email || null, url: s.signedUrl });
+    for (const r of list) {
+      const url = urlOf.get(r.path);
+      if (url) clips.push({ id: r.id, at: r.created_at, cameraId: r.camera_device_id, camera: r.camera, begin: r.begin_unix, seconds: r.seconds, bytes: r.bytes, by: r.requested_by_email || null, url });
     }
     return reply({ clips });
   }
@@ -160,10 +166,17 @@ Deno.serve(async request => {
     const seconds = Math.min(MAX_CLIP_S, Math.max(5, Math.floor(Number(body.seconds ?? 30))));
     if (!(t > 1.7e9) || t > Date.now() / 1000) return reply({ error: 'Pick a start time in the past.' }, 400);
     try {
-      const r = await pullClip(addr.host, addr.port + 54, '/media/record1', t, seconds, c0.username, c0.password, false, 40_000);
+      // 12 Dec 2026 (James: "It's slow"): ask for the recording as fast as the camera can send it (ONVIF replay, no rate
+      // control). Solar Spotter 013 Cam 1: 15 s came back in 2.4 s instead of 15.6 s, same 121 frames. A camera that
+      // refuses it, or sends nothing that way, is asked again at normal speed.
+      let r = await pullClip(addr.host, addr.port + 54, '/media/record1', t, seconds, c0.username, c0.password, true, 25_000);
+      if (!r.aus.length) r = await pullClip(addr.host, addr.port + 54, '/media/record1', t, seconds, c0.username, c0.password, false, 40_000);
       if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) return reply({ error: 'The camera sent no recorded video for that time. It may not have been recording then.' }, 404);
       const videoSeconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
-      const mp4 = toMp4(r.aus, r.sps, r.pps, r.width, r.height, r.hevc ? r.vps : null);
+      // 12 Dec 2026 (James: picture in a corner of a green box): the size comes from the stream's own header.
+      // The replay's SDP has none, and the old 1920x1080 guess drew a 720x576 recording in the top-left corner.
+      const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
+      const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
       r.aus.length = 0;
       const safe = (v: string) => v.replace(/[^A-Za-z0-9_.-]+/g, '_');
       const path = `desk/${safe(cam.unit_key)}/${safe(cam.device_name)}/clip_${t}_${seconds}s.mp4`;
@@ -172,7 +185,7 @@ Deno.serve(async request => {
       const { data: s } = await db.storage.from(BUCKET).createSignedUrl(path, 7 * 86400);
       await db.from('incident_review_clips').insert({ camera_device_id: id, camera: cam.device_name, begin_unix: t, seconds: videoSeconds, path, bytes: mp4.length,
         signed_url: s?.signedUrl, case_label: 'camera-desk', requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
-      return reply({ camera: cam.device_name, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${r.width}x${r.height}`, bytes: mp4.length, url: s?.signedUrl ?? null });
+      return reply({ camera: cam.device_name, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.length, url: s?.signedUrl ?? null });
     } catch (e) { return reply({ error: plainError(e) }, 502); }
   }
 
