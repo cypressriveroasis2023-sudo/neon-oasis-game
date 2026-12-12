@@ -8,7 +8,7 @@ import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
 import {truckClient} from '../truck-moves/client.js?v=truck-extras-v1';
 import {cosIcon} from '../cos-look/icons.js';
-import '../cos-look/service.js?v=tiles-20261203'; // the COS look and icons on the rest of the home
+import '../cos-look/service.js?v=onelook-20261211'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 function job(icon, title, sub, fn, cls = '') {

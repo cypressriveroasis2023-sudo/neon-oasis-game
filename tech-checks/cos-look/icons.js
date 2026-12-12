@@ -38,7 +38,7 @@ const P = {
 export const COS_ICON_NAMES = Object.keys(P);
 export function cosIcon(name, cls = 'cl-ico') {
   const span = document.createElement('span');
-  span.className = cls; span.setAttribute('aria-hidden', 'true');
+  span.className = cls; span.setAttribute('aria-hidden', 'true'); span.dataset.ico = name;
   span.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + (P[name] || '') + '</svg>';
   return span;
 }

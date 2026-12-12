@@ -26,7 +26,7 @@ async function mount(page,{bad=false,missing=false}={}){
   return route.fulfill({headers,json:data});
  });
  await page.goto('/approved-team-fixture');const app=page.frameLocator('iframe'),hub=app.getByRole('region',{name:'Team Workspace',exact:true});
- await expect(hub).toBeVisible();await expect(hub.getByRole('button',{name:'REFRESH TEAM',exact:true})).toBeEnabled();
+ await expect(hub).toBeVisible();await expect(hub.getByRole('button',{name:'Refresh team',exact:true})).toBeEnabled();
  return {app,hub,state};
 }
 const safe=state=>{expect(state.errors).toEqual([]);expect(state.writes).toEqual([]);};

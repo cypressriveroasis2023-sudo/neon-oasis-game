@@ -5,6 +5,7 @@
 // the JPEG snapshot pages, checked 11 Dec 2026, so the picture comes from the live stream instead.)
 // The camera login comes from get_camera_playback_secrets() on the server and is never returned.
 // One picture per camera is kept (overwritten) in the private bucket camera-wall.
+// Recorders (ALI-NR*, web port 81) give their channel 1: 57 Spotters have only their recorder in COS (11 Dec 2026).
 // Callers:
 //   cron (x-camera-cron-secret) {action:'run'}               -> up to 96 pictures: online field cameras about hourly, others every 6 h
 //   cron (x-camera-cron-secret) {action:'probe', camera_id}  -> one camera, with what was asked (for setup checks)
@@ -50,6 +51,8 @@ async function ownerOrIt(token: string): Promise<boolean> {
   return !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it');
 }
 
+// video port: 554 behind a low web port (80 on most Rangers, 81 on recorders), else the web port + 54 (1454 ...)
+const rtspPort = (web: number) => web < 1000 ? 554 : web + 54;
 type Target = { camera_device_id: number; unit_key: string; camera: string; host: string; port: number; snap_path: string | null };
 /* Plain words a tech can act on (James, 11 Dec 2026: "easy to understand so my tech can do it"). */
 const plain = (e: unknown) => {
@@ -81,8 +84,7 @@ async function takeWith(db: any, t: Target, u: string, p: string) {
   try {
     let lastErr = '';
     for (const path of [t.snap_path, '/media/video2', '/media/video1'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
-      // video port: 554 behind web port 80 (most Rangers), else the web port + 54 (1454 ...)
-      const r = await pullClip(t.host, t.port === 80 ? 554 : t.port + 54, path, 0, 0, u, p, false, 12_000);
+      const r = await pullClip(t.host, rtspPort(t.port), path, 0, 0, u, p, false, 12_000);
       if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) { lastErr = r.stopReason; if (isAuth(r.stopReason)) break; if (/-> 4\d\d/.test(r.stopReason)) continue; break; }
       // the stream's own size: the SDP often has none, and guessing 1920x1080 drew small pictures in a green corner
       const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
@@ -103,7 +105,7 @@ async function pullDrop(db: any, d: Drop, c: Cred) {
   const t = Math.floor(Date.parse(d.dropped_at) / 1000) - BEFORE_S;
   let last = '';
   for (const p of passwords(c)) {
-    const r = await pullClip(d.host, d.port === 80 ? 554 : d.port + 54, '/media/record1', t, CLIP_S, c.username, p, false, 45_000);
+    const r = await pullClip(d.host, rtspPort(d.port), '/media/record1', t, CLIP_S, c.username, p, false, 45_000);
     if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) {
       last = r.stopReason;
       if (isAuth(last)) continue;
