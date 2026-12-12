@@ -41,6 +41,11 @@ Deno.serve(async req => {
           r.got[path] = { http: g.http, body: cut(g.json ?? g.text) };
         }
       }
+      // oldest recording still on the drive (channel 1): one search over 3-12 days back, earliest Begin (read only)
+      if (cams.length) { const now0 = Math.floor(Date.now() / 1000);
+        const g = await get(s, recSearch(cams[0]), `Begin=${now0 - 12 * 86400}&End=${now0 - 2 * 86400}`);
+        const b = ((g.json?.Data?.RecordInfos ?? []) as any[]).map(x => Number(x.Begin)).filter(x => x > 0);
+        r.oldest = b.length ? Math.min(...b) : null; r.oldestNums = g.json?.Data?.Nums ?? null; }
       // how many days the drive really holds: walk back a day at a time, one hour each, until nothing is found
       const now = Math.floor(Date.now() / 1000); r.daysBack = [];
       for (let dd = 1; dd <= 14 && cams.length; dd++) {
