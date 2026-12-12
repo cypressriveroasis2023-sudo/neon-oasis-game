@@ -34,3 +34,11 @@ test('card sizes come through, odd sizes and rows dropped', () => {
   assert.equal(r.cards.small.length, 1);
   assert.equal(parseSdReport({day: '2026-12-11', counts: {}, cameras: []}).cards, null);
 });
+test('days of video kept comes through, nonsense dropped', () => {
+  const r = parseSdReport({day: '2026-12-12', counts: {}, cameras: [
+    {unit: 'R3', camera: 'Ranger 003', verdict: 'green', reason: 'x', daysHeld: 2.74},
+    {unit: 'R2', camera: 'Ranger 002', verdict: 'green', reason: 'x', daysHeld: '17.2'},
+    {unit: 'R9', camera: 'Ranger 009', verdict: 'green', reason: 'x', daysHeld: -1},
+    {unit: 'R1', camera: 'Ranger 001', verdict: 'green', reason: 'x'}]});
+  assert.deepEqual(r.cameras.map(c => c.daysHeld), [2.7, null, null, null]);
+});

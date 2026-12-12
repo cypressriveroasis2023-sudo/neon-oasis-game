@@ -5,6 +5,8 @@
 // v6 (11 Dec 2026, James: "Do it all"): recorders (.19, web port 81) too. One row per recorder: its hard drive and the
 // record search of every channel that has a camera. One sign-in try only, with the saved password the recorder is known
 // to take (camera_login_hints), and never again that day after a refusal, so a recorder's account is never locked.
+// v11 (12 Dec 2026, James: "I need this report to be accurate on our video footage for the customer"): every reached
+// camera and recorder also reports how many days of video it really holds (held(): oldest recording, ~7 record searches).
 // No setting is written. The week plan feeds the Watchful schedule check (11 Dec 2026, James: option A).
 // The camera login comes from get_camera_playback_secrets() on the server and is never returned.
 // Callers:
@@ -67,6 +69,30 @@ async function segments(s: any, b: number, e: number, depth = 0, path = SEARCH):
   return list.map((x: any) => ({ b: Number(x.Begin), e: Number(x.End), motion: motion(Number(x.RecordType)) })).filter((x: Seg) => x.b > 0 && x.e > x.b);
 }
 
+/** How many days of video the card / drive really holds (James, 12 Dec 2026: "I need this report to be accurate on our
+ *  video footage for the customer"). Recording is kept as one stretch that is overwritten from its oldest end, so: find
+ *  the furthest day back (1..60) that still has video at this hour by halving, then the earliest recording on that day.
+ *  About 7 record searches, read only. Any failure gives nulls, never a wrong number. */
+async function held(s: any, path: string): Promise<{ days_held: number | null; oldest_at: string | null }> {
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    // begins of the recordings in [b, e); a search with no recordings may answer without Data (counts as none)
+    const begins = async (b: number, e: number) => {
+      const r = await get(s, path, `Begin=${b}&End=${e}`);
+      if (r.http !== 200) throw new Error('record search HTTP ' + r.http);
+      return ((r.json?.Data?.RecordInfos ?? []) as any[]).map(x => Number(x.Begin)).filter(x => x > 0);
+    };
+    const has = async (d: number) => (await begins(now - d * 86400, now - d * 86400 + 3600)).length > 0;
+    let lo = 0, hi = 61;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (await has(mid)) lo = mid; else hi = mid; }
+    const b = now - (lo + 1) * 86400, e = now - lo * 86400 + 3600;
+    const first = await segments(s, b, e, 0, path).then(x => x.map(y => y.b)).catch(() => begins(b, e));
+    const oldest = first.length ? Math.min(...first) : null;
+    if (!oldest) return { days_held: lo ? lo : null, oldest_at: null };
+    return { days_held: Math.round(((now - oldest) / 86400) * 10) / 10, oldest_at: new Date(oldest * 1000).toISOString() };
+  } catch { return { days_held: null, oldest_at: null }; }
+}
+
 /** A recorder: hard drive, then each channel that has a camera. Read only; one sign-in try with its known password. */
 async function checkRecorder(t: Target, day: string, user: string, pass: string) {
   const base = { camera_device_id: t.camera_device_id, unit_key: t.unit_key, camera: t.camera, placement: t.placement, customer: t.customer };
@@ -90,12 +116,13 @@ async function checkRecorder(t: Target, day: string, user: string, pass: string)
     const weekB = b - 7 * 86400;
     const old = cams.length ? await segments(s, weekB + 12 * 3600, weekB + 13 * 3600, 0, recSearch(cams[0])).catch(() => null) : null;
     const h0 = hdds[0];
-    const row = { ...base, reached: true, error: null,
+    const keep = cams.length ? await held(s, recSearch(cams[0])) : { days_held: null, oldest_at: null };
+    const row = { ...base, reached: true, error: null, ...keep,
       sd_num: Number.isFinite(Number(det.LocalHDDNum)) ? Number(det.LocalHDDNum) : hdds.length,
       sd_status: h0 ? Number(h0.Status) : null, total_mb: h0 ? Number(h0.TotalCapacity) : null, free_mb: h0 ? Number(h0.RemainCapacity) : null,
       recorded_s: chans.length ? Math.min(...chans.map(c => c.rec)) : 0, segments: segs, motion_events: motion,
       week_old: old === null ? null : old.length > 0 };
-    return { ...row, ...judgeRecorder({ placement: t.placement, hdd_num: row.sd_num, hdd_status: row.sd_status, total_mb: row.total_mb, chans, week_old: row.week_old }) };
+    return { ...row, ...judgeRecorder({ placement: t.placement, hdd_num: row.sd_num, hdd_status: row.sd_status, total_mb: row.total_mb, chans, week_old: row.week_old, days_held: row.days_held }) };
   } catch (err) {
     const m = String((err as Error)?.message || err).slice(0, 160);
     return { ...base, reached: false, error: m, sd_num: null, sd_status: null, total_mb: null, free_mb: null, recorded_s: null, segments: null, motion_events: null, week_old: null,
@@ -140,7 +167,8 @@ async function checkOne(t: Target, day: string, user: string, passes: string[]) 
     // the intrusion week plan for the Watchful schedule check; a camera that will not answer it still gets its SD result
     const planData = await get(s, PLAN).then(r => r.json?.Data).catch(() => null);
     const plan = planData && Array.isArray(planData.Day) ? planData : null;
-    const row = { ...base, reached: true, error: null,
+    const keep = await held(s, SEARCH);
+    const row = { ...base, reached: true, error: null, ...keep,
       sd_num: Number.isFinite(Number(det.SDNum)) ? Number(det.SDNum) : sd.length,
       sd_status: sd[0] ? Number(sd[0].Status) : null, total_mb: sd[0] ? Number(sd[0].TotalCapacity) : null, free_mb: sd[0] ? Number(sd[0].RemainCapacity) : null,
       recorded_s: unionSeconds(segs.filter(x => !x.motion), b, e) || unionSeconds(segs, b, e),

@@ -44,7 +44,8 @@ export const SD_OK_STATUS = [3];
 
 export const hours = (s: number) => { const h = s / 3600; return h >= 10 ? Math.round(h) + ' h' : (Math.round(h * 10) / 10) + ' h'; };
 
-type Row = { reached: boolean; error?: string | null; placement?: string | null; sd_num?: number | null; sd_status?: number | null; recorded_s?: number | null; week_old?: boolean | null; total_mb?: number | null };
+type Row = { reached: boolean; error?: string | null; placement?: string | null; sd_num?: number | null; sd_status?: number | null; recorded_s?: number | null; week_old?: boolean | null; total_mb?: number | null; days_held?: number | null };
+const keeps = (d?: number | null) => typeof d === 'number' && d > 0 ? ' · keeps ' + d + ' days of video' : '';
 export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey' | 'offline'; reason: string } {
   /* James, 11 Dec 2026: a camera that is offline is not "could not check". Unreached and not in the shop = Offline. */
   if (!r.reached) {
@@ -61,8 +62,8 @@ export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey' | '
   else if (r.sd_num === 0) { v = rec < FULL_DAY_S * GAP_SHARE ? 'amber' : 'green'; why = hours(rec) + ' recorded · no SD card in the camera (records to the unit recorder)'; }
   else if (r.sd_status != null && !SD_OK_STATUS.includes(r.sd_status)) { v = 'amber'; why = 'SD card reports status ' + r.sd_status + ' · ' + hours(rec) + ' recorded'; }
   else if (rec < FULL_DAY_S * GAP_SHARE) { v = 'amber'; why = 'Only ' + hours(rec) + ' of 24 h recorded'; }
-  else if (r.week_old === false) { v = 'amber'; why = 'Nothing on the card from a week ago (card full early, too small, or replaced)'; }
-  else why = hours(rec) + ' recorded' + (r.total_mb ? ' · ' + Math.round(r.total_mb / 1024) + ' GB card' : '');
+  else if (r.week_old === false) { v = 'amber'; why = 'Nothing on the card from a week ago (card full early, too small, or replaced)' + keeps(r.days_held); }
+  else why = hours(rec) + ' recorded' + (r.total_mb ? ' · ' + Math.round(r.total_mb / 1024) + ' GB card' : '') + keeps(r.days_held);
   if (v !== 'green' && r.placement === 'SHOP') return { verdict: 'grey', reason: 'In the shop · ' + why };
   return { verdict: v, reason: why };
 }
@@ -70,7 +71,7 @@ export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey' | '
 /* Recorders (.19, James 11 Dec 2026: "Do it all"): the Spotters whose cameras record to a recorder's hard drive. One row
    per recorder; every channel that has a camera is judged, and the worst one sets the verdict. */
 export type RecChan = { n: number; rec: number };
-type RecRow = { placement?: string | null; hdd_num: number; hdd_status: number | null; total_mb: number | null; chans: RecChan[]; week_old: boolean | null };
+type RecRow = { placement?: string | null; hdd_num: number; hdd_status: number | null; total_mb: number | null; chans: RecChan[]; week_old: boolean | null; days_held?: number | null };
 export function judgeRecorder(r: RecRow): { verdict: 'red' | 'amber' | 'green' | 'grey'; reason: string } {
   const list = (ns: RecChan[]) => ns.map(c => 'Cam ' + c.n).join(', ');
   const each = r.chans.length ? hours(Math.min(...r.chans.map(c => c.rec))) : '';
@@ -82,13 +83,13 @@ export function judgeRecorder(r: RecRow): { verdict: 'red' | 'amber' | 'green' |
   else if (zero.length) { v = 'red'; why = list(zero) + ' recorded nothing all day (recorder) · the other cameras ' + hours(Math.min(...r.chans.filter(c => c.rec > 0).map(c => c.rec))) + '+'; }
   else if (r.hdd_status != null && !SD_OK_STATUS.includes(r.hdd_status)) { v = 'amber'; why = 'Recorder hard drive reports status ' + r.hdd_status + ' · ' + each + ' recorded'; }
   else if (short.length) { v = 'amber'; why = short.map(c => 'Cam ' + c.n + ' only ' + hours(c.rec)).join(', ') + ' of 24 h (recorder)'; }
-  else if (r.week_old === false) { v = 'amber'; why = 'Nothing on the recorder drive from a week ago (drive small or replaced)'; }
-  else why = r.chans.length + ' camera' + (r.chans.length === 1 ? '' : 's') + ' on the recorder · ' + each + ' each' + (r.total_mb ? ' · ' + Math.round(r.total_mb / 1024) + ' GB drive' : '');
+  else if (r.week_old === false) { v = 'amber'; why = 'Nothing on the recorder drive from a week ago (drive small or replaced)' + keeps(r.days_held); }
+  else why = r.chans.length + ' camera' + (r.chans.length === 1 ? '' : 's') + ' on the recorder · ' + each + ' each' + (r.total_mb ? ' · ' + Math.round(r.total_mb / 1024) + ' GB drive' : '') + keeps(r.days_held);
   if (v !== 'green' && r.placement === 'SHOP') return { verdict: 'grey', reason: 'In the shop · ' + why };
   return { verdict: v, reason: why };
 }
 
-type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null }> };
+type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null; daysHeld?: number | null; recorder?: boolean }> };
 /** The morning email. Grouped by unit so a service call reads as one stop. */
 /** The schedule check's part of the morning email: Watchful armed but the camera not detecting, per camera. */
 export type Sched = { counts: { gap: number; extra: number; match: number; unlinked: number }; cameras: { unit: string; camera: string; site: string | null; verdict: string; gapMin: number; gaps: string[] }[] } | null;
@@ -99,6 +100,15 @@ export function scheduleLines(s: Sched): string[] {
   return ['', 'WATCHFUL vs CAMERA SCHEDULE (Watchful armed but the camera is not detecting):',
     ...(gaps.length ? gaps.map(x => '  ' + x.camera + (x.site ? ' — ' + x.site : '') + ': ' + hrs(x.gapMin) + ' a week missing, e.g. ' + x.gaps.slice(0, 2).join('; ')) : ['  None']),
     '  ' + (c.match || 0) + ' cameras match Watchful · ' + (c.extra || 0) + ' detect more than Watchful (daytime events only) · ' + (c.unlinked || 0) + ' not linked to a Watchful site yet'];
+}
+/** Days of video each card or drive really holds (12 Dec 2026, James: accurate footage answers for customers). */
+export function keptLines(rep: Report): string[] {
+  const k = rep.cameras.filter(x => typeof x.daysHeld === 'number' && x.daysHeld! > 0);
+  if (!k.length) return [];
+  const n = (lo: number, hi: number) => k.filter(x => x.daysHeld! >= lo && x.daysHeld! < hi).length;
+  const short = k.filter(x => x.daysHeld! < 7).sort((a, b) => a.daysHeld! - b.daysHeld!);
+  return ['', 'DAYS OF VIDEO KEPT (oldest recording still on the card or drive): ' + n(0, 3) + ' under 3 days · ' + n(3, 7) + ' 3 to 7 · ' + n(7, 14) + ' 7 to 14 · ' + n(14, 1e9) + ' 14 or more',
+    ...short.slice(0, 40).map(x => '  ' + x.camera + (x.customer ? ' — ' + x.customer : '') + ': ' + x.daysHeld + ' days')];
 }
 export function mailFor(rep: Report, to: string[], sched: Sched = null): { to: string[]; subject: string; body: string } {
   const c = rep.counts, when = new Date(rep.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -122,6 +132,7 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): { to: s
     'IN THE SHOP OR NOT IN USE: ' + (c.grey || 0) + ' cameras, nothing to do.',
     // James, 12 Dec 2026: under a week of video is one quiet line, not "look at"
     ...(c.underWeek ? ['HOLD UNDER A WEEK OF VIDEO: ' + c.underWeek + ' record all day, but the card or drive fills in a few days and overwrites. Nothing to do now.'] : []),
+    ...keptLines(rep),
     ...scheduleLines(sched), '',
     'Full list: COS board, SD cards tab.',
     'Read-only check: COS signed in to each camera and read its card and recording list. Nothing on the cameras was changed.',
