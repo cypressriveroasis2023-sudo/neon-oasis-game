@@ -1,0 +1,25 @@
+name: avigilon-probe-20261212
+on:
+  push:
+    branches: [claude/avigilon-probe]
+    paths: ['.github/workflows/avigilon-probe-20261212.yml']
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read-only look at one Sniper's web ports (no login)
+        run: |
+          H=166.193.43.142
+          for P in 443 38881; do
+            echo "===== $P certificate / TLS"
+            timeout 10 openssl s_client -connect $H:$P -servername localhost </dev/null 2>&1 | grep -E "Protocol|Cipher|subject=|issuer=|Verify return|Server Temp Key|ALPN|^---" | head -20
+            echo "===== $P GET /"
+            timeout 15 curl -sk -m 12 -D - -o body.txt https://$H:$P/ ; echo; head -c 3000 body.txt; echo
+            echo "===== $P GET / HTTP2"
+            timeout 15 curl -sk --http2 -m 12 -D - -o /dev/null https://$H:$P/ ; echo
+          done
+          for PATHX in /mt/api/rest/v1/health /api /login /mobile /index.html; do
+            echo "===== 443 GET $PATHX"; timeout 12 curl -sk -m 10 -D - -o b.txt https://$H$PATHX; head -c 600 b.txt; echo
+          done
