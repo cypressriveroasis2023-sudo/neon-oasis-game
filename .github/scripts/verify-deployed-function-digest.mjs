@@ -16,7 +16,7 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 
-const RECORD='tech-checks/docs/deployed-cos-operations-pages-v134/manifest.json';
+const RECORD='tech-checks/docs/deployed-cos-operations-pages-v174/manifest.json';
 const token=process.env.SUPABASE_ACCESS_TOKEN;
 const project=process.env.SUPABASE_PROJECT_REF||'tughscoxralhofrckvxy';
 const record=JSON.parse(readFileSync(RECORD,'utf8'));

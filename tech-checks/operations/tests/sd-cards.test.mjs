@@ -22,3 +22,15 @@ test('offline cameras and the Watchful schedule come through', () => {
   assert.equal(r.schedule.cameras[1].verdict, 'match');
   assert.deepEqual(r.schedule.cameras[0].gaps, ['Mon 5:00 AM to 6:00 AM']);
 });
+// Card sizes (James, 12 Dec 2026): sizes by count, by model, and the smallest cards by site.
+test('card sizes come through, odd sizes and rows dropped', () => {
+  const r = parseSdReport({day: '2026-12-11', counts: {}, cameras: [], cards: {at: '2026-12-12T13:00:00Z', noCard: 13, unknown: 86, smallest: 128, drivesUnknown: 55,
+    sizes: [{size: '128 GB', gb: 128, n: 18, field: 18, shop: 0}, {size: 'huge', n: 1}], drives: [{size: '1 TB', gb: 1024, n: 58}],
+    models: [{model: 'ALI-PB81-AI-D', n: 4, sizes: {'128 GB': 4, bad: 2}, noCard: 0, unknown: 0}],
+    small: [{unit: 'SS053', camera: 'SS053_1', customer: 'Preload LLC', model: 'ALI-PB81-AI-D', gb: 128}, {unit: 7}]}});
+  assert.equal(r.cards.sizes.length, 1);
+  assert.equal(r.cards.noCard, 13);
+  assert.deepEqual(r.cards.models[0].sizes, {'128 GB': 4});
+  assert.equal(r.cards.small.length, 1);
+  assert.equal(parseSdReport({day: '2026-12-11', counts: {}, cameras: []}).cards, null);
+});

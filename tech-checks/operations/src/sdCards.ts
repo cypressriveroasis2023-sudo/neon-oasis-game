@@ -11,7 +11,12 @@ export type SdCamera = {id: number; unit: string; camera: string; placement: str
 /* Watchful vs camera schedule (James, 11 Dec 2026, option A): a gap is Watchful armed while the camera is not detecting. */
 export type SchedCamera = {unit: string; camera: string; site: string | null; watchful: string | null; verdict: 'gap' | 'extra' | 'match' | 'unlinked'; gapMin: number; extraMin: number; gaps: string[]; extras: string[]};
 export type SchedReport = {checkedAt: string | null; watchfulAt: string | null; counts: {gap: number; extra: number; match: number; unlinked: number}; cameras: SchedCamera[]};
-export type SdReport = {day: string; checkedAt: string | null; counts: Record<SdVerdict | 'notChecked' | 'underWeek', number>; mailed: boolean; cameras: SdCamera[]; schedule: SchedReport | null};
+/* Card sizes (James, 12 Dec 2026): each camera's latest card size the SD check read, by size, by model, and the smallest ones by site. */
+export type CardSize = {size: string; gb: number; n: number; field: number; shop: number};
+export type CardModel = {model: string; n: number; sizes: Record<string, number>; noCard: number; unknown: number};
+export type CardSmall = {unit: string; camera: string; customer: string | null; model: string | null; placement: string | null; gb: number | null};
+export type CardsReport = {at: string | null; sizes: CardSize[]; noCard: number; unknown: number; drives: {size: string; gb: number; n: number}[]; drivesUnknown: number; models: CardModel[]; smallest: number | null; small: CardSmall[]};
+export type SdReport = {day: string; checkedAt: string | null; counts: Record<SdVerdict | 'notChecked' | 'underWeek', number>; mailed: boolean; cameras: SdCamera[]; schedule: SchedReport | null; cards: CardsReport | null};
 export type SdResult = {ok: true; data: SdReport} | {ok: false; status: number};
 
 const VERDICTS = new Set(['red', 'offline', 'login', 'amber', 'green', 'grey']);
@@ -29,7 +34,22 @@ export function parseSdReport(v: any): SdReport | null {
         reason: s(x.reason, 240) || '', todo: s(x.todo, 240), recordedS: n(x.recordedS), motion: n(x.motion), weekOld: typeof x.weekOld === 'boolean' ? x.weekOld : null,
         totalMb: n(x.totalMb), freeMb: n(x.freeMb), recorder: x.recorder === true, at: s(x.at, 40)}] : []),
     schedule: parseSched(v.schedule),
+    cards: parseCards(v.cards),
   };
+}
+export function parseCards(v: any): CardsReport | null {
+  if (!v || typeof v !== 'object' || !Array.isArray(v.sizes)) return null;
+  const sizeOk = (x: any) => typeof x?.size === 'string' && /^\d+ (GB|TB)$/.test(x.size);
+  const counts = (o: any) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, n]) => /^\d+ (GB|TB)$/.test(k) && typeof n === 'number').slice(0, 12)) as Record<string, number>;
+  return {at: s(v.at, 40),
+    sizes: v.sizes.filter(sizeOk).slice(0, 12).map((x: any) => ({size: x.size, gb: n(x.gb) ?? 0, n: n(x.n) ?? 0, field: n(x.field) ?? 0, shop: n(x.shop) ?? 0})),
+    noCard: n(v.noCard) ?? 0, unknown: n(v.unknown) ?? 0,
+    drives: (Array.isArray(v.drives) ? v.drives : []).filter(sizeOk).slice(0, 12).map((x: any) => ({size: x.size, gb: n(x.gb) ?? 0, n: n(x.n) ?? 0})), drivesUnknown: n(v.drivesUnknown) ?? 0,
+    models: (Array.isArray(v.models) ? v.models : []).filter((x: any) => typeof x?.model === 'string').slice(0, 60)
+      .map((x: any) => ({model: x.model.slice(0, 40), n: n(x.n) ?? 0, sizes: counts(x.sizes), noCard: n(x.noCard) ?? 0, unknown: n(x.unknown) ?? 0})),
+    smallest: n(v.smallest),
+    small: (Array.isArray(v.small) ? v.small : []).filter((x: any) => typeof x?.unit === 'string' && typeof x?.camera === 'string').slice(0, 200)
+      .map((x: any) => ({unit: x.unit.slice(0, 80), camera: x.camera.slice(0, 80), customer: s(x.customer, 120), model: s(x.model, 40), placement: s(x.placement, 10), gb: n(x.gb)}))};
 }
 export function parseSched(v: any): SchedReport | null {
   if (!v || typeof v !== 'object' || !v.counts) return null;

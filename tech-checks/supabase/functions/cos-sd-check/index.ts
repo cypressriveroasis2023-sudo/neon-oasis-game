@@ -104,11 +104,24 @@ async function checkRecorder(t: Target, day: string, user: string, pass: string)
 }
 
 /** The stored password, then the spares (Rangers refuse the first one). One try each, stopping at the first that works. */
-async function camLogin(t: Target, user: string, passes: string[]) {
+async function camLogin(t: Target, user: string, passes: string[], from = 0) {
   let last: unknown = null;
-  for (const p of passes) {
-    try { return await login(guarded(t.host), t.host, t.port, user, p); }
+  for (let i = from; i < passes.length; i++) {
+    try { return { s: await login(guarded(t.host), t.host, t.port, user, passes[i]), i }; }
     catch (e) { last = e; if (!/login refused/i.test(String((e as Error)?.message || e))) break; }
+  }
+  throw last ?? new Error('no stored camera login');
+}
+
+/** Sign in, then prove this login may read recordings (12 Dec 2026: SS028_4 let a password in that answers the record
+ *  search with 401). On a 401 the next saved password is tried, one try each; cameras only, never recorders. */
+async function camReady(t: Target, user: string, passes: string[], b: number) {
+  let from = 0, last: unknown = null;
+  while (from < passes.length) {
+    const { s, i } = await camLogin(t, user, passes, from);
+    const probe = await get(s, SEARCH, `Begin=${b}&End=${b + 60}`);
+    if (probe.http !== 401) return s;
+    last = new Error('record search HTTP 401'); from = i + 1;
   }
   throw last ?? new Error('no stored camera login');
 }
@@ -116,10 +129,10 @@ async function camLogin(t: Target, user: string, passes: string[]) {
 async function checkOne(t: Target, day: string, user: string, passes: string[]) {
   const base = { camera_device_id: t.camera_device_id, unit_key: t.unit_key, camera: t.camera, placement: t.placement, customer: t.customer };
   try {
-    const s = await camLogin(t, user, passes);
+    const [b, e] = dayWindow(day);
+    const s = await camReady(t, user, passes, b);
     const det = (await get(s, DETAIL)).json?.Data ?? {};
     const sd = Array.isArray(det.SDList) ? det.SDList : [];
-    const [b, e] = dayWindow(day);
     const segs: Seg[] = [];
     for (let x = b; x < e; x += 6 * 3600) segs.push(...await segments(s, x, Math.min(e, x + 6 * 3600)));
     const weekB = b - 7 * 86400;
