@@ -44,7 +44,7 @@ test('approved shell is dark with exact desktop proportions and a compact mobile
   const {frame}=await mount(page);
   await expect(frame.getByRole('heading',{name:'Company overview',exact:true})).toBeVisible();
   const facts=await frame.locator('.company-shell').evaluate(shell=>({theme:document.documentElement.dataset.theme,font:getComputedStyle(shell).fontFamily,bg:getComputedStyle(shell).backgroundColor,sidebar:getComputedStyle(shell.querySelector('.operations-sidebar')).backgroundColor,width:shell.querySelector('.operations-sidebar').getBoundingClientRect().width,bar:shell.querySelector('.company-utility-bar').getBoundingClientRect().height,scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
-  expect(facts.theme).toBe('dark');expect(facts.font).toContain('Open Sans');expect(facts.bg).toBe('rgb(17, 27, 42)');expect(facts.sidebar).toBe('rgb(13, 33, 55)');expect(facts.scroll).toBeLessThanOrEqual(facts.viewport+1);
+  expect(facts.theme).toBe('dark');expect(facts.font).toContain('Open Sans');expect(facts.bg).toBe('rgb(11, 14, 20)'); // 11 Dec 2026 (4b4f22f): graphite shellexpect(facts.sidebar).toBe('rgb(13, 33, 55)');expect(facts.scroll).toBeLessThanOrEqual(facts.viewport+1);
   if(facts.viewport>700){expect(facts.width).toBe(184);expect(facts.bar).toBe(76);}
   await expectApprovedAreas(frame);
   await page.screenshot({path:testInfo.outputPath('company-approved-shell.png'),fullPage:true});

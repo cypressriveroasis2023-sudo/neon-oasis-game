@@ -110,6 +110,7 @@ const WALL_CSS = `
 .wage.old{background:#f5b33a;color:#1b1408;font-weight:700}
 .wcap{padding:7px 9px}.wcap b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wcap small{display:block;font-size:11px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.allports{margin:8px 0 4px}.allports>summary{cursor:pointer;font-weight:600;padding:8px 0;color:var(--cos-lux,#d8bf8a);list-style:revert}.allports .camaddr{margin-top:6px}
 .wbig{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:14px}
 .wbigin{width:min(1100px,100%);max-height:100%;overflow:auto;background:var(--cos-card,#10131a);border-radius:16px;padding:14px}
 .wbighead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}
@@ -1267,6 +1268,7 @@ function camsBox(v){
   const addr = ip0 ? addrLine(ip0, v.hand.ip) : h("p",{class:"note s-down",text:"COS has no IP address saved for this unit. Owner or IT can add it under Fix the record."});
   if(!list || !list.length) return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
     v.u.s==="a" && ip0 ? portRows(ip0, [["Web",80,"http"],["HTTPS",443,"https"],["HTTPS",8443,"https"]]) : null,
+    v.u.s==="v" && ip0 ? allPortsFold(ip0) : null,
     h("p",{class:"note",text:"No individual camera readings available here from "+provider+". A unit connection result is not a camera-by-camera test."}));
   /* James, 25 Nov: "a link to each cameras interface directly." Each camera's own page through the router's forwarded
      port (1400 → .14, 1500 → .15, 1600 → .16, 1700 → .17, 1900 → .19; https on the same port + 43). */
@@ -1276,7 +1278,8 @@ function camsBox(v){
     h("a",{class:"lk camlk",href:"http://"+ip+":"+c.p,target:"_blank",rel:"noopener noreferrer"},"Web"),
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
-    nvr && ip ? h("div",{class:"camaddr ports nvrweb"},...nvrLinks(ip)) : null, list.map(c=>h("div",{class:"cam"},
+    nvr && ip ? h("div",{class:"camaddr ports nvrweb"},...nvrLinks(ip)) : null,
+    v.u.s==="v" && ip ? allPortsFold(ip) : null, list.map(c=>h("div",{class:"cam"},
     h("div",null,h("b",{text:c.name}),h("span",{text:[c.type,c.model,c.fw ? "firmware "+c.fw : ""].filter(Boolean).join(" · ")}),camAddr(ip,c),camLinks(c)),
     h("span",{class:"cst "+(c.st===1?"ok":c.st===0?"bad":"unk"),text: c.st===1 ? "Online" : c.st===0 ? "Offline"+(c.lo ? " since "+when(c.lo) : "") : "No reading"}))),
     speakerRow(v, ip),
@@ -1297,6 +1300,14 @@ const nvrWeb = v => !!v && (v.type==="Ranger" || v.type==="Spotter");
 /* A Ranger is one NVR: only the unit's web page. A Spotter can carry several cameras, each with its own page, so it
    keeps those links beside the unit's 81/80/1900. */
 const nvrOnly = v => !!v && v.type==="Ranger";
+/* James, 11 Dec 2026: "Get them all but hide them in a collapsing area. 80-81-1400-1500-1600-1700". Every Star4Live
+   unit's card has the six web ports on the unit IP, folded away under the camera list's own links. */
+const ALL_WEB_PORTS = [80, 81, 1400, 1500, 1600, 1700];
+function allPortsFold(ip){
+  return h("details",{class:"allports"},
+    h("summary",{text:"All web ports ("+ALL_WEB_PORTS.join(", ")+")"}),
+    h("div",{class:"camaddr ports"},...ALL_WEB_PORTS.map(port=>h("a",{class:"lk camlk",href:"http://"+ip+(port===80?"":":"+port),target:"_blank",rel:"noopener noreferrer"},"Web :"+port))));
+}
 function nvrLinks(ip){ return NVR_WEB_PORTS.map(port=>h("a",{class:"lk camlk",href:"http://"+ip+(port===80?"":":"+port),target:"_blank",rel:"noopener noreferrer"},"Web :"+port)); }
 function portRows(ip, ports){ return h("div",{class:"camaddr ports"},...ports.map(([label,port,proto])=>h("a",{class:"lk camlk",href:proto+"://"+ip+((port===80||port===443)?"":":"+port),target:"_blank",rel:"noopener noreferrer"},label+" :"+port))); }
 /* The unit's InHand router, from the 30-minute InHand pull. A hint only: router up never means the cameras are up.
@@ -3404,16 +3415,31 @@ async function loadWall(){
   try{
     const r = await hooks.wall.read();
     if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabWall").hidden = true; if(S.view==="wall") drawWall(); return; }
-    WALL.cams = r.data; WALL.at = Date.now();
+    WALL.cams = r.data; WALL.at = Date.now(); WALL.vids = new Map(); WALL.memo = null;   // new links: old players go
     $("tabWall").hidden = false;
     if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true) WALL.drops=d.data; }catch(_){} }
     if(S.view==="wall") drawWall();
   }catch(_){ /* the tab keeps its last answer */ }
 }
 /* One wall camera with the board's own reading: unit (by key) and that camera's line (by name). */
+/* James, 11 Dec 2026: "This is slow when I click it or any of the options." The wall used to look every camera's unit up
+   by scanning every unit, rebuild all tiles and reload every picture on each tap. Units are now found through one map,
+   the rows are kept until the data changes, and each picture's player is kept and reused. */
+function wallUnitMap(){
+  if(WALL.umap && WALL.umapOf===S.vmap) return WALL.umap;
+  const m=new Map(); for(const x of Object.values(S.vmap||{})) m.set(squash(x.k), x);
+  WALL.umap=m; WALL.umapOf=S.vmap; return m;
+}
+function wallRows(){
+  const memo=WALL.memo;
+  if(memo && memo.cams===WALL.cams && memo.vmap===S.vmap && memo.dev===S.dev) return memo.all;
+  const all=WALL.cams.map(c=>Object.assign({c},wallState(c)));
+  WALL.memo={cams:WALL.cams, vmap:S.vmap, dev:S.dev, all};
+  return all;
+}
 function wallState(c){
-  const k=squash(c.unit), v=S.vmap ? Object.values(S.vmap).find(x=>squash(x.k)===k) : null;
-  const list = v && S.dev && S.dev[v.k], cam = list && list.find(x=>squash(x.name)===squash(c.camera));
+  const v=S.vmap ? wallUnitMap().get(squash(c.unit)) || null : null;
+  const list = v && S.dev && S.dev[v.k], camKey=squash(c.camera), cam = list && list.find(x=>squash(x.name)===camKey);
   const shop = (v && v.place==="shop") || c.placement==="SHOP";
   const st = shop ? "shop" : cam ? (cam.st===1 ? "up" : cam.st===0 ? "down" : "unknown") : v ? (v.status==="up" ? "up" : v.status==="down" ? "down" : "unknown") : "unknown";
   return {v, st, shop, site: (v && v.site) || c.customer || ""};
@@ -3430,10 +3456,12 @@ function wallWhy(x){
 const wallAge = iso => { const t=Date.parse(iso||""); return isFinite(t) ? when(Math.round(t/1000)) : ""; };
 const wallOld = iso => { const t=Date.parse(iso||""); return !isFinite(t) || Date.now()-t > 3*3600e3; };
 function wallVideo(url, eager){
-  /* A one-frame MP4 shows as a still. #t= makes phones paint the first frame without playing. */
+  /* A one-frame MP4 shows as a still. #t= makes phones paint the first frame without playing. A tile's player is kept, so
+     a redraw moves the picture already loaded instead of fetching it again. */
+  if(!eager){ WALL.vids=WALL.vids||new Map(); const kept=WALL.vids.get(url); if(kept) return kept; }
   const el=h("video",{muted:true,playsinline:true,preload:eager ? "auto" : "none","aria-hidden":"true"});
   el.muted=true;
-  if(eager) el.src=url+"#t=0.01"; else el.dataset.src=url+"#t=0.01";
+  if(eager) el.src=url+"#t=0.01"; else { el.dataset.src=url+"#t=0.01"; WALL.vids.set(url, el); }
   return el;
 }
 function wallLazy(box){
@@ -3445,7 +3473,7 @@ function wallLazy(box){
 function drawWall(){
   const box=$("wallBody"); if(!box) return;
   if(!WALL.cams){ box.replaceChildren(h("p",{class:"note",text:"Loading the video wall…"})); return; }
-  const all = WALL.cams.map(c=>Object.assign({c},wallState(c)));
+  const all = wallRows();
   const field = all.filter(x=>!x.shop);
   const n = k => field.filter(x=>x.st===k).length;
   const want=squash(WALL.q);
@@ -3456,7 +3484,7 @@ function drawWall(){
   const chip=(k,label,count)=>h("button",{class:"chip"+(k==="down"&&count?" wdown":""),type:"button","aria-pressed":String(WALL.f===k),onclick:()=>{ WALL.f=k; drawWall(); }},label+" "+count);
   const tile=x=>{
     const c=x.c, old=wallOld(c.takenAt);
-    return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWall(); }},
+    return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWallBig(); }},
       h("div",{class:"wpic"}, c.url ? wallVideo(c.url,false) : h("div",{class:"wnone",text: wallWhy(x)}),
         h("span",{class:"wst",text:WALL_WORD[x.st]}),
         c.takenAt ? h("span",{class:"wage"+(old?" old":""),text:wallAge(c.takenAt)}) : null),
@@ -3471,30 +3499,35 @@ function drawWall(){
       h("div",{class:"wstat w-up"},h("b",{text:String(n("up"))}),h("span",{text:"Up"})),
       h("div",{class:"wstat w-pics"},h("b",{text:String(field.filter(x=>x.c.url).length)}),h("span",{text:"With a picture"}))),
     h("div",{class:"controls"},
-      h("input",{class:"search",type:"search",placeholder:"Find a camera, unit or site",value:WALL.q,"aria-label":"Find a camera, unit or site",oninput:ev=>{ WALL.q=ev.target.value; drawWall(); const i=$("wallBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
+      h("input",{class:"search",type:"search",placeholder:"Find a camera, unit or site",value:WALL.q,"aria-label":"Find a camera, unit or site",oninput:ev=>{ WALL.q=ev.target.value; clearTimeout(WALL.qt); WALL.qt=setTimeout(()=>{ drawWall(); const i=$("wallBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } },250); }}),
       h("div",{class:"chips"},chip("field","Field",field.length),chip("down","Down",n("down")),chip("unknown","No reading",n("unknown")),chip("up","Up",n("up")),chip("nopic","Up, no picture",field.filter(x=>!x.c.url && x.st==="up").length),chip("all","With shop",all.length))),
     list.length ? h("div",{class:"wgrid"},list.map(tile)) : h("div",{class:"empty",text:"Nothing matches."})];
-  const open = WALL.open!=null && all.find(x=>x.c.id===WALL.open);
+  box.replaceChildren(...kids, h("div",{id:"wallBig"}));
+  wallLazy(box);
+  drawWallBig();
+}
+function drawWallBig(){
+  const slot=$("wallBody") && $("wallBody").querySelector("#wallBig"); if(!slot) return;
+  const kids=[];
+  const open = WALL.open!=null && WALL.cams && wallRows().find(x=>x.c.id===WALL.open);
   if(open){
     const c=open.c;
-    kids.push(h("div",{class:"wbig",role:"dialog","aria-modal":"true","aria-label":c.camera,onclick:ev=>{ if(ev.target.classList.contains("wbig")){ WALL.open=null; drawWall(); } }},
+    kids.push(h("div",{class:"wbig",role:"dialog","aria-modal":"true","aria-label":c.camera,onclick:ev=>{ if(ev.target.classList.contains("wbig")){ WALL.open=null; drawWallBig(); } }},
       h("div",{class:"wbigin"},
         h("div",{class:"wbighead"},h("div",null,h("b",{text:c.camera}),h("small",{text:[c.unit,open.site].filter(Boolean).join(" · ")})),
-          h("button",{class:"close",type:"button",onclick:()=>{ WALL.open=null; drawWall(); }},"Close")),
+          h("button",{class:"close",type:"button",onclick:()=>{ WALL.open=null; drawWallBig(); }},"Close")),
         h("div",{class:"wpic big w-"+open.st}, c.url ? wallVideo(c.url,true) : h("div",{class:"wnone",text:"No picture yet"}),h("span",{class:"wst",text:WALL_WORD[open.st]})),
         h("p",{class:"note",text: c.takenAt ? "Picture taken "+wallAge(c.takenAt)+"."+(wallOld(c.takenAt) ? " This is more than 3 hours old"+(open.st==="down" ? ": the camera is down, so this is how it last looked." : ".") : "") : "COS has no picture from this camera yet."+(c.error ? " Last try: "+c.error+"." : "")}),
         WALL.msg ? h("p",{class:"dk-msg"+(WALL.busy?" run":" err"),role:"status",text:WALL.msg}) : null,
         h("div",{class:"links"},
           hooks.wall && typeof hooks.wall.snap==="function" ? h("button",{class:"dk-go",type:"button",disabled:WALL.busy,onclick:async()=>{
-            WALL.busy=true; WALL.msg="Taking a new picture… a few seconds."; drawWall();
+            WALL.busy=true; WALL.msg="Taking a new picture… a few seconds."; drawWallBig();
             const r=await hooks.wall.snap(c.id);
             WALL.busy=false;
-            if(r && r.ok){ c.url=r.url; c.takenAt=r.takenAt; c.ok=true; c.error=null; WALL.msg=""; } else WALL.msg=(r && r.error) || "No picture came back.";
-            drawWall(); }},WALL.busy ? "Taking…" : "Take a new picture") : null,
-          open.v ? h("button",{class:"dk-go alt",type:"button",onclick:()=>{ WALL.open=null; openByName(c.unit); }},"Open unit") : null))));
+            if(r && r.ok){ c.url=r.url; c.takenAt=r.takenAt; c.ok=true; c.error=null; WALL.msg=""; WALL.memo=null; drawWall(); } else { WALL.msg=(r && r.error) || "No picture came back."; drawWallBig(); } }},WALL.busy ? "Taking…" : "Take a new picture") : null,
+          open.v ? h("button",{class:"dk-go alt",type:"button",onclick:()=>{ WALL.open=null; drawWallBig(); openByName(c.unit); }},"Open unit") : null))));
   }
-  box.replaceChildren(...kids);
-  wallLazy(box);
+  slot.replaceChildren(...kids);
 }
 /* ---------- SD cards (James, 11 Dec 2026) ----------
    "I need a good way to check this and get a daily report so I can see if something is not working, abnormal, or has 0

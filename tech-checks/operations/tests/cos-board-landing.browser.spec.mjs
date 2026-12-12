@@ -1504,8 +1504,11 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   expect(await inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile')].map(t => t.querySelector('.wst').textContent))).toEqual(['Down', 'Up']);
   expect(await inBoard(host, root => root.querySelector('#wallBody .wtile .wage').classList.contains('old'))).toBe(true);
   if (info.project.name === 'mobile-390') await page.screenshot({path: test.info().outputPath('wall.png')});
+  // James, 11 Dec 2026 ("slow when I click it"): opening a picture keeps the grid; it is not rebuilt.
+  await inBoard(host, root => { root.__firstTile = root.querySelector('#wallBody .wtile'); });
   await inBoard(host, root => root.querySelector('#wallBody .wtile').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wbig')?.textContent || '')).toContain('the camera is down, so this is how it last looked');
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile') === root.__firstTile)).toBe(true);
   await inBoard(host, root => root.querySelector('#wallBody .wbig .close').click());
   // Before it went offline (James, 11 Dec 2026, "a"): the unit card shows the 30 s from the SD card, and what is still waiting
   await inBoard(host, root => root.querySelector('#wallBody .wtile').click());

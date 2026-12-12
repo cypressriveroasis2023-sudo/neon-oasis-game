@@ -16,16 +16,24 @@ const report = {contract: 'COS_STAR_UNIT_STATUS_V1', units: rows.map((r, i) => (
 const inBoard=(host,fn,input)=>host.evaluate((element,[source,a])=>(0,eval)('('+source+')')(element.cosBoardRoot,a),[fn.toString(),input]);
 
 test('Ranger card opens the unit web page at 81, 80 and 1900; a Spotter adds them beside each camera port; a Solar Spotter keeps each camera port', async ({page},info)=>{
-  test.skip(info.project.name!=='mobile-390', 'phone width');
+  test.skip(!['mobile-390','desktop-1440'].includes(info.project.name), 'phone and desktop');
   const {app} = await mountFleet(page,false,{cameraStatus:report,skipInitialFieldCount:true});
   const host=app.locator('.cos-board-host');
   await expect.poll(()=>inBoard(host,root=>root.querySelectorAll("#tiles .tile").length)).toBe(4);
   const open=(label)=>inBoard(host,(root,label)=>{ root.querySelector('#tiles .t-up').click();
     const row=[...root.querySelectorAll('#list .row')].find(r=>r.querySelector('.name').textContent===label); row.click();
-    root.querySelector('[aria-controls="cameraRows"]').click(); return [...root.querySelectorAll('#cameraRows a')].map(a=>[a.textContent,a.getAttribute('href')]); },label);
+    root.querySelector('[aria-controls="cameraRows"]').click(); return [...root.querySelectorAll('#cameraRows a')].filter(a=>!a.closest('.allports')).map(a=>[a.textContent,a.getAttribute('href')]); },label);
   const ranger=await open('Ranger 002');
   assert.deepEqual(ranger,[['Web :81','http://203.0.113.42:81'],['Web :80','http://203.0.113.42'],['Web :1900','http://203.0.113.42:1900']]);
   await page.screenshot({path:info.outputPath('ranger-002-card.png')});
+  // James, 11 Dec 2026: all six web ports, folded away until opened.
+  const fold=await inBoard(host,root=>{ const d=root.querySelector('#cameraRows details.allports'); const was=d.open; d.open=true;
+    return {was, summary:d.querySelector('summary').textContent, links:[...d.querySelectorAll('a')].map(a=>a.getAttribute('href'))}; });
+  assert.equal(fold.was,false);
+  assert.equal(fold.summary,'All web ports (80, 81, 1400, 1500, 1600, 1700)');
+  assert.deepEqual(fold.links,['http://203.0.113.42','http://203.0.113.42:81','http://203.0.113.42:1400','http://203.0.113.42:1500','http://203.0.113.42:1600','http://203.0.113.42:1700']);
+  await inBoard(host,root=>root.querySelector('#cameraRows details.allports').scrollIntoView());
+  await page.screenshot({path:info.outputPath('ranger-002-all-ports.png')});
   const apps=await inBoard(host,root=>{ root.querySelector('[aria-controls="cardApps"]').click(); return [...root.querySelectorAll('#cardApps a')].map(a=>a.textContent).filter(t=>/^Web :|^Port /.test(t)); });
   assert.deepEqual(apps,['Web :81','Web :80','Web :1900']);
   await inBoard(host,root=>root.querySelector('#panel .close').click());
