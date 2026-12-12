@@ -667,6 +667,8 @@ function render(){
      is worse, so it stays, marked so it cannot be taken for the official one. A sentence above the tiles did not
      do that: a glance takes in the numbers, not the caveat. Dimmed, dashed and labelled in the block, it does. */
   $("kpi").classList.toggle("prov", !S.mh);
+  /* The opening screen (Tech Check page) waits for this: "official" once the camera reading and mHelp's count are both in (James, 11 Dec 2026: one COS screen until the real numbers are ready). */
+  host.setAttribute("data-cos-board", S.meta ? (S.mh ? "official" : "cameras") : "loading");
   const tile=(key,cls,lab)=>h("button",{class:"tile "+cls,type:"button","aria-pressed":String(S.filter===key),"aria-controls":"list",onclick:()=>openCount(key)},
     h("span",{class:"num",text:c[key]}),h("span",{class:"lab",text:lab}));
   $("fieldHeadline").replaceChildren(h("button",{class:"field-total",type:"button","aria-controls":"viewMap",onclick:()=>{setView("map");$("tabMap").focus();}},
