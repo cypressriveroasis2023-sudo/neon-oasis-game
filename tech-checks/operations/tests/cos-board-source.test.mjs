@@ -108,7 +108,9 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
 test('the TV board is the board itself drawn large, switched on and off, with no count of its own', () => {
   // One tally, drawn two ways: the TV takes the views and the counts the board has just worked out.
   // The board's tiles count what its family chips are showing; the TV has no chips and counts every unit.
-  assert.match(app, /if\(TV\.on\)\{ for\(const v of vs\) c\[v\.status\]\+\+; drawTv\(vs, c\); return; \}/);
+  // James, 12 Dec 2026 ("all numbers to match everywhere"): both use the one rule, countsOf.
+  assert.match(app, /if\(TV\.on\)\{ drawTv\(vs, countsOf\(vs\)\); return; \}/);
+  assert.match(app, /Object\.assign\(c, countsOf\(vs\.filter\(inFamily\)\)\);/);
   assert.match(app, /const inFamily = \(v:any\) => S\.fam === "all" \|\| v\.fam === S\.fam;/);
   assert.match(app, /const tile=\(key,cls\)=>h\("div",\{class:"tile "\+cls\+\(c\[key\]\?"":" zero"\)\},h\("span",\{class:"num",text:c\[key\]\}\),h\("span",\{class:"lab",text:LABEL\[key\]\}\)\);/);
   // It lists what needs someone: down first, then camera issues. Never a unit in the shop, never an unknown one as down.

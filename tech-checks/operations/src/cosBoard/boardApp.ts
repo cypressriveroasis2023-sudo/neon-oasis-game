@@ -92,20 +92,20 @@ const WALL_CSS = `
 @media (max-width:620px){.wstats{grid-template-columns:repeat(2,1fr)}}
 .wstat{padding:12px 14px;border-radius:14px;color:#fff;box-shadow:0 8px 20px rgba(0,0,0,.28);display:flex;flex-direction:column}
 .wstat b{font-size:30px;line-height:1}.wstat span{font-weight:700;font-size:14px;margin-top:2px}
-.wstat.w-down{background:linear-gradient(160deg,#e5484d,#a3171c)}.wstat.w-unknown{background:linear-gradient(160deg,#5b6474,#343a46)}
+.wstat.w-down{background:linear-gradient(160deg,#e5484d,#a3171c)}.wstat.w-issues{background:linear-gradient(160deg,#f2c14e,#a77a12);color:#1a1300}.wstat.w-unknown{background:linear-gradient(160deg,#5b6474,#343a46)}
 .wstat.w-up{background:linear-gradient(160deg,#2fb867,#11733a)}.wstat.w-pics{background:linear-gradient(160deg,#d8bf8a,#9a7b3f);color:#1b1408}
 .chip.wdown{border-color:#e5484d;color:#ffb3b5}
 .wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:10px}
 @media (max-width:620px){.wgrid{grid-template-columns:1fr 1fr;gap:8px}}
 .wtile{display:block;padding:0;border:0;border-radius:12px;overflow:hidden;background:var(--cos-card,#10131a);color:inherit;font:inherit;text-align:left;cursor:pointer;box-shadow:var(--cos-card-edge);outline:3px solid transparent}
-.wtile.w-down{outline-color:#e5484d}.wtile.w-unknown{outline-color:#5b6474}
+.wtile.w-down{outline-color:#e5484d}.wtile.w-unknown{outline-color:#5b6474}.wtile.w-issues{outline-color:#f2c14e}
 .wtile:focus-visible{outline-color:var(--cos-lux,#d8bf8a)}
 .wpic{position:relative;aspect-ratio:16/9;background:#05070a;display:flex;align-items:center;justify-content:center}
 .wpic video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .wpic.big{aspect-ratio:auto;max-height:70vh;border-radius:10px;overflow:hidden}.wpic.big video{object-fit:contain;max-height:70vh}
 .wnone{font-size:12px;opacity:.7;padding:10px;text-align:center}
 .wst{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:800;text-transform:uppercase;background:#2fb867;color:#062012}
-.w-down .wst{background:#e5484d;color:#fff}.w-unknown .wst{background:#5b6474;color:#fff}.w-shop .wst{background:#3a4150;color:#ddd}
+.w-down .wst{background:#e5484d;color:#fff}.w-issues .wst{background:#f2c14e;color:#1a1300}.w-unknown .wst{background:#5b6474;color:#fff}.w-shop .wst{background:#3a4150;color:#ddd}
 .wage{position:absolute;bottom:6px;right:6px;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(0,0,0,.65);color:#fff}
 .wfail{position:absolute;bottom:6px;left:6px;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(150,30,30,.85);color:#fff}
 .wage.old{background:#f5b33a;color:#1b1408;font-weight:700}
@@ -561,6 +561,11 @@ function reconcile(vs, mh){
   return out;
 }
 const FAM = { v:"Alibi", a:"Avigilon", r:"Recon II", x:"Other" };
+/* One count everywhere (James, 12 Dec 2026: "I need all numbers to match everywhere all the time"). The board tiles,
+   the map chips, the TV board, the change log and the video wall all count units with this rule: a unit counts under its
+   status, and an Unknown counts only when it is a field unit COS is meant to check (the board's own rule since Nov). */
+const countable = (v:any) => v.status!=="unknown" || (v.place==="field" && (!v.mhOnly || (v.fam!=="Other" && !v.nm)));
+function countsOf(vs:any[]){ const c:any={down:0,issues:0,up:0,unknown:0,shop:0,shopOnline:0,notin:0,excl:0,nm:0}; for(const v of vs) if(countable(v)) c[v.status]=(c[v.status]||0)+1; return c; }
 const LABEL = { down:"Down", issues:"Camera issues", up:"Up", unknown:"Unknown", shop:"In shop", shopOnline:"Online in shop", notin:"Not in mHelp", excl:"Not counted", nm:"Not monitored", stand:"Stand" };
 /* Field equipment James says is not monitored (28 Nov 2026). It still counts in the field and sits on the map
    at its mHelp site, but it has no camera status, so it is never Unknown. Wall-E is the stand a Recon goes on;
@@ -642,7 +647,7 @@ function render(){
      could read "2 online in shop" above a list that said nothing matches. A tile
      and the list it sits over must never disagree. The TV board has no chips. */
   const inFamily = (v:any) => S.fam === "all" || v.fam === S.fam;
-  if(TV.on){ for(const v of vs) c[v.status]++; drawTv(vs, c); return; }
+  if(TV.on){ drawTv(vs, countsOf(vs)); return; }
   const health = (v:any) => v.place==="field" && (!v.mhOnly || (v.fam!=="Other" && !v.nm));
   const wholeField = S.mh ? [
     ...vs.filter(v => (v.mhOnly ? v.rec : v.mh && v.mh.rec)?.place === "field")
@@ -650,7 +655,7 @@ function render(){
     ...(S.mh.fieldSupport || []).map(standView),
   ] : vs.filter(v => v.place==="field" && v.status!=="excl");
   for(const v of wholeField) if(v.support || !S.vmap[v.id]) S.vmap[v.id]=v;
-  for(const v of vs.filter(inFamily)) if(v.status!=="unknown" || health(v)) c[v.status]++;
+  Object.assign(c, countsOf(vs.filter(inFamily)));
   /* One count. mHelp is the official list: a unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here. */
   if(S.mh ? S.filter==="excl" : S.filter==="notin") S.filter="field";
   /* James, 27 Nov: mHelpDesk refused COS's saved login at 2 AM and nobody knew until 3 PM, while Snipers and CAM Vs
@@ -2227,7 +2232,7 @@ function drawMap(vs){
   M.pts=pts; M.none=none;
   const standPts = pts.filter(q=>q.v.stand).length, unitPts = pts.length-standPts;
   if(M.f==="stand" && !stands.length) M.f="all";
-  const cnt={all:unitPts}; for(const q of pts) cnt[q.v.status]=(cnt[q.v.status]||0)+1;
+  const oc=countsOf(field), cnt:any={all:oc.down+oc.issues+oc.unknown+oc.up, down:oc.down, issues:oc.issues, unknown:oc.unknown, up:oc.up, stand:pts.filter(q=>q.v.stand).length};
   $("mapChips").replaceChildren(...[["all","All"],...(stands.length ? [["stand","Stands"]] : []),["down","Down"],["issues","Camera issues"],["unknown","Unknown"],["up","Up"]].map(([k,l])=>h("button",{class:"chip",type:"button","aria-pressed":String(M.f===k),onclick:()=>{ M.f=k; M.sel=null; drawMap(); }}, k==="all" ? null : h("i",{class:"dot s-"+k,"aria-hidden":"true"}), l+" "+(cnt[k]||0))));
   $("mapGo").replaceChildren(...GO.map(([l,la,lo,z])=>h("button",{class:"chip",type:"button",onclick:()=>{ M.sel=null; drawSel(); M.manualFrame=la!=null; if(la==null) fitPts(M.pts.filter(q=>M.f==="all"||q.v.status===M.f),36,60); else { const [x,y]=toXY(la,lo); centerOn(x,y,z*(M.w/390)); } }},l)));
   fitMap(); sizeMap(); buildBase();
@@ -2264,7 +2269,7 @@ function drawMap(vs){
 /* What a hand fix did to the count. The saved reading reaches the board a moment after the save, so the answer waits
    for it, and says a plain "Saved." when the count did not move. */
 let savedTimer=null;
-function countNow(){ const c={down:0,issues:0,unknown:0,up:0}; if(S.meta) for(const v of allViews()) if(c[v.status]!==undefined) c[v.status]++; return c; }
+function countNow(){ const a=S.meta ? countsOf(allViews()) : {}; return {down:a.down||0,issues:a.issues||0,unknown:a.unknown||0,up:a.up||0}; }
 function saidSaved(){ if(!S.saved) return; const was=S.saved.was, said=S.saved.said, id=S.saved.unit, ip=S.saved.ip; S.saved=null; clearTimeout(savedTimer);
   const now=countNow(), moved=["down","issues","unknown","up"].filter(k=>was[k]!==now[k]).map(k=>LABEL[k]+" "+was[k]+" to "+now[k]);
   /* A corrected IP is kept, but it is not what makes a unit Up or Down. Say so, so a unit that still shows
@@ -3446,7 +3451,7 @@ function wallState(c){
   const list = v && S.dev && S.dev[v.k], camKey=squash(c.camera), cam = list && list.find(x=>squash(x.name)===camKey);
   const shop = (v && v.place==="shop") || c.placement==="SHOP";
   const st = shop ? "shop" : cam ? (cam.st===1 ? "up" : cam.st===0 ? "down" : "unknown") : v ? (v.status==="up" ? "up" : v.status==="down" ? "down" : "unknown") : "unknown";
-  return {v, st, shop, site: (v && v.site) || c.customer || ""};
+  return {v, st, shop, ust: shop ? "shop" : v ? v.status : "unknown", site: (v && v.site) || c.customer || ""};
 }
 const WALL_WORD = { up:"Up", down:"Down", unknown:"No reading", shop:"Shop" };
 /* Why a camera has no picture, in words a tech can act on (James, 11 Dec 2026). */
@@ -3479,14 +3484,27 @@ function drawWall(){
   if(!WALL.cams){ box.replaceChildren(h("p",{class:"note",text:"Loading the video wall…"})); return; }
   const all = wallRows();
   const field = all.filter(x=>!x.shop);
-  const n = k => field.filter(x=>x.st===k).length;
+  /* James, 12 Dec 2026 ("These down numbers don't match... I need all numbers to match everywhere"): the wall counted
+     cameras (Down 6) while the board counts units (11 Down). The wall's numbers are now the board's own unit counts
+     (countsOf), each status shows every unit the board puts there, and a unit with no Alibi camera on the wall
+     (Avigilon, Recon, or no camera record) still gets a tile that says why it has no picture. */
+  const bc = S.meta ? countsOf(allViews()) : {down:0,issues:0,unknown:0,up:0};
+  const onWall = new Set(field.map(x=>squash(x.c.unit)));
+  const unitsNoPic = S.meta ? allViews().filter(v=>v.place==="field" && countable(v) && ["down","issues","unknown","up"].includes(v.status) && !onWall.has(squash(v.k)))
+    .map(v=>({unitOnly:true, v, st:v.status, ust:v.status, shop:false, site:v.site||"", c:{id:"u:"+v.id, unit:v.name, camera:v.name, url:null}})) : [];
   const want=squash(WALL.q);
-  let list = WALL.f==="all" ? all : WALL.f==="field" ? field : WALL.f==="nopic" ? field.filter(x=>!x.c.url && x.st==="up") : field.filter(x=>x.st===WALL.f);
+  const fieldAll = [...field, ...unitsNoPic];
+  let list = WALL.f==="all" ? [...all, ...unitsNoPic] : WALL.f==="field" ? fieldAll : WALL.f==="nopic" ? field.filter(x=>!x.c.url && x.ust==="up") : fieldAll.filter(x=>x.ust===WALL.f);
   if(want) list=list.filter(x=>[x.c.unit,x.c.camera,x.site].some(t=>t && squash(t).includes(want)));
-  const rank={down:0,unknown:1,up:2,shop:3};
-  list=list.slice().sort((a,b)=>rank[a.st]-rank[b.st] || a.c.unit.localeCompare(b.c.unit,undefined,{numeric:true}) || a.c.camera.localeCompare(b.c.camera,undefined,{numeric:true}));
+  const rank={down:0,issues:1,unknown:2,up:3,shop:4};
+  list=list.slice().sort((a,b)=>(rank[a.ust]??5)-(rank[b.ust]??5) || a.c.unit.localeCompare(b.c.unit,undefined,{numeric:true}) || a.c.camera.localeCompare(b.c.camera,undefined,{numeric:true}));
+  const unitTile=x=>h("button",{class:"wtile wunit w-"+x.st,type:"button","aria-label":x.v.name+", "+LABEL[x.st],onclick:()=>openUnit(x.v.id)},
+    h("div",{class:"wpic"},h("div",{class:"wnone",text:(x.v.fam==="Alibi" ? "No Alibi camera record on the wall for this unit" : (x.v.fam||"This")+" unit · the wall shows Alibi cameras")+" · tap to open the unit"}),
+      h("span",{class:"wst",text:LABEL[x.st]})),
+    h("div",{class:"wcap"},h("b",{text:x.v.name}),h("small",{text:[x.v.k!==x.v.name?x.v.k:"",x.site].filter(Boolean).join(" · ")})));
   const chip=(k,label,count)=>h("button",{class:"chip"+(k==="down"&&count?" wdown":""),type:"button","aria-pressed":String(WALL.f===k),onclick:()=>{ WALL.f=k; drawWall(); }},label+" "+count);
   const tile=x=>{
+    if(x.unitOnly) return unitTile(x);
     const c=x.c, old=wallOld(c.takenAt);
     return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWallBig(); }},
       h("div",{class:"wpic"}, c.url ? wallVideo(c.url,false) : h("div",{class:"wnone",text: wallWhy(x)}),
@@ -3497,15 +3515,16 @@ function drawWall(){
   };
   const kids=[
     h("div",{class:"wtop"},h("h2",{text:"Video wall"}),
-      h("p",{class:"note",text:"Each Alibi camera's last picture, taken about every 2 hours. Up and Down are the board's own reading for that camera. Tap a picture to see it big or take a new one."})),
+      h("p",{class:"note",text:"Each Alibi camera's last picture, about every 30 minutes. The numbers are units, the same as the board. Each picture's tag is that camera's own reading. Tap a picture to see it big or take a new one."})),
     h("div",{class:"wstats"},
-      h("div",{class:"wstat w-down"},h("b",{text:String(n("down"))}),h("span",{text:"Down"})),
-      h("div",{class:"wstat w-unknown"},h("b",{text:String(n("unknown"))}),h("span",{text:"No reading"})),
-      h("div",{class:"wstat w-up"},h("b",{text:String(n("up"))}),h("span",{text:"Up"})),
-      h("div",{class:"wstat w-pics"},h("b",{text:String(field.filter(x=>x.c.url).length)}),h("span",{text:"With a picture"}))),
+      h("div",{class:"wstat w-down"},h("b",{text:String(bc.down)}),h("span",{text:"Down"})),
+      h("div",{class:"wstat w-unknown"},h("b",{text:String(bc.unknown)}),h("span",{text:"Unknown"})),
+      h("div",{class:"wstat w-up"},h("b",{text:String(bc.up)}),h("span",{text:"Up"})),
+      h("div",{class:"wstat w-issues"},h("b",{text:String(bc.issues)}),h("span",{text:"Camera issues"}))),
     h("div",{class:"controls"},
       h("input",{class:"search",type:"search",placeholder:"Find a camera, unit or site",value:WALL.q,"aria-label":"Find a camera, unit or site",oninput:ev=>{ WALL.q=ev.target.value; clearTimeout(WALL.qt); WALL.qt=setTimeout(()=>{ drawWall(); const i=$("wallBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } },250); }}),
-      h("div",{class:"chips"},chip("field","Field",field.length),chip("down","Down",n("down")),chip("unknown","No reading",n("unknown")),chip("up","Up",n("up")),chip("nopic","Up, no picture",field.filter(x=>!x.c.url && x.st==="up").length),chip("all","With shop",all.length))),
+      h("div",{class:"chips"},chip("field","Field units",bc.down+bc.issues+bc.unknown+bc.up),chip("down","Down",bc.down),chip("issues","Camera issues",bc.issues),chip("unknown","Unknown",bc.unknown),chip("up","Up",bc.up),
+        chip("nopic","Up, camera with no picture",field.filter(x=>!x.c.url && x.ust==="up").length))),
     list.length ? h("div",{class:"wgrid"},list.map(tile)) : h("div",{class:"empty",text:"Nothing matches."})];
   box.replaceChildren(...kids, h("div",{id:"wallBig"}));
   wallLazy(box);
