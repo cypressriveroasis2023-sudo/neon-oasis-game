@@ -7,7 +7,7 @@
 // One picture per camera is kept (overwritten) in the private bucket camera-wall.
 // Recorders (ALI-NR*, web port 81) give their channel 1: 57 Spotters have only their recorder in COS (11 Dec 2026).
 // Callers:
-//   cron (x-camera-cron-secret) {action:'run'}               -> up to 96 pictures: online field cameras about hourly, others every 6 h
+//   cron (x-camera-cron-secret) {action:'run'}               -> up to 200 pictures: online field cameras about every 30 min, others every 6 h
 //   cron (x-camera-cron-secret) {action:'probe', camera_id}  -> one camera, with what was asked (for setup checks)
 //   COS Owner / IT on their own sign-in {action:'read'}      -> every camera's last picture (1-hour links)
 //   COS Owner / IT on their own sign-in {action:'snap', camera_id} -> a fresh picture now
@@ -26,7 +26,7 @@ const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https:
 const BUCKET = 'camera-wall';
 const CLIPS = 'incident-review';
 const BEFORE_S = 35, CLIP_S = 30;
-const BATCH = 96, WORKERS = 8, BUDGET_MS = 80_000;
+const BATCH = 200, WORKERS = 8, BUDGET_MS = 80_000;   // 11 Dec 2026: about every 30 min per online camera (was 96); 12 at once ran out of memory
 
 function headers(request: Request): Headers {
   const h = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
