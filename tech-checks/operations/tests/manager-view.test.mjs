@@ -54,7 +54,7 @@ test('the host hands the manager view only what it draws, in a fixed shape', asy
     : {data: {transfers}, error: null}});
   const {snapshot} = await answer({kind: 'read'});
   assert.deepEqual(calls.map(call => call.name), ['owner_tech_command_board_v2', 'techcheck_transfer_context_v1', 'techcheck_handoff_gaps_v1', 'techcheck_selftest_latest_v1', 'sim_drawer_v1', 'owner_truck_board_v1']);
-  assert.deepEqual(snapshot.gaps, {enforced: true, noHandoff: [], loaded: [], late: [], returns: []});
+  assert.deepEqual(snapshot.gaps, {enforced: true, gone: [], noHandoff: [], loaded: [], late: [], returns: []});
   assert.match(calls[0].args.p_date, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(snapshot.day, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(snapshot.techs.length, 2);
@@ -220,6 +220,7 @@ test('the door only wraps the Tech Check page, and the manager view is drawn by 
 
 test('the handoff check is read only, in a fixed shape, and a failed read leaves the rest of the view', async () => {
   const gaps = {mode: 'enforce', secret: 'x',
+    gone_tech_equipment: [{tech: 'Gone Fixture', holds: 'truck unit', item: 'Sniper 322', left_on: '2026-12-09T02:46:00Z', since: '2026-11-24T14:46:00Z', user_id: 'private-id'}, {tech: 'Gone Fixture', holds: 'SIM', item: '', left_on: '2026-12-09T02:46:00Z', since: '2026-11-24T14:46:00Z'}],
     on_truck_without_handoff: [{service_tech: 'Riley Fixture', equipment_type: 'Sniper', unit_tag: '102', loaded_by: 'Riley Fixture', loaded_at: '2026-11-25T08:00:00Z', in_equipment_list: false, service_tech_id: 'private-id'}],
     loaded_without_handoff: [{service_tech: 'Riley Fixture', equipment_type: 'Ranger', unit_tag: '008', by: 'Owner Fixture', role: 'owner', reason: 'Swapped on site', kind: 'owner_override', at: '2026-11-25T09:00:00Z', actor_id: 'private-id'}],
     handoffs_not_finished: [{transfer_id: 'private-id', state: 'awaiting_service', from: 'Jordan Fixture', to: 'Riley Fixture', hours_waiting: 5.4, units: ['Spotter 268']}],
@@ -230,6 +231,7 @@ test('the handoff check is read only, in a fixed shape, and a failed read leaves
   assert.match(calls[2].args.p_since, /^\d{4}-\d{2}-\d{2}T/);
   assert.deepEqual(snapshot.gaps, {
     enforced: true,
+    gone: [{tech: 'Gone Fixture', holds: 'truck unit', item: 'Sniper 322', leftOn: '2026-12-09T02:46:00.000Z', since: '2026-11-24T14:46:00.000Z'}],
     noHandoff: [{tech: 'Riley Fixture', unit: 'Sniper 102', by: 'Riley Fixture', at: '2026-11-25T08:00:00.000Z', listed: false}],
     loaded: [{tech: 'Riley Fixture', unit: 'Ranger 008', by: 'Owner Fixture', reason: 'Swapped on site', at: '2026-11-25T09:00:00.000Z', kind: 'owner_override'}],
     late: [{units: ['Spotter 268'], from: 'Jordan Fixture', to: 'Riley Fixture', state: 'awaiting_service', hours: 5.4}],
