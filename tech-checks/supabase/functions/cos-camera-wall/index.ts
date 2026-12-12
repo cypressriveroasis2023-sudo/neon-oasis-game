@@ -83,9 +83,17 @@ async function takeWith(db: any, t: Target, u: string, p: string) {
   const row: Record<string, unknown> = { camera_device_id: t.camera_device_id, ok: false, error: null, bytes: null, snap_path: t.snap_path, auth: false };
   try {
     let lastErr = '';
-    for (const path of [t.snap_path, '/media/video2', '/media/video1'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
+    // A recorder's camera is not always on channel 1 (11 Dec 2026: SPOTTER 261 answered on 554 but channel 1 sent no
+    // video). For a recorder, try its saved channel, then 1 to 4; the one that answers is saved and tried first next time.
+    const recorder = !!t.snap_path && t.snap_path.startsWith('/unicast/c');
+    const paths = recorder ? [t.snap_path, ...[1, 2, 3, 4].map(c => '/unicast/c' + c + '/s1/live')] : [t.snap_path, '/media/video2', '/media/video1'];
+    for (const path of paths.filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
       const r = await pullClip(t.host, rtspPort(t.port), path, 0, 0, u, p, false, 12_000);
-      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) { lastErr = r.stopReason; if (isAuth(r.stopReason)) break; if (/-> 4\d\d/.test(r.stopReason)) continue; break; }
+      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) {
+        lastErr = r.stopReason; if (isAuth(r.stopReason)) break; if (/-> 4\d\d/.test(r.stopReason)) continue;
+        if (recorder && /stopped sending|closed the stream/i.test(r.stopReason)) continue;   // empty channel: try the next one
+        break;
+      }
       // the stream's own size: the SDP often has none, and guessing 1920x1080 drew small pictures in a green corner
       const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
       const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
