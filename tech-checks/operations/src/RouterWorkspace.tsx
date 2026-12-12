@@ -6,6 +6,7 @@ import { api } from './api';
 import { inventoryPlacement } from './fleetSnapshot';
 import { INHAND_ROUTER_FRESHNESS_MS, routerLiveReading } from './inhandRouterStatus';
 import { readRouterDetails, linkRouter, suggestUnit, type RouterDetails } from './routerDetails';
+import { routerWork } from './routerWork';
 import './routers.css';
 export const routerTime = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? cosTime(value) : 'Not recorded';
 export { routerLiveReading };
@@ -107,6 +108,7 @@ export default function RouterWorkspace({ openMap }: { openMap: (unitId: string)
     {error && <p className='operations-error' role='alert'>{error}{data && ' Showing the last successful inventory.'}</p>}
     {feedStale && <div className='router-stale' role='status'><b>InHand feed is behind</b><span>{newest === null ? 'No router has an InHand time yet.' : 'Newest reading is from ' + routerTime(new Date(newest).toISOString()) + ' (' + routerAge(new Date(newest).toISOString(), now) + ').'} Routers show Unknown until a reading less than {freshMinutes} minutes old comes in. Unknown is not Offline.</span></div>}
     {summary && <div className='router-tiles' role='group' aria-label='Router status counts'>{tiles.map(([key, label, count]) => <button type='button' key={key} className={'router-tile router-tile-' + key + (filter === key ? ' on' : '')} aria-pressed={filter === key} onClick={() => setFilter(filter === key ? 'all' : key)}><b>{count ?? '—'}</b><span>{label}</span></button>)}</div>}
+    {ready && <RouterWorkList rows={items.map(row => ({unit: row.unitKey, state: readingOf(row).state}))} stale={feedStale} pick={unit => { setFilter('all'); setQuery(unit); }}/>}
     <div className='router-toolbar'><input aria-label='Search routers' enterKeyHint='search' value={query} onChange={e => setQuery(e.target.value)} placeholder='Search unit, router, or model'/><select aria-label='Router status filter' value={filter} onChange={e => setFilter(e.target.value)}>{FILTERS.map(([value, label]) => <option key={value} value={value}>{value === 'all' ? 'All routers' : value === 'needs_link' ? 'No unique same-name COS unit' : label}</option>)}</select></div>
     {(!data && !error || data && !placements.ready) && <p role='status'>Loading router inventory…</p>}
     {ready && <div className='router-layout'><div className='router-list' aria-label='Router records'>
@@ -122,6 +124,26 @@ export default function RouterWorkspace({ openMap }: { openMap: (unitId: string)
     </> : <p>Select a router.</p>}</section></div>}
     <UnlinkedRouters/>
     <details className='router-help'><summary><b>Live InHand status</b><span>How these colors work</span></summary><ul><li>Online and Offline come straight from the InHand feed.</li><li>Unknown means the reading is older than {freshMinutes} minutes, the router is MOFI or Cradlepoint, or no single COS unit has the same name. Unknown is never counted as Offline.</li><li>Shop units show In Shop and are not outages. Only a field unit can be Offline.</li><li>Router status is not camera health. Refresh only re-reads the saved feed; this page does not show network addresses.</li></ul>{data && <p className='router-caption'>Inventory loaded {routerTime(data.generatedAt)}.</p>}</details>
+  </section>;
+}
+
+/* What to do about the routers today, worst first (routerWork.ts). The readings are the screen's own; the signal,
+   address and night-drop jobs need the Owner/IT details read and are simply left out for anyone else. */
+export function RouterWorkList({ rows, stale, pick, read = readRouterDetails }: { rows: Array<{unit: string; state: 'online' | 'offline' | 'unknown' | 'in_shop'}>; stale: boolean; pick: (unit: string) => void; read?: typeof readRouterDetails }) {
+  const [details, setDetails] = useState<RouterDetails | null>(null);
+  useEffect(() => { let live = true; void read().then(res => { if (live && res.ok) setDetails(res.data); }); return () => { live = false; }; }, []);
+  if (stale) return null; // the "feed is behind" box above already says why nothing here can be trusted
+  const jobs = routerWork(rows, details);
+  return <section className='router-work' aria-label='Router work list'>
+    <h3>Router work list <small>{jobs.reduce((n, job) => n + job.units.length, 0)}</small></h3>
+    {!jobs.length && <p className='router-empty'>Nothing needs work on the routers right now.</p>}
+    {jobs.map(job => <article key={job.key} className={'router-job router-job-' + job.tone}>
+      <header><b>{job.title}</b><span>{job.units.length}</span></header>
+      <p><b>Do: </b>{job.todo}</p>
+      <div className='router-job-units'>{job.units.map(unit => job.key === 'unlinked'
+        ? <span key={unit}>{unit}</span>
+        : <button type='button' key={unit} onClick={() => pick(unit)}>{unit}</button>)}</div>
+    </article>)}
   </section>;
 }
 

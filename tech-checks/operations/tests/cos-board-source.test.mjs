@@ -11,7 +11,7 @@ test('the board carries no fleet data and reads nothing itself', () => {
   // This repository is public. Unit names, customers, addresses and IPs reach the board from the signed-in feed only.
   const files = readdirSync(new URL('../src/cosBoard/', import.meta.url), {recursive: true}).map(name => String(name).replace(/\\/g, '/')).sort();
   assert.deepEqual(files, [
-    'boardApp.ts', 'boardBold.ts', 'boardCard.ts', 'boardData.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
+    'boardApp.ts', 'boardBold.ts', 'boardCard.ts', 'boardData.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardPlan.ts', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
     'managerStockPhone.ts',
   ]);
