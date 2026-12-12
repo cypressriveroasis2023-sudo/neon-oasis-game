@@ -10,7 +10,7 @@
  *    still sends nothing. The work log and the board's own tech check form need a place to save and are off.
  */
 import {summarizeValarm} from '../valarmPreview';
-import {BOLD_CSS, boldPaint, boldIcon} from './boardBold';
+import {BOLD_CSS, boldPaint, boldIcon, boldHeads} from './boardBold';
 import mapData from './boardMap.json';
 import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA} from '../managerBridge';
@@ -431,6 +431,7 @@ const style = document.createElement('style'); style.textContent = BOARD_CSS + R
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
+cleanups.push(boldHeads(root));
 const onWin=(type,fn,opt)=>{ window.addEventListener(type,fn,opt); cleanups.push(()=>window.removeEventListener(type,fn,opt)); };
 const onDoc=(type,fn,opt)=>{ document.addEventListener(type,fn,opt); cleanups.push(()=>document.removeEventListener(type,fn,opt)); };
 

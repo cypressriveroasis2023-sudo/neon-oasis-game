@@ -50,6 +50,16 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Camera Desk/, '#f2c14e', 'desk'],
   [/^(Schedule|Watchful)/, '#a78bfa', 'cal'],
   [/^Before it went offline/, '#ff7a3d', 'hist'],
+  /* box headers across the board's tabs (James, 11 Dec 2026: "make it all look the same") */
+  [/^(Truck inspections|Tech check)/, '#2fd3a6', 'check'],
+  [/^(What is on each truck|Truck standard|Units)/, '#d8bf8a', 'shop'],
+  [/^SIM/, '#22c3e6', 'chip'],
+  [/^What's going on/, '#ff7a80', 'alert'],
+  [/^(Sent to IT|Waiting on vendor)/, '#2fd3a6', 'mail'],
+  [/^(Punch list|Fixed in the last|New since|Still down|Morning list)/, '#ff8fb0', 'punch'],
+  [/^(Other COS screens|Open)$/, '#7d8bff', 'apps'],
+  [/^(What it says|What to do|Fix it)/, '#ff9b50', 'fix'],
+  [/^(Handoff|Returns|Check)/, '#2fd3a6', 'check'],
 ];
 export function boldTone(title: string): {c: string, icon: string} {
   for (const [re, c, icon] of TONES) if (re.test(title)) return {c, icon};
@@ -73,27 +83,64 @@ export function boldPaint(el: HTMLElement | null, title: string, iconInto?: HTML
   return el;
 }
 
+/* Every box heading gets its section's icon tile, whenever a tab or the card draws one (James, 11 Dec 2026: one look
+   everywhere). The tile is an empty aria-hidden span, so the heading's text, which code and tests read, is unchanged. */
+export function boldHeads(root: ParentNode & Node): () => void {
+  let queued = false;
+  const paint = () => {
+    queued = false;
+    root.querySelectorAll<HTMLElement>('.box>h3, .screens>h3').forEach(h3 => {
+      if (h3.querySelector(':scope>.fi')) return;
+      const t = boldTone((h3.textContent || '').trim());
+      h3.classList.add('bh');
+      h3.style.setProperty('--tone', t.c);
+      if (h3.parentElement) h3.parentElement.style.setProperty('--tone', t.c);
+      h3.insertBefore(boldIcon(t.icon), h3.firstChild);
+    });
+  };
+  const ask = () => { if (!queued) { queued = true; requestAnimationFrame(paint); } };
+  const mo = new MutationObserver(ask);
+  mo.observe(root, { childList: true, subtree: true });
+  ask();
+  return () => mo.disconnect();
+}
+
 /* color-mix keeps every tint from the one --tone value; browsers without it fall back to the plain card. */
 /* A line icon as a CSS mask, so a tab gets its icon from CSS alone (its text, which the tests and code read, is untouched). */
 const MASK = (name: string) => 'url("data:image/svg+xml,' + encodeURIComponent(
   (BOLD_ICONS[name] || '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" ')) + '")';
 /* Each board tab: its icon and colour. Chrome only; the red Alerts / SD cards warning keeps its own red. */
+/* The same icon tile as .fi, drawn in CSS: a dark line icon on the tone's gradient, with its glow. */
+const ICON_URL = (name: string) => 'url("data:image/svg+xml,' + encodeURIComponent(
+  (BOLD_ICONS[name] || '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="%230b0e14" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" ').replace('%230b0e14', '#0b0e14')) + '")';
+const TILE = (size: number, radius: number) => `content:"";flex:none;display:inline-block;width:${size}px;height:${size}px;border-radius:${radius}px;
+  background:var(--icu) center/60% no-repeat,linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
+  box-shadow:0 5px 14px -4px color-mix(in srgb,var(--tone) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.45);-webkit-mask:none;mask:none;opacity:1`;
 const TABS: Array<[string, string, string]> = [
   ['tabBoard', 'board', '#d8bf8a'], ['tabMap', 'map', '#b18cff'], ['tabCams', 'cam', '#4f9dff'], ['tabDown', 'bell', '#ff9b50'],
   ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabSched', 'cal', '#a78bfa'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#9aa7bd'],
   ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#7d8bff'],
 ];
-const TAB_CSS = TABS.map(([id, icon, c]) => `#${id}{--tone:${c};--ic:${MASK(icon)}}`).join('\n');
+const TAB_CSS = TABS.map(([id, icon, c]) => `#${id}{--tone:${c};--ic:${MASK(icon)};--icu:${ICON_URL(icon)}}`).join('\n');
+/* Counts and page headings: each gets its icon tile. Status counts keep their status colour (--c). */
+const ICONS_FOR: Array<[string, string, string]> = [
+  ['#kpi .tile.t-up', 'ok', 'var(--c)'], ['#kpi .tile.t-down', 'alert', 'var(--c)'], ['#kpi .tile.t-unknown', 'search', 'var(--c)'], ['#kpi .tile.t-issues', 'cam', 'var(--c)'],
+  ['#kpi .field-total', 'pin', '#d8bf8a'], ['#shoprow .mini:nth-child(1)', 'shop', '#60a5fa'], ['#shoprow .mini:nth-child(2)', 'ok', '#34d399'], ['#shoprow .mini:nth-child(3)', 'details', '#9aa7bd'],
+  ['#tvTiles .tile.t-up', 'ok', 'var(--c)'], ['#tvTiles .tile.t-down', 'alert', 'var(--c)'], ['#tvTiles .tile.t-unknown', 'search', 'var(--c)'], ['#tvTiles .tile.t-issues', 'cam', 'var(--c)'],
+  ['#count', 'board', '#d8bf8a'], ['#camCount', 'cam', '#4f9dff'], ['#punchCount', 'punch', '#ff8fb0'], ['#actNote', 'hist', '#7d8bff'], ['#actCount', 'hist', '#7d8bff'],
+  ['.dnhead .dnh', 'bell', '#ff9b50'], ['details.dnfold>summary', 'hist', '#7d8bff'], ['.wtop h2', 'wall', '#22c3e6'], ['#mapNote .mapkey>summary', 'map', '#b18cff'],
+];
+const ICON_CSS = ICONS_FOR.map(([sel, icon, c]) => `#cosb ${sel}{--tone:${c};--icu:${ICON_URL(icon)}}`).join('\n');
 
-export const BOLD_CSS = TAB_CSS + `
+export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 /* ---------- tabs: one coloured icon each; phone = one clean scrolling row ---------- */
 #cosb:not(.tv) .tabs .tab{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:750;white-space:nowrap}
-#cosb:not(.tv) .tabs .tab::before{content:"";flex:none;width:17px;height:17px;background:var(--tone,#9aa7bd);-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat;opacity:.85}
+#cosb:not(.tv) .tabs .tab::before{${TILE(24, 8)}}
 #cosb:not(.tv) .tabs .tab:hover{color:#eef1f6;border-color:color-mix(in srgb,var(--tone) 45%,transparent)}
 #cosb:not(.tv) .tabs .tab[aria-selected="true"]{color:#fff;border-color:color-mix(in srgb,var(--tone) 75%,transparent);
   background:linear-gradient(160deg,color-mix(in srgb,var(--tone) 30%,transparent),color-mix(in srgb,var(--tone) 8%,transparent)),#161b25;
   box-shadow:0 8px 20px -12px var(--tone),inset 0 1px 0 rgba(255,255,255,.08)}
-#cosb:not(.tv) .tabs .tab[aria-selected="true"]::before{opacity:1;filter:drop-shadow(0 0 6px var(--tone))}
+#cosb:not(.tv) .tabs .tab[aria-selected="true"]::before{box-shadow:0 0 14px -1px var(--tone),inset 0 1px 0 rgba(255,255,255,.5)}
 #cosb:not(.tv) .tabs .tab.alert::after{margin-left:2px}
 #cosb:not(.tv) #tabSd.alert,#cosb:not(.tv) #tabDown.alert{color:#fff}
 #cosb:not(.wide):not(.tv) .tabs{display:flex!important;grid-auto-flow:unset;gap:7px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 28px 4px 0;margin-right:-16px;
@@ -101,7 +148,7 @@ export const BOLD_CSS = TAB_CSS + `
 #cosb:not(.wide):not(.tv) .tabs .tab{flex:none!important;min-height:42px!important;padding:8px 14px!important;font-size:14.5px!important;border-radius:999px!important;scroll-snap-align:start}
 .cosb.wide:not(.tv) .top .tabs{flex:1 1 auto!important;min-width:0;overflow-x:auto;gap:4px}
 .cosb.wide:not(.tv) .top .tabs .tab{flex:none;padding:7px 10px;font-size:14px;gap:6px}
-.cosb.wide:not(.tv) .top .tabs .tab::before{width:15px;height:15px}
+.cosb.wide:not(.tv) .top .tabs .tab::before{width:22px;height:22px;border-radius:7px}
 
 /* ---------- desk: every tab uses the whole width (it shrank to its content, so it was thin and jumped) ---------- */
 #cosb.wide:not(.tv)>main{margin-left:0;margin-right:0;width:100%;max-width:none;box-sizing:border-box;align-self:stretch}
@@ -115,7 +162,8 @@ export const BOLD_CSS = TAB_CSS + `
 .wtop{position:relative;overflow:hidden;margin:4px 0 14px;padding:18px 18px 14px;border-radius:20px;border:1px solid rgba(34,195,230,.3);
   background:radial-gradient(90% 120% at 100% 0%,rgba(34,195,230,.18),transparent 60%),linear-gradient(160deg,#171c27,#0f131b)}
 .wtop h2{margin:2px 0 4px!important;font-size:clamp(22px,3.2vw,28px)!important;font-weight:900;color:#fff!important;letter-spacing:-.015em}
-.wtop h2::before{content:"";display:inline-block;width:26px;height:26px;margin-right:10px;vertical-align:-4px;background:#22c3e6;-webkit-mask:${MASK('wall')} center/contain no-repeat;mask:${MASK('wall')} center/contain no-repeat;filter:drop-shadow(0 0 8px #22c3e6)}
+.wtop h2{display:flex;align-items:center;gap:12px}
+.wtop h2::before{${TILE(38, 12)}}
 .wtop .note{color:#b9c3d2}
 .wstat{position:relative;overflow:hidden;min-height:96px;border-radius:18px!important;box-shadow:0 14px 28px -16px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.28)!important;border:0;cursor:pointer}
 .wstat::after{content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;background:rgba(255,255,255,.12)}
@@ -278,4 +326,34 @@ export const BOLD_CSS = TAB_CSS + `
 .sdfacts>span>.fi{width:16px;height:16px;border-radius:5px;box-shadow:none}
 .sdfacts>span>.fi svg{width:11px;height:11px;stroke-width:2.6}
 .sdpill{font-size:10.5px;padding:3px 8px}
+
+
+/* ---------- one look everywhere (James, 11 Dec 2026: "the icons with the light behind them ... on the tabs and on all the other things") ---------- */
+/* count tiles: icon tile at the bottom right, in the count's own status colour */
+#cosb #kpi :is(.tile,.field-total,.mini),#cosb #tvTiles .tile{position:relative}
+#cosb #kpi :is(.tile,.field-total,.mini)::before,#cosb #tvTiles .tile::before{${TILE(32, 10)};position:absolute;right:10px;bottom:10px}
+#cosb #kpi .tile.zero::before,#cosb #tvTiles .tile.zero::before{filter:saturate(.35);opacity:.6}
+/* phone: the small counts have no room for a tile; the four big ones take it top right, where the arrow was */
+#cosb:not(.wide):not(.mid):not(.tv) #kpi :is(.field-total,.mini)::before{display:none}
+#cosb:not(.wide):not(.mid):not(.tv) #kpi .tile::before{width:28px;height:28px;border-radius:9px;right:9px;top:9px;bottom:auto}
+#cosb:not(.wide):not(.mid):not(.tv) #kpi .tile::after{display:none}
+#cosb #tvTiles .tile::before{width:44px;height:44px;border-radius:14px;right:16px;bottom:16px}
+#cosb #kpi .tile .lab::before{display:none}
+/* list counts and page headings: icon tile in front */
+#cosb :is(#count,#camCount,#punchCount,#actCount,#actNote):not(:empty){display:flex;align-items:center;gap:10px}
+#cosb :is(#count,#camCount,#punchCount,#actCount,#actNote):not(:empty)::before{${TILE(28, 9)}}
+#cosb .dnhead .dnh{display:flex;align-items:center;gap:12px}
+#cosb .dnhead .dnh::before{${TILE(38, 12)}}
+#cosb details.dnfold>summary{display:flex;align-items:center;gap:10px;justify-content:flex-start}
+#cosb details.dnfold>summary>:last-child{margin-left:auto}
+#cosb details.dnfold>summary::before{${TILE(26, 8)}}
+#cosb #mapNote .mapkey>summary{display:flex;align-items:center;gap:10px}
+#cosb #mapNote .mapkey>summary::before{${TILE(26, 8)}}
+/* every box heading on every tab and on the unit card: the section's icon tile, then the title */
+#cosb .box>h3.bh,#cosb .screens>h3.bh{display:flex;align-items:center;gap:10px;font-size:13px;letter-spacing:.1em;color:#d9dee7}
+#cosb .box>h3.bh>.fi,#cosb .screens>h3.bh>.fi{width:30px;height:30px;border-radius:10px}
+#cosb .box>h3.bh>.fi svg,#cosb .screens>h3.bh>.fi svg{width:17px;height:17px}
+/* boxes: the card graphite with a soft edge of their section colour */
+#cosb:not(.tv) main .box:has(>h3.bh){border-radius:18px;border-color:color-mix(in srgb,var(--tone) 26%,rgba(255,255,255,.08));
+  background:linear-gradient(120deg,color-mix(in srgb,var(--tone) 9%,transparent),transparent 55%),#11151d}
 `;

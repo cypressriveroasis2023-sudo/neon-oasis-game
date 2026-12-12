@@ -32,7 +32,7 @@ export default function TeamWorkspace({show,openWorkspace}:{show:(message:string
   return <section className='panel module operations-team' aria-label='Team Workspace'>
     <div className='panelhead'><h2>Team Workspace</h2><span>Production profiles and assigned work</span></div>
     <div className='purchase-actions'>
-      <button className='secondary' disabled={loading} onClick={()=>void load()}>{loading?'REFRESHING…':'REFRESH TEAM'}</button>
+      <button className='secondary' disabled={loading} onClick={()=>void load()}>{loading?'Refreshing…':'Refresh team'}</button>
       <input aria-label='Search production team' value={query} onChange={event=>setQuery(event.target.value)} placeholder='Search team member or department…'/>
       <label>Department<select aria-label='Department' value={department} onChange={event=>setDepartment(event.target.value)}><option value=''>All departments</option><option value='it'>IT</option><option value='service'>Service</option></select></label>
       {members&&<span>{members.length} active production profiles</span>}
@@ -49,9 +49,9 @@ export default function TeamWorkspace({show,openWorkspace}:{show:(message:string
       </div>;
     }):<div className='loading'>{query||department?'No team members match this view.':'No active production technicians found.'}</div>}</div>}
     <div className='purchase-actions'>
-      {openWorkspace&&<button onClick={()=>openWorkspace('Daily Board')}>OPEN DAILY BOARD</button>}
-      <button className='secondary' onClick={()=>openLegacy('team')}>EXISTING TECH CHECK TEAM</button>
-      <button className='secondary' onClick={()=>openLegacy('accounts')}>ACCOUNTS & PERMISSIONS</button>
+      {openWorkspace&&<button onClick={()=>openWorkspace('Daily Board')}>Open daily board</button>}
+      <button className='secondary' onClick={()=>openLegacy('team')}>Existing Tech Check team</button>
+      <button className='secondary' onClick={()=>openLegacy('accounts')}>Accounts & permissions</button>
     </div>
   </section>;
 }
