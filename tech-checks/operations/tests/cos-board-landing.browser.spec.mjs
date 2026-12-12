@@ -1488,7 +1488,12 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   const {host, state} = await phoneBoard(page);
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const pic = id => 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/' + id + '.mp4?token=t';
-  await page.route('**/functions/v1/cos-camera-wall', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {cameras: [
+  const clipUrl = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/incident-review/drops/SPOTTER_002/a.mp4?token=t';
+  await page.route('**/functions/v1/cos-camera-wall', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.request().postDataJSON().action === 'drops'
+    ? route.fulfill({status: 200, headers: cors, json: {drops: [
+      {id: 1, cameraId: 2, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', droppedAt: '2026-10-06T09:00:00Z', backAt: '2026-10-06T11:00:00Z', state: 'pulled', error: null, seconds: 30, url: clipUrl},
+      {id: 2, cameraId: 3, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 2', droppedAt: '2026-10-06T09:00:00Z', backAt: null, state: 'waiting', error: null, seconds: null, url: null}]}})
+    : route.fulfill({status: 200, headers: cors, json: {cameras: [
     {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: '2026-10-06T17:00:00Z', ok: true, url: pic(1)},
     {id: 2, unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: '2026-10-06T09:00:00Z', ok: false, error: 'camera did not answer', url: pic(2)}]}}));
   await page.route('**/storage/v1/object/sign/camera-wall/**', route => route.fulfill({status: 404}));
@@ -1502,6 +1507,15 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   await inBoard(host, root => root.querySelector('#wallBody .wtile').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wbig')?.textContent || '')).toContain('the camera is down, so this is how it last looked');
   await inBoard(host, root => root.querySelector('#wallBody .wbig .close').click());
+  // Before it went offline (James, 11 Dec 2026, "a"): the unit card shows the 30 s from the SD card, and what is still waiting
+  await inBoard(host, root => root.querySelector('#wallBody .wtile').click());
+  await inBoard(host, root => [...root.querySelectorAll('#wallBody .wbig .dk-go')].find(b => b.textContent === 'Open unit').click());
+  await expect.poll(() => inBoard(host, root => !!root.getElementById('cardDrops'))).toBe(true);
+  expect(await inBoard(host, root => ({open: root.getElementById('cardDrops').open, video: root.querySelector('#cardDrops video')?.getAttribute('src'),
+    rows: [...root.querySelectorAll('#cardDrops .droprow')].map(r => r.textContent)}))).toEqual({open: true, video: clipUrl,
+    rows: [expect.stringContaining('SPOTTER 002 / Cam 1'), expect.stringContaining('Waiting for it to come back online')]});
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.getElementById('cardDrops').scrollIntoView({block: 'start'})); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-drops.png'}); }
+  await inBoard(host, root => root.querySelector('.panel .close, #panel .close')?.click());
   // James, 11 Dec 2026: the video wall is one of the TV board's screens
   await inBoard(host, root => root.getElementById('tvGo').click());
   // Screens: only the Video wall ticked

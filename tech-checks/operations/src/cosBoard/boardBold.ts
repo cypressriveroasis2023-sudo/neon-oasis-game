@@ -49,6 +49,7 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Set by hand/, '#d8bf8a', 'hist'],
   [/^Camera Desk/, '#f2c14e', 'desk'],
   [/^(Schedule|Watchful)/, '#a78bfa', 'cal'],
+  [/^Before it went offline/, '#ff7a3d', 'hist'],
 ];
 export function boldTone(title: string): {c: string, icon: string} {
   for (const [re, c, icon] of TONES) if (re.test(title)) return {c, icon};
