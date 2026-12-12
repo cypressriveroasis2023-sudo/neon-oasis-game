@@ -2,6 +2,9 @@
 // entire fleet. I need a good way to check this and get a daily report so I can see if something is not working,
 // abnormal, or has 0 footage. That would be a service call." Chose email + board tab; replaces his Windows COS SD task).
 // READ-ONLY at the camera: LAPI login PUT, GET DeviceInfo, GET record search, GET storage pages, GET intrusion week plan.
+// v6 (11 Dec 2026, James: "Do it all"): recorders (.19, web port 81) too. One row per recorder: its hard drive and the
+// record search of every channel that has a camera. One sign-in try only, with the saved password the recorder is known
+// to take (camera_login_hints), and never again that day after a refusal, so a recorder's account is never locked.
 // No setting is written. The week plan feeds the Watchful schedule check (11 Dec 2026, James: option A).
 // The camera login comes from get_camera_playback_secrets() on the server and is never returned.
 // Callers:
@@ -10,9 +13,9 @@
 //   cron (x-camera-cron-secret) {action:'email'} -> once a day, email the report (SD cards + schedule gaps) to James and IT@
 //   COS Owner / IT on their own sign-in {action:'read', day?} -> the report for the board's SD cards tab
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { get, guarded, login, PLAN, SEARCH } from './camera.ts';
+import { get, guarded, login, PLAN, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
 import { readSchedules, signIn } from './watchful.ts';
-import { centralDay, dayWindow, judge, mailFor, rawEmail, unionSeconds } from './rules.ts';
+import { centralDay, dayWindow, judge, judgeRecorder, mailFor, rawEmail, unionSeconds } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -46,19 +49,58 @@ async function ownerOrIt(token: string): Promise<boolean> {
   return !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it');
 }
 
-type Target = { camera_device_id: number; unit_key: string; camera: string; serial: string | null; host: string; port: number; placement: string | null; customer: string | null };
+type Target = { camera_device_id: number; unit_key: string; camera: string; serial: string | null; host: string; port: number; placement: string | null; customer: string | null; kind?: string };
 type Seg = { b: number; e: number; motion: boolean };
 
 /** All recorded segments in [b, e). A page that says it holds fewer than its Total is split in half and asked again. */
-async function segments(s: any, b: number, e: number, depth = 0): Promise<Seg[]> {
-  const r = await get(s, SEARCH, `Begin=${b}&End=${e}`);
+async function segments(s: any, b: number, e: number, depth = 0, path = SEARCH): Promise<Seg[]> {
+  const r = await get(s, path, `Begin=${b}&End=${e}`);
   if (r.http !== 200 || !r.json?.Data) throw new Error('record search HTTP ' + r.http);
   const d = r.json.Data, list = Array.isArray(d.RecordInfos) ? d.RecordInfos : [];
-  if (Number(d.Total ?? list.length) > list.length && depth < 5 && e - b > 600) {
+  // a camera says Total; a recorder says Nums
+  if (Number(d.Total ?? d.Nums ?? list.length) > list.length && depth < 5 && e - b > 600) {
     const m = Math.floor((b + e) / 2);
-    return [...await segments(s, b, m, depth + 1), ...await segments(s, m, e, depth + 1)];
+    return [...await segments(s, b, m, depth + 1, path), ...await segments(s, m, e, depth + 1, path)];
   }
-  return list.map((x: any) => ({ b: Number(x.Begin), e: Number(x.End), motion: Number(x.RecordType) !== 1 })).filter((x: Seg) => x.b > 0 && x.e > x.b);
+  // camera: RecordType 1 = all-day recording; recorder: 128 = normal, 132 (bit 4) = motion
+  const motion = (t: number) => path === SEARCH ? t !== 1 : (t & 4) !== 0;
+  return list.map((x: any) => ({ b: Number(x.Begin), e: Number(x.End), motion: motion(Number(x.RecordType)) })).filter((x: Seg) => x.b > 0 && x.e > x.b);
+}
+
+/** A recorder: hard drive, then each channel that has a camera. Read only; one sign-in try with its known password. */
+async function checkRecorder(t: Target, day: string, user: string, pass: string) {
+  const base = { camera_device_id: t.camera_device_id, unit_key: t.unit_key, camera: t.camera, placement: t.placement, customer: t.customer };
+  try {
+    const s = await login(guarded(t.host), t.host, t.port, user, pass);
+    const det = (await get(s, DETAIL)).json?.Data ?? {};
+    const hdds = Array.isArray(det.LocalHDDList) ? det.LocalHDDList : [];
+    const chs = ((await get(s, REC_CHANNELS)).json?.Data?.DeviceInfos ?? []) as any[];
+    const cams = chs.filter(c => String(c?.SerialNumber ?? '').trim()).map(c => Number(c.ID)).filter(n => n >= 1 && n <= 32);
+    const [b, e] = dayWindow(day);
+    const chans: { n: number; rec: number }[] = [];
+    let segs = 0, motion = 0;
+    for (const n of cams) {
+      const got: Seg[] = [];
+      // a channel whose camera the recorder cannot list (no Data) counts as nothing recorded, not the recorder offline
+      try { for (let x = b; x < e; x += 6 * 3600) got.push(...await segments(s, x, Math.min(e, x + 6 * 3600), 0, recSearch(n))); }
+      catch { got.length = 0; }
+      chans.push({ n, rec: unionSeconds(got, b, e) });
+      segs += got.filter(x => !x.motion).length; motion += got.filter(x => x.motion).length;
+    }
+    const weekB = b - 7 * 86400;
+    const old = cams.length ? await segments(s, weekB + 12 * 3600, weekB + 13 * 3600, 0, recSearch(cams[0])).catch(() => null) : null;
+    const h0 = hdds[0];
+    const row = { ...base, reached: true, error: null,
+      sd_num: Number.isFinite(Number(det.LocalHDDNum)) ? Number(det.LocalHDDNum) : hdds.length,
+      sd_status: h0 ? Number(h0.Status) : null, total_mb: h0 ? Number(h0.TotalCapacity) : null, free_mb: h0 ? Number(h0.RemainCapacity) : null,
+      recorded_s: chans.length ? Math.min(...chans.map(c => c.rec)) : 0, segments: segs, motion_events: motion,
+      week_old: old === null ? null : old.length > 0 };
+    return { ...row, ...judgeRecorder({ placement: t.placement, hdd_num: row.sd_num, hdd_status: row.sd_status, total_mb: row.total_mb, chans, week_old: row.week_old }) };
+  } catch (err) {
+    const m = String((err as Error)?.message || err).slice(0, 160);
+    return { ...base, reached: false, error: m, sd_num: null, sd_status: null, total_mb: null, free_mb: null, recorded_s: null, segments: null, motion_events: null, week_old: null,
+      ...judge({ reached: false, error: m, placement: t.placement } as any) };
+  }
 }
 
 /** The stored password, then the spares (Rangers refuse the first one). One try each, stopping at the first that works. */
@@ -116,7 +158,7 @@ Deno.serve(async request => {
     if (valid !== true) return reply({ error: 'Forbidden' }, 403);
     const day = askedDay ?? centralDay(Date.now(), -1);
     if (action === 'run') {
-      const { data: targets, error } = await db.rpc('cos_sd_targets_v1', { p_day: day, p_limit: BATCH });
+      const { data: targets, error } = await db.rpc('cos_sd_targets_v2', { p_day: day, p_limit: BATCH });
       if (error) return reply({ ok: false, error: 'targets_failed' }, 502);
       const list = (targets ?? []) as Target[];
       if (!list.length) return reply({ ok: true, day, checked: 0, left: 0 });
@@ -124,15 +166,19 @@ Deno.serve(async request => {
       const c0 = Array.isArray(cred) ? cred[0] : cred;
       if (!c0?.username) return reply({ ok: false, error: 'no stored camera login' }, 503);
       const passes = [c0.password, ...(c0.alt_passwords ?? [])].filter((x: string, k: number, a: string[]) => !!x && a.indexOf(x) === k);
+      // recorders: the one saved password each is known to take (index only; passwords stay in the vault)
+      const { data: hintRows } = await db.from('camera_login_hints').select('camera_device_id, password_index');
+      const hints = new Map(((hintRows ?? []) as any[]).map(h => [Number(h.camera_device_id), Number(h.password_index)]));
+      const recPass = (id: number) => { const k = hints.get(id) ?? 0; return k === 0 ? c0.password : ((c0.alt_passwords ?? [])[k - 1] ?? c0.password); };
       const started = Date.now(), rows: any[] = [];
       let i = 0;
-      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await checkOne(t, day, c0.username, passes)); } };
+      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(t.kind === 'recorder' ? await checkRecorder(t, day, c0.username, recPass(t.camera_device_id)) : await checkOne(t, day, c0.username, passes)); } };
       await Promise.all(Array.from({ length: WORKERS }, worker));
-      const { error: saveError } = await db.rpc('cos_sd_save_v1', { p_day: day, p_rows: rows.map(({ plan: _p, ...r }) => r) });
+      const { error: saveError } = await db.rpc('cos_sd_save_v1', { p_day: day, p_rows: rows.map(({ plan: _p, ...r }: any) => r) });
       if (saveError) return reply({ ok: false, error: 'save_failed', detail: saveError.message }, 502);
       const plans = rows.filter(r => r.plan).map(r => ({ camera_device_id: r.camera_device_id, unit_key: r.unit_key, camera: r.camera, plan: r.plan }));
       const { data: planned } = plans.length ? await db.rpc('cos_sched_plan_save_v1', { p_rows: plans }) : { data: 0 };
-      return reply({ ok: true, day, checked: rows.length, reached: rows.filter(r => r.reached).length, plans: planned ?? 0, ms: Date.now() - started });
+      return reply({ ok: true, day, checked: rows.length, reached: rows.filter(r => r.reached).length, recorders: list.filter(t => t.kind === 'recorder').length, plans: planned ?? 0, ms: Date.now() - started });
     }
     if (action === 'watchful') {
       const user = (Deno.env.get('WATCHFUL_BOT_EMAIL') ?? '').trim(), pass = Deno.env.get('WATCHFUL_BOT_PASSWORD') ?? '';
@@ -145,6 +191,13 @@ Deno.serve(async request => {
       } catch (e) { return reply({ ok: false, error: String((e as Error)?.message || e).slice(0, 160) }, 502); }
     }
     if (action === 'email') {
+      // once a day: "Before it went offline" clips older than 30 days go (James, 11 Dec 2026: option A; Camera Desk clips stay).
+      // Never blocks the email; a file Storage does not remove is handed back again the next day.
+      try {
+        const { data: old } = await db.rpc('cos_drop_clips_expire_v1', { p_days: 30 });
+        const gone = (Array.isArray(old) ? old : []).filter((p: unknown) => typeof p === 'string' && p.startsWith('drops/')).slice(0, 1000);
+        if (gone.length) await db.storage.from('incident-review').remove(gone);
+      } catch { /* cleanup is best effort */ }
       const { data: report, error } = await db.rpc('cos_sd_report_v1', { p_day: day });
       if (error || !report) return reply({ ok: false, error: 'report_failed' }, 502);
       if ((report as any).mailed && body.force !== true) return reply({ ok: true, day, already: true });

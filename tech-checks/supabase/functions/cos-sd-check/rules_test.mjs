@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './rules.ts';
 // Node loads rules.ts as CommonJS here (no package.json says module), so its exports arrive on default.
-const {centralDay, dayWindow, unionSeconds, judge, mailFor, scheduleLines} = R.judge ? R : R.default;
+const {centralDay, dayWindow, unionSeconds, judge, judgeRecorder, mailFor, scheduleLines} = R.judge ? R : R.default;
 test('Central day and its window', () => {
   assert.equal(centralDay(Date.UTC(2026, 11, 11, 3, 0), 0), '2026-12-10'); // 9 PM CST on the 10th
   assert.equal(centralDay(Date.UTC(2026, 11, 11, 20, 0), -1), '2026-12-10');
@@ -40,4 +40,17 @@ test('the email lists Watchful schedule gaps', () => {
   assert.match(lines.join('\n'), /Helios 002 \/ Cam 002 — Mesa Village MHP: 73 h a week missing, e.g. Mon 5:00 AM to 7:30 PM/);
   assert.match(lines.join('\n'), /3 cameras match Watchful · 2 detect more than Watchful/);
   assert.deepEqual(scheduleLines(null), []);
+});
+
+test('recorder verdicts: the worst camera channel decides', () => {
+  const full = {hdd_num: 1, hdd_status: 3, total_mb: 953869, week_old: true};
+  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 86400}, {n: 2, rec: 86400}]}).reason, '2 cameras on the recorder · 24 h each · 932 GB drive');
+  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 86400}, {n: 2, rec: 0}]}).verdict, 'red');
+  assert.match(judgeRecorder({...full, chans: [{n: 1, rec: 86400}, {n: 2, rec: 0}]}).reason, /^Cam 2 recorded nothing all day/);
+  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 0}]}).reason, 'Recorder recorded nothing all day on any camera');
+  assert.equal(judgeRecorder({...full, hdd_num: 0, chans: [{n: 1, rec: 0}]}).reason, 'Recorder has no working hard drive');
+  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 36000}]}).reason, 'Cam 1 only 10 h of 24 h (recorder)');
+  assert.equal(judgeRecorder({...full, hdd_status: 5, chans: [{n: 1, rec: 86400}]}).verdict, 'amber');
+  assert.equal(judgeRecorder({...full, chans: []}).verdict, 'amber');
+  assert.equal(judgeRecorder({...full, placement: 'SHOP', chans: [{n: 1, rec: 0}]}).verdict, 'grey');
 });

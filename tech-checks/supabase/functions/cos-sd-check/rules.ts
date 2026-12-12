@@ -48,7 +48,7 @@ type Row = { reached: boolean; error?: string | null; placement?: string | null;
 export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey' | 'offline'; reason: string } {
   /* James, 11 Dec 2026: a camera that is offline is not "could not check". Unreached and not in the shop = Offline. */
   if (!r.reached) {
-    const why = r.error && /login refused/i.test(r.error) ? ' (sign-in refused)' : ' (camera or router down)';
+    const why = r.error && /refused/i.test(r.error) ? ' (sign-in refused)' : ' (camera or router down)';
     return r.placement === 'SHOP' ? { verdict: 'grey', reason: 'In the shop · could not reach the camera' }
       : { verdict: 'offline', reason: 'Offline' + (r.placement === 'FIELD' ? ' in the field' : '') + ': COS could not reach the camera' + why };
   }
@@ -63,6 +63,27 @@ export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey' | '
   else if (rec < FULL_DAY_S * GAP_SHARE) { v = 'amber'; why = 'Only ' + hours(rec) + ' of 24 h recorded'; }
   else if (r.week_old === false) { v = 'amber'; why = 'Nothing on the card from a week ago (card full early, too small, or replaced)'; }
   else why = hours(rec) + ' recorded' + (r.total_mb ? ' · ' + Math.round(r.total_mb / 1024) + ' GB card' : '');
+  if (v !== 'green' && r.placement === 'SHOP') return { verdict: 'grey', reason: 'In the shop · ' + why };
+  return { verdict: v, reason: why };
+}
+
+/* Recorders (.19, James 11 Dec 2026: "Do it all"): the Spotters whose cameras record to a recorder's hard drive. One row
+   per recorder; every channel that has a camera is judged, and the worst one sets the verdict. */
+export type RecChan = { n: number; rec: number };
+type RecRow = { placement?: string | null; hdd_num: number; hdd_status: number | null; total_mb: number | null; chans: RecChan[]; week_old: boolean | null };
+export function judgeRecorder(r: RecRow): { verdict: 'red' | 'amber' | 'green' | 'grey'; reason: string } {
+  const list = (ns: RecChan[]) => ns.map(c => 'Cam ' + c.n).join(', ');
+  const each = r.chans.length ? hours(Math.min(...r.chans.map(c => c.rec))) : '';
+  let v: 'red' | 'amber' | 'green' = 'green', why = '';
+  const zero = r.chans.filter(c => c.rec === 0), short = r.chans.filter(c => c.rec > 0 && c.rec < FULL_DAY_S * GAP_SHARE);
+  if (r.hdd_num === 0) { v = 'red'; why = 'Recorder has no working hard drive'; }
+  else if (!r.chans.length) { v = 'amber'; why = 'Recorder shows no cameras connected'; }
+  else if (zero.length === r.chans.length) { v = 'red'; why = 'Recorder recorded nothing all day on any camera'; }
+  else if (zero.length) { v = 'red'; why = list(zero) + ' recorded nothing all day (recorder) · the other cameras ' + hours(Math.min(...r.chans.filter(c => c.rec > 0).map(c => c.rec))) + '+'; }
+  else if (r.hdd_status != null && !SD_OK_STATUS.includes(r.hdd_status)) { v = 'amber'; why = 'Recorder hard drive reports status ' + r.hdd_status + ' · ' + each + ' recorded'; }
+  else if (short.length) { v = 'amber'; why = short.map(c => 'Cam ' + c.n + ' only ' + hours(c.rec)).join(', ') + ' of 24 h (recorder)'; }
+  else if (r.week_old === false) { v = 'amber'; why = 'Nothing on the recorder drive from a week ago (drive small or replaced)'; }
+  else why = r.chans.length + ' camera' + (r.chans.length === 1 ? '' : 's') + ' on the recorder · ' + each + ' each' + (r.total_mb ? ' · ' + Math.round(r.total_mb / 1024) + ' GB drive' : '');
   if (v !== 'green' && r.placement === 'SHOP') return { verdict: 'grey', reason: 'In the shop · ' + why };
   return { verdict: v, reason: why };
 }

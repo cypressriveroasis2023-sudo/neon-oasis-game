@@ -8,17 +8,21 @@ export const SEARCH = "/LAPI/V1.0/Channel/0/Media/Video/Streams/0/Records";
 export const STORAGE_PATHS = ["/LAPI/V1.0/Storage/Containers/DetailInfos"];
 /** The intrusion week plan, read (never written) for the nightly Watchful schedule check (11 Dec 2026). */
 export const PLAN = "/LAPI/V1.0/Channel/0/Plan/WeekPlan/IntrosionZone";
-export const CAM_PORTS = [1400, 1500, 1600, 1700, 80];
+export const CAM_PORTS = [1400, 1500, 1600, 1700, 80, 81];
+/** Recorders (.19, web port 81; 11 Dec 2026): the channel list and each channel's record search, read only. */
+export const REC_CHANNELS = "/LAPI/V1.0/Channels/System/DeviceInfos";
+export const recSearch = (n: number) => `/LAPI/V1.0/Channels/${n}/Media/Video/Streams/0/Records`;
+const REC_SEARCH = /^\/LAPI\/V1\.0\/Channels\/\d{1,2}\/Media\/Video\/Streams\/0\/Records$/;
 const TIMEOUT = 15_000;
 
 export function guarded(host: string): typeof fetch {
   const real = globalThis.fetch;
-  const allowed: [string, string][] = [["PUT", LOGIN], ["GET", INFO], ["GET", SEARCH], ["GET", PLAN], ...STORAGE_PATHS.map((p): [string, string] => ["GET", p])];
+  const allowed: [string, string][] = [["PUT", LOGIN], ["GET", INFO], ["GET", SEARCH], ["GET", PLAN], ["GET", REC_CHANNELS], ...STORAGE_PATHS.map((p): [string, string] => ["GET", p])];
   return ((input: any, init?: RequestInit) => {
     const u = new URL(typeof input === "string" ? input : input.url);
     const m = String(init?.method ?? "GET").toUpperCase();
     if (u.protocol !== "http:" || u.hostname !== host || !CAM_PORTS.includes(Number(u.port || 80)) ||
-      !allowed.some(([am, ap]) => am === m && ap === u.pathname)) return Promise.reject(new Error(`blocked: ${m} ${u.pathname}`));
+      !(allowed.some(([am, ap]) => am === m && ap === u.pathname) || (m === "GET" && REC_SEARCH.test(u.pathname)))) return Promise.reject(new Error(`blocked: ${m} ${u.pathname}`));
     return real(input, init);
   }) as typeof fetch;
 }
@@ -45,11 +49,12 @@ export async function login(f: typeof fetch, host: string, port: number, u: stri
   const b = await f(base + LOGIN, { method: "PUT", headers: { "content-type": "application/json", authorization: await dig(s, "PUT", LOGIN) }, body, signal: AbortSignal.timeout(TIMEOUT) });
   const j = env(await b.json().catch(() => ({})));
   const key = [j?.Data?.ServerString, j?.ServerString].find((v: any) => typeof v === "string" && v.length >= 8) ?? "";
-  if (!b.ok || j?.ResponseCode !== 0 || !key) throw new Error("login refused; not retried");
-  s.key = key; return s;
+  if (!b.ok || j?.ResponseCode !== 0) throw new Error("login refused; not retried");
+  s.key = key; return s; // a recorder answers with no key; its requests then go without randomKey
 }
 export async function get(s: S, path: string, q = "") {
-  const uri = `${path}?${q ? q + "&" : ""}randomKey=${encodeURIComponent(s.key)}`;
+  const parts = [q, s.key ? `randomKey=${encodeURIComponent(s.key)}` : ""].filter(Boolean);
+  const uri = parts.length ? `${path}?${parts.join("&")}` : path;
   const r = await s.f(s.base + uri, { headers: { accept: "application/json", authorization: await dig(s, "GET", uri) }, signal: AbortSignal.timeout(TIMEOUT) });
   const t = await r.text().catch(() => ""); let j: any = null; try { j = env(JSON.parse(t)); } catch { /* */ }
   return { http: r.status, json: j, text: j ? undefined : t.slice(0, 500) };
