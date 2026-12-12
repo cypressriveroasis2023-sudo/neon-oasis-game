@@ -33,7 +33,9 @@ test('a not-monitored unit is its own state: field, on the map, never Unknown', 
   assert.equal(pseudo({...row,id:'fixture-camera'}).status, 'unknown');
   assert.equal(pseudo({...row,id:'fixture-support'},true).status, 'nm');
   // The four camera counts and the TV list never include it.
-  assert.match(src, /function countNow\(\)\{ const c=\{down:0,issues:0,unknown:0,up:0\};/);
+  // James, 12 Dec 2026: every screen counts with the one rule (countsOf); the change log keeps only the four camera counts.
+  assert.match(src, /function countNow\(\)\{ const a=S\.meta \? countsOf\(allViews\(\)\) : \{\}; return \{down:a\.down\|\|0,issues:a\.issues\|\|0,unknown:a\.unknown\|\|0,up:a\.up\|\|0\}; \}/);
+  assert.match(src, /const countable = \(v:any\) => v\.status!=="unknown" \|\| \(v\.place==="field" && \(!v\.mhOnly \|\| \(v\.fam!=="Other" && !v\.nm\)\)\);/);
   // It stays on the map with its own colour, and out of the punch list's "Field, no camera feed".
   assert.match(src, /nm:"var\(--nm\)"/);
   assert.match(src, /if\(r\.place==="field" && notMonitored\(r\)\) return;/);
