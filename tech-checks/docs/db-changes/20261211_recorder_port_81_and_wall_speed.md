@@ -15,3 +15,15 @@ James Martin: "Get them all but hide them in a collapsing area. 80-81-1400-1500-
 - Board (this PR): video wall finds units through one map, keeps its rows until data changes, keeps each tile's picture
   player, opens the big picture without rebuilding the grid, and waits 250 ms while typing a search. Card: every
   Star4Live unit has "All web ports (80, 81, 1400, 1500, 1600, 1700)", folded.
+
+## Later the same night (12 Dec ~00:00 CT)
+
+- **Live, migration `cos_wall_targets_known_low_port`:** `public.cos_wall_targets_v1` (anchored edit on md5 `a5912d7c…`,
+  now `a336c751…`) also takes a camera whose known web port is 80 or 81 even when its inside address is not .14-.19
+  (RANGER 022 at .159, SPOTTER 221 at .24). RANGER 022 got its first picture at once (`/media/video2`).
+  Rollback: put back `and d.unit_key is not null and d.source_metadata->>'localIp' ~ '\.(14|15|16|17|19)$'`.
+- Read-only diagnosis (`cos-wall-diag-20261211`, now a 410 stub; can be deleted): from **us-east-1** SPOTTER 261 sent a
+  picture, so the recorders' "camera stopped sending" was mostly the region (#750 moved the wall there). HELIOS 020 sends
+  no video on either stream even from us-east-1 (good signal, same models as working Helios). SOLARSPOTTER 018 cam 1 and
+  SPOTTER 263 cam 2: the router refuses the video port from us-east-1 too (a router port forward).
+- James: no IT jobs for these; the COS repair paper note was cancelled.
