@@ -11,7 +11,7 @@ export type SdCamera = {id: number; unit: string; camera: string; placement: str
 /* Watchful vs camera schedule (James, 11 Dec 2026, option A): a gap is Watchful armed while the camera is not detecting. */
 export type SchedCamera = {unit: string; camera: string; site: string | null; watchful: string | null; verdict: 'gap' | 'extra' | 'match' | 'unlinked'; gapMin: number; extraMin: number; gaps: string[]; extras: string[]};
 export type SchedReport = {checkedAt: string | null; watchfulAt: string | null; counts: {gap: number; extra: number; match: number; unlinked: number}; cameras: SchedCamera[]};
-export type SdReport = {day: string; checkedAt: string | null; counts: Record<SdVerdict | 'notChecked', number>; mailed: boolean; cameras: SdCamera[]; schedule: SchedReport | null};
+export type SdReport = {day: string; checkedAt: string | null; counts: Record<SdVerdict | 'notChecked' | 'underWeek', number>; mailed: boolean; cameras: SdCamera[]; schedule: SchedReport | null};
 export type SdResult = {ok: true; data: SdReport} | {ok: false; status: number};
 
 const VERDICTS = new Set(['red', 'offline', 'login', 'amber', 'green', 'grey']);
@@ -23,7 +23,7 @@ export function parseSdReport(v: any): SdReport | null {
   const c = v.counts || {};
   return {
     day: v.day, checkedAt: s(v.checkedAt, 40), mailed: !!v.mailed,
-    counts: {red: n(c.red) ?? 0, offline: n(c.offline) ?? 0, login: n(c.login) ?? 0, amber: n(c.amber) ?? 0, green: n(c.green) ?? 0, grey: n(c.grey) ?? 0, notChecked: n(c.notChecked) ?? 0},
+    counts: {red: n(c.red) ?? 0, offline: n(c.offline) ?? 0, login: n(c.login) ?? 0, amber: n(c.amber) ?? 0, green: n(c.green) ?? 0, grey: n(c.grey) ?? 0, notChecked: n(c.notChecked) ?? 0, underWeek: n(c.underWeek) ?? 0},
     cameras: (Array.isArray(v.cameras) ? v.cameras : []).flatMap((x: any): SdCamera[] => typeof x?.unit === 'string' && typeof x?.camera === 'string' && VERDICTS.has(x.verdict)
       ? [{id: n(x.id) ?? 0, unit: x.unit.slice(0, 80), camera: x.camera.slice(0, 80), placement: s(x.placement, 10), customer: s(x.customer, 120), verdict: x.verdict,
         reason: s(x.reason, 240) || '', todo: s(x.todo, 240), recordedS: n(x.recordedS), motion: n(x.motion), weekOld: typeof x.weekOld === 'boolean' ? x.weekOld : null,

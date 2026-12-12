@@ -118,8 +118,10 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): { to: s
     'SERVICE CALLS (no card, or no video all day):', ...(red.length ? red : ['  None']), '',
     'OFFLINE (Star4Live shows these offline too, so the card could not be read):', ...(off.length ? off : ['  None']), '',
     'ONLINE, BUT COS COULD NOT GET IN (the camera is up; COS could not read its card):', ...(login.length ? login : ['  None']), '',
-    'LOOK AT (gaps, card status, short history):', ...(amber.length ? amber : ['  None']), '',
+    'LOOK AT (part of the day missing, or a card or drive problem):', ...(amber.length ? amber : ['  None']), '',
     'IN THE SHOP OR NOT IN USE: ' + (c.grey || 0) + ' cameras, nothing to do.',
+    // James, 12 Dec 2026: under a week of video is one quiet line, not "look at"
+    ...(c.underWeek ? ['HOLD UNDER A WEEK OF VIDEO: ' + c.underWeek + ' record all day, but the card or drive fills in a few days and overwrites. Nothing to do now.'] : []),
     ...scheduleLines(sched), '',
     'Full list: COS board, SD cards tab.',
     'Read-only check: COS signed in to each camera and read its card and recording list. Nothing on the cameras was changed.',
