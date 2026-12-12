@@ -98,7 +98,7 @@ test('shared Operations menu opens tools, loads a workspace and closes with Esca
   await frame.locator('.operations-shell').screenshot({path:testInfo.outputPath('unified-operations.png')});
   await expect(frame.getByRole('button',{name:/Switch to (light|dark) mode/})).toHaveCount(0);
   const dark=await frame.locator('.command-page-header').evaluate(element=>({background:getComputedStyle(element).backgroundColor,text:getComputedStyle(element.querySelector('h1')).color}));
-  expect(dark.text).toBe('rgb(230, 237, 247)');
+  expect(dark.text).toBe('rgb(255, 255, 255)'); // 11 Dec 2026 (4b4f22f): white page headings
   expect(await frame.locator('html').getAttribute('data-theme')).toBe('dark');
   expect(requests.every(request=>request.method==='GET')).toBe(true);
 });

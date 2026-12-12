@@ -40,8 +40,12 @@ test('old VISION links open only the approved workspace and keep native navigati
  const selected=nav.locator('button.cos-approved-selected');
  await expect(selected).toHaveCount(1);
  await expect(selected).toHaveText('More');
- await expect(selected).toHaveCSS('background-color','rgb(200, 13, 36)');
+ // 11 Dec 2026 ("One look everywhere", 4b4f22f): the selected tab is no longer a red block; it is white with its own
+ // coloured border and a glowing icon tile. Only the selected tab carries that border.
  await expect(selected).toHaveCSS('color','rgb(255, 255, 255)');
+ const selectedBorder=await selected.evaluate(button=>getComputedStyle(button).borderTopColor);
+ const borders=await nav.locator('button:not(.cos-approved-selected)').evaluateAll(buttons=>buttons.map(button=>getComputedStyle(button).borderTopColor));
+ expect(borders.every(color=>color!==selectedBorder)).toBe(true);
  const backgrounds=await nav.locator('button:not(.cos-approved-selected)').evaluateAll(buttons=>buttons.map(button=>getComputedStyle(button).backgroundColor));
  expect(backgrounds.every(color=>color!=='rgb(200, 13, 36)')).toBe(true);
  const opened=await openApprovedMore(frame);await dismissApprovedMore(frame,opened);
