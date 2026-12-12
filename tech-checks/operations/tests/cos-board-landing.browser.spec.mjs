@@ -1443,7 +1443,12 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
       cam('SPOTTER 006', 'Spotter 006HDC-4', 'amber', 'Nothing on the recorder drive from a week ago (drive small or replaced)', 86400, {recorder: true, totalMb: 953869, freeMb: 0}), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)],
     schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 1, extra: 1, match: 5, unlinked: 2}, cameras: [
       {unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'gap', gapMin: 4350, extraMin: 0, gaps: ['Mon 5:00 AM to 7:30 PM'], extras: []},
-      {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'extra', gapMin: 0, extraMin: 600, gaps: [], extras: ['Mon 7:00 AM to 5:00 PM']}]}}}));
+      {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'extra', gapMin: 0, extraMin: 600, gaps: [], extras: ['Mon 7:00 AM to 5:00 PM']}]},
+    cards: {at: '2026-10-06T09:00:00Z', noCard: 13, unknown: 86, smallest: 128, drives: [{size: '1 TB', gb: 1024, n: 58}], drivesUnknown: 55,
+      sizes: [{size: '128 GB', gb: 128, n: 18, field: 18, shop: 0}, {size: '256 GB', gb: 256, n: 158, field: 120, shop: 38}, {size: '1 TB', gb: 1024, n: 83, field: 70, shop: 13}],
+      models: [{model: 'ALI-PB81-AI-D', n: 4, sizes: {'128 GB': 4}, noCard: 0, unknown: 0}, {model: 'ALI-PB40-UAIS-D', n: 40, sizes: {'256 GB': 14, '1 TB': 26}, noCard: 0, unknown: 0}],
+      small: [{unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 1', customer: 'Fixture customer', model: 'ALI-PB81-AI-D', placement: 'FIELD', gb: 128},
+        {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 2', customer: 'Fixture customer', model: 'ALI-PB81-AI-D', placement: 'FIELD', gb: 128}]}}}));
   await page.clock.fastForward(15 * 60000 + 5000); // the tab re-reads every 15 minutes
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 1');
@@ -1452,7 +1457,15 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('No video recorded all day');
   // James, 12 Dec 2026: holding under a week of video is one quiet line, not a "look at"
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdmeta').textContent)).toContain('58 record all day but hold under a week of video');
-  // James, 11 Dec 2026: an unreached camera in the field is Offline, not "could not check"
+  // James, 12 Dec 2026: card sizes by count, folded; open shows each model and the smallest cards by site
+  expect(await inBoard(host, root => root.querySelector('#sdCards summary').textContent)).toContain('18128 GB');
+  expect(await inBoard(host, root => root.querySelector('#sdCards summary').textContent)).toContain('13no card');
+  await inBoard(host, root => { root.getElementById('sdCards').open = true; });
+  expect(await inBoard(host, root => root.querySelectorAll('#sdCards .cdmodel').length)).toBe(2);
+  expect(await inBoard(host, root => root.querySelector('#sdCards .cdsmall h4').textContent)).toBe('Smallest cards (128 GB): 2 cameras');
+  expect(await inBoard(host, root => root.querySelector('#sdCards .cdunit span').textContent)).toBe('Cam 1, Cam 2');
+  expect(await inBoard(host, root => root.querySelector('#sdCards .sdsub').textContent)).toContain('Recorder hard drives: 58 × 1 TB, 55 not read yet.');
+    // James, 11 Dec 2026: an unreached camera in the field is Offline, not "could not check"
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Offline');
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-login').textContent)).toContain("Online, can't get in");
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('Shop / not in use');
