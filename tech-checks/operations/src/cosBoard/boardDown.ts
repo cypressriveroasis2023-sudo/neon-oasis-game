@@ -152,6 +152,37 @@ export function decisions(view, nowMs = Date.now()){
   return out.sort((a, b) => a.rank - b.rank || String(a.unit).localeCompare(String(b.unit), undefined, {numeric: true}));
 }
 
+/* ---------- The Alerts tab and the Board must not contradict each other (James, 12 Dec 2026) ----------
+   The watch asks one question: does the unit's IP answer. The Board asks another: are its cameras reporting, and is
+   it in the field at all. On 12 Dec the tab told James to send a tech to Solar Spotter 008, which he had moved to the
+   shop the day before, and said "5 down now" beside a Board showing 11. This lines the cards up with the Board:
+
+   - a card for a unit the Board has in the shop becomes a quiet note (a shop unit never counts as down);
+   - units the Board has down that the watch does not list get one card of their own, so nothing down is missing here.
+
+   Pure. `board.placeOf(unit)` answers "shop", "field" or "" (not found); `board.down` is the Board's down list. */
+export function alignWithBoard(cards, board){
+  const list = Array.isArray(cards) ? cards : [];
+  if(!board || typeof board.placeOf !== "function") return list;
+  const named = new Set();
+  const out = list.map(c => {
+    if(c.group){ for(const n of c.group) named.add(board.keyOf(n)); return c; }
+    named.add(board.keyOf(c.unit));
+    if(board.placeOf(c.unit) !== "shop") return c;
+    return {...c, tone: "info", rank: 6, title: "In the shop on the Board", shop: true,
+      todo: "Nothing. The Board has this unit in the shop, so it is not counted as down. It leaves this list when mHelp shows it in the shop too.", to: [], cc: []};
+  });
+  const missing = (Array.isArray(board.down) ? board.down : []).filter(u => u && u.name && !named.has(board.keyOf(u.name)));
+  if(missing.length){
+    out.push({key: "board-down", unit: missing.length + " more down on the Board", site: "", tone: "warn", rank: 2.5,
+      title: "Down on the Board, not in this watch",
+      what: missing.map(u => u.name).join(", "),
+      todo: "Open each one. This watch only checks that a unit's IP answers; these answer, or have no IP it can check, but their cameras are down.",
+      group: missing.map(u => u.name)});
+  }
+  return out.sort((a, b) => a.rank - b.rank || String(a.unit).localeCompare(String(b.unit), undefined, {numeric: true}));
+}
+
 /** The one sentence at the top of the tab. */
 export function headline(view, cards){
   if(!view) return "";

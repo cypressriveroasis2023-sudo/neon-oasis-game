@@ -178,6 +178,38 @@ for (const it of [false, true]) test('Camera Health opens on the same board, for
   expect(state.errors).toEqual([]);
 });
 
+/* James, 12 Dec 2026: "Helios 004" typed into Find a unit answered "0 field units down · None right now", because the
+   box only narrowed the list that was open and the board opens on the down list. */
+test('Find a unit looks through every unit on the board, whichever count is open, and clearing it goes back', async ({page}) => {
+  const {app} = await mountFleet(page, false, {cameraStatus: report});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera Issues': '1', Unknown: '1', Up: '1'});
+  const find = text => inBoard(host, (root, value) => { const box = root.getElementById('q'); box.value = value; box.dispatchEvent(new Event('input', {bubbles: true})); }, text);
+  const shown = () => inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent), ...[...root.querySelectorAll('#list .empty')].map(empty => empty.textContent)]);
+  expect(await shown()).toEqual(['1 field unit down', 'Spotter 002']);
+  // An Up unit is found from the down list.
+  await find('helios 001');
+  expect(await shown()).toEqual(['1 unit matching “helios 001”', 'Helios 001']);
+  // So is a unit in the shop.
+  await find('SNIPER 4');
+  expect(await shown()).toEqual(['1 unit matching “SNIPER 4”', 'Sniper 4-100']);
+  // A site name finds every unit there, down ones first.
+  await find('fixture');
+  expect((await shown())[0]).toBe('4 units matching “fixture”');
+  expect((await shown())[1]).toBe('Spotter 002');
+  // The tiles do not move while searching: a search narrows the list, never the counts.
+  expect(await tiles(host)).toEqual({Down: '1', 'Camera Issues': '1', Unknown: '1', Up: '1'});
+  // A family chip still narrows the search, and says so when that is why nothing matched.
+  await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'Recon II').click());
+  expect(await shown()).toEqual(['0 units matching “fixture” · Recon II', 'Nothing matches in Recon II. Tap All to look through every unit.']);
+  await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'All').click());
+  await find('no such unit');
+  expect(await shown()).toEqual(['0 units matching “no such unit”', 'Nothing matches. Check the spelling, or try the unit number alone.']);
+  // Clearing the box puts back the list that was open.
+  await find('');
+  expect(await shown()).toEqual(['1 field unit down', 'Spotter 002']);
+});
+
 test('Refresh on the board reads the camera feed again and Fleet follows', async ({page}, info) => {
   test.skip(info.project.name !== 'mobile-390', 'the board is the phone Fleet screen');
   const {app, state, host, server} = await phoneBoard(page);
