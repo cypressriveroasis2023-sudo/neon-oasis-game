@@ -141,7 +141,7 @@ const SD_CSS = `
 .sdcam{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--cos-hair,rgba(255,255,255,.07))}
 .sdtxt b{display:block;font-size:14px}.sdtxt span{font-size:13px;opacity:.85}
 .sdpill{padding:4px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
-.sdpill.sd-red{background:#e5484d;color:#fff}.sdpill.sd-amber{background:#f5b33a;color:#1b1408}.sdpill.sd-grey{background:#5b6474;color:#fff}#schedBody .schtop{margin-bottom:12px}.schlist.one{grid-template-columns:1fr}.schpill{font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;background:#202734;color:#cfd6e2;white-space:nowrap}.sch-match .schpill{background:#14532d;color:#bbf7d0}.schrow.sch-match{--v:#3fd27f}.schrow.sch-unlinked{--v:#7a8496}#cardSched .fl.bad{color:#ff8f93}
+.sdpill.sd-red{background:#e5484d;color:#fff}.sdpill.sd-amber{background:#f5b33a;color:#1b1408}.sdpill.sd-grey{background:#5b6474;color:#fff}#schedBody .schtop{margin-bottom:12px}.droplist{display:grid;gap:10px}.droprow{padding:10px 12px;border-radius:12px;background:#151a23;border:1px solid #2a3140}.drophead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.drophead span{color:#9aa7bd;font-size:13px}.dropvid{width:100%;max-height:60vh;margin-top:8px;border-radius:10px;background:#000}.dnclip{margin-top:8px;padding:8px 12px;border-radius:10px;border:1px solid rgba(216,191,138,.45);background:rgba(216,191,138,.12);color:#e6d8b8;font:inherit;font-weight:700;cursor:pointer;text-align:left}.schlist.one{grid-template-columns:1fr}.schpill{font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;background:#202734;color:#cfd6e2;white-space:nowrap}.sch-match .schpill{background:#14532d;color:#bbf7d0}.schrow.sch-match{--v:#3fd27f}.schrow.sch-unlinked{--v:#7a8496}#cardSched .fl.bad{color:#ff8f93}
 .schlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin:10px 0}
 .schrow{border-radius:12px;padding:12px 14px;background:#151a23;border:1px solid #2a3140;border-left:5px solid var(--v,#7a8496)}.schrow.sch-gap{--v:#ff5d63}.schrow.sch-extra{--v:#9aa7bd}
 .schhead{display:flex;align-items:center;gap:10px}.schhead>div{flex:1;min-width:0}.schhead b{display:block}.schhead small{color:#9aa7bd;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1992,7 +1992,7 @@ function drawPanel(){
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
   const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), deskBox(v) || h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), schedBox(v), sbx,
+  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), deskBox(v) || h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), schedBox(v), dropBox(v), sbx,
     import.meta.env.DEV ? valarmBox(v.u.valarm) : null,
     fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
     v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
@@ -3395,7 +3395,7 @@ cleanups.push(()=>clearInterval(dnTick));
    "I want to be able to view the cameras last image on each camera. Is there a way to get a video wall and see what is up
    or down?" Every Alibi camera's last picture (refreshed about every 2 hours, and on tap), with that camera's own up/down
    from the board's reading. Pictures load only as they scroll into view. Read-only at the cameras. */
-const WALL = { cams:null, at:0, f:"field", q:"", open:null, busy:false, msg:"", io:null };
+const WALL = { cams:null, drops:null, at:0, f:"field", q:"", open:null, busy:false, msg:"", io:null };
 async function loadWall(){
   if(!hooks || !hooks.wall || typeof hooks.wall.read!=="function") return;
   try{
@@ -3403,6 +3403,7 @@ async function loadWall(){
     if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabWall").hidden = true; if(S.view==="wall") drawWall(); return; }
     WALL.cams = r.data; WALL.at = Date.now();
     $("tabWall").hidden = false;
+    if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true) WALL.drops=d.data; }catch(_){} }
     if(S.view==="wall") drawWall();
   }catch(_){ /* the tab keeps its last answer */ }
 }
@@ -3608,6 +3609,27 @@ function drawSched(){
       h("div",{class:"sdseg",role:"group","aria-label":"Show"},seg("gap","Missing time",c.gap,"#ff5d63"),seg("extra","Detects more",c.extra,"#9aa7bd"),seg("match","Matches",c.match,"#3fd27f"),seg("unlinked","Not linked",c.unlinked,"#7a8496"),seg("all","All",x.cameras.length,""))),
     list.length ? h("div",{class:"schlist"},...list.map(k=>schedRow(k,false))) : h("div",{class:"empty",text: SCH.f==="gap" ? "No camera misses Watchful time." : "Nothing matches."}));
 }
+/* ---------- Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds")
+   COS cannot reach a camera while it is offline, but its SD card keeps the recording. Once Star4Live shows the camera
+   online again, the next Wall run pulls 35 s to 5 s before the drop. Read only at the camera. */
+const DROP_WORD = { waiting:"Waiting for it to come back online", pulled:"", no_video:"No recording on the card for that time", failed:"Could not pull it yet, trying again", gave_up:"Not back online within 7 days" };
+function dropsFor(k){ const l=WALL.drops; if(!l) return []; const u=squash(k); return l.filter(d=>squash(d.unit)===u); }
+const dropWhen = iso => { const t=Date.parse(iso||""); return isFinite(t) ? when(Math.round(t/1000)) : ""; };
+function dropRow(d){
+  return h("div",{class:"droprow d-"+d.state},
+    h("div",{class:"drophead"},h("b",{text:d.camera}),h("span",{text:"Went offline "+dropWhen(d.droppedAt)+(d.backAt ? " · back "+dropWhen(d.backAt) : "")})),
+    d.url ? h("video",{class:"dropvid",controls:true,playsinline:true,preload:"metadata",src:d.url}) : h("p",{class:"note",text:DROP_WORD[d.state] || ""}),
+    d.url ? h("p",{class:"note",text:"The "+Math.round(d.seconds||30)+" seconds of recording just before it went offline, from its SD card."}) : null);
+}
+function dropBox(v){
+  const l=dropsFor(v.k); if(!l.length) return null;
+  const pulled=l.filter(d=>d.url).length, waiting=l.filter(d=>d.state==="waiting").length;
+  const line = pulled ? pulled+" clip"+(pulled===1?"":"s")+" from just before it went offline" : waiting ? "Pulled once the camera is back online" : "No clip";
+  const sum=h("summary",null,h("span",{class:"ft",text:"Before it went offline"}),h("span",{class:"fl",text:line}));
+  const el=h("details",{class:"box fold drops",id:"cardDrops",open:pulled>0},sum,h("div",{class:"droplist"},...l.slice(0,8).map(dropRow)));
+  boldPaint(el,"Before it went offline",sum);
+  return el;
+}
 /* The unit card's own part: this unit's cameras against its Watchful site. */
 function schedFor(v){ const x=SD.rep && SD.rep.schedule; if(!x) return null; const k=squash(v.k); const l=x.cameras.filter(c=>squash(c.unit)===k); return l.length ? l : null; }
 function schedBox(v){
@@ -3666,6 +3688,9 @@ function dnCard(d){
     d.site ? h("p",{class:"dnsite",text:d.site}) : null,
     d.group ? h("div",{class:"dnchips"},...d.group.map(n=>h("button",{class:"chip",type:"button",onclick:()=>openByName(n)},n))) : (d.what ? h("p",{class:"dnwhat",text:d.what}) : null),
     h("p",{class:"dntodo"},h("b",{text:"Do: "}),d.todo),
+    (()=>{ if(d.group) return null; const l=dropsFor(d.unit), got=l.filter(x=>x.url).length;
+      return l.length ? h("button",{class:"dnclip",type:"button",onclick:()=>{ openByName(d.unit); setTimeout(()=>{ const b=$("cardDrops"); if(b){ b.open=true; b.scrollIntoView({block:"start"}); } },80); }},
+        got ? "Watch the 30 s before it went offline" : "Clip from before it went offline: pulled once it is back") : null; })(),
     d.to && d.to.length ? h("p",{class:"dnto",text:"Email "+(DN.view.live?"goes":"would go")+" to "+d.to.join(", ")+(d.cc&&d.cc.length?" · Cc "+d.cc.join(", "):"")}) : null);
 }
 function dnFold(title, n, note, kids){

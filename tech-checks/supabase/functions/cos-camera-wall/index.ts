@@ -1,15 +1,19 @@
 // cos-camera-wall: the video wall (James, 11 Dec 2026: "I want to be able to view the cameras last image on each camera.
-// Is there a way to get a video wall and see what is up or down?" Chose: every 2 hours + on tap).
+// Is there a way to get a video wall and see what is up or down?" Chose: every 2 hours + on tap; hourly from 11 Dec 6:21 PM, "b").
 // READ-ONLY at the camera: RTSP DESCRIBE/SETUP/PLAY/TEARDOWN on the live sub stream, first key frame only, kept as a
 // one-frame MP4 the browser shows as a still. (The stored COS camera login is a playback account: the camera refuses it
 // the JPEG snapshot pages, checked 11 Dec 2026, so the picture comes from the live stream instead.)
 // The camera login comes from get_camera_playback_secrets() on the server and is never returned.
 // One picture per camera is kept (overwritten) in the private bucket camera-wall.
 // Callers:
-//   cron (x-camera-cron-secret) {action:'run'}               -> refresh up to 60 pictures older than ~2 hours
+//   cron (x-camera-cron-secret) {action:'run'}               -> up to 96 pictures: online field cameras about hourly, others every 6 h
 //   cron (x-camera-cron-secret) {action:'probe', camera_id}  -> one camera, with what was asked (for setup checks)
 //   COS Owner / IT on their own sign-in {action:'read'}      -> every camera's last picture (1-hour links)
 //   COS Owner / IT on their own sign-in {action:'snap', camera_id} -> a fresh picture now
+//   COS Owner / IT on their own sign-in {action:'drops'}     -> the 30 s before each camera went offline (last 14 days)
+// Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds"): each run
+// also pulls up to 2 of those, once Star4Live reports the camera online again. The camera cannot be reached while it is
+// offline; its SD card keeps the recording. Read only at the camera: the same replay the Camera Desk uses.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pullClip, toMp4 } from './live.ts';
 import { avcSize, hevcSize } from './sps.ts';
@@ -19,6 +23,8 @@ const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const BUCKET = 'camera-wall';
+const CLIPS = 'incident-review';
+const BEFORE_S = 35, CLIP_S = 30;
 const BATCH = 96, WORKERS = 8, BUDGET_MS = 80_000;
 
 function headers(request: Request): Headers {
@@ -91,6 +97,47 @@ async function takeWith(db: any, t: Target, u: string, p: string) {
   return row;
 }
 
+type Drop = { id: number; camera_device_id: number; unit_key: string; camera: string; host: string; port: number; dropped_at: string };
+/* The recording from 35 s to 5 s before the camera dropped (the last seconds are often not written before power goes). */
+async function pullDrop(db: any, d: Drop, c: Cred) {
+  const t = Math.floor(Date.parse(d.dropped_at) / 1000) - BEFORE_S;
+  let last = '';
+  for (const p of passwords(c)) {
+    const r = await pullClip(d.host, d.port === 80 ? 554 : d.port + 54, '/media/record1', t, CLIP_S, c.username, p, false, 45_000);
+    if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) {
+      last = r.stopReason;
+      if (isAuth(last)) continue;
+      // the camera answered but had nothing for that time: say so, do not try again
+      if (/-> 4\d\d|-> 5\d\d|duration reached|time budget/i.test(last)) return { id: d.id, state: 'no_video', error: 'No recording on the card for that time' };
+      return { id: d.id, state: 'failed', error: plain(last) };
+    }
+    const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
+    const seconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
+    const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
+    r.aus.length = 0;
+    const safe = (v: string) => String(v).replace(/[^A-Za-z0-9_.-]+/g, '_');
+    const path = `drops/${safe(d.unit_key)}/${safe(d.camera)}/before_${t + BEFORE_S}.mp4`;
+    const { error } = await db.storage.from(CLIPS).upload(path, new Blob([mp4], { type: 'video/mp4' }), { contentType: 'video/mp4', upsert: true });
+    if (error) return { id: d.id, state: 'failed', error: 'save: ' + error.message };
+    // also in the Camera Desk's saved clips for that unit
+    await db.from('incident_review_clips').insert({ camera_device_id: d.camera_device_id, camera: d.camera, begin_unix: t, seconds, path, bytes: mp4.length,
+      case_label: 'before-offline' }).then(() => {}, () => {});
+    return { id: d.id, state: 'pulled', error: null, path, bytes: mp4.length, seconds };
+  }
+  return { id: d.id, state: 'failed', error: plain(last || 'no picture') };
+}
+async function runDrops(db: any, c: Cred, n: number) {
+  const { data } = await db.rpc('cos_drop_clips_due_v1', { p_limit: n });
+  const out: unknown[] = [];
+  for (const d of (data ?? []) as Drop[]) {     // one at a time: a camera plays back one session
+    let row: any;
+    try { row = await pullDrop(db, d, c); } catch (e) { row = { id: d.id, state: 'failed', error: plain(e) }; }
+    await db.rpc('cos_drop_clip_save_v1', { p_row: row });
+    out.push({ camera: d.camera, state: row.state });
+  }
+  return out;
+}
+
 Deno.serve(async request => {
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: headers(request) });
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
@@ -117,7 +164,9 @@ Deno.serve(async request => {
       await db.rpc('cos_wall_save_v1', { p_rows: [row] });
       return reply({ ok: true, row });
     }
+    if (action === 'drops') return reply({ ok: true, drops: await runDrops(db, c0, Number(body.n) || 2) });
     if (action === 'run') {
+      const drops = runDrops(db, c0, 2).catch(() => []);
       const { data: targets, error } = await db.rpc('cos_wall_targets_v1', { p_limit: BATCH, p_camera: null });
       if (error) return reply({ ok: false, error: 'targets_failed' }, 502);
       const list = (targets ?? []) as Target[];
@@ -128,7 +177,7 @@ Deno.serve(async request => {
       const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await takeOne(db, t, c0)); if (rows.length - saved >= 8) await flush(); } };
       await Promise.all(Array.from({ length: WORKERS }, worker));
       await flush();
-      return reply({ ok: true, taken: rows.filter(r => r.ok).length, failed: rows.filter(r => !r.ok).length, ms: Date.now() - started });
+      return reply({ ok: true, taken: rows.filter(r => r.ok).length, failed: rows.filter(r => !r.ok).length, drops: await drops, ms: Date.now() - started });
     }
     return reply({ error: 'Invalid request' }, 400);
   }
@@ -151,6 +200,19 @@ Deno.serve(async request => {
     }
     return reply({ cameras: rows.map(r => ({ id: r.camera_device_id, unit: r.unit_key, camera: r.camera, placement: r.placement, customer: r.customer,
       takenAt: r.taken_at, triedAt: r.tried_at, ok: r.ok, error: r.error, url: urls.get(r.camera_device_id + '.mp4') ?? null })) });
+  }
+  if (action === 'drops') {
+    const { data, error } = await db.rpc('cos_drop_clips_read_v1');
+    if (error) return reply({ error: 'The offline clips are unavailable right now.' }, 503);
+    const rows = ((data ?? []) as any[]).map(r => r.cos_drop_clips_read_v1 ?? r);
+    const paths = rows.filter(r => r.path).map(r => r.path);
+    const urls = new Map<string, string>();
+    for (let k = 0; k < paths.length; k += 100) {
+      const { data: signed } = await db.storage.from(CLIPS).createSignedUrls(paths.slice(k, k + 100), 3600);
+      for (const x of signed ?? []) if (x.signedUrl && x.path) urls.set(x.path, x.signedUrl);
+    }
+    return reply({ drops: rows.map(r => ({ id: r.id, cameraId: r.cameraId, unit: r.unit, camera: r.camera, droppedAt: r.droppedAt, backAt: r.backAt,
+      state: r.state, error: r.error, seconds: r.seconds, url: r.path ? urls.get(r.path) ?? null : null })) });
   }
   if (action === 'snap') {
     const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'The video wall works on Alibi cameras in COS only.' }, 404);
