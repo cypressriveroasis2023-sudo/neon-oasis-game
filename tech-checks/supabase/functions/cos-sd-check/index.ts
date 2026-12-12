@@ -61,10 +61,20 @@ async function segments(s: any, b: number, e: number, depth = 0): Promise<Seg[]>
   return list.map((x: any) => ({ b: Number(x.Begin), e: Number(x.End), motion: Number(x.RecordType) !== 1 })).filter((x: Seg) => x.b > 0 && x.e > x.b);
 }
 
-async function checkOne(t: Target, day: string, user: string, pass: string) {
+/** The stored password, then the spares (Rangers refuse the first one). One try each, stopping at the first that works. */
+async function camLogin(t: Target, user: string, passes: string[]) {
+  let last: unknown = null;
+  for (const p of passes) {
+    try { return await login(guarded(t.host), t.host, t.port, user, p); }
+    catch (e) { last = e; if (!/login refused/i.test(String((e as Error)?.message || e))) break; }
+  }
+  throw last ?? new Error('no stored camera login');
+}
+
+async function checkOne(t: Target, day: string, user: string, passes: string[]) {
   const base = { camera_device_id: t.camera_device_id, unit_key: t.unit_key, camera: t.camera, placement: t.placement, customer: t.customer };
   try {
-    const s = await login(guarded(t.host), t.host, t.port, user, pass);
+    const s = await camLogin(t, user, passes);
     const det = (await get(s, DETAIL)).json?.Data ?? {};
     const sd = Array.isArray(det.SDList) ? det.SDList : [];
     const [b, e] = dayWindow(day);
@@ -113,9 +123,10 @@ Deno.serve(async request => {
       const { data: cred } = await db.rpc('get_camera_playback_secrets');
       const c0 = Array.isArray(cred) ? cred[0] : cred;
       if (!c0?.username) return reply({ ok: false, error: 'no stored camera login' }, 503);
+      const passes = [c0.password, ...(c0.alt_passwords ?? [])].filter((x: string, k: number, a: string[]) => !!x && a.indexOf(x) === k);
       const started = Date.now(), rows: any[] = [];
       let i = 0;
-      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await checkOne(t, day, c0.username, c0.password)); } };
+      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await checkOne(t, day, c0.username, passes)); } };
       await Promise.all(Array.from({ length: WORKERS }, worker));
       const { error: saveError } = await db.rpc('cos_sd_save_v1', { p_day: day, p_rows: rows.map(({ plan: _p, ...r }) => r) });
       if (saveError) return reply({ ok: false, error: 'save_failed', detail: saveError.message }, 502);

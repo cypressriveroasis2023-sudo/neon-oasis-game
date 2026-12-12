@@ -77,6 +77,16 @@ const DESK_CSS = `
 `;
 /* Video wall (James, 11 Dec 2026): pictures big and edge to edge; the state reads in colour on every tile. */
 const WALL_CSS = `
+#tvGrid[hidden],#tvWall[hidden]{display:none!important}
+#tvWall{display:flex;flex-direction:column;gap:clamp(8px,1.4vh,18px);min-height:0}
+.tvwhead{font-size:clamp(16px,2.6vh,34px);color:#e6d8b8}.tvwhead b{color:#fff}.tvwhead .tvstep{margin-left:14px;opacity:.7}
+.tvwgrid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:clamp(8px,1.3vw,20px)}
+.tvwtile{min-height:0;border-radius:14px;overflow:hidden;background:#10131a;display:flex;flex-direction:column;outline:3px solid transparent;outline-offset:-3px}
+.tvwtile.w-down{outline-color:#e5484d}.tvwtile.w-unknown{outline-color:#5b6474}
+.tvwtile .wpic{flex:1;min-height:0;aspect-ratio:auto}
+.tvwtile .wcap{padding:6px 12px 8px}.tvwtile .wcap b{display:block;font-size:clamp(13px,1.9vh,24px)}.tvwtile .wcap small{font-size:clamp(11px,1.4vh,18px);opacity:.75}
+.tvwtile .wst{font-size:clamp(11px,1.5vh,18px);padding:4px 10px}
+@media (max-width:899px){.tvwgrid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:none;grid-auto-rows:auto}.tvwtile .wpic{aspect-ratio:16/9}}
 .wtop h2{margin:4px 0;font-size:20px;color:var(--cos-lux-strong,#e6d8b8)}
 .wstats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
 @media (max-width:620px){.wstats{grid-template-columns:repeat(2,1fr)}}
@@ -112,13 +122,15 @@ const WALL_CSS = `
 /* SD cards tab (James, 11 Dec 2026): bold colour blocks so a service call jumps out. */
 const SD_CSS = `
 .sdtop h2{margin:4px 0 4px;font-size:20px;color:var(--cos-lux-strong,#e6d8b8)}
-.sdstats{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:12px 0}
-@media (max-width:900px){.sdstats{grid-template-columns:repeat(2,1fr)}.sdstats>.sd-red{grid-column:span 2}}
+.sdstats{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:12px 0}
+@media (max-width:1300px){.sdstats{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:620px){.sdstats{grid-template-columns:repeat(2,1fr)}}
+.sdtodo{margin:6px 0 0;padding:7px 10px;border-radius:9px;background:rgba(216,191,138,.1);border-left:3px solid #d8bf8a;color:#eef1f6;font-size:13.5px;line-height:1.4}.sdtodo b{color:#d8bf8a}
 .sdstat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:14px 16px;border-radius:14px;border:2px solid transparent;color:#fff;font:inherit;text-align:left;cursor:pointer;box-shadow:0 8px 20px rgba(0,0,0,.28)}
 .sdstat b{font-size:34px;line-height:1}.sdstat span{font-weight:700;font-size:15px}.sdstat small{font-size:12px;opacity:.85}
 .sdstat[aria-pressed="true"]{border-color:#fff;outline:2px solid var(--cos-lux,#d8bf8a);outline-offset:2px}
 .sdstat.sd-red{background:linear-gradient(160deg,#e5484d,#a3171c)}.sdstat.sd-amber{background:linear-gradient(160deg,#f5b33a,#b8740a);color:#1b1408}
-.sdstat.sd-grey{background:linear-gradient(160deg,#5b6474,#343a46)}.sdstat.sd-offline{background:linear-gradient(160deg,#e8652a,#8a3312)}.sdstat.sd-green{background:linear-gradient(160deg,#2fb867,#11733a)}
+.sdstat.sd-grey{background:linear-gradient(160deg,#5b6474,#343a46)}.sdstat.sd-offline{background:linear-gradient(160deg,#e8652a,#8a3312)}.sdstat.sd-login{background:linear-gradient(160deg,#7c5cf0,#3b2590)}.sdstat.sd-green{background:linear-gradient(160deg,#2fb867,#11733a)}
 .sdlist{display:grid;gap:10px}
 @media (min-width:900px){.sdlist{grid-template-columns:1fr 1fr}}
 .sdunit{border-radius:14px;background:var(--cos-card,#10131a);box-shadow:var(--cos-card-edge);padding:12px 14px;border-left:6px solid #5b6474}
@@ -129,18 +141,18 @@ const SD_CSS = `
 .sdcam{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--cos-hair,rgba(255,255,255,.07))}
 .sdtxt b{display:block;font-size:14px}.sdtxt span{font-size:13px;opacity:.85}
 .sdpill{padding:4px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
-.sdpill.sd-red{background:#e5484d;color:#fff}.sdpill.sd-amber{background:#f5b33a;color:#1b1408}.sdpill.sd-grey{background:#5b6474;color:#fff}.sched{margin:22px 0 8px}.sched .schtop{margin-bottom:12px}
+.sdpill.sd-red{background:#e5484d;color:#fff}.sdpill.sd-amber{background:#f5b33a;color:#1b1408}.sdpill.sd-grey{background:#5b6474;color:#fff}#schedBody .schtop{margin-bottom:12px}.schlist.one{grid-template-columns:1fr}.schpill{font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;background:#202734;color:#cfd6e2;white-space:nowrap}.sch-match .schpill{background:#14532d;color:#bbf7d0}.schrow.sch-match{--v:#3fd27f}.schrow.sch-unlinked{--v:#7a8496}#cardSched .fl.bad{color:#ff8f93}
 .schlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin:10px 0}
 .schrow{border-radius:12px;padding:12px 14px;background:#151a23;border:1px solid #2a3140;border-left:5px solid var(--v,#7a8496)}.schrow.sch-gap{--v:#ff5d63}.schrow.sch-extra{--v:#9aa7bd}
 .schhead{display:flex;align-items:center;gap:10px}.schhead>div{flex:1;min-width:0}.schhead b{display:block}.schhead small{color:#9aa7bd;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .schmin{font-weight:800;color:var(--v);white-space:nowrap}.schtimes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.schtimes span{font-size:12px;padding:3px 8px;border-radius:999px;background:#202734;color:#dfe5ee}
-@media (max-width:620px){.schlist{grid-template-columns:1fr}.schhead{flex-wrap:wrap}.schhead>div{flex-basis:100%}}.sdpill.sd-offline{background:#e8652a;color:#fff}.sdpill.sd-green{background:#2fb867;color:#062012}
+@media (max-width:620px){.schlist{grid-template-columns:1fr}.schhead{flex-wrap:wrap}.schhead>div{flex-basis:100%}}.sdpill.sd-offline{background:#e8652a;color:#fff}.sdpill.sd-login{background:#7c5cf0;color:#fff}.sdpill.sd-green{background:#2fb867;color:#062012}
 .sdbar{grid-column:1 / -1;position:relative;height:8px;border-radius:99px;background:rgba(255,255,255,.08);margin-top:2px}
 .sdbar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#7fb3ff,#d8bf8a)}
 .sdbar em{position:absolute;right:0;top:-18px;font-size:11px;font-style:normal;opacity:.7}
 #tabSd.alert{color:#fff;background:#a3171c}
 `;
-const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabDown\" aria-selected=\"false\" type=\"button\" aria-label=\"Down alerts\" hidden>Alerts</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabWall\" aria-selected=\"false\" type=\"button\" aria-label=\"Video wall\" hidden>Wall</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabSd\" aria-selected=\"false\" type=\"button\" aria-label=\"SD cards\" hidden>SD cards</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewDown\" hidden>\n    <div id=\"dnBody\"><p class=\"note\">Loading the down alerts…</p></div>\n  </section>\n\n  <section id=\"viewWall\" hidden>\n    <div id=\"wallBody\"><p class=\"note\">Loading the video wall…</p></div>\n  </section>\n\n  <section id=\"viewSd\" hidden>\n    <div id=\"sdBody\"><p class=\"note\">Loading the SD card report…</p></div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
+const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabDown\" aria-selected=\"false\" type=\"button\" aria-label=\"Down alerts\" hidden>Alerts</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabWall\" aria-selected=\"false\" type=\"button\" aria-label=\"Video wall\" hidden>Wall</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabSd\" aria-selected=\"false\" type=\"button\" aria-label=\"SD cards\" hidden>SD cards</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabSched\" aria-selected=\"false\" type=\"button\" aria-label=\"Watchful schedules\" hidden>Schedules</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewDown\" hidden>\n    <div id=\"dnBody\"><p class=\"note\">Loading the down alerts…</p></div>\n  </section>\n\n  <section id=\"viewWall\" hidden>\n    <div id=\"wallBody\"><p class=\"note\">Loading the video wall…</p></div>\n  </section>\n\n  <section id=\"viewSd\" hidden>\n    <div id=\"sdBody\"><p class=\"note\">Loading the SD card report…</p></div>\n  </section>\n\n  <section id=\"viewSched\" hidden>\n    <div id=\"schedBody\"><p class=\"note\">Loading the Watchful schedules…</p></div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><div class=\"tvwall\" id=\"tvWall\" hidden></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
 /* A shadow root can be attached to an element only once, so a host that is mounted again gets its first root back. */
 const ROOTS = new WeakMap();
 
@@ -1462,7 +1474,9 @@ function toolsBar(v){
     },label,off ? h("small",{text:"Not confirmed"}) : null), label)),
     /* James, 3 Dec (fix list): VCC and Star4Live one tap away at the top, not only inside Open in other apps. */
     ...(v.u && v.u.s==="v" ? [jumpTile(h("a",{class:"card-jump card-app",href:"https://www.vigilantcontrolcenter.com/login",target:"_blank",rel:"noopener noreferrer"},"VCC"),"VCC"),
-      jumpTile(h("a",{class:"card-jump card-app",href:"https://global.star4live.com/userWeb/device/device-management",target:"_blank",rel:"noopener noreferrer"},"Star4Live"),"Star4Live")] : [])));
+      jumpTile(h("a",{class:"card-jump card-app",href:"https://global.star4live.com/userWeb/device/device-management",target:"_blank",rel:"noopener noreferrer"},"Star4Live"),"Star4Live")] : []),
+    /* James, 11 Dec 2026: the Watchful schedule check for this unit, in the open spot beside Star4Live. */
+    ...(schedFor(v) ? [jumpTile(h("button",{class:"card-jump",type:"button","aria-controls":"cardSched",onclick:()=>open("cardSched")},"Schedule"),"Schedule")] : [])));
 }
 /* The shortcut keeps its label as its first child (tests and screen readers read it); the icon is appended and shown first by CSS. */
 function jumpTile(el, label){ boldPaint(el, label); const i=el.querySelector(".fi"); if(i){ el.append(i); i.style.order="-1"; } return el; }
@@ -1978,7 +1992,7 @@ function drawPanel(){
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
   const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), deskBox(v) || h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), sbx,
+  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), deskBox(v) || h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), schedBox(v), sbx,
     import.meta.env.DEV ? valarmBox(v.u.valarm) : null,
     fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
     v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
@@ -2969,7 +2983,7 @@ function watchWidth(){
 const TV = { on:false, step:0, scr:0, pages:1, listPages:1, kind:"field", count:1, every: Math.max(5, Math.min(300, (hooks && +hooks.tvEvery) || 10)), turn:null, tick:null, areas:[], rows:[], vs:[], c:null, sets:null, set:null };
 /* The wall screen takes turns between screens. Which ones, in what order and for how long is kept on this
    screen (per browser), so the shop TV and a phone can each have their own. Storage can be missing: never throw. */
-const TV_SCREENS = [["power","Helios power"],["recon","Recons"],["down","Down units"],["field","Field totals"],["sched","Today's schedule"]];
+const TV_SCREENS = [["power","Helios power"],["recon","Recons"],["down","Down units"],["field","Field totals"],["sched","Today's schedule"],["wall","Video wall"]];
 const TV_NAME = Object.fromEntries(TV_SCREENS);
 const TV_SET_KEY = "cos-tv-screens";
 function tvSaved(){
@@ -3147,7 +3161,24 @@ function tvBuild(){
   TV.sets.sched={rows:techs, row:tvTechRow, only:()=>false,
     head:bits.join(" · ")+(today && today.jobs.length && today.old ? " · old: mHelp last read "+(today.readAt ? ctTime(today.readAt) : "never") : ""),
     none:["Nothing scheduled today.","mHelpDesk has no appointments for today."]};
+  /* James, 11 Dec 2026: the video wall on the TV. Field cameras with a picture, down ones first. */
+  const wall=(WALL.cams||[]).map(c=>Object.assign({c},wallState(c))).filter(x=>!x.shop && x.c.url)
+    .sort((a,b)=>({down:0,unknown:1,up:2}[a.st]-{down:0,unknown:1,up:2}[b.st]) || a.c.unit.localeCompare(b.c.unit,undefined,{numeric:true}) || a.c.camera.localeCompare(b.c.camera,undefined,{numeric:true}));
+  const wd=wall.filter(x=>x.st==="down").length;
+  TV.sets.wall={rows:wall, row:null, only:()=>false, head:wall.length+" cameras"+(wd ? " · "+wd+" down" : ""), none:["No pictures yet.","The video wall has no pictures to show."]};
 }
+/* The video wall fills the screen: pictures in a grid, as many pages as it takes. */
+const TV_WALL_PER = 12;
+function tvWallDraw(){
+  const box=$("tvWall"), rows=TV.sets.wall.rows, pages=Math.max(1,Math.ceil(rows.length/TV_WALL_PER)), page=TV.step%pages;
+  TV.listPages=pages;
+  box.replaceChildren(
+    h("div",{class:"tvwhead"},h("b",{text:"Video wall"}),h("span",{text:" · "+TV.sets.wall.head}),pages>1 ? h("span",{class:"tvstep",text:(page+1)+" / "+pages}) : null),
+    h("div",{class:"tvwgrid"},...rows.slice(page*TV_WALL_PER,page*TV_WALL_PER+TV_WALL_PER).map(x=>h("div",{class:"tvwtile w-"+x.st},
+      h("div",{class:"wpic"},wallVideo(x.c.url,true),h("span",{class:"wst",text:WALL_WORD[x.st]}),x.c.takenAt ? h("span",{class:"wage"+(wallOld(x.c.takenAt)?" old":""),text:wallAge(x.c.takenAt)}) : null),
+      h("div",{class:"wcap"},h("b",{text:x.c.camera}),h("small",{text:[x.c.unit,x.site].filter(Boolean).join(" · ")}))))));
+}
+
 /* The screens that take a turn: ticked, in the saved order, and with something on them. Field totals always has. */
 function tvActive(){
   const s=TV.sets, ticked=TV.set.order.filter(id=>!TV.set.off[id]);
@@ -3160,7 +3191,9 @@ function tvShow(){
   const set=TV.sets[TV.kind]; TV.rows=set.rows; M.only=set.only; M.sel=null;
   /* A screen about one kind of unit names its pins, while they are few enough to read from across a room. */
   M.names=!!set.only && TV.kind!=="down" && M.pts.filter(q=>set.only(q.v)).length<=20;
-  tvList(); tvTour();
+  const isWall=TV.kind==="wall";
+  $("tvGrid").hidden=isWall; $("tvWall").hidden=!isWall;
+  if(isWall) tvWallDraw(); else { tvList(); tvTour(); }
   TV.pages=Math.max(TV.listPages||1, TV.kind==="field" ? TV.areas.length : 1);
   if(TV.step>=TV.pages) TV.step=0;
   $("tvScr").textContent=(on.length>1 ? "Screen "+(TV.scr+1)+" of "+on.length+" · " : "")+TV_NAME[TV.kind]+" · "+TV.every+" s each";
@@ -3258,7 +3291,7 @@ function tvEnter(){
 }
 function tvLeave(){
   if(!TV.on) return;
-  TV.on=false; tvRemember(false); clearInterval(TV.tick); clearInterval(TV.turn); M.only=null; M.names=false; tvSetClose(); $("tvMap").hidden=false; $("tvDay").hidden=true;
+  TV.on=false; tvRemember(false); clearInterval(TV.tick); clearInterval(TV.turn); M.only=null; M.names=false; tvSetClose(); $("tvMap").hidden=false; $("tvDay").hidden=true; $("tvGrid").hidden=false; $("tvWall").hidden=true;
   $("cosb").classList.remove("tv"); $("viewTv").hidden=true;
   $("mapBlock").insertBefore($("mapWrap"), $("mapNote"));
   M.near=0; M.pk=0; M.fitted=false; M.sel=null; M.w=0;
@@ -3304,17 +3337,18 @@ function tvSetOpen(){
 function tvSetClose(){ const box=$("tvSet"); if(!box) return; box.hidden=true; box.replaceChildren(); }
 
 /* ---------- start ---------- */
-const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], sd:["viewSd","tabSd"], wall:["viewWall","tabWall"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
+const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], sd:["viewSd","tabSd"], sched:["viewSched","tabSched"], wall:["viewWall","tabWall"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
 function setView(vw){ S.view=vw; placeMap(); for(const [k,[sec,tab]] of Object.entries(VIEWS)){ $(sec).hidden = k!==vw; $(tab).setAttribute("aria-selected",String(k===vw)); }
   /* phone: the tab row scrolls sideways, so keep the chosen tab in sight */
   if(!W.wide && VIEWS[vw]){ const tb=$(VIEWS[vw][1]), row=tb && tb.parentElement; if(row && row.scrollWidth>row.clientWidth) row.scrollLeft=Math.max(0, tb.offsetLeft - 16); }
   if(vw!=="map"){ M.drop=null; M.sel=null; }
-  if(vw==="activity") drawActivity(); if(vw==="cams") drawCams(); if(vw==="down") drawDown(); if(vw==="sd") drawSd(); if(vw==="wall") drawWall(); if(vw==="punch" && S.meta) drawPunch(); if(vw==="map" || W.side) drawMap(); if(vw==="manager") mgOpen(); }
+  if(vw==="activity") drawActivity(); if(vw==="cams") drawCams(); if(vw==="down") drawDown(); if(vw==="sd") drawSd(); if(vw==="sched") drawSched(); if(vw==="wall") drawWall(); if(vw==="punch" && S.meta) drawPunch(); if(vw==="map" || W.side) drawMap(); if(vw==="manager") mgOpen(); }
 $("tabBoard").addEventListener("click",()=>setView("board"));
 $("tabMap").addEventListener("click",()=>setView("map"));
 $("tabCams").addEventListener("click",()=>setView("cams"));
 $("tabDown").addEventListener("click",()=>{ setView("down"); void loadDown(); });
 $("tabSd").addEventListener("click",()=>{ setView("sd"); void loadSd(); });
+$("tabSched").addEventListener("click",()=>{ setView("sched"); void loadSd(); });
 $("tabWall").addEventListener("click",()=>{ setView("wall"); void loadWall(); });
 $("camQ").addEventListener("input",e=>{ S.camQ=e.target.value; drawCams(); });
 $("actQ").addEventListener("input",e=>{ ACT.q=e.target.value; drawActivity(); });
@@ -3381,6 +3415,14 @@ function wallState(c){
   return {v, st, shop, site: (v && v.site) || c.customer || ""};
 }
 const WALL_WORD = { up:"Up", down:"Down", unknown:"No reading", shop:"Shop" };
+/* Why a camera has no picture, in words a tech can act on (James, 11 Dec 2026). */
+function wallWhy(x){
+  const c=x.c;
+  if(x.st==="shop") return "In the shop · no picture taken";
+  if(x.st==="down") return "Camera is down · no picture";
+  if(!c.error) return "Not tried yet · comes with the next run";
+  return "No picture · "+c.error;
+}
 const wallAge = iso => { const t=Date.parse(iso||""); return isFinite(t) ? when(Math.round(t/1000)) : ""; };
 const wallOld = iso => { const t=Date.parse(iso||""); return !isFinite(t) || Date.now()-t > 3*3600e3; };
 function wallVideo(url, eager){
@@ -3403,7 +3445,7 @@ function drawWall(){
   const field = all.filter(x=>!x.shop);
   const n = k => field.filter(x=>x.st===k).length;
   const want=squash(WALL.q);
-  let list = WALL.f==="all" ? all : WALL.f==="field" ? field : WALL.f==="nopic" ? field.filter(x=>!x.c.url) : field.filter(x=>x.st===WALL.f);
+  let list = WALL.f==="all" ? all : WALL.f==="field" ? field : WALL.f==="nopic" ? field.filter(x=>!x.c.url && x.st==="up") : field.filter(x=>x.st===WALL.f);
   if(want) list=list.filter(x=>[x.c.unit,x.c.camera,x.site].some(t=>t && squash(t).includes(want)));
   const rank={down:0,unknown:1,up:2,shop:3};
   list=list.slice().sort((a,b)=>rank[a.st]-rank[b.st] || a.c.unit.localeCompare(b.c.unit,undefined,{numeric:true}) || a.c.camera.localeCompare(b.c.camera,undefined,{numeric:true}));
@@ -3411,7 +3453,7 @@ function drawWall(){
   const tile=x=>{
     const c=x.c, old=wallOld(c.takenAt);
     return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWall(); }},
-      h("div",{class:"wpic"}, c.url ? wallVideo(c.url,false) : h("div",{class:"wnone",text: c.error ? "No picture yet · "+c.error : "No picture yet"}),
+      h("div",{class:"wpic"}, c.url ? wallVideo(c.url,false) : h("div",{class:"wnone",text: wallWhy(x)}),
         h("span",{class:"wst",text:WALL_WORD[x.st]}),
         c.takenAt ? h("span",{class:"wage"+(old?" old":""),text:wallAge(c.takenAt)}) : null),
       h("div",{class:"wcap"},h("b",{text:c.camera}),h("small",{text:[c.unit,x.site].filter(Boolean).join(" · ")})));
@@ -3426,7 +3468,7 @@ function drawWall(){
       h("div",{class:"wstat w-pics"},h("b",{text:String(field.filter(x=>x.c.url).length)}),h("span",{text:"With a picture"}))),
     h("div",{class:"controls"},
       h("input",{class:"search",type:"search",placeholder:"Find a camera, unit or site",value:WALL.q,"aria-label":"Find a camera, unit or site",oninput:ev=>{ WALL.q=ev.target.value; drawWall(); const i=$("wallBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
-      h("div",{class:"chips"},chip("field","Field",field.length),chip("down","Down",n("down")),chip("unknown","No reading",n("unknown")),chip("up","Up",n("up")),chip("nopic","No picture",field.filter(x=>!x.c.url).length),chip("all","With shop",all.length))),
+      h("div",{class:"chips"},chip("field","Field",field.length),chip("down","Down",n("down")),chip("unknown","No reading",n("unknown")),chip("up","Up",n("up")),chip("nopic","Up, no picture",field.filter(x=>!x.c.url && x.st==="up").length),chip("all","With shop",all.length))),
     list.length ? h("div",{class:"wgrid"},list.map(tile)) : h("div",{class:"empty",text:"Nothing matches."})];
   const open = WALL.open!=null && all.find(x=>x.c.id===WALL.open);
   if(open){
@@ -3463,10 +3505,13 @@ async function loadSd(){
     SD.rep = r.data; SD.at = Date.now();
     const t=$("tabSd"), c=r.data.counts; t.hidden=false; t.textContent = c.red ? "SD cards "+c.red : "SD cards"; t.classList.toggle("alert", c.red>0);
     if(SD.f==="red" && !c.red) SD.f = c.amber ? "amber" : "all";
+    const sc=r.data.schedule, st=$("tabSched");
+    if(sc){ const g=sc.counts.gap; st.hidden=false; st.textContent = g ? "Schedules "+g : "Schedules"; st.classList.toggle("alert", g>0); if(SCH.f==="gap" && !g) SCH.f="all"; }
     if(S.view==="sd") drawSd();
+    if(S.view==="sched") drawSched();
   }catch(_){ /* the tab keeps its last answer */ }
 }
-const SD_WORD = { red:"Service call", offline:"Offline", amber:"Look at", grey:"In the shop", green:"Good" };
+const SD_WORD = { red:"Service call", offline:"Offline", login:"Can't get in", amber:"Look at", grey:"Shop / not in use", green:"Good" };
 const sdHours = s => s==null ? "—" : (s/3600 >= 10 ? Math.round(s/3600) : Math.round(s/360)/10)+" h";
 function drawSd(){
   const box=$("sdBody"); if(!box) return;
@@ -3480,7 +3525,7 @@ function drawSd(){
     if(want && ![x.unit,x.camera,x.customer].some(v=>v && squash(v).includes(want))) continue;
     if(!units.has(x.unit)) units.set(x.unit,[]); units.get(x.unit).push(x);
   }
-  const SD_ICON={red:"alert",offline:"plug",amber:"eye",grey:"shop",green:"ok"};
+  const SD_ICON={red:"alert",offline:"plug",login:"lock",amber:"eye",grey:"shop",green:"ok"};
   const stat=(k,label,sub)=>h("button",{class:"sdstat sd-"+k,type:"button","aria-pressed":String(SD.f===k),onclick:()=>{ SD.f = SD.f===k ? "all" : k; drawSd(); }},
     h("b",{text:String(c[k]||0)}),h("span",{text:label}),sub ? h("small",{text:sub}) : null,boldIcon(SD_ICON[k]));
   const gb = mb => mb>=1024 ? (mb/1024 >= 100 ? Math.round(mb/1024) : Math.round(mb/102.4)/10)+" GB" : Math.round(mb)+" MB";
@@ -3499,11 +3544,12 @@ function drawSd(){
         return h("div",{class:"sdcam"},
           h("div",{class:"sdring sd-"+x.verdict,style:"--p:"+pct,title:sdHours(x.recordedS)+" of 24 h recorded"},h("b",null,x.recordedS==null ? "—" : sdHours(x.recordedS),h("small",{text:"OF 24 H"}))),
           h("div",{class:"sdtxt"},h("div",{class:"sdline"},h("b",{text:x.camera}),h("span",{class:"sdpill sd-"+x.verdict,text:SD_WORD[x.verdict]})),h("span",{text:x.reason}),
+            x.todo ? h("p",{class:"sdtodo"},h("b",{text:"What to do: "}),x.todo) : null,
             facts.length ? h("div",{class:"sdfacts"},...facts) : null));
       }));
   };
   const list=[...units.entries()];
-  const total=(c.red||0)+(c.offline||0)+(c.amber||0)+(c.grey||0)+(c.green||0);
+  const total=(c.red||0)+(c.offline||0)+(c.login||0)+(c.amber||0)+(c.grey||0)+(c.green||0);
   const head = c.red ? h("h2",null,h("em",{text:c.red+" service call"+(c.red===1?"":"s")})," from last night's SD card check")
     : h("h2",null,h("em",{class:"ok",text:"No service calls"})," from last night's SD card check");
   const eyebrow = h("div",{class:"sdeyebrow"},boldIcon("sd"),"SD cards · "+day);
@@ -3511,38 +3557,67 @@ function drawSd(){
   box.replaceChildren(
     h("div",{class:"sdtop sdhero"},eyebrow,head,
       h("p",{class:"sdsub",text:"Each Alibi camera's card and its recording for that whole day, read overnight. Read only: nothing on the cameras is changed."}),
-      total ? h("div",{class:"sdribbon",role:"img","aria-label":c.red+" service calls, "+(c.offline||0)+" offline in the field, "+c.amber+" to look at, "+c.grey+" in the shop, "+c.green+" good"},
-        ...["red","offline","amber","grey","green"].filter(k=>c[k]).map(k=>h("i",{class:"sd-"+k,style:"width:"+(c[k]/total*100)+"%"}))) : null,
-      h("div",{class:"sdlegend"},h("span",{style:"--c:#ff5d63",text:(c.red||0)+" service"}),h("span",{style:"--c:#ff7a3d",text:(c.offline||0)+" offline"}),h("span",{style:"--c:#ffb52e",text:(c.amber||0)+" look at"}),h("span",{style:"--c:#7a8496",text:(c.grey||0)+" in the shop"}),h("span",{style:"--c:#3fd27f",text:(c.green||0)+" good"})),
+      total ? h("div",{class:"sdribbon",role:"img","aria-label":c.red+" service calls, "+(c.offline||0)+" offline, "+(c.login||0)+" online but COS cannot get in, "+c.amber+" to look at, "+c.grey+" in the shop or not in use, "+c.green+" good"},
+        ...["red","offline","login","amber","grey","green"].filter(k=>c[k]).map(k=>h("i",{class:"sd-"+k,style:"width:"+(c[k]/total*100)+"%"}))) : null,
+      h("div",{class:"sdlegend"},h("span",{style:"--c:#ff5d63",text:(c.red||0)+" service"}),h("span",{style:"--c:#ff7a3d",text:(c.offline||0)+" offline"}),h("span",{style:"--c:#a78bfa",text:(c.login||0)+" can't get in"}),h("span",{style:"--c:#ffb52e",text:(c.amber||0)+" look at"}),h("span",{style:"--c:#7a8496",text:(c.grey||0)+" shop / not in use"}),h("span",{style:"--c:#3fd27f",text:(c.green||0)+" good"})),
       h("p",{class:"sdmeta",text:[r.checkedAt ? "Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "", c.notChecked ? c.notChecked+" camera"+(c.notChecked===1?"":"s")+" not checked yet." : "", r.mailed ? "Emailed to you and IT." : ""].filter(Boolean).join(" ")})),
-    h("div",{class:"sdstats"},stat("red","Service calls","No card or no video all day"),stat("offline","Offline in the field","COS could not reach the camera"),stat("amber","Look at","Gaps, card status, short history"),stat("grey","In the shop","Not reached, not in the field"),stat("green","Good","Recording all day")),
+    h("div",{class:"sdstats"},stat("red","Service calls","No card, or no video all day"),stat("offline","Offline","Star4Live shows it offline too"),stat("login","Online, can't get in","Password or port problem"),stat("amber","Look at","Gaps or a card warning"),stat("grey","Shop / not in use","Nothing to do"),stat("green","Good","Recording all day")),
     h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
       h("div",{class:"sdseg",role:"group","aria-label":"Show"},
         h("button",{type:"button","aria-pressed":String(SD.f==="all"),onclick:()=>{ SD.f="all"; drawSd(); }},"All "+r.cameras.length),
-        seg("red","Service","#ff5d63"),seg("offline","Offline","#ff7a3d"),seg("amber","Look at","#ffb52e"),seg("grey","Shop","#7a8496"),seg("green","Good","#3fd27f"))),
-    list.length ? h("div",{class:"sdlist"},list.map(([u,cams])=>card(u,cams))) : h("div",{class:"empty",text: SD.f==="red" ? "No service calls. Every camera COS reached recorded." : "Nothing matches."}),
-    sdSched(r.schedule));
+        seg("red","Service","#ff5d63"),seg("offline","Offline","#ff7a3d"),seg("login","Can't get in","#a78bfa"),seg("amber","Look at","#ffb52e"),seg("grey","Shop","#7a8496"),seg("green","Good","#3fd27f"))),
+    list.length ? h("div",{class:"sdlist"},list.map(([u,cams])=>card(u,cams))) : h("div",{class:"empty",text: SD.f==="red" ? "No service calls. Every camera COS reached recorded." : "Nothing matches."}));
 }
-/* Watchful vs camera schedule (James, 11 Dec 2026, option A). A gap: Watchful is armed but the camera is not set to detect,
-   so a person on that site is not seen. Read only, from the overnight check. */
+/* ---------- Schedules (James, 11 Dec 2026: Watchful schedules get their own tab, and a Schedule tile on each unit card) ----------
+   Missing time: Watchful is armed but the camera is not set to detect, so a person on that site is not seen. Camera plans are
+   read (read only) in the overnight SD check, Watchful's arming at 12:59 AM. The rows come with the SD read. */
+const SCH = { f:"gap", q:"" };
 const sdMins = m => m>=120 ? Math.round(m/60)+" h" : m+" min";
-function sdSched(x){
-  if(!x) return null;
-  const c=x.counts, gaps=x.cameras.filter(k=>k.verdict==="gap"), extra=x.cameras.filter(k=>k.verdict==="extra");
-  const row=(k,list,mins,tone)=>h("div",{class:"schrow sch-"+tone},
-    h("div",{class:"schhead"},h("div",null,h("b",{text:k.camera}),h("small",{text:k.site || k.unit})),
-      h("span",{class:"schmin",text:sdMins(mins)+" a week"}),h("button",{class:"sdopen",type:"button",onclick:()=>openByName(k.unit)},"Open unit")),
-    list.length ? h("div",{class:"schtimes"},...list.map(t=>h("span",{text:t}))) : null);
-  return h("section",{class:"sched"},
+const SCH_WORD = { gap:"Missing time", extra:"Detects more", match:"Matches", unlinked:"Not linked" };
+function schedTodo(k){
+  return k.verdict==="gap" ? "IT: add these times to the camera's detection schedule (Intrusion), so it detects whenever Watchful is armed. If the site should not be watched then, change Watchful instead."
+    : k.verdict==="extra" ? "Nothing to do. The camera also detects when Watchful is not armed; those events go nowhere."
+    : k.verdict==="unlinked" ? "Not compared yet: this unit's site is not linked to a Watchful site in COS. Link it in the holiday schedule sites."
+    : "";
+}
+function schedRow(k, card){
+  const mins = k.verdict==="gap" ? k.gapMin : k.verdict==="extra" ? k.extraMin : 0;
+  const times = k.verdict==="gap" ? k.gaps : k.verdict==="extra" ? k.extras : [];
+  const todo = schedTodo(k);
+  return h("div",{class:"schrow sch-"+k.verdict},
+    h("div",{class:"schhead"},h("div",null,h("b",{text:k.camera}),h("small",{text: card ? (k.watchful ? "Watchful: "+k.watchful : "No Watchful site") : (k.site || k.unit)})),
+      mins ? h("span",{class:"schmin",text:sdMins(mins)+" a week"}) : h("span",{class:"schpill",text:SCH_WORD[k.verdict]}),
+      card ? null : h("button",{class:"sdopen",type:"button",onclick:()=>openByName(k.unit)},"Open unit")),
+    times.length ? h("div",{class:"schtimes"},...times.map(t=>h("span",{text:t}))) : null,
+    todo ? h("p",{class:"sdtodo"},h("b",{text:"What to do: "}),todo) : null);
+}
+function drawSched(){
+  const box=$("schedBody"); if(!box) return;
+  const x=SD.rep && SD.rep.schedule;
+  if(!x){ box.replaceChildren(h("p",{class:"note",text: SD.rep ? "No schedule check yet. It runs with the overnight SD check." : "Loading the Watchful schedules…"})); return; }
+  const c=x.counts, want=squash(SCH.q);
+  let list=x.cameras.filter(k=>SCH.f==="all" || k.verdict===SCH.f);
+  if(want) list=list.filter(k=>[k.unit,k.camera,k.site,k.watchful].some(t=>t && squash(t).includes(want)));
+  const seg=(k,label,n,color)=>h("button",{type:"button","aria-pressed":String(SCH.f===k),onclick:()=>{ SCH.f=k; drawSched(); }},color ? h("i",{style:"--c:"+color}) : null,label+" "+n);
+  box.replaceChildren(
     h("div",{class:"sdtop sdhero schtop"},h("div",{class:"sdeyebrow"},boldIcon("cal"),"Watchful vs camera schedule"),
-      h("h2",null,gaps.length ? h("em",{text:gaps.length+" camera"+(gaps.length===1?"":"s")+" miss Watchful time"}) : h("em",{class:"ok",text:"Every linked camera covers Watchful's armed time"})),
-      h("p",{class:"sdsub",text:"A gap is time Watchful is armed while the camera is not set to detect, so nobody on that site is seen then. Camera plans read overnight, Watchful read at 12:59 AM. Read only."}),
-      h("div",{class:"sdlegend"},h("span",{style:"--c:#ff5d63",text:c.gap+" gap"+(c.gap===1?"":"s")}),h("span",{style:"--c:#3fd27f",text:c.match+" match"}),
-        h("span",{style:"--c:#9aa7bd",text:c.extra+" detect more"}),h("span",{style:"--c:#7a8496",text:c.unlinked+" not linked to Watchful"})),
+      h("h2",null,c.gap ? h("em",{text:c.gap+" camera"+(c.gap===1?"":"s")+" miss Watchful time"}) : h("em",{class:"ok",text:"Every linked camera covers Watchful's armed time"})),
+      h("p",{class:"sdsub",text:"Missing time: Watchful is armed but the camera is not set to detect, so nobody on that site is seen then. Camera schedules are read overnight, Watchful's at 12:59 AM. Read only: nothing is changed."}),
       h("p",{class:"sdmeta",text:[x.checkedAt ? "Cameras read "+when(Math.round(Date.parse(x.checkedAt)/1000))+"." : "", x.watchfulAt ? "Watchful read "+when(Math.round(Date.parse(x.watchfulAt)/1000))+"." : ""].filter(Boolean).join(" ")})),
-    gaps.length ? h("div",{class:"schlist"},...gaps.map(k=>row(k,k.gaps,k.gapMin,"gap"))) : null,
-    extra.length ? h("details",{class:"dnfold"},h("summary",null,h("span",{text:"Cameras that detect more than Watchful (daytime events, no harm)"}),h("b",{text:String(extra.length)})),
-      h("div",{class:"schlist"},...extra.map(k=>row(k,k.extras,k.extraMin,"extra")))) : null);
+    h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or site",value:SCH.q,"aria-label":"Find a unit, camera or site",oninput:ev=>{ SCH.q=ev.target.value; drawSched(); const i=$("schedBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
+      h("div",{class:"sdseg",role:"group","aria-label":"Show"},seg("gap","Missing time",c.gap,"#ff5d63"),seg("extra","Detects more",c.extra,"#9aa7bd"),seg("match","Matches",c.match,"#3fd27f"),seg("unlinked","Not linked",c.unlinked,"#7a8496"),seg("all","All",x.cameras.length,""))),
+    list.length ? h("div",{class:"schlist"},...list.map(k=>schedRow(k,false))) : h("div",{class:"empty",text: SCH.f==="gap" ? "No camera misses Watchful time." : "Nothing matches."}));
+}
+/* The unit card's own part: this unit's cameras against its Watchful site. */
+function schedFor(v){ const x=SD.rep && SD.rep.schedule; if(!x) return null; const k=squash(v.k); const l=x.cameras.filter(c=>squash(c.unit)===k); return l.length ? l : null; }
+function schedBox(v){
+  const l=schedFor(v); if(!l) return null;
+  const gaps=l.filter(k=>k.verdict==="gap").length;
+  const line = gaps ? gaps+" camera"+(gaps===1?"":"s")+" miss Watchful time" : l.every(k=>k.verdict==="unlinked") ? "Not linked to a Watchful site" : "Covers Watchful's armed time";
+  const sum=h("summary",null,h("span",{class:"ft",text:"Schedule vs Watchful"}),h("span",{class:"fl"+(gaps?" bad":""),text:line}));
+  const el=h("details",{class:"box fold sched",id:"cardSched"},sum,h("div",{class:"schlist one"},...l.map(k=>schedRow(k,true))));
+  boldPaint(el,"Schedule",sum);
+  return el;
 }
 const DN = { view:null, at:0, more:false };
 async function loadDown(){
