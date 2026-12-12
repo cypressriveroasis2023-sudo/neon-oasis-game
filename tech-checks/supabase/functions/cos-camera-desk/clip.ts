@@ -19,7 +19,7 @@ const b64d = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 type AU = { ts: number; nals: Uint8Array[]; key: boolean };
 
-export async function pullClip(host: string, port: number, replayPath: string, t: number, seconds: number, u: string, p: string, fast: boolean, budgetMs: number) {
+export async function pullClip(host: string, port: number, replayPath: string, t: number, seconds: number, u: string, p: string, fast: boolean, budgetMs: number, recorder = false) {
   const conn = await Deno.connect({ hostname: host, port });
   const enc = new TextEncoder(), dec = new TextDecoder("latin1");
   let buf = new Uint8Array(0); let cseq = 0; let auth: any = null; let session = "";
@@ -27,7 +27,9 @@ export async function pullClip(host: string, port: number, replayPath: string, t
   const fill = async () => {
     const c = new Uint8Array(524288);
     const left = deadline - Date.now(); if (left <= 0) throw new Error("time budget");
-    const n = await Promise.race([conn.read(c), new Promise<null | "to">((r) => setTimeout(() => r("to"), Math.min(8000, left)))]);
+    // a recorder goes quiet when its window is sent: once video has come, 2.5 s of quiet ends it
+    const idle = recorder && aus.length ? 2500 : 8000;
+    const n = await Promise.race([conn.read(c), new Promise<null | "to">((r) => setTimeout(() => r("to"), Math.min(idle, left)))]);
     if (n === "to") throw new Error("camera stopped sending");
     if (n === null) throw new Error("camera closed the stream");
     buf = buf.length ? cat([buf, c.subarray(0, n as number)]) : c.slice(0, n as number);
@@ -78,7 +80,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     const s = await send("SETUP", setupUrl, "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n" + req);
     session = ((s.head.match(/Session:\s*([^;\r\n]+)/i) || [])[1] || "").trim();
     const iso = new Date(t * 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-    const pr = await send("PLAY", cb, `Range: clock=${iso}-\r\n` + req + (fast ? "Rate-Control: no\r\n" : ""));
+    const pr = await send("PLAY", cb, (recorder ? "Range: npt=0.000-\r\n" : `Range: clock=${iso}-\r\n`) + req + (fast ? "Rate-Control: no\r\n" : ""));
     playHead = pr.head.replace(/\r\n/g, " | ").slice(0, 300);
     let cur: AU | null = null; let fu: Uint8Array[] = []; let firstTs: number | null = null; let lastRaw = -1; let wrap = 0; let started = false;
     const pushNal = (n: Uint8Array, ts: number) => {
@@ -122,12 +124,16 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       else if (type === 28) { const s0 = (pl[1] & 0x80) !== 0, e0 = (pl[1] & 0x40) !== 0; if (s0) fu = [new Uint8Array([(pl[0] & 0xe0) | (pl[1] & 0x1f)])]; if (fu.length) fu.push(pl.slice(2)); if (e0 && fu.length) { pushNal(cat(fu), ts90); fu = []; } }
       }
       if (started && firstTs === null && aus.length) firstTs = aus[0].ts;
-      if (firstTs !== null && ts90 - firstTs >= seconds * 90000) break;
+      // a recorder's frame clock jumps; it ends the window given in its address itself, so only a camera stops on the clock
+      if (!recorder && firstTs !== null && ts90 - firstTs >= seconds * 90000) break;
+      if (recorder && aus.length > seconds * 40) break;
       if (Date.now() > deadline - 1500) { stopReason = "time budget"; break; }
     }
     try { await conn.write(enc.encode(`TEARDOWN ${cb} RTSP/1.0\r\nCSeq: ${++cseq}\r\nSession: ${session}\r\n\r\n`)); } catch { /* */ }
   } catch (e) {
     stopReason = String((e as any)?.message || e);
+    // a recorder closing or going quiet after sending its window is the normal end
+    if (recorder && aus.length && /closed the stream|stopped sending/.test(stopReason)) stopReason = "window ended";
   } finally { try { conn.close(); } catch { /* */ } }
   return { aus, sps, pps, vps, hevc, width, height, playHead, stopReason, wallMs: Date.now() - t0 };
 }
@@ -143,10 +149,16 @@ export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number
   const desc = isH ? hvcC(vps!, sps, pps) : cat([new Uint8Array([1, sps[1], sps[2], sps[3], 0xff, 0xe1, sps.length >> 8, sps.length & 255]), sps, new Uint8Array([1, pps.length >> 8, pps.length & 255]), pps]);
   const codecStr = isH ? "hvc1.1.6.L120.90" : "avc1.640028";
   const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: isH ? "hevc" : "avc", width, height }, fastStart: "in-memory", firstTimestampBehavior: "offset" });
+  // 12 Dec 2026: recorders' frame clocks jump; a gap over 2 s or a step back becomes the usual frame gap
+  const gaps = aus.slice(1).map((a, i) => a.ts - aus[i].ts).filter((g) => g > 0 && g <= 180000).sort((x, y) => x - y);
+  const usual = gaps.length ? gaps[gaps.length >> 1] : 3600;
+  let clock = 0;
+  const fixed = aus.map((a, i) => { if (i) { const g = a.ts - aus[i - 1].ts; clock += g > 0 && g <= 180000 ? g : usual; } return clock; });
+  for (let i = 0; i < aus.length; i++) aus[i] = { ...aus[i], ts: fixed[i] };
   const t0 = aus[0].ts;
   for (let i = 0; i < aus.length; i++) {
     const a = aus[i];
-    const next = aus[i + 1]?.ts ?? (a.ts + 3600);
+    const next = aus[i + 1]?.ts ?? (a.ts + usual);
     const data = cat(a.nals.flatMap((n) => [new Uint8Array([n.length >>> 24, (n.length >> 16) & 255, (n.length >> 8) & 255, n.length & 255]), n]));
     const tsUs = Math.round(((a.ts - t0) / 90000) * 1e6), durUs = Math.max(1, Math.round(((next - a.ts) / 90000) * 1e6));
     muxer.addVideoChunkRaw(data, a.key ? "key" : "delta", tsUs, durUs, i === 0 ? { decoderConfig: { codec: codecStr, codedWidth: width, codedHeight: height, description: desc } } : undefined);
