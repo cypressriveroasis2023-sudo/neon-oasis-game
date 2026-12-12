@@ -5,7 +5,7 @@ import {parseSdReport, readSdCards} from '../src/sdCards.ts';
 test('a report keeps known verdicts only', () => {
   const r = parseSdReport({day: '2026-12-10', counts: {red: 2}, cameras: [{unit: 'A', camera: 'A1', verdict: 'red', reason: 'x'}, {unit: 'B', camera: 'B1', verdict: 'purple'}]});
   assert.equal(r.cameras.length, 1);
-  assert.deepEqual(r.counts, {red: 2, offline: 0, login: 0, amber: 0, green: 0, grey: 0, notChecked: 0});
+  assert.deepEqual(r.counts, {red: 2, offline: 0, login: 0, amber: 0, green: 0, grey: 0, notChecked: 0, underWeek: 0});
   assert.equal(r.schedule, null);
   assert.equal(parseSdReport({day: 'yesterday'}), null);
 });
