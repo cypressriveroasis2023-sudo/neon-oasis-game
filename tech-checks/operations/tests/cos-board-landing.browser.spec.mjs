@@ -1437,8 +1437,8 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
   await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
-    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, amber: 1, green: 1, grey: 0, notChecked: 0},
-    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'offline', 'Offline in the field: COS could not reach the camera (camera or router down)', null, {totalMb: null, freeMb: null}),
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, login: 0, amber: 1, green: 1, grey: 0, notChecked: 0},
+    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'offline', 'Offline since Dec 10, 3:00 PM. Star4Live shows it offline too.', null, {totalMb: null, freeMb: null, todo: 'Check power and the router at the site.'}),
       cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)],
     schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 1, extra: 1, match: 5, unlinked: 2}, cameras: [
       {unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', site: 'Fixture site', watchful: 'Fixture site', verdict: 'gap', gapMin: 4350, extraMin: 0, gaps: ['Mon 5:00 AM to 7:30 PM'], extras: []},
@@ -1450,20 +1450,36 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBe(1);
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('No video recorded all day');
   // James, 11 Dec 2026: an unreached camera in the field is Offline, not "could not check"
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Offline in the field');
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('In the shop');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Offline');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-login').textContent)).toContain("Online, can't get in");
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('Shop / not in use');
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 004');
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdpill').textContent)).toBe('Offline');
-  // Watchful vs camera schedule: the gap shows, what detects more is folded away
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sched h2').textContent)).toBe('1 camera miss Watchful time');
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sched .schrow.sch-gap').textContent)).toContain('Mon 5:00 AM to 7:30 PM');
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sched details').open)).toBe(false);
+  // every camera with something to do says what to do, in plain words
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdtodo').textContent)).toContain('What to do:');
+  // Watchful schedules have their own tab now, not a section of the SD tab
+  expect(await inBoard(host, root => root.querySelector('#sdBody .schrow'))).toBe(null);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabSched').hidden)).toBe(true);
+  expect(await inBoard(host, root => root.getElementById('tabSched').textContent)).toBe('Schedules 1');
+  await inBoard(host, root => root.getElementById('tabSched').click());
+  expect(await inBoard(host, root => root.querySelector('#schedBody h2').textContent)).toBe('1 camera miss Watchful time');
+  expect(await inBoard(host, root => root.querySelector('#schedBody .schrow.sch-gap').textContent)).toContain('Mon 5:00 AM to 7:30 PM');
+  expect(await inBoard(host, root => root.querySelector('#schedBody .schrow.sch-gap .sdtodo').textContent)).toContain('detection schedule');
+  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .schrow').length)).toBe(1);
+  await inBoard(host, root => [...root.querySelectorAll('#schedBody .sdseg button')].find(b => b.textContent.startsWith('All')).click());
+  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .schrow').length)).toBe(2);
+  await inBoard(host, root => root.getElementById('tabSd').click());
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-amber').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 003');
   if (info.project.name === 'mobile-390') await page.screenshot({path: test.info().outputPath('sd-cards.png')});
   await inBoard(host, root => root.querySelector('#sdBody .sdopen').click());
   await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe('Spotter 003');
+  // the unit card has a Schedule tile beside Star4Live, opening this unit's part of the Watchful check
+  expect(await inBoard(host, root => [...root.querySelectorAll('.card-shortcuts > *')].map(b => b.firstChild.textContent).includes('Schedule'))).toBe(true);
+  await inBoard(host, root => [...root.querySelectorAll('.card-shortcuts > *')].find(b => b.firstChild.textContent === 'Schedule').click());
+  expect(await inBoard(host, root => root.getElementById('cardSched').open)).toBe(true);
+  expect(await inBoard(host, root => root.querySelector('#cardSched .schrow').textContent)).toContain('Mon 7:00 AM to 5:00 PM');
   expect(state.errors).toEqual([]);
 });
 
@@ -1485,6 +1501,20 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   if (info.project.name === 'mobile-390') await page.screenshot({path: test.info().outputPath('wall.png')});
   await inBoard(host, root => root.querySelector('#wallBody .wtile').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wbig')?.textContent || '')).toContain('the camera is down, so this is how it last looked');
+  await inBoard(host, root => root.querySelector('#wallBody .wbig .close').click());
+  // James, 11 Dec 2026: the video wall is one of the TV board's screens
+  await inBoard(host, root => root.getElementById('tvGo').click());
+  // Screens: only the Video wall ticked
+  await inBoard(host, root => root.getElementById('tvScreens').click());
+  expect(await inBoard(host, root => !!root.querySelector('#tvSet [data-tv-screen="wall"]'))).toBe(true);
+  for (const id of ['power', 'recon', 'down', 'field', 'sched'])   // the panel redraws after each tick, so find each box afresh
+    await inBoard(host, (root, id) => { const box = root.querySelector('#tvSet [data-tv-screen="' + id + '"] input'); if (box.checked) box.click(); }, id);
+  await inBoard(host, root => root.getElementById('tvSetDone').click());
+  expect(await inBoard(host, root => root.getElementById('tvScr').textContent)).toContain('Video wall');
+  expect(await inBoard(host, root => ({grid: getComputedStyle(root.getElementById('tvGrid')).display, wall: root.querySelectorAll('#tvWall .tvwtile').length,
+    first: root.querySelector('#tvWall .tvwtile .wst').textContent}))).toEqual({grid: 'none', wall: 2, first: 'Down'});
+  if (info.project.name === 'desktop-1440' && process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/tv-wall.png'});
+  await page.keyboard.press('Escape');
   expect(state.errors).toEqual([]);
 });
 
@@ -1499,15 +1529,16 @@ test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => 
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 3, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
   await page.route('**/functions/v1/cos-sd-check', route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
-    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, amber: 2, green: 2, grey: 1, notChecked: 0},
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, login: 1, amber: 2, green: 2, grey: 1, notChecked: 0},
     schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 2, extra: 1, match: 118, unlinked: 37}, cameras: [
       {unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', site: 'Mesa Village MHP', watchful: 'Mesa Village MHP', verdict: 'gap', gapMin: 4350, extraMin: 0, gaps: ['Mon 5:00 AM to 7:30 PM', 'Tue 5:00 AM to 7:30 PM', 'Wed 5:00 AM to 7:30 PM', 'Thu 5:00 AM to 7:30 PM'], extras: []},
       {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 2', site: 'Domain Builders - Metropark Square', watchful: 'Metropark Square', verdict: 'gap', gapMin: 659, extraMin: 0, gaps: ['Sat 6:01 AM to 5:00 PM'], extras: []},
       {unit: 'SPOTTER 002', camera: 'SPOTTER 002 / Cam 2', site: 'Fixture site', watchful: 'Fixture site', verdict: 'extra', gapMin: 0, extraMin: 600, gaps: [], extras: ['Mon 7:00 AM to 5:00 PM']}]},
-    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 002', 'SPOTTER 002 / Cam 2', 'green', '24 h recorded · 238 GB card', 86400),
+    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0, {todo: 'Go to the unit: check the SD card is in and seated. Swap it for a new card if it still shows nothing.'}), cam('SPOTTER 002', 'SPOTTER 002 / Cam 2', 'green', '24 h recorded · 238 GB card', 86400),
       cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400), cam('SPOTTER 003', 'SPOTTER 003 / Cam 2', 'amber', 'Only 19 h of 24 h recorded', 68400),
       cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'grey', 'In the shop · could not reach the camera', null, {placement: 'SHOP', totalMb: null, freeMb: null}),
-      cam('SPOTTER 005', 'SPOTTER 005 / Cam 1', 'offline', 'Offline in the field: COS could not reach the camera (camera or router down)', null, {totalMb: null, freeMb: null, motion: 0})]}}));
+      cam('SPOTTER 005', 'SPOTTER 005 / Cam 1', 'offline', 'Offline since Dec 10, 3:00 PM. Star4Live shows it offline too.', null, {totalMb: null, freeMb: null, motion: 0, todo: 'Check power and the router at the site. Once it is back online it is checked again that night.'}),
+      cam('RANGER 001', 'Ranger 001', 'login', "Online, but the camera did not take any of COS's saved passwords.", null, {totalMb: null, freeMb: null, motion: 0, todo: "IT: the camera's password is not one COS has. Set it back to the company camera password, or give James the new one."})]}}));
   await page.route('**/functions/v1/cos-camera-desk', route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON();
@@ -1524,8 +1555,10 @@ test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => 
   await page.screenshot({path: dir + '-sd.png'});
   await inBoard(host, root => root.querySelector('#sdBody .sdlist').scrollIntoView({block: 'start'}));
   await page.screenshot({path: dir + '-sd-2.png'});
-  await inBoard(host, root => root.querySelector('#sdBody .sched').scrollIntoView({block: 'start'}));
-  await page.screenshot({path: dir + '-sd-sched.png'});
+  await inBoard(host, root => root.getElementById('tabSched').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#schedBody .schrow').length)).toBeGreaterThan(0);
+  await page.screenshot({path: dir + '-sched.png'});
+  await inBoard(host, root => root.getElementById('tabSd').click());
   await inBoard(host, root => root.querySelector('#sdBody').scrollIntoView({block: 'start'}));
   await inBoard(host, root => root.querySelector('#sdBody .sdopen').click());
   await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe('Spotter 002');

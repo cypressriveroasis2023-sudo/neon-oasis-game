@@ -19,6 +19,7 @@ export const BOLD_ICONS: Record<string, string> = {
   alert: SVG('<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2h.01"/>'),
   eye: SVG('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   cal: SVG('<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3M13 14h3M8 17.5h3"/>'),
+  lock: SVG('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3M12 14.5v2.5"/>'),
   shop: SVG('<path d="M3.5 10.5 12 4l8.5 6.5V20h-17z"/><path d="M9 20v-5.5h6V20"/>'),
   plug: SVG('<path d="M9 2.5v4.5M15 2.5v4.5M6.5 7h11v3.5a5.5 5.5 0 0 1-11 0zM12 16v5.5"/><path d="M3 3l18 18"/>'),
   ok: SVG('<circle cx="12" cy="12" r="9"/><path d="m8 12.2 2.8 2.8L16 9.5"/>'),
@@ -47,6 +48,7 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Details/, '#9aa7bd', 'details'],
   [/^Set by hand/, '#d8bf8a', 'hist'],
   [/^Camera Desk/, '#f2c14e', 'desk'],
+  [/^(Schedule|Watchful)/, '#a78bfa', 'cal'],
 ];
 export function boldTone(title: string): {c: string, icon: string} {
   for (const [re, c, icon] of TONES) if (re.test(title)) return {c, icon};
@@ -77,7 +79,7 @@ const MASK = (name: string) => 'url("data:image/svg+xml,' + encodeURIComponent(
 /* Each board tab: its icon and colour. Chrome only; the red Alerts / SD cards warning keeps its own red. */
 const TABS: Array<[string, string, string]> = [
   ['tabBoard', 'board', '#d8bf8a'], ['tabMap', 'map', '#b18cff'], ['tabCams', 'cam', '#4f9dff'], ['tabDown', 'bell', '#ff9b50'],
-  ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#9aa7bd'],
+  ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabSched', 'cal', '#a78bfa'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#9aa7bd'],
   ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#7d8bff'],
 ];
 const TAB_CSS = TABS.map(([id, icon, c]) => `#${id}{--tone:${c};--ic:${MASK(icon)}}`).join('\n');
@@ -232,7 +234,7 @@ export const BOLD_CSS = TAB_CSS + `
 .sdribbon{display:flex;height:14px;border-radius:99px;overflow:hidden;background:#232a36;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
 .sdribbon i{display:block;height:100%}
 .sdribbon .sd-red{background:linear-gradient(90deg,#ff5d63,#d42a31)}.sdribbon .sd-amber{background:linear-gradient(90deg,#ffcf5c,#f19a1c)}
-.sdribbon .sd-offline{background:linear-gradient(90deg,#ff9a5c,#d9541a)}.sdribbon .sd-grey{background:linear-gradient(90deg,#7a8496,#4d5565)}.sdribbon .sd-green{background:linear-gradient(90deg,#4fe08f,#17a356)}
+.sdribbon .sd-login{background:linear-gradient(90deg,#c4b0ff,#7c5cf0)}.sdribbon .sd-offline{background:linear-gradient(90deg,#ff9a5c,#d9541a)}.sdribbon .sd-grey{background:linear-gradient(90deg,#7a8496,#4d5565)}.sdribbon .sd-green{background:linear-gradient(90deg,#4fe08f,#17a356)}
 .sdlegend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 0;font-size:12px;font-weight:700;color:#aeb8c8}
 .sdlegend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--c)}
 .sdhero .sdmeta{margin:12px 0 0;font-size:12px;color:#8e9aad}
@@ -244,7 +246,7 @@ export const BOLD_CSS = TAB_CSS + `
 .sdstat span{font-size:16px;font-weight:850}
 .sdstat.sd-red{background:linear-gradient(155deg,#ff6a6f,#d32a31 55%,#8f1117)}
 .sdstat.sd-amber{background:linear-gradient(155deg,#ffd36a,#f5a524 55%,#b86c06)}
-.sdstat.sd-offline{background:linear-gradient(155deg,#ff8a4a,#c2481a 55%,#6e2509)}.sdstat.sd-grey{background:linear-gradient(155deg,#7d8799,#4e5668 55%,#30353f)}
+.sdstat.sd-login{background:linear-gradient(155deg,#a78bfa,#6d4ee0 55%,#35227a)}.sdstat.sd-offline{background:linear-gradient(155deg,#ff8a4a,#c2481a 55%,#6e2509)}.sdstat.sd-grey{background:linear-gradient(155deg,#7d8799,#4e5668 55%,#30353f)}
 .sdstat.sd-green{background:linear-gradient(155deg,#5ce898,#1fb25f 55%,#0d6c36)}
 .sdstat[aria-pressed="true"]{outline:3px solid #fff;outline-offset:3px;border-color:transparent}
 .sdbar-ctl{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0 0 12px}
@@ -257,7 +259,7 @@ export const BOLD_CSS = TAB_CSS + `
 .sdunit .sdhead{margin:0;padding:14px 16px 12px;align-items:center;background:linear-gradient(100deg,color-mix(in srgb,var(--v) 22%,transparent),transparent 65%)}
 .sdunit .sdhead b{font-size:18px;font-weight:900;letter-spacing:-.01em}
 .sdunit.sd-red{--v:#ff5d63;border-color:rgba(255,93,99,.45)}.sdunit.sd-amber{--v:#ffb52e;border-color:rgba(255,181,46,.35)}
-.sdunit.sd-green{--v:#3fd27f}.sdunit.sd-grey{--v:#7a8496}.sdunit.sd-offline{--v:#ff7a3d}
+.sdunit.sd-green{--v:#3fd27f}.sdunit.sd-grey{--v:#7a8496}.sdunit.sd-offline{--v:#ff7a3d}.sdunit.sd-login{--v:#a78bfa}
 .sdunit .sdopen{border:0;background:linear-gradient(150deg,#f3e2b8,#d8bf8a 55%,#b0925a);color:#1b1408;font-weight:850;padding:8px 14px}
 .sdcam{grid-template-columns:auto minmax(0,1fr);gap:12px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.06);align-items:center}
 .sdring{--p:0;--v:#7a8496;position:relative;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;
@@ -265,7 +267,7 @@ export const BOLD_CSS = TAB_CSS + `
 .sdring::before{content:"";position:absolute;inset:6px;border-radius:50%;background:#121722}
 .sdring b{position:relative;font-size:14px;font-weight:900;line-height:1;color:#fff;text-align:center}
 .sdring b small{display:block;font-size:9px;font-weight:800;letter-spacing:.05em;color:#97a3b6;margin-top:2px}
-.sdring.sd-red{--v:#ff5d63}.sdring.sd-amber{--v:#ffb52e}.sdring.sd-green{--v:#3fd27f}.sdring.sd-grey{--v:#7a8496}.sdring.sd-offline{--v:#ff7a3d}
+.sdring.sd-red{--v:#ff5d63}.sdring.sd-amber{--v:#ffb52e}.sdring.sd-green{--v:#3fd27f}.sdring.sd-grey{--v:#7a8496}.sdring.sd-offline{--v:#ff7a3d}.sdring.sd-login{--v:#a78bfa}
 .sdtxt{min-width:0}
 .sdtxt .sdline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 3px}
 .sdtxt .sdline b{font-size:14.5px;font-weight:800;color:#f2f4f8}

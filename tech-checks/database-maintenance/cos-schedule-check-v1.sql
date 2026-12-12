@@ -111,7 +111,7 @@ language sql stable security definer set search_path = public, app_private as $$
       'gapMin', gap_min, 'extraMin', extra_min,
       'gaps', (select coalesce(jsonb_agg(sched_span_v1(lower(g), upper(g)) order by lower(g)), '[]'::jsonb) from (select g from unnest(gaps) g limit 4) q),
       'extras', (select coalesce(jsonb_agg(sched_span_v1(lower(g), upper(g)) order by lower(g)), '[]'::jsonb) from (select g from unnest(extras) g limit 2) q)
-    ) order by case verdict when 'gap' then 0 when 'extra' then 1 when 'match' then 2 else 3 end, gap_min desc, unit_key, camera) filter (where verdict in ('gap', 'extra')), '[]'::jsonb))
+    ) order by case verdict when 'gap' then 0 when 'extra' then 1 when 'match' then 2 else 3 end, gap_min desc, unit_key, camera), '[]'::jsonb))
   from judged;
 $$;
 

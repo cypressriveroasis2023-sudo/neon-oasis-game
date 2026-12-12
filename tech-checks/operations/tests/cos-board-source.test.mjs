@@ -113,7 +113,7 @@ test('the TV board is the board itself drawn large, switched on and off, with no
   // It lists what needs someone: down first, then camera issues. Never a unit in the shop, never an unknown one as down.
   assert.match(app, /const down=\[\.\.\.vs\.filter\(v=>v\.status==="down"\)\.sort\(byName\), \.\.\.vs\.filter\(v=>v\.status==="issues"\)\.sort\(byName\)\];/);
   // The screens take turns from the board's own units: nothing here reads a feed or counts on its own.
-  assert.match(app, /const TV_SCREENS = \[\["power","Helios power"\],\["recon","Recons"\],\["down","Down units"\],\["field","Field totals"\],\["sched","Today's schedule"\]\];/);
+  assert.match(app, /const TV_SCREENS = \[\["power","Helios power"\],\["recon","Recons"\],\["down","Down units"\],\["field","Field totals"\],\["sched","Today's schedule"\],\["wall","Video wall"\]\];/);
   // The schedule screen only shows what COS saved from mHelpDesk; an old read says so, and another day's never shows.
   assert.match(app, /if\(sc\.day!==chicagoDay\(new Date\(\)\)\) return \{jobs:\[\], old:true, stale:true, readAt:sc\.readAt\};/);
   assert.match(app, /TV\.vs=vs; TV\.c=c;/);

@@ -45,19 +45,39 @@ async function ownerOrIt(token: string): Promise<boolean> {
 }
 
 type Target = { camera_device_id: number; unit_key: string; camera: string; host: string; port: number; snap_path: string | null };
+/* Plain words a tech can act on (James, 11 Dec 2026: "easy to understand so my tech can do it"). */
 const plain = (e: unknown) => {
   const m = String((e as Error)?.message || e);
-  if (/refused|timed? ?out|abort|unreachable|connect|network|stopped sending|closed the stream/i.test(m)) return 'camera did not answer';
+  if (/-> 401|auth failed/i.test(m)) return 'camera refused COS\'s password';
+  if (/-> 4\d\d|-> 5\d\d/i.test(m)) return 'camera would not send video';
+  if (/connection refused/i.test(m)) return 'video port closed on the router';
+  if (/timed? ?out|abort|unreachable|connect|network|dns/i.test(m)) return 'camera did not answer (offline, or router down)';
+  if (/stopped sending|closed the stream/i.test(m)) return 'camera stopped sending video';
   return m.slice(0, 200);
 };
+const isAuth = (m: string) => /-> 401|auth failed/i.test(m);
 
-async function takeOne(db: any, t: Target, u: string, p: string) {
-  const row: Record<string, unknown> = { camera_device_id: t.camera_device_id, ok: false, error: null, bytes: null, snap_path: t.snap_path };
+/* The stored login plus its spare passwords (get_camera_playback_secrets.alt_passwords): Rangers refuse the first one.
+   One try each, so a camera never sees more than three wrong passwords a run. */
+type Cred = { username: string; password: string; alt_passwords?: string[] | null };
+const passwords = (c: Cred) => [c.password, ...(c.alt_passwords ?? [])].filter((x, i, a) => !!x && a.indexOf(x) === i);
+async function takeOne(db: any, t: Target, c: Cred) {
+  let row: Record<string, unknown> = {};
+  for (const p of passwords(c)) {
+    row = await takeWith(db, t, c.username, p);
+    if (row.ok || !row.auth) break;
+  }
+  delete row.auth;
+  return row;
+}
+async function takeWith(db: any, t: Target, u: string, p: string) {
+  const row: Record<string, unknown> = { camera_device_id: t.camera_device_id, ok: false, error: null, bytes: null, snap_path: t.snap_path, auth: false };
   try {
     let lastErr = '';
     for (const path of [t.snap_path, '/media/video2', '/media/video1'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
-      const r = await pullClip(t.host, t.port + 54, path, 0, 0, u, p, false, 12_000);
-      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) { lastErr = r.stopReason; if (/-> 4\d\d/.test(r.stopReason)) continue; break; }
+      // video port: 554 behind web port 80 (most Rangers), else the web port + 54 (1454 ...)
+      const r = await pullClip(t.host, t.port === 80 ? 554 : t.port + 54, path, 0, 0, u, p, false, 12_000);
+      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) { lastErr = r.stopReason; if (isAuth(r.stopReason)) break; if (/-> 4\d\d/.test(r.stopReason)) continue; break; }
       // the stream's own size: the SDP often has none, and guessing 1920x1080 drew small pictures in a green corner
       const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
       const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
@@ -67,7 +87,7 @@ async function takeOne(db: any, t: Target, u: string, p: string) {
       return row;
     }
     throw new Error(lastErr || 'no picture');
-  } catch (e) { row.error = plain(e); }
+  } catch (e) { row.auth = isAuth(String((e as Error)?.message || e)); row.error = plain(e); }
   return row;
 }
 
@@ -93,7 +113,7 @@ Deno.serve(async request => {
     const c0 = await cred(); if (!c0) return reply({ ok: false, error: 'no stored camera login' }, 503);
     if (action === 'probe') {
       const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'no camera' }, 404);
-      const row = await takeOne(db, t, c0.username, c0.password);
+      const row = await takeOne(db, t, c0);
       await db.rpc('cos_wall_save_v1', { p_rows: [row] });
       return reply({ ok: true, row });
     }
@@ -105,7 +125,7 @@ Deno.serve(async request => {
       let i = 0;
       let saved = 0;
       const flush = async () => { const part = rows.slice(saved); saved = rows.length; if (part.length) await db.rpc('cos_wall_save_v1', { p_rows: part }); };
-      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await takeOne(db, t, c0.username, c0.password)); if (rows.length - saved >= 8) await flush(); } };
+      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await takeOne(db, t, c0)); if (rows.length - saved >= 8) await flush(); } };
       await Promise.all(Array.from({ length: WORKERS }, worker));
       await flush();
       return reply({ ok: true, taken: rows.filter(r => r.ok).length, failed: rows.filter(r => !r.ok).length, ms: Date.now() - started });
@@ -135,7 +155,7 @@ Deno.serve(async request => {
   if (action === 'snap') {
     const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'The video wall works on Alibi cameras in COS only.' }, 404);
     const c0 = await cred(); if (!c0) return reply({ error: 'COS has no stored camera login.' }, 503);
-    const row = await takeOne(db, t, c0.username, c0.password);
+    const row = await takeOne(db, t, c0);
     await db.rpc('cos_wall_save_v1', { p_rows: [row] });
     if (!row.ok) return reply({ error: 'No picture: ' + row.error + '.' }, 502);
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(t.camera_device_id + '.mp4', 3600);

@@ -48,7 +48,7 @@ type Row = { reached: boolean; error?: string | null; placement?: string | null;
 export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey' | 'offline'; reason: string } {
   /* James, 11 Dec 2026: a camera that is offline is not "could not check". Unreached and not in the shop = Offline. */
   if (!r.reached) {
-    const why = r.error && /refused/i.test(r.error) ? ' (sign-in refused)' : ' (camera or router down)';
+    const why = r.error && /login refused/i.test(r.error) ? ' (sign-in refused)' : ' (camera or router down)';
     return r.placement === 'SHOP' ? { verdict: 'grey', reason: 'In the shop · could not reach the camera' }
       : { verdict: 'offline', reason: 'Offline' + (r.placement === 'FIELD' ? ' in the field' : '') + ': COS could not reach the camera' + why };
   }
@@ -67,7 +67,7 @@ export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey' | '
   return { verdict: v, reason: why };
 }
 
-type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string }> };
+type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null }> };
 /** The morning email. Grouped by unit so a service call reads as one stop. */
 /** The schedule check's part of the morning email: Watchful armed but the camera not detecting, per camera. */
 export type Sched = { counts: { gap: number; extra: number; match: number; unlinked: number }; cameras: { unit: string; camera: string; site: string | null; verdict: string; gapMin: number; gaps: string[] }[] } | null;
@@ -85,17 +85,20 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): { to: s
     const by = new Map<string, typeof rep.cameras>();
     for (const x of rep.cameras.filter(x => x.verdict === verdict)) { const k = x.unit; by.set(k, [...(by.get(k) || []), x]); }
     return [...by.entries()].map(([unit, cams]) => '  ' + unit + (cams[0].customer ? ' — ' + cams[0].customer : '') + (cams[0].placement ? '' : ' (placement not matched in mHelp)') + '\n'
-      + cams.map(x => '      ' + x.camera + ': ' + x.reason).join('\n'));
+      + cams.map(x => '      ' + x.camera + ': ' + x.reason).join('\n')
+      // one "What to do" per unit when every camera has the same one, else per camera
+      + (() => { const t = [...new Set(cams.map(x => x.todo).filter(Boolean))]; return t.length ? '\n' + t.map(x => '      What to do: ' + x).join('\n') : ''; })());
   };
-  const red = group('red'), off = group('offline'), amber = group('amber'), grey = group('grey');
+  const red = group('red'), off = group('offline'), login = group('login'), amber = group('amber'), grey = group('grey');
   const lines = [
     'SD card check for ' + when + ' (Central)', '',
-    (c.red || 0) + ' service call' + (c.red === 1 ? '' : 's') + ' · ' + (c.offline || 0) + ' offline in the field · ' + (c.amber || 0) + ' to look at · ' + (c.green || 0) + ' good · ' + (c.grey || 0) + ' in the shop'
+    (c.red || 0) + ' service call' + (c.red === 1 ? '' : 's') + ' · ' + (c.offline || 0) + ' offline · ' + (c.login || 0) + ' online but COS could not get in · ' + (c.amber || 0) + ' to look at · ' + (c.green || 0) + ' good · ' + (c.grey || 0) + ' in the shop'
       + (c.notChecked ? ' · ' + c.notChecked + ' not checked yet' : ''), '',
     'SERVICE CALLS (no card, or no video all day):', ...(red.length ? red : ['  None']), '',
-    'OFFLINE IN THE FIELD (COS could not reach the camera, so its card could not be read):', ...(off.length ? off : ['  None']), '',
+    'OFFLINE (Star4Live shows these offline too, so the card could not be read):', ...(off.length ? off : ['  None']), '',
+    'ONLINE, BUT COS COULD NOT GET IN (the camera is up; COS could not read its card):', ...(login.length ? login : ['  None']), '',
     'LOOK AT (gaps, card status, short history):', ...(amber.length ? amber : ['  None']), '',
-    'IN THE SHOP (not reached):', ...(grey.length ? grey : ['  None']),
+    'IN THE SHOP OR NOT IN USE: ' + (c.grey || 0) + ' cameras, nothing to do.',
     ...scheduleLines(sched), '',
     'Full list: COS board, SD cards tab.',
     'Read-only check: COS signed in to each camera and read its card and recording list. Nothing on the cameras was changed.',
