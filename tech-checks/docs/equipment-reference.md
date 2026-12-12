@@ -90,6 +90,41 @@ oldest video when full unless "automatic deletion" is set to a number of days (d
 
 Probe used: Tech Check `cos-rec-probe-20261212` (GET only + sign-in, one try per recorder with its known password).
 
+## SD-card cameras: does the card hold a week? (measured 12 Dec 2026, from the nightly SD check)
+
+Latest reached reading per camera (recorders left out). "Holds a week" = the card still had video from 7 days before.
+
+| Model | Card | Cameras | Hold a week |
+| --- | --- | --- | --- |
+| ALI-PB81-AI-D (8MP) | 256 GB | 93 | 89 |
+| ALI-PB81-AI-D | 128 GB | 4 | 4 |
+| ALI-FB41-UA-D (4MP) | 256 GB | 28 | 25 |
+| ALI-PB40-UAIS-D (4MP) | 1 TB | 26 | 26 |
+| ALI-PB50-LUAIS (5MP) | 1 TB | 24 | 24 |
+| ALI-PB50-LUAIS | 128 / 256 GB | 4 / 2 | **0 / 0** |
+| ALI-PB50-LUAIS-D (Helios) | 1 TB / 512 / 256 / 128 GB | 20 / 3 / 3 / 6 | 20 / 3 / 2 / 4 |
+| ALI-PT80-LUAIS-D (8MP Ranger) | 256 GB | 15 | **7** |
+| ALI-PZ40-UZAI-D (Helios PTZ) | 1 TB / 512 / 256 / 128 GB | 9 / 2 / 1 / 4 | 9 / 2 / 0 / 3 |
+
+Weak spots: 8MP Ranger turrets on 256 GB cards (half fall short) and 5MP PB50-LUAIS on 128/256 GB cards (none hold a
+week). Every 1 TB card holds a week. Like the recorders, the likely lever is the camera's own stream setting (CBR vs
+VBR, bitrate) before any new card; not yet read from these cameras.
+
+## Firmware in the fleet (`camera_devices.device_version`, from VCC/Star4Live)
+
+| Model | Versions seen (cameras) |
+| --- | --- |
+| ALI-NR040F-1 | D039SP43C22915 (62), D039SP43C22910 (31), D038SP45 (4), D031SP56 (1), D031SP52 (1) |
+| ALI-NR041F / NR042F | mixed: NVR-B3613.41–43 builds and GNVRV300R006B13 D041–D043 |
+| ALI-PB81-AI-D | B6203.16.11 …251014 (85), …250812 (15), B6203.17.5 …260423 (10) |
+| ALI-FB41-UA-D | B6202.17.10 …251014 (28), B6202.18.5 …260423 (12), older V600R002 (7) |
+| ALI-PB40-UAIS-D | B6202.17.10 …250812 (30), B6202.18.5 (4), B6202.17.10 …251014 (4) |
+| ALI-PB50-LUAIS(-D), PB80, PT50, PT80 | B6213.3.5 (241225) to B6213.6.6 L61 (260921); 22 PB50-LUAIS-D report none |
+| ALI-FB21-A | DIPC-B1216.9.11 (23), older DIPCV100R002 (4) |
+| ALI-PZ40-UZAI-D | CIPC-B2501.5.16 (7); 11 report none |
+
+Most models run two or three builds side by side. Firmware is read only; no update has been made or planned.
+
 ## Rules that stay in force
 
 - Recorders: one sign-in try with the `camera_login_hints` password. Never loop passwords at a recorder (lockout).
