@@ -54,3 +54,9 @@ test('recorder verdicts: the worst camera channel decides', () => {
   assert.equal(judgeRecorder({...full, chans: []}).verdict, 'amber');
   assert.equal(judgeRecorder({...full, placement: 'SHOP', chans: [{n: 1, rec: 0}]}).verdict, 'grey');
 });
+
+test('the email puts "under a week of video" in one quiet line', () => {
+  const m = mailFor({day: '2026-12-11', counts: {red: 0, amber: 0, green: 3, grey: 0, underWeek: 2}, cameras: []}, ['a@b.co']);
+  assert.match(m.body, /HOLD UNDER A WEEK OF VIDEO: 2 record all day/);
+  assert.doesNotMatch(mailFor({day: '2026-12-11', counts: {green: 1}, cameras: []}, ['a@b.co']).body, /UNDER A WEEK/);
+});
