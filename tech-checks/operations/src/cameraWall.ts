@@ -3,7 +3,8 @@
 // Alibi camera (a one-frame MP4 from the live sub stream) and answers Owner and IT only. Read-only at the camera.
 import {readParentAccessToken} from './cosPowerAlarms';
 
-const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-wall';
+// us-east-1: the region whose connections the camera routers accept (cron sends the same; 11 Dec 2026, taps from a phone landed elsewhere and were refused)
+const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-wall?forceFunctionRegion=us-east-1';
 export type WallCamera = {id: number; unit: string; camera: string; placement: string | null; customer: string | null; takenAt: string | null; triedAt: string | null; ok: boolean; error: string | null; url: string | null};
 export type WallResult = {ok: true; data: WallCamera[]} | {ok: false; status: number; error?: string};
 
