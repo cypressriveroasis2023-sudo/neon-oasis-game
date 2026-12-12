@@ -107,8 +107,26 @@ Latest reached reading per camera (recorders left out). "Holds a week" = the car
 | ALI-PZ40-UZAI-D (Helios PTZ) | 1 TB / 512 / 256 / 128 GB | 9 / 2 / 1 / 4 | 9 / 2 / 0 / 3 |
 
 Weak spots: 8MP Ranger turrets on 256 GB cards (half fall short) and 5MP PB50-LUAIS on 128/256 GB cards (none hold a
-week). Every 1 TB card holds a week. Like the recorders, the likely lever is the camera's own stream setting (CBR vs
-VBR, bitrate) before any new card; not yet read from these cameras.
+week). Every 1 TB card holds a week.
+
+### Measured on the camera itself (12 Dec 2026, `cos-cam-probe-20261212`, read only)
+
+Days held = time back to the oldest recording still on the card. All 21 are already VBR; what differs is the **bitrate
+cap** of the main stream (`BitRate`, kbps). Same 256 GB card (238 GB usable) on every Ranger:
+
+| Main stream cap | Resolution | Cameras | Days held |
+| --- | --- | --- | --- |
+| 8192 | 4K | Ranger 003, 016, 017 | 2.7, 2.7, 5.8 |
+| 4096 | 4K | Ranger 001, 004, 005, 012 | 5.5, 4.2, 5.5, 6.0 |
+| 4096 (20 fps) | 1080p | Ranger 011 | 5.0 (card 88 % empty: wiped or replaced about 5 days ago, not a setting problem) |
+| 2048 | 4K | Ranger 002, 013 | 17.2, 10.7 |
+| 2048 | 1440p | Ranger 018 | 25.9 |
+| 2048 | 1080p | Ranger 009, 010, 029 cam 1 / 2 | 18.8, 31+, 16.4, 15.0 |
+| 6144 | 2880x1620 | SolarSpotter 053 cams 1-4 (128 GB) | 4.6, 3.3, 2.7, 5.0 |
+| 6144 | 2880x1620 | SolarSpotter 254 cams 2-3 (256 GB) | 6.0, 5.2 |
+
+So the cap, not the card: at a 2048 cap even a 4K Ranger keeps 10-17 days on 256 GB; at 8192 it keeps under 3. The
+nightly SD check only asks "is there video at noon 7 days ago" (yes/no); it does not give days held.
 
 ## Firmware in the fleet (`camera_devices.device_version`, from VCC/Star4Live)
 
