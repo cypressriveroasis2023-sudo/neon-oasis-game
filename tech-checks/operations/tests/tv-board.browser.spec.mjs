@@ -141,11 +141,11 @@ test('the TV board takes turns between Helios power, Recons, Down units and Fiel
   const panel = () => inBoard(host, root => ({open: !root.getElementById('tvSet').hidden,
     rows: [...root.querySelectorAll('#tvSet .tvsetrow')].map(row => row.dataset.tvScreen + (row.querySelector('input').checked ? '' : ' off'))}));
   await inBoard(host, root => root.getElementById('tvScreens').click());
-  expect(await panel()).toEqual({open: true, rows: ['power', 'recon', 'down', 'field', 'sched']});
+  expect(await panel()).toEqual({open: true, rows: ['power', 'recon', 'down', 'field', 'sched', 'wall']});
   await inBoard(host, root => root.querySelector('#tvSet [data-tv-screen="power"] input').click());
   await inBoard(host, root => { for (let n = 0; n < 3; n += 1) root.querySelector('#tvSet [data-tv-screen="field"] [data-tv-move="up"]').click(); });
   await inBoard(host, root => { const box = root.getElementById('tvEvery'); box.value = '20'; box.dispatchEvent(new Event('change')); });
-  expect((await panel()).rows).toEqual(['field', 'power off', 'recon', 'down', 'sched']);
+  expect((await panel()).rows).toEqual(['field', 'power off', 'recon', 'down', 'sched', 'wall']);
   await inBoard(host, root => root.getElementById('tvSetDone').click());
   const set = await tv(host);
   expect((await panel()).open).toBe(false);
@@ -153,7 +153,7 @@ test('the TV board takes turns between Helios power, Recons, Down units and Fiel
   expect(set.head).toBe('Field totals · 10 in the field · 7 up');
   // The choice is kept on this screen.
   expect(await page.evaluate(() => { for (const frame of document.querySelectorAll('iframe')) { try { const v = frame.contentWindow.localStorage.getItem('cos-tv-screens'); if (v) return JSON.parse(v); } catch (_) { /* another origin */ } } return JSON.parse(localStorage.getItem('cos-tv-screens') || 'null'); }))
-    .toEqual({order: ['field', 'power', 'recon', 'down', 'sched'], off: ['power'], every: 20});
+    .toEqual({order: ['field', 'power', 'recon', 'down', 'sched', 'wall'], off: ['power'], every: 20});
   expect(errors).toEqual([]);
 });
 

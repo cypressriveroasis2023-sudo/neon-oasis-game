@@ -263,7 +263,20 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     {reserve.length > 0 && fleetFull !== null && <section className='vrm-sun' aria-label='Without sun'>
       <div className='vrm-sun-head'>
         <div><span className='vrm-eyebrow'>Without sun · GAGO DD3 battery</span><p className='vrm-sun-big'><strong>{fleetFull.toFixed(1)}</strong> days</p>
-          <p className='vrm-sun-lede'>How long a full Helios runs on its 2.8 kWh battery (22.2 V · 126 Ah) with no sun at all, at its real use. {fleetSafe !== null && <>Keeping to the maker's 80% safe limit: <b>{fleetSafe.toFixed(1)} days</b>. </>}Cloudy days still add some charge, so real runs go longer.</p></div>
+          <p className='vrm-sun-lede'>How long a full Helios runs on its 2.8 kWh battery (22.2 V · 126 Ah) with no sun at all, at its real use. {fleetSafe !== null && <>Keeping to the maker's 80% safe limit: <b>{fleetSafe.toFixed(1)} days</b>. </>}Cloudy days still add some charge, so real runs go longer.</p>
+          {/* James, 11 Dec 2026: the Without sun card had room to fill. The runway: every Field unit on one line of days, with the 80% safe limit and a full battery marked. */}
+          {(() => { const span = Math.max(1, Math.ceil(Math.max(fleetFull, ...reserve.map(r => r.fromNow)) + 0.2)), at = (d: number) => Math.max(0, Math.min(100, d / span * 100));
+            return <div className='vrm-runway' aria-label={'Days on battery from now: ' + reserve.map(r => r.name.replace(/^HELIOS\s+/i, '') + ' ' + r.fromNow.toFixed(1)).join(', ')}>
+              <div className='vrm-runway-track'>
+                <i className='vrm-runway-low' style={{width: at(1.5) + '%'}}/>
+                <i className='vrm-runway-mid' style={{left: at(1.5) + '%', width: (at(2.5) - at(1.5)) + '%'}}/>
+                {fleetSafe !== null && <b className='vrm-runway-mark' style={{left: at(fleetSafe) + '%'}}><span>80% · {fleetSafe.toFixed(1)} d</span></b>}
+                <b className='vrm-runway-mark is-full' style={{left: at(fleetFull) + '%'}}><span>Full · {fleetFull.toFixed(1)} d</span></b>
+                {reserve.map((r, k) => <em key={r.installationId} className={'vrm-runway-dot vrm-sun-' + (r.fromNow < 1.5 ? 'low' : r.fromNow < 2.5 ? 'mid' : 'ok')} style={{left: at(r.fromNow) + '%', ['--k' as string]: k % 3}} title={r.name + ' · ' + r.fromNow.toFixed(1) + ' days'}>{k === 0 ? <span>Lowest · {r.name.replace(/^HELIOS\s+/i, '')}</span> : null}</em>)}
+              </div>
+              <div className='vrm-runway-axis'>{Array.from({length: span + 1}, (_, d) => <span key={d} style={{left: at(d) + '%'}}>{d}{d === span ? ' days' : ''}</span>)}</div>
+            </div>; })()}
+        </div>
         <dl className='vrm-sun-facts'>
           <div><dt>Shortest from now</dt><dd>{reserve[0].name.replace(/^HELIOS\s+/i, '')} · {reserve[0].fromNow.toFixed(1)} days</dd></div>
           {healths.length > 0 && <div className={weak.length || watch.length ? 'vrm-sun-short' : 'vrm-sun-even'}><dt>Battery health</dt><dd>{weak.length ? weak.length + ' weak · ' + weak.map(h => h.name.replace(/^HELIOS\s+/i, '') + ' ' + healthLabel(h)).join(', ') : watch.length ? watch.length + ' low on one night · checking again tonight' : 'All ' + healths.length + ' healthy · ' + capKwh[0].toFixed(1) + (capKwh[0].toFixed(1) !== capKwh[capKwh.length - 1].toFixed(1) ? '–' + capKwh[capKwh.length - 1].toFixed(1) : '') + ' kWh'}</dd></div>}

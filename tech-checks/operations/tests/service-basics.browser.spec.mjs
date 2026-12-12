@@ -8,6 +8,7 @@ async function photos(page,skip='',sign=true){for(const input of await page.loca
 const sims = ['00123456789012345670','00123456789012345671','00123456789012345672'];
 async function truck(page) {
   await page.locator('#wlSvcHome [data-wl-svc="inspect"]').click();
+  await page.locator('#wlInspection [data-wl-vehicle="own"]').click();
   for (let n=0;n<8;n++) await page.locator('#wlInspection [data-wl-answer="pass"]').click();
   await expect(page.locator('#wlInspection')).toContainText('ARE YOU TAKING A TRAILER TODAY?');
 }

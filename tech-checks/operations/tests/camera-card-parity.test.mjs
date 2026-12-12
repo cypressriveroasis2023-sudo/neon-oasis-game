@@ -15,6 +15,10 @@ test('camera card uses common visible controls without granting missing actions'
 test('provider channels display only when reported; no added Avigilon forwarded ports',()=>{
  const list=src.slice(src.indexOf('function camsBox'),src.indexOf('const secOf'));
  assert.match(list,/No individual camera readings available here from/);
- assert.match(list,/const camLinks = c => v\.u\.s!=="a" && ip && c\.p/);
+ assert.match(list,/const camLinks = c => !nvrOnly\(v\) && v\.u\.s!=="a" && ip && c\.p/);
+ // James, 11 Dec 2026: Rangers and Spotters (NVR units) open on the unit IP at 81, 80 or 1900, not a camera port.
+ assert.match(src,/const NVR_WEB_PORTS = \[81, 80, 1900\];/);
+ assert.match(src,/const nvrWeb = v => !!v && \(v\.type==="Ranger" \|\| v\.type==="Spotter"\);/);
+ assert.match(src,/const nvrOnly = v => !!v && v\.type==="Ranger";/);
  assert.match(list,/c\.st===1 \? "Online" : c\.st===0 \? "Offline"[\s\S]*"No reading"/);
 });

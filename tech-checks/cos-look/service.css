@@ -39,3 +39,37 @@ html body #appView :is(#view-it,#view-svc) button.cl-has-ico:not(.wl-service-act
 .cl-inline{display:inline-flex;vertical-align:-.2em;margin-right:.4em;color:var(--cl-lux,#d8bf8a)}
 .cl-inline svg{width:1.15em;height:1.15em;display:block}
 .ws-bad .cl-inline,.ws-amber-text .cl-inline,.ws-warnbtn .cl-inline{color:currentColor}
+
+/* One look everywhere (James, 11 Dec 2026: "I love the icons with the light behind them"): every icon tile is the COS
+   Board's glowing tile, a dark line on its own colour. Colours are chrome, never a status; a finished (green) button keeps its green. */
+.cl-ico[data-ico="bringBack"]{--tone:#ff9b50}
+.cl-ico[data-ico="signFor"]{--tone:#2fd3a6}
+.cl-ico[data-ico="install"]{--tone:#4f9dff}
+.cl-ico[data-ico="handOver"]{--tone:#22c3e6}
+.cl-ico[data-ico="whereIs"]{--tone:#b18cff}
+.cl-ico[data-ico="cancelHandoff"]{--tone:#ff7a80}
+.cl-ico[data-ico="truck"]{--tone:#d8bf8a}
+.cl-ico[data-ico="truckCheck"]{--tone:#2fd3a6}
+.cl-ico[data-ico="trailer"]{--tone:#d8bf8a}
+.cl-ico[data-ico="inventory"]{--tone:#7d8bff}
+.cl-ico[data-ico="ticket"]{--tone:#ff8fb0}
+.cl-ico[data-ico="swaps"]{--tone:#22c3e6}
+.cl-ico[data-ico="returnIT"]{--tone:#ff9b50}
+.cl-ico[data-ico="watchful"]{--tone:#a78bfa}
+.cl-ico[data-ico="outToTech"]{--tone:#4f9dff}
+.cl-ico[data-ico="outToSite"]{--tone:#b18cff}
+.cl-ico[data-ico="checkIn"]{--tone:#2fd3a6}
+.cl-ico[data-ico="photo"]{--tone:#ffc94d}
+.cl-ico[data-ico="map"]{--tone:#b18cff}
+.cl-ico[data-ico="refresh"]{--tone:#d8bf8a}
+.cl-ico[data-ico="add"]{--tone:#2fd3a6}
+.cl-ico[data-ico="upload"]{--tone:#4f9dff}
+.cl-ico[data-ico="link"]{--tone:#22c3e6}
+.cl-ico[data-ico="warning"]{--tone:#ffb52e}
+.cl-ico[data-ico="flag"]{--tone:#ff7a80}
+.cl-ico[data-ico="person"]{--tone:#b18cff}
+.cl-ico[data-ico="noPhoto"]{--tone:#9aa7bd}
+html body .cl-ico.cl-ico{border:0!important;color:#0b0e14!important;background:linear-gradient(150deg,color-mix(in srgb,var(--tone,#d8bf8a) 82%,#fff),var(--tone,#d8bf8a) 45%,color-mix(in srgb,var(--tone,#d8bf8a) 72%,#000))!important;
+  box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone,#d8bf8a) 65%,transparent),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html body .cl-ico.cl-ico svg{stroke-width:2.1}
+html body #appView #view-svc #wlSvcHome .wl-service-action-list>button.complete>.cl-ico.cl-ico{--tone:#3fd27f}

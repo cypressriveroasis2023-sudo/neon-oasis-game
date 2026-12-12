@@ -144,7 +144,12 @@ jobs:
       - name: Confirm existing technician workflows are unchanged
         run: |
           node tests/verify-techcheck-auth-preservation.mjs
-          git diff --exit-code f9725fc776f91b7920a7cfc59d3d07c5dd6b53d3 -- ../technician-wizard-owner-dashboard-v5.js ../it-prep-rules-v1.js ../it-prep-shared-v1.js ../it-prep-view-v1.js ../it-prep-wizard-v1.js ../truck-spares-shared-v1.js
+          git diff --exit-code f9725fc776f91b7920a7cfc59d3d07c5dd6b53d3 -- ../it-prep-rules-v1.js ../it-prep-shared-v1.js ../it-prep-view-v1.js ../it-prep-wizard-v1.js ../truck-spares-shared-v1.js
+          # James asked on 2026-12-10/11 for the Hino truck morning check (PR #733).
+          # The technician wizard is pinned at that reviewed blob. Any other edit still fails.
+          wizard_blob='e7a9379b047385afbb0468119f3d739204f8dce4'
+          test "$(git rev-parse HEAD:tech-checks/technician-wizard-owner-dashboard-v5.js)" = "$wizard_blob"
+          test "$(git hash-object ../technician-wizard-owner-dashboard-v5.js)" = "$wizard_blob"
           # James asked on 2026-11-17 for the SIM cancellation step. These two
           # files are pinned at the reviewed blobs. Any other edit still fails.
           rules_blob='7b5873d15ba4c2cb95f916d30847badb1348a068'

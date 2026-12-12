@@ -34,11 +34,12 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
   await expect(host).toBeVisible();
   await expect.poll(()=>inBoard(host,root=>root.querySelectorAll("#tiles .tile").length)).toBe(4);
   const actions=()=>inBoard(host,root=>[...root.querySelectorAll('#panel .card-shortcuts button')].map(x=>[x.firstChild.textContent,x.disabled]));
-  for(const [label,seen,canCheck] of [
-    ['Helios 001','HELIOS 001 / Cam 1',true],
-    ['Spotter 002','SPOTTER 002 / Cam 1',true],
-    ['Sniper 301','Avigilon fixture channel',true],
-    ['RII-004','No individual camera readings available here from Recon cloud',false],
+  // James, 11 Dec 2026: Star4Live (Alibi) units get the Camera Desk in place of the playback note.
+  for(const [label,seen,canCheck,desk] of [
+    ['Helios 001','HELIOS 001 / Cam 1',true,true],
+    ['Spotter 002','SPOTTER 002 / Cam 1',true,true],
+    ['Sniper 301','Avigilon fixture channel',true,false],
+    ['RII-004','No individual camera readings available here from Recon cloud',false,false],
   ]){
    const opened=await inBoard(host,(root,label)=>{
      for(const kind of ['up','down','issues','unknown']){
@@ -49,13 +50,14 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
      return false;
    },label);
    assert.equal(opened,true,label+' can be reached through its camera-status tile');
-   assert.deepEqual(await actions(),[['Cameras',false],['Router',true],['Other apps',false],['Fix record',false]]);
+   assert.deepEqual(await actions(),[['Cameras',false],['Router',true],['Other apps',false],...(desk?[['Camera Desk',false]]:[]),['Fix record',false]]);
    assert.equal(await inBoard(host,root=>root.querySelector('.t-ck').disabled),!canCheck);
    await inBoard(host,root=>root.querySelector('[aria-controls="cameraRows"]').click());
    assert((await inBoard(host,root=>root.getElementById('cameraRows').textContent)).includes(seen));
    await inBoard(host,root=>root.querySelector('[aria-controls="cardApps"]').click());
    assert.equal(await inBoard(host,root=>root.getElementById('cardApps').open),true);
-   assert((await inBoard(host,root=>root.querySelector('.card-playback').textContent)).includes('not available'));
+   if(desk) assert.equal(await inBoard(host,root=>!!root.getElementById('cardDesk') && !root.querySelector('.card-playback')),true);
+   else assert((await inBoard(host,root=>root.querySelector('.card-playback').textContent)).includes('not available'));
    assert(!(await inBoard(host,root=>root.getElementById('panel').textContent)).includes('Send to IT'));
    await inBoard(host,root=>root.querySelector('#panel .close').click());
   }

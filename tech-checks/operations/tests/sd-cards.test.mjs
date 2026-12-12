@@ -1,0 +1,36 @@
+// SD cards client (James, 11 Dec 2026): only well-formed rows reach the board.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseSdReport, readSdCards} from '../src/sdCards.ts';
+test('a report keeps known verdicts only', () => {
+  const r = parseSdReport({day: '2026-12-10', counts: {red: 2}, cameras: [{unit: 'A', camera: 'A1', verdict: 'red', reason: 'x'}, {unit: 'B', camera: 'B1', verdict: 'purple'}]});
+  assert.equal(r.cameras.length, 1);
+  assert.deepEqual(r.counts, {red: 2, offline: 0, login: 0, amber: 0, green: 0, grey: 0, notChecked: 0, underWeek: 0});
+  assert.equal(r.schedule, null);
+  assert.equal(parseSdReport({day: 'yesterday'}), null);
+});
+test('a refused read hides the tab', async () => {
+  assert.deepEqual(await readSdCards(async () => ({status: 403, json: async () => ({})}), 't'), {ok: false, status: 403});
+  assert.deepEqual(await readSdCards(async () => ({status: 200}), null), {ok: false, status: 401});
+});
+test('offline cameras and the Watchful schedule come through', () => {
+  const r = parseSdReport({day: '2026-12-10', counts: {offline: 3}, cameras: [{unit: 'A', camera: 'A1', verdict: 'offline', reason: 'Offline in the field'}],
+    schedule: {counts: {gap: 1, extra: 0, match: 2, unlinked: 0}, cameras: [{unit: 'H', camera: 'H2', verdict: 'gap', gapMin: 60, gaps: ['Mon 5:00 AM to 6:00 AM', 7]}, {unit: 'X', camera: 'X1', verdict: 'match'}]}});
+  assert.equal(r.cameras[0].verdict, 'offline');
+  assert.equal(r.counts.offline, 3);
+  assert.equal(r.schedule.cameras.length, 2);   // match rows come too, for the unit card
+  assert.equal(r.schedule.cameras[1].verdict, 'match');
+  assert.deepEqual(r.schedule.cameras[0].gaps, ['Mon 5:00 AM to 6:00 AM']);
+});
+// Card sizes (James, 12 Dec 2026): sizes by count, by model, and the smallest cards by site.
+test('card sizes come through, odd sizes and rows dropped', () => {
+  const r = parseSdReport({day: '2026-12-11', counts: {}, cameras: [], cards: {at: '2026-12-12T13:00:00Z', noCard: 13, unknown: 86, smallest: 128, drivesUnknown: 55,
+    sizes: [{size: '128 GB', gb: 128, n: 18, field: 18, shop: 0}, {size: 'huge', n: 1}], drives: [{size: '1 TB', gb: 1024, n: 58}],
+    models: [{model: 'ALI-PB81-AI-D', n: 4, sizes: {'128 GB': 4, bad: 2}, noCard: 0, unknown: 0}],
+    small: [{unit: 'SS053', camera: 'SS053_1', customer: 'Preload LLC', model: 'ALI-PB81-AI-D', gb: 128}, {unit: 7}]}});
+  assert.equal(r.cards.sizes.length, 1);
+  assert.equal(r.cards.noCard, 13);
+  assert.deepEqual(r.cards.models[0].sizes, {'128 GB': 4});
+  assert.equal(r.cards.small.length, 1);
+  assert.equal(parseSdReport({day: '2026-12-11', counts: {}, cameras: []}).cards, null);
+});

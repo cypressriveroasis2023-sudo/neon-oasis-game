@@ -11,14 +11,14 @@ test('the board carries no fleet data and reads nothing itself', () => {
   // This repository is public. Unit names, customers, addresses and IPs reach the board from the signed-in feed only.
   const files = readdirSync(new URL('../src/cosBoard/', import.meta.url), {recursive: true}).map(name => String(name).replace(/\\/g, '/')).sort();
   assert.deepEqual(files, [
-    'boardApp.ts', 'boardCard.ts', 'boardData.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
+    'boardApp.ts', 'boardBold.ts', 'boardCard.ts', 'boardData.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
     'managerStockPhone.ts',
   ]);
   const map = JSON.parse(read('../src/cosBoard/boardMap.json'));
   // A plain base map of Texas and its projection numbers. No pins, units or sites.
   assert.deepEqual(Object.keys(map).sort(), ['N', 'W', 'counties', 'h', 'hl', 'hwy', 'kx', 'lakes', 'land', 'places', 'rivers', 'roads', 'states', 'urban', 'w']);
-  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts')]) {
+  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts'), read('../src/cosBoard/boardBold.ts')]) {
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|googleapis|gstatic|supabase\.co|execute_sql/i);
   }
 });
@@ -63,8 +63,9 @@ test('the board is isolated from the rest of COS and sends nothing itself', () =
   // On a unit's page: the system and port links, and each camera's Web and HTTPS page; on the manager view a
   // handoff's signed report and each of its photos; on the Punch list, Router far from site's map link; and (3 Dec 2026)
   // an Avigilon unit's port links on its card plus each camera's Web and HTTPS links on the Cameras tab; and the Helios IP
-  // speaker's Web link on the card and on the Cameras tab.
-  assert.equal(links.length, 14);
+  // speaker's Web link on the card and on the Cameras tab; and (11 Dec 2026) a Ranger or Spotter's Web :81/:80/:1900 links.
+  // and (11 Dec 2026) the folded All web ports links.
+  assert.equal(links.length, 16);
   for (const link of links) assert.match(link, /href:[^,}]+,target:"_blank",rel:"noopener noreferrer"/);
 });
 
@@ -107,13 +108,15 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
 test('the TV board is the board itself drawn large, switched on and off, with no count of its own', () => {
   // One tally, drawn two ways: the TV takes the views and the counts the board has just worked out.
   // The board's tiles count what its family chips are showing; the TV has no chips and counts every unit.
-  assert.match(app, /if\(TV\.on\)\{ for\(const v of vs\) c\[v\.status\]\+\+; drawTv\(vs, c\); return; \}/);
+  // James, 12 Dec 2026 ("all numbers to match everywhere"): both use the one rule, countsOf.
+  assert.match(app, /if\(TV\.on\)\{ drawTv\(vs, countsOf\(vs\)\); return; \}/);
+  assert.match(app, /Object\.assign\(c, countsOf\(vs\.filter\(inFamily\)\)\);/);
   assert.match(app, /const inFamily = \(v:any\) => S\.fam === "all" \|\| v\.fam === S\.fam;/);
   assert.match(app, /const tile=\(key,cls\)=>h\("div",\{class:"tile "\+cls\+\(c\[key\]\?"":" zero"\)\},h\("span",\{class:"num",text:c\[key\]\}\),h\("span",\{class:"lab",text:LABEL\[key\]\}\)\);/);
   // It lists what needs someone: down first, then camera issues. Never a unit in the shop, never an unknown one as down.
   assert.match(app, /const down=\[\.\.\.vs\.filter\(v=>v\.status==="down"\)\.sort\(byName\), \.\.\.vs\.filter\(v=>v\.status==="issues"\)\.sort\(byName\)\];/);
   // The screens take turns from the board's own units: nothing here reads a feed or counts on its own.
-  assert.match(app, /const TV_SCREENS = \[\["power","Helios power"\],\["recon","Recons"\],\["down","Down units"\],\["field","Field totals"\],\["sched","Today's schedule"\]\];/);
+  assert.match(app, /const TV_SCREENS = \[\["power","Helios power"\],\["recon","Recons"\],\["down","Down units"\],\["field","Field totals"\],\["sched","Today's schedule"\],\["wall","Video wall"\]\];/);
   // The schedule screen only shows what COS saved from mHelpDesk; an old read says so, and another day's never shows.
   assert.match(app, /if\(sc\.day!==chicagoDay\(new Date\(\)\)\) return \{jobs:\[\], old:true, stale:true, readAt:sc\.readAt\};/);
   assert.match(app, /TV\.vs=vs; TV\.c=c;/);
@@ -315,7 +318,7 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| v\.place!=="field" \|\| !checkPid\(v\) \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // A single check button is followed immediately by its result, without a quiz.
-  assert.match(app, /dg, tools, cb, camsBox\(v\), h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
+  assert.match(app, /dg, tools, cb, camsBox\(v\), deskBox\(v\) \|\| h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.

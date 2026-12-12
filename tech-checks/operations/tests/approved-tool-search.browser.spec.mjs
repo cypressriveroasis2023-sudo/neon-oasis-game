@@ -52,7 +52,7 @@ test('primary More selection and responsive drawer keyboard controls remain usab
   const {app,state}=await mount(page);
   const mobile=info.project.use.viewport.width<=700;
   const nav=app.getByRole('navigation',{name:mobile?'Mobile Operations navigation':'COS Operations',exact:true});
-  const more=nav.getByRole('button',{name:'More',exact:true});await expect(more).toHaveClass(/cos-approved-selected/);await expect(more).toHaveCSS('background-color','rgb(200, 13, 36)');
+  const more=nav.getByRole('button',{name:'More',exact:true});await expect(more).toHaveClass(/cos-approved-selected/);await expect(more).toHaveCSS('color','rgb(255, 255, 255)'); // 11 Dec 2026 (4b4f22f): selected is white with a glow, not a red block
   await expect(nav.getByRole('button')).toHaveCount(mobile?6:5); // 6 Dec 2026: phone bar adds Power (Victron)
   if(mobile){
     await more.click();const menu=app.getByRole('dialog',{name:'Operations navigation'});await expect(menu).toBeVisible();

@@ -47,7 +47,7 @@ export function decorate(root = document) {
   }
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./service.css?v=cl-v1', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./service.css?v=onelook-20261211', import.meta.url).href; document.head.append(css);
   const desk = document.createElement('link'); desk.rel = 'stylesheet'; desk.href = new URL('./desk.css?v=it-compact-20261201', import.meta.url).href; document.head.append(desk);
   let queued = false;
   const run = () => { if (queued) return; queued = true; queueMicrotask(() => { queued = false; decorate(); }); };
