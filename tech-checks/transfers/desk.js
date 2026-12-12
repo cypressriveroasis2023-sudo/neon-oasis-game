@@ -378,11 +378,11 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     if(asListed){
      const confirm=element('input');confirm.type='checkbox';confirm.required=true;confirm.checked=item.receivedAsListed===true;confirm.dataset.transferItem=String(index);confirm.dataset.transferField='receivedAsListed';confirm.onchange=()=>{item.receivedAsListed=confirm.checked;item.missing=false;changed();};group.append(label('I received this equipment as listed',confirm));
      group.append(button('Something is different or missing',()=>{item.receiptMode='difference';item.receivedAsListed=false;item.family='';item.unit_tag='';item.simText='';item.partsText='';if(install)item.batteryText='';changed();render(transfer);},true));
-    }else group.append(element('p','Record what you actually received. The differences will be saved for IT / Owner review.'),button('Receive this equipment as listed',()=>{item.receiptMode='as_listed';item.receivedAsListed=false;item.missing=false;listed();if(!install)draft.photos=draft.photos.filter(photo=>photo.equipment_key!==item.equipment_key);changed();render(transfer);},true));
+    }else group.append(element('p','Record what you actually received. The differences will be saved for IT / Owner review.'),button('Receive this equipment as listed',()=>{item.receiptMode='as_listed';item.receivedAsListed=false;item.missing=false;listed();changed();render(transfer);},true));
    }
    if(draft.kind==='receipt'&&!asListed){const missing=element('input');missing.type='checkbox';missing.checked=item.missing;missing.onchange=()=>{item.missing=missing.checked;changed();render(transfer);};const missingLabel=label('I did not receive this item',missing);missingLabel.dataset.missingChoice='';group.append(missingLabel);}
    if(draft.kind==='receipt'&&!item.missing)serviceChecks(group,item,expected,transfer);
-   if(asListed&&(install||item.requirePhoto||hasProblem(item))){if(!install&&!item.requirePhoto){const note=element('p','You marked a Problem. Take a photo that shows it.','tc-purpose-note');note.dataset.photoNote='';group.append(note);}photoField(group,item,index);}
+   if(asListed){if(!install&&!item.requirePhoto&&hasProblem(item)){const note=element('p','You marked a Problem. Take a photo that shows it.','tc-purpose-note');note.dataset.photoNote='';group.append(note);}else if(!install&&!item.requirePhoto){const note=element('p','Worth a photo of what arrived, even when it is all correct.','tc-purpose-note');note.dataset.photoNote='';group.append(note);}photoField(group,item,index);}
    if(!item.missing&&!asListed){
     const usePolicy=simPolicy&&draft.kind==='checkout';
     const swapping=usePolicy&&checkoutIntent()==='swap';
