@@ -114,6 +114,10 @@ const WALL_CSS = `
 .wtile:focus-visible{outline-color:var(--cos-lux,#d8bf8a)}
 .wpic{position:relative;aspect-ratio:16/9;background:#05070a;display:flex;align-items:center;justify-content:center}
 .wpic video,.wpic img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.wpic img.wwait{background:linear-gradient(100deg,#0b0e14 30%,#1a2030 50%,#0b0e14 70%);background-size:300% 100%;animation:wshim 1.1s linear infinite}
+.wpic img.wnopic{background:#0b0e14}
+@keyframes wshim{0%{background-position:100% 0}100%{background-position:0 0}}
+@media (prefers-reduced-motion:reduce){.wpic img.wwait{animation:none}}
 .wpic.big{aspect-ratio:auto;max-height:70vh;border-radius:10px;overflow:hidden}.wpic.big video{object-fit:contain;max-height:70vh}
 .wnone{font-size:12px;opacity:.7;padding:10px;text-align:center}
 .wst{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:800;text-transform:uppercase;background:#2fb867;color:#062012}
@@ -1891,9 +1895,7 @@ async function camPicture(id){
   if(!WALL.cams && hooks.wall && typeof hooks.wall.read==="function"){ try{ const r=await hooks.wall.read(); if(r && r.ok===true){ WALL.cams=r.data; WALL.at=Date.now(); } }catch(_){} }
   const c=(WALL.cams||[]).find(x=>x.id===id);
   if(!c || !c.url) return "";
-  const have=WALL.pics && WALL.pics.get(c.url); if(have) return have;
-  const src=await wallFrame(c.url).catch(()=>"");
-  if(src) (WALL.pics=WALL.pics||new Map()).set(c.url, src);
+  const src=await wallGet(c).catch(()=>null);
   return src;
 }
 function deskBox(v){
@@ -3371,7 +3373,7 @@ function tvWallDraw(){
   box.replaceChildren(
     h("div",{class:"tvwhead"},h("b",{text:"Video wall"}),h("span",{text:" · "+TV.sets.wall.head}),pages>1 ? h("span",{class:"tvstep",text:(page+1)+" / "+pages}) : null),
     h("div",{class:"tvwgrid"},...rows.slice(page*TV_WALL_PER,page*TV_WALL_PER+TV_WALL_PER).map(x=>h("div",{class:"tvwtile w-"+x.st},
-      h("div",{class:"wpic"},wallVideo(x.c.url,true),h("span",{class:"wst",text:WALL_WORD[x.st]}),x.c.takenAt ? h("span",{class:"wage"+(wallOld(x.c.takenAt)?" old":""),text:wallAge(x.c.takenAt)}) : null),
+      h("div",{class:"wpic"},wallVideo(x.c,true),h("span",{class:"wst",text:WALL_WORD[x.st]}),x.c.takenAt ? h("span",{class:"wage"+(wallOld(x.c.takenAt)?" old":""),text:wallAge(x.c.takenAt)}) : null),
       h("div",{class:"wcap"},h("b",{text:x.c.camera}),h("small",{text:[x.c.unit,x.site].filter(Boolean).join(" · ")}))))));
 }
 
@@ -3603,7 +3605,8 @@ async function loadWall(){
   try{
     const r = await hooks.wall.read();
     if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabWall").hidden = true; if(S.view==="wall") drawWall(); return; }
-    WALL.cams = r.data; WALL.at = Date.now(); WALL.vids = new Map(); WALL.memo = null; WALL.q2 = [];   // new links: old players go
+    WALL.cams = r.data; WALL.at = Date.now(); WALL.memo = null;   // pictures are kept by camera + picture time, so a refresh keeps them (13 Dec)
+    wallWarm();
     $("tabWall").hidden = false;
     if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true) WALL.drops=d.data; }catch(_){} }
     if(S.view==="wall") drawWall();
@@ -3647,34 +3650,75 @@ const wallOld = iso => { const t=Date.parse(iso||""); return !isFinite(t) || Dat
    a few video players alive on a page, so most tiles never drew. Now each picture is decoded once, a few at a time, by a
    player that is then let go, and kept as an ordinary image (JPEG in memory). If a phone will not hand the frame over
    (no CORS, or it times out), that tile falls back to the old player. A tile's image is kept, so a redraw reuses it. */
-const WALL_DECODE_AT_ONCE = 3;
-function wallVideo(url, eager){
-  WALL.vids=WALL.vids||new Map();
-  const kept=WALL.vids.get(url); if(kept && !eager) return kept;
-  const done=WALL.pics && WALL.pics.get(url);
+/* James, 13 Dec 2026 ("I see the blank blue screen when I scroll up or down and the last pic taken shows slowly. I need
+   this to be super fast"). Each picture now comes, fastest first, from: this page's memory; this phone's own saved copy
+   (kept between visits, by camera and picture time); the JPEG another phone already made (Tech Check keeps it as
+   thumbs/<id>-<time>.jpg); and only last from the one-frame clip, which this phone then turns into a JPEG once and hands
+   back, so nobody has to do it again. Pictures are keyed by camera + picture time, not by the link, so a refresh no
+   longer throws them away; the whole list loads ahead of the scroll, the ones on screen first. */
+const WALL_DECODE_AT_ONCE = 3, WALL_FETCH_AT_ONCE = 8, WALL_CACHE = "cos-wall-v1";
+const wallKey = c => c.id+"@"+(c.takenAt||"");
+function wallCacheReq(key){ return new Request(location.origin+"/__cos_wall__/"+encodeURIComponent(key)); }
+async function wallCacheGet(key){ try{ if(typeof caches==="undefined") return null; const c=await caches.open(WALL_CACHE); const r=await c.match(wallCacheReq(key)); return r ? URL.createObjectURL(await r.blob()) : null; }catch(_){ return null; } }
+async function wallCachePut(key, blob){ try{ if(typeof caches==="undefined" || !blob) return; const c=await caches.open(WALL_CACHE); await c.put(wallCacheReq(key), new Response(blob,{headers:{"content-type":"image/jpeg"}})); }catch(_){} }
+/* One camera's picture as a blob: URL (null if none could be had). Shared by the tiles, the big view, the TV and the card. */
+function wallGet(c){
+  if(!c || !c.url) return Promise.resolve(null);
+  const key=wallKey(c);
+  WALL.pics=WALL.pics||new Map(); WALL.wait=WALL.wait||new Map();
+  const have=WALL.pics.get(key); if(have) return Promise.resolve(have);
+  const busy=WALL.wait.get(key); if(busy) return busy;
+  const job=(async()=>{
+    let src=await wallCacheGet(key);
+    if(!src && c.thumb && hooks && hooks.wall && typeof hooks.wall.picture==="function"){ src=await wallSlot("fetch", async()=>{ try{ const b=await hooks.wall.picture(c.thumb); if(!b) return null; void wallCachePut(key,b); return URL.createObjectURL(b); }catch(_){ return null; } }); }
+    if(!src){
+      const made=await wallSlot("decode", ()=>wallFrameBlob(c.url).catch(()=>null));
+      if(made){ src=URL.createObjectURL(made); void wallCachePut(key,made);
+        if(hooks && hooks.wall && typeof hooks.wall.thumb==="function" && c.takenAt) hooks.wall.thumb(c.id, c.takenAt, made).then(u=>{ if(u) c.thumb=u; }).catch(()=>{}); }
+    }
+    if(src) WALL.pics.set(key, src);
+    WALL.wait.delete(key);
+    return src;
+  })();
+  WALL.wait.set(key, job);
+  return job;
+}
+/* Two small queues: plain downloads (8 at once) and clip-to-picture turns (3 at once; a phone keeps few players). */
+function wallSlot(kind, work){
+  WALL.slots=WALL.slots||{fetch:{n:0,q:[]},decode:{n:0,q:[]}};
+  const s=WALL.slots[kind], max=kind==="fetch" ? WALL_FETCH_AT_ONCE : WALL_DECODE_AT_ONCE;
+  return new Promise(done=>{
+    const run=()=>{ s.n++; Promise.resolve().then(work).then(done,()=>done(null)).finally(()=>{ s.n--; const next=s.q.shift(); if(next) next(); }); };
+    if(s.n<max) run(); else s.q.push(run);
+  });
+}
+/* A tile's picture: shows at once when it is already here, else a loading shimmer until it comes. */
+function wallVideo(c, eager){
   const img=h("img",{alt:"","aria-hidden":"true",decoding:"async"});
-  if(done) img.src=done;
-  else if(eager) wallDecode(url, img, true);
-  else img.dataset.src=url;
-  if(!eager) WALL.vids.set(url, img);
+  const have=WALL.pics && WALL.pics.get(wallKey(c));
+  if(have){ img.src=have; return img; }
+  img.className="wwait";
+  const show=()=>wallGet(c).then(src=>{ if(src){ img.src=src; img.classList.remove("wwait"); } else { img.classList.remove("wwait"); img.classList.add("wnopic"); } });
+  if(eager) void show(); else { img.dataset.wall=String(c.id); WALL.lazy=WALL.lazy||new Map(); WALL.lazy.set(img, show); }
   return img;
 }
-function wallDecode(url, img, first){
-  WALL.q2=WALL.q2||[]; WALL.busyN=WALL.busyN||0;
-  if(first) WALL.q2.unshift([url,img]); else WALL.q2.push([url,img]);
-  wallPump();
+/* While the board is open, a desk (or the TV) quietly makes the JPEGs that are still missing, one at a time, so the wall
+   is ready before anyone scrolls it. A phone does this only while the Wall itself is open. */
+function wallWarm(){
+  clearTimeout(WALL.warmT);
+  const step=()=>{
+    if(!WALL.cams || document.hidden) { WALL.warmT=setTimeout(step, 20000); return; }
+    const wide=window.innerWidth>=900, onWall=S.view==="wall" || (TV && TV.on);
+    if(!wide && !onWall){ WALL.warmT=setTimeout(step, 20000); return; }
+    const next=WALL.cams.find(c=>c.url && !c.thumb && !(WALL.pics && WALL.pics.get(wallKey(c))) && !(WALL.tried && WALL.tried.has(wallKey(c))));
+    if(!next) return;
+    (WALL.tried=WALL.tried||new Set()).add(wallKey(next));
+    wallGet(next).finally(()=>{ WALL.warmT=setTimeout(step, onWall ? 50 : 400); });
+  };
+  WALL.warmT=setTimeout(step, 1500);
 }
-function wallPump(){
-  while(WALL.busyN < WALL_DECODE_AT_ONCE && WALL.q2.length){
-    const [url,img]=WALL.q2.shift();
-    const have=WALL.pics && WALL.pics.get(url); if(have){ img.src=have; continue; }
-    WALL.busyN++;
-    wallFrame(url).then(src=>{ (WALL.pics=WALL.pics||new Map()).set(url, src); img.src=src; },
-      ()=>{ const v=h("video",{muted:true,playsinline:true,preload:"auto","aria-hidden":"true"}); v.muted=true; v.src=url+"#t=0.01"; img.replaceWith(v); })
-      .finally(()=>{ WALL.busyN--; wallPump(); });
-  }
-}
-function wallFrame(url){
+function wallFrame(url){ return wallFrameBlob(url).then(b=>URL.createObjectURL(b)); }
+function wallFrameBlob(url){
   return new Promise((ok,no)=>{
     const v=document.createElement("video"); v.muted=true; v.playsInline=true; v.setAttribute("playsinline",""); v.crossOrigin="anonymous"; v.preload="auto";
     v.style.cssText="position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:0;pointer-events:none";
@@ -3696,7 +3740,7 @@ function wallFrame(url){
       if(black(cv) && ++tries<3){ setTimeout(draw, 400); return; }
       if(tries>=3) return end(new Error("black"));
       drawn=true; try{ v.pause(); }catch(_){}
-      cv.toBlob(b=>b ? end(null, URL.createObjectURL(b)) : end(new Error("blob")), "image/jpeg", 0.82);
+      cv.toBlob(b=>b ? end(null, b) : end(new Error("blob")), "image/jpeg", 0.82);
     }catch(e){ end(e); } };
     v.addEventListener("loadeddata",()=>{
       if(typeof v.requestVideoFrameCallback==="function") v.requestVideoFrameCallback(()=>requestAnimationFrame(draw));
@@ -3709,10 +3753,14 @@ function wallFrame(url){
 }
 function wallLazy(box){
   try{ if(WALL.io) WALL.io.disconnect(); }catch(_){}
-  const go=el=>{ const u=el.dataset.src; el.removeAttribute("data-src"); if(u) wallDecode(u, el, false); };
-  if(typeof IntersectionObserver==="undefined"){ box.querySelectorAll("img[data-src]").forEach(go); return; }
-  WALL.io=new IntersectionObserver(es=>{ for(const e of es) if(e.isIntersecting){ WALL.io.unobserve(e.target); go(e.target); } },{rootMargin:"300px"});
-  box.querySelectorAll("img[data-src]").forEach(v=>WALL.io.observe(v));
+  const imgs=[...box.querySelectorAll("img[data-wall]")];
+  const go=el=>{ const f=WALL.lazy && WALL.lazy.get(el); if(f){ WALL.lazy.delete(el); el.removeAttribute("data-wall"); f(); } };
+  if(typeof IntersectionObserver!=="undefined"){
+    WALL.io=new IntersectionObserver(es=>{ for(const e of es) if(e.isIntersecting){ WALL.io.unobserve(e.target); go(e.target); } },{rootMargin:"1200px 0px"});
+    imgs.forEach(v=>WALL.io.observe(v));
+  }
+  // then the rest of the list, in order, so scrolling finds them ready
+  clearTimeout(WALL.allT); WALL.allT=setTimeout(()=>imgs.forEach(el=>{ if(el.isConnected) go(el); }), 600);
 }
 function drawWall(){
   const box=$("wallBody"); if(!box) return;
@@ -3742,7 +3790,7 @@ function drawWall(){
     if(x.unitOnly) return unitTile(x);
     const c=x.c, old=wallOld(c.takenAt);
     return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWallBig(); }},
-      h("div",{class:"wpic"}, c.url ? wallVideo(c.url,false) : h("div",{class:"wnone",text: wallWhy(x)}),
+      h("div",{class:"wpic"}, c.url ? wallVideo(c,false) : h("div",{class:"wnone",text: wallWhy(x)}),
         h("span",{class:"wst",text:WALL_WORD[x.st]}),
         c.takenAt ? h("span",{class:"wage"+(old?" old":""),text:wallAge(c.takenAt)}) : null,
         c.url && c.ok===false ? h("span",{class:"wfail",text:"Last try failed"}) : null),
@@ -3775,7 +3823,7 @@ function drawWallBig(){
       h("div",{class:"wbigin"},
         h("div",{class:"wbighead"},h("div",null,h("b",{text:c.camera}),h("small",{text:[c.unit,open.site].filter(Boolean).join(" · ")})),
           h("button",{class:"close",type:"button",onclick:()=>{ WALL.open=null; drawWallBig(); }},"Close")),
-        h("div",{class:"wpic big w-"+open.st}, c.url ? wallVideo(c.url,true) : h("div",{class:"wnone",text:"No picture yet"}),h("span",{class:"wst",text:WALL_WORD[open.st]})),
+        h("div",{class:"wpic big w-"+open.st}, c.url ? wallVideo(c,true) : h("div",{class:"wnone",text:"No picture yet"}),h("span",{class:"wst",text:WALL_WORD[open.st]})),
         h("p",{class:"note",text: c.takenAt ? "Picture taken "+wallAge(c.takenAt)+"."+(wallOld(c.takenAt) ? " This is more than 3 hours old"+(open.st==="down" ? ": the camera is down, so this is how it last looked." : ".") : "")+(c.ok===false && c.error ? " Latest try"+(c.triedAt ? " "+wallAge(c.triedAt) : "")+": "+c.error+", so this is the last good picture." : "") : "COS has no picture from this camera yet."+(c.error ? " Last try: "+c.error+"." : "")}),
         WALL.msg ? h("p",{class:"dk-msg"+(WALL.busy?" run":" err"),role:"status",text:WALL.msg}) : null,
         h("div",{class:"links"},
@@ -3783,7 +3831,7 @@ function drawWallBig(){
             WALL.busy=true; WALL.msg="Taking a new picture… a few seconds."; drawWallBig();
             const r=await hooks.wall.snap(c.id);
             WALL.busy=false;
-            if(r && r.ok){ c.url=r.url; c.takenAt=r.takenAt; c.ok=true; c.error=null; WALL.msg=""; WALL.memo=null; drawWall(); } else { WALL.msg=(r && r.error) || "No picture came back."; drawWallBig(); } }},WALL.busy ? "Taking…" : "Take a new picture") : null,
+            if(r && r.ok){ c.url=r.url; c.takenAt=r.takenAt; c.thumb=null; c.ok=true; c.error=null; WALL.msg=""; WALL.memo=null; drawWall(); } else { WALL.msg=(r && r.error) || "No picture came back."; drawWallBig(); } }},WALL.busy ? "Taking…" : "Take a new picture") : null,
           open.v ? h("button",{class:"dk-go alt",type:"button",onclick:()=>{ WALL.open=null; drawWallBig(); openByName(c.unit,true); }},"Open unit") : null))));
   }
   slot.replaceChildren(...kids);

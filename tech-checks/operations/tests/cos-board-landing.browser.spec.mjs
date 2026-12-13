@@ -1695,6 +1695,33 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   expect(state.errors).toEqual([]);
 });
 
+// James, 13 Dec 2026 ("blank blue screen when I scroll ... the last pic taken shows slowly ... super fast"): a picture another
+// phone already turned into a JPEG is shown from that JPEG, fetched once; going back to the Wall does not fetch it again,
+// and a tile still loading shows a shimmer, not a blank.
+test('the Wall shows kept JPEGs at once and keeps them when you come back', async ({page}) => {
+  const {host, state} = await phoneBoard(page);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  let thumbGets = 0;
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors})
+    : route.request().postDataJSON().action === 'drops' ? route.fulfill({status: 200, headers: cors, json: {drops: []}})
+    : route.fulfill({status: 200, headers: cors, json: {cameras: [
+      {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: '2026-10-06T17:00:00Z', ok: true, url: base + '1.mp4?token=t', thumb: base + 'thumbs/1-1791306000.jpg?token=t'}]}}));
+  await page.route('**/storage/v1/object/sign/camera-wall/thumbs/**', route => { thumbGets++; return route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.from([0xff, 0xd8, 0xff, 0xd9])}); });
+  await page.route('**/storage/v1/object/sign/camera-wall/1.mp4**', route => route.fulfill({status: 404}));
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').classList.contains('wwait'))).toBe(false);
+  expect(thumbGets).toBe(1);
+  // leave and come back: drawn from memory, no second download
+  await inBoard(host, root => root.getElementById('tabBoard')?.click() || root.querySelector('[id^="tab"]').click());
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  expect(thumbGets).toBe(1);
+  expect(state.errors).toEqual([]);
+});
+
 // Look pictures only (SHOT_DIR set): the unit card's menus, the Camera Desk with results and the SD cards tab.
 test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => {
   test.skip(!process.env.SHOT_DIR, 'pictures only');
