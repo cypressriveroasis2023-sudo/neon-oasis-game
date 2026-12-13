@@ -382,7 +382,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    }
    if(draft.kind==='receipt'&&!asListed){const missing=element('input');missing.type='checkbox';missing.checked=item.missing;missing.onchange=()=>{item.missing=missing.checked;changed();render(transfer);};const missingLabel=label('I did not receive this item',missing);missingLabel.dataset.missingChoice='';group.append(missingLabel);}
    if(draft.kind==='receipt'&&!item.missing)serviceChecks(group,item,expected,transfer);
-   if(asListed){if(!install&&!item.requirePhoto&&hasProblem(item)){const note=element('p','You marked a Problem. Take a photo that shows it.','tc-purpose-note');note.dataset.photoNote='';group.append(note);}else if(!install&&!item.requirePhoto){const note=element('p','Worth a photo of what arrived, even when it is all correct.','tc-purpose-note');note.dataset.photoNote='';group.append(note);}photoField(group,item,index);}
+   if(asListed&&(install||item.requirePhoto||hasProblem(item))){if(!install&&!item.requirePhoto){const note=element('p','You marked a Problem. Take a photo that shows it.','tc-purpose-note');note.dataset.photoNote='';group.append(note);}photoField(group,item,index);}
    if(!item.missing&&!asListed){
     const usePolicy=simPolicy&&draft.kind==='checkout';
     const swapping=usePolicy&&checkoutIntent()==='swap';

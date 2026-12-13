@@ -23,18 +23,22 @@ test('photos are still cleared when the unit itself is taken off the handoff', (
  assert.match(desk,/Its draft answers and photos will be cleared/);
 });
 
-test('the camera is offered on every as-listed receipt, not only installs', () => {
- assert.match(desk,/if\(asListed\)\{/);
- assert.ok(!desk.includes('if(asListed&&(install||item.requirePhoto||hasProblem(item)))'),
-   'the photo field is still gated to installs and problems');
+test('a truck receipt stays one confirmation against IT\'s own photo', () => {
+ // Not an oversight: the receipt shows the photo IT took and the tech confirms
+ // against it. Adding a second camera here broke transfer-purpose.browser,
+ // which pins that design. The evidence comes from the sending end.
+ assert.ok(desk.includes('if(asListed&&(install||item.requirePhoto||hasProblem(item)))'),
+   'the photo field must stay gated to installs and problems');
+ assert.match(desk,/originalEvidence\(group,transfer,item,expected\)/);
 });
 
 test('a Problem still asks for a photo of the problem, in those words', () => {
  assert.match(desk,/You marked a Problem\. Take a photo that shows it\./);
 });
 
-test('an all-correct spare receipt invites a photo without demanding one', () => {
- // Nothing is refused here. James asked for one tap; this adds the chance to
- // leave evidence, not a block that can strand a tech in a yard.
- assert.match(desk,/Worth a photo of what arrived, even when it is all correct\./);
+test('the photo a tech took survives switching to the quick path', () => {
+ // The one real fault: a tech who had already photographed the unit lost it
+ // by tapping Receive as listed.
+ const branch=/receiptMode='as_listed';item\.receivedAsListed=false;item\.missing=false;listed\(\);changed\(\);/;
+ assert.match(desk,branch);
 });
