@@ -3712,7 +3712,9 @@ function drawSd(){
         /* a recorder (.19) reports its hard drive, which runs full and overwrites, so its free space is left out */
         if(x.totalMb) facts.push(fact("sd","#d8bf8a",gb(x.totalMb)+(x.recorder ? " recorder drive" : " card"+(x.freeMb!=null ? " · "+gb(x.freeMb)+" free" : ""))));
         if(x.motion) facts.push(fact("eye","#ffc23d",x.motion+" motion event"+(x.motion===1?"":"s")));
-        if(x.weekOld===false) facts.push(fact("hist","#9aa7bd","Under a week of video"));
+        /* days of video really kept (12 Dec 2026, James: accurate footage answers for customers) */
+        if(x.daysHeld!=null) facts.push(fact("hist",x.daysHeld<7 ? "#ffc23d" : "#9aa7bd","Keeps "+x.daysHeld+" day"+(x.daysHeld===1?"":"s")+" of video"));
+        else if(x.weekOld===false) facts.push(fact("hist","#9aa7bd","Under a week of video"));
         return h("div",{class:"sdcam"},
           h("div",{class:"sdring sd-"+x.verdict,style:"--p:"+pct,title:sdHours(x.recordedS)+" of 24 h recorded"},h("b",null,x.recordedS==null ? "—" : sdHours(x.recordedS),h("small",{text:"OF 24 H"}))),
           h("div",{class:"sdtxt"},h("div",{class:"sdline"},h("b",{text:x.camera}),h("span",{class:"sdpill sd-"+x.verdict,text:SD_WORD[x.verdict]})),h("span",{text:x.reason}),
