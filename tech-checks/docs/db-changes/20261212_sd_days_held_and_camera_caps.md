@@ -17,7 +17,8 @@ Measured (`cos-cam-probe-20261212`): every short camera was VBR with a high cap 
 10-31 days on the same 256 GB card. Tool `cos-cam-encode-20261212` (only `/LAPI/V1.0/Channel/0/Media/Video/Streams/DetailInfos`
 GET/PUT + sign-in; main stream `BitRate` capped at 2048, everything else unchanged; refuses recorders).
 - **Applied:** Ranger 003 (id 270) 8192 → 2048, read back 2048, still recording (segment ended 12 s before the check).
-- **Backed up, not yet applied** (auto mode blocked the batch; waiting on James's OK): Ranger 001, 004, 005, 012, 016,
-  017, SolarSpotter 053 cams 1-4, SolarSpotter 254 cams 2-3.
+- **Applied 12 Dec ~6:05 PM CT** (James: "Yes to both"): Ranger 001, 004, 005, 012, 016, 017, SolarSpotter 053 cams 1-4,
+  SolarSpotter 254 cams 2-3. All answered Succeed, read back 2048 with every other field unchanged, and were recording
+  within a minute of the check.
 - Old settings: `app_private.rec_encode_changes` rows with `channel = 0` and `action = 'backup'`.
 - Rollback for one camera: call the tool with `action:'restore'` and `restore` = that camera's backup `before` row.
