@@ -1595,9 +1595,15 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   expect(await inBoard(host, root => root.querySelector('#sdCards .cdunit span').textContent)).toBe('Cam 1, Cam 2');
   expect(await inBoard(host, root => root.querySelector('#sdCards .sdsub').textContent)).toContain('Recorder hard drives: 58 × 1 TB, 55 not read yet.');
     // James, 11 Dec 2026: an unreached camera in the field is Offline, not "could not check"
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Offline');
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-login').textContent)).toContain("Online, can't get in");
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('Shop / not in use');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Get it back online');
+  // a job with nothing in it is left out (this fixture has no camera COS cannot get into)
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdacts .sdstat.sd-login'))).toBe(null);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('in the shop or not in use');
+  // James, 13 Dec 2026 ("I don't know what I'm looking at"): one answer on top, the jobs in order, no repeated numbers
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toMatch(/^\d+ of \d+ field cameras recorded all day$/);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat span')].map(x => x.textContent)[0])).toBe('Send a tech');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdribbon, #sdBody .sdlegend, #sdBody .sdseg'))).toBe(null);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdlisthead h3').textContent)).toContain('Showing: Send a tech');
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 004');
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdpill').textContent)).toBe('Offline');
