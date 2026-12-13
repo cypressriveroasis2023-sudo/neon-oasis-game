@@ -158,6 +158,31 @@ const FOOT_CSS = `
 #footBody .ft-quicks{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}
 #footBody .ft-quick{font:inherit;font-weight:700;font-size:13px;padding:8px 14px;border-radius:999px;border:1px solid rgba(242,193,78,.45);background:rgba(242,193,78,.12);color:#ffd98a;cursor:pointer}
 #footBody .ft-quick:active{transform:scale(.97)}
+/* 13 Dec 2026: unit or customer, and Look for it */
+#footBody .ft-quick.on{background:#f2c14e;color:#1b1406;border-color:#f2c14e}
+#footBody .ft-sug{display:grid;gap:6px;margin:-4px 0 8px}
+#footBody .ft-sug:empty{display:none}
+#footBody .ft-sugi{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;font:inherit;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.10);background:#161c29;color:#f6f7fa;cursor:pointer}
+#footBody .ft-sugi b{font-size:15px}
+#footBody .ft-sugi span{font-size:12.5px;color:#aab3c2}
+#footBody .ft-sugi.cust{border-color:rgba(242,193,78,.45);background:rgba(242,193,78,.08)}
+#footBody .ft-sel{margin:-2px 0 8px;color:#ffd98a}
+#footBody .ft-custunits small{display:block;color:#aab3c2;margin:2px 0 6px}
+#footBody .ft-lookask{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+#footBody .ft-lookask input{flex:1 1 220px;min-width:0;font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:#0e131c;color:#f6f7fa}
+#footBody .ft-lookbox{border-color:rgba(242,193,78,.35)}
+#footBody .ft-meter{height:6px;border-radius:99px;background:rgba(255,255,255,.08);margin:8px 0;overflow:hidden}
+#footBody .ft-meter i{display:block;height:100%;background:linear-gradient(90deg,#f2c14e,#ffd98a);transition:width .3s}
+#footBody .ft-looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:8px 0}
+#footBody .ft-look{border-radius:14px;overflow:hidden;background:#121722;border:1px solid rgba(255,255,255,.08)}
+#footBody .ft-look.hit{border-color:rgba(242,193,78,.6);box-shadow:0 0 0 1px rgba(242,193,78,.25)}
+#footBody .ft-look img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#05070b}
+#footBody .ft-look-txt{padding:10px 12px;display:grid;gap:4px}
+#footBody .ft-look-txt b{font-size:14px;color:#f6f7fa;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#footBody .ft-look-txt>span{font-size:13px;color:#c5cbd6}
+#footBody .ft-score{font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.08);color:#aab3c2}
+#footBody .ft-score.hit{background:#f2c14e;color:#1b1406}
+#footBody .ft-score.maybe{background:rgba(242,193,78,.18);color:#ffd98a}
 #footBody .ft-cam{background:rgba(255,255,255,.05);border-color:rgba(120,160,255,.18)}
 #footBody .ft-clipgrid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:10px}
 @media (min-width:900px){#footBody .ft-clipgrid{grid-template-columns:repeat(2,1fr)}}
@@ -3821,7 +3846,12 @@ async function wallFrameFast(url){
   if(typeof VideoDecoder==="undefined" || typeof EncodedVideoChunk==="undefined") return null;
   if(!(hooks && hooks.wall && typeof hooks.wall.picture==="function")) return null;
   const clip=await hooks.wall.picture(url); if(!clip) return null;
-  const f=mp4Frame(await clip.arrayBuffer()); if(!f) return null;
+  return mp4Still(await clip.arrayBuffer(), 1280);
+}
+/* The first key frame of an MP4 as a JPEG no wider than maxW (the phone's own decoder). Also used by Footage "look for it". */
+async function mp4Still(buf, maxW){
+  if(typeof VideoDecoder==="undefined" || typeof EncodedVideoChunk==="undefined") return null;
+  const f=mp4Frame(buf); if(!f) return null;
   const config={codec:f.codec, description:f.desc, optimizeForLatency:true};
   try{ const s=await VideoDecoder.isConfigSupported(config); if(!s || !s.supported) return null; }catch(_){ return null; }
   return await new Promise(ok=>{
@@ -3829,7 +3859,7 @@ async function wallFrameFast(url){
     const t=setTimeout(()=>fin(null), 4000);
     const dec=new VideoDecoder({ output: frame=>{
         try{
-          const w=frame.displayWidth, hh=frame.displayHeight, sc=Math.min(1, 1280/w);
+          const w=frame.displayWidth, hh=frame.displayHeight, sc=Math.min(1, maxW/w);
           const cv=document.createElement("canvas"); cv.width=Math.round(w*sc); cv.height=Math.round(hh*sc);
           cv.getContext("2d").drawImage(frame,0,0,cv.width,cv.height); frame.close();
           cv.toBlob(b=>fin(b||null),"image/jpeg",0.82);
@@ -4292,7 +4322,7 @@ function openByName(name, stay = false){
    COS asks every camera on that unit what it recorded, then pulls the clips you choose under the request's name. Each
    request keeps its clips together, with links good for 7 days to copy or email to the customer. Same Camera Desk
    function and rules (Owner and IT, read only at the camera, one pull at a time per camera). */
-const FT = { mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
+const FT = { want:"", cust:"", look:null, mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
 const FT_WHOLE_MAX_S = 15*60, FT_MOTION_MAX = 15;
 async function loadFoot(){
   if(!hooks || !hooks.desk || typeof hooks.desk.requests!=="function") return;
@@ -4305,6 +4335,112 @@ async function loadFoot(){
 }
 function footUnits(){ return S.vmap ? Object.values(S.vmap).filter(v=>v.u && v.u.s==="v" && !v.mhOnly).sort((a,b)=>String(a.name).localeCompare(String(b.name),undefined,{numeric:true})) : []; }
 function footUnit(){ const w=squash(FT.unit); return w ? footUnits().find(v=>squash(v.name)===w || squash(v.k)===w) : null; }
+/* By customer (James, 13 Dec 2026: "a way to pull up equipment by customer names also. You should have it all in mHelp").
+   A unit's customer is its mHelp customer while it is in the field (else the site COS has for it). */
+function footCust(v){ return (v.mh && v.mh.rec && v.mh.rec.place==="field" && v.mh.rec.cust) || v.site || ""; }
+function footCustUnits(c){ const w=squash(c); return w ? footUnits().filter(v=>squash(footCust(v))===w) : []; }
+function footSuggest(q){
+  const w=squash(q); if(w.length<2) return [];
+  const units=footUnits(), custs=new Map(), out=[];
+  for(const v of units){ const c=footCust(v); if(c && squash(c).includes(w)){ if(!custs.has(c)) custs.set(c,[]); custs.get(c).push(v); } }
+  for(const [c,us] of [...custs].sort((a,b)=>a[0].localeCompare(b[0])).slice(0,6)) out.push({cust:c, units:us});
+  for(const v of units) if(out.length<12 && (squash(v.name).includes(w) || squash(v.k).includes(w))) out.push({v});
+  return out;
+}
+/* Look for it (James, 13 Dec 2026: "make it easier and smarter to pick up what we are looking for. For instance; guy
+   stealing a box. Cos would look for that in the footage"). For every camera COS takes a 5-second look at each motion
+   event (two for a long one), or one every few minutes where the camera marks no motion, turns each into a still on this
+   phone, and asks the AI how well each still fits what was asked. Best matches first. Nothing is kept anywhere. */
+const LOOK_PER_CAM = 24, LOOK_MAX = 72, LOOK_BATCH = 8;
+function footThin(ts, n){ ts=[...new Set(ts)].sort((a,b)=>a-b); if(ts.length<=n) return ts; const out=[]; for(let i=0;i<n;i++) out.push(ts[Math.floor(i*ts.length/n)]); return out; }
+function footMoments(){
+  const w=FT.win, out=[]; if(!w || !FT.cams) return out;
+  for(const cam of FT.cams){
+    const r=FT.rows[cam.id]; if(!r || !r.segs || !r.segs.length) continue;
+    const mot=r.segs.filter(x=>x.motion && x.end>w.b && x.begin<w.e); let ts=[];
+    if(mot.length) for(const x of mot){ const a=Math.max(w.b,x.begin), b=Math.min(w.e,x.end); ts.push(a+1); if(b-a>40) ts.push(Math.floor((a+b)/2)); }
+    else {
+      const rec=r.segs.map(x=>[Math.max(w.b,x.begin),Math.min(w.e,x.end)]).filter(x=>x[1]-x[0]>=6), total=rec.reduce((n,x)=>n+x[1]-x[0],0);
+      const step=Math.max(120, Math.ceil(total/LOOK_PER_CAM));
+      for(const [a,b] of rec) for(let t=a+1;t<b-5;t+=step) ts.push(t);
+    }
+    for(const t of footThin(ts, LOOK_PER_CAM)) out.push({cam, t, key:cam.id+":"+t});
+  }
+  if(out.length<=LOOK_MAX) return out;
+  // keep every camera in: thin each camera's share evenly
+  const per=Math.max(1, Math.floor(LOOK_MAX/FT.cams.length)), kept=[];
+  for(const cam of FT.cams){ const mine=out.filter(m=>m.cam===cam); for(const t of footThin(mine.map(m=>m.t), per)) kept.push(mine.find(m=>m.t===t)); }
+  return kept;
+}
+const footB64 = blob => new Promise((ok,no)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]||""); r.onerror=()=>no(new Error("read")); r.readAsDataURL(blob); });
+async function footLook(){
+  const w=FT.win, want=FT.want.trim(); if(!w || !FT.cams || want.length<3) return;
+  if(!hooks.desk || typeof hooks.desk.look!=="function"){ FT.msg={err:true,text:"Look for it is not on this version of COS yet. Close COS and open it again."}; drawFoot(); return; }
+  const moments=footMoments();
+  if(!moments.length){ FT.look={want, items:[], done:0, total:0, run:false, failed:0, err:"Nothing was recorded in this window, so there is nothing to look at."}; drawFoot(); return; }
+  const L = FT.look = {want, items:[], done:0, total:moments.length, run:true, err:"", stop:false, failed:0};
+  drawFoot();
+  const queue=[]; let sending=Promise.resolve();
+  const send=batch=>{ sending=sending.then(async()=>{
+    if(!batch.length || FT.look!==L) return;
+    const frames=[]; for(const it of batch){ try{ frames.push({key:it.key, jpeg:await footB64(it.blob)}); }catch(_){} }
+    const r=await hooks.desk.look(want, frames);
+    if(FT.look!==L) return;
+    if(!r.ok){ L.err=r.error; for(const it of batch){ it.score=null; it.note=""; } }
+    else { for(const x of r.data){ const it=batch.find(b=>b.key===x.key); if(it){ it.score=x.score; it.note=x.note; } } for(const it of batch) if(it.score===undefined) it.score=null; }
+    for(const it of batch) delete it.blob;
+    drawFoot();
+  }).catch(()=>{}); };
+  // a camera serves one playback at a time, and a recorder's channels share one box: one line of pulls per box
+  const lines=new Map(); for(const m of moments){ const k=m.cam.id>=1000000 ? "rec" : String(m.cam.id); if(!lines.has(k)) lines.set(k,[]); lines.get(k).push(m); }
+  const runLine=async list=>{ for(const m of list){
+    if(L.stop || FT.look!==L) return;
+    let item=null;
+    try{
+      const r=await hooks.desk.clip(m.cam.id, m.t, 5);
+      if(r.ok && r.data && r.data.file){
+        const buf=await r.data.file.arrayBuffer();
+        let blob=await mp4Still(buf, 768).catch(()=>null);
+        if(!blob) blob=await wallFrameSlow(r.data.url).catch(()=>null);
+        try{ URL.revokeObjectURL(r.data.url); }catch(_){}
+        if(blob) item={key:m.key, cam:m.cam, t:m.t, img:URL.createObjectURL(blob), blob, score:undefined, note:""};
+      }
+    }catch(_){}
+    L.done++; if(!item) L.failed++;
+    if(item){ L.items.push(item); queue.push(item); if(queue.length>=LOOK_BATCH) send(queue.splice(0)); }
+    drawFoot();
+  } };
+  const all=[...lines.values()];
+  for(let i=0;i<all.length;i+=4) await Promise.all(all.slice(i,i+4).map(runLine));
+  if(queue.length) send(queue.splice(0));
+  await sending;
+  if(FT.look===L){ L.run=false; drawFoot(); }
+}
+function footLookBox(busy){
+  const L=FT.look, w=FT.win; if(!L || !w) return null;
+  const scored=L.items.filter(i=>typeof i.score==="number").sort((a,b)=>b.score-a.score || a.t-b.t);
+  const waiting=L.items.filter(i=>i.score===undefined).length;
+  const card=it=>h("div",{class:"ft-look"+(it.score>=50?" hit":"")},
+    h("img",{src:it.img,alt:it.note||"Still from "+it.cam.name,loading:"lazy"}),
+    h("div",{class:"ft-look-txt"},
+      h("b",null,h("span",{class:"ft-score"+(it.score>=50?" hit":it.score>=20?" maybe":""),text:it.score>=80?"Strong match":it.score>=50?"Likely":it.score>=20?"Maybe":"Not it"}),it.cam.name.replace(/^.*\/\s*/,"")+" · "+deskTime(it.t)),
+      h("span",{text:it.note||""}),
+      h("div",{class:"dk-links"},h("button",{class:"dk-go",type:"button",disabled:busy||L.run,onclick:()=>{ void footPull([{cam:it.cam, begin:Math.max(w.b,it.t-10), seconds:30}]); }},"Pull 30 s here"))));
+  const hits=scored.filter(i=>i.score>=50), maybe=scored.filter(i=>i.score>=20 && i.score<50), rest=scored.filter(i=>i.score<20);
+  const kids=[h("h4",null,h("span",{class:"n",text:"★"}),"Looking for “"+L.want+"”")];
+  if(L.run) kids.push(h("div",{class:"dk-msg run"},h("span",{class:"ft-prog",text:"Looked at "+L.done+" of "+L.total+" moments"+(waiting?" · checking "+waiting+"…":"")+". Keep this screen open."}),
+    h("div",{class:"ft-meter"},h("i",{style:"width:"+Math.round(L.done/Math.max(1,L.total)*100)+"%"})),
+    h("button",{class:"dk-go alt",type:"button",onclick:()=>{ L.stop=true; toast("Stopping after the moments already started."); }},"Stop")));
+  else kids.push(h("p",{class:"note",text: L.err && !scored.length ? L.err
+    : hits.length ? hits.length+" likely match"+(hits.length===1?"":"es")+" out of "+scored.length+" moments. Check each picture, then Pull 30 s to get the video."
+    : "Nothing clearly matched in "+scored.length+" moments."+(maybe.length?" The closest are below.":"")+" Try other words or another time, or pull moments yourself below."}));
+  if(L.err && scored.length) kids.push(h("p",{class:"dk-msg err",text:L.err}));
+  if(L.failed && !L.run) kids.push(h("p",{class:"note",text:L.failed+" moment"+(L.failed===1?"":"s")+" could not be pulled from the camera."}));
+  if(hits.length) kids.push(h("div",{class:"ft-looks"},hits.map(card)));
+  if(maybe.length) kids.push(hits.length ? h("details",null,h("summary",{text:"Maybe ("+maybe.length+")"}),h("div",{class:"ft-looks"},maybe.map(card))) : h("div",{class:"ft-looks"},maybe.map(card)));
+  if(rest.length) kids.push(h("details",null,h("summary",{text:"Not it ("+rest.length+")"}),h("div",{class:"ft-looks"},rest.map(card))));
+  return h("div",{class:"dk-step ft-lookbox"},...kids);
+}
 function footGroups(){
   const by = new Map();
   for(const c of FT.reqs||[]){ const g = by.get(c.case) || {name:c.case, clips:[], units:new Set(), newest:""}; g.clips.push(c); if(c.unit) g.units.add(c.unit); if(String(c.at||"")>g.newest) g.newest=String(c.at||""); by.set(c.case, g); }
@@ -4319,15 +4455,15 @@ function footLinksText(g){
     + g.clips.map(c=>c.camera+" · "+deskDay(c.begin)+" · "+Math.round(c.seconds)+" s\n"+c.url).join("\n\n");
 }
 async function footSearch(){
-  const v = footUnit(); if(!v){ FT.msg={err:true,text:"Pick a unit from the list."}; drawFoot(); return; }
+  const v = footUnit(); if(!v){ FT.msg={err:true,text: FT.cust && footCustUnits(FT.cust).length ? "Pick which of "+FT.cust+"'s units." : "Pick a unit or a customer from the list."}; drawFoot(); return; }
   const b = hooks.desk.toUnix(FT.day, FT.from);
   /* James, 13 Dec 2026 (screenshot, Helios 012 at 7:41 AM): the window ran to 11:59 PM, so the rest of the day showed as
      not recorded. It now stops at the present. */
   const e = Math.min(hooks.desk.toUnix(FT.day, FT.to) + 59, Math.floor(Date.now()/1000));
   if(!isFinite(b) || !isFinite(e) || e<=b){ FT.msg={err:true,text:"Pick the day, and a From time before the To time."}; drawFoot(); return; }
   if(e-b > 24*3600){ FT.msg={err:true,text:"Pick a window of 24 hours or less."}; drawFoot(); return; }
-  if(!FT.name.trim()) FT.name = v.name+" "+FT.day;
-  FT.pick={};
+  if(!FT.name.trim()) FT.name = (footCust(v) ? footCust(v)+" · "+v.name : v.name)+" "+FT.day;
+  FT.pick={}; FT.look=null;
   FT.busy="Asking "+v.name+"'s cameras what they recorded…"; FT.msg=null; FT.rows={}; FT.cams=null; drawFoot();
   try{
     const c = await hooks.desk.cameras(v.k);
@@ -4342,9 +4478,11 @@ async function footSearch(){
     }
   }catch(_){ FT.msg={err:true,text:"Something went wrong. Try again."}; }
   finally{ FT.busy=""; drawFoot(); }
+  if(FT.cams && FT.want.trim().length>=3) void footLook();
 }
 async function footPull(items){
   if(FT.busy || !items.length) return;
+  if(FT.look && FT.look.run){ toast("Wait for the look to finish, or Stop it first."); return; }
   const name = FT.name.trim() || (FT.win && FT.win.unit+" "+FT.day) || "Footage request";
   FT.name = name; FT.stop=false; FT.msg=null; let ok=0, bad=0, lastErr="";
   try{
@@ -4387,20 +4525,37 @@ function drawFoot(){
   const quick=(label,fn)=>h("button",{type:"button",class:"ft-quick",disabled:busy,onclick:()=>{ fn(); drawFoot(); }},label);
   const nowC=()=>hooks.desk.toCentral(Math.floor(Date.now()/1000));
   const inp=(type,value,set,extra)=>h("input",Object.assign({type,value,disabled:busy,onchange:ev=>{ set(ev.target.value); }},extra||{}));
-  const list=h("datalist",{id:"ftUnits"},footUnits().map(v=>h("option",{value:v.name})));
+  /* Unit or customer (James, 13 Dec 2026): type part of a unit or a customer's name; tap the match. */
+  const sug=h("div",{class:"ft-sug",role:"listbox"});
+  const pickUnit=v=>{ FT.unit=v.name; FT.cust=footCust(v); FT.cams=null; FT.look=null; drawFoot(); };
+  const fillSug=q=>{ const m=footSuggest(q); sug.replaceChildren(...m.map(x=>x.cust
+      ? h("button",{type:"button",class:"ft-sugi cust",onclick:()=>{ FT.cust=x.cust; FT.unit=x.units.length===1?x.units[0].name:""; FT.cams=null; FT.look=null; drawFoot(); }},h("b",{text:x.cust}),h("span",{text:x.units.length+(x.units.length===1?" unit":" units")+" · customer"}))
+      : h("button",{type:"button",class:"ft-sugi",onclick:()=>pickUnit(x.v)},h("b",{text:x.v.name}),h("span",{text:footCust(x.v)||"No customer on record"})))); };
+  const unitBox=inp("search",FT.unit,x=>{ FT.unit=x; },{placeholder:"Unit or customer: Spotter 230, Kiewit…",autocomplete:"off","aria-label":"Unit"});
+  unitBox.addEventListener("input",ev=>{ FT.unit=ev.target.value; FT.cust=""; fillSug(ev.target.value); });
+  const custUnits = FT.cust ? footCustUnits(FT.cust) : [];
+  const custRow = custUnits.length>1 ? h("div",{class:"ft-custunits"},h("small",{text:FT.cust+": pick the unit"}),
+    h("div",{class:"ft-quicks"},custUnits.map(v=>h("button",{type:"button",class:"ft-quick"+(squash(v.name)===squash(FT.unit)?" on":""),disabled:busy,onclick:()=>pickUnit(v)},v.name)))) : null;
+  const sel=footUnit();
+  if(!sel && !FT.cust && FT.unit) fillSug(FT.unit);
   kids.push(h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:"1"}),"What did they ask for?"),
-    list,
-    h("div",{class:"dk-row"},h("label",null,"Unit",inp("search",FT.unit,x=>{ FT.unit=x; },{list:"ftUnits",placeholder:"Spotter 230, Helios 003…",autocomplete:"off","aria-label":"Unit"}))),
+    h("div",{class:"dk-row"},h("label",null,"Unit or customer",unitBox)),
+    sug,
+    sel ? h("p",{class:"note ft-sel",text:sel.name+(footCust(sel)?" · "+footCust(sel):"")+(sel.site && sel.site!==footCust(sel)?" · "+sel.site:"")}) : null,
+    custRow,
     h("div",{class:"ft-quicks"},
       quick("Last hour",()=>{ const n=nowC(), a=hooks.desk.toCentral(Math.floor(Date.now()/1000)-3600); FT.day=n.date; FT.from=a.date===n.date?a.time.slice(0,5):"00:00"; FT.to=n.time.slice(0,5); }),
       quick("Today",()=>{ const n=nowC(); FT.day=n.date; FT.from="00:00"; FT.to=n.time.slice(0,5); }),
       quick("Yesterday",()=>{ FT.day=hooks.desk.toCentral(Math.floor(Date.now()/1000)-86400).date; FT.from="00:00"; FT.to="23:59"; }),
       quick("Last night",()=>{ FT.day=hooks.desk.toCentral(Math.floor(Date.now()/1000)-86400).date; FT.from="18:00"; FT.to="23:59"; })),
     h("div",{class:"dk-row"},h("label",null,"Day",inp("date",FT.day,x=>{ FT.day=x; },{"aria-label":"Day"})),h("label",null,"From",inp("time",FT.from,x=>{ FT.from=x; },{"aria-label":"From"})),h("label",null,"To",inp("time",FT.to,x=>{ FT.to=x; },{"aria-label":"To"}))),
+    h("div",{class:"dk-row"},h("label",null,"What are you looking for? (optional)",inp("text",FT.want,x=>{ FT.want=x; drawFoot(); },{placeholder:"Man carrying a box, white pickup, someone at the gate…",maxlength:"200","aria-label":"Looking for"}))),
     h("div",{class:"dk-row"},h("label",null,"Request name",inp("text",FT.name,x=>{ FT.name=x; },{placeholder:"Customer, site or ticket #",maxlength:"80","aria-label":"Request name"}))),
-    h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>{ void footSearch(); }},"Find footage on every camera")));
+    h("button",{class:"dk-go",type:"button",disabled:busy||!!(FT.look&&FT.look.run),onclick:()=>{ void footSearch(); }},FT.want.trim().length>=3 ? "Find it on every camera" : "Find footage on every camera"),
+    FT.want.trim().length>=3 ? h("p",{class:"note",text:"COS checks each motion moment (or one every few minutes) on every camera of the unit and shows the best matches first, with a picture. It takes a few minutes for a whole day; nothing is kept."}) : null));
   if(FT.busy) kids.push(h("p",{class:"dk-msg run"},h("span",{class:"ft-prog",text:FT.busy}),FT.prog?h("button",{class:"dk-go alt",type:"button",style:"margin-left:10px",onclick:()=>{ FT.stop=true; toast("Stopping after this clip."); }},"Stop"):null));
   if(FT.msg) kids.push(h("p",{class:"dk-msg"+(FT.msg.err?" err":""),text:FT.msg.text}));
+  const lookBox=footLookBox(busy); if(lookBox) kids.push(lookBox);
   if(FT.cams && FT.win){
     const w=FT.win, span=w.e-w.b, pct=t=>((Math.max(w.b,Math.min(w.e,t))-w.b)/span*100);
     const whole = span<=FT_WHOLE_MAX_S;
@@ -4430,7 +4585,10 @@ function drawFoot(){
         evs.length ? h("details",null,h("summary",{text:"Motion events ("+mot+")"}),h("ul",{class:"dk-ev"},evs.map(x=>h("li",null,h("span",{text:deskTime(x.begin)+" · "+Math.max(1,Math.round(x.end-x.begin))+" s"}),
           h("button",{type:"button",disabled:busy,onclick:()=>{ void footPull([{cam, begin:Math.max(w.b,x.begin-5), seconds:Math.min(55,Math.max(15,x.end-x.begin+10))}]); }},"Pull"))))) : null);
     });
-    kids.push(h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:"2"}),"Pull what you need"),
+    const lookAgain = !(FT.look && FT.look.run) ? h("div",{class:"ft-lookask"},
+      h("input",{type:"text",value:FT.want,placeholder:"Look for: man carrying a box…",maxlength:"200","aria-label":"Look for in these cameras",disabled:busy,onchange:ev=>{ FT.want=ev.target.value; }}),
+      h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>{ if(FT.want.trim().length<3){ toast("Say what you are looking for."); return; } void footLook(); }},"Let COS look")) : null;
+    kids.push(h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:"2"}),"Pull what you need"),lookAgain,
       h("p",{class:"note",text:w.unit+" · "+footDate(FT.day)+" · "+deskTime(w.b)+" to "+deskTime(w.e)+". Tap a bar to pick the moment, then Pull this clip (up to 55 s each)."}),
       FT.cams.length>1 ? h("div",{class:"dk-links"},h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{
         const items=FT.cams.filter(c=>FT.rows[c.id] && FT.rows[c.id].segs && FT.rows[c.id].segs.length).map(c=>({cam:c, begin:hooks.desk.toUnix(FT.day, FT.pick[c.id] || hooks.desk.toCentral(Math.max(w.b, w.e-120)).time), seconds:FT.len})).filter(x=>isFinite(x.begin));

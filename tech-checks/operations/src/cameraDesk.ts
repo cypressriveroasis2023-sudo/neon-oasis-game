@@ -89,6 +89,14 @@ export const deskClipDrive = (cameraId: number, begin: number, seconds: number, 
     const c = parseClip(r.data);
     return c && c.url ? {ok: true, data: {...c, cameraId, drive: true}} : {ok: false, error: 'Saved, but Drive gave no link back.'};
   });
+/* Look for it (James, 13 Dec 2026: "guy stealing a box. Cos would look for that in the footage"). The phone makes a still
+   of each moment and sends up to 8 at a time with what the person is looking for; the server scores each 0-100 against
+   it. Nothing is kept. */
+export type DeskLook = {key: string; score: number; note: string};
+export const deskLook = (want: string, frames: {key: string; jpeg: string}[], f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskLook[]>> =>
+  call({action: 'look', want, frames}, f, t).then(r => r.ok ? {ok: true, data: (Array.isArray(r.data?.results) ? r.data.results : [])
+    .map((x: any) => ({key: str(x?.key, 80) || '', score: Math.max(0, Math.min(100, Math.round(num(x?.score) || 0))), note: str(x?.note, 160) || ''}))
+    .filter((x: DeskLook) => !!x.key)} : r);
 /** Footage requests (James, 12 Dec 2026): every clip pulled under a request name in the last 60 days, links good for 7 days. */
 export const deskRequests = (f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip[]>> =>
   call({action: 'requests'}, f, t).then(r => r.ok ? {ok: true, data: (Array.isArray(r.data?.clips) ? r.data.clips : []).map(parseClip).filter((c: DeskClip | null): c is DeskClip => !!c && !!c.url && !!c.case)} : r);
