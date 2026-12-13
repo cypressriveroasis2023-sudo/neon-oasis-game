@@ -84,6 +84,78 @@ test('the Footage tab finds footage on every camera, pulls clips under a request
 });
 
 // Motion (James, 13 Dec 2026): motion read from every camera's card, busiest unit first, Flag and Pull clip.
+// 13 Dec 2026 (James: "a way to pull up equipment by customer names also" and "guy stealing a box. Cos would look for that
+// in the footage"): type part of a customer's name, pick its unit, say what to look for; COS turns each motion moment
+// into a still on the phone, the server scores each, and the best match comes first with Pull 30 s here.
+test('the Footage tab finds a unit by customer and lets COS look for what was asked', async ({page}) => {
+  const rows = [unit('HELIOS 001', {site: 'Acme Lumber'}), unit('SPOTTER 002', {site: 'Kiewit Bridge'}), unit('SPOTTER 003', {site: 'Kiewit Bridge'})];
+  const {app} = await mountFleet(page, false, {cameraStatus: reportOf(rows)});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const asked = [];
+  let base = 0;
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON(); asked.push(body);
+    if (body.action === 'clip' && body.to === 'phone') return route.fulfill(phoneClip(cors, {camera: 'SPOTTER 003 / Cam 1', begin: body.begin, seconds: body.seconds, bytes: CLIP.length}));
+    if (body.action === 'look') return route.fulfill({status: 200, headers: cors, json: {results: body.frames.map(f => f.key.endsWith(':' + (base + 301))
+      ? {key: f.key, score: 86, note: 'Man in a gray hoodie carrying a box to a car'} : {key: f.key, score: 4, note: 'Empty lot'})}});
+    if (body.action === 'search') base = body.begin;
+    const json = body.action === 'requests' ? {clips: []}
+      : body.action === 'cameras' ? {cameras: [{id: 417, name: 'SPOTTER 003 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
+      : body.action === 'search' ? {segments: [{begin: body.begin, end: body.end, motion: false},
+          {begin: body.begin + 100, end: body.begin + 110, motion: true}, {begin: body.begin + 300, end: body.begin + 312, motion: true}, {begin: body.begin + 500, end: body.begin + 505, motion: true}]}
+      : {};
+    return route.fulfill({status: 200, headers: cors, json});
+  });
+  await inBoard(host, root => { root.getElementById('tabFoot').hidden = false; root.getElementById('tabFoot').click(); });
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody input[aria-label="Unit"]') !== null)).toBe(true);
+  // part of the customer's name lists the customer with its two units; tap it, then the unit
+  await inBoard(host, root => { const i = root.querySelector('#footBody input[aria-label="Unit"]'); i.value = 'kiew'; i.dispatchEvent(new Event('input')); });
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#footBody .ft-sugi.cust')].map(b => b.textContent))).toEqual(['Kiewit Bridge2 units · customer']);
+  await inBoard(host, root => root.querySelector('#footBody .ft-sugi.cust').click());
+  expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-custunits .ft-quick')].map(b => b.textContent))).toEqual(['Spotter 002', 'Spotter 003']);
+  await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-custunits .ft-quick')][1].click());
+  if (process.env.SHOT_DIR) {
+    await inBoard(host, root => { const i = root.querySelector('#footBody input[aria-label="Unit"]'); i.value = 'kiew'; i.dispatchEvent(new Event('input')); });
+    await page.waitForTimeout(300); await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-customer.png'});
+    await inBoard(host, root => root.querySelector('#footBody .ft-sugi.cust').click());
+    await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-custunits .ft-quick')][1].click());
+  }
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-sel').textContent)).toBe('Spotter 003 · Kiewit Bridge');
+  // say what to look for; the button says Find it
+  await inBoard(host, root => {
+    const set = (l, v) => { const i = root.querySelector('#footBody input[aria-label="' + l + '"]'); i.value = v; i.dispatchEvent(new Event('change')); };
+    set('Day', '2026-10-05'); set('From', '05:00'); set('To', '05:30'); set('Looking for', 'man carrying a box');
+  });
+  await inBoard(host, root => [...root.querySelectorAll('#footBody .dk-go')].find(b => b.textContent === 'Find it on every camera').click());
+  // three motion moments, each pulled as a 5-second look and scored; the match comes first with its note
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-lookbox .ft-look.hit').length), {timeout: 20000}).toBe(1);
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-lookbox .ft-prog') === null)).toBe(true);
+  expect(asked.filter(a => a.action === 'clip').map(a => [a.camera_id, a.seconds, a.to])).toEqual([[417, 5, 'phone'], [417, 5, 'phone'], [417, 5, 'phone']]);
+  const looks = asked.filter(a => a.action === 'look');
+  expect(looks.length).toBe(1);
+  expect(looks[0].want).toBe('man carrying a box');
+  expect(looks[0].frames.length).toBe(3);
+  expect(looks[0].frames.every(f => /^[A-Za-z0-9+/=]+$/.test(f.jpeg) && f.jpeg.length > 100)).toBe(true);
+  const hit = await inBoard(host, root => root.querySelector('#footBody .ft-look.hit').textContent);
+  expect(hit).toContain('Strong match');
+  expect(hit).toContain('Man in a gray hoodie carrying a box to a car');
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-look.hit img').getAttribute('src'))).toMatch(/^blob:/);
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-lookbox details summary').textContent)).toBe('Not it (2)');
+  if (process.env.SHOT_DIR) {
+    await inBoard(host, root => root.querySelector('#footBody .ft-lookbox').scrollIntoView({block: 'start'})); await page.waitForTimeout(300);
+    await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-look.png'});
+  }
+  // Pull 30 s here: from 10 s before the moment, to the phone
+  await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-look.hit button')].find(b => b.textContent === 'Pull 30 s here').click());
+  await expect.poll(() => asked.filter(a => a.action === 'clip' && a.seconds === 30).length).toBe(1);
+  expect(asked.find(a => a.action === 'clip' && a.seconds === 30)).toMatchObject({camera_id: 417, begin: base + 291, to: 'phone'});
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-mine .ft-clip').length)).toBe(1);
+});
+
 test('the Motion tab lists motion by unit, flags an event and pulls its clip', async ({page}) => {
   const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units)});
   const host = app.locator('.cos-board-host');
