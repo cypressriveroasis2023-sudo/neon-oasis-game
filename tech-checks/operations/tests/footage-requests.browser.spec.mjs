@@ -55,5 +55,55 @@ test('the Footage tab finds footage on every camera, pulls clips under a request
   const mail = await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-req a')].find(a => a.textContent === 'Email links').getAttribute('href'));
   expect(decodeURIComponent(mail)).toContain('Camera footage · Fixture request 88');
   expect(decodeURIComponent(mail)).toContain(url(0));
+  // pull at a chosen time (James, 13 Dec 2026: a camera with no motion marks and a long window had nothing to pull)
+  await inBoard(host, root => {
+    const cam2 = [...root.querySelectorAll('#footBody .ft-cam')][1];
+    const t = cam2.querySelector('input[type="time"]'); t.value = '05:03:10'; t.dispatchEvent(new Event('change'));
+    const l = cam2.querySelector('select'); l.value = '15'; l.dispatchEvent(new Event('change'));
+    [...cam2.querySelectorAll('button')].find(b => b.textContent === 'Pull this clip').click();
+  });
+  await expect.poll(() => asked.filter(a => a.action === 'clip').length).toBe(2);
+  const second = asked.filter(a => a.action === 'clip')[1];
+  expect(second).toMatchObject({camera_id: 416, seconds: 15, case: 'Fixture request 88'});
+  expect(new Date(second.begin * 1000).toISOString()).toBe('2026-10-05T10:03:10.000Z');
+  expect(state.errors).toEqual([]);
+});
+
+// Motion (James, 13 Dec 2026): motion read from every camera's card, busiest unit first, Flag and Pull clip.
+test('the Motion tab lists motion by unit, flags an event and pulls its clip', async ({page}) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units)});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const asked = [];
+  let flagged = false;
+  const ev = (cameraId, camera, unit, begin) => ({cameraId, camera, unit, begin, end: begin + 12, flagged: false});
+  await page.route(/\/functions\/v1\/cos-camera-motion(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON(); asked.push(body);
+    if (body.action === 'flag') { flagged = true; return route.fulfill({status: 200, headers: cors, json: {ok: true}}); }
+    const events = [ev(415, 'SPOTTER 002 / Cam 1', 'SPOTTER 002', 1791200000), ev(416, 'SPOTTER 002 / Cam 2', 'SPOTTER 002', 1791199000), ev(9, 'HELIOS 001 / Cam 001', 'HELIOS 001', 1791198000)];
+    if (flagged) events[0].flagged = true;
+    return route.fulfill({status: 200, headers: cors, json: {at: '2026-10-06T08:00:00Z', hours: body.hours, scan: {cameras: 269, reached: 265, lastRun: '2026-10-06T07:53:00Z'}, events, flagged: flagged ? [events[0]] : []}});
+  });
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON(); asked.push(body);
+    const json = body.action === 'clip' ? {camera: 'SPOTTER 002 / Cam 1', begin: body.begin, seconds: body.seconds, bytes: 100, url: 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/incident-review/desk/m.mp4?token=t', case: body.case}
+      : body.action === 'requests' ? {clips: []} : {};
+    return route.fulfill({status: 200, headers: cors, json});
+  });
+  await inBoard(host, root => { root.getElementById('tabMotion').hidden = false; root.getElementById('tabMotion').click(); });
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#motBody .ft-req').length)).toBe(2);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#motBody .ft-req b')].map(b => b.textContent))).toEqual(['SPOTTER 002', 'HELIOS 001']);
+  expect(await inBoard(host, root => root.querySelector('#motBody .note').textContent)).toContain('269 cameras read in the last 2 hours (4 did not answer)');
+  await inBoard(host, root => [...root.querySelectorAll('#motBody .ft-clips li')][0].querySelector('button').click());
+  await expect.poll(() => asked.find(a => a.action === 'flag')).toMatchObject({camera_id: 415, begin: 1791200000, on: true});
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#motBody .chips .chip')].map(c => c.textContent).join('|'))).toContain('Flagged (1)');
+  await inBoard(host, root => [...root.querySelectorAll('#motBody .ft-clips li')][0].querySelectorAll('button')[1].click());
+  await expect.poll(() => asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: 1791199995, seconds: 22});
+  expect(asked.find(a => a.action === 'clip').case).toMatch(/^Motion \d{4}-\d{2}-\d{2}$/);
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#motBody .ft-clips li')][0].textContent)).toContain('Save video');
   expect(state.errors).toEqual([]);
 });

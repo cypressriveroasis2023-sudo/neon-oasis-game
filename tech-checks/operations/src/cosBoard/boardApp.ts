@@ -134,18 +134,18 @@ const WALL_CSS = `
 `;
 /* SD cards tab (James, 11 Dec 2026): bold colour blocks so a service call jumps out. */
 const FOOT_CSS = `
-#footBody .ft-reqs{display:grid;gap:10px}
-#footBody .ft-req{padding:12px 14px;border-radius:14px;background:#121722;border:1px solid rgba(255,255,255,.08)}
-#footBody .ft-req>b{display:block;font-size:15px;color:#f6f7fa}
-#footBody .ft-req>span{display:block;font-size:13px;color:#aab3c2;margin:2px 0 8px}
-#footBody .ft-cam{margin:10px 0;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)}
-#footBody .ft-cam>b{font-size:14px;color:#f6f7fa}
-#footBody .ft-cam>span{display:block;font-size:12.5px;color:#aab3c2;margin:2px 0}
-#footBody .ft-clips{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
-#footBody .ft-clips li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:#d6dbe4}
-#footBody .ft-clips li>span{flex:1 1 200px}
-#footBody .ft-prog{font-weight:800;color:#ffcf66}
-#footBody video{width:100%;max-height:60vh;border-radius:12px;background:#000;margin-top:8px}
+#footBody .ft-reqs,#motBody .ft-reqs{display:grid;gap:10px}
+#footBody .ft-req,#motBody .ft-req{padding:12px 14px;border-radius:14px;background:#121722;border:1px solid rgba(255,255,255,.08)}
+#footBody .ft-req>b,#motBody .ft-req>b{display:block;font-size:15px;color:#f6f7fa}
+#footBody .ft-req>span,#motBody .ft-req>span{display:block;font-size:13px;color:#aab3c2;margin:2px 0 8px}
+#footBody .ft-cam,#motBody .ft-cam{margin:10px 0;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)}
+#footBody .ft-cam>b,#motBody .ft-cam>b{font-size:14px;color:#f6f7fa}
+#footBody .ft-cam>span,#motBody .ft-cam>span{display:block;font-size:12.5px;color:#aab3c2;margin:2px 0}
+#footBody .ft-clips,#motBody .ft-clips{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+#footBody .ft-clips li,#motBody .ft-clips li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:#d6dbe4}
+#footBody .ft-clips li>span,#motBody .ft-clips li>span{flex:1 1 200px}
+#footBody .ft-prog,#motBody .ft-prog{font-weight:800;color:#ffcf66}
+#footBody video,#motBody video{width:100%;max-height:60vh;border-radius:12px;background:#000;margin-top:8px}
 `;
 const SD_CSS = `
 .sdtop h2{margin:4px 0 4px;font-size:20px;color:var(--cos-lux-strong,#e6d8b8)}
@@ -191,7 +191,7 @@ const SD_CSS = `
 .cdunit{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:3px 0}.cdunit span{font-size:13px;color:#cfd6e2}
 @media (max-width:620px){.sdcards{padding:4px 10px}.cdmodels{grid-template-columns:1fr}.cdchip{font-size:12px}}
 `;
-const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabDown\" aria-selected=\"false\" type=\"button\" aria-label=\"Down alerts\" hidden>Alerts</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabWall\" aria-selected=\"false\" type=\"button\" aria-label=\"Video wall\" hidden>Wall</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabFoot\" aria-selected=\"false\" type=\"button\" aria-label=\"Footage requests\" hidden>Footage</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabSd\" aria-selected=\"false\" type=\"button\" aria-label=\"SD cards\" hidden>SD cards</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabSched\" aria-selected=\"false\" type=\"button\" aria-label=\"Watchful schedules\" hidden>Schedules</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewDown\" hidden>\n    <div id=\"dnBody\"><p class=\"note\">Loading the down alerts…</p></div>\n  </section>\n\n  <section id=\"viewWall\" hidden>\n    <div id=\"wallBody\"><p class=\"note\">Loading the video wall…</p></div>\n  </section>\n\n  <section id=\"viewFoot\" hidden>\n    <div id=\"footBody\" class=\"desk\"><p class=\"note\">Loading footage requests…</p></div>\n  </section>\n\n  <section id=\"viewSd\" hidden>\n    <div id=\"sdBody\"><p class=\"note\">Loading the SD card report…</p></div>\n  </section>\n\n  <section id=\"viewSched\" hidden>\n    <div id=\"schedBody\"><p class=\"note\">Loading the Watchful schedules…</p></div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><div class=\"tvwall\" id=\"tvWall\" hidden></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
+const SHELL = "<div class=\"cosb\" id=\"cosb\"><header class=\"top\"><div class=\"wrap\">\n  <span class=\"topbtns\"><button class=\"tvgo\" id=\"tvGo\" type=\"button\">TV board</button><button class=\"refresh\" id=\"refresh\" type=\"button\">Refresh</button></span>\n</div></header>\n<div class=\"asof\" id=\"asof\"><div class=\"wrap\"><span id=\"asofMain\">Loading the camera reading…</span><span id=\"asofSub\"></span></div></div>\n\n<main class=\"wrap\">\n  <div class=\"tabs\" role=\"tablist\">\n    <button class=\"tab\" role=\"tab\" id=\"tabBoard\" aria-selected=\"true\" type=\"button\">Board</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMap\" aria-selected=\"false\" type=\"button\">Map</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabCams\" aria-selected=\"false\" type=\"button\">Cameras</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabDown\" aria-selected=\"false\" type=\"button\" aria-label=\"Down alerts\" hidden>Alerts</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabWall\" aria-selected=\"false\" type=\"button\" aria-label=\"Video wall\" hidden>Wall</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabFoot\" aria-selected=\"false\" type=\"button\" aria-label=\"Footage requests\" hidden>Footage</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabMotion\" aria-selected=\"false\" type=\"button\" aria-label=\"Motion\" hidden>Motion</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabSd\" aria-selected=\"false\" type=\"button\" aria-label=\"SD cards\" hidden>SD cards</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabSched\" aria-selected=\"false\" type=\"button\" aria-label=\"Watchful schedules\" hidden>Schedules</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabTech\" aria-selected=\"false\" type=\"button\">Tech check</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabManager\" aria-selected=\"false\" type=\"button\" hidden>Manager</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabPunch\" aria-selected=\"false\" type=\"button\">Punch list</button>\n    <button class=\"tab\" role=\"tab\" id=\"tabActivity\" aria-selected=\"false\" type=\"button\">Changes</button>\n  </div>\n\n  <section id=\"viewBoard\">\n    <div id=\"boardMain\">\n    <div class=\"mode\" id=\"modeRow\"></div>\n    <div class=\"kpi\" id=\"kpi\">\n    <p class=\"provnote\" id=\"provNote\" hidden></p>\n    <div id=\"fieldHeadline\"></div>\n    <p class=\"fleet-health-label\">Camera units in the field</p>\n    <div class=\"tiles\" id=\"tiles\"></div>\n    <div class=\"shoprow\" id=\"shoprow\"></div>\n    </div>\n    <div id=\"boardList\">\n    <div class=\"controls\">\n      <input class=\"search\" id=\"q\" type=\"search\" placeholder=\"Find a unit, site, A# or IP\" autocomplete=\"off\" aria-label=\"Find a unit, site, A number or IP\">\n      <div class=\"chips\" id=\"fam\"></div>\n    </div>\n    <div class=\"count\" id=\"count\"></div>\n    <div class=\"list\" id=\"list\"></div>\n    <div class=\"screens\" id=\"screensRow\"><h3>Other COS screens</h3><div class=\"links\" id=\"screensLinks\"></div></div><ul class=\"foot\"><li>One unit counts once, however many cameras it has.</li><li>Field equipment is the mHelp equipment total, including stands and poles. The four camera counts cover camera units only; camera units with no current reading show Unknown.</li><li>A unit in the shop never counts as down.</li><li>A reading that is missing or too old shows Unknown, never Down.</li><li>Router checks are a reference only. A router online does not prove the cameras work.</li><li>Hand fixes made here are saved in COS with your name and the time. Nothing here changes mHelp, Star4Live or InHand.</li></ul>\n    </div>\n    </div>\n    <aside id=\"boardSide\" aria-label=\"Map of field units\" hidden></aside>\n  </section>\n\n  <section id=\"viewMap\" hidden>\n    <div id=\"mapBlock\">\n    <div class=\"chips\" id=\"mapChips\"></div>\n    <div class=\"chips\" id=\"mapGo\" style=\"margin-top:8px\"></div>\n    <div class=\"mapwrap\" id=\"mapWrap\">\n      <svg id=\"mapSvg\" role=\"img\" aria-label=\"Map of field units\"><g id=\"mapBase\"></g><g id=\"mapLabels\"></g><g id=\"mapPins\"></g></svg>\n      <div class=\"mapbtns\"><button type=\"button\" id=\"zin\" aria-label=\"Zoom in\">+</button><button type=\"button\" id=\"zout\" aria-label=\"Zoom out\">&minus;</button></div>\n      <div class=\"mapmsg\" id=\"mapMsg\" hidden></div>\n      <div class=\"mapsel\" id=\"mapSel\" hidden></div>\n    </div>\n    <p class=\"note\" id=\"mapNote\" style=\"margin-top:10px\"></p>\n    <div class=\"list\" id=\"mapList\"></div>\n    </div>\n  </section>\n\n  <section id=\"viewCams\" hidden>\n    <div class=\"controls\"><input class=\"search\" id=\"camQ\" type=\"search\" placeholder=\"Find a camera, unit, site or IP\" autocomplete=\"off\" aria-label=\"Find a camera, unit, site or IP\"><div class=\"chips\" id=\"camChips\"></div></div>\n    <div class=\"count\" id=\"camCount\"></div>\n    <div class=\"list\" id=\"camList\"></div>\n    <p class=\"note\" id=\"camNote\"></p>\n  </section>\n\n  <section id=\"viewDown\" hidden>\n    <div id=\"dnBody\"><p class=\"note\">Loading the down alerts…</p></div>\n  </section>\n\n  <section id=\"viewWall\" hidden>\n    <div id=\"wallBody\"><p class=\"note\">Loading the video wall…</p></div>\n  </section>\n\n  <section id=\"viewFoot\" hidden>\n    <div id=\"footBody\" class=\"desk\"><p class=\"note\">Loading footage requests…</p></div>\n  </section>\n\n  <section id=\"viewMotion\" hidden>\n    <div id=\"motBody\" class=\"desk\"><p class=\"note\">Loading motion…</p></div>\n  </section>\n\n  <section id=\"viewSd\" hidden>\n    <div id=\"sdBody\"><p class=\"note\">Loading the SD card report…</p></div>\n  </section>\n\n  <section id=\"viewSched\" hidden>\n    <div id=\"schedBody\"><p class=\"note\">Loading the Watchful schedules…</p></div>\n  </section>\n\n  <section id=\"viewTech\" hidden>\n    <div id=\"techForm\"></div>\n    <div id=\"techList\"></div>\n  </section>\n\n  <section id=\"viewManager\" hidden>\n    <div id=\"mgNow\"></div>\n    <div id=\"mgChecks\"></div>\n    <div id=\"mgTrucks\"></div>\n    <div id=\"mgStd\"></div>\n    <div id=\"mgGap\"></div>\n    <div id=\"mgVen\"></div>\n    <div id=\"mgSim\"></div>\n    <div id=\"mgX\"></div>\n    <div id=\"mgTools\"></div>\n  </section>\n\n  <section id=\"viewPunch\" hidden>\n    <div class=\"box\" id=\"punchTop\"><p class=\"note\">Loading the mHelp list…</p></div>\n    <div class=\"chips\" id=\"punchChips\" style=\"margin-top:12px\"></div>\n    <div class=\"count\" id=\"punchCount\"></div>\n    <div class=\"list\" id=\"punchList\"></div>\n  </section>\n\n  <section id=\"viewActivity\" hidden>\n    <p class=\"note\" id=\"actNote\">Every change made by hand on this board, newest first.</p>\n    <div class=\"controls\" id=\"actControls\" hidden><input class=\"search\" id=\"actQ\" type=\"search\" placeholder=\"Find a unit, person or value\" autocomplete=\"off\" aria-label=\"Find a change by unit, person or value\"><div class=\"chips\" id=\"actKinds\"></div><div class=\"chips\" id=\"actPeople\"></div></div>\n    <div class=\"count\" id=\"actCount\"></div>\n    <ul class=\"hist\" id=\"activity\"></ul>\n  </section>\n</main>\n\n<section id=\"viewTv\" hidden><header class=\"tvtop\"><div class=\"logo\"><span class=\"mk\" aria-hidden=\"true\"><i></i></span><div><h1>COS Board</h1><div class=\"eyebrow\">Cameras Onsite</div></div></div><div class=\"tvread\" id=\"tvRead\" role=\"status\">Loading the camera reading…</div><div class=\"tvclock\"><b id=\"tvClock\"></b><span id=\"tvDate\"></span></div><button type=\"button\" class=\"tvx\" id=\"tvExitTop\">Exit TV</button></header><div class=\"tvgrid\" id=\"tvGrid\"><div class=\"tvleft\" id=\"tvKpi\"><div class=\"tvtiles\" id=\"tvTiles\"></div><div class=\"tvminis\" id=\"tvMinis\"></div><div class=\"tvhead\" id=\"tvHead\"></div><div class=\"tvlist\" id=\"tvList\"></div></div><div class=\"tvright\" id=\"tvRight\"><div class=\"tvmaptitle\" id=\"tvMapTitle\"></div><div class=\"tvmap\" id=\"tvMap\"></div><div class=\"tvday\" id=\"tvDay\" hidden></div></div></div><div class=\"tvwall\" id=\"tvWall\" hidden></div><footer class=\"tvfoot\"><span id=\"tvNote\"></span><span class=\"tvscr\" id=\"tvScr\"></span><span class=\"tvbtns\"><button type=\"button\" id=\"tvScreens\">Screens</button><button type=\"button\" id=\"tvRefresh\">Refresh</button><button type=\"button\" id=\"tvFull\">Full screen</button><button type=\"button\" id=\"tvExit\">Exit TV</button></span></footer><div class=\"tvset\" id=\"tvSet\" hidden></div></section><div class=\"sheet\" id=\"sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"pname\"><div class=\"panel\" id=\"panel\"></div></div>\n<div class=\"toast\" id=\"toast\" role=\"status\" aria-live=\"polite\"></div></div>";
 /* A shadow root can be attached to an element only once, so a host that is mounted again gets its first root back. */
 const ROOTS = new WeakMap();
 
@@ -3516,7 +3516,7 @@ function tvSetOpen(){
 function tvSetClose(){ const box=$("tvSet"); if(!box) return; box.hidden=true; box.replaceChildren(); }
 
 /* ---------- start ---------- */
-const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], foot:["viewFoot","tabFoot"], sd:["viewSd","tabSd"], sched:["viewSched","tabSched"], wall:["viewWall","tabWall"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
+const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], foot:["viewFoot","tabFoot"], motion:["viewMotion","tabMotion"], sd:["viewSd","tabSd"], sched:["viewSched","tabSched"], wall:["viewWall","tabWall"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
 function setView(vw){ const was=S.view; S.view=vw; placeMap();
   /* James, 12 Dec 2026 ("Cos not working right", phone): switching tabs kept the old scroll, so leaving a long tab
      (the Wall) for the Board showed only empty space below the board. A new tab opens at its top. */
@@ -3529,6 +3529,7 @@ $("tabBoard").addEventListener("click",()=>setView("board"));
 $("tabMap").addEventListener("click",()=>setView("map"));
 $("tabCams").addEventListener("click",()=>setView("cams"));
 $("tabDown").addEventListener("click",()=>{ setView("down"); void loadDown(); });
+$("tabMotion").addEventListener("click",()=>{ setView("motion"); drawMotion(); void loadMotion(); });
 $("tabFoot").addEventListener("click",()=>{ setView("foot"); drawFoot(); void loadFoot(); });
 $("tabSd").addEventListener("click",()=>{ setView("sd"); void loadSd(); });
 $("tabSched").addEventListener("click",()=>{ setView("sched"); void loadSd(); });
@@ -3562,7 +3563,7 @@ const fixTick=setInterval(()=>{ void loadFix(); }, 15*60000);
 cleanups.push(()=>clearInterval(fixTick));
 const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
-void loadDown(); void loadSd(); void loadWall(); void loadFoot();
+void loadDown(); void loadSd(); void loadWall(); void loadFoot(); void loadMotion();
 const wallTick=setInterval(()=>{ void loadWall(); }, 20*60000);
 cleanups.push(()=>clearInterval(wallTick));
 const sdTick=setInterval(()=>{ void loadSd(); }, 15*60000);
@@ -4091,7 +4092,7 @@ function openByName(name, stay = false){
    COS asks every camera on that unit what it recorded, then pulls the clips you choose under the request's name. Each
    request keeps its clips together, with links good for 7 days to copy or email to the customer. Same Camera Desk
    function and rules (Owner and IT, read only at the camera, one pull at a time per camera). */
-const FT = { reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
+const FT = { pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
 const FT_WHOLE_MAX_S = 15*60, FT_MOTION_MAX = 15;
 async function loadFoot(){
   if(!hooks || !hooks.desk || typeof hooks.desk.requests!=="function") return;
@@ -4110,6 +4111,7 @@ function footGroups(){
   for(const g of by.values()) g.clips.sort((a,b)=>a.begin-b.begin || String(a.camera).localeCompare(String(b.camera)));
   return [...by.values()].sort((a,b)=>b.newest.localeCompare(a.newest));
 }
+function footDate(d){ try{ return new Date(d+"T12:00:00").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"}); }catch(_){ return d; } }
 function footClipLine(c){ return c.camera.replace(/^.*\/\s*/,"")+" · "+deskDay(c.begin)+" · "+Math.round(c.seconds)+" s"; }
 function footLinksText(g){
   const units=[...g.units].join(", ");
@@ -4118,10 +4120,14 @@ function footLinksText(g){
 }
 async function footSearch(){
   const v = footUnit(); if(!v){ FT.msg={err:true,text:"Pick a unit from the list."}; drawFoot(); return; }
-  const b = hooks.desk.toUnix(FT.day, FT.from), e = hooks.desk.toUnix(FT.day, FT.to) + 59;
+  const b = hooks.desk.toUnix(FT.day, FT.from);
+  /* James, 13 Dec 2026 (screenshot, Helios 012 at 7:41 AM): the window ran to 11:59 PM, so the rest of the day showed as
+     not recorded. It now stops at the present. */
+  const e = Math.min(hooks.desk.toUnix(FT.day, FT.to) + 59, Math.floor(Date.now()/1000));
   if(!isFinite(b) || !isFinite(e) || e<=b){ FT.msg={err:true,text:"Pick the day, and a From time before the To time."}; drawFoot(); return; }
   if(e-b > 24*3600){ FT.msg={err:true,text:"Pick a window of 24 hours or less."}; drawFoot(); return; }
   if(!FT.name.trim()) FT.name = v.name+" "+FT.day;
+  FT.pick={};
   FT.busy="Asking "+v.name+"'s cameras what they recorded…"; FT.msg=null; FT.rows={}; FT.cams=null; drawFoot();
   try{
     const c = await hooks.desk.cameras(v.k);
@@ -4191,18 +4197,31 @@ function drawFoot(){
       if(r.err) return h("div",{class:"ft-cam"},h("b",{text:cam.name}),h("span",{text:r.err}));
       const segs=r.segs, rec=segs.reduce((n,x)=>n+Math.max(0,Math.min(w.e,x.end)-Math.max(w.b,x.begin)),0), mot=segs.filter(x=>x.motion).length;
       const bar=h("div",{class:"dk-bar"},segs.map(x=>h("i",{class:x.motion?"m":null,style:"left:"+pct(x.begin).toFixed(2)+"%;width:"+Math.max(x.motion?1:.4,pct(x.end)-pct(x.begin)).toFixed(2)+"%"})));
+      /* Pull at a time (James, 13 Dec 2026: Helios 012 had 460 min recorded, 0 motion events and a window over 15 min, so
+         nothing could be pulled). Tap the bar to pick the time, or type it; 15, 30 or 55 seconds. */
+      const atStr = FT.pick[cam.id] || hooks.desk.toCentral(Math.max(w.b, w.e - 120)).time;
+      bar.style.cursor="pointer";
+      bar.addEventListener("click", ev=>{ const rc=bar.getBoundingClientRect(); const t=Math.round(w.b + (ev.clientX-rc.left)/Math.max(1,rc.width)*span); FT.pick[cam.id]=hooks.desk.toCentral(Math.min(w.e-5,Math.max(w.b,t))).time; drawFoot(); });
+      const pullAt=()=>{ const t=hooks.desk.toUnix(FT.day, FT.pick[cam.id] || atStr); if(!isFinite(t)){ toast("Pick a time."); return; } void footPull([{cam, begin:t, seconds:FT.len}]); };
+      const atRow=rec ? h("div",{class:"dk-row"},
+        h("label",null,"Start at",h("input",{type:"time",step:"1",value:atStr,disabled:busy,"aria-label":"Start at "+cam.name,onchange:ev=>{ FT.pick[cam.id]=ev.target.value; }})),
+        h("label",null,"Length",h("select",{disabled:busy,"aria-label":"Length "+cam.name,onchange:ev=>{ FT.len=Number(ev.target.value)||30; }},[15,30,55].map(n=>h("option",{value:String(n),selected:FT.len===n},n+" s")))),
+        h("button",{class:"dk-go",type:"button",disabled:busy,onclick:pullAt},"Pull this clip")) : null;
       const btns=h("div",{class:"dk-links"},
         whole && rec>0 ? h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>{ void footPull(footWhole(cam)); }},"Pull the whole window ("+Math.ceil(span/55)+" clips)") : null,
         mot ? h("button",{class:"dk-go"+(whole?" alt":""),type:"button",disabled:busy,onclick:()=>{ void footPull(footMotion(cam)); }},"Pull motion clips ("+Math.min(mot,FT_MOTION_MAX)+")") : null);
       const evs = segs.filter(x=>x.motion).slice(0,40);
       return h("div",{class:"ft-cam"},h("b",{text:cam.name}),
         h("span",{text: rec ? Math.round(rec/60)+" min recorded in this window · "+mot+" motion event"+(mot===1?"":"s") : "Nothing recorded in this window."}),
-        rec ? bar : null, btns,
+        rec ? bar : null, atRow, btns,
         evs.length ? h("details",null,h("summary",{text:"Motion events ("+mot+")"}),h("ul",{class:"dk-ev"},evs.map(x=>h("li",null,h("span",{text:deskTime(x.begin)+" · "+Math.max(1,Math.round(x.end-x.begin))+" s"}),
           h("button",{type:"button",disabled:busy,onclick:()=>{ void footPull([{cam, begin:Math.max(w.b,x.begin-5), seconds:Math.min(55,Math.max(15,x.end-x.begin+10))}]); }},"Pull"))))) : null);
     });
     kids.push(h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:"2"}),"Pull what you need"),
-      h("p",{class:"note",text:w.unit+" · "+deskDay(w.b)+" "+deskTime(w.b)+" to "+deskTime(w.e)+(whole?"":". Clips are up to 55 s each, so for a long window pull the motion clips or a single event.")}),
+      h("p",{class:"note",text:w.unit+" · "+footDate(FT.day)+" · "+deskTime(w.b)+" to "+deskTime(w.e)+". Tap a bar to pick the moment, then Pull this clip (up to 55 s each)."}),
+      FT.cams.length>1 ? h("div",{class:"dk-links"},h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{
+        const items=FT.cams.filter(c=>FT.rows[c.id] && FT.rows[c.id].segs && FT.rows[c.id].segs.length).map(c=>({cam:c, begin:hooks.desk.toUnix(FT.day, FT.pick[c.id] || hooks.desk.toCentral(Math.max(w.b, w.e-120)).time), seconds:FT.len})).filter(x=>isFinite(x.begin));
+        void footPull(items); }},"Pull each camera's chosen time")) : null,
       ...rows));
   }
   // 3. requests
@@ -4221,6 +4240,73 @@ function drawFoot(){
         FT.play===c.url ? h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata",autoplay:true}) : null))) : null);
   }) : [h("p",{class:"note",text: FT.reqs ? "No footage requests in the last 60 days yet. Clips you pull above are kept here under the request name." : "Loading…"})];
   kids.push(h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:"3"}),"Requests (last 60 days)"),h("div",{class:"ft-reqs"},reqKids)));
+  box.replaceChildren(...kids);
+}
+/* Motion (James, 13 Dec 2026: "get the cameras to all start sending motion as well so we can see it and flag it"). COS
+   reads each online field camera's motion events off its card about every 30 minutes (read only; cos-camera-motion).
+   Busiest units first; Flag keeps an event for 90 days; Pull clip saves the moment under a "Motion <day>" request. */
+const MO = { data:null, hours:24, only:false, open:{}, busy:"", clips:{} };
+async function loadMotion(){
+  if(!hooks || !hooks.motion || typeof hooks.motion.read!=="function") return;
+  try{
+    const r = await hooks.motion.read(MO.hours);
+    if(!r || r.ok!==true) return;
+    MO.data = r.data; $("tabMotion").hidden = false;
+    if(S.view==="motion") drawMotion();
+  }catch(_){ /* stays hidden */ }
+}
+async function motionFlag(e, on){
+  if(MO.busy) return; MO.busy="flag";
+  try{
+    const r = await hooks.motion.flag(e.cameraId, e.begin, on, null);
+    if(r && r.ok){ toast(on ? "Flagged. It stays on the list for 90 days." : "Flag taken off."); await loadMotion(); }
+    else toast((r && r.error) || "The flag could not be saved.");
+  }finally{ MO.busy=""; drawMotion(); }
+}
+async function motionPull(e){
+  if(MO.busy || !hooks.desk) return;
+  const key=e.cameraId+":"+e.begin; MO.busy="pull"; MO.clips[key]={run:true}; drawMotion();
+  try{
+    const day=hooks.desk.toCentral(e.begin).date, secs=Math.min(55, Math.max(15, e.end-e.begin+10));
+    const r = await hooks.desk.clip(e.cameraId, e.begin-5, secs, "Motion "+day);
+    MO.clips[key] = r.ok ? {url:r.data.url, name:(e.camera+"_"+day+"_"+hooks.desk.toCentral(e.begin).time.replace(/:/g,"-")+".mp4").replace(/[^A-Za-z0-9_.-]+/g,"_")} : {err:r.error};
+    if(r.ok){ toast("Clip saved under the request “Motion "+day+"” on the Footage tab."); void loadFoot(); }
+  }finally{ MO.busy=""; drawMotion(); }
+}
+function drawMotion(){
+  const box=$("motBody"); if(!box) return;
+  const d=MO.data, kids=[];
+  const hero=h("div",{class:"dk-hero"},boldIcon("desk"),h("div",null,h("b",{text:"Motion"}),h("span",{text:"Every online camera in the field is read about every 30 minutes. Flag what is worth a look; Pull clip saves it for the customer."})));
+  hero.firstChild.style.setProperty("--tone","#ff8a5c"); kids.push(hero);
+  if(!d){ kids.push(h("p",{class:"note",text:"Loading motion…"})); box.replaceChildren(...kids); return; }
+  kids.push(h("p",{class:"note",text:d.scan.cameras+" cameras read in the last 2 hours"+(d.scan.reached<d.scan.cameras?" ("+(d.scan.cameras-d.scan.reached)+" did not answer)":"")+(d.scan.lastRun?" · last read "+when(Date.parse(d.scan.lastRun)/1000):"")+". Helios cameras do not mark motion on their cards, so they show none here."}));
+  const chip=(label,on,fn)=>h("button",{type:"button",class:"chip"+(on?" on":""),"aria-pressed":on?"true":"false",onclick:fn},label);
+  kids.push(h("div",{class:"chips"},
+    chip("Last 6 hours",MO.hours===6,()=>{ MO.hours=6; void loadMotion(); }),
+    chip("Last 24 hours",MO.hours===24,()=>{ MO.hours=24; void loadMotion(); }),
+    chip("Last 3 days",MO.hours===72,()=>{ MO.hours=72; void loadMotion(); }),
+    chip("Flagged ("+d.flagged.length+")",MO.only,()=>{ MO.only=!MO.only; drawMotion(); })));
+  const line=e=>{
+    const key=e.cameraId+":"+e.begin, c=MO.clips[key];
+    return h("li",null,
+      h("span",{text:e.camera.replace(/^.*\/\s*/,"")+" · "+deskDay(e.begin)+" · "+Math.max(1,Math.round(e.end-e.begin))+" s"+(e.flagged?" · flagged"+(e.flaggedBy?" by "+e.flaggedBy.replace(/@.*/,""):""):"")}),
+      h("button",{type:"button",class:"dk-go alt",disabled:!!MO.busy,onclick:()=>{ void motionFlag(e, !e.flagged); }},e.flagged?"Unflag":"Flag"),
+      c && c.url ? deskSaveButton(c.url, c.name) : h("button",{type:"button",class:"dk-go",disabled:!!MO.busy,onclick:()=>{ void motionPull(e); }},c && c.run ? "Pulling…" : "Pull clip"),
+      c && c.err ? h("span",{class:"dk-msg err",text:c.err}) : null,
+      c && c.url ? h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}) : null);
+  };
+  const list = MO.only ? d.flagged : d.events;
+  if(!list.length){ kids.push(h("p",{class:"note",text: MO.only ? "Nothing flagged yet." : "No motion in this time."})); box.replaceChildren(...kids); return; }
+  const by=new Map(); for(const e of list){ const g=by.get(e.unit)||[]; g.push(e); by.set(e.unit,g); }
+  const groups=[...by.entries()].sort((a,b)=>b[1].length-a[1].length || String(a[0]).localeCompare(String(b[0]),undefined,{numeric:true}));
+  kids.push(h("div",{class:"ft-reqs"},groups.map(([unit,evs])=>{
+    const open=MO.open[unit]===true || groups.length<=3;
+    return h("div",{class:"ft-req"},h("b",{text:unit}),
+      h("span",{text:evs.length+" motion event"+(evs.length===1?"":"s")+" · newest "+deskDay(evs[0].begin)+(evs.some(e=>e.flagged)?" · "+evs.filter(e=>e.flagged).length+" flagged":"")}),
+      h("div",{class:"dk-links"},h("button",{class:"dk-go alt",type:"button",onclick:()=>{ MO.open[unit]=!open; drawMotion(); }},open?"Close":"Show events"),
+        h("button",{class:"dk-go alt",type:"button",onclick:()=>{ openByName(unit, true); }},"Open unit")),
+      open ? h("ul",{class:"ft-clips"},evs.slice(0,60).map(line)) : null);
+  })));
   box.replaceChildren(...kids);
 }
 /* Whether this person may make a hand fix right now, and the reason when not. */
