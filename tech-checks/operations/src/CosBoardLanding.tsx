@@ -17,7 +17,7 @@ import {readVrmHistory, type HistoryPoint} from './vrmHistory';
 import {readVrmExtras, type MhelpPlace, type Mppt} from './vrmMppt';
 import {readSchedule, type Schedule} from './mhelpSchedule';
 import {withMhelpPlacement} from './victronAttention';
-import {readRouterDetails, readRouterTrend} from './routerDetails';
+import {readRouterDetails, readRouterTrend, restartRouter} from './routerDetails';
 import {readSpeakers} from './heliosSpeakers';
 import {readSdCards} from './sdCards';
 import {readWall, snapWall, readDrops} from './cameraWall';
@@ -402,6 +402,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // Video wall (James, 11 Dec 2026): each Alibi camera's last picture; a new one on tap. Owner and IT only.
       wall: {read: () => readWall(), snap: (cameraId: number) => snapWall(cameraId), drops: () => readDrops()},
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
+      // The one command COS sends to InHand: restart this unit's router (Owner and IT; the server checks every rule).
+      onRouterRestart: (unit: string) => restartRouter(unit),
       // The Fix list (James, 3 Dec): each card's Continue. The board decides what to ask; these only carry it to
       // Tech Check's cos-fix-list, which checks the person (Owner or approved IT) before anything is read or written.
       fix: {

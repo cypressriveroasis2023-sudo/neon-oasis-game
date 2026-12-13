@@ -39,6 +39,14 @@ const ROUTER_CSS = `
 .rtr .bars i:nth-child(1){height:20%}.rtr .bars i:nth-child(2){height:40%}.rtr .bars i:nth-child(3){height:60%}.rtr .bars i:nth-child(4){height:80%}.rtr .bars i:nth-child(5){height:100%}
 .rtr .bars.good i.on{background:#2ecc71}.rtr .bars.fair i.on{background:#f1c40f}.rtr .bars.poor i.on{background:#e74c3c}.rtr .bars i.on{background:#9aa}
 .rtr .note.warn{color:#ffcf66;border-left:3px solid #ffcf66;padding-left:8px}
+.rtr .rrst{margin:0 0 12px}.rtr .rrst .note{margin:0 0 8px}
+.rtr .rrbtn{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding:12px 14px;border-radius:10px;background:#2a2d33;color:#fff;border:1px solid #6b7280;min-height:48px;font:inherit;cursor:pointer}
+.rtr .rrbtn b{font-size:16px}.rtr .rrbtn span{font-size:12px;opacity:.85}
+.rtr .rrbtn:hover,.rtr .rrbtn:focus-visible{background:#33373e;outline:2px solid #fff;outline-offset:2px}
+.rtr .rrgo{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 8px}
+.rtr .rrgo .rrbtn{align-items:center;justify-content:center;text-align:center;font-weight:700;font-size:15.5px}
+.rtr .rrbtn.go{background:#b45309;border-color:#f59e0b}.rtr .rrbtn.go:hover,.rtr .rrbtn.go:focus-visible{background:#c2610c}
+.rtr .note.rrok{color:#7ee2a8;border-left:3px solid #7ee2a8;padding-left:8px}
 .rtr .trend{margin:10px 0 4px;padding:10px;border-radius:10px;background:rgba(255,255,255,.04)}
 .rtr .trend .tt{margin:0 0 6px}
 .rtr .trend .spark{display:block;width:100%;height:64px}
@@ -1365,6 +1373,33 @@ function portRows(ip, ports){ return h("div",{class:"camaddr ports"},...ports.ma
    No SIM numbers ever reach the board. The router page is plain http on a public address, so it opens in a new tab. */
 const ROUTER_FEED_BEHIND_MS = 150*60000; // five missed half-hour pulls
 const secOf = iso => { const t=Date.parse(iso||""); return isFinite(t) ? Math.round(t/1000) : 0; };
+/* Restart the router from the card (James, 12 Dec 2026: COS may change InHand when it helps the team). The one
+   command COS sends to InHand. Offered only while InHand shows the router connected, because a restart cannot reach a
+   router that is off. Two taps on the card, never a browser dialog. The server checks the person (Owner or IT), that
+   the router is online, and the limits (30 minutes between restarts of one router), and logs who asked and when. */
+function restartBox(r, st, unit){
+  if(!hooks || typeof hooks.onRouterRestart!=="function" || !r.canRestart) return null;
+  const key=unitKeyOf(unit); S.rr = S.rr || new Map();
+  const got=S.rr.get(key) || {step:"idle"};
+  const set=next=>{ S.rr.set(key,next); const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel(); };
+  const last = r.restartAt ? h("p",{class:"note rrlast",text:"Last restarted from COS "+when(secOf(r.restartAt))+(r.restartBy ? " by "+r.restartBy : "")+"."}) : null;
+  const wrap=(...kids)=>h("div",{class:"rrst",id:"rtrRestart"},...kids);
+  const ask=h("button",{class:"rrbtn",type:"button",id:"rtrRestartAsk",onclick:()=>set({step:"ask"})},
+    h("b",{text:"Restart router"}),h("span",{text:"For a router that is on while its cameras do not answer"}));
+  if(got.step==="busy") return wrap(h("p",{class:"note",role:"status",text:"Sending the restart to InHand…"}));
+  if(got.step==="done") return wrap(h("p",{class:"note "+(got.ok?"rrok":"warn"),role:"status",text:got.msg}), got.ok||st!=="ok" ? null : ask, last);
+  if(st!=="ok") return last ? wrap(last) : null;
+  if(got.step==="ask") return wrap(
+    h("p",{class:"note warn",text:"Restart this router now? It drops for about 2 minutes, and every camera on it drops with it."}),
+    h("div",{class:"rrgo"},
+      h("button",{class:"rrbtn go",type:"button",id:"rtrRestartGo",onclick:()=>{ set({step:"busy"});
+        Promise.resolve(hooks.onRouterRestart(r.unit||unit))
+          .then(res=>set({step:"done",ok:!!(res&&res.ok),msg:(res&&res.message)||"The restart was not sent."}),
+                ()=>set({step:"done",ok:false,msg:"The restart was not sent. Check your connection and try again."}))
+          .then(()=>{ void loadRouters(); }); }},"Restart now"),
+      h("button",{class:"rrbtn",type:"button",id:"rtrRestartNo",onclick:()=>set({step:"idle"})},"Cancel")));
+  return wrap(ask, last);
+}
 function routerBox(v){
   if(v.mhOnly || !S.rd) return null;
   const r = S.rd.get(unitKeyOf(v.k)) || S.rd.get(unitKeyOf(v.name));
@@ -1387,6 +1422,7 @@ function routerBox(v){
     h("b",{text:"Open router (:"+(r.port||8080)+")"}),h("span",{text: st==="ok" ? "Opens the router's own page in a new tab" : st==="bad" ? "The router is offline, so its page will not open until it is back. Last known address." : "No fresh InHand reading, so the page may not open."})));
   /* Bug fixed 26 Nov: this "no IP" line had slipped under the offline warning's if, so it showed on every connected router. */
   if(!(r.ip && IPV4.test(r.ip))) kids.push(h("p",{class:"note",text:"No public IP for this router yet, so there is no router page to open."}));
+  { const rr=restartBox(r, st, r.unit || v.k); if(rr) kids.push(rr); }
   if(st==="bad") kids.push(h("p",{class:"note warn",text:"The router is not reaching InHand"+(r.at ? " (InHand read "+when(secOf(r.at))+")" : "")+". With the router down, the cameras behind it cannot be reached either. Check power first, then the SIM and antenna."}));
   const kv=[];
   const word = signalWord(r.sig);
