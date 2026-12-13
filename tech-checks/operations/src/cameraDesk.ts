@@ -80,3 +80,24 @@ export function unixToCentral(sec: number): {date: string; time: string} {
     .formatToParts(new Date(sec * 1000)).map(x => [x.type, x.value]));
   return {date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}:${p.second}`};
 }
+
+/* Save video (James, 12 Dec 2026): read a pulled clip into the app as a file, with progress, so the phone never leaves
+   COS to open it. Only our own signed storage links are read. */
+export async function deskFetchClip(url: string, name: string, progress?: (pct: number) => void, f: typeof fetch = fetch): Promise<File> {
+  if (!https(url) || !/\.supabase\.co\/storage\/v1\/object\/sign\/incident-review\//.test(url)) throw new Error('not a clip link');
+  const r = await f(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const total = Number(r.headers.get('content-length')) || 0;
+  const parts: Uint8Array[] = [];
+  let got = 0;
+  const rd = r.body && (r.body as any).getReader ? r.body.getReader() : null;
+  if (rd) {
+    for (;;) {
+      const {done, value} = await rd.read();
+      if (done) break;
+      parts.push(value); got += value.length;
+      if (total && progress) progress(Math.min(99, Math.round(got * 100 / total)));
+    }
+  } else parts.push(new Uint8Array(await r.arrayBuffer()));
+  return new File(parts as BlobPart[], name, {type: 'video/mp4'});
+}

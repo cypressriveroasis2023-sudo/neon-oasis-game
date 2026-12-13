@@ -1449,6 +1449,16 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk video')?.getAttribute('src') || '')).toContain('/storage/v1/object/sign/incident-review/');
   expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 55});
+  // James, 12 Dec 2026: Save video fetches the clip inside COS and never leaves the app (a link sent the iPhone app out)
+  await page.route(/\/storage\/v1\/object\/sign\/incident-review\/desk\/x\.mp4/, route => route.fulfill({status: 200, headers: {...cors, 'content-type': 'video/mp4'}, body: Buffer.alloc(4096, 1)}));
+  expect(await inBoard(host, root => root.querySelector('#cardDesk .dk-links a'))).toBe(null);
+  const before = page.url();
+  const saved = page.waitForEvent('download');
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-links button')].find(b => b.textContent === 'Save video').click());
+  const file = await saved;
+  expect(file.suggestedFilename()).toMatch(/^SPOTTER_002_Cam_1_2026-10-05_.*\.mp4$/);
+  expect(page.url()).toBe(before);
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-links button')].map(b => b.textContent).join('|'))).toContain('Downloaded');
   await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => /info$/.test(b.textContent)).click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk .dk-info')?.textContent || '')).toContain('matches COS');
   if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#cardDesk .dk-ev').scrollIntoView({block: 'center'})); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-desk.png'}); }
