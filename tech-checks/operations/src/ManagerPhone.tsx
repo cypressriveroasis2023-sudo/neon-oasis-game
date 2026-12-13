@@ -45,7 +45,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
     {menu !== 'home' && <button type="button" className="manager-phone-back" onClick={() => setMenu(back)}>‹ Back</button>}
     <h2 ref={heading} tabIndex={-1}>{labels[menu]}</h2>
     {menu === 'home' && <>
-      {tile('Needs attention', () => setMenu('attention'), unready && unready.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : undefined)}
+      {tile('Needs attention', () => setMenu('attention'), [unready?.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : '', open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : ''].filter(Boolean).join(' · ') || undefined)}
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
       {tile('Assign a check', legacy('assign'))}
       {tile('Completed', () => setMenu('completed'))}

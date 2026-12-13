@@ -128,3 +128,31 @@ test('nothing down reads all clear', () => {
   assert.equal(headline(v, []), 'All field units are answering.');
   assert.deepEqual(decisions(null), []);
 });
+
+/* James, 12 Dec 2026: the tab told him to send a tech to Solar Spotter 008, which he had moved to the shop the day
+   before, and said "5 down now" beside a Board showing 11 down. */
+test('the cards agree with the Board: a shop unit is a quiet note, and Board-down units the watch misses are listed', async () => {
+  const {alignWithBoard} = await import('../src/cosBoard/boardDown.ts');
+  const keyOf = (n) => String(n || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const v = downView(answer, NOW), cards = decisions(v, NOW);
+  const board = {keyOf,
+    placeOf: (n) => keyOf(n) === 'SOLARSPOTTER050' ? 'shop' : keyOf(n) === 'SPOTTER260HD' ? 'field' : '',
+    down: [{name: 'Spotter 260HD'}, {name: 'Ranger 007'}, {name: 'Sniper 302'}, {name: 'Sniper 227'}]};
+  const lined = alignWithBoard(cards, board);
+  const shop = lined.find((c) => c.unit === 'SOLAR SPOTTER 050');
+  assert.equal(shop.tone, 'info');
+  assert.equal(shop.title, 'In the shop on the Board');
+  assert.match(shop.todo, /^Nothing\. The Board has this unit in the shop/);
+  assert.deepEqual(shop.to, []);
+  const more = lined.find((c) => c.key === 'board-down');
+  // Spotter 260HD has its own card and Sniper 302 is named in "already down", so neither is listed twice.
+  assert.deepEqual(more.group, ['Ranger 007', 'Sniper 227']);
+  assert.equal(more.unit, '2 more down on the Board');
+  assert.equal(more.tone, 'warn');
+  // The shop unit no longer asks for anything; the Board-down card does.
+  assert.equal(headline(v, lined), '3 things need you');
+  assert.equal(lined[lined.length - 1].unit, 'SOLAR SPOTTER 050');
+  // With no Board reading the cards are left exactly as they were.
+  assert.deepEqual(alignWithBoard(cards, null), cards);
+  assert.deepEqual(alignWithBoard(cards, {keyOf, placeOf: () => '', down: []}).map((c) => c.unit), cards.map((c) => c.unit));
+});
