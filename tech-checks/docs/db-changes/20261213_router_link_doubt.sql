@@ -18,6 +18,15 @@
 -- SPOTTER 305 -> SPOTTER NVR 305 (same unit by address, filed under a different name; NOT renamed, waiting on James).
 -- The three renamed routers now read online with canRestart under their units' names. Sweep watchdog ok. 0 restarts sent.
 --
+-- Later the same day (~13:45 UTC, 7:45 AM CT), migration cos_router_rows_renamed_500_305_v1, on James's "You do it":
+--   public.camera_unit_routers id 112 'SNIPPER 500 (ASAP/COS)' -> 'SNIPER 500' (serial RF3022431414935) and
+--   id 283 'SPOTTER 305' -> 'SPOTTER NVR 305' (serial RF3152533023868). Same routers, same live addresses; the name is
+--   the one their cameras are filed under. No router row held either new name. No audit row. After: linkDoubt on 3 of
+--   284 (SPOTTER 222, SPOTTER 224, SOLARSPOTTER 051); both renamed routers read online with canRestart. 0 restarts sent.
+--   Rollback of this step:
+--     update public.camera_unit_routers set unit_key = 'SNIPPER 500 (ASAP/COS)' where id = 112;
+--     update public.camera_unit_routers set unit_key = 'SPOTTER 305' where id = 283;
+--
 -- Rollback:
 --   update public.camera_unit_routers set unit_key = 'SOLAR SPOTTER 001' where id = 44;
 --   update public.camera_unit_routers set unit_key = 'SOLAR SPOTTER 004' where id = 47;
