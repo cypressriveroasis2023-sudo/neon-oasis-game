@@ -66,6 +66,43 @@ test('the Footage tab finds footage on every camera, pulls clips under a request
   const second = asked.filter(a => a.action === 'clip')[1];
   expect(second).toMatchObject({camera_id: 416, seconds: 15, case: 'Fixture request 88'});
   expect(new Date(second.begin * 1000).toISOString()).toBe('2026-10-05T10:03:10.000Z');
+  await inBoard(host, root => {
+    const cam = root.querySelector('#footBody .ft-cam');
+    const i = cam.querySelector('input[type="time"]'); i.value = '04:50:00'; i.dispatchEvent(new Event('change'));
+    [...cam.querySelectorAll('button')].find(b => b.textContent === 'Pull this clip').click();
+  });
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .dk-msg')?.textContent || '')).toContain('Pick a clip start inside the searched window');
+  expect(asked.filter(a => a.action === 'clip')).toHaveLength(2);
+  // The visible results still belong to the original search. Editing the next
+  // unit/date must not send a clip request to an old camera at the new date.
+  await inBoard(host, root => {
+    const set = (l, v) => { const i = root.querySelector('#footBody input[aria-label="' + l + '"]'); i.value = v; i.dispatchEvent(new Event('change')); };
+    set('Unit', 'HELIOS 001'); set('Day', '2026-10-04');
+    [...root.querySelectorAll('#footBody .ft-cam button')].find(b => b.textContent === 'Pull this clip').click();
+  });
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .dk-msg')?.textContent || '')).toContain('Find footage again');
+  expect(asked.filter(a => a.action === 'clip')).toHaveLength(2);
+  expect(await inBoard(host, root => root.querySelectorAll('#footBody .ft-cam').length)).toBe(0);
+  // An explicitly chosen case name stays when the operator re-searches.
+  const search = name => inBoard(host, (root, name) => {
+    const i = root.querySelector('#footBody input[aria-label="Request name"]');
+    if (name!==null) { i.value=name; i.dispatchEvent(new Event('change')); }
+    [...root.querySelectorAll('#footBody button')].find(b => b.textContent === 'Find footage on every camera').click();
+  }, name);
+  const requestName = () => inBoard(host, root => root.querySelector('#footBody input[aria-label="Request name"]').value);
+  await search(null);
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-cam .dk-bar').length)).toBe(2);
+  expect(await requestName()).toBe('Fixture request 88');
+  await search('');
+  await expect.poll(requestName).toBe('Helios 001 2026-10-04');
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody input[aria-label="Day"]').disabled)).toBe(false);
+  await inBoard(host, root => {
+    const i = root.querySelector('#footBody input[aria-label="Day"]'); i.value='2026-10-03'; i.dispatchEvent(new Event('change'));
+  });
+  await search(null);
+  await expect.poll(requestName).toBe('Helios 001 2026-10-03');
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody input[aria-label="Day"]').disabled)).toBe(false);
+
   expect(state.errors).toEqual([]);
 });
 
