@@ -1471,6 +1471,88 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   expect(state.errors).toEqual([]);
 });
 
+// Camera settings (James, 13 Dec 2026: the camera's options in its card, "toggle things on and off", "draw motion",
+// "lights on, motion on, sound on and the plan schedules"; "ALL"). Read live, edit a copy, Save twice, Undo.
+test('Camera settings read every page, save a change twice-tapped, undo it, set a schedule, a light and an area', async ({page}, info) => {
+  const {host, state} = await phoneBoard(page);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const day = id => ({ID: id, Num: 4, TimeSectionInfos: [{Begin: '00:00:00', End: '23:59:59'}, {Begin: '24:00:00', End: '24:00:00'}, {Begin: '24:00:00', End: '24:00:00'}, {Begin: '24:00:00', End: '24:00:00'}]});
+  const cam = {
+    motion: {Enabled: 0, Mode: 0},
+    motionPlan: {Enabled: 1, Num: 7, Days: [1, 2, 3, 4, 5, 6, 7].map(day)},
+    intrusion: {Enabled: 1},
+    intrusionLink: {Num: 3, Actions: [{Enabled: 1, ActID: 16}, {Enabled: 0, ActID: 24, ActParam: {Enabled: 0, AudioFileID: 0, WarnCount: 3}}, {Enabled: 0, ActID: 25, ActParam: {Enabled: 0, Interval: 10, Luminance: 50}}]},
+    intrusionAreas: {Num: 2, PolygonInfoList: [{ID: 0, Enabled: 1, Sensitivity: 50, PointNum: 4, PointList: [{X: 0, Y: 0}, {X: 9999, Y: 0}, {X: 9999, Y: 9999}, {X: 0, Y: 9999}]}, {ID: 1, Enabled: 0, Sensitivity: 50, PointNum: 0, PointList: []}]},
+    clips: {Num: 2, FileInfoList: [{ID: 0, FileName: 'Please leave!.pcm'}, {ID: 9, FileName: 'Warning!.pcm'}]},
+  };
+  const meta = {motion: ['Motion', 'Motion detection', true, false], motionPlan: ['Motion', 'Motion schedule', true, false], intrusion: ['Intrusion (Watchful)', 'Intrusion detection', true, true],
+    intrusionLink: ['Intrusion (Watchful)', 'What intrusion sets off', true, true], intrusionAreas: ['Intrusion (Watchful)', 'Intrusion areas', true, true], clips: ['Sound and light', 'Voice clips on the camera', false, false]};
+  const sets = [];
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors})
+    : route.fulfill({status: 200, headers: cors, json: route.request().postDataJSON().action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}, {id: 1004201, name: 'SPOTTER 002 / Recorder · Cam 1', model: 'ALI-NR080F-1', port: 81}]} : {clips: []}}));
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {cameras: []}}));
+  await page.route(/\/functions\/v1\/cos-camera-settings(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    if (body.action === 'read') return route.fulfill({status: 200, headers: cors, json: {camera: 'SPOTTER 002 / Cam 1', unit: 'SPOTTER 002', model: 'ALI-PB81-AI-D', firmware: 'GIPC-B6203',
+      pages: Object.keys(cam).map(k => ({key: k, group: meta[k][0], label: meta[k][1], write: meta[k][2], watchful: meta[k][3], data: cam[k]})), supports: {grid: [22, 18], areas: 4, light: true, sound: true, talk: true}, recent: []}});
+    sets.push(body); const before = cam[body.key]; cam[body.key] = body.data;
+    return route.fulfill({status: 200, headers: cors, json: {ok: true, data: body.data, before, matches: true, recent: [{at: '2026-10-06T14:00:00Z', setting: body.key, ok: true, by: 'owner@example.com'}]}});
+  });
+  await openUnit(host, 'Spotter 002');
+  await inBoard(host, root => root.querySelector('#cardCamSet > summary').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardCamSet .cs-grp').length)).toBe(3);
+  // recorder channels are never offered
+  expect(await inBoard(host, root => root.querySelectorAll('#cardCamSet .dk-cams[aria-label="Camera"] .dk-cam').length)).toBe(1);
+  // motion on: one tap arms, the second saves
+  await inBoard(host, root => root.querySelector('#cardCamSet .cs-sw[aria-label="On"]').click());
+  const save = page => inBoard(host, (root, i) => [...root.querySelectorAll('#cardCamSet .cs-page')][i].querySelector('.cs-acts .dk-go:not(.alt)').click(), page);
+  await save(0);
+  expect(sets.length).toBe(0);
+  await save(0);
+  await expect.poll(() => sets.length).toBe(1);
+  expect(sets[0]).toMatchObject({action: 'set', camera_id: 415, key: 'motion', data: {Enabled: 1, Mode: 0}});
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardCamSet .cs-page .cs-msg')?.textContent || '')).toContain('Saved. The camera reads back the same.');
+  // Undo puts the old value back
+  await inBoard(host, root => [...root.querySelector('#cardCamSet .cs-page').querySelectorAll('.cs-acts button')].find(b => b.textContent === 'Undo').click());
+  await expect.poll(() => sets.length).toBe(2);
+  expect(sets[1]).toMatchObject({key: 'motion', data: {Enabled: 0, Mode: 0}});
+  // the motion schedule: nights, every day
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet .cs-x')].find(b => b.textContent === 'Nights 6 PM – 6 AM').click());
+  await save(1); await save(1);
+  await expect.poll(() => sets.length).toBe(3);
+  expect(sets[2].key).toBe('motionPlan');
+  expect(sets[2].data.Days[6].TimeSectionInfos.slice(0, 3)).toEqual([{Begin: '00:00:00', End: '06:00:00'}, {Begin: '18:00:00', End: '23:59:59'}, {Begin: '24:00:00', End: '24:00:00'}]);
+  // intrusion: the white light goes on with its own switch; the area is drawn on the picture
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet .cs-grp > summary')].find(s => s.textContent.startsWith('Intrusion')).click());
+  expect(await inBoard(host, root => root.querySelector('#cardCamSet .cs-tag').textContent)).toBe('Watchful / Becklar');
+  await inBoard(host, root => root.querySelector('#cardCamSet .cs-sw[aria-label="Flash the white light"]').click());
+  const pageOf = label => inBoard(host, (root, l) => [...root.querySelectorAll('#cardCamSet .cs-page')].findIndex(p => p.querySelector('h5').textContent.startsWith(l)), label);
+  const li = await pageOf('What intrusion sets off');
+  await save(li); await save(li);
+  await expect.poll(() => sets.length).toBe(4);
+  expect(sets[3].data.Actions[2]).toEqual({Enabled: 1, ActID: 25, ActParam: {Enabled: 1, Interval: 10, Luminance: 50}});
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet .dk-cam')].find(b => b.textContent === 'Area 2').click());
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].find(b => b.textContent === 'Draw area 2').click());
+  const tap = (x, y) => inBoard(host, (root, [px, py]) => { const p = root.querySelector('#cardCamSet .cs-pic.drawing'); const r = p.getBoundingClientRect();
+    p.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: r.left + r.width * px, clientY: r.top + r.height * py})); }, [x, y]);
+  await tap(0.1, 0.1); await tap(0.5, 0.1); await tap(0.5, 0.5);
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet .dk-go')].find(b => b.textContent === 'Finish').click());
+  const ai = await pageOf('Intrusion areas');
+  await save(ai); await save(ai);
+  await expect.poll(() => sets.length).toBe(5);
+  const area = sets[4].data.PolygonInfoList[1];
+  expect(area.Enabled).toBe(1);
+  expect(area.PointNum).toBe(3);
+  expect(area.PointList[1].X).toBeGreaterThan(4800);
+  expect(area.PointList[1].X).toBeLessThan(5200);
+  if (info.project.name === 'mobile-390') {
+    await inBoard(host, root => root.getElementById('cardCamSet').scrollIntoView({block: 'start'}));
+    await page.screenshot({path: test.info().outputPath('camera-settings-1.png')});
+  }
+  expect(state.errors).toEqual([]);
+});
+
 // SD cards (James, 11 Dec 2026): the overnight SD card check, service calls first, one card per unit.
 test('the SD cards tab shows service calls first and opens the unit', async ({page}, info) => {
   const {host, state} = await (async () => {
