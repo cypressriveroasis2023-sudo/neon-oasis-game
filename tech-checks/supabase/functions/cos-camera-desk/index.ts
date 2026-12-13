@@ -20,13 +20,13 @@
 //   Without {to} the old behaviour (private storage, 7-day link) stays for phones still on the old screen.
 //   look    {want, frames:[{key,jpeg}]} -> scores 0-100 per still against what the person is looking for (13 Dec 2026, James:
 //                                          "guy stealing a box. Cos would look for that in the footage"). Up to 8 stills,
-//                                          made on the phone; nothing is kept. Uses the OnSite Vision OpenAI key.
+//                                          made on the phone; nothing is kept. Claude if ANTHROPIC_API_KEY is set, else OpenAI.
 // The camera allows one playback session at a time, so one clip per request.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAM_PORTS, get, guarded, INFO, login, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
 import { pullClip, toMp4 } from './clip.ts';
 import { avcSize, hevcSize } from './sps.ts';
-import { cleanFrames, cleanWant, lookFor } from './look.ts';
+import { cleanFrames, cleanWant, lookFor, lookForClaude } from './look.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -183,10 +183,14 @@ Deno.serve(async request => {
     if (want.length < 3) return reply({ error: 'Say what you are looking for, like "man carrying a box".' }, 400);
     const frames = cleanFrames(body.frames);
     if (typeof frames === 'string') return reply({ error: frames }, 400);
-    const apiKey = Deno.env.get('OPENAI_API_KEY') ?? '';
-    if (!apiKey) return reply({ error: 'The AI look is not set up on COS (no OpenAI key).' }, 503);
-    const model = Deno.env.get('FOOTAGE_LOOK_MODEL') || Deno.env.get('ONSITE_VISION_MODEL') || 'gpt-5.6-sol';
-    try { return reply({ results: await lookFor(want, frames, apiKey, model) }); }
+    const claudeKey = Deno.env.get('ANTHROPIC_API_KEY') ?? '', openaiKey = Deno.env.get('OPENAI_API_KEY') ?? '';
+    if (!claudeKey && !openaiKey) return reply({ error: 'Look for it needs an AI key on COS. The Owner can add one (ANTHROPIC_API_KEY or OPENAI_API_KEY) in Tech Check, Edge Functions, Secrets.' }, 503);
+    try {
+      const results = claudeKey
+        ? await lookForClaude(want, frames, claudeKey, Deno.env.get('FOOTAGE_LOOK_CLAUDE_MODEL') || 'claude-sonnet-5-5')
+        : await lookFor(want, frames, openaiKey, Deno.env.get('FOOTAGE_LOOK_MODEL') || Deno.env.get('ONSITE_VISION_MODEL') || 'gpt-5.6-sol');
+      return reply({ results });
+    }
     catch (e) { console.error('look failed', String((e as Error)?.message || e).slice(0, 400)); return reply({ error: 'COS could not look at these pictures right now. Try again in a minute.' }, 502); }
   }
 
