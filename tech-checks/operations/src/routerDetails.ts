@@ -3,6 +3,8 @@
 import {readParentAccessToken} from './cosPowerAlarms';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-router-details';
+/** The one command COS sends to InHand (James, 12 Dec 2026). Owner and IT only; every rule is checked on the server. */
+const RESTART_URL = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-router-restart';
 /** The pull runs every 30 minutes. Two missed pulls and the reading is no longer called current. */
 export const ROUTER_DETAIL_FRESH_MS = 75 * 60 * 1000;
 
@@ -13,9 +15,14 @@ export type RouterDetail = {
   sig?: RouterSignal; carrier?: string; fw?: string; gps?: {lat: number; lng: number; t?: string}; detailsAt?: string;
   /** Recent days (last 7) this router dropped overnight and came back in daylight: two or more means power, not the router. */
   nightDrops?: number;
+  /** COS knows this router's InHand id, so a restart can be asked for (the server still checks it is online). */
+  canRestart?: boolean;
+  /** The last restart COS sent to this router, and who asked. */
+  restartAt?: string; restartBy?: string;
 };
 export type UnmatchedRouter = {serial: string; name: string | null; model: string | null; online: boolean; lastSeen: string | null; at: string};
-export type RouterDetails = {routers: RouterDetail[]; unmatched: UnmatchedRouter[]; units: string[]};
+/** `restartShopOnly`: the restart is in its shop trial, so it is offered only on a unit in the shop (the server enforces it). */
+export type RouterDetails = {routers: RouterDetail[]; unmatched: UnmatchedRouter[]; units: string[]; restartShopOnly: boolean};
 export type RouterDetailsResult = {ok: true; data: RouterDetails} | {ok: false; denied: boolean; message: string};
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
@@ -43,6 +50,7 @@ export function parseRouterDetails(value: unknown): RouterDetails {
       ipFrom: r.ipFrom === 'inhand' || r.ipFrom === 'cos' ? r.ipFrom : undefined, cosDiffers: r.cosDiffers === true,
       port: 8080, sig, carrier: str(r.carrier, 24), fw: str(r.fw, 24), gps, detailsAt: time(r.detailsAt),
       nightDrops: typeof r.nightDrops === 'number' && r.nightDrops > 0 && r.nightDrops <= 7 ? Math.round(r.nightDrops) : undefined,
+      canRestart: r.canRestart === true ? true : undefined, restartAt: time(r.restartAt), restartBy: str(r.restartBy, 120),
     }];
   });
   const unmatched = (v.unmatched as any[]).flatMap((u): UnmatchedRouter[] => {
@@ -51,13 +59,13 @@ export function parseRouterDetails(value: unknown): RouterDetails {
       online: u.online === true, lastSeen: time(u.lastSeen) ?? null, at: time(u.at) ?? ''}] : [];
   });
   const units = (v.units as unknown[]).flatMap(u => typeof u === 'string' && u.trim() ? [u.trim().slice(0, 80)] : []);
-  return {routers, unmatched, units};
+  return {routers, unmatched, units, restartShopOnly: v.restartShopOnly !== false};
 }
 
-async function call(body: unknown, fetcher: typeof fetch, token?: string | null) {
+async function call(body: unknown, fetcher: typeof fetch, token?: string | null, url = URL_) {
   const access = token === undefined ? await readParentAccessToken() : token;
   if (!access) return {status: 401, json: {error: 'Sign in to COS to continue.'}};
-  const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'});
+  const response = await fetcher(url, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'});
   let json: any = null;
   try { json = await response.json(); } catch { /* no body */ }
   return {status: response.status, json};
@@ -77,6 +85,15 @@ export async function linkRouter(unit: string, serial: string, fetcher: typeof f
     const message = (json && (typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : '')) || 'The link could not be saved.';
     return {ok: status === 200 && json?.ok === true, message};
   } catch { return {ok: false, message: 'The link could not be saved. Check your connection and try again.'}; }
+}
+
+/** Ask InHand to restart one unit's router. `ok` only when the restart was sent; the message is the server's own words. */
+export async function restartRouter(unit: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: boolean; message: string}> {
+  try {
+    const {status, json} = await call({action: 'restart', unit}, fetcher, token, RESTART_URL);
+    const message = (json && (typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : '')) || 'The restart was not sent.';
+    return {ok: status === 200 && json?.ok === true, message};
+  } catch { return {ok: false, message: 'The restart was not sent. Check your connection and try again.'}; }
 }
 
 /** Signal in plain words, by LTE RSRP when known, else InHand's 0-5 level. */

@@ -235,3 +235,111 @@ test('a router that drops overnight says power, not the router, on the card and 
   await openUnit(host, 'Spotter 002');
   await expect.poll(() => inBoard(host, root => root.querySelector('#rtrBox .note.power')?.textContent || '')).toContain('Power, not the router: Dropped overnight on 3 of the last 7 days');
 });
+
+/* Restart router (James, 12 Dec 2026): the one command COS sends to InHand. Two taps on the card, then one POST to
+   cos-router-restart with the unit; the server's own words are shown. */
+const RESTART = '**/functions/v1/cos-router-restart';
+async function restartServer(page, answer) {
+  const seen = [];
+  await page.route(RESTART, async route => {
+    const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'POST, OPTIONS'};
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    seen.push(route.request().postDataJSON());
+    return route.fulfill({status: answer.status, headers, json: answer.json});
+  });
+  return seen;
+}
+const restartRouterRow = extra => ({unit: 'SPOTTER 002', serial: 'RF6150001', model: 'IR615', status: 'online', at: fresh,
+  ip: '203.0.113.42', ipFrom: 'inhand', port: 8080, canRestart: true, ...extra});
+async function openRouterCard(page, details) {
+  const {app} = await mountFleet(page, false, {cameraStatus: report});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  await detailsServer(page, details);
+  await page.route('**/functions/v1/cos-unit-camera-status', route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({status: 204, headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
+    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: report}));
+  await inBoard(host, root => root.getElementById('refresh').click());
+  await refreshed(host);
+  await openUnit(host, 'Spotter 002');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.textContent || '')).toContain('Open router (:8080)');
+  return host;
+}
+const restartText = host => inBoard(host, root => root.getElementById('rtrRestart')?.textContent ?? null);
+
+test('Restart router takes two taps, sends one request for that unit, and shows what the server said', async ({page}, info) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow({restartAt: fresh, restartBy: 'Teddy (IT)'})], unmatched: [], units: [], restartShopOnly: false});
+  const seen = await restartServer(page, {status: 200, json: {ok: true, state: 'sent', unit: 'SPOTTER 002', message: 'Restart sent. The router drops for about 2 minutes, and its cameras come back after it does.'}});
+  await expect.poll(() => restartText(host)).toContain('Restart router');
+  expect(await restartText(host)).toContain('by Teddy (IT)');
+  const size = await inBoard(host, root => { const b = root.getElementById('rtrRestartAsk').getBoundingClientRect(); const box = root.getElementById('rtrBox').getBoundingClientRect(); return {h: b.height, inside: b.left >= box.left - 1 && b.right <= box.right + 1}; });
+  expect(size.h).toBeGreaterThanOrEqual(44);
+  expect(size.inside, info.project.name).toBe(true);
+  // First tap only asks. Nothing is sent, and Cancel puts the button back.
+  await inBoard(host, root => root.getElementById('rtrRestartAsk').click());
+  await expect.poll(() => restartText(host)).toContain('Restart this router now? It drops for about 2 minutes');
+  expect(seen).toEqual([]);
+  await inBoard(host, root => root.getElementById('rtrRestartNo').click());
+  await expect.poll(() => inBoard(host, root => !!root.getElementById('rtrRestartAsk'))).toBe(true);
+  expect(seen).toEqual([]);
+  // Second time through: Restart now sends exactly one request.
+  await inBoard(host, root => root.getElementById('rtrRestartAsk').click());
+  await expect.poll(() => inBoard(host, root => !!root.getElementById('rtrRestartGo'))).toBe(true);
+  await inBoard(host, root => root.getElementById('rtrRestartGo').click());
+  await expect.poll(() => restartText(host)).toContain('Restart sent. The router drops for about 2 minutes');
+  expect(seen).toEqual([{action: 'restart', unit: 'SPOTTER 002'}]);
+  expect(await inBoard(host, root => !!root.getElementById('rtrRestartAsk'))).toBe(false);
+});
+
+test('a restart the server turns down says why and offers the button again', async ({page}) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow()], unmatched: [], units: [], restartShopOnly: false});
+  const seen = await restartServer(page, {status: 409, json: {ok: false, code: 'too_soon', message: 'This router was restarted at 9:14 PM by James Martin (Owner). Wait 30 minutes between restarts.'}});
+  await expect.poll(() => inBoard(host, root => !!root.getElementById('rtrRestartAsk'))).toBe(true);
+  await inBoard(host, root => root.getElementById('rtrRestartAsk').click());
+  await expect.poll(() => inBoard(host, root => !!root.getElementById('rtrRestartGo'))).toBe(true);
+  await inBoard(host, root => root.getElementById('rtrRestartGo').click());
+  await expect.poll(() => restartText(host)).toContain('Wait 30 minutes between restarts.');
+  expect(seen.length).toBe(1);
+  expect(await inBoard(host, root => !!root.getElementById('rtrRestartAsk'))).toBe(true);
+});
+
+test('shop trial: a field unit\'s card has no Restart router, a shop unit\'s card does', async ({page}) => {
+  // The server's default until the first restart is confirmed on a shop router.
+  const shopRows = [...rows, unit('SPOTTER 003', {placement: 'SHOP', state: 'RED', online: 0, offline: 1, cameraList: [{name: 'SPOTTER 003 / Cam 1', status: 'offline', atSite: false}]})];
+  const shopReport = {...report, units: shopRows, counts: countUnits(shopRows)};
+  const {app} = await mountFleet(page, false, {cameraStatus: shopReport});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  await detailsServer(page, {routers: [restartRouterRow(), restartRouterRow({unit: 'SPOTTER 003', serial: 'RF6150003'})], unmatched: [], units: [], restartShopOnly: true});
+  await page.route('**/functions/v1/cos-unit-camera-status', route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({status: 204, headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
+    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: shopReport}));
+  await inBoard(host, root => root.getElementById('refresh').click());
+  await refreshed(host);
+  await openUnit(host, 'Spotter 002');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.textContent || '')).toContain('Open router (:8080)');
+  expect(await restartText(host)).toBe(null);
+  // Find a unit reaches the shop unit; its card offers the restart.
+  await inBoard(host, root => { root.getElementById('pclose')?.click(); const q = root.getElementById('q'); q.value = 'Spotter 003'; q.dispatchEvent(new Event('input', {bubbles: true})); });
+  await openUnit(host, 'Spotter 003');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.textContent || '')).toContain('Open router (:8080)');
+  await expect.poll(() => restartText(host)).toContain('Restart router');
+});
+test('Restart router is not offered when COS cannot address the router', async ({page}) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow({canRestart: undefined})], unmatched: [], units: [], restartShopOnly: false});
+  expect(await restartText(host)).toBe(null);
+});
+test('an offline router has no Restart router button', async ({page}) => {
+  const {app} = await mountFleet(page, false, {cameraStatus: report});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  await detailsServer(page, {routers: [restartRouterRow({status: 'offline'})], unmatched: [], units: [], restartShopOnly: false});
+  await page.route('**/functions/v1/cos-unit-camera-status', route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({status: 204, headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
+    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: report}));
+  await inBoard(host, root => root.getElementById('refresh').click());
+  await refreshed(host);
+  await openUnit(host, 'Spotter 002');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.querySelector('.cst')?.textContent || '')).toBe('Offline');
+  expect(await restartText(host)).toBe(null);
+});

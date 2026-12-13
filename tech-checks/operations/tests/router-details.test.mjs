@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {parseRouterDetails, readRouterDetails, linkRouter, signalWord, milesBetween, suggestUnit, unitKeyOf, parseTrend, readRouterTrend, trendWords, powerHint} from '../src/routerDetails.ts';
+import {parseRouterDetails, readRouterDetails, linkRouter, signalWord, milesBetween, suggestUnit, unitKeyOf, parseTrend, readRouterTrend, trendWords, powerHint, restartRouter} from '../src/routerDetails.ts';
 
 const reply = (status, body) => async () => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}});
 
@@ -79,4 +79,40 @@ test('overnight drops: two or more days means power, not the router', () => {
   assert.equal(d.routers[0].nightDrops, 3); assert.equal(d.routers[1].nightDrops, undefined);
   assert.match(powerHint(3), /almost always power/);
   assert.equal(powerHint(1), ''); assert.equal(powerHint(undefined), '');
+});
+
+test('router restart: the card learns when a restart can be asked for, and the shop trial is on unless the server says otherwise', () => {
+  const d = parseRouterDetails({routers: [
+    {unit: 'SNIPER 208', serial: 'RF1', status: 'online', canRestart: true, restartAt: '2026-12-13T03:14:00Z', restartBy: 'James Martin (Owner)', deviceId: '5d6349d6335c8c000178a194'},
+    {unit: 'SNIPER 209', serial: 'RF2', status: 'online', canRestart: 'yes'}], unmatched: [], units: []});
+  assert.equal(d.routers[0].canRestart, true);
+  assert.equal(d.routers[0].restartAt, '2026-12-13T03:14:00Z');
+  assert.equal(d.routers[0].restartBy, 'James Martin (Owner)');
+  assert.equal(d.routers[1].canRestart, undefined, 'only a plain true counts');
+  assert.equal(JSON.stringify(d).includes('5d6349d6335c8c000178a194'), false, 'the InHand device id never reaches the app');
+  assert.equal(d.restartShopOnly, true, 'missing means the trial is on');
+  assert.equal(parseRouterDetails({routers: [], unmatched: [], units: [], restartShopOnly: false}).restartShopOnly, false);
+  assert.equal(parseRouterDetails({routers: [], unmatched: [], units: [], restartShopOnly: true}).restartShopOnly, true);
+});
+
+test('router restart: one POST to cos-router-restart with the unit and the person\'s own sign-in; the server\'s words come back', async () => {
+  const calls = [];
+  const fetcher = (status, body) => async (url, init) => { calls.push({url, init}); return new Response(JSON.stringify(body), {status}); };
+  const sent = await restartRouter('SNIPER 208', fetcher(200, {ok: true, state: 'sent', message: 'Restart sent.'}), 'tok');
+  assert.deepEqual(sent, {ok: true, message: 'Restart sent.'});
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-router-restart');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer tok');
+  assert.deepEqual(JSON.parse(calls[0].init.body), {action: 'restart', unit: 'SNIPER 208'});
+  const soon = await restartRouter('SNIPER 208', fetcher(409, {ok: false, code: 'too_soon', message: 'This router was restarted at 9:14 PM by James. Wait 30 minutes between restarts.'}), 'tok');
+  assert.equal(soon.ok, false); assert.match(soon.message, /Wait 30 minutes/);
+  const denied = await restartRouter('SNIPER 208', fetcher(403, {error: 'Restarting a router is for COS Owner and IT accounts.'}), 'tok');
+  assert.deepEqual(denied, {ok: false, message: 'Restarting a router is for COS Owner and IT accounts.'});
+  const odd = await restartRouter('SNIPER 208', fetcher(200, {ok: false, message: 'x'}), 'tok');
+  assert.equal(odd.ok, false, 'a 200 that does not say ok is not a restart');
+  const net = await restartRouter('SNIPER 208', async () => { throw new Error('net'); }, 'tok');
+  assert.equal(net.ok, false);
+  const none = await restartRouter('SNIPER 208', async () => { throw new Error('must not be called'); }, null);
+  assert.deepEqual(none, {ok: false, message: 'Sign in to COS to continue.'});
 });

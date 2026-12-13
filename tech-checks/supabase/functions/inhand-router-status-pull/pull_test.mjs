@@ -122,6 +122,9 @@ test('unexpected device response shape is refused, not guessed', async () => {
 test('readingOf only accepts a clear online flag and a plain serial', () => {
   assert.deepEqual(readingOf({ serialNumber: ' rf3152533024049 ', online: 1 }), { serial: 'RF3152533024049', online: 1, d: {} });
   assert.deepEqual(readingOf({ serialNumber: 'RF31', online: 0 }), null);
+  // InHand's own device id rides along (a restart is addressed to it); anything odd is dropped, never passed on.
+  assert.deepEqual(readingOf({ serialNumber: 'RF3152533024049', online: 1, _id: '5d6349d6335c8c000178a194' }), { serial: 'RF3152533024049', online: 1, id: '5d6349d6335c8c000178a194', d: {} });
+  assert.deepEqual(readingOf({ serialNumber: 'RF3152533024049', online: 1, _id: '../../x' }), { serial: 'RF3152533024049', online: 1, d: {} });
   assert.deepEqual(readingOf({ serialNumber: 'RF3152533024049', online: 'yes' }), null);
   assert.deepEqual(readingOf({ serialNumber: 'RF3152533024049' }), null);
   assert.deepEqual(readingOf({ serialNumber: 'RF315; drop table', online: 1 }), null);
