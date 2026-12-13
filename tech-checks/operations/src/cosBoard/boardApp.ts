@@ -163,6 +163,26 @@ const SD_CSS = `
 .sdstat[aria-pressed="true"]{border-color:#fff;outline:2px solid var(--cos-lux,#d8bf8a);outline-offset:2px}
 .sdstat.sd-red{background:linear-gradient(160deg,#e5484d,#a3171c)}.sdstat.sd-amber{background:linear-gradient(160deg,#f5b33a,#b8740a);color:#1b1408}
 .sdstat.sd-grey{background:linear-gradient(160deg,#5b6474,#343a46)}.sdstat.sd-offline{background:linear-gradient(160deg,#e8652a,#8a3312)}.sdstat.sd-login{background:linear-gradient(160deg,#7c5cf0,#3b2590)}.sdstat.sd-green{background:linear-gradient(160deg,#2fb867,#11733a)}
+/* 13 Dec 2026: the SD tab leads with one answer and a short job list (James: "I don't know what I'm looking at") */
+#sdBody .sdacts{display:grid;grid-template-columns:1fr;gap:10px;margin:14px 0 6px}
+@media (min-width:900px){#sdBody .sdacts{grid-template-columns:repeat(2,1fr)}}
+#sdBody .sdacts .sdstat{display:grid;grid-template-columns:64px 1fr auto;grid-template-rows:auto auto;column-gap:14px;row-gap:2px;align-items:center;min-height:0;padding:14px 16px;border-radius:16px;overflow:hidden}
+#sdBody .sdacts .sdstat::before,#sdBody .sdacts .sdstat::after,#sdBody .sdquiets .sdstat::before,#sdBody .sdquiets .sdstat::after{display:none!important}
+@media (max-width:620px){#sdBody .sdacts .sdstat{grid-template-columns:44px 1fr auto;column-gap:10px;padding:12px 14px}#sdBody .sdacts .sdstat b{font-size:32px}#sdBody .sdacts .sdstat span{font-size:16.5px}#sdBody .sdacts .sdstat small{font-size:12.5px}#sdBody .sdacts .sdstat .sdgo{padding:6px 10px;font-size:12px}}
+#sdBody .sdacts .sdstat b{grid-row:1/3;font-size:40px;line-height:1;text-align:center}
+#sdBody .sdacts .sdstat span{font-size:18px;font-weight:800}
+#sdBody .sdacts .sdstat small{grid-column:2;font-size:13.5px;opacity:.92;line-height:1.35}
+#sdBody .sdacts .sdstat .sdgo{grid-column:3;grid-row:1/3;font-style:normal;font-weight:800;font-size:13px;padding:7px 12px;border-radius:999px;background:rgba(0,0,0,.25)}
+#sdBody .sdacts .sdstat .fi,#sdBody .sdacts .sdstat svg{display:none}
+#sdBody .sdquiets{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px}
+#sdBody .sdquiets .sdstat{display:inline-flex;flex-direction:row;align-items:baseline;gap:6px;min-height:0;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);box-shadow:none;color:#c9d2e0}
+#sdBody .sdquiets .sdstat b{font-size:16px}#sdBody .sdquiets .sdstat span{font-size:14px;font-weight:600}
+#sdBody .sdquiets .sdstat.sd-green b{color:#3fd27f}
+#sdBody .sdquiets .sdstat[aria-pressed="true"]{border-color:var(--cos-lux,#d8bf8a);outline:none}
+#sdBody .sdlisthead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 2px 8px;scroll-margin-top:12px}
+#sdBody .sdlisthead h3{margin:0;font-size:17px;font-weight:600;color:#c9d2e0}#sdBody .sdlisthead h3 b{color:#fff}
+#sdBody .sdall{font:inherit;font-weight:700;font-size:13px;padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:var(--cos-lux,#d8bf8a);cursor:pointer}
+#sdBody #sdCards{margin-top:18px}
 .sdlist{display:grid;gap:10px}
 @media (min-width:900px){.sdlist{grid-template-columns:1fr 1fr}}
 .sdunit{border-radius:14px;background:var(--cos-card,#10131a);box-shadow:var(--cos-card-edge);padding:12px 14px;border-left:6px solid #5b6474}
@@ -3907,14 +3927,14 @@ async function loadSd(){
     if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabSd").hidden = true; if(S.view==="sd") drawSd(); return; }
     SD.rep = r.data; SD.at = Date.now();
     const t=$("tabSd"), c=r.data.counts; t.hidden=false; t.textContent = c.red ? "SD cards "+c.red : "SD cards"; t.classList.toggle("alert", c.red>0);
-    if(SD.f==="red" && !c.red) SD.f = c.amber ? "amber" : "all";
+    if(SD.f==="red" && !c.red) SD.f = c.login ? "login" : c.offline ? "offline" : c.amber ? "amber" : "all";
     const sc=r.data.schedule, st=$("tabSched");
     if(sc){ const g=sc.counts.gap; st.hidden=false; st.textContent = g ? "Schedules "+g : "Schedules"; st.classList.toggle("alert", g>0); if(SCH.f==="gap" && !g) SCH.f="all"; }
     if(S.view==="sd") drawSd();
     if(S.view==="sched") drawSched();
   }catch(_){ /* the tab keeps its last answer */ }
 }
-const SD_WORD = { red:"Service call", offline:"Offline", login:"Can't get in", amber:"Look at", grey:"Shop / not in use", green:"Good" };
+const SD_WORD = { red:"Send a tech", offline:"Offline", login:"Can't get in", amber:"Look at", grey:"Shop / not in use", green:"Good" };
 const sdHours = s => s==null ? "—" : (s/3600 >= 10 ? Math.round(s/3600) : Math.round(s/360)/10)+" h";
 function drawSd(){
   const box=$("sdBody"); if(!box) return;
@@ -3929,8 +3949,6 @@ function drawSd(){
     if(!units.has(x.unit)) units.set(x.unit,[]); units.get(x.unit).push(x);
   }
   const SD_ICON={red:"alert",offline:"plug",login:"lock",amber:"eye",grey:"shop",green:"ok"};
-  const stat=(k,label,sub)=>h("button",{class:"sdstat sd-"+k,type:"button","aria-pressed":String(SD.f===k),onclick:()=>{ SD.f = SD.f===k ? "all" : k; drawSd(); }},
-    h("b",{text:String(c[k]||0)}),h("span",{text:label}),sub ? h("small",{text:sub}) : null,boldIcon(SD_ICON[k]));
   const gb = mb => mb>=1024 ? (mb/1024 >= 100 ? Math.round(mb/1024) : Math.round(mb/102.4)/10)+" GB" : Math.round(mb)+" MB";
   const fact = (icon, tone, text) => { const i=boldIcon(icon); i.style.setProperty("--tone",tone); return h("span",null,i,text); };
   const card=(unit,cams)=>{
@@ -3976,27 +3994,40 @@ function drawSd(){
           ...[...u.entries()].map(([unit,cams])=>h("div",{class:"cdunit"},h("button",{type:"button",class:"sdopen",onclick:()=>openByName(unit,true)},unit),h("span",{text:cams.map(x=>x.camera.replace(new RegExp("^"+unit.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\s*/?\\s*","i"),"")).join(", ")})))))) : null);
   };
   const list=[...units.entries()];
-  const total=(c.red||0)+(c.offline||0)+(c.login||0)+(c.amber||0)+(c.grey||0)+(c.green||0);
-  const head = c.red ? h("h2",null,h("em",{text:c.red+" service call"+(c.red===1?"":"s")})," from last night's SD card check")
-    : h("h2",null,h("em",{class:"ok",text:"No service calls"})," from last night's SD card check");
-  const eyebrow = h("div",{class:"sdeyebrow"},boldIcon("sd"),"SD cards · "+day);
-  const seg = (k,label,color) => h("button",{type:"button","aria-pressed":String(SD.f===k),onclick:()=>{ SD.f=k; drawSd(); }},color ? h("i",{style:"--c:"+color}) : null,label);
+  /* James, 13 Dec 2026 (screenshots: "I don't even know what I'm looking at when I first get there"). The same six numbers
+     were shown three times (a bar, six big tiles, six chips) and nothing said what to do first. Now the top answers one
+     question, "is every camera recording?", then lists only the jobs, in order, each with who does it; good and shop
+     cameras are one quiet line; card sizes sit at the bottom. Tapping a job shows those cameras below. */
+  const n=k=>c[k]||0, inField=n("red")+n("offline")+n("login")+n("amber")+n("green");
+  const need=n("red")+n("offline")+n("login")+n("amber");
+  const answer = !inField ? h("h2",null,"No field cameras checked yet")
+    : need ? h("h2",null,h("em",{text:n("green")+" of "+inField})," field cameras recorded all day")
+    : h("h2",null,h("em",{class:"ok",text:"All "+inField})," field cameras recorded all day");
+  const SD_JOB={
+    red:["Send a tech","No card, or nothing recorded all day. Swap or fix the card at the unit."],
+    login:["IT: fix the camera login","Online, but the camera will not let COS in (password or port)."],
+    offline:["Get it back online","Offline in Star4Live too. Check power and the router first."],
+    amber:["Look at when you can","Gaps in the recording or a card warning."]
+  };
+  const job=k=>h("button",{class:"sdstat sdjob sd-"+k,type:"button","aria-pressed":String(SD.f===k),onclick:()=>{ SD.f = SD.f===k ? "all" : k; drawSd(); listTop(); }},
+    h("b",{text:String(n(k))}),h("span",{text:SD_JOB[k][0]}),h("small",{text:SD_JOB[k][1]}),h("i",{class:"sdgo",text:SD.f===k ? "Showing" : "Show"}));
+  const quiet=(k,label)=>h("button",{class:"sdstat sdquiet sd-"+k,type:"button","aria-pressed":String(SD.f===k),onclick:()=>{ SD.f = SD.f===k ? "all" : k; drawSd(); listTop(); }},h("b",{text:String(n(k))}),h("span",{text:label}));
+  const listTop=()=>{ const t=$("sdBody") && $("sdBody").querySelector(".sdlisthead"); if(t && t.scrollIntoView) t.scrollIntoView({block:"start",behavior:"smooth"}); };
+  const showing = SD.f==="all" ? "All cameras" : SD.f==="green" ? "Good" : SD.f==="grey" ? "Shop / not in use" : SD_JOB[SD.f] ? SD_JOB[SD.f][0] : SD_WORD[SD.f];
+  const jobs=["red","login","offline","amber"].filter(k=>n(k));
   box.replaceChildren(
-    h("div",{class:"sdtop sdhero"},eyebrow,head,
-      h("p",{class:"sdsub",text:"Each Alibi camera's card and its recording for that whole day, read overnight. Read only: nothing on the cameras is changed."}),
-      total ? h("div",{class:"sdribbon",role:"img","aria-label":c.red+" service calls, "+(c.offline||0)+" offline, "+(c.login||0)+" online but COS cannot get in, "+c.amber+" to look at, "+c.grey+" in the shop or not in use, "+c.green+" good"},
-        ...["red","offline","login","amber","grey","green"].filter(k=>c[k]).map(k=>h("i",{class:"sd-"+k,style:"width:"+(c[k]/total*100)+"%"}))) : null,
-      h("div",{class:"sdlegend"},h("span",{style:"--c:#ff5d63",text:(c.red||0)+" service"}),h("span",{style:"--c:#ff7a3d",text:(c.offline||0)+" offline"}),h("span",{style:"--c:#a78bfa",text:(c.login||0)+" can't get in"}),h("span",{style:"--c:#ffb52e",text:(c.amber||0)+" look at"}),h("span",{style:"--c:#7a8496",text:(c.grey||0)+" shop / not in use"}),h("span",{style:"--c:#3fd27f",text:(c.green||0)+" good"})),
-      h("p",{class:"sdmeta",text:[r.checkedAt ? "Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "", c.notChecked ? c.notChecked+" camera"+(c.notChecked===1?"":"s")+" not checked yet." : "",
+    h("div",{class:"sdtop sdhero"},h("div",{class:"sdeyebrow"},boldIcon("sd"),"SD cards · last night, "+day),answer,
+      h("p",{class:"sdsub",text: need ? need+" need someone. Do them in this order:" : "Nothing to do."}),
+      jobs.length ? h("div",{class:"sdacts"},...jobs.map(job)) : null,
+      h("div",{class:"sdquiets"},quiet("green","good, recording all day"),quiet("grey","in the shop or not in use")),
+      h("p",{class:"sdmeta",text:["Checked overnight, read only: nothing on the cameras is changed.", r.checkedAt ? "Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "", c.notChecked ? c.notChecked+" camera"+(c.notChecked===1?"":"s")+" not checked yet." : "",
         /* James, 12 Dec 2026: holding under a week of video is not a problem to look at, just one quiet line */
         c.underWeek ? c.underWeek+" record all day but hold under a week of video (nothing to do)." : "", r.mailed ? "Emailed to you and IT." : ""].filter(Boolean).join(" ")})),
-    h("div",{class:"sdstats"},stat("red","Service calls","No card, or no video all day"),stat("offline","Offline","Star4Live shows it offline too"),stat("login","Online, can't get in","Password or port problem"),stat("amber","Look at","Gaps or a card warning"),stat("grey","Shop / not in use","Nothing to do"),stat("green","Good","Recording all day")),
-    cardsBox(r.cards),
-    h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
-      h("div",{class:"sdseg",role:"group","aria-label":"Show"},
-        h("button",{type:"button","aria-pressed":String(SD.f==="all"),onclick:()=>{ SD.f="all"; drawSd(); }},"All "+r.cameras.length),
-        seg("red","Service","#ff5d63"),seg("offline","Offline","#ff7a3d"),seg("login","Can't get in","#a78bfa"),seg("amber","Look at","#ffb52e"),seg("grey","Shop","#7a8496"),seg("green","Good","#3fd27f"))),
-    list.length ? h("div",{class:"sdlist"},list.map(([u,cams])=>card(u,cams))) : h("div",{class:"empty",text: SD.f==="red" ? "No service calls. Every camera COS reached recorded." : "Nothing matches."}));
+    h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+list.length+" unit"+(list.length===1?"":"s")),
+      SD.f!=="all" ? h("button",{class:"sdall",type:"button",onclick:()=>{ SD.f="all"; drawSd(); }},"Show all "+r.cameras.length) : null),
+    h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }})),
+    list.length ? h("div",{class:"sdlist"},list.map(([u,cams])=>card(u,cams))) : h("div",{class:"empty",text: SD.f==="red" ? "No service calls. Every camera COS reached recorded." : "Nothing matches."}),
+    ...[cardsBox(r.cards)].filter(Boolean));
 }
 /* ---------- Schedules (James, 11 Dec 2026: Watchful schedules get their own tab, and a Schedule tile on each unit card) ----------
    Missing time: Watchful is armed but the camera is not set to detect, so a person on that site is not seen. Camera plans are
