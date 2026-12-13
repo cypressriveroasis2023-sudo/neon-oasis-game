@@ -11,6 +11,9 @@
 //   clip    {camera_id, begin, seconds} -> MP4 of the recording, max 55 s, saved privately, link for 7 days
 //                                          (fast replay first, normal speed if the camera refuses it; real picture size)
 //   clips   {unit}                      -> clips already pulled for this unit (last 30 days), fresh 2-hour links
+//   requests {}                         -> footage requests (clips pulled under a request name, last 60 days), 7-day links
+//   clip also takes {case}: the footage request the clip belongs to (James, 12 Dec 2026: "an area where I can
+//   investigate"); saved as case_label 'req:<name>'. Without it the clip is a plain Camera Desk pull, as before.
 // The camera allows one playback session at a time, so one clip per request.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAM_PORTS, get, guarded, INFO, login, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
@@ -23,6 +26,8 @@ const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const BUCKET = 'incident-review';
 const MAX_CLIP_S = 55, MAX_SEARCH_S = 24 * 3600;
+/** A footage request's name: letters, digits and simple punctuation, at most 80 characters. */
+const caseName = (v: unknown) => String(v ?? '').replace(/[^\p{L}\p{N} .,#&()/:'-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
 const norm = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function headers(request: Request): Headers {
@@ -119,6 +124,25 @@ Deno.serve(async request => {
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
   const action = String(body.action ?? '');
 
+  // ---- footage requests (12 Dec 2026) ----
+  if (action === 'requests') {
+    const since = new Date(Date.now() - 60 * 86400_000).toISOString();
+    const { data: rows, error } = await db.from('incident_review_clips').select('id, created_at, camera_device_id, camera, begin_unix, seconds, path, bytes, requested_by_email, case_label')
+      .like('case_label', 'req:%').gte('created_at', since).order('created_at', { ascending: false }).limit(400);
+    if (error) return reply({ error: 'Footage requests unavailable right now.' }, 503);
+    const list = rows ?? [];
+    const { data: signed } = list.length ? await db.storage.from(BUCKET).createSignedUrls(list.map(r => r.path), 7 * 86400) : { data: [] };
+    const urlOf = new Map((signed ?? []).filter((x: any) => x?.signedUrl).map((x: any) => [x.path, x.signedUrl]));
+    const clips = [];
+    for (const r of list) {
+      const url = urlOf.get(r.path);
+      const unit = String(r.path).split('/')[1]?.replace(/_/g, ' ') ?? '';
+      if (url) clips.push({ id: r.id, at: r.created_at, cameraId: r.camera_device_id, camera: r.camera, begin: r.begin_unix, seconds: r.seconds, bytes: r.bytes,
+        by: r.requested_by_email || null, url, case: String(r.case_label).slice(4), unit });
+    }
+    return reply({ clips });
+  }
+
   // ---- by unit ----
   if (action === 'cameras' || action === 'clips') {
     const unit = norm(body.unit);
@@ -147,7 +171,7 @@ Deno.serve(async request => {
     }
     if (!cams.length) return reply({ clips: [] });
     const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-    const { data: rows, error: e2 } = await db.from('incident_review_clips').select('id, created_at, camera_device_id, camera, begin_unix, seconds, path, bytes, requested_by_email')
+    const { data: rows, error: e2 } = await db.from('incident_review_clips').select('id, created_at, camera_device_id, camera, begin_unix, seconds, path, bytes, requested_by_email, case_label')
       .in('camera_device_id', cams.map(c => c.id)).gte('created_at', since).order('created_at', { ascending: false }).limit(40);
     if (e2) return reply({ error: 'Saved clips unavailable right now.' }, 503);
     // one signing call for every clip (was one call per clip, up to 40 in a row)
@@ -157,7 +181,7 @@ Deno.serve(async request => {
     const clips = [];
     for (const r of list) {
       const url = urlOf.get(r.path);
-      if (url) clips.push({ id: r.id, at: r.created_at, cameraId: r.camera_device_id, camera: r.camera, begin: r.begin_unix, seconds: r.seconds, bytes: r.bytes, by: r.requested_by_email || null, url });
+      if (url) clips.push({ id: r.id, at: r.created_at, cameraId: r.camera_device_id, camera: r.camera, begin: r.begin_unix, seconds: r.seconds, bytes: r.bytes, by: r.requested_by_email || null, url, case: /^req:/.test(String(r.case_label ?? '')) ? String(r.case_label).slice(4) : null });
     }
     return reply({ clips });
   }
@@ -268,8 +292,8 @@ Deno.serve(async request => {
       if (error) return reply({ error: 'The clip could not be saved.' }, 502);
       const { data: s } = await db.storage.from(BUCKET).createSignedUrl(path, 7 * 86400);
       await db.from('incident_review_clips').insert({ camera_device_id: id, camera: camName, begin_unix: t, seconds: videoSeconds, path, bytes: mp4.size,
-        signed_url: s?.signedUrl, case_label: 'camera-desk', requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
-      return reply({ camera: camName, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, url: s?.signedUrl ?? null });
+        signed_url: s?.signedUrl, case_label: caseName(body.case) ? 'req:' + caseName(body.case) : 'camera-desk', requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
+      return reply({ camera: camName, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, url: s?.signedUrl ?? null, case: caseName(body.case) || null });
     } catch (e) { return reply({ error: plainError(e) }, 502); }
   }
 
