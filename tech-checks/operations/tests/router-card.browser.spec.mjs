@@ -343,3 +343,9 @@ test('an offline router has no Restart router button', async ({page}) => {
   await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.querySelector('.cst')?.textContent || '')).toBe('Offline');
   expect(await restartText(host)).toBe(null);
 });
+
+test('a router whose link is in doubt says so on the card and offers no restart', async ({page}) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow({linkDoubt: 'SPOTTER 224'})], unmatched: [], units: [], restartShopOnly: false});
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrLinkDoubt')?.textContent || '')).toContain("matches the cameras on SPOTTER 224, not this unit's");
+  expect(await restartText(host)).toBe(null);
+});

@@ -116,3 +116,13 @@ test('router restart: one POST to cos-router-restart with the unit and the perso
   const none = await restartRouter('SNIPER 208', async () => { throw new Error('must not be called'); }, null);
   assert.deepEqual(none, {ok: false, message: 'Sign in to COS to continue.'});
 });
+
+test('router link in doubt: the other unit\'s name reaches the card, and only as text', () => {
+  const d = parseRouterDetails({routers: [
+    {unit: 'SPOTTER 222', serial: 'RF1', status: 'online', canRestart: true, linkDoubt: 'SPOTTER 224'},
+    {unit: 'SPOTTER 223', serial: 'RF2', status: 'online', linkDoubt: {x: 1}},
+    {unit: 'SPOTTER 225', serial: 'RF3', status: 'online'}], unmatched: [], units: []});
+  assert.equal(d.routers[0].linkDoubt, 'SPOTTER 224');
+  assert.equal(d.routers[1].linkDoubt, undefined);
+  assert.equal(d.routers[2].linkDoubt, undefined);
+});

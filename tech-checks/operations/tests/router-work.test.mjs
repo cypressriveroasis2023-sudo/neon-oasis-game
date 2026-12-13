@@ -42,3 +42,15 @@ test('with nothing wrong, or with details the person may not read, the list is w
   assert.deepEqual(routerWork([{unit: 'SPOTTER 1', state: 'online'}], {units: [], routers: [], unmatched: []}), []);
   assert.deepEqual(routerWork(rows, null).map(j => j.key), ['offline']);
 });
+
+test('a router whose address belongs to another unit\'s cameras is its own job, with the other unit named', () => {
+  const jobs = routerWork(rows, {...details, routers: [...details.routers,
+    {unit: 'Spotter 222', serial: 'E', port: 8080, status: 'online', linkDoubt: 'SPOTTER 224'},
+    {unit: 'Spotter 224', serial: 'F', port: 8080, status: 'online', linkDoubt: 'SPOTTER 222'}]});
+  const link = jobs.find(j => j.key === 'link');
+  assert.deepEqual(link.units, ['Spotter 222 (address of SPOTTER 224)', 'Spotter 224 (address of SPOTTER 222)']);
+  assert.equal(link.tone, 'warn');
+  assert.match(link.todo, /Read the label on the router/);
+  assert.deepEqual(jobs.map(j => j.key), ['offline', 'link', 'night', 'signal', 'ip', 'shop', 'unlinked']);
+  assert.equal(routerWork(rows, details).some(j => j.key === 'link'), false, 'no job when no link is in doubt');
+});
