@@ -118,6 +118,12 @@ test('the Footage tab finds a unit by customer and lets COS look for what was as
   await inBoard(host, root => root.querySelector('#footBody .ft-sugi.cust').click());
   expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-custunits .ft-quick')].map(b => b.textContent))).toEqual(['Spotter 002', 'Spotter 003']);
   await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-custunits .ft-quick')][1].click());
+  if (process.env.SHOT_DIR) {
+    await inBoard(host, root => { const i = root.querySelector('#footBody input[aria-label="Unit"]'); i.value = 'kiew'; i.dispatchEvent(new Event('input')); });
+    await page.waitForTimeout(300); await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-customer.png'});
+    await inBoard(host, root => root.querySelector('#footBody .ft-sugi.cust').click());
+    await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-custunits .ft-quick')][1].click());
+  }
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-sel').textContent)).toBe('Spotter 003 · Kiewit Bridge');
   // say what to look for; the button says Find it
   await inBoard(host, root => {
@@ -139,6 +145,10 @@ test('the Footage tab finds a unit by customer and lets COS look for what was as
   expect(hit).toContain('Man in a gray hoodie carrying a box to a car');
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-look.hit img').getAttribute('src'))).toMatch(/^blob:/);
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-lookbox details summary').textContent)).toBe('Not it (2)');
+  if (process.env.SHOT_DIR) {
+    await inBoard(host, root => root.querySelector('#footBody .ft-lookbox').scrollIntoView({block: 'start'})); await page.waitForTimeout(300);
+    await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-look.png'});
+  }
   // Pull 30 s here: from 10 s before the moment, to the phone
   await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-look.hit button')].find(b => b.textContent === 'Pull 30 s here').click());
   await expect.poll(() => asked.filter(a => a.action === 'clip' && a.seconds === 30).length).toBe(1);
