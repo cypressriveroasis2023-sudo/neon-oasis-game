@@ -21,7 +21,7 @@ import {readRouterDetails, readRouterTrend} from './routerDetails';
 import {readSpeakers} from './heliosSpeakers';
 import {readSdCards} from './sdCards';
 import {readWall, snapWall, readDrops} from './cameraWall';
-import {centralToUnix, deskCameras, deskClip, deskClips, deskInfo, deskSearch, unixToCentral} from './cameraDesk';
+import {centralToUnix, deskCameras, deskClip, deskClips, deskFetchClip, deskInfo, deskSearch, unixToCentral} from './cameraDesk';
 import {readDownAlerts} from './downAlerts';
 import {askFreshReading, logContinue, readFixList, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
@@ -392,6 +392,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         search: (cameraId: number, begin: number, end: number) => deskSearch(cameraId, begin, end),
         clip: (cameraId: number, begin: number, seconds: number) => deskClip(cameraId, begin, seconds),
         info: (cameraId: number) => deskInfo(cameraId),
+        save: (url: string, name: string, progress: (pct: number) => void) => deskFetchClip(url, name, progress),
         toUnix: (date: string, time: string) => centralToUnix(date, time),
         toCentral: (sec: number) => unixToCentral(sec),
       },
