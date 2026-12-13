@@ -20,6 +20,7 @@ import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend, restartRouter} from './routerDetails';
 import {readSpeakers} from './heliosSpeakers';
 import {readSdCards} from './sdCards';
+import {flagMotion, readMotion} from './cameraMotion';
 import {readWall, snapWall, readDrops} from './cameraWall';
 import {centralToUnix, deskCameras, deskClip, deskClips, deskFetchClip, deskInfo, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {readDownAlerts} from './downAlerts';
@@ -401,6 +402,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       loadDown: () => readDownAlerts(),
       // SD cards (James, 11 Dec 2026): the overnight SD card check. Owner and IT only.
       loadSd: () => readSdCards(),
+      motion: {read: (hours: number) => readMotion(hours), flag: (cameraId: number, begin: number, on: boolean, note?: string | null) => flagMotion(cameraId, begin, on, note)},
       // Video wall (James, 11 Dec 2026): each Alibi camera's last picture; a new one on tap. Owner and IT only.
       wall: {read: () => readWall(), snap: (cameraId: number) => snapWall(cameraId), drops: () => readDrops()},
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
