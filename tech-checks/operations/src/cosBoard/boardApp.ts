@@ -3672,7 +3672,9 @@ function wallGet(c){
     let src=await wallCacheGet(key);
     if(!src && c.thumb && hooks && hooks.wall && typeof hooks.wall.picture==="function"){ src=await wallSlot("fetch", async()=>{ try{ const b=await hooks.wall.picture(c.thumb); if(!b) return null; void wallCachePut(key,b); return URL.createObjectURL(b); }catch(_){ return null; } }); }
     if(!src){
-      const made=await wallSlot("decode", ()=>wallFrameBlob(c.url).catch(()=>null));
+      // the fast decoder runs with the downloads (8 at once); only a phone without it uses the slow player queue (3)
+      let made=await wallSlot("fetch", ()=>wallFrameFast(c.url).catch(()=>null));
+      if(!made) made=await wallSlot("decode", ()=>wallFrameSlow(c.url).catch(()=>null));
       if(made){ src=URL.createObjectURL(made); void wallCachePut(key,made);
         if(hooks && hooks.wall && typeof hooks.wall.thumb==="function" && c.takenAt) hooks.wall.thumb(c.id, c.takenAt, made).then(u=>{ if(u) c.thumb=u; }).catch(()=>{}); }
     }
@@ -3718,7 +3720,64 @@ function wallWarm(){
   WALL.warmT=setTimeout(step, 1500);
 }
 function wallFrame(url){ return wallFrameBlob(url).then(b=>URL.createObjectURL(b)); }
+/* James, 13 Dec 2026 ("Still slow. Still not loading them all"): playing each clip in a hidden player took a second or more
+   per picture on an iPhone, so 336 pictures took minutes and many gave up. The phone's own video decoder (WebCodecs) turns
+   the clip's one key frame into a picture in a few milliseconds, many at once; the hidden player is now only the fallback. */
+function mp4Box(b, start, end, path){
+  let i=start;
+  while(i+8<=end){
+    const size=(b[i]<<24|b[i+1]<<16|b[i+2]<<8|b[i+3])>>>0, type=String.fromCharCode(b[i+4],b[i+5],b[i+6],b[i+7]);
+    if(size<8 || i+size>end) return null;
+    if(type===path[0]){
+      if(path.length===1) return [i+8, i+size];
+      // stsd has 8 bytes of header; avc1/hvc1 sample entries have 78
+      const skip = type==="stsd" ? 8 : (type==="avc1"||type==="hvc1"||type==="hev1") ? 78 : 0;
+      return mp4Box(b, i+8+skip, i+size, path.slice(1));
+    }
+    i+=size;
+  }
+  return null;
+}
+function mp4Frame(buf){
+  const b=new Uint8Array(buf), u32=i=>(b[i]<<24|b[i+1]<<16|b[i+2]<<8|b[i+3])>>>0;
+  const moov=mp4Box(b,0,b.length,["moov"]); if(!moov) return null;
+  const stbl=mp4Box(b,moov[0],moov[1],["trak","mdia","minf","stbl"]); if(!stbl) return null;
+  const hevc=!!mp4Box(b,stbl[0],stbl[1],["stsd","hvc1"]);
+  const cfg=mp4Box(b,stbl[0],stbl[1], hevc ? ["stsd","hvc1","hvcC"] : ["stsd","avc1","avcC"]); if(!cfg) return null;
+  const stsz=mp4Box(b,stbl[0],stbl[1],["stsz"]), stco=mp4Box(b,stbl[0],stbl[1],["stco"]); if(!stsz||!stco) return null;
+  const fixed=u32(stsz[0]+4), size=fixed || u32(stsz[0]+12), off=u32(stco[0]+8);
+  if(!size || off+size>b.length) return null;
+  const desc=b.slice(cfg[0],cfg[1]);
+  const hx=n=>n.toString(16).padStart(2,"0");
+  // avc1.PPCCLL from the avcC; hvc1: profile/level from the hvcC
+  const codec = hevc ? "hvc1."+(desc[1]&31)+".6.L"+desc[12]+".90" : "avc1."+hx(desc[1])+hx(desc[2])+hx(desc[3]);
+  return {codec, desc, data:b.slice(off,off+size)};
+}
+async function wallFrameFast(url){
+  if(typeof VideoDecoder==="undefined" || typeof EncodedVideoChunk==="undefined") return null;
+  if(!(hooks && hooks.wall && typeof hooks.wall.picture==="function")) return null;
+  const clip=await hooks.wall.picture(url); if(!clip) return null;
+  const f=mp4Frame(await clip.arrayBuffer()); if(!f) return null;
+  const config={codec:f.codec, description:f.desc, optimizeForLatency:true};
+  try{ const s=await VideoDecoder.isConfigSupported(config); if(!s || !s.supported) return null; }catch(_){ return null; }
+  return await new Promise(ok=>{
+    let done=false; const fin=v=>{ if(done) return; done=true; clearTimeout(t); try{ dec.close(); }catch(_){} ok(v); };
+    const t=setTimeout(()=>fin(null), 4000);
+    const dec=new VideoDecoder({ output: frame=>{
+        try{
+          const w=frame.displayWidth, hh=frame.displayHeight, sc=Math.min(1, 1280/w);
+          const cv=document.createElement("canvas"); cv.width=Math.round(w*sc); cv.height=Math.round(hh*sc);
+          cv.getContext("2d").drawImage(frame,0,0,cv.width,cv.height); frame.close();
+          cv.toBlob(b=>fin(b||null),"image/jpeg",0.82);
+        }catch(_){ try{ frame.close(); }catch(__){} fin(null); }
+      }, error: ()=>fin(null) });
+    try{ dec.configure(config); dec.decode(new EncodedVideoChunk({type:"key",timestamp:0,data:f.data})); dec.flush().catch(()=>fin(null)); }catch(_){ fin(null); }
+  });
+}
 function wallFrameBlob(url){
+  return wallFrameFast(url).catch(()=>null).then(b=>b || wallFrameSlow(url));
+}
+function wallFrameSlow(url){
   return new Promise((ok,no)=>{
     const v=document.createElement("video"); v.muted=true; v.playsInline=true; v.setAttribute("playsinline",""); v.crossOrigin="anonymous"; v.preload="auto";
     v.style.cssText="position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:0;pointer-events:none";
