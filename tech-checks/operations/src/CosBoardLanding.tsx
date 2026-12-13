@@ -22,6 +22,7 @@ import {readSpeakers} from './heliosSpeakers';
 import {readSdCards} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
 import {readWall, snapWall, readDrops} from './cameraWall';
+import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {centralToUnix, deskCameras, deskClip, deskClips, deskFetchClip, deskInfo, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {readDownAlerts} from './downAlerts';
 import {askFreshReading, logContinue, readFixList, releaseHold} from './fixList';
@@ -402,6 +403,9 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       loadDown: () => readDownAlerts(),
       // SD cards (James, 11 Dec 2026): the overnight SD card check. Owner and IT only.
       loadSd: () => readSdCards(),
+      // Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Tech Check cos-camera-settings
+      // reads them live and saves one page at a time (checked, read back, logged); the camera login stays on the server.
+      camset: {read: (cameraId: number) => readCamSettings(cameraId), save: (cameraId: number, key: string, data: unknown) => saveCamSetting(cameraId, key, data)},
       motion: {read: (hours: number) => readMotion(hours), flag: (cameraId: number, begin: number, on: boolean, note?: string | null) => flagMotion(cameraId, begin, on, note)},
       // Video wall (James, 11 Dec 2026): each Alibi camera's last picture; a new one on tap. Owner and IT only.
       wall: {read: () => readWall(), snap: (cameraId: number) => snapWall(cameraId), drops: () => readDrops()},
