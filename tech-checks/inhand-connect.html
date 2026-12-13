@@ -64,6 +64,8 @@
     if (!address) { show(false, 'Paste the address first.'); return; }
     // An iPhone copies the address bar without "http://" (James, 12 Dec 2026: "localhost:8765/callback?code=…" was turned down).
     if (/^(localhost|127\.0\.0\.1)[:\/]/i.test(address)) { address = 'http://' + address; box.value = address; }
+    // Typed with "https://" by hand (James, 12 Dec 2026): the address InHand sends is plain http.
+    if (/^https:\/\/(localhost|127\.0\.0\.1)[:\/]/i.test(address)) { address = 'http://' + address.slice(8); box.value = address; }
     button.disabled = true; button.textContent = 'Connecting…';
     fetch(FUNCTION, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: address }) })
       .then(function (r) { return r.json().catch(function () { return { ok: false, message: 'COS gave an unexpected answer (' + r.status + ').' }; }); })

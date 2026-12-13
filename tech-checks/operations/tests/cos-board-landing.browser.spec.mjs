@@ -812,7 +812,8 @@ test('on a desk the board is one screen: a slim bar, grouped counts, the list an
   expect(first.listScrolls).toBe('auto');
   expect(first.main.bottom).toBeLessThanOrEqual(first.tall + 1);
   expect(first.rowTall).toBeGreaterThan(50);
-  expect(first.rowTall).toBeLessThanOrEqual(90);
+  // A down row also carries one line saying what it likely needs and what to bring (12 Dec 2026), so it is one line taller.
+  expect(first.rowTall).toBeLessThanOrEqual(info.project.name === 'desktop-1440' ? 100 : 112);
   expect(await inBoard(host, root => {
     const row = root.querySelector('#list .row');
     const seen = row.querySelector('.seen');

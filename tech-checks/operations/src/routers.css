@@ -55,3 +55,20 @@
 .router-workspace .router-unlinked-pick input{min-width:200px}
 .router-workspace .router-ok{color:#2ecc71}
 @media (max-width:700px){.router-workspace .router-unlinked-row{grid-template-columns:1fr}.router-workspace .router-unlinked-pick input{min-width:0;flex:1}}
+
+/* Router work list (12 Dec 2026): what to do about the routers today, worst first. */
+.router-work{margin:14px 0 6px;display:grid;gap:10px}
+.router-work>h3{margin:0;font-size:15px;display:flex;align-items:center;gap:8px}
+.router-work>h3 small{font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.08)}
+.router-job{border:1px solid rgba(255,255,255,.1);border-left:4px solid #7f8aa3;border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.03)}
+.router-job-bad{border-left-color:#ff6b78}
+.router-job-warn{border-left-color:#f2b84b}
+.router-job-info{border-left-color:#7aa7ff}
+.router-job>header{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.router-job>header b{font-size:15px}
+.router-job>header span{font-size:20px;font-weight:700}
+.router-job>p{margin:4px 0 8px;font-size:13.5px;line-height:1.4;opacity:.92}
+.router-job-units{display:flex;flex-wrap:wrap;gap:6px}
+.router-job-units button,.router-job-units span{font:inherit;font-size:13px;min-height:36px;padding:6px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:transparent;color:inherit}
+.router-job-units button{cursor:pointer}
+.router-job-units span{display:inline-flex;align-items:center;opacity:.8}

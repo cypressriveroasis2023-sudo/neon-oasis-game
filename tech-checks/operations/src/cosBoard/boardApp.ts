@@ -25,6 +25,7 @@ import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere} from './boardFix';
 import {downView, tabLabel, decisions, headline, alignWithBoard} from './boardDown';
+import {downPlan, planLine} from './boardPlan';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -451,6 +452,10 @@ const onDoc=(type,fn,opt)=>{ document.addEventListener(type,fn,opt); cleanups.pu
 
 style.textContent += `
 #mgBack,#mgHome {min-height:44px;margin:.4rem 0 .7rem}
+.row .plan{grid-column:1/-1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:13px;line-height:1.4;color:var(--tx2);margin-top:4px;padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.045);border-left:3px solid var(--cos-lux,#d8b46a)}
+.row .plan b{color:var(--tx);font-weight:650}
+#cosb.wide .row .plan,#cosb.mid .row .plan{margin-top:1px;padding:0 0 0 8px;background:none;border-radius:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.dnplan{margin:6px 0 0;font-size:13px;line-height:1.4;color:var(--tx2);padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.045);border-left:3px solid var(--cos-lux,#d8b46a)}
 @media ${MANAGER_PHONE_MEDIA} {
   .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > .top,
   .cosb:has(#viewManager:not([hidden]) #mgBack:not([hidden])) > .asof,
@@ -672,6 +677,7 @@ function render(){
   ] : vs.filter(v => v.place==="field" && v.status!=="excl");
   for(const v of wholeField) if(v.support || !S.vmap[v.id]) S.vmap[v.id]=v;
   Object.assign(c, countsOf(vs.filter(inFamily)));
+  S.downBySite = new Map(); for(const v of vs) if(v.status==="down" && v.place==="field" && v.site) S.downBySite.set(v.site,(S.downBySite.get(v.site)||0)+1);
   /* One count. mHelp is the official list: a unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here. */
   if(S.mh ? S.filter==="excl" : S.filter==="notin") S.filter="field";
   /* James, 27 Nov: mHelpDesk refused COS's saved login at 2 AM and nobody knew until 3 PM, while Snipers and CAM Vs
@@ -1147,6 +1153,14 @@ function savedIpRow(v){
   const ip=typeof v.ip==="string"&&IPV4.test(v.ip)&&v.ip.split(".").every(part=>Number(part)<=255)?v.ip:"";
   return h("span",{class:"saved-unit-ip"},h("span",{text:"Saved IP"}),h(ip?"code":"span",{text:ip||"Not on file"}));
 }
+/* What a down field unit most likely needs and what to bring: see boardPlan.ts. Only for a unit that is Down in the field. */
+function planFor(v){
+  if(!v || v.status!=="down" || v.place!=="field" || !v.u) return null;
+  const r=routerRead(v.u), rd=S.rd ? S.rd.get(unitKeyOf(v.u.k)) : null;
+  const mates = v.site && S.downBySite ? Math.max(0,(S.downBySite.get(v.site)||0)-1) : 0;
+  return downPlan({router: r.off ? "off" : r.on ? "on" : "", lowBattery: lowBattery(v.u.pw) ? v.u.pw.b : null,
+    nightDrops: rd && typeof rd.nightDrops==="number" ? rd.nightDrops : 0, siteMatesDown: mates});
+}
 function rowEl(v){
   const sub=[h("span",{class:"pill",text:stateWord(v)})];
   sub.push(v.place==="field" ? (v.site||"No site on record") : (v.site||(v.retired?"Retired":"Shop")));
@@ -1161,11 +1175,12 @@ function rowEl(v){
   const downish = v.fs==="down" || v.fs==="issues";
   const seen = downish ? h("span",{class:"seen",text:lastSeenLine(v.u.lo, feedNowMs(), v.u.lv)}) : null;
   const read = downish && v.u.lr ? h("span",{class:"read",text:offlineReadingLine(v.u.lr)}) : null;
+  const pl = planFor(v), plan = pl ? h("span",{class:"plan"},h("b",{text:pl.likely})," "+pl.next) : null;
   return h("button",{class:"row s-"+v.status,type:"button",onclick:()=>openUnit(v.id)},
     h("span",{class:"name",text:v.name}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
     h("span",{class:"sub"},sub),
-    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read);
+    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read, plan);
 }
 /* A count is a direct link to those rows, not an on/off toggle. Searches narrow the
    rows but not the tiles, so a count opens the full matching set for the current family. */
@@ -3847,6 +3862,7 @@ function drawDown(){
   const c=v.counts, cards=alignWithBoard(decisions(v, Date.now()), bvs ? {keyOf:squash,
     placeOf:n=>{ const u=one(n); return u ? (u.place==="shop" ? "shop" : "field") : ""; },
     down:bvs.filter(u=>u.status==="down").sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(u=>({name:u.name}))} : null), out=[];
+  if(bvs) for(const d of cards){ if(d.group || d.shop) continue; const u=one(d.unit), pl=u ? planFor(u) : null; if(pl) d.plan=planLine(pl); }
   out.push(h("div",{class:"dnhead"},
     h("div",{class:"dnmode dn-"+v.mode.tone},h("i"),v.mode.title==="Dry run" ? "Dry run · emails go to valarm@" : "Emails "+v.mode.title.toLowerCase()),
     h("h2",{class:"dnh",text:headline(v, cards)}),
@@ -3876,6 +3892,7 @@ function dnCard(d){
     d.site ? h("p",{class:"dnsite",text:d.site}) : null,
     d.group ? h("div",{class:"dnchips"},...d.group.map(n=>h("button",{class:"chip",type:"button",onclick:()=>openByName(n,true)},n))) : (d.what ? h("p",{class:"dnwhat",text:d.what}) : null),
     h("p",{class:"dntodo"},h("b",{text:"Do: "}),d.todo),
+    d.plan ? h("p",{class:"dnplan",text:d.plan}) : null,
     (()=>{ if(d.group) return null; const l=dropsFor(d.unit), got=l.filter(x=>x.url).length;
       return l.length ? h("button",{class:"dnclip",type:"button",onclick:()=>{ openByName(d.unit,true); setTimeout(()=>{ const b=$("cardDrops"); if(b){ b.open=true; b.scrollIntoView({block:"start"}); } },80); }},
         got ? "Watch the 30 s before it went offline" : "Clip from before it went offline: pulled once it is back") : null; })(),

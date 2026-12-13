@@ -1,0 +1,36 @@
+/* The Routers screen as a work list (James, 12 Dec 2026: "Fix how the InHand routers help us as a company to do
+   work"). The screen opened on 35 unlinked routers and one long list; what a person can act on was not said anywhere.
+   This turns the readings the screen already has into a short list of jobs, worst first, each with one "Do" line.
+
+   Pure: it reads, decides nothing about a unit's Up or Down, and changes nothing. Shop units are never a job here
+   except "online in the shop", which is a placement question. */
+import {signalWord, unitKeyOf, type RouterDetails} from './routerDetails';
+
+export type RouterWorkRow = {unit: string; state: 'online' | 'offline' | 'unknown' | 'in_shop'};
+export type RouterJob = {key: string; title: string; todo: string; units: string[]; tone: 'bad' | 'warn' | 'info'};
+
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, {numeric: true});
+
+export function routerWork(rows: RouterWorkRow[], details: RouterDetails | null): RouterJob[] {
+  const state = new Map(rows.map(r => [unitKeyOf(r.unit), r.state]));
+  const inField = (unit: string) => { const s = state.get(unitKeyOf(unit)); return s !== undefined && s !== 'in_shop'; };
+  const jobs: RouterJob[] = [];
+  const add = (key: string, title: string, todo: string, units: string[], tone: RouterJob['tone']) => {
+    const list = [...new Set(units)].sort(byName);
+    if (list.length) jobs.push({key, title, todo, units: list, tone});
+  };
+  add('offline', 'Field routers offline', 'The unit is dark: power, SIM or signal. The Fleet board\'s down list says what to bring.',
+    rows.filter(r => r.state === 'offline').map(r => r.unit), 'bad');
+  const d = details ? details.routers : [];
+  add('night', 'Drop at night', 'Power, not the router: bring a charged battery and check the panel.',
+    d.filter(r => (r.nightDrops || 0) >= 2 && inField(r.unit)).map(r => r.unit), 'warn');
+  add('signal', 'Weak signal', 'Raise or move the antenna, or try another carrier\'s SIM, before it starts dropping.',
+    d.filter(r => r.status === 'online' && signalWord(r.sig) === 'Poor' && inField(r.unit)).map(r => r.unit), 'warn');
+  add('ip', 'Address changed', 'Open the unit and correct the saved IP, so its Web links and camera checks reach it.',
+    d.filter(r => r.status === 'online' && r.cosDiffers === true && inField(r.unit)).map(r => r.unit), 'warn');
+  add('shop', 'Online in the shop', 'Powered on but filed under shop. If it is on a site, fix its placement on the unit card.',
+    d.filter(r => r.status === 'online' && state.get(unitKeyOf(r.unit)) === 'in_shop').map(r => r.unit), 'info');
+  add('unlinked', 'Online, not linked to a unit', 'Link each one to its unit in the list at the bottom of this page.',
+    details ? details.unmatched.filter(r => r.online).map(r => r.name || r.serial) : [], 'info');
+  return jobs;
+}
