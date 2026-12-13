@@ -89,6 +89,10 @@ test('the Footage tab finds footage on every camera, pulls clips under a request
 // into a still on the phone, the server scores each, and the best match comes first with Pull 30 s here.
 test('the Footage tab finds a unit by customer and lets COS look for what was asked', async ({page}) => {
   const rows = [unit('HELIOS 001', {site: 'Acme Lumber'}), unit('SPOTTER 002', {site: 'Kiewit Bridge'}), unit('SPOTTER 003', {site: 'Kiewit Bridge'})];
+  // the finder runs on the phone; here a stand-in sees a person and a bag in the second still only
+  await page.addInitScript(() => { let n = 0; window.__COS_TEST_DETECT__ = async () => (++n === 2
+    ? [{cls: 'person', score: 0.91, box: [10, 10, 40, 80]}, {cls: 'backpack', score: 0.55, box: [40, 40, 20, 20]}]
+    : [{cls: 'car', score: 0.6, box: [100, 50, 80, 40]}]); });
   const {app} = await mountFleet(page, false, {cameraStatus: reportOf(rows)});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
@@ -100,8 +104,6 @@ test('the Footage tab finds a unit by customer and lets COS look for what was as
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON(); asked.push(body);
     if (body.action === 'clip' && body.to === 'phone') return route.fulfill(phoneClip(cors, {camera: 'SPOTTER 003 / Cam 1', begin: body.begin, seconds: body.seconds, bytes: CLIP.length}));
-    if (body.action === 'look') return route.fulfill({status: 200, headers: cors, json: {results: body.frames.map(f => f.key.endsWith(':' + (base + 301))
-      ? {key: f.key, score: 86, note: 'Man in a gray hoodie carrying a box to a car'} : {key: f.key, score: 4, note: 'Empty lot'})}});
     if (body.action === 'search') base = body.begin;
     const json = body.action === 'requests' ? {clips: []}
       : body.action === 'cameras' ? {cameras: [{id: 417, name: 'SPOTTER 003 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
@@ -131,18 +133,16 @@ test('the Footage tab finds a unit by customer and lets COS look for what was as
     set('Day', '2026-10-05'); set('From', '05:00'); set('To', '05:30'); set('Looking for', 'man carrying a box');
   });
   await inBoard(host, root => [...root.querySelectorAll('#footBody .dk-go')].find(b => b.textContent === 'Find it on every camera').click());
-  // three motion moments, each pulled as a 5-second look and scored; the match comes first with its note
+  // three motion moments, each pulled as a 5-second look and checked on the phone; nothing is sent to an AI service
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-lookbox .ft-look.hit').length), {timeout: 20000}).toBe(1);
   await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-lookbox .ft-prog') === null)).toBe(true);
   expect(asked.filter(a => a.action === 'clip').map(a => [a.camera_id, a.seconds, a.to])).toEqual([[417, 5, 'phone'], [417, 5, 'phone'], [417, 5, 'phone']]);
-  const looks = asked.filter(a => a.action === 'look');
-  expect(looks.length).toBe(1);
-  expect(looks[0].want).toBe('man carrying a box');
-  expect(looks[0].frames.length).toBe(3);
-  expect(looks[0].frames.every(f => /^[A-Za-z0-9+/=]+$/.test(f.jpeg) && f.jpeg.length > 100)).toBe(true);
+  expect(asked.filter(a => a.action === 'look').length).toBe(0);
   const hit = await inBoard(host, root => root.querySelector('#footBody .ft-look.hit').textContent);
-  expect(hit).toContain('Strong match');
-  expect(hit).toContain('Man in a gray hoodie carrying a box to a car');
+  expect(hit).toContain('Clear');
+  expect(hit).toContain('Seen: Person 91%, Bag 55%');
+  expect(hit).toContain('5:05:01 AM');
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-lookbox > p.note').textContent)).toContain('looks on this phone for people, bags');
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-look.hit img').getAttribute('src'))).toMatch(/^blob:/);
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-lookbox details summary').textContent)).toBe('Not it (2)');
   if (process.env.SHOT_DIR) {

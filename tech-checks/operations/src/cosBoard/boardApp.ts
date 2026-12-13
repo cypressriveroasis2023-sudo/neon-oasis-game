@@ -4351,7 +4351,39 @@ function footSuggest(q){
    stealing a box. Cos would look for that in the footage"). For every camera COS takes a 5-second look at each motion
    event (two for a long one), or one every few minutes where the camera marks no motion, turns each into a still on this
    phone, and asks the AI how well each still fits what was asked. Best matches first. Nothing is kept anywhere. */
-const LOOK_PER_CAM = 24, LOOK_MAX = 72, LOOK_BATCH = 8;
+const LOOK_PER_CAM = 24, LOOK_MAX = 72;
+/* 13 Dec 2026 (James: "I don't want to pay. Figure it out"): the finder runs on the phone (free, nothing leaves it). It
+   knows people, vehicles, bags, bikes and animals, not what someone is doing, so the words pick what to find. */
+const LOOK_WORDS = [
+  [/\b(guy|guys|man|men|woman|women|person|people|someone|somebody|anyone|kid|kids|child|worker|thief|thieves|intruder|trespass\w*|steal\w*|stole|carry\w*|walk\w*|climb\w*|jump\w*|loiter\w*|break\w*|broke)\b/i, ["person"]],
+  [/\b(truck|pickup|car|cars|van|suv|vehicle|vehicles|trailer|semi|jeep|driv\w*)\b/i, ["car","truck","bus"]],
+  [/\b(bike|bicycle)\b/i, ["bicycle"]], [/\b(motorcycle|motorbike|dirt ?bike|atv)\b/i, ["motorcycle"]],
+  [/\b(dog|dogs|animal|animals|cat|deer|coyote|horse|cow)\b/i, ["dog","cat","horse","cow","sheep","bear"]],
+  [/\b(bag|bags|backpack|suitcase|purse|box|boxes|package|packages|tool ?box|duffel)\b/i, ["backpack","handbag","suitcase"]],
+];
+const LOOK_NAMES = {person:"Person", car:"Car", truck:"Truck", bus:"Bus", bicycle:"Bike", motorcycle:"Motorcycle", dog:"Dog", cat:"Cat", horse:"Horse", cow:"Cow", sheep:"Animal", bear:"Animal", backpack:"Bag", handbag:"Bag", suitcase:"Bag"};
+function footWanted(w){ const s=new Set(); for(const [re,cls] of LOOK_WORDS) if(re.test(w)) for(const c of cls) s.add(c); if(!s.size) for(const c of ["person","car","truck"]) s.add(c); return s; }
+function footScore(dets, wanted){
+  const mine=dets.filter(d=>wanted.has(d.cls)); if(!mine.length) return 0;
+  let best=Math.max(...mine.map(d=>d.score));
+  // two kinds asked for and both seen (a person and a bag, a person and a truck): a little higher
+  const kinds=new Set(mine.map(d=>LOOK_NAMES[d.cls]||d.cls)); if(kinds.size>1) best=Math.min(1,best+0.1);
+  return Math.round(best*100);
+}
+function footNote(dets, wanted){
+  const seen=new Map(); for(const d of dets){ const n=LOOK_NAMES[d.cls]; if(!n) continue; const k=n+(wanted.has(d.cls)?"":"~"); seen.set(k,Math.max(seen.get(k)||0,d.score)); }
+  const parts=[...seen].sort((a,b)=>(a[0].endsWith("~")-b[0].endsWith("~")) || b[1]-a[1]).map(([k,v])=>k.replace("~","")+" "+Math.round(v*100)+"%");
+  return parts.length ? "Seen: "+parts.join(", ") : "No people, vehicles, bags or animals seen";
+}
+async function footBoxes(blob, dets, wanted){
+  try{
+    const bmp=await createImageBitmap(blob), cv=document.createElement("canvas"); cv.width=bmp.width; cv.height=bmp.height;
+    const g=cv.getContext("2d"); g.drawImage(bmp,0,0); try{ bmp.close(); }catch(_){}
+    g.lineWidth=Math.max(2,Math.round(cv.width/240));
+    for(const d of dets){ if(!LOOK_NAMES[d.cls]) continue; g.strokeStyle=wanted.has(d.cls)?"#f2c14e":"rgba(255,255,255,.55)"; g.strokeRect(d.box[0],d.box[1],d.box[2],d.box[3]); }
+    return await new Promise(ok=>cv.toBlob(b=>ok(b||blob),"image/jpeg",0.82));
+  }catch(_){ return blob; }
+}
 function footThin(ts, n){ ts=[...new Set(ts)].sort((a,b)=>a-b); if(ts.length<=n) return ts; const out=[]; for(let i=0;i<n;i++) out.push(ts[Math.floor(i*ts.length/n)]); return out; }
 function footMoments(){
   const w=FT.win, out=[]; if(!w || !FT.cams) return out;
@@ -4372,25 +4404,17 @@ function footMoments(){
   for(const cam of FT.cams){ const mine=out.filter(m=>m.cam===cam); for(const t of footThin(mine.map(m=>m.t), per)) kept.push(mine.find(m=>m.t===t)); }
   return kept;
 }
-const footB64 = blob => new Promise((ok,no)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result).split(",")[1]||""); r.onerror=()=>no(new Error("read")); r.readAsDataURL(blob); });
 async function footLook(){
   const w=FT.win, want=FT.want.trim(); if(!w || !FT.cams || want.length<3) return;
-  if(!hooks.desk || typeof hooks.desk.look!=="function"){ FT.msg={err:true,text:"Look for it is not on this version of COS yet. Close COS and open it again."}; drawFoot(); return; }
-  const moments=footMoments();
+  if(!hooks.desk || typeof hooks.desk.detect!=="function"){ FT.msg={err:true,text:"Look for it is not on this version of COS yet. Close COS and open it again."}; drawFoot(); return; }
+  const moments=footMoments(), wanted=footWanted(want);
   if(!moments.length){ FT.look={want, items:[], done:0, total:0, run:false, failed:0, err:"Nothing was recorded in this window, so there is nothing to look at."}; drawFoot(); return; }
-  const L = FT.look = {want, items:[], done:0, total:moments.length, run:true, err:"", stop:false, failed:0};
+  const L = FT.look = {want, wanted, items:[], done:0, total:moments.length, run:true, err:"", stop:false, failed:0, ready:false};
   drawFoot();
-  const queue=[]; let sending=Promise.resolve();
-  const send=batch=>{ sending=sending.then(async()=>{
-    if(!batch.length || FT.look!==L) return;
-    const frames=[]; for(const it of batch){ try{ frames.push({key:it.key, jpeg:await footB64(it.blob)}); }catch(_){} }
-    const r=await hooks.desk.look(want, frames);
-    if(FT.look!==L) return;
-    if(!r.ok){ L.err=r.error; for(const it of batch){ it.score=null; it.note=""; } }
-    else { for(const x of r.data){ const it=batch.find(b=>b.key===x.key); if(it){ it.score=x.score; it.note=x.note; } } for(const it of batch) if(it.score===undefined) it.score=null; }
-    for(const it of batch) delete it.blob;
-    drawFoot();
-  }).catch(()=>{}); };
+  try{ await hooks.desk.detectReady(); L.ready=true; }
+  catch(e){ L.run=false; L.err=(e && e.message) || "The finder could not start on this phone."; drawFoot(); return; }
+  if(FT.look!==L) return;
+  drawFoot();
   // a camera serves one playback at a time, and a recorder's channels share one box: one line of pulls per box
   const lines=new Map(); for(const m of moments){ const k=m.cam.id>=1000000 ? "rec" : String(m.cam.id); if(!lines.has(k)) lines.set(k,[]); lines.get(k).push(m); }
   const runLine=async list=>{ for(const m of list){
@@ -4400,20 +4424,21 @@ async function footLook(){
       const r=await hooks.desk.clip(m.cam.id, m.t, 5);
       if(r.ok && r.data && r.data.file){
         const buf=await r.data.file.arrayBuffer();
-        let blob=await mp4Still(buf, 768).catch(()=>null);
+        let blob=await mp4Still(buf, 960).catch(()=>null);
         if(!blob) blob=await wallFrameSlow(r.data.url).catch(()=>null);
         try{ URL.revokeObjectURL(r.data.url); }catch(_){}
-        if(blob) item={key:m.key, cam:m.cam, t:m.t, img:URL.createObjectURL(blob), blob, score:undefined, note:""};
+        if(blob){
+          const dets=await hooks.desk.detect(blob).catch(()=>[]);
+          const shown=await footBoxes(blob, dets, wanted);
+          item={key:m.key, cam:m.cam, t:m.t, img:URL.createObjectURL(shown), score:footScore(dets, wanted), note:footNote(dets, wanted)};
+        }
       }
     }catch(_){}
-    L.done++; if(!item) L.failed++;
-    if(item){ L.items.push(item); queue.push(item); if(queue.length>=LOOK_BATCH) send(queue.splice(0)); }
+    L.done++; if(!item) L.failed++; else L.items.push(item);
     drawFoot();
   } };
   const all=[...lines.values()];
   for(let i=0;i<all.length;i+=4) await Promise.all(all.slice(i,i+4).map(runLine));
-  if(queue.length) send(queue.splice(0));
-  await sending;
   if(FT.look===L){ L.run=false; drawFoot(); }
 }
 function footLookBox(busy){
@@ -4423,17 +4448,18 @@ function footLookBox(busy){
   const card=it=>h("div",{class:"ft-look"+(it.score>=50?" hit":"")},
     h("img",{src:it.img,alt:it.note||"Still from "+it.cam.name,loading:"lazy"}),
     h("div",{class:"ft-look-txt"},
-      h("b",null,h("span",{class:"ft-score"+(it.score>=50?" hit":it.score>=20?" maybe":""),text:it.score>=80?"Strong match":it.score>=50?"Likely":it.score>=20?"Maybe":"Not it"}),it.cam.name.replace(/^.*\/\s*/,"")+" · "+deskTime(it.t)),
+      h("b",null,h("span",{class:"ft-score"+(it.score>=50?" hit":it.score>=20?" maybe":""),text:it.score>=75?"Clear":it.score>=50?"Likely":it.score>=20?"Maybe":"Not it"}),it.cam.name.replace(/^.*\/\s*/,"")+" · "+deskTime(it.t)),
       h("span",{text:it.note||""}),
       h("div",{class:"dk-links"},h("button",{class:"dk-go",type:"button",disabled:busy||L.run,onclick:()=>{ void footPull([{cam:it.cam, begin:Math.max(w.b,it.t-10), seconds:30}]); }},"Pull 30 s here"))));
   const hits=scored.filter(i=>i.score>=50), maybe=scored.filter(i=>i.score>=20 && i.score<50), rest=scored.filter(i=>i.score<20);
-  const kids=[h("h4",null,h("span",{class:"n",text:"★"}),"Looking for “"+L.want+"”")];
-  if(L.run) kids.push(h("div",{class:"dk-msg run"},h("span",{class:"ft-prog",text:"Looked at "+L.done+" of "+L.total+" moments"+(waiting?" · checking "+waiting+"…":"")+". Keep this screen open."}),
+  const kids=[h("h4",null,h("span",{class:"n",text:"★"}),"Looking for “"+L.want+"”"),
+    h("p",{class:"note",text:"COS looks on this phone for "+[...new Set([...(L.wanted||[])].map(c=>(LOOK_NAMES[c]||c).toLowerCase()+"s"))].join(", ").replace(/persons/,"people").replace(/buss/,"buses")+". It can't tell what someone is doing, so check the pictures. Free; nothing leaves the phone."})];
+  if(L.run) kids.push(h("div",{class:"dk-msg run"},h("span",{class:"ft-prog",text: !L.ready ? "Getting the finder ready on this phone (the first time takes a minute)…" : "Looked at "+L.done+" of "+L.total+" moments"+(waiting?" · checking "+waiting+"…":"")+". Keep this screen open."}),
     h("div",{class:"ft-meter"},h("i",{style:"width:"+Math.round(L.done/Math.max(1,L.total)*100)+"%"})),
     h("button",{class:"dk-go alt",type:"button",onclick:()=>{ L.stop=true; toast("Stopping after the moments already started."); }},"Stop")));
   else kids.push(h("p",{class:"note",text: L.err && !scored.length ? L.err
-    : hits.length ? hits.length+" likely match"+(hits.length===1?"":"es")+" out of "+scored.length+" moments. Check each picture, then Pull 30 s to get the video."
-    : "Nothing clearly matched in "+scored.length+" moments."+(maybe.length?" The closest are below.":"")+" Try other words or another time, or pull moments yourself below."}));
+    : hits.length ? hits.length+" moment"+(hits.length===1?"":"s")+" with what you asked for, out of "+scored.length+". Check each picture, then Pull 30 s to get the video."
+    : "Nothing like that seen in "+scored.length+" moments."+(maybe.length?" The closest are below.":"")+" Try other words or another time, or pull moments yourself below."}));
   if(L.err && scored.length) kids.push(h("p",{class:"dk-msg err",text:L.err}));
   if(L.failed && !L.run) kids.push(h("p",{class:"note",text:L.failed+" moment"+(L.failed===1?"":"s")+" could not be pulled from the camera."}));
   if(hits.length) kids.push(h("div",{class:"ft-looks"},hits.map(card)));
