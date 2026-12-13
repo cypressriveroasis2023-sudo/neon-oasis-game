@@ -22,6 +22,10 @@ export function routerWork(rows: RouterWorkRow[], details: RouterDetails | null)
   add('offline', 'Field routers offline', 'The unit is dark: power, SIM or signal. The Fleet board\'s down list says what to bring.',
     rows.filter(r => r.state === 'offline').map(r => r.unit), 'bad');
   const d = details ? details.routers : [];
+  // Asked by James, 12 Dec 2026: "Are all the routers attached to the correct unit?" The router's live address is on
+  // record for another unit's cameras and not this one's. COS will not restart these; only the label on the router settles it.
+  add('link', 'Linked to the wrong unit?', 'The router\'s address matches another unit\'s cameras. Read the label on the router, then fix the link. COS will not restart these.',
+    d.filter(r => !!r.linkDoubt).map(r => r.unit + ' (address of ' + r.linkDoubt + ')'), 'warn');
   add('night', 'Drop at night', 'Power, not the router: bring a charged battery and check the panel.',
     d.filter(r => (r.nightDrops || 0) >= 2 && inField(r.unit)).map(r => r.unit), 'warn');
   add('signal', 'Weak signal', 'Raise or move the antenna, or try another carrier\'s SIM, before it starts dropping.',

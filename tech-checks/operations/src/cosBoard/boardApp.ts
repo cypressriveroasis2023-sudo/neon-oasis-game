@@ -1395,6 +1395,8 @@ const secOf = iso => { const t=Date.parse(iso||""); return isFinite(t) ? Math.ro
    the router is online, and the limits (30 minutes between restarts of one router), and logs who asked and when. */
 function restartBox(r, st, unit, place){
   if(!hooks || typeof hooks.onRouterRestart!=="function" || !r.canRestart) return null;
+  /* Link in doubt: the server refuses the restart, so the card does not offer it. The note above it says why. */
+  if(r.linkDoubt) return null;
   /* Shop trial: until the first restart is confirmed on a shop router, a field unit's card does not offer it. */
   if(S.restartShopOnly!==false && place==="field") return null;
   const key=unitKeyOf(unit); S.rr = S.rr || new Map();
@@ -1440,6 +1442,7 @@ function routerBox(v){
     h("b",{text:"Open router (:"+(r.port||8080)+")"}),h("span",{text: st==="ok" ? "Opens the router's own page in a new tab" : st==="bad" ? "The router is offline, so its page will not open until it is back. Last known address." : "No fresh InHand reading, so the page may not open."})));
   /* Bug fixed 26 Nov: this "no IP" line had slipped under the offline warning's if, so it showed on every connected router. */
   if(!(r.ip && IPV4.test(r.ip))) kids.push(h("p",{class:"note",text:"No public IP for this router yet, so there is no router page to open."}));
+  if(r.linkDoubt) kids.push(h("p",{class:"note warn",id:"rtrLinkDoubt",text:"Link in doubt: this router's address matches the cameras on "+r.linkDoubt+", not this unit's. Read the label on the router before trusting this reading. COS will not restart it."}));
   { const rr=restartBox(r, st, r.unit || v.k, v.place); if(rr) kids.push(rr); }
   if(st==="bad") kids.push(h("p",{class:"note warn",text:"The router is not reaching InHand"+(r.at ? " (InHand read "+when(secOf(r.at))+")" : "")+". With the router down, the cameras behind it cannot be reached either. Check power first, then the SIM and antenna."}));
   const kv=[];

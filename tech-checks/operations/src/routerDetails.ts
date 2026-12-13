@@ -19,6 +19,8 @@ export type RouterDetail = {
   canRestart?: boolean;
   /** The last restart COS sent to this router, and who asked. */
   restartAt?: string; restartBy?: string;
+  /** The other unit whose cameras are on this router's live address, when this unit's own cameras are not: the link is in doubt. */
+  linkDoubt?: string;
 };
 export type UnmatchedRouter = {serial: string; name: string | null; model: string | null; online: boolean; lastSeen: string | null; at: string};
 /** `restartShopOnly`: the restart is in its shop trial, so it is offered only on a unit in the shop (the server enforces it). */
@@ -51,6 +53,7 @@ export function parseRouterDetails(value: unknown): RouterDetails {
       port: 8080, sig, carrier: str(r.carrier, 24), fw: str(r.fw, 24), gps, detailsAt: time(r.detailsAt),
       nightDrops: typeof r.nightDrops === 'number' && r.nightDrops > 0 && r.nightDrops <= 7 ? Math.round(r.nightDrops) : undefined,
       canRestart: r.canRestart === true ? true : undefined, restartAt: time(r.restartAt), restartBy: str(r.restartBy, 120),
+      linkDoubt: str(r.linkDoubt, 200),
     }];
   });
   const unmatched = (v.unmatched as any[]).flatMap((u): UnmatchedRouter[] => {
