@@ -8,7 +8,7 @@ const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-d
 
 export type DeskCamera = {id: number; name: string; model: string | null; port: number | null};
 export type DeskSegment = {begin: number; end: number; motion: boolean};
-export type DeskClip = {id?: number; at?: string; cameraId?: number; camera: string; begin: number; seconds: number; bytes: number; by?: string | null; url: string | null; codec?: string; size?: string};
+export type DeskClip = {id?: number; at?: string; cameraId?: number; camera: string; begin: number; seconds: number; bytes: number; by?: string | null; url: string | null; codec?: string; size?: string; case?: string | null; unit?: string};
 export type DeskInfo = {camera: string; address: string; model: string | null; firmware: string | null; hardware: string | null; serial: string | null; serialMatches: boolean; manufacturer: string | null; mac: string | null};
 export type DeskAnswer<T> = {ok: true; data: T} | {ok: false; error: string};
 
@@ -39,7 +39,8 @@ export function parseClip(c: any): DeskClip | null {
   if (!c || num(c.begin) <= 0) return null;
   return {id: num(c.id) > 0 ? c.id : undefined, at: str(c.at, 40) || undefined, cameraId: num(c.cameraId) > 0 ? c.cameraId : undefined,
     camera: str(c.camera, 80) || 'Camera', begin: c.begin, seconds: num(c.seconds) > 0 ? c.seconds : 0, bytes: num(c.bytes) > 0 ? c.bytes : 0,
-    by: str(c.by, 200), url: https(c.url), codec: str(c.codec, 10) || undefined, size: str(c.size, 20) || undefined};
+    by: str(c.by, 200), url: https(c.url), codec: str(c.codec, 10) || undefined, size: str(c.size, 20) || undefined,
+    case: str(c.case, 80) || null, unit: str(c.unit, 80) || undefined};
 }
 
 export const deskCameras = (unit: string, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskCamera[]>> =>
@@ -48,12 +49,15 @@ export const deskClips = (unit: string, f: typeof fetch = fetch, t?: string | nu
   call({action: 'clips', unit}, f, t).then(r => r.ok ? {ok: true, data: (Array.isArray(r.data?.clips) ? r.data.clips : []).map(parseClip).filter(Boolean)} : r);
 export const deskSearch = (cameraId: number, begin: number, end: number, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskSegment[]>> =>
   call({action: 'search', camera_id: cameraId, begin, end}, f, t).then(r => r.ok ? {ok: true, data: parseSegments(r.data)} : r);
-export const deskClip = (cameraId: number, begin: number, seconds: number, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip>> =>
-  call({action: 'clip', camera_id: cameraId, begin, seconds}, f, t).then(r => {
+export const deskClip = (cameraId: number, begin: number, seconds: number, f: typeof fetch = fetch, t?: string | null, caseName?: string | null): Promise<DeskAnswer<DeskClip>> =>
+  call(caseName ? {action: 'clip', camera_id: cameraId, begin, seconds, case: caseName} : {action: 'clip', camera_id: cameraId, begin, seconds}, f, t).then(r => {
     if (!r.ok) return r;
     const c = parseClip(r.data);
     return c && c.url ? {ok: true, data: c} : {ok: false, error: 'The clip was made but no link came back. Look under Clips pulled.'};
   });
+/** Footage requests (James, 12 Dec 2026): every clip pulled under a request name in the last 60 days, links good for 7 days. */
+export const deskRequests = (f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip[]>> =>
+  call({action: 'requests'}, f, t).then(r => r.ok ? {ok: true, data: (Array.isArray(r.data?.clips) ? r.data.clips : []).map(parseClip).filter((c: DeskClip | null): c is DeskClip => !!c && !!c.url && !!c.case)} : r);
 export const deskInfo = (cameraId: number, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskInfo>> =>
   call({action: 'info', camera_id: cameraId}, f, t).then(r => r.ok ? {ok: true, data: {
     camera: str(r.data?.camera, 80) || '', address: str(r.data?.address, 40) || '', model: str(r.data?.model, 60), firmware: str(r.data?.firmware, 80),
