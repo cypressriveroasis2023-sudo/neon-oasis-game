@@ -21,7 +21,8 @@ export type RouterDetail = {
   restartAt?: string; restartBy?: string;
 };
 export type UnmatchedRouter = {serial: string; name: string | null; model: string | null; online: boolean; lastSeen: string | null; at: string};
-export type RouterDetails = {routers: RouterDetail[]; unmatched: UnmatchedRouter[]; units: string[]};
+/** `restartShopOnly`: the restart is in its shop trial, so it is offered only on a unit in the shop (the server enforces it). */
+export type RouterDetails = {routers: RouterDetail[]; unmatched: UnmatchedRouter[]; units: string[]; restartShopOnly: boolean};
 export type RouterDetailsResult = {ok: true; data: RouterDetails} | {ok: false; denied: boolean; message: string};
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
@@ -58,7 +59,7 @@ export function parseRouterDetails(value: unknown): RouterDetails {
       online: u.online === true, lastSeen: time(u.lastSeen) ?? null, at: time(u.at) ?? ''}] : [];
   });
   const units = (v.units as unknown[]).flatMap(u => typeof u === 'string' && u.trim() ? [u.trim().slice(0, 80)] : []);
-  return {routers, unmatched, units};
+  return {routers, unmatched, units, restartShopOnly: v.restartShopOnly !== false};
 }
 
 async function call(body: unknown, fetcher: typeof fetch, token?: string | null, url = URL_) {

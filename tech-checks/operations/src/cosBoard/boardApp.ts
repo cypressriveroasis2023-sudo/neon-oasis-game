@@ -40,6 +40,8 @@ const ROUTER_CSS = `
 .rtr .bars.good i.on{background:#2ecc71}.rtr .bars.fair i.on{background:#f1c40f}.rtr .bars.poor i.on{background:#e74c3c}.rtr .bars i.on{background:#9aa}
 .rtr .note.warn{color:#ffcf66;border-left:3px solid #ffcf66;padding-left:8px}
 .rtr .rrst{margin:0 0 12px}.rtr .rrst .note{margin:0 0 8px}
+/* Inside the card's Router section these three sat edge to edge: their own margins beat the section's 15px inset. */
+.rtr.fold>.rbtn,.rtr.fold>.rrst{margin:0 15px 12px}.rtr.fold>.trend{margin:10px 15px 4px}
 .rtr .rrbtn{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding:12px 14px;border-radius:10px;background:#2a2d33;color:#fff;border:1px solid #6b7280;min-height:48px;font:inherit;cursor:pointer}
 .rtr .rrbtn b{font-size:16px}.rtr .rrbtn span{font-size:12px;opacity:.85}
 .rtr .rrbtn:hover,.rtr .rrbtn:focus-visible{background:#33373e;outline:2px solid #fff;outline-offset:2px}
@@ -1377,8 +1379,10 @@ const secOf = iso => { const t=Date.parse(iso||""); return isFinite(t) ? Math.ro
    command COS sends to InHand. Offered only while InHand shows the router connected, because a restart cannot reach a
    router that is off. Two taps on the card, never a browser dialog. The server checks the person (Owner or IT), that
    the router is online, and the limits (30 minutes between restarts of one router), and logs who asked and when. */
-function restartBox(r, st, unit){
+function restartBox(r, st, unit, place){
   if(!hooks || typeof hooks.onRouterRestart!=="function" || !r.canRestart) return null;
+  /* Shop trial: until the first restart is confirmed on a shop router, a field unit's card does not offer it. */
+  if(S.restartShopOnly!==false && place==="field") return null;
   const key=unitKeyOf(unit); S.rr = S.rr || new Map();
   const got=S.rr.get(key) || {step:"idle"};
   const set=next=>{ S.rr.set(key,next); const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel(); };
@@ -1422,7 +1426,7 @@ function routerBox(v){
     h("b",{text:"Open router (:"+(r.port||8080)+")"}),h("span",{text: st==="ok" ? "Opens the router's own page in a new tab" : st==="bad" ? "The router is offline, so its page will not open until it is back. Last known address." : "No fresh InHand reading, so the page may not open."})));
   /* Bug fixed 26 Nov: this "no IP" line had slipped under the offline warning's if, so it showed on every connected router. */
   if(!(r.ip && IPV4.test(r.ip))) kids.push(h("p",{class:"note",text:"No public IP for this router yet, so there is no router page to open."}));
-  { const rr=restartBox(r, st, r.unit || v.k); if(rr) kids.push(rr); }
+  { const rr=restartBox(r, st, r.unit || v.k, v.place); if(rr) kids.push(rr); }
   if(st==="bad") kids.push(h("p",{class:"note warn",text:"The router is not reaching InHand"+(r.at ? " (InHand read "+when(secOf(r.at))+")" : "")+". With the router down, the cameras behind it cannot be reached either. Check power first, then the SIM and antenna."}));
   const kv=[];
   const word = signalWord(r.sig);
@@ -1520,6 +1524,7 @@ async function loadRouters(){
     const res = await hooks.loadRouters();
     if(!res || res.ok!==true || !res.data) return;
     S.rd = new Map(res.data.routers.map(r=>[unitKeyOf(r.unit), r]));
+    S.restartShopOnly = res.data.restartShopOnly!==false;
     // The fast path only shows unique saved COS links. A display alias, IP,
     // duplicate unit or shared serial cannot stand in for a saved match.
     const units=new Map(), serials=new Map();
