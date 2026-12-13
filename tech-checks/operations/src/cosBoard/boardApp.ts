@@ -1886,6 +1886,34 @@ function deskInfo(v, d){
 const deskTime = sec => { const [H,M,Sx] = hooks.desk.toCentral(sec).time.split(":").map(Number); return ((H%12)||12)+":"+String(M).padStart(2,"0")+(Sx?":"+String(Sx).padStart(2,"0"):"")+" "+(H<12?"AM":"PM"); };
 const deskDay = sec => when(sec);
 const deskMb = n => n ? (n/1048576).toFixed(n<10485760?1:0)+" MB" : "";
+/* James, 12 Dec 2026 10:33 PM: "I try to download footage and it kicked me out and takes me back to the opening of the app."
+   The old Download was a plain link to the clip on another site: on an iPhone the COS app left itself to open it, and
+   coming back started the app over. Now the clip is fetched inside COS (with a percent so a 15 MB clip does not look
+   stuck), then a second tap opens the phone's share sheet (Save Video puts it in Photos; iOS needs that tap to be
+   fresh). Where the share sheet cannot take a file (a desk computer), the clip downloads as a file. COS never leaves. */
+function deskSaveButton(url, name){
+  let file=null, busy=false;
+  const b=h("button",{class:"dk-go alt",type:"button"},"Save video");
+  const label=t=>{ b.textContent=t; };
+  const asFile=f=>{ const u=URL.createObjectURL(f); const a=document.createElement("a"); a.href=u; a.download=name; a.style.display="none"; document.body.appendChild(a); a.click(); setTimeout(()=>{ try{ a.remove(); URL.revokeObjectURL(u); }catch(_){} }, 60000); };
+  const canShare=f=>{ try{ return !!(navigator.share && navigator.canShare && navigator.canShare({files:[f]})); }catch(_){ return false; } };
+  const share=async()=>{
+    try{ await navigator.share({files:[file], title:name}); label("Saved ✓ · Save again"); }
+    catch(e){ if(e && e.name==="AbortError"){ label("Save to phone"); return; } asFile(file); label("Downloaded ✓"); }
+  };
+  b.onclick=async()=>{
+    if(busy) return;
+    if(file){ if(canShare(file)) return share(); asFile(file); label("Downloaded ✓"); return; }
+    busy=true; b.setAttribute("aria-busy","true"); label("Getting video…");
+    try{
+      file=await hooks.desk.save(url, name, pct=>label("Getting video… "+pct+"%"));
+      if(canShare(file)) label("Save to phone");
+      else { asFile(file); label("Downloaded ✓"); }
+    }catch(_){ label("Couldn't get it · Try again"); toast("Couldn't get the video. Check the signal and tap again."); }
+    finally{ busy=false; b.removeAttribute("aria-busy"); }
+  };
+  return b;
+}
 function deskClipBlock(c){
   if(!c || !c.url) return null;
   const name = (c.camera+"_"+hooks.desk.toCentral(c.begin).date+"_"+hooks.desk.toCentral(c.begin).time.replace(/:/g,"-")+".mp4").replace(/[^A-Za-z0-9_.-]+/g,"_");
@@ -1893,7 +1921,7 @@ function deskClipBlock(c){
     h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}),
     h("p",{class:"note",text:c.camera+" · "+deskDay(c.begin)+" · "+Math.round(c.seconds)+" s"+(c.size?" · "+c.size:"")+(c.bytes?" · "+deskMb(c.bytes):"")}),
     h("div",{class:"dk-links"},
-      h("a",{class:"dk-go alt",href:c.url,download:name,target:"_blank",rel:"noopener noreferrer"},"Download"),
+      deskSaveButton(c.url, name),
       h("button",{class:"dk-go alt",type:"button",onclick:()=>{ try{ navigator.clipboard.writeText(c.url).then(()=>toast("Link copied. Anyone with it can watch for 7 days."),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy link")));
 }
 function deskDraw(v, d){
