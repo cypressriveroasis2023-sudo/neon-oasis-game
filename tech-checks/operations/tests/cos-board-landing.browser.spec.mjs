@@ -1722,6 +1722,32 @@ test('the Wall shows kept JPEGs at once and keeps them when you come back', asyn
   expect(state.errors).toEqual([]);
 });
 
+// James, 13 Dec 2026 ("Still slow. Still not loading them all"): a picture with no kept JPEG is turned into one by the
+// phone's own decoder from the clip (no hidden player), and the JPEG is handed back so the next phone gets it at once.
+test('the Wall turns a clip into a picture with the fast decoder and hands the JPEG back', async ({page}) => {
+  const {host, state} = await phoneBoard(page);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  const clip = (await import('node:fs')).readFileSync(new URL('./fixtures/wall-one-frame.mp4', import.meta.url));
+  const thumbs = [];
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    if (body.action === 'drops') return route.fulfill({status: 200, headers: cors, json: {drops: []}});
+    if (body.action === 'thumb') { thumbs.push(body); return route.fulfill({status: 200, headers: cors, json: {ok: true, thumb: base + 'thumbs/1-1791306000.jpg?token=t'}}); }
+    return route.fulfill({status: 200, headers: cors, json: {cameras: [
+      {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: '2026-10-06T17:00:00Z', ok: true, url: base + '1.mp4?token=t', thumb: null}]}});
+  });
+  await page.route('**/storage/v1/object/sign/camera-wall/1.mp4**', route => route.fulfill({status: 200, headers: {...cors, 'content-type': 'video/mp4'}, body: clip}));
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  await expect.poll(() => thumbs.length).toBe(1);
+  expect(thumbs[0]).toMatchObject({camera_id: 1, taken_at: '2026-10-06T17:00:00Z'});
+  expect(thumbs[0].jpeg.startsWith('/9j/')).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
 // Look pictures only (SHOT_DIR set): the unit card's menus, the Camera Desk with results and the SD cards tab.
 test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => {
   test.skip(!process.env.SHOT_DIR, 'pictures only');
