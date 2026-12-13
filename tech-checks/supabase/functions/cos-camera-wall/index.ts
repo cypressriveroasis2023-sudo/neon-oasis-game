@@ -12,6 +12,9 @@
 //   COS Owner / IT on their own sign-in {action:'read'}      -> every camera's last picture (1-hour links)
 //   COS Owner / IT on their own sign-in {action:'snap', camera_id} -> a fresh picture now
 //   COS Owner / IT on their own sign-in {action:'drops'}     -> the 30 s before each camera went offline (last 14 days)
+//   COS Owner / IT on their own sign-in {action:'thumb', camera_id, taken_at, jpeg} -> keeps the JPEG a phone made from a
+//     picture, as thumbs/<id>-<taken_at seconds>.jpg, so the next phone shows it at once (James, 13 Dec 2026: the wall
+//     "shows slowly ... I need this to be super fast"). read hands it out as `thumb` while it matches the picture.
 // Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds"): each run
 // also pulls up to 2 of those, once Star4Live reports the camera online again. The camera cannot be reached while it is
 // offline; its SD card keeps the recording. Read only at the camera: the same replay the Camera Desk uses.
@@ -142,6 +145,9 @@ async function runDrops(db: any, c: Cred, n: number) {
   return out;
 }
 
+/** thumbs/<camera>-<picture time in seconds>.jpg: a new picture gets a new name, so an old JPEG is never shown for it. */
+const thumbPath = (id: number, takenAt: string) => 'thumbs/' + id + '-' + Math.floor(Date.parse(takenAt) / 1000) + '.jpg';
+
 Deno.serve(async request => {
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: headers(request) });
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
@@ -197,13 +203,25 @@ Deno.serve(async request => {
     if (error) return reply({ error: 'The video wall is unavailable right now.' }, 503);
     const rows = (data ?? []) as any[];
     const withPic = rows.filter(r => r.taken_at).map(r => r.camera_device_id + '.mp4');
+    const thumbs = rows.filter(r => r.taken_at).map(r => thumbPath(r.camera_device_id, r.taken_at));
     const urls = new Map<string, string>();
-    for (let k = 0; k < withPic.length; k += 200) {
-      const { data: signed } = await db.storage.from(BUCKET).createSignedUrls(withPic.slice(k, k + 200), 3600);
-      for (const s of signed ?? []) if (s.signedUrl && s.path) urls.set(s.path, s.signedUrl);
+    const sign = async (list: string[]) => {
+      for (let k = 0; k < list.length; k += 200) {
+        const { data: signed } = await db.storage.from(BUCKET).createSignedUrls(list.slice(k, k + 200), 3600);
+        for (const s of signed ?? []) if (s.signedUrl && s.path && !s.error) urls.set(s.path, s.signedUrl);
+      }
+    };
+    // which thumbs exist: list the folder once (a signed link is handed out for a missing file too)
+    const have = new Set<string>();
+    for (let off = 0; off < 20000; off += 1000) {
+      const { data: files } = await db.storage.from(BUCKET).list('thumbs', { limit: 1000, offset: off });
+      for (const f of files ?? []) have.add('thumbs/' + f.name);
+      if (!files || files.length < 1000) break;
     }
+    await Promise.all([sign(withPic), sign(thumbs.filter(t => have.has(t)))]);
     return reply({ cameras: rows.map(r => ({ id: r.camera_device_id, unit: r.unit_key, camera: r.camera, placement: r.placement, customer: r.customer,
-      takenAt: r.taken_at, triedAt: r.tried_at, ok: r.ok, error: r.error, url: urls.get(r.camera_device_id + '.mp4') ?? null })) });
+      takenAt: r.taken_at, triedAt: r.tried_at, ok: r.ok, error: r.error, url: urls.get(r.camera_device_id + '.mp4') ?? null,
+      thumb: r.taken_at ? urls.get(thumbPath(r.camera_device_id, r.taken_at)) ?? null : null })) });
   }
   if (action === 'drops') {
     const { data, error } = await db.rpc('cos_drop_clips_read_v1');
@@ -225,7 +243,26 @@ Deno.serve(async request => {
     await db.rpc('cos_wall_save_v1', { p_rows: [row] });
     if (!row.ok) return reply({ error: 'No picture: ' + row.error + '.' }, 502);
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(t.camera_device_id + '.mp4', 3600);
-    return reply({ id: t.camera_device_id, takenAt: new Date().toISOString(), url: s?.signedUrl ?? null });
+    // the saved picture time, so a JPEG made from it matches its thumb name
+    const { data: rs } = await db.rpc('cos_wall_read_v1');
+    const mine = ((rs ?? []) as any[]).find(r => r.camera_device_id === t.camera_device_id);
+    return reply({ id: t.camera_device_id, takenAt: mine?.taken_at ?? new Date().toISOString(), url: s?.signedUrl ?? null });
+  }
+  if (action === 'thumb') {
+    const id = Math.floor(Number(body.camera_id)), at = String(body.taken_at ?? ''), b64 = String(body.jpeg ?? '');
+    if (!(id > 0) || !isFinite(Date.parse(at)) || b64.length < 100 || b64.length > 700_000) return reply({ error: 'bad thumb' }, 400);
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)); } catch { return reply({ error: 'bad thumb' }, 400); }
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) return reply({ error: 'not a JPEG' }, 400);
+    const path = thumbPath(id, at);
+    const { error } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: 'image/jpeg', upsert: true, cacheControl: '86400' });
+    if (error) return reply({ error: 'could not keep it' }, 502);
+    // older thumbs of this camera go
+    const { data: old } = await db.storage.from(BUCKET).list('thumbs', { search: id + '-', limit: 100 });
+    const gone = (old ?? []).map(f => 'thumbs/' + f.name).filter(n => n !== path && n.startsWith('thumbs/' + id + '-'));
+    if (gone.length) await db.storage.from(BUCKET).remove(gone);
+    const { data: s } = await db.storage.from(BUCKET).createSignedUrl(path, 3600);
+    return reply({ ok: true, thumb: s?.signedUrl ?? null });
   }
   return reply({ error: 'The request could not be read.' }, 400);
 });

@@ -5,7 +5,7 @@ import {readParentAccessToken} from './cosPowerAlarms';
 
 // us-east-1: the region whose connections the camera routers accept (cron sends the same; 11 Dec 2026, taps from a phone landed elsewhere and were refused)
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-wall?forceFunctionRegion=us-east-1';
-export type WallCamera = {id: number; unit: string; camera: string; placement: string | null; customer: string | null; takenAt: string | null; triedAt: string | null; ok: boolean; error: string | null; url: string | null};
+export type WallCamera = {id: number; unit: string; camera: string; placement: string | null; customer: string | null; takenAt: string | null; triedAt: string | null; ok: boolean; error: string | null; url: string | null; thumb: string | null};
 export type WallResult = {ok: true; data: WallCamera[]} | {ok: false; status: number; error?: string};
 
 const s = (v: unknown, max = 160) => typeof v === 'string' ? v.slice(0, max) : null;
@@ -15,7 +15,7 @@ export function parseWall(v: any): WallCamera[] | null {
   if (!v || !Array.isArray(v.cameras)) return null;
   return v.cameras.flatMap((c: any): WallCamera[] => typeof c?.id === 'number' && typeof c?.unit === 'string' && typeof c?.camera === 'string'
     ? [{id: c.id, unit: c.unit.slice(0, 80), camera: c.camera.slice(0, 80), placement: s(c.placement, 10), customer: s(c.customer, 120),
-      takenAt: s(c.takenAt, 40), triedAt: s(c.triedAt, 40), ok: c.ok === true, error: s(c.error), url: pic(c.url)}] : []);
+      takenAt: s(c.takenAt, 40), triedAt: s(c.triedAt, 40), ok: c.ok === true, error: s(c.error), url: pic(c.url), thumb: pic(c.thumb)}] : []);
 }
 
 async function call(body: Record<string, unknown>, fetcher: typeof fetch, token?: string | null) {
@@ -42,6 +42,30 @@ export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, 
     if (r.status === 200 && url) return {ok: true, url, takenAt: s(r.json?.takenAt, 40) || new Date().toISOString()};
     return {ok: false, error: s(r.json?.error) || 'No picture came back (HTTP ' + r.status + ').'};
   } catch { return {ok: false, error: 'The video wall could not be reached.'}; }
+}
+
+/* James, 13 Dec 2026 ("blank blue screen when I scroll ... the last pic shows slowly ... I need this to be super fast"):
+   a phone that turned a picture into a JPEG hands it back, so the next phone (and this one after a refresh) shows the
+   JPEG at once instead of turning the clip into a picture again. Kept by Tech Check as thumbs/<id>-<picture time>.jpg. */
+export async function saveWallThumb(cameraId: number, takenAt: string, jpeg: Blob, fetcher: typeof fetch = fetch, token?: string | null): Promise<string | null> {
+  try {
+    if (jpeg.size < 100 || jpeg.size > 500_000) return null;
+    const bytes = new Uint8Array(await jpeg.arrayBuffer());
+    let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const r = await call({action: 'thumb', camera_id: cameraId, taken_at: takenAt, jpeg: btoa(bin)}, fetcher, token);
+    return r.status === 200 ? pic(r.json?.thumb) : null;
+  } catch { return null; }
+}
+
+/** A kept JPEG (a Tech Check signed link to camera-wall only), as a Blob the board can keep on the phone. */
+export async function loadWallPicture(url: string, fetcher: typeof fetch = fetch): Promise<Blob | null> {
+  try {
+    if (!pic(url)) return null;
+    const r = await fetcher(url, {cache: 'force-cache'});
+    if (!r.ok) return null;
+    const b = await r.blob();
+    return b.size > 0 && b.size < 2_000_000 ? b : null;
+  } catch { return null; }
 }
 
 /* The 30 s before a camera went offline (James, 11 Dec 2026, "a"): pulled from its SD card once it is back online. */
