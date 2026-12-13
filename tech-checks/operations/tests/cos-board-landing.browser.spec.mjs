@@ -1428,10 +1428,12 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON(); asked.push(body);
+    // 13 Dec 2026 (James: offload to the phone, keep nothing in COS): the clip comes back as the video itself
+    if (body.action === 'clip' && body.to === 'phone') return route.fulfill({status: 200, body: Buffer.alloc(4096, 1), headers: {...cors, 'access-control-expose-headers': 'x-clip', 'content-type': 'video/mp4',
+      'x-clip': encodeURIComponent(JSON.stringify({camera: 'SPOTTER 002 / Cam 1', begin: body.begin, seconds: 30, codec: 'H.264', size: '1920x1080', bytes: 4096}))}});
     const json = body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
       : body.action === 'clips' ? {clips: []}
       : body.action === 'search' ? {segments: [{begin: body.begin, end: body.begin + 20000, motion: false}, {begin: body.begin + 25000, end: body.end, motion: false}, {begin: body.begin + 48000, end: body.begin + 48060, motion: true}]}
-      : body.action === 'clip' ? {camera: 'SPOTTER 002 / Cam 1', begin: body.begin, seconds: 30, codec: 'H.264', size: '1920x1080', bytes: 4000000, url: 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/incident-review/desk/x.mp4?token=t'}
       : {camera: 'SPOTTER 002 / Cam 1', address: '203.0.113.42:1400', model: 'ALI-PB81-AI-D', firmware: 'GIPC-B6203', serial: '210235UCP', serialMatches: true};
     return route.fulfill({status: 200, headers: cors, json});
   });
@@ -1447,14 +1449,14 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   // James, 12 Dec 2026: one tap on a motion event pulls its clip (from 5 s before, long enough to cover it, at most 55 s)
   expect(await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').textContent)).toBe('Pull this clip');
   await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').click());
-  await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk video')?.getAttribute('src') || '')).toContain('/storage/v1/object/sign/incident-review/');
-  expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 55});
-  // James, 12 Dec 2026: Save video fetches the clip inside COS and never leaves the app (a link sent the iPhone app out)
-  await page.route(/\/storage\/v1\/object\/sign\/incident-review\/desk\/x\.mp4/, route => route.fulfill({status: 200, headers: {...cors, 'content-type': 'video/mp4'}, body: Buffer.alloc(4096, 1)}));
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk video')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 55, to: 'phone'});
+  // the clip is already on the phone: Save / Send needs no second download and COS never leaves the app; Keep in Drive is offered
   expect(await inBoard(host, root => root.querySelector('#cardDesk .dk-links a'))).toBe(null);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-links button')].map(b => b.textContent))).toEqual(expect.arrayContaining(['Save / Send', 'Keep in Drive']));
   const before = page.url();
   const saved = page.waitForEvent('download');
-  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-links button')].find(b => b.textContent === 'Save video').click());
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-links button')].find(b => b.textContent === 'Save / Send').click());
   const file = await saved;
   expect(file.suggestedFilename()).toMatch(/^SPOTTER_002_Cam_1_2026-10-05_.*\.mp4$/);
   expect(page.url()).toBe(before);
