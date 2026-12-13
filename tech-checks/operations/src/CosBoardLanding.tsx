@@ -23,6 +23,7 @@ import {readSdCards} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
 import {readWall, snapWall, readDrops, saveWallThumb, loadWallPicture} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
+import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {readDownAlerts} from './downAlerts';
 import {askFreshReading, logContinue, readFixList, releaseHold} from './fixList';
@@ -398,6 +399,9 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         requests: () => deskRequests(),
         // 13 Dec 2026: score the phone's stills against what the person is looking for (nothing kept)
         look: (want: string, frames: {key: string; jpeg: string}[]) => deskLook(want, frames),
+        // 13 Dec 2026 (James: "I don't want to pay. Figure it out"): the finder runs on the phone, free, nothing sent
+        detect: (blob: Blob) => detectStill(blob),
+        detectReady: () => loadDetector().then(() => true),
         info: (cameraId: number) => deskInfo(cameraId),
         save: (url: string, name: string, progress: (pct: number) => void) => deskFetchClip(url, name, progress),
         toUnix: (date: string, time: string) => centralToUnix(date, time),
