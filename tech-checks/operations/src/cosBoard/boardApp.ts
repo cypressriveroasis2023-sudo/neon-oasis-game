@@ -3431,7 +3431,10 @@ function tvSetClose(){ const box=$("tvSet"); if(!box) return; box.hidden=true; b
 
 /* ---------- start ---------- */
 const VIEWS = { board:["viewBoard","tabBoard"], map:["viewMap","tabMap"], cams:["viewCams","tabCams"], down:["viewDown","tabDown"], sd:["viewSd","tabSd"], sched:["viewSched","tabSched"], wall:["viewWall","tabWall"], punch:["viewPunch","tabPunch"], activity:["viewActivity","tabActivity"], manager:["viewManager","tabManager"] };
-function setView(vw){ S.view=vw; placeMap(); for(const [k,[sec,tab]] of Object.entries(VIEWS)){ $(sec).hidden = k!==vw; $(tab).setAttribute("aria-selected",String(k===vw)); }
+function setView(vw){ const was=S.view; S.view=vw; placeMap();
+  /* James, 12 Dec 2026 ("Cos not working right", phone): switching tabs kept the old scroll, so leaving a long tab
+     (the Wall) for the Board showed only empty space below the board. A new tab opens at its top. */
+  if(was!==vw){ try{ const top=$("cosb"); if(top && top.scrollIntoView) top.scrollIntoView({block:"start"}); else window.scrollTo(0,0); }catch(_){ } } for(const [k,[sec,tab]] of Object.entries(VIEWS)){ $(sec).hidden = k!==vw; $(tab).setAttribute("aria-selected",String(k===vw)); }
   /* phone: the tab row scrolls sideways, so keep the chosen tab in sight */
   if(!W.wide && VIEWS[vw]){ const tb=$(VIEWS[vw][1]), row=tb && tb.parentElement; if(row && row.scrollWidth>row.clientWidth) row.scrollLeft=Math.max(0, tb.offsetLeft - 16); }
   if(vw!=="map"){ M.drop=null; M.sel=null; }
@@ -3573,12 +3576,28 @@ function wallFrame(url){
     const end=(e,src)=>{ if(over) return; over=true; clearTimeout(t); try{ v.removeAttribute("src"); v.load(); v.remove(); }catch(_){} e ? no(e) : ok(src); };
     const t=setTimeout(()=>end(new Error("slow")), 12000);
     v.addEventListener("error",()=>end(new Error("load")));
-    v.addEventListener("loadeddata",()=>{ requestAnimationFrame(()=>{ try{
+    /* iPhone (James, 12 Dec 2026: most tiles black on the phone, fine on a desk): Safari says "loaded" before it has
+       painted the frame, so drawing at once gives a black picture. Play the muted clip, draw only once a frame has
+       really been shown (requestVideoFrameCallback, else after it starts playing), and if the picture is still all
+       black try again a little later; after three black tries the tile falls back to the player. */
+    let tries=0, drawn=false;
+    const black=cv=>{ try{ const s=document.createElement("canvas"); s.width=16; s.height=9; const c=s.getContext("2d"); c.drawImage(cv,0,0,16,9);
+      const d=c.getImageData(0,0,16,9).data; let m=0; for(let i=0;i<d.length;i+=4) m=Math.max(m,d[i],d[i+1],d[i+2]); return m<6; }catch(_){ return false; } };
+    const draw=()=>{ if(over||drawn) return; try{
       const w=v.videoWidth, hh=v.videoHeight; if(!w||!hh) return end(new Error("size"));
       const sc=Math.min(1, 1280/w), cv=document.createElement("canvas"); cv.width=Math.round(w*sc); cv.height=Math.round(hh*sc);
       cv.getContext("2d").drawImage(v,0,0,cv.width,cv.height);
+      if(black(cv) && ++tries<3){ setTimeout(draw, 400); return; }
+      if(tries>=3) return end(new Error("black"));
+      drawn=true; try{ v.pause(); }catch(_){}
       cv.toBlob(b=>b ? end(null, URL.createObjectURL(b)) : end(new Error("blob")), "image/jpeg", 0.82);
-    }catch(e){ end(e); } }); });
+    }catch(e){ end(e); } };
+    v.addEventListener("loadeddata",()=>{
+      if(typeof v.requestVideoFrameCallback==="function") v.requestVideoFrameCallback(()=>requestAnimationFrame(draw));
+      const p=v.play && v.play(); if(p && p.catch) p.catch(()=>{});
+      v.addEventListener("playing",()=>setTimeout(draw, 120),{once:true});
+      setTimeout(draw, 900);
+    });
     document.body.appendChild(v); v.src=url+"#t=0.01";
   });
 }
