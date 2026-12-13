@@ -14,6 +14,10 @@
 //   requests {}                         -> footage requests (clips pulled under a request name, last 60 days), 7-day links
 //   clip also takes {case}: the footage request the clip belongs to (James, 12 Dec 2026: "an area where I can
 //   investigate"); saved as case_label 'req:<name>'. Without it the clip is a plain Camera Desk pull, as before.
+//   clip also takes {to}: 'phone' sends the MP4 straight back and keeps nothing (James, 13 Dec 2026: "use the person's
+//   phone to offload things and not the program itself. I don't want to keep anything unless we have to and then we use
+//   Drive"); 'drive' saves it in his Google Drive, folder "COS Footage" / <request name>, and lists it under the request.
+//   Without {to} the old behaviour (private storage, 7-day link) stays for phones still on the old screen.
 // The camera allows one playback session at a time, so one clip per request.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAM_PORTS, get, guarded, INFO, login, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
@@ -37,6 +41,7 @@ function headers(request: Request): Headers {
     h.set('Access-Control-Allow-Origin', origin);
     h.set('Access-Control-Allow-Headers', 'authorization, content-type');
     h.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    h.set('Access-Control-Expose-Headers', 'x-clip');
     h.set('Vary', 'Origin');
   }
   return h;
@@ -108,6 +113,43 @@ async function recSignIn(db: any, id: number, host: string, port: number) {
   throw last ?? new Error('login refused');
 }
 
+/* Google Drive, on the Operations Manager's own Google account (the same sign-in the Tech Check handoff archive uses).
+   Only folders and files this app made are used: "COS Footage" (appProperties cos=footage-root), one folder per request. */
+async function driveToken(): Promise<string> {
+  const c = ['TECHCHECK_GOOGLE_CLIENT_ID', 'TECHCHECK_GOOGLE_CLIENT_SECRET', 'TECHCHECK_GOOGLE_REFRESH_TOKEN'].map(n => String(Deno.env.get(n) || ''));
+  if (c.some(v => !v)) throw new Error('drive: Google is not connected in COS.');
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: c[0], client_secret: c[1], refresh_token: c[2], grant_type: 'refresh_token' }), signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error('drive: the Google connection needs reconnecting.');
+  return j.access_token;
+}
+async function driveApi(tok: string, url: string, init: RequestInit = {}) {
+  const r = await fetch(url, { ...init, headers: { Authorization: 'Bearer ' + tok, ...(init.headers || {}) }, signal: AbortSignal.timeout(60000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('drive: Google Drive answered ' + r.status + '.');
+  return j;
+}
+async function driveFolder(tok: string, name: string, parent: string | null, prop: Record<string, string>) {
+  const q = [`mimeType='application/vnd.google-apps.folder'`, `trashed=false`, ...Object.entries(prop).map(([k, v]) => `appProperties has { key='${k}' and value='${v.replace(/'/g, "\\'")}' }`)];
+  if (parent) q.push(`'${parent}' in parents`);
+  const found = await driveApi(tok, 'https://www.googleapis.com/drive/v3/files?fields=files(id)&pageSize=1&q=' + encodeURIComponent(q.join(' and ')));
+  if (found.files?.[0]?.id) return found.files[0].id as string;
+  const made = await driveApi(tok, 'https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', appProperties: prop, ...(parent ? { parents: [parent] } : {}) }) });
+  return made.id as string;
+}
+async function driveSave(mp4: Blob, fileName: string, request: string) {
+  const tok = await driveToken();
+  const root = await driveFolder(tok, 'COS Footage', null, { cos: 'footage-root' });
+  const sub = await driveFolder(tok, request, root, { cos: 'footage-request', req: request.slice(0, 100) });
+  const b = 'cos_' + crypto.randomUUID();
+  const meta = JSON.stringify({ name: fileName, parents: [sub], mimeType: 'video/mp4' });
+  const body = new Blob(['--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + b + '\r\nContent-Type: video/mp4\r\n\r\n', mp4, '\r\n--' + b + '--']);
+  const f = await driveApi(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+  return { id: f.id as string, link: (f.webViewLink as string) || 'https://drive.google.com/file/d/' + f.id + '/view' };
+}
+
 Deno.serve(async request => {
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: headers(request) });
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
@@ -127,18 +169,21 @@ Deno.serve(async request => {
   // ---- footage requests (12 Dec 2026) ----
   if (action === 'requests') {
     const since = new Date(Date.now() - 60 * 86400_000).toISOString();
-    const { data: rows, error } = await db.from('incident_review_clips').select('id, created_at, camera_device_id, camera, begin_unix, seconds, path, bytes, requested_by_email, case_label')
+    const { data: rows, error } = await db.from('incident_review_clips').select('id, created_at, camera_device_id, camera, begin_unix, seconds, path, bytes, requested_by_email, case_label, signed_url')
       .like('case_label', 'req:%').gte('created_at', since).order('created_at', { ascending: false }).limit(400);
     if (error) return reply({ error: 'Footage requests unavailable right now.' }, 503);
     const list = rows ?? [];
-    const { data: signed } = list.length ? await db.storage.from(BUCKET).createSignedUrls(list.map(r => r.path), 7 * 86400) : { data: [] };
+    const stored = list.filter(r => !String(r.path).startsWith('drive:'));
+    const { data: signed } = stored.length ? await db.storage.from(BUCKET).createSignedUrls(stored.map(r => r.path), 7 * 86400) : { data: [] };
     const urlOf = new Map((signed ?? []).filter((x: any) => x?.signedUrl).map((x: any) => [x.path, x.signedUrl]));
     const clips = [];
     for (const r of list) {
-      const url = urlOf.get(r.path);
-      const unit = String(r.path).split('/')[1]?.replace(/_/g, ' ') ?? '';
+      // a clip kept in Drive: its Drive link (path drive:<file id>/<unit>)
+      const drive = String(r.path).startsWith('drive:');
+      const url = drive ? (r as any).signed_url : urlOf.get(r.path);
+      const unit = (drive ? String(r.path).split('/')[1] : String(r.path).split('/')[1])?.replace(/_/g, ' ') ?? '';
       if (url) clips.push({ id: r.id, at: r.created_at, cameraId: r.camera_device_id, camera: r.camera, begin: r.begin_unix, seconds: r.seconds, bytes: r.bytes,
-        by: r.requested_by_email || null, url, case: String(r.case_label).slice(4), unit });
+        by: r.requested_by_email || null, url, case: String(r.case_label).slice(4), unit, drive });
     }
     return reply({ clips });
   }
@@ -278,6 +323,10 @@ Deno.serve(async request => {
       if (!r) throw new Error('login refused');
       if (refused(r.stopReason)) return reply({ error: 'The camera refused the stored COS login.' }, 502);
       if (!r.aus.length && /refused|timed? ?out|unreachable|connect/i.test(r.stopReason)) return reply({ error: plainError(r.stopReason) }, 502);
+      /* 13 Dec 2026 (James, Helios 020: "This doesn't work"): the camera said yes to the replay and then sent nothing; the Wall
+         gets no live picture from that unit either. That is the unit's router not passing video, not a missing recording. */
+      if (!r.aus.length && /stopped sending/i.test(r.stopReason) && /200 OK/.test(r.playHead))
+        return reply({ error: "The camera said yes but no video came through this unit's router. IT: check the router's video port forward and its MTU setting. Star4Live can still show it because it connects another way." }, 502);
       if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) return reply({ error: 'The camera sent no recorded video for that time. It may not have been recording then.' }, 404);
       // 12 Dec 2026 (James: picture in a corner of a green box): the size comes from the stream's own header.
       // The replay's SDP has none, and the old 1920x1080 guess drew a 720x576 recording in the top-left corner.
@@ -287,6 +336,23 @@ Deno.serve(async request => {
       const videoSeconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
       r.aus.length = 0;
       const safe = (v: string) => v.replace(/[^A-Za-z0-9_.-]+/g, '_');
+      const meta = { camera: camName, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, case: caseName(body.case) || null };
+      const to = String(body.to ?? '');
+      if (to === 'phone') {
+        // straight to the phone; nothing is kept
+        const hd = headers(request); hd.set('Content-Type', 'video/mp4'); hd.set('x-clip', encodeURIComponent(JSON.stringify(meta)));
+        return new Response(mp4, { status: 200, headers: hd });
+      }
+      if (to === 'drive') {
+        const req = caseName(body.case) || (cam.unit_key + ' ' + new Date(t * 1000).toISOString().slice(0, 10));
+        const local = new Date(t * 1000).toLocaleString('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(/[\/, :]+/g, '-');
+        let saved;
+        try { saved = await driveSave(mp4, safe(camName) + '_' + local + '.mp4', req); }
+        catch (e) { return reply({ error: String((e as Error).message).replace(/^drive: /, 'Could not save to Drive: ') }, 502); }
+        await db.from('incident_review_clips').insert({ camera_device_id: id, camera: camName, begin_unix: t, seconds: videoSeconds, path: 'drive:' + saved.id + '/' + safe(cam.unit_key), bytes: mp4.size,
+          signed_url: saved.link, case_label: 'req:' + req, requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
+        return reply({ ...meta, case: req, url: saved.link, drive: true });
+      }
       const path = `desk/${safe(cam.unit_key)}/${safe(camName)}/clip_${t}_${seconds}s.mp4`;
       const { error } = await db.storage.from(BUCKET).upload(path, mp4, { contentType: 'video/mp4', upsert: true });
       if (error) return reply({ error: 'The clip could not be saved.' }, 502);

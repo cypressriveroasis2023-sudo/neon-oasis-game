@@ -144,6 +144,29 @@ const FOOT_CSS = `
 #footBody .ft-req>b,#motBody .ft-req>b{display:block;font-size:15px;color:#f6f7fa}
 #footBody .ft-req>span,#motBody .ft-req>span{display:block;font-size:13px;color:#aab3c2;margin:2px 0 8px}
 #footBody .ft-cam,#motBody .ft-cam{margin:10px 0;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)}
+/* 13 Dec 2026 (James: the Footage tab "should be better looking instead of all black") */
+#footBody .ft-hero{position:relative;overflow:hidden;padding:18px 18px 14px;border-radius:20px;margin:0 0 14px;background:linear-gradient(135deg,#3a2a0b 0%,#1d2340 55%,#0f2a34 100%);border:1px solid rgba(242,193,78,.35);box-shadow:0 18px 40px -24px rgba(242,193,78,.55)}
+#footBody .ft-hero::after{content:"";position:absolute;right:-60px;top:-60px;width:200px;height:200px;border-radius:50%;background:radial-gradient(circle,rgba(242,193,78,.25),transparent 70%)}
+#footBody .ft-hero-top{display:flex;gap:12px;align-items:center}
+#footBody .ft-hero-top b{display:block;font-size:21px;color:#ffd98a}#footBody .ft-hero-top span{display:block;color:#d6deea;font-size:14px;line-height:1.4}
+#footBody .ft-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;list-style:none;margin:14px 0 0;padding:0}
+#footBody .ft-steps li{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:12px;background:rgba(255,255,255,.08);font-weight:700;font-size:13px;color:#eef2f8}
+#footBody .ft-steps i{font-style:normal;display:grid;place-items:center;min-width:22px;height:22px;border-radius:50%;background:#f2c14e;color:#1b1408;font-size:12px}
+#footBody .dk-step{background:linear-gradient(180deg,rgba(64,120,255,.10),rgba(18,23,34,.92) 70%);border:1px solid rgba(120,160,255,.22)}
+#footBody .dk-step.ft-mine{background:linear-gradient(180deg,rgba(47,184,103,.16),rgba(18,23,34,.92) 70%);border-color:rgba(63,210,127,.35)}
+#footBody .dk-step.ft-kept{background:linear-gradient(180deg,rgba(167,139,250,.14),rgba(18,23,34,.92) 70%);border-color:rgba(167,139,250,.3)}
+#footBody .ft-quicks{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}
+#footBody .ft-quick{font:inherit;font-weight:700;font-size:13px;padding:8px 14px;border-radius:999px;border:1px solid rgba(242,193,78,.45);background:rgba(242,193,78,.12);color:#ffd98a;cursor:pointer}
+#footBody .ft-quick:active{transform:scale(.97)}
+#footBody .ft-cam{background:rgba(255,255,255,.05);border-color:rgba(120,160,255,.18)}
+#footBody .ft-clipgrid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:10px}
+@media (min-width:900px){#footBody .ft-clipgrid{grid-template-columns:repeat(2,1fr)}}
+#footBody .ft-clip{display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:14px;background:rgba(0,0,0,.25);border:1px solid rgba(63,210,127,.25)}
+#footBody .ft-clip video{width:100%;border-radius:10px;background:#000;max-height:260px}
+#footBody .ft-clip b{font-size:15px}#footBody .ft-clip span{color:#c9d2e0;font-size:13px}
+#footBody .ft-req{background:rgba(255,255,255,.05);border-color:rgba(167,139,250,.25)}
+#footBody .ft-req.drive b::before{content:"Drive";display:inline-block;margin-right:8px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:#4285f4;color:#fff;vertical-align:middle}
+@media (max-width:620px){#footBody .ft-steps{grid-template-columns:1fr}}
 #footBody .ft-cam>b,#motBody .ft-cam>b{font-size:14px;color:#f6f7fa}
 #footBody .ft-cam>span,#motBody .ft-cam>span{display:block;font-size:12.5px;color:#aab3c2;margin:2px 0}
 #footBody .ft-clips,#motBody .ft-clips{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
@@ -1989,9 +2012,11 @@ const deskMb = n => n ? (n/1048576).toFixed(n<10485760?1:0)+" MB" : "";
    coming back started the app over. Now the clip is fetched inside COS (with a percent so a 15 MB clip does not look
    stuck), then a second tap opens the phone's share sheet (Save Video puts it in Photos; iOS needs that tap to be
    fresh). Where the share sheet cannot take a file (a desk computer), the clip downloads as a file. COS never leaves. */
-function deskSaveButton(url, name){
-  let file=null, busy=false;
-  const b=h("button",{class:"dk-go alt",type:"button"},"Save video");
+function deskSaveButton(url, name, have){
+  /* 13 Dec 2026: a clip pulled to the phone is already a file here, so the first tap opens the share sheet (Save Video,
+     Messages, Mail, AirDrop) with nothing to download. */
+  let file=have||null, busy=false;
+  const b=h("button",{class:"dk-go"+(have?"":" alt"),type:"button"},have?"Save / Send":"Save video");
   const label=t=>{ b.textContent=t; };
   const asFile=f=>{ const u=URL.createObjectURL(f); const a=document.createElement("a"); a.href=u; a.download=name; a.style.display="none"; document.body.appendChild(a); a.click(); setTimeout(()=>{ try{ a.remove(); URL.revokeObjectURL(u); }catch(_){} }, 60000); };
   const canShare=f=>{ try{ return !!(navigator.share && navigator.canShare && navigator.canShare({files:[f]})); }catch(_){ return false; } };
@@ -2002,6 +2027,7 @@ function deskSaveButton(url, name){
   b.onclick=async()=>{
     if(busy) return;
     if(file){ if(canShare(file)) return share(); asFile(file); label("Downloaded ✓"); return; }
+    if(!/^https:/.test(String(url))){ toast("This clip is no longer on this phone. Pull it again."); return; }
     busy=true; b.setAttribute("aria-busy","true"); label("Getting video…");
     try{
       file=await hooks.desk.save(url, name, pct=>label("Getting video… "+pct+"%"));
@@ -2012,6 +2038,23 @@ function deskSaveButton(url, name){
   };
   return b;
 }
+/* Keep in Drive (13 Dec 2026, James: keep nothing in COS; when it has to be kept, Drive). COS pulls the same moment
+   from the camera again and puts it in his Google Drive, folder "COS Footage" / the request name. */
+function deskKeepButton(c, caseName, after){
+  if(c && c.drive && c.url) return h("a",{class:"dk-go alt",href:c.url,target:"_blank",rel:"noopener"},"Open in Drive");
+  if(!c || !c.cameraId || !hooks.desk || typeof hooks.desk.keep!=="function") return null;
+  const b=h("button",{class:"dk-go alt",type:"button"},"Keep in Drive");
+  b.onclick=async()=>{
+    if(b.getAttribute("aria-busy")) return;
+    b.setAttribute("aria-busy","true"); b.textContent="Saving to Drive…";
+    try{
+      const r=await hooks.desk.keep(c.cameraId, c.begin, Math.max(5, Math.round(c.seconds||30)), caseName||undefined);
+      if(r.ok){ c.keptUrl=r.data.url; b.replaceWith(h("a",{class:"dk-go alt",href:r.data.url,target:"_blank",rel:"noopener"},"In Drive ✓ · Open")); toast("Kept in Drive under “"+(r.data.case||caseName||"COS Footage")+"”."); if(after) after(r.data); }
+      else { b.textContent="Keep in Drive"; toast(r.error); }
+    }finally{ b.removeAttribute("aria-busy"); }
+  };
+  return c.keptUrl ? h("a",{class:"dk-go alt",href:c.keptUrl,target:"_blank",rel:"noopener"},"In Drive ✓ · Open") : b;
+}
 function deskClipBlock(c){
   if(!c || !c.url) return null;
   const name = (c.camera+"_"+hooks.desk.toCentral(c.begin).date+"_"+hooks.desk.toCentral(c.begin).time.replace(/:/g,"-")+".mp4").replace(/[^A-Za-z0-9_.-]+/g,"_");
@@ -2019,8 +2062,9 @@ function deskClipBlock(c){
     h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}),
     h("p",{class:"note",text:c.camera+" · "+deskDay(c.begin)+" · "+Math.round(c.seconds)+" s"+(c.size?" · "+c.size:"")+(c.bytes?" · "+deskMb(c.bytes):"")}),
     h("div",{class:"dk-links"},
-      deskSaveButton(c.url, name),
-      h("button",{class:"dk-go alt",type:"button",onclick:()=>{ try{ navigator.clipboard.writeText(c.url).then(()=>toast("Link copied. Anyone with it can watch for 7 days."),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy link")));
+      deskSaveButton(c.url, name, c.file),
+      c.file ? deskKeepButton(c, null) : h("button",{class:"dk-go alt",type:"button",onclick:()=>{ try{ navigator.clipboard.writeText(c.url).then(()=>toast("Link copied. Anyone with it can watch for 7 days."),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy link")),
+    c.file ? h("p",{class:"note",text:"On this phone only. COS keeps nothing; Save / Send it now, or Keep in Drive."}) : null);
 }
 function deskDraw(v, d){
   if(!d.body) return;
@@ -4248,7 +4292,7 @@ function openByName(name, stay = false){
    COS asks every camera on that unit what it recorded, then pulls the clips you choose under the request's name. Each
    request keeps its clips together, with links good for 7 days to copy or email to the customer. Same Camera Desk
    function and rules (Owner and IT, read only at the camera, one pull at a time per camera). */
-const FT = { pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
+const FT = { mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
 const FT_WHOLE_MAX_S = 15*60, FT_MOTION_MAX = 15;
 async function loadFoot(){
   if(!hooks || !hooks.desk || typeof hooks.desk.requests!=="function") return;
@@ -4310,13 +4354,15 @@ async function footPull(items){
       FT.busy = "Pulling "+(i+1)+" of "+items.length+" · "+it.cam.name.replace(/^.*\/\s*/,"")+" · "+deskTime(it.begin)+". Keep this screen open.";
       FT.prog = FT.busy; drawFoot();
       const r = await hooks.desk.clip(it.cam.id, it.begin, it.seconds, name);
-      if(r.ok){ ok++; (FT.reqs=FT.reqs||[]).unshift(Object.assign({}, r.data, {case:name, unit:FT.win && FT.win.unit, at:new Date().toISOString()})); FT.open=name; }
+      // 13 Dec 2026: the clip lands on this phone only (COS keeps nothing); Keep in Drive saves it when it must be kept
+      if(r.ok){ ok++; FT.mine.unshift(Object.assign({}, r.data, {case:name, unit:FT.win && FT.win.unit})); }
       else { bad++; lastErr=r.error; }
     }
   }finally{
     FT.busy=""; FT.prog="";
-    FT.msg = bad ? {err:true, text:ok+" pulled, "+bad+" could not be pulled. "+lastErr} : {text:ok+(ok===1?" clip":" clips")+" pulled into “"+name+"”. They are under Requests below."};
-    drawFoot(); void loadFoot();
+    FT.msg = bad ? {err:true, text:ok+" pulled, "+bad+" could not be pulled. "+lastErr} : {text:ok+(ok===1?" clip is":" clips are")+" on this phone below. Save / Send, or Keep in Drive."};
+    drawFoot();
+    const m=$("footBody") && $("footBody").querySelector(".ft-mine"); if(ok && m && m.scrollIntoView) m.scrollIntoView({block:"start",behavior:"smooth"});
   }
 }
 function footWhole(cam){
@@ -4332,13 +4378,24 @@ function drawFoot(){
   const box=$("footBody"); if(!box) return;
   if(!FT.day){ const now=Math.floor(Date.now()/1000); FT.day=hooks.desk.toCentral(now).date; FT.from="00:00"; FT.to="23:59"; }
   const busy=!!FT.busy, kids=[];
-  const hero=h("div",{class:"dk-hero"},boldIcon("desk"),h("div",null,h("b",{text:"Footage requests"}),h("span",{text:"A customer asks for video: pick the unit and the time, COS checks every camera, you pull what you need, then send the links."})));
-  hero.firstChild.style.setProperty("--tone","#f2c14e"); kids.push(hero);
+  /* 13 Dec 2026 (James: "better looking instead of all black ... more efficient ... use the person's phone"). Three plain
+     steps across the top, quick time picks, clips land on the phone, Drive only when kept. */
+  const hi=boldIcon("desk"); hi.style.setProperty("--tone","#f2c14e");
+  const hero=h("div",{class:"ft-hero"},h("div",{class:"ft-hero-top"},hi,h("div",null,h("b",{text:"Footage requests"}),h("span",{text:"Find it, pull it to your phone, send it. COS keeps nothing; Drive only when you choose."}))),
+    h("ol",{class:"ft-steps"},h("li",null,h("i",{text:"1"}),"Unit and time"),h("li",null,h("i",{text:"2"}),"Pull the moments"),h("li",null,h("i",{text:"3"}),"Save, send or keep")));
+  kids.push(hero);
+  const quick=(label,fn)=>h("button",{type:"button",class:"ft-quick",disabled:busy,onclick:()=>{ fn(); drawFoot(); }},label);
+  const nowC=()=>hooks.desk.toCentral(Math.floor(Date.now()/1000));
   const inp=(type,value,set,extra)=>h("input",Object.assign({type,value,disabled:busy,onchange:ev=>{ set(ev.target.value); }},extra||{}));
   const list=h("datalist",{id:"ftUnits"},footUnits().map(v=>h("option",{value:v.name})));
   kids.push(h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:"1"}),"What did they ask for?"),
     list,
     h("div",{class:"dk-row"},h("label",null,"Unit",inp("search",FT.unit,x=>{ FT.unit=x; },{list:"ftUnits",placeholder:"Spotter 230, Helios 003…",autocomplete:"off","aria-label":"Unit"}))),
+    h("div",{class:"ft-quicks"},
+      quick("Last hour",()=>{ const n=nowC(), a=hooks.desk.toCentral(Math.floor(Date.now()/1000)-3600); FT.day=n.date; FT.from=a.date===n.date?a.time.slice(0,5):"00:00"; FT.to=n.time.slice(0,5); }),
+      quick("Today",()=>{ const n=nowC(); FT.day=n.date; FT.from="00:00"; FT.to=n.time.slice(0,5); }),
+      quick("Yesterday",()=>{ FT.day=hooks.desk.toCentral(Math.floor(Date.now()/1000)-86400).date; FT.from="00:00"; FT.to="23:59"; }),
+      quick("Last night",()=>{ FT.day=hooks.desk.toCentral(Math.floor(Date.now()/1000)-86400).date; FT.from="18:00"; FT.to="23:59"; })),
     h("div",{class:"dk-row"},h("label",null,"Day",inp("date",FT.day,x=>{ FT.day=x; },{"aria-label":"Day"})),h("label",null,"From",inp("time",FT.from,x=>{ FT.from=x; },{"aria-label":"From"})),h("label",null,"To",inp("time",FT.to,x=>{ FT.to=x; },{"aria-label":"To"}))),
     h("div",{class:"dk-row"},h("label",null,"Request name",inp("text",FT.name,x=>{ FT.name=x; },{placeholder:"Customer, site or ticket #",maxlength:"80","aria-label":"Request name"}))),
     h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>{ void footSearch(); }},"Find footage on every camera")));
@@ -4380,22 +4437,34 @@ function drawFoot(){
         void footPull(items); }},"Pull each camera's chosen time")) : null,
       ...rows));
   }
-  // 3. requests
+  // 3. on this phone (13 Dec 2026): what was pulled this visit; nothing of it is kept in COS
+  if(FT.mine.length){
+    const files=FT.mine.map(c=>c.file).filter(Boolean);
+    const canAll=(()=>{ try{ return !!(navigator.share && navigator.canShare && files.length>1 && navigator.canShare({files})); }catch(_){ return false; } })();
+    kids.push(h("div",{class:"dk-step ft-mine"},h("h4",null,h("span",{class:"n",text:"3"}),"On this phone ("+FT.mine.length+")"),
+      h("p",{class:"note",text:"These are only on this phone until you leave the page. Save / Send puts them in Photos, Messages or Mail; Keep in Drive saves them in Google Drive under the request."}),
+      canAll ? h("div",{class:"dk-links"},h("button",{class:"dk-go",type:"button",onclick:async()=>{ try{ await navigator.share({files, title:FT.name||"Camera footage"}); }catch(_){} }},"Send all "+files.length)) : null,
+      h("div",{class:"ft-clipgrid"},FT.mine.map(c=>h("div",{class:"ft-clip"},
+        h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}),
+        h("b",{text:c.camera.replace(/^.*\/\s*/,"")}),
+        h("span",{text:deskDay(c.begin)+" · "+Math.round(c.seconds)+" s"+(c.bytes?" · "+deskMb(c.bytes):"")}),
+        h("div",{class:"dk-links"},deskSaveButton(c.url,(c.file&&c.file.name)||"clip.mp4",c.file),deskKeepButton(c,c.case,()=>{ void loadFoot(); })))))));
+  }
+  // 4. kept: requests kept in Drive (and older ones COS kept before 13 Dec), last 60 days
   const groups=footGroups();
   const reqKids = groups.length ? groups.map(g=>{
-    const mb=g.clips.reduce((n,c)=>n+(c.bytes||0),0), open=FT.open===g.name;
-    const cont=h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{ FT.name=g.name; const u=[...g.units][0]; if(u) FT.unit=u; drawFoot(); box.scrollIntoView({block:"start"}); toast("New clips will go into “"+g.name+"”."); }},"Add clips");
-    const copy=h("button",{class:"dk-go alt",type:"button",onclick:()=>{ try{ navigator.clipboard.writeText(footLinksText(g)).then(()=>toast("Links copied. Paste them into an email or text; they work for 7 days."),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy links");
-    const mail=h("a",{class:"dk-go alt",href:"mailto:?subject="+encodeURIComponent("Camera footage · "+g.name)+"&body="+encodeURIComponent(footLinksText(g))},"Email links");
-    return h("div",{class:"ft-req"},h("b",{text:g.name}),
-      h("span",{text:[[...g.units].join(", "), g.clips.length+(g.clips.length===1?" clip":" clips"), deskMb(mb), g.newest?"last pulled "+when(Date.parse(g.newest)/1000):""].filter(Boolean).join(" · ")}),
-      h("div",{class:"dk-links"},h("button",{class:"dk-go",type:"button",onclick:()=>{ FT.open=open?null:g.name; FT.play=null; drawFoot(); }},open?"Close":"Open"),copy,mail,cont),
+    const open=FT.open===g.name, stored=g.clips.filter(c=>!c.drive), inDrive=g.clips.length-stored.length;
+    const cont=h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{ FT.name=g.name; const u=[...g.units][0]; if(u) FT.unit=u; drawFoot(); box.scrollIntoView({block:"start"}); toast("New clips will go under “"+g.name+"”."); }},"Add clips");
+    const mail=stored.length ? h("a",{class:"dk-go alt",href:"mailto:?subject="+encodeURIComponent("Camera footage · "+g.name)+"&body="+encodeURIComponent(footLinksText(Object.assign({},g,{clips:stored})))},"Email links") : null;
+    return h("div",{class:"ft-req"+(inDrive?" drive":"")},h("b",{text:g.name}),
+      h("span",{text:[[...g.units].join(", "), g.clips.length+(g.clips.length===1?" clip":" clips"), inDrive?(inDrive===g.clips.length?"in Drive":inDrive+" in Drive"):"kept in COS (older)", g.newest?when(Date.parse(g.newest)/1000):""].filter(Boolean).join(" · ")}),
+      h("div",{class:"dk-links"},h("button",{class:"dk-go",type:"button",onclick:()=>{ FT.open=open?null:g.name; FT.play=null; drawFoot(); }},open?"Close":"Open"),mail,cont),
       open ? h("ul",{class:"ft-clips"},g.clips.map(c=>h("li",null,h("span",{text:footClipLine(c)+(c.bytes?" · "+deskMb(c.bytes):"")}),
-        h("button",{class:"dk-go alt",type:"button",onclick:()=>{ FT.play=FT.play===c.url?null:c.url; drawFoot(); }},FT.play===c.url?"Hide":"Play"),
-        deskSaveButton(c.url,(c.camera+"_"+hooks.desk.toCentral(c.begin).date+"_"+hooks.desk.toCentral(c.begin).time.replace(/:/g,"-")+".mp4").replace(/[^A-Za-z0-9_.-]+/g,"_")),
-        FT.play===c.url ? h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata",autoplay:true}) : null))) : null);
-  }) : [h("p",{class:"note",text: FT.reqs ? "No footage requests in the last 60 days yet. Clips you pull above are kept here under the request name." : "Loading…"})];
-  kids.push(h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:"3"}),"Requests (last 60 days)"),h("div",{class:"ft-reqs"},reqKids)));
+        c.drive ? h("a",{class:"dk-go alt",href:c.url,target:"_blank",rel:"noopener"},"Open in Drive") : h("button",{class:"dk-go alt",type:"button",onclick:()=>{ FT.play=FT.play===c.url?null:c.url; drawFoot(); }},FT.play===c.url?"Hide":"Play"),
+        c.drive ? null : deskSaveButton(c.url,(c.camera+"_"+hooks.desk.toCentral(c.begin).date+"_"+hooks.desk.toCentral(c.begin).time.replace(/:/g,"-")+".mp4").replace(/[^A-Za-z0-9_.-]+/g,"_")),
+        !c.drive && FT.play===c.url ? h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata",autoplay:true}) : null))) : null);
+  }) : [h("p",{class:"note",text: FT.reqs ? "Nothing kept yet. Clips you Keep in Drive show here, grouped by request." : "Loading…"})];
+  kids.push(h("div",{class:"dk-step ft-kept"},h("h4",null,h("span",{class:"n",text:FT.mine.length?"4":"3"}),"Kept in Drive (last 60 days)"),h("div",{class:"ft-reqs"},reqKids)));
   box.replaceChildren(...kids);
 }
 /* Motion (James, 13 Dec 2026: "get the cameras to all start sending motion as well so we can see it and flag it"). COS
@@ -4425,8 +4494,8 @@ async function motionPull(e){
   try{
     const day=hooks.desk.toCentral(e.begin).date, secs=Math.min(55, Math.max(15, e.end-e.begin+10));
     const r = await hooks.desk.clip(e.cameraId, e.begin-5, secs, "Motion "+day);
-    MO.clips[key] = r.ok ? {url:r.data.url, name:(e.camera+"_"+day+"_"+hooks.desk.toCentral(e.begin).time.replace(/:/g,"-")+".mp4").replace(/[^A-Za-z0-9_.-]+/g,"_")} : {err:r.error};
-    if(r.ok){ toast("Clip saved under the request “Motion "+day+"” on the Footage tab."); void loadFoot(); }
+    MO.clips[key] = r.ok ? {url:r.data.url, file:r.data.file, clip:r.data, name:(e.camera+"_"+day+"_"+hooks.desk.toCentral(e.begin).time.replace(/:/g,"-")+".mp4").replace(/[^A-Za-z0-9_.-]+/g,"_")} : {err:r.error};
+    if(r.ok) toast("Clip is on this phone: Save / Send it, or Keep in Drive.");
   }finally{ MO.busy=""; drawMotion(); }
 }
 function drawMotion(){
@@ -4447,7 +4516,7 @@ function drawMotion(){
     return h("li",null,
       h("span",{text:e.camera.replace(/^.*\/\s*/,"")+" · "+deskDay(e.begin)+" · "+Math.max(1,Math.round(e.end-e.begin))+" s"+(e.flagged?" · flagged"+(e.flaggedBy?" by "+e.flaggedBy.replace(/@.*/,""):""):"")}),
       h("button",{type:"button",class:"dk-go alt",disabled:!!MO.busy,onclick:()=>{ void motionFlag(e, !e.flagged); }},e.flagged?"Unflag":"Flag"),
-      c && c.url ? deskSaveButton(c.url, c.name) : h("button",{type:"button",class:"dk-go",disabled:!!MO.busy,onclick:()=>{ void motionPull(e); }},c && c.run ? "Pulling…" : "Pull clip"),
+      c && c.url ? h("span",{class:"dk-links"},deskSaveButton(c.url, c.name, c.file), c.clip ? deskKeepButton(c.clip, "Motion "+hooks.desk.toCentral(e.begin).date) : null) : h("button",{type:"button",class:"dk-go",disabled:!!MO.busy,onclick:()=>{ void motionPull(e); }},c && c.run ? "Pulling…" : "Pull clip"),
       c && c.err ? h("span",{class:"dk-msg err",text:c.err}) : null,
       c && c.url ? h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}) : null);
   };
