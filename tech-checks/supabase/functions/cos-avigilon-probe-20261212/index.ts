@@ -6,6 +6,7 @@ import net from "node:net";
 import https from "node:https";
 import { insecureRequest } from "./tls13.ts";
 import { pinnedRequest } from "./pinned.ts";
+import { signIn as wfSignIn, listProjects, getProject, getAny } from "./wf.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
@@ -81,5 +82,16 @@ Deno.serve(async (req) => {
     const r = await pinnedRequest(host, Number(g.port || 443), 'GET', String(g.path || '/'));
     px.push({ host, port: g.port, path: g.path, cn: r.cn, status: r.status, headers: r.headers, body: new TextDecoder('latin1').decode(r.body.subarray(0, Number(g.max || 2500))), bytes: r.body.length, error: r.error, ms: r.ms });
   }
-  return Response.json({ ok: true, out, fx, hx, gx, px });
+  let wfx: unknown = undefined;
+  if (body.watchful) {
+    const w = body.watchful;
+    try {
+      const token = await wfSignIn(String(w.email || ''), String(w.password || ''));
+      if (w.path) wfx = await getAny(token, String(w.path));
+      else if (w.project) wfx = await getProject(token, String(w.project));
+      else { const list = await listProjects(token); const find = String(w.find || '').toLowerCase();
+        wfx = { count: list.length, rows: find ? list.filter((r: any) => r.name.toLowerCase().includes(find)) : list.slice(0, 60) }; }
+    } catch (e) { wfx = { error: String((e as Error)?.message || e).slice(0, 300) }; }
+  }
+  return Response.json({ ok: true, out, fx, hx, gx, px, wfx });
 });
