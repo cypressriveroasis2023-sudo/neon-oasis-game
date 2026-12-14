@@ -194,3 +194,55 @@ test('the Motion tab lists motion by unit, flags an event and pulls its clip', a
   expect(await inBoard(host, root => [...root.querySelectorAll('#motBody .ft-clips li')][0].textContent)).toContain('Keep in Drive');
   expect(state.errors).toEqual([]);
 });
+
+test('the Footage tab says whether Watchful dispatched at the picked site and pulls footage at that alarm', async ({page}) => {
+  // James, 13 Dec 2026: "Mario trying to figure out if we dispatched on them ... I need to be able to get it"
+  const rows = [unit('SPOTTER 292', {site: 'Blazer Building Southwest: Hartwood at Windstone'})];
+  const {app} = await mountFleet(page, false, {cameraStatus: reportOf(rows)});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const asked = [];
+  const now = await page.evaluate(() => Date.now());
+  const ago = m => new Date(now - m * 60000).toISOString();
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON(); asked.push(body);
+    const json = body.action === 'requests' ? {clips: []}
+      : body.action === 'alarms' ? {site: {id: '8122503e-1ac1-41b8-a5e0-4a9c225a9c53', name: 'Blazer Building Southwest - Hartwood at Windstone'}, hours: body.hours, readAt: ago(0), alarms: [
+          {ref: 'A-3', at: ago(10), status: 'other', title: 'Activity', seen: 'Two individuals are observed walking on site.', by: 'Monitoring Team Watchful', outcome: 'Recorded as other', done: [], doneAt: null, open: false, handled: 'Monitoring Team Watchful'},
+          {ref: 'A-2', at: ago(40), status: 'intruder', title: 'Intruder', seen: 'A person is walking across the construction site.', by: 'AI', outcome: 'Recorded as trespass', done: ['police'], doneAt: ago(14), open: false, handled: 'Monitoring Team Watchful'},
+          {ref: 'A-1', at: ago(90), status: 'false alarm', title: 'False alarm', seen: 'A car on the road.', by: 'AI', outcome: 'Confirmed as a false alarm', done: [], doneAt: null, open: false, handled: 'Quill'}]}
+      : body.action === 'cameras' ? {cameras: [{id: 501, name: 'SPOTTER 292 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
+      : body.action === 'search' ? {segments: []}
+      : {};
+    return route.fulfill({status: 200, headers: cors, json});
+  });
+  await inBoard(host, root => { root.getElementById('tabFoot').hidden = false; root.getElementById('tabFoot').click(); });
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody input[aria-label="Unit"]') !== null)).toBe(true);
+  await inBoard(host, root => { const i = root.querySelector('#footBody input[aria-label="Unit"]'); i.value = 'hartwood'; i.dispatchEvent(new Event('input')); });
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-sugi.cust').length)).toBe(1);
+  await inBoard(host, root => root.querySelector('#footBody .ft-sugi.cust').click());
+  // the site's alarms are read at once; the answer is on top
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-al-head b')?.textContent)).toBe('Yes: police called 1 time');
+  const alarm = asked.find(a => a.action === 'alarms');
+  expect(alarm.site).toBe('Blazer Building Southwest: Hartwood at Windstone');
+  expect(alarm.hours).toBe(24);
+  // the police one and the open "other" one are listed; the false alarm is folded
+  expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-alarms > .ft-als .ft-al-b')].map(b => b.textContent))).toEqual(['No dispatch', 'Police called']);
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-alarms details summary').textContent)).toBe('False alarms and no threat (1)');
+  if (process.env.SHOT_DIR) {
+    await inBoard(host, root => root.querySelector('#footBody .ft-alarms').scrollIntoView({block: 'start'})); await page.waitForTimeout(300);
+    await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-alarms.png'});
+  }
+  // Footage at this time searches the unit's cameras from 5 min before to 10 min after the alarm
+  await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-al.sent .dk-go')][0].click());
+  await expect.poll(() => asked.filter(a => a.action === 'search').length).toBe(1);
+  const search = asked.find(a => a.action === 'search');
+  const at = Math.floor((now - 40 * 60000) / 1000);
+  expect(Math.abs(search.begin - (at - 300))).toBeLessThan(120);
+  // 3 days asks again
+  await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-alarms .ft-quick')].find(b => b.textContent === 'Last 3 days').click());
+  await expect.poll(() => asked.filter(a => a.action === 'alarms').map(a => a.hours)).toEqual([24, 72]);
+});

@@ -97,6 +97,24 @@ export const deskLook = (want: string, frames: {key: string; jpeg: string}[], f:
   call({action: 'look', want, frames}, f, t).then(r => r.ok ? {ok: true, data: (Array.isArray(r.data?.results) ? r.data.results : [])
     .map((x: any) => ({key: str(x?.key, 80) || '', score: Math.max(0, Math.min(100, Math.round(num(x?.score) || 0))), note: str(x?.note, 160) || ''}))
     .filter((x: DeskLook) => !!x.key)} : r);
+/* Watchful alarms for a site (James, 13 Dec 2026: "Mario trying to figure out if we dispatched on them ... I need to be able
+   to get it"). Read only in Watchful; what was done about each alarm: police, guard, talkdown, keyholder. */
+export type DeskAlarm = {ref: string; at: string; status: string; title: string; seen: string; by: string; outcome: string; done: string[]; doneAt: string | null; open: boolean; handled: string};
+export type DeskAlarms = {site: {id: string; name: string} | null; maybe: {id: string; name: string}[]; hours: number; alarms: DeskAlarm[]; readAt: string | null};
+export const deskAlarms = (site: string, also: string[], hours: number, siteId?: string, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskAlarms>> =>
+  call({action: 'alarms', site, also, hours, ...(siteId ? {site_id: siteId} : {})}, f, t).then(r => {
+    if (!r.ok) return r;
+    const d = r.data || {};
+    const site_ = d.site && typeof d.site.id === 'string' ? {id: d.site.id, name: str(d.site.name, 160) || ''} : null;
+    const maybe = (Array.isArray(d.maybe) ? d.maybe : []).filter((x: any) => x && typeof x.id === 'string').map((x: any) => ({id: x.id, name: str(x.name, 160) || ''}));
+    const alarms = (Array.isArray(d.alarms) ? d.alarms : []).map((x: any) => ({
+      ref: str(x?.ref, 30) || '', at: str(x?.at, 40) || '', status: str(x?.status, 40) || '', title: str(x?.title, 80) || '',
+      seen: str(x?.seen, 300) || '', by: str(x?.by, 60) || '', outcome: str(x?.outcome, 80) || '',
+      done: (Array.isArray(x?.done) ? x.done : []).map((k: any) => str(k, 20) || '').filter(Boolean),
+      doneAt: str(x?.doneAt, 40) || null, open: !!x?.open, handled: str(x?.handled, 60) || ''}))
+      .filter((x: DeskAlarm) => !!x.at);
+    return {ok: true, data: {site: site_, maybe, hours: num(d.hours) || hours, alarms, readAt: str(d.readAt, 40) || null}};
+  });
 /** Footage requests (James, 12 Dec 2026): every clip pulled under a request name in the last 60 days, links good for 7 days. */
 export const deskRequests = (f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip[]>> =>
   call({action: 'requests'}, f, t).then(r => r.ok ? {ok: true, data: (Array.isArray(r.data?.clips) ? r.data.clips : []).map(parseClip).filter((c: DeskClip | null): c is DeskClip => !!c && !!c.url && !!c.case)} : r);

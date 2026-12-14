@@ -21,12 +21,17 @@
 //   look    {want, frames:[{key,jpeg}]} -> scores 0-100 per still against what the person is looking for (13 Dec 2026, James:
 //                                          "guy stealing a box. Cos would look for that in the footage"). Up to 8 stills,
 //                                          made on the phone; nothing is kept. Claude if ANTHROPIC_API_KEY is set, else OpenAI.
+//   alarms  {site, also?:[...], hours?}  -> the site's Watchful alarms and what was done about each (police called, guard,
+//                                          talk-down, keyholder), newest first, up to 72 h (13 Dec 2026, James: "Mario trying to
+//                                          figure out if we dispatched on them ... I need to be able to get it"). READ ONLY in
+//                                          Watchful (GET), nothing kept. Answers {site, alarms} or {maybe:[sites]} to choose.
 // The camera allows one playback session at a time, so one clip per request.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAM_PORTS, get, guarded, INFO, login, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
 import { pullClip, toMp4 } from './clip.ts';
 import { avcSize, hevcSize } from './sps.ts';
 import { cleanFrames, cleanWant, lookFor, lookForClaude } from './look.ts';
+import { pickSite, siteAlarms, watchfulSites } from './alarms.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -163,10 +168,10 @@ Deno.serve(async request => {
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
   const action = String(body.action ?? '');
-  // the server-held check key may call 'look' only (for checks; it never reaches a camera)
+  // the server-held check key may call 'look' and 'alarms' only (for checks; neither reaches a camera)
   const cronKey = request.headers.get('x-camera-cron-secret');
   let who: Who | null = null;
-  if (cronKey && action === 'look') {
+  if (cronKey && (action === 'look' || action === 'alarms')) {
     const { data: ok } = await db.rpc('verify_camera_health_cron_secret', { candidate: cronKey });
     if (ok !== true) return reply({ error: 'Forbidden' }, 403);
     who = { id: 'check', email: 'check' } as Who;
@@ -175,6 +180,23 @@ Deno.serve(async request => {
     if (!token || token.length > 8192) return reply({ error: 'Sign in to COS to continue.' }, 401);
     try { who = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
     if (!who) return reply({ error: 'The Camera Desk is for COS Owner and IT accounts.' }, 403);
+  }
+
+  // ---- Watchful alarms for a site (13 Dec 2026) ----
+  if (action === 'alarms') {
+    const asked = [body.site, ...(Array.isArray(body.also) ? body.also : [])].map((v) => String(v ?? '').slice(0, 160)).filter((v) => v.trim()).slice(0, 6);
+    const pickedId = typeof body.site_id === 'string' && /^[0-9a-f-]{36}$/i.test(body.site_id) ? body.site_id : '';
+    const hours = Math.min(72, Math.max(1, Number(body.hours) || 24));
+    if (!asked.length && !pickedId) return reply({ error: 'Pick a customer or unit first.' }, 400);
+    try {
+      const sites = await watchfulSites();
+      const found = pickedId ? { site: sites.find((x) => x.id === pickedId) ?? null, maybe: [] } : pickSite(sites, asked);
+      if (!found.site) return reply({ site: null, maybe: found.maybe, alarms: [] });
+      const alarms = await siteAlarms(found.site, hours);
+      return reply({ site: found.site, hours, alarms, readAt: new Date().toISOString() });
+    } catch (e) {
+      return reply({ error: 'Watchful could not be read: ' + String((e as Error)?.message || e).slice(0, 120) }, 502);
+    }
   }
 
   // ---- look for it (13 Dec 2026) ----
