@@ -140,15 +140,14 @@ Deno.serve(async request => {
   if (!c0?.username) return reply({ error: 'COS has no stored camera login.' }, 503);
   const passwords = [c0.password, ...((c0.alt_passwords ?? []) as string[])].filter((x, i, a) => !!x && a.indexOf(x) === i);
 
-  // A status poll tries one login only: a camera that is mid-update refuses logins, and trying every stored password
-  // on each poll could lock the COS login out. check and start try each stored password, as cos-camera-settings does.
-  async function open(cam: Cam, upgrade: boolean, once = false) {
+  // While it installs, a camera's web service answers the login with HTTP 500 (no challenge), so no password is tried then.
+  async function open(cam: Cam, upgrade: boolean) {
     const { data: t } = await db.rpc('cos_wall_targets_v1', { p_limit: 1, p_camera: cam.id });
     const tg = (t ?? [])[0];
     if (!tg?.host || !CAM_PORTS.includes(Number(tg.port))) throw new Error('COS has no address for this camera right now (offline or in the shop).');
     const f = fence(tg.host, upgrade);
     let last: unknown = null;
-    for (const pw of once ? passwords.slice(0, 1) : passwords) {
+    for (const pw of passwords) {
       try { return await login(f, tg.host, Number(tg.port), c0.username, pw); }
       catch (e) { last = e; if (!/login refused/i.test(String((e as Error)?.message || e))) break; }
     }
@@ -226,10 +225,12 @@ Deno.serve(async request => {
     const want = String(body.target ?? '').slice(0, 80) || null;
     const was = String(body.was ?? '').slice(0, 80) || null;
     let state = 'idle', note: string | null = null;
-    if (p && (p.phase === 'downloading' || p.phase === 'installing' || p.phase === 'installed')) state = p.phase === 'installed' ? 'restarting' : 'updating';
+    // the camera keeps answering "installed" after it is back up, so the version read back decides first
+    const changed = (want && version === want) || (was && version && version !== was);
+    if (p && (p.phase === 'downloading' || p.phase === 'installing')) state = 'updating';
+    else if (changed) state = 'done';
+    else if (p && p.phase === 'installed') state = 'restarting';
     else if (p && p.phase === 'failed') { state = 'failed'; note = p.text; }
-    else if (want && version === want) state = 'done';
-    else if (was && version && version !== was) state = 'done';
     else if (want && was && version === was) { state = 'not_updated'; note = 'The camera is answering and still has ' + was + '.'; }
     const end = state === 'done' || state === 'failed' || state === 'not_updated';
     if (end) {
