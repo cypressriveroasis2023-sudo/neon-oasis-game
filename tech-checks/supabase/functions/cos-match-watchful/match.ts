@@ -214,9 +214,14 @@ export function buildOutputs(current: any, armed: Armed): BuiltOut {
       info.days.push({ day: Number(d.ID), now, want });
       if (sameRanges(now, want)) continue;
       changed = true;
-      const tpl = secs[0];
+      // Disabled/sentinel slots may retain factory defaults unrelated to the current warning.
+      // Use the same populated, enabled periods that establish the observed coverage.
+      // With no active period, every stored candidate must still agree before choosing a default.
+      const active = secs.filter(used);
+      const templates = active.length ? active : secs;
+      const tpl = templates[0];
       const settings = (s: any) => Object.fromEntries(Object.entries(s).filter(([k]) => !['Begin', 'End', 'Enabled'].includes(k)));
-      if (secs.some(s => !same(settings(s), settings(tpl))))
+      if (templates.some(s => !same(settings(s), settings(tpl))))
         return { ok: false, why: 'the camera ' + kind + ' uses different settings in its time periods on day ' + d.ID + '; review those settings before changing the times' };
       const mk = (r: Range, en: number) => { const x = JSON.parse(JSON.stringify(tpl)); x.Enabled = flagLike(tpl.Enabled, en === 1); x.Begin = fmt(r[0]); x.End = fmt(r[1]); return x; };
       d.TimeSectionInfos = want.length ? want.map(r => mk(r, 1)) : [mk([0, DAY_S], 0)];

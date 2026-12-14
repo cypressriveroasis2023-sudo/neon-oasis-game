@@ -258,3 +258,56 @@ test('a disabled day stays off and needs review before adding armed time', () =>
   assert.equal(M.outputsMatch(l, allDay), false);
   assert.match(M.buildOutputs(l, allDay).why, /switched off for day 1/);
 });
+
+test('warning updates preserve the active profile when earlier disabled and sentinel slots have other defaults', () => {
+  for (const flag of [1, true, '1']) for (const twoActive of [false, true]) {
+    const current = link(), sound = current.Actions.find(a => a.ActID === 28);
+    const day = M.outputDays(sound)[0], profile = {AudioFileID: 7, WarnCount: 2, AudioVolume: 81};
+    const off = typeof flag === 'boolean' ? false : typeof flag === 'string' ? '0' : 0;
+    day.TimeSectionInfos = [
+      {Enabled: off, Begin: '00:00:00', End: '23:59:59', AudioActParamInfo: {AudioFileID: 0, WarnCount: 1, AudioVolume: 0}},
+      {Enabled: flag, Begin: '00:00:00', End: '05:00:00', AudioActParamInfo: structuredClone(profile)},
+      ...(twoActive ? [{Enabled: flag, Begin: '18:00:00', End: '23:59:59', AudioActParamInfo: structuredClone(profile)}] : []),
+      {Enabled: flag, Begin: U, End: U, AudioActParamInfo: {AudioFileID: 2, WarnCount: 9, AudioVolume: 10}},
+    ];
+    day.Num = day.TimeSectionInfos.length;
+    const before = structuredClone(current), b = M.buildOutputs(current, allDay);
+    assert.equal(b.ok, true); assert.equal(b.changed, true);
+    const after = M.outputDays(b.data.Actions.find(a => a.ActID === 28))[0];
+    assert.equal(after.Num, 1);
+    assert.deepEqual(after.TimeSectionInfos[0], {Enabled: flag, Begin: '00:00:00', End: '23:59:59', AudioActParamInfo: profile});
+    assert.deepEqual(b.data.Actions.map(a => [a.ActID, a.Enabled]), before.Actions.map(a => [a.ActID, a.Enabled]));
+    assert.deepEqual(current, before);
+    assert.equal(M.outputsMatch(b.data, allDay, b.data), true);
+  }
+});
+
+test('inactive defaults cannot excuse differing active profiles or choose an ambiguous all-off profile', () => {
+  for (const active of [true, false]) {
+    const current = link(), day = M.outputDays(current.Actions.find(a => a.ActID === 28))[0];
+    day.TimeSectionInfos = [
+      {Enabled: 0, Begin: U, End: U, AudioActParamInfo: {AudioFileID: 0, WarnCount: 1, AudioVolume: 0}},
+      {Enabled: active ? 1 : 0, Begin: '00:00:00', End: '05:00:00', AudioActParamInfo: {AudioFileID: 1, WarnCount: 2, AudioVolume: 80}},
+      {Enabled: active ? 1 : 0, Begin: '18:00:00', End: '23:59:59', AudioActParamInfo: {AudioFileID: 2, WarnCount: 2, AudioVolume: 80}},
+    ];
+    day.Num = 3;
+    const before = structuredClone(current), b = M.buildOutputs(current, allDay);
+    assert.equal(b.ok, false); assert.match(b.why, /different settings.*day 1/);
+    assert.deepEqual(current, before);
+  }
+});
+
+test('malformed inactive warning slots are still held before template selection', () => {
+  for (const invalid of [
+    {Enabled: 0, Begin: 'not-a-time', End: U},
+    {Enabled: 'unknown', Begin: U, End: U},
+    {Enabled: 0, Begin: '18:00:00', End: '05:00:00'},
+  ]) {
+    const current = link(), day = M.outputDays(current.Actions.find(a => a.ActID === 28))[0];
+    day.TimeSectionInfos.push({...invalid, AudioActParamInfo: {AudioFileID: 99}});
+    day.Num = 2;
+    const before = structuredClone(current), b = M.buildOutputs(current, armed);
+    assert.equal(b.ok, false); assert.match(b.why, /time slots or enabled flags/);
+    assert.deepEqual(current, before);
+  }
+});
