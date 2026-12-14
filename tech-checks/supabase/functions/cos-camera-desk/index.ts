@@ -391,7 +391,7 @@ Deno.serve(async request => {
       // 12 Dec 2026 (James: picture in a corner of a green box): the size comes from the stream's own header.
       // The replay's SDP has none, and the old 1920x1080 guess drew a 720x576 recording in the top-left corner.
       const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
-      const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
+      const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null, r.avcExtensions);
       // after toMp4, whose timing is smoothed (a recorder's frame clock jumps)
       const videoSeconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
       r.aus.length = 0;

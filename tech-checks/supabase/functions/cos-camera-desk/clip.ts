@@ -1,6 +1,7 @@
 // RTSP replay -> MP4 for the Camera Desk. Copied from incident-clip (11 Dec 2026). Read-only: DESCRIBE/SETUP/PLAY/TEARDOWN.
 import { crypto } from "jsr:@std/crypto@1";
 import { Muxer, StreamTarget } from "npm:mp4-muxer@5";
+import { avcExtensionSignal, omitMainReplayMetadata } from './replayAccessUnits.ts';
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 const md5 = async (s: string) => hex(await crypto.subtle.digest("MD5", new TextEncoder().encode(s)));
@@ -64,7 +65,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     }
     throw new Error(`${method} auth failed`);
   };
-  const aus: AU[] = []; let sps: Uint8Array | null = null, pps: Uint8Array | null = null, vps: Uint8Array | null = null; let hevc = false; let width = 1920, height = 1080; let playHead = ""; let stopReason = "duration reached";
+  const aus: AU[] = []; let sps: Uint8Array | null = null, pps: Uint8Array | null = null, vps: Uint8Array | null = null; let hevc = false; let avcExtensions = false; let width = 1920, height = 1080; let playHead = ""; let stopReason = "duration reached";
   try {
     const base = `rtsp://${host}:${port}${replayPath}`;
     const req = fast ? "Require: onvif-replay\r\n" : "";
@@ -96,6 +97,9 @@ export async function pullClip(host: string, port: number, replayPath: string, t
         key = nt >= 16 && nt <= 21;
       } else {
         const nt = n[0] & 0x1f;
+        // Prefix/subset signalling can arrive before the first IDR and is not
+        // retained as a picture below. Remember it before the !started return.
+        if (avcExtensionSignal(n)) avcExtensions = true;
         if (nt === 7) { sps = n; return; } if (nt === 8) { pps = n; return; } if (nt === 9) return;
         key = nt === 5;
       }
@@ -140,7 +144,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     // a recorder closing or going quiet after sending its window is the normal end
     if (recorder && aus.length && /closed the stream|stopped sending/.test(stopReason)) stopReason = "window ended";
   } finally { try { conn.close(); } catch { /* */ } }
-  return { aus, sps, pps, vps, hevc, width, height, playHead, stopReason, wallMs: Date.now() - t0 };
+  return { aus, sps, pps, vps, hevc, avcExtensions, width, height, playHead, stopReason, wallMs: Date.now() - t0 };
 }
 
 function unescape(n: Uint8Array) { const o: number[] = []; for (let i = 0; i < n.length; i++) { if (i >= 2 && n[i] === 3 && n[i - 1] === 0 && n[i - 2] === 0) continue; o.push(n[i]); } return new Uint8Array(o); }
@@ -152,8 +156,12 @@ function hvcC(vps: Uint8Array, sps: Uint8Array, pps: Uint8Array) {
 /** MP4 from the access units, built to use little memory (12 Dec 2026, James: Ranger 026 4K clip "HTTP 546", the
  *  function's memory limit): each frame is written once into the file's pieces and then dropped from the list, and the
  *  pieces become the Blob without one big copy. moov at the end (iOS and browsers play it; storage answers ranges). */
-export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number, height: number, vps: Uint8Array | null = null): Blob {
+export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number, height: number, vps: Uint8Array | null = null, avcExtensions = false): Blob {
   const isH = !!vps;
+  if (!isH) {
+    omitMainReplayMetadata(aus, sps, avcExtensions);
+    if (!aus.length) throw new Error('No picture access units remain in the replay.');
+  }
   const desc = isH ? hvcC(vps!, sps, pps) : cat([new Uint8Array([1, sps[1], sps[2], sps[3], 0xff, 0xe1, sps.length >> 8, sps.length & 255]), sps, new Uint8Array([1, pps.length >> 8, pps.length & 255]), pps]);
   const codecStr = isH ? "hvc1.1.6.L120.90" : "avc1.640028";
   const pieces: { pos: number; data: Uint8Array }[] = [];
