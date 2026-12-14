@@ -518,3 +518,34 @@ test('Beulah and Chicago agree through current seasonal transitions but are not 
     assert.notEqual(wall(tz, '2026-07-15T12:00:00Z'), wall('America/Chicago', '2026-07-15T12:00:00Z'));
   }
 });
+
+test('matching ignores inert audio defaults while preserving the active sound profile through exact readback', async () => {
+  const outputs = fullLink(), sound = outputs.Actions.find(a => a.ActID === 28);
+  const profile = {AudioFileID: 4, WarnCount: 2, AudioVolume: 83};
+  for (const day of M.outputDays(sound)) {
+    day.TimeSectionInfos = [
+      {Enabled: 0, Begin: '00:00:00', End: END, AudioActParamInfo: {AudioFileID: 0, WarnCount: 1, AudioVolume: 0}},
+      {Enabled: 1, Begin: '00:00:00', End: '05:59:59', AudioActParamInfo: copy(profile)},
+      {Enabled: 1, Begin: '19:00:00', End: END, AudioActParamInfo: copy(profile)},
+      {Enabled: 1, Begin: U, End: U, AudioActParamInfo: {AudioFileID: 0, WarnCount: 9, AudioVolume: 0}},
+    ];
+    day.Num = 4;
+  }
+  const h = harness({tz: 'America/North_Dakota/Beulah', armed, pages: {[P.outputs]: outputs}});
+  const preview = await h.call();
+  assert.equal(preview.status, 200); assert.equal(preview.body.cameras[0].pages.outputs.result, 'would_change');
+  assert.equal(h.state.puts.length, 0);
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.status, 200); assert.equal(r.body.cameras[0].result, 'matched');
+  assert.equal(r.body.compare_refreshed, true);
+  assert.deepEqual(h.state.puts.map(p => p.path), [P.intrusion, P.outputs]);
+  const after = h.state.pages.get(P.outputs);
+  assert.equal(M.outputsMatch(after, armed), true);
+  assert.deepEqual(after.Actions.map(a => [a.ActID, a.Enabled]), outputs.Actions.map(a => [a.ActID, a.Enabled]));
+  for (const day of M.outputDays(after.Actions.find(a => a.ActID === 28))) {
+    for (const period of day.TimeSectionInfos) assert.deepEqual(period.AudioActParamInfo, profile);
+  }
+  const write = h.state.puts.find(p => p.path === P.outputs);
+  assert.deepEqual(write.runsBeforePut[0].cameras[0].pages.outputs.before, outputs);
+  assert.ok(h.state.log.every(row => row.ok === true));
+});
