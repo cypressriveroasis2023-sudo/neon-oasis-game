@@ -15,12 +15,17 @@
 //   COS Owner / IT on their own sign-in {action:'thumb', camera_id, taken_at, jpeg} -> keeps the JPEG a phone made from a
 //     picture, as thumbs/<id>-<taken_at seconds>.jpg, so the next phone shows it at once (James, 13 Dec 2026: the wall
 //     "shows slowly ... I need this to be super fast"). read hands it out as `thumb` while it matches the picture.
+//   COS Owner / IT on their own sign-in {action:'recons'}    -> each Recon detector's newest picture (James, 13 Dec 2026: "For
+//     the recons ... can't you just use that pic ... for my wall?"). Recons send a Routine Check photo to the Reconeyez
+//     webhook, which already keeps it in the private event archive; nothing new is kept here.
+//   COS Owner / IT on their own sign-in {action:'recon_pic', event_id} -> that picture as image/jpeg
 // Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds"): each run
 // also pulls up to 2 of those, once Star4Live reports the camera online again. The camera cannot be reached while it is
 // offline; its SD card keeps the recording. Read only at the camera: the same replay the Camera Desk uses.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pullClip, toMp4 } from './live.ts';
 import { avcSize, hevcSize } from './sps.ts';
+import { reconPicture, reconWall } from './recon.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -167,6 +172,9 @@ Deno.serve(async request => {
   if (secret) {
     const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: secret });
     if (valid !== true) return reply({ error: 'Forbidden' }, 403);
+    // read-only Recon picture list (for checks); never reaches a camera
+    if (action === 'recons') return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) });
+    if (action === 'recon_pic') { const pic = await reconPicture(db, Number(body.event_id)).catch(() => null); return reply({ ok: !!pic, bytes: pic?.length ?? 0 }); }
     const c0 = await cred(); if (!c0) return reply({ ok: false, error: 'no stored camera login' }, 503);
     if (action === 'probe') {
       const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'no camera' }, 404);
@@ -222,6 +230,16 @@ Deno.serve(async request => {
     return reply({ cameras: rows.map(r => ({ id: r.camera_device_id, unit: r.unit_key, camera: r.camera, placement: r.placement, customer: r.customer,
       takenAt: r.taken_at, triedAt: r.tried_at, ok: r.ok, error: r.error, url: urls.get(r.camera_device_id + '.mp4') ?? null,
       thumb: r.taken_at ? urls.get(thumbPath(r.camera_device_id, r.taken_at)) ?? null : null })) });
+  }
+  if (action === 'recons') {
+    try { return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) }); }
+    catch { return reply({ error: 'The Recon pictures are unavailable right now.' }, 503); }
+  }
+  if (action === 'recon_pic') {
+    const pic = await reconPicture(db, Number(body.event_id)).catch(() => null);
+    if (!pic) return reply({ error: 'That Recon picture is not available.' }, 404);
+    const h = headers(request); h.set('Content-Type', 'image/jpeg'); h.set('Cache-Control', 'private, max-age=86400');
+    return new Response(pic, { status: 200, headers: h });
   }
   if (action === 'drops') {
     const { data, error } = await db.rpc('cos_drop_clips_read_v1');
