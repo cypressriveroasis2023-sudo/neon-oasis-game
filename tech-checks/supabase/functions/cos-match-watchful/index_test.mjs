@@ -1,0 +1,551 @@
+// Behavioral tests of the actual Edge Function handler. All auth, database, Watchful and camera I/O is mocked.
+// No live request, credentials or device writes are used. Run from operations with node --import tsx --test this-file.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {runInNewContext} from 'node:vm';
+import {createHash, webcrypto} from 'node:crypto';
+import * as Rules from './match.ts';
+
+const M = Rules.build ? Rules : Rules.default;
+const require = createRequire(new URL('../../../operations/package.json', import.meta.url));
+const ts = require('typescript');
+const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '');
+const compiled = ts.transpileModule(source, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None}}).outputText;
+const L = '/LAPI/V1.0/';
+const P = {
+  info: L + 'System/DeviceInfo', rule: L + 'Channels/0/Smart/IntrusionDetection/Rule',
+  intrusion: L + 'Channels/0/Smart/IntrusionDetection/WeekPlan',
+  outputs: L + 'Channels/0/Smart/IntrusionDetection/LinkageActions',
+  legacy: L + 'Channel/0/Plan/WeekPlan/IntrosionZone', disarm: L + 'Channels/0/System/ShieldLinkage',
+};
+const END = '23:59:59', U = '24:00:00';
+const copy = value => value === undefined ? undefined : structuredClone(value);
+const days = extra => [1, 2, 3, 4, 5, 6, 7].map(ID => ({ID, Num: 1, TimeSectionInfos: [{Enabled: 1, Begin: '00:00:00', End: END, ...extra}]}));
+const fullPlan = () => ({Enabled: 1, Num: 7, Days: [1, 2, 3, 4, 5, 6, 7].map(ID => ({ID, Num: 4,
+  TimeSectionInfos: Array.from({length: 4}, (_, i) => ({Begin: i ? U : '00:00:00', End: i ? U : END}))}))});
+const fullLink = () => ({Num: 4, Actions: [
+  {ActID: 16, Enabled: 1}, {ActID: 25, Enabled: 0, ActParam: {Enabled: 0, Interval: 10, Luminance: 50}},
+  {ActID: 28, Enabled: 1, ActParam: {TimeMode: 0, AudioCustomInfo: {Num: 7, Days: days({AudioActParamInfo: {AudioFileID: 2, WarnCount: 3, AudioVolume: 90}})}}},
+  {ActID: 29, Enabled: 0, ActParam: {TimeMode: 0, LightCustomInfo: {LightActParamInfo: {Interval: 10}, LightWeekPlanInfo: {Num: 7, Days: days({})}}}},
+]});
+const legacyOf = native => ({DayNum: 7, Day: native.Days.map(d => ({ID: M.wdayOf(d.ID), SectionNum: d.TimeSectionInfos.length, TimeSection: copy(d.TimeSectionInfos)}))});
+const allDay = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, ['00:00:00-' + END]]));
+const armed = {...allDay, 1: ['00:00:00-05:00:00', '18:00:00-' + END], 2: ['00:00:00-05:00:00', '18:00:00-' + END]};
+const TEST_USER = '11111111-1111-4111-8111-111111111111';
+const SITE = '22222222-2222-4222-8222-222222222222';
+const CAM = {id: 1, unit_key: 'HELIOS 012', device_name: 'Lab camera', device_model: 'ALI-PB50-LUAIS-D', device_serial: 'TEST-SERIAL', activation_state: 'active'};
+
+function harness(options = {}) {
+  const pages = new Map([
+    [P.info, {SerialNumber: 'TEST-SERIAL', DeviceModel: 'ALI-PB50-LUAIS-D'}], [P.rule, {Enabled: 1}],
+    [P.intrusion, fullPlan()], [P.outputs, fullLink()], [P.disarm, {Mode: 0}], [P.legacy, legacyOf(fullPlan())],
+  ]);
+  for (const [path, value] of Object.entries(options.pages || {})) pages.set(path, copy(value));
+  const state = {pages, events: [], calls: [], puts: [], reads: new Map(), runs: new Map(), log: [], storedPlans: [], storedWatchful: [], undone: [], handler: null};
+  let nextRun = 7;
+  const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
+  const db = {
+    from(table) {
+      const filters = [];
+      const chain = {
+        select: () => chain, eq: (key, value) => { filters.push([key, value]); return chain; },
+        order: () => chain, limit: () => chain, not: () => chain,
+        then(resolve, reject) {
+          let rows = table === 'camera_devices' ? copy(options.cameras || [CAM])
+            : table === 'holiday_site_units' ? [{unit_key: 'HELIOS 012', site_label: 'Lab site'}]
+            : table === 'holiday_watchful_sites' ? [{site_label: 'Lab site', watchful_project_id: SITE}] : [];
+          rows = rows.filter(r => filters.every(([k, v]) => r[k] === v));
+          return Promise.resolve({data: rows, error: null}).then(resolve, reject);
+        },
+      };
+      return chain;
+    },
+    async rpc(name, args) {
+      state.calls.push({name, args: copy(args)}); state.events.push('rpc:' + name);
+      if (options.rpcFailure?.(name, args, state)) return {data: null, error: {message: 'simulated persistence failure'}};
+      if (name === 'verify_camera_health_cron_secret') return {data: args.candidate === 'test-cron'};
+      if (name === 'cos_wall_targets_v1') return {data: options.noTarget ? [] : [{host: '203.0.113.12', port: 1400}]};
+      if (name === 'get_camera_playback_secrets') return {data: {username: 'fixture-user', password: 'fixture-password', alt_passwords: []}};
+      if (name === 'cos_match_watchful_save_v1') {
+        const run = copy(args.p); run.id ??= nextRun++; state.runs.set(run.id, run); return {data: run.id, error: null};
+      }
+      if (name === 'cos_match_watchful_get_v1') return {data: copy(state.runs.get(args.p_id))};
+      if (name === 'cos_match_watchful_last_v1') return {data: null};
+      if (name === 'cos_match_watchful_undone_v1') {state.undone.push(copy(args)); return {data: null};}
+      if (name === 'cos_cam_setting_log_v1') {state.log.push(copy(args.p)); return {data: 1};}
+      if (name === 'cos_sched_plan_save_v1') {state.storedPlans.push(...copy(args.p_rows)); return {data: args.p_rows.length, error: null};}
+      if (name === 'cos_sched_watchful_save_v1') {state.storedWatchful.push(...copy(args.p_rows)); return {data: args.p_rows.length, error: null};}
+      throw new Error('Unexpected RPC in test: ' + name);
+    },
+  };
+  const mockedFetch = async (input, init = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.url), method = init.method || 'GET';
+    if (url.hostname === 'example.supabase.co') {
+      if (url.pathname === '/auth/v1/user') return options.invalidToken ? json({error: 'expired'}, 401) : json({id: TEST_USER, email: 'owner@example.test'});
+      if (url.pathname === '/rest/v1/profiles') return json([{user_id: TEST_USER, role: options.role || 'owner', active: options.active !== false, archived_at: options.archivedUser ? '2026-01-01' : null}]);
+    }
+    if (url.hostname !== '203.0.113.12' || url.port !== '1400') throw new Error('Unexpected network request: ' + url.origin + url.pathname);
+    state.events.push(method + ':' + url.pathname);
+    if (method === 'GET') {
+      const count = (state.reads.get(url.pathname) || 0) + 1; state.reads.set(url.pathname, count);
+      options.beforeRead?.(url.pathname, count, state);
+      if (options.failRead?.(url.pathname, count, state)) throw new Error('simulated camera timeout');
+      const data = copy(pages.get(url.pathname));
+      return json(data === undefined ? {ResponseCode: 1} : {ResponseCode: 0, Data: data});
+    }
+    if (method !== 'PUT' || ![P.intrusion, P.outputs].includes(url.pathname)) throw new Error('Unexpected mutation: ' + method + ' ' + url.pathname);
+    const sent = JSON.parse(init.body);
+    state.puts.push({path: url.pathname, data: copy(sent), runsBeforePut: [...state.runs.values()].map(copy)});
+    if (options.rejectPut?.(url.pathname, state)) return json({ResponseCode: 1, ResponseString: 'Refused'});
+    const after = options.afterPut ? options.afterPut(url.pathname, copy(sent), state) : sent;
+    pages.set(url.pathname, copy(after));
+    if (url.pathname === P.intrusion && !options.legacyStale) pages.set(P.legacy, legacyOf(after));
+    if (options.throwAfterPut?.(url.pathname, state)) throw new Error('simulated lost PUT response');
+    return json({ResponseCode: 0, ResponseString: 'Succeed'});
+  };
+  runInNewContext(compiled, {
+    Deno: {env: {get: k => ({SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'fixture-service', SUPABASE_ANON_KEY: 'fixture-anon', MATCH_WATCHFUL_LIVE: options.liveOff ? 'off' : 'on', WATCHFUL_BOT_EMAIL: 'fixture@example.test', WATCHFUL_BOT_PASSWORD: 'fixture-password'})[k]}, serve: fn => {state.handler = fn;}},
+    createClient: () => db,
+    crypto: {getRandomValues: webcrypto.getRandomValues.bind(webcrypto), subtle: {digest: async (alg, data) => {const b = createHash(alg.toLowerCase()).update(data).digest(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);}}},
+    CAM_PORTS: [80, 1400, 1500, 1600, 1700], LOGIN: L + 'Login', M,
+    login: async (f, host, port, u, p) => ({f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p}),
+    get: async (s, path) => ({json: await (await s.f(s.base + path, {method: 'GET'})).json()}),
+    signIn: async () => {state.events.push('watchful:signIn'); return 'fixture-token';},
+    readSite: async () => {state.events.push('watchful:readSite'); return {id: SITE, name: 'Lab site', tz: Object.hasOwn(options, 'tz') ? options.tz : 'America/Chicago', archived: !!options.archivedSite, armed: copy(options.armed || allDay)};},
+    fetch: mockedFetch, URL, Response, Request, Headers, TextEncoder, AbortSignal, Uint8Array,
+  });
+  return {
+    state,
+    async call(body = {action: 'preview', unit: 'HELIOS 012'}, headers = {Authorization: 'Bearer fixture-token'}) {
+      const response = await state.handler(new Request('https://example.supabase.co/functions/v1/cos-match-watchful', {method: 'POST', headers: {...headers, 'Content-Type': 'application/json'}, body: JSON.stringify(body)}));
+      return {status: response.status, body: await response.json()};
+    },
+  };
+}
+
+test('preview reads all schedules and refreshes the comparison from exact observed values, without a camera write', async () => {
+  const h = harness(); const r = await h.call();
+  assert.equal(r.status, 200); assert.equal(r.body.cameras[0].result, 'matches');
+  assert.equal(r.body.compare_refreshed, true);
+  assert.match(r.body.checked_at, /^\d{4}-\d{2}-\d{2}T/);
+  assert.match(r.body.watchful_checked_at, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(r.body.cameras[0].legacy_verified, true);
+  assert.equal(h.state.puts.length, 0);
+  assert.equal(h.state.runs.size, 0);
+  assert.deepEqual(h.state.storedPlans[0].plan, h.state.pages.get(P.legacy));
+  assert.deepEqual(h.state.storedWatchful[0].armed, allDay);
+  for (const key of ['rule', 'disarm', 'intrusion', 'outputs', 'legacy']) assert.ok(h.state.reads.get(P[key]) > 0, key + ' was read');
+  assert.ok(h.state.events.indexOf('GET:' + P.legacy) < h.state.events.indexOf('rpc:cos_sched_plan_save_v1'));
+});
+
+test('an already-matching native plan cannot hide a stale or unreadable legacy comparison', async () => {
+  const stale = legacyOf(M.build('intrusion', fullPlan(), armed).data);
+  for (const options of [{pages: {[P.legacy]: stale}}, {failRead: path => path === P.legacy}]) {
+    const h = harness(options); const r = await h.call(); const cam = r.body.cameras[0];
+    assert.equal(cam.pages.intrusion.result, 'matches');
+    assert.equal(cam.result, 'partly'); assert.equal(cam.legacy_verified, false);
+    assert.equal(r.body.compare_refreshed, false); assert.equal(h.state.storedPlans.length, 0);
+    assert.ok(cam.warnings.length > 0); assert.equal(h.state.puts.length, 0);
+  }
+});
+
+test('comparison storage failure remains visible rather than claiming a fresh saved comparison', async () => {
+  for (const name of ['cos_sched_plan_save_v1', 'cos_sched_watchful_save_v1']) {
+    const h = harness({rpcFailure: rpc => rpc === name}); const r = await h.call();
+    assert.equal(r.body.compare_refreshed, false);
+    assert.match(r.body.compare_note, /could not be fully refreshed/);
+    assert.equal(h.state.puts.length, 0);
+  }
+});
+
+test('PTZ sound-only scheduled action is not proof of an independent light Schedule Plan', async () => {
+  const outputs = fullLink(); outputs.Actions = outputs.Actions.filter(a => a.ActID !== 29);
+  const h = harness({pages: {[P.outputs]: outputs}}); const r = await h.call(); const cam = r.body.cameras[0];
+  assert.equal(cam.result, 'partly'); assert.equal(cam.outputs.light, false);
+  assert.equal(cam.pages.outputs.result, 'held');
+  assert.match(cam.pages.outputs.note, /no independent light warning week plan/);
+  assert.equal(cam.pages.outputs.acts.length, 1);
+  assert.equal(cam.pages.outputs.acts[0].act, 'sound');
+  assert.equal(cam.pages.outputs.acts[0].now[0], 'Mon all day');
+  assert.equal(h.state.puts.length, 0);
+});
+
+test('disabled detection, disabled schedule and disarm overrides prevent an all-clear without changing switches', async () => {
+  const offPlan = fullPlan(); offPlan.Enabled = 0;
+  const cases = [
+    {pages: {[P.rule]: {Enabled: 0}}, word: /detection is switched off/},
+    {pages: {[P.intrusion]: offPlan}, word: /schedule is switched off/},
+    {pages: {[P.disarm]: {Mode: 1}}, word: /disarm schedule is switched on/},
+    {pages: {[P.disarm]: undefined}, word: /disarm override could not be verified/},
+    {pages: {[P.disarm]: {Mode: null}}, word: /disarm override could not be verified/},
+  ];
+  for (const options of cases) {
+    const h = harness(options); const before = copy([...h.state.pages]); const r = await h.call();
+    assert.equal(r.body.cameras[0].result, 'partly'); assert.match(r.body.cameras[0].note, options.word);
+    assert.deepEqual([...h.state.pages], before); assert.equal(h.state.puts.length, 0);
+  }
+});
+
+test('Owner/IT authorization is enforced before camera or Watchful access', async () => {
+  for (const options of [{role: 'service'}, {active: false}, {archivedUser: true}, {invalidToken: true}]) {
+    const h = harness(options); const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+    assert.equal(r.status, 403); assert.equal(h.state.reads.size, 0); assert.equal(h.state.puts.length, 0);
+    assert.equal(h.state.events.includes('watchful:signIn'), false);
+    assert.equal(h.state.calls.some(c => c.name === 'get_camera_playback_secrets'), false);
+  }
+  const h = harness(); const r = await h.call({action: 'apply', unit: 'HELIOS 012'}, {});
+  assert.equal(r.status, 401); assert.equal(h.state.puts.length, 0);
+});
+
+test('serial mismatch, missing targets and recorders are never written', async () => {
+  for (const options of [{pages: {[P.info]: {SerialNumber: 'DIFFERENT-CAMERA'}}}, {noTarget: true}, {cameras: [{...CAM, device_model: 'ALI-NR-TEST'}]}]) {
+    const h = harness(options); const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+    assert.equal(h.state.puts.length, 0);
+    assert.ok(r.status === 409 || r.body.cameras[0].result === 'failed');
+  }
+});
+
+test('missing stored or live serial warns on preview and blocks every write', async () => {
+  for (const options of [{cameras: [{...CAM, device_serial: null}]}, {pages: {[P.info]: {DeviceModel: CAM.device_model}}}]) {
+    const h = harness(options); const preview = await h.call();
+    assert.equal(preview.body.cameras[0].result, 'partly');
+    assert.match(preview.body.cameras[0].note, /serial numbers could not both be verified/);
+    const applied = await h.call({action: 'apply', unit: 'HELIOS 012'});
+    assert.equal(applied.body.cameras[0].result, 'failed'); assert.equal(h.state.puts.length, 0);
+  }
+});
+
+test('unverified timezone, archived site and unauthorized manual site override are held before writes', async () => {
+  for (const options of [{tz: null}, {tz: 'America/Denver'}, {archivedSite: true}]) {
+    const h = harness(options); const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+    assert.equal(r.status, 409); assert.equal(h.state.puts.length, 0); assert.equal(h.state.reads.size, 0);
+  }
+  const h = harness(); const r = await h.call({action: 'apply', unit: 'HELIOS 012', watchful_project_id: SITE});
+  assert.equal(r.status, 400); assert.equal(h.state.puts.length, 0);
+});
+
+test('apply saves originals before each PUT and verifies exact settings and fresh legacy readings', async () => {
+  const h = harness({armed}); const initial = copy([...h.state.pages]);
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.status, 200); assert.equal(r.body.cameras[0].result, 'matched'); assert.equal(r.body.compare_refreshed, true);
+  assert.deepEqual(h.state.puts.map(x => x.path), [P.intrusion, P.outputs]);
+  for (const write of h.state.puts) {
+    const name = write.path === P.intrusion ? 'intrusion' : 'outputs';
+    const backup = write.runsBeforePut[0].cameras[0].pages[name];
+    assert.deepEqual(backup.before, new Map(initial).get(write.path)); assert.equal(backup.attempted, true);
+  }
+  assert.equal(h.state.log.length, 2); assert.ok(h.state.log.every(x => x.ok === true));
+  assert.deepEqual(h.state.pages.get(P.outputs), M.buildOutputs(new Map(initial).get(P.outputs), armed).data);
+  assert.deepEqual(h.state.storedPlans[0].plan, h.state.pages.get(P.legacy));
+});
+
+test('a lost PUT reply is resolved by actual readback with no repeated write', async () => {
+  const h = harness({armed, throwAfterPut: () => true}); const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.body.cameras[0].result, 'matched'); assert.equal(h.state.puts.length, 2);
+  assert.ok(h.state.log.every(x => x.ok === true));
+  assert.ok([...h.state.runs.values()][0].cameras[0].pages.intrusion.ok);
+});
+
+test('missing readback after a PUT never becomes verified success or an invented observed value', async () => {
+  const h = harness({armed, failRead: (path, _count, state) => state.puts.some(x => x.path === path)});
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'}); const cam = r.body.cameras[0];
+  assert.equal(cam.result, 'needs_a_person'); assert.equal(r.body.compare_refreshed, false);
+  assert.equal(cam.pages.intrusion.result, 'not_confirmed'); assert.match(cam.pages.intrusion.note, /outcome is unknown/);
+  assert.deepEqual(cam.pages.intrusion.now, []);
+  assert.equal(cam.pages.outputs.result, 'held'); assert.equal(h.state.puts.length, 1);
+  assert.ok(h.state.log.every(x => x.ok === false && x.after === null));
+  assert.equal([...h.state.runs.values()][0].cameras[0].pages.intrusion.verification, 'outcome_unknown');
+});
+
+test('matching times with a changed light switch or sound volume fail exact post-write verification', async () => {
+  const h = harness({armed, afterPut: (path, value) => {
+    if (path === P.outputs) value.Actions.find(a => a.ActID === 29).Enabled = 1;
+    return value;
+  }});
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'}); const cam = r.body.cameras[0];
+  assert.equal(cam.pages.outputs.result, 'not_confirmed'); assert.equal(cam.result, 'needs_a_person');
+  assert.equal(h.state.log.find(x => x.setting === 'intrusionLink').ok, false);
+  assert.match(cam.pages.outputs.note, /different settings/);
+});
+
+test('a concurrent change after backup is preserved and stops a stale page write', async () => {
+  const h = harness({armed, beforeRead: (path, count, state) => {
+    if (path === P.intrusion && count === 2) state.pages.get(path).Enabled = 0;
+  }});
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.body.cameras[0].pages.intrusion.result, 'held');
+  assert.match(r.body.cameras[0].pages.intrusion.note, /changed or could not be reread/);
+  assert.equal(h.state.puts.some(x => x.path === P.intrusion), false);
+  assert.equal(h.state.pages.get(P.intrusion).Enabled, 0);
+});
+
+test('a failure to store the original prevents camera writes', async () => {
+  const h = harness({armed, rpcFailure: name => name === 'cos_match_watchful_save_v1'});
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.status, 503); assert.equal(h.state.puts.length, 0);
+});
+
+test('undo restores exact originals and does not publish historical Watchful data as a fresh observation', async () => {
+  const h = harness({armed}); const original = copy([...h.state.pages]);
+  const applied = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  const wfCount = h.state.storedWatchful.length;
+  const r = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(r.body.cameras[0].result, 'undone');
+  assert.deepEqual(h.state.pages.get(P.intrusion), new Map(original).get(P.intrusion));
+  assert.deepEqual(h.state.pages.get(P.outputs), new Map(original).get(P.outputs));
+  assert.equal(h.state.storedWatchful.length, wfCount); assert.equal(r.body.compare_refreshed, false);
+  assert.equal(r.body.watchful_checked_at, null);
+  assert.equal(r.body.cameras[0].pages.intrusion.now[0], 'Mon all day');
+  assert.equal(r.body.cameras[0].pages.outputs.acts[0].now[0], 'Mon all day');
+  assert.match(r.body.compare_note, /Verify now/); assert.equal(h.state.undone.length, 1);
+});
+
+test('partial undo remains retryable and protects a concurrently edited page', async () => {
+  const h = harness({armed}); const applied = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  const writtenOutputs = copy(h.state.pages.get(P.outputs));
+  h.state.pages.get(P.outputs).Actions[0].Enabled = 0;
+  const before = h.state.puts.length;
+  const partial = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(partial.body.cameras[0].pages.outputs.result, 'left');
+  assert.equal(h.state.puts.length, before + 1); assert.equal(h.state.undone.length, 0);
+  h.state.pages.set(P.outputs, writtenOutputs); // the conflicting external edit was resolved
+  const retried = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(retried.body.cameras[0].pages.intrusion.result, 'nothing_to_undo');
+  assert.equal(retried.body.cameras[0].pages.outputs.result, 'undone'); assert.equal(h.state.undone.length, 1);
+});
+
+test('Undo keeps missing, moved and deactivated original cameras explicit and recoverable after restoring the rest', async () => {
+  const cases = [
+    {name: 'missing', current: null},
+    {name: 'moved', current: {...CAM, id: 2, unit_key: 'HELIOS 013'}, attemptedOnly: true},
+    {name: 'deactivated', current: {...CAM, id: 2, activation_state: 'deactivated'}},
+    {name: 'no longer a camera', current: {...CAM, id: 2, device_model: 'ALI-NR-TEST'}},
+  ];
+  for (const scenario of cases) {
+    const options = {armed}; const h = harness(options);
+    const applied = await h.call({action: 'apply', unit: 'HELIOS 012'});
+    const savedRun = h.state.runs.get(applied.body.run_id);
+    // The saved run includes another original camera, independent of which inventory rows exist at restore time.
+    const second = {...copy(savedRun.cameras[0]), id: 2, camera: 'Second original camera'};
+    if (scenario.attemptedOnly) for (const page of Object.values(second.pages)) {page.written = false; page.attempted = true;}
+    savedRun.cameras.push(second);
+    const originals = copy(savedRun.cameras);
+    options.cameras = scenario.current ? [CAM, scenario.current] : [CAM];
+    const targetCalls = h.state.calls.length;
+    const r = await h.call({action: 'undo', run_id: applied.body.run_id});
+    assert.equal(r.status, 200, scenario.name);
+    assert.deepEqual(r.body.cameras.map(c => c.id).sort(), [1, 2], scenario.name);
+    assert.equal(r.body.cameras.find(c => c.id === 1).restore_complete, true, scenario.name);
+    const blocked = r.body.cameras.find(c => c.id === 2);
+    assert.equal(blocked.result, 'partly', scenario.name); assert.equal(blocked.restore_complete, false, scenario.name);
+    assert.match(blocked.note, /original has not been verified restored/, scenario.name);
+    for (const page of Object.values(blocked.pages)) assert.equal(page.restore_verified, false, scenario.name);
+    assert.equal(h.state.undone.length, 0, scenario.name);
+    assert.equal(h.state.calls.slice(targetCalls).some(c => c.name === 'cos_wall_targets_v1' && c.args.p_camera === 2), false, scenario.name);
+    assert.deepEqual(h.state.runs.get(applied.body.run_id).cameras, originals, scenario.name);
+
+    // Once the exact original row is eligible again, fresh reads can independently confirm its original settings.
+    // This fixture now reports the saved originals; no speculative completion was recorded during the blocked attempt.
+    options.cameras = [CAM, {...CAM, id: 2, device_name: 'Second original camera'}];
+    const recovered = await h.call({action: 'undo', run_id: applied.body.run_id});
+    assert.ok(recovered.body.cameras.every(c => c.restore_complete === true), scenario.name);
+    assert.equal(h.state.undone.length, 1, scenario.name);
+  }
+});
+
+test('Undo with every original camera missing returns blocked evidence without using camera credentials', async () => {
+  const options = {armed}; const h = harness(options);
+  const applied = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  options.cameras = [];
+  const callsBefore = h.state.calls.length, putsBefore = h.state.puts.length;
+  const r = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(r.status, 200); assert.equal(r.body.cameras.length, 1);
+  assert.equal(r.body.cameras[0].restore_complete, false); assert.equal(h.state.undone.length, 0);
+  assert.equal(h.state.puts.length, putsBefore);
+  assert.equal(h.state.calls.slice(callsBefore).some(c => c.name === 'get_camera_playback_secrets'), false);
+  options.cameras = [CAM];
+  const retry = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(retry.body.cameras[0].restore_complete, true); assert.equal(h.state.undone.length, 1);
+});
+
+test('Undo completion requires the original changed pages, excluding a backup that was never attempted', async () => {
+  const options = {armed, pages: {[P.outputs]: M.buildOutputs(fullLink(), armed).data}};
+  const h = harness(options); const applied = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  const savedRun = h.state.runs.get(applied.body.run_id);
+  assert.deepEqual(Object.keys(savedRun.cameras[0].pages), ['intrusion']);
+  savedRun.cameras.push({id: 2, camera: 'Unchanged camera', pages: {intrusion: {before: fullPlan(), sent: fullPlan(), written: false, attempted: false}}});
+  options.failRead = path => path === P.outputs; // this page was never changed by the run
+  const r = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(r.body.cameras.length, 1);
+  assert.equal(r.body.cameras[0].pages.intrusion.restore_verified, true);
+  assert.equal(r.body.cameras[0].restore_complete, true); assert.equal(h.state.undone.length, 1);
+});
+
+test('Undo cannot silently omit an unsupported originally changed page', async () => {
+  const h = harness({armed}); const applied = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  h.state.runs.get(applied.body.run_id).cameras[0].pages.unknownPlan = {written: true, attempted: true, before: {}, after: {Enabled: 1}};
+  const putsBefore = h.state.puts.length;
+  const r = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(r.status, 409); assert.match(r.body.error, /restore targets could not be verified/);
+  assert.equal(h.state.puts.length, putsBefore); assert.equal(h.state.undone.length, 0);
+});
+
+test('a camera that cannot be reached during undo is never marked restored', async () => {
+  const options = {armed}; const h = harness(options);
+  const applied = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  options.noTarget = true;
+  const r = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(r.body.cameras[0].result, 'failed'); assert.equal(h.state.undone.length, 0);
+});
+
+test('a unit above the bounded camera count is held instead of silently testing only its first six', async () => {
+  const h = harness({cameras: Array.from({length: 7}, (_, i) => ({...CAM, id: i + 1}))});
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.status, 409); assert.equal(h.state.puts.length, 0);
+});
+
+test('disabled legacy periods are not published as reliably refreshed while the comparator ignores flags', async () => {
+  const native = fullPlan(); native.Days[0].TimeSectionInfos[0].Enabled = false;
+  const h = harness({pages: {[P.intrusion]: native, [P.legacy]: legacyOf(native)}}); const r = await h.call();
+  assert.equal(r.body.cameras[0].legacy_verified, true); assert.equal(r.body.compare_refreshed, false);
+  assert.equal(h.state.storedPlans.length, 0);
+  assert.match(r.body.cameras[0].warnings.join(' '), /disabled periods/);
+});
+
+test('after applying nighttime to all-day, Camera now and warning mode show the actual new readback', async () => {
+  const native = M.build('intrusion', fullPlan(), armed).data;
+  const outputs = M.buildOutputs(fullLink(), armed).data;
+  outputs.Actions.find(a => a.ActID === 29).ActParam.TimeMode = 1;
+  const h = harness({pages: {[P.intrusion]: native, [P.legacy]: legacyOf(native), [P.outputs]: outputs}});
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'}); const cam = r.body.cameras[0];
+  assert.equal(cam.result, 'matched');
+  assert.deepEqual(cam.pages.intrusion.now, ['Mon all day', 'Tue all day', 'Wed all day', 'Thu all day', 'Fri all day', 'Sat all day', 'Sun all day']);
+  for (const a of cam.pages.outputs.acts) {
+    assert.equal(a.now[0], 'Mon all day'); assert.equal(a.follows_week, true);
+  }
+});
+
+test('a settings-audit failure does not erase verified device results', async () => {
+  const h = harness({armed, rpcFailure: name => name === 'cos_cam_setting_log_v1'});
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'}); const cam = r.body.cameras[0];
+  assert.equal(cam.pages.intrusion.result, 'matched'); assert.equal(cam.pages.outputs.result, 'matched');
+  assert.equal(cam.result, 'partly'); assert.match(cam.note, /audit record could not be saved/);
+});
+
+test('Beulah Central timezone verifies current schedules without a camera write or timezone rewrite', async () => {
+  const tz = 'America/North_Dakota/Beulah';
+  const h = harness({tz}); const r = await h.call();
+  assert.equal(r.status, 200);
+  assert.equal(r.body.cameras[0].result, 'matches');
+  assert.equal(r.body.cameras[0].legacy_verified, true);
+  assert.equal(r.body.compare_refreshed, true);
+  assert.equal(h.state.puts.length, 0);
+  assert.equal(h.state.runs.size, 0);
+  assert.equal(h.state.storedWatchful[0].tz, tz);
+  assert.deepEqual(h.state.storedWatchful[0].armed, allDay);
+  for (const key of ['intrusion', 'outputs', 'legacy']) assert.ok(h.state.reads.get(P[key]) > 0);
+});
+
+test('Beulah Central timezone applies and reads back intrusion, light and sound while preserving switches', async () => {
+  const tz = 'America/North_Dakota/Beulah';
+  const h = harness({tz, armed}); const beforeOutputs = copy(h.state.pages.get(P.outputs));
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  const cam = r.body.cameras[0];
+  assert.equal(r.status, 200); assert.equal(cam.result, 'matched');
+  assert.equal(cam.pages.intrusion.result, 'matched'); assert.equal(cam.pages.outputs.result, 'matched');
+  assert.equal(cam.legacy_verified, true); assert.equal(r.body.compare_refreshed, true);
+  assert.deepEqual(h.state.puts.map(x => x.path), [P.intrusion, P.outputs]);
+  assert.equal(M.matches('intrusion', h.state.pages.get(P.intrusion), armed), true);
+  assert.equal(M.outputsMatch(h.state.pages.get(P.outputs), armed), true);
+  assert.equal(h.state.storedWatchful[0].tz, tz);
+  assert.deepEqual(h.state.storedWatchful[0].armed, armed);
+  assert.deepEqual(h.state.pages.get(P.outputs).Actions.map(a => [a.ActID, a.Enabled]),
+    beforeOutputs.Actions.map(a => [a.ActID, a.Enabled]));
+  for (const write of h.state.puts) {
+    const page = write.path === P.intrusion ? 'intrusion' : 'outputs';
+    assert.equal(write.runsBeforePut[0].cameras[0].pages[page].attempted, true);
+    assert.ok(h.state.reads.get(write.path) >= 2, page + ' was read back');
+  }
+  assert.equal(h.state.log.length, 2); assert.ok(h.state.log.every(row => row.ok === true));
+});
+
+test('missing, invalid and seasonally different timezones stop preview and apply before camera access', async () => {
+  const rejected = [undefined, null, '', 42, {}, {toString: null}, ['America/Chicago'], {zone: 'America/Chicago'}, 'CST', 'America/Not_A_Zone',
+    'America/Denver', 'America/New_York', 'UTC', 'America/Mexico_City', 'America/Regina', 'Etc/GMT+6'];
+  for (const tz of rejected) for (const action of ['preview', 'apply']) {
+    const h = harness({tz}); const r = await h.call({action, unit: 'HELIOS 012'});
+    const label = action + ': ' + JSON.stringify(tz);
+    assert.equal(r.status, 409, label); assert.match(r.body.error, /Central time zone could not be verified/, label);
+    assert.equal(h.state.puts.length, 0, label); assert.equal(h.state.reads.size, 0, label);
+    assert.equal(h.state.calls.some(c => c.name === 'get_camera_playback_secrets' || c.name === 'cos_wall_targets_v1'), false, label);
+    assert.equal(h.state.runs.size, 0, label);
+    assert.equal(h.state.storedWatchful.length, 0, label); assert.equal(h.state.storedPlans.length, 0, label);
+  }
+});
+
+test('accepting Beulah still requires exact camera identity and observed schedule readback', async () => {
+  const tz = 'America/North_Dakota/Beulah';
+  const wrongCamera = harness({tz, armed, pages: {[P.info]: {SerialNumber: 'DIFFERENT-CAMERA'}}});
+  const refused = await wrongCamera.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(refused.body.cameras[0].result, 'failed');
+  assert.equal(wrongCamera.state.puts.length, 0);
+  const ignoredSave = harness({tz, armed, afterPut: (path, sent, state) => copy(state.pages.get(path))});
+  const mismatch = await ignoredSave.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.notEqual(mismatch.body.cameras[0].result, 'matched');
+  assert.notEqual(mismatch.body.cameras[0].pages.intrusion.result, 'matched');
+  assert.equal(M.matches('intrusion', ignoredSave.state.pages.get(P.intrusion), armed), false);
+});
+
+test('Beulah and Chicago agree through current seasonal transitions but are not historical aliases', () => {
+  const wall = (tz, instant) => new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(new Date(instant));
+  const instants = ['2026-01-15T12:00:00Z', '2026-07-15T12:00:00Z'];
+  for (const boundary of ['2026-03-08T08:00:00Z', '2026-11-01T07:00:00Z',
+    '2027-03-14T08:00:00Z', '2027-11-07T07:00:00Z']) {
+    instants.push(new Date(Date.parse(boundary) - 1000).toISOString(), boundary);
+  }
+  for (const instant of instants) {
+    assert.equal(wall('America/North_Dakota/Beulah', instant), wall('America/Chicago', instant), instant);
+  }
+  assert.notEqual(wall('America/North_Dakota/Beulah', '2010-07-15T12:00:00Z'),
+    wall('America/Chicago', '2010-07-15T12:00:00Z'));
+  for (const tz of ['America/Mexico_City', 'America/Regina', 'Etc/GMT+6']) {
+    assert.equal(wall(tz, '2026-01-15T12:00:00Z'), wall('America/Chicago', '2026-01-15T12:00:00Z'));
+    assert.notEqual(wall(tz, '2026-07-15T12:00:00Z'), wall('America/Chicago', '2026-07-15T12:00:00Z'));
+  }
+});
+
+test('matching ignores inert audio defaults while preserving the active sound profile through exact readback', async () => {
+  const outputs = fullLink(), sound = outputs.Actions.find(a => a.ActID === 28);
+  const profile = {AudioFileID: 4, WarnCount: 2, AudioVolume: 83};
+  for (const day of M.outputDays(sound)) {
+    day.TimeSectionInfos = [
+      {Enabled: 0, Begin: '00:00:00', End: END, AudioActParamInfo: {AudioFileID: 0, WarnCount: 1, AudioVolume: 0}},
+      {Enabled: 1, Begin: '00:00:00', End: '05:59:59', AudioActParamInfo: copy(profile)},
+      {Enabled: 1, Begin: '19:00:00', End: END, AudioActParamInfo: copy(profile)},
+      {Enabled: 1, Begin: U, End: U, AudioActParamInfo: {AudioFileID: 0, WarnCount: 9, AudioVolume: 0}},
+    ];
+    day.Num = 4;
+  }
+  const h = harness({tz: 'America/North_Dakota/Beulah', armed, pages: {[P.outputs]: outputs}});
+  const preview = await h.call();
+  assert.equal(preview.status, 200); assert.equal(preview.body.cameras[0].pages.outputs.result, 'would_change');
+  assert.equal(h.state.puts.length, 0);
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.status, 200); assert.equal(r.body.cameras[0].result, 'matched');
+  assert.equal(r.body.compare_refreshed, true);
+  assert.deepEqual(h.state.puts.map(p => p.path), [P.intrusion, P.outputs]);
+  const after = h.state.pages.get(P.outputs);
+  assert.equal(M.outputsMatch(after, armed), true);
+  assert.deepEqual(after.Actions.map(a => [a.ActID, a.Enabled]), outputs.Actions.map(a => [a.ActID, a.Enabled]));
+  for (const day of M.outputDays(after.Actions.find(a => a.ActID === 28))) {
+    for (const period of day.TimeSectionInfos) assert.deepEqual(period.AudioActParamInfo, profile);
+  }
+  const write = h.state.puts.find(p => p.path === P.outputs);
+  assert.deepEqual(write.runsBeforePut[0].cameras[0].pages.outputs.before, outputs);
+  assert.ok(h.state.log.every(row => row.ok === true));
+});

@@ -28,6 +28,8 @@ export const MATCH_CSS = `
 .mw .mw-week>summary{cursor:pointer}
 .mw .mw-week ul{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:2px 12px;font-variant-numeric:tabular-nums}
 .mw .mw-last{font-size:12px;opacity:.7;margin:6px 0 0}
+.mw .mw-compare{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 14px;margin:8px 0;padding:10px;border:1px solid rgba(216,191,138,.25);border-radius:10px;overflow-wrap:anywhere}
+.mw .mw-compare ul{font-size:13px}.mw .mw-compare b{display:block;color:#e5cf9f;margin-bottom:4px}
 @media (max-width:560px){ .mw .mw-go{width:100%} .mw .mw-alt{flex:1} }
 `;
 
@@ -84,7 +86,7 @@ export const mwCanUndo = run => !!run && run.action==='apply' && run.runId!==nul
 export function makeMatch(dep){
   const {h, boldPaint} = dep;
   const ST = new Map();
-  const state = v => { if(!ST.has(v.k)) ST.set(v.k,{busy:'', msg:null, run:null, last:null, lastRead:false, sure:false, el:null, body:null}); return ST.get(v.k); };
+  const state = v => { if(!ST.has(v.k)) ST.set(v.k,{busy:'', msg:null, run:null, undoRun:null, last:null, lastRead:false, sure:false, el:null, body:null}); return ST.get(v.k); };
   const hooks = () => dep.hooks && dep.hooks.match;
 
   function box(v){
@@ -102,50 +104,75 @@ export function makeMatch(dep){
     return d.el;
   }
   async function readLast(v, d){
-    try{ const r = await hooks().last(v.k); if(r && r.ok) { d.last = r.data.last; draw(v, d); } }catch(_){ /* the card works without it */ }
+    try{ const r = await hooks().last(v.k); if(r && r.ok) { d.last = r.data.last; if(d.last && 'undoId' in d.last)d.undoId=d.last.undoId;draw(v, d); } }catch(_){ /* the card works without it */ }
   }
   async function go(v, d, label, job){
     if(d.busy) return;
+    if(dep.isLocked?.(v)){d.msg={tone:'warn',text:'A camera settings operation is still running. Wait for its result before checking or matching schedules.'};draw(v,d);return;}
     d.busy = label; d.msg = {tone:'run', text:label}; d.sure = false; draw(v, d);
     try{ await job(); }
-    catch(_){ d.msg = {tone:'err', text:'Something went wrong. Press again to check: it only changes what does not match.'}; }
-    finally{ d.busy = ''; if(d.msg && d.msg.tone==='run') d.msg = null; draw(v, d); }
+    catch(_){ d.msg = {tone:'err', text:'The outcome could not be confirmed. Use Verify now to read the current schedules.'}; }
+    finally{ d.busy = ''; if(d.msg && d.msg.tone==='run') d.msg = null; draw(v, d); if(dep.onIdle)dep.onIdle(v); }
   }
   function press(v, d){
     return go(v, d, 'Reading Watchful and setting each camera. This takes about a minute; keep this card open.', async ()=>{
       const r = await hooks().apply(v.k);
-      if(!r.ok){ d.msg = {tone:r.unlinked?'warn':'err', text:r.error}; return; }
+      if(!r.ok){ d.run=null;d.msg = {tone:r.unlinked?'warn':'err', text:r.error}; if(dep.onChecked)await dep.onChecked(v,{compareRefreshed:false,compareNote:'The Match action was not verified. Use Verify now before another change.'});return; }
       d.run = r.data; d.msg = mwSummary(r.data);
+      if(mwCanUndo(r.data)) d.undoRun=r.data;
+      if(dep.onChecked) await dep.onChecked(v,r.data);
       readLast(v, d);
-      if(dep.after) dep.after(v);
+    });
+  }
+  function verify(v,d=state(v)){
+    if(!hooks()?.preview) return;
+    if(d.el) d.el.open=true;
+    return go(v,d,'Reading Watchful and each camera. No camera settings are changed.',async()=>{
+      const r=await hooks().preview(v.k);
+      if(!r.ok){d.run=null;d.msg={tone:r.unlinked?'warn':'err',text:r.error};return;}
+      d.run=r.data;d.msg=mwSummary(r.data);
+      if(dep.onChecked) await dep.onChecked(v,r.data);
     });
   }
   function undo(v, d){
     if(!d.sure){ d.sure = true; draw(v, d); return; }
-    const id = d.run && d.run.runId; if(id===null || id===undefined) return;
+    const id = d.undoRun?.runId || d.undoId; if(id===null || id===undefined) return;
     return go(v, d, 'Putting back what the cameras had…', async ()=>{
       const r = await hooks().undo(id);
-      if(!r.ok){ d.msg = {tone:'err', text:r.error}; return; }
+      if(!r.ok){ d.run=null;d.msg = {tone:'err', text:r.error};if(dep.onChecked)await dep.onChecked(v,{compareRefreshed:false,compareNote:'Undo was not verified. Use Verify now to read the camera.'}); return; }
       d.run = r.data; d.msg = mwSummary(r.data);
+      if(r.data.cameras.length && r.data.cameras.every(c=>c.result==='undone')) {d.undoRun=null;d.undoId=null;}
+      if(dep.onChecked) await dep.onChecked(v,r.data);
       readLast(v, d);
-      if(dep.after) dep.after(v);
     });
   }
   function camRow(c){
     const w = mwWord(c.result);
+    const compare=(title,now,want)=>h('div',{class:'mw-compare'},
+      h('div',null,h('b',null,title+' · camera'),h('ul',null,...(now?.length?now:['Not read']).map(t=>h('li',{text:t})))),
+      h('div',null,h('b',null,'Watchful armed times'),h('ul',null,...(want?.length?want:['Not read']).map(t=>h('li',{text:t})))));
+    const ip=c.pages?.intrusion,op=c.pages?.outputs;
+    const plans=[];
+    if(ip) plans.push(compare('Intrusion',ip.now,ip.want));
+    for(const a of op?.acts||[]) plans.push(h('div',null,h('p',{class:'note',text:(a.act==='light'?'Light':'Sound')+' warning is '+(a.on?'on':'off')+'. '+(a.followsWeek?'Weekly plan is selected.':'Weekly mode has not been verified.')}),compare(a.act==='light'?'Light warning schedule':'Sound warning schedule',a.now,a.want)));
     return h('div',{class:'mw-cam'},
       h('h5',null,c.camera||'Camera',h('span',{class:'mw-tag '+w.tone,text:w.text})),
-      h('ul',null,...mwLines(c).map(x=>h('li',{class:x.note?'note':null,text:x.text}))));
+      h('ul',null,...mwLines(c).map(x=>h('li',{class:x.note?'note':null,text:x.text}))),
+      plans.length?h('details',{class:'mw-week'},h('summary',null,'Review camera and Watchful times'),...plans):null);
   }
   function draw(v, d){
     const kids = [];
-    kids.push(h('p',{class:'mw-what',text:'One press sets every camera on this unit to the Watchful site\'s armed times: the intrusion schedule and the light and sound warning schedules. Each camera is read back after. Lights and sound stay switched on or off as they are.'}));
+    kids.push(h('p',{class:'mw-what',text:'Verify now reads the schedules for your review. Match Watchful applies the site’s armed times to the supported intrusion, light and sound warning schedules, then reads them back. Each light and sound switch keeps its current on/off setting. Unread or unsupported plans stay flagged.'}));
     const top = h('div',{class:'mw-top'});
-    top.append(h('button',{class:'mw-go',type:'button',disabled:!!d.busy,onclick:()=>press(v, d)},d.busy && !/Putting/.test(d.busy) ? 'Matching…' : 'Match Watchful'));
-    if(mwCanUndo(d.run)) top.append(h('button',{class:'mw-alt'+(d.sure?' sure':''),type:'button',disabled:!!d.busy,onclick:()=>undo(v, d)},d.sure ? 'Tap again to undo' : 'Undo'));
+    if(hooks()?.preview) top.append(h('button',{class:'mw-alt',type:'button',disabled:!!d.busy,onclick:()=>verify(v,d)},'Verify now'));
+    top.append(h('button',{class:'mw-go',type:'button',disabled:!!d.busy,onclick:()=>press(v, d)},d.busy && /setting each/.test(d.busy) ? 'Matching…' : 'Match Watchful'));
+    if(dep.adjust) top.append(h('button',{class:'mw-alt',type:'button',disabled:!!d.busy,onclick:()=>dep.adjust(v)},'Adjust camera settings'));
+    if(mwCanUndo(d.undoRun) || d.undoId>0) top.append(h('button',{class:'mw-alt'+(d.sure?' sure':''),type:'button',disabled:!!d.busy,onclick:()=>undo(v, d)},d.sure ? 'Tap again to undo' : 'Undo'));
     kids.push(top);
     if(d.msg) kids.push(h('div',{class:'mw-msg '+(d.msg.tone||''),role:d.msg.tone==='err'?'alert':'status',text:d.msg.text}));
     if(d.run){
+      if(d.run.checkedAt) kids.push(h('p',{class:'mw-last',text:'Check completed: '+new Date(d.run.checkedAt).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' Central'}));
+      if(!d.run.compareRefreshed) kids.push(h('p',{class:'mw-msg warn',text:d.run.compareNote||'The saved Schedule vs Watchful comparison has not been refreshed. Use these camera readings for this check.'}));
       for(const c of d.run.cameras) kids.push(camRow(c));
       if(d.run.site && d.run.site.week && d.run.site.week.length){
         kids.push(h('details',{class:'mw-week'},h('summary',null,'Watchful armed times'+(d.run.site.name?' · '+d.run.site.name:'')),h('ul',null,...d.run.site.week.map(t=>h('li',{text:t})))));
@@ -159,5 +186,6 @@ export function makeMatch(dep){
     }
     d.body.replaceChildren(...kids);
   }
-  return {box};
+  function invalidate(v){const d=ST.get(v.k);if(d){d.run=null;d.msg={tone:'warn',text:'Camera settings changed. Use Verify now to check the current schedules.'};draw(v,d);}}
+  return {box,verify,invalidate,busy:v=>!!ST.get(v.k)?.busy};
 }

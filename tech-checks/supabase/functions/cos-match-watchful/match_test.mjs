@@ -62,12 +62,18 @@ test('a day with no armed time switches the block off', () => {
   assert.equal(wed.TimeSectionInfos.length, 1); assert.equal(wed.TimeSectionInfos[0].Enabled, 0);
   assert.equal(M.outputsMatch(b.data, { ...armed, 3: [] }), true);
 });
-test('no light or sound schedule on the camera is fine', () => {
+test('an absent warning plan is unverified, including a PTZ with only a sound plan', () => {
   const b = M.buildOutputs({ Actions: [{ ActID: 24, Enabled: 0 }] }, armed);
-  assert.equal(b.ok, true); assert.equal(b.changed, false); assert.deepEqual(b.acts, []);
+  assert.equal(b.ok, false); assert.match(b.why, /no independent light or sound warning week plan/);
+  assert.equal(M.outputsMatch({ Actions: [] }, armed), false);
+  for (const missing of [28, 29]) {
+    const l = link(); l.Actions = l.Actions.filter(a => a.ActID !== missing);
+    assert.equal(M.outputsMatch(l, armed), false);
+    assert.match(M.buildOutputs(l, armed).why, new RegExp('independent ' + (missing === 29 ? 'light' : 'sound')));
+  }
 });
 test('the nightly check page (Sunday first) is read the same way', () => {
-  const sec = l => [...l.map(x => { const [B, E] = x.split('-'); return { Begin: B, End: E }; }), { Begin: U, End: U }];
+  const sec = l => Array.from({ length: 4 }, (_, i) => { const [B, E] = l[i]?.split('-') ?? [U, U]; return { Begin: B, End: E }; });
   const legacy = { DayNum: 7, Day: [0, 1, 2, 3, 4, 5, 6].map(ID => ({ ID, SectionNum: 4, TimeSection: sec(armed[ID]) })) };
   assert.equal(M.legacyMatches(legacy, armed), true);
   legacy.Day[1].TimeSection[0].End = '06:00:00';
@@ -102,4 +108,206 @@ test('saved values compare the same whatever the key order, and go back in the c
   assert.equal(M.same(cam, fromDb), true);
   assert.equal(M.same(cam, { ...fromDb, Enabled: 0 }), false);
   assert.equal(JSON.stringify(M.orderLike(cam, fromDb)), JSON.stringify(cam));
+});
+
+const allDay = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, ['00:00:00-23:59:59']]));
+const legacyOf = p => ({ DayNum: 7, Day: p.Days.map(d => ({ ID: M.wdayOf(d.ID), SectionNum: d.TimeSectionInfos.length, TimeSection: structuredClone(d.TimeSectionInfos) })) });
+
+test('duplicate or missing day IDs fail both preview and readback on every schedule format', () => {
+  const p = plan(); p.Days[6].ID = 1;
+  assert.equal(M.build('intrusion', p, allDay).ok, false);
+  assert.equal(M.matches('intrusion', p, allDay), false);
+  const l = M.buildOutputs(link(), allDay).data;
+  M.outputDays(l.Actions.find(a => a.ActID === 28))[6].ID = 1;
+  assert.equal(M.buildOutputs(l, allDay).ok, false);
+  assert.equal(M.outputsMatch(l, allDay), false);
+  const legacy = legacyOf(plan()); legacy.Day[0].ID = legacy.Day[1].ID;
+  assert.equal(M.legacyMatches(legacy, allDay), false);
+  assert.equal(M.comparisonSafe(legacy), false);
+  const malformed = legacyOf(plan()); malformed.Day.find(d => d.ID === 0).ID = null;
+  assert.equal(M.legacyMatches(malformed, allDay), false);
+  const booleanDay = plan(); booleanDay.Days[0].ID = true;
+  assert.equal(M.matches('intrusion', booleanDay, allDay), false);
+});
+
+test('numeric, boolean and string off flags never contribute detection time', () => {
+  for (const off of [0, false, '0']) {
+    const p = plan(); p.Days[0].TimeSectionInfos[0].Enabled = off;
+    assert.deepEqual(M.camDay(p.Days[0].TimeSectionInfos), []);
+    assert.equal(M.matches('intrusion', p, allDay), false);
+    const legacy = legacyOf(p);
+    assert.equal(M.legacyMatches(legacy, allDay), false);
+    assert.equal(M.comparisonSafe(legacy), false);
+  }
+  for (const unknown of [null, 'yes', 2]) {
+    const p = plan(); p.Days[0].TimeSectionInfos[0].Enabled = unknown;
+    assert.equal(M.build('intrusion', p, allDay).ok, false);
+    assert.equal(M.matches('intrusion', p, allDay), false);
+  }
+});
+
+test('the intrusion root switch is preserved and distinct from the times comparison', () => {
+  const p = plan(); p.Enabled = false;
+  assert.equal(M.matches('intrusion', p, allDay), true);
+  const b = M.build('intrusion', p, armed);
+  assert.equal(b.ok, true); assert.equal(b.data.Enabled, false);
+  assert.equal(M.enabled(b.data.Enabled), false);
+});
+
+test('missing or unknown warning modes and switches cannot default to a verified week plan', () => {
+  for (const mode of [undefined, null, 2, 'auto']) {
+    const l = M.buildOutputs(link(), allDay).data;
+    l.Actions.find(a => a.ActID === 28).ActParam.TimeMode = mode;
+    assert.equal(M.outputsMatch(l, allDay), false);
+    assert.equal(M.buildOutputs(l, allDay).ok, false);
+  }
+  const l = link(); delete l.Actions.find(a => a.ActID === 29).Enabled;
+  assert.equal(M.buildOutputs(l, armed).ok, false);
+  assert.equal(M.alarmOutputs(l).light, null);
+});
+
+test('warning periods with different clips, counts or volumes are held when times need changing', () => {
+  const l = link();
+  const days = M.outputDays(l.Actions.find(a => a.ActID === 28));
+  const morning = days[0].TimeSectionInfos[0];
+  morning.End = '05:00:00'; morning.AudioActParamInfo = { AudioFileID: 0, WarnCount: 1, AudioVolume: 20 };
+  days[0].TimeSectionInfos.push({ Enabled: 1, Begin: '18:00:00', End: '23:59:59', AudioActParamInfo: { AudioFileID: 2, WarnCount: 3, AudioVolume: 90 } });
+  days[0].Num = 2;
+  const original = structuredClone(l);
+  const b = M.buildOutputs(l, allDay);
+  assert.equal(b.ok, false); assert.match(b.why, /different settings.*day 1/);
+  assert.deepEqual(l, original);
+  // An already matching day keeps its distinct periods. No template replaces them.
+  const keep = M.buildOutputs(l, armed);
+  assert.equal(keep.ok, true);
+  assert.deepEqual(M.outputDays(keep.data.Actions.find(a => a.ActID === 28))[0], days[0]);
+});
+
+test('readback verifies the retained warning switch, clip, count, volume and other actions', () => {
+  const expected = M.buildOutputs(link(), armed).data;
+  const changes = [
+    l => { l.Actions.find(a => a.ActID === 29).Enabled = 1; },
+    l => { M.outputDays(l.Actions.find(a => a.ActID === 28))[0].TimeSectionInfos[0].AudioActParamInfo.AudioFileID = 2; },
+    l => { M.outputDays(l.Actions.find(a => a.ActID === 28))[0].TimeSectionInfos[0].AudioActParamInfo.WarnCount = 7; },
+    l => { M.outputDays(l.Actions.find(a => a.ActID === 28))[0].TimeSectionInfos[0].AudioActParamInfo.AudioVolume = 12; },
+    l => { l.Actions.find(a => a.ActID === 25).ActParam.Luminance = 99; },
+  ];
+  for (const change of changes) {
+    const observed = structuredClone(expected); change(observed);
+    assert.equal(M.outputsMatch(observed, armed), true); // times alone still match
+    assert.equal(M.outputsMatch(observed, armed, expected), false);
+  }
+  const reordered = Object.fromEntries(Object.entries(expected).reverse());
+  assert.equal(M.outputsMatch(reordered, armed, expected), true);
+});
+
+test('the native and legacy read must agree even when the native schedule already matched', () => {
+  const native = M.build('intrusion', plan(), armed).data;
+  const legacy = legacyOf(native);
+  assert.equal(M.legacyFollows(legacy, native), true);
+  assert.equal(M.comparisonSafe(legacy), true);
+  legacy.Day[0].TimeSection[0].End = '04:00:00';
+  assert.equal(M.legacyFollows(legacy, native), false);
+  assert.equal(M.legacyFollows(undefined, native), false);
+  assert.equal(M.legacyFollows(legacy, undefined), false);
+});
+
+test('malformed Watchful ranges are held rather than interpreted as off', () => {
+  for (const range of ['18:00:00-05:00:00', '05:00:00-05:00:00', '00:00:00-23:59:59-extra', 'no time']) {
+    const bad = { ...armed, 1: [range] };
+    assert.equal(M.watchfulDay(bad, 1), null);
+    assert.equal(M.build('intrusion', plan(), bad).ok, false);
+    assert.equal(M.buildOutputs(link(), bad).ok, false);
+  }
+});
+
+test('output capacity is never truncated and duplicate action IDs are held', () => {
+  const many = { ...armed, 1: ['01:00-02:00', '03:00-04:00', '05:00-06:00', '07:00-08:00', '09:00-10:00'] };
+  assert.match(M.buildOutputs(link(), many).why, /5 blocks/);
+  const l = link(); l.Actions.push(structuredClone(l.Actions.find(a => a.ActID === 28)));
+  assert.equal(M.buildOutputs(l, armed).ok, false);
+  assert.equal(M.outputsMatch(l, armed), false);
+});
+
+test('reported day and slot counts must match the actual arrays', () => {
+  for (const change of [p => { p.Num = 6; }, p => { p.Days[0].Num = 1; }]) {
+    const p = plan(); change(p);
+    assert.equal(M.build('intrusion', p, allDay).ok, false);
+    assert.equal(M.matches('intrusion', p, allDay), false);
+    assert.equal(M.readIntrusionDays(p), null);
+  }
+  const l = M.buildOutputs(link(), allDay).data;
+  M.outputDays(l.Actions.find(a => a.ActID === 28))[0].Num = 0;
+  assert.equal(M.buildOutputs(l, allDay).ok, false);
+  assert.equal(M.outputsMatch(l, allDay), false);
+  const old = legacyOf(plan()); old.Day[0].SectionNum = 0;
+  assert.equal(M.legacyMatches(old, allDay), false);
+  assert.equal(M.comparisonSafe(old), false);
+});
+
+test('a disabled day stays off and needs review before adding armed time', () => {
+  const p = plan(); p.Days[0].Enabled = false;
+  assert.deepEqual(M.readIntrusionDays(p)[0].now, []);
+  assert.equal(M.matches('intrusion', p, allDay), false);
+  assert.match(M.build('intrusion', p, allDay).why, /day 1 is switched off/);
+  const offMonday = { ...allDay, 1: [] };
+  assert.equal(M.matches('intrusion', p, offMonday), true);
+  assert.equal(M.build('intrusion', p, offMonday).data.Days[0].Enabled, false);
+  const l = M.buildOutputs(link(), allDay).data;
+  M.outputDays(l.Actions.find(a => a.ActID === 28))[0].Enabled = 0;
+  assert.equal(M.outputsMatch(l, allDay), false);
+  assert.match(M.buildOutputs(l, allDay).why, /switched off for day 1/);
+});
+
+test('warning updates preserve the active profile when earlier disabled and sentinel slots have other defaults', () => {
+  for (const flag of [1, true, '1']) for (const twoActive of [false, true]) {
+    const current = link(), sound = current.Actions.find(a => a.ActID === 28);
+    const day = M.outputDays(sound)[0], profile = {AudioFileID: 7, WarnCount: 2, AudioVolume: 81};
+    const off = typeof flag === 'boolean' ? false : typeof flag === 'string' ? '0' : 0;
+    day.TimeSectionInfos = [
+      {Enabled: off, Begin: '00:00:00', End: '23:59:59', AudioActParamInfo: {AudioFileID: 0, WarnCount: 1, AudioVolume: 0}},
+      {Enabled: flag, Begin: '00:00:00', End: '05:00:00', AudioActParamInfo: structuredClone(profile)},
+      ...(twoActive ? [{Enabled: flag, Begin: '18:00:00', End: '23:59:59', AudioActParamInfo: structuredClone(profile)}] : []),
+      {Enabled: flag, Begin: U, End: U, AudioActParamInfo: {AudioFileID: 2, WarnCount: 9, AudioVolume: 10}},
+    ];
+    day.Num = day.TimeSectionInfos.length;
+    const before = structuredClone(current), b = M.buildOutputs(current, allDay);
+    assert.equal(b.ok, true); assert.equal(b.changed, true);
+    const after = M.outputDays(b.data.Actions.find(a => a.ActID === 28))[0];
+    assert.equal(after.Num, 1);
+    assert.deepEqual(after.TimeSectionInfos[0], {Enabled: flag, Begin: '00:00:00', End: '23:59:59', AudioActParamInfo: profile});
+    assert.deepEqual(b.data.Actions.map(a => [a.ActID, a.Enabled]), before.Actions.map(a => [a.ActID, a.Enabled]));
+    assert.deepEqual(current, before);
+    assert.equal(M.outputsMatch(b.data, allDay, b.data), true);
+  }
+});
+
+test('inactive defaults cannot excuse differing active profiles or choose an ambiguous all-off profile', () => {
+  for (const active of [true, false]) {
+    const current = link(), day = M.outputDays(current.Actions.find(a => a.ActID === 28))[0];
+    day.TimeSectionInfos = [
+      {Enabled: 0, Begin: U, End: U, AudioActParamInfo: {AudioFileID: 0, WarnCount: 1, AudioVolume: 0}},
+      {Enabled: active ? 1 : 0, Begin: '00:00:00', End: '05:00:00', AudioActParamInfo: {AudioFileID: 1, WarnCount: 2, AudioVolume: 80}},
+      {Enabled: active ? 1 : 0, Begin: '18:00:00', End: '23:59:59', AudioActParamInfo: {AudioFileID: 2, WarnCount: 2, AudioVolume: 80}},
+    ];
+    day.Num = 3;
+    const before = structuredClone(current), b = M.buildOutputs(current, allDay);
+    assert.equal(b.ok, false); assert.match(b.why, /different settings.*day 1/);
+    assert.deepEqual(current, before);
+  }
+});
+
+test('malformed inactive warning slots are still held before template selection', () => {
+  for (const invalid of [
+    {Enabled: 0, Begin: 'not-a-time', End: U},
+    {Enabled: 'unknown', Begin: U, End: U},
+    {Enabled: 0, Begin: '18:00:00', End: '05:00:00'},
+  ]) {
+    const current = link(), day = M.outputDays(current.Actions.find(a => a.ActID === 28))[0];
+    day.TimeSectionInfos.push({...invalid, AudioActParamInfo: {AudioFileID: 99}});
+    day.Num = 2;
+    const before = structuredClone(current), b = M.buildOutputs(current, armed);
+    assert.equal(b.ok, false); assert.match(b.why, /time slots or enabled flags/);
+    assert.deepEqual(current, before);
+  }
 });

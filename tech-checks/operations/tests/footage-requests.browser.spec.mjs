@@ -2,6 +2,7 @@ import {test, expect} from '@playwright/test';
 import {mountFleet, fresh} from './fleet-dashboard-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
 import {readFileSync} from 'node:fs';
+import {syntheticFootageDecoder} from './helpers/footage-decoder-fixture.mjs';
 
 // 13 Dec 2026 (James: offload to the phone, keep nothing unless needed, then Drive): a clip comes back as the video itself
 const CLIP = readFileSync(new URL('./fixtures/wall-one-frame.mp4', import.meta.url));
@@ -88,6 +89,7 @@ test('the Footage tab finds footage on every camera, pulls clips under a request
 // in the footage"): type part of a customer's name, pick its unit, say what to look for; COS turns each motion moment
 // into a still on the phone, the server scores each, and the best match comes first with Pull 30 s here.
 test('the Footage tab finds a unit by customer and lets COS look for what was asked', async ({page}) => {
+  await syntheticFootageDecoder(page);
   const rows = [unit('HELIOS 001', {site: 'Acme Lumber'}), unit('SPOTTER 002', {site: 'Kiewit Bridge'}), unit('SPOTTER 003', {site: 'Kiewit Bridge'})];
   // the finder runs on the phone; here a stand-in sees a person and a bag in the second still only
   await page.addInitScript(() => { let n = 0; window.__COS_TEST_DETECT__ = async () => (++n === 2
@@ -126,7 +128,7 @@ test('the Footage tab finds a unit by customer and lets COS look for what was as
     await inBoard(host, root => root.querySelector('#footBody .ft-sugi.cust').click());
     await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-custunits .ft-quick')][1].click());
   }
-  expect(await inBoard(host, root => root.querySelector('#footBody .ft-sel').textContent)).toBe('Spotter 003 · Kiewit Bridge');
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-sel').textContent)).toBe('Spotter 003 · Kiewit Bridge · Camera recordings');
   // say what to look for; the button says Find it
   await inBoard(host, root => {
     const set = (l, v) => { const i = root.querySelector('#footBody input[aria-label="' + l + '"]'); i.value = v; i.dispatchEvent(new Event('change')); };
@@ -139,12 +141,12 @@ test('the Footage tab finds a unit by customer and lets COS look for what was as
   expect(asked.filter(a => a.action === 'clip').map(a => [a.camera_id, a.seconds, a.to])).toEqual([[417, 5, 'phone'], [417, 5, 'phone'], [417, 5, 'phone']]);
   expect(asked.filter(a => a.action === 'look').length).toBe(0);
   const hit = await inBoard(host, root => root.querySelector('#footBody .ft-look.hit').textContent);
-  expect(hit).toContain('Clear');
+  expect(hit).toContain('Subject detected');
   expect(hit).toContain('Seen: Person 91%, Bag 55%');
   expect(hit).toContain('5:05:01 AM');
-  expect(await inBoard(host, root => root.querySelector('#footBody .ft-lookbox > p.note').textContent)).toContain('looks on this phone for people, bags');
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-lookbox > p.note').textContent)).toContain('looks on this phone for people in sampled still pictures');
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-look.hit img').getAttribute('src'))).toMatch(/^blob:/);
-  expect(await inBoard(host, root => root.querySelector('#footBody .ft-lookbox details summary').textContent)).toBe('Not it (2)');
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-lookbox details summary').textContent)).toBe('No subject detected in these samples (2)');
   if (process.env.SHOT_DIR) {
     await inBoard(host, root => root.querySelector('#footBody .ft-lookbox').scrollIntoView({block: 'start'})); await page.waitForTimeout(300);
     await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-look.png'});
@@ -210,7 +212,7 @@ test('the Footage tab says whether Watchful dispatched at the picked site and pu
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON(); asked.push(body);
     const json = body.action === 'requests' ? {clips: []}
-      : body.action === 'alarms' ? {site: {id: '8122503e-1ac1-41b8-a5e0-4a9c225a9c53', name: 'Blazer Building Southwest - Hartwood at Windstone'}, hours: body.hours, readAt: ago(0), alarms: [
+      : body.action === 'alarms' ? {site: {id: '8122503e-1ac1-41b8-a5e0-4a9c225a9c53', name: 'Blazer Building Southwest - Hartwood at Windstone'}, hours: body.hours, range: {begin: body.begin || Math.floor(now/1000-body.hours*3600),end:body.end || Math.floor(now/1000)}, complete:true, readAt: ago(0), alarms: [
           {ref: 'A-3', at: ago(10), status: 'other', title: 'Activity', seen: 'Two individuals are observed walking on site.', by: 'Monitoring Team Watchful', outcome: 'Recorded as other', done: [], doneAt: null, open: false, handled: 'Monitoring Team Watchful'},
           {ref: 'A-2', at: ago(40), status: 'intruder', title: 'Intruder', seen: 'A person is walking across the construction site.', by: 'AI', outcome: 'Recorded as trespass', done: ['police'], doneAt: ago(14), open: false, handled: 'Monitoring Team Watchful'},
           {ref: 'A-1', at: ago(90), status: 'false alarm', title: 'False alarm', seen: 'A car on the road.', by: 'AI', outcome: 'Confirmed as a false alarm', done: [], doneAt: null, open: false, handled: 'Quill'}]}
@@ -230,7 +232,7 @@ test('the Footage tab says whether Watchful dispatched at the picked site and pu
   expect(alarm.site).toBe('Blazer Building Southwest: Hartwood at Windstone');
   expect(alarm.hours).toBe(24);
   // the police one and the open "other" one are listed; the false alarm is folded
-  expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-alarms > .ft-als .ft-al-b')].map(b => b.textContent))).toEqual(['No dispatch', 'Police called']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-alarms > .ft-als .ft-al-b')].map(b => b.textContent))).toEqual(['No dispatch action recorded', 'Police called']);
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-alarms details summary').textContent)).toBe('False alarms and no threat (1)');
   if (process.env.SHOT_DIR) {
     await inBoard(host, root => root.querySelector('#footBody .ft-alarms').scrollIntoView({block: 'start'})); await page.waitForTimeout(300);
@@ -244,5 +246,6 @@ test('the Footage tab says whether Watchful dispatched at the picked site and pu
   expect(Math.abs(search.begin - (at - 300))).toBeLessThan(120);
   // 3 days asks again
   await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-alarms .ft-quick')].find(b => b.textContent === 'Last 3 days').click());
-  await expect.poll(() => asked.filter(a => a.action === 'alarms').map(a => a.hours)).toEqual([24, 72]);
+  await expect.poll(() => asked.filter(a => a.action === 'alarms').at(-1)?.hours).toBe(72);
+  expect(asked.filter(a=>a.action==='alarms').at(-1)?.begin).toBeUndefined();
 });

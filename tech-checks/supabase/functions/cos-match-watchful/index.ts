@@ -30,6 +30,11 @@ const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 // Live on every unit since 14 Dec 2026 (James: "Yes", then "Match"). Set MATCH_WATCHFUL_LIVE=off to go back to lab only.
 const LIVE = (Deno.env.get('MATCH_WATCHFUL_LIVE') ?? 'on') !== 'off';
 const LAB = new Set(['HELIOS 012']);
+// These current IANA zone eras both use -06:00 + US daylight-saving rules.
+// Beulah has followed Central time since 2010-11-07; retain its real identifier.
+// This is for current recurring schedules, not historical timestamp conversion.
+// https://data.iana.org/time-zones/tzdb/northamerica
+const WATCHFUL_CENTRAL_ZONES = new Set(['America/Chicago', 'America/North_Dakota/Beulah']);
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const L = '/LAPI/V1.0/';
 const INFO = L + 'System/DeviceInfo';
@@ -39,7 +44,8 @@ const PAGE = {
 } as const;
 const DISARM = L + 'Channels/0/System/ShieldLinkage';        // read only
 const LEGACY = L + 'Channel/0/Plan/WeekPlan/IntrosionZone'; // read only: what the nightly schedule check reads
-const READS = new Set([INFO, PAGE.intrusion.path, PAGE.outputs.path, DISARM, LEGACY]);
+const RULE = L + 'Channels/0/Smart/IntrusionDetection/Rule'; // read only: matching times does not enable detection
+const READS = new Set([INFO, PAGE.intrusion.path, PAGE.outputs.path, DISARM, LEGACY, RULE]);
 const WRITES = new Set([PAGE.intrusion.path, PAGE.outputs.path]);
 type PageName = keyof typeof PAGE;
 
@@ -142,7 +148,7 @@ Deno.serve(async request => {
   if ((action === 'apply' || action === 'undo') && !mayWrite) return reply({ error: 'Match Watchful is being tested on the lab unit first. It is not switched on for ' + unit + ' yet.', live: false }, 409);
 
   // ---------- the Watchful site and its schedule (live)
-  let armed: M.Armed | null = null, site: any = null;
+  let armed: M.Armed | null = null, site: any = null, watchfulCheckedAt: string | null = null;
   if (action === 'undo') { armed = undoRun.armed; site = { id: undoRun.watchful_project_id, name: undoRun.watchful_name }; }
   else {
     let pid: string | null = null;
@@ -160,35 +166,70 @@ Deno.serve(async request => {
     if (!pid) return reply({ error: 'This unit is not linked to a Watchful site in COS, so there is nothing to match.', unlinked: true }, 409);
     const email = Deno.env.get('WATCHFUL_BOT_EMAIL'), pw = Deno.env.get('WATCHFUL_BOT_PASSWORD');
     if (!email || !pw) return reply({ error: 'COS has no Watchful login for reading schedules.' }, 503);
-    try { site = await readSite(await signIn(email, pw), pid); armed = site.armed; }
+    try { site = await readSite(await signIn(email, pw), pid); watchfulCheckedAt = new Date().toISOString(); armed = site.armed; }
     catch (e) { return reply({ error: 'Watchful could not be read just now, so nothing was changed. (' + String((e as Error)?.message || e).slice(0, 80) + ')' }, 502); }
     if (site.archived) return reply({ error: 'The Watchful site for this unit is archived, so nothing was changed.' }, 409);
-    if (site.tz && site.tz !== 'America/Chicago') return reply({ error: 'The Watchful site is set to ' + site.tz + ' time and the cameras run on Central time, so COS will not copy the times across.', site: site.name }, 409);
+    const reportedZone = typeof site.tz === 'string' ? site.tz : '';
+    if (!WATCHFUL_CENTRAL_ZONES.has(reportedZone)) return reply({ error: 'The Watchful site’s Central time zone could not be verified (' + (reportedZone || 'not reported') + '), so COS will not copy the times across.', site: site.name }, 409);
   }
 
   // ---------- the unit's cameras
   const { data: devs } = await db.from('camera_devices').select('id, unit_key, device_name, device_model, device_serial, activation_state').eq('unit_key', unit).order('device_name');
-  const cams = (devs ?? []).filter((c: any) => /^ALI-/i.test(String(c.device_model ?? '')) && !/^ALI-(NR|HR)/i.test(String(c.device_model ?? '')) && c.activation_state !== 'deactivated')
-    .filter((c: any) => action !== 'undo' || (undoRun.cameras ?? []).some((x: any) => x.id === c.id)).slice(0, 6);
+  const eligible = (devs ?? []).filter((c: any) => /^ALI-/i.test(String(c.device_model ?? '')) && !/^ALI-(NR|HR)/i.test(String(c.device_model ?? '')) && c.activation_state !== 'deactivated');
+  const attempted = (p: any) => p?.written === true || p?.attempted === true;
+  let undoTargets: { id: number; camera: string; pages: string[] }[] = [];
+  if (action === 'undo') {
+    const savedCams = undoRun.cameras;
+    if (!Array.isArray(savedCams) || savedCams.some((c: any) => !c?.pages || typeof c.pages !== 'object' || Array.isArray(c.pages)))
+      return reply({ error: 'The saved restore record is incomplete. No camera was changed and the original record remains available for review.' }, 409);
+    undoTargets = savedCams.map((c: any) => ({ id: Number(c.id), camera: String(c.camera ?? 'Camera ' + c.id),
+      pages: Object.entries(c.pages).filter(([, p]) => attempted(p)).map(([name]) => name) })).filter(c => c.pages.length > 0);
+    if (!undoTargets.length) return reply({ error: 'That run has no recorded camera write to restore.' }, 409);
+    if (new Set(undoTargets.map(c => c.id)).size !== undoTargets.length || undoTargets.some(c => !Number.isInteger(c.id) || c.id <= 0 || c.pages.some(name => !Object.prototype.hasOwnProperty.call(PAGE, name))))
+      return reply({ error: 'The saved restore targets could not be verified. No camera was changed and the original record remains available for review.' }, 409);
+  }
+  // Restore obligations come from the saved run. A moved, removed or deactivated camera must remain visible as blocked,
+  // rather than disappearing from the loop and allowing the whole run to be incorrectly marked undone.
+  const cams = action !== 'undo' ? eligible : undoTargets.map(saved => {
+    const current = eligible.find((c: any) => Number(c.id) === saved.id);
+    if (current) return current;
+    const known = (devs ?? []).find((c: any) => Number(c.id) === saved.id);
+    const reason = known?.activation_state === 'deactivated' ? 'This camera is now deactivated.'
+      : known ? 'This camera is no longer an eligible Alibi camera.' : 'This camera is no longer listed on the original unit; it may have moved or been removed.';
+    return { id: saved.id, device_name: saved.camera, restore_pages: saved.pages,
+      restore_blocked: reason + ' Its saved original has not been verified restored. Confirm its identity and placement before retrying Undo.' };
+  });
   if (!cams.length) return reply({ error: 'COS has no Alibi cameras on ' + unit + '.' }, 409);
-  const { data: cred } = await db.rpc('get_camera_playback_secrets');
-  const c0 = Array.isArray(cred) ? cred[0] : cred;
-  if (!c0?.username) return reply({ error: 'COS has no stored camera login.' }, 503);
-  const passwords = [c0.password, ...((c0.alt_passwords ?? []) as string[])].filter((x, i, a) => !!x && a.indexOf(x) === i);
+  if (cams.length > 6) return reply({ error: 'This unit has more than six cameras. Review them in smaller groups before applying schedules; nothing was changed.' }, 409);
+  let c0: any = null, passwords: string[] = [];
+  if (cams.some((c: any) => !c.restore_blocked)) {
+    const { data: cred } = await db.rpc('get_camera_playback_secrets');
+    c0 = Array.isArray(cred) ? cred[0] : cred;
+    if (!c0?.username) return reply({ error: 'COS has no stored camera login.' }, 503);
+    passwords = [c0.password, ...((c0.alt_passwords ?? []) as string[])].filter((x, i, a) => !!x && a.indexOf(x) === i);
+  }
 
   // the run is saved before any camera is written, and again after each camera
   let run: any = { id: null, unit_key: unit, watchful_project_id: site?.id ?? null, watchful_name: site?.name ?? null, armed, by_user: who.id, by_email: who.email, cameras: [] as any[] };
   const save = async () => { const { data, error } = await db.rpc('cos_match_watchful_save_v1', { p: run }); if (error) throw new Error('could not save the run: ' + error.message); run.id = data; };
   if (action === 'apply') { try { await save(); } catch (e) { return reply({ error: 'COS could not save what the cameras have now, so nothing was changed.' }, 503); } }
 
+  // The comparison card must use fresh observed data, not a second cache from before this check.
+  // Undo uses a historical Watchful snapshot solely to describe what was restored. Never publish it as a fresh read.
+  let watchfulSaved = false;
+  if (action !== 'undo' && site && [0, 1, 2, 3, 4, 5, 6].every(d => M.watchfulDay(armed!, d) !== null)) {
+    try { const r = await db.rpc('cos_sched_watchful_save_v1', { p_rows: [{ id: site.id, name: site.name, tz: site.tz, armed }] }); watchfulSaved = !r.error && Number(r.data) === 1; } catch { /* surfaced in compare_note */ }
+  }
   const results: any[] = [];
-  // James, 14 Dec 2026: "when does it reduce the numbers". Schedule vs Watchful compares the week plan the overnight SD check
-  // saved, so after a press it showed the old plan until the next night. Each camera's plan, read after the press, is
-  // saved the same way, so the comparison shows what the cameras have now. Read only at the camera.
-  const plans: any[] = [];
   for (const cam of cams as any[]) {
-    const out: any = { id: cam.id, camera: cam.device_name, result: 'read', pages: {} };
+    const out: any = { id: cam.id, camera: cam.device_name, result: 'read', pages: {}, warnings: [], compare_refreshed: false };
+    const warn = (note: string) => { if (!out.warnings.includes(note)) out.warnings.push(note); };
     results.push(out);
+    if (cam.restore_blocked) {
+      out.result = 'partly'; out.note = cam.restore_blocked; warn(cam.restore_blocked);
+      out.pages = Object.fromEntries(cam.restore_pages.map((name: PageName) => [name, { label: PAGE[name].label, result: 'left', note: cam.restore_blocked, restore_verified: false }]));
+      continue;
+    }
     try {
       const { data: t } = await db.rpc('cos_wall_targets_v1', { p_limit: 1, p_camera: cam.id });
       const tg = (t ?? [])[0];
@@ -202,10 +243,44 @@ Deno.serve(async request => {
       if (!s) throw last ?? new Error('login refused');
       const read = async (path: string) => { const r = await get(s, path); return r.json?.ResponseCode === 0 ? (r.json.Data ?? null) : undefined; };
       const info = await read(INFO);
-      if (cam.device_serial && String(info?.SerialNumber ?? '').trim() !== String(cam.device_serial).trim()) throw new Error('This is not the camera COS expects at that address (serial ' + String(info?.SerialNumber ?? '?') + '), so it was left alone.');
+      const expectedSerial = String(cam.device_serial ?? '').trim(), observedSerial = String(info?.SerialNumber ?? '').trim();
+      if (expectedSerial && observedSerial && observedSerial !== expectedSerial) throw new Error('This is not the camera COS expects at that address (serial ' + observedSerial + '), so it was left alone.');
+      if (!expectedSerial || !observedSerial) {
+        const identityNote = 'The stored and live camera serial numbers could not both be verified. Confirm this camera’s identity before changing it.';
+        if (action !== 'preview') throw new Error(identityNote);
+        warn(identityNote);
+      }
+      const rule = await read(RULE).catch(() => undefined);
+      out.intrusion_enabled = M.enabled(rule?.Enabled);
+      if (out.intrusion_enabled === false) warn('Intrusion detection is switched off. Matching its times does not switch it on.');
+      else if (out.intrusion_enabled === null) warn('The intrusion detection switch could not be verified.');
       const disarm = await read(DISARM).catch(() => undefined);
-      if (disarm && Number(disarm.Mode ?? 0) !== 0) out.disarm_note = 'The camera\'s disarm schedule is switched on, so it can still hold the lights and sound off at some times. COS left it as it is.';
-      if (who.lab && body.raw === true) out.raw = { disarm, legacy: await read(LEGACY).catch(() => undefined) };
+      const mode = disarm?.Mode;
+      const knownMode = typeof mode === 'number' && Number.isInteger(mode) && mode >= 0 || typeof mode === 'string' && /^\d+$/.test(mode);
+      if (!knownMode)
+        out.disarm_note = 'The disarm override could not be verified; it may hold warnings off.';
+      else if (Number(mode) !== 0) out.disarm_note = 'The camera\'s disarm schedule is switched on, so it can still hold the lights and sound off at some times. COS left it as it is.';
+      if (out.disarm_note) warn(out.disarm_note);
+      if (who.lab && body.raw === true) out.raw = { disarm, rule };
+      let nativePlan: any, uncertainWrite = false;
+      const lines = (days: { day: number; now: M.Range[]; want: M.Range[] }[], k: 'now' | 'want') => days.map(d => M.DAY_NAME[d.day] + ' ' + M.rangeText(d[k]));
+      const planLines = (value: any): string[] => (M.readIntrusionDays(value) ?? []).map(d => M.DAY_NAME[d.day] + ' ' + M.rangeText(d.now));
+      const observedView = (pg: any, name: PageName, value: any, restoreTarget?: any) => {
+        if (name === 'intrusion') {
+          pg.now = planLines(value);
+          pg.want = action === 'undo' ? planLines(restoreTarget) : M.weekLines(armed!);
+          pg.enabled = M.enabled(value?.Enabled);
+        } else {
+          const restored = action === 'undo' ? M.readOutputPlans(restoreTarget, armed!) : null;
+          pg.acts = M.readOutputPlans(value, armed!).map(a => ({ act: a.act, on: a.on, follows_week: a.mode === 0,
+            now: lines(a.days, 'now'), want: restored ? lines(restored.find(r => r.act === a.act)?.days ?? [], 'now') : lines(a.days, 'want') }));
+          out.outputs = M.alarmOutputs(value);
+        }
+      };
+      const logChange = async (p: any) => {
+        try { const r = await db.rpc('cos_cam_setting_log_v1', { p }); if (r.error) warn('The camera result was read back, but its settings audit record could not be saved.'); }
+        catch { warn('The camera result was read back, but its settings audit record could not be saved.'); }
+      };
 
       for (const name of ['intrusion', 'outputs'] as PageName[]) {
         const P = PAGE[name];
@@ -213,20 +288,42 @@ Deno.serve(async request => {
         out.pages[name] = pg;
         const before = await read(P.path).catch(() => undefined);
         if (before === undefined || before === null) { pg.result = 'not_read'; pg.note = 'The camera would not show this setting.'; continue; }
+        pg.checked_at = new Date().toISOString();
+        observedView(pg, name, before);
+        if (name === 'intrusion') {
+          nativePlan = before;
+          if (Object.prototype.hasOwnProperty.call(before, 'Enabled')) {
+            pg.enabled = M.enabled(before.Enabled);
+            if (pg.enabled === false) warn('The intrusion schedule is switched off. Its times are checked separately; the switch was left as it is.');
+            else if (pg.enabled === null) warn('The intrusion schedule switch could not be verified.');
+          }
+        }
         if (who.lab && body.raw === true) pg.raw = before;
         if (name === 'outputs') out.outputs = M.alarmOutputs(before);
         if (action === 'undo') {
-          const saved = (undoRun.cameras ?? []).find((x: any) => x.id === cam.id)?.pages?.[name];
-          if (!saved?.written) { pg.result = 'nothing_to_undo'; continue; }
+          const saved = (undoRun.cameras ?? []).find((x: any) => Number(x.id) === Number(cam.id))?.pages?.[name];
+          observedView(pg, name, before, saved?.before);
+          if (!attempted(saved)) { pg.result = 'nothing_to_undo'; continue; }
+          if (same(before, saved.before)) { pg.result = 'nothing_to_undo'; pg.restore_verified = true; pg.note = 'The saved original is already in place.'; continue; }
+          if (saved.after === null || saved.after === undefined) { pg.result = 'left'; pg.note = 'The original save had no confirmed readback. Read and review this setting before restoring it.'; continue; }
           if (!same(before, saved.after)) { pg.result = 'left'; pg.note = 'Changed on the camera since, so it was left as it is.'; continue; }
-          const w = await put(s, P.path, M.orderLike(before, saved.before));
+          // A transport failure can happen after the camera accepted PUT. Always read before classifying the outcome.
+          let w: any;
+          try { w = await put(s, P.path, M.orderLike(before, saved.before)); }
+          catch (e) { w = { http: 0, code: null, text: plainError(e) }; }
           const after = await read(P.path).catch(() => undefined);
-          pg.result = w.http === 200 && w.code === 0 && same(after, saved.before) ? 'undone' : 'undo_not_confirmed';
-          await db.rpc('cos_cam_setting_log_v1', { p: { camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, setting: P.key,
-            before, sent: saved.before, after: after ?? null, ok: pg.result === 'undone', answer: 'Match Watchful undo: ' + w.text, by_user: who.id, by_email: who.email } });
+          pg.checked_at = new Date().toISOString();
+          observedView(pg, name, after, saved.before);
+          if (who.lab && body.raw === true) pg.raw_after = after ?? null;
+          if (name === 'intrusion') nativePlan = after;
+          if (name === 'outputs' && after !== undefined) out.outputs = M.alarmOutputs(after);
+          pg.result = after !== undefined && after !== null && same(after, saved.before) ? 'undone' : 'undo_not_confirmed';
+          pg.restore_verified = pg.result === 'undone';
+          if (pg.result !== 'undone') pg.note = after === undefined || after === null ? 'The restore outcome is unknown because the camera did not read back. Verify before trying again.' : 'The camera read back different settings from the saved original. Review the camera before retrying.';
+          await logChange({ camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, setting: P.key,
+            before, sent: saved.before, after: after ?? null, ok: pg.result === 'undone', answer: 'Match Watchful undo: ' + w.text, by_user: who.id, by_email: who.email });
           continue;
         }
-        const lines = (days: { day: number; now: M.Range[]; want: M.Range[] }[], k: 'now' | 'want') => days.map(d => M.DAY_NAME[d.day] + ' ' + M.rangeText(d[k]));
         let target: any;
         if (name === 'intrusion') {
           const b = M.build('intrusion', before, armed!);
@@ -234,54 +331,96 @@ Deno.serve(async request => {
           target = b.data; pg.now = lines(b.days, 'now'); pg.want = lines(b.days, 'want');
         } else {
           const b = M.buildOutputs(before, armed!);
-          if (!b.ok) { pg.result = 'held'; pg.note = 'Not changed: ' + b.why + '.'; continue; }
-          if (!b.acts.length) { pg.result = 'matches'; pg.note = 'This camera has no separate light or sound schedule, so they follow the intrusion schedule.'; continue; }
+          if (!b.ok) { pg.result = 'held'; pg.note = 'Not changed: ' + b.why + '.'; warn(pg.note); continue; }
           target = b.data;
           pg.acts = b.acts.map(x => ({ act: x.act, on: x.on, follows_week: x.mode === 0, now: lines(x.days, 'now'), want: lines(x.days, 'want') }));
         }
         const isSame = same(target, before);
         if (action === 'preview') { pg.result = isSame ? 'matches' : 'would_change'; continue; }
         if (isSame) { pg.result = 'matches'; continue; }
+        if (uncertainWrite) { pg.result = 'held'; pg.note = 'The earlier save on this camera could not be verified, so this setting was left unchanged. Verify and review the camera first.'; continue; }
         // apply: save the camera's own value first
         const rc: any = run.cameras.find((x: any) => x.id === cam.id) ?? (run.cameras.push({ id: cam.id, camera: cam.device_name, pages: {} }), run.cameras[run.cameras.length - 1]);
-        rc.pages[name] = { before, sent: target, written: false };
+        rc.pages[name] = { before, sent: target, written: false, attempted: false };
         await save();
-        const w = await put(s, P.path, target);
-        const after = await read(P.path).catch(() => undefined);
-        const took = w.http === 200 && w.code === 0;
-        let ok = took && after !== undefined && (name === 'intrusion' ? M.matches('intrusion', after, armed!) : M.outputsMatch(after, armed!));
-        if (ok && name === 'intrusion') {
-          const leg = await read(LEGACY).catch(() => undefined);
-          if (leg !== undefined && leg !== null && !M.legacyMatches(leg, armed!)) { ok = false; pg.legacy = 'The older schedule page the nightly check reads did not follow.'; }
+        const current = await read(P.path).catch(() => undefined);
+        if (current === undefined || current === null || !same(current, before)) {
+          pg.result = 'held'; pg.note = 'The camera changed or could not be reread while preparing the change. Verify again before applying.';
+          pg.checked_at = new Date().toISOString();
+          observedView(pg, name, current);
+          if (name === 'intrusion') nativePlan = current;
+          continue;
         }
-        rc.pages[name] = { before, sent: target, after: after ?? null, written: took || after !== undefined && !same(after, before), ok, answer: w.text };
+        rc.pages[name].attempted = true;
         await save();
-        await db.rpc('cos_cam_setting_log_v1', { p: { camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, setting: P.key,
-          before, sent: target, after: after ?? null, ok, answer: 'Match Watchful: ' + w.text, by_user: who.id, by_email: who.email } });
+        let w: any;
+        try { w = await put(s, P.path, target); }
+        catch (e) { w = { http: 0, code: null, text: plainError(e) }; }
+        const after = await read(P.path).catch(() => undefined);
+        pg.checked_at = new Date().toISOString();
+        observedView(pg, name, after);
+        if (who.lab && body.raw === true) pg.raw_after = after ?? null;
+        if (name === 'intrusion') nativePlan = after;
+        if (name === 'outputs' && after !== undefined) out.outputs = M.alarmOutputs(after);
+        const took = w.http === 200 && w.code === 0;
+        const ok = after !== undefined && after !== null && same(after, target) && (name === 'intrusion' ? M.matches('intrusion', after, armed!) : M.outputsMatch(after, armed!, target));
+        rc.pages[name] = { before, sent: target, after: after ?? null, attempted: true, written: took || after !== undefined && after !== null && !same(after, before), ok,
+          checked_at: pg.checked_at, verification: ok ? 'verified' : after === undefined || after === null ? 'outcome_unknown' : 'readback_mismatch', answer: w.text };
+        try { await save(); } catch { warn('The camera was read back, but the saved change record could not be updated.'); }
         pg.result = ok ? 'matched' : 'not_confirmed';
-        if (!ok) pg.note = took ? 'The camera took it but did not read back with Watchful\'s times. Someone needs to look.' : 'The camera did not take it (' + w.text + ').';
+        await logChange({ camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, setting: P.key,
+          before, sent: target, after: after ?? null, ok, answer: 'Match Watchful: ' + w.text, by_user: who.id, by_email: who.email });
+        if (!ok) uncertainWrite = true;
+        if (!ok) pg.note = after === undefined || after === null ? 'The save outcome is unknown because the camera did not read back. Verify before trying again.' : 'The camera read back different settings from the requested change. Review its times, switches and warning settings.';
       }
-      const plan = await read(LEGACY).catch(() => undefined);
-      if (plan && Array.isArray(plan.Day)) plans.push({ camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, plan });
+      // Always check the older page, including "already matched". These exact observed values feed Schedule vs Watchful.
+      const legacy = await read(LEGACY).catch(() => undefined);
+      out.checked_at = new Date().toISOString();
+      if (who.lab && body.raw === true) out.raw.legacy = legacy ?? null;
+      out.legacy_verified = M.legacyFollows(legacy, nativePlan);
+      if (!out.legacy_verified) warn(legacy === undefined || legacy === null ? 'The separate schedule comparison page could not be read. Its previous result is not current verification.' : 'The native and older intrusion schedule pages do not report the same complete week. Review both before trusting the comparison.');
+      if (out.legacy_verified && M.comparisonSafe(legacy)) {
+        try {
+          const stored = await db.rpc('cos_sched_plan_save_v1', { p_rows: [{ camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, plan: legacy }] });
+          out.compare_refreshed = !stored.error && Number(stored.data) === 1;
+        } catch { /* surfaced below */ }
+      }
+      if (out.legacy_verified && !M.comparisonSafe(legacy)) warn('The older comparison cannot correctly count this plan’s disabled periods. Its saved result is not current verification.');
+      if (!out.compare_refreshed) out.compare_note = 'The saved comparison was not refreshed for this camera. Use this live read and review any warnings.';
       const rs = Object.values(out.pages).map((p: any) => p.result);
       out.result = rs.every((r: string) => ['matches', 'matched', 'undone', 'nothing_to_undo'].includes(r)) ? (action === 'preview' ? 'matches' : action === 'undo' ? 'undone' : 'matched')
         : rs.some((r: string) => r === 'not_confirmed' || r === 'undo_not_confirmed') ? 'needs_a_person'
         : rs.includes('would_change') && !rs.some((r: string) => ['held', 'not_read'].includes(r)) ? 'would_change' : 'partly';
+      if (out.warnings.length && ['matches', 'matched'].includes(out.result)) out.result = 'partly';
+      if (out.warnings.length) out.note = out.warnings.join(' ');
     } catch (e) {
       out.result = 'failed'; out.note = plainError(e);
       const rc = run.cameras.find((x: any) => x.id === cam.id);
       if (rc) { rc.error = out.note; try { await save(); } catch { /* */ } }
     }
   }
-  if (plans.length) { try { await db.rpc('cos_sched_plan_save_v1', { p_rows: plans }); } catch { /* the overnight check reads it again */ } }
+  if (action === 'undo') {
+    for (const saved of undoTargets) {
+      const observed = results.find(r => Number(r.id) === saved.id);
+      if (!observed) continue;
+      observed.restore_complete = saved.pages.every(name => observed.pages[name]?.restore_verified === true);
+      if (observed.restore_complete) observed.result = 'undone';
+    }
+  }
   if (action === 'apply') {
     run.status = results.every(r => r.result === 'matched') ? 'matched' : results.some(r => r.result === 'needs_a_person') ? 'needs_a_person' : 'partly';
-    run.summary = results.map(r => ({ id: r.id, camera: r.camera, result: r.result, note: r.note ?? null }));
+    run.summary = results.map(r => ({ id: r.id, camera: r.camera, result: r.result, note: r.note ?? null,
+      checked_at: r.checked_at ?? null, warnings: r.warnings, compare_refreshed: r.compare_refreshed,
+      pages: Object.fromEntries(Object.entries(r.pages).map(([k, v]: any) => [k, { result: v.result, note: v.note ?? null, checked_at: v.checked_at ?? null }])) }));
     try { await save(); } catch { /* the cameras are logged in the camera settings log too */ }
   }
-  if (action === 'undo' && results.some(r => Object.values(r.pages).some((p: any) => p.result === 'undone'))) {
+  // A partial restore must remain recoverable; marking it wholly undone would disable a safe retry for remaining pages.
+  if (action === 'undo' && undoTargets.length > 0 && undoTargets.every(saved => results.find(r => Number(r.id) === saved.id)?.restore_complete === true)) {
     await db.rpc('cos_match_watchful_undone_v1', { p_id: undoRun.id, p_by: who.email, p_summary: results.map(r => ({ id: r.id, camera: r.camera, result: r.result, pages: Object.fromEntries(Object.entries(r.pages).map(([k, v]: any) => [k, v.result])) })) });
   }
-  return reply({ ok: true, action, unit, live: mayWrite, run_id: run.id ?? undoRun?.id ?? null,
+  const compareRefreshed = watchfulSaved && results.every(r => r.compare_refreshed);
+  return reply({ ok: true, action, unit, live: mayWrite, run_id: run.id ?? undoRun?.id ?? null, checked_at: new Date().toISOString(),
+    watchful_checked_at: watchfulCheckedAt, compare_refreshed: compareRefreshed,
+    compare_note: compareRefreshed ? null : action === 'undo' ? 'Restored camera readings were checked. Use Verify now to reread Watchful and refresh the full comparison.' : 'The saved comparison could not be fully refreshed. This live result is separate from older comparison readings.',
     site: site ? { name: site.name, week: M.weekLines(armed!) } : null, cameras: results });
 });

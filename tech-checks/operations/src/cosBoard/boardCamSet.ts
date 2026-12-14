@@ -54,6 +54,12 @@ export const CAMSET_CSS = `
 .camset .cs-recent{list-style:none;margin:6px 0 0;padding:0;font-size:13px}
 .camset .cs-recent li{padding:5px 0;border-bottom:1px solid var(--cos-hair,rgba(255,255,255,.06))}
 .camset .cs-clips{margin:0;padding-left:18px;font-size:13px}
+.camset .cs-checked{font-size:13px;color:#b9c7d9;margin:4px 0 12px}
+.camset .cs-plan{margin:12px 0;padding:12px;border:1px solid rgba(216,191,138,.32);border-radius:12px;min-width:0}
+.camset .cs-plan h6{font-size:16px;margin:0 0 8px;color:#e5cf9f}
+.camset fieldset{border:0;padding:0;margin:0;min-width:0}
+.camset .cs-plan .cs-x{min-height:40px}.camset .cs-review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:12px}
+.camset .cs-grp,.camset .cs-sub,.camset .cs-page{min-width:0}.camset .cs-slot{max-width:100%;flex-wrap:wrap}
 @media (max-width:620px){.camset .cs-f{grid-template-columns:1fr}.camset .cs-day{grid-template-columns:1fr}}
 `;
 
@@ -93,23 +99,51 @@ const RANGE = { Brightness:[0,255], Contrast:[0,255], Saturation:[0,255], Sharpn
 const SWITCH = /^(Enabled|Enable|IsMute|IsEnable\w*|\w+Enabled)$/;
 /* What an alarm sets off. Only the ones read on the camera with their settings are named; the rest are shown by number
    and left as they are unless someone changes them on purpose (some of them are how an alarm reaches Watchful). */
-const ACT = { 24:"Play a voice warning", 25:"Flash the white light", 28:"Voice warning on a schedule", 29:"White light on a schedule" };
+const ACT = { 24:"Play a voice warning", 25:"Flash the white light", 28:"Sound warning schedule", 29:"Light warning schedule" };
 /* James, 14 Dec 2026 ("Fix both"): on the Helios 012 test the camera kept the white light on when only its switch (25) was
    turned off; it went off only with its schedule (29) off too. So the light switch moves its schedule with it. */
 const LIGHT = 25, LIGHT_SCHED = 29;
-const setAct = (a, on) => { a.Enabled = on ? 1 : 0; if(a.ActParam && "Enabled" in a.ActParam) a.ActParam.Enabled = a.Enabled; };
-/** Flip one action's switch; the white light takes its schedule with it. */
+const isOn = v => v===undefined || v===1 || v===true || v==='1';
+const setAct = (a, on) => { a.Enabled = typeof a.Enabled==='boolean' ? on : on ? 1 : 0; if(a.ActParam && 'Enabled' in a.ActParam) a.ActParam.Enabled = typeof a.ActParam.Enabled==='boolean' ? on : on ? 1 : 0; };
+/** Flip one action's switch; the white light takes its schedule with it. Returns the schedule it moved, or null. */
 export function flipAct(acts, a){
-  setAct(a, !a.Enabled);
+  const on = !isOn(a.Enabled);
+  setAct(a, on);
   const sched = a.ActID===LIGHT ? ((acts||[]).find(x=>x && x.ActID===LIGHT_SCHED) || null) : null;
-  if(sched) setAct(sched, a.Enabled===1);
+  if(sched) setAct(sched, on);
   return sched;
 }
 
 const clone = x => JSON.parse(JSON.stringify(x));
-const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
+const canonical = x => Array.isArray(x) ? x.map(canonical) : x && typeof x==='object' ? Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])) : x;
+const same = (a,b) => JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const hhmm = t => String(t||"").slice(0,5);
 const toSec = t => { const [a,b,c]=String(t||"0:0:0").split(":").map(Number); return (a||0)*3600+(b||0)*60+(c||0); };
+const enabled = v => v===undefined || v===1 || v===true || v==='1';
+const checkedAt = t => new Date(t).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' Central';
+export function scheduleIssues(value){
+  const issues=[];
+  const walk=(v,path)=>{
+    if(!v || typeof v!=='object') return;
+    for(const [k,days] of Object.entries(v)){
+      if((k==='Days' || k==='ShieldDayPlanList') && Array.isArray(days)){
+        if(days.map(d=>Number(d?.ID)).sort((a,b)=>a-b).join()!=='1,2,3,4,5,6,7') issues.push('A schedule must contain each day Monday through Sunday once.');
+        for(const day of days){
+          const ranges=[];
+          for(const s of day.TimeSectionInfos || day.ShieldTimeSectionList || []){
+            if(!enabled(s.Enabled) || (s.Begin===UNUSED && s.End===UNUSED)) continue;
+            const valid=t=>/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(String(t)) || t===UNUSED;
+            if(!valid(s.Begin) || !valid(s.End) || toSec(s.End)<=toSec(s.Begin)) issues.push((DAY[day.ID]||'Day')+': end time must be after start. Split an overnight period across two days.');
+            else ranges.push([toSec(s.Begin),toSec(s.End)]);
+          }
+          ranges.sort((a,b)=>a[0]-b[0]);
+          if(ranges.some((r,i)=>i && r[0]<ranges[i-1][1])) issues.push((DAY[day.ID]||'Day')+': time periods overlap.');
+        }
+      }else if(v[k] && typeof v[k]==='object') walk(v[k],path+'.'+k);
+    }
+  };
+  walk(value,''); return [...new Set(issues)];
+}
 
 export function makeCamSet(dep){
   const {h, toast, boldPaint, boldIcon, hooks} = dep;
@@ -130,7 +164,9 @@ export function makeCamSet(dep){
     return d.el;
   }
   async function run(v, d, label, job){
-    if(d.busy) return; d.busy=label; d.msg={run:true, text:label}; draw(v,d);
+    if(d.busy) return;
+    if(dep.isLocked?.(v)){d.msg={err:true,text:'The schedule check is still running. Wait for its result before reading or saving settings.'};draw(v,d);return;}
+    d.busy=label; d.msg={run:true, text:label}; draw(v,d);
     try{ await job(); } catch(_){ d.msg={err:true, text:"Something went wrong. Try again."}; }
     finally{ d.busy=""; if(d.msg && d.msg.run) d.msg=null; draw(v,d); }
   }
@@ -147,11 +183,22 @@ export function makeCamSet(dep){
   }
   async function readCam(v, d, inside){
     const go = async ()=>{
-      const r = await hooks.camset.read(d.camId);
+      const cameraId=d.camId;
+      const r = await hooks.camset.read(cameraId);
       if(!r.ok){ d.msg={err:true, text:r.error}; return; }
-      const pages = {}; for(const p of r.data.pages) pages[p.key] = {page:p, o:clone(p.data), w:clone(p.data), msg:null, undo:null, arm:false, draw:null};
-      d.read[d.camId] = {info:r.data, pages, at:Date.now()};
-      dep.picture(d.camId).then(src=>{ const x=d.read[d.camId]; if(x){ x.pic=src||""; draw(v,d); } }).catch(()=>{});
+      const old=d.read[cameraId], pages = {};
+      for(const p of r.data.pages){
+        const prev=old?.pages[p.key], dirty=prev && !same(prev.o,prev.w), conflict=dirty && !same(prev.o,p.data);
+        const saved=(r.data.recent||[]).find(c=>c.setting===p.key && c.ok && c.before!=null && same(c.after,p.data));
+        pages[p.key] = {page:p, o:clone(conflict?prev.o:p.data), w:clone(dirty?prev.w:p.data), observed:conflict?clone(p.data):null,
+          blocked:!!conflict, msg:conflict?{warn:true,text:'The camera changed since you started editing. Your draft is kept below. Review the latest values before saving.'}:null,
+          undo:prev?.undo!=null && same(prev.o,p.data)?clone(prev.undo):saved?clone(saved.before):null, arm:false, draw:null};
+      }
+      for(const [key,prev] of Object.entries(old?.pages||{})) if(!pages[key]) pages[key]={...prev,page:{...prev.page,write:false},blocked:true,
+        msg:{warn:true,text:'This page could not be read again. Its previous values and unsaved draft are retained, but are not verified. Read again to retry.'}};
+      const reading={info:r.data, pages, at:Date.parse(r.data.readAt)||Date.now()};
+      d.read[cameraId] = reading;
+      dep.picture(cameraId).then(src=>{ if(d.read[cameraId]===reading){reading.pic=src||'';if(d.camId===cameraId)draw(v,d);} }).catch(()=>{});
     };
     if(inside) return go();
     return run(v, d, "Reading every setting from the camera…", go);
@@ -162,7 +209,7 @@ export function makeCamSet(dep){
     if(!d.body) return;
     const kids = [];
     const hero = h("div",{class:"dk-hero"},boldIcon("cam"),h("div",null,h("b",{text:"The camera's own settings, live"}),
-      h("span",{text:"Change a setting, then tap Save twice. COS reads it back from the camera and keeps the old value for Undo."})));
+      h("span",{text:"Read the camera, adjust a setting, then tap Save twice. A save is verified only when the camera reads back the requested value. Undo restores the previous value."})));
     hero.firstChild.style.setProperty("--tone","#7fb3ff");
     kids.push(hero);
     if(d.cams && d.cams.length) kids.push(h("div",{class:"dk-cams",role:"group","aria-label":"Camera"},d.cams.map(c=>h("button",{class:"dk-cam",type:"button","aria-pressed":String(c.id===d.camId),disabled:!!d.busy,
@@ -173,13 +220,16 @@ export function makeCamSet(dep){
       const I = R.info;
       kids.push(h("div",{class:"cs-head"},h("b",{text:I.camera}),h("span",{text:[I.model, I.firmware && "firmware "+I.firmware].filter(Boolean).join(" · ")}),
         h("button",{class:"dk-go alt",type:"button",disabled:!!d.busy,onclick:()=>readCam(v,d)},"Read again")));
+      kids.push(h('p',{class:'cs-checked',text:'Read from camera: '+checkedAt(R.at)+'. Schedules use the camera’s local clock.'}));
+      if(I.partial) kids.push(h('div',{class:'cs-msg warn',role:'status'},h('b',null,'Some settings could not be read'),h('p',{text:(I.unavailable||[]).map(p=>p.label).join(' · ')}),h('span',null,'Read again to retry. These pages are unverified; they may be unsupported or temporarily unavailable.')));
+      kids.push(h('p',{class:'note',text:'Intrusion (Watchful) contains the detection schedule and separate Light warning schedule and Sound warning schedule. Their switches control whether each warning is enabled.'}));
       const groups = [];
       for(const k of Object.keys(R.pages)){ const g=R.pages[k].page.group; if(!groups.includes(g)) groups.push(g); }
       for(const g of groups){
         const keys = Object.keys(R.pages).filter(k=>R.pages[k].page.group===g);
         const changed = keys.filter(k=>!same(R.pages[k].o, R.pages[k].w)).length;
         const det = h("details",{class:"cs-grp"});
-        if(d.open[g]===true || (d.open[g]===undefined && g==="Motion")) det.open = true;
+        if(d.open[g]===true || (d.open[g]===undefined && (g==="Motion" || g.startsWith('Intrusion')))) det.open = true;
         det.addEventListener("toggle",()=>{ d.open[g]=det.open; });
         det.append(h("summary",null,h("span",{text:g}),h("small",{text:changed ? changed+" not saved" : groupLine(g, keys.map(k=>R.pages[k]))})),
           h("div",null, keys.map(k=>pageCard(v, d, R, R.pages[k]))));
@@ -187,7 +237,7 @@ export function makeCamSet(dep){
       }
       if(R.info.recent && R.info.recent.length){
         kids.push(h("h4",{text:"Changes made from COS"}), h("ul",{class:"cs-recent"}, R.info.recent.map(c=>h("li",{text:
-          [new Date(c.at).toLocaleString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}), labelOf(R, c.setting), c.ok?"saved":"camera refused", c.by].filter(Boolean).join(" · ")}))));
+          [new Date(c.at).toLocaleString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}), labelOf(R, c.setting), c.answer?.startsWith('pending:')?'baseline saved before change':c.ok?"verified":"not verified", c.by].filter(Boolean).join(" · ")}))));
       }
     } else if(d.cams && d.cams.length && !d.busy){
       kids.push(h("button",{class:"dk-go",type:"button",onclick:()=>readCam(v,d)},"Read this camera's settings"));
@@ -204,47 +254,60 @@ export function makeCamSet(dep){
   }
 
   function pageCard(v, d, R, P){
-    const el = h("div",{class:"cs-page"});
+    const el = h("div",{class:"cs-page",'data-setting':P.page.key});
     const redraw = () => { const n = pageCard(v, d, R, P); el.replaceWith(n); };
     const dirty = !same(P.o, P.w);
     const head = h("h5",null,P.page.label,
       P.page.watchful ? h("span",{class:"cs-tag",text:"Watchful / Becklar",title:"Changing this changes when and how alarms reach monitoring."}) : null,
       !P.page.write ? h("span",{class:"cs-tag ro",text:"Read only"}) : null,
       dirty ? h("span",{class:"cs-dirty",text:"Not saved"}) : null);
-    const ed = editor(P, R, () => { if(!el.querySelector(".cs-dirty") && !same(P.o, P.w)) head.append(h("span",{class:"cs-dirty",text:"Not saved"})); }, redraw);
+    const ed = h('fieldset',{disabled:!!d.busy},editor(P, R, () => { if(!el.querySelector(".cs-dirty") && !same(P.o, P.w)) head.append(h("span",{class:"cs-dirty",text:"Not saved"})); }, redraw));
     const acts = h("div",{class:"cs-acts"});
     if(P.page.write){
-      const save = h("button",{class:"dk-go",type:"button",disabled:!!d.busy || !!P.saving},P.saving ? "Saving…" : P.arm ? "Tap again to save to the camera" : "Save");
+      const save = h("button",{class:"dk-go",type:"button",disabled:!!d.busy || !!P.saving || !!P.blocked},P.saving ? "Saving…" : P.arm ? "Tap again to save to the camera" : "Save");
       save.addEventListener("click",()=>{
         if(same(P.o, P.w)){ toast("Nothing changed on this setting."); return; }
+        const issues=scheduleIssues(P.w); if(issues.length){ P.msg={err:true,text:issues.join(' ')}; redraw(); return; }
         if(!P.arm){ P.arm=true; save.textContent="Tap again to save to the camera"; clearTimeout(P.armT); P.armT=setTimeout(()=>{ P.arm=false; if(save.isConnected) save.textContent="Save"; }, 5000); return; }
         P.arm=false; clearTimeout(P.armT); void saveIt(v, d, R, P, P.w, false, redraw);
       });
       acts.append(save);
-      if(dirty) acts.append(h("button",{class:"dk-go alt",type:"button",onclick:()=>{ P.w=clone(P.o); P.msg=null; P.draw=null; redraw(); }},"Discard"));
-      if(P.undo!=null) acts.append(h("button",{class:"dk-go alt",type:"button",disabled:!!P.saving,onclick:()=>saveIt(v, d, R, P, P.undo, true, redraw)},"Undo"));
+      if(dirty) acts.append(h("button",{class:"dk-go alt",type:"button",disabled:!!d.busy,onclick:()=>{ P.w=clone(P.o); P.msg=null; P.draw=null; redraw(); }},"Discard"));
+      if(P.undo!=null) acts.append(h("button",{class:"dk-go alt",type:"button",disabled:!!d.busy || !!P.saving || !!P.blocked,onclick:()=>saveIt(v, d, R, P, P.undo, true, redraw)},"Undo"));
     }
     el.append(head);
     if(P.page.watchful && P.page.write) el.append(h("p",{class:"note",text:"Monitoring depends on this. A change here changes when and how alarms reach Watchful and Becklar."}));
     el.append(ed, acts);
     if(P.msg) el.append(h("p",{class:"cs-msg "+(P.msg.err?"err":P.msg.warn?"warn":"ok"),text:P.msg.text}));
-    el.append(advanced(P, redraw));
+    if(P.blocked){
+      el.append(h('button',{class:'dk-go alt',type:'button',disabled:!!d.busy,onclick:()=>readCam(v,d)},'Read again'));
+      if(P.observed!=null) el.append(h('details',{class:'cs-adv'},h('summary',null,'Review latest camera values and your draft'),
+        h('b',null,'Latest camera values'),h('pre',{class:'cs-review',text:JSON.stringify(P.observed,null,2)}),
+        h('b',null,'Your unsaved draft'),h('pre',{class:'cs-review',text:JSON.stringify(P.w,null,2)})),
+        h('button',{class:'dk-go alt',type:'button',disabled:!!d.busy,onclick:()=>{P.o=clone(P.observed);P.w=clone(P.observed);P.observed=null;P.blocked=false;P.msg={text:'Latest camera values loaded. Adjust them and review before saving.'};P.undo=null;redraw();}},'Use latest camera values'));
+    }
+    el.append(advanced(P, redraw,!!d.busy));
     return el;
   }
   async function saveIt(v, d, R, P, value, isUndo, redraw){
-    P.saving=true; P.msg=null; redraw();
+    if(d.busy || P.blocked) return;
+    if(dep.isLocked?.(v)){P.msg={warn:true,text:'The schedule check is still running. Wait for its result before saving.'};redraw();return;}
+    P.saving=true; P.msg=null; d.busy='Saving this setting…'; const cameraId=d.camId; draw(v,d);
     try{
-      const r = await hooks.camset.save(d.camId, P.page.key, value);
-      if(!r.ok){ P.msg={err:true, text:r.error}; return; }
+      const r = await hooks.camset.save(cameraId, P.page.key, clone(value), clone(P.o));
+      if(!r.ok){ P.msg={err:true, text:'Not verified. '+r.error}; P.blocked=true; P.observed=r.observed==null?null:clone(r.observed); R.info.recent=r.recent||R.info.recent;
+        if(r.attempted && dep.onSaved)await dep.onSaved(v,P.page.key);return; }
       const before = clone(P.o);
       P.o = clone(r.data.data); P.w = clone(r.data.data); P.draw=null;
       P.undo = isUndo ? null : (r.data.unchanged ? P.undo : clone(r.data.before ?? before));
       R.info.recent = r.data.recent || R.info.recent;
       P.msg = r.data.unchanged ? {text:"The camera already had this."} :
-        r.data.matches ? {text:(isUndo ? "Put back. " : "Saved. ")+"The camera reads back the same."} :
-        {warn:true, text:(isUndo ? "Put back" : "Saved")+", and the camera adjusted some values itself. What it has now is shown."};
+        {text:(isUndo ? "Put back. " : "Saved. ")+"The camera reads back the same."};
+      if(r.data.warning) P.msg={warn:true,text:P.msg.text+' '+r.data.warning};
+      if(dep.onSaved) {try{await dep.onSaved(v, P.page.key);}catch(_){/* the observed camera save remains verified */}}
       toast(isUndo ? "Put back on the camera." : "Saved to the camera.");
-    } finally { P.saving=false; redraw(); draw(v, d); }
+    } catch(_){P.blocked=true;P.msg={err:true,text:'Not verified. The save outcome is unknown. Read again before making another change.'};}
+    finally { P.saving=false; d.busy=''; draw(v, d); }
   }
 
   /* ---------- editors ---------- */
@@ -256,7 +319,7 @@ export function makeCamSet(dep){
     if(/Plan$/.test(k)) return h("div",null, form(w, touched, ro, ["Days","Num"]), planEditor(w.Days, "TimeSectionInfos", touched, ro, redraw));
     if(k==="arming") return h("div",null, form(w, touched, ro, ["ShieldWeekPlanInfo"]),
       h("div",{class:"cs-sub"},h("b",{text:"Disarmed at these times (alarm actions held off)"}), planEditor(w.ShieldWeekPlanInfo && w.ShieldWeekPlanInfo.ShieldDayPlanList, "ShieldTimeSectionList", touched, ro, redraw)));
-    if(/Link$/.test(k)) return linkEditor(w, R, touched, ro);
+    if(/Link$/.test(k)) return linkEditor(w, R, touched, ro, redraw);
     if(k==="intrusionAreas") return areaEditor(P, R, (w.PolygonInfoList||[]).map((a,i)=>({name:"Area "+(i+1), item:a, pts:()=>a.PointList||[], set:pts=>{ a.PointList=pts; a.PointNum=pts.length; }})), touched, ro, redraw);
     if(k==="motionAreas") return areaEditor(P, R, (w.RECTAreas||[]).map((a,i)=>({name:"Area "+(i+1), item:a, pts:()=>(a.AreaInfoList&&a.AreaInfoList.PointList)||[], set:pts=>{ a.AreaInfoList.PointList=pts; a.AreaInfoList.PointNum=pts.length; }})), touched, ro, redraw);
     if(k==="hybridAreas") return areaEditor(P, R, [{name:"Area", item:w, pts:()=>w.PointList||[], set:pts=>{ w.PointList=pts; w.PointNum=pts.length; }}], touched, ro, redraw);
@@ -284,9 +347,9 @@ export function makeCamSet(dep){
   function field(obj, key, touched, ro){
     const val = obj[key], name = NAMES[key] || key;
     let ctl;
-    if(typeof val==="number" && SWITCH.test(key) && (val===0 || val===1)){
-      ctl = h("button",{class:"cs-sw",type:"button",role:"switch","aria-checked":String(val===1),"aria-label":name,disabled:ro});
-      ctl.addEventListener("click",()=>{ obj[key] = obj[key] ? 0 : 1; ctl.setAttribute("aria-checked", String(obj[key]===1)); touched(); });
+    if(SWITCH.test(key) && (typeof val==='boolean' || val===0 || val===1)){
+      ctl = h("button",{class:"cs-sw",type:"button",role:"switch","aria-checked":String(enabled(val)),"aria-label":name,disabled:ro});
+      ctl.addEventListener("click",()=>{ const on=!enabled(obj[key]);obj[key]=typeof obj[key]==='boolean'?on:on?1:0;ctl.setAttribute("aria-checked",String(on));touched(); });
     } else if(typeof val==="number" && RANGE[key]){
       const [lo,hi] = RANGE[key], out = h("output",{text:String(val)});
       const r = h("input",{type:"range",min:String(Math.min(lo,val)),max:String(Math.max(hi,val)),step:"1",value:String(val),disabled:ro,"aria-label":name});
@@ -305,26 +368,37 @@ export function makeCamSet(dep){
   }
 
   /* Week schedule: Monday to Sunday, up to four on-times a day; the slots the camera does not use read 24:00. */
-  function planEditor(days, listKey, touched, ro, redraw){
+  function planEditor(days, listKey, touched, ro, redraw, dynamic=false){
     if(!Array.isArray(days) || !days.length) return h("p",{class:"note",text:"No week schedule on this page."});
-    const used = s => s && s.Begin !== UNUSED && toSec(s.End) > toSec(s.Begin);
-    const setAll = ranges => { for(const day of days){ const L=day[listKey]||[]; L.forEach((s,i)=>{ const r=ranges[i]; s.Begin=r?r[0]:UNUSED; s.End=r?r[1]:UNUSED; if("Enabled" in s) s.Enabled = r ? 1 : 0; }); } touched(); redraw(); };
+    const used = s => s && s.Begin !== UNUSED && enabled(s.Enabled);
+    const setEnabled=(s,on)=>{if('Enabled' in s) s.Enabled=typeof s.Enabled==='boolean'?on:typeof s.Enabled==='string'?(on?'1':'0'):(on?1:0);};
+    const fill=(day,ranges)=>{
+      const L=day[listKey]||[];
+      if(dynamic && L.length && L.length<ranges.length) while(L.length<ranges.length && L.length<4) L.push(clone(L[L.length-1]));
+      if(ranges.length>L.length) return false;
+      L.forEach((s,i)=>{const r=ranges[i];s.Begin=r?r[0]:dynamic?'00:00:00':UNUSED;s.End=r?r[1]:dynamic?'23:59:59':UNUSED;setEnabled(s,!!r);});
+      if('Num' in day) day.Num=L.length; return true;
+    };
+    const setAll = ranges => {
+      if(days.some(day=>!Array.isArray(day[listKey]) || !day[listKey].length || (!dynamic && day[listKey].length<ranges.length))){toast('This camera cannot hold that preset. Edit the available periods.');return;}
+      for(const day of days) fill(day,ranges); touched(); redraw();
+    };
     const presets = ro ? null : h("div",{class:"cs-acts"},
       h("button",{class:"cs-x",type:"button",onclick:()=>setAll([["00:00:00","23:59:59"]])},"All day, every day"),
       h("button",{class:"cs-x",type:"button",onclick:()=>setAll([["00:00:00","06:00:00"],["18:00:00","23:59:59"]])},"Nights 6 PM – 6 AM"),
       h("button",{class:"cs-x",type:"button",onclick:()=>setAll([])},"Off every day"),
-      h("button",{class:"cs-x",type:"button",onclick:()=>{ const mon=(days.find(x=>x.ID===1)||days[0])[listKey]||[]; for(const day of days){ (day[listKey]||[]).forEach((s,i)=>{ const m=mon[i]; if(m){ s.Begin=m.Begin; s.End=m.End; if("Enabled" in s) s.Enabled=m.Enabled; } }); } touched(); redraw(); }},"Copy Monday to every day"));
+      h("button",{class:"cs-x",type:"button",onclick:()=>{ const mon=(days.find(x=>x.ID===1)||days[0])[listKey]||[]; setAll(mon.filter(used).map(s=>[s.Begin,s.End])); }},"Copy Monday to every day"));
     const rows = days.slice().sort((a,b)=>(a.ID||0)-(b.ID||0)).map(day=>{
       const L = day[listKey] || [];
-      const bar = h("div",{class:"cs-bar"}, L.filter(used).map(s=>{ const a=toSec(s.Begin)/864, b=toSec(s.End)/864; const i=h("i"); i.style.left=a+"%"; i.style.width=Math.max(.5,b-a)+"%"; return i; }));
+      const bar = h("div",{class:"cs-bar"}, L.filter(s=>used(s) && toSec(s.End)>toSec(s.Begin)).map(s=>{ const a=toSec(s.Begin)/864, b=toSec(s.End)/864; const i=h("i"); i.style.left=a+"%"; i.style.width=Math.max(.5,b-a)+"%"; return i; }));
       const slots = h("div",{class:"cs-slots"}, L.map((s,i)=>{
         if(!used(s)) return null;
         const a = h("input",{type:"time",value:hhmm(s.Begin),disabled:ro,"aria-label":DAY[day.ID]+" from"});
         const b = h("input",{type:"time",value:hhmm(s.End)==="23:59"?"23:59":hhmm(s.End),disabled:ro,"aria-label":DAY[day.ID]+" to"});
         a.addEventListener("change",()=>{ s.Begin=(a.value||"00:00")+":00"; touched(); redraw(); });
         b.addEventListener("change",()=>{ s.End=b.value==="23:59" ? "23:59:59" : (b.value||"23:59")+":00"; touched(); redraw(); });
-        return h("span",{class:"cs-slot"}, a, "–", b, ro ? null : h("button",{class:"cs-x",type:"button","aria-label":"Remove",onclick:()=>{ s.Begin=UNUSED; s.End=UNUSED; if("Enabled" in s) s.Enabled=0; touched(); redraw(); }},"✕"));
-      }), ro ? null : (L.some(s=>!used(s)) ? h("button",{class:"cs-x",type:"button",onclick:()=>{ const s=L.find(x=>!used(x)); s.Begin="08:00:00"; s.End="17:00:00"; if("Enabled" in s) s.Enabled=1; touched(); redraw(); }},"+ Add time") : null),
+        return h("span",{class:"cs-slot"}, a, "–", b, ro ? null : h("button",{class:"cs-x",type:"button","aria-label":"Remove",onclick:()=>{ s.Begin=dynamic?'00:00:00':UNUSED; s.End=dynamic?'23:59:59':UNUSED; setEnabled(s,false); touched(); redraw(); }},"✕"));
+      }), ro ? null : (L.some(s=>!used(s)) || (dynamic && L.length>0 && L.length<4) ? h("button",{class:"cs-x",type:"button",onclick:()=>{ let s=L.find(x=>!used(x));if(!s){s=clone(L[L.length-1]);L.push(s);if('Num' in day)day.Num=L.length;} s.Begin="08:00:00"; s.End="17:00:00"; setEnabled(s,true); touched(); redraw(); }},"+ Add time") : null),
         L.some(used) ? null : h("span",{class:"note",text:"Off all day"}));
       return h("div",{class:"cs-day"}, h("b",{text:DAY[day.ID] || ("Day "+day.ID)}), h("div",null, bar, slots));
     });
@@ -333,7 +407,7 @@ export function makeCamSet(dep){
 
   /* What an alarm sets off: a switch for each; the voice warning picks its clip and count, the light its flash time and
      brightness. */
-  function linkEditor(w, R, touched, ro){
+  function linkEditor(w, R, touched, ro, redraw){
     const acts = Array.isArray(w.Actions) ? w.Actions : [];
     if(!acts.length) return h("p",{class:"note",text:"This alarm sets nothing off on the camera."});
     const clips = R.pages.clips && R.pages.clips.o && Array.isArray(R.pages.clips.o.FileInfoList) ? R.pages.clips.o.FileInfoList : [];
@@ -341,11 +415,11 @@ export function makeCamSet(dep){
     const sched = acts.find(x=>x && x.ActID===LIGHT_SCHED);
     const rows = acts.map(a=>{
       const name = ACT[a.ActID] || ("Linked action #"+a.ActID);
-      const sw = h("button",{class:"cs-sw",type:"button",role:"switch","aria-checked":String(a.Enabled===1),"aria-label":name,disabled:ro});
+      const sw = h("button",{class:"cs-sw",type:"button",role:"switch","aria-checked":String(enabled(a.Enabled)),"aria-label":name,disabled:ro});
       sws.set(a.ActID, sw);
       sw.addEventListener("click",()=>{
-        const moved = flipAct(acts, a); sw.setAttribute("aria-checked", String(a.Enabled===1));
-        if(moved){ const s2=sws.get(LIGHT_SCHED); if(s2) s2.setAttribute("aria-checked", String(moved.Enabled===1)); }
+        const moved = flipAct(acts, a); sw.setAttribute("aria-checked", String(enabled(a.Enabled)));
+        if(moved){ const s2=sws.get(LIGHT_SCHED); if(s2) s2.setAttribute("aria-checked", String(enabled(moved.Enabled))); }
         touched(); });
       const extra = [];
       if(a.ActParam && a.ActID===24){
@@ -355,9 +429,15 @@ export function makeCamSet(dep){
         extra.push(h("label",{class:"cs-f"},h("span",{text:"Voice clip"}),sel), field(a.ActParam, "WarnCount", touched, ro));
       } else if(a.ActParam && a.ActID===25){
         extra.push(field(a.ActParam, "Interval", touched, ro), field(a.ActParam, "Luminance", touched, ro));
-        if(sched) extra.push(h("p",{class:"note",text:"Turns its schedule on or off with it. The camera keeps the light on while the schedule is on."}));
-      } else if(a.ActParam && a.ActID===28){
-        extra.push(field(a.ActParam, "TimeMode", touched, ro), h("p",{class:"note",text:"Its times and clips are under All values."}));
+        if(sched) extra.push(h("p",{class:"note",text:"Turns the light warning schedule on or off with it. The camera keeps the light on while that schedule is on."}));
+      } else if(a.ActParam && (a.ActID===28 || a.ActID===29)){
+        const days=a.ActID===28?a.ActParam.AudioCustomInfo?.Days:a.ActParam.LightCustomInfo?.LightWeekPlanInfo?.Days;
+        const weekly=a.ActParam.TimeMode===0;
+        extra.push(h('p',{class:'note',text:(enabled(a.Enabled)?'Enabled':'Switched off')+' · '+(weekly?'Uses the weekly schedule below.':'A different camera schedule mode is selected. Weekly times below are inactive.')+(a.ActID===29 ? ' The white light switch turns this on or off with it.' : ' The switch and the schedule are separate.')}));
+        if(!weekly && typeof a.ActParam.TimeMode==='number') extra.push(h('button',{class:'cs-x',type:'button',disabled:ro,onclick:()=>{a.ActParam.TimeMode=0;touched();redraw();}},'Use this weekly schedule'));
+        extra.push(h('div',{class:'cs-plan','data-plan':a.ActID===28?'sound':'light'},h('h6',null,name),
+          h('p',{class:'note',text:'Local camera time · 23:59 means through midnight. Changes stay as a draft until Save. Existing clip, volume and flash settings are kept for each period.'}),
+          planEditor(days,'TimeSectionInfos',touched,ro || !weekly,redraw,true)));
       }
       return h("div",{class:"cs-sub"}, h("label",{class:"cs-f"},h("span",{text:name}),sw), extra);
     });
@@ -409,9 +489,9 @@ export function makeCamSet(dep){
     return list.length ? h("ol",{class:"cs-clips"}, list.map(c=>h("li",{text:String(c.FileName||"Clip "+c.ID).replace(/\.pcm$/i,"")}))) : h("p",{class:"note",text:"No voice clips on this camera."});
   }
   /* Every value of the page, as the camera holds it, editable as text. */
-  function advanced(P, redraw){
+  function advanced(P, redraw,busy=false){
     const det = h("details",{class:"cs-adv"});
-    const ta = h("textarea",{spellcheck:"false","aria-label":"All values",readonly:!P.page.write || null});
+    const ta = h("textarea",{spellcheck:"false","aria-label":"All values",readonly:!P.page.write || busy || null,disabled:busy});
     det.append(h("summary",{text:"All values"+(P.page.write?" (edit as text)":"")}), ta);
     det.addEventListener("toggle",()=>{ if(det.open) ta.value = JSON.stringify(P.w, null, 1); });
     if(P.page.write) ta.addEventListener("change",()=>{
@@ -421,5 +501,14 @@ export function makeCamSet(dep){
     return det;
   }
 
-  return { box };
+  function invalidate(v){
+    const d=ST.get(v.k); if(!d || !d.cams) return;
+    for(const R of Object.values(d.read)) for(const P of Object.values(R.pages)) {P.blocked=true;P.msg={warn:true,text:'Schedules were checked or changed. Read again before saving; your draft has been kept.'};}
+    if(d.el?.open && !d.busy){
+      const dirty=Object.values(d.read[d.camId]?.pages||{}).some(P=>!same(P.o,P.w));
+      if(!dirty) void readCam(v,d);
+      else {d.msg={err:true,text:'Your unsaved draft has been kept. Read again to review the camera’s latest settings.'};draw(v,d);}
+    }else {d.msg={err:true,text:'Read again for the latest settings after the schedule check.'};draw(v,d);}
+  }
+  return { box, invalidate, busy:v=>!!ST.get(v.k)?.busy };
 }
