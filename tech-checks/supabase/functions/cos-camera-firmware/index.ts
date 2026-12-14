@@ -4,7 +4,8 @@
 // (the camera's own "Cloud Upgrade"). This function only asks the camera to do that; no file passes through COS.
 // Callers: COS Owner and IT on their own sign-in (the card), or the camera cron secret (lab tests, lab unit only).
 // Alibi cameras only (model ALI-*), never recorders (ALI-NR / ALI-HR). The camera login stays on the server.
-// A firmware update cannot be undone, so starting one works only on the lab unit(s) below until FIRMWARE_LIVE is "on".
+// A firmware update cannot be undone, so starting one works only on the units in ON below until FIRMWARE_LIVE is "on".
+// Lab tests (the cron secret) may check those units but start only on the lab unit.
 // Actions:
 //   check  {unit}       -> each camera's firmware now, and the newest one the cloud offers it (GET only)
 //   start  {camera_id}  -> asks one camera to download and install the newest firmware (PUT /System/Upgrade, type 1);
@@ -21,6 +22,8 @@ const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const LIVE = (Deno.env.get('FIRMWARE_LIVE') ?? 'off') === 'on';
 const LAB = new Set(['HELIOS 012']);
+// Units where Owner and IT may start an update from the card (James, 14 Dec 2026: "add it to SS029 1-2-3-4 cameras now").
+const ON = new Set([...LAB, 'SOLARSPOTTER 029']);
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const L = '/LAPI/V1.0/System/';
 const INFO = L + 'DeviceInfo', OFFER = L + 'UpgradeInfo', STATUS = L + 'UpdateStatus', UPGRADE = L + 'Upgrade';
@@ -122,7 +125,7 @@ Deno.serve(async request => {
     if (!unit) return reply({ error: 'Pick a unit.' }, 400);
     const { data } = await db.from('camera_devices').select('id, unit_key, device_name, device_model, activation_state').eq('unit_key', unit).order('device_name');
     cams = ((data ?? []) as Cam[]).filter(isCam).slice(0, 8);
-    if (!cams.length) return reply({ ok: true, unit, live: LIVE || LAB.has(unit), cameras: [] });
+    if (!cams.length) return reply({ ok: true, unit, live: LIVE || ON.has(unit), cameras: [] });
   } else {
     const id = Math.floor(Number(body.camera_id));
     if (!(id > 0) || id >= 1_000_000) return reply({ error: 'Pick a camera.' }, 400);
@@ -131,8 +134,8 @@ Deno.serve(async request => {
     cams = [data as Cam];
   }
   const unit = String(cams[0].unit_key ?? '').toUpperCase();
-  if (who.lab && !LAB.has(unit)) return reply({ error: 'Lab tests run on the lab unit only.' }, 403);
-  const mayStart = LIVE || LAB.has(unit);
+  if (who.lab && !(LAB.has(unit) || (action === 'check' && ON.has(unit)))) return reply({ error: 'Lab tests run on the lab unit only.' }, 403);
+  const mayStart = LIVE || ON.has(unit);
   if (action === 'start' && !mayStart) return reply({ error: 'Firmware updates are being tested on the lab unit first. They are not switched on for ' + unit + ' yet.', live: false }, 409);
 
   const { data: cred } = await db.rpc('get_camera_playback_secrets');
@@ -165,6 +168,9 @@ Deno.serve(async request => {
     const out: any[] = [];
     for (const cam of cams) {
       const row: any = { id: cam.id, camera: cam.device_name, model: cam.device_model, version: null, latest: null, state: 'unknown', note: null, last: null };
+      const l = (await recent(cam.id))[0];
+      // an update started from COS in the last 30 minutes with no result yet: a silent or busy camera is finishing it
+      const started = !!l && l.ok === true && l.after === null && Date.now() - Date.parse(l.at) < 30 * 60 * 1000;
       try {
         const s = await open(cam, false);
         const info: any = await data(s, INFO).catch(() => undefined);
@@ -181,8 +187,15 @@ Deno.serve(async request => {
           const p = step(st.UpdateStatus);
           if (p.phase === 'downloading' || p.phase === 'installing') { row.state = 'updating'; row.progress = p; }
         }
-      } catch (e) { row.state = 'offline'; row.note = plainError(e); }
-      const l = (await recent(cam.id))[0];
+      } catch (e) {
+        const busy = /no digest challenge \(HTTP 5/i.test(String((e as Error)?.message || e));
+        if (started) {
+          row.version = l.before?.version ?? null;
+          row.state = busy ? 'updating' : 'restarting';
+          if (busy) row.progress = step(0);
+          row.note = (busy ? 'The camera is busy with the update it started' : 'The camera is restarting to finish the update it started') + '. Press Check again in a few minutes to see it finish.';
+        } else { row.state = 'offline'; row.note = plainError(e); }
+      }
       if (l) row.last = { at: l.at, ok: l.ok, by: l.by, before: l.before?.version ?? null, after: l.after?.version ?? null, result: l.after?.result ?? 'started' };
       out.push(row);
     }
@@ -230,7 +243,15 @@ Deno.serve(async request => {
     if (p && (p.phase === 'downloading' || p.phase === 'installing')) state = 'updating';
     else if (changed) state = 'done';
     else if (p && p.phase === 'installed') state = 'restarting';
-    else if (p && p.phase === 'failed') { state = 'failed'; note = p.text; }
+    else if (p && p.phase === 'failed') {
+      state = 'failed';
+      // a second identical failure in a day means the cloud's file itself does not suit this camera (SS029 Cam 1, 14 Dec)
+      const day = Date.now() - 24 * 3600 * 1000;
+      const again = (await recent(cam.id)).some((x: any) => x?.ok === false && x?.after?.result === 'failed' && String(x?.answer ?? '').startsWith(p.text) && Date.parse(x.at) > day);
+      const kept = ' It still has ' + (version ?? 'its old firmware') + ' and keeps working.';
+      note = p.text + kept + (again ? ' This is the second time it failed this way, so the file the cloud offers probably does not work on this camera. Leave it as it is; its maker can say which version it needs first.'
+        : p.retry ? ' Trying once more is safe, because the camera checks the file before it installs anything.' : '');
+    }
     else if (want && was && version === was) { state = 'not_updated'; note = 'The camera is answering and still has ' + was + '.'; }
     const end = state === 'done' || state === 'failed' || state === 'not_updated';
     if (end) {
