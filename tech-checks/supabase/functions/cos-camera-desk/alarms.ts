@@ -3,7 +3,6 @@
 // get it"). Signs in as the Watchful automation user (the same sign-in as the nightly schedule check), lists the Cameras
 // Onsite sites, picks the one asked for, and reads its alarms with what was done about each (police called, guard
 // requested, talk-down, keyholder reached). GET only; nothing is kept in COS.
-import { signIn } from '../cos-sd-check/watchful.ts';
 
 const ADMIN = 'https://api.admin.watchful.cloud/';
 const TENANT = 'fa90f66b-5a94-4dbd-a26e-ff892de0633e';
@@ -28,6 +27,7 @@ async function token(): Promise<string> {
   if (cached && Date.now() - cached.at < 10 * 60_000) return cached.token;
   const email = (Deno.env.get('WATCHFUL_BOT_EMAIL') ?? '').trim(), pass = Deno.env.get('WATCHFUL_BOT_PASSWORD') ?? '';
   if (!email || !pass) throw new Error('The Watchful sign-in is not set up on COS.');
+  const {signIn} = await import('../cos-sd-check/watchful.ts');
   const t = await signIn(email, pass);
   cached = { token: t, at: Date.now() };
   return t;
@@ -44,23 +44,28 @@ export async function watchfulSites(): Promise<Site[]> {
 
 /** The Watchful site for what the board knows: mHelp's "Customer: Site" label, a Watchful name, or a few words of one. */
 export function pickSite(sites: Site[], asked: string[]): { site: Site | null; maybe: Site[] } {
-  const keys = asked.map(norm).filter((k) => k.length >= 4);
-  for (const k of keys) { const s = sites.find((x) => norm(x.name) === k); if (s) return { site: s, maybe: [] }; }
-  // "Customer: Site" -> the site part alone, then the whole label inside a longer Watchful name
-  const parts = asked.flatMap((a) => String(a).split(/[:\-–|]/)).map(norm).filter((k) => k.length >= 6);
-  for (const k of [...keys, ...parts]) {
-    const hits = sites.filter((x) => norm(x.name).includes(k));
-    if (hits.length === 1) return { site: hits[0], maybe: [] };
-    if (hits.length > 1) return { site: null, maybe: hits.slice(0, 8) };
+  // Consider all supplied customer/site labels before deciding. A broad customer match must not hide a later
+  // exact site, and conflicting labels must ask the user instead of selecting whichever appears first.
+  const groups: Site[][] = [];
+  for (const ask of asked) {
+    const key = norm(ask); if (key.length < 4) continue;
+    let hits = sites.filter(x => norm(x.name) === key);
+    if (!hits.length) hits = sites.filter(x => norm(x.name).includes(key));
+    if (!hits.length) {
+      const words = String(ask).toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length >= 3);
+      if (words.length) hits = sites.filter(x => words.every(w => norm(x.name).includes(w)));
+    }
+    if (!hits.length) {
+      const parts = String(ask).split(/[:\-–|]/).map(norm).filter(k => k.length >= 6);
+      hits = sites.filter(x => parts.some(k => norm(x.name).includes(k)));
+    }
+    if (hits.length) groups.push(hits);
   }
-  // words: every word of 3+ letters found in the name
-  const words = asked.join(' ').toUpperCase().split(/[^A-Z0-9]+/).filter((w) => w.length >= 3);
-  if (words.length) {
-    const hits = sites.filter((x) => { const n = norm(x.name); return words.every((w) => n.includes(w)); });
-    if (hits.length === 1) return { site: hits[0], maybe: [] };
-    if (hits.length) return { site: null, maybe: hits.slice(0, 8) };
-  }
-  return { site: null, maybe: [] };
+  if (!groups.length) return {site: null, maybe: []};
+  const common = groups[0].filter(s => groups.every(g => g.some(x => x.id === s.id)));
+  if (common.length === 1) return {site: common[0], maybe: []};
+  const choices = common.length ? common : [...new Map(groups.flat().map(s => [s.id, s])).values()];
+  return {site: null, maybe: choices.slice(0, 8)};
 }
 
 const KIND: Record<string, string> = { 'police-called': 'police', 'guard-requested': 'guard', 'talkdown-issued': 'talkdown', 'contact-reached': 'keyholder' };
@@ -69,18 +74,45 @@ export type Alarm = {
   done: string[]; doneAt: string | null; open: boolean; handled: string;
 };
 
-/** The site's alarms since `hours` ago, newest first, with what was done about each. */
-export async function siteAlarms(site: Site, hours: number): Promise<Alarm[]> {
-  const after = new Date(Date.now() - hours * 3600_000).toISOString();
+export type AlarmWindow = {begin: number; end: number};
+export type AlarmRead = {alarms: Alarm[]; complete: boolean; truncated: boolean; scanned: number; range: AlarmWindow; note: string};
+export function alarmWindow(body: Record<string, unknown>, now = Date.now() / 1000): AlarmWindow | null {
+  if (body.begin !== undefined || body.end !== undefined) {
+    const begin = Number(body.begin), end = Number(body.end);
+    return Number.isFinite(begin) && Number.isFinite(end) && begin > 1.7e9 && end > begin && end <= now + 60 && end - begin <= 72 * 3600
+      ? {begin: Math.floor(begin), end: Math.floor(end)} : null;
+  }
+  const hours = Math.min(72, Math.max(1, Number(body.hours) || 24));
+  return {begin: Math.floor(now - hours * 3600), end: Math.floor(now)};
+}
+
+/** Exact occurrence window, using the existing openedAfter API and filtering returned occurrence times locally.
+ *  openedAfter is not proof that older-opened incidents cannot have an occurrence inside the requested range;
+ *  the response explicitly states the scope, and a bounded/invalid read is never reported as complete. */
+export async function siteAlarms(site: Site, range: AlarmWindow, read: (path: string) => Promise<any> = async path => wget(path, await token())): Promise<AlarmRead> {
+  const after = new Date(range.begin * 1000).toISOString();
   const out: Alarm[] = [];
-  let cursor: string | null = null;
-  for (let page = 1; page <= 4; page++) {
+  const seen = new Set<string>(), cursors = new Set<string>();
+  let cursor: string | null = null, complete = false, scanned = 0, invalid = false, note = '';
+  const started = Date.now();
+  for (let page = 1; page <= 8; page++) {
     const q = new URLSearchParams({ pageNumber: String(page), pageSize: '100', siteId: site.id, openedAfter: after });
     if (cursor) q.set('cursor', cursor);
-    const j: any = await wget('monitoring/incidents/search?' + q.toString(), await token());
-    for (const x of (j?.incidents ?? []) as any[]) {
+    let j: any;
+    try { j = await read('monitoring/incidents/search?' + q.toString()); }
+    catch (e) { if (!scanned) throw e; note = 'Watchful stopped answering before all result pages were read.'; break; }
+    if (!Array.isArray(j?.incidents)) throw new Error('Watchful returned an unreadable incident list.');
+    const incidents = j.incidents as any[]; scanned += incidents.length;
+    let newRows = 0;
+    for (const x of incidents) {
       const a = x?.alert ?? {}, p = x?.progression ?? {};
-      if (a.siteId && String(a.siteId) !== site.id) continue;
+      if (a.siteId && String(a.siteId) !== site.id) { invalid = true; continue; }
+      const when = Date.parse(String(a.occurred ?? '')) / 1000;
+      if (!Number.isFinite(when)) { invalid = true; continue; }
+      const key = String(a.id ?? x.id ?? a.reference ?? '') + '|' + String(a.occurred);
+      if (seen.has(key)) continue;
+      seen.add(key); newRows++;
+      if (when < range.begin || when > range.end) continue;
       const resp = Array.isArray(p.response) ? p.response : [];
       const done = [...new Set(resp.map((r: any) => KIND[String(r?.kind)] ?? String(r?.kind ?? '')).filter(Boolean))] as string[];
       const firstAt = resp.map((r: any) => String(r?.at ?? '')).filter(Boolean).sort()[0] ?? null;
@@ -92,9 +124,13 @@ export async function siteAlarms(site: Site, hours: number): Promise<Alarm[]> {
         open: !a.closedAt, handled: String(a.closedBy ?? p?.handledBy?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
       });
     }
-    cursor = j?.nextCursor || null;
-    const total = Number(j?.totalCount ?? 0);
-    if ((!cursor && (!total || out.length >= total)) || (j?.incidents ?? []).length < 100) break;
+    cursor = typeof j?.nextCursor === 'string' && j.nextCursor ? j.nextCursor : null;
+    const total = typeof j?.totalCount === 'number' && Number.isFinite(j.totalCount) ? j.totalCount : null;
+    if (!cursor && ((total !== null && seen.size >= total) || (total === null && incidents.length < 100))) { complete = !invalid; break; }
+    if (!incidents.length || !newRows || (cursor && cursors.has(cursor))) { note = 'Watchful did not provide the remaining result pages.'; break; }
+    if (cursor) cursors.add(cursor);
+    if (Date.now() - started > 65_000) { note = 'The Watchful search reached its time limit before all pages were read.'; break; }
   }
-  return out.sort((x, y) => (y.at > x.at ? 1 : -1)).slice(0, 300);
+  if (!complete && !note) note = invalid ? 'Some Watchful incidents had no usable occurrence time.' : 'Only the first 800 Watchful records after the requested start were checked. Older-window results may be missing; narrow the time or review Watchful directly.';
+  return {alarms: out.sort((x, y) => y.at.localeCompare(x.at)), complete, truncated: !complete, scanned, range, note};
 }
