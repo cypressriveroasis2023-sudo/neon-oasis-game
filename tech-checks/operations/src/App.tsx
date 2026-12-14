@@ -6,40 +6,24 @@ import AnimatedEye from './AnimatedEye';
 import {fleetVrmReadAllowed} from './fleetDashboardModel';
 import { AreaIcon } from './VisionAreas';
 import OperationsAreas from './OperationsAreas';
-import UnitsOnHand from './UnitsOnHand';
-import FleetInventoryOverview from './FleetInventoryOverview';
 import ApprovedCosNavigation, {ApprovedCosIcon} from './ApprovedCosNavigation';
 import {OwnerEquipmentShortcuts} from './OwnerEquipmentShortcuts';
 import {approvedArea,approvedWorkspaceLabel} from './approvedCosNavigation';
 import './approvedCosNavigation.css';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, openLegacy } from './api';
 import {useOperationsSession} from './useOperationsSession';
 import TvSignedOutBoard from './TvSignedOutBoard';
 import ItTechChecksDoor from './ItTechChecksDoor';
 import {setTvSessionHold} from './tvSessionHold';
-import TodayDashboard from './TodayDashboard';
 import TechChecksWorkspace from './TechChecksWorkspace';
-import DailyBoard from './DailyBoard';
 import FleetDashboard from './FleetDashboard';
 import {ownerCensusSessionAllowed} from './ownerCensusOnce';
-import UnitTrackerWorkspace from './UnitTrackerWorkspace';
 import {trackerAccess} from './unitTracker';
 import {can} from './cosCapabilities';
 import OwnerWatchfulShortcut from './OwnerWatchfulShortcut';
-import HomeFieldView from './HomeFieldView';
 import ProductionAssignments from './ProductionAssignments';
-import CameraHealthWorkspace from './CameraHealthWorkspace';
-import VrmWorkspace from './VrmWorkspace';
-import RouterWorkspace from './RouterWorkspace';
-import ITDashboard from './ITDashboard';
-import ITDailyDashboard from './ITDailyDashboard';
 import {IT_DAILY_ONLY, IT_DAILY_WORKSPACES, itDailyLabel} from '../../it-feature-availability';
-import ITMhelpWorkspace from './ITMhelpWorkspace';
-import HandoffsWorkspace from './HandoffsWorkspace';
-import EquipmentWorkspace from './EquipmentWorkspace';
-import TeamWorkspace from './TeamWorkspace';
-import LegacyInstallEvidence from './LegacyInstallEvidence';
 import './continuation.css';
 // The COS look across the app (28 Nov 2026). Loaded after the other app styles; values in ./cosTheme.ts.
 import './cosThemeApp.css';
@@ -48,6 +32,24 @@ import { workspaces as nav, itWorkspaces, workspaceGroups, workspaceLabel, works
 
 type Row = Record<string, any>;
 type NativeWorkspace = 'Today' | 'Daily Board' | 'Fleet Dashboard' | 'Unit Tracker' | 'Owner Tasks' | 'Jobs' | 'Tech Check' | 'Camera Health' | 'InHand Routers' | 'Victron VRM' | 'Unscheduled' | 'Dispatch' | 'Owner Review' | 'Calendar' | 'Handoffs' | 'Customers' | 'Sites' | 'Equipment' | 'Team' | 'Quotes' | 'Invoices' | 'Billing' | 'Purchasing';
+// The Fleet landing stays eager; other workspaces load only when opened.
+const UnitsOnHand = lazy(() => import('./UnitsOnHand'));
+const FleetInventoryOverview = lazy(() => import('./FleetInventoryOverview'));
+const TodayDashboard = lazy(() => import('./TodayDashboard'));
+const DailyBoard = lazy(() => import('./DailyBoard'));
+const UnitTrackerWorkspace = lazy(() => import('./UnitTrackerWorkspace'));
+const HomeFieldView = lazy(() => import('./HomeFieldView'));
+const CameraHealthWorkspace = lazy(() => import('./CameraHealthWorkspace'));
+const VrmWorkspace = lazy(() => import('./VrmWorkspace'));
+const RouterWorkspace = lazy(() => import('./RouterWorkspace'));
+const ITDashboard = lazy(() => import('./ITDashboard'));
+const ITDailyDashboard = lazy(() => import('./ITDailyDashboard'));
+const ITMhelpWorkspace = lazy(() => import('./ITMhelpWorkspace'));
+const HandoffsWorkspace = lazy(() => import('./HandoffsWorkspace'));
+const EquipmentWorkspace = lazy(() => import('./EquipmentWorkspace'));
+const TeamWorkspace = lazy(() => import('./TeamWorkspace'));
+const LegacyInstallEvidence = lazy(() => import('./LegacyInstallEvidence'));
+
 const native: NativeWorkspace[] = ["Today","Daily Board","Fleet Dashboard","Unit Tracker","Owner Tasks","Jobs","Tech Check","Camera Health","InHand Routers","Victron VRM","Unscheduled","Dispatch","Owner Review","Calendar","Handoffs","Customers","Sites","Equipment","Team","Quotes","Invoices","Billing","Purchasing"];
 const legacy: Record<string,string> = {};
 const baseFleetWorkspaces = ['Fleet Dashboard','IT Dashboard','InHand Routers','Camera Health','Victron VRM','Unit Tracker','MHelp','Tech Check'];
@@ -288,7 +290,7 @@ function OwnerApp() {
 
       {active!=='Today'&&active!=='IT Dashboard'&&active!=='Fleet Dashboard'&&(active!=='Camera Health'||route.diagnostics)&&!route.createType&&<header className='command-page-header'><div><label>{active==='Fleet Dashboard'?'FIELD ASSET LOCATION':active==='Daily Board'?'DAILY OPERATIONS':'COS OPERATIONS'}</label><h1>{label(active)}</h1><p>{descriptions[active]||'Open this existing Operations workspace in AppDeploy.'}</p></div></header>}
       {tvDisplay&&(reloadRequired||!authorized||(checking&&!session))?<TvSignedOutBoard note={reloadRequired?'Sign in again on Tech Check to resume':'Reconnecting'} exit={leaveTv}/>:checking&&!session?<section className='panel module' role='status'><p>{sessionError||'Verifying your current Operations account…'}</p><button type='button' onClick={()=>window.location.reload()}>Reload app</button></section>:!authorized?<section className='panel module operations-access' role='alert'><h2>Operations access needs attention</h2><p>{session?.reason||sessionError||'This Owner account is not linked to COS Operations.'}</p>{!reloadRequired&&<div className='purchase-actions'><button onClick={()=>void check()} disabled={checking}>{checking?'Checking…':'Retry Operations access'}</button></div>}{!dailyOnly&&<TechChecksWorkspace/>}</section>
-        :<Fragment key={sessionGeneration}>{fleetOnly&&!fleetWorkspaces.includes(active)?<p role='status'>Opening Fleet Dashboard…</p>:active==='IT Dashboard'?(dailyOnly?<ITDailyDashboard session={session} navigate={navigate}/>:<ITDashboard session={session} navigate={navigate}/>):active==='MHelp'?<ITMhelpWorkspace/>:active==='Today'?<>{!route.detail&&<>{!fleetOnly&&<HomeFieldView open={()=>navigate('Fleet Dashboard')}/>}<FleetInventoryOverview navigate={navigate}/><nav className='cos-daily-shortcuts' aria-label='Daily work shortcuts'><button onClick={()=>navigate('Daily Board')}>Today’s work</button><button onClick={()=>navigate('Units On Hand')}>Shop / ROOT</button><button onClick={()=>openLegacy('it')}>IT check out / check in</button><button onClick={()=>openLegacy('service')}>Service work & returns</button>{trackerAccess(session)&&<button onClick={()=>navigate('Unit Tracker')}>2027 Unit Tracker</button>}</nav>{!fleetOnly&&!dailyOnly&&session?.role==='Owner'&&<OwnerWatchfulShortcut/>}</>}<TodayDashboard setActive={navigate}/></>
+        :<Suspense key={sessionGeneration} fallback={<section className='panel module' role='status'>Opening {label(active)}…</section>}><Fragment>{fleetOnly&&!fleetWorkspaces.includes(active)?<p role='status'>Opening Fleet Dashboard…</p>:active==='IT Dashboard'?(dailyOnly?<ITDailyDashboard session={session} navigate={navigate}/>:<ITDashboard session={session} navigate={navigate}/>):active==='MHelp'?<ITMhelpWorkspace/>:active==='Today'?<>{!route.detail&&<>{!fleetOnly&&<HomeFieldView open={()=>navigate('Fleet Dashboard')}/>}<FleetInventoryOverview navigate={navigate}/><nav className='cos-daily-shortcuts' aria-label='Daily work shortcuts'><button onClick={()=>navigate('Daily Board')}>Today’s work</button><button onClick={()=>navigate('Units On Hand')}>Shop / ROOT</button><button onClick={()=>openLegacy('it')}>IT check out / check in</button><button onClick={()=>openLegacy('service')}>Service work & returns</button>{trackerAccess(session)&&<button onClick={()=>navigate('Unit Tracker')}>2027 Unit Tracker</button>}</nav>{!fleetOnly&&!dailyOnly&&session?.role==='Owner'&&<OwnerWatchfulShortcut/>}</>}<TodayDashboard setActive={navigate}/></>
         :active==='Operations'?<OperationsAreas navigate={navigate} trackerVisible={trackerAccess(session)}/>
         :active==='Units On Hand'?<UnitsOnHand api={api} navigate={navigate} openUnit={guardCurrent(unitId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,unitId}))}/>
         :active==='Daily Board'?<DailyBoard api={api} session={session!} openWorkspace={navigate} initialTv={tvIntent.current} onTvChange={onTvChange}/>
@@ -303,7 +305,7 @@ function OwnerApp() {
         :active==='Camera Health'?<CameraHealthWorkspace manualRefreshEnabled={can(session,'equipment.refresh')} powerReadEnabled={fleetVrmReadAllowed(session||{})} initialUnitId={route.unitId} backToMap={returnToMap} createTicket={undefined} canEditPlacement={session?.features?.fleetPlacementEdit===true} canEditConnection={session?.features?.fleetConnectionEdit===true} canReviewIdentity={session?.features?.ownerIdentityReview===true}/>
         :active==='InHand Routers'?<RouterWorkspace openMap={guardCurrent(unitId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,unitId}))}/>
         :active==='Victron VRM'?<VrmWorkspace canDiscover={!fleetOnly} initialUnit={heliosUnit} initialInstallationId={route.installationId} onSelectInstallation={guardCurrent(installationId=>setRouteLocation({workspace:'Victron VRM',jobId:'',detail:false,installationId},true))}/>
-        :<section className='panel module operations-reference' aria-label={active+' workspace'}><h2>{active}</h2><p>This workspace remains available in AppDeploy COS Operations. Open the platform and select <b>{active}</b> from its navigation. AppDeploy may ask you to sign in separately.</p><a className='operations-reference-link' href={referenceUrl} target='_blank' rel='noopener noreferrer'>Open AppDeploy COS Operations ↗</a><p>Your existing IT and Service workspaces remain accessible here.</p><button className='secondary' onClick={()=>navigate('Today')}>Back to Overview</button></section>}</Fragment>}
+        :<section className='panel module operations-reference' aria-label={active+' workspace'}><h2>{active}</h2><p>This workspace remains available in AppDeploy COS Operations. Open the platform and select <b>{active}</b> from its navigation. AppDeploy may ask you to sign in separately.</p><a className='operations-reference-link' href={referenceUrl} target='_blank' rel='noopener noreferrer'>Open AppDeploy COS Operations ↗</a><p>Your existing IT and Service workspaces remain accessible here.</p><button className='secondary' onClick={()=>navigate('Today')}>Back to Overview</button></section>}</Fragment></Suspense>}
     </main>
     <nav className='operations-bottom-nav' aria-label='Mobile Operations navigation' inert={menu}>{fleetOnly||dailyOnly?(dailyOnly?[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'Camera Health',workspace:'Camera Health'}]:[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'IT overview',workspace:'IT Dashboard'},{label:'Tech Checks',workspace:'Tech Check'}]).filter(area=>!fleetOnly||fleetWorkspaces.includes(area.workspace)).map(area=><button type='button' key={area.workspace} className={active===area.workspace?'active':''} aria-current={active===area.workspace?'page':undefined} onClick={()=>navigate(area.workspace)}>{area.label}</button>):<ApprovedCosNavigation active={active} navigate={navigate} mobile powerAvailable={!!session&&fleetVrmReadAllowed(session)}/>}<button type='button' aria-label='More' aria-expanded={menu} className={!fleetOnly&&!dailyOnly&&(menu||selectedArea==='Operations')?'cos-approved-selected':''} onClick={openMenu}>{!fleetOnly&&!dailyOnly&&<ApprovedCosIcon name='more'/>}<span>{fleetOnly||dailyOnly?'Menu':'More'}</span></button></nav>
     {toast&&<div className='toast operations-toast' role='status'>{toast}</div>}
