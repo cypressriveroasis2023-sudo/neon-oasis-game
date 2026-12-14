@@ -15,7 +15,7 @@
 // shows it with who did it.
 //
 // Callers: COS Owner and IT on their own sign-in (the card), or the camera cron secret (lab tests).
-// Until MATCH_WATCHFUL_LIVE is "on", writes are allowed only on the lab unit(s) below. Reads work everywhere.
+// Writes work on every unit unless MATCH_WATCHFUL_LIVE is "off" (then only the lab unit(s) below). Reads work everywhere.
 // Actions: preview {unit} | apply {unit} | undo {run_id} | last {unit}
 //          lab only: {watchful_project_id} overrides the site (a lab unit is not linked to a Watchful site).
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -27,7 +27,8 @@ import * as M from './match.ts';
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
-const LIVE = (Deno.env.get('MATCH_WATCHFUL_LIVE') ?? '') === 'on';
+// Live on every unit since 14 Dec 2026 (James: "Yes", then "Match"). Set MATCH_WATCHFUL_LIVE=off to go back to lab only.
+const LIVE = (Deno.env.get('MATCH_WATCHFUL_LIVE') ?? 'on') !== 'off';
 const LAB = new Set(['HELIOS 012']);
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const L = '/LAPI/V1.0/';
