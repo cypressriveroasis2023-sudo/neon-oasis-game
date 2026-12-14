@@ -4,9 +4,10 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {webcrypto} from 'node:crypto';
 import ts from 'typescript';
-import {avcExtensionSignal, omitMainReplayMetadata} from '../../supabase/functions/cos-camera-desk/replayAccessUnits.ts';
+import {avcExtensionSignal, omitAvcReplayMetadata} from '../../supabase/functions/cos-camera-desk/replayAccessUnits.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/main-replay-pictures.json', import.meta.url), 'utf8'));
+const highFixture = JSON.parse(readFileSync(new URL('./fixtures/high-replay-pictures.json', import.meta.url), 'utf8'));
 const decode = s => Uint8Array.from(Buffer.from(s, 'base64'));
 const sps = decode(fixture.sps), pps = decode(fixture.pps), pictures = fixture.pictures.map(decode);
 const metadata = () => { const n = new Uint8Array(407); n.set([0x15, 0x01, 0x94, 0x00]); return n; };
@@ -20,7 +21,8 @@ const compiled = ts.transpileModule(clipSource.replace(/^import [^\n]+;\r?\n/gm,
   compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
 }).outputText;
 
-function harness(prefix = []) {
+function harness(prefix = [], fixture_ = fixture) {
+  const sps = decode(fixture_.sps), pps = decode(fixture_.pps), pictures = fixture_.pictures.map(decode);
   const packets = [], queue = [], chunks = [];
   let sequence = 0;
   function rtp(nal, timestamp) {
@@ -39,7 +41,7 @@ function harness(prefix = []) {
   }
   const encoder = new TextEncoder(), decoder = new TextDecoder();
   const sdp = 'v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n' +
-    'a=fmtp:96 packetization-mode=1;sprop-parameter-sets=' + fixture.sps + ',' + fixture.pps + '\r\na=control:trackID=1\r\n';
+    'a=fmtp:96 packetization-mode=1;sprop-parameter-sets=' + fixture_.sps + ',' + fixture_.pps + '\r\na=control:trackID=1\r\n';
   const connection = {
     async write(data) {
       const method = decoder.decode(data).split(' ')[0];
@@ -57,14 +59,16 @@ function harness(prefix = []) {
   }
   class StreamTarget {}
   const scope = {exports: {}, Deno: {connect: async () => connection}, crypto: webcrypto,
-    Muxer, StreamTarget, avcExtensionSignal, omitMainReplayMetadata,
+    Muxer, StreamTarget, avcExtensionSignal, omitAvcReplayMetadata,
     Uint8Array, TextEncoder, TextDecoder, Date, Blob, atob, setTimeout, clearTimeout};
   runInNewContext(compiled, scope, {filename: 'clip.ts'});
   return {chunks, ...scope.exports};
 }
 
-test('Main recorder metadata never becomes a picture or inflates the returned clip timeline', async () => {
-  const h = harness();
+for (const [name, data] of [['Main', fixture], ['High', highFixture]]) test(name + ' recorder metadata never becomes a picture or inflates the returned clip timeline', async () => {
+  const sps = decode(data.sps), pps = decode(data.pps), pictures = data.pictures.map(decode);
+  assert.equal(sps[1], name === 'Main' ? 77 : 100);
+  const h = harness([], data);
   const r = await h.pullClip('127.0.0.1', 554, '/replay/', 1_797_200_000, 3, 'synthetic', 'synthetic', true, 10_000, true);
   assert.equal(r.aus.length, 30);
   assert.equal(r.avcExtensions, false);
@@ -87,8 +91,8 @@ test('Main recorder metadata never becomes a picture or inflates the returned cl
 });
 
 test('extension signalling before the first IDR disables the narrow metadata repair', async () => {
-  for (const type of [13, 14, 15, 16, 19, 20]) {
-    const h = harness([new Uint8Array([type, 1, 0, 1])]);
+  for (const data of [fixture, highFixture]) for (const type of [13, 14, 15, 16, 19, 20]) {
+    const h = harness([new Uint8Array([type, 1, 0, 1])], data);
     const r = await h.pullClip('127.0.0.1', 554, '/replay/', 1_797_200_000, 3, 'synthetic', 'synthetic', true, 10_000, true);
     assert.equal(r.avcExtensions, true, 'pre-IDR extension type ' + type);
     h.toMp4(r.aus, r.sps, r.pps, 64, 64, null, r.avcExtensions);
@@ -104,20 +108,23 @@ test('picture-containing units, parameters, other profiles and unknown type-21 f
   for (const nals of [[pictures[0], metadata()], [sps], [pps], [new Uint8Array([6, 1])], [],
     [validReserved], [avc3d], [anotherHeader], [anotherLength]]) {
     const a = au(...nals), list = [a];
-    assert.equal(omitMainReplayMetadata(list, sps), 0);
+    assert.equal(omitAvcReplayMetadata(list, sps), 0);
+    assert.equal(omitAvcReplayMetadata(list, decode(highFixture.sps)), 0);
     assert.equal(list[0], a); assert.deepEqual(list[0].nals, nals);
   }
-  for (const profile of [66, 88, 100, 118, 128, 138, 139]) {
+  for (const profile of [66, 88, 110, 118, 122, 128, 138, 139, 244]) {
     const otherSps = sps.slice(); otherSps[1] = profile;
-    assert.equal(omitMainReplayMetadata([au(metadata())], otherSps), 0);
+    assert.equal(omitAvcReplayMetadata([au(metadata())], otherSps), 0);
   }
-  assert.equal(omitMainReplayMetadata([au(metadata())], new Uint8Array()), 0);
-  assert.equal(omitMainReplayMetadata([au(metadata())], sps, true), 0);
+  assert.equal(omitAvcReplayMetadata([au(metadata())], new Uint8Array()), 0);
+  assert.equal(omitAvcReplayMetadata([au(metadata())], sps, true), 0);
+  assert.equal(omitAvcReplayMetadata([au(metadata())], decode(highFixture.sps), true), 0);
 });
 
 test('retained extension signalling prevents removal elsewhere in the same AVC stream', () => {
   const a = au(metadata()), list = [a, au(new Uint8Array([15, 1, 2]))];
-  assert.equal(omitMainReplayMetadata(list, sps), 0); assert.equal(list[0], a);
+  assert.equal(omitAvcReplayMetadata(list, sps), 0);
+  assert.equal(omitAvcReplayMetadata(list, decode(highFixture.sps)), 0); assert.equal(list[0], a);
 });
 
 test('the HEVC mux path bypasses the AVC metadata repair', () => {

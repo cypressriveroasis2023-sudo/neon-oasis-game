@@ -36,7 +36,7 @@ test('the Footage tab finds footage on every camera, pulls clips under a request
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON(); asked.push(body);
     const cam = body.camera_id === 415 ? 'SPOTTER 002 / Cam 1' : 'SPOTTER 002 / Cam 2';
-    if (body.action === 'clip' && body.to === 'phone') return route.fulfill(phoneClip(cors, {camera: cam, begin: body.begin, seconds: body.seconds, bytes: CLIP.length, case: body.case}));
+    if (body.action === 'clip' && body.to === 'phone') return route.fulfill(phoneClip(cors, {camera: cam, begin: body.begin, seconds: body.seconds === 30 ? 14 : body.seconds, bytes: CLIP.length, case: body.case}));
     if (body.action === 'clip' && body.to === 'drive') { const c = {camera: cam, begin: body.begin, seconds: body.seconds, bytes: CLIP.length, case: body.case, url: 'https://drive.google.com/file/d/f' + kept.length + '/view', drive: true}; kept.push(c); return route.fulfill({status: 200, headers: cors, json: c}); }
     const json = body.action === 'requests' ? {clips: kept.map((c, i) => ({...c, id: i + 1, at: '2026-10-06T08:00:00Z', unit: 'SPOTTER 002'}))}
       : body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}, {id: 416, name: 'SPOTTER 002 / Cam 2', model: 'ALI-PB81-AI-D', port: 1500}]}
@@ -61,9 +61,10 @@ test('the Footage tab finds footage on every camera, pulls clips under a request
   expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, seconds: 30, case: 'Fixture request 88', to: 'phone'});
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-mine video').getAttribute('src'))).toMatch(/^blob:/);
   expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-mine button')].map(b => b.textContent))).toEqual(['Save / Send', 'Keep in Drive']);
-  // Keep in Drive: the same moment is saved to Drive under the request, and the request lists it
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-mine .ft-clip').textContent)).toContain('14 s video · 30 s requested');
+  // Keep in Drive re-pulls the original 30-second request even when the first MP4 is only 14 seconds.
   await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-mine button')].find(b => b.textContent === 'Keep in Drive').click());
-  await expect.poll(() => asked.find(a => a.action === 'clip' && a.to === 'drive')).toMatchObject({camera_id: 415, case: 'Fixture request 88'});
+  await expect.poll(() => asked.find(a => a.action === 'clip' && a.to === 'drive')).toMatchObject({camera_id: 415, begin: asked.find(a => a.action === 'clip').begin, seconds: 30, case: 'Fixture request 88'});
   await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-req.drive b')?.textContent || '')).toBe('Fixture request 88');
   expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-mine a')].map(a => a.textContent))).toEqual(['In Drive ✓ · Open']);
   // pull at a chosen time (James, 13 Dec 2026: a camera with no motion marks and a long window had nothing to pull)
@@ -197,55 +198,69 @@ test('the Motion tab lists motion by unit, flags an event and pulls its clip', a
   expect(state.errors).toEqual([]);
 });
 
-test('the Footage tab says whether Watchful dispatched at the picked site and pulls footage at that alarm', async ({page}) => {
+test('Watchful keeps incident observations separate from events and searches only the explicitly selected unit', async ({page}) => {
   // James, 13 Dec 2026: "Mario trying to figure out if we dispatched on them ... I need to be able to get it"
-  const rows = [unit('SPOTTER 292', {site: 'Blazer Building Southwest: Hartwood at Windstone'})];
+  const rows = [unit('SPOTTER 012', {site: 'Example Builder: Project Alpha'})];
   const {app} = await mountFleet(page, false, {cameraStatus: reportOf(rows)});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const asked = [];
-  const now = await page.evaluate(() => Date.now());
+  const now = Math.floor(await page.evaluate(() => Date.now()) / 60000) * 60000;
   const ago = m => new Date(now - m * 60000).toISOString();
+  const siteId = '11111111-1111-4111-8111-111111111111';
+  const reviewUrl = 'https://v2.watchful.co.nz/customer/22222222-2222-4222-8222-222222222222/project/' + siteId + '?tab=alerts&alertId=A-2';
   await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON(); asked.push(body);
     const json = body.action === 'requests' ? {clips: []}
-      : body.action === 'alarms' ? {site: {id: '8122503e-1ac1-41b8-a5e0-4a9c225a9c53', name: 'Blazer Building Southwest - Hartwood at Windstone'}, hours: body.hours, range: {begin: body.begin || Math.floor(now/1000-body.hours*3600),end:body.end || Math.floor(now/1000)}, complete:true, readAt: ago(0), alarms: [
+      : body.action === 'alarms' ? {site: {id: siteId, name: 'Example Builder - Project Alpha'}, hours: body.hours, range: {begin: body.begin || Math.floor(now/1000-body.hours*3600),end:body.end || Math.floor(now/1000)}, complete:true, readAt: ago(0), alarms: [
           {ref: 'A-3', at: ago(10), status: 'other', title: 'Activity', seen: 'Two individuals are observed walking on site.', by: 'Monitoring Team Watchful', outcome: 'Recorded as other', done: [], doneAt: null, open: false, handled: 'Monitoring Team Watchful'},
-          {ref: 'A-2', at: ago(40), status: 'intruder', title: 'Intruder', seen: 'A person is walking across the construction site.', by: 'AI', outcome: 'Recorded as trespass', done: ['police'], doneAt: ago(14), open: false, handled: 'Monitoring Team Watchful'},
+          {ref: 'A-2', at: ago(40), status: 'intruder', title: 'Intruder', seen: 'A person is walking across the construction site.', by: 'AI', outcome: 'Recorded as trespass', done: ['keyholder', 'police'], doneAt: ago(18),
+            actions: body.hours === 72 ? undefined : [{kind: 'keyholder', at: ago(18)}, {kind: 'police', at: ago(14)}], reviewUrl, open: false, handled: 'Monitoring Team Watchful'},
           {ref: 'A-1', at: ago(90), status: 'false alarm', title: 'False alarm', seen: 'A car on the road.', by: 'AI', outcome: 'Confirmed as a false alarm', done: [], doneAt: null, open: false, handled: 'Quill'}]}
-      : body.action === 'cameras' ? {cameras: [{id: 501, name: 'SPOTTER 292 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
+      : body.action === 'cameras' ? {cameras: [{id: 501, name: 'SPOTTER 012 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
       : body.action === 'search' ? {segments: []}
       : {};
     return route.fulfill({status: 200, headers: cors, json});
   });
   await inBoard(host, root => { root.getElementById('tabFoot').hidden = false; root.getElementById('tabFoot').click(); });
   await expect.poll(() => inBoard(host, root => root.querySelector('#footBody input[aria-label="Unit"]') !== null)).toBe(true);
-  await inBoard(host, root => { const i = root.querySelector('#footBody input[aria-label="Unit"]'); i.value = 'hartwood'; i.dispatchEvent(new Event('input')); });
+  await inBoard(host, root => { const i = root.querySelector('#footBody input[aria-label="Unit"]'); i.value = 'alpha'; i.dispatchEvent(new Event('input')); });
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-sugi.cust').length)).toBe(1);
   await inBoard(host, root => root.querySelector('#footBody .ft-sugi.cust').click());
   // the site's alarms are read at once; the answer is on top
-  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-al-head b')?.textContent)).toBe('Yes: police called 1 time');
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-al-head b')?.textContent)).toBe('Police call recorded in 1 incident');
   const alarm = asked.find(a => a.action === 'alarms');
-  expect(alarm.site).toBe('Blazer Building Southwest: Hartwood at Windstone');
+  expect(alarm.site).toBe('Example Builder: Project Alpha');
   expect(alarm.hours).toBe(24);
   // the police one and the open "other" one are listed; the false alarm is folded
-  expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-alarms > .ft-als .ft-al-b')].map(b => b.textContent))).toEqual(['No dispatch action recorded', 'Police called']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-alarms > .ft-als .ft-al-b')].map(b => b.textContent))).toEqual(['No dispatch action recorded', 'Keyholder reached', 'Police called']);
+  const callTime = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit'}).format(new Date(ago(14))).replace(/\u202f/g, ' ');
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-al-head span').textContent)).toContain('Latest recorded call at ' + callTime);
+  const row = await inBoard(host, root => { const r = root.querySelector('#footBody .ft-al.sent'); return {text: r.textContent, href: r.querySelector('a').href, target: r.querySelector('a').target, button: r.querySelector('button').textContent}; });
+  expect(row.text).toContain('Incident occurrence'); expect(row.text).toContain('Latest incident observation');
+  const context = await inBoard(host, root => root.querySelector('#footBody .ft-alarms').textContent);
+  expect(context).toContain('Individual event times and cameras are not included here');
+  expect(context).toContain('Watchful time and the camera’s on-screen clock can differ');
+  expect(context.split('Individual event times and cameras are not included here')).toHaveLength(2);
+  expect(row.href).toBe(reviewUrl); expect(row.target).toBe('_blank'); expect(row.button).toMatch(/Search .*012 near incident time/);
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-alarms details summary').textContent)).toBe('False alarms and no threat (1)');
   if (process.env.SHOT_DIR) {
     await inBoard(host, root => root.querySelector('#footBody .ft-alarms').scrollIntoView({block: 'start'})); await page.waitForTimeout(300);
     await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-alarms.png'});
   }
-  // Footage at this time searches the unit's cameras from 5 min before to 10 min after the alarm
-  await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-al.sent .dk-go')][0].click());
+  // This explicitly searches the selected unit around the incident occurrence; it does not pull a Watchful event.
+  await inBoard(host, root => root.querySelector('#footBody .ft-al.sent button.dk-go').click());
   await expect.poll(() => asked.filter(a => a.action === 'search').length).toBe(1);
   const search = asked.find(a => a.action === 'search');
+  expect(search.camera_id).toBe(501); expect(asked.some(a => a.action === 'clip')).toBe(false);
   const at = Math.floor((now - 40 * 60000) / 1000);
   expect(Math.abs(search.begin - (at - 300))).toBeLessThan(120);
   // 3 days asks again
   await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-alarms .ft-quick')].find(b => b.textContent === 'Last 3 days').click());
   await expect.poll(() => asked.filter(a => a.action === 'alarms').at(-1)?.hours).toBe(72);
   expect(asked.filter(a=>a.action==='alarms').at(-1)?.begin).toBeUndefined();
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-al-head span').textContent)).toContain('Police-call time not supplied');
 });

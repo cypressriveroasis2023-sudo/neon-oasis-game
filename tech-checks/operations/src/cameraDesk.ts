@@ -8,12 +8,15 @@ const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-d
 
 export type DeskCamera = {id: number; name: string; model: string | null; port: number | null; discoveryWarning?: string};
 export type DeskSegment = {begin: number; end: number; motion: boolean};
-export type DeskClip = {id?: number; at?: string; cameraId?: number; camera: string; begin: number; seconds: number; bytes: number; by?: string | null; url: string | null; codec?: string; size?: string; case?: string | null; unit?: string;
+export type DeskClip = {id?: number; at?: string; cameraId?: number; camera: string; begin: number; seconds: number; requestedSeconds?: number; bytes: number; by?: string | null; url: string | null; codec?: string; size?: string; case?: string | null; unit?: string;
   /** kept in Google Drive (url is its Drive page) */ drive?: boolean; /** on this phone only (url is a blob: address) */ file?: File};
 export type DeskInfo = {camera: string; address: string; model: string | null; firmware: string | null; hardware: string | null; serial: string | null; serialMatches: boolean; manufacturer: string | null; mac: string | null};
 export type DeskAnswer<T> = {ok: true; data: T; warnings?: string[]} | {ok: false; error: string};
 
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : NaN;
+// The requested camera window and the returned MP4 duration can differ. Keep
+// the original request for a later Drive pull, including with older services.
+const clipRequestSeconds = (v: number) => Number.isFinite(v) ? Math.min(55, Math.max(5, Math.floor(v))) : undefined;
 const str = (v: unknown, max = 200) => typeof v === 'string' ? v.slice(0, max) : null;
 const https = (v: unknown) => typeof v === 'string' && (/^https:\/\/goqrnolcvqnirjmzaeyk\.supabase\.co\//.test(v) || /^https:\/\/drive\.google\.com\//.test(v)) ? v : null;
 
@@ -43,7 +46,8 @@ export function parseSegments(v: any): DeskSegment[] {
 export function parseClip(c: any): DeskClip | null {
   if (!c || num(c.begin) <= 0) return null;
   return {id: num(c.id) > 0 ? c.id : undefined, at: str(c.at, 40) || undefined, cameraId: num(c.cameraId) > 0 ? c.cameraId : undefined,
-    camera: str(c.camera, 80) || 'Camera', begin: c.begin, seconds: num(c.seconds) > 0 ? c.seconds : 0, bytes: num(c.bytes) > 0 ? c.bytes : 0,
+    camera: str(c.camera, 80) || 'Camera', begin: c.begin, seconds: num(c.seconds) > 0 ? c.seconds : 0,
+    requestedSeconds: num(c.requestedSeconds) >= 5 && num(c.requestedSeconds) <= 55 ? Math.floor(c.requestedSeconds) : undefined, bytes: num(c.bytes) > 0 ? c.bytes : 0,
     by: str(c.by, 200), url: https(c.url), codec: str(c.codec, 10) || undefined, size: str(c.size, 20) || undefined,
     case: str(c.case, 80) || null, unit: str(c.unit, 80) || undefined, drive: c.drive === true || undefined};
 }
@@ -68,7 +72,7 @@ export const deskClip = (cameraId: number, begin: number, seconds: number, f: ty
   call(caseName ? {action: 'clip', camera_id: cameraId, begin, seconds, case: caseName} : {action: 'clip', camera_id: cameraId, begin, seconds}, f, t).then(r => {
     if (!r.ok) return r;
     const c = parseClip(r.data);
-    return c && c.url ? {ok: true, data: c} : {ok: false, error: 'The clip was made but no link came back. Look under Clips pulled.'};
+    return c && c.url ? {ok: true, data: {...c, requestedSeconds: clipRequestSeconds(seconds)}} : {ok: false, error: 'The clip was made but no link came back. Look under Clips pulled.'};
   });
 /* James, 13 Dec 2026: "use the person's phone to offload things and not the program itself. I don't want to keep anything
    unless we have to and then we use Drive." A pulled clip now comes straight to the phone and nothing is kept in COS;
@@ -96,7 +100,7 @@ export async function deskClipPhone(cameraId: number, begin: number, seconds: nu
     if (!blob.size) return {ok: false, error: 'The camera returned an empty video file. The clip has not been retrieved.'};
     const camera = str(meta.camera, 80) || 'Camera';
     const file = new File([blob], fileName(camera, begin), {type: 'video/mp4'});
-    return {ok: true, data: {cameraId, camera, begin, seconds: num(meta.seconds) > 0 ? meta.seconds : seconds, bytes: file.size,
+    return {ok: true, data: {cameraId, camera, begin, seconds: num(meta.seconds) > 0 ? meta.seconds : seconds, requestedSeconds: clipRequestSeconds(seconds), bytes: file.size,
       codec: str(meta.codec, 10) || undefined, size: str(meta.size, 20) || undefined, case: caseName || null, url: URL.createObjectURL(file), file}};
   } catch { return {ok: false, error: controller.signal.aborted ? 'The video transfer timed out. The clip has not been retrieved.' : 'The Camera Desk could not be reached. Check the connection and try again.'}; }
   finally { clearTimeout(timer); }
@@ -105,7 +109,7 @@ export const deskClipDrive = (cameraId: number, begin: number, seconds: number, 
   call({action: 'clip', camera_id: cameraId, begin, seconds, to: 'drive', ...(caseName ? {case: caseName} : {})}, f, t).then(r => {
     if (!r.ok) return r;
     const c = parseClip(r.data);
-    return c && c.url ? {ok: true, data: {...c, cameraId, drive: true}} : {ok: false, error: 'Saved, but Drive gave no link back.'};
+    return c && c.url ? {ok: true, data: {...c, cameraId, requestedSeconds: clipRequestSeconds(seconds), drive: true}} : {ok: false, error: 'Saved, but Drive gave no link back.'};
   });
 /* Look for it (James, 13 Dec 2026: "guy stealing a box. Cos would look for that in the footage"). The phone makes a still
    of each moment and sends up to 8 at a time with what the person is looking for; the server scores each 0-100 against
@@ -117,9 +121,18 @@ export const deskLook = (want: string, frames: {key: string; jpeg: string}[], f:
     .filter((x: DeskLook) => !!x.key)} : r);
 /* Watchful alarms for a site (James, 13 Dec 2026: "Mario trying to figure out if we dispatched on them ... I need to be able
    to get it"). Read only in Watchful; what was done about each alarm: police, guard, talkdown, keyholder. */
-export type DeskAlarm = {ref: string; at: string; status: string; title: string; seen: string; by: string; outcome: string; done: string[]; doneAt: string | null; open: boolean; handled: string};
+export type DeskAlarm = {ref: string; at: string; status: string; title: string; seen: string; by: string; outcome: string; done: string[]; doneAt: string | null; actions: {kind: string; at: string | null}[]; reviewUrl: string | null; open: boolean; handled: string};
 export type DeskAlarmWindow = {begin: number; end: number};
-export type DeskAlarms = {site: {id: string; name: string} | null; maybe: {id: string; name: string}[]; hours: number; alarms: DeskAlarm[]; readAt: string | null; range: DeskAlarmWindow | null; complete: boolean; truncated: boolean; note: string; clipsIncluded: false};
+export type DeskAlarms = {site: {id: string; name: string} | null; maybe: {id: string; name: string}[]; hours: number; alarms: DeskAlarm[]; readAt: string | null; range: DeskAlarmWindow | null; complete: boolean; truncated: boolean; note: string; eventsIncluded: false; clipsIncluded: false};
+function watchfulReviewUrl(value: unknown, siteId: string | undefined, ref: string): string | null {
+  if (typeof value !== 'string' || !siteId || !/^A-\d+$/.test(ref)) return null;
+  try {
+    const u = new URL(value);
+    return u.origin === 'https://v2.watchful.co.nz' && !u.username && !u.password &&
+      /^\/customer\/[0-9a-f-]{36}\/project\/[0-9a-f-]{36}$/i.test(u.pathname) && u.pathname.endsWith('/' + siteId) &&
+      u.searchParams.get('tab') === 'alerts' && u.searchParams.get('alertId') === ref ? u.toString() : null;
+  } catch { return null; }
+}
 export const deskAlarms = (site: string, also: string[], hours: number, siteId?: string, range?: DeskAlarmWindow, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskAlarms>> =>
   call({action: 'alarms', site, also, hours, ...(siteId ? {site_id: siteId} : {}), ...(range ? {begin: range.begin, end: range.end} : {})}, f, t).then(r => {
     if (!r.ok) return r;
@@ -133,10 +146,13 @@ export const deskAlarms = (site: string, also: string[], hours: number, siteId?:
       ref: str(x?.ref, 30) || '', at: str(x?.at, 40) || '', status: str(x?.status, 40) || '', title: str(x?.title, 80) || '',
       seen: str(x?.seen, 300) || '', by: str(x?.by, 60) || '', outcome: str(x?.outcome, 80) || '',
       done: (Array.isArray(x?.done) ? x.done : []).map((k: any) => str(k, 20) || '').filter(Boolean),
-      doneAt: str(x?.doneAt, 40) || null, open: !!x?.open, handled: str(x?.handled, 60) || ''}))
+      doneAt: str(x?.doneAt, 40) || null,
+      actions: (Array.isArray(x?.actions) ? x.actions : []).map((a: any) => ({kind: str(a?.kind, 40) || '',
+        at: typeof a?.at === 'string' && Number.isFinite(Date.parse(a.at)) ? str(a.at, 40) : null})).filter((a: any) => a.kind),
+      reviewUrl: watchfulReviewUrl(x?.reviewUrl, site_?.id, str(x?.ref, 30) || ''), open: !!x?.open, handled: str(x?.handled, 60) || ''}))
       .filter((x: DeskAlarm) => !!x.at);
     return {ok: true, data: {site: site_, maybe, hours: num(d.hours) || hours, alarms, readAt: str(d.readAt, 40) || null, range: returnedRange,
-      complete: d.complete === true, truncated: d.truncated === true || d.complete !== true, note: str(d.note, 500) || (d.complete !== true ? 'Completeness of this Watchful read has not been confirmed.' : ''), clipsIncluded: false}};
+      complete: d.complete === true, truncated: d.truncated === true || d.complete !== true, note: str(d.note, 500) || (d.complete !== true ? 'Completeness of this Watchful read has not been confirmed.' : ''), eventsIncluded: false, clipsIncluded: false}};
   });
 /** Footage requests (James, 12 Dec 2026): every clip pulled under a request name in the last 60 days, links good for 7 days. */
 export const deskRequests = (f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip[]>> =>
