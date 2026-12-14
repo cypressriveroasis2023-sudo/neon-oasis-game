@@ -117,6 +117,7 @@ export function makeMatch(dep){
       if(!r.ok){ d.msg = {tone:r.unlinked?'warn':'err', text:r.error}; return; }
       d.run = r.data; d.msg = mwSummary(r.data);
       readLast(v, d);
+      if(dep.after) dep.after(v);
     });
   }
   function undo(v, d){
@@ -127,6 +128,7 @@ export function makeMatch(dep){
       if(!r.ok){ d.msg = {tone:'err', text:r.error}; return; }
       d.run = r.data; d.msg = mwSummary(r.data);
       readLast(v, d);
+      if(dep.after) dep.after(v);
     });
   }
   function camRow(c){

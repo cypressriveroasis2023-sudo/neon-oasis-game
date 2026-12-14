@@ -1987,7 +1987,8 @@ function camSetBox(v){
 let MATCH=null;
 function matchBox(v){
   if(!hooks || !hooks.match) return null;
-  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can});
+  /* after a press the cameras' plans are saved again, so Schedule vs Watchful and the Schedules tab are read again now */
+  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can, after:v2=>{ void loadSd().then(()=>{ const old=$("cardSched"), nu=schedBox(v2); if(old && nu){ nu.open=old.open; old.replaceWith(nu); } }); }});
   return MATCH.box(v);
 }
 async function camPicture(id){
@@ -4204,7 +4205,7 @@ function drawSched(){
   box.replaceChildren(
     h("div",{class:"sdtop sdhero schtop"},h("div",{class:"sdeyebrow"},boldIcon("cal"),"Watchful vs camera schedule"),
       h("h2",null,c.gap ? h("em",{text:c.gap+" camera"+(c.gap===1?"":"s")+" miss Watchful time"}) : h("em",{class:"ok",text:"Every linked camera covers Watchful's armed time"})),
-      h("p",{class:"sdsub",text:"Missing time: Watchful is armed but the camera is not set to detect, so nobody on that site is seen then. Camera schedules are read overnight, Watchful's at 12:59 AM. Read only: nothing is changed."}),
+      h("p",{class:"sdsub",text:"Missing time: Watchful is armed but the camera is not set to detect, so nobody on that site is seen then. Camera schedules are read overnight and again after each Match Watchful press, Watchful's at 12:59 AM. Read only: nothing is changed."}),
       h("p",{class:"sdmeta",text:[x.checkedAt ? "Cameras read "+when(Math.round(Date.parse(x.checkedAt)/1000))+"." : "", x.watchfulAt ? "Watchful read "+when(Math.round(Date.parse(x.watchfulAt)/1000))+"." : ""].filter(Boolean).join(" ")})),
     h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or site",value:SCH.q,"aria-label":"Find a unit, camera or site",oninput:ev=>{ SCH.q=ev.target.value; drawSched(); const i=$("schedBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
       h("div",{class:"sdseg",role:"group","aria-label":"Show"},seg("gap","Missing time",c.gap,"#ff5d63"),seg("extra","Detects more",c.extra,"#9aa7bd"),seg("match","Matches",c.match,"#3fd27f"),seg("unlinked","Not linked",c.unlinked,"#7a8496"),seg("all","All",x.cameras.length,""))),

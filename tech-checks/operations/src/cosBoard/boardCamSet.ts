@@ -93,7 +93,18 @@ const RANGE = { Brightness:[0,255], Contrast:[0,255], Saturation:[0,255], Sharpn
 const SWITCH = /^(Enabled|Enable|IsMute|IsEnable\w*|\w+Enabled)$/;
 /* What an alarm sets off. Only the ones read on the camera with their settings are named; the rest are shown by number
    and left as they are unless someone changes them on purpose (some of them are how an alarm reaches Watchful). */
-const ACT = { 24:"Play a voice warning", 25:"Flash the white light", 28:"Voice warning on a schedule" };
+const ACT = { 24:"Play a voice warning", 25:"Flash the white light", 28:"Voice warning on a schedule", 29:"White light on a schedule" };
+/* James, 14 Dec 2026 ("Fix both"): on the Helios 012 test the camera kept the white light on when only its switch (25) was
+   turned off; it went off only with its schedule (29) off too. So the light switch moves its schedule with it. */
+const LIGHT = 25, LIGHT_SCHED = 29;
+const setAct = (a, on) => { a.Enabled = on ? 1 : 0; if(a.ActParam && "Enabled" in a.ActParam) a.ActParam.Enabled = a.Enabled; };
+/** Flip one action's switch; the white light takes its schedule with it. */
+export function flipAct(acts, a){
+  setAct(a, !a.Enabled);
+  const sched = a.ActID===LIGHT ? ((acts||[]).find(x=>x && x.ActID===LIGHT_SCHED) || null) : null;
+  if(sched) setAct(sched, a.Enabled===1);
+  return sched;
+}
 
 const clone = x => JSON.parse(JSON.stringify(x));
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
@@ -326,10 +337,16 @@ export function makeCamSet(dep){
     const acts = Array.isArray(w.Actions) ? w.Actions : [];
     if(!acts.length) return h("p",{class:"note",text:"This alarm sets nothing off on the camera."});
     const clips = R.pages.clips && R.pages.clips.o && Array.isArray(R.pages.clips.o.FileInfoList) ? R.pages.clips.o.FileInfoList : [];
+    const sws = new Map();
+    const sched = acts.find(x=>x && x.ActID===LIGHT_SCHED);
     const rows = acts.map(a=>{
       const name = ACT[a.ActID] || ("Linked action #"+a.ActID);
       const sw = h("button",{class:"cs-sw",type:"button",role:"switch","aria-checked":String(a.Enabled===1),"aria-label":name,disabled:ro});
-      sw.addEventListener("click",()=>{ a.Enabled = a.Enabled ? 0 : 1; if(a.ActParam && "Enabled" in a.ActParam) a.ActParam.Enabled = a.Enabled; sw.setAttribute("aria-checked", String(a.Enabled===1)); touched(); });
+      sws.set(a.ActID, sw);
+      sw.addEventListener("click",()=>{
+        const moved = flipAct(acts, a); sw.setAttribute("aria-checked", String(a.Enabled===1));
+        if(moved){ const s2=sws.get(LIGHT_SCHED); if(s2) s2.setAttribute("aria-checked", String(moved.Enabled===1)); }
+        touched(); });
       const extra = [];
       if(a.ActParam && a.ActID===24){
         const sel = h("select",{disabled:ro,"aria-label":"Voice clip"}, clips.map(c=>h("option",{value:String(c.ID),selected:c.ID===a.ActParam.AudioFileID},String(c.FileName||"Clip "+c.ID).replace(/\.pcm$/i,""))));
@@ -338,6 +355,7 @@ export function makeCamSet(dep){
         extra.push(h("label",{class:"cs-f"},h("span",{text:"Voice clip"}),sel), field(a.ActParam, "WarnCount", touched, ro));
       } else if(a.ActParam && a.ActID===25){
         extra.push(field(a.ActParam, "Interval", touched, ro), field(a.ActParam, "Luminance", touched, ro));
+        if(sched) extra.push(h("p",{class:"note",text:"Turns its schedule on or off with it. The camera keeps the light on while the schedule is on."}));
       } else if(a.ActParam && a.ActID===28){
         extra.push(field(a.ActParam, "TimeMode", touched, ro), h("p",{class:"note",text:"Its times and clips are under All values."}));
       }

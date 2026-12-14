@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {matchWatchful, undoWatchful, lastWatchful, parseRun} from '../src/matchWatchful.ts';
 import {mwWord, mwLines, mwSummary, mwCanUndo} from '../src/cosBoard/boardMatch.ts';
+import {flipAct} from '../src/cosBoard/boardCamSet.ts';
 
 const answer = (status, body) => async () => ({status, json: async () => body});
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -85,4 +86,30 @@ test('the button is wired on the card for Owner and IT and sends only through th
   assert.match(card, /hooks\(\)\.apply\(v\.k\)/);
   assert.doesNotMatch(card, /\bfetch\(|supabase\.co/);
   assert.match(landing, /match: \{apply: \(unit: string\) => matchWatchful\(unit\)/);
+});
+
+// James, 14 Dec 2026: "Also when I change the schedules ... when does it reduce the numbers". A press saves each camera's
+// plan again, and the card reads Schedule vs Watchful again, instead of waiting for the overnight read.
+test('a press refreshes Schedule vs Watchful right away', () => {
+  const fn = read('../../supabase/functions/cos-match-watchful/index.ts'), card = read('../src/cosBoard/boardMatch.ts'), app = read('../src/cosBoard/boardApp.ts');
+  assert.match(fn, /read\(LEGACY\)[\s\S]*plans\.push\(\{ camera_device_id: cam\.id, unit_key: unit, camera: cam\.device_name, plan \}\)/);
+  assert.match(fn, /db\.rpc\('cos_sched_plan_save_v1', \{ p_rows: plans \}\)/);
+  assert.equal((card.match(/if\(dep\.after\) dep\.after\(v\);/g) || []).length, 2);
+  assert.match(app, /after:v2=>\{ void loadSd\(\)\.then/);
+  assert.match(app, /read overnight and again after each Match Watchful press/);
+});
+
+// James, 14 Dec 2026 ("Fix both"): the camera kept the white light on until its schedule (#29) was off too.
+test('the white light switch takes its schedule with it, and #29 has a name', () => {
+  const acts = [{ActID: 24, Enabled: 1}, {ActID: 25, Enabled: 1, ActParam: {Enabled: 1, Interval: 10, Luminance: 50}}, {ActID: 29, Enabled: 1, ActParam: {TimeMode: 0}}];
+  flipAct(acts, acts[1]);
+  assert.equal(acts[1].Enabled, 0); assert.equal(acts[1].ActParam.Enabled, 0); assert.equal(acts[2].Enabled, 0);
+  assert.equal('Enabled' in acts[2].ActParam, false);
+  flipAct(acts, acts[1]);
+  assert.equal(acts[1].Enabled, 1); assert.equal(acts[2].Enabled, 1);
+  flipAct(acts, acts[0]);
+  assert.equal(acts[0].Enabled, 0); assert.equal(acts[2].Enabled, 1);
+  const noSched = [{ActID: 25, Enabled: 1}];
+  assert.equal(flipAct(noSched, noSched[0]), null); assert.equal(noSched[0].Enabled, 0);
+  assert.match(read('../src/cosBoard/boardCamSet.ts'), /29:"White light on a schedule"/);
 });

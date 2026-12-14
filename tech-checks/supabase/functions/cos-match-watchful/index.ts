@@ -182,6 +182,10 @@ Deno.serve(async request => {
   if (action === 'apply') { try { await save(); } catch (e) { return reply({ error: 'COS could not save what the cameras have now, so nothing was changed.' }, 503); } }
 
   const results: any[] = [];
+  // James, 14 Dec 2026: "when does it reduce the numbers". Schedule vs Watchful compares the week plan the overnight SD check
+  // saved, so after a press it showed the old plan until the next night. Each camera's plan, read after the press, is
+  // saved the same way, so the comparison shows what the cameras have now. Read only at the camera.
+  const plans: any[] = [];
   for (const cam of cams as any[]) {
     const out: any = { id: cam.id, camera: cam.device_name, result: 'read', pages: {} };
     results.push(out);
@@ -257,6 +261,8 @@ Deno.serve(async request => {
         pg.result = ok ? 'matched' : 'not_confirmed';
         if (!ok) pg.note = took ? 'The camera took it but did not read back with Watchful\'s times. Someone needs to look.' : 'The camera did not take it (' + w.text + ').';
       }
+      const plan = await read(LEGACY).catch(() => undefined);
+      if (plan && Array.isArray(plan.Day)) plans.push({ camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, plan });
       const rs = Object.values(out.pages).map((p: any) => p.result);
       out.result = rs.every((r: string) => ['matches', 'matched', 'undone', 'nothing_to_undo'].includes(r)) ? (action === 'preview' ? 'matches' : action === 'undo' ? 'undone' : 'matched')
         : rs.some((r: string) => r === 'not_confirmed' || r === 'undo_not_confirmed') ? 'needs_a_person'
@@ -267,6 +273,7 @@ Deno.serve(async request => {
       if (rc) { rc.error = out.note; try { await save(); } catch { /* */ } }
     }
   }
+  if (plans.length) { try { await db.rpc('cos_sched_plan_save_v1', { p_rows: plans }); } catch { /* the overnight check reads it again */ } }
   if (action === 'apply') {
     run.status = results.every(r => r.result === 'matched') ? 'matched' : results.some(r => r.result === 'needs_a_person') ? 'needs_a_person' : 'partly';
     run.summary = results.map(r => ({ id: r.id, camera: r.camera, result: r.result, note: r.note ?? null }));
