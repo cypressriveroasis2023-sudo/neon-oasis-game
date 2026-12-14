@@ -4,7 +4,7 @@ Status: prepared for review. This change has not been merged or deployed, and ma
 
 ## Problem and resulting behavior
 
-The customer picker previously required one contiguous normalized string and searched customer/unit labels without the street address. A query whose words span the customer and the address could return nothing. The picker now matches separate terms across the existing customer, site, address and unit fields. It requires an explicit choice when more than one unit matches and retains the distinction between separate physical units. Avigilon, Reconeyez and unlinked inventory entries remain discoverable with their retrieval limitations stated.
+The customer picker previously required one contiguous normalized string and searched customer/unit labels without the street address. A query whose words span the customer and the address could return nothing. The picker now matches separate terms across the existing customer, site, address and unit fields. Customer, site and address searches require choosing a real unit before footage retrieval, even when only one candidate matches. A typed unit family and number must resolve exactly: an absent Spotter cannot select a Solar Spotter with the same number, a longer number or a different decimal suffix. Avigilon, Reconeyez and unlinked inventory entries remain discoverable with their retrieval limitations stated.
 
 The free picture finder recognizes a small set of common object classes in sampled stills. It does not understand customer identities, actions, colors or arbitrary incident descriptions. Unsupported text now explains the correct field and supported subjects. Camera search failures, video-transfer failures, decoding failures and detector failures remain distinct; none becomes a successful negative detection. Sample limits (24 per camera, 72 total), incomplete lists and recorder-channel discovery failures are visible. Script/model startup and client requests have deadlines. Changing the unit or time invalidates old search results, and a clip transfer retains its original request/unit identity even if the form changes while it is downloading.
 
@@ -30,9 +30,9 @@ Rollback: restore the reviewed prior frontend artifact/revert this PR and return
 Final local checks passed:
 
 - `npm run typecheck`.
-- `node --import tsx --test tests/camera-desk.test.mjs tests/footage-search.test.mjs`: 16/16 passed.
+- `node --import tsx --test tests/camera-desk.test.mjs tests/footage-search.test.mjs`: 17/17 passed.
 - `npm run build`: passed; the existing large-chunk advisory remains.
-- Focused Playwright files `footage-requests.browser.spec.mjs` and `footage-failures.browser.spec.mjs`: 39/39 passed (13 cases at three widths, 36.6 seconds). The runner used Node 22.16.0, matching the project's CI major version, with three workers and zero retries.
+- Focused Playwright files `footage-requests.browser.spec.mjs` and `footage-failures.browser.spec.mjs`: 42/42 passed (14 cases at three widths, 35.4 seconds). The runner used Node 22.16.0, matching the project's CI major version, with three workers and zero retries. This includes an absent exact Spotter versus a sole Solar Spotter, explicit selection of a sole customer match, and customer-plus-street discovery.
 - `git diff --check`: passed.
 
 After committing, run the repository's `.github/scripts/verify-cos-build-artifact.mjs` to verify the published artifact bytes and unchanged lockfile against the exact reviewed commit.

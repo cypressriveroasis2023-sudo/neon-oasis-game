@@ -23,6 +23,15 @@ test('suggestions expose source availability and retain all units for a customer
   assert.deepEqual(rows.map(footageSource),['Camera recordings','Avigilon','Reconeyez']);
   assert.equal(footageSource(unit({mhOnly:true})),'Camera record not linked');
 });
+test('a unit-shaped query never borrows another family, number or decimal suffix', () => {
+  const solar=unit({id:'solar',name:'Solar Spotter 023',k:'SOLARSPOTTER023'});
+  assert.equal(footageUnitMatches(solar,'Spotter 023'),false);
+  assert.deepEqual(footageSuggestions([solar],'Spotter 023'),[]);
+  assert.equal(footageUnitMatches(solar,'SS 23'),true);
+  assert.equal(footageUnitMatches(unit(),'Spotter 2'),false);
+  assert.equal(footageUnitMatches(unit({name:'Spotter 023.1',k:'SPOTTER023.1'}),'Spotter 023'),false);
+  assert.equal(footageUnitMatches(unit(),'Example Elm'),true,'customer and street discovery is unchanged');
+});
 
 const now=Date.UTC(2026,11,14,18)/1000;
 test('Watchful receives an exact bounded historical window or an explicit relative window', () => {

@@ -59,6 +59,22 @@ test('a customer name in the description is explained without pretending to sear
   expect(await inBoard(host,root=>root.querySelectorAll('.ft-cam .dk-bar').length)).toBe(1);
 });
 
+test('an absent exact unit cannot select the sole other-family unit; customer discovery requires a real selection',async({page})=>{
+  const {host,asked}=await mount(page,{rows:[row('SOLARSPOTTER023')]});
+  await setFields(host,{Unit:'Spotter 023',Day:'2026-10-05',From:'05:00',To:'05:01'});await search(host);
+  expect(asked.some(a=>a.action==='cameras'||a.action==='search'||a.action==='clip')).toBe(false);
+  expect(await inBoard(host,root=>root.querySelector('.ft-search-msg').textContent)).toContain('Check the unit family and number');
+  expect(await inBoard(host,root=>root.querySelectorAll('.ft-sugi').length)).toBe(0);
+  await inBoard(host,root=>{const el=root.querySelector('[aria-label="Unit"]');el.value='Builder Alpha';el.dispatchEvent(new Event('input'));});
+  await search(host);
+  expect(asked.some(a=>a.action==='cameras'||a.action==='search')).toBe(false);
+  expect(await inBoard(host,root=>root.querySelector('.ft-search-msg').textContent)).toContain('Choose the matching unit');
+  await inBoard(host,root=>[...root.querySelectorAll('.ft-sugi')].find(el=>!el.classList.contains('cust')).click());
+  await search(host);
+  await expect.poll(()=>asked.filter(a=>a.action==='search').length).toBe(1);
+  expect(asked.find(a=>a.action==='cameras').unit).toBe('SOLARSPOTTER023');
+});
+
 test('unsupported sources remain discoverable and are never reported as searched',async({page})=>{
   const {host,asked}=await mount(page,{rows:[row('SNIPER 014',{source:'ip_check'})]});
   await setFields(host,{Unit:'SNIPER 014',Day:'2026-10-05',From:'05:00',To:'05:01'});await search(host);

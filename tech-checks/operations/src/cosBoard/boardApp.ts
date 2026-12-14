@@ -4612,11 +4612,13 @@ function footLinksText(g){
 }
 async function footSearch(){
   if(FT.busy) return;
-  let v=footUnit();
+  const v=footUnit();
   if(!v){
     const matches=FT.cust ? footCustUnits(FT.cust) : footUnits().filter(u=>footageUnitMatches(u,FT.unit));
-    if(matches.length===1){ v=matches[0]; FT.unit=v.name; FT.unitId=v.id; FT.cust=footCust(v); }
-    else { FT.msg={err:true,text:matches.length ? "More than one unit matches. Choose the correct site and unit from the list above." : "No unit matches that customer, site, address or unit. Try a shorter part of the name in the first field, then choose a result."}; drawFoot(); return; }
+    FT.msg={err:true,text:matches.length>1 ? "More than one unit matches. Choose the correct site and unit from the list above."
+      : matches.length ? "Choose the matching unit from the list above before searching its footage."
+      : "No exact unit or matching customer, site or address was found. Check the unit family and number, or try part of the customer or address, then choose a result."};
+    drawFoot(); return;
   }
   if(v.mhOnly || v.u.s!=="v"){
     footReset();

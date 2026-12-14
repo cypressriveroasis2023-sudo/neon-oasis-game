@@ -8,6 +8,8 @@ const words = (value: unknown) => String(value ?? '').normalize('NFKD').replace(
   .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 export const footageUnitKey = (value: unknown) => words(value).replace(/^SS(?=\s*\d)/, 'SOLAR SPOTTER ')
   .replace(/\d+/g, n => '#' + String(Number(n))).replace(/\s+/g, '');
+// A typed family/number identifies a physical unit, not a substring of another unit's name.
+const unitQuery = (query: string) => /^(?:SOLAR\s*SPOTTER|SS(?:\s*HYBRID)?|SPOTTER(?:\s*NVR)?|RANGER|HELIOS|SNIPER(?:\s*ALIBI)?|CAM\s*V|RECON(?:\s*II)?|RII)\s*\d+(?:\s+\d+)*(?:\s*HD)?$/.test(words(query));
 export function footageCustomer(v: FootageUnit): string {
   const r = v.mh?.rec ?? v.rec;
   return (r?.place === 'field' && r.cust) || v.site || '';
@@ -27,6 +29,7 @@ function textMatches(value: string, query: string): boolean {
 export function footageUnitMatches(v: FootageUnit, query: string): boolean {
   if (words(query).length < 2) return false;
   const q = footageUnitKey(query);
+  if (unitQuery(query)) return [v.name, v.k].some(name => footageUnitKey(name) === q);
   if ([v.name, v.k].some(name => footageUnitKey(name).includes(q))) return true;
   const r = v.mh?.rec ?? v.rec;
   return textMatches([v.name, v.k, footageCustomer(v), v.site, r?.site, r?.label, footageAddress(v)].filter(Boolean).join(' '), query);
@@ -35,7 +38,7 @@ export type FootageSuggestion<T> = {cust: string; units: T[]} | {v: T};
 export function footageSuggestions<T extends FootageUnit>(units: T[], query: string): FootageSuggestion<T>[] {
   if (words(query).length < 2) return [];
   const customers = new Map<string, T[]>();
-  for (const v of units) {
+  for (const v of unitQuery(query) ? [] : units) {
     const customer = footageCustomer(v);
     if (customer && textMatches(customer, query)) customers.set(customer, [...(customers.get(customer) || []), v]);
   }
