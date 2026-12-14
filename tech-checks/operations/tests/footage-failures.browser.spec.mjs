@@ -35,6 +35,54 @@ async function mount(page,{rows=[row('SPOTTER 002')],handler,detect,inventory}={
 const setFields=(host,fields)=>inBoard(host,(root,entries)=>{for(const [name,value] of entries){const el=root.querySelector('#footBody input[aria-label="'+name+'"]');el.value=value;el.dispatchEvent(new Event('change'));}},Object.entries(fields));
 const search=host=>inBoard(host,root=>[...root.querySelectorAll('#footBody button')].find(b=>/^Find (it|footage) on every camera$/.test(b.textContent)).click());
 
+test('native time typing survives a Watchful reply and From-to-To clicks without stale evidence',async({page})=>{
+  let holdAlarm=false,releaseAlarm;
+  const gate=new Promise(resolve=>releaseAlarm=resolve);
+  const {host,asked,state}=await mount(page,{handler:async body=>{
+    if(body.action==='alarms' && holdAlarm){ await gate; holdAlarm=false; }
+    return null;
+  }});
+  await setFields(host,{Unit:'SPOTTER 002',Day:'2026-10-05',From:'00:00',To:'23:59'});await search(host);
+  await expect.poll(()=>inBoard(host,root=>root.querySelectorAll('.ft-cam .dk-bar').length)).toBe(1);
+  await expect.poll(()=>inBoard(host,root=>!!root.querySelector('.ft-al-head'))).toBe(true);
+  const alarmCount=asked.filter(a=>a.action==='alarms').length;holdAlarm=true;
+  const check=(await host.evaluateHandle(el=>[...el.cosBoardRoot.querySelectorAll('.ft-alarms button')].find(b=>b.textContent==='Check again'))).asElement();
+  await check.click();await expect.poll(()=>asked.filter(a=>a.action==='alarms').length).toBe(alarmCount+1);
+  const input=async label=>(await host.evaluateHandle((el,label)=>el.cosBoardRoot.querySelector('#footBody input[aria-label="'+label+'"]'),label)).asElement();
+  const from=await input('From'),to=await input('To');
+  const focused=el=>el.evaluate(node=>node.isConnected && node.getRootNode().activeElement===node);
+  const hour=async el=>{const box=await el.boundingBox();await el.click({position:{x:16,y:box.height/2}});};
+  await hour(from);expect(await focused(from)).toBe(true);
+  // Accept a current background response while a native time segment has focus.
+  // The original nodes must survive; a refocused replacement is insufficient.
+  releaseAlarm();await expect.poll(()=>inBoard(host,root=>!!root.querySelector('.ft-al-head'))).toBe(true);
+  expect(await focused(from)).toBe(true);expect(await to.evaluate(node=>node.isConnected)).toBe(true);
+  const noEvidence=()=>inBoard(host,root=>root.querySelectorAll('.ft-result,.ft-alarms,.ft-lookbox').length);
+  for(const key of ['0','5','2','5','p']){
+    await page.keyboard.press(key);expect(await focused(from)).toBe(true);
+  }
+  expect(await from.inputValue()).toBe('17:25');
+  expect(await noEvidence()).toBe(0);
+  expect(await inBoard(host,root=>root.querySelector('.ft-search-msg').textContent)).toContain('Time window changed');
+  await hour(to);
+  expect(await from.evaluate(node=>node.isConnected)).toBe(true);
+  for(const key of ['0','5','5','9','p']){
+    await page.keyboard.press(key);expect(await focused(to)).toBe(true);
+  }
+  expect(await to.inputValue()).toBe('17:59');expect(await from.inputValue()).toBe('17:25');
+  expect(await noEvidence()).toBe(0);
+  expect(asked.filter(a=>a.action==='alarms').length).toBe(alarmCount+1);
+  expect(await inBoard(host,root=>root.querySelector('.ft-sel').textContent)).toContain('Spotter 002');
+  const find=(await host.evaluateHandle(el=>el.cosBoardRoot.querySelector('.ft-find'))).asElement();
+  await find.click();
+  const begin=Date.UTC(2026,9,5,22,25)/1000,end=Date.UTC(2026,9,5,22,59,59)/1000;
+  await expect.poll(()=>asked.some(a=>a.action==='search' && a.begin===begin && a.end===end)).toBe(true);
+  await expect.poll(()=>asked.some(a=>a.action==='alarms' && a.begin===begin && a.end===end)).toBe(true);
+  await expect.poll(()=>inBoard(host,root=>root.querySelectorAll('.ft-cam .dk-bar').length)).toBe(1);
+  expect(await inBoard(host,root=>[root.querySelector('[aria-label="From"]').value,root.querySelector('[aria-label="To"]').value])).toEqual(['17:25','17:59']);
+  expect(state.errors).toEqual([]);
+});
+
 test('customer plus street words find mapped units; ambiguous results require choosing the site',async({page})=>{
   const inventory=structuredClone(field);
   const records=[2,3].map(id=>({recordId:'mhelp_product:'+id,productId:String(id),unitNumber:'Spotter 00'+id,category:'Spotter',placement:'FIELD',uploadLifecycle:'UNFLAGGED',customer:'Example Builder Southwest',sourceAddress:{street:'1234 Elm Road',city:'Houston',state:'TX',zip:'77001'}}));
