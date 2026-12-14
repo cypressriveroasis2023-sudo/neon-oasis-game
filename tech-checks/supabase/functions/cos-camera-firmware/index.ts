@@ -193,7 +193,7 @@ Deno.serve(async request => {
           row.version = l.before?.version ?? null;
           row.state = busy ? 'updating' : 'restarting';
           if (busy) row.progress = step(0);
-          row.note = (busy ? 'The camera is installing the update it started' : 'The camera is restarting to finish the update it started') + '. Press Check again in a few minutes to see it finish.';
+          row.note = (busy ? 'The camera is busy with the update it started' : 'The camera is restarting to finish the update it started') + '. Press Check again in a few minutes to see it finish.';
         } else { row.state = 'offline'; row.note = plainError(e); }
       }
       if (l) row.last = { at: l.at, ok: l.ok, by: l.by, before: l.before?.version ?? null, after: l.after?.version ?? null, result: l.after?.result ?? 'started' };
