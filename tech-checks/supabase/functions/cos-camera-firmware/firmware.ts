@@ -19,8 +19,8 @@ const FAIL: Record<number, string> = {
   18: 'The download was too slow and stopped.',
   23: 'The update server had no file for this camera.',
 };
-// Failures where the camera kept its old firmware and a fresh download can work: a bad or cut-off download, or a busy
-// server. (SS029 Cam 1, 14 Dec 2026: the first try failed with 5, the second, pressed a minute later, installed.)
+// Failures where the camera kept its old firmware and one more try can work: a bad or cut-off download, or a busy server.
+// (SS029 Cam 1, 14 Dec 2026, failed with 5 twice in a row, so status says so when the same failure comes back.)
 const RETRY = new Set([5, 7, 10, 12, 13, 14, 17, 18]);
 
 /** One UpdateStatus code from the camera. */

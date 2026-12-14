@@ -245,7 +245,12 @@ Deno.serve(async request => {
     else if (p && p.phase === 'installed') state = 'restarting';
     else if (p && p.phase === 'failed') {
       state = 'failed';
-      note = p.text + ' It still has ' + (version ?? 'its old firmware') + (p.retry ? ', so pressing Update again is safe: it downloads a fresh copy.' : '.');
+      // a second identical failure in a day means the cloud's file itself does not suit this camera (SS029 Cam 1, 14 Dec)
+      const day = Date.now() - 24 * 3600 * 1000;
+      const again = (await recent(cam.id)).some((x: any) => x?.ok === false && x?.after?.result === 'failed' && x?.answer === p.text && Date.parse(x.at) > day);
+      const kept = ' It still has ' + (version ?? 'its old firmware') + ' and keeps working.';
+      note = p.text + kept + (again ? ' This is the second time it failed this way, so the file the cloud offers probably does not work on this camera. Leave it as it is; its maker can say which version it needs first.'
+        : p.retry ? ' Trying once more is safe, because the camera checks the file before it installs anything.' : '');
     }
     else if (want && was && version === was) { state = 'not_updated'; note = 'The camera is answering and still has ' + was + '.'; }
     const end = state === 'done' || state === 'failed' || state === 'not_updated';
