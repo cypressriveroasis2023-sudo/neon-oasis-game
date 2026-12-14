@@ -23,7 +23,7 @@ import {readSdCards} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
 import {readWall, snapWall, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
-import {lastWatchful, matchWatchful, undoWatchful} from './matchWatchful';
+import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
 import {checkFirmware, firmwareStatus, startFirmware} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
@@ -416,10 +416,10 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       loadSd: () => readSdCards(),
       // Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Tech Check cos-camera-settings
       // reads them live and saves one page at a time (checked, read back, logged); the camera login stays on the server.
-      camset: {read: (cameraId: number) => readCamSettings(cameraId), save: (cameraId: number, key: string, data: unknown) => saveCamSetting(cameraId, key, data)},
+      camset: {read: (cameraId: number) => readCamSettings(cameraId), save: (cameraId: number, key: string, data: unknown, expected: unknown) => saveCamSetting(cameraId, key, data, fetch, undefined, expected)},
       // Match Watchful (James, 14 Dec 2026): one press sets the unit's cameras' intrusion, light and sound schedules to
       // its Watchful site's armed time. Tech Check cos-match-watchful checks the person and every rule, reads back, keeps undo.
-      match: {apply: (unit: string) => matchWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit)},
+      match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit)},
       // Firmware (James, 14 Dec 2026): each camera's firmware against the newest its maker's cloud offers, and an update
       // the camera downloads and installs by itself. Tech Check cos-camera-firmware checks the person and every rule.
       firmware: {check: (unit: string) => checkFirmware(unit), start: (cameraId: number) => startFirmware(cameraId),

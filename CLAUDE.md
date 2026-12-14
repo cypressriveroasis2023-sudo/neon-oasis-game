@@ -596,3 +596,5 @@ Newest first. One line: date, what changed, what to watch.
   does not read `do_not_use`, so this does not affect monitoring.
 - **2026-11-24** — Attached mHelp A# (`mhelp_product_id`) to 113 single-camera
   units, taking units with an A# from 97 to 210.
+
+- **2026-12-14 — GPT camera-card schedule verification repair** (James: full card test, including light/sound Schedule Plans and clearer settings). Existing Owner/IT cards gain Verify now, separate light/sound weekly editors, observed-readback save states, durable original-page backups, serial/baseline guards, retained drafts and recoverable Undo. Match reads native + legacy plans and refreshes comparison evidence; unsupported light plans stay unverified. Forward SQL/test/rollback record: `tech-checks/docs/db-changes/20261214_schedule_comparison_verified.sql`; release details `20261214_camera_card_verification.md`. No inventory or cron changes. Device-specific production readings are retained in the owner's private report. No physical/live-write test is claimed.
