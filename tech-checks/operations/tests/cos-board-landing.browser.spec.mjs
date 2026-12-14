@@ -20,6 +20,9 @@ const reportOf = (rows, extra = {}) => ({
   handEditsRead: true, otherSourcesRead: true, canEdit: true, refreshedAt: fresh, source: 'Star4Live', ...extra,
 });
 const report = reportOf(units);
+const byProductId = (rows, ids) => rows.map(row => ids[row.unit] ? {...row, productId: ids[row.unit]} : row);
+const commonIds = {'HELIOS 001':'1','SPOTTER 002':'2','SPOTTER 003':'3'};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const REVISION = '11111111-2222-4333-8444-555555555555';
 
@@ -248,12 +251,17 @@ test('the board has one count: mHelp once its list has loaded, with no other way
     records: [record(1, 'Helios 001', 'Helios Solar Tower', 'FIELD', 'Fixture Homes'), record(2, 'Spotter 002', 'Spotter', 'SHOP', 'Shop'), record(3, 'Spotter 003', 'Spotter', 'FIELD', 'Fixture Homes: Lot 3'), record(9, 'Spotter 009', 'Spotter', 'FIELD', 'Fixture Homes: Lot 9')],
     summary: {totalRecords: 4, fieldRecords: 3, shopRecords: 1, unflaggedFieldRecords: 3, doNotUseRecords: 0, missingRecords: 0},
   };
-  const {app, state} = await mountFleet(page, false, {cameraStatus: report, field: value});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(units, commonIds)), field: value});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   // The count is mHelp's: the unit mHelp has in the shop is not down, the one only mHelp lists is counted, and the two it does not list are set aside.
   await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera Issues': '1', Unknown: '1', Up: '1'});
-  expect(await minis(host)).toEqual(['1in the shop', '0online in shop', '2not in mHelp']);
+  expect(await minis(host)).toEqual(['1in the shop', '0online in shop', '2identity held']);
+  await inBoard(host, root=>root.querySelector('#shoprow .mini').click());
+  await openUnit(host, 'Spotter 002');
+  expect(await panel(host)).toContain('Shop · per mHelp');
+  expect(await inBoard(host, root=>root.querySelector('#panel .tool.t-ck').disabled)).toBe(true);
+  await inBoard(host, root=>root.querySelector('#panel .close').click());
   const chrome = await inBoard(host, root => ({
     duplicateTitle: Boolean(root.querySelector('.top .logo')),
     refresh: root.getElementById('refresh').textContent,
@@ -302,26 +310,26 @@ test('what is fixed by hand is off the punch list and stays off', async ({page},
     {...units[1], placement: 'SHOP', site: null},
     {...units[2], placement: 'SHOP', site: null, providerPlacement: 'FIELD', providerSite: 'Fixture yard', providerPublicIp: null, handEdits: byHand},
   ];
-  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(rows), field: value});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(rows, commonIds)), field: value});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   // mHelp wins over Star4Live for Spotter 002, so it is in the field and down. The hand fix wins for Spotter 003, so it is in the shop.
   await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera Issues': '0', Unknown: '0', Up: '1'});
-  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0not in mHelp']);
+  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0identity held']);
   // A tile and the list under it can never disagree. Picking a family none of
   // these units belongs to empties the list, so every tile reads zero too. The
   // tiles used to count every unit whatever the chips said, which is how the
   // board came to show "1 online in shop" over a list that said nothing matches.
   await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'Recon II').click());
-  expect(await minis(host)).toEqual(['0in the shop', '0online in shop', '0not in mHelp']);
+  expect(await minis(host)).toEqual(['0in the shop', '0online in shop', '0identity held']);
   await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera Issues': '0', Unknown: '0', Up: '0'});
   await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'All').click());
-  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0not in mHelp']);
+  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0identity held']);
   await inBoard(host, root => root.getElementById('tabPunch').click());
   const chips = () => inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].map(chip => chip.textContent));
   // Only the unit nobody has settled is open. The one set by hand is under its own heading, with what mHelp still says.
   // The Fix list (James, 3 Dec) comes first and opens by default; its own cards are tested in board-fix-list.test.mjs.
-  await expect.poll(async () => (await chips()).slice(1)).toEqual(['Placed differently · 1', 'Field, no IP in COS · 0', 'Field, no camera feed · 0', 'Field feed, not in mHelp · 0', 'Names differ · 0', 'Shop, no camera feed · 0', 'Shop feed, not in mHelp · 0', 'Router far from site · 0', 'Router problems · 0', 'Fixed by hand · 1']);
+  await expect.poll(async () => (await chips()).slice(1)).toEqual(['Placed differently · 1', 'Field, no IP in COS · 0', 'Field, no camera feed · 0', 'Field feed, identity held · 0', 'Names differ · 0', 'Shop, no camera feed · 0', 'Shop feed, identity held · 0', 'Router far from site · 0', 'Router problems · 0', 'Fixed by hand · 1']);
   expect((await chips())[0]).toMatch(/^Fix list · \d+$/);
   await inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].find(chip => chip.textContent.startsWith('Placed differently')).click());
   expect(await inBoard(host, root => [root.querySelector('#punchTop .big').textContent, ...[...root.querySelectorAll('#punchList .prow .name')].map(name => name.textContent)])).toEqual(['1 place where the camera systems disagree with mHelp', 'Spotter 002']);
@@ -953,7 +961,7 @@ test('the morning list shows new and still-down field units with a likely cause,
   };
   const item = (unitKey, isNew, cause) => ({unitKey, new: isNew, down: 1, total: 2, downSince: fresh, cameras: [{name: unitKey + ' Cam 1', downSince: fresh}], router: {status: 'offline', carrier: 'AT&T', bars: '3'}, cause, sheetLine: unitKey + ': 1 of 2 cameras offline. Router offline. Likely power or signal.'});
   const overnight = {since: fresh, items: [item('HELIOS 001', true, 'The router is offline too: no power or no cell signal at the unit.'), item('SPOTTER 002', false, 'Check power and battery first.')]};
-  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units, {overnight}), field: value, skipInitialFieldCount: true});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(units, commonIds), {overnight}), field: value, skipInitialFieldCount: true});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   await inBoard(host, root => root.getElementById('tabPunch').click());
@@ -1031,7 +1039,7 @@ test('a field unit COS cannot check at all is a job on the punch list', async ({
   // COS checks a Sniper by pinging a saved address. This one has none, so it can only ever show Unknown.
   const rows = [units[0], units[1], unit('SNIPER 401', {state: 'UNKNOWN', online: 0, unknown: 1, source: 'ip_check', publicIp: null,
     site: 'Fixture yard', observedAt: '2026-10-01T00:00:00Z', cameraList: [{name: 'SNIPER 401 / Cam 1', status: 'unknown', atSite: true}]})];
-  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(rows), field: value});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(rows, {...commonIds, 'SNIPER 401':'9'})), field: value});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   await inBoard(host, root => root.getElementById('tabPunch').click());
@@ -1111,7 +1119,7 @@ test('a camera issue names the affected camera and offers one real check without
   // Each camera carries its forwarded web port; the card links Web and HTTPS for it.
   const withPorts = structuredClone(report);
   for (const unit of withPorts.units) if (unit.cameraList) unit.cameraList = unit.cameraList.map((camera, i) => ({...camera, port: [1400, 1500, 1600, 1700][i] ?? undefined}));
-  for (const unit of withPorts.units) if (/SPOTTER 003/i.test(unit.unit)) unit.publicIp = '203.0.113.130';
+  for (const unit of withPorts.units) if (/SPOTTER 003/i.test(unit.unit)) Object.assign(unit, {publicIp:'203.0.113.130', productId:'3'});
   const {app, state} = await mountFleet(page, false, {cameraStatus: withPorts, field: value, skipInitialFieldCount: true});
   const host = app.locator('.cos-board-host');
   await expect.poll(() => tiles(host)).toMatchObject({'Camera Issues': '1'});
@@ -1879,4 +1887,74 @@ test('look pictures: every tab', async ({page}, info) => {
     await page.waitForTimeout(500);
     await page.screenshot({path: dir + '-' + id.slice(3).toLowerCase() + '.png'});
   }
+});
+
+test('Fleet holds ambiguous A# claims and uses only a unique mHelp A# for site, map and checks', async ({page}) => {
+  const value = structuredClone(field), source = 'a'.repeat(64), payload = 'b'.repeat(64);
+  const data = [
+    ['123', 'Spotter 023', 'Wrong Customer', 29.2, -95.2],
+    ['456', 'Spotter 023', 'Verified Customer', 29.6, -95.6],
+    ['789', 'Spotter 024', 'Held Customer', 30.2, -96.2],
+  ];
+  const address = id => ({street:id+' Synthetic Yard St', city:'Houston', state:'TX', zip:'77064'});
+  const records = data.map(([productId, unitNumber, customer]) => ({recordId:'mhelp_product:'+productId, productId, unitNumber, category:'Spotter', placement:'FIELD', uploadLifecycle:'UNFLAGGED', customer, sourceAddress:address(productId)}));
+  value.uploadInventory = {contract:'COS_MHELP_UPLOAD_INVENTORY_V1', source:'mhelpdesk_api', countBasis:'mhelp_product_records_not_unique_physical_units', sourceSha256:source, payloadSha256:payload, receivedAt:fresh, lastApiReadAt:fresh, records,
+    summary:{totalRecords:3,fieldRecords:3,shopRecords:0,unflaggedFieldRecords:3,doNotUseRecords:0,missingRecords:0}};
+  value.mhelpAddressMap = {contract:'COS_MHELP_CENSUS_ADDRESS_MAP_V1', sourceSha256:source, payloadSha256:payload, totalProducts:3, fieldProducts:3, shopProducts:0, verifiedGps:false, liveGps:false, confidence:'mhelpdesk_customer_address_reference_only',
+    items:data.map(([productId, unitNumber, customer, latitude, longitude]) => ({productId, sourceRowSha256:'c'.repeat(64), unitNumber, customer, category:'Spotter', placement:'FIELD', lifecycle:'UNFLAGGED', placementHeld:false,
+      sourceAddress:address(productId), status:'matched', reason:null, matchedAddress:productId+' SYNTHETIC YARD ST, HOUSTON, TX, 77064',
+      latitude, longitude, geocodedAt:fresh, geocodeSource:'us_census_address_range', verified:false, liveGps:false, confidence:'mhelpdesk_address_census_range_unverified'}))};
+  const rows = [
+    unit('SPOTTER 023', {placement:'SHOP', site:null}),
+    unit('SPOTTER 025', {productId:'456', site:'Stale Provider Customer'}),
+    unit('SPOTTER 024', {productId:'789'}),
+    unit('SPOTTER 026', {productId:'789'}),
+    unit('SOLARSPOTTER 023', {productId:'999'}),
+  ];
+  const {app, state} = await mountFleet(page,false,{cameraStatus:reportOf(rows), field:value, skipInitialFieldCount:true});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const checks = [];
+  await page.route('**/functions/v1/cos-operations-pages', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().path !== '/api/product-connections/verify') return route.fallback();
+    const {body} = request.postDataJSON();
+    checks.push(body);
+    return route.fulfill({headers:{'access-control-allow-origin':request.headers().origin || '*'},json:{
+      contract:'COS_VERIFY_PRODUCTS_NOW_V1',items:[{productId:'456', status:'online', checkedAt:fresh, reason:'Synthetic exact check'}]
+    }});
+  });
+  await expect.poll(()=>tiles(host)).toEqual({Down:'0','Camera Issues':'0',Unknown:'2',Up:'1'});
+  expect(await minis(host)).toContain('4identity held');
+  await inBoard(host, root=>root.querySelector('#shoprow .mini:last-child').click());
+  const blocked = () => inBoard(host, root=>root.querySelector('#panel .tool.t-ck').disabled);
+  const check = () => inBoard(host, root=>root.querySelector('#panel .tool.t-ck').click());
+  for (const [name, reason] of [
+    ['Spotter 023', 'No A# linked in COS'],
+    ['Spotter 024', 'A# 789 is claimed by more than one record'],
+    ['Solar Spotter 023', 'A# 999 is not in the current mHelp equipment list'],
+  ]) {
+    await openUnit(host, name);
+    expect(await blocked()).toBe(true);
+    expect(await panel(host)).toContain(reason);
+    await check();
+    await inBoard(host, root=>root.querySelector('#panel .close').click());
+  }
+  expect(checks).toEqual([]);
+  await inBoard(host, root=>root.querySelector('.tile.t-up').click());
+  await openUnit(host, 'Spotter 025');
+  expect(await panel(host)).toContain('Verified Customer');
+  expect(await panel(host)).not.toContain('Stale Provider Customer');
+  expect(await panel(host)).toContain('456 Synthetic Yard St');
+  expect(await blocked()).toBe(false);
+  await check();
+  await expect.poll(()=>checks).toEqual([{productIds:['456']}]);
+  await expect.poll(()=>panel(host)).toContain('Connection check: Online');
+  await inBoard(host, root=>{root.querySelector('#panel .close').click(); root.getElementById('tabMap').click();});
+  await expect.poll(()=>inBoard(host, root=>[...root.querySelectorAll('#mapPins .pin')].map(x=>x.getAttribute('aria-label')).sort()))
+    .toEqual(['Spotter 023, Unknown', 'Spotter 024, Unknown', 'Spotter 025, Up']);
+  await inBoard(host, root=>root.getElementById('tabPunch').click());
+  await expect.poll(()=>inBoard(host, root=>root.getElementById('viewPunch').textContent))
+    .toContain("Ask the Owner to verify the unit's exact A# in mHelp");
+  expect(state.errors).toEqual([]);
 });

@@ -330,9 +330,11 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   assert.match(app, /!rr \? "No router linked" : !rOk \? "Not confirmed"/);
   assert.match(app, /units\.get\(unitKeyOf\(r\.unit\)\)===1 && serials\.get\(serial\)===1/);
   assert.doesNotMatch(app, /function routerQuickLine/);
-  // Felix: it could check the wrong unit. The unit's own A# comes first, and a fuzzy mHelp name match is never used.
-  assert.match(app, /if\(v\.u\.pid\) return v\.u\.pid;/);
-  assert.match(app, /mm && !mm\.fuzzy && mm\.rec && mm\.rec\.id/);
+  // The board can check only a unique saved A# and, when mHelp is loaded, an exact match there.
+  assert.match(app, /const pid=productId\(v\.u\.pid\);/);
+  assert.match(app, /S\.rec\?\.claims\.get\(pid\)!==1/);
+  assert.match(app, /S\.rec\.match\[v\.id\]\?\.rec\.id===pid/);
+  assert.doesNotMatch(app, /function (mhKey|bdKey)\(/);
 });
 
 test('each camera links its own page through the forwarded port, and the card has a VCC button', () => {
