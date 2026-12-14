@@ -71,8 +71,18 @@ export function pickSite(sites: Site[], asked: string[]): { site: Site | null; m
 const KIND: Record<string, string> = { 'police-called': 'police', 'guard-requested': 'guard', 'talkdown-issued': 'talkdown', 'contact-reached': 'keyholder' };
 export type Alarm = {
   ref: string; at: string; status: string; title: string; seen: string; by: string; outcome: string;
-  done: string[]; doneAt: string | null; open: boolean; handled: string;
+  done: string[]; doneAt: string | null; actions: {kind: string; at: string | null}[];
+  reviewUrl: string | null; open: boolean; handled: string;
 };
+
+// The normal, observed Watchful site Alerts route filters by the A-reference.
+// An incident summary's UUID is not assumed to be an event/alert playback UUID.
+export function incidentReviewUrl(siteId: string, reference: string): string | null {
+  if (!/^[0-9a-f-]{36}$/i.test(siteId) || !/^A-\d+$/.test(reference)) return null;
+  const url = new URL(`customer/${CUSTOMER}/project/${siteId}`, 'https://v2.watchful.co.nz/');
+  url.search = new URLSearchParams({tenant: TENANT, tab: 'alerts', alertId: reference}).toString();
+  return url.toString();
+}
 
 export type AlarmWindow = {begin: number; end: number};
 export type AlarmRead = {alarms: Alarm[]; complete: boolean; truncated: boolean; scanned: number; range: AlarmWindow; note: string};
@@ -114,13 +124,17 @@ export async function siteAlarms(site: Site, range: AlarmWindow, read: (path: st
       seen.add(key); newRows++;
       if (when < range.begin || when > range.end) continue;
       const resp = Array.isArray(p.response) ? p.response : [];
-      const done = [...new Set(resp.map((r: any) => KIND[String(r?.kind)] ?? String(r?.kind ?? '')).filter(Boolean))] as string[];
-      const firstAt = resp.map((r: any) => String(r?.at ?? '')).filter(Boolean).sort()[0] ?? null;
+      const actions = resp.map((r: any) => ({kind: (KIND[String(r?.kind)] ?? String(r?.kind ?? '')).slice(0, 40),
+        at: typeof r?.at === 'string' && Number.isFinite(Date.parse(r.at)) ? r.at : null})).filter((r: any) => r.kind);
+      const done = [...new Set(actions.map((r: any) => r.kind))] as string[];
+      const firstAt = actions.map((r: any) => r.at).filter(Boolean).sort()[0] ?? null;
+      const ref = String(a.reference ?? '').slice(0, 30);
       const by = p?.classifiedBy?.kind === 'INCIDENT_AUTHOR_KIND_AI' ? 'AI' : String(p?.classifiedBy?.name ?? '').replace(/\s+/g, ' ').trim();
       out.push({
-        ref: String(a.reference ?? '').slice(0, 30), at: String(a.occurred ?? ''), status: String(a.status ?? '').slice(0, 40),
+        ref, at: String(a.occurred ?? ''), status: String(a.status ?? '').slice(0, 40),
         title: String(a.title ?? '').slice(0, 80), seen: String(p?.observation?.text ?? '').slice(0, 300), by: by.slice(0, 60),
-        outcome: String(p?.outcome?.resolvedAs ?? '').slice(0, 80), done: done.slice(0, 6), doneAt: firstAt,
+        outcome: String(p?.outcome?.resolvedAs ?? '').slice(0, 80), done: done.slice(0, 6), doneAt: firstAt, actions,
+        reviewUrl: incidentReviewUrl(site.id, ref),
         open: !a.closedAt, handled: String(a.closedBy ?? p?.handledBy?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
       });
     }

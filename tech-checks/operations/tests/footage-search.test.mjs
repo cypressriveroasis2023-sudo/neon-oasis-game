@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {footageAddress, footageCustomer, footageSource, footageSuggestions, footageUnitKey, footageUnitMatches} from '../src/footageSearch.ts';
-import {alarmWindow, pickSite, siteAlarms} from '../../supabase/functions/cos-camera-desk/alarms.ts';
+import {alarmWindow, pickSite, siteAlarms, incidentReviewUrl} from '../../supabase/functions/cos-camera-desk/alarms.ts';
 import {cameraFailure} from '../../supabase/functions/cos-camera-desk/errors.ts';
 
 const unit = (overrides = {}) => ({id:'one',name:'Spotter 023',k:'SPOTTER 023',site:'Example Builder - Elm Road',fam:'Alibi',u:{s:'v'},mh:{rec:{place:'field',cust:'Example Builder Southwest',addr:'1234 Elm Road, Houston, TX'}},...overrides});
@@ -61,6 +61,29 @@ test('Watchful filters occurrence times and follows a cursor even on a short pag
   assert.equal(asked[0].has('openedBefore'),false);
   assert.equal(data.complete,true); assert.deepEqual(data.alarms.map(a=>a.ref),['A-4','A-2']);
   assert.deepEqual(data.range,range);
+});
+test('incident observations retain their own occurrence context and each response keeps its action time', async () => {
+  const site = {id: '11111111-1111-4111-8111-111111111111', name: 'Fixture site'};
+  const row = incident(12, range.begin + 30, site.id);
+  row.progression = {observation: {text: 'Later activity on another camera'}, response: [
+    {kind: 'contact-reached', at: new Date((range.begin + 120) * 1000).toISOString()},
+    {kind: 'police-called', at: new Date((range.begin + 180) * 1000).toISOString()},
+    {kind: 'talkdown-issued', at: 'unavailable'},
+  ]};
+  const data = await siteAlarms(site, range, async () => ({incidents: [row]}));
+  const alarm = data.alarms[0];
+  assert.equal(alarm.at, row.alert.occurred);
+  assert.equal(alarm.seen, 'Later activity on another camera');
+  assert.deepEqual(alarm.actions, [{kind: 'keyholder', at: row.progression.response[0].at},
+    {kind: 'police', at: row.progression.response[1].at}, {kind: 'talkdown', at: null}]);
+  assert.notEqual(alarm.actions[1].at, alarm.doneAt, 'the earliest response is not the police-call time');
+  const url = new URL(alarm.reviewUrl);
+  assert.equal(url.origin, 'https://v2.watchful.co.nz');
+  assert.ok(url.pathname.endsWith('/project/' + site.id));
+  assert.equal(url.searchParams.get('tab'), 'alerts'); assert.equal(url.searchParams.get('alertId'), 'A-12');
+  const other = '22222222-2222-4222-8222-222222222222';
+  assert.ok(new URL(incidentReviewUrl(other, 'A-13')).pathname.endsWith('/project/' + other));
+  for (const [id, ref] of [['bad/id', 'A-12'], [site.id, '33333333-3333-4333-8333-333333333333'], [site.id, 'A-12&tab=other']]) assert.equal(incidentReviewUrl(id, ref), null);
 });
 test('a bounded historical read with only newer results is incomplete, not an empty confirmed window', async () => {
   let pages=0;

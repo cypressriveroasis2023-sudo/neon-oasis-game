@@ -2134,12 +2134,13 @@ function deskSaveButton(url, name, have){
 function deskKeepButton(c, caseName, after){
   if(c && c.drive && c.url) return h("a",{class:"dk-go alt",href:c.url,target:"_blank",rel:"noopener"},"Open in Drive");
   if(!c || !c.cameraId || !hooks.desk || typeof hooks.desk.keep!=="function") return null;
-  const b=h("button",{class:"dk-go alt",type:"button"},"Keep in Drive");
+  const seconds=Number.isFinite(c.requestedSeconds) && c.requestedSeconds>=5 && c.requestedSeconds<=55 ? Math.floor(c.requestedSeconds) : Math.min(55,Math.max(5,Math.round(c.seconds||30)));
+  const b=h("button",{class:"dk-go alt",type:"button",title:"Retrieve the "+seconds+" second camera window again and save it in Drive."},"Keep in Drive");
   b.onclick=async()=>{
     if(b.getAttribute("aria-busy")) return;
     b.setAttribute("aria-busy","true"); b.textContent="Saving to Drive…";
     try{
-      const r=await hooks.desk.keep(c.cameraId, c.begin, Math.max(5, Math.round(c.seconds||30)), caseName||undefined);
+      const r=await hooks.desk.keep(c.cameraId, c.begin, seconds, caseName||undefined);
       if(r.ok){ c.keptUrl=r.data.url; b.replaceWith(h("a",{class:"dk-go alt",href:r.data.url,target:"_blank",rel:"noopener"},"In Drive ✓ · Open")); toast("Kept in Drive under “"+(r.data.case||caseName||"COS Footage")+"”."); if(after) after(r.data); }
       else { b.textContent="Keep in Drive"; toast(r.error); }
     }finally{ b.removeAttribute("aria-busy"); }
@@ -2151,11 +2152,14 @@ function deskClipBlock(c){
   const name = (c.camera+"_"+hooks.desk.toCentral(c.begin).date+"_"+hooks.desk.toCentral(c.begin).time.replace(/:/g,"-")+".mp4").replace(/[^A-Za-z0-9_.-]+/g,"_");
   return h("div",null,
     h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}),
-    h("p",{class:"note",text:c.camera+" · "+deskDay(c.begin)+" · "+Math.round(c.seconds)+" s"+(c.size?" · "+c.size:"")+(c.bytes?" · "+deskMb(c.bytes):"")}),
+    h("p",{class:"note",text:c.camera+" · "+deskDay(c.begin)+" · "+deskClipLength(c)+(c.size?" · "+c.size:"")+(c.bytes?" · "+deskMb(c.bytes):"")}),
     h("div",{class:"dk-links"},
       deskSaveButton(c.url, name, c.file),
       c.file ? deskKeepButton(c, null) : h("button",{class:"dk-go alt",type:"button",onclick:()=>{ try{ navigator.clipboard.writeText(c.url).then(()=>toast("Link copied. Anyone with it can watch for 7 days."),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy link")),
-    c.file ? h("p",{class:"note",text:"On this phone only. COS keeps nothing; Save / Send it now, or Keep in Drive."}) : null);
+    c.file ? h("p",{class:"note",text:"On this phone only. Save / Send preserves this file. Keep in Drive retrieves the original requested camera window again; recording gaps and playback timing can change the returned length."}) : null);
+}
+function deskClipLength(c){
+  return Math.round(c.seconds)+" s video"+(c.requestedSeconds ? " · "+c.requestedSeconds+" s requested" : "");
 }
 function deskDraw(v, d){
   if(!d.body) return;
@@ -4718,7 +4722,7 @@ function footMotion(cam){
 }
 /* Watchful alarms at the picked site (James, 13 Dec 2026, a text from the field: "Blazer Clay Road has somebody on property
    taking pictures and Mario trying to figure out if we dispatched on them" -> "I need to be able to get it"). Read only in
-   Watchful; each alarm says what was done (Police called, Guard, Talk-down, Keyholder) and can pull the footage at that time. */
+   Watchful; each incident says what was done. Its occurrence/observation is not an individual event or verified camera. */
 const ALARM_DONE = {police:"Police called", guard:"Guard requested", talkdown:"Talk-down", keyholder:"Keyholder reached"};
 function footAlarmAsk(){
   const v=footUnit(), cust=(v && footCust(v)) || FT.cust || "";
@@ -4760,27 +4764,29 @@ function footAlarmBox(busy){
   }
   if(d && d.site){
     const al=d.alarms, sent=al.filter(x=>x.done.length), police=al.filter(x=>x.done.includes("police"));
+    const policeTimes=police.flatMap(x=>(x.actions||[]).filter(a=>a.kind==="police" && a.at).map(a=>a.at)).sort((a,b)=>Date.parse(b)-Date.parse(a));
     const span=d.range ? deskDay(d.range.begin)+" to "+deskDay(d.range.end)+" Central" : d.hours>=48 ? "the last "+Math.round(d.hours/24)+" days" : "the last "+d.hours+" hours";
-    const head = police.length ? h("div",{class:"ft-al-head bad"},h("b",{text:"Yes: police called "+police.length+(police.length===1?" time":" times")}),h("span",{text:"Last at "+alarmClock(police[0].doneAt||police[0].at)+" · "+d.site.name}))
+    const head = police.length ? h("div",{class:"ft-al-head bad"},h("b",{text:"Police call recorded in "+police.length+(police.length===1?" incident":" incidents")}),h("span",{text:(policeTimes.length?"Latest recorded call at "+alarmClock(policeTimes[0]):"Police-call time not supplied")+" · "+d.site.name}))
       : sent.length ? h("div",{class:"ft-al-head warn"},h("b",{text:"Recorded actions: "+[...new Set(sent.flatMap(x=>x.done.map(k=>ALARM_DONE[k]||k)))].join(", ")}),h("span",{text:d.site.name}))
       : h("div",{class:"ft-al-head"+(d.complete?"":" warn")},h("b",{text:d.complete?"No dispatch action recorded in returned incidents":"Dispatch status not established — incomplete Watchful results"}),h("span",{text:al.length+" returned alarm"+(al.length===1?"":"s")+" · "+d.site.name}));
     kids.push(head);
     kids.push(h("p",{class:"note",text:"Watchful window: "+span}));
+    kids.push(h("p",{class:"note",text:"Individual event times and cameras are not included here. Review each event in Watchful before choosing camera footage. Watchful time and the camera’s on-screen clock can differ."}));
     if(!d.complete) kids.push(h("p",{class:"dk-msg err",text:"Incomplete Watchful search. "+(d.note||"Some incidents may be missing.")+" Do not use this result to conclude no dispatch occurred."}));
     const row=x=>{
-      const t=Math.floor(Date.parse(x.at)/1000);
+      const t=Math.floor(Date.parse(x.at)/1000), unit=footUnit();
       const badges=x.done.length ? x.done.map(k=>h("i",{class:"ft-al-b "+k,text:ALARM_DONE[k]||k})) : [h("i",{class:"ft-al-b none",text:x.open?"Open":"No dispatch action recorded"})];
-      const pull=isFinite(t) ? h("button",{type:"button",class:"dk-go alt",disabled:busy,onclick:()=>{
+      const pull=isFinite(t) && unit ? h("button",{type:"button",class:"dk-go alt",disabled:busy,onclick:()=>{
         const a=hooks.desk.toCentral(t-300), b=hooks.desk.toCentral(t+600);
         footReset();
         FT.day=a.date; FT.from=a.time.slice(0,5); FT.to=(b.date===a.date?b.time:"23:59").slice(0,5);
         if(!FT.name) FT.name=(x.ref?x.ref+" ":"")+(ask.site||"").slice(0,60);
-        void footSearch(); }},"Camera footage at this time") : null;
+        void footSearch(); }},"Search "+unit.name+" near incident time") : null;
       return h("li",{class:"ft-al"+(x.done.length?" sent":"")},
-        h("div",{class:"ft-al-top"},h("b",{text:alarmClock(x.at)}),h("span",{text:[x.ref,x.status].filter(Boolean).join(" · ")}),...badges),
-        x.seen ? h("p",{text:x.seen}) : null,
-        h("small",{text:[x.outcome, x.done.length&&x.doneAt?"sent "+alarmClock(x.doneAt):"", x.handled||x.by?"by "+(x.handled||x.by):""].filter(Boolean).join(" · ")}),
-        pull);
+        h("div",{class:"ft-al-top"},h("b",{text:"Incident occurrence · "+alarmClock(x.at)}),h("span",{text:[x.ref,x.status].filter(Boolean).join(" · ")}),...badges),
+        x.seen ? h("p",{text:"Latest incident observation: "+x.seen}) : null,
+        h("small",{text:[x.outcome, ...(x.actions||[]).map(a=>(ALARM_DONE[a.kind]||a.kind)+" · "+(a.at?alarmClock(a.at):"time unavailable")), x.handled||x.by?"by "+(x.handled||x.by):""].filter(Boolean).join(" · ")}),
+        h("div",{class:"dk-links"},x.reviewUrl ? h("a",{class:"dk-go",href:x.reviewUrl,target:"_blank",rel:"noopener noreferrer"},"Review events in Watchful") : null, pull));
     };
     const top=al.filter(x=>x.done.length || !/no threat|false alarm/i.test(x.status)), rest=al.filter(x=>!top.includes(x));
     if(top.length) kids.push(h("ul",{class:"ft-als"},top.slice(0,40).map(row)));
@@ -4889,12 +4895,12 @@ function drawFoot(preserveForm=false){
     const files=FT.mine.map(c=>c.file).filter(Boolean);
     const canAll=(()=>{ try{ return !!(navigator.share && navigator.canShare && files.length>1 && navigator.canShare({files})); }catch(_){ return false; } })();
     kids.push(h("div",{class:"dk-step ft-mine"},h("h4",null,h("span",{class:"n",text:"3"}),"On this phone ("+FT.mine.length+")"),
-      h("p",{class:"note",text:"These are only on this phone until you leave the page. Save / Send puts them in Photos, Messages or Mail; Keep in Drive saves them in Google Drive under the request."}),
+      h("p",{class:"note",text:"These are only on this phone until you leave the page. Save / Send preserves these files. Keep in Drive retrieves each original requested camera window again and saves it under the request. Recording gaps and playback timing can change the returned length."}),
       canAll ? h("div",{class:"dk-links"},h("button",{class:"dk-go",type:"button",onclick:async()=>{ try{ await navigator.share({files, title:FT.name||"Camera footage"}); }catch(_){} }},"Send all "+files.length)) : null,
       h("div",{class:"ft-clipgrid"},FT.mine.map(c=>h("div",{class:"ft-clip"},
         h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}),
         h("b",{text:c.camera}),
-        h("span",{text:deskDay(c.begin)+" · "+Math.round(c.seconds)+" s"+(c.bytes?" · "+deskMb(c.bytes):"")}),
+        h("span",{text:deskDay(c.begin)+" · "+deskClipLength(c)+(c.bytes?" · "+deskMb(c.bytes):"")}),
         h("div",{class:"dk-links"},deskSaveButton(c.url,(c.file&&c.file.name)||"clip.mp4",c.file),deskKeepButton(c,c.case,()=>{ void loadFoot(); })))))));
   }
   // 4. kept: requests kept in Drive (and older ones COS kept before 13 Dec), last 60 days

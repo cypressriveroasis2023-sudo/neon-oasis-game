@@ -198,7 +198,7 @@ Deno.serve(async request => {
       const found = pickedId ? { site: sites.find((x) => x.id === pickedId) ?? null, maybe: [] } : pickSite(sites, asked);
       if (!found.site) return reply({ site: null, maybe: found.maybe, alarms: [], range, complete: false, truncated: false, hours });
       const read = await siteAlarms(found.site, range);
-      return reply({ site: found.site, hours, ...read, source: 'watchful_incident_records', clipsIncluded: false, readAt: new Date().toISOString() });
+      return reply({ site: found.site, hours, ...read, source: 'watchful_incident_records', eventsIncluded: false, clipsIncluded: false, readAt: new Date().toISOString() });
     } catch (e) {
       return failed('WATCHFUL_READ_FAILED', 'Watchful could not be read. Its incident records and dispatch status have not been verified.');
     }
@@ -396,7 +396,7 @@ Deno.serve(async request => {
       const videoSeconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
       r.aus.length = 0;
       const safe = (v: string) => v.replace(/[^A-Za-z0-9_.-]+/g, '_');
-      const meta = { camera: camName, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, case: caseName(body.case) || null };
+      const meta = { camera: camName, begin: t, seconds: videoSeconds, requestedSeconds: seconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, case: caseName(body.case) || null };
       const to = String(body.to ?? '');
       if (to === 'phone') {
         // straight to the phone; nothing is kept
@@ -419,7 +419,7 @@ Deno.serve(async request => {
       const { data: s } = await db.storage.from(BUCKET).createSignedUrl(path, 7 * 86400);
       await db.from('incident_review_clips').insert({ camera_device_id: id, camera: camName, begin_unix: t, seconds: videoSeconds, path, bytes: mp4.size,
         signed_url: s?.signedUrl, case_label: caseName(body.case) ? 'req:' + caseName(body.case) : 'camera-desk', requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
-      return reply({ camera: camName, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, url: s?.signedUrl ?? null, case: caseName(body.case) || null });
+      return reply({ ...meta, url: s?.signedUrl ?? null });
     } catch (e) { return failedCamera(e, asked); }
   }
 
