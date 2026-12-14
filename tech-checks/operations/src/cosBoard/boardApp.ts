@@ -28,6 +28,7 @@ import {downView, tabLabel, decisions, headline, alignWithBoard} from './boardDo
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
+import {FW_CSS, makeFirmware} from './boardFirmware';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -562,7 +563,7 @@ const STAND_CSS = `
 .pin circle.standpin{stroke:#060a11;stroke-width:2}
 .pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -2015,6 +2016,14 @@ function matchBox(v){
   if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>{const el=$('cardCamSet');if(el){el.open=true;el.scrollIntoView({block:'start'});}}});
   return MATCH.box(v);
 }
+/* Firmware (James, 14 Dec 2026: "a tab in the camera card that will be pressed and update the camera to the lates
+   firmware ... by cloud"). Drawn by boardFirmware.ts; every call goes through hooks.firmware. */
+let FIRMWARE=null;
+function fwBox(v){
+  if(!hooks || !hooks.firmware) return null;
+  if(!FIRMWARE) FIRMWARE=makeFirmware({h, boldPaint, hooks, can:()=>S.can});
+  return FIRMWARE.box(v);
+}
 async function camPicture(id){
   if(!WALL.cams && hooks.wall && typeof hooks.wall.read==="function"){ try{ const r=await hooks.wall.read(); if(r && r.ok===true){ WALL.cams=r.data; WALL.at=Date.now(); } }catch(_){} }
   const c=(WALL.cams||[]).find(x=>x.id===id);
@@ -2312,7 +2321,7 @@ function drawPanel(){
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
   const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), deskBox(v) || h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), matchBox(v), camSetBox(v), schedBox(v), dropBox(v), sbx,
+  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), deskBox(v) || h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), matchBox(v), camSetBox(v), fwBox(v), schedBox(v), dropBox(v), sbx,
     import.meta.env.DEV ? valarmBox(v.u.valarm) : null,
     fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
     v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
