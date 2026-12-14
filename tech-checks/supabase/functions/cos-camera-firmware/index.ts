@@ -247,7 +247,7 @@ Deno.serve(async request => {
       state = 'failed';
       // a second identical failure in a day means the cloud's file itself does not suit this camera (SS029 Cam 1, 14 Dec)
       const day = Date.now() - 24 * 3600 * 1000;
-      const again = (await recent(cam.id)).some((x: any) => x?.ok === false && x?.after?.result === 'failed' && x?.answer === p.text && Date.parse(x.at) > day);
+      const again = (await recent(cam.id)).some((x: any) => x?.ok === false && x?.after?.result === 'failed' && String(x?.answer ?? '').startsWith(p.text) && Date.parse(x.at) > day);
       const kept = ' It still has ' + (version ?? 'its old firmware') + ' and keeps working.';
       note = p.text + kept + (again ? ' This is the second time it failed this way, so the file the cloud offers probably does not work on this camera. Leave it as it is; its maker can say which version it needs first.'
         : p.retry ? ' Trying once more is safe, because the camera checks the file before it installs anything.' : '');
