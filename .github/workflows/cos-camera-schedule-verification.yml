@@ -1,0 +1,61 @@
+name: Verify camera schedules and settings
+on:
+  pull_request:
+    paths:
+      - 'tech-checks/operations/src/CosBoardLanding.tsx'
+      - 'tech-checks/operations/src/cosBoard/**'
+      - 'tech-checks/operations/src/cameraSettings.ts'
+      - 'tech-checks/operations/src/matchWatchful.ts'
+      - 'tech-checks/operations/src/sdCards.ts'
+      - 'tech-checks/operations/tests/camera-schedule-cards.browser.spec.mjs'
+      - 'tech-checks/operations/tests/camera-settings-verification.test.mjs'
+      - 'tech-checks/operations/tests/schedule-comparison-database.test.mjs'
+      - 'tech-checks/supabase/functions/cos-camera-settings/**'
+      - 'tech-checks/supabase/functions/cos-match-watchful/**'
+      - 'tech-checks/docs/db-changes/20261214_schedule_comparison_verified.sql'
+      - '.github/workflows/cos-camera-schedule-verification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  camera-schedules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tech-checks/operations
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tech-checks/operations/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - name: Verify handlers, readback, recovery and PostgreSQL comparison
+        run: >-
+          node --import tsx --test --test-concurrency=1
+          ../supabase/functions/cos-camera-settings/verification_test.mjs
+          ../supabase/functions/cos-camera-settings/handler_test.mjs
+          ../supabase/functions/cos-match-watchful/match_test.mjs
+          ../supabase/functions/cos-match-watchful/index_test.mjs
+          tests/camera-settings-verification.test.mjs
+          tests/schedule-comparison-database.test.mjs
+          tests/match-watchful.test.mjs
+      - run: npm run build
+      - name: Verify the committed frontend artifact
+        run: node ../../.github/scripts/verify-cos-build-artifact.mjs
+      - run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Verify camera cards on phone and desktop
+        run: npm run test:browser -- tests/camera-schedule-cards.browser.spec.mjs --workers=2 --retries=0
+      - name: Preserve schedule verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: camera-schedule-verification
+          path: |
+            tech-checks/operations/test-results
+            tech-checks/operations/playwright-report
+            cos-build-evidence/manifest.json
+          if-no-files-found: ignore

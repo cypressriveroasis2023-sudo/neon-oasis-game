@@ -8,12 +8,13 @@ import {readParentAccessToken} from './cosPowerAlarms';
 // us-east-1, as the other camera functions (the camera routers refuse some regions)
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-match-watchful?forceFunctionRegion=us-east-1';
 
-export type MwAct = {act: 'light' | 'sound'; on: boolean; now: string[]; want: string[]};
+export type MwAct = {act: 'light' | 'sound'; on: boolean; now: string[]; want: string[]; followsWeek: boolean};
 export type MwPage = {label: string; result: string; note: string | null; now: string[]; want: string[]; acts: MwAct[]};
 export type MwCamera = {id: number; camera: string; result: string; note: string | null; disarmNote: string | null;
-  light: boolean | null; sound: boolean | null; pages: {intrusion: MwPage | null; outputs: MwPage | null}};
-export type MwRun = {action: string; unit: string; live: boolean; runId: number | null; site: {name: string; week: string[]} | null; cameras: MwCamera[]};
-export type MwLast = {id: number; at: string; status: string; watchful: string; by: string; undone: boolean} | null;
+  light: boolean | null; sound: boolean | null; checkedAt: string | null; compareRefreshed: boolean; pages: {intrusion: MwPage | null; outputs: MwPage | null}};
+export type MwRun = {action: string; unit: string; live: boolean; runId: number | null; site: {name: string; week: string[]} | null; cameras: MwCamera[];
+  checkedAt: string | null; watchfulReadAt: string | null; compareRefreshed: boolean; compareNote: string | null};
+export type MwLast = {id: number; at: string; status: string; watchful: string; by: string; undone: boolean; undoId?: number | null; undoAt?: string | null} | null;
 export type MwAnswer<T> = {ok: true; data: T} | {ok: false; error: string; unlinked?: boolean};
 
 const str = (v: unknown, max = 200) => typeof v === 'string' ? v.slice(0, max) : null;
@@ -24,16 +25,18 @@ function page(v: any): MwPage | null {
   if (!v || typeof v !== 'object') return null;
   return {label: str(v.label, 60) || '', result: str(v.result, 30) || '', note: str(v.note, 300), now: lines(v.now), want: lines(v.want),
     acts: (Array.isArray(v.acts) ? v.acts : []).slice(0, 4).filter((a: any) => a && (a.act === 'light' || a.act === 'sound'))
-      .map((a: any) => ({act: a.act, on: a.on === true, now: lines(a.now), want: lines(a.want)}))};
+      .map((a: any) => ({act: a.act, on: a.on === true, now: lines(a.now), want: lines(a.want), followsWeek: a.follows_week === true}))};
 }
 export function parseRun(v: any): MwRun | null {
   if (!v || v.ok !== true || !Array.isArray(v.cameras)) return null;
   return {
     action: str(v.action, 20) || '', unit: str(v.unit, 80) || '', live: v.live === true,
+    checkedAt: str(v.checked_at, 40), watchfulReadAt: str(v.watchful_checked_at, 40), compareRefreshed: v.compare_refreshed === true, compareNote: str(v.compare_note, 400),
     runId: Number.isFinite(Number(v.run_id)) && v.run_id !== null ? Number(v.run_id) : null,
     site: v.site && typeof v.site === 'object' ? {name: str(v.site.name, 120) || '', week: lines(v.site.week)} : null,
     cameras: v.cameras.slice(0, 8).map((c: any) => ({
       id: Number(c?.id) || 0, camera: str(c?.camera, 120) || '', result: str(c?.result, 30) || '', note: str(c?.note, 300),
+      checkedAt: str(c?.checked_at, 40), compareRefreshed: c?.compare_refreshed === true,
       disarmNote: str(c?.disarm_note, 300), light: bool(c?.outputs?.light), sound: bool(c?.outputs?.sound),
       pages: {intrusion: page(c?.pages?.intrusion), outputs: page(c?.pages?.outputs)},
     })),
@@ -43,7 +46,8 @@ export function parseLast(v: any): MwLast {
   const l = v?.last;
   if (!l || typeof l !== 'object' || !Number.isFinite(Number(l.id))) return null;
   return {id: Number(l.id), at: str(l.at, 40) || '', status: str(l.status, 30) || '', watchful: str(l.site, 120) || '',
-    by: str(l.by, 200) || '', undone: !!l.undone_at};
+    by: str(l.by, 200) || '', undone: !!l.undone_at,
+    ...('undo_id' in l ? {undoId: Number.isInteger(l.undo_id) && l.undo_id > 0 ? l.undo_id : null, undoAt: str(l.undo_at, 40)} : {})};
 }
 
 async function call(body: unknown, fetcher: typeof fetch, token?: string | null): Promise<{status: number; json: any}> {
@@ -64,7 +68,7 @@ async function run(body: Record<string, unknown>, fetcher: typeof fetch, token: 
 }
 /** One press: read Watchful, set the cameras, read them back. */
 export const matchWatchful = (unit: string, fetcher: typeof fetch = fetch, token?: string | null) =>
-  run({action: 'apply', unit}, fetcher, token, 'No connection. COS could not tell whether the cameras were changed. Press again to check: it only changes what does not match.');
+  run({action: 'apply', unit}, fetcher, token, 'No connection. COS could not tell whether the cameras were changed. Use Verify now to read their current schedules before trying another change.');
 /** What it would change, without changing anything. */
 export const previewWatchful = (unit: string, fetcher: typeof fetch = fetch, token?: string | null) =>
   run({action: 'preview', unit}, fetcher, token, 'No connection. Try again.');

@@ -11,7 +11,7 @@ export type SdCamera = {id: number; unit: string; camera: string; placement: str
   /* days of video the card / drive really holds (oldest recording; 12 Dec 2026) */
   daysHeld: number | null};
 /* Watchful vs camera schedule (James, 11 Dec 2026, option A): a gap is Watchful armed while the camera is not detecting. */
-export type SchedCamera = {unit: string; camera: string; site: string | null; watchful: string | null; verdict: 'gap' | 'extra' | 'match' | 'unlinked'; gapMin: number; extraMin: number; gaps: string[]; extras: string[]};
+export type SchedCamera = {id: number | null; unit: string; camera: string; site: string | null; watchful: string | null; cameraAt: string | null; watchfulAt: string | null; verdict: 'gap' | 'extra' | 'match' | 'unlinked'; gapMin: number; extraMin: number; gaps: string[]; extras: string[]};
 export type SchedReport = {checkedAt: string | null; watchfulAt: string | null; counts: {gap: number; extra: number; match: number; unlinked: number}; cameras: SchedCamera[]};
 /* Card sizes (James, 12 Dec 2026): each camera's latest card size the SD check read, by size, by model, and the smallest ones by site. */
 export type CardSize = {size: string; gb: number; n: number; field: number; shop: number};
@@ -56,11 +56,11 @@ export function parseCards(v: any): CardsReport | null {
 }
 export function parseSched(v: any): SchedReport | null {
   if (!v || typeof v !== 'object' || !v.counts) return null;
-  const c = v.counts, list = (x: any) => Array.isArray(x) ? x.filter((g: any) => typeof g === 'string').slice(0, 4).map((g: string) => g.slice(0, 60)) : [];
+  const c = v.counts, list = (x: any) => Array.isArray(x) ? x.filter((g: any) => typeof g === 'string').slice(0, 56).map((g: string) => g.slice(0, 100)) : [];
   return {checkedAt: s(v.checkedAt, 40), watchfulAt: s(v.watchfulAt, 40),
     counts: {gap: n(c.gap) ?? 0, extra: n(c.extra) ?? 0, match: n(c.match) ?? 0, unlinked: n(c.unlinked) ?? 0},
     cameras: (Array.isArray(v.cameras) ? v.cameras : []).flatMap((x: any): SchedCamera[] => typeof x?.unit === 'string' && typeof x?.camera === 'string' && ['gap', 'extra', 'match', 'unlinked'].includes(x.verdict)
-      ? [{unit: x.unit.slice(0, 80), camera: x.camera.slice(0, 80), site: s(x.site, 120), watchful: s(x.watchful, 120), verdict: x.verdict,
+      ? [{id: n(x.id), unit: x.unit.slice(0, 80), camera: x.camera.slice(0, 80), site: s(x.site, 120), watchful: s(x.watchful, 120), cameraAt: s(x.cameraAt, 40), watchfulAt: s(x.watchfulAt, 40), verdict: x.verdict,
         gapMin: n(x.gapMin) ?? 0, extraMin: n(x.extraMin) ?? 0, gaps: list(x.gaps), extras: list(x.extras)}] : []).slice(0, 800)};
 }
 
