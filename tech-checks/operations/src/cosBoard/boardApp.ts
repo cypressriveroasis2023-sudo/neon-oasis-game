@@ -4380,7 +4380,7 @@ function openByName(name, stay = false){
    COS asks every camera on that unit what it recorded, then pulls the clips you choose under the request's name. Each
    request keeps its clips together, with links good for 7 days to copy or email to the customer. Same Camera Desk
    function and rules (Owner and IT, read only at the camera, one pull at a time per camera). */
-const FT = { alarms:null, want:"", cust:"", look:null, mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
+const FT = { alarmRange:null, win:null, autoName:true, alarms:null, want:"", cust:"", look:null, mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
 const FT_WHOLE_MAX_S = 15*60, FT_MOTION_MAX = 15;
 async function loadFoot(){
   if(!hooks || !hooks.desk || typeof hooks.desk.requests!=="function") return;
@@ -4392,7 +4392,22 @@ async function loadFoot(){
   }catch(_){ /* the tab stays hidden */ }
 }
 function footUnits(){ return S.vmap ? Object.values(S.vmap).filter(v=>v.u && v.u.s==="v" && !v.mhOnly).sort((a,b)=>String(a.name).localeCompare(String(b.name),undefined,{numeric:true})) : []; }
-function footUnit(){ const w=squash(FT.unit); return w ? footUnits().find(v=>squash(v.name)===w || squash(v.k)===w) : null; }
+function footMatches(){ const w=squash(FT.unit); return w ? footUnits().filter(v=>squash(v.name)===w || squash(v.k)===w) : []; }
+function footUnit(){ const a=footMatches(); return a.length===1 ? a[0] : null; }
+function footScope(){ return JSON.stringify([squash(FT.unit),FT.day,FT.from,FT.to,FT.alarmRange]); }
+function clearFootWindow(){ FT.look=null; FT.pick={}; FT.rows={}; FT.cams=null; FT.win=null; }
+function footCurrent(w){
+  const v=footUnit();
+  return !!w && FT.win===w && w.scope===footScope() && !!v && v.id===w.id && v.k===w.k;
+}
+function footTimeValue(w, t){
+  const c=hooks.desk.toCentral(t);
+  return w.day!==w.endDay ? c.date+"T"+c.time : c.time;
+}
+function footTimeUnix(w,value){
+  const [day,time]=w.day!==w.endDay ? value.split("T") : [w.day,value];
+  return hooks.desk.toUnix(day,time);
+}
 /* By customer (James, 13 Dec 2026: "a way to pull up equipment by customer names also. You should have it all in mHelp").
    A unit's customer is its mHelp customer while it is in the field (else the site COS has for it). */
 function footCust(v){ return (v.mh && v.mh.rec && v.mh.rec.place==="field" && v.mh.rec.cust) || v.site || ""; }
@@ -4463,7 +4478,8 @@ function footMoments(){
   return kept;
 }
 async function footLook(){
-  const w=FT.win, want=FT.want.trim(); if(!w || !FT.cams || want.length<3) return;
+  const w=FT.win, want=FT.want.trim(); if(!FT.cams || want.length<3) return;
+  if(!footCurrent(w)){ clearFootWindow(); FT.msg={err:true,text:"The unit or time window changed. Find footage again before looking."}; drawFoot(); return; }
   if(!hooks.desk || typeof hooks.desk.detect!=="function"){ FT.msg={err:true,text:"Look for it is not on this version of COS yet. Close COS and open it again."}; drawFoot(); return; }
   const moments=footMoments(), wanted=footWanted(want);
   if(!moments.length){ FT.look={want, items:[], done:0, total:0, run:false, failed:0, err:"Nothing was recorded in this window, so there is nothing to look at."}; drawFoot(); return; }
@@ -4476,7 +4492,7 @@ async function footLook(){
   // a camera serves one playback at a time, and a recorder's channels share one box: one line of pulls per box
   const lines=new Map(); for(const m of moments){ const k=m.cam.id>=1000000 ? "rec" : String(m.cam.id); if(!lines.has(k)) lines.set(k,[]); lines.get(k).push(m); }
   const runLine=async list=>{ for(const m of list){
-    if(L.stop || FT.look!==L) return;
+    if(L.stop || FT.look!==L || !footCurrent(w)) return;
     let item=null;
     try{
       const r=await hooks.desk.clip(m.cam.id, m.t, 5);
@@ -4492,6 +4508,10 @@ async function footLook(){
         }
       }
     }catch(_){}
+    if(FT.look!==L || !footCurrent(w)){
+      if(item?.img) URL.revokeObjectURL(item.img);
+      return;
+    }
     L.done++; if(!item) L.failed++; else L.items.push(item);
     drawFoot();
   } };
@@ -4539,45 +4559,63 @@ function footLinksText(g){
     + g.clips.map(c=>c.camera+" · "+deskDay(c.begin)+" · "+Math.round(c.seconds)+" s\n"+c.url).join("\n\n");
 }
 async function footSearch(){
-  const v = footUnit(); if(!v){ FT.msg={err:true,text: FT.cust && footCustUnits(FT.cust).length ? "Pick which of "+FT.cust+"'s units." : "Pick a unit or a customer from the list."}; drawFoot(); return; }
-  const b = hooks.desk.toUnix(FT.day, FT.from);
+  if(FT.busy || FT.look?.run) return;
+  clearFootWindow();
+  const v=footUnit();
+  if(!v){ FT.msg={err:true,text:footMatches().length>1 ? "More than one unit matches. Choose one exact unit." : FT.cust && footCustUnits(FT.cust).length ? "Pick which of "+FT.cust+"'s units." : "Pick a unit or a customer from the list."}; drawFoot(); return; }
+  const scope=footScope(), day=FT.day;
+  const b = FT.alarmRange?.b ?? hooks.desk.toUnix(day, FT.from);
   /* James, 13 Dec 2026 (screenshot, Helios 012 at 7:41 AM): the window ran to 11:59 PM, so the rest of the day showed as
      not recorded. It now stops at the present. */
-  const e = Math.min(hooks.desk.toUnix(FT.day, FT.to) + 59, Math.floor(Date.now()/1000));
+  const e = Math.min(FT.alarmRange?.e ?? hooks.desk.toUnix(day, FT.to) + 59, Math.floor(Date.now()/1000));
   if(!isFinite(b) || !isFinite(e) || e<=b){ FT.msg={err:true,text:"Pick the day, and a From time before the To time."}; drawFoot(); return; }
   if(e-b > 24*3600){ FT.msg={err:true,text:"Pick a window of 24 hours or less."}; drawFoot(); return; }
-  if(!FT.name.trim()) FT.name = (footCust(v) ? footCust(v)+" · "+v.name : v.name)+" "+FT.day;
-  FT.pick={}; FT.look=null;
-  FT.busy="Asking "+v.name+"'s cameras what they recorded…"; FT.msg=null; FT.rows={}; FT.cams=null; drawFoot();
+  if(FT.autoName || !FT.name.trim()){
+    FT.name=(FT.alarmRange?.ref ? FT.alarmRange.ref+" · " : "")+(footCust(v) ? footCust(v)+" · "+v.name : v.name)+" "+day;
+    FT.autoName=true;
+  }
+  const w={b,e,day,endDay:hooks.desk.toCentral(e).date,scope,unit:v.name,k:v.k,id:v.id};
+  FT.busy="Asking "+v.name+"'s cameras what they recorded…"; FT.msg=null; drawFoot();
   try{
     const c = await hooks.desk.cameras(v.k);
     if(!c.ok){ FT.msg={err:true,text:c.error}; return; }
     if(!c.data.length){ FT.msg={err:true,text:"COS has no Alibi cameras on "+v.name+", so there is nothing to search."}; return; }
-    FT.cams = c.data; FT.win = {b, e, unit:v.name, k:v.k};
+    if(scope!==footScope()) return;
+    FT.cams=c.data; FT.win=w;
     // one camera at a time: a camera serves one playback session, and a recorder's channels share one box
     for(const cam of c.data){
       FT.busy = "Asking "+cam.name+"…"; drawFoot();
+      if(!footCurrent(w)) return;
       const r = await hooks.desk.search(cam.id, b, e);
+      if(!footCurrent(w)) return;
       FT.rows[cam.id] = r.ok ? {segs:r.data} : {err:r.error};
     }
   }catch(_){ FT.msg={err:true,text:"Something went wrong. Try again."}; }
-  finally{ FT.busy=""; drawFoot(); }
-  if(FT.cams && FT.want.trim().length>=3) void footLook();
+  finally{ if(FT.win && !footCurrent(w)) clearFootWindow(); FT.busy=""; drawFoot(); }
+  if(footCurrent(w) && FT.cams && FT.want.trim().length>=3) void footLook();
 }
 async function footPull(items){
   if(FT.busy || !items.length) return;
   if(FT.look && FT.look.run){ toast("Wait for the look to finish, or Stop it first."); return; }
-  const name = FT.name.trim() || (FT.win && FT.win.unit+" "+FT.day) || "Footage request";
+  const w=FT.win;
+  if(!footCurrent(w)){
+    clearFootWindow(); FT.msg={err:true,text:"The unit or time window changed. Find footage again before pulling clips."}; drawFoot(); return;
+  }
+  const known=new Set((FT.cams||[]).map(c=>c.id));
+  if(items.some(it=>!known.has(it.cam.id) || !Number.isFinite(it.begin) || it.begin<w.b || it.begin>w.e-5 || !Number.isFinite(it.seconds) || it.seconds<5)){
+    FT.msg={err:true,text:"Pick a clip start inside the searched window, with at least 5 seconds remaining."}; drawFoot(); return;
+  }
+  const name=FT.name.trim() || w.unit+" "+w.day;
   FT.name = name; FT.stop=false; FT.msg=null; let ok=0, bad=0, lastErr="";
   try{
     for(let i=0;i<items.length;i++){
-      if(FT.stop) break;
+      if(FT.stop || !footCurrent(w)) break;
       const it=items[i];
       FT.busy = "Pulling "+(i+1)+" of "+items.length+" · "+it.cam.name.replace(/^.*\/\s*/,"")+" · "+deskTime(it.begin)+". Keep this screen open.";
       FT.prog = FT.busy; drawFoot();
-      const r = await hooks.desk.clip(it.cam.id, it.begin, it.seconds, name);
+      const r = await hooks.desk.clip(it.cam.id, it.begin, Math.min(it.seconds,w.e-it.begin), name);
       // 13 Dec 2026: the clip lands on this phone only (COS keeps nothing); Keep in Drive saves it when it must be kept
-      if(r.ok){ ok++; FT.mine.unshift(Object.assign({}, r.data, {case:name, unit:FT.win && FT.win.unit})); }
+      if(r.ok){ ok++; FT.mine.unshift(Object.assign({}, r.data, {case:name, unit:w.unit})); }
       else { bad++; lastErr=r.error; }
     }
   }finally{
@@ -4640,9 +4678,11 @@ function footAlarmBox(busy){
       const t=Math.floor(Date.parse(x.at)/1000);
       const badges=x.done.length ? x.done.map(k=>h("i",{class:"ft-al-b "+k,text:ALARM_DONE[k]||k})) : [h("i",{class:"ft-al-b none",text:x.open?"Open":"No dispatch"})];
       const pull=isFinite(t) ? h("button",{type:"button",class:"dk-go alt",disabled:busy,onclick:()=>{
-        const a=hooks.desk.toCentral(t-300), b=hooks.desk.toCentral(t+600);
-        FT.day=a.date; FT.from=a.time.slice(0,5); FT.to=(b.date===a.date?b.time:"23:59").slice(0,5);
-        if(!FT.name) FT.name=(x.ref?x.ref+" ":"")+(ask.site||"").slice(0,60);
+        if(FT.busy || FT.look?.run) return;
+        // Use the alarm's actual instant. A window can cross midnight (or a clock change).
+        const start=t-300, end=t+600, a=hooks.desk.toCentral(start), b=hooks.desk.toCentral(end);
+        FT.day=a.date; FT.from=a.time.slice(0,5); FT.to=b.time.slice(0,5);
+        FT.alarmRange={b:start,e:end,ref:x.ref};
         void footSearch(); }},"Footage at this time") : null;
       return h("li",{class:"ft-al"+(x.done.length?" sent":"")},
         h("div",{class:"ft-al-top"},h("b",{text:alarmClock(x.at)}),h("span",{text:[x.ref,x.status].filter(Boolean).join(" · ")}),...badges),
@@ -4672,17 +4712,17 @@ function drawFoot(){
   const hero=h("div",{class:"ft-hero"},h("div",{class:"ft-hero-top"},hi,h("div",null,h("b",{text:"Footage requests"}),h("span",{text:"Find it, pull it to your phone, send it. COS keeps nothing; Drive only when you choose."}))),
     h("ol",{class:"ft-steps"},h("li",null,h("i",{text:"1"}),"Unit and time"),h("li",null,h("i",{text:"2"}),"Pull the moments"),h("li",null,h("i",{text:"3"}),"Save, send or keep")));
   kids.push(hero);
-  const quick=(label,fn)=>h("button",{type:"button",class:"ft-quick",disabled:busy,onclick:()=>{ fn(); drawFoot(); }},label);
+  const quick=(label,fn)=>h("button",{type:"button",class:"ft-quick",disabled:busy,onclick:()=>{ FT.alarmRange=null; fn(); drawFoot(); }},label);
   const nowC=()=>hooks.desk.toCentral(Math.floor(Date.now()/1000));
   const inp=(type,value,set,extra)=>h("input",Object.assign({type,value,disabled:busy,onchange:ev=>{ set(ev.target.value); }},extra||{}));
   /* Unit or customer (James, 13 Dec 2026): type part of a unit or a customer's name; tap the match. */
   const sug=h("div",{class:"ft-sug",role:"listbox"});
-  const pickUnit=v=>{ FT.unit=v.name; FT.cust=footCust(v); FT.cams=null; FT.look=null; drawFoot(); };
+  const pickUnit=v=>{ FT.unit=v.name; FT.cust=footCust(v); FT.alarmRange=null; clearFootWindow(); drawFoot(); };
   const fillSug=q=>{ const m=footSuggest(q); sug.replaceChildren(...m.map(x=>x.cust
-      ? h("button",{type:"button",class:"ft-sugi cust",onclick:()=>{ FT.cust=x.cust; FT.unit=x.units.length===1?x.units[0].name:""; FT.cams=null; FT.look=null; drawFoot(); }},h("b",{text:x.cust}),h("span",{text:x.units.length+(x.units.length===1?" unit":" units")+" · customer"}))
+      ? h("button",{type:"button",class:"ft-sugi cust",onclick:()=>{ FT.cust=x.cust; FT.unit=x.units.length===1?x.units[0].name:""; FT.alarmRange=null; clearFootWindow(); drawFoot(); }},h("b",{text:x.cust}),h("span",{text:x.units.length+(x.units.length===1?" unit":" units")+" · customer"}))
       : h("button",{type:"button",class:"ft-sugi",onclick:()=>pickUnit(x.v)},h("b",{text:x.v.name}),h("span",{text:footCust(x.v)||"No customer on record"})))); };
   const unitBox=inp("search",FT.unit,x=>{ FT.unit=x; },{placeholder:"Unit or customer: Spotter 230, Kiewit…",autocomplete:"off","aria-label":"Unit"});
-  unitBox.addEventListener("input",ev=>{ FT.unit=ev.target.value; FT.cust=""; fillSug(ev.target.value); });
+  unitBox.addEventListener("input",ev=>{ FT.unit=ev.target.value; FT.cust=""; FT.alarmRange=null; fillSug(ev.target.value); });
   const custUnits = FT.cust ? footCustUnits(FT.cust) : [];
   const custRow = custUnits.length>1 ? h("div",{class:"ft-custunits"},h("small",{text:FT.cust+": pick the unit"}),
     h("div",{class:"ft-quicks"},custUnits.map(v=>h("button",{type:"button",class:"ft-quick"+(squash(v.name)===squash(FT.unit)?" on":""),disabled:busy,onclick:()=>pickUnit(v)},v.name)))) : null;
@@ -4698,9 +4738,10 @@ function drawFoot(){
       quick("Today",()=>{ const n=nowC(); FT.day=n.date; FT.from="00:00"; FT.to=n.time.slice(0,5); }),
       quick("Yesterday",()=>{ FT.day=hooks.desk.toCentral(Math.floor(Date.now()/1000)-86400).date; FT.from="00:00"; FT.to="23:59"; }),
       quick("Last night",()=>{ FT.day=hooks.desk.toCentral(Math.floor(Date.now()/1000)-86400).date; FT.from="18:00"; FT.to="23:59"; })),
-    h("div",{class:"dk-row"},h("label",null,"Day",inp("date",FT.day,x=>{ FT.day=x; },{"aria-label":"Day"})),h("label",null,"From",inp("time",FT.from,x=>{ FT.from=x; },{"aria-label":"From"})),h("label",null,"To",inp("time",FT.to,x=>{ FT.to=x; },{"aria-label":"To"}))),
+    h("div",{class:"dk-row"},h("label",null,"Day",inp("date",FT.day,x=>{ FT.day=x; FT.alarmRange=null; },{"aria-label":"Day"})),h("label",null,"From",inp("time",FT.from,x=>{ FT.from=x; FT.alarmRange=null; },{"aria-label":"From"})),h("label",null,"To",inp("time",FT.to,x=>{ FT.to=x; FT.alarmRange=null; },{"aria-label":"To"}))),
+    FT.alarmRange && hooks.desk.toCentral(FT.alarmRange.e).date!==FT.day ? h("p",{class:"note",text:"This alarm search continues into "+footDate(hooks.desk.toCentral(FT.alarmRange.e).date)+" (Central). Editing the dates or times starts a new search."}) : null,
     h("div",{class:"dk-row"},h("label",null,"What are you looking for? (optional)",inp("text",FT.want,x=>{ FT.want=x; drawFoot(); },{placeholder:"Man carrying a box, white pickup, someone at the gate…",maxlength:"200","aria-label":"Looking for"}))),
-    h("div",{class:"dk-row"},h("label",null,"Request name",inp("text",FT.name,x=>{ FT.name=x; },{placeholder:"Customer, site or ticket #",maxlength:"80","aria-label":"Request name"}))),
+    h("div",{class:"dk-row"},h("label",null,"Request name",inp("text",FT.name,x=>{ FT.name=x; FT.autoName=!x.trim(); },{placeholder:"Customer, site or ticket #",maxlength:"80","aria-label":"Request name"}))),
     h("button",{class:"dk-go",type:"button",disabled:busy||!!(FT.look&&FT.look.run),onclick:()=>{ void footSearch(); }},FT.want.trim().length>=3 ? "Find it on every camera" : "Find footage on every camera"),
     FT.want.trim().length>=3 ? h("p",{class:"note",text:"COS checks each motion moment (or one every few minutes) on every camera of the unit and shows the best matches first, with a picture. It takes a few minutes for a whole day; nothing is kept."}) : null));
   const alarmBox=footAlarmBox(busy); if(alarmBox) kids.push(alarmBox);
@@ -4718,12 +4759,12 @@ function drawFoot(){
       const bar=h("div",{class:"dk-bar"},segs.map(x=>h("i",{class:x.motion?"m":null,style:"left:"+pct(x.begin).toFixed(2)+"%;width:"+Math.max(x.motion?1:.4,pct(x.end)-pct(x.begin)).toFixed(2)+"%"})));
       /* Pull at a time (James, 13 Dec 2026: Helios 012 had 460 min recorded, 0 motion events and a window over 15 min, so
          nothing could be pulled). Tap the bar to pick the time, or type it; 15, 30 or 55 seconds. */
-      const atStr = FT.pick[cam.id] || hooks.desk.toCentral(Math.max(w.b, w.e - 120)).time;
+      const atStr = FT.pick[cam.id] || footTimeValue(w,Math.max(w.b,w.e-120));
       bar.style.cursor="pointer";
-      bar.addEventListener("click", ev=>{ const rc=bar.getBoundingClientRect(); const t=Math.round(w.b + (ev.clientX-rc.left)/Math.max(1,rc.width)*span); FT.pick[cam.id]=hooks.desk.toCentral(Math.min(w.e-5,Math.max(w.b,t))).time; drawFoot(); });
-      const pullAt=()=>{ const t=hooks.desk.toUnix(FT.day, FT.pick[cam.id] || atStr); if(!isFinite(t)){ toast("Pick a time."); return; } void footPull([{cam, begin:t, seconds:FT.len}]); };
+      bar.addEventListener("click", ev=>{ const rc=bar.getBoundingClientRect(); const t=Math.round(w.b + (ev.clientX-rc.left)/Math.max(1,rc.width)*span); FT.pick[cam.id]=footTimeValue(w,Math.min(w.e-5,Math.max(w.b,t))); drawFoot(); });
+      const pullAt=()=>{ const t=footTimeUnix(w,FT.pick[cam.id] || atStr); if(!isFinite(t)){ toast("Pick a time."); return; } void footPull([{cam, begin:t, seconds:FT.len}]); };
       const atRow=rec ? h("div",{class:"dk-row"},
-        h("label",null,"Start at",h("input",{type:"time",step:"1",value:atStr,disabled:busy,"aria-label":"Start at "+cam.name,onchange:ev=>{ FT.pick[cam.id]=ev.target.value; }})),
+        h("label",null,"Start at",h("input",{type:w.day!==w.endDay?"datetime-local":"time",step:"1",value:atStr,disabled:busy,"aria-label":"Start at "+cam.name,onchange:ev=>{ FT.pick[cam.id]=ev.target.value; }})),
         h("label",null,"Length",h("select",{disabled:busy,"aria-label":"Length "+cam.name,onchange:ev=>{ FT.len=Number(ev.target.value)||30; }},[15,30,55].map(n=>h("option",{value:String(n),selected:FT.len===n},n+" s")))),
         h("button",{class:"dk-go",type:"button",disabled:busy,onclick:pullAt},"Pull this clip")) : null;
       const btns=h("div",{class:"dk-links"},
@@ -4740,9 +4781,9 @@ function drawFoot(){
       h("input",{type:"text",value:FT.want,placeholder:"Look for: man carrying a box…",maxlength:"200","aria-label":"Look for in these cameras",disabled:busy,onchange:ev=>{ FT.want=ev.target.value; }}),
       h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>{ if(FT.want.trim().length<3){ toast("Say what you are looking for."); return; } void footLook(); }},"Let COS look")) : null;
     kids.push(h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:"2"}),"Pull what you need"),lookAgain,
-      h("p",{class:"note",text:w.unit+" · "+footDate(FT.day)+" · "+deskTime(w.b)+" to "+deskTime(w.e)+". Tap a bar to pick the moment, then Pull this clip (up to 55 s each)."}),
+      h("p",{class:"note",text:w.unit+" · "+footDate(w.day)+" · "+deskTime(w.b)+" to "+(w.day!==w.endDay ? footDate(w.endDay)+" " : "")+deskTime(w.e)+". Tap a bar to pick the moment, then Pull this clip (up to 55 s each)."}),
       FT.cams.length>1 ? h("div",{class:"dk-links"},h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{
-        const items=FT.cams.filter(c=>FT.rows[c.id] && FT.rows[c.id].segs && FT.rows[c.id].segs.length).map(c=>({cam:c, begin:hooks.desk.toUnix(FT.day, FT.pick[c.id] || hooks.desk.toCentral(Math.max(w.b, w.e-120)).time), seconds:FT.len})).filter(x=>isFinite(x.begin));
+        const items=FT.cams.filter(c=>FT.rows[c.id] && FT.rows[c.id].segs && FT.rows[c.id].segs.length).map(c=>({cam:c, begin:footTimeUnix(w,FT.pick[c.id] || footTimeValue(w,Math.max(w.b,w.e-120))), seconds:FT.len})).filter(x=>isFinite(x.begin));
         void footPull(items); }},"Pull each camera's chosen time")) : null,
       ...rows));
   }
@@ -4763,7 +4804,7 @@ function drawFoot(){
   const groups=footGroups();
   const reqKids = groups.length ? groups.map(g=>{
     const open=FT.open===g.name, stored=g.clips.filter(c=>!c.drive), inDrive=g.clips.length-stored.length;
-    const cont=h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{ FT.name=g.name; const u=[...g.units][0]; if(u) FT.unit=u; drawFoot(); box.scrollIntoView({block:"start"}); toast("New clips will go under “"+g.name+"”."); }},"Add clips");
+    const cont=h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{ FT.name=g.name; FT.autoName=false; const u=[...g.units][0]; if(u) FT.unit=u; FT.alarmRange=null; clearFootWindow(); drawFoot(); box.scrollIntoView({block:"start"}); toast("New clips will go under “"+g.name+"”."); }},"Add clips");
     const mail=stored.length ? h("a",{class:"dk-go alt",href:"mailto:?subject="+encodeURIComponent("Camera footage · "+g.name)+"&body="+encodeURIComponent(footLinksText(Object.assign({},g,{clips:stored})))},"Email links") : null;
     return h("div",{class:"ft-req"+(inDrive?" drive":"")},h("b",{text:g.name}),
       h("span",{text:[[...g.units].join(", "), g.clips.length+(g.clips.length===1?" clip":" clips"), inDrive?(inDrive===g.clips.length?"in Drive":inDrive+" in Drive"):"kept in COS (older)", g.newest?when(Date.parse(g.newest)/1000):""].filter(Boolean).join(" · ")}),
