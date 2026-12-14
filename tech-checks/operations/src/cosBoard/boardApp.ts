@@ -166,6 +166,27 @@ const FOOT_CSS = `
 #footBody .ft-sugi b{font-size:15px}
 #footBody .ft-sugi span{font-size:12.5px;color:#aab3c2}
 #footBody .ft-sugi.cust{border-color:rgba(242,193,78,.45);background:rgba(242,193,78,.08)}
+#footBody .ft-alarms h4{display:flex;align-items:center;gap:8px}
+#footBody .ft-al-head{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:14px;margin:4px 0 10px;border:1px solid rgba(255,255,255,.1)}
+#footBody .ft-al-head b{font-size:17px}
+#footBody .ft-al-head span{font-size:13px;opacity:.8}
+#footBody .ft-al-head.bad{background:rgba(229,72,77,.16);border-color:rgba(229,72,77,.5)}
+#footBody .ft-al-head.bad b{color:#ff8a8d}
+#footBody .ft-al-head.warn{background:rgba(242,193,78,.12);border-color:rgba(242,193,78,.4)}
+#footBody .ft-al-head.ok{background:rgba(70,190,120,.12);border-color:rgba(70,190,120,.4)}
+#footBody .ft-al-head.ok b{color:#8be0ad}
+#footBody .ft-als{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px}
+#footBody .ft-al{padding:10px 12px;border-radius:12px;background:#0e131c;border:1px solid rgba(255,255,255,.08);display:grid;gap:4px}
+#footBody .ft-al.sent{border-color:rgba(229,72,77,.55)}
+#footBody .ft-al-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+#footBody .ft-al-top span{opacity:.75;font-size:13px}
+#footBody .ft-al p{margin:0;font-size:14px}
+#footBody .ft-al small{opacity:.7}
+#footBody .ft-al .dk-go{justify-self:start;padding:6px 12px;font-size:13px}
+#footBody .ft-al-b{font-style:normal;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.08)}
+#footBody .ft-al-b.police{background:#e5484d;color:#fff}
+#footBody .ft-al-b.guard,#footBody .ft-al-b.talkdown,#footBody .ft-al-b.keyholder{background:#f2c14e;color:#121a26}
+#footBody .ft-al-b.none{opacity:.75}
 #footBody .ft-sel{margin:-2px 0 8px;color:#ffd98a}
 #footBody .ft-custunits small{display:block;color:#aab3c2;margin:2px 0 6px}
 #footBody .ft-lookask{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
@@ -4322,7 +4343,7 @@ function openByName(name, stay = false){
    COS asks every camera on that unit what it recorded, then pulls the clips you choose under the request's name. Each
    request keeps its clips together, with links good for 7 days to copy or email to the customer. Same Camera Desk
    function and rules (Owner and IT, read only at the camera, one pull at a time per camera). */
-const FT = { want:"", cust:"", look:null, mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
+const FT = { alarms:null, want:"", cust:"", look:null, mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
 const FT_WHOLE_MAX_S = 15*60, FT_MOTION_MAX = 15;
 async function loadFoot(){
   if(!hooks || !hooks.desk || typeof hooks.desk.requests!=="function") return;
@@ -4538,6 +4559,72 @@ function footMotion(cam){
   const r=FT.rows[cam.id]; if(!r || !r.segs) return [];
   return r.segs.filter(x=>x.motion).slice(0, FT_MOTION_MAX).map(x=>({cam, begin:Math.max(FT.win.b, x.begin-5), seconds:Math.min(55, Math.max(15, x.end-x.begin+10))}));
 }
+/* Watchful alarms at the picked site (James, 13 Dec 2026, a text from the field: "Blazer Clay Road has somebody on property
+   taking pictures and Mario trying to figure out if we dispatched on them" -> "I need to be able to get it"). Read only in
+   Watchful; each alarm says what was done (Police called, Guard, Talk-down, Keyholder) and can pull the footage at that time. */
+const ALARM_DONE = {police:"Police called", guard:"Guard sent", talkdown:"Talk-down", keyholder:"Keyholder reached"};
+function footAlarmAsk(){
+  const v=footUnit(), cust=(v && footCust(v)) || FT.cust || "";
+  if(!cust && !v) return null;
+  const also=[]; if(v && v.site && v.site!==cust) also.push(v.site); if(v && v.mh && v.mh.rec && v.mh.rec.site) also.push(v.mh.rec.site);
+  return { site: cust || (v && v.site) || "", also, key: squash(cust||"")+"|"+squash((v&&v.site)||"") };
+}
+async function footAlarms(hours, siteId){
+  const ask=footAlarmAsk(); if(!ask || !hooks.desk.alarms) return;
+  const hrs=hours || (FT.alarms && FT.alarms.key===ask.key && FT.alarms.hours) || 24;
+  FT.alarms={ key:ask.key, hours:hrs, run:true, data:(FT.alarms && FT.alarms.key===ask.key) ? FT.alarms.data : null, err:"" };
+  drawFoot();
+  const r=await hooks.desk.alarms(ask.site, ask.also, hrs, siteId);
+  if(!FT.alarms || FT.alarms.key!==ask.key) return;
+  FT.alarms = r.ok ? { key:ask.key, hours:hrs, run:false, data:r.data, err:"" } : { key:ask.key, hours:hrs, run:false, data:null, err:r.error };
+  drawFoot();
+}
+function alarmClock(iso){ const t=Math.floor(Date.parse(iso)/1000); if(!isFinite(t)) return ""; const c=hooks.desk.toCentral(t), n=hooks.desk.toCentral(Math.floor(Date.now()/1000));
+  return (c.date===n.date ? "" : footDate(c.date)+" ")+deskTime(t); }
+function footAlarmBox(busy){
+  const ask=footAlarmAsk(); if(!ask || !hooks.desk.alarms) return null;
+  if(!FT.alarms || FT.alarms.key!==ask.key){ setTimeout(()=>{ if(!FT.alarms || FT.alarms.key!==ask.key) void footAlarms(); },0); }
+  const A=(FT.alarms && FT.alarms.key===ask.key) ? FT.alarms : {run:true, hours:24, data:null, err:""};
+  const kids=[h("h4",null,boldIcon("alert"),"Alarms here · did we dispatch?")];
+  const d=A.data;
+  if(A.err) kids.push(h("p",{class:"dk-msg err",text:A.err}));
+  if(d && !d.site){
+    kids.push(h("p",{class:"note",text: d.maybe.length ? "Which Watchful site is it?" : "No Watchful site matches "+ask.site+". Watchful may name it differently."}));
+    if(d.maybe.length) kids.push(h("div",{class:"ft-quicks"},d.maybe.map(m=>h("button",{type:"button",class:"ft-quick",onclick:()=>{ void footAlarms(A.hours, m.id); }},m.name))));
+  }
+  if(d && d.site){
+    const al=d.alarms, sent=al.filter(x=>x.done.length), police=al.filter(x=>x.done.includes("police"));
+    const span=d.hours>=48 ? "the last "+Math.round(d.hours/24)+" days" : "the last "+d.hours+" hours";
+    const head = police.length ? h("div",{class:"ft-al-head bad"},h("b",{text:"Yes: police called "+police.length+(police.length===1?" time":" times")}),h("span",{text:"Last at "+alarmClock(police[0].doneAt||police[0].at)+" · "+d.site.name}))
+      : sent.length ? h("div",{class:"ft-al-head warn"},h("b",{text:"No police. "+sent.map(x=>x.done.map(k=>ALARM_DONE[k]||k).join(", ")).join("; ")}),h("span",{text:d.site.name}))
+      : h("div",{class:"ft-al-head ok"},h("b",{text:"No dispatch in "+span}),h("span",{text:al.length+" alarm"+(al.length===1?"":"s")+" · "+d.site.name}));
+    kids.push(head);
+    const row=x=>{
+      const t=Math.floor(Date.parse(x.at)/1000);
+      const badges=x.done.length ? x.done.map(k=>h("i",{class:"ft-al-b "+k,text:ALARM_DONE[k]||k})) : [h("i",{class:"ft-al-b none",text:x.open?"Open":"No dispatch"})];
+      const pull=isFinite(t) ? h("button",{type:"button",class:"dk-go alt",disabled:busy,onclick:()=>{
+        const a=hooks.desk.toCentral(t-300), b=hooks.desk.toCentral(t+600);
+        FT.day=a.date; FT.from=a.time.slice(0,5); FT.to=(b.date===a.date?b.time:"23:59").slice(0,5);
+        if(!FT.name) FT.name=(x.ref?x.ref+" ":"")+(ask.site||"").slice(0,60);
+        void footSearch(); }},"Footage at this time") : null;
+      return h("li",{class:"ft-al"+(x.done.length?" sent":"")},
+        h("div",{class:"ft-al-top"},h("b",{text:alarmClock(x.at)}),h("span",{text:[x.ref,x.status].filter(Boolean).join(" · ")}),...badges),
+        x.seen ? h("p",{text:x.seen}) : null,
+        h("small",{text:[x.outcome, x.done.length&&x.doneAt?"sent "+alarmClock(x.doneAt):"", x.handled||x.by?"by "+(x.handled||x.by):""].filter(Boolean).join(" · ")}),
+        pull);
+    };
+    const top=al.filter(x=>x.done.length || !/no threat|false alarm/i.test(x.status)), rest=al.filter(x=>!top.includes(x));
+    if(top.length) kids.push(h("ul",{class:"ft-als"},top.slice(0,40).map(row)));
+    if(rest.length) kids.push(h("details",null,h("summary",{text:"False alarms and no threat ("+rest.length+")"}),h("ul",{class:"ft-als"},rest.slice(0,120).map(row))));
+    if(!al.length) kids.push(h("p",{class:"note",text:"No alarms at this site in "+span+"."}));
+  }
+  kids.push(h("div",{class:"ft-quicks"},
+    A.run ? h("span",{class:"ft-prog",text:"Reading Watchful…"}) : null,
+    [24,72].map(n=>h("button",{type:"button",class:"ft-quick"+(A.hours===n?" on":""),disabled:A.run,onclick:()=>{ void footAlarms(n, d && d.site ? d.site.id : undefined); }},n===24?"Last 24 h":"Last 3 days")),
+    h("button",{type:"button",class:"ft-quick",disabled:A.run,onclick:()=>{ void footAlarms(A.hours, d && d.site ? d.site.id : undefined); }},"Check again")));
+  return h("div",{class:"dk-step ft-alarms"},...kids);
+}
+
 function drawFoot(){
   const box=$("footBody"); if(!box) return;
   if(!FT.day){ const now=Math.floor(Date.now()/1000); FT.day=hooks.desk.toCentral(now).date; FT.from="00:00"; FT.to="23:59"; }
@@ -4579,6 +4666,7 @@ function drawFoot(){
     h("div",{class:"dk-row"},h("label",null,"Request name",inp("text",FT.name,x=>{ FT.name=x; },{placeholder:"Customer, site or ticket #",maxlength:"80","aria-label":"Request name"}))),
     h("button",{class:"dk-go",type:"button",disabled:busy||!!(FT.look&&FT.look.run),onclick:()=>{ void footSearch(); }},FT.want.trim().length>=3 ? "Find it on every camera" : "Find footage on every camera"),
     FT.want.trim().length>=3 ? h("p",{class:"note",text:"COS checks each motion moment (or one every few minutes) on every camera of the unit and shows the best matches first, with a picture. It takes a few minutes for a whole day; nothing is kept."}) : null));
+  const alarmBox=footAlarmBox(busy); if(alarmBox) kids.push(alarmBox);
   if(FT.busy) kids.push(h("p",{class:"dk-msg run"},h("span",{class:"ft-prog",text:FT.busy}),FT.prog?h("button",{class:"dk-go alt",type:"button",style:"margin-left:10px",onclick:()=>{ FT.stop=true; toast("Stopping after this clip."); }},"Stop"):null));
   if(FT.msg) kids.push(h("p",{class:"dk-msg"+(FT.msg.err?" err":""),text:FT.msg.text}));
   const lookBox=footLookBox(busy); if(lookBox) kids.push(lookBox);
