@@ -21,3 +21,11 @@ test('version dates', () => {
   assert.equal(F.newer('GIPC-B6213.6.9.C00706.NB.261102', 'GIPC-B6213.6.9.C00706.NB.261102'), false);
   assert.equal(F.newer('', 'x'), null);
 });
+test('failures say whether a fresh try can work', () => {
+  assert.equal(F.step(5).retry, true);
+  assert.equal(F.step(14).retry, true);
+  assert.equal(F.step(18).retry, true);
+  assert.equal(F.step(8).retry, false);
+  assert.equal(F.step(23).retry, false);
+  assert.equal(F.step(0).retry, undefined);
+});
