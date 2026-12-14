@@ -1,7 +1,7 @@
 # Footage incident context, requested windows and High-profile exports
 
-Prepared 14 December 2026. This record contains **no database change** and records
-no new production deployment. The branch starts from main
+Prepared and reviewed 14 December 2026; backend release recorded below. This
+record contains **no database change**. The branch starts from main
 `ca24ade86ac95737c9f48aa6c1e5f8d9ad0ea34a`, preserving the native date/time repair
 and the newer Match Watchful schedule changes.
 
@@ -80,13 +80,29 @@ an authenticated portal handoff, **not automatic Watchful playback downloads**.
 The existing summary API and GET-only automation authentication remain unchanged.
 Individual events must be reviewed in Watchful before selecting camera footage.
 
-Current production remains Camera Desk v11 pinned to
-`2649ac600be525cc95629c3fc6cd10a86fa69304`. Backend and frontend changes here are
-prepared for separate root review. No merge, deployment, camera write, schema,
-permission, paid-model, dependency or workflow change was performed by this work.
+Root independently reviewed the repair and authorized its release under the
+ongoing request to fix COS footage. Preflight found main still at `ca24ade8` and
+Camera Desk still at v11/`2649ac60`; the base function source matched that live
+pin. Main's protection was disabled, required check lists were empty, and no
+rulesets were returned. The focused checks above passed; broad GitHub Operations
+and fleet checks were still in progress, and are not represented as completed.
 
-If approved for release, publish the reviewed backend pin first, preserving its
-own Owner/IT authorization, `verify_jwt=false` and `us-east-1` routing. Then merge
-the reviewed frontend with an explicit head SHA and verify the actual Operations
-iframe/bundle publication. Roll back the backend loader to the v11 pin above and
-revert this frontend commit if necessary; no database rollback is required.
+**Backend released:** Camera Desk v12 became ACTIVE at approximately
+2026-12-14 21:08:56 UTC (3:08:56 PM Central), pinned to reviewed functional commit
+`f6d7ffb9c64645604628f84a43dee47cfd4ee84b`. The supported deployment tool and
+subsequent function-file readback confirmed that pin and `verify_jwt=false`.
+The unchanged Owner/IT guard returned HTTP 401 to an unauthenticated read, and
+the response confirmed `us-east-1`. No camera, clock, schema, permission, paid
+model, dependency or workflow setting was changed.
+
+This documentation update follows backend verification and precedes the frontend
+merge. Its functional source and all 1,102 built files are identical to the
+reviewed `f6d7ffb9` tree. PR806 records the subsequent explicit-head merge and
+actual Operations iframe/bundle publication result. The existing browser scan
+was not refreshed or controlled during release.
+
+**Rollback:** restore the Camera Desk loader import to the previous v11 source
+`2649ac600be525cc95629c3fc6cd10a86fa69304`, retaining `verify_jwt=false`, the
+Owner/IT guard and the existing caller region. Revert PR806's frontend changes
+if needed. A rollback deployment receives a new Supabase version number; it does
+not renumber the old deployment. No database rollback is required.
