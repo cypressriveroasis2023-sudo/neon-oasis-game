@@ -1756,6 +1756,39 @@ test('the Wall turns a clip into a picture with the fast decoder and hands the J
   expect(state.errors).toEqual([]);
 });
 
+// James, 13 Dec 2026 ("For the recons ... can't you just use that pic ... for my wall?"): a Recon unit's blank tile
+// becomes one tile per detector with its newest photo from the Reconeyez events COS keeps.
+test('the Wall shows each Recon detector\'s last photo', async ({page}) => {
+  const recon = unit('RII010 - Arcosa', {source: 'reconeyez', state: 'GREEN', cameras: 2, online: 2,
+    cameraList: [{name: 'Camera 1: 0695', status: 'online', atSite: true}, {name: 'Camera 2: 136F', status: 'online', atSite: true}]});
+  const {host, state} = await phoneBoard(page, [...units, recon]);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const pics = [];
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    if (body.action === 'drops') return route.fulfill({status: 200, headers: cors, json: {drops: []}});
+    if (body.action === 'recons') return route.fulfill({status: 200, headers: cors, json: {recons: [
+      {id: 69359, device: 'A1', name: 'Camera 1: 0695', unit: 'RII010 - ArcosaAggregate_ConroeNorth', at: '2026-10-06T16:30:36Z', kind: 'alarm', battery: 81, signal: -60},
+      {id: 69360, device: 'A2', name: 'Camera 2: 136F', unit: 'RII010 - ArcosaAggregate_ConroeNorth', at: '2026-10-06T16:31:41Z', kind: 'routine', battery: 77, signal: -58},
+      {id: 70149, device: 'B1', name: 'Camera 1: F1DC', unit: 'RII005 - Newmark/Gembler', at: '2026-10-06T16:23:23Z', kind: 'alarm', battery: 87, signal: -13}]}});
+    if (body.action === 'recon_pic') { pics.push(body.event_id); return route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(200), Buffer.from([0xff, 0xd9])])}); }
+    return route.fulfill({status: 200, headers: cors, json: {cameras: []}});
+  });
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  // the Recon unit shows its two detectors, not the "Alibi cameras only" tile; RII005 is not on the board, so not shown
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile.wrecon .wcap b')].map(b => b.textContent))).toEqual(['Camera 1: 0695', 'Camera 2: 136F']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile.wrecon .wkind')].map(b => b.textContent))).toEqual(['Alarm photo', 'Routine photo']);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile.wrecon .wcap small').textContent)).toContain('battery 81%');
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile.wrecon .wpic img')].map(i => (i.getAttribute('src') || '').slice(0, 5)))).toEqual(['blob:', 'blob:']);
+  expect(pics.sort()).toEqual([69359, 69360]);
+  // search finds a detector by its name
+  await inBoard(host, root => { const i = root.querySelector('#wallBody input.search'); i.value = '136f'; i.dispatchEvent(new Event('input')); });
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile')].map(t => t.querySelector('.wcap b').textContent))).toEqual(['Camera 2: 136F']);
+  expect(state.errors).toEqual([]);
+});
+
 // Look pictures only (SHOT_DIR set): the unit card's menus, the Camera Desk with results and the SD cards tab.
 test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => {
   test.skip(!process.env.SHOT_DIR, 'pictures only');
