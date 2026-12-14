@@ -4,7 +4,8 @@
 // (the camera's own "Cloud Upgrade"). This function only asks the camera to do that; no file passes through COS.
 // Callers: COS Owner and IT on their own sign-in (the card), or the camera cron secret (lab tests, lab unit only).
 // Alibi cameras only (model ALI-*), never recorders (ALI-NR / ALI-HR). The camera login stays on the server.
-// A firmware update cannot be undone, so starting one works only on the lab unit(s) below until FIRMWARE_LIVE is "on".
+// A firmware update cannot be undone, so starting one works only on the units in ON below until FIRMWARE_LIVE is "on".
+// Lab tests (the cron secret) may check those units but start only on the lab unit.
 // Actions:
 //   check  {unit}       -> each camera's firmware now, and the newest one the cloud offers it (GET only)
 //   start  {camera_id}  -> asks one camera to download and install the newest firmware (PUT /System/Upgrade, type 1);
@@ -21,6 +22,8 @@ const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const LIVE = (Deno.env.get('FIRMWARE_LIVE') ?? 'off') === 'on';
 const LAB = new Set(['HELIOS 012']);
+// Units where Owner and IT may start an update from the card (James, 14 Dec 2026: "add it to SS029 1-2-3-4 cameras now").
+const ON = new Set([...LAB, 'SOLARSPOTTER 029']);
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const L = '/LAPI/V1.0/System/';
 const INFO = L + 'DeviceInfo', OFFER = L + 'UpgradeInfo', STATUS = L + 'UpdateStatus', UPGRADE = L + 'Upgrade';
@@ -122,7 +125,7 @@ Deno.serve(async request => {
     if (!unit) return reply({ error: 'Pick a unit.' }, 400);
     const { data } = await db.from('camera_devices').select('id, unit_key, device_name, device_model, activation_state').eq('unit_key', unit).order('device_name');
     cams = ((data ?? []) as Cam[]).filter(isCam).slice(0, 8);
-    if (!cams.length) return reply({ ok: true, unit, live: LIVE || LAB.has(unit), cameras: [] });
+    if (!cams.length) return reply({ ok: true, unit, live: LIVE || ON.has(unit), cameras: [] });
   } else {
     const id = Math.floor(Number(body.camera_id));
     if (!(id > 0) || id >= 1_000_000) return reply({ error: 'Pick a camera.' }, 400);
@@ -131,8 +134,8 @@ Deno.serve(async request => {
     cams = [data as Cam];
   }
   const unit = String(cams[0].unit_key ?? '').toUpperCase();
-  if (who.lab && !LAB.has(unit)) return reply({ error: 'Lab tests run on the lab unit only.' }, 403);
-  const mayStart = LIVE || LAB.has(unit);
+  if (who.lab && !(LAB.has(unit) || (action === 'check' && ON.has(unit)))) return reply({ error: 'Lab tests run on the lab unit only.' }, 403);
+  const mayStart = LIVE || ON.has(unit);
   if (action === 'start' && !mayStart) return reply({ error: 'Firmware updates are being tested on the lab unit first. They are not switched on for ' + unit + ' yet.', live: false }, 409);
 
   const { data: cred } = await db.rpc('get_camera_playback_secrets');
