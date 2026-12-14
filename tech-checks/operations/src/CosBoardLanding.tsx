@@ -24,6 +24,7 @@ import {flagMotion, readMotion} from './cameraMotion';
 import {readWall, snapWall, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
+import {checkFirmware, firmwareStatus, startFirmware} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {readDownAlerts} from './downAlerts';
@@ -419,6 +420,10 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // Match Watchful (James, 14 Dec 2026): one press sets the unit's cameras' intrusion, light and sound schedules to
       // its Watchful site's armed time. Tech Check cos-match-watchful checks the person and every rule, reads back, keeps undo.
       match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit)},
+      // Firmware (James, 14 Dec 2026): each camera's firmware against the newest its maker's cloud offers, and an update
+      // the camera downloads and installs by itself. Tech Check cos-camera-firmware checks the person and every rule.
+      firmware: {check: (unit: string) => checkFirmware(unit), start: (cameraId: number) => startFirmware(cameraId),
+        status: (cameraId: number, was: string | null, target: string | null) => firmwareStatus(cameraId, was, target)},
       motion: {read: (hours: number) => readMotion(hours), flag: (cameraId: number, begin: number, on: boolean, note?: string | null) => flagMotion(cameraId, begin, on, note)},
       // Video wall (James, 11 Dec 2026): each Alibi camera's last picture; a new one on tap. Owner and IT only.
       wall: {read: () => readWall(), snap: (cameraId: number) => snapWall(cameraId), drops: () => readDrops(), thumb: (cameraId: number, takenAt: string, jpeg: Blob) => saveWallThumb(cameraId, takenAt, jpeg), picture: (url: string) => loadWallPicture(url), recons: () => readRecons(), reconPic: (id: number) => loadReconPicture(id)},
