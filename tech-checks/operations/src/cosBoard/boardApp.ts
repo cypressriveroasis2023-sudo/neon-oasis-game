@@ -120,6 +120,7 @@ const WALL_CSS = `
 @media (prefers-reduced-motion:reduce){.wpic img.wwait{animation:none}}
 .wpic.big{aspect-ratio:auto;max-height:70vh;border-radius:10px;overflow:hidden}.wpic.big video{object-fit:contain;max-height:70vh}
 .wnone{font-size:12px;opacity:.7;padding:10px;text-align:center}
+.wkind{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:rgba(5,7,10,.72);color:#ffd98a}
 .wst{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:800;text-transform:uppercase;background:#2fb867;color:#062012}
 .w-down .wst{background:#e5484d;color:#fff}.w-issues .wst{background:#f2c14e;color:#1a1300}.w-unknown .wst{background:#5b6474;color:#fff}.w-shop .wst{background:#3a4150;color:#ddd}
 .wage{position:absolute;bottom:6px;right:6px;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(0,0,0,.65);color:#fff}
@@ -3719,6 +3720,7 @@ async function loadWall(){
     wallWarm();
     $("tabWall").hidden = false;
     if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true) WALL.drops=d.data; }catch(_){} }
+    if(typeof hooks.wall.recons==="function"){ try{ const rr=await hooks.wall.recons(); if(rr && rr.ok===true) WALL.recons=rr.data; }catch(_){} }
     if(S.view==="wall") drawWall();
   }catch(_){ /* the tab keeps its last answer */ }
 }
@@ -3936,6 +3938,30 @@ function wallLazy(box){
   // then the rest of the list, in order, so scrolling finds them ready
   clearTimeout(WALL.allT); WALL.allT=setTimeout(()=>imgs.forEach(el=>{ if(el.isConnected) go(el); }), 600);
 }
+/* Recon pictures (James, 13 Dec 2026: "For the recons ... can't you just use that pic ... for my wall?"). A Recon unit's
+   tile becomes one tile per detector with its newest photo (Routine Check or alarm) from the Reconeyez events COS keeps.
+   Units are matched by their RII number. */
+const riiNo = t => { const m=String(t||"").match(/RII\s*-?\s*0*(\d+)/i); return m ? m[1] : ""; };
+function reconFor(v){
+  if(!WALL.recons || !WALL.recons.length) return null;
+  const n=riiNo(v.k)||riiNo(v.name); if(!n) return null;
+  const list=WALL.recons.filter(p=>riiNo(p.unit)===n);
+  return list.length ? list : null;
+}
+function reconImg(p){
+  const img=h("img",{alt:"","aria-hidden":"true",decoding:"async"});
+  WALL.rpics=WALL.rpics||new Map();
+  const have=WALL.rpics.get(p.id);
+  if(have){ img.src=have; return img; }
+  img.className="wwait";
+  const show=()=>Promise.resolve(hooks.wall.reconPic ? hooks.wall.reconPic(p.id) : null).then(b=>{
+    img.classList.remove("wwait");
+    if(b){ const u=URL.createObjectURL(b); WALL.rpics.set(p.id,u); img.src=u; } else img.classList.add("wnopic");
+  }).catch(()=>{ img.classList.remove("wwait"); img.classList.add("wnopic"); });
+  img.dataset.wall="r"+p.id; WALL.lazy=WALL.lazy||new Map(); WALL.lazy.set(img, show);
+  return img;
+}
+
 function drawWall(){
   const box=$("wallBody"); if(!box) return;
   if(!WALL.cams){ box.replaceChildren(h("p",{class:"note",text:"Loading the video wall…"})); return; }
@@ -3952,6 +3978,8 @@ function drawWall(){
   const want=squash(WALL.q);
   const fieldAll = [...field, ...unitsNoPic];
   let list = WALL.f==="all" ? [...all, ...unitsNoPic] : WALL.f==="field" ? fieldAll : WALL.f==="nopic" ? field.filter(x=>!x.c.url && x.ust==="up") : fieldAll.filter(x=>x.ust===WALL.f);
+  // a Recon unit with photos shows one tile per detector
+  list=list.flatMap(x=>{ const r=x.unitOnly && reconFor(x.v); return r ? r.map(p=>Object.assign({},x,{recon:p,c:Object.assign({},x.c,{id:"r:"+p.id,camera:p.name})})) : [x]; });
   if(want) list=list.filter(x=>[x.c.unit,x.c.camera,x.site].some(t=>t && squash(t).includes(want)));
   const rank={down:0,issues:1,unknown:2,up:3,shop:4};
   list=list.slice().sort((a,b)=>(rank[a.ust]??5)-(rank[b.ust]??5) || a.c.unit.localeCompare(b.c.unit,undefined,{numeric:true}) || a.c.camera.localeCompare(b.c.camera,undefined,{numeric:true}));
@@ -3960,7 +3988,16 @@ function drawWall(){
       h("span",{class:"wst",text:LABEL[x.st]})),
     h("div",{class:"wcap"},h("b",{text:x.v.name}),h("small",{text:[x.v.k!==x.v.name?x.v.k:"",x.site].filter(Boolean).join(" · ")})));
   const chip=(k,label,count)=>h("button",{class:"chip"+(k==="down"&&count?" wdown":""),type:"button","aria-pressed":String(WALL.f===k),onclick:()=>{ WALL.f=k; drawWall(); }},label+" "+count);
+  const reconTile=x=>{ const p=x.recon, old=wallOld(p.at);
+    return h("button",{class:"wtile wrecon w-"+x.st,type:"button","aria-label":p.name+", "+x.v.name+", "+LABEL[x.st],onclick:()=>openUnit(x.v.id)},
+      h("div",{class:"wpic"},reconImg(p),
+        h("span",{class:"wst",text:LABEL[x.st]}),
+        h("span",{class:"wage"+(old?" old":""),text:wallAge(p.at)}),
+        h("span",{class:"wkind",text:p.kind==="alarm"?"Alarm photo":"Routine photo"})),
+      h("div",{class:"wcap"},h("b",{text:p.name}),h("small",{text:[x.v.name,x.site,p.battery!=null?"battery "+p.battery+"%":""].filter(Boolean).join(" · ")})));
+  };
   const tile=x=>{
+    if(x.recon) return reconTile(x);
     if(x.unitOnly) return unitTile(x);
     const c=x.c, old=wallOld(c.takenAt);
     return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWallBig(); }},
@@ -3972,7 +4009,7 @@ function drawWall(){
   };
   const kids=[
     h("div",{class:"wtop"},h("h2",{text:"Video wall"}),
-      h("p",{class:"note",text:"Each Alibi camera's last picture, about every 30 minutes. The numbers are units, the same as the board. Each picture's tag is that camera's own reading. Tap a picture to see it big or take a new one."})),
+      h("p",{class:"note",text:"Each Alibi camera's last picture, about every 30 minutes, and each Recon detector's last photo. The numbers are units, the same as the board. Each picture's tag is that camera's own reading. Tap a picture to see it big or take a new one."})),
     h("div",{class:"wstats"},
       h("div",{class:"wstat w-down"},h("b",{text:String(bc.down)}),h("span",{text:"Down"})),
       h("div",{class:"wstat w-unknown"},h("b",{text:String(bc.unknown)}),h("span",{text:"Unknown"})),

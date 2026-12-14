@@ -69,6 +69,31 @@ export async function loadWallPicture(url: string, fetcher: typeof fetch = fetch
 }
 
 /* The 30 s before a camera went offline (James, 11 Dec 2026, "a"): pulled from its SD card once it is back online. */
+/* Recon pictures (James, 13 Dec 2026: "For the recons ... can't you just use that pic ... for my wall?"). Each Recon
+   detector's newest photo from the Reconeyez events COS already keeps; read only. */
+export type ReconPic = {id: number; device: string; name: string; unit: string; at: string; kind: string; battery: number | null; signal: number | null};
+export async function readRecons(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: ReconPic[]} | {ok: false; status: number}> {
+  try {
+    const r = await call({action: 'recons', hours: 168}, fetcher, token);
+    if (r.status !== 200 || !Array.isArray(r.json?.recons)) return {ok: false, status: r.status};
+    const data = (r.json.recons as any[]).flatMap(x => Number.isInteger(x?.id) && x.id > 0 && typeof x?.at === 'string'
+      ? [{id: x.id, device: s(x.device, 40) || '', name: s(x.name, 80) || '', unit: s(x.unit, 120) || '', at: x.at.slice(0, 40), kind: s(x.kind, 10) || '',
+        battery: typeof x.battery === 'number' ? x.battery : null, signal: typeof x.signal === 'number' ? x.signal : null}] : []);
+    return {ok: true, data};
+  } catch { return {ok: false, status: 0}; }
+}
+/** One Recon photo as a JPEG Blob (the server reads it from the private event archive). */
+export async function loadReconPicture(eventId: number, fetcher: typeof fetch = fetch, token?: string | null): Promise<Blob | null> {
+  try {
+    const access = token === undefined ? await readParentAccessToken() : token;
+    if (!access || !(eventId > 0)) return null;
+    const r = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify({action: 'recon_pic', event_id: eventId}), cache: 'no-store'});
+    if (r.status !== 200 || !/image\/jpeg/.test(r.headers.get('content-type') || '')) return null;
+    const b = await r.blob();
+    return b.size > 100 && b.size < 2_000_000 ? b : null;
+  } catch { return null; }
+}
+
 export type DropClip = {id: number; cameraId: number; unit: string; camera: string; droppedAt: string; backAt: string | null;
   state: 'waiting' | 'pulled' | 'no_video' | 'failed' | 'gave_up'; error: string | null; seconds: number | null; url: string | null};
 const clip = (v: unknown) => typeof v === 'string' && /^https:\/\/goqrnolcvqnirjmzaeyk\.supabase\.co\/storage\/v1\/object\/sign\/incident-review\//.test(v) ? v : null;
