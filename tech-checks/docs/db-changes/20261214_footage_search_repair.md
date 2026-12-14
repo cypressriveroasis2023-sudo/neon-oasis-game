@@ -1,6 +1,12 @@
 # Footage search and retrieval failures — prepared repair
 
-Status: prepared for review. This change has not been merged or deployed, and makes no database, credential, permission, schedule, or camera-setting changes.
+Status: the application/edge code repair is prepared for review and has not been merged or deployed. The PR also records a separate, already-applied registry activation and audit-compatibility repair described below. The code repair does not change credentials, permissions, schedules or camera settings.
+
+## Separate live registry repair
+
+The exact verified Spotter 236 registry record was restored to active under audit 104 after current inventory and provider identity checks. Its new audit action initially triggered the endpoint-history safety hold. The session owner corrected both action allow-lists with an atomic, MD5-guarded compatibility change that validates the exact activation metadata shape and keeps all other unknown actions blocked. The normal COS refresh then recovered the watchdog to `ok`, with 37 of 45 eligible readings fresh, matching the prior baseline.
+
+This live repair is recorded in `20261214_spotter236_activation_repair.sql`, including its chronology and guarded rollback. That SQL is an already-applied record; its old-definition guards intentionally reject reapplication. Do not remove support for the retained audit action during a frontend/edge rollback, because that would reinstate the global hold. No endpoint, credential or schedule changed in the live repair.
 
 ## Problem and resulting behavior
 
@@ -23,7 +29,7 @@ The audited deployed `cos-camera-desk` v10 was a loader pinned to `7d32bf08625e0
 3. Release the frontend artifact after the backend is ready. The new client rejects a historical Watchful answer if the server does not confirm the requested range, so it cannot silently reuse the old relative-only endpoint.
 4. Verify a known customer-plus-street query and an exact known camera/date/time in a signed-in supported browser. Check the full exported clip in the intended player and review Watchful video separately when it is required for a report.
 
-Rollback: restore the reviewed prior frontend artifact/revert this PR and return the edge loader to the prior audited pin above. There are no data migrations or credential changes to reverse.
+Code rollback: restore the reviewed prior frontend artifact/revert the application changes and return the edge loader to the prior audited pin above. The separately applied activation/audit repair has its own guarded rollback in the SQL record; a code rollback must retain its audit compatibility.
 
 ## Validation scope
 
