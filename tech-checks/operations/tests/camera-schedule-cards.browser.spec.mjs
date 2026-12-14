@@ -193,6 +193,11 @@ async function fixture(page, {comparison = false, it = false, variedAudio = fals
   });
   expect(opened).toBe(true);
   await expect.poll(() => inBoard(host, root => root.querySelector('#pname')?.textContent)).toBe('Spotter 002');
+  // The unit heading is set before its asynchronous camera sections finish mounting.
+  // Wait for the real controls each test uses, rather than acting on that earlier heading.
+  await expect.poll(() => inBoard(host, root => !!root.querySelector('#cardCamSet')
+    && [...root.querySelectorAll('#cardMatch button')].some(b => b.textContent.trim() === 'Match Watchful' && !b.disabled)))
+    .toBe(true);
   const openSettings = async () => {
     await inBoard(host, root => { root.querySelector('#cardCamSet').open = true; });
     await expect.poll(() => server.reads).toBeGreaterThan(0);
