@@ -400,7 +400,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         requests: () => deskRequests(),
         // 13 Dec 2026: score the phone's stills against what the person is looking for (nothing kept)
         look: (want: string, frames: {key: string; jpeg: string}[]) => deskLook(want, frames),
-        alarms: (site: string, also: string[], hours: number, siteId?: string) => deskAlarms(site, also, hours, siteId),
+        alarms: (site: string, also: string[], hours: number, siteId?: string, range?: {begin: number; end: number}) => deskAlarms(site, also, hours, siteId, range),
         // 13 Dec 2026 (James: "I don't want to pay. Figure it out"): the finder runs on the phone, free, nothing sent
         detect: (blob: Blob) => detectStill(blob),
         detectReady: () => loadDetector().then(() => true),

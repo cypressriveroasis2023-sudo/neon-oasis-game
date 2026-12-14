@@ -17,25 +17,38 @@ const testDetect = (): TestDetect | null => {
 function addScript(s: {src: string; sri: string}): Promise<void> {
   return new Promise((ok, no) => {
     const el = document.createElement('script');
+    let done = false;
+    const finish = (error?: Error) => { if (done) return; done = true; clearTimeout(timer); el.onload = el.onerror = null; if (error) { el.remove(); no(error); } else ok(); };
+    const timer = setTimeout(() => finish(new Error('The picture finder download timed out. Retry, or pull camera clips from the recordings below.')), 20_000);
     el.src = s.src; el.integrity = s.sri; el.crossOrigin = 'anonymous'; el.async = true;
-    el.onload = () => ok(); el.onerror = () => no(new Error('The finder could not be downloaded. Check the connection and try again.'));
+    el.onload = () => finish(); el.onerror = () => finish(new Error('The finder could not be downloaded. Check the connection and retry, or pull camera clips from the recordings below.'));
     document.head.appendChild(el);
   });
 }
 
+function startup<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let expired = false;
+    const timer = setTimeout(() => { expired = true; reject(new Error('The picture finder could not start on this device within a minute. Retry, or pull camera clips from the recordings below.')); }, Math.max(1, ms));
+    work.then(value => { clearTimeout(timer); if (expired) { try { (value as any)?.dispose?.(); } catch { /* late model cleanup */ } } else resolve(value); }, error => { clearTimeout(timer); if (!expired) reject(error); });
+  });
+}
+
 let model: Promise<any> | null = null;
-/** Loads the finder once (about 20 MB the first time, then the browser keeps it). */
+/** Loads the finder once (about 69 MB with scripts/model on first use; later requests can use the browser cache). */
 export function loadDetector(): Promise<any> {
   if (testDetect()) return Promise.resolve(true);
   if (!model) {
-    model = (async () => {
+    const attempt = (async () => {
+      const until = Date.now() + 60_000;
       const w = window as any;
       if (!w.tf) await addScript(TF);
       if (!w.cocoSsd) await addScript(COCO);
-      await w.tf.ready();
-      return w.cocoSsd.load({base: 'mobilenet_v2'});
+      await startup(w.tf.ready(), until - Date.now());
+      return startup(w.cocoSsd.load({base: 'mobilenet_v2'}), until - Date.now());
     })();
-    model.catch(() => { model = null; });
+    model = attempt;
+    attempt.catch(() => { if (model === attempt) model = null; });
   }
   return model;
 }

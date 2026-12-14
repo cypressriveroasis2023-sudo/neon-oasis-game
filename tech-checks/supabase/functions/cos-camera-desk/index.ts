@@ -31,7 +31,8 @@ import { CAM_PORTS, get, guarded, INFO, login, REC_CHANNELS, recSearch, SEARCH }
 import { pullClip, toMp4 } from './clip.ts';
 import { avcSize, hevcSize } from './sps.ts';
 import { cleanFrames, cleanWant, lookFor, lookForClaude } from './look.ts';
-import { pickSite, siteAlarms, watchfulSites } from './alarms.ts';
+import { alarmWindow, pickSite, siteAlarms, watchfulSites } from './alarms.ts';
+import { cameraFailure } from './errors.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -98,12 +99,6 @@ function address(c: Cam, known: number | null = null) {
   if (!CAM_PORTS.includes(port)) throw new Error('COS has no port for this camera.');
   return { host, port };
 }
-const plainError = (e: unknown) => {
-  const m = String((e as Error)?.message || e);
-  if (/refused|timed? ?out|abort|unreachable|connect/i.test(m)) return 'The camera did not answer. It may be offline or its router may be down.';
-  if (/login refused|digest/i.test(m)) return 'The camera refused the stored COS login.';
-  return m.slice(0, 200);
-};
 
 /** Sign in to a recorder: the saved password it is known to take (camera_login_hints) if any, else the stored one and
  *  then its spares, one try each and only after a refusal. */
@@ -168,6 +163,14 @@ Deno.serve(async request => {
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
   const action = String(body.action ?? '');
+  const reference = crypto.randomUUID();
+  const diagnostic = (code: string, status: number, cameraId?: number) => {
+    const time = (key: string) => Number.isFinite(Number(body[key])) ? Math.floor(Number(body[key])) : undefined;
+    console.warn(JSON.stringify({event: 'COS_CAMERA_DESK_FAILURE', reference, action: ['alarms','requests','cameras','clips','search','clip','info','look'].includes(action) ? action : 'unknown',
+      cameraId, begin: time('begin'), end: time('end'), seconds: time('seconds'), code, status}));
+  };
+  const failed = (code: string, error: string, status = 502, cameraId?: number) => { diagnostic(code, status, cameraId); return reply({error, code, reference}, status); };
+  const failedCamera = (e: unknown, id: number) => { const f = cameraFailure(e); return failed(f.code, f.message, 502, id); };
   // the server-held check key may call 'look' and 'alarms' only (for checks; neither reaches a camera)
   const cronKey = request.headers.get('x-camera-cron-secret');
   let who: Who | null = null;
@@ -186,16 +189,18 @@ Deno.serve(async request => {
   if (action === 'alarms') {
     const asked = [body.site, ...(Array.isArray(body.also) ? body.also : [])].map((v) => String(v ?? '').slice(0, 160)).filter((v) => v.trim()).slice(0, 6);
     const pickedId = typeof body.site_id === 'string' && /^[0-9a-f-]{36}$/i.test(body.site_id) ? body.site_id : '';
-    const hours = Math.min(72, Math.max(1, Number(body.hours) || 24));
+    const range = alarmWindow(body);
+    if (!range) return reply({error: 'Pick a Watchful time window in the past, no longer than 72 hours.'}, 400);
+    const hours = (range.end - range.begin) / 3600;
     if (!asked.length && !pickedId) return reply({ error: 'Pick a customer or unit first.' }, 400);
     try {
       const sites = await watchfulSites();
       const found = pickedId ? { site: sites.find((x) => x.id === pickedId) ?? null, maybe: [] } : pickSite(sites, asked);
-      if (!found.site) return reply({ site: null, maybe: found.maybe, alarms: [] });
-      const alarms = await siteAlarms(found.site, hours);
-      return reply({ site: found.site, hours, alarms, readAt: new Date().toISOString() });
+      if (!found.site) return reply({ site: null, maybe: found.maybe, alarms: [], range, complete: false, truncated: false, hours });
+      const read = await siteAlarms(found.site, range);
+      return reply({ site: found.site, hours, ...read, source: 'watchful_incident_records', clipsIncluded: false, readAt: new Date().toISOString() });
     } catch (e) {
-      return reply({ error: 'Watchful could not be read: ' + String((e as Error)?.message || e).slice(0, 120) }, 502);
+      return failed('WATCHFUL_READ_FAILED', 'Watchful could not be read. Its incident records and dispatch status have not been verified.');
     }
   }
 
@@ -248,19 +253,20 @@ Deno.serve(async request => {
       .sort((a, b) => String(a.source_metadata?.localIp ?? '').localeCompare(String(b.source_metadata?.localIp ?? '')));
     if (action === 'cameras') {
       const ports = await Promise.all(cams.map(c => knownPort(db, c.id).catch(() => null)));
-      const out: { id: number; name: string; model: string | null; port: number | null }[] = [];
+      const out: { id: number; name: string; model: string | null; port: number | null; discoveryWarning?: string }[] = [];
       for (let i = 0; i < cams.length; i++) {
         const c = cams[i], port = ports[i] ?? (Number(String(c.source_metadata?.localIp ?? '').split('.').pop()) * 100 || null);
         if (!isRecorder(c)) { out.push({ id: c.id, name: c.device_name, model: c.device_model, port }); continue; }
         // a recorder: one entry per channel that has a camera (one sign-in, read only); channel 1 alone if it cannot be read
-        let chans: number[] = [];
+        let chans: number[] = [], discoveryWarning = '';
         try {
           const { host } = address(c, port);
           const s = await recSignIn(db, c.id, host, port ?? 81);
           chans = (((await get(s, REC_CHANNELS)).json?.Data?.DeviceInfos ?? []) as any[])
             .filter(x => String(x?.SerialNumber ?? '').trim()).map(x => Number(x.ID)).filter(n => n >= 1 && n <= 32);
-        } catch { /* listed as channel 1 below */ }
-        for (const n of chans.length ? chans : [1]) out.push({ id: chanId(c.id, n), name: c.device_name + ' · Cam ' + n, model: c.device_model, port });
+        } catch (e) { diagnostic(cameraFailure(e).code, 200, c.id); discoveryWarning = 'The recorder channel list could not be read. Only channel 1 is available to try; the other channels have not been searched.'; }
+        if (!chans.length && !discoveryWarning) discoveryWarning = 'The recorder did not identify its connected channels. Only channel 1 is available to try; the other channels have not been searched.';
+        for (const n of chans.length ? chans : [1]) out.push({ id: chanId(c.id, n), name: c.device_name + ' · Cam ' + n, model: c.device_model, port, ...(discoveryWarning ? {discoveryWarning} : {}) });
       }
       return reply({ cameras: out });
     }
@@ -318,7 +324,7 @@ Deno.serve(async request => {
         model: d.DeviceModel ?? null, firmware: d.FirmwareVersion ?? null, hardware: d.HardwareVersion ?? null,
         serial: serial || null, serialMatches: !!serial && serial === String(cam.device_serial ?? '').trim(),
         manufacturer: d.Manufacturer ?? null, mac: d.MAC ?? d.Mac ?? null });
-    } catch (e) { return reply({ error: plainError(e) }, 502); }
+    } catch (e) { return failedCamera(e, asked); }
   }
 
   if (action === 'search') {
@@ -327,22 +333,26 @@ Deno.serve(async request => {
     try {
       const s = await signIn();
       const segs: { begin: number; end: number; motion: boolean }[] = [];
-      let total = 0;
+      let total = 0, complete = true;
       for (let b = begin; b < end; b += 6 * 3600) {           // six-hour asks keep each answer small
         const e = Math.min(end, b + 6 * 3600);
         const r = await get(s, recorder ? recSearch(ch) : SEARCH, `Begin=${b}&End=${e}`);
-        if (r.http !== 200 || !r.json?.Data) throw new Error('The camera would not list its recordings (HTTP ' + r.http + ').');
+        if (r.http !== 200 || !r.json?.Data || (r.json.ResponseCode !== undefined && r.json.ResponseCode !== 0)) throw new Error('The camera would not list its recordings (HTTP ' + r.http + ').');
         const d = r.json.Data;
+        if (!Array.isArray(d.RecordInfos) && d.Nums !== 0 && d.Total !== 0) throw new Error('The camera would not list its recordings (unreadable result).');
+        if (Number(d.Total ?? d.Nums ?? 0) > (d.RecordInfos ?? []).length) complete = false;
         total += Number(d.Total ?? d.Nums ?? 0);
         // camera: RecordType 1 = all-day recording; recorder: 128 = normal, bit 4 (132) = motion
         for (const x of Array.isArray(d.RecordInfos) ? d.RecordInfos : []) {
           const xb = Number(x.Begin), xe = Number(x.End), rt = Number(x.RecordType);
-          if (xb > 0 && xe > xb) segs.push({ begin: xb, end: xe, motion: recorder ? (rt & 4) !== 0 : rt !== 1 });
+          if (Number.isFinite(xb) && Number.isFinite(xe) && xb > 0 && xe > xb) segs.push({ begin: xb, end: xe, motion: recorder ? (rt & 4) !== 0 : rt !== 1 });
+          else complete = false;
         }
       }
       segs.sort((a, b) => a.begin - b.begin);
-      return reply({ camera: camName, begin, end, segments: segs, listed: segs.length, total });
-    } catch (e) { return reply({ error: plainError(e) }, 502); }
+      return reply({ camera: camName, begin, end, segments: segs, listed: segs.length, total, complete,
+        warnings: complete ? [] : ['The camera returned only part of its recording list. Narrow the time window; missing entries have not been checked.'] });
+    } catch (e) { return failedCamera(e, asked); }
   }
 
   if (action === 'clip') {
@@ -371,13 +381,13 @@ Deno.serve(async request => {
         if (!refused(r.stopReason)) break;
       }
       if (!r) throw new Error('login refused');
-      if (refused(r.stopReason)) return reply({ error: 'The camera refused the stored COS login.' }, 502);
-      if (!r.aus.length && /refused|timed? ?out|unreachable|connect/i.test(r.stopReason)) return reply({ error: plainError(r.stopReason) }, 502);
+      if (refused(r.stopReason)) return failedCamera(r.stopReason, asked);
+      if (!r.aus.length && /refused|timed? ?out|unreachable|connect/i.test(r.stopReason)) return failedCamera(r.stopReason, asked);
       /* 13 Dec 2026 (James, Helios 020: "This doesn't work"): the camera said yes to the replay and then sent nothing; the Wall
          gets no live picture from that unit either. That is the unit's router not passing video, not a missing recording. */
       if (!r.aus.length && /stopped sending/i.test(r.stopReason) && /200 OK/.test(r.playHead))
-        return reply({ error: "The camera said yes but no video came through this unit's router. IT: check the router's video port forward and its MTU setting. Star4Live can still show it because it connects another way." }, 502);
-      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) return reply({ error: 'The camera sent no recorded video for that time. It may not have been recording then.' }, 404);
+        return failed('CAMERA_VIDEO_TRANSFER_FAILED', 'The camera accepted playback but sent no usable video. The video connection or requested recording needs checking; this does not prove the recording is absent.', 502, asked);
+      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) return failed('CAMERA_VIDEO_EMPTY', 'No usable recorded video was returned for that time. COS could not verify whether the issue is recording availability, stream format or transfer. Try a nearby recorded time or review the source player.', 502, asked);
       // 12 Dec 2026 (James: picture in a corner of a green box): the size comes from the stream's own header.
       // The replay's SDP has none, and the old 1920x1080 guess drew a 720x576 recording in the top-left corner.
       const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
@@ -410,7 +420,7 @@ Deno.serve(async request => {
       await db.from('incident_review_clips').insert({ camera_device_id: id, camera: camName, begin_unix: t, seconds: videoSeconds, path, bytes: mp4.size,
         signed_url: s?.signedUrl, case_label: caseName(body.case) ? 'req:' + caseName(body.case) : 'camera-desk', requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
       return reply({ camera: camName, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, url: s?.signedUrl ?? null, case: caseName(body.case) || null });
-    } catch (e) { return reply({ error: plainError(e) }, 502); }
+    } catch (e) { return failedCamera(e, asked); }
   }
 
   return reply({ error: 'The request could not be read.' }, 400);
