@@ -30,6 +30,11 @@ const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 // Live on every unit since 14 Dec 2026 (James: "Yes", then "Match"). Set MATCH_WATCHFUL_LIVE=off to go back to lab only.
 const LIVE = (Deno.env.get('MATCH_WATCHFUL_LIVE') ?? 'on') !== 'off';
 const LAB = new Set(['HELIOS 012']);
+// These current IANA zone eras both use -06:00 + US daylight-saving rules.
+// Beulah has followed Central time since 2010-11-07; retain its real identifier.
+// This is for current recurring schedules, not historical timestamp conversion.
+// https://data.iana.org/time-zones/tzdb/northamerica
+const WATCHFUL_CENTRAL_ZONES = new Set(['America/Chicago', 'America/North_Dakota/Beulah']);
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const L = '/LAPI/V1.0/';
 const INFO = L + 'System/DeviceInfo';
@@ -164,7 +169,8 @@ Deno.serve(async request => {
     try { site = await readSite(await signIn(email, pw), pid); watchfulCheckedAt = new Date().toISOString(); armed = site.armed; }
     catch (e) { return reply({ error: 'Watchful could not be read just now, so nothing was changed. (' + String((e as Error)?.message || e).slice(0, 80) + ')' }, 502); }
     if (site.archived) return reply({ error: 'The Watchful site for this unit is archived, so nothing was changed.' }, 409);
-    if (site.tz !== 'America/Chicago') return reply({ error: 'The Watchful site’s Central time zone could not be verified (' + (site.tz || 'not reported') + '), so COS will not copy the times across.', site: site.name }, 409);
+    const reportedZone = typeof site.tz === 'string' ? site.tz : '';
+    if (!WATCHFUL_CENTRAL_ZONES.has(reportedZone)) return reply({ error: 'The Watchful site’s Central time zone could not be verified (' + (reportedZone || 'not reported') + '), so COS will not copy the times across.', site: site.name }, 409);
   }
 
   // ---------- the unit's cameras

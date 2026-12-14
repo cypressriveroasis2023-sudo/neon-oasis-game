@@ -113,7 +113,7 @@ function harness(options = {}) {
     login: async (f, host, port, u, p) => ({f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p}),
     get: async (s, path) => ({json: await (await s.f(s.base + path, {method: 'GET'})).json()}),
     signIn: async () => {state.events.push('watchful:signIn'); return 'fixture-token';},
-    readSite: async () => {state.events.push('watchful:readSite'); return {id: SITE, name: 'Lab site', tz: options.tz === undefined ? 'America/Chicago' : options.tz, archived: !!options.archivedSite, armed: copy(options.armed || allDay)};},
+    readSite: async () => {state.events.push('watchful:readSite'); return {id: SITE, name: 'Lab site', tz: Object.hasOwn(options, 'tz') ? options.tz : 'America/Chicago', archived: !!options.archivedSite, armed: copy(options.armed || allDay)};},
     fetch: mockedFetch, URL, Response, Request, Headers, TextEncoder, AbortSignal, Uint8Array,
   });
   return {
@@ -432,4 +432,89 @@ test('a settings-audit failure does not erase verified device results', async ()
   const r = await h.call({action: 'apply', unit: 'HELIOS 012'}); const cam = r.body.cameras[0];
   assert.equal(cam.pages.intrusion.result, 'matched'); assert.equal(cam.pages.outputs.result, 'matched');
   assert.equal(cam.result, 'partly'); assert.match(cam.note, /audit record could not be saved/);
+});
+
+test('Beulah Central timezone verifies current schedules without a camera write or timezone rewrite', async () => {
+  const tz = 'America/North_Dakota/Beulah';
+  const h = harness({tz}); const r = await h.call();
+  assert.equal(r.status, 200);
+  assert.equal(r.body.cameras[0].result, 'matches');
+  assert.equal(r.body.cameras[0].legacy_verified, true);
+  assert.equal(r.body.compare_refreshed, true);
+  assert.equal(h.state.puts.length, 0);
+  assert.equal(h.state.runs.size, 0);
+  assert.equal(h.state.storedWatchful[0].tz, tz);
+  assert.deepEqual(h.state.storedWatchful[0].armed, allDay);
+  for (const key of ['intrusion', 'outputs', 'legacy']) assert.ok(h.state.reads.get(P[key]) > 0);
+});
+
+test('Beulah Central timezone applies and reads back intrusion, light and sound while preserving switches', async () => {
+  const tz = 'America/North_Dakota/Beulah';
+  const h = harness({tz, armed}); const beforeOutputs = copy(h.state.pages.get(P.outputs));
+  const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  const cam = r.body.cameras[0];
+  assert.equal(r.status, 200); assert.equal(cam.result, 'matched');
+  assert.equal(cam.pages.intrusion.result, 'matched'); assert.equal(cam.pages.outputs.result, 'matched');
+  assert.equal(cam.legacy_verified, true); assert.equal(r.body.compare_refreshed, true);
+  assert.deepEqual(h.state.puts.map(x => x.path), [P.intrusion, P.outputs]);
+  assert.equal(M.matches('intrusion', h.state.pages.get(P.intrusion), armed), true);
+  assert.equal(M.outputsMatch(h.state.pages.get(P.outputs), armed), true);
+  assert.equal(h.state.storedWatchful[0].tz, tz);
+  assert.deepEqual(h.state.storedWatchful[0].armed, armed);
+  assert.deepEqual(h.state.pages.get(P.outputs).Actions.map(a => [a.ActID, a.Enabled]),
+    beforeOutputs.Actions.map(a => [a.ActID, a.Enabled]));
+  for (const write of h.state.puts) {
+    const page = write.path === P.intrusion ? 'intrusion' : 'outputs';
+    assert.equal(write.runsBeforePut[0].cameras[0].pages[page].attempted, true);
+    assert.ok(h.state.reads.get(write.path) >= 2, page + ' was read back');
+  }
+  assert.equal(h.state.log.length, 2); assert.ok(h.state.log.every(row => row.ok === true));
+});
+
+test('missing, invalid and seasonally different timezones stop preview and apply before camera access', async () => {
+  const rejected = [undefined, null, '', 42, {}, {toString: null}, ['America/Chicago'], {zone: 'America/Chicago'}, 'CST', 'America/Not_A_Zone',
+    'America/Denver', 'America/New_York', 'UTC', 'America/Mexico_City', 'America/Regina', 'Etc/GMT+6'];
+  for (const tz of rejected) for (const action of ['preview', 'apply']) {
+    const h = harness({tz}); const r = await h.call({action, unit: 'HELIOS 012'});
+    const label = action + ': ' + JSON.stringify(tz);
+    assert.equal(r.status, 409, label); assert.match(r.body.error, /Central time zone could not be verified/, label);
+    assert.equal(h.state.puts.length, 0, label); assert.equal(h.state.reads.size, 0, label);
+    assert.equal(h.state.calls.some(c => c.name === 'get_camera_playback_secrets' || c.name === 'cos_wall_targets_v1'), false, label);
+    assert.equal(h.state.runs.size, 0, label);
+    assert.equal(h.state.storedWatchful.length, 0, label); assert.equal(h.state.storedPlans.length, 0, label);
+  }
+});
+
+test('accepting Beulah still requires exact camera identity and observed schedule readback', async () => {
+  const tz = 'America/North_Dakota/Beulah';
+  const wrongCamera = harness({tz, armed, pages: {[P.info]: {SerialNumber: 'DIFFERENT-CAMERA'}}});
+  const refused = await wrongCamera.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(refused.body.cameras[0].result, 'failed');
+  assert.equal(wrongCamera.state.puts.length, 0);
+  const ignoredSave = harness({tz, armed, afterPut: (path, sent, state) => copy(state.pages.get(path))});
+  const mismatch = await ignoredSave.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.notEqual(mismatch.body.cameras[0].result, 'matched');
+  assert.notEqual(mismatch.body.cameras[0].pages.intrusion.result, 'matched');
+  assert.equal(M.matches('intrusion', ignoredSave.state.pages.get(P.intrusion), armed), false);
+});
+
+test('Beulah and Chicago agree through current seasonal transitions but are not historical aliases', () => {
+  const wall = (tz, instant) => new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(new Date(instant));
+  const instants = ['2026-01-15T12:00:00Z', '2026-07-15T12:00:00Z'];
+  for (const boundary of ['2026-03-08T08:00:00Z', '2026-11-01T07:00:00Z',
+    '2027-03-14T08:00:00Z', '2027-11-07T07:00:00Z']) {
+    instants.push(new Date(Date.parse(boundary) - 1000).toISOString(), boundary);
+  }
+  for (const instant of instants) {
+    assert.equal(wall('America/North_Dakota/Beulah', instant), wall('America/Chicago', instant), instant);
+  }
+  assert.notEqual(wall('America/North_Dakota/Beulah', '2010-07-15T12:00:00Z'),
+    wall('America/Chicago', '2010-07-15T12:00:00Z'));
+  for (const tz of ['America/Mexico_City', 'America/Regina', 'Etc/GMT+6']) {
+    assert.equal(wall(tz, '2026-01-15T12:00:00Z'), wall('America/Chicago', '2026-01-15T12:00:00Z'));
+    assert.notEqual(wall(tz, '2026-07-15T12:00:00Z'), wall('America/Chicago', '2026-07-15T12:00:00Z'));
+  }
 });
