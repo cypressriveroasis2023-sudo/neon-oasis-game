@@ -168,6 +168,9 @@ Deno.serve(async request => {
     const out: any[] = [];
     for (const cam of cams) {
       const row: any = { id: cam.id, camera: cam.device_name, model: cam.device_model, version: null, latest: null, state: 'unknown', note: null, last: null };
+      const l = (await recent(cam.id))[0];
+      // an update started from COS in the last 30 minutes with no result yet: a silent or busy camera is finishing it
+      const started = !!l && l.ok === true && l.after === null && Date.now() - Date.parse(l.at) < 30 * 60 * 1000;
       try {
         const s = await open(cam, false);
         const info: any = await data(s, INFO).catch(() => undefined);
@@ -184,8 +187,15 @@ Deno.serve(async request => {
           const p = step(st.UpdateStatus);
           if (p.phase === 'downloading' || p.phase === 'installing') { row.state = 'updating'; row.progress = p; }
         }
-      } catch (e) { row.state = 'offline'; row.note = plainError(e); }
-      const l = (await recent(cam.id))[0];
+      } catch (e) {
+        const busy = /no digest challenge \(HTTP 5/i.test(String((e as Error)?.message || e));
+        if (started) {
+          row.version = l.before?.version ?? null;
+          row.state = busy ? 'updating' : 'restarting';
+          if (busy) row.progress = step(0);
+          row.note = (busy ? 'The camera is installing the update it started' : 'The camera is restarting to finish the update it started') + '. Press Check again in a few minutes to see it finish.';
+        } else { row.state = 'offline'; row.note = plainError(e); }
+      }
       if (l) row.last = { at: l.at, ok: l.ok, by: l.by, before: l.before?.version ?? null, after: l.after?.version ?? null, result: l.after?.result ?? 'started' };
       out.push(row);
     }
@@ -233,7 +243,10 @@ Deno.serve(async request => {
     if (p && (p.phase === 'downloading' || p.phase === 'installing')) state = 'updating';
     else if (changed) state = 'done';
     else if (p && p.phase === 'installed') state = 'restarting';
-    else if (p && p.phase === 'failed') { state = 'failed'; note = p.text; }
+    else if (p && p.phase === 'failed') {
+      state = 'failed';
+      note = p.text + ' It still has ' + (version ?? 'its old firmware') + (p.retry ? ', so pressing Update again is safe: it downloads a fresh copy.' : '.');
+    }
     else if (want && was && version === was) { state = 'not_updated'; note = 'The camera is answering and still has ' + was + '.'; }
     const end = state === 'done' || state === 'failed' || state === 'not_updated';
     if (end) {

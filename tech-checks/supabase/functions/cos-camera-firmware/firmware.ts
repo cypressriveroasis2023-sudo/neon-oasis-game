@@ -1,7 +1,7 @@
 // What the camera's cloud upgrade answers mean, in plain words. No network here, so node --test can check it.
 // Codes from the camera's own web page (UpdateCloudResult / UpdateResult in its scripts, read 14 Dec 2026).
 export type Phase = 'downloading' | 'installing' | 'installed' | 'failed' | 'idle' | 'unknown';
-export type Step = { phase: Phase; percent: number | null; text: string };
+export type Step = { phase: Phase; percent: number | null; text: string; retry?: boolean };
 
 const FAIL: Record<number, string> = {
   3: 'The camera says the update is not valid.',
@@ -19,6 +19,9 @@ const FAIL: Record<number, string> = {
   18: 'The download was too slow and stopped.',
   23: 'The update server had no file for this camera.',
 };
+// Failures where the camera kept its old firmware and a fresh download can work: a bad or cut-off download, or a busy
+// server. (SS029 Cam 1, 14 Dec 2026: the first try failed with 5, the second, pressed a minute later, installed.)
+const RETRY = new Set([5, 7, 10, 12, 13, 14, 17, 18]);
 
 /** One UpdateStatus code from the camera. */
 export function step(code: unknown): Step {
@@ -28,7 +31,7 @@ export function step(code: unknown): Step {
   if (n === 2 || n === 15) return { phase: 'downloading', percent: null, text: 'Downloading the update' };
   if (n === 0) return { phase: 'installing', percent: null, text: 'Downloaded. The camera is installing it' };
   if (n === 4 || n === 16) return { phase: 'installed', percent: 100, text: 'Installed. The camera is restarting' };
-  if (FAIL[n]) return { phase: 'failed', percent: null, text: FAIL[n] };
+  if (FAIL[n]) return { phase: 'failed', percent: null, text: FAIL[n], retry: RETRY.has(n) };
   return { phase: 'unknown', percent: null, text: 'The camera answered ' + n + '.' };
 }
 
