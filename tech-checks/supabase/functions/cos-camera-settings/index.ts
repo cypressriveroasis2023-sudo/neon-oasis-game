@@ -5,14 +5,18 @@
 // Alibi cameras only (model ALI-*), never recorders (ALI-NR / ALI-HR). The camera login stays on the server.
 // Actions:
 //   read {camera_id}                -> every page in pages.ts, read live (GET only), plus the last changes made from COS
-//   set  {camera_id, key, data}     -> one writable page: reads it, checks the new value has the camera's own shape,
-//                                      PUTs it, reads it back, and logs before / sent / after with who did it
+//   set  {camera_id, key, data, expected} -> one writable page: proves the stored camera serial, compares the editor's
+//                                      original value with a fresh read, checks the new value has the camera's shape,
+//                                      durably saves its baseline, PUTs it, reads it back even after a lost reply,
+//                                      and logs before / sent / after
+//                                      with who did it. Only matching readback is a verified save.
 //                                      (public.cos_cam_setting_log_v1 -> app_private.camera_setting_changes).
 //                                      Undo = set the logged "before" again.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
 import { BY_KEY, PAGES, sameShape } from './pages.ts';
+import { sameJson, validateSetting, verifyObserved } from './verification.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -78,15 +82,13 @@ async function put(s: any, path: string, body: unknown) {
   return { http: res.status, code: resp?.ResponseCode, text: String(resp?.ResponseString ?? t.slice(0, 120)) };
 }
 
-type Cam = { id: number; unit_key: string; device_name: string; device_model: string | null; activation_state: string | null };
+type Cam = { id: number; unit_key: string; device_name: string; device_model: string | null; device_serial: string | null; activation_state: string | null };
 const plainError = (e: unknown) => {
   const m = String((e as Error)?.message || e);
   if (/login refused|digest/i.test(m)) return 'The camera refused the stored COS login.';
   if (/refused|timed? ?out|abort|unreachable|connect/i.test(m)) return 'The camera did not answer. It may be offline or its router may be down.';
   return m.slice(0, 200);
 };
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
 Deno.serve(async request => {
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: headers(request) });
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
@@ -102,24 +104,32 @@ Deno.serve(async request => {
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const action = String(body.action ?? '');
   if (action !== 'read' && action !== 'set') return reply({ error: 'Unknown action.' }, 400);
+  const notWritten = (status: string, error: string, http = 409, observed: unknown = null, extra: Record<string, unknown> = {}) =>
+    reply({ ok: false, verification: 'not_written', status, matches: false, attempted: false,
+      data: observed ?? null, observed: observed ?? null, error, ...extra }, http);
   const id = Math.floor(Number(body.camera_id));
-  if (!(id > 0) || id >= 1_000_000) return reply({ error: 'Pick a camera.' }, 400);
+  if (!(id > 0) || id >= 1_000_000) return notWritten('invalid_request', 'Pick a camera.', 400);
   const page = action === 'set' ? BY_KEY.get(String(body.key ?? '')) : null;
-  if (action === 'set' && (!page || !page.write)) return reply({ error: 'That setting cannot be changed from COS.' }, 400);
-  if (action === 'set' && JSON.stringify(body.data ?? null).length > 60_000) return reply({ error: 'That change is too big.' }, 400);
+  if (action === 'set' && (!page || !page.write)) return notWritten('invalid_request', 'That setting cannot be changed from COS.', 400);
+  if (action === 'set' && (!Object.prototype.hasOwnProperty.call(body, 'expected') || body.expected === null || body.expected === undefined)) {
+    return notWritten('refresh_required', 'Read this camera again before saving. COS needs the original setting to check for a newer change.');
+  }
+  if (action === 'set' && (JSON.stringify(body.data ?? null).length > 60_000 || JSON.stringify(body.expected).length > 60_000)) {
+    return notWritten('invalid_request', 'That change is too big.', 400);
+  }
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
 
-  const { data: c } = await db.from('camera_devices').select('id, unit_key, device_name, device_model, activation_state').eq('id', id).maybeSingle();
+  const { data: c } = await db.from('camera_devices').select('id, unit_key, device_name, device_model, device_serial, activation_state').eq('id', id).maybeSingle();
   const cam = c as Cam | null;
-  if (!cam || !/^ALI-/i.test(String(cam.device_model ?? '')) || cam.activation_state === 'deactivated') return reply({ error: 'Settings work on Alibi cameras only.' }, 409);
-  if (/^ALI-(NR|HR)/i.test(String(cam.device_model ?? ''))) return reply({ error: 'Recorders are not changed from COS.' }, 409);
+  if (!cam || !/^ALI-/i.test(String(cam.device_model ?? '')) || cam.activation_state === 'deactivated') return notWritten('unavailable', 'Settings work on Alibi cameras only.');
+  if (/^ALI-(NR|HR)/i.test(String(cam.device_model ?? ''))) return notWritten('unavailable', 'Recorders are not changed from COS.');
   const { data: t } = await db.rpc('cos_wall_targets_v1', { p_limit: 1, p_camera: id });
   const tg = (t ?? [])[0];
-  if (!tg?.host || !CAM_PORTS.includes(Number(tg.port))) return reply({ error: 'COS has no address for this camera right now (offline or in the shop).' }, 409);
+  if (!tg?.host || !CAM_PORTS.includes(Number(tg.port))) return notWritten('unavailable', 'COS has no address for this camera right now (offline or in the shop).');
 
   const { data: cred } = await db.rpc('get_camera_playback_secrets');
   const c0 = Array.isArray(cred) ? cred[0] : cred;
-  if (!c0?.username) return reply({ error: 'COS has no stored camera login.' }, 503);
+  if (!c0?.username) return notWritten('unavailable', 'COS has no stored camera login.', 503);
   const passwords = [c0.password, ...((c0.alt_passwords ?? []) as string[])].filter((x, i, a) => !!x && a.indexOf(x) === i);
   const f = fence(tg.host);
   let s: any = null;
@@ -130,21 +140,42 @@ Deno.serve(async request => {
       catch (e) { last = e; if (!/login refused/i.test(String((e as Error)?.message || e))) break; }
     }
     if (!s) throw last ?? new Error('login refused');
-  } catch (e) { return reply({ error: plainError(e) }, 502); }
+  } catch (e) { return notWritten('unavailable', plainError(e), 502); }
 
-  const recent = async () => (await db.rpc('cos_cam_setting_recent_v1', { p_camera: id, p_limit: 12 })).data ?? [];
+  const recent = async () => {
+    try { return (await db.rpc('cos_cam_setting_recent_v1', { p_camera: id, p_limit: 12 })).data ?? []; }
+    catch { return []; } // History availability must not change the observed save outcome.
+  };
   const read = async (path: string) => { const r = await get(s, path); return r.json?.ResponseCode === 0 ? (r.json.Data ?? null) : undefined; };
+
+  // An address is not a camera identity. Prove the stored serial before reading
+  // settings, and require that proof for every save, including Undo.
+  const info: any = await read(INFO).catch(() => undefined);
+  const storedSerial = String(cam.device_serial ?? '').trim();
+  const observedSerial = String(info?.SerialNumber ?? '').trim();
+  const identity = { verified: !!storedSerial && storedSerial === observedSerial,
+    stored_serial: storedSerial || null, observed_serial: observedSerial || null };
+  if (!observedSerial) return notWritten('identity_unverified', 'The camera would not show its serial number. COS could not verify which camera is at this address, so no setting was changed.', 502, null, { identity });
+  if (storedSerial && storedSerial !== observedSerial) return notWritten('identity_mismatch', 'The serial number at this address does not match this camera in COS. No setting was changed.', 409, null, { identity });
+  if (action === 'set' && !identity.verified) return notWritten('identity_unverified', 'COS has no verified serial number for this camera. Its identity must be confirmed before settings can be saved.', 409, null, { identity });
 
   if (action === 'read') {
     try {
       const values: Record<string, unknown> = {};
+      const unavailable: Array<{ key: string; label: string; group: string }> = [];
       // one at a time: the camera's digest login counts requests in order and may refuse ones that arrive out of order
-      for (const p of PAGES) { try { const v = await read(p.path); if (v !== undefined) values[p.key] = v; } catch { /* skipped */ } }
-      const info = await read(INFO).catch(() => undefined), ac = await read(CAPS[0]).catch(() => undefined), sc = await read(CAPS[1]).catch(() => undefined);
+      for (const p of PAGES) {
+        const value = await read(p.path).catch(() => undefined);
+        if (value !== undefined && value !== null) values[p.key] = value;
+        else unavailable.push({ key: p.key, label: p.label, group: p.group });
+      }
+      if (!Object.keys(values).length) return notWritten('read_unavailable', 'The camera answered, but no settings pages could be read. Try Read again.', 502, null, { identity, unavailable });
+      const ac = await read(CAPS[0]).catch(() => undefined), sc = await read(CAPS[1]).catch(() => undefined);
       const I: any = info ?? {}, A: any = ac ?? {}, S: any = sc ?? {};
       return reply({
         camera: cam.device_name, unit: cam.unit_key, model: I.DeviceModel ?? cam.device_model, firmware: I.FirmwareVersion ?? null,
-        pages: PAGES.filter(p => p.key in values).map(p => ({ key: p.key, group: p.group, label: p.label, write: p.write, watchful: !!p.watchful, data: values[p.key] })),
+        identity, read_at: new Date().toISOString(), partial: unavailable.length > 0, unavailable,
+        pages: PAGES.filter(p => p.key in values).map(p => ({ key: p.key, group: p.group, label: p.label, write: p.write && identity.verified, watchful: !!p.watchful, data: values[p.key] })),
         supports: {
           grid: [Number(A?.MotionDetection?.BlockWidth ?? 0), Number(A?.MotionDetection?.BlockHeight ?? 0)],
           areas: Number(A?.MotionDetection?.RectangleAreaNum ?? 0),
@@ -154,22 +185,75 @@ Deno.serve(async request => {
         },
         recent: await recent(),
       });
-    } catch (e) { return reply({ error: plainError(e) }, 502); }
+    } catch (e) { return notWritten('unavailable', plainError(e), 502); }
   }
 
   // action === 'set'
+  let attempted = false;
+  let original: unknown = null;
   try {
     const before = await read(page!.path);
-    if (before === undefined || before === null) return reply({ error: 'The camera would not show this setting, so nothing was changed.' }, 502);
+    if (before === undefined || before === null) return notWritten('unavailable', 'The camera would not show this setting, so nothing was changed.', 502);
+    original = before;
+    if (!sameJson(before, body.expected)) return notWritten('conflict', 'This setting changed on the camera after you read it. No change was sent. Read again and review your edit.', 409, before, { before, recent: await recent() });
     const shape = sameShape(before, body.data);
-    if (shape) return reply({ error: 'That change does not fit this camera (' + shape + '). Nothing was changed.' }, 400);
-    if (sameJson(before, body.data)) return reply({ ok: true, unchanged: true, data: before, recent: await recent() });
-    const w = await put(s, page!.path, body.data);
+    if (shape) return notWritten('invalid_request', 'That change does not fit this camera (' + shape + '). Nothing was changed.', 400, before, { before });
+    if (sameJson(before, body.data)) return reply({ ok: true, unchanged: true, verification: 'verified', status: 'unchanged',
+      matches: true, attempted: false, data: before, observed: before, before, recent: await recent() });
+    const invalid = validateSetting(page!.key, body.data);
+    if (invalid) return notWritten('invalid_request', 'That schedule cannot be saved: ' + invalid + '. Nothing was changed.', 400, before, { before });
+
+    // Preserve the original before making a physical change. If this process
+    // ends after PUT, the pending record still supplies the exact baseline and
+    // requested value. It never claims a verified write.
+    let baselineAuditId: number | string | null = null;
+    try {
+      const logged = await db.rpc('cos_cam_setting_log_v1', { p: { camera_device_id: id, unit_key: cam.unit_key, camera: cam.device_name, setting: page!.key,
+        before, sent: body.data, after: null, ok: false, answer: 'pending: baseline saved before PUT; not proof of a change', by_user: who.id, by_email: who.email } });
+      if (!logged.error && /^[1-9]\d*$/.test(String(logged.data))) baselineAuditId = logged.data;
+    } catch { /* A durable baseline is required before PUT. */ }
+    if (baselineAuditId === null) return notWritten('history_unavailable', 'COS could not save the original setting for recovery. Nothing was changed. Try again after change history is available.', 503, before, { before });
+
+    // Saving the baseline can take time. Do not overwrite another operator's
+    // change made while that record was being saved.
+    const current = await read(page!.path).catch(() => undefined);
+    if (current === undefined || current === null) return notWritten('unavailable', 'The setting could not be reread before saving. Nothing was changed. Read again before retrying.', 502, null, { before, baseline_audit_id: baselineAuditId });
+    if (!sameJson(current, before)) return notWritten('conflict', 'This setting changed on the camera while COS was preparing the save. No change was sent. Read again and review your edit.', 409, current, { before, baseline_audit_id: baselineAuditId, recent: await recent() });
+
+    let w: Awaited<ReturnType<typeof put>> | null = null;
+    let writeError: string | null = null;
+    attempted = true;
+    try { w = await put(s, page!.path, body.data); }
+    catch (e) { writeError = plainError(e); }
+    // A timed-out or lost PUT reply does not establish that the camera rejected
+    // the write. Always read the camera before classifying the result.
     const after = await read(page!.path).catch(() => undefined);
-    const ok = w.http === 200 && w.code === 0;
-    await db.rpc('cos_cam_setting_log_v1', { p: { camera_device_id: id, unit_key: cam.unit_key, camera: cam.device_name, setting: page!.key,
-      before, sent: body.data, after: after ?? null, ok, answer: w.text, by_user: who.id, by_email: who.email } });
-    if (!ok) return reply({ error: 'The camera did not take the change (' + w.text + '). It still has its old setting.', data: after ?? before, recent: await recent() }, 502);
-    return reply({ ok: true, data: after ?? body.data, before, matches: after !== undefined && sameJson(after, body.data), recent: await recent() });
-  } catch (e) { return reply({ error: plainError(e) }, 502); }
+    const verification = verifyObserved(body.data, after);
+    const verified = verification === 'verified';
+    const acknowledged = w ? w.http === 200 && w.code === 0 : null;
+    const answer = (verification + ': ' + (w ? `PUT ${w.http}/${String(w.code ?? '?')}: ${w.text}` : 'PUT reply not received: ' + (writeError ?? 'unknown'))).slice(0, 1000);
+    let auditSaved = false;
+    try {
+      const logged = await db.rpc('cos_cam_setting_log_v1', { p: { camera_device_id: id, unit_key: cam.unit_key, camera: cam.device_name, setting: page!.key,
+        before, sent: body.data, after: after ?? null, ok: verified, answer, by_user: who.id, by_email: who.email } });
+      auditSaved = !logged.error && /^[1-9]\d*$/.test(String(logged.data));
+    } catch { /* Report the actual camera result even when its history cannot be saved. */ }
+    const error = verification === 'unknown'
+      ? 'COS could not read this setting after the save. The outcome is unknown. Read the camera again before another change.'
+      : verification === 'mismatch'
+        ? 'The camera read back a different value from the one requested. The current observed setting is shown; review it before another change.'
+        : null;
+    return reply({ ok: verified, verification, status: verification, matches: verified, attempted: true,
+      data: after ?? null, observed: after ?? null, before, acknowledged, audit_saved: auditSaved, baseline_audit_id: baselineAuditId,
+      ...(error ? { error } : {}),
+      ...(!auditSaved ? { warning: 'The camera result is shown, but COS could not save the change history.' } : {}),
+      recent: await recent(),
+    }, verified ? 200 : verification === 'mismatch' ? 409 : 502);
+  } catch (e) {
+    if (attempted) return reply({ ok: false, verification: 'unknown', status: 'unknown', matches: false, attempted: true,
+      data: null, observed: null, before: original,
+      error: 'COS could not finish verifying this save. Its outcome is unknown. Read the camera again before another change.',
+    }, 502);
+    return notWritten('unavailable', plainError(e), 502);
+  }
 });

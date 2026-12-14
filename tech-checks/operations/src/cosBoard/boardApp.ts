@@ -268,7 +268,7 @@ const SD_CSS = `
 .schlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin:10px 0}
 .schrow{border-radius:12px;padding:12px 14px;background:#151a23;border:1px solid #2a3140;border-left:5px solid var(--v,#7a8496)}.schrow.sch-gap{--v:#ff5d63}.schrow.sch-extra{--v:#9aa7bd}
 .schhead{display:flex;align-items:center;gap:10px}.schhead>div{flex:1;min-width:0}.schhead b{display:block}.schhead small{color:#9aa7bd;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.schmin{font-weight:800;color:var(--v);white-space:nowrap}.schtimes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.schtimes span{font-size:12px;padding:3px 8px;border-radius:999px;background:#202734;color:#dfe5ee}
+.schmin{font-weight:800;color:var(--v);white-space:nowrap}.schtimes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:min-content}.schtimes span{font-size:12px;padding:3px 8px;border-radius:999px;background:#202734;color:#dfe5ee;max-width:100%;overflow-wrap:anywhere}.schrow .sdtodo{position:static;clear:both;margin-top:12px}.schrow{display:flex;flex-direction:column;min-width:0}.sched .sch-meta{font-size:13px;color:#b9c7d9;padding:0 12px}
 @media (max-width:620px){.schlist{grid-template-columns:1fr}.schhead{flex-wrap:wrap}.schhead>div{flex-basis:100%}}.sdpill.sd-offline{background:#e8652a;color:#fff}.sdpill.sd-login{background:#7c5cf0;color:#fff}.sdpill.sd-green{background:#2fb867;color:#062012}
 .sdbar{grid-column:1 / -1;position:relative;height:8px;border-radius:99px;background:rgba(255,255,255,.08);margin-top:2px}
 .sdbar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#7fb3ff,#d8bf8a)}
@@ -1977,9 +1977,34 @@ function deskState(v){
 /* Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Drawn by boardCamSet.ts; the settings
    are read and saved through the camset hook, and the area editor uses the camera's Wall picture. */
 let CAMSET=null;
+const SCHED_CARDS=new Map(),SCHED_CHECKS=new Map();
+const SD = { rep:null, at:0, f:"red", q:"", cardsOpen:false, readGeneration:0 };
+function refreshSchedCards(){for(const {v,el} of SCHED_CARDS.values()){if(el.isConnected){const open=el.open,next=schedBox(v);if(next){next.open=open;el.replaceWith(next);}}}}
+function schedulesCoverCheck(rows,check){
+  return !!(check?.cameras?.length && check.cameras.every(c=>{
+    const row=rows.find(r=>c.id!=null && r.id===c.id);
+    return row && c.checkedAt && row.cameraAt && row.watchfulAt && check.watchfulReadAt &&
+      Date.parse(row.cameraAt)>=Date.parse(c.checkedAt)-1000 && Date.parse(row.watchfulAt)>=Date.parse(check.watchfulReadAt)-1000;
+  }));
+}
+async function cameraSchedulesChecked(v,result){
+  const loaded=await loadSd();
+  const rows=schedFor(v)||[];
+  const verifiedRows=loaded && schedulesCoverCheck(rows,result);
+  SCHED_CHECKS.set(v.k,{...result,compareRefreshed:!!(result.compareRefreshed && verifiedRows),
+    compareNote:verifiedRows?result.compareNote:'The saved comparison has not been confirmed against this camera check. Check the reading times below and use the live Match Watchful results.'});
+  refreshSchedCards();
+}
+async function cameraSettingSaved(v,key){
+  if(/Plan$|Link$|^intrusion$|^arming$/.test(key)){
+    SCHED_CHECKS.set(v.k,{compareRefreshed:false,compareNote:'Camera settings changed. Use Verify now to compare the current schedules with Watchful.'});
+    if(MATCH) MATCH.invalidate(v);
+    refreshSchedCards();
+  }
+}
 function camSetBox(v){
   if(!hooks || !hooks.camset) return null;
-  if(!CAMSET) CAMSET=makeCamSet({h, toast, boldPaint, boldIcon, hooks, can:()=>S.can, picture:camPicture});
+  if(!CAMSET) CAMSET=makeCamSet({h, toast, boldPaint, boldIcon, hooks, can:()=>S.can, picture:camPicture,onSaved:cameraSettingSaved,isLocked:v=>MATCH?.busy(v)});
   return CAMSET.box(v);
 }
 /* Match Watchful (James, 14 Dec 2026: "all I have to do is press a button on cos in the camera to fix the schedule to
@@ -1987,7 +2012,7 @@ function camSetBox(v){
 let MATCH=null;
 function matchBox(v){
   if(!hooks || !hooks.match) return null;
-  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can});
+  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>{const el=$('cardCamSet');if(el){el.open=true;el.scrollIntoView({block:'start'});}}});
   return MATCH.box(v);
 }
 async function camPicture(id){
@@ -4060,12 +4085,13 @@ function drawWallBig(){
    "I need a good way to check this and get a daily report so I can see if something is not working, abnormal, or has 0
    footage. That would be a service call." Tech Check's cos-sd-check reads every Alibi camera's card and its recording list
    for yesterday overnight (read-only) and emails James and IT@ before 7 AM; this tab is the full list. */
-const SD = { rep:null, at:0, f:"red", q:"", cardsOpen:false };
 async function loadSd(){
-  if(!hooks || typeof hooks.loadSd!=="function") return;
+  if(!hooks || typeof hooks.loadSd!=="function") return false;
+  const generation=++SD.readGeneration;
   try{
     const r = await hooks.loadSd();
-    if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabSd").hidden = true; if(S.view==="sd") drawSd(); return; }
+    if(generation!==SD.readGeneration) return false;
+    if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabSd").hidden = true; if(S.view==="sd") drawSd(); return false; }
     SD.rep = r.data; SD.at = Date.now();
     const t=$("tabSd"), c=r.data.counts; t.hidden=false; t.textContent = c.red ? "SD cards "+c.red : "SD cards"; t.classList.toggle("alert", c.red>0);
     if(SD.f==="red" && !c.red) SD.f = c.login ? "login" : c.offline ? "offline" : c.amber ? "amber" : "all";
@@ -4073,7 +4099,9 @@ async function loadSd(){
     if(sc){ const g=sc.counts.gap; st.hidden=false; st.textContent = g ? "Schedules "+g : "Schedules"; st.classList.toggle("alert", g>0); if(SCH.f==="gap" && !g) SCH.f="all"; }
     if(S.view==="sd") drawSd();
     if(S.view==="sched") drawSched();
-  }catch(_){ /* the tab keeps its last answer */ }
+    refreshSchedCards();
+    return true;
+  }catch(_){ return false; /* the tab keeps its last answer */ }
 }
 const SD_WORD = { red:"Send a tech", offline:"Offline", login:"Can't get in", amber:"Look at", grey:"Shop / not in use", green:"Good" };
 const sdHours = s => s==null ? "—" : (s/3600 >= 10 ? Math.round(s/3600) : Math.round(s/360)/10)+" h";
@@ -4190,6 +4218,7 @@ function schedRow(k, card){
     h("div",{class:"schhead"},h("div",null,h("b",{text:k.camera}),h("small",{text: card ? (k.watchful ? "Watchful: "+k.watchful : "No Watchful site") : (k.site || k.unit)})),
       mins ? h("span",{class:"schmin",text:sdMins(mins)+" a week"}) : h("span",{class:"schpill",text:SCH_WORD[k.verdict]}),
       card ? null : h("button",{class:"sdopen",type:"button",onclick:()=>openByName(k.unit,true)},"Open unit")),
+    (k.cameraAt || k.watchfulAt)?h('p',{class:'sdmeta',text:[k.cameraAt?'Camera read '+new Date(k.cameraAt).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Camera read time unavailable',k.watchfulAt?'Watchful read '+new Date(k.watchfulAt).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Watchful read time unavailable'].join(' · ')+' Central'}):null,
     times.length ? h("div",{class:"schtimes"},...times.map(t=>h("span",{text:t}))) : null,
     todo ? h("p",{class:"sdtodo"},h("b",{text:"What to do: "}),todo) : null);
 }
@@ -4236,9 +4265,17 @@ function schedFor(v){ const x=SD.rep && SD.rep.schedule; if(!x) return null; con
 function schedBox(v){
   const l=schedFor(v); if(!l) return null;
   const gaps=l.filter(k=>k.verdict==="gap").length;
-  const line = gaps ? gaps+" camera"+(gaps===1?"":"s")+" miss Watchful time" : l.every(k=>k.verdict==="unlinked") ? "Not linked to a Watchful site" : "Covers Watchful's armed time";
+  const savedCheck=SCHED_CHECKS.get(v.k);
+  const check=savedCheck?.compareRefreshed && !schedulesCoverCheck(l,savedCheck)?{...savedCheck,compareRefreshed:false,
+    compareNote:'This saved report is older than the latest camera check. Use Verify now to refresh the comparison.'}:savedCheck;
+  const line = check && !check.compareRefreshed ? 'Saved comparison · verification needed' : gaps ? gaps+" camera"+(gaps===1?"":"s")+" miss Watchful time" : l.every(k=>k.verdict==="unlinked") ? "Not linked to a Watchful site" : "Covers Watchful's armed time";
   const sum=h("summary",null,h("span",{class:"ft",text:"Schedule vs Watchful"}),h("span",{class:"fl"+(gaps?" bad":""),text:line}));
-  const el=h("details",{class:"box fold sched",id:"cardSched"},sum,h("div",{class:"schlist one"},...l.map(k=>schedRow(k,true))));
+  const el=h("details",{class:"box fold sched",id:"cardSched"},sum,
+    h('p',{class:'sch-meta',text:check?.compareRefreshed?'Comparison refreshed from the camera and Watchful.':'Saved comparison. Camera and Watchful reads may be older than the last change.'}),
+    check && !check.compareRefreshed?h('p',{class:'sch-meta',text:check.compareNote||'The latest camera check could not refresh this comparison.'}):null,
+    hooks?.match?.preview && S.can===true?h('div',{class:'mw-top'},h('button',{class:'mw-alt',type:'button',onclick:()=>{if(!MATCH)matchBox(v);void MATCH?.verify(v);}},'Verify now')):null,
+    h("div",{class:"schlist one"},...l.map(k=>schedRow(k,true))));
+  SCHED_CARDS.set(v.k,{v,el});
   boldPaint(el,"Schedule",sum);
   return el;
 }
