@@ -100,6 +100,19 @@ const SWITCH = /^(Enabled|Enable|IsMute|IsEnable\w*|\w+Enabled)$/;
 /* What an alarm sets off. Only the ones read on the camera with their settings are named; the rest are shown by number
    and left as they are unless someone changes them on purpose (some of them are how an alarm reaches Watchful). */
 const ACT = { 24:"Play a voice warning", 25:"Flash the white light", 28:"Sound warning schedule", 29:"Light warning schedule" };
+/* James, 14 Dec 2026 ("Fix both"): on the Helios 012 test the camera kept the white light on when only its switch (25) was
+   turned off; it went off only with its schedule (29) off too. So the light switch moves its schedule with it. */
+const LIGHT = 25, LIGHT_SCHED = 29;
+const isOn = v => v===undefined || v===1 || v===true || v==='1';
+const setAct = (a, on) => { a.Enabled = typeof a.Enabled==='boolean' ? on : on ? 1 : 0; if(a.ActParam && 'Enabled' in a.ActParam) a.ActParam.Enabled = typeof a.ActParam.Enabled==='boolean' ? on : on ? 1 : 0; };
+/** Flip one action's switch; the white light takes its schedule with it. Returns the schedule it moved, or null. */
+export function flipAct(acts, a){
+  const on = !isOn(a.Enabled);
+  setAct(a, on);
+  const sched = a.ActID===LIGHT ? ((acts||[]).find(x=>x && x.ActID===LIGHT_SCHED) || null) : null;
+  if(sched) setAct(sched, on);
+  return sched;
+}
 
 const clone = x => JSON.parse(JSON.stringify(x));
 const canonical = x => Array.isArray(x) ? x.map(canonical) : x && typeof x==='object' ? Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])) : x;
@@ -398,10 +411,16 @@ export function makeCamSet(dep){
     const acts = Array.isArray(w.Actions) ? w.Actions : [];
     if(!acts.length) return h("p",{class:"note",text:"This alarm sets nothing off on the camera."});
     const clips = R.pages.clips && R.pages.clips.o && Array.isArray(R.pages.clips.o.FileInfoList) ? R.pages.clips.o.FileInfoList : [];
+    const sws = new Map();
+    const sched = acts.find(x=>x && x.ActID===LIGHT_SCHED);
     const rows = acts.map(a=>{
       const name = ACT[a.ActID] || ("Linked action #"+a.ActID);
       const sw = h("button",{class:"cs-sw",type:"button",role:"switch","aria-checked":String(enabled(a.Enabled)),"aria-label":name,disabled:ro});
-      sw.addEventListener("click",()=>{const on=!enabled(a.Enabled);a.Enabled=typeof a.Enabled==='boolean'?on:on?1:0;if(a.ActParam && 'Enabled' in a.ActParam)a.ActParam.Enabled=typeof a.ActParam.Enabled==='boolean'?on:on?1:0;sw.setAttribute('aria-checked',String(on));touched();});
+      sws.set(a.ActID, sw);
+      sw.addEventListener("click",()=>{
+        const moved = flipAct(acts, a); sw.setAttribute("aria-checked", String(enabled(a.Enabled)));
+        if(moved){ const s2=sws.get(LIGHT_SCHED); if(s2) s2.setAttribute("aria-checked", String(enabled(moved.Enabled))); }
+        touched(); });
       const extra = [];
       if(a.ActParam && a.ActID===24){
         const sel = h("select",{disabled:ro,"aria-label":"Voice clip"}, clips.map(c=>h("option",{value:String(c.ID),selected:c.ID===a.ActParam.AudioFileID},String(c.FileName||"Clip "+c.ID).replace(/\.pcm$/i,""))));
@@ -410,10 +429,11 @@ export function makeCamSet(dep){
         extra.push(h("label",{class:"cs-f"},h("span",{text:"Voice clip"}),sel), field(a.ActParam, "WarnCount", touched, ro));
       } else if(a.ActParam && a.ActID===25){
         extra.push(field(a.ActParam, "Interval", touched, ro), field(a.ActParam, "Luminance", touched, ro));
+        if(sched) extra.push(h("p",{class:"note",text:"Turns the light warning schedule on or off with it. The camera keeps the light on while that schedule is on."}));
       } else if(a.ActParam && (a.ActID===28 || a.ActID===29)){
         const days=a.ActID===28?a.ActParam.AudioCustomInfo?.Days:a.ActParam.LightCustomInfo?.LightWeekPlanInfo?.Days;
         const weekly=a.ActParam.TimeMode===0;
-        extra.push(h('p',{class:'note',text:(enabled(a.Enabled)?'Enabled':'Switched off')+' · '+(weekly?'Uses the weekly schedule below.':'A different camera schedule mode is selected. Weekly times below are inactive.')+' The switch and the schedule are separate.'}));
+        extra.push(h('p',{class:'note',text:(enabled(a.Enabled)?'Enabled':'Switched off')+' · '+(weekly?'Uses the weekly schedule below.':'A different camera schedule mode is selected. Weekly times below are inactive.')+(a.ActID===29 ? ' The white light switch turns this on or off with it.' : ' The switch and the schedule are separate.')}));
         if(!weekly && typeof a.ActParam.TimeMode==='number') extra.push(h('button',{class:'cs-x',type:'button',disabled:ro,onclick:()=>{a.ActParam.TimeMode=0;touched();redraw();}},'Use this weekly schedule'));
         extra.push(h('div',{class:'cs-plan','data-plan':a.ActID===28?'sound':'light'},h('h6',null,name),
           h('p',{class:'note',text:'Local camera time · 23:59 means through midnight. Changes stay as a draft until Save. Existing clip, volume and flash settings are kept for each period.'}),
