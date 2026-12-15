@@ -99,7 +99,8 @@ export function mwSummary(run){
     const back = l.filter(c=>c.result==='undone').length;
     return back===n ? {text:'Put back what the cameras had before.', tone:'ok'} : {text:back+' of '+n+' cameras put back. The rest were changed since or did not answer.', tone:'warn'};
   }
-  const scope = intrusionOnly ? ' for supported schedules only' : '';
+  const singleWarning = l.some((c, i) => matched(results[i]) && c.pages?.outputs?.acts?.length === 1);
+  const scope = intrusionOnly || singleWarning ? ' for supported schedules only' : '';
   if(good===n) return {text:(n===1?'One camera matches':'All '+n+' cameras match')+' Watchful'+scope+(run.site&&run.site.name?' ('+run.site.name+')':'')+'.', tone:'ok'};
   if(run.action==='preview' && proposed && !bad) return {text:(n===1?'This camera':proposed+' of '+n+' cameras')+' would change. No settings changed.', tone:'warn'};
   return {text:good+' of '+n+' cameras match Watchful'+scope+'.'+(proposed?' '+proposed+' would change.':'')+(bad?' '+bad+' need'+(bad===1?'s':'')+' a person to look.':''), tone:bad?'err':'warn'};

@@ -348,8 +348,10 @@ Deno.serve(async request => {
           const b = M.buildWarningMatch(before, armed!, cam.device_model, info?.DeviceModel, caps);
           if (!b.ok) { pg.result = 'held'; pg.note = 'Not changed: ' + b.why + '.'; warn(pg.note); continue; }
           if (b.unsupported.length === 2) { pg.result = 'not_supported'; continue; }
-          for (const missing of b.missing) warn('No independent ' + missing + ' warning week plan was reported. Only the reported warning schedule can be verified.');
-          if (b.unsupported.length) pg.note = 'This camera does not support a ' + b.unsupported[0] + ' warning.';
+          for (const missing of b.missing) warn('No independent ' + missing + ' warning week plan was reported. Check the camera’s ' + missing + ' warning controls before relying on it.');
+          if (b.unsupported.length) pg.note = b.unsupported[0] === 'light' && String(cam.device_model).trim().toUpperCase() === 'ALI-PZ40-UZAI-D'
+            ? 'This PTZ reports a sound schedule only. No separate warning light schedule is available.'
+            : 'This camera does not support a ' + b.unsupported[0] + ' warning schedule.';
           activating = b.activate.length > 0;
           if (activating) {
             const ready = out.intrusion_enabled === true && !out.disarm_note && (!Object.hasOwn(nativePlan ?? {}, 'Enabled') || M.enabled(nativePlan.Enabled) === true);
