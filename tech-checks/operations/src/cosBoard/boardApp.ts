@@ -421,7 +421,7 @@ const TV_SCREENS_CSS = `
 .tvsetend{display:flex;justify-content:flex-end;padding-top:12px}
 .tvsetin .tvsetdone{min-width:140px;font-size:17px}
 `;
-/* The Fix list cards (James, 3 Dec): what, where, steps, Continue. Big, plain and easy to spot. */
+/* Punch list cards. Final layout and action colors are shared with the board theme. */
 const DOWN_CSS = `
 /* Alerts tab (6 Dec 2026): a decision list. One sentence, cards that need you, the rest folded away. */
 #dnBody{display:flex;flex-direction:column;gap:14px;padding-bottom:28px;max-width:820px}
@@ -483,13 +483,6 @@ const FIX_CSS = `
 .fixc .fsaid.up{color:#2ecc71}.fixc .fsaid.down{color:#ff6b6b}.fixc .fsaid.work{color:#ffcf66}
 .fixtop{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 10px}.fixtop .note{margin:0}
 .fixdone{font-size:13.5px;color:var(--tx2);padding:6px 2px;border-top:1px solid var(--line)}
-.trk{display:grid;gap:10px;margin:0 0 14px;padding:14px;border:1px solid var(--line2);border-radius:var(--rad);background:var(--s2)}
-.trk h3{margin:0;font-size:18px}.trk .trsub{margin:0;font-size:15px;line-height:1.4;color:var(--tx2)}
-.trk .trgo{min-height:60px;width:100%;border:0;border-radius:14px;padding:14px 18px;font-weight:800;font-size:18px;background:#c8102e;color:#fff;cursor:pointer}
-.trk .trgo[disabled]{opacity:.55;cursor:default}
-.trk .fsaid{font-size:15px;font-weight:700;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05)}
-.trk .fsaid.up{color:#2ecc71}.trk .fsaid.down{color:#ff6b6b}.trk .fsaid.work{color:#ffcf66}
-@media (min-width:900px){.trk .trgo{width:auto;min-width:340px;justify-self:start}}
 `;
 const VENDOR_CSS = `
 /* Keep headings and form fields aligned clear of the stripe inside the card. */
@@ -957,7 +950,7 @@ function punchNav(cnt){
   const available=PSEC.filter(([k])=>(k!=="vcc" || S.vcc) && (k!=="morning" || S.morning) && (k!=="swap" || cnt.swap) && (k!=="sent" || S.tsr));
   if(!available.some(([k])=>k===S.psec)) S.psec="fix";
   const chip=([key,title],icon,tone)=>{
-    const count=(!S.rd && (key==="routers" || key==="far")) ? "…" : (cnt[key]||0);
+    const count=(!S.rd && (key==="routers" || key==="far")) ? "No data" : (cnt[key]||0);
     return h("button",{class:"chip"+(icon?" pl-tile":""),type:"button","data-list":key,style:tone?"--tone:"+tone:null,
       "aria-pressed":String(S.psec===key),onclick:()=>{
         S.psec=key; PUNCH.more=false; drawPunch();
@@ -990,7 +983,7 @@ function taskList(){
 }
 function drawPunch(vs){
   const top=$("punchTop"), mh=S.mh;
-  if(!mh){ if($("punchTools")) $("punchTools").hidden=true; top.replaceChildren(h("p",{class:"note",text:"The mHelp list has not loaded. Tap Refresh, or reopen COS."})); $("punchChips").replaceChildren(); $("punchList").replaceChildren(); $("punchCount").textContent=""; return; }
+  if(!mh){ if($("punchTools")) $("punchTools").hidden=true; top.replaceChildren(h("p",{class:"note",text:"mHelp inventory is unavailable. Refresh before reviewing fixes."})); $("punchChips").replaceChildren(); $("punchList").replaceChildren(); $("punchCount").textContent=""; return; }
   vs = vs || allViews(); const items=S.rec.items, done=S.pdone;
   /* What a person set by hand in COS is settled: it is off the open list for as long as the hand fix stands. */
   const settled=i=>!!(done[i.id] || i.fixed);
@@ -1109,18 +1102,19 @@ function drawRouterProblems(vs){
 /* Moved in VCC (James, 25 Nov). VCC is right about its own cameras; COS's records follow it one tap at a time.
    Tech Check works the list out again before any change and refuses one that is no longer listed or not safe. */
 /* ---------- Fix list (James, 3 Dec: "fix it and press continue somewhere and it should update and fix") ---------- */
-const FX = { holds:null, holdsError:"", recent:[], busy:null, said:{}, loaded:false };
+const FX = { readSeq:0, holds:null, holdsError:"", recent:[], busy:null, said:{}, loaded:false };
 function fixList(){
   if(!S.meta || !S.rec) return [];
   return fixItems({recItems:S.rec.items.filter(i=>!S.pdone[i.id]), vmap:S.vmap||{}, vcc:S.vcc, swaps:S.swaps, holds:FX.holds});
 }
 async function loadFix(){
   if(!hooks || !hooks.fix) return;
-  try{ const r = await hooks.fix.read(); FX.holds=r.holds; FX.holdsError=r.holdsError||""; FX.recent=r.recent||[]; FX.loaded=true; }
-  catch(e){ FX.holdsError=(e && e.message) || "The mHelp name holds could not be read."; }
+  const seq=++FX.readSeq;
+  try{ const r = await hooks.fix.read(); if(seq!==FX.readSeq) return; FX.holds=r.holds; FX.holdsError=r.holdsError||""; FX.recent=r.recent||[]; FX.loaded=true; }
+  catch(e){ if(seq!==FX.readSeq) return; FX.holdsError=(e && e.message) || "The mHelp name holds could not be read."; }
   if(typeof hooks.fix.trackers==="function"){
-    try{ const t = await hooks.fix.trackers(); TR.items=t.items; TR.recons=t.recons||[]; TR.boardAt=t.boardAt; TR.err=""; }
-    catch(e){ TR.err=(e && e.message) || "The unknown Sniper list could not be read."; }
+    try{ const t = await hooks.fix.trackers(); if(seq!==FX.readSeq) return; TR.items=t.items; TR.recons=t.recons||[]; TR.boardAt=t.boardAt; TR.err=""; }
+    catch(e){ if(seq!==FX.readSeq) return; TR.err=(e && e.message) || "The unknown Sniper list could not be read."; }
   }
   if(S.view==="punch") drawPunch();
 }
@@ -1181,7 +1175,7 @@ function taskCard(it,can){
   const issue=rec ? facts[0].what : tr ? tracker ? tracker[0] : "Ready to link to "+tr.trackerName+"."
     : plan ? plan.likely : offline ? "Offline · "+offline : camera && uv?.why ? uv.why : it.what;
   const steps=rec ? [facts[0].do,...facts.slice(1).map(p=>p.what+" "+p.do)]
-    : tr ? [tracker ? tracker[1] : "The owner can link this match from the tracker list."]
+    : tr ? [tracker ? tracker[1] : "The owner can review and link matches at the top of the unfiltered Fix list."]
     : plan ? [plan.next,"Check mHelp for an open service call before dispatching anyone."] : it.steps;
   const note=it.note || site.note;
   const title=h("div",{class:"fhead"},h("span",{class:"pl-status",text:tag}),h("strong",{class:"pl-unit",text:it.name}),
@@ -1190,11 +1184,12 @@ function taskCard(it,can){
     if(e.target.isConnected){ if(e.target.open) PUNCH.folds.add(it.id); else PUNCH.folds.delete(it.id); }
   }},h("summary",{text:rec?"More detectors · "+(steps.length-1):"More steps"}),h("ol",{start:2},steps.slice(1).map(x=>h("li",{text:x})))) : null;
   const btn=(label,fn,primary=false,disabled=false)=>h("button",{type:"button",class:primary?"fgo":"fopen",disabled,onclick:fn},label);
-  const actions=[], lock=!!FX.busy || S.busy || TR.busy;
+  const actions=[], lock=!!FX.busy || S.busy || TR.busy || TR.loading;
+  if(tr && typeof hooks?.onScreen==="function") actions.push(btn("Open tracker",()=>hooks.onScreen("Unit Tracker"),true));
   if(uv){
     const target=it.kind==="noip" && S.can && !uv.mhOnly ? ["Fix record","cardFix"] :
       (camera || rec) && !uv.mhOnly ? ["Open cameras","cameraRows"] : ["Open unit",null];
-    actions.push(btn(target[0],()=>punchOpen(uv,target[1]),true));
+    actions.push(btn(target[0],()=>punchOpen(uv,target[1]),!tr));
     if(it.down && !uv.mhOnly && S.rd) actions.push(btn("Router",()=>punchOpen(uv,"rtrBox")));
   }
   if(it.where?.href) actions.push(h("a",{class:"fopen",href:it.where.href,target:"_blank",rel:"noopener noreferrer"},"Open "+it.where.label));
@@ -1247,7 +1242,7 @@ function drawFix(tasks=taskList()){
   }
   if(waiting && !filtered) rows.push(notice(waiting+" linked · waiting for the next board reading."));
   if(FX.last && !tasks.some(t=>t.id===FX.last.id)) rows.push(notice(FX.last.name+" · "+FX.last.text,FX.last.tone));
-  if(!visible.length && !pending){
+  if(!visible.length && !pending && !FX.busy){
     rows.push(h("div",{class:"empty",text:filtered?"No matches. Clear the search or change the filter.":
       TR.err || FX.holdsError ? "No other fixes in the available readings." : "No open fixes in this list."}));
   }
@@ -1276,7 +1271,7 @@ async function fxFresh(id){
   return {inventory:!!(S.mh?.meta?.at*1000 >= pressed - 60000), board:stamp!==S.meta && response?.live===true};
 }
 async function continueFix(it){
-  if(FX.busy || S.busy || !fxCan()) return;
+  if(FX.busy || S.busy || TR.loading || !fxCan()) return;
   FX.name=it.name; FX.last=null; FX.busy = it.id; fxSay(it.id, "Working…", "work");
   const c = it.cont, uv = it.unit && S.vmap ? S.vmap[it.unit] : null, unit = (uv && uv.k) || it.name || "";
   let result = "failed", text = "", detail = {kind:it.kind}, released=false;
@@ -1309,10 +1304,10 @@ async function continueFix(it){
       }else if(it.kind.startsWith("camera_")){
         const now=S.vmap?.[it.unit];
         const same=now && now.k===uv?.k && now.u?.pid===uv?.u?.pid;
-        const verified=same && now.place==="field" && now.status==="up" && fresh.board && now.u.t>uv.u.t;
+        const verified=same && now.place==="field" && now.status==="up" && fresh.board && now.u.t>uv.u.t && (!it.recon || (!TR.err && !TR.recons.some(r=>r.productId===it.recon.productId)));
         result=verified?"fixed":"not_fixed";
         text=verified ? "Verified up on a new camera reading." : !same ? "Unit identity could not be confirmed. Refresh before retrying." :
-          !fresh.board || !(now.u.t>uv.u.t) ? "Waiting for a new camera reading. Check the unit again after the next update." :
+          !fresh.board || !(now.u.t>uv.u.t) || (it.recon && now.status==="up") ? "Waiting for a new camera reading. Check the unit again after the next update." :
           "Latest camera status · "+stateWord(now)+". "+(now.why||"Check the unit card.");
       }else if(!again && fresh.board && (it.kind==="noip" ? !!S.vmap?.[it.unit]?.ip : fresh.inventory)){
         result="fixed"; text="This issue is no longer listed after the refresh.";
@@ -1333,7 +1328,7 @@ async function continueFix(it){
   void loadFix(); render();
 }
 const VCC_KIND = { moved:"Moved in VCC", new:"New in VCC", gone:"Gone from VCC" };
-const VCC_BTN = { moved:"Move it", new:"Add it", gone:"Turn it off in COS" };
+const VCC_BTN = { moved:"Move in COS", new:"Add to COS", gone:"Turn off in COS" };
 function drawVcc(){
   const vc=S.vcc, sec=PSEC.find(p=>p[0]==="vcc");
   $("punchCount").textContent = sec[2] + (vc && !vc.fresh ? " The last VCC read is too old to act on, so nothing can be changed until the next one." : "");
@@ -4051,7 +4046,7 @@ if (MGK && hooks.startView==="manager" && matchMedia(MANAGER_PHONE_MEDIA).matche
 tvStart();
 void loadRouters(); void loadSpeakers();
 void loadFix();
-const fixTick=setInterval(()=>{ void loadFix(); }, 15*60000);
+const fixTick=setInterval(()=>{ if(!FX.busy && !TR.loading) void loadFix(); }, 15*60000);
 cleanups.push(()=>clearInterval(fixTick));
 const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
