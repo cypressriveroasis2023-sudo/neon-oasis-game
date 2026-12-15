@@ -153,6 +153,7 @@ test('Owner sees the field inventory by Product ID, can review gaps, and gets re
   await expect(rows.getByRole('button')).toHaveCount(2);
   await expect(rows).toContainText('A#102');
   await expect(rows).toContainText('Check the camera Product ID');
+  await ws.getByRole('button',{name:/^Alerts/}).click();
   await ws.getByRole('button',{name:'SPOTTER 222 (address of SPOTTER 224)'}).click();
   const repair = ws.getByRole('dialog',{name:'Fix router for A#101'});
   await expect(repair).toContainText('IP conflict with SPOTTER 224');
