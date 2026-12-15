@@ -18,6 +18,7 @@ export const settingGroups: Record<string, [string,string,string]> = {
   About: ['chip', '#b8c4d8', 'Power, runtime and clock'],
 };
 const aliases: Record<string,string> = {
+  intrusionPlan: 'intrusion camera hours week',
   intrusionLink: 'warning siren alarms strobe lights sound schedules flash speaker voice warnings',
   intrusionAreas: 'zones draw mask polygon people', motionAreas: 'zones draw mask rectangle',
   motionGrid: 'zones mask sensitivity', hybridAreas: 'zones draw mask human',
@@ -28,6 +29,17 @@ const aliases: Record<string,string> = {
 export function settingMatches(search:string, page:{key:string;label:string;group:string}, fields:string) {
   const haystack = [page.group,page.label,aliases[page.key],fields].join(' ').toLowerCase();
   return search.toLowerCase().trim().split(/\s+/).every(term => haystack.includes(term));
+}
+
+// Format the camera's wall clock without applying the operator's time zone.
+export function cameraPeriod(begin: string, end: string) {
+  const midnight = end === '23:59:59' || end === '24:00:00';
+  if (begin === '00:00:00' && midnight) return 'All day';
+  const time = (t: string) => {
+    const h = Number(t.slice(0, 2));
+    return (h % 12 || 12) + t.slice(2, t.endsWith(':00') ? 5 : 8) + (h < 12 ? ' AM' : ' PM');
+  };
+  return time(begin) + ' – ' + (midnight ? 'midnight' : time(end));
 }
 
 export const SETTINGS_PANEL_CSS = `
@@ -72,6 +84,13 @@ export const SETTINGS_PANEL_CSS = `
 #cardCamSet .cs-missing{padding:13px 0;border-top:1px solid #334055;font-size:15px}
 #cardCamSet .cs-missing small{color:#ffda83;display:block;margin-top:3px;font-size:13px}
 #cardCamSet .cs-missing small.unsupported{color:#b3c2d7}
+#cardCamSet .cs-hours{margin:0 0 12px;padding:12px;background:#0d141f;border-radius:10px;border:1px solid #344257;font-size:14px;color:#eff4ff}
+#cardCamSet .cs-hours small,#cardCamSet .cs-hours time{display:block;font-size:13px;color:#bacbe0;margin-top:3px}
+#cardCamSet .cs-hours dl{margin:10px 0 0;font-variant-numeric:tabular-nums}
+#cardCamSet .cs-hours dl>div{display:grid;grid-template-columns:36px minmax(0,1fr);gap:6px;padding:6px 0;border-top:1px solid #283548}
+#cardCamSet .cs-hours dt{color:#c5acff;font-weight:700}
+#cardCamSet .cs-hours dd{margin:0;text-align:right}
+#cardCamSet .cs-hours dd span{display:block}
 #cardCamSet .cs-page{padding:14px 0;border-top:1px solid #334055}
 #cardCamSet .cs-page:last-child{padding-bottom:0}
 #cardCamSet .cs-page h5{font-size:16px;color:#f6f8ff;line-height:1.35}

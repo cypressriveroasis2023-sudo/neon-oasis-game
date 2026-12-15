@@ -683,3 +683,60 @@ test('IT sees every group, finds a setting and retries one missing page without 
   expect(attempts.every(b=>b.action==='read' && b.camera_id===415)).toBe(true);
   expect(state.errors).toEqual([]);
 });
+
+test('alternate camera hours are read only and disappear when the editable intrusion page returns', async ({page}) => {
+  const {host,server,state} = await fixture(page,{it:true});
+  const catalog = Object.entries(meta).map(([key,[group,label]]) => ({key,group,label}));
+  const requests = [];
+  const hours = weekdays.map((_,day) => ({day,periods:day===0 ? [{begin:'00:00:00',end:'23:59:59'}]
+    : day===6 ? [] : [{begin:'00:00:00',end:'06:00:00'},{begin:'18:10:15',end:'24:00:00'}]}));
+  const readAt = '2026-10-06T18:16:03Z';
+  let recovered = false;
+  await page.route(/\/functions\/v1\/cos-camera-settings(\?|$)/, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status:204,headers:cors});
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    const subset = catalog.filter(p=>body.keys.includes(p.key));
+    const available = p => recovered || !['intrusionPlan','clips'].includes(p.key);
+    return route.fulfill({headers:cors,json:{
+      catalog, unit:'SPOTTER 002', camera:'SPOTTER 002 / Cam 1', model:'ALI-PB50-LUAIS-D', firmware:'fixture',
+      identity:{verified:true,stored_serial:'fixture-1',observed_serial:'fixture-1'},read_at:checkedTime,
+      pages:subset.filter(available).map(p=>({...p,write:p.key!=='clips',data:server.cam[p.key]})),
+      unavailable:subset.filter(p=>!available(p)).map(p=>({...p,reason:'incomplete',retryable:true,
+        ...(p.key==='intrusionPlan' && requests.length===1 ? {hours,hours_read_at:readAt} : {})})),
+    }});
+  });
+  await inBoard(host,root=>{root.querySelector('[aria-controls="cardCamSet"]').click();});
+  const health = () => inBoard(host,root=>root.querySelector('#cardCamSet .cs-health')?.textContent);
+  await expect.poll(health).toContain('3 of 5');
+  await button(host,'#cardCamSet','Missing (2)');
+  const view = () => inBoard(host, root => {
+    const el = root.querySelector('#cardCamSet .cs-hours');
+    return el && {text:el.textContent,stamp:el.querySelector('time').dateTime,
+      rows:[...el.querySelectorAll('dl>div')].map(row=>[row.querySelector('dt').textContent,row.querySelector('dd').innerText]),
+      editing:!!el.querySelector('input,select,textarea,button'),overflow:el.scrollWidth-el.clientWidth,
+      hasEditor:!!root.querySelector('#cardCamSet [data-setting=intrusionPlan]')};
+  });
+  const read = await view();
+  expect(read.text).toContain('Read only');
+  expect(read.text).toContain('Camera local time');
+  expect(read.text).toContain('Central');
+  expect(read.stamp).toBe(readAt);
+  expect(read.rows).toHaveLength(7);
+  expect(read.rows[0]).toEqual(['Sun','All day']);
+  expect(read.rows[1]).toEqual(['Mon','12:00 AM – 6:00 AM\n6:10:15 PM – midnight']);
+  expect(read.rows[6]).toEqual(['Sat','Off']);
+  expect(read.editing).toBe(false);
+  expect(read.hasEditor).toBe(false);
+  expect(read.overflow).toBeLessThanOrEqual(2);
+  recovered=true;
+  await inBoard(host,root=>root.querySelector('#cardCamSet [aria-label="Retry Voice clips on the camera"]').click());
+  await expect.poll(health).toContain('4 of 5');
+  expect((await view()).stamp).toBe(readAt);
+  await inBoard(host,root=>root.querySelector('#cardCamSet [aria-label="Retry Intrusion schedule"]').click());
+  await expect.poll(health).toContain('5 of 5');
+  expect(await view()).toBeNull();
+  expect(await inBoard(host,root=>!!root.querySelector('#cardCamSet [data-setting=intrusionPlan]'))).toBe(true);
+  expect(requests.every(r=>r.action==='read')).toBe(true);
+  expect(state.errors).toEqual([]);
+});

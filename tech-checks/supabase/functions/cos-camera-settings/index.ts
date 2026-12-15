@@ -16,9 +16,9 @@
 //                                      Undo = set the logged "before" again.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
-import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
+import { CAM_PORTS, get, login, LOGIN, PLAN } from './camera.ts';
 import { BY_KEY, PAGES, sameShape } from './pages.ts';
-import { sameJson, validateSetting, verifyObserved } from './verification.ts';
+import { intrusionHours, sameJson, validateSetting, verifyObserved } from './verification.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -63,7 +63,8 @@ function fence(host: string, readOnly: boolean, deadline?: number, recovery = fa
     const u = new URL(typeof input === 'string' ? input : input.url), m = String(init?.method ?? 'GET').toUpperCase();
     if (u.protocol !== 'http:' || u.hostname !== host || !CAM_PORTS.includes(Number(u.port || 80))) return Promise.reject(new Error('blocked host'));
     const okPut = m === 'PUT' && (u.pathname === LOGIN || (!readOnly && WRITE_PATHS.has(u.pathname)));
-    const okGet = m === 'GET' && READ_PATHS.has(u.pathname);
+    const alternate = readOnly && u.pathname === PLAN;
+    const okGet = m === 'GET' && (READ_PATHS.has(u.pathname) || alternate);
     if (!okPut && !okGet) return Promise.reject(new Error('blocked ' + m + ' ' + u.pathname));
     if (!readOnly) return fetch(input, init);
     // Bound the entire camera session, including digest login and the serial check.
@@ -73,22 +74,23 @@ function fence(host: string, readOnly: boolean, deadline?: number, recovery = fa
     const setting = okGet && u.pathname !== INFO && !CAPS.includes(u.pathname);
     // A targeted recovery can spend longer on a large body. Never extend the
     // whole session, login, capability requests or save path.
-    const retry = recovery && setting;
+    // Leave time for the compact intrusion week before the digest session ends.
+    const retry = recovery && setting && !alternate && u.pathname !== BY_KEY.get('intrusionPlan')?.path;
     const limit = retry ? 17_000 : okGet && u.pathname !== INFO ? PAGE_MS : 15_000;
     if (retry) init = {...init, headers: {...init?.headers, 'accept-encoding': 'gzip', connection: 'close'}};
     return fetch(input, { ...init, redirect: 'error',
-      signal: deadline === undefined ? init?.signal : AbortSignal.timeout(Math.min(remaining, limit)) });
+      signal: deadline === undefined && !alternate ? init?.signal : AbortSignal.timeout(Math.min(remaining, limit)) });
   }) as typeof fetch;
 }
 
 type ReadReason = 'incomplete' | 'unsupported' | 'timeout' | 'session' | 'unavailable';
-type Observation = { data: unknown } | { reason: ReadReason; interrupted?: {status: number; expected: number | null} };
+type Observation = { data: unknown } | { reason: ReadReason; interrupted?: {status: number; expected: number | null; received: number | null} };
 async function observe(session: Awaited<ReturnType<typeof login>>, path: string): Promise<Observation> {
   try {
     const response = await get(session, path, '', true);
     const { http, json } = response;
     if (response.interrupted) return { reason: http === 401 ? 'session' : http === 200 ? 'incomplete' : response.timeout ? 'timeout' : 'unavailable',
-      interrupted: {status: http, expected: response.expected ?? null} };
+      interrupted: {status: http, expected: response.expected ?? null, received: response.received ?? null} };
     const code = json?.ResponseCode;
     if (http === 200 && (code === 0 || code === '0') && json.Data != null) return { data: json.Data };
     // Only the camera's explicit answer qualifies. A missing route, malformed
@@ -224,21 +226,46 @@ Deno.serve(async request => {
         if ('reason' in result && result.reason === 'session') expired = true;
         return result;
       };
+      let intrusion_hours = false;
+      // A manual retry may follow a mid-body timeout. Request the compact
+      // comparison first on this fresh session and preserve its own time.
+      const compact = async () => {
+        const result = await next(PLAN);
+        if ('interrupted' in result && result.interrupted)
+          interrupted.push({key:'intrusionHours', ...result.interrupted});
+        return {hours:'data' in result ? intrusionHours(result.data) : null, at:new Date().toISOString()};
+      };
+      const early = batch && identity.verified && requested.length === 1 && requested[0].key === 'intrusionPlan' &&
+        body.include_meta !== false ? await compact() : null;
       for (const { key, label, group, path, write, watchful } of requested) {
         const start = Date.now();
         const result = await next(path);
         if ('interrupted' in result && result.interrupted) interrupted.push({key, ...result.interrupted, ms: Date.now() - start});
         if ('data' in result) pages.push({ key, label, group, write: write && identity.verified, watchful: !!watchful, data: result.data });
-        else unavailable.push({ key, label, group, reason: result.reason, retryable: result.reason !== 'unsupported' });
+        else {
+          const miss = { key, label, group, reason: result.reason, retryable: result.reason !== 'unsupported' };
+          unavailable.push(miss);
+          // A second interrupted page can exhaust the session. Read the compact
+          // week promptly, never using those hours as a save or Undo baseline.
+          if (key === 'intrusionPlan' && identity.verified && !expired &&
+              (result.reason === 'incomplete' || result.reason === 'timeout') &&
+              (deadline === undefined || Date.now() < deadline)) {
+            const {hours,at} = early ?? await compact();
+            if (hours) {
+              Object.assign(miss, { hours, hours_read_at: at });
+              intrusion_hours = true;
+            }
+          }
+        }
       }
+      const read_at = new Date().toISOString();
       // Diagnostic counts and allowlisted names only. Never log response values,
       // customer/site details, addresses, serials or authentication material.
-      console.info(JSON.stringify({ event: 'settings_read', camera_id: id, batch, interrupted,
+      console.info(JSON.stringify({ event: 'settings_read', camera_id: id, batch, interrupted, intrusion_hours,
         loaded: pages.map(p => p.key), missing: unavailable.map(p => [p.key, p.reason]) }));
       // For a subset, even a batch with no values must report each reason and
       // the catalog so a missing first batch never hides the remaining settings.
       if (!batch && !pages.length) return notWritten('read_unavailable', 'The camera answered, but no settings pages could be read. Try Read again.', 502, null, { identity, unavailable });
-      const read_at = new Date().toISOString();
       const includeMeta = !batch || body.include_meta !== false;
       const ac = includeMeta ? await next(CAPS[0]) : null, sc = includeMeta ? await next(CAPS[1]) : null;
       const A: any = ac && 'data' in ac ? ac.data : {}, S: any = sc && 'data' in sc ? sc.data : {};
