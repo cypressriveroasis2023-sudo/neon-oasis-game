@@ -30,11 +30,13 @@ const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 // Live on every unit since 14 Dec 2026 (James: "Yes", then "Match"). Set MATCH_WATCHFUL_LIVE=off to go back to lab only.
 const LIVE = (Deno.env.get('MATCH_WATCHFUL_LIVE') ?? 'on') !== 'off';
 const LAB = new Set(['HELIOS 012']);
-// These current IANA zone eras both use -06:00 + US daylight-saving rules.
-// Beulah has followed Central time since 2010-11-07; retain its real identifier.
+// These US zones all keep Central time today (-06:00 with US daylight saving), so Watchful's armed times copy across as is.
+// Since: North_Dakota/Center 1992, New_Salem 2003, Beulah 2010, Indiana/Knox 2006, Indiana/Tell_City 2006, Menominee 1973.
+// SolarSpotter 047_2's Watchful site reports America/North_Dakota/Center (James, 14 Dec 2026: "This is not working still").
 // This is for current recurring schedules, not historical timestamp conversion.
 // https://data.iana.org/time-zones/tzdb/northamerica
-const WATCHFUL_CENTRAL_ZONES = new Set(['America/Chicago', 'America/North_Dakota/Beulah']);
+const WATCHFUL_CENTRAL_ZONES = new Set(['America/Chicago', 'America/North_Dakota/Center', 'America/North_Dakota/New_Salem',
+  'America/North_Dakota/Beulah', 'America/Indiana/Knox', 'America/Indiana/Tell_City', 'America/Menominee']);
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const L = '/LAPI/V1.0/';
 const INFO = L + 'System/DeviceInfo';
