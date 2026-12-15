@@ -78,23 +78,49 @@ const isAuth = (m: string) => /-> 401|auth failed/i.test(m);
    One try each, so a camera never sees more than three wrong passwords a run. */
 type Cred = { username: string; password: string; alt_passwords?: string[] | null };
 const passwords = (c: Cred) => [c.password, ...(c.alt_passwords ?? [])].filter((x, i, a) => !!x && a.indexOf(x) === i);
-async function takeOne(db: any, t: Target, c: Cred) {
+/* Ways in to a camera, in order (15 Dec 2026, James: "I know COS can't fix it but you can ... Fix it for me"):
+   1. its video port (554, or the web port + 54), as before;
+   2. its own web port, through the camera's RTSP-over-HTTP tunnel, for a router that forwards the web port but not the
+      video port (SS018_1, SS263_2: tested 15 Dec 2026, a picture each);
+   3. the standard 554, only on a unit with this one camera in COS, so it can never be another camera's picture (Ranger 008:
+      COS has web port 1400, but its router forwards the standard ports; tested 15 Dec 2026).
+   The next way is tried only when the router refuses the connection, so a camera that is offline costs no more time. */
+type Route = { port: number; tunnel: boolean };
+const routes = (t: Target, alone: boolean): Route[] => {
+  const v = rtspPort(t.port), out: Route[] = [{ port: v, tunnel: false }];
+  if (t.port !== v) out.push({ port: t.port, tunnel: true });
+  if (alone && v !== 554) out.push({ port: 554, tunnel: false });
+  return out;
+};
+const refused = (m: string) => /connection refused|no route to host|tunnel refused/i.test(m);
+/** Units with exactly one Wall camera in COS (way 3 above is used only there). */
+async function loneUnits(db: any): Promise<Set<string>> {
+  const { data } = await db.from('camera_devices').select('unit_key').ilike('device_model', 'ALI-%').not('unit_key', 'is', null)
+    .or('activation_state.is.null,activation_state.neq.deactivated').limit(5000);
+  const n = new Map<string, number>();
+  for (const r of (data ?? []) as { unit_key: string }[]) n.set(r.unit_key, (n.get(r.unit_key) ?? 0) + 1);
+  return new Set([...n].filter(([, k]) => k === 1).map(([u]) => u));
+}
+async function takeOne(db: any, t: Target, c: Cred, alone = false) {
   let row: Record<string, unknown> = {};
-  for (const p of passwords(c)) {
-    row = await takeWith(db, t, c.username, p);
-    if (row.ok || !row.auth) break;
+  for (const r of routes(t, alone)) {
+    for (const p of passwords(c)) {
+      row = await takeWith(db, t, c.username, p, r);
+      if (row.ok || !row.auth) break;
+    }
+    if (row.ok || !refused(String(row.raw ?? ''))) break;
   }
-  delete row.auth;
+  delete row.auth; delete row.raw;
   return row;
 }
-async function takeWith(db: any, t: Target, u: string, p: string) {
-  const row: Record<string, unknown> = { camera_device_id: t.camera_device_id, ok: false, error: null, bytes: null, snap_path: t.snap_path, auth: false };
+async function takeWith(db: any, t: Target, u: string, p: string, route: Route = { port: rtspPort(t.port), tunnel: false }) {
+  const row: Record<string, unknown> = { camera_device_id: t.camera_device_id, ok: false, error: null, bytes: null, snap_path: t.snap_path, auth: false, raw: '' };
   try {
     let lastErr = '';
     // 12 Dec 2026 (James: "Find a way to get me results"): a stream that opens and then stops sending is tried on the
     // next stream too, ending with the smallest one (352x288), since some units only get video through when it is small.
     for (const path of [t.snap_path, '/media/video2', '/media/video1', '/media/video3'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
-      const r = await pullClip(t.host, rtspPort(t.port), path, 0, 0, u, p, false, 12_000);
+      const r = await pullClip(t.host, route.port, path, 0, 0, u, p, false, 12_000, { tunnel: route.tunnel });
       if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) { lastErr = r.stopReason; if (isAuth(r.stopReason)) break; if (/-> 4\d\d|stopped sending/.test(r.stopReason)) continue; break; }
       // the stream's own size: the SDP often has none, and guessing 1920x1080 drew small pictures in a green corner
       const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
@@ -105,7 +131,7 @@ async function takeWith(db: any, t: Target, u: string, p: string) {
       return row;
     }
     throw new Error(lastErr || 'no picture');
-  } catch (e) { row.auth = isAuth(String((e as Error)?.message || e)); row.error = plain(e); }
+  } catch (e) { const m = String((e as Error)?.message || e); row.auth = isAuth(m); row.raw = m; row.error = plain(e); }
   return row;
 }
 
@@ -178,7 +204,7 @@ Deno.serve(async request => {
     const c0 = await cred(); if (!c0) return reply({ ok: false, error: 'no stored camera login' }, 503);
     if (action === 'probe') {
       const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'no camera' }, 404);
-      const row = await takeOne(db, t, c0);
+      const row = await takeOne(db, t, c0, (await loneUnits(db)).has(t.unit_key));
       await db.rpc('cos_wall_save_v1', { p_rows: [row] });
       return reply({ ok: true, row });
     }
@@ -188,12 +214,13 @@ Deno.serve(async request => {
       const { data: targets, error } = await db.rpc('cos_wall_targets_v1', { p_limit: BATCH, p_camera: null });
       if (error) return reply({ ok: false, error: 'targets_failed' }, 502);
       const list = (targets ?? []) as Target[];
+      const lone = await loneUnits(db);
       const started = Date.now(), rows: any[] = [];
       let i = 0;
       let saved = 0;
       const flush = async () => { const part = rows.slice(saved); saved = rows.length; if (part.length) await db.rpc('cos_wall_save_v1', { p_rows: part }); };
       // 15 Dec 2026: most runs end at the platform's resource limit (HTTP 546), so each picture is saved as soon as it is taken
-      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await takeOne(db, t, c0)); await flush(); } };
+      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await takeOne(db, t, c0, lone.has(t.unit_key))); await flush(); } };
       await Promise.all(Array.from({ length: WORKERS }, worker));
       await flush();
       return reply({ ok: true, taken: rows.filter(r => r.ok).length, failed: rows.filter(r => !r.ok).length, drops: await drops, ms: Date.now() - started });
@@ -268,7 +295,7 @@ Deno.serve(async request => {
   if (action === 'snap') {
     const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'The video wall works on Alibi cameras in COS only.' }, 404);
     const c0 = await cred(); if (!c0) return reply({ error: 'COS has no stored camera login.' }, 503);
-    const row = await takeOne(db, t, c0);
+    const row = await takeOne(db, t, c0, (await loneUnits(db)).has(t.unit_key));
     await db.rpc('cos_wall_save_v1', { p_rows: [row] });
     if (!row.ok) return reply({ error: 'No picture: ' + row.error + '.' }, 502);
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(t.camera_device_id + '.mp4', 3600);
