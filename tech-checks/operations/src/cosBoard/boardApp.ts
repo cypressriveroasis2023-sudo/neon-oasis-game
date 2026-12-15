@@ -3786,6 +3786,7 @@ async function loadWall(){
     $("tabWall").hidden = false;
     if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true) WALL.drops=d.data; }catch(_){} }
     if(typeof hooks.wall.recons==="function"){ try{ const rr=await hooks.wall.recons(); if(rr && rr.ok===true) WALL.recons=rr.data; }catch(_){} }
+    if(typeof hooks.wall.avigs==="function"){ try{ const ra=await hooks.wall.avigs(); if(ra && ra.ok===true) WALL.avigs=ra.data; }catch(_){} }
     if(S.view==="wall") drawWall();
   }catch(_){ /* the tab keeps its last answer */ }
 }
@@ -4095,6 +4096,29 @@ function reconImg(p){
   return img;
 }
 
+/* Avigilon pictures (James, 15 Dec 2026: "i need to figure out a way to get my avigilon cameras and camv units to send a
+   snapshot of the camera like all the others on the video wall"). A Sniper or CAM V tile becomes one tile per camera, with
+   the still picture the server took with the stored Avigilon login. Units are matched by their key (SNIPER 311, CAMV 008). */
+function avigFor(v){
+  if(!WALL.avigs || !WALL.avigs.length || v.fam!=="Avigilon") return null;
+  const k=squash(v.k), list=WALL.avigs.filter(p=>p.url && squash(p.unit)===k);
+  return list.length ? list : null;
+}
+function avigImg(p){
+  const img=h("img",{alt:"","aria-hidden":"true",decoding:"async"});
+  WALL.apics=WALL.apics||new Map();
+  const key=p.device+"-"+p.port+"@"+p.at, have=WALL.apics.get(key);
+  if(have){ img.src=have; return img; }
+  img.className="wwait";
+  const show=()=>{
+    img.onload=()=>{ img.classList.remove("wwait"); WALL.apics.set(key,p.url); };
+    img.onerror=()=>{ img.classList.remove("wwait"); img.classList.add("wnopic"); };
+    img.src=p.url;
+  };
+  img.dataset.wall="a"+key; WALL.lazy=WALL.lazy||new Map(); WALL.lazy.set(img, show);
+  return img;
+}
+
 function drawWall(){
   const box=$("wallBody"); if(!box) return;
   if(!WALL.cams){ box.replaceChildren(h("p",{class:"note",text:"Loading the video wall…"})); return; }
@@ -4114,11 +4138,13 @@ function drawWall(){
   let list = WALL.f==="all" ? [...all, ...unitsNoPic] : WALL.f==="field" ? fieldAll : WALL.f==="nopic" ? field.filter(x=>!x.c.url && x.ust==="up") : fieldAll.filter(x=>x.ust===WALL.f);
   // a Recon unit with photos shows one tile per detector
   list=list.flatMap(x=>{ const r=x.unitOnly && reconFor(x.v); return r ? r.map(p=>Object.assign({},x,{recon:p,c:Object.assign({},x.c,{id:"r:"+p.id,camera:p.name})})) : [x]; });
+  // a Sniper or CAM V with pictures shows one tile per camera
+  list=list.flatMap(x=>{ const a=x.unitOnly && avigFor(x.v); return a ? a.map(p=>Object.assign({},x,{avig:p,c:Object.assign({},x.c,{id:"a:"+p.device+"-"+p.port,camera:p.camera})})) : [x]; });
   if(want) list=list.filter(x=>[x.c.unit,x.c.camera,x.site].some(t=>t && squash(t).includes(want)));
   const rank={down:0,issues:1,unknown:2,up:3,shop:4};
   list=list.slice().sort((a,b)=>(rank[a.ust]??5)-(rank[b.ust]??5) || a.c.unit.localeCompare(b.c.unit,undefined,{numeric:true}) || a.c.camera.localeCompare(b.c.camera,undefined,{numeric:true}));
   const unitTile=x=>h("button",{class:"wtile wunit w-"+x.st,type:"button","aria-label":x.v.name+", "+LABEL[x.st],onclick:()=>openUnit(x.v.id)},
-    h("div",{class:"wpic"},h("div",{class:"wnone",text:(x.v.fam==="Alibi" ? "No Alibi camera record on the wall for this unit" : (x.v.fam||"This")+" unit · the wall shows Alibi cameras")+" · tap to open the unit"}),
+    h("div",{class:"wpic"},h("div",{class:"wnone",text:(x.v.fam==="Alibi" ? "No Alibi camera record on the wall for this unit" : (x.v.fam==="Avigilon" ? "No picture from this unit yet (it was offline, or no camera answered)" : (x.v.fam||"This")+" unit · the wall shows Alibi, Avigilon and Recon cameras"))+" · tap to open the unit"}),
       h("span",{class:"wst",text:LABEL[x.st]})),
     h("div",{class:"wcap"},h("b",{text:x.v.name}),h("small",{text:[x.v.k!==x.v.name?x.v.k:"",x.site].filter(Boolean).join(" · ")})));
   const chip=(k,label,count)=>h("button",{class:"chip"+(k==="down"&&count?" wdown":""),type:"button","aria-pressed":String(WALL.f===k),onclick:()=>{ WALL.f=k; drawWall(); }},label+" "+count);
@@ -4130,8 +4156,17 @@ function drawWall(){
         h("span",{class:"wkind",text:p.kind==="alarm"?"Alarm photo":"Routine photo"})),
       h("div",{class:"wcap"},h("b",{text:p.name}),h("small",{text:[x.v.name,x.site,p.battery!=null?"battery "+p.battery+"%":""].filter(Boolean).join(" · ")})));
   };
+  const avigTile=x=>{ const p=x.avig, old=wallOld(p.at);
+    return h("button",{class:"wtile wrecon w-"+x.st,type:"button","aria-label":p.camera+", "+x.v.name+", "+LABEL[x.st],onclick:()=>openUnit(x.v.id)},
+      h("div",{class:"wpic"},avigImg(p),
+        h("span",{class:"wst",text:LABEL[x.st]}),
+        h("span",{class:"wage"+(old?" old":""),text:wallAge(p.at)}),
+        p.skip ? h("span",{class:"wfail",text:"Last try failed"}) : null),
+      h("div",{class:"wcap"},h("b",{text:p.camera}),h("small",{text:[x.v.name,x.site].filter(Boolean).join(" · ")})));
+  };
   const tile=x=>{
     if(x.recon) return reconTile(x);
+    if(x.avig) return avigTile(x);
     if(x.unitOnly) return unitTile(x);
     const c=x.c, old=wallOld(c.takenAt);
     return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWallBig(); }},
@@ -4142,7 +4177,7 @@ function drawWall(){
   };
   const kids=[
     h("div",{class:"wtop"},h("h2",{text:"Video wall"}),
-      h("p",{class:"note",text:"Each Alibi camera's last picture, about every 30 minutes, and each Recon detector's last photo. The numbers are units, the same as the board. Each picture's tag is that camera's own reading. Tap a picture to see it big or take a new one."})),
+      h("p",{class:"note",text:"Each Alibi, Sniper and CAM V camera's last picture, about every 30 minutes, and each Recon detector's last photo. The numbers are units, the same as the board. Each picture's tag is that camera's own reading. Tap a picture to see it big or take a new one."})),
     h("div",{class:"wstats"},
       h("div",{class:"wstat w-down"},h("b",{text:String(bc.down)}),h("span",{text:"Down"})),
       h("div",{class:"wstat w-unknown"},h("b",{text:String(bc.unknown)}),h("span",{text:"Unknown"})),

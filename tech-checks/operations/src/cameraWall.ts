@@ -95,6 +95,20 @@ export async function loadReconPicture(eventId: number, fetcher: typeof fetch = 
   } catch { return null; }
 }
 
+/* Avigilon pictures (James, 15 Dec 2026: "i need to figure out a way to get my avigilon cameras and camv units to send a
+   snapshot of the camera like all the others on the video wall"). Each camera of each Sniper and CAM V, a still picture the
+   server takes with the stored Avigilon login (about every 30 minutes); read only at the camera. */
+export type AvPic = {device: number; unit: string; port: number; camera: string; at: string; url: string | null; skip: string | null};
+export async function readAvigs(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: AvPic[]} | {ok: false; status: number}> {
+  try {
+    const r = await call({action: 'avigs'}, fetcher, token);
+    if (r.status !== 200 || !Array.isArray(r.json?.avigs)) return {ok: false, status: r.status};
+    const data = (r.json.avigs as any[]).flatMap((x): AvPic[] => Number.isInteger(x?.device) && Number.isInteger(x?.port) && typeof x?.unit === 'string'
+      ? [{device: x.device, unit: x.unit.slice(0, 80), port: x.port, camera: s(x.camera, 40) || 'Camera', at: s(x.at, 40) || '', url: pic(x.url), skip: s(x.skip, 40)}] : []).slice(0, 600);
+    return {ok: true, data};
+  } catch { return {ok: false, status: 0}; }
+}
+
 export type DropClip = {id: number; cameraId: number; unit: string; camera: string; droppedAt: string; backAt: string | null;
   state: 'waiting' | 'pulled' | 'no_video' | 'failed' | 'gave_up'; error: string | null; seconds: number | null; url: string | null};
 const clip = (v: unknown) => typeof v === 'string' && /^https:\/\/goqrnolcvqnirjmzaeyk\.supabase\.co\/storage\/v1\/object\/sign\/incident-review\//.test(v) ? v : null;

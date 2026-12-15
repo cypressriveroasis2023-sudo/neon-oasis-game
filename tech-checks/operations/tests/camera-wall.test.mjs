@@ -28,3 +28,18 @@ test('parseWall keeps the last kept JPEG and its time, and drops foreign links',
   assert.equal(b.lastThumb, null);
   assert.equal(b.lastThumbAt, null);
 });
+
+// James, 15 Dec 2026 ("make a work around to get it"): Sniper and CAM V cameras' still pictures; only camera-wall links pass.
+test('readAvigs keeps each camera and drops foreign links', async () => {
+  const {readAvigs} = await import('../src/cameraWall.ts');
+  const ok = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/avigilon/648-1400.jpg?token=t';
+  const r = await readAvigs(async () => ({status: 200, json: async () => ({avigs: [
+    {device: 648, unit: 'CAMV 008', port: 1400, camera: 'Camera 1', at: '2026-12-15T15:00:00Z', url: ok, skip: null},
+    {device: 648, unit: 'CAMV 008', port: 1500, camera: 'Camera 2', at: '2026-12-15T15:00:00Z', url: 'https://evil.example/x.jpg'},
+    {device: 'x', unit: 'CAMV 008', port: 1600}]})}), 't');
+  assert.equal(r.ok, true);
+  assert.equal(r.data.length, 2);
+  assert.equal(r.data[0].url, ok);
+  assert.equal(r.data[1].url, null);
+  assert.deepEqual(await readAvigs(async () => ({status: 403, json: async () => ({})}), 't'), {ok: false, status: 403});
+});
