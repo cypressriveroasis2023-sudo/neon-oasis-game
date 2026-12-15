@@ -1463,6 +1463,10 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-links button')].map(b => b.textContent).join('|'))).toContain('Downloaded');
   await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => /info$/.test(b.textContent)).click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk .dk-info')?.textContent || '')).toContain('matches COS');
+  // The info and history panes stay short. Return to Video without pulling another clip.
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-nav button')].find(b=>b.textContent==='Video').click());
+  expect(await inBoard(host, root=>!!root.querySelector('#cardDesk video')?.getClientRects().length)).toBe(true);
+  expect(asked.filter(a=>a.action==='clip')).toHaveLength(1);
   if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#cardDesk .dk-ev').scrollIntoView({block: 'center'})); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-desk.png'}); }
   if (info.project.name === 'mobile-390') {
     await inBoard(host, root => root.getElementById('cardDesk').scrollIntoView({block: 'start'}));

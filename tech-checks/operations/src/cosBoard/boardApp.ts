@@ -29,6 +29,7 @@ import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
 import {footageAddress, footageCustomer, footageSource, footageSuggestions, footageUnitKey, footageUnitMatches} from '../footageSearch';
+import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
@@ -1336,7 +1337,7 @@ function openCount(key){
 
 /* ---------- one unit ---------- */
 function openUnit(id){ S.openId=id; S.fold={}; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
-function closeUnit(){ S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
+function closeUnit(){ $("cardDesk")?.querySelector("video")?.pause(); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
   if(v.mhOnly) return v.place==="field"
@@ -1982,16 +1983,7 @@ function powerBox(v){
    recordings on its SD card, and recorded video. One request at a time, since a camera plays back one session.
    The desk keeps its own element per unit, so a board refresh does not wipe a search or a clip being watched. */
 const DESK = new Map();
-const DESK_LENS = [15, 30, 55];
-function deskState(v){
-  let d = DESK.get(v.k);
-  if(!d){
-    const now = Math.floor(Date.now()/1000), today = hooks.desk.toCentral(now).date;
-    d = {cams:null, camId:null, busy:"", msg:null, day:today, from:"00:00", to:"23:59", segs:null, segsFor:"", clipDate:today, clipTime:hooks.desk.toCentral(now-600).time.slice(0,5)+":00", len:30, clip:null, info:null, clips:null, el:null, body:null};
-    DESK.set(v.k, d);
-  }
-  return d;
-}
+cleanups.push(()=>{ for (const desk of DESK.values()) desk.destroy(); DESK.clear(); });
 /* Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Drawn by boardCamSet.ts; the settings
    are read and saved through the camset hook, and the area editor uses the camera's Wall picture. */
 let CAMSET=null;
@@ -2050,65 +2042,12 @@ async function camPicture(id){
 }
 function deskBox(v){
   if(!hooks || !hooks.desk || S.can!==true || !v.u || v.u.s!=="v" || v.mhOnly) return null;
-  const d = deskState(v);
-  if(!d.el){
-    d.body = h("div",{class:"desk-body"});
-    d.sum = h("span",{class:"fl",text:"Find recordings · pull a clip · camera info"});
-    const sum = h("summary",null,h("span",{class:"ft",text:"Camera Desk"}),d.sum);
-    d.el = h("details",{class:"box fold desk",id:"cardDesk"},sum,d.body);
-    boldPaint(d.el, "Camera Desk", sum);
-    d.el.addEventListener("toggle",()=>{ if(d.el.open && !d.cams && !d.busy) deskLoad(v, d); });
+  let desk = DESK.get(v.k);
+  if(!desk){
+    desk = makeDesk({h, desk:hooks.desk, unit:v.k, save:deskSaveButton, can:()=>S.can===true});
+    DESK.set(v.k,desk);
   }
-  deskDraw(v, d);
-  return d.el;
-}
-async function deskRun(v, d, label, job){
-  if(d.busy) return;
-  d.busy = label; d.msg = {run:true, text:label}; deskDraw(v, d);
-  try{ await job(); }
-  catch(_){ d.msg = {err:true, text:"Something went wrong. Try again."}; }
-  finally{ d.busy = ""; if(d.msg && d.msg.run) d.msg = null; deskDraw(v, d); }
-}
-function deskLoad(v, d){
-  return deskRun(v, d, "Getting this unit's cameras…", async ()=>{
-    const [c, k] = await Promise.all([hooks.desk.cameras(v.k), hooks.desk.clips(v.k)]);
-    if(!c.ok){ d.msg = {err:true, text:c.error}; return; }
-    d.cams = c.data; d.camId = d.camId || (c.data[0] && c.data[0].id) || null;
-    d.clips = k.ok ? k.data : null;
-    if(!c.data.length) d.msg = {err:true, text:"COS has no Alibi cameras on this unit, so there is nothing to search."};
-  });
-}
-function deskCam(d){ return d.cams && d.cams.find(c=>c.id===d.camId); }
-function deskSearch(v, d){
-  const b = hooks.desk.toUnix(d.day, d.from), e = hooks.desk.toUnix(d.day, d.to) + 59;
-  if(!isFinite(b) || !isFinite(e) || e<=b){ d.msg={err:true,text:"Pick a day and a From time before the To time."}; deskDraw(v,d); return; }
-  const cam = deskCam(d); if(!cam) return;
-  return deskRun(v, d, "Asking "+cam.name+" for its recordings…", async ()=>{
-    const r = await hooks.desk.search(cam.id, b, e);
-    if(!r.ok){ d.msg={err:true,text:r.error}; d.segs=null; return; }
-    d.segs = {list:r.data, b, e, cam:cam.name}; d.segsFor = cam.id+"|"+b+"|"+e;
-    if(!r.data.length) d.msg={text:cam.name+" has no recording between those times."};
-  });
-}
-function deskPull(v, d){
-  const cam = deskCam(d); if(!cam) return;
-  const t = hooks.desk.toUnix(d.clipDate, d.clipTime);
-  if(!isFinite(t)){ d.msg={err:true,text:"Pick the day and the time the clip starts."}; deskDraw(v,d); return; }
-  if(t > Date.now()/1000 - 30){ d.msg={err:true,text:"Pick a start time in the past."}; deskDraw(v,d); return; }
-  return deskRun(v, d, "Pulling "+d.len+" s from "+cam.name+". Usually a few seconds; keep this card open.", async ()=>{
-    const r = await hooks.desk.clip(cam.id, t, d.len);
-    if(!r.ok){ d.msg={err:true,text:r.error}; return; }
-    d.clip = r.data;
-    const k = await hooks.desk.clips(v.k); if(k.ok) d.clips = k.data;
-  });
-}
-function deskInfo(v, d){
-  const cam = deskCam(d); if(!cam) return;
-  return deskRun(v, d, "Reading "+cam.name+"'s own page…", async ()=>{
-    const r = await hooks.desk.info(cam.id);
-    if(!r.ok){ d.msg={err:true,text:r.error}; d.info=null; return; }
-    d.info = r.data;
-  });
+  return desk.el;
 }
 /* "1:20:05 PM": seconds only when they are not :00, since a clip start is picked to the second. */
 const deskTime = sec => { const [H,M,Sx] = hooks.desk.toCentral(sec).time.split(":").map(Number); return ((H%12)||12)+":"+String(M).padStart(2,"0")+(Sx?":"+String(Sx).padStart(2,"0"):"")+" "+(H<12?"AM":"PM"); };
@@ -2163,99 +2102,26 @@ function deskKeepButton(c, caseName, after){
   };
   return c.keptUrl ? h("a",{class:"dk-go alt",href:c.keptUrl,target:"_blank",rel:"noopener"},"In Drive ✓ · Open") : b;
 }
-function deskClipBlock(c){
-  if(!c || !c.url) return null;
-  const name = (c.camera+"_"+hooks.desk.toCentral(c.begin).date+"_"+hooks.desk.toCentral(c.begin).time.replace(/:/g,"-")+".mp4").replace(/[^A-Za-z0-9_.-]+/g,"_");
-  return h("div",null,
-    h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}),
-    h("p",{class:"note",text:c.camera+" · "+deskDay(c.begin)+" · "+deskClipLength(c)+(c.size?" · "+c.size:"")+(c.bytes?" · "+deskMb(c.bytes):"")}),
-    h("div",{class:"dk-links"},
-      deskSaveButton(c.url, name, c.file),
-      c.file ? deskKeepButton(c, null) : h("button",{class:"dk-go alt",type:"button",onclick:()=>{ try{ navigator.clipboard.writeText(c.url).then(()=>toast("Link copied. Anyone with it can watch for 7 days."),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy link")),
-    c.file ? h("p",{class:"note",text:"On this phone only. Save / Send preserves this file. Keep in Drive retrieves the original requested camera window again; recording gaps and playback timing can change the returned length."}) : null);
-}
 function deskClipLength(c){
   return Math.round(c.seconds)+" s video"+(c.requestedSeconds ? " · "+c.requestedSeconds+" s requested" : "");
-}
-function deskDraw(v, d){
-  if(!d.body) return;
-  const busy = !!d.busy, cam = deskCam(d);
-  const hero = h("div",{class:"dk-hero"},boldIcon("desk"),h("div",null,h("b",{text:"Recorded video, straight from the camera"}),h("span",{text:"COS signs in to the camera with its stored login and only reads. Times are Central."})));
-  hero.firstChild.style.setProperty("--tone","#f2c14e");
-  const kids = [hero];
-  const step = (n, title, ...rest) => h("div",{class:"dk-step"},h("h4",null,h("span",{class:"n",text:String(n)}),title),...rest);
-  if(d.cams && d.cams.length){
-    kids.push(h("div",{class:"dk-cams",role:"group","aria-label":"Camera"},d.cams.map(c=>h("button",{class:"dk-cam",type:"button","aria-pressed":String(c.id===d.camId),disabled:busy,
-      onclick:()=>{ if(d.camId!==c.id){ d.camId=c.id; d.info=null; d.segs=null; d.msg=null; deskDraw(v,d); } }},boldIcon("cam"),h("span",{title:c.name},c.name.replace(/^.*\/\s*/,"") || c.name,c.port ? h("small",{text:"Port "+c.port}) : null)))));
-    /* 1. find recordings */
-    const inp = (type, value, set, extra) => h("input",Object.assign({type,value,disabled:busy,onchange:ev=>{ set(ev.target.value); }},extra||{}));
-    const s1 = [h("div",{class:"dk-row"},
-        h("label",null,"Day",inp("date",d.day,x=>{d.day=x; d.clipDate=x;})),
-        h("label",null,"From",inp("time",d.from,x=>d.from=x)),
-        h("label",null,"To",inp("time",d.to,x=>d.to=x)),
-        h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>deskSearch(v,d)},"Find recordings"))];
-    if(d.segs && d.segs.list.length && d.segs.cam===(cam&&cam.name)){
-      const {list,b,e} = d.segs, span = e-b, pct = x => Math.max(0,Math.min(100,(x-b)/span*100));
-      const bar = h("div",{class:"dk-bar",title:"Tap to set the clip start there"},list.map(s=>h("i",{class:s.motion?"m":null,style:"left:"+pct(s.begin)+"%;width:"+Math.max(s.motion?1:.4,pct(s.end)-pct(s.begin))+"%"})));
-      bar.addEventListener("click",ev=>{ const r=bar.getBoundingClientRect(); const t=Math.round(b+(ev.clientX-r.left)/r.width*span);
-        const c=hooks.desk.toCentral(t); d.clipDate=c.date; d.clipTime=c.time; d.msg=null; deskDraw(v,d); });
-      const rec = list.filter(s=>!s.motion).reduce((a,s)=>a+(s.end-s.begin),0), mot = list.filter(s=>s.motion);
-      const hrs = x => (x/3600 >= 10 ? Math.round(x/3600) : Math.round(x/360)/10)+" h";
-      const tk = sec => { const [H,M] = hooks.desk.toCentral(sec).time.split(":").map(Number); return ((H%12)||12)+(M?":"+String(M).padStart(2,"0"):"")+" "+(H<12?"AM":"PM"); };
-      const ticks = [0,.25,.5,.75,1].map(f=>h("span",{style:"left:"+(f*100)+"%",text:tk(Math.round(b+f*span))}));
-      s1.push(h("div",{class:"dk-stats"},
-          h("div",{class:"dk-stat rec"},h("b",{text:hrs(rec)}),h("span",{text:"recorded of "+hrs(span)})),
-          h("div",{class:"dk-stat mot"},h("b",{text:String(mot.length)}),h("span",{text:"motion event"+(mot.length===1?"":"s")})),
-          h("div",{class:"dk-stat gap"},h("b",{text:hrs(Math.max(0,span-rec))}),h("span",{text:"not recorded"}))),
-        bar, h("div",{class:"dk-ticks"},...ticks),
-        h("div",{class:"dk-key"},h("span",null,h("i",{class:"r"}),"Recorded"),h("span",null,h("i",{class:"m"}),"Motion"),h("span",null,h("i",{class:"g"}),"No recording"),h("span",{text:"Tap the bar to start a clip there"})),
-        h("p",{class:"note",text:"Recorded "+Math.round(rec/60)+" of "+Math.round(span/60)+" minutes"+(mot.length?" · "+mot.length+" motion event"+(mot.length===1?"":"s"):" · no motion events")+"."}));
-      if(mot.length) s1.push(h("ul",{class:"dk-ev"},mot.slice(0,60).map(s=>h("li",null,h("span",{text:"Motion "+deskTime(s.begin)+" – "+deskTime(s.end)}),
-        /* James, 12 Dec 2026 ("clicking the motion clips, I don't get anything"): one tap pulls the clip, from 5 s before
-           the motion, long enough to cover it (up to 55 s) */
-        h("button",{type:"button",disabled:busy,onclick:()=>{ const st=Math.max(s.begin-5,b), c=hooks.desk.toCentral(st);
-          d.clipDate=c.date; d.clipTime=c.time; d.len=DESK_LENS.find(n=>n>=s.end-st+5)||DESK_LENS[DESK_LENS.length-1]; d.msg=null; deskPull(v,d); }},"Pull this clip")))));
-    }
-    kids.push(step(1,"Find recordings",...s1));
-    /* 2. pull a clip */
-    kids.push(step(2,"Pull a clip",
-      h("div",{class:"dk-row"},
-        h("label",null,"Day",inp("date",d.clipDate,x=>d.clipDate=x)),
-        h("label",null,"Starts at",inp("time",d.clipTime,x=>d.clipTime=x.length===5?x+":00":x,{step:"1"})),
-        h("label",null,"Length",h("select",{disabled:busy,onchange:ev=>{ d.len=Number(ev.target.value); }},DESK_LENS.map(n=>h("option",{value:String(n),selected:n===d.len},n+" seconds")))),
-        h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>deskPull(v,d)},"Pull clip"))));
-  }
-  if(d.msg) kids.push(h("p",{class:"dk-msg"+(d.msg.err?" err":d.msg.run?" run":""),role:"status","aria-live":"polite",text:d.msg.text}));
-  if(d.clip) kids.push(deskClipBlock(d.clip));
-  if(d.cams && d.cams.length){
-    /* 3. camera info */
-    const s3=[];
-    if(d.info && cam && d.info.camera===cam.name){
-      const rows=[["Address",d.info.address],["Model",d.info.model],["Firmware",d.info.firmware],["Hardware",d.info.hardware],["Serial",d.info.serial ? d.info.serial+(d.info.serialMatches?" · matches COS":" · does NOT match COS") : null,d.info.serial ? (d.info.serialMatches?"good":"bad") : null],["MAC",d.info.mac]].filter(x=>x[1]);
-      const dl=h("dl",{class:"dk-info"}); for(const [a,b,c] of rows) dl.append(h("div",null,h("dt",{text:a}),h("dd",{class:c||null,text:b}))); s3.push(dl);
-    }
-    s3.push(h("div",{class:"dk-links"},h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>deskInfo(v,d)},d.info && cam && d.info.camera===cam.name ? "Read again" : "Read "+(cam?cam.name:"camera")+" info")));
-    kids.push(step(3,"Camera info",...s3));
-    /* clips already pulled */
-    if(d.clips && d.clips.length){
-      kids.push(h("div",{class:"dk-step"},h("h4",null,boldIcon("clip"),"Clips pulled for this unit (last 30 days)"),
-        h("ul",{class:"dk-ev clips"},d.clips.map(c=>h("li",null,h("span",{text:c.camera+" · "+deskDay(c.begin)+" · "+Math.round(c.seconds)+" s"+(c.by?" · "+c.by.replace(/@.*/,""):"")}),
-          h("button",{type:"button",disabled:busy,onclick:()=>{ d.clip=c; deskDraw(v,d); }},"Play"))))));
-    }
-  } else if(!d.cams && !busy && !d.msg){
-    kids.push(h("button",{class:"dk-go",type:"button",onclick:()=>deskLoad(v,d)},"Open the Camera Desk"));
-  }
-  d.sum.textContent = busy ? d.busy : d.clip ? "Clip ready · "+d.clip.camera : "Find recordings · pull a clip · camera info";
-  /* keep a playing video: only redraw when it is not the same clip already on screen */
-  const playing = d.body.querySelector("video");
-  if(playing && d.clip && playing.getAttribute("src")===d.clip.url){
-    const keep = playing.parentElement;
-    d.body.replaceChildren(...kids.map(k=>k && k.querySelector && k.querySelector("video") ? keep : k).filter(Boolean));
-  } else d.body.replaceChildren(...kids.filter(Boolean));
 }
 function drawPanel(){
   const v = S.vmap && S.vmap[S.openId]; if(!v){ closeUnit(); return; }
   if(v.mhOnly){ drawMhPanel(v); return; }
+  // Reparenting a focused native time field loses its active segment. Keep this unit's
+  // editor in place during a background read, and render pending changes on blur.
+  const desk = DESK.get(v.k)?.el;
+  if(S.can===true && v.u?.s==="v" && desk?.isConnected && desk.open && desk.contains(root.activeElement) && root.activeElement?.matches("input,select")){
+    const field=root.activeElement;
+    if(!field.dataset.pendingPanel){
+      field.dataset.pendingPanel="true";
+      field.addEventListener("blur",()=>setTimeout(()=>{
+        delete field.dataset.pendingPanel;
+        if(S.openId===v.id && desk.isConnected) drawPanel();
+      },0),{once:true});
+    }
+    return;
+  }
   const u=v.u, P=$("panel");
   const src = u.s==="v" ? "Star4Live" : u.s==="a" ? (u.w ? "Router (InHand)" : "COS's own check") : "Recon cloud";
   let reading;
