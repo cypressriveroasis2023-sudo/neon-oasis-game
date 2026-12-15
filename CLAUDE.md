@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15** — **Email a vendor**. The camera card, Tech Check vendor v4 SQL and `cos-vendor-request` work together. Check the signed-in profile and Google mailbox on every send. Keep verified Eyeforce evidence private and specific to each mHelp assignment. See `tech-checks/docs/db-changes/20261215_vendor_mailboxes.md`.
+
 - **2026-12-15** — Field router coverage on cards and InHand Routers. Keep the additive inventory in cos_router_details_v1 (Tech Check, Owner/IT). Record and rollback in tech-checks/docs/db-changes/20261215_router_product_inventory.sql. Preserve exact Product ID, unit and serial checks, explicit holds and camera-address conflicts. No assignment changes.
 
 - **2026-12-15** — **Background camera firmware**. Owner/IT confirmations save a per-unit queue, surfaced in Firmware activity. Tech Check worker rechecks identity and offer, records a single start, then verifies twice. No browser or cron-secret starts. Job 49 checks for due work every 20 seconds. Three blank IPC model labels filled from exact provider serial matches. Firmware and phone/desktop tests, operational notes and rollback in `tech-checks/docs/db-changes/20261215_firmware.md`. No live camera upgrades during release checks.

@@ -1,13 +1,14 @@
 // Vendor emails from the unit card (cos-vendor-request, Tech Check). The Owner sends all of them;
 // approved IT sends the Eyeforce account add and unit swap forms.
 // The server holds the templates and sends; the card only fills the blanks and shows the result.
+import {authorizeVendor, prepareGoogle} from './vendorGoogle';
 import {readParentAccessToken} from './cosPowerAlarms';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-vendor-request';
 export type VendorField = {key: string; label: string; required: boolean; hint?: string; long?: boolean; options?: string[];
   labels?: Record<string, string>; section?: string; secret?: boolean; row?: number; group?: string; col?: string};
 export type VendorTemplate = {title: string; button: string; to: string; fields: VendorField[]; sheet: 'sim' | 'monitoring' | null; who?: 'owner' | 'fleet'; form?: boolean; defaults: Record<string, string>};
-export type VendorMail = {to: string; cc: string; subject: string; body: string};
+export type VendorMail = {from: string; fromEmail: string; to: string; cc: string; subject: string; body: string};
 export type VendorRecent = {kind: string; state: string; by: string; at: string; to: string; subject: string; sheet: string | null; error: string | null};
 
 async function call(body: unknown, fetcher: typeof fetch = fetch): Promise<{status: number; json: any}> {
@@ -25,10 +26,15 @@ export async function vendorTemplates(): Promise<Record<string, VendorTemplate>>
   if (status !== 200 || !json?.templates) throw Object.assign(new Error(said(json, 'Vendor emails are not available right now.')), {denied: status === 401 || status === 403});
   return json.templates;
 }
-export async function vendorPreview(kind: string, values: Record<string, string>): Promise<{mail?: VendorMail; form?: string | null; missing?: string[]}> {
-  const {status, json} = await call({action: 'preview', kind, values});
+type VendorReview = {fingerprint: string; product?: string; email: string; client?: string};
+export async function vendorPreview(kind: string, values: Record<string, string>, product?: string): Promise<{mail?: VendorMail; review?: VendorReview; form?: string | null; missing?: string[]}> {
+  const {status, json} = await call({action: 'preview', kind, values, product});
   if (status !== 200) throw new Error(said(json, 'The email could not be prepared.'));
-  return json.ok ? {mail: json.mail, form: typeof json.form === 'string' ? json.form : null} : {missing: Array.isArray(json.missing) ? json.missing : ['Something is missing.']};
+  if (!json?.ok) return {missing: Array.isArray(json?.missing) ? json.missing : ['Something is missing.']};
+  if (!json.mail?.fromEmail || !json.fingerprint) throw new Error('COS could not verify the sender. Reload the card.');
+  if (json.google_client) await prepareGoogle();
+  const review = {fingerprint: json.fingerprint, email: json.mail.fromEmail, product, client: json.google_client};
+  return {mail: json.mail, review, form: typeof json.form === 'string' ? json.form : null};
 }
 export type VendorCamera = {name: string; type: string; ip: string; port: string; serial: string};
 export async function vendorCameras(unit: string): Promise<VendorCamera[]> {
@@ -44,32 +50,47 @@ export async function vendorForm(kind: string, values: Record<string, string>): 
   const a = document.createElement('a'); a.href = url; a.download = String(json.name || 'Eyeforce form.xlsx');
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-export async function vendorSend(kind: string, values: Record<string, string>, requestId: string): Promise<{state: string; sheet: string; error: string}> {
-  const {status, json} = await call({action: 'send', kind, values, request_id: requestId});
+export async function vendorSend(kind: string, values: Record<string, string>, requestId: string, review: VendorReview, stillOpen: () => boolean): Promise<{state: string; sheet: string; error: string; warning?: string}> {
+  const google_code = review.client ? await authorizeVendor(review.client, review.email) : undefined;
+  if (!stillOpen()) throw new Error('The preview closed. Nothing was sent.');
+  const {status, json} = await call({action: 'send', kind, values, request_id: requestId, fingerprint: review.fingerprint, product: review.product, google_code});
   if (status !== 200) throw new Error(said(json, 'The email could not be sent.'));
   if (Array.isArray(json?.missing)) throw new Error('Fill in: ' + json.missing.join(', '));
-  return {state: String(json?.state || 'failed'), sheet: String(json?.sheet || ''), error: String(json?.error || '')};
+  return {warning: field(json?.warning), state: String(json?.state || 'failed'), sheet: String(json?.sheet || ''), error: String(json?.error || '')};
 }
 export async function vendorRecent(unit: string): Promise<VendorRecent[]> {
   const {status, json} = await call({action: 'recent', unit});
   return status === 200 && Array.isArray(json?.recent) ? json.recent.slice(0, 10) : [];
 }
-export type VendorCheck = {account_ok: boolean; can_send?: boolean; can_edit_sheets?: boolean; sheet_opens?: boolean; error?: string};
-export async function vendorCheck(): Promise<VendorCheck> {
-  const {status, json} = await call({action: 'check'});
+export type VendorCheck = {email?: string; google_required?: boolean; google_client?: string; verified?: boolean; account_ok: boolean; can_send?: boolean; can_edit_sheets?: boolean; sheet_opens?: boolean; error?: string};
+export async function vendorCheck(google_code?: string): Promise<VendorCheck> {
+  const {status, json} = await call({action: 'check', google_code});
   return status === 200 && json ? json : {account_ok: false, error: said(json, 'The Google connection could not be checked.')};
 }
 
-// The unit's saved Eyeforce account number (EYE...). Set once; Remove account and Swap unit fill it in.
-export type VendorAccount = {eye: string | null; by?: string | null; at?: string | null; how?: string | null};
-const account = (v: any): VendorAccount => ({eye: v && typeof v.eye === 'string' && /^EYE\d{3,8}$/.test(v.eye) ? v.eye : null,
-  by: v && typeof v.by === 'string' ? v.by.slice(0, 80) : null, at: v && typeof v.at === 'string' ? v.at : null, how: v && typeof v.how === 'string' ? v.how : null});
-export async function vendorAccount(unit: string): Promise<VendorAccount> {
-  const {status, json} = await call({action: 'account', unit});
-  return status === 200 ? account(json?.account) : {eye: null};
+// Optional no-send verification uses the same origin, scope and mailbox checks as Send.
+export async function verifyVendorGmail(check: VendorCheck): Promise<VendorCheck> {
+  if (!check.google_client || !check.email) throw new Error('A company mailbox is required.');
+  const result = await vendorCheck(await authorizeVendor(check.google_client, check.email));
+  if (result.email !== check.email || !result.verified) throw new Error(result.error || 'Check the signed-in account and try again.');
+  return result;
 }
-export async function vendorAccountSet(unit: string, eye: string): Promise<VendorAccount> {
-  const {status, json} = await call({action: 'account_set', unit, eye});
+
+// The unit's saved Eyeforce account number (EYE...). Set once; Remove account and Swap unit fill it in.
+export type VendorAccount = {product?: string; address?: string; customer?: string; site?: string; shared?: number; job?: string; sim?: string; issue?: string; eye: string | null; by?: string | null; at?: string | null; how?: string | null};
+const field = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, 250) : undefined;
+const account = (v: any): VendorAccount => ({
+  product: field(v?.product), customer: field(v?.customer), address: field(v?.address), site: field(v?.site),
+  job: field(v?.job), sim: field(v?.sim), shared: Number(v?.shared) || 0, issue: field(v?.issue),
+  eye: v && typeof v.eye === 'string' && /^EYE\d{3,8}$/.test(v.eye) ? v.eye : null,
+  by: v && typeof v.by === 'string' ? v.by.slice(0, 80) : null, at: v && typeof v.at === 'string' ? v.at : null, how: v && typeof v.how === 'string' ? v.how : null});
+export async function vendorAccount(unit: string, product?: string): Promise<VendorAccount> {
+  const {status, json} = await call({action: 'account', unit, product});
+  if (status !== 200 || !json?.account) throw new Error('Could not load site details.');
+  return account(json.account);
+}
+export async function vendorAccountSet(unit: string, eye: string, product?: string): Promise<VendorAccount> {
+  const {status, json} = await call({action: 'account_set', unit, eye, product});
   if (status !== 200 || json?.ok !== true) throw new Error(said(json, 'The account number could not be saved.'));
   return account(json.account);
 }

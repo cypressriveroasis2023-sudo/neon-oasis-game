@@ -474,7 +474,7 @@ test('Waiting on vendor lists every open email, flags old and failed ones, and a
   expect(await textOf(host, 'mgVen')).toContain('COS saves it on Helios 002');
   await typeIn(host, '#mgVen input[aria-label="Eyeforce account number"]', '174');
   expect(await inRow('00000000-0000-4000-8000-00000000a001', 'Mark done')).toBe(true);
-  await expect.poll(() => textOf(host, 'mgVen')).toContain('An Eyeforce account number looks like EYE17351.');
+  await expect.poll(() => textOf(host, 'mgVen')).toContain('Enter EYE followed by 3 to 8 digits.');
   expect(seen.some(r => r.action === 'close')).toBe(false);
   await typeIn(host, '#mgVen input[aria-label="Eyeforce account number"]', 'eye17400');
   await typeIn(host, '#mgVen input[aria-label="Note"]', 'Felipe confirmed');

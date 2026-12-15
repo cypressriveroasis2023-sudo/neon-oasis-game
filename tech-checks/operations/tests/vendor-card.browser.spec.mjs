@@ -39,7 +39,7 @@ async function vendorServer(page, {deny = false, sheet = 'added A290:I290'} = {}
     if (req.action === 'recent') return route.fulfill({headers, json: {recent: seen.some(r => r.action === 'send') ? [{kind: 'sim_cancel_simetry', state: 'sent', by: 'James Martin', at: fresh, to: 'support@simetry.com', subject: 'SIM cancellation request - SPOTTER 002 - SIM 89852350825066019344', sheet, error: null}] : []}});
     if (!/^\d{19,20}$/.test(req.values?.sim || '')) return route.fulfill({headers, json: {ok: false, missing: ['SIM number (ICCID)']}});
     const mail = {to: 'support@simetry.com', cc: 'IT@camerasonsite.com', subject: 'SIM cancellation request - ' + req.values.unit + ' - SIM ' + req.values.sim, body: 'Hello Simetry Support,\n\nPlease cancel service on the SIM card below.\n\nThank you,\n\nJames Martin'};
-    if (req.action === 'preview') return route.fulfill({headers, json: {ok: true, mail}});
+    if (req.action === 'preview') return route.fulfill({headers, json: {ok: true, fingerprint:'owner-preview', mail:{...mail, fromEmail:'jmartin@camerasonsite.com'}}});
     return route.fulfill({headers, json: {ok: true, state: 'sent', sheet, by: 'James Martin', to: mail.to}});
   });
   return seen;
@@ -50,8 +50,7 @@ async function board(page) {
   return host;
 }
 
-test('a SIM cancellation from the unit card: pick, fill the SIM, see the exact email, send once, logged to the sheet', async ({page}, info) => {
-  test.skip(info.project.name !== 'mobile-390', 'one phone size is enough here');
+test('a SIM cancellation from the unit card: pick, fill the SIM, see the exact email, send once, logged to the sheet', async ({page}) => {
   const host = await board(page);
   const seen = await vendorServer(page);
   await openUnit(host, 'Spotter 002');
@@ -79,8 +78,7 @@ test('a SIM cancellation from the unit card: pick, fill the SIM, see the exact e
   expect(sends[0].request_id).toMatch(/^[0-9a-f-]{36}$/);
 });
 
-test('when the sheet cannot be written, the card says to add the row by hand', async ({page}, info) => {
-  test.skip(info.project.name !== 'mobile-390', 'one phone size is enough here');
+test('when the sheet cannot be written, the card says to add the row by hand', async ({page}) => {
   const host = await board(page);
   await vendorServer(page, {sheet: 'failed (403)'});
   await openUnit(host, 'Spotter 002');
@@ -92,8 +90,7 @@ test('when the sheet cannot be written, the card says to add the row by hand', a
   await expect.poll(() => venText(host)).toContain('The deactivation sheet was NOT updated (failed (403)). Add the row by hand.');
 });
 
-test('a sign-in the server refuses (Service) never sees the vendor box', async ({page}, info) => {
-  test.skip(info.project.name !== 'mobile-390', 'one phone size is enough here');
+test('a sign-in the server refuses (Service) never sees the vendor box', async ({page}) => {
   const host = await board(page);
   await vendorServer(page, {deny: true});
   await openUnit(host, 'Spotter 002');
@@ -111,7 +108,7 @@ async function formServer(page) {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     const req = route.request().postDataJSON(); seen.push(req);
     if (req.action === 'templates') return route.fulfill({headers, json: {owner: false, templates: Object.fromEntries(['monitor_add', 'monitor_swap'].map(k => [k, {...REAL[k], defaults: DEFAULTS[k]}]))}});
-    if (req.action === 'check') return route.fulfill({headers, json: {account_ok: true, can_send: true, can_edit_sheets: false, sheet_opens: false}});
+    if (req.action === 'check') return route.fulfill({headers, json: {account_ok: true, email: 'thopper@camerasonsite.com', verified: !!req.google_code, can_send: true, can_edit_sheets: false, sheet_opens: false}});
     if (req.action === 'recent') return route.fulfill({headers, json: {recent: []}});
     if (req.action === 'cameras') return route.fulfill({headers, json: {cameras: [
       {name: 'SPOTTER 002 / Cam 1', type: 'IP Camera', ip: '38.1.2.3', port: '1400 web, 1454 RTSP', serial: 'S1'},
@@ -119,7 +116,7 @@ async function formServer(page) {
     if (req.action === 'account') return route.fulfill({headers, json: {account: {eye: null}}});
     const {values, missing} = check(req.kind, req.values);
     if (missing.length) return route.fulfill({headers, json: {ok: false, missing}});
-    if (req.action === 'preview') return route.fulfill({headers, json: {ok: true, mail: render(req.kind, values, {name: 'Teddy Hopper', james: false, it: true}), form: cifFileName(req.kind, values)}});
+    if (req.action === 'preview') return route.fulfill({headers, json: {ok: true, fingerprint:'it-preview', google_client: 'test-client', mail: render(req.kind, values, {name: 'Teddy Hopper', email:'thopper@camerasonsite.com', james: false, it: true}), form: cifFileName(req.kind, values)}});
     return route.fulfill({headers, json: {ok: true, state: 'sent', sheet: 'not_logged_here', by: 'Teddy Hopper', to: 'techops@eyeforce.com'}});
   });
   return seen;
@@ -144,10 +141,15 @@ test('approved IT sees the same vendor actions, without permission to send cance
 
 const pick = (host, label, value) => inBoard(host, (root, [wanted, text]) => { const f = root.querySelector('#venBox [aria-label="' + wanted + '"]'); f.value = text; f.dispatchEvent(new Event('change', {bubbles: true})); return f.value; }, [label, value]);
 
-test('IT fills the Eyeforce account form on the card: cameras from COS, plain problems, the email and the attached form', async ({page}, info) => {
-  test.skip(info.project.name !== 'mobile-390', 'one phone size is enough here');
+test('IT fills the Eyeforce account form on the card: cameras from COS, plain problems, the email and the attached form', async ({page}) => {
   const host = await board(page);
   const seen = await formServer(page);
+  await page.route('https://accounts.google.com/gsi/client', route => route.fulfill({contentType:'text/javascript',
+    body:`window.google={accounts:{oauth2:{initCodeClient(opts){return {requestCode(){
+      if(opts.login_hint!=='thopper@camerasonsite.com'||opts.client_id!=='test-client') throw Error('wrong mailbox');
+      if (!window.attempted) { window.attempted=true; opts.error_callback(); }
+      else opts.callback({code:'test-code'});
+    }}}}}};`}));
   await openUnit(host, 'Spotter 002');
   await expect.poll(() => venText(host)).toContain("Fill in Eyeforce's form here");
   const start = await venText(host);
@@ -182,16 +184,24 @@ test('IT fills the Eyeforce account form on the card: cameras from COS, plain pr
   const mail = await venText(host);
   for (const part of ['techops@eyeforce.com', 'CIF Clayton at Tour 18', 'Juan Perez, super, 832-555-0101', 'Camera logins and passwords are in the attached form, tab 3.', 'Teddy Hopper']) expect(mail).toContain(part);
   expect(mail).not.toContain('secret-1');
+  expect(mail).toContain('Fromthopper@camerasonsite.com');
+  expect(mail).not.toMatch(/jmartin|James Martin/i);
+  await tap(host, 'Send email');
+  await expect.poll(() => venText(host)).toContain('Nothing was sent');
+  expect(seen.filter(r => r.action === 'send')).toHaveLength(0);
+  await tap(host, 'Check Gmail without sending');
+  await expect.poll(() => venText(host)).toContain('Gmail verified.');
+  expect(seen.filter(r => r.action === 'send')).toHaveLength(0);
   await tap(host, 'Send email');
   await expect.poll(() => venText(host)).toContain('Sent to techops@eyeforce.com.');
   const send = seen.filter(r => r.action === 'send');
   expect(send).toHaveLength(1);
+  expect(send[0]).toMatchObject({google_code:'test-code', fingerprint:'it-preview'});
   expect(send[0].values).toMatchObject({unit: 'Spotter 002', cam1_name: 'SPOTTER 002 / Cam 1', cam2_password: 'secret-1', s_mon_start: 'Same as above'});
 });
 
 // The Eyeforce account number is saved on the unit once, and Remove account starts with it filled in.
-test('the Eyeforce account number is added on the card, checked, and fills Remove account', async ({page}, info) => {
-  test.skip(info.project.name !== 'mobile-390', 'one phone size is enough here');
+test('the Eyeforce account number is added on the card, checked, and fills Remove account', async ({page}) => {
   const host = await board(page);
   const seen = [], saved = {};
   await page.route(VENDOR, async route => {
@@ -207,11 +217,13 @@ test('the Eyeforce account number is added on the card, checked, and fills Remov
     return route.fulfill({headers, json: {ok: false, missing: ['x']}});
   });
   await openUnit(host, 'Spotter 002');
-  await expect.poll(() => venText(host)).toContain('None saved for this unit yet.');
+  await expect.poll(() => venText(host)).toContain('No verified number for this site.');
   await tap(host, 'Add it');
+  expect(await venText(host)).not.toContain('null');
+  expect(await inBoard(host, root => root.querySelector('#venAcct input').placeholder)).not.toMatch(/EYE[0-9]+/);
   await type(host, 'Eyeforce account number', '17351');
   await tap(host, 'Save number');
-  await expect.poll(() => venText(host)).toContain('An Eyeforce account number looks like EYE17351.');
+  await expect.poll(() => venText(host)).toContain('Enter EYE followed by 3 to 8 digits.');
   expect(seen.some(r => r.action === 'account_set')).toBe(false);
   await type(host, 'Eyeforce account number', ' eye 17351');
   await tap(host, 'Save number');
@@ -219,4 +231,36 @@ test('the Eyeforce account number is added on the card, checked, and fills Remov
   expect(seen.filter(r => r.action === 'account_set')).toEqual([{action: 'account_set', unit: 'Spotter 002', eye: 'EYE17351'}]);
   await tap(host, 'Remove account');
   expect(await inBoard(host, root => root.querySelector('#venBox [aria-label="Account to remove"]').value)).toBe('EYE17351');
+});
+
+test('verified site and EYE fill the unit card and removal form, with a warning for a shared site', async ({page}) => {
+  const host=await board(page);
+  await page.route(VENDOR, async route=>{
+    const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization, content-type','access-control-allow-methods':'POST, OPTIONS'};
+    if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
+    const req=route.request().postDataJSON();
+    const result={
+      templates:{templates:REAL},
+      check:{account_ok:true,email:'staff@camerasonsite.com',can_send:true},
+      recent:{recent:[]},
+      account:{account:{eye:'EYE78901',product:'1234',site:'Lake Park',customer:'Example Co: Lake Park',address:'100 Main St',shared:5,how:'verified_site'}},
+    };
+    return route.fulfill({headers,json:result[req.action] || {}});
+  });
+  await openUnit(host,'Spotter 002');
+  await expect.poll(()=>venText(host)).toContain('EYE78901 · verified for this site');
+  const fits=await inBoard(host,root=>{
+    const box=root.getElementById('venBox');
+    box.open=true;
+    return box.scrollWidth<=box.clientWidth+2 && [...box.querySelectorAll('.vlabel')].every(label=>label.getBoundingClientRect().left>=box.getBoundingClientRect().left);
+  });
+  expect(fits).toBe(true);
+  for(const part of ['staff@camerasonsite.com','Lake Park','Example Co','100 Main St','A# 1234']) expect(await venText(host)).toContain(part);
+  await tap(host,'Remove account');
+  expect(await venText(host)).toContain('5 units are at this site');
+  for (const [label,value] of [['Eyeforce account number','EYE78901'],['Site','Lake Park'],['Address','100 Main St'],['Customer','Example Co']])
+    expect(await inBoard(host,(root,k)=>root.querySelector('#venBox [aria-label="'+k+'"]').value,label)).toBe(value);
+  await tap(host,'Back');
+  await tap(host,'Swap unit at account');
+  expect(await inBoard(host,root=>root.querySelector('#venBox [aria-label="Eyeforce account number"]').value)).toBe('EYE78901');
 });

@@ -475,7 +475,10 @@ const FIX_CSS = `
 .fixdone{font-size:13.5px;color:var(--tx2);padding:6px 2px;border-top:1px solid var(--line)}
 `;
 const VENDOR_CSS = `
-.ven .vlabel{margin:12px 0 6px;font-weight:800;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--tx2)}
+#venBox .vlabel{margin:12px 0 6px!important;position:static;transform:none;font-weight:800;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--tx2)}
+#venBox .vinfo{display:grid;gap:4px;margin:10px 0;padding:12px;border:1px solid var(--line2);border-radius:12px;overflow-wrap:anywhere}
+#venBox .vinfo small{color:var(--tx2);font-size:14px}
+#venBox .kv dd,#venBox .note{overflow-wrap:anywhere;min-width:0}
 .ven .vbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
 .ven .vbtn{min-height:52px;border:0;border-radius:12px;padding:12px 14px;font-weight:800;font-size:15.5px;background:var(--s2);color:var(--tx);box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer}
 .ven .vbtn.vsend{background:#c8102e;color:#fff;box-shadow:none}
@@ -1337,7 +1340,7 @@ function openCount(key){
 
 /* ---------- one unit ---------- */
 function openUnit(id){ S.openId=id; S.fold={}; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
-function closeUnit(){ $("cardDesk")?.querySelector("video")?.pause(); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
+function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; $("cardDesk")?.querySelector("video")?.pause(); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
   if(v.mhOnly) return v.place==="field"
@@ -1752,56 +1755,90 @@ function openBox(v){
 function logBox(){ return null; }
 /* Email a vendor (James, 25 Nov): cancel a SIM with Vendera or Simetry, or add / remove / swap a unit at an Eyeforce
    account (Stages and Watchful). The server keeps one template per request, the same every time; the card fills the
-   blanks it knows, shows the exact email, and sends it with one tap. Owner only: it goes out from James's Gmail. */
+   blanks it knows, shows the exact email, and sends it with one tap. The server verifies the sender for every action. */
 const VEN = { conn:null, denied:false, unit:null, tpls:null, err:"", kind:null, vals:{}, mail:null, missing:[], busy:false, result:null, id:null, recent:null, open:{}, cams:0, camMsg:"", form:null, account:null, acct:null };
 function vendorBox(v, mm){
   if(!hooks || !hooks.vendor || VEN.denied) return null;
-  if(VEN.unit!==v.name){ Object.assign(VEN,{unit:v.name,kind:null,vals:{},mail:null,missing:[],result:null,id:null,recent:null,account:null,acct:null}); vendorRecentLoad(v.name); vendorAccountLoad(v.name); }
+  const product=String(v.u?.pid||"").trim()||undefined;
+  if(VEN.unit!==v.name || VEN.product!==product){
+    Object.assign(VEN,{unit:v.name,product,kind:null,vals:{},mail:null,review:null,missing:[],result:null,id:null,recent:null,account:null,acct:null,busy:false});
+    vendorRecentLoad(v.name); vendorAccountLoad(v.name);
+  }
   const box=h("div",{class:"box ven",id:"venBox"},h("h3",{text:"Email a vendor"}));
   if(!VEN.tpls){
     if(!VEN.err && !VEN.busy){ VEN.busy=true; hooks.vendor.templates().then(t=>{ VEN.tpls=t; VEN.err=""; if(typeof hooks.vendor.check==="function") hooks.vendor.check().then(c=>{ VEN.conn=c; drawPanel(); },()=>{}); },e=>{ if(e&&e.denied) VEN.denied=true; else VEN.err=(e&&e.message)||"Vendor emails are not available right now."; }).finally(()=>{ VEN.busy=false; drawPanel(); }); }
     box.append(h("p",{class:"note",text: VEN.err || "Loading…"})); return box;
   }
-  const known={unit:v.name, customer:(mm&&mm.rec.cust)||"", site:v.site||"", address:(mm&&mm.rec.addr)||""};
-  if(VEN.account && VEN.account.eye) known.eye=VEN.account.eye;
+  const a=VEN.account||{}, rec=product && mm?.rec.id===product && !mm.fuzzy ? mm.rec : null;
+  const known={unit:v.name, customer:(a.customer||rec?.cust||"").split(":")[0].trim(), site:a.site||v.site||a.customer||"",
+    address:a.address||rec?.addr||v.u?.ta||v.u?.ad||"", eye:a.eye||"", sim:a.sim||"", job:a.job||"",
+    date:new Intl.DateTimeFormat("en-US",{timeZone:TZ,month:"2-digit",day:"2-digit",year:"numeric"}).format(new Date())};
   const start=kind=>{ const t=VEN.tpls[kind]; VEN.kind=kind; VEN.mail=null; VEN.missing=[]; VEN.result=null; VEN.id=crypto.randomUUID();
     VEN.vals=Object.assign({}, t.defaults||{}, Object.fromEntries(t.fields.map(f=>[f.key, known[f.key]!==undefined ? known[f.key] : (t.defaults||{})[f.key]||""])));
     VEN.open={}; VEN.cams=0; VEN.camMsg=""; VEN.form=null;
     // Eyeforce forms: today's date, and the unit's cameras from COS for the camera tab (an account add only; a swap asks which unit went in).
-    if(t.form){ VEN.vals.date=VEN.vals.date||new Intl.DateTimeFormat("en-US",{timeZone:TZ,month:"2-digit",day:"2-digit",year:"numeric"}).format(new Date());
+    if(t.form){
       if(t.fields.some(f=>f.key==="s_sun_start")) VEN.vals.cams_total=VEN.vals.cams_total||String((v.u&&v.u.n)||"");
       VEN.cams=1; if(kind==="monitor_add") vendorCams(v.name); }
     drawPanel(); };
   const groups=[["SIM card",["sim_cancel_vendera","sim_cancel_simetry"]],["Monitoring account (Stages and Watchful)",["monitor_add","monitor_remove","monitor_swap"]]];
   const c=VEN.conn, owner=!!VEN.tpls.sim_cancel_vendera;
-  if(c && (!c.account_ok || c.can_send===false)) box.append(h("p",{class:"note s-down",role:"alert",text:"COS cannot send email from "+(owner?"your":"James's")+" Gmail right now"+(c.error?": "+c.error:".")+" Nothing will be sent until the Google connection is fixed."}));
+  if(c && (!c.account_ok || c.can_send===false)) box.append(h("p",{class:"note s-down",role:"alert",text:c.error||"Check your company Gmail connection before sending."}));
   else if(owner && c && (c.can_edit_sheets===false || c.sheet_opens===false)) box.append(h("p",{class:"note s-issues",text:"COS can send the emails, but it cannot write to the deactivation sheet yet. After a SIM or monitoring cancellation, add the row by hand."}));
   if(!VEN.kind){
-    box.append(h("p",{class:"note",text: owner ? "Pick what you need. COS fills in what it knows, shows you the exact email, and sends it from your Gmail with IT@ in copy."
-      : "Fill in Eyeforce's form here. COS emails it to Eyeforce TechOps from James's Gmail, with IT@ in copy and the filled form attached."}));
+    if(c?.email) box.append(h("p",{class:"note",text:"From "+c.email+" · IT copied"}));
+    box.append(h("p",{class:"note",text:owner?"Review the details before you send.":"Fill in Eyeforce's form here. Review the attachment and send from your company Gmail."}));
+    const info=h("div",{class:"vinfo"},h("b",{text:known.site||known.unit}));
+    for(const line of [known.customer!==known.site && known.customer,known.address,
+        [known.unit,(a.product||product) && "A# "+(a.product||product),v.u?.n && v.u.n+" cameras"].filter(Boolean).join(" · "),
+        known.job && "mHelp job "+known.job, known.sim && "SIM "+known.sim]){
+      if(line) info.append(h("small",{text:line}));
+    }
+    const acct=vendorAccountRow(v); if(acct) info.append(acct);
+    box.append(info);
     const approvalLabels={sim_cancel_vendera:"Cancel SIM: Vendera",sim_cancel_simetry:"Cancel SIM: Simetry",monitor_remove:"Remove account"};
     if(Object.keys(approvalLabels).some(k=>!VEN.tpls[k])){
       box.append(h("p",{class:"note",id:"venOwnerOnly",text:"Only the owner can send SIM cancellation or monitoring account removal requests."}));
     }
     for(const [label,kinds] of groups){
       const buttons=kinds.flatMap(k=>VEN.tpls[k]
-        ? [h("button",{class:"vbtn",type:"button",onclick:()=>start(k)},VEN.tpls[k].button)]
+        ? [h("button",{class:"vbtn",type:"button",disabled:!!hooks.vendor.account && !VEN.account,onclick:()=>start(k)},VEN.tpls[k].button)]
         : approvalLabels[k] ? [h("button",{class:"vbtn",type:"button",disabled:true,"aria-describedby":"venOwnerOnly"},
             approvalLabels[k])] : []);
       if(buttons.length) box.append(h("p",{class:"vlabel",text:label}),h("div",{class:"vbtns"},...buttons));
     }
-    const acct=vendorAccountRow(v); if(acct) box.append(acct);
+
   } else {
     const t=VEN.tpls[VEN.kind];
     box.append(h("div",{class:"vhead"},h("b",{text:t.title}),h("button",{class:"lk",type:"button",disabled:VEN.busy,onclick:()=>{ VEN.kind=null; drawPanel(); }},"Back")));
+    if(VEN.kind==="monitor_remove" && a.shared>1 && !VEN.result)
+      box.append(h("p",{class:"note s-issues",role:"alert",text:a.shared+" units are at this site. This email asks Eyeforce to remove the entire account."}));
+    if(VEN.kind==="monitor_add" && a.eye && !VEN.result)
+      box.append(h("p",{class:"note s-issues",text:"This site already has "+a.eye+". Only continue if you need a separate new account."}));
     if(VEN.result){
       const r=VEN.result, ok=r.state==="sent";
       box.append(h("p",{class:"big "+(ok?"s-up":"s-down"),role:ok?"status":"alert",text: ok ? "Sent to "+t.to+"." : r.state==="review" ? r.error : "Not sent. "+(r.error||"")}));
+      if(ok && r.warning) box.append(h("p",{class:"note s-issues",role:"alert",text:r.warning}));
       if(ok && t.sheet) box.append(h("p",{class:"note",text: /^added/.test(r.sheet) ? "Added to the deactivation sheet ("+r.sheet.replace(/^added /,"")+")." : "The deactivation sheet was NOT updated ("+r.sheet+"). Add the row by hand."}));
       box.append(h("div",{class:"vbtns"},h("button",{class:"vbtn",type:"button",onclick:()=>{ VEN.kind=null; VEN.result=null; drawPanel(); }},"Done")));
     } else if(VEN.mail){
       const m=VEN.mail;
-      box.append(h("dl",{class:"kv"},h("dt",{text:"To"}),h("dd",{text:m.to}),h("dt",{text:"Copy"}),h("dd",{text:m.cc}),h("dt",{text:"Subject"}),h("dd",{text:m.subject}),
+      if(VEN.review?.client) {
+        const email=m.fromEmail, id=VEN.id;
+        const verify=h("button",{type:"button",class:"lk",disabled:VEN.busy,onclick:async()=>{
+          if(VEN.busy) return;
+          VEN.busy=true; VEN.sendError=""; drawPanel();
+          try{
+            const result=await hooks.vendor.verify({email,google_client:VEN.review.client});
+            if(VEN.id===id) VEN.conn=result;
+          }catch(e){ if(VEN.id===id) VEN.sendError=e.message||"Google did not verify this mailbox."; }
+          if(VEN.id===id){ VEN.busy=false; drawPanel(); }
+        }},"Check Gmail without sending");
+        box.append(h("p",{class:"note"},"When you send, choose "+email+" in Google. ",
+          c?.verified && c.email===email ? "Gmail verified." : verify));
+      }
+      if(VEN.sendError) box.append(h("p",{class:"note s-down",role:"alert",text:VEN.sendError}));
+      box.append(h("dl",{class:"kv"},h("dt",{text:"From"}),h("dd",{text:m.fromEmail}),h("dt",{text:"To"}),h("dd",{text:m.to}),h("dt",{text:"Copy"}),h("dd",{text:m.cc}),h("dt",{text:"Subject"}),h("dd",{text:m.subject}),
           VEN.form?h("dt",{text:"Attached"}):null, VEN.form?h("dd",{},VEN.form," ",h("button",{class:"lk",type:"button",disabled:VEN.busy,onclick:()=>vendorOpenForm()},"Open it")):null),
         h("pre",{class:"vmail",text:m.body}),
         h("div",{class:"vbtns"},
@@ -1879,9 +1916,10 @@ function vendorFormFields(t, box){
 function camCount(){ let n=0; for(let i=1;i<=16;i++) if(["name","type","ip","port","login","password","serial","audio"].some(k=>(VEN.vals["cam"+i+"_"+k]||"").trim())) n=i; return n; }
 async function vendorCams(unit){
   if(!hooks.vendor.cameras) return;
+  const id=VEN.id, valid=()=>VEN.id===id && (VEN.vals.new_unit||VEN.vals.unit||"").trim()===unit && !VEN.mail;
   VEN.camMsg="Looking up "+unit+"'s cameras in COS…"; drawPanel();
   try{
-    const list=await hooks.vendor.cameras(unit);
+    const list=await hooks.vendor.cameras(unit); if(!valid()) return;
     if(!list.length){ VEN.camMsg="COS has no cameras on record for "+unit+". Type them in."; }
     else {
       for(let i=1;i<=16;i++) for(const k of ["name","type","ip","port","serial"]) delete VEN.vals["cam"+i+"_"+k];
@@ -1889,7 +1927,7 @@ async function vendorCams(unit){
       VEN.cams=list.length;
       VEN.camMsg=list.length+" camera"+(list.length===1?"":"s")+" filled in from COS. Add the login and password for each, and whether it has audio.";
     }
-  }catch(_){ VEN.camMsg="COS could not look up the cameras. Type them in."; }
+  }catch(_){ if(!valid()) return; VEN.camMsg="COS could not look up the cameras. Type them in."; }
   drawPanel();
 }
 async function vendorOpenForm(){
@@ -1899,44 +1937,69 @@ async function vendorOpenForm(){
 }
 /* The unit's Eyeforce account number: saved once, then Remove account and Swap unit fill it in. */
 function vendorAccountRow(v){
-  if(typeof hooks.vendor.account!=="function" || !VEN.account) return null;
+  if(typeof hooks.vendor.account!=="function") return null;
+  if(!VEN.account) return h("small",{role:"status",text:"Checking Eyeforce and site details…"});
   const a=VEN.account, e=VEN.acct, wrap=h("div",{id:"venAcct"},h("p",{class:"vlabel",text:"Eyeforce account number"}));
   if(e){
-    wrap.append(h("label",{class:"mgfield"},"Account number for "+v.name,h("input",{class:"tin",type:"text",maxlength:"12",placeholder:"EYE17351","aria-label":"Eyeforce account number",value:e.text,oninput:x=>{ e.text=x.target.value; }}),
+    wrap.append(h("label",{class:"mgfield"},"Account number for "+v.name,h("input",{class:"tin",type:"text",maxlength:"12",placeholder:"EYE + digits","aria-label":"Eyeforce account number",value:e.text,oninput:x=>{ e.text=x.target.value; }}),
         h("span",{class:"note",text:"Leave it empty and save to clear it."})),
-      e.err ? h("p",{class:"note s-down",role:"alert",text:e.err}) : null,
+      ...(e.err ? [h("p",{class:"note s-down",role:"alert",text:e.err})] : []),
       h("div",{class:"vbtns"},h("button",{class:"vbtn vsend",type:"button",disabled:e.busy,onclick:()=>vendorAccountSave(v.name)},e.busy?"Saving…":"Save number"),
         h("button",{class:"vbtn alt",type:"button",disabled:e.busy,onclick:()=>{ VEN.acct=null; drawPanel(); }},"Cancel")));
     return wrap;
   }
-  wrap.append(h("p",{class:"note"},a.eye ? h("b",{text:a.eye}) : "None saved for this unit yet.",
-    a.eye ? (a.how==="camera_record" ? " · from the camera record" : a.by ? " · saved by "+a.by : "") : "", " ",
+  if(a.issue){
+    wrap.append(h("p",{class:"note s-issues",role:"status",text:a.issue}),
+      h("button",{class:"lk",type:"button",onclick:()=>{VEN.account=null; vendorAccountLoad(v.name); drawPanel();}},"Check again"));
+    return wrap;
+  }
+  wrap.append(h("p",{class:"note"},a.eye ? h("b",{text:a.eye}) : "No verified number for this site.",
+    a.eye ? (a.how==="verified_site" ? " · verified for this site" : a.by ? " · saved by "+a.by : "") : "", " ",
     h("button",{class:"lk",type:"button",onclick:()=>{ VEN.acct={text:a.eye||"",err:"",busy:false}; drawPanel(); }},a.eye?"Change":"Add it")));
   return wrap;
 }
-async function vendorAccountLoad(unit){ if(typeof hooks.vendor.account!=="function") return; try{ const a=await hooks.vendor.account(unit); if(VEN.unit===unit){ VEN.account=a; drawPanel(); } }catch(_){} }
+async function vendorAccountLoad(unit){
+  if(typeof hooks.vendor.account!=="function") return;
+  const product=VEN.product, run=VEN.lookup=crypto.randomUUID();
+  const account=await hooks.vendor.account(unit,product).catch(()=>({issue:"Site details could not be loaded."}));
+  if(VEN.unit===unit && VEN.lookup===run){ VEN.account=account; drawPanel(); }
+}
 async function vendorAccountSave(unit){
   const e=VEN.acct; if(!e || e.busy) return;
   const eye=String(e.text||"").toUpperCase().replace(/\s/g,"");
-  if(eye && !/^EYE\d{3,8}$/.test(eye)){ e.err="An Eyeforce account number looks like EYE17351."; drawPanel(); return; }
+  if(eye && !/^EYE\d{3,8}$/.test(eye)){ e.err="Enter EYE followed by 3 to 8 digits."; drawPanel(); return; }
   e.busy=true; e.err=""; drawPanel();
-  try{ const a=await hooks.vendor.accountSet(unit, eye); if(VEN.unit===unit){ VEN.account=a; VEN.acct=null; } toast(eye ? eye+" is saved on "+unit+"." : "The account number is cleared.", 6000); }
+  try{ const a=await hooks.vendor.accountSet(unit, eye, VEN.account?.product||VEN.product); if(VEN.unit===unit && VEN.acct===e){ VEN.account=a; VEN.acct=null; } toast(eye ? eye+" is saved on "+unit+"." : "The account number is cleared.", 6000); }
   catch(x){ e.busy=false; e.err=(x&&x.message)||"The account number could not be saved."; }
   drawPanel();
 }
 async function vendorRecentLoad(unit){ try{ const r=await hooks.vendor.recent(unit); if(VEN.unit===unit){ VEN.recent=r; drawPanel(); } }catch(_){} }
 async function vendorPreview(){
-  VEN.busy=true; VEN.missing=[]; drawPanel();
-  try{ const r=await hooks.vendor.preview(VEN.kind, VEN.vals); if(r.mail){ VEN.mail=r.mail; VEN.form=r.form||null; } else VEN.missing=r.missing||[]; }
-  catch(e){ VEN.missing=[(e&&e.message)||"The email could not be prepared."]; }
-  VEN.busy=false; drawPanel();
+  if(VEN.busy) return;
+  const id=VEN.id, values={...VEN.vals};
+  VEN.busy=true; VEN.missing=[]; VEN.sendError=""; drawPanel();
+  try{
+    const r=await hooks.vendor.preview(VEN.kind, values, VEN.account?.product||VEN.product);
+    if(VEN.id!==id) return;
+    if(r.mail){ VEN.vals=values; VEN.mail=r.mail; VEN.form=r.form||null; VEN.review=r.review; }
+    else VEN.missing=r.missing||[];
+  } catch(e){ if(VEN.id===id) VEN.missing=[(e&&e.message)||"The email could not be prepared."]; }
+  if(VEN.id===id){ VEN.busy=false; drawPanel(); }
 }
 async function vendorSend(){
-  if(VEN.busy) return; VEN.busy=true; drawPanel();
-  try{ VEN.result=await hooks.vendor.send(VEN.kind, VEN.vals, VEN.id); }
-  catch(e){ VEN.result={state:"failed",sheet:"",error:(e&&e.message)||"The email could not be sent."}; }
+  if(VEN.busy || !VEN.review) return;
+  const id=VEN.id, active=()=>VEN.id===id && !!VEN.mail && !!S.openId;
+  VEN.busy=true; VEN.sendError=""; drawPanel();
+  try{
+    const result=await hooks.vendor.send(VEN.kind, VEN.vals, id, VEN.review, active);
+    if(!active()) return;
+    VEN.result=result;
+  }catch(e){
+    if(!active()) return;
+    VEN.sendError=(e&&e.message)||"Check Sent mail before retrying.";
+  }
   VEN.busy=false; drawPanel(); vendorRecentLoad(VEN.unit);
-  if(VEN.kind==="monitor_swap") vendorAccountLoad(VEN.unit);
+  if(VEN.kind==="monitor_swap" && VEN.result?.state==="sent") vendorAccountLoad(VEN.unit);
   if(VQ.data) vqLoad();
 }
 function histBox(v){ const hist=(v.u && v.u.hx)||[]; return hist.length ? h("div",{class:"box"},h("h3",{text:"Set by hand on this unit"}),h("ul",{class:"hist"},hist.map(x=>histLi(x,null)))) : null; }
@@ -3018,7 +3081,7 @@ function mgVendors(){
         h("span",{class:"sub",text: sent ? "Sent to "+r.to+" by "+r.by+(r.at?" · "+mgWhen(r.at):"")+(days(r)>=3?" · no answer marked in "+days(r)+" days":"")
           : r.state==="review" ? "Gmail did not answer. Check your Sent folder to see if it went."+(r.at?" · "+mgWhen(r.at):"") : "Not sent"+(r.error?": "+r.error:".")+(r.at?" · "+mgWhen(r.at):"")})),
       closing ? h("div",{style:"grid-column:1 / -1;display:flex;flex-direction:column;gap:8px"},
-        sent && r.kind==="monitor_add" ? h("label",{class:"mgfield"},"Eyeforce account number from their reply (optional)",h("input",{class:"tin",type:"text",maxlength:"12",placeholder:"EYE17351","aria-label":"Eyeforce account number",value:c.eye,oninput:e=>{ c.eye=e.target.value; }}),
+        sent && r.kind==="monitor_add" ? h("label",{class:"mgfield"},"Eyeforce account number from their reply (optional)",h("input",{class:"tin",type:"text",maxlength:"12",placeholder:"EYE + digits","aria-label":"Eyeforce account number",value:c.eye,oninput:e=>{ c.eye=e.target.value; }}),
           h("span",{class:"note",text:"COS saves it on "+r.unit+", so Remove account and Swap unit fill it in later."})) : null,
         h("label",{class:"mgfield"},"Note (optional)",h("input",{class:"tin",type:"text",maxlength:"300","aria-label":"Note",value:c.note,oninput:e=>{ c.note=e.target.value; }})),
         c.err ? h("p",{class:"note",role:"alert",text:c.err}) : null,
@@ -3039,7 +3102,7 @@ function mgVendors(){
 async function vqClose(){
   const c=VQ.close; if(!c || VQ.busy) return;
   const eye=String(c.eye||"").toUpperCase().replace(/\s/g,"");
-  if(eye && !/^EYE\d{3,8}$/.test(eye)){ c.err="An Eyeforce account number looks like EYE17351."; mgDraw("ven"); return; }
+  if(eye && !/^EYE\d{3,8}$/.test(eye)){ c.err="Enter EYE followed by 3 to 8 digits."; mgDraw("ven"); return; }
   VQ.busy=true; c.err=""; mgDraw("ven");
   try{ VQ.data=await hooks.vendor.close(c.id, String(c.note||"").trim(), eye); VQ.close=null; toast(eye ? "Done. "+eye+" is saved on the unit." : "Done.", 6000); }
   catch(x){ c.err=(x && x.message) || "That could not be saved."; }
