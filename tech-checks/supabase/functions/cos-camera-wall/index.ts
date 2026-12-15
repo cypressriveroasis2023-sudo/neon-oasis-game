@@ -192,7 +192,8 @@ Deno.serve(async request => {
       let i = 0;
       let saved = 0;
       const flush = async () => { const part = rows.slice(saved); saved = rows.length; if (part.length) await db.rpc('cos_wall_save_v1', { p_rows: part }); };
-      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await takeOne(db, t, c0)); if (rows.length - saved >= 8) await flush(); } };
+      // 15 Dec 2026: most runs end at the platform's resource limit (HTTP 546), so each picture is saved as soon as it is taken
+      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await takeOne(db, t, c0)); await flush(); } };
       await Promise.all(Array.from({ length: WORKERS }, worker));
       await flush();
       return reply({ ok: true, taken: rows.filter(r => r.ok).length, failed: rows.filter(r => !r.ok).length, drops: await drops, ms: Date.now() - started });
@@ -226,10 +227,17 @@ Deno.serve(async request => {
       for (const f of files ?? []) have.add('thumbs/' + f.name);
       if (!files || files.length < 1000) break;
     }
-    await Promise.all([sign(withPic), sign(thumbs.filter(t => have.has(t)))]);
-    return reply({ cameras: rows.map(r => ({ id: r.camera_device_id, unit: r.unit_key, camera: r.camera, placement: r.placement, customer: r.customer,
+    // James, 14 Dec 2026 ("I Need this video wall to work all the time"): the newest JPEG any device made for each camera,
+    // even when the camera has a newer picture since, so a phone shows it at once (with its own time) while it makes the new one
+    const newest = new Map<number, { path: string; at: number }>();
+    for (const p of have) { const m = /^thumbs\/(\d+)-(\d+)\.jpg$/.exec(p); if (!m) continue; const id = Number(m[1]), at = Number(m[2]); const o = newest.get(id); if (!o || at > o.at) newest.set(id, { path: p, at }); }
+    const lastFor = (r: any) => { const n = newest.get(r.camera_device_id); return n && n.path !== (r.taken_at ? thumbPath(r.camera_device_id, r.taken_at) : '') ? n : null; };
+    const lasts = rows.map(lastFor).filter((n): n is { path: string; at: number } => !!n).map(n => n.path);
+    await Promise.all([sign(withPic), sign(thumbs.filter(t => have.has(t))), sign(lasts)]);
+    return reply({ cameras: rows.map(r => { const n = lastFor(r); return { id: r.camera_device_id, unit: r.unit_key, camera: r.camera, placement: r.placement, customer: r.customer,
       takenAt: r.taken_at, triedAt: r.tried_at, ok: r.ok, error: r.error, url: urls.get(r.camera_device_id + '.mp4') ?? null,
-      thumb: r.taken_at ? urls.get(thumbPath(r.camera_device_id, r.taken_at)) ?? null : null })) });
+      thumb: r.taken_at ? urls.get(thumbPath(r.camera_device_id, r.taken_at)) ?? null : null,
+      lastThumb: n ? urls.get(n.path) ?? null : null, lastThumbAt: n ? new Date(n.at * 1000).toISOString() : null }; }) });
   }
   if (action === 'recons') {
     try { return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) }); }

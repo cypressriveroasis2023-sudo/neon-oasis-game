@@ -5,7 +5,7 @@ import {readParentAccessToken} from './cosPowerAlarms';
 
 // us-east-1: the region whose connections the camera routers accept (cron sends the same; 11 Dec 2026, taps from a phone landed elsewhere and were refused)
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-wall?forceFunctionRegion=us-east-1';
-export type WallCamera = {id: number; unit: string; camera: string; placement: string | null; customer: string | null; takenAt: string | null; triedAt: string | null; ok: boolean; error: string | null; url: string | null; thumb: string | null};
+export type WallCamera = {id: number; unit: string; camera: string; placement: string | null; customer: string | null; takenAt: string | null; triedAt: string | null; ok: boolean; error: string | null; url: string | null; thumb: string | null; lastThumb: string | null; lastThumbAt: string | null};
 export type WallResult = {ok: true; data: WallCamera[]} | {ok: false; status: number; error?: string};
 
 const s = (v: unknown, max = 160) => typeof v === 'string' ? v.slice(0, max) : null;
@@ -15,7 +15,8 @@ export function parseWall(v: any): WallCamera[] | null {
   if (!v || !Array.isArray(v.cameras)) return null;
   return v.cameras.flatMap((c: any): WallCamera[] => typeof c?.id === 'number' && typeof c?.unit === 'string' && typeof c?.camera === 'string'
     ? [{id: c.id, unit: c.unit.slice(0, 80), camera: c.camera.slice(0, 80), placement: s(c.placement, 10), customer: s(c.customer, 120),
-      takenAt: s(c.takenAt, 40), triedAt: s(c.triedAt, 40), ok: c.ok === true, error: s(c.error), url: pic(c.url), thumb: pic(c.thumb)}] : []);
+      takenAt: s(c.takenAt, 40), triedAt: s(c.triedAt, 40), ok: c.ok === true, error: s(c.error), url: pic(c.url), thumb: pic(c.thumb),
+      lastThumb: pic(c.lastThumb), lastThumbAt: s(c.lastThumbAt, 40)}] : []);
 }
 
 async function call(body: Record<string, unknown>, fetcher: typeof fetch, token?: string | null) {

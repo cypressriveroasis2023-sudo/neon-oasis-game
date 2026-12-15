@@ -1730,6 +1730,42 @@ test('the Wall shows kept JPEGs at once and keeps them when you come back', asyn
   expect(state.errors).toEqual([]);
 });
 
+// James, 14 Dec 2026 (9:32 PM, "I Need this video wall to work all the time"): most tiles went black after the wall got
+// newer pictures, because each tile dropped the picture it had while the phone made the new one. A tile now shows the
+// newest JPEG any device made for that camera at once, with that picture's own (older) time and an updating mark, then the
+// current picture takes its place with the current time.
+test('the Wall never goes black: an older picture shows with its own time until the new one is ready', async ({page}) => {
+  const {host, state} = await phoneBoard(page);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  // the current picture's JPEG comes late, as on a phone working down a long list; no video decoder is needed here
+  let release; const newReady = new Promise(r => { release = r; });
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    if (body.action === 'drops') return route.fulfill({status: 200, headers: cors, json: {drops: []}});
+    return route.fulfill({status: 200, headers: cors, json: {cameras: [
+      {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: new Date(Date.now() - 6 * 60000).toISOString(), ok: true,
+        url: base + '1.mp4?token=t', thumb: base + 'thumbs/1-1791306000.jpg?token=t', lastThumb: base + 'thumbs/1-1791304200.jpg?token=t', lastThumbAt: new Date(Date.now() - 36 * 60000).toISOString()}]}});
+  });
+  await page.route('**/storage/v1/object/sign/camera-wall/thumbs/1-1791304200.jpg**', route => route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.from([0xff, 0xd8, 0xff, 0xd9])}));
+  await page.route('**/storage/v1/object/sign/camera-wall/thumbs/1-1791306000.jpg**', async route => { await newReady; return route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9])}); });
+  await page.route('**/storage/v1/object/sign/camera-wall/1.mp4**', route => route.fulfill({status: 404}));
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  // the older picture at once, not a dark tile, marked as updating
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wage').classList.contains('wupd'))).toBe(true);
+  const olderSrc = await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').getAttribute('src'));
+  // the new picture replaces it with the current time
+  release();
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wage').classList.contains('wupd')), {timeout: 15000}).toBe(false);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').getAttribute('src'))).not.toBe(olderSrc);
+  // and the tile is never dark on the way
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').classList.contains('wnopic'))).toBe(false);
+  expect(state.errors).toEqual([]);
+});
+
 // James, 13 Dec 2026 ("Still slow. Still not loading them all"): a picture with no kept JPEG is turned into one by the
 // phone's own decoder from the clip (no hidden player), and the JPEG is handed back so the next phone gets it at once.
 test('the Wall turns a clip into a picture with the fast decoder and hands the JPEG back', async ({page}) => {
