@@ -129,7 +129,7 @@ test('a missing, mismatched or ambiguous receipt is never acknowledged as accept
 
 test('the tab and activity are wired for Owner and IT and issue commands only through the hook', () => {
   const app = read('../src/cosBoard/boardApp.ts'), card = read('../src/cosBoard/boardFirmware.ts'), landing = read('../src/CosBoardLanding.tsx');
-  assert.match(app, /camSetBox\(v\), fwBox\(v\)/);
+  assert.match(app, /label:"Firmware",box:fwBox\(v\)/);
   assert.match(card, /dep\.can\(\)!==true/);
   assert.match(card, /api\.enqueue\(d\.unit,selected\)/);
   assert.doesNotMatch(card, /\bfetch\(|supabase\.co|Try anyway|localStorage/);

@@ -61,7 +61,7 @@ async function firmwareBoard(page, it = false) {
   const openCard = async () => {
     await press('.tile.t-up');
     await press('#list .row');
-    await press(it ? '[aria-controls="cardFirmware"]' : '#cardFirmware > summary');
+    await press('[aria-controls="cardFirmware"]');
     await expect.poll(() => text('#cardFirmware')).toContain(version);
   };
   return {host, state, calls, jobs, text, press, openCard};
