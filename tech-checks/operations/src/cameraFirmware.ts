@@ -7,7 +7,7 @@ type FwLast = {at: string; ok: boolean; by: string; before: string | null; after
 export type FwCamera = {
   id: number; camera: string; model: string | null; serial: string | null; verified: boolean;
   actualModel: string | null; actualSerial: string | null; version: string | null; latest: string | null;
-  state: string; note: string | null; progress: FwProgress; last: FwLast;
+  state: string; note: string | null; progress: FwProgress; last: FwLast; reviewKey?: number;
 };
 export type FwCheck = {unit: string; live: boolean; cameras: FwCamera[]};
 export type FwJob = {
@@ -30,6 +30,16 @@ function last(v: any): FwLast {
   return {at: str(v.at, 40) || '', ok: v.ok === true, by: str(v.by) || '', before: exact(v.before), after: exact(v.after), result: str(v.result, 20) || ''};
 }
 
+// A warning is a different kind of offer. Never downgrade it to a normal batch item.
+export function firmwareOfferMode(c: FwCamera): 'update' | 'review_one' | null {
+  if (c?.verified !== true || !Number.isSafeInteger(c.id) || c.id <= 0 ||
+      ![c.model, c.serial, c.version, c.latest].every(exact) || c.version === c.latest ||
+      (c.actualModel != null && c.actualModel !== c.model) || (c.actualSerial != null && c.actualSerial !== c.serial)) return null;
+  if (c.state === 'update' && c.reviewKey == null) return 'update';
+  if (c.state === 'review_one' && typeof c.reviewKey === 'number' && Number.isSafeInteger(c.reviewKey) && c.reviewKey > 0) return 'review_one';
+  return null;
+}
+
 export function parseCheck(v: any): FwCheck | null {
   if (v?.ok !== true || !exact(v.unit) || !Array.isArray(v.cameras)) return null;
   const ids = new Set<number>();
@@ -42,12 +52,13 @@ export function parseCheck(v: any): FwCheck | null {
     const verified = !!(c.verified === true && model && serial && (c.actualModel == null || c.actualModel === model)
       && (c.actualSerial == null || c.actualSerial === serial));
     const version = exact(c.version), latest = exact(c.latest);
-    const invalid = (c.state === 'update' || c.state === 'current') && (!verified || !version ||
-      (c.state === 'update' && (!latest || latest === version)));
+    const offer = c.state === 'update' || c.state === 'review_one';
+    const invalid = (c.state === 'current' && (!verified || !version)) || (offer && !firmwareOfferMode(c));
     cameras.push({
       id, camera: str(c.camera, 120) || '', model, serial, verified, actualModel: exact(c.actualModel), actualSerial: exact(c.actualSerial),
       version, latest, state: invalid ? 'blocked' : exact(c.state) || 'unknown',
-      note: str(c.note, 500) || (invalid ? 'Check the camera identity and firmware again.' : null),
+      ...(c.state === 'review_one' && !invalid ? {reviewKey: c.reviewKey} : {}),
+      note: invalid ? 'Check the camera identity and firmware again.' : str(c.note, 500),
       progress: progress(c.progress), last: last(c.last),
     });
   }
@@ -100,10 +111,11 @@ export const firmwareJobs = (fetcher: typeof fetch = fetch, token?: string | nul
   call({action: 'jobs'}, parseJobs, fetcher, token);
 export async function enqueueFirmware(unit: string, cameras: FwCamera[], fetcher: typeof fetch = fetch, token?: string | null): Promise<FwAnswer<FwJob[]>> {
   if (!cameras.length || new Set(cameras.map(c => c.id)).size !== cameras.length ||
-    cameras.some(c => c.state !== 'update' || !c.verified || !c.model || !c.serial || !c.version || !c.latest || c.version === c.latest)) {
+    cameras.some(c => !firmwareOfferMode(c) || (c.state === 'review_one' && cameras.length !== 1))) {
     return {ok: false, error: 'Check each camera again before updating.'};
   }
-  const selected = cameras.map(({id, model, serial, version, latest}) => ({id, model, serial, version, latest}));
+  const selected = cameras.map(({id, model, serial, version, latest, state, reviewKey}) =>
+    ({id, model, serial, version, latest, ...(state === 'review_one' ? {reviewKey} : {})}));
   const body = {action: 'enqueue', unit, cameras: selected};
   return call(body, v => {
     const jobs = parseJobs(v);
