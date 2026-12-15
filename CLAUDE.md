@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15** — Router Check & Fix on the unit card and InHand Routers. Owner/IT review by exact A#, with explicit confirmation and readback through existing actions. Rebuilt Operations dist. Read-only evidence and rollback in `tech-checks/docs/db-changes/20261215_router_check_steps.sql`. Keep Witness, Wall-E and verified alternate providers separate from missing InHand links.
+
 - **2026-12-15** — **Email a vendor**. The camera card, Tech Check vendor v4 SQL and `cos-vendor-request` work together. Check the signed-in profile and Google mailbox on every send. Keep verified Eyeforce evidence private and specific to each mHelp assignment. See `tech-checks/docs/db-changes/20261215_vendor_mailboxes.md`.
 
 - **2026-12-15 — Firmware inventory.** Tech Check records exact camera reads and commits verified builds with firmware jobs. COS keeps these readings through CSV imports. The cos-firmware-missing task only requests missing information for recently online cameras. Preserve the status and timestamp from Star4Live. See 20261215_firmware.md for the deployment order and rollback.
