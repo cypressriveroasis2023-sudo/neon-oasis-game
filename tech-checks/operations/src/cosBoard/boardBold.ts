@@ -273,6 +273,74 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 .desk .dk-step>h4 .fi svg{width:16px;height:16px}
 .desk .dk-hero .fi{width:40px;height:40px}
 
+/* Keep these controls scoped to the narrow card. Footage and Motion share .desk. */
+#cardDesk{scroll-margin-top:105px}
+#cardDesk [hidden]{display:none!important}
+#cardDesk .desk-body{container-type:inline-size;overflow-wrap:anywhere}
+#cardDesk button,#cardDesk .dk-go,#cardDesk input,#cardDesk select{min-block-size:44px;max-width:100%;touch-action:manipulation}
+#cardDesk :is(button,a,input,select):focus-visible,#cardDesk .dk-bar:focus-within{outline:3px solid #f8d78c;outline-offset:2px}
+#cardDesk .dk-top{display:flex;align-items:center;justify-content:space-between;margin:-5px 0 4px;gap:8px;font-size:15px}
+#cardDesk .dk-refresh{padding:0 2px;background:none;border:none;color:#ffda80;font:inherit;font-size:14px;cursor:pointer}
+#cardDesk .dk-cams{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 12px}
+#cardDesk .dk-cam{min-width:0;padding:10px;gap:8px}
+#cardDesk .dk-cam:only-child{grid-column:1/-1}
+#cardDesk .dk-cam small{font-size:12px}
+#cardDesk .dk-nav{display:grid;grid-template-columns:.78fr 1.25fr 1.15fr;gap:3px;background:#090e16;border:1px solid #323946;border-radius:14px;padding:4px;margin:0 0 12px}
+#cardDesk .dk-nav button{padding:5px 3px;font-size:14px;font-weight:750;line-height:1.25;border:1px solid transparent;border-radius:10px;color:#c7d1e3;background:transparent}
+#cardDesk .dk-nav button[aria-pressed=true]{background:#363022;color:#ffe39a;border-color:#ad8a41}
+#cardDesk .dk-step{padding:12px}
+#cardDesk h4{gap:8px;justify-content:space-between}
+#cardDesk h4 small{font-size:13px;font-weight:650;color:#ebcc83;text-align:right}
+#cardDesk .dk-note,#cardDesk .dk-picked{margin:7px 0 0;font-size:13px;line-height:1.4;color:#c0cbdb}
+#cardDesk .dk-picked{margin:10px 0;text-align:center;font-weight:700;color:#fff1cd;font-variant-numeric:tabular-nums}
+#cardDesk .dk-row,#cardDesk .dk-nudge{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}
+#cardDesk .dk-row.dk-date{grid-template-columns:minmax(0,1fr) auto auto;gap:5px}
+#cardDesk .dk-row.dk-time{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+#cardDesk .dk-nudge{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:0}
+#cardDesk .dk-quick{padding:6px 9px;cursor:pointer;background:#222c3b;color:#ecf3ff;border-radius:10px;border:1px solid #3a475e;font-weight:700;font-size:14px;font-family:inherit}
+#cardDesk .dk-row label{min-width:0;font-size:13px;color:#c8d2e2;gap:5px}
+#cardDesk .dk-row input,#cardDesk select{box-sizing:border-box;min-width:0;width:100%;font-weight:600;font-size:16px;line-height:normal;padding:7px;color:#fff}
+#cardDesk ::-webkit-calendar-picker-indicator{padding:0;margin:0 0 0 2px}
+#cardDesk .dk-wide{width:100%;font-size:16px}
+#cardDesk .dk-msg{font-size:14px;line-height:1.4;scroll-margin-top:115px}
+#cardDesk .dk-msg.warn{background:#3a2d18;color:#ffe298;border-left:3px solid #efba45}
+#cardDesk .dk-msg.err{color:#ffc6c6;background:#361f29}
+#cardDesk .dk-results,#cardDesk .dk-player,#cardDesk .dk-adjust,#cardDesk .dk-info,#cardDesk .dk-history{scroll-margin:110px 0 14px}
+#cardDesk .dk-stat{min-width:0;padding:9px 5px;text-align:center}
+#cardDesk .dk-stat b{font-size:16px;line-height:1.25}
+#cardDesk .dk-stat span{font-size:12px}
+#cardDesk .dk-stats{gap:5px}
+#cardDesk .dk-bar{height:46px}
+#cardDesk .dk-bar i{pointer-events:none;min-width:1px}
+#cardDesk .dk-bar i.m{min-width:3px}
+/* The thumb center travels the full bar, including the first and last recorded seconds. */
+#cardDesk .dk-slider{appearance:none;display:block;position:absolute;top:0;left:-8px;width:calc(100% + 16px);max-width:none;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;touch-action:pan-y}
+#cardDesk .dk-slider::-webkit-slider-thumb{appearance:none;width:16px;height:44px;border:0}
+#cardDesk .dk-slider::-moz-range-thumb{width:16px;height:44px;border:0}
+#cardDesk .dk-marker{position:absolute;top:0;bottom:0;width:3px;background:white;box-shadow:0 0 0 1px #142643;pointer-events:none}
+#cardDesk .dk-marker:before{content:"";position:absolute;left:-5px;border:7px solid transparent;border-top:9px solid white}
+#cardDesk .dk-axis{font-weight:700;font-size:12px;opacity:1;color:#b5c4db}
+#cardDesk .dk-ev{margin-top:6px;max-height:310px}
+#cardDesk .dk-ev li{font-size:14px;line-height:1.3}
+#cardDesk .dk-ev li .dk-note{margin-top:4px}
+#cardDesk .dk-ev li :is(a,button){flex:none;padding:8px 10px;max-width:45%;font-size:14px}
+#cardDesk .dk-links .dk-go{flex:1 1 116px;text-align:center;font-size:15px;padding:11px 6px}
+#cardDesk .dk-history .dk-go,#cardDesk .dk-info+.dk-go{margin:8px 0 0}
+#cardDesk .dk-info{grid-template-columns:repeat(2,minmax(0,1fr))}
+#cardDesk .dk-info>div:last-child,#cardDesk .dk-info .dk-address{grid-column:1/-1}
+#cardDesk .dk-key{margin:6px 0;gap:8px}
+#cardDesk .dk-ev button{min-height:44px}
+#cardDesk button:disabled{opacity:.6;cursor:wait}
+@container (max-width:320px){
+  #cardDesk .dk-row.dk-date{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #cardDesk .dk-date label{grid-column:1/-1}
+  #cardDesk .dk-row.dk-time{grid-template-columns:minmax(0,1fr)}
+  #cardDesk .dk-step{padding:10px}
+  #cardDesk .dk-cam .fi{display:none}
+  #cardDesk .dk-quick{padding:5px}
+  #cardDesk .dk-row input{padding:6px 3px}
+}
+
 /* ---------- SD cards tab ---------- */
 .sdhero{position:relative;overflow:hidden;margin:4px 0 14px;padding:18px 18px 16px;border-radius:20px;border:1px solid rgba(216,191,138,.28);
   background:radial-gradient(90% 120% at 100% 0%,rgba(216,191,138,.20),transparent 60%),linear-gradient(160deg,#171c27,#0f131b)}

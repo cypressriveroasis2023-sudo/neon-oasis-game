@@ -18,7 +18,25 @@ const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : Na
 // the original request for a later Drive pull, including with older services.
 const clipRequestSeconds = (v: number) => Number.isFinite(v) ? Math.min(55, Math.max(5, Math.floor(v))) : undefined;
 const str = (v: unknown, max = 200) => typeof v === 'string' ? v.slice(0, max) : null;
-const https = (v: unknown) => typeof v === 'string' && (/^https:\/\/goqrnolcvqnirjmzaeyk\.supabase\.co\//.test(v) || /^https:\/\/drive\.google\.com\//.test(v)) ? v : null;
+const validId = (v: unknown) => Number.isSafeInteger(v) && num(v) > 0;
+const unixSecond = (v: unknown) => validId(v) && num(v) <= 253402300799; // reject milliseconds and dates beyond year 9999
+const cameraName = (v: unknown) => str(v, 80)?.trim() || '';
+// The current service echoes the name and window, and history includes a numeric ID.
+// Older responses omit some of these fields. Never overwrite a conflicting value with the request.
+const wrongCamera = (v: any, id: number) => (v?.cameraId !== undefined && v.cameraId !== id) || (v?.camera_id !== undefined && v.camera_id !== id);
+const wrongClip = (v: any, id: number, start: number) => wrongCamera(v, id) || (v?.begin !== undefined && v.begin !== start);
+const mismatch = {ok: false, error: 'The camera or time did not match the request. Refresh the camera list and try again.'} as const;
+const signedPrefix = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/';
+function clipLink(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const u = new URL(value);
+    if (u.username || u.password) return null;
+    if (u.href.startsWith(signedPrefix) && u.searchParams.get('token')) return u.href;
+    if (u.origin === 'https://drive.google.com' && /^\/file\/d\/[\w-]+(?:\/(?:view|edit))?\/?$/.test(u.pathname)) return u.href;
+  } catch { /* A malformed link cannot be played or shared. */ }
+  return null;
+}
 
 async function call(body: Record<string, unknown>, fetcher: typeof fetch, token?: string | null): Promise<DeskAnswer<any>> {
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 120_000);
@@ -37,42 +55,65 @@ async function call(body: Record<string, unknown>, fetcher: typeof fetch, token?
 
 export function parseCameras(v: any): DeskCamera[] {
   return (Array.isArray(v?.cameras) ? v.cameras : []).flatMap((c: any): DeskCamera[] =>
-    num(c?.id) > 0 && typeof c?.name === 'string' ? [{id: c.id, name: c.name.slice(0, 80), model: str(c.model, 40), port: num(c.port) > 0 ? c.port : null, ...(str(c.discoveryWarning, 300) ? {discoveryWarning: str(c.discoveryWarning, 300)!} : {})}] : []);
+    validId(c?.id) && cameraName(c.name) ? [{id: c.id, name: cameraName(c.name), model: str(c.model, 40), port: validId(c.port) && c.port <= 65535 ? c.port : null, ...(str(c.discoveryWarning, 300) ? {discoveryWarning: str(c.discoveryWarning, 300)!} : {})}] : []);
 }
 export function parseSegments(v: any): DeskSegment[] {
   return (Array.isArray(v?.segments) ? v.segments : []).flatMap((s: any): DeskSegment[] =>
-    num(s?.begin) > 0 && num(s?.end) > num(s?.begin) ? [{begin: s.begin, end: s.end, motion: s.motion === true}] : []);
+    unixSecond(s?.begin) && unixSecond(s.end) && s.end > s.begin && typeof s.motion === 'boolean' ? [{begin: s.begin, end: s.end, motion: s.motion}] : []);
 }
 export function parseClip(c: any): DeskClip | null {
-  if (!c || num(c.begin) <= 0) return null;
-  return {id: num(c.id) > 0 ? c.id : undefined, at: str(c.at, 40) || undefined, cameraId: num(c.cameraId) > 0 ? c.cameraId : undefined,
-    camera: str(c.camera, 80) || 'Camera', begin: c.begin, seconds: num(c.seconds) > 0 ? c.seconds : 0,
+  if (!unixSecond(c?.begin) || !(num(c.seconds) >= 0) || (c.cameraId != null && !validId(c.cameraId))) return null;
+  const url = clipLink(c.url);
+  return {id: validId(c.id) ? c.id : undefined, at: str(c.at, 40) || undefined, cameraId: validId(c.cameraId) ? c.cameraId : undefined,
+    camera: cameraName(c.camera) || 'Camera', begin: c.begin, seconds: c.seconds,
     requestedSeconds: num(c.requestedSeconds) >= 5 && num(c.requestedSeconds) <= 55 ? Math.floor(c.requestedSeconds) : undefined, bytes: num(c.bytes) > 0 ? c.bytes : 0,
-    by: str(c.by, 200), url: https(c.url), codec: str(c.codec, 10) || undefined, size: str(c.size, 20) || undefined,
-    case: str(c.case, 80) || null, unit: str(c.unit, 80) || undefined, drive: c.drive === true || undefined};
+    by: str(c.by, 200), url, codec: str(c.codec, 10) || undefined, size: str(c.size, 20) || undefined,
+    case: str(c.case, 80) || null, unit: str(c.unit, 80) || undefined, drive: url?.startsWith('https://drive.google.com/') || undefined};
 }
 
 export const deskCameras = (unit: string, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskCamera[]>> =>
-  call({action: 'cameras', unit}, f, t).then(r => !r.ok ? r : !Array.isArray(r.data?.cameras)
-    ? {ok: false, error: 'The camera list was not returned. No camera recordings have been searched.'} : {ok: true, data: parseCameras(r.data)});
+  call({action: 'cameras', unit}, f, t).then(r => {
+    if (!r.ok) return r;
+    const data = parseCameras(r.data);
+    if (!Array.isArray(r.data.cameras) || (r.data.cameras.length && !data.length))
+      return {ok: false, error: 'The camera list could not be read. No camera recordings have been searched.'};
+    if (new Set(data.map(c => c.id)).size !== data.length)
+      return {ok: false, error: 'More than one camera has the same ID. Check this unit’s camera list in COS.'};
+    return data.length === r.data.cameras.length ? {ok: true, data}
+      : {ok: true, data, warnings: ['Some camera records could not be read. This list is incomplete.']};
+  });
 export const deskClips = (unit: string, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip[]>> =>
-  call({action: 'clips', unit}, f, t).then(r => r.ok ? {ok: true, data: (Array.isArray(r.data?.clips) ? r.data.clips : []).map(parseClip).filter(Boolean)} : r);
-export const deskSearch = (cameraId: number, begin: number, end: number, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskSegment[]>> =>
+  call({action: 'clips', unit}, f, t).then(r => {
+    if (!r.ok) return r;
+    if (!Array.isArray(r.data.clips)) return {ok: false, error: 'The saved clip list could not be read.'};
+    const data = r.data.clips.flatMap((row: any) => {
+      const c = parseClip(row);
+      return c?.url && cameraName(row.camera) ? [c] : [];
+    });
+    if (r.data.clips.length && !data.length) return {ok: false, error: 'No usable links came back for the saved clips. Refresh the list and try again.'};
+    return data.length === r.data.clips.length ? {ok: true, data}
+      : {ok: true, data, warnings: ['Some saved clips could not be opened. This list is incomplete.']};
+  });
+export const deskSearch = (cameraId: number, begin: number, end: number, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskSegment[]> & {camera?: string}> =>
   call({action: 'search', camera_id: cameraId, begin, end}, f, t).then(r => {
     if (!r.ok) return r;
+    if (wrongCamera(r.data, cameraId) || (r.data.begin !== undefined && r.data.begin !== begin) || (r.data.end !== undefined && r.data.end !== end)) return mismatch;
     if (!Array.isArray(r.data?.segments)) return {ok: false, error: 'The recording list was not returned. Recording availability is unknown.'};
     const data = parseSegments(r.data);
     if (r.data.segments.length && !data.length) return {ok: false, error: 'The recording list was unreadable. Recording availability is unknown.'};
     const warnings = (Array.isArray(r.data.warnings) ? r.data.warnings : []).map((w: unknown) => str(w, 300)).filter(Boolean) as string[];
     if (data.length !== r.data.segments.length) warnings.push('Some recording entries were unreadable. Recording coverage is incomplete.');
-    if (r.data.complete === false && !warnings.length) warnings.push('The camera returned an incomplete recording list. Narrow the time window and try again.');
-    return {ok: true, data, ...(warnings.length ? {warnings} : {})};
+    if (!warnings.length && (r.data.complete === false || r.data.truncated === true || num(r.data.total) > data.length || num(r.data.listed) > data.length))
+      warnings.push('The camera returned an incomplete recording list. Narrow the time window and try again.');
+    const camera = cameraName(r.data.camera);
+    return {ok: true, data, ...(camera ? {camera} : {}), ...(warnings.length ? {warnings} : {})};
   });
 export const deskClip = (cameraId: number, begin: number, seconds: number, f: typeof fetch = fetch, t?: string | null, caseName?: string | null): Promise<DeskAnswer<DeskClip>> =>
   call(caseName ? {action: 'clip', camera_id: cameraId, begin, seconds, case: caseName} : {action: 'clip', camera_id: cameraId, begin, seconds}, f, t).then(r => {
     if (!r.ok) return r;
+    if (wrongClip(r.data, cameraId, begin)) return mismatch;
     const c = parseClip(r.data);
-    return c && c.url ? {ok: true, data: {...c, requestedSeconds: clipRequestSeconds(seconds)}} : {ok: false, error: 'The clip was made but no link came back. Look under Clips pulled.'};
+    return c?.url && !c.drive ? {ok: true, data: {...c, requestedSeconds: clipRequestSeconds(seconds)}} : {ok: false, error: 'No usable clip link came back. Check saved clips before trying again.'};
   });
 /* James, 13 Dec 2026: "use the person's phone to offload things and not the program itself. I don't want to keep anything
    unless we have to and then we use Drive." A pulled clip now comes straight to the phone and nothing is kept in COS;
@@ -89,18 +130,25 @@ export async function deskClipPhone(cameraId: number, begin: number, seconds: nu
     const body: Record<string, unknown> = {action: 'clip', camera_id: cameraId, begin, seconds, to: 'phone'};
     if (caseName) body.case = caseName;
     const r = await f(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store', signal: controller.signal});
-    if (r.status !== 200 || !/video\/mp4/i.test(r.headers.get('content-type') || '')) {
+    if (r.status !== 200 || !/^video\/mp4(?:;|$)/i.test(r.headers.get('content-type') || '')) {
       const j = await r.json().catch(() => null);
       const reference = typeof j?.reference === 'string' && /^[0-9a-f-]{36}$/i.test(j.reference) ? ' Reference ' + j.reference.slice(0, 8) + '.' : '';
       return {ok: false, error: (str(j?.error, 400) || 'The Camera Desk could not answer (HTTP ' + r.status + ').') + reference};
     }
-    let meta: any = {};
-    try { meta = JSON.parse(decodeURIComponent(r.headers.get('x-clip') || '')); } catch { /* the video still plays */ }
+    // Older transfers can lack the metadata header. Allow Footage to decode
+    // the bytes without claiming that the requested duration was returned.
+    const header = r.headers.get('x-clip');
+    let meta: any = header === null ? {camera: 'Camera', seconds: 0} : null;
+    if (header) try { meta = JSON.parse(decodeURIComponent(header)); } catch { /* checked below */ }
+    if (wrongClip(meta, cameraId, begin)) return mismatch;
+    const camera = cameraName(meta?.camera);
+    if (!camera || !(num(meta.seconds) >= 0)) return {ok: false, error: 'COS could not verify the camera and video length. Try pulling the clip again.'};
     const blob = await r.blob();
     if (!blob.size) return {ok: false, error: 'The camera returned an empty video file. The clip has not been retrieved.'};
-    const camera = str(meta.camera, 80) || 'Camera';
+    if (meta.bytes !== undefined && meta.bytes !== blob.size) return {ok: false, error: 'The video file size did not match the camera response. Try pulling the clip again.'};
     const file = new File([blob], fileName(camera, begin), {type: 'video/mp4'});
-    return {ok: true, data: {cameraId, camera, begin, seconds: num(meta.seconds) > 0 ? meta.seconds : seconds, requestedSeconds: clipRequestSeconds(seconds), bytes: file.size,
+    return {ok: true, ...(header === null ? {warnings: ['The camera name and video length were not returned.']} : {}),
+      data: {cameraId, camera, begin, seconds: meta.seconds, requestedSeconds: clipRequestSeconds(seconds), bytes: file.size,
       codec: str(meta.codec, 10) || undefined, size: str(meta.size, 20) || undefined, case: caseName || null, url: URL.createObjectURL(file), file}};
   } catch { return {ok: false, error: controller.signal.aborted ? 'The video transfer timed out. The clip has not been retrieved.' : 'The Camera Desk could not be reached. Check the connection and try again.'}; }
   finally { clearTimeout(timer); }
@@ -108,8 +156,9 @@ export async function deskClipPhone(cameraId: number, begin: number, seconds: nu
 export const deskClipDrive = (cameraId: number, begin: number, seconds: number, caseName?: string | null, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip>> =>
   call({action: 'clip', camera_id: cameraId, begin, seconds, to: 'drive', ...(caseName ? {case: caseName} : {})}, f, t).then(r => {
     if (!r.ok) return r;
+    if (wrongClip(r.data, cameraId, begin)) return mismatch;
     const c = parseClip(r.data);
-    return c && c.url ? {ok: true, data: {...c, cameraId, requestedSeconds: clipRequestSeconds(seconds), drive: true}} : {ok: false, error: 'Saved, but Drive gave no link back.'};
+    return c?.url && c.drive && cameraName(r.data.camera) ? {ok: true, data: {...c, cameraId, requestedSeconds: clipRequestSeconds(seconds)}} : {ok: false, error: 'The Drive save could not be confirmed. Check the COS Footage folder before trying again.'};
   });
 /* Look for it (James, 13 Dec 2026: "guy stealing a box. Cos would look for that in the footage"). The phone makes a still
    of each moment and sends up to 8 at a time with what the person is looking for; the server scores each 0-100 against
@@ -156,12 +205,26 @@ export const deskAlarms = (site: string, also: string[], hours: number, siteId?:
   });
 /** Footage requests (James, 12 Dec 2026): every clip pulled under a request name in the last 60 days, links good for 7 days. */
 export const deskRequests = (f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip[]>> =>
-  call({action: 'requests'}, f, t).then(r => r.ok ? {ok: true, data: (Array.isArray(r.data?.clips) ? r.data.clips : []).map(parseClip).filter((c: DeskClip | null): c is DeskClip => !!c && !!c.url && !!c.case)} : r);
+  call({action: 'requests'}, f, t).then(r => {
+    if (!r.ok) return r;
+    if (!Array.isArray(r.data.clips)) return {ok: false, error: 'The footage request list could not be read.'};
+    const data = r.data.clips.map(parseClip).filter((c: DeskClip | null): c is DeskClip => !!c && !!c.url && !!c.case);
+    return data.length === r.data.clips.length ? {ok: true, data}
+      : {ok: true, data, warnings: ['Some footage requests could not be read. The list may be incomplete.']};
+  });
 export const deskInfo = (cameraId: number, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskInfo>> =>
-  call({action: 'info', camera_id: cameraId}, f, t).then(r => r.ok ? {ok: true, data: {
-    camera: str(r.data?.camera, 80) || '', address: str(r.data?.address, 40) || '', model: str(r.data?.model, 60), firmware: str(r.data?.firmware, 80),
-    hardware: str(r.data?.hardware, 60), serial: str(r.data?.serial, 60), serialMatches: r.data?.serialMatches === true,
-    manufacturer: str(r.data?.manufacturer, 60), mac: str(r.data?.mac, 40)}} : r);
+  call({action: 'info', camera_id: cameraId}, f, t).then(r => {
+    if (!r.ok) return r;
+    if (wrongCamera(r.data, cameraId)) return mismatch;
+    const v = r.data;
+    const data = {camera: cameraName(v.camera), address: str(v.address, 40) || '', model: str(v.model, 60), firmware: str(v.firmware, 80),
+      hardware: str(v.hardware, 60), serial: str(v.serial, 60), serialMatches: v.serialMatches === true,
+      manufacturer: str(v.manufacturer, 60), mac: str(v.mac, 40)};
+    // Address and camera label come from COS even when the device returned no details.
+    if (!data.camera || ![data.model, data.firmware, data.hardware, data.serial, data.manufacturer, data.mac].some(s => s?.trim()))
+      return {ok: false, error: 'The camera did not return readable device information. Try again.'};
+    return {ok: true, data};
+  });
 
 /** A wall-clock time in Central (America/Chicago) to unix seconds. date "2026-12-10", time "13:15" or "13:15:20". */
 export function centralToUnix(date: string, time: string): number {
@@ -191,9 +254,11 @@ export function unixToCentral(sec: number): {date: string; time: string} {
 /* Save video (James, 12 Dec 2026): read a pulled clip into the app as a file, with progress, so the phone never leaves
    COS to open it. Only our own signed storage links are read. */
 export async function deskFetchClip(url: string, name: string, progress?: (pct: number) => void, f: typeof fetch = fetch): Promise<File> {
-  if (!https(url) || !/\.supabase\.co\/storage\/v1\/object\/sign\/incident-review\//.test(url)) throw new Error('not a clip link');
-  const r = await f(url);
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const link = clipLink(url);
+  if (!link?.startsWith(signedPrefix + 'incident-review/')) throw new Error('not a clip link');
+  const r = await f(link, {signal: AbortSignal.timeout(120_000), redirect: 'error'});
+  if (r.status !== 200) throw new Error('HTTP ' + r.status);
+  if (!/^(video\/mp4|application\/octet-stream)(?:;|$)/i.test(r.headers.get('content-type') || '')) throw new Error('Expected a video file.');
   const total = Number(r.headers.get('content-length')) || 0;
   const parts: Uint8Array[] = [];
   let got = 0;
@@ -206,5 +271,7 @@ export async function deskFetchClip(url: string, name: string, progress?: (pct: 
       if (total && progress) progress(Math.min(99, Math.round(got * 100 / total)));
     }
   } else parts.push(new Uint8Array(await r.arrayBuffer()));
-  return new File(parts as BlobPart[], name, {type: 'video/mp4'});
+  const file = new File(parts as BlobPart[], name, {type: 'video/mp4'});
+  if (!file.size || (total && file.size !== total && !r.headers.get('content-encoding'))) throw new Error('Incomplete video download.');
+  return file;
 }
