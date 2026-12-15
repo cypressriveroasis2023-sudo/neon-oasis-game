@@ -10,7 +10,9 @@ import { api } from './api';
 import { inventoryPlacement } from './fleetSnapshot';
 import { INHAND_ROUTER_FRESHNESS_MS, routerLiveReading } from './inhandRouterStatus';
 import { readRouterDetails, linkRouter, suggestUnit, unitKeyOf, type RouterDetails } from './routerDetails';
-import { routerWork } from './routerWork';
+import {BOLD_ICONS} from './cosBoard/boardBold';
+import {loadBoardFonts} from './cosBoard/boardFonts';
+import { routerWork, type RouterJob } from './routerWork';
 import { coverageCounts, coverageMatches, routerCoverage, type RouterPlacements, type CoverageRow } from './routerCoverage';
 import './routers.css';
 export const routerTime = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? cosTime(value) : 'Not recorded';
@@ -41,7 +43,7 @@ function useRouterCoverage() {
     try {
       const result = await readRouterDetails((url,init)=>fetch(url,{...init,signal:AbortSignal.timeout(25000)}));
       if (ticket !== version.current) throw Error('The list changed. Check again.');
-      if (!result.ok && result.denied) setLoaded(null);
+      if (!result.ok && result.denied) setLoaded({details:null,placements:new Map(),at:Date.now(),warning:'Sign in again to check router links.'});
       if (!result.ok || !result.data.inventory?.some(i=>i.placement==='FIELD')) {
         throw Error('Check incomplete. Refresh the router list and retry. No links were changed.');
       }
@@ -115,36 +117,63 @@ function newestReading(rows: CoverageRow[], now: number) {
   for (const row of rows) { const at = row.reportedAt ? Date.parse(row.reportedAt) : NaN; if (Number.isFinite(at) && at <= now && !(at <= best)) best = at; }
   return Number.isFinite(best) ? best : null;
 }
+// Only bundled camera-card artwork is rendered here. No inventory text enters the SVG.
+function RouterIcon({name}:{name:'router'|'fix'|'alert'|'network'|'search'|'hist'}) {
+  return <span aria-hidden="true" className={'router-icon ri-'+name} dangerouslySetInnerHTML={{__html:BOLD_ICONS[name]}}/>;
+}
+type View = 'list'|'alerts'|'unlinked';
 export default function RouterWorkspace({ openMap }: { openMap: (unitId: string) => void }) {
   const { data, error, loading, refresh, now, items, summary, details, inventory, warning, reloadLinks, check, accept } = useRouterCoverage();
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [selectedId, setSelectedId] = useState('');
+  useEffect(loadBoardFonts,[]);
+  const [unlinkedSearch,setUnlinkedSearch] = useState('');
+  const [view,setView] = useState<View>('list');
   const [focus, setFocus] = useState<{productId:string}|null>(null);
   useEffect(() => {
     const id = consumeRouterCheck();
     if (id) setFocus({productId:id});
-    const reset = () => setFocus(null);
+    const reset = () => { setFocus(null); setUnlinkedSearch(''); setView('list'); setQuery(''); setFilter('all'); setSelectedId(''); };
     window.addEventListener('cos-private-data-invalidated', reset);
     return () => window.removeEventListener('cos-private-data-invalidated', reset);
   }, []);
   const detailRef = useRef<HTMLElement>(null), searchRef = useRef<HTMLInputElement>(null);
-  const filtered = items.filter(row => coverageMatches(row, filter, query));
+  const listRef=useRef<HTMLDivElement>(null);
+  const filtered = useMemo(()=>{
+    const rows = items.filter(row => coverageMatches(row, filter, query));
+    // Keep every record searchable. Bring field links needing a decision to the top on first open.
+    if (inventory && filter==='all' && !query.trim()) {
+      const rank=(row:CoverageRow)=>coverageMatches(row,'needs_link','')?0:row.reading.state==='offline'?1:2;
+      rows.sort((a,b)=>rank(a)-rank(b));
+    }
+    return rows;
+  },[items,filter,query,inventory]);
+  const jobs=useMemo(()=>routerWork(items.map(row=>({unit:row.unitKey,state:row.reading.state,blocked:!!row.note})),warning?null:details,now),[items,warning,details,now]);
+  const alertCount=jobs.reduce((n,job)=>n+job.units.length,0);
+  const canShowUnlinked=!!details && !warning;
+  useEffect(()=>{ if (listRef.current) listRef.current.scrollTop=0; },[filter,query,view]);
+  const showList=(status='all')=>{
+    setQuery(''); setFilter(status); setView('list'); setSelectedId('');
+  };
   const selected = filtered.find(row => row.id === selectedId) || filtered[0];
   const ready = !!summary;
   const newest = ready ? newestReading(items, now) : null;
   const feedStale = ready && (inventory ? details!.routers.length > 0 : items.length > 0) && (newest === null || now - newest > INHAND_ROUTER_FRESHNESS_MS);
+  const currentView = !inventory || (view==='alerts' && feedStale) || (view==='unlinked' && !canShowUnlinked) ? 'list' : view;
+  const listOpen = currentView==='list';
+  const reviewing = listOpen && filter==='needs_link';
   const freshMinutes = Math.round(INHAND_ROUTER_FRESHNESS_MS / 60000);
   const choose = (id: string) => {
     setSelectedId(id);
-    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 700px)').matches) requestAnimationFrame(() => detailRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'}));
+    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 850px)').matches) requestAnimationFrame(() => detailRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'}));
   };
   const pick = (unit: string) => {
     const key = unit.replace(/ \(address of .*\)$/, '');
-    const row = items.find(item => item.serial && unitKeyOf(item.unitKey) === unitKeyOf(key)) ||
-      items.find(item => unitKeyOf(item.unitKey) === unitKeyOf(key));
-    setFilter('all');
+    const matches = items.filter(item => unitKeyOf(item.unitKey) === unitKeyOf(key));
+    const row = matches.find(item=>item.serial) || matches[0];
+    setView('list'); setFilter('all');
     setQuery(row?.unitKey || key);
     if (row) setSelectedId(row.id);
-    if (row?.productId && row.note && row.reading.state!=='in_shop' && items.filter(i=>unitKeyOf(i.unitKey)===unitKeyOf(key)).length===1) {
+    if (row?.productId && row.note && row.reading.state!=='in_shop' && matches.length===1) {
       setFocus({productId:row.productId});
       return;
     }
@@ -152,42 +181,70 @@ export default function RouterWorkspace({ openMap }: { openMap: (unitId: string)
   };
   const openFix = (productId:string) => setFocus({productId});
   const showUnlinked = (name:string) => {
-    const list = document.querySelector('.router-workspace .router-unlinked');
-    const matches = Array.from(list?.querySelectorAll<HTMLElement>('[data-router-name]') || []).filter(el=>el.dataset.routerName===name);
-    const target = matches.length===1 ? matches[0] : list;
-    if (target instanceof HTMLElement) { target.focus({preventScroll:true}); target.scrollIntoView({block:'center'}); }
+    setUnlinkedSearch(name); setView('unlinked');
+    requestAnimationFrame(()=>{
+      const list = document.querySelector('.router-workspace .router-unlinked');
+      const matches = Array.from(list?.querySelectorAll<HTMLElement>('[data-router-name]') || []).filter(el=>el.dataset.routerName===name);
+      const target = matches.length===1 ? matches[0] : list;
+      if (target instanceof HTMLElement) { target.focus({preventScroll:true}); target.scrollIntoView({block:'center'}); }
+    });
   };
   const tiles: Array<[string, string, number | undefined]> = [['online', 'Online', summary?.online], ['offline', 'Offline', summary?.offline], ['unknown', 'Unknown', summary?.unknown], ['in_shop', 'In Shop', summary?.in_shop]];
   return <section className='panel module router-workspace' aria-label='InHand Routers workspace'>
-    <div className='panelhead'><div><h2>InHand router status</h2><span>{summary ? (inventory ? summary.field + ' field units' : items.length + ' router records') : 'InHand feed'}{newest !== null ? ' · last reading ' + routerAge(new Date(newest).toISOString(), now).toLowerCase() : ''}</span></div><button disabled={loading} onClick={() => void refresh()}>{loading ? 'Refreshing routers…' : 'Refresh routers'}</button></div>
+    <div className="panelhead">
+      <RouterIcon name="router"/>
+      <div><h1 aria-label="InHand router status">InHand Routers</h1>
+        <span>{summary ? (inventory ? summary.field+' field units' : items.length+' router records') : 'InHand feed'}{newest!==null && ' · '+routerAge(new Date(newest).toISOString(),now).toLowerCase()}</span>
+      </div>
+      <button type="button" title="Refresh routers" className="secondary router-refresh" aria-label={loading?'Refreshing routers…':'Refresh routers'} disabled={loading} onClick={()=>void refresh()}>
+        <RouterIcon name="hist"/><span>{loading?'Refreshing…':'Refresh'}</span>
+      </button>
+    </div>
     {error && <p className='operations-error' role='alert'>{error}{data && ' Showing the last successful inventory.'}</p>}
     {warning && <p className='router-caption' role='status'>{warning} {inventory ? 'Showing the previous Product ID links.' : 'Showing the limited inventory.'}</p>}
     {feedStale && <div className='router-stale' role='status'><b>InHand feed is behind</b><span>{newest === null ? 'No router has an InHand time yet.' : 'Newest reading is from ' + routerTime(new Date(newest).toISOString()) + ' (' + routerAge(new Date(newest).toISOString(), now) + ').'} Routers show Unknown until a reading less than {freshMinutes} minutes old comes in. Unknown is not Offline.</span></div>}
-    {summary && <div className='router-tiles' role='group' aria-label='Router status counts'>{tiles.map(([key, label, count]) => <button type='button' key={key} className={'router-tile router-tile-' + key + (filter === key ? ' on' : '')} aria-pressed={filter === key} onClick={() => setFilter(filter === key ? 'all' : key)}><b>{count ?? '—'}</b><span>{label}</span></button>)}</div>}
-    {summary && details?.inventory && <RouterCheckPanel details={details} now={now} loading={loading} focus={focus} clearFocus={()=>setFocus(null)}
+    {summary && <div className='router-tiles' role='group' aria-label='Router status counts'>{tiles.map(([key, label, count]) => <button type='button' key={key} className={'router-tile router-tile-' + key + (listOpen && filter === key ? ' on' : '')} aria-pressed={listOpen && filter === key} onClick={() => showList(listOpen && filter === key ? 'all' : key)}><b>{count ?? '—'}</b><span>{label}</span></button>)}</div>}
+    {summary && details?.inventory && <RouterCheckPanel details={details} now={now} loading={loading} focus={focus} clearFocus={()=>setFocus(null)} nextFix={openFix}
       check={check} accept={accept} warning={!!warning} />}
-    {!inventory && !loading && (data || error) && <div className="router-notice" role="status">
+    {!inventory && !loading && (summary || error || (data && warning)) && <div className="router-notice" role="status">
       <b>Field repair tools unavailable</b>
       <p>Open COS as Owner or IT and retry to load verified Product IDs and router links.</p>
       <button type="button" onClick={()=>data ? reloadLinks() : void refresh()}>Retry repair tools</button>
     </div>}
-    {summary && inventory && summary.review > 0 && <button type="button" className="router-review" aria-pressed={filter === 'needs_link'}
-      onClick={() => { setQuery(''); setFilter(filter === 'needs_link' ? 'all' : 'needs_link'); requestAnimationFrame(() => searchRef.current?.scrollIntoView({block: 'start'})); }}>
-      {filter === 'needs_link' ? 'Show all routers' : 'Review field links (' + summary.review + ')'}
-    </button>}
-    {ready && !feedStale && <RouterWorkList items={items} details={warning ? null : details} pick={pick} showUnlinked={showUnlinked} now={now}/>}
-    <div className='router-toolbar'>
-      <input ref={searchRef} aria-label='Search routers' enterKeyHint='search' value={query} onChange={e => setQuery(e.target.value)}
-        placeholder={inventory ? 'Unit, A#, serial or model' : 'Search unit, router, or model'}/>
+    {summary && inventory && <div className="router-shortcuts" role="group" aria-label="Router tools">
+      <button type="button" aria-label={'Fix links · Review field links ('+summary.review+')'} aria-pressed={reviewing}
+        onClick={()=>showList(reviewing?'all':'needs_link')}>
+        <RouterIcon name="fix"/><span>Fix links</span><small>{summary.review}</small>
+      </button>
+      <button type="button" aria-pressed={currentView==='alerts'} disabled={feedStale}
+        onClick={()=>currentView==='alerts'?showList():setView('alerts')}>
+        <RouterIcon name="alert"/><span>Alerts</span><small>{feedStale?'—':alertCount}</small>
+      </button>
+      <button type="button" aria-pressed={currentView==='unlinked'} disabled={!canShowUnlinked}
+        onClick={()=>{setUnlinkedSearch(''); currentView==='unlinked'?showList():setView('unlinked');}}>
+        <RouterIcon name="network"/><span>Unlinked</span><small>{canShowUnlinked?details.unmatched.length:'—'}</small>
+      </button>
+    </div>}
+    {ready && !listOpen && <button type="button" className="secondary router-back" onClick={()=>showList()}>← All routers</button>}
+    {ready && !feedStale && (currentView==='alerts'||!inventory) && <RouterWorkList jobs={jobs} pick={pick} showUnlinked={showUnlinked}/>}
+    {listOpen && <div className='router-toolbar'>
+      <label className="router-search"><RouterIcon name="search"/>
+        <input ref={searchRef} aria-label='Search routers' enterKeyHint='search' value={query} onChange={e => setQuery(e.target.value)}
+          placeholder={inventory ? 'Unit, A#, serial or model' : 'Search unit, router, or model'}/>
+      </label>
       <select aria-label='Router status filter' value={filter} onChange={e => setFilter(e.target.value)}>
         {FILTERS.map(([value, label]) => <option key={value} value={value}>{value === 'all' ? 'All routers' : value === 'needs_link' ? (inventory ? 'Review field links' : 'No unique same-name COS unit') : label}</option>)}
         {inventory && <option value="field">All field units</option>}
         {inventory && !!summary?.external && <option value="external">Outside InHand ({summary.external})</option>}
         {inventory && <option value="unassigned">No Product ID ({summary?.unassigned})</option>}
       </select>
-    </div>
-    {!ready && !error && <p role='status'>Loading router inventory…</p>}
-    {ready && <div className='router-layout'><div className='router-list' aria-label='Router records'>
+    </div>}
+    {!ready && !error && loading && <p role='status'>Loading router inventory…</p>}
+    {ready && listOpen && <div className="router-results">
+      <span role="status">{filtered.length} {reviewing?'to review':filtered.length===1?'record':'records'}</span>
+      {(filter!=='all'||query) && <button className="secondary" type="button" onClick={()=>showList()}>Clear filters</button>}
+    </div>}
+    {ready && listOpen && <div className='router-layout'><div ref={listRef} className='router-list' aria-label='Router records'>
       {filtered.map(row => {
         const field = row.productId && row.reading.state !== 'in_shop' && !row.external;
         const repair = field && (row.note || row.reading.state==='unknown');
@@ -211,7 +268,7 @@ export default function RouterWorkspace({ openMap }: { openMap: (unitId: string)
       })}
       {!filtered.length && <p className='router-empty'>No routers match this search or filter.</p>}
     </div><section ref={detailRef} className={'router-detail router-detail-' + (selected?.reading.state || 'none')} aria-label='Selected router details'>{selected ? <>
-      <div className='router-detail-title'><div><h3>{selected.unitKey}</h3><small>{selected.name}</small></div><StatusBadge reading={selected.reading} external={selected.external}/></div>
+      <div className='router-detail-title'><div><h3>{selected.unitKey}</h3>{selected.name && unitKeyOf(selected.name)!==unitKeyOf(selected.unitKey) && <small>{selected.name}</small>}</div><StatusBadge reading={selected.reading} external={selected.external}/></div>
       {inventory && selected.productId && selected.reading.state !== 'in_shop' &&
         <button type="button" disabled={loading} onClick={()=>setFocus({productId:selected.productId!})}>Check &amp; Fix this unit</button>}
       {selected.unassigned && details && <div className="router-match">
@@ -236,7 +293,9 @@ export default function RouterWorkspace({ openMap }: { openMap: (unitId: string)
         </> : <p>{selected.note || 'The saved Product ID and router serial link to this unit.'}</p>}
       </section></>}
     </> : <p>Select a router.</p>}</section></div>}
-    {ready && details && !warning && <UnlinkedRouters data={details} reload={reloadLinks} openFix={openFix}/>}
+    {ready && details && !warning && <div hidden={inventory && currentView!=='unlinked'}>
+      <UnlinkedRouters search={unlinkedSearch} setSearch={setUnlinkedSearch} data={details} reload={reloadLinks} openFix={openFix} />
+    </div>}
     <details className='router-help'><summary><b>Live InHand status</b><span>How these colors work</span></summary><ul>
       <li>Online and Offline come straight from the InHand feed.</li>
       {inventory && <li>Online, Offline and Unknown count field units only. Routers without a confirmed Product ID appear separately under No Product ID.</li>}
@@ -249,17 +308,16 @@ export default function RouterWorkspace({ openMap }: { openMap: (unitId: string)
 
 /* What to do about the routers today, worst first (routerWork.ts). The readings are the screen's own; the signal,
    address and night-drop jobs need the Owner/IT details read and are simply left out for anyone else. */
-function RouterWorkList({items, details, pick, showUnlinked, now}: {showUnlinked:(name:string)=>void; items: CoverageRow[]; details: RouterDetails | null; pick: (unit: string) => void; now: number}) {
-  const jobs = routerWork(items.map(row => ({unit: row.unitKey, state: row.reading.state, blocked: !!row.note})), details, now);
+function RouterWorkList({jobs,pick,showUnlinked}: {jobs:RouterJob[];showUnlinked:(name:string)=>void;pick:(unit:string)=>void}) {
   return <section className='router-work' aria-label='Router work list'>
-    <h3>Router work list <small>{jobs.reduce((n, job) => n + job.units.length, 0)}</small></h3>
+    <h3>Router alerts <small>{jobs.reduce((n, job) => n + job.units.length, 0)}</small></h3>
     {!jobs.length && <p className='router-empty'>No current alerts from linked routers.</p>}
     {jobs.map(job => <article key={job.key} className={'router-job router-job-' + job.tone}>
       <header><b>{job.title}</b><span>{job.units.length}</span></header>
       <p>{job.todo}</p>
       <div className='router-job-units'>{job.units.map(unit => job.key === 'unlinked'
-        ? <button type="button" key={unit} onClick={()=>showUnlinked(unit)}>Review {unit} →</button>
-        : <button type='button' key={unit} onClick={() => pick(unit)}>{job.key==='link' ? 'Fix ' : ''}{unit} →</button>)}</div>
+        ? <button className='secondary' type="button" key={unit} onClick={()=>showUnlinked(unit)}>Review {unit} →</button>
+        : <button className='secondary' type='button' key={unit} onClick={() => pick(unit)}>{job.key==='link' ? 'Fix ' : ''}{unit} →</button>)}</div>
     </article>)}
   </section>;
 }
@@ -275,8 +333,9 @@ function FieldPicker({data,kind,openFix}:{data:RouterDetails;kind:'serial'|'prod
   </select>;
 }
 
-function UnlinkedRouters({data, reload, openFix}: {data: RouterDetails; reload: () => void; openFix:(id:string)=>void}) {
+function UnlinkedRouters({data, reload, openFix, search, setSearch}: {search:string; setSearch:(text:string)=>void; data: RouterDetails; reload: () => void; openFix:(id:string)=>void}) {
   const [busy, setBusy] = useState('');
+  const visible=data.unmatched.filter(r=>[r.name,r.serial,r.model].some(v=>v?.toLowerCase().includes(search.trim().toLowerCase())));
   const [picked, setPicked] = useState<Record<string, string>>({}), [said, setSaid] = useState<Record<string, {ok: boolean; text: string}>>({});
   // A typed label must never override a field hold, address conflict or provider exclusion.
   const units = data.inventory ? data.units.filter(key => {
@@ -291,16 +350,20 @@ function UnlinkedRouters({data, reload, openFix}: {data: RouterDetails; reload: 
     setBusy('');
     if (res.ok) reload();
   };
-  return <section className='router-unlinked' aria-label='InHand routers not linked to a unit'>
-    <h3>InHand routers not linked to a unit <small>{data.unmatched.length}</small></h3>
-    <p className='router-caption'>{data.inventory ? 'For a field unit, use Check & Fix and enter the installed serial. For a shop unit, confirm the serial and pick its saved unit below.' : 'Check the serial on the installed router, then pick the COS unit and press Link.'} COS records your name and the time. Spares can stay unlinked.</p>
+  return <section className='router-unlinked' tabIndex={-1} aria-label='InHand routers not linked to a unit'>
+    <h3>Unlinked routers <small>{data.unmatched.length}</small></h3>
+    <p className='router-caption'>{data.inventory ? 'Choose the field A# and verify the installed serial, or pick a shop unit below.' : 'Check the serial on the installed router, then pick the COS unit and press Link.'} Spares can stay unlinked. COS logs each save.</p>
     {!data.unmatched.length && <p className='router-empty'>Every InHand router is linked to a unit.</p>}
     {data.inventory && data.unmatched.length>0 && <div className="router-field-picker">
       <FieldPicker data={data} kind="serial" openFix={openFix}/>
       <a href={INHAND_URL} target="_blank" rel="noopener noreferrer">Find router in InHand ↗</a>
     </div>}
     <datalist id='router-unit-list'>{units.map(u => <option key={u} value={u}/>)}</datalist>
-    <ul>{data.unmatched.map(r => {
+    {data.unmatched.length>0 && <label className="router-search"><RouterIcon name="search"/>
+      <input type="search" aria-label="Search unlinked routers" placeholder="Router name, serial or model" value={search} onChange={e=>setSearch(e.target.value)}/>
+    </label>}
+    {!visible.length && search && <button type="button" className="secondary" onClick={()=>setSearch('')}>No matches · Clear search</button>}
+    <ul>{visible.map(r => {
       const value = picked[r.serial] ?? (data.inventory ? '' : suggestUnit(r.name, units)) ?? '';
       const flagged = /bad|broken|test|retired|do not use/i.test(r.name || '');
       const valid = units.includes(value) && !said[r.serial]?.ok && !flagged;

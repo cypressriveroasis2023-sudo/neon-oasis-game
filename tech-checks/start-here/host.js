@@ -8,7 +8,7 @@ import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
 import {truckClient} from '../truck-moves/client.js?v=truck-extras-v1';
 import {cosIcon} from '../cos-look/icons.js';
-import '../cos-look/service.js?v=onelook-20261211'; // the COS look and icons on the rest of the home
+import '../cos-look/service.js?v=cos-glow-20261215'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 function job(icon, title, sub, fn, cls = '') {
@@ -401,7 +401,7 @@ function sync() {
   paintWaiting(); void readServiceWaiting();
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=inspection-phone-v1', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=cos-glow-20261215', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

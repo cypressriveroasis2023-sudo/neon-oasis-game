@@ -169,14 +169,56 @@ test('row retry keeps the requested A# and a denied private lookup offers recove
 });
 test('unmatched and missing-A# entries offer an actionable path without inferring a unit',async({page})=>{
   const {frame,state}=await setup(page);
+  await frame.getByRole('button',{name:/^Alerts/}).click();
   await frame.getByRole('button',{name:/Review Test - Broken/}).click();
   await expect(frame.locator('.router-unlinked-row')).toBeFocused();
   await expect(frame.locator('.router-unlinked-row')).toContainText('Keep unlinked');
+  await frame.getByRole('button',{name:'← All routers'}).click();
   await frame.getByRole('button',{name:'Find A# HELIOS 015'}).click();
   const detail=frame.getByLabel('Selected router details');
   await expect(detail.getByRole('combobox')).toHaveValue('');
   await detail.getByRole('combobox').selectOption('112');
   await expect(frame.getByRole('dialog')).toContainText('Link the Product ID');
   await expect(frame.getByRole('dialog').getByLabel('Installed InHand serial')).toHaveValue('');
+  expect(state.actions.every(a=>a.action==='read')).toBe(true);
+});
+
+test('camera card shortcuts filter, reset, find unlinked hardware and advance without a write',async({page})=>{
+  const {frame,state}=await setup(page);
+  const workspace=frame.getByRole('region',{name:'InHand Routers workspace'});
+  const shortcuts=workspace.getByRole('group',{name:'Router tools'});
+  const list=workspace.getByLabel('Router records',{exact:true});
+  const action=shortcuts.getByRole('button',{name:/Fix links/});
+  await expect(action).toBeInViewport();
+  await expect(list.locator('.rc-fix').first()).toBeInViewport();
+  expect(await workspace.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  for(const button of await shortcuts.getByRole('button').all()){
+    expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await button.locator('svg').count()).toBe(1);
+  }
+  await frame.getByLabel('Search routers').fill('HELIOS');
+  await action.click();
+  await expect(frame.getByLabel('Search routers')).toHaveValue('');
+  await expect(action).toHaveAttribute('aria-pressed','true');
+  await expect(list.locator('.rc-fix')).toHaveCount(4);
+  await list.getByRole('button',{name:/^Fix .*A#111/}).click();
+  const dialog=frame.getByRole('dialog');
+  await expect(dialog.getByText('Confirm name for A#111')).toBeEnabled();
+  await dialog.getByRole('button',{name:/Next issue/}).click();
+  await expect(dialog).toHaveAccessibleName('Fix router for A#112');
+  await expect(dialog.getByLabel('Installed InHand serial')).toHaveValue('');
+  await expect(dialog.getByRole('button',{name:/Confirm & link/})).toBeDisabled();
+  await dialog.getByText('Close',{exact:true}).click();
+  await frame.getByRole('button',{name:'Clear filters'}).click();
+  await expect(frame.getByLabel('Router status filter')).toHaveValue('all');
+  await shortcuts.getByRole('button',{name:/Unlinked/}).click();
+  await frame.getByLabel('Search unlinked routers').fill('RT001115');
+  await expect(frame.locator('.router-unlinked-row')).toHaveCount(1);
+  await frame.getByLabel('Search unlinked routers').fill('no match');
+  await frame.getByRole('button',{name:/Clear search/}).click();
+  await expect(frame.locator('.router-unlinked-row')).toHaveCount(1);
+  await frame.locator('.router-tile-unknown').click();
+  await expect(frame.getByLabel('Router status filter')).toHaveValue('unknown');
+  await expect(list.getByRole('button')).toHaveCount(4);
   expect(state.actions.every(a=>a.action==='read')).toBe(true);
 });
