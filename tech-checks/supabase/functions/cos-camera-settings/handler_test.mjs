@@ -418,3 +418,24 @@ test('auth and recorder restrictions still prevent camera access', async () => {
   const recorder = harness({model: 'ALI-NR123'}), held = await recorder.request();
   assert.equal(held.http, 409); assert.equal(recorder.state.logins, 0); assert.equal(recorder.state.puts, 0);
 });
+
+test('a single retry allows a longer compressed GET and refuses a truncated HTTP 200 without revealing it', async () => {
+  const calls = [];
+  const h = harness({signals: {timeout(ms) { return {ms}; }}, transport(url, init) {
+    calls.push([url.pathname, init.signal?.ms, init.headers['accept-encoding'], init.headers.connection]);
+    if (calls.length === 1) return new Response('', {status: 401, headers: {'www-authenticate': 'Digest realm="test", nonce="test", qop="auth"'}});
+    if (calls.length === 2) return json({Response: {ResponseCode: 0, Data: {ServerString:'mock-session'}}});
+    if (url.pathname === INFO) return json({Response: {ResponseCode: 0, Data: {SerialNumber: 'SERIAL-99'}}});
+    return new Response(new ReadableStream({start(c) {
+      c.enqueue(new TextEncoder().encode('{"Response":{"ResponseCode":0,"Data":{"value":"sensitive"}}}'));
+      c.error(Error('TimeoutError: body timed out'));
+    }}), {status: 200, headers: {'content-length':'3200'}});
+  }});
+  const r = await h.request({action:'read',keys:['intrusionPlan'],include_meta:true});
+  assert.equal(r.http, 200);
+  assert.deepEqual(calls[3], [PLAN, 17000, 'gzip', 'close']);
+  assert.ok(calls.slice(0,3).every(c => c[2] === undefined && c[3] === undefined));
+  assert.deepEqual(r.body.pages, []);
+  assert.equal(r.body.unavailable[0].reason, 'incomplete');
+  assert.doesNotMatch(JSON.stringify(r.body), /mock-session|sensitive|3200/);
+});

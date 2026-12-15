@@ -9,10 +9,10 @@ import {readParentAccessToken} from './cosPowerAlarms';
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-settings?forceFunctionRegion=us-east-1';
 export type CamSetRef = {key: string; group: string; label: string};
 export type CamSetPage = CamSetRef & {write: boolean; watchful: boolean; data: unknown; readAt?: string | null};
-export type CamSetMissing = CamSetRef & {reason?: 'timeout' | 'session' | 'unavailable' | 'unsupported'; retryable?: boolean};
+export type CamSetMissing = CamSetRef & {reason?: 'incomplete' | 'timeout' | 'session' | 'unavailable' | 'unsupported'; retryable?: boolean};
 export type CamSettingsReadOptions = {
   keys?: string[];
-  progress?: (p: {done: number; total: number; loaded: number; retrying: boolean}) => void;
+  progress?: (p: {done: number; total: number; loaded: number; retrying: boolean; retryDone?:number; retryTotal?:number}) => void;
   signal?: AbortSignal;
 };
 export type CamSetChange = {at: string; setting: string; before: unknown; after: unknown; ok: boolean; by: string | null; answer: string | null};
@@ -32,7 +32,7 @@ const validKeys = (keys: string[]) => Array.isArray(keys) && keys.length > 0 && 
 const pageRef = (p: any): CamSetRef => ({key: p.key, label: str(p.label, 80) || p.key, group: str(p.group, 60) || 'Other'});
 const missingRef = (p: any): CamSetMissing => {
   const ref: CamSetMissing = pageRef(p);
-  if (['unsupported', 'timeout', 'session', 'unavailable'].includes(p.reason)) ref.reason = p.reason;
+  if (['unsupported', 'incomplete', 'timeout', 'session', 'unavailable'].includes(p.reason)) ref.reason = p.reason;
   if (ref.reason === 'unsupported' || typeof p.retryable === 'boolean') ref.retryable = ref.reason !== 'unsupported' && p.retryable;
   return ref;
 };
@@ -90,11 +90,13 @@ export async function readCamSettings(cameraId: number, fetcher: typeof fetch = 
   let base: CamSettings | undefined;
   let wanted: CamSetRef[] = [];
   let queue = (manual || firstKeys).slice();
-  let retrying = false;
+  let retrying = false, retryTotal = 0;
   let reconnect = true;
   while (queue.length && Date.now() < deadline) {
     if (options.signal?.aborted) return canceled;
-    const keys = queue.splice(0, retrying ? 4 : 8);
+    // A healthy camera can answer eight quick requests. Give slow pages
+    // room for their full five seconds plus login in the 22-second session.
+    const keys = queue.splice(0, retrying || manual ? 3 : 8);
     const timeout = AbortSignal.timeout(Math.max(1, Math.min(40_000, deadline - Date.now())));
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const body = {action: 'read', camera_id: cameraId, keys, include_meta: !base};
@@ -143,10 +145,15 @@ export async function readCamSettings(cameraId: number, fetcher: typeof fetch = 
     for (const p of wanted) if (keys.includes(p.key) && !loaded.has(p.key) && !missed.has(p.key))
       missed.set(p.key, {...p, reason: timeout.aborted ? 'timeout' : 'unavailable', retryable: true});
     if (!queue.length && !retrying && !manual) {
-      queue = [...missed.values()].filter(p => p.retryable !== false).map(p => p.key);
-      retrying = queue.length > 0;
+      // Recover pages skipped by an expired session before spending the
+      // remaining time on transfers that already stalled mid-response.
+      const rank = (p: CamSetMissing) => p.reason === 'session' ? 0 : p.reason === 'incomplete' ? 2 : 1;
+      queue = [...missed.values()].filter(p => p.retryable !== false).sort((a,b) => rank(a) - rank(b)).map(p => p.key);
+      retryTotal = queue.length;
+      retrying = retryTotal > 0;
     }
-    options.progress?.({done: loaded.size + missed.size, total: wanted.length, loaded: loaded.size, retrying: retrying || !!manual});
+    options.progress?.({done: loaded.size + missed.size, total: wanted.length, loaded: loaded.size, retrying: retrying || !!manual,
+      ...(retrying ? {retryTotal, retryDone: retryTotal - queue.length} : {})});
   }
   if (options.signal?.aborted) return canceled;
   if (!base) return {ok: false, error: 'Reading the camera timed out. Try again.'};

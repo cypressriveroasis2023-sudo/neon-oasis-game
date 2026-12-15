@@ -36,10 +36,23 @@ export async function login(f: typeof fetch, host: string, port: number, u: stri
   if (!b.ok || j?.ResponseCode !== 0) throw new Error("login refused; not retried");
   s.key = key; return s;
 }
-export async function get(s: S, path: string, q = "") {
+export async function get(s: S, path: string, q = "", trackBody = false) {
   const parts = [q, s.key ? `randomKey=${encodeURIComponent(s.key)}` : ""].filter(Boolean);
   const uri = parts.length ? `${path}?${parts.join("&")}` : path;
   const r = await s.f(s.base + uri, { headers: { accept: "application/json", authorization: await dig(s, "GET", uri) }, signal: AbortSignal.timeout(TIMEOUT) });
-  const t = await r.text().catch(() => ""); let j: any = null; try { j = env(JSON.parse(t)); } catch { /* */ }
+  // A camera can acknowledge the GET and still fail to deliver the body. A
+  // partial JSON document must never become the baseline for a save.
+  let t: string;
+  try { t = await r.text(); }
+  catch (error) {
+    if (trackBody) {
+      const len = r.headers.get("content-length");
+      const expected = len && /^\d{1,9}$/.test(len) ? Number(len) : null;
+      return {http: r.status, json: null, interrupted: true, expected,
+        timeout: /timeout|timed? ?out|abort/i.test(String(error))};
+    }
+    t = "";
+  }
+  let j: any = null; try { j = env(JSON.parse(t)); } catch { /* */ }
   return { http: r.status, json: j, text: j ? undefined : t.slice(0, 500) };
 }
