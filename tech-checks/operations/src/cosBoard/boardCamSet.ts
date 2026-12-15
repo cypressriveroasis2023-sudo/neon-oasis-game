@@ -385,7 +385,7 @@ export function makeCamSet(dep){
           msg:{warn:true,text:'This page could not be read again. Its previous values and unsaved draft are retained, but are not verified. Read again to retry.'}};
       }
       info.pages=Object.values(pages).map(p=>p.page).filter(p=>!info.unavailable.some(m=>m.key===p.key));
-      const reading={info, pages, at:targeted?old.at:Date.parse(info.readAt)||Date.now(),query:old?.query||'',
+      const reading={info, pages, loadedAt:targeted?old.loadedAt:Date.now(), at:targeted?old.at:Date.parse(info.readAt)||Date.now(),query:old?.query||'',
         missingOnly:old?.missingOnly && info.partial,frame:old?.frame,
         retryPaused:old?.retryPaused, error:old?.retryPaused ? old.error : ''};
       d.read[cameraId] = reading;
@@ -403,7 +403,7 @@ export function makeCamSet(dep){
     if(!d.body) return;
     const kids=[];
     if(d.cams?.length) kids.push(h("div",{class:"dk-cams",role:"group","aria-label":"Camera"},d.cams.map(c=>h("button",{class:"dk-cam",type:"button","aria-pressed":String(c.id===d.camId),disabled:!!d.busy,
-      onclick:()=>{ if(d.camId!==c.id){ pause(); d.camId=c.id; d.msg=null; if(!d.read[c.id] || d.read[c.id].failed) void readCam(v,d); else draw(v,d); } }},h("span",{title:c.name},c.name.replace(/^.*?\b(PTZ\s+)?Cam(?:era)?\s*0*(\d+)$/i,(_,ptz,n)=>(ptz?'PTZ ':'Cam ')+n)||c.name)))));
+      onclick:()=>{ if(d.camId!==c.id){ pause(); d.camId=c.id; d.msg=null; if(!d.read[c.id] || d.read[c.id].failed || Date.now()-d.read[c.id].loadedAt>60000) void readCam(v,d); else draw(v,d); } }},h("span",{title:c.name},c.name.replace(/^.*?\b(PTZ\s+)?Cam(?:era)?\s*0*(\d+)$/i,(_,ptz,n)=>(ptz?'PTZ ':'Cam ')+n)||c.name)))));
     if(d.msg?.run){
       const work=h('div',{class:'cs-working',role:'status'},h('span',{text:d.msg.text}),h('progress',{'aria-label':'Camera request'}));
       if(d.progress) paintProgress(work,d.progress);
@@ -481,7 +481,10 @@ export function makeCamSet(dep){
         sections.push({g,entries,det,initial});
         det.addEventListener('toggle',()=>{
           if(!det.isConnected || R.query || R.missingOnly || det.open===(d.open[g]??initial)) return;
-          if(det.open && active?.R===R && det.querySelector('.cs-frame') && active.next!==Infinity) void refresh(active);
+          // Reuse the just-confirmed capture if the group opens in the same second.
+          // Asking twice can return the same capture stamp and pause the drawing tools.
+          if(det.open && active?.R===R && det.querySelector('.cs-frame') && active.next!==Infinity &&
+              (!current(R) || Date.now()-R.frame.at>=1000)) void refresh(active);
           d.open[g]=det.open;
         });
         kids.push(det);
