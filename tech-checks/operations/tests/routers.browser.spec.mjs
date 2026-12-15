@@ -154,6 +154,9 @@ test('Owner sees the field inventory by Product ID, can review gaps, and gets re
   await expect(rows).toContainText('A#102');
   await expect(rows).toContainText('Check the camera Product ID');
   await ws.getByRole('button',{name:'SPOTTER 222 (address of SPOTTER 224)'}).click();
+  const repair = ws.getByRole('dialog',{name:'Fix router for A#101'});
+  await expect(repair).toContainText('IP conflict with SPOTTER 224');
+  await repair.getByRole('button',{name:'Close',exact:true}).click();
   await expect(selection).toContainText('Address matches SPOTTER 224');
   await expect(selection).toContainText('Unknown');
   await ws.getByLabel('Search routers').fill('RF100000');
@@ -164,6 +167,6 @@ test('Owner sees the field inventory by Product ID, can review gaps, and gets re
   await ws.getByRole('button',{name:'Refresh routers'}).click();
   await expect(selection).toContainText('Offline');
   await expect(ws.locator('.router-tile-offline b')).toHaveText('1');
-  expect(reads).toBe(2);
+  expect(reads).toBe(3);
   expect(await ws.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 });

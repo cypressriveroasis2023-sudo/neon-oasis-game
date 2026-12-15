@@ -414,6 +414,7 @@ test('Check & Fix checks the current A# again and explains an address conflict b
   await check(host);
   await expect.poll(()=>inBoard(host,root=>root.querySelector('#rtrBox summary .fl')?.textContent || '')).toContain('Connected');
   expect(await inBoard(host,root=>root.querySelector('.diag .chk').textContent)).toContain('InHand saysOK · Online');
+  expect(await inBoard(host,root=>!!root.getElementById('diagRouterFix'))).toBe(false);
   expect(await hasControls(host)).toBe(true);
   expect(seen.filter(r=>r.action!=='trend')).toEqual([{action:'read'},{action:'read'}]);
 });
@@ -434,6 +435,7 @@ test('Check & Fix rejects failed reads and a different A# and removes the previo
   answer={status:403,json:{error:'Denied'}};
   await check(host);
   await expect.poll(()=>inBoard(host,root=>!!root.getElementById('rtrBox'))).toBe(false);
+  expect(await inBoard(host,root=>!!root.getElementById('diagRouterFix'))).toBe(false);
   expect(await inBoard(host,root=>root.getElementById('panel').textContent)).not.toContain('RF6150001');
   expect(seen).toEqual([{action:'read'},{action:'read'},{action:'read'}]);
 });
@@ -456,6 +458,7 @@ test('a confirmed non-InHand modem shows its own provider and next step on the c
   const data=fieldRouter({issue:'Other router provider. Check its own status.',checks:{provider:'MoFi',cameras:1}},[]);
   const host=await openRouterCard(page,data,'MoFi');
   expect(await inBoard(host,root=>root.querySelector('.diag .chk').textContent)).toContain('ConnectivityMoFi');
+  expect(await inBoard(host,root=>!!root.getElementById('diagRouterFix'))).toBe(false);
   expect(await inBoard(host,root=>root.querySelector('.card-shortcuts [aria-controls="rtrBox"]').textContent)).not.toContain('Check link');
   await openCheck(host);
   await check(host);
@@ -463,16 +466,28 @@ test('a confirmed non-InHand modem shows its own provider and next step on the c
   expect(await hasControls(host)).toBe(false);
 });
 
-test('Open InHand Routers takes the user straight to the exact A# without putting it in the URL', async ({page}) => {
+for (const entry of ['Fix router link in the diagnosis', 'Open InHand Routers']) {
+test(entry+' takes the user straight to the exact A# without putting it in the URL', async ({page}) => {
   const data=structuredClone(missingSerial);
   data.inventory.unshift({...data.inventory[0],productId:'700001',unit:'HELIOS 001',label:'Helios 001'});
   const host=await openRouterCard(page,data,'No InHand serial');
-  await openCheck(host);
-  await check(host);
-  await expect.poll(()=>result(host)).toContain('700002');
-  await inBoard(host,root=>root.getElementById('rtrReview').click());
+  if(entry==='Open InHand Routers'){
+    await openCheck(host);
+    await check(host);
+    await expect.poll(()=>result(host)).toContain('700002');
+    await inBoard(host,root=>root.getElementById('rtrReview').click());
+  }else{
+    const button=await inBoard(host,root=>{
+      const fix=root.querySelector('.diag .chk #diagRouterFix'), b=fix.getBoundingClientRect(), box=root.querySelector('.diag').getBoundingClientRect();
+      return {name:fix.textContent,height:b.height,inside:b.left>=box.left && b.right<=box.right,routerOpen:root.getElementById('rtrBox').open};
+    });
+    expect(button).toMatchObject({name:'Fix router link',inside:true,routerOpen:false});
+    expect(button.height).toBeGreaterThanOrEqual(44);
+    await inBoard(host,root=>root.getElementById('diagRouterFix').click());
+  }
   const current=page.frameLocator('iframe').locator('.router-check-current');
   await expect(current).toContainText('A#700002');
   await expect(current).not.toContainText('A#700001');
   expect(await page.locator('iframe').evaluate(el=>el.contentWindow.location.href)).not.toContain('700002');
 });
+}

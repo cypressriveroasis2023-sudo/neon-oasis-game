@@ -6,7 +6,7 @@ import {setFieldMapDisplay} from './field-map-display-host.js';
 // Reversible UI availability only. Existing authorization and records are unchanged.
 window.COS_IT_DAILY_ONLY = IT_DAILY_ONLY;
 const context = () => window.TechCheckContext;
-let disposeTransfer = null, phoneBoard = false;
+let disposeTransfer = null, phoneBoard = false, routerLaunch = false;
 let root = null, frame = null, scopeKey = '', revision = 0, authObserved = false;
 let fitScheduled = false;
 let boardLoadTimer = null;
@@ -79,12 +79,12 @@ function status(message, retry = false) {
   if (!root) return;
   clearFrame(); root.replaceChildren();
   const panel = document.createElement('section'); panel.className = 'cos-it-daily-status';
-  const title = document.createElement('h1'); title.textContent = scope()?.phone?'Equipment Check Out / Check In':'Camera Health and Fleet Map';
+  const title = document.createElement('h1'); title.textContent = routerLaunch?'InHand Routers':scope()?.phone?'Equipment Check Out / Check In':'Camera Health and Fleet Map';
   const note = document.createElement('p'); note.textContent = message; note.setAttribute('role','status');
   panel.append(title);
   // Show the two safe, disabled phone actions immediately while the live
   // account and backend readiness checks run; this is not a custody form.
-  if (scope()?.phone) {
+  if (!routerLaunch && scope()?.phone) {
     const actions=document.createElement('div');actions.className='cos-it-handoff-actions';
     for (const label of ['Check Out / Hand Off','Check In / Return']) {
       const button=document.createElement('button');button.type='button';button.textContent=label;
@@ -150,6 +150,7 @@ async function open(value, generation, handoffFailure = null) {
   const handoffSelected=handoffView(value);
   let handoffFallback = null;
   if(handoffSelected){
+    routerLaunch=false;
     const readiness=handoffFailure?{ready:false,reason:handoffFailure}:await transferReadiness(context(),'it');
     if(generation!==revision || key(scope())!==key(value) || !root)return;
     if(readiness.ready){const host=document.createElement('section');root.replaceChildren(host,phoneNavigation(value,generation));disposeTransfer=mountTransferDesk(host,context(),{role:'it',onUnavailable:reason=>{if(generation!==revision||key(scope())!==key(value))return;status('Checking equipment handoff availability…');void open(value,generation,reason);}});return;}
@@ -171,17 +172,17 @@ async function open(value, generation, handoffFailure = null) {
     root.replaceChildren(handoffFallback,phoneNavigation(value,generation));
     return;
   }
-  frame = document.createElement('iframe'); frame.id='cosITDailyFrame'; frame.title='Fleet Dashboard and Camera Health';
+  frame = document.createElement('iframe'); frame.id='cosITDailyFrame'; frame.title=routerLaunch?'InHand Routers':'Fleet Dashboard and Camera Health';
   frame.allow='geolocation; fullscreen'; frame.allowFullscreen=true; frame.referrerPolicy='same-origin';
-  frame.src='./operations/dist/index.html?mode='+(value.role==='it'?'fleet':'it-daily')+'&v=it-fleet-parity-20261022#fleet-dashboard';
+  frame.src='./operations/dist/index.html?mode='+(value.role==='it'?'fleet':'it-daily')+'&v=router-view-20261215'+(routerLaunch?'#inhand-routers':'#fleet-dashboard');
   const board=document.createElement('section');board.className='cos-it-board-loading';board.style.position='relative';board.setAttribute('aria-busy','true');
   const pending=document.createElement('section');pending.className='cos-it-daily-status';pending.style.cssText='position:absolute;inset:0;z-index:1;margin:0;min-height:180px';
-  const heading=document.createElement('h1');heading.textContent='Camera Health and Fleet Map';
-  const note=document.createElement('p');note.setAttribute('role','status');note.textContent='Opening your board…';
+  const heading=document.createElement('h1');heading.textContent=routerLaunch?'InHand Routers':'Camera Health and Fleet Map';
+  const note=document.createElement('p');note.setAttribute('role','status');note.textContent=routerLaunch?'Opening InHand Routers…':'Opening your board…';
   const retry=document.createElement('button');retry.type='button';retry.textContent='Retry opening board';retry.hidden=true;
   const currentFrame=frame;
   const current=()=>generation===revision && frame===currentFrame && key(scope())===key(value);
-  retry.onclick=()=>{if(!current())return;clearFrame();status('Opening Camera Health and Fleet Map…');void open(value,++revision);};
+  retry.onclick=()=>{if(!current())return;clearFrame();status(routerLaunch?'Opening InHand Routers…':'Opening Camera Health and Fleet Map…');void open(value,++revision);};
   pending.append(heading,note,retry);
   frame.style.visibility='hidden';frame.inert=true;
   frame.addEventListener('load',()=>{
@@ -237,7 +238,12 @@ function present() {
   if (value.role==='it') for (const id of ['view-owner','view-svc','view-morning']) shield(document.getElementById(id));
   scheduleFrameFit();
   if (next===scopeKey) return;
-  revision++;scopeKey=next;phoneBoard=false;deskHandoff=false;clearFrame();status(value.phone?'Opening equipment Check Out / Check In…':'Opening Camera Health and Fleet Map…');void open(value,revision);
+  // A router bookmark still opens through the normal verified IT frame. Switching
+  // back to handoffs consumes it so the Fleet button can open the map as usual.
+  routerLaunch=value.role==='it' && new URLSearchParams(location.search).get('routerView')==='1';
+  revision++;scopeKey=next;phoneBoard=routerLaunch;deskHandoff=false;clearFrame();
+  status(routerLaunch?'Opening InHand Routers…':value.phone?'Opening equipment Check Out / Check In…':'Opening Camera Health and Fleet Map…');
+  void open(value,revision);
 }
 if (IT_DAILY_ONLY) {
   const style=document.createElement('style');
