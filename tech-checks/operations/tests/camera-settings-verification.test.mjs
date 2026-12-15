@@ -188,3 +188,11 @@ test('comparison retains every weekday responsible for the reported weekly gap',
   assert.deepEqual(parsed.cameras[0].gaps, gaps);
   assert.equal(parsed.cameras[0].gapMin, 4350);
 });
+
+test('a failed settings read preserves the serial verification failure for the picture editor', async () => {
+  for (const status of ['identity_mismatch', 'identity_unverified']) {
+    const result = await readCamSettings(415, answer(409, {status, error: 'Identity check failed.'}), 't');
+    assert.equal(result.ok, false);
+    assert.equal(result.status, status);
+  }
+});

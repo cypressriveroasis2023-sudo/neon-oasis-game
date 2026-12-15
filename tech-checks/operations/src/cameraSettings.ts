@@ -47,7 +47,7 @@ const failed = (r: {status: number; json: any}) => str(r.json?.error) || (r.stat
 export async function readCamSettings(cameraId: number, fetcher: typeof fetch = fetch, token?: string | null): Promise<CamSetAnswer<CamSettings>> {
   try {
     const r = await call({action: 'read', camera_id: cameraId}, fetcher, token);
-    if (r.status !== 200) return {ok: false, error: failed(r)};
+    if (r.status !== 200) return {ok: false, error: failed(r), status: str(r.json?.status, 40) || undefined};
     const data = parseSettings(r.json);
     return data ? {ok: true, data} : {ok: false, error: 'The answer could not be read.'};
   } catch { return {ok: false, error: 'No connection. Try again.'}; }
