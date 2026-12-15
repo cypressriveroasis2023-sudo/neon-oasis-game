@@ -1,0 +1,46 @@
+/* Unknown Field Snipers and CAM Vs on the Fix list (James, 15 Dec 2026: "there should be a button where i can push it
+   and it fixes what the issues are and if its not fixed it will tell me what i need to do"). Pure: it words what the
+   server sent and what the press came to. It decides nothing, and it sends nothing. */
+export type TrackerItem = {productId: string; unitNumber: string; customer: string; unitId: string | null; trackerName: string;
+  deviceId: string | null; checkStatus: string; verdict: 'link' | 'needs'; need: string | null};
+
+/** The lines the one press sends: only those the server marked ready, each with exactly its unit and camera check. */
+export function trackerLinks(items: TrackerItem[]): {productId: string; unitId: string; deviceId: string}[] {
+  return items.filter(i => i.verdict === 'link' && i.unitId && i.deviceId).map(i => ({productId: i.productId, unitId: i.unitId as string, deviceId: i.deviceId as string}));
+}
+
+/** After the press and a fresh reading: what came of it, in plain words. A unit linked but not yet on a new board run
+    reads as linked, waiting; it is not counted as still needing James. */
+export function trackerOutcome(asked: number, saved: number, before: TrackerItem[], after: TrackerItem[]): string {
+  const waiting = after.filter(a => a.need === 'already_linked').length;
+  const left = after.filter(a => a.need !== 'already_linked');
+  const gone = before.filter(b => !after.some(a => a.productId === b.productId)).length;
+  const down = before.filter(b => b.verdict === 'link' && b.checkStatus === 'offline').length;
+  if (!asked) return left.length ? 'Nothing here can be fixed with the button. ' + left.length + ' need you, listed below.' : 'Nothing is unknown any more.';
+  const parts = ['Linked ' + saved + ' of ' + asked + '.'];
+  if (saved < asked) parts.push((asked - saved) + ' changed just before the press and were left alone.');
+  if (gone) parts.push(gone + ' are off the unknown list now.');
+  if (waiting) parts.push(waiting + ' show on the board after its next run, within about 10 minutes.');
+  if (down) parts.push(down + ' have their cameras off, so they will show Down, not Unknown.');
+  parts.push(left.length ? left.length + ' still need you, listed below with what to do.' : 'Nothing else needs you.');
+  return parts.join(' ');
+}
+
+/** What James needs to do, in plain words, for each reason a Sniper can't be linked by the button. */
+export function trackerNeedSteps(u: Pick<TrackerItem, 'need' | 'unitNumber' | 'trackerName' | 'customer'>): string[] {
+  const name = u.unitNumber, t = u.trackerName || 'the tracker';
+  switch (u.need) {
+    case 'no_check': return [`${name} had no camera check on the last board run.`, 'Tap Fix again in a few minutes. If it stays, check the unit has power and signal.'];
+    case 'no_cos_unit': return [`${name} is not in the 2027 tracker.`, `Add ${name} to the 2027 tracker with its router IP, then tap Fix again.`];
+    case 'name_differs': return [`mHelp calls it "${name}" and the tracker calls it "${t}".`, `Rename one so they match (for example, "${name}" in the tracker), then tap Fix again.`];
+    case 'tracker_mhelp_disagree': return [`The tracker and mHelp give ${name} different sites.`, `Set the same customer in both (mHelp says ${u.customer || 'another site'}), then tap Fix again.`];
+    case 'many_units': return [`More than one tracker unit is named like ${name}.`, 'Remove or rename the duplicate in the 2027 tracker, then tap Fix again.'];
+    case 'no_tracker_ip': return [`${t} has no router IP in the tracker.`, 'Add the router IP and port in the tracker, then tap Fix again.'];
+    case 'device_taken': return [`${t}'s camera check is already linked to another A#.`, 'Check which A# that unit really is in mHelp, and unlink the wrong one.'];
+    case 'placement_held': return [`${name} has an mHelp name hold.`, 'Clear the hold above first, then tap Fix again.'];
+    case 'has_identity': return [`${name} is already matched another way, so the button leaves it alone.`, 'Open its card on the board to see why it still shows unknown.'];
+    case 'not_tracker_unit': return [`${name} is not a tracker unit.`, 'Check its category in mHelp.'];
+    case 'already_linked': return [`${name} is already linked.`, 'Tap Fix again after the next board run.'];
+    default: return [`${name} changed since the list was read.`, 'Tap Fix again.'];
+  }
+}

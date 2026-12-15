@@ -7,8 +7,11 @@
 //   refresh  -> public.cos_fix_refresh_v1: asks mHelp, Star4Live/VCC, Recon and the camera sweep for a reading now
 //   release  -> Operations cos-fix-holds release: clears one hold for that exact current mHelp name, then logs it
 //   log      -> public.cos_fix_log_v1: what a Continue found
+//   trackers -> Operations cos-fix-holds trackers: the Unknown Field Snipers/CAMVs, each ready to link or with what is missing
+//   link_trackers (Owner only) -> Operations cos-fix-holds link_trackers: saves the links the server still offers, then logs
+//              (James, 15 Dec 2026: "there should be a button where i can push it and it fixes what the issues are")
 // Nothing is ever written to mHelpDesk, VCC, InHand or Reconeyez.
-import {allowed, readFixAsk, actorName, type Profile} from './rules.ts';
+import {allowed, mayLink, readFixAsk, actorName, type Profile} from './rules.ts';
 
 const OPS_HOLDS = 'https://tughscoxralhofrckvxy.supabase.co/functions/v1/cos-fix-holds';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
@@ -82,6 +85,20 @@ export function createFixList(o: {getEnv: (n: string) => string | undefined; fet
         const done = await holds({action: 'release', productId: ask.productId, unitNumber: ask.unitNumber, by: name});
         await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: 'mhelp_hold', p_key: 'hold:' + ask.productId, p_unit: ask.unitNumber,
           p_result: 'released', p_detail: {productId: ask.productId, already: done?.already === true}}).catch(() => null);
+        return reply(done);
+      }
+      if (ask.action === 'trackers') {
+        await rpc('cos_fix_recent_v1', {p_actor: p.id});
+        return reply(await holds({action: 'trackers'}));
+      }
+      if (ask.action === 'link_trackers') {
+        if (!mayLink(p)) return reply({error: 'Only the COS Owner can confirm tracker links.'}, 403);
+        await rpc('cos_fix_recent_v1', {p_actor: p.id}); // approved account first, before anything is written
+        const done = await holds({action: 'link_trackers', links: ask.links, by: name});
+        const saved = Array.isArray(done?.savedProductIds) ? done.savedProductIds.filter((x: unknown) => typeof x === 'string').slice(0, 200) : [];
+        await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: 'tracker_link', p_key: 'trackers:' + new Date().toISOString().slice(0, 16),
+          p_unit: saved.length + ' linked', p_result: saved.length ? 'applied' : 'not_fixed',
+          p_detail: {saved: saved.length, asked: ask.links.length, productIds: saved.slice(0, 60)}}).catch(() => null);
         return reply(done);
       }
       return reply(await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: ask.kind, p_key: ask.key, p_unit: ask.unit,

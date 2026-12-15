@@ -87,8 +87,22 @@ async function produceFleetBoard({ run, producer = null, leaseEndAt, rpc, read, 
       values[name] = receipt?.value;
       await mark();
     }
+    let ownerTrackerLinks = null;
+    try {
+      ownerTrackerLinks = await step("ownerTrackerLinks", () => {
+        let timer;
+        return Promise.race([
+          rpc("cos_owner_tracker_links_read_v1", {}),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(Object.assign(Error("source_read_failed"), { detail: { kind: "timeout" } })), 8e3);
+          })
+        ]).finally(() => clearTimeout(timer));
+      });
+    } catch {
+      ownerTrackerLinks = null;
+    }
     const capturedAt = now();
-    const value = await step("project", async () => project(values.health, values.map, values.connections, null, capturedAt));
+    const value = await step("project", async () => project(values.health, values.map, values.connections, null, capturedAt, ownerTrackerLinks));
     await step("commit", async () => {
       const remaining = deadline - now();
       if (remaining < COMMIT_MIN_MS) throw Object.assign(Error("commit_unconfirmed"), { detail: { kind: "batch_deadline" } });
@@ -249,6 +263,10 @@ function powerTimestamp(value, now = Date.now()) {
   const stamp2 = cameraTimestamp(value, now);
   return stamp2.at === null ? stamp2 : { at: stamp2.at, fresh: now - Date.parse(stamp2.at) <= POWER_FRESH_MS };
 }
+function reconTimestamp(value, now = Date.now()) {
+  const stamp2 = cameraTimestamp(value, now);
+  return stamp2.at === null ? stamp2 : { at: stamp2.at, fresh: now - Date.parse(stamp2.at) <= RECON_FRESH_MS };
+}
 function cameraTimestamp(value, now = Date.now()) {
   if (typeof value !== "string") return { at: null, fresh: false };
   const p = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2})?)$/.exec(value);
@@ -267,12 +285,16 @@ function providerRecord(row) {
   const kind = resourceKind(row), resource = kind === "cameras" ? "camera" : kind === "detectors" ? "detector" : kind === "recorders" ? "recorder" : null;
   return !row.trackerOnly && resource !== null && row.evidence?.kind === "provider" && row.evidence.resource === resource && providerSource(row.evidence.source);
 }
+function providerFresh(evidence, now = Date.now()) {
+  if (!evidence) return false;
+  return evidence.source === "Reconeyez" && evidence.resource === "detector" ? reconTimestamp(evidence.observedAt, now).fresh : cameraTimestamp(evidence.observedAt, now).fresh;
+}
 function currentCameraStatus(evidence, now = Date.now()) {
-  return evidence?.kind === "provider" && ["camera", "detector"].includes(evidence.resource || "") && evidence.active === true && providerSource(evidence.source) && cameraTimestamp(evidence.observedAt, now).fresh && ["online", "offline"].includes(evidence.status) ? evidence.status : "review";
+  return evidence?.kind === "provider" && ["camera", "detector"].includes(evidence.resource || "") && evidence.active === true && providerSource(evidence.source) && providerFresh(evidence, now) && ["online", "offline"].includes(evidence.status) ? evidence.status : "review";
 }
 function providerState(row, now = Date.now()) {
   if (normalized(row.activationState) !== "ACTIVE" || !providerRecord(row) || row.evidence?.active !== true) return "verifying";
-  return cameraTimestamp(row.evidence.observedAt, now).fresh && ["online", "offline"].includes(row.evidence.status) ? row.evidence.status : "verifying";
+  return providerFresh(row.evidence, now) && ["online", "offline"].includes(row.evidence.status) ? row.evidence.status : "verifying";
 }
 function cameraState(row, now = Date.now()) {
   if (row.trackerOnly) return "mapping";
@@ -1137,6 +1159,46 @@ function fieldProductFollowUp(state, reason, exactUnknownReason, directSourceUna
   };
 }
 
+// src/ownerTrackerLinks.ts
+var OWNER_TRACKER_LINKS_CONTRACT = "COS_OWNER_TRACKER_LINKS_V1";
+var PRODUCT = /^[1-9][0-9]{0,14}$/;
+var DEVICE = /^[1-9][0-9]{0,18}$/;
+var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function readOwnerTrackerLinks(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const v = value;
+  if (v.contract !== OWNER_TRACKER_LINKS_CONTRACT || !Array.isArray(v.links) || v.links.length > 5e3) return [];
+  const out = [];
+  for (const raw of v.links) {
+    if (!raw || typeof raw !== "object") return [];
+    const l = raw;
+    if (typeof l.productId !== "string" || !PRODUCT.test(l.productId) || typeof l.unitId !== "string" || !UUID.test(l.unitId) || typeof l.deviceId !== "string" || !DEVICE.test(l.deviceId) || typeof l.confirmedAt !== "string" || !Number.isFinite(Date.parse(l.confirmedAt))) return [];
+    out.push({
+      productId: l.productId,
+      unitId: l.unitId.toLowerCase(),
+      deviceId: l.deviceId,
+      confirmedAt: new Date(Date.parse(l.confirmedAt)).toISOString(),
+      confirmedBy: typeof l.confirmedBy === "string" ? l.confirmedBy.slice(0, 160) : ""
+    });
+  }
+  const count = (key) => out.reduce((m, l) => m.set(l[key], (m.get(l[key]) || 0) + 1), /* @__PURE__ */ new Map());
+  const products = count("productId"), devices = count("deviceId");
+  return out.filter((l) => products.get(l.productId) === 1 && devices.get(l.deviceId) === 1);
+}
+function attachOwnerTrackerLinks(connections, links) {
+  if (!links.length || !connections || typeof connections !== "object" || !Array.isArray(connections.items)) return connections;
+  const byProduct = new Map(links.map((l) => [l.productId, l]));
+  const c = connections;
+  return { ...c, items: c.items.map((item) => {
+    const link = item && typeof item.productId === "string" ? byProduct.get(item.productId) : void 0;
+    return link ? { ...item, ownerLink: { unitId: link.unitId, deviceId: link.deviceId, confirmedAt: link.confirmedAt } } : item;
+  }) };
+}
+function ownerLinkMatches(exact, unitId) {
+  const link = exact?.ownerLink;
+  return Boolean(link && typeof link.unitId === "string" && typeof unitId === "string" && link.unitId === unitId.toLowerCase() && typeof link.deviceId === "string" && exact?.resourceId != null && link.deviceId === String(exact.resourceId));
+}
+
 // src/mhelpFieldHealth.ts
 var PROVIDER_REPORTED = "Provider-reported, not direct-connection verified. ";
 var DIRECT_SOURCE_GAP = "No direct connection check is available (the Product-ID connection source is unavailable, stale or does not match the current inventory). ";
@@ -1157,7 +1219,8 @@ function mhelpFieldHealth(value, roster, rows, now = Date.now(), exactConnection
     const label = typeof product2.unitNumber === "string" && product2.unitNumber.trim() ? product2.unitNumber : "Product " + product2.productId;
     const exact = connections?.get(product2.productId);
     const support = Boolean(row?.support) || isSupportEquipment({ id: product2.recordId, unitNumber: label, modelName: typeof product2.category === "string" ? product2.category : void 0 });
-    const exactResourceVerified = Boolean(record2?.kind === "unit" && row?.camera.association && exact?.resourceId && row.camera.association.deviceIds.includes(String(exact.resourceId)));
+    const ownerTrackerLinked = Boolean(record2?.kind === "unit" && row && !row.camera.association && exact?.resourceId && ownerLinkMatches(exact, record2.unitId));
+    const exactResourceVerified = Boolean(record2?.kind === "unit" && row?.camera.association && exact?.resourceId && row.camera.association.deviceIds.includes(String(exact.resourceId))) || ownerTrackerLinked;
     const exactAllowed = Boolean(exact && exact.status !== "unknown" && !support && related.length === 1 && record2?.kind === "unit" && row && exactResourceVerified && record2.placement === "field" && record2.active && record2.lifecycle === "active" && record2.productIds.length === 1 && record2.productIds[0] === product2.productId && row.placement === "field" && !row.retired && binding?.state === "linked" && Array.isArray(binding.unitIds) && binding.unitIds.includes(record2.unitId));
     const directSourceUnavailable = exactConnectionReceipt !== void 0 && !connections;
     const reviewedProvider = Boolean(record2?.kind === "unit" && row && row.camera.association && ["online", "offline"].includes(row.cameraState));
@@ -1191,7 +1254,7 @@ function mhelpFieldHealth(value, roster, rows, now = Date.now(), exactConnection
         reason = CURRENT_SOURCE_CONFLICT + "Direct: " + exact.reason + " Provider: " + unitHealthLabel(row.camera) + ".";
       } else {
         state = exact.status === "online" ? "online" : "offline";
-        reason = exact.reason;
+        reason = exact.reason + (ownerTrackerLinked ? " Tracker link confirmed by the Owner." : "");
       }
     } else if (!record2) {
       state = "review";
@@ -1374,7 +1437,8 @@ function cameraFieldProducts(map, health, now, readSucceeded = true) {
 }
 
 // durable-board/project.ts
-function completedBoard(health, map, connections, previous, at = Date.now()) {
+function completedBoard(health, map, rawConnections, previous, at = Date.now(), ownerTrackerLinks = null) {
+  const connections = attachOwnerTrackerLinks(rawConnections, readOwnerTrackerLinks(ownerTrackerLinks));
   const upload = map?.uploadInventory, ids = upload?.records?.filter((r) => r.placement === "FIELD").map((r) => r.productId);
   if (!upload || !ids?.length || !readExactProductConnections(connections, upload.sourceSha256, ids, at)) throw Error("connection_source_incomplete");
   prepareImmutableIdentityEnvelope(health);

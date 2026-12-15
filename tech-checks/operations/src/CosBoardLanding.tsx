@@ -28,7 +28,7 @@ import {checkFirmware, enqueueFirmware, firmwareJobs} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {readDownAlerts} from './downAlerts';
-import {askFreshReading, logContinue, readFixList, releaseHold} from './fixList';
+import {askFreshReading, linkTrackerUnits, logContinue, readFixList, readTrackerUnits, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {mountCosBoard} from './cosBoard/boardApp';
 import {readCheckNowPlan, checkNowWaitMs, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
@@ -435,6 +435,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         refresh: () => askFreshReading(),
         release: (productId: string, unitNumber: string) => releaseHold(productId, unitNumber),
         log: (kind: string, key: string, unit: string, result: string, detail: Record<string, unknown>) => logContinue(kind, key, unit, result, detail),
+        trackers: () => readTrackerUnits(),
+        linkTrackers: (links: {productId: string; unitId: string; deviceId: string}[]) => linkTrackerUnits(links),
       },
       // Email a vendor from the unit card (James, 25 Nov): SIM cancellations and Eyeforce account changes.
       // The server keeps the templates, decides who may send which, and verifies the signed-in person's Gmail.

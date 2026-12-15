@@ -25,6 +25,7 @@ import {batteryHealthText, powerFoldLine} from './boardPower';
 import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere} from './boardFix';
+import {trackerLinks, trackerOutcome, trackerNeedSteps} from './boardTrackers';
 import {downView, tabLabel, decisions, headline, alignWithBoard} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
@@ -482,6 +483,13 @@ const FIX_CSS = `
 .fixc .fsaid.up{color:#2ecc71}.fixc .fsaid.down{color:#ff6b6b}.fixc .fsaid.work{color:#ffcf66}
 .fixtop{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 10px}.fixtop .note{margin:0}
 .fixdone{font-size:13.5px;color:var(--tx2);padding:6px 2px;border-top:1px solid var(--line)}
+.trk{display:grid;gap:10px;margin:0 0 14px;padding:14px;border:1px solid var(--line2);border-radius:var(--rad);background:var(--s2)}
+.trk h3{margin:0;font-size:18px}.trk .trsub{margin:0;font-size:15px;line-height:1.4;color:var(--tx2)}
+.trk .trgo{min-height:60px;width:100%;border:0;border-radius:14px;padding:14px 18px;font-weight:800;font-size:18px;background:#c8102e;color:#fff;cursor:pointer}
+.trk .trgo[disabled]{opacity:.55;cursor:default}
+.trk .fsaid{font-size:15px;font-weight:700;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05)}
+.trk .fsaid.up{color:#2ecc71}.trk .fsaid.down{color:#ff6b6b}.trk .fsaid.work{color:#ffcf66}
+@media (min-width:900px){.trk .trgo{width:auto;min-width:340px;justify-self:start}}
 `;
 const VENDOR_CSS = `
 /* Keep headings and form fields aligned clear of the stripe inside the card. */
@@ -1066,7 +1074,52 @@ async function loadFix(){
   if(!hooks || !hooks.fix) return;
   try{ const r = await hooks.fix.read(); FX.holds=r.holds; FX.holdsError=r.holdsError||""; FX.recent=r.recent||[]; FX.loaded=true; }
   catch(e){ FX.holdsError=(e && e.message) || "The mHelp name holds could not be read."; }
+  if(typeof hooks.fix.trackers==="function"){
+    try{ const t = await hooks.fix.trackers(); TR.items=t.items; TR.boardAt=t.boardAt; TR.err=""; }
+    catch(e){ TR.err=(e && e.message) || "The unknown Sniper list could not be read."; }
+  }
   if(S.view==="punch" && S.psec==="fix") drawPunch();
+}
+/* Unknown Snipers and CAM Vs (James, 15 Dec 2026: "there should be a button where i can push it and it fixes what the
+   issues are and if its not fixed it will tell me what i need to do"). One big button links every unit the server
+   says is ready to its 2027 tracker unit; the rest each say what to do. The server re-checks every line. */
+const TR = { items:null, boardAt:null, err:"", busy:false, said:null, tone:"work" };
+function trSay(text, tone){ TR.said=text; TR.tone=tone||"work"; if(S.view==="punch" && S.psec==="fix") drawFix(); }
+function trPanel(can){
+  if(!hooks || !hooks.fix || typeof hooks.fix.trackers!=="function") return null;
+  if(!TR.items) return TR.err ? h("div",{class:"trk"},h("div",{class:"fsaid down",text:TR.err})) : null;
+  const ready = TR.items.filter(i=>i.verdict==="link"), waiting = TR.items.filter(i=>i.need==="already_linked"), needs = TR.items.filter(i=>i.verdict!=="link" && i.need!=="already_linked");
+  if(!TR.items.length && !TR.said) return null;
+  const go = can && ready.length ? h("button",{class:"trgo",type:"button",disabled:TR.busy||!!FX.busy,onclick:()=>fixTrackers()},
+    TR.busy ? "Fixing…" : "Fix "+ready.length+" unknown Sniper"+(ready.length===1?"":"s")+" now") : null;
+  const sub = [ready.length ? ready.length+" can be fixed with one press: COS links each to its 2027 tracker unit and its camera check." : "",
+    waiting.length ? waiting.length+" are linked and show on the next board run." : "", needs.length ? needs.length+" need you; each says what to do." : ""].filter(Boolean).join(" ");
+  return h("div",{class:"trk"},
+    h("h3",{text:"Unknown Snipers and CAM Vs: "+TR.items.filter(i=>i.need!=="already_linked").length}),
+    sub ? h("p",{class:"trsub",text:sub}) : null,
+    !can && ready.length ? h("p",{class:"trsub",text:"The Fix button is for the COS Owner."}) : null,
+    go, TR.said ? h("div",{class:"fsaid "+TR.tone,role:"status",text:TR.said}) : null,
+    ...needs.map(u=>{ const uv = S.vmap ? Object.values(S.vmap).find(v=>v && ((v.u && String(v.u.pid||"")===u.productId) || v.name===u.unitNumber)) : null, st = trackerNeedSteps(u);
+      return h("div",{class:"fixc s-unknown"},
+        h("div",{class:"fhead"},h("button",{class:"fname",type:"button",disabled:!uv,onclick:()=>{ if(uv) openUnit(uv.id); }},u.unitNumber)),
+        h("div",{class:"fwhat",text:st[0]}), h("ol",null,h("li",{text:st[1]})),
+        uv ? h("div",{class:"frow"},h("button",{class:"fopen",type:"button",onclick:()=>openUnit(uv.id)},"Open unit")) : null); }));
+}
+async function fixTrackers(){
+  if(TR.busy || FX.busy || !fxCan() || !TR.items) return;
+  const before = TR.items.slice(), links = trackerLinks(before);
+  if(!links.length) return;
+  TR.busy = true; FX.busy = "trackers"; trSay("Linking "+links.length+" Snipers to their tracker units…", "work");
+  let saved = 0, text = "", result = "failed";
+  try{
+    const r = await hooks.fix.linkTrackers(links); saved = r.saved;
+    trSay("Linked "+saved+". Reading the cameras again…", "work");
+    await fxFresh("trackers");
+    text = trackerOutcome(links.length, saved, before, TR.items || []); result = saved ? "applied" : "not_fixed";
+  } catch(e){ text = "Not done. "+((e && e.message) || "COS could not confirm it.")+" Nothing was changed."; }
+  TR.busy = false; FX.busy = null;
+  trSay(text, result==="applied" ? "up" : "down");
+  render();
 }
 const fxCan = () => S.can===true && !!(hooks && hooks.fix);
 function fxSay(id, text, tone){ FX.said[id]={text, tone:tone||"work"}; if(S.view==="punch" && S.psec==="fix") drawFix(); }
@@ -1091,7 +1144,8 @@ function drawFix(){
   for(const [id,said] of Object.entries(FX.said)) if(said.tone==="up" && !items.some(i=>i.id===id)) cards.unshift(h("div",{class:"fixc s-up"},h("div",{class:"fsaid up",text:said.text})));
   const recent = (FX.recent||[]).filter(r=>r.result==="fixed"||r.result==="applied"||r.result==="released").slice(0,8)
     .map(r=>h("div",{class:"fixdone",text:(r.unit||r.key)+": "+({fixed:"fixed",applied:"changed in COS",released:"mHelp hold taken off"}[r.result])+" by "+r.by+", "+when(Date.parse(r.at)/1000)}));
-  $("punchList").replaceChildren(...(cards.length ? cards : [h("div",{class:"empty",text:"Nothing to fix right now."})]),
+  const trk = trPanel(can);
+  $("punchList").replaceChildren(...(trk ? [trk] : []), ...(cards.length ? cards : trk ? [] : [h("div",{class:"empty",text:"Nothing to fix right now."})]),
     ...(recent.length ? [h("h3",{text:"Fixed in the last 7 days"}),...recent] : []));
 }
 /* Ask every source for a reading now, wait for it, and load it onto the board. */

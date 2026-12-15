@@ -53,3 +53,49 @@ export async function releaseHold(productId: string, unitNumber: string, fetcher
 export async function logContinue(kind: string, key: string, unit: string, result: string, detail: Record<string, unknown>, fetcher?: typeof fetch, token?: string | null): Promise<void> {
   await call({action: 'log', kind, key: key.slice(0, 240), unit: unit.slice(0, 120), result, detail}, fetcher, token);
 }
+
+// Unknown Field Snipers/CAMVs (James, 15 Dec 2026: "there should be a button where i can push it and it fixes what
+// the issues are and if its not fixed it will tell me what i need to do"). trackers: each one, ready to link to its
+// 2027 tracker unit or with what is missing. link_trackers (Owner only): the server saves only links it still offers.
+export type TrackerNeed = 'already_linked' | 'placement_held' | 'name_differs' | 'no_cos_unit' | 'many_units' | 'not_tracker_unit'
+  | 'has_identity' | 'tracker_mhelp_disagree' | 'no_tracker_ip' | 'no_check' | 'device_taken' | string;
+export type TrackerUnit = {productId: string; unitNumber: string; category: string; customer: string; unitId: string | null; trackerName: string;
+  deviceId: string | null; checkStatus: string; checkedAt: string | null; checkReason: string; verdict: 'link' | 'needs'; need: TrackerNeed | null};
+export type TrackerRead = {boardAt: string | null; items: TrackerUnit[]};
+export type TrackerLinked = {saved: number; savedProductIds: string[]; refused: {productId: string; unitNumber: string; need: string}[]};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const AN = /^[1-9][0-9]{0,14}$/, DEV = /^[1-9][0-9]{0,18}$/;
+
+export function parseTrackerRead(v: any): TrackerRead {
+  if (!v || v.contract !== 'COS_FIX_TRACKER_UNITS_V1' || !Array.isArray(v.items)) throw new Error('The unknown Sniper list could not be read.');
+  const seen = new Set<string>();
+  const items = v.items.flatMap((i: any): TrackerUnit[] => {
+    if (!i || !AN.test(String(i.productId)) || !str(i.unitNumber) || seen.has(String(i.productId))) return [];
+    const unitId = typeof i.unitId === 'string' && UUID.test(i.unitId) ? i.unitId.toLowerCase() : null;
+    const deviceId = i.deviceId != null && DEV.test(String(i.deviceId)) ? String(i.deviceId) : null;
+    // A "link" line is only kept when it carries exactly what a link needs; otherwise it shows as needing a look.
+    const ready = i.verdict === 'link' && !!unitId && !!deviceId;
+    seen.add(String(i.productId));
+    return [{productId: String(i.productId), unitNumber: i.unitNumber, category: str(i.category, 60), customer: str(i.customer), unitId,
+      trackerName: str(i.trackerName, 120), deviceId, checkStatus: str(i.checkStatus, 20), checkedAt: typeof i.checkedAt === 'string' ? i.checkedAt : null,
+      checkReason: str(i.checkReason, 400), verdict: ready ? 'link' : 'needs', need: ready ? null : (str(i.need, 40) || 'no_check')}];
+  });
+  return {boardAt: typeof v.boardAt === 'string' ? v.boardAt : null, items};
+}
+
+export function parseTrackerLinked(v: any): TrackerLinked {
+  if (!v || v.contract !== 'COS_FIX_TRACKER_LINKED_V1') throw new Error('COS could not confirm the links were saved. Tap Fix again.');
+  const savedProductIds = Array.isArray(v.savedProductIds) ? v.savedProductIds.filter((x: unknown) => typeof x === 'string' && AN.test(x)) : [];
+  const refused = Array.isArray(v.refused) ? v.refused.flatMap((r: any) => r && AN.test(String(r.productId))
+    ? [{productId: String(r.productId), unitNumber: str(r.unitNumber), need: str(r.need, 40) || 'changed'}] : []) : [];
+  return {saved: savedProductIds.length, savedProductIds, refused};
+}
+
+export async function readTrackerUnits(fetcher?: typeof fetch, token?: string | null): Promise<TrackerRead> {
+  return parseTrackerRead(await call({action: 'trackers'}, fetcher, token));
+}
+
+export async function linkTrackerUnits(links: {productId: string; unitId: string; deviceId: string}[], fetcher?: typeof fetch, token?: string | null): Promise<TrackerLinked> {
+  return parseTrackerLinked(await call({action: 'link_trackers', links: links.slice(0, 200)}, fetcher, token));
+}

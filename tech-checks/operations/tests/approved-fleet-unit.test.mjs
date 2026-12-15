@@ -88,11 +88,19 @@ const expected={
 };
 for (const [name,sha] of Object.entries(expected)) test('unit presentation preserves '+name,()=>{
  const raw=readFileSync(new URL('../src/'+name,import.meta.url));
- const reviewed=beforeFleetCountTrustSource(name,beforeWatchfulMonitoredCountSource(name,beforeBoardFreshStatusSource(name,beforeCosLookSource(name,raw.toString('utf8')))));
+ let reviewed=beforeFleetCountTrustSource(name,beforeWatchfulMonitoredCountSource(name,beforeBoardFreshStatusSource(name,beforeCosLookSource(name,raw.toString('utf8')))));
  const current=['FleetDashboard.tsx','useCameraHealth.ts'].includes(name)?previousReviewedMainSource(name,reviewed):reviewed;
  const restored=name==='FleetDashboard.tsx'?originalFleetViewMarkup(current):['api.ts','useCameraHealth.ts'].includes(name)?originalFleetConnectionReadSource(name,current):name==='App.tsx'?originalItSavedReadingSource(name,current):null;
  const b=Buffer.from(restored===null?current:restored);
  if(name==='cameraEvidence.ts'){
+  // Recon detector window (James, 15 Dec 2026: "tons of unknown ... recons"): providerFresh gives a Reconeyez
+  // detector RECON_FRESH_MS. Reverse exactly that edit, then check the reviewed bytes as before.
+  {const added=reviewed.indexOf('/** A Reconeyez detector speaks only when it has an event'),end=reviewed.indexOf('export function currentCameraStatus');
+   assert.ok(added>0&&end>added);
+   let back=reviewed.slice(0,added)+reviewed.slice(end);
+   for(const [to,from] of [["&&providerFresh(evidence,now)&&","&&cameraTimestamp(evidence.observedAt,now).fresh&&"],["return providerFresh(row.evidence,now)&&","return cameraTimestamp(row.evidence.observedAt,now).fresh&&"]]){
+    assert.equal(back.split(to).length-1,1,'one reviewed Recon window edit');back=back.replace(to,from);}
+   reviewed=back;}
   // Rule change, reviewer finding on #458: a camera health value older than
   // 20 minutes, missing, or in the future is grey Unknown (#94a3b8), never
   // online and never Down. CAMERA_FRESH_MS and cameraTimestamp stay as pinned;
