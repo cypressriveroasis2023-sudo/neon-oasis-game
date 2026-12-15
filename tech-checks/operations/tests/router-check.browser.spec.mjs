@@ -67,7 +67,7 @@ test('one check gives actionable steps and updates counts only after confirmed r
   await expect(current).toContainText('01114');
   await expect(current.getByRole('button',{name:/Confirm/})).toHaveCount(0);
   await select.selectOption('115');
-  await expect(current.getByRole('link')).toHaveAttribute('href',/camera-detail.html\?id=11#routerInfo/);
+  await expect(current.getByRole('link',{name:/another provider/})).toHaveAttribute('href',/camera-detail.html\?id=11#routerInfo/);
   await current.getByLabel('Installed InHand serial').fill('RT001115');
   await expect(current).toContainText('flagged');
   expect(state.actions.filter(a=>a.action!=='read')).toHaveLength(1);
@@ -96,4 +96,87 @@ test('a corrected record clears automatically and a specific A# is rechecked in 
   await expect(view.locator('.router-check-current')).toContainText('A#114');
   await expect(view.locator('.router-check-current')).toContainText('IP conflict with SPOTTER 224');
   expect(state.actions.every(a=>a.action==='read')).toBeTruthy();
+});
+
+test('Fix is visible on each problem row and opens the exact repair without scrolling to details',async({page})=>{
+  const {frame,state,view,start}=await setup(page);
+  state.body.inventory.push(
+    {productId:'116',unit:'HELIOS 099',label:'Helios 099',placement:'FIELD',issue:'On hold',checks:{hold:'oldSerial'}},
+    {productId:'117',unit:'HELIOS 098',label:'Helios 098',placement:'FIELD',issue:'On hold',checks:{hold:'identity'}}
+  );
+  await frame.getByRole('button',{name:'Refresh routers',exact:true}).click();
+  await frame.getByRole('button',{name:'Review field links (6)'}).click();
+  const list=frame.getByLabel('Router records',{exact:true});
+  const fix=id=>list.getByRole('button',{name:new RegExp('^Fix .*A#'+id+'$')});
+  await expect(list.locator('.rc-fix')).toHaveCount(6);
+  await expect(list.getByRole('button',{name:/^Fix /})).toHaveCount(6);
+  await expect(list.getByText('Fix →').first()).toBeInViewport();
+  expect(await list.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/vis-list-'+page.viewportSize().width+'.png'});
+  for(const [id,action] of [['112','Link the Product ID'],['114','IP conflict'],['115','Identify the modem'],['116','Old router link on hold'],['117','Product label changed'],['111','Confirm the mHelp name']]){
+    const button=fix(id),label=button.locator('.rc-fix');
+    expect((await label.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await label.click();
+    const dialog=frame.getByRole('dialog',{name:'Fix router for A#'+id});
+    await expect(dialog).toContainText(action);
+    await expect(dialog.getByRole('button',{name:'Close',exact:true})).toBeInViewport();
+    expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    if(id==='112'||id==='115'){
+      const confirm=dialog.getByRole('button',{name:/Confirm & link/});
+      await expect(confirm).toBeDisabled();
+      await dialog.getByLabel('Installed InHand serial').fill(id==='112'?'RT001112':'RT001115');
+      if(id==='112')await expect(confirm).toBeEnabled();
+      else await expect(confirm).toBeDisabled();
+    }
+    if(['114','116','117'].includes(id)){
+      await expect(dialog.getByText('Find router in InHand',{exact:false})).toHaveAttribute('href',/^https:\/\/iot\.inhandnetworks\.com/);
+      await expect(dialog.getByRole('link',{name:/in COS/})).toHaveAttribute('href',/camera-health.html\?unit=/);
+      await expect(dialog.getByRole('button',{name:/Confirm/})).toHaveCount(0);
+    }
+    if(id==='114'&&process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/vis-action-'+page.viewportSize().width+'.png'});
+    if(id==='111'){
+      expect(state.actions.every(a=>a.action==='read')).toBe(true);
+      await dialog.getByRole('button',{name:'Confirm name for A#111'}).click();
+      await expect(dialog).toContainText('Name hold cleared for A#111');
+      await expect(dialog).toContainText('Router linked · Online');
+    }
+    await dialog.getByRole('button',{name:'Close',exact:true}).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await expect(start).toBeEnabled();
+  await expect(view).toContainText('5 links need attention');
+  await expect(fix('111')).toHaveCount(0);
+  expect(state.actions.filter(a=>a.action!=='read')).toHaveLength(1);
+});
+test('row retry keeps the requested A# and a denied private lookup offers recovery',async({page})=>{
+  const {frame,state}=await setup(page);
+  state.fail=503;
+  await frame.getByRole('button',{name:'Fix SPOTTER 222 · A#114'}).click();
+  const dialog=frame.getByRole('dialog');
+  await expect(dialog.getByRole('alert')).toContainText('Check incomplete');
+  state.fail=0;
+  await dialog.getByText('Retry this unit').click();
+  await expect(dialog).toContainText('IP conflict with SPOTTER 224');
+  state.fail=403;
+  await dialog.getByText('Check again',{exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(frame.getByText('Field repair tools unavailable')).toBeVisible();
+  await expect(frame.getByText(/A#114/)).toHaveCount(0);
+  state.fail=0;
+  await frame.getByText('Retry repair tools').click();
+  await expect(frame.getByRole('button',{name:'Fix SPOTTER 222 · A#114'})).toBeVisible();
+  expect(state.actions.every(a=>a.action==='read')).toBe(true);
+});
+test('unmatched and missing-A# entries offer an actionable path without inferring a unit',async({page})=>{
+  const {frame,state}=await setup(page);
+  await frame.getByRole('button',{name:/Review Test - Broken/}).click();
+  await expect(frame.locator('.router-unlinked-row')).toBeFocused();
+  await expect(frame.locator('.router-unlinked-row')).toContainText('Keep unlinked');
+  await frame.getByRole('button',{name:'Find A# HELIOS 015'}).click();
+  const detail=frame.getByLabel('Selected router details');
+  await expect(detail.getByRole('combobox')).toHaveValue('');
+  await detail.getByRole('combobox').selectOption('112');
+  await expect(frame.getByRole('dialog')).toContainText('Link the Product ID');
+  await expect(frame.getByRole('dialog').getByLabel('Installed InHand serial')).toHaveValue('');
+  expect(state.actions.every(a=>a.action==='read')).toBe(true);
 });

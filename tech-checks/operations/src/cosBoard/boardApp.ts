@@ -56,8 +56,9 @@ const ROUTER_CSS = `
 .rtr .rrbtn.go{background:#b45309;border-color:#f59e0b}.rtr .rrbtn.go:hover,.rtr .rrbtn.go:focus-visible{background:#c2610c}
 .rtr .note.rrok{color:#7ee2a8;border-left:3px solid #7ee2a8;padding-left:8px}
 .rtr .rcheck{display:grid;gap:9px;min-width:0;margin-bottom:12px;overflow-wrap:anywhere}
-.rtr .rcheck button.rcgo{min-height:48px;border:0;border-radius:12px;background:var(--cos-gold-button);color:var(--cos-gold-button-ink);font:inherit;font-weight:800;cursor:pointer}
-.rtr .rcheck button.rcgo:focus-visible{outline:2px solid white;outline-offset:2px}
+.diag #diagRouterFix{display:block;width:100%;margin-top:8px;padding:8px 12px}
+.rtr .rcheck button.rcgo,.diag #diagRouterFix{min-height:48px;border:0;border-radius:12px;background:var(--cos-gold-button);color:var(--cos-gold-button-ink);font:inherit;font-weight:800;cursor:pointer}
+.rtr .rcheck button.rcgo:focus-visible,.diag #diagRouterFix:focus-visible{outline:2px solid white;outline-offset:2px}
 .rtr .rcheck button.rcgo:disabled{opacity:.7;cursor:progress}
 .rtr .rcheck .rcout{display:grid;gap:6px;padding:12px;border-radius:12px;background:rgba(255,255,255,.055);font-size:15px;line-height:1.45}
 .rtr .rcheck .rcout b{color:var(--cos-lux-strong)}
@@ -1424,10 +1425,11 @@ function diagnose(v){
   const ih = inhandNow(u);
   if(u.rs && u.rs!=="un" && !ih.issue && (!S.rd || ih.r)) ck.push({k:"Router, COS check", s: u.rs==="on"?"ok":"bad", t:(RW[u.rs]||u.rs)+(u.rt ? " · "+when(u.rt) : "")});
   if(ih.provider) ck.push({k:"Connectivity",s:"info",t:ih.provider+" · Tracked separately from InHand"});
-  else if(ih.issue) ck.push({k:"Router, InHand says", s:"warn", t:ih.issue});
+  else if(ih.issue) ck.push({k:"Router, InHand says", s:"warn", t:ih.issue, review:ih});
   else if(ih.st) ck.push({k:"Router, InHand says", s: ih.st==="on"?"ok":"bad", t:(ih.st==="on"?"Online":"Offline")+" · "+when(secOf(ih.r.at))+(ih.st==="of" ? " · the router itself is not reaching InHand" : "")});
   else if(!S.rd && u.rr && u.rr!=="un") ck.push({k:"Router, InHand says", s:u.rr==="on"?"ok":"bad", t:RW[u.rr]+" · "+when(u.ro)});
-  else ck.push({k:"Router, InHand says", s:"unk", t: ih.r ? "No current InHand reading" : S.rd ? "No InHand router linked to this unit" : "Router readings unavailable"});
+  else ck.push({k:"Router, InHand says", s:"unk", t: ih.r ? "No current InHand reading" : S.rd ? "No InHand router linked to this unit" : "Router readings unavailable",
+    review:S.rd && !ih.r ? ih : null});
   if(u.pw && u.pw.tn && (u.pw.tn.v==="low"||u.pw.tn.v==="tight")) ck.push({k:"Tonight, Victron", s:u.pw.tn.v==="low" ? "bad" : "warn", t:u.pw.tn.h});
   if(u.pw && u.pw.hf) ck.push({k:"Victron history", s:"warn", t:u.pw.hf.join(" · ")});
   if(u.pw && u.pw.sk && u.pw.sk.w) ck.push({k:"Weather, Victron", s:"warn", t:u.pw.sk.w});
@@ -1477,7 +1479,8 @@ function diagBox(v, todo){ const d=diagnose(v);
   const st = todo ? todo.filter(t=>t && !/^Nothing to do\b/.test(t)) : [];
   return h("div",{class:"box diag"},h("h3",{text:"What's going on"}),h("p",{class:"cause",text:d.cause}),
     st.length ? h("div",{class:"todo"},h("b",{text:"What to do"}),h("ol",{class:"steps"},st.map(t=>h("li",{text:t})))) : null,
-    h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}))]))); }
+    h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}),
+      c.review && v.place==="field" && (!c.review.item || c.review.item.placement==="FIELD") ? routerReviewButton(c.review,true) : null)]))); }
 function camsBox(v){
   if(v.mhOnly) return null;
   const list = S.dev && S.dev[v.k];
@@ -1597,17 +1600,23 @@ function routerCheckBox(v, item, mismatch){
       h("b",{text:result.title}),result.step ? h("span",{text:result.step}) : null,
       result.evidence ? h("span",{class:"note",text:result.evidence}) : null) : null);
 }
+function routerReviewButton({r,item,issue,mismatch},diagnosis=false){
+  if(typeof hooks?.onScreen!=="function") return null;
+  const exact = item?.placement==="FIELD" && !mismatch && S.routerProducts?.get(item.productId)===item;
+  const label = diagnosis ? "Fix router link" : exact && (issue || !r) ? "Open A#"+item.productId+" in InHand Routers" : "Open InHand Routers";
+  return h("button",{class:diagnosis ? null : "lk",type:"button",id:diagnosis ? "diagRouterFix" : "rtrReview",onclick:()=>{
+    if(!S.rd) return;
+    requestRouterCheck(exact && S.routerProducts?.get(item.productId)===item ? item.productId : "");
+    hooks.onScreen("InHand Routers");
+  }},label);
+}
 function routerBox(v){
   if(!S.rd) return null;
-  const {r, item, issue, mismatch, provider} = inhandNow(v.u);
+  const ih = inhandNow(v.u);
+  const {r, item, issue, mismatch, provider} = ih;
   if(v.mhOnly && (!item || item.placement!=="FIELD" || !item.issue)) return null;
   const check = routerCheckBox(v,item,mismatch);
-  const exact = item?.placement==="FIELD" && !mismatch;
-  const goScreen = hooks && typeof hooks.onScreen==="function" ? h("button",{class:"lk",type:"button",id:"rtrReview",onclick:()=>{
-    if(exact && S.routerProducts?.get(item.productId)===item)
-      requestRouterCheck(item.productId);
-    hooks.onScreen("InHand Routers");
-  }},exact && (issue || !r) ? "Open A#"+item.productId+" in InHand Routers" : "Open InHand Routers") : null;
+  const goScreen = routerReviewButton(ih);
   if(issue || !r){
     return h("div",{class:"box rtr",id:"rtrBox"},h("h3",{text:"Router"}),
       check,
@@ -2059,7 +2068,8 @@ function vendorAccountRow(v){
       h("button",{class:"lk",type:"button",onclick:()=>{VEN.account=null; vendorAccountLoad(v.name); drawPanel();}},"Check again"));
     return wrap;
   }
-  wrap.append(h("p",{class:"note"},a.eye ? h("b",{text:a.eye}) : "No verified number for this site.",
+  if(!a.eye && a.review) wrap.append(h("p",{class:"note s-issues",role:"status",text:a.review}));
+  wrap.append(h("p",{class:"note"},a.eye ? h("b",{text:a.eye}) : a.review ? "Have a confirmed number?" : "No verified number for this site.",
     a.eye ? (a.how==="verified_site" ? " · verified for this site" : a.by ? " · saved by "+a.by : "") : "", " ",
     h("button",{class:"lk",type:"button",onclick:()=>{ VEN.acct={text:a.eye||"",err:"",busy:false}; drawPanel(); }},a.eye?"Change":"Add it")));
   return wrap;

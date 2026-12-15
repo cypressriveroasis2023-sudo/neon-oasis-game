@@ -243,13 +243,17 @@ test('the Eyeforce account number is added on the card, checked, and fills Remov
       monitor_remove: {...TEMPLATES.monitor_remove, fields: [{key: 'unit', label: 'Unit', required: true}, {key: 'eye', label: 'Account to remove', required: true}]}}}});
     if (req.action === 'check') return route.fulfill({headers, json: {account_ok: true, can_send: true, can_edit_sheets: true, sheet_opens: true}});
     if (req.action === 'recent') return route.fulfill({headers, json: {recent: []}});
-    if (req.action === 'account') return route.fulfill({headers, json: {account: saved[req.unit] || {eye: null}}});
+    if (req.action === 'account') return route.fulfill({headers, json: {account: saved[req.unit] || {eye: null, review: 'Previous account EYE90002 was cancelled.'}}});
     if (req.action === 'account_set') { saved[req.unit] = req.eye ? {eye: req.eye, by: 'James Martin', at: fresh, how: 'hand'} : {eye: null}; return route.fulfill({headers, json: {ok: true, account: saved[req.unit]}}); }
     return route.fulfill({headers, json: {ok: false, missing: ['x']}});
   });
   await openUnit(host, 'Spotter 002');
   await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
-  await expect.poll(() => venText(host)).toContain('No verified number for this site.');
+  await expect.poll(() => venText(host)).toContain('Previous account EYE90002 was cancelled.');
+  await expectVendorLayout(host);
+  await tap(host, 'Remove account');
+  expect(await inBoard(host,root=>root.querySelector('#venBox [aria-label="Account to remove"]').value)).toBe('');
+  await tap(host, 'Back');
   await tap(host, 'Add it');
   await expectVendorLayout(host);
   expect(await venText(host)).not.toContain('null');
@@ -261,6 +265,7 @@ test('the Eyeforce account number is added on the card, checked, and fills Remov
   await type(host, 'Eyeforce account number', ' eye 17351');
   await tap(host, 'Save number');
   await expect.poll(() => venText(host)).toContain('EYE17351 · saved by James Martin');
+  expect(await venText(host)).not.toContain('EYE90002');
   expect(seen.filter(r => r.action === 'account_set')).toEqual([{action: 'account_set', unit: 'Spotter 002', eye: 'EYE17351'}]);
   await tap(host, 'Remove account');
   expect(await inBoard(host, root => root.querySelector('#venBox [aria-label="Account to remove"]').value)).toBe('EYE17351');
