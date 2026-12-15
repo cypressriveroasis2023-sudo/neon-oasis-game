@@ -76,7 +76,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     }
     throw new Error(`${method} auth failed`);
   };
-  const aus: AU[] = []; let sps: Uint8Array | null = null, pps: Uint8Array | null = null, vps: Uint8Array | null = null; let hevc = false; let width = 1920, height = 1080; let playHead = ""; let stopReason = "duration reached";
+  const aus: AU[] = []; let sps: Uint8Array | null = null, pps: Uint8Array | null = null, vps: Uint8Array | null = null; let hevc = false; let width = 1920, height = 1080; let playHead = ""; let setupHead = ""; let stopReason = "duration reached";
   try {
     const base = `rtsp://${host}:${port}${replayPath}`;
     const req = fast ? "Require: onvif-replay\r\n" : "";
@@ -96,6 +96,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     const setupUrl = ctl.startsWith("rtsp://") ? `rtsp://${host}:${port}` + new URL(ctl.replace("rtsp://", "http://")).pathname : cb.replace(/\/?$/, "/") + ctl;
     const s = await send("SETUP", setupUrl, "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n" + req);
     session = ((s.head.match(/Session:\s*([^;\r\n]+)/i) || [])[1] || "").trim();
+    setupHead = (s.head.match(/Transport:[^\r\n]*/i) || [""])[0].slice(0, 160);
     const iso = new Date(t * 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
     const pr = await send("PLAY", cb, (t > 0 ? `Range: clock=${iso}-\r\n` : "Range: npt=0.000-\r\n") + req + (fast ? "Rate-Control: no\r\n" : ""));
     playHead = pr.head.replace(/\r\n/g, " | ").slice(0, 300);
@@ -149,7 +150,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
   } catch (e) {
     stopReason = String((e as any)?.message || e);
   } finally { try { conn.close(); } catch { /* */ } if (out !== conn) try { out.close(); } catch { /* */ } }
-  return { aus, sps, pps, vps, hevc, width, height, playHead, stopReason, wallMs: Date.now() - t0 };
+  return { aus, sps, pps, vps, hevc, width, height, playHead, setupHead, stopReason, wallMs: Date.now() - t0 };
 }
 
 function unescape(n: Uint8Array) { const o: number[] = []; for (let i = 0; i < n.length; i++) { if (i >= 2 && n[i] === 3 && n[i - 1] === 0 && n[i - 2] === 0) continue; o.push(n[i]); } return new Uint8Array(o); }
