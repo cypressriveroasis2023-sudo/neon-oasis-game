@@ -1,3 +1,4 @@
+import {otherProvider} from './routerCheck';
 import type {RouterRow} from '../../supabase/functions/cos-operations-pages/routers';
 import {inhandRouterReading, routerLiveReading, INHAND_LIVE_STATUS_SOURCE, type InhandRouterReading} from './inhandRouterStatus';
 import {indexRouters, routerCurrent, unitKeyOf, type RouterDetails, type RouterInventory} from './routerDetails';
@@ -6,7 +7,7 @@ export type RouterPlacements = Map<string, 'field' | 'shop' | 'unknown'>;
 export type CoverageRow = {
   id: string; unitKey: string; name: string; model: string; reportedAt: string | null; reportedSource: string;
   reading: InhandRouterReading; note?: string; productId?: string; serial?: string; unassigned?: boolean;
-  legacy?: RouterRow;
+  legacy?: RouterRow; external?: string;
 };
 
 /** A placement belongs to an mHelp Product ID. Only a saved camera unit key can take it to a saved serial.
@@ -29,6 +30,7 @@ export function routerCoverage(legacy: RouterRow[], placements: RouterPlacements
   const rows: CoverageRow[] = [];
   const add = (key: string, item?: RouterInventory) => {
     const router = indexed.get(key);
+    const external = item && otherProvider(item, router);
     const note = router?.linkDoubt ? 'Address matches ' + router.linkDoubt + '. Check the router label.'
       : !item ? 'No confirmed Product ID. Check the unit record.'
       : item.issue || router?.issue || (!key ? 'Link the Product ID to its camera unit.'
@@ -41,7 +43,7 @@ export function routerCoverage(legacy: RouterRow[], placements: RouterPlacements
     rows.push({id: item ? 'product-' + item.productId : 'unassigned-' + key, unassigned: !item,
       unitKey: item?.unit || item?.label || router!.unit, name: item?.label || '', productId: item?.productId,
       model: router?.model || '', serial: router?.serial, reportedAt: router?.at || null,
-      reportedSource: router?.at ? INHAND_LIVE_STATUS_SOURCE : '', note, reading});
+      reportedSource: router?.at ? INHAND_LIVE_STATUS_SOURCE : '', note: external ? undefined : note, external, reading});
   };
   for (const item of details.inventory) {
     const key = unitKeyOf(item.unit || '');
@@ -54,9 +56,10 @@ export function routerCoverage(legacy: RouterRow[], placements: RouterPlacements
 }
 
 export function coverageCounts(rows: CoverageRow[]) {
-  const counts = {online: 0, offline: 0, unknown: 0, in_shop: 0, field: 0, review: 0, unassigned: 0};
+  const counts: Record<'online'|'offline'|'unknown'|'in_shop'|'field'|'review'|'unassigned', number> & {external?:number} = {online: 0, offline: 0, unknown: 0, in_shop: 0, field: 0, review: 0, unassigned: 0};
   for (const row of rows) {
     if (row.unassigned) { counts.unassigned++; continue; }
+    if (row.external) { counts.field++; counts.external = (counts.external || 0) + 1; continue; }
     counts[row.reading.state]++;
     if (row.reading.state === 'in_shop') continue;
     counts.field++;
@@ -68,7 +71,7 @@ export function coverageCounts(rows: CoverageRow[]) {
 export function coverageMatches(row: CoverageRow, filter: string, query: string) {
   const status = filter === 'all' || (row.unassigned ? filter === 'unassigned' :
     filter === 'needs_link' ? row.reading.state !== 'in_shop' && !!row.note :
-    filter === 'field' ? row.reading.state !== 'in_shop' : row.reading.state === filter);
-  return status && [row.unitKey, row.name, row.model, row.serial, row.productId && 'A#' + row.productId]
+    filter === 'field' ? row.reading.state !== 'in_shop' : row.external ? filter === 'external' : row.reading.state === filter);
+  return status && [row.unitKey, row.name, row.external, row.model, row.serial, row.productId && 'A#' + row.productId]
     .filter(Boolean).join(' ').toLowerCase().includes(query.trim().toLowerCase());
 }

@@ -11,7 +11,7 @@ export const ROUTER_DETAIL_FRESH_MS = INHAND_ROUTER_FRESHNESS_MS;
 
 export type RouterSignal = {level?: number; radio?: string; band?: string; rsrp?: number; rsrq?: number; sinr?: number; ts?: string};
 export type RouterDetail = {
-  unit: string; serial: string; model?: string; status?: 'online' | 'offline'; at?: string;
+  unit: string; serial: string; productEntry?: boolean; model?: string; status?: 'online' | 'offline'; at?: string;
   ip?: string; ipFrom?: 'inhand' | 'cos'; cosDiffers?: boolean; port: number;
   sig?: RouterSignal; carrier?: string; fw?: string; gps?: {lat: number; lng: number; t?: string}; detailsAt?: string;
   /** Recent days (last 7) this router dropped overnight and came back in daylight: two or more means power, not the router. */
@@ -25,7 +25,11 @@ export type RouterDetail = {
 };
 export type UnmatchedRouter = {serial: string; name: string | null; model: string | null; online: boolean; lastSeen: string | null; at: string};
 /** `restartShopOnly`: the restart is in its shop trial, so it is offered only on a unit in the shop (the server enforces it). */
-export type RouterInventory = {productId: string; label: string; unit?: string; placement: 'FIELD' | 'SHOP'; issue?: string};
+export type RouterChecks = {
+  hold?: string; site?: string; priorLabel?: string; category?: string; reportedBy?: string; sharedWith?: string;
+  cameras?: number; cameraId?: string; ipAgrees?: boolean; provider?: string; serialEntry?: boolean; allowProduct?: boolean;
+};
+export type RouterInventory = {checks?: RouterChecks; productId: string; label: string; unit?: string; placement: 'FIELD' | 'SHOP'; issue?: string};
 export type RouterDetails = {inventory?: RouterInventory[]; routers: RouterDetail[]; unmatched: UnmatchedRouter[]; units: string[]; restartShopOnly: boolean};
 export type RouterDetailsResult = {ok: true; data: RouterDetails} | {ok: false; denied: boolean; message: string};
 
@@ -74,7 +78,15 @@ function parseInventory(rows: unknown): RouterInventory[] {
         (placement !== 'FIELD' && placement !== 'SHOP') || (unit && units.has(unitKeyOf(unit)))) throw Error('Invalid router inventory');
     ids.add(productId);
     if (unit) units.add(unitKeyOf(unit));
-    return {productId, label, unit, placement, issue: str(row.issue, 240)};
+    const c = row.checks;
+    const checks: RouterChecks | undefined = placement === 'FIELD' && c && typeof c === 'object' && !Array.isArray(c) ? {
+      hold: str(c.hold, 40), site: str(c.site, 250), priorLabel: str(c.priorLabel, 160), category: str(c.category, 100),
+      reportedBy: str(c.reportedBy, 240), sharedWith: str(c.sharedWith, 240),
+      cameras: Number.isSafeInteger(c.cameras) && c.cameras >= 0 ? c.cameras : undefined,
+      cameraId: typeof c.cameraId === 'string' && /^[1-9]\d{0,14}$/.test(c.cameraId) ? c.cameraId : undefined,
+      ipAgrees: c.ipAgrees === true, provider: str(c.provider, 32), serialEntry: c.serialEntry === true, allowProduct: c.allowProduct === true,
+    } : undefined;
+    return {productId, label, unit, placement, issue: str(row.issue, 240), ...(checks && {checks})};
   });
 }
 
@@ -90,7 +102,7 @@ export function parseRouterDetails(value: unknown): RouterDetails {
     const g = r.gps && typeof r.gps === 'object' ? r.gps : null;
     const gps = g && fin(g.lat) !== undefined && fin(g.lng) !== undefined && Math.abs(g.lat) <= 90 && Math.abs(g.lng) <= 180 ? {lat: g.lat, lng: g.lng, t: time(g.t)} : undefined;
     return [{
-      unit, serial, model: str(r.model, 40),
+      unit, serial, ...(r.productEntry === true && {productEntry:true}), model: str(r.model, 40),
       status: r.status === 'online' || r.status === 'offline' ? r.status : undefined, at: time(r.at),
       ip: typeof r.ip === 'string' && IPV4.test(r.ip) ? r.ip : undefined,
       ipFrom: r.ipFrom === 'inhand' || r.ipFrom === 'cos' ? r.ipFrom : undefined, cosDiffers: r.cosDiffers === true,

@@ -20,6 +20,7 @@ import {COS_BOARD_THEME_CSS} from '../cosTheme';
 import {chicagoDay} from '../dailyBoardData';
 import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {indexRouters, routerCurrent, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
+import {diagnoseRouter, otherProvider, requestRouterCheck} from '../routerCheck';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
@@ -54,6 +55,13 @@ const ROUTER_CSS = `
 .rtr .rrgo .rrbtn{align-items:center;justify-content:center;text-align:center;font-weight:700;font-size:15.5px}
 .rtr .rrbtn.go{background:#b45309;border-color:#f59e0b}.rtr .rrbtn.go:hover,.rtr .rrbtn.go:focus-visible{background:#c2610c}
 .rtr .note.rrok{color:#7ee2a8;border-left:3px solid #7ee2a8;padding-left:8px}
+.rtr .rcheck{display:grid;gap:9px;min-width:0;margin-bottom:12px;overflow-wrap:anywhere}
+.rtr .rcheck button.rcgo{min-height:48px;border:0;border-radius:12px;background:var(--cos-gold-button);color:var(--cos-gold-button-ink);font:inherit;font-weight:800;cursor:pointer}
+.rtr .rcheck button.rcgo:focus-visible{outline:2px solid white;outline-offset:2px}
+.rtr .rcheck button.rcgo:disabled{opacity:.7;cursor:progress}
+.rtr .rcheck .rcout{display:grid;gap:6px;padding:12px;border-radius:12px;background:rgba(255,255,255,.055);font-size:15px;line-height:1.45}
+.rtr .rcheck .rcout b{color:var(--cos-lux-strong)}
+.rtr .rcheck .rcout .note{margin:0}
 .rtr .trend{margin:10px 0 4px;padding:10px;border-radius:10px;background:rgba(255,255,255,.04)}
 .rtr .trend .tt{margin:0 0 6px}
 .rtr .trend .spark{display:block;width:100%;height:64px}
@@ -1378,12 +1386,18 @@ function powerChip(p){ if(!p) return null;
     live && p.tn && (p.tn.v==="low"||p.tn.v==="tight") ? h("small",{class:"night-"+p.tn.v,text:"🌙"}) : null); }
 /* The fresh InHand reading for a unit from the 30-minute pull, as "on", "of" or "" (none, or too old to trust). */
 function inhandNow(u){
-  const key = unitKeyOf(u?.k), r = S.rd?.get(key) || null, item = S.routerInventory?.get(key);
-  const issue = item && u.pid && item.productId!==String(u.pid) ? "The camera and router have different Product IDs. Check the unit record."
+  const key = unitKeyOf(u?.k), r = S.rd?.get(key) || null;
+  // A missing unit link can still be diagnosed from an exact camera A#. Never use a display-name match.
+  const item = S.routerInventory?.get(key) || S.routerProducts?.get(String(u?.pid || ""));
+  const checkedId = S.routerCheck?.id===u?.id ? S.routerCheck?.productId : "";
+  const mismatch = item && ((u.pid && item.productId!==String(u.pid)) || (checkedId && item.productId!==checkedId)
+    || (key && item.unit && unitKeyOf(item.unit)!==key));
+  const issue = mismatch ? "The camera and router have different Product IDs. Check the unit record."
     : r?.linkDoubt ? "Link in doubt. This router's address matches the cameras on "+r.linkDoubt+", not this unit's. Verify the installed serial."
-    : r?.issue || item?.issue || "";
+    : item?.issue || r?.issue || (item && !item.unit ? "No camera unit linked to this Product ID." : "");
+  const provider = !mismatch && item && otherProvider(item,r);
   const st = !issue && routerCurrent(r) ? (r.status==="online" ? "on" : "of") : "";
-  return {r, item, issue, st};
+  return {r, item, issue, st, mismatch, provider};
 }
 function routerRead(u){
   const ih=inhandNow(u);
@@ -1404,7 +1418,8 @@ function diagnose(v){
   ck.push({k:"Cameras", s: fs==="up"?"ok":fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam+(checked ? " · "+checked : "")});
   const ih = inhandNow(u);
   if(u.rs && u.rs!=="un" && !ih.issue && (!S.rd || ih.r)) ck.push({k:"Router, COS check", s: u.rs==="on"?"ok":"bad", t:(RW[u.rs]||u.rs)+(u.rt ? " · "+when(u.rt) : "")});
-  if(ih.issue) ck.push({k:"Router, InHand says", s:"warn", t:ih.issue});
+  if(ih.provider) ck.push({k:"Connectivity",s:"info",t:ih.provider+" · Tracked separately from InHand"});
+  else if(ih.issue) ck.push({k:"Router, InHand says", s:"warn", t:ih.issue});
   else if(ih.st) ck.push({k:"Router, InHand says", s: ih.st==="on"?"ok":"bad", t:(ih.st==="on"?"Online":"Offline")+" · "+when(secOf(ih.r.at))+(ih.st==="of" ? " · the router itself is not reaching InHand" : "")});
   else if(!S.rd && u.rr && u.rr!=="un") ck.push({k:"Router, InHand says", s:u.rr==="on"?"ok":"bad", t:RW[u.rr]+" · "+when(u.ro)});
   else ck.push({k:"Router, InHand says", s:"unk", t: ih.r ? "No current InHand reading" : S.rd ? "No InHand router linked to this unit" : "Router readings unavailable"});
@@ -1435,7 +1450,7 @@ function diagnose(v){
   else if(fs==="issues"){ const off=offCams(v);
     cause = off.length ? "The unit is reachable. Off: "+off.map(c=>c.name+(c.since ? " (since "+when(c.since)+")" : "")).join(", ")+". Check power and cabling on the affected cameras."
       : "The unit is reachable. Some cameras are off. Check their power and cabling."; }
-  else if(fs==="up") cause = ih.issue ? "All cameras are reporting. Check the router link."
+  else if(fs==="up") cause = ih.issue && !ih.provider ? "All cameras are reporting. Check the router link."
     : r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date."
     : speakerOf(v)?.st==="off" ? "All cameras are reporting. The IP speaker is not answering on port "+SPEAKER_PORT+": check its power (24 V) and the port 1700 forward." : ih.st==="on" || (!S.rd && u.rr==="on") ? "Nothing wrong. All cameras are reporting." : "All cameras are reporting.";
   else cause = v.why || "No fresh reading. Do not treat this as down.";
@@ -1535,7 +1550,8 @@ function restartBox(r, st, unit, place){
   if(S.restartShopOnly!==false && place!=="shop") return null;
   const key=unitKeyOf(unit); S.rr = S.rr || new Map();
   const got=S.rr.get(key) || {step:"idle"};
-  const set=next=>{ S.rr.set(key,next); const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel(); };
+  const cache=S.rr;
+  const set=next=>{ if(S.rr!==cache) return; cache.set(key,next); const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel(); };
   const last = r.restartAt ? h("p",{class:"note rrlast",text:"Last restarted from COS "+when(secOf(r.restartAt))+(r.restartBy ? " by "+r.restartBy : "")+"."}) : null;
   const wrap=(...kids)=>h("div",{class:"rrst",id:"rtrRestart"},...kids);
   const ask=h("button",{class:"rrbtn",type:"button",id:"rtrRestartAsk",onclick:()=>set({step:"ask"})},
@@ -1554,13 +1570,44 @@ function restartBox(r, st, unit, place){
       h("button",{class:"rrbtn",type:"button",id:"rtrRestartNo",onclick:()=>set({step:"idle"})},"Cancel")));
   return wrap(ask, last);
 }
+function routerCheckBox(v, item, mismatch){
+  if(!S.routerProducts || typeof hooks?.loadRouters!=="function") return null;
+  const check = S.routerCheck?.id===v.id ? S.routerCheck : null;
+  const pending = !!check?.pending;
+  let result=null;
+  if(check && !pending){
+    if(check.error) result={title:"Check incomplete",step:"COS could not read the latest router links. Check your connection and try again."};
+    else if(mismatch || (check.productId && check.productId!==item?.productId))
+      result={title:"Product ID changed or conflicted",step:"Compare the camera’s A# with mHelp and the installed serial. Confirm both in InHand Routers before changing any link.",
+        evidence:check.productId ? "Expected A#"+check.productId+" on "+v.name+"." : ""};
+    else if(!item) result={title:"No verified Product ID",step:"Find the A# on the mHelp equipment record. Open InHand Routers and search for that A# to see its next step."};
+    else result=diagnoseRouter(item,S.routerDetails,Date.now(),S.rd);
+  }
+  return h("div",{class:"rcheck"},
+    h("button",{id:"rtrCheck",class:"rcgo",type:"button",disabled:pending,"aria-busy":String(pending),onclick:()=>{
+      if(!S.routerProducts || S.openId!==v.id || (S.routerCheck?.id===v.id && S.routerCheck.pending)) return;
+      void loadRouters({id:v.id,productId:v.u.pid || check?.productId || item?.productId || "",pending:true});
+    }},pending ? "Checking router…" : "Check & Fix"),
+    result ? h("div",{class:"rcout",id:"rtrCheckResult",role:"status","aria-live":"polite"},
+      h("b",{text:result.title}),result.step ? h("span",{text:result.step}) : null,
+      result.evidence ? h("span",{class:"note",text:result.evidence}) : null) : null);
+}
 function routerBox(v){
-  if(v.mhOnly || !S.rd) return null;
-  const {r, item, issue} = inhandNow(v.u);
-  const goScreen = hooks && typeof hooks.onScreen==="function" ? h("button",{class:"lk",type:"button",onclick:()=>hooks.onScreen("InHand Routers")},"Open InHand Routers") : null;
+  if(!S.rd) return null;
+  const {r, item, issue, mismatch, provider} = inhandNow(v.u);
+  if(v.mhOnly && (!item || item.placement!=="FIELD" || !item.issue)) return null;
+  const check = routerCheckBox(v,item,mismatch);
+  const exact = item?.placement==="FIELD" && !mismatch;
+  const goScreen = hooks && typeof hooks.onScreen==="function" ? h("button",{class:"lk",type:"button",id:"rtrReview",onclick:()=>{
+    if(exact && S.routerProducts?.get(item.productId)===item)
+      requestRouterCheck(item.productId);
+    hooks.onScreen("InHand Routers");
+  }},exact && (issue || !r) ? "Open A#"+item.productId+" in InHand Routers" : "Open InHand Routers") : null;
   if(issue || !r){
     return h("div",{class:"box rtr",id:"rtrBox"},h("h3",{text:"Router"}),
-      h("p",{class:"note warn",id: r?.linkDoubt ? "rtrLinkDoubt" : null,text:issue || "No InHand router is linked to this unit in COS. Verify the provider and installed serial before linking."}),
+      check,
+      provider ? h("p",{class:"note",text:provider+" · No InHand link required."}) :
+        h("p",{class:"note warn",id: r?.linkDoubt ? "rtrLinkDoubt" : null,text:issue || "No InHand router is linked to this unit in COS. Verify the provider and installed serial before linking."}),
       item ? h("p",{class:"note",text:item.label+" · A# "+item.productId}) : null,
       r?.serial ? h("p",{class:"note",text:"Saved serial · "+r.serial}) : null,
       goScreen ? h("div",{class:"links"},goScreen) : null);
@@ -1568,7 +1615,7 @@ function routerBox(v){
   const fresh = routerCurrent(r);
   const st = !fresh ? "unk" : r.status==="online" ? "ok" : r.status==="offline" ? "bad" : "unk";
   const stText = st==="ok" ? "Connected" : st==="bad" ? "Offline" : "Unknown";
-  const kids=[h("h3",{text:"Router"}),
+  const kids=[h("h3",{text:"Router"}),check,
     h("div",{class:"rtop"},h("span",{class:"cst "+st,text:stText}),
       h("span",{class:"note",text: r.at ? (fresh ? "InHand read "+when(secOf(r.at)) : "No InHand reading since "+when(secOf(r.at))) : "No InHand reading yet"}))];
   /* Green only when the router is connected. An offline router's page will not open, and a green button next to a red
@@ -1618,9 +1665,13 @@ function trendBox(unit){
   const got=S.rt.get(key);
   if(!got || (Date.now()-got.at > TREND_KEEP_MS && !got.busy)){
     if(hooks && typeof hooks.loadRouterTrend==="function"){
-      S.rt.set(key,{at:Date.now(),busy:true,t:got?got.t:null});
-      Promise.resolve(hooks.loadRouterTrend(unit)).then(t=>{ S.rt.set(key,{at:Date.now(),busy:false,t:t||null}); },()=>{ S.rt.set(key,{at:Date.now(),busy:false,t:null}); })
-        .then(()=>{ const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel(); });
+      const cache=S.rt;
+      cache.set(key,{at:Date.now(),busy:true,t:got?got.t:null});
+      Promise.resolve(hooks.loadRouterTrend(unit)).catch(()=>null).then(t=>{
+        if(S.rt!==cache) return;
+        cache.set(key,{at:Date.now(),busy:false,t:t||null});
+        const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel();
+      });
     }
     if(!got || !got.t) return h("div",{class:"trend"},h("p",{class:"note",text:"Reading signal history…"}));
   }
@@ -1670,22 +1721,38 @@ function speakerRow(v, ip){
     at ? h("span",{class:"camlinks"},h("a",{class:"lk camlk",href:"http://"+at+":"+SPEAKER_PORT,target:"_blank",rel:"noopener noreferrer"},"Web")) : null,"speaker");
 }
 let routerRequest=0;
-async function loadRouters(){
-  if(!hooks || typeof hooks.loadRouters!=="function") return;
+function clearRouters(){
+  ++routerRequest;
+  S.rd=null; S.routerInventory=null; S.routerProducts=null; S.routerDetails=null; S.routerCheck=null;
+  S.rt=null; S.rr=null; S.restartShopOnly=true;
+}
+onWin("cos-private-data-invalidated",()=>{ clearRouters(); if(S.meta) render(); });
+cleanups.push(clearRouters);
+async function loadRouters(check=null){
+  if(!hooks || typeof hooks.loadRouters!=="function" || (!check && S.routerCheck?.pending)) return;
   const request=++routerRequest;
+  let timer, res;
+  if(check){ S.routerCheck=check; drawPanel(); }
   try{
-    const res = await hooks.loadRouters();
-    if(request!==routerRequest || !res) return;
-    if(res.ok===true && res.data){
-      S.rd = indexRouters(res.data.routers);
-      S.routerInventory = new Map((res.data.inventory || []).filter(i=>i.unit).map(i=>[unitKeyOf(i.unit),i]));
-      S.restartShopOnly = res.data.restartShopOnly!==false;
-    }else if(res.denied){
-      S.rd=null; S.routerInventory=null; S.rr=null; S.restartShopOnly=true;
-    }else return;
-    if(S.meta) render(); else if(S.openId) drawPanel();
-    if(S.view==="punch" && S.meta) drawPunch();
-  }catch(_){ /* keep the last successful read, aged by its own timestamp */ }
+    const read=hooks.loadRouters();
+    res=await (check ? Promise.race([read,new Promise(resolve=>{ timer=setTimeout(()=>resolve(null),20000); })]) : read);
+  }catch(_){ /* Keep the previous snapshot. A requested check must explicitly report failure. */ }
+  finally { clearTimeout(timer); }
+  if(request!==routerRequest) return;
+  if(res?.denied){
+    clearRouters();
+    if(check && S.openId===check.id) toast("Sign in as Owner or IT to check router links.");
+  }else if(res?.ok && res.data && (!S.routerProducts || res.data.inventory)){
+    S.rd = indexRouters(res.data.routers);
+    S.routerDetails=res.data;
+    S.routerInventory = new Map((res.data.inventory || []).filter(i=>i.unit).map(i=>[unitKeyOf(i.unit),i]));
+    S.routerProducts=res.data.inventory ? new Map(res.data.inventory.map(i=>[i.productId,i])) : null;
+    S.restartShopOnly = res.data.restartShopOnly!==false;
+    if(check) S.routerCheck={...check,pending:false};
+  }else if(check) S.routerCheck={...check,pending:false,error:true};
+  else return;
+  if(S.meta) render(); else if(S.openId) drawPanel();
+  if(S.view==="punch" && S.meta) drawPunch();
 }
 /* The cameras COS has as off right now, by name, with when each was last online. The camera list first.
    With no list, each name is looked up on the health rows. A missing time stays 0. The unit's newest connection is not used. */
@@ -1772,7 +1839,9 @@ function openBox(v){
     const ports = u.s==="v" && nvrOnly(v) ? NVR_WEB_PORTS.map(p=>["Web :"+p,"http",p]) : u.s==="v" && nvrWeb(v) ? [...NVR_WEB_PORTS.map(p=>["Web :"+p,"http",p]),["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : u.s==="a" ? [["Web","http",80],["HTTPS","https",443],["HTTPS 8443","https",8443]] : u.s==="v" ? [["Port 80","http",80],["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : [];
     for(const [label,proto,port] of ports) own.push(lk(label, proto+"://"+v.ip+((port===80||port===443) ? "" : ":"+port)));
   }
-  if(u.ri && IPV4.test(u.ri) && /^\d+$/.test(u.rp)) own.push(lk("Router page", "http://"+u.ri+":"+u.rp));
+  // Do not offer a second route around a disputed link in Other apps.
+  const ih=inhandNow(u), routerIP=ih.st && ih.r?.ip, routerPort=ih.r?.port;
+  if(routerIP && IPV4.test(routerIP) && /^\d+$/.test(routerPort)) own.push(lk("Router page", "http://"+routerIP+":"+routerPort));
   /* SIM and cell signal (James, 25 Nov): carrier coverage at the site, carrier outages, and Simetry to work on the SIM.
      Simetry opens its own sign-in page; the long sign-in link James pasted expires, so it is not kept. */
   const sim=[lk("Coverage map","https://map.coveragemap.com/"), lk("Downdetector","https://downdetector.com/"), lk("Simetry","https://simetry.onelogin.com/login2/")];
@@ -2042,7 +2111,7 @@ function drawMhPanel(v){
   P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),
     h("div",{class:"pbody"}, h("div",{class:"box"},h("h3",{text:"What it says"}),dl,h("p",{class:"note",text:v.why})),
       h("div",{class:"box"},h("h3",{text:"What to do"}),h("ol",{class:"steps"},steps(v).map(t=>h("li",{text:t})))),
-      resBox(resFor(v.name, v.k)), locBox(v), openBox(v), logBox(v),
+      routerBox(v), resBox(resFor(v.name, v.k)), locBox(v), openBox(v), logBox(v),
       h("div",{class:"box"},h("h3",{text:"Fix it"}),h("p",{class:"note",text:"This unit comes straight from mHelp. Change its name or placement in mHelp, then tap Refresh."})),
       histBox(v)));
 }
@@ -2319,7 +2388,7 @@ function drawPanel(){
   }
   const ih=inhandNow(v.u), rr=ih.r, rFresh=!!ih.st;
   const rOk = !!rr && !ih.issue;
-  const rWord = !rr ? "No router linked" : !rOk ? "Not confirmed" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : "Offline";
+  const rWord = ih.provider || (!rr ? "No router linked" : !rOk ? "Not confirmed" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : "Offline");
   const rLine = [rWord, rr && rOk && rFresh && rr.status==="online" ? signalWord(rr.sig) && signalWord(rr.sig)+" signal" : "", rr && rOk && rr.carrier, rr && rOk && rr.at ? "read "+when(secOf(rr.at)) : ""].filter(Boolean).join(" · ");
   const pw = v.u.pw, pLine = powerFoldLine(pw, Date.now());
   const linkNames = ob ? [...ob.querySelectorAll(".links > .lk, .links > a")].map(x=>x.textContent).filter(t=>!/IP$/.test(t)) : [];
@@ -2334,7 +2403,7 @@ function drawPanel(){
   const sections=[
     {label:"Cameras",box:cameras},
     {label:"Router",box:fold(routerBox(v),"Router",rLine),unavailable:!S.rd,
-      notice:!S.rd ? "Not confirmed" : rOk && rFresh && rr.status==="offline" ? "Offline" : null},
+      notice:!S.rd ? "Not confirmed" : !rOk && S.routerProducts && !ih.provider ? "Check link" : rOk && rFresh && rr.status==="offline" ? "Offline" : null},
     {label:"Other apps",box:fold(ob,"Open in other apps",linkNames.slice(0,5).join(" · ")+(linkNames.length>5 ? " · more" : ""))},
     {label:"Camera Desk",box:deskCard},
     {label:"Firmware",box:fwBox(v)},
