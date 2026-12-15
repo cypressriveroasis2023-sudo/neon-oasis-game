@@ -1,4 +1,12 @@
 // Display names and search hints for the settings reader. Never derive device support from a label.
+// Shorten the unit prefix only when the channel suffix is unambiguous.
+// Dual-view PTZ cameras share one device and must keep both channel numbers.
+export function cameraButtonLabel(name:string) {
+  const m = /\b(PTZ\s+)?Cam(?:era)?\s*0*(\d+)(?:\s*&\s*(?:Cam(?:era)?\s*)?0*(\d+))?\s*$/i.exec(name);
+  if (!m || /\b(?:PTZ|Cam(?:era)?\s*\d+)\b/i.test(name.slice(0, m.index))) return name;
+  return (m[1] ? 'PTZ ' : 'Cam ') + m[2] + (m[3] ? ' & ' + m[3] : '');
+}
+
 export const settingGroups: Record<string, [string,string,string]> = {
   Motion: ['eye', '#8abaff', 'Detection, zones and schedule'],
   'Intrusion (Watchful)': ['lock', '#c5acff', 'Areas, schedule, light and sound'],

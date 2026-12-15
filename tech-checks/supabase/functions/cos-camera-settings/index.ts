@@ -58,7 +58,7 @@ async function ownerOrIt(token: string): Promise<Who | null> {
 }
 
 /** Only the login, the listed pages (GET) and the writable pages (PUT), only to this camera's address. */
-function fence(host: string, readOnly: boolean, deadline?: number): typeof fetch {
+function fence(host: string, readOnly: boolean, deadline?: number, recovery = false): typeof fetch {
   return ((input: any, init?: RequestInit) => {
     const u = new URL(typeof input === 'string' ? input : input.url), m = String(init?.method ?? 'GET').toUpperCase();
     if (u.protocol !== 'http:' || u.hostname !== host || !CAM_PORTS.includes(Number(u.port || 80))) return Promise.reject(new Error('blocked host'));
@@ -70,17 +70,25 @@ function fence(host: string, readOnly: boolean, deadline?: number): typeof fetch
     // An unresponsive page must not consume the remaining budget for every other page.
     const remaining = deadline === undefined ? Infinity : deadline - Date.now();
     if (remaining <= 0) return Promise.reject(new Error('Camera read timed out'));
-    const limit = okGet && u.pathname !== INFO ? PAGE_MS : 15_000;
+    const setting = okGet && u.pathname !== INFO && !CAPS.includes(u.pathname);
+    // A targeted recovery can spend longer on a large body. Never extend the
+    // whole session, login, capability requests or save path.
+    const retry = recovery && setting;
+    const limit = retry ? 17_000 : okGet && u.pathname !== INFO ? PAGE_MS : 15_000;
+    if (retry) init = {...init, headers: {...init?.headers, 'accept-encoding': 'gzip', connection: 'close'}};
     return fetch(input, { ...init, redirect: 'error',
       signal: deadline === undefined ? init?.signal : AbortSignal.timeout(Math.min(remaining, limit)) });
   }) as typeof fetch;
 }
 
-type ReadReason = 'unsupported' | 'timeout' | 'session' | 'unavailable';
-type Observation = { data: unknown } | { reason: ReadReason };
+type ReadReason = 'incomplete' | 'unsupported' | 'timeout' | 'session' | 'unavailable';
+type Observation = { data: unknown } | { reason: ReadReason; interrupted?: {status: number; expected: number | null} };
 async function observe(session: Awaited<ReturnType<typeof login>>, path: string): Promise<Observation> {
   try {
-    const { http, json } = await get(session, path);
+    const response = await get(session, path, '', true);
+    const { http, json } = response;
+    if (response.interrupted) return { reason: http === 401 ? 'session' : http === 200 ? 'incomplete' : response.timeout ? 'timeout' : 'unavailable',
+      interrupted: {status: http, expected: response.expected ?? null} };
     const code = json?.ResponseCode;
     if (http === 200 && (code === 0 || code === '0') && json.Data != null) return { data: json.Data };
     // Only the camera's explicit answer qualifies. A missing route, malformed
@@ -174,7 +182,7 @@ Deno.serve(async request => {
   if (!c0?.username) return notWritten('unavailable', 'COS has no stored camera login.', 503);
   const passwords = [c0.password, ...((c0.alt_passwords ?? []) as string[])].filter((x, i, a) => !!x && a.indexOf(x) === i);
   const deadline = batch ? Date.now() + BATCH_MS : undefined;
-  const f = fence(tg.host, action === 'read', deadline);
+  const f = fence(tg.host, action === 'read', deadline, batch && requested.length === 1 && body.include_meta !== false);
   let s: any = null;
   try {
     let last: unknown = null;
@@ -205,7 +213,7 @@ Deno.serve(async request => {
 
   if (action === 'read') {
     try {
-      const pages = [], unavailable = [];
+      const pages = [], unavailable = [], interrupted = [];
       let expired = false;
       // Digest request counters must arrive in order. After a session refusal,
       // leave the missing keys for a new, serial-checked batch, with no login loop.
@@ -217,13 +225,15 @@ Deno.serve(async request => {
         return result;
       };
       for (const { key, label, group, path, write, watchful } of requested) {
+        const start = Date.now();
         const result = await next(path);
+        if ('interrupted' in result && result.interrupted) interrupted.push({key, ...result.interrupted, ms: Date.now() - start});
         if ('data' in result) pages.push({ key, label, group, write: write && identity.verified, watchful: !!watchful, data: result.data });
         else unavailable.push({ key, label, group, reason: result.reason, retryable: result.reason !== 'unsupported' });
       }
       // Diagnostic counts and allowlisted names only. Never log response values,
       // customer/site details, addresses, serials or authentication material.
-      console.info(JSON.stringify({ event: 'settings_read', camera_id: id, batch,
+      console.info(JSON.stringify({ event: 'settings_read', camera_id: id, batch, interrupted,
         loaded: pages.map(p => p.key), missing: unavailable.map(p => [p.key, p.reason]) }));
       // For a subset, even a batch with no values must report each reason and
       // the catalog so a missing first batch never hides the remaining settings.

@@ -79,7 +79,7 @@ test('a 5-page first pass recovers every missing setting without rereading the f
   for (const key of keys) {
     const attempts = f.calls.filter(c => c.keys.includes(key));
     assert.equal(attempts.length, good.includes(key) ? 1 : 2);
-    if (attempts.length === 2) assert.ok(attempts[1].keys.length <= 4);
+    if (attempts.length === 2) assert.ok(attempts[1].keys.length <= 3);
   }
 });
 
@@ -107,7 +107,8 @@ test('a manual retry requests only selected keys, even across more than one batc
   const f = fixture(res => miss(res, subset[0], 'timeout'));
   const {data} = await f.read({keys: subset});
   assert.deepEqual(f.calls.flatMap(c => c.keys).sort(), [...subset].sort());
-  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls.length, Math.ceil(subset.length / 3));
+  assert.ok(f.calls.every(c => c.keys.length <= 3));
   assert.deepEqual(data.catalog, catalog);
   assert.equal(data.pages.length, subset.length - 1);
   assert.deepEqual(data.unavailable.map(p => p.key), [subset[0]]);
@@ -216,4 +217,26 @@ test('duplicate, missing or unsafe keys are refused, and legacy full replies rem
   assert.equal(result.data.pages.length, keys.length - 1);
   assert.equal(result.data.partial, true);
   assert.equal(legacy.calls.length, 1);
+});
+
+import {cameraButtonLabel} from '../src/cosBoard/settingsPanel.ts';
+test('camera selectors keep both channels of a dual-view PTZ and avoid guessing unfamiliar names', () => {
+  assert.equal(cameraButtonLabel('Helios 020 / PTZ Cam 003 & Cam 004'), 'PTZ 3 & 4');
+  assert.equal(cameraButtonLabel('Helios 020 Cam 001'), 'Cam 1');
+  assert.equal(cameraButtonLabel('Unit / PTZ Camera 003'), 'PTZ 3');
+  assert.equal(cameraButtonLabel('Cam 003 and Cam 004'), 'Cam 003 and Cam 004');
+  assert.equal(cameraButtonLabel('West gate'), 'West gate');
+});
+
+test('a lost session gets a fresh chance before previously interrupted replies and retry progress counts down', async () => {
+  const retryStart = 1 + Math.ceil((keys.length - 6) / 8);
+  const f = fixture((res,n) => {
+    for (const k of ['motionPlan','intrusionPlan','arming','clips']) miss(res,k,'incomplete');
+    if (n <= retryStart) miss(res,'hybrid','session');
+  });
+  const {data} = await f.read();
+  assert.equal(f.calls[retryStart].keys[0], 'hybrid');
+  assert.equal(data.pages.length, 30);
+  assert.ok(data.unavailable.every(p=>p.reason==='incomplete' && p.retryable));
+  assert.deepEqual(f.progress.filter(p=>p.retrying).map(p=>[p.retryDone,p.retryTotal]),[[0,5],[3,5],[5,5]]);
 });

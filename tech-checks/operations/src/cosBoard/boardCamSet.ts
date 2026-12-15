@@ -10,7 +10,7 @@
    the camera's own picture); every value of every page is also there under "All values" so nothing is out of reach.
    This file draws only. It is handed h(), the hooks and the picture reader by boardApp.ts and reads nothing itself. */
 
-import {settingGroups, settingMatches, SETTINGS_PANEL_CSS} from './settingsPanel';
+import {cameraButtonLabel, settingGroups, settingMatches, SETTINGS_PANEL_CSS} from './settingsPanel';
 export const CAMSET_CSS = `
 .camset .cs-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:2px 0 10px}
 .camset .cs-head b{font-size:16px}.camset .cs-head span{font-size:13px;opacity:.75}
@@ -394,16 +394,17 @@ export function makeCamSet(dep){
     return run(v, d, keys?"Retrying missing settings…":"Reading camera settings…", go);
   }
   function paintProgress(el,p){
-    el.querySelector('span').textContent=(p.retrying?'Retrying missing pages':'Reading settings')+' · '+p.done+' of '+p.total+' checked · '+p.loaded+' loaded';
+    const done=p.retryDone??p.done, total=p.retryTotal??p.total;
+    el.querySelector('span').textContent=(p.retrying?'Retrying missing pages':'Reading settings')+' · '+done+' of '+total+' checked · '+p.loaded+' loaded';
     const bar=el.querySelector('progress');
-    bar.max=p.total||1;
-    bar.value=p.done;
+    bar.max=total||1;
+    bar.value=done;
   }
   function draw(v,d){
     if(!d.body) return;
     const kids=[];
     if(d.cams?.length) kids.push(h("div",{class:"dk-cams",role:"group","aria-label":"Camera"},d.cams.map(c=>h("button",{class:"dk-cam",type:"button","aria-pressed":String(c.id===d.camId),disabled:!!d.busy,
-      onclick:()=>{ if(d.camId!==c.id){ pause(); d.camId=c.id; d.msg=null; if(!d.read[c.id] || d.read[c.id].failed || Date.now()-d.read[c.id].loadedAt>60000) void readCam(v,d); else draw(v,d); } }},h("span",{title:c.name},c.name.replace(/^.*?\b(PTZ\s+)?Cam(?:era)?\s*0*(\d+)$/i,(_,ptz,n)=>(ptz?'PTZ ':'Cam ')+n)||c.name)))));
+      onclick:()=>{ if(d.camId!==c.id){ pause(); d.camId=c.id; d.msg=null; if(!d.read[c.id] || d.read[c.id].failed || Date.now()-d.read[c.id].loadedAt>60000) void readCam(v,d); else draw(v,d); } }},h("span",{title:c.name},cameraButtonLabel(c.name))))));
     if(d.msg?.run){
       const work=h('div',{class:'cs-working',role:'status'},h('span',{text:d.msg.text}),h('progress',{'aria-label':'Camera request'}));
       if(d.progress) paintProgress(work,d.progress);
@@ -428,7 +429,7 @@ export function makeCamSet(dep){
         h('progress',{max:Math.max(1,total),value:loaded,'aria-label':'Settings pages loaded'}),
         h('div',{class:'cs-line',role:'status'},h('div',null,
           h('span',{class:'cs-health'+(R.failed||retry.length?' pending':''),text:health}),
-          !R.failed && retry.length?h('span',null,detail?retry.length+' to retry':'Some settings could not be read'):null),
+          !R.failed && retry.length?h('span',null,detail?retry.length+' to retry':I.unavailable.some(p=>p.reason==='incomplete')?'Some camera replies stopped before they finished.':'Some settings could not be read'):null),
           !R.failed && retry.length?h('button',{class:'dk-go',type:'button',disabled:!!d.busy,onclick:()=>readCam(v,d,false,retry)},'Retry missing'):null),
         h('p',{class:'cs-checked',text:'Last scan · '+checkedAt(R.at)}));
       kids.push(head);
@@ -460,7 +461,7 @@ export function makeCamSet(dep){
           const P=R.pages[ref.key], miss=missing.get(ref.key);
           const entry=h('div',{class:'cs-entry'});
           if(miss){
-            const message={timeout:'Camera timed out',session:'Camera session ended',unsupported:'Not supported by this camera'}[miss.reason]||'No usable response';
+            const message={incomplete:'Camera reply cut short',timeout:'Camera timed out',session:'Camera session ended',unsupported:'Not supported by this camera'}[miss.reason]||'No usable response';
             entry.append(h('div',{class:'cs-missing cs-line'},h('div',null,h('b',{text:ref.label}),h('small',{class:miss.reason,text:message})),
               !R.failed && retry.includes(ref.key)?h('button',{type:'button',class:'cs-x',disabled:!!d.busy,'aria-label':'Retry '+ref.label,onclick:()=>readCam(v,d,false,[ref.key])},'Retry'):null));
           }
