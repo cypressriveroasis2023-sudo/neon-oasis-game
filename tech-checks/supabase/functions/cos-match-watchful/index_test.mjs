@@ -437,8 +437,10 @@ test('a settings-audit failure does not erase verified device results', async ()
   assert.equal(cam.result, 'partly'); assert.match(cam.note, /audit record could not be saved/);
 });
 
-test('Beulah Central timezone verifies current schedules without a camera write or timezone rewrite', async () => {
-  const tz = 'America/North_Dakota/Beulah';
+const usCentral = ['America/Chicago', 'America/Indiana/Knox', 'America/Indiana/Tell_City', 'America/Menominee',
+  'America/North_Dakota/Beulah', 'America/North_Dakota/Center', 'America/North_Dakota/New_Salem'];
+
+for (const tz of usCentral) test(tz + ' verifies current schedules without a camera write or timezone rewrite', async () => {
   const h = harness({tz}); const r = await h.call();
   assert.equal(r.status, 200);
   assert.equal(r.body.cameras[0].result, 'matches');
@@ -451,8 +453,7 @@ test('Beulah Central timezone verifies current schedules without a camera write 
   for (const key of ['intrusion', 'outputs', 'legacy']) assert.ok(h.state.reads.get(P[key]) > 0);
 });
 
-test('Beulah Central timezone applies and reads back intrusion, light and sound while preserving switches', async () => {
-  const tz = 'America/North_Dakota/Beulah';
+for (const tz of usCentral) test(tz + ' applies and reads back intrusion, light and sound while preserving switches', async () => {
   const h = harness({tz, armed}); const beforeOutputs = copy(h.state.pages.get(P.outputs));
   const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
   const cam = r.body.cameras[0];
@@ -476,7 +477,8 @@ test('Beulah Central timezone applies and reads back intrusion, light and sound 
 
 test('missing, invalid and seasonally different timezones stop preview and apply before camera access', async () => {
   const rejected = [undefined, null, '', 42, {}, {toString: null}, ['America/Chicago'], {zone: 'America/Chicago'}, 'CST', 'America/Not_A_Zone',
-    'America/Denver', 'America/New_York', 'UTC', 'America/Mexico_City', 'America/Regina', 'Etc/GMT+6'];
+    'America/Denver', 'America/New_York', 'UTC', 'America/Mexico_City', 'America/Regina', 'Etc/GMT+6',
+    'America/North_Dakota/Unknown', 'America/Indiana/Indianapolis', 'America/North_Dakota/Center '];
   for (const tz of rejected) for (const action of ['preview', 'apply']) {
     const h = harness({tz}); const r = await h.call({action, unit: 'HELIOS 012'});
     const label = action + ': ' + JSON.stringify(tz);
@@ -488,8 +490,7 @@ test('missing, invalid and seasonally different timezones stop preview and apply
   }
 });
 
-test('accepting Beulah still requires exact camera identity and observed schedule readback', async () => {
-  const tz = 'America/North_Dakota/Beulah';
+for (const tz of usCentral) test(tz + ' still requires exact camera identity and observed schedule readback', async () => {
   const wrongCamera = harness({tz, armed, pages: {[P.info]: {SerialNumber: 'DIFFERENT-CAMERA'}}});
   const refused = await wrongCamera.call({action: 'apply', unit: 'HELIOS 012'});
   assert.equal(refused.body.cameras[0].result, 'failed');
@@ -501,7 +502,7 @@ test('accepting Beulah still requires exact camera identity and observed schedul
   assert.equal(M.matches('intrusion', ignoredSave.state.pages.get(P.intrusion), armed), false);
 });
 
-test('Beulah and Chicago agree through current seasonal transitions but are not historical aliases', () => {
+test('US Central locations agree through current seasonal transitions but are not historical aliases', () => {
   const wall = (tz, instant) => new Intl.DateTimeFormat('en-CA', {
     timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -511,8 +512,8 @@ test('Beulah and Chicago agree through current seasonal transitions but are not 
     '2027-03-14T08:00:00Z', '2027-11-07T07:00:00Z']) {
     instants.push(new Date(Date.parse(boundary) - 1000).toISOString(), boundary);
   }
-  for (const instant of instants) {
-    assert.equal(wall('America/North_Dakota/Beulah', instant), wall('America/Chicago', instant), instant);
+  for (const tz of usCentral) for (const instant of instants) {
+    assert.equal(wall(tz, instant), wall('America/Chicago', instant), tz + ' ' + instant);
   }
   assert.notEqual(wall('America/North_Dakota/Beulah', '2010-07-15T12:00:00Z'),
     wall('America/Chicago', '2010-07-15T12:00:00Z'));
