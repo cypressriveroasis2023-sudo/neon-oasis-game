@@ -240,3 +240,67 @@ test('a lost session gets a fresh chance before previously interrupted replies a
   assert.ok(data.unavailable.every(p=>p.reason==='incomplete' && p.retryable));
   assert.deepEqual(f.progress.filter(p=>p.retrying).map(p=>[p.retryDone,p.retryTotal]),[[0,5],[3,5],[5,5]]);
 });
+
+function hours() {
+  return Array.from({length:7}, (_,day) => ({day, periods: day === 0
+    ? [{begin:'00:00:00',end:'23:59:59'}]
+    : day === 6 ? [] : [{begin:'00:00:00',end:'06:00:00'},{begin:'18:10:15',end:'24:00:00'}]}));
+}
+
+test('alternate camera hours keep the original timestamp and are never a loaded or writable schedule', async () => {
+  const f = fixture((res,n) => {
+    miss(res,'intrusionPlan','incomplete');
+    if (n === 1) Object.assign(res.unavailable[0],{hours:hours(),hours_read_at:stamp(2)});
+  });
+  const {data} = await f.read();
+  assert.equal(data.partial,true);
+  assert.equal(data.pages.some(p=>p.key === 'intrusionPlan'),false);
+  assert.equal(data.unavailable.length,1);
+  assert.deepEqual(data.unavailable[0].alternateHours, {week:hours(),readAt:stamp(2)});
+  assert.equal(data.unavailable[0].write,undefined);
+  assert.deepEqual(f.calls.at(-1).keys,['intrusionPlan']);
+  assert.equal(f.progress.at(-1).loaded,keys.length-1);
+  const recovered = fixture((res,n) => {
+    if (n !== 1) return;
+    miss(res,'intrusionPlan','timeout');
+    Object.assign(res.unavailable[0],{hours:hours(),hours_read_at:stamp(1)});
+  });
+  const full = (await recovered.read()).data;
+  assert.equal(full.partial,false);
+  assert.deepEqual(full.unavailable,[]);
+  assert.ok(full.pages.find(p=>p.key==='intrusionPlan').data.batch > 1);
+});
+
+test('alternate camera hours require the right page, serial, timestamp and a complete valid week', async () => {
+  for (const change of [
+    (p,b) => { b.identity.verified=false; b.identity.stored_serial=null; },
+    p => { p.reason='unsupported'; },
+    p => { p.hours_read_at=stamp(-70); },
+    p => { p.hours_read_at=stamp(70); },
+    p => { p.hours_read_at='bad'; },
+    p => { delete p.hours_read_at; },
+    p => { p.hours.length=6; },
+    p => { p.hours.reverse(); },
+    p => { p.hours[4].day=2; },
+    p => { p.hours[4].periods=null; },
+    p => { p.hours[4].periods=[null]; },
+    p => { p.hours[1].periods[0].begin='25:00:00'; },
+    p => { p.hours[1].periods[0].begin='07:00:00'; },
+    p => { p.hours[1].periods[1].begin='05:59:59'; },
+  ]) {
+    const f = fixture(res=>{
+      miss(res,'intrusionPlan','incomplete');
+      const p = res.unavailable[0];
+      Object.assign(p,{hours:hours(),hours_read_at:stamp(1)});
+      change(p,res);
+    });
+    const {data} = await f.read({keys:['intrusionPlan']});
+    assert.equal(data.unavailable[0].alternateHours,undefined,String(change));
+    assert.equal(data.pages.length,0);
+  }
+  const f = fixture(res=>{
+    miss(res,'motionPlan','timeout');
+    Object.assign(res.unavailable[0],{hours:hours(),hours_read_at:stamp(1)});
+  });
+  assert.equal((await f.read({keys:['motionPlan']})).data.unavailable[0].alternateHours,undefined);
+});

@@ -10,7 +10,7 @@
    the camera's own picture); every value of every page is also there under "All values" so nothing is out of reach.
    This file draws only. It is handed h(), the hooks and the picture reader by boardApp.ts and reads nothing itself. */
 
-import {cameraButtonLabel, settingGroups, settingMatches, SETTINGS_PANEL_CSS} from './settingsPanel';
+import {cameraButtonLabel, cameraPeriod, settingGroups, settingMatches, SETTINGS_PANEL_CSS} from './settingsPanel';
 export const CAMSET_CSS = `
 .camset .cs-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:2px 0 10px}
 .camset .cs-head b{font-size:16px}.camset .cs-head span{font-size:13px;opacity:.75}
@@ -325,11 +325,24 @@ export function makeCamSet(dep){
       await readCam(v, d, true);
     });
   }
+  function clearHours(R){
+    for(const p of R.info.unavailable) delete p.alternateHours;
+  }
+  function hoursView({week,readAt}){
+    return h('section',{class:'cs-hours','aria-label':'Camera intrusion hours'},
+      h('div',{class:'cs-line'},h('b',null,'Camera intrusion hours'),h('span',{class:'cs-tag ro'},'Read only')),
+      h('small',null,'Alternate schedule read · Camera local time'),
+      h('time',{datetime:readAt,text:'Read · '+checkedAt(readAt)}),
+      h('dl',null,week.map(({day,periods})=>h('div',null,
+        h('dt',{text:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][day]}),
+        h('dd',null,periods.length?periods.map(s=>h('span',{text:cameraPeriod(s.begin,s.end)})):'Off')))));
+  }
   function readFailure(d,cameraId,error,status=""){
     d.msg={err:true,text:error};
     const old=d.read[cameraId];
     if(!old) return;
     old.failed=true;
+    clearHours(old);
     checkIdentity(old,{status,error});
     for(const p of Object.values(old.pages)){
       p.arm=false;
@@ -464,6 +477,7 @@ export function makeCamSet(dep){
             const message={incomplete:'Camera reply cut short',timeout:'Camera timed out',session:'Camera session ended',unsupported:'Not supported by this camera'}[miss.reason]||'No usable response';
             entry.append(h('div',{class:'cs-missing cs-line'},h('div',null,h('b',{text:ref.label}),h('small',{class:miss.reason,text:message})),
               !R.failed && retry.includes(ref.key)?h('button',{type:'button',class:'cs-x',disabled:!!d.busy,'aria-label':'Retry '+ref.label,onclick:()=>readCam(v,d,false,[ref.key])},'Retry'):null));
+            if(!R.failed && ref.key==='intrusionPlan' && miss.alternateHours) entry.append(hoursView(miss.alternateHours));
           }
           if(P){
             // A model-specific field must never prevent the rest of the card from opening.
@@ -578,6 +592,7 @@ export function makeCamSet(dep){
   async function saveIt(v, d, R, P, value, isUndo, redraw){
     if(d.busy || P.blocked || R.failed || !P.page.write || d.read[d.camId]!==R || R.pages[P.page.key]!==P) return;
     if(dep.isLocked?.(v)){P.msg={warn:true,text:'The schedule check is still running. Wait for its result before saving.'};redraw();return;}
+    if(/^(intrusion|intrusionPlan|intrusionLink|arming)$/.test(P.page.key)) clearHours(R);
     P.saving=true; P.msg=null; d.busy='Saving this setting…'; const cameraId=d.camId; draw(v,d);
     try{
       const r = await hooks.camset.save(cameraId, P.page.key, clone(value), clone(P.o));
@@ -794,6 +809,7 @@ export function makeCamSet(dep){
 
   function invalidate(v){
     const d=ST.get(v.k); if(!d || !d.cams) return;
+    for(const R of Object.values(d.read)) clearHours(R);
     for(const R of Object.values(d.read)) for(const P of Object.values(R.pages)) {P.blocked=true;P.msg={warn:true,text:'Schedules were checked or changed. Read again before saving; your draft has been kept.'};}
     if(d.el?.open && !d.busy){
       const dirty=Object.values(d.read[d.camId]?.pages||{}).some(P=>!same(P.o,P.w));
