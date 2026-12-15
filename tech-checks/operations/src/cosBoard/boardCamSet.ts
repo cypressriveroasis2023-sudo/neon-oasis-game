@@ -44,6 +44,14 @@ export const CAMSET_CSS = `
 .camset .cs-slots{display:flex;flex-wrap:wrap;gap:6px}
 .camset .cs-slot{display:flex;gap:4px;align-items:center}.camset .cs-slot input{width:auto!important;padding:5px 6px!important;font-size:14px!important}
 .camset .cs-x{padding:4px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer}
+.camset .cs-frame{margin:10px 0}
+.camset .cs-frame-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+.camset .cs-age{display:block;font-size:15px;font-variant-numeric:tabular-nums}
+.camset .cs-frame time,.camset .cs-frame-status{font-size:12px;color:#b9c7d9}
+.camset .cs-frame-status{margin:4px 0 6px;overflow-wrap:anywhere}
+.camset .cs-wait .cs-frame-status{color:#f2c14e}
+.camset .cs-refresh{min-height:40px;font-size:13px;font-weight:700}
+.camset .cs-refresh:disabled,.camset [data-needs-frame]:disabled{opacity:.55;cursor:default}
 .camset .cs-pic{position:relative;width:100%;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#05070a;margin:4px 0 8px;touch-action:manipulation}
 .camset .cs-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
 .camset .cs-pic svg{position:absolute;inset:0;width:100%;height:100%}
@@ -150,15 +158,148 @@ export function makeCamSet(dep){
   const ST = new Map();   // per unit
   const state = v => { if(!ST.has(v.k)) ST.set(v.k,{cams:null, camId:null, read:{}, busy:"", msg:null, el:null, body:null, open:{}}); return ST.get(v.k); };
 
+  // One capture for the selected camera, shared by all its previews. Updating the picture in place
+  // keeps draft points, field focus, the open group and the save confirmation intact.
+  const refreshMs = 30_000, maxAgeMs = 60_000;
+  let active=null, selected=null, destroyed=false;
+  const visible = d => !destroyed && !document.hidden && dep.can()===true && d===selected &&
+    d.el.open && d.el.isConnected && !!d.el.closest('#sheet.open');
+  const current = R => active?.R===R && visible(active.d) && R.confirmed && R.frame &&
+    Date.now()-R.frame.at < maxAgeMs && R.frame.at <= Date.now()+5000;
+
+  function pause(){
+    if(!active) return;
+    const {R, timer, request}=active;
+    active=null;
+    clearInterval(timer);
+    request?.abort();
+    R.confirmed=false;
+  }
+  // A camera at the same address may have been replaced. Hide the old editor and keep its drafts
+  // until another settings read succeeds. A picture by itself cannot clear an identity error.
+  function checkIdentity(R,result){
+    if(!R || !['identity_unverified','identity_mismatch'].includes(result.status)) return;
+    if(active?.R===R) pause();
+    R.identityError=result.error || 'Camera identity could not be verified.';
+    if(R.frame){ URL.revokeObjectURL(R.frame.src); R.frame=null; }
+  }
+  function sync(){
+    const d=selected, R=d?.read[d.camId];
+    if(!d || !visible(d) || !R || R.identityError || !d.body.querySelector('.cs-frame')){ pause(); return; }
+    if(active?.R!==R){
+      pause();
+      active={d, R, id:d.camId, next:R.retryPaused ? Infinity : 0, timer:setInterval(sync,1000)};
+    }
+    if(!active.request && !d.busy && Date.now()>=active.next) void refresh(active);
+    else paint(d.body,R);
+  }
+  document.addEventListener('visibilitychange',sync);
+  function destroy(){
+    destroyed=true;
+    pause();
+    document.removeEventListener('visibilitychange',sync);
+    for(const d of ST.values()) for(const R of Object.values(d.read)) if(R.frame) URL.revokeObjectURL(R.frame.src);
+    ST.clear();
+  }
+  async function refresh(view){
+    if(!view || view!==active || view.request || !visible(view.d) || view.d.busy) return;
+    const {d,R,id}=view;
+    const request=new AbortController();
+    view.request=request;
+    R.retryPaused=false;
+    const timeout=setTimeout(()=>request.abort(),45000);
+    view.next=Date.now()+refreshMs;
+    paint(d.body,R);
+    let src;
+    try{
+      const shot=await dep.picture(id,request.signal);
+      if(active!==view || !visible(d) || d.read[d.camId]!==R) return;
+      if(!shot.ok){
+        R.error=shot.error || 'Could not load the new picture.';
+        if(/password|sign.in|login|access|401|403/i.test(R.error)){ R.retryPaused=true; view.next=Infinity; }
+        return;
+      }
+      const image=new Image();
+      src=URL.createObjectURL(shot.jpeg);
+      image.src=src;
+      await image.decode();
+      if(active!==view || !visible(d) || d.read[d.camId]!==R) return;
+      if(request.signal.aborted || !image.naturalWidth || !image.naturalHeight) throw new Error();
+      if(!Number.isFinite(shot.at) || (R.frame && shot.at<=R.frame.at) || Date.now()-shot.at>=maxAgeMs){
+        R.error='A newer picture could not be verified.';
+        return;
+      }
+      const previous=R.frame;
+      R.frame={src,at:shot.at,stamp:checkedAt(shot.at),ratio:image.naturalWidth+' / '+image.naturalHeight};
+      src=null;
+      R.error='';
+      R.confirmed=true;
+      if(previous) URL.revokeObjectURL(previous.src);
+    }catch(_){
+      if(active===view) R.error=request.signal.aborted?'The new picture timed out.':'Could not load the new picture.';
+    }finally{
+      clearTimeout(timeout);
+      if(src) URL.revokeObjectURL(src);
+      if(active===view){
+        view.request=null;
+        if(R.error){
+          R.confirmed=false;
+          view.next=Math.max(view.next,Date.now()+refreshMs);
+        }
+        paint(d.body,R);
+      }
+    }
+  }
+  function frameBox(R,pic){
+    const button=h('button',{class:'cs-refresh cs-x',type:'button',onclick:()=>{
+      if(active?.R===R) void refresh(active);
+    }},'Refresh picture');
+    const el=h('div',{class:'cs-frame'},
+      h('div',{class:'cs-frame-head'},h('div',null,h('b',{class:'cs-age'}),h('time')),button),
+      h('div',{class:'cs-frame-status',role:'status'}),pic);
+    paint(el,R);
+    return el;
+  }
+  function paint(root,R){
+    const frame=R.frame, pending=active?.R===R && !!active.request, ready=!!current(R);
+    const sec=frame ? Math.max(0,Math.floor((Date.now()-frame.at)/1000)) : 0;
+    const age=sec<60 ? sec+' sec' : sec<3600 ? Math.floor(sec/60)+' min '+String(sec%60).padStart(2,'0')+' sec' :
+      Math.floor(sec/3600)+' hr '+Math.floor(sec%3600/60)+' min';
+    let status='Auto-refresh every '+refreshMs/1000+' sec';
+    if(pending) status=ready?'Refreshing…':frame?'Last picture · Getting a new picture…':'Getting a new picture…';
+    else if(!ready) status=(frame?'Last picture only. ':'')+(R.error || 'Waiting for a current picture.')+' Drawing paused.'+
+      (R.retryPaused?' Tap Refresh picture to retry.':'');
+    const set=(el,text)=>{ if(el.textContent!==text) el.textContent=text; };
+    for(const el of root.matches('.cs-frame') ? [root] : root.querySelectorAll('.cs-frame')){
+      const pic=el.querySelector('.cs-pic');
+      el.classList.toggle('cs-wait',!ready);
+      set(el.querySelector('.cs-age'),'Picture age · '+(frame?age:'Unavailable'));
+      set(el.querySelector('time'),frame?frame.stamp:'');
+      set(el.querySelector('.cs-frame-status'),status);
+      el.querySelector('.cs-refresh').disabled=!!pending;
+      if(frame){
+        pic.querySelector('.cs-none')?.remove();
+        let img=pic.querySelector('img');
+        if(!img){ img=h('img',{alt:'Camera picture',draggable:'false'}); pic.prepend(img); }
+        if(img.src!==frame.src){ img.src=frame.src; pic.style.aspectRatio=frame.ratio; }
+      }else{
+        if(!pic.querySelector('.cs-none')) pic.prepend(h('div',{class:'cs-none'}));
+        set(pic.querySelector('.cs-none'),pending?'Taking a picture…':'No picture available');
+      }
+    }
+    for(const button of root.querySelectorAll('[data-needs-frame]')) button.disabled=!ready;
+  }
+
   function box(v){
     if(!hooks || !hooks.camset || !hooks.desk || dep.can()!==true || !v.u || v.u.s!=="v" || v.mhOnly) return null;
     const d = state(v);
+    selected = d;
     if(!d.el){
       d.body = h("div",{class:"desk-body"});
       const sum = h("summary",null,h("span",{class:"ft",text:"Camera settings"}),h("span",{class:"fl",text:"Motion · intrusion · light · sound · schedules · picture"}));
       d.el = h("details",{class:"box fold desk camset",id:"cardCamSet"},sum,d.body);
       boldPaint(d.el, "Camera settings", sum);
-      d.el.addEventListener("toggle",()=>{ if(d.el.open && !d.cams && !d.busy) loadCams(v,d); });
+      d.el.addEventListener("toggle",()=>{ if(!d.el.isConnected || d!==selected) return; if(d.el.open && !d.cams && !d.busy) loadCams(v,d); sync(); });
     }
     draw(v,d);
     return d.el;
@@ -185,7 +326,7 @@ export function makeCamSet(dep){
     const go = async ()=>{
       const cameraId=d.camId;
       const r = await hooks.camset.read(cameraId);
-      if(!r.ok){ d.msg={err:true, text:r.error}; return; }
+      if(!r.ok){ checkIdentity(d.read[cameraId],r); d.msg={err:true, text:r.error}; return; }
       const old=d.read[cameraId], pages = {};
       for(const p of r.data.pages){
         const prev=old?.pages[p.key], dirty=prev && !same(prev.o,prev.w), conflict=dirty && !same(prev.o,p.data);
@@ -196,9 +337,9 @@ export function makeCamSet(dep){
       }
       for(const [key,prev] of Object.entries(old?.pages||{})) if(!pages[key]) pages[key]={...prev,page:{...prev.page,write:false},blocked:true,
         msg:{warn:true,text:'This page could not be read again. Its previous values and unsaved draft are retained, but are not verified. Read again to retry.'}};
-      const reading={info:r.data, pages, at:Date.parse(r.data.readAt)||Date.now()};
+      const reading={info:r.data, pages, at:Date.parse(r.data.readAt)||Date.now(), frame:old?.frame,
+        retryPaused:old?.retryPaused, error:old?.retryPaused ? old.error : ''};
       d.read[cameraId] = reading;
-      dep.picture(cameraId).then(src=>{ if(d.read[cameraId]===reading){reading.pic=src||'';if(d.camId===cameraId)draw(v,d);} }).catch(()=>{});
     };
     if(inside) return go();
     return run(v, d, "Reading every setting from the camera…", go);
@@ -213,16 +354,20 @@ export function makeCamSet(dep){
     hero.firstChild.style.setProperty("--tone","#7fb3ff");
     kids.push(hero);
     if(d.cams && d.cams.length) kids.push(h("div",{class:"dk-cams",role:"group","aria-label":"Camera"},d.cams.map(c=>h("button",{class:"dk-cam",type:"button","aria-pressed":String(c.id===d.camId),disabled:!!d.busy,
-      onclick:()=>{ if(d.camId!==c.id){ d.camId=c.id; d.msg=null; if(!d.read[c.id]) void readCam(v,d); else draw(v,d); } }},boldIcon("cam"),h("span",{title:c.name},c.name.replace(/^.*\/\s*/,"")||c.name)))));
+      onclick:()=>{ if(d.camId!==c.id){ pause(); d.camId=c.id; d.msg=null; if(!d.read[c.id]) void readCam(v,d); else draw(v,d); } }},boldIcon("cam"),h("span",{title:c.name},c.name.replace(/^.*\/\s*/,"")||c.name)))));
     if(d.msg) kids.push(h("p",{class:"cs-msg "+(d.msg.err?"err":d.msg.run?"warn":"ok"),text:d.msg.text}));
     const R = d.camId && d.read[d.camId];
-    if(R){
+    if(R?.identityError){
+      if(!d.msg) kids.push(h('p',{class:'cs-msg err',text:R.identityError}));
+      kids.push(h('button',{class:'dk-go alt',type:'button',disabled:!!d.busy,onclick:()=>readCam(v,d)},'Read again'));
+    }else if(R){
       const I = R.info;
       kids.push(h("div",{class:"cs-head"},h("b",{text:I.camera}),h("span",{text:[I.model, I.firmware && "firmware "+I.firmware].filter(Boolean).join(" · ")}),
         h("button",{class:"dk-go alt",type:"button",disabled:!!d.busy,onclick:()=>readCam(v,d)},"Read again")));
       kids.push(h('p',{class:'cs-checked',text:'Read from camera: '+checkedAt(R.at)+'. Schedules use the camera’s local clock.'}));
       if(I.partial) kids.push(h('div',{class:'cs-msg warn',role:'status'},h('b',null,'Some settings could not be read'),h('p',{text:(I.unavailable||[]).map(p=>p.label).join(' · ')}),h('span',null,'Read again to retry. These pages are unverified; they may be unsupported or temporarily unavailable.')));
       kids.push(h('p',{class:'note',text:'Intrusion (Watchful) contains the detection schedule and separate Light warning schedule and Sound warning schedule. Their switches control whether each warning is enabled.'}));
+      const previewIndex=kids.length;
       const groups = [];
       for(const k of Object.keys(R.pages)){ const g=R.pages[k].page.group; if(!groups.includes(g)) groups.push(g); }
       for(const g of groups){
@@ -230,11 +375,18 @@ export function makeCamSet(dep){
         const changed = keys.filter(k=>!same(R.pages[k].o, R.pages[k].w)).length;
         const det = h("details",{class:"cs-grp"});
         if(d.open[g]===true || (d.open[g]===undefined && (g==="Motion" || g.startsWith('Intrusion')))) det.open = true;
-        det.addEventListener("toggle",()=>{ d.open[g]=det.open; });
+        let wasOpen=det.open;
+        det.addEventListener("toggle",()=>{
+          if(!det.isConnected || det.open===wasOpen) return;
+          d.open[g]=wasOpen=det.open;
+          if(det.open && active?.R===R && det.querySelector('.cs-frame') && active.next!==Infinity) void refresh(active);
+        });
         det.append(h("summary",null,h("span",{text:g}),h("small",{text:changed ? changed+" not saved" : groupLine(g, keys.map(k=>R.pages[k]))})),
           h("div",null, keys.map(k=>pageCard(v, d, R, R.pages[k]))));
         kids.push(det);
       }
+      // Some models expose no area page. Still show this camera's picture in Settings.
+      if(!kids.some(el=>el?.querySelector('.cs-frame'))) kids.splice(previewIndex,0,frameBox(R,h('div',{class:'cs-pic'})));
       if(R.info.recent && R.info.recent.length){
         kids.push(h("h4",{text:"Changes made from COS"}), h("ul",{class:"cs-recent"}, R.info.recent.map(c=>h("li",{text:
           [new Date(c.at).toLocaleString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}), labelOf(R, c.setting), c.answer?.startsWith('pending:')?'baseline saved before change':c.ok?"verified":"not verified", c.by].filter(Boolean).join(" · ")}))));
@@ -243,6 +395,8 @@ export function makeCamSet(dep){
       kids.push(h("button",{class:"dk-go",type:"button",onclick:()=>readCam(v,d)},"Read this camera's settings"));
     }
     d.body.replaceChildren(...kids);
+    // The unit card can be moved into the sheet just after box() returns.
+    if(d===selected) queueMicrotask(sync);
   }
   const labelOf = (R, key) => (R.pages[key] && R.pages[key].page.label) || key;
   function groupLine(g, list){
@@ -295,9 +449,10 @@ export function makeCamSet(dep){
     P.saving=true; P.msg=null; d.busy='Saving this setting…'; const cameraId=d.camId; draw(v,d);
     try{
       const r = await hooks.camset.save(cameraId, P.page.key, clone(value), clone(P.o));
-      if(!r.ok){ P.msg={err:true, text:'Not verified. '+r.error}; P.blocked=true; P.observed=r.observed==null?null:clone(r.observed); R.info.recent=r.recent||R.info.recent;
+      if(!r.ok){ checkIdentity(R,r); P.msg={err:true, text:'Not verified. '+r.error}; P.blocked=true; P.observed=r.observed==null?null:clone(r.observed); R.info.recent=r.recent||R.info.recent;
         if(r.attempted && dep.onSaved)await dep.onSaved(v,P.page.key);return; }
       const before = clone(P.o);
+      if(active?.R===R && !R.retryPaused && ['privacy','picture','lightMode','exposure','whiteBalance','video'].includes(P.page.key)) active.next=0;
       P.o = clone(r.data.data); P.w = clone(r.data.data); P.draw=null;
       P.undo = isUndo ? null : (r.data.unchanged ? P.undo : clone(r.data.before ?? before));
       R.info.recent = r.data.recent || R.info.recent;
@@ -326,7 +481,7 @@ export function makeCamSet(dep){
     if(k==="motionGrid") return h("div",null, form(w, touched, ro, ["Grid"]),
       h("p",{class:"note",text:"The grid itself is drawn in the camera's own web page for now. Motion areas (shapes) below can be drawn here."}));
     if(k==="video") return h("div",null,(w.VideoStreamInfos||[]).map((s,i)=>h("div",{class:"cs-sub"},h("b",{text:["Main stream (recorded)","Sub stream","Third stream"][i]||("Stream "+(i+1))}), form(s, touched, ro, ["ID"]))));
-    if(k==="privacy") return h("div",null, h("p",{class:"note",text:(w.Num||0)+" privacy masks. Edit them under All values."}));
+    if(k==="privacy") return h("div",null,frameBox(R,h("div",{class:"cs-pic"})), h("p",{class:"note",text:(w.Num||0)+" privacy masks. Edit them under All values."}));
     return form(w, touched, ro, []);
   }
   /* One control per plain field: a switch for on/off fields, a slider where the range is known, a number or text box
@@ -447,12 +602,10 @@ export function makeCamSet(dep){
   /* Areas drawn on the camera's picture: points run 0 to 9999 across and down. Pick an area, tap "Draw", tap the corners
      on the picture, then "Finish". */
   function areaEditor(P, R, areas, touched, ro, redraw){
-    if(!areas.length) return h("p",{class:"note",text:"No areas on this page."});
+    if(!areas.length) return h("div",null,frameBox(R,h("div",{class:"cs-pic"})),h("p",{class:"note",text:"No areas on this page."}));
     P.sel = Math.min(P.sel||0, areas.length-1);
     const A = areas[P.sel];
     const pic = h("div",{class:"cs-pic"+(P.draw?" drawing":"")});
-    if(R.pic) pic.append(h("img",{src:R.pic,alt:"Camera picture"}));
-    else pic.append(h("div",{class:"cs-none",text:R.pic===""?"No picture of this camera yet. The shapes still save.":"Loading the camera's picture…"}));
     const NS="http://www.w3.org/2000/svg";
     const svg=document.createElementNS(NS,"svg"); svg.setAttribute("viewBox","0 0 10000 10000"); svg.setAttribute("preserveAspectRatio","none");
     areas.forEach((a,i)=>{
@@ -469,6 +622,7 @@ export function makeCamSet(dep){
     });
     pic.append(svg);
     if(P.draw) pic.addEventListener("click",ev=>{
+      if(!current(R)) return;
       const rc=pic.getBoundingClientRect();
       const X=Math.max(0,Math.min(9999,Math.round((ev.clientX-rc.left)/rc.width*9999))), Y=Math.max(0,Math.min(9999,Math.round((ev.clientY-rc.top)/rc.height*9999)));
       if(P.draw.length<10){ P.draw.push({X,Y}); redraw(); } else toast("Ten corners at most.");
@@ -477,12 +631,12 @@ export function makeCamSet(dep){
     const tools = ro ? null : h("div",{class:"cs-acts"},
       P.draw ? [
         h("span",{class:"note",text:"Tap the corners on the picture ("+P.draw.length+" so far)."}),
-        h("button",{class:"dk-go",type:"button",onclick:()=>{ if(P.draw.length<3){ toast("Tap at least three corners."); return; } A.set(P.draw.map(p=>({X:p.X,Y:p.Y}))); if("Enabled" in A.item) A.item.Enabled=1; P.draw=null; touched(); redraw(); }},"Finish"),
+        h("button",{class:"dk-go",type:"button","data-needs-frame":true,disabled:!current(R),onclick:()=>{ if(!current(R)) return; if(P.draw.length<3){ toast("Tap at least three corners."); return; } A.set(P.draw.map(p=>({X:p.X,Y:p.Y}))); if("Enabled" in A.item) A.item.Enabled=1; P.draw=null; touched(); redraw(); }},"Finish"),
         h("button",{class:"cs-x",type:"button",onclick:()=>{ P.draw.pop(); redraw(); }},"Undo corner"),
         h("button",{class:"cs-x",type:"button",onclick:()=>{ P.draw=null; redraw(); }},"Cancel")]
-      : [h("button",{class:"dk-go alt",type:"button",onclick:()=>{ P.draw=[]; redraw(); }},"Draw "+A.name.toLowerCase()),
+      : [h("button",{class:"dk-go alt",type:"button","data-needs-frame":true,disabled:!current(R),onclick:()=>{ if(!current(R)) return; P.draw=[]; redraw(); }},"Draw "+A.name.toLowerCase()),
          A.pts().length ? h("button",{class:"cs-x",type:"button",onclick:()=>{ A.set([]); if("Enabled" in A.item) A.item.Enabled=0; touched(); redraw(); }},"Clear "+A.name.toLowerCase()) : null]);
-    return h("div",null, pick, pic, tools, h("div",{class:"cs-sub"},h("b",{text:A.name}), form(A.item, touched, ro, ["ID","PointNum","PointList","AreaInfoList","DetectTargetList","Num","RECTArea"])));
+    return h("div",null, pick, frameBox(R,pic), tools, h("div",{class:"cs-sub"},h("b",{text:A.name}), form(A.item, touched, ro, ["ID","PointNum","PointList","AreaInfoList","DetectTargetList","Num","RECTArea"])));
   }
   function clipsList(w){
     const list = Array.isArray(w.FileInfoList) ? w.FileInfoList : [];
@@ -510,5 +664,5 @@ export function makeCamSet(dep){
       else {d.msg={err:true,text:'Your unsaved draft has been kept. Read again to review the camera’s latest settings.'};draw(v,d);}
     }else {d.msg={err:true,text:'Read again for the latest settings after the schedule check.'};draw(v,d);}
   }
-  return { box, invalidate, busy:v=>!!ST.get(v.k)?.busy };
+  return { box, invalidate, pause, destroy, busy:v=>!!ST.get(v.k)?.busy };
 }
