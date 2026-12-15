@@ -182,7 +182,7 @@ test('Watchful action times stay attached to their actions and review links stay
 test('the desk sits on the unit card for Owner and IT, on Star4Live units only', () => {
   const src = readFileSync(new URL('../src/cosBoard/boardApp.ts', import.meta.url), 'utf8');
   assert.match(src, /function deskBox\(v\)\{\n  if\(!hooks \|\| !hooks\.desk \|\| S\.can!==true \|\| !v\.u \|\| v\.u\.s!=="v" \|\| v\.mhOnly\) return null;/);
-  assert.match(src, /deskBox\(v\) \|\| h\("p",\{class:"note card-playback"/);
+  assert.match(src, /deskCard=deskBox\(v\);\s*if\(!deskCard\) cameras\.append\(h\("p",\{class:"note card-playback"/);
   const host = readFileSync(new URL('../src/CosBoardLanding.tsx', import.meta.url), 'utf8');
   assert.match(host, /desk: \{\n\s+cameras: \(unit: string\) => deskCameras\(unit\)/);
 });

@@ -13,12 +13,12 @@ test('the board carries no fleet data and reads nothing itself', () => {
   assert.deepEqual(files, [
     'boardApp.ts', 'boardBold.ts', 'boardCamSet.ts', 'boardCard.ts', 'boardData.ts', 'boardDesk.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFirmware.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardMatch.ts', 'boardPlan.ts', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts', 'deskCoverage.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
-    'managerStockPhone.ts',
+    'managerStockPhone.ts', 'settingsPanel.ts',
   ]);
   const map = JSON.parse(read('../src/cosBoard/boardMap.json'));
   // A plain base map of Texas and its projection numbers. No pins, units or sites.
   assert.deepEqual(Object.keys(map).sort(), ['N', 'W', 'counties', 'h', 'hl', 'hwy', 'kx', 'lakes', 'land', 'places', 'rivers', 'roads', 'states', 'urban', 'w']);
-  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts'), read('../src/cosBoard/boardBold.ts'), read('../src/cosBoard/boardCamSet.ts'), read('../src/cosBoard/boardMatch.ts'), read('../src/cosBoard/boardFirmware.ts'), read('../src/cosBoard/boardDesk.ts'), read('../src/cosBoard/deskCoverage.ts')]) {
+  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts'), read('../src/cosBoard/boardBold.ts'), read('../src/cosBoard/boardCamSet.ts'), read('../src/cosBoard/boardMatch.ts'), read('../src/cosBoard/boardFirmware.ts'), read('../src/cosBoard/boardDesk.ts'), read('../src/cosBoard/deskCoverage.ts'), read('../src/cosBoard/settingsPanel.ts')]) {
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|googleapis|gstatic|supabase\.co|execute_sql/i);
   }
 });
@@ -262,8 +262,7 @@ test('the board counts one way, and a hand fix comes first on the card and says 
   assert.ok(app.includes('(v.excl && !S.mh) ? "excl"'));
   assert.ok(app.includes('const feeds = !S.mh;'));
   // Fixing the record sits after troubleshooting and the unit's own pages, and the save waits for the saved reading before saying how the count moved.
-  // James, 28 Nov: every section below the answer folds to one line; Fix the record still comes right after the unit's own pages.
-  assert.match(app, /fold\(ob, "Open in other apps"[^\n]*\n\s+fold\(fx, "Fix the record"/);
+  assert.match(app, /fold\(ob,"Open in other apps"[\s\S]*label:"Fix record",box:can \? fold\(fx,"Fix the record"/);
   assert.equal(app.includes('body.push(fx);'), false);
   assert.match(app, /S\.saved=\{was, said: said \|\| "Saved\.", unit:v\.id, ip:steps\.some\(x=>x\.field==="public_ip"\)\}; clearTimeout\(savedTimer\); savedTimer=setTimeout\(saidSaved, 1500\);/);
   // A corrected IP is kept for every unit, and the save names the system that still decides Up or Down.
@@ -318,7 +317,8 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| v\.place!=="field" \|\| !checkPid\(v\) \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // A single check button is followed immediately by its result, without a quiz.
-  assert.match(app, /dg, tools, cb, camsBox\(v\), deskBox\(v\) \|\| h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
+  assert.match(app, /dg,toolsBar\(v,sections,cb\)/);
+  assert.match(app, /Run a live connection check"\}\)\),\s*result,\s*h\("div",\{id:"cardTools"/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.

@@ -272,6 +272,7 @@ test('Restart router takes two taps, sends one request for that unit, and shows 
   const seen = await restartServer(page, {status: 200, json: {ok: true, state: 'sent', unit: 'SPOTTER 002', message: 'Restart sent. The router drops for about 2 minutes, and its cameras come back after it does.'}});
   await expect.poll(() => restartText(host)).toContain('Restart router');
   expect(await restartText(host)).toContain('by Teddy (IT)');
+  await inBoard(host, root => root.querySelector('[aria-controls="rtrBox"]').click());
   const size = await inBoard(host, root => { const b = root.getElementById('rtrRestartAsk').getBoundingClientRect(); const box = root.getElementById('rtrBox').getBoundingClientRect(); return {h: b.height, inside: b.left >= box.left - 1 && b.right <= box.right + 1}; });
   expect(size.h).toBeGreaterThanOrEqual(44);
   expect(size.inside, info.project.name).toBe(true);

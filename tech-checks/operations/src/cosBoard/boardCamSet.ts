@@ -795,7 +795,9 @@ export function makeCamSet(dep){
   function invalidate(v){
     const d=ST.get(v.k); if(!d || !d.cams) return;
     for(const R of Object.values(d.read)) for(const P of Object.values(R.pages)) {P.blocked=true;P.msg={warn:true,text:'Schedules were checked or changed. Read again before saving; your draft has been kept.'};}
-    if(d.el?.open && !d.busy){
+    // Match and settings now share one visible area. Refresh the loaded settings
+    // for this unit after a check even while the results occupy that area.
+    if(d.el?.closest(".sheet.open") && !d.busy){
       const dirty=Object.values(d.read[d.camId]?.pages||{}).some(P=>!same(P.o,P.w));
       if(!dirty) void readCam(v,d);
       else {d.msg={err:true,text:'Your unsaved draft has been kept. Read again to review the camera’s latest settings.'};draw(v,d);}

@@ -121,7 +121,7 @@ export function makeMatch(dep){
     if(!d.el){
       d.body = h('div',{class:'mw-body'});
       const sum = h('summary',null,h('span',{class:'ft',text:'Match Watchful'}),h('span',{class:'fl',text:'Intrusion schedule and warning switches'}));
-      d.el = h('details',{class:'box fold desk mw',id:'cardMatch',open:true},sum,d.body);
+      d.el = h('details',{class:'box fold desk mw',id:'cardMatch'},sum,d.body);
       boldPaint(d.el, 'Match Watchful', sum);
     }
     if(!d.lastRead){ d.lastRead = true; readLast(v, d); }

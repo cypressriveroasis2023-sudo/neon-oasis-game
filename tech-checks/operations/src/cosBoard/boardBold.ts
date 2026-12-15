@@ -33,6 +33,10 @@ export const BOLD_ICONS: Record<string, string> = {
   check: SVG('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.3 2.3 4.7-5"/>'),
   person: SVG('<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
   punch: SVG('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.3 1.3L7 5M3.5 12l1.3 1.3L7 11M3.5 18l1.3 1.3L7 17"/>'),
+  speaker: SVG('<path d="M3 9h4l6-5v16l-6-5H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/>'),
+  network: SVG('<rect x="8" y="3" width="8" height="6" rx="1.5"/><rect x="2" y="16" width="7" height="5" rx="1"/><rect x="15" y="16" width="7" height="5" rx="1"/><path d="M12 9v3M5.5 16v-4h13v4"/>'),
+  copy: SVG('<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/>'),
+  sliders: SVG('<path d="M3 6h10m4 0h4M3 12h4m4 0h10M3 18h10m4 0h4"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/>'),
   chip: SVG('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>'),
 };
 
@@ -47,6 +51,11 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Email a vendor/, '#2fd3a6', 'mail'],
   [/^Details/, '#9aa7bd', 'details'],
   [/^Set by hand/, '#d8bf8a', 'hist'],
+  [/^Web ports/, '#56cbd8', 'network'],
+  [/^Camera settings/, '#58c4f4', 'sliders'],
+  [/^Match Watchful/, '#f1ba68', 'check'],
+  [/^Firmware/, '#91a8ff', 'chip'],
+  [/^Offline clips/, '#ff7a3d', 'clip'],
   [/^Camera Desk/, '#f2c14e', 'desk'],
   [/^(Schedule|Watchful)/, '#a78bfa', 'cal'],
   [/^Before it went offline/, '#ff7a3d', 'hist'],
@@ -186,8 +195,8 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 #cosb:not(.tv) .empty{border-radius:16px;border:1px dashed rgba(216,191,138,.28);background:rgba(216,191,138,.04);color:#cfd6e1;font-weight:650;padding:22px}
 `.replace(/^/, '') + `
 /* ---------- unit card: shortcut tiles ---------- */
-#cosb #panel .card-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 0}
-#cosb #panel .card-shortcuts .card-jump.bold{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:88px;padding:12px 8px 10px;
+#cosb #panel .card-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:9px;margin:12px 0 0}
+#cosb #panel .card-shortcuts .card-jump.bold{scroll-margin-top:6px;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:84px;padding:9px 6px;line-height:1.2;overflow-wrap:anywhere;text-align:center;text-wrap:balance;
   border-radius:16px;border:1px solid color-mix(in srgb,var(--tone) 42%,transparent);color:#f4f6fa;font-size:14px;font-weight:800;letter-spacing:.005em;text-decoration:none;
   background:#141923;background:radial-gradient(120% 90% at 50% 0%,color-mix(in srgb,var(--tone) 30%,transparent),transparent 70%),linear-gradient(180deg,#171c27,#10141c);
   box-shadow:0 10px 22px -14px color-mix(in srgb,var(--tone) 80%,transparent),inset 0 1px 0 rgba(255,255,255,.07);transition:transform .12s,box-shadow .12s}
@@ -196,8 +205,26 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 #cosb #panel .card-shortcuts .card-jump.bold small{font-size:11px;font-weight:700;color:color-mix(in srgb,var(--tone) 55%,#dbe2ec)}
 #cosb #panel .card-shortcuts .card-jump.bold:disabled{opacity:.62;cursor:not-allowed;filter:saturate(.55)}
 #cosb #panel .card-shortcuts a.card-app.bold{color:#f4f6fa}
-#cosb #panel .card-shortcuts a.card-app.bold::after{position:absolute;top:8px;right:10px;margin:0;color:color-mix(in srgb,var(--tone) 70%,#fff)}
+#cosb #panel .card-shortcuts a.card-app.bold::after{content:"";position:absolute;top:8px;right:9px;margin:0;width:13px;height:13px;
+  background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 12L12 4M5 4H12V11' fill='none' stroke='%23aab5ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 @media (min-width:621px){#cosb #panel .card-shortcuts{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}}
+
+#cosb #panel .card-shortcuts .card-jump.bold[aria-expanded="true"]{border-color:var(--tone);box-shadow:inset 0 0 0 2px var(--tone)}
+#cosb #panel .card-shortcuts .card-jump.bold:focus-visible,#cosb #cardBack button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#cosb #panel .card-shortcuts .card-jump.bold small.attention{color:#ffd8a8}
+@media(max-width:620px){
+  #cosb #panel .card-shortcuts .card-jump.bold{font-size:13px;min-height:80px;padding:8px 4px}
+  #cosb #panel .card-shortcuts .card-jump.bold .fi{width:32px;height:32px;border-radius:10px}
+}
+#cosb #cardSections[hidden],#cosb #cardSections>[hidden],#cosb #cardBack[hidden]{display:none!important}
+#cosb #cardSections{min-width:0}
+#cosb #cardBack{position:sticky;top:0;z-index:4;display:flex;gap:12px;align-items:center;justify-content:space-between;
+  padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line2)}
+#cosb #cardBack strong{font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cosb #cardBack button{flex:none;border-radius:12px;min-height:44px;background:#1e3049;color:#eff6ff;border:1px solid #617da4;
+  font:inherit;font-size:15px;font-weight:800;padding:8px 14px;cursor:pointer}
+#cosb #cardSections :focus{scroll-margin-top:64px}
+#cosb #panel .tools #chkBox{margin:10px 0 0!important}
 
 /* ---------- unit card: section menus (folds) ---------- */
 #cosb #panel details.fold.bold{position:relative;overflow:hidden;border-radius:18px;border:1px solid color-mix(in srgb,var(--tone) 34%,transparent);
@@ -219,6 +246,58 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
   background:var(--tone,#9aa7bd);background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
   box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone) 60%,transparent),inset 0 1px 0 rgba(255,255,255,.45)}
 .fi svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+
+/* Camera list in the selected unit. Keep the separate fleet-wide list unchanged. */
+#cosb #panel #cameraRows{--tone:#4f9dff;padding:clamp(10px,2vw,16px);border-radius:18px;
+  border:1px solid #365375;background:linear-gradient(165deg,#152942 0,#0d1624 180px,#0b1019 390px)}
+#cosb #panel #cameraRows>h3{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:820;letter-spacing:-.015em;
+  color:#f0f6ff;text-transform:none;margin:0 0 12px}
+#cosb #cameraRows>h3 .fi{height:38px;width:38px}
+#cosb #cameraRows .addr,#cosb #cameraRows .cam>.camaddr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 8px;
+  border-radius:12px;margin:0;padding:10px 12px;background:#0b1321;border:1px solid #324765}
+#cosb #cameraRows .addr .k{font-size:11px;letter-spacing:.12em;color:#a3caff}
+#cosb #cameraRows .addr .ipline{line-height:1.2;font-size:19px;overflow-wrap:anywhere}
+#cosb #cameraRows .addr>*:not(button),#cosb #cameraRows .camaddr>b,#cosb #cameraRows .camaddr>small{grid-column:1}
+#cosb #cameraRows button.lk{grid-area:1/2/3/3;gap:6px;padding:8px 12px;color:#d8e9ff;border:1px solid #405d81;background:#1e324d}
+#cosb #cameraRows button.lk:before{content:"";display:block;width:16px;height:16px;background:currentColor;mask:${MASK('copy')} center/contain no-repeat}
+#cosb #panel #cameraRows .cam{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;margin-top:12px;padding:12px;border-radius:15px;
+  background:linear-gradient(120deg,#192b43,#141b28 70%);border:1px solid #344a66;box-shadow:0 6px 15px -9px #020509}
+#cosb #cameraRows .device-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center}
+#cosb #cameraRows .device-head b{font-size:16px;font-weight:780;line-height:1.24;color:#f3f7ff;overflow-wrap:anywhere}
+#cosb #cameraRows .device-head .fi{display:grid;width:32px;height:32px;border-radius:10px;color:#071526}
+#cosb #cameraRows .device-head .fi svg{width:19px;height:19px}
+#cosb #cameraRows .device-head .cst{display:inline-flex;align-items:center;gap:6px;max-width:none;padding:5px 9px;border-radius:99px;
+  color:var(--state);font-size:12px;line-height:1.2;font-weight:800;background:color-mix(in srgb,var(--state) 10%,#0b1019);
+  border:1px solid color-mix(in srgb,var(--state) 30%,transparent);white-space:nowrap}
+#cosb #cameraRows .cst:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+#cosb #cameraRows .cst.ok{--state:#61e7a6}
+#cosb #cameraRows .cst.bad{--state:#ff9098}
+#cosb #cameraRows .cst.unk{--state:#c1cddd}
+#cosb #cameraRows .device-note{margin:-3px 0 0;font-size:13px;line-height:1.35;color:#bfcee4;overflow-wrap:anywhere}
+#cosb #cameraRows .cam>.camaddr{border:0;padding:8px 10px}
+#cosb #cameraRows .camaddr b{font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#eff6ff}
+#cosb #cameraRows .camaddr small{font-size:13px;color:#abbdd4}
+#cosb #cameraRows .allports{margin:9px 0 0;border-radius:12px;border:1px solid #344863;background:#141f30}
+#cosb #cameraRows .allports>summary{padding:12px;min-height:44px;font-size:13px;line-height:1.35;font-weight:700;color:#e9cf99}
+#cosb #cameraRows .allports .ports{padding:0 9px 9px;margin:0}
+#cosb #panel #cameraRows .camlinks,#cosb #panel :is(#cameraRows,#cardPorts) .ports{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(90px,100%),1fr));gap:8px}
+#cosb #panel :is(#cameraRows,#cardPorts) .ports{grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr))}
+#cosb #panel #cameraRows .camlinks{grid-auto-columns:1fr;grid-auto-flow:column;grid-template-columns:none}
+#cosb #panel :is(#cameraRows,#cardPorts) .lk{display:flex;align-items:center;justify-content:center;min-height:44px;
+  border-radius:11px;font-size:14px!important;font-weight:750;text-decoration:none;text-align:center;line-height:1.2}
+#cosb #panel :is(#cameraRows,#cardPorts) a.lk{background:#223958;border:1px solid #486996;color:#d7e8ff;gap:7px;padding:9px 7px!important}
+#cosb #panel #cameraRows .camlinks a[href^="https:"]{color:#17140e;background:var(--cos-gold-button);border-color:#d4b472}
+#cosb #cameraRows .camlinks a.lk::after{content:"";width:16px;height:16px;background:currentColor;mask:${MASK('apps')} center/contain no-repeat;margin:0}
+#cosb #panel :is(#cameraRows,#cardPorts) :is(.lk,summary):focus-visible{outline:3px solid #fff;outline-offset:2px}
+#cosb #panel :is(#cameraRows,#cardPorts) .lk:hover{filter:brightness(1.16)}
+#cosb #cameraRows>.note{margin:12px 0 0;font-size:13px;color:#b9c8dc}
+@media(max-width:365px){
+  #cosb #cameraRows .device-head{grid-template-columns:minmax(0,1fr) auto}
+  #cosb #cameraRows .device-head .fi{display:none}
+  #cosb #cameraRows button.lk:before{display:none}
+  #cosb #cameraRows button.lk{padding:8px}
+  #cosb #panel #cameraRows .cam{padding:9px}
+}
 
 /* ---------- Camera Desk ---------- */
 .desk .dk-hero{display:flex;align-items:center;gap:12px;margin:4px 0 14px;padding:12px 14px;border-radius:14px;
