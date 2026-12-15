@@ -4,8 +4,12 @@
 // (the camera's own "Cloud Upgrade"). This function only asks the camera to do that; no file passes through COS.
 // Callers: COS Owner and IT on their own sign-in (the card), or the camera cron secret (lab tests, lab unit only).
 // Alibi cameras only (model ALI-*), never recorders (ALI-NR / ALI-HR). The camera login stays on the server.
-// A firmware update cannot be undone, so starting one works only on the units in ON below until FIRMWARE_LIVE is "on".
-// Lab tests (the cron secret) may check those units but start only on the lab unit.
+// A firmware update cannot be undone. James, 15 Dec 2026: "Fix the firmware button accross the board", so Owner and IT
+// may start one on every unit; the secret FIRMWARE_OFF = "yes" switches starting off everywhere but the units in ON.
+// Lab tests (the cron secret) may check the units in ON but start only on the lab unit.
+// The camera's own web page starts a cloud upgrade with the very same request (config_manage.js CloudUpdate(), read on
+// SS029 Cam 1 and Helios 012, 15 Dec), so when a camera rejects the cloud's file, the file is the cause, not COS.
+// check marks a cloud file that has failed the camera's file check twice anywhere in the fleet (cos_cam_firmware_bad_files_v1).
 // Actions:
 //   check  {unit}       -> each camera's firmware now, and the newest one the cloud offers it (GET only)
 //   start  {camera_id}  -> asks one camera to download and install the newest firmware (PUT /System/Upgrade, type 1);
@@ -20,7 +24,7 @@ import { newer, step } from './firmware.ts';
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
-const LIVE = (Deno.env.get('FIRMWARE_LIVE') ?? 'off') === 'on';
+const LIVE = (Deno.env.get('FIRMWARE_OFF') ?? '') !== 'yes';
 const LAB = new Set(['HELIOS 012']);
 // Units where Owner and IT may start an update from the card (James, 14 Dec 2026: "add it to SS029 1-2-3-4 cameras now").
 const ON = new Set([...LAB, 'SOLARSPOTTER 029']);
@@ -136,7 +140,7 @@ Deno.serve(async request => {
   const unit = String(cams[0].unit_key ?? '').toUpperCase();
   if (who.lab && !(LAB.has(unit) || (action === 'check' && ON.has(unit)))) return reply({ error: 'Lab tests run on the lab unit only.' }, 403);
   const mayStart = LIVE || ON.has(unit);
-  if (action === 'start' && !mayStart) return reply({ error: 'Firmware updates are being tested on the lab unit first. They are not switched on for ' + unit + ' yet.', live: false }, 409);
+  if (action === 'start' && !mayStart) return reply({ error: 'Firmware updates are switched off for now. Nothing was started on ' + unit + '.', live: false }, 409);
 
   const { data: cred } = await db.rpc('get_camera_playback_secrets');
   const c0 = Array.isArray(cred) ? cred[0] : cred;
@@ -166,6 +170,11 @@ Deno.serve(async request => {
   // ---------- check: now vs newest, every camera on the unit, one at a time
   if (action === 'check') {
     const out: any[] = [];
+    const bad = new Map<string, { fails: number; cameras: number }>();
+    try {
+      const { data: b } = await db.rpc('cos_cam_firmware_bad_files_v1');
+      for (const x of (Array.isArray(b) ? b : [])) if (x?.target) bad.set(String(x.target), { fails: Number(x.fails) || 0, cameras: Number(x.cameras) || 0 });
+    } catch { /* the check still runs without it */ }
     for (const cam of cams) {
       const row: any = { id: cam.id, camera: cam.device_name, model: cam.device_model, version: null, latest: null, state: 'unknown', note: null, last: null };
       const l = (await recent(cam.id))[0];
@@ -196,6 +205,13 @@ Deno.serve(async request => {
           row.note = (busy ? 'The camera is busy with the update it started' : 'The camera is restarting to finish the update it started') + '. Press Check again in a few minutes to see it finish.';
         } else { row.state = 'offline'; row.note = plainError(e); }
       }
+      const b = row.state === 'update' && row.latest ? bad.get(row.latest) : undefined;
+      if (b && b.fails >= 2) {
+        row.state = 'cloud_bad';
+        row.note = 'The cloud\'s file for this camera has failed the camera\'s own file check ' + b.fails + ' times' + (b.cameras > 1 ? ' on ' + b.cameras + ' cameras' : '') +
+          '. The camera\'s own Cloud Upgrade button sends the same request, so it fails there too. The camera keeps working on what it has. It needs a newer cloud file or a file from Alibi.';
+      } else if (b) row.note = 'This file failed the camera\'s file check once before. Trying is safe: a camera that rejects it keeps its old firmware.';
+      if (b) row.bad = b;
       if (l) row.last = { at: l.at, ok: l.ok, by: l.by, before: l.before?.version ?? null, after: l.after?.version ?? null, result: l.after?.result ?? 'started' };
       out.push(row);
     }
