@@ -103,6 +103,7 @@ test('Serial save posts one installed serial and verifies the returned inventory
   const submitted = save(serialAction);
   await assert.rejects(save(serialAction),/in progress/);
   const result=await submitted;
+  assert.equal(result.confirmed,true);
   assert.deepEqual(calls,[{action:'read'},{action:'link',unit,serial},{action:'read'}]);
   assert.match(result.message,/confirmed/);
   assert.equal(result.updated.inventory[0].unit,unit);
@@ -116,7 +117,9 @@ test('Product save uses the existing audited link endpoint only after checking t
 });
 test('A wrong product save receipt never counts as success',async t=>{
   const {save}=fixture(t,product,{wrongEcho:true});
-  assert.match((await save(productAction)).message,/could not confirm/);
+  const result=await save(productAction);
+  assert.equal(result.confirmed,false);
+  assert.match(result.message,/could not confirm/);
 });
 test('An old serial readback never counts as success',async t=>{
   const {save}=fixture(t,missing,{after:missing});
@@ -124,7 +127,9 @@ test('An old serial readback never counts as success',async t=>{
 });
 test('A lost reply triggers readback only and no write retry',async t=>{
   const {save,calls}=fixture(t,missing,{fail:true});
-  assert.match((await save(serialAction)).message,/could not confirm/);
+  const result=await save(serialAction);
+  assert.equal(result.confirmed,false);
+  assert.match(result.message,/could not confirm/);
   assert.deepEqual(calls.map(c=>c.action),['read','link','read']);
 });
 test('A change in the selected record prevents the save',async t=>{

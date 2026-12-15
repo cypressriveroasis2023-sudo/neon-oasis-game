@@ -71,7 +71,7 @@ const saving = new Set<string>();
 /** One explicitly confirmed action only. Check the original selection again before writing and
  * read back the affected record. A provider sync may take longer than the request. */
 export async function saveRouterCheck(item: RouterInventory, details: RouterDetails, action: RouterSave,
-  current: () => boolean): Promise<{message: string; updated: RouterDetails | null}> {
+  current: () => boolean): Promise<{confirmed: boolean; message: string; updated: RouterDetails}> {
   const initial = validateRouterSave(item, details, action, Date.now());
   if (!initial.allowed || !current()) throw Error(initial.allowed ? changed : initial.message);
   const {productId, label} = item;
@@ -121,19 +121,19 @@ export async function saveRouterCheck(item: RouterInventory, details: RouterDeta
     if (!after.ok) throw Error(unconfirmed);
     const updated = after.data;
     const row = updated.inventory?.find(i => i.productId === productId);
-    if (!accepted || !row || row.placement !== 'FIELD' || row.unit !== unit || row.label !== label) return {message: unconfirmed, updated};
+    if (!accepted || !row || row.placement !== 'FIELD' || row.unit !== unit || row.label !== label) return {confirmed:false, message: unconfirmed, updated};
     if (action.type === 'name') {
       if (row.checks?.hold === 'name' || (row.issue && !row.checks))
-        return {message: 'Waiting for the next mHelp update. Check again in 15 minutes before confirming the name again.', updated};
-      return {message: 'Name hold cleared for A#' + productId + '.' + (row.issue ? ' Follow the next step for this unit.' : ''), updated};
+        return {confirmed:false, message: 'Waiting for the next mHelp update. Check again in 15 minutes before confirming the name again.', updated};
+      return {confirmed:true, message: 'Name hold cleared for A#' + productId + '.' + (row.issue ? ' Follow the next step for this unit.' : ''), updated};
     }
     const matches = updated.routers.filter(r => serialOf(r.serial) === serial || unitKeyOf(r.unit) === unitKeyOf(unit || ''));
     const r = matches[0];
     if (matches.length !== 1 || r.unit !== unit || serialOf(r.serial) !== serial ||
-        updated.unmatched.some(u => serialOf(u.serial) === serial)) return {message: unconfirmed, updated};
+        updated.unmatched.some(u => serialOf(u.serial) === serial)) return {confirmed:false, message: unconfirmed, updated};
     const next = row.issue || r.issue || r.linkDoubt ? ' Check the remaining issue before using this link.'
       : !routerCurrent(r) ? ' Waiting for an InHand reading. Check again after the next update.' : '';
-    return {message: 'COS confirmed ' + unit + ', A#' + productId + ' and serial ' + serial + '.' + next, updated};
+    return {confirmed:true, message: 'COS confirmed ' + unit + ', A#' + productId + ' and serial ' + serial + '.' + next, updated};
   } finally {
     saving.delete(productId);
   }

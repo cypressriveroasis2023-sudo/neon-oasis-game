@@ -29,6 +29,11 @@ export function RouterCheckPanel({details, now, loading, focus, clearFocus, next
   const selected = panel && results.find(r=>r.item.productId===panel.id);
   const index = queue.findIndex(r=>r.item.productId===panel?.id);
   const disabled = !!busy || loading;
+  // A matched serial can still be offline. Only show success for the current
+  // selection after a complete check or a confirmed save and readback.
+  const reading = !disabled && !warning && !failed && selected?.kind==='matched' &&
+    (!focus || focus.productId===selected.item.productId) ? selected.reading : undefined;
+  const online = reading?.status==='online';
   const dialog = useRef<HTMLDialogElement>(null);
   const close = () => {
     if (busy==='saving') return;
@@ -49,7 +54,7 @@ export function RouterCheckPanel({details, now, loading, focus, clearFocus, next
       const first = all.filter(pending).sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind) || a.item.label.localeCompare(b.item.label))[0];
       const refreshed = all.filter(r=>r.kind==='matched' && queue.some(q=>q.item.productId===r.item.productId));
       if (id && !all.some(r=>r.item.productId===id)) throw Error('This A# is no longer in the field list. Check its placement in mHelp.');
-      if (refreshed.length) setNotice('Confirmed on recheck · ' + refreshed.map(r=>r.item.label).join(', '));
+      if (!id && refreshed.length) setNotice('Confirmed on recheck · ' + refreshed.map(r=>r.item.label).join(', '));
       setSent([]);
       setPanel({id:id || first?.item.productId || '', time});
     } catch (e) {
@@ -69,8 +74,11 @@ export function RouterCheckPanel({details, now, loading, focus, clearFocus, next
     try {
       const result = await saveRouterCheck(row.item, details, action, ()=>!!section.current?.isConnected);
       if (!section.current) return;
-      if (result.updated?.inventory) accept(result.updated);
-      else setFailed(true);
+      if (result.confirmed && result.updated.inventory) {
+        accept(result.updated);
+        setPanel({id:row.item.productId,time:Date.now()});
+        if (dialog.current) dialog.current.scrollTop=0;
+      } else setFailed(true);
       setNotice(result.message);
       setSent(prior=>[...prior,tokenFor(row)]);
     } catch (e) {
@@ -98,9 +106,17 @@ export function RouterCheckPanel({details, now, loading, focus, clearFocus, next
       {selected ? <article className="router-check-current" key={selected.item.productId}>
         <small>A#{selected.item.productId} {index>=0 && ' · '+(index+1)+' of '+queue.length}</small>
         <h3>{selected.item.label}</h3>
-        <b>{selected.title}</b>
-        {selected.evidence && <p>{selected.evidence}</p>}
-        <p className="rc-step">{selected.step}</p>
+        {reading ? <div className={'rc-outcome '+(online?'rc-success':'rc-offline')} role="status">
+          <svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32">
+            <circle cx="16" cy="16" r="15" fill="currentColor"/>
+            <path d={online?'M9 16l5 5 9-10':'M16 9v8m0 5v.2'} stroke="#071411" strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+          <div><strong>{selected.title}</strong><small>InHand · {cosTime(reading.at)} CT</small></div>
+        </div> : selected.kind!=='matched' && <b>{selected.title}</b>}
+        {(reading || selected.kind!=='matched') && <>
+          {selected.evidence && <p>{selected.evidence}</p>}
+          <p className="rc-step">{selected.step}</p>
+        </>}
         {warning && <p role="alert">The saved record may have changed. Check again before confirming.</p>}
         {busy==='saving' ? <p role="status">Checking the record, saving and verifying…</p> :
           !warning && !failed && !sent.includes(tokenFor(selected)) &&
@@ -130,7 +146,7 @@ export function RouterCheckPanel({details, now, loading, focus, clearFocus, next
     </div>
     {focus ? <dialog className="router-repair" aria-label={'Fix router for A#'+focus.productId} ref={dialog}
       onCancel={event=>{event.preventDefault(); close();}}>
-      <div className="rc-dialog-head"><strong>Fix router · A#{focus.productId}</strong>
+      <div className="rc-dialog-head"><strong>{reading?'Router status':'Fix router'} · A#{focus.productId}</strong>
         <button type="button" className="secondary" disabled={busy==='saving'} onClick={close}>Close</button>
       </div>
       {loading && !busy && <p role="status">Loading router information…</p>}
@@ -138,7 +154,7 @@ export function RouterCheckPanel({details, now, loading, focus, clearFocus, next
       {!busy && <div className="rc-footer">
         <button type="button" className="secondary" disabled={disabled}
           onClick={()=>void run(focus.productId)}>{failed?'Retry this unit':'Check again'}</button>
-        {next && next.item.productId!==focus.productId && !failed && <button type="button" className="secondary" disabled={disabled}
+        {next && next.item.productId!==focus.productId && !failed && <button type="button" className={online?'rc-primary':'secondary'} disabled={disabled}
           onClick={()=>nextFix(next.item.productId)}>Next issue →</button>}
       </div>}
     </dialog> : result}

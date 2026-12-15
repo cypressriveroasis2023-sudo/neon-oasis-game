@@ -21,9 +21,9 @@ export function RouterBadge({ row, now, placement }: { row: RouterRow; now: numb
   const reading = routerLiveReading(row, placement, now);
   return <StatusBadge reading={reading}/>;
 }
-function StatusBadge({reading, external}: Pick<CoverageRow, 'reading'|'external'>) {
+function StatusBadge({reading, external, verified}: Pick<CoverageRow, 'reading'|'external'> & {verified?:boolean}) {
   if (external) return <span className="router-badge router-unknown">{external}</span>;
-  return <span className={'router-badge router-' + reading.state} style={reading.color ? {color: reading.color} : undefined}>{reading.label}</span>;
+  return <span className={'router-badge router-' + reading.state + (verified && reading.state==='online' ? ' router-verified' : '')} style={reading.color ? {color: reading.color} : undefined}>{reading.label}</span>;
 }
 // One Owner/IT read per snapshot. Counts, work list, selected unit and available links change together.
 function useRouterCoverage() {
@@ -261,14 +261,14 @@ export default function RouterWorkspace({ openMap }: { openMap: (unitId: string)
             {row.note && <small className="router-row-note">{row.note}</small>}
           </span>
           <span className="router-row-actions">
-            <StatusBadge reading={row.reading} external={row.external}/>
+            <StatusBadge reading={row.reading} external={row.external} verified={!!row.productId && !loading && !warning && !error}/>
             <span className={repair || row.unassigned ? 'rc-fix' : 'rc-view'}>{action} →</span>
           </span>
         </button>;
       })}
       {!filtered.length && <p className='router-empty'>No routers match this search or filter.</p>}
     </div><section ref={detailRef} className={'router-detail router-detail-' + (selected?.reading.state || 'none')} aria-label='Selected router details'>{selected ? <>
-      <div className='router-detail-title'><div><h3>{selected.unitKey}</h3>{selected.name && unitKeyOf(selected.name)!==unitKeyOf(selected.unitKey) && <small>{selected.name}</small>}</div><StatusBadge reading={selected.reading} external={selected.external}/></div>
+      <div className='router-detail-title'><div><h3>{selected.unitKey}</h3>{selected.name && unitKeyOf(selected.name)!==unitKeyOf(selected.unitKey) && <small>{selected.name}</small>}</div><StatusBadge reading={selected.reading} external={selected.external} verified={!!selected.productId && !loading && !warning && !error}/></div>
       {inventory && selected.productId && selected.reading.state !== 'in_shop' &&
         <button type="button" disabled={loading} onClick={()=>setFocus({productId:selected.productId!})}>Check &amp; Fix this unit</button>}
       {selected.unassigned && details && <div className="router-match">
