@@ -62,14 +62,21 @@ test('a day with no armed time switches the block off', () => {
   assert.equal(wed.TimeSectionInfos.length, 1); assert.equal(wed.TimeSectionInfos[0].Enabled, 0);
   assert.equal(M.outputsMatch(b.data, { ...armed, 3: [] }), true);
 });
-test('an absent warning plan is unverified, including a PTZ with only a sound plan', () => {
+test('a switch alone is not a plan, but a valid light-only or sound-only plan follows the same regular week', () => {
   const b = M.buildOutputs({ Actions: [{ ActID: 24, Enabled: 0 }] }, armed);
   assert.equal(b.ok, false); assert.match(b.why, /no independent light or sound warning week plan/);
   assert.equal(M.outputsMatch({ Actions: [] }, armed), false);
   for (const missing of [28, 29]) {
     const l = link(); l.Actions = l.Actions.filter(a => a.ActID !== missing);
     assert.equal(M.outputsMatch(l, armed), false);
-    assert.match(M.buildOutputs(l, armed).why, new RegExp('independent ' + (missing === 29 ? 'light' : 'sound')));
+    assert.match(M.buildOutputs(l, armed).why, /action count/);
+    l.Num = l.Actions.length;
+    const built = M.buildOutputs(l, armed);
+    assert.equal(built.ok, true);
+    assert.deepEqual(built.acts.map(a => a.act), [missing === 29 ? 'sound' : 'light']);
+    assert.equal(M.outputsMatch(built.data, armed, built.data), true);
+    assert.equal(M.outputsMatch(built.data, armed, M.buildOutputs(link(), armed).data), false);
+    assert.equal(M.buildOutputs(built.data, armed).changed, false);
   }
 });
 test('the nightly check page (Sunday first) is read the same way', () => {
