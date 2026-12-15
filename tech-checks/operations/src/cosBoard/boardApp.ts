@@ -394,6 +394,43 @@ const TV_SCREENS_CSS = `
 .tvsetend{display:flex;justify-content:flex-end;padding-top:12px}
 .tvsetin .tvsetdone{min-width:140px;font-size:17px}
 `;
+/* ---------- Today's schedule (James: the tech, the job and what they are doing) ----------
+   Times are Chicago times. Nothing here decides a camera status; gold marks the time now, never a unit's state. */
+const CT_TIME = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
+const CT_LONG = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",weekday:"long",month:"long",day:"numeric"});
+const CT_HOUR = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",hourCycle:"h23"});
+const SCHED_OLD_MIN = 45;
+const ctTime = ms => CT_TIME.format(new Date(ms)).replace(":00 "," ");
+const ctHour = ms => { const d=new Date(ms); return +CT_HOUR.format(d) + d.getUTCMinutes()/60; };
+/* "Phoenix Forest Oak Middle School - Ft. Worth" already says Fort Worth. */
+const schedSays = (site, place) => { const last=String(place).trim().split(/\s+/).pop().toLowerCase(); return !!last && String(site).toLowerCase().includes(last); };
+const span2 = j => j.allDay ? "All day" : ctTime(j.start).replace(/ [AP]M$/, ctTime(j.start).slice(-2)===ctTime(j.end).slice(-2) ? "" : ctTime(j.start).slice(-3))+"–"+ctTime(j.end);
+// Explicit Dispatch uses the same Central day, lanes and tech cards, independent of TV preferences.
+if(hooks.dispatchOnly){
+  const style=h("style",{text:BOARD_CSS+COS_BOARD_THEME_CSS+TV_SCREENS_CSS+`
+    .cosb.tv.dispatch{position:static;overflow:visible;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+    .dispatch .timeline{overflow-x:auto}
+    .dispatch .tvday{min-width:920px;min-height:calc(150px + 105px * var(--lanes))}
+    .cosb.dispatch h2,.cosb.dispatch p{margin:0}
+    .dispatch .cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+    .cosb.dispatch .tvtwhere,.cosb.dispatch .tvtwhat{display:block;white-space:normal;overflow-wrap:anywhere}
+  `});
+  const heading=h("h2"), note=h("p",{role:"status"}), day=h("div",{class:"tvday"});
+  const timeline=h("div",{class:"timeline"},day), cards=h("div",{class:"cards"});
+  root.append(style,h("div",{class:"cosb tv dispatch"},heading,note,cards,timeline));
+  function showSchedule(schedule){
+    const today=schedToday(schedule);
+    heading.textContent=CT_LONG.format(new Date())+" · CT";
+    note.textContent=!today || today.stale ? "Today’s mHelp schedule is unavailable." :
+      !today.jobs.length ? "Nothing scheduled today." :
+      today.readAt ? (today.old?"Old: ":"")+"mHelp read "+ctTime(today.readAt) : "mHelp not read yet";
+    const jobs=today?.jobs || [];
+    cards.replaceChildren(...schedTechs(jobs).map(tvTechRow));
+    timeline.hidden=!jobs.length;
+    if(jobs.length) drawDay(today,day); else day.replaceChildren();
+  }
+  return {root, setSchedule:showSchedule, destroy:()=>root.replaceChildren()};
+}
 /* The Fix list cards (James, 3 Dec): what, where, steps, Continue. Big, plain and easy to spot. */
 const DOWN_CSS = `
 /* Alerts tab (6 Dec 2026): a decision list. One sentence, cards that need you, the rest folded away. */
@@ -3395,14 +3432,6 @@ function tvAreaRow(a){
   return row;
 }
 /* What each screen has to show, from the reading the board already holds. Nothing is read again. */
-/* ---------- Today's schedule (James: the tech, the job and what they are doing) ----------
-   Times are Chicago times. Nothing here decides a camera status; gold marks the time now, never a unit's state. */
-const CT_TIME = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
-const CT_LONG = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",weekday:"long",month:"long",day:"numeric"});
-const CT_HOUR = new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",hour:"numeric",hourCycle:"h23"});
-const SCHED_OLD_MIN = 45;
-const ctTime = ms => CT_TIME.format(new Date(ms)).replace(":00 "," ");
-const ctHour = ms => { const d=new Date(ms); return +CT_HOUR.format(d) + d.getUTCMinutes()/60; };
 /* Where each job stands right now. Done in mHelp wins; then the clock. */
 function jobState(j, now){
   if(j.stage==="withdrawn") return ["off","Withdrawn"];
@@ -3413,8 +3442,8 @@ function jobState(j, now){
   if(now>=j.end) return ["late","Past its window"];
   return ["next","Coming up"];
 }
-function schedToday(){
-  const sc=S.sched; if(!sc) return null;
+function schedToday(sc){
+  if(!sc) return null;
   if(sc.day!==chicagoDay(new Date())) return {jobs:[], old:true, stale:true, readAt:sc.readAt};
   const old=!sc.readAt || (Date.now()-sc.readAt)/60000 > SCHED_OLD_MIN;
   return {jobs:sc.jobs.slice().sort((a,b)=>a.start-b.start||String(a.tech||"~").localeCompare(String(b.tech||"~"))), old, readAt:sc.readAt};
@@ -3434,9 +3463,6 @@ function schedTechs(jobs){
   const key=t=>t.now ? t.now.start : t.next ? t.next.start : 9e15;
   return techs.sort((a,b)=>(Number(!a.now)-Number(!b.now))||(key(a)-key(b))||a.name.localeCompare(b.name));
 }
-/* "Phoenix Forest Oak Middle School - Ft. Worth" already says Fort Worth. */
-const schedSays = (site, place) => { const last=String(place).trim().split(/\s+/).pop().toLowerCase(); return !!last && String(site).toLowerCase().includes(last); };
-const span2 = j => j.allDay ? "All day" : ctTime(j.start).replace(/ [AP]M$/, ctTime(j.start).slice(-2)===ctTime(j.end).slice(-2) ? "" : ctTime(j.start).slice(-3))+"–"+ctTime(j.end);
 function tvTechRow(t){
   const now=Date.now();
   const where=j=>[h("em",{text:j.job}), " · ", h("span",{text:j.site}), ...(j.place && !schedSays(j.site,j.place) ? [h("span",{class:"tvtplace",text:" · "+j.place})] : [])];
@@ -3462,8 +3488,8 @@ function tvTechRow(t){
     main, ...more);
 }
 /* The day at a glance: one lane per tech, each job where it sits in the day, and a gold line for now. */
-function drawDay(today){
-  const box=$("tvDay"), jobs=today.jobs.filter(j=>!j.allDay), now=Date.now();
+function drawDay(today, box){
+  const jobs=today.jobs.filter(j=>!j.allDay), now=Date.now();
   const lanes=[]; for(const j of jobs){ const k=j.tech||"Not assigned"; let l=lanes.find(x=>x.name===k); if(!l){ l={name:k,jobs:[]}; lanes.push(l); } l.jobs.push(j); }
   const span=j=>{ const a=ctHour(j.start), e=ctHour(j.end); return [a, Math.max(a+.25, e<a ? 24 : e)]; };
   let from=Math.min(7, ...jobs.map(j=>Math.floor(span(j)[0]))), to=Math.max(18, ...jobs.map(j=>Math.ceil(span(j)[1])));
@@ -3511,7 +3537,7 @@ function tvBuild(){
     down:{rows:down, row:tvRow, only:v=>v.status==="down"||v.status==="issues", head:said.join(" · "), none:["Nothing is down.","No field unit is down or showing camera issues on this reading."]},
     field:{rows:TV.areas, row:tvAreaRow, only:null, head:field+" in the field · "+(c.up|0)+" up"},
   };
-  const today=schedToday(), techs=today ? schedTechs(today.jobs) : [];
+  const today=schedToday(S.sched), techs=today ? schedTechs(today.jobs) : [];
   TV.today=today;
   const tally=k=>today ? today.jobs.filter(j=>jobState(j,Date.now())[0]===k).length : 0;
   const bits=today && today.jobs.length ? [today.jobs.length+(today.jobs.length===1?" job":" jobs"), tally("now")+" on the job", tally("done")+" done"] : [];
@@ -3594,7 +3620,7 @@ function tvTour(){
   if(sched){
     const t=TV.today||{jobs:[],old:true};
     title.replaceChildren(h("b",{text:CT_LONG.format(new Date())}), " · ", h("span",{class:t.old?"tvdold":"",text:t.readAt ? (t.old?"old: ":"")+"mHelp read "+ctTime(t.readAt) : "mHelp not read yet"}));
-    drawDay(t); return;
+    drawDay(t,$("tvDay")); return;
   }
   if(TV.kind!=="field"){
     const pts=M.pts.filter(q=>!M.only||M.only(q.v)), n=pts.length;

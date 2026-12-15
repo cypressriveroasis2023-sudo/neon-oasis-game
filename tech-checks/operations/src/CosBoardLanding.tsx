@@ -152,18 +152,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     window.addEventListener('cos-private-data-invalidated', drop);
     return () => { live = false; window.clearInterval(timer); window.removeEventListener('cos-private-data-invalidated', drop); };
   }, []);
-  // Today's mHelpDesk schedule for the wall screen (best-effort, every 5 minutes; mHelp itself is read four times an hour).
-  const [schedule, setSchedule] = useState<Schedule | null>(null);
+  const schedule = useTodaySchedule();
   const scheduleNow = useRef<Schedule | null>(null); scheduleNow.current = schedule;
-  useEffect(() => {
-    let live = true;
-    const read = () => { void readSchedule().then(s => { if (live && s) setSchedule(s); }); };
-    read();
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') read(); }, 5 * 60 * 1000);
-    const drop = () => setSchedule(null);
-    window.addEventListener('cos-private-data-invalidated', drop);
-    return () => { live = false; window.clearInterval(timer); window.removeEventListener('cos-private-data-invalidated', drop); };
-  }, []);
   // Sun forecast for Field Helios sites (best-effort, every 3 hours): "cloudy days ahead" on Helios cards. Nothing is stored.
   const [sky, setSky] = useState<Map<string, SunDay[]> | null>(null);
   const spots = useMemo(() => {
@@ -261,7 +251,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     const element = host.current;
     if (!element) return;
     loadBoardFonts();
-    const mounted: Board = mountCosBoard(element, {
+    const mounted = mountCosBoard(element, {
       // The person asked for a new reading (James, 27 Nov: "click refresh and it will refresh and update"). Refresh
       // first asks COS to run the camera checks now, waits for them, then reads. If the request fails the saved
       // reading is still read and the board says a live check could not run. A sign-in that may not start checks, or
@@ -481,6 +471,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         if (on) tvKeep.current = window.setInterval(() => { if (tvOn.current) showTv(true); }, 3000);
       },
     });
+    if (!mounted.update) throw new Error('Fleet board failed to initialize.');
     board.current = mounted;
     mounted.setSchedule(scheduleNow.current);
     // Camera Health and Fleet are the same board: the side menu's choice picks its tab while it is open.
@@ -534,4 +525,38 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     return () => window.clearInterval(timer);
   }, []);
   return <div ref={host} className='cos-board-host'/>;
+}
+
+function useTodaySchedule() {
+  // Today's mHelpDesk schedule for the wall screen (best-effort, every 5 minutes; mHelp itself is read four times an hour).
+  const [schedule, setSchedule] = useState<Schedule | null>(null);
+  useEffect(() => {
+    let live = true;
+    const read = () => { void readSchedule().then(s => { if (live && s) setSchedule(s); }); };
+    read();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') read(); }, 5 * 60 * 1000);
+    const drop = () => setSchedule(null);
+    window.addEventListener('cos-private-data-invalidated', drop);
+    return () => { live = false; window.clearInterval(timer); window.removeEventListener('cos-private-data-invalidated', drop); };
+  }, []);
+  return schedule;
+}
+
+// Team uses the same schedule and renderer without starting Fleet or a rotating TV session.
+export function DispatchBoard() {
+  const schedule = useTodaySchedule();
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = host.current!;
+    const view = mountCosBoard(element, {dispatchOnly: true});
+    Object.defineProperty(element, 'cosBoardRoot', {value: view.root, configurable: true});
+    const draw = () => view.setSchedule(schedule);
+    draw();
+    const timer = window.setInterval(draw, 60000);
+    return () => { window.clearInterval(timer); view.destroy(); Reflect.deleteProperty(element, 'cosBoardRoot'); };
+  }, [schedule]);
+  return <section className="panel module" aria-label="Dispatch Board">
+    <h1>Dispatch</h1>
+    <div className="dispatch-schedule" ref={host}/>
+  </section>;
 }

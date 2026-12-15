@@ -12,7 +12,7 @@ import ApprovedCosNavigation, {ApprovedCosIcon} from './ApprovedCosNavigation';
 import {OwnerEquipmentShortcuts} from './OwnerEquipmentShortcuts';
 import {approvedArea,approvedWorkspaceLabel} from './approvedCosNavigation';
 import './approvedCosNavigation.css';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, openLegacy } from './api';
 import {useOperationsSession} from './useOperationsSession';
 import TvSignedOutBoard from './TvSignedOutBoard';
@@ -39,6 +39,7 @@ import ITMhelpWorkspace from './ITMhelpWorkspace';
 import HandoffsWorkspace from './HandoffsWorkspace';
 import EquipmentWorkspace from './EquipmentWorkspace';
 import TeamWorkspace from './TeamWorkspace';
+import {DispatchBoard} from './FleetBoard';
 import LegacyInstallEvidence from './LegacyInstallEvidence';
 import './continuation.css';
 // The COS look across the app (28 Nov 2026). Loaded after the other app styles; values in ./cosTheme.ts.
@@ -135,8 +136,8 @@ function OwnerApp() {
   const active=route.workspace;
   useEffect(()=>{if(/^#(?:field-map|field-view)(?:\?|$)/.test(location.hash)){const hash=workspaceHash(route);history.replaceState(history.state,'',hash);lastRouteHash.current=hash;}},[route]);
   useEffect(()=>{
-    if(window.parent!==window)window.parent.postMessage({type:'COS_OPERATIONS_WORKSPACE_ACTIVE',workspace:active},location.origin);
-  },[active]);
+    if(window.parent!==window)window.parent.postMessage({type:'COS_OPERATIONS_WORKSPACE_ACTIVE',workspace:active,dispatchBoard:route.dispatchBoard===true},location.origin);
+  },[active,route.dispatchBoard]);
   const group=workspaceGroup(active);
   const setRouteLocation=useCallback((next:WorkspaceRoute,replace=false,state:unknown=null)=>{
     const workspace=canonicalWorkspace(next.workspace);
@@ -170,7 +171,7 @@ function OwnerApp() {
     if(!keepTv&&reason!=='token-renewed'&&reason!=='parent-timeout')tvIntent.current=false;
     setMenu(false);setToast('');setRegisterUnitName('');setHeliosUnit(1);
     if(!keepTv)setTvDisplay(false);
-    setRouteLocation({workspace:active,jobId:'',detail:false},true);
+    setRouteLocation({workspace:active,dispatchBoard:route.dispatchBoard,jobId:'',detail:false},true);
     // Discard selection/history payloads as well as the mounted private views.
     history.replaceState(null,'',location.href);
   });
@@ -286,11 +287,12 @@ function OwnerApp() {
         {(fleetOnly||dailyOnly)&&<button type='button' className='operations-open-menu' aria-label='More' aria-expanded={menu} onClick={openMenu}>Menu <span aria-hidden='true'>☰</span></button>}
       </section>
 
-      {active!=='Today'&&active!=='IT Dashboard'&&active!=='Fleet Dashboard'&&(active!=='Camera Health'||route.diagnostics)&&!route.createType&&<header className='command-page-header'><div><label>{active==='Fleet Dashboard'?'FIELD ASSET LOCATION':active==='Daily Board'?'DAILY OPERATIONS':'COS OPERATIONS'}</label><h1>{label(active)}</h1><p>{descriptions[active]||'Open this existing Operations workspace in AppDeploy.'}</p></div></header>}
+      {!route.dispatchBoard&&active!=='Today'&&active!=='IT Dashboard'&&active!=='Fleet Dashboard'&&(active!=='Camera Health'||route.diagnostics)&&!route.createType&&<header className='command-page-header'><div><label>{active==='Fleet Dashboard'?'FIELD ASSET LOCATION':active==='Daily Board'?'DAILY OPERATIONS':'COS OPERATIONS'}</label><h1>{label(active)}</h1><p>{descriptions[active]||'Open this existing Operations workspace in AppDeploy.'}</p></div></header>}
       {tvDisplay&&(reloadRequired||!authorized||(checking&&!session))?<TvSignedOutBoard note={reloadRequired?'Sign in again on Tech Check to resume':'Reconnecting'} exit={leaveTv}/>:checking&&!session?<section className='panel module' role='status'><p>{sessionError||'Verifying your current Operations account…'}</p><button type='button' onClick={()=>window.location.reload()}>Reload app</button></section>:!authorized?<section className='panel module operations-access' role='alert'><h2>Operations access needs attention</h2><p>{session?.reason||sessionError||'This Owner account is not linked to COS Operations.'}</p>{!reloadRequired&&<div className='purchase-actions'><button onClick={()=>void check()} disabled={checking}>{checking?'Checking…':'Retry Operations access'}</button></div>}{!dailyOnly&&<TechChecksWorkspace/>}</section>
         :<Fragment key={sessionGeneration}>{fleetOnly&&!fleetWorkspaces.includes(active)?<p role='status'>Opening Fleet Dashboard…</p>:active==='IT Dashboard'?(dailyOnly?<ITDailyDashboard session={session} navigate={navigate}/>:<ITDashboard session={session} navigate={navigate}/>):active==='MHelp'?<ITMhelpWorkspace/>:active==='Today'?<>{!route.detail&&<>{!fleetOnly&&<HomeFieldView open={()=>navigate('Fleet Dashboard')}/>}<FleetInventoryOverview navigate={navigate}/><nav className='cos-daily-shortcuts' aria-label='Daily work shortcuts'><button onClick={()=>navigate('Daily Board')}>Today’s work</button><button onClick={()=>navigate('Units On Hand')}>Shop / ROOT</button><button onClick={()=>openLegacy('it')}>IT check out / check in</button><button onClick={()=>openLegacy('service')}>Service work & returns</button>{trackerAccess(session)&&<button onClick={()=>navigate('Unit Tracker')}>2027 Unit Tracker</button>}</nav>{!fleetOnly&&!dailyOnly&&session?.role==='Owner'&&<OwnerWatchfulShortcut/>}</>}<TodayDashboard setActive={navigate}/></>
         :active==='Operations'?<OperationsAreas navigate={navigate} trackerVisible={trackerAccess(session)}/>
         :active==='Units On Hand'?<UnitsOnHand api={api} navigate={navigate} openUnit={guardCurrent(unitId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,unitId}))}/>
+        :active==='Daily Board'&&route.dispatchBoard&&!fleetOnly?<Suspense fallback={<p role="status">Opening Dispatch…</p>}><DispatchBoard/></Suspense>
         :active==='Daily Board'?<DailyBoard api={api} session={session!} openWorkspace={navigate} initialTv={tvIntent.current} onTvChange={onTvChange}/>
         :(active==='Fleet Dashboard'||active==='Camera Health'&&(!route.diagnostics||dailyOnly))?<ViewErrorBoundary key={active} fallback={(retry, reference) => <FleetDisplayRecovery retry={retry} reference={reference} session={session!}/>}><FleetDashboard session={session!} navigate={navigate} openMhelpConnection={guardCurrent(()=>{navigate('Unit Tracker');setTrackerConnectionOpen(true);})} initialView={active==='Camera Health'?'fleet':'map'} entryRevision={fleetEntryRevision} openAdvancedDiagnostics={!fleetOnly&&!dailyOnly?guardCurrent(()=>setRouteLocation({workspace:'Camera Health',jobId:'',detail:false,diagnostics:true,...(route.unitId?{unitId:route.unitId}:{})})):undefined} createTicket={undefined} initialUnitId={route.unitId} initialUnitLabel={route.unitLabel} onSelectUnit={guardCurrent(unitId=>setRouteLocation({workspace:active==='Camera Health'?'Camera Health':'Fleet Dashboard',jobId:'',detail:false,...(unitId?{unitId}:{})},true,history.state))} show={show} openUnitHealth={openUnitHealth} historyReadEnabled={can(session,'equipment.history')} locationWritesEnabled={!fleetOnly&&!dailyOnly&&session?.features?.fieldLocationVerification===true} ownerManagementEnabled={!fleetOnly&&!dailyOnly} ownerCensusEnabled={!fleetOnly&&!dailyOnly&&ownerCensusSessionAllowed(session)} registerEquipment={guardCurrent(name=>{setRegisterUnitName(name);navigate('Equipment');})}/></ViewErrorBoundary>
         :active==='Unit Tracker'?<UnitTrackerWorkspace session={session} show={show} initialConnectionOpen={trackerConnectionOpen} initialUnitId={route.unitId} onSelectUnit={guardCurrent(unitId=>setRouteLocation({workspace:'Unit Tracker',jobId:'',detail:false,unitId},true))} openMap={guardCurrent(unitId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,unitId}))} openHealth={openUnitHealth}/>
@@ -298,7 +300,10 @@ function OwnerApp() {
         :isRetiredBusinessWorkspace(active)?<p role='status'>Opening Overview…</p>
         :active==='Handoffs'?<HandoffsWorkspace show={show}/>
         :active==='Equipment'?<EquipmentWorkspace show={show} initialUnitName={registerUnitName}/>
-        :active==='Team'?<TeamWorkspace show={show} openWorkspace={navigate}/>
+        :active==='Team'?<TeamWorkspace show={show} openDispatch={fleetOnly?undefined:guardCurrent(()=>{
+          setRouteLocation({workspace:'Daily Board',dispatchBoard:true,jobId:'',detail:false});
+          window.scrollTo({top:0,behavior:'instant'});
+        })}/>
         :active==='Tech Check'?(fleetOnly?<ItTechChecksDoor open={()=>openLegacy('it')}/>:<TechChecksWorkspace/>)
         :active==='Camera Health'?<CameraHealthWorkspace manualRefreshEnabled={can(session,'equipment.refresh')} powerReadEnabled={fleetVrmReadAllowed(session||{})} initialUnitId={route.unitId} backToMap={returnToMap} createTicket={undefined} canEditPlacement={session?.features?.fleetPlacementEdit===true} canEditConnection={session?.features?.fleetConnectionEdit===true} canReviewIdentity={session?.features?.ownerIdentityReview===true}/>
         :active==='InHand Routers'?<RouterWorkspace openMap={guardCurrent(unitId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,unitId}))}/>
