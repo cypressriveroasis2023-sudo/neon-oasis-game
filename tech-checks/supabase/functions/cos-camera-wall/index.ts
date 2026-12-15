@@ -21,7 +21,10 @@
 //   COS Owner / IT on their own sign-in {action:'recon_pic', event_id} -> that picture as image/jpeg
 //   cron (x-camera-cron-secret) {action:'avigilon'}           -> a new still picture of each camera of every online Sniper
 //     and CAM V (James, 15 Dec 2026: "make a work around to get it"); see avigilon.ts
+//   cron (x-camera-cron-secret) {action:'watchful'}           -> a Sniper or CAM V with no direct picture in 3 h gets its
+//     cameras' newest Watchful alarm picture (James, 15 Dec 2026: "Fallback only"); READ ONLY in Watchful; see watchful.ts
 //   COS Owner / IT on their own sign-in {action:'avigs'}      -> those pictures (1-hour links), one per camera
+//   COS Owner / IT on their own sign-in {action:'avsnap', device, port} -> a fresh picture now from one Sniper or CAM V camera
 // Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds"): each run
 // also pulls up to 2 of those, once Star4Live reports the camera online again. The camera cannot be reached while it is
 // offline; its SD card keeps the recording. Read only at the camera: the same replay the Camera Desk uses.
@@ -29,7 +32,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pullClip, toMp4 } from './live.ts';
 import { avcSize, hevcSize } from './sps.ts';
 import { reconPicture, reconWall } from './recon.ts';
-import { avigilonRun, avigilonWall } from './avigilon.ts';
+import { avigilonRun, avigilonSnap, avigilonWallAll } from './avigilon.ts';
+import { watchfulRun, watchfulWall } from './watchful.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -206,7 +210,8 @@ Deno.serve(async request => {
     if (action === 'recons') return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) });
     if (action === 'recon_pic') { const pic = await reconPicture(db, Number(body.event_id)).catch(() => null); return reply({ ok: !!pic, bytes: pic?.length ?? 0 }); }
     if (action === 'avigilon') return reply(await avigilonRun(db));
-    if (action === 'avigs') return reply({ avigs: (await avigilonWall(db)).map(p => ({ ...p, url: !!p.url })) });
+    if (action === 'watchful') return reply(await watchfulRun(db));
+    if (action === 'avigs') return reply({ avigs: (await avigilonWallAll(db, watchfulWall)).map(p => ({ ...p, url: !!p.url })) });
     const c0 = await cred(); if (!c0) return reply({ ok: false, error: 'no stored camera login' }, 503);
     if (action === 'probe') {
       const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'no camera' }, 404);
@@ -280,8 +285,12 @@ Deno.serve(async request => {
     catch { return reply({ error: 'The Recon pictures are unavailable right now.' }, 503); }
   }
   if (action === 'avigs') {
-    try { return reply({ avigs: await avigilonWall(db) }); }
+    try { return reply({ avigs: await avigilonWallAll(db, watchfulWall) }); }
     catch { return reply({ error: 'The Avigilon pictures are unavailable right now.' }, 503); }
+  }
+  if (action === 'avsnap') {
+    const r = await avigilonSnap(db, Math.floor(Number(body.device)), Math.floor(Number(body.port))).catch(() => ({ ok: false, error: 'No picture came back.' }));
+    return r.ok ? reply(r) : reply({ error: r.error }, 502);
   }
   if (action === 'recon_pic') {
     const pic = await reconPicture(db, Number(body.event_id)).catch(() => null);

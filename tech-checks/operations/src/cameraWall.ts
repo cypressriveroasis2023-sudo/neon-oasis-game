@@ -45,6 +45,17 @@ export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, 
   } catch { return {ok: false, error: 'The video wall could not be reached.'}; }
 }
 
+/** A fresh picture now from one Sniper or CAM V camera (James, 15 Dec 2026: "if i press "new pic" in the camera area will it
+    grab a new pic from the camera and update it"). One read-only still-picture request at that camera's own port. */
+export async function snapAvig(device: number, port: number, fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; url: string; takenAt: string} | {ok: false; error: string}> {
+  try {
+    const r = await call({action: 'avsnap', device, port}, fetcher, token);
+    const url = pic(r.json?.url);
+    if (r.status === 200 && url) return {ok: true, url, takenAt: s(r.json?.at, 40) || new Date().toISOString()};
+    return {ok: false, error: s(r.json?.error) || 'No picture came back (HTTP ' + r.status + ').'};
+  } catch { return {ok: false, error: 'The video wall could not be reached.'}; }
+}
+
 /* James, 13 Dec 2026 ("blank blue screen when I scroll ... the last pic shows slowly ... I need this to be super fast"):
    a phone that turned a picture into a JPEG hands it back, so the next phone (and this one after a refresh) shows the
    JPEG at once instead of turning the clip into a picture again. Kept by Tech Check as thumbs/<id>-<picture time>.jpg. */
@@ -98,13 +109,13 @@ export async function loadReconPicture(eventId: number, fetcher: typeof fetch = 
 /* Avigilon pictures (James, 15 Dec 2026: "i need to figure out a way to get my avigilon cameras and camv units to send a
    snapshot of the camera like all the others on the video wall"). Each camera of each Sniper and CAM V, a still picture the
    server takes with the stored Avigilon login (about every 30 minutes); read only at the camera. */
-export type AvPic = {device: number; unit: string; port: number; camera: string; at: string; url: string | null; skip: string | null};
+export type AvPic = {device: number; unit: string; port: number; camera: string; at: string; url: string | null; skip: string | null; src: 'direct' | 'watchful'};
 export async function readAvigs(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: AvPic[]} | {ok: false; status: number}> {
   try {
     const r = await call({action: 'avigs'}, fetcher, token);
     if (r.status !== 200 || !Array.isArray(r.json?.avigs)) return {ok: false, status: r.status};
     const data = (r.json.avigs as any[]).flatMap((x): AvPic[] => Number.isInteger(x?.device) && Number.isInteger(x?.port) && typeof x?.unit === 'string'
-      ? [{device: x.device, unit: x.unit.slice(0, 80), port: x.port, camera: s(x.camera, 40) || 'Camera', at: s(x.at, 40) || '', url: pic(x.url), skip: s(x.skip, 40)}] : []).slice(0, 600);
+      ? [{device: x.device, unit: x.unit.slice(0, 80), port: x.port, camera: s(x.camera, 40) || 'Camera', at: s(x.at, 40) || '', url: pic(x.url), skip: s(x.skip, 40), src: x.src === 'watchful' ? 'watchful' : 'direct'}] : []).slice(0, 600);
     return {ok: true, data};
   } catch { return {ok: false, status: 0}; }
 }

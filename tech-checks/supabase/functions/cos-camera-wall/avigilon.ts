@@ -106,7 +106,7 @@ export async function avigilonRun(db: any, budgetMs = 100_000) {
   return { ok: true, units: list.length, taken, skipped, failed, ms: Date.now() - started };
 }
 
-export type AvPic = { device: number; unit: string; port: number; camera: string; at: string; url: string | null; skip: string | null };
+export type AvPic = { device: number; unit: string; port: number; camera: string; at: string; url: string | null; skip: string | null; src?: 'direct' | 'watchful' };
 /** For the wall: each Avigilon camera's newest picture (1-hour links), named Camera 1, 2 ... in port order within its unit. */
 export async function avigilonWall(db: any): Promise<AvPic[]> {
   const { data: files } = await db.storage.from('camera-wall').list(DIR, { limit: 1000, sortBy: { column: 'name', order: 'asc' } });
@@ -126,8 +126,50 @@ export async function avigilonWall(db: any): Promise<AvPic[]> {
     pics.filter(p => p.device === id).sort((a, b) => a.port - b.port).forEach((p, n) => {
       const s = state[key(id, p.port)];
       out.push({ device: id, unit: u, port: p.port, camera: 'Camera ' + (n + 1), at: p.at, url: urls.get(`${DIR}/${id}-${p.port}.jpg`) ?? null,
-        skip: s?.skip && (s.until ?? 0) > Date.now() ? s.skip : null });
+        skip: s?.skip && (s.until ?? 0) > Date.now() ? s.skip : null, src: 'direct' });
     });
   }
   return out;
+}
+
+/** The wall's list: direct pictures first; a unit with no direct picture in 3 hours shows its Watchful alarm pictures instead,
+ *  when it has any (watchful.ts). */
+export async function avigilonWallAll(db: any, backup: (db: any, direct: Set<number>) => Promise<AvPic[]>): Promise<AvPic[]> {
+  const direct = await avigilonWall(db);
+  const fresh = new Set(direct.filter(p => Date.now() - Date.parse(p.at) < 3 * 3600_000).map(p => p.device));
+  const wf = await backup(db, fresh).catch(() => [] as AvPic[]);
+  const hasWf = new Set(wf.filter(p => p.url).map(p => p.device));
+  return [...direct.filter(p => !hasWf.has(p.device)), ...wf];
+}
+
+/** "Take a new picture" on one Sniper or CAM V camera (15 Dec 2026, James: "if i press "new pic" in the camera area will it
+ *  grab a new pic from the camera and update it"). The same single read-only GET as the 30-minute run, for one port; port 0
+ *  asks every port of the unit (a tile showing a Watchful backup picture has no port). A camera that refused every login
+ *  recently is not asked again, so a tap can never lock the login out. */
+export async function avigilonSnap(db: any, device: number, port: number): Promise<{ ok: boolean; error?: string; url?: string | null; at?: string; taken?: number }> {
+  if (!(device > 0) || !(port === 0 || AV_PORTS.includes(port))) return { ok: false, error: 'Not a Sniper or CAM V camera.' };
+  const user = Deno.env.get('avigilon_username') ?? '';
+  const pws = [Deno.env.get('avigilon_password'), Deno.env.get('avigilon_password_2')].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
+  if (!user || !pws.length) return { ok: false, error: 'COS has no stored Avigilon login.' };
+  const { data: d } = await db.from('camera_devices').select('id,public_ip,device_model,device_type,do_not_use').eq('id', device).maybeSingle();
+  if (!d || !(d.device_model === 'Sniper' || d.device_type === 'CAMV') || d.do_not_use === true || !/^\d{1,3}(\.\d{1,3}){3}$/.test(String(d.public_ip ?? '')))
+    return { ok: false, error: 'COS has no address for this camera.' };
+  const state = await readState(db);
+  const one = async (pt: number): Promise<{ path?: string; why?: string }> => {
+    const k = key(device, pt), s = state[k];
+    if (s?.skip === 'refused the login' && (s.until ?? 0) > Date.now()) return { why: 'refused' };
+    if (port === 0 && s?.skip === 'not a camera' && (s.until ?? 0) > Date.now()) return { why: 'none' };
+    const r = await grab(d.public_ip, pt, user, pws, s);
+    state[k] = r.seen;
+    if (!r.jpg) return { why: r.seen.skip === 'refused the login' ? 'refused' : 'none' };
+    const path = `${DIR}/${k}.jpg`;
+    const { error } = await db.storage.from('camera-wall').upload(path, new Blob([r.jpg], { type: 'image/jpeg' }), { contentType: 'image/jpeg', upsert: true, cacheControl: '60' });
+    return error ? { why: 'save' } : { path };
+  };
+  const got = await Promise.all((port === 0 ? AV_PORTS : [port]).map(one));
+  await writeState(db, state);
+  const ok = got.filter(g => g.path);
+  if (!ok.length) return { ok: false, error: got.some(g => g.why === 'refused') ? 'The camera refused the stored login.' : got.some(g => g.why === 'save') ? 'The picture came back but could not be saved.' : 'The camera did not answer, so this is still the last picture.' };
+  const { data: sg } = await db.storage.from('camera-wall').createSignedUrl(ok[0].path!, 3600);
+  return { ok: true, url: sg?.signedUrl ?? null, at: new Date().toISOString(), taken: ok.length };
 }

@@ -1,7 +1,7 @@
 // Video wall client (James, 11 Dec 2026): only Tech Check camera-wall links reach the board.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseWall, readWall, snapWall} from '../src/cameraWall.ts';
+import {parseWall, readWall, snapWall, snapAvig} from '../src/cameraWall.ts';
 const good = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/415.mp4?token=t';
 test('a wall row keeps only a camera-wall link', () => {
   const rows = parseWall({cameras: [{id: 415, unit: 'SOLARSPOTTER 030', camera: 'SS030_4', ok: true, url: good}, {id: 2, unit: 'X', camera: 'Y', url: 'https://evil.example/a.mp4'}, {id: 'x'}]});
@@ -36,10 +36,27 @@ test('readAvigs keeps each camera and drops foreign links', async () => {
   const r = await readAvigs(async () => ({status: 200, json: async () => ({avigs: [
     {device: 648, unit: 'CAMV 008', port: 1400, camera: 'Camera 1', at: '2026-12-15T15:00:00Z', url: ok, skip: null},
     {device: 648, unit: 'CAMV 008', port: 1500, camera: 'Camera 2', at: '2026-12-15T15:00:00Z', url: 'https://evil.example/x.jpg'},
-    {device: 'x', unit: 'CAMV 008', port: 1600}]})}), 't');
+    {device: 'x', unit: 'CAMV 008', port: 1600},
+    {device: 601, unit: 'SNIPER 328', port: 0, camera: 'Camera 1', at: '2026-12-15T11:59:22Z', src: 'watchful',
+      url: 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/watchful/601-d2abc56a.jpg?token=t', skip: null}]})}), 't');
   assert.equal(r.ok, true);
-  assert.equal(r.data.length, 2);
+  assert.equal(r.data.length, 3);
+  assert.equal(r.data[0].src, 'direct');
+  assert.equal(r.data[2].src, 'watchful');
+  assert.ok(r.data[2].url);
   assert.equal(r.data[0].url, ok);
   assert.equal(r.data[1].url, null);
   assert.deepEqual(await readAvigs(async () => ({status: 403, json: async () => ({})}), 't'), {ok: false, status: 403});
+});
+
+// James, 15 Dec 2026 ("if i press "new pic" in the camera area will it grab a new pic from the camera and update it"):
+// a Sniper or CAM V camera's new picture, with only a camera-wall link let through.
+test('snapAvig asks for one camera port and keeps only a camera-wall link', async () => {
+  const pic = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/avigilon/900-1500.jpg?token=t';
+  let sent;
+  const ok = await snapAvig(900, 1500, async (_u, init) => { sent = JSON.parse(init.body); return {status: 200, json: async () => ({ok: true, url: pic, at: '2026-12-15T16:30:00Z'})}; }, 't');
+  assert.deepEqual(sent, {action: 'avsnap', device: 900, port: 1500});
+  assert.deepEqual(ok, {ok: true, url: pic, takenAt: '2026-12-15T16:30:00Z'});
+  assert.equal((await snapAvig(900, 1500, async () => ({status: 200, json: async () => ({url: 'https://evil.example/a.jpg'})}), 't')).ok, false);
+  assert.equal((await snapAvig(900, 0, async () => ({status: 502, json: async () => ({error: 'The camera did not answer, so this is still the last picture.'})}), 't')).error, 'The camera did not answer, so this is still the last picture.');
 });
