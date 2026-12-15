@@ -50,7 +50,9 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
      return false;
    },label);
    assert.equal(opened,true,label+' can be reached through its camera-status tile');
-   assert.deepEqual(await actions(),[['Cameras',false],['Router',true],['Other apps',false],...(desk?[['Camera Desk',false]]:[]),['Firmware',false],['Fix record',false]]);
+   assert.deepEqual(await actions(),[['Cameras',false],['Router',true],['Other apps',false],...(desk?[['Camera Desk',false]]:[]),['Firmware',false],['Fix record',false],
+     ...(desk?[['Camera settings',false],['Match Watchful',false]]:[]),...(label.startsWith('Helios')?[['Power',false]]:[]),
+     ['Where it is',false],['Email a vendor',false],['Details',false]]);
    assert.equal(await inBoard(host,root=>root.querySelector('.t-ck').disabled),!canCheck);
    await inBoard(host,root=>root.querySelector('[aria-controls="cameraRows"]').click());
    assert((await inBoard(host,root=>root.getElementById('cameraRows').textContent)).includes(seen));
@@ -62,4 +64,67 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
    await inBoard(host,root=>root.querySelector('#panel .close').click());
   }
   assert.deepEqual(state.errors,[]);
+});
+
+test('every unit tool has one tile, opens alone, and returns to the same tile',async ({page},info)=>{
+  const {app,state}=await mountFleet(page,false,{cameraStatus:reportOf(seed),skipInitialFieldCount:true});
+  const host=app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(()=>inBoard(host,root=>root.querySelectorAll('#tiles .tile').length)).toBe(4);
+  await inBoard(host,root=>{
+    root.querySelector('.tile.t-up').click();
+    root.querySelector('#list .row').click();
+  });
+  const read=()=>inBoard(host,root=>{
+    const grid=root.getElementById('cardTools'), tiles=[...grid.children], sections=[...root.getElementById('cardSections').children];
+    return {
+      ids:tiles.filter(t=>t.matches('button:enabled')).map(t=>t.getAttribute('aria-controls')),
+      boxes:sections.map(b=>b.id),
+      active:tiles.filter(t=>t.getAttribute('aria-expanded')==='true').map(t=>t.getAttribute('aria-controls')),
+      visible:sections.filter(b=>b.checkVisibility()).map(b=>b.id),
+      open:sections.filter(b=>b.open).map(b=>b.id),
+      selected:root.activeElement?.getAttribute('aria-controls'),
+      external:tiles.filter(t=>t.matches('a[target="_blank"]')).map(t=>t.firstChild.textContent),
+      fits:tiles.every(t=>t.scrollWidth<=t.clientWidth+1 && t.scrollHeight<=t.clientHeight+1 && t.clientHeight>=44)
+        && grid.scrollWidth<=grid.clientWidth+1 && new Set(tiles.map(t=>t.clientHeight)).size===1,
+    };
+  });
+  const start=await read();
+  expect(start.ids).toEqual(start.boxes);
+  expect(new Set(start.ids).size).toBe(start.ids.length);
+  expect(start).toMatchObject({active:[],visible:[],open:[],fits:true,external:['VCC','Star4Live']});
+  if(process.env.SHOT_DIR){
+    await inBoard(host,root=>root.getElementById('cardTools').scrollIntoView({block:'center'}));
+    await page.screenshot({path:process.env.SHOT_DIR+'/'+info.project.name+'-tools.png'});
+  }
+  for(const id of start.ids){
+    const tile=await host.evaluateHandle((el,id)=>el.cosBoardRoot.querySelector('#cardTools [aria-controls="'+id+'"]'),id);
+    await tile.asElement().click();
+    const current=await read();
+    expect(current.visible,id).toEqual([id]);
+    expect(current.active,id).toEqual([id]);
+    expect(current.open,id).toEqual(id==='cameraRows'?[]:[id]);
+    if(id==='cameraRows' && process.env.SHOT_DIR) await page.screenshot({path:process.env.SHOT_DIR+'/'+info.project.name+'-cameras.png'});
+    const back=await host.evaluateHandle(el=>el.cosBoardRoot.querySelector('#cardBack button'));
+    await back.asElement().click();
+    expect(await read()).toMatchObject({active:[],visible:[],open:[],selected:id});
+  }
+  await inBoard(host,root=>root.querySelector('[aria-controls="cardDetails"]').focus());
+  await page.keyboard.press('Enter');
+  expect((await read()).visible).toEqual(['cardDetails']);
+  await page.keyboard.press('Space');
+  expect(await read()).toMatchObject({visible:[],selected:'cardDetails'});
+  await inBoard(host,root=>{
+    root.querySelector('[aria-controls="cardPower"]').click();
+    root.querySelector('[aria-controls="cardDetails"]').click();
+  });
+  expect(await read()).toMatchObject({visible:['cardDetails'],open:['cardDetails']});
+  await inBoard(host,root=>{
+    root.querySelector('#panel .close').click();
+    root.querySelector('.tile.t-down').click();
+    root.querySelector('#list .row').click();
+  });
+  expect((await read()).visible).toEqual([]);
+  expect((await read()).ids).not.toContain('cardPower');
+  expect(state.errors).toEqual([]);
 });

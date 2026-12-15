@@ -55,7 +55,10 @@ test('a SIM cancellation from the unit card: pick, fill the SIM, see the exact e
   const host = await board(page);
   const seen = await vendorServer(page);
   await openUnit(host, 'Spotter 002');
+  await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
   await expect.poll(() => venText(host)).toContain('Cancel SIM: Simetry');
+  expect(await inBoard(host,root=>root.getElementById('venBox').checkVisibility())).toBe(true);
+  expect(seen.some(r=>r.action==='send')).toBe(false);
   expect(await venText(host)).toContain('Monitoring account (Stages and Watchful)');
   expect(await venText(host)).not.toContain('cannot');
   await tap(host, 'Cancel SIM: Simetry');

@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15** — Camera card tiles. Each available section gets a tile in the shared unit menu. Keep direct links to Firmware, before-offline clips and schedule tools routed through showCardSection. Rebuilt Operations dist. No camera, permission or backend changes.
+
 - **2026-12-15 — Match Watchful on the ALI-PZ40-UZAI-D.** Verify the intrusion and sound weeks on this dual-lens PTZ without requiring an absent light schedule when the controls confirm no active warning light. Keep incomplete or conflicting evidence under review. Details and rollback in `tech-checks/docs/db-changes/20261215_watchful_warnings.md`. No device writes or history edits on deployment.
 
 - **2026-12-15** — Field router coverage on cards and InHand Routers. Keep the additive inventory in cos_router_details_v1 (Tech Check, Owner/IT). Record and rollback in tech-checks/docs/db-changes/20261215_router_product_inventory.sql. Preserve exact Product ID, unit and serial checks, explicit holds and camera-address conflicts. No assignment changes.

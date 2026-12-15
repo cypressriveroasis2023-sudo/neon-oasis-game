@@ -147,7 +147,7 @@ test('undo is offered only after a press that changed something', () => {
 
 test('the button is wired on the card for Owner and IT and sends only through the hook', () => {
   const app = read('../src/cosBoard/boardApp.ts'), card = read('../src/cosBoard/boardMatch.ts'), landing = read('../src/CosBoardLanding.tsx');
-  assert.match(app, /matchBox\(v\), camSetBox\(v\)/);
+  assert.match(app, /label:"Camera settings",box:camSetBox\(v\)[\s\S]*label:"Match Watchful",box:matchBox\(v\)/);
   assert.match(card, /dep\.can\(\)!==true/);
   assert.match(card, /hooks\(\)\.apply\(v\.k\)/);
   assert.doesNotMatch(card, /\bfetch\(|supabase\.co/);

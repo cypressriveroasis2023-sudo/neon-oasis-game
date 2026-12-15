@@ -33,6 +33,7 @@ export const BOLD_ICONS: Record<string, string> = {
   check: SVG('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 12.5l2.3 2.3 4.7-5"/>'),
   person: SVG('<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
   punch: SVG('<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.3 1.3L7 5M3.5 12l1.3 1.3L7 11M3.5 18l1.3 1.3L7 17"/>'),
+  sliders: SVG('<path d="M3 6h10m4 0h4M3 12h4m4 0h10M3 18h10m4 0h4"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/>'),
   chip: SVG('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>'),
 };
 
@@ -47,6 +48,10 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Email a vendor/, '#2fd3a6', 'mail'],
   [/^Details/, '#9aa7bd', 'details'],
   [/^Set by hand/, '#d8bf8a', 'hist'],
+  [/^Camera settings/, '#58c4f4', 'sliders'],
+  [/^Match Watchful/, '#f1ba68', 'check'],
+  [/^Firmware/, '#91a8ff', 'chip'],
+  [/^Offline clips/, '#ff7a3d', 'clip'],
   [/^Camera Desk/, '#f2c14e', 'desk'],
   [/^(Schedule|Watchful)/, '#a78bfa', 'cal'],
   [/^Before it went offline/, '#ff7a3d', 'hist'],
@@ -186,8 +191,8 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 #cosb:not(.tv) .empty{border-radius:16px;border:1px dashed rgba(216,191,138,.28);background:rgba(216,191,138,.04);color:#cfd6e1;font-weight:650;padding:22px}
 `.replace(/^/, '') + `
 /* ---------- unit card: shortcut tiles ---------- */
-#cosb #panel .card-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 0}
-#cosb #panel .card-shortcuts .card-jump.bold{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:88px;padding:12px 8px 10px;
+#cosb #panel .card-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:9px;margin:12px 0 0}
+#cosb #panel .card-shortcuts .card-jump.bold{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:84px;padding:9px 6px;line-height:1.2;overflow-wrap:anywhere;text-align:center;text-wrap:balance;
   border-radius:16px;border:1px solid color-mix(in srgb,var(--tone) 42%,transparent);color:#f4f6fa;font-size:14px;font-weight:800;letter-spacing:.005em;text-decoration:none;
   background:#141923;background:radial-gradient(120% 90% at 50% 0%,color-mix(in srgb,var(--tone) 30%,transparent),transparent 70%),linear-gradient(180deg,#171c27,#10141c);
   box-shadow:0 10px 22px -14px color-mix(in srgb,var(--tone) 80%,transparent),inset 0 1px 0 rgba(255,255,255,.07);transition:transform .12s,box-shadow .12s}
@@ -196,8 +201,26 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 #cosb #panel .card-shortcuts .card-jump.bold small{font-size:11px;font-weight:700;color:color-mix(in srgb,var(--tone) 55%,#dbe2ec)}
 #cosb #panel .card-shortcuts .card-jump.bold:disabled{opacity:.62;cursor:not-allowed;filter:saturate(.55)}
 #cosb #panel .card-shortcuts a.card-app.bold{color:#f4f6fa}
-#cosb #panel .card-shortcuts a.card-app.bold::after{position:absolute;top:8px;right:10px;margin:0;color:color-mix(in srgb,var(--tone) 70%,#fff)}
+#cosb #panel .card-shortcuts a.card-app.bold::after{content:"";position:absolute;top:8px;right:9px;margin:0;width:13px;height:13px;
+  background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 12L12 4M5 4H12V11' fill='none' stroke='%23aab5ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 @media (min-width:621px){#cosb #panel .card-shortcuts{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}}
+
+#cosb #panel .card-shortcuts .card-jump.bold[aria-expanded="true"]{border-color:var(--tone);box-shadow:inset 0 0 0 2px var(--tone)}
+#cosb #panel .card-shortcuts .card-jump.bold:focus-visible,#cosb #cardBack button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#cosb #panel .card-shortcuts .card-jump.bold small.attention{color:#ffd8a8}
+@media(max-width:620px){
+  #cosb #panel .card-shortcuts .card-jump.bold{font-size:13px;min-height:80px;padding:8px 4px}
+  #cosb #panel .card-shortcuts .card-jump.bold .fi{width:32px;height:32px;border-radius:10px}
+}
+#cosb #cardSections[hidden],#cosb #cardSections>[hidden],#cosb #cardBack[hidden]{display:none!important}
+#cosb #cardSections{min-width:0}
+#cosb #cardBack{position:sticky;top:0;z-index:4;display:flex;gap:12px;align-items:center;justify-content:space-between;
+  padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line2)}
+#cosb #cardBack strong{font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cosb #cardBack button{flex:none;border-radius:12px;min-height:44px;background:#1e3049;color:#eff6ff;border:1px solid #617da4;
+  font:inherit;font-size:15px;font-weight:800;padding:8px 14px;cursor:pointer}
+#cosb #cardSections :focus{scroll-margin-top:64px}
+#cosb #panel .tools #chkBox{margin:10px 0 0!important}
 
 /* ---------- unit card: section menus (folds) ---------- */
 #cosb #panel details.fold.bold{position:relative;overflow:hidden;border-radius:18px;border:1px solid color-mix(in srgb,var(--tone) 34%,transparent);

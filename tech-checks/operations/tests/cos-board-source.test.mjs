@@ -262,8 +262,7 @@ test('the board counts one way, and a hand fix comes first on the card and says 
   assert.ok(app.includes('(v.excl && !S.mh) ? "excl"'));
   assert.ok(app.includes('const feeds = !S.mh;'));
   // Fixing the record sits after troubleshooting and the unit's own pages, and the save waits for the saved reading before saying how the count moved.
-  // James, 28 Nov: every section below the answer folds to one line; Fix the record still comes right after the unit's own pages.
-  assert.match(app, /fold\(ob, "Open in other apps"[^\n]*\n\s+fold\(fx, "Fix the record"/);
+  assert.match(app, /fold\(ob,"Open in other apps"[\s\S]*label:"Fix record",box:can \? fold\(fx,"Fix the record"/);
   assert.equal(app.includes('body.push(fx);'), false);
   assert.match(app, /S\.saved=\{was, said: said \|\| "Saved\.", unit:v\.id, ip:steps\.some\(x=>x\.field==="public_ip"\)\}; clearTimeout\(savedTimer\); savedTimer=setTimeout\(saidSaved, 1500\);/);
   // A corrected IP is kept for every unit, and the save names the system that still decides Up or Down.
@@ -318,7 +317,8 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| v\.place!=="field" \|\| !checkPid\(v\) \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // A single check button is followed immediately by its result, without a quiz.
-  assert.match(app, /dg, tools, cb, camsBox\(v\), deskBox\(v\) \|\| h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
+  assert.match(app, /dg,toolsBar\(v,sections,cb\)/);
+  assert.match(app, /Run a live connection check"\}\)\),\s*result,\s*h\("div",\{id:"cardTools"/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.

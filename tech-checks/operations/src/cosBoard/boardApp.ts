@@ -613,7 +613,7 @@ const TZ = "America/Chicago";
 let BOARD_SHOWN_AT = Date.now();
 const MH_CATCH_UP_MS = 2 * 60 * 1000;
 try { document.addEventListener("visibilitychange", () => { if(!document.hidden) BOARD_SHOWN_AT = Date.now(); }); } catch { /* no document: nothing to watch */ }
-const S = { meta:null, units:[], edits:{}, filter:"down", fam:"all", q:"", view:"board", openId:null, form:null,
+const S = { meta:null, units:[], edits:{}, filter:"down", fam:"all", q:"", view:"board", openId:null, section:null, form:null,
             db:null, user:null, mcp:null, uid:null, canWrite:null, feedNote:"", editsReady:false, busy:false,
             mh:null, pdone:{}, psec:"fix", pins0:null, checks:{}, tc:null, tcOpen:false, chk:null };
 /* One count. A device that had picked a way of counting forgets it. */
@@ -1336,8 +1336,8 @@ function openCount(key){
 }
 
 /* ---------- one unit ---------- */
-function openUnit(id){ S.openId=id; S.fold={}; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
-function closeUnit(){ $("cardDesk")?.querySelector("video")?.pause(); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
+function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
+function closeUnit(){ if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
   if(v.mhOnly) return v.place==="field"
@@ -1434,14 +1434,11 @@ function diagnose(v){
   else cause = v.why || "No fresh reading. Do not treat this as down.";
   return { cause, ck };
 }
-/* A box folded to one line: its title and what is inside. Open or closed is remembered while the unit stays open. */
-function fold(box, title, line, openFirst){
+/* Use the same header for simple sections and tools with their own controls. */
+function fold(box, title, line, id=box?.id){
   if(!box) return null;
   const h3=[...box.children].find(k=>k.tagName==="H3");
-  if(!S.fold) S.fold={};
-  const d=h("details",{class:box.className+" fold",id:box.id||null});
-  if(title in S.fold ? S.fold[title] : openFirst) d.open=true;
-  d.addEventListener("toggle",()=>{ S.fold[title]=d.open; });
+  const d=h("details",{class:box.className+" fold",id});
   const sum=h("summary",null,h("span",{class:"ft",text:title}),line ? h("span",{class:"fl",text:line}) : null);
   d.append(sum); boldPaint(d, title, sum);
   for(const k of [...box.childNodes]) if(k!==h3) d.append(k);
@@ -1683,40 +1680,53 @@ function offCams(v){
 /* Out of power means the battery reading itself is low (under 20%), from a current reading. A Victron alarm on a full battery
    (Felix found 95% flagged) is shown as an alarm on the card, but it is not a reason to tell a tech the unit ran out of power. */
 function lowBattery(pw){ return !!(pw && pw.q!=="off" && pw.q!=="stale" && pw.q!=="none" && typeof pw.b==="number" && pw.b<20); }
-/* Preserve the one-unit checker without a questionnaire or a send step. */
-function toolsBar(v){
+/* The menu and its content share the actual boxes returned for this unit and sign-in.
+   Keep the nodes mounted so changing tools does not discard a draft or restart a job. */
+function showCardSection(id, navigate=true){
+  const area=$("cardSections");
+  if(!area) return;
+  const previous=S.section, box=id && $(id);
+  if(id && box?.parentElement!==area) return;
+  S.section=id;
+  for(const part of area.children){
+    const active=part===box;
+    if(!active && !part.hidden) part.querySelectorAll("video").forEach(video=>video.pause());
+    part.hidden=!active;
+    if(part instanceof HTMLDetailsElement && part.open!==active) part.open=active;
+  }
+  const grid=$("cardTools");
+  const back=$("cardBack");
+  back.hidden=area.hidden=!id;
+  for(const tile of grid.querySelectorAll("button[aria-controls]")){
+    tile.setAttribute("aria-expanded",String(tile.getAttribute("aria-controls")===id));
+  }
+  if(!navigate) return;
+  if(box){
+    const heading=box.querySelector(":scope > summary, :scope > h3") || box;
+    if(heading.tagName!=="SUMMARY") heading.tabIndex=-1;
+    heading.focus({preventScroll:true});
+    back.scrollIntoView({block:"start"});
+  }else{
+    grid.querySelector('[aria-controls="'+previous+'"]')?.focus({preventScroll:true});
+    grid.scrollIntoView({block:"nearest"});
+  }
+}
+function toolsBar(v, sections, result){
   const checking = S.chk && S.chk.unit===v.id && S.chk.state==="run";
   const unavailable = !hooks || typeof hooks.onCheckUnit!=="function" ? "This check is not available in this view."
     : v.place!=="field" ? "Live connection check is for Field equipment."
     : !checkPid(v) ? "No verified mHelp A# is available for this check." : "";
-  const open = id => {
-    const box = $(id);
-    if(!box) return;
-    if(box instanceof HTMLDetailsElement) box.open=true;
-    const focus=box instanceof HTMLDetailsElement ? box.querySelector("summary") : box;
-    if(focus===box) box.tabIndex=-1;
-    focus?.focus({preventScroll:true});
-    box.scrollIntoView({block:"start"});
-  };
-  const shortcuts = [
-    ["Cameras","cameraRows",false],
-    ["Router","rtrBox",!S.rd],
-    ["Other apps","cardApps",false],
-    ...(hooks && hooks.desk && S.can===true && v.u && v.u.s==="v" && !v.mhOnly ? [["Camera Desk","cardDesk",false]] : []),
-    ...(FIRMWARE && v.u && !v.mhOnly ? [["Firmware","cardFirmware",false]] : []),
-    ...(S.can===true ? [["Fix record","cardFix",false]] : []),
-  ];
+  const tiles=sections.map(({label,box,notice})=>jumpTile(h("button",{
+    class:"card-jump",type:"button",disabled:!box,"aria-controls":box?.id,
+    onclick:()=>showCardSection(S.section===box.id ? null : box.id)
+  },label,notice ? h("small",{class:box?"attention":null,text:notice}) : null),label));
   return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy || Boolean(unavailable),"aria-busy":String(Boolean(checking)),onclick:()=>checkNow(v)},
     h("b",{text:checking ? "Checking…" : "Check this unit now"}),
     h("span",{text:checking ? "Waiting for the latest result" : unavailable || "Run a live connection check"})),
-    h("div",{class:"card-shortcuts","aria-label":"Camera card sections"},shortcuts.map(([label,id,off])=>jumpTile(h("button",{
-      class:"card-jump",type:"button",disabled:off,"aria-controls":off ? null : id,onclick:()=>open(id)
-    },label,off ? h("small",{text:"Not confirmed"}) : null), label)),
-    /* James, 3 Dec (fix list): VCC and Star4Live one tap away at the top, not only inside Open in other apps. */
-    ...(v.u && v.u.s==="v" ? [jumpTile(h("a",{class:"card-jump card-app",href:"https://www.vigilantcontrolcenter.com/login",target:"_blank",rel:"noopener noreferrer"},"VCC"),"VCC"),
-      jumpTile(h("a",{class:"card-jump card-app",href:"https://global.star4live.com/userWeb/device/device-management",target:"_blank",rel:"noopener noreferrer"},"Star4Live"),"Star4Live")] : []),
-    /* James, 11 Dec 2026: the Watchful schedule check for this unit, in the open spot beside Star4Live. */
-    ...(schedFor(v) ? [jumpTile(h("button",{class:"card-jump",type:"button","aria-controls":"cardSched",onclick:()=>open("cardSched")},"Schedule"),"Schedule")] : [])));
+    result,
+    h("div",{id:"cardTools",class:"card-shortcuts",role:"group","aria-label":"Camera card sections"},tiles,
+      ...(v.u.s==="v" ? [jumpTile(h("a",{class:"card-jump card-app",href:"https://www.vigilantcontrolcenter.com/login",target:"_blank",rel:"noopener noreferrer"},"VCC"),"VCC"),
+        jumpTile(h("a",{class:"card-jump card-app",href:"https://global.star4live.com/userWeb/device/device-management",target:"_blank",rel:"noopener noreferrer"},"Star4Live"),"Star4Live")] : [])));
 }
 /* The shortcut keeps its label as its first child (tests and screen readers read it); the icon is appended and shown first by CSS. */
 function jumpTile(el, label){ boldPaint(el, label); const i=el.querySelector(".fi"); if(i){ el.append(i); i.style.order="-1"; } return el; }
@@ -1988,9 +1998,21 @@ cleanups.push(()=>{ for (const desk of DESK.values()) desk.destroy(); DESK.clear
 /* Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Drawn by boardCamSet.ts; the settings
    are read and saved through the camset hook, and the area editor uses the camera's Wall picture. */
 let CAMSET=null;
-const SCHED_CARDS=new Map(),SCHED_CHECKS=new Map();
+const SCHED_CHECKS=new Map();
 const SD = { rep:null, at:0, f:"red", q:"", cardsOpen:false, readGeneration:0 };
-function refreshSchedCards(){for(const {v,el} of SCHED_CARDS.values()){if(el.isConnected){const open=el.open,next=schedBox(v);if(next){next.open=open;el.replaceWith(next);}}}}
+/* A first report can arrive after the unit opens. Only rebuild the whole menu if
+   availability changes. Otherwise update just that section, leaving editors intact. */
+function refreshCardTool(id,build){
+  const v=S.openId && S.vmap?.[S.openId];
+  if(!v || v.mhOnly || !$("cardSections")) return;
+  const old=$(id), next=build(v);
+  if(!old || !next){ if(old || next) drawPanel(); return; }
+  if([...old.querySelectorAll("video")].some(video=>!video.paused)) return;
+  next.hidden=old.hidden;
+  next.open=old.open;
+  old.replaceWith(next);
+}
+function refreshSchedCards(){ refreshCardTool("cardSched",schedBox); }
 function schedulesCoverCheck(rows,check){
   return !!(check?.cameras?.length && check.cameras.every(c=>{
     const row=rows.find(r=>c.id!=null && r.id===c.id);
@@ -2023,7 +2045,7 @@ function camSetBox(v){
 let MATCH=null;
 function matchBox(v){
   if(!hooks || !hooks.match) return null;
-  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>{const el=$('cardCamSet');if(el){el.open=true;el.scrollIntoView({block:'start'});}}});
+  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>showCardSection('cardCamSet')});
   return MATCH.box(v);
 }
 /* Firmware activity belongs to the board, independent of the currently open card. */
@@ -2036,8 +2058,7 @@ function setupFirmware(){
       const hits=Object.values(S.vmap||{}).filter(v=>!v.mhOnly && v.k.trim().toUpperCase()===unit);
       if(hits.length!==1){ toast("This unit is unavailable on the current board."); return; }
       openUnit(hits[0].id);
-      const card=$("cardFirmware");
-      if(card){ card.open=true; card.querySelector("summary")?.focus({preventScroll:true}); card.scrollIntoView({block:"start"}); }
+      showCardSection("cardFirmware");
     }});
 }
 cleanups.push(()=>FIRMWARE?.destroy());
@@ -2159,8 +2180,7 @@ function drawPanel(){
   /* Fix it */
   const can = S.can===true;
   const fx=h("div",{class:"box",id:"cardFix"},h("h3",{text:"Fix the record"}),h("p",{class:"note",text:"Only when COS has this unit's facts wrong. These change the record, not the cameras."}));
-  if(!can) fx.append(h("p",{class:"note",text: S.canWhy || "Hand fixes are not available right now."}));
-  else {
+  if(can){
     const b=(label,key,alt)=>h("button",{class:"fixbtn"+(alt?" alt":""),type:"button",disabled:S.busy,onclick:()=>{S.form=key;drawPanel();}},label);
     fx.append(h("div",{class:"fix"},
       h("button",{class:"fixbtn alt",type:"button",disabled:S.busy,onclick:()=>{ if(v.place==="field") save(v,{place:"shop"}); else { S.form="tofield"; drawPanel(); } }}, v.place==="field"?"Move to shop":"Move to field"),
@@ -2202,9 +2222,6 @@ function drawPanel(){
         h("strong",{class:"check-title",text:heading}),c.said ? h("p",{class:"check-detail",text:c.said}) : null);
     }
   }
-  const tools = toolsBar(v), sbx = sentBox(v);
-  /* James, 28 Nov: everything below the answer folds to one line that already says what is inside, so nothing has to
-     be hunted for and nothing long is in the way. A fold opens by itself when it holds a problem or a form in use. */
   const ih=inhandNow(v.u), rr=ih.r, rFresh=!!ih.st;
   const rOk = !!rr && !ih.issue;
   const rWord = !rr ? "No router linked" : !rOk ? "Not confirmed" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : "Offline";
@@ -2213,21 +2230,46 @@ function drawPanel(){
   const linkNames = ob ? [...ob.querySelectorAll(".links > .lk, .links > a")].map(x=>x.textContent).filter(t=>!/IP$/.test(t)) : [];
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
-  const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), deskBox(v) || h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), matchBox(v), camSetBox(v), fwBox(v), schedBox(v), dropBox(v), sbx,
-    import.meta.env.DEV ? valarmBox(v.u.valarm) : null,
-    fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
-    v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
-    fold(locBox(v), "Where it is", where, S.form==="pin"),
-    fold(ob, "Open in other apps", linkNames.slice(0,5).join(" · ")+(linkNames.length>5 ? " · more" : ""), false),
-    fold(fx, "Fix the record", "Move, rename, correct the IP"+(canLinkA(v) ? ", add A#" : ""), fixOpen),
-    fold(vendorBox(v, mm), "Email a vendor", "Cancel a SIM · Eyeforce account", false),
-    fold(h("div",{class:"box"},h("h3",{text:"Details"}),dl, v.why?h("p",{class:"note",text:v.why}):null), "Details",
-      [v.place==="field" ? "Field" : "Shop", v.site, mm ? "A# "+mm.rec.id : ""].filter(Boolean).join(" · "), false),
-    hx.length ? fold(histBox(v), "Set by hand", hx.length+" change"+(hx.length===1?"":"s")+(hx[0] && hx[0].by ? " · latest by "+hx[0].by : ""), false) : null ];
+  const cameras=camsBox(v), deskCard=deskBox(v);
+  if(!deskCard) cameras.append(h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}));
+  const details=h("div",{class:"box"},h("h3",{text:"Details"}),dl,v.why?h("p",{class:"note",text:v.why}):null);
+  const health=import.meta.env.DEV ? valarmBox(v.u.valarm) : null;
+  if(health) health.id="cardHealth";
+  const sent=sentBox(v), openReports=sent?.querySelectorAll(".tsr.open").length;
+  const sections=[
+    {label:"Cameras",box:cameras},
+    {label:"Router",box:fold(routerBox(v),"Router",rLine),unavailable:!S.rd,
+      notice:!S.rd ? "Not confirmed" : rOk && rFresh && rr.status==="offline" ? "Offline" : null},
+    {label:"Other apps",box:fold(ob,"Open in other apps",linkNames.slice(0,5).join(" · ")+(linkNames.length>5 ? " · more" : ""))},
+    {label:"Camera Desk",box:deskCard},
+    {label:"Firmware",box:fwBox(v)},
+    {label:"Fix record",box:can ? fold(fx,"Fix the record","Move, rename, correct the IP"+(canLinkA(v) ? ", add A#" : "")) : null},
+    {label:"Camera settings",box:camSetBox(v)},
+    {label:"Schedule",box:schedBox(v)},
+    {label:"Match Watchful",box:matchBox(v)},
+    {label:"Offline clips",box:dropBox(v)},
+    {label:"Power",box:v.type==="Helios" ? fold(powerBox(v),"Power",pLine,"cardPower") : null,
+      notice:lowBattery(pw) ? "Low battery" : pw?.al ? "Check alarm" : null},
+    {label:"Where it is",box:fold(locBox(v),"Where it is",where,"cardLocation")},
+    {label:"Email a vendor",box:fold(vendorBox(v,mm),"Email a vendor","Cancel a SIM · Eyeforce account")},
+    {label:"Sent to IT",box:sent,notice:openReports ? openReports+" open" : null},
+    {label:"Watchful Health",box:health},
+    {label:"Details",box:fold(details,"Details",[v.place==="field" ? "Field" : "Shop",v.site,mm ? "A# "+mm.rec.id : ""].filter(Boolean).join(" · "),"cardDetails")},
+    {label:"Set by hand",box:hx.length ? fold(histBox(v),"Set by hand",hx.length+" change"+(hx.length===1?"":"s")+(hx[0]?.by ? " · latest by "+hx[0].by : ""),"cardHistory") : null}
+  ].filter(s=>s.box || s.unavailable);
+  const boxes=sections.map(s=>s.box).filter(Boolean);
+  const back=h("div",{id:"cardBack"},h("button",{type:"button",onclick:()=>showCardSection(null)},"‹ All tools"),h("strong",{text:v.name}));
+  const area=h("div",{id:"cardSections",onclick:ev=>{
+    // Close a section from its own heading, without intercepting nested controls.
+    const summary=ev.target.closest("summary");
+    if(summary && summary.parentElement.parentElement===area){ ev.preventDefault(); showCardSection(null); }
+  }},boxes);
+  const body=[resBox(resFor(v.name,v.k,mm&&mm.rec.label)),dg,toolsBar(v,sections,cb),
+    !can ? h("p",{class:"note",text:S.canWhy || "Hand fixes are not available right now."}) : null,back,area];
 
   P.className="panel s-"+v.status;
   P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),h("div",{class:"pbody"},body));
+  showCardSection(boxes.some(box=>box.id===S.section) ? S.section : null,false);
 }
 const FIELD = { place:"placement", site:"site", name:"name", ip:"IP", address:"address" };
 /* A hand fix as it reads on a card: an IP by its last part only, and Shop or Field in plain words. */
@@ -3665,7 +3707,7 @@ async function loadWall(){
     WALL.cams = r.data; WALL.at = Date.now(); WALL.memo = null;   // pictures are kept by camera + picture time, so a refresh keeps them (13 Dec)
     wallWarm();
     $("tabWall").hidden = false;
-    if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true) WALL.drops=d.data; }catch(_){} }
+    if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true){ WALL.drops=d.data; refreshCardTool("cardDrops",dropBox); } }catch(_){} }
     if(typeof hooks.wall.recons==="function"){ try{ const rr=await hooks.wall.recons(); if(rr && rr.ok===true) WALL.recons=rr.data; }catch(_){} }
     if(typeof hooks.wall.avigs==="function"){ try{ const ra=await hooks.wall.avigs(); if(ra && ra.ok===true) WALL.avigs=ra.data; }catch(_){} }
     if(S.view==="wall") drawWall();
@@ -4297,7 +4339,7 @@ function dropBox(v){
   const pulled=l.filter(d=>d.url).length, waiting=l.filter(d=>d.state==="waiting").length;
   const line = pulled ? pulled+" clip"+(pulled===1?"":"s")+" from just before it went offline" : waiting ? "Pulled once the camera is back online" : "No clip";
   const sum=h("summary",null,h("span",{class:"ft",text:"Before it went offline"}),h("span",{class:"fl",text:line}));
-  const el=h("details",{class:"box fold drops",id:"cardDrops",open:pulled>0},sum,h("div",{class:"droplist"},...l.slice(0,8).map(dropRow)));
+  const el=h("details",{class:"box fold drops",id:"cardDrops"},sum,h("div",{class:"droplist"},...l.slice(0,8).map(dropRow)));
   boldPaint(el,"Before it went offline",sum);
   return el;
 }
@@ -4314,9 +4356,8 @@ function schedBox(v){
   const el=h("details",{class:"box fold sched",id:"cardSched"},sum,
     h('p',{class:'sch-meta',text:check?.compareRefreshed?'Comparison refreshed from the camera and Watchful.':'Saved comparison. Camera and Watchful reads may be older than the last change.'}),
     check && !check.compareRefreshed?h('p',{class:'sch-meta',text:check.compareNote||'The latest camera check could not refresh this comparison.'}):null,
-    hooks?.match?.preview && S.can===true?h('div',{class:'mw-top'},h('button',{class:'mw-alt',type:'button',onclick:()=>{if(!MATCH)matchBox(v);void MATCH?.verify(v);}},'Verify now')):null,
+    hooks?.match?.preview && S.can===true && v.u.s==='v'?h('div',{class:'mw-top'},h('button',{class:'mw-alt',type:'button',onclick:()=>{showCardSection('cardMatch');void MATCH?.verify(v);}},'Verify now')):null,
     h("div",{class:"schlist one"},...l.map(k=>schedRow(k,true))));
-  SCHED_CARDS.set(v.k,{v,el});
   boldPaint(el,"Schedule",sum);
   return el;
 }
@@ -4376,7 +4417,7 @@ function dnCard(d){
     h("p",{class:"dntodo"},h("b",{text:"Do: "}),d.todo),
     d.plan ? h("p",{class:"dnplan",text:d.plan}) : null,
     (()=>{ if(d.group) return null; const l=dropsFor(d.unit), got=l.filter(x=>x.url).length;
-      return l.length ? h("button",{class:"dnclip",type:"button",onclick:()=>{ openByName(d.unit,true); setTimeout(()=>{ const b=$("cardDrops"); if(b){ b.open=true; b.scrollIntoView({block:"start"}); } },80); }},
+      return l.length ? h("button",{class:"dnclip",type:"button",onclick:()=>{ if(openByName(d.unit,true)) showCardSection("cardDrops"); }},
         got ? "Watch the 30 s before it went offline" : "Clip from before it went offline: pulled once it is back") : null; })(),
     d.to && d.to.length ? h("p",{class:"dnto",text:"Email "+(DN.view.live?"goes":"would go")+" to "+d.to.join(", ")+(d.cc&&d.cc.length?" · Cc "+d.cc.join(", "):"")}) : null);
 }

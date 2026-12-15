@@ -37,7 +37,9 @@ const openUnit = async (host, name) => {
   await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe(name);
 };
 const pressFix = async (host, label) => {
-  expect(await inBoard(host, (root, wanted) => { const button = [...root.querySelectorAll('#panel .fixbtn, #panel button.lk')].find(item => item.textContent === wanted); button?.click(); return Boolean(button); }, label)).toBe(true);
+  expect(await inBoard(host, (root, wanted) => { const button = [...root.querySelectorAll('#panel .fixbtn, #panel button.lk')].find(item => item.textContent === wanted); const box = button?.closest('#cardSections > *');
+    if (box?.hidden) root.querySelector('[aria-controls="'+box.id+'"]').click();
+    button?.click(); return Boolean(button); }, label)).toBe(true);
 };
 const typeAndSave = async (host, id, value) => {
   await inBoard(host, (root, [field, text]) => { const input = root.getElementById(field); input.value = text; input.form.requestSubmit(); }, [id, value]);
@@ -355,9 +357,10 @@ test('a hand fix on the board is saved through the Camera status route and shows
   await expect.poll(() => fixButtons(host)).toEqual(['Move to shop', 'Change site', 'Rename', 'Correct IP', 'Add A#']);
   // What is wrong comes first, then troubleshooting; fixing the record comes after the unit's own pages.
   const heads = await inBoard(host, root => [...root.querySelectorAll('#panel .box > h3, #panel details.fold > summary .ft')].map(head => head.textContent));
-  // James, 28 Nov: the answer and what to do come first; every other section folds to one line that says what is in it.
   expect(heads[0]).toBe("What's going on");
-  expect(heads.indexOf('Fix the record')).toBe(heads.indexOf('Open in other apps') + 1);
+  expect(heads).toContain('Open in other apps');
+  expect(heads.indexOf('Fix the record')).toBeGreaterThan(heads.indexOf('Open in other apps'));
+  expect(await inBoard(host, root => root.getElementById('cardSections').hidden)).toBe(true);
   expect(await inBoard(host, root => root.querySelectorAll('#panel button.fixbtn, #panel .tools .tool').length)).toBeGreaterThan(0);
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel button')].filter(b => /^Check this unit now/.test(b.textContent)).length)).toBeLessThan(2);
   await pressFix(host, 'Move to shop');
@@ -377,6 +380,8 @@ test('a hand fix on the board is saved through the Camera status route and shows
   expect(sheet).toContain('Shop · set by hand');
   expect(sheet).toContain('Set by hand');
   expect(sheet).toContain('Fixture Owner set placement to “Shop”');
+  await inBoard(host,root=>root.querySelector('[aria-controls="cardHistory"]').click());
+  expect(await inBoard(host,root=>root.querySelector('#cardHistory .hist').checkVisibility())).toBe(true);
   expect(await fixButtons(host)).toEqual(['Move to field', 'Change site', 'Rename', 'Correct IP', 'Add A#', 'Undo hand edits']);
   // The Changes tab lists every hand fix in force.
   await inBoard(host, root => root.querySelector('#panel .close').click());
@@ -490,8 +495,8 @@ for (const [title, flags, says] of [
   // What is left is looking, not changing.
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel button.lk')].map(button => button.textContent))).toEqual(['Copy', 'Copy IP']);
   expect(server.sent).toEqual([]);
-  // The shortcut row only scrolls. Fix record is absent, and nothing is sent.
-  expect(await inBoard(host, root => [...root.querySelectorAll('#panel .card-shortcuts button')].map(button => button.firstChild.textContent))).toEqual(['Cameras', 'Router', 'Other apps']);
+  // Read-only tools open without a Fix record tile or a write.
+  expect(await inBoard(host, root => [...root.querySelectorAll('#panel .card-shortcuts button')].map(button => button.firstChild.textContent))).toEqual(['Cameras', 'Router', 'Other apps', 'Where it is', 'Email a vendor', 'Details']);
   await inBoard(host, root => { for (const button of root.querySelectorAll('#panel .card-shortcuts button')) button.click(); });
   expect(server.sent).toEqual([]);
   expect(state.errors).toEqual([]);
@@ -890,6 +895,8 @@ test('Send to IT stays Open on the card until someone closes it with a note', as
   });
   await openUnit(host, 'Spotter 002');
   await expect.poll(() => panel(host)).toContain('Sent to IT · 1 open');
+  await inBoard(host,root=>root.querySelector('[aria-controls="sentBox"]').click());
+  expect(await inBoard(host,root=>root.getElementById('sentBox').checkVisibility())).toBe(true);
   // A note is required before it can be closed.
   await inBoard(host, root => [...root.querySelectorAll('#sentBox button')].find(b => b.textContent === 'Fixed').click());
   await expect.poll(() => toastText(host)).toContain('Say what was done');
@@ -1506,7 +1513,7 @@ test('Camera settings read every page, save a change twice-tapped, undo it, set 
     return route.fulfill({status: 200, headers: cors, json: {ok: true, data: body.data, before, matches: true, recent: [{at: '2026-10-06T14:00:00Z', setting: body.key, ok: true, by: 'owner@example.com'}]}});
   });
   await openUnit(host, 'Spotter 002');
-  await inBoard(host, root => root.querySelector('#cardCamSet > summary').click());
+  await inBoard(host, root => root.querySelector('[aria-controls="cardCamSet"]').click());
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardCamSet .cs-grp').length)).toBe(3);
   // recorder channels are never offered
   expect(await inBoard(host, root => root.querySelectorAll('#cardCamSet .dk-cams[aria-label="Camera"] .dk-cam').length)).toBe(1);
@@ -1686,6 +1693,7 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit)').click());
   await inBoard(host, root => [...root.querySelectorAll('#wallBody .wbig .dk-go')].find(b => b.textContent === 'Open unit').click());
   await expect.poll(() => inBoard(host, root => !!root.getElementById('cardDrops'))).toBe(true);
+  await inBoard(host, root => root.querySelector('[aria-controls="cardDrops"]').click());
   expect(await inBoard(host, root => ({open: root.getElementById('cardDrops').open, video: root.querySelector('#cardDrops video')?.getAttribute('src'),
     rows: [...root.querySelectorAll('#cardDrops .droprow')].map(r => r.textContent)}))).toEqual({open: true, video: clipUrl,
     rows: [expect.stringContaining('SPOTTER 002 / Cam 1'), expect.stringContaining('Waiting for it to come back online')]});

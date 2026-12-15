@@ -5,7 +5,10 @@ const src=readFileSync(new URL('../src/cosBoard/boardApp.ts',import.meta.url),'u
 test('camera card uses common visible controls without granting missing actions',()=>{
  const tools=src.slice(src.indexOf('function toolsBar('),src.indexOf('const IPV4 = '));
  assert.match(tools,/Check this unit now/);
- assert.match(tools,/\["Cameras","cameraRows",false\][\s\S]*\["Router","rtrBox",!S\.rd\][\s\S]*\["Other apps","cardApps",false\][\s\S]*\.\.\.\(S\.can===true \? \[\["Fix record","cardFix",false\]\] : \[\]\)/);
+ assert.match(tools,/sections\.map[\s\S]*disabled:!box,"aria-controls":box\?\.id/);
+ assert.match(src,/label:"Router",box:fold\(routerBox\(v\),"Router",rLine\),unavailable:!S\.rd/);
+ assert.match(src,/label:"Fix record",box:can \? fold\(fx,/);
+ assert.match(src,/\.filter\(s=>s\.box \|\| s\.unavailable\)/);
  assert.match(tools,/disabled:S\.busy \|\| Boolean\(unavailable\)/);
  assert.match(tools,/No verified mHelp A#/);
  assert.match(tools,/Live connection check is for Field equipment/);
