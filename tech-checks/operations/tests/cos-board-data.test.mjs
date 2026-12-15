@@ -257,8 +257,8 @@ test('a router reading is reference only: an old one is Unknown, never Offline',
     router('SPOTTER 003', 'offline', at(120), {reportedStatus: 'Offline', reportedAt: at(8)}),
   ];
   const byName = Object.fromEntries(board(feed, {routers}).units.map(row => [row.k, row]));
-  assert.deepEqual([byName['SPOTTER 001'].rs, byName['SPOTTER 001'].rm], ['of', 'IR615']);
-  assert.deepEqual([byName['SPOTTER 003'].rs, byName['SPOTTER 003'].rr], ['un', 'of']);
+  assert.deepEqual([byName['SPOTTER 001'].rs, byName['SPOTTER 001'].rm], ['', ''], 'duplicate keys cannot select a router');
+  assert.deepEqual([byName['SPOTTER 003'].rs, byName['SPOTTER 003'].rr], ['un', ''], 'old imports are not live InHand readings');
   assert.deepEqual([byName['SPOTTER 002'].rs, byName['SPOTTER 002'].rr, byName['SPOTTER 002'].ri], ['', '', '']);
   // Until Fleet has read the routers the board says so, instead of saying a unit has none.
   assert.equal(board(feed, {routers}).meta.rl, true);

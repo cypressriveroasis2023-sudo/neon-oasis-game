@@ -72,3 +72,14 @@
 .router-job-units button,.router-job-units span{font:inherit;font-size:13px;min-height:36px;padding:6px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:transparent;color:inherit}
 .router-job-units button{cursor:pointer}
 .router-job-units span{display:inline-flex;align-items:center;opacity:.8}
+
+/* Inventory review, including products with no saved router. */
+.router-workspace .router-review{margin:0 0 12px;min-height:42px;width:100%;border:1px solid #EDC27B;border-radius:10px}
+.router-workspace .router-toolbar input,.router-workspace .router-detail{scroll-margin-top:72px}
+.router-workspace .router-job-units button,.router-workspace .router-row-main strong,.router-workspace .router-detail-title>div{white-space:normal;overflow-wrap:anywhere;max-width:100%;min-width:0}
+.router-workspace .router-detail-title small{color:#A3B3CA}
+@media(max-width:700px){
+ .router-workspace .router-layout{grid-template-columns:minmax(0,1fr)}
+ .router-workspace .router-list{max-height:52vh;overflow:auto;grid-template-columns:minmax(0,1fr)}
+ .router-workspace .router-toolbar{grid-template-columns:minmax(0,1fr)}
+}

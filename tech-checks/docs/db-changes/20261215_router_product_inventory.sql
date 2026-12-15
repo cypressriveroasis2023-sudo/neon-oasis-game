@@ -1,0 +1,117 @@
+-- Add the exact mHelp Product ID -> unit -> InHand serial lookup to the existing
+-- Owner/IT read. No placement, assignment, credentials or permissions change.
+-- Rollback: remove the inventory pair below, through the line preceding 'routers',
+-- then reapply the previous function definition. The client accepts either version.
+do $check$
+begin
+  if md5(pg_get_functiondef('public.cos_router_details_v1()'::regprocedure)) <> '91344f29a3d0d0c4cfd545266c4f3d61'
+    then raise exception 'Router details changed. Reconcile the current definition first.'; end if;
+end $check$;
+CREATE OR REPLACE FUNCTION public.cos_router_details_v1()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  -- InHand's public IP is trusted only while the router is online in a fresh pull and no other online router
+  -- reports the same address. An offline router keeps its last address in InHand, and carriers hand that address
+  -- to another router (25 Nov: up to 5 routers shared one), so for those the COS record is used instead.
+  select jsonb_build_object(
+    'inventory', (
+  -- Product IDs are attached to a camera or to its parent unit. Repeated camera
+  -- IDs for the same unit collapse to one pair. A conflict in either direction
+  -- never supplies a match, even if one of the products has since left the field.
+  with pairs as materialized (
+    select unit_key, mhelp_product_id::text pid from app_private.cos_mhelp_unit_link
+    union
+    select unit_key, mhelp_product_id from public.camera_devices
+     where nullif(btrim(mhelp_product_id), '') is not null and nullif(btrim(unit_key), '') is not null
+  ), candidates as (
+    select *, count(*) over(partition by pid) per_id, count(*) over(partition by unit_key) per_unit
+    from pairs
+  ), bindings as (
+    select pid, max(unit_key) filter(where per_id = 1 and per_unit = 1) unit_key from candidates group by pid
+  ), cameras as materialized (
+    select distinct unit_key, host(public_ip) ip from public.camera_devices
+    where activation_state = 'active' and public_ip is not null
+  ), live as materialized (
+    select unit_key, inhand_public_ip ip from public.camera_unit_routers
+     where status_source = 'InHand live pull' and reported_status = 'online' and inhand_public_ip is not null
+       and status_observed_at between now() - interval '75 minutes' and now()
+  ), conflicts as (
+    select c.unit_key, string_agg(distinct o.unit_key, ', ' order by o.unit_key) other
+    from cameras c join live o using(ip) where c.unit_key <> o.unit_key group by c.unit_key
+  ), shared_camera_ips as (
+    select c.unit_key, string_agg(distinct o.unit_key, ', ' order by o.unit_key) other
+    from cameras c join cameras o using(ip) where c.unit_key <> o.unit_key group by c.unit_key
+  ), records as (
+    select f.mhelp_product_id pid, f.unit_number label, f.placement, b.unit_key,
+      case
+        when f.hold_reason is not null then 'mHelp identity on hold. Check the Product ID and assignment.'
+        when b.pid is null then 'No camera unit linked to this Product ID.'
+        when b.unit_key is null then 'Conflicting Product ID links. Check the unit record.'
+        when r.status_source like 'Held:%' then 'Router link on hold. Verify the installed serial before relinking.'
+        when r.router_type in ('mofi','cradlepoint') or r.router_model ~* '(mofi|cradlepoint)' then 'Other router provider. Check its own status.'
+        when f.category in ('Recon II','Recon') and r.inhand_serial is null then 'No InHand link. Check connectivity in Reconeyez.'
+        when nullif(btrim(r.inhand_serial), '') is null then 'No InHand serial linked. Confirm the router provider and serial.'
+        when x.other is not null then 'Camera address also reported by the router on ' || x.other || '. Verify the assignment.'
+        when shared.other is not null then 'Camera address also saved on ' || shared.other || '. Confirm the current camera address.'
+        when exists (select 1 from live a join live o using(ip) where a.unit_key=b.unit_key and a.unit_key<>o.unit_key) then 'Two online routers share an address. Verify the serial.'
+        when f.placement='FIELD' and exists (select 1 from live a join cameras c using(unit_key) where a.unit_key=b.unit_key and c.ip<>a.ip)
+          then 'Live InHand address differs from the active camera record. Check the serial and address.'
+      end issue
+    from app_private.cos_mhelp_field_list f
+    left join bindings b on b.pid=f.mhelp_product_id
+    left join public.camera_unit_routers r on r.unit_key=b.unit_key
+    left join conflicts x on x.unit_key=b.unit_key
+    left join shared_camera_ips shared on shared.unit_key=b.unit_key
+    where (f.placement='FIELD' or (f.placement='SHOP' and b.unit_key is not null))
+      and f.lifecycle='UNFLAGGED' and f.category !~* '(stand|pole|skid|^RSU$)'
+  )
+  select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+    'productId', pid, 'label', label, 'placement', placement, 'unit', unit_key, 'issue', issue
+  )) order by placement, label, pid), '[]'::jsonb) from records
+    ),
+    'routers', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+        'unit', r.unit_key,
+        'serial', r.inhand_serial,
+        'model', nullif(r.router_model, ''),
+        'status', case when r.status_source = 'InHand live pull' then r.reported_status end,
+        'at', case when r.status_source = 'InHand live pull' then r.status_observed_at end,
+        'ip', case when t.ok then r.inhand_public_ip else host(r.router_public_ip) end,
+        'ipFrom', case when t.ok then 'inhand' when r.router_public_ip is not null then 'cos' end,
+        'cosDiffers', t.ok and r.router_public_ip is not null and r.inhand_public_ip <> host(r.router_public_ip),
+        'port', 8080,
+        'sig', r.inhand_signal, 'carrier', r.inhand_carrier, 'fw', r.inhand_firmware, 'gps', r.inhand_gps,
+        'detailsAt', r.inhand_details_at,
+        -- The same test the restart uses: this router's live address is on record for another unit's cameras and not this
+        -- unit's. Unit names are compared on letters and digits only, so a different spelling of one unit is not "another".
+        'linkDoubt', case when t.ok and not exists (select 1 from public.camera_devices d
+              where regexp_replace(upper(d.unit_key), '[^A-Z0-9]', '', 'g') = regexp_replace(upper(r.unit_key), '[^A-Z0-9]', '', 'g')
+                and d.public_ip is not null and split_part(d.public_ip::text, '/', 1) = r.inhand_public_ip)
+          then (select string_agg(distinct d.unit_key, ', ') from public.camera_devices d
+                 where d.public_ip is not null and split_part(d.public_ip::text, '/', 1) = r.inhand_public_ip
+                   and regexp_replace(upper(d.unit_key), '[^A-Z0-9]', '', 'g') <> regexp_replace(upper(r.unit_key), '[^A-Z0-9]', '', 'g')) end,
+        'canRestart', nullif(r.inhand_device_id is not null and coalesce(r.status_source, '') not like 'Held:%'
+            and lower(coalesce(r.router_type, '')) not in ('mofi', 'cradlepoint') and coalesce(r.router_model, '') !~* '(mofi|cradlepoint)', false),
+        'restartAt', (select x.asked_at from inhand_private.router_restarts x where x.serial = upper(btrim(r.inhand_serial)) and x.state = 'sent' order by x.asked_at desc limit 1),
+        'restartBy', (select x.asked_by_name from inhand_private.router_restarts x where x.serial = upper(btrim(r.inhand_serial)) and x.state = 'sent' order by x.asked_at desc limit 1),
+        'nightDrops', nullif((select nd.night_days from inhand_private.router_night_drops nd where nd.unit_key = r.unit_key), 0))) order by r.unit_key)
+      from public.camera_unit_routers r
+      cross join lateral (select r.inhand_public_ip is not null
+          and r.status_source = 'InHand live pull' and r.reported_status = 'online'
+          and r.status_observed_at > now() - interval '75 minutes'
+          and not exists (select 1 from public.camera_unit_routers o
+                           where o.id <> r.id and o.inhand_public_ip = r.inhand_public_ip
+                             and o.status_source = 'InHand live pull' and o.reported_status = 'online'
+                             and o.status_observed_at > now() - interval '75 minutes') as ok) t
+      where nullif(btrim(r.inhand_serial), '') is not null), '[]'::jsonb),
+    'restartShopOnly', coalesce((select s.shop_only from inhand_private.restart_settings s where s.singleton), true),
+    'unmatched', coalesce((select jsonb_agg(jsonb_build_object('serial', u.serial, 'name', u.name, 'model', u.model,
+        'online', u.online, 'lastSeen', u.last_seen, 'at', u.observed_at) order by u.online desc, u.name)
+      from inhand_private.unmatched_routers u), '[]'::jsonb),
+    'units', coalesce((select jsonb_agg(k order by k) from (
+        select distinct d.unit_key k from public.camera_devices d
+         where nullif(btrim(d.unit_key), '') is not null
+           and not exists (select 1 from public.camera_unit_routers r where r.unit_key = d.unit_key and nullif(btrim(r.inhand_serial), '') is not null)) x), '[]'::jsonb));
+$function$;
