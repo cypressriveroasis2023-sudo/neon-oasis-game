@@ -111,3 +111,24 @@
 #root .operations-shell .router-workspace .router-check.router-check button{min-height:46px!important;height:auto!important;font-size:15px!important;white-space:normal!important}
 .router-check textarea{display:block;width:100%;min-height:110px;font-size:16px}
 .router-check .rc-pick select{white-space:nowrap!important;text-overflow:ellipsis}
+
+/* The whole row is a button. Keep its action visible inside the phone list. */
+.router-workspace .router-row-actions{display:grid;justify-items:end;gap:7px;flex:none}
+.router-row-actions .rc-fix,.router-row-actions .rc-view{display:inline-flex;align-items:center;justify-content:center;font-size:15px;min-height:44px;min-width:86px;border-radius:10px;padding:0 9px;font-weight:800;white-space:nowrap}
+.router-row-actions .rc-fix{background:linear-gradient(#f7e3ae,#d7b571);color:#1b160e}
+.router-row-actions .rc-view{border:1px solid #506783;color:#cfdeed}
+.router-workspace .router-repair{box-sizing:border-box;width:min(490px,94vw);max-width:94vw;max-height:90vh;max-height:90dvh;margin:auto;overflow:auto;overscroll-behavior:contain;border:1px solid #84704b;border-radius:17px;padding:0 14px 14px;background:#141e2c;color:#f7f3e9;box-shadow:0 12px 60px #0009}
+.router-workspace .router-repair[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.router-repair::backdrop{background:#040912cc}
+.router-repair .rc-dialog-head{display:flex;gap:12px;justify-content:space-between;align-items:center;position:sticky;top:0;background:#141e2c;padding:10px 0;border-bottom:1px solid #344159;z-index:1}
+.router-workspace .router-check-current a,.router-field-picker a,.router-match a,.router-unlinked a{display:flex;align-items:center;justify-content:center;text-align:center;min-height:46px;border:1px solid #79643d;border-radius:10px;color:#f2d59c;background:#2b251e;font-weight:700;line-height:1.4;font-size:15px;padding:8px;text-decoration:none}
+.router-workspace .router-field-picker,.router-workspace .router-match{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.router-workspace :is(.router-field-picker,.router-match) select{min-width:0;width:100%;max-width:100%;min-height:46px;font-size:16px}
+.router-unlinked-row:focus,.router-workspace .router-list>button:focus-visible{outline:2px solid #f2d59c;outline-offset:0}
+.router-workspace .router-unlinked-row{grid-template-columns:minmax(0,1fr) auto;overflow-wrap:anywhere}
+.router-workspace .router-unlinked-row>small{grid-column:1/-1}
+@media(max-width:700px){
+ .router-workspace .router-unlinked-row{grid-template-columns:minmax(0,1fr)}
+ .router-workspace .router-unlinked-pick input{width:0}
+ .router-workspace .router-repair{padding:0 10px 10px}
+}

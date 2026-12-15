@@ -41,7 +41,7 @@ const parentHtml = readFileSync(resolve(repo, 'tech-checks/index.html'), 'utf8')
   </script><script type="module" src="./operations-host.js"></script></body>`);
 const types = { '.html':'text/html', '.js':'text/javascript', '.css':'text/css', '.svg':'image/svg+xml', '.jpeg':'image/jpeg', '.jpg':'image/jpeg', '.png':'image/png', '.webp':'image/webp' };
 
-async function mount(page) {
+async function mount(page, query='') {
   const requests = [];
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -60,7 +60,7 @@ async function mount(page) {
     const data = request.path === '/api/routers' ? { items: [], source: 'camera_health', gpsAvailable: false, generatedAt: new Date().toISOString() } : request.path === '/api/session' ? { authorized:true, name:'Fixture owner', role:'Owner' } : { items:[] };
     return route.fulfill({ headers, contentType:'application/json', body:JSON.stringify(data) });
   });
-  await page.goto(appPath);
+  await page.goto(appPath + query);
   await expect(page.locator('#cosOperationsFrame')).toBeVisible();
   return { frame:page.frameLocator('#cosOperationsFrame'), requests };
 }
@@ -82,6 +82,13 @@ async function fillsViewport(page) {
   expect(dimensions.content).toBeLessThanOrEqual(dimensions.outerWidth);
   await expect(page.locator('#appView>.mobileTop')).toBeHidden();
 }
+
+test('router bookmark opens the authenticated Owner workspace on phones and desktops', async ({page}) => {
+  const {frame,requests}=await mount(page,'?routerView=1');
+  await expect(frame.getByRole('region',{name:'InHand Routers workspace'})).toBeVisible();
+  expect(await frame.locator('body').evaluate(()=>location.hash)).toBe('#inhand-routers');
+  await expect.poll(()=>requests.some(request=>request.path==='/api/routers')).toBe(true);
+});
 
 test('shared Operations menu opens tools, loads a workspace and closes with Escape', async ({ page }, testInfo) => {
   const { frame, requests } = await mount(page);

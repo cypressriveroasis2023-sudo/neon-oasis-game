@@ -392,6 +392,22 @@ test('a denied native Operations session remains read-only and shows retry',asyn
   await assertReadBoundary(page,state);
 });
 
+test('router bookmark opens the verified IT workspace on phones and desktops',async({page})=>{
+  const {frame,state}=await mount(page,options({deepLink:'?routerView=1'}));
+  await expect(frame.getByRole('region',{name:'InHand Routers workspace'})).toBeVisible();
+  expect(await frame.locator('body').evaluate(()=>location.hash)).toBe('#inhand-routers');
+  expect(await page.evaluate(()=>window.fixtureTokens)).toBeGreaterThan(0);
+  await expect.poll(()=>state.calls.some(call=>call.path==='/api/routers')).toBe(true);
+  await assertReadBoundary(page,state);
+  if(page.viewportSize().width<=900){
+    const nav=page.getByRole('navigation',{name:'IT daily views'});
+    await nav.getByRole('button',{name:'Check out / check in'}).click();
+    await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
+    await nav.getByRole('button',{name:'Fleet map & troubleshooting'}).click();
+    await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);
+  }
+});
+
 test('phone IT exposes only held check-in/check-out when rollout is unavailable',async({page})=>{
   test.setTimeout(30000);
   await phone(page);
