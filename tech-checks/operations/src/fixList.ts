@@ -61,7 +61,10 @@ export type TrackerNeed = 'already_linked' | 'placement_held' | 'name_differs' |
   | 'has_identity' | 'tracker_mhelp_disagree' | 'no_tracker_ip' | 'no_check' | 'device_taken' | string;
 export type TrackerUnit = {productId: string; unitNumber: string; category: string; customer: string; unitId: string | null; trackerName: string;
   deviceId: string | null; checkStatus: string; checkedAt: string | null; checkReason: string; verdict: 'link' | 'needs'; need: TrackerNeed | null};
-export type TrackerRead = {boardAt: string | null; items: TrackerUnit[]};
+/** A Field Recon the saved board shows Unknown or Down, with each Reconeyez detector of its site (15 Dec 2026). */
+export type ReconDetector = {name: string; status: string; observedAt: string | null; battery: number | null};
+export type ReconUnit = {productId: string; unitNumber: string; status: 'unverified' | 'offline'; site: string; detectors: ReconDetector[]};
+export type TrackerRead = {boardAt: string | null; items: TrackerUnit[]; recons: ReconUnit[]};
 export type TrackerLinked = {saved: number; savedProductIds: string[]; refused: {productId: string; unitNumber: string; need: string}[]};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -81,7 +84,15 @@ export function parseTrackerRead(v: any): TrackerRead {
       trackerName: str(i.trackerName, 120), deviceId, checkStatus: str(i.checkStatus, 20), checkedAt: typeof i.checkedAt === 'string' ? i.checkedAt : null,
       checkReason: str(i.checkReason, 400), verdict: ready ? 'link' : 'needs', need: ready ? null : (str(i.need, 40) || 'no_check')}];
   });
-  return {boardAt: typeof v.boardAt === 'string' ? v.boardAt : null, items};
+  const recons = Array.isArray(v.recons) ? v.recons.flatMap((r: any): ReconUnit[] => {
+    if (!r || !AN.test(String(r.productId)) || !str(r.unitNumber) || !['unverified', 'offline'].includes(r.status)) return [];
+    const detectors = Array.isArray(r.detectors) ? r.detectors.slice(0, 40).flatMap((d: any): ReconDetector[] => d && str(d.name, 120) ? [{
+      name: d.name, status: str(d.status, 20) || 'unknown',
+      observedAt: typeof d.observedAt === 'string' && Number.isFinite(Date.parse(d.observedAt)) ? d.observedAt : null,
+      battery: typeof d.battery === 'number' && Number.isFinite(d.battery) && d.battery >= 0 && d.battery <= 100 ? d.battery : null}] : []) : [];
+    return [{productId: String(r.productId), unitNumber: r.unitNumber, status: r.status, site: str(r.site, 160), detectors}];
+  }) : [];
+  return {boardAt: typeof v.boardAt === 'string' ? v.boardAt : null, items, recons};
 }
 
 export function parseTrackerLinked(v: any): TrackerLinked {

@@ -25,7 +25,7 @@ import {batteryHealthText, powerFoldLine} from './boardPower';
 import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere} from './boardFix';
-import {trackerLinks, trackerOutcome, trackerNeedSteps} from './boardTrackers';
+import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
 import {downView, tabLabel, decisions, headline, alignWithBoard} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
@@ -1075,7 +1075,7 @@ async function loadFix(){
   try{ const r = await hooks.fix.read(); FX.holds=r.holds; FX.holdsError=r.holdsError||""; FX.recent=r.recent||[]; FX.loaded=true; }
   catch(e){ FX.holdsError=(e && e.message) || "The mHelp name holds could not be read."; }
   if(typeof hooks.fix.trackers==="function"){
-    try{ const t = await hooks.fix.trackers(); TR.items=t.items; TR.boardAt=t.boardAt; TR.err=""; }
+    try{ const t = await hooks.fix.trackers(); TR.items=t.items; TR.recons=t.recons||[]; TR.boardAt=t.boardAt; TR.err=""; }
     catch(e){ TR.err=(e && e.message) || "The unknown Sniper list could not be read."; }
   }
   if(S.view==="punch" && S.psec==="fix") drawPunch();
@@ -1083,18 +1083,19 @@ async function loadFix(){
 /* Unknown Snipers and CAM Vs (James, 15 Dec 2026: "there should be a button where i can push it and it fixes what the
    issues are and if its not fixed it will tell me what i need to do"). One big button links every unit the server
    says is ready to its 2027 tracker unit; the rest each say what to do. The server re-checks every line. */
-const TR = { items:null, boardAt:null, err:"", busy:false, said:null, tone:"work" };
+const TR = { items:null, recons:[], boardAt:null, err:"", busy:false, said:null, tone:"work" };
 function trSay(text, tone){ TR.said=text; TR.tone=tone||"work"; if(S.view==="punch" && S.psec==="fix") drawFix(); }
 function trPanel(can){
-  if(!hooks || !hooks.fix || typeof hooks.fix.trackers!=="function") return null;
-  if(!TR.items) return TR.err ? h("div",{class:"trk"},h("div",{class:"fsaid down",text:TR.err})) : null;
+  if(!hooks || !hooks.fix || typeof hooks.fix.trackers!=="function") return [];
+  if(!TR.items) return TR.err ? [h("div",{class:"trk"},h("div",{class:"fsaid down",text:TR.err}))] : [];
+  const rec = reconPanel();
+  if(!TR.items.length && !TR.said) return rec ? [rec] : [];
   const ready = TR.items.filter(i=>i.verdict==="link"), waiting = TR.items.filter(i=>i.need==="already_linked"), needs = TR.items.filter(i=>i.verdict!=="link" && i.need!=="already_linked");
-  if(!TR.items.length && !TR.said) return null;
   const go = can && ready.length ? h("button",{class:"trgo",type:"button",disabled:TR.busy||!!FX.busy,onclick:()=>fixTrackers()},
     TR.busy ? "Fixing…" : "Fix "+ready.length+" unknown Sniper"+(ready.length===1?"":"s")+" now") : null;
   const sub = [ready.length ? ready.length+" can be fixed with one press: COS links each to its 2027 tracker unit and its camera check." : "",
     waiting.length ? waiting.length+" are linked and show on the next board run." : "", needs.length ? needs.length+" need you; each says what to do." : ""].filter(Boolean).join(" ");
-  return h("div",{class:"trk"},
+  return [h("div",{class:"trk"},
     h("h3",{text:"Unknown Snipers and CAM Vs: "+TR.items.filter(i=>i.need!=="already_linked").length}),
     sub ? h("p",{class:"trsub",text:sub}) : null,
     !can && ready.length ? h("p",{class:"trsub",text:"The Fix button is for the COS Owner."}) : null,
@@ -1103,6 +1104,22 @@ function trPanel(can){
       return h("div",{class:"fixc s-unknown"},
         h("div",{class:"fhead"},h("button",{class:"fname",type:"button",disabled:!uv,onclick:()=>{ if(uv) openUnit(uv.id); }},u.unitNumber)),
         h("div",{class:"fwhat",text:st[0]}), h("ol",null,h("li",{text:st[1]})),
+        uv ? h("div",{class:"frow"},h("button",{class:"fopen",type:"button",onclick:()=>openUnit(uv.id)},"Open unit")) : null); })),
+    rec].filter(Boolean);
+}
+/* Recons the board shows Unknown or Down (James, 15 Dec 2026: "Yes" to the Fix list saying what to do for each one).
+   Each card names the detector that keeps the Recon from reading online and what to do at the site. */
+function reconPanel(){
+  const list = TR.recons || [];
+  if(!list.length) return null;
+  return h("div",{class:"trk"},
+    h("h3",{text:"Recons that need you: "+list.length}),
+    h("p",{class:"trsub",text:"Each one says which detector keeps it Unknown or Down, and what to do at the site."}),
+    ...list.map(u=>{ const uv = S.vmap ? Object.values(S.vmap).find(v=>v && ((v.u && String(v.u.pid||"")===u.productId) || v.name===u.unitNumber)) : null;
+      return h("div",{class:"fixc "+(uv ? "s-"+uv.status : "s-unknown")},
+        h("div",{class:"fhead"},h("button",{class:"fname",type:"button",disabled:!uv,onclick:()=>{ if(uv) openUnit(uv.id); }},
+          u.unitNumber+(u.status==="offline" ? " · Down" : " · Unknown"))),
+        ...reconProblems(u).flatMap(p=>[h("div",{class:"fwhat",text:p.what}), h("ol",null,h("li",{text:p.do}))]),
         uv ? h("div",{class:"frow"},h("button",{class:"fopen",type:"button",onclick:()=>openUnit(uv.id)},"Open unit")) : null); }));
 }
 async function fixTrackers(){
@@ -1145,7 +1162,7 @@ function drawFix(){
   const recent = (FX.recent||[]).filter(r=>r.result==="fixed"||r.result==="applied"||r.result==="released").slice(0,8)
     .map(r=>h("div",{class:"fixdone",text:(r.unit||r.key)+": "+({fixed:"fixed",applied:"changed in COS",released:"mHelp hold taken off"}[r.result])+" by "+r.by+", "+when(Date.parse(r.at)/1000)}));
   const trk = trPanel(can);
-  $("punchList").replaceChildren(...(trk ? [trk] : []), ...(cards.length ? cards : trk ? [] : [h("div",{class:"empty",text:"Nothing to fix right now."})]),
+  $("punchList").replaceChildren(...trk, ...(cards.length ? cards : trk.length ? [] : [h("div",{class:"empty",text:"Nothing to fix right now."})]),
     ...(recent.length ? [h("h3",{text:"Fixed in the last 7 days"}),...recent] : []));
 }
 /* Ask every source for a reading now, wait for it, and load it onto the board. */

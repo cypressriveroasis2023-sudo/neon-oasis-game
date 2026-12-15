@@ -41,3 +41,29 @@ test('every reason has plain steps that end in what to do', () => {
   }
   assert.match(trackerNeedSteps({need: 'name_differs', unitNumber: 'SNIPER 317 ES', trackerName: 'Sniper 317', customer: ''})[1], /Rename/);
 });
+
+test('each Recon says which detector keeps it Unknown or Down and what to do', async () => {
+  const {reconProblems} = await import('../src/cosBoard/boardTrackers.ts');
+  const {parseTrackerRead} = await import('../src/fixList.ts');
+  const now = Date.parse('2026-12-15T22:20:00Z');
+  const read = parseTrackerRead({contract: 'COS_FIX_TRACKER_UNITS_V1', items: [], recons: [
+    {productId: '2253023', unitNumber: 'RECON II 005', status: 'unverified', site: 'RII005 - Newmark/Gembler', detectors: [
+      {name: 'Camera 1: F1DC', status: 'online', battery: 72, observedAt: '2026-12-15T18:37:00+00:00'},
+      {name: 'Camera 2: E8C5', status: 'unknown', battery: null, observedAt: null}]},
+    {productId: '2161656', unitNumber: 'Recon II 022', status: 'unverified', site: 'RII022', detectors: [
+      {name: 'Camera 1: D313', status: 'offline', battery: 3, observedAt: '2026-12-14T01:19:33+00:00'},
+      {name: 'Camera 5: E182', status: 'online', battery: 38, observedAt: '2026-12-15T22:07:00+00:00'}]},
+    {productId: '2161848', unitNumber: 'Recon II 024', status: 'offline', site: 'RII-024', detectors: [
+      {name: 'CAM 1: CB43', status: 'offline', battery: 97, observedAt: '2026-12-15T21:34:33+00:00'}]},
+    {productId: 'bad', unitNumber: 'X', status: 'unverified', detectors: []},
+    {productId: '7', unitNumber: 'Recon II 030', status: 'unverified', site: '', detectors: 'nope'}]});
+  assert.equal(read.recons.length, 4);
+  const [r005, r022, r024, r030] = read.recons.map(r => reconProblems(r, now));
+  assert.deepEqual(r005.map(p => p.what), ['Camera 2: E8C5 has never reported to Reconeyez.']);
+  assert.match(r005[0].do, /remove it from RII005 - Newmark\/Gembler in Reconeyez/);
+  assert.deepEqual(r022.map(p => p.what), ['Camera 1: D313 battery is at 3%, last heard 45 hr ago.']);
+  assert.match(r022[0].do, /Swap or charge/);
+  assert.deepEqual(r024.map(p => p.what), ['CAM 1: CB43 reports offline (45 min ago).']);
+  assert.match(r030[0].what, /no Reconeyez site linked/);
+  assert.deepEqual(parseTrackerRead({contract: 'COS_FIX_TRACKER_UNITS_V1', items: []}).recons, []);
+});
