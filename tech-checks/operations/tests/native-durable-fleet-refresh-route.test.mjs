@@ -72,6 +72,8 @@ function fixture(who=owner,options={}){
    if(options.truncated?.claim&&!lost.claim){lost.claim=true;return cut('{"claimed":tr');}
    return json({claimed:true,leaseRemainingMs:options.leaseRemainingMs??176000});}
   if(path==='/rest/v1/rpc/cos_fleet_board_history')return json({items:[]});
+  // Owner-confirmed tracker links (James, 15 Dec 2026): read once per run, after the three sources.
+  if(path==='/rest/v1/rpc/cos_owner_tracker_links_read_v1')return json({contract:'COS_OWNER_TRACKER_LINKS_V1',links:[]});
   if(path==='/rest/v1/rpc/cos_fleet_board_begin'){
    assert.match(body.p_request,/^[a-f0-9-]{36}$/,'every lease request carries a request token');
    if(requests[body.p_request])return json({id:requests[body.p_request],replayed:true});
@@ -96,8 +98,8 @@ test('recorded refresh dispatch is outside GET-only routing and hash matches',()
 });
 for(const [label,who] of [['Owner',owner],['IT one',it],['IT two',secondIt]])test(label+' POST refresh reaches lease and completes all three sources',async()=>{
  const f=fixture(who),r=await f.request();assert.equal(r.status,200,JSON.stringify(r.body));assert.deepEqual(r.body,f.saved);assert.equal(f.tasks.length,1);assert.deepEqual(f.sources,['/api/product-connections','/api/fleet-map-source','/api/camera-health/summary-v3']);
- const rpcs=f.calls.filter(c=>c.path.includes('/rpc/'));const names=rpcs.map(c=>c.path.split('/').at(-1));assert.equal(names[0],'cos_fleet_board_begin');assert.deepEqual(names.filter(n=>!n.endsWith('status')),['cos_fleet_board_begin','cos_fleet_board_claim','cos_fleet_board_progress','cos_fleet_board_progress','cos_fleet_board_progress','cos_fleet_board_finish']);assert.ok(!names.includes('cos_fleet_board_read')&&!names.includes('cos_fleet_board_stage'));assert.equal(rpcs[0].body.p_force,true);assert.match(rpcs[0].body.p_request,/^[a-f0-9-]{36}$/);
- const finish=rpcs.find(c=>c.path.endsWith('finish'));assert.equal(finish.body.p_run,recordId);assert.match(finish.body.p_producer,/^[a-f0-9-]{36}$/);assert.equal(finish.body.p_producer,f.claims[recordId]);assert.ok(rpcs.filter(c=>c.path.endsWith('progress')).every(c=>c.body.p_producer===f.claims[recordId]));assert.equal(finish.body.p_payload.contract,'COS_SAVED_FLEET_BOARD_V1');assert.deepEqual(finish.body.p_diagnostics.steps.map(x=>[x.step,x.ok,x.attempts]),[['connections',true,1],['map',true,1],['health',true,1],['project',true,undefined]]);
+ const rpcs=f.calls.filter(c=>c.path.includes('/rpc/'));const names=rpcs.map(c=>c.path.split('/').at(-1));assert.equal(names[0],'cos_fleet_board_begin');assert.deepEqual(names.filter(n=>!n.endsWith('status')),['cos_fleet_board_begin','cos_fleet_board_claim','cos_fleet_board_progress','cos_fleet_board_progress','cos_fleet_board_progress','cos_owner_tracker_links_read_v1','cos_fleet_board_finish']);assert.ok(!names.includes('cos_fleet_board_read')&&!names.includes('cos_fleet_board_stage'));assert.equal(rpcs[0].body.p_force,true);assert.match(rpcs[0].body.p_request,/^[a-f0-9-]{36}$/);
+ const finish=rpcs.find(c=>c.path.endsWith('finish'));assert.equal(finish.body.p_run,recordId);assert.match(finish.body.p_producer,/^[a-f0-9-]{36}$/);assert.equal(finish.body.p_producer,f.claims[recordId]);assert.ok(rpcs.filter(c=>c.path.endsWith('progress')).every(c=>c.body.p_producer===f.claims[recordId]));assert.equal(finish.body.p_payload.contract,'COS_SAVED_FLEET_BOARD_V1');assert.deepEqual(finish.body.p_diagnostics.steps.map(x=>[x.step,x.ok,x.attempts]),[['connections',true,1],['map',true,1],['health',true,1],['ownerTrackerLinks',true,undefined],['project',true,undefined]]);
  // No dedicated worker in this fixture: one declined hand-off, then the batch runs here.
  assert.deepEqual(f.hops,['https://platform.example/functions/v1/cos-fleet-board-producer']);
 });
