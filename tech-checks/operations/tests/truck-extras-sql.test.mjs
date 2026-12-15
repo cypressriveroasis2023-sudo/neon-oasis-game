@@ -361,7 +361,8 @@ test('a signed IT receipt puts truck units on the truck, records the holder, and
   await accept(h2);
   my = await call(josh, 'truck_my_v1');
   assert.ok(kind(my, 'Solar Spotter').slot?.tag === '453' || kind(my, 'Solar Spotter').extras.some(x => x.tag === '453'));
-  assert.equal(my.from_it.length, 0);
+  // Josh may still have older units from earlier tests waiting; this one is not among them
+  assert.deepEqual(my.from_it.filter(x => x.tag === '453'), []);
 
   // an installation handoff is not truck stock: nothing goes on the truck
   const inst = await equipment('Sniper', '454');
