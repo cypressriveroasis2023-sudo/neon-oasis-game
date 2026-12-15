@@ -17,11 +17,15 @@ async function itHome(page,size,seedHandoff=true){
  await page.addScriptTag({type:'module',url:'/tech-checks/ticketfree-returns/host.js'});
  // A computer opens on the fleet board; its Tech Check tab asks for the handoff desk (as COS does).
  if(size.width>900){await expect(page.locator('#cosITDailyFrame')).toBeAttached();await page.waitForTimeout(1500);
+  // wait for the board to finish opening, or it takes the screen back after the desk opens
+  await expect(page.frameLocator('#cosITDailyFrame').getByText(/Opening your board/)).toHaveCount(0,{timeout:20000}).catch(()=>{});
+  await expect(page.getByText(/Opening your board/)).toHaveCount(0,{timeout:20000}).catch(()=>{});
   // the board may still be opening; ask again until the desk is there
   await expect.poll(async()=>page.evaluate(()=>{const frame=document.getElementById('cosITDailyFrame');
    if(frame)dispatchEvent(new MessageEvent('message',{origin:location.origin,source:frame.contentWindow,data:{type:'COS_OPERATIONS_NAVIGATE',route:'it'}}));
    return !!document.querySelector('#cosITDailyHost [data-cos-start-here]');}),{timeout:20000,intervals:[500,1000,2000]}).toBe(true);}
- await expect(page.locator('[data-cos-start-here]')).toBeVisible();await page.waitForTimeout(600);
+ await expect(page.locator('[data-cos-start-here]')).toBeVisible();
+ if(size.width>900){await page.waitForTimeout(1500);await expect(page.locator('[data-cos-start-here]')).toBeVisible();}await page.waitForTimeout(600);
  return page.locator('[data-cos-start-here]');
 }
 const closeSheet=async page=>{await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);};
