@@ -20,21 +20,37 @@ const b64d = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 type AU = { ts: number; nals: Uint8Array[]; key: boolean };
 
-export async function pullClip(host: string, port: number, replayPath: string, t: number, seconds: number, u: string, p: string, fast: boolean, budgetMs: number) {
-  let timer: number | undefined;
-  const conn = await Promise.race([Deno.connect({ hostname: host, port }),
-    new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("connect timed out")), 8000); })]).finally(() => clearTimeout(timer));
+/** opts.tunnel: reach the camera through its web port instead (RTSP over HTTP: the camera's own GET/POST tunnel), for a
+ *  unit whose router forwards the web port but not the video port (15 Dec 2026: SS018_1, SS263_2). Read-only as before.
+ *  opts.waitMs: how long to wait for the camera's next bytes (default 8 s). */
+export async function pullClip(host: string, port: number, replayPath: string, t: number, seconds: number, u: string, p: string, fast: boolean, budgetMs: number, opts: { tunnel?: boolean; waitMs?: number } = {}) {
   const enc = new TextEncoder(), dec = new TextDecoder("latin1");
+  const dial = async () => { let timer: number | undefined;
+    return await Promise.race([Deno.connect({ hostname: host, port }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("connect timed out")), 8000); })]).finally(() => clearTimeout(timer)); };
+  const conn = await dial();
+  let out: Deno.Conn = conn;   // where requests go: the same connection, or the tunnel's POST side
   let buf = new Uint8Array(0); let cseq = 0; let auth: any = null; let session = "";
-  const t0 = Date.now(); const deadline = t0 + budgetMs;
+  const t0 = Date.now(); const deadline = t0 + budgetMs; const waitMs = opts.waitMs ?? 8000;
   const fill = async () => {
     const c = new Uint8Array(524288);
     const left = deadline - Date.now(); if (left <= 0) throw new Error("time budget");
-    const n = await Promise.race([conn.read(c), new Promise<null | "to">((r) => setTimeout(() => r("to"), Math.min(8000, left)))]);
+    const n = await Promise.race([conn.read(c), new Promise<null | "to">((r) => setTimeout(() => r("to"), Math.min(waitMs, left)))]);
     if (n === "to") throw new Error("camera stopped sending");
     if (n === null) throw new Error("camera closed the stream");
     buf = buf.length ? cat([buf, c.subarray(0, n as number)]) : c.slice(0, n as number);
   };
+  const put = (text: string) => out.write(enc.encode(out === conn ? text : btoa(text)));
+  if (opts.tunnel) {
+    const cookie = "cos" + globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 22);
+    const hdr = `Host: ${host}:${port}\r\nx-sessioncookie: ${cookie}\r\nPragma: no-cache\r\nCache-Control: no-cache\r\nUser-Agent: COS\r\n`;
+    await conn.write(enc.encode(`GET ${replayPath} HTTP/1.0\r\n${hdr}Accept: application/x-rtsp-tunnelled\r\n\r\n`));
+    while (true) { const s0 = dec.decode(buf.subarray(0, Math.min(buf.length, 4000))); const he = s0.indexOf("\r\n\r\n");
+      if (he >= 0) { if (!/^HTTP\/1\.\d 200/.test(s0) || !/x-rtsp-tunnelled/i.test(s0.slice(0, he))) { conn.close(); throw new Error("tunnel refused: " + s0.split("\r\n")[0]); } buf = buf.subarray(he + 4); break; }
+      await fill(); }
+    out = await dial();
+    await out.write(enc.encode(`POST ${replayPath} HTTP/1.0\r\n${hdr}Content-Type: application/x-rtsp-tunnelled\r\nContent-Length: 32767\r\nExpires: Sun, 9 Jan 1972 00:00:00 GMT\r\n\r\n`));
+  }
   const readResp = async () => {
     while (true) {
       while (buf.length >= 4 && buf[0] === 0x24) { const len = (buf[2] << 8) | buf[3]; if (buf.length < 4 + len) break; buf = buf.subarray(4 + len); }
@@ -50,7 +66,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       cseq++;
       let h = `${method} ${url} RTSP/1.0\r\nCSeq: ${cseq}\r\nUser-Agent: COS\r\n${session ? `Session: ${session}\r\n` : ""}${extra}`;
       if (auth) h += `Authorization: ${await dig(auth, method, url)}\r\n`;
-      await conn.write(enc.encode(h + "\r\n"));
+      await put(h + "\r\n");
       const r = await readResp();
       const code = Number(r.head.split(" ")[1]);
       const ch = (r.head.match(/WWW-Authenticate:\s*(Digest[^\r\n]+)/i) || [])[1];
@@ -129,10 +145,10 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       if (seconds === 0 && aus.length >= 2) { aus.length = 1; break; }
       if (Date.now() > deadline - 1500) { stopReason = "time budget"; break; }
     }
-    try { await conn.write(enc.encode(`TEARDOWN ${cb} RTSP/1.0\r\nCSeq: ${++cseq}\r\nSession: ${session}\r\n\r\n`)); } catch { /* */ }
+    try { await put(`TEARDOWN ${cb} RTSP/1.0\r\nCSeq: ${++cseq}\r\nSession: ${session}\r\n\r\n`); } catch { /* */ }
   } catch (e) {
     stopReason = String((e as any)?.message || e);
-  } finally { try { conn.close(); } catch { /* */ } }
+  } finally { try { conn.close(); } catch { /* */ } if (out !== conn) try { out.close(); } catch { /* */ } }
   return { aus, sps, pps, vps, hevc, width, height, playHead, stopReason, wallMs: Date.now() - t0 };
 }
 
