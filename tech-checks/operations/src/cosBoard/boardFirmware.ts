@@ -245,13 +245,21 @@ export function makeFirmware(dep){
     timer=setTimeout(read,error?30000:jobs.some(fwBusy)?10000:modal.open?30000:120000);
   }
   function publish(next){
+    const running=new Set(jobs.filter(fwBusy).map(j=>j.id));
     jobs=next.slice().sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
     drawActivity();
     for(const d of cards.values()){
-      // Keep a completed result on the card until the user asks for a new check.
-      for(const j of unitJobs(d)) if(fwBusy(j)) d.follow.add(j.id);
+      const recent=unitJobs(d);
+      for(const j of recent) if(fwBusy(j)) d.follow.add(j.id);
+      // Refresh an open card once after verification. Its previous scan may be from before the restart.
+      if(recent.some(j=>j.state==='done' && running.has(j.id))){
+        if(d.busy==='check') d.recheck=true;
+        else if(d.el.isConnected && d.el.open) void check(d);
+        else { d.cams=null; d.live=false; d.sure=null; }
+      }
       if(d.el.isConnected) draw(d);
     }
+    dep.onStatus?.();
   }
   async function read(){
     if(!allowed() || reading || document.hidden) return;
@@ -260,16 +268,32 @@ export function makeFirmware(dep){
     try{
       const r=await api.jobs();
       if(!allowed() || start!==revision) return;
-      if(!r.ok){ error=r.error; drawActivity(); return; }
+      if(!r.ok){ error=r.error; drawActivity(); dep.onStatus?.(); return; }
       error=''; loaded=true; publish(r.data);
-    }catch{ if(start===revision){ error='Firmware activity is unavailable.'; drawActivity(); } }
+    }catch{ if(start===revision && allowed()){ error='Firmware activity is unavailable.'; drawActivity(); dep.onStatus?.(); } }
     finally{ reading=false; refresh.disabled=false; schedule(); }
   }
   function visibility(){ if(document.hidden) clearTimeout(timer); else void read(); }
   document.addEventListener('visibilitychange',visibility);
   void read();
 
-  function unitJobs(d){ return jobs.filter(j=>j.unit===d.unit); }
+  // Activity includes history. Only the newest request per camera belongs on the live card.
+  function unitJobs(d){
+    const newest=new Map();
+    for(const j of jobs) if(j.unit===d.unit && !newest.has(j.camera_id)) newest.set(j.camera_id,j);
+    return [...newest.values()];
+  }
+  const matchesResult=(j,c)=>c?.state==='current' && c.verified && c.serial===j.serial && c.model===j.model && c.version===j.latest;
+  function providerNote(v){
+    if(!allowed() || error || v.u.s!=='v' || !v.u.t) return '';
+    const d=cards.get(v.k);
+    const recent=unitJobs({unit:v.k.trim().toUpperCase()});
+    const active=recent.find(j=>fwBusy(j) && !['queued','checking'].includes(j.state));
+    if(active) return fwName(active.camera)+' has a firmware update in progress. It may go offline during restart.';
+    const done=recent.find(j=>j.state==='done' && Date.parse(j.updated_at)>v.u.t*1000 &&
+      !d?.msg && (!d?.cams || matchesResult(j,d.cams.find(c=>c.id===j.camera_id))));
+    return done ? 'COS verified firmware on '+fwName(done.camera)+' at '+stamp(done.updated_at)+'. Waiting for a newer Star4Live reading.' : '';
+  }
   function box(v){
     if(dep.can()!==true || stopped || !v.u || v.mhOnly) return null;
     const unit=v.k.trim().toUpperCase();
@@ -301,7 +325,13 @@ export function makeFirmware(dep){
       if(r.data.unit!==d.unit){ d.msg='The check returned a different unit. Check again.'; return; }
       d.live=r.data.live; d.cams=r.data.cameras;
     }catch{ d.msg='The camera check did not finish. Try again.'; }
-    finally{ d.busy=''; draw(d); }
+    finally{
+      d.busy='';
+      const again=d.recheck && d.el.isConnected && d.el.open;
+      d.recheck=false;
+      if(again) void check(d);
+      else { draw(d); dep.onStatus?.(); }
+    }
   }
 
   // Both confirmation buttons submit exactly the reviewed list. No browser loops start cameras.
@@ -334,10 +364,9 @@ export function makeFirmware(dep){
     const recent=unitJobs(d);
     const overlays=new Map();
     for(const j of recent){
-      if(overlays.has(j.camera_id)) continue;
       const cam=d.cams?.find(c=>c.id===j.camera_id);
-      if(fwBusy(j) || d.follow.has(j.id) || (j.state==='done' && cam?.state==='current' && cam.verified &&
-        cam.model===j.model && cam.serial===j.serial && cam.version===j.latest)) overlays.set(j.camera_id,j);
+      if(fwBusy(j) || (attention.has(j.state) && d.follow.has(j.id)) ||
+        (j.state==='done' && matchesResult(j,cam))) overlays.set(j.camera_id,j);
     }
     const cams=[...overlays.values(),...(d.cams||[]).filter(c=>!overlays.has(c.id))];
     const busy=cams.some(fwBusy);
@@ -368,5 +397,5 @@ export function makeFirmware(dep){
     if(modal.open) modal.close();
     badge.remove(); modal.remove(); cards.clear(); jobs=[];
   }
-  return {box,destroy};
+  return {box,destroy,providerNote};
 }
