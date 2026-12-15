@@ -133,7 +133,12 @@ test('a long stretch comes back to back, picks up after a short part, skips unre
   expect(asked.filter(a => a.action === 'clip' && a.to === 'drive').map(a => [a.begin - b, a.seconds])).toEqual([[0, 55], [20, 55], [75, 55], [160, 55], [215, 55], [270, 30]]);
   await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-search-msg')?.textContent || '')).toBe('6 clips are in Drive.');
   // straight to Drive: one pull, no copy on the phone first
+  // the choice shows which one is on, and it is not the To time (15 Dec: both were FT.to, so neither lit and Drive broke To)
+  const pressed = () => inBoard(host, root => [...root.querySelectorAll('#footBody .ft-dest button')].map(x => x.textContent + '=' + x.getAttribute('aria-pressed')));
+  expect(await pressed()).toEqual(['To this phone=true', 'Straight to Drive=false']);
   await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-dest button')].find(x => x.textContent === 'Straight to Drive').click());
+  expect(await pressed()).toEqual(['To this phone=false', 'Straight to Drive=true']);
+  expect(await inBoard(host, root => root.querySelector('#footBody input[aria-label="To"]').value)).toBe('05:09');
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-dest small').textContent)).toContain('“Police review”');
   await inBoard(host, root => { const t = root.querySelector('#footBody .ft-cam input[type="time"]'); t.value = '05:03:00'; t.dispatchEvent(new Event('change')); });
   await inBoard(host, root => { const l = root.querySelector('#footBody .ft-cam select'); l.value = '60'; l.dispatchEvent(new Event('change')); });
