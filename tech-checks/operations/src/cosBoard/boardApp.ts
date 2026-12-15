@@ -124,7 +124,7 @@ const WALL_CSS = `
 @media (prefers-reduced-motion:reduce){.wage.wupd::after{animation:none}}
 @keyframes wshim{0%{background-position:100% 0}100%{background-position:0 0}}
 @media (prefers-reduced-motion:reduce){.wpic img.wwait{animation:none}}
-.wpic.big{aspect-ratio:auto;max-height:70vh;border-radius:10px;overflow:hidden}.wpic.big video{object-fit:contain;max-height:70vh}
+.wpic.big{aspect-ratio:auto;max-height:70vh;border-radius:10px;overflow:hidden}.wpic.big video,.wpic.big img{object-fit:contain;max-height:70vh;width:100%}
 .wnone{font-size:12px;opacity:.7;padding:10px;text-align:center}
 .wkind{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:rgba(5,7,10,.72);color:#ffd98a}
 .wst{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:800;text-transform:uppercase;background:#2fb867;color:#062012}
@@ -3775,7 +3775,7 @@ cleanups.push(()=>clearInterval(dnTick));
    "I want to be able to view the cameras last image on each camera. Is there a way to get a video wall and see what is up
    or down?" Every Alibi camera's last picture (refreshed about every 2 hours, and on tap), with that camera's own up/down
    from the board's reading. Pictures load only as they scroll into view. Read-only at the cameras. */
-const WALL = { cams:null, drops:null, at:0, f:"field", q:"", open:null, busy:false, msg:"", io:null };
+const WALL = { cams:null, drops:null, at:0, f:"field", q:"", open:null, aopen:null, busy:false, msg:"", io:null };
 async function loadWall(){
   if(!hooks || !hooks.wall || typeof hooks.wall.read!=="function") return;
   try{
@@ -4107,7 +4107,7 @@ function avigFor(v){
 function avigImg(p){
   const img=h("img",{alt:"","aria-hidden":"true",decoding:"async"});
   WALL.apics=WALL.apics||new Map();
-  const key=p.device+"-"+p.port+"@"+p.at, have=WALL.apics.get(key);
+  const key=p.device+"-"+p.port+"-"+p.camera+"@"+p.at, have=WALL.apics.get(key);
   if(have){ img.src=have; return img; }
   img.className="wwait";
   const show=()=>{
@@ -4139,7 +4139,7 @@ function drawWall(){
   // a Recon unit with photos shows one tile per detector
   list=list.flatMap(x=>{ const r=x.unitOnly && reconFor(x.v); return r ? r.map(p=>Object.assign({},x,{recon:p,c:Object.assign({},x.c,{id:"r:"+p.id,camera:p.name})})) : [x]; });
   // a Sniper or CAM V with pictures shows one tile per camera
-  list=list.flatMap(x=>{ const a=x.unitOnly && avigFor(x.v); return a ? a.map(p=>Object.assign({},x,{avig:p,c:Object.assign({},x.c,{id:"a:"+p.device+"-"+p.port,camera:p.camera})})) : [x]; });
+  list=list.flatMap(x=>{ const a=x.unitOnly && avigFor(x.v); return a ? a.map(p=>Object.assign({},x,{avig:p,c:Object.assign({},x.c,{id:"a:"+p.device+"-"+p.port+"-"+p.camera,camera:p.camera})})) : [x]; });
   if(want) list=list.filter(x=>[x.c.unit,x.c.camera,x.site].some(t=>t && squash(t).includes(want)));
   const rank={down:0,issues:1,unknown:2,up:3,shop:4};
   list=list.slice().sort((a,b)=>(rank[a.ust]??5)-(rank[b.ust]??5) || a.c.unit.localeCompare(b.c.unit,undefined,{numeric:true}) || a.c.camera.localeCompare(b.c.camera,undefined,{numeric:true}));
@@ -4157,10 +4157,10 @@ function drawWall(){
       h("div",{class:"wcap"},h("b",{text:p.name}),h("small",{text:[x.v.name,x.site,p.battery!=null?"battery "+p.battery+"%":""].filter(Boolean).join(" · ")})));
   };
   const avigTile=x=>{ const p=x.avig, old=wallOld(p.at);
-    return h("button",{class:"wtile wrecon w-"+x.st,type:"button","aria-label":p.camera+", "+x.v.name+", "+LABEL[x.st],onclick:()=>openUnit(x.v.id)},
+    return h("button",{class:"wtile wrecon w-"+x.st,type:"button","aria-label":p.camera+", "+x.v.name+", "+LABEL[x.st],onclick:()=>{ WALL.open=null; WALL.aopen={p, v:x.v, site:x.site, st:x.st}; WALL.msg=""; drawWallBig(); }},
       h("div",{class:"wpic"},avigImg(p),
         h("span",{class:"wst",text:LABEL[x.st]}),
-        h("span",{class:"wage"+(old?" old":""),text:wallAge(p.at)}),
+        h("span",{class:"wage"+(old?" old":""),text:(p.src==="watchful" ? "Watchful alarm · " : "")+wallAge(p.at)}),
         p.skip ? h("span",{class:"wfail",text:"Last try failed"}) : null),
       h("div",{class:"wcap"},h("b",{text:p.camera}),h("small",{text:[x.v.name,x.site].filter(Boolean).join(" · ")})));
   };
@@ -4169,7 +4169,7 @@ function drawWall(){
     if(x.avig) return avigTile(x);
     if(x.unitOnly) return unitTile(x);
     const c=x.c, old=wallOld(c.takenAt);
-    return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWallBig(); }},
+    return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.aopen=null; WALL.msg=""; drawWallBig(); }},
       h("div",{class:"wpic"}, ...(c.url ? wallFace(c,false) : [h("div",{class:"wnone",text: wallWhy(x)}), c.takenAt ? h("span",{class:"wage"+(old?" old":""),text:wallAge(c.takenAt)}) : null]),
         h("span",{class:"wst",text:WALL_WORD[x.st]}),
         c.url && c.ok===false ? h("span",{class:"wfail",text:"Last try failed"}) : null),
@@ -4177,7 +4177,7 @@ function drawWall(){
   };
   const kids=[
     h("div",{class:"wtop"},h("h2",{text:"Video wall"}),
-      h("p",{class:"note",text:"Each Alibi, Sniper and CAM V camera's last picture, about every 30 minutes, and each Recon detector's last photo. The numbers are units, the same as the board. Each picture's tag is that camera's own reading. Tap a picture to see it big or take a new one."})),
+      h("p",{class:"note",text:"Each Alibi, Sniper and CAM V camera's last picture, about every 30 minutes, and each Recon detector's last photo. A Sniper or CAM V that sends no picture shows its last Watchful alarm picture instead. The numbers are units, the same as the board. Each picture's tag is that camera's own reading. Tap a picture to see it big or take a new one."})),
     h("div",{class:"wstats"},
       h("div",{class:"wstat w-down"},h("b",{text:String(bc.down)}),h("span",{text:"Down"})),
       h("div",{class:"wstat w-unknown"},h("b",{text:String(bc.unknown)}),h("span",{text:"Unknown"})),
@@ -4196,6 +4196,32 @@ function drawWallBig(){
   const slot=$("wallBody") && $("wallBody").querySelector("#wallBig"); if(!slot) return;
   const kids=[];
   const open = WALL.open!=null && WALL.cams && wallRows().find(x=>x.c.id===WALL.open);
+  /* James, 15 Dec 2026 ("if i press "new pic" in the camera area will it grab a new pic from the camera and update it"):
+     a Sniper or CAM V tile opens big too, and Take a new picture asks that camera for its still picture now. A Watchful
+     backup tile has no camera port, so the button asks every camera of the unit. */
+  const ao = !open && WALL.aopen;
+  if(ao){
+    const p=ao.p, wf=p.src==="watchful", close=()=>{ WALL.aopen=null; WALL.msg=""; drawWallBig(); };
+    const can = hooks.wall && typeof hooks.wall.avsnap==="function";
+    kids.push(h("div",{class:"wbig",role:"dialog","aria-modal":"true","aria-label":p.camera,onclick:ev=>{ if(ev.target.classList.contains("wbig")) close(); }},
+      h("div",{class:"wbigin"},
+        h("div",{class:"wbighead"},h("div",null,h("b",{text:p.camera}),h("small",{text:[ao.v.name,ao.site].filter(Boolean).join(" · ")})),
+          h("button",{class:"close",type:"button",onclick:close},"Close")),
+        h("div",{class:"wpic big w-"+ao.st}, p.url ? h("img",{alt:"",src:p.url,decoding:"async"}) : h("div",{class:"wnone",text:"No picture yet"}), h("span",{class:"wst",text:LABEL[ao.st]})),
+        h("p",{class:"note",text:(wf ? "Watchful alarm picture taken " : "Picture taken ")+wallAge(p.at)+"."+(wallOld(p.at) ? " This is more than 3 hours old." : "")+(wf ? " The cameras of this unit don't answer COS directly, so this is Watchful's last alarm picture." : "")}),
+        WALL.msg ? h("p",{class:"dk-msg"+(WALL.busy?" run":" err"),role:"status",text:WALL.msg}) : null,
+        h("div",{class:"links"},
+          can ? h("button",{class:"dk-go",type:"button",disabled:WALL.busy,onclick:async()=>{
+            WALL.busy=true; WALL.msg=wf ? "Asking this unit's cameras for a new picture… up to 20 seconds." : "Taking a new picture… a few seconds."; drawWallBig();
+            const r=await hooks.wall.avsnap(p.device, wf ? 0 : p.port);
+            WALL.busy=false;
+            if(r && r.ok){
+              if(wf && typeof hooks.wall.avigs==="function"){ try{ const ra=await hooks.wall.avigs(); if(ra && ra.ok===true) WALL.avigs=ra.data; }catch(_){} WALL.aopen=null; }
+              else { p.url=r.url; p.at=r.takenAt; p.skip=null; p.src="direct"; }
+              WALL.msg=""; drawWall();
+            } else { WALL.msg=(r && r.error) || "No picture came back."; drawWallBig(); } }},WALL.busy ? "Taking…" : "Take a new picture") : null,
+          h("button",{class:"dk-go alt",type:"button",onclick:()=>{ WALL.aopen=null; drawWallBig(); openUnit(ao.v.id); }},"Open unit")))));
+  }
   if(open){
     const c=open.c;
     kids.push(h("div",{class:"wbig",role:"dialog","aria-modal":"true","aria-label":c.camera,onclick:ev=>{ if(ev.target.classList.contains("wbig")){ WALL.open=null; drawWallBig(); } }},

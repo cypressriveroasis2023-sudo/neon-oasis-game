@@ -21,7 +21,7 @@ import {readRouterDetails, readRouterTrend, restartRouter} from './routerDetails
 import {readSpeakers} from './heliosSpeakers';
 import {readSdCards} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
-import {readWall, snapWall, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
+import {readWall, snapWall, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
 import {checkFirmware, firmwareStatus, startFirmware} from './cameraFirmware';
@@ -426,7 +426,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         status: (cameraId: number, was: string | null, target: string | null) => firmwareStatus(cameraId, was, target)},
       motion: {read: (hours: number) => readMotion(hours), flag: (cameraId: number, begin: number, on: boolean, note?: string | null) => flagMotion(cameraId, begin, on, note)},
       // Video wall (James, 11 Dec 2026): each Alibi camera's last picture; a new one on tap. Owner and IT only.
-      wall: {read: () => readWall(), snap: (cameraId: number) => snapWall(cameraId), drops: () => readDrops(), thumb: (cameraId: number, takenAt: string, jpeg: Blob) => saveWallThumb(cameraId, takenAt, jpeg), picture: (url: string) => loadWallPicture(url), recons: () => readRecons(), reconPic: (id: number) => loadReconPicture(id), avigs: () => readAvigs()},
+      wall: {read: () => readWall(), snap: (cameraId: number) => snapWall(cameraId), avsnap: (device: number, port: number) => snapAvig(device, port), drops: () => readDrops(), thumb: (cameraId: number, takenAt: string, jpeg: Blob) => saveWallThumb(cameraId, takenAt, jpeg), picture: (url: string) => loadWallPicture(url), recons: () => readRecons(), reconPic: (id: number) => loadReconPicture(id), avigs: () => readAvigs()},
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
       // The one command COS sends to InHand: restart this unit's router (Owner and IT; the server checks every rule).
       onRouterRestart: (unit: string) => restartRouter(unit),
