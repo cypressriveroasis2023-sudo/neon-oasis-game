@@ -9,7 +9,7 @@ function readiness(data:any):Row[] {
   if(!data||!Array.isArray(data.readiness)||data.readiness.some((row:any)=>!row||typeof row!=='object'||typeof row.userId!=='string'||typeof row.status!=='string')) throw new Error('Team readiness returned an incomplete snapshot.');
   return data.readiness;
 }
-export default function TeamWorkspace({show,openWorkspace}:{show:(message:string)=>void;openWorkspace?:(name:string)=>void}) {
+export default function TeamWorkspace({show,openDispatch}:{show:(message:string)=>void;openDispatch?:()=>void}) {
   const[members,setMembers]=useState<Row[]|null>(null),[checks,setChecks]=useState<Row[]|null>(null);
   const[loading,setLoading]=useState(true),[errors,setErrors]=useState<{team?:string;checks?:string}>({});
   const[query,setQuery]=useState(''),[department,setDepartment]=useState('');
@@ -49,7 +49,7 @@ export default function TeamWorkspace({show,openWorkspace}:{show:(message:string
       </div>;
     }):<div className='loading'>{query||department?'No team members match this view.':'No active production technicians found.'}</div>}</div>}
     <div className='purchase-actions'>
-      {openWorkspace&&<button onClick={()=>openWorkspace('Daily Board')}>Open daily board</button>}
+      {openDispatch&&<button onClick={openDispatch}>Open daily board</button>}
       <button className='secondary' onClick={()=>openLegacy('team')}>Existing Tech Check team</button>
       <button className='secondary' onClick={()=>openLegacy('accounts')}>Accounts & permissions</button>
     </div>

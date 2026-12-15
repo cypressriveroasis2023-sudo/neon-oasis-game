@@ -25,7 +25,7 @@ export const isRetiredBusinessWorkspace = (name: string) => retiredBusinessWorks
 export const canonicalWorkspace = (name:string) => name==='Field Map'||name==='Field View'?'Fleet Dashboard':name;
 export const workspaceLabel = (name:string) => ({'Tech Check':'Tech Checks',Today:'Overview','Daily Board':'Dispatch Board','Field Map':'Fleet Dashboard','Victron VRM':'Victron Power',Jobs:'Job flow',Calendar:'Calendar',Billing:'Billing & Invoices',Invoices:'Billing & Invoices'} as Record<string,string>)[name] || name;
 export const workspaceGroup = (name:string) => workspaceGroups.find(group=>group.items.includes(name==='Invoices'?'Billing':name)) || workspaceGroups[0];
-export type WorkspaceRoute = { workspace:string; jobId:string; detail:boolean; diagnostics?:boolean; createType?:TicketType; unitId?:string; unitLabel?:string; installationId?:number };
+export type WorkspaceRoute = { workspace:string; jobId:string; detail:boolean; dispatchBoard?:boolean; diagnostics?:boolean; createType?:TicketType; unitId?:string; unitLabel?:string; installationId?:number };
 export function readWorkspaceRoute(hash:string=location.hash):WorkspaceRoute {
   const [key,query=''] = hash.replace(/^#/,'').split('?');
   const aliases:Record<string,string> = {overview:'Today','dispatch-board':'Daily Board','field-map':'Fleet Dashboard','field-view':'Fleet Dashboard','victron-power':'Victron VRM',dashboard:'Today'};
@@ -40,11 +40,12 @@ export function readWorkspaceRoute(hash:string=location.hash):WorkspaceRoute {
   const unitContext=(!params.get('job')&&['Fleet Dashboard','Camera Health','Unit Tracker'].includes(workspace)&&isTicketUnitId(unitId))?{unitId}:{};
   if(isRetiredBusinessWorkspace(workspace)) return {workspace:'Today',jobId:'',detail:false};
   // Job lifecycle and ticket-create bookmarks stay on the camera workspace. They do not open a business screen.
-  return {workspace,...(workspace==='Camera Health'&&params.get('diagnostics')==='1'?{diagnostics:true}:{}),...unitContext,...labelContext,...installationContext,jobId:'',detail:false};
+  return {workspace,...(key==='dispatch-board'?{dispatchBoard:true}:{}),...(workspace==='Camera Health'&&params.get('diagnostics')==='1'?{diagnostics:true}:{}),...unitContext,...labelContext,...installationContext,jobId:'',detail:false};
 }
 export function workspaceHash(route:WorkspaceRoute) {
   if(isRetiredBusinessWorkspace(route.workspace)) return '#today';
   route={...route,workspace:canonicalWorkspace(route.workspace)};
+  if(route.workspace==='Daily Board'&&route.dispatchBoard)return '#dispatch-board';
   const params = new URLSearchParams();
   if(route.jobId)params.set('job',route.jobId);
   if(route.workspace==='Camera Health'&&route.diagnostics)params.set('diagnostics','1');

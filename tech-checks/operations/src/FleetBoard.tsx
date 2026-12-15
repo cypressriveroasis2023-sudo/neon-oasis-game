@@ -5,6 +5,7 @@ import type {CosBoardLandingProps} from './CosBoardLanding';
 
 const loadBoard = () => import('./CosBoardLanding');
 const CosBoardLanding = lazy(loadBoard);
+export const DispatchBoard = lazy(() => loadBoard().then(module => ({default: module.DispatchBoard})));
 
 /** Whether the board has been on this device's Fleet screen before. A convenience only: nothing depends on it being kept. */
 const SHOWN = 'cos.fleetBoard.shown';

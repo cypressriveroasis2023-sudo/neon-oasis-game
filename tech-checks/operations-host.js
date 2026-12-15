@@ -153,11 +153,12 @@ function present() {
     const mapParams = new URLSearchParams(window.location.search);
     const fieldUnit = mapParams.get('fieldUnit');
     const fieldRoute = mapParams.get('fleetDashboard')==='1'&&!fieldUnit?'#fleet-dashboard':mapParams.get('cameraView')==='1'?'#camera-health':fieldUnit && fieldUnit.length <= 120 && !/[\u0000-\u001f]/.test(fieldUnit) ? '#fleet-dashboard?unitLabel=' + encodeURIComponent(fieldUnit) : '#fleet-dashboard';
-    const tvLaunch = mapParams.get('tvBoard') === '1';
+    const dispatch = window.location.hash === '#dispatch-board';
+    const tvLaunch = !dispatch && mapParams.get('tvBoard') === '1';
     const tvParams = new URLSearchParams();
     if(tvLaunch){tvParams.set('tvBoard','1');if(mapParams.get('tvScope')==='week')tvParams.set('tvScope','week');if(['it','service'].includes(mapParams.get('tvDepartment')))tvParams.set('tvDepartment',mapParams.get('tvDepartment'));}
     const locationParams=new URLSearchParams();if(mapParams.get('locationImport')==='1'&&/^HELIOS\s+\d{1,3}$/i.test(mapParams.get('locationUnit')||'')&&/^[a-f0-9-]{36}$/i.test(mapParams.get('locationNonce')||'')){for(const key of ['locationImport','locationUnit','locationNonce'])locationParams.set(key,mapParams.get(key));}
-    frame.src = './operations/dist/index.html?v=' + (locationParams.size?'mhelp-location-import-20261012':'unified-fleet-20261013') + (locationParams.size?'&'+locationParams:'') + (tvLaunch?'&'+tvParams:'') + (tvLaunch?'#daily-board':fieldRoute);
+    frame.src = './operations/dist/index.html?v=' + (locationParams.size?'mhelp-location-import-20261012':'unified-fleet-20261013') + (locationParams.size?'&'+locationParams:'') + (tvLaunch?'&'+tvParams:'') + (dispatch?'#dispatch-board':tvLaunch?'#daily-board':fieldRoute);
     frame.allow = 'geolocation; fullscreen';frame.allowFullscreen=true;
     frame.referrerPolicy = 'same-origin';
     frame.addEventListener('load', () => {setFieldMapDisplay(frame,false); if (toolFromHash()) showTechCheckHome(); });
@@ -494,6 +495,11 @@ window.addEventListener('message', async event => {
   }
   if (data.type === 'COS_OPERATIONS_WORKSPACE_ACTIVE' && typeof data.workspace === 'string') {
     nativeWorkspace = data.workspace;
+    // The frame owns Back/Forward. Mirror only an explicit Dispatch destination for full-page reload.
+    const dispatch = nativeWorkspace === 'Daily Board' && data.dispatchBoard === true;
+    if ((dispatch && !window.location.hash) || (!dispatch && window.location.hash === '#dispatch-board')) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + (dispatch ? '#dispatch-board' : ''));
+    }
     if (nativeWorkspace === 'Tech Check') techHomePending = false;
     else if (techHomePending) showTechCheckHome();
     else if (!techHomePending && !activeTool && toolFromHash() === 'home') {

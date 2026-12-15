@@ -225,3 +225,58 @@ test('Today\'s schedule shows each tech, what they are on now and next, with the
   expect(await inBoard(host, root => !root.getElementById('tvMap').hidden && root.getElementById('tvDay').hidden)).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('Team opens Dispatch with today’s mHelp jobs even after a saved TV preference', async ({page}) => {
+  const {frame, host, errors} = await mount(page, {manager: manager(), schedule: sampleSchedule}, reportOf(placed));
+  await expect.poll(async () => (await boardTiles(host)).length).toBe(4);
+  const body = frame.locator('body');
+  const hash = () => body.evaluate(() => location.hash);
+  await openWorkspace(frame, 'Team');
+  // The main Boards control on Team deliberately starts TV.
+  await openWorkspace(frame, 'Daily Board');
+  await expect.poll(async () => (await tv(host)).on).toBe(true);
+  await inBoard(host, root => root.getElementById('tvExit').click());
+  await openWorkspace(frame, 'Team');
+  // A second COS tab can save TV as the default while this tab is on Team.
+  await body.evaluate(() => localStorage.setItem('cos-tv-board', '1'));
+  await frame.getByRole('button', {name: 'Open daily board'}).click();
+  await expect.poll(hash, {timeout: 3000}).toBe('#dispatch-board');
+  const dispatch = frame.locator('.dispatch-schedule');
+  const checkDispatch = async () => {
+    await expect(frame.getByRole('heading', {name: 'Dispatch', exact: true})).toBeVisible();
+    await expect.poll(() => inBoard(dispatch, root => ({
+      day: root.querySelector('h2').textContent,
+      count: root.querySelectorAll('.tvdjob').length,
+      visible: [...root.querySelectorAll('.tvtech')].some(row => row.getClientRects().length && row.textContent.includes('Oak Middle School')),
+    }))).toEqual({day: 'Tuesday, October 6 · CT', count: 7, visible: true});
+    await expect(host).toHaveCount(0);
+    expect(await body.evaluate(() => localStorage.getItem('cos-tv-board'))).toBe('1');
+  };
+  await checkDispatch();
+  if (process.env.SH_SHOTS) await page.screenshot({path: process.env.SH_SHOTS + '/dispatch-' + page.viewportSize().width + '.png'});
+  await page.goBack();
+  await expect(frame.getByRole('button', {name: 'Open daily board'})).toBeVisible();
+  await page.goForward();
+  await checkDispatch();
+  await expect.poll(() => new URL(page.url()).hash).toBe('#dispatch-board');
+  await page.reload();
+  await checkDispatch();
+  await page.goto('/tech-checks/');
+  await expect.poll(async () => (await tv(host)).on).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('Team Dispatch uses the Central date with TV off and keeps Boards available', async ({page}) => {
+  const {frame, host, errors} = await mount(page, {manager: manager(), schedule: sampleSchedule}, reportOf(placed));
+  await openWorkspace(frame, 'Team');
+  // UTC has rolled over but it is still October 6 in Chicago.
+  await page.clock.setFixedTime(new Date('2026-10-07T01:00:00Z'));
+  await frame.getByRole('button', {name: 'Open daily board'}).click();
+  const dispatch = frame.locator('.dispatch-schedule');
+  await expect.poll(() => inBoard(dispatch, root => root.querySelectorAll('.tvdjob').length)).toBe(7);
+  expect(await inBoard(dispatch, root => root.querySelector('h2').textContent)).toBe('Tuesday, October 6 · CT');
+  expect(await page.evaluate(() => localStorage.getItem('cos-tv-board'))).toBeNull();
+  await frame.getByRole('button', {name: 'Boards', exact: true}).filter({visible:true}).click();
+  await expect.poll(async () => (await tv(host)).on).toBe(true);
+  expect(errors).toEqual([]);
+});
