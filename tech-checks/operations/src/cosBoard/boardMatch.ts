@@ -2,8 +2,8 @@
 /* "Match Watchful" on the unit card (James, 14 Dec 2026: "Make a thing where all I have to do is press a button on cos in
    the camera to fix the schedule to match with watchful including the lights and sounds").
 
-   One gold button. One press reads the unit's Watchful site schedule, sets each Alibi camera's intrusion schedule and its
-   white light and voice warning schedules to Watchful's armed time, reads every camera back, and shows per camera
+   One gold button. One press reads the unit's Watchful site schedule, sets each Alibi camera's intrusion schedule and
+   turns on supported light and voice warnings for the same times, reads every camera back, and shows per camera
    whether it now matches. A camera that did not read back right says so and stays flagged for a person. Undo puts back
    what the cameras had. Owner and IT only. This file draws only: the press goes through hooks.match, which carries it
    to Tech Check's cos-match-watchful, where every rule is checked. */
@@ -38,7 +38,9 @@ export function mwWord(result){
   switch(result){
     case 'matched': return {text:'Matches Watchful now', tone:'ok'};
     case 'matches': return {text:'Already matches Watchful', tone:'ok'};
-    case 'would_change': return {text:'Does not match yet', tone:'warn'};
+    case 'would_change': return {text:'Would change', tone:'warn'};
+    case 'unverified': return {text:'Not verified', tone:'warn'};
+    case 'intrusion_only': return {text:'Intrusion matches Watchful', tone:'ok'};
     case 'undone': return {text:'Put back', tone:'ok'};
     case 'needs_a_person': return {text:'Did not match. Someone needs to look', tone:'bad'};
     case 'partly': return {text:'Partly matched', tone:'warn'};
@@ -48,21 +50,36 @@ export function mwWord(result){
 }
 const PAGE_WORD = {
   matched:'matches Watchful now', matches:'already matched', would_change:'would change', held:'not changed',
+  not_supported:'not supported on this camera', unverified:'not verified',
   not_read:'could not be read', not_confirmed:'did not read back right', undone:'put back', left:'left as it is',
   nothing_to_undo:'nothing to put back', undo_not_confirmed:'undo did not read back right',
 };
+const matched = r => r==='matched' || r==='matches';
+// A response from an older matcher can report matching times with warnings still switched off.
+function warningResult(op){
+  if(!matched(op?.result)) return op?.result;
+  return op.acts?.length && op.acts.every(a=>a.on && a.followsWeek && a.now?.length===7 && a.want?.length===7 && a.now.every((line,i)=>line && line===a.want[i]))
+    ? op.result : 'unverified';
+}
+function cameraResult(c){
+  if(!matched(c.result)) return c.result;
+  if(!matched(c.pages?.intrusion?.result)) return 'unverified';
+  const warnings=warningResult(c.pages?.outputs);
+  if(warnings==='not_supported') return 'intrusion_only';
+  return matched(warnings) ? c.result : 'unverified';
+}
 /* The lines under one camera: intrusion, lights and sound, then any note. */
 export function mwLines(c){
   const out = [];
   const ip = c.pages && c.pages.intrusion, op = c.pages && c.pages.outputs;
   if(ip) out.push({text:'Intrusion schedule: '+(PAGE_WORD[ip.result]||ip.result)});
   if(op){
-    const acts = op.acts || [];
+    const acts = op.result==='not_supported' ? [] : op.acts || [];
     const label = acts.length===1 ? (acts[0].act==='light'?'Light warning schedule':'Sound warning schedule')
       : acts.length===2 ? 'Lights and sound schedule' : 'Warning schedule';
-    const parts = acts.length ? acts.map(a=>a.act+' '+(a.on?'on':'off'))
-      : ['light','sound'].filter(k=>c[k]!=null).map(k=>k+' '+(c[k]?'on':'off'));
-    out.push({text:label+': '+(PAGE_WORD[op.result]||op.result)+(parts.length?' ('+parts.join(', ')+')':'')});
+    const parts = acts.map(a=>a.act+' '+(a.on?'on':'off'));
+    const status = warningResult(op);
+    out.push({text:label+': '+(PAGE_WORD[status]||status)+(parts.length?' ('+parts.join(', ')+')':'')});
   }
   for(const p of [ip, op]) if(p && p.note) out.push({text:p.note, note:true});
   if(c.note) out.push({text:c.note, note:true});
@@ -72,15 +89,20 @@ export function mwLines(c){
 /* One sentence for the whole press. */
 export function mwSummary(run){
   const l = run.cameras || [], n = l.length;
-  const good = l.filter(c=>c.result==='matched' || c.result==='matches').length;
-  const bad = l.filter(c=>c.result==='needs_a_person' || c.result==='failed' || c.result==='partly').length;
+  const results = l.map(cameraResult);
+  const intrusionOnly = results.filter(r=>r==='intrusion_only').length;
+  const good = results.filter(matched).length + intrusionOnly;
+  const proposed = results.filter(r=>r==='would_change').length;
+  const bad = n-good-proposed;
+  if(!n) return {text:'No cameras were checked.', tone:'warn'};
   if(run.action==='undo'){
     const back = l.filter(c=>c.result==='undone').length;
     return back===n ? {text:'Put back what the cameras had before.', tone:'ok'} : {text:back+' of '+n+' cameras put back. The rest were changed since or did not answer.', tone:'warn'};
   }
-  if(!n) return {text:'No cameras were checked.', tone:'warn'};
-  if(good===n) return {text:'All '+n+' camera'+(n===1?'':'s')+' match Watchful'+(run.site&&run.site.name?' ('+run.site.name+')':'')+'.', tone:'ok'};
-  return {text:good+' of '+n+' cameras match Watchful. '+(bad?bad+' need'+(bad===1?'s':'')+' a person to look.':''), tone:bad?'err':'warn'};
+  const scope = intrusionOnly ? ' for supported schedules only' : '';
+  if(good===n) return {text:(n===1?'One camera matches':'All '+n+' cameras match')+' Watchful'+scope+(run.site&&run.site.name?' ('+run.site.name+')':'')+'.', tone:'ok'};
+  if(run.action==='preview' && proposed && !bad) return {text:(n===1?'This camera':proposed+' of '+n+' cameras')+' would change. No settings changed.', tone:'warn'};
+  return {text:good+' of '+n+' cameras match Watchful'+scope+'.'+(proposed?' '+proposed+' would change.':'')+(bad?' '+bad+' need'+(bad===1?'s':'')+' a person to look.':''), tone:bad?'err':'warn'};
 }
 /* Undo is offered only when this press changed something. */
 export const mwCanUndo = run => !!run && run.action==='apply' && run.runId!==null && (run.cameras||[]).some(c=>Object.values(c.pages||{}).some(p=>p && (p.result==='matched' || p.result==='not_confirmed')));
@@ -97,7 +119,7 @@ export function makeMatch(dep){
     const d = state(v);
     if(!d.el){
       d.body = h('div',{class:'mw-body'});
-      const sum = h('summary',null,h('span',{class:'ft',text:'Match Watchful'}),h('span',{class:'fl',text:'Intrusion, lights and sound follow Watchful'}));
+      const sum = h('summary',null,h('span',{class:'ft',text:'Match Watchful'}),h('span',{class:'fl',text:'Intrusion schedule and warning switches'}));
       d.el = h('details',{class:'box fold desk mw',id:'cardMatch',open:true},sum,d.body);
       boldPaint(d.el, 'Match Watchful', sum);
     }
@@ -149,7 +171,7 @@ export function makeMatch(dep){
     });
   }
   function camRow(c){
-    const w = mwWord(c.result);
+    const w = mwWord(cameraResult(c));
     const compare=(title,now,want)=>h('div',{class:'mw-compare'},
       h('div',null,h('b',null,title+' · camera'),h('ul',null,...(now?.length?now:['Not read']).map(t=>h('li',{text:t})))),
       h('div',null,h('b',null,'Watchful armed times'),h('ul',null,...(want?.length?want:['Not read']).map(t=>h('li',{text:t})))));
@@ -164,7 +186,7 @@ export function makeMatch(dep){
   }
   function draw(v, d){
     const kids = [];
-    kids.push(h('p',{class:'mw-what',text:'Match Watchful uses the same armed times from this site’s regular weekly Watchful schedule for intrusion and every supported light or sound warning. COS reads the schedules back and flags any it cannot verify. Warning switches stay as set. Verify now checks without making changes.'}));
+    kids.push(h('p',{class:'mw-what',text:'Match Watchful sets intrusion to this site’s regular weekly Watchful schedule and turns on supported light and voice warnings for the same armed hours. COS checks each camera afterward. Verify now only checks. Undo restores the previous schedules and switches.'}));
     const top = h('div',{class:'mw-top'});
     if(hooks()?.preview) top.append(h('button',{class:'mw-alt',type:'button',disabled:!!d.busy,onclick:()=>verify(v,d)},'Verify now'));
     top.append(h('button',{class:'mw-go',type:'button',disabled:!!d.busy,onclick:()=>press(v, d)},d.busy && /setting each/.test(d.busy) ? 'Matching…' : 'Match Watchful'));
