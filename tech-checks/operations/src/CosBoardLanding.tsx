@@ -33,7 +33,7 @@ import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState
 import {mountCosBoard} from './cosBoard/boardApp';
 import {readCheckNowPlan, checkNowWaitMs, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
 import {loadBoardFonts} from './cosBoard/boardFonts';
-import {vendorAccount, vendorAccountSet, vendorCameras, vendorCheck, vendorClose, vendorForm, vendorOpen, vendorPreview, vendorRecent, vendorSend, vendorTemplates} from './vendorRequest';
+import {vendorAccount, vendorAccountSet, vendorCameras, vendorCheck, vendorClose, vendorForm, vendorOpen, vendorPreview, vendorRecent, vendorSend, vendorTemplates, verifyVendorGmail} from './vendorRequest';
 import {addSims, managerHost, managerKnown, managerPhoto, markSim, requireSims, readManager, rememberManager, removeTruckExtra, saveTruck, setTruckStandard, takeBoardView, type TruckKit, type TruckType} from './managerBridge';
 
 /**
@@ -437,17 +437,18 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         log: (kind: string, key: string, unit: string, result: string, detail: Record<string, unknown>) => logContinue(kind, key, unit, result, detail),
       },
       // Email a vendor from the unit card (James, 25 Nov): SIM cancellations and Eyeforce account changes.
-      // The server keeps the templates, decides who may send which, and sends from James's Gmail with IT@ in copy.
+      // The server keeps the templates, decides who may send which, and verifies the signed-in person's Gmail.
       vendor: managerHost() ? {
         templates: () => vendorTemplates(),
-        preview: (kind: string, values: Record<string, string>) => vendorPreview(kind, values),
-        send: (kind: string, values: Record<string, string>, requestId: string) => vendorSend(kind, values, requestId),
+        preview: vendorPreview,
+        send: vendorSend,
         recent: (unit: string) => vendorRecent(unit),
         check: () => vendorCheck(),
+        verify: verifyVendorGmail,
         cameras: (unit: string) => vendorCameras(unit),
         form: (kind: string, values: Record<string, string>) => vendorForm(kind, values),
-        account: (unit: string) => vendorAccount(unit),
-        accountSet: (unit: string, eye: string) => vendorAccountSet(unit, eye),
+        account: vendorAccount,
+        accountSet: vendorAccountSet,
         open: () => vendorOpen(),
         close: (id: string, note: string, eye: string) => vendorClose(id, note, eye),
       } : undefined,

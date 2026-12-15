@@ -10,6 +10,8 @@ import {unzip} from '../../supabase/functions/cos-vendor-request/xlsx.ts';
 
 // Vendor emails from the unit card: same template every time, owner only, sent once, then logged.
 const owner = 'e4abc521-1ef3-45a6-9829-b87faff78210', it = '00000000-0000-4000-8000-0000000000b1';
+const james = {name: 'James Martin', james: true, email: 'jmartin@camerasonsite.com'};
+const itEmail = 'thopper@camerasonsite.com';
 const unit = {unit: 'Spotter 268', customer: 'Blazer Building Southwest', site: 'Clayton at Tour 18', address: '17935 Hunters Terrace Dr, Humble, TX 77338', job: '22703'};
 const SIM = '89852350825066019344';
 let db;
@@ -35,6 +37,14 @@ before(async () => {
   await db.exec("alter table public.camera_devices add column eyeforce_id text; update public.camera_devices set eyeforce_id='eye17376' where unit_key='HELIOS 003'");
   const s3 = readFileSync(new URL('../../database-maintenance/cos-vendor-requests-v3.sql', import.meta.url), 'utf8');
   await db.exec(s3); await db.exec(s3);
+  await db.exec(`alter table public.profiles add column notification_email text;
+    update public.profiles set notification_email=case when role='owner' then '${james.email}' else '${itEmail}' end;
+    alter table public.camera_devices add column mhelp_product_id text, add column eyeforce_link_status text;
+    create table app_private.cos_mhelp_unit_link(unit_key text primary key, mhelp_product_id text unique);
+    create table app_private.cos_mhelp_field_list(mhelp_product_id text primary key, customer text, source_address text, placement text default 'FIELD', lifecycle text default 'UNFLAGGED', hold_reason text);
+    insert into app_private.cos_mhelp_unit_link values ('SPOTTER 268','1'),('HELIOS 002','2'),('HELIOS 003','3'),('RANGER 007','4'),('RANGER 008','5');
+    insert into app_private.cos_mhelp_field_list(mhelp_product_id,customer,source_address) select mhelp_product_id,'Example','Road '||(mhelp_product_id::int/2) from app_private.cos_mhelp_unit_link;`);
+  await db.exec(readFileSync(new URL('../../database-maintenance/cos-vendor-requests-v4.sql', import.meta.url), 'utf8'));
   // No vault here: the cron secret the function passes to the Operations sheet function.
   await db.exec("create or replace function public.cos_vendor_log_secret_v1() returns text language sql as $$ select 'cron-secret' $$");
 });
@@ -45,13 +55,13 @@ const rpcOf = () => ({rpc: async (name, args) => {
   try { return {data: (await db.query(`select public.${name}(${keys.map((k, i) => k + '=>$' + (i + 1)).join(',')}) r`, keys.map(k => args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k]))).rows[0].r, error: null}; }
   catch (e) { return {data: null, error: {message: e.message}}; }
 }});
-function server({gmail = {ok: true, id: 'gm-1'}, sheet = {ok: true}, account = 'jmartin@camerasonsite.com', who = owner} = {}) {
+function server({gmail = {ok: true, id: 'gm-1'}, sheet = {ok: true}, who = owner, account = who === owner ? james.email : itEmail, verified = true, scope = 'https://www.googleapis.com/auth/gmail.send'} = {}) {
   const seen = [];
   const fetch = async (url, init) => {
-    seen.push({url: String(url), body: init?.body});
+    seen.push({url: String(url), body: init?.body, auth: init?.headers?.Authorization});
     const json = (status, body) => ({ok: status < 300, status, json: async () => body});
-    if (url.includes('oauth2.googleapis.com/token')) return json(200, {access_token: 'tok'});
-    if (url.includes('userinfo')) return json(200, {email: account, email_verified: true});
+    if (url.includes('oauth2.googleapis.com/token')) return json(200, {access_token: 'tok', scope});
+    if (url.includes('userinfo')) return json(200, {email: account, email_verified: verified});
     if (url.includes('gmail.googleapis.com')) { if (gmail.throw) throw Object.assign(new Error('The operation was aborted'), {name: 'AbortError'}); return json(gmail.ok ? 200 : 403, gmail.ok ? {id: gmail.id} : {}); }
     if (url.includes('cos-deactivation-log')) {
       assert.equal(init.headers['x-camera-cron-secret'], 'cron-secret');
@@ -61,29 +71,34 @@ function server({gmail = {ok: true, id: 'gm-1'}, sheet = {ok: true}, account = '
     }
     throw new Error('unexpected ' + url);
   };
-  const handler = createVendorHandler({admin: rpcOf(), env: n => 'x-' + n, fetch, today: () => new Date('2026-11-25T20:00:00Z'),
+  const handler = createVendorHandler({admin: rpcOf(), env: n => { if (who !== owner && n === 'TECHCHECK_GOOGLE_REFRESH_TOKEN') throw new Error('Wrong token'); return 'x-' + n; }, fetch, today: () => new Date('2026-11-25T20:00:00Z'),
     userClient: {auth: {getUser: async t => t === 'good' ? {data: {user: {id: who}}, error: null} : {data: null, error: {}}}}});
-  const post = async (body, token = 'good') => {
+  const direct = async (body, token = 'good') => {
     const r = await handler(new Request('https://x/fn', {method: 'POST', headers: {authorization: 'Bearer ' + token, origin: 'https://cypressriveroasis2023-sudo.github.io'}, body: JSON.stringify(body)}));
     return {status: r.status, body: await r.json()};
   };
-  return {post, seen};
+  const post = async (body, token) => {
+    if (body.action !== 'send') return direct(body, token);
+    const preview = await direct({...body, action: 'preview'}, token);
+    return direct({...body, fingerprint: preview.body.fingerprint, google_code: who === owner ? undefined : 'single-use'}, token);
+  };
+  return {post, seen, direct};
 }
 
 test('every request uses its one fixed template: the right inbox, IT@ in copy, one signature', () => {
   const v = check('sim_cancel_vendera', {...unit, sim: '8985 2350 8250 6601 9344', reason: 'Unit removed.'}).values;
-  const mail = render('sim_cancel_vendera', v);
+  const mail = render('sim_cancel_vendera', v, james);
   assert.equal(mail.to, 'support@vendera.freshdesk.com');
   assert.equal(mail.cc, 'IT@camerasonsite.com');
   assert.equal(mail.subject, 'SIM cancellation request - Spotter 268 - SIM ' + SIM);
   assert.match(mail.body, /^Hello Vendera Support,\n\nPlease cancel service on the SIM card below\.\n\nSIM \(ICCID\): 89852350825066019344\nUnit: Spotter 268\n/);
   assert.equal(mail.body.match(/James Martin/g).length, 1);
-  assert.equal(render('sim_cancel_simetry', v).to, 'support@simetry.com');
+  assert.equal(render('sim_cancel_simetry', v, james).to, 'support@simetry.com');
   for (const k of ['monitor_add', 'monitor_remove', 'monitor_swap']) assert.equal(TEMPLATES[k].to, 'techops@eyeforce.com');
-  const swap = render('monitor_swap', check('monitor_swap', {unit: 'Spotter 268', new_unit: 'Spotter 271', site: 'Clayton at Tour 18', eye: 'eye 17351', date: '11/25/2026'}).values);
+  const swap = render('monitor_swap', check('monitor_swap', {unit: 'Spotter 268', new_unit: 'Spotter 271', site: 'Clayton at Tour 18', eye: 'eye 17351', date: '11/25/2026'}).values, james);
   assert.equal(swap.subject, 'EYE17351 | Clayton at Tour 18 | Unit swap: Spotter 268 to Spotter 271');
   // the same values always give the same email
-  assert.deepEqual(render('sim_cancel_vendera', v), render('sim_cancel_vendera', v));
+  assert.deepEqual(render('sim_cancel_vendera', v, james), render('sim_cancel_vendera', v, james));
 });
 
 test('blanks are checked in plain words before anything is sent', () => {
@@ -92,7 +107,7 @@ test('blanks are checked in plain words before anything is sent', () => {
   assert.deepEqual(check('monitor_remove', {...unit, eye: '17351', date: '11/25/2026', reason: 'x'}).missing, ['Eyeforce account number: EYE then the digits']);
   assert.ok(check('monitor_add', {unit: 'Spotter 268'}).missing.includes('Call list (name, role and phone, in order)'));
   // header injection is impossible: line breaks are folded out of one-line fields
-  assert.doesNotMatch(render('sim_cancel_vendera', check('sim_cancel_vendera', {...unit, unit: 'Spotter 268\r\nBcc: x@y.z', sim: SIM, reason: 'x'}).values).subject, /[\r\n]/);
+  assert.doesNotMatch(render('sim_cancel_vendera', check('sim_cancel_vendera', {...unit, unit: 'Spotter 268\r\nBcc: x@y.z', sim: SIM, reason: 'x'}).values, james).subject, /[\r\n]/);
 });
 
 test('the deactivation sheet row follows the sheet columns; account adds and swaps are not logged there', () => {
@@ -104,7 +119,7 @@ test('the deactivation sheet row follows the sheet columns; account adds and swa
 });
 
 test('the raw email is plain text from James with IT@ in Cc and a decodable body', () => {
-  const raw = rawEmail(render('sim_cancel_simetry', check('sim_cancel_simetry', {...unit, sim: SIM, reason: 'Unit removed.'}).values), randomUUID());
+  const raw = rawEmail(render('sim_cancel_simetry', check('sim_cancel_simetry', {...unit, sim: SIM, reason: 'Unit removed.'}).values, james), randomUUID());
   const text = Buffer.from(raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
   assert.match(text, /^From: "James Martin" <jmartin@camerasonsite\.com>\r\nTo: support@simetry\.com\r\nCc: IT@camerasonsite\.com\r\n/);
   const body = Buffer.from(text.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8');
@@ -137,7 +152,7 @@ test('send: one email from James, then one sheet row; a retry never sends twice'
 
 test('a wrong Google account, a Gmail refusal or a lost Gmail answer are told plainly and never resent', async () => {
   let r = await server({account: 'someone@else.com'}).post({action: 'send', kind: 'sim_cancel_simetry', request_id: randomUUID(), values: {...unit, sim: SIM, reason: 'x'}});
-  assert.deepEqual([r.body.state, r.body.error], ['failed', "The Google connection is not James's account."]);
+  assert.deepEqual([r.body.state, r.body.error], ['failed', "Choose the Google account that matches your COS email. Nothing was sent."]);
   r = await server({gmail: {ok: false}}).post({action: 'send', kind: 'sim_cancel_simetry', request_id: randomUUID(), values: {...unit, sim: SIM, reason: 'x'}});
   assert.equal(r.body.state, 'failed');
   const s = server({gmail: {throw: true}}), id = randomUUID();
@@ -216,7 +231,7 @@ test('IT sends the account form: summary in the email, the filled Eyeforce form 
   assert.deepEqual([r.body.ok, r.body.to, r.body.sheet], [true, 'techops@eyeforce.com', 'not_logged_here']);
   const raw = JSON.parse(s.seen.find(x => x.url.includes('gmail')).body).raw;
   const {text, parts} = mimeParts(raw);
-  assert.match(text, /^From: "Teddy Hopper via COS" <jmartin@camerasonsite\.com>\r\nTo: techops@eyeforce\.com\r\nCc: IT@camerasonsite\.com/);
+  assert.match(text, /^From: "Teddy Hopper via COS" <thopper@camerasonsite\.com>\r\nTo: techops@eyeforce\.com\r\nCc: IT@camerasonsite\.com/);
   assert.equal(parts.length, 2);
   assert.match(parts[1].head, /filename="CIF Mesa Village MHP 11 25 2026\.xlsx"/);
   const files = await unzip(new Uint8Array(parts[1].body));
@@ -263,12 +278,12 @@ test('the cancellation row goes through the Operations sheet account, with formu
 });
 
 // v3: the Eyeforce account number is saved on the unit, and the Manager tab lists what is still open.
-test('the Eyeforce account number is saved on the unit by the owner or IT, checked, logged, and falls back to the camera record', async () => {
+test('the Eyeforce account number is saved on the unit by the owner or IT, checked, logged, without trusting unverified camera IDs', async () => {
   const s = server({who: it});
-  assert.deepEqual((await s.post({action: 'account', unit: 'Spotter 268'})).body.account, {eye: null});
+  assert.equal((await s.post({action: 'account', unit: 'Spotter 268'})).body.account.eye, null);
   const cam = (await s.post({action: 'account', unit: 'helios-003'})).body.account;
-  assert.deepEqual([cam.eye, cam.how], ['EYE17376', 'camera_record']);
-  assert.deepEqual((await s.post({action: 'account_set', unit: 'Spotter 268', eye: '17351'})).body, {ok: false, error: 'An Eyeforce account number looks like EYE17351.'});
+  assert.deepEqual([cam.eye, cam.how], [null, null]);
+  assert.deepEqual((await s.post({action: 'account_set', unit: 'Spotter 268', eye: '17351'})).body, {ok: false, error: 'Enter EYE followed by 3 to 8 digits.'});
   assert.equal((await s.post({action: 'account_set', unit: '', eye: 'EYE17351'})).status, 400);
   const saved = (await s.post({action: 'account_set', unit: 'Spotter 268', eye: ' eye 17351 '})).body;
   assert.deepEqual([saved.ok, saved.account.eye, saved.account.by, saved.account.how], [true, 'EYE17351', 'Teddy Hopper', 'hand']);
@@ -276,7 +291,7 @@ test('the Eyeforce account number is saved on the unit by the owner or IT, check
   assert.equal((await server().post({action: 'account', unit: 'SPOTTER-268'})).body.account.eye, 'EYE17351');
   await s.post({action: 'account_set', unit: 'Spotter 268', eye: 'EYE17351'});
   await server().post({action: 'account_set', unit: 'Spotter 268', eye: ''});
-  assert.deepEqual((await s.post({action: 'account', unit: 'Spotter 268'})).body.account, {eye: null});
+  assert.equal((await s.post({action: 'account', unit: 'Spotter 268'})).body.account.eye, null);
   const log = (await db.query("select eye, how, by_name from app_private.vendor_unit_account_log where unit_key='SPOTTER268' order by id")).rows;
   assert.deepEqual(log, [{eye: 'EYE17351', how: 'hand', by_name: 'Teddy Hopper'}, {eye: null, how: 'hand', by_name: 'James Martin'}]);
   // a saved number wins over the camera record
@@ -291,7 +306,7 @@ test('a swap email moves the account number to the unit that went in', async () 
   const r = await s.post({action: 'send', kind: 'monitor_swap', request_id: randomUUID(),
     values: {eye: 'EYE17351', unit: 'Ranger 007', new_unit: 'Ranger 008', site: 'Mesa Village MHP', date: '11/25/2026', cam_brand: 'ALIBI', cam1_name: 'Ranger 008 / Cam 1'}});
   assert.equal(r.body.state, 'sent');
-  assert.deepEqual((await s.post({action: 'account', unit: 'Ranger 007'})).body.account, {eye: null});
+  assert.equal((await s.post({action: 'account', unit: 'Ranger 007'})).body.account.eye, null);
   const moved = (await s.post({action: 'account', unit: 'Ranger 008'})).body.account;
   assert.deepEqual([moved.eye, moved.how, moved.by], ['EYE17351', 'swap', 'Teddy Hopper']);
 });
@@ -309,7 +324,7 @@ test('waiting on vendor: the owner sees what is open, marks it done, and a new a
   assert.equal(list.open[0].to, 'techops@eyeforce.com');
   assert.doesNotMatch(JSON.stringify(list), /Pa\$\$|vals/);
   // a wrong number is refused in plain words and nothing is closed
-  assert.deepEqual((await s.post({action: 'close', id: add, eye: '12'})).body, {ok: false, error: 'An Eyeforce account number looks like EYE17351.'});
+  assert.deepEqual((await s.post({action: 'close', id: add, eye: '12'})).body, {ok: false, error: 'Enter EYE followed by 3 to 8 digits.'});
   const done = (await s.post({action: 'close', id: add, eye: 'eye17400', note: 'Felipe confirmed by email'})).body;
   assert.equal(done.ok, true);
   assert.deepEqual(done.open.map(r => r.id), [cancel, bad]);
@@ -326,8 +341,62 @@ test('waiting on vendor: the owner sees what is open, marks it done, and a new a
   const gone = randomUUID();
   await s.post({action: 'send', kind: 'monitor_remove', request_id: gone, values: {...unit, eye: 'EYE17351', date: '11/25/2026', reason: 'Removed.'}});
   await s.post({action: 'close', id: gone});
-  assert.deepEqual((await s.post({action: 'account', unit: 'Spotter 268'})).body.account, {eye: null});
+  assert.equal((await s.post({action: 'account', unit: 'Spotter 268'})).body.account.eye, null);
   assert.equal((await s.post({action: 'close', id: 'nope'})).status, 400);
   // the unit card still shows them
   assert.ok((await s.post({action: 'recent', unit: 'Helios 002'})).body.recent.some(r => r.subject.includes('New account')));
+});
+
+test('IT uses a one-time grant for its own Gmail only. Spoofed senders, stale previews and mismatches fail closed', async () => {
+  const s = server({who: it});
+  const draft = {kind: 'monitor_add', values: {...form(), fromEmail: james.email}, from: james.email, sender: james};
+  const preview = (await s.direct({...draft, action: 'preview'})).body;
+  assert.equal(preview.mail.fromEmail, itEmail);
+  assert.doesNotMatch(preview.mail.body, /James Martin|jmartin/i);
+  assert.equal((await s.direct({action:'check'})).body.google_required, true);
+  assert.equal(s.seen.length, 0);
+  const send = {...draft, action: 'send', request_id: randomUUID(), fingerprint: preview.fingerprint};
+  assert.equal((await s.direct(send)).status, 409);
+  assert.equal((await server().direct(send)).status, 409);
+  assert.equal((await s.direct({...send, google_code: 'test', values: {...draft.values, site: 'Changed'}})).status, 409);
+  for (const config of [{account: james.email}, {verified: false}, {scope: 'openid email'}]) {
+    const bad = server({who: it, ...config});
+    const error = await bad.direct({...send, request_id: randomUUID(), google_code: 'single-use'});
+    assert.equal(error.body.state, 'failed');
+    assert.equal(bad.seen.some(r => r.url.includes('gmail.googleapis.com')), false);
+  }
+  const dryRun = server({who: it});
+  const verified = await dryRun.direct({action:'check', google_code:'dry-run'});
+  assert.equal(verified.body.verified,true);
+  assert.equal(verified.body.email,itEmail);
+  assert.equal(dryRun.seen.some(r => r.url.includes('gmail.googleapis.com')),false);
+  assert.equal((await server({who:it,account:james.email}).direct({action:'check',google_code:'wrong'})).body.account_ok,false);
+  const sent = await s.direct({...send, google_code: 'single-use'});
+  assert.equal(sent.body.state, 'sent');
+  const body = s.seen.find(r => r.url.includes('oauth2.googleapis.com')).body;
+  assert.equal(body.get('grant_type'), 'authorization_code');
+  assert.equal(body.get('code'), 'single-use');
+  assert.equal(body.has('refresh_token'), false);
+  assert.equal(s.seen.find(r => r.url.includes('gmail.googleapis.com')).auth, 'Bearer tok');
+  const record = await db.query('select vals,mail from app_private.vendor_requests where id=$1',[send.request_id]);
+  assert.equal(record.rows[0].mail.fromEmail, itEmail);
+  assert.doesNotMatch(JSON.stringify(record.rows), /single-use|jmartin|James Martin/);
+});
+
+test('another owner uses their own mailbox for cancellations and a missing or copied address blocks sending', async () => {
+  const id = randomUUID(), email='second@camerasonsite.com';
+  await db.query("insert into public.profiles values($1,'owner',true,null,'Second Owner','second',$2)", [id, email]);
+  const s = server({who:id,account:email});
+  for (const kind of ['sim_cancel_simetry','sim_cancel_vendera','monitor_remove']) {
+    const result = await s.post({action:'send',kind,request_id:randomUUID(),values:{...unit,sim:SIM,reason:'Removal',eye:'EYE17351',date:'12/15/2026'}});
+    assert.equal(result.body.state,'sent');
+  }
+  const delivered = s.seen.filter(r=>r.url.includes('gmail.googleapis.com'));
+  assert.equal(delivered.length,3);
+  for(const r of delivered) assert.match(Buffer.from(JSON.parse(r.body).raw,'base64url').toString(), /^From: "Second Owner via COS" <second@camerasonsite\.com>/);
+  for(const invalid of [null, james.email, 'second@cameras-on-site.invalid', 'second@example.org']) {
+    await db.query('update public.profiles set notification_email=$1 where user_id=$2',[invalid,id]);
+    assert.equal((await s.post({action:'preview',kind:'monitor_add',values:form()})).status,409);
+    assert.equal((await s.post({action:'check'})).body.account_ok,false);
+  }
 });
