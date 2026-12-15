@@ -162,7 +162,8 @@ export function punchTasks(fixes, vmap, trackers=[], recons=[]){
   const tasks=fixes.map(it=>({...it}));
   for(const u of recons){
     const unit=byProduct(vmap,u.productId)?.id;
-    const match=unit && tasks.find(t=>t.unit===unit && /^camera_(down|unknown)$/.test(t.kind));
+    const expected=u.status==="offline"?"camera_down":"camera_unknown";
+    const match=unit && tasks.find(t=>t.unit===unit && t.kind===expected && !t.recon);
     if(match) match.recon=u;
     else tasks.push({id:"recon:"+u.productId,unit,name:u.unitNumber,kind:"recon",recon:u,sev:u.status==="offline"?0:1});
   }

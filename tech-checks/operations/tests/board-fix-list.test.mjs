@@ -84,6 +84,8 @@ test('Punch list uses exact product IDs to fold detector advice into checks with
   assert.equal(tasks[0].kind,'camera_down');
   assert.equal(tasks.find(t=>t.recon)?.unit,'a');
   assert.equal(tasks.find(t=>t.tracker)?.unit,'b');
+  const conflict=punchTasks(fixItems({vmap:{a:vmap.a}}),vmap,[],[{...rec,status:'offline'}]);
+  assert.deepEqual(conflict.map(t=>[t.kind,t.down]),[['recon',true],['camera_unknown',false]]);
   assert.equal(byProduct(vmap,'53'),null);
   assert.equal(byProduct({...vmap,c:vmap.a},'51'),null);
   assert.equal(punchTasks([],vmap,[{...tracker,productId:'53'}])[0].unit,undefined);

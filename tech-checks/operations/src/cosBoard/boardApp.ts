@@ -1197,8 +1197,9 @@ function taskCard(it,can){
   const blocked=c?.type==="apply_swap" && typeof hooks?.onRouterSwap!=="function" || apply && (!S.vcc?.fresh || typeof hooks?.onVccMove!=="function") || c?.type==="release" && !!FX.holdsError;
   if(tr || (rec && !c)){
     actions.push(btn(TR.loading?"Reloading…":tr?"Reload tracker":"Reload detectors",reloadTracker,false,lock || TR.loading));
-  }else if(can && c){
-    actions.push(btn(FX.busy===it.id?"Checking…":punchAction(it),()=>continueFix(it),c.type!=="recheck" && !uv,lock || blocked));
+  }
+  if(can && c){
+    actions.push(btn(FX.busy===it.id?"Checking…":tr ? "Recheck cameras" : punchAction(it),()=>continueFix(it),c.type!=="recheck" && !uv,lock || blocked));
   }
   const said=FX.said[it.id];
   return h("article",{class:"fixc pl-task s-"+status,"aria-label":it.name+" · "+tag,"data-task":it.id},
