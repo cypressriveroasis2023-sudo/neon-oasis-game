@@ -1,3 +1,4 @@
+import {beforeTeamDispatchSource} from './team-dispatch-source.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -7,6 +8,7 @@ assert.deepEqual(manifest.files.map(file=>file.path),['App.tsx','FleetDashboard.
 const blob=source=>{const bytes=Buffer.from(source);return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');};
 /** Restore the reviewed COS-look edits (28 Nov 2026) to the bytes before them. Unlisted files pass through. */
 export function beforeCosLookSource(name,source){
+ source=beforeTeamDispatchSource(name,source);
  const file=manifest.files.find(item=>item.path===name);
  if(!file)return source;
  if(name==='App.tsx'){

@@ -171,7 +171,7 @@ function OwnerApp() {
     if(!keepTv&&reason!=='token-renewed'&&reason!=='parent-timeout')tvIntent.current=false;
     setMenu(false);setToast('');setRegisterUnitName('');setHeliosUnit(1);
     if(!keepTv)setTvDisplay(false);
-    setRouteLocation({workspace:active,dispatchBoard:route.dispatchBoard,jobId:'',detail:false},true);
+    setRouteLocation({workspace:active,jobId:'',detail:false},true);
     // Discard selection/history payloads as well as the mounted private views.
     history.replaceState(null,'',location.href);
   });

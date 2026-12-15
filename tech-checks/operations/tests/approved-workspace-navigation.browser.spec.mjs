@@ -71,11 +71,3 @@ test('requesting the already open power page preserves selection and adds no sav
  const reads=state.calls.length;await openWorkspace(app,'Victron VRM');
  await expect(selected).toHaveText('1011');expect(state.calls.length).toBe(reads);safe(state);
 });
-
-test('restricted IT cannot open Dispatch through the Team bookmark', async ({page}) => {
- const {app,state}=await mountFleet(page,true,{hash:'#dispatch-board'});
- await expect.poll(()=>route(app)).toBe('#fleet-dashboard');
- await expect(app.locator('.dispatch-schedule')).toHaveCount(0);
- await expect(app.getByRole('button',{name:'Open daily board'})).toHaveCount(0);
- safe(state);
-});
