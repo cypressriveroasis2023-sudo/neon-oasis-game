@@ -18,6 +18,25 @@ const report = {contract: 'COS_STAR_UNIT_STATUS_V1', units: rows, counts: countU
 const inBoard = (host, fn, value) => host.evaluate((element, [source, input]) => (0, eval)('(' + source + ')')(element.cosBoardRoot, input), [fn.toString(), value]);
 const openUnit = (host, name) => expect.poll(() => inBoard(host, (root, wanted) => { const row = [...root.querySelectorAll('#list .row')].find(r => r.querySelector('.name').textContent === wanted); row?.click(); return root.getElementById('pname')?.textContent || ''; }, name)).toBe(name);
 const venText = host => inBoard(host, root => root.getElementById('venBox')?.textContent || '');
+// The stripe is painted inside the left edge. scrollWidth alone misses text under it.
+async function expectVendorLayout(host) {
+  expect(await inBoard(host, root => {
+    const box = root.getElementById('venBox'), bounds = box.getBoundingClientRect();
+    const failures = [];
+    if (!box.checkVisibility() || box.scrollWidth > box.clientWidth + 1) failures.push('vendor card');
+    for (const node of box.querySelectorAll(':scope > :not(summary), .vlabel, .vbtn, .ft, .fl, .vsec > summary, .vmail')) {
+      if (!node.checkVisibility()) continue;
+      const r = node.getBoundingClientRect();
+      if (r.left < bounds.left + 14 || r.right > bounds.right - 14 || node.scrollWidth > node.clientWidth + 1)
+        failures.push([node.className, node.textContent.slice(0, 25), r.left - bounds.left, bounds.right - r.right]);
+    }
+    for (const label of box.querySelectorAll(':scope > .vlabel')) {
+      if (Math.abs(label.getBoundingClientRect().left - label.nextElementSibling.getBoundingClientRect().left) > 1)
+        failures.push('misaligned ' + label.textContent);
+    }
+    return failures;
+  })).toEqual([]);
+}
 const tap = (host, label) => expect.poll(() => inBoard(host, (root, wanted) => { const b = [...root.querySelectorAll('#venBox button')].find(x => x.textContent.trim() === wanted && !x.disabled); b?.click(); return Boolean(b); }, label)).toBe(true);
 const type = (host, label, value) => inBoard(host, (root, [wanted, text]) => { const f = root.querySelector('#venBox [aria-label="' + wanted + '"]'); f.value = text; f.dispatchEvent(new Event('input', {bubbles: true})); return true; }, [label, value]);
 const TEMPLATES = {
@@ -59,6 +78,7 @@ test('a SIM cancellation from the unit card: pick, fill the SIM, see the exact e
   expect(await inBoard(host,root=>root.getElementById('venBox').checkVisibility())).toBe(true);
   expect(seen.some(r=>r.action==='send')).toBe(false);
   expect(await venText(host)).toContain('Monitoring account (Stages and Watchful)');
+  await expectVendorLayout(host);
   expect(await venText(host)).not.toContain('cannot');
   await tap(host, 'Cancel SIM: Simetry');
   // what the card knows is already filled in
@@ -70,11 +90,13 @@ test('a SIM cancellation from the unit card: pick, fill the SIM, see the exact e
   await tap(host, 'Preview email');
   await expect.poll(() => venText(host)).toContain('Subject');
   const text = await venText(host);
+  await expectVendorLayout(host);
   for (const part of ['support@simetry.com', 'IT@camerasonsite.com', 'SIM cancellation request - Spotter 002 - SIM 89852350825066019344', 'Hello Simetry Support']) expect(text).toContain(part);
   await tap(host, 'Send email');
   await expect.poll(() => venText(host)).toContain('Sent to support@simetry.com.');
   expect(await venText(host)).toContain('Added to the deactivation sheet (A290:I290).');
   await expect.poll(() => venText(host)).toContain('Sent for Spotter 002');
+  await expectVendorLayout(host);
   const sends = seen.filter(r => r.action === 'send');
   expect(sends).toHaveLength(1);
   expect(sends[0]).toMatchObject({kind: 'sim_cancel_simetry', values: {unit: 'Spotter 002', site: 'Clayton at Tour 18', sim: '89852350825066019344', reason: 'Removed.'}});
@@ -163,6 +185,8 @@ test('IT fills the Eyeforce account form on the card: cameras from COS, plain pr
   expect(start).not.toContain('deactivation sheet');
   await tap(host, 'Add account');
   await expect.poll(() => venText(host)).toContain('2 cameras filled in from COS');
+  await inBoard(host, root => root.querySelectorAll('#venBox .vsec').forEach(section => { section.open = true; }));
+  await expectVendorLayout(host);
   for (const s of ['Site and account', 'Services', 'Type of site', 'Monitoring schedule', 'Dispatch action plan', 'Cameras on the unit (form tab 3)']) expect(await venText(host)).toContain(s);
   // Eyeforce's defaults are filled in; the drop-downs carry Eyeforce's own lists.
   expect(await inBoard(host, root => root.querySelector('#venBox [aria-label="Eyeforce account manager"]').value)).toBe('Felipe Presas');
@@ -187,6 +211,7 @@ test('IT fills the Eyeforce account form on the card: cameras from COS, plain pr
   expect(await inBoard(host, root => root.querySelector('#venBox [aria-label="Camera 2 Password"]').value)).toBe('secret-1');
   await tap(host, 'Preview email and form');
   await expect.poll(() => venText(host)).toContain('Attached');
+  await expectVendorLayout(host);
   const mail = await venText(host);
   for (const part of ['techops@eyeforce.com', 'CIF Clayton at Tour 18', 'Juan Perez, super, 832-555-0101', 'Camera logins and passwords are in the attached form, tab 3.', 'Teddy Hopper']) expect(mail).toContain(part);
   expect(mail).not.toContain('secret-1');
@@ -226,6 +251,7 @@ test('the Eyeforce account number is added on the card, checked, and fills Remov
   await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
   await expect.poll(() => venText(host)).toContain('No verified number for this site.');
   await tap(host, 'Add it');
+  await expectVendorLayout(host);
   expect(await venText(host)).not.toContain('null');
   expect(await inBoard(host, root => root.querySelector('#venAcct input').placeholder)).not.toMatch(/EYE[0-9]+/);
   await type(host, 'Eyeforce account number', '17351');
@@ -257,17 +283,15 @@ test('verified site and EYE fill the unit card and removal form, with a warning 
   await openUnit(host, 'Spotter 002');
   await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
   await expect.poll(()=>venText(host)).toContain('EYE78901 · verified for this site');
-  const fits=await inBoard(host,root=>{
-    const box=root.getElementById('venBox');
-    return box.checkVisibility() && box.scrollWidth<=box.clientWidth+2 && [...box.querySelectorAll('.vlabel')].every(label=>label.getBoundingClientRect().left>=box.getBoundingClientRect().left);
-  });
-  expect(fits).toBe(true);
+  await expectVendorLayout(host);
   for(const part of ['staff@camerasonsite.com','Lake Park','Example Co','100 Main St','A# 1234']) expect(await venText(host)).toContain(part);
   await tap(host,'Remove account');
+  await expectVendorLayout(host);
   expect(await venText(host)).toContain('5 units are at this site');
   for (const [label,value] of [['Eyeforce account number','EYE78901'],['Site','Lake Park'],['Address','100 Main St'],['Customer','Example Co']])
     expect(await inBoard(host,(root,k)=>root.querySelector('#venBox [aria-label="'+k+'"]').value,label)).toBe(value);
   await tap(host,'Back');
   await tap(host,'Swap unit at account');
+  await expectVendorLayout(host);
   expect(await inBoard(host,root=>root.querySelector('#venBox [aria-label="Eyeforce account number"]').value)).toBe('EYE78901');
 });
