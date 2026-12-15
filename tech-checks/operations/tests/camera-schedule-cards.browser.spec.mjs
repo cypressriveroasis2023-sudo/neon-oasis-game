@@ -609,6 +609,8 @@ test('a late Schedule tile preserves the active section and opens verification w
   await select('cardDetails');
   await page.clock.fastForward(15 * 60000 + 10);
   await expect.poll(()=>inBoard(host,root=>root.querySelectorAll('[aria-controls="cardSched"]').length)).toBe(1);
+  const labels=await inBoard(host,root=>[...root.getElementById('cardTools').children].map(t=>t.firstChild.textContent));
+  expect(labels).toEqual([...labels].sort((a,b)=>a.localeCompare(b,'en')));
   expect(await selected()).toEqual(['cardDetails']);
   await select('cardSched');
   expect(await selected()).toEqual(['cardSched']);

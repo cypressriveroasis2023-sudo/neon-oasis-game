@@ -497,7 +497,7 @@ for (const [title, flags, says] of [
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel button.lk')].map(button => button.textContent))).toEqual(['Copy', 'Copy IP']);
   expect(server.sent).toEqual([]);
   // Read-only tools open without a Fix record tile or a write.
-  expect(await inBoard(host, root => [...root.querySelectorAll('#panel .card-shortcuts button')].map(button => button.firstChild.textContent))).toEqual(['Cameras', 'Router', 'Other apps', 'Where it is', 'Email a vendor', 'Details', 'Web ports']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#cardTools > *')].map(tile => tile.firstChild.textContent))).toEqual(['Cameras', 'Details', 'Email a vendor', 'Other apps', 'Router', 'Star4Live', 'VCC', 'Web ports', 'Where it is']);
   await inBoard(host, root => { for (const button of root.querySelectorAll('#panel .card-shortcuts button')) button.click(); });
   expect(server.sent).toEqual([]);
   expect(state.errors).toEqual([]);
