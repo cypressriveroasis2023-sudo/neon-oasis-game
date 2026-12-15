@@ -33,6 +33,10 @@ const pendingReads = new Map<string, Promise<ApiResponse>>();
 const fleetSnapshots=new Map<string,{value:FleetSnapshot;at:number}>();
 type FleetReads={revision:number;health:Promise<FleetSnapshot['health']>;fieldMap:Promise<FleetSnapshot['fieldMap']>;connectionMap:Promise<FleetSnapshot['fieldMap']>;paired:Promise<FleetSnapshot>};
 const pendingFleetSnapshots=new Map<string,FleetReads>();
+// James, 15 Dec 2026 ("Cos loading time is super slow"): every screen that asked for the saved board, and every
+// listener of a new board, downloaded and parsed the whole 1.1 MB board again. A board this session read in the
+// last minute is reused; a forced read, a new session or a hidden page still reads it again.
+const DURABLE_REUSE_MS=60000,durableFetchedAt=new Map<string,number>();
 let fleetRevision=0,privateSessionRevision=0;
 let durableFleetEnabled=false,durableFleetStatus:any=null;
 export function savedFleetStatus(){return durableFleetStatus;}
@@ -42,7 +46,7 @@ const publishDurableStatus=(value:any)=>{durableFleetStatus=value;window.dispatc
 function invalidatePrivateData(reason:'token-renewed'|'parent-timeout'|'authentication-denied'|'security-hide', path?: string) {
  window.dispatchEvent?.(Object.assign(new Event('cos-private-data-invalidated'),{detail:{reason, ...(path?{path}:{})}}));
 }
-function clearSharedReads(){pendingReads.clear();fleetSnapshots.clear();pendingFleetSnapshots.clear();fleetRevision++;}
+function clearSharedReads(){pendingReads.clear();fleetSnapshots.clear();pendingFleetSnapshots.clear();durableFetchedAt.clear();fleetRevision++;}
 if(typeof window!=='undefined'){
  window.addEventListener?.('cos-private-data-invalidated',()=>{privateSessionRevision++;durableFleetStatus=null;clearSharedReads();});
  window.addEventListener?.('pagehide',()=>{privateSessionRevision++;durableFleetStatus=null;clearSharedReads();});
@@ -215,15 +219,17 @@ async function readFleet(force=false,onSaved?:(snapshot:FleetSnapshot)=>void):Pr
     const key=JSON.stringify([session.token,session.role,mode]);
     if(durableFleetEnabled){
       const pending=pendingFleetSnapshots.get(key);if(pending)return pending;
+      const reuse=fleetSnapshots.get(key),fetchedAt=durableFetchedAt.get(key);
+      if(!force&&reuse&&fetchedAt&&Date.now()-fetchedAt<DURABLE_REUSE_MS){onSaved?.(reuse.value);const value=Promise.resolve(reuse.value);return {revision:reuse.value.readRevision??0,paired:value,health:value.then(v=>v.health),fieldMap:value.then(v=>v.fieldMap),connectionMap:value.then(v=>v.fieldMap)};}
       const generation=++fleetRevision,privateRevision=privateSessionRevision;
       const current=()=>generation===fleetRevision&&privateRevision===privateSessionRevision&&lastVerifiedSession?.token===session.token&&lastVerifiedSession?.role===session.role;
       const previous=fleetSnapshots.get(key);if(previous)onSaved?.(previous.value);
-      const publish=(value:FleetSnapshot)=>{if(!current())return;fleetSnapshots.set(key,{value:{...value,readRevision:generation},at:Date.parse(value.readAt)});window.dispatchEvent?.(new Event('cos-fleet-snapshot-updated'));};
+      const publish=(value:FleetSnapshot)=>{if(!current())return;fleetSnapshots.set(key,{value:{...value,readRevision:generation},at:Date.parse(value.readAt)});durableFetchedAt.set(key,Date.now());window.dispatchEvent?.(new Event('cos-fleet-snapshot-updated'));};
       const paired=import('./durableFleetClient').then(({durableFleetRead})=>durableFleetRead({
         read:async refresh=>(await sendRequest<any>(refresh?'POST':'GET',refresh?'/api/fleet-saved-board/refresh':'/api/fleet-saved-board',session.token,refresh?{}:undefined)).data,
         current,status:value=>{if(current())publishDurableStatus(value);},publish,
         failed:()=>{if(current())window.dispatchEvent?.(new Event('cos-fleet-snapshot-failed'));}
-      },force)).then(value=>{if(!current())throw new OperationsApiError('Your fleet session changed.',409);const accepted={...value,readRevision:generation};fleetSnapshots.set(key,{value:accepted,at:Date.parse(value.readAt)});return accepted;});
+      },force)).then(value=>{if(!current())throw new OperationsApiError('Your fleet session changed.',409);const accepted={...value,readRevision:generation};fleetSnapshots.set(key,{value:accepted,at:Date.parse(value.readAt)});durableFetchedAt.set(key,Date.now());return accepted;});
       const health=paired.then(value=>value.health),fieldMap=paired.then(value=>value.fieldMap);
       const reads={revision:generation,paired,health,fieldMap,connectionMap:fieldMap};
       for(const part of [paired,health,fieldMap])void part.catch(()=>{});

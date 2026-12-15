@@ -19,7 +19,9 @@ export async function durableFleetRead(io:{read:(force:boolean)=>Promise<any>;cu
  const poll=async()=>{
   let value=first;const deadline=Date.now()+240000;
   for(let i=0;i<80&&Date.now()<deadline&&(!value.latest||['running','queued'].includes(value.refresh?.state));i++){
-   await delay(3000);if(!io.current())return null;
+   // A saved-board update takes about 22 s, and each read downloads the whole board (about 1.1 MB), so wait 15 s
+   // before the first look and 5 s between looks, not 3 s (James, 15 Dec 2026: "Cos loading time is super slow").
+   await delay(i?5000:15000);if(!io.current())return null;
    value=await io.read(false);if(!io.current())return null;io.status(value);
    const next=value.latest?.id!==first.latest?.id?restoredFleet(value):null;
    if(next&&value.latest?.id!==first.latest?.id){io.publish(next);return next;}
