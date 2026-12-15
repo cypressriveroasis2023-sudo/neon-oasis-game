@@ -140,3 +140,8 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-expect
 /* "Something is different or missing" beside the tick: a big second answer with a red edge (it reports a problem) */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided fieldset>label:has(>input[type=checkbox])+button{min-height:64px!important;width:100%!important;border-radius:16px!important;border:2px solid rgba(255,179,189,.45)!important;
   background:linear-gradient(180deg,#171c27,#10141c)!important;color:#ffcbd2!important;font:800 18px/1.25 system-ui,Arial,sans-serif!important}
+/* The last step's "I confirm this report is accurate" tick: the same big row as the other ticks */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer label:has(>input[type=checkbox][aria-label="I confirm this report is accurate"]){display:flex!important;align-items:center!important;gap:14px!important;margin:12px 0!important;padding:16px 18px!important;
+  border-radius:16px!important;border:1px solid rgba(255,255,255,.14)!important;background:linear-gradient(180deg,#171c27,#10141c)!important;font:700 17px/1.35 system-ui,Arial,sans-serif!important;color:#f6f7fa!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer label:has(>input[type=checkbox][aria-label="I confirm this report is accurate"]) input{flex:none!important;width:32px!important;height:32px!important;margin:0!important;accent-color:#2fd3a6}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer label:has(>input[type=checkbox][aria-label="I confirm this report is accurate"]:checked){border:2px solid #8be0ad!important;background:linear-gradient(120deg,rgba(47,211,166,.18),transparent 70%),#121a19!important}
