@@ -6,19 +6,23 @@ import {mountServiceBasics} from './helpers/service-basics-fixture.mjs';
 const shots=process.env.SH_SHOTS||'';
 test.skip(!shots,'set SH_SHOTS to a folder to take the look pictures');
 const photo={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64')};
-const snap=(page,name,full=false)=>page.screenshot({path:`${shots}/look-${name}.png`,fullPage:full});
+const snap=(page,name,full=false)=>page.screenshot({path:`${shots}/look-${name}.jpg`,type:'jpeg',quality:72,fullPage:full});
 const next=page=>page.getByRole('button',{name:'Next',exact:true});
 const PHONE={width:390,height:844},DESK={width:1280,height:900};
 let f;test.afterEach(async()=>{await f?.close();f=null;});
 async function itHome(page,size){
  await page.setViewportSize(size);f=await mountTransfers(page,{seedHandoff:true});
+ // A computer opens on the fleet board; its Tech Check tab asks for the handoff desk (as COS does).
+ if(size.width>900){await expect(page.locator('#cosITDailyFrame')).toBeAttached();
+  await page.evaluate(()=>{const frame=document.getElementById('cosITDailyFrame');dispatchEvent(new MessageEvent('message',{origin:location.origin,source:frame.contentWindow,data:{type:'COS_OPERATIONS_NAVIGATE',route:'it'}}));});
+  await expect(page.locator('#cosITDailyHost .tc-transfer')).toBeAttached();}
  await page.addStyleTag({url:'/tech-checks/company-host-theme.css'});
  await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
  await page.addScriptTag({type:'module',url:'/tech-checks/ticketfree-returns/host.js'});
  await expect(page.locator('[data-cos-start-here]')).toBeVisible();await page.waitForTimeout(400);
  return page.locator('[data-cos-start-here]');
 }
-const closeSheet=async page=>{await page.getByRole('dialog').getByRole('button',{name:'Close'}).click();await expect(page.getByRole('dialog')).toHaveCount(0);};
+const closeSheet=async page=>{await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);};
 
 test('IT phone: home, sheets and the check-out steps',async({page})=>{
  const board=await itHome(page,PHONE);
