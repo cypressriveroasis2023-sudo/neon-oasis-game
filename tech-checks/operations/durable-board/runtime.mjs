@@ -104,8 +104,18 @@ export async function produceFleetBoard({run,producer=null,leaseEndAt,rpc,read,n
    values[name]=receipt?.value;
    await mark();
   }
+  // Owner-confirmed tracker links (James, 15 Dec 2026). Optional: if the read fails the board is built
+  // exactly as before, and those Snipers stay Unknown. It never stops the batch.
+  let ownerTrackerLinks=null;
+  try{ownerTrackerLinks=await step('ownerTrackerLinks',()=>{
+   let timer;
+   return Promise.race([rpc('cos_owner_tracker_links_read_v1',{}),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error('source_read_failed'),{detail:{kind:'timeout'}})),8000);})])
+    .finally(()=>clearTimeout(timer));
+  });}
+  catch{ownerTrackerLinks=null;}
   const capturedAt=now();
-  const value=await step('project',async()=>project(values.health,values.map,values.connections,null,capturedAt));
+  const value=await step('project',async()=>project(values.health,values.map,values.connections,null,capturedAt,ownerTrackerLinks));
   await step('commit',async()=>{
    const remaining=deadline-now();
    if(remaining<COMMIT_MIN_MS)throw Object.assign(Error('commit_unconfirmed'),{detail:{kind:'batch_deadline'}});

@@ -120,12 +120,20 @@ export function providerRecord(row:CameraRow) {
   const kind=resourceKind(row),resource=kind==='cameras'?'camera':kind==='detectors'?'detector':kind==='recorders'?'recorder':null;
   return !row.trackerOnly&&resource!==null&&row.evidence?.kind==='provider'&&row.evidence.resource===resource&&providerSource(row.evidence.source);
 }
+/** A Reconeyez detector speaks only when it has an event (see RECON_FRESH_MS), so its
+ * reading stays current for six hours. Every other provider reading keeps the 20-minute window.
+ * James, 15 Dec 2026: Recons read Unknown on COS because their detectors were judged by the
+ * camera window, though Recon's own cloud showed them reporting within the hour. */
+export function providerFresh(evidence:Pick<CameraEvidence,'source'|'resource'|'observedAt'>|undefined,now=Date.now()):boolean {
+  if(!evidence)return false;
+  return evidence.source==='Reconeyez'&&evidence.resource==='detector'?reconTimestamp(evidence.observedAt,now).fresh:cameraTimestamp(evidence.observedAt,now).fresh;
+}
 export function currentCameraStatus(evidence?:CameraEvidence,now=Date.now()):'online'|'offline'|'review' {
-  return evidence?.kind==='provider'&&['camera','detector'].includes(evidence.resource||'')&&evidence.active===true&&providerSource(evidence.source)&&cameraTimestamp(evidence.observedAt,now).fresh&&['online','offline'].includes(evidence.status)?evidence.status as 'online'|'offline':'review';
+  return evidence?.kind==='provider'&&['camera','detector'].includes(evidence.resource||'')&&evidence.active===true&&providerSource(evidence.source)&&providerFresh(evidence,now)&&['online','offline'].includes(evidence.status)?evidence.status as 'online'|'offline':'review';
 }
 export function providerState(row:CameraRow,now=Date.now()):EvidenceState {
   if(normalized(row.activationState)!=='ACTIVE'||!providerRecord(row)||row.evidence?.active!==true)return 'verifying';
-  return cameraTimestamp(row.evidence.observedAt,now).fresh&&['online','offline'].includes(row.evidence.status)?row.evidence.status as 'online'|'offline':'verifying';
+  return providerFresh(row.evidence,now)&&['online','offline'].includes(row.evidence.status)?row.evidence.status as 'online'|'offline':'verifying';
 }
 export function cameraState(row:CameraRow,now=Date.now()):CameraState {
   if(row.trackerOnly)return 'mapping';

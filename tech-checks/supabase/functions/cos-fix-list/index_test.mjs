@@ -1,7 +1,7 @@
 // Run: node --experimental-strip-types --test tech-checks/supabase/functions/cos-fix-list/index_test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {allowed, readFixAsk, actorName} from './rules.ts';
+import {allowed, mayLink, readFixAsk, actorName} from './rules.ts';
 import {createFixList} from './index.ts';
 
 test('only active Owner and IT', () => {
@@ -109,4 +109,41 @@ test('an unapproved IT account is refused by the database, and nothing is releas
   const r = await handler(post({action: 'release', productId: '1832148', unitNumber: 'Sniper 318'}));
   assert.equal(r.status, 403);
   assert.equal(calls.some(([u]) => u.includes('cos-fix-holds')), false);
+});
+
+const LINK = {productId: '2223245', unitId: '9eef7ad6-c0b6-443a-bd09-fced09e39aec', deviceId: '545'};
+test('tracker asks are exact, and only the Owner links (James, 15 Dec 2026)', () => {
+  assert.deepEqual(readFixAsk({action: 'trackers'}), {action: 'trackers'});
+  assert.deepEqual(readFixAsk({action: 'link_trackers', links: [LINK]}), {action: 'link_trackers', links: [LINK]});
+  assert.equal(readFixAsk({action: 'link_trackers', links: []}), null);
+  assert.equal(readFixAsk({action: 'link_trackers', links: [LINK, LINK]}), null);
+  assert.equal(readFixAsk({action: 'link_trackers', links: [{...LINK, by: 'x'}]}), null);
+  assert.equal(readFixAsk({action: 'link_trackers', links: Array.from({length: 201}, (_, i) => ({...LINK, productId: String(i + 1)}))}), null);
+  assert.equal(mayLink({id: 'x', name: '', role: 'owner', active: true}), true);
+  assert.equal(mayLink({id: 'x', name: '', role: 'it', active: true}), false);
+  assert.equal(mayLink({id: 'x', name: '', role: 'owner', active: false}), false);
+});
+
+test('IT can read the tracker list but cannot link', async () => {
+  const rpcs = {cos_fix_recent_v1: [], cos_vendor_log_secret_v1: 'sec', cos_fix_log_v1: {id: 1}};
+  const a = fake('it', rpcs, {contract: 'COS_FIX_TRACKER_UNITS_V1', items: []});
+  assert.equal((await a.handler(post({action: 'trackers'}))).status, 200);
+  assert.deepEqual(a.calls.find(([u]) => u.includes('cos-fix-holds'))[1], {action: 'trackers'});
+  const b = fake('it', rpcs, {saved: 1});
+  assert.equal((await b.handler(post({action: 'link_trackers', links: [LINK]}))).status, 403);
+  assert.equal(b.calls.some(([u]) => u.includes('cos-fix-holds') || u.includes('/rpc/')), false);
+});
+
+test('the Owner links: account checked first, links sent with the name, then logged', async () => {
+  const {calls, handler} = fake('owner', {cos_fix_recent_v1: [], cos_vendor_log_secret_v1: 'sec', cos_fix_log_v1: {id: 1}},
+    {contract: 'COS_FIX_TRACKER_LINKED_V1', saved: 1, savedProductIds: ['2223245'], refused: []});
+  const r = await handler(post({action: 'link_trackers', links: [LINK]}));
+  assert.equal(r.status, 200);
+  const order = calls.map(([u]) => u.split('/').pop());
+  assert.ok(order.indexOf('cos_fix_recent_v1') < order.indexOf('cos-fix-holds'));
+  assert.deepEqual(calls.find(([u]) => u.includes('cos-fix-holds'))[1], {action: 'link_trackers', links: [LINK], by: 'James Martin (Owner, Fix list)'});
+  const log = calls.find(([u]) => u.endsWith('cos_fix_log_v1'))[1];
+  assert.equal(log.p_kind, 'tracker_link');
+  assert.equal(log.p_result, 'applied');
+  assert.equal(log.p_detail.saved, 1);
 });
