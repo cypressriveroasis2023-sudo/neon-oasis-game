@@ -27,16 +27,16 @@ const cameraStatus = {
 };
 
 // The jobs survive a reload in this fake service. No camera connections or live requests.
-async function firmwareBoard(page, it = false) {
-  const {app, state} = await mountFleet(page, it, {cameraStatus});
+async function firmwareBoard(page, it = false, status = cameraStatus) {
+  const {app, state} = await mountFleet(page, it, {cameraStatus: status});
   const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'POST,OPTIONS'};
-  const calls = [], jobs = [];
+  const calls = [], jobs = [], live = structuredClone(cameras);
   await page.route(/\/functions\/v1\/cos-camera-firmware(\?|$)/, route => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     const body = req.postDataJSON();
     calls.push(body);
-    if (body.action === 'check') return route.fulfill({headers, json: {ok: true, unit, live: true, cameras}});
+    if (body.action === 'check') return route.fulfill({headers, json: {ok: true, unit, live: true, cameras: live}});
     if (body.action === 'enqueue') {
       const at = new Date(now).toISOString();
       for (const c of body.cameras) jobs.push({
@@ -59,12 +59,12 @@ async function firmwareBoard(page, it = false) {
     await control.asElement().click();
   };
   const openCard = async () => {
-    await press('.tile.t-up');
+    await press(status.units[0].offline ? '.tile.t-issues' : '.tile.t-up');
     await press('#list .row');
     await press('[aria-controls="cardFirmware"]');
     await expect.poll(() => text('#cardFirmware')).toContain(version);
   };
-  return {host, state, calls, jobs, text, press, openCard};
+  return {host, state, calls, jobs, live, text, press, openCard};
 }
 
 const card = id => '#cardFirmware [data-camera="' + id + '"]';
@@ -78,7 +78,7 @@ const fits = (host, selector) => host.evaluate((el, q) => {
 }, selector);
 
 test('Firmware confirms exactly the verified cameras and follows a batch outside the card and across reload', async ({page}) => {
-  const {host, state, calls, jobs, text, press, openCard} = await firmwareBoard(page);
+  const {host, state, calls, jobs, live, text, press, openCard} = await firmwareBoard(page);
   await openCard();
   expect(calls.filter(c => c.action === 'check')).toEqual([{action: 'check', unit}]);
   expect(await text(card(1))).toContain(model);
@@ -126,6 +126,7 @@ test('Firmware confirms exactly the verified cameras and follows a batch outside
   await expect.poll(() => text(card(1))).toContain('Verifying');
   expect(await host.evaluate(el => el.cosBoardRoot.querySelectorAll('#cardFirmware .fw-go').length)).toBe(0);
 
+  Object.assign(live[0], {state: 'current', version: latest});
   Object.assign(jobs[0], {state: 'done', observed: latest});
   Object.assign(jobs[1], {state: 'checking'});
   await press('#cardFirmware button', 'Firmware activity');
@@ -133,9 +134,63 @@ test('Firmware confirms exactly the verified cameras and follows a batch outside
   expect(await text(activity(1))).toContain(latest);
   expect(await text(activity(2))).toContain('Checking camera');
   await press('#fwClose');
-  expect(await bar(host, card(1))).toBe('100');
+  await expect.poll(() => bar(host, card(1))).toBe('100');
   expect(await text('#fwActivity')).toContain('1 pending');
   expect(calls.filter(c => !['check', 'jobs'].includes(c.action))).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('Firmware explains an earlier Star4Live reading without clearing other offline cameras', async ({page}) => {
+  const status = structuredClone(cameraStatus);
+  const u = status.units[0];
+  Object.assign(u, {state: 'YELLOW', offline: 2, online: 3});
+  u.cameraList[0].status = u.cameraList[1].status = 'offline';
+  status.counts = countUnits(status.units);
+  const {host, jobs, live, text, press, openCard, state} = await firmwareBoard(page, false, status);
+  await openCard();
+  expect(await text('#panel .diag')).toContain('12:55 PM');
+  expect(await text('#panel .diag')).toContain('Offline at last check');
+  const at = new Date(now).toISOString();
+  jobs.push({...camera(1), id: 'job-1', camera_id: 1, batch: 'batch-1', unit, state: 'restarting', created_at: fresh, updated_at: at});
+  await press('#cardFirmware button', 'Firmware activity');
+  await expect.poll(() => text('#panel .diag .cause')).toContain('Cam 1 has a firmware update in progress');
+  expect(await text('#panel .diag .cause')).not.toContain('cabling');
+  Object.assign(live[0], {state: 'current', version: latest});
+  Object.assign(jobs[0], {state: 'done', observed: latest});
+  await press('#fwRefresh');
+  await expect.poll(() => bar(host, card(1))).toBe('100');
+  await expect.poll(() => text('#panel .diag .cause')).toContain('Waiting for a newer Star4Live reading');
+  expect(await text('#panel .diag')).toContain('3 of 5 online, 2 offline');
+  expect(await text('#panel .diag')).toContain(camera(2).camera);
+  expect(await text('#cameraRows')).toContain('Offline');
+  // A later provider reading or a different unit invalidates the explanatory note.
+  jobs[0].updated_at = fresh;
+  jobs.push({...jobs[0], id: 'elsewhere', unit: 'SPOTTER 003', updated_at: at});
+  await press('#fwRefresh');
+  await expect.poll(() => text('#panel .diag .cause')).toContain('cabling');
+  expect(state.errors).toEqual([]);
+});
+
+test('Completed history cannot cover an unreachable, replaced, or changed camera on a fresh scan', async ({page}) => {
+  const {host, jobs, live, calls, text, press, openCard, state} = await firmwareBoard(page);
+  await openCard();
+  await press(card(1) + ' button', 'Update Cam 1');
+  await press(card(1) + ' button', 'Update now');
+  await expect.poll(() => text('#fwActivity')).toContain('1 pending');
+  Object.assign(live[0], {state: 'offline', verified: false, version: null, latest: null});
+  Object.assign(jobs[0], {state: 'done', observed: latest});
+  await press('#cardFirmware button', 'Firmware activity');
+  await expect.poll(() => bar(host, activity(1))).toBe('100');
+  await expect.poll(() => text(card(1))).toContain('Not answering');
+  await press('#fwClose');
+  live[0] = camera(1, {state: 'current', serial: 'REPLACED', version: latest});
+  await press('#cardFirmware button', 'Check again');
+  await expect.poll(() => text(card(1))).toContain('REPLACED');
+  expect(await bar(host, card(1))).not.toBe('100');
+  live[0] = camera(1, {version: latest, latest: 'GIPC-B6213.6.9.C00702.NB.261201'});
+  await press('#cardFirmware button', 'Check again');
+  await expect.poll(() => text(card(1))).toContain('Update available');
+  expect(calls.filter(c => c.action === 'enqueue')).toHaveLength(1);
   expect(state.errors).toEqual([]);
 });
 

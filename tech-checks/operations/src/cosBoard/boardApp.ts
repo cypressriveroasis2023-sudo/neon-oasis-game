@@ -1392,10 +1392,13 @@ const WORD = { ok:"OK", warn:"Check", bad:"Problem", unk:"Unknown" }, RW = { on:
 /* Read the signs we have and say what is most likely wrong. A router reading is a hint only, never proof the cameras work. */
 function diagnose(v){
   const u=v.u, fs=v.fs, r=routerRead(u), ck=[];
+  const offline=fs==="issues" || fs==="down";
+  const checked=offline && u.s==="v" && u.t ? when(u.t) : "";
+  const firmware=offline && FIRMWARE?.providerNote(v);
   let cam;
   if(u.s==="a") cam = u.w && v.last ? "Router reports "+v.last+" (InHand) · "+when(u.t)+". COS's own check last read this unit "+when(u.wt)+" and cannot reach it now." : u.t && v.last ? "COS checked this unit's address · "+v.last+" · "+when(u.t) : (u.ip ? "No check on record" : "No IP address saved, so COS has never checked it");
   else cam = (u.s==="r" ? "Recon cloud" : "Star4Live")+": "+u.on+" of "+u.n+" online"+(u.off ? ", "+u.off+" offline" : "")+(v.unk ? ", "+v.unk+" no reading" : "");
-  ck.push({k:"Cameras", s: fs==="up"?"ok":fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam});
+  ck.push({k:"Cameras", s: fs==="up"?"ok":fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam+(checked ? " · "+checked : "")});
   const ih = inhandNow(u);
   if(u.rs && u.rs!=="un" && !ih.issue && (!S.rd || ih.r)) ck.push({k:"Router, COS check", s: u.rs==="on"?"ok":"bad", t:(RW[u.rs]||u.rs)+(u.rt ? " · "+when(u.rt) : "")});
   if(ih.issue) ck.push({k:"Router, InHand says", s:"warn", t:ih.issue});
@@ -1409,7 +1412,7 @@ function diagnose(v){
   if(u.pw && u.pw.bh && u.pw.bh.w) ck.push({k:"Battery, Victron", s:"warn", t:"Battery holds about "+u.pw.bh.k.toFixed(1)+" kWh ("+u.pw.bh.l+" of rated) · plan a replacement"});
   { const sp=speakerOf(v); if(sp) ck.push({k:"IP speaker", s: sp.st==="on" ? "ok" : sp.st==="off" ? "bad" : "unk", t:sp.text}); }
   if(u.pw) ck.push({k:"Battery, Victron", s:u.pw.al && u.pw.q!=="stale" && u.pw.q!=="off" ? (u.pw.al.l===2 ? "bad" : "warn") : (PWQ[u.pw.q]||"unk"), t:powerText(u.pw)+(u.pw.t ? " · "+when(u.pw.t) : "")});
-  if(fs==="issues"){ const off=offCams(v); if(off.length) ck.unshift({k:"Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
+  if(fs==="issues"){ const off=offCams(v); if(off.length) ck.unshift({k:checked ? "Offline at last check" : "Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
   if(fs==="down" || fs==="issues") ck.push({k:"Last seen", s:"info", t:lastSeenDetail(u.lo, feedNowMs(), u.lv)});
   if((fs==="down" || fs==="issues") && u.lr) ck.push({k:"Last reading", s:"info", t:offlineReadingLine(u.lr)});
   const m = S.mh && S.rec ? S.rec.match[v.id] : null;
@@ -1421,6 +1424,7 @@ function diagnose(v){
   let cause;
   if(v.status==="notin") cause="This has a camera record but is not in mHelp, so it is not counted.";
   else if(v.place==="shop") cause = (fs==="up"||fs==="issues") ? "Online, but filed under shop. If it is really on a site, the placement is what needs fixing." : "In the shop. Nothing to troubleshoot unless it should be on a site.";
+  else if(firmware) cause=firmware+" Check any other offline cameras separately.";
   else if(fs==="down" && lowBattery(u.pw)) cause = "Victron shows the battery at "+u.pw.b+"%"+(u.pw.w!==null ? " with "+u.pw.w+" W of solar coming in" : "")+". The unit is most likely out of power. Check the panels and the charge controller before anything else."
   else if(fs==="down") cause = r.off ? "The whole unit looks dark. Cameras and router are both not answering. Think site power, SIM or signal first."
     : r.on ? "The router answers, but nothing behind it is reporting. Think power to the cameras or recorder, the switch, or cabling."
@@ -1469,13 +1473,14 @@ function camsBox(v){
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
   const rows=list.map(c=>{
     const status=c.st===1 ? "Online" : c.st===0 ? "Offline" : "No reading";
-    const meta=[c.type,c.model,c.fw ? "Firmware "+c.fw : "",c.st===0 && c.lo ? "Offline since "+when(c.lo) : ""].filter(Boolean).join(" · ");
+    const meta=[c.type,c.model,c.fw ? "Firmware "+c.fw : "",c.st===0 && c.lo ? "Offline since "+when(c.lo) : "",
+      c.st===0 && v.u.s==="v" && v.u.t ? "Star4Live read "+when(v.u.t) : ""].filter(Boolean).join(" · ");
     return deviceRow(c.name, status, meta, camAddr(ip,c), camLinks(c));
   });
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
     nvr && ip ? h("div",{class:"camaddr ports nvrweb","aria-label":"Recorder links"},...nvrLinks(ip)) : null,
     v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, speakerRow(v, ip),
-    S.devAt ? h("p",{class:"note",text:"Camera list read "+when(S.devAt)+"."}) : null);
+    v.u.t ? h("p",{class:"note",text:"Camera list read "+when(v.u.t)+"."}) : null);
 }
 function deviceRow(name,status,meta,address,links,icon="cam"){
   const tone=status==="Online" ? "ok" : status==="Offline" ? "bad" : "unk";
@@ -2072,6 +2077,10 @@ function setupFirmware(){
   if(!hooks?.firmware || S.can!==true){ FIRMWARE?.destroy(); FIRMWARE=null; return; }
   if(FIRMWARE) return;
   FIRMWARE=makeFirmware({h, boldPaint, hooks, can:()=>S.can, header:root.querySelector(".topbtns"), host:$("cosb"),
+    onStatus:()=>{
+      const v=S.vmap?.[S.openId], cause=$("panel").querySelector(".diag .cause");
+      if(cause && v?.u.s==="v" && (v.fs==="issues" || v.fs==="down")) cause.textContent=diagnose(v).cause;
+    },
     open:unit=>{
       const hits=Object.values(S.vmap||{}).filter(v=>!v.mhOnly && v.k.trim().toUpperCase()===unit);
       if(hits.length!==1){ toast("This unit is unavailable on the current board."); return; }
