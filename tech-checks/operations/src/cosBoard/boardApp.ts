@@ -483,11 +483,15 @@ const FIX_CSS = `
 .fixdone{font-size:13.5px;color:var(--tx2);padding:6px 2px;border-top:1px solid var(--line)}
 `;
 const VENDOR_CSS = `
-#venBox .vlabel{margin:12px 0 6px!important;position:static;transform:none;font-weight:800;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--tx2)}
-#venBox .vinfo{display:grid;gap:4px;margin:10px 0;padding:12px;border:1px solid var(--line2);border-radius:12px;overflow-wrap:anywhere}
+/* Keep headings and form fields aligned clear of the stripe inside the card. */
+#venBox.fold>:not(summary){margin-inline:15px;min-width:0;overflow-wrap:anywhere}
+#cosb #panel #venBox>summary :is(.ft,.fl){min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+#venBox .vlabel{margin-block:12px 6px;font-weight:800;font-size:13px;line-height:1.4;letter-spacing:.04em;text-transform:uppercase;text-wrap:balance;color:var(--tx2)}
+#venBox .vinfo{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-block:10px;padding:12px;border:1px solid var(--line2);border-radius:12px}
 #venBox .vinfo small{color:var(--tx2);font-size:14px}
 #venBox .kv dd,#venBox .note{overflow-wrap:anywhere;min-width:0}
-.ven .vbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+#venBox :is(.vbtn,.lk,.vhead>b,.vsec>summary>span){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.ven .vbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:8px}
 .ven .vbtn{min-height:52px;border:0;border-radius:12px;padding:12px 14px;font-weight:800;font-size:15.5px;background:var(--s2);color:var(--tx);box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer}
 .ven .vbtn.vsend{background:#c8102e;color:#fff;box-shadow:none}
 .ven .vbtn.alt{background:transparent}
@@ -500,13 +504,14 @@ const VENDOR_CSS = `
 .ven .vsec[open]>summary{border-bottom:1px solid var(--line2);margin-bottom:6px}
 .ven .vcount{font-size:13px;font-weight:800;color:var(--tx2)}
 .ven select.tin{min-height:44px}
-.ven .vdays{display:grid;grid-template-columns:minmax(84px,1.1fr) 1fr 1fr 1fr;gap:6px;align-items:center;margin:10px 0;font-size:14px}
+.ven .vdays{display:grid;grid-template-columns:minmax(84px,1.1fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center;margin:10px 0;font-size:14px}
+.ven .vdays .tin{min-width:0;padding-inline:5px}
 .ven .vdays b{font-size:12px;text-transform:uppercase;color:var(--tx2)}
 .ven .vday{font-weight:700}
 .ven .vcam{border:1px solid var(--line2);border-radius:10px;padding:10px;margin:10px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 10px}
 .ven .vcam>b{grid-column:1/-1}
 .ven .vcam .mgfield{margin:6px 0}
-@media (max-width:520px){.ven .vdays{grid-template-columns:1fr 1fr 1fr}.ven .vdays b:first-child,.ven .vday{grid-column:1/-1}.ven .vdays b:first-child{display:none}}
+@media (max-width:520px){.ven .vdays{grid-template-columns:repeat(3,minmax(0,1fr))}.ven .vdays b:first-child,.ven .vday{grid-column:1/-1}.ven .vdays b:first-child{display:none}}
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
 const RESPONSIVE_BOARD_CSS = `
@@ -1891,7 +1896,7 @@ function vendorBox(v, mm){
     box.append(h("p",{class:"note",text:owner?"Review the details before you send.":"Fill in Eyeforce's form here. Review the attachment and send from your company Gmail."}));
     const info=h("div",{class:"vinfo"},h("b",{text:known.site||known.unit}));
     for(const line of [known.customer!==known.site && known.customer,known.address,
-        [known.unit,(a.product||product) && "A# "+(a.product||product),v.u?.n && v.u.n+" cameras"].filter(Boolean).join(" · "),
+        [known.unit,(a.product||product) && "A# "+(a.product||product),v.u?.n && v.u.n+(Number(v.u.n)===1?" camera":" cameras")].filter(Boolean).join(" · "),
         known.job && "mHelp job "+known.job, known.sim && "SIM "+known.sim]){
       if(line) info.append(h("small",{text:line}));
     }
