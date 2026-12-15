@@ -4954,7 +4954,7 @@ function drawFoot(preserveForm=false){
     const lens=FT_LENS.filter(n=>n<=Math.max(30,span));
     if(span<=FT_WHOLE_MAX_S && !lens.includes(span)) lens.push(span);
     lens.sort((x,y)=>x-y);
-    const lenName=n=>n===span && !FT_LENS.includes(n) ? "Whole window · "+footLenLabel(n) : footLenLabel(n)+(n>FT_PART_S?" ("+Math.ceil(n/FT_PART_S)+" parts)":"");
+    const lenName=n=>(n===span && !FT_LENS.includes(n) ? "Whole window · " : "")+footLenLabel(n)+(n>FT_PART_S?" ("+Math.ceil(n/FT_PART_S)+" parts)":"");
     const rows=FT.cams.map(cam=>{
       const r=FT.rows[cam.id];
       if(!r) return h("div",{class:"ft-cam"},h("b",{text:cam.name}),h("span",{text:"Waiting…"}));
