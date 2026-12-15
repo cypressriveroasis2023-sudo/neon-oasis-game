@@ -48,7 +48,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-text smal
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-title{color:#f6f0e4!important}
 @media (min-width:700px){html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-list{grid-template-columns:repeat(2,minmax(0,1fr))}html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-where{grid-column:1/-1}}
 
-html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .cl-ico{width:46px!important;height:46px!important;border-radius:12px!important;background:#0d1118!important;border:1px solid rgba(216,191,138,.34)!important;color:#d8bf8a!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .cl-ico{width:46px!important;height:46px!important;border-radius:12px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-kicker{color:#d8bf8a!important;letter-spacing:.18em!important;font-weight:700!important}
 
 /* ---- Big tiles: the whole job on one screen. Two across, a big icon, a few big words, and a number when something waits. */
@@ -122,3 +122,132 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-
   html body #appView #view-svc #wlInspection:has(.sh-inspection-question) > .wl-head {background:transparent!important;border:0!important;box-shadow:none!important;padding:8px 4px!important}
   html body #appView #view-svc #wlInspection .wl-question h2.sh-inspection-question {margin:0 0 16px!important;color:#f6f0e4!important;font:750 25px/1.24 system-ui!important;text-transform:none!important}
 }
+
+/* ---- One look with COS (James, 15 Dec 2026: "Tech check on COS needs to match COS theme now ... big large buttons that are
+   simple to understand and use"). Each job is a COS Board card in its own colour with the glowing icon tile, the same as the
+   side menu and the unit card shortcuts. Colours are chrome only and never a status; the gold number still means "waiting". */
+.sh-panel{--sh-glow:#2fd3a6}
+.sh-panel :is(.sh-job,.sh-tools button,.sh-records-back),.sh-sheet .sh-job{--sh-tone:#d8bf8a}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="outToTech"]){--sh-tone:#4f9dff}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="outToSite"]){--sh-tone:#b18cff}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="checkIn"]){--sh-tone:#2fd3a6}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="signFor"]){--sh-tone:#2fd3a6}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="truckCheck"]){--sh-tone:#2fd3a6}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="inventory"]){--sh-tone:#7d8bff}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="handOver"]){--sh-tone:#22c3e6}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="truck"]){--sh-tone:#d8bf8a}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="bringBack"]){--sh-tone:#ff9b50}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="whereIs"]){--sh-tone:#b18cff}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="install"]){--sh-tone:#4f9dff}
+/* Tiles side by side get colours that tell them apart (IT: blue out, green in, cyan waiting; Service: green day, blue from IT, cyan move). */
+.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="waiting"]{--sh-tone:#22c3e6}
+.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="get"]{--sh-tone:#4f9dff}
+.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="where"]{--sh-tone:#7d8bff}
+.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="tests"]{--sh-tone:#a78bfa}
+html body :is(.sh-panel,.sh-sheet) :is(.sh-job,.sh-tools button,.sh-records-back) .cl-ico.cl-ico{--tone:var(--sh-tone)}
+
+/* The panel: the COS graphite with a Tech Check (green) edge light, like its side menu tile */
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board,.sh-panel.sh-board{padding:18px 16px 16px!important;border:1px solid rgba(255,255,255,.07)!important;border-radius:20px!important;
+  background:radial-gradient(120% 70% at 0% 0%,color-mix(in srgb,var(--sh-glow) 12%,transparent),transparent 60%),linear-gradient(180deg,#121722,#0b0e14)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 16px 30px -20px rgba(0,0,0,.8)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-kicker,.sh-board .sh-kicker{color:#7fe8c8!important;color:color-mix(in srgb,var(--sh-glow) 70%,#fff)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-title,.sh-board .sh-title{font:850 28px/1.15 system-ui,Arial,sans-serif!important;letter-spacing:-.015em!important;color:#f6f7fa!important;margin:6px 0 16px!important}
+
+/* A job tile: the COS Board shortcut card. Tone edge, a soft glow of the tone from the top, the glowing icon tile. */
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile,.sh-panel .sh-tile{
+  border:1px solid color-mix(in srgb,var(--sh-tone) 42%,transparent)!important;border-radius:20px!important;color:#f6f7fa!important;
+  background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--sh-tone) 26%,transparent),transparent 70%),linear-gradient(180deg,#171c27,#10141c)!important;
+  box-shadow:0 12px 24px -14px color-mix(in srgb,var(--sh-tone) 80%,transparent),inset 0 1px 0 rgba(255,255,255,.07)!important;transition:transform .12s,box-shadow .12s}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile:is(:hover,:focus-visible),.sh-panel .sh-tile:is(:hover,:focus-visible){border-color:var(--sh-tone)!important;outline:none!important;
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--sh-tone) 30%,transparent),0 14px 26px -12px color-mix(in srgb,var(--sh-tone) 90%,transparent)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile:active,.sh-panel .sh-tile:active{transform:translateY(1px) scale(.995);border-color:var(--sh-tone)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .cl-ico,.sh-panel .sh-tile .cl-ico{width:64px!important;height:64px!important;border-radius:18px!important;flex:none}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .cl-ico svg,.sh-panel .sh-tile .cl-ico svg{width:36px!important;height:36px!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .sh-text strong,.sh-panel .sh-tile .sh-text strong{font:850 22px/1.15 system-ui,Arial,sans-serif!important;letter-spacing:-.01em!important;color:#f6f7fa!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .sh-text small,.sh-panel .sh-tile .sh-text small{font:650 16px/1.3 system-ui,Arial,sans-serif!important;color:#c3cad6!important;color:color-mix(in srgb,var(--sh-tone) 40%,#d3dae5)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-where,.sh-panel .sh-tile.sh-where{background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--sh-tone) 16%,transparent),transparent 70%),linear-gradient(180deg,#151a23,#0e1218)!important}
+/* Something waits: the gold number, and the card lights up in its own colour */
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-hot,.sh-panel .sh-tile.sh-hot{border:2px solid var(--sh-tone)!important;
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--sh-tone) 22%,transparent),0 14px 28px -12px color-mix(in srgb,var(--sh-tone) 95%,transparent),inset 0 1px 0 rgba(255,255,255,.08)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-hot .sh-text small,.sh-panel .sh-tile.sh-hot .sh-text small{color:#f6e3b4!important;font-weight:800!important}
+.sh-panel .sh-badge{min-width:46px;height:46px;border-radius:23px;font:850 24px/1 system-ui;background:linear-gradient(180deg,#f0dcae 0%,#d8bf8a 55%,#b99a5c 100%);color:#1b1408;box-shadow:0 6px 16px -4px rgba(216,191,138,.7),inset 0 1px 0 rgba(255,255,255,.5)}
+
+/* Phone: one job per row, the whole width, with an arrow so it reads as "tap here" (like a COS menu fold) */
+@media (max-width:900px){
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tiles{gap:12px!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile{min-height:108px!important;gap:16px!important;padding:16px 58px 16px 20px!important;overflow:hidden!important;
+    background:linear-gradient(120deg,color-mix(in srgb,var(--sh-tone) 18%,transparent),transparent 62%),linear-gradient(180deg,#171c27,#10141c)!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--sh-tone);box-shadow:0 0 16px var(--sh-tone)}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile::after{content:"";position:absolute;right:22px;top:50%;width:13px;height:13px;margin-top:-7px;border:solid color-mix(in srgb,var(--sh-tone) 70%,#fff);border-width:3px 3px 0 0;transform:rotate(45deg);border-radius:2px}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile.sh-hot{padding-right:76px!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile.sh-hot::after{display:none}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile .sh-badge{top:50%;right:14px;transform:translateY(-50%)}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile .sh-icon{width:60px!important;height:60px!important;border-radius:17px!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile .sh-icon svg{width:34px!important;height:34px!important}
+  /* Completed and More tools: two big buttons side by side under the jobs */
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tools{display:grid!important;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back){display:flex!important;align-items:center!important;gap:12px!important;width:100%!important;min-height:64px!important;padding:10px 14px!important;
+    border-radius:16px!important;border:1px solid color-mix(in srgb,var(--sh-tone) 34%,transparent)!important;background:linear-gradient(180deg,#151a24,#0f131a)!important;color:#f6f7fa!important;font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important;text-align:left!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back) .cl-ico{width:38px!important;height:38px!important;border-radius:12px!important;flex:none}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back) .cl-ico svg{width:22px!important;height:22px!important}
+}
+/* Desktop: three cards across, big icon on top, the big words under it */
+@media (min-width:901px){
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile,.sh-panel .sh-tile{min-height:172px!important;padding:20px 18px 18px!important;gap:14px!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-wide,.sh-panel .sh-tile.sh-wide{min-height:120px!important;padding:18px 84px 18px 20px!important;
+    background:linear-gradient(110deg,color-mix(in srgb,var(--sh-tone) 22%,transparent),transparent 60%),linear-gradient(180deg,#171c27,#10141c)!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-wide .sh-text strong,.sh-panel .sh-tile.sh-wide .sh-text strong{font-size:25px!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-wide .sh-badge,.sh-panel .sh-tile.sh-wide .sh-badge{top:50%;right:20px;transform:translateY(-50%)}
+}
+
+/* Sheets (Check a unit in, Which daily check?, More tools): each choice is a big COS menu row in its own colour */
+.sh-sheet{border-color:rgba(255,255,255,.08)!important;background:radial-gradient(900px 520px at 70% -10%,#1a1f29 0%,transparent 60%),#07090d!important}
+.sh-sheet .sh-bar{background:#0a0d13!important;border-bottom:1px solid rgba(255,255,255,.08)!important}
+.sh-sheet .sh-bar h2{font:850 23px/1.2 system-ui,Arial,sans-serif!important;color:#f6f7fa!important;letter-spacing:-.01em}
+.sh-sheet .sh-close{min-width:56px!important;min-height:56px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.14)!important;background:#141922!important;color:#f6f7fa!important;font-size:22px!important}
+.sh-sheet .sh-body{gap:12px}
+.sh-sheet .sh-job{position:relative;overflow:hidden;min-height:92px;gap:16px;padding:14px 50px 14px 20px;border-radius:18px;border:1px solid color-mix(in srgb,var(--sh-tone) 38%,transparent);color:#f6f7fa;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--sh-tone) 16%,transparent),transparent 62%),linear-gradient(180deg,#171c27,#10141c);box-shadow:0 12px 24px -18px color-mix(in srgb,var(--sh-tone) 90%,transparent)}
+.sh-sheet .sh-job::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--sh-tone);box-shadow:0 0 16px var(--sh-tone)}
+.sh-sheet .sh-job::after{content:"";position:absolute;right:20px;top:50%;width:12px;height:12px;margin-top:-6px;border:solid color-mix(in srgb,var(--sh-tone) 70%,#fff);border-width:3px 3px 0 0;transform:rotate(45deg);border-radius:2px}
+.sh-sheet .sh-job:is(:hover,:focus-visible){border-color:var(--sh-tone);outline:none}
+.sh-sheet .sh-job .cl-ico{width:54px;height:54px;border-radius:16px;flex:none}
+.sh-sheet .sh-job .cl-ico svg{width:30px;height:30px}
+.sh-sheet .sh-job .sh-text strong{font:850 20px/1.2 system-ui,Arial,sans-serif;color:#f6f7fa}
+.sh-sheet .sh-job .sh-text small{font:650 15.5px/1.3 system-ui,Arial,sans-serif;color:color-mix(in srgb,var(--sh-tone) 40%,#d3dae5)}
+.sh-sheet .sh-unit{border-radius:16px;border-color:rgba(255,255,255,.09);background:linear-gradient(180deg,#141922,#0f131a)}
+.sh-sheet .sh-unit h3{color:#f6f7fa}
+.sh-sheet .sh-input{min-height:62px;font-size:21px;border-radius:14px}
+
+/* Small fixes from the look pictures: the kicker sits at the left edge everywhere; the two tool buttons stack when the
+   card is too narrow for both (no word is broken in half). */
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-kicker,.sh-board .sh-kicker{margin:0!important;padding:0!important;text-align:left!important;text-indent:0!important}
+@media (max-width:900px){
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tools{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back){overflow-wrap:normal!important;word-break:normal!important}
+}
+/* Back to Tech Check over the receipt: a COS back button, not the old red bar */
+html body #appView #view-svc #wlSvcTruckInventory>[data-sh-exit-receipt]{display:inline-flex!important;align-items:center!important;width:auto!important;min-height:56px!important;padding:0 18px!important;margin:0 0 14px!important;
+  border-radius:16px!important;border:1px solid rgba(255,255,255,.16)!important;background:#141922!important;color:#f6f7fa!important;font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important}
+
+/* ---- Truck and trailer inspection (Start my day) in the COS look. The questions, their order and their answers are the
+   same; only the look changes. YES / NO keep green / red because they are the answers; the STOP box keeps its red. */
+html body #appView #view-svc #wlInspection .wl-head{background:transparent!important;border:0!important;box-shadow:none!important}
+html body #appView #view-svc #wlInspection .wl-head .kicker,html body #appView #view-svc #wlInspection .wl-question .qnum{color:#7fe8c8!important;letter-spacing:.14em!important}
+html body #appView #view-svc #wlInspection .wl-progress{height:12px!important;background:#232a36!important;border-radius:999px!important}
+html body #appView #view-svc #wlInspection .wl-progress span{background:linear-gradient(90deg,#2fd3a6,#7fe8c8)!important;box-shadow:0 0 12px rgba(47,211,166,.6)!important}
+html body #appView #view-svc #wlInspection .wl-question{position:relative!important;overflow:hidden!important;border:1px solid rgba(47,211,166,.28)!important;border-radius:20px!important;padding:20px 18px 18px 24px!important;
+  background:linear-gradient(120deg,rgba(47,211,166,.12),transparent 62%),linear-gradient(180deg,#151a24,#0e1218)!important;box-shadow:0 12px 26px -20px rgba(47,211,166,.9)!important}
+html body #appView #view-svc #wlInspection .wl-question::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#2fd3a6;box-shadow:0 0 16px #2fd3a6}
+html body #appView #view-svc #wlInspection .wl-question .qtext{color:#f6f7fa!important;text-transform:none!important}
+html body #appView #view-svc #wlInspection .wl-options{gap:12px!important}
+html body #appView #view-svc #wlInspection .wl-options button{min-height:88px!important;border-radius:18px!important;font:850 22px/1.2 system-ui,Arial,sans-serif!important;letter-spacing:.02em!important;box-shadow:none!important;
+  background:linear-gradient(180deg,#171c27,#10141c)!important;color:#f6f7fa!important;border:2px solid rgba(255,255,255,.18)!important}
+html body #appView #view-svc #wlInspection .wl-options button.pass[data-wl-answer]{border-color:rgba(139,224,173,.55)!important;color:#b9f0cf!important}
+html body #appView #view-svc #wlInspection .wl-options button.fail[data-wl-answer]{border-color:rgba(255,179,189,.5)!important;color:#ffcbd2!important}
+html body #appView #view-svc #wlInspection .wl-options button.pass.on{background:linear-gradient(180deg,#2a6b45,#1f4a31)!important;color:#fff!important;border-color:#8be0ad!important;box-shadow:0 0 0 4px rgba(139,224,173,.22)!important}
+html body #appView #view-svc #wlInspection .wl-options button.fail.on{background:linear-gradient(180deg,#7a2a36,#5a2029)!important;color:#fff!important;border-color:#ffb3bd!important;box-shadow:0 0 0 4px rgba(255,179,189,.2)!important}
+html body #appView #view-svc #wlInspection :is(.wl-back,.wl-prev,.wl-service-backstep,.wl-nav button:not(.wl-next)){min-height:60px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.16)!important;background:#141922!important;color:#f6f7fa!important;
+  font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important;text-transform:none!important}
+html body #appView #view-svc #wlInspection :is(.wl-next,.wl-big){min-height:72px!important;border-radius:18px!important;border:1px solid #e6d8b8!important;background:linear-gradient(180deg,#f0dcae 0%,#d8bf8a 55%,#b99a5c 100%)!important;color:#1b1408!important;
+  font:850 21px/1.2 system-ui,Arial,sans-serif!important;box-shadow:0 12px 26px -12px rgba(216,191,138,.85),inset 0 1px 0 rgba(255,255,255,.45)!important}
