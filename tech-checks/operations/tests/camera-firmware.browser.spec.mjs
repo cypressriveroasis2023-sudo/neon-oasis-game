@@ -1,0 +1,162 @@
+import {test, expect} from '@playwright/test';
+import {mountFleet, fresh, now} from './fleet-dashboard-fixtures.mjs';
+import {countUnits} from '../shared/starUnitStatus.ts';
+
+const unit = 'SPOTTER 002';
+const version = 'GIPC-B6213.6.9.C00702.NB.260917', latest = 'GIPC-B6213.6.9.C00702.NB.261001';
+const model = 'ALI-PB50-LUAIS-D';
+const camera = (id, extra = {}) => ({
+  id, camera: unit + ' / Cam ' + id, model, serial: 'TEST000000000000000' + id,
+  version, latest, state: 'update', verified: true, ...extra,
+});
+const cameras = [
+  camera(1), camera(2),
+  camera(3, {state: 'blocked', verified: false, version: null, latest: null, actualModel: model, actualSerial: 'DIFFERENT', note: 'Serial number mismatch.'}),
+  camera(4, {state: 'cloud_bad', latest: 'GIPC-B6213.6.9.C00702.NB.261012', note: 'Camera rejected this file.'}),
+  camera(5, {model: null, serial: null, state: 'blocked', verified: false, version: null, latest: null}),
+];
+const units = [{
+  unit, placement: 'FIELD', site: 'Fixture yard', siteNamePending: false, state: 'GREEN',
+  cameras: cameras.length, online: cameras.length, offline: 0, unknown: 0, down: [], onlineInShop: false, publicIp: null, observedAt: fresh,
+  cameraList: cameras.map(c => ({name: c.camera, status: 'online', atSite: true})), source: 'star4live',
+}];
+const cameraStatus = {
+  contract: 'COS_STAR_UNIT_STATUS_V1', units, counts: countUnits(units),
+  feed: {provider: 'star4live', syncedAt: fresh, status: 'ok', enabled: true, fresh: true, ageMs: 1000},
+  handEditsRead: true, otherSourcesRead: true, canEdit: true, refreshedAt: fresh, source: 'Star4Live',
+};
+
+// The jobs survive a reload in this fake service. No camera connections or live requests.
+async function firmwareBoard(page, it = false) {
+  const {app, state} = await mountFleet(page, it, {cameraStatus});
+  const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const calls = [], jobs = [];
+  await page.route(/\/functions\/v1\/cos-camera-firmware(\?|$)/, route => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    const body = req.postDataJSON();
+    calls.push(body);
+    if (body.action === 'check') return route.fulfill({headers, json: {ok: true, unit, live: true, cameras}});
+    if (body.action === 'enqueue') {
+      const at = new Date(now).toISOString();
+      for (const c of body.cameras) jobs.push({
+        ...c, id: 'job-' + c.id, batch: 'batch-1', unit, camera_id: c.id, camera: camera(c.id).camera,
+        observed: null, state: 'queued', percent: null, note: null, created_at: at, updated_at: at,
+      });
+    }
+    return route.fulfill({headers, json: {ok: true, jobs}});
+  });
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  // The board uses a closed shadow root. Reach controls through its host, then use browser clicks.
+  const text = selector => host.evaluate((el, q) => el.cosBoardRoot.querySelector(q)?.textContent || '', selector);
+  const press = async (selector, label) => {
+    await expect.poll(() => host.evaluate((el, [q, word]) =>
+      [...el.cosBoardRoot.querySelectorAll(q)].some(b => (!word || b.textContent === word) && !b.disabled && b.getClientRects().length > 0),
+      [selector, label]), {message: 'Waiting for ' + (label || selector)}).toBe(true);
+    const control = await host.evaluateHandle((el, [q, word]) =>
+      [...el.cosBoardRoot.querySelectorAll(q)].find(b => !word || b.textContent === word), [selector, label]);
+    await control.asElement().click();
+  };
+  const openCard = async () => {
+    await press('.tile.t-up');
+    await press('#list .row');
+    await press(it ? '[aria-controls="cardFirmware"]' : '#cardFirmware > summary');
+    await expect.poll(() => text('#cardFirmware')).toContain(version);
+  };
+  return {host, state, calls, jobs, text, press, openCard};
+}
+
+const card = id => '#cardFirmware [data-camera="' + id + '"]';
+const activity = id => '#fwJobs [data-job="job-' + id + '"]';
+const requested = id => ({id, model, serial: camera(id).serial, version, latest});
+const bar = (host, selector) => host.evaluate((el, q) =>
+  el.cosBoardRoot.querySelector(q + ' [role="progressbar"]')?.getAttribute('aria-valuenow'), selector);
+const fits = (host, selector) => host.evaluate((el, q) => {
+  const box = el.cosBoardRoot.querySelector(q);
+  return box.clientWidth > 0 && box.scrollWidth <= box.clientWidth + 1;
+}, selector);
+
+test('Firmware confirms exactly the verified cameras and follows a batch outside the card and across reload', async ({page}) => {
+  const {host, state, calls, jobs, text, press, openCard} = await firmwareBoard(page);
+  await openCard();
+  expect(calls.filter(c => c.action === 'check')).toEqual([{action: 'check', unit}]);
+  expect(await text(card(1))).toContain(model);
+  expect(await text(card(1))).toContain(camera(1).serial);
+  expect(await text(card(3))).toContain('Serial number mismatch');
+  expect(await text(card(4))).toContain('rejected');
+  expect(await text(card(5))).toContain('Missing');
+  expect(await host.evaluate(el => el.cosBoardRoot.querySelectorAll('#cardFirmware .fw-cam button').length)).toBe(2);
+  expect(await fits(host, '#cardFirmware')).toBe(true);
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-firmware.png'});
+  await press('#cardFirmware button', 'Update all 2');
+  const confirmation = await text('#cardFirmware .fw-sure');
+  for (const c of cameras.slice(0, 2)) expect(confirmation).toContain(c.serial);
+  expect(confirmation).toContain(latest);
+  expect(confirmation).not.toContain(camera(3).serial);
+  expect(jobs).toEqual([]);
+  await press('#cardFirmware .fw-sure button', 'Update 2');
+  await expect.poll(() => text('#fwActivity')).toContain('2 pending');
+  expect(calls.filter(c => c.action === 'enqueue')).toEqual([{action: 'enqueue', unit, cameras: [requested(1), requested(2)]}]);
+  expect(await bar(host, card(1))).toBe('0');
+  await press('#panel .close');
+  await press('#tabCams');
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-badge.png'});
+  Object.assign(jobs[0], {state: 'downloading', percent: 52});
+  await press('#fwActivity');
+  await expect.poll(() => text(activity(1))).toContain('Downloading 52%');
+  expect(await text(activity(2))).toContain('Queued');
+  expect(await fits(host, '#fwJobs')).toBe(true);
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-activity.png'});
+  const downloading = Number(await bar(host, activity(1)));
+  expect(downloading).toBeGreaterThan(0);
+  expect(downloading).toBeLessThan(100);
+  await press('#fwClose');
+
+  Object.assign(jobs[0], {state: 'verifying', percent: null});
+  await page.reload();
+  await expect(host).toBeVisible();
+  await expect.poll(() => text('#fwActivity')).toContain('2 pending');
+  await press('#fwActivity');
+  await expect.poll(() => text(activity(1))).toContain('Verifying');
+  const verifying = Number(await bar(host, activity(1)));
+  expect(verifying).toBeGreaterThan(downloading);
+  expect(verifying).toBeLessThan(100);
+  await press(activity(1) + ' button', 'Open unit');
+  await expect.poll(() => text(card(1))).toContain('Verifying');
+  expect(await host.evaluate(el => el.cosBoardRoot.querySelectorAll('#cardFirmware .fw-go').length)).toBe(0);
+
+  Object.assign(jobs[0], {state: 'done', observed: latest});
+  Object.assign(jobs[1], {state: 'checking'});
+  await press('#cardFirmware button', 'Firmware activity');
+  await expect.poll(() => bar(host, activity(1))).toBe('100');
+  expect(await text(activity(1))).toContain(latest);
+  expect(await text(activity(2))).toContain('Checking camera');
+  await press('#fwClose');
+  expect(await bar(host, card(1))).toBe('100');
+  expect(await text('#fwActivity')).toContain('1 pending');
+  expect(calls.filter(c => !['check', 'jobs'].includes(c.action))).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('IT can cancel, queue a single camera and see an unexpected readback held for review', async ({page}) => {
+  const {host, state, calls, jobs, text, press, openCard} = await firmwareBoard(page, true);
+  await openCard();
+  await press(card(2) + ' button', 'Update Cam 2');
+  await press(card(2) + ' button', 'Cancel');
+  expect(jobs).toEqual([]);
+  await press(card(2) + ' button', 'Update Cam 2');
+  await press(card(2) + ' button', 'Update now');
+  await expect.poll(() => text('#fwActivity')).toContain('1 pending');
+  expect(calls.filter(c => c.action === 'enqueue')).toEqual([{action: 'enqueue', unit, cameras: [requested(2)]}]);
+  await press('#panel .close');
+  await press('#fwActivity');
+  await expect.poll(() => text(activity(2))).toContain('Queued');
+  Object.assign(jobs[0], {state: 'done', observed: 'GIPC-B6213.6.9.C00702.NB.260918'});
+  await press('#fwRefresh');
+  await expect.poll(() => text(activity(2))).toContain('On hold');
+  expect(await text('#fwJobs')).toContain('Needs attention');
+  expect(await text('#fwJobs')).not.toContain('Completed');
+  expect(await bar(host, activity(2))).not.toBe('100');
+  expect(state.errors).toEqual([]);
+});

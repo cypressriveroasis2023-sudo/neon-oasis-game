@@ -50,7 +50,7 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
      return false;
    },label);
    assert.equal(opened,true,label+' can be reached through its camera-status tile');
-   assert.deepEqual(await actions(),[['Cameras',false],['Router',true],['Other apps',false],...(desk?[['Camera Desk',false]]:[]),['Fix record',false]]);
+   assert.deepEqual(await actions(),[['Cameras',false],['Router',true],['Other apps',false],...(desk?[['Camera Desk',false]]:[]),['Firmware',false],['Fix record',false]]);
    assert.equal(await inBoard(host,root=>root.querySelector('.t-ck').disabled),!canCheck);
    await inBoard(host,root=>root.querySelector('[aria-controls="cameraRows"]').click());
    assert((await inBoard(host,root=>root.getElementById('cameraRows').textContent)).includes(seen));

@@ -1703,6 +1703,7 @@ function toolsBar(v){
     ["Router","rtrBox",!S.verifiedRouters?.get(unitKeyOf(v.k))],
     ["Other apps","cardApps",false],
     ...(hooks && hooks.desk && S.can===true && v.u && v.u.s==="v" && !v.mhOnly ? [["Camera Desk","cardDesk",false]] : []),
+    ...(FIRMWARE && v.u && !v.mhOnly ? [["Firmware","cardFirmware",false]] : []),
     ...(S.can===true ? [["Fix record","cardFix",false]] : []),
   ];
   return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy || Boolean(unavailable),"aria-busy":String(Boolean(checking)),onclick:()=>checkNow(v)},
@@ -2025,14 +2026,22 @@ function matchBox(v){
   if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>{const el=$('cardCamSet');if(el){el.open=true;el.scrollIntoView({block:'start'});}}});
   return MATCH.box(v);
 }
-/* Firmware (James, 14 Dec 2026: "a tab in the camera card that will be pressed and update the camera to the lates
-   firmware ... by cloud"). Drawn by boardFirmware.ts; every call goes through hooks.firmware. */
+/* Firmware activity belongs to the board, independent of the currently open card. */
 let FIRMWARE=null;
-function fwBox(v){
-  if(!hooks || !hooks.firmware) return null;
-  if(!FIRMWARE) FIRMWARE=makeFirmware({h, boldPaint, hooks, can:()=>S.can});
-  return FIRMWARE.box(v);
+function setupFirmware(){
+  if(!hooks?.firmware || S.can!==true){ FIRMWARE?.destroy(); FIRMWARE=null; return; }
+  if(FIRMWARE) return;
+  FIRMWARE=makeFirmware({h, boldPaint, hooks, can:()=>S.can, header:root.querySelector(".topbtns"), host:$("cosb"),
+    open:unit=>{
+      const hits=Object.values(S.vmap||{}).filter(v=>!v.mhOnly && v.k.trim().toUpperCase()===unit);
+      if(hits.length!==1){ toast("This unit is unavailable on the current board."); return; }
+      openUnit(hits[0].id);
+      const card=$("cardFirmware");
+      if(card){ card.open=true; card.querySelector("summary")?.focus({preventScroll:true}); card.scrollIntoView({block:"start"}); }
+    }});
 }
+cleanups.push(()=>FIRMWARE?.destroy());
+function fwBox(v){ return FIRMWARE?.box(v) || null; }
 async function camPicture(id){
   if(!WALL.cams && hooks.wall && typeof hooks.wall.read==="function"){ try{ const r=await hooks.wall.read(); if(r && r.ok===true){ WALL.cams=r.data; WALL.at=Date.now(); } }catch(_){} }
   const c=(WALL.cams||[]).find(x=>x.id===id);
@@ -3204,8 +3213,17 @@ function measureWide(){
 /* The app can give the board more room without the window changing size, so the board watches its own size. */
 function watchWidth(){
   if(typeof ResizeObserver!=="function") return;
-  const seen=new ResizeObserver(()=>{ measureWide(); if(S.meta && (S.view==="map" || W.side)){ fitMap(); sizeMap(); paint(); } });
-  seen.observe($("cosb")); cleanups.push(()=>seen.disconnect());
+  // Moving the controls can resize this same element at the 840px breakpoint.
+  // Coalesce changes and finish layout outside the observer's delivery cycle.
+  let frame=0;
+  const seen=new ResizeObserver(()=>{
+    if(frame) return;
+    frame=requestAnimationFrame(()=>{
+      frame=0; measureWide();
+      if(S.meta && (S.view==="map" || W.side)){ fitMap(); sizeMap(); paint(); }
+    });
+  });
+  seen.observe($("cosb")); cleanups.push(()=>{ seen.disconnect(); cancelAnimationFrame(frame); });
 }
 /* ---------- the TV board ---------- */
 /* The same reading and the same count as the board, drawn to be read from across the shop. Nothing on it needs
@@ -3608,7 +3626,7 @@ screensRow();
 $("q").addEventListener("input",ev=>{ S.q=ev.target.value; render(); });
 $("refresh").addEventListener("click",refresh);
 $("sheet").addEventListener("click",ev=>{ if(ev.target===$("sheet")) closeUnit(); });
-onDoc("keydown",ev=>{ if(ev.key==="Escape" && S.openId) closeUnit(); });
+onDoc("keydown",ev=>{ if(ev.key==="Escape" && S.openId && !$("fwJobs")?.open) closeUnit(); });
 const tick=setInterval(()=>{ if(S.meta && !S.openId) render(); }, 60000);
 cleanups.push(()=>clearInterval(tick));
 M.data = mapData;
@@ -5143,7 +5161,7 @@ function drawMotion(){
   box.replaceChildren(...kids);
 }
 /* Whether this person may make a hand fix right now, and the reason when not. */
-function setEdit(state){ S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(S.meta) render(); }
+function setEdit(state){ S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; setupFirmware(); if(S.meta) render(); }
 function destroy(){ footReset(); for(const c of FT.mine) if(c.file && c.url) try{ URL.revokeObjectURL(c.url); }catch(_){} for(const fn of cleanups.splice(0)){ try{ fn(); }catch(_){} } clearTimeout(toastTimer); clearTimeout(announceTimer); clearTimeout(savedTimer); cancelAnimationFrame(M.raf); root.replaceChildren(); }
 /* "leaveCams": the side menu went back to Fleet. Only the Cameras tab gives way; any other tab (Manager, Punch list) stays. */
 const showView = vw => {

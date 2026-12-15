@@ -1,7 +1,7 @@
 // What the camera's cloud upgrade answers mean, in plain words. No network here, so node --test can check it.
 // Codes from the camera's own web page (UpdateCloudResult / UpdateResult in its scripts, read 14 Dec 2026).
 export type Phase = 'downloading' | 'installing' | 'installed' | 'failed' | 'idle' | 'unknown';
-export type Step = { phase: Phase; percent: number | null; text: string; retry?: boolean };
+export type Step = { phase: Phase; percent: number | null; text: string; retry?: boolean; busy?: boolean };
 
 const FAIL: Record<number, string> = {
   3: 'The camera says the update is not valid.',
@@ -25,20 +25,23 @@ const RETRY = new Set([5, 7, 10, 12, 13, 14, 17, 18]);
 
 /** One UpdateStatus code from the camera. */
 export function step(code: unknown): Step {
-  const n = Math.floor(Number(code));
-  if (!Number.isFinite(n)) return { phase: 'unknown', percent: null, text: 'The camera gave no progress.' };
+  const n = typeof code === 'number' || (typeof code === 'string' && /^\d+$/.test(code)) ? Number(code) : NaN;
+  if (!Number.isInteger(n)) return { phase: 'unknown', percent: null, text: 'The camera gave no progress.' };
   if (n >= 1001 && n <= 1100) return { phase: 'downloading', percent: n - 1000, text: 'Downloading the update' };
   if (n === 2 || n === 15) return { phase: 'downloading', percent: null, text: 'Downloading the update' };
   if (n === 0) return { phase: 'installing', percent: null, text: 'Downloaded. The camera is installing it' };
   if (n === 4 || n === 16) return { phase: 'installed', percent: 100, text: 'Installed. The camera is restarting' };
-  if (FAIL[n]) return { phase: 'failed', percent: null, text: FAIL[n], retry: RETRY.has(n) };
+  if (FAIL[n]) return { phase: 'failed', percent: null, text: FAIL[n], retry: RETRY.has(n), busy: n===11 };
   return { phase: 'unknown', percent: null, text: 'The camera answered ' + n + '.' };
 }
 
 /** Version strings: the date at the end (YYMMDD) orders them, e.g. GIPC-B6213.6.9.C00702.NB.260917. */
 export function stamp(v: unknown): string {
   const m = String(v ?? '').match(/\.(\d{6})$/);
-  return m ? m[1] : '';
+  if (!m) return '';
+  const [y, month, d] = m[1].match(/../g)!.map(Number);
+  const date = new Date(Date.UTC(2000+y, month-1, d));
+  return date.getUTCMonth()===month-1 && date.getUTCDate()===d ? m[1] : '';
 }
 /** true when b is newer than a by its date stamp, null when either has none. */
 export function newer(a: unknown, b: unknown): boolean | null {

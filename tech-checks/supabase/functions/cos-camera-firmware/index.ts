@@ -1,25 +1,11 @@
-// cos-camera-firmware: the unit card's Firmware tab (James, 14 Dec 2026: "create a tab in the camera card that will be
-// pressed and update the camera to the lates firmware and update it by cloud on cos").
-// Each Alibi camera can ask its maker's cloud whether a newer firmware exists and download and install it by itself
-// (the camera's own "Cloud Upgrade"). This function only asks the camera to do that; no file passes through COS.
-// Callers: COS Owner and IT on their own sign-in (the card), or the camera cron secret (lab tests, lab unit only).
-// Alibi cameras only (model ALI-*), never recorders (ALI-NR / ALI-HR). The camera login stays on the server.
-// A firmware update cannot be undone. James, 15 Dec 2026: "Fix the firmware button accross the board", so Owner and IT
-// may start one on every unit; the secret FIRMWARE_OFF = "yes" switches starting off everywhere but the units in ON.
-// Lab tests (the cron secret) may check the units in ON but start only on the lab unit.
-// The camera's own web page starts a cloud upgrade with the very same request (config_manage.js CloudUpdate(), read on
-// SS029 Cam 1 and Helios 012, 15 Dec), so when a camera rejects the cloud's file, the file is the cause, not COS.
-// check marks a cloud file that has failed the camera's file check twice anywhere in the fleet (cos_cam_firmware_bad_files_v1).
-// Actions:
-//   check  {unit}       -> each camera's firmware now, and the newest one the cloud offers it (GET only)
-//   start  {camera_id}  -> asks one camera to download and install the newest firmware (PUT /System/Upgrade, type 1);
-//                          logged with who, the version before and the version asked for
-//   status {camera_id}  -> how far it is: downloading (with percent), installing, restarting, done (version read back), failed
-//   (public.cos_cam_setting_log_v1 -> app_private.camera_setting_changes, setting "Firmware update")
+// Owner/IT can check, enqueue confirmed offers, and read firmware activity.
+// The internal scheduler can only process existing authorizations and run lab
+// checks. Browser timers and client-supplied completion claims are never used.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
-import { newer, step } from './firmware.ts';
+import { step, type Step } from './firmware.ts';
+import { advance, assess, bound, compatible, matches, recorderInventory, view, type Camera, type Job, type Reading } from './worker.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -31,6 +17,7 @@ const ON = new Set([...LAB, 'SOLARSPOTTER 029']);
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const L = '/LAPI/V1.0/System/';
 const INFO = L + 'DeviceInfo', OFFER = L + 'UpgradeInfo', STATUS = L + 'UpdateStatus', UPGRADE = L + 'Upgrade';
+const CHANNELS = '/LAPI/V1.0/Channels/System/DeviceInfos';
 const SETTING = 'Firmware update';
 
 function headers(request: Request): Headers {
@@ -59,15 +46,15 @@ async function ownerOrIt(token: string): Promise<Who | null> {
   return ok ? { id: u.id, email: typeof u.email === 'string' ? u.email.slice(0, 200) : '', lab: false } : null;
 }
 
-/** Only this camera's address; GET the three read pages; PUT the login, and the upgrade only when `upgrade` is true. */
-function fence(host: string, upgrade: boolean): typeof fetch {
+/** One resolved address and port. Recorders can only read identity and channel inventory. */
+function fence(host: string, port: number, upgrade: boolean, deadline: AbortSignal, recorder: boolean): typeof fetch {
   return ((input: any, init?: RequestInit) => {
     const u = new URL(typeof input === 'string' ? input : input.url), m = String(init?.method ?? 'GET').toUpperCase();
-    if (u.protocol !== 'http:' || u.hostname !== host || !CAM_PORTS.includes(Number(u.port || 80))) return Promise.reject(new Error('blocked host'));
-    const okPut = m === 'PUT' && (u.pathname === LOGIN || (upgrade && u.pathname === UPGRADE));
-    const okGet = m === 'GET' && (u.pathname === INFO || u.pathname === OFFER || u.pathname === STATUS);
+    if (u.protocol !== 'http:' || u.hostname !== host || Number(u.port || 80) !== port) return Promise.reject(new Error('blocked host'));
+    const okPut = m === 'PUT' && (u.pathname === LOGIN || (!recorder && upgrade && u.pathname === UPGRADE));
+    const okGet = m === 'GET' && (u.pathname === INFO || (recorder ? u.pathname === CHANNELS : u.pathname === OFFER || u.pathname === STATUS));
     if (!okPut && !okGet) return Promise.reject(new Error('blocked ' + m + ' ' + u.pathname));
-    return fetch(input, init);
+    return fetch(input, { ...init, redirect: 'error', signal: init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline });
   }) as typeof fetch;
 }
 
@@ -88,15 +75,10 @@ async function put(s: any, path: string, body: unknown) {
   return { http: res.status, code: resp?.ResponseCode, text: String(resp?.ResponseString ?? t.slice(0, 120)) };
 }
 
-type Cam = { id: number; unit_key: string; device_name: string; device_model: string | null; activation_state: string | null };
-const isCam = (c: any) => /^ALI-/i.test(String(c?.device_model ?? '')) && !/^ALI-(NR|HR)/i.test(String(c?.device_model ?? '')) && c?.activation_state !== 'deactivated';
-const plainError = (e: unknown) => {
-  const m = String((e as Error)?.message || e);
-  if (/no digest challenge \(HTTP 5/i.test(m)) return 'The camera is answering but busy (its web service gives an error), as it is while it installs an update.';
-  if (/login refused|digest/i.test(m)) return 'The camera refused the stored COS login.';
-  if (/refused|timed? ?out|abort|unreachable|connect|blocked host|reset|network/i.test(m)) return 'The camera did not answer. It may be offline, restarting, or its router may be down.';
-  return m.slice(0, 200);
-};
+const columns = 'id,unit_key,device_name,device_serial,device_model,device_type,activation_state,do_not_use,source_metadata';
+const field = (v: unknown) => typeof v === 'string' && v.trim() && v.length <= 80 ? v.trim() : null;
+const mayRun = (unit: string) => LIVE || ON.has(unit);
+const unauthorizedStart = 'Refresh COS and check firmware again. Updates require a confirmed model, serial number and build.';
 
 Deno.serve(async request => {
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: headers(request) });
@@ -120,160 +102,170 @@ Deno.serve(async request => {
   let body: Record<string, unknown> = {};
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const action = String(body.action ?? '');
-  if (!['check', 'start', 'status'].includes(action)) return reply({ error: 'Unknown action.' }, 400);
+  const unit = typeof body.unit === 'string' ? body.unit.trim().toUpperCase() : '';
+  if (who.lab && !(action === 'tick' || (action === 'check' && ON.has(unit))))
+    return reply({error:'Only a scheduled queue check or a lab read is allowed.'},403);
+  if (action === 'tick' && !who.lab) return reply({error:'Internal worker only.'},403);
+  if (action === 'start' || action === 'status') return reply({error:unauthorizedStart},409);
+  if (!['jobs','enqueue','check','tick'].includes(action)) return reply({error:'Unknown action.'},400);
+  if ((action === 'check' || action === 'enqueue') && (!unit || unit.length>60))
+    return reply({error:'Pick a unit.'},400);
 
-  // ---------- which cameras
-  let cams: Cam[] = [];
-  if (action === 'check') {
-    const unit = String(body.unit ?? '').trim().toUpperCase().slice(0, 60);
-    if (!unit) return reply({ error: 'Pick a unit.' }, 400);
-    const { data } = await db.from('camera_devices').select('id, unit_key, device_name, device_model, activation_state').eq('unit_key', unit).order('device_name');
-    cams = ((data ?? []) as Cam[]).filter(isCam).slice(0, 8);
-    if (!cams.length) return reply({ ok: true, unit, live: LIVE || ON.has(unit), cameras: [] });
-  } else {
-    const id = Math.floor(Number(body.camera_id));
-    if (!(id > 0) || id >= 1_000_000) return reply({ error: 'Pick a camera.' }, 400);
-    const { data } = await db.from('camera_devices').select('id, unit_key, device_name, device_model, activation_state').eq('id', id).maybeSingle();
-    if (!data || !isCam(data)) return reply({ error: 'Firmware updates work on Alibi cameras only, never recorders.' }, 409);
-    cams = [data as Cam];
+  async function rpc(name: string, args: Record<string,unknown> = {}) {
+    const {data,error} = await db.rpc(name,args);
+    if (error) throw new Error(name);
+    return data;
   }
-  const unit = String(cams[0].unit_key ?? '').toUpperCase();
-  if (who.lab && !(LAB.has(unit) || (action === 'check' && ON.has(unit)))) return reply({ error: 'Lab tests run on the lab unit only.' }, 403);
-  const mayStart = LIVE || ON.has(unit);
-  if (action === 'start' && !mayStart) return reply({ error: 'Firmware updates are switched off for now. Nothing was started on ' + unit + '.', live: false }, 409);
+  async function badFiles() {
+    const rows = await rpc('cos_cam_firmware_bad_files_v1');
+    if (!Array.isArray(rows)) throw new Error('Missing file history');
+    return new Set<string>(rows.filter(x => x?.target && x.fails>0).map(x=>String(x.target)));
+  }
+  if (action === 'jobs') {
+    try { return reply({ok:true,jobs:(await rpc('cos_fw_list_v1')).map(view)}); }
+    catch { return reply({error:'Could not read firmware activity. Try again.'},503); }
+  }
+  if (action === 'enqueue') {
+    if (!mayRun(unit)) return reply({error:'Firmware updates are switched off for this unit.'},409);
+    const items = body.cameras;
+    if (!Array.isArray(items) || items.length<1 || items.length>8 || new Set(items.map(c=>c?.id)).size !== items.length ||
+        items.some(c => !c || !Number.isSafeInteger(c.id) || c.id<1 ||
+          ![c.model,c.serial,c.version,c.latest].every(x => typeof x==='string' && field(x)===x) ||
+          !compatible(c.version,c.latest))) return reply({error:unauthorizedStart},400);
+    try {
+      const bad = await badFiles();
+      if (items.some(c => bad.has(c.latest))) return reply({error:'A camera rejected this build. Wait for a new cloud offer.'},409);
+      const {data,error} = await db.rpc('cos_fw_enqueue_v1',{p_unit:unit,p_cameras:items,p_user:who.id,p_email:who.email});
+      if (error?.message === 'unit busy' || error?.code === '23505')
+        return reply({error:'An update is pending on this unit. Open Firmware activity.'},409);
+      if (error?.message?.includes('identity')) return reply({error:'Camera identity changed. Check firmware again.'},409);
+      if (error || !Array.isArray(data)) throw new Error('Queue');
+      return reply({ok:true,jobs:data.map(view)});
+    } catch { return reply({error:'Request unconfirmed. Check Firmware activity before trying again.'},503); }
+  }
 
-  const { data: cred } = await db.rpc('get_camera_playback_secrets');
+  // Only the scheduler can claim jobs. It cannot supply job IDs or targets.
+  let work: Job[] = [];
+  if (action === 'tick') {
+    try { work = await rpc('cos_fw_claim_v1'); }
+    catch { return reply({error:'Queue unavailable.'},503); }
+    if (!work.length) return reply({ok:true,processed:0});
+  }
+  const {data:cred} = await db.rpc('get_camera_playback_secrets');
   const c0 = Array.isArray(cred) ? cred[0] : cred;
-  if (!c0?.username) return reply({ error: 'COS has no stored camera login.' }, 503);
-  const passwords = [c0.password, ...((c0.alt_passwords ?? []) as string[])].filter((x, i, a) => !!x && a.indexOf(x) === i);
+  if (action === 'check' && !c0?.username) return reply({error:'Camera login unavailable.'},503);
+  const all = [c0?.password,...((c0?.alt_passwords ?? []) as string[])];
 
-  // While it installs, a camera's web service answers the login with HTTP 500 (no challenge), so no password is tried then.
-  async function open(cam: Cam, upgrade: boolean) {
-    const { data: t } = await db.rpc('cos_wall_targets_v1', { p_limit: 1, p_camera: cam.id });
-    const tg = (t ?? [])[0];
-    if (!tg?.host || !CAM_PORTS.includes(Number(tg.port))) throw new Error('COS has no address for this camera right now (offline or in the shop).');
-    const f = fence(tg.host, upgrade);
-    let last: unknown = null;
+  async function open(cam: Camera, write: boolean) {
+    // A missing login must still let the worker record a hold or reach its deadline.
+    if (!c0?.username) throw new Error('Camera login unavailable');
+    const recorder=cam.device_type==='NVR' && /^ALI-NR/.test(cam.device_model ?? '');
+    if (write && !bound(cam)) throw new Error('Unverified camera');
+    const [tg] = await rpc('cos_wall_targets_v1',{p_limit:1,p_camera:cam.id});
+    if (!tg?.host || tg.camera_device_id !== cam.id || tg.unit_key !== cam.unit_key ||
+        !CAM_PORTS.includes(tg.port) || (tg.port===81 && !recorder)) throw new Error('No camera endpoint');
+    const f = fence(tg.host,tg.port,write,AbortSignal.timeout(write ? 75_000 : 55_000),recorder);
+    const {data:hint} = await db.from('camera_login_hints').select('password_index').eq('camera_device_id',cam.id).maybeSingle();
+    const passwords=(hint && all[hint.password_index] ? [all[hint.password_index]] : all).filter((x,i,a)=>!!x && a.indexOf(x)===i);
     for (const pw of passwords) {
-      try { return await login(f, tg.host, Number(tg.port), c0.username, pw); }
-      catch (e) { last = e; if (!/login refused/i.test(String((e as Error)?.message || e))) break; }
+      try { return await login(f,tg.host,tg.port,c0.username,pw); }
+      catch (e) { if (!/login refused/i.test(String(e))) throw e; }
     }
-    throw last ?? new Error('login refused');
+    throw new Error('login refused');
   }
-  const data = async (s: any, path: string) => { const r = await get(s, path); return r.json?.ResponseCode === 0 ? (r.json.Data ?? null) : undefined; };
-  const recent = async (id: number) => ((await db.rpc('cos_cam_setting_recent_v1', { p_camera: id, p_limit: 20 })).data ?? [])
-    .filter((x: any) => x?.setting === SETTING);
-  const log = (cam: Cam, before: unknown, sent: unknown, after: unknown, ok: boolean, answer: string) =>
-    db.rpc('cos_cam_setting_log_v1', { p: { camera_device_id: cam.id, unit_key: cam.unit_key, camera: cam.device_name, setting: SETTING,
-      before, sent, after, ok, answer, by_user: who!.id, by_email: who!.email } });
+  type Session = Awaited<ReturnType<typeof open>>;
+  async function read(s: Session, cam: Camera, before: boolean): Promise<Reading> {
+    const i = await get(s,INFO);
+    const info = i.http===200 && i.json?.ResponseCode===0 ? i.json.Data : null;
+    const r: Reading = {model:field(info?.DeviceModel), serial:field(info?.SerialNumber), version:field(info?.FirmwareVersion),progress:null};
+    if (!matches(cam,r) || !r.version) return r;
+    const st = await get(s,STATUS).catch(()=>null);
+    if (st?.http===200 && st.json?.ResponseCode===0) r.progress=step(st.json.Data?.UpdateStatus);
+    // The maker's idle response is "Common Error". Network, auth, and other errors are not idle.
+    else if (st?.http===200 && /^common error$/i.test(st.json?.ResponseString ?? ''))
+      r.progress={phase:'idle',percent:null,text:'Idle'} satisfies Step;
+    if (before) {
+      const o = await get(s,OFFER).catch(()=>null);
+      r.offer = o?.http===200 && o.json?.ResponseCode===0 ? o.json.Data : null;
+    }
+    return r;
+  }
 
-  // ---------- check: now vs newest, every camera on the unit, one at a time
-  if (action === 'check') {
-    const out: any[] = [];
-    const bad = new Map<string, { fails: number; cameras: number }>();
+  if (action === 'tick') {
+    const results = await Promise.allSettled(work.map(async j => {
+      let session: Session | undefined;
+      return advance(j,{
+        enabled: mayRun(j.unit), badFiles,
+        registry: async () => {
+          const {data,error} = await db.from('camera_devices').select(columns).eq('id',j.camera_id).maybeSingle();
+          if (error) throw new Error('Registry');
+          return data as Camera | null;
+        },
+        read: async (cam,before) => {
+          session=await open(cam,before);
+          return read(session,cam,before);
+        },
+        save: async (state,note,observed=null,percent=null) =>
+          (await rpc('cos_fw_progress_v1',{p_id:j.id,p_lease:j.lease,p_state:state,p_note:note,p_observed:observed,p_percent:percent})) === true,
+        upgrade: async () => {
+          if (!session) throw new Error('Missing camera session');
+          const w=await put(session,UPGRADE,{UpgradeType:1,FilePath:''});
+          return w.http===200 && w.code===0 ? 'accepted' : w.http===200 && typeof w.code==='number' ? 'rejected' : 'uncertain';
+        },
+      });
+    }));
+    const processed=results.filter(r=>r.status==='fulfilled' && r.value).length;
+    return reply({ok:processed===work.length,processed},processed===work.length?200:503);
+  }
+
+  const {data,error} = await db.from('camera_devices').select(columns).eq('unit_key',unit)
+    .eq('activation_state','active').order('device_name');
+  if (error) return reply({error:'Camera records unavailable. Check again.'},503);
+  const cams = ((data ?? []) as Camera[]).filter(c=>c.device_type!=='NVR' && !/^ALI-(NR|HR)/i.test(c.device_model ?? ''));
+  const bad = await badFiles().catch(()=>null);
+  async function check(c: Camera) {
+    const row = {id:c.id,camera:c.device_name,model:c.device_model,serial:c.device_serial,verified:false,
+      version:null,latest:null,state:'unknown',note:null,progress:null,last:null};
+    // Tracker serials identify a unit, not a physical camera.
+    if (c.device_type!=='IPC') {
+      const detector = c.device_type==='Reconeyez detector';
+      return {...row,model:detector?row.model:null,serial:null,state:'unsupported',
+        note:detector?'Only a Reconeyez provider ID is available. No manufacturer serial or Alibi cloud update.':'This unit record has no individual camera identity. Alibi cloud updates are unavailable.'};
+    }
+    if (!bound(c)) return {...row,state:'blocked',note:'The camera model or serial could not be verified against inventory.'};
+    const history = await rpc('cos_cam_setting_recent_v1',{p_camera:c.id,p_limit:20}).catch(()=>[]);
+    const l = Array.isArray(history) && history.find(x=>x?.setting===SETTING);
+    const last = l ? {at:l.at,ok:l.ok,by:l.by,before:l.before?.version,after:l.after?.version,result:l.after?.result ?? 'requested'} : null;
     try {
-      const { data: b } = await db.rpc('cos_cam_firmware_bad_files_v1');
-      for (const x of (Array.isArray(b) ? b : [])) if (x?.target) bad.set(String(x.target), { fails: Number(x.fails) || 0, cameras: Number(x.cameras) || 0 });
-    } catch { /* the check still runs without it */ }
-    for (const cam of cams) {
-      const row: any = { id: cam.id, camera: cam.device_name, model: cam.device_model, version: null, latest: null, state: 'unknown', note: null, last: null };
-      const l = (await recent(cam.id))[0];
-      // an update started from COS in the last 30 minutes with no result yet: a silent or busy camera is finishing it
-      const started = !!l && l.ok === true && l.after === null && Date.now() - Date.parse(l.at) < 30 * 60 * 1000;
-      try {
-        const s = await open(cam, false);
-        const info: any = await data(s, INFO).catch(() => undefined);
-        row.version = info?.FirmwareVersion ?? null;
-        row.model = info?.DeviceModel ?? cam.device_model;
-        const offer: any = await data(s, OFFER).catch(() => undefined);
-        if (offer === undefined || offer === null) { row.state = 'no_cloud'; row.note = 'This camera did not answer the cloud update check.'; }
-        else if (Number(offer.HasNewVersion) === 1 && offer.NewFirmwareVersion) {
-          row.latest = String(offer.NewFirmwareVersion).slice(0, 80);
-          row.state = newer(row.version, row.latest) === false ? 'current' : 'update';
-        } else { row.latest = row.version; row.state = 'current'; }
-        const st: any = await data(s, STATUS).catch(() => undefined);
-        if (st && st.UpdateStatus !== undefined) {
-          const p = step(st.UpdateStatus);
-          if (p.phase === 'downloading' || p.phase === 'installing') { row.state = 'updating'; row.progress = p; }
-        }
-      } catch (e) {
-        const busy = /no digest challenge \(HTTP 5/i.test(String((e as Error)?.message || e));
-        if (started) {
-          row.version = l.before?.version ?? null;
-          row.state = busy ? 'updating' : 'restarting';
-          if (busy) row.progress = step(0);
-          row.note = (busy ? 'The camera is busy with the update it started' : 'The camera is restarting to finish the update it started') + '. Press Check again in a few minutes to see it finish.';
-        } else { row.state = 'offline'; row.note = plainError(e); }
-      }
-      const b = row.state === 'update' && row.latest ? bad.get(row.latest) : undefined;
-      if (b && b.fails >= 2) {
-        row.state = 'cloud_bad';
-        row.note = 'The cloud\'s file for this camera has failed the camera\'s own file check ' + b.fails + ' times' + (b.cameras > 1 ? ' on ' + b.cameras + ' cameras' : '') +
-          '. The camera\'s own Cloud Upgrade button sends the same request, so it fails there too. The camera keeps working on what it has. It needs a newer cloud file or a file from Alibi.';
-      } else if (b) row.note = 'This file failed the camera\'s file check once before. Trying is safe: a camera that rejects it keeps its old firmware.';
-      if (b) row.bad = b;
-      if (l) row.last = { at: l.at, ok: l.ok, by: l.by, before: l.before?.version ?? null, after: l.after?.version ?? null, result: l.after?.result ?? 'started' };
-      out.push(row);
+      const r = await read(await open(c,false),c,true);
+      if (!matches(c,r)) return {...row,last,actualModel:r.model,actualSerial:r.serial,state:'blocked',
+        note:'The live model and serial number must both match the camera record.'};
+      return {...row,last,verified:true,version:r.version,progress:r.progress,...assess(r,bad)};
+    } catch (e) {
+      return {...row,last,state:'offline',note:/login refused/i.test(String(e))?'The camera refused the stored login.':'Could not reach this camera. Check the connection and try again.'};
     }
-    return reply({ ok: true, unit, live: mayStart, cameras: out });
   }
-
-  const cam = cams[0];
-
-  // ---------- start: one camera, only when the cloud offers a newer version
-  if (action === 'start') {
-    let s: any;
-    try { s = await open(cam, true); } catch (e) { return reply({ error: plainError(e) }, 502); }
+  // Read-only recorder inventory. Channel IDs are display keys, never update targets.
+  async function channels(d: Camera) {
     try {
-      const info: any = await data(s, INFO).catch(() => undefined);
-      const before = info?.FirmwareVersion ?? null;
-      const offer: any = await data(s, OFFER).catch(() => undefined);
-      if (!offer || Number(offer.HasNewVersion) !== 1 || !offer.NewFirmwareVersion) return reply({ ok: true, state: 'current', version: before, note: 'This camera already has the newest firmware the cloud offers. Nothing was started.' });
-      const target = String(offer.NewFirmwareVersion).slice(0, 80);
-      if (newer(before, target) === false) return reply({ ok: true, state: 'current', version: before, note: 'The cloud offers ' + target + ', which is not newer than what the camera has. Nothing was started.' });
-      const st: any = await data(s, STATUS).catch(() => undefined);
-      if (st && st.UpdateStatus !== undefined && ['downloading', 'installing'].includes(step(st.UpdateStatus).phase)) return reply({ ok: true, state: 'updating', version: before, latest: target, progress: step(st.UpdateStatus), note: 'An update is already running on this camera.' });
-      const w = await put(s, UPGRADE, { UpgradeType: 1, FilePath: '' });
-      const ok = w.http === 200 && w.code === 0;
-      await log(cam, { version: before }, { cloud: true, target }, null, ok, w.text);
-      if (!ok) return reply({ error: 'The camera did not start the update (' + w.text + '). It still has ' + (before ?? 'its old firmware') + '.' }, 502);
-      return reply({ ok: true, state: 'updating', version: before, latest: target, note: 'The camera is downloading the update. It restarts by itself when it is done, usually within 10 minutes.' });
-    } catch (e) { return reply({ error: plainError(e) }, 502); }
+      if (d.do_not_use || d.device_type!=='NVR' || !d.device_serial || !d.device_model?.startsWith('ALI-NR')) throw new Error();
+      const s=await open(d,false);
+      const i=await get(s,INFO);
+      if (i.http!==200 || i.json?.ResponseCode!==0 || i.json.Data?.SerialNumber!==d.device_serial ||
+          i.json.Data?.DeviceModel!==d.device_model) throw new Error();
+      const result=await get(s,CHANNELS);
+      if (result.http!==200 || result.json?.ResponseCode!==0) throw new Error();
+      const inventory=recorderInventory(d,result.json.Data?.DeviceInfos);
+      if (inventory.length) return inventory;
+    } catch { /* show the missing inventory instead of inventing channel 1 */ }
+    return [{id:d.id,camera:d.device_name,model:null,serial:null,verified:false,state:'unsupported',
+      note:'The recorder could not confirm its camera list. Check the individual camera records. Recorders cannot be updated here.'}];
   }
-
-  // ---------- status: how far, and the version read back after the restart
-  // the card sends what the camera had (was) and what it asked for (target)
-  let s: any;
-  try { s = await open(cam, false); }
-  catch (e) { return reply({ ok: true, state: 'restarting', note: 'The camera is not answering. While updating it restarts, which takes a few minutes.', detail: plainError(e), code: String((e as Error)?.message || e).match(/\(HTTP [^)]*\)/)?.[0] ?? null }); }
-  try {
-    const info: any = await data(s, INFO).catch(() => undefined);
-    const version = info?.FirmwareVersion ?? null;
-    const st: any = await data(s, STATUS).catch(() => undefined);
-    const p = st && st.UpdateStatus !== undefined ? step(st.UpdateStatus) : null;
-    const want = String(body.target ?? '').slice(0, 80) || null;
-    const was = String(body.was ?? '').slice(0, 80) || null;
-    let state = 'idle', note: string | null = null;
-    // the camera keeps answering "installed" after it is back up, so the version read back decides first
-    const changed = (want && version === want) || (was && version && version !== was);
-    if (p && (p.phase === 'downloading' || p.phase === 'installing')) state = 'updating';
-    else if (changed) state = 'done';
-    else if (p && p.phase === 'installed') state = 'restarting';
-    else if (p && p.phase === 'failed') {
-      state = 'failed';
-      // a second identical failure in a day means the cloud's file itself does not suit this camera (SS029 Cam 1, 14 Dec)
-      const day = Date.now() - 24 * 3600 * 1000;
-      const again = (await recent(cam.id)).some((x: any) => x?.ok === false && x?.after?.result === 'failed' && String(x?.answer ?? '').startsWith(p.text) && Date.parse(x.at) > day);
-      const kept = ' It still has ' + (version ?? 'its old firmware') + ' and keeps working.';
-      note = p.text + kept + (again ? ' This is the second time it failed this way, so the file the cloud offers probably does not work on this camera. Leave it as it is; its maker can say which version it needs first.'
-        : p.retry ? ' Trying once more is safe, because the camera checks the file before it installs anything.' : '');
-    }
-    else if (want && was && version === was) { state = 'not_updated'; note = 'The camera is answering and still has ' + was + '.'; }
-    const end = state === 'done' || state === 'failed' || state === 'not_updated';
-    if (end) {
-      const l = (await recent(cam.id))[0];
-      if (l && l.after === null && l.ok === true) await log(cam, l.before, { cloud: true, target: want }, { version, result: state }, state === 'done', note ?? (state === 'done' ? 'now ' + version : ''));
-    }
-    return reply({ ok: true, state, version, progress: p, note });
-  } catch (e) { return reply({ ok: true, state: 'restarting', note: 'The camera is not answering. While updating it restarts, which takes a few minutes.', detail: plainError(e) }); }
+  const cameras=await Promise.all(cams.map(check));
+  if (!cams.some(c=>c.device_type==='IPC')) {
+    const recorders=(data as Camera[]).filter(c=>c.device_type==='NVR' || /^ALI-(NR|HR)/i.test(c.device_model ?? ''));
+    const lists=await Promise.all(recorders.map(channels));
+    return reply({ok:true,unit,live:false,cameras:[...cameras,...lists.flat()]});
+  }
+  return reply({ok:true,unit,live:mayRun(unit),cameras});
 });

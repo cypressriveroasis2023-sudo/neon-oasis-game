@@ -77,8 +77,8 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
   // The board's own width decides, read again whenever it changes.
   assert.match(app, /const across = \$\("cosb"\)\.getBoundingClientRect\(\)\.width, on = across >= 840;/);
   assert.match(app, /\$\("cosb"\)\.classList\.toggle\("roomy", across >= 1200\);/);
-  assert.match(app, /new ResizeObserver\(\(\)=>\{ measureWide\(\);/);
-  assert.match(app, /cleanups\.push\(\(\)=>seen\.disconnect\(\)\);/);
+  assert.match(app, /new ResizeObserver\(\(\)=>\{\s*if\(frame\) return;\s*frame=requestAnimationFrame\(\(\)=>\{\s*frame=0; measureWide\(\);/);
+  assert.match(app, /cleanups\.push\(\(\)=>\{ seen\.disconnect\(\); cancelAnimationFrame\(frame\); \}\);/);
   // One map. Beside the list on a wide Board tab, otherwise on its own tab; beside the list the count tiles choose what it shows.
   // The map lives on the board on a phone too: the desk case names boardSide, the phone case boardList (after the list, James 3 Dec).
   assert.match(app, /const block=\$\("mapBlock"\), home = side \? \$\("boardSide"\) : onBoard \? \$\("boardList"\) : \$\("viewMap"\);/);
