@@ -77,6 +77,63 @@ const fits = (host, selector) => host.evaluate((el, q) => {
   return box.clientWidth > 0 && box.scrollWidth <= box.clientWidth + 1;
 }, selector);
 
+const reviewCamera = id => camera(id, {
+  state: 'review_one', reviewKey: 71,
+  note: 'Test unit 901 · Cam 4 rejected this build once from a different installed version. No update was sent to this camera.',
+});
+
+test('Four warnings show a single-camera review with cancellation, fresh evidence and no automatic retry', async ({page}) => {
+  const {host, state, calls, jobs, live, text, press, openCard} = await firmwareBoard(page, true);
+  live.splice(0, live.length, ...[1,2,3,4].map(reviewCamera));
+  await openCard();
+  expect(await text('#cardFirmware .fw-head.warn')).toContain('Choose one camera');
+  expect(await text('#cardFirmware')).not.toContain('Update all');
+  expect(await host.evaluate(el => el.cosBoardRoot.querySelectorAll('#cardFirmware .fw-review').length)).toBe(4);
+  expect(await text(card(2))).toContain('Test unit 901 · Cam 4 rejected this build');
+  expect(await text(card(2))).toContain('Model and serial verified');
+  await press(card(2) + ' button', 'Review Cam 2');
+  expect(await text(card(2) + ' .fw-sure')).toContain('Another camera rejected this exact build');
+  expect(await text(card(2) + ' .fw-sure')).toContain(camera(2).serial);
+  expect(await text(card(2) + ' .fw-sure')).toContain(latest);
+  expect(await fits(host, card(2) + ' .fw-sure')).toBe(true);
+  await press(card(2) + ' button', 'Cancel');
+  await press(card(1) + ' button', 'Review Cam 1');
+  Object.assign(live[0], {state:'cloud_bad',reviewKey:null,note:'This build failed twice. Wait for a different offer.'});
+  live[1].reviewKey=72;
+  await press('#cardFirmware button', 'Check again');
+  await expect.poll(() => text(card(1))).toContain('Build on hold');
+  expect(await text('#cardFirmware')).not.toContain('Update this camera');
+  expect(await host.evaluate((el, q) => el.cosBoardRoot.querySelectorAll(q + ' button').length, card(1))).toBe(0);
+  expect(calls.filter(c => c.action === 'enqueue')).toHaveLength(0);
+  await press(card(2) + ' button', 'Review Cam 2');
+  await press(card(2) + ' button', 'Update this camera');
+  await expect.poll(() => text('#fwActivity')).toContain('1 pending');
+  expect(calls.filter(c => c.action === 'enqueue')).toEqual([{action:'enqueue',unit,cameras:[{...requested(2),reviewKey:72}]}]);
+  expect(await text(card(2))).toContain('Queued');
+  expect(await host.evaluate(el => el.cosBoardRoot.querySelectorAll('#cardFirmware .fw-cam button').length)).toBe(0);
+  Object.assign(jobs[0], {state:'failed',note:'File check failed.'});
+  await press('#cardFirmware button', 'Firmware activity');
+  await expect.poll(() => text(activity(2))).toContain('Update failed');
+  await press('#fwClose');
+  await expect.poll(() => text('#cardFirmware .fw-head.err')).toContain('Cam 2 · Update failed');
+  expect(await host.evaluate(el => el.cosBoardRoot.querySelectorAll('#cardFirmware .fw-cam button').length)).toBe(0);
+  expect(await fits(host, '#cardFirmware')).toBe(true);
+  expect(calls.filter(c => c.action === 'enqueue')).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('Mixed offers exclude the camera with a previous file warning from every bulk request', async ({page}) => {
+  const {live, calls, state, text, press, openCard} = await firmwareBoard(page);
+  live[2] = reviewCamera(3);
+  await openCard();
+  await press('#cardFirmware button', 'Update 2 ready cameras');
+  expect(await text('#cardFirmware .fw-sure')).not.toContain(camera(3).serial);
+  await press('#cardFirmware .fw-sure button', 'Update 2');
+  await expect.poll(() => text('#fwActivity')).toContain('2 pending');
+  expect(calls.filter(c => c.action === 'enqueue')).toEqual([{action:'enqueue',unit,cameras:[requested(1),requested(2)]}]);
+  expect(state.errors).toEqual([]);
+});
+
 test('Firmware confirms exactly the verified cameras and follows a batch outside the card and across reload', async ({page}) => {
   const {host, state, calls, jobs, live, text, press, openCard} = await firmwareBoard(page);
   await openCard();

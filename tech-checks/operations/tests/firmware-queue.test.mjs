@@ -7,6 +7,7 @@ import {PGlite} from '@electric-sql/pglite';
 const migration = new URL('../../docs/db-changes/20261215_firmware_queue.sql', import.meta.url);
 const inventoryMigration = new URL('../../docs/db-changes/20261215202218_cos_firmware_inventory.sql', import.meta.url);
 const owner = '00000000-0000-4000-8000-000000000001';
+const offerMigration = new URL('20261215225343_cos_firmware_offer_review.sql', inventoryMigration);
 const it = '00000000-0000-4000-8000-000000000002';
 const tech = '00000000-0000-4000-8000-000000000003';
 const unit = 'HELIOS 901', other = 'HELIOS 902';
@@ -32,7 +33,8 @@ async function fixture(db, beforeInventory) {
       source_last_seen_at timestamptz default now()
     );
     create table app_private.camera_setting_changes(
-      camera_device_id bigint, unit_key text, setting text, ok boolean, sent jsonb, after jsonb
+      id bigserial primary key, at timestamptz default now(), camera_device_id bigint, unit_key text,
+      camera text, setting text, ok boolean, before jsonb, sent jsonb, after jsonb, answer text
     );
     create table app_private.test_log(id bigserial, entry jsonb);
     create function public.cos_cam_setting_log_v1(p jsonb) returns bigint language sql as $$
@@ -48,6 +50,7 @@ async function fixture(db, beforeInventory) {
   await db.exec(readFileSync(migration, 'utf8'));
   if (beforeInventory) await beforeInventory();
   await db.exec(readFileSync(inventoryMigration, 'utf8'));
+  await db.exec(readFileSync(offerMigration, 'utf8'));
 }
 
 test('durable firmware queue', async t => {
@@ -74,8 +77,21 @@ test('durable firmware queue', async t => {
   const observe = (c, at, key = unit) => rpc('cos_fw_observe_v1($1,$2,$3,$4,$5,$6)',
     [c.id, key, c.model, c.serial, c.version, at]);
   const receipt = (id, key) => query(`insert into app_private.camera_setting_changes
+    (camera_device_id,unit_key,setting,ok,sent,after)
     values ($1,$2,'Firmware update',true,jsonb_build_object('target',$3::text),
       jsonb_build_object('version',$3::text,'result','done'))`, [id, key, cam(id).latest]);
+  const rejectedVersion = 'GIPC-B6213.6.8.C00701.NB.260801';
+  const rejectFile = async (id = 3, version = rejectedVersion) => {
+    const [failure] = await query(`insert into app_private.camera_setting_changes
+      (camera_device_id,unit_key,camera,setting,ok,before,sent,after,answer)
+      select id,unit_key,device_name,'Firmware update',false,jsonb_build_object('version',$2::text),
+        jsonb_build_object('target',$3::text),jsonb_build_object('version',$2::text,'result','failed'),
+        'The update file failed the camera''s check.'
+      from public.camera_devices where id=$1 returning id`, [id, version, cam(id).latest]);
+    return failure.id;
+  };
+  const offer = (c, key = unit) => rpc('cos_fw_offer_v1($1,$2,$3,$4,$5,$6)',
+    [c.id, key, c.model, c.serial, c.version, c.latest]);
   const expire = job => query(`update app_private.firmware_jobs set
     lease_until = now() - interval '1 minute', due_at = now() - interval '1 minute' where id = $1`, [job.id]);
   const verifyAgain = async job => {
@@ -128,7 +144,8 @@ test('durable firmware queue', async t => {
       has_function_privilege('authenticated', oid, 'execute') as signed_in,
       has_function_privilege('service_role', oid, 'execute') as worker
       from pg_proc where pronamespace='public'::regnamespace and proname like 'cos_fw_%'`);
-    assert.ok(grants.length >= 6);
+    assert.ok(grants.length >= 7);
+    assert.ok(grants.some(fn => fn.proname === 'cos_fw_offer_v1'));
     for (const fn of grants) assert.deepEqual([fn.anon,fn.signed_in,fn.worker], [false,false,true], fn.proname);
     for (const role of ['anon', 'authenticated']) {
       const exposed = await query(`select relname from pg_class where relnamespace='app_private'::regnamespace
@@ -146,6 +163,75 @@ test('durable firmware queue', async t => {
       await assert.rejects(enqueue([cam(1), invalid]));
       assert.deepEqual(await jobs(), []);
     }
+  });
+
+  await t.test('a rejected file holds its camera and source build, and requires review on a different path', async () => {
+    assert.equal((await offer(cam(1))).decision, 'clear');
+    const reviewKey = await rejectFile();
+    assert.ok(Number.isSafeInteger(reviewKey) && reviewKey > 0);
+    assert.equal((await offer(cam(3))).decision, 'hold');
+    assert.equal((await offer({...cam(2), version:rejectedVersion})).decision, 'hold');
+    const decision = await offer(cam(1));
+    assert.equal(decision.decision, 'review');
+    assert.equal(decision.reviewKey, reviewKey);
+    assert.equal((await offer({...cam(1), latest:newer})).decision, 'clear');
+    await assert.rejects(enqueue([cam(1)]));
+    await assert.rejects(enqueue([{...cam(1), reviewKey:reviewKey+1}]));
+    await assert.rejects(enqueue([{...cam(3), reviewKey}]));
+    await assert.rejects(enqueue([{...cam(2), version:rejectedVersion, reviewKey}]));
+    await assert.rejects(enqueue([{...cam(1), reviewKey}, {...cam(2), latest:newer}]));
+    assert.deepEqual(await jobs(), []);
+  });
+
+  await t.test('one reviewed camera reserves the target across units until two reads verify the path', async () => {
+    const reviewKey = await rejectFile();
+    await enqueue([{...cam(1), reviewKey}]);
+    assert.equal((await offer(cam(4), other)).decision, 'hold');
+    await assert.rejects(enqueue([{...cam(4), reviewKey}], other));
+    const [job] = await claim();
+    assert.equal(await progress(job, 'starting', job.version), true);
+    const fresh = await verifyAgain(job);
+    assert.equal((await offer(cam(4), other)).decision, 'hold');
+    assert.equal(await progress(fresh, 'done', fresh.latest), true);
+    assert.equal((await offer(cam(4), other)).decision, 'clear');
+    assert.equal((await offer({...cam(2), version:'GIPC-B6213.6.9.C00703.NB.260920'})).decision, 'hold');
+    assert.equal((await offer(cam(3))).decision, 'hold');
+    assert.equal((await offer({...cam(2), version:rejectedVersion})).decision, 'hold');
+    await enqueue([cam(4)], other);
+  });
+
+  await t.test('a reviewed upgrade that times out after launch blocks further reviews', async () => {
+    const reviewKey = await rejectFile();
+    await enqueue([{...cam(1), reviewKey}]);
+    const [job] = await claim();
+    assert.equal(await progress(job, 'starting', job.version), true);
+    assert.equal(await progress(job, 'timeout'), true);
+    assert.equal((await offer(cam(4), other)).decision, 'hold');
+    await assert.rejects(enqueue([{...cam(4), reviewKey}], other));
+  });
+
+  await t.test('a new file rejection prevents an ordinary queued update from launching without review', async () => {
+    await enqueue([cam(1)]);
+    const [job] = await claim();
+    await rejectFile();
+    assert.equal(await progress(job, 'starting', job.version), false);
+    assert.equal((await jobs())[0].started_at, null);
+    assert.deepEqual(await query('select * from app_private.test_log'), []);
+  });
+
+  await t.test('a second file rejection holds the target everywhere and invalidates a queued approval', async () => {
+    const reviewKey = await rejectFile();
+    await enqueue([{...cam(1), reviewKey}]);
+    const [job] = await claim();
+    await rejectFile(2);
+    assert.equal(await progress(job, 'starting', job.version), false);
+    assert.equal((await jobs())[0].started_at, null);
+    assert.deepEqual(await query('select * from app_private.test_log'), []);
+    assert.equal(await progress(job, 'held'), true);
+    for (const id of [1,2,3,4]) {
+      assert.equal((await offer(cam(id), id === 4 ? other : unit)).decision, 'hold');
+    }
+    await assert.rejects(enqueue([{...cam(4), reviewKey}], other));
   });
 
   await t.test('one camera per unit at a time across workers and operators', async () => {

@@ -7,7 +7,7 @@ export type Job = {
   model: string; serial: string; version: string; latest: string;
   state: string; observed: string | null; started_at: string | null;
   created_at: string; updated_at: string; note: string | null;
-  percent: number | null; lease: string;
+  percent: number | null; lease: string; review_key: number | null;
 };
 export type Camera = {
   id: number; device_name: string; unit_key: string; device_model: string | null;
@@ -19,10 +19,11 @@ export type Reading = {
   offer?: { HasNewVersion?: unknown; NewFirmwareVersion?: unknown } | null;
 };
 export type Save = (state: string, note: string, observed?: string | null, percent?: number | null) => Promise<boolean>;
+export type Evidence = {decision: 'clear'|'hold'|'review'; reviewKey?: number; note?: string};
 type Operations = {
   enabled: boolean;
   registry: () => Promise<Camera | null>;
-  badFiles: () => Promise<Set<string>>;
+  evidence: () => Promise<Evidence | null>;
   read: (camera: Camera, before: boolean) => Promise<Reading>;
   save: Save;
   upgrade: () => Promise<'accepted'|'rejected'|'uncertain'>;
@@ -43,7 +44,7 @@ const platform = (v: string) => v.match(/^([A-Z]IPC-B\d+)\.\d+\.\d+\.C\d+(?:\.[A
 export function compatible(version: string, target: string) {
   return !!platform(version) && platform(version) === platform(target) && newer(version,target) === true;
 }
-export function assess(r: Reading, bad: Set<string> | null) {
+export function assess(r: Reading, gate: Evidence | null, second?: Reading | null) {
   const p = r.progress, f = r.offer, v = r.version;
   if (p?.phase === 'downloading' || p?.phase === 'installing')
     return {state:'updating', latest:null, note:'The camera reports an update in progress.'};
@@ -52,14 +53,35 @@ export function assess(r: Reading, bad: Set<string> | null) {
   const t = f?.NewFirmwareVersion;
   if ((f?.HasNewVersion !== 1 && f?.HasNewVersion !== '1') || typeof t !== 'string' || !t || t.length > 80)
     return {state:'no_cloud', latest:null, note:'The camera did not confirm a cloud offer. Check again.'};
-  if (!bad) return {state:'blocked',latest:t,note:'COS could not check the rejected file list. Check again.'};
-  if (bad.has(t)) return {state:'cloud_bad',latest:t,note:'A camera rejected this file during validation. Wait for a different build or ask Alibi to confirm the file.'};
   if (v === t) return {state:'current',latest:v,note:null};
   if (!compatible(v,t)) return {state:'blocked',latest:t,note:'COS cannot verify a newer build for this firmware family. Check the upgrade path with Alibi.'};
+  if (gate?.decision === 'hold') return {state:'cloud_bad',latest:t,note:gate.note || 'Wait for a different build or confirm this file with Alibi.'};
   if (!p || p.phase === 'unknown' || (p.phase === 'failed' && p.busy))
     return {state:'blocked',latest:t,note:'The camera could not confirm it is ready. Check again before updating.'};
+  // One separate, explicitly confirmed camera. Never bypass a local file error,
+  // an in-progress restart, a branch change or missing evidence.
+  if (gate?.decision === 'review' && Number.isSafeInteger(gate.reviewKey) && Number(gate.reviewKey)>0 && gate.note?.trim()) {
+    if (v.split('.').slice(0,3).join('.') !== t.split('.').slice(0,3).join('.'))
+      return {state:'cloud_bad', latest:t, note:'Ask Alibi to verify this upgrade path. This offer changes the firmware branch.'};
+    // Some cameras retain 4 after reboot. It never proves the offered build is
+    // installed. Require a separate authenticated session with the same fresh
+    // offer, identity and installed version, both here and before a reviewed PUT.
+    if (p.phase === 'installed') {
+      const repeated = p.code===4 && !!r.model && !!r.serial && second?.model===r.model &&
+        second.serial===r.serial && second.version===v && second.progress?.phase==='installed' &&
+        second.progress.code===4 && (second.offer?.HasNewVersion===1 || second.offer?.HasNewVersion==='1') && second.offer?.NewFirmwareVersion===t;
+      if (!repeated) return {state:'cloud_bad',latest:t,note:'Camera status '+p.code+'. Wait for the camera to finish restarting, then check again.'};
+    } else if (p.phase !== 'idle')
+      return {state:'cloud_bad', latest:t, note:p.text+' Camera status '+p.code+'. Confirm the file with Alibi before retrying.'};
+    return {state:'review_one',latest:t,note:gate.note,reviewKey:gate.reviewKey};
+  }
+  if (gate?.decision !== 'clear') return {state:'blocked',latest:t,note:'COS could not confirm the file history. Check again.'};
   return {state:'update', latest:t, note:null};
 }
+
+export const confirmPreviousInstall = (r:Reading,gate:Evidence|null) =>
+  gate?.decision==='review' && r.progress?.phase==='installed' && r.progress.code===4 &&
+  (r.offer?.HasNewVersion===1 || r.offer?.HasNewVersion==='1');
 
 // Public status deliberately excludes authorization, lease, login and contact fields.
 export function view(j: Job) {
@@ -78,7 +100,6 @@ export async function advance(j: Job, io: Operations, now = Date.now()) {
     const c = await io.registry();
     if (!c || !bound(c) || c.unit_key !== j.unit || c.id !== j.camera_id || c.device_model !== j.model || c.device_serial !== j.serial)
       return save('held','The camera record or its assignment changed. Verify the unit, model and serial number.');
-    const bad = dispatched ? null : await io.badFiles();
     const r = await io.read(c,!dispatched);
     if (!r.serial || !r.model || !r.version) {
       if (!dispatched) return save('held','Could not read the camera identity and installed version. No update sent.');
@@ -86,9 +107,12 @@ export async function advance(j: Job, io: Operations, now = Date.now()) {
     }
     if (!matches(c,r)) return save('held','The device at this address has a different model or serial number. Check its assignment.');
     if (!dispatched) {
-      const a = assess(r,bad);
-      if (a.state !== 'update' || r.version !== j.version || a.latest !== j.latest)
-        return save('held',a.note || 'The installed version or cloud offer changed. Check again. No update sent.',r.version);
+      const gate = await io.evidence();
+      const second = confirmPreviousInstall(r,gate) ? await io.read(c,true) : null;
+      const a = assess(r,gate,second);
+      const reviewed = a.state === 'review_one' && a.reviewKey === j.review_key;
+      if (!(reviewed || (a.state === 'update' && j.review_key == null)) || r.version !== j.version || a.latest !== j.latest)
+        return save('held','No update sent. ' + (a.state === 'cloud_bad' ? a.note : 'The offer, file history or camera readiness changed. Check again.'),r.version);
       // Persist "starting" before the one write. Authorization/lease must still be current.
       if (!await save('starting','Requesting the approved build from the camera cloud.',r.version))
         return save('held','The request is no longer authorized. Check again.',r.version);

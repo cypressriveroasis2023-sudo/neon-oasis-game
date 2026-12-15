@@ -1,7 +1,7 @@
 // What the camera's cloud upgrade answers mean, in plain words. No network here, so node --test can check it.
 // Codes from the camera's own web page (UpdateCloudResult / UpdateResult in its scripts, read 14 Dec 2026).
 export type Phase = 'downloading' | 'installing' | 'installed' | 'failed' | 'idle' | 'unknown';
-export type Step = { phase: Phase; percent: number | null; text: string; retry?: boolean; busy?: boolean };
+export type Step = { phase: Phase; percent: number | null; text: string; retry?: boolean; busy?: boolean; code?: number };
 
 const FAIL: Record<number, string> = {
   3: 'The camera says the update is not valid.',
@@ -30,8 +30,8 @@ export function step(code: unknown): Step {
   if (n >= 1001 && n <= 1100) return { phase: 'downloading', percent: n - 1000, text: 'Downloading the update' };
   if (n === 2 || n === 15) return { phase: 'downloading', percent: null, text: 'Downloading the update' };
   if (n === 0) return { phase: 'installing', percent: null, text: 'Downloaded. The camera is installing it' };
-  if (n === 4 || n === 16) return { phase: 'installed', percent: 100, text: 'Installed. The camera is restarting' };
-  if (FAIL[n]) return { phase: 'failed', percent: null, text: FAIL[n], retry: RETRY.has(n), busy: n===11 };
+  if (n === 4 || n === 16) return { phase: 'installed', code: n, percent: 100, text: 'Installed. The camera is restarting' };
+  if (FAIL[n]) return { phase: 'failed', code: n, percent: null, text: FAIL[n], retry: RETRY.has(n), busy: n===11 };
   return { phase: 'unknown', percent: null, text: 'The camera answered ' + n + '.' };
 }
 
