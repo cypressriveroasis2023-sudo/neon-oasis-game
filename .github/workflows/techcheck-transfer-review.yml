@@ -88,24 +88,13 @@ jobs:
         run: npx playwright install --with-deps chromium
         working-directory: tech-checks/operations
       - name: Synthetic handoff and camera-only browser tests
-        env:
-          SH_SHOTS: ${{ github.workspace }}/tech-checks/operations/look-shots
         run: |
-          mkdir -p "$SH_SHOTS"
           npx playwright test --config tests/playwright.transfer.config.mjs
           npx playwright test --config ../transfers/tests/playwright.config.mjs
         working-directory: tech-checks/operations
-      # Review-only (remove before merge): the look pictures, printed so they can be read from the job log.
-      - name: Print look pictures
-        if: always()
-        working-directory: tech-checks/operations
-        run: |
-          for f in look-shots/*; do [ -f "$f" ] || continue; echo "===LOOK $(basename "$f")==="; base64 -w 4000 "$f"; echo "===END==="; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: techcheck-transfer-review-results
-          path: |
-            tech-checks/operations/test-results-transfers
-            tech-checks/operations/look-shots
+          path: tech-checks/operations/test-results-transfers
           retention-days: 7
