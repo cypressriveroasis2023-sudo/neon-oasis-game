@@ -29,11 +29,11 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
     .filter(tag=>html.includes(tag));
   assert.equal(dailyHostTags.length,1);
   assert.equal(html.split(dailyHostTags[0]).length-1,1);
-  assert.equal(html.split('operations-host.js?v=router-checkmark-20261215').length-1,1);
+  assert.equal(html.split('operations-host.js?v=punch-list-20261215').length-1,1);
   const scripts=[...originalHost.replace(dailyHostTags[0],'').replace('<script type="module" src="./it-ticket-instructions-host.js?v=service-ticket-instructions-20261010"></script>','').replace('<script type="module" src="./verified-it-fleet-host.js?v=it-fleet-parity-20261022"></script>','').replace('production-assignments-host.js?v=operations-assigned-prep-20261006','production-assignments-host.js?v=operations-v100-phase2-20261004').replace('<script src="./cos-launch-hold.js?v=20261211"></script>\n','').replace('<link rel="stylesheet" href="./cos-eye-branding.css?v=20261018-cos-centered">\n<script defer src="./cos-eye-branding.js?v=20261018-cos-centered"></script>\n','').matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(match=>match[0]);
   assert.equal(scripts.length,8);
   // Baseline main 9af5916e: includes full inline bodies and external module URLs.
-  const baselineScripts=scripts.join('\n').replace('app.js?v=hino-truck-20261211','app.js?v=owner-single-paint-20260929d').replace('operations-host.js?v=router-checkmark-20261215','operations-host.js?v=operations-v100-phase2-20261004');
+  const baselineScripts=scripts.join('\n').replace('app.js?v=hino-truck-20261211','app.js?v=owner-single-paint-20260929d').replace('operations-host.js?v=punch-list-20261215','operations-host.js?v=operations-v100-phase2-20261004');
   assert.equal(createHash('sha256').update(baselineScripts).digest('hex'),'3794b35dcb29cf38aeacc107c543259c5b53ccde8e454e4b3aa294463319682d');
 });
 test('dark host selects dark browser chrome before blocking styles and preserves state ownership',()=>{

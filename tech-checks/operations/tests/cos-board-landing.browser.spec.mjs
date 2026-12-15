@@ -324,7 +324,7 @@ test('what is fixed by hand is off the punch list and stays off', async ({page},
   const chips = () => inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].map(chip => chip.textContent));
   // Only the unit nobody has settled is open. The one set by hand is under its own heading, with what mHelp still says.
   // The Fix list (James, 3 Dec) comes first and opens by default; its own cards are tested in board-fix-list.test.mjs.
-  await expect.poll(async () => (await chips()).slice(1)).toEqual(['Placed differently · 1', 'Field, no IP in COS · 0', 'Field, no camera feed · 0', 'Field feed, not in mHelp · 0', 'Names differ · 0', 'Shop, no camera feed · 0', 'Shop feed, not in mHelp · 0', 'Router far from site · 0', 'Router problems · 0', 'Fixed by hand · 1']);
+  await expect.poll(async () => (await chips()).slice(1)).toEqual(['Router problems · No data', 'Placed differently · 1', 'Field, no IP in COS · 0', 'Field, no camera feed · 0', 'Field feed, not in mHelp · 0', 'Names differ · 0', 'Shop, no camera feed · 0', 'Shop feed, not in mHelp · 0', 'Router far from site · No data', 'Fixed by hand · 1']);
   expect((await chips())[0]).toMatch(/^Fix list · \d+$/);
   await inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].find(chip => chip.textContent.startsWith('Placed differently')).click());
   expect(await inBoard(host, root => [root.querySelector('#punchTop .big').textContent, ...[...root.querySelectorAll('#punchList .prow .name')].map(name => name.textContent)])).toEqual(['1 place where the camera systems disagree with mHelp', 'Spotter 002']);
@@ -1017,7 +1017,7 @@ test('Moved in VCC lists camera records VCC disagrees with, and one tap fixes on
   expect(shown).toContain('VCC names this camera for SPOTTER 002');
   expect(shown).toContain('Its VCC name gives no unit');
   // Only the item with one safe answer gets a button.
-  expect(await inBoard(host, root => [...root.querySelectorAll('#punchList .pdone')].map(b => b.textContent))).toEqual(['Move it', "Use VCC's name"]);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#punchList .pdone')].map(b => b.textContent))).toEqual(['Move in COS', "Use VCC's name"]);
   expect(shown).toContain('Camera number differs from VCC');
   await inBoard(host, root => root.querySelector('#punchList .pdone').click());
   await expect.poll(() => sent.length).toBe(1);
@@ -2084,4 +2084,74 @@ test('look pictures: every tab', async ({page}, info) => {
     await page.waitForTimeout(500);
     await page.screenshot({path: dir + '-' + id.slice(3).toLowerCase() + '.png'});
   }
+});
+
+test('Punch list prioritizes outages, filters work and opens the right camera and IT panels', async ({page},info) => {
+  const value=structuredClone(field);
+  const records=[2,3].map(id=>({recordId:'mhelp_product:'+id,productId:String(id),unitNumber:'Spotter 00'+id,category:'Spotter',placement:'FIELD',uploadLifecycle:'UNFLAGGED',customer:'Fixture Homes: Lot '+id}));
+  value.uploadInventory={contract:'COS_MHELP_UPLOAD_INVENTORY_V1',source:'mhelpdesk_api',countBasis:'mhelp_product_records_not_unique_physical_units',sourceSha256:'a'.repeat(64),receivedAt:fresh,lastApiReadAt:fresh,
+    records,summary:{totalRecords:2,fieldRecords:2,shopRecords:0,unflaggedFieldRecords:2,doNotUseRecords:0,missingRecords:0}};
+  const open={id:'11111111-1111-4111-8111-111111111111',unitKey:'SPOTTER 002',unitName:'Spotter 002',result:'Router offline',next:null,managerHelp:false,note:'Check power',by:'Fixture IT',at:fresh,closed:false};
+  const {app,state}=await mountFleet(page,info.project.name==='desktop-1024',{field:value,cameraStatus:reportOf(units.slice(1,3),{troubleshootReports:[open]}),skipInitialFieldCount:true});
+  const host=app.locator('.cos-board-host');
+  await expect.poll(()=>tiles(host)).toMatchObject({Down:'1','Camera Issues':'1'});
+  await inBoard(host,root=>root.getElementById('tabPunch').click());
+  const names=()=>inBoard(host,root=>[...root.querySelectorAll('.pl-task .pl-unit')].map(x=>x.textContent));
+  await expect.poll(names).toEqual(['Spotter 002','Spotter 003']);
+  expect(await inBoard(host,root=>root.querySelector('#punchList .pl-status').textContent)).toBe('Down');
+  expect(await inBoard(host,root=>root.getElementById('punchList').textContent)).toContain('SPOTTER 003 / Cam 2');
+  expect(await inBoard(host,root=>root.getElementById('punchList').textContent)).not.toMatch(/Troubleshoot|Continue/);
+  expect(await inBoard(host,root=>root.getElementById('punchExtra').hidden)).toBe(true);
+  await inBoard(host,root=>root.querySelector('.pl-more').click());
+  expect(await inBoard(host,root=>root.querySelector('#punchExtra .chip').checkVisibility())).toBe(true);
+  await inBoard(host,root=>root.querySelector('.pl-more').click());
+  const geometry=await inBoard(host,root=>{
+    const p=root.getElementById('viewPunch'), first=p.querySelector('.pl-task');
+    return {overflow:p.scrollWidth-p.clientWidth,buttons:[...p.querySelectorAll('button,.fopen')].filter(b=>b.checkVisibility()).map(b=>b.getBoundingClientRect().height),width:first.getBoundingClientRect().width};
+  });
+  expect(geometry.overflow).toBeLessThanOrEqual(1);
+  expect(geometry.width).toBeGreaterThan(270);
+  expect(Math.min(...geometry.buttons)).toBeGreaterThanOrEqual(44);
+  const search=q=>inBoard(host,(root,q)=>{const i=root.querySelector('#punchTools input');i.focus();i.value=q;i.dispatchEvent(new Event('input'));return root.activeElement===i;},q);
+  expect(await search('003')).toBe(true);
+  expect(await names()).toEqual(['Spotter 003']);
+  await search('does not exist');
+  expect(await names()).toEqual([]);
+  await search('');
+  await inBoard(host,root=>{const i=root.querySelector('#punchTools select');i.value='down';i.dispatchEvent(new Event('change'));});
+  expect(await names()).toEqual(['Spotter 002']);
+  // The fixture starts with no fix service. Retry using a synthetic tracker response, then
+  // verify that reloading the list never sends a link or other write.
+  const requests=[];
+  await page.route('**/functions/v1/cos-fix-list',async route=>{
+    const headers={'access-control-allow-origin':'*','access-control-allow-methods':'POST,OPTIONS','access-control-allow-headers':'authorization,content-type'};
+    if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
+    const action=route.request().postDataJSON().action;
+    requests.push(action);
+    const json=action==='trackers'?{contract:'COS_FIX_TRACKER_UNITS_V1',items:[
+      {productId:'9001',unitNumber:'Test 9001',customer:'Fixture site',verdict:'needs',need:'no_cos_unit'},
+      {productId:'9002',unitNumber:'Test 9002',trackerName:'Test 9002',unitId:'11111111-2222-4333-8444-555555555555',deviceId:'100',verdict:'link'}]}
+      : {contract:'COS_FIX_LIST_V1',mhelpHolds:[],recent:[]};
+    return route.fulfill({headers,json});
+  });
+  await expect.poll(()=>inBoard(host,root=>!!root.querySelector('.pl-notice.down button'))).toBe(true);
+  await inBoard(host,root=>root.querySelector('.pl-notice.down button').click());
+  await expect.poll(()=>requests.length).toBe(2);
+  await inBoard(host,root=>{const i=root.querySelector('#punchTools select');i.value='tracker';i.dispatchEvent(new Event('change'));});
+  await expect.poll(names).toEqual(['Test 9001','Test 9002']);
+  expect(await inBoard(host,root=>root.querySelector('.pl-links strong').textContent)).toContain('Owner only');
+  await search('A#9001');
+  expect(await names()).toEqual(['Test 9001']);
+  expect(await inBoard(host,root=>root.querySelector('.pl-links')===null)).toBe(true);
+  await inBoard(host,root=>[...root.querySelectorAll('.pl-task button')].find(b=>b.textContent==='Reload tracker').click());
+  await expect.poll(()=>requests).toEqual(['read','trackers','read','trackers']);
+  await search('');
+  await inBoard(host,root=>{const i=root.querySelector('#punchTools select');i.value='down';i.dispatchEvent(new Event('change'));});
+  await inBoard(host,root=>root.querySelector('.pl-task .fgo').click());
+  expect(await inBoard(host,root=>root.getElementById('cameraRows').checkVisibility())).toBe(true);
+  await inBoard(host,root=>root.querySelector('#panel .close').click());
+  await inBoard(host,root=>root.querySelector('[data-list="sent"]').click());
+  await inBoard(host,root=>root.querySelector('#punchList .pmain').click());
+  expect(await inBoard(host,root=>root.getElementById('sentBox').checkVisibility())).toBe(true);
+  expect(state.errors).toEqual([]);
 });
