@@ -119,6 +119,9 @@ const WALL_CSS = `
 .wpic video,.wpic img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .wpic img.wwait{background:linear-gradient(100deg,#0b0e14 30%,#1a2030 50%,#0b0e14 70%);background-size:300% 100%;animation:wshim 1.1s linear infinite}
 .wpic img.wnopic{background:#0b0e14}
+.wage.wupd::after{content:"";display:inline-block;width:6px;height:6px;margin-left:6px;border-radius:50%;background:#d8bf8a;vertical-align:middle;animation:wpulse 1.4s ease-in-out infinite}
+@keyframes wpulse{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.wage.wupd::after{animation:none}}
 @keyframes wshim{0%{background-position:100% 0}100%{background-position:0 0}}
 @media (prefers-reduced-motion:reduce){.wpic img.wwait{animation:none}}
 .wpic.big{aspect-ratio:auto;max-height:70vh;border-radius:10px;overflow:hidden}.wpic.big video{object-fit:contain;max-height:70vh}
@@ -3529,10 +3532,11 @@ const TV_WALL_PER = 12;
 function tvWallDraw(){
   const box=$("tvWall"), rows=TV.sets.wall.rows, pages=Math.max(1,Math.ceil(rows.length/TV_WALL_PER)), page=TV.step%pages;
   TV.listPages=pages;
+  if(S.view!=="wall") wallHotReset();
   box.replaceChildren(
     h("div",{class:"tvwhead"},h("b",{text:"Video wall"}),h("span",{text:" · "+TV.sets.wall.head}),pages>1 ? h("span",{class:"tvstep",text:(page+1)+" / "+pages}) : null),
     h("div",{class:"tvwgrid"},...rows.slice(page*TV_WALL_PER,page*TV_WALL_PER+TV_WALL_PER).map(x=>h("div",{class:"tvwtile w-"+x.st},
-      h("div",{class:"wpic"},wallVideo(x.c,true),h("span",{class:"wst",text:WALL_WORD[x.st]}),x.c.takenAt ? h("span",{class:"wage"+(wallOld(x.c.takenAt)?" old":""),text:wallAge(x.c.takenAt)}) : null),
+      h("div",{class:"wpic"},...wallFace(x.c,true),h("span",{class:"wst",text:WALL_WORD[x.st]})),
       h("div",{class:"wcap"},h("b",{text:x.c.camera}),h("small",{text:[x.c.unit,x.site].filter(Boolean).join(" · ")}))))));
 }
 
@@ -3830,15 +3834,15 @@ function wallGet(c){
   const busy=WALL.wait.get(key); if(busy) return busy;
   const job=(async()=>{
     let src=await wallCacheGet(key);
-    if(!src && c.thumb && hooks && hooks.wall && typeof hooks.wall.picture==="function"){ src=await wallSlot("fetch", async()=>{ try{ const b=await hooks.wall.picture(c.thumb); if(!b) return null; void wallCachePut(key,b); return URL.createObjectURL(b); }catch(_){ return null; } }); }
+    if(!src && c.thumb && hooks && hooks.wall && typeof hooks.wall.picture==="function"){ src=await wallSlot("fetch", async()=>{ try{ const b=await hooks.wall.picture(c.thumb); if(!b) return null; void wallCachePut(key,b); void wallLastPut(c.id,c.takenAt,b); return URL.createObjectURL(b); }catch(_){ return null; } }, key); }
     if(!src){
       // the fast decoder runs with the downloads (8 at once); only a phone without it uses the slow player queue (3)
-      let made=await wallSlot("fetch", ()=>wallFrameFast(c.url).catch(()=>null));
-      if(!made) made=await wallSlot("decode", ()=>wallFrameSlow(c.url).catch(()=>null));
-      if(made){ src=URL.createObjectURL(made); void wallCachePut(key,made);
+      let made=await wallSlot("fetch", ()=>wallFrameFast(c.url).catch(()=>null), key);
+      if(!made) made=await wallSlot("decode", ()=>wallFrameSlow(c.url).catch(()=>null), key);
+      if(made){ src=URL.createObjectURL(made); void wallCachePut(key,made); void wallLastPut(c.id,c.takenAt,made);
         if(hooks && hooks.wall && typeof hooks.wall.thumb==="function" && c.takenAt) hooks.wall.thumb(c.id, c.takenAt, made).then(u=>{ if(u) c.thumb=u; }).catch(()=>{}); }
     }
-    if(src) WALL.pics.set(key, src);
+    if(src){ WALL.pics.set(key, src); wallRemember(c, src); }
     WALL.wait.delete(key);
     return src;
   })();
@@ -3846,24 +3850,87 @@ function wallGet(c){
   return job;
 }
 /* Two small queues: plain downloads (8 at once) and clip-to-picture turns (3 at once; a phone keeps few players). */
-function wallSlot(kind, work){
+/* James, 14 Dec 2026 (9:32 PM, tiles black far down the list): a picture on the screen goes ahead of the ones that are
+   only being made ahead of the scroll. WALL.hot holds the keys of the pictures on screen now. */
+function wallSlot(kind, work, key){
   WALL.slots=WALL.slots||{fetch:{n:0,q:[]},decode:{n:0,q:[]}};
   const s=WALL.slots[kind], max=kind==="fetch" ? WALL_FETCH_AT_ONCE : WALL_DECODE_AT_ONCE;
+  const pick=()=>{ const hot=WALL.hot; let i=hot && hot.size ? s.q.findIndex(e=>hot.has(e.key)) : -1; if(i<0) i=0; return s.q.splice(i,1)[0]; };
   return new Promise(done=>{
-    const run=()=>{ s.n++; Promise.resolve().then(work).then(done,()=>done(null)).finally(()=>{ s.n--; const next=s.q.shift(); if(next) next(); }); };
-    if(s.n<max) run(); else s.q.push(run);
+    const run=()=>{ s.n++; Promise.resolve().then(work).then(done,()=>done(null)).finally(()=>{ s.n--; const next=s.q.length ? pick() : null; if(next) next.run(); }); };
+    if(s.n<max) run(); else s.q.push({run, key});
   });
 }
-/* A tile's picture: shows at once when it is already here, else a loading shimmer until it comes. */
-function wallVideo(c, eager){
-  const img=h("img",{alt:"","aria-hidden":"true",decoding:"async"});
-  const have=WALL.pics && WALL.pics.get(wallKey(c));
-  if(have){ img.src=have; return img; }
-  img.className="wwait";
-  const show=()=>wallGet(c).then(src=>{ if(src){ img.src=src; img.classList.remove("wwait"); } else { img.classList.remove("wwait"); img.classList.add("wnopic"); } });
-  if(eager) void show(); else { img.dataset.wall=String(c.id); WALL.lazy=WALL.lazy||new Map(); WALL.lazy.set(img, show); }
-  return img;
+/* The last good picture of each camera (James, 14 Dec 2026: "I Need this video wall to work all the time"). When the wall
+   gets newer pictures, a tile keeps showing the one it had, with that picture's own time, until the newer one is ready on
+   this device, so a refresh never turns a tile black. Kept in memory, on this phone between visits (by camera only), and
+   Tech Check hands out the newest JPEG any device made for each camera (lastThumb). The time shown is always the time of
+   the picture on screen, so an older picture never looks current. */
+function wallRemember(c, src){
+  WALL.last=WALL.last||new Map();
+  const had=WALL.last.get(c.id), at=c.takenAt||"";
+  if(had && had.at && at && Date.parse(had.at)>Date.parse(at)) return;
+  WALL.last.set(c.id,{src, at, key:wallKey(c)});
+  // the picture it replaced is let go a minute later (tiles still showing it keep their copy)
+  if(had && had.key && had.key!==wallKey(c)) setTimeout(()=>{ if(WALL.pics && WALL.pics.get(had.key)===had.src) WALL.pics.delete(had.key); },60000);
 }
+function wallLastReq(id){ return new Request(location.origin+"/__cos_wall__/last-"+encodeURIComponent(String(id))); }
+async function wallLastPut(id, at, blob){ try{ if(typeof caches==="undefined" || !blob || !at) return; const c=await caches.open(WALL_CACHE); const old=await c.match(wallLastReq(id));
+  const oldAt=old && old.headers.get("x-cos-at"); if(oldAt && Date.parse(oldAt)>=Date.parse(at)) return;
+  await c.put(wallLastReq(id), new Response(blob,{headers:{"content-type":"image/jpeg","x-cos-at":at}})); }catch(_){} }
+async function wallLastGet(id){ try{ if(typeof caches==="undefined") return null; const c=await caches.open(WALL_CACHE); const r=await c.match(wallLastReq(id)); if(!r) return null;
+  return {src:URL.createObjectURL(await r.blob()), at:r.headers.get("x-cos-at")||""}; }catch(_){ return null; } }
+/* An older picture of this camera to show at once while the current one is made: memory, this phone, then Tech Check's. */
+async function wallFallback(c){
+  const mem=WALL.last && WALL.last.get(c.id);
+  if(mem && mem.src) return mem;
+  const kept=await wallLastGet(c.id);
+  if(kept){ WALL.last=WALL.last||new Map(); if(!WALL.last.get(c.id)) WALL.last.set(c.id,kept); return kept; }
+  if(c.lastThumb && hooks && hooks.wall && typeof hooks.wall.picture==="function"){
+    const b=await wallSlot("fetch", ()=>hooks.wall.picture(c.lastThumb).catch(()=>null), wallKey(c));
+    if(b){ const f={src:URL.createObjectURL(b), at:c.lastThumbAt||""}; void wallLastPut(c.id,f.at,b); WALL.last=WALL.last||new Map(); if(!WALL.last.get(c.id)) WALL.last.set(c.id,f); return f; }
+  }
+  return null;
+}
+/* A tile's picture and the time of the picture shown. The current picture shows at once when it is already here; else the
+   camera's last good picture shows at once with its own (older) time and a small "updating" mark, and the current one
+   takes its place when it is ready. With no picture at all yet, a loading shimmer. If this device cannot make the picture,
+   the tile tries again by itself (James, 14 Dec 2026: "I Need this video wall to work all the time"). */
+function wallFace(c, eager){
+  const img=h("img",{alt:"","aria-hidden":"true",decoding:"async"});
+  const stamp=c.takenAt ? h("span",{class:"wage"+(wallOld(c.takenAt)?" old":""),text:wallAge(c.takenAt)}) : null;
+  const key=wallKey(c);
+  img.dataset.wkey=key;
+  const have=WALL.pics && WALL.pics.get(key);
+  if(have){ img.src=have; return [img, stamp]; }
+  const older=src=>{ if(!src || !src.src || img.dataset.cur==="1") return; img.src=src.src; img.classList.remove("wwait","wnopic");
+    if(stamp){ stamp.textContent=src.at ? wallAge(src.at) : "Older picture"; stamp.className="wage wupd"+(wallOld(src.at)?" old":""); stamp.title="Newer picture on its way"; } };
+  const mem=WALL.last && WALL.last.get(c.id);
+  if(mem && mem.src) older(mem); else img.className="wwait";
+  let tries=0;
+  const show=()=>{
+    if(!(mem && mem.src)) void wallFallback(c).then(older);
+    return wallGet(c).then(src=>{
+      if(src){ img.dataset.cur="1"; img.src=src; img.classList.remove("wwait","wnopic"); if(stamp){ stamp.textContent=wallAge(c.takenAt); stamp.className="wage"+(wallOld(c.takenAt)?" old":""); stamp.removeAttribute("title"); } return; }
+      if(!img.src){ img.classList.remove("wwait"); img.classList.add("wnopic"); }
+      // try again by itself while the tile is on the page (30 s, then 2 min, then every 5 min)
+      const wait=[30000,120000][tries++] || 300000;
+      setTimeout(()=>{ if(img.isConnected && img.dataset.cur!=="1") void show(); }, wait);
+    });
+  };
+  if(eager) void show(); else { img.dataset.wall=String(c.id); WALL.lazy=WALL.lazy||new Map(); WALL.lazy.set(img, show); }
+  wallWatch(img);
+  return [img, stamp];
+}
+/* Which pictures are on screen now (they go first in the queues). */
+function wallWatch(img){
+  if(typeof IntersectionObserver==="undefined") return;
+  WALL.hot=WALL.hot||new Set();
+  if(!WALL.hotIo) WALL.hotIo=new IntersectionObserver(es=>{ for(const e of es){ const k=e.target.dataset.wkey; if(!k) continue; if(e.isIntersecting) WALL.hot.add(k); else WALL.hot.delete(k); } },{rootMargin:"200px 0px"});
+  WALL.hotIo.observe(img);
+}
+/* A redraw starts the on-screen list again (the old tiles are gone from the page). */
+function wallHotReset(){ try{ if(WALL.hotIo) WALL.hotIo.disconnect(); }catch(_){} if(WALL.hot) WALL.hot.clear(); }
 /* While the board is open, a desk (or the TV) quietly makes the JPEGs that are still missing, one at a time, so the wall
    is ready before anyone scrolls it. A phone does this only while the Wall itself is open. */
 function wallWarm(){
@@ -3872,9 +3939,11 @@ function wallWarm(){
     if(!WALL.cams || document.hidden) { WALL.warmT=setTimeout(step, 20000); return; }
     const wide=window.innerWidth>=900, onWall=S.view==="wall" || (TV && TV.on);
     if(!wide && !onWall){ WALL.warmT=setTimeout(step, 20000); return; }
-    const next=WALL.cams.find(c=>c.url && !c.thumb && !(WALL.pics && WALL.pics.get(wallKey(c))) && !(WALL.tried && WALL.tried.has(wallKey(c))));
-    if(!next) return;
-    (WALL.tried=WALL.tried||new Set()).add(wallKey(next));
+    // a picture this device could not make is tried again after 10 minutes, not never
+    const now=Date.now(), tried=WALL.tried=WALL.tried instanceof Map ? WALL.tried : new Map();
+    const next=WALL.cams.find(c=>c.url && !c.thumb && !(WALL.pics && WALL.pics.get(wallKey(c))) && !(now-(tried.get(wallKey(c))||0)<600000));
+    if(!next){ WALL.warmT=setTimeout(step, 60000); return; }
+    tried.set(wallKey(next), now);
     wallGet(next).finally(()=>{ WALL.warmT=setTimeout(step, onWall ? 50 : 400); });
   };
   WALL.warmT=setTimeout(step, 1500);
@@ -4013,6 +4082,7 @@ function reconImg(p){
 function drawWall(){
   const box=$("wallBody"); if(!box) return;
   if(!WALL.cams){ box.replaceChildren(h("p",{class:"note",text:"Loading the video wall…"})); return; }
+  wallHotReset();
   const all = wallRows();
   const field = all.filter(x=>!x.shop);
   /* James, 12 Dec 2026 ("These down numbers don't match... I need all numbers to match everywhere"): the wall counted
@@ -4049,9 +4119,8 @@ function drawWall(){
     if(x.unitOnly) return unitTile(x);
     const c=x.c, old=wallOld(c.takenAt);
     return h("button",{class:"wtile w-"+x.st,type:"button","aria-label":c.camera+", "+WALL_WORD[x.st],onclick:()=>{ WALL.open=c.id; WALL.msg=""; drawWallBig(); }},
-      h("div",{class:"wpic"}, c.url ? wallVideo(c,false) : h("div",{class:"wnone",text: wallWhy(x)}),
+      h("div",{class:"wpic"}, ...(c.url ? wallFace(c,false) : [h("div",{class:"wnone",text: wallWhy(x)}), c.takenAt ? h("span",{class:"wage"+(old?" old":""),text:wallAge(c.takenAt)}) : null]),
         h("span",{class:"wst",text:WALL_WORD[x.st]}),
-        c.takenAt ? h("span",{class:"wage"+(old?" old":""),text:wallAge(c.takenAt)}) : null,
         c.url && c.ok===false ? h("span",{class:"wfail",text:"Last try failed"}) : null),
       h("div",{class:"wcap"},h("b",{text:c.camera}),h("small",{text:[c.unit,x.site].filter(Boolean).join(" · ")})));
   };
@@ -4082,7 +4151,7 @@ function drawWallBig(){
       h("div",{class:"wbigin"},
         h("div",{class:"wbighead"},h("div",null,h("b",{text:c.camera}),h("small",{text:[c.unit,open.site].filter(Boolean).join(" · ")})),
           h("button",{class:"close",type:"button",onclick:()=>{ WALL.open=null; drawWallBig(); }},"Close")),
-        h("div",{class:"wpic big w-"+open.st}, c.url ? wallVideo(c,true) : h("div",{class:"wnone",text:"No picture yet"}),h("span",{class:"wst",text:WALL_WORD[open.st]})),
+        h("div",{class:"wpic big w-"+open.st}, ...(c.url ? wallFace(c,true) : [h("div",{class:"wnone",text:"No picture yet"})]),h("span",{class:"wst",text:WALL_WORD[open.st]})),
         h("p",{class:"note",text: c.takenAt ? "Picture taken "+wallAge(c.takenAt)+"."+(wallOld(c.takenAt) ? " This is more than 3 hours old"+(open.st==="down" ? ": the camera is down, so this is how it last looked." : ".") : "")+(c.ok===false && c.error ? " Latest try"+(c.triedAt ? " "+wallAge(c.triedAt) : "")+": "+c.error+", so this is the last good picture." : "") : "COS has no picture from this camera yet."+(c.error ? " Last try: "+c.error+"." : "")}),
         WALL.msg ? h("p",{class:"dk-msg"+(WALL.busy?" run":" err"),role:"status",text:WALL.msg}) : null,
         h("div",{class:"links"},
