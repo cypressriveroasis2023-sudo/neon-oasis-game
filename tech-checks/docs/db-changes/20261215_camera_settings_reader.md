@@ -1,0 +1,17 @@
+# Camera settings read recovery · December 15, 2026
+
+The Helios 020 Cam 001 report showed five successful pages and 29 missing pages. The older function returned HTTP 200 for a partial read and discarded individual failure reasons. That response alone cannot distinguish a session loss from a camera feature limit.
+
+## Released reader
+
+Tech Check project `goqrnolcvqnirjmzaeyk`, function `cos-camera-settings` v6. Source files are `index.ts`, `camera.ts`, `pages.ts` and `verification.ts` in the function folder. The deployed source was read back and compared with the tested files. Retain the existing in-function user validation, active Owner or IT profile requirement and device serial checks. No schema change, inventory update, scheduled job or automatic save.
+
+The settings card requests the server catalog and six priority pages, then the remaining entries in batches of up to eight. Camera requests within a batch stay sequential. Every batch has a new login and a new serial check. Limit a session to 22 seconds of camera I/O, a page to five seconds, and the card read to 90 seconds. A transient miss gets one smaller retry pass of up to four pages per request within that limit. Each batch logs the device ID, successful page keys and missing keys with reasons. No camera values or credentials are logged by the reader.
+
+The card keeps per-batch reading times and protects drafts. An unread page is never editable. A fresh, conflicting read requires review. A serial mismatch hides the editor. A manual retry requests only missing keys and keeps other pages' original times. An explicit unsupported response has no retry button. Read again rescans all 34 pages. Device administration, credentials, networking, reset and firmware are outside this settings catalog.
+
+## Verification and rollback
+
+Test with the camera settings handler and verification suites, both camera settings client suites, the camera schedule cards browser suite and the Camera settings tests in the COS board browser suite. For live checks, open Camera settings using an authorized COS session and inspect the page counts and per-page results without pressing Save, Undo or Match Watchful. Check function logs for the settings_read event.
+
+To roll back, revert the Operations UI change and rebuild its published assets. Restore the four v5 function files from commit 700e23e1f7b2f8f1aa8cf9618e5d6009611c6e55 with the same function config. Existing clients can still request the single-response read without specifying keys.

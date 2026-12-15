@@ -10,6 +10,7 @@
    the camera's own picture); every value of every page is also there under "All values" so nothing is out of reach.
    This file draws only. It is handed h(), the hooks and the picture reader by boardApp.ts and reads nothing itself. */
 
+import {settingGroups, settingMatches, SETTINGS_PANEL_CSS} from './settingsPanel';
 export const CAMSET_CSS = `
 .camset .cs-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:2px 0 10px}
 .camset .cs-head b{font-size:16px}.camset .cs-head span{font-size:13px;opacity:.75}
@@ -69,7 +70,7 @@ export const CAMSET_CSS = `
 .camset .cs-plan .cs-x{min-height:40px}.camset .cs-review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:12px}
 .camset .cs-grp,.camset .cs-sub,.camset .cs-page{min-width:0}.camset .cs-slot{max-width:100%;flex-wrap:wrap}
 @media (max-width:620px){.camset .cs-f{grid-template-columns:1fr}.camset .cs-day{grid-template-columns:1fr}}
-`;
+` + SETTINGS_PANEL_CSS;
 
 /* Monday first: the camera's week plans number the days 1 (Monday) to 7 (Sunday) (read from Helios 007 Cam 1, whose
    Saturday afternoon plan sits on day 6 here and on day 6 of the old 0-6 Sunday-first plan). */
@@ -199,6 +200,7 @@ export function makeCamSet(dep){
     pause();
     document.removeEventListener('visibilitychange',sync);
     for(const d of ST.values()) for(const R of Object.values(d.read)) if(R.frame) URL.revokeObjectURL(R.frame.src);
+    for(const d of ST.values()) d.request?.abort();
     ST.clear();
   }
   async function refresh(view){
@@ -319,93 +321,208 @@ export function makeCamSet(dep){
       d.cams = c.data.filter(x=>x.id < 1_000_000 && !/^ALI-(NR|HR)/i.test(String(x.model||"")));
       if(!d.cams.length){ d.msg={err:true, text:"COS has no Alibi cameras on this unit whose settings it can change."}; return; }
       d.camId = d.camId || d.cams[0].id;
+      d.msg={run:true,text:"Reading camera settings…"}; draw(v,d);
       await readCam(v, d, true);
     });
   }
-  async function readCam(v, d, inside){
+  function readFailure(d,cameraId,error,status=""){
+    d.msg={err:true,text:error};
+    const old=d.read[cameraId];
+    if(!old) return;
+    old.failed=true;
+    checkIdentity(old,{status,error});
+    for(const p of Object.values(old.pages)){
+      p.arm=false;
+      p.blocked=true;
+      p.page.write=false;
+      p.observed=null;
+      p.msg={warn:true,text:'Previous reading only. Read again before editing.'};
+    }
+  }
+  async function readCam(v, d, inside=false, keys=undefined){
     const go = async ()=>{
-      const cameraId=d.camId;
-      const r = await hooks.camset.read(cameraId);
-      if(!r.ok){ checkIdentity(d.read[cameraId],r); d.msg={err:true, text:r.error}; return; }
-      const old=d.read[cameraId], pages = {};
-      for(const p of r.data.pages){
-        const prev=old?.pages[p.key], dirty=prev && !same(prev.o,prev.w), conflict=dirty && !same(prev.o,p.data);
-        const saved=(r.data.recent||[]).find(c=>c.setting===p.key && c.ok && c.before!=null && same(c.after,p.data));
+      const cameraId=d.camId, old=d.read[cameraId];
+      const progress = p=>{
+        if(d.camId!==cameraId) return;
+        d.progress=p;
+        const work=d.body.querySelector('.cs-working');
+        if(work) paintProgress(work,p);
+      };
+      d.request=new AbortController();
+      let r;
+      try { r=await hooks.camset.read(cameraId,{keys,progress,signal:d.request.signal}); }
+      catch {readFailure(d,cameraId,'Could not finish reading this camera. Try again.');return;}
+      finally {d.request=null;d.progress=null;}
+      if(!r.ok){ readFailure(d,cameraId,r.error,r.status); return; }
+      const info=r.data;
+      if(old && (old.info.camera!==info.camera || old.info.identity?.storedSerial!==info.identity?.storedSerial || old.info.identity?.observedSerial!==info.identity?.observedSerial || old.info.unit!==info.unit ||
+          old.info.model!==info.model || old.info.identity?.verified!==info.identity?.verified)){
+        readFailure(d,cameraId,'The camera identity changed. Close and reload COS to check this unit before editing.','identity_mismatch');return;
+      }
+      // A focused retry updates just those pages. Everything else keeps its own
+      // original time, baseline and draft, including unresolved save conflicts.
+      const targeted=!!(keys && old?.info.catalog && info.catalog);
+      const pages=targeted?{...old.pages}:{};
+      if(targeted && (old.info.firmware!==info.firmware || !same(old.info.catalog,info.catalog))){
+        readFailure(d,cameraId,'Camera firmware or settings changed. Read the whole camera again.');return;
+      }
+      if(targeted){
+        info.unavailable=[...old.info.unavailable.filter(p=>!keys.includes(p.key)),...info.unavailable];
+        info.partial=info.unavailable.length>0;
+        info.readAt=old.info.readAt;
+      }
+      for(const p of info.pages){
+        const prev=old?.pages[p.key], dirty=prev && (!same(prev.o,prev.w)||prev.draw), conflict=dirty && !same(prev.o,p.data);
+        const saved=(info.recent||[]).find(c=>c.setting===p.key && c.ok && c.before!=null && same(c.after,p.data));
         pages[p.key] = {page:p, o:clone(conflict?prev.o:p.data), w:clone(dirty?prev.w:p.data), observed:conflict?clone(p.data):null,
           blocked:!!conflict, msg:conflict?{warn:true,text:'The camera changed since you started editing. Your draft is kept below. Review the latest values before saving.'}:null,
-          undo:prev?.undo!=null && same(prev.o,p.data)?clone(prev.undo):saved?clone(saved.before):null, arm:false, draw:null};
+          undo:prev?.undo!=null && same(prev.o,p.data)?clone(prev.undo):saved?clone(saved.before):null, arm:false,
+          draw:prev?.draw||null,sel:prev?.sel,at:p.readAt||info.readAt};
       }
-      for(const [key,prev] of Object.entries(old?.pages||{})) if(!pages[key]) pages[key]={...prev,page:{...prev.page,write:false},blocked:true,
-        msg:{warn:true,text:'This page could not be read again. Its previous values and unsaved draft are retained, but are not verified. Read again to retry.'}};
-      const reading={info:r.data, pages, at:Date.parse(r.data.readAt)||Date.now(), frame:old?.frame,
+      for(const [key,prev] of Object.entries(old?.pages||{})){
+        if(pages[key] && !info.unavailable.some(p=>p.key===key)) continue;
+        pages[key]={...prev,page:{...prev.page,write:false},blocked:true,observed:null,arm:false,
+          msg:{warn:true,text:'This page could not be read again. Its previous values and unsaved draft are retained, but are not verified. Read again to retry.'}};
+      }
+      info.pages=Object.values(pages).map(p=>p.page).filter(p=>!info.unavailable.some(m=>m.key===p.key));
+      const reading={info, pages, loadedAt:targeted?old.loadedAt:Date.now(), at:targeted?old.at:Date.parse(info.readAt)||Date.now(),query:old?.query||'',
+        missingOnly:old?.missingOnly && info.partial,frame:old?.frame,
         retryPaused:old?.retryPaused, error:old?.retryPaused ? old.error : ''};
       d.read[cameraId] = reading;
     };
     if(inside) return go();
-    return run(v, d, "Reading every setting from the camera…", go);
+    return run(v, d, keys?"Retrying missing settings…":"Reading camera settings…", go);
   }
-
-  /* ---------- drawing ---------- */
-  function draw(v, d){
+  function paintProgress(el,p){
+    el.querySelector('span').textContent=(p.retrying?'Retrying missing pages':'Reading settings')+' · '+p.done+' of '+p.total+' checked · '+p.loaded+' loaded';
+    const bar=el.querySelector('progress');
+    bar.max=p.total||1;
+    bar.value=p.done;
+  }
+  function draw(v,d){
     if(!d.body) return;
-    const kids = [];
-    const hero = h("div",{class:"dk-hero"},boldIcon("cam"),h("div",null,h("b",{text:"The camera's own settings, live"}),
-      h("span",{text:"Read the camera, adjust a setting, then tap Save twice. A save is verified only when the camera reads back the requested value. Undo restores the previous value."})));
-    hero.firstChild.style.setProperty("--tone","#7fb3ff");
-    kids.push(hero);
-    if(d.cams && d.cams.length) kids.push(h("div",{class:"dk-cams",role:"group","aria-label":"Camera"},d.cams.map(c=>h("button",{class:"dk-cam",type:"button","aria-pressed":String(c.id===d.camId),disabled:!!d.busy,
-      onclick:()=>{ if(d.camId!==c.id){ pause(); d.camId=c.id; d.msg=null; if(!d.read[c.id]) void readCam(v,d); else draw(v,d); } }},boldIcon("cam"),h("span",{title:c.name},c.name.replace(/^.*\/\s*/,"")||c.name)))));
-    if(d.msg) kids.push(h("p",{class:"cs-msg "+(d.msg.err?"err":d.msg.run?"warn":"ok"),text:d.msg.text}));
+    const kids=[];
+    if(d.cams?.length) kids.push(h("div",{class:"dk-cams",role:"group","aria-label":"Camera"},d.cams.map(c=>h("button",{class:"dk-cam",type:"button","aria-pressed":String(c.id===d.camId),disabled:!!d.busy,
+      onclick:()=>{ if(d.camId!==c.id){ pause(); d.camId=c.id; d.msg=null; if(!d.read[c.id] || d.read[c.id].failed || Date.now()-d.read[c.id].loadedAt>60000) void readCam(v,d); else draw(v,d); } }},h("span",{title:c.name},c.name.replace(/^.*?\b(PTZ\s+)?Cam(?:era)?\s*0*(\d+)$/i,(_,ptz,n)=>(ptz?'PTZ ':'Cam ')+n)||c.name)))));
+    if(d.msg?.run){
+      const work=h('div',{class:'cs-working',role:'status'},h('span',{text:d.msg.text}),h('progress',{'aria-label':'Camera request'}));
+      if(d.progress) paintProgress(work,d.progress);
+      kids.push(work);
+    }else if(d.msg) kids.push(h('p',{class:'cs-msg '+(d.msg.err?'err':'ok'),role:'status',text:d.msg.text}));
     const R = d.camId && d.read[d.camId];
     if(R?.identityError){
       if(!d.msg) kids.push(h('p',{class:'cs-msg err',text:R.identityError}));
       kids.push(h('button',{class:'dk-go alt',type:'button',disabled:!!d.busy,onclick:()=>readCam(v,d)},'Read again'));
     }else if(R){
-      const I = R.info;
-      kids.push(h("div",{class:"cs-head"},h("b",{text:I.camera}),h("span",{text:[I.model, I.firmware && "firmware "+I.firmware].filter(Boolean).join(" · ")}),
-        h("button",{class:"dk-go alt",type:"button",disabled:!!d.busy,onclick:()=>readCam(v,d)},"Read again")));
-      kids.push(h('p',{class:'cs-checked',text:'Read from camera: '+checkedAt(R.at)+'. Schedules use the camera’s local clock.'}));
-      if(I.partial) kids.push(h('div',{class:'cs-msg warn',role:'status'},h('b',null,'Some settings could not be read'),h('p',{text:(I.unavailable||[]).map(p=>p.label).join(' · ')}),h('span',null,'Read again to retry. These pages are unverified; they may be unsupported or temporarily unavailable.')));
-      kids.push(h('p',{class:'note',text:'Intrusion (Watchful) contains the detection schedule and separate Light warning schedule and Sound warning schedule. Their switches control whether each warning is enabled.'}));
-      const previewIndex=kids.length;
-      const groups = [];
-      for(const k of Object.keys(R.pages)){ const g=R.pages[k].page.group; if(!groups.includes(g)) groups.push(g); }
-      for(const g of groups){
-        const keys = Object.keys(R.pages).filter(k=>R.pages[k].page.group===g);
-        const changed = keys.filter(k=>!same(R.pages[k].o, R.pages[k].w)).length;
-        const det = h("details",{class:"cs-grp"});
-        if(d.open[g]===true || (d.open[g]===undefined && (g==="Motion" || g.startsWith('Intrusion')))) det.open = true;
-        let wasOpen=det.open;
-        det.addEventListener("toggle",()=>{
-          if(!det.isConnected || det.open===wasOpen) return;
-          d.open[g]=wasOpen=det.open;
-          if(det.open && active?.R===R && det.querySelector('.cs-frame') && active.next!==Infinity) void refresh(active);
+      const I=R.info;
+      const missing=new Map(I.unavailable.map(p=>[p.key,p]));
+      const retry=I.unavailable.filter(p=>p.retryable!==false && p.reason!=='unsupported').map(p=>p.key);
+      const refs=new Map();
+      for(const p of [...(I.catalog||[]),...I.pages,...I.unavailable,...Object.values(R.pages).map(x=>x.page)]) refs.set(p.key,p);
+      const total=refs.size, loaded=R.failed?0:I.pages.length;
+      const detail=I.unavailable.filter(p=>p.reason==='unsupported').length;
+      const health=R.failed?'Previous readings only':loaded+' of '+total+' pages loaded'+(detail?' · '+detail+' unsupported':'');
+      const head=h('div',{class:'cs-head'},
+        h('div',{class:'cs-line'},h('div',null,h('b',{text:I.camera}),h('span',{text:I.model})),
+          h('button',{class:'dk-go alt',type:'button',disabled:!!d.busy,onclick:()=>readCam(v,d)},'Read again')),
+        h('progress',{max:Math.max(1,total),value:loaded,'aria-label':'Settings pages loaded'}),
+        h('div',{class:'cs-line',role:'status'},h('div',null,
+          h('span',{class:'cs-health'+(R.failed||retry.length?' pending':''),text:health}),
+          !R.failed && retry.length?h('span',null,detail?retry.length+' to retry':'Some settings could not be read'):null),
+          !R.failed && retry.length?h('button',{class:'dk-go',type:'button',disabled:!!d.busy,onclick:()=>readCam(v,d,false,retry)},'Retry missing'):null),
+        h('p',{class:'cs-checked',text:'Last scan · '+checkedAt(R.at)}));
+      kids.push(head);
+      if(I.identity?.observedSerial && !I.identity.verified) kids.push(h('p',{class:'cs-msg warn',text:'Read only until COS can verify the camera serial number.'}));
+      const search=h('input',{type:'search','aria-label':'Find a setting',placeholder:'Find a setting…',value:R.query,autocomplete:'off'});
+      const only=h('button',{type:'button',class:'cs-x',hidden:!missing.size||R.failed,'aria-pressed':String(!!R.missingOnly)},'Missing ('+missing.size+')');
+      kids.push(h('div',{class:'cs-find'},h('label',null,boldIcon('search'),search),only));
+      const groups=new Map();
+      for(const p of refs.values()){
+        if(!groups.has(p.group)) groups.set(p.group,[]);
+        groups.get(p.group).push(p);
+      }
+      const sections=[];
+      for(const [g,list] of groups){
+        const [icon,tone,description]=settingGroups[g]||['details','#8abaff',''];
+        const det=h('details',{class:'cs-grp'});
+        const n=list.filter(p=>R.pages[p.key] && !missing.has(p.key) && !R.failed).length;
+        const primary=R.pages[{Motion:'motion','Intrusion (Watchful)':'intrusion'}[g]];
+        const flag=primary?.o?.Enabled;
+        const mode=!primary?.blocked && [1,0,true,false,'1','0'].includes(flag) ? (enabled(flag)?'On':'Off')+' · ' : '';
+        const count=h('span',{class:'cs-count'+(n<list.length?' pending':''),text:n+' / '+list.length});
+        const glyph=boldIcon(icon);
+        glyph.style.setProperty('--tone',tone);
+        const summary=h('summary',null,glyph,h('span',null,g,h('small',{text:mode+description})),count);
+        const content=h('div');
+        det.append(summary,content);
+        const entries=[];
+        for(const ref of list){
+          const P=R.pages[ref.key], miss=missing.get(ref.key);
+          const entry=h('div',{class:'cs-entry'});
+          if(miss){
+            const message={timeout:'Camera timed out',session:'Camera session ended',unsupported:'Not supported by this camera'}[miss.reason]||'No usable response';
+            entry.append(h('div',{class:'cs-missing cs-line'},h('div',null,h('b',{text:ref.label}),h('small',{class:miss.reason,text:message})),
+              !R.failed && retry.includes(ref.key)?h('button',{type:'button',class:'cs-x',disabled:!!d.busy,'aria-label':'Retry '+ref.label,onclick:()=>readCam(v,d,false,[ref.key])},'Retry'):null));
+          }
+          if(P){
+            // A model-specific field must never prevent the rest of the card from opening.
+            try {entry.append(pageCard(v,d,R,P));}
+            catch {
+              const safe={...P,page:{...P.page,write:false}};
+              entry.append(h('div',{class:'cs-page'},h('h5',{text:P.page.label}),
+                h('p',{class:'note',text:'This camera uses a different format. Review the values below.'}),advanced(safe,()=>{},false)));
+            }
+          }
+          const fields=[...entry.querySelectorAll('.cs-f>span,.cs-sub>b,.cs-plan h6')].map(el=>el.textContent).join(' ');
+          entries.push({ref,entry,fields});
+          content.append(entry);
+        }
+        const initial=d.open[g]??(groups.size===1 || (total<=2 && g.startsWith('Intrusion')));
+        sections.push({g,entries,det,initial});
+        det.addEventListener('toggle',()=>{
+          if(!det.isConnected || R.query || R.missingOnly || det.open===(d.open[g]??initial)) return;
+          // Reuse the just-confirmed capture if the group opens in the same second.
+          // Asking twice can return the same capture stamp and pause the drawing tools.
+          if(det.open && active?.R===R && det.querySelector('.cs-frame') && active.next!==Infinity &&
+              (!current(R) || Date.now()-R.frame.at>=1000)) void refresh(active);
+          d.open[g]=det.open;
         });
-        det.append(h("summary",null,h("span",{text:g}),h("small",{text:changed ? changed+" not saved" : groupLine(g, keys.map(k=>R.pages[k]))})),
-          h("div",null, keys.map(k=>pageCard(v, d, R, R.pages[k]))));
         kids.push(det);
       }
-      // Some models expose no area page. Still show this camera's picture in Settings.
-      if(!kids.some(el=>el?.querySelector('.cs-frame'))) kids.splice(previewIndex,0,frameBox(R,h('div',{class:'cs-pic'})));
-      if(R.info.recent && R.info.recent.length){
-        kids.push(h("h4",{text:"Changes made from COS"}), h("ul",{class:"cs-recent"}, R.info.recent.map(c=>h("li",{text:
-          [new Date(c.at).toLocaleString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}), labelOf(R, c.setting), c.answer?.startsWith('pending:')?'baseline saved before change':c.ok?"verified":"not verified", c.by].filter(Boolean).join(" · ")}))));
+      const empty=h('p',{class:'cs-msg',role:'status',text:'No matching settings. Try a different name or clear the filter.'});
+      kids.push(empty);
+      function filter(){
+        R.query=search.value;
+        let any=false;
+        for(const {g,entries,det,initial} of sections){
+          let show=false;
+          for(const {ref,entry,fields} of entries){
+            entry.hidden=!!(R.missingOnly && !missing.has(ref.key)) || !settingMatches(R.query,ref,fields);
+            if(!entry.hidden) show=true;
+          }
+          det.hidden=!show;
+          det.open=show && (!!R.query || !!R.missingOnly || (d.open[g]??initial));
+          if(show) any=true;
+        }
+        empty.hidden=any;
       }
-    } else if(d.cams && d.cams.length && !d.busy){
-      kids.push(h("button",{class:"dk-go",type:"button",onclick:()=>readCam(v,d)},"Read this camera's settings"));
+      search.addEventListener('input',filter);
+      only.addEventListener('click',()=>{ R.missingOnly=!R.missingOnly; only.setAttribute('aria-pressed',String(R.missingOnly)); filter(); });
+      filter();
+      if(!kids.some(el=>el?.querySelector('.cs-frame'))) kids.push(frameBox(R,h('div',{class:'cs-pic'})));
+      if(I.firmware) kids.push(h('p',{class:'cs-checked',text:'Firmware '+I.firmware}));
+      if(I.recent?.length){
+        kids.push(h('details',{class:'cs-history'},h('summary',null,'Changes made from COS'),h("ul",{class:"cs-recent"}, I.recent.map(c=>h("li",{text:
+          [new Date(c.at).toLocaleString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}), labelOf(R,c.setting), c.answer?.startsWith('pending:')?'baseline saved before change':c.ok?'verified':'not verified', c.by].filter(Boolean).join(" · ")})))));
+      }
+    } else if(!d.busy){
+      kids.push(h('button',{class:'dk-go',type:'button',onclick:()=>d.cams?.length?readCam(v,d):loadCams(v,d)},d.cams?.length?"Read this camera's settings":"Load cameras"));
     }
     d.body.replaceChildren(...kids);
     // The unit card can be moved into the sheet just after box() returns.
     if(d===selected) queueMicrotask(sync);
   }
-  const labelOf = (R, key) => (R.pages[key] && R.pages[key].page.label) || key;
-  function groupLine(g, list){
-    const on = x => x && x.w && typeof x.w==="object" && "Enabled" in x.w ? (x.w.Enabled ? "on" : "off") : null;
-    const find = k => list.find(x=>x.page.key===k);
-    if(g==="Motion") return "Motion "+(on(find("motion"))||"?");
-    if(g.startsWith("Intrusion")) return "Intrusion "+(on(find("intrusion"))||"?");
-    return list.length+" settings";
-  }
+  const labelOf = (R,key) => R.pages[key]?.page.label || key;
 
   function pageCard(v, d, R, P){
     const el = h("div",{class:"cs-page",'data-setting':P.page.key});
@@ -415,10 +532,23 @@ export function makeCamSet(dep){
       P.page.watchful ? h("span",{class:"cs-tag",text:"Watchful / Becklar",title:"Changing this changes when and how alarms reach monitoring."}) : null,
       !P.page.write ? h("span",{class:"cs-tag ro",text:"Read only"}) : null,
       dirty ? h("span",{class:"cs-dirty",text:"Not saved"}) : null);
-    const ed = h('fieldset',{disabled:!!d.busy},editor(P, R, () => { if(!el.querySelector(".cs-dirty") && !same(P.o, P.w)) head.append(h("span",{class:"cs-dirty",text:"Not saved"})); }, redraw));
+    const touched=()=>{
+      const changed=!same(P.o,P.w);
+      P.arm=false;
+      clearTimeout(P.armT);
+      const save=acts.querySelector('button');
+      if(save){save.hidden=!changed;save.textContent='Save';}
+      const discard=acts.querySelector('[data-discard]');
+      if(discard) discard.hidden=!changed;
+      if(changed && !head.querySelector('.cs-dirty')) head.append(h('span',{class:'cs-dirty',text:'Not saved'}));
+      if(!changed) head.querySelector('.cs-dirty')?.remove();
+      el.querySelector('.cs-msg.ok')?.remove();
+      if(!P.blocked) P.msg=null;
+    };
+    const ed = h('fieldset',{disabled:!!d.busy},editor(P,R,touched,redraw));
     const acts = h("div",{class:"cs-acts"});
     if(P.page.write){
-      const save = h("button",{class:"dk-go",type:"button",disabled:!!d.busy || !!P.saving || !!P.blocked},P.saving ? "Saving…" : P.arm ? "Tap again to save to the camera" : "Save");
+      const save = h("button",{class:"dk-go",type:"button",hidden:!dirty,disabled:!!d.busy || !!P.saving || !!P.blocked},P.saving ? "Saving…" : P.arm ? "Tap again to save to the camera" : "Save");
       save.addEventListener("click",()=>{
         if(same(P.o, P.w)){ toast("Nothing changed on this setting."); return; }
         const issues=scheduleIssues(P.w); if(issues.length){ P.msg={err:true,text:issues.join(' ')}; redraw(); return; }
@@ -426,11 +556,12 @@ export function makeCamSet(dep){
         P.arm=false; clearTimeout(P.armT); void saveIt(v, d, R, P, P.w, false, redraw);
       });
       acts.append(save);
-      if(dirty) acts.append(h("button",{class:"dk-go alt",type:"button",disabled:!!d.busy,onclick:()=>{ P.w=clone(P.o); P.msg=null; P.draw=null; redraw(); }},"Discard"));
+      acts.append(h("button",{class:"dk-go alt",type:"button","data-discard":true,hidden:!dirty,disabled:!!d.busy,onclick:()=>{ P.arm=false; P.w=clone(P.o); if(!P.blocked) P.msg=null; P.draw=null; redraw(); }},"Discard"));
       if(P.undo!=null) acts.append(h("button",{class:"dk-go alt",type:"button",disabled:!!d.busy || !!P.saving || !!P.blocked,onclick:()=>saveIt(v, d, R, P, P.undo, true, redraw)},"Undo"));
     }
     el.append(head);
-    if(P.page.watchful && P.page.write) el.append(h("p",{class:"note",text:"Monitoring depends on this. A change here changes when and how alarms reach Watchful and Becklar."}));
+    if(P.at) el.append(h('div',{class:'cs-stamp',text:(P.blocked?'Last read · ':'Read · ')+checkedAt(P.at)}));
+    if(P.page.watchful && P.page.write) el.append(h("p",{class:"note",text:"Changes affect monitored alarms."}));
     el.append(ed, acts);
     if(P.msg) el.append(h("p",{class:"cs-msg "+(P.msg.err?"err":P.msg.warn?"warn":"ok"),text:P.msg.text}));
     if(P.blocked){
@@ -444,16 +575,17 @@ export function makeCamSet(dep){
     return el;
   }
   async function saveIt(v, d, R, P, value, isUndo, redraw){
-    if(d.busy || P.blocked) return;
+    if(d.busy || P.blocked || R.failed || !P.page.write || d.read[d.camId]!==R || R.pages[P.page.key]!==P) return;
     if(dep.isLocked?.(v)){P.msg={warn:true,text:'The schedule check is still running. Wait for its result before saving.'};redraw();return;}
     P.saving=true; P.msg=null; d.busy='Saving this setting…'; const cameraId=d.camId; draw(v,d);
     try{
       const r = await hooks.camset.save(cameraId, P.page.key, clone(value), clone(P.o));
-      if(!r.ok){ checkIdentity(R,r); P.msg={err:true, text:'Not verified. '+r.error}; P.blocked=true; P.observed=r.observed==null?null:clone(r.observed); R.info.recent=r.recent||R.info.recent;
+      if(!r.ok){ checkIdentity(R,r);
+        P.msg={err:true, text:'Not verified. '+r.error}; P.blocked=true; P.observed=r.observed==null?null:clone(r.observed); R.info.recent=r.recent||R.info.recent;
         if(r.attempted && dep.onSaved)await dep.onSaved(v,P.page.key);return; }
       const before = clone(P.o);
       if(active?.R===R && !R.retryPaused && ['privacy','picture','lightMode','exposure','whiteBalance','video'].includes(P.page.key)) active.next=0;
-      P.o = clone(r.data.data); P.w = clone(r.data.data); P.draw=null;
+      P.o = clone(r.data.data); P.w = clone(r.data.data); P.draw=null; P.at=new Date().toISOString();
       P.undo = isUndo ? null : (r.data.unchanged ? P.undo : clone(r.data.before ?? before));
       R.info.recent = r.data.recent || R.info.recent;
       P.msg = r.data.unchanged ? {text:"The camera already had this."} :
@@ -500,7 +632,7 @@ export function makeCamSet(dep){
     return h("div",null,rows);
   }
   function field(obj, key, touched, ro){
-    const val = obj[key], name = NAMES[key] || key;
+    const val = obj[key], name = NAMES[key] || key.replace(/([a-z])([A-Z])/g,"$1 $2");
     let ctl;
     if(SWITCH.test(key) && (typeof val==='boolean' || val===0 || val===1)){
       ctl = h("button",{class:"cs-sw",type:"button",role:"switch","aria-checked":String(enabled(val)),"aria-label":name,disabled:ro});
@@ -575,7 +707,7 @@ export function makeCamSet(dep){
       sw.addEventListener("click",()=>{
         const moved = flipAct(acts, a); sw.setAttribute("aria-checked", String(enabled(a.Enabled)));
         if(moved){ const s2=sws.get(LIGHT_SCHED); if(s2) s2.setAttribute("aria-checked", String(enabled(moved.Enabled))); }
-        touched(); });
+        touched(); if(moved || a.ActID===28 || a.ActID===29) redraw(); });
       const extra = [];
       if(a.ActParam && a.ActID===24){
         const sel = h("select",{disabled:ro,"aria-label":"Voice clip"}, clips.map(c=>h("option",{value:String(c.ID),selected:c.ID===a.ActParam.AudioFileID},String(c.FileName||"Clip "+c.ID).replace(/\.pcm$/i,""))));
@@ -596,7 +728,11 @@ export function makeCamSet(dep){
       }
       return h("div",{class:"cs-sub"}, h("label",{class:"cs-f"},h("span",{text:name}),sw), extra);
     });
-    return h("div",null, h("p",{class:"note",text:"Numbered actions are the camera's own; leave them as they are unless you know what they do (some send the alarm to monitoring)."}), rows);
+    const named=rows.filter((_,i)=>ACT[acts[i].ActID]);
+    const other=rows.filter((_,i)=>!ACT[acts[i].ActID]);
+    return h('div',null,named,other.length?h('details',{class:'cs-adv'},
+      h('summary',{text:'Other linked actions ('+other.length+')'}),
+      h('p',{class:'note',text:'These camera codes can control alarm delivery to monitoring. Only change a code if you know its function.'}),other):null);
   }
 
   /* Areas drawn on the camera's picture: points run 0 to 9999 across and down. Pick an area, tap "Draw", tap the corners
@@ -646,10 +782,10 @@ export function makeCamSet(dep){
   function advanced(P, redraw,busy=false){
     const det = h("details",{class:"cs-adv"});
     const ta = h("textarea",{spellcheck:"false","aria-label":"All values",readonly:!P.page.write || busy || null,disabled:busy});
-    det.append(h("summary",{text:"All values"+(P.page.write?" (edit as text)":"")}), ta);
+    det.append(h("summary",{text:"Advanced · All values"+(P.page.write?" (edit as text)":"")}), ta);
     det.addEventListener("toggle",()=>{ if(det.open) ta.value = JSON.stringify(P.w, null, 1); });
     if(P.page.write) ta.addEventListener("change",()=>{
-      try{ P.w = JSON.parse(ta.value); P.msg=null; redraw(); }
+      try{ P.arm=false; P.w = JSON.parse(ta.value); P.msg=null; redraw(); }
       catch(_){ P.msg={err:true, text:"That text is not valid. Nothing changed."}; redraw(); }
     });
     return det;

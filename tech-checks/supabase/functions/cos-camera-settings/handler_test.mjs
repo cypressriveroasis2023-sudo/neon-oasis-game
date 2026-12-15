@@ -30,7 +30,7 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), {statu
 
 function harness(options = {}) {
   let handler;
-  const state = {puts: 0, reads: [], logs: [], sent: undefined, settingReads: 0, logins: 0, events: []};
+  const state = {puts: 0, reads: [], logs: [], sent: undefined, settingReads: 0, logins: 0, historyReads: 0, events: []};
   const before = clone(options.before ?? week());
   const db = {
     from(name) {
@@ -44,6 +44,7 @@ function harness(options = {}) {
       if (name === 'cos_wall_targets_v1') return {data: [{host: '203.0.113.1', port: 1400}]};
       if (name === 'get_camera_playback_secrets') return {data: {username: 'mock-user', password: 'mock-password'}};
       if (name === 'cos_cam_setting_recent_v1') {
+        state.historyReads++;
         if (options.historyThrows) throw Error('history unavailable');
         return {data: []};
       }
@@ -62,6 +63,7 @@ function harness(options = {}) {
     const url = String(input);
     if (url.endsWith('/auth/v1/user')) return json({id: WHO, email: 'owner@example.invalid'});
     if (url.includes('/rest/v1/profiles?')) return json([{user_id: WHO, role: options.role ?? 'owner', active: options.active !== false, archived_at: null}]);
+    if (options.transport) return options.transport(new URL(url), init);
     if (url.startsWith('http://203.0.113.1:1400/') && init?.method === 'PUT') {
       state.puts++; state.events.push('put'); state.sent = JSON.parse(init.body);
       if (options.putThrows) throw Error('connection lost after sending the PUT');
@@ -78,22 +80,33 @@ function harness(options = {}) {
     },
     async get(_session, path) {
       state.reads.push(path); state.events.push('get:' + path);
-      if (path === INFO) return options.infoMissing ? {json: {ResponseCode: 1}} : {json: {ResponseCode: 0,
+      if (path === INFO) return options.infoMissing ? {http: 200, json: {ResponseCode: 1}} : {http: 200, json: {ResponseCode: 0,
         Data: {SerialNumber: 'liveSerial' in options ? options.liveSerial : 'SERIAL-99', DeviceModel: 'ALI-PB50', FirmwareVersion: 'test'}}};
+      if (options.readPage) return options.readPage(path, state);
       if (path === (options.path ?? PLAN)) {
         state.settingReads++;
-        if (state.settingReads === 1) return options.beforeMissing ? {json: {ResponseCode: 1}} : {json: {ResponseCode: 0, Data: clone(before)}};
+        if (state.settingReads === 1) return options.beforeMissing ? {http: 200, json: {ResponseCode: 1}} : {http: 200, json: {ResponseCode: 0, Data: clone(before)}};
         if (!state.puts) return options.prewriteMissing ? {json: {ResponseCode: 1}}
           : {json: {ResponseCode: 0, Data: clone(options.prewriteChanged ?? before)}};
         if (options.readbackThrows) throw Error('readback timed out');
         const observed = 'after' in options ? options.after : state.sent;
         return observed === undefined ? {json: {ResponseCode: 1}} : {json: {ResponseCode: 0, Data: clone(observed)}};
       }
-      return {json: {ResponseCode: 1}};
+      return {http: 200, json: {ResponseCode: 1}};
     },
   };
+  if (options.transport) {
+    const src = readFileSync(new URL('./camera.ts', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '');
+    const transport = ts.transpileModule('const crypto = __md5;\n' + src, {
+      compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
+    }).outputText;
+    const exports = {};
+    vm.runInNewContext(transport, {exports, __md5: deps.crypto, crypto: webcrypto, AbortSignal, TextEncoder, Uint8Array});
+    Object.assign(deps, exports);
+  }
   vm.runInNewContext(code, {
-    __deps: deps, fetch: fetchMock, Request, Response, Headers, URL, AbortSignal, TextEncoder, Uint8Array,
+    __deps: deps, fetch: fetchMock, Request, Response, Headers, URL, AbortSignal: options.signals ?? AbortSignal, TextEncoder, Uint8Array,
+    Date: options.clock ?? Date,
     crypto: webcrypto,
     Deno: {env: {get(name) { return {SUPABASE_URL: 'https://mock-supabase.invalid', SUPABASE_SERVICE_ROLE_KEY: 'mock-service', SUPABASE_ANON_KEY: 'mock-anon'}[name]; }},
       serve(fn) { handler = fn; }},
@@ -252,6 +265,136 @@ test('an empty read is an explicit failure, not a successful blank settings card
   const h = harness({beforeMissing: true}), r = await h.request({action: 'read'});
   assert.equal(r.http, 502); assert.equal(r.body.status, 'read_unavailable');
   assert.equal(r.body.unavailable.length, pages.PAGES.length); assert.equal(h.state.puts, 0);
+});
+
+const pathFor = key => pages.BY_KEY.get(key).path;
+const observed = Data => ({http: 200, json: {ResponseCode: 0, Data}});
+
+test('one batch returns the whole catalog but only reads selected pages in order, with no writes', async () => {
+  const keys = ['motion', 'motionGrid', 'intrusion', 'intrusionPlan', 'intrusionLink', 'privacy'];
+  const h = harness({role: 'it', readPage: path => path.endsWith('/System/Capabilities')
+    ? observed({IsSupportedLightAlarm: 1, IsSupportedAudioAlarm: 1}) : observed({Enabled: 0})});
+  const {http, body} = await h.request({action: 'read', keys});
+  assert.equal(http, 200); assert.equal(body.partial, false); assert.equal(body.identity.verified, true);
+  assert.deepEqual(body.catalog, pages.PAGES.map(({key, group, label}) => ({key, group, label})));
+  assert.deepEqual(body.pages.map(p => p.key), keys);
+  assert.deepEqual(h.state.reads, [INFO, ...keys.map(pathFor), '/LAPI/V1.0/Channel/0/Alarm/Capabilities', '/LAPI/V1.0/System/Capabilities']);
+  assert.equal(body.supports.light, true); assert.equal(body.supports.sound, true);
+  assert.equal(h.state.historyReads, 1); assert.equal(h.state.logins, 1);
+  assert.equal(h.state.puts, 0); assert.deepEqual(h.state.logs, []);
+});
+
+test('later batches fetch only the selected keys, recheck identity, and keep read-only pages locked', async () => {
+  const h = harness({readPage: () => observed({})});
+  const keys = pages.PAGES.map(p => p.key);
+  const outputs = [];
+  for (let i = 0; i < keys.length; i += 8) {
+    const r = await h.request({action: 'read', keys: keys.slice(i, i + 8), include_meta: false});
+    assert.equal(r.http, 200); assert.equal(r.body.partial, false);
+    assert.equal(r.body.supports, undefined); assert.equal(r.body.recent, undefined);
+    outputs.push(...r.body.pages);
+  }
+  assert.deepEqual(outputs.map(p => p.key), keys);
+  assert.deepEqual(outputs.map(p => p.write), pages.PAGES.map(p => p.write));
+  assert.equal(h.state.reads.filter(path => path === INFO).length, Math.ceil(keys.length / 8));
+  assert.deepEqual(h.state.reads.filter(path => path !== INFO), keys.map(pathFor));
+  assert.equal(h.state.historyReads, 0); assert.equal(h.state.puts, 0);
+});
+
+test('invalid, duplicate, oversized and arbitrary page lists cannot turn into a full or custom camera read', async () => {
+  const h = harness();
+  for (const keys of [null, 'motion', [], {}, ['motion', 'motion'], [1], ['unknown'], ['__proto__'],
+    ['motion', '/LAPI/V1.0/System/Reboot'], pages.PAGES.slice(0, 9).map(p => p.key)]) {
+    const r = await h.request({action: 'read', keys});
+    assert.equal(r.http, 400); assert.equal(r.body.status, 'invalid_request');
+  }
+  assert.equal(h.state.logins, 0); assert.deepEqual(h.state.reads, []);
+});
+
+test('only explicit unsupported responses stop retry, and dropped or malformed pages do not hide later results', async () => {
+  const keys = pages.PAGES.slice(0, 8).map(p => p.key);
+  const replies = [
+    {http: 200, json: {ResponseCode: 5, ResponseString: 'Not Supported'}},
+    {http: 404, json: null}, new Error('timed out'), {http: 200, json: {ResponseCode: 7, ResponseString: 'Common Error'}},
+    observed(null), {http: 502, json: {ResponseCode: 0, Data: {bad: true}}},
+    {http: 200, json: {ResponseCode: '0', Data: 0}}, observed({Enabled: 1}),
+  ];
+  const h = harness({readPage() { const r = replies.shift(); if (r instanceof Error) throw r; return r; }});
+  const {http, body} = await h.request({action: 'read', keys, include_meta: false});
+  assert.equal(http, 200); assert.equal(body.partial, true);
+  assert.deepEqual(body.pages.map(p => p.data), [0, {Enabled: 1}]);
+  assert.deepEqual(body.unavailable.map(p => p.reason), ['unsupported', 'unavailable', 'timeout', 'unavailable', 'unavailable', 'unavailable']);
+  assert.deepEqual(body.unavailable.map(p => p.retryable), [false, true, true, true, true, true]);
+  assert.deepEqual(h.state.reads, [INFO, ...keys.map(pathFor)]); assert.equal(h.state.puts, 0);
+});
+
+test('a session loss stops the digest sequence and a fresh batch recovers only missing pages', async () => {
+  const keys = ['motion', 'privacy', 'picture'];
+  const h = harness({readPage: (path, state) => path === pathFor('privacy') && state.logins === 1
+    ? {http: 401, json: null} : observed({Enabled: 1})});
+  const first = await h.request({action: 'read', keys});
+  assert.deepEqual(first.body.pages.map(p => p.key), ['motion']);
+  assert.deepEqual(first.body.unavailable.map(p => [p.key, p.reason, p.retryable]), [['privacy', 'session', true], ['picture', 'session', true]]);
+  assert.deepEqual(h.state.reads, [INFO, pathFor('motion'), pathFor('privacy')]); assert.equal(h.state.logins, 1);
+  const missing = first.body.unavailable.map(p => p.key);
+  const retry = await h.request({action: 'read', keys: missing, include_meta: false});
+  assert.deepEqual(retry.body.pages.map(p => p.key), missing); assert.equal(retry.body.partial, false);
+  assert.deepEqual(h.state.reads.slice(3), [INFO, ...missing.map(pathFor)]);
+  assert.equal(h.state.logins, 2); assert.equal(h.state.puts, 0);
+});
+
+test('the real transport bounds slow GETs and uses one ordered digest session per batch', async () => {
+  const calls = [];
+  const signals = {timeout(ms) { return {ms}; }};
+  let ms = Date.now();
+  const h = harness({signals, clock: class extends Date { static now() { return ms; } }, transport(url, init) {
+    const path = url.pathname, method = init.method ?? 'GET';
+    const counter = init.headers.authorization?.match(/nc=(\d+)/)?.[1] ?? null;
+    calls.push([method, path, init.signal?.ms, counter, init.redirect]);
+    if (calls.length === 1) return new Response('', {status: 401, headers: {'www-authenticate': 'Digest realm="test", nonce="test", qop="auth"'}});
+    if (calls.length === 2) { ms += 10_000; return json({Response: {ResponseCode: 0, Data: {ServerString: 'simulated-session'}}}); }
+    if (path === INFO) { ms += 6_000; return json({Response: {ResponseCode: '0', Data: {SerialNumber: 'SERIAL-99'}}}); }
+    if (path === pathFor('motion')) { ms += 5_000; throw Error('TimeoutError'); }
+    return json({Response: {ResponseCode: 0, Data: {Enabled: 1}}});
+  }});
+  const r = await h.request({action: 'read', keys: ['motion', 'picture'], include_meta: false});
+  assert.equal(r.http, 200); assert.equal(r.body.unavailable[0].reason, 'timeout');
+  assert.deepEqual(r.body.pages.map(p => p.key), ['picture']);
+  const login = '/LAPI/V1.0/System/Security/Login';
+  assert.deepEqual(calls, [
+    ['PUT', login, 15000, null, 'error'], ['PUT', login, 15000, '00000001', 'error'],
+    ['GET', INFO, 12000, '00000002', 'error'], ['GET', pathFor('motion'), 5000, '00000003', 'error'],
+    ['GET', pathFor('picture'), 1000, '00000004', 'error'],
+  ]);
+  assert.doesNotMatch(JSON.stringify(r.body), /simulated-session|mock-password|mock-user/);
+});
+
+test('an expired budget keeps successful settings and reports skipped pages, even if the first read failed', async () => {
+  for (const first of [observed(7), {http: 504, json: null}]) {
+    let ms = Date.now();
+    const h = harness({clock: class extends Date { static now() { return ms; } },
+      readPage() { ms += 22_001; return first; }});
+    const keys = ['motion', 'picture', 'privacy'];
+    const r = await h.request({action: 'read', keys});
+    assert.equal(r.http, 200); assert.equal(r.body.partial, true);
+    assert.equal(r.body.catalog.length, pages.PAGES.length);
+    assert.equal(r.body.pages.length, first.http === 200 ? 1 : 0);
+    assert.equal(r.body.unavailable.length, keys.length - r.body.pages.length);
+    assert.ok(r.body.unavailable.every(p => p.reason === 'timeout' && p.retryable));
+    assert.deepEqual(h.state.reads, [INFO, pathFor('motion')]); assert.equal(h.state.puts, 0);
+  }
+});
+
+test('batch reads still require Owner/IT and the expected camera identity', async () => {
+  const body = {action: 'read', keys: ['motion'], include_meta: false};
+  for (const options of [{role: 'service'}, {active: false}, {liveSerial: 'OTHER'}, {infoMissing: true}]) {
+    const h = harness(options), r = await h.request(body);
+    assert.ok([403, 409, 502].includes(r.http)); assert.equal(r.body.pages, undefined);
+    assert.deepEqual(h.state.reads, r.http === 403 ? [] : [INFO]); assert.equal(h.state.puts, 0);
+  }
+  const h = harness({storedSerial: null, readPage: () => observed({Enabled: 1})});
+  const r = await h.request(body);
+  assert.equal(r.http, 200); assert.equal(r.body.identity.verified, false); assert.equal(r.body.pages[0].write, false);
 });
 
 test('an invalid manual schedule is rejected at the handler before PUT', async () => {

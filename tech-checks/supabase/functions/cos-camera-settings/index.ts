@@ -5,6 +5,8 @@
 // Alibi cameras only (model ALI-*), never recorders (ALI-NR / ALI-HR). The camera login stays on the server.
 // Actions:
 //   read {camera_id}                -> every page in pages.ts, read live (GET only), plus the last changes made from COS
+//   read {camera_id, keys, include_meta?} -> one short batch of 1–8 named pages and the full page catalog.
+//                                      Subsequent batches can skip capabilities and history with include_meta:false.
 //   set  {camera_id, key, data, expected} -> one writable page: proves the stored camera serial, compares the editor's
 //                                      original value with a fresh read, checks the new value has the camera's shape,
 //                                      durably saves its baseline, PUTs it, reads it back even after a lost reply,
@@ -26,6 +28,8 @@ const INFO = '/LAPI/V1.0/System/DeviceInfo';
 const CAPS = ['/LAPI/V1.0/Channel/0/Alarm/Capabilities', '/LAPI/V1.0/System/Capabilities'];
 const READ_PATHS = new Set([INFO, ...CAPS, ...PAGES.map(p => p.path)]);
 const WRITE_PATHS = new Set(PAGES.filter(p => p.write).map(p => p.path));
+const BATCH_MS = 22_000;
+const PAGE_MS = 5_000;
 
 function headers(request: Request): Headers {
   const h = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -54,15 +58,43 @@ async function ownerOrIt(token: string): Promise<Who | null> {
 }
 
 /** Only the login, the listed pages (GET) and the writable pages (PUT), only to this camera's address. */
-function fence(host: string): typeof fetch {
+function fence(host: string, readOnly: boolean, deadline?: number): typeof fetch {
   return ((input: any, init?: RequestInit) => {
     const u = new URL(typeof input === 'string' ? input : input.url), m = String(init?.method ?? 'GET').toUpperCase();
     if (u.protocol !== 'http:' || u.hostname !== host || !CAM_PORTS.includes(Number(u.port || 80))) return Promise.reject(new Error('blocked host'));
-    const okPut = m === 'PUT' && (u.pathname === LOGIN || WRITE_PATHS.has(u.pathname));
+    const okPut = m === 'PUT' && (u.pathname === LOGIN || (!readOnly && WRITE_PATHS.has(u.pathname)));
     const okGet = m === 'GET' && READ_PATHS.has(u.pathname);
     if (!okPut && !okGet) return Promise.reject(new Error('blocked ' + m + ' ' + u.pathname));
-    return fetch(input, init);
+    if (!readOnly) return fetch(input, init);
+    // Bound the entire camera session, including digest login and the serial check.
+    // An unresponsive page must not consume the remaining budget for every other page.
+    const remaining = deadline === undefined ? Infinity : deadline - Date.now();
+    if (remaining <= 0) return Promise.reject(new Error('Camera read timed out'));
+    const limit = okGet && u.pathname !== INFO ? PAGE_MS : 15_000;
+    return fetch(input, { ...init, redirect: 'error',
+      signal: deadline === undefined ? init?.signal : AbortSignal.timeout(Math.min(remaining, limit)) });
   }) as typeof fetch;
+}
+
+type ReadReason = 'unsupported' | 'timeout' | 'session' | 'unavailable';
+type Observation = { data: unknown } | { reason: ReadReason };
+async function observe(session: Awaited<ReturnType<typeof login>>, path: string): Promise<Observation> {
+  try {
+    const { http, json } = await get(session, path);
+    const code = json?.ResponseCode;
+    if (http === 200 && (code === 0 || code === '0') && json.Data != null) return { data: json.Data };
+    // Only the camera's explicit answer qualifies. A missing route, malformed
+    // reply, generic error or dropped connection cannot establish model support.
+    const message = String(json?.ResponseString ?? '').trim();
+    if (http === 401 || /^(?:session (?:expired|invalid)|invalid session|not logged in)[.!]?$/i.test(message)) return { reason: 'session' };
+    if (http === 408 || http === 504) return { reason: 'timeout' };
+    if (http === 200 && /^[1-9]\d*$/.test(String(code)) && /^(?:(?:function|feature|operation|command|request) (?:is )?)?(?:not support(?:ed)?|unsupported)[.!]?$/i.test(message)) {
+      return { reason: 'unsupported' };
+    }
+  } catch (error) {
+    if (/timeout|timed? ?out|abort/i.test(String(error))) return { reason: 'timeout' };
+  }
+  return { reason: 'unavailable' };
 }
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
@@ -109,6 +141,16 @@ Deno.serve(async request => {
       data: observed ?? null, observed: observed ?? null, error, ...extra }, http);
   const id = Math.floor(Number(body.camera_id));
   if (!(id > 0) || id >= 1_000_000) return notWritten('invalid_request', 'Pick a camera.', 400);
+  const batch = action === 'read' && body.keys !== undefined;
+  let requested = PAGES;
+  if (batch) {
+    const keys = body.keys;
+    if (!Array.isArray(keys) || !keys.length || keys.length > 8 || new Set(keys).size !== keys.length ||
+        keys.some(key => typeof key !== 'string' || !BY_KEY.has(key))) {
+      return notWritten('invalid_request', 'Choose between one and eight different camera settings.', 400);
+    }
+    requested = keys.map(key => BY_KEY.get(key)!);
+  }
   const page = action === 'set' ? BY_KEY.get(String(body.key ?? '')) : null;
   if (action === 'set' && (!page || !page.write)) return notWritten('invalid_request', 'That setting cannot be changed from COS.', 400);
   if (action === 'set' && (!Object.prototype.hasOwnProperty.call(body, 'expected') || body.expected === null || body.expected === undefined)) {
@@ -131,7 +173,8 @@ Deno.serve(async request => {
   const c0 = Array.isArray(cred) ? cred[0] : cred;
   if (!c0?.username) return notWritten('unavailable', 'COS has no stored camera login.', 503);
   const passwords = [c0.password, ...((c0.alt_passwords ?? []) as string[])].filter((x, i, a) => !!x && a.indexOf(x) === i);
-  const f = fence(tg.host);
+  const deadline = batch ? Date.now() + BATCH_MS : undefined;
+  const f = fence(tg.host, action === 'read', deadline);
   let s: any = null;
   try {
     let last: unknown = null;
@@ -150,7 +193,8 @@ Deno.serve(async request => {
 
   // An address is not a camera identity. Prove the stored serial before reading
   // settings, and require that proof for every save, including Undo.
-  const info: any = await read(INFO).catch(() => undefined);
+  const deviceInfo = action === 'read' ? await observe(s, INFO) : { data: await read(INFO).catch(() => undefined) };
+  const info: any = 'data' in deviceInfo ? deviceInfo.data : undefined;
   const storedSerial = String(cam.device_serial ?? '').trim();
   const observedSerial = String(info?.SerialNumber ?? '').trim();
   const identity = { verified: !!storedSerial && storedSerial === observedSerial,
@@ -161,29 +205,47 @@ Deno.serve(async request => {
 
   if (action === 'read') {
     try {
-      const values: Record<string, unknown> = {};
-      const unavailable: Array<{ key: string; label: string; group: string }> = [];
-      // one at a time: the camera's digest login counts requests in order and may refuse ones that arrive out of order
-      for (const p of PAGES) {
-        const value = await read(p.path).catch(() => undefined);
-        if (value !== undefined && value !== null) values[p.key] = value;
-        else unavailable.push({ key: p.key, label: p.label, group: p.group });
+      const pages = [], unavailable = [];
+      let expired = false;
+      // Digest request counters must arrive in order. After a session refusal,
+      // leave the missing keys for a new, serial-checked batch, with no login loop.
+      const next = async (path: string): Promise<Observation> => {
+        if (expired) return { reason: 'session' };
+        if (deadline !== undefined && Date.now() >= deadline) return { reason: 'timeout' };
+        const result = await observe(s, path);
+        if ('reason' in result && result.reason === 'session') expired = true;
+        return result;
+      };
+      for (const { key, label, group, path, write, watchful } of requested) {
+        const result = await next(path);
+        if ('data' in result) pages.push({ key, label, group, write: write && identity.verified, watchful: !!watchful, data: result.data });
+        else unavailable.push({ key, label, group, reason: result.reason, retryable: result.reason !== 'unsupported' });
       }
-      if (!Object.keys(values).length) return notWritten('read_unavailable', 'The camera answered, but no settings pages could be read. Try Read again.', 502, null, { identity, unavailable });
-      const ac = await read(CAPS[0]).catch(() => undefined), sc = await read(CAPS[1]).catch(() => undefined);
-      const I: any = info ?? {}, A: any = ac ?? {}, S: any = sc ?? {};
+      // Diagnostic counts and allowlisted names only. Never log response values,
+      // customer/site details, addresses, serials or authentication material.
+      console.info(JSON.stringify({ event: 'settings_read', camera_id: id, batch,
+        loaded: pages.map(p => p.key), missing: unavailable.map(p => [p.key, p.reason]) }));
+      // For a subset, even a batch with no values must report each reason and
+      // the catalog so a missing first batch never hides the remaining settings.
+      if (!batch && !pages.length) return notWritten('read_unavailable', 'The camera answered, but no settings pages could be read. Try Read again.', 502, null, { identity, unavailable });
+      const read_at = new Date().toISOString();
+      const includeMeta = !batch || body.include_meta !== false;
+      const ac = includeMeta ? await next(CAPS[0]) : null, sc = includeMeta ? await next(CAPS[1]) : null;
+      const A: any = ac && 'data' in ac ? ac.data : {}, S: any = sc && 'data' in sc ? sc.data : {};
       return reply({
-        camera: cam.device_name, unit: cam.unit_key, model: I.DeviceModel ?? cam.device_model, firmware: I.FirmwareVersion ?? null,
-        identity, read_at: new Date().toISOString(), partial: unavailable.length > 0, unavailable,
-        pages: PAGES.filter(p => p.key in values).map(p => ({ key: p.key, group: p.group, label: p.label, write: p.write && identity.verified, watchful: !!p.watchful, data: values[p.key] })),
-        supports: {
-          grid: [Number(A?.MotionDetection?.BlockWidth ?? 0), Number(A?.MotionDetection?.BlockHeight ?? 0)],
-          areas: Number(A?.MotionDetection?.RectangleAreaNum ?? 0),
-          light: Number(S?.LightCtrlNum ?? 0) > 0 || Number(S?.IsSupportedLightAlarm) === 1,
-          sound: Number(S?.IsSupportedAudioAlarm) === 1,
-          talk: Number(S?.SupportTalkback) === 1,
-        },
-        recent: await recent(),
+        camera: cam.device_name, unit: cam.unit_key, model: info.DeviceModel ?? cam.device_model, firmware: info.FirmwareVersion ?? null,
+        identity, read_at, pages, partial: unavailable.length > 0, unavailable,
+        ...(batch ? { catalog: PAGES.map(({ key, label, group }) => ({ key, label, group })) } : {}),
+        ...(includeMeta ? {
+          supports: {
+            grid: [Number(A?.MotionDetection?.BlockWidth ?? 0), Number(A?.MotionDetection?.BlockHeight ?? 0)],
+            areas: Number(A?.MotionDetection?.RectangleAreaNum ?? 0),
+            light: Number(S?.LightCtrlNum ?? 0) > 0 || Number(S?.IsSupportedLightAlarm) === 1,
+            sound: Number(S?.IsSupportedAudioAlarm) === 1,
+            talk: Number(S?.SupportTalkback) === 1,
+          },
+          recent: await recent(),
+        } : {}),
       });
     } catch (e) { return notWritten('unavailable', plainError(e), 502); }
   }

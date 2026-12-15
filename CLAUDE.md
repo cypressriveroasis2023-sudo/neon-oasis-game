@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15 — Camera Settings recovery.** Owner/IT reads all 34 configured pages in serial-checked batches, retries transient misses, and separates unread pages from supported controls. Watch for repeated session or timeout errors in settings_read logs. See `tech-checks/docs/db-changes/20261215_camera_settings_reader.md` for verification and rollback. No settings writes at deployment.
+
 - **2026-12-15 — Camera Settings masking pictures.** Request the selected Alibi camera’s own snapshot on open, return, and every 30 seconds while visible. Show picture age and Central time. Never replace an image or its time on a failed request. Pause drawing after failure or 60 seconds without a new picture. The existing Owner/IT snapshot action updates the Wall as usual. No camera configuration, database or service changes. Operations dist rebuilt.
 
 - **2026-12-15 — Match Watchful on the ALI-PZ40-UZAI-D.** Verify the intrusion and sound weeks on this dual-lens PTZ without requiring an absent light schedule when the controls confirm no active warning light. Keep incomplete or conflicting evidence under review. Details and rollback in `tech-checks/docs/db-changes/20261215_watchful_warnings.md`. No device writes or history edits on deployment.
