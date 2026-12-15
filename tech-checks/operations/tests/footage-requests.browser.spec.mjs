@@ -156,6 +156,57 @@ test('a long stretch comes back to back, picks up after a short part, skips unre
   expect(state.errors).toEqual([]);
 });
 
+// 15 Dec 2026 (James: "make it easier for my team and myself"). Every change drew the panel again and dropped the cursor
+// to the top or back to the search box; it took 21 Tab presses from the search box to Find. Now the cursor stays on the
+// control that was pressed, a picked unit moves it to the time picks, a time pick moves it to Find, Enter in a text box
+// runs Find, and the cursor lands on the clips that came back.
+test('the Footage tab keeps the cursor in place and moves it to the next step', async ({page}) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units)});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const asked = [];
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON(); asked.push(body);
+    const json = body.action === 'requests' ? {clips: []}
+      : body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
+      : body.action === 'search' ? {segments: [{begin: body.begin, end: body.end, motion: false}]}
+      : {};
+    return route.fulfill({status: 200, headers: cors, json});
+  });
+  await inBoard(host, root => { root.getElementById('tabFoot').hidden = false; root.getElementById('tabFoot').click(); });
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody input[aria-label="Unit"]') !== null)).toBe(true);
+  const focused = () => inBoard(host, root => { const a = root.activeElement; return a ? (a.getAttribute('data-fk') || a.getAttribute('aria-label') || a.textContent.trim()) : ''; });
+  const focusOn = (sel, text) => inBoard(host, (root, [q, t]) => { const el = [...root.querySelectorAll(q)].find(x => !t || x.textContent.trim() === t); el.focus(); }, [sel, text]);
+  await focusOn('#footBody input[aria-label="Unit"]');
+  await page.keyboard.type('SPOTTER 002');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-sugi').length)).toBeGreaterThan(0);
+  await focusOn('#footBody .ft-sugi');
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('Last hour');
+  // Tab to Yesterday and press it: the cursor goes to Find, not back to the top
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  await expect.poll(focused).toBe('Yesterday');
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('find');
+  // Enter in the request name runs Find, and the cursor lands on the clips to pull
+  await focusOn('#footBody input[aria-label="Request name"]');
+  await page.keyboard.press('End'); await page.keyboard.type(' ticket 5');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => asked.filter(a => a.action === 'search').length).toBe(1);
+  await expect.poll(focused).toBe('pull');
+  // the phone / Drive choice keeps the cursor on the button that was pressed
+  await focusOn('#footBody .ft-dest button', 'Straight to Drive');
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('Straight to Drive');
+  expect(await inBoard(host, root => root.activeElement.getAttribute('aria-pressed'))).toBe('true');
+  await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('To this phone');
+  expect(state.errors).toEqual([]);
+});
+
 // Motion (James, 13 Dec 2026): motion read from every camera's card, busiest unit first, Flag and Pull clip.
 // 13 Dec 2026 (James: "a way to pull up equipment by customer names also" and "guy stealing a box. Cos would look for that
 // in the footage"): type part of a customer's name, pick its unit, say what to look for; COS turns each motion moment
