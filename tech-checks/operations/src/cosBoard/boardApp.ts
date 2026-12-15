@@ -227,6 +227,19 @@ const FOOT_CSS = `
 #footBody .ft-clips li>span,#motBody .ft-clips li>span{flex:1 1 200px}
 #footBody .ft-prog,#motBody .ft-prog{font-weight:800;color:#ffcf66}
 #footBody video,#motBody video{width:100%;max-height:60vh;border-radius:12px;background:#000;margin-top:8px}
+/* 15 Dec 2026 (James: "Need better controls for it ... make it easier for my team and myself"): a taller bar with the
+   chosen moment marked, nudge buttons, one length list up to 30 minutes, and one choice of where clips go. */
+#footBody .dk-bar{height:40px;border-radius:8px}
+#footBody .dk-bar .ft-at{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:#ff5a5f;box-shadow:0 0 0 1px rgba(0,0,0,.55);pointer-events:none}
+#footBody .ft-ends{display:flex;justify-content:space-between;font-size:11.5px;color:#8f99aa;margin:0 0 6px}
+#footBody .ft-nudge{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+#footBody .ft-nudge button{font:inherit;font-size:13px;font-weight:700;min-width:60px;min-height:38px;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:#161c29;color:#eef2f8;cursor:pointer}
+#footBody .ft-nudge button:disabled,#footBody .ft-dest button:disabled{opacity:.5;cursor:default}
+#footBody .ft-dest{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 6px}
+#footBody .ft-dest>small{flex:1 1 100%;color:#aab3c2;font-size:12.5px}
+#footBody .ft-clip.drive{border-color:rgba(66,133,244,.5)}
+#footBody .ft-cam .ft-retry{margin-top:6px}
+@media (max-width:620px){#footBody .ft-pullrow label{flex:1 1 40%}#footBody .ft-pullrow .dk-go{flex:1 1 100%}#footBody .ft-nudge button{flex:1 1 0}#footBody .ft-dest .ft-quick{flex:1 1 0}}
 `;
 const SD_CSS = `
 .sdtop h2{margin:4px 0 4px;font-size:20px;color:var(--cos-lux-strong,#e6d8b8)}
@@ -4509,8 +4522,20 @@ function openByName(name, stay = false){
    COS asks every camera on that unit what it recorded, then pulls the clips you choose under the request's name. Each
    request keeps its clips together, with links good for 7 days to copy or email to the customer. Same Camera Desk
    function and rules (Owner and IT, read only at the camera, one pull at a time per camera). */
-const FT = { alarms:null, want:"", cust:"", unitId:"", revision:0, initialized:false, timeDirty:false, look:null, mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
-const FT_WHOLE_MAX_S = 15*60, FT_MOTION_MAX = 15;
+const FT = { focusNext:"", dest:"phone", batch:0, alarms:null, want:"", cust:"", unitId:"", revision:0, initialized:false, timeDirty:false, look:null, mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
+const FT_WHOLE_MAX_S = 30*60, FT_MOTION_MAX = 15, FT_PART_S = 55;
+/* 15 Dec 2026 (James: "Need better controls"): on 14 Dec the Blazer Clay police review was pulled by hand, 55 seconds at a
+   time (Spotter 236HD Cam 3, 17:48:00, 17:48:55, 17:49:50 ...), and some parts came back short (7.8 s of 55). One length
+   list now runs up to 30 minutes: COS pulls it part after part, picks up where a short part stopped, skips stretches the
+   camera did not record, and keeps going after a part fails. */
+const FT_LENS = [15,30,60,120,300,600,1800];
+function footLenLabel(s){ s=Math.max(0,Math.round(s)); if(s<60) return s+" s"; const m=Math.floor(s/60), r=s%60; return r ? m+" min "+r+" s" : m+" min"; }
+/* The next moment at or after t that the camera listed as recorded (end when nothing else is recorded before it). */
+function footRecordedFrom(cam, t, end){
+  const r=FT.rows[cam.id]; if(!r || !r.segs || !r.segs.length) return t;
+  for(const x of r.segs){ if(x.end<=t) continue; return x.begin<=t ? t : Math.min(x.begin, end); }
+  return end;
+}
 function footClearLook(){
   if(FT.look){ FT.look.stop=true; for(const i of FT.look.items||[]) try{ URL.revokeObjectURL(i.img); }catch(_){} }
   FT.look=null;
@@ -4757,33 +4782,105 @@ async function footPull(items){
   if(FT.look && FT.look.run){ toast("Wait for the look to finish, or Stop it first."); return; }
   const revision=FT.revision, unit=FT.win && FT.win.unit, current=()=>revision===FT.revision;
   const name = FT.name.trim() || (FT.win && FT.win.unit+" "+FT.win.day) || "Footage request";
-  FT.name = name; FT.stop=false; FT.msg=null; let ok=0, bad=0, lastErr="";
+  /* Straight to Drive (15 Dec 2026): for police or customer evidence one pull saves it, instead of a pull to the phone and
+     a second pull from the camera for Keep in Drive. */
+  const toDrive = FT.dest==="drive" && !!hooks.desk && typeof hooks.desk.keep==="function";
+  const batch = ++FT.batch, want = items.reduce((n,x)=>n+x.seconds,0);
+  FT.name = name; FT.stop=false; FT.msg=null; let ok=0, bad=0, lastErr="", done=0, skipped=0, n=0;
+  let stretch=false;
+  const one = async (cam, t, ask) => {
+    n++;
+    FT.busy = "Pulling "+cam.name.replace(/^.*\/\s*/,"")+" · "+deskTime(t)+(items.length===1 && want<=FT_PART_S ? "" : " · "+footLenLabel(done)+" of "+footLenLabel(want)+" done")+(toDrive?" · to Drive":"")+". Keep this screen open.";
+    FT.prog = FT.busy; drawFoot();
+    const ask1 = () => (toDrive ? hooks.desk.keep : hooks.desk.clip)(cam.id, t, ask, name);
+    let r;
+    try{ r = await ask1(); }catch(e){ r = {ok:false, error:(e&&e.message)||"The video transfer could not complete."}; }
+    // one more try on a failed transfer, unless the person stopped or moved on
+    if(!r.ok && !FT.stop && current()){ try{ r = await ask1(); }catch(e){ r = {ok:false, error:(e&&e.message)||"The video transfer could not complete."}; } }
+    // Retain the original unit/request even if the user changes the form during this transfer.
+    if(r.ok){ ok++; FT.mine.push(Object.assign({}, r.data, {case:name, unit, batch, stretch, requestedSeconds:r.data.requestedSeconds||ask}, toDrive ? {drive:true} : {})); return Number(r.data.seconds)||ask; }
+    bad++; lastErr=r.error; return 0;
+  };
   try{
-    for(let i=0;i<items.length;i++){
+    for(const it of items){
       if(FT.stop || !current()) break;
-      const it=items[i];
-      FT.busy = "Pulling "+(i+1)+" of "+items.length+" · "+it.cam.name.replace(/^.*\/\s*/,"")+" · "+deskTime(it.begin)+". Keep this screen open.";
-      FT.prog = FT.busy; drawFoot();
-      try{
-        const r = await hooks.desk.clip(it.cam.id, it.begin, it.seconds, name);
-        // Retain the original unit/request even if the user changes the form during this transfer.
-        if(r.ok){ ok++; FT.mine.unshift(Object.assign({}, r.data, {case:name, unit})); }
-        else { bad++; lastErr=r.error; }
-      }catch(e){ bad++; lastErr=(e&&e.message)||"The video transfer could not complete."; }
+      stretch = it.seconds>FT_PART_S;
+      if(!stretch){ await one(it.cam, it.begin, it.seconds); done+=it.seconds; continue; }
+      const end=it.begin+it.seconds; let t=it.begin, guard=Math.ceil(it.seconds/FT_PART_S)*3+4;
+      while(guard-- > 0){
+        if(FT.stop || !current()) break;
+        const nt=footRecordedFrom(it.cam, t, end); if(nt>t){ skipped+=nt-t; done+=nt-t; t=nt; }
+        if(end-t < 5) break;
+        const ask=Math.min(FT_PART_S, end-t), got=await one(it.cam, t, ask);
+        // a short part: the next one starts where its video stopped, so the stretch has no hole
+        const step = got>=5 && got<ask-2 ? Math.floor(got) : ask;
+        done+=step; t+=step;
+      }
     }
   }finally{
     if(current()){
       FT.busy=""; FT.prog="";
-      FT.msg = bad ? {err:true, text:ok+" pulled, "+bad+" could not be pulled. "+lastErr} : {text:ok+(ok===1?" clip is":" clips are")+" on this phone below. Save / Send, or Keep in Drive."};
+      const where = toDrive ? " in Drive under “"+name+"”." : " on this phone below. Save / Send, or Keep in Drive.";
+      const gap = skipped>=5 ? " "+footLenLabel(skipped)+" had no recording on the camera and was skipped." : "";
+      FT.msg = bad ? {err:true, text:ok+" pulled, "+bad+" could not be pulled. "+lastErr+gap}
+        : FT.stop && ok<n ? {text:"Stopped. "+ok+(ok===1?" clip is":" clips are")+where+gap}
+        : {text:ok+(ok===1?" clip is":" clips are")+where+gap};
     }
+    FT.mine.sort((x,y)=>(y.batch||0)-(x.batch||0) || x.begin-y.begin);
     drawFoot(true);
+    if(toDrive && ok) void loadFoot();
     const m=$("footBody") && $("footBody").querySelector(".ft-mine"); if(current() && ok && m && m.scrollIntoView) m.scrollIntoView({block:"start",behavior:"smooth"});
   }
 }
-function footWhole(cam){
-  const w=FT.win; if(!w) return [];
-  const out=[]; for(let t=w.b; t<w.e; t+=55) out.push({cam, begin:t, seconds:Math.min(55, w.e-t)});
-  return out.filter(x=>x.seconds>=5);
+/* A clip that came back shorter than asked (14 Dec: 7.8 s of 55, 17.8 s of 55): pull the part that is missing, from where
+   its video stopped, for the same camera while that search is still on screen. */
+function footMissingButton(c, busy){
+  const req=Number(c.requestedSeconds), got=Math.floor(Number(c.seconds)||0), cam=FT.cams && FT.cams.find(x=>x.id===c.cameraId), w=FT.win;
+  if(c.stretch || c.drive || !cam || !w || !(req>0) || got<1 || got>=req-2 || c.missingAsked) return null;
+  const begin=c.begin+got, seconds=Math.min(req-got, w.e-begin);
+  if(seconds<5) return null;
+  return h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{ c.missingAsked=true; void footPull([{cam, begin, seconds}]); }},"Pull the missing "+footLenLabel(seconds));
+}
+/* Keep all in Drive (15 Dec 2026): every clip on this phone that is not in Drive yet, one after another. */
+async function footKeepAll(){
+  if(FT.busy || !hooks.desk || typeof hooks.desk.keep!=="function") return;
+  const list=FT.mine.filter(c=>!c.drive && !c.keptUrl && c.cameraId);
+  if(!list.length) return;
+  FT.stop=false; let ok=0, bad=0, lastErr="";
+  try{
+    for(let i=0;i<list.length;i++){
+      if(FT.stop) break;
+      const c=list[i], secs=Number.isFinite(c.requestedSeconds) && c.requestedSeconds>=5 && c.requestedSeconds<=FT_PART_S ? Math.floor(c.requestedSeconds) : Math.min(FT_PART_S,Math.max(5,Math.round(c.seconds||30)));
+      FT.busy=FT.prog="Saving to Drive "+(i+1)+" of "+list.length+" · "+String(c.camera).replace(/^.*\/\s*/,"")+" · "+deskTime(c.begin)+". Keep this screen open."; drawFoot();
+      try{
+        const r=await hooks.desk.keep(c.cameraId, c.begin, secs, c.case||FT.name||undefined);
+        if(r.ok){ ok++; c.keptUrl=r.data.url; } else { bad++; lastErr=r.error; }
+      }catch(e){ bad++; lastErr=(e&&e.message)||"Drive could not be reached."; }
+    }
+  }finally{
+    FT.busy=""; FT.prog="";
+    FT.msg = bad ? {err:true,text:ok+" kept in Drive, "+bad+" could not be kept. "+lastErr} : {text:ok+(ok===1?" clip is":" clips are")+" in Drive."};
+    drawFoot(true); if(ok) void loadFoot();
+  }
+}
+/* Try one camera's recording list again (15 Dec 2026: a recorder channel that timed out was a dead end). */
+async function footRetryCam(cam){
+  const w=FT.win; if(FT.busy || !w) return;
+  const revision=FT.revision, current=()=>revision===FT.revision;
+  FT.busy="Asking "+cam.name+" again…"; delete FT.rows[cam.id]; drawFoot();
+  try{
+    const r=await hooks.desk.search(cam.id, w.b, w.e);
+    if(!current()) return;
+    FT.rows[cam.id] = r.ok ? {segs:r.data,warnings:r.warnings||[]} : {err:r.error};
+  }catch(e){ if(current()) FT.rows[cam.id]={err:(e&&e.message)||"The recording search could not complete. Try this camera again."}; }
+  finally{
+    if(current()){
+      FT.busy="";
+      const failed=FT.cams ? FT.cams.filter(c=>FT.rows[c.id] && FT.rows[c.id].err).length : 0;
+      FT.msg = failed ? {err:true,text:"Recording search incomplete: "+(FT.cams.length-failed)+" of "+FT.cams.length+" cameras answered. See the failed cameras below; missing answers do not mean no recording exists."} : null;
+      drawFoot();
+    }
+  }
 }
 function footMotion(cam){
   const r=FT.rows[cam.id]; if(!r || !r.segs) return [];
@@ -4805,6 +4902,9 @@ async function footAlarms(hours, siteId){
   const ask=footAlarmAsk(); if(FT.timeDirty || !ask || !hooks.desk.alarms) return;
   const hrs=hours!==undefined ? hours : (FT.alarms && FT.alarms.key===ask.key ? FT.alarms.hours : 0);
   if(!hrs && !ask.range){ FT.alarms={key:ask.key,hours:0,run:false,data:null,err:"Choose a valid day and time window to read matching Watchful records."}; drawFoot(true); return; }
+  /* A unit with no customer or site on record (a shop unit like Helios 012) has nothing to look up in Watchful; say so
+     instead of sending an empty ask that came back "Pick a customer or unit first." though a unit was picked. */
+  if(!String(ask.site||"").trim() && !ask.also.length){ const v=footUnit(); FT.alarms={key:ask.key,hours:hrs,run:false,data:null,err:(v&&v.name?v.name:"This unit")+" has no customer or site on record, so COS can't find its Watchful site. Search by the customer's name to see its alarms."}; drawFoot(true); return; }
   const A=FT.alarms={ key:ask.key, hours:hrs, run:true, data:null, err:"" };
   drawFoot(true);
   try{
@@ -4869,10 +4969,22 @@ function footAlarmBox(busy){
   return h("div",{class:"dk-step ft-alarms"},...kids);
 }
 
+/* 15 Dec 2026 (James: "make it easier for my team and myself"). The panel is drawn again on every change, which dropped the
+   cursor to the top of the page or back to the search box. Each redraw now puts the cursor back on the same control, a
+   finished step moves it to the next one, and a control that is busy hands the cursor to the progress line. */
+function footFocusKey(el){ if(!el || !el.getAttribute) return ""; return el.getAttribute("data-fk") || (el.tagName+":"+(el.getAttribute("aria-label") || (el.textContent||"").trim().slice(0,60))); }
+function footByKey(box,key){ if(!key) return null; return [...box.querySelectorAll("button,input,select,[tabindex]")].find(el=>footFocusKey(el)===key) || null; }
+function footFocus(box,key,scroll){ const t=footByKey(box,key); if(!t || t.disabled) return false; try{ t.focus({preventScroll:!scroll}); }catch(_){ t.focus(); } return true; }
 function drawFoot(preserveForm=false){
   const box=$("footBody"); if(!box) return;
   if(!FT.initialized){ const now=Math.floor(Date.now()/1000); FT.day=hooks.desk.toCentral(now).date; FT.from="00:00"; FT.to="23:59"; FT.initialized=true; }
   const active=root.activeElement, oldForm=(preserveForm || FT.timeDirty) && active && active.matches('input[type="date"],input[type="time"]') ? box.querySelector(".ft-form") : null;
+  const inBox=active && box.contains(active), held=inBox && active.getAttribute("data-fk")==="busy";
+  // a key waiting from a busy step is used only while the cursor is lost (on the page itself) or held on the progress line,
+  // never to pull the cursor back from somewhere the person moved it
+  const docA=box.ownerDocument.activeElement, lost=!active && (!docA || docA===box.ownerDocument.body || docA===root.host);
+  const wantKey=(inBox && !held ? footFocusKey(active) : "") || ((held || lost) ? FT.focusNext : "") || (held ? "busy" : ""), moveTo=(held || lost) && !!FT.focusNext && wantKey===FT.focusNext;
+  if(!(inBox || held || lost)) FT.focusNext="";
   const busy=!!FT.busy, kids=[];
   /* 13 Dec 2026 (James: "better looking instead of all black ... more efficient ... use the person's phone"). Three plain
      steps across the top, quick time picks, clips land on the phone, Drive only when kept. */
@@ -4880,19 +4992,19 @@ function drawFoot(preserveForm=false){
   const hero=h("div",{class:"ft-hero"},h("div",{class:"ft-hero-top"},hi,h("div",null,h("b",{text:"Footage requests"}),h("span",{text:"Find it, pull it to your phone, send it. COS keeps nothing; Drive only when you choose."}))),
     h("ol",{class:"ft-steps"},h("li",null,h("i",{text:"1"}),"Unit and time"),h("li",null,h("i",{text:"2"}),"Pull the moments"),h("li",null,h("i",{text:"3"}),"Save, send or keep")));
   kids.push(hero);
-  const quick=(label,fn)=>h("button",{type:"button",class:"ft-quick",disabled:busy,onclick:()=>{ footReset(); fn(); drawFoot(); }},label);
+  const quick=(label,fn)=>h("button",{type:"button",class:"ft-quick",disabled:busy,onclick:()=>{ footReset(); fn(); FT.focusNext="find"; drawFoot(); footFocus(box,"find",true); FT.focusNext=""; }},label);
   const nowC=()=>hooks.desk.toCentral(Math.floor(Date.now()/1000));
   const inp=(type,value,set,extra)=>h("input",Object.assign({type,value,disabled:busy,onchange:ev=>{ set(ev.target.value); }},extra||{}));
   const timeInp=(type,field,label)=>inp(type,FT[field],value=>footTimeChanged(field,value),{"aria-label":label,oninput:ev=>footTimeChanged(field,ev.target.value)});
   /* Unit or customer (James, 13 Dec 2026): type part of a unit or a customer's name; tap the match. */
   const sug=h("div",{class:"ft-sug",role:"listbox"});
-  const pickUnit=v=>{ footReset(); FT.unit=v.name; FT.unitId=v.id; FT.cust=footCust(v); drawFoot(); };
+  const pickUnit=v=>{ footReset(); FT.unit=v.name; FT.unitId=v.id; FT.cust=footCust(v); FT.focusNext="BUTTON:Last hour"; drawFoot(); footFocus(box,"BUTTON:Last hour",true); FT.focusNext=""; };
   const fillSug=q=>{ const m=footSuggest(q); sug.replaceChildren(...m.map(x=>x.cust
-      ? h("button",{type:"button",class:"ft-sugi cust",onclick:()=>{ footReset(); FT.cust=x.cust; FT.unit=x.units.length===1?x.units[0].name:""; FT.unitId=x.units.length===1?x.units[0].id:""; drawFoot(); }},h("b",{text:x.cust}),h("span",{text:x.units.length+(x.units.length===1?" unit":" units")+" · customer"}))
+      ? h("button",{type:"button",class:"ft-sugi cust",onclick:()=>{ footReset(); FT.cust=x.cust; FT.unit=x.units.length===1?x.units[0].name:""; FT.unitId=x.units.length===1?x.units[0].id:""; const k=x.units.length===1?"BUTTON:Last hour":"BUTTON:"+(x.units[0]?x.units[0].name:"Last hour"); FT.focusNext=k; drawFoot(); footFocus(box,k,true); FT.focusNext=""; }},h("b",{text:x.cust}),h("span",{text:x.units.length+(x.units.length===1?" unit":" units")+" · customer"}))
       : h("button",{type:"button",class:"ft-sugi",onclick:()=>pickUnit(x.v)},h("b",{text:x.v.name}),h("span",{text:[footCust(x.v)||"No customer on record",x.v.site!==footCust(x.v)?x.v.site:"",footageAddress(x.v),footageSource(x.v)].filter(Boolean).join(" · ")}))));
     if(!m.length && q.trim().length>=2) sug.append(h("p",{class:"note",text:"No matching unit in the loaded inventory. Try part of the customer, site, address or unit name."}));
   };
-  const unitBox=inp("search",FT.unit,x=>{ if(FT.unit!==x){ footReset(); FT.unitId=""; FT.cust=""; FT.unit=x; } },{placeholder:"Customer, site, address or unit…",autocomplete:"off","aria-label":"Unit"});
+  const unitBox=inp("search",FT.unit,x=>{ if(FT.unit!==x){ footReset(); FT.unitId=""; FT.cust=""; FT.unit=x; } },{placeholder:"Customer, site, address or unit…",autocomplete:"off","aria-label":"Unit",enterkeyhint:"search",onkeydown:ev=>{ if(ev.key==="Enter" && footUnit()){ ev.preventDefault(); footFind(); } }});
   unitBox.addEventListener("input",ev=>{ footReset(); FT.unit=ev.target.value; FT.unitId=""; FT.cust=""; box.querySelectorAll(".ft-result,.ft-alarms,.ft-lookbox,.ft-search-msg,.ft-sel,.ft-custunits,.dk-msg.run").forEach(el=>el.remove()); const find=box.querySelector(".ft-find"); if(find) find.disabled=false; fillSug(ev.target.value); });
   const custUnits = FT.cust ? footCustUnits(FT.cust) : [];
   const custRow = custUnits.length>1 ? h("div",{class:"ft-custunits"},h("small",{text:FT.cust+": pick the unit"}),
@@ -4910,67 +5022,88 @@ function drawFoot(preserveForm=false){
       quick("Yesterday",()=>{ FT.day=hooks.desk.toCentral(Math.floor(Date.now()/1000)-86400).date; FT.from="00:00"; FT.to="23:59"; }),
       quick("Last night",()=>{ FT.day=hooks.desk.toCentral(Math.floor(Date.now()/1000)-86400).date; FT.from="18:00"; FT.to="23:59"; })),
     h("div",{class:"dk-row"},h("label",null,"Day (Central)",timeInp("date","day","Day")),h("label",null,"From",timeInp("time","from","From")),h("label",null,"To",timeInp("time","to","To"))),
-    h("div",{class:"dk-row"},h("label",null,"Visible subject to look for (optional)",inp("text",FT.want,x=>{ FT.want=x; footClearLook(); drawFoot(); },{placeholder:"Person, car, truck, bicycle, bag or animal…",maxlength:"200","aria-label":"Looking for"}))),
-    h("div",{class:"dk-row"},h("label",null,"Request name",inp("text",FT.name,x=>{ FT.name=x; },{placeholder:"Customer, site or ticket #",maxlength:"80","aria-label":"Request name"}))),
-    h("button",{class:"dk-go ft-find",type:"button",disabled:busy||!!(FT.look&&FT.look.run),onclick:()=>{ void footSearch(); }},FT.want.trim().length>=3 ? "Find it on every camera" : "Find footage on every camera"),
+    h("div",{class:"dk-row"},h("label",null,"Visible subject to look for (optional)",inp("text",FT.want,x=>{ FT.want=x; footClearLook(); setTimeout(()=>drawFoot(),0); },{placeholder:"Person, car, truck, bicycle, bag or animal…",maxlength:"200","aria-label":"Looking for",enterkeyhint:"search",onkeydown:ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); FT.want=ev.target.value; footClearLook(); footFind(); } }}))),
+    h("div",{class:"dk-row"},h("label",null,"Request name",inp("text",FT.name,x=>{ FT.name=x; },{placeholder:"Customer, site or ticket #",maxlength:"80","aria-label":"Request name",enterkeyhint:"search",onkeydown:ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); FT.name=ev.target.value; footFind(); } }}))),
+    h("button",{class:"dk-go ft-find","data-fk":"find",type:"button",disabled:busy||!!(FT.look&&FT.look.run),onclick:()=>footFind()},FT.want.trim().length>=3 ? "Find it on every camera" : "Find footage on every camera"),
     FT.want.trim().length>=3 ? h("p",{class:"note",text:"The free picture finder samples up to 24 moments per camera (72 total) from the recordings that can be read. It recognizes common subjects, not customer names, colors or actions. A missed subject is not proof that an event did not happen."}) : null));
   const alarmBox=footAlarmBox(busy); if(alarmBox) kids.push(alarmBox);
-  if(FT.busy) kids.push(h("p",{class:"dk-msg run"},h("span",{class:"ft-prog",text:FT.busy}),FT.prog?h("button",{class:"dk-go alt",type:"button",style:"margin-left:10px",onclick:()=>{ FT.stop=true; toast("Stopping after this clip."); }},"Stop"):null));
-  if(FT.msg) kids.push(h("p",{class:"dk-msg ft-search-msg"+(FT.msg.err?" err":""),text:FT.msg.text}));
+  if(FT.busy) kids.push(h("p",{class:"dk-msg run",role:"status","data-fk":"busy",tabindex:"-1"},h("span",{class:"ft-prog",text:FT.busy}),FT.prog?h("button",{class:"dk-go alt",type:"button",style:"margin-left:10px",onclick:()=>{ FT.stop=true; toast("Stopping after this clip."); }},"Stop"):null));
+  if(FT.msg) kids.push(h("p",{class:"dk-msg ft-search-msg"+(FT.msg.err?" err":""),role:FT.msg.err?"alert":"status","data-fk":"msg",tabindex:"-1",text:FT.msg.text}));
   const lookBox=footLookBox(busy); if(lookBox) kids.push(lookBox);
   if(FT.cams && FT.win){
     const w=FT.win, span=w.e-w.b, pct=t=>((Math.max(w.b,Math.min(w.e,t))-w.b)/span*100);
-    const whole = span<=FT_WHOLE_MAX_S;
+    const lens=FT_LENS.filter(n=>n<=Math.max(30,span));
+    if(span<=FT_WHOLE_MAX_S && !lens.includes(span)) lens.push(span);
+    lens.sort((x,y)=>x-y);
+    const lenName=n=>(n===span && !FT_LENS.includes(n) ? "Whole window · " : "")+footLenLabel(n)+(n>FT_PART_S?" ("+Math.ceil(n/FT_PART_S)+" parts)":"");
     const rows=FT.cams.map(cam=>{
       const r=FT.rows[cam.id];
       if(!r) return h("div",{class:"ft-cam"},h("b",{text:cam.name}),h("span",{text:"Waiting…"}));
-      if(r.err) return h("div",{class:"ft-cam"},h("b",{text:cam.name}),h("span",{class:"dk-msg err",text:"Recording search failed: "+r.err}));
+      if(r.err) return h("div",{class:"ft-cam"},h("b",{text:cam.name}),h("span",{class:"dk-msg err",text:"Recording search failed: "+r.err}),
+        h("button",{class:"dk-go alt ft-retry",type:"button",disabled:busy,onclick:()=>{ void footRetryCam(cam); }},"Try this camera again"));
       const segs=r.segs, rec=segs.reduce((n,x)=>n+Math.max(0,Math.min(w.e,x.end)-Math.max(w.b,x.begin)),0), mot=segs.filter(x=>x.motion).length;
-      const bar=h("div",{class:"dk-bar"},segs.map(x=>h("i",{class:x.motion?"m":null,style:"left:"+pct(x.begin).toFixed(2)+"%;width:"+Math.max(x.motion?1:.4,pct(x.end)-pct(x.begin)).toFixed(2)+"%"})));
       /* Pull at a time (James, 13 Dec 2026: Helios 012 had 460 min recorded, 0 motion events and a window over 15 min, so
-         nothing could be pulled). Tap the bar to pick the time, or type it; 15, 30 or 55 seconds. */
+         nothing could be pulled). Tap the bar to pick the time, nudge it, or type it; then one Pull for the length chosen. */
       const atStr = FT.pick[cam.id] || hooks.desk.toCentral(Math.max(w.b, w.e - 120)).time;
-      bar.style.cursor="pointer";
-      bar.addEventListener("click", ev=>{ const rc=bar.getBoundingClientRect(); const t=Math.round(w.b + (ev.clientX-rc.left)/Math.max(1,rc.width)*span); FT.pick[cam.id]=hooks.desk.toCentral(Math.min(w.e-5,Math.max(w.b,t))).time; drawFoot(); });
+      const atT = hooks.desk.toUnix(w.day, atStr);
+      const bar=h("div",{class:"dk-bar",role:"slider","aria-label":"Recording timeline "+cam.name,"aria-valuemin":String(w.b),"aria-valuemax":String(w.e),"aria-valuenow":String(isFinite(atT)?atT:w.b),"aria-valuetext":deskTime(isFinite(atT)?atT:w.b)},
+        segs.map(x=>h("i",{class:x.motion?"m":null,style:"left:"+pct(x.begin).toFixed(2)+"%;width:"+Math.max(x.motion?1:.4,pct(x.end)-pct(x.begin)).toFixed(2)+"%"})),
+        isFinite(atT) ? h("b",{class:"ft-at",style:"left:"+pct(atT).toFixed(2)+"%"}) : null);
+      // a native time field sends changes between its segments: move the marker in place, never redraw under the cursor
+      const moveMark=v=>{ const t=hooks.desk.toUnix(w.day, v), m=bar.querySelector(".ft-at"); if(m && isFinite(t)) m.style.left=pct(t).toFixed(2)+"%"; };
+      const setAt=t=>{ FT.pick[cam.id]=hooks.desk.toCentral(Math.min(w.e-5,Math.max(w.b,Math.round(t)))).time; drawFoot(); };
+      if(!busy) bar.addEventListener("click", ev=>{ const rc=bar.getBoundingClientRect(); setAt(w.b + (ev.clientX-rc.left)/Math.max(1,rc.width)*span); });
+      if(!busy){ bar.tabIndex=0; bar.addEventListener("keydown", ev=>{ const d={ArrowLeft:-10,ArrowRight:10,PageDown:-60,PageUp:60}[ev.key]; if(!d) return; ev.preventDefault(); const t=hooks.desk.toUnix(w.day, FT.pick[cam.id] || atStr); if(isFinite(t)){ setAt(t+d); const nb=$("footBody") && [...$("footBody").querySelectorAll(".ft-cam .dk-bar")].find(x=>x.getAttribute("aria-label")===bar.getAttribute("aria-label")); if(nb) nb.focus(); } }); }
+      const nudge=d=>h("button",{type:"button",disabled:busy,"aria-label":(d<0?"Back ":"Forward ")+footLenLabel(Math.abs(d))+" "+cam.name,onclick:()=>{ const t=hooks.desk.toUnix(w.day, FT.pick[cam.id] || atStr); if(isFinite(t)) setAt(t+d); }},(d<0?"−":"+")+footLenLabel(Math.abs(d)));
+      const len=Math.min(FT.len, w.e-(isFinite(atT)?atT:w.b));
       const pullAt=()=>{ const t=hooks.desk.toUnix(w.day, FT.pick[cam.id] || atStr); if(!isFinite(t) || t<w.b || t>=w.e){ toast("Pick a time inside the searched window."); return; } void footPull([{cam, begin:t, seconds:Math.min(FT.len,w.e-t)}]); };
-      const atRow=rec ? h("div",{class:"dk-row"},
-        h("label",null,"Start at",h("input",{type:"time",step:"1",value:atStr,disabled:busy,"aria-label":"Start at "+cam.name,onchange:ev=>{ FT.pick[cam.id]=ev.target.value; }})),
-        h("label",null,"Length",h("select",{disabled:busy,"aria-label":"Length "+cam.name,onchange:ev=>{ FT.len=Number(ev.target.value)||30; }},[15,30,55].map(n=>h("option",{value:String(n),selected:FT.len===n},n+" s")))),
-        h("button",{class:"dk-go",type:"button",disabled:busy,onclick:pullAt},"Pull this clip")) : null;
-      const btns=h("div",{class:"dk-links"},
-        whole && rec>0 ? h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>{ void footPull(footWhole(cam)); }},"Pull the whole window ("+Math.ceil(span/55)+" clips)") : null,
-        mot ? h("button",{class:"dk-go"+(whole?" alt":""),type:"button",disabled:busy,onclick:()=>{ void footPull(footMotion(cam)); }},"Pull motion clips ("+Math.min(mot,FT_MOTION_MAX)+")") : null);
+      const atRow=rec ? [
+        h("div",{class:"ft-nudge"},nudge(-60),nudge(-10),nudge(10),nudge(60)),
+        h("div",{class:"dk-row ft-pullrow"},
+          h("label",null,"Start at",h("input",{type:"time",step:"1",value:atStr,disabled:busy,"aria-label":"Start at "+cam.name,onchange:ev=>{ FT.pick[cam.id]=ev.target.value; moveMark(ev.target.value); }})),
+          h("label",null,"Length",h("select",{disabled:busy,"aria-label":"Length "+cam.name,onchange:ev=>{ FT.len=Number(ev.target.value)||30; drawFoot(); }},lens.map(n=>h("option",{value:String(n),selected:FT.len===n},lenName(n))))),
+          h("button",{class:"dk-go",type:"button",disabled:busy,onclick:pullAt},FT.len<=FT_PART_S ? "Pull this clip" : "Pull "+footLenLabel(len)+" of video"))] : null;
+      const btns=mot ? h("div",{class:"dk-links"},h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{ void footPull(footMotion(cam)); }},"Pull motion clips ("+Math.min(mot,FT_MOTION_MAX)+")")) : null;
       const evs = segs.filter(x=>x.motion).slice(0,40);
       return h("div",{class:"ft-cam"},h("b",{text:cam.name}),
         cam.discoveryWarning ? h("p",{class:"dk-msg err",text:cam.discoveryWarning}) : null,
         (r.warnings||[]).map(text=>h("p",{class:"dk-msg err",text})),
         h("span",{text: rec ? Math.round(rec/60)+" min recorded in this window · "+mot+" motion event"+(mot===1?"":"s") : cam.discoveryWarning || (r.warnings||[]).length ? "No recordings returned; coverage is incomplete." : "The camera returned no recordings in this window."}),
-        rec ? bar : null, atRow, btns,
+        rec ? bar : null, rec ? h("div",{class:"ft-ends"},h("span",{text:deskTime(w.b)}),h("span",{text:deskTime(w.e)})) : null, ...(atRow||[]), btns,
         evs.length ? h("details",null,h("summary",{text:"Motion events ("+mot+")"}),h("ul",{class:"dk-ev"},evs.map(x=>h("li",null,h("span",{text:deskTime(x.begin)+" · "+Math.max(1,Math.round(x.end-x.begin))+" s"}),
-          h("button",{type:"button",disabled:busy,onclick:()=>{ void footPull([{cam, begin:Math.max(w.b,x.begin-5), seconds:Math.min(55,Math.max(15,x.end-x.begin+10))}]); }},"Pull"))))) : null);
+          h("button",{type:"button",disabled:busy,onclick:()=>{ void footPull([{cam, begin:Math.max(w.b,x.begin-5), seconds:Math.min(55,Math.max(15,x.end-x.begin+10))}]); }},"Pull"),
+          h("button",{type:"button",disabled:busy,onclick:()=>setAt(Math.max(w.b,x.begin-5))},"Start here"))))) : null);
     });
+    /* Where clips go (15 Dec 2026): one choice for the whole request. */
+    const dest=h("div",{class:"ft-dest",role:"group","aria-label":"Where clips go"},
+      ...[["phone","To this phone"],["drive","Straight to Drive"]].map(([k,label])=>h("button",{type:"button",class:"ft-quick"+(FT.dest===k?" on":""),"aria-pressed":String(FT.dest===k),disabled:busy,onclick:()=>{ FT.dest=k; drawFoot(); }},label)),
+      h("small",{text:FT.dest==="drive" ? "Each clip is saved in Google Drive under “"+(FT.name.trim()||w.unit+" "+w.day)+"”. Use this for police or customer evidence." : "Clips come to this phone to watch, save or send. Nothing is kept unless you press Keep in Drive."}));
     const lookAgain = !(FT.look && FT.look.run) ? h("div",{class:"ft-lookask"},
       h("input",{type:"text",value:FT.want,placeholder:"Look for: person, car, truck or bag…",maxlength:"200","aria-label":"Look for in these cameras",disabled:busy,onchange:ev=>{ FT.want=ev.target.value; }}),
       h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>{ if(FT.want.trim().length<3){ toast("Say what you are looking for."); return; } void footLook(); }},"Let COS look")) : null;
-    kids.push(h("div",{class:"dk-step ft-result"},h("h4",null,h("span",{class:"n",text:"2"}),"Pull what you need"),lookAgain,
-      h("p",{class:"note",text:w.unit+" · "+footDate(w.day)+" · "+deskTime(w.b)+" to "+deskTime(w.e)+" Central. Tap a bar to pick the moment, then Pull this clip (up to 55 s each)."}),
+    kids.push(h("div",{class:"dk-step ft-result"},h("h4",{"data-fk":"pull",tabindex:"-1"},h("span",{class:"n",text:"2"}),"Pull what you need"),
+      h("p",{class:"note",text:w.unit+" · "+footDate(w.day)+" · "+deskTime(w.b)+" to "+deskTime(w.e)+" Central. Tap a camera's bar (yellow marks are motion) to pick the moment, nudge it, choose how long, then Pull. Longer stretches come as 55-second parts, back to back."}),
+      dest,lookAgain,
       FT.cams.length>1 ? h("div",{class:"dk-links"},h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{
-        const items=FT.cams.filter(c=>FT.rows[c.id] && FT.rows[c.id].segs && FT.rows[c.id].segs.length).map(c=>({cam:c, begin:hooks.desk.toUnix(w.day, FT.pick[c.id] || hooks.desk.toCentral(Math.max(w.b, w.e-120)).time), seconds:FT.len})).filter(x=>isFinite(x.begin) && x.begin>=w.b && x.begin<w.e);
-        void footPull(items); }},"Pull each camera's chosen time")) : null,
+        const items=FT.cams.filter(c=>FT.rows[c.id] && FT.rows[c.id].segs && FT.rows[c.id].segs.length).map(c=>({cam:c, begin:hooks.desk.toUnix(w.day, FT.pick[c.id] || hooks.desk.toCentral(Math.max(w.b, w.e-120)).time), seconds:FT.len})).filter(x=>isFinite(x.begin) && x.begin>=w.b && x.begin<w.e).map(x=>Object.assign(x,{seconds:Math.min(x.seconds,w.e-x.begin)})).filter(x=>x.seconds>=5);
+        void footPull(items); }},"Pull "+footLenLabel(FT.len)+" from every camera at its chosen time")) : null,
       ...rows));
   }
   // 3. on this phone (13 Dec 2026): what was pulled this visit; nothing of it is kept in COS
   if(FT.mine.length){
     const files=FT.mine.map(c=>c.file).filter(Boolean);
+    const keepable=FT.mine.filter(c=>!c.drive && !c.keptUrl && c.cameraId).length;
     const canAll=(()=>{ try{ return !!(navigator.share && navigator.canShare && files.length>1 && navigator.canShare({files})); }catch(_){ return false; } })();
-    kids.push(h("div",{class:"dk-step ft-mine"},h("h4",null,h("span",{class:"n",text:"3"}),"On this phone ("+FT.mine.length+")"),
+    kids.push(h("div",{class:"dk-step ft-mine"},h("h4",null,h("span",{class:"n",text:"3"}),FT.mine.every(c=>c.drive) ? "Pulled to Drive ("+FT.mine.length+")" : "On this phone ("+FT.mine.length+")"),
       h("p",{class:"note",text:"These are only on this phone until you leave the page. Save / Send preserves these files. Keep in Drive retrieves each original requested camera window again and saves it under the request. Recording gaps and playback timing can change the returned length."}),
-      canAll ? h("div",{class:"dk-links"},h("button",{class:"dk-go",type:"button",onclick:async()=>{ try{ await navigator.share({files, title:FT.name||"Camera footage"}); }catch(_){} }},"Send all "+files.length)) : null,
-      h("div",{class:"ft-clipgrid"},FT.mine.map(c=>h("div",{class:"ft-clip"},
-        h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}),
+      (canAll || keepable>1) ? h("div",{class:"dk-links"},
+        canAll ? h("button",{class:"dk-go",type:"button",disabled:busy,onclick:async()=>{ try{ await navigator.share({files, title:FT.name||"Camera footage"}); }catch(_){} }},"Send all "+files.length) : null,
+        keepable>1 ? h("button",{class:"dk-go alt",type:"button",disabled:busy,onclick:()=>{ void footKeepAll(); }},"Keep all "+keepable+" in Drive") : null) : null,
+      h("div",{class:"ft-clipgrid"},FT.mine.map(c=>h("div",{class:"ft-clip"+(c.drive?" drive":"")},
+        c.drive ? null : h("video",{src:c.url,controls:true,playsinline:true,preload:"metadata"}),
         h("b",{text:c.camera}),
         h("span",{text:deskDay(c.begin)+" · "+deskClipLength(c)+(c.bytes?" · "+deskMb(c.bytes):"")}),
-        h("div",{class:"dk-links"},deskSaveButton(c.url,(c.file&&c.file.name)||"clip.mp4",c.file),deskKeepButton(c,c.case,()=>{ void loadFoot(); })))))));
+        h("div",{class:"dk-links"},c.drive ? null : deskSaveButton(c.url,(c.file&&c.file.name)||"clip.mp4",c.file),deskKeepButton(c,c.case,()=>{ void loadFoot(); }),footMissingButton(c,busy)))))));
   }
   // 4. kept: requests kept in Drive (and older ones COS kept before 13 Dec), last 60 days
   const groups=footGroups();
@@ -4994,7 +5127,23 @@ function drawFoot(preserveForm=false){
     let before=true;
     for(const kid of kids){ if(kid.classList.contains("ft-form")){ before=false; continue; } if(before) oldForm.before(kid); else box.append(kid); }
     oldForm.querySelectorAll("input,button").forEach(el=>{ el.disabled=busy || (el.classList.contains("ft-find") && !!(FT.look&&FT.look.run)); });
-  }else box.replaceChildren(...kids);
+  }else{
+    box.replaceChildren(...kids);
+    if(wantKey && !footFocus(box,wantKey,moveTo)){
+      const t=footByKey(box,wantKey);
+      if(t && t.disabled){ FT.focusNext=wantKey; const b=box.querySelector('[data-fk="busy"]'); if(b) try{ b.focus({preventScroll:true}); }catch(_){} }
+      else FT.focusNext="";
+    }else if(wantKey===FT.focusNext) FT.focusNext="";
+  }
+}
+/* Find, then put the cursor on what came back: the clips to pull, or the reason there are none. */
+function footFind(){
+  FT.focusNext="";
+  const from=root.activeElement ? footFocusKey(root.activeElement) : "";
+  void footSearch().then(()=>{ const box=$("footBody"); if(!box) return; const a=root.activeElement;
+    if(a && box.contains(a) && !["busy","find",from].includes(footFocusKey(a))) return;
+    if(!a && box.ownerDocument.activeElement && ![box.ownerDocument.body,root.host].includes(box.ownerDocument.activeElement)) return;
+    FT.focusNext=""; if(!footFocus(box,"pull",true)) footFocus(box,"msg",true); });
 }
 /* Motion (James, 13 Dec 2026: "get the cameras to all start sending motion as well so we can see it and flag it"). COS
    reads each online field camera's motion events off its card about every 30 minutes (read only; cos-camera-motion).

@@ -53,14 +53,14 @@ test('the Footage tab finds footage on every camera, pulls clips under a request
   });
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-cam .dk-bar').length)).toBe(2);
   expect(asked.filter(a => a.action === 'search').map(a => a.camera_id)).toEqual([415, 416]);
-  // a 10-minute window: the whole window is 11 clips of up to 55 s; pull Cam 1's motion clip instead
-  expect(await inBoard(host, root => root.querySelector('#footBody .ft-cam').textContent)).toContain('Pull the whole window (11 clips)');
+  // a 10-minute window: the length list offers the whole window (pulled as 55-second parts); pull Cam 1's motion clip instead
+  expect(await inBoard(host, root => [...root.querySelector('#footBody .ft-cam select').options].map(o => o.textContent))).toEqual(['15 s', '30 s', '1 min (2 parts)', '2 min (3 parts)', '5 min (6 parts)', 'Whole window · 9 min 59 s (11 parts)']);
   await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-cam')][0].querySelector('.dk-go.alt').click());
   // the clip lands on this phone: it plays from the phone, Save / Send is ready at once, nothing kept in COS
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-mine .ft-clip').length)).toBe(1);
   expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, seconds: 30, case: 'Fixture request 88', to: 'phone'});
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-mine video').getAttribute('src'))).toMatch(/^blob:/);
-  expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-mine button')].map(b => b.textContent))).toEqual(['Save / Send', 'Keep in Drive']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-mine button')].map(b => b.textContent))).toEqual(['Save / Send', 'Keep in Drive', 'Pull the missing 16 s']);
   expect(await inBoard(host, root => root.querySelector('#footBody .ft-mine .ft-clip').textContent)).toContain('14 s video · 30 s requested');
   // Keep in Drive re-pulls the original 30-second request even when the first MP4 is only 14 seconds.
   await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-mine button')].find(b => b.textContent === 'Keep in Drive').click());
@@ -82,6 +82,128 @@ test('the Footage tab finds footage on every camera, pulls clips under a request
     const shot = async (sel, n) => { await inBoard(host, (root, q) => root.querySelector(q).scrollIntoView({block: 'start'}), sel); await page.waitForTimeout(300); await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-foot-' + n + '.png'}); };
     await shot('#footBody .ft-hero', 1); await shot('#footBody .ft-mine', 2);
   }
+  expect(state.errors).toEqual([]);
+});
+
+// 15 Dec 2026 (James: "Need better controls for it ... make it easier for my team and myself"). On 14 Dec a police review
+// was pulled by hand 55 seconds at a time and some parts came back short. One Pull now takes up to 30 minutes as parts
+// back to back: a short part is picked up where its video stopped, time the camera did not record is skipped, one
+// press keeps every clip in Drive, and Straight to Drive saves evidence without a second pull.
+test('a long stretch comes back to back, picks up after a short part, skips unrecorded time and can go straight to Drive', async ({page}) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units)});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const b = Date.UTC(2026, 9, 5, 10, 0, 0) / 1000, asked = [], kept = [];
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON(); asked.push(body);
+    if (body.action === 'clip' && body.to === 'phone') return route.fulfill(phoneClip(cors, {camera: 'SPOTTER 002 / Cam 1', begin: body.begin, seconds: body.begin === b ? 20 : body.seconds, bytes: CLIP.length, case: body.case}));
+    if (body.action === 'clip' && body.to === 'drive') { const c = {camera: 'SPOTTER 002 / Cam 1', begin: body.begin, seconds: body.seconds, bytes: CLIP.length, case: body.case, url: 'https://drive.google.com/file/d/s' + kept.length + '/view', drive: true}; kept.push(c); return route.fulfill({status: 200, headers: cors, json: c}); }
+    const json = body.action === 'requests' ? {clips: kept.map((c, i) => ({...c, id: i + 1, at: '2026-10-06T08:00:00Z', unit: 'SPOTTER 002'}))}
+      : body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
+      : body.action === 'search' ? {segments: [{begin: b, end: b + 100, motion: false}, {begin: b + 160, end: body.end, motion: false}]}
+      : {};
+    return route.fulfill({status: 200, headers: cors, json});
+  });
+  await inBoard(host, root => { root.getElementById('tabFoot').hidden = false; root.getElementById('tabFoot').click(); });
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody input[aria-label="Unit"]') !== null)).toBe(true);
+  await inBoard(host, root => {
+    const set = (l, v) => { const i = root.querySelector('#footBody input[aria-label="' + l + '"]'); i.value = v; i.dispatchEvent(new Event('change')); };
+    set('Unit', 'SPOTTER 002'); set('Day', '2026-10-05'); set('From', '05:00'); set('To', '05:09'); set('Request name', 'Police review');
+    [...root.querySelectorAll('#footBody .dk-go')].find(b => b.textContent === 'Find footage on every camera').click();
+  });
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-cam .dk-bar').length)).toBe(1);
+  // the start moves with the nudge buttons and shows on the bar
+  await inBoard(host, root => { const t = root.querySelector('#footBody .ft-cam input[type="time"]'); t.value = '05:00:20'; t.dispatchEvent(new Event('change')); });
+  await inBoard(host, root => root.querySelector('#footBody .ft-cam button[aria-label="Back 10 s SPOTTER 002 / Cam 1"]').click());
+  await inBoard(host, root => root.querySelector('#footBody .ft-cam button[aria-label="Back 10 s SPOTTER 002 / Cam 1"]').click());
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-cam input[type="time"]').value)).toBe('05:00:00');
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-cam .dk-bar .ft-at') !== null)).toBe(true);
+  await inBoard(host, root => { const l = root.querySelector('#footBody .ft-cam select'); l.value = '300'; l.dispatchEvent(new Event('change')); });
+  await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-cam button')].find(x => x.textContent === 'Pull 5 min of video').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-mine .ft-clip').length), {timeout: 20000}).toBe(6);
+  const parts = asked.filter(a => a.action === 'clip' && a.to === 'phone').map(a => [a.begin - b, a.seconds]);
+  expect(parts).toEqual([[0, 55], [20, 55], [75, 55], [160, 55], [215, 55], [270, 30]]);
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-search-msg').textContent)).toBe('6 clips are on this phone below. Save / Send, or Keep in Drive. 30 s had no recording on the camera and was skipped.');
+  // one press keeps them all in Drive, each with the length that was asked
+  await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-mine button')].find(x => x.textContent === 'Keep all 6 in Drive').click());
+  await expect.poll(() => kept.length, {timeout: 20000}).toBe(6);
+  expect(asked.filter(a => a.action === 'clip' && a.to === 'drive').map(a => [a.begin - b, a.seconds])).toEqual([[0, 55], [20, 55], [75, 55], [160, 55], [215, 55], [270, 30]]);
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-search-msg')?.textContent || '')).toBe('6 clips are in Drive.');
+  // straight to Drive: one pull, no copy on the phone first
+  // the choice shows which one is on, and it is not the To time (15 Dec: both were FT.to, so neither lit and Drive broke To)
+  const pressed = () => inBoard(host, root => [...root.querySelectorAll('#footBody .ft-dest button')].map(x => x.textContent + '=' + x.getAttribute('aria-pressed')));
+  expect(await pressed()).toEqual(['To this phone=true', 'Straight to Drive=false']);
+  await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-dest button')].find(x => x.textContent === 'Straight to Drive').click());
+  expect(await pressed()).toEqual(['To this phone=false', 'Straight to Drive=true']);
+  expect(await inBoard(host, root => root.querySelector('#footBody input[aria-label="To"]').value)).toBe('05:09');
+  expect(await inBoard(host, root => root.querySelector('#footBody .ft-dest small').textContent)).toContain('“Police review”');
+  await inBoard(host, root => { const t = root.querySelector('#footBody .ft-cam input[type="time"]'); t.value = '05:03:00'; t.dispatchEvent(new Event('change')); });
+  await inBoard(host, root => { const l = root.querySelector('#footBody .ft-cam select'); l.value = '60'; l.dispatchEvent(new Event('change')); });
+  await inBoard(host, root => [...root.querySelectorAll('#footBody .ft-cam button')].find(x => x.textContent === 'Pull 1 min of video').click());
+  await expect.poll(() => kept.length, {timeout: 20000}).toBe(8);
+  expect(asked.filter(a => a.action === 'clip' && a.to === 'drive').slice(6).map(a => [a.begin - b, a.seconds])).toEqual([[180, 55], [235, 5]]);
+  expect(asked.filter(a => a.action === 'clip' && a.to === 'phone')).toHaveLength(6);
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody .ft-search-msg')?.textContent || '')).toBe('2 clips are in Drive under “Police review”.');
+  expect(await inBoard(host, root => root.querySelectorAll('#footBody .ft-mine .ft-clip.drive').length)).toBe(2);
+  expect(await inBoard(host, root => root.querySelectorAll('#footBody .ft-mine .ft-clip.drive video').length)).toBe(0);
+  if (process.env.SHOT_DIR) {
+    await inBoard(host, root => root.querySelector('#footBody .ft-result').scrollIntoView({block: 'start'})); await page.waitForTimeout(300);
+    await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-foot-controls.png'});
+  }
+  expect(state.errors).toEqual([]);
+});
+
+// 15 Dec 2026 (James: "make it easier for my team and myself"). Every change drew the panel again and dropped the cursor
+// to the top or back to the search box; it took 21 Tab presses from the search box to Find. Now the cursor stays on the
+// control that was pressed, a picked unit moves it to the time picks, a time pick moves it to Find, Enter in a text box
+// runs Find, and the cursor lands on the clips that came back.
+test('the Footage tab keeps the cursor in place and moves it to the next step', async ({page}) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units)});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const asked = [];
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON(); asked.push(body);
+    const json = body.action === 'requests' ? {clips: []}
+      : body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
+      : body.action === 'search' ? {segments: [{begin: body.begin, end: body.end, motion: false}]}
+      : {};
+    return route.fulfill({status: 200, headers: cors, json});
+  });
+  await inBoard(host, root => { root.getElementById('tabFoot').hidden = false; root.getElementById('tabFoot').click(); });
+  await expect.poll(() => inBoard(host, root => root.querySelector('#footBody input[aria-label="Unit"]') !== null)).toBe(true);
+  const focused = () => inBoard(host, root => { const a = root.activeElement; return a ? (a.getAttribute('data-fk') || a.getAttribute('aria-label') || a.textContent.trim()) : ''; });
+  const focusOn = (sel, text) => inBoard(host, (root, [q, t]) => { const el = [...root.querySelectorAll(q)].find(x => !t || x.textContent.trim() === t); el.focus(); }, [sel, text]);
+  await focusOn('#footBody input[aria-label="Unit"]');
+  await page.keyboard.type('SPOTTER 002');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#footBody .ft-sugi').length)).toBeGreaterThan(0);
+  await focusOn('#footBody .ft-sugi');
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('Last hour');
+  // Tab to Yesterday and press it: the cursor goes to Find, not back to the top
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  await expect.poll(focused).toBe('Yesterday');
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('find');
+  // Enter in the request name runs Find, and the cursor lands on the clips to pull
+  await focusOn('#footBody input[aria-label="Request name"]');
+  await page.keyboard.press('End'); await page.keyboard.type(' ticket 5');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => asked.filter(a => a.action === 'search').length).toBe(1);
+  await expect.poll(focused).toBe('pull');
+  // the phone / Drive choice keeps the cursor on the button that was pressed
+  await focusOn('#footBody .ft-dest button', 'Straight to Drive');
+  await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('Straight to Drive');
+  expect(await inBoard(host, root => root.activeElement.getAttribute('aria-pressed'))).toBe('true');
+  await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Enter');
+  await expect.poll(focused).toBe('To this phone');
   expect(state.errors).toEqual([]);
 });
 
