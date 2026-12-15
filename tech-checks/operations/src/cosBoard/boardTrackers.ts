@@ -30,18 +30,18 @@ export function trackerOutcome(asked: number, saved: number, before: TrackerItem
 export function trackerNeedSteps(u: Pick<TrackerItem, 'need' | 'unitNumber' | 'trackerName' | 'customer'>): string[] {
   const name = u.unitNumber, t = u.trackerName || 'the tracker';
   switch (u.need) {
-    case 'no_check': return [`${name} had no camera check on the last board run.`, 'Tap Fix again in a few minutes. If it stays, check the unit has power and signal.'];
-    case 'no_cos_unit': return [`${name} is not in the 2027 tracker.`, `Add ${name} to the 2027 tracker with its router IP, then tap Fix again.`];
-    case 'name_differs': return [`mHelp calls it "${name}" and the tracker calls it "${t}".`, `Rename one so they match (for example, "${name}" in the tracker), then tap Fix again.`];
-    case 'tracker_mhelp_disagree': return [`The tracker and mHelp give ${name} different sites.`, `Set the same customer in both (mHelp says ${u.customer || 'another site'}), then tap Fix again.`];
-    case 'many_units': return [`More than one tracker unit is named like ${name}.`, 'Remove or rename the duplicate in the 2027 tracker, then tap Fix again.'];
-    case 'no_tracker_ip': return [`${t} has no router IP in the tracker.`, 'Add the router IP and port in the tracker, then tap Fix again.'];
-    case 'device_taken': return [`${t}'s camera check is already linked to another A#.`, 'Check which A# that unit really is in mHelp, and unlink the wrong one.'];
-    case 'placement_held': return [`${name} has an mHelp name hold.`, 'Clear the hold above first, then tap Fix again.'];
+    case 'no_check': return [`${name} had no camera check on the last board run.`, 'Check again after the next board update. If it stays, check the unit has power and signal.'];
+    case 'no_cos_unit': return [`${name} is not in the 2027 tracker.`, `Add ${name} to the 2027 tracker with the IP verified in InHand.`];
+    case 'name_differs': return [`mHelp calls it "${name}" and the tracker calls it "${t}".`, `Rename the verified tracker entry to match mHelp after confirming the A# (${name}).`];
+    case 'tracker_mhelp_disagree': return [`The tracker and mHelp give ${name} different sites.`, `Check the A# and correct the tracker site to match mHelp (${u.customer || 'site missing'}).`];
+    case 'many_units': return [`More than one tracker unit is named like ${name}.`, 'Check the A# on both entries before correcting a duplicate in the 2027 tracker.'];
+    case 'no_tracker_ip': return [`${t} has no router IP in the tracker.`, 'Verify the router in InHand, then correct its IP and port in the tracker.'];
+    case 'device_taken': return [`${t}'s camera check is already linked to another A#.`, 'Confirm both A# records in mHelp and refer the link conflict to the owner.'];
+    case 'placement_held': return [`${name} has an mHelp name hold.`, 'Verify the A# and name on the name hold card first.'];
     case 'has_identity': return [`${name} is already matched another way, so the button leaves it alone.`, 'Open its card on the board to see why it still shows unknown.'];
     case 'not_tracker_unit': return [`${name} is not a tracker unit.`, 'Check its category in mHelp.'];
-    case 'already_linked': return [`${name} is already linked.`, 'Tap Fix again after the next board run.'];
-    default: return [`${name} changed since the list was read.`, 'Tap Fix again.'];
+    case 'already_linked': return [`${name} is already linked.`, 'Wait for the next board update.'];
+    default: return [`${name} changed since the list was read.`, 'Reload the tracker list.'];
   }
 }
 
@@ -61,7 +61,7 @@ function ago(at: string, now: number): string {
 export function reconProblems(u: ReconItem, now = Date.now()): {what: string; do: string}[] {
   const site = u.site || 'its site';
   if (!u.detectors.length) return [{what: `${u.unitNumber} has no Reconeyez site linked to it in COS.`,
-    do: 'Make sure its site in Reconeyez is named with its number (like RII022), then tap Fix again.'}];
+    do: 'Make sure its site in Reconeyez is named with its number (like RII022).'}];
   const out: {what: string; do: string}[] = [];
   for (const d of u.detectors) {
     if (!d.observedAt) { out.push({what: `${d.name} has never reported to Reconeyez.`,

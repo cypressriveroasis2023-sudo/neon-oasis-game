@@ -20,10 +20,10 @@ jobs:
           cache-dependency-path: tech-checks/operations/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
-      - run: node --import tsx --test tests/cos-board-source.test.mjs tests/board-fix-list.test.mjs tests/board-trackers.test.mjs tests/board-plan.test.mjs
+      - run: node --import tsx --test tests/cos-board-source.test.mjs tests/board-fix-list.test.mjs tests/board-trackers.test.mjs tests/board-plan.test.mjs tests/company-host-dark.test.mjs tests/operations-host.test.mjs
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser -- --workers=3 --retries=0 tests/cos-board-landing.browser.spec.mjs -g 'punch list|router swap|morning list|Moved in VCC|Punch list'
+      - run: npm run test:browser -- --workers=3 --retries=0 tests/cos-board-landing.browser.spec.mjs -g 'punch list|Router swapped|Send to IT stays|morning list|Moved in VCC|Punch list'
       - name: Save tested output only to the isolated build branch
         working-directory: .
         run: |

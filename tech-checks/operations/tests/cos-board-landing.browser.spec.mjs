@@ -324,7 +324,7 @@ test('what is fixed by hand is off the punch list and stays off', async ({page},
   const chips = () => inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].map(chip => chip.textContent));
   // Only the unit nobody has settled is open. The one set by hand is under its own heading, with what mHelp still says.
   // The Fix list (James, 3 Dec) comes first and opens by default; its own cards are tested in board-fix-list.test.mjs.
-  await expect.poll(async () => (await chips()).slice(1)).toEqual(['Placed differently · 1', 'Field, no IP in COS · 0', 'Field, no camera feed · 0', 'Field feed, not in mHelp · 0', 'Names differ · 0', 'Shop, no camera feed · 0', 'Shop feed, not in mHelp · 0', 'Router far from site · 0', 'Router problems · 0', 'Fixed by hand · 1']);
+  await expect.poll(async () => (await chips()).slice(1)).toEqual(['Router problems · 0', 'Placed differently · 1', 'Field, no IP in COS · 0', 'Field, no camera feed · 0', 'Field feed, not in mHelp · 0', 'Names differ · 0', 'Shop, no camera feed · 0', 'Shop feed, not in mHelp · 0', 'Router far from site · 0', 'Fixed by hand · 1']);
   expect((await chips())[0]).toMatch(/^Fix list · \d+$/);
   await inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].find(chip => chip.textContent.startsWith('Placed differently')).click());
   expect(await inBoard(host, root => [root.querySelector('#punchTop .big').textContent, ...[...root.querySelectorAll('#punchList .prow .name')].map(name => name.textContent)])).toEqual(['1 place where the camera systems disagree with mHelp', 'Spotter 002']);
@@ -2084,4 +2084,47 @@ test('look pictures: every tab', async ({page}, info) => {
     await page.waitForTimeout(500);
     await page.screenshot({path: dir + '-' + id.slice(3).toLowerCase() + '.png'});
   }
+});
+
+test('Punch list prioritizes outages, filters work and opens the right camera and IT panels', async ({page}) => {
+  const value=structuredClone(field);
+  const records=[2,3].map(id=>({recordId:'mhelp_product:'+id,productId:String(id),unitNumber:'Spotter 00'+id,category:'Spotter',placement:'FIELD',uploadLifecycle:'UNFLAGGED',customer:'Fixture Homes: Lot '+id}));
+  value.uploadInventory={contract:'COS_MHELP_UPLOAD_INVENTORY_V1',source:'mhelpdesk_api',countBasis:'mhelp_product_records_not_unique_physical_units',sourceSha256:'a'.repeat(64),receivedAt:fresh,lastApiReadAt:fresh,
+    records,summary:{totalRecords:2,fieldRecords:2,shopRecords:0,unflaggedFieldRecords:2,doNotUseRecords:0,missingRecords:0}};
+  const open={id:'11111111-1111-4111-8111-111111111111',unitKey:'SPOTTER 002',unitName:'Spotter 002',result:'Router offline',next:null,managerHelp:false,note:'Check power',by:'Fixture IT',at:fresh,closed:false};
+  const {app,state}=await mountFleet(page,false,{field:value,cameraStatus:reportOf(units.slice(1,3),{troubleshootReports:[open]}),skipInitialFieldCount:true});
+  const host=app.locator('.cos-board-host');
+  await expect.poll(()=>tiles(host)).toMatchObject({Down:'1','Camera Issues':'1'});
+  await inBoard(host,root=>root.getElementById('tabPunch').click());
+  const names=()=>inBoard(host,root=>[...root.querySelectorAll('.pl-task .pl-unit')].map(x=>x.textContent));
+  await expect.poll(names).toEqual(['Spotter 002','Spotter 003']);
+  expect(await inBoard(host,root=>root.querySelector('#punchList .pl-status').textContent)).toBe('Down');
+  expect(await inBoard(host,root=>root.getElementById('punchList').textContent)).toContain('SPOTTER 003 / Cam 2');
+  expect(await inBoard(host,root=>root.getElementById('punchList').textContent)).not.toMatch(/Troubleshoot|Continue/);
+  expect(await inBoard(host,root=>root.getElementById('punchExtra').hidden)).toBe(true);
+  await inBoard(host,root=>root.querySelector('.pl-more').click());
+  expect(await inBoard(host,root=>root.querySelector('#punchExtra .chip').checkVisibility())).toBe(true);
+  await inBoard(host,root=>root.querySelector('.pl-more').click());
+  const geometry=await inBoard(host,root=>{
+    const p=root.getElementById('viewPunch'), first=p.querySelector('.pl-task');
+    return {overflow:p.scrollWidth-p.clientWidth,buttons:[...p.querySelectorAll('button,.fopen')].filter(b=>b.checkVisibility()).map(b=>b.getBoundingClientRect().height),width:first.getBoundingClientRect().width};
+  });
+  expect(geometry.overflow).toBeLessThanOrEqual(1);
+  expect(geometry.width).toBeGreaterThan(270);
+  expect(Math.min(...geometry.buttons)).toBeGreaterThanOrEqual(44);
+  const search=q=>inBoard(host,(root,q)=>{const i=root.querySelector('#punchTools input');i.focus();i.value=q;i.dispatchEvent(new Event('input'));return root.activeElement===i;},q);
+  expect(await search('003')).toBe(true);
+  expect(await names()).toEqual(['Spotter 003']);
+  await search('does not exist');
+  expect(await names()).toEqual([]);
+  await search('');
+  await inBoard(host,root=>{const i=root.querySelector('#punchTools select');i.value='down';i.dispatchEvent(new Event('change'));});
+  expect(await names()).toEqual(['Spotter 002']);
+  await inBoard(host,root=>root.querySelector('.pl-task .fgo').click());
+  expect(await inBoard(host,root=>root.getElementById('cameraRows').checkVisibility())).toBe(true);
+  await inBoard(host,root=>root.querySelector('#panel .close').click());
+  await inBoard(host,root=>root.querySelector('[data-list="sent"]').click());
+  await inBoard(host,root=>root.querySelector('#punchList .pmain').click());
+  expect(await inBoard(host,root=>root.getElementById('sentBox').checkVisibility())).toBe(true);
+  expect(state.errors).toEqual([]);
 });

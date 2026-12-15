@@ -505,4 +505,99 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 /* boxes: the card graphite with a soft edge of their section colour */
 #cosb:not(.tv) main .box:has(>h3.bh){border-radius:18px;border-color:color-mix(in srgb,var(--tone) 26%,rgba(255,255,255,.08));
   background:linear-gradient(120deg,color-mix(in srgb,var(--tone) 9%,transparent),transparent 55%),#11151d}
+
+/* Punch list. Keep the COS tile colors separate from equipment status. */
+#viewPunch{container-type:inline-size;overflow-wrap:anywhere;padding-bottom:16px}
+#viewPunch [hidden]{display:none!important}
+#viewPunch :is(button,a,summary,input,select):focus-visible{outline:3px solid #fff;outline-offset:2px}
+#punchChips{display:block;margin:10px 0 12px}
+#punchChips .pl-nav{display:flex;align-items:stretch;flex-wrap:wrap;gap:9px}
+#punchChips .pl-tile,#punchChips .pl-more{
+  flex:1 1 150px;min-width:0;min-height:64px;display:flex;align-items:center;justify-content:flex-start;gap:10px;
+  border-radius:15px;padding:10px 13px;font-size:14px;line-height:1.3;text-align:left;white-space:normal;font-weight:730;
+  background:var(--cos-card);border:1px solid var(--cos-lux-faint);color:#dce2ec;box-shadow:var(--cos-card-edge)}
+#punchChips .pl-tile .fi{width:32px;height:32px;border-radius:10px}
+#punchChips .pl-tile .fi svg{width:18px;height:18px}
+#punchChips .pl-tile strong{font-size:17px;color:var(--tone);font-variant-numeric:tabular-nums}
+#punchChips .pl-more{--tone:var(--cos-lux);flex:0 1 142px;justify-content:center;padding:8px 10px}
+#punchChips .pl-more::after{content:"";width:7px;height:7px;flex:none;transform:rotate(45deg);border:solid currentColor;border-width:0 2px 2px 0;margin-bottom:4px}
+#punchChips .pl-more[aria-expanded=true]::after{transform:rotate(225deg);margin:4px 0 0}
+#punchChips .pl-nav button:is(:hover,[aria-pressed=true],[aria-expanded=true]){
+  background:linear-gradient(125deg,color-mix(in srgb,var(--tone) 20%,transparent),transparent),#151923;
+  border-color:color-mix(in srgb,var(--tone) 75%,transparent);box-shadow:inset 0 1px 0 #ffffff16,0 6px 18px -14px var(--tone);color:white}
+#punchChips .pl-extra{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding:12px;background:var(--cos-card-flat);border-radius:14px}
+#punchChips .pl-extra .chip{min-height:44px;white-space:normal;font-size:14px;color:#d1d9e4}
+#punchChips .pl-extra .chip[aria-pressed=true]{color:var(--cos-lux-strong);border-color:var(--cos-lux)}
+#punchTools{display:flex;gap:10px;align-items:center}
+#punchTools .pl-search,#punchTools select{
+  border:1px solid var(--line2);border-radius:12px;background:#0d1119;color:#edf2f8;min-height:46px;display:flex;align-items:center;
+  gap:10px;padding:0 12px;font-size:15px;min-width:0}
+#punchTools .pl-search{flex:1}
+#punchTools .pl-search .fi{background:none;box-shadow:none;width:20px;height:20px;color:var(--cos-lux)}
+#punchTools input{width:100%;min-width:0;height:44px;background:transparent;font:inherit;font-size:16px;color:#fff;border:0;padding:0}
+#punchTools input::placeholder{color:#a8b3c4}
+#punchTools select{flex:0 1 220px;cursor:pointer}
+#cosb #viewPunch #punchCount{font-size:14px;letter-spacing:normal;text-transform:none;line-height:1.45;font-weight:550;margin:12px 0;color:#c1cbda}
+#cosb #viewPunch #punchList{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;padding-bottom:12px}
+#viewPunch .pl-task,#viewPunch .prow,#viewPunch .pl-history,#viewPunch .pl-notice{
+  background:var(--cos-card);box-shadow:var(--cos-card-edge);border:1px solid var(--cos-lux-faint);border-radius:var(--cos-radius);
+  padding:16px;min-width:0}
+#viewPunch .pl-task,#viewPunch .prow{border-left:4px solid var(--c,var(--line2));grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px}
+#viewPunch .pl-body{display:grid;gap:7px;min-width:0}
+#viewPunch .fhead{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:7px 10px}
+#viewPunch .pl-unit{font-size:19px;font-weight:820;letter-spacing:-.02em}
+#viewPunch .pl-status{font-size:13px;font-weight:780;padding:4px 9px;border-radius:8px;
+  background:color-mix(in srgb,var(--c,#a3b3cc) 15%,transparent);color:color-mix(in srgb,var(--c,#a3b3cc) 65%,white)}
+#viewPunch .pl-site{font-weight:530;font-size:14px;color:#acb8ca}
+#viewPunch .fwhat{font-size:15px;color:#d2dbe6}
+#viewPunch .pl-next{display:flex;gap:9px;align-items:baseline;font-size:15px;line-height:1.4;font-weight:570;color:#f6f8fa}
+#viewPunch .pl-next b{color:var(--cos-lux);font-size:13px}
+#viewPunch .frow{max-width:240px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#viewPunch :is(.fgo,.fopen,.pdone){display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:0;
+  font-size:14px;border-radius:12px;padding:10px 14px;font-weight:750;white-space:normal;text-align:center;text-decoration:none;cursor:pointer}
+#viewPunch .fgo{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border:0;box-shadow:0 6px 15px -11px var(--cos-lux)}
+#viewPunch .frow .fgo{flex-basis:100%}
+#viewPunch :is(.fopen,.pdone){background:#141a24;border:1px solid var(--cos-lux-soft);color:var(--cos-ink)}
+#viewPunch .frow .fopen{flex:1 1 auto}
+#viewPunch :is(.fgo,.fopen,.pdone):hover:not(:disabled){filter:brightness(1.15)}
+#viewPunch :is(.fgo,.fopen,.pdone):disabled{opacity:.55;cursor:default}
+#viewPunch .pl-notice{font-size:14.5px;line-height:1.45;font-weight:620;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+#viewPunch .fsaid.up{color:#74e8ac}
+#viewPunch .pl-notice.down,#viewPunch .fsaid.down{color:#ff969b}
+#viewPunch .pl-notice.work{color:#f3dca8}
+#viewPunch #punchProgress{border-color:var(--cos-lux-soft);font-variant-numeric:tabular-nums}
+#viewPunch summary{cursor:pointer;color:var(--cos-lux-strong);font-weight:720;line-height:1.4;font-size:14px;padding:8px 0}
+#viewPunch .pl-history summary{display:flex;align-items:center;gap:10px;--tone:#a4afff}
+#viewPunch .pl-history summary .fi{width:28px;height:28px;border-radius:9px}
+#viewPunch .pl-history summary::after{content:"+";margin-left:auto;font-size:20px}
+#viewPunch .pl-history[open] summary::after{content:"−"}
+#viewPunch .pl-history,#viewPunch #punchTop{padding:8px 16px}
+#viewPunch .pl-steps summary{padding:4px 0}
+#viewPunch .pl-steps ol{color:#d5deeb}
+#viewPunch .prow .sub.ans{color:#f4dfb1}
+#viewPunch .prow .pmain{min-height:44px;color:var(--tx)}
+#viewPunch .prow:has(.pmain:enabled):hover{border-color:var(--cos-lux-soft)}
+#viewPunch .prow>:only-child{grid-column:1/-1}
+@container (max-width:875px){
+  #punchChips .pl-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #punchChips .pl-more{grid-column:1/-1;min-height:44px}
+  #punchChips .pl-tile{min-height:54px;padding:9px;gap:8px}
+  #viewPunch .pl-task,#viewPunch .prow{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px}
+  #viewPunch .frow{max-width:none}
+  #viewPunch .frow .fgo{flex:1 1 auto}
+}
+@container (max-width:510px){
+  #punchTools{display:grid;gap:7px;grid-template-columns:minmax(0,1fr)}
+  #punchTools select{width:100%;font-size:16px}
+  #punchChips .pl-tile{font-size:13px;gap:6px}
+  #punchChips .pl-tile .fi{width:25px;height:25px;border-radius:8px}
+  #punchChips .pl-tile strong{font-size:14px}
+  #viewPunch .pl-site{flex-basis:100%}
+  #viewPunch .pl-site:empty{display:none}
+  #viewPunch .pl-next{display:block}
+  #viewPunch .pl-next b{margin-right:8px}
+  #viewPunch .frow>*{padding:9px 10px}
+  #viewPunch .frow .fgo{flex-basis:100%}
+  #viewPunch .cmp{grid-template-columns:1fr 1fr 1fr}
+}
 `;
