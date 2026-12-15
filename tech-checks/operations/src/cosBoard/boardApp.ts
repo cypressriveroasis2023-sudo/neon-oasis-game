@@ -3952,9 +3952,12 @@ function wallWarm(){
     if(!WALL.cams || document.hidden) { WALL.warmT=setTimeout(step, 20000); return; }
     const wide=window.innerWidth>=900, onWall=S.view==="wall" || (TV && TV.on);
     if(!wide && !onWall){ WALL.warmT=setTimeout(step, 20000); return; }
-    // a picture this device could not make is tried again after 10 minutes, not never
+    // a picture this device could not make is tried again after 10 minutes, not never, but only while the wall is open.
+    // James, 15 Dec 2026 ("Cos loading time is super slow"): off the wall a desktop kept turning the same clips into
+    // pictures all day. Off the wall each camera is tried once, as before 15 Dec; opening the wall resumes the retries.
     const now=Date.now(), tried=WALL.tried=WALL.tried instanceof Map ? WALL.tried : new Map();
-    const next=WALL.cams.find(c=>c.url && !c.thumb && !(WALL.pics && WALL.pics.get(wallKey(c))) && !(now-(tried.get(wallKey(c))||0)<600000));
+    const next=WALL.cams.find(c=>{ const k=wallKey(c), at=tried.get(k);
+      return c.url && !c.thumb && !(WALL.pics && WALL.pics.get(k)) && !(at && (!onWall || now-at<600000)); });
     if(!next){ WALL.warmT=setTimeout(step, 60000); return; }
     tried.set(wallKey(next), now);
     wallGet(next).finally(()=>{ WALL.warmT=setTimeout(step, onWall ? 50 : 400); });
