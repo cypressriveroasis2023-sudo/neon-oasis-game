@@ -1,16 +1,6 @@
 // @ts-nocheck
-/* Firmware on the unit card (James, 14 Dec 2026: "create a tab in the camera card that will be pressed and update the
-   camera to the lates firmware and update it by cloud on cos"; 15 Dec: "Fix the firmware button accross the board ...
-   that whole camera tab on the card needs to be better looking and function better").
-
-   Opening the tab asks each Alibi camera which firmware it has and the newest one its maker's cloud offers. Each camera is
-   a tile: its build now and the new one, a tag, and an Update button. Updating asks once more (it cannot be undone); the
-   camera then downloads and installs the file by itself and restarts, and the tile follows it step by step until the new
-   version reads back. Update all does one camera at a time, so the unit never has every camera down together; a camera
-   that rejects the cloud's file keeps working, so Update all goes on to the next one. A cloud file that has failed the
-   camera's own file check twice anywhere in the fleet is marked on the tile, with Try anyway behind a second tap.
-   Owner and IT only. This file draws only: every call goes through hooks.firmware, which carries it to Tech Check's
-   cos-camera-firmware, where every rule is checked. */
+// The signed-in board observes durable firmware jobs. A card can check and submit one confirmed batch.
+// Closing a card, changing views or losing a tab never drives, cancels or repeats a camera command.
 
 export const FW_CSS = `
 .fw .fw-body{display:flex;flex-direction:column;gap:12px}
@@ -35,7 +25,7 @@ export const FW_CSS = `
 .fw .fw-sure .fw-actions{gap:8px}
 .fw .fw-msg{padding:9px 12px;border-radius:10px;background:rgba(255,255,255,.05);font-size:14px;line-height:1.4;border-left:3px solid rgba(255,255,255,.2)}
 .fw .fw-msg.err{border-left-color:#e74c3c}.fw .fw-msg.ok{border-left-color:#2ecc71}.fw .fw-msg.warn{border-left-color:#f2c14e}.fw .fw-msg.run{border-left-color:var(--cos-lux,#d8bf8a)}
-.fw .fw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.fw .fw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:10px}
 .fw .fw-cam{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.035);border:1px solid var(--cos-hair,rgba(255,255,255,.08))}
 .fw .fw-cam.update{border-color:rgba(242,193,78,.45)}.fw .fw-cam.run{border-color:rgba(216,191,138,.6)}.fw .fw-cam.bad{border-color:rgba(231,76,60,.4)}.fw .fw-cam.ok{border-color:rgba(46,204,113,.3)}
 .fw .fw-cam-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -45,15 +35,13 @@ export const FW_CSS = `
 .fw .fw-vs{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:14px;margin:0}
 .fw .fw-vs dt{opacity:.65}.fw .fw-vs dd{margin:0;font-weight:600}
 .fw .fw-vs dd.new{color:#f2c14e}
-.fw .fw-code{font-size:11px;opacity:.55;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;margin:-4px 0 0}
-.fw .fw-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:2px 0 0;padding:0;list-style:none}
+.fw .fw-code{font-size:12px;opacity:.8;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;margin:-4px 0 0}
+.fw .fw-steps{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:2px 0 0;padding:0;list-style:none}
 .fw .fw-steps li{font-size:11px;text-align:center;opacity:.5;padding-top:8px;border-top:3px solid rgba(255,255,255,.12)}
 .fw .fw-steps li.done{opacity:.85;border-top-color:#2ecc71}
 .fw .fw-steps li.now{opacity:1;font-weight:700;border-top-color:var(--cos-lux,#d8bf8a)}
 .fw .fw-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
 .fw .fw-bar>i{display:block;height:100%;background:var(--cos-lux,#d8bf8a);transition:width .6s}
-.fw .fw-bar.pulse>i{width:35%;animation:fwp 1.4s ease-in-out infinite alternate}
-@keyframes fwp{from{margin-left:0}to{margin-left:65%}}
 .fw .fw-note{font-size:13px;opacity:.85;margin:0;line-height:1.4}
 .fw .fw-cam .fw-alt,.fw .fw-cam .fw-go{width:100%}
 .fw .fw-last{font-size:12px;opacity:.6;margin:0}
@@ -61,230 +49,324 @@ export const FW_CSS = `
 .fw .fw-how summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
 .fw .fw-how p{margin:4px 0;line-height:1.45}
 @media (max-width:560px){ .fw .fw-actions>button{flex:1 1 100%} .fw .fw-grid{grid-template-columns:1fr} .fw .fw-head-t{font-size:15px} }
+.fw .fw-cam,.fw .fw-sure{min-width:0;overflow-wrap:anywhere}
+.fw .fw-cam-h{flex-wrap:wrap}
+.fw .fw-vs{grid-template-columns:auto minmax(0,1fr)}
+.fw .fw-steps li{border:0;padding-top:0}
+.fw .fw-steps li.now{color:var(--cos-lux,#d8bf8a)}
+.fw .fw-cam.ok .fw-bar>i{background:#5fdc93}
+.fw .fw-last{opacity:.8}
+#fwActivity{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--cos-lux,#d8bf8a);border:1px solid var(--cos-lux-soft,#806945);background:var(--s2);padding:8px 12px;font:inherit;font-weight:750;font-size:14px;line-height:1.3;border-radius:11px;min-height:40px;cursor:pointer;flex:none;white-space:nowrap}
+#fwActivity span{font-size:12px;color:var(--tx2)}
+#fwActivity.run span{color:#f2c14e}
+#fwActivity.warn span{color:#ff998d}
+#fwJobs{border:1px solid var(--cos-hair,#383f4b);border-radius:20px;background:var(--bg,#0a0e15);color:var(--tx,#fff);padding:0 18px 18px;width:min(710px,94vw);max-height:88dvh;overscroll-behavior:contain;box-shadow:0 18px 80px rgba(0,0,0,.55)}
+#fwJobs::backdrop{background:rgba(2,5,10,.82)}
+#fwJobs .fw-title{position:sticky;top:0;z-index:1;display:flex;gap:8px;align-items:center;background:var(--bg,#0a0e15);padding:12px 0}
+#fwJobs .fw-title strong{flex:1;font-size:18px}
+#fwJobs .fw-title button{padding:7px 11px;font-size:14px}
+#fwJobs .fw-cam .fw-alt{margin-top:auto}
+#fwJobs .fw-results{display:grid;gap:10px}
+#fwJobs .fw-results>strong{margin-top:10px;font-size:16px}
+@media(max-width:619px){
+  #cosb:not(.tv):has(#fwActivity) .asof .wrap{min-height:102px}
+  #cosb:not(.tv):has(#fwActivity) .topbtns{flex-direction:column-reverse;gap:6px;align-items:stretch}
+  #fwActivity{padding:4px 6px;flex-direction:column;gap:0;font-size:13px}
+  #fwActivity span{font-size:11px}
+  #fwJobs{padding:0 12px 12px}
+  #fwJobs .fw-title strong{font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){.fw .fw-head.run .fw-dot{animation:none}.fw .fw-bar>i{transition:none}}
 `;
 
-/* The tag on one camera. tone: ok / warn / bad / run / "" */
+const pending = new Set(['queued','checking','starting','downloading','installing','restarting','verifying','updating']);
+const attention = new Set(['held','failed','timeout']);
+export const fwBusy = c => pending.has(c?.state);
+export const fwCanUpdate = (c,live) => live===true && c?.verified===true && c.state==='update' && !!c.model && !!c.serial &&
+  !!c.version && !!c.latest && c.version!==c.latest && (c.actualModel==null || c.model===c.actualModel) && (c.actualSerial==null || c.serial===c.actualSerial);
+
 export function fwWord(c){
-  const p = c && c.progress;
-  switch(c && c.state){
-    case 'current': return {text:'Up to date', tone:'ok'};
-    case 'update': return {text:'Update available', tone:'warn'};
-    case 'starting': return {text:'Starting…', tone:'run'};
-    case 'updating': return {text:p && p.percent!==null && p.percent!==undefined ? 'Downloading '+p.percent+'%' : p && p.phase==='installing' ? 'Installing' : 'Updating', tone:'run'};
-    case 'restarting': return {text:'Restarting', tone:'run'};
-    case 'done': return {text:'Updated', tone:'ok'};
-    case 'failed': return {text:'Update failed', tone:'bad'};
-    case 'cloud_bad': return {text:'Cloud file rejected', tone:'bad'};
-    case 'not_updated': return {text:'Not updated', tone:'bad'};
-    case 'timeout': return {text:'Still not back', tone:'bad'};
-    case 'offline': return {text:'Not answering', tone:'bad'};
-    case 'no_cloud': return {text:'No cloud update', tone:''};
-    default: return {text:'Not checked', tone:''};
+  const pct = c.percent ?? c.progress?.percent;
+  switch(c.state){
+    case 'current': return {text:'Up to date',tone:'ok'};
+    case 'update': return {text:'Update available',tone:'warn'};
+    case 'queued': return {text:'Queued',tone:'run'};
+    case 'checking': return {text:'Checking camera',tone:'run'};
+    case 'starting': return {text:'Starting…',tone:'run'};
+    case 'updating':
+    case 'downloading': return {text:c.progress?.phase==='installing' ? 'Installing' : pct!=null ? 'Downloading '+pct+'%' : 'Downloading',tone:'run'};
+    case 'installing': return {text:'Installing',tone:'run'};
+    case 'restarting': return {text:'Restarting',tone:'run'};
+    case 'verifying': return {text:'Verifying',tone:'run'};
+    case 'done': return {text:'Updated',tone:'ok'};
+    case 'failed': return {text:'Update failed',tone:'bad'};
+    case 'held': return {text:'On hold',tone:'bad'};
+    case 'timeout': return {text:'Not verified',tone:'bad'};
+    case 'cloud_bad': return {text:'Cloud file rejected',tone:'bad'};
+    case 'blocked': return {text:'Blocked',tone:'bad'};
+    case 'unsupported': return {text:'Unsupported',tone:''};
+    case 'offline': return {text:'Not answering',tone:'bad'};
+    case 'no_cloud': return {text:'Cloud unavailable',tone:'warn'};
+    default: return {text:'Not checked',tone:''};
   }
 }
-export const fwBusy = c => !!c && (c.state==='starting' || c.state==='updating' || c.state==='restarting');
-export const fwCanUpdate = (c, live) => live===true && !!c && c.state==='update' && !!c.latest;
-/* A cloud file the fleet has seen fail the camera's check; the tile still offers Try anyway. */
-export const fwCanTry = (c, live) => live===true && !!c && c.state==='cloud_bad' && !!c.latest;
 
-/* "GIPC-B6202.18.5.C00737.NB.261012" -> "Oct 12, 2026 build" (the date at the end orders the builds). */
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 export function fwBuild(v){
   const m = String(v||'').match(/\.(\d{2})(\d{2})(\d{2})$/);
-  if(!m || +m[2]<1 || +m[2]>12) return v ? String(v) : 'Not read';
+  if(!m || +m[2]<1 || +m[2]>12 || +m[3]<1 || +m[3]>31) return v || 'Not read';
   return MON[+m[2]-1]+' '+(+m[3])+', 20'+m[1]+' build';
 }
-/* "Helios 012 / Cam 001" -> "Cam 001", "SolarSpotter 029_4" -> "Cam 4" */
 export function fwName(n){
   const s = String(n||'').trim();
   const a = s.match(/\/\s*(.+)$/); if(a) return a[1];
   const b = s.match(/_(\d+)$/); if(b) return 'Cam '+(+b[1]);
   return s || 'Camera';
 }
-/* Which of Download, Install, Restart, Done the camera is on (0-3), or -1 when it is not updating. */
-export function fwStage(c){
-  if(!c) return -1;
-  if(c.state==='done') return 3;
-  if(c.state==='restarting') return 2;
-  if(c.state==='starting') return 0;
-  if(c.state==='updating') return c.progress && c.progress.phase==='installing' ? 1 : 0;
-  return -1;
-}
+const stamp = v => v && Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString('en-US',{
+  month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'
+})+' CT' : '';
 
-/* Where one update stands after a status answer. Before 3 minutes an unchanged, idle camera is still starting. */
-export function fwNext(c, ans, startedAt, now){
-  const age = now - startedAt;
-  const s = ans.state;
-  if(s==='done') return {state:'done', version:ans.version || c.latest, progress:null, note:null};
-  if(s==='failed') return {state:'failed', progress:null, note:ans.note};
-  if(s==='updating' || s==='restarting') return {state:s, progress:ans.progress || null, note:s==='restarting' ? 'The camera restarts to finish. This takes a few minutes.' : null};
-  if(age > 25*60*1000) return {state:'timeout', progress:null, note:'The camera has not come back with the new firmware after 25 minutes. Press Check again, or look at it on site.'};
-  if(s==='not_updated' && age > 3*60*1000) return {state:'not_updated', progress:null, note:ans.note || 'The camera is answering with its old firmware.'};
-  return {state:'updating', progress:c.progress || null, note:null};
+// A five-stage bar, not a timer. The camera only reports a numeric percentage for its download.
+export function fwStage(c){
+  if(c.state==='done') return 5;
+  if(c.state==='verifying') return 4;
+  if(c.state==='restarting') return 3;
+  if(c.state==='installing' || c.progress?.phase==='installing') return 2;
+  if(['updating','downloading','starting'].includes(c.state)) return 1;
+  return fwBusy(c) ? 0 : -1;
 }
-/* One sentence for the whole unit. */
+export function fwProgress(c){
+  const stage = fwStage(c);
+  if(stage<0) return null;
+  const part = stage===1 ? c.percent ?? c.progress?.percent ?? 0 : 0;
+  return {stage, value:stage*20+Math.max(0,Math.min(100,part))/5};
+}
 export function fwSummary(cams){
-  const n = cams.length;
-  if(!n) return {text:'This unit has no Alibi cameras to update.', tone:'warn'};
-  const up = cams.filter(c=>c.state==='update').length, off = cams.filter(c=>c.state==='offline').length;
-  const run = cams.filter(fwBusy).length, done = cams.filter(c=>c.state==='done').length;
-  const rej = cams.filter(c=>c.state==='cloud_bad').length;
-  const bad = cams.filter(c=>c.state==='failed' || c.state==='not_updated' || c.state==='timeout').length;
-  if(run) return {text:'Updating. Keep this card open to follow it; the camera keeps going if you close it.', tone:'run'};
-  if(bad) return {text:bad+' camera'+(bad===1?'':'s')+' did not update and '+(bad===1?'keeps':'keep')+' working on the old firmware. See below.', tone:'err'};
-  if(up) return {text:up+' of '+n+' camera'+(n===1?' has':'s have')+' newer firmware.'+(rej?' '+rej+' cannot take the cloud\'s file.':'')+(off?' '+off+' did not answer.':''), tone:'warn'};
-  if(rej) return {text:rej+' of '+n+' camera'+(n===1?'':'s')+' cannot take the cloud\'s file, so '+(rej===1?'it stays':'they stay')+' on the firmware they have.', tone:'err'};
-  if(done) return {text:'Done. '+(done===1?'The camera has':'The cameras have')+' the newest firmware.', tone:'ok'};
-  if(off) return {text:off+' of '+n+' camera'+(n===1?'':'s')+' did not answer. The rest are up to date.', tone:'warn'};
-  return {text:'All '+n+' camera'+(n===1?' is':'s are')+' on the newest firmware.', tone:'ok'};
+  const n=cams.length, running=cams.filter(fwBusy).length;
+  if(!n) return {text:'No cameras found for this unit.',tone:'warn'};
+  if(running && !cams.some(c=>c.camera_id && fwBusy(c))) return {text:'A camera reports an update outside the COS queue. Check again for its latest status.',tone:'run'};
+  if(running) return {text:running+' pending. You can leave this card and follow progress in Firmware activity.',tone:'run'};
+  const ready=cams.filter(c=>fwCanUpdate(c,true)).length;
+  const other=cams.filter(c=>!['current','done'].includes(c.state) && !fwCanUpdate(c,true)).length;
+  if(ready) return {text:ready+' of '+n+(n===1?' camera has':' cameras have')+' newer firmware.'+(other?' Check the other results below.':''),tone:'warn'};
+  if(other) return {text:other+' of '+n+(other===1?' needs':' need')+' review. See each camera below.',tone:'err'};
+  return {text:n===1?'This camera is up to date.':'All '+n+' cameras are up to date.',tone:'ok'};
 }
-/* Counts under the sentence: [{text, tone}] */
 export function fwChips(cams){
-  const out = [], add = (n, word, tone) => { if(n) out.push({text:n+' '+word, tone}); };
-  add(cams.filter(c=>c.state==='current' || c.state==='done').length, 'up to date', 'ok');
-  add(cams.filter(c=>c.state==='update').length, 'to update', 'warn');
-  add(cams.filter(fwBusy).length, 'updating', 'run');
-  add(cams.filter(c=>c.state==='cloud_bad' || c.state==='failed' || c.state==='not_updated' || c.state==='timeout').length, 'not updated', 'bad');
-  add(cams.filter(c=>c.state==='offline').length, 'not answering', 'bad');
+  const out=[],add=(n,word,tone)=>{ if(n) out.push({text:n+' '+word,tone}); };
+  add(cams.filter(c=>['current','done'].includes(c.state)).length,'up to date','ok');
+  add(cams.filter(c=>fwCanUpdate(c,true)).length,'to update','warn');
+  add(cams.filter(fwBusy).length,'pending','run');
+  add(cams.filter(c=>c.state==='offline').length,'not answering','bad');
+  add(cams.filter(c=>!fwBusy(c) && !['offline','current','done'].includes(c.state) && !fwCanUpdate(c,true)).length,'need review','bad');
   return out;
 }
 
 export function makeFirmware(dep){
-  const {h, boldPaint} = dep;
-  const ST = new Map();
-  const state = v => { if(!ST.has(v.k)) ST.set(v.k,{busy:'', msg:null, live:false, cams:null, sure:null, el:null, body:null, sub:null}); return ST.get(v.k); };
-  const hooks = () => dep.hooks && dep.hooks.firmware;
-  const now = () => (dep.now ? dep.now() : Date.now());
-  const wait = ms => new Promise(r=>setTimeout(r, ms));
+  const {h,boldPaint}=dep, api=dep.hooks.firmware, cards=new Map();
+  let jobs=[], loaded=false, error='', stopped=false, reading=false, revision=0, timer=null;
+  const allowed=()=>!stopped && dep.can()===true;
+  const button=(label,click,attrs={})=>h('button',{type:'button',class:'fw-alt',onclick:click,...attrs},label);
+  const message=(text,tone='')=>h('div',{class:'fw-msg '+tone,role:tone==='err'?'alert':'status',text});
+  const badge=button('Firmware',show,{id:'fwActivity','aria-haspopup':'dialog','aria-controls':'fwJobs'});
+  const results=h('div',{class:'fw-results'});
+  const refresh=button('Refresh',read,{id:'fwRefresh'});
+  const modal=h('dialog',{class:'fw',id:'fwJobs','aria-labelledby':'fwTitle',onkeydown:e=>{ if(e.key==='Escape') e.stopPropagation(); }},
+    h('div',{class:'fw-title'},h('strong',{id:'fwTitle',text:'Firmware activity'}),refresh,button('Close',()=>modal.close(),{id:'fwClose'})),results);
+  dep.header.prepend(badge);
+  dep.host.append(modal);
 
-  function box(v){
-    const f = hooks();
-    if(!f || dep.can()!==true || !v.u || v.u.s!=='v' || v.mhOnly) return null;
-    const d = state(v);
-    if(!d.el){
-      d.body = h('div',{class:'fw-body'});
-      d.sub = h('span',{class:'fl',text:'Update the cameras from the cloud'});
-      const sum = h('summary',null,h('span',{class:'ft',text:'Firmware'}),d.sub);
-      d.el = h('details',{class:'box fold desk fw',id:'cardFirmware'},sum,d.body);
-      d.el.addEventListener('toggle',()=>{ if(d.el.open && !d.cams && !d.busy) check(v, d); });
-      boldPaint(d.el, 'Firmware', sum);
+  function progress(c){
+    const p=fwProgress(c); if(!p) return null;
+    const words=['Check','Download','Install','Restart','Verify'];
+    const label=p.stage===5 ? 'Verified · 100%' : fwWord(c).text;
+    return [
+      h('div',{class:'fw-bar',role:'progressbar','aria-label':fwName(c.camera)+' firmware','aria-valuemin':'0','aria-valuemax':'100',
+        'aria-valuenow':String(p.value),'aria-valuetext':label},h('i',{style:'width:'+p.value+'%'})),
+      h('ol',{class:'fw-steps','aria-label':'Update steps'},...words.map((word,i)=>h('li',{
+        class:i<p.stage?'done':i===p.stage?'now':'',text:word,'aria-current':i===p.stage?'step':null}))),
+      p.stage===5 ? h('b',{class:'fw-note',text:'100% · New version verified'}) : null
+    ];
+  }
+
+  function tile(c,action=null,activity=false){
+    const word=fwWord(c), name=fwName(c.camera), isJob=!!c.camera_id;
+    const pair=(key,val,cls='')=>[h('dt',{text:key}),h('dd',{class:cls,text:val||'Missing'})];
+    const mismatch=(c.actualSerial && c.actualSerial!==c.serial) || (c.actualModel && c.actualModel!==c.model);
+    const showTarget=c.latest && c.version!==c.latest;
+    const last=c.last;
+    return h('div',{class:'fw-cam '+(c.state==='update'?'update':word.tone),'data-camera':c.camera_id||c.id,'data-job':isJob?c.id:null},
+      h('div',{class:'fw-cam-h'},h('b',{text:activity?c.unit+' · '+name:name,title:c.camera}),h('span',{class:'fw-tag '+word.tone,text:word.text})),
+      progress(c),
+      h('dl',{class:'fw-vs'},...pair('Model',c.model),...pair('Serial',c.serial),
+        ...pair(isJob?'Before':'Installed',fwBuild(c.version)),
+        ...(showTarget?pair(isJob?'Target':'Cloud',fwBuild(c.latest),'new'):[])),
+      mismatch ? message('Camera reported '+(c.actualModel||'unknown model')+' · '+(c.actualSerial||'unknown serial')+'. Check the COS record.','err') : null,
+      !isJob && c.verified ? h('span',{class:'fw-chip ok',text:'Model and serial verified'}) : null,
+      c.version || showTarget ? h('p',{class:'fw-code',text:[c.version,showTarget?'→ '+c.latest:''].filter(Boolean).join(' ')}) : null,
+      isJob && c.observed ? h('p',{class:'fw-note',text:'Last read · '+c.observed}) : null,
+      c.note ? h('p',{class:'fw-note',text:c.note}) : null,
+      isJob ? h('p',{class:'fw-last',text:'Queued '+stamp(c.created_at)+' · Last status '+stamp(c.updated_at)}) : null,
+      last ? h('p',{class:'fw-last',text:['Last request',stamp(last.at),last.result.replaceAll('_',' '),last.by].filter(Boolean).join(' · ')}) : null,
+      action);
+  }
+
+  function show(){
+    if(!allowed()) return;
+    if(!modal.open) modal.showModal();
+    drawActivity(); void read();
+  }
+  function drawActivity(){
+    if(!allowed()) return;
+    const active=jobs.filter(fwBusy), issues=jobs.filter(j=>attention.has(j.state)), done=jobs.filter(j=>j.state==='done');
+    const status=error?'Check status':active.length?active.length+' pending':issues.length?issues.length+' to review':'';
+    badge.className=error?'warn':active.length?'run':issues.length?'warn':'';
+    badge.setAttribute('aria-label','Firmware activity'+(status?', '+status:''));
+    badge.replaceChildren('Firmware',...(status?[h('span',{text:status})]:[]));
+    if(!modal.open) return;
+    const kids=[];
+    if(error) kids.push(message(error+(jobs.length?' Showing last known results.':''),'err'));
+    if(!loaded && !error) kids.push(message('Loading activity…','run'));
+    if(loaded && !jobs.length && !error) kids.push(message('No pending or recent updates.'));
+    if(jobs.length) kids.push(h('p',{class:'fw-note',text:'Updates continue when you leave COS. A camera finishes when COS verifies the target version. Includes up to 100 recent results from the last 7 days.'}));
+    for(const [label,group] of [['Pending',active],['Needs attention',issues],['Completed',done]]){
+      if(!group.length) continue;
+      kids.push(h('strong',{text:label+' · '+group.length}),h('div',{class:'fw-grid'},...group.map(j=>tile(j,
+        button('Open unit',()=>{modal.close();dep.open(j.unit);}),true))));
     }
-    draw(v, d);
+    const activeId=modal.getRootNode().activeElement?.closest('[data-job]')?.dataset.job;
+    results.replaceChildren(...kids);
+    if(activeId) [...results.querySelectorAll('[data-job]')].find(el=>el.dataset.job===activeId)?.querySelector('button')?.focus({preventScroll:true});
+  }
+  function schedule(){
+    clearTimeout(timer);
+    if(!allowed() || document.hidden) return;
+    timer=setTimeout(read,error?30000:jobs.some(fwBusy)?10000:modal.open?30000:120000);
+  }
+  function publish(next){
+    jobs=next.slice().sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
+    drawActivity();
+    for(const d of cards.values()){
+      // Keep a completed result on the card until the user asks for a new check.
+      for(const j of unitJobs(d)) if(fwBusy(j)) d.follow.add(j.id);
+      if(d.el.isConnected) draw(d);
+    }
+  }
+  async function read(){
+    if(!allowed() || reading || document.hidden) return;
+    const start=revision;
+    reading=true; refresh.disabled=true;
+    try{
+      const r=await api.jobs();
+      if(!allowed() || start!==revision) return;
+      if(!r.ok){ error=r.error; drawActivity(); return; }
+      error=''; loaded=true; publish(r.data);
+    }catch{ if(start===revision){ error='Firmware activity is unavailable.'; drawActivity(); } }
+    finally{ reading=false; refresh.disabled=false; schedule(); }
+  }
+  function visibility(){ if(document.hidden) clearTimeout(timer); else void read(); }
+  document.addEventListener('visibilitychange',visibility);
+  void read();
+
+  function unitJobs(d){ return jobs.filter(j=>j.unit===d.unit); }
+  function box(v){
+    if(dep.can()!==true || stopped || !v.u || v.mhOnly) return null;
+    const unit=v.k.trim().toUpperCase();
+    let d=cards.get(v.k);
+    if(!d){
+      const body=h('div',{class:'fw-body'}), sub=h('span',{class:'fl'});
+      const sum=h('summary',null,h('span',{class:'ft',text:'Firmware'}),sub);
+      const el=h('details',{class:'box fold desk fw',id:'cardFirmware'},sum,body);
+      d={unit,body,sub,el,busy:'',live:false,cams:null,sure:null,msg:'',follow:new Set()};
+      cards.set(v.k,d);
+      el.addEventListener('toggle',()=>{
+        if(!el.open){ d.sure=null; return; }
+        if(!d.busy) void check(d);
+      });
+      boldPaint(el,'Firmware',sum);
+    }
+    draw(d);
     return d.el;
   }
-  async function check(v, d){
-    if(d.busy) return;
-    d.busy = 'check'; d.sure = null; d.msg = {tone:'run', text:'Asking each camera which firmware it has and what the cloud offers…'}; draw(v, d);
+  async function check(d){
+    if(!allowed() || d.busy) return;
+    d.sure=null; d.msg=''; d.busy='check'; d.live=false; d.cams=null;
+    d.follow=new Set(unitJobs(d).filter(fwBusy).map(j=>j.id));
+    draw(d);
+    if(!reading) void read();
     try{
-      const r = await hooks().check(v.k);
-      if(!r.ok){ d.msg = {tone:'err', text:r.error}; return; }
-      const keep = new Map((d.cams||[]).filter(fwBusy).map(c=>[c.id,c]));
-      d.live = r.data.live; d.cams = r.data.cameras.map(c=>keep.get(c.id) || c);
-      d.msg = null;
-    }catch(_){ d.msg = {tone:'err', text:'The check did not finish. Press Check again.'}; }
-    finally{ d.busy = ''; draw(v, d); }
+      const r=await api.check(d.unit);
+      if(!r.ok){ d.msg=r.error; return; }
+      if(r.data.unit!==d.unit){ d.msg='The check returned a different unit. Check again.'; return; }
+      d.live=r.data.live; d.cams=r.data.cameras;
+    }catch{ d.msg='The camera check did not finish. Try again.'; }
+    finally{ d.busy=''; draw(d); }
   }
-  /* One camera: start, then follow it until the new version reads back. */
-  async function run(v, d, c){
-    const was = c.version, target = c.latest, at = now();
-    c.state = 'starting'; c.note = null; c.progress = null; draw(v, d);
-    const r = await hooks().start(c.id);
-    if(!r.ok){ c.state = 'failed'; c.note = r.error; draw(v, d); return 'failed'; }
-    if(r.data.state==='current'){ c.state = 'current'; c.version = r.data.version || c.version; c.note = r.data.note; draw(v, d); return 'done'; }
-    c.state = 'updating'; c.latest = r.data.latest || target; c.progress = r.data.progress; c.note = r.data.note; draw(v, d);
-    await wait(20000);
-    for(;;){
-      const s = await hooks().status(c.id, was, c.latest).catch(()=>null);
-      if(s && s.ok) Object.assign(c, fwNext(c, s.data, at, now()));
-      if(s && s.ok && s.data.version && c.state==='done') c.version = s.data.version;
-      draw(v, d);
-      if(!fwBusy(c)) return c.state;
-      await wait(c.state==='restarting' ? 15000 : 8000);
-    }
-  }
-  function ask(v, d, what){ if(d.busy) return; d.sure = what; draw(v, d); }
-  async function one(v, d, c){
-    if(d.busy) return;
-    d.sure = null; d.busy = 'update'; d.msg = null; draw(v, d);
-    try{ await run(v, d, c); }
-    catch(_){ c.state = 'failed'; c.note = 'COS lost track of this camera. Press Check to see where it stands.'; }
-    finally{ d.busy = ''; draw(v, d); }
-  }
-  /* One at a time. A camera that rejects the file keeps working, so the next one goes ahead; one that does not come back stops it. */
-  async function all(v, d){
-    if(d.busy) return;
-    d.sure = null; d.busy = 'update'; d.msg = null; draw(v, d);
-    const list = d.cams.filter(x=>fwCanUpdate(x, d.live)), skipped = [];
+
+  // Both confirmation buttons submit exactly the reviewed list. No browser loops start cameras.
+  async function submit(d,selected){
+    if(!allowed() || d.busy || !selected.length || unitJobs(d).some(fwBusy) || selected.some(c=>!fwCanUpdate(c,d.live))) return;
+    d.sure=null; d.msg=''; d.busy='enqueue'; d.live=false; draw(d);
     try{
-      for(const c of list){
-        const end = await run(v, d, c);
-        if(end==='timeout'){ d.msg = {tone:'err', text:fwName(c.camera)+' has not come back yet, so the rest were left as they are.'}; return; }
-        if(end!=='done') skipped.push(fwName(c.camera));
-      }
-      const ok = list.length - skipped.length;
-      d.msg = skipped.length ? {tone:'warn', text:'Updated '+ok+' of '+list.length+'. '+skipped.join(', ')+(skipped.length===1?' did':' did')+' not take the update and '+(skipped.length===1?'keeps':'keep')+' working on the old firmware.'} : null;
-    }catch(_){ d.msg = {tone:'err', text:'COS lost track of the update. Press Check to see where each camera stands.'}; }
-    finally{ d.busy = ''; draw(v, d); }
+      const r=await api.enqueue(d.unit,selected);
+      if(!allowed()) return;
+      if(!r.ok){ d.msg=r.error; d.cams=null; return; }
+      d.live=true; revision++;
+      for(const job of r.data) d.follow.add(job.id);
+      publish([...r.data,...jobs.filter(j=>!d.follow.has(j.id))]);
+    }catch{ d.cams=null; d.msg='Request unconfirmed. Check Firmware activity before trying again.'; }
+    finally{ d.busy=''; draw(d); void read(); schedule(); }
   }
-  function sure(v, d, text, yes, go){
-    return h('div',{class:'fw-sure',role:'group'},h('p',{text}),
-      h('div',{class:'fw-actions'},h('button',{class:'fw-go',type:'button',onclick:go},yes),h('button',{class:'fw-alt',type:'button',onclick:()=>{ d.sure = null; draw(v, d); }},'Cancel')));
+  function confirm(d,selected){
+    const many=selected.length>1;
+    return h('div',{class:'fw-sure',role:'group'},
+      h('p',{text:many?'Update '+selected.length+' cameras one at a time?':'Update '+fwName(selected[0].camera)+'?'}),
+      ...selected.map(c=>h('p',{class:'fw-code',text:fwName(c.camera)+' · '+c.model+' · '+c.serial+' → '+c.latest})),
+      h('p',{text:'Each camera goes offline during restart. This cannot be undone. COS rechecks the offer, then the camera downloads from its own cloud.'+
+        (many?' The next camera waits for verification. A problem puts the rest on hold.':'')}),
+      h('div',{class:'fw-actions'},button(many?'Update '+selected.length:'Update now',()=>submit(d,selected),{class:'fw-go'}),
+        button('Cancel',()=>{d.sure=null;draw(d);})));
   }
-  function camRow(v, d, c){
-    const w = fwWord(c), name = fwName(c.camera), busy = fwBusy(c);
-    const tone = busy ? 'run' : c.state==='update' ? 'update' : w.tone==='bad' ? 'bad' : w.tone==='ok' ? 'ok' : '';
-    const kids = [h('div',{class:'fw-cam-h'},h('b',{text:name, title:c.camera||''}),h('span',{class:'fw-tag '+w.tone,text:w.text}))];
-    const vs = [h('dt',{text:'Now'}),h('dd',{text:fwBuild(c.version)})];
-    const showNew = c.latest && c.latest!==c.version && c.state!=='done';
-    if(showNew) vs.push(h('dt',{text:'New'}),h('dd',{class:'new',text:fwBuild(c.latest)}));
-    else if(c.state==='current' || c.state==='done') vs.push(h('dt',{text:'Cloud'}),h('dd',{text:'Nothing newer'}));
-    kids.push(h('dl',{class:'fw-vs'},...vs));
-    if(c.version || showNew) kids.push(h('p',{class:'fw-code',text:[c.version, showNew ? '→ '+c.latest : ''].filter(Boolean).join(' ')}));
-    const st = fwStage(c);
-    if(st>=0 && c.state!=='done'){
-      kids.push(h('ol',{class:'fw-steps','aria-label':'Update steps'},...['Download','Install','Restart','Done'].map((t,i)=>h('li',{class:i<st?'done':i===st?'now':'',text:t}))));
-      const p = c.progress, pct = st===0 && p && p.percent!==null && p.percent!==undefined ? p.percent : null;
-      kids.push(h('div',{class:'fw-bar'+(pct===null?' pulse':''),role:'progressbar','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':pct===null?null:String(pct)},h('i',{style:pct===null?null:'width:'+pct+'%'})));
-      kids.push(h('p',{class:'fw-note',text:p && p.text ? p.text : c.state==='restarting' ? 'Restarting to finish. It is offline for a few minutes.' : 'Waiting for the camera'}));
+
+  function draw(d){
+    if(!allowed()) return;
+    const recent=unitJobs(d);
+    const overlays=new Map();
+    for(const j of recent){
+      if(overlays.has(j.camera_id)) continue;
+      const cam=d.cams?.find(c=>c.id===j.camera_id);
+      if(fwBusy(j) || d.follow.has(j.id) || (j.state==='done' && cam?.state==='current' && cam.verified &&
+        cam.model===j.model && cam.serial===j.serial && cam.version===j.latest)) overlays.set(j.camera_id,j);
     }
-    if(c.note) kids.push(h('p',{class:'fw-note',text:c.note}));
-    if(fwCanUpdate(c, d.live)){
-      if(d.sure===c.id) kids.push(sure(v, d, 'Update '+name+' to the '+fwBuild(c.latest)+'? It goes offline for a few minutes while it restarts. This cannot be undone.', 'Update now', ()=>one(v, d, c)));
-      else kids.push(h('button',{class:'fw-go',type:'button',disabled:!!d.busy,onclick:()=>ask(v, d, c.id)},'Update '+name));
-    } else if(fwCanTry(c, d.live)){
-      if(d.sure===c.id) kids.push(sure(v, d, 'Try the cloud\'s file on '+name+' anyway? If the camera rejects it again, it keeps working on what it has.', 'Try it', ()=>one(v, d, c)));
-      else kids.push(h('button',{class:'fw-link',type:'button',disabled:!!d.busy,onclick:()=>ask(v, d, c.id)},'Try anyway'));
-    }
-    if(c.last && !busy){
-      const at = c.last.at ? new Date(c.last.at) : null;
-      const when = at && !isNaN(at) ? at.toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'}) : '';
-      const word = c.last.result==='done' ? 'updated'+(c.last.after?' to the '+fwBuild(c.last.after):'') : c.last.result==='started' ? (c.last.ok?'update started':'camera refused') : c.last.result.replace('_',' ');
-      kids.push(h('p',{class:'fw-last',text:'Last from COS: '+[when, word, c.last.by ? 'by '+c.last.by : ''].filter(Boolean).join(' · ')}));
-    }
-    return h('div',{class:'fw-cam '+tone},...kids);
-  }
-  function draw(v, d){
-    const cams = d.cams || [], kids = [];
-    const sum = d.busy==='check' && !d.cams ? {tone:'run', text:'Checking each camera…'} : d.cams ? fwSummary(cams) : {tone:'', text:'Open to check each camera against the newest firmware its maker\'s cloud offers.'};
-    const head = h('div',{class:'fw-head '+(sum.tone||''),role:'status'},h('span',{class:'fw-dot','aria-hidden':'true'}),
-      h('div',null,h('div',{class:'fw-head-t',text:sum.text}),d.cams && cams.length ? h('div',{class:'fw-chips'},...fwChips(cams).map(x=>h('span',{class:'fw-chip '+x.tone,text:x.text}))) : null));
-    kids.push(head);
-    if(d.sub) d.sub.textContent = !d.cams ? 'Update the cameras from the cloud' : cams.some(fwBusy) ? 'Updating…' : (()=>{ const n = cams.filter(c=>fwCanUpdate(c, d.live)).length; return n ? n+' update'+(n===1?'':'s')+' ready' : sum.tone==='ok' ? 'All up to date' : 'See where each camera stands'; })();
-    const can = cams.filter(c=>fwCanUpdate(c, d.live));
-    if(d.sure==='all') kids.push(sure(v, d, 'Update '+can.length+' cameras, one at a time? Each goes offline for a few minutes while it restarts, and the next starts when it is back. This cannot be undone.', 'Update '+can.length, ()=>all(v, d)));
-    else {
-      const row = h('div',{class:'fw-actions'});
-      if(can.length>1) row.append(h('button',{class:'fw-go',type:'button',disabled:!!d.busy,onclick:()=>ask(v, d, 'all')},'Update all '+can.length));
-      row.append(h('button',{class:'fw-alt',type:'button',disabled:!!d.busy,onclick:()=>check(v, d)},d.busy==='check' ? 'Checking…' : d.cams ? 'Check again' : 'Check firmware'));
-      kids.push(row);
-    }
-    if(d.msg && !(d.busy==='check' && !d.cams)) kids.push(h('div',{class:'fw-msg '+(d.msg.tone||''),role:d.msg.tone==='err'?'alert':'status',text:d.msg.text}));
-    if(d.cams && !d.live && cams.some(c=>c.state==='update')) kids.push(h('div',{class:'fw-msg warn',text:'Firmware updates are switched off for now, so this unit shows what is offered without an Update button.'}));
-    if(cams.length) kids.push(h('div',{class:'fw-grid'},...cams.map(c=>camRow(v, d, c))));
-    kids.push(h('details',{class:'fw-how'},h('summary',{text:'How it works'}),
-      h('p',{text:'Each camera asks its maker\'s cloud for the newest firmware, downloads it and checks it before it installs anything. It restarts to finish, so it is offline for a few minutes. An update cannot be undone.'}),
-      h('p',{text:'If a camera rejects the file, it keeps working on what it has. COS sends the same request as the camera\'s own Cloud Upgrade button, so a file the camera rejects fails there too.'})));
+    const cams=[...overlays.values(),...(d.cams||[]).filter(c=>!overlays.has(c.id))];
+    const busy=cams.some(fwBusy);
+    if(busy) d.sure=null;
+    const eligible=busy || d.busy ? [] : cams.filter(c=>fwCanUpdate(c,d.live));
+    const sum=d.busy==='enqueue'?{text:'Saving the request…',tone:'run'}:
+      d.busy==='check' && !busy ? {text:'Checking model, serial number and firmware…',tone:'run'}:
+      d.cams || cams.length ? fwSummary(cams) : {text:'Check each camera against its cloud offer.',tone:''};
+    d.sub.textContent=busy?'Update pending':eligible.length?eligible.length+' ready':sum.tone==='ok'?'Up to date':'Check cameras and updates';
+    const kids=[h('div',{class:'fw-head '+sum.tone,role:'status'},h('span',{class:'fw-dot','aria-hidden':'true'}),
+      h('div',null,h('div',{class:'fw-head-t',text:sum.text}),cams.length?h('div',{class:'fw-chips'},...fwChips(cams).map(x=>h('span',{class:'fw-chip '+x.tone,text:x.text}))):null))];
+    if(d.msg) kids.push(message(d.msg,'err'));
+    if(!d.msg && !d.busy && !d.live && cams.some(c=>c.state==='update')) kids.push(message('Updates are turned off for this unit.','warn'));
+    if(d.sure==='all' && eligible.length>1 && eligible.length<=8) kids.push(confirm(d,eligible));
+    else kids.push(h('div',{class:'fw-actions'},
+      eligible.length>1 && eligible.length<=8 ? button('Update all '+eligible.length,()=>{d.sure='all';draw(d);},{class:'fw-go'}) : null,
+      button(d.busy==='check'?'Checking…':d.cams?'Check again':'Check firmware',()=>check(d),{disabled:!!d.busy}),
+      button('Firmware activity',show,{class:'fw-link'})));
+    if(cams.length) kids.push(h('div',{class:'fw-grid'},...cams.map(c=>tile(c,!eligible.includes(c)?null:
+      d.sure===c.id?confirm(d,[c]):button('Update '+fwName(c.camera),()=>{d.sure=c.id;draw(d);},{class:'fw-go'})))));
+    kids.push(h('details',{class:'fw-how'},h('summary',{text:'How updates work'}),
+      h('p',{text:'COS checks the model, serial number and version before each update. The camera fetches the current cloud file. COS cannot lock that file to a version.'}),
+      h('p',{text:'The bar tracks stages. Only the download shows a camera-reported percentage. COS checks the installed version before marking the update complete.'})));
     d.body.replaceChildren(...kids);
   }
-  return {box};
+  function destroy(){
+    stopped=true; clearTimeout(timer); document.removeEventListener('visibilitychange',visibility);
+    if(modal.open) modal.close();
+    badge.remove(); modal.remove(); cards.clear(); jobs=[];
+  }
+  return {box,destroy};
 }
