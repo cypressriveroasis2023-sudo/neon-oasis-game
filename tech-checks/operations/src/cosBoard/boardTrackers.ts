@@ -44,3 +44,35 @@ export function trackerNeedSteps(u: Pick<TrackerItem, 'need' | 'unitNumber' | 't
     default: return [`${name} changed since the list was read.`, 'Tap Fix again.'];
   }
 }
+
+/* Recons on the Fix list (James, 15 Dec 2026: "Yes" to having the Fix list say what to do for each Recon). A Recon
+   shows Unknown when one of its site's detectors is silent or never reported, and Down when its detectors report
+   offline. Pure: it words what the server sent; it decides nothing and sends nothing. */
+export type ReconDetectorItem = {name: string; status: string; observedAt: string | null; battery: number | null};
+export type ReconItem = {unitNumber: string; status: string; site: string; detectors: ReconDetectorItem[]};
+const RECON_WINDOW_MS = 6 * 60 * 60 * 1000, LOW_BATTERY = 15;
+
+function ago(at: string, now: number): string {
+  const min = Math.max(0, Math.floor((now - Date.parse(at)) / 60000));
+  return min < 60 ? min + ' min ago' : min < 2880 ? Math.floor(min / 60) + ' hr ago' : Math.floor(min / 1440) + ' days ago';
+}
+
+/** One {what, do} for each detector that keeps this Recon from reading online, in plain words. */
+export function reconProblems(u: ReconItem, now = Date.now()): {what: string; do: string}[] {
+  const site = u.site || 'its site';
+  if (!u.detectors.length) return [{what: `${u.unitNumber} has no Reconeyez site linked to it in COS.`,
+    do: 'Make sure its site in Reconeyez is named with its number (like RII022), then tap Fix again.'}];
+  const out: {what: string; do: string}[] = [];
+  for (const d of u.detectors) {
+    if (!d.observedAt) { out.push({what: `${d.name} has never reported to Reconeyez.`,
+      do: `If it was swapped out, remove it from ${site} in Reconeyez. If not, check it is switched on and paired to the site.`}); continue; }
+    const stale = now - Date.parse(d.observedAt) > RECON_WINDOW_MS, when = ago(d.observedAt, now);
+    if (d.battery !== null && d.battery <= LOW_BATTERY) out.push({what: `${d.name} battery is at ${d.battery}%, last heard ${when}.`,
+      do: 'Swap or charge its battery at the site.'});
+    else if (stale) out.push({what: `${d.name} last reported ${when}.`, do: 'Check it at the site: power, signal and that it is still mounted.'});
+    else if (d.status === 'offline') out.push({what: `${d.name} reports offline (${when}).`, do: 'Check it at the site: battery, signal and that nothing blocks it.'});
+    else if (d.status !== 'online') out.push({what: `${d.name} sent a reading COS could not use (${when}).`, do: 'Open it in Reconeyez to check it.'});
+  }
+  return out.length ? out : [{what: `All of ${u.unitNumber}'s detectors reported in the last few hours.`,
+    do: 'It shows on the board after its next run, within about 10 minutes.'}];
+}
