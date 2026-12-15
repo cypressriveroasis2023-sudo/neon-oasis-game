@@ -11,14 +11,14 @@ test('the board carries no fleet data and reads nothing itself', () => {
   // This repository is public. Unit names, customers, addresses and IPs reach the board from the signed-in feed only.
   const files = readdirSync(new URL('../src/cosBoard/', import.meta.url), {recursive: true}).map(name => String(name).replace(/\\/g, '/')).sort();
   assert.deepEqual(files, [
-    'boardApp.ts', 'boardBold.ts', 'boardCamSet.ts', 'boardCard.ts', 'boardData.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFirmware.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardMatch.ts', 'boardPlan.ts', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
+    'boardApp.ts', 'boardBold.ts', 'boardCamSet.ts', 'boardCard.ts', 'boardData.ts', 'boardDesk.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFirmware.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardMatch.ts', 'boardPlan.ts', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts', 'deskCoverage.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
     'managerStockPhone.ts',
   ]);
   const map = JSON.parse(read('../src/cosBoard/boardMap.json'));
   // A plain base map of Texas and its projection numbers. No pins, units or sites.
   assert.deepEqual(Object.keys(map).sort(), ['N', 'W', 'counties', 'h', 'hl', 'hwy', 'kx', 'lakes', 'land', 'places', 'rivers', 'roads', 'states', 'urban', 'w']);
-  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts'), read('../src/cosBoard/boardBold.ts'), read('../src/cosBoard/boardCamSet.ts'), read('../src/cosBoard/boardMatch.ts'), read('../src/cosBoard/boardFirmware.ts')]) {
+  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts'), read('../src/cosBoard/boardBold.ts'), read('../src/cosBoard/boardCamSet.ts'), read('../src/cosBoard/boardMatch.ts'), read('../src/cosBoard/boardFirmware.ts'), read('../src/cosBoard/boardDesk.ts'), read('../src/cosBoard/deskCoverage.ts')]) {
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|googleapis|gstatic|supabase\.co|execute_sql/i);
   }
 });
@@ -77,8 +77,8 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
   // The board's own width decides, read again whenever it changes.
   assert.match(app, /const across = \$\("cosb"\)\.getBoundingClientRect\(\)\.width, on = across >= 840;/);
   assert.match(app, /\$\("cosb"\)\.classList\.toggle\("roomy", across >= 1200\);/);
-  assert.match(app, /new ResizeObserver\(\(\)=>\{ measureWide\(\);/);
-  assert.match(app, /cleanups\.push\(\(\)=>seen\.disconnect\(\)\);/);
+  assert.match(app, /new ResizeObserver\(\(\)=>\{\s*if\(frame\) return;\s*frame=requestAnimationFrame\(\(\)=>\{\s*frame=0; measureWide\(\);/);
+  assert.match(app, /cleanups\.push\(\(\)=>\{ seen\.disconnect\(\); cancelAnimationFrame\(frame\); \}\);/);
   // One map. Beside the list on a wide Board tab, otherwise on its own tab; beside the list the count tiles choose what it shows.
   // The map lives on the board on a phone too: the desk case names boardSide, the phone case boardList (after the list, James 3 Dec).
   assert.match(app, /const block=\$\("mapBlock"\), home = side \? \$\("boardSide"\) : onBoard \? \$\("boardList"\) : \$\("viewMap"\);/);

@@ -153,10 +153,12 @@ Deno.serve(async request => {
   }
   const {data:cred} = await db.rpc('get_camera_playback_secrets');
   const c0 = Array.isArray(cred) ? cred[0] : cred;
-  if (!c0?.username) return reply({error:'Camera login unavailable.'},503);
-  const all = [c0.password,...((c0.alt_passwords ?? []) as string[])];
+  if (action === 'check' && !c0?.username) return reply({error:'Camera login unavailable.'},503);
+  const all = [c0?.password,...((c0?.alt_passwords ?? []) as string[])];
 
   async function open(cam: Camera, write: boolean) {
+    // A missing login must still let the worker record a hold or reach its deadline.
+    if (!c0?.username) throw new Error('Camera login unavailable');
     const recorder=cam.device_type==='NVR' && /^ALI-NR/.test(cam.device_model ?? '');
     if (write && !bound(cam)) throw new Error('Unverified camera');
     const [tg] = await rpc('cos_wall_targets_v1',{p_limit:1,p_camera:cam.id});
