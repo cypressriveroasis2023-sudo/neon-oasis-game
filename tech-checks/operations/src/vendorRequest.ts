@@ -77,11 +77,11 @@ export async function verifyVendorGmail(check: VendorCheck): Promise<VendorCheck
 }
 
 // The unit's saved Eyeforce account number (EYE...). Set once; Remove account and Swap unit fill it in.
-export type VendorAccount = {product?: string; address?: string; customer?: string; site?: string; shared?: number; job?: string; sim?: string; issue?: string; eye: string | null; by?: string | null; at?: string | null; how?: string | null};
+export type VendorAccount = {product?: string; address?: string; customer?: string; site?: string; shared?: number; review?: string; job?: string; sim?: string; issue?: string; eye: string | null; by?: string | null; at?: string | null; how?: string | null};
 const field = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, 250) : undefined;
 const account = (v: any): VendorAccount => ({
   product: field(v?.product), customer: field(v?.customer), address: field(v?.address), site: field(v?.site),
-  job: field(v?.job), sim: field(v?.sim), shared: Number(v?.shared) || 0, issue: field(v?.issue),
+  review: field(v?.review), job: field(v?.job), sim: field(v?.sim), shared: Number(v?.shared) || 0, issue: field(v?.issue),
   eye: v && typeof v.eye === 'string' && /^EYE\d{3,8}$/.test(v.eye) ? v.eye : null,
   by: v && typeof v.by === 'string' ? v.by.slice(0, 80) : null, at: v && typeof v.at === 'string' ? v.at : null, how: v && typeof v.how === 'string' ? v.how : null});
 export async function vendorAccount(unit: string, product?: string): Promise<VendorAccount> {

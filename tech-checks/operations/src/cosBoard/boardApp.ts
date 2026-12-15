@@ -2068,7 +2068,8 @@ function vendorAccountRow(v){
       h("button",{class:"lk",type:"button",onclick:()=>{VEN.account=null; vendorAccountLoad(v.name); drawPanel();}},"Check again"));
     return wrap;
   }
-  wrap.append(h("p",{class:"note"},a.eye ? h("b",{text:a.eye}) : "No verified number for this site.",
+  if(!a.eye && a.review) wrap.append(h("p",{class:"note s-issues",role:"status",text:a.review}));
+  wrap.append(h("p",{class:"note"},a.eye ? h("b",{text:a.eye}) : a.review ? "Have a confirmed number?" : "No verified number for this site.",
     a.eye ? (a.how==="verified_site" ? " · verified for this site" : a.by ? " · saved by "+a.by : "") : "", " ",
     h("button",{class:"lk",type:"button",onclick:()=>{ VEN.acct={text:a.eye||"",err:"",busy:false}; drawPanel(); }},a.eye?"Change":"Add it")));
   return wrap;

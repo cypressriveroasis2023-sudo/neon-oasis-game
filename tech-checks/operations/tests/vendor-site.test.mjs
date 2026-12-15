@@ -33,13 +33,13 @@ before(async () => {
     create table app_private.cos_mhelp_unit_link(unit_key text primary key, mhelp_product_id text unique);
     create table app_private.cos_mhelp_field_list(mhelp_product_id text primary key, customer text, source_address text,
       placement text default 'FIELD', lifecycle text default 'UNFLAGGED', hold_reason text);`);
-  for (const v of [1,2,3,4,4]) {
+  for (const v of [1,2,3,4,4,5,5,6,6]) {
     await db.exec(readFileSync(new URL('../../database-maintenance/cos-vendor-requests-v'+v+'.sql', import.meta.url),'utf8'));
   }
 });
 after(async () => db?.close());
 beforeEach(async () => {
-  await db.exec(`truncate public.profiles, public.camera_devices, app_private.cos_mhelp_unit_link, app_private.cos_mhelp_field_list,
+  await db.exec(`truncate app_private.vendor_assignment_notes, public.profiles, public.camera_devices, app_private.cos_mhelp_unit_link, app_private.cos_mhelp_field_list,
       app_private.vendor_verified_accounts, app_private.vendor_unit_accounts, app_private.vendor_unit_account_log, app_private.vendor_requests;
     insert into app_private.cos_mhelp_unit_link values ('DEMO 01','101'),('DEMO 02','102');
     insert into app_private.cos_mhelp_field_list(mhelp_product_id,customer,source_address)
@@ -152,4 +152,42 @@ test('a conflicting destination or a reassignment during send leaves both sides 
   assert.equal((await swap(id)).ok,false);
   assert.equal((await details()).eye,'EYE10001');
   assert.equal((await details('Demo 02')).eye,null);
+});
+
+test('Recon card reads, form cameras and saves share one exact key, even with a site suffix', async () => {
+  await db.exec(`insert into app_private.cos_mhelp_unit_link values ('RII-005 - Example Yard','103');
+    insert into public.camera_devices(unit_key,device_name) values ('RII-005 - Example Yard','Office'), ('RII-0050','Other');
+    update app_private.cos_mhelp_field_list set customer='Example - Gate Code 1234: Example Yard',source_address='2 Road - GATE 5678#' where mhelp_product_id='103';
+    insert into app_private.vendor_verified_accounts(unit_key,product,customer,address,eye,evidence_ref,site)
+    select 'RII005EXAMPLEYARD','103',customer,source_address,'EYE90001','synthetic/rii','Example Yard' from app_private.cos_mhelp_field_list where mhelp_product_id='103'`);
+  const d = await details('RII-005','103');
+  assert.equal(d.eye,'EYE90001');
+  assert.equal(d.customer, 'Example: Example Yard');
+  assert.equal(d.address, '2 Road');
+  assert.equal((await details('RII-005','101')).eye,null);
+  assert.deepEqual((await value("public.cos_vendor_unit_cameras_v1('RII-005')")).map(x=>x.name),['Office']);
+  await save('', 'RII-005');
+  assert.equal((await details('RII-005 - Example Yard')).eye,null);
+  await save('EYE90002','RII-005');
+  assert.equal((await details('RII-005 - Example Yard')).eye,'EYE90002');
+  await db.exec("insert into public.camera_devices(unit_key,device_name) values ('RII-005 - Another Yard','Gate')");
+  assert.equal((await details('RII-005')).eye,null);
+  assert.deepEqual(await value("public.cos_vendor_unit_cameras_v1('RII-005')"),[]);
+});
+
+test('past site numbers are only hints, never a live account or inherited on a move', async () => {
+  await db.exec(`insert into app_private.vendor_assignment_notes(unit_key,product,customer,address,note,evidence_ref)
+    values ('DEMO02','102','Example','1 Road','EYE12345 was cancelled.','synthetic/history')`);
+  const d = await details('Demo 02');
+  assert.equal(d.review, 'EYE12345 was cancelled.');
+  assert.equal(d.eye, null);
+  assert.deepEqual(await value("public.cos_vendor_account_v1('Demo 02')"),{eye:null});
+  assert.equal(await value("has_table_privilege('authenticated','app_private.vendor_assignment_notes','SELECT')"),false);
+  await db.exec("update app_private.cos_mhelp_field_list set source_address='Updated' where mhelp_product_id='102'");
+  assert.equal((await details('Demo 02')).review,undefined);
+  await db.exec("update app_private.cos_mhelp_field_list set source_address='1 Road' where mhelp_product_id='102'");
+  await save('EYE20002','Demo 02');
+  assert.equal((await details('Demo 02')).review,undefined);
+  await save('', 'Demo 02');
+  assert.equal((await details('Demo 02')).review,undefined);
 });

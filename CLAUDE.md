@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15** — Vendor accounts v5 and v6 resolve short Recon labels and display assignment-specific review notes. Historical numbers must stay out of live forms. See tech-checks/docs/db-changes/20261215_vendor_account_review.md.
+
 - **2026-12-15** — InHand Routers now opens an exact A# repair from each flagged row and field camera warning. Rebuilt Operations dist. Keep the Owner and IT host versions in sync for `?routerView=1` and retain serial validation and readback.
 
 - **2026-12-15** — Router Check & Fix on the unit card and InHand Routers. Owner/IT review by exact A#, with explicit confirmation and readback through existing actions. Rebuilt Operations dist. Read-only evidence and rollback in `tech-checks/docs/db-changes/20261215_router_check_steps.sql`. Keep Witness, Wall-E and verified alternate providers separate from missing InHand links.
