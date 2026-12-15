@@ -37,7 +37,7 @@ function useRouterCoverage() {
       const details = result.ok ? result.data : null;
       const warning = !result.ok && !result.denied ? result.message : '';
       const placements: RouterPlacements = new Map();
-      if (!details?.inventory && !warning) {
+      if (!details?.inventory) {
         try {
           const {data} = await api.get('/api/field-map');
           for (const row of [...(data?.inventoryItems || []), ...(data?.items || [])]) {

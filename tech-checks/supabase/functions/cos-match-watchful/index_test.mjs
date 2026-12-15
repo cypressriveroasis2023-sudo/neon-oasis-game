@@ -15,6 +15,7 @@ const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8').repl
 const compiled = ts.transpileModule(source, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None}}).outputText;
 const L = '/LAPI/V1.0/';
 const P = {
+  caps: L + 'System/Capabilities',
   info: L + 'System/DeviceInfo', rule: L + 'Channels/0/Smart/IntrusionDetection/Rule',
   intrusion: L + 'Channels/0/Smart/IntrusionDetection/WeekPlan',
   outputs: L + 'Channels/0/Smart/IntrusionDetection/LinkageActions',
@@ -26,9 +27,9 @@ const days = extra => [1, 2, 3, 4, 5, 6, 7].map(ID => ({ID, Num: 1, TimeSectionI
 const fullPlan = () => ({Enabled: 1, Num: 7, Days: [1, 2, 3, 4, 5, 6, 7].map(ID => ({ID, Num: 4,
   TimeSectionInfos: Array.from({length: 4}, (_, i) => ({Begin: i ? U : '00:00:00', End: i ? U : END}))}))});
 const fullLink = () => ({Num: 4, Actions: [
-  {ActID: 16, Enabled: 1}, {ActID: 25, Enabled: 0, ActParam: {Enabled: 0, Interval: 10, Luminance: 50}},
+  {ActID: 16, Enabled: 1}, {ActID: 25, Enabled: 1, ActParam: {Enabled: 1, Interval: 10, Luminance: 50}},
   {ActID: 28, Enabled: 1, ActParam: {TimeMode: 0, AudioCustomInfo: {Num: 7, Days: days({AudioActParamInfo: {AudioFileID: 2, WarnCount: 3, AudioVolume: 90}})}}},
-  {ActID: 29, Enabled: 0, ActParam: {TimeMode: 0, LightCustomInfo: {LightActParamInfo: {Interval: 10}, LightWeekPlanInfo: {Num: 7, Days: days({})}}}},
+  {ActID: 29, Enabled: 1, ActParam: {TimeMode: 0, LightCustomInfo: {LightActParamInfo: {Interval: 10}, LightWeekPlanInfo: {Num: 7, Days: days({})}}}},
 ]});
 const legacyOf = native => ({DayNum: 7, Day: native.Days.map(d => ({ID: M.wdayOf(d.ID), SectionNum: d.TimeSectionInfos.length, TimeSection: copy(d.TimeSectionInfos)}))});
 const allDay = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, ['00:00:00-' + END]]));
@@ -41,6 +42,7 @@ const CAM = {id: 1, unit_key: 'HELIOS 012', device_name: 'Lab camera', device_mo
 
 function harness(options = {}) {
   const pages = new Map([
+    [P.caps, {IsSupportedLightAlarm: 1, IsSupportedAudioAlarm: 1}],
     [P.info, {SerialNumber: 'TEST-SERIAL', DeviceModel: 'ALI-PB50-LUAIS-D'}], [P.rule, {Enabled: 1}],
     [P.intrusion, fullPlan()], [P.outputs, fullLink()], [P.disarm, {Mode: 0}], [P.legacy, legacyOf(fullPlan())],
   ]);
@@ -122,6 +124,7 @@ function harness(options = {}) {
   return {
     state,
     async call(body = {action: 'preview', unit: 'HELIOS 012'}, headers = {Authorization: 'Bearer fixture-token'}) {
+      if (!options.staleClient && ['preview', 'apply'].includes(body.action)) body = {enable_supported_warnings: true, ...body};
       const response = await state.handler(new Request('https://example.supabase.co/functions/v1/cos-match-watchful', {method: 'POST', headers: {...headers, 'Content-Type': 'application/json'}, body: JSON.stringify(body)}));
       return {status: response.status, body: await response.json()};
     },
@@ -166,7 +169,7 @@ test('comparison storage failure remains visible rather than claiming a fresh sa
 test('an inconsistent action count remains held even with a readable sound plan', async () => {
   const outputs = fullLink(); outputs.Actions = outputs.Actions.filter(a => a.ActID !== 29);
   const h = harness({pages: {[P.outputs]: outputs}}); const r = await h.call(); const cam = r.body.cameras[0];
-  assert.equal(cam.result, 'partly'); assert.equal(cam.outputs.light, false);
+  assert.equal(cam.result, 'partly'); assert.equal(cam.outputs.light, true);
   assert.equal(cam.pages.outputs.result, 'held');
   assert.match(cam.pages.outputs.note, /action count/);
   assert.equal(cam.pages.outputs.acts.length, 1);
@@ -264,7 +267,7 @@ test('missing readback after a PUT never becomes verified success or an invented
 
 test('matching times with a changed light switch or sound volume fail exact post-write verification', async () => {
   const h = harness({armed, afterPut: (path, value) => {
-    if (path === P.outputs) value.Actions.find(a => a.ActID === 29).Enabled = 1;
+    if (path === P.outputs) value.Actions.find(a => a.ActID === 29).Enabled = 0;
     return value;
   }});
   const r = await h.call({action: 'apply', unit: 'HELIOS 012'}); const cam = r.body.cameras[0];
@@ -679,4 +682,167 @@ test('a changed voice clip is distinguished from a time mismatch even with valid
   const cam = (await h.call(applyUnit)).body.cameras[0];
   assert.equal(cam.result, 'needs_a_person');
   assert.match(cam.pages.outputs.note, /weekly times match.*audio file ID changed/);
+});
+
+function offWarnings() {
+  const link = fullLink();
+  link.Actions.push({ActID: 24, Enabled: false, ActParam: {Enabled: '0', AudioFileID: 2, WarnCount: 3}},
+    {ActID: 0, Enabled: 0}, {ActID: 1, Enabled: false});
+  link.Num = link.Actions.length;
+  const action = id => link.Actions.find(a => a.ActID === id);
+  action(25).Enabled = '0'; action(25).ActParam.Enabled = 0;
+  action(28).Enabled = 0; action(29).Enabled = false;
+  return link;
+}
+
+test('matching hours with warnings off still require activation, exact verification, and reversible backup', async () => {
+  const initial = offWarnings(), h = harness({pages: {[P.outputs]: initial}});
+  const preview = (await h.call()).body.cameras[0];
+  assert.equal(preview.pages.intrusion.result, 'matches');
+  assert.equal(preview.pages.outputs.result, 'would_change');
+  assert.ok(preview.pages.outputs.acts.every(a => !a.on && a.follows_week));
+  assert.equal(h.state.puts.length, 0); assert.deepEqual(h.state.pages.get(P.outputs), initial);
+  const applied = (await h.call(applyUnit)).body, cam = applied.cameras[0];
+  assert.equal(cam.result, 'matched');
+  assert.equal(cam.pages.outputs.result, 'matched');
+  assert.ok(cam.pages.outputs.acts.every(a => a.on && a.follows_week));
+  assert.deepEqual(h.state.puts.map(w => w.path), [P.outputs]);
+  const expected = copy(initial), action = id => expected.Actions.find(a => a.ActID === id);
+  action(24).Enabled = true; action(24).ActParam.Enabled = '1';
+  action(25).Enabled = '1'; action(25).ActParam.Enabled = 1;
+  action(28).Enabled = 1; action(29).Enabled = true;
+  assert.deepEqual(h.state.puts[0].data, expected);
+  assert.deepEqual(h.state.puts[0].runsBeforePut[0].cameras[0].pages.outputs.before, initial);
+  assert.deepEqual(h.state.runs.get(applied.run_id).cameras[0].pages.outputs.after, expected);
+  assert.equal((await h.call(applyUnit)).body.cameras[0].pages.outputs.result, 'matches');
+  assert.equal(h.state.puts.length, 1);
+  assert.equal((await h.call({action: 'undo', run_id: applied.run_id})).body.cameras[0].result, 'undone');
+  assert.deepEqual(h.state.pages.get(P.outputs), initial);
+});
+
+test('matching hours and one working switch cannot conceal a failed warning switch readback', async () => {
+  for (const id of [24, 25, 28, 29]) {
+    const h = harness({pages: {[P.outputs]: offWarnings()}, afterPut(path, link) {
+      if (path === P.outputs) {
+        const a = link.Actions.find(item => item.ActID === id);
+        if (id === 24 || id === 25) a.ActParam.Enabled = id === 24 ? '0' : 0;
+        else a.Enabled = id === 28 ? 0 : false;
+      }
+      return link;
+    }});
+    const cam = (await h.call(applyUnit)).body.cameras[0];
+    assert.equal(cam.pages.outputs.result, 'not_confirmed', String(id));
+    assert.equal(cam.result, 'needs_a_person');
+    assert.equal(h.state.log.at(-1).ok, false);
+    assert.equal(h.state.puts.length, 1);
+  }
+});
+
+test('new warning activation requires enabled detection, no override, exact model and a current matching intrusion page', async () => {
+  const initial = offWarnings();
+  for (const pages of [
+    {[P.rule]: {Enabled: 0}}, {[P.disarm]: {Mode: 1}},
+    {[P.info]: {SerialNumber: CAM.device_serial, DeviceModel: 'ALI-OTHER-MODEL'}},
+    {[P.intrusion]: undefined},
+  ]) {
+    const h = harness({pages: {[P.outputs]: initial, ...pages}});
+    const cam = (await h.call(applyUnit)).body.cameras[0];
+    assert.notEqual(cam.result, 'matched');
+    assert.deepEqual(h.state.pages.get(P.outputs), initial);
+    assert.equal(h.state.puts.length, 0);
+  }
+  const h = harness({pages: {[P.outputs]: initial}, beforeRead(path, count, state) {
+    if (path === P.intrusion && count === 2) state.pages.set(path, M.build('intrusion', fullPlan(), armed).data);
+  }});
+  assert.notEqual((await h.call(applyUnit)).body.cameras[0].result, 'matched');
+  assert.equal(h.state.puts.length, 0);
+  assert.deepEqual(h.state.pages.get(P.outputs), initial);
+});
+
+test('an old client cannot turn on warnings without the new activation request', async () => {
+  const initial = offWarnings(), h = harness({staleClient: true, pages: {[P.outputs]: initial}});
+  await h.call(applyUnit);
+  assert.equal(h.state.puts.length, 0); assert.deepEqual(h.state.pages.get(P.outputs), initial);
+});
+
+test('absent warning actions require explicit negative capabilities before counting intrusion alone as a match', async () => {
+  const model = 'ALI-TEST-UNKNOWN', noWarnings = {Num: 1, Actions: [{ActID: 16, Enabled: 1}]};
+  for (const caps of [undefined, {IsSupportedLightAlarm: 0, IsSupportedAudioAlarm: 0}]) {
+    const h = harness({armed, cameras: [{...CAM, device_model: model}], pages: {
+      [P.info]: {SerialNumber: CAM.device_serial, DeviceModel: model},
+      [P.caps]: caps, [P.outputs]: noWarnings,
+    }});
+    const cam = (await h.call(applyUnit)).body.cameras[0];
+    assert.equal(cam.result, caps ? 'matched' : 'partly');
+    if (caps) assert.equal(cam.pages.outputs.result, 'not_supported');
+    assert.deepEqual(h.state.puts.map(w => w.path), [P.intrusion]);
+    assert.deepEqual(h.state.pages.get(P.outputs), noWarnings);
+  }
+});
+
+test('exact model fallback turns on only scheduled capabilities and keeps all camera profiles intact', async () => {
+  const model = 'ALI-PB40-UAIS-D';
+  const outputs = offWarnings();
+  const h = harness({armed, cameras: [{...CAM, device_model: model}], pages: {
+    [P.info]: {SerialNumber: CAM.device_serial, DeviceModel: model}, [P.caps]: {}, [P.outputs]: outputs,
+  }});
+  const preview = (await h.call()).body.cameras[0];
+  assert.match(preview.pages.outputs.note, /will turn on light and sound/);
+  const cam = (await h.call(applyUnit)).body.cameras[0];
+  assert.equal(cam.result, 'matched');
+  assert.deepEqual(cam.outputs, {light: true, sound: true});
+  for (const a of cam.pages.outputs.acts) {
+    assert.equal(a.on, true);
+    assert.deepEqual(a.now, M.weekLines(armed));
+  }
+  assert.deepEqual(h.state.puts.map(p => p.path), [P.intrusion, P.outputs]);
+  const saved = h.state.pages.get(P.outputs);
+  assert.deepEqual(saved.Actions.find(a => a.ActID === 24).ActParam, {Enabled: '1', AudioFileID: 2, WarnCount: 3});
+  assert.deepEqual(saved.Actions.find(a => a.ActID === 25).ActParam, {Enabled: 1, Interval: 10, Luminance: 50});
+});
+
+test('single-output models enable only the supported pair and never invent their companion plan', async () => {
+  for (const kind of ['sound', 'light']) {
+    const model = 'ALI-TEST-SINGLE', outputs = offWarnings();
+    const supported = kind === 'sound' ? [24, 28] : [25, 29];
+    outputs.Actions = outputs.Actions.filter(a => ![24, 25, 28, 29].includes(a.ActID) || supported.includes(a.ActID));
+    outputs.Num = outputs.Actions.length;
+    const h = harness({armed, cameras: [{...CAM, device_model: model}], pages: {
+      [P.info]: {SerialNumber: CAM.device_serial, DeviceModel: model}, [P.outputs]: outputs,
+      [P.caps]: {IsSupportedLightAlarm: kind === 'light', IsSupportedAudioAlarm: kind === 'sound'},
+    }});
+    const cam = (await h.call(applyUnit)).body.cameras[0];
+    assert.equal(cam.result, 'matched'); assert.equal(cam.pages.outputs.acts.length, 1);
+    assert.equal(cam.pages.outputs.acts[0].on, true);
+    const result = h.state.pages.get(P.outputs);
+    assert.equal(M.warningOn(result, kind), true);
+    assert.deepEqual(result.Actions.map(a => a.ActID), outputs.Actions.map(a => a.ActID));
+  }
+});
+
+test('capability conflicts, uncertain models and duplicate or invalid switches cannot activate either output', async () => {
+  for (const variant of ['contradiction', 'unknown', 'bad switch', 'duplicate', 'missing model']) {
+    const model = variant === 'unknown' ? 'ALI-PB40-UAIS-D-OTHER' : CAM.device_model, outputs = offWarnings();
+    if (variant === 'bad switch') outputs.Actions.find(a => a.ActID === 24).ActParam.Enabled = 'unknown';
+    if (variant === 'duplicate') { outputs.Actions.push(copy(outputs.Actions.find(a => a.ActID === 25))); outputs.Num++; }
+    const h = harness({cameras: [{...CAM, device_model: model}], pages: {
+      [P.info]: {SerialNumber: CAM.device_serial, DeviceModel: variant === 'missing model' ? null : model},
+      [P.outputs]: outputs, [P.caps]: variant === 'contradiction'
+        ? {IsSupportedLightAlarm: 0, IsSupportedAudioAlarm: 1} : {LightCtrlNum: 2, SupportTalkback: 1},
+    }});
+    const cam = (await h.call(applyUnit)).body.cameras[0];
+    assert.equal(cam.pages.outputs.result, 'held', variant);
+    assert.equal(h.state.puts.length, 0, variant);
+  }
+});
+
+test('a newly active override or changed detection blocks warning activation just before the write', async () => {
+  for (const p of [P.rule, P.disarm]) {
+    const h = harness({pages: {[P.outputs]: offWarnings()}, beforeRead(path, count, state) {
+      if (path === p && count === 2) state.pages.set(p, p === P.rule ? {Enabled: 0} : {Mode: 1});
+    }});
+    const cam = (await h.call(applyUnit)).body.cameras[0];
+    assert.equal(cam.pages.outputs.result, 'held');
+    assert.equal(h.state.puts.length, 0);
+  }
 });

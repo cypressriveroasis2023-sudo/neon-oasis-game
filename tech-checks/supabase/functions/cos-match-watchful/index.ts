@@ -6,8 +6,8 @@
 //   1. reads the unit's Watchful site schedule live (automation login, GET only in Watchful);
 //   2. for each Alibi camera of the unit (never recorders): logs in with the stored COS login, checks the serial, and reads
 //      the intrusion schedule and the white light and voice warning schedules that intrusion sets off;
-//   3. works out the target: all three follow Watchful's armed time (the lights and sounds stay switched on or off as
-//      they were; COS only sets their times). The camera's disarm schedule is read and left alone;
+//   3. all three follow the site's regular armed hours. Match enables supported warning switches
+//      only after verifying intrusion. Detection and disarm settings are never switched by this function.
 //   4. saves what the camera had first (app_private.match_watchful_runs), writes, reads back, and says per camera
 //      "Matches Watchful" or "Did not match" (a person has to look; it is never marked done by itself);
 //   5. Undo puts back what the camera had, only where the camera still has what this wrote.
@@ -47,7 +47,8 @@ const PAGE = {
 const DISARM = L + 'Channels/0/System/ShieldLinkage';        // read only
 const LEGACY = L + 'Channel/0/Plan/WeekPlan/IntrosionZone'; // read only: what the nightly schedule check reads
 const RULE = L + 'Channels/0/Smart/IntrusionDetection/Rule'; // read only: matching times does not enable detection
-const READS = new Set([INFO, PAGE.intrusion.path, PAGE.outputs.path, DISARM, LEGACY, RULE]);
+const CAPS = L + 'System/Capabilities';
+const READS = new Set([INFO, PAGE.intrusion.path, PAGE.outputs.path, DISARM, LEGACY, RULE, CAPS]);
 const WRITES = new Set([PAGE.intrusion.path, PAGE.outputs.path]);
 type PageName = keyof typeof PAGE;
 
@@ -133,6 +134,9 @@ Deno.serve(async request => {
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const action = String(body.action ?? '');
   if (!['preview', 'apply', 'undo', 'last'].includes(action)) return reply({ error: 'Unknown action.' }, 400);
+  // Cached cards explicitly promise to leave warnings off. Require the updated button before any change.
+  if (action === 'apply' && body.enable_supported_warnings !== true)
+    return reply({ error: 'Reload COS before matching. The updated button turns on supported light and sound warnings during armed hours. Nothing was changed.' }, 409);
 
   // ---------- which unit
   let unit = String(body.unit ?? '').trim().toUpperCase();
@@ -273,6 +277,7 @@ Deno.serve(async request => {
       else if (Number(mode) !== 0) out.disarm_note = 'The camera\'s disarm schedule is switched on, so it can still hold the lights and sound off at some times. COS left it as it is.';
       if (out.disarm_note) warn(out.disarm_note);
       if (who.lab && body.raw === true) out.raw = { disarm, rule };
+      const caps = action === 'undo' ? null : await read(CAPS).catch(() => undefined);
       let nativePlan: any, uncertainWrite = false;
       const lines = (days: { day: number; now: M.Range[]; want: M.Range[] }[], k: 'now' | 'want') => days.map(d => M.DAY_NAME[d.day] + ' ' + M.rangeText(d[k]));
       const planLines = (value: any): string[] => (M.readIntrusionDays(value) ?? []).map(d => M.DAY_NAME[d.day] + ' ' + M.rangeText(d.now));
@@ -283,9 +288,10 @@ Deno.serve(async request => {
           pg.enabled = M.enabled(value?.Enabled);
         } else {
           const restored = action === 'undo' ? M.readOutputPlans(restoreTarget, armed!) : null;
-          pg.acts = M.readOutputPlans(value, armed!).map(a => ({ act: a.act, on: a.on, follows_week: a.mode === 0,
+          pg.acts = M.readOutputPlans(value, armed!).map(a => ({ act: a.act, on: M.warningOn(value, a.act), follows_week: a.mode === 0,
             now: lines(a.days, 'now'), want: restored ? lines(restored.find(r => r.act === a.act)?.days ?? [], 'now') : lines(a.days, 'want') }));
           out.outputs = M.alarmOutputs(value);
+          for (const act of pg.acts) out.outputs[act.act] = act.on;
         }
       };
       const logChange = async (p: any) => {
@@ -310,7 +316,6 @@ Deno.serve(async request => {
           }
         }
         if (who.lab && body.raw === true) pg.raw = before;
-        if (name === 'outputs') out.outputs = M.alarmOutputs(before);
         if (action === 'undo') {
           const saved = (undoRun.cameras ?? []).find((x: any) => Number(x.id) === Number(cam.id))?.pages?.[name];
           observedView(pg, name, before, saved?.before);
@@ -327,7 +332,6 @@ Deno.serve(async request => {
           observedView(pg, name, after, saved.before);
           if (who.lab && body.raw === true) pg.raw_after = after ?? null;
           if (name === 'intrusion') nativePlan = after;
-          if (name === 'outputs' && after !== undefined) out.outputs = M.alarmOutputs(after);
           pg.result = after !== undefined && after !== null && same(after, saved.before) ? 'undone' : 'undo_not_confirmed';
           pg.restore_verified = pg.result === 'undone';
           if (pg.result !== 'undone') pg.note = after === undefined || after === null ? 'The restore outcome is unknown because the camera did not read back. Verify before trying again.' : 'The camera read back different settings from the saved original. Review the camera before retrying.';
@@ -335,20 +339,29 @@ Deno.serve(async request => {
             before, sent: saved.before, after: after ?? null, ok: pg.result === 'undone', answer: 'Match Watchful undo: ' + w.text, by_user: who.id, by_email: who.email });
           continue;
         }
-        let target: any;
+        let target: any, activating = false;
         if (name === 'intrusion') {
           const b = M.build('intrusion', before, armed!);
           if (!b.ok) { pg.result = 'held'; pg.note = 'Not changed: ' + b.why + '.'; continue; }
           target = b.data; pg.now = lines(b.days, 'now'); pg.want = lines(b.days, 'want');
         } else {
-          const b = M.buildOutputs(before, armed!);
+          const b = M.buildWarningMatch(before, armed!, cam.device_model, info?.DeviceModel, caps);
           if (!b.ok) { pg.result = 'held'; pg.note = 'Not changed: ' + b.why + '.'; warn(pg.note); continue; }
-          if (b.acts.length === 1) {
-            const missing = b.acts[0].act === 'light' ? 'sound' : 'light';
-            warn('No independent ' + missing + ' warning week plan was reported. Only the reported warning schedule can be verified.');
+          if (b.unsupported.length === 2) { pg.result = 'not_supported'; continue; }
+          for (const missing of b.missing) warn('No independent ' + missing + ' warning week plan was reported. Only the reported warning schedule can be verified.');
+          if (b.unsupported.length) pg.note = 'This camera does not support a ' + b.unsupported[0] + ' warning.';
+          activating = b.activate.length > 0;
+          if (activating) {
+            const ready = out.intrusion_enabled === true && !out.disarm_note && (!Object.hasOwn(nativePlan ?? {}, 'Enabled') || M.enabled(nativePlan.Enabled) === true);
+            const intrusionReady = ['matches', 'matched'].includes(out.pages.intrusion.result)
+              || (action === 'preview' && out.pages.intrusion.result === 'would_change');
+            if (!ready || !intrusionReady) {
+              pg.result = 'held'; pg.note = 'Warnings left unchanged. Check intrusion detection, its schedule and the disarm override before enabling warnings.';
+              continue;
+            }
+            if (action === 'preview') pg.note = ['Match Watchful will turn on ' + b.activate.join(' and ') + ' warnings during armed hours.', pg.note].filter(Boolean).join(' ');
           }
           target = b.data;
-          pg.acts = b.acts.map(x => ({ act: x.act, on: x.on, follows_week: x.mode === 0, now: lines(x.days, 'now'), want: lines(x.days, 'want') }));
         }
         const isSame = same(target, before);
         if (action === 'preview') { pg.result = isSame ? 'matches' : 'would_change'; continue; }
@@ -371,6 +384,23 @@ Deno.serve(async request => {
           uncertainWrite = true;
           continue;
         }
+        if (activating) {
+          const fresh = await read(PAGE.intrusion.path).catch(() => undefined);
+          const legacyNow = await read(LEGACY).catch(() => undefined);
+          if (!same(fresh, nativePlan) || !M.matches('intrusion', fresh, armed!) || !M.legacyMatches(legacyNow, armed!)) {
+            nativePlan = fresh;
+            out.pages.intrusion.result = out.pages.intrusion.result === 'matched' ? 'not_confirmed' : 'held';
+            observedView(out.pages.intrusion, 'intrusion', fresh);
+            pg.result = 'held'; pg.note = 'Warnings left unchanged. COS could not reconfirm both intrusion schedules against Watchful.';
+            continue;
+          }
+          const detection = await read(RULE).catch(() => undefined);
+          const override = await read(DISARM).catch(() => undefined);
+          if (M.enabled(detection?.Enabled) !== true || ![0, '0'].includes(override?.Mode)) {
+            pg.result = 'held'; pg.note = 'Warnings left unchanged. Detection or the disarm override changed or could not be confirmed.';
+            continue;
+          }
+        }
         rc.pages[name].attempted = true;
         await save();
         let w: any;
@@ -381,7 +411,6 @@ Deno.serve(async request => {
         observedView(pg, name, after);
         if (who.lab && body.raw === true) pg.raw_after = after ?? null;
         if (name === 'intrusion') nativePlan = after;
-        if (name === 'outputs' && after !== undefined) out.outputs = M.alarmOutputs(after);
         const took = w.http === 200 && w.code === 0;
         const ok = name === 'intrusion' ? same(after, target) && M.matches('intrusion', after, armed!) : M.outputsMatch(after, armed!, target);
         rc.pages[name] = { before, sent: target, after: after ?? null, attempted: true, written: took || after !== undefined && after !== null && !same(after, before), ok,
@@ -415,7 +444,7 @@ Deno.serve(async request => {
       if (out.legacy_verified && !M.comparisonSafe(legacy)) warn('The older comparison cannot correctly count this plan’s disabled periods. Its saved result is not current verification.');
       if (!out.compare_refreshed) out.compare_note = 'The saved comparison was not refreshed for this camera. Use this live read and review any warnings.';
       const rs = Object.values(out.pages).map((p: any) => p.result);
-      out.result = rs.every((r: string) => ['matches', 'matched', 'undone', 'nothing_to_undo'].includes(r)) ? (action === 'preview' ? 'matches' : action === 'undo' ? 'undone' : 'matched')
+      out.result = rs.every((r: string) => ['matches', 'matched', 'not_supported', 'undone', 'nothing_to_undo'].includes(r)) ? (action === 'preview' ? 'matches' : action === 'undo' ? 'undone' : 'matched')
         : rs.some((r: string) => r === 'not_confirmed' || r === 'undo_not_confirmed') ? 'needs_a_person'
         : rs.includes('would_change') && !rs.some((r: string) => ['held', 'not_read'].includes(r)) ? 'would_change' : 'partly';
       if (out.warnings.length && ['matches', 'matched'].includes(out.result)) out.result = 'partly';

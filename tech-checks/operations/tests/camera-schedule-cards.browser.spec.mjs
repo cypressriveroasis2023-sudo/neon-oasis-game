@@ -134,6 +134,7 @@ async function fixture(page, {comparison = false, it = false, variedAudio = fals
       allDay(server.cam.intrusionPlan.Days);
       allDay(server.cam.intrusionLink.Actions.find(a => a.ActID === 28).ActParam.AudioCustomInfo.Days);
       allDay(server.cam.intrusionLink.Actions.find(a => a.ActID === 29).ActParam.LightCustomInfo.LightWeekPlanInfo.Days);
+      if (body.enable_supported_warnings === true) server.cam.intrusionLink.Actions.find(a => a.ActID === 29).Enabled = 1;
     }
     if (body.action === 'undo') {
       if (!server.undo) return reply(route, {ok: false, error: 'There is no saved change to undo.'}, 409);
@@ -143,14 +144,16 @@ async function fixture(page, {comparison = false, it = false, variedAudio = fals
     const result = body.action === 'undo' ? 'undone' : server.matches ? (body.action === 'apply' ? 'matched' : 'matches') : 'would_change';
     const now = server.matches ? weekdays.map(d => `${d} all day`) : weekdays.map(d => `${d} 00:00–06:00, 18:00–24:00`);
     const want = weekdays.map(d => `${d} all day`);
+    const light = server.cam.intrusionLink.Actions.find(a => a.ActID === 29).Enabled === 1;
     return reply(route, {ok: true, action: body.action, unit: 'SPOTTER 002', live: true,
       run_id: body.action === 'preview' ? null : 41, checked_at: checkedTime, watchful_checked_at: checkedTime, compare_refreshed: true,
       site: {name: 'Fixture monitoring site', week: want}, cameras: [{id: 415, camera: 'SPOTTER 002 / Cam 1', result,
         checked_at: checkedTime, compare_refreshed: true,
-        outputs: {light: false, sound: true}, pages: {
+        outputs: {light, sound: true}, pages: {
           intrusion: {label: 'Intrusion schedule', result, now, want},
-          outputs: {label: 'Lights and sound schedule', result, acts: [
-            {act: 'light', on: false, follows_week: true, now, want},
+          outputs: {label: 'Lights and sound schedule', result,
+            note: result === 'would_change' && body.enable_supported_warnings && !light ? 'The light warning would turn on.' : null, acts: [
+            {act: 'light', on: light, follows_week: true, now, want},
             {act: 'sound', on: true, follows_week: true, now, want},
           ]},
         }},
@@ -281,6 +284,9 @@ test('Verify now reads schedules without writing and shows both warning schedule
   expect(text).toContain('all day');
   expect(text).toMatch(/light off/i);
   expect(text).toMatch(/sound on/i);
+  expect(text).toContain('turns on supported light and voice warnings');
+  expect(text).toContain('The light warning would turn on.');
+  expect(server.matchCalls.find(c => c.action === 'preview').enable_supported_warnings).toBe(true);
   expect(server.matchCalls.some(c => c.action === 'apply')).toBe(false);
   expect(server.sets).toEqual([]);
   if (info.project.name === 'mobile-390') {
@@ -536,7 +542,9 @@ test('a Match result refreshes an open settings card from the camera when there 
   await expect.poll(() => server.matchCalls.filter(c => c.action === 'apply').length).toBe(1);
   await expect.poll(() => server.reads).toBeGreaterThan(reads);
   await expect.poll(endTime).toBe('23:59');
-  expect(await inBoard(host, root => root.querySelector('[role="switch"][aria-label="Light warning schedule"]').getAttribute('aria-checked'))).toBe('false');
+  expect(server.matchCalls.find(c => c.action === 'apply').enable_supported_warnings).toBe(true);
+  expect(await inBoard(host, root => root.querySelector('[role="switch"][aria-label="Light warning schedule"]').getAttribute('aria-checked'))).toBe('true');
+  expect(await inBoard(host, root => root.querySelector('#cardMatch').textContent)).toContain('light on');
   expect(server.sets).toEqual([]);
   expect(state.errors).toEqual([]);
 });
@@ -552,6 +560,7 @@ test('a later read-only verification keeps the previous change available for Und
   await button(host, '#cardMatch', 'Tap again to undo');
   await expect.poll(() => server.matchCalls.filter(c => c.action === 'undo').length).toBe(1);
   expect(server.matchCalls.find(c => c.action === 'undo')).toEqual({action: 'undo', run_id: 41});
+  expect(server.cam.intrusionLink.Actions.find(a => a.ActID === 29).Enabled).toBe(0);
   expect(state.errors).toEqual([]);
 });
 
