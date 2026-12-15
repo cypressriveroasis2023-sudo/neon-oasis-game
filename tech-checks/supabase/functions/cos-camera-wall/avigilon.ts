@@ -15,7 +15,7 @@ import { crypto } from 'jsr:@std/crypto@1';
 const DIR = 'avigilon';
 export const AV_PORTS = [1400, 1500, 1600, 1700, 1800, 1900];
 const STATE = DIR + '/state.json';
-const SKIP_NOT_CAMERA_H = 24, SKIP_REFUSED_H = 6, SKIP_CLOSED_H = 2;
+const SKIP_NOT_CAMERA_H = 24, SKIP_REFUSED_H = 6, SKIP_CLOSED_H = 2, SKIP_SILENT_H = 0.4;   // silent: a camera that was slow once is asked again next run
 const WORKERS = 4;
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -47,7 +47,7 @@ async function grab(host: string, port: number, user: string, pws: string[], see
   try { first = await get(); }
   catch (e) {
     const m = String((e as Error)?.message || e);
-    return { seen: { ...(seen ?? {}), skip: /refused|reset|no route/i.test(m) ? 'closed' : 'no answer', until: now + SKIP_CLOSED_H * 3600_000, at: now } };
+    return { seen: { ...(seen ?? {}), skip: /refused|reset|no route/i.test(m) ? 'closed' : 'no answer', until: now + (/refused|reset|no route/i.test(m) ? SKIP_CLOSED_H : SKIP_SILENT_H) * 3600_000, at: now } };
   }
   if (first.r.status === 200 && isJpeg(first.b)) return { jpg: first.b, seen: { at: now } };
   const ch = first.r.headers.get('www-authenticate') ?? '';
@@ -55,7 +55,7 @@ async function grab(host: string, port: number, user: string, pws: string[], see
   const order = seen?.login != null && seen.login < pws.length ? [seen.login] : pws.map((_, i) => i);
   for (const k of order) {
     const t = await get(await authFor(ch, user, pws[k], URI)).catch(() => null);
-    if (!t) return { seen: { ...(seen ?? {}), skip: 'no answer', until: now + SKIP_CLOSED_H * 3600_000, at: now } };
+    if (!t) return { seen: { ...(seen ?? {}), skip: 'no answer', until: now + SKIP_SILENT_H * 3600_000, at: now } };
     if (t.r.status === 200 && isJpeg(t.b)) return { jpg: t.b, seen: { login: k, at: now } };
     if (t.r.status !== 401) return { seen: { skip: 'not a camera', until: now + SKIP_NOT_CAMERA_H * 3600_000, at: now } };
   }
