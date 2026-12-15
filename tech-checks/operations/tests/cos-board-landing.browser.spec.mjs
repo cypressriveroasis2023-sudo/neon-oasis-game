@@ -1738,20 +1738,19 @@ test('the Wall never goes black: an older picture shows with its own time until 
   const {host, state} = await phoneBoard(page);
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
-  const clip = (await import('node:fs')).readFileSync(new URL('./fixtures/wall-one-frame.mp4', import.meta.url));
-  let release; const clipReady = new Promise(r => { release = r; });
+  // the current picture's JPEG comes late, as on a phone working down a long list; no video decoder is needed here
+  let release; const newReady = new Promise(r => { release = r; });
   await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON();
     if (body.action === 'drops') return route.fulfill({status: 200, headers: cors, json: {drops: []}});
-    if (body.action === 'thumb') return route.fulfill({status: 200, headers: cors, json: {ok: true, thumb: base + 'thumbs/1-1791306000.jpg?token=t'}});
     return route.fulfill({status: 200, headers: cors, json: {cameras: [
       {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: new Date(Date.now() - 6 * 60000).toISOString(), ok: true,
-        url: base + '1.mp4?token=t', thumb: null, lastThumb: base + 'thumbs/1-1791304200.jpg?token=t', lastThumbAt: new Date(Date.now() - 36 * 60000).toISOString()}]}});
+        url: base + '1.mp4?token=t', thumb: base + 'thumbs/1-1791306000.jpg?token=t', lastThumb: base + 'thumbs/1-1791304200.jpg?token=t', lastThumbAt: new Date(Date.now() - 36 * 60000).toISOString()}]}});
   });
   await page.route('**/storage/v1/object/sign/camera-wall/thumbs/1-1791304200.jpg**', route => route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.from([0xff, 0xd8, 0xff, 0xd9])}));
-  // the current clip comes late, as on a phone working down a long list
-  await page.route('**/storage/v1/object/sign/camera-wall/1.mp4**', async route => { await clipReady; return route.fulfill({status: 200, headers: {...cors, 'content-type': 'video/mp4'}, body: clip}); });
+  await page.route('**/storage/v1/object/sign/camera-wall/thumbs/1-1791306000.jpg**', async route => { await newReady; return route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9])}); });
+  await page.route('**/storage/v1/object/sign/camera-wall/1.mp4**', route => route.fulfill({status: 404}));
   await inBoard(host, root => root.getElementById('tabWall').click());
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
   // the older picture at once, not a dark tile, marked as updating
@@ -1762,7 +1761,7 @@ test('the Wall never goes black: an older picture shows with its own time until 
   release();
   await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wage').classList.contains('wupd')), {timeout: 15000}).toBe(false);
   expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').getAttribute('src'))).not.toBe(olderSrc);
-  // a refresh of the list with an even newer picture keeps showing this one meanwhile (no dark tile)
+  // and the tile is never dark on the way
   expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').classList.contains('wnopic'))).toBe(false);
   expect(state.errors).toEqual([]);
 });
