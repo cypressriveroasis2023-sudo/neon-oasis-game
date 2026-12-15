@@ -471,6 +471,11 @@ test('Beulah Central timezone applies and reads back intrusion, light and sound 
   assert.equal(h.state.log.length, 2); assert.ok(h.state.log.every(row => row.ok === true));
 });
 
+test('North Dakota Center (SolarSpotter 047_2) is accepted as Central', async () => {
+  const h = harness({tz: 'America/North_Dakota/Center', armed}); const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.notEqual(r.status, 409); assert.doesNotMatch(JSON.stringify(r.body), /Central time zone could not be verified/);
+});
+
 test('missing, invalid and seasonally different timezones stop preview and apply before camera access', async () => {
   const rejected = [undefined, null, '', 42, {}, {toString: null}, ['America/Chicago'], {zone: 'America/Chicago'}, 'CST', 'America/Not_A_Zone',
     'America/Denver', 'America/New_York', 'UTC', 'America/Mexico_City', 'America/Regina', 'Etc/GMT+6'];
@@ -508,8 +513,9 @@ test('Beulah and Chicago agree through current seasonal transitions but are not 
     '2027-03-14T08:00:00Z', '2027-11-07T07:00:00Z']) {
     instants.push(new Date(Date.parse(boundary) - 1000).toISOString(), boundary);
   }
-  for (const instant of instants) {
-    assert.equal(wall('America/North_Dakota/Beulah', instant), wall('America/Chicago', instant), instant);
+  for (const tz of ['America/North_Dakota/Beulah', 'America/North_Dakota/Center', 'America/North_Dakota/New_Salem',
+    'America/Indiana/Knox', 'America/Indiana/Tell_City', 'America/Menominee']) for (const instant of instants) {
+    assert.equal(wall(tz, instant), wall('America/Chicago', instant), tz + ' ' + instant);
   }
   assert.notEqual(wall('America/North_Dakota/Beulah', '2010-07-15T12:00:00Z'),
     wall('America/Chicago', '2010-07-15T12:00:00Z'));
