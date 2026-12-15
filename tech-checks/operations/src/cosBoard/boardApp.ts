@@ -1726,22 +1726,24 @@ function showCardSection(id, navigate=true){
     grid.scrollIntoView({block:"nearest"});
   }
 }
+const toolNames=new Intl.Collator("en",{sensitivity:"base"});
 function toolsBar(v, sections, result){
   const checking = S.chk && S.chk.unit===v.id && S.chk.state==="run";
   const unavailable = !hooks || typeof hooks.onCheckUnit!=="function" ? "This check is not available in this view."
     : v.place!=="field" ? "Live connection check is for Field equipment."
     : !checkPid(v) ? "No verified mHelp A# is available for this check." : "";
-  const tiles=sections.map(({label,box,notice})=>jumpTile(h("button",{
-    class:"card-jump",type:"button",disabled:!box,"aria-controls":box?.id,
-    onclick:()=>showCardSection(S.section===box.id ? null : box.id)
-  },label,notice ? h("small",{class:box?"attention":null,text:notice}) : null),label));
+  const tiles=sections.map(({label,box,notice,href})=>{
+    if(href) return jumpTile(h("a",{class:"card-jump card-app",href,target:"_blank",rel:"noopener noreferrer"},label),label);
+    return jumpTile(h("button",{
+      class:"card-jump",type:"button",disabled:!box,"aria-controls":box?.id,
+      onclick:()=>showCardSection(S.section===box.id ? null : box.id)
+    },label,notice ? h("small",{class:box?"attention":null,text:notice}) : null),label);
+  });
   return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy || Boolean(unavailable),"aria-busy":String(Boolean(checking)),onclick:()=>checkNow(v)},
     h("b",{text:checking ? "Checking…" : "Check this unit now"}),
     h("span",{text:checking ? "Waiting for the latest result" : unavailable || "Run a live connection check"})),
     result,
-    h("div",{id:"cardTools",class:"card-shortcuts",role:"group","aria-label":"Camera card sections"},tiles,
-      ...(v.u.s==="v" ? [jumpTile(h("a",{class:"card-jump card-app",href:"https://www.vigilantcontrolcenter.com/login",target:"_blank",rel:"noopener noreferrer"},"VCC"),"VCC"),
-        jumpTile(h("a",{class:"card-jump card-app",href:"https://global.star4live.com/userWeb/device/device-management",target:"_blank",rel:"noopener noreferrer"},"Star4Live"),"Star4Live")] : [])));
+    h("div",{id:"cardTools",class:"card-shortcuts",role:"group","aria-label":"Camera card sections"},tiles));
 }
 /* The shortcut keeps its label as its first child (tests and screen readers read it); the icon is appended and shown first by CSS. */
 function jumpTile(el, label){ boldPaint(el, label); const i=el.querySelector(".fi"); if(i){ el.append(i); i.style.order="-1"; } return el; }
@@ -2280,6 +2282,11 @@ function drawPanel(){
     {label:"Web ports",box:u.s==="v" && v.ip && IPV4.test(v.ip)
       ? fold(h("div",{class:"box",id:"cardPorts"},webPorts(v.ip)),"Web ports",v.ip) : null}
   ].filter(s=>s.box || s.unavailable);
+  if(u.s==="v") sections.push(
+    {label:"VCC",href:"https://www.vigilantcontrolcenter.com/login"},
+    {label:"Star4Live",href:"https://global.star4live.com/userWeb/device/device-management"});
+  // Use the same A–Z order for the visible grid, keyboard navigation and panels.
+  sections.sort((a,b)=>toolNames.compare(a.label,b.label));
   const boxes=sections.map(s=>s.box).filter(Boolean);
   const back=h("div",{id:"cardBack"},h("button",{type:"button",onclick:()=>showCardSection(null)},"‹ All tools"),h("strong",{text:v.name}));
   const area=h("div",{id:"cardSections",onclick:ev=>{
