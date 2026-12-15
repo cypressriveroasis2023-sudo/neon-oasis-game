@@ -214,11 +214,14 @@ Deno.serve(async request => {
     const withPic = rows.filter(r => r.taken_at).map(r => r.camera_device_id + '.mp4');
     const thumbs = rows.filter(r => r.taken_at).map(r => thumbPath(r.camera_device_id, r.taken_at));
     const urls = new Map<string, string>();
+    // 15 Dec 2026: every batch of 200 is signed at the same time, not one after another, so the wall opens sooner
     const sign = async (list: string[]) => {
-      for (let k = 0; k < list.length; k += 200) {
-        const { data: signed } = await db.storage.from(BUCKET).createSignedUrls(list.slice(k, k + 200), 3600);
+      const parts: string[][] = [];
+      for (let k = 0; k < list.length; k += 200) parts.push(list.slice(k, k + 200));
+      await Promise.all(parts.map(async part => {
+        const { data: signed } = await db.storage.from(BUCKET).createSignedUrls(part, 3600);
         for (const s of signed ?? []) if (s.signedUrl && s.path && !s.error) urls.set(s.path, s.signedUrl);
-      }
+      }));
     };
     // which thumbs exist: list the folder once (a signed link is handed out for a missing file too)
     const have = new Set<string>();
@@ -280,12 +283,19 @@ Deno.serve(async request => {
     let bytes: Uint8Array;
     try { bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)); } catch { return reply({ error: 'bad thumb' }, 400); }
     if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) return reply({ error: 'not a JPEG' }, 400);
-    const path = thumbPath(id, at);
+    const path = thumbPath(id, at), secs = Math.floor(Date.parse(at) / 1000);
+    // James, 15 Dec 2026 ("If trashing the old pics from the program is causing an issue, solve it"): the clip is overwritten in place,
+    // so a desk holding an older link can send a JPEG under an older time. That one is refused when a newer JPEG is already kept,
+    // and only JPEGs older than the one kept are removed, so the newest picture of a camera is never thrown away.
+    const mine = async () => {
+      const { data: files } = await db.storage.from(BUCKET).list('thumbs', { search: id + '-', limit: 1000 });
+      return (files ?? []).map(f => { const m = /^(\d+)-(\d+)\.jpg$/.exec(f.name); return m && Number(m[1]) === id ? { path: 'thumbs/' + f.name, at: Number(m[2]) } : null; })
+        .filter((f): f is { path: string; at: number } => !!f);
+    };
+    if ((await mine()).some(f => f.at > secs)) return reply({ error: 'a newer picture is already kept' }, 409);
     const { error } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: 'image/jpeg', upsert: true, cacheControl: '86400' });
     if (error) return reply({ error: 'could not keep it' }, 502);
-    // older thumbs of this camera go
-    const { data: old } = await db.storage.from(BUCKET).list('thumbs', { search: id + '-', limit: 100 });
-    const gone = (old ?? []).map(f => 'thumbs/' + f.name).filter(n => n !== path && n.startsWith('thumbs/' + id + '-'));
+    const gone = (await mine()).filter(f => f.at < secs).map(f => f.path);
     if (gone.length) await db.storage.from(BUCKET).remove(gone);
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(path, 3600);
     return reply({ ok: true, thumb: s?.signedUrl ?? null });
