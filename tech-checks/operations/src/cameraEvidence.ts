@@ -123,7 +123,7 @@ export function providerRecord(row:CameraRow) {
 /** A Reconeyez detector speaks only when it has an event (see RECON_FRESH_MS), so its
  * reading stays current for six hours. Every other provider reading keeps the 20-minute window.
  * James, 15 Dec 2026: Recons read Unknown on COS because their detectors were judged by the
- * camera window, though Recon's own cloud showed them reporting within the hour. */
+ * camera window, though their detectors had reported within the last few hours. */
 export function providerFresh(evidence:Pick<CameraEvidence,'source'|'resource'|'observedAt'>|undefined,now=Date.now()):boolean {
   if(!evidence)return false;
   return evidence.source==='Reconeyez'&&evidence.resource==='detector'?reconTimestamp(evidence.observedAt,now).fresh:cameraTimestamp(evidence.observedAt,now).fresh;

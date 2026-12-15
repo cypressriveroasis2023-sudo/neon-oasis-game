@@ -43,6 +43,9 @@ named "Sniper 317" in the tracker).
    cos-operations-pages fallback, with a new drift record beside `deployed-cos-operations-pages-v174`.
 4. Publish `dist`.
 
+The preview source folder `tech-checks/docs/vision-native-preview-20261107/source/` in this branch already carries the
+rebuilt `savedFleetBoard.mjs` (manifest hash updated), so step 3 is a re-point of the producer import to this branch's merge commit.
+
 Order matters only in that 1 comes before 2; the board works without the links (step 3 alone gives the Recon fix).
 
 ## Rollback
