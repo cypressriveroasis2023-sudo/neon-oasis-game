@@ -13,6 +13,7 @@ Client only, `tech-checks/operations/src/cosBoard/boardApp.ts` (Footage section)
 - Start at: the bar shows the chosen moment, −1 min / −10 s / +10 s / +1 min buttons and arrow keys move it, and each motion event has Start here.
 - Where clips go, once per request: To this phone (default, nothing kept) or Straight to Drive (the existing `to:'drive'` clip call, so one camera pull instead of two).
 - Keep all N in Drive; Pull the missing N s on a short single clip; Try this camera again on a failed recording search.
+- Alarms box: a unit with no customer or site on record (seen live on Helios 012) now says so and asks for the customer's name, instead of sending an empty Watchful ask that came back "Pick a customer or unit first." with a unit picked.
 
 ## Tests
 `tests/footage-requests.browser.spec.mjs`: the length list replaces the whole-window button; a new test covers a 5-minute stretch with a short first part and a 60-second unrecorded gap, Keep all in Drive, and Straight to Drive.

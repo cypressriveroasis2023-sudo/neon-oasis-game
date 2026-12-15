@@ -4833,6 +4833,9 @@ async function footAlarms(hours, siteId){
   const ask=footAlarmAsk(); if(FT.timeDirty || !ask || !hooks.desk.alarms) return;
   const hrs=hours!==undefined ? hours : (FT.alarms && FT.alarms.key===ask.key ? FT.alarms.hours : 0);
   if(!hrs && !ask.range){ FT.alarms={key:ask.key,hours:0,run:false,data:null,err:"Choose a valid day and time window to read matching Watchful records."}; drawFoot(true); return; }
+  /* A unit with no customer or site on record (a shop unit like Helios 012) has nothing to look up in Watchful; say so
+     instead of sending an empty ask that came back "Pick a customer or unit first." though a unit was picked. */
+  if(!String(ask.site||"").trim() && !ask.also.length){ const v=footUnit(); FT.alarms={key:ask.key,hours:hrs,run:false,data:null,err:(v&&v.name?v.name:"This unit")+" has no customer or site on record, so COS can't find its Watchful site. Search by the customer's name to see its alarms."}; drawFoot(true); return; }
   const A=FT.alarms={ key:ask.key, hours:hrs, run:true, data:null, err:"" };
   drawFoot(true);
   try{
