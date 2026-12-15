@@ -57,10 +57,12 @@ export function mwLines(c){
   const ip = c.pages && c.pages.intrusion, op = c.pages && c.pages.outputs;
   if(ip) out.push({text:'Intrusion schedule: '+(PAGE_WORD[ip.result]||ip.result)});
   if(op){
-    const parts = [];
-    if(c.light!==null && c.light!==undefined) parts.push('light '+(c.light?'on':'off'));
-    if(c.sound!==null && c.sound!==undefined) parts.push('sound '+(c.sound?'on':'off'));
-    out.push({text:'Lights and sound schedule: '+(PAGE_WORD[op.result]||op.result)+(parts.length?' ('+parts.join(', ')+')':'')});
+    const acts = op.acts || [];
+    const label = acts.length===1 ? (acts[0].act==='light'?'Light warning schedule':'Sound warning schedule')
+      : acts.length===2 ? 'Lights and sound schedule' : 'Warning schedule';
+    const parts = acts.length ? acts.map(a=>a.act+' '+(a.on?'on':'off'))
+      : ['light','sound'].filter(k=>c[k]!=null).map(k=>k+' '+(c[k]?'on':'off'));
+    out.push({text:label+': '+(PAGE_WORD[op.result]||op.result)+(parts.length?' ('+parts.join(', ')+')':'')});
   }
   for(const p of [ip, op]) if(p && p.note) out.push({text:p.note, note:true});
   if(c.note) out.push({text:c.note, note:true});
@@ -162,7 +164,7 @@ export function makeMatch(dep){
   }
   function draw(v, d){
     const kids = [];
-    kids.push(h('p',{class:'mw-what',text:'Verify now reads the schedules for your review. Match Watchful applies the site’s armed times to the supported intrusion, light and sound warning schedules, then reads them back. Each light and sound switch keeps its current on/off setting. Unread or unsupported plans stay flagged.'}));
+    kids.push(h('p',{class:'mw-what',text:'Match Watchful uses the same armed times from this site’s regular weekly Watchful schedule for intrusion and every supported light or sound warning. COS reads the schedules back and flags any it cannot verify. Warning switches stay as set. Verify now checks without making changes.'}));
     const top = h('div',{class:'mw-top'});
     if(hooks()?.preview) top.append(h('button',{class:'mw-alt',type:'button',disabled:!!d.busy,onclick:()=>verify(v,d)},'Verify now'));
     top.append(h('button',{class:'mw-go',type:'button',disabled:!!d.busy,onclick:()=>press(v, d)},d.busy && /setting each/.test(d.busy) ? 'Matching…' : 'Match Watchful'));

@@ -133,7 +133,7 @@ Deno.serve(async request => {
   if (!['preview', 'apply', 'undo', 'last'].includes(action)) return reply({ error: 'Unknown action.' }, 400);
 
   // ---------- which unit
-  let unit = String(body.unit ?? '').trim().toUpperCase().slice(0, 60);
+  let unit = String(body.unit ?? '').trim().toUpperCase();
   let undoRun: any = null;
   if (action === 'undo') {
     const { data } = await db.rpc('cos_match_watchful_get_v1', { p_id: Math.floor(Number(body.run_id)) || 0 });
@@ -142,12 +142,22 @@ Deno.serve(async request => {
     if (undoRun.undone_at) return reply({ error: 'That change was already undone.' }, 409);
     unit = String(undoRun.unit_key);
   }
-  if (!unit) return reply({ error: 'Pick a unit.' }, 400);
+  if (!unit || unit.length > 60) return reply({ error: 'Pick a valid unit.' }, 400);
   if (action === 'last') return reply({ ok: true, unit, live: LIVE || LAB.has(unit), last: (await db.rpc('cos_match_watchful_last_v1', { p_unit: unit })).data ?? null });
   const mayWrite = LIVE || LAB.has(unit);
   if ((action === 'apply' || action === 'undo') && !mayWrite) return reply({ error: 'Match Watchful is being tested on the lab unit first. It is not switched on for ' + unit + ' yet.', live: false }, 409);
 
   // ---------- the Watchful site and its schedule (live)
+  // These rows link a unit to a project only. Never take times from a holiday, a cached plan or another campaign.
+  const linkedProject = async (): Promise<string | null> => {
+    const { data: links, error } = await db.from('holiday_site_units').select('holiday_label, site_label')
+      .eq('unit_key', unit).limit(2);
+    if (error || links?.length !== 1 || !links[0].site_label || !links[0].holiday_label) return null;
+    const { data: sites, error: siteError } = await db.from('holiday_watchful_sites').select('watchful_project_id, confirmed')
+      .eq('holiday_label', links[0].holiday_label).eq('site_label', links[0].site_label).limit(2);
+    if (siteError || sites?.length !== 1 || sites[0].confirmed !== true) return null;
+    return sites[0].watchful_project_id ?? null;
+  };
   let armed: M.Armed | null = null, site: any = null, watchfulCheckedAt: string | null = null;
   if (action === 'undo') { armed = undoRun.armed; site = { id: undoRun.watchful_project_id, name: undoRun.watchful_name }; }
   else {
@@ -156,19 +166,16 @@ Deno.serve(async request => {
       if (!who.lab || !LAB.has(unit)) return reply({ error: 'A site can only be picked by hand on the lab unit.' }, 400);
       pid = String(body.watchful_project_id);
     } else {
-      const { data: su } = await db.from('holiday_site_units').select('site_label, created_at').eq('unit_key', unit).order('created_at', { ascending: false }).limit(1);
-      const label = su?.[0]?.site_label;
-      if (label) {
-        const { data: ws } = await db.from('holiday_watchful_sites').select('watchful_project_id, matched_at').eq('site_label', label).not('watchful_project_id', 'is', null).order('matched_at', { ascending: false }).limit(1);
-        pid = ws?.[0]?.watchful_project_id ?? null;
-      }
+      pid = await linkedProject();
     }
-    if (!pid) return reply({ error: 'This unit is not linked to a Watchful site in COS, so there is nothing to match.', unlinked: true }, 409);
+    if (!pid) return reply({ error: 'COS could not verify one confirmed Watchful site for this unit. Check the site link before matching.', unlinked: true }, 409);
     const email = Deno.env.get('WATCHFUL_BOT_EMAIL'), pw = Deno.env.get('WATCHFUL_BOT_PASSWORD');
     if (!email || !pw) return reply({ error: 'COS has no Watchful login for reading schedules.' }, 503);
     try { site = await readSite(await signIn(email, pw), pid); watchfulCheckedAt = new Date().toISOString(); armed = site.armed; }
     catch (e) { return reply({ error: 'Watchful could not be read just now, so nothing was changed. (' + String((e as Error)?.message || e).slice(0, 80) + ')' }, 502); }
     if (site.archived) return reply({ error: 'The Watchful site for this unit is archived, so nothing was changed.' }, 409);
+    if (site.id !== pid || ![0, 1, 2, 3, 4, 5, 6].every(d => M.watchfulDay(armed!, d) !== null))
+      return reply({ error: 'The linked Watchful site and its full regular week could not be verified. Nothing was changed.' }, 409);
     const reportedZone = typeof site.tz === 'string' ? site.tz : '';
     if (!WATCHFUL_CENTRAL_ZONES.has(reportedZone)) return reply({ error: 'The Watchful site’s Central time zone could not be verified (' + (reportedZone || 'not reported') + '), so COS will not copy the times across.', site: site.name }, 409);
   }
@@ -217,7 +224,7 @@ Deno.serve(async request => {
   // The comparison card must use fresh observed data, not a second cache from before this check.
   // Undo uses a historical Watchful snapshot solely to describe what was restored. Never publish it as a fresh read.
   let watchfulSaved = false;
-  if (action !== 'undo' && site && [0, 1, 2, 3, 4, 5, 6].every(d => M.watchfulDay(armed!, d) !== null)) {
+  if (action !== 'undo') {
     try { const r = await db.rpc('cos_sched_watchful_save_v1', { p_rows: [{ id: site.id, name: site.name, tz: site.tz, armed }] }); watchfulSaved = !r.error && Number(r.data) === 1; } catch { /* surfaced in compare_note */ }
   }
   const results: any[] = [];
@@ -234,6 +241,8 @@ Deno.serve(async request => {
       const { data: t } = await db.rpc('cos_wall_targets_v1', { p_limit: 1, p_camera: cam.id });
       const tg = (t ?? [])[0];
       if (!tg?.host || !CAM_PORTS.includes(Number(tg.port))) throw new Error('COS has no address for this camera right now (offline or in the shop).');
+      if (Number(tg.camera_device_id) !== Number(cam.id) || tg.unit_key !== unit)
+        throw new Error('The camera address no longer belongs to this unit. Verify its assignment before matching.');
       const f = fence(tg.host);
       let s: any = null, last: unknown = null;
       for (const pw of passwords) {
@@ -332,6 +341,10 @@ Deno.serve(async request => {
         } else {
           const b = M.buildOutputs(before, armed!);
           if (!b.ok) { pg.result = 'held'; pg.note = 'Not changed: ' + b.why + '.'; warn(pg.note); continue; }
+          if (b.acts.length === 1) {
+            const missing = b.acts[0].act === 'light' ? 'sound' : 'light';
+            warn('No independent ' + missing + ' warning week plan was reported. Only the reported warning schedule can be verified.');
+          }
           target = b.data;
           pg.acts = b.acts.map(x => ({ act: x.act, on: x.on, follows_week: x.mode === 0, now: lines(x.days, 'now'), want: lines(x.days, 'want') }));
         }
@@ -351,6 +364,11 @@ Deno.serve(async request => {
           if (name === 'intrusion') nativePlan = current;
           continue;
         }
+        if (!body.watchful_project_id && await linkedProject() !== site.id) {
+          pg.result = 'held'; pg.note = 'The Watchful site link changed or could not be verified again. Check this unit before retrying.';
+          uncertainWrite = true;
+          continue;
+        }
         rc.pages[name].attempted = true;
         await save();
         let w: any;
@@ -363,7 +381,7 @@ Deno.serve(async request => {
         if (name === 'intrusion') nativePlan = after;
         if (name === 'outputs' && after !== undefined) out.outputs = M.alarmOutputs(after);
         const took = w.http === 200 && w.code === 0;
-        const ok = after !== undefined && after !== null && same(after, target) && (name === 'intrusion' ? M.matches('intrusion', after, armed!) : M.outputsMatch(after, armed!, target));
+        const ok = name === 'intrusion' ? same(after, target) && M.matches('intrusion', after, armed!) : M.outputsMatch(after, armed!, target);
         rc.pages[name] = { before, sent: target, after: after ?? null, attempted: true, written: took || after !== undefined && after !== null && !same(after, before), ok,
           checked_at: pg.checked_at, verification: ok ? 'verified' : after === undefined || after === null ? 'outcome_unknown' : 'readback_mismatch', answer: w.text };
         try { await save(); } catch { warn('The camera was read back, but the saved change record could not be updated.'); }
@@ -372,6 +390,13 @@ Deno.serve(async request => {
           before, sent: target, after: after ?? null, ok, answer: 'Match Watchful: ' + w.text, by_user: who.id, by_email: who.email });
         if (!ok) uncertainWrite = true;
         if (!ok) pg.note = after === undefined || after === null ? 'The save outcome is unknown because the camera did not read back. Verify before trying again.' : 'The camera read back different settings from the requested change. Review its times, switches and warning settings.';
+        if (!ok && name === 'outputs' && M.outputsMatch(after, armed!) &&
+            same(pg.acts.map((a: any) => a.act).sort(), M.readOutputPlans(target, armed!).map(a => a.act).sort())) {
+          const clip = (link: any) => link.Actions.find((a: any) => Number(a?.ActID) === 24)?.ActParam?.AudioFileID;
+          pg.note = 'The weekly times match, but the camera read back different settings. ' +
+            (clip(after) !== clip(target) ? 'The warning audio file ID changed. Check the selected recording before relying on it.'
+              : 'Review the switches, audio file, volume and other warning settings.');
+        }
       }
       // Always check the older page, including "already matched". These exact observed values feed Schedule vs Watchful.
       const legacy = await read(LEGACY).catch(() => undefined);

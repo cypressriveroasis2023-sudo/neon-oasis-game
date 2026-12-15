@@ -58,18 +58,27 @@ export async function signIn(email: string, password: string): Promise<string> {
 }
 
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00`;
-/** Watchful's schedule blocks -> armed windows per day ("0" = Sunday), the same shape the holiday snapshot keeps. */
+const integer = (v: unknown) => typeof v === "number" && Number.isInteger(v) ? v
+  : typeof v === "string" && /^\d+$/.test(v) ? Number(v) : NaN;
+/** Watchful's regular week is sparse: an omitted block is armed. A malformed block is not an omission. */
 export function armedByDay(sc: any): Record<string, string[]> | null {
-  const bs = Number(sc?.blockSize);
+  const bs = integer(sc?.blockSize);
   if (!Array.isArray(sc?.blocks) || !(bs > 0) || 1440 % bs !== 0) return null;
-  const off = new Set<string>();
-  for (const b of sc.blocks) if (b?.active === false) off.add(`${Number(b.dayOfWeek)}:${Number(b.blockIdx)}`);
   const per = 1440 / bs, armed: Record<string, string[]> = {};
+  const blocks = new Map<number, boolean>();
+  for (const b of sc.blocks) {
+    const day = integer(b?.dayOfWeek), idx = integer(b?.blockIdx);
+    if (!(day >= 0 && day < 7 && idx >= 0 && idx < per) || typeof b?.active !== "boolean") return null;
+    const key = day * per + idx;
+    if (blocks.has(key) && blocks.get(key) !== b.active) return null;
+    blocks.set(key, b.active);
+  }
   for (let d = 0; d < 7; d++) {
+    const off = (i: number) => blocks.get(d * per + i) === false;
     const segs: string[] = []; let i = 0;
     while (i < per) {
-      if (off.has(`${d}:${i}`)) { i++; continue; }
-      let k = i; while (k + 1 < per && !off.has(`${d}:${k + 1}`)) k++;
+      if (off(i)) { i++; continue; }
+      let k = i; while (k + 1 < per && !off(k + 1)) k++;
       const endMin = (k + 1) * bs;
       segs.push(`${hhmm(i * bs)}-${endMin >= 1440 ? "23:59:59" : hhmm(endMin)}`);
       i = k + 1;
@@ -81,11 +90,18 @@ export function armedByDay(sc: any): Record<string, string[]> | null {
 
 /** One Cameras Onsite site in Watchful with its arming schedule. Read only. */
 export async function readSite(token: string, projectId: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(projectId)) throw new Error("watchful: bad site id");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)) throw new Error("watchful: bad site id");
   const H = { authorization: `Bearer ${token}`, accept: "application/json", "X-Tenant-Id": TENANT };
   const p = await wf(ADMIN + `Customer/${CUSTOMER}/project/${projectId}`, { headers: H });
+  if (p.status !== 200) throw new Error(`watchful: site read failed (HTTP ${p.status})`);
   const pj: any = await p.json().catch(() => null);
-  const armed = armedByDay(pj?.project?.schedule);
+  const project = pj?.project;
+  // The GET is scoped to one project and cannot follow redirects. Check its ID if the detail response echoes it.
+  if (project?.id !== undefined && (typeof project.id !== "string" || project.id.toLowerCase() !== projectId.toLowerCase())) {
+    throw new Error("watchful: could not verify the linked site id");
+  }
+  // All camera calendars share this regular schedule, including light and sound.
+  const armed = armedByDay(project?.schedule);
   if (!armed) throw new Error(`watchful: no readable schedule (HTTP ${p.status})`);
-  return { id: projectId, name: String(pj?.project?.name ?? ""), tz: (pj?.project?.timeZone ?? null) as string | null, archived: !!pj?.project?.archivedAt, armed };
+  return { id: projectId, name: String(project.name ?? ""), tz: (project.timeZone ?? null) as string | null, archived: !!project.archivedAt, armed };
 }

@@ -186,9 +186,9 @@ export function buildOutputs(current: any, armed: Armed): BuiltOut {
   const acts = Array.isArray(data?.Actions) ? data.Actions : null;
   if (!acts) return { ok: false, why: 'the camera did not show what intrusion sets off' };
   const scheduled = acts.filter((a: any) => SCHED_ACTS[Number(a?.ActID)]);
-  const missing = [29, 28].filter(id => !scheduled.some((a: any) => Number(a.ActID) === id)).map(id => SCHED_ACTS[id]);
-  if (missing.length) return { ok: false, why: 'no independent ' + missing.join(' or ') + ' warning week plan was reported; verify the model’s ' + missing.join(' and ') + ' plan separately' };
-  if (scheduled.length !== 2 || new Set(scheduled.map((a: any) => Number(a.ActID))).size !== 2)
+  // A camera may support just one warning week. Never synthesize an absent action or infer a plan from a switch.
+  if (!scheduled.length) return { ok: false, why: 'no independent light or sound warning week plan was reported' };
+  if (new Set(scheduled.map((a: any) => Number(a.ActID))).size !== scheduled.length)
     return { ok: false, why: 'the camera reported duplicate light or sound schedule actions; their behavior is unverified' };
   if (!countMatches(data, 'Num', acts.length)) return { ok: false, why: 'the camera’s action count does not match what it reported' };
   const out: OutAct[] = []; let changed = false;
@@ -231,12 +231,32 @@ export function buildOutputs(current: any, armed: Armed): BuiltOut {
   }
   return { ok: true, data: changed ? data : current, changed, acts: out };
 }
+/** Some cameras expand a compact warning day back to four slots. Compare every field as sent,
+ *  allowing only additional trailing, disabled midnight sentinels. Never change the raw Undo evidence. */
+function sameOutputWrite(actual: any, expected: any): boolean {
+  if (same(actual, expected)) return true;
+  if (!Array.isArray(expected?.Actions)) return false;
+  const compact = structuredClone(actual);
+  for (const [i, action] of compact.Actions.entries()) {
+    const days = outputDays(action);
+    if (!days) continue;
+    const sentDays = outputDays(expected.Actions[i]);
+    if (!sentDays) return false;
+    for (const [j, day] of days.entries()) {
+      const sent = sentDays[j], n = sent?.TimeSectionInfos?.length;
+      if (day.Num !== OUT_SLOTS || !Number.isInteger(n) || n < 1 || n >= OUT_SLOTS || sent.Num !== n) continue;
+      const padding = day.TimeSectionInfos.slice(n);
+      if (!padding.every((s: any) => enabled(s.Enabled) === false && s.Begin === UNUSED && s.End === UNUSED)) return false;
+      day.TimeSectionInfos.length = n;
+      day.Num = n;
+    }
+  }
+  return same(compact, expected);
+}
 export function outputsMatch(data: any, armed: Armed, expected?: unknown): boolean {
   const acts = Array.isArray(data?.Actions) ? data.Actions : null; if (!acts) return false;
-  // After a write, times alone are insufficient: switches, clip, volume and every retained field must read back too.
-  if (expected !== undefined && !same(data, expected)) return false;
   const scheduled = acts.filter((a: any) => SCHED_ACTS[Number(a?.ActID)]);
-  if (scheduled.length !== 2 || new Set(scheduled.map((a: any) => Number(a.ActID))).size !== 2) return false;
+  if (!scheduled.length || new Set(scheduled.map((a: any) => Number(a.ActID))).size !== scheduled.length) return false;
   if (!countMatches(data, 'Num', acts.length)) return false;
   return scheduled.every((a: any) => {
     const days = outputDays(a);
@@ -244,7 +264,7 @@ export function outputsMatch(data: any, armed: Armed, expected?: unknown): boole
       const w = watchfulDay(armed, wdayOf(Number(d.ID)));
       return !!w && validDay(d, 'TimeSectionInfos') && d.TimeSectionInfos.length <= OUT_SLOTS && d.TimeSectionInfos.every((s: any) => has(s, 'Enabled')) && sameRanges(dayRanges(d, 'TimeSectionInfos'), w);
     });
-  });
+  }) && (expected === undefined || sameOutputWrite(data, expected));
 }
 /** The older intrusion page that the nightly schedule check reads (Day ID 0 = Sunday). The camera keeps it in step. */
 export function legacyMatches(data: any, armed: Armed): boolean {

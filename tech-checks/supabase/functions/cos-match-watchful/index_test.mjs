@@ -35,6 +35,8 @@ const allDay = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, ['00:00:00-
 const armed = {...allDay, 1: ['00:00:00-05:00:00', '18:00:00-' + END], 2: ['00:00:00-05:00:00', '18:00:00-' + END]};
 const TEST_USER = '11111111-1111-4111-8111-111111111111';
 const SITE = '22222222-2222-4222-8222-222222222222';
+const LINK = {unit_key: 'HELIOS 012', holiday_label: 'fixture', site_label: 'Lab site'};
+const BINDING = {holiday_label: LINK.holiday_label, site_label: LINK.site_label, confirmed: true, watchful_project_id: SITE};
 const CAM = {id: 1, unit_key: 'HELIOS 012', device_name: 'Lab camera', device_model: 'ALI-PB50-LUAIS-D', device_serial: 'TEST-SERIAL', activation_state: 'active'};
 
 function harness(options = {}) {
@@ -54,8 +56,8 @@ function harness(options = {}) {
         order: () => chain, limit: () => chain, not: () => chain,
         then(resolve, reject) {
           let rows = table === 'camera_devices' ? copy(options.cameras || [CAM])
-            : table === 'holiday_site_units' ? [{unit_key: 'HELIOS 012', site_label: 'Lab site'}]
-            : table === 'holiday_watchful_sites' ? [{site_label: 'Lab site', watchful_project_id: SITE}] : [];
+            : table === 'holiday_site_units' ? (options.links || [LINK])
+            : table === 'holiday_watchful_sites' ? (options.bindings || [BINDING]) : [];
           rows = rows.filter(r => filters.every(([k, v]) => r[k] === v));
           return Promise.resolve({data: rows, error: null}).then(resolve, reject);
         },
@@ -66,7 +68,8 @@ function harness(options = {}) {
       state.calls.push({name, args: copy(args)}); state.events.push('rpc:' + name);
       if (options.rpcFailure?.(name, args, state)) return {data: null, error: {message: 'simulated persistence failure'}};
       if (name === 'verify_camera_health_cron_secret') return {data: args.candidate === 'test-cron'};
-      if (name === 'cos_wall_targets_v1') return {data: options.noTarget ? [] : [{host: '203.0.113.12', port: 1400}]};
+      if (name === 'cos_wall_targets_v1') return {data: options.noTarget ? [] : [{host: '203.0.113.12', port: 1400,
+        camera_device_id: args.p_camera, unit_key: CAM.unit_key, ...options.target}]};
       if (name === 'get_camera_playback_secrets') return {data: {username: 'fixture-user', password: 'fixture-password', alt_passwords: []}};
       if (name === 'cos_match_watchful_save_v1') {
         const run = copy(args.p); run.id ??= nextRun++; state.runs.set(run.id, run); return {data: run.id, error: null};
@@ -113,7 +116,7 @@ function harness(options = {}) {
     login: async (f, host, port, u, p) => ({f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p}),
     get: async (s, path) => ({json: await (await s.f(s.base + path, {method: 'GET'})).json()}),
     signIn: async () => {state.events.push('watchful:signIn'); return 'fixture-token';},
-    readSite: async () => {state.events.push('watchful:readSite'); return {id: SITE, name: 'Lab site', tz: Object.hasOwn(options, 'tz') ? options.tz : 'America/Chicago', archived: !!options.archivedSite, armed: copy(options.armed || allDay)};},
+    readSite: async (_token, pid) => {state.events.push('watchful:readSite'); state.pid = pid; return {id: options.returnedId ?? SITE, name: 'Lab site', tz: Object.hasOwn(options, 'tz') ? options.tz : 'America/Chicago', archived: !!options.archivedSite, armed: copy(options.armed || allDay)};},
     fetch: mockedFetch, URL, Response, Request, Headers, TextEncoder, AbortSignal, Uint8Array,
   });
   return {
@@ -160,12 +163,12 @@ test('comparison storage failure remains visible rather than claiming a fresh sa
   }
 });
 
-test('PTZ sound-only scheduled action is not proof of an independent light Schedule Plan', async () => {
+test('an inconsistent action count remains held even with a readable sound plan', async () => {
   const outputs = fullLink(); outputs.Actions = outputs.Actions.filter(a => a.ActID !== 29);
   const h = harness({pages: {[P.outputs]: outputs}}); const r = await h.call(); const cam = r.body.cameras[0];
   assert.equal(cam.result, 'partly'); assert.equal(cam.outputs.light, false);
   assert.equal(cam.pages.outputs.result, 'held');
-  assert.match(cam.pages.outputs.note, /no independent light warning week plan/);
+  assert.match(cam.pages.outputs.note, /action count/);
   assert.equal(cam.pages.outputs.acts.length, 1);
   assert.equal(cam.pages.outputs.acts[0].act, 'sound');
   assert.equal(cam.pages.outputs.acts[0].now[0], 'Mon all day');
@@ -548,4 +551,131 @@ test('matching ignores inert audio defaults while preserving the active sound pr
   const write = h.state.puts.find(p => p.path === P.outputs);
   assert.deepEqual(write.runsBeforePut[0].cameras[0].pages.outputs.before, outputs);
   assert.ok(h.state.log.every(row => row.ok === true));
+});
+
+const applyUnit = {action: 'apply', unit: CAM.unit_key};
+
+test('only one confirmed, campaign-scoped project can supply a complete regular week', async () => {
+  const other = '33333333-3333-4333-8333-333333333333';
+  const historical = {...BINDING, holiday_label: 'older', watchful_project_id: other};
+  for (const invalid of [
+    {links: []}, {links: [LINK, {...LINK, site_label: 'Other'}]}, {bindings: [historical]},
+    {bindings: [{...BINDING, confirmed: false}]}, {bindings: [BINDING, {...BINDING, watchful_project_id: other}]},
+    {bindings: [historical, {...BINDING, watchful_project_id: null}]},
+    {returnedId: other}, {armed: {...armed, 5: null}}, {armed: {...armed, 0: ['12:00-10:00']}},
+  ]) {
+    const h = harness({armed, ...invalid});
+    const r = await h.call(applyUnit);
+    assert.equal(r.status, 409); assert.equal(h.state.reads.size, 0);
+    assert.equal(h.state.storedWatchful.length, 0); assert.equal(h.state.runs.size, 0);
+    assert.equal(h.state.puts.length, 0);
+    if (invalid.links || invalid.bindings) assert.equal(h.state.events.includes('watchful:signIn'), false);
+  }
+  const h = harness({armed, bindings: [historical, BINDING]});
+  assert.equal((await h.call(applyUnit)).body.cameras[0].result, 'matched');
+  assert.equal(h.state.pid, SITE);
+});
+
+test('a changed project link or inconsistent camera assignment prevents a stale write', async () => {
+  for (const target of [{unit_key: 'OTHER'}, {camera_device_id: CAM.id + 1}]) {
+    const h = harness({armed, target});
+    assert.equal((await h.call(applyUnit)).body.cameras[0].result, 'failed');
+    assert.equal(h.state.reads.size, 0); assert.equal(h.state.puts.length, 0);
+  }
+  const options = {armed, beforeRead(path, count) {
+    if (path === P.intrusion && count === 2) options.bindings = [];
+  }};
+  const h = harness(options);
+  const cam = (await h.call(applyUnit)).body.cameras[0];
+  assert.equal(h.state.puts.length, 0);
+  assert.equal(cam.pages.intrusion.result, 'held'); assert.match(cam.pages.intrusion.note, /site link changed/);
+  assert.equal(cam.pages.outputs.result, 'held');
+});
+
+test('a lone warning plan updates even when intrusion already matches, with missing plan flagged and exact Undo', async () => {
+  for (const id of [28, 29]) {
+    const outputs = fullLink();
+    outputs.Actions = outputs.Actions.filter(a => ![28, 29].includes(a.ActID) || a.ActID === id);
+    outputs.Num = outputs.Actions.length;
+    const act = outputs.Actions.find(a => a.ActID === id);
+    act.ActParam.TimeMode = 1;
+    const week = {...armed, 0: ['08:00-13:00'], 4: [], 6: ['10:00-23:59:59']};
+    const native = M.build('intrusion', fullPlan(), week).data;
+    const h = harness({armed: week, pages: {[P.intrusion]: native, [P.legacy]: legacyOf(native), [P.outputs]: outputs}});
+    const preview = (await h.call()).body.cameras[0];
+    assert.equal(preview.pages.outputs.result, 'would_change'); assert.equal(h.state.puts.length, 0);
+    const r = await h.call(applyUnit); const cam = r.body.cameras[0];
+    assert.equal(cam.result, 'partly'); assert.match(cam.note, id === 28 ? /No independent light/ : /No independent sound/);
+    assert.equal(cam.pages.outputs.result, 'matched');
+    assert.equal(cam.pages.outputs.acts.length, 1);
+    const [plan] = cam.pages.outputs.acts;
+    assert.equal(plan.act, M.SCHED_ACTS[id]); assert.equal(plan.follows_week, true);
+    assert.equal(plan.on, act.Enabled === 1);
+    assert.deepEqual(plan.now, r.body.site.week); assert.deepEqual(plan.want, cam.pages.intrusion.now);
+    assert.deepEqual(h.state.puts.map(w => w.path), [P.outputs]);
+    assert.equal((await h.call(applyUnit)).body.cameras[0].pages.outputs.result, 'matches');
+    assert.equal(h.state.puts.length, 1);
+    assert.equal((await h.call({action: 'undo', run_id: r.body.run_id})).body.cameras[0].result, 'undone');
+    assert.deepEqual(h.state.pages.get(P.outputs), outputs);
+  }
+});
+
+function paddedWarnings(link) {
+  for (const a of link.Actions) for (const d of M.outputDays(a) || []) {
+    while (d.Num < 4) {
+      d.TimeSectionInfos.push({Enabled: 0, Begin: U, End: U, ...(a.ActID === 28
+        ? {AudioActParamInfo: {AudioFileID: 0, WarnCount: 3, AudioVolume: 242}} : {})});
+      d.Num++;
+    }
+  }
+  return link;
+}
+
+test('firmware padding is verified without losing the observed page, issuing another write or breaking Undo', async () => {
+  const initial = paddedWarnings(fullLink());
+  const h = harness({armed, pages: {[P.outputs]: initial}, afterPut: (path, value) => path === P.outputs ? paddedWarnings(value) : value});
+  const r = await h.call(applyUnit); const cam = r.body.cameras[0];
+  assert.equal(cam.result, 'matched'); assert.equal(cam.pages.outputs.result, 'matched');
+  const stored = h.state.runs.get(r.body.run_id).cameras[0].pages.outputs;
+  assert.notDeepEqual(stored.sent, stored.after); assert.deepEqual(stored.after, h.state.pages.get(P.outputs));
+  assert.equal(stored.verification, 'verified'); assert.equal(h.state.log.at(-1).ok, true);
+  for (const plan of cam.pages.outputs.acts) assert.deepEqual(plan.now, r.body.site.week);
+  assert.equal((await h.call(applyUnit)).body.cameras[0].result, 'matched'); assert.equal(h.state.puts.length, 2);
+  const undo = await h.call({action: 'undo', run_id: r.body.run_id});
+  assert.equal(undo.body.cameras[0].result, 'undone'); assert.deepEqual(h.state.pages.get(P.outputs), initial);
+});
+
+test('padding cannot hide active or malformed slots, lost warnings or unexpected changes to any retained field', async () => {
+  const sound = link => M.outputDays(link.Actions.find(a => a.ActID === 28))[0];
+  for (const mutate of [
+    link => {sound(link).TimeSectionInfos[2].Enabled = 1;},
+    link => {sound(link).TimeSectionInfos[2].Begin = '09:00:00';},
+    link => {sound(link).TimeSectionInfos[0].AudioActParamInfo.AudioVolume++;},
+    link => {sound(link).TimeSectionInfos[0].End = '04:59:00';},
+    link => {sound(link).Num = 3;},
+    link => {link.Actions[1].ActParam.AudioFileID = 101;},
+    link => {link.Actions[2].Enabled = 0;},
+    link => {link.Actions[3].ActParam.TimeMode = 1;},
+    link => {link.Actions.pop(); link.Num--;},
+  ]) {
+    const h = harness({armed, afterPut(path, value) {
+      if (path === P.outputs) mutate(paddedWarnings(value));
+      return value;
+    }});
+    const cam = (await h.call(applyUnit)).body.cameras[0];
+    assert.equal(cam.result, 'needs_a_person'); assert.equal(cam.pages.outputs.result, 'not_confirmed');
+    assert.equal(h.state.log.at(-1).ok, false);
+  }
+});
+
+test('a changed voice clip is distinguished from a time mismatch even with valid firmware padding', async () => {
+  const outputs = fullLink();
+  outputs.Actions.push({ActID: 24, Enabled: 1, ActParam: {AudioFileID: 3}}); outputs.Num++;
+  const h = harness({armed, pages: {[P.outputs]: outputs}, afterPut(path, value) {
+    if (path === P.outputs) paddedWarnings(value).Actions.at(-1).ActParam.AudioFileID = 101;
+    return value;
+  }});
+  const cam = (await h.call(applyUnit)).body.cameras[0];
+  assert.equal(cam.result, 'needs_a_person');
+  assert.match(cam.pages.outputs.note, /weekly times match.*audio file ID changed/);
 });

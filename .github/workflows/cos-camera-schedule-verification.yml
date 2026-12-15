@@ -40,6 +40,7 @@ jobs:
           ../supabase/functions/cos-camera-settings/handler_test.mjs
           ../supabase/functions/cos-match-watchful/match_test.mjs
           ../supabase/functions/cos-match-watchful/index_test.mjs
+          ../supabase/functions/cos-match-watchful/watchful_test.mjs
           tests/camera-settings-verification.test.mjs
           tests/schedule-comparison-database.test.mjs
           tests/match-watchful.test.mjs

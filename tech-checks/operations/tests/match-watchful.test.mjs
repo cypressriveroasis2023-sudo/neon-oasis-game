@@ -17,7 +17,7 @@ const applied = {ok: true, action: 'apply', unit: 'LAB 1', live: true, run_id: 7
   cameras: [
     {id: 1, camera: 'Cam 001', result: 'matched', outputs: {light: true, sound: true},
       pages: {intrusion: {label: 'Intrusion schedule', result: 'matched'}, outputs: {label: 'Lights and sound schedule', result: 'matched',
-        acts: [{act: 'light', on: true, follows_week: true, now: ['Mon all day'], want: ['Mon 00:00–06:00']}]}}},
+        acts: ['light', 'sound'].map(act => ({act, on: true, follows_week: true, now: ['Mon 00:00–06:00'], want: ['Mon 00:00–06:00']}))}}},
     {id: 2, camera: 'PTZ', result: 'needs_a_person', outputs: {light: null, sound: false},
       pages: {intrusion: {label: 'Intrusion schedule', result: 'not_confirmed', note: 'The camera took it but did not read back with Watchful\'s times. Someone needs to look.'},
         outputs: {label: 'Lights and sound schedule', result: 'matches'}}},
@@ -64,12 +64,26 @@ test('the card says per camera whether it matches, with lights and sound', () =>
   assert.deepEqual(mwLines(run.cameras[0]).map(x => x.text), ['Intrusion schedule: matches Watchful now', 'Lights and sound schedule: matches Watchful now (light on, sound on)']);
   const ptz = mwLines(run.cameras[1]);
   assert.equal(ptz[0].text, 'Intrusion schedule: did not read back right');
-  assert.equal(ptz[1].text, 'Lights and sound schedule: already matched (sound off)');
+  assert.equal(ptz[1].text, 'Warning schedule: already matched (sound off)');
   assert.equal(ptz[2].note, true);
   assert.deepEqual(mwSummary(run), {text: '1 of 2 cameras match Watchful. 1 needs a person to look.', tone: 'err'});
   const all = parseRun({...applied, cameras: [applied.cameras[0]]});
   assert.equal(mwSummary(all).text, 'All 1 camera match Watchful (Lab site).');
 });
+
+for (const [act, missing] of [['light', 'sound'], ['sound', 'light']]) {
+  test('the card names only the verified ' + act + ' schedule and keeps the missing plan warning and Undo', () => {
+    const note = 'No independent ' + missing + ' warning week plan was reported.';
+    const run = parseRun({...applied, cameras: [{id: 1, camera: 'PTZ', result: 'partly', note,
+      outputs: {light: true, sound: true}, pages: {intrusion: {result: 'matches'}, outputs: {result: 'matched',
+        acts: [{act, on: false, follows_week: true, now: applied.site.week, want: applied.site.week}]}}}]});
+    const lines = mwLines(run.cameras[0]);
+    assert.equal(lines[1].text, (act === 'light' ? 'Light' : 'Sound') + ' warning schedule: matches Watchful now (' + act + ' off)');
+    assert.deepEqual(lines[2], {text: note, note: true});
+    assert.equal(mwSummary(run).tone, 'err');
+    assert.equal(mwCanUndo(run), true);
+  });
+}
 
 test('undo is offered only after a press that changed something', () => {
   assert.equal(mwCanUndo(parseRun(applied)), true);
