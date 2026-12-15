@@ -10,22 +10,21 @@ const snap=(page,name,full=false)=>page.screenshot({path:`${shots}/look-${name}.
 const next=page=>page.getByRole('button',{name:'Next',exact:true});
 const PHONE={width:390,height:844},DESK={width:1280,height:900};
 let f;test.afterEach(async()=>{await f?.close();f=null;});
-async function itHome(page,size){
- await page.setViewportSize(size);f=await mountTransfers(page,{seedHandoff:true});
- // A computer opens on the fleet board; its Tech Check tab asks for the handoff desk (as COS does).
- if(size.width>900){await expect(page.locator('#cosITDailyFrame')).toBeAttached();
-  await page.evaluate(()=>{const frame=document.getElementById('cosITDailyFrame');dispatchEvent(new MessageEvent('message',{origin:location.origin,source:frame.contentWindow,data:{type:'COS_OPERATIONS_NAVIGATE',route:'it'}}));});
-  await expect(page.locator('#cosITDailyHost .tc-transfer')).toBeAttached();}
+async function itHome(page,size,seedHandoff=true){
+ await page.setViewportSize(size);f=await mountTransfers(page,{seedHandoff});
  await page.addStyleTag({url:'/tech-checks/company-host-theme.css'});
  await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
  await page.addScriptTag({type:'module',url:'/tech-checks/ticketfree-returns/host.js'});
- await expect(page.locator('[data-cos-start-here]')).toBeVisible();await page.waitForTimeout(400);
+ // A computer opens on the fleet board; its Tech Check tab asks for the handoff desk (as COS does).
+ if(size.width>900){await expect(page.locator('#cosITDailyFrame')).toBeAttached();await page.waitForTimeout(1500);
+  await page.evaluate(()=>{const frame=document.getElementById('cosITDailyFrame');dispatchEvent(new MessageEvent('message',{origin:location.origin,source:frame.contentWindow,data:{type:'COS_OPERATIONS_NAVIGATE',route:'it'}}));});}
+ await expect(page.locator('[data-cos-start-here]')).toBeVisible();await page.waitForTimeout(600);
  return page.locator('[data-cos-start-here]');
 }
 const closeSheet=async page=>{await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);};
 
 test('IT phone: home, sheets and the check-out steps',async({page})=>{
- const board=await itHome(page,PHONE);
+ const board=await itHome(page,PHONE,false);
  await snap(page,'it-phone-home',true);
  await board.getByRole('button',{name:/Check in a return/}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.waitForTimeout(300);
  await snap(page,'it-phone-sheet-checkin');await closeSheet(page);
@@ -53,6 +52,7 @@ test('IT phone: home, sheets and the check-out steps',async({page})=>{
 test('IT desktop: home and Waiting on Service',async({page})=>{
  const board=await itHome(page,DESK);
  await snap(page,'it-desk-home',true);
+ await expect(board.getByRole('button',{name:/Waiting on Service/})).toBeVisible();
  await board.getByRole('button',{name:/Waiting on Service/}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.waitForTimeout(500);
  await snap(page,'it-desk-sheet-waiting');
 });

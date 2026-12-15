@@ -137,3 +137,6 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-guide-
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided button[type=submit]{min-height:76px!important;font:850 21px/1.2 system-ui,Arial,sans-serif!important;border-radius:18px!important}
 /* What IT listed, on the Service screens: a clear card to check against */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-expected{border-radius:16px!important;border:1px solid rgba(79,157,255,.34)!important;background:linear-gradient(120deg,rgba(79,157,255,.12),transparent 62%),#10141c!important;font-size:17px!important;padding:12px 14px!important;color:#e7ecf3!important}
+/* "Something is different or missing" beside the tick: a big second answer with a red edge (it reports a problem) */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided fieldset>label:has(>input[type=checkbox])+button{min-height:64px!important;width:100%!important;border-radius:16px!important;border:2px solid rgba(255,179,189,.45)!important;
+  background:linear-gradient(180deg,#171c27,#10141c)!important;color:#ffcbd2!important;font:800 18px/1.25 system-ui,Arial,sans-serif!important}

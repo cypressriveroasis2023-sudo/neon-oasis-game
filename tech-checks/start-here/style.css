@@ -218,3 +218,36 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-h
 .sh-sheet .sh-unit{border-radius:16px;border-color:rgba(255,255,255,.09);background:linear-gradient(180deg,#141922,#0f131a)}
 .sh-sheet .sh-unit h3{color:#f6f7fa}
 .sh-sheet .sh-input{min-height:62px;font-size:21px;border-radius:14px}
+
+/* Small fixes from the look pictures: the kicker sits at the left edge everywhere; the two tool buttons stack when the
+   card is too narrow for both (no word is broken in half). */
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-kicker,.sh-board .sh-kicker{margin:0!important;padding:0!important;text-align:left!important;text-indent:0!important}
+@media (max-width:900px){
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tools{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back){overflow-wrap:normal!important;word-break:normal!important}
+}
+/* Back to Tech Check over the receipt: a COS back button, not the old red bar */
+html body #appView #view-svc #wlSvcTruckInventory>[data-sh-exit-receipt]{display:inline-flex!important;align-items:center!important;width:auto!important;min-height:56px!important;padding:0 18px!important;margin:0 0 14px!important;
+  border-radius:16px!important;border:1px solid rgba(255,255,255,.16)!important;background:#141922!important;color:#f6f7fa!important;font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important}
+
+/* ---- Truck and trailer inspection (Start my day) in the COS look. The questions, their order and their answers are the
+   same; only the look changes. YES / NO keep green / red because they are the answers; the STOP box keeps its red. */
+html body #appView #view-svc #wlInspection .wl-head{background:transparent!important;border:0!important;box-shadow:none!important}
+html body #appView #view-svc #wlInspection .wl-head .kicker,html body #appView #view-svc #wlInspection .wl-question .qnum{color:#7fe8c8!important;letter-spacing:.14em!important}
+html body #appView #view-svc #wlInspection .wl-progress{height:12px!important;background:#232a36!important;border-radius:999px!important}
+html body #appView #view-svc #wlInspection .wl-progress span{background:linear-gradient(90deg,#2fd3a6,#7fe8c8)!important;box-shadow:0 0 12px rgba(47,211,166,.6)!important}
+html body #appView #view-svc #wlInspection .wl-question{position:relative!important;overflow:hidden!important;border:1px solid rgba(47,211,166,.28)!important;border-radius:20px!important;padding:20px 18px 18px 24px!important;
+  background:linear-gradient(120deg,rgba(47,211,166,.12),transparent 62%),linear-gradient(180deg,#151a24,#0e1218)!important;box-shadow:0 12px 26px -20px rgba(47,211,166,.9)!important}
+html body #appView #view-svc #wlInspection .wl-question::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#2fd3a6;box-shadow:0 0 16px #2fd3a6}
+html body #appView #view-svc #wlInspection .wl-question .qtext{color:#f6f7fa!important;text-transform:none!important}
+html body #appView #view-svc #wlInspection .wl-options{gap:12px!important}
+html body #appView #view-svc #wlInspection .wl-options button{min-height:88px!important;border-radius:18px!important;font:850 22px/1.2 system-ui,Arial,sans-serif!important;letter-spacing:.02em!important;box-shadow:none!important;
+  background:linear-gradient(180deg,#171c27,#10141c)!important;color:#f6f7fa!important;border:2px solid rgba(255,255,255,.18)!important}
+html body #appView #view-svc #wlInspection .wl-options button.pass[data-wl-answer]{border-color:rgba(139,224,173,.55)!important;color:#b9f0cf!important}
+html body #appView #view-svc #wlInspection .wl-options button.fail[data-wl-answer]{border-color:rgba(255,179,189,.5)!important;color:#ffcbd2!important}
+html body #appView #view-svc #wlInspection .wl-options button.pass.on{background:linear-gradient(180deg,#2a6b45,#1f4a31)!important;color:#fff!important;border-color:#8be0ad!important;box-shadow:0 0 0 4px rgba(139,224,173,.22)!important}
+html body #appView #view-svc #wlInspection .wl-options button.fail.on{background:linear-gradient(180deg,#7a2a36,#5a2029)!important;color:#fff!important;border-color:#ffb3bd!important;box-shadow:0 0 0 4px rgba(255,179,189,.2)!important}
+html body #appView #view-svc #wlInspection :is(.wl-back,.wl-prev,.wl-nav button:not(.wl-next)){min-height:60px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.16)!important;background:#141922!important;color:#f6f7fa!important;
+  font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important;text-transform:none!important}
+html body #appView #view-svc #wlInspection :is(.wl-next,.wl-big){min-height:72px!important;border-radius:18px!important;border:1px solid #e6d8b8!important;background:linear-gradient(180deg,#f0dcae 0%,#d8bf8a 55%,#b99a5c 100%)!important;color:#1b1408!important;
+  font:850 21px/1.2 system-ui,Arial,sans-serif!important;box-shadow:0 12px 26px -12px rgba(216,191,138,.85),inset 0 1px 0 rgba(255,255,255,.45)!important}
