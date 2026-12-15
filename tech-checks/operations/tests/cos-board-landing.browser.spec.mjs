@@ -356,11 +356,12 @@ test('a hand fix on the board is saved through the Camera status route and shows
   await openUnit(host, 'Spotter 002');
   // None of these fixture units has an A#, so Add A# is offered with the other record fixes (James, 25 Nov).
   await expect.poll(() => fixButtons(host)).toEqual(['Move to shop', 'Change site', 'Rename', 'Correct IP', 'Add A#']);
-  // What is wrong comes first, then troubleshooting; fixing the record comes after the unit's own pages.
+  // The diagnosis stays first. The panels follow the alphabetical tiles, including Fix record, Other apps and Router.
   const heads = await inBoard(host, root => [...root.querySelectorAll('#panel .box > h3, #panel details.fold > summary .ft')].map(head => head.textContent));
   expect(heads[0]).toBe("What's going on");
   expect(heads).toContain('Open in other apps');
-  expect(heads.indexOf('Fix the record')).toBeGreaterThan(heads.indexOf('Open in other apps'));
+  expect(heads).toContain('Fix the record');
+  expect(heads.indexOf('Fix the record')).toBeLessThan(heads.indexOf('Open in other apps'));
   expect(await inBoard(host, root => root.getElementById('cardSections').hidden)).toBe(true);
   expect(await inBoard(host, root => root.querySelectorAll('#panel button.fixbtn, #panel .tools .tool').length)).toBeGreaterThan(0);
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel button')].filter(b => /^Check this unit now/.test(b.textContent)).length)).toBeLessThan(2);

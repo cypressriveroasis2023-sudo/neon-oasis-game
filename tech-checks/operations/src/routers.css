@@ -83,3 +83,31 @@
  .router-workspace .router-list{max-height:52vh;overflow:auto;grid-template-columns:minmax(0,1fr)}
  .router-workspace .router-toolbar{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Field router checks. One record and one decision at a time. */
+.router-workspace .router-check{display:grid;gap:12px;background:linear-gradient(125deg,#1c2431,#101722);padding:16px;margin:0 0 12px;scroll-margin-top:76px;border:1px solid #635636;border-radius:16px;color:#f7f3e9;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+.router-check header,.router-check .rc-pick{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.router-check .rc-pick select{min-width:0;flex:1}
+.router-check h3,.router-check p{margin:0}
+.router-check h3{font-size:19px;line-height:1.25}
+.router-check p,.router-check label{font-size:15px;line-height:1.46}
+.router-check small,.router-check p{color:#c1ccdc}
+.router-check small{font-size:13px;line-height:1.5}
+.router-check .rc-step{color:#fff;font-weight:600}
+.router-check b,.router-check a,.router-check summary{color:#efd49a}
+.router-check a,.router-check summary{font-size:15px;line-height:1.4;padding:8px 0;cursor:pointer}
+.router-check .router-check-current{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);padding:14px;background:#0b111c;border-radius:12px;border:1px solid #344159}
+.router-check .rc-notice{padding:10px 12px;background:#23344b;border-radius:10px;color:#f0f4fa}
+.router-check .rc-notice[role="alert"]{color:#ffbdc1;background:#40212a}
+#root .operations-shell .router-workspace .router-check :is(button,select,input){min-height:46px;max-width:100%;min-width:0;white-space:normal;line-height:1.25;border-radius:10px}
+#root .operations-shell .router-workspace .router-check .rc-primary{background:linear-gradient(#f4dfaa,#ccab6f)!important;color:#1d170c!important;border:none!important;font-weight:800;font-size:16px}
+.router-check input{display:block;width:100%;margin-top:6px;font-size:16px}
+@media(max-width:600px){
+ .router-workspace .router-check{padding:12px}
+ .router-check header,.router-check .rc-pick{display:grid;grid-template-columns:minmax(0,1fr)}
+ .router-check .router-check-current{padding:12px}
+}
+
+#root .operations-shell .router-workspace .router-check.router-check button{min-height:46px!important;height:auto!important;font-size:15px!important;white-space:normal!important}
+.router-check textarea{display:block;width:100%;min-height:110px;font-size:16px}
+.router-check .rc-pick select{white-space:nowrap!important;text-overflow:ellipsis}
