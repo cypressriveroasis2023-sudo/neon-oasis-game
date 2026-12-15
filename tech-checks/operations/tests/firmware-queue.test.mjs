@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 
 const migration = new URL('../../docs/db-changes/20261215_firmware_queue.sql', import.meta.url);
+const inventoryMigration = new URL('../../docs/db-changes/20261215202218_cos_firmware_inventory.sql', import.meta.url);
 const owner = '00000000-0000-4000-8000-000000000001';
 const it = '00000000-0000-4000-8000-000000000002';
 const tech = '00000000-0000-4000-8000-000000000003';
@@ -14,7 +15,7 @@ const cam = id => ({
   version: 'GIPC-B6213.6.9.C00702.NB.260917', latest: 'GIPC-B6213.6.9.C00706.NB.261102',
 });
 
-async function fixture(db) {
+async function fixture(db, beforeInventory) {
   await db.exec(`
     create role anon;
     create role authenticated;
@@ -26,7 +27,12 @@ async function fixture(db) {
     create table public.camera_devices(
       id bigint primary key, unit_key text, device_name text, device_serial text, device_model text,
       device_type text default 'IPC', activation_state text default 'active', do_not_use boolean default false,
-      source_metadata jsonb, monitoring_enabled boolean default true, connection_revision bigint default 1
+      source_metadata jsonb, monitoring_enabled boolean default true, connection_revision bigint default 1,
+      device_version text, source_imported_at timestamptz, source_status text default 'online',
+      source_last_seen_at timestamptz default now()
+    );
+    create table app_private.camera_setting_changes(
+      camera_device_id bigint, unit_key text, setting text, ok boolean, sent jsonb, after jsonb
     );
     create table app_private.test_log(id bigserial, entry jsonb);
     create function public.cos_cam_setting_log_v1(p jsonb) returns bigint language sql as $$
@@ -40,13 +46,13 @@ async function fixture(db) {
       values ($1,$2,$3,$4,$5,$6)`, [id, id === 4 ? other : unit, 'Cam ' + id, serial, model, meta]);
   }
   await db.exec(readFileSync(migration, 'utf8'));
+  if (beforeInventory) await beforeInventory();
+  await db.exec(readFileSync(inventoryMigration, 'utf8'));
 }
 
 test('durable firmware queue', async t => {
   const db = new PGlite();
   t.after(() => db.close());
-  await fixture(db);
-  t.beforeEach(() => db.exec('truncate app_private.firmware_jobs, app_private.test_log'));
   const query = async (sql, args) => (await db.query(sql, args)).rows;
   async function rpc(sql, args = []) {
     await db.exec('set role service_role');
@@ -62,8 +68,59 @@ test('durable firmware queue', async t => {
   const progress = (job, state, observed = null, percent = null) =>
     rpc('cos_fw_progress_v1($1,$2,$3,$4,$5,$6)', [job.id, job.lease, state, state, observed, percent]);
   const jobs = () => query('select * from app_private.firmware_jobs order by camera_id');
+  const inventory = () => query('select * from app_private.firmware_inventory order by camera_id');
+  const versions = async () => (await query('select device_version from public.camera_devices order by id')).map(d => d.device_version);
+  const batch = async () => (await rpc('cos_fw_inventory_batch_v1()')).map(d => d.id).sort();
+  const observe = (c, at, key = unit) => rpc('cos_fw_observe_v1($1,$2,$3,$4,$5,$6)',
+    [c.id, key, c.model, c.serial, c.version, at]);
+  const receipt = (id, key) => query(`insert into app_private.camera_setting_changes
+    values ($1,$2,'Firmware update',true,jsonb_build_object('target',$3::text),
+      jsonb_build_object('version',$3::text,'result','done'))`, [id, key, cam(id).latest]);
   const expire = job => query(`update app_private.firmware_jobs set
     lease_until = now() - interval '1 minute', due_at = now() - interval '1 minute' where id = $1`, [job.id]);
+  const verifyAgain = async job => {
+    assert.equal(await progress(job, 'done', job.latest), false);
+    assert.equal(await progress(job, 'verifying', job.latest), true);
+    assert.equal(await progress(job, 'done', job.latest), false);
+    await expire(job);
+    const [fresh] = await claim();
+    assert.equal(fresh.id, job.id);
+    assert.notEqual(fresh.lease, job.lease);
+    assert.equal(fresh.state, 'verifying');
+    assert.equal(fresh.observed, job.latest);
+    return fresh;
+  };
+
+  // Existing queue history before inventory was introduced. Camera 2 has
+  // a replacement serial, 3 a newer failed attempt, and 4 a different build.
+  const newer = 'GIPC-B6213.6.9.C00709.NB.261204';
+  await fixture(db, async () => {
+    await query(`insert into app_private.firmware_jobs
+      (batch,position,unit,camera_id,camera,model,serial,version,latest,observed,
+       by_user,by_email,state,created_at,started_at,finished_at)
+      select gen_random_uuid(),1,d.unit_key,d.id,d.device_name,d.device_model,
+        case when d.id=2 then 'PREVIOUS-SERIAL' else d.device_serial end,
+        $1,$2,$2,$3,'test@example.com','done',now()-interval '2 days',now()-interval '2 days',now()-interval '1 day'
+      from public.camera_devices d`, [cam(1).version, cam(1).latest, owner]);
+    await db.exec(`insert into app_private.firmware_jobs
+      (batch,position,unit,camera_id,camera,model,serial,version,latest,by_user,by_email,state,started_at,finished_at)
+      select gen_random_uuid(),1,unit,camera_id,camera,model,serial,version,latest,by_user,by_email,'failed',now(),now()
+      from app_private.firmware_jobs where camera_id=3`);
+    await query('update public.camera_devices set device_version=$1 where id=4', [newer]);
+    await receipt(2, unit);
+  });
+  await t.test('backfill trusts only the latest successful job for the same physical camera', async () => {
+    const stored = await inventory();
+    assert.deepEqual(stored.map(i => i.camera_id), [1]);
+    assert.equal(stored[0].job_id, (await jobs())[0].id);
+    assert.deepEqual(await versions(), [cam(1).latest, null, null, newer]);
+  });
+  t.beforeEach(() => db.exec(`
+    truncate app_private.firmware_jobs, app_private.test_log,
+      app_private.firmware_inventory, app_private.camera_setting_changes;
+    update public.camera_devices set device_version=null, source_status='online', source_last_seen_at=now(),
+      device_serial=source_metadata->>'resourceSerial', device_model=source_metadata->>'deviceModel';
+  `));
 
   await t.test('private rows and all service functions reject direct browser access', async () => {
     const grants = await query(`select proname,
@@ -71,12 +128,15 @@ test('durable firmware queue', async t => {
       has_function_privilege('authenticated', oid, 'execute') as signed_in,
       has_function_privilege('service_role', oid, 'execute') as worker
       from pg_proc where pronamespace='public'::regnamespace and proname like 'cos_fw_%'`);
-    assert.ok(grants.length >= 4);
+    assert.ok(grants.length >= 6);
     for (const fn of grants) assert.deepEqual([fn.anon,fn.signed_in,fn.worker], [false,false,true], fn.proname);
     for (const role of ['anon', 'authenticated']) {
-      const [row] = await query(`select has_table_privilege($1,'app_private.firmware_jobs',
-        'select,insert,update,delete,truncate') as exposed`, [role]);
-      assert.equal(row.exposed, false, role);
+      const exposed = await query(`select relname from pg_class where relnamespace='app_private'::regnamespace
+        and relname in ('firmware_jobs','firmware_inventory','fw_missing_v1')
+        and has_table_privilege($1,oid,'select,insert,update,delete,truncate')`, [role]);
+      assert.deepEqual(exposed, [], role);
+      assert.deepEqual(await query(`select proname from pg_proc where pronamespace='app_private'::regnamespace
+        and proname like 'fw_%' and has_function_privilege($1,oid,'execute')`, [role]), [], role);
     }
   });
 
@@ -105,7 +165,15 @@ test('durable firmware queue', async t => {
     await expire(first);
     const [next] = await claim();
     assert.equal(next.id, first.id);
-    assert.equal(await progress(next, 'done', first.latest), true);
+    const fresh = await verifyAgain(next);
+    assert.deepEqual(await inventory(), []);
+    assert.equal(await progress(fresh, 'done', first.latest), true);
+    assert.deepEqual(await versions(), [first.latest, null, null, null]);
+    const [stored] = await inventory();
+    assert.equal(stored.job_id, first.id);
+    assert.equal(stored.serial, first.serial);
+    assert.equal(stored.model, first.model);
+    assert.equal(stored.version, first.latest);
     assert.deepEqual((await claim()).map(j => j.camera_id), [2]);
     const [done] = await jobs();
     assert.equal(done.observed, done.latest);
@@ -132,8 +200,10 @@ test('durable firmware queue', async t => {
     assert.ok(resumed.started_at);
     assert.equal(await progress(retry, 'done', retry.latest), false);
     assert.equal(await progress(resumed, 'starting', resumed.version), false);
-    assert.equal(await progress(resumed, 'done', resumed.latest), true);
-    assert.equal(await progress(resumed, 'failed'), false);
+    const fresh = await verifyAgain(resumed);
+    assert.equal(await progress(resumed, 'done', resumed.latest), false);
+    assert.equal(await progress(fresh, 'done', fresh.latest), true);
+    assert.equal(await progress(fresh, 'failed'), false);
   });
 
   await t.test('a missing or unexpected version never counts as a verified update', async () => {
@@ -143,12 +213,15 @@ test('durable firmware queue', async t => {
     assert.equal(await progress(job, 'starting', null), false);
     assert.equal(await progress(job, 'starting', job.latest), false);
     assert.equal(await progress(job, 'starting', job.version), true);
+    const fresh = await verifyAgain(job);
     for (const version of [null, job.version, 'GIPC-B6213.6.9.C00707.NB.261102']) {
-      assert.equal(await progress(job, 'done', version), false);
+      assert.equal(await progress(fresh, 'done', version), false);
       assert.deepEqual(await claim(), []);
     }
-    assert.equal(await progress(job, 'held'), true);
+    assert.equal(await progress(fresh, 'held'), true);
     assert.deepEqual((await jobs()).map(j => j.state), ['held', 'held']);
+    assert.deepEqual(await inventory(), []);
+    assert.deepEqual(await versions(), [null,null,null,null]);
     assert.deepEqual(await claim(), []);
   });
 
@@ -179,6 +252,104 @@ test('durable firmware queue', async t => {
     assert.deepEqual((await jobs()).map(j => j.state), ['held', 'held']);
   });
 
+  await t.test('completion, audit and inventory commit together and late checks cannot undo completion', async () => {
+    await enqueue([cam(1),cam(2)]);
+    const [job] = await claim();
+    assert.equal(await progress(job, 'starting', job.version), true);
+    const fresh = await verifyAgain(job);
+    const stale = new Date(Date.now() - 5000);
+    assert.equal(await observe(cam(1), stale), false);
+    await db.exec(`alter table app_private.test_log add constraint simulate_failure check (entry->'after'='null'::jsonb)`);
+    try {
+      await assert.rejects(progress(fresh, 'done', fresh.latest), /simulate_failure/);
+      assert.deepEqual((await jobs()).map(j => j.state), ['verifying','queued']);
+      assert.deepEqual(await inventory(), []);
+      assert.deepEqual(await versions(), [null,null,null,null]);
+    } finally {
+      await db.exec('alter table app_private.test_log drop constraint simulate_failure');
+    }
+    assert.equal(await progress(fresh, 'done', fresh.latest), true);
+    assert.equal(await observe(cam(1), stale), false);
+    assert.deepEqual(await versions(), [job.latest,null,null,null]);
+    assert.equal((await inventory())[0].job_id, job.id);
+  });
+
+  await t.test('a replacement camera between verification reads holds the batch and leaves versions alone', async () => {
+    await enqueue([cam(1),cam(2)]);
+    const [job] = await claim();
+    assert.equal(await progress(job, 'starting', job.version), true);
+    const fresh = await verifyAgain(job);
+    await db.exec("update public.camera_devices set device_serial='SWAPPED' where id=1");
+    assert.equal(await progress(fresh, 'done', fresh.latest), true);
+    assert.deepEqual((await jobs()).map(j => j.state), ['held','held']);
+    assert.deepEqual(await inventory(), []);
+    assert.deepEqual(await versions(), [null,null,null,null]);
+    assert.equal((await query('select entry from app_private.test_log order by id desc'))[0].entry.ok, false);
+  });
+
+  await t.test('readback rejects stale, future, missing and conflicting replies, even a duplicate active serial', async () => {
+    const c = cam(1), now = new Date();
+    for (const at of [null, new Date(+now-180000), new Date(+now+60000)]) assert.equal(await observe(c, at), false);
+    for (const changes of [{model:'ALI-OTHER'}, {serial:cam(2).serial}, {version:null}, {version:'unknown'}]) {
+      assert.equal(await observe({...c, ...changes}, now), false);
+    }
+    assert.equal(await observe(c, now, other), false);
+    await query('update public.camera_devices set device_serial=$1 where id=4', [c.serial]);
+    assert.equal(await observe(c, now), false);
+    assert.deepEqual(await inventory(), []);
+    assert.deepEqual(await versions(), [null,null,null,null]);
+    await query('update public.camera_devices set device_serial=$1 where id=4', [cam(4).serial]);
+    assert.equal(await observe({...c, version:c.latest}, now), true);
+    assert.equal(await observe(c, now), false);
+    assert.equal(await observe(c, new Date(+now-1000)), false);
+    assert.deepEqual(await versions(), [c.latest,null,null,null]);
+  });
+
+  await t.test('CSV imports preserve verified versions only for the same model and serial', async () => {
+    const c = cam(1);
+    assert.equal(await observe({...c, version:c.latest}, new Date()), true);
+    await query('update public.camera_devices set source_imported_at=now(),device_version=$1 where id<=2', [c.version]);
+    assert.deepEqual(await versions(), [c.latest,c.version,null,null]);
+    await db.exec(`update public.camera_devices set source_imported_at=now()+interval '1 hour',
+      device_serial='SWAPPED', device_version=null where id=1`);
+    assert.deepEqual(await versions(), [null,c.version,null,null]);
+    await query(`update public.camera_devices set source_imported_at=now()+interval '2 hours',
+      device_serial=$1, device_model='ALI-OTHER', device_version=$2 where id=1`, [c.serial, c.version]);
+    assert.deepEqual(await versions(), [c.version,c.version,null,null]);
+  });
+
+  await t.test('read-only inventory claims are bounded and rate limited, and verified cameras stay out', async () => {
+    assert.deepEqual(await batch(), [1,2,3]);
+    assert.deepEqual(await batch(), [4]);
+    assert.deepEqual(await batch(), []);
+    assert.equal((await query(`select count(*)::int as n from app_private.firmware_inventory
+      where version is null and verified_at is null and retry_at>now()+interval '5 hours 59 minutes'`))[0].n, 4);
+    assert.deepEqual(await versions(), [null,null,null,null]);
+    assert.equal(await observe(cam(1), new Date()), true);
+    assert.equal((await inventory())[0].retry_at, null);
+    await db.exec("update app_private.firmware_inventory set retry_at=now()-interval '1 second' where camera_id<=2");
+    assert.deepEqual(await batch(), [2]);
+    assert.deepEqual(await jobs(), []);
+    assert.deepEqual(await query('select * from app_private.test_log'), []);
+  });
+
+  await t.test('inventory skips offline, stale, duplicate and busy devices, and rechecks unbound legacy receipts', async () => {
+    await db.exec(`update public.camera_devices set source_status='offline' where id=1;
+      update public.camera_devices set source_last_seen_at=now()-interval '1 hour' where id=2;
+      update public.camera_devices set device_serial=(select device_serial from public.camera_devices where id=3) where id=4`);
+    assert.deepEqual(await batch(), []);
+    await query('update public.camera_devices set device_serial=$1,device_version=$2 where id=4', [cam(4).serial,cam(4).version]);
+    await enqueue([cam(3)]);
+    await db.exec("update public.camera_devices set source_status='online' where id=1");
+    assert.deepEqual(await batch(), []);
+    await receipt(4, unit);
+    assert.deepEqual(await batch(), []);
+    await receipt(4, other);
+    assert.deepEqual(await batch(), [4]);
+    assert.deepEqual(await versions(), [null,null,null,cam(4).version]);
+    assert.equal((await inventory())[0].verified_at, null);
+  });
+
   for (const state of ['timeout', 'failed']) {
     await t.test(state + ' pauses every remaining camera in the batch', async () => {
       await enqueue([cam(2), cam(1), cam(3)]);
@@ -190,6 +361,8 @@ test('durable firmware queue', async t => {
       assert.deepEqual(rows.map(j => j.state), ['held', state, 'held']);
       assert.ok(rows.every(j => j.finished_at));
       assert.deepEqual(rows.filter(j => j.started_at).map(j => j.id), [job.id]);
+      assert.deepEqual(await inventory(), []);
+      assert.deepEqual(await versions(), [null,null,null,null]);
       assert.deepEqual(await claim(), []);
     });
   }

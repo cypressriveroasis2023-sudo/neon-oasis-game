@@ -96,6 +96,22 @@ test('a camera with no supported warning plans only claims an intrusion match', 
   assert.equal(mwCanUndo(run), true);
 });
 
+test('a mixed unit can match on two full warning pairs and a sound-only PTZ without claiming a light match', () => {
+  const two = applied.cameras[0], ptz = structuredClone(two);
+  ptz.pages.outputs.acts = ptz.pages.outputs.acts.filter(a => a.act === 'sound');
+  ptz.pages.outputs.note = 'This PTZ reports a sound schedule only. No separate warning light schedule is available.';
+  ptz.outputs.light = false;
+  const run = parseRun({...applied, cameras: [two, {...two, id: 2}, {...ptz, id: 3}]});
+  assert.equal(mwSummary(run).tone, 'ok');
+  assert.match(mwSummary(run).text, /All 3 cameras match Watchful for supported schedules only/);
+  assert.deepEqual(mwLines(run.cameras[2]).slice(1), [
+    {text: 'Sound warning schedule: matches Watchful now (sound on)'},
+    {note: true, text: ptz.pages.outputs.note},
+  ]);
+  run.cameras[2].pages.outputs.acts[0].on = false;
+  assert.equal(mwSummary(run).tone, 'err');
+});
+
 test('missing, off or unverified warnings cannot pass as an enabled schedule, even on a stale success response', () => {
   for (const patch of [{on: false}, {follows_week: false}, {now: []}, {want: []}, {now: ['Mon off', ...week.slice(1)]}]) {
     const cam = structuredClone(applied.cameras[0]);
@@ -131,7 +147,7 @@ test('undo is offered only after a press that changed something', () => {
 
 test('the button is wired on the card for Owner and IT and sends only through the hook', () => {
   const app = read('../src/cosBoard/boardApp.ts'), card = read('../src/cosBoard/boardMatch.ts'), landing = read('../src/CosBoardLanding.tsx');
-  assert.match(app, /matchBox\(v\), camSetBox\(v\)/);
+  assert.match(app, /label:"Camera settings",box:camSetBox\(v\)[\s\S]*label:"Match Watchful",box:matchBox\(v\)/);
   assert.match(card, /dep\.can\(\)!==true/);
   assert.match(card, /hooks\(\)\.apply\(v\.k\)/);
   assert.doesNotMatch(card, /\bfetch\(|supabase\.co/);

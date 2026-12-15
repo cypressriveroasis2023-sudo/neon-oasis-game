@@ -54,7 +54,10 @@ test('a SIM cancellation from the unit card: pick, fill the SIM, see the exact e
   const host = await board(page);
   const seen = await vendorServer(page);
   await openUnit(host, 'Spotter 002');
+  await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
   await expect.poll(() => venText(host)).toContain('Cancel SIM: Simetry');
+  expect(await inBoard(host,root=>root.getElementById('venBox').checkVisibility())).toBe(true);
+  expect(seen.some(r=>r.action==='send')).toBe(false);
   expect(await venText(host)).toContain('Monitoring account (Stages and Watchful)');
   expect(await venText(host)).not.toContain('cannot');
   await tap(host, 'Cancel SIM: Simetry');
@@ -82,6 +85,7 @@ test('when the sheet cannot be written, the card says to add the row by hand', a
   const host = await board(page);
   await vendorServer(page, {sheet: 'failed (403)'});
   await openUnit(host, 'Spotter 002');
+  await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
   await expect.poll(() => venText(host)).toContain('cannot write to the deactivation sheet yet');
   await tap(host, 'Cancel SIM: Vendera');
   await type(host, 'SIM number (ICCID)', '89852350825066019344');
@@ -93,7 +97,7 @@ test('when the sheet cannot be written, the card says to add the row by hand', a
 test('a sign-in the server refuses (Service) never sees the vendor box', async ({page}) => {
   const host = await board(page);
   await vendorServer(page, {deny: true});
-  await openUnit(host, 'Spotter 002');
+  await openUnit(host,'Spotter 002');
   await expect.poll(() => inBoard(host, root => Boolean(root.getElementById('pname')))).toBe(true);
   await page.waitForTimeout(500);
   expect(await inBoard(host, root => Boolean(root.getElementById('venBox')))).toBe(false);
@@ -125,6 +129,7 @@ test('approved IT sees the same vendor actions, without permission to send cance
   const host = await board(page);
   const seen = await formServer(page);
   await openUnit(host, 'Spotter 002');
+  await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
   await expect.poll(() => venText(host)).toContain('Only the owner can send SIM cancellation');
   const actions = await inBoard(host, root => [...root.querySelectorAll('#venBox .vbtn')].map(b => [b.textContent.trim(), b.disabled, b.getAttribute('aria-describedby')]));
   expect(actions).toEqual([
@@ -151,6 +156,7 @@ test('IT fills the Eyeforce account form on the card: cameras from COS, plain pr
       else opts.callback({code:'test-code'});
     }}}}}};`}));
   await openUnit(host, 'Spotter 002');
+  await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
   await expect.poll(() => venText(host)).toContain("Fill in Eyeforce's form here");
   const start = await venText(host);
   expect(start).toContain('Only the owner can send SIM cancellation or monitoring account removal requests.');
@@ -217,6 +223,7 @@ test('the Eyeforce account number is added on the card, checked, and fills Remov
     return route.fulfill({headers, json: {ok: false, missing: ['x']}});
   });
   await openUnit(host, 'Spotter 002');
+  await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
   await expect.poll(() => venText(host)).toContain('No verified number for this site.');
   await tap(host, 'Add it');
   expect(await venText(host)).not.toContain('null');
@@ -247,12 +254,12 @@ test('verified site and EYE fill the unit card and removal form, with a warning 
     };
     return route.fulfill({headers,json:result[req.action] || {}});
   });
-  await openUnit(host,'Spotter 002');
+  await openUnit(host, 'Spotter 002');
+  await inBoard(host, root => root.querySelector('[aria-controls="venBox"]').click());
   await expect.poll(()=>venText(host)).toContain('EYE78901 · verified for this site');
   const fits=await inBoard(host,root=>{
     const box=root.getElementById('venBox');
-    box.open=true;
-    return box.scrollWidth<=box.clientWidth+2 && [...box.querySelectorAll('.vlabel')].every(label=>label.getBoundingClientRect().left>=box.getBoundingClientRect().left);
+    return box.checkVisibility() && box.scrollWidth<=box.clientWidth+2 && [...box.querySelectorAll('.vlabel')].every(label=>label.getBoundingClientRect().left>=box.getBoundingClientRect().left);
   });
   expect(fits).toBe(true);
   for(const part of ['staff@camerasonsite.com','Lake Park','Example Co','100 Main St','A# 1234']) expect(await venText(host)).toContain(part);

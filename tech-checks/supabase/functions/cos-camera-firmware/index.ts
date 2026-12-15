@@ -1,6 +1,6 @@
 // Owner/IT can check, enqueue confirmed offers, and read firmware activity.
-// The internal scheduler can only process existing authorizations and run lab
-// checks. Browser timers and client-supplied completion claims are never used.
+// The scheduler can process existing jobs, run lab checks and fill missing
+// inventory from server-selected identities. It cannot request an upgrade.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
@@ -103,11 +103,12 @@ Deno.serve(async request => {
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const action = String(body.action ?? '');
   const unit = typeof body.unit === 'string' ? body.unit.trim().toUpperCase() : '';
-  if (who.lab && !(action === 'tick' || (action === 'check' && ON.has(unit))))
-    return reply({error:'Only a scheduled queue check or a lab read is allowed.'},403);
-  if (action === 'tick' && !who.lab) return reply({error:'Internal worker only.'},403);
+  const internal = action === 'tick' || action === 'inventory';
+  if (who.lab && !(internal || (action === 'check' && ON.has(unit))))
+    return reply({error:'Only scheduled checks or a lab read are allowed.'},403);
+  if (internal && !who.lab) return reply({error:'Internal worker only.'},403);
   if (action === 'start' || action === 'status') return reply({error:unauthorizedStart},409);
-  if (!['jobs','enqueue','check','tick'].includes(action)) return reply({error:'Unknown action.'},400);
+  if (!internal && !['jobs','enqueue','check'].includes(action)) return reply({error:'Unknown action.'},400);
   if ((action === 'check' || action === 'enqueue') && (!unit || unit.length>60))
     return reply({error:'Pick a unit.'},400);
 
@@ -153,7 +154,7 @@ Deno.serve(async request => {
   }
   const {data:cred} = await db.rpc('get_camera_playback_secrets');
   const c0 = Array.isArray(cred) ? cred[0] : cred;
-  if (action === 'check' && !c0?.username) return reply({error:'Camera login unavailable.'},503);
+  if ((action === 'check' || action === 'inventory') && !c0?.username) return reply({error:'Camera login unavailable.'},503);
   const all = [c0?.password,...((c0?.alt_passwords ?? []) as string[])];
 
   async function open(cam: Camera, write: boolean) {
@@ -174,10 +175,18 @@ Deno.serve(async request => {
     throw new Error('login refused');
   }
   type Session = Awaited<ReturnType<typeof open>>;
-  async function read(s: Session, cam: Camera, before: boolean): Promise<Reading> {
+  async function identity(s: Session): Promise<Reading> {
     const i = await get(s,INFO);
     const info = i.http===200 && i.json?.ResponseCode===0 ? i.json.Data : null;
-    const r: Reading = {model:field(info?.DeviceModel), serial:field(info?.SerialNumber), version:field(info?.FirmwareVersion),progress:null};
+    return {model:field(info?.DeviceModel), serial:field(info?.SerialNumber), version:field(info?.FirmwareVersion),progress:null};
+  }
+  async function record(cam: Camera, r: Reading, at: string) {
+    if (!r.version || !matches(cam,r)) return false;
+    return await rpc('cos_fw_observe_v1',{p_camera:cam.id,p_unit:cam.unit_key,p_model:r.model,
+      p_serial:r.serial,p_version:r.version,p_read_at:at}) === true;
+  }
+  async function read(s: Session, cam: Camera, before: boolean): Promise<Reading> {
+    const r = await identity(s);
     if (!matches(cam,r) || !r.version) return r;
     const st = await get(s,STATUS).catch(()=>null);
     if (st?.http===200 && st.json?.ResponseCode===0) r.progress=step(st.json.Data?.UpdateStatus);
@@ -189,6 +198,22 @@ Deno.serve(async request => {
       r.offer = o?.http===200 && o.json?.ResponseCode===0 ? o.json.Data : null;
     }
     return r;
+  }
+
+  if (action === 'inventory') {
+    // No call-supplied IDs, targets, or camera writes. Read DeviceInfo only.
+    let batch;
+    try { batch=await rpc('cos_fw_inventory_batch_v1'); }
+    catch { return reply({error:'Inventory unavailable.'},503); }
+    if (!Array.isArray(batch) || batch.length>3) return reply({error:'Invalid inventory batch.'},503);
+    const results=await Promise.allSettled(batch.map(async item=>{
+      const {data:c,error}=await db.from('camera_devices').select(columns).eq('id',item.id).maybeSingle();
+      if (error || !c || !bound(c) || c.unit_key!==item.unit || c.device_serial!==item.serial || c.device_model!==item.model)
+        return false;
+      const at=new Date().toISOString();
+      return record(c,await identity(await open(c,false)),at);
+    }));
+    return reply({ok:true,checked:batch.length,recorded:results.filter(r=>r.status==='fulfilled' && r.value).length});
   }
 
   if (action === 'tick') {
@@ -237,10 +262,16 @@ Deno.serve(async request => {
     const l = Array.isArray(history) && history.find(x=>x?.setting===SETTING);
     const last = l ? {at:l.at,ok:l.ok,by:l.by,before:l.before?.version,after:l.after?.version,result:l.after?.result ?? 'requested'} : null;
     try {
+      const at = new Date().toISOString();
       const r = await read(await open(c,false),c,true);
       if (!matches(c,r)) return {...row,last,actualModel:r.model,actualSerial:r.serial,state:'blocked',
         note:'The live model and serial number must both match the camera record.'};
-      return {...row,last,verified:true,version:r.version,progress:r.progress,...assess(r,bad)};
+      const result = assess(r,bad);
+      if (r.version && result.state!=='updating' && !await record(c,r,at).catch(()=>false)) {
+        return {...row,last,verified:true,version:r.version,progress:r.progress,state:'blocked',
+          note:'The camera answered, but COS could not confirm this reading in inventory. Check Firmware activity and try again.'};
+      }
+      return {...row,last,verified:true,version:r.version,progress:r.progress,...result};
     } catch (e) {
       return {...row,last,state:'offline',note:/login refused/i.test(String(e))?'The camera refused the stored login.':'Could not reach this camera. Check the connection and try again.'};
     }

@@ -99,7 +99,8 @@ export function mwSummary(run){
     const back = l.filter(c=>c.result==='undone').length;
     return back===n ? {text:'Put back what the cameras had before.', tone:'ok'} : {text:back+' of '+n+' cameras put back. The rest were changed since or did not answer.', tone:'warn'};
   }
-  const scope = intrusionOnly ? ' for supported schedules only' : '';
+  const singleWarning = l.some((c, i) => matched(results[i]) && c.pages?.outputs?.acts?.length === 1);
+  const scope = intrusionOnly || singleWarning ? ' for supported schedules only' : '';
   if(good===n) return {text:(n===1?'One camera matches':'All '+n+' cameras match')+' Watchful'+scope+(run.site&&run.site.name?' ('+run.site.name+')':'')+'.', tone:'ok'};
   if(run.action==='preview' && proposed && !bad) return {text:(n===1?'This camera':proposed+' of '+n+' cameras')+' would change. No settings changed.', tone:'warn'};
   return {text:good+' of '+n+' cameras match Watchful'+scope+'.'+(proposed?' '+proposed+' would change.':'')+(bad?' '+bad+' need'+(bad===1?'s':'')+' a person to look.':''), tone:bad?'err':'warn'};
@@ -120,7 +121,7 @@ export function makeMatch(dep){
     if(!d.el){
       d.body = h('div',{class:'mw-body'});
       const sum = h('summary',null,h('span',{class:'ft',text:'Match Watchful'}),h('span',{class:'fl',text:'Intrusion schedule and warning switches'}));
-      d.el = h('details',{class:'box fold desk mw',id:'cardMatch',open:true},sum,d.body);
+      d.el = h('details',{class:'box fold desk mw',id:'cardMatch'},sum,d.body);
       boldPaint(d.el, 'Match Watchful', sum);
     }
     if(!d.lastRead){ d.lastRead = true; readLast(v, d); }
