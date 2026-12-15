@@ -235,11 +235,14 @@ test('Service can restart one unit in a batch without clearing the other unit or
  expect(await page.evaluate(writes)).toHaveLength(0);
 });
 
-test('a unit signed for from IT that is not truck stock can go back unused but is never offered as installed',async({page})=>{
+test('a unit signed for from IT that is not truck stock can go back unused',async({page})=>{
  await setup(page);await page.evaluate(()=>returnFixture.truck.push({family:'Helios',unit_tag:'012',equipment_key:'helios:012',status:'held',place:'held'}));
  await open(page);await page.getByRole('button',{name:'Return unused equipment',exact:true}).click();
  await expect(page.getByRole('checkbox',{name:'Return Helios 012',exact:true})).toBeEnabled();
- await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
+ expect(await page.evaluate(writes)).toHaveLength(0);
+});
+test('a unit signed for from IT that is not truck stock is never offered as the installed unit',async({page})=>{
+ await setup(page);await page.evaluate(()=>returnFixture.truck.push({family:'Helios',unit_tag:'012',equipment_key:'helios:012',status:'held',place:'held'}));
  await open(page);await page.getByRole('button',{name:'Swap equipment',exact:true}).click();await page.getByRole('button',{name:/^I installed from my truck:/}).click();
  await expect(page.getByRole('button',{name:'Select Ranger 002',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Select Helios 012',exact:true})).toHaveCount(0);
