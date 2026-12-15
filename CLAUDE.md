@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15** — Rebuilt Operations for the InHand Routers checkmark. Show green only for a verified field link with a current online reading. Preserve separate offline, missing, stale and alternate-provider states.
+
 - **2026-12-15 — Unknown Snipers and Recons (live 15 Dec).** Recon detectors are judged by their own 6-hour window, not the 20-minute camera window (`providerFresh`). The saved board reads Owner-confirmed tracker links (`cos_owner_tracker_links_read_v1`, optional; a failed read changes nothing) and counts a Field Sniper/CAMV's check only for that exact A#, tracker unit and camera device. The Fix list gets a big "Fix N unknown Snipers now" button (Owner only) through cos-fix-list and cos-fix-holds. Live: SQL on Operations, both edge functions, producer re-pointed, dist published. See `tech-checks/docs/db-changes/20261215_cos_owner_tracker_links.md`.
 
 - **2026-12-15** — Matched InHand Routers to the Fleet camera cards and rebuilt Operations dist. Keep Fix links separate from unassigned hardware, and recheck the exact A# on Next issue.

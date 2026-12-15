@@ -3,6 +3,7 @@ import {indexRouters, routerCurrent, unitKeyOf, ROUTER_DETAIL_FRESH_MS, type Rou
 export type RouterDiagnosis = {
   kind: 'address'|'name'|'product'|'installation'|'held'|'serial'|'external'|'reading'|'matched'|'review'|'shop';
   title: string; evidence: string; step: string;
+  reading?: {status: 'online'|'offline'; at: string};
 };
 
 // Confirmed exceptions stay visible in the field census. A conflicting link always takes priority.
@@ -70,10 +71,12 @@ export function diagnoseRouter(item: RouterInventory, details: RouterDetails, no
     'Compare ' + id + ' and the installed serial with the latest installation record. Ask IT to correct the conflicting entry.');
   if (!r?.serial) return answer('serial','Identify the modem','No InHand serial is saved for ' + id + '.',
     'Check the modem label. For InHand, enter the full installed serial. For MoFi or Cradlepoint, have the owner save the model and verified IP under Router / network.');
-  if (!routerCurrent(r,now)) return answer('reading','Waiting for InHand',facts(serial,'No current InHand status.'),
+  if (!r.status || !r.at || !routerCurrent(r,now)) return answer('reading','Waiting for InHand',facts(serial,'No current InHand status.'),
     'Check again after the next 30-minute InHand update. If still missing, confirm this serial is reporting in InHand.');
-  return answer('matched','Router linked · ' + (r.status === 'online' ? 'Online' : 'Offline'),facts(id + ' matches the saved router.',serial),
-    r.status === 'offline' ? 'The link is confirmed. Check power, SIM and signal.' : 'No link changes needed.');
+  return {kind:'matched', reading:{status:r.status,at:r.at},
+    title:r.status==='online' ? 'Linked and online' : 'Linked but offline',
+    evidence:facts(id + ' matches the saved router.',serial),
+    step:r.status==='online' ? 'No action needed for this link.' : 'Check power, SIM and signal. The router link is correct.'};
 }
 
 export function fieldChecks(details: RouterDetails, now: number) {

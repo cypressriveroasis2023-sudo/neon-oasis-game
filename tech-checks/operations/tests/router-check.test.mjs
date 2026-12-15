@@ -56,6 +56,16 @@ test('age, missing A#, missing serial and fresh offline are independent conditio
   assert.equal(one(clean, [router({at:new Date(now-76*60000).toISOString()})]).kind,'reading');
   assert.equal(one(clean).kind,'serial');
   assert.equal(one({...clean,unit:undefined},[router()]).kind,'product');
-  assert.match(one(clean,[router({status:'offline'})]).title,/Offline/);
+  assert.equal(one(clean,[router({status:'offline'})]).title,'Linked but offline');
   assert.equal(one(inventory({cameraId:'1&action=edit'})).item.checks.cameraId,undefined);
+});
+test('only a current reading on a verified field link can light up the status panel',()=>{
+  const clean=inventory({},{issue:undefined});
+  assert.deepEqual(one(clean,[router()]).reading,{status:'online',at});
+  assert.deepEqual(one(clean,[router({status:'offline'})]).reading,{status:'offline',at});
+  for (const row of [one(clean),one(inventory({hold:'it'}),[router()]),one(clean,[router({linkDoubt:'OTHER'})]),
+    one(clean,[router({at:new Date(now-76*60000).toISOString()})]),one(clean,[router({at:new Date(now+1).toISOString()})]),
+    one(clean,[router({status:'unknown'})]),one(inventory({provider:'MoFi'})),one(clean,[router(),router()])]) {
+    assert.equal(row.reading,undefined);
+  }
 });

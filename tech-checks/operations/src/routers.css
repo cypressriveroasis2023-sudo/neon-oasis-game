@@ -123,6 +123,10 @@
 #root#root#root .router-workspace .router-row-main small{font-size:13px;text-align:left}
 #root#root#root .router-workspace .router-row-note{color:var(--cos-lux-strong);font-weight:520}
 .router-row-actions{justify-items:end;gap:7px;flex:none}
+.router-workspace .router-verified::before{
+  width:11px;height:6px;border:solid currentColor;border-width:0 0 2.5px 2.5px;border-radius:0;
+  background:none;transform:translateY(-1px) rotate(-45deg);
+}
 #root#root#root .router-workspace .router-badge{color:var(--state)!important;background:color-mix(in srgb,var(--state) 10%,transparent);border:1px solid color-mix(in srgb,var(--state) 35%,transparent)}
 .router-row-actions :is(.rc-view,.rc-fix){display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:84px;padding:5px 10px;border-radius:11px;font-size:15px;white-space:nowrap}
 .router-detail{scroll-margin-top:80px}
@@ -150,6 +154,16 @@
 .router-workspace .rc-summary details[open] p{padding:6px 0;border-top:1px solid var(--cos-hair)}
 .router-check-current b{font-size:16px;color:var(--cos-lux-strong)}
 .router-check-current input{display:block;margin-top:6px}
+.router-workspace .rc-success{--outcome:var(--r-up)}
+.router-workspace .rc-offline{--outcome:var(--r-down)}
+#root#root#root .router-workspace .rc-outcome{
+  display:flex;gap:12px;align-items:center;padding:13px;border-radius:14px;color:var(--outcome);
+  border:1px solid color-mix(in srgb,var(--outcome) 50%,transparent);
+  background:linear-gradient(105deg,color-mix(in srgb,var(--outcome) 16%,transparent),color-mix(in srgb,var(--outcome) 5%,transparent));
+}
+.router-workspace .rc-outcome svg{flex:none}
+#root#root#root .router-workspace .rc-outcome strong{display:block;color:inherit;font:800 20px/1.2 var(--r-head)}
+#root#root#root .router-workspace .rc-outcome small{display:block;margin-top:3px;font-size:13px;color:#d3dce7}
 #root#root#root .router-workspace .rc-step{font-size:15px;line-height:1.5;color:#eef1f7;font-weight:600}
 .router-workspace .rc-footer,.router-workspace .rc-pick{display:flex;align-items:center;gap:10px}
 .router-workspace .rc-footer>*{flex:1}
