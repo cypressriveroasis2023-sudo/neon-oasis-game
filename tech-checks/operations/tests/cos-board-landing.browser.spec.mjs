@@ -1,6 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {mountFleet, field, fresh, units as fleetUnits} from './fleet-dashboard-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
+import {syntheticFootageDecoder} from './helpers/footage-decoder-fixture.mjs';
 
 const unit = (name, extra = {}) => ({
   unit: name, placement: 'FIELD', site: 'Fixture yard', siteNamePending: false, state: 'GREEN',
@@ -1477,9 +1478,40 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   expect(state.errors).toEqual([]);
 });
 
+// Only CI builds lacking H.264 need the deterministic decoder. Use the real fixture on supported browsers.
+async function settingsCodec(page) {
+  if (!await page.evaluate(() => !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.4D4016"')))
+    await syntheticFootageDecoder(page);
+}
+
+// The Wall overwrites the same MP4 on each capture. Return the same signed URL every time to exercise fresh reads.
+async function settingsPictures(page) {
+  const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS'};
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  const clip = (await import('node:fs')).readFileSync(new URL('./fixtures/wall-one-frame.mp4', import.meta.url));
+  const pictures = {requests: [], urls: [], fail: false};
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    const body = route.request().postDataJSON();
+    if (body.action !== 'snap') return route.fulfill({headers, json: {cameras: [], drops: []}});
+    const id = body.camera_id;
+    pictures.requests.push(id);
+    if (pictures.fail) return route.fulfill({status: 502, headers, json: {error: 'No picture came back.'}});
+    const takenAt = await page.evaluate(() => new Date().toISOString());
+    return route.fulfill({headers, json: {id, takenAt, url: base + id + '.mp4?token=t'}});
+  });
+  await page.route('**/storage/v1/object/sign/camera-wall/**', route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    pictures.urls.push(route.request().url());
+    return route.fulfill({headers, contentType: 'video/mp4', body: clip});
+  });
+  return pictures;
+}
+
 // Camera settings (James, 13 Dec 2026: the camera's options in its card, "toggle things on and off", "draw motion",
 // "lights on, motion on, sound on and the plan schedules"; "ALL"). Read live, edit a copy, Save twice, Undo.
 test('Camera settings read every page, save a change twice-tapped, undo it, set a schedule, a light and an area', async ({page}, info) => {
+  await settingsCodec(page);
   const {host, state} = await phoneBoard(page);
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const day = id => ({ID: id, Num: 4, TimeSectionInfos: [{Begin: '00:00:00', End: '23:59:59'}, {Begin: '24:00:00', End: '24:00:00'}, {Begin: '24:00:00', End: '24:00:00'}, {Begin: '24:00:00', End: '24:00:00'}]});
@@ -1496,7 +1528,7 @@ test('Camera settings read every page, save a change twice-tapped, undo it, set 
   const sets = [];
   await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors})
     : route.fulfill({status: 200, headers: cors, json: route.request().postDataJSON().action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}, {id: 1004201, name: 'SPOTTER 002 / Recorder · Cam 1', model: 'ALI-NR080F-1', port: 81}]} : {clips: []}}));
-  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {cameras: []}}));
+  await settingsPictures(page);
   await page.route(/\/functions\/v1\/cos-camera-settings(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON();
@@ -1512,7 +1544,7 @@ test('Camera settings read every page, save a change twice-tapped, undo it, set 
   expect(await inBoard(host, root => root.querySelectorAll('#cardCamSet .dk-cams[aria-label="Camera"] .dk-cam').length)).toBe(1);
   // motion on: one tap arms, the second saves
   await inBoard(host, root => root.querySelector('#cardCamSet .cs-sw[aria-label="On"]').click());
-  const save = page => inBoard(host, (root, i) => [...root.querySelectorAll('#cardCamSet .cs-page')][i].querySelector('.cs-acts .dk-go:not(.alt)').click(), page);
+  const save = page => inBoard(host, (root, i) => [...root.querySelectorAll('#cardCamSet .cs-page')][i].querySelector(':scope > .cs-acts .dk-go:not(.alt)').click(), page);
   await save(0);
   expect(sets.length).toBe(0);
   await save(0);
@@ -1530,7 +1562,8 @@ test('Camera settings read every page, save a change twice-tapped, undo it, set 
   expect(sets[2].key).toBe('motionPlan');
   expect(sets[2].data.Days[6].TimeSectionInfos.slice(0, 3)).toEqual([{Begin: '00:00:00', End: '06:00:00'}, {Begin: '18:00:00', End: '23:59:59'}, {Begin: '24:00:00', End: '24:00:00'}]);
   // intrusion: the white light goes on with its own switch; the area is drawn on the picture
-  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet .cs-grp > summary')].find(s => s.textContent.startsWith('Intrusion')).click());
+  await inBoard(host, root => { const summary = [...root.querySelectorAll('#cardCamSet .cs-grp > summary')].find(s => s.textContent.startsWith('Intrusion'));
+    if (!summary.parentElement.open) summary.click(); });
   expect(await inBoard(host, root => root.querySelector('#cardCamSet .cs-tag').textContent)).toBe('Watchful / Becklar');
   await inBoard(host, root => root.querySelector('#cardCamSet .cs-sw[aria-label="Flash the white light"]').click());
   const pageOf = label => inBoard(host, (root, l) => [...root.querySelectorAll('#cardCamSet .cs-page')].findIndex(p => p.querySelector('h5').textContent.startsWith(l)), label);
@@ -1538,7 +1571,9 @@ test('Camera settings read every page, save a change twice-tapped, undo it, set 
   await save(li); await save(li);
   await expect.poll(() => sets.length).toBe(4);
   expect(sets[3].data.Actions[2]).toEqual({Enabled: 1, ActID: 25, ActParam: {Enabled: 1, Interval: 10, Luminance: 50}});
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardCamSet .cs-pic img')?.naturalWidth || 0)).toBeGreaterThan(0);
   await inBoard(host, root => [...root.querySelectorAll('#cardCamSet .dk-cam')].find(b => b.textContent === 'Area 2').click());
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].some(b => b.textContent === 'Draw area 2' && !b.matches(':disabled')))).toBe(true);
   await inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].find(b => b.textContent === 'Draw area 2').click());
   const tap = (x, y) => inBoard(host, (root, [px, py]) => { const p = root.querySelector('#cardCamSet .cs-pic.drawing'); const r = p.getBoundingClientRect();
     p.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: r.left + r.width * px, clientY: r.top + r.height * py})); }, [x, y]);
@@ -1556,6 +1591,127 @@ test('Camera settings read every page, save a change twice-tapped, undo it, set 
     await inBoard(host, root => root.getElementById('cardCamSet').scrollIntoView({block: 'start'}));
     await page.screenshot({path: test.info().outputPath('camera-settings-1.png')});
   }
+  expect(state.errors).toEqual([]);
+});
+
+test('Camera settings refresh the selected picture, keep mask drafts and age the last picture after failure', async ({page}, info) => {
+  await settingsCodec(page);
+  const {app, state} = await mountFleet(page, false, {cameraStatus: report, advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const cameras = [415, 416].map((id, i) => ({id, name: 'SPOTTER 002 / Cam ' + (i + 1), model: 'ALI-PB81-AI-D', port: 1400 + i * 100}));
+  const settings = [];
+  let mismatch = false;
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers})
+    : route.fulfill({headers, json: {cameras, clips: []}}));
+  await page.route(/\/functions\/v1\/cos-camera-settings(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    const body = route.request().postDataJSON();
+    settings.push([body.action, body.camera_id]);
+    if (mismatch) return route.fulfill({status: 409, headers, json: {status: 'identity_mismatch', error: 'Serial number mismatch.'}});
+    return route.fulfill({headers, json: {camera: cameras.find(c => c.id === body.camera_id).name, unit: 'SPOTTER 002', pages: [
+      {key: 'intrusionAreas', label: 'Intrusion areas', group: 'Intrusion (Watchful)', write: true,
+        data: {Num: 1, PolygonInfoList: [{ID: 0, Enabled: 1, PointNum: 0, PointList: []}]}},
+      {key: 'privacy', label: 'Privacy masks', group: 'Picture', write: true, data: {Num: 0}},
+    ]}});
+  });
+  const pictures = await settingsPictures(page);
+  const select = i => inBoard(host, (root, index) => root.querySelectorAll('#cardCamSet [aria-label="Camera"] .dk-cam')[index].click(), i);
+  const toggle = () => inBoard(host, root => root.querySelector('#cardCamSet > summary').click());
+  const refresh = () => inBoard(host, root => root.querySelector('#cardCamSet .cs-refresh').click());
+  const age = () => inBoard(host, root => root.querySelector('#cardCamSet .cs-age')?.textContent || '');
+  const frame = () => inBoard(host, root => {
+    const img = root.querySelector('[data-setting="intrusionAreas"] .cs-pic img');
+    return img?.naturalWidth ? img.src : '';
+  });
+  const waitForNewFrame = previous => expect.poll(async () => { const src = await frame(); return !!src && src !== previous; }).toBe(true);
+  const canDraw = () => inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].some(b => b.textContent === 'Draw area 1' && !b.matches(':disabled')));
+  const failed = () => inBoard(host, root => {
+    const area = root.querySelector('[data-setting="intrusionAreas"]');
+    const status = area?.querySelector('.cs-frame-status');
+    return !!(status?.getClientRects().length && /Drawing paused/.test(status.textContent) && area.querySelector('.cs-refresh:enabled'));
+  });
+  await openUnit(host, 'Spotter 002');
+  expect(pictures.requests).toEqual([]);
+  await toggle();
+  await expect.poll(canDraw).toBe(true);
+  await expect.poll(frame).toMatch(/^blob:/);
+  const first = await frame();
+  await expect.poll(() => inBoard(host, root => root.querySelector('[data-setting="privacy"] .cs-pic img')?.src)).toBe(first);
+  expect(pictures.requests).toEqual([415]);
+  expect(pictures.urls).toHaveLength(1);
+  await page.clock.fastForward(12_000);
+  await expect.poll(age).toMatch(/Picture age.*1\d sec/);
+  if (info.project.name === 'mobile-390') {
+    await inBoard(host, root => root.querySelector('#cardCamSet .cs-pic').scrollIntoView({block: 'center'}));
+    await page.screenshot({path: test.info().outputPath('settings-picture.png')});
+  }
+
+  // A failed refresh must not reset the time of the old picture or allow drawing over it.
+  pictures.fail = true;
+  await refresh();
+  await expect.poll(() => pictures.requests.length).toBe(2);
+  await expect.poll(failed).toBe(true);
+  await expect.poll(canDraw).toBe(false);
+  expect(await frame()).toBe(first);
+  expect(await age()).toMatch(/1\d sec/);
+  pictures.fail = false;
+  await refresh();
+  await expect.poll(canDraw).toBe(true);
+  await waitForNewFrame(first);
+  expect(pictures.urls).toHaveLength(2);
+  expect(pictures.urls[1]).not.toBe(pictures.urls[0]);
+  expect(settings).toEqual([['read', 415]]);
+
+  // Refresh only the background, even mid-polygon. A timer must never submit, clear or relocate a corner.
+  await inBoard(host, root => {
+    [...root.querySelectorAll('#cardCamSet button')].find(b => b.textContent === 'Draw area 1').click();
+    const p = root.querySelector('#cardCamSet .cs-pic.drawing'), r = p.getBoundingClientRect();
+    p.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: r.left + r.width / 3, clientY: r.top + r.height / 2}));
+  });
+  const corner = () => inBoard(host, root => root.querySelector('#cardCamSet .cs-pic.drawing circle')?.outerHTML);
+  const point = await corner(), previous = await frame();
+  expect(point).toBeTruthy();
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => pictures.requests.length).toBe(4);
+  await waitForNewFrame(previous);
+  expect(await corner()).toBe(point);
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].find(b => b.textContent === 'Cancel').click());
+
+  // Camera 2 has never answered. It must not inherit camera 1's picture.
+  pictures.fail = true;
+  await select(1);
+  await expect.poll(() => pictures.requests.at(-1)).toBe(416);
+  await expect.poll(failed).toBe(true);
+  expect(await frame()).toBe('');
+  expect(await canDraw()).toBe(false);
+  pictures.fail = false;
+  await select(0);
+  await expect.poll(() => pictures.requests).toEqual([415, 415, 415, 415, 416, 415]);
+  await expect.poll(canDraw).toBe(true);
+  await toggle();
+  await page.clock.fastForward(65_000);
+  expect(pictures.requests).toHaveLength(6);
+  await toggle();
+  await expect.poll(() => pictures.requests.length).toBe(7);
+  await expect.poll(canDraw).toBe(true);
+  expect(settings).toEqual([['read', 415], ['read', 416]]);
+  const reread = () => inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].find(b => b.textContent === 'Read again').click());
+  mismatch = true;
+  await reread();
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardCamSet .cs-msg.err')?.textContent)).toContain('Serial number mismatch');
+  expect(await frame()).toBe('');
+  await page.clock.fastForward(65_000);
+  expect(pictures.requests).toHaveLength(7);
+  mismatch = false;
+  await reread();
+  await expect.poll(canDraw).toBe(true);
+  expect(pictures.requests).toHaveLength(8);
+  await inBoard(host, root => root.querySelector('#panel .phead .close').click());
+  await page.clock.fastForward(65_000);
+  expect(pictures.requests).toHaveLength(8);
+  expect(settings).toEqual([['read', 415], ['read', 416], ['read', 415], ['read', 415]]);
   expect(state.errors).toEqual([]);
 });
 

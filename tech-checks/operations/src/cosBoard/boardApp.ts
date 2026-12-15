@@ -1337,7 +1337,7 @@ function openCount(key){
 
 /* ---------- one unit ---------- */
 function openUnit(id){ S.openId=id; S.fold={}; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
-function closeUnit(){ $("cardDesk")?.querySelector("video")?.pause(); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
+function closeUnit(){ CAMSET?.pause(); $("cardDesk")?.querySelector("video")?.pause(); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
   if(v.mhOnly) return v.place==="field"
@@ -1986,8 +1986,9 @@ function powerBox(v){
 const DESK = new Map();
 cleanups.push(()=>{ for (const desk of DESK.values()) desk.destroy(); DESK.clear(); });
 /* Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Drawn by boardCamSet.ts; the settings
-   are read and saved through the camset hook, and the area editor uses the camera's Wall picture. */
+   are read and saved through the camset hook, and the area editors share a fresh picture of the selected camera. */
 let CAMSET=null;
+cleanups.push(()=>CAMSET?.destroy());
 const SCHED_CARDS=new Map(),SCHED_CHECKS=new Map();
 const SD = { rep:null, at:0, f:"red", q:"", cardsOpen:false, readGeneration:0 };
 function refreshSchedCards(){for(const {v,el} of SCHED_CARDS.values()){if(el.isConnected){const open=el.open,next=schedBox(v);if(next){next.open=open;el.replaceWith(next);}}}}
@@ -2042,12 +2043,17 @@ function setupFirmware(){
 }
 cleanups.push(()=>FIRMWARE?.destroy());
 function fwBox(v){ return FIRMWARE?.box(v) || null; }
-async function camPicture(id){
-  if(!WALL.cams && hooks.wall && typeof hooks.wall.read==="function"){ try{ const r=await hooks.wall.read(); if(r && r.ok===true){ WALL.cams=r.data; WALL.at=Date.now(); } }catch(_){} }
-  const c=(WALL.cams||[]).find(x=>x.id===id);
-  if(!c || !c.url) return "";
-  const src=await wallGet(c).catch(()=>null);
-  return src;
+// Use the same fresh bytes for both decoders. The slow path must never re-fetch the mutable Wall URL.
+async function camPicture(id, signal){
+  const result=await hooks.camset.picture(id, signal);
+  if(!result.ok || signal.aborted) return result;
+  const {clip,at}=result;
+  let jpeg=await mp4Still(await clip.arrayBuffer(),1920).catch(()=>null);
+  if(!jpeg && !signal.aborted){
+    const local=URL.createObjectURL(clip);
+    try{ jpeg=await wallFrameSlow(local); }finally{ URL.revokeObjectURL(local); }
+  }
+  return {ok:!!jpeg, jpeg, at};
 }
 function deskBox(v){
   if(!hooks || !hooks.desk || S.can!==true || !v.u || v.u.s!=="v" || v.mhOnly) return null;

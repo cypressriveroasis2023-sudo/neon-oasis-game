@@ -1,7 +1,7 @@
 // Video wall client (James, 11 Dec 2026): only Tech Check camera-wall links reach the board.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseWall, readWall, snapWall, snapAvig} from '../src/cameraWall.ts';
+import {captureSettingsFrame, parseWall, readWall, snapWall, snapAvig} from '../src/cameraWall.ts';
 const good = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/415.mp4?token=t';
 test('a wall row keeps only a camera-wall link', () => {
   const rows = parseWall({cameras: [{id: 415, unit: 'SOLARSPOTTER 030', camera: 'SS030_4', ok: true, url: good}, {id: 2, unit: 'X', camera: 'Y', url: 'https://evil.example/a.mp4'}, {id: 'x'}]});
@@ -12,8 +12,40 @@ test('a wall row keeps only a camera-wall link', () => {
 });
 test('read and snap', async () => {
   assert.deepEqual(await readWall(async () => ({status: 403, json: async () => ({})}), 't'), {ok: false, status: 403});
-  assert.deepEqual(await snapWall(415, async () => ({status: 200, json: async () => ({url: good, takenAt: '2026-12-11T21:00:00Z'})}), 't'), {ok: true, url: good, takenAt: '2026-12-11T21:00:00Z'});
+  assert.deepEqual(await snapWall(415, async () => ({status: 200, json: async () => ({id: 415, url: good, takenAt: '2026-12-11T21:00:00Z'})}), 't'), {ok: true, url: good, takenAt: '2026-12-11T21:00:00Z'});
   assert.equal((await snapWall(415, async () => ({status: 502, json: async () => ({error: 'No picture: camera did not answer.'})}), 't')).error, 'No picture: camera did not answer.');
+});
+
+test('masking requests one fresh frame for the exact camera and bypasses the saved Wall picture', async () => {
+  const at = Date.now(), signal = new AbortController().signal, calls = [];
+  const result = await captureSettingsFrame(415, signal, async (url, init) => {
+    calls.push({url, init});
+    return calls.length === 1 ? {status: 200, json: async () => ({id: 415, url: good, takenAt: new Date(at).toISOString()})}
+      : new Response('fixture clip');
+  }, 't');
+  assert.equal(result.at, at);
+  assert.equal(await result.clip.text(), 'fixture clip');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(JSON.parse(calls[0].init.body), {action: 'snap', camera_id: 415});
+  assert.equal(calls[1].url, good + '&cacheNonce=' + at);
+  assert.ok(calls.every(({init}) => init.cache === 'no-store' && init.signal === signal));
+  assert.equal(calls[1].init.headers, undefined);
+});
+
+test('masking never downloads the wrong device, a saved picture or a picture with an unverified time', async () => {
+  const now = Date.now(), goodShot = {id: 415, url: good, takenAt: new Date(now).toISOString()};
+  for (const override of [{id: 416}, {id: undefined}, {url: good.replace('415.mp4', '416.mp4')},
+    {url: good.replace('415.mp4', 'thumbs/415-100.jpg')}, {url: 'https://example.com/415.mp4'},
+    {takenAt: null}, {takenAt: 'bad'}, {takenAt: '2026-12-15'}, {takenAt: new Date(now - 60000).toISOString()},
+    {takenAt: new Date(now + 60000).toISOString()}]) {
+    let calls = 0;
+    const result = await captureSettingsFrame(415, new AbortController().signal, async () => {
+      calls++;
+      return {status: 200, json: async () => ({...goodShot,...override})};
+    }, 't');
+    assert.equal(result.ok, false);
+    assert.equal(calls, 1);
+  }
 });
 
 // James, 14 Dec 2026 ("I Need this video wall to work all the time"): the newest JPEG any device made is kept for a tile
