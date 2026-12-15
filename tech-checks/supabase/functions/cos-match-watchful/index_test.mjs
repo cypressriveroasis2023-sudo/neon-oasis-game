@@ -801,6 +801,73 @@ test('exact model fallback turns on only scheduled capabilities and keeps all ca
   assert.deepEqual(saved.Actions.find(a => a.ActID === 25).ActParam, {Enabled: 1, Interval: 10, Luminance: 50});
 });
 
+function ptzFixture(edit = () => {}, caps = {}, model = 'ALI-PZ40-UZAI-D') {
+  const outputs = offWarnings();
+  outputs.Actions = outputs.Actions.filter(a => [16, 24, 25, 28].includes(a.ActID));
+  outputs.Actions.push({ActID: 6, Enabled: 1});
+  outputs.Num = outputs.Actions.length;
+  edit(outputs, outputs.Actions.find(a => a.ActID === 25));
+  return harness({armed, cameras: [{...CAM, device_model: model}], pages: {
+    [P.info]: {SerialNumber: CAM.device_serial, DeviceModel: model}, [P.caps]: caps, [P.outputs]: outputs,
+  }});
+}
+
+test('dual-lens PTZ verifies sound without inventing a light week or changing the inactive light control', async () => {
+  for (const caps of [{}, {IsSupportedLightAlarm: 0, IsSupportedAudioAlarm: 1}]) {
+    const h = ptzFixture(undefined, caps), before = copy(h.state.pages.get(P.outputs));
+    const preview = (await h.call()).body.cameras[0];
+    assert.equal(preview.result, 'would_change');
+    assert.match(preview.pages.outputs.note, /turn on sound.*No separate warning light schedule/);
+    assert.equal(h.state.puts.length, 0);
+    const run = (await h.call(applyUnit)).body, cam = run.cameras[0];
+    assert.equal(cam.result, 'matched');
+    assert.deepEqual(cam.warnings, []);
+    assert.deepEqual(cam.pages.outputs.acts.map(a => [a.act, a.on, a.now]), [['sound', true, M.weekLines(armed)]]);
+    const saved = h.state.pages.get(P.outputs);
+    assert.deepEqual(saved.Actions.find(a => a.ActID === 25), before.Actions.find(a => a.ActID === 25));
+    assert.ok(!saved.Actions.some(a => a.ActID === 29));
+    const verify = (await h.call()).body.cameras[0];
+    assert.equal(verify.result, 'matches');
+    assert.match(verify.pages.outputs.note, /sound schedule only/);
+    assert.equal(h.state.puts.length, 2);
+    const restored = (await h.call({action: 'undo', run_id: run.run_id})).body;
+    assert.equal(restored.cameras[0].result, 'undone');
+    assert.deepEqual(h.state.pages.get(P.outputs), before);
+  }
+});
+
+test('a missing PTZ light plan still needs review for conflicting capability, active switches or incomplete evidence', async () => {
+  for (const h of [
+    ptzFixture(undefined, {IsSupportedLightAlarm: 1}),
+    ptzFixture((_, a) => { a.Enabled = 1; }),
+    ptzFixture((_, a) => { a.ActParam.Enabled = 1; }, {IsSupportedLightAlarm: 0}),
+    ptzFixture((_, a) => { a.ActParam.Enabled = 'unknown'; }),
+    ptzFixture((o, a) => { o.Actions.push(copy(a)); o.Num++; }, {IsSupportedLightAlarm: 0}),
+    ptzFixture(o => { delete o.Num; }),
+    ptzFixture(o => { o.Actions.pop(); }),
+    ptzFixture(o => { delete o.Actions[0].ActID; }),
+    ptzFixture(o => { o.Actions.find(a => a.ActID === 28).ActParam.AudioCustomInfo.Days.pop(); }),
+    ptzFixture(undefined, {IsSupportedAudioAlarm: 1}, 'ALI-PZ40-UZAI-D-OTHER'),
+    ptzFixture(undefined, {}, 'ALI-PB50-LUAIS-D'),
+  ]) {
+    const cam = (await h.call(applyUnit)).body.cameras[0];
+    assert.equal(cam.result, 'partly');
+    assert.ok(cam.pages.outputs.result === 'held' || cam.note.includes('No independent light'));
+    assert.doesNotMatch(cam.pages.outputs.note || '', /sound schedule only/);
+  }
+});
+
+test('a PTZ with a confirmed scheduled light still matches both weekly plans', async () => {
+  const h = ptzFixture(o => {
+    o.Actions.push(offWarnings().Actions.find(a => a.ActID === 29)); o.Num++;
+  }, {IsSupportedLightAlarm: 1});
+  const cam = (await h.call(applyUnit)).body.cameras[0];
+  assert.equal(cam.result, 'matched');
+  assert.deepEqual(cam.outputs, {light: true, sound: true});
+  assert.equal(cam.pages.outputs.acts.length, 2);
+  for (const a of cam.pages.outputs.acts) assert.deepEqual(a.now, M.weekLines(armed));
+});
+
 test('single-output models enable only the supported pair and never invent their companion plan', async () => {
   for (const kind of ['sound', 'light']) {
     const model = 'ALI-TEST-SINGLE', outputs = offWarnings();

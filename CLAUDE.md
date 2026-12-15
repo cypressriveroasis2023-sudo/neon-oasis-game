@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15 — Match Watchful on the ALI-PZ40-UZAI-D.** Verify the intrusion and sound weeks on this dual-lens PTZ without requiring an absent light schedule when the controls confirm no active warning light. Keep incomplete or conflicting evidence under review. Details and rollback in `tech-checks/docs/db-changes/20261215_watchful_warnings.md`. No device writes or history edits on deployment.
+
 - **2026-12-15** — Field router coverage on cards and InHand Routers. Keep the additive inventory in cos_router_details_v1 (Tech Check, Owner/IT). Record and rollback in tech-checks/docs/db-changes/20261215_router_product_inventory.sql. Preserve exact Product ID, unit and serial checks, explicit holds and camera-address conflicts. No assignment changes.
 
 - **2026-12-15** — **Background camera firmware**. Owner/IT confirmations save a per-unit queue, surfaced in Firmware activity. Tech Check worker rechecks identity and offer, records a single start, then verifies twice. No browser or cron-secret starts. Job 49 checks for due work every 20 seconds. Three blank IPC model labels filled from exact provider serial matches. Firmware and phone/desktop tests, operational notes and rollback in `tech-checks/docs/db-changes/20261215_firmware.md`. No live camera upgrades during release checks.

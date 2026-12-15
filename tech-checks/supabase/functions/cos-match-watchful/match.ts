@@ -162,6 +162,7 @@ const DETERRENCE = new Set([
   'ALI-PT80-LUAIS', 'ALI-PT80-LUAIS-D', 'ALI-PB80-LUAIS', 'ALI-PB80-LUAIS-D', 'ALI-PT50-LUAIS-D',
 ]);
 const NO_DETERRENCE = new Set(['ALI-FB41-LUA-D', 'ALI-FB81-LUA-D']);
+const DUAL_LENS_PTZ = 'ALI-PZ40-UZAI-D';
 const warningActions = (link: any, kind: Warning): any[] => (Array.isArray(link?.Actions) ? link.Actions : [])
   .filter((a: any) => WARNING_IDS[kind].some(id => Number(a?.ActID) === id));
 /** Every exposed switch for this warning must agree, including nested flags on older cameras. */
@@ -189,13 +190,22 @@ export function buildWarningMatch(current: any, armed: Armed, stored: string, ob
     const live = enabled(caps?.[flag]);
     const actions = warningActions(current, kind);
     const plan = actions.some(a => SCHED_ACTS[Number(a.ActID)] === kind);
-    const known = DETERRENCE.has(model) || (model === 'ALI-PZ40-UZAI-D' && kind === 'sound' && plan)
+    const known = DETERRENCE.has(model) || (model === DUAL_LENS_PTZ && kind === 'sound' && plan)
       ? true : NO_DETERRENCE.has(model) ? false : null;
     if ((has(caps, flag) && live === null) || (known !== null && live !== null && known !== live))
       return { ok: false, why: 'the ' + kind + ' capability is unclear or conflicts with the reported model' };
     const supported = live ?? known;
     if (!plan) {
-      if (supported === false && actions.every(a => enabled(a.Enabled) === false)) unsupported.push(kind);
+      // This dual-lens PTZ can report a disabled light control (25) alongside
+      // scheduled sound (28) without a scheduled warning light (29). Its IR
+      // illuminator is not a warning schedule. Never infer this from a name,
+      // an incomplete action list or a missing week on a dual-warning model.
+      const idle = actions.length === 0 || (actions.length === 1 && enabled(actions[0].Enabled) === false
+        && (!has(actions[0], 'ActParam') || enabled(actions[0].ActParam?.Enabled) === false));
+      const soundOnly = model === DUAL_LENS_PTZ && kind === 'light' && live === null
+        && has(current, 'Num') && current.Actions.every((a: any) => /^\d+$/.test(String(a?.ActID)))
+        && current.Actions.some((a: any) => Number(a.ActID) === 28);
+      if (idle && (supported === false || soundOnly)) unsupported.push(kind);
       else missing.push(kind);
       continue;
     }
