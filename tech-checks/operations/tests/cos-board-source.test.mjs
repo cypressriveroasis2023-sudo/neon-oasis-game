@@ -326,9 +326,9 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   assert.match(app, /c\.state==="fail" \? "unconfirmed" : c\.tone==="up" \? "reachable"/);
   assert.doesNotMatch(app, /s-"\+\(c\.state==="fail"\?"down":"up"\)/);
   // James, 3 Dec: the router shows once, as the Router fold's line. It still trusts only a verified link to this unit.
-  assert.match(app, /const rOk = !!S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\);/);
+  assert.match(app, /const rOk = !!rr && !ih\.issue;/);
   assert.match(app, /!rr \? "No router linked" : !rOk \? "Not confirmed"/);
-  assert.match(app, /units\.get\(unitKeyOf\(r\.unit\)\)===1 && serials\.get\(serial\)===1/);
+  assert.ok(app.includes("S.rd = indexRouters(res.data.routers)"));
   assert.doesNotMatch(app, /function routerQuickLine/);
   // Felix: it could check the wrong unit. The unit's own A# comes first, and a fuzzy mHelp name match is never used.
   assert.match(app, /if\(v\.u\.pid\) return v\.u\.pid;/);

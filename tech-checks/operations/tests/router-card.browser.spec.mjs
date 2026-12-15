@@ -251,7 +251,7 @@ async function restartServer(page, answer) {
 }
 const restartRouterRow = extra => ({unit: 'SPOTTER 002', serial: 'RF6150001', model: 'IR615', status: 'online', at: fresh,
   ip: '203.0.113.42', ipFrom: 'inhand', port: 8080, canRestart: true, ...extra});
-async function openRouterCard(page, details) {
+async function openRouterCard(page, details, expected = 'Open router (:8080)') {
   const {app} = await mountFleet(page, false, {cameraStatus: report});
   const host = app.locator('.cos-board-host');
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
@@ -262,7 +262,7 @@ async function openRouterCard(page, details) {
   await inBoard(host, root => root.getElementById('refresh').click());
   await refreshed(host);
   await openUnit(host, 'Spotter 002');
-  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.textContent || '')).toContain('Open router (:8080)');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.textContent || '')).toContain(expected);
   return host;
 }
 const restartText = host => inBoard(host, root => root.getElementById('rtrRestart')?.textContent ?? null);
@@ -345,7 +345,37 @@ test('an offline router has no Restart router button', async ({page}) => {
 });
 
 test('a router whose link is in doubt says so on the card and offers no restart', async ({page}) => {
-  const host = await openRouterCard(page, {routers: [restartRouterRow({linkDoubt: 'SPOTTER 224'})], unmatched: [], units: [], restartShopOnly: false});
+  const host = await openRouterCard(page, {routers: [restartRouterRow({linkDoubt: 'SPOTTER 224'})], unmatched: [], units: [], restartShopOnly: false}, 'Not confirmed');
+  expect(await inBoard(host, root => !!root.querySelector('#rtrBox a.rbtn'))).toBe(false);
+  expect(await inBoard(host, root => root.querySelector('.diag .chk').textContent)).toContain('Link in doubt');
   await expect.poll(() => inBoard(host, root => root.getElementById('rtrLinkDoubt')?.textContent || '')).toContain("matches the cameras on SPOTTER 224, not this unit's");
   expect(await restartText(host)).toBe(null);
+});
+
+test('a different tracker label uses the saved unit link on every part of the card', async ({page}) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow()], unmatched: [], units: [],
+    inventory: [{productId: '700002', unit: 'SPOTTER 002', label: 'Spotter 002HDC2', placement: 'FIELD'}]});
+  expect(await inBoard(host, root => root.querySelector('#rtrBox').textContent)).toContain('A# 700002');
+  expect(await inBoard(host, root => root.querySelector('.diag .chk').textContent)).toContain('InHand saysOK · Online');
+});
+
+test('a shared serial, a held Product ID and a missing link stay reviewable without router controls', async ({page}) => {
+  for (const [routers, issue, why] of [
+    [[restartRouterRow(), restartRouterRow({unit:'HELIOS 001'})], undefined, 'assigned more than once'],
+    [[restartRouterRow()], 'Check the installed serial.', 'Check the installed serial.'],
+    [[], 'No InHand serial linked.', 'No InHand serial linked.']
+  ]) {
+    const host = await openRouterCard(page, {routers, unmatched: [], units: [], restartShopOnly:false,
+      inventory:[{productId:'700002', unit:'SPOTTER 002', label:'Spotter 002HDC2', placement:'FIELD',issue}]}, why);
+    const result = await inBoard(host, root => {
+      const box=root.getElementById('rtrBox');
+      root.querySelector('.card-shortcuts [aria-controls="rtrBox"]').click();
+      return {open:box.open, controls:!!box.querySelector('#rtrRestart, a.rbtn'), text:root.querySelector('.diag .chk').textContent};
+    });
+    expect(result.open).toBe(true);
+    expect(result.controls).toBe(false);
+    expect(result.text).toContain(why);
+    expect(result.text).not.toContain('InHand saysOK');
+    await page.unroute(DETAILS);
+  }
 });

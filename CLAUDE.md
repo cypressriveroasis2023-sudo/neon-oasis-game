@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15** — Field router coverage on cards and InHand Routers. Keep the additive inventory in cos_router_details_v1 (Tech Check, Owner/IT). Record and rollback in tech-checks/docs/db-changes/20261215_router_product_inventory.sql. Preserve exact Product ID, unit and serial checks, explicit holds and camera-address conflicts. No assignment changes.
+
 - **2026-12-15** — **Camera Desk controls and playback accuracy**. The Owner/IT Alibi card uses `boardDesk.ts` and `deskCoverage.ts` for one Central date, bounded recording coverage, clip selection and saved history. `cameraDesk.ts` also validates responses used by Footage and Motion. Rebuilt Operations dist. No camera, scheduler or backend changes. Watch phone clip downloads, partial results and recorder history by device ID.
 
 - **2026-12-15** — **Camera Wall reaches a camera through its web port, or 554 on a one-camera unit, when the router refuses its video port** (James 7:50 AM CT: "I know COS can't fix it but you can ... Fix it for me"). `live.ts` `pullClip` takes `{ tunnel }` (RTSP over HTTP on the web port); `takeOne` tries the video port, then the camera's own web port through the tunnel, then 554 only where the unit has one Wall camera in COS, each next way only on a refused connection. Pictures checked from SS018_1, SS263_2 and Ranger 008. No router, camera, DB or frontend change. Rollback pin `2d3580cda15f63f95cec4a3078cfbf86a9282968`. Record: `tech-checks/docs/db-changes/20261215_camera_wall_more_ways_in.md`.

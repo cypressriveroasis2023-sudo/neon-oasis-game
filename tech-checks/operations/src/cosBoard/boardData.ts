@@ -1,3 +1,4 @@
+import {inhandRouterReading} from '../inhandRouterStatus';
 import type {CardNotice} from '../valarmPreview';
 import {presentedCameraState, type CountUnit} from '../sharedFleetCounts';
 import {unitVerdict, type UnitCameraStatus} from '../../shared/starUnitStatus';
@@ -341,10 +342,11 @@ function routerFields(row: RouterRow | undefined, now: number) {
     return Number.isFinite(time) && time <= now && now - time <= ROUTER_FRESHNESS_MS;
   };
   const word = (status: string, at: string | null) => !fresh(at) ? 'un' : status === 'online' ? 'on' : status === 'offline' ? 'of' : 'un';
-  const reported = line(row.reportedStatus).toLowerCase();
+  const live = inhandRouterReading({matched: row.match === 'exact_name', model: row.model,
+    reportedStatus: row.reportedStatus, reportedAt: row.reportedAt, statusSource: row.reportedSource}, now);
   return {
     rs: word(row.probeStatus, row.checkedAt), rt: seconds(row.checkedAt),
-    rr: reported === 'online' || reported === 'offline' ? word(reported, row.reportedAt) : '', ro: seconds(row.reportedAt),
+    rr: live.state === 'online' ? 'on' : live.state === 'offline' ? 'of' : '', ro: seconds(row.reportedAt),
     rm: line(row.model),
   };
 }
@@ -424,11 +426,6 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
     const pid=line(unit.productId);
     if(pid) productCounts.set(pid,(productCounts.get(pid)??0)+1);
   }
-  const routerByUnit = new Map<string, RouterRow>();
-  for (const router of routers || []) {
-    const key = exactUnitName(router.unitKey), held = routerByUnit.get(key);
-    if (!held || seconds(router.checkedAt) > seconds(held.checkedAt)) routerByUnit.set(key, router);
-  }
   const routersByUnit = new Map<string, RouterRow[]>();
   for (const router of routers || []) {
     const key = exactUnitName(router.unitKey);
@@ -442,8 +439,9 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
     const own = call(unit, counted, now);
     // Only a counted field unit whose own check has no current reading can be
     // spoken for by its router. A current reading always wins.
+    const unitRouters = routersByUnit.get(exactUnitName(unit.unit)) || [];
     const witness = counted?.placement === 'field' && own.place === 'field' && own.verdict === 'unknown'
-      ? routerWitness(unit, routersByUnit.get(exactUnitName(unit.unit)) || [], now) : null;
+      ? routerWitness(unit, unitRouters, now) : null;
     const decided: Call = witness
       ? {...own, verdict: witness.state === 'online' ? 'up' : 'down', online: witness.state === 'online' ? 1 : 0, offline: witness.state === 'offline' ? 1 : 0, cameras: 1}
       : own;
@@ -485,7 +483,7 @@ export function boardData({feed, census, now, routers, upload, addresses, power,
       ar: typeof unit.addressRevision === 'string' ? unit.addressRevision : null,
       ...(point && decided.place === 'field' ? {hp: point} : {}),
       ...(typed ? {ad: typed} : {}),
-      ...routerFields(routerByUnit.get(exactUnitName(unit.unit)), now),
+      ...routerFields(unitRouters.length === 1 ? unitRouters[0] : undefined, now),
       ...(witness ? {w: 'r' as const, wt: seconds(witness.checkAt)} : {}),
       ri: '', rp: '',
       ...((pw => pw ? {pw} : {})(boardPowerFor(power, unit.unit) ?? boardPowerFor(power, line(unit.displayName)))),
