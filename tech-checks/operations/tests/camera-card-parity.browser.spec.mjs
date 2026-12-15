@@ -50,9 +50,10 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
      return false;
    },label);
    assert.equal(opened,true,label+' can be reached through its camera-status tile');
-   assert.deepEqual(await actions(),[['Cameras',false],['Router',true],['Other apps',false],...(desk?[['Camera Desk',false]]:[]),['Firmware',false],['Fix record',false],
-     ...(desk?[['Camera settings',false],['Match Watchful',false]]:[]),...(label.startsWith('Helios')?[['Power',false]]:[]),
-     ['Where it is',false],['Email a vendor',false],['Details',false],...(label==='Spotter 002'?[['Web ports',false]]:[])]);
+   assert.deepEqual(await actions(),[...(desk?[['Camera Desk',false],['Camera settings',false]]:[]),
+     ['Cameras',false],['Details',false],['Email a vendor',false],['Firmware',false],['Fix record',false],
+     ...(desk?[['Match Watchful',false]]:[]),['Other apps',false],...(label.startsWith('Helios')?[['Power',false]]:[]),
+     ['Router',true],...(label==='Spotter 002'?[['Web ports',false]]:[]),['Where it is',false]]);
    assert.equal(await inBoard(host,root=>root.querySelector('.t-ck').disabled),!canCheck);
    await inBoard(host,root=>root.querySelector('[aria-controls="cameraRows"]').click());
    assert((await inBoard(host,root=>root.getElementById('cameraRows').textContent)).includes(seen));
@@ -78,6 +79,8 @@ test('every unit tool has one tile, opens alone, and returns to the same tile',a
   const read=()=>inBoard(host,root=>{
     const grid=root.getElementById('cardTools'), tiles=[...grid.children], sections=[...root.getElementById('cardSections').children];
     return {
+      labels:tiles.map(t=>t.firstChild.textContent),
+      visual:[...tiles].sort((a,b)=>a.offsetTop-b.offsetTop || a.offsetLeft-b.offsetLeft).map(t=>t.firstChild.textContent),
       ids:tiles.filter(t=>t.matches('button:enabled')).map(t=>t.getAttribute('aria-controls')),
       boxes:sections.map(b=>b.id),
       active:tiles.filter(t=>t.getAttribute('aria-expanded')==='true').map(t=>t.getAttribute('aria-controls')),
@@ -92,7 +95,10 @@ test('every unit tool has one tile, opens alone, and returns to the same tile',a
   const start=await read();
   expect(start.ids).toEqual(start.boxes);
   expect(new Set(start.ids).size).toBe(start.ids.length);
-  expect(start).toMatchObject({active:[],visible:[],open:[],fits:true,external:['VCC','Star4Live']});
+  expect(start.labels).toEqual(['Camera Desk','Camera settings','Cameras','Details','Email a vendor','Firmware','Fix record',
+    'Match Watchful','Other apps','Power','Router','Star4Live','VCC','Where it is']);
+  expect(start.visual).toEqual(start.labels);
+  expect(start).toMatchObject({active:[],visible:[],open:[],fits:true,external:['Star4Live','VCC']});
   if(process.env.SHOT_DIR){
     await inBoard(host,root=>root.getElementById('cardTools').scrollIntoView({block:'center'}));
     await page.screenshot({path:process.env.SHOT_DIR+'/'+info.project.name+'-tools.png'});

@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15** — Sort unit card tiles A–Z by label, including external apps and sections that load later. Preserve the same order for keyboard users. Rebuilt Operations dist.
+
 - **2026-12-15** — Camera card tiles. Each available section opens below the shared unit menu. Cameras groups the reported status, address and links per device. Web ports uses the same link list in both views. Keep direct links to Firmware, before-offline clips and schedule tools routed through showCardSection. Rebuilt Operations dist. No camera, permission or backend changes.
 
 - **2026-12-15 — Camera Settings recovery.** Owner/IT reads all 34 configured pages in serial-checked batches, retries transient misses, and separates unread pages from supported controls. Watch for repeated session or timeout errors in settings_read logs. See `tech-checks/docs/db-changes/20261215_camera_settings_reader.md` for verification and rollback. No settings writes at deployment.
