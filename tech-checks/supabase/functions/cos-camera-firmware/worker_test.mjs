@@ -98,3 +98,34 @@ test('one rejection on a different path requires the exact reviewed receipt, a f
   assert.deepEqual((await run({opts,j})).map(x=>x.state),['starting','PUT','downloading']);
   assert.equal('review_key' in view({...job,...j}),false);
 });
+
+test('file errors and past installations have distinct status messages',()=>{
+  const gate={decision:'review',reviewKey:1,note:'Review first.'};
+  for(const code of [4,5,14,16]) {
+    const a=assess({...reading,progress:step(code)},gate);
+    assert.equal(a.state,'cloud_bad');
+    assert.ok(a.note.includes('status '+code));
+  }
+});
+
+test('retained status 4 requires two fresh, identical preflight sessions for explicit review',async()=>{
+  const gate={decision:'review',reviewKey:91,note:'A different installation failed.'};
+  const first={...reading, progress:step(4)};
+  assert.equal(assess(first,gate,{...first}).state,'review_one');
+  for(const different of [null,{...first,serial:'wrong'},{...first,model:'other'},
+    {...first,version:latest},{...first,offer:null},{...first,offer:{...first.offer,HasNewVersion:0}},
+    {...first,offer:{...first.offer,NewFirmwareVersion:latest+'1'}},
+    ...[0,5,11,14,16,1020].map(n=>({...first,progress:step(n)}))]){
+    let reads=0;
+    const calls=await run({j:{review_key:91},opts:{evidence:async()=>gate,read:async()=>++reads===1?first:different}});
+    assert.deepEqual(calls.map(c=>c.state),['held']);
+    assert.equal(reads,2);
+  }
+  let reads=0;
+  const result=await run({j:{review_key:91},opts:{evidence:async()=>gate,read:async()=>{reads++;return first;}}});
+  assert.equal(reads,2);
+  assert.deepEqual(result.map(c=>c.state),['starting','PUT','downloading']);
+  assert.equal(assess(first,{decision:'hold'},first).state,'cloud_bad');
+  const after=await run({j:{review_key:91,started_at:recent,state:'verifying'},r:first});
+  assert.deepEqual(after.map(c=>c.state),['restarting']);
+});

@@ -5,7 +5,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
 import { step, type Step } from './firmware.ts';
-import { advance, assess, bound, compatible, matches, recorderInventory, view, type Camera, type Job, type Reading, type Evidence } from './worker.ts';
+import { advance, assess, bound, compatible, confirmPreviousInstall, matches, recorderInventory, view, type Camera, type Job, type Reading, type Evidence } from './worker.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -278,7 +278,12 @@ Deno.serve(async request => {
       const r = await read(await open(c,false),c,true);
       if (!matches(c,r)) return {...row,last,actualModel:r.model,actualSerial:r.serial,state:'blocked',
         note:'The live model and serial number must both match the camera record.'};
-      const result = assess(r,await evidence(c.id,c.unit_key,r.model,r.serial,r.version,r.offer?.NewFirmwareVersion).catch(()=>null));
+      const gate = await evidence(c.id,c.unit_key,r.model,r.serial,r.version,r.offer?.NewFirmwareVersion).catch(()=>null);
+      const repeat = confirmPreviousInstall(r,gate);
+      const second = repeat ? await open(c,false).then(s=>read(s,c,true)).catch(()=>null) : null;
+      if (repeat && (!second || !matches(c,second) || second.version!==r.version))
+        return {...row,last,state:'blocked',note:'The second camera check did not confirm the same model, serial and firmware. Check again.'};
+      const result = assess(r,gate,second);
       if (r.version && result.state!=='updating' && !await record(c,r,at).catch(()=>false)) {
         return {...row,last,verified:true,version:r.version,progress:r.progress,state:'blocked',
           note:'The camera answered, but COS could not confirm this reading in inventory. Check Firmware activity and try again.'};

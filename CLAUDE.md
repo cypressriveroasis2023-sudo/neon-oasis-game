@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15** — Some cameras retain UpdateStatus 4 after a prior install. For individual firmware reviews, cos-camera-firmware requires two fresh matching camera sessions before review and again before launch. A file error, changing build or pending restart remains held. Verification after launch still requires two reads of the approved installed version.
+
 - **2026-12-15** — Firmware file checks now identify the affected camera and installed build. A single rejection elsewhere can permit one explicitly confirmed camera on a different installed build of the target branch. The SQL reservation, Edge worker and card exclude this from bulk updates. See 20261215225343_cos_firmware_offer_review.sql. Keep the old file history RPC for rollback.
 
 - **2026-12-15** — Rebuilt Operations for the InHand Routers checkmark. Show green only for a verified field link with a current online reading. Preserve separate offline, missing, stale and alternate-provider states.
