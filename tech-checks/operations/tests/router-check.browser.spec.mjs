@@ -15,9 +15,9 @@ const sample=()=>({
     {unit:'SPOTTER 222',serial:'RT001114',linkDoubt:'SPOTTER 224',status:'online',at:new Date(Date.now()-60000).toISOString()},
   ],units:['CAMV 013','R-II 029'],unmatched:[{serial:'RT001115',name:'Test - Broken',online:true,at:new Date().toISOString()}]
 });
-async function setup(page){
+async function setup(page,body=sample()){
   const {frame}=await mountRouterFixture(page);
-  const view=frame.locator('.router-check'), state={body:sample(),actions:[],fail:0};
+  const view=frame.locator('.router-check'), state={body,actions:[],fail:0};
   await page.route(/\/functions\/v1\/cos-(router-details|fix-list)$/,route=>{
     const req=route.request();
     if(req.method()==='OPTIONS') return route.fulfill({status:204,headers});
@@ -52,11 +52,12 @@ test('one check gives actionable steps and updates counts only after confirmed r
   expect(state.actions.map(a=>a.action)).toEqual(['read','read']);
   await view.getByRole('button',{name:'Confirm name for A#111'}).click();
   await expect(view).toContainText('Name hold cleared for A#111');
-  await expect(current).toContainText('Router linked · Online');
+  await expect(current.locator('.rc-success')).toContainText('Linked and online');
   await expect(view).toContainText('3 links need attention');
   expect(state.actions.filter(a=>a.action!=='read')).toHaveLength(1);
   await view.getByText('Next unit →').click();
   await expect(current).toContainText('Helios 015');
+  await expect(current.locator('.rc-success')).toHaveCount(0);
   await current.getByLabel('Installed InHand serial').fill('RT001111');
   await expect(current).toContainText('cannot verify');
   await current.getByLabel('Installed InHand serial').fill('RT001112');
@@ -138,7 +139,7 @@ test('Fix is visible on each problem row and opens the exact repair without scro
       expect(state.actions.every(a=>a.action==='read')).toBe(true);
       await dialog.getByRole('button',{name:'Confirm name for A#111'}).click();
       await expect(dialog).toContainText('Name hold cleared for A#111');
-      await expect(dialog).toContainText('Router linked · Online');
+      await expect(dialog.locator('.rc-success')).toContainText('Linked and online');
     }
     await dialog.getByRole('button',{name:'Close',exact:true}).click();
     await expect(dialog).toHaveCount(0);
@@ -147,6 +148,48 @@ test('Fix is visible on each problem row and opens the exact repair without scro
   await expect(view).toContainText('5 links need attention');
   await expect(fix('111')).toHaveCount(0);
   expect(state.actions.filter(a=>a.action!=='read')).toHaveLength(1);
+});
+test('the repair checkmark follows only a current, confirmed online link for the selected A#',async({page})=>{
+  const body=sample();
+  const item={productId:'2340650',label:'Helios 020',placement:'FIELD',issue:'No camera unit linked to this Product ID.',checks:{allowProduct:true}};
+  const router={unit:'HELIOS 020',serial:'RT0028126',status:'online',at:new Date(Date.now()-60000).toISOString()};
+  body.inventory.push(item);
+  body.routers.push(router);
+  const {frame,state}=await setup(page,body);
+  const fix=frame.getByRole('button',{name:'Fix Helios 020 · A#2340650'});
+  await expect(fix).toBeVisible();
+  // The list still shows Fix while the next read picks up the corrected record.
+  item.unit=router.unit; delete item.issue; delete item.checks;
+  await fix.click();
+  const dialog=frame.getByRole('dialog',{name:'Fix router for A#2340650'});
+  const success=dialog.locator('.rc-success');
+  const again=dialog.getByRole('button',{name:'Check again',exact:true});
+  await expect(success).toContainText('Linked and online');
+  await expect(success).toHaveCSS('color','rgb(52, 211, 153)');
+  await expect(success.locator('svg')).toBeInViewport();
+  await expect(dialog).toContainText('28126');
+  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/router-success-'+page.viewportSize().width+'.png'});
+
+  state.fail=503;
+  await again.click();
+  await expect(dialog.getByRole('alert')).toContainText('Check incomplete');
+  await expect(success).toHaveCount(0);
+  state.fail=0; router.status='offline';
+  await dialog.getByRole('button',{name:'Retry this unit'}).click();
+  await expect(dialog).toContainText('Linked but offline');
+  await expect(success).toHaveCount(0);
+  router.status='online'; router.at=new Date(Date.now()-90*60000).toISOString();
+  await again.click();
+  await expect(dialog).toContainText('Waiting for InHand');
+  await expect(success).toHaveCount(0);
+  router.at=new Date(Date.now()-60000).toISOString();
+  await again.click();
+  await expect(success).toContainText('Linked and online');
+  await dialog.getByRole('button',{name:/Next issue/}).click();
+  await expect(frame.getByRole('dialog')).toContainText('Confirm the mHelp name');
+  await expect(frame.getByRole('dialog').locator('.rc-success')).toHaveCount(0);
+  expect(state.actions.every(a=>a.action==='read')).toBe(true);
 });
 test('row retry keeps the requested A# and a denied private lookup offers recovery',async({page})=>{
   const {frame,state}=await setup(page);
