@@ -4453,7 +4453,7 @@ function openByName(name, stay = false){
    COS asks every camera on that unit what it recorded, then pulls the clips you choose under the request's name. Each
    request keeps its clips together, with links good for 7 days to copy or email to the customer. Same Camera Desk
    function and rules (Owner and IT, read only at the camera, one pull at a time per camera). */
-const FT = { to:"phone", batch:0, alarms:null, want:"", cust:"", unitId:"", revision:0, initialized:false, timeDirty:false, look:null, mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
+const FT = { dest:"phone", batch:0, alarms:null, want:"", cust:"", unitId:"", revision:0, initialized:false, timeDirty:false, look:null, mine:[], pick:{}, len:30, reqs:null, at:0, unit:"", day:"", from:"", to:"", name:"", cams:null, rows:{}, busy:"", msg:null, prog:"", stop:false, open:null, play:null };
 const FT_WHOLE_MAX_S = 30*60, FT_MOTION_MAX = 15, FT_PART_S = 55;
 /* 15 Dec 2026 (James: "Need better controls"): on 14 Dec the Blazer Clay police review was pulled by hand, 55 seconds at a
    time (Spotter 236HD Cam 3, 17:48:00, 17:48:55, 17:49:50 ...), and some parts came back short (7.8 s of 55). One length
@@ -4715,7 +4715,7 @@ async function footPull(items){
   const name = FT.name.trim() || (FT.win && FT.win.unit+" "+FT.win.day) || "Footage request";
   /* Straight to Drive (15 Dec 2026): for police or customer evidence one pull saves it, instead of a pull to the phone and
      a second pull from the camera for Keep in Drive. */
-  const toDrive = FT.to==="drive" && !!hooks.desk && typeof hooks.desk.keep==="function";
+  const toDrive = FT.dest==="drive" && !!hooks.desk && typeof hooks.desk.keep==="function";
   const batch = ++FT.batch, want = items.reduce((n,x)=>n+x.seconds,0);
   FT.name = name; FT.stop=false; FT.msg=null; let ok=0, bad=0, lastErr="", done=0, skipped=0, n=0;
   let stretch=false;
@@ -4995,8 +4995,8 @@ function drawFoot(preserveForm=false){
     });
     /* Where clips go (15 Dec 2026): one choice for the whole request. */
     const dest=h("div",{class:"ft-dest",role:"group","aria-label":"Where clips go"},
-      ...[["phone","To this phone"],["drive","Straight to Drive"]].map(([k,label])=>h("button",{type:"button",class:"ft-quick"+(FT.to===k?" on":""),"aria-pressed":String(FT.to===k),disabled:busy,onclick:()=>{ FT.to=k; drawFoot(); }},label)),
-      h("small",{text:FT.to==="drive" ? "Each clip is saved in Google Drive under “"+(FT.name.trim()||w.unit+" "+w.day)+"”. Use this for police or customer evidence." : "Clips come to this phone to watch, save or send. Nothing is kept unless you press Keep in Drive."}));
+      ...[["phone","To this phone"],["drive","Straight to Drive"]].map(([k,label])=>h("button",{type:"button",class:"ft-quick"+(FT.dest===k?" on":""),"aria-pressed":String(FT.dest===k),disabled:busy,onclick:()=>{ FT.dest=k; drawFoot(); }},label)),
+      h("small",{text:FT.dest==="drive" ? "Each clip is saved in Google Drive under “"+(FT.name.trim()||w.unit+" "+w.day)+"”. Use this for police or customer evidence." : "Clips come to this phone to watch, save or send. Nothing is kept unless you press Keep in Drive."}));
     const lookAgain = !(FT.look && FT.look.run) ? h("div",{class:"ft-lookask"},
       h("input",{type:"text",value:FT.want,placeholder:"Look for: person, car, truck or bag…",maxlength:"200","aria-label":"Look for in these cameras",disabled:busy,onchange:ev=>{ FT.want=ev.target.value; }}),
       h("button",{class:"dk-go",type:"button",disabled:busy,onclick:()=>{ if(FT.want.trim().length<3){ toast("Say what you are looking for."); return; } void footLook(); }},"Let COS look")) : null;
