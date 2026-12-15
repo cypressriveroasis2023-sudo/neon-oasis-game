@@ -3,6 +3,7 @@
 import {test, expect} from '@playwright/test';
 import {mountFleet, fresh} from './fleet-dashboard-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
+import {createRequire} from 'node:module';
 
 const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
 const clone = v => structuredClone(v);
@@ -20,6 +21,8 @@ const inBoard = (host, fn, value) => host.evaluate((element, [source, input]) =>
   (0, eval)('(' + source + ')')(element.cosBoardRoot, input), [fn.toString(), value]);
 const button = async (host, scope, text) => {
   const clicked = await inBoard(host, (root, [selector, label]) => {
+    const box = root.querySelector(selector);
+    if (box?.hidden) root.querySelector('[aria-controls="'+box.id+'"]').click();
     const el = [...root.querySelectorAll(selector + ' button')].find(b => b.textContent.trim() === label);
     if (!el || el.disabled) return false;
     el.click(); return true;
@@ -202,7 +205,7 @@ async function fixture(page, {comparison = false, it = false, variedAudio = fals
     && [...root.querySelectorAll('#cardMatch button')].some(b => b.textContent.trim() === 'Match Watchful' && !b.disabled)))
     .toBe(true);
   const openSettings = async () => {
-    await inBoard(host, root => { root.querySelector('#cardCamSet').open = true; });
+    await inBoard(host, root => { if(root.querySelector('#cardCamSet').hidden) root.querySelector('[aria-controls="cardCamSet"]').click(); });
     await expect.poll(() => server.reads).toBeGreaterThan(0);
     await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardCamSet .cs-page').length)).toBe(5 - server.unavailable.length);
     await inBoard(host, root => { for (const g of root.querySelectorAll('#cardCamSet .cs-grp')) g.open = true; });
@@ -431,7 +434,7 @@ test('a concurrent edit blocks a stale save and keeps the unsaved draft availabl
 
 test('the comparison shows all missing weekdays without text overlap and refreshes after a match', async ({page}, info) => {
   const {host, state, server} = await fixture(page, {comparison: true});
-  await inBoard(host, root => { root.getElementById('cardSched').open = true; });
+  await inBoard(host, root => { root.querySelector('[aria-controls="cardSched"]').click(); });
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardSched .schtimes span').length)).toBe(5);
   expect(await inBoard(host, root => root.querySelector('#cardSched').textContent)).toContain('Fri 5:00 AM to 7:30 PM');
   const geometry = await inBoard(host, root => {
@@ -596,9 +599,35 @@ test('reloading and reopening the camera card recovers Undo for the saved change
   expect(state.errors).toEqual([]);
 });
 
+test('a late Schedule tile preserves the active section and opens verification without applying changes', async ({page}) => {
+  const {host, state, server} = await fixture(page);
+  const selected = () => inBoard(host,root=>[...root.querySelectorAll('#cardSections > :not([hidden])')].map(b=>b.id));
+  const select = id => inBoard(host,(root,id)=>root.querySelector('#cardTools [aria-controls="'+id+'"]').click(),id);
+  await select('cardMatch');
+  expect(await selected()).toEqual(['cardMatch']);
+  expect(server.matchCalls.every(c=>c.action==='last')).toBe(true);
+  await select('cardDetails');
+  await page.clock.fastForward(15 * 60000 + 10);
+  await expect.poll(()=>inBoard(host,root=>root.querySelectorAll('[aria-controls="cardSched"]').length)).toBe(1);
+  const labels=await inBoard(host,root=>[...root.getElementById('cardTools').children].map(t=>t.firstChild.textContent));
+  expect(labels).toEqual([...labels].sort((a,b)=>a.localeCompare(b,'en')));
+  expect(await selected()).toEqual(['cardDetails']);
+  await select('cardSched');
+  expect(await selected()).toEqual(['cardSched']);
+  await button(host,'#cardSched','Verify now');
+  await expect.poll(()=>server.matchCalls.filter(c=>c.action==='preview').length).toBe(1);
+  expect(await selected()).toEqual(['cardMatch']);
+  await expect.poll(()=>scheduleText(host)).toContain('Comparison refreshed from the camera and Watchful');
+  await button(host,'#cardMatch','Adjust camera settings');
+  expect(await selected()).toEqual(['cardCamSet']);
+  expect(server.matchCalls.every(c=>['preview','last'].includes(c.action))).toBe(true);
+  expect(server.sets).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
 test('IT sees every group, finds a setting and retries one missing page without changing a different draft', async ({page}, info) => {
   const {host, server, state} = await fixture(page, {it:true});
-  const {PAGES} = await import('../../supabase/functions/cos-camera-settings/pages.ts');
+  const {PAGES} = createRequire(import.meta.url)('../../supabase/functions/cos-camera-settings/pages.ts');
   const catalog = PAGES.map(({key, label, group}) => ({key,label,group}));
   const attempts = [];
   let retry = false, refused = false;
@@ -618,7 +647,7 @@ test('IT sees every group, finds a setting and retries one missing page without 
       unavailable:subset.filter(p=>!available(p)).map(p=>({...p,reason:p.key==='power'?'unsupported':'timeout',retryable:p.key!=='power'})),
     }});
   });
-  await inBoard(host,root=>{root.querySelector('#cardCamSet').open=true;});
+  await inBoard(host,root=>{root.querySelector('[aria-controls="cardCamSet"]').click();});
   const health = () => inBoard(host,root=>root.querySelector('#cardCamSet .cs-health')?.textContent);
   await expect.poll(health).toContain('5 of 34');
   expect(await inBoard(host,root=>root.querySelectorAll('#cardCamSet .cs-grp').length)).toBe(8);
@@ -652,5 +681,62 @@ test('IT sees every group, finds a setting and retries one missing page without 
   await expect.poll(health).toContain('Previous readings only');
   expect(await inBoard(host,root=>root.querySelectorAll('#cardCamSet .cs-page [role=switch]:enabled').length)).toBe(0);
   expect(attempts.every(b=>b.action==='read' && b.camera_id===415)).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
+test('alternate camera hours are read only and disappear when the editable intrusion page returns', async ({page}) => {
+  const {host,server,state} = await fixture(page,{it:true});
+  const catalog = Object.entries(meta).map(([key,[group,label]]) => ({key,group,label}));
+  const requests = [];
+  const hours = weekdays.map((_,day) => ({day,periods:day===0 ? [{begin:'00:00:00',end:'23:59:59'}]
+    : day===6 ? [] : [{begin:'00:00:00',end:'06:00:00'},{begin:'18:10:15',end:'24:00:00'}]}));
+  const readAt = '2026-10-06T18:16:03Z';
+  let recovered = false;
+  await page.route(/\/functions\/v1\/cos-camera-settings(\?|$)/, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status:204,headers:cors});
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    const subset = catalog.filter(p=>body.keys.includes(p.key));
+    const available = p => recovered || !['intrusionPlan','clips'].includes(p.key);
+    return route.fulfill({headers:cors,json:{
+      catalog, unit:'SPOTTER 002', camera:'SPOTTER 002 / Cam 1', model:'ALI-PB50-LUAIS-D', firmware:'fixture',
+      identity:{verified:true,stored_serial:'fixture-1',observed_serial:'fixture-1'},read_at:checkedTime,
+      pages:subset.filter(available).map(p=>({...p,write:p.key!=='clips',data:server.cam[p.key]})),
+      unavailable:subset.filter(p=>!available(p)).map(p=>({...p,reason:'incomplete',retryable:true,
+        ...(p.key==='intrusionPlan' && requests.length===1 ? {hours,hours_read_at:readAt} : {})})),
+    }});
+  });
+  await inBoard(host,root=>{root.querySelector('[aria-controls="cardCamSet"]').click();});
+  const health = () => inBoard(host,root=>root.querySelector('#cardCamSet .cs-health')?.textContent);
+  await expect.poll(health).toContain('3 of 5');
+  await button(host,'#cardCamSet','Missing (2)');
+  const view = () => inBoard(host, root => {
+    const el = root.querySelector('#cardCamSet .cs-hours');
+    return el && {text:el.textContent,stamp:el.querySelector('time').dateTime,
+      rows:[...el.querySelectorAll('dl>div')].map(row=>[row.querySelector('dt').textContent,row.querySelector('dd').innerText]),
+      editing:!!el.querySelector('input,select,textarea,button'),overflow:el.scrollWidth-el.clientWidth,
+      hasEditor:!!root.querySelector('#cardCamSet [data-setting=intrusionPlan]')};
+  });
+  const read = await view();
+  expect(read.text).toContain('Read only');
+  expect(read.text).toContain('Camera local time');
+  expect(read.text).toContain('Central');
+  expect(read.stamp).toBe(readAt);
+  expect(read.rows).toHaveLength(7);
+  expect(read.rows[0]).toEqual(['Sun','All day']);
+  expect(read.rows[1]).toEqual(['Mon','12:00 AM – 6:00 AM\n6:10:15 PM – midnight']);
+  expect(read.rows[6]).toEqual(['Sat','Off']);
+  expect(read.editing).toBe(false);
+  expect(read.hasEditor).toBe(false);
+  expect(read.overflow).toBeLessThanOrEqual(2);
+  recovered=true;
+  await inBoard(host,root=>root.querySelector('#cardCamSet [aria-label="Retry Voice clips on the camera"]').click());
+  await expect.poll(health).toContain('4 of 5');
+  expect((await view()).stamp).toBe(readAt);
+  await inBoard(host,root=>root.querySelector('#cardCamSet [aria-label="Retry Intrusion schedule"]').click());
+  await expect.poll(health).toContain('5 of 5');
+  expect(await view()).toBeNull();
+  expect(await inBoard(host,root=>!!root.querySelector('#cardCamSet [data-setting=intrusionPlan]'))).toBe(true);
+  expect(requests.every(r=>r.action==='read')).toBe(true);
   expect(state.errors).toEqual([]);
 });

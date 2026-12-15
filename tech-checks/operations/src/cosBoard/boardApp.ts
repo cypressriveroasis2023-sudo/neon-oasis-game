@@ -20,6 +20,7 @@ import {COS_BOARD_THEME_CSS} from '../cosTheme';
 import {chicagoDay} from '../dailyBoardData';
 import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {indexRouters, routerCurrent, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
+import {diagnoseRouter, otherProvider, requestRouterCheck} from '../routerCheck';
 import {batteryHealthText, powerFoldLine} from './boardPower';
 import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
@@ -54,6 +55,13 @@ const ROUTER_CSS = `
 .rtr .rrgo .rrbtn{align-items:center;justify-content:center;text-align:center;font-weight:700;font-size:15.5px}
 .rtr .rrbtn.go{background:#b45309;border-color:#f59e0b}.rtr .rrbtn.go:hover,.rtr .rrbtn.go:focus-visible{background:#c2610c}
 .rtr .note.rrok{color:#7ee2a8;border-left:3px solid #7ee2a8;padding-left:8px}
+.rtr .rcheck{display:grid;gap:9px;min-width:0;margin-bottom:12px;overflow-wrap:anywhere}
+.rtr .rcheck button.rcgo{min-height:48px;border:0;border-radius:12px;background:var(--cos-gold-button);color:var(--cos-gold-button-ink);font:inherit;font-weight:800;cursor:pointer}
+.rtr .rcheck button.rcgo:focus-visible{outline:2px solid white;outline-offset:2px}
+.rtr .rcheck button.rcgo:disabled{opacity:.7;cursor:progress}
+.rtr .rcheck .rcout{display:grid;gap:6px;padding:12px;border-radius:12px;background:rgba(255,255,255,.055);font-size:15px;line-height:1.45}
+.rtr .rcheck .rcout b{color:var(--cos-lux-strong)}
+.rtr .rcheck .rcout .note{margin:0}
 .rtr .trend{margin:10px 0 4px;padding:10px;border-radius:10px;background:rgba(255,255,255,.04)}
 .rtr .trend .tt{margin:0 0 6px}
 .rtr .trend .spark{display:block;width:100%;height:64px}
@@ -475,8 +483,15 @@ const FIX_CSS = `
 .fixdone{font-size:13.5px;color:var(--tx2);padding:6px 2px;border-top:1px solid var(--line)}
 `;
 const VENDOR_CSS = `
-.ven .vlabel{margin:12px 0 6px;font-weight:800;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--tx2)}
-.ven .vbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+/* Keep headings and form fields aligned clear of the stripe inside the card. */
+#venBox.fold>:not(summary){margin-inline:15px;min-width:0;overflow-wrap:anywhere}
+#cosb #panel #venBox>summary :is(.ft,.fl){min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+#venBox .vlabel{margin-block:12px 6px;font-weight:800;font-size:13px;line-height:1.4;letter-spacing:.04em;text-transform:uppercase;text-wrap:balance;color:var(--tx2)}
+#venBox .vinfo{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-block:10px;padding:12px;border:1px solid var(--line2);border-radius:12px}
+#venBox .vinfo small{color:var(--tx2);font-size:14px}
+#venBox .kv dd,#venBox .note{overflow-wrap:anywhere;min-width:0}
+#venBox :is(.vbtn,.lk,.vhead>b,.vsec>summary>span){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.ven .vbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:8px}
 .ven .vbtn{min-height:52px;border:0;border-radius:12px;padding:12px 14px;font-weight:800;font-size:15.5px;background:var(--s2);color:var(--tx);box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer}
 .ven .vbtn.vsend{background:#c8102e;color:#fff;box-shadow:none}
 .ven .vbtn.alt{background:transparent}
@@ -489,13 +504,14 @@ const VENDOR_CSS = `
 .ven .vsec[open]>summary{border-bottom:1px solid var(--line2);margin-bottom:6px}
 .ven .vcount{font-size:13px;font-weight:800;color:var(--tx2)}
 .ven select.tin{min-height:44px}
-.ven .vdays{display:grid;grid-template-columns:minmax(84px,1.1fr) 1fr 1fr 1fr;gap:6px;align-items:center;margin:10px 0;font-size:14px}
+.ven .vdays{display:grid;grid-template-columns:minmax(84px,1.1fr) repeat(3,minmax(0,1fr));gap:6px;align-items:center;margin:10px 0;font-size:14px}
+.ven .vdays .tin{min-width:0;padding-inline:5px}
 .ven .vdays b{font-size:12px;text-transform:uppercase;color:var(--tx2)}
 .ven .vday{font-weight:700}
 .ven .vcam{border:1px solid var(--line2);border-radius:10px;padding:10px;margin:10px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 10px}
 .ven .vcam>b{grid-column:1/-1}
 .ven .vcam .mgfield{margin:6px 0}
-@media (max-width:520px){.ven .vdays{grid-template-columns:1fr 1fr 1fr}.ven .vdays b:first-child,.ven .vday{grid-column:1/-1}.ven .vdays b:first-child{display:none}}
+@media (max-width:520px){.ven .vdays{grid-template-columns:repeat(3,minmax(0,1fr))}.ven .vdays b:first-child,.ven .vday{grid-column:1/-1}.ven .vdays b:first-child{display:none}}
 .ven .vmail{white-space:pre-wrap;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--bg2);border:1px solid var(--line2);border-radius:10px;padding:12px;margin:10px 0;overflow-wrap:anywhere}
 `;
 const RESPONSIVE_BOARD_CSS = `
@@ -613,7 +629,7 @@ const TZ = "America/Chicago";
 let BOARD_SHOWN_AT = Date.now();
 const MH_CATCH_UP_MS = 2 * 60 * 1000;
 try { document.addEventListener("visibilitychange", () => { if(!document.hidden) BOARD_SHOWN_AT = Date.now(); }); } catch { /* no document: nothing to watch */ }
-const S = { meta:null, units:[], edits:{}, filter:"down", fam:"all", q:"", view:"board", openId:null, form:null,
+const S = { meta:null, units:[], edits:{}, filter:"down", fam:"all", q:"", view:"board", openId:null, section:null, form:null,
             db:null, user:null, mcp:null, uid:null, canWrite:null, feedNote:"", editsReady:false, busy:false,
             mh:null, pdone:{}, psec:"fix", pins0:null, checks:{}, tc:null, tcOpen:false, chk:null };
 /* One count. A device that had picked a way of counting forgets it. */
@@ -1336,8 +1352,8 @@ function openCount(key){
 }
 
 /* ---------- one unit ---------- */
-function openUnit(id){ S.openId=id; S.fold={}; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
-function closeUnit(){ CAMSET?.pause(); $("cardDesk")?.querySelector("video")?.pause(); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
+function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
+function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
   if(v.mhOnly) return v.place==="field"
@@ -1375,12 +1391,18 @@ function powerChip(p){ if(!p) return null;
     live && p.tn && (p.tn.v==="low"||p.tn.v==="tight") ? h("small",{class:"night-"+p.tn.v,text:"🌙"}) : null); }
 /* The fresh InHand reading for a unit from the 30-minute pull, as "on", "of" or "" (none, or too old to trust). */
 function inhandNow(u){
-  const key = unitKeyOf(u?.k), r = S.rd?.get(key) || null, item = S.routerInventory?.get(key);
-  const issue = item && u.pid && item.productId!==String(u.pid) ? "The camera and router have different Product IDs. Check the unit record."
+  const key = unitKeyOf(u?.k), r = S.rd?.get(key) || null;
+  // A missing unit link can still be diagnosed from an exact camera A#. Never use a display-name match.
+  const item = S.routerInventory?.get(key) || S.routerProducts?.get(String(u?.pid || ""));
+  const checkedId = S.routerCheck?.id===u?.id ? S.routerCheck?.productId : "";
+  const mismatch = item && ((u.pid && item.productId!==String(u.pid)) || (checkedId && item.productId!==checkedId)
+    || (key && item.unit && unitKeyOf(item.unit)!==key));
+  const issue = mismatch ? "The camera and router have different Product IDs. Check the unit record."
     : r?.linkDoubt ? "Link in doubt. This router's address matches the cameras on "+r.linkDoubt+", not this unit's. Verify the installed serial."
-    : r?.issue || item?.issue || "";
+    : item?.issue || r?.issue || (item && !item.unit ? "No camera unit linked to this Product ID." : "");
+  const provider = !mismatch && item && otherProvider(item,r);
   const st = !issue && routerCurrent(r) ? (r.status==="online" ? "on" : "of") : "";
-  return {r, item, issue, st};
+  return {r, item, issue, st, mismatch, provider};
 }
 function routerRead(u){
   const ih=inhandNow(u);
@@ -1392,13 +1414,17 @@ const WORD = { ok:"OK", warn:"Check", bad:"Problem", unk:"Unknown" }, RW = { on:
 /* Read the signs we have and say what is most likely wrong. A router reading is a hint only, never proof the cameras work. */
 function diagnose(v){
   const u=v.u, fs=v.fs, r=routerRead(u), ck=[];
+  const offline=fs==="issues" || fs==="down";
+  const checked=offline && u.s==="v" && u.t ? when(u.t) : "";
+  const firmware=offline && FIRMWARE?.providerNote(v);
   let cam;
   if(u.s==="a") cam = u.w && v.last ? "Router reports "+v.last+" (InHand) · "+when(u.t)+". COS's own check last read this unit "+when(u.wt)+" and cannot reach it now." : u.t && v.last ? "COS checked this unit's address · "+v.last+" · "+when(u.t) : (u.ip ? "No check on record" : "No IP address saved, so COS has never checked it");
   else cam = (u.s==="r" ? "Recon cloud" : "Star4Live")+": "+u.on+" of "+u.n+" online"+(u.off ? ", "+u.off+" offline" : "")+(v.unk ? ", "+v.unk+" no reading" : "");
-  ck.push({k:"Cameras", s: fs==="up"?"ok":fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam});
+  ck.push({k:"Cameras", s: fs==="up"?"ok":fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam+(checked ? " · "+checked : "")});
   const ih = inhandNow(u);
   if(u.rs && u.rs!=="un" && !ih.issue && (!S.rd || ih.r)) ck.push({k:"Router, COS check", s: u.rs==="on"?"ok":"bad", t:(RW[u.rs]||u.rs)+(u.rt ? " · "+when(u.rt) : "")});
-  if(ih.issue) ck.push({k:"Router, InHand says", s:"warn", t:ih.issue});
+  if(ih.provider) ck.push({k:"Connectivity",s:"info",t:ih.provider+" · Tracked separately from InHand"});
+  else if(ih.issue) ck.push({k:"Router, InHand says", s:"warn", t:ih.issue});
   else if(ih.st) ck.push({k:"Router, InHand says", s: ih.st==="on"?"ok":"bad", t:(ih.st==="on"?"Online":"Offline")+" · "+when(secOf(ih.r.at))+(ih.st==="of" ? " · the router itself is not reaching InHand" : "")});
   else if(!S.rd && u.rr && u.rr!=="un") ck.push({k:"Router, InHand says", s:u.rr==="on"?"ok":"bad", t:RW[u.rr]+" · "+when(u.ro)});
   else ck.push({k:"Router, InHand says", s:"unk", t: ih.r ? "No current InHand reading" : S.rd ? "No InHand router linked to this unit" : "Router readings unavailable"});
@@ -1409,7 +1435,7 @@ function diagnose(v){
   if(u.pw && u.pw.bh && u.pw.bh.w) ck.push({k:"Battery, Victron", s:"warn", t:"Battery holds about "+u.pw.bh.k.toFixed(1)+" kWh ("+u.pw.bh.l+" of rated) · plan a replacement"});
   { const sp=speakerOf(v); if(sp) ck.push({k:"IP speaker", s: sp.st==="on" ? "ok" : sp.st==="off" ? "bad" : "unk", t:sp.text}); }
   if(u.pw) ck.push({k:"Battery, Victron", s:u.pw.al && u.pw.q!=="stale" && u.pw.q!=="off" ? (u.pw.al.l===2 ? "bad" : "warn") : (PWQ[u.pw.q]||"unk"), t:powerText(u.pw)+(u.pw.t ? " · "+when(u.pw.t) : "")});
-  if(fs==="issues"){ const off=offCams(v); if(off.length) ck.unshift({k:"Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
+  if(fs==="issues"){ const off=offCams(v); if(off.length) ck.unshift({k:checked ? "Offline at last check" : "Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
   if(fs==="down" || fs==="issues") ck.push({k:"Last seen", s:"info", t:lastSeenDetail(u.lo, feedNowMs(), u.lv)});
   if((fs==="down" || fs==="issues") && u.lr) ck.push({k:"Last reading", s:"info", t:offlineReadingLine(u.lr)});
   const m = S.mh && S.rec ? S.rec.match[v.id] : null;
@@ -1421,6 +1447,7 @@ function diagnose(v){
   let cause;
   if(v.status==="notin") cause="This has a camera record but is not in mHelp, so it is not counted.";
   else if(v.place==="shop") cause = (fs==="up"||fs==="issues") ? "Online, but filed under shop. If it is really on a site, the placement is what needs fixing." : "In the shop. Nothing to troubleshoot unless it should be on a site.";
+  else if(firmware) cause=firmware+" Check any other offline cameras separately.";
   else if(fs==="down" && lowBattery(u.pw)) cause = "Victron shows the battery at "+u.pw.b+"%"+(u.pw.w!==null ? " with "+u.pw.w+" W of solar coming in" : "")+". The unit is most likely out of power. Check the panels and the charge controller before anything else."
   else if(fs==="down") cause = r.off ? "The whole unit looks dark. Cameras and router are both not answering. Think site power, SIM or signal first."
     : r.on ? "The router answers, but nothing behind it is reporting. Think power to the cameras or recorder, the switch, or cabling."
@@ -1428,20 +1455,17 @@ function diagnose(v){
   else if(fs==="issues"){ const off=offCams(v);
     cause = off.length ? "The unit is reachable. Off: "+off.map(c=>c.name+(c.since ? " (since "+when(c.since)+")" : "")).join(", ")+". Check power and cabling on the affected cameras."
       : "The unit is reachable. Some cameras are off. Check their power and cabling."; }
-  else if(fs==="up") cause = ih.issue ? "All cameras are reporting. Check the router link."
+  else if(fs==="up") cause = ih.issue && !ih.provider ? "All cameras are reporting. Check the router link."
     : r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date."
     : speakerOf(v)?.st==="off" ? "All cameras are reporting. The IP speaker is not answering on port "+SPEAKER_PORT+": check its power (24 V) and the port 1700 forward." : ih.st==="on" || (!S.rd && u.rr==="on") ? "Nothing wrong. All cameras are reporting." : "All cameras are reporting.";
   else cause = v.why || "No fresh reading. Do not treat this as down.";
   return { cause, ck };
 }
-/* A box folded to one line: its title and what is inside. Open or closed is remembered while the unit stays open. */
-function fold(box, title, line, openFirst){
+/* Use the same header for simple sections and tools with their own controls. */
+function fold(box, title, line, id=box?.id){
   if(!box) return null;
   const h3=[...box.children].find(k=>k.tagName==="H3");
-  if(!S.fold) S.fold={};
-  const d=h("details",{class:box.className+" fold",id:box.id||null});
-  if(title in S.fold ? S.fold[title] : openFirst) d.open=true;
-  d.addEventListener("toggle",()=>{ S.fold[title]=d.open; });
+  const d=h("details",{class:box.className+" fold",id});
   const sum=h("summary",null,h("span",{class:"ft",text:title}),line ? h("span",{class:"fl",text:line}) : null);
   d.append(sum); boldPaint(d, title, sum);
   for(const k of [...box.childNodes]) if(k!==h3) d.append(k);
@@ -1458,34 +1482,44 @@ function camsBox(v){
   if(v.mhOnly) return null;
   const list = S.dev && S.dev[v.k];
   const provider = v.u.s==="a" ? "Avigilon/COS" : v.u.s==="r" ? "Recon cloud" : "Star4Live";
-  const ip0 = v.ip && IPV4.test(v.ip) ? v.ip : "";
-  const addr = ip0 ? addrLine(ip0, v.hand.ip) : h("p",{class:"note s-down",text:"COS has no IP address saved for this unit. Owner or IT can add it under Fix the record."});
+  const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
+  const addr = ip ? addrLine(ip, v.hand.ip) : h("p",{class:"note s-down",text:"COS has no IP address saved for this unit. Owner or IT can add it under Fix the record."});
   if(!list || !list.length) return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
-    v.u.s==="a" && ip0 ? portRows(ip0, [["Web",80,"http"],["HTTPS",443,"https"],["HTTPS",8443,"https"]]) : null,
-    v.u.s==="v" && ip0 ? allPortsFold(ip0) : null,
+    v.u.s==="a" && ip ? portRows(ip, [["Web",80,"http"],["HTTPS",443,"https"],["HTTPS",8443,"https"]]) : null,
+    v.u.s==="v" && ip ? allPortsFold(ip) : null,
     h("p",{class:"note",text:"No individual camera readings available here from "+provider+". A unit connection result is not a camera-by-camera test."}));
   /* James, 25 Nov: "a link to each cameras interface directly." Each camera's own page through the router's forwarded
      port (1400 → .14, 1500 → .15, 1600 → .16, 1700 → .17, 1900 → .19; https on the same port + 43). */
-  const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
   const nvr = nvrWeb(v);
   const camLinks = c => !nvrOnly(v) && v.u.s!=="a" && ip && c.p ? h("span",{class:"camlinks"},
     h("a",{class:"lk camlk",href:"http://"+ip+":"+c.p,target:"_blank",rel:"noopener noreferrer"},"Web"),
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
+  const rows=list.map(c=>{
+    const status=c.st===1 ? "Online" : c.st===0 ? "Offline" : "No reading";
+    const meta=[c.type,c.model,c.fw ? "Firmware "+c.fw : "",c.st===0 && c.lo ? "Offline since "+when(c.lo) : "",
+      c.st===0 && v.u.s==="v" && v.u.t ? "Star4Live read "+when(v.u.t) : ""].filter(Boolean).join(" · ");
+    return deviceRow(c.name, status, meta, camAddr(ip,c), camLinks(c));
+  });
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
-    nvr && ip ? h("div",{class:"camaddr ports nvrweb"},...nvrLinks(ip)) : null,
-    v.u.s==="v" && ip ? allPortsFold(ip) : null, list.map(c=>h("div",{class:"cam"},
-    h("div",null,h("b",{text:c.name}),h("span",{text:[c.type,c.model,c.fw ? "firmware "+c.fw : ""].filter(Boolean).join(" · ")}),camAddr(ip,c),camLinks(c)),
-    h("span",{class:"cst "+(c.st===1?"ok":c.st===0?"bad":"unk"),text: c.st===1 ? "Online" : c.st===0 ? "Offline"+(c.lo ? " since "+when(c.lo) : "") : "No reading"}))),
-    speakerRow(v, ip),
-    S.devAt ? h("p",{class:"note",text:"Camera list read "+when(S.devAt)+"."}) : null); }
+    nvr && ip ? h("div",{class:"camaddr ports nvrweb","aria-label":"Recorder links"},...nvrLinks(ip)) : null,
+    v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, speakerRow(v, ip),
+    v.u.t ? h("p",{class:"note",text:"Camera list read "+when(v.u.t)+"."}) : null);
+}
+function deviceRow(name,status,meta,address,links,icon="cam"){
+  const tone=status==="Online" ? "ok" : status==="Offline" ? "bad" : "unk";
+  return h("div",{class:"cam",role:"group","aria-label":name},
+    h("div",{class:"device-head"},boldIcon(icon),h("b",{text:name}),h("span",{class:"cst "+tone,text:status})),
+    meta ? h("p",{class:"device-note",text:meta}) : null,
+    address,links);
+}
 /* Addresses on the card (James, 3 Dec 2026: "I don't even see the current IP address and ports"). A camera answers on
    the unit's public IP at its forwarded port; inside the unit it is 192.168.10.<port/100> (1400 -> .14). */
 function copyBtn(text, said){ return h("button",{class:"lk",type:"button",onclick:()=>{ try{ navigator.clipboard.writeText(text).then(()=>toast(said),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy"); }
 function addrLine(ip, byHand){ return h("div",{class:"addr"},h("span",{class:"k",text:"Unit IP"}),h("b",{class:"ipline",text:ip}),byHand ? h("small",{text:"typed by hand"}) : null,copyBtn(ip,"IP copied.")); }
 function camAddr(ip, c){
   if(!c.p) return null;
-  const at = ip ? ip+":"+c.p : ":"+c.p;
-  return h("span",{class:"camaddr"},h("b",{text:at}),h("small",{text:"inside 192.168.10."+(c.p/100)}),ip ? copyBtn(at,"Address copied.") : null);
+  const at = ip ? ip+":"+c.p : "Port "+c.p;
+  return h("span",{class:"camaddr"},h("b",{text:at}),h("small",{text:"Inside 192.168.10."+(c.p/100)}),ip ? copyBtn(at,"Address copied.") : null);
 }
 /* James, 11 Dec 2026: Rangers and NVR units open their web page on the unit IP at 81 (usually), 80, or 1900, not at a
    camera's 1400-1700 port. */
@@ -1497,10 +1531,11 @@ const nvrOnly = v => !!v && v.type==="Ranger";
 /* James, 11 Dec 2026: "Get them all but hide them in a collapsing area. 80-81-1400-1500-1600-1700". Every Star4Live
    unit's card has the six web ports on the unit IP, folded away under the camera list's own links. */
 const ALL_WEB_PORTS = [80, 81, 1400, 1500, 1600, 1700];
+function webPorts(ip){
+  return h("div",{class:"camaddr ports"},...ALL_WEB_PORTS.map(port=>h("a",{class:"lk camlk",href:"http://"+ip+(port===80?"":":"+port),target:"_blank",rel:"noopener noreferrer"},"Web :"+port)));
+}
 function allPortsFold(ip){
-  return h("details",{class:"allports"},
-    h("summary",{text:"All web ports ("+ALL_WEB_PORTS.join(", ")+")"}),
-    h("div",{class:"camaddr ports"},...ALL_WEB_PORTS.map(port=>h("a",{class:"lk camlk",href:"http://"+ip+(port===80?"":":"+port),target:"_blank",rel:"noopener noreferrer"},"Web :"+port))));
+  return h("details",{class:"allports"},h("summary",{text:"All web ports ("+ALL_WEB_PORTS.join(", ")+")"}),webPorts(ip));
 }
 function nvrLinks(ip){ return NVR_WEB_PORTS.map(port=>h("a",{class:"lk camlk",href:"http://"+ip+(port===80?"":":"+port),target:"_blank",rel:"noopener noreferrer"},"Web :"+port)); }
 function portRows(ip, ports){ return h("div",{class:"camaddr ports"},...ports.map(([label,port,proto])=>h("a",{class:"lk camlk",href:proto+"://"+ip+((port===80||port===443)?"":":"+port),target:"_blank",rel:"noopener noreferrer"},label+" :"+port))); }
@@ -1520,7 +1555,8 @@ function restartBox(r, st, unit, place){
   if(S.restartShopOnly!==false && place!=="shop") return null;
   const key=unitKeyOf(unit); S.rr = S.rr || new Map();
   const got=S.rr.get(key) || {step:"idle"};
-  const set=next=>{ S.rr.set(key,next); const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel(); };
+  const cache=S.rr;
+  const set=next=>{ if(S.rr!==cache) return; cache.set(key,next); const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel(); };
   const last = r.restartAt ? h("p",{class:"note rrlast",text:"Last restarted from COS "+when(secOf(r.restartAt))+(r.restartBy ? " by "+r.restartBy : "")+"."}) : null;
   const wrap=(...kids)=>h("div",{class:"rrst",id:"rtrRestart"},...kids);
   const ask=h("button",{class:"rrbtn",type:"button",id:"rtrRestartAsk",onclick:()=>set({step:"ask"})},
@@ -1539,13 +1575,44 @@ function restartBox(r, st, unit, place){
       h("button",{class:"rrbtn",type:"button",id:"rtrRestartNo",onclick:()=>set({step:"idle"})},"Cancel")));
   return wrap(ask, last);
 }
+function routerCheckBox(v, item, mismatch){
+  if(!S.routerProducts || typeof hooks?.loadRouters!=="function") return null;
+  const check = S.routerCheck?.id===v.id ? S.routerCheck : null;
+  const pending = !!check?.pending;
+  let result=null;
+  if(check && !pending){
+    if(check.error) result={title:"Check incomplete",step:"COS could not read the latest router links. Check your connection and try again."};
+    else if(mismatch || (check.productId && check.productId!==item?.productId))
+      result={title:"Product ID changed or conflicted",step:"Compare the camera’s A# with mHelp and the installed serial. Confirm both in InHand Routers before changing any link.",
+        evidence:check.productId ? "Expected A#"+check.productId+" on "+v.name+"." : ""};
+    else if(!item) result={title:"No verified Product ID",step:"Find the A# on the mHelp equipment record. Open InHand Routers and search for that A# to see its next step."};
+    else result=diagnoseRouter(item,S.routerDetails,Date.now(),S.rd);
+  }
+  return h("div",{class:"rcheck"},
+    h("button",{id:"rtrCheck",class:"rcgo",type:"button",disabled:pending,"aria-busy":String(pending),onclick:()=>{
+      if(!S.routerProducts || S.openId!==v.id || (S.routerCheck?.id===v.id && S.routerCheck.pending)) return;
+      void loadRouters({id:v.id,productId:v.u.pid || check?.productId || item?.productId || "",pending:true});
+    }},pending ? "Checking router…" : "Check & Fix"),
+    result ? h("div",{class:"rcout",id:"rtrCheckResult",role:"status","aria-live":"polite"},
+      h("b",{text:result.title}),result.step ? h("span",{text:result.step}) : null,
+      result.evidence ? h("span",{class:"note",text:result.evidence}) : null) : null);
+}
 function routerBox(v){
-  if(v.mhOnly || !S.rd) return null;
-  const {r, item, issue} = inhandNow(v.u);
-  const goScreen = hooks && typeof hooks.onScreen==="function" ? h("button",{class:"lk",type:"button",onclick:()=>hooks.onScreen("InHand Routers")},"Open InHand Routers") : null;
+  if(!S.rd) return null;
+  const {r, item, issue, mismatch, provider} = inhandNow(v.u);
+  if(v.mhOnly && (!item || item.placement!=="FIELD" || !item.issue)) return null;
+  const check = routerCheckBox(v,item,mismatch);
+  const exact = item?.placement==="FIELD" && !mismatch;
+  const goScreen = hooks && typeof hooks.onScreen==="function" ? h("button",{class:"lk",type:"button",id:"rtrReview",onclick:()=>{
+    if(exact && S.routerProducts?.get(item.productId)===item)
+      requestRouterCheck(item.productId);
+    hooks.onScreen("InHand Routers");
+  }},exact && (issue || !r) ? "Open A#"+item.productId+" in InHand Routers" : "Open InHand Routers") : null;
   if(issue || !r){
     return h("div",{class:"box rtr",id:"rtrBox"},h("h3",{text:"Router"}),
-      h("p",{class:"note warn",id: r?.linkDoubt ? "rtrLinkDoubt" : null,text:issue || "No InHand router is linked to this unit in COS. Verify the provider and installed serial before linking."}),
+      check,
+      provider ? h("p",{class:"note",text:provider+" · No InHand link required."}) :
+        h("p",{class:"note warn",id: r?.linkDoubt ? "rtrLinkDoubt" : null,text:issue || "No InHand router is linked to this unit in COS. Verify the provider and installed serial before linking."}),
       item ? h("p",{class:"note",text:item.label+" · A# "+item.productId}) : null,
       r?.serial ? h("p",{class:"note",text:"Saved serial · "+r.serial}) : null,
       goScreen ? h("div",{class:"links"},goScreen) : null);
@@ -1553,7 +1620,7 @@ function routerBox(v){
   const fresh = routerCurrent(r);
   const st = !fresh ? "unk" : r.status==="online" ? "ok" : r.status==="offline" ? "bad" : "unk";
   const stText = st==="ok" ? "Connected" : st==="bad" ? "Offline" : "Unknown";
-  const kids=[h("h3",{text:"Router"}),
+  const kids=[h("h3",{text:"Router"}),check,
     h("div",{class:"rtop"},h("span",{class:"cst "+st,text:stText}),
       h("span",{class:"note",text: r.at ? (fresh ? "InHand read "+when(secOf(r.at)) : "No InHand reading since "+when(secOf(r.at))) : "No InHand reading yet"}))];
   /* Green only when the router is connected. An offline router's page will not open, and a green button next to a red
@@ -1603,9 +1670,13 @@ function trendBox(unit){
   const got=S.rt.get(key);
   if(!got || (Date.now()-got.at > TREND_KEEP_MS && !got.busy)){
     if(hooks && typeof hooks.loadRouterTrend==="function"){
-      S.rt.set(key,{at:Date.now(),busy:true,t:got?got.t:null});
-      Promise.resolve(hooks.loadRouterTrend(unit)).then(t=>{ S.rt.set(key,{at:Date.now(),busy:false,t:t||null}); },()=>{ S.rt.set(key,{at:Date.now(),busy:false,t:null}); })
-        .then(()=>{ const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel(); });
+      const cache=S.rt;
+      cache.set(key,{at:Date.now(),busy:true,t:got?got.t:null});
+      Promise.resolve(hooks.loadRouterTrend(unit)).catch(()=>null).then(t=>{
+        if(S.rt!==cache) return;
+        cache.set(key,{at:Date.now(),busy:false,t:t||null});
+        const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===key) drawPanel();
+      });
     }
     if(!got || !got.t) return h("div",{class:"trend"},h("p",{class:"note",text:"Reading signal history…"}));
   }
@@ -1649,29 +1720,44 @@ function speakerOf(v){
 function speakerRow(v, ip){
   const sp=speakerOf(v); if(!sp) return null;
   const at = ip || sp.ip;
-  return h("div",{class:"cam"},
-    h("div",null,h("b",{text:(v.name||v.k)+" / IP speaker"}),
-      at ? h("span",{class:"camaddr"},h("b",{text:at+":"+SPEAKER_PORT}),h("small",{text:"inside 192.168.10.17"}),copyBtn(at+":"+SPEAKER_PORT,"Address copied.")) : null,
-      at ? h("span",{class:"camlinks"},h("a",{class:"lk camlk",href:"http://"+at+":"+SPEAKER_PORT,target:"_blank",rel:"noopener noreferrer"},"Web")) : null),
-    h("span",{class:"cst "+(sp.st==="on"?"ok":sp.st==="off"?"bad":"unk"),text: sp.st==="on" ? "Online" : sp.st==="off" ? "Offline"+(sp.lo ? " since "+when(sp.lo) : "") : "No reading"}));
+  const status=sp.st==="on" ? "Online" : sp.st==="off" ? "Offline" : "No reading";
+  return deviceRow((v.name||v.k)+" / IP speaker",status,sp.lo ? "Offline since "+when(sp.lo) : "",
+    at ? h("span",{class:"camaddr"},h("b",{text:at+":"+SPEAKER_PORT}),h("small",{text:"Inside 192.168.10.17"}),copyBtn(at+":"+SPEAKER_PORT,"Address copied.")) : null,
+    at ? h("span",{class:"camlinks"},h("a",{class:"lk camlk",href:"http://"+at+":"+SPEAKER_PORT,target:"_blank",rel:"noopener noreferrer"},"Web")) : null,"speaker");
 }
 let routerRequest=0;
-async function loadRouters(){
-  if(!hooks || typeof hooks.loadRouters!=="function") return;
+function clearRouters(){
+  ++routerRequest;
+  S.rd=null; S.routerInventory=null; S.routerProducts=null; S.routerDetails=null; S.routerCheck=null;
+  S.rt=null; S.rr=null; S.restartShopOnly=true;
+}
+onWin("cos-private-data-invalidated",()=>{ clearRouters(); if(S.meta) render(); });
+cleanups.push(clearRouters);
+async function loadRouters(check=null){
+  if(!hooks || typeof hooks.loadRouters!=="function" || (!check && S.routerCheck?.pending)) return;
   const request=++routerRequest;
+  let timer, res;
+  if(check){ S.routerCheck=check; drawPanel(); }
   try{
-    const res = await hooks.loadRouters();
-    if(request!==routerRequest || !res) return;
-    if(res.ok===true && res.data){
-      S.rd = indexRouters(res.data.routers);
-      S.routerInventory = new Map((res.data.inventory || []).filter(i=>i.unit).map(i=>[unitKeyOf(i.unit),i]));
-      S.restartShopOnly = res.data.restartShopOnly!==false;
-    }else if(res.denied){
-      S.rd=null; S.routerInventory=null; S.rr=null; S.restartShopOnly=true;
-    }else return;
-    if(S.meta) render(); else if(S.openId) drawPanel();
-    if(S.view==="punch" && S.meta) drawPunch();
-  }catch(_){ /* keep the last successful read, aged by its own timestamp */ }
+    const read=hooks.loadRouters();
+    res=await (check ? Promise.race([read,new Promise(resolve=>{ timer=setTimeout(()=>resolve(null),20000); })]) : read);
+  }catch(_){ /* Keep the previous snapshot. A requested check must explicitly report failure. */ }
+  finally { clearTimeout(timer); }
+  if(request!==routerRequest) return;
+  if(res?.denied){
+    clearRouters();
+    if(check && S.openId===check.id) toast("Sign in as Owner or IT to check router links.");
+  }else if(res?.ok && res.data && (!S.routerProducts || res.data.inventory)){
+    S.rd = indexRouters(res.data.routers);
+    S.routerDetails=res.data;
+    S.routerInventory = new Map((res.data.inventory || []).filter(i=>i.unit).map(i=>[unitKeyOf(i.unit),i]));
+    S.routerProducts=res.data.inventory ? new Map(res.data.inventory.map(i=>[i.productId,i])) : null;
+    S.restartShopOnly = res.data.restartShopOnly!==false;
+    if(check) S.routerCheck={...check,pending:false};
+  }else if(check) S.routerCheck={...check,pending:false,error:true};
+  else return;
+  if(S.meta) render(); else if(S.openId) drawPanel();
+  if(S.view==="punch" && S.meta) drawPunch();
 }
 /* The cameras COS has as off right now, by name, with when each was last online. The camera list first.
    With no list, each name is looked up on the health rows. A missing time stays 0. The unit's newest connection is not used. */
@@ -1683,40 +1769,61 @@ function offCams(v){
 /* Out of power means the battery reading itself is low (under 20%), from a current reading. A Victron alarm on a full battery
    (Felix found 95% flagged) is shown as an alarm on the card, but it is not a reason to tell a tech the unit ran out of power. */
 function lowBattery(pw){ return !!(pw && pw.q!=="off" && pw.q!=="stale" && pw.q!=="none" && typeof pw.b==="number" && pw.b<20); }
-/* Preserve the one-unit checker without a questionnaire or a send step. */
-function toolsBar(v){
+/* The menu and its content share the actual boxes returned for this unit and sign-in.
+   Keep the nodes mounted so changing tools does not discard a draft or restart a job. */
+function showCardSection(id, navigate=true){
+  const area=$("cardSections");
+  if(!area) return;
+  const previous=S.section, box=id && $(id);
+  if(id && box?.parentElement!==area) return;
+  if(previous==="cardCamSet" && previous!==id) CAMSET?.pause();
+  S.section=id;
+  for(const part of area.children){
+    const active=part===box;
+    if(!active && !part.hidden) part.querySelectorAll("video").forEach(video=>video.pause());
+    part.hidden=!active;
+    if(part instanceof HTMLDetailsElement && part.open!==active) part.open=active;
+  }
+  const grid=$("cardTools");
+  const back=$("cardBack");
+  back.hidden=area.hidden=!id;
+  for(const tile of grid.querySelectorAll("button[aria-controls]")){
+    tile.setAttribute("aria-expanded",String(tile.getAttribute("aria-controls")===id));
+  }
+  if(!navigate) return;
+  if(box){
+    const heading=box.querySelector(":scope > summary, :scope > h3") || box;
+    if(heading.tagName!=="SUMMARY") heading.tabIndex=-1;
+    heading.focus({preventScroll:true});
+    // Keep whole rows of tools in sight above the newly opened section. On a
+    // short screen leave space for the section title and its first controls.
+    const room=Math.max(0,$("sheet").clientHeight-350);
+    const firstTop=grid.getBoundingClientRect().bottom-room;
+    const firstRow=[...grid.children].find(tile=>tile.getBoundingClientRect().top>=firstTop);
+    (firstRow || back).scrollIntoView({block:"start"});
+  }else{
+    grid.querySelector('[aria-controls="'+previous+'"]')?.focus({preventScroll:true});
+    grid.scrollIntoView({block:"nearest"});
+  }
+}
+const toolNames=new Intl.Collator("en",{sensitivity:"base"});
+function toolsBar(v, sections, result){
   const checking = S.chk && S.chk.unit===v.id && S.chk.state==="run";
   const unavailable = !hooks || typeof hooks.onCheckUnit!=="function" ? "This check is not available in this view."
     : v.place!=="field" ? "Live connection check is for Field equipment."
     : !checkPid(v) ? "No verified mHelp A# is available for this check." : "";
-  const open = id => {
-    const box = $(id);
-    if(!box) return;
-    if(box instanceof HTMLDetailsElement) box.open=true;
-    const focus=box instanceof HTMLDetailsElement ? box.querySelector("summary") : box;
-    if(focus===box) box.tabIndex=-1;
-    focus?.focus({preventScroll:true});
-    box.scrollIntoView({block:"start"});
-  };
-  const shortcuts = [
-    ["Cameras","cameraRows",false],
-    ["Router","rtrBox",!S.rd],
-    ["Other apps","cardApps",false],
-    ...(hooks && hooks.desk && S.can===true && v.u && v.u.s==="v" && !v.mhOnly ? [["Camera Desk","cardDesk",false]] : []),
-    ...(FIRMWARE && v.u && !v.mhOnly ? [["Firmware","cardFirmware",false]] : []),
-    ...(S.can===true ? [["Fix record","cardFix",false]] : []),
-  ];
+  const tiles=sections.map(({label,box,notice,href})=>{
+    if(href) return jumpTile(h("a",{class:"card-jump card-app",href,target:"_blank",rel:"noopener noreferrer"},label),label);
+    return jumpTile(h("button",{
+      class:"card-jump",type:"button",disabled:!box,"aria-controls":box?.id,
+      onclick:()=>showCardSection(S.section===box.id ? null : box.id)
+    },label,notice ? h("small",{class:box?"attention":null,text:notice}) : null),label);
+  });
   return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy || Boolean(unavailable),"aria-busy":String(Boolean(checking)),onclick:()=>checkNow(v)},
     h("b",{text:checking ? "Checking…" : "Check this unit now"}),
     h("span",{text:checking ? "Waiting for the latest result" : unavailable || "Run a live connection check"})),
-    h("div",{class:"card-shortcuts","aria-label":"Camera card sections"},shortcuts.map(([label,id,off])=>jumpTile(h("button",{
-      class:"card-jump",type:"button",disabled:off,"aria-controls":off ? null : id,onclick:()=>open(id)
-    },label,off ? h("small",{text:"Not confirmed"}) : null), label)),
-    /* James, 3 Dec (fix list): VCC and Star4Live one tap away at the top, not only inside Open in other apps. */
-    ...(v.u && v.u.s==="v" ? [jumpTile(h("a",{class:"card-jump card-app",href:"https://www.vigilantcontrolcenter.com/login",target:"_blank",rel:"noopener noreferrer"},"VCC"),"VCC"),
-      jumpTile(h("a",{class:"card-jump card-app",href:"https://global.star4live.com/userWeb/device/device-management",target:"_blank",rel:"noopener noreferrer"},"Star4Live"),"Star4Live")] : []),
-    /* James, 11 Dec 2026: the Watchful schedule check for this unit, in the open spot beside Star4Live. */
-    ...(schedFor(v) ? [jumpTile(h("button",{class:"card-jump",type:"button","aria-controls":"cardSched",onclick:()=>open("cardSched")},"Schedule"),"Schedule")] : [])));
+    result,
+    h("div",{id:"cardTools",class:"card-shortcuts",role:"group","aria-label":"Camera card sections"},tiles));
 }
 /* The shortcut keeps its label as its first child (tests and screen readers read it); the icon is appended and shown first by CSS. */
 function jumpTile(el, label){ boldPaint(el, label); const i=el.querySelector(".fi"); if(i){ el.append(i); i.style.order="-1"; } return el; }
@@ -1737,7 +1844,9 @@ function openBox(v){
     const ports = u.s==="v" && nvrOnly(v) ? NVR_WEB_PORTS.map(p=>["Web :"+p,"http",p]) : u.s==="v" && nvrWeb(v) ? [...NVR_WEB_PORTS.map(p=>["Web :"+p,"http",p]),["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : u.s==="a" ? [["Web","http",80],["HTTPS","https",443],["HTTPS 8443","https",8443]] : u.s==="v" ? [["Port 80","http",80],["Port 1400","http",1400],["Port 1500","http",1500],["Port 1600","http",1600],["Port 1700","http",1700]] : [];
     for(const [label,proto,port] of ports) own.push(lk(label, proto+"://"+v.ip+((port===80||port===443) ? "" : ":"+port)));
   }
-  if(u.ri && IPV4.test(u.ri) && /^\d+$/.test(u.rp)) own.push(lk("Router page", "http://"+u.ri+":"+u.rp));
+  // Do not offer a second route around a disputed link in Other apps.
+  const ih=inhandNow(u), routerIP=ih.st && ih.r?.ip, routerPort=ih.r?.port;
+  if(routerIP && IPV4.test(routerIP) && /^\d+$/.test(routerPort)) own.push(lk("Router page", "http://"+routerIP+":"+routerPort));
   /* SIM and cell signal (James, 25 Nov): carrier coverage at the site, carrier outages, and Simetry to work on the SIM.
      Simetry opens its own sign-in page; the long sign-in link James pasted expires, so it is not kept. */
   const sim=[lk("Coverage map","https://map.coveragemap.com/"), lk("Downdetector","https://downdetector.com/"), lk("Simetry","https://simetry.onelogin.com/login2/")];
@@ -1752,56 +1861,90 @@ function openBox(v){
 function logBox(){ return null; }
 /* Email a vendor (James, 25 Nov): cancel a SIM with Vendera or Simetry, or add / remove / swap a unit at an Eyeforce
    account (Stages and Watchful). The server keeps one template per request, the same every time; the card fills the
-   blanks it knows, shows the exact email, and sends it with one tap. Owner only: it goes out from James's Gmail. */
+   blanks it knows, shows the exact email, and sends it with one tap. The server verifies the sender for every action. */
 const VEN = { conn:null, denied:false, unit:null, tpls:null, err:"", kind:null, vals:{}, mail:null, missing:[], busy:false, result:null, id:null, recent:null, open:{}, cams:0, camMsg:"", form:null, account:null, acct:null };
 function vendorBox(v, mm){
   if(!hooks || !hooks.vendor || VEN.denied) return null;
-  if(VEN.unit!==v.name){ Object.assign(VEN,{unit:v.name,kind:null,vals:{},mail:null,missing:[],result:null,id:null,recent:null,account:null,acct:null}); vendorRecentLoad(v.name); vendorAccountLoad(v.name); }
+  const product=String(v.u?.pid||"").trim()||undefined;
+  if(VEN.unit!==v.name || VEN.product!==product){
+    Object.assign(VEN,{unit:v.name,product,kind:null,vals:{},mail:null,review:null,missing:[],result:null,id:null,recent:null,account:null,acct:null,busy:false});
+    vendorRecentLoad(v.name); vendorAccountLoad(v.name);
+  }
   const box=h("div",{class:"box ven",id:"venBox"},h("h3",{text:"Email a vendor"}));
   if(!VEN.tpls){
     if(!VEN.err && !VEN.busy){ VEN.busy=true; hooks.vendor.templates().then(t=>{ VEN.tpls=t; VEN.err=""; if(typeof hooks.vendor.check==="function") hooks.vendor.check().then(c=>{ VEN.conn=c; drawPanel(); },()=>{}); },e=>{ if(e&&e.denied) VEN.denied=true; else VEN.err=(e&&e.message)||"Vendor emails are not available right now."; }).finally(()=>{ VEN.busy=false; drawPanel(); }); }
     box.append(h("p",{class:"note",text: VEN.err || "Loading…"})); return box;
   }
-  const known={unit:v.name, customer:(mm&&mm.rec.cust)||"", site:v.site||"", address:(mm&&mm.rec.addr)||""};
-  if(VEN.account && VEN.account.eye) known.eye=VEN.account.eye;
+  const a=VEN.account||{}, rec=product && mm?.rec.id===product && !mm.fuzzy ? mm.rec : null;
+  const known={unit:v.name, customer:(a.customer||rec?.cust||"").split(":")[0].trim(), site:a.site||v.site||a.customer||"",
+    address:a.address||rec?.addr||v.u?.ta||v.u?.ad||"", eye:a.eye||"", sim:a.sim||"", job:a.job||"",
+    date:new Intl.DateTimeFormat("en-US",{timeZone:TZ,month:"2-digit",day:"2-digit",year:"numeric"}).format(new Date())};
   const start=kind=>{ const t=VEN.tpls[kind]; VEN.kind=kind; VEN.mail=null; VEN.missing=[]; VEN.result=null; VEN.id=crypto.randomUUID();
     VEN.vals=Object.assign({}, t.defaults||{}, Object.fromEntries(t.fields.map(f=>[f.key, known[f.key]!==undefined ? known[f.key] : (t.defaults||{})[f.key]||""])));
     VEN.open={}; VEN.cams=0; VEN.camMsg=""; VEN.form=null;
     // Eyeforce forms: today's date, and the unit's cameras from COS for the camera tab (an account add only; a swap asks which unit went in).
-    if(t.form){ VEN.vals.date=VEN.vals.date||new Intl.DateTimeFormat("en-US",{timeZone:TZ,month:"2-digit",day:"2-digit",year:"numeric"}).format(new Date());
+    if(t.form){
       if(t.fields.some(f=>f.key==="s_sun_start")) VEN.vals.cams_total=VEN.vals.cams_total||String((v.u&&v.u.n)||"");
       VEN.cams=1; if(kind==="monitor_add") vendorCams(v.name); }
     drawPanel(); };
   const groups=[["SIM card",["sim_cancel_vendera","sim_cancel_simetry"]],["Monitoring account (Stages and Watchful)",["monitor_add","monitor_remove","monitor_swap"]]];
   const c=VEN.conn, owner=!!VEN.tpls.sim_cancel_vendera;
-  if(c && (!c.account_ok || c.can_send===false)) box.append(h("p",{class:"note s-down",role:"alert",text:"COS cannot send email from "+(owner?"your":"James's")+" Gmail right now"+(c.error?": "+c.error:".")+" Nothing will be sent until the Google connection is fixed."}));
+  if(c && (!c.account_ok || c.can_send===false)) box.append(h("p",{class:"note s-down",role:"alert",text:c.error||"Check your company Gmail connection before sending."}));
   else if(owner && c && (c.can_edit_sheets===false || c.sheet_opens===false)) box.append(h("p",{class:"note s-issues",text:"COS can send the emails, but it cannot write to the deactivation sheet yet. After a SIM or monitoring cancellation, add the row by hand."}));
   if(!VEN.kind){
-    box.append(h("p",{class:"note",text: owner ? "Pick what you need. COS fills in what it knows, shows you the exact email, and sends it from your Gmail with IT@ in copy."
-      : "Fill in Eyeforce's form here. COS emails it to Eyeforce TechOps from James's Gmail, with IT@ in copy and the filled form attached."}));
+    if(c?.email) box.append(h("p",{class:"note",text:"From "+c.email+" · IT copied"}));
+    box.append(h("p",{class:"note",text:owner?"Review the details before you send.":"Fill in Eyeforce's form here. Review the attachment and send from your company Gmail."}));
+    const info=h("div",{class:"vinfo"},h("b",{text:known.site||known.unit}));
+    for(const line of [known.customer!==known.site && known.customer,known.address,
+        [known.unit,(a.product||product) && "A# "+(a.product||product),v.u?.n && v.u.n+(Number(v.u.n)===1?" camera":" cameras")].filter(Boolean).join(" · "),
+        known.job && "mHelp job "+known.job, known.sim && "SIM "+known.sim]){
+      if(line) info.append(h("small",{text:line}));
+    }
+    const acct=vendorAccountRow(v); if(acct) info.append(acct);
+    box.append(info);
     const approvalLabels={sim_cancel_vendera:"Cancel SIM: Vendera",sim_cancel_simetry:"Cancel SIM: Simetry",monitor_remove:"Remove account"};
     if(Object.keys(approvalLabels).some(k=>!VEN.tpls[k])){
       box.append(h("p",{class:"note",id:"venOwnerOnly",text:"Only the owner can send SIM cancellation or monitoring account removal requests."}));
     }
     for(const [label,kinds] of groups){
       const buttons=kinds.flatMap(k=>VEN.tpls[k]
-        ? [h("button",{class:"vbtn",type:"button",onclick:()=>start(k)},VEN.tpls[k].button)]
+        ? [h("button",{class:"vbtn",type:"button",disabled:!!hooks.vendor.account && !VEN.account,onclick:()=>start(k)},VEN.tpls[k].button)]
         : approvalLabels[k] ? [h("button",{class:"vbtn",type:"button",disabled:true,"aria-describedby":"venOwnerOnly"},
             approvalLabels[k])] : []);
       if(buttons.length) box.append(h("p",{class:"vlabel",text:label}),h("div",{class:"vbtns"},...buttons));
     }
-    const acct=vendorAccountRow(v); if(acct) box.append(acct);
+
   } else {
     const t=VEN.tpls[VEN.kind];
     box.append(h("div",{class:"vhead"},h("b",{text:t.title}),h("button",{class:"lk",type:"button",disabled:VEN.busy,onclick:()=>{ VEN.kind=null; drawPanel(); }},"Back")));
+    if(VEN.kind==="monitor_remove" && a.shared>1 && !VEN.result)
+      box.append(h("p",{class:"note s-issues",role:"alert",text:a.shared+" units are at this site. This email asks Eyeforce to remove the entire account."}));
+    if(VEN.kind==="monitor_add" && a.eye && !VEN.result)
+      box.append(h("p",{class:"note s-issues",text:"This site already has "+a.eye+". Only continue if you need a separate new account."}));
     if(VEN.result){
       const r=VEN.result, ok=r.state==="sent";
       box.append(h("p",{class:"big "+(ok?"s-up":"s-down"),role:ok?"status":"alert",text: ok ? "Sent to "+t.to+"." : r.state==="review" ? r.error : "Not sent. "+(r.error||"")}));
+      if(ok && r.warning) box.append(h("p",{class:"note s-issues",role:"alert",text:r.warning}));
       if(ok && t.sheet) box.append(h("p",{class:"note",text: /^added/.test(r.sheet) ? "Added to the deactivation sheet ("+r.sheet.replace(/^added /,"")+")." : "The deactivation sheet was NOT updated ("+r.sheet+"). Add the row by hand."}));
       box.append(h("div",{class:"vbtns"},h("button",{class:"vbtn",type:"button",onclick:()=>{ VEN.kind=null; VEN.result=null; drawPanel(); }},"Done")));
     } else if(VEN.mail){
       const m=VEN.mail;
-      box.append(h("dl",{class:"kv"},h("dt",{text:"To"}),h("dd",{text:m.to}),h("dt",{text:"Copy"}),h("dd",{text:m.cc}),h("dt",{text:"Subject"}),h("dd",{text:m.subject}),
+      if(VEN.review?.client) {
+        const email=m.fromEmail, id=VEN.id;
+        const verify=h("button",{type:"button",class:"lk",disabled:VEN.busy,onclick:async()=>{
+          if(VEN.busy) return;
+          VEN.busy=true; VEN.sendError=""; drawPanel();
+          try{
+            const result=await hooks.vendor.verify({email,google_client:VEN.review.client});
+            if(VEN.id===id) VEN.conn=result;
+          }catch(e){ if(VEN.id===id) VEN.sendError=e.message||"Google did not verify this mailbox."; }
+          if(VEN.id===id){ VEN.busy=false; drawPanel(); }
+        }},"Check Gmail without sending");
+        box.append(h("p",{class:"note"},"When you send, choose "+email+" in Google. ",
+          c?.verified && c.email===email ? "Gmail verified." : verify));
+      }
+      if(VEN.sendError) box.append(h("p",{class:"note s-down",role:"alert",text:VEN.sendError}));
+      box.append(h("dl",{class:"kv"},h("dt",{text:"From"}),h("dd",{text:m.fromEmail}),h("dt",{text:"To"}),h("dd",{text:m.to}),h("dt",{text:"Copy"}),h("dd",{text:m.cc}),h("dt",{text:"Subject"}),h("dd",{text:m.subject}),
           VEN.form?h("dt",{text:"Attached"}):null, VEN.form?h("dd",{},VEN.form," ",h("button",{class:"lk",type:"button",disabled:VEN.busy,onclick:()=>vendorOpenForm()},"Open it")):null),
         h("pre",{class:"vmail",text:m.body}),
         h("div",{class:"vbtns"},
@@ -1879,9 +2022,10 @@ function vendorFormFields(t, box){
 function camCount(){ let n=0; for(let i=1;i<=16;i++) if(["name","type","ip","port","login","password","serial","audio"].some(k=>(VEN.vals["cam"+i+"_"+k]||"").trim())) n=i; return n; }
 async function vendorCams(unit){
   if(!hooks.vendor.cameras) return;
+  const id=VEN.id, valid=()=>VEN.id===id && (VEN.vals.new_unit||VEN.vals.unit||"").trim()===unit && !VEN.mail;
   VEN.camMsg="Looking up "+unit+"'s cameras in COS…"; drawPanel();
   try{
-    const list=await hooks.vendor.cameras(unit);
+    const list=await hooks.vendor.cameras(unit); if(!valid()) return;
     if(!list.length){ VEN.camMsg="COS has no cameras on record for "+unit+". Type them in."; }
     else {
       for(let i=1;i<=16;i++) for(const k of ["name","type","ip","port","serial"]) delete VEN.vals["cam"+i+"_"+k];
@@ -1889,7 +2033,7 @@ async function vendorCams(unit){
       VEN.cams=list.length;
       VEN.camMsg=list.length+" camera"+(list.length===1?"":"s")+" filled in from COS. Add the login and password for each, and whether it has audio.";
     }
-  }catch(_){ VEN.camMsg="COS could not look up the cameras. Type them in."; }
+  }catch(_){ if(!valid()) return; VEN.camMsg="COS could not look up the cameras. Type them in."; }
   drawPanel();
 }
 async function vendorOpenForm(){
@@ -1899,44 +2043,69 @@ async function vendorOpenForm(){
 }
 /* The unit's Eyeforce account number: saved once, then Remove account and Swap unit fill it in. */
 function vendorAccountRow(v){
-  if(typeof hooks.vendor.account!=="function" || !VEN.account) return null;
+  if(typeof hooks.vendor.account!=="function") return null;
+  if(!VEN.account) return h("small",{role:"status",text:"Checking Eyeforce and site details…"});
   const a=VEN.account, e=VEN.acct, wrap=h("div",{id:"venAcct"},h("p",{class:"vlabel",text:"Eyeforce account number"}));
   if(e){
-    wrap.append(h("label",{class:"mgfield"},"Account number for "+v.name,h("input",{class:"tin",type:"text",maxlength:"12",placeholder:"EYE17351","aria-label":"Eyeforce account number",value:e.text,oninput:x=>{ e.text=x.target.value; }}),
+    wrap.append(h("label",{class:"mgfield"},"Account number for "+v.name,h("input",{class:"tin",type:"text",maxlength:"12",placeholder:"EYE + digits","aria-label":"Eyeforce account number",value:e.text,oninput:x=>{ e.text=x.target.value; }}),
         h("span",{class:"note",text:"Leave it empty and save to clear it."})),
-      e.err ? h("p",{class:"note s-down",role:"alert",text:e.err}) : null,
+      ...(e.err ? [h("p",{class:"note s-down",role:"alert",text:e.err})] : []),
       h("div",{class:"vbtns"},h("button",{class:"vbtn vsend",type:"button",disabled:e.busy,onclick:()=>vendorAccountSave(v.name)},e.busy?"Saving…":"Save number"),
         h("button",{class:"vbtn alt",type:"button",disabled:e.busy,onclick:()=>{ VEN.acct=null; drawPanel(); }},"Cancel")));
     return wrap;
   }
-  wrap.append(h("p",{class:"note"},a.eye ? h("b",{text:a.eye}) : "None saved for this unit yet.",
-    a.eye ? (a.how==="camera_record" ? " · from the camera record" : a.by ? " · saved by "+a.by : "") : "", " ",
+  if(a.issue){
+    wrap.append(h("p",{class:"note s-issues",role:"status",text:a.issue}),
+      h("button",{class:"lk",type:"button",onclick:()=>{VEN.account=null; vendorAccountLoad(v.name); drawPanel();}},"Check again"));
+    return wrap;
+  }
+  wrap.append(h("p",{class:"note"},a.eye ? h("b",{text:a.eye}) : "No verified number for this site.",
+    a.eye ? (a.how==="verified_site" ? " · verified for this site" : a.by ? " · saved by "+a.by : "") : "", " ",
     h("button",{class:"lk",type:"button",onclick:()=>{ VEN.acct={text:a.eye||"",err:"",busy:false}; drawPanel(); }},a.eye?"Change":"Add it")));
   return wrap;
 }
-async function vendorAccountLoad(unit){ if(typeof hooks.vendor.account!=="function") return; try{ const a=await hooks.vendor.account(unit); if(VEN.unit===unit){ VEN.account=a; drawPanel(); } }catch(_){} }
+async function vendorAccountLoad(unit){
+  if(typeof hooks.vendor.account!=="function") return;
+  const product=VEN.product, run=VEN.lookup=crypto.randomUUID();
+  const account=await hooks.vendor.account(unit,product).catch(()=>({issue:"Site details could not be loaded."}));
+  if(VEN.unit===unit && VEN.lookup===run){ VEN.account=account; drawPanel(); }
+}
 async function vendorAccountSave(unit){
   const e=VEN.acct; if(!e || e.busy) return;
   const eye=String(e.text||"").toUpperCase().replace(/\s/g,"");
-  if(eye && !/^EYE\d{3,8}$/.test(eye)){ e.err="An Eyeforce account number looks like EYE17351."; drawPanel(); return; }
+  if(eye && !/^EYE\d{3,8}$/.test(eye)){ e.err="Enter EYE followed by 3 to 8 digits."; drawPanel(); return; }
   e.busy=true; e.err=""; drawPanel();
-  try{ const a=await hooks.vendor.accountSet(unit, eye); if(VEN.unit===unit){ VEN.account=a; VEN.acct=null; } toast(eye ? eye+" is saved on "+unit+"." : "The account number is cleared.", 6000); }
+  try{ const a=await hooks.vendor.accountSet(unit, eye, VEN.account?.product||VEN.product); if(VEN.unit===unit && VEN.acct===e){ VEN.account=a; VEN.acct=null; } toast(eye ? eye+" is saved on "+unit+"." : "The account number is cleared.", 6000); }
   catch(x){ e.busy=false; e.err=(x&&x.message)||"The account number could not be saved."; }
   drawPanel();
 }
 async function vendorRecentLoad(unit){ try{ const r=await hooks.vendor.recent(unit); if(VEN.unit===unit){ VEN.recent=r; drawPanel(); } }catch(_){} }
 async function vendorPreview(){
-  VEN.busy=true; VEN.missing=[]; drawPanel();
-  try{ const r=await hooks.vendor.preview(VEN.kind, VEN.vals); if(r.mail){ VEN.mail=r.mail; VEN.form=r.form||null; } else VEN.missing=r.missing||[]; }
-  catch(e){ VEN.missing=[(e&&e.message)||"The email could not be prepared."]; }
-  VEN.busy=false; drawPanel();
+  if(VEN.busy) return;
+  const id=VEN.id, values={...VEN.vals};
+  VEN.busy=true; VEN.missing=[]; VEN.sendError=""; drawPanel();
+  try{
+    const r=await hooks.vendor.preview(VEN.kind, values, VEN.account?.product||VEN.product);
+    if(VEN.id!==id) return;
+    if(r.mail){ VEN.vals=values; VEN.mail=r.mail; VEN.form=r.form||null; VEN.review=r.review; }
+    else VEN.missing=r.missing||[];
+  } catch(e){ if(VEN.id===id) VEN.missing=[(e&&e.message)||"The email could not be prepared."]; }
+  if(VEN.id===id){ VEN.busy=false; drawPanel(); }
 }
 async function vendorSend(){
-  if(VEN.busy) return; VEN.busy=true; drawPanel();
-  try{ VEN.result=await hooks.vendor.send(VEN.kind, VEN.vals, VEN.id); }
-  catch(e){ VEN.result={state:"failed",sheet:"",error:(e&&e.message)||"The email could not be sent."}; }
+  if(VEN.busy || !VEN.review) return;
+  const id=VEN.id, active=()=>VEN.id===id && !!VEN.mail && !!S.openId;
+  VEN.busy=true; VEN.sendError=""; drawPanel();
+  try{
+    const result=await hooks.vendor.send(VEN.kind, VEN.vals, id, VEN.review, ()=>active() && S.section==="venBox");
+    if(!active()) return;
+    VEN.result=result;
+  }catch(e){
+    if(!active()) return;
+    VEN.sendError=(e&&e.message)||"Check Sent mail before retrying.";
+  }
   VEN.busy=false; drawPanel(); vendorRecentLoad(VEN.unit);
-  if(VEN.kind==="monitor_swap") vendorAccountLoad(VEN.unit);
+  if(VEN.kind==="monitor_swap" && VEN.result?.state==="sent") vendorAccountLoad(VEN.unit);
   if(VQ.data) vqLoad();
 }
 function histBox(v){ const hist=(v.u && v.u.hx)||[]; return hist.length ? h("div",{class:"box"},h("h3",{text:"Set by hand on this unit"}),h("ul",{class:"hist"},hist.map(x=>histLi(x,null)))) : null; }
@@ -1947,7 +2116,7 @@ function drawMhPanel(v){
   P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),
     h("div",{class:"pbody"}, h("div",{class:"box"},h("h3",{text:"What it says"}),dl,h("p",{class:"note",text:v.why})),
       h("div",{class:"box"},h("h3",{text:"What to do"}),h("ol",{class:"steps"},steps(v).map(t=>h("li",{text:t})))),
-      resBox(resFor(v.name, v.k)), locBox(v), openBox(v), logBox(v),
+      routerBox(v), resBox(resFor(v.name, v.k)), locBox(v), openBox(v), logBox(v),
       h("div",{class:"box"},h("h3",{text:"Fix it"}),h("p",{class:"note",text:"This unit comes straight from mHelp. Change its name or placement in mHelp, then tap Refresh."})),
       histBox(v)));
 }
@@ -1989,9 +2158,21 @@ cleanups.push(()=>{ for (const desk of DESK.values()) desk.destroy(); DESK.clear
    are read and saved through the camset hook, and the area editors share a fresh picture of the selected camera. */
 let CAMSET=null;
 cleanups.push(()=>CAMSET?.destroy());
-const SCHED_CARDS=new Map(),SCHED_CHECKS=new Map();
+const SCHED_CHECKS=new Map();
 const SD = { rep:null, at:0, f:"red", q:"", cardsOpen:false, readGeneration:0 };
-function refreshSchedCards(){for(const {v,el} of SCHED_CARDS.values()){if(el.isConnected){const open=el.open,next=schedBox(v);if(next){next.open=open;el.replaceWith(next);}}}}
+/* A first report can arrive after the unit opens. Only rebuild the whole menu if
+   availability changes. Otherwise update just that section, leaving editors intact. */
+function refreshCardTool(id,build){
+  const v=S.openId && S.vmap?.[S.openId];
+  if(!v || v.mhOnly || !$("cardSections")) return;
+  const old=$(id), next=build(v);
+  if(!old || !next){ if(old || next) drawPanel(); return; }
+  if([...old.querySelectorAll("video")].some(video=>!video.paused)) return;
+  next.hidden=old.hidden;
+  next.open=old.open;
+  old.replaceWith(next);
+}
+function refreshSchedCards(){ refreshCardTool("cardSched",schedBox); }
 function schedulesCoverCheck(rows,check){
   return !!(check?.cameras?.length && check.cameras.every(c=>{
     const row=rows.find(r=>c.id!=null && r.id===c.id);
@@ -2024,7 +2205,7 @@ function camSetBox(v){
 let MATCH=null;
 function matchBox(v){
   if(!hooks || !hooks.match) return null;
-  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>{const el=$('cardCamSet');if(el){el.open=true;el.scrollIntoView({block:'start'});}}});
+  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>showCardSection('cardCamSet')});
   return MATCH.box(v);
 }
 /* Firmware activity belongs to the board, independent of the currently open card. */
@@ -2033,12 +2214,15 @@ function setupFirmware(){
   if(!hooks?.firmware || S.can!==true){ FIRMWARE?.destroy(); FIRMWARE=null; return; }
   if(FIRMWARE) return;
   FIRMWARE=makeFirmware({h, boldPaint, hooks, can:()=>S.can, header:root.querySelector(".topbtns"), host:$("cosb"),
+    onStatus:()=>{
+      const v=S.vmap?.[S.openId], cause=$("panel").querySelector(".diag .cause");
+      if(cause && v?.u.s==="v" && (v.fs==="issues" || v.fs==="down")) cause.textContent=diagnose(v).cause;
+    },
     open:unit=>{
       const hits=Object.values(S.vmap||{}).filter(v=>!v.mhOnly && v.k.trim().toUpperCase()===unit);
       if(hits.length!==1){ toast("This unit is unavailable on the current board."); return; }
       openUnit(hits[0].id);
-      const card=$("cardFirmware");
-      if(card){ card.open=true; card.querySelector("summary")?.focus({preventScroll:true}); card.scrollIntoView({block:"start"}); }
+      showCardSection("cardFirmware");
     }});
 }
 cleanups.push(()=>FIRMWARE?.destroy());
@@ -2165,8 +2349,7 @@ function drawPanel(){
   /* Fix it */
   const can = S.can===true;
   const fx=h("div",{class:"box",id:"cardFix"},h("h3",{text:"Fix the record"}),h("p",{class:"note",text:"Only when COS has this unit's facts wrong. These change the record, not the cameras."}));
-  if(!can) fx.append(h("p",{class:"note",text: S.canWhy || "Hand fixes are not available right now."}));
-  else {
+  if(can){
     const b=(label,key,alt)=>h("button",{class:"fixbtn"+(alt?" alt":""),type:"button",disabled:S.busy,onclick:()=>{S.form=key;drawPanel();}},label);
     fx.append(h("div",{class:"fix"},
       h("button",{class:"fixbtn alt",type:"button",disabled:S.busy,onclick:()=>{ if(v.place==="field") save(v,{place:"shop"}); else { S.form="tofield"; drawPanel(); } }}, v.place==="field"?"Move to shop":"Move to field"),
@@ -2208,32 +2391,61 @@ function drawPanel(){
         h("strong",{class:"check-title",text:heading}),c.said ? h("p",{class:"check-detail",text:c.said}) : null);
     }
   }
-  const tools = toolsBar(v), sbx = sentBox(v);
-  /* James, 28 Nov: everything below the answer folds to one line that already says what is inside, so nothing has to
-     be hunted for and nothing long is in the way. A fold opens by itself when it holds a problem or a form in use. */
   const ih=inhandNow(v.u), rr=ih.r, rFresh=!!ih.st;
   const rOk = !!rr && !ih.issue;
-  const rWord = !rr ? "No router linked" : !rOk ? "Not confirmed" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : "Offline";
+  const rWord = ih.provider || (!rr ? "No router linked" : !rOk ? "Not confirmed" : !rFresh ? "No fresh reading" : rr.status==="online" ? "Connected" : "Offline");
   const rLine = [rWord, rr && rOk && rFresh && rr.status==="online" ? signalWord(rr.sig) && signalWord(rr.sig)+" signal" : "", rr && rOk && rr.carrier, rr && rOk && rr.at ? "read "+when(secOf(rr.at)) : ""].filter(Boolean).join(" · ");
   const pw = v.u.pw, pLine = powerFoldLine(pw, Date.now());
   const linkNames = ob ? [...ob.querySelectorAll(".links > .lk, .links > a")].map(x=>x.textContent).filter(t=>!/IP$/.test(t)) : [];
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
-  const fixOpen = ["site","tofield","name","ip","pid","undo"].includes(S.form);
-  const body=[ resBox(resFor(v.name, v.k, mm&&mm.rec.label)), dg, tools, cb, camsBox(v), deskBox(v) || h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}), matchBox(v), camSetBox(v), fwBox(v), schedBox(v), dropBox(v), sbx,
-    import.meta.env.DEV ? valarmBox(v.u.valarm) : null,
-    fold(routerBox(v), "Router", rLine, v.place==="field" && rFresh && rr.status==="offline"),
-    v.type==="Helios" ? fold(powerBox(v), "Power", pLine, !!pw && (lowBattery(pw) || !!pw.al)) : null,
-    fold(locBox(v), "Where it is", where, S.form==="pin"),
-    fold(ob, "Open in other apps", linkNames.slice(0,5).join(" · ")+(linkNames.length>5 ? " · more" : ""), false),
-    fold(fx, "Fix the record", "Move, rename, correct the IP"+(canLinkA(v) ? ", add A#" : ""), fixOpen),
-    fold(vendorBox(v, mm), "Email a vendor", "Cancel a SIM · Eyeforce account", false),
-    fold(h("div",{class:"box"},h("h3",{text:"Details"}),dl, v.why?h("p",{class:"note",text:v.why}):null), "Details",
-      [v.place==="field" ? "Field" : "Shop", v.site, mm ? "A# "+mm.rec.id : ""].filter(Boolean).join(" · "), false),
-    hx.length ? fold(histBox(v), "Set by hand", hx.length+" change"+(hx.length===1?"":"s")+(hx[0] && hx[0].by ? " · latest by "+hx[0].by : ""), false) : null ];
+  const cameras=camsBox(v), deskCard=deskBox(v);
+  if(!deskCard) cameras.append(h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}));
+  const details=h("div",{class:"box"},h("h3",{text:"Details"}),dl,v.why?h("p",{class:"note",text:v.why}):null);
+  const health=import.meta.env.DEV ? valarmBox(v.u.valarm) : null;
+  if(health) health.id="cardHealth";
+  const sent=sentBox(v), openReports=sent?.querySelectorAll(".tsr.open").length;
+  const sections=[
+    {label:"Cameras",box:cameras},
+    {label:"Router",box:fold(routerBox(v),"Router",rLine),unavailable:!S.rd,
+      notice:!S.rd ? "Not confirmed" : !rOk && S.routerProducts && !ih.provider ? "Check link" : rOk && rFresh && rr.status==="offline" ? "Offline" : null},
+    {label:"Other apps",box:fold(ob,"Open in other apps",linkNames.slice(0,5).join(" · ")+(linkNames.length>5 ? " · more" : ""))},
+    {label:"Camera Desk",box:deskCard},
+    {label:"Firmware",box:fwBox(v)},
+    {label:"Fix record",box:can ? fold(fx,"Fix the record","Move, rename, correct the IP"+(canLinkA(v) ? ", add A#" : "")) : null},
+    {label:"Camera settings",box:camSetBox(v)},
+    {label:"Schedule",box:schedBox(v)},
+    {label:"Match Watchful",box:matchBox(v)},
+    {label:"Offline clips",box:dropBox(v)},
+    {label:"Power",box:v.type==="Helios" ? fold(powerBox(v),"Power",pLine,"cardPower") : null,
+      notice:lowBattery(pw) ? "Low battery" : pw?.al ? "Check alarm" : null},
+    {label:"Where it is",box:fold(locBox(v),"Where it is",where,"cardLocation")},
+    {label:"Email a vendor",box:fold(vendorBox(v,mm),"Email a vendor","Cancel a SIM · Eyeforce account")},
+    {label:"Sent to IT",box:sent,notice:openReports ? openReports+" open" : null},
+    {label:"Watchful Health",box:health},
+    {label:"Details",box:fold(details,"Details",[v.place==="field" ? "Field" : "Shop",v.site,mm ? "A# "+mm.rec.id : ""].filter(Boolean).join(" · "),"cardDetails")},
+    {label:"Set by hand",box:hx.length ? fold(histBox(v),"Set by hand",hx.length+" change"+(hx.length===1?"":"s")+(hx[0]?.by ? " · latest by "+hx[0].by : ""),"cardHistory") : null},
+    {label:"Web ports",box:u.s==="v" && v.ip && IPV4.test(v.ip)
+      ? fold(h("div",{class:"box",id:"cardPorts"},webPorts(v.ip)),"Web ports",v.ip) : null}
+  ].filter(s=>s.box || s.unavailable);
+  if(u.s==="v") sections.push(
+    {label:"VCC",href:"https://www.vigilantcontrolcenter.com/login"},
+    {label:"Star4Live",href:"https://global.star4live.com/userWeb/device/device-management"});
+  // Use the same A–Z order for the visible grid, keyboard navigation and panels.
+  sections.sort((a,b)=>toolNames.compare(a.label,b.label));
+  const boxes=sections.map(s=>s.box).filter(Boolean);
+  const back=h("div",{id:"cardBack"},h("button",{type:"button",onclick:()=>showCardSection(null)},"‹ All tools"),h("strong",{text:v.name}));
+  const area=h("div",{id:"cardSections",onclick:ev=>{
+    // Close a section from its own heading, without intercepting nested controls.
+    const summary=ev.target.closest("summary");
+    if(summary && summary.parentElement.parentElement===area){ ev.preventDefault(); showCardSection(null); }
+  }},boxes);
+  const body=[resBox(resFor(v.name,v.k,mm&&mm.rec.label)),dg,toolsBar(v,sections,cb),
+    !can ? h("p",{class:"note",text:S.canWhy || "Hand fixes are not available right now."}) : null,back,area];
 
   P.className="panel s-"+v.status;
   P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),h("div",{class:"pbody"},body));
+  showCardSection(boxes.some(box=>box.id===S.section) ? S.section : null,false);
 }
 const FIELD = { place:"placement", site:"site", name:"name", ip:"IP", address:"address" };
 /* A hand fix as it reads on a card: an IP by its last part only, and Shop or Field in plain words. */
@@ -3024,7 +3236,7 @@ function mgVendors(){
         h("span",{class:"sub",text: sent ? "Sent to "+r.to+" by "+r.by+(r.at?" · "+mgWhen(r.at):"")+(days(r)>=3?" · no answer marked in "+days(r)+" days":"")
           : r.state==="review" ? "Gmail did not answer. Check your Sent folder to see if it went."+(r.at?" · "+mgWhen(r.at):"") : "Not sent"+(r.error?": "+r.error:".")+(r.at?" · "+mgWhen(r.at):"")})),
       closing ? h("div",{style:"grid-column:1 / -1;display:flex;flex-direction:column;gap:8px"},
-        sent && r.kind==="monitor_add" ? h("label",{class:"mgfield"},"Eyeforce account number from their reply (optional)",h("input",{class:"tin",type:"text",maxlength:"12",placeholder:"EYE17351","aria-label":"Eyeforce account number",value:c.eye,oninput:e=>{ c.eye=e.target.value; }}),
+        sent && r.kind==="monitor_add" ? h("label",{class:"mgfield"},"Eyeforce account number from their reply (optional)",h("input",{class:"tin",type:"text",maxlength:"12",placeholder:"EYE + digits","aria-label":"Eyeforce account number",value:c.eye,oninput:e=>{ c.eye=e.target.value; }}),
           h("span",{class:"note",text:"COS saves it on "+r.unit+", so Remove account and Swap unit fill it in later."})) : null,
         h("label",{class:"mgfield"},"Note (optional)",h("input",{class:"tin",type:"text",maxlength:"300","aria-label":"Note",value:c.note,oninput:e=>{ c.note=e.target.value; }})),
         c.err ? h("p",{class:"note",role:"alert",text:c.err}) : null,
@@ -3045,7 +3257,7 @@ function mgVendors(){
 async function vqClose(){
   const c=VQ.close; if(!c || VQ.busy) return;
   const eye=String(c.eye||"").toUpperCase().replace(/\s/g,"");
-  if(eye && !/^EYE\d{3,8}$/.test(eye)){ c.err="An Eyeforce account number looks like EYE17351."; mgDraw("ven"); return; }
+  if(eye && !/^EYE\d{3,8}$/.test(eye)){ c.err="Enter EYE followed by 3 to 8 digits."; mgDraw("ven"); return; }
   VQ.busy=true; c.err=""; mgDraw("ven");
   try{ VQ.data=await hooks.vendor.close(c.id, String(c.note||"").trim(), eye); VQ.close=null; toast(eye ? "Done. "+eye+" is saved on the unit." : "Done.", 6000); }
   catch(x){ c.err=(x && x.message) || "That could not be saved."; }
@@ -3671,7 +3883,7 @@ async function loadWall(){
     WALL.cams = r.data; WALL.at = Date.now(); WALL.memo = null;   // pictures are kept by camera + picture time, so a refresh keeps them (13 Dec)
     wallWarm();
     $("tabWall").hidden = false;
-    if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true) WALL.drops=d.data; }catch(_){} }
+    if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true){ WALL.drops=d.data; refreshCardTool("cardDrops",dropBox); } }catch(_){} }
     if(typeof hooks.wall.recons==="function"){ try{ const rr=await hooks.wall.recons(); if(rr && rr.ok===true) WALL.recons=rr.data; }catch(_){} }
     if(typeof hooks.wall.avigs==="function"){ try{ const ra=await hooks.wall.avigs(); if(ra && ra.ok===true) WALL.avigs=ra.data; }catch(_){} }
     if(S.view==="wall") drawWall();
@@ -4303,7 +4515,7 @@ function dropBox(v){
   const pulled=l.filter(d=>d.url).length, waiting=l.filter(d=>d.state==="waiting").length;
   const line = pulled ? pulled+" clip"+(pulled===1?"":"s")+" from just before it went offline" : waiting ? "Pulled once the camera is back online" : "No clip";
   const sum=h("summary",null,h("span",{class:"ft",text:"Before it went offline"}),h("span",{class:"fl",text:line}));
-  const el=h("details",{class:"box fold drops",id:"cardDrops",open:pulled>0},sum,h("div",{class:"droplist"},...l.slice(0,8).map(dropRow)));
+  const el=h("details",{class:"box fold drops",id:"cardDrops"},sum,h("div",{class:"droplist"},...l.slice(0,8).map(dropRow)));
   boldPaint(el,"Before it went offline",sum);
   return el;
 }
@@ -4320,9 +4532,8 @@ function schedBox(v){
   const el=h("details",{class:"box fold sched",id:"cardSched"},sum,
     h('p',{class:'sch-meta',text:check?.compareRefreshed?'Comparison refreshed from the camera and Watchful.':'Saved comparison. Camera and Watchful reads may be older than the last change.'}),
     check && !check.compareRefreshed?h('p',{class:'sch-meta',text:check.compareNote||'The latest camera check could not refresh this comparison.'}):null,
-    hooks?.match?.preview && S.can===true?h('div',{class:'mw-top'},h('button',{class:'mw-alt',type:'button',onclick:()=>{if(!MATCH)matchBox(v);void MATCH?.verify(v);}},'Verify now')):null,
+    hooks?.match?.preview && S.can===true && v.u.s==='v'?h('div',{class:'mw-top'},h('button',{class:'mw-alt',type:'button',onclick:()=>{showCardSection('cardMatch');void MATCH?.verify(v);}},'Verify now')):null,
     h("div",{class:"schlist one"},...l.map(k=>schedRow(k,true))));
-  SCHED_CARDS.set(v.k,{v,el});
   boldPaint(el,"Schedule",sum);
   return el;
 }
@@ -4382,7 +4593,7 @@ function dnCard(d){
     h("p",{class:"dntodo"},h("b",{text:"Do: "}),d.todo),
     d.plan ? h("p",{class:"dnplan",text:d.plan}) : null,
     (()=>{ if(d.group) return null; const l=dropsFor(d.unit), got=l.filter(x=>x.url).length;
-      return l.length ? h("button",{class:"dnclip",type:"button",onclick:()=>{ openByName(d.unit,true); setTimeout(()=>{ const b=$("cardDrops"); if(b){ b.open=true; b.scrollIntoView({block:"start"}); } },80); }},
+      return l.length ? h("button",{class:"dnclip",type:"button",onclick:()=>{ if(openByName(d.unit,true)) showCardSection("cardDrops"); }},
         got ? "Watch the 30 s before it went offline" : "Clip from before it went offline: pulled once it is back") : null; })(),
     d.to && d.to.length ? h("p",{class:"dnto",text:"Email "+(DN.view.live?"goes":"would go")+" to "+d.to.join(", ")+(d.cc&&d.cc.length?" · Cc "+d.cc.join(", "):"")}) : null);
 }

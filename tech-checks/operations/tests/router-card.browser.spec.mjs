@@ -251,14 +251,14 @@ async function restartServer(page, answer) {
 }
 const restartRouterRow = extra => ({unit: 'SPOTTER 002', serial: 'RF6150001', model: 'IR615', status: 'online', at: fresh,
   ip: '203.0.113.42', ipFrom: 'inhand', port: 8080, canRestart: true, ...extra});
-async function openRouterCard(page, details, expected = 'Open router (:8080)') {
-  const {app} = await mountFleet(page, false, {cameraStatus: report});
+async function openRouterCard(page, details, expected = 'Open router (:8080)', cameraReport = report) {
+  const {app} = await mountFleet(page, false, {cameraStatus: cameraReport});
   const host = app.locator('.cos-board-host');
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
   await detailsServer(page, details);
   await page.route('**/functions/v1/cos-unit-camera-status', route => route.request().method() === 'OPTIONS'
     ? route.fulfill({status: 204, headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
-    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: report}));
+    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: cameraReport}));
   await inBoard(host, root => root.getElementById('refresh').click());
   await refreshed(host);
   await openUnit(host, 'Spotter 002');
@@ -272,6 +272,7 @@ test('Restart router takes two taps, sends one request for that unit, and shows 
   const seen = await restartServer(page, {status: 200, json: {ok: true, state: 'sent', unit: 'SPOTTER 002', message: 'Restart sent. The router drops for about 2 minutes, and its cameras come back after it does.'}});
   await expect.poll(() => restartText(host)).toContain('Restart router');
   expect(await restartText(host)).toContain('by Teddy (IT)');
+  await inBoard(host, root => root.querySelector('[aria-controls="rtrBox"]').click());
   const size = await inBoard(host, root => { const b = root.getElementById('rtrRestartAsk').getBoundingClientRect(); const box = root.getElementById('rtrBox').getBoundingClientRect(); return {h: b.height, inside: b.left >= box.left - 1 && b.right <= box.right + 1}; });
   expect(size.h).toBeGreaterThanOrEqual(44);
   expect(size.inside, info.project.name).toBe(true);
@@ -378,4 +379,100 @@ test('a shared serial, a held Product ID and a missing link stay reviewable with
     expect(result.text).not.toContain('InHand saysOK');
     await page.unroute(DETAILS);
   }
+});
+
+const fieldRouter = (item, routers = [restartRouterRow()]) => ({
+  inventory:[{productId:'700002', unit:'SPOTTER 002', label:'Spotter 002HDC2', placement:'FIELD', ...item}],
+  routers, unmatched:[], units:[], restartShopOnly:false
+});
+const missingSerial = fieldRouter({issue:'No InHand serial linked. Confirm the router provider and serial.'}, []);
+const openCheck = host => inBoard(host, root => root.querySelector('.card-shortcuts [aria-controls="rtrBox"]').click());
+const check = host => inBoard(host, root => root.getElementById('rtrCheck').click());
+const result = host => inBoard(host, root => root.getElementById('rtrCheckResult')?.textContent || '');
+const hasControls = host => inBoard(host, root => !!root.querySelector('#rtrRestart, #rtrBox a.rbtn, #cardApps a[href*=":8080"]'));
+
+test('Check & Fix checks the current A# again and explains an address conflict before showing a resolved link', async ({page}) => {
+  const host = await openRouterCard(page, missingSerial, 'No InHand serial');
+  await openCheck(host);
+  const size=await inBoard(host,root=>{
+    const button=root.getElementById('rtrCheck'), b=button.getBoundingClientRect(), box=root.getElementById('rtrBox').getBoundingClientRect();
+    return {name:button.textContent,h:b.height,inside:b.left>=box.left && b.right<=box.right};
+  });
+  expect(size.name).toBe('Check & Fix');
+  expect(size.h).toBeGreaterThanOrEqual(44);
+  expect(size.inside).toBe(true);
+  await page.unroute(DETAILS);
+  let next=fieldRouter({},[restartRouterRow({linkDoubt:'SPOTTER 224'})]);
+  const seen=await detailsServer(page,()=>({status:200,json:next}));
+  // The original element and its replacement cannot queue a second read while the first is pending.
+  await inBoard(host,root=>{root.getElementById('rtrCheck').click(); root.getElementById('rtrCheck').click();});
+  await expect.poll(()=>result(host)).toContain('SPOTTER 224');
+  expect(seen).toEqual([{action:'read'}]);
+  expect(await hasControls(host)).toBe(false);
+  expect(await inBoard(host,root=>root.querySelector('#rtrCheckResult span')?.textContent.length || 0)).toBeGreaterThan(12);
+  next=fieldRouter({});
+  await check(host);
+  await expect.poll(()=>inBoard(host,root=>root.querySelector('#rtrBox summary .fl')?.textContent || '')).toContain('Connected');
+  expect(await inBoard(host,root=>root.querySelector('.diag .chk').textContent)).toContain('InHand saysOK · Online');
+  expect(await hasControls(host)).toBe(true);
+  expect(seen.filter(r=>r.action!=='trend')).toEqual([{action:'read'},{action:'read'}]);
+});
+
+test('Check & Fix rejects failed reads and a different A# and removes the previous result when access expires', async ({page}) => {
+  const host = await openRouterCard(page, missingSerial, 'No InHand serial');
+  await openCheck(host);
+  await page.unroute(DETAILS);
+  let answer={status:503,json:{error:'Unavailable'}};
+  const seen=await detailsServer(page,()=>answer);
+  await check(host);
+  await expect.poll(()=>result(host)).toContain('Check incomplete');
+  expect(await hasControls(host)).toBe(false);
+  answer={status:200,json:fieldRouter({productId:'999999'})};
+  await check(host);
+  await expect.poll(()=>result(host)).toContain('Product ID changed');
+  expect(await hasControls(host)).toBe(false);
+  answer={status:403,json:{error:'Denied'}};
+  await check(host);
+  await expect.poll(()=>inBoard(host,root=>!!root.getElementById('rtrBox'))).toBe(false);
+  expect(await inBoard(host,root=>root.getElementById('panel').textContent)).not.toContain('RF6150001');
+  expect(seen).toEqual([{action:'read'},{action:'read'},{action:'read'}]);
+});
+
+test('a camera without a saved unit link can check its exact Product ID while an unrelated same-label ID stays out', async ({page}) => {
+  const data=fieldRouter({unit:undefined, issue:'No camera unit linked to this Product ID.'},[]);
+  data.inventory.unshift({...data.inventory[0],productId:'777777',issue:'Unrelated hold'});
+  const withPid={...report,units:rows.map(row=>row.unit==='SPOTTER 002' ? {...row,productId:'700002'} : row)};
+  const host=await openRouterCard(page,data,'No camera unit linked',withPid);
+  await openCheck(host);
+  await check(host);
+  await expect.poll(()=>result(host)).not.toBe('');
+  const text=await inBoard(host,root=>root.getElementById('rtrBox').textContent);
+  expect(text).toContain('700002');
+  expect(text).not.toMatch(/777777|Unrelated hold|Check incomplete|Product ID changed/);
+  expect(await hasControls(host)).toBe(false);
+});
+
+test('a confirmed non-InHand modem shows its own provider and next step on the card', async ({page}) => {
+  const data=fieldRouter({issue:'Other router provider. Check its own status.',checks:{provider:'MoFi',cameras:1}},[]);
+  const host=await openRouterCard(page,data,'MoFi');
+  expect(await inBoard(host,root=>root.querySelector('.diag .chk').textContent)).toContain('ConnectivityMoFi');
+  expect(await inBoard(host,root=>root.querySelector('.card-shortcuts [aria-controls="rtrBox"]').textContent)).not.toContain('Check link');
+  await openCheck(host);
+  await check(host);
+  await expect.poll(()=>result(host)).toContain('MoFi');
+  expect(await hasControls(host)).toBe(false);
+});
+
+test('Open InHand Routers takes the user straight to the exact A# without putting it in the URL', async ({page}) => {
+  const data=structuredClone(missingSerial);
+  data.inventory.unshift({...data.inventory[0],productId:'700001',unit:'HELIOS 001',label:'Helios 001'});
+  const host=await openRouterCard(page,data,'No InHand serial');
+  await openCheck(host);
+  await check(host);
+  await expect.poll(()=>result(host)).toContain('700002');
+  await inBoard(host,root=>root.getElementById('rtrReview').click());
+  const current=page.frameLocator('iframe').locator('.router-check-current');
+  await expect(current).toContainText('A#700002');
+  await expect(current).not.toContainText('A#700001');
+  expect(await page.locator('iframe').evaluate(el=>el.contentWindow.location.href)).not.toContain('700002');
 });

@@ -9,7 +9,12 @@ import {readParentAccessToken} from './cosPowerAlarms';
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-settings?forceFunctionRegion=us-east-1';
 export type CamSetRef = {key: string; group: string; label: string};
 export type CamSetPage = CamSetRef & {write: boolean; watchful: boolean; data: unknown; readAt?: string | null};
-export type CamSetMissing = CamSetRef & {reason?: 'incomplete' | 'timeout' | 'session' | 'unavailable' | 'unsupported'; retryable?: boolean};
+type CameraDay = {day: number; periods: {begin: string; end: string}[]};
+export type CamSetMissing = CamSetRef & {
+  reason?: 'incomplete' | 'timeout' | 'session' | 'unavailable' | 'unsupported';
+  retryable?: boolean;
+  alternateHours?: {week: CameraDay[]; readAt: string};
+};
 export type CamSettingsReadOptions = {
   keys?: string[];
   progress?: (p: {done: number; total: number; loaded: number; retrying: boolean; retryDone?:number; retryTotal?:number}) => void;
@@ -30,10 +35,42 @@ const recentOf = (v: any): CamSetChange[] => (Array.isArray(v) ? v : []).slice(0
 const validKey = (k: unknown): k is string => typeof k === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(k) && !(k in Object.prototype);
 const validKeys = (keys: string[]) => Array.isArray(keys) && keys.length > 0 && keys.length <= 80 && keys.every(validKey) && new Set(keys).size === keys.length;
 const pageRef = (p: any): CamSetRef => ({key: p.key, label: str(p.label, 80) || p.key, group: str(p.group, 60) || 'Other'});
-const missingRef = (p: any): CamSetMissing => {
+// A second read-only camera page can describe the hours even when the editable
+// intrusion plan was interrupted. Never manufacture a writable plan from it.
+function alternateHours(p: any, batch: any): CamSetMissing['alternateHours'] {
+  const id = batch.identity;
+  if (p.key !== 'intrusionPlan' || p.reason === 'unsupported' || id?.verified !== true ||
+      typeof id.observed_serial !== 'string' || !id.observed_serial.trim() || id.observed_serial !== id.stored_serial) return;
+  const iso = (t: unknown) => typeof t === 'string' && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z$/.test(t)
+    && Number.isFinite(Date.parse(t)) && new Date(t).toISOString().slice(0, 19) === t.slice(0, 19);
+  // Use server time, independent of the operator's device clock. Both readings
+  // must be from the same bounded camera session (22 seconds).
+  if (!iso(p.hours_read_at) || !iso(batch.read_at) ||
+      Math.abs(Date.parse(p.hours_read_at) - Date.parse(batch.read_at)) > 22_000) return;
+  if (!Array.isArray(p.hours) || p.hours.length !== 7) return;
+  const clock = (v: unknown): v is string => typeof v === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(v);
+  const week: CameraDay[] = [];
+  for (const [i, d] of p.hours.entries()) {
+    if (d?.day !== i || !Array.isArray(d.periods) || d.periods.length > 24) return;
+    const periods: CameraDay['periods'] = [];
+    let last = '00:00:00';
+    for (const slot of d.periods) {
+      if (!clock(slot?.begin) || (!clock(slot.end) && slot.end !== '24:00:00') ||
+          slot.begin < last || slot.begin >= slot.end) return;
+      periods.push({begin: slot.begin, end: slot.end});
+      last = slot.end;
+    }
+    week.push({day: i, periods});
+  }
+  return {week, readAt: p.hours_read_at};
+}
+
+const missingRef = (p: any, batch: any): CamSetMissing => {
   const ref: CamSetMissing = pageRef(p);
   if (['unsupported', 'incomplete', 'timeout', 'session', 'unavailable'].includes(p.reason)) ref.reason = p.reason;
   if (ref.reason === 'unsupported' || typeof p.retryable === 'boolean') ref.retryable = ref.reason !== 'unsupported' && p.retryable;
+  const hours = alternateHours(p, batch);
+  if (hours) ref.alternateHours = hours;
   return ref;
 };
 
@@ -46,7 +83,7 @@ export function parseSettings(v: any): CamSettings | null {
     camera: str(v.camera, 120) || '', unit: str(v.unit, 80) || '', model: str(v.model, 60), firmware: str(v.firmware, 80),
     readAt: str(v.read_at, 40), partial: v.partial === true,
     catalog: v.catalog?.map(pageRef),
-    unavailable: (Array.isArray(v.unavailable) ? v.unavailable : []).filter((p: any) => validKey(p?.key)).slice(0, 80).map(missingRef),
+    unavailable: (Array.isArray(v.unavailable) ? v.unavailable : []).filter((p: any) => validKey(p?.key)).slice(0, 80).map((p: any) => missingRef(p, v)),
     identity: {verified: v.identity?.verified === true, storedSerial: str(v.identity?.stored_serial, 80), observedSerial: str(v.identity?.observed_serial, 80)},
     pages: v.pages.filter((p: any) => validKey(p?.key)).slice(0, 80).map((p: any) => ({
       ...pageRef(p), readAt: str(v.read_at, 40), write: p.write === true, watchful: p.watchful === true, data: p.data ?? null})),
@@ -140,7 +177,14 @@ export async function readCamSettings(cameraId: number, fetcher: typeof fetch = 
         loaded.set(p.key, {...p, write: p.write && id.verified});
         missed.delete(p.key);
       }
-      for (const p of data.unavailable) if (keys.includes(p.key) && !loaded.has(p.key)) missed.set(p.key, p);
+      for (const p of data.unavailable) {
+        if (!keys.includes(p.key) || loaded.has(p.key)) continue;
+        // Preserve the observed timestamp if a retry in this same scan has no
+        // alternate reading. A successful native read removes the miss above.
+        const earlier = missed.get(p.key)?.alternateHours;
+        if (earlier && !p.alternateHours && p.reason !== 'unsupported') p.alternateHours = earlier;
+        missed.set(p.key, p);
+      }
     }
     for (const p of wanted) if (keys.includes(p.key) && !loaded.has(p.key) && !missed.has(p.key))
       missed.set(p.key, {...p, reason: timeout.aborted ? 'timeout' : 'unavailable', retryable: true});

@@ -26,6 +26,38 @@ const timeSeconds = (value: unknown): number | null => {
   return hour * 3600 + minute * 60 + second;
 };
 
+type HoursDay = { day: number; periods: Array<{ begin: string; end: string }> };
+/** The older, read-only intrusion week uses Sunday 0. Never convert it to
+ * the editable WeekPlan shape, or infer a missing day or switch value. */
+export function intrusionHours(plan: any): HoursDay[] | null {
+  const count = (value: unknown, n: number) => value === n || value === String(n);
+  const on = (item: any) => !Object.hasOwn(item, 'Enabled') || item.Enabled === '1' ? true
+    : item.Enabled === '0' ? false : enabled(item.Enabled);
+  if (!Array.isArray(plan?.Day) || plan.Day.length !== 7 || !count(plan.DayNum, 7) || on(plan) !== true) return null;
+  const week: HoursDay[] = [];
+  for (const d of plan.Day) {
+    if (!Array.isArray(d?.TimeSection) || !d.TimeSection.length || !count(d.SectionNum, d.TimeSection.length)) return null;
+    const day = typeof d.ID === 'string' && /^[0-6]$/.test(d.ID) ? Number(d.ID) : d.ID;
+    const dayOn = on(d);
+    if (!Number.isInteger(day) || day < 0 || day > 6 || dayOn === null) return null;
+    const periods: HoursDay['periods'] = [];
+    for (const slot of d.TimeSection) {
+      const begin = timeSeconds(slot?.Begin), end = timeSeconds(slot?.End);
+      if (begin === null || end === null) return null;
+      const slotOn = on(slot);
+      if (slotOn === null) return null;
+      if (begin === 86400 && end === 86400) continue;
+      if (begin >= end) return null;
+      if (dayOn && slotOn) periods.push({ begin: slot.Begin, end: slot.End });
+    }
+    periods.sort((a, b) => a.begin.localeCompare(b.begin));
+    if (periods.some((p, i) => i > 0 && p.begin < periods[i - 1].end)) return null;
+    week.push({ day, periods });
+  }
+  week.sort((a, b) => a.day - b.day);
+  return week.every((item, i) => item.day === i) ? week : null;
+}
+
 /** Manual edits, including All values, must describe a complete unambiguous week.
  * This does not invent a plan for a camera whose response has a different shape. */
 function validWeek(plan: any, label: string, requireSlotEnabled: boolean): string | null {
