@@ -40,9 +40,37 @@ export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, 
   try {
     const r = await call({action: 'snap', camera_id: cameraId}, fetcher, token);
     const url = pic(r.json?.url);
-    if (r.status === 200 && url) return {ok: true, url, takenAt: s(r.json?.takenAt, 40) || new Date().toISOString()};
+    if (r.status === 200 && url) {
+      const takenAt = s(r.json?.takenAt, 40);
+      if (r.json.id !== cameraId || new URL(url).pathname !== '/storage/v1/object/sign/camera-wall/' + cameraId + '.mp4')
+        return {ok: false, error: 'The picture did not match this camera.'};
+      if (!takenAt || !/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:?\d{2})$/.test(takenAt) || !Number.isFinite(Date.parse(takenAt)))
+        return {ok: false, error: 'The picture time could not be verified.'};
+      return {ok: true, url, takenAt};
+    }
+    if (r.status === 401 || r.status === 403) return {ok: false, error: 'Check your COS sign-in and camera access.'};
     return {ok: false, error: s(r.json?.error) || 'No picture came back (HTTP ' + r.status + ').'};
   } catch { return {ok: false, error: 'The video wall could not be reached.'}; }
+}
+
+// Masking must read the bytes belonging to this capture. The server replaces <id>.mp4 in place,
+// so bypass both the saved Wall thumbnails and HTTP caches, even if a signed link is reused.
+export async function captureSettingsFrame(cameraId: number, signal: AbortSignal, fetcher: typeof fetch = fetch, token?: string | null) {
+  if (!Number.isSafeInteger(cameraId) || cameraId <= 0 || cameraId >= 1_000_000)
+    return {ok: false as const, error: 'Choose a camera for this picture.'};
+  const started = Date.now();
+  const shot = await snapWall(cameraId, (url, init) => fetcher(url, {...init, signal}), token);
+  if (!shot.ok) return shot;
+  const at = Date.parse(shot.takenAt);
+  if (at < started - 5000 || at > Date.now() + 5000)
+    return {ok: false as const, error: 'The camera returned an unexpected picture time.'};
+  const url = new URL(shot.url);
+  url.searchParams.set('cacheNonce', String(at));
+  const response = await fetcher(url.href, {cache: 'no-store', signal, redirect: 'error'});
+  if (!response.ok) return {ok: false as const, error: 'The picture could not be loaded.'};
+  const clip = await response.blob();
+  if (!clip.size || clip.size > 8_000_000) return {ok: false as const, error: 'The picture could not be read.'};
+  return {ok: true as const, clip, at};
 }
 
 /** A fresh picture now from one Sniper or CAM V camera (James, 15 Dec 2026: "if i press "new pic" in the camera area will it

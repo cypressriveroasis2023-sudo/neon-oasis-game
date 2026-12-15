@@ -52,7 +52,7 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
    assert.equal(opened,true,label+' can be reached through its camera-status tile');
    assert.deepEqual(await actions(),[['Cameras',false],['Router',true],['Other apps',false],...(desk?[['Camera Desk',false]]:[]),['Firmware',false],['Fix record',false],
      ...(desk?[['Camera settings',false],['Match Watchful',false]]:[]),...(label.startsWith('Helios')?[['Power',false]]:[]),
-     ['Where it is',false],['Email a vendor',false],['Details',false]]);
+     ['Where it is',false],['Email a vendor',false],['Details',false],...(label==='Spotter 002'?[['Web ports',false]]:[])]);
    assert.equal(await inBoard(host,root=>root.querySelector('.t-ck').disabled),!canCheck);
    await inBoard(host,root=>root.querySelector('[aria-controls="cameraRows"]').click());
    assert((await inBoard(host,root=>root.getElementById('cameraRows').textContent)).includes(seen));
@@ -126,5 +126,64 @@ test('every unit tool has one tile, opens alone, and returns to the same tile',a
   });
   expect((await read()).visible).toEqual([]);
   expect((await read()).ids).not.toContain('cardPower');
+  expect(state.errors).toEqual([]);
+});
+
+test('Cameras and Web ports open below the grid with readable status, copy and device links',async ({page},info)=>{
+  const ip='203.0.113.140';
+  const record=unit('HELIOS 012',{productId:'2000012',publicIp:ip,state:'YELLOW',cameras:3,online:1,offline:1,unknown:1,
+    cameraList:['online','offline','unknown'].map((status,i)=>({name:'Helios 012 / Cam 00'+(i+1),status,atSite:true,port:1400+i*100}))});
+  const {app,state}=await mountFleet(page,false,{cameraStatus:reportOf([record]),skipInitialFieldCount:true});
+  const host=app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(()=>inBoard(host,root=>root.querySelectorAll('#tiles .tile').length)).toBe(4);
+  await inBoard(host,root=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.lastCopied=text;}}});
+    root.querySelector('.tile.t-issues').click();
+    root.querySelector('#list .row').click();
+  });
+  const click=async selector=>{
+    const el=await host.evaluateHandle((e,s)=>e.cosBoardRoot.querySelector(s),selector);
+    await el.asElement().click();
+  };
+  const checkLayout=()=>inBoard(host,root=>{
+    const area=root.getElementById('cardSections'), grid=root.getElementById('cardTools');
+    const active=[...area.children].find(el=>el.checkVisibility());
+    const links=[...active.querySelectorAll('.lk')].filter(el=>el.checkVisibility());
+    return {
+      below:active.getBoundingClientRect().top>=grid.getBoundingClientRect().bottom-1,
+      together:grid.getBoundingClientRect().bottom>0 && active.getBoundingClientRect().top<root.getElementById('sheet').getBoundingClientRect().bottom,
+      visible:[...area.children].filter(el=>el.checkVisibility()).map(el=>el.id),
+      fits:[active,...active.querySelectorAll('.cam,.device-head,.camaddr,.camlinks,.lk')].every(el=>el.scrollWidth<=el.clientWidth+1),
+      tapTargets:links.every(el=>el.getBoundingClientRect().height>=44),
+    };
+  });
+  if(process.env.SHOT_DIR){
+    await inBoard(host,root=>root.getElementById('cardTools').scrollIntoView({block:'center'}));
+    await page.screenshot({path:process.env.SHOT_DIR+'/'+info.project.name+'-grid.png'});
+  }
+  await click('#cardTools [aria-controls="cameraRows"]');
+  await page.evaluate(()=>document.fonts.ready);
+  if(process.env.SHOT_DIR) await page.screenshot({path:process.env.SHOT_DIR+'/'+info.project.name+'-devices.png'});
+  expect(await checkLayout()).toEqual({below:true,together:true,visible:['cameraRows'],fits:true,tapTargets:true});
+  const devices=await inBoard(host,root=>[...root.querySelectorAll('#cameraRows .cam')].map(row=>({
+    status:row.querySelector('.cst').textContent,address:row.querySelector('.camaddr b').textContent,
+    links:[...row.querySelectorAll('.camlinks a')].map(a=>a.getAttribute('href')),
+  })));
+  expect(devices).toEqual(['Online','Offline','No reading'].map((status,i)=>({
+    status,address:ip+':'+(1400+i*100),links:['http://'+ip+':'+(1400+i*100),'https://'+ip+':'+(1443+i*100)]
+  })));
+  await click('#cameraRows .addr button');
+  expect(await host.evaluate(()=>window.lastCopied)).toBe(ip);
+  await click('#cameraRows .cam button');
+  expect(await host.evaluate(()=>window.lastCopied)).toBe(ip+':1400');
+  await click('#cameraRows .allports > summary');
+  const ports=selector=>inBoard(host,(root,s)=>[...root.querySelectorAll(s+' .ports a')].filter(a=>a.checkVisibility()).map(a=>a.href),selector);
+  const expected=await ports('#cameraRows .allports');
+  expect(expected).toHaveLength(6);
+  await click('#cardBack button');
+  await click('#cardTools [aria-controls="cardPorts"]');
+  expect(await checkLayout()).toEqual({below:true,together:true,visible:['cardPorts'],fits:true,tapTargets:true});
+  expect(await ports('#cardPorts')).toEqual(expected);
   expect(state.errors).toEqual([]);
 });

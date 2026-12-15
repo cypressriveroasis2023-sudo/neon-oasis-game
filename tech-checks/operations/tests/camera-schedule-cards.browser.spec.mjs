@@ -3,6 +3,7 @@
 import {test, expect} from '@playwright/test';
 import {mountFleet, fresh} from './fleet-dashboard-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
+import {createRequire} from 'node:module';
 
 const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
 const clone = v => structuredClone(v);
@@ -619,5 +620,64 @@ test('a late Schedule tile preserves the active section and opens verification w
   expect(await selected()).toEqual(['cardCamSet']);
   expect(server.matchCalls.every(c=>['preview','last'].includes(c.action))).toBe(true);
   expect(server.sets).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
+test('IT sees every group, finds a setting and retries one missing page without changing a different draft', async ({page}, info) => {
+  const {host, server, state} = await fixture(page, {it:true});
+  const {PAGES} = createRequire(import.meta.url)('../../supabase/functions/cos-camera-settings/pages.ts');
+  const catalog = PAGES.map(({key, label, group}) => ({key,label,group}));
+  const attempts = [];
+  let retry = false, refused = false;
+  const first = new Set(['motion','motionGrid','motionAreaType','motionLink','intrusion']);
+  await page.route(/\/functions\/v1\/cos-camera-settings(\?|$)/, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status:204,headers:cors});
+    const body = route.request().postDataJSON();
+    attempts.push(body);
+    if (refused) return route.fulfill({status:403, headers:cors, json:{error:'Access refused.'}});
+    const subset = catalog.filter(p => body.keys.includes(p.key));
+    const available = p => first.has(p.key) || (retry && p.key !== 'power');
+    return route.fulfill({headers:cors,json:{
+      catalog, unit:'SPOTTER 002', camera:'SPOTTER 002 / Cam 1', model:'ALI-PB50-LUAIS-D', firmware:'fixture',
+      identity:{verified:true,stored_serial:'fixture-1',observed_serial:'fixture-1'},
+      read_at:retry ? '2026-10-06T18:20:00Z' : checkedTime,
+      pages:subset.filter(available).map(p=>({...p,write:true,data:server.cam[p.key]||{Enabled:1}})),
+      unavailable:subset.filter(p=>!available(p)).map(p=>({...p,reason:p.key==='power'?'unsupported':'timeout',retryable:p.key!=='power'})),
+    }});
+  });
+  await inBoard(host,root=>{root.querySelector('[aria-controls="cardCamSet"]').click();});
+  const health = () => inBoard(host,root=>root.querySelector('#cardCamSet .cs-health')?.textContent);
+  await expect.poll(health).toContain('5 of 34');
+  expect(await inBoard(host,root=>root.querySelectorAll('#cardCamSet .cs-grp').length)).toBe(8);
+  expect(await inBoard(host,root=>root.querySelectorAll('#cardCamSet .cs-missing').length)).toBe(29);
+  await inBoard(host,root=>root.querySelector('#cardCamSet').scrollIntoView({block:'start'}));
+  await page.screenshot({path:info.outputPath('settings-index.png')});
+  const find = value => inBoard(host,(root,value)=>{
+    const input=root.querySelector('#cardCamSet input[type=search]');
+    input.value=value;input.dispatchEvent(new Event('input'));
+    return [...root.querySelectorAll('#cardCamSet .cs-entry:not([hidden])')].map(e=>e.textContent);
+  }, value);
+  expect((await find('motion detection')).length).toBe(1);
+  await motionToggle(host);
+  expect((await find('privacy')).length).toBe(1);
+  expect(await inBoard(host,root=>root.querySelector('.cs-entry:not([hidden]) .cs-missing small').textContent)).toBe('Camera timed out');
+  retry=true;
+  await button(host,'#cardCamSet .cs-entry:not([hidden])','Retry');
+  await expect.poll(health).toContain('6 of 34');
+  expect(attempts.at(-1).keys).toEqual(['privacy']);
+  expect(await motionDraft(host)).toBe('true');
+  await find('');
+  await button(host,'#cardCamSet','Retry missing');
+  await expect.poll(health).toContain('33 of 34 pages loaded · 1 unsupported');
+  expect(attempts.filter(b=>b.keys.includes('power'))).toHaveLength(1);
+  expect(attempts.filter(b=>b.keys.includes('motion'))).toHaveLength(1);
+  expect(await motionDraft(host)).toBe('true');
+  expect(await inBoard(host,root=>root.querySelectorAll('#cardCamSet .cs-missing button').length)).toBe(0);
+  expect(await inBoard(host,root=>root.querySelector('#cardCamSet').scrollWidth-root.querySelector('#cardCamSet').clientWidth)).toBeLessThanOrEqual(2);
+  refused=true;
+  await button(host,'#cardCamSet','Read again');
+  await expect.poll(health).toContain('Previous readings only');
+  expect(await inBoard(host,root=>root.querySelectorAll('#cardCamSet .cs-page [role=switch]:enabled').length)).toBe(0);
+  expect(attempts.every(b=>b.action==='read' && b.camera_id===415)).toBe(true);
   expect(state.errors).toEqual([]);
 });

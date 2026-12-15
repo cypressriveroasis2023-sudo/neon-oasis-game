@@ -1337,7 +1337,7 @@ function openCount(key){
 
 /* ---------- one unit ---------- */
 function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
-function closeUnit(){ if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
+function closeUnit(){ CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
   if(v.mhOnly) return v.place==="field"
@@ -1455,34 +1455,43 @@ function camsBox(v){
   if(v.mhOnly) return null;
   const list = S.dev && S.dev[v.k];
   const provider = v.u.s==="a" ? "Avigilon/COS" : v.u.s==="r" ? "Recon cloud" : "Star4Live";
-  const ip0 = v.ip && IPV4.test(v.ip) ? v.ip : "";
-  const addr = ip0 ? addrLine(ip0, v.hand.ip) : h("p",{class:"note s-down",text:"COS has no IP address saved for this unit. Owner or IT can add it under Fix the record."});
+  const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
+  const addr = ip ? addrLine(ip, v.hand.ip) : h("p",{class:"note s-down",text:"COS has no IP address saved for this unit. Owner or IT can add it under Fix the record."});
   if(!list || !list.length) return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
-    v.u.s==="a" && ip0 ? portRows(ip0, [["Web",80,"http"],["HTTPS",443,"https"],["HTTPS",8443,"https"]]) : null,
-    v.u.s==="v" && ip0 ? allPortsFold(ip0) : null,
+    v.u.s==="a" && ip ? portRows(ip, [["Web",80,"http"],["HTTPS",443,"https"],["HTTPS",8443,"https"]]) : null,
+    v.u.s==="v" && ip ? allPortsFold(ip) : null,
     h("p",{class:"note",text:"No individual camera readings available here from "+provider+". A unit connection result is not a camera-by-camera test."}));
   /* James, 25 Nov: "a link to each cameras interface directly." Each camera's own page through the router's forwarded
      port (1400 → .14, 1500 → .15, 1600 → .16, 1700 → .17, 1900 → .19; https on the same port + 43). */
-  const ip = v.ip && IPV4.test(v.ip) ? v.ip : "";
   const nvr = nvrWeb(v);
   const camLinks = c => !nvrOnly(v) && v.u.s!=="a" && ip && c.p ? h("span",{class:"camlinks"},
     h("a",{class:"lk camlk",href:"http://"+ip+":"+c.p,target:"_blank",rel:"noopener noreferrer"},"Web"),
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
+  const rows=list.map(c=>{
+    const status=c.st===1 ? "Online" : c.st===0 ? "Offline" : "No reading";
+    const meta=[c.type,c.model,c.fw ? "Firmware "+c.fw : "",c.st===0 && c.lo ? "Offline since "+when(c.lo) : ""].filter(Boolean).join(" · ");
+    return deviceRow(c.name, status, meta, camAddr(ip,c), camLinks(c));
+  });
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
-    nvr && ip ? h("div",{class:"camaddr ports nvrweb"},...nvrLinks(ip)) : null,
-    v.u.s==="v" && ip ? allPortsFold(ip) : null, list.map(c=>h("div",{class:"cam"},
-    h("div",null,h("b",{text:c.name}),h("span",{text:[c.type,c.model,c.fw ? "firmware "+c.fw : ""].filter(Boolean).join(" · ")}),camAddr(ip,c),camLinks(c)),
-    h("span",{class:"cst "+(c.st===1?"ok":c.st===0?"bad":"unk"),text: c.st===1 ? "Online" : c.st===0 ? "Offline"+(c.lo ? " since "+when(c.lo) : "") : "No reading"}))),
-    speakerRow(v, ip),
-    S.devAt ? h("p",{class:"note",text:"Camera list read "+when(S.devAt)+"."}) : null); }
+    nvr && ip ? h("div",{class:"camaddr ports nvrweb","aria-label":"Recorder links"},...nvrLinks(ip)) : null,
+    v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, speakerRow(v, ip),
+    S.devAt ? h("p",{class:"note",text:"Camera list read "+when(S.devAt)+"."}) : null);
+}
+function deviceRow(name,status,meta,address,links,icon="cam"){
+  const tone=status==="Online" ? "ok" : status==="Offline" ? "bad" : "unk";
+  return h("div",{class:"cam",role:"group","aria-label":name},
+    h("div",{class:"device-head"},boldIcon(icon),h("b",{text:name}),h("span",{class:"cst "+tone,text:status})),
+    meta ? h("p",{class:"device-note",text:meta}) : null,
+    address,links);
+}
 /* Addresses on the card (James, 3 Dec 2026: "I don't even see the current IP address and ports"). A camera answers on
    the unit's public IP at its forwarded port; inside the unit it is 192.168.10.<port/100> (1400 -> .14). */
 function copyBtn(text, said){ return h("button",{class:"lk",type:"button",onclick:()=>{ try{ navigator.clipboard.writeText(text).then(()=>toast(said),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy"); }
 function addrLine(ip, byHand){ return h("div",{class:"addr"},h("span",{class:"k",text:"Unit IP"}),h("b",{class:"ipline",text:ip}),byHand ? h("small",{text:"typed by hand"}) : null,copyBtn(ip,"IP copied.")); }
 function camAddr(ip, c){
   if(!c.p) return null;
-  const at = ip ? ip+":"+c.p : ":"+c.p;
-  return h("span",{class:"camaddr"},h("b",{text:at}),h("small",{text:"inside 192.168.10."+(c.p/100)}),ip ? copyBtn(at,"Address copied.") : null);
+  const at = ip ? ip+":"+c.p : "Port "+c.p;
+  return h("span",{class:"camaddr"},h("b",{text:at}),h("small",{text:"Inside 192.168.10."+(c.p/100)}),ip ? copyBtn(at,"Address copied.") : null);
 }
 /* James, 11 Dec 2026: Rangers and NVR units open their web page on the unit IP at 81 (usually), 80, or 1900, not at a
    camera's 1400-1700 port. */
@@ -1494,10 +1503,11 @@ const nvrOnly = v => !!v && v.type==="Ranger";
 /* James, 11 Dec 2026: "Get them all but hide them in a collapsing area. 80-81-1400-1500-1600-1700". Every Star4Live
    unit's card has the six web ports on the unit IP, folded away under the camera list's own links. */
 const ALL_WEB_PORTS = [80, 81, 1400, 1500, 1600, 1700];
+function webPorts(ip){
+  return h("div",{class:"camaddr ports"},...ALL_WEB_PORTS.map(port=>h("a",{class:"lk camlk",href:"http://"+ip+(port===80?"":":"+port),target:"_blank",rel:"noopener noreferrer"},"Web :"+port)));
+}
 function allPortsFold(ip){
-  return h("details",{class:"allports"},
-    h("summary",{text:"All web ports ("+ALL_WEB_PORTS.join(", ")+")"}),
-    h("div",{class:"camaddr ports"},...ALL_WEB_PORTS.map(port=>h("a",{class:"lk camlk",href:"http://"+ip+(port===80?"":":"+port),target:"_blank",rel:"noopener noreferrer"},"Web :"+port))));
+  return h("details",{class:"allports"},h("summary",{text:"All web ports ("+ALL_WEB_PORTS.join(", ")+")"}),webPorts(ip));
 }
 function nvrLinks(ip){ return NVR_WEB_PORTS.map(port=>h("a",{class:"lk camlk",href:"http://"+ip+(port===80?"":":"+port),target:"_blank",rel:"noopener noreferrer"},"Web :"+port)); }
 function portRows(ip, ports){ return h("div",{class:"camaddr ports"},...ports.map(([label,port,proto])=>h("a",{class:"lk camlk",href:proto+"://"+ip+((port===80||port===443)?"":":"+port),target:"_blank",rel:"noopener noreferrer"},label+" :"+port))); }
@@ -1646,11 +1656,10 @@ function speakerOf(v){
 function speakerRow(v, ip){
   const sp=speakerOf(v); if(!sp) return null;
   const at = ip || sp.ip;
-  return h("div",{class:"cam"},
-    h("div",null,h("b",{text:(v.name||v.k)+" / IP speaker"}),
-      at ? h("span",{class:"camaddr"},h("b",{text:at+":"+SPEAKER_PORT}),h("small",{text:"inside 192.168.10.17"}),copyBtn(at+":"+SPEAKER_PORT,"Address copied.")) : null,
-      at ? h("span",{class:"camlinks"},h("a",{class:"lk camlk",href:"http://"+at+":"+SPEAKER_PORT,target:"_blank",rel:"noopener noreferrer"},"Web")) : null),
-    h("span",{class:"cst "+(sp.st==="on"?"ok":sp.st==="off"?"bad":"unk"),text: sp.st==="on" ? "Online" : sp.st==="off" ? "Offline"+(sp.lo ? " since "+when(sp.lo) : "") : "No reading"}));
+  const status=sp.st==="on" ? "Online" : sp.st==="off" ? "Offline" : "No reading";
+  return deviceRow((v.name||v.k)+" / IP speaker",status,sp.lo ? "Offline since "+when(sp.lo) : "",
+    at ? h("span",{class:"camaddr"},h("b",{text:at+":"+SPEAKER_PORT}),h("small",{text:"Inside 192.168.10.17"}),copyBtn(at+":"+SPEAKER_PORT,"Address copied.")) : null,
+    at ? h("span",{class:"camlinks"},h("a",{class:"lk camlk",href:"http://"+at+":"+SPEAKER_PORT,target:"_blank",rel:"noopener noreferrer"},"Web")) : null,"speaker");
 }
 let routerRequest=0;
 async function loadRouters(){
@@ -1687,6 +1696,7 @@ function showCardSection(id, navigate=true){
   if(!area) return;
   const previous=S.section, box=id && $(id);
   if(id && box?.parentElement!==area) return;
+  if(previous==="cardCamSet" && previous!==id) CAMSET?.pause();
   S.section=id;
   for(const part of area.children){
     const active=part===box;
@@ -1705,7 +1715,12 @@ function showCardSection(id, navigate=true){
     const heading=box.querySelector(":scope > summary, :scope > h3") || box;
     if(heading.tagName!=="SUMMARY") heading.tabIndex=-1;
     heading.focus({preventScroll:true});
-    back.scrollIntoView({block:"start"});
+    // Keep whole rows of tools in sight above the newly opened section. On a
+    // short screen leave space for the section title and its first controls.
+    const room=Math.max(0,$("sheet").clientHeight-350);
+    const firstTop=grid.getBoundingClientRect().bottom-room;
+    const firstRow=[...grid.children].find(tile=>tile.getBoundingClientRect().top>=firstTop);
+    (firstRow || back).scrollIntoView({block:"start"});
   }else{
     grid.querySelector('[aria-controls="'+previous+'"]')?.focus({preventScroll:true});
     grid.scrollIntoView({block:"nearest"});
@@ -1996,8 +2011,9 @@ function powerBox(v){
 const DESK = new Map();
 cleanups.push(()=>{ for (const desk of DESK.values()) desk.destroy(); DESK.clear(); });
 /* Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Drawn by boardCamSet.ts; the settings
-   are read and saved through the camset hook, and the area editor uses the camera's Wall picture. */
+   are read and saved through the camset hook, and the area editors share a fresh picture of the selected camera. */
 let CAMSET=null;
+cleanups.push(()=>CAMSET?.destroy());
 const SCHED_CHECKS=new Map();
 const SD = { rep:null, at:0, f:"red", q:"", cardsOpen:false, readGeneration:0 };
 /* A first report can arrive after the unit opens. Only rebuild the whole menu if
@@ -2063,12 +2079,17 @@ function setupFirmware(){
 }
 cleanups.push(()=>FIRMWARE?.destroy());
 function fwBox(v){ return FIRMWARE?.box(v) || null; }
-async function camPicture(id){
-  if(!WALL.cams && hooks.wall && typeof hooks.wall.read==="function"){ try{ const r=await hooks.wall.read(); if(r && r.ok===true){ WALL.cams=r.data; WALL.at=Date.now(); } }catch(_){} }
-  const c=(WALL.cams||[]).find(x=>x.id===id);
-  if(!c || !c.url) return "";
-  const src=await wallGet(c).catch(()=>null);
-  return src;
+// Use the same fresh bytes for both decoders. The slow path must never re-fetch the mutable Wall URL.
+async function camPicture(id, signal){
+  const result=await hooks.camset.picture(id, signal);
+  if(!result.ok || signal.aborted) return result;
+  const {clip,at}=result;
+  let jpeg=await mp4Still(await clip.arrayBuffer(),1920).catch(()=>null);
+  if(!jpeg && !signal.aborted){
+    const local=URL.createObjectURL(clip);
+    try{ jpeg=await wallFrameSlow(local); }finally{ URL.revokeObjectURL(local); }
+  }
+  return {ok:!!jpeg, jpeg, at};
 }
 function deskBox(v){
   if(!hooks || !hooks.desk || S.can!==true || !v.u || v.u.s!=="v" || v.mhOnly) return null;
@@ -2255,7 +2276,9 @@ function drawPanel(){
     {label:"Sent to IT",box:sent,notice:openReports ? openReports+" open" : null},
     {label:"Watchful Health",box:health},
     {label:"Details",box:fold(details,"Details",[v.place==="field" ? "Field" : "Shop",v.site,mm ? "A# "+mm.rec.id : ""].filter(Boolean).join(" · "),"cardDetails")},
-    {label:"Set by hand",box:hx.length ? fold(histBox(v),"Set by hand",hx.length+" change"+(hx.length===1?"":"s")+(hx[0]?.by ? " · latest by "+hx[0].by : ""),"cardHistory") : null}
+    {label:"Set by hand",box:hx.length ? fold(histBox(v),"Set by hand",hx.length+" change"+(hx.length===1?"":"s")+(hx[0]?.by ? " · latest by "+hx[0].by : ""),"cardHistory") : null},
+    {label:"Web ports",box:u.s==="v" && v.ip && IPV4.test(v.ip)
+      ? fold(h("div",{class:"box",id:"cardPorts"},webPorts(v.ip)),"Web ports",v.ip) : null}
   ].filter(s=>s.box || s.unavailable);
   const boxes=sections.map(s=>s.box).filter(Boolean);
   const back=h("div",{id:"cardBack"},h("button",{type:"button",onclick:()=>showCardSection(null)},"‹ All tools"),h("strong",{text:v.name}));
