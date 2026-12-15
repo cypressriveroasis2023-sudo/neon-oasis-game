@@ -152,6 +152,70 @@ export function weekLines(armed: Armed): string[] {
 }
 /** The light (29) and voice (28) actions that carry their own week plan. */
 export const SCHED_ACTS: Record<number, 'light' | 'sound'> = { 29: 'light', 28: 'sound' };
+type Warning = 'light' | 'sound';
+const WARNINGS = ['light', 'sound'] as const;
+const WARNING_IDS = { light: [25, 29], sound: [24, 28] } as const;
+// Exact manufacturer SKUs only. Sources in docs/db-changes/20261215_watchful_warnings.md.
+// A microphone, talkback, IR or a lamp for night vision is not a warning capability.
+const DETERRENCE = new Set([
+  'ALI-PB40-UAIS-D', 'ALI-PB81-AI', 'ALI-PB81-AI-D', 'ALI-PB50-LUAIS', 'ALI-PB50-LUAIS-D',
+  'ALI-PT80-LUAIS', 'ALI-PT80-LUAIS-D', 'ALI-PB80-LUAIS', 'ALI-PB80-LUAIS-D', 'ALI-PT50-LUAIS-D',
+]);
+const NO_DETERRENCE = new Set(['ALI-FB41-LUA-D', 'ALI-FB81-LUA-D']);
+const warningActions = (link: any, kind: Warning): any[] => (Array.isArray(link?.Actions) ? link.Actions : [])
+  .filter((a: any) => WARNING_IDS[kind].some(id => Number(a?.ActID) === id));
+/** Every exposed switch for this warning must agree, including nested flags on older cameras. */
+export function warningOn(link: any, kind: Warning): boolean | null {
+  const actions = warningActions(link, kind);
+  if (!actions.some(a => SCHED_ACTS[Number(a.ActID)] === kind) ||
+      new Set(actions.map(a => Number(a.ActID))).size !== actions.length) return null;
+  const flags = actions.flatMap(a => [enabled(a.Enabled), ...(has(a.ActParam, 'Enabled') ? [enabled(a.ActParam.Enabled)] : [])]);
+  return flags.includes(null) ? null : flags.every(Boolean);
+}
+
+type WarningMatch = { ok: false; why: string } | {
+  ok: true; data: any; activate: Warning[]; missing: Warning[]; unsupported: Warning[];
+};
+/** Construct the weekly plan first. Only a supported, verified plan can turn on its corresponding switches. */
+export function buildWarningMatch(current: any, armed: Armed, stored: string, observed: unknown, caps: any): WarningMatch {
+  const model = typeof observed === 'string' ? observed.trim().toUpperCase() : '';
+  if (!model || model !== String(stored).trim().toUpperCase())
+    return { ok: false, why: 'the camera model could not be matched to COS' };
+  if (!Array.isArray(current?.Actions) || !countMatches(current, 'Num', current.Actions.length))
+    return { ok: false, why: 'the camera action count or list is unreadable' };
+  const missing: Warning[] = [], unsupported: Warning[] = [], activate: Warning[] = [];
+  for (const kind of WARNINGS) {
+    const flag = kind === 'light' ? 'IsSupportedLightAlarm' : 'IsSupportedAudioAlarm';
+    const live = enabled(caps?.[flag]);
+    const actions = warningActions(current, kind);
+    const plan = actions.some(a => SCHED_ACTS[Number(a.ActID)] === kind);
+    const known = DETERRENCE.has(model) || (model === 'ALI-PZ40-UZAI-D' && kind === 'sound' && plan)
+      ? true : NO_DETERRENCE.has(model) ? false : null;
+    if ((has(caps, flag) && live === null) || (known !== null && live !== null && known !== live))
+      return { ok: false, why: 'the ' + kind + ' capability is unclear or conflicts with the reported model' };
+    const supported = live ?? known;
+    if (!plan) {
+      if (supported === false && actions.every(a => enabled(a.Enabled) === false)) unsupported.push(kind);
+      else missing.push(kind);
+      continue;
+    }
+    if (supported !== true) return { ok: false, why: 'the ' + kind + ' warning plan does not have verified model support' };
+    const on = warningOn(current, kind);
+    if (on === null) return { ok: false, why: 'the ' + kind + ' warning switches are duplicated or unreadable' };
+    if (!on) activate.push(kind);
+  }
+  if (unsupported.length === 2) return { ok: true, data: current, activate, missing, unsupported };
+  const b = buildOutputs(current, armed);
+  if (!b.ok) return b;
+  // A completely disarmed week must never cause a dormant output to be switched on.
+  if (!b.acts.some(a => a.days.some(d => d.want.length))) activate.length = 0;
+  const data = activate.length ? structuredClone(b.data) : b.data;
+  for (const kind of activate) for (const a of warningActions(data, kind)) {
+    a.Enabled = flagLike(a.Enabled, true);
+    if (has(a.ActParam, 'Enabled')) a.ActParam.Enabled = flagLike(a.ActParam.Enabled, true);
+  }
+  return { ok: true, data, activate, missing, unsupported };
+}
 export const OUT_SLOTS = 4;
 function outputWeek(act: any): any {
   const p = act?.ActParam, id = Number(act?.ActID);
@@ -203,7 +267,7 @@ export function buildOutputs(current: any, armed: Armed): BuiltOut {
     const info: OutAct = { act: kind, on, mode: Number(mode), days: [] };
     if (info.mode !== 0) { a.ActParam.TimeMode = typeof mode === 'string' ? '0' : 0; changed = true; }
     for (const d of days) {
-      const secs = d.TimeSectionInfos;
+      const secs: any[] = d.TimeSectionInfos;
       if (!validDay(d, 'TimeSectionInfos') || secs.length > OUT_SLOTS || secs.some(s => !has(s, 'Enabled')))
         return { ok: false, why: 'the camera ' + kind + ' time slots or enabled flags could not be read for day ' + d.ID };
       const want = watchfulDay(armed, wdayOf(Number(d.ID)));

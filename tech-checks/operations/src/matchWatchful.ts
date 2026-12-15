@@ -1,7 +1,7 @@
 // "Match Watchful" on the unit card (James, 14 Dec 2026: "Make a thing where all I have to do is press a button on cos in
 // the camera to fix the schedule to match with watchful including the lights and sounds").
 // Tech Check's cos-match-watchful reads the unit's Watchful site schedule live, sets each Alibi camera's intrusion
-// schedule and its white light and voice warning schedules to Watchful's armed time, reads them back and keeps what the
+// schedule, turns on supported light and voice warnings for those same times, reads them back and keeps what the
 // camera had, so Undo can put it back. Owner and IT only; the camera login and the Watchful login never leave the server.
 import {readParentAccessToken} from './cosPowerAlarms';
 
@@ -68,10 +68,10 @@ async function run(body: Record<string, unknown>, fetcher: typeof fetch, token: 
 }
 /** One press: read Watchful, set the cameras, read them back. */
 export const matchWatchful = (unit: string, fetcher: typeof fetch = fetch, token?: string | null) =>
-  run({action: 'apply', unit}, fetcher, token, 'No connection. COS could not tell whether the cameras were changed. Use Verify now to read their current schedules before trying another change.');
+  run({action: 'apply', unit, enable_supported_warnings: true}, fetcher, token, 'No connection. COS could not tell whether the cameras were changed. Use Verify now to read their current schedules before trying another change.');
 /** What it would change, without changing anything. */
 export const previewWatchful = (unit: string, fetcher: typeof fetch = fetch, token?: string | null) =>
-  run({action: 'preview', unit}, fetcher, token, 'No connection. Try again.');
+  run({action: 'preview', unit, enable_supported_warnings: true}, fetcher, token, 'No connection. Try again.');
 export const undoWatchful = (runId: number, fetcher: typeof fetch = fetch, token?: string | null) =>
   run({action: 'undo', run_id: runId}, fetcher, token, 'No connection. COS could not tell whether the undo went through.');
 export async function lastWatchful(unit: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<MwAnswer<{live: boolean; last: MwLast}>> {

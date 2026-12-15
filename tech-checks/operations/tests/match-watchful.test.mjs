@@ -4,20 +4,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {matchWatchful, undoWatchful, lastWatchful, parseRun} from '../src/matchWatchful.ts';
+import {matchWatchful, previewWatchful, undoWatchful, lastWatchful, parseRun} from '../src/matchWatchful.ts';
 import {mwWord, mwLines, mwSummary, mwCanUndo} from '../src/cosBoard/boardMatch.ts';
 import {flipAct} from '../src/cosBoard/boardCamSet.ts';
 
 const answer = (status, body) => async () => ({status, json: async () => body});
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 
-// The shape Tech Check answered on the lab unit, 14 Dec 2026 (names kept generic).
+const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => day + ' 00:00–06:00, 18:00–24:00');
 const applied = {ok: true, action: 'apply', unit: 'LAB 1', live: true, run_id: 7,
-  site: {name: 'Lab site', week: ['Mon 00:00–06:00, 18:00–24:00', 'Sun all day']},
+  site: {name: 'Lab site', week},
   cameras: [
     {id: 1, camera: 'Cam 001', result: 'matched', outputs: {light: true, sound: true},
       pages: {intrusion: {label: 'Intrusion schedule', result: 'matched'}, outputs: {label: 'Lights and sound schedule', result: 'matched',
-        acts: ['light', 'sound'].map(act => ({act, on: true, follows_week: true, now: ['Mon 00:00–06:00'], want: ['Mon 00:00–06:00']}))}}},
+        acts: ['light', 'sound'].map(act => ({act, on: true, follows_week: true, now: week, want: week}))}}},
     {id: 2, camera: 'PTZ', result: 'needs_a_person', outputs: {light: null, sound: false},
       pages: {intrusion: {label: 'Intrusion schedule', result: 'not_confirmed', note: 'The camera took it but did not read back with Watchful\'s times. Someone needs to look.'},
         outputs: {label: 'Lights and sound schedule', result: 'matches'}}},
@@ -28,13 +28,28 @@ test('one press sends apply for the unit and reads the answer', async () => {
   const f = async (url, init) => { sent = {url, body: JSON.parse(init.body), auth: init.headers.Authorization}; return {status: 200, json: async () => applied}; };
   const r = await matchWatchful('LAB 1', f, 'tok');
   assert.equal(r.ok, true);
-  assert.deepEqual(sent.body, {action: 'apply', unit: 'LAB 1'});
+  assert.deepEqual(sent.body, {action: 'apply', unit: 'LAB 1', enable_supported_warnings: true});
   assert.equal(sent.auth, 'Bearer tok');
   assert.match(sent.url, /\/functions\/v1\/cos-match-watchful\?forceFunctionRegion=us-east-1$/);
   assert.equal(r.data.runId, 7);
   assert.equal(r.data.cameras[0].light, true);
   assert.equal(r.data.cameras[1].light, null);
   assert.equal(r.data.cameras[0].pages.outputs.acts[0].act, 'light');
+});
+
+test('Verify now previews the same switch changes without applying them', async () => {
+  const requests = [], note = 'The light warning would turn on.';
+  const r = await previewWatchful('LAB 1', async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return {status: 200, json: async () => ({...applied, action: 'preview', run_id: null,
+      cameras: [{result: 'would_change', pages: {intrusion: {result: 'matches'}, outputs: {result: 'would_change', note,
+        acts: [{act: 'light', on: false, follows_week: true, now: week, want: week}]}}}]})};
+  }, 'tok');
+  assert.deepEqual(requests, [{action: 'preview', unit: 'LAB 1', enable_supported_warnings: true}]);
+  assert.deepEqual(mwSummary(r.data), {text: 'This camera would change. No settings changed.', tone: 'warn'});
+  assert.deepEqual(mwLines(r.data.cameras[0]).slice(1), [
+    {text: 'Light warning schedule: would change (light off)'}, {text: note, note: true}]);
+  assert.equal(mwCanUndo(r.data), false);
 });
 
 test('the server words come through, and an unlinked unit is marked', async () => {
@@ -53,6 +68,8 @@ test('undo and last send what they should', async () => {
   const f = async (_u, init) => { body = JSON.parse(init.body); return {status: 200, json: async () => ({...applied, action: 'undo'})}; };
   await undoWatchful(7, f, 't');
   assert.deepEqual(body, {action: 'undo', run_id: 7});
+  await lastWatchful('LAB 1', f, 't');
+  assert.deepEqual(body, {action: 'last', unit: 'LAB 1'});
   const l = await lastWatchful('LAB 1', answer(200, {ok: true, live: false, last: {id: 3, at: '2026-12-14T05:00:00Z', status: 'matched', site: 'Lab site', by: 'it@example.com', undone_at: null}}), 't');
   assert.deepEqual(l, {ok: true, data: {live: false, last: {id: 3, at: '2026-12-14T05:00:00Z', status: 'matched', watchful: 'Lab site', by: 'it@example.com', undone: false}}});
 });
@@ -64,11 +81,30 @@ test('the card says per camera whether it matches, with lights and sound', () =>
   assert.deepEqual(mwLines(run.cameras[0]).map(x => x.text), ['Intrusion schedule: matches Watchful now', 'Lights and sound schedule: matches Watchful now (light on, sound on)']);
   const ptz = mwLines(run.cameras[1]);
   assert.equal(ptz[0].text, 'Intrusion schedule: did not read back right');
-  assert.equal(ptz[1].text, 'Warning schedule: already matched (sound off)');
+  assert.equal(ptz[1].text, 'Warning schedule: not verified');
   assert.equal(ptz[2].note, true);
   assert.deepEqual(mwSummary(run), {text: '1 of 2 cameras match Watchful. 1 needs a person to look.', tone: 'err'});
   const all = parseRun({...applied, cameras: [applied.cameras[0]]});
-  assert.equal(mwSummary(all).text, 'All 1 camera match Watchful (Lab site).');
+  assert.equal(mwSummary(all).text, 'One camera matches Watchful (Lab site).');
+});
+
+test('a camera with no supported warning plans only claims an intrusion match', () => {
+  const run = parseRun({...applied, cameras: [{result: 'matched', outputs: {light: true, sound: true},
+    pages: {intrusion: {result: 'matched'}, outputs: {result: 'not_supported'}}}]});
+  assert.equal(mwLines(run.cameras[0])[1].text, 'Warning schedule: not supported on this camera');
+  assert.match(mwSummary(run).text, /supported schedules only/);
+  assert.equal(mwCanUndo(run), true);
+});
+
+test('missing, off or unverified warnings cannot pass as an enabled schedule, even on a stale success response', () => {
+  for (const patch of [{on: false}, {follows_week: false}, {now: []}, {want: []}, {now: ['Mon off', ...week.slice(1)]}]) {
+    const cam = structuredClone(applied.cameras[0]);
+    Object.assign(cam.pages.outputs.acts[0], patch);
+    const run = parseRun({...applied, cameras: [cam]});
+    assert.match(mwLines(run.cameras[0])[1].text, /not verified/);
+    assert.equal(mwSummary(run).tone, 'err');
+    assert.equal(mwCanUndo(run), true);
+  }
 });
 
 for (const [act, missing] of [['light', 'sound'], ['sound', 'light']]) {
@@ -76,9 +112,9 @@ for (const [act, missing] of [['light', 'sound'], ['sound', 'light']]) {
     const note = 'No independent ' + missing + ' warning week plan was reported.';
     const run = parseRun({...applied, cameras: [{id: 1, camera: 'PTZ', result: 'partly', note,
       outputs: {light: true, sound: true}, pages: {intrusion: {result: 'matches'}, outputs: {result: 'matched',
-        acts: [{act, on: false, follows_week: true, now: applied.site.week, want: applied.site.week}]}}}]});
+        acts: [{act, on: true, follows_week: true, now: applied.site.week, want: applied.site.week}]}}}]});
     const lines = mwLines(run.cameras[0]);
-    assert.equal(lines[1].text, (act === 'light' ? 'Light' : 'Sound') + ' warning schedule: matches Watchful now (' + act + ' off)');
+    assert.equal(lines[1].text, (act === 'light' ? 'Light' : 'Sound') + ' warning schedule: matches Watchful now (' + act + ' on)');
     assert.deepEqual(lines[2], {text: note, note: true});
     assert.equal(mwSummary(run).tone, 'err');
     assert.equal(mwCanUndo(run), true);
