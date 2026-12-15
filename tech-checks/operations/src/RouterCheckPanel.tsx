@@ -9,14 +9,14 @@ import type {RouterDetails, RouterInventory} from './routerDetails';
 
 type Props = {
   details: RouterDetails; now: number; loading: boolean; warning: boolean;
-  focus: {productId:string}|null; clearFocus: () => void; check: () => Promise<RouterDetails>; accept:(details:RouterDetails) => void;
+  focus: {productId:string}|null; nextFix: (id:string)=>void; clearFocus: () => void; check: () => Promise<RouterDetails>; accept:(details:RouterDetails) => void;
 };
 type Result = RouterDiagnosis & {item:RouterInventory};
 const order = ['name','product','address','serial','installation','held','review','reading'];
 const pending = (r: Result) => order.includes(r.kind);
 const labels: Record<string,string> = {name:'Confirm name',product:'Add A#',address:'IP conflict',serial:'Modem',installation:'Installation',held:'On hold',review:'Review',reading:'Reading'};
 
-export function RouterCheckPanel({details, now, loading, focus, clearFocus, warning, check, accept}: Props) {
+export function RouterCheckPanel({details, now, loading, focus, clearFocus, nextFix, warning, check, accept}: Props) {
   const results = useMemo(()=>fieldChecks(details,now),[details,now]);
   const queue = results.filter(pending).sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind) || a.item.label.localeCompare(b.item.label));
   const elsewhere = results.filter(r=>r.kind==='external');
@@ -78,11 +78,14 @@ export function RouterCheckPanel({details, now, loading, focus, clearFocus, warn
     } finally { setBusy(''); }
   };
   const waiting = queue.filter(r=>r.kind==='reading').length;
+  const count = queue.length - waiting;
+  const checkLabel = busy==='checking'?'Checking…':panel?'Check again':'Check & Fix';
+  const next = queue.length ? queue[(index+1)%queue.length] : null;
   const result = <>
     {notice && <p className="rc-notice" role={failed?'alert':'status'}>{notice}</p>}
     {busy==='checking' && <p role="status">Checking Product IDs, camera IPs and router serials…</p>}
     {panel && (!focus || panel.id===focus.productId) && <>
-      <small role="status">Checked COS · {cosTime(panel.time)} CT · {queue.length} {queue.length===1?'next step':'next steps'}</small>
+      <small role="status">Checked COS · {cosTime(panel.time)} CT</small>
       {!focus && !!queue.length && <div className="rc-pick">
         <select aria-label="Choose field unit to fix" value={index<0?'':panel.id} disabled={disabled}
           onChange={e=>choose(e.target.value)}>
@@ -112,13 +115,19 @@ export function RouterCheckPanel({details, now, loading, focus, clearFocus, warn
     </>}
   </>;
   return <section ref={section} className="router-check" aria-label="Check and fix field links">
-    <header>
-      <div><h3>{queue.length - waiting} {queue.length - waiting === 1 ? 'link needs' : 'links need'} attention</h3>
-        <small>{results.length} in field · {results.length - queue.length - elsewhere.length} linked{waiting>0 && ' · '+waiting+' awaiting InHand'}{elsewhere.length>0 && ' · '+elsewhere.length+' outside InHand'}</small>
-      </div>
-      <button className="rc-primary" type="button" disabled={disabled} onClick={()=>void run()}>{busy==='checking'?'Checking…':panel?'Check again':'Check & Fix'}</button>
-    </header>
-    {!focus && !panel && !busy && <p>Check every field unit against the latest COS records. You confirm any changes.</p>}
+    <button className="rc-primary rc-start" type="button" disabled={disabled} aria-label={checkLabel} onClick={()=>void run()}>
+      <span><strong>{checkLabel}</strong>
+        <small>{count ? count+(count===1?' link needs attention':' links need attention') : 'Check all field links'}</small>
+      </span>
+      <span aria-hidden="true">→</span>
+    </button>
+    <div className="rc-summary">
+      <span>{results.length - queue.length - elsewhere.length} linked{waiting>0 && ' · '+waiting+' awaiting InHand'}</span>
+      {!!elsewhere.length && <details><summary>{elsewhere.length} outside InHand</summary>
+        {elsewhere.map(r=><p key={r.item.productId}>{r.item.label} · {r.title}</p>)}
+        {elsewhere.some(r=>r.item.checks?.provider==='Reconeyez') && <a href="https://na.reconeyez.com" target="_blank" rel="noopener noreferrer">Open Reconeyez ↗</a>}
+      </details>}
+    </div>
     {focus ? <dialog className="router-repair" aria-label={'Fix router for A#'+focus.productId} ref={dialog}
       onCancel={event=>{event.preventDefault(); close();}}>
       <div className="rc-dialog-head"><strong>Fix router · A#{focus.productId}</strong>
@@ -126,13 +135,13 @@ export function RouterCheckPanel({details, now, loading, focus, clearFocus, warn
       </div>
       {loading && !busy && <p role="status">Loading router information…</p>}
       {result}
-      {!busy && <button type="button" className="secondary" disabled={disabled}
-        onClick={()=>void run(focus.productId)}>{failed?'Retry this unit':'Check again'}</button>}
+      {!busy && <div className="rc-footer">
+        <button type="button" className="secondary" disabled={disabled}
+          onClick={()=>void run(focus.productId)}>{failed?'Retry this unit':'Check again'}</button>
+        {next && next.item.productId!==focus.productId && !failed && <button type="button" className="secondary" disabled={disabled}
+          onClick={()=>nextFix(next.item.productId)}>Next issue →</button>}
+      </div>}
     </dialog> : result}
-    {!!elsewhere.length && <details><summary>Outside InHand ({elsewhere.length})</summary>
-      {elsewhere.map(r=><p key={r.item.productId}>{r.item.label} · {r.title}</p>)}
-      {elsewhere.some(r=>r.item.checks?.provider==='Reconeyez') && <a href="https://na.reconeyez.com" target="_blank" rel="noopener noreferrer">Open Reconeyez</a>}
-    </details>}
   </section>;
 }
 
