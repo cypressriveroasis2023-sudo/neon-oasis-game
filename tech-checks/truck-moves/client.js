@@ -71,6 +71,8 @@ export function shape(d) {
       extras: list(k.extras).map(x => ({id: text(x.id, 40), tag: text(x.tag, 40)}))})).filter(k => TYPES.includes(k.type)),
     coming: list(d.coming).map(move), sent: list(d.sent).map(move), recent: list(d.recent).map(move),
     fromIt: list(d.from_it).map(x => ({type: text(x.type, 30), tag: text(x.tag, 40), from: text(x.from)})),
+    // signed for from IT but not truck stock (a Helios): with the tech, not counted on the truck
+    held: list(d.held).map(x => ({type: text(x.type, 30), tag: text(x.tag, 40), from: text(x.from)})).filter(x => x.type && x.tag),
     techs: list(d.techs).map(t => ({id: text(t.id, 40), name: text(t.name)})).filter(t => t.id),
   };
 }

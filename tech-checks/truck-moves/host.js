@@ -1,7 +1,7 @@
 // "My truck" for Service techs, on the phone: what is on my truck against the standard,
 // units coming to me, units IT gave me, and giving a unit to another tech.
 // One question per screen, big buttons. The server checks everything again.
-import {truckClient, myUnits} from './client.js?v=truck-extras-v1';
+import {truckClient, myUnits} from './client.js?v=truck-held-v1';
 import {openTicketfreeReturns} from '../ticketfree-returns/host.js';
 import {deviceDraft, transferJpeg} from '../transfers/client.js';
 import {isPhoneSurface} from '../transfers/model.js';
@@ -177,6 +177,15 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
       grid.append(tile);
     }
     body.append(grid);
+    if (data.held.length) {
+      const card = node('section', '', 'tm-card');
+      card.setAttribute('aria-label', 'Also with you');
+      card.append(node('h2', 'Also with you'), node('p', 'You signed for these from IT. They are not part of the truck count.'));
+      const tags = node('div', '', 'tm-tags');
+      for (const u of data.held) tags.append(node('span', unitName(u), 'tm-tag'));
+      card.append(tags);
+      body.append(card);
+    }
     const units = myUnits(data);
     const manage = node('section', '', 'tm-card');
     manage.append(node('h2', 'Manage truck equipment'), node('p', 'Add from IT, return unused equipment to the shop, or hand it to another tech.'));

@@ -6,7 +6,8 @@ export function servicePicker(root,{data,draft,save,redraw,appendEvidence,append
  const dialog=root.closest('dialog'),locked=Boolean(draft.request),fields=node('fieldset');fields.disabled=locked;root.append(fields);
  const change=()=>{save().catch(e=>tell(e.message,true));};
  const render=()=>{change();redraw();if(dialog)dialog.scrollTop=0;};
- const available=data.truck.filter(t=>t.status==='assigned'&&t.unit_tag);
+ // 'held': signed for from IT but not truck stock (a Helios). It can go back unused, never as an installed replacement.
+ const available=data.truck.filter(t=>(t.status==='assigned'||t.status==='held')&&t.unit_tag),installable=available.filter(t=>t.status==='assigned');
  const phone=phoneReturnView();
  const extraActions=[];
  const selected=e=>draft.items.some(i=>selectionKey(i)===selectionKey(e));
@@ -47,11 +48,11 @@ export function servicePicker(root,{data,draft,save,redraw,appendEvidence,append
   },'cos-simple-back'));
   const used=draft.choiceTarget==='used',truck=mode==='truck_return';
   fields.append(node('h2',used?'What did you install?':truck?'Return unused equipment':'What are you bringing back?'));
-  if(phone&&draft.pendingUsedKey){const replacement=available.find(t=>t.equipment_key===draft.pendingUsedKey);if(replacement)fields.append(node('small','Installed '+itemName(replacement)));}
+  if(phone&&draft.pendingUsedKey){const replacement=installable.find(t=>t.equipment_key===draft.pendingUsedKey);if(replacement)fields.append(node('small','Installed '+itemName(replacement)));}
   const search=node('input');search.type='search';search.placeholder='Type a family and unit number';search.value=draft.query||'';search.setAttribute('aria-label','Search equipment');
   const list=node('div','','cos-simple-options'),summary=node('p','','cos-simple-count'),pager=node('div','','cos-return-pager');
   const editing=draft.items.find(i=>i.id===draft.choiceId);
-  const source=used||truck?available:data.equipment.filter(e=>!available.some(t=>selectionKey(t)===selectionKey(e)||(t.family===e.family&&t.unit_tag===e.unit_tag)));
+  const source=used?installable:truck?available:data.equipment.filter(e=>!available.some(t=>selectionKey(t)===selectionKey(e)||(t.family===e.family&&t.unit_tag===e.unit_tag)));
   function picked(e){
    if(used){if(editing)editing.usedKey=e.equipment_key;else draft.pendingUsedKey=e.equipment_key;}
    else if(editing){const at=draft.items.indexOf(editing);draft.items[at]={...e,id:editing.id,source:editing.source,reason:itemReason(editing),usedKey:editing.usedKey||''};}

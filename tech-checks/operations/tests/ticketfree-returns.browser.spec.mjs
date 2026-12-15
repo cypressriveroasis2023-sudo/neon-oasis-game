@@ -235,6 +235,20 @@ test('Service can restart one unit in a batch without clearing the other unit or
  expect(await page.evaluate(writes)).toHaveLength(0);
 });
 
+test('a unit signed for from IT that is not truck stock can go back unused',async({page})=>{
+ await setup(page);await page.evaluate(()=>returnFixture.truck.push({family:'Helios',unit_tag:'012',equipment_key:'helios:012',status:'held',place:'held'}));
+ await open(page);await page.getByRole('button',{name:'Return unused equipment',exact:true}).click();
+ await expect(page.getByRole('checkbox',{name:'Return Helios 012',exact:true})).toBeEnabled();
+ expect(await page.evaluate(writes)).toHaveLength(0);
+});
+test('a unit signed for from IT that is not truck stock is never offered as the installed unit',async({page})=>{
+ await setup(page);await page.evaluate(()=>returnFixture.truck.push({family:'Helios',unit_tag:'012',equipment_key:'helios:012',status:'held',place:'held'}));
+ await open(page);await page.getByRole('button',{name:'Swap equipment',exact:true}).click();await page.getByRole('button',{name:/^I installed from my truck:/}).click();
+ await expect(page.getByRole('button',{name:'Select Ranger 002',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Select Helios 012',exact:true})).toHaveCount(0);
+ expect(await page.evaluate(writes)).toHaveLength(0);
+});
+
 test('My truck return entry opens unused truck equipment without moving stock',async({page})=>{
  await setup(page);
  await page.evaluate(async()=>{const {openTicketfreeReturns}=await import('/tech-checks/ticketfree-returns/host.js');openTicketfreeReturns(TechCheckContext,{startWithUnusedReturn:true});});
@@ -306,6 +320,19 @@ test.describe('One question at a time on phones',()=>{
   await heading(page,'Is the return list correct?');await expect(page.locator('.cos-ticketfree-section li')).toHaveCount(1);
   await expect(page.locator('.cos-ticketfree-section li')).toContainText('Spotter 257HDC2');
   await tap(page,'Continue');await expect(page.getByText('1 photo(s) in this draft')).toBeVisible();expect(await page.evaluate(writes)).toHaveLength(0);
+ });
+ test('on a phone a unit signed for from IT is not offered as installed in a swap',async({page})=>{
+  await setup(page);await page.evaluate(()=>returnFixture.truck.push({family:'Helios',unit_tag:'012',equipment_key:'helios:012',status:'held',place:'held'}));
+  await open(page);await tap(page,'Swap equipment');
+  await expect(page.getByRole('button',{name:'Select Ranger 002',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Select Helios 012',exact:true})).toHaveCount(0);
+ });
+ test('on a phone a unit signed for from IT goes back unused with its own key',async({page})=>{
+  await setup(page);await page.evaluate(()=>returnFixture.truck.push({family:'Helios',unit_tag:'012',equipment_key:'helios:012',status:'held',place:'held'}));
+  await open(page);await tap(page,'Return unused equipment');await tap(page,'Select Helios 012');
+  await photoAndReview(page);await tap(page,'Save return');await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
+  const calls=await page.evaluate(writes);expect(calls).toHaveLength(1);expect(calls[0].args.p_items[0]).toMatchObject({returned_key:'helios:012'});
+  expect(calls[0].args.p_items[0].used_key||null).toBeNull();
  });
  test('an unmatched unused truck unit stays in identity review after restarting intake',async({page})=>{
   await setup(page);await open(page);await tap(page,'Return unused equipment');await tap(page,'Select Sniper 001');

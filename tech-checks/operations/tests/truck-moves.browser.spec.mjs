@@ -5,15 +5,15 @@ import {mountServiceBasics} from './helpers/service-basics-fixture.mjs';
 // page follows the same rules as public.truck_*_v1, so every screen and every write is real.
 const photo = {name: 'unit.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAwAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDiqKKK8A/WwooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAP/9k=', 'base64')};
 
-async function setup(page, {coming = [], fromIt = [], extras = {}} = {}) {
+async function setup(page, {coming = [], fromIt = [], extras = {}, held = []} = {}) {
   await mountServiceBasics(page);
-  await page.evaluate(({coming, fromIt, extras}) => {
-    const f = window.truck = {calls: [], coming, fromIt, sent: [], recent: [], fail: null,
+  await page.evaluate(({coming, fromIt, extras, held}) => {
+    const f = window.truck = {calls: [], coming, fromIt, held, sent: [], recent: [], fail: null,
       units: {Sniper: '332', Ranger: '008', Spotter: '268', 'Solar Spotter': ''}, extras, required: {Sniper: 1, Ranger: 1, Spotter: 1, 'Solar Spotter': 1}};
     const shape = () => ({me: {id: fixture.actor, name: 'Josh Mireles'},
       kinds: Object.keys(f.units).map(type => ({type, required: f.required[type], have: (f.units[type] ? 1 : 0) + (f.extras[type] || []).length,
         slot: f.units[type] ? {tag: f.units[type]} : null, slot_used: false, extras: (f.extras[type] || []).map(tag => ({id: type + tag, tag}))})),
-      coming: f.coming, sent: f.sent, recent: f.recent, from_it: f.fromIt, techs: [{id: 'abel-id', name: 'Abel Cervantes'}]});
+      coming: f.coming, sent: f.sent, recent: f.recent, from_it: f.fromIt, held: f.held, techs: [{id: 'abel-id', name: 'Abel Cervantes'}]});
     const db = TechCheckContext.db, original = db.rpc;
     db.rpc = async (name, args) => {
       if (!name.startsWith('truck_')) return original(name, args);
@@ -35,7 +35,7 @@ async function setup(page, {coming = [], fromIt = [], extras = {}} = {}) {
     };
     db.storage.from = () => ({upload: async path => { (f.uploads ||= []).push(path); return {}; }, createSignedUrl: async () => ({data: {signedUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}})});
     window.dispatchEvent(new CustomEvent('techcheck:data-refreshed'));
-  }, {coming, fromIt, extras});
+  }, {coming, fromIt, extras, held});
 }
 const open = async page => { await page.getByRole('button', {name: /My truck/}).click(); await expect(page.getByRole('heading', {name: 'My truck'})).toBeVisible(); };
 const writes = page => page.evaluate(() => truck.calls.filter(c => c.name !== 'truck_my_v1'));
@@ -156,6 +156,28 @@ test('a unit IT handed over goes on the truck with one tap', async ({page}) => {
   await expect(page.locator('.tm-status')).toHaveText('Solar Spotter 039 is on your truck.');
   await expect(page.getByLabel('Solar Spotter: has 1 of 1')).toBeVisible();
   expect((await writes(page))[0]).toMatchObject({name: 'truck_put_from_it_v1', args: {p_type: 'Solar Spotter', p_tag: '039'}});
+});
+
+for (const [label, size] of [['desktop', {width: 1280, height: 900}], ['phone', {width: 390, height: 844}]]) {
+  test(`${label}: a unit signed for from IT that is not truck stock shows under Also with you and not in the count`, async ({page}) => {
+    await page.setViewportSize(size);
+    await setup(page, {held: [{type: 'Helios', tag: '012', from: 'Teddy Hopper', handoff_id: 'h-1'}]});
+    await open(page);
+    const card = page.getByRole('region', {name: 'Also with you'});
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('You signed for these from IT. They are not part of the truck count.');
+    await expect(card).toContainText('Helios 012');
+    await expect(page.getByLabel('Sniper: has 1 of 1')).toBeVisible();
+    const box = await card.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(size.width + 1);
+    expect(await writes(page)).toEqual([]);
+  });
+}
+test('no Also with you card when nothing extra was signed for', async ({page}) => {
+  await setup(page);
+  await open(page);
+  await expect(page.getByRole('region', {name: 'Also with you'})).toHaveCount(0);
 });
 
 test('phone Move or return opens the selected task and shows one physical check at a time', async ({page}) => {

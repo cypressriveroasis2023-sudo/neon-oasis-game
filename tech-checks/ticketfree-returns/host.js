@@ -1,6 +1,6 @@
 import {ticketfreeClient} from './client.js?v=simple-20261020';
 import {batchDraft,prepareBatch,reasonLabel,savedReturnReason} from './batch-model.js?v=simple-20261020';
-import {servicePicker} from './service-picker.js?v=phone-20261208';
+import {servicePicker} from './service-picker.js?v=held-20261215';
 import {phoneReturnView,intakeSteps} from './phone-steps.js';
 import {INTAKE_CHECKS,stateLabel,freshDraft,assertIntake} from './model.js?v=multi-20261020';
 import {deviceDraft,transferJpeg} from '../transfers/client.js';

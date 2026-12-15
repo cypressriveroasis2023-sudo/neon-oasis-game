@@ -6,7 +6,7 @@ import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=hino-tr
 import {canRecordReceipt,isPhoneSurface} from '../transfers/model.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
-import {truckClient} from '../truck-moves/client.js?v=truck-extras-v1';
+import {truckClient} from '../truck-moves/client.js?v=truck-held-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import '../cos-look/service.js?v=cos-glow-20261215'; // the COS look and icons on the rest of the home
 
