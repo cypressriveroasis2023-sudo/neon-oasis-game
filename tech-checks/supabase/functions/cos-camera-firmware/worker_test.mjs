@@ -13,7 +13,7 @@ const reading={model,serial,version,progress:{phase:'idle'},offer:{HasNewVersion
 async function run({j={},r={},opts={}}={}) {
   const calls=[];
   await advance({...job,...j},{
-    enabled:true,registry:async()=>camera,badFiles:async()=>new Set(),read:async()=>({...reading,...r}),
+    enabled:true,registry:async()=>camera,evidence:async()=>({decision:'clear'}),read:async()=>({...reading,...r}),
     save:async(state,note,observed,pct)=>{ calls.push({state,note,observed,pct});return true; },
     upgrade:async()=>{ calls.push({state:'PUT'});return 'accepted'; },...opts,
   },now);
@@ -30,7 +30,7 @@ test('exact current serial and model + compatible live offer precede durable sta
     assert.deepEqual((await run({r})).map(c=>c.state),['held']);
   }
   for(const opts of [{enabled:false},{registry:async()=>({...camera,device_type:'NVR'})},{registry:async()=>({...camera,unit_key:'NEW'})},
-    {badFiles:async()=>new Set([latest])},{badFiles:async()=>{throw Error()}}]){
+    {evidence:async()=>({decision:'hold'})},{evidence:async()=>{throw Error()}}]){
     assert.deepEqual((await run({opts})).map(c=>c.state),['held']);
   }
   let puts=0;
@@ -41,9 +41,9 @@ test('progress cannot mistake unknowns, malformed dates, older or cross-platform
   for(const code of [null,false,'',1.01,'2.9']) assert.equal(step(code).phase,'unknown');
   for(const target of ['anything.261120',latest.replace('6213','6202'),latest.replace('261102','261131'),version,version.replace('260917','250917')])
     assert.equal(compatible(version,target),false);
-  assert.equal(assess(reading,new Set([latest])).state,'cloud_bad');
-  assert.equal(assess({...reading,offer:{}},new Set()).state,'no_cloud');
-  assert.equal(assess({...reading,offer:{HasNewVersion:0}},new Set()).state,'current');
+  assert.equal(assess(reading,{decision:'hold'}).state,'cloud_bad');
+  assert.equal(assess({...reading,offer:{}},{decision:'clear'}).state,'no_cloud');
+  assert.equal(assess({...reading,offer:{HasNewVersion:0}},{decision:'clear'}).state,'current');
   assert.equal(assess(reading,null).state,'blocked');
 });
 test('interrupted launch, lost acknowledgement and offline recovery never trigger a second PUT',async()=>{
@@ -78,4 +78,23 @@ test('no credential, lease or operator details in public view and no fabricated 
     {ID:1,SerialNumber:'duplicate'},{ID:2,SerialNumber:' '},{ID:0,SerialNumber:serial},{ID:33,SerialNumber:serial}]);
   assert.equal(rows.length,1);assert.equal(rows[0].model,model);assert.equal(rows[0].state,'unsupported');
   assert.equal(rows[0].verified,false);
+});
+
+test('one rejection on a different path requires the exact reviewed receipt, a fresh offer and idle status',async()=>{
+  const gate={decision:'review',reviewKey:98,note:'An earlier camera rejected this build from another version.'};
+  const opts={evidence:async()=>gate};
+  const j={review_key:98};
+  assert.equal(assess(reading,gate).state,'review_one');
+  assert.equal(assess({...reading,version:latest},{decision:'hold'}).state,'current');
+  assert.equal(assess({...reading,version:version.replace('.6.9.', '.6.8.')},gate).state,'cloud_bad');
+  for(const progress of [null, step(5),step(11),step(4),step(14),step(1003),step(0)]) {
+    assert.notEqual(assess({...reading,progress},gate).state,'review_one');
+  }
+  for(const invalid of [{},null,{...gate,reviewKey:0},{...gate,note:''},{...gate,reviewKey:'98'}])
+    assert.equal(assess(reading,invalid).state,'blocked');
+  for(const input of [{opts},{opts,j:{review_key:91}},{j},{j,opts,r:{progress:step(5)}},
+      {j,opts,r:{version:version.replace('260917','260915')}},{j,opts:{evidence:async()=>({decision:'hold'})}}])
+    assert.deepEqual((await run(input)).map(x=>x.state),['held']);
+  assert.deepEqual((await run({opts,j})).map(x=>x.state),['starting','PUT','downloading']);
+  assert.equal('review_key' in view({...job,...j}),false);
 });

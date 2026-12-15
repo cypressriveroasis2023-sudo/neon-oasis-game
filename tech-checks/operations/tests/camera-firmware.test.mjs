@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {fwWord, fwBusy, fwCanUpdate, fwSummary, fwBuild, fwName, fwProgress, fwChips} from '../src/cosBoard/boardFirmware.ts';
+import {fwWord, fwBusy, fwCanUpdate, fwCanReview, fwSummary, fwBuild, fwName, fwProgress, fwChips} from '../src/cosBoard/boardFirmware.ts';
 import {parseCheck, parseJobs, checkFirmware, enqueueFirmware, firmwareJobs} from '../src/cameraFirmware.ts';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -37,7 +37,53 @@ test('a live, verified cloud offer is required for both individual and group upd
     assert.equal(c.state,'blocked');
     assert.equal(fwCanUpdate(c,true),false);
   }
-  assert.equal(fwWord(cam('cloud_bad')).text,'Cloud file rejected');
+  assert.equal(fwWord(cam('cloud_bad')).text,'Build on hold');
+});
+
+test('a single rejection on another path is a warning and never qualifies for a bulk update', () => {
+  const note='Another camera rejected this offer from an earlier version.';
+  const four=[1,2,3,4].map(id=>checked(cam('review_one',{id,serial:'TEST000'+id,reviewKey:71,note})));
+  for(const c of four){
+    assert.equal(c.note,note);
+    assert.equal(c.reviewKey,71);
+    assert.equal(fwCanReview(c,true),true);
+    assert.equal(fwCanReview(c,false),false);
+    assert.equal(fwCanUpdate(c,true),false);
+    assert.equal(fwWord(c).tone,'warn');
+  }
+  assert.equal(fwSummary(four).tone,'warn');
+  assert.match(fwSummary(four).text,/Choose one camera/);
+  assert.deepEqual(fwChips(four),[{text:'4 to review individually',tone:'warn'}]);
+  assert.match(fwSummary([receipt('failed'),...four.slice(1)]).text,/Update failed/);
+  assert.equal(fwCanReview(checked(cam('cloud_bad',{reviewKey:71})),true),false);
+});
+
+test('a review must have exact evidence and a matching camera, and can only send one camera', async () => {
+  const c=cam('review_one',{reviewKey:71,note:'Another camera rejected this build.'});
+  const sent=[];
+  const fake=async(url,init)=>{
+    sent.push(JSON.parse(init.body));
+    return Response.json({ok:true,jobs:[receipt('queued')]});
+  };
+  for(const shape of [
+    ...[null,undefined,-1,0,1.5,'71',true,Number.MAX_SAFE_INTEGER+1].map(reviewKey=>({reviewKey})),
+    {state:'update'},{serial:null},{actualModel:'OTHER'},{actualSerial:'TEST0002'},{model:' '},
+    {version:null},{latest:c.version},{latest:null},{verified:false},
+  ]){
+    const invalid={...c,...shape};
+    const blocked=checked(invalid);
+    assert.equal(blocked.state,'blocked');
+    assert.equal(fwCanReview(blocked,true),false);
+    assert.equal((await enqueueFirmware(unit,[invalid],fake,'tok')).ok,false);
+  }
+  for(const other of [cam('update',{id:2}),{...c,id:2}]){
+    assert.equal((await enqueueFirmware(unit,[c,other],fake,'tok')).ok,false);
+    assert.equal((await enqueueFirmware(unit,[other,c],fake,'tok')).ok,false);
+  }
+  assert.equal(sent.length,0);
+  assert.equal((await enqueueFirmware(unit,[checked(c)],fake,'tok')).ok,true);
+  const {id,model,serial,version,latest,reviewKey}=c;
+  assert.deepEqual(sent,[{action:'enqueue',unit,cameras:[{id,model,serial,version,latest,reviewKey}]}]);
 });
 
 test('tiles present readable camera names and build dates', () => {

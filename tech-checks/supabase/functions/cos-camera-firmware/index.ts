@@ -5,7 +5,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
 import { step, type Step } from './firmware.ts';
-import { advance, assess, bound, compatible, matches, recorderInventory, view, type Camera, type Job, type Reading } from './worker.ts';
+import { advance, assess, bound, compatible, matches, recorderInventory, view, type Camera, type Job, type Reading, type Evidence } from './worker.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -117,10 +117,15 @@ Deno.serve(async request => {
     if (error) throw new Error(name);
     return data;
   }
-  async function badFiles() {
-    const rows = await rpc('cos_cam_firmware_bad_files_v1');
-    if (!Array.isArray(rows)) throw new Error('Missing file history');
-    return new Set<string>(rows.filter(x => x?.target && x.fails>0).map(x=>String(x.target)));
+  async function evidence(id:number, key:string, model:string|null, serial:string|null, from:string|null, to:unknown, job:string|null=null):Promise<Evidence|null> {
+    if (!model || !serial || !from || typeof to!=='string' || !compatible(from,to)) return null;
+    const g=await rpc('cos_fw_offer_v1',{p_camera:id,p_unit:key,p_model:model,p_serial:serial,
+      p_version:from,p_target:to,p_job:job});
+    if (g?.decision==='clear') return {decision:'clear'};
+    if (g?.decision==='hold') return {decision:'hold',note:typeof g.note==='string'?g.note:undefined};
+    if (g?.decision==='review' && Number.isSafeInteger(g.reviewKey) && g.reviewKey>0 && typeof g.note==='string' && g.note.trim())
+      return {decision:'review',reviewKey:g.reviewKey,note:g.note};
+    return null;
   }
   if (action === 'jobs') {
     try { return reply({ok:true,jobs:(await rpc('cos_fw_list_v1')).map(view)}); }
@@ -134,9 +139,17 @@ Deno.serve(async request => {
           ![c.model,c.serial,c.version,c.latest].every(x => typeof x==='string' && field(x)===x) ||
           !compatible(c.version,c.latest))) return reply({error:unauthorizedStart},400);
     try {
-      const bad = await badFiles();
-      if (items.some(c => bad.has(c.latest))) return reply({error:'A camera rejected this build. Wait for a new cloud offer.'},409);
+      // The database repeats this test under the target lock at enqueue and launch.
+      const changed='The firmware check changed. Check again and review the camera before continuing.';
+      for (const c of items) {
+        const gate=await evidence(c.id,unit,c.model,c.serial,c.version,c.latest);
+        if (!gate || gate.decision==='hold' || (gate.decision==='review'
+          ? items.length!==1 || gate.reviewKey!==c.reviewKey : 'reviewKey' in c))
+          return reply({error:gate?.decision==='hold' && gate.note || changed},409);
+      }
       const {data,error} = await db.rpc('cos_fw_enqueue_v1',{p_unit:unit,p_cameras:items,p_user:who.id,p_email:who.email});
+      if (error?.message==='firmware review changed' || (error?.code==='23505' && error.message?.includes('fw_review_target')))
+        return reply({error:changed},409);
       if (error?.message === 'unit busy' || error?.code === '23505')
         return reply({error:'An update is pending on this unit. Open Firmware activity.'},409);
       if (error?.message?.includes('identity')) return reply({error:'Camera identity changed. Check firmware again.'},409);
@@ -220,7 +233,7 @@ Deno.serve(async request => {
     const results = await Promise.allSettled(work.map(async j => {
       let session: Session | undefined;
       return advance(j,{
-        enabled: mayRun(j.unit), badFiles,
+        enabled: mayRun(j.unit), evidence:()=>evidence(j.camera_id,j.unit,j.model,j.serial,j.version,j.latest,j.id),
         registry: async () => {
           const {data,error} = await db.from('camera_devices').select(columns).eq('id',j.camera_id).maybeSingle();
           if (error) throw new Error('Registry');
@@ -247,7 +260,6 @@ Deno.serve(async request => {
     .eq('activation_state','active').order('device_name');
   if (error) return reply({error:'Camera records unavailable. Check again.'},503);
   const cams = ((data ?? []) as Camera[]).filter(c=>c.device_type!=='NVR' && !/^ALI-(NR|HR)/i.test(c.device_model ?? ''));
-  const bad = await badFiles().catch(()=>null);
   async function check(c: Camera) {
     const row = {id:c.id,camera:c.device_name,model:c.device_model,serial:c.device_serial,verified:false,
       version:null,latest:null,state:'unknown',note:null,progress:null,last:null};
@@ -266,7 +278,7 @@ Deno.serve(async request => {
       const r = await read(await open(c,false),c,true);
       if (!matches(c,r)) return {...row,last,actualModel:r.model,actualSerial:r.serial,state:'blocked',
         note:'The live model and serial number must both match the camera record.'};
-      const result = assess(r,bad);
+      const result = assess(r,await evidence(c.id,c.unit_key,r.model,r.serial,r.version,r.offer?.NewFirmwareVersion).catch(()=>null));
       if (r.version && result.state!=='updating' && !await record(c,r,at).catch(()=>false)) {
         return {...row,last,verified:true,version:r.version,progress:r.progress,state:'blocked',
           note:'The camera answered, but COS could not confirm this reading in inventory. Check Firmware activity and try again.'};
