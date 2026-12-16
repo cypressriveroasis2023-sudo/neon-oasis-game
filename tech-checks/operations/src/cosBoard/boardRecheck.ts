@@ -1,0 +1,58 @@
+// A camera can be up while Star4Live calls it offline (James, 16 Dec 2026: "Why am I still seeing things offline when I
+// can get to it from the web link on COS? There has to be a way to make this to where I can press a button and fix it.").
+// Helios 015 Cam 001 answered on its own port 1400 for two days while its Star4Live cloud link was down. The card
+// now weighs COS's own check of the camera's own port beside Star4Live, and Recheck cameras asks both again now.
+// Pure: the board passes in what it has, nothing here reads the network.
+
+/** COS checks every camera port every 15 minutes; two missed rounds and the reading no longer counts. */
+export const PORT_FRESH_MS = 35 * 60 * 1000;
+
+export type PortCheck = {id: number; unit: string; name: string; port: number; star: 'online' | 'offline' | 'unknown';
+  starOnlineAt: string | null; open: boolean | null; at: string | null};
+export type LiveCamera = {id: number; name: string; port: number; open: boolean; web: number | null;
+  star: 'online' | 'offline' | 'unknown'; starLive: boolean; starOnlineAt: string | null; verdict: 'online' | 'reachable' | 'offline' | 'unknown'};
+export type LiveCheck = {unit: string; checkedAt: string; starRead: boolean; cameras: LiveCamera[]};
+export type CardCamera = {st: 1 | 0 | null; p?: number};
+export type CamState = {status: 'Online' | 'Offline' | 'Reachable' | 'No reading'; tone: 'ok' | 'bad' | 'warn' | 'unk'; note: string};
+
+const sec = (iso: string | null | undefined) => { const t = iso ? Date.parse(iso) : NaN; return Number.isFinite(t) ? t / 1000 : 0; };
+
+/**
+ * What one camera row says. A live Recheck wins over everything; then a fresh COS port check can lift Star4Live's
+ * Offline to Reachable. It never turns a Star4Live Online into anything else, and never claims Online on its own:
+ * an open port means the camera answers, not that Star4Live records or alerts on it.
+ */
+export function camState(c: CardCamera, port: PortCheck | null | undefined, live: LiveCamera | null | undefined,
+  liveAt: string | null | undefined, now: number, when: (sec: number) => string): CamState {
+  const base: CamState = c.st === 1 ? {status: 'Online', tone: 'ok', note: ''} : c.st === 0 ? {status: 'Offline', tone: 'bad', note: ''} : {status: 'No reading', tone: 'unk', note: ''};
+  const at = liveAt ? when(sec(liveAt)) : '';
+  if (live) {
+    const down = live.starOnlineAt ? ' since ' + when(sec(live.starOnlineAt)) : '';
+    if (live.verdict === 'online') return {status: 'Online', tone: 'ok', note: c.st === 0 ? 'Star4Live says online again (checked ' + at + '). The unit list catches up on its next read.' : 'Checked ' + at + '.'};
+    if (live.verdict === 'reachable') return {status: 'Reachable', tone: 'warn',
+      note: 'Camera answered on port ' + live.port + ' at ' + at + ', but Star4Live ' + (live.starLive ? 'still says' : 'last said') + ' offline' + down + '. Its cloud link is down, not the camera.'};
+    if (live.verdict === 'offline') return {status: 'Offline', tone: 'bad', note: 'No answer on port ' + live.port + ' at ' + at + ', and Star4Live says offline' + down + '.'};
+    return {...base, note: !live.open ? 'No answer on port ' + live.port + ' at ' + at + '. Star4Live could not be read just now.' : 'Port ' + live.port + ' opened at ' + at + ', but the camera page did not answer.'};
+  }
+  if (c.st !== 0 || !port || port.open !== true || !port.at || now - Date.parse(port.at) > PORT_FRESH_MS || port.star === 'online') return base;
+  return {status: 'Reachable', tone: 'warn',
+    note: 'Camera answered on port ' + port.port + ' at ' + when(sec(port.at)) + ', but Star4Live says offline' + (port.starOnlineAt ? ' since ' + when(sec(port.starOnlineAt)) : '') + '. Its cloud link is down, not the camera.'};
+}
+
+/** The board's key for a camera: its unit and its port. */
+export const portKey = (unit: string, port: number) => String(unit || '').trim().replace(/\s+/g, ' ').toUpperCase() + '|' + port;
+
+/** One line under the button after a Recheck, so the result is said even when nothing on the rows changed. */
+export function recheckLine(live: LiveCheck, when: (sec: number) => string): string {
+  const cams = live.cameras, n = (v: string) => cams.filter(c => c.verdict === v).length;
+  const parts = [n('online') && n('online') + ' online', n('reachable') && n('reachable') + ' reachable with Star4Live down', n('offline') && n('offline') + ' not answering', n('unknown') && n('unknown') + ' unclear'].filter(Boolean);
+  return 'Checked ' + when(sec(live.checkedAt)) + ': ' + (parts.join(', ') || 'no cameras') + '.' + (live.starRead ? '' : ' Star4Live could not be read just now, so its last reading is used.');
+}
+
+export const RECHECK_CSS = `
+.cst.warn{color:var(--warn)}
+#cosb #cameraRows .cst.warn{--state:#fbbf24}
+#cosb #cameraRows .recheck{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px}
+#cosb #cameraRows .recheck .lk{min-height:44px}
+#cosb #cameraRows .recheck .note{flex:1 1 220px;margin:0}
+`;

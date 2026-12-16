@@ -37,6 +37,7 @@ import {MATCH_CSS, makeMatch} from './boardMatch';
 import {footageAddress, footageCustomer, footageSource, footageSuggestions, footageUnitKey, footageUnitMatches} from '../footageSearch';
 import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
+import {RECHECK_CSS, camState, portKey, recheckLine} from './boardRecheck';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -603,7 +604,7 @@ const STAND_CSS = `
 .pin circle.standpin{stroke:#060a11;stroke-width:2}
 .pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + RECHECK_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -1685,19 +1686,24 @@ function camsBox(v){
   const camLinks = c => !nvrOnly(v) && v.u.s!=="a" && ip && c.p ? h("span",{class:"camlinks"},
     h("a",{class:"lk camlk",href:"http://"+ip+":"+c.p,target:"_blank",rel:"noopener noreferrer"},"Web"),
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
+  /* James, 16 Dec 2026: a camera can be up while Star4Live calls it offline. COS's own check of the camera's own port,
+     and a Recheck pressed here, can show it as Reachable; Star4Live's own Online is never overruled. */
+  const live = S.ccLive && unitKeyOf(S.ccLive.unit)===unitKeyOf(v.k) ? S.ccLive : null;
   const rows=list.map(c=>{
-    const status=c.st===1 ? "Online" : c.st===0 ? "Offline" : "No reading";
-    const meta=[c.type,c.model,c.fw ? "Firmware "+c.fw : "",c.st===0 && c.lo ? "Offline since "+when(c.lo) : "",
-      c.st===0 && v.u.s==="v" && v.u.t ? "Star4Live read "+when(v.u.t) : ""].filter(Boolean).join(" · ");
-    return deviceRow(c.name, status, meta, camAddr(ip,c), camLinks(c));
+    const cs = v.u.s==="v" && c.p ? camState(c, S.cc && S.cc.get(portKey(v.k, c.p)), live && live.cameras.find(x=>x.port===c.p), live && live.checkedAt, Date.now(), when)
+      : {status: c.st===1 ? "Online" : c.st===0 ? "Offline" : "No reading", tone:"", note:""};
+    const meta=[c.type,c.model,c.fw ? "Firmware "+c.fw : "",cs.status==="Offline" && c.lo ? "Offline since "+when(c.lo) : "",
+      cs.note || (c.st===0 && v.u.s==="v" && v.u.t ? "Star4Live read "+when(v.u.t) : "")].filter(Boolean).join(" · ");
+    return deviceRow(c.name, cs.status, meta, camAddr(ip,c), camLinks(c));
   });
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
+    recheckBar(v, list),
     nvr && ip ? h("div",{class:"camaddr ports nvrweb","aria-label":"Recorder links"},...nvrLinks(ip)) : null,
     v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, speakerRow(v, ip),
     v.u.t ? h("p",{class:"note",text:"Camera list read "+when(v.u.t)+"."}) : null);
 }
 function deviceRow(name,status,meta,address,links,icon="cam"){
-  const tone=status==="Online" ? "ok" : status==="Offline" ? "bad" : "unk";
+  const tone=status==="Online" ? "ok" : status==="Offline" ? "bad" : status==="Reachable" ? "warn" : "unk";
   return h("div",{class:"cam",role:"group","aria-label":name},
     h("div",{class:"device-head"},boldIcon(icon),h("b",{text:name}),h("span",{class:"cst "+tone,text:status})),
     meta ? h("p",{class:"device-note",text:meta}) : null,
@@ -1904,6 +1910,33 @@ async function loadSpeakers(){
   if(!hooks || typeof hooks.loadSpeakers!=="function") return;
   try{ const res = await hooks.loadSpeakers(); if(!res || res.ok!==true) return;
     S.spk = new Map(res.speakers.map(x=>[unitKeyOf(x.unit), x])); render(); }catch(_){ /* the card simply leaves the speaker out */ }
+}
+/* Camera port checks (James, 16 Dec 2026): COS's own 15-minute check of each Star4Live camera's own port, read with
+   the speakers. Best effort: without it the card shows Star4Live alone, as before. */
+async function loadCamChecks(){
+  if(!hooks || !hooks.recheck || typeof hooks.recheck.read!=="function") return;
+  try{ const res = await hooks.recheck.read(); if(!res || res.ok!==true) return;
+    S.cc = new Map(res.cameras.map(x=>[portKey(x.unit, x.port), x])); render(); }catch(_){ /* Star4Live alone */ }
+}
+const canRecheck = (v, list) => !!(hooks && hooks.recheck && typeof hooks.recheck.check==="function") && v.u.s==="v" && !v.mhOnly && !nvrOnly(v) && list.some(c=>c.p);
+function recheckBar(v, list){
+  if(!canRecheck(v, list)) return null;
+  const mine = S.ccRun && S.ccRun.unit===v.id ? S.ccRun : null, busy = !!(mine && mine.state==="run");
+  const live = S.ccLive && unitKeyOf(S.ccLive.unit)===unitKeyOf(v.k) ? S.ccLive : null;
+  const said = busy ? "Opening each camera's port and asking Star4Live…" : mine && mine.state==="fail" ? mine.said : live ? recheckLine(live, when)
+    : "Checks each camera's own web port now and asks Star4Live again.";
+  return h("div",{class:"recheck"},h("button",{class:"lk",type:"button",disabled:busy,"aria-busy":String(busy),onclick:()=>recheckCams(v)},busy ? "Checking…" : "Recheck cameras"),
+    h("p",{class:"note"+(mine && mine.state==="fail" ? " s-down" : ""),role:"status",text:said}));
+}
+async function recheckCams(v){
+  if(S.ccRun && S.ccRun.state==="run") return;
+  S.ccRun={unit:v.id, state:"run"}; drawPanel();
+  try{
+    const res = await hooks.recheck.check(v.k);
+    if(res && res.ok===true){ S.ccLive=res.data; S.ccRun={unit:v.id, state:"done"}; }
+    else S.ccRun={unit:v.id, state:"fail", said:(res && res.error) || "The camera check did not answer. Try again."};
+  }catch(err){ S.ccRun={unit:v.id, state:"fail", said:(err && err.message) || "The camera check did not answer. Try again."}; }
+  drawPanel();
 }
 function speakerOf(v){
   if(!S.spk || !isHelios(v) || v.mhOnly) return null;
@@ -4059,11 +4092,11 @@ if (MGK && hooks.startView==="manager" && matchMedia(MANAGER_PHONE_MEDIA).matche
   queueMicrotask(()=>hooks.onTechCheck(true));
 } else setView(MGK && (hooks.startView==="manager" || detail) ? "manager" : hooks.startView==="cams" ? "cams" : "board");
 tvStart();
-void loadRouters(); void loadSpeakers();
+void loadRouters(); void loadSpeakers(); void loadCamChecks();
 void loadFix();
 const fixTick=setInterval(()=>{ if(!FX.busy && !TR.loading) void loadFix(); }, 15*60000);
 cleanups.push(()=>clearInterval(fixTick));
-const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
+const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); void loadCamChecks(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
 void loadDown(); void loadSd(); void loadWall(); void loadFoot(); void loadMotion();
 const wallTick=setInterval(()=>{ void loadWall(); }, 20*60000);
