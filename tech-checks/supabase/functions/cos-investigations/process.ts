@@ -9,6 +9,7 @@ export interface Window {
 }
 export interface Task {
   archive?: string;
+  authorized?: { clipId: number; ownerId: string; sha256: string };
   cameraId: number;
   camera: string;
   unit: string;
@@ -54,6 +55,7 @@ export interface Work {
   report?: Record<string, string>;
 }
 export interface Jobs {
+  selected?: (db: any, job: string, revision: number) => Promise<Task[]>;
   sources: (
     db: any,
     w: { site: string; begin: number; end: number; unit?: string },
@@ -170,9 +172,29 @@ function finish(w: Work) {
     work: w,
   };
 }
-export async function step(db: any, j: { id: string; phase: string; work: Work; attempts?: number }, jobs: Jobs): Promise<any> {
+export async function step(db: any, j: { id: string; phase: string; work: Work; attempts?: number; revision?: number; owner_id?: string }, jobs: Jobs): Promise<any> {
   const w = j.work;
   if (j.phase === 'sources') {
+    // A verified historical export can support an owner refinement even when
+    // today's camera placement cannot authorize historical live-device playback.
+    // Never promote the archive reference to a live camera assignment.
+    if (jobs.selected) {
+      const saved = await jobs.selected(db, j.id, j.revision!);
+      if (saved.length) {
+        if (saved.length > 12 || saved.some(t => !t.authorized || t.authorized.ownerId !== j.owner_id ||
+          !t.archive?.startsWith('drive:') || !Number.isSafeInteger(t.begin) || t.begin < w.begin ||
+          !(t.seconds > 0 && t.seconds <= 120) || t.begin + t.seconds > w.end)) {
+          throw Error('Unverified saved evidence');
+        }
+        w.tasks = saved;
+        w.cameras = [];
+        w.pending = [];
+        w.total = saved.length;
+        w.timeline = saved.map(t => ({at:iso(t.begin),source:'COS archive',text:t.camera + ' · selected recording'}));
+        w.gaps = ['Only the selected historical camera exports are included. Coverage between them is incomplete.'];
+        return { phase:'collect',progress:40,stage:'Checking selected camera exports',work:w };
+      }
+    }
     const s = await jobs.sources(db, { site: w.site, unit: w.unit, begin: w.begin, end: w.end }, j.id);
     w.gaps = s.gaps.slice();
     if (s.hold) {

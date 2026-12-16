@@ -275,3 +275,21 @@ test('Print order gives selected key views priority without changing stored evid
   assert.deepEqual(evidence.map(e=>e.id),[0,1,2,3]);
   assert.equal(out.timeline[0].at,'early');
 });
+
+test('Restricted historical exports never give access to live cameras or trigger a wider search', async () => {
+  const input = () => ({id:owner,owner_id:owner,revision:10,phase:'sources',work:{begin:1800,end:2100}});
+  const saved = {begin:1810,seconds:20,camera:'Example cam',archive:'drive:sampleID/UNIT',authorized:{ownerId:owner}};
+  const result = await step({},input(),{selected:async(_db,id,rev)=>{
+    assert.equal(id,owner);
+    assert.equal(rev,10);
+    return [saved];
+  }});
+  assert.equal(result.phase,'collect');
+  assert.deepEqual(result.work.tasks,[saved]);
+  assert.deepEqual(result.work.cameras,[]);
+  assert.equal(result.work.timeline.length,1);
+  assert.ok(!JSON.stringify(result.work.timeline).includes('drive:'));
+  for(const change of [{begin:2095},{archive:'https://example.org/link'},{authorized:{ownerId:intruder}},{authorized:null}]){
+    await assert.rejects(step({},input(),{selected:async()=>[{...saved,...change}]}),/Unverified/);
+  }
+});
