@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {advance,assess,compatible,view,recorderInventory} from './worker.ts';
+import {advance,assess,compatible,view,historyView,lastResult,recorderInventory} from './worker.ts';
 import {step} from './firmware.ts';
 
 const model='ALI-PB50-LUAIS-D',serial='TEST0000000000000001',unit='TEST 101';
@@ -70,7 +70,24 @@ test('download, install, restart, exact target, wrong build, wrong camera, faile
   }
   assert.equal((await run({j:{started_at:new Date(now-31*60000).toISOString()}}))[0].state,'timeout');
 });
-test('no credential, lease or operator details in public view and no fabricated recorder identity',()=>{
+test('activity shows the account label and timestamps without releasing credentials or contact details',()=>{
+  const row={...job,requested_by:'Test Operator',started_at:recent,finished_at:recent,at:recent,
+    by_email:'private@example.invalid',by_user:'private',lease:'private',review_key:'private',key:'log:1'};
+  for(const select of [view,historyView]){
+    const v=select(row);
+    assert.equal(v.requested_by,'Test Operator');
+    assert.equal(v.started_at,recent);
+    assert.equal(select({...row,requested_by:null}).requested_by,null);
+    assert.equal(select({...row,requested_by:row.by_email}).requested_by,null);
+    assert.ok(!JSON.stringify(v).includes('private'));
+  }
+  assert.equal(view(row).finished_at,recent);
+  assert.equal(historyView(row).at,recent);
+  assert.equal(lastResult(camera,[row]).by,'Test Operator');
+  for(const changed of [{id:2},{device_serial:'REPLACED'},{device_model:'OTHER'}])
+    assert.equal(lastResult({...camera,...changed},[row]),null);
+});
+test('no credential or lease in public view and no fabricated recorder identity',()=>{
   const v=view({...job,lease:'private',by_email:'private',by_user:'private'});
   assert.ok(!JSON.stringify(v).includes('private'));
   const rec={...camera,device_type:'NVR',device_name:'Recorder'};
