@@ -31,7 +31,7 @@ function headers(request: Request): Headers {
   return h;
 }
 
-type Who = { id: string | null; email: string; lab: boolean };
+type Who = { id: string | null; email: string; lab: boolean; owner?:boolean };
 async function ownerOrIt(token: string): Promise<Who | null> {
   const user = await fetch(URL_ + '/auth/v1/user', { headers: { apikey: ANON || SERVICE, Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(10000) });
   if (!user.ok) return null;
@@ -42,7 +42,7 @@ async function ownerOrIt(token: string): Promise<Who | null> {
   if (!rows.ok) return null;
   const list = await rows.json(), p = Array.isArray(list) ? list[0] : null;
   const ok = !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it');
-  return ok ? { id: u.id, email: typeof u.email === 'string' ? u.email.slice(0, 200) : '', lab: false } : null;
+  return ok ? { id: u.id, email: typeof u.email === 'string' ? u.email.slice(0, 200) : '', lab: false, owner:p.role==='owner' } : null;
 }
 
 /** One resolved address and port. Recorders can only read identity and channel inventory. */
@@ -107,8 +107,8 @@ Deno.serve(async request => {
     return reply({error:'Only scheduled checks or a lab read are allowed.'},403);
   if (internal && !who.lab) return reply({error:'Internal worker only.'},403);
   if (action === 'start' || action === 'status') return reply({error:unauthorizedStart},409);
-  if (!internal && !['jobs','history','enqueue','check'].includes(action)) return reply({error:'Unknown action.'},400);
-  if ((action === 'check' || action === 'enqueue') && (!unit || unit.length>60))
+  if (!internal && !['jobs','history','enqueue','check','cancel'].includes(action)) return reply({error:'Unknown action.'},400);
+  if ((action === 'check' || action === 'enqueue' || action==='cancel') && (!unit || unit.length>60))
     return reply({error:'Pick a unit.'},400);
 
   async function rpc(name: string, args: Record<string,unknown> = {}) {
@@ -127,8 +127,19 @@ Deno.serve(async request => {
     return null;
   }
   if (action === 'jobs') {
-    try { return reply({ok:true,jobs:(await rpc('cos_fw_list_v1')).map(view)}); }
+    try { return reply({ok:true,jobs:(await rpc('cos_fw_list_v1')).map((j:Job)=>({...view(j),can_cancel:j.state==='queued' && !j.started_at && !j.lease && (who.owner===true || j.by_user===who.id)}))}); }
     catch { return reply({error:'Could not read firmware activity. Try again.'},503); }
+  }
+  if (action === 'cancel') {
+    const {id,camera_id}=body;
+    if(!who.id || typeof id!=='string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ||
+       typeof camera_id!=='number' || !Number.isSafeInteger(camera_id) || camera_id<1)
+      return reply({error:'Refresh and select the exact queued request again.'},400);
+    try {
+      const changed=await rpc('cos_fw_cancel_queued_v1',{p_id:id,p_unit:unit,p_camera:camera_id,p_actor:who.id});
+      if(!changed) return reply({error:'This request is no longer cancellable. Refresh Firmware activity. Do not interrupt a camera update.'},409);
+      return reply({ok:true,jobs:[view(changed as Job)]});
+    } catch { return reply({error:'Cancellation could not be confirmed. Refresh Firmware activity before trying again.'},503); }
   }
   if (action === 'history') {
     const {before=null,key=null}=body;
@@ -298,7 +309,7 @@ Deno.serve(async request => {
         return {...row,last,verified:true,version:r.version,progress:r.progress,state:'blocked',
           note:'The camera answered, but COS could not confirm this reading in inventory. Check Firmware activity and try again.'};
       }
-      return {...row,last,verified:true,version:r.version,progress:r.progress,...result};
+      return {...row,last,verified:true,version:r.version,progress:r.progress,checked_at:at,...result};
     } catch (e) {
       return {...row,last,state:'offline',note:/login refused/i.test(String(e))?'The camera refused the stored login.':'Could not reach this camera. Check the connection and try again.'};
     }

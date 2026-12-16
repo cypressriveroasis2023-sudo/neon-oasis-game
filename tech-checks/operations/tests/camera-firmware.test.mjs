@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fwWord, fwBusy, fwCanUpdate, fwCanReview, fwSummary, fwBuild, fwName, fwProgress, fwChips} from '../src/cosBoard/boardFirmware.ts';
-import {parseCheck, parseJobs, parseHistory, checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from '../src/cameraFirmware.ts';
+import {parseCheck, parseJobs, parseHistory, checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory, cancelFirmware} from '../src/cameraFirmware.ts';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const unit = 'UNIT 001';
@@ -59,8 +59,8 @@ test('only terminal outcomes go into history and an old result cannot attest to 
 test('tags say where each camera stands', () => {
   assert.equal(fwWord(cam('current')).text, 'Up to date');
   assert.equal(fwWord(cam('update')).tone, 'warn');
-  assert.equal(fwWord(cam('updating', {progress: {phase: 'downloading', percent: 42}})).text, 'Downloading 42%');
-  assert.equal(fwWord(cam('updating', {progress: {phase: 'installing', percent: null}})).text, 'Installing');
+  assert.equal(fwWord(cam('updating', {progress: {phase: 'downloading', percent: 42},checked_at:new Date().toISOString()})).text, 'Camera reports downloading');
+  assert.equal(fwWord(cam('updating', {progress: {phase: 'installing', percent: null},checked_at:new Date().toISOString()})).text, 'Camera reports installing');
   assert.equal(fwWord(cam('done')).text, 'Updated');
   assert.equal(fwWord(cam('failed')).tone, 'bad');
   assert.equal(fwWord(cam('offline')).text, 'Not answering');
@@ -145,7 +145,7 @@ test('download 100% and a changed version alone never fill the whole bar', () =>
     assert.ok(fwProgress(j).value>=previous && fwProgress(j).value<100);
     previous=fwProgress(j).value;
   }
-  assert.equal(fwWord(parsed(receipt('downloading',{percent:42}))).text,'Downloading 42%');
+  assert.equal(fwWord(parsed(receipt('downloading',{percent:42}))) .text,'Camera reports downloading 42%');
   assert.equal(parsed(receipt('downloading',{percent:140})).percent,null);
   for(const observed of ['B.261102',null,'A.260917']){
     const unverifiable=parsed(receipt('done',{observed}));
@@ -222,4 +222,26 @@ test('the tab and activity are wired for Owner and IT and issue commands only th
   assert.match(card, /api\.enqueue\(d\.unit,selected\)/);
   assert.doesNotMatch(card, /\bfetch\(|supabase\.co|Try anyway|localStorage/);
   assert.match(landing, /firmware: \{check: \(unit: string\) => checkFirmware\(unit\), enqueue: enqueueFirmware, jobs: firmwareJobs/);
+});
+
+test('external device activity cannot imply COS dispatch or render a fabricated bar',()=>{
+  const c=checked(cam('updating',{checked_at:'2026-01-01T15:12:13Z',progress:{phase:'downloading',percent:42}}));
+  assert.equal(fwWord(c).text,'Camera status needs a fresh check');
+  assert.equal(fwProgress(c),null);
+  assert.equal(fwProgress(parsed(receipt('downloading'))),null);
+  const unknown={...parsed(receipt('downloading',{percent:23})),statusUnknown:true};
+  assert.match(fwWord(unknown).text,/Status unavailable/);
+  assert.equal(fwProgress(unknown),null);
+});
+
+test('cancellation request targets only an explicitly cancellable queued job and verifies exact readback',async()=>{
+  const j=parsed(receipt('queued',{can_cancel:true}));
+  let sent=[];
+  const ok=async(_url,req)=>{sent.push(JSON.parse(req.body));return new Response(JSON.stringify({ok:true,jobs:[receipt('cancelled')]}));};
+  for(const row of [{...j,state:'installing'},{...j,can_cancel:false},{...j,started_at:'2026-12-16T10:00:00Z'}])
+    assert.equal((await cancelFirmware(row,ok,'fixture')).ok,false);
+  assert.equal(sent.length,0);
+  assert.equal((await cancelFirmware(j,ok,'fixture')).ok,true);
+  assert.deepEqual(sent,[{action:'cancel',unit,id:'job-1',camera_id:1}]);
+  assert.equal((await cancelFirmware(j,async()=>new Response(JSON.stringify({ok:true,jobs:[receipt('cancelled',{camera_id:2})]})),'fixture')).ok,false);
 });
