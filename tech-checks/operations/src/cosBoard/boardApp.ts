@@ -13,6 +13,8 @@ import {mountAlerts} from '../alerts/panel.js';
 import {summarizeValarm} from '../valarmPreview';
 import {BOLD_CSS, boldPaint, boldIcon, boldHeads} from './boardBold';
 import mapData from './boardMap.json';
+import {makeScheduleView, SCHEDULE_CSS} from './boardSchedules';
+import {scheduleDuration} from './scheduleTimes';
 import {makeUnitPictures} from './boardPictures';
 import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA} from '../managerBridge';
@@ -295,11 +297,11 @@ const SD_CSS = `
 .sdcam{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--cos-hair,rgba(255,255,255,.07))}
 .sdtxt b{display:block;font-size:14px}.sdtxt span{font-size:13px;opacity:.85}
 .sdpill{padding:4px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
-.sdpill.sd-red{background:#e5484d;color:#fff}.sdpill.sd-amber{background:#f5b33a;color:#1b1408}.sdpill.sd-grey{background:#5b6474;color:#fff}#schedBody .schtop{margin-bottom:12px}.droplist{display:grid;gap:10px}.droprow{padding:10px 12px;border-radius:12px;background:#151a23;border:1px solid #2a3140}.drophead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.drophead span{color:#9aa7bd;font-size:13px}.dropvid{width:100%;max-height:60vh;margin-top:8px;border-radius:10px;background:#000}.dnclip{margin-top:8px;padding:8px 12px;border-radius:10px;border:1px solid rgba(216,191,138,.45);background:rgba(216,191,138,.12);color:#e6d8b8;font:inherit;font-weight:700;cursor:pointer;text-align:left}.schlist.one{grid-template-columns:1fr}.schpill{font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;background:#202734;color:#cfd6e2;white-space:nowrap}.sch-match .schpill{background:#14532d;color:#bbf7d0}.schrow.sch-match{--v:#3fd27f}.schrow.sch-unlinked{--v:#7a8496}#cardSched .fl.bad{color:#ff8f93}
+.sdpill.sd-red{background:#e5484d;color:#fff}.sdpill.sd-amber{background:#f5b33a;color:#1b1408}.sdpill.sd-grey{background:#5b6474;color:#fff}.droplist{display:grid;gap:10px}.droprow{padding:10px 12px;border-radius:12px;background:#151a23;border:1px solid #2a3140}.drophead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.drophead span{color:#9aa7bd;font-size:13px}.dropvid{width:100%;max-height:60vh;margin-top:8px;border-radius:10px;background:#000}.dnclip{margin-top:8px;padding:8px 12px;border-radius:10px;border:1px solid rgba(216,191,138,.45);background:rgba(216,191,138,.12);color:#e6d8b8;font:inherit;font-weight:700;cursor:pointer;text-align:left}.schlist.one{grid-template-columns:1fr}.schpill{font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;background:#202734;color:#cfd6e2;white-space:nowrap}.sch-match .schpill{background:#14532d;color:#bbf7d0}.schrow.sch-match{--v:#3fd27f}.schrow.sch-unlinked{--v:#7a8496}#cardSched .fl.bad{color:#ff8f93}
 .schlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin:10px 0}
-.schrow{border-radius:12px;padding:12px 14px;background:#151a23;border:1px solid #2a3140;border-left:5px solid var(--v,#7a8496)}.schrow.sch-gap{--v:#ff5d63}.schrow.sch-extra{--v:#9aa7bd}
+.schrow{border-radius:12px;padding:12px 14px;background:#151a23;border:1px solid #2a3140;border-left:5px solid var(--v,#7a8496)}.schrow.sch-gap{--v:#ff5d63}.schrow.sch-extra{--v:#96c9ff}
 .schhead{display:flex;align-items:center;gap:10px}.schhead>div{flex:1;min-width:0}.schhead b{display:block}.schhead small{color:#9aa7bd;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.schmin{font-weight:800;color:var(--v);white-space:nowrap}.schtimes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:min-content}.schtimes span{font-size:12px;padding:3px 8px;border-radius:999px;background:#202734;color:#dfe5ee;max-width:100%;overflow-wrap:anywhere}.schrow .sdtodo{position:static;clear:both;margin-top:12px}.schrow{display:flex;flex-direction:column;min-width:0}.sched .sch-meta{font-size:13px;color:#b9c7d9;padding:0 12px}
+.schmin{font-weight:800;color:var(--v);font-size:14px;overflow-wrap:anywhere}.schtimes{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:min-content}.schtimes span{font-size:12px;padding:3px 8px;border-radius:999px;background:#202734;color:#dfe5ee;max-width:100%;overflow-wrap:anywhere}.schrow .sdtodo{position:static;clear:both;margin-top:12px}.schrow{display:flex;flex-direction:column;min-width:0}.sched .sch-meta{font-size:13px;color:#b9c7d9;padding:0 12px}
 @media (max-width:620px){.schlist{grid-template-columns:1fr}.schhead{flex-wrap:wrap}.schhead>div{flex-basis:100%}}.sdpill.sd-offline{background:#e8652a;color:#fff}.sdpill.sd-login{background:#7c5cf0;color:#fff}.sdpill.sd-green{background:#2fb867;color:#062012}
 .sdbar{grid-column:1 / -1;position:relative;height:8px;border-radius:99px;background:rgba(255,255,255,.08);margin-top:2px}
 .sdbar i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#7fb3ff,#d8bf8a)}
@@ -601,7 +603,7 @@ const STAND_CSS = `
 .pin circle.standpin{stroke:#060a11;stroke-width:2}
 .pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -4586,7 +4588,7 @@ async function loadSd(){
     const t=$("tabSd"), c=r.data.counts; t.hidden=false; t.textContent = c.red ? "SD cards "+c.red : "SD cards"; t.classList.toggle("alert", c.red>0);
     if(SD.f==="red" && !c.red) SD.f = c.login ? "login" : c.offline ? "offline" : c.amber ? "amber" : "all";
     const sc=r.data.schedule, st=$("tabSched");
-    if(sc){ const g=sc.counts.gap; st.hidden=false; st.textContent = g ? "Schedules "+g : "Schedules"; st.classList.toggle("alert", g>0); if(SCH.f==="gap" && !g) SCH.f="all"; }
+    if(sc){ const g=sc.counts.gap; st.hidden=false; st.textContent = g ? "Schedules "+g : "Schedules"; st.classList.toggle("alert", g>0); }
     if(S.view==="sd") drawSd();
     if(S.view==="sched") drawSched();
     refreshSchedCards();
@@ -4688,46 +4690,30 @@ function drawSd(){
     list.length ? h("div",{class:"sdlist"},list.map(([u,cams])=>card(u,cams))) : h("div",{class:"empty",text: SD.f==="red" ? "No service calls. Every camera COS reached recorded." : "Nothing matches."}),
     ...[cardsBox(r.cards)].filter(Boolean));
 }
-/* ---------- Schedules (James, 11 Dec 2026: Watchful schedules get their own tab, and a Schedule tile on each unit card) ----------
-   Missing time: Watchful is armed but the camera is not set to detect, so a person on that site is not seen. Camera plans are
-   read (read only) in the overnight SD check, Watchful's arming at 12:59 AM. The rows come with the SD read. */
-const SCH = { f:"gap", q:"" };
-const sdMins = m => m>=120 ? Math.round(m/60)+" h" : m+" min";
-const SCH_WORD = { gap:"Missing time", extra:"Detects more", match:"Matches", unlinked:"Not linked" };
+/* Saved Watchful comparisons. The tab groups equal hours, the unit card keeps each individual day. */
+const showSchedule = makeScheduleView($("schedBody"), h, q=>squash(q), unit=>openByName(unit,true));
+function drawSched(){
+  const report=SD.rep?.schedule;
+  if(report) showSchedule(report);
+  else $("schedBody").replaceChildren(h("p",{class:"note",text:SD.rep ? "No saved schedule check yet." : "Loading schedules…"}));
+}
+const SCH_WORD = { gap:"Detection gap", extra:"Extra detection", match:"Matches", unlinked:"Not compared" };
 function schedTodo(k){
-  return k.verdict==="gap" ? "IT: add these times to the camera's detection schedule (Intrusion), so it detects whenever Watchful is armed. If the site should not be watched then, change Watchful instead."
-    : k.verdict==="extra" ? "Nothing to do. The camera also detects when Watchful is not armed; those events go nowhere."
-    : k.verdict==="unlinked" ? "Not compared yet: this unit's site is not linked to a Watchful site in COS. Link it in the holiday schedule sites."
+  return k.verdict==="gap" ? "Review the intrusion schedule. Watchful is armed while camera detection is off."
+    : k.verdict==="extra" ? "Detection runs outside Watchful’s armed hours. No action needed."
+    : k.verdict==="unlinked" ? "Check the Watchful site link and the last schedule reading."
     : "";
 }
-function schedRow(k, card){
+function schedRow(k){
   const mins = k.verdict==="gap" ? k.gapMin : k.verdict==="extra" ? k.extraMin : 0;
   const times = k.verdict==="gap" ? k.gaps : k.verdict==="extra" ? k.extras : [];
   const todo = schedTodo(k);
   return h("div",{class:"schrow sch-"+k.verdict},
-    h("div",{class:"schhead"},h("div",null,h("b",{text:k.camera}),h("small",{text: card ? (k.watchful ? "Watchful: "+k.watchful : "No Watchful site") : (k.site || k.unit)})),
-      mins ? h("span",{class:"schmin",text:sdMins(mins)+" a week"}) : h("span",{class:"schpill",text:SCH_WORD[k.verdict]}),
-      card ? null : h("button",{class:"sdopen",type:"button",onclick:()=>openByName(k.unit,true)},"Open unit")),
+    h("div",{class:"schhead"},h("div",null,h("b",{text:k.camera}),h("small",{text:k.watchful ? "Watchful site · "+k.watchful : "Watchful site unavailable"})),
+      mins ? h("span",{class:"schmin",text:SCH_WORD[k.verdict]+" · "+scheduleDuration(mins)+"/week"}) : h("span",{class:"schpill",text:SCH_WORD[k.verdict]})),
     (k.cameraAt || k.watchfulAt)?h('p',{class:'sdmeta',text:[k.cameraAt?'Camera read '+new Date(k.cameraAt).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Camera read time unavailable',k.watchfulAt?'Watchful read '+new Date(k.watchfulAt).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Watchful read time unavailable'].join(' · ')+' Central'}):null,
     times.length ? h("div",{class:"schtimes"},...times.map(t=>h("span",{text:t}))) : null,
-    todo ? h("p",{class:"sdtodo"},h("b",{text:"What to do: "}),todo) : null);
-}
-function drawSched(){
-  const box=$("schedBody"); if(!box) return;
-  const x=SD.rep && SD.rep.schedule;
-  if(!x){ box.replaceChildren(h("p",{class:"note",text: SD.rep ? "No schedule check yet. It runs with the overnight SD check." : "Loading the Watchful schedules…"})); return; }
-  const c=x.counts, want=squash(SCH.q);
-  let list=x.cameras.filter(k=>SCH.f==="all" || k.verdict===SCH.f);
-  if(want) list=list.filter(k=>[k.unit,k.camera,k.site,k.watchful].some(t=>t && squash(t).includes(want)));
-  const seg=(k,label,n,color)=>h("button",{type:"button","aria-pressed":String(SCH.f===k),onclick:()=>{ SCH.f=k; drawSched(); }},color ? h("i",{style:"--c:"+color}) : null,label+" "+n);
-  box.replaceChildren(
-    h("div",{class:"sdtop sdhero schtop"},h("div",{class:"sdeyebrow"},boldIcon("cal"),"Watchful vs camera schedule"),
-      h("h2",null,c.gap ? h("em",{text:c.gap+" camera"+(c.gap===1?"":"s")+" miss Watchful time"}) : h("em",{class:"ok",text:"Every linked camera covers Watchful's armed time"})),
-      h("p",{class:"sdsub",text:"Missing time: Watchful is armed but the camera is not set to detect, so nobody on that site is seen then. Camera schedules are read overnight, Watchful's at 12:59 AM. Read only: nothing is changed."}),
-      h("p",{class:"sdmeta",text:[x.checkedAt ? "Cameras read "+when(Math.round(Date.parse(x.checkedAt)/1000))+"." : "", x.watchfulAt ? "Watchful read "+when(Math.round(Date.parse(x.watchfulAt)/1000))+"." : ""].filter(Boolean).join(" ")})),
-    h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or site",value:SCH.q,"aria-label":"Find a unit, camera or site",oninput:ev=>{ SCH.q=ev.target.value; drawSched(); const i=$("schedBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }}),
-      h("div",{class:"sdseg",role:"group","aria-label":"Show"},seg("gap","Missing time",c.gap,"#ff5d63"),seg("extra","Detects more",c.extra,"#9aa7bd"),seg("match","Matches",c.match,"#3fd27f"),seg("unlinked","Not linked",c.unlinked,"#7a8496"),seg("all","All",x.cameras.length,""))),
-    list.length ? h("div",{class:"schlist"},...list.map(k=>schedRow(k,false))) : h("div",{class:"empty",text: SCH.f==="gap" ? "No camera misses Watchful time." : "Nothing matches."}));
+    todo ? h("p",{class:"sdtodo"},todo) : null);
 }
 /* ---------- Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds")
    COS cannot reach a camera while it is offline, but its SD card keeps the recording. Once Star4Live shows the camera
@@ -4758,13 +4744,13 @@ function schedBox(v){
   const savedCheck=SCHED_CHECKS.get(v.k);
   const check=savedCheck?.compareRefreshed && !schedulesCoverCheck(l,savedCheck)?{...savedCheck,compareRefreshed:false,
     compareNote:'This saved report is older than the latest camera check. Use Verify now to refresh the comparison.'}:savedCheck;
-  const line = check && !check.compareRefreshed ? 'Saved comparison · verification needed' : gaps ? gaps+" camera"+(gaps===1?"":"s")+" miss Watchful time" : l.every(k=>k.verdict==="unlinked") ? "Not linked to a Watchful site" : "Covers Watchful's armed time";
+  const line = check && !check.compareRefreshed ? 'Saved comparison · verification needed' : gaps ? gaps+" camera"+(gaps===1?"":"s")+" miss Watchful time" : l.some(k=>k.verdict==="unlinked") ? l.filter(k=>k.verdict==="unlinked").length+" not compared" : "Covers Watchful's armed time";
   const sum=h("summary",null,h("span",{class:"ft",text:"Schedule vs Watchful"}),h("span",{class:"fl"+(gaps?" bad":""),text:line}));
   const el=h("details",{class:"box fold sched",id:"cardSched"},sum,
     h('p',{class:'sch-meta',text:check?.compareRefreshed?'Comparison refreshed from the camera and Watchful.':'Saved comparison. Camera and Watchful reads may be older than the last change.'}),
     check && !check.compareRefreshed?h('p',{class:'sch-meta',text:check.compareNote||'The latest camera check could not refresh this comparison.'}):null,
     hooks?.match?.preview && S.can===true && v.u.s==='v'?h('div',{class:'mw-top'},h('button',{class:'mw-alt',type:'button',onclick:()=>{showCardSection('cardMatch');void MATCH?.verify(v);}},'Verify now')):null,
-    h("div",{class:"schlist one"},...l.map(k=>schedRow(k,true))));
+    h("div",{class:"schlist one"},...l.map(k=>schedRow(k))));
   boldPaint(el,"Schedule",sum);
   return el;
 }
