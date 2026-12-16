@@ -54,7 +54,7 @@ export function mountAlerts(board,{api,loadGoogle,codeFor},openUnit){
     name.setAttribute('aria-label','Open '+r.unit+' on the board');
     const stamp=(r.started?'Offline since ':'Offline as of ')+when(r.asOf);
     const text=r.hold || (r.sameDay?'Next follow-up tomorrow':r.last?'Last email '+when(r.last):
-      r.envelope.to.length?'No customer email sent':'Add a contract email');
+      r.envelope.to.length?'No email sent from Alerts':'Add a contract email');
     const action=r.hold?'Review':r.sameDay?'Force follow-up':r.last?'Review follow-up':r.envelope.to.length?'Review email':'Add keyholder';
     const go=button('am-go '+(r.sameDay||r.hold?'am-quiet':'am-primary'),action,()=>compose(r));
     go.setAttribute('aria-label',action+' for '+r.unit);
