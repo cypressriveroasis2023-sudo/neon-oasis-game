@@ -458,7 +458,7 @@ test('outside-COS camera busy has no bar or cancel; only the exact waiting row c
   const at=new Date(now).toISOString();
   for(const id of [1,2]) jobs.push({...camera(id),camera_id:id,id:'job-'+id,batch:'batch-1',unit,created_at:at,updated_at:at,
     state:id===1?'installing':'queued',started_at:id===1?at:null,can_cancel:id===2});
-  await press('#fwActivity');
+  await press('#cardFirmware button','Firmware activity');
   await expect.poll(()=>text(activity(1))).toContain('Installing');
   expect(await text(activity(1))).not.toContain('Cancel queued');
   await press(activity(2)+' button','Cancel queued request');
