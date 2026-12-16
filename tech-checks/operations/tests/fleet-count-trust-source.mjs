@@ -1,3 +1,4 @@
+import { beforeReviewedRouterBookmark } from './reviewed-router-source.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -10,6 +11,7 @@ const blob=source=>{const bytes=Buffer.from(source);return createHash('sha1').up
 export function beforeFleetCountTrustSource(name,source){
  const file=manifest.files.find(item=>item.path===name);
  if(!file)return source;
+ if(name==='it-daily-mode.browser.spec.mjs') source=beforeReviewedRouterBookmark(source);
  assert.equal(blob(source),file.candidateBlob,name+': exact count-trust candidate');
  for(const edit of [...file.replacements].reverse()){
   assert.ok(edit.from&&edit.to&&edit.from!==edit.to,name+': explicit reviewed reversal');
