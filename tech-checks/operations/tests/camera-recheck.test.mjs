@@ -45,6 +45,12 @@ test('the server keeps only Star4Live cameras on a known camera port of a public
     [{camera_device_id: 1, checked_at: '2026-12-16T16:16:03Z', port_status: {'1400': {online: true, latency_ms: 82}}}]);
   assert.deepEqual(rows.map(r => [r.id, r.port, r.open]), [[1, 1400, true], [6, 1600, null]]);
   assert.equal(rows[0].ms, 82); assert.equal(rows[1].at, null);
+  // The time the port answered is the sweep's probe time, never checked_at (which job 13 sets to Star4Live's time).
+  assert.equal(rows[0].at, null);
+  const probed = cameraChecks([d({last_probe_online_at: '2026-12-16T17:01:03Z'})], [{camera_device_id: 1, checked_at: '2026-12-16T16:48:10Z', port_status: {'1400': {online: true}}}]);
+  assert.equal(probed[0].at, '2026-12-16T17:01:03.000Z');
+  const closed = cameraChecks([d({last_probe_online_at: '2026-12-16T17:01:03Z'})], [{camera_device_id: 1, checked_at: '2026-12-16T16:48:10Z', port_status: {'1400': {online: false}}}]);
+  assert.deepEqual([closed[0].open, closed[0].at], [false, null]);
 });
 
 test('Star4Live answers are by serial, and a split answer is unknown', () => {

@@ -42,7 +42,9 @@ export function cameraChecks(devices: Device[], health: Health[]): CameraCheck[]
     out.push({
       id: Number(d.id), unit, name: String(d.device_name || '').trim().slice(0, 120), port, ip: d.public_ip,
       star: star(d.source_status), starAt: iso(d.source_last_seen_at), starOnlineAt: iso(d.last_online_at),
-      open, at: open === null ? null : iso(h?.checked_at), ms: open && typeof p.latency_ms === 'number' && Number.isFinite(p.latency_ms) ? Math.round(p.latency_ms) : null,
+      // checked_at is rewritten to Star4Live's time every 15 minutes (cron job 13), so the time the port answered is the
+      // sweep's own last_probe_online_at. It is a unit-level time, so it is used only where this camera's own port answered.
+      open, at: open === true ? iso(d.last_probe_online_at) : null, ms: open && typeof p.latency_ms === 'number' && Number.isFinite(p.latency_ms) ? Math.round(p.latency_ms) : null,
     });
   }
   return out.sort((a, b) => a.unit.localeCompare(b.unit, 'en', {numeric: true}) || a.port - b.port);
