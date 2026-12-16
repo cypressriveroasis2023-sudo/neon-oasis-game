@@ -59,6 +59,8 @@ new action value needs adding to the allow-list.
 
 Newest first. One line: date, what changed, what to watch.
 
+- **2026-12-15** — Fleet thumbnails and unit cards reuse authorized Video Wall pictures. Camera choice stays on this device. Only Update picture requests a new still from the card. Recon checks the event archive.
+
 - **2026-12-15** — Alerts uses exact current Field assignments for reviewed offline notices from IT. Manual mail and next-day replies use cos-alert-mail on Tech Check and cos-alert-recipients on Operations. Keep the automatic watch in dry run and its test copies out of customer history. See tech-checks/docs/db-changes/20261216_alert_{mail,recipients}.sql for rollback.
 
 - **2026-12-15** — Some cameras retain UpdateStatus 4 after a prior install. For individual firmware reviews, cos-camera-firmware requires two fresh matching camera sessions before review and again before launch. A file error, changing build or pending restart remains held. Verification after launch still requires two reads of the approved installed version.

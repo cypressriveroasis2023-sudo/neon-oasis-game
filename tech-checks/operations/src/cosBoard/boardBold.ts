@@ -247,6 +247,39 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
   box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone) 60%,transparent),inset 0 1px 0 rgba(255,255,255,.45)}
 .fi svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 
+/* The Fleet row stays a single button. Give the image a compact place above the count. */
+#cosb #list .row .side:has(.unit-thumb){display:block;max-width:clamp(88px,26vw,118px);text-align:center;line-height:1.1;font-size:16px}
+#cosb #list .row .side:has(.unit-thumb) small{display:inline;font-size:12px;margin-left:4px}
+#list .unit-thumb{display:block;position:relative;overflow:hidden;width:clamp(88px,26vw,118px);aspect-ratio:16/9;margin-bottom:6px;
+  border:1px solid #374964;border-radius:10px;background:#111c2a}
+.unit-thumb img,#unitPicture .pic-frame img{display:block;width:100%;height:100%;object-fit:cover}
+.unit-thumb .thumb-age{position:absolute;right:0;bottom:0;padding:3px 6px;border-radius:7px 0 0;
+  font:700 11px/1.15 var(--body);letter-spacing:0;background:rgba(4,9,18,.86);color:#fff}
+#cosb #unitPicture[hidden]{display:none!important}
+#cosb #unitPicture{min-width:0;overflow:hidden;flex:none;padding:10px;border-radius:18px;border:1px solid #304666;
+  background:linear-gradient(145deg,#182940,#101722 70%);box-shadow:0 6px 15px #05091055}
+#unitPicture .pic-head,#unitPicture .pic-tools{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
+#unitPicture .pic-head{margin-bottom:9px}
+#unitPicture .pic-head strong{min-width:0;text-align:right;font-size:14px;overflow-wrap:anywhere;color:#f0f6ff}
+#unitPicture .pic-source{display:flex;align-items:center;gap:6px;flex:none;color:#abceff;font-size:13px;font-weight:750}
+#unitPicture .pic-source::before{content:"";width:18px;height:18px;background:currentColor;mask:${MASK('cam')} center/contain no-repeat}
+#cosb #unitPicture select{min-width:0;width:auto;max-width:62%;min-height:44px;border:1px solid #45628a;border-radius:12px;
+  background:#182a44;color:white;font:700 16px var(--body);padding:7px 9px;text-overflow:ellipsis}
+#unitPicture .pic-frame{background:#060b13;border-radius:12px;overflow:hidden;width:100%;aspect-ratio:16/9;max-height:42vh;
+  display:grid;place-items:center;grid-template: minmax(0,1fr) / minmax(0,1fr);font-size:14px;color:#bccce0}
+#unitPicture .pic-frame img{object-fit:contain}
+#unitPicture .pic-frame+.pic-tools{margin-top:10px}
+#unitPicture .pic-time{min-width:0;font-size:13px;font-weight:600;line-height:1.4;color:#d0deef;font-variant-numeric:tabular-nums}
+#cosb .thumb-age.old,#unitPicture .pic-time.old{color:#ffd182}
+#cosb #unitPicture button{flex:none;min-height:44px;max-width:58%;border:1px solid #e9cd94;border-radius:12px;
+  background:var(--cos-gold-button,#e5c489);color:#191206;cursor:pointer;font:800 14px/1.18 var(--body);padding:9px 12px}
+#cosb #unitPicture .pic-refresh:before{content:"↻";display:inline-block;line-height:1;font-size:19px;vertical-align:-1px;margin-right:6px}
+#cosb #unitPicture button:disabled{opacity:.76;cursor:progress}
+#cosb #unitPicture :is(button,select):focus-visible{outline:3px solid #88bdff;outline-offset:2px}
+#unitPicture .pic-message{font-size:13px;line-height:1.4;color:#dbe7f7;overflow-wrap:anywhere}
+#unitPicture>.pic-message:not(:empty){margin-top:8px}
+#unitPicture .pic-message:empty{display:none}
+
 /* Camera list in the selected unit. Keep the separate fleet-wide list unchanged. */
 #cosb #panel #cameraRows{--tone:#4f9dff;padding:clamp(10px,2vw,16px);border-radius:18px;
   border:1px solid #365375;background:linear-gradient(165deg,#152942 0,#0d1624 180px,#0b1019 390px)}

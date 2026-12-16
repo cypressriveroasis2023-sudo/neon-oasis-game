@@ -88,7 +88,27 @@ test('snapAvig asks for one camera port and keeps only a camera-wall link', asyn
   let sent;
   const ok = await snapAvig(900, 1500, async (_u, init) => { sent = JSON.parse(init.body); return {status: 200, json: async () => ({ok: true, url: pic, at: '2026-12-15T16:30:00Z'})}; }, 't');
   assert.deepEqual(sent, {action: 'avsnap', device: 900, port: 1500});
-  assert.deepEqual(ok, {ok: true, url: pic, takenAt: '2026-12-15T16:30:00Z'});
+  assert.deepEqual(ok, {ok: true, url: pic + '&cacheNonce=' + Date.parse('2026-12-15T16:30:00Z'), takenAt: '2026-12-15T16:30:00Z'});
   assert.equal((await snapAvig(900, 1500, async () => ({status: 200, json: async () => ({url: 'https://evil.example/a.jpg'})}), 't')).ok, false);
   assert.equal((await snapAvig(900, 0, async () => ({status: 502, json: async () => ({error: 'The camera did not answer, so this is still the last picture.'})}), 't')).error, 'The camera did not answer, so this is still the last picture.');
+});
+
+test('snapAvig verifies device, requested port and capture time, including a refresh from a Watchful backup', async () => {
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  const at = '2026-12-15T16:30:00.123Z';
+  const snap = (port, path, overrides = {}) => snapAvig(900, port, async () => ({
+    status: 200, json: async () => ({ok: true, url: base + path + '?token=t', at, ...overrides}),
+  }), 't');
+  const file = 'avigilon/900-1900.jpg';
+  assert.deepEqual(await snap(0, file), {ok: true, takenAt: at, url: base + file + '?token=t&cacheNonce=' + Date.parse(at)});
+  assert.equal((await snap(1500, file)).ok, false);
+  for (const path of ['avigilon/901-1500.jpg', 'avigilon/900-0.jpg', 'avigilon/900-1450.jpg', 'watchful/900-1500.jpg', '900.mp4']) {
+    for (const port of [1500, 0]) assert.equal((await snap(port, path)).ok, false);
+  }
+  for (const overrides of [{at: null}, {at: 'bad'}, {at: '2026-12-15'}, {at: '2026-12-15T16:30:00'}, {ok: false}])
+    assert.equal((await snap(1900, file, overrides)).ok, false);
+  let calls = 0;
+  for (const [device, port] of [[0, 1400], [900.5, 1500], [900, 1500.1], [900, 2000]])
+    assert.equal((await snapAvig(device, port, async () => { calls++; }, 't')).ok, false);
+  assert.equal(calls, 0);
 });
