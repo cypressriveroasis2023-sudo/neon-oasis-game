@@ -9,6 +9,7 @@ const inventoryMigration = new URL('../../docs/db-changes/20261215202218_cos_fir
 const owner = '00000000-0000-4000-8000-000000000001';
 const offerMigration = new URL('20261215225343_cos_firmware_offer_review.sql', inventoryMigration);
 const activityMigration = new URL('20261216_cos_firmware_activity.sql', inventoryMigration);
+const serialMigration = new URL('20261216_cos_firmware_serial.sql', inventoryMigration);
 const it = '00000000-0000-4000-8000-000000000002';
 const tech = '00000000-0000-4000-8000-000000000003';
 const unit = 'HELIOS 901', other = 'HELIOS 902';
@@ -57,6 +58,20 @@ async function fixture(db, beforeInventory) {
   await db.exec(readFileSync(inventoryMigration, 'utf8'));
   await db.exec(readFileSync(offerMigration, 'utf8'));
   await db.exec(readFileSync(activityMigration, 'utf8'));
+  // Exercise the scheduler change without pg_net or any external request.
+  await db.exec(`
+    create schema cron;
+    create table cron.job(jobid bigint, jobname text, command text);
+    create function cron.alter_job(bigint,command text) returns void language sql as $$
+      update cron.job set command=$2 where jobid=$1
+    $$;`);
+  const dispatch=readFileSync(new URL('20261215_firmware_dispatch.sql',migration),'utf8').split('$cron$')[1];
+  await db.query("insert into cron.job values (1,'cos-firmware-pending',$1)",[dispatch]);
+  await db.exec(readFileSync(serialMigration, 'utf8'));
+  const updated=(await db.query('select command from cron.job')).rows[0].command;
+  assert.equal(updated.split('where exists')[0],dispatch.split('where exists')[0]);
+  assert.match(updated,/where j.id=app_private[.]fw_head_v1\(\)/);
+  assert.doesNotMatch(updated,/x.unit=j.unit/);
 }
 
 test('durable firmware queue', async t => {
@@ -77,6 +92,9 @@ test('durable firmware queue', async t => {
   const progress = (job, state, observed = null, percent = null) =>
     rpc('cos_fw_progress_v1($1,$2,$3,$4,$5,$6)', [job.id, job.lease, state, state, observed, percent]);
   const jobs = () => query('select * from app_private.firmware_jobs order by camera_id');
+  const positions = async () => (await rpc('cos_fw_list_v1()'))
+    .filter(j => !j.finished_at).sort((a,b) => a.camera_id-b.camera_id)
+    .map(j => [j.camera_id, j.queue_position]);
   const history = cursor => cursor ? rpc('cos_fw_history_v1($1,$2)', [cursor.at,cursor.key]) : rpc('cos_fw_history_v1()');
   const last = key => rpc('cos_fw_last_v1($1)', [key]);
   const inventory = () => query('select * from app_private.firmware_inventory order by camera_id');
@@ -107,8 +125,9 @@ test('durable firmware queue', async t => {
     assert.equal(await progress(job, 'verifying', job.latest), true);
     assert.equal(await progress(job, 'done', job.latest), false);
     await expire(job);
-    const [fresh] = await claim();
-    assert.equal(fresh.id, job.id);
+    const claimed = await claim();
+    assert.deepEqual(claimed.map(j => j.id), [job.id]);
+    const [fresh] = claimed;
     assert.notEqual(fresh.lease, job.lease);
     assert.equal(fresh.state, 'verifying');
     assert.equal(fresh.observed, job.latest);
@@ -347,24 +366,41 @@ test('durable firmware queue', async t => {
     await assert.rejects(enqueue([{...cam(4), reviewKey}], other));
   });
 
-  await t.test('one camera per unit at a time across workers and operators', async () => {
+  await t.test('one camera across the fleet, even when two operators queue different units', async () => {
     const accepted = await enqueue([cam(1), cam(2)]);
     assert.equal(accepted.length, 2);
     assert.equal(accepted[0].batch, accepted[1].batch);
     await assert.rejects(enqueue([cam(1)]));
     await assert.rejects(enqueue([cam(3)], unit, it));
-    await enqueue([cam(4)], other, it);
+    await db.exec("update app_private.firmware_jobs set created_at=now()-interval '1 minute'");
+    const [waiting] = await enqueue([cam(4)], other, it);
+    assert.deepEqual(await positions(), [[1,1], [2,2], [4,3]]);
     const active = await claim();
-    assert.deepEqual(active.map(j => j.camera_id).sort(), [1, 4]);
+    assert.deepEqual(active.map(j => j.camera_id), [1]);
+    assert.deepEqual(await positions(), [[1,null], [2,1], [4,2]]);
+    const [first] = active;
+    // Even a second worker with different approval, unit and serial must wait.
+    await assert.rejects(query("update app_private.firmware_jobs set state='checking' where id=$1",
+      [waiting.id]), {code:'23505'});
     assert.deepEqual(await claim(), []);
-    const first = active.find(j => j.camera_id === 1);
     assert.equal(await progress(first, 'starting', first.version), true);
+    assert.deepEqual(await claim(), []);
     assert.equal(await progress(first, 'downloading', first.version, 42), true);
+    // No lease between polls. The download still owns the only active slot.
     assert.equal((await jobs())[0].percent, 42);
+    assert.deepEqual(await claim(), []);
+    assert.deepEqual(await positions(), [[1,null], [2,1], [4,2]]);
     await expire(first);
-    const [next] = await claim();
-    assert.equal(next.id, first.id);
+    const resumed = await claim();
+    assert.deepEqual(resumed.map(j => j.id), [first.id]);
+    const [next] = resumed;
     const fresh = await verifyAgain(next);
+    assert.deepEqual(await claim(), []);
+    for (const queued of (await jobs()).slice(1)) {
+      assert.equal(queued.state, 'queued');
+      assert.equal(queued.lease, null);
+      assert.equal(queued.started_at, null);
+    }
     assert.deepEqual(await inventory(), []);
     assert.equal(await progress(fresh, 'done', first.latest), true);
     assert.deepEqual(await versions(), [first.latest, null, null, null]);
@@ -373,7 +409,9 @@ test('durable firmware queue', async t => {
     assert.equal(stored.serial, first.serial);
     assert.equal(stored.model, first.model);
     assert.equal(stored.version, first.latest);
-    assert.deepEqual((await claim()).map(j => j.camera_id), [2]);
+    const following = await claim();
+    assert.deepEqual(following.map(j => j.camera_id), [2]);
+    assert.deepEqual(await positions(), [[2,null], [4,1]]);
     const [done] = await jobs();
     assert.equal(done.observed, done.latest);
     assert.ok(done.finished_at);
@@ -386,18 +424,71 @@ test('durable firmware queue', async t => {
     assert.deepEqual(log.map(event => event.sent.job), [first.id, first.id]);
     assert.equal(log[0].after, null);
     assert.deepEqual(log[1].after, {version:first.latest, result:'done'});
+    const [second] = following;
+    assert.equal(await progress(second, 'starting', second.version), true);
+    const verified = await verifyAgain(second);
+    assert.equal(await progress(verified, 'done', second.latest), true);
+    const nextUnit = await claim();
+    assert.deepEqual(nextUnit.map(j => [j.id, j.requested_by]), [[waiting.id, 'Jordan Tech']]);
+    assert.deepEqual(await positions(), [[4,null]]);
+  });
+
+  await t.test('a timestamp tie keeps each batch together and the displayed order matches dispatch', async () => {
+    const [a] = await enqueue([cam(3),cam(1)]);
+    const [b] = await enqueue([cam(4)], other, it);
+    await db.exec('update app_private.firmware_jobs set created_at=now()');
+    const expected = a.batch < b.batch ? [3,1,4] : [4,3,1];
+    const waiting = await positions();
+    assert.deepEqual(waiting.sort((a,b) => a[1]-b[1]).map(([id]) => id), expected);
+    for (const id of expected) {
+      const active = await claim();
+      assert.deepEqual(active.map(j => j.camera_id), [id]);
+      const [job] = active;
+      assert.equal(await progress(job, 'starting', job.version), true);
+      const confirmed = await verifyAgain(job);
+      assert.equal(await progress(confirmed, 'done', job.latest), true);
+    }
+    assert.deepEqual(await positions(), []);
+  });
+
+  await t.test('the oldest batch wins across units and a later batch cannot bypass a recovering camera', async () => {
+    const [older] = await enqueue([cam(4)], other, it);
+    await db.exec("update app_private.firmware_jobs set created_at=now()-interval '2 minutes'");
+    await enqueue([cam(3), cam(1)]);
+    assert.deepEqual(await positions(), [[1,3], [3,2], [4,1]]);
+    const first = await claim();
+    assert.deepEqual(first.map(j => j.id), [older.id]);
+    let [current] = first;
+    assert.equal(await progress(current, 'starting', current.version), true);
+    for (const state of ['installing','restarting','verifying']) {
+      assert.equal(await progress(current, state, current.version), true);
+      assert.deepEqual(await claim(), []);
+      await expire(current);
+      const resumed = await claim();
+      assert.deepEqual(resumed.map(j => j.id), [older.id]);
+      [current] = resumed;
+      assert.deepEqual(await claim(), []);
+    }
+    const confirmed = await verifyAgain(current);
+    assert.equal(await progress(confirmed, 'done', current.latest), true);
+    assert.deepEqual((await claim()).map(j => j.camera_id), [3]);
   });
 
   await t.test('expired leases cannot start or finish a job, and recovery never repeats a start', async () => {
     await enqueue([cam(1)]);
     const [original] = await claim();
+    await enqueue([cam(4)], other, it);
     await expire(original);
-    const [retry] = await claim();
+    const retryClaims = await claim();
+    assert.deepEqual(retryClaims.map(j => j.id), [original.id]);
+    const [retry] = retryClaims;
     assert.notEqual(retry.lease, original.lease);
     assert.equal(await progress(original, 'starting', original.version), false);
     assert.equal(await progress(retry, 'starting', retry.version), true);
     await expire(retry);
-    const [resumed] = await claim();
+    const resumedClaims = await claim();
+    assert.deepEqual(resumedClaims.map(j => j.id), [original.id]);
+    const [resumed] = resumedClaims;
     assert.ok(resumed.started_at);
     assert.equal(await progress(retry, 'done', retry.latest), false);
     assert.equal(await progress(resumed, 'starting', resumed.version), false);
@@ -405,6 +496,51 @@ test('durable firmware queue', async t => {
     assert.equal(await progress(resumed, 'done', resumed.latest), false);
     assert.equal(await progress(fresh, 'done', fresh.latest), true);
     assert.equal(await progress(fresh, 'failed'), false);
+    assert.deepEqual((await claim()).map(j => j.camera_id), [4]);
+  });
+
+  await t.test('time spent waiting for another unit does not renew a two-hour launch approval', async () => {
+    await enqueue([cam(4)], other, it);
+    const [active] = await claim();
+    await enqueue([cam(1),cam(2)]);
+    await db.exec("update app_private.firmware_jobs set created_at=now()-interval '121 minutes' where state='queued'");
+    assert.equal(await progress(active, 'starting', active.version), true);
+    const confirmed = await verifyAgain(active);
+    assert.equal(await progress(confirmed, 'done', active.latest), true);
+    const [expired] = await claim();
+    assert.equal(expired.camera_id, 1);
+    assert.equal(await progress(expired, 'starting', expired.version), false);
+    assert.equal(await progress(expired, 'held'), true);
+    const stale = (await jobs()).filter(j => j.unit === unit);
+    assert.deepEqual(stale.map(j => j.state), ['held','held']);
+    assert.ok(stale.every(j => j.started_at === null));
+    assert.deepEqual(await claim(), []);
+  });
+
+  await t.test('a slow cellular reconnect keeps the camera active and backs off between polls', async () => {
+    await enqueue([cam(1)]);
+    const [job] = await claim();
+    assert.equal(await progress(job, 'starting', job.version), true);
+    await enqueue([cam(4)], other, it);
+    const delay = async () => (await query(`select extract(epoch from due_at-updated_at)::int as seconds
+      from app_private.firmware_jobs where id=$1`, [job.id]))[0].seconds;
+    assert.equal(await progress(job, 'downloading', job.version, 11), true);
+    assert.equal(await delay(), 10);
+    await expire(job);
+    const [slow] = await claim();
+    await query(`update app_private.firmware_jobs set created_at=now()-interval '32 minutes',
+      started_at=now()-interval '31 minutes' where id=$1`, [job.id]);
+    assert.equal(await progress(slow, 'verifying', job.version), true);
+    assert.equal(await delay(), 60);
+    assert.deepEqual(await claim(), []);
+    assert.deepEqual(await positions(), [[1,null], [4,1]]);
+    await expire(slow);
+    const [resumed] = await claim();
+    assert.equal(resumed.id, job.id);
+    assert.equal(await progress(resumed, 'starting', job.version), false);
+    const verified = await verifyAgain(resumed);
+    assert.equal(await progress(verified, 'done', job.latest), true);
+    assert.deepEqual((await claim()).map(j => j.camera_id), [4]);
   });
 
   await t.test('a missing or unexpected version never counts as a verified update', async () => {

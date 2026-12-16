@@ -172,6 +172,8 @@ Deno.serve(async request => {
   if (action === 'tick') {
     try { work = await rpc('cos_fw_claim_v1'); }
     catch { return reply({error:'Queue unavailable.'},503); }
+    if (!Array.isArray(work) || work.length>1)
+      return reply({error:'Expected one firmware camera at a time.'},503);
     if (!work.length) return reply({ok:true,processed:0});
   }
   const {data:cred} = await db.rpc('get_camera_playback_secrets');
@@ -239,9 +241,10 @@ Deno.serve(async request => {
   }
 
   if (action === 'tick') {
-    const results = await Promise.allSettled(work.map(async j => {
+    const [j]=work;
+    try {
       let session: Session | undefined;
-      return advance(j,{
+      const ok=await advance(j,{
         enabled: mayRun(j.unit), evidence:()=>evidence(j.camera_id,j.unit,j.model,j.serial,j.version,j.latest,j.id),
         registry: async () => {
           const {data,error} = await db.from('camera_devices').select(columns).eq('id',j.camera_id).maybeSingle();
@@ -260,9 +263,8 @@ Deno.serve(async request => {
           return w.http===200 && w.code===0 ? 'accepted' : w.http===200 && typeof w.code==='number' ? 'rejected' : 'uncertain';
         },
       });
-    }));
-    const processed=results.filter(r=>r.status==='fulfilled' && r.value).length;
-    return reply({ok:processed===work.length,processed},processed===work.length?200:503);
+      return reply({ok,processed:ok?1:0},ok?200:503);
+    } catch { return reply({ok:false,processed:0},503); }
   }
 
   const {data,error} = await db.from('camera_devices').select(columns).eq('unit_key',unit)

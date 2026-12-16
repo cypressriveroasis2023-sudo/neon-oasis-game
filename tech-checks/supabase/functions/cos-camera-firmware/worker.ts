@@ -7,7 +7,7 @@ export type Job = {
   model: string; serial: string; version: string; latest: string;
   state: string; observed: string | null; started_at: string | null;
   created_at: string; updated_at: string; note: string | null;
-  requested_by: string | null; finished_at: string | null;
+  requested_by: string | null; finished_at: string | null; queue_position?: number | null;
   percent: number | null; lease: string; review_key: number | null;
 };
 export type Camera = {
@@ -88,7 +88,8 @@ export const confirmPreviousInstall = (r:Reading,gate:Evidence|null) =>
 const displayName = (v: unknown) => typeof v==='string' && !v.includes('@') && v.trim() ? v.trim().slice(0,120) : null;
 export function view(j: Job) {
   const {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state,percent,note,created_at,updated_at,started_at,finished_at}=j;
-  return {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state,percent,note,created_at,updated_at,
+  const queue_position=state==='queued' && Number.isSafeInteger(j.queue_position) && Number(j.queue_position)>0 ? j.queue_position : null;
+  return {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state,percent,note,created_at,updated_at,queue_position,
     started_at,finished_at,requested_by:displayName(j.requested_by)};
 }
 
@@ -110,20 +111,24 @@ export function lastResult(c: Camera, rows: Pick<Outcome,'camera_id'|'serial'|'m
 export async function advance(j: Job, io: Operations, now = Date.now()) {
   let dispatched = !!j.started_at;
   const {save} = io;
-  if (j.started_at && now-Date.parse(j.started_at) >= 30*60_000)
-    return save('timeout','No verified result after 30 minutes. Check this camera before starting another update.');
+  // Cellular video and firmware share the field router. A deadline or lost
+  // response never proves the device stopped. Keep the global slot while uncertain.
+  const slow=!!j.started_at && now-Date.parse(j.started_at)>=30*60_000;
+  const waitForCamera=(note:string)=>save('verifying',note+(slow?' Over 30 minutes. Other cameras will wait while COS rechecks.':''));
   if (!dispatched && (!io.enabled || now-Date.parse(j.created_at) >= 120*60_000))
     return save('held','The request expired or updates were switched off. Check again.');
   try {
     const c = await io.registry();
     if (!c || !bound(c) || c.unit_key !== j.unit || c.id !== j.camera_id || c.device_model !== j.model || c.device_serial !== j.serial)
-      return save('held','The camera record or its assignment changed. Verify the unit, model and serial number.');
+      return dispatched ? waitForCamera('Queue paused. Restore the original camera assignment, model and serial number.') :
+        save('held','The camera record or its assignment changed. Verify the unit, model and serial number.');
     const r = await io.read(c,!dispatched);
     if (!r.serial || !r.model || !r.version) {
       if (!dispatched) return save('held','Could not read the camera identity and installed version. No update sent.');
-      return save('verifying','Waiting for the camera to report its identity and firmware.');
+      return waitForCamera('Waiting for the camera to report its identity and firmware.');
     }
-    if (!matches(c,r)) return save('held','The device at this address has a different model or serial number. Check its assignment.');
+    if (!matches(c,r)) return dispatched ? waitForCamera('Queue paused. The camera identity changed. Check the original unit and serial number.') :
+      save('held','The device at this address has a different model or serial number. Check its assignment.');
     if (!dispatched) {
       const gate = await io.evidence();
       const second = confirmPreviousInstall(r,gate) ? await io.read(c,true) : null;
@@ -141,11 +146,22 @@ export async function advance(j: Job, io: Operations, now = Date.now()) {
       return save('verifying','No clear acknowledgement. Checking the camera without sending the request again.');
     }
     const p = r.progress;
-    if (r.version !== j.version && r.version !== j.latest)
-      return save('held','The camera reports a different build from the one approved. Review before continuing.',r.version);
     if (p?.phase === 'downloading' || p?.phase === 'installing')
       return save(p.phase,p.text,r.version,p.percent);
+    if (p?.phase === 'failed' && p.busy)
+      return waitForCamera('Camera still busy. Waiting for the update to finish.');
     if (p?.phase === 'failed') return save('failed',p.text,r.version);
+    const unexpected=r.version!==j.version && r.version!==j.latest;
+    if ((unexpected || (slow && r.version===j.version)) && p?.phase==='idle') {
+      // An idle reading from the same device in a second fresh session is
+      // required before an unverified outcome can release the fleet queue.
+      const again=await io.read(c,false);
+      if (!matches(c,again) || again.progress?.phase!=='idle' || again.version!==r.version)
+        return waitForCamera('Waiting for the camera to confirm it has stopped updating.');
+      if (unexpected) return save('held','The camera reports a different build from the one approved. Review before continuing.',r.version);
+      return save('timeout','Camera confirmed idle on the earlier build after 30 minutes. Check before retrying.',r.version);
+    }
+    if (unexpected) return waitForCamera('Queue paused. The camera reports an unexpected build. Waiting for it to finish.');
     if (r.version === j.latest) {
       // Require another authenticated session after the camera first reports the build.
       if (j.state==='verifying' && j.observed===j.latest)
@@ -153,10 +169,10 @@ export async function advance(j: Job, io: Operations, now = Date.now()) {
       return save('verifying','New build detected. Confirming it again in a fresh camera session.',r.version);
     }
     if (p?.phase === 'installed') return save('restarting','Waiting for the new version after restart.',r.version);
-    return save('verifying','The camera still reports the earlier build. COS will check again.',r.version);
+    return waitForCamera('The camera still reports the earlier build. COS will check again.');
   } catch {
     if (!dispatched) return save('held','The pre-update check could not finish. No update sent. Check again.');
-    return save('verifying','Waiting to reconnect and verify the camera. COS will check again.');
+    return waitForCamera('Waiting to reconnect and verify the camera. COS will check again.');
   }
 }
 

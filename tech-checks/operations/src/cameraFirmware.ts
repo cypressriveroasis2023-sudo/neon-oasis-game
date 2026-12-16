@@ -14,7 +14,7 @@ export type FwJob = {
   id: string; batch: string; unit: string; camera_id: number; camera: string; model: string; serial: string;
   version: string; latest: string; observed: string | null; state: string; percent: number | null;
   note: string | null; created_at: string; updated_at: string;
-  requested_by: string | null; started_at: string | null; finished_at: string | null;
+  requested_by: string | null; started_at: string | null; finished_at: string | null; queue_position: number | null;
 };
 type HistoryPage = {records: FwOutcome[]; more: boolean};
 type FwOutcome = {
@@ -92,6 +92,7 @@ export function parseJobs(v: any): FwJob[] | null {
       note: unverified ? 'The installed version could not be verified.' : str(j.note, 500),
       created_at: j.created_at, updated_at: j.updated_at,
       requested_by: account(j.requested_by), started_at: instant(j.started_at), finished_at: instant(j.finished_at),
+      queue_position: j.state === 'queued' && Number.isSafeInteger(j.queue_position) && j.queue_position > 0 ? j.queue_position : null,
     });
   }
   return jobs;
