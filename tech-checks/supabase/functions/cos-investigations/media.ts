@@ -19,15 +19,24 @@ import { omitAvcReplayMetadata } from '../cos-camera-desk/replayAccessUnits.ts';
 import { avcSize, hevcSize } from '../cos-camera-desk/sps.ts';
 
 type Target = { cameraId: number; unit: string; begin: number; channel?: number };
-export type MediaTask = Target & { caseId: string; seconds: number; retry?: boolean };
+export type MediaTask = Target & { caseId: string; revision?: number; seconds: number; retry?: boolean; recoveryFor?: string };
 export type Segment = { begin: number; end: number; motion: boolean; channel?: number };
 export type MediaResult = {
   path: string | null;
+  playbackPath?: string;
+  playbackSha256?: string;
+  playbackSeconds?: number;
   seconds: number;
   codec: string;
   sha256: string;
   // jpeg is transient, never serialize it to a job, log or client.
-  frames: { at: number; path: string; jpeg: string }[];
+  frames: { at: number; offset: number; path: string; jpeg: string }[];
+  // Boundaries in the saved file across which camera time was discontinuous.
+  breaks?: number[];
+  // A legacy export can count non-picture packets as video time. Keep the
+  // original available but do not promise a real-time preview until verified.
+  posterOnly?: boolean;
+  canRecover?: boolean;
   gaps: string[];
 };
 const BUCKET = 'cos-investigations';
@@ -272,7 +281,7 @@ function base64(data: Uint8Array) {
 // Content-addressed keys make retries idempotent. Never overwrite existing media.
 async function preserve(db: any, prefix: string, blob: Blob) {
   const sha256 = await hash(blob);
-  const path = prefix + '-' + sha256 + (blob.type === 'video/mp4' ? '.mp4' : '.jpg');
+  const path = prefix + (prefix.endsWith('/') ? '' : '-') + sha256 + (blob.type === 'video/mp4' ? '.mp4' : '.jpg');
   const bucket = db.storage.from(BUCKET);
   const { error } = await bucket.upload(path, blob, { contentType: blob.type, upsert: false, cacheControl: '0' });
   if (error) {
@@ -285,6 +294,211 @@ async function preserve(db: any, prefix: string, blob: Blob) {
     }
   }
   return { path, sha256 };
+}
+
+// For the single video track written by toMp4, use the actual media and sample
+// clocks. A tenth-of-a-second approximation can incorrectly turn 4.96 s into 5.
+// Read only the MP4 headers and index, never another copy of the video payload.
+export async function muxTiming(file: Blob, count: number) {
+  const invalid = () => new Gap('Could not verify MP4 sample times.');
+  const name = (v: DataView, p: number) =>
+    String.fromCharCode(v.getUint8(p + 4), v.getUint8(p + 5), v.getUint8(p + 6), v.getUint8(p + 7));
+  if (!Number.isSafeInteger(count) || count < 1 || count > 10000) throw invalid();
+  let movie: DataView | undefined;
+  for (let p = 0, n = 0; p + 8 <= file.size && n < 16; n++) {
+    const h = new DataView(await file.slice(p, p + 8).arrayBuffer());
+    const size = h.getUint32(0);
+    if (size < 8 || p + size > file.size) throw invalid();
+    if (name(h, 0) === 'moov') {
+      if (size > 2_000_000) throw invalid();
+      movie = new DataView(await file.slice(p + 8, p + size).arrayBuffer());
+      break;
+    }
+    p += size;
+  }
+  if (!movie) throw invalid();
+  const box = (parent: DataView, type: string) => {
+    for (let p = 0; p + 8 <= parent.byteLength;) {
+      const size = parent.getUint32(p);
+      if (size < 8 || p + size > parent.byteLength) throw invalid();
+      if (name(parent, p) === type) return new DataView(parent.buffer, parent.byteOffset + p + 8, size - 8);
+      p += size;
+    }
+    throw invalid();
+  };
+  const media = box(box(movie, 'trak'), 'mdia');
+  const clock = box(media, 'mdhd');
+  const stts = box(box(box(media, 'minf'), 'stbl'), 'stts');
+  if (clock.byteLength < 20 || clock.getUint8(0) !== 0 || stts.byteLength < 16) throw invalid();
+  const scale = clock.getUint32(12), duration = clock.getUint32(16);
+  const rows = stts.getUint32(4);
+  if (!scale || !duration || rows * 8 + 8 !== stts.byteLength) throw invalid();
+  const times: number[] = [];
+  let elapsed = 0;
+  for (let i = 0; i < rows; i++) {
+    const samples = stts.getUint32(8 + i * 8), delta = stts.getUint32(12 + i * 8);
+    if (!samples || !delta || times.length + samples > count) throw invalid();
+    for (let j = 0; j < samples; j++) {
+      times.push(elapsed / scale);
+      elapsed += delta;
+    }
+  }
+  const seconds = Math.min(duration, elapsed) / scale;
+  if (times.length !== count || times[count - 1] >= seconds) throw invalid();
+  return { times, seconds };
+}
+
+// A narrow compatibility copy for the observed COS AVC cameras. Keep the full
+// original private. These specific side-data units confuse browser decoders.
+// Never drop extensions by type, change picture bytes, infer FPS or retime video.
+const sideData = new Map<number, string>([
+  [21, '060511200000'], [67, '06053f200000'], [163, '06059f210000'], [319, '0605ff3b1032'], [320, '0605ff3c1032'],
+  [365, '0605ff691000'], [5, '0621013380'], [15, '10000c000000'], [123, '110078000000'],
+]);
+
+// Accept only the single-track, single-slice, length-prefixed layout produced
+// by our muxer. Preserve SPS, PPS, sync index and every picture's integer ticks.
+// Compact a private byte copy, then rebuild the chunk tables for one chunk.
+export async function compatibleMp4(source: Blob): Promise<{ file: Blob; seconds: number } | null> {
+  if (!source.size || source.size > 32 * 1024 * 1024) return null;
+  const bytes = new Uint8Array(await source.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const get = (at: number) => view.getUint32(at);
+  const set = (at: number, n: number) => view.setUint32(at, n);
+  const check = (ok: unknown) => { if (!ok) throw new Gap('Unrecognized camera recording.'); };
+  const tag = (p: number) => String.fromCharCode(...bytes.subarray(p + 4, p + 8));
+  function boxes(start: number, end: number, names: string[]) {
+    let p = start;
+    const positions = names.map((name) => {
+      const here = p;
+      check(p + 8 <= end && tag(p) === name && get(p) >= 8 && p + get(p) <= end);
+      p += get(p);
+      return here;
+    });
+    check(p === end);
+    return positions;
+  }
+  const children = (p: number, ...names: string[]) => boxes(p + 8, p + get(p), names);
+  try {
+    const [, data, movie] = boxes(0, bytes.length, ['ftyp', 'mdat', 'moov']);
+    const [mvhd, track] = children(movie, 'mvhd', 'trak');
+    const [tkhd, media] = children(track, 'tkhd', 'mdia');
+    const [mdhd, , minf] = children(media, 'mdhd', 'hdlr', 'minf');
+    const [, , table] = children(minf, 'vmhd', 'dinf', 'stbl');
+    const [desc, clock, sync, groups, sizes, chunks] = children(table, 'stsd', 'stts', 'stss', 'stsc', 'stsz', 'stco');
+    const [entry] = boxes(desc + 16, desc + get(desc), ['avc1']);
+    const [config] = boxes(entry + 86, entry + get(entry), ['avcC']);
+    const width = view.getUint16(entry + 32), height = view.getUint16(entry + 34);
+    check((width === 1920 && height === 1080) || (width === 2688 && height === 1520));
+    check(get(desc + 12) === 1 && bytes[config + 8] === 1 && bytes[config + 9] === 100 &&
+      bytes[config + 12] === 255 && get(sizes + 12) === 0 && bytes[mdhd + 8] === 0 &&
+      bytes[tkhd + 8] === 0 && bytes[mvhd + 8] === 0 && get(mvhd + 20) === 1000 && get(mdhd + 20) === 57600);
+    const count = get(sizes + 16), parts = get(chunks + 12), rows = get(groups + 12);
+    const ticks = get(clock + 12), keys = get(sync + 12);
+    check(count > 1 && count <= 10000 && get(sizes) === 20 + 4 * count && parts > 0 &&
+      get(chunks) === 16 + 4 * parts && rows > 0 && get(groups) === 16 + 12 * rows &&
+      ticks > 0 && get(clock) === 16 + 8 * ticks && keys > 0 && get(sync) === 16 + 4 * keys);
+    const before = await muxTiming(source, count);
+    let read = data + 16, write = read, group = 0, sample = 0, key = 0, omitted = 0, tail = false;
+    check(get(groups + 16) === 1 && get(sync + 16) === 1);
+    for (let part = 1; part <= parts; part++) {
+      if (group + 1 < rows && get(groups + 28 + group * 12) === part) group++;
+      const groupPos = groups + 16 + group * 12;
+      const length = get(groupPos + 4);
+      check(length && get(groupPos + 8) === 1 && get(chunks + 12 + part * 4) === read && sample + length <= count);
+      for (let j = 0; j < length; j++, sample++) {
+        const size = sizes + 20 + sample * 4, end = read + get(size);
+        check(read < end && end <= movie);
+        let picture = 0;
+        while (read < end) {
+          const n = get(read), unit = read + 4;
+          check(n > 0 && unit + n <= end);
+          const header = bytes[unit];
+          if (header === 0x61 || header === 0x65) {
+            const intra = key < keys && get(sync + 16 + key * 4) === sample + 1;
+            check(!picture && (header === 0x65) === intra);
+            if (intra) key++;
+            picture = n + 4;
+            bytes.copyWithin(write, read, unit + n);
+            write += picture;
+          } else {
+            const prefix = sideData.get(n);
+            const signature = Array.from(bytes.subarray(unit, unit + Math.min(6, n)),
+              (v) => v.toString(16).padStart(2, '0')).join('');
+            check(signature === prefix || (n === 5 && signature === '0621013080'));
+            omitted++;
+          }
+          read = unit + n;
+        }
+        if (!picture) {
+          check(sample === count - 1);
+          tail = true;
+        }
+        set(size, picture);
+      }
+    }
+    check(omitted && read === movie && group === rows - 1 && sample === count && key === keys);
+    const pictures = count - Number(tail);
+    let total = 0, duration = 0;
+    for (let i = 0; i < ticks; i++) {
+      const p = clock + 16 + i * 8;
+      const n = get(p), step = get(p + 4);
+      check(n > 0 && step > 0);
+      total += n;
+      duration += n * step;
+    }
+    check(total === count && get(mdhd + 24) === duration);
+    if (tail) {
+      const last = clock + 8 + ticks * 8;
+      duration -= get(last + 4);
+      set(last, get(last) - 1);
+      if (!get(last)) {
+        set(clock + 12, ticks - 1);
+        set(clock, get(clock) - 8);
+      }
+      set(mdhd + 24, duration);
+      set(mvhd + 24, Math.round(duration * 1000 / 57600));
+      set(tkhd + 28, Math.round(duration * 1000 / 57600));
+    }
+    set(groups, 28);
+    set(groups + 12, 1);
+    set(groups + 20, pictures);
+    set(sizes, 20 + 4 * pictures);
+    set(sizes + 16, pictures);
+    set(chunks, 20);
+    set(chunks + 12, 1);
+    set(data, write - data);
+    const saved = bytes.length - movie - (clock - movie + get(clock) + get(sync) + 28 + get(sizes) + 20);
+    for (const p of [movie, track, media, minf, table]) set(p, get(p) - saved);
+    const file = new Blob([
+      bytes.subarray(0, write), bytes.subarray(movie, clock + get(clock)),
+      bytes.subarray(sync, groups + 28), bytes.subarray(sizes, sizes + get(sizes)), bytes.subarray(chunks, chunks + 20),
+    ], { type: 'video/mp4' });
+    const after = await muxTiming(file, pictures);
+    check(after.seconds === (tail ? before.times[pictures] : before.seconds) &&
+      after.times.every((t, i) => t === before.times[i]));
+    return { file, seconds: after.seconds };
+  } catch {
+    return null;
+  }
+}
+
+export async function ensurePlayback(db: any, caseId: string, path: string, sha256: string, revision: number, source?: Blob) {
+  if (!Number.isSafeInteger(revision) || revision < 1 ||
+    !/^[a-zA-Z0-9_-]{1,80}$/.test(caseId) || !/^[0-9a-f]{64}$/.test(sha256) ||
+    !path.startsWith(caseId + '/') || !/^(?:archive\/)?[0-9-]+[0-9a-f]{64}\.mp4$/.test(path.slice(caseId.length + 1)) ||
+    !path.endsWith('-' + sha256 + '.mp4')) return null;
+  if (!source) {
+    const { data: bucket } = await db.storage.getBucket(BUCKET);
+    if (bucket?.public !== false) return null;
+    const { data } = await db.storage.from(BUCKET).download(path);
+    if (!data || data.size > 32 * 1024 * 1024 || await hash(data) !== sha256) return null;
+    source = data;
+  }
+  const copy = await compatibleMp4(source!);
+  if (!copy) return null;
+  const saved = await preserve(db, caseId + '/vision/' + revision + '/', copy.file);
+  return { playbackPath: saved.path, playbackSha256: saved.sha256, playbackSeconds: copy.seconds };
 }
 
 export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<MediaResult> {
@@ -316,9 +530,12 @@ export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<
         recorder,
         8000,
       );
-    let r = await pull(true);
-    if (!r.aus.length && !/401|403|auth|refused/i.test(r.stopReason)) r = await pull(false);
+    // Never perform a second cellular replay inside the same lease. A short
+    // transfer gets one separately scheduled, paced request with extra context.
+    const r = await pull(!(t.recoveryFor || t.retry));
     const { aus, sps, pps, hevc, vps } = r;
+    const replayAllowed = !t.recoveryFor && !/401|403|auth|refused/i.test(r.stopReason);
+    result.canRecover = replayAllowed;
     if (aus.length < 2 || !sps || !pps || (hevc && !vps)) {
       throw new Gap('No usable video was returned. Recording or transfer may be incomplete.');
     }
@@ -336,28 +553,46 @@ export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<
     const samples = [...indexes].map((i) => ({ i, nals: aus[i].nals }));
     const prefix = t.caseId + '/' + t.cameraId + '-' + channel + '-' + t.begin;
     result.codec = hevc ? 'H.265' : 'H.264';
+    const cuts = aus.flatMap((a, i) => {
+      const delta = i ? a.ts - aus[i - 1].ts : 1;
+      return delta <= 0 || delta > 180000 ? [i] : [];
+    });
     const mp4 = toMp4(aus, sps, pps, size[0], size[1], hevc ? vps : null, r.avcExtensions);
-    // The final picture occupies one median frame interval in the muxed file.
-    const steps = aus.slice(1).map((a, i) => a.ts - aus[i].ts).sort((a, b) => a - b);
-    result.seconds = Math.round((aus[aus.length - 1].ts + (steps[steps.length >> 1] || 3600)) / 9000) / 10;
-    if (result.seconds < t.seconds - 0.5) result.gaps.push('Only part of the requested clip was recovered.');
-    if (result.seconds > t.seconds + 2) {
-      result.gaps.push('Playback exceeded the requested interval. Verify time against the camera overlay.');
-    }
+    result.canRecover = false;
     const { data: bucket } = await db.storage.getBucket(BUCKET);
     if (bucket?.public !== false) throw new Gap('A private evidence bucket could not be verified.');
     if (mp4.size > 32 * 1024 * 1024) result.gaps.push('Clip exceeded the private evidence transfer limit.');
     else {try {
         Object.assign(result, await preserve(db, prefix, mp4));
+        result.canRecover = replayAllowed;
       } catch (e) {
         result.gaps.push(safe(e, 'Private video storage unavailable.'));
       }}
+    const timing = await muxTiming(mp4, aus.length);
+    result.seconds = timing.seconds;
+    if (!hevc && result.path && t.revision) {
+      try {
+        const playback = await ensurePlayback(db, t.caseId, result.path, result.sha256, t.revision, mp4);
+        if (playback) Object.assign(result, playback);
+      } catch {
+        result.gaps.push('Playback copy unavailable. The private original was retained.');
+      }
+    }
+    if (cuts.length) {
+      result.breaks = cuts.map((i) => timing.times[i]);
+      result.gaps.push('The camera clock jumped. Do not use a preview spanning a clock break.');
+    }
+    if (result.seconds < t.seconds - 0.5) result.gaps.push('Only part of the requested clip was recovered.');
+    if (result.seconds > t.seconds + 2) {
+      result.gaps.push('Playback exceeded the requested interval. Verify time against the camera overlay.');
+    }
     for (const { i, nals } of samples) {
       try {
-        const at = t.begin + Math.round(aus[i].ts / 90000);
+        const offset = timing.times[i];
+        const at = t.begin + offset;
         const image = await decode(annexB([...(hevc && vps ? [vps] : []), sps, pps, ...nals]), hevc);
         const { path } = await preserve(db, prefix + '-f' + i, new Blob([image], { type: 'image/jpeg' }));
-        result.frames.push({ at, path, jpeg: base64(image) });
+        result.frames.push({ at, offset, path, jpeg: base64(image) });
       } catch (e) {
         result.gaps.push(safe(e, 'A sampled recording frame could not be decoded or saved.'));
       }
@@ -489,7 +724,6 @@ export async function acquireArchive(
     const prefix = t.caseId + '/archive/' + t.cameraId + '-' + t.begin;
     const mp4: Blob = blob.slice(0, blob.size, 'video/mp4');
     if (!drive) Object.assign(result, await preserve(db, prefix, mp4));
-    result.seconds = t.seconds;
     const av = await decoder();
     const name = crypto.randomUUID() + '.mp4';
     await av.writeFile(name, new Uint8Array(await mp4.arrayBuffer()));
@@ -509,7 +743,7 @@ export async function acquireArchive(
         if (drive) Object.assign(result, await preserve(db, prefix, mp4));
         const hevc = s.codec_id === 173;
         result.codec = hevc ? 'H.265' : 'H.264';
-        result.seconds = Math.round(s.duration * 10) / 10;
+        result.seconds = s.duration;
         if (Math.abs(result.seconds - t.seconds) > 2) {
           result.gaps.push('Archived video duration differs from its index. Verify camera time.');
         }
@@ -524,6 +758,15 @@ export async function acquireArchive(
             index: s.index,
           });
           for (const p of packets[s.index] ?? []) {
+            // Older COS files muxed this exact standalone 407-byte NAL as a
+            // picture. Its clock can drift in either direction. Never infer a
+            // corrected frame rate or rewrite the source file from its PTS.
+            if (!hevc && !result.posterOnly && p.data.length === 411 &&
+              new DataView(p.data.buffer, p.data.byteOffset, 4).getUint32(0) === 407 &&
+              p.data[4] === 0x15 && p.data[5] === 1 && p.data[6] === 0x94 && p.data[7] === 0) {
+              result.posterOnly = true;
+              result.gaps.push('This legacy recording counts metadata as pictures. Verify the camera clock before using it in a preview.');
+            }
             if (!((p.flags || 0) & av.AV_PKT_FLAG_KEY) || !Number.isFinite(p.pts)) continue;
             const seconds = Number(p.pts) * s.time_base_num / s.time_base_den;
             if (seconds < 0 || seconds > s.duration || seconds <= last || seconds < s.duration * offsets[0]) {
@@ -542,7 +785,7 @@ export async function acquireArchive(
               prefix + '-' + result.sha256 + '-f' + p.pts,
               new Blob([image], { type: 'image/jpeg' }),
             );
-            result.frames.push({ at: t.begin + Math.round(seconds), path, jpeg: base64(image) });
+            result.frames.push({ at: t.begin + seconds, offset: seconds, path, jpeg: base64(image) });
             last = seconds;
             offsets.shift();
             if (!offsets.length) break;
