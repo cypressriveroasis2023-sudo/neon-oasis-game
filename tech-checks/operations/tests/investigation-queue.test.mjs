@@ -120,6 +120,8 @@ test('Pasted email to background leases, images, notification, private approval 
     const evidence = await q('evidence');
     assert.equal(evidence.length, 2);
     const id = evidence[0].samples[0].id;
+    const unread = evidence[1].samples[0].id;
+    assert.equal((await q('frame', { id: unread, offset: 24000 })).missing, true);
     assert.equal((await q('frame', { id })).data, '/9j/example');
     await assert.rejects(q('frame', { id: intruder }), /Not a case sample/);
     const draft = {
@@ -135,6 +137,10 @@ test('Pasted email to background leases, images, notification, private approval 
       /valid reviewed/,
     );
     await assert.rejects(q('draft', { ...draft, customer: 'Becklar actions' }), /internal/);
+    await assert.rejects(
+      q('draft', { ...draft, observations: [{ frame: unread, caption: 'Never opened' }] }),
+      /valid reviewed/,
+    );
     assert.equal((await q('draft', draft)).status, 'ready');
     assert.equal((await q('draft', draft)).stale, true);
     assert.equal((await ask('select count(*) n from cos_investigation_frames')).n, 0);

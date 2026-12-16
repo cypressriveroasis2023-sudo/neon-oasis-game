@@ -48,8 +48,12 @@ begin
  elsif op='frame' then
    if not exists(select from jsonb_array_elements(w->'evidence') e, jsonb_array_elements(e->'samples') s
      where s->>'id'=payload->>'id') then raise exception 'Not a case sample'; end if;
-   select jsonb_build_object('length',length(jpeg),'data',substr(jpeg,1+greatest(0,coalesce((payload->>'offset')::int,0)),24000))
-     into rows from public.cos_investigation_frames where case_id=job and frame_id=(payload->>'id')::uuid;
+   -- Metadata alone cannot substantiate a visual claim. Track complete delivery
+   -- of the sample, including a retry from any previously delivered offset.
+   a:=coalesce((payload->>'offset')::int,0);
+   update public.cos_investigation_frames set fetched_chars=greatest(fetched_chars,least(length(jpeg),a::int+24000))
+     where case_id=job and frame_id=(payload->>'id')::uuid and a between 0 and fetched_chars
+     returning jsonb_build_object('length',length(jpeg),'data',substr(jpeg,1+a::int,24000)) into rows;
    return coalesce(rows,'{"missing":true}');
  elsif op='follow' then
    -- Resolve each angle against this case. A reported lead cannot supply an endpoint,
@@ -85,7 +89,7 @@ begin
        from jsonb_array_elements(rec->'samples') s, jsonb_array_elements(payload->'observations') o
        where s->>'id'=o->>'frame' and length(trim(o->>'caption')) between 3 and 500
        and (o->>'caption')!~*'(watchful|becklar|star4live|supabase|eyeforce|reconeyez|avigilon|https?://|@|token=)'
-       and exists(select from public.cos_investigation_frames f where f.case_id=job and f.frame_id=(s->>'id')::uuid)
+       and exists(select from public.cos_investigation_frames f where f.case_id=job and f.frame_id=(s->>'id')::uuid and f.fetched_chars=length(f.jpeg))
        limit 1;
      if picked is not null then
        rec:=rec||jsonb_build_object('selected',picked,'caption',cap);

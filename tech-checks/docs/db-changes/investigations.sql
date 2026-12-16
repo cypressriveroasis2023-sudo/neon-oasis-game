@@ -27,7 +27,7 @@ create table public.cos_investigations (
 create index investigation_pending on public.cos_investigations(updated_at) where status in ('queued','running');
 create table public.cos_investigation_frames (
   case_id uuid references public.cos_investigations(id) on delete cascade,
-  frame_id uuid not null, jpeg text not null check(length(jpeg) between 4 and 3000000),
+  frame_id uuid not null, fetched_chars int not null default 0, jpeg text not null check(length(jpeg) between 4 and 3000000),
   primary key (case_id,frame_id), created_at timestamptz not null default now()
 );
 create table public.cos_investigation_history (
