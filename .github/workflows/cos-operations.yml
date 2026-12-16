@@ -301,6 +301,16 @@ jobs:
           name: owner-session-recovery-results
           path: tech-checks/operations/test-results
           if-no-files-found: ignore
+      - name: Verify camera Recheck button and Reachable status on phone and desktop
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
+        run: npm run test:browser -- tests/camera-recheck.browser.spec.mjs
+      - name: Camera recheck evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: camera-recheck-results
+          path: tech-checks/operations/test-results
+          if-no-files-found: ignore
       - name: Verify saved-camera refresh timing and visibility
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.browser_install.outcome == 'success' }}
         run: npm run test:browser -- tests/saved-camera-refresh.browser.spec.mjs
