@@ -32,7 +32,7 @@ export async function reconWall(db: any, hours: number): Promise<ReconPic[]> {
 }
 
 /** The photo of one Reconeyez event, as JPEG bytes, or null. */
-export async function reconPicture(db: any, id: number): Promise<Uint8Array | null> {
+export async function reconPicture(db: any, id: number): Promise<Uint8Array<ArrayBuffer> | null> {
   if (!(id > 0)) return null;
   const { data } = await db.from('camera_integration_events').select('id,provider,payload->cos_private_archive').eq('id', id).maybeSingle();
   const marker = (data as any)?.cos_private_archive;

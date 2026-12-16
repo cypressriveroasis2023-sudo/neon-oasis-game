@@ -36,7 +36,7 @@ const key = (id: number, port: number) => id + '-' + port;
 const URI = '/media/cam0/still.jpg';
 
 /** One camera port: its still picture, using the login that worked before when there is one (one try), else each login once. */
-async function grab(host: string, port: number, user: string, pws: string[], seen: Seen | undefined): Promise<{ jpg?: Uint8Array; seen: Seen }> {
+async function grab(host: string, port: number, user: string, pws: string[], seen: Seen | undefined): Promise<{ jpg?: Uint8Array<ArrayBuffer>; seen: Seen }> {
   const url = `http://${host}:${port}${URI}`, now = Date.now();
   const get = async (auth?: string) => {
     const r = await fetch(url, { headers: auth ? { Authorization: auth } : {}, redirect: 'manual', signal: AbortSignal.timeout(9000) });

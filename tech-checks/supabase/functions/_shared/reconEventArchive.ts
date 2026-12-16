@@ -6,7 +6,7 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const MIN_BINARY_BYTES = 16 * 1024;
 type Row = Record<string, any>;
 const object = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v);
-const digest = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
+const digest = async (bytes: Uint8Array<ArrayBuffer>) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
 
 export async function ensureArchiveBucket(db: any): Promise<void> {
   let {data, error} = await db.storage.getBucket(ARCHIVE_BUCKET);

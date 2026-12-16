@@ -19,7 +19,7 @@ const avig = (device, unit, number, port) => ({
   url:storage+'avigilon/'+device+'-'+port+'.jpg?token=fixture',
 });
 
-async function setup(page, {alibi=false, denied=false, mismatch=false, recon=false, backup=false}={}) {
+async function setup(page, {drops=[],alibi=false, denied=false, mismatch=false, recon=false, backup=false}={}) {
   const unit = recon ? 'RII010' : alibi ? 'HELIOS 012' : 'CAMV 013';
   const rows = [{
     unit, productId:'2000012', placement:'FIELD', site:'Fixture yard', siteNamePending:false, state:'GREEN',
@@ -70,7 +70,7 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
       const image = req.event_id===701 ? 0 : req.event_id===702 ? 2 : 1;
       return route.fulfill({headers:cors,contentType:'image/jpeg',body:Buffer.from(images[image],'base64')});
     }
-    if (req.action==='drops') return reply({drops:[]});
+    if (req.action==='drops') return reply({drops});
     if (req.action==='thumb') return reply({ok:true,thumb:storage+'thumbs/415-'+Date.parse(req.taken_at)/1000+'.jpg?token=fixture'});
     if (req.action!=='snap' && req.action!=='avsnap') return reply({error:'Unexpected action.'},400);
     server.shots.push(req);
@@ -269,5 +269,42 @@ test('Watchful backup refresh uses port zero and selects the exact returned dire
   await click(host,'#panel .close');
   await expect.poll(()=>width(host,preview)).toBe(224);
   expect(server.requests.some(p=>p.includes('/902-'))).toBe(false);
+  expect(state.errors).toEqual([]);
+});
+
+// The video URLs are synthetic. Check rendering and scope without contacting a camera or claiming a live replay.
+test('CAM V offline history separates partial video, gaps, pending work and last pictures',async ({page})=>{
+  const url=storage.replace('camera-wall/','incident-review/drops/v2/901/7/11111111-2222-4333-8444-555555555555.mp4?token=fixture');
+  const base={unit:'CAM V 013',productId:'2000012',cameraId:901,camera:'Camera 1',source:'avigilon',droppedAt:'2026-10-06T16:00:00Z',
+    detectedAt:'2026-10-06T16:00:00Z',backAt:'2026-10-06T16:15:00Z',verified:false};
+  const {host,state,server}=await setup(page,{drops:[
+    {...base,id:7,state:'pulled',seconds:4.5,beginUnix:Date.parse(base.droppedAt)/1000-120,verified:true,partial:true,url},
+    {...base,id:8,state:'no_video'},
+    {...base,id:9,state:'waiting',reason:'The recorder is busy.'},
+    {...base,id:10,state:'failed',reason:'Playback access was refused.'},
+    {...base,id:11,state:'pulled',seconds:30,url:storage+'avigilon/901-1400.jpg?token=t'},
+    {...base,id:12,state:'waiting',productId:'2000013',camera:'Another unit'},
+    {...base,id:13,state:'waiting',unit:'CAM V 0130',camera:'Different unit key'},
+  ]});
+  await click(host,'#list .row');
+  await expect.poll(()=>width(host,picture)).toBe(160);
+  await click(host,'[aria-controls="cardDrops"]');
+  const card=await inBoard(host,root=>{
+    const el=root.getElementById('cardDrops');
+    return {rows:[...el.querySelectorAll('.droprow')].map(r=>r.textContent),summary:el.querySelector('summary').textContent,
+      links:[...el.querySelectorAll('video')].map(v=>v.getAttribute('src')),fits:el.scrollWidth<=el.clientWidth+1};
+  });
+  expect(card.rows).toHaveLength(5);
+  expect(card.links).toEqual([url]);
+  expect(card.summary).toContain('1 verified video · 1 pending');
+  expect(card.rows[0]).toContain('Partial recording · 4.5 s · starts Oct 6, 10:58:00 AM CDT');
+  expect(card.rows[0]).toContain('Estimated outage Oct 6, 11:00:00 AM CDT');
+  expect(card.rows[1]).toContain('No recording found in the checked window.');
+  expect(card.rows[2]).toContain('Recording retrieval pending.');
+  expect(card.rows[2]).toContain('The recorder is busy.');
+  expect(card.rows[3]).toContain('Playback access was refused.');
+  expect(card.rows[4]).toContain('No verified video');
+  expect(card.fits).toBe(true);
+  expect(server.shots).toEqual([]);
   expect(state.errors).toEqual([]);
 });
