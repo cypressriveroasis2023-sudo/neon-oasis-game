@@ -58,6 +58,7 @@ Deno.serve(createDownEmailHandler({
   }),
   summary: async () => {
     const s = await rpc('cos_down_email_summary_v1', {p_days: 7});
+    if (s.mode === 'off' || s.mode === 'it_first') return {sent: 0};
     const id = await gmailSender(env)(summaryMail(s, s.mode === 'live' ? 'live' : 'dry_run'), 'summary-' + new Date().toISOString().slice(0, 10));
     return {sent: id};
   },
