@@ -14,12 +14,12 @@ import {
   recSearch,
   SEARCH,
 } from '../cos-camera-desk/camera.ts';
-import { pullClip, toMp4 } from '../cos-camera-desk/clip.ts';
+import { pullClip, ReplayConnectTimeout, toMp4 } from '../cos-camera-desk/clip.ts';
 import { omitAvcReplayMetadata } from '../cos-camera-desk/replayAccessUnits.ts';
 import { avcSize, hevcSize } from '../cos-camera-desk/sps.ts';
 
 type Target = { cameraId: number; unit: string; begin: number; channel?: number };
-export type MediaTask = Target & { caseId: string; seconds: number };
+export type MediaTask = Target & { caseId: string; seconds: number; retry?: boolean };
 export type Segment = { begin: number; end: number; motion: boolean; channel?: number };
 export type MediaResult = {
   path: string | null;
@@ -314,6 +314,7 @@ export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<
         fast,
         fast ? 22000 : 38000,
         recorder,
+        8000,
       );
     let r = await pull(true);
     if (!r.aus.length && !/401|403|auth|refused/i.test(r.stopReason)) r = await pull(false);
@@ -329,9 +330,9 @@ export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<
     // toMp4 frees each packet while muxing. Retain only selected intra frames,
     // then take their offsets from the muxer's repaired timestamp sequence.
     const count = size[0] * size[1] > 5_000_000 ? 2 : 3;
-    const indexes = new Set(
-      Array.from({ length: count }, (_, i) => keys[Math.round((keys.length - 1) * i / (count - 1))]),
-    );
+    const indexes = new Set(t.retry
+      ? [keys[Math.floor(keys.length / 2)]]
+      : Array.from({ length: count }, (_, i) => keys[Math.round((keys.length - 1) * i / (count - 1))]));
     const samples = [...indexes].map((i) => ({ i, nals: aus[i].nals }));
     const prefix = t.caseId + '/' + t.cameraId + '-' + channel + '-' + t.begin;
     result.codec = hevc ? 'H.265' : 'H.264';
@@ -362,7 +363,7 @@ export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<
       }
     }
   } catch (e) {
-    result.gaps.push(safe(e, 'Camera playback unavailable.'));
+    result.gaps.push(e instanceof ReplayConnectTimeout ? 'Video connection timed out.' : safe(e, 'Camera playback unavailable.'));
   }
   result.gaps = [...new Set(result.gaps)];
   return result;

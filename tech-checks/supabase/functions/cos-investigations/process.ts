@@ -64,7 +64,7 @@ export interface Jobs {
     t: { cameraId: number; begin: number; end: number; unit: string },
   ) => Promise<{ segments: Window[]; gaps: string[] }>;
   archive: (db: any, t: Task & { caseId: string; path: string }) => Promise<Capture>;
-  capture: (db: any, t: Task & { caseId: string }) => Promise<Capture>;
+  capture: (db: any, t: Task & { caseId: string; retry?: boolean }) => Promise<Capture>;
 }
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
 const unique = (a: string[]) => Array.from(new Set(a)).slice(0, 200);
@@ -98,7 +98,18 @@ export function plan(c: Work['cameras'][number], segments: Window[], work: Work)
   const motion = work.timeline.filter((x) =>
     x.source === 'COS motion' && x.text.startsWith('Camera ' + c.id + ' ·')
   ).map((x) => Date.parse(x.at) / 1000);
-  const alarms = work.timeline.filter((x) => x.source === 'Watchful').map((x) => Date.parse(x.at) / 1000);
+  // Monitoring can return the newest events first. Preserve response-linked incidents
+  // and sample both ends of the requested window before the recorder quota fills up.
+  const responses = new Set(work.timeline.filter((x) => x.source === 'Response log')
+    .map((x) => x.text?.split(' · ')[0]).filter(Boolean));
+  const events = work.timeline.filter((x) => x.source === 'Watchful' && Number.isFinite(Date.parse(x.at)))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const ordered = events.filter((x) => responses.has(x.text?.split(' · ')[0]));
+  for (let a = 0, b = events.length - 1; a <= b; a++, b--) {
+    ordered.push(events[a]);
+    if (b !== a) ordered.push(events[b]);
+  }
+  const alarms = [...new Set(ordered.map((x) => Date.parse(x.at) / 1000))];
   for (const ch of channels) {
     const intervals = rows.filter((x) => x.channel === ch);
     const at = (t: number) => {
@@ -159,7 +170,7 @@ function finish(w: Work) {
     work: w,
   };
 }
-export async function step(db: any, j: { id: string; phase: string; work: Work }, jobs: Jobs): Promise<any> {
+export async function step(db: any, j: { id: string; phase: string; work: Work; attempts?: number }, jobs: Jobs): Promise<any> {
   const w = j.work;
   if (j.phase === 'sources') {
     const s = await jobs.sources(db, { site: w.site, unit: w.unit, begin: w.begin, end: w.end }, j.id);
@@ -295,9 +306,14 @@ export async function step(db: any, j: { id: string; phase: string; work: Work }
   const t = w.tasks!.shift()!;
   const tag = t.camera + ' at ' + iso(t.begin);
   try {
+    // A lost lease can mean the video was too large for an edge worker. Retry
+    // with a smaller excerpt. Never turn a second failed transfer into a loss
+    // of the evidence already collected from the other cameras.
+    if ((j.attempts || 0) >= 3) throw Error('Repeated collection interruption');
+    const seconds = (j.attempts || 0) === 2 ? Math.min(8, t.seconds) : t.seconds;
     const out = t.archive
       ? await jobs.archive(db, { caseId: j.id, ...t, path: t.archive })
-      : await jobs.capture(db, { caseId: j.id, ...t });
+      : await jobs.capture(db, { caseId: j.id, ...t, seconds, retry: j.attempts === 2 });
     w.gaps.push(...out.gaps.map((g) => tag + ' — ' + g));
     const e: Entry = {
       id: crypto.randomUUID(),
@@ -316,12 +332,14 @@ export async function step(db: any, j: { id: string; phase: string; work: Work }
       }
     }
     if (e.path || e.samples.length) w.evidence.push(e);
-    if (!e.samples.length) w.gaps.push(tag + ' — visual review unavailable.');
-    if (out.seconds < t.seconds - 1) {
+    if (!e.samples.length && (e.path || !out.gaps.length)) w.gaps.push(tag + ' — visual review unavailable.');
+    if (out.seconds > 0 && out.seconds < t.seconds - 1) {
       w.gaps.push(tag + ' — only ' + out.seconds + ' of ' + t.seconds + ' seconds returned.');
     }
   } catch {
-    w.gaps.push(tag + ' — clip collection failed.');
+    w.gaps.push(tag + ((j.attempts || 0) >= 3
+      ? ' — two collection attempts were interrupted. This interval needs another review.'
+      : ' — clip collection failed.'));
   }
   if (!w.tasks!.length) return finish(w);
   return {

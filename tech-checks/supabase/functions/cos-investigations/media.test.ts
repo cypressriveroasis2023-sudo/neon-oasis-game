@@ -157,6 +157,11 @@ Deno.test('reject changed units, serial conflicts, internal endpoints, invalid w
   const r = await acquireMedia(db, task, io);
   check(r.gaps[0].includes('serial') && events.join(',') === ['login', INFO].join(',') && !files.size);
 });
+Deno.test('an interrupted transfer can preserve an excerpt with one decoded preview', async () => {
+  const { db, io, files } = setup();
+  const r = await acquireMedia(db, { ...task, retry: true }, io);
+  check(r.path && r.frames.length === 1 && r.frames[0].jpeg.startsWith('/9j/') && files.size === 2);
+});
 Deno.test('a login error stays private, with no playback or credential retries', async () => {
   const { db, io, events, opts } = setup();
   opts.error = true;
