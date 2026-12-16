@@ -124,7 +124,6 @@ export async function loadWallPicture(url: string, fetcher: typeof fetch = fetch
   } catch { return null; }
 }
 
-/* The 30 s before a camera went offline (James, 11 Dec 2026, "a"): pulled from its SD card once it is back online. */
 /* Recon pictures (James, 13 Dec 2026: "For the recons ... can't you just use that pic ... for my wall?"). Each Recon
    detector's newest photo from the Reconeyez events COS already keeps; read only. */
 export type ReconPic = {id: number; device: string; name: string; unit: string; at: string; kind: string; battery: number | null; signal: number | null};
@@ -164,15 +163,49 @@ export async function readAvigs(fetcher: typeof fetch = fetch, token?: string | 
   } catch { return {ok: false, status: 0}; }
 }
 
-export type DropClip = {id: number; cameraId: number; unit: string; camera: string; droppedAt: string; backAt: string | null;
+// An outage can have a recovery time without any usable recording. Only a verified
+// recording for this job can be counted as footage. The old queue had no time proof.
+const RECORDING_SOURCES = ['alibi', 'recorder', 'avigilon', 'unsupported'] as const;
+export type DropClip = {id: number; cameraId: number; productId: string | null; unit: string; camera: string; droppedAt: string; backAt: string | null;
+  detectedAt: string | null; beginUnix: number | null; source: typeof RECORDING_SOURCES[number] | null;
+  verified: boolean; legacy: boolean; partial: boolean;
   state: 'waiting' | 'pulled' | 'no_video' | 'failed' | 'gave_up'; error: string | null; seconds: number | null; url: string | null};
-const clip = (v: unknown) => typeof v === 'string' && /^https:\/\/goqrnolcvqnirjmzaeyk\.supabase\.co\/storage\/v1\/object\/sign\/incident-review\//.test(v) ? v : null;
 const STATES = new Set(['waiting', 'pulled', 'no_video', 'failed', 'gave_up']);
+const DROP_ROOT = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/incident-review/drops/';
+const dropTime = (v: unknown) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)$/.test(v)
+  && Number.isFinite(Date.parse(v)) ? v : null;
+function dropUrl(d: DropClip, url: unknown): string | null {
+  if (d.state !== 'pulled' || !d.seconds || typeof url !== 'string' || !url.startsWith(DROP_ROOT)) return null;
+  // Compare the original path, before URL normalization can resolve ".." across folders.
+  const path = url.slice(DROP_ROOT.length).split('?')[0];
+  if (!new URL(url).searchParams.get('token')) return null;
+  if (d.legacy) {
+    const unit = d.unit.replace(/[^A-Za-z0-9_.-]+/g, '_');
+    return unit !== 'v2' && path.startsWith(unit + '/') && /^(?!.*\.\.)[A-Za-z0-9_.-]+\/(?:[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]+\.mp4$/.test(path) ? url : null;
+  }
+  const prefix = 'v2/' + d.cameraId + '/' + d.id + '/';
+  return d.verified && path.startsWith(prefix) && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.mp4$/.test(path.slice(prefix.length)) ? url : null;
+}
 export function parseDrops(v: any): DropClip[] | null {
   if (!v || !Array.isArray(v.drops)) return null;
-  return v.drops.flatMap((d: any): DropClip[] => typeof d?.id === 'number' && typeof d?.unit === 'string' && typeof d?.camera === 'string' && typeof d?.droppedAt === 'string' && STATES.has(d.state)
-    ? [{id: d.id, cameraId: Number(d.cameraId) || 0, unit: d.unit.slice(0, 80), camera: d.camera.slice(0, 80), droppedAt: d.droppedAt.slice(0, 40), backAt: s(d.backAt, 40),
-      state: d.state, error: s(d.error), seconds: typeof d.seconds === 'number' ? d.seconds : Number(d.seconds) || null, url: clip(d.url)}] : []).slice(0, 300);
+  return v.drops.flatMap((d: any): DropClip[] => {
+    const droppedAt = dropTime(d?.droppedAt);
+    if (!droppedAt || !Number.isSafeInteger(d.id) || d.id <= 0 || !Number.isSafeInteger(d.cameraId) || d.cameraId <= 0 ||
+        typeof d.unit !== 'string' || !d.unit.trim() || d.unit.length > 80 || typeof d.camera !== 'string' || !STATES.has(d.state)) return [];
+    const legacy = !['verified', 'source', 'beginUnix', 'partial', 'detectedAt', 'productId'].some(k => k in d);
+    const productId = typeof d.productId === 'string' && /^[1-9]\d*$/.test(d.productId) ? d.productId : null;
+    const source = RECORDING_SOURCES.includes(d.source) ? d.source : null;
+    const end = Date.parse(droppedAt) / 1000;
+    const seconds = Number.isFinite(d.seconds) && d.seconds > 0 && d.seconds <= 30 ? d.seconds : null;
+    const beginUnix: number | null = Number.isFinite(d.beginUnix) && d.beginUnix >= end - 1200 && seconds && d.beginUnix + seconds <= end ? d.beginUnix : null;
+    const verified = d.state === 'pulled' && d.verified === true && productId !== null && source !== null && source !== 'unsupported' && beginUnix !== null;
+    const row: DropClip = {productId, id: d.id, cameraId: d.cameraId, unit: d.unit, camera: d.camera.slice(0, 80), droppedAt,
+      detectedAt: dropTime(d.detectedAt), backAt: dropTime(d.backAt), source, verified, legacy, beginUnix,
+      partial: verified && seconds !== null && (d.partial === true || seconds < 29.9 || beginUnix + seconds < Math.floor(end) - 0.1),
+      state: d.state, error: legacy ? null : s(d.reason) || s(d.error), seconds, url: null};
+    row.url = dropUrl(row, d.url);
+    return [row];
+  }).slice(0, 300);
 }
 export async function readDrops(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: DropClip[]} | {ok: false; status: number}> {
   try {

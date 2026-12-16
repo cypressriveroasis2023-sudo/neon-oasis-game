@@ -2596,7 +2596,9 @@ function drawPanel(){
   const where = (v.u && v.u.ta) || (mm && mm.rec.addr) || (v.u && v.u.ad) || v.site || "";
   const hx = (v.u && v.u.hx) || [];
   const cameras=camsBox(v), deskCard=deskBox(v);
-  if(!deskCard) cameras.append(h("p",{class:"note card-playback",text:"Recording playback is not available in this card. A connection check does not verify recordings."}));
+  if(!deskCard) cameras.append(h("p",{class:"note card-playback",text:dropsFor(v.k).length
+    ? "Open Offline clips to check past outages. Video Wall pictures are still images."
+    : "Recording playback is not available in this card. A connection check does not verify recordings."}));
   const details=h("div",{class:"box"},h("h3",{text:"Details"}),dl,v.why?h("p",{class:"note",text:v.why}):null);
   const health=import.meta.env.DEV ? valarmBox(v.u.valarm) : null;
   if(health) health.id="cardHealth";
@@ -4729,24 +4731,57 @@ function drawSched(){
       h("div",{class:"sdseg",role:"group","aria-label":"Show"},seg("gap","Missing time",c.gap,"#ff5d63"),seg("extra","Detects more",c.extra,"#9aa7bd"),seg("match","Matches",c.match,"#3fd27f"),seg("unlinked","Not linked",c.unlinked,"#7a8496"),seg("all","All",x.cameras.length,""))),
     list.length ? h("div",{class:"schlist"},...list.map(k=>schedRow(k,false))) : h("div",{class:"empty",text: SCH.f==="gap" ? "No camera misses Watchful time." : "Nothing matches."}));
 }
-/* ---------- Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds")
-   COS cannot reach a camera while it is offline, but its SD card keeps the recording. Once Star4Live shows the camera
-   online again, the next Wall run pulls 35 s to 5 s before the drop. Read only at the camera. */
-const DROP_WORD = { waiting:"Waiting for it to come back online", pulled:"", no_video:"No recording on the card for that time", failed:"Could not pull it yet, trying again", gave_up:"Not back online within 7 days" };
-function dropsFor(k){ const l=WALL.drops; if(!l) return []; const u=squash(k); return l.filter(d=>squash(d.unit)===u); }
-const dropWhen = iso => { const t=Date.parse(iso||""); return isFinite(t) ? when(Math.round(t/1000)) : ""; };
+/* Outage history is separate from the Wall's last picture. A link on an Alert opens
+   this history without implying that an earlier recording belongs to a newer outage. */
+function dropsFor(k){
+  const u=squash(k);
+  if(!u || !WALL.drops?.length) return [];
+  const units=Object.values(S.vmap||{}).filter(v=>!v.mhOnly && squash(v.k)===u);
+  if(units.length!==1 || units[0].retired || units[0].u.x) return [];
+  const unit=units[0], pid=unit.u.pid;
+  return WALL.drops.filter(d=>{
+    if(d.legacy) return unit.u.s==="v" && d.unit.trim().toUpperCase()===unit.k.trim().toUpperCase();
+    if(!pid || d.productId!==pid || squash(d.unit)!==u) return false;
+    return d.source==="avigilon" ? unit.u.s==="a" : d.source==="unsupported" || unit.u.s==="v";
+  });
+}
+const dropClock=new Intl.DateTimeFormat("en-US",{timeZone:TZ,month:"short",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit",timeZoneName:"short"});
+function dropNote(d){
+  if(d.state==="pulled"){
+    if(!d.url) return d.verified ? "Video link unavailable. Refresh the Video Wall to try again." : "No verified video is available for this event.";
+    if(d.legacy) return "Older clip · "+d.seconds+" s · recording time unverified";
+    return (d.partial ? "Partial recording" : "Recording")+" · "+d.seconds+" s · starts "+dropClock.format(d.beginUnix*1000);
+  }
+  if(d.source==="unsupported") return "No supported playback source for this camera.";
+  if(d.state==="waiting"){
+    if(d.backAt) return "Back online. Recording retrieval pending.";
+    return d.source==="avigilon" ? "Recording retrieval pending. No recovery confirmed yet." : "Waiting for it to come back online";
+  }
+  if(d.state==="no_video" && !d.legacy) return "No recording found in the checked window.";
+  if(d.state==="gave_up") return "Retrieval stopped without a verified recording.";
+  return "Recording unavailable. COS could not verify this time.";
+}
 function dropRow(d){
+  const clock=t=>dropClock.format(Date.parse(t));
+  const timing=[(d.source==="avigilon" || d.source==="unsupported" ? "Estimated outage " : "Last contact ")+clock(d.droppedAt)];
+  if(d.detectedAt && Date.parse(d.detectedAt)!==Date.parse(d.droppedAt)) timing.push("Offline reading "+clock(d.detectedAt));
+  if(d.backAt) timing.push("Back online "+clock(d.backAt));
+  const note=h("p",{class:"note",text:dropNote(d)});
   return h("div",{class:"droprow d-"+d.state},
-    h("div",{class:"drophead"},h("b",{text:d.camera}),h("span",{text:"Went offline "+dropWhen(d.droppedAt)+(d.backAt ? " · back "+dropWhen(d.backAt) : "")})),
-    d.url ? h("video",{class:"dropvid",controls:true,playsinline:true,preload:"metadata",src:d.url}) : h("p",{class:"note",text:DROP_WORD[d.state] || ""}),
-    d.url ? h("p",{class:"note",text:"The "+Math.round(d.seconds||30)+" seconds of recording just before it went offline, from its SD card."}) : null);
+    h("div",{class:"drophead"},h("b",{text:d.camera}),h("span",{text:timing.join(" · ")})),
+    note,d.error ? h("p",{class:"note",text:d.error}) : null,
+    d.url ? h("video",{class:"dropvid",controls:true,playsinline:true,preload:"none",src:d.url,"aria-label":d.camera+" · "+note.textContent,
+      onerror:()=>{ note.textContent=dropNote(d)+" · Playback failed. Refresh the Video Wall or check the recording source."; }}) : null);
 }
 function dropBox(v){
   const l=dropsFor(v.k); if(!l.length) return null;
-  const pulled=l.filter(d=>d.url).length, waiting=l.filter(d=>d.state==="waiting").length;
-  const line = pulled ? pulled+" clip"+(pulled===1?"":"s")+" from just before it went offline" : waiting ? "Pulled once the camera is back online" : "No clip";
+  const videos=l.filter(d=>d.url && d.verified).length, waiting=l.filter(d=>d.state==="waiting").length;
+  const line = [videos ? videos+" verified video"+(videos===1?"":"s") : "No verified video",waiting ? waiting+" pending" : ""].filter(Boolean).join(" · ");
   const sum=h("summary",null,h("span",{class:"ft",text:"Before it went offline"}),h("span",{class:"fl",text:line}));
-  const el=h("details",{class:"box fold drops",id:"cardDrops"},sum,h("div",{class:"droplist"},...l.slice(0,8).map(dropRow)));
+  const el=h("details",{class:"box fold drops",id:"cardDrops"},sum,
+    h("p",{class:"note",text:"Outage history · A Video Wall picture alone cannot confirm a recording."}),
+    h("div",{class:"droplist"},...l.slice(0,8).map(dropRow)),
+    l.length>8 ? h("details",null,h("summary",{text:"More events ("+(l.length-8)+")"}),h("div",{class:"droplist"},...l.slice(8).map(dropRow))) : null);
   boldPaint(el,"Before it went offline",sum);
   return el;
 }
@@ -4830,9 +4865,9 @@ function dnCard(d){
     d.group ? h("div",{class:"dnchips"},...d.group.map(n=>h("button",{class:"chip",type:"button",onclick:()=>openByName(n,true)},n))) : (d.what ? h("p",{class:"dnwhat",text:d.what}) : null),
     h("p",{class:"dntodo"},h("b",{text:"Do: "}),d.todo),
     d.plan ? h("p",{class:"dnplan",text:d.plan}) : null,
-    (()=>{ if(d.group) return null; const l=dropsFor(d.unit), got=l.filter(x=>x.url).length;
-      return l.length ? h("button",{class:"dnclip",type:"button",onclick:()=>{ if(openByName(d.unit,true)) showCardSection("cardDrops"); }},
-        got ? "Watch the 30 s before it went offline" : "Clip from before it went offline: pulled once it is back") : null; })(),
+    !d.group && dropsFor(d.unit).length ? h("button",{class:"dnclip",type:"button",onclick:()=>{
+      if(openByName(d.unit,true)) showCardSection("cardDrops");
+    }},"View outage history and recording status") : null,
     d.to && d.to.length ? h("p",{class:"dnto",text:"Email "+(DN.view.live?"goes":"would go")+" to "+d.to.join(", ")+(d.cc&&d.cc.length?" · Cc "+d.cc.join(", "):"")}) : null);
 }
 function dnFold(title, n, note, kids){
