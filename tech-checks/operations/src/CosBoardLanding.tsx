@@ -31,6 +31,7 @@ import {alertMail} from './alerts/client';
 import {readDownAlerts} from './downAlerts';
 import {askFreshReading, linkTrackerUnits, logContinue, readFixList, readTrackerUnits, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
+import {Investigations, type InvestigationHost} from './investigations/Investigations';
 import {mountCosBoard} from './cosBoard/boardApp';
 import {readCheckNowPlan, checkNowWaitMs, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
 import {loadBoardFonts} from './cosBoard/boardFonts';
@@ -97,6 +98,8 @@ function checked(value: unknown): Reading {
  * split of the Fleet headline and never a second count.
  */
 export default function CosBoardLanding({feed, recorderRows, now, fieldMap, routers, upload, addresses, onFeed, onReady, onNone, unitAsked = null, refreshInventory}: CosBoardLandingProps) {
+  const [investigationHost, setInvestigationHost] = useState<InvestigationHost | null>(null);
+  const [investigationOpen, setInvestigationOpen] = useState(false);
   const rereadInventory = useRef(refreshInventory);
   rereadInventory.current = refreshInventory;
   // The mHelp copy this screen holds is older than mHelp's own read cadence: ask for it again, at most every 10 minutes.
@@ -263,6 +266,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     if (!element) return;
     loadBoardFonts();
     const mounted: Board = mountCosBoard(element, {
+      onInvestigationHost: setInvestigationHost, onInvestigationView: setInvestigationOpen,
       // The person asked for a new reading (James, 27 Nov: "click refresh and it will refresh and update"). Refresh
       // first asks COS to run the camera checks now, waits for them, then reads. If the request fails the saved
       // reading is still read and the board says a live check could not run. A sign-in that may not start checks, or
@@ -536,5 +540,6 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void reread.current(); }, REREAD_MS);
     return () => window.clearInterval(timer);
   }, []);
-  return <div ref={host} className='cos-board-host'/>;
+  return <><div ref={host} className='cos-board-host'/>
+    {investigationHost && <Investigations host={investigationHost} open={investigationOpen}/>}</>;
 }
