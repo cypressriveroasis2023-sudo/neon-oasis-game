@@ -30,18 +30,23 @@ const cameraStatus = {
 async function firmwareBoard(page, it = false, status = cameraStatus) {
   const {app, state} = await mountFleet(page, it, {cameraStatus: status});
   const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'POST,OPTIONS'};
-  const calls = [], jobs = [], live = structuredClone(cameras);
+  const calls = [], jobs = [], historyPages = [], live = structuredClone(cameras);
   await page.route(/\/functions\/v1\/cos-camera-firmware(\?|$)/, route => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     const body = req.postDataJSON();
     calls.push(body);
+    if (body.action === 'history') {
+      const records = historyPages.shift() ?? [];
+      return route.fulfill({headers, json: {ok: true, records, more: historyPages.length > 0}});
+    }
     if (body.action === 'check') return route.fulfill({headers, json: {ok: true, unit, live: true, cameras: live}});
     if (body.action === 'enqueue') {
       const at = new Date(now).toISOString();
       for (const c of body.cameras) jobs.push({
         ...c, id: 'job-' + c.id, batch: 'batch-1', unit, camera_id: c.id, camera: camera(c.id).camera,
         observed: null, state: 'queued', percent: null, note: null, created_at: at, updated_at: at,
+        requested_by: it ? 'Fixture IT' : 'Fixture Owner', started_at: null, finished_at: null,
       });
     }
     return route.fulfill({headers, json: {ok: true, jobs}});
@@ -64,11 +69,12 @@ async function firmwareBoard(page, it = false, status = cameraStatus) {
     await press('[aria-controls="cardFirmware"]');
     await expect.poll(() => text('#cardFirmware')).toContain(version);
   };
-  return {host, state, calls, jobs, live, text, press, openCard};
+  return {host, state, calls, jobs, historyPages, live, text, press, openCard};
 }
 
 const card = id => '#cardFirmware [data-camera="' + id + '"]';
 const activity = id => '#fwJobs [data-job="job-' + id + '"]';
+const requester = selector => selector + ' .fw-requester';
 const requested = id => ({id, model, serial: camera(id).serial, version, latest});
 const bar = (host, selector) => host.evaluate((el, q) =>
   el.cosBoardRoot.querySelector(q + ' [role="progressbar"]')?.getAttribute('aria-valuenow'), selector);
@@ -114,8 +120,10 @@ test('Four warnings show a single-camera review with cancellation, fresh evidenc
   Object.assign(jobs[0], {state:'failed',note:'File check failed.'});
   await press('#cardFirmware button', 'Firmware activity');
   await expect.poll(() => text(activity(2))).toContain('Update failed');
+  expect(await text(requester(activity(2)))).toContain('Fixture IT');
   await press('#fwClose');
   await expect.poll(() => text('#cardFirmware .fw-head.err')).toContain('Cam 2 · Update failed');
+  expect(await text(requester(card(2)))).toContain('Fixture IT');
   expect(await host.evaluate(el => el.cosBoardRoot.querySelectorAll('#cardFirmware .fw-cam button').length)).toBe(0);
   expect(await fits(host, '#cardFirmware')).toBe(true);
   expect(calls.filter(c => c.action === 'enqueue')).toHaveLength(1);
@@ -156,12 +164,17 @@ test('Firmware confirms exactly the verified cameras and follows a batch outside
   await expect.poll(() => text('#fwActivity')).toContain('2 pending');
   expect(calls.filter(c => c.action === 'enqueue')).toEqual([{action: 'enqueue', unit, cameras: [requested(1), requested(2)]}]);
   expect(await bar(host, card(1))).toBe('0');
+  expect(await text(requester(card(1)))).toContain('Requested by');
+  expect(await text(requester(card(1)))).toContain('Fixture Owner');
+  expect(await text(requester(card(2)))).toContain('Fixture Owner');
   await press('#panel .close');
   await press('#tabCams');
   if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-badge.png'});
-  Object.assign(jobs[0], {state: 'downloading', percent: 52});
+  const started_at = new Date(now + 60_000).toISOString();
+  Object.assign(jobs[0], {state: 'downloading', percent: 52, started_at, updated_at: started_at});
   await press('#fwActivity');
   await expect.poll(() => text(activity(1))).toContain('Downloading 52%');
+  expect(await text(requester(activity(1)))).toContain('Fixture Owner');
   expect(await text(activity(2))).toContain('Queued');
   expect(await fits(host, '#fwJobs')).toBe(true);
   if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-activity.png'});
@@ -176,24 +189,102 @@ test('Firmware confirms exactly the verified cameras and follows a batch outside
   await expect.poll(() => text('#fwActivity')).toContain('2 pending');
   await press('#fwActivity');
   await expect.poll(() => text(activity(1))).toContain('Verifying');
+  expect(await text(requester(activity(1)))).toContain('Fixture Owner');
   const verifying = Number(await bar(host, activity(1)));
   expect(verifying).toBeGreaterThan(downloading);
   expect(verifying).toBeLessThan(100);
   await press(activity(1) + ' button', 'Open unit');
   await expect.poll(() => text(card(1))).toContain('Verifying');
+  expect(await text(requester(card(1)))).toContain('Fixture Owner');
   expect(await host.evaluate(el => el.cosBoardRoot.querySelectorAll('#cardFirmware .fw-go').length)).toBe(0);
 
   Object.assign(live[0], {state: 'current', version: latest});
-  Object.assign(jobs[0], {state: 'done', observed: latest});
+  const finished_at = new Date(now + 360_000).toISOString();
+  Object.assign(jobs[0], {state: 'done', observed: latest, finished_at, updated_at: finished_at});
   Object.assign(jobs[1], {state: 'checking'});
   await press('#cardFirmware button', 'Firmware activity');
   await expect.poll(() => bar(host, activity(1))).toBe('100');
+  expect(await text(requester(activity(1)))).toContain('Fixture Owner');
+  expect(await text(activity(1))).toContain('1:06 PM');
   expect(await text(activity(1))).toContain(latest);
   expect(await text(activity(2))).toContain('Checking camera');
   await press('#fwClose');
   await expect.poll(() => bar(host, card(1))).toBe('100');
+  expect(await text(requester(card(1)))).toContain('Fixture Owner');
   expect(await text('#fwActivity')).toContain('1 pending');
   expect(calls.filter(c => !['check', 'jobs'].includes(c.action))).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('Owner sees each technician on their own update, keeps unknown accounts explicit and reads long names as text', async ({page}) => {
+  const {host, state, calls, jobs, live, text, press, openCard} = await firmwareBoard(page);
+  await openCard();
+  const name = 'Casey <i>Test</i> ' + 'LongName'.repeat(6);
+  const at = new Date(now).toISOString();
+  const row = (id, requested_by, extra) => ({
+    ...camera(id), id: 'job-' + id, camera_id: id, batch: 'batch-' + id, unit, requested_by,
+    created_at: fresh, updated_at: at, started_at: fresh, finished_at: at, ...extra,
+  });
+  jobs.push(
+    row(1, name, {state: 'installing', finished_at: null}),
+    row(2, 'Pat Smith', {state: 'done', observed: latest}),
+    row(3, null, {state: 'timeout', by_email: 'hidden@fixture.invalid', by_user: 'private-profile-id'}),
+  );
+  Object.assign(live[1], {state: 'current', version: latest});
+  await press('#cardFirmware button', 'Check again');
+  await expect.poll(() => text(card(1))).toContain('Installing');
+  await expect.poll(() => bar(host, card(2))).toBe('100');
+  expect(await text(requester(card(1)))).toContain(name);
+  expect(await text(requester(card(2)))).toContain('Pat Smith');
+  expect(await fits(host, card(1))).toBe(true);
+  await press('#cardFirmware button', 'Firmware activity');
+  await expect.poll(() => text(requester(activity(1)))).toContain(name);
+  expect(await text(requester(activity(2)))).toContain('Pat Smith');
+  expect(await text(requester(activity(3)))).toContain('Account unavailable');
+  expect(await text('#fwJobs')).not.toMatch(/Fixture Owner|hidden@fixture|private-profile-id/);
+  expect(await fits(host, activity(1))).toBe(true);
+  expect(await fits(host, '#fwJobs')).toBe(true);
+  expect(calls.some(c => c.action === 'enqueue')).toBe(false);
+  expect(state.errors).toEqual([]);
+});
+
+test('Full history pages through earlier updates and lab records without replacing pending activity', async ({page}) => {
+  const {host, state, calls, jobs, historyPages, text, press} = await firmwareBoard(page);
+  jobs.push({...camera(3), id: 'job-3', camera_id: 3, unit, batch: 'batch-3', state: 'checking',
+    created_at: fresh, updated_at: fresh, requested_by: 'Morgan Lee'});
+  const first = {
+    key: 'job:00000000-0000-4000-8000-000000000123', at: '2026-09-23T15:48:00.123456Z',
+    requested_by: 'Terry Lane', unit, camera: camera(1).camera, camera_id: 1, model, serial: camera(1).serial,
+    state: 'done', version, latest, observed: latest, note: null,
+    created_at: '2026-09-23T15:38:00Z', started_at: '2026-09-23T15:39:00Z',
+  };
+  historyPages.push([first], [{
+    ...first, key: 'log:104', at: '2026-09-22T12:03:00Z', requested_by: 'Lab test',
+    camera: camera(2).camera, camera_id: 2, model: null, serial: null, created_at: null, started_at: null,
+  }]);
+  await page.reload();
+  await expect.poll(() => text('#fwActivity')).toContain('1 pending');
+  await press('#fwActivity');
+  await expect.poll(() => text(requester(activity(3)))).toContain('Morgan Lee');
+  expect(calls.some(c => c.action === 'history')).toBe(false);
+  await press('#fwHistory', 'Full history');
+  await expect.poll(() => text('#fwJobs')).toContain('Terry Lane');
+  expect(await text('#fwJobs')).toContain(camera(1).serial);
+  expect(await text('#fwJobs')).not.toContain('Lab test');
+  await press('#fwMore', 'Load older updates');
+  await expect.poll(() => text('#fwJobs')).toContain('Lab test');
+  expect(await text('#fwJobs')).toContain('Terry Lane');
+  expect(await text('#fwJobs')).toContain('Cam 2');
+  expect(await text('#fwJobs')).not.toContain(camera(2).serial);
+  expect(await text('#fwJobs')).not.toContain('Load older updates');
+  expect(await fits(host, '#fwJobs')).toBe(true);
+  expect(await text('#fwActivity')).toContain('1 pending');
+  await press('#fwRecent', 'Recent activity');
+  await expect.poll(() => text(requester(activity(3)))).toContain('Morgan Lee');
+  expect(await text('#fwJobs')).not.toContain('Lab test');
+  expect(calls.filter(c => c.action !== 'jobs')).toEqual([
+    {action: 'history'}, {action: 'history', before: first.at, key: first.key},
+  ]);
   expect(state.errors).toEqual([]);
 });
 
@@ -228,6 +319,26 @@ test('Firmware explains an earlier Star4Live reading without clearing other offl
   expect(state.errors).toEqual([]);
 });
 
+test('A pending request stays with its original serial if the camera changes during an update', async ({page}) => {
+  const {jobs, live, calls, text, press, openCard, state} = await firmwareBoard(page);
+  await openCard();
+  jobs.push({...camera(1), id:'job-1', camera_id:1, batch:'batch-1', unit, state:'checking',
+    created_at:fresh,updated_at:fresh,requested_by:'Previous device account'});
+  for(const change of [{actualSerial:'UNEXPECTED',state:'blocked',verified:false},{serial:'NEW-SERIAL'}]){
+    live[0]=camera(1,change);
+    await press('#cardFirmware button','Check again');
+    await expect.poll(()=>text(card(1))).toContain(change.serial || change.actualSerial);
+    expect(await text(requester(card(1)))).toBe('');
+    expect(await text('#cardFirmware')).not.toContain('Update Cam 1');
+    await press('#cardFirmware button','Firmware activity');
+    await expect.poll(()=>text(requester(activity(1)))).toContain('Previous device account');
+    expect(await text(activity(1))).toContain(camera(1).serial);
+    await press('#fwClose');
+  }
+  expect(calls.some(c=>c.action==='enqueue')).toBe(false);
+  expect(state.errors).toEqual([]);
+});
+
 test('Completed history cannot cover an unreachable, replaced, or changed camera on a fresh scan', async ({page}) => {
   const {host, jobs, live, calls, text, press, openCard, state} = await firmwareBoard(page);
   await openCard();
@@ -244,6 +355,7 @@ test('Completed history cannot cover an unreachable, replaced, or changed camera
   await press('#cardFirmware button', 'Check again');
   await expect.poll(() => text(card(1))).toContain('REPLACED');
   expect(await bar(host, card(1))).not.toBe('100');
+  expect(await text(requester(card(1)))).toBe('');
   live[0] = camera(1, {version: latest, latest: 'GIPC-B6213.6.9.C00702.NB.261201'});
   await press('#cardFirmware button', 'Check again');
   await expect.poll(() => text(card(1))).toContain('Update available');
@@ -267,6 +379,7 @@ test('IT can cancel, queue a single camera and see an unexpected readback held f
   Object.assign(jobs[0], {state: 'done', observed: 'GIPC-B6213.6.9.C00702.NB.260918'});
   await press('#fwRefresh');
   await expect.poll(() => text(activity(2))).toContain('On hold');
+  expect(await text(requester(activity(2)))).toContain('Fixture IT');
   expect(await text('#fwJobs')).toContain('Needs attention');
   expect(await text('#fwJobs')).not.toContain('Completed');
   expect(await bar(host, activity(2))).not.toBe('100');

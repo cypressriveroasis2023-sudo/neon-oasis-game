@@ -24,7 +24,7 @@ import {flagMotion, readMotion} from './cameraMotion';
 import {captureSettingsFrame, readWall, snapWall, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
-import {checkFirmware, enqueueFirmware, firmwareJobs} from './cameraFirmware';
+import {checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {alertMail} from './alerts/client';
@@ -427,7 +427,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // its Watchful site's armed time. Tech Check cos-match-watchful checks the person and every rule, reads back, keeps undo.
       match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit)},
       // Confirm once. The server owns the batch even when this component is unmounted.
-      firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs},
+      firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs, history: firmwareHistory},
       motion: {read: (hours: number) => readMotion(hours), flag: (cameraId: number, begin: number, on: boolean, note?: string | null) => flagMotion(cameraId, begin, on, note)},
       // Video wall (James, 11 Dec 2026): each Alibi camera's last picture; a new one on tap. Owner and IT only.
       wall: {read: () => readWall(), snap: (cameraId: number) => snapWall(cameraId), avsnap: (device: number, port: number) => snapAvig(device, port), drops: () => readDrops(), thumb: (cameraId: number, takenAt: string, jpeg: Blob) => saveWallThumb(cameraId, takenAt, jpeg), picture: (url: string) => loadWallPicture(url), recons: () => readRecons(), reconPic: (id: number) => loadReconPicture(id), avigs: () => readAvigs()},

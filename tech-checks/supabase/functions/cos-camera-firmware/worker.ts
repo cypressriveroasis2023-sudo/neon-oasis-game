@@ -7,6 +7,7 @@ export type Job = {
   model: string; serial: string; version: string; latest: string;
   state: string; observed: string | null; started_at: string | null;
   created_at: string; updated_at: string; note: string | null;
+  requested_by: string | null; finished_at: string | null;
   percent: number | null; lease: string; review_key: number | null;
 };
 export type Camera = {
@@ -83,10 +84,27 @@ export const confirmPreviousInstall = (r:Reading,gate:Evidence|null) =>
   gate?.decision==='review' && r.progress?.phase==='installed' && r.progress.code===4 &&
   (r.offer?.HasNewVersion===1 || r.offer?.HasNewVersion==='1');
 
-// Public status deliberately excludes authorization, lease, login and contact fields.
+// Owner/IT can see the account label, never the auth ID, lease or contact fields.
+const displayName = (v: unknown) => typeof v==='string' && !v.includes('@') && v.trim() ? v.trim().slice(0,120) : null;
 export function view(j: Job) {
-  const {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state,percent,note,created_at,updated_at}=j;
-  return {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state,percent,note,created_at,updated_at};
+  const {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state,percent,note,created_at,updated_at,started_at,finished_at}=j;
+  return {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state,percent,note,created_at,updated_at,
+    started_at,finished_at,requested_by:displayName(j.requested_by)};
+}
+
+type Outcome = Pick<Job,'unit'|'camera_id'|'camera'|'state'|'requested_by'|'observed'|'note'> & {
+  key:string; at:string; model:string|null; serial:string|null; version:string|null; latest:string|null;
+  created_at:string|null; started_at:string|null;
+};
+export function historyView(j: Outcome) {
+  const {key,at,unit,camera_id,camera,model,serial,version,latest,observed,state,note,created_at,started_at}=j;
+  return {key,at,unit,camera_id,camera,model,serial,version,latest,observed,state,note,created_at,started_at,
+    requested_by:displayName(j.requested_by)};
+}
+
+export function lastResult(c: Camera, rows: Pick<Outcome,'camera_id'|'serial'|'model'|'at'|'requested_by'|'version'|'observed'|'state'>[]) {
+  const j = rows.find(x=>x.camera_id===c.id && x.model===c.device_model && x.serial===c.device_serial);
+  return j ? {at:j.at,ok:j.state==='done',by:displayName(j.requested_by),before:j.version,after:j.observed,result:j.state} : null;
 }
 
 export async function advance(j: Job, io: Operations, now = Date.now()) {

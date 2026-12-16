@@ -61,6 +61,8 @@ Newest first. One line: date, what changed, what to watch.
 
 - **2026-12-16** — Prepared private Fleet Investigations intake, owner approval, sampled recording review and a resumable worker. See tech-checks/supabase/functions/cos-investigations/README.md for activation, notification timing and rollback. No deployment implied by this entry.
 
+- **2026-12-16** — Fleet Firmware shows the requesting COS account on jobs and unit cards. Full history includes earlier results without assigning current hardware to old logs. Apply 20261216_cos_firmware_activity.sql before deploying cos-camera-firmware and the board.
+
 - **2026-12-15** — Fleet Schedules groups identical detection differences on the same unit and labels gaps, extra hours and unconfirmed comparisons. The tab uses saved reads only. No schedule writes or comparison rules changed.
 
 - **2026-12-15** — Fleet thumbnails and unit cards reuse authorized Video Wall pictures. Camera choice stays on this device. Only Update picture requests a new still from the card. Recon checks the event archive.

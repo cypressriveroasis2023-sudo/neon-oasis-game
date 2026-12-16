@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fwWord, fwBusy, fwCanUpdate, fwCanReview, fwSummary, fwBuild, fwName, fwProgress, fwChips} from '../src/cosBoard/boardFirmware.ts';
-import {parseCheck, parseJobs, checkFirmware, enqueueFirmware, firmwareJobs} from '../src/cameraFirmware.ts';
+import {parseCheck, parseJobs, parseHistory, checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from '../src/cameraFirmware.ts';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const unit = 'UNIT 001';
@@ -13,6 +13,40 @@ const receipt = (state, more={}) => ({...cam(state), unit, id:'job-1',batch:'bat
   created_at:'2026-12-15T10:15:00Z',updated_at:'2026-12-15T10:15:00Z',...more});
 const checked = c => parseCheck({ok:true,unit,live:true,cameras:[c]}).cameras[0];
 const parsed = j => parseJobs({ok:true,jobs:[j]})[0];
+
+test('account comes from the receipt and does not come from a login address, the viewer or the selected camera', async () => {
+  const actor = {requested_by:'IT Account',by_user:'sensitive',by_email:'hidden@example.invalid'};
+  const sent=[];
+  const result=await enqueueFirmware(unit,[cam('update',actor)],async (_,init)=>{
+    sent.push(init.body);
+    return Response.json({ok:true,jobs:[receipt('queued',{...actor,requested_by:'Original account'})]});
+  },'tok');
+  assert.equal(result.data[0].requested_by,'Original account');
+  assert.doesNotMatch(JSON.stringify([sent,result]),/sensitive|IT Account|hidden@/);
+  assert.equal(parsed(receipt('queued')).requested_by,null);
+  assert.equal(parsed(receipt('queued',{requested_by:actor.by_email})).requested_by,null);
+  assert.equal(checked(cam('current',{last:{by:actor.by_email}})).last.by,'');
+});
+
+test('only terminal outcomes go into history and an old result cannot attest to new hardware', async () => {
+  const row = {...receipt('done'), key:'log:17',at:'2026-12-01T10:15:00.000004Z',observed:'A.261102',requested_by:'Lab test'};
+  const page = r => ({ok:true,records:[r],more:true});
+  const first = parseHistory(page(row)).records[0];
+  assert.equal(first.state,'done');
+  assert.equal(first.serial,null);
+  assert.equal(first.model,null);
+  assert.equal(first.requested_by,'Lab test');
+  assert.equal(parseHistory(page({...row,state:'installing'})),null);
+  assert.equal(parseHistory(page({...row,at:'not a date'})),null);
+  assert.equal(parseHistory(page({...row,observed:row.version})).records[0].state,'timeout');
+  const sent=[];
+  const next=await firmwareHistory(first,async (_,init)=>{
+    sent.push(JSON.parse(init.body));
+    return Response.json({ok:true,records:[],more:false});
+  },'tok');
+  assert.ok(next.ok);
+  assert.deepEqual(sent,[{action:'history',before:row.at,key:row.key}]);
+});
 
 test('tags say where each camera stands', () => {
   assert.equal(fwWord(cam('current')).text, 'Up to date');
