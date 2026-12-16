@@ -108,7 +108,7 @@
 .router-toolbar,.router-layout,.router-field-picker{display:grid;grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:10px}
 .router-search{position:relative;display:block}
 .router-search .ri-search{position:absolute;color:var(--r-muted);left:12px;top:50%;transform:translateY(-50%);pointer-events:none}
-#root#root#root .router-workspace .router-search input{padding-left:42px}
+#root#root#root .router-workspace .router-search input{padding-left:42px;border-color:var(--cos-lux)!important}
 .router-results{color:var(--cos-lux);font-size:12px;letter-spacing:.12em;font-weight:750;text-transform:uppercase}
 #root#root#root .router-workspace .router-results button{min-height:44px!important;padding:6px 14px;font-size:14px!important;letter-spacing:normal}
 .router-layout{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:start;gap:16px}
