@@ -157,6 +157,11 @@ Deno.test('reject changed units, serial conflicts, internal endpoints, invalid w
   const r = await acquireMedia(db, task, io);
   check(r.gaps[0].includes('serial') && events.join(',') === ['login', INFO].join(',') && !files.size);
 });
+Deno.test('an interrupted transfer can preserve an excerpt with one decoded preview', async () => {
+  const { db, io, files } = setup();
+  const r = await acquireMedia(db, { ...task, retry: true }, io);
+  check(r.path && r.frames.length === 1 && r.frames[0].jpeg.startsWith('/9j/') && files.size === 2);
+});
 Deno.test('a login error stays private, with no playback or credential retries', async () => {
   const { db, io, events, opts } = setup();
   opts.error = true;
@@ -207,6 +212,99 @@ Deno.test('a public bucket cannot receive incident evidence', async () => {
   db.storage.getBucket = async () => ({ data: { public: true } });
   const r = await acquireMedia(db, task, io);
   check(!r.path && !r.frames.length && r.gaps[0].includes('private') && !files.size);
+});
+
+async function exportFixture() {
+  const { db, io, files } = setup();
+  const original = await acquireMedia(db, task, io);
+  check(original.path);
+  const movie = files.get(original.path)!;
+  files.clear();
+  const authorized = { clipId: 9, ownerId: '12345678-1234-1234-1234-123456789abc', sha256: original.sha256 };
+  const item = { ...task, seconds: original.seconds, unit: 'UNIT A', path: 'drive:cos_test-file_001/UNIT_A', authorized };
+  const row = {
+    id: authorized.clipId, requested_by: authorized.ownerId, path: item.path, camera_device_id: item.cameraId,
+    begin_unix: item.begin, seconds: item.seconds, bytes: movie.size,
+  };
+  const archive = {
+    storage: db.storage,
+    from(table: string) {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        async maybeSingle() {
+          return { data: table === 'camera_devices' ? { unit_key: 'UNIT A', do_not_use: false } : row };
+        },
+      };
+    },
+  };
+  const calls: string[] = [];
+  const drive = {
+    env: () => 'private-credential',
+    async request(url: string, options: RequestInit) {
+      calls.push(url);
+      check(options.redirect === 'error' && options.signal);
+      if (options.method === 'POST') {
+        check(url === 'https://oauth2.googleapis.com/token');
+        return Response.json({ access_token: 'private-token' });
+      }
+      check(url === 'https://www.googleapis.com/drive/v3/files/cos_test-file_001?alt=media');
+      check(options.method === 'GET' && new Headers(options.headers).get('authorization') === 'Bearer private-token');
+      return new Response(movie);
+    },
+  };
+  return { archive, item, row, drive, calls, files, movie };
+}
+
+Deno.test('verified Drive export copies exact bytes and samples early, 30% and 65% keyframes', async () => {
+  const { archive, item, drive, calls, files } = await exportFixture();
+  const result = await acquireArchive(archive, item, drive);
+  check(result.path && result.sha256 === item.authorized.sha256 && !result.gaps.length, JSON.stringify(result.gaps));
+  check(result.frames.map((f) => f.at - item.begin).join(',') === '0,2,4');
+  check(calls.length === 2 && files.size === 4 && !JSON.stringify(result).includes('private-token'));
+});
+
+Deno.test('unauthorized Drive paths and index mismatches fail before account access', async () => {
+  const { archive, item, row, drive, calls, files } = await exportFixture();
+  const auth = item.authorized;
+  for (const bad of [
+    { authorized: undefined }, { authorized: { ...auth, clipId: 10 } },
+    { authorized: { ...auth, ownerId: '00000000-0000-0000-0000-000000000000' } },
+    { authorized: { ...auth, sha256: 'unverified' } },
+    { path: 'drive:cos_test-file_002/UNIT_A' }, { path: 'drive:cos_test-file_001/UNIT_B' },
+    { path: 'drive:cos_test-file_001?query/UNIT_A' }, { path: 'wrong.mp4' },
+    { unit: 'Wrong' }, { seconds: 11 }, { begin: item.begin - 20 }, { cameraId: 3 },
+  ]) {
+    const r = await acquireArchive(archive, { ...item, ...bad }, drive);
+    check(!r.path && r.gaps.length);
+  }
+  archive.storage.getBucket = async () => ({ data: { public: true } });
+  check(!(await acquireArchive(archive, item, drive)).path);
+  archive.storage.getBucket = async () => ({ data: { public: false } });
+  row.bytes = 32 * 1024 * 1024 + 1;
+  check(!(await acquireArchive(archive, item, drive)).path);
+  check(!calls.length && !files.size);
+});
+
+Deno.test('Drive integrity, size, redirects and provider errors fail without leaking or writing', async () => {
+  const { archive, item, drive, files, movie } = await exportFixture();
+  for (const respond of [
+    () => new Response(movie.slice(1)),
+    () => new Response(new Blob([movie, 'x'])),
+    () => new Response(new Blob([movie.slice(0, -1), 'x'])),
+    () => new Response(movie, { headers: { 'Content-Length': '2147483648' } }),
+    () => Response.redirect('https://example.invalid/private-token'),
+    () => { throw Error('private-credential private-token'); },
+  ]) {
+    const r = await acquireArchive(archive, item, {
+      ...drive,
+      request: async (url, options) => options.method === 'GET' ? respond() : drive.request(url, options),
+    });
+    check(!r.path && !r.frames.length && r.gaps.length && !files.size);
+    check(!/private-credential|private-token/.test(JSON.stringify(r)));
+  }
+  const bad = { ...item, authorized: { ...item.authorized, sha256: 'a'.repeat(64) } };
+  check(!(await acquireArchive(archive, bad, drive)).path && !files.size);
 });
 
 for (const hevc of [false, true]) {

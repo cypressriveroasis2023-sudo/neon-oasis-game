@@ -14,12 +14,12 @@ import {
   recSearch,
   SEARCH,
 } from '../cos-camera-desk/camera.ts';
-import { pullClip, toMp4 } from '../cos-camera-desk/clip.ts';
+import { pullClip, ReplayConnectTimeout, toMp4 } from '../cos-camera-desk/clip.ts';
 import { omitAvcReplayMetadata } from '../cos-camera-desk/replayAccessUnits.ts';
 import { avcSize, hevcSize } from '../cos-camera-desk/sps.ts';
 
 type Target = { cameraId: number; unit: string; begin: number; channel?: number };
-export type MediaTask = Target & { caseId: string; seconds: number };
+export type MediaTask = Target & { caseId: string; seconds: number; retry?: boolean };
 export type Segment = { begin: number; end: number; motion: boolean; channel?: number };
 export type MediaResult = {
   path: string | null;
@@ -314,6 +314,7 @@ export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<
         fast,
         fast ? 22000 : 38000,
         recorder,
+        8000,
       );
     let r = await pull(true);
     if (!r.aus.length && !/401|403|auth|refused/i.test(r.stopReason)) r = await pull(false);
@@ -329,9 +330,9 @@ export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<
     // toMp4 frees each packet while muxing. Retain only selected intra frames,
     // then take their offsets from the muxer's repaired timestamp sequence.
     const count = size[0] * size[1] > 5_000_000 ? 2 : 3;
-    const indexes = new Set(
-      Array.from({ length: count }, (_, i) => keys[Math.round((keys.length - 1) * i / (count - 1))]),
-    );
+    const indexes = new Set(t.retry
+      ? [keys[Math.floor(keys.length / 2)]]
+      : Array.from({ length: count }, (_, i) => keys[Math.round((keys.length - 1) * i / (count - 1))]));
     const samples = [...indexes].map((i) => ({ i, nals: aus[i].nals }));
     const prefix = t.caseId + '/' + t.cameraId + '-' + channel + '-' + t.begin;
     result.codec = hevc ? 'H.265' : 'H.264';
@@ -362,50 +363,132 @@ export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<
       }
     }
   } catch (e) {
-    result.gaps.push(safe(e, 'Camera playback unavailable.'));
+    result.gaps.push(e instanceof ReplayConnectTimeout ? 'Video connection timed out.' : safe(e, 'Camera playback unavailable.'));
   }
   result.gaps = [...new Set(result.gaps)];
   return result;
 }
 
-// Camera Desk and Camera Wall may still have footage after the camera goes
-// offline. Accept only a checked private archive object, never an arbitrary URL,
-// user-supplied filename, Drive link or previously generated share token.
-export async function acquireArchive(db: any, t: MediaTask & { path: string }): Promise<MediaResult> {
+type ArchiveTask = MediaTask & {
+  path: string;
+  // Populated only by the private, case-bound export manifest.
+  authorized?: { clipId: number; ownerId: string; sha256: string };
+};
+type DriveIO = {
+  env: (key: string) => string | undefined;
+  request: (url: string, options: RequestInit) => Promise<Response>;
+};
+
+// Enforce the byte ceiling even without Content-Length. Never include provider
+// responses, account details, identifiers or HTTP headers in an error message.
+async function readLimited(r: Response, limit: number, exact = false) {
+  const fail = () => new Gap('The saved export could not be retrieved or verified.');
+  const size = r.headers.get('content-length');
+  if (
+    r.status !== 200 || r.redirected || !r.body ||
+    (size !== null && (!/^\d+$/.test(size) || (exact ? Number(size) !== limit : Number(size) > limit)))
+  ) {
+    await r.body?.cancel().catch(() => {});
+    throw fail();
+  }
+  const reader = r.body.getReader();
+  const bytes = new Uint8Array(limit);
+  let n = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (n + value.length > limit) throw fail();
+      bytes.set(value, n);
+      n += value.length;
+    }
+    if (!n || (exact && n !== limit)) throw fail();
+    return bytes.subarray(0, n);
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+async function downloadExport(id: string, bytes: number, io: DriveIO) {
+  const [client_id, client_secret, refresh_token] =
+    ['TECHCHECK_GOOGLE_CLIENT_ID', 'TECHCHECK_GOOGLE_CLIENT_SECRET', 'TECHCHECK_GOOGLE_REFRESH_TOKEN']
+      .map((key) => io.env(key) || '');
+  if (!client_id || !client_secret || !refresh_token) throw new Gap('The COS export account is unavailable.');
+  const auth = await io.request('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id, client_secret, refresh_token, grant_type: 'refresh_token' }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(20000),
+  });
+  const token = JSON.parse(new TextDecoder().decode(await readLimited(auth, 16384)))?.access_token;
+  if (typeof token !== 'string' || !/^[\x21-\x7e]{1,8192}$/.test(token)) {
+    throw new Gap('The COS export account is unavailable.');
+  }
+  const data = await io.request('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media', {
+    method: 'GET',
+    headers: { Authorization: 'Bearer ' + token },
+    redirect: 'error',
+    signal: AbortSignal.timeout(60000),
+  });
+  return new Blob([await readLimited(data, bytes, true)], { type: 'video/mp4' });
+}
+
+// No camera access. A saved Drive export must match the private manifest and
+// Camera Desk index. Never follow a shared link, pasted URL or stored signed URL.
+export async function acquireArchive(
+  db: any,
+  t: ArchiveTask,
+  io: DriveIO = { env: (key) => Deno.env.get(key), request: (url, options) => fetch(url, options) },
+): Promise<MediaResult> {
   const result: MediaResult = { path: null, seconds: 0, codec: '', sha256: '', frames: [], gaps: [] };
   try {
+    const drive = /^drive:([A-Za-z0-9_-]{10,180})\/([A-Za-z0-9_.-]{1,160})$/.exec(t.path);
+    const auth = t.authorized;
     if (
       !/^[a-zA-Z0-9_-]{1,80}$/.test(t.caseId) || !instant(t.begin) ||
       !Number.isSafeInteger(t.cameraId) || t.cameraId < 1 || !t.unit?.trim() ||
       !Number.isFinite(t.seconds) || t.seconds <= 0 || t.seconds > 120 ||
-      !/^[\w.-]+(?:\/[\w.-]+)*\.mp4$/i.test(t.path) || t.path.includes('..')
+      t.path.includes('..') || (drive
+        ? !auth || drive[2] !== t.unit.replace(/[^A-Za-z0-9_.-]+/g, '_') ||
+          !Number.isSafeInteger(auth.clipId) || auth.clipId < 1 ||
+          !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(auth.ownerId) ||
+          !/^[0-9a-f]{64}$/.test(auth.sha256)
+        : auth !== undefined || !/^[\w.-]+(?:\/[\w.-]+)*\.mp4$/i.test(t.path))
     ) {
       throw new Gap('Invalid recording archive reference.');
     }
     const source = 'incident-review';
+    const query = db.from('incident_review_clips').select('id,camera_device_id,begin_unix,seconds,bytes,path,requested_by')
+      .eq('path', t.path);
     const [device, clip, from, to] = await Promise.all([
       db.from('camera_devices').select('unit_key,do_not_use').eq('id', t.cameraId).maybeSingle(),
-      db.from('incident_review_clips').select('camera_device_id,begin_unix,seconds,bytes')
-        .eq('path', t.path).order('created_at', { ascending: false }).limit(1).maybeSingle(),
-      db.storage.getBucket(source),
+      auth ? query.eq('id', auth.clipId).eq('requested_by', auth.ownerId).maybeSingle()
+        : query.order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      drive ? null : db.storage.getBucket(source),
       db.storage.getBucket(BUCKET),
     ]);
     const record = clip.data;
     if (
+      device.error || clip.error || to.error || (auth && (Number(record?.id) !== auth.clipId ||
+        record?.requested_by !== auth.ownerId || record?.path !== t.path)) ||
       device.data?.unit_key !== t.unit || device.data.do_not_use || !record ||
       Number(record.camera_device_id) !== t.cameraId || Number(record.begin_unix) !== t.begin ||
       Number(record.seconds) !== t.seconds || !Number.isSafeInteger(+record.bytes) || record.bytes < 32 ||
-      record.bytes > 32 * 1024 * 1024 || from.data?.public !== false || to.data?.public !== false
+      record.bytes > 32 * 1024 * 1024 || (!drive && from?.data?.public !== false) || to.data?.public !== false
     ) {
       throw new Gap('Could not verify the saved video, size, camera assignment or private storage.');
     }
-    const { data: blob } = await db.storage.from(source).download(t.path);
-    if (!blob || blob.size !== Number(record.bytes) || await blob.slice(4, 8).text() !== 'ftyp') {
+    const blob: Blob | null = drive ? await downloadExport(drive[1], Number(record.bytes), io)
+      : (await db.storage.from(source).download(t.path)).data;
+    if (!blob || blob.size !== Number(record.bytes) || await blob.slice(4, 8).text() !== 'ftyp' ||
+      (auth && await hash(blob) !== auth.sha256)) {
       throw new Gap('The archived video was unavailable or inconsistent with its index.');
     }
     const prefix = t.caseId + '/archive/' + t.cameraId + '-' + t.begin;
     const mp4: Blob = blob.slice(0, blob.size, 'video/mp4');
-    Object.assign(result, await preserve(db, prefix, mp4));
+    if (!drive) Object.assign(result, await preserve(db, prefix, mp4));
     result.seconds = t.seconds;
     const av = await decoder();
     const name = crypto.randomUUID() + '.mp4';
@@ -423,6 +506,7 @@ export async function acquireArchive(db: any, t: MediaTask & { path: string }): 
         if (!width || !height || width * height > 4096 * 2160) {
           throw new Gap('Unsupported archived video dimensions.');
         }
+        if (drive) Object.assign(result, await preserve(db, prefix, mp4));
         const hevc = s.codec_id === 173;
         result.codec = hevc ? 'H.265' : 'H.264';
         result.seconds = Math.round(s.duration * 10) / 10;
@@ -431,8 +515,8 @@ export async function acquireArchive(db: any, t: MediaTask & { path: string }): 
         }
         // Select at most three intra pictures as the demuxer advances, releasing
         // inter-frame packets after each bounded page.
-        const offsets = width * height > 5_000_000 ? [0, 0.5] : [0, 0.45, 0.8];
-        let last = -1;
+        const offsets = drive ? [0, 0.30, 0.65] : width * height > 5_000_000 ? [0, 0.5] : [0, 0.45, 0.8];
+        let last = -1, skipped = 0;
         for (let page = 0; page < 64 && offsets.length; page++) {
           const [code, packets] = await av.ff_read_frame_multi(fmt, pkt, {
             limit: 1_000_000,
@@ -445,7 +529,14 @@ export async function acquireArchive(db: any, t: MediaTask & { path: string }): 
             if (seconds < 0 || seconds > s.duration || seconds <= last || seconds < s.duration * offsets[0]) {
               continue;
             }
-            const image = await decode(p.data, hevc, s.codecpar);
+            let image;
+            try {
+              image = await decode(p.data, hevc, s.codecpar);
+            } catch (e) {
+              if (!drive || ++skipped > 3) throw e;
+              if (skipped === 1) result.gaps.push('One or more archived keyframes could not be decoded.');
+              continue;
+            }
             const { path } = await preserve(
               db,
               prefix + '-' + result.sha256 + '-f' + p.pts,

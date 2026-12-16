@@ -12,6 +12,11 @@ async function run() {
   if (error) throw error;
   if (!j) return { idle: true };
   const patch = await step(db, j, {
+    selected: async (client, id, revision) => {
+      const { data, error } = await client.rpc('cos_investigation_selected_v1', { p_job:id, p_revision:revision });
+      if (error || !Array.isArray(data)) throw Error('Saved evidence check unavailable');
+      return data;
+    },
     sources: gatherSources,
     search: searchRecording,
     capture: acquireMedia,

@@ -233,3 +233,63 @@ test('Only the owner and authenticated worker can reach their respective actions
   }, { id: owner, email: 'abcde', work: { evidence: [{ path: intruder + '/movie.mp4', samples: [] }] } });
   assert.equal(result.evidence[0].url, undefined);
 });
+
+test('Selection retains a response-linked alarm and early and late coverage even when events arrive newest first', () => {
+  const alerts = Array.from({length: 15}, (_, i) => ({
+    at: new Date((4900 - i * 200) * 1000).toISOString(), source: 'Watchful', text: 'A-' + i + ' · event',
+  }));
+  const w = { begin: 1000, end: 6000, cameras: Array(8).fill(camera), gaps: [], timeline: [
+    ...alerts, { at: alerts[0].at, source: 'Response log', text: 'A-7 · Police call recorded' },
+  ] };
+  const tasks = plan(camera, [{ begin: 1000, end: 6000, motion: false }], w);
+  assert.equal(tasks.length, 6);
+  assert.equal(tasks[0].begin, 3494);
+  assert.ok([2094, 4894].every(begin => tasks.some(t => t.begin === begin)));
+});
+
+test('An interrupted transfer retries shorter, then flags the lost interval without discarding other evidence', async () => {
+  const work = () => ({site:'Example', gaps: [], timeline: [], tasks: [
+    { camera: 'Cam 3', begin: 1800, seconds: 22 },
+  ], total: 1, evidence: [{id:'prior',at:'1970-01-01T00:27:00Z', samples:[{id:'prior-sample'}]}]});
+  const job = attempts => ({id: owner, phase: 'collect', attempts, work: work()});
+  const saved = await step({},job(2),{capture:async (_, t) => {
+    assert.equal(t.seconds, 8);
+    assert.equal(t.retry, true);
+    return { seconds: t.seconds, path: owner + '/short.mp4', frames: [], gaps: [] };
+  }});
+  assert.equal(saved.work.evidence.length,2);
+  assert.match(saved.work.gaps.join(' '),/only 8 of 22/);
+  let calls = 0;
+  const skipped = await step({},job(3),{ capture: async () => { calls++; } });
+  assert.equal(calls, 0);
+  assert.equal(skipped.phase,'review');
+  assert.equal(skipped.work.evidence[0].id,'prior');
+  assert.match(skipped.work.gaps.join(' '),/two collection attempts/);
+});
+
+test('Print order gives selected key views priority without changing stored evidence or chronological timeline', async () => {
+  const evidence = ['other','Key view · Driveway','Key view · Gate','other'].map((caption,i) =>
+    ({id:i, caption,selected:'frame',samples:[{id:'frame'}]}));
+  const out = await detail({}, {id:owner, work:{evidence,timeline:[{at:'early'},{at:'late'}]}});
+  assert.deepEqual(out.evidence.map(e=>e.id),[1,2,0,3]);
+  assert.deepEqual(evidence.map(e=>e.id),[0,1,2,3]);
+  assert.equal(out.timeline[0].at,'early');
+});
+
+test('Restricted historical exports never give access to live cameras or trigger a wider search', async () => {
+  const input = () => ({id:owner,owner_id:owner,revision:10,phase:'sources',work:{begin:1800,end:2100}});
+  const saved = {begin:1810,seconds:20,camera:'Example cam',archive:'drive:sampleID/UNIT',authorized:{ownerId:owner}};
+  const result = await step({},input(),{selected:async(_db,id,rev)=>{
+    assert.equal(id,owner);
+    assert.equal(rev,10);
+    return [saved];
+  }});
+  assert.equal(result.phase,'collect');
+  assert.deepEqual(result.work.tasks,[saved]);
+  assert.deepEqual(result.work.cameras,[]);
+  assert.equal(result.work.timeline.length,1);
+  assert.ok(!JSON.stringify(result.work.timeline).includes('drive:'));
+  for(const change of [{begin:2095},{archive:'https://example.org/link'},{authorized:{ownerId:intruder}},{authorized:null}]){
+    await assert.rejects(step({},input(),{selected:async()=>[{...saved,...change}]}),/Unverified/);
+  }
+});

@@ -27,7 +27,10 @@ export async function detail(db: any, j: any) {
   const { site, begin, end, report, timeline } = w;
   const gaps = [...(w.gaps || [])];
   const chosen = (e: Entry) => e.samples.find((f) => f.id === e.selected) || e.samples[0];
-  const items = w.evidence || [];
+  // The print view takes the first eight captioned images. Keep the selected
+  // event views together ahead of the other samples, preserving each group's order.
+  const priority = (e: Entry) => Number(!!e.selected && e.caption?.startsWith('Key view · '));
+  const items = [...(w.evidence || [])].sort((a, b) => priority(b) - priority(a));
   const paths = items.flatMap((e) => [e.path, chosen(e)?.path]).filter((p): p is string =>
     !!p && p.startsWith(id + '/') && !p.includes('..')
   );

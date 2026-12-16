@@ -20,15 +20,47 @@ const b64d = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 type AU = { ts: number; nals: Uint8Array[]; key: boolean };
 
-export async function pullClip(host: string, port: number, replayPath: string, t: number, seconds: number, u: string, p: string, fast: boolean, budgetMs: number, recorder = false) {
-  const conn = await Deno.connect({ hostname: host, port });
+export class ReplayConnectTimeout extends Error {}
+
+// The streaming budget starts after TCP connects. Only background investigations
+// opt into a separate connection deadline so one offline port cannot stall the queue.
+async function connectReplay(hostname: string, port: number, timeoutMs: number) {
+  const controller = new AbortController();
+  const options = { hostname, port, signal: controller.signal };
+  const pending = Deno.connect(options);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new ReplayConnectTimeout("Video connection timed out."));
+      controller.abort();
+      // Some edge runtimes ignore the abort signal. Never use or leak a late socket.
+      void pending.then((late) => { try { late.close(); } catch { /* already closed */ } }, () => {});
+    }, timeoutMs);
+  });
+  try { return await Promise.race([pending, timeout]); }
+  finally { clearTimeout(timer); }
+}
+
+export async function pullClip(host: string, port: number, replayPath: string, t: number, seconds: number, u: string, p: string, fast: boolean, budgetMs: number, recorder = false, connectMs?: number) {
+  const conn = connectMs === undefined ? await Deno.connect({ hostname: host, port }) : await connectReplay(host, port, connectMs);
   const enc = new TextEncoder(), dec = new TextDecoder("latin1");
   let buf = new Uint8Array(0); let cseq = 0; let auth: any = null; let session = "";
   const t0 = Date.now(); const deadline = t0 + budgetMs;
   // one read buffer for the whole pull (12 Dec 2026: a fresh 512 KB buffer per read ran a 30 s 4K clip out of CPU time)
   const rd = new Uint8Array(262144);
   const fill = async () => {
-    const c = rd;
+    // Investigation playback retains a view of unread bytes. Append fragmented
+    // reads in place, compacting only at the end. Saved NALs own their bytes.
+    let c = rd;
+    if (connectMs !== undefined && buf.length) {
+      let tail = buf.byteOffset + buf.length;
+      if (tail === rd.length) {
+        if (buf.length === rd.length) throw new Error("oversized replay response");
+        rd.copyWithin(0, buf.byteOffset, tail);
+        tail = buf.length;
+      }
+      c = rd.subarray(tail);
+    }
     const left = deadline - Date.now(); if (left <= 0) throw new Error("time budget");
     // a recorder goes quiet when its window is sent: once video has come, 2.5 s of quiet ends it
     const idle = recorder && aus.length ? 2500 : 8000;
@@ -38,7 +70,8 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       .finally(() => clearTimeout(timer));
     if (n === "to") throw new Error("camera stopped sending");
     if (n === null) throw new Error("camera closed the stream");
-    buf = buf.length ? cat([buf, c.subarray(0, n as number)]) : c.slice(0, n as number);
+    if (connectMs !== undefined) buf = rd.subarray(c.byteOffset - buf.length, c.byteOffset + n);
+    else buf = buf.length ? cat([buf, c.subarray(0, n as number)]) : c.slice(0, n as number);
   };
   const readResp = async () => {
     while (true) {
