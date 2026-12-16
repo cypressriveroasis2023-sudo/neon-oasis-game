@@ -73,13 +73,29 @@ export async function captureSettingsFrame(cameraId: number, signal: AbortSignal
   return {ok: true as const, clip, at};
 }
 
+// Matches cos-camera-wall/avigilon.ts. Port 0 requests the unit's cameras, but a returned JPEG always has a real port.
+const avPorts = [1400, 1500, 1600, 1700, 1800, 1900];
+
 /** A fresh picture now from one Sniper or CAM V camera (James, 15 Dec 2026: "if i press "new pic" in the camera area will it
     grab a new pic from the camera and update it"). One read-only still-picture request at that camera's own port. */
 export async function snapAvig(device: number, port: number, fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; url: string; takenAt: string} | {ok: false; error: string}> {
+  if (!Number.isSafeInteger(device) || device <= 0 || (port !== 0 && !avPorts.includes(port)))
+    return {ok: false, error: 'Choose a Sniper or CAM V camera for this picture.'};
   try {
     const r = await call({action: 'avsnap', device, port}, fetcher, token);
     const url = pic(r.json?.url);
-    if (r.status === 200 && url) return {ok: true, url, takenAt: s(r.json?.at, 40) || new Date().toISOString()};
+    if (r.status === 200 && r.json?.ok === true && url) {
+      const image = new URL(url);
+      const ports = port === 0 ? avPorts : [port];
+      if (!ports.some(p => image.pathname === '/storage/v1/object/sign/camera-wall/avigilon/' + device + '-' + p + '.jpg'))
+        return {ok: false, error: 'The picture did not match this camera.'};
+      const takenAt = s(r.json.at, 40);
+      if (!takenAt || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/.test(takenAt) || !Number.isFinite(Date.parse(takenAt)))
+        return {ok: false, error: 'The picture time could not be verified.'};
+      // The server overwrites the same file. Reusing its link can show the previous JPEG.
+      image.searchParams.set('cacheNonce', String(Date.parse(takenAt)));
+      return {ok: true, url: image.href, takenAt};
+    }
     return {ok: false, error: s(r.json?.error) || 'No picture came back (HTTP ' + r.status + ').'};
   } catch { return {ok: false, error: 'The video wall could not be reached.'}; }
 }

@@ -13,6 +13,7 @@ import {mountAlerts} from '../alerts/panel.js';
 import {summarizeValarm} from '../valarmPreview';
 import {BOLD_CSS, boldPaint, boldIcon, boldHeads} from './boardBold';
 import mapData from './boardMap.json';
+import {makeUnitPictures} from './boardPictures';
 import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA} from '../managerBridge';
 import {BOARD_CSS} from './boardStyle';
@@ -897,6 +898,7 @@ function render(){
   $("count").textContent = everything ? rows.length+(rows.length===1?" unit":" units")+" matching “"+S.q.trim()+"”"+(S.fam!=="all"?" · "+S.fam:"")
     : rows.length+" "+said+(S.fam!=="all" && S.filter!=="stands"?" · "+S.fam:"");
   $("list").replaceChildren(...(rows.length ? rows.map(rowEl) : [h("div",{class:"empty",text: everything ? (S.fam!=="all" ? "Nothing matches in "+S.fam+". Tap All to look through every unit." : "Nothing matches. Check the spelling, or try the unit number alone.") : S.filter==="down"||S.filter==="issues" ? "None right now." : "Nothing matches."})]));
+  pictures.render();
   /* How the Field equipment total adds up, so the tiles, the map and the TV board can be checked against it. */
   const sumLine = $("boardList").querySelector(".foot li:nth-child(2)");
   if(sumLine && S.mh && S.fam==="all"){
@@ -1516,7 +1518,7 @@ function rowEl(v){
   const seen = downish ? h("span",{class:"seen",text:lastSeenLine(v.u.lo, feedNowMs(), v.u.lv)}) : null;
   const read = downish && v.u.lr ? h("span",{class:"read",text:offlineReadingLine(v.u.lr)}) : null;
   const pl = planFor(v), plan = pl ? h("span",{class:"plan"},h("b",{text:pl.likely})," "+pl.next) : null;
-  return h("button",{class:"row s-"+v.status,type:"button",onclick:()=>openUnit(v.id)},
+  return h("button",{class:"row s-"+v.status,type:"button","data-unit-id":v.id,onclick:()=>openUnit(v.id)},
     h("span",{class:"name",text:v.name}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
     h("span",{class:"sub"},sub),
@@ -1538,7 +1540,7 @@ function openCount(key){
 
 /* ---------- one unit ---------- */
 function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
-function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); }
+function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); pictures.panel(); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
   if(v.mhOnly) return v.place==="field"
@@ -2634,11 +2636,13 @@ function drawPanel(){
     const summary=ev.target.closest("summary");
     if(summary && summary.parentElement.parentElement===area){ ev.preventDefault(); showCardSection(null); }
   }},boxes);
-  const body=[resBox(resFor(v.name,v.k,mm&&mm.rec.label)),dg,toolsBar(v,sections,cb),
+  const body=[resBox(resFor(v.name,v.k,mm&&mm.rec.label)),
+    h("section",{id:"unitPicture",hidden:true,"aria-label":"Camera picture"}),dg,toolsBar(v,sections,cb),
     !can ? h("p",{class:"note",text:S.canWhy || "Hand fixes are not available right now."}) : null,back,area];
 
   P.className="panel s-"+v.status;
   P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),h("div",{class:"pbody"},body));
+  pictures.panel();
   showCardSection(boxes.some(box=>box.id===S.section) ? S.section : null,false);
 }
 const FIELD = { place:"placement", site:"site", name:"name", ip:"IP", address:"address" };
@@ -4030,6 +4034,13 @@ $("tabPunch").addEventListener("click",()=>setView("punch"));
 $("tabActivity").addEventListener("click",()=>setView("activity"));
 /* Tech checks are their own screen in COS. The tab goes there. */
 if(hooks && typeof hooks.onTechCheck==="function") $("tabTech").addEventListener("click",()=>hooks.onTechCheck(MG.on===true || MG.state!=="failed")); else $("tabTech").hidden = true;
+const WALL = { cams:null, drops:null, at:0, f:"field", q:"", open:null, aopen:null, busy:false, msg:"", io:null, readId:0, closed:false };
+const pictures=makeUnitPictures({root,state:S,wall:WALL,api:hooks?.wall,h,squash:s=>squash(s),riiNo:s=>riiNo(s),when,
+  get:wallGet,fallback:wallFallback,slot:wallSlot,reload:loadWall,drawWall});
+cleanups.push(()=>{
+  WALL.closed=true; pictures.destroy(); clearTimeout(WALL.warmT); clearTimeout(WALL.allT);
+  WALL.io?.disconnect(); wallHotReset();
+});
 mgStart();
 screensRow();
 $("q").addEventListener("input",ev=>{ S.q=ev.target.value; render(); });
@@ -4068,19 +4079,42 @@ cleanups.push(()=>clearInterval(dnTick));
    "I want to be able to view the cameras last image on each camera. Is there a way to get a video wall and see what is up
    or down?" Every Alibi camera's last picture (refreshed about every 2 hours, and on tap), with that camera's own up/down
    from the board's reading. Pictures load only as they scroll into view. Read-only at the cameras. */
-const WALL = { cams:null, drops:null, at:0, f:"field", q:"", open:null, aopen:null, busy:false, msg:"", io:null };
 async function loadWall(){
-  if(!hooks || !hooks.wall || typeof hooks.wall.read!=="function") return;
+  if(!hooks?.wall?.read || WALL.closed) return;
+  const generation=++WALL.readId;
+  const active=()=>!WALL.closed && generation===WALL.readId;
+  const denied=r=>r?.status===401 || r?.status===403;
+  function revoke(){
+    WALL.readId++;
+    WALL.cams=WALL.avigs=WALL.recons=WALL.drops=WALL.memo=WALL.open=WALL.aopen=null;
+    $("tabWall").hidden=true;
+    $("wallBody")?.replaceChildren();
+    pictures.clear();
+    refreshCardTool("cardDrops",dropBox);
+  }
   try{
-    const r = await hooks.wall.read();
-    if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabWall").hidden = true; if(S.view==="wall") drawWall(); return; }
-    WALL.cams = r.data; WALL.at = Date.now(); WALL.memo = null;   // pictures are kept by camera + picture time, so a refresh keeps them (13 Dec)
+    const r=await hooks.wall.read();
+    if(!active()) return;
+    if(denied(r)){ revoke(); return; }
+    if(!r?.ok) return;
+    WALL.cams=r.data; WALL.at=Date.now(); WALL.memo=null;
     wallWarm();
-    $("tabWall").hidden = false;
-    if(typeof hooks.wall.drops==="function"){ try{ const d=await hooks.wall.drops(); if(d && d.ok===true){ WALL.drops=d.data; refreshCardTool("cardDrops",dropBox); } }catch(_){} }
-    if(typeof hooks.wall.recons==="function"){ try{ const rr=await hooks.wall.recons(); if(rr && rr.ok===true) WALL.recons=rr.data; }catch(_){} }
-    if(typeof hooks.wall.avigs==="function"){ try{ const ra=await hooks.wall.avigs(); if(ra && ra.ok===true) WALL.avigs=ra.data; }catch(_){} }
-    if(S.view==="wall") drawWall();
+    $("tabWall").hidden=false;
+    pictures.render();
+    // A slow clip or detector lookup must not delay the unit's own camera preview.
+    await Promise.all(["drops","recons","avigs"].map(async name=>{
+      if(typeof hooks.wall[name]!=="function") return;
+      try{
+        const result=await hooks.wall[name]();
+        if(!active()) return;
+        if(denied(result)){ revoke(); return; }
+        if(!result?.ok) return;
+        WALL[name]=result.data;
+        if(name==="drops") refreshCardTool("cardDrops",dropBox);
+        else pictures.render();
+      }catch(_){ /* retain the last successful authorized reading */ }
+    }));
+    if(active() && S.view==="wall") drawWall();
   }catch(_){ /* the tab keeps its last answer */ }
 }
 /* One wall camera with the board's own reading: unit (by key) and that camera's line (by name). */
@@ -4243,6 +4277,7 @@ function wallHotReset(){ try{ if(WALL.hotIo) WALL.hotIo.disconnect(); }catch(_){
 function wallWarm(){
   clearTimeout(WALL.warmT);
   const step=()=>{
+    if(WALL.closed) return;
     if(!WALL.cams || document.hidden) { WALL.warmT=setTimeout(step, 20000); return; }
     const wide=window.innerWidth>=900, onWall=S.view==="wall" || (TV && TV.on);
     if(!wide && !onWall){ WALL.warmT=setTimeout(step, 20000); return; }
@@ -4442,7 +4477,7 @@ function drawWall(){
     h("div",{class:"wcap"},h("b",{text:x.v.name}),h("small",{text:[x.v.k!==x.v.name?x.v.k:"",x.site].filter(Boolean).join(" · ")})));
   const chip=(k,label,count)=>h("button",{class:"chip"+(k==="down"&&count?" wdown":""),type:"button","aria-pressed":String(WALL.f===k),onclick:()=>{ WALL.f=k; drawWall(); }},label+" "+count);
   const reconTile=x=>{ const p=x.recon, old=wallOld(p.at);
-    return h("button",{class:"wtile wrecon w-"+x.st,type:"button","aria-label":p.name+", "+x.v.name+", "+LABEL[x.st],onclick:()=>openUnit(x.v.id)},
+    return h("button",{class:"wtile wrecon w-"+x.st,type:"button","aria-label":p.name+", "+x.v.name+", "+LABEL[x.st]+", use on card",onclick:()=>{ pictures.useDetector(x.v,p); openUnit(x.v.id); }},
       h("div",{class:"wpic"},reconImg(p),
         h("span",{class:"wst",text:LABEL[x.st]}),
         h("span",{class:"wage"+(old?" old":""),text:wallAge(p.at)}),
@@ -4511,8 +4546,9 @@ function drawWallBig(){
             if(r && r.ok){
               if(wf && typeof hooks.wall.avigs==="function"){ try{ const ra=await hooks.wall.avigs(); if(ra && ra.ok===true) WALL.avigs=ra.data; }catch(_){} WALL.aopen=null; }
               else { p.url=r.url; p.at=r.takenAt; p.skip=null; p.src="direct"; }
-              WALL.msg=""; drawWall();
+              WALL.msg=""; pictures.render(); drawWall();
             } else { WALL.msg=(r && r.error) || "No picture came back."; drawWallBig(); } }},WALL.busy ? "Taking…" : "Take a new picture") : null,
+          pictures.useButton(ao.v,p,()=>{ close(); openUnit(ao.v.id); }),
           h("button",{class:"dk-go alt",type:"button",onclick:()=>{ WALL.aopen=null; drawWallBig(); openUnit(ao.v.id); }},"Open unit")))));
   }
   if(open){
@@ -4529,7 +4565,8 @@ function drawWallBig(){
             WALL.busy=true; WALL.msg="Taking a new picture… a few seconds."; drawWallBig();
             const r=await hooks.wall.snap(c.id);
             WALL.busy=false;
-            if(r && r.ok){ c.url=r.url; c.takenAt=r.takenAt; c.thumb=null; c.ok=true; c.error=null; WALL.msg=""; WALL.memo=null; drawWall(); } else { WALL.msg=(r && r.error) || "No picture came back."; drawWallBig(); } }},WALL.busy ? "Taking…" : "Take a new picture") : null,
+            if(r && r.ok){ c.url=r.url; c.takenAt=r.takenAt; c.thumb=null; c.ok=true; c.error=null; WALL.msg=""; WALL.memo=null; pictures.render(); drawWall(); } else { WALL.msg=(r && r.error) || "No picture came back."; drawWallBig(); } }},WALL.busy ? "Taking…" : "Take a new picture") : null,
+          pictures.useButton(open.v,c,()=>{ WALL.open=null; drawWallBig(); openUnit(open.v.id); }),
           open.v ? h("button",{class:"dk-go alt",type:"button",onclick:()=>{ WALL.open=null; drawWallBig(); openByName(c.unit,true); }},"Open unit") : null))));
   }
   slot.replaceChildren(...kids);
