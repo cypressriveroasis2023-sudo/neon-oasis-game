@@ -1,7 +1,7 @@
 // Run: node --experimental-strip-types --test tech-checks/operations/tests/board-fix-list.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fixItems, stillThere, splitSite, VCC_URL} from '../src/cosBoard/boardFix.ts';
+import {punchTasks, punchAction, byProduct, fixItems, stillThere, splitSite, VCC_URL} from '../src/cosBoard/boardFix.ts';
 
 const unit = (id, k, extra = {}) => ({id, k, name: k, place: 'field', feedPlace: 'field', site: 'Site A', feedSite: 'Site A', status: 'up', counted: true, u: {s: 'v'}, ...extra});
 
@@ -73,4 +73,32 @@ test('an mHelp note between stars is kept out of the site name and shown as its 
   const [it] = fixItems({vmap: {u9: v}});
   assert.equal(it.what, 'SNIPER 168 is down at AT&T: Presidio Square Blvd.');
   assert.equal(it.note, 'Need extension Ladder for sniper 325');
+});
+
+test('Punch list uses exact product IDs to fold detector advice into checks without hiding other work',()=>{
+  const vmap={a:unit('a','SAME',{status:'unknown',u:{s:'r',pid:'51'}}),b:unit('b','SAME',{status:'down',u:{s:'a',pid:'52'}})};
+  const rec={unitNumber:'DIFFERENT',productId:'51',status:'unverified'};
+  const tracker={unitNumber:'SAME',productId:'52',need:'name_differs'};
+  const tasks=punchTasks(fixItems({vmap}),vmap,[tracker,{productId:'55',need:'already_linked'}],[rec]);
+  assert.equal(tasks.length,3);
+  assert.equal(tasks[0].kind,'camera_down');
+  assert.equal(tasks.find(t=>t.recon)?.unit,'a');
+  assert.equal(tasks.find(t=>t.tracker)?.unit,'b');
+  const conflict=punchTasks(fixItems({vmap:{a:vmap.a}}),vmap,[],[{...rec,status:'offline'}]);
+  assert.deepEqual(conflict.map(t=>[t.kind,t.down]),[['recon',true],['camera_unknown',false]]);
+  assert.equal(byProduct(vmap,'53'),null);
+  assert.equal(byProduct({...vmap,c:vmap.a},'51'),null);
+  assert.equal(punchTasks([],vmap,[{...tracker,productId:'53'}])[0].unit,undefined);
+});
+test('one missing IP task and explicit buttons for each kind of COS change',()=>{
+  const vmap={a:unit('a','TEST',{status:'unknown',u:{s:'a',pid:'9'}})};
+  const rows=fixItems({vmap,recItems:[{id:'noip~a',unit:'a',sec:'noip',name:'TEST'}]});
+  assert.deepEqual(punchTasks(rows,vmap).map(t=>t.kind),['noip']);
+  assert.equal(punchAction(rows[0]),'Recheck');
+  assert.equal(punchAction({cont:{type:'release'}}),'Release name hold');
+  assert.equal(punchAction({cont:{type:'apply_swap'}}),'Link new router');
+  const vcc=canApply=>({cont:{type:'apply_vcc'},change:{kind:'gone',canApply}});
+  assert.equal(punchAction(vcc(false)),'Recheck VCC');
+  assert.equal(punchAction(vcc(true)),'Turn off in COS');
+  assert.doesNotMatch(rows.map(t=>t.steps.join(' ')).join(' '),/Continue|Troubleshoot|send IT/);
 });
