@@ -29,6 +29,7 @@ import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {alertMail} from './alerts/client';
 import {readDownAlerts} from './downAlerts';
+import {serviceFollowup} from './serviceFollowup';
 import {askFreshReading, linkTrackerUnits, logContinue, readFixList, readTrackerUnits, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {Investigations, type InvestigationHost} from './investigations/Investigations';
@@ -417,6 +418,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       },
       // Down alerts (James, 6 Dec): what the down-unit email watch knows now. Owner and IT only.
       loadDown: () => readDownAlerts(),
+      serviceFollowup,
       alertMail,
       // SD cards (James, 11 Dec 2026): the overnight SD card check. Owner and IT only.
       loadSd: () => readSdCards(),

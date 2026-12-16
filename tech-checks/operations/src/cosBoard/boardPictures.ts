@@ -169,9 +169,16 @@ export function makeUnitPictures(d:Deps) {
   function paint(v:Unit,c:Choice,box:HTMLElement,clock:HTMLElement,small:boolean){
     const id=frameKey(v,c), last=shown.get(id);
     const show=(f:Frame)=>{
-      box.replaceChildren(h('img',{src:f.src,alt:small?'':c.label+' on '+v.k,decoding:'async'}));
+      const img=h('img',{src:f.src,alt:c.label+' on '+v.k,decoding:'async'});
+      const enlarge=()=>{
+        const d=h('dialog',{class:'sf-dialog','aria-label':'Last saved snapshot',onclick:(e:Event)=>e.stopPropagation()}) as HTMLDialogElement;
+        d.append(h('h2',{text:'Last snapshot · '+c.label}),h('img',{class:'sf-picture',src:f.src,alt:c.label+' on '+v.k}),h('p',{text:(time(f.at)?new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(f.at)):'Capture time unknown')+' · '+age(f.at)}),h('button',{type:'button',class:'sf-cancel',onclick:()=>d.close()},'Close'));
+        d.addEventListener('close',()=>d.remove(),{once:true});root.append(d);d.showModal();
+      };
+      box.replaceChildren(h('button',{type:'button',class:'sf-pic-button','aria-label':'Enlarge last snapshot · '+c.label,onclick:(e:Event)=>{e.stopPropagation();enlarge();}},img));
       if(small) box.append(clock);
       stamp(clock,f.at,small);
+      const meta=box.closest('.row')?.querySelector('.sf-snapshot');if(meta)meta.textContent='Last snapshot: '+c.label+' · '+(time(f.at)?new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'}).format(new Date(f.at)):'Capture time unknown')+' · '+age(f.at)+' · '+(Date.now()-time(f.at)>3*3600000?'Stale saved image':'Saved image');
     };
     if(last){
       show(last);
@@ -181,7 +188,7 @@ export function makeUnitPictures(d:Deps) {
       if(!box.isConnected) return;
       if(frame) show(frame);
       else if(!last){
-        if(small) box.remove();
+        if(small) {box.remove(); const meta=box.closest('.row')?.querySelector('.sf-snapshot');if(meta)meta.textContent='Last snapshot: no reliable saved picture';}
         else { box.textContent='No saved picture'; clock.textContent=''; }
       }
     });
@@ -193,7 +200,7 @@ export function makeUnitPictures(d:Deps) {
       if(!v || !eligible(v) || row.querySelector('.unit-thumb')) return;
       const c=current(v,choices.get(unitKey(v))||[]);
       if(!c || (!c.available && !shown.has(frameKey(v,c)))) return;
-      const box=h('span',{class:'unit-thumb','aria-hidden':'true'});
+      const box=h('span',{class:'unit-thumb'});
       row.querySelector('.side')?.prepend(box);
       paint(v,c,box,h('span',{class:'thumb-age'}),true);
     };
@@ -214,11 +221,12 @@ export function makeUnitPictures(d:Deps) {
     if(!slot) return;
     slot.replaceChildren();
     slot.hidden=true;
-    if(!wall.cams || !v || !eligible(v)) return;
+    if(!v || !eligible(v)) return;
+    if(!wall.cams){slot.hidden=false;slot.append(h('p',{class:'pic-message',text:'Last snapshot: saved picture not confirmed.'}));return;}
     const rows=choices.get(unitKey(v))||[], c=current(v,rows);
     const job=preference(v), running=busy.has(job);
     if(!c){
-      if(v.u.s==='v' || v.u.s==='r' && !wall.recons || v.u.s==='a' && !wall.avigs) return;
+      if(v.u.s==='v' || v.u.s==='r' && !wall.recons || v.u.s==='a' && !wall.avigs){slot.hidden=false;slot.append(h('p',{class:'pic-message',text:'Last snapshot: no reliable saved picture.'}));return;}
       slot.hidden=false;
       slot.append(h('div',{class:'pic-tools'},h('span',{class:'pic-message',role:'status',text:running?'Checking Video Wall…':'No picture on the Video Wall yet.'}),
         h('button',{type:'button',class:'pic-check',disabled:running,onclick:async()=>{
@@ -239,7 +247,7 @@ export function makeUnitPictures(d:Deps) {
     const refresh=h('button',{class:'pic-refresh',type:'button',disabled:running,onclick:()=>void refreshPicture(v,c)},
       running?'Updating…':c.kind==='r'?'Check for new photo':'Update picture');
     slot.hidden=false;
-    slot.append(h('div',{class:'pic-head'},h('span',{class:'pic-source',text:c.source}),select),box,
+    slot.append(h('div',{class:'pic-head'},h('span',{class:'pic-source',text:'Last snapshot · '+c.source}),select),box,
       h('div',{class:'pic-tools'},clock,refresh),
       h('div',{class:'pic-message',role:'status',text:running?'Checking for a new picture…':msg}));
     paint(v,c,box,clock,false);

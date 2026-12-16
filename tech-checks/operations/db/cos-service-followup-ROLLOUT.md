@@ -1,0 +1,10 @@
+# Service Follow-up — owner review only
+The private preview modifies the original Fleet board renderer and its existing Wall picture path. It does not write health, placement, mHelp or calendars; no mail or camera refresh is triggered by a follow-up save.
+The database rehearsal runs in PGlite using synthetic exact identities. The phone/desktop browser rehearsal loads the actual board component using synthetic data and a local test store, not a production service. Run `node --test tests/service-followup-db.test.mjs` and `COS_CHROMIUM=<path> node tests/followup-preview-run.mjs` from operations.
+Production prerequisites:
+- Confirm the actual Owner and IT bearer tokens against the camera project and the production CORS origins; SQL grants must pass a service-role execution rehearsal. Review auth, proper deployment, and data limits.
+- The mHelp ticket field preserves an existing ticket number as a reference; it does not verify ticket existence or associate through mHelp. Before release, wire the exact A# existing-ticket lookup from the native mHelp ticket census and make unavailable/unverified references clear.
+- A unit-level recovery is held when the exact camera roster is incomplete or only a recorder/router IP responds. Extend source coverage and confirm the actual per-camera evidence for Avigilon; never clear just because a router replies.
+- Recovery and Shop reconciliation require current, exact database identities and fresh evidence. Dry-run against an isolated copy of current source shapes, including a verified Field-to-Shop move, before enabling the cron. Inventory sources may currently be stale, in which case follow-ups remain active.
+- Test both signed-in roles and the actual existing ticket lookup; test all board regressions and preserve normal COS deployment workflow. Build and publish only with explicit owner approval.
+- Keep all episodes and their audit history, including on rollback; disable worker and API first. A new outage displays Needs action; a new recorded follow-up is created on save. No previous appointment is carried forward.

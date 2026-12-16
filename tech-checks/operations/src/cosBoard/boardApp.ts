@@ -16,6 +16,7 @@ import mapData from './boardMap.json';
 import {makeScheduleView, SCHEDULE_CSS} from './boardSchedules';
 import {scheduleDuration} from './scheduleTimes';
 import {makeUnitPictures} from './boardPictures';
+import {FOLLOWUP_CSS,makeFollowup} from './boardFollowup';
 import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA} from '../managerBridge';
 import {BOARD_CSS} from './boardStyle';
@@ -603,7 +604,7 @@ const STAND_CSS = `
 .pin circle.standpin{stroke:#060a11;stroke-width:2}
 .pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + FOLLOWUP_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -799,8 +800,9 @@ function allViews(){
   if(S.mh){
     for(const v of vs){ const m=rec.match[v.id];
       if(m){ v.mh=m; v.counted=true;
-        if(!v.hand.place && v.place!==m.rec.place){ v.srcDiff=true; v.place=m.rec.place; if(!v.hand.site) v.site = m.rec.place==="field" ? m.rec.cust : ""; }
-        v.status = v.place==="shop" ? ((v.fs==="up"||v.fs==="issues") ? "shopOnline" : "shop") : v.fs;
+        const exactShop=m.rec.place==="shop" && !!v.u.pid && v.u.pid===m.rec.id && !m.fuzzy && !!S.mh.meta.at && Date.now()/1000-S.mh.meta.at>=0 && Date.now()/1000-S.mh.meta.at<=25*60 && followup.verifiedShop(v);
+        if((!v.hand.place||exactShop) && v.place!==m.rec.place){ v.srcDiff=true; v.place=m.rec.place; if(!v.hand.site) v.site = m.rec.place==="field" ? m.rec.cust : ""; }
+        v.status = v.place==="shop" ? (exactShop?"shop":(v.fs==="up"||v.fs==="issues") ? "shopOnline" : "shop") : v.fs;
       } else { v.counted=false; v.status="notin"; }
     }
     for(const r of rec.mhOnly) vs.push(pseudo(r));
@@ -1516,15 +1518,14 @@ function rowEl(v){
   if(v.u.pw) sub.push(powerChip(v.u.pw));
   // Every list that draws this row (the down card, camera issues, the map's lists)
   // says when a unit whose cameras are down was last connected.
-  const downish = v.fs==="down" || v.fs==="issues";
-  const seen = downish ? h("span",{class:"seen",text:lastSeenLine(v.u.lo, feedNowMs(), v.u.lv)}) : null;
-  const read = downish && v.u.lr ? h("span",{class:"read",text:offlineReadingLine(v.u.lr)}) : null;
+  const seen = h("span",{class:"seen",text:"Last verified online: "+lastSeenDetail(v.u.lo,feedNowMs(),v.u.lv)});
+  const read = h("span",{class:"read",text:"Latest health check: "+(v.u.w ? "Camera result unverified (router reference only)"+(v.u.wt?" · "+when(v.u.wt)+" CT":" · No camera check recorded") : v.u.t ? (v.fs==="up"?"Online":v.fs==="down"?"Offline":v.fs==="issues"?"Camera issues":"Unverified")+" · "+when(v.u.t)+" CT" : "No reliable check recorded")});
   const pl = planFor(v), plan = pl ? h("span",{class:"plan"},h("b",{text:pl.likely})," "+pl.next) : null;
-  return h("button",{class:"row s-"+v.status,type:"button","data-unit-id":v.id,onclick:()=>openUnit(v.id)},
-    h("span",{class:"name",text:v.name}),
+  return h("article",{class:"row s-"+v.status,"data-unit-id":v.id,onclick:()=>openUnit(v.id)},
+    h("button",{class:"name sf-open",type:"button",text:v.name,onclick:e=>{e.stopPropagation();openUnit(v.id);}}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
     h("span",{class:"sub"},sub),
-    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read, plan);
+    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read, h("span",{class:"sf-snapshot",text:"Last snapshot: no reliable saved picture"}), plan, followup.section(v,S.can===true));
 }
 /* A count is a direct link to those rows, not an on/off toggle. Searches narrow the
    rows but not the tiles, so a count opens the full matching set for the current family. */
@@ -2527,8 +2528,8 @@ function drawPanel(){
   const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.off ? "Not online" : "No reading", u.bad.split(";").join(", ")]);
-  if(v.fs==="down" || v.fs==="issues") kv.push(["Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
-  if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push(["Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
+  kv.push(["Last verified online", lastSeenDetail(u.lo,feedNowMs(),u.lv)]);
+  kv.push(["Latest health check",u.w?"Camera result unverified (router reference only)":u.t?reading+" · "+when(u.t)+" CT":"No reliable check recorded"]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
   const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
   if(mm) kv.push(["mHelp", (mm.rec.place==="field"?"Field":"Shop")+(mm.rec.cust?" · "+mm.rec.cust:"")+" · A# "+mm.rec.id+(mm.fuzzy?" · listed as "+mm.rec.label:"")+(mm.rec.flag==="D"?" · marked DO NOT USE":"")]);
@@ -2639,7 +2640,7 @@ function drawPanel(){
     if(summary && summary.parentElement.parentElement===area){ ev.preventDefault(); showCardSection(null); }
   }},boxes);
   const body=[resBox(resFor(v.name,v.k,mm&&mm.rec.label)),
-    h("section",{id:"unitPicture",hidden:true,"aria-label":"Camera picture"}),dg,toolsBar(v,sections,cb),
+    h("div",{class:"sf-meta",text:"Last verified online: "+lastSeenDetail(u.lo,feedNowMs(),u.lv)}),h("div",{class:"sf-meta",text:"Latest health check: "+(u.w?"Unverified camera result (router reference only)":u.t?reading+" · "+when(u.t)+" CT":"No reliable check recorded")}),h("section",{id:"unitPicture",hidden:true,"aria-label":"Camera picture"}),followup.section(v,S.can===true),dg,toolsBar(v,sections,cb),
     !can ? h("p",{class:"note",text:S.canWhy || "Hand fixes are not available right now."}) : null,back,area];
 
   P.className="panel s-"+v.status;
@@ -4046,6 +4047,13 @@ $("tabActivity").addEventListener("click",()=>setView("activity"));
 /* Tech checks are their own screen in COS. The tab goes there. */
 if(hooks && typeof hooks.onTechCheck==="function") $("tabTech").addEventListener("click",()=>hooks.onTechCheck(MG.on===true || MG.state!=="failed")); else $("tabTech").hidden = true;
 const WALL = { cams:null, drops:null, at:0, f:"field", q:"", open:null, aopen:null, busy:false, msg:"", io:null, readId:0, closed:false };
+const followup=makeFollowup({root,h,api:hooks?.serviceFollowup,changed:()=>{if(S.meta){render();if(S.view==="down")drawDown();}}});
+const followTick=setInterval(()=>void followup.load(),60000);
+cleanups.push(()=>{clearInterval(followTick);followup.destroy();});
+const clearFollowup=()=>followup.clear();
+window.addEventListener('cos-private-data-invalidated',clearFollowup);
+cleanups.push(()=>window.removeEventListener('cos-private-data-invalidated',clearFollowup));
+void followup.load();
 const pictures=makeUnitPictures({root,state:S,wall:WALL,api:hooks?.wall,h,squash:s=>squash(s),riiNo:s=>riiNo(s),when,
   get:wallGet,fallback:wallFallback,slot:wallSlot,reload:loadWall,drawWall});
 cleanups.push(()=>{
@@ -4794,7 +4802,7 @@ function drawDown(){
   const c=v.counts, cards=alignWithBoard(decisions(v, Date.now()), bvs ? {keyOf:squash,
     placeOf:n=>{ const u=one(n); return u ? (u.place==="shop" ? "shop" : "field") : ""; },
     down:bvs.filter(u=>u.status==="down").sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(u=>({name:u.name}))} : null), out=[];
-  if(bvs) for(const d of cards){ if(d.group || d.shop) continue; const u=one(d.unit), pl=u ? planFor(u) : null; if(pl) d.plan=planLine(pl); }
+  if(bvs) for(const d of cards){ if(d.group || d.shop) continue; const u=one(d.unit), pl=u ? planFor(u) : null; if(pl) d.plan=planLine(pl); if(u) d.followupUnit=u; }
   out.push(h("div",{class:"dnhead"},
     h("div",{class:"dnmode dn-"+v.mode.tone},h("i"),v.mode.title==="Dry run" ? "Dry run · emails go to valarm@" : "Emails "+v.mode.title.toLowerCase()),
     h("h2",{class:"dnh",text:headline(v, cards)}),
@@ -4823,6 +4831,7 @@ function dnCard(d){
     h("h3",{text:d.unit}),
     d.site ? h("p",{class:"dnsite",text:d.site}) : null,
     d.group ? h("div",{class:"dnchips"},...d.group.map(n=>h("button",{class:"chip",type:"button",onclick:()=>openByName(n,true)},n))) : (d.what ? h("p",{class:"dnwhat",text:d.what}) : null),
+    d.followupUnit?followup.section(d.followupUnit,S.can===true):null,
     h("p",{class:"dntodo"},h("b",{text:"Do: "}),d.todo),
     d.plan ? h("p",{class:"dnplan",text:d.plan}) : null,
     (()=>{ if(d.group) return null; const l=dropsFor(d.unit), got=l.filter(x=>x.url).length;

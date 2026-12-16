@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>COS Service Follow-up (synthetic preview)</title><style>html,body{margin:0;background:#0b0e16;color:white;font:14px system-ui}#notice{padding:12px 20px;background:#172131;color:#e6d8b8;font-weight:700}#host{display:block;width:100%;min-height:80vh}</style><div id="notice">COS • SERVICE FOLLOW-UP PREVIEW — DEMO DATA ONLY</div><div id="host"></div>
+<script type="module">
+import {mountCosBoard} from '../../src/cosBoard/boardApp.ts';
+const now=Date.now(),sec=Math.floor(now/1000);
+const current=()=>JSON.parse(localStorage.getItem('demo-followup')||'[]');
+const host=document.getElementById('host');
+const previewUnit={k:'SPOTTER 023',nm:'Spotter 023 (Solar Compatible)',s:'v',o:'Demo site',pl:'field',st:'Preview Construction – Central Bank',fp:'field',fst:'Demo site',fip:'203.0.113.23',n:4,on:0,off:4,t:sec-120,lo:sec-6400,lv:'Star4Live',lr:sec-120,ip:'203.0.113.23',bad:'Camera 1;Camera 2;Camera 3;Camera 4',pid:'8001',fl:'',vd:'down',so:false,x:false,he:[],hx:[],ta:'',ar:null,rs:'',rt:0,rr:'',ri:'',rp:'',ro:0,rm:''};
+const second={...previewUnit,k:'SPOTTER 196',nm:'Spotter 196',pid:'8002',st:'Preview Construction – Windstone',n:1,on:0,off:1,lo:sec-27000,ip:'203.0.113.196'};
+const data={meta:{gen:sec,v:sec,rl:false},units:[previewUnit,second],cameras:{'SPOTTER 023':[1,2,3,4].map(n=>({name:'Camera '+n,type:'',model:'',fw:'',st:0,lo:0}))},mhelp:null,changes:[],health:[]};
+const pic=document.createElement('canvas');pic.width=320;pic.height=180;const ctx=pic.getContext('2d');ctx.fillStyle='#a8b4b8';ctx.fillRect(0,0,320,90);ctx.fillStyle='#a99479';ctx.fillRect(0,90,320,90);ctx.fillStyle='#626b71';ctx.fillRect(10,60,85,60);ctx.fillStyle='#e0d3b0';ctx.fillRect(110,45,90,85);ctx.fillStyle='#a9aaa0';ctx.fillRect(200,65,95,50);ctx.fillStyle='#223346';ctx.font='bold 14px system-ui';ctx.fillText('DEMO SNAPSHOT · CAMERA 1',8,20);
+const jpg=await new Promise(r=>pic.toBlob(r,'image/jpeg'));
+const camera=(id,unit)=>({id,unit,camera:'Camera 1',placement:'FIELD',takenAt:new Date(now-10800000).toISOString(),ok:true,url:location.origin+'/demo-recording',thumb:location.origin+'/demo-image'});
+const empty=async()=>({ok:true,data:[]});
+const board=mountCosBoard(host,{serviceFollowup:{
+read:async()=>({records:current(),canEdit:true}),detail:async(pid,key)=>({records:current().filter(x=>x.product_id===pid),cameras:[1,2,3,4].map(n=>({id:n,label:'Camera '+n}))}),save:async req=>{
+const record={id:'demo-episode',product_id:req.productId,unit_key:req.unitKey,scope:req.scope,camera_id:req.cameraId,status:req.status,owner:req.owner,note:req.note,ticket:req.ticket,appointment_at:req.appointment?new Date(req.appointment+'-06:00').toISOString():null,updated_at:new Date().toISOString(),updated_by:'Preview IT',opened_at:new Date().toISOString(),closed_at:null,close_reason:null,revision:1};const rows=[record,...current().filter(x=>x.product_id!==req.productId)];localStorage.setItem('demo-followup',JSON.stringify(rows));return {records:rows,canEdit:true};
+}},wall:{read:async()=>({ok:true,data:[camera(411,'SPOTTER 023'),camera(412,'SPOTTER 196')]}),picture:async()=>jpg,avigs:empty,recons:empty,drops:empty}});
+window.board=board;board.update(data);board.setEdit({can:true});
+</script>
