@@ -1784,12 +1784,12 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabSched').hidden)).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabSched').textContent)).toBe('Schedules 1');
   await inBoard(host, root => root.getElementById('tabSched').click());
-  expect(await inBoard(host, root => root.querySelector('#schedBody h2').textContent)).toBe('1 camera miss Watchful time');
-  expect(await inBoard(host, root => root.querySelector('#schedBody .schrow.sch-gap').textContent)).toContain('Mon 5:00 AM to 7:30 PM');
-  expect(await inBoard(host, root => root.querySelector('#schedBody .schrow.sch-gap .sdtodo').textContent)).toContain('detection schedule');
-  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .schrow').length)).toBe(1);
-  await inBoard(host, root => [...root.querySelectorAll('#schedBody .sdseg button')].find(b => b.textContent.startsWith('All')).click());
-  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .schrow').length)).toBe(2);
+  expect(await inBoard(host, root => root.querySelector('#schedBody h2').textContent)).toBe('1 camera has a gap');
+  expect(await inBoard(host, root => root.querySelector('#schedBody .sc-card.sc-gap .sc-time').textContent)).toBe('Mon · 5:00 AM – 7:30 PM');
+  expect(await inBoard(host, root => root.querySelector('#schedBody .sc-card.sc-gap p').textContent)).toContain('Review the intrusion schedule');
+  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .sc-card').length)).toBe(1);
+  await inBoard(host, root => root.querySelector('#schedBody [data-filter="all"]').click());
+  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .sc-card').length)).toBe(2);
   await inBoard(host, root => root.getElementById('tabSd').click());
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-amber').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 003');
@@ -2032,7 +2032,7 @@ test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => 
   await inBoard(host, root => root.querySelector('#sdBody .sdlist').scrollIntoView({block: 'start'}));
   await page.screenshot({path: dir + '-sd-2.png'});
   await inBoard(host, root => root.getElementById('tabSched').click());
-  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#schedBody .schrow').length)).toBeGreaterThan(0);
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#schedBody .sc-card').length)).toBeGreaterThan(0);
   await page.screenshot({path: dir + '-sched.png'});
   await inBoard(host, root => root.getElementById('tabSd').click());
   await inBoard(host, root => root.querySelector('#sdBody').scrollIntoView({block: 'start'}));

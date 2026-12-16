@@ -482,10 +482,6 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 .sdstat[aria-pressed="true"]{outline:3px solid #fff;outline-offset:3px;border-color:transparent}
 .sdbar-ctl{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0 0 12px}
 @media (min-width:900px){.sdbar-ctl{grid-template-columns:minmax(0,1fr) auto;align-items:center}}
-.sdseg{display:flex;gap:4px;padding:4px;border-radius:14px;background:#121722;border:1px solid rgba(255,255,255,.08);overflow-x:auto}
-.sdseg button{flex:none;border:0;border-radius:10px;padding:8px 12px;background:transparent;color:#b8c2d1;font:inherit;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
-.sdseg button i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--c);vertical-align:1px}
-.sdseg button[aria-pressed="true"]{background:#f4f1ea;color:#141821}
 .sdunit{border-radius:18px;padding:0;border-left:0;overflow:hidden;border:1px solid rgba(255,255,255,.08);background:#121722}
 .sdunit .sdhead{margin:0;padding:14px 16px 12px;align-items:center;background:linear-gradient(100deg,color-mix(in srgb,var(--v) 22%,transparent),transparent 65%)}
 .sdunit .sdhead b{font-size:18px;font-weight:900;letter-spacing:-.01em}
