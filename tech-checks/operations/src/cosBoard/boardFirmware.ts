@@ -62,6 +62,9 @@ export const FW_CSS = `
 .fw .fw-requester{margin:0;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .fw .fw-requester span{opacity:.75}
 .fw .fw-requester strong{color:var(--cos-lux,#d8bf8a)}
+.fw .fw-queue-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;overflow-wrap:anywhere}
+.fw .fw-queue-summary span,.fw .fw-queue-position{font-size:13px;color:var(--cos-lux,#d8bf8a);font-weight:700}
+.fw .fw-queue-position{margin:0}
 .fw .fw-times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:0;font-size:12px;line-height:1.4}
 .fw .fw-times dt{opacity:.7}.fw .fw-times dd{margin:0}
 #fwActivity{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--cos-lux,#d8bf8a);border:1px solid var(--cos-lux-soft,#806945);background:var(--s2);padding:8px 12px;font:inherit;font-weight:750;font-size:14px;line-height:1.3;border-radius:11px;min-height:40px;cursor:pointer;flex:none;white-space:nowrap}
@@ -97,6 +100,9 @@ export const FW_CSS = `
 const pending = new Set(['queued','checking','starting','downloading','installing','restarting','verifying','updating']);
 const attention = new Set(['held','failed','timeout']);
 export const fwBusy = c => pending.has(c?.state);
+const queueOrder=(a,b)=>(a.state==='queued')-(b.state==='queued') ||
+  (a.queue_position??Number.MAX_SAFE_INTEGER)-(b.queue_position??Number.MAX_SAFE_INTEGER);
+const cellularRule='COS updates one camera at a time across the fleet. Field cameras share a cellular connection with video.';
 export const fwCanUpdate = (c,live) => live===true && firmwareOfferMode(c)==='update';
 export const fwCanReview = (c,live) => live===true && firmwareOfferMode(c)==='review_one';
 
@@ -212,7 +218,7 @@ export function makeFirmware(dep){
       h('div',{class:'fw-bar',role:'progressbar','aria-label':fwName(c.camera)+' firmware','aria-valuemin':'0','aria-valuemax':'100',
         'aria-valuenow':String(p.value),'aria-valuetext':label},h('i',{style:'width:'+p.value+'%'})),
       h('ol',{class:'fw-steps','aria-label':'Update steps'},...words.map((word,i)=>h('li',{
-        class:i<p.stage?'done':i===p.stage?'now':'',text:word,'aria-current':i===p.stage?'step':null}))),
+        class:i<p.stage?'done':i===p.stage && c.state!=='queued'?'now':'',text:word,'aria-current':i===p.stage && c.state!=='queued'?'step':null}))),
       p.stage===5 ? h('b',{class:'fw-note',text:'100% · New version verified'}) : null
     ];
   }
@@ -236,6 +242,8 @@ export function makeFirmware(dep){
     return h('div',{class:'fw-cam '+(firmwareOfferMode(c)?'update':word.tone),'data-camera':c.camera_id||c.id,'data-job':isJob?c.id:null},
       h('div',{class:'fw-cam-h'},h('b',{text:activity?c.unit+' · '+name:name,title:c.camera}),h('span',{class:'fw-tag '+word.tone,text:word.text})),
       isJob ? requester(c.requested_by) : null,
+      c.state==='queued' ? h('p',{class:'fw-queue-position',text:c.queue_position===1?'Next in line':
+        c.queue_position?'Queue position '+c.queue_position:'Waiting for a place in line'}) : null,
       c.key ? null : progress(c),
       h('dl',{class:'fw-vs'},...pair(isJob?'Before':'Installed',fwBuild(c.version)),
         ...(showTarget?pair(isJob?(c.state==='done'?'Installed':'Target'):'Cloud',fwBuild(c.latest),c.state==='done'?'':'new'):[])),
@@ -290,7 +298,7 @@ export function makeFirmware(dep){
   }
   function drawActivity(){
     if(!allowed()) return;
-    const active=jobs.filter(fwBusy), issues=jobs.filter(j=>attention.has(j.state)), done=jobs.filter(j=>j.state==='done');
+    const active=jobs.filter(fwBusy).sort(queueOrder), issues=jobs.filter(j=>attention.has(j.state)), done=jobs.filter(j=>j.state==='done');
     const status=error?'Check status':active.length?active.length+' pending':issues.length?issues.length+' to review':'';
     badge.className=error?'warn':active.length?'run':issues.length?'warn':'';
     badge.setAttribute('aria-label','Firmware activity'+(status?', '+status:''));
@@ -300,7 +308,15 @@ export function makeFirmware(dep){
     if(error) kids.push(message(error+(jobs.length?' Showing last known results.':''),'err'));
     if(!loaded && !error) kids.push(message('Loading activity…','run'));
     if(loaded && !jobs.length && !error) kids.push(message('No pending or recent updates.'));
-    if(jobs.length) kids.push(h('p',{class:'fw-note',text:'Updates continue when you leave COS. Showing all pending updates and up to 100 results from the last 7 days.'}));
+    if(active.length){
+      const current=active.find(j=>j.state!=='queued');
+      const waiting=active.filter(j=>j.state==='queued').length;
+      kids.push(h('div',{class:'fw-msg fw-queue-summary run',role:'status'},
+        h('strong',{text:current ? current.unit+' · '+fwName(current.camera)+' · '+fwWord(current).text : 'Waiting to start'}),
+        h('span',{text:waiting+' waiting'})));
+    }
+    kids.push(h('p',{class:'fw-note',text:cellularRule+' Updates continue when you leave COS.'}));
+    if(issues.length || done.length) kids.push(h('p',{class:'fw-last',text:'Up to 100 results from the last 7 days. See Full history for older requests.'}));
     for(const [label,group] of [['Pending',active],['Needs attention',issues],['Completed',done]]){
       if(!group.length) continue;
       kids.push(h('strong',{text:label+' · '+group.length}),h('div',{class:'fw-grid'},...group.map(j=>tile(j,openUnit(j),true))));
@@ -359,7 +375,7 @@ export function makeFirmware(dep){
   function unitJobs(d){
     const newest=new Map();
     for(const j of jobs) if(j.unit===d.unit && !newest.has(j.camera_id)) newest.set(j.camera_id,j);
-    return [...newest.values()];
+    return [...newest.values()].sort(queueOrder);
   }
   const sameDevice=(j,c)=>c.serial===j.serial && c.model===j.model &&
     (!c.actualSerial || c.actualSerial===j.serial) && (!c.actualModel || c.actualModel===j.model);
@@ -440,11 +456,12 @@ export function makeFirmware(dep){
     const many=selected.length>1, review=fwCanReview(selected[0],d.live);
     return h('div',{class:'fw-sure',role:'group'},
       h('p',{text:many?'Update '+selected.length+' cameras one at a time?':'Update '+fwName(selected[0].camera)+'?'}),
+      h('p',{text:cellularRule+' Requests wait in line. Unstarted approvals expire after two hours.'}),
       ...selected.map(c=>h('p',{class:'fw-code',text:fwName(c.camera)+' · '+c.model+' · '+c.serial+' → '+c.latest})),
       h('p',{text:review ?
         'Another camera rejected this exact build. Only this camera will try it. It will go offline during restart. COS must verify the installed version before reporting success. This cannot be undone.' :
         'Each camera goes offline during restart. This cannot be undone. COS rechecks the offer, then the camera downloads from its own cloud.'+
-          (many?' The next camera waits for verification. A problem puts the rest on hold.':'')}),
+          (many?' The next camera waits for verification. A problem puts the rest of this batch on hold.':'')}),
       h('div',{class:'fw-actions'},button(many?'Update '+selected.length:review?'Update this camera':'Update now',()=>submit(d,selected),{class:'fw-go'}),
         button('Cancel',()=>{d.sure=null;draw(d);})));
   }
@@ -476,6 +493,8 @@ export function makeFirmware(dep){
     const kids=[h('div',{class:'fw-head '+sum.tone,role:'status'},h('span',{class:'fw-dot','aria-hidden':'true'}),
       h('div',null,h('div',{class:'fw-head-t',text:sum.text}),cams.length?h('div',{class:'fw-chips'},...fwChips(cams).map(x=>h('span',{class:'fw-chip '+x.tone,text:x.text}))):null))];
     if(d.msg) kids.push(message(d.msg,'err'));
+    if(!busy && (eligible.length || reviews.length) && jobs.some(fwBusy))
+      kids.push(message('Other updates are pending. New requests will wait in the fleet queue.','run'));
     if(changed) kids.push(message('A request is for a different or unconfirmed camera. Check Firmware activity for the original serial number.','warn'));
     if(!d.msg && !d.busy && !d.live && cams.some(firmwareOfferMode)) kids.push(message('Updates are turned off for this unit.','warn'));
     if(d.sure==='all' && eligible.length>1 && eligible.length<=8) kids.push(confirm(d,eligible));
@@ -491,6 +510,7 @@ export function makeFirmware(dep){
     }
     if(cams.length) kids.push(h('div',{class:'fw-grid'},...cams.map(c=>tile(c,action(c)))));
     kids.push(h('details',{class:'fw-how'},h('summary',{text:'How updates work'}),
+      h('p',{text:cellularRule+' A slow download or lost signal keeps other cameras waiting until COS can confirm the result.'}),
       h('p',{text:'COS checks the model, serial number and version before each update. The camera fetches the current cloud file. COS cannot lock that file to a version.'}),
       h('p',{text:'The bar tracks stages. Only the download shows a camera-reported percentage. COS checks the installed version before marking the update complete.'})));
     d.body.replaceChildren(...kids);

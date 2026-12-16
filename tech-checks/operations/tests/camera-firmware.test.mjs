@@ -14,6 +14,14 @@ const receipt = (state, more={}) => ({...cam(state), unit, id:'job-1',batch:'bat
 const checked = c => parseCheck({ok:true,unit,live:true,cameras:[c]}).cameras[0];
 const parsed = j => parseJobs({ok:true,jobs:[j]})[0];
 
+test('queue rank comes only from a waiting job with a positive server position',()=>{
+  assert.equal(parsed(receipt('queued',{queue_position:2})).queue_position,2);
+  for (const queue_position of [0, -1, '2', null, 1.5, Number.MAX_SAFE_INTEGER+1])
+    assert.equal(parsed(receipt('queued',{queue_position})).queue_position,null);
+  for (const state of ['checking','downloading','verifying','failed'])
+    assert.equal(parsed(receipt(state,{queue_position:1})).queue_position,null);
+});
+
 test('account comes from the receipt and does not come from a login address, the viewer or the selected camera', async () => {
   const actor = {requested_by:'IT Account',by_user:'sensitive',by_email:'hidden@example.invalid'};
   const sent=[];

@@ -49,6 +49,7 @@ new action value needs adding to the allow-list.
 
 ## Conventions
 
+- All field footage travels over cellular routers. Plan field work for slower connections and limited bandwidth. COS must update only one camera at a time across the entire fleet, even when multiple technicians submit requests. A lost signal does not free the firmware queue.
 - Merge with an explicit SHA: `gh api -X PUT .../pulls/N/merge -f merge_method=merge -f sha=<full sha>`
 - Rebuild before committing `dist`: `rm -rf dist/assets`, `git checkout -- dist`, `npm run build`, then `node .github/scripts/verify-cos-build-artifact.mjs` (expect exit 0)
 - `app_private` is not exposed to PostgREST. Reach it through a security-definer function in `public`.
@@ -58,6 +59,8 @@ new action value needs adding to the allow-list.
 ## Log of changes to shared ground
 
 Newest first. One line: date, what changed, what to watch.
+
+- **2026-12-16** — Fleet Firmware serializes all updates and displays waiting positions. Apply 20261216_cos_firmware_serial.sql after the activity migration, then deploy cos-camera-firmware and the board. Preserve the single active camera through reconnects and verification.
 
 - **2026-12-16** — Prepared private Fleet Investigations intake, owner approval, sampled recording review and a resumable worker. See tech-checks/supabase/functions/cos-investigations/README.md for activation, notification timing and rollback. No deployment implied by this entry.
 

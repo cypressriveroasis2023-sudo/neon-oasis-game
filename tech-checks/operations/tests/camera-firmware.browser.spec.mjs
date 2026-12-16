@@ -216,6 +216,61 @@ test('Firmware confirms exactly the verified cameras and follows a batch outside
   expect(state.errors).toEqual([]);
 });
 
+test('One fleet queue shows the active camera and moves waiting cameras up after verification across units', async ({page}) => {
+  const {host, state, calls, jobs, text, press, openCard} = await firmwareBoard(page);
+  const other = 'HELIOS 901', summary = '#fwJobs .fw-queue-summary';
+  const position = selector => selector + ' .fw-queue-position';
+  const at = new Date(now).toISOString();
+  const waiting = id => ({
+    ...camera(id), id: 'job-' + id, camera_id: id, unit, batch: 'batch-1', requested_by: 'Alex Tech',
+    state: 'queued', queue_position: id, created_at: at, updated_at: at, started_at: null, finished_at: null,
+  });
+  const running = {
+    ...waiting(6), unit: other, camera: other + ' / Cam 6', batch: 'batch-2', requested_by: 'Pat Tech',
+    created_at: fresh, started_at: fresh, state: 'verifying', queue_position: null,
+  };
+  await openCard();
+  const first = waiting(1), second = waiting(2);
+  // Server positions determine the order, even with identical request times and a newer batch on top.
+  jobs.push(second, first, running);
+  await press('#cardFirmware button', 'Check again');
+  await expect.poll(() => text(position(card(1)))).toContain('Next in line');
+  expect(await text(position(card(2)))).toContain('Queue position 2');
+  expect(await text('#cardFirmware')).not.toContain('Update Cam 1');
+  await press('#panel .close');
+  await press('#tabCams');
+  await press('#fwActivity');
+  await expect.poll(() => text(summary)).toContain(other);
+  expect(await text(summary)).toContain('Cam 6');
+  expect(await text(summary)).toMatch(/2 (?:waiting|queued)/i);
+  expect(await text(requester(activity(6)))).toContain('Pat Tech');
+  expect(await text(requester(activity(1)))).toContain('Alex Tech');
+  expect(await text(position(activity(6)))).toBe('');
+  expect(await text(position(activity(1)))).toContain('Next in line');
+  expect(await text(position(activity(2)))).toContain('Queue position 2');
+  expect(await bar(host, activity(1))).toBe('0');
+  expect(await bar(host, activity(2))).toBe('0');
+  expect(await fits(host, '#fwJobs')).toBe(true);
+  // Only a new status from the service can advance the queue.
+  Object.assign(running, {state:'done', observed:latest, finished_at:at});
+  Object.assign(first, {state:'downloading', percent:12, started_at:at, queue_position:null});
+  second.queue_position = 1;
+  await press('#fwRefresh');
+  await expect.poll(() => text(summary)).toContain(unit);
+  expect(await text(summary)).toContain('Cam 1');
+  expect(await text(summary)).toMatch(/1 (?:waiting|queued)/i);
+  expect(await bar(host, activity(6))).toBe('100');
+  expect(await text(activity(1))).toContain('Downloading 12%');
+  expect(await text(position(activity(1)))).toBe('');
+  expect(await text(position(activity(2)))).toContain('Next in line');
+  expect(await bar(host, activity(2))).toBe('0');
+  await press(activity(2) + ' button', 'Open unit');
+  await expect.poll(() => text(position(card(2)))).toContain('Next in line');
+  expect(await text(card(1))).toContain('Downloading 12%');
+  expect(calls.every(c => c.action === 'check' || c.action === 'jobs')).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
 test('Owner sees each technician on their own update, keeps unknown accounts explicit and reads long names as text', async ({page}) => {
   const {host, state, calls, jobs, live, text, press, openCard} = await firmwareBoard(page);
   await openCard();
