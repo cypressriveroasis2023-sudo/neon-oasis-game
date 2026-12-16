@@ -159,7 +159,7 @@ function present() {
     const locationParams=new URLSearchParams();if(mapParams.get('locationImport')==='1'&&/^HELIOS\s+\d{1,3}$/i.test(mapParams.get('locationUnit')||'')&&/^[a-f0-9-]{36}$/i.test(mapParams.get('locationNonce')||'')){for(const key of ['locationImport','locationUnit','locationNonce'])locationParams.set(key,mapParams.get(key));}
     const routerLaunch = !locationParams.size && mapParams.get('routerView') === '1';
     const route = tvLaunch ? '#daily-board' : routerLaunch ? '#inhand-routers' : fieldRoute;
-    frame.src = './operations/dist/index.html?v=' + (locationParams.size?'mhelp-location-import-20261012':'punch-list-20261215') + (locationParams.size?'&'+locationParams:'') + (tvLaunch?'&'+tvParams:'') + route;
+    frame.src = './operations/dist/index.html?v=' + (locationParams.size?'mhelp-location-import-20261012':'alerts-20261216') + (locationParams.size?'&'+locationParams:'') + (tvLaunch?'&'+tvParams:'') + route;
     frame.allow = 'geolocation; fullscreen';frame.allowFullscreen=true;
     frame.referrerPolicy = 'same-origin';
     frame.addEventListener('load', () => {setFieldMapDisplay(frame,false); if (toolFromHash()) showTechCheckHome(); });
