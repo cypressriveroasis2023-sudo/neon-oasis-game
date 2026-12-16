@@ -40,6 +40,12 @@ async function firmwareBoard(page, it = false, status = cameraStatus) {
       const records = historyPages.shift() ?? [];
       return route.fulfill({headers, json: {ok: true, records, more: historyPages.length > 0}});
     }
+    if (body.action === 'cancel') {
+      const j=jobs.find(j=>j.id===body.id&&j.unit===body.unit&&j.camera_id===body.camera_id&&j.state==='queued'&&!j.started_at);
+      if(!j) return route.fulfill({status:409,headers,json:{error:'This request is no longer cancellable.'}});
+      Object.assign(j,{state:'cancelled',can_cancel:false,finished_at:new Date(now).toISOString()});
+      return route.fulfill({headers,json:{ok:true,jobs:[j]}});
+    }
     if (body.action === 'check') return route.fulfill({headers, json: {ok: true, unit, live: true, cameras: live}});
     if (body.action === 'enqueue') {
       const at = new Date(now).toISOString();
@@ -173,7 +179,7 @@ test('Firmware confirms exactly the verified cameras and follows a batch outside
   const started_at = new Date(now + 60_000).toISOString();
   Object.assign(jobs[0], {state: 'downloading', percent: 52, started_at, updated_at: started_at});
   await press('#fwActivity');
-  await expect.poll(() => text(activity(1))).toContain('Downloading 52%');
+  await expect.poll(() => text(activity(1))).toContain('Camera reports downloading 52%');
   expect(await text(requester(activity(1)))).toContain('Fixture Owner');
   expect(await text(activity(2))).toContain('Queued');
   expect(await fits(host, '#fwJobs')).toBe(true);
@@ -260,13 +266,13 @@ test('One fleet queue shows the active camera and moves waiting cameras up after
   expect(await text(summary)).toContain('Cam 1');
   expect(await text(summary)).toMatch(/1 (?:waiting|queued)/i);
   expect(await bar(host, activity(6))).toBe('100');
-  expect(await text(activity(1))).toContain('Downloading 12%');
+  expect(await text(activity(1))).toContain('Camera reports downloading 12%');
   expect(await text(position(activity(1)))).toBe('');
   expect(await text(position(activity(2)))).toContain('Next in line');
   expect(await bar(host, activity(2))).toBe('0');
   await press(activity(2) + ' button', 'Open unit');
   await expect.poll(() => text(position(card(2)))).toContain('Next in line');
-  expect(await text(card(1))).toContain('Downloading 12%');
+  expect(await text(card(1))).toContain('Camera reports downloading 12%');
   expect(calls.every(c => c.action === 'check' || c.action === 'jobs')).toBe(true);
   expect(state.errors).toEqual([]);
 });
@@ -439,4 +445,25 @@ test('IT can cancel, queue a single camera and see an unexpected readback held f
   expect(await text('#fwJobs')).not.toContain('Completed');
   expect(await bar(host, activity(2))).not.toBe('100');
   expect(state.errors).toEqual([]);
+});
+
+test('outside-COS camera busy has no bar or cancel; only the exact waiting row can cancel',async({page})=>{
+  const {host,calls,jobs,live,text,press,openCard}=await firmwareBoard(page);
+  live[0]={...live[0],state:'updating',checked_at:new Date(now).toISOString(),progress:{phase:'downloading',percent:42}};
+  await openCard();
+  expect(await text(card(1))).toContain('Camera reports downloading');
+  expect(await text(card(1))).toContain('Not started by this COS queue');
+  expect(await bar(host,card(1))).toBeFalsy();
+  expect(await text(card(1))).not.toContain('Cancel');
+  const at=new Date(now).toISOString();
+  for(const id of [1,2]) jobs.push({...camera(id),camera_id:id,id:'job-'+id,batch:'batch-1',unit,created_at:at,updated_at:at,
+    state:id===1?'installing':'queued',started_at:id===1?at:null,can_cancel:id===2});
+  await press('#cardFirmware button','Firmware activity');
+  await expect.poll(()=>text(activity(1))).toContain('Installing');
+  expect(await text(activity(1))).not.toContain('Cancel queued');
+  await press(activity(2)+' button','Cancel queued request');
+  await press(activity(2)+' button','Confirm cancel queued');
+  await expect.poll(()=>text(activity(2))).toContain('Cancelled before start');
+  expect(calls.filter(c=>c.action==='cancel')).toEqual([{action:'cancel',unit,id:'job-2',camera_id:2}]);
+  expect(jobs[0].state).toBe('installing');
 });

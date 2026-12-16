@@ -5,7 +5,7 @@ import { newer, type Step } from './firmware.ts';
 export type Job = {
   id: string; batch: string; camera_id: number; unit: string; camera: string;
   model: string; serial: string; version: string; latest: string;
-  state: string; observed: string | null; started_at: string | null;
+  state: string; by_user?:string|null; observed: string | null; started_at: string | null;
   created_at: string; updated_at: string; note: string | null;
   requested_by: string | null; finished_at: string | null; queue_position?: number | null;
   percent: number | null; lease: string; review_key: number | null;
@@ -86,10 +86,12 @@ export const confirmPreviousInstall = (r:Reading,gate:Evidence|null) =>
 
 // Owner/IT can see the account label, never the auth ID, lease or contact fields.
 const displayName = (v: unknown) => typeof v==='string' && !v.includes('@') && v.trim() ? v.trim().slice(0,120) : null;
+export const publicState=(state:string,note:string|null,started:string|null)=>
+  state==='held' && !started && note==='Cancelled before start. No firmware command was sent.' ? 'cancelled' : state;
 export function view(j: Job) {
   const {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state,percent,note,created_at,updated_at,started_at,finished_at}=j;
   const queue_position=state==='queued' && Number.isSafeInteger(j.queue_position) && Number(j.queue_position)>0 ? j.queue_position : null;
-  return {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state,percent,note,created_at,updated_at,queue_position,
+  return {id,batch,unit,camera_id,camera,model,serial,version,latest,observed,state:publicState(state,note,started_at),percent,note,created_at,updated_at,queue_position,
     started_at,finished_at,requested_by:displayName(j.requested_by)};
 }
 
@@ -99,7 +101,7 @@ type Outcome = Pick<Job,'unit'|'camera_id'|'camera'|'state'|'requested_by'|'obse
 };
 export function historyView(j: Outcome) {
   const {key,at,unit,camera_id,camera,model,serial,version,latest,observed,state,note,created_at,started_at}=j;
-  return {key,at,unit,camera_id,camera,model,serial,version,latest,observed,state,note,created_at,started_at,
+  return {key,at,unit,camera_id,camera,model,serial,version,latest,observed,state:publicState(state,note,started_at),note,created_at,started_at,
     requested_by:displayName(j.requested_by)};
 }
 

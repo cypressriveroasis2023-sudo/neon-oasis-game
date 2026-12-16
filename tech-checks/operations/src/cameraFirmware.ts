@@ -7,14 +7,14 @@ type FwLast = {at: string; ok: boolean; by: string; before: string | null; after
 export type FwCamera = {
   id: number; camera: string; model: string | null; serial: string | null; verified: boolean;
   actualModel: string | null; actualSerial: string | null; version: string | null; latest: string | null;
-  state: string; note: string | null; progress: FwProgress; last: FwLast; reviewKey?: number;
+  state: string; note: string | null; progress: FwProgress; last: FwLast; checked_at?: string | null; reviewKey?: number;
 };
 export type FwCheck = {unit: string; live: boolean; cameras: FwCamera[]};
 export type FwJob = {
   id: string; batch: string; unit: string; camera_id: number; camera: string; model: string; serial: string;
   version: string; latest: string; observed: string | null; state: string; percent: number | null;
   note: string | null; created_at: string; updated_at: string;
-  requested_by: string | null; started_at: string | null; finished_at: string | null; queue_position: number | null;
+  requested_by: string | null; started_at: string | null; finished_at: string | null; queue_position: number | null; can_cancel?: boolean;
 };
 type HistoryPage = {records: FwOutcome[]; more: boolean};
 type FwOutcome = {
@@ -69,13 +69,13 @@ export function parseCheck(v: any): FwCheck | null {
       version, latest, state: invalid ? 'blocked' : exact(c.state) || 'unknown',
       ...(c.state === 'review_one' && !invalid ? {reviewKey: c.reviewKey} : {}),
       note: invalid ? 'Check the camera identity and firmware again.' : str(c.note, 500),
-      progress: progress(c.progress), last: last(c.last),
+      progress: progress(c.progress), last: last(c.last), checked_at: instant(c.checked_at),
     });
   }
   return {unit: v.unit, live: v.live === true, cameras};
 }
 
-const states = new Set(['queued', 'checking', 'starting', 'downloading', 'installing', 'restarting', 'verifying', 'done', 'failed', 'held', 'timeout']);
+const states = new Set(['queued', 'checking', 'starting', 'downloading', 'installing', 'restarting', 'verifying', 'done', 'failed', 'held', 'timeout', 'cancelled']);
 export function parseJobs(v: any): FwJob[] | null {
   if (v?.ok !== true || !Array.isArray(v.jobs)) return null;
   const jobs: FwJob[] = [], ids = new Set<string>();
@@ -92,6 +92,7 @@ export function parseJobs(v: any): FwJob[] | null {
       note: unverified ? 'The installed version could not be verified.' : str(j.note, 500),
       created_at: j.created_at, updated_at: j.updated_at,
       requested_by: account(j.requested_by), started_at: instant(j.started_at), finished_at: instant(j.finished_at),
+      can_cancel: j.can_cancel===true && j.state==='queued' && !j.started_at,
       queue_position: j.state === 'queued' && Number.isSafeInteger(j.queue_position) && j.queue_position > 0 ? j.queue_position : null,
     });
   }
@@ -107,7 +108,7 @@ export function parseHistory(v: any): HistoryPage | null {
   for (const r of v.records) {
     if (!r || !exact(r.key) || !/^(job:[a-f0-9-]{36}|log:[0-9]{1,20})$/.test(r.key) || seen.has(r.key) ||
         !instant(r.at) || !exact(r.unit) || !exact(r.camera) || !Number.isSafeInteger(r.camera_id) || r.camera_id <= 0 ||
-        !['done','failed','held','timeout'].includes(r.state)) return null;
+        !['done','failed','held','timeout','cancelled'].includes(r.state)) return null;
     seen.add(r.key);
     const version = exact(r.version), latest = exact(r.latest), observed = exact(r.observed);
     const legacy = r.key.startsWith('log:');
@@ -133,7 +134,7 @@ async function call<T>(body: {action: string; unit?: string}, parse: (json: unkn
     const json = await r.json().catch(() => null);
     const data = r.ok ? parse(json) : null;
     if (data !== null) return {ok: true, data};
-    return {ok: false, error: str(json?.error, 400) || (body.action === 'enqueue' ? uncertain : 'Firmware status unavailable. Try again.')};
+    return {ok: false, error: str(json?.error, 400) || (['enqueue','cancel'].includes(body.action) ? uncertain : 'Firmware status unavailable. Try again.')};
   } catch {
     return {ok: false, error: body.action === 'enqueue' ? uncertain : 'No connection. Try again.'};
   }
@@ -164,4 +165,14 @@ export async function enqueueFirmware(unit: string, cameras: FwCamera[], fetcher
     return selected.every(c => jobs.some(j => j.unit === unit.trim().toUpperCase() && j.camera_id === c.id &&
       j.model === c.model && j.serial === c.serial && j.version === c.version && j.latest === c.latest)) ? jobs : null;
   }, fetcher, token);
+}
+
+export function cancelFirmware(j: FwJob, fetcher: typeof fetch = fetch, token?: string | null): Promise<FwAnswer<FwJob>> {
+  if(j.state!=='queued' || j.started_at || j.can_cancel!==true) return Promise.resolve({ok:false,error:'Only an unstarted COS request can be cancelled.'});
+  const body={action:'cancel', unit:j.unit, id:j.id, camera_id:j.camera_id};
+  return call(body,v=>{
+    const jobs=parseJobs(v);
+    const row=jobs?.length===1 ? jobs[0] : null;
+    return row && row.state==='cancelled' && row.id===j.id && row.unit===j.unit && row.camera_id===j.camera_id && row.serial===j.serial && row.model===j.model ? row : null;
+  },fetcher,token);
 }
