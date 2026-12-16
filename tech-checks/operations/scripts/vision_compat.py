@@ -60,7 +60,7 @@ def probe(path, raw):
     require(len(info["streams"]) == 1, "One camera stream required")
     stream = info["streams"][0]
     require(stream["codec_type"] == "video" and stream["codec_name"] == "h264"
-            and stream["codec_tag_string"] == "avc1" and not stream["has_b_frames"]
+            and stream["codec_tag_string"] == "avc1" and stream["has_b_frames"] in (0,1)
             and stream["nal_length_size"] == "4" and stream["start_pts"] == 0
             and stream["time_base"] == f"1/{TICKS}"
             and (stream["width"], stream["height"]) in {(1920, 1080), (2688, 1520)},
@@ -143,6 +143,17 @@ def validate_copy(movie, original, before, excluded_ticks):
             and original["width"] == stream["width"] and original["height"] == stream["height"]
             and stream["duration_ts"] == original["duration_ts"] - excluded_ticks,
             "Video changed during copy")
+    if original["has_b_frames"] or stream["has_b_frames"]:
+        # Some exports declare one reorder slot but contain only I/P pictures.
+        # Retain the single-slice and PTS == DTS requirements and independently
+        # check the presentation order of every decoded frame in the output.
+        frame_scan = run(["ffprobe", "-v", "error", *MOV, "-show_entries",
+                          "frame=pts,pict_type", "-of", "json", str(movie)])
+        rows = json.loads(frame_scan.stdout)["frames"]
+        require(not frame_scan.stderr and len(rows) == len(before)
+                and all(frame["pict_type"] in ("I","P") and frame["pts"] == packet[0]
+                        for frame, packet in zip(rows, before)),
+                "Decoded frame types or presentation order changed")
     scan = run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", *MOV, "-i", str(movie),
                 "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "framehash", "pipe:1"])
     decoded = [line.split(b",")[-1].strip().decode() for line in scan.stdout.splitlines()

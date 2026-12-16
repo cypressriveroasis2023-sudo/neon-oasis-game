@@ -1,6 +1,6 @@
 // Offline only. No camera, service keys or provider accounts.
 import { pullClip, toMp4 } from '../cos-camera-desk/clip.ts';
-import { acquireArchive, acquireMedia, compatibleMp4, ensurePlayback, muxTiming } from './media.ts';
+import { acquireArchive, acquireMedia, cameraCuts, compatibleMp4, ensurePlayback, muxTiming } from './media.ts';
 import { type Capture, type Jobs, plan, step, type Task, type Work } from './process.ts';
 
 function check(v: unknown, reason: string): asserts v {
@@ -60,6 +60,17 @@ Deno.test('recover discontinuous recordings if the photographed view lacks five 
     check(w.evidence[0].breaks?.[0] === cut, 'lost clock break');
     check((result.phase !== 'review') === retry, 'preview straddled a clock jump or repeated a good interval');
   }
+});
+
+Deno.test('retained RTP stalls including 1.999 and 2.000 seconds cannot enter a preview', () => {
+  for (const jump of [179972, 180000]) {
+    check(cameraCuts([0, jump, jump + 6000, jump + 12000]).join() === '1', 'missed initial stall');
+    check(cameraCuts([0, 6000, 6000 + jump, 12000 + jump]).join() === '1,2', 'included frozen tail');
+  }
+  check(cameraCuts([0, 3600, 48600, 52200]).length === 0, 'half-second boundary');
+  check(cameraCuts([0, 3600, 48601, 52201]).join() === '1,2', 'normal cadence stall');
+  check(cameraCuts([0, 90000, 180000, 270000]).length === 0, 'regular low-cadence source');
+  check(cameraCuts([0, 6000, 186001, 192001, 900]).join() === '2,4', 'repaired or reversed clock');
 });
 
 Deno.test('legacy MP4 with invalid picture cadence keeps the original but requires verified preview footage', async () => {
@@ -260,6 +271,35 @@ Deno.test('compatible copy preserves bytes and ticks, trims a sole terminal SEI 
   check(!(await ensurePlayback(db, 'test', path, 'a'.repeat(64), 3)), 'hash boundary');
   const saved = await ensurePlayback(db,'test',path,digest,3);
   check(saved?.playbackSeconds === 5 && uploads === 1, 'copy not saved');
+});
+
+Deno.test('a small observed final cadence difference keeps every integer picture timestamp', async () => {
+  const build = (slow: boolean, tail: boolean) => {
+    let clock = 0;
+    const data = Array.from({ length: 80 }, (_, i) => {
+      const ts = clock;
+      clock += (i < 60) === slow ? 7000 : 7500;
+      const nals = [Uint8Array.of(6,33,1,51,128)];
+      if (!tail || i !== 79) nals.push(Uint8Array.of(i ? 0x61 : 0x65, 1, i));
+      return {ts,key:i === 0,nals};
+    });
+    return toMp4(data, Uint8Array.of(0x67,100,0,40), Uint8Array.of(0x68,0),1920,1080);
+  };
+  for (const tail of [false,true]) {
+    const source = build(!tail,tail);
+    const before = await muxTiming(source,80);
+    const copy = await compatibleMp4(source);
+    check(copy, 'rejected legitimate ending cadence');
+    const after = await muxTiming(copy.file,tail ? 79 : 80);
+    check(after.times.every((p,i) => p === before.times[i]), 'retimed a picture');
+    check(after.seconds === (tail ? before.times[79] : before.seconds), 'changed final picture duration');
+  }
+  check(!(await compatibleMp4(build(false,false))), 'added time to the final real picture');
+  const bytes = new Uint8Array(await build(true,false).arrayBuffer());
+  const at = bytes.findIndex((v,i) => v === 109 && bytes[i+1] === 100 && bytes[i+2] === 104 && bytes[i+3] === 100);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(at+20,view.getUint32(at+20)-900);
+  check(!(await compatibleMp4(new Blob([bytes]))), 'accepted conflicting duration outside tolerance');
 });
 
 Deno.test('scheduled repair rejects browser origins, bad secrets and caller-provided paths', async () => {

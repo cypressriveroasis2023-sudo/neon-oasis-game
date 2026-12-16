@@ -440,14 +440,25 @@ export async function compatibleMp4(source: Blob): Promise<{ file: Blob; seconds
     check(omitted && read === movie && group === rows - 1 && sample === count && key === keys);
     const pictures = count - Number(tail);
     let total = 0, duration = 0;
+    const steps = new Set<number>();
     for (let i = 0; i < ticks; i++) {
       const p = clock + 16 + i * 8;
       const n = get(p), step = get(p + 4);
       check(n > 0 && step > 0);
+      steps.add(step);
       total += n;
       duration += n * step;
     }
-    check(total === count && get(mdhd + 24) === duration);
+    // With a cadence change, our muxer's mdhd uses the usual final duration
+    // while stts can repeat the prior frame's duration. Keep both tables as
+    // written for real pictures. Allow a discrepancy only within the final
+    // sample, at an observed cadence (or one clock tick of rounding), capped
+    // at 10 ms and 25% of the sample. Never lengthen a playable recording.
+    const diff = get(mdhd + 24) - duration;
+    const lastStep = get(clock + 12 + ticks * 8);
+    check(total === count && (diff === 0 ||
+      ((diff < 0 || tail) && Math.abs(diff) <= Math.min(576, lastStep / 4) &&
+        (Math.abs(diff) <= 1 || steps.has(lastStep + diff)))));
     if (tail) {
       const last = clock + 8 + ticks * 8;
       duration -= get(last + 4);
@@ -499,6 +510,24 @@ export async function ensurePlayback(db: any, caseId: string, path: string, sha2
   if (!copy) return null;
   const saved = await preserve(db, caseId + '/vision/' + revision + '/', copy.file);
   return { playbackPath: saved.path, playbackSha256: saved.sha256, playbackSeconds: copy.seconds };
+}
+
+// RTP uses 90,000 ticks/second. The muxer repairs jumps over two seconds,
+// but a smaller camera stall remains visible in the file. Exclude both ends
+// of a retained stall so no five-second window can include its frozen tail.
+export function cameraCuts(timestamps: number[]): number[] {
+  const intervals = timestamps.slice(1).map((t, i) => t - timestamps[i]);
+  const forward = intervals.filter((d) => d > 0 && d <= 180000).sort((a, b) => a - b);
+  const regularVideo = forward.length && forward[(forward.length - 1) >> 1] <= 45000;
+  const cuts = new Set<number>();
+  for (const [i, delta] of intervals.entries()) {
+    if (delta <= 0 || delta > 180000) cuts.add(i + 1);
+    else if ((regularVideo && delta > 45000) || delta >= 135000) {
+      if (i > 0) cuts.add(i);
+      cuts.add(i + 1);
+    }
+  }
+  return [...cuts];
 }
 
 export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<MediaResult> {
@@ -553,10 +582,7 @@ export async function acquireMedia(db: any, t: MediaTask, io = camera): Promise<
     const samples = [...indexes].map((i) => ({ i, nals: aus[i].nals }));
     const prefix = t.caseId + '/' + t.cameraId + '-' + channel + '-' + t.begin;
     result.codec = hevc ? 'H.265' : 'H.264';
-    const cuts = aus.flatMap((a, i) => {
-      const delta = i ? a.ts - aus[i - 1].ts : 1;
-      return delta <= 0 || delta > 180000 ? [i] : [];
-    });
+    const cuts = cameraCuts(aus.map((a) => a.ts));
     const mp4 = toMp4(aus, sps, pps, size[0], size[1], hevc ? vps : null, r.avcExtensions);
     result.canRecover = false;
     const { data: bucket } = await db.storage.getBucket(BUCKET);
