@@ -9,6 +9,7 @@ export interface Window {
 }
 export interface Task {
   archive?: string;
+  recoveryFor?: string;
   authorized?: { clipId: number; ownerId: string; sha256: string };
   cameraId: number;
   camera: string;
@@ -19,20 +20,35 @@ export interface Task {
 }
 export interface Capture {
   path: string | null;
+  playbackPath?: string;
+  playbackSeconds?: number;
+  playbackSha256?: string;
   seconds: number;
   codec: string;
   sha256: string;
-  frames: { at: number; path: string; jpeg: string }[];
+  frames: { at: number; offset?: number; path: string; jpeg: string }[];
+  breaks?: number[];
+  posterOnly?: boolean;
+  canRecover?: boolean;
   gaps: string[];
 }
 export interface Entry {
   id: string;
+  playbackPath?: string;
+  playbackSeconds?: number;
+  playbackSha256?: string;
+  cameraId?: number;
+  channel?: number;
+  codec?: string;
+  breaks?: number[];
+  posterOnly?: boolean;
+  partialOf?: string;
   camera: string;
   at: string;
   path?: string;
   seconds: number;
   sha256?: string;
-  samples: { id: string; at: string; path: string }[];
+  samples: { id: string; at: string; offset?: number; path: string }[];
   caption?: string;
   selected?: string;
 }
@@ -52,6 +68,7 @@ export interface Work {
   round?: number;
   total?: number;
   sampled?: number;
+  recoveryWindows?: string[];
   report?: Record<string, string>;
 }
 export interface Jobs {
@@ -66,11 +83,13 @@ export interface Jobs {
     t: { cameraId: number; begin: number; end: number; unit: string },
   ) => Promise<{ segments: Window[]; gaps: string[] }>;
   archive: (db: any, t: Task & { caseId: string; path: string }) => Promise<Capture>;
-  capture: (db: any, t: Task & { caseId: string; retry?: boolean }) => Promise<Capture>;
+  capture: (db: any, t: Task & { caseId: string; revision?: number; retry?: boolean }) => Promise<Capture>;
 }
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
 const unique = (a: string[]) => Array.from(new Set(a)).slice(0, 200);
 const bucket = 'cos-investigations';
+const station = 'Central Station';
+const display = (s: string) => s.replace(/\b(?:watchful|becklar|stages)\b/gi, station).replace(/\bgpt\b/gi, 'Vision');
 
 // Cover each channel, alarm times, motion and quiet intervals. Keep storage and camera
 // load bounded. The report must state which samples were actually available.
@@ -85,7 +104,8 @@ export function plan(c: Work['cameras'][number], segments: Window[], work: Work)
     const seconds = Math.floor(Math.min(length, hi - begin));
     const key = String(x.channel) + '/' + begin;
     if (
-      seconds < 5 || seen.has(key) || tasks.some((p) => p.channel === x.channel && Math.abs(p.begin - begin) < 10)
+      seconds < 1 || seen.has(key) || tasks.some((p) => p.channel === x.channel &&
+        Math.abs(p.begin - begin) < 10 && p.begin <= t && p.begin + p.seconds > t)
     ) return;
     seen.add(key);
     tasks.push({
@@ -104,7 +124,7 @@ export function plan(c: Work['cameras'][number], segments: Window[], work: Work)
   // and sample both ends of the requested window before the recorder quota fills up.
   const responses = new Set(work.timeline.filter((x) => x.source === 'Response log')
     .map((x) => x.text?.split(' · ')[0]).filter(Boolean));
-  const events = work.timeline.filter((x) => x.source === 'Watchful' && Number.isFinite(Date.parse(x.at)))
+  const events = work.timeline.filter((x) => (x.source === station || x.source === 'Watchful') && Number.isFinite(Date.parse(x.at)))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const ordered = events.filter((x) => responses.has(x.text?.split(' · ')[0]));
   for (let a = 0, b = events.length - 1; a <= b; a++, b--) {
@@ -113,19 +133,30 @@ export function plan(c: Work['cameras'][number], segments: Window[], work: Work)
   }
   const alarms = [...new Set(ordered.map((x) => Date.parse(x.at) / 1000))];
   for (const ch of channels) {
-    const intervals = rows.filter((x) => x.channel === ch);
+    // Adjacent event segments can be shorter than the preview. Treat them as a
+    // single seekable span only when the recording index shows no gap.
+    const matches = rows.filter((x) => x.channel === ch).sort((a, b) => a.begin - b.begin);
+    const intervals: Window[] = [];
+    for (const next of matches) {
+      const prev = intervals[intervals.length - 1];
+      if (!prev || next.begin > prev.end) intervals.push({ ...next });
+      else prev.end = Math.max(prev.end, next.end);
+    }
     const at = (t: number) => {
       const r = intervals.find((x) => x.begin <= t && x.end > t);
       if (r) push(r, t);
     };
     for (const t of alarms.slice(0, 12)) at(t);
     for (const t of motion.slice(0, 12)) at(t);
-    const motions = intervals.filter((s) => s.motion);
-    for (const x of motions.slice(0, 18)) push(x, x.begin);
+    const motions = matches.filter((s) => s.motion);
+    for (const x of motions.slice(0, 18)) at(x.begin);
     for (const fraction of [.5, .33, .67, .01, .99, .16, .84]) {
       at(Math.floor(work.begin + (work.end - work.begin) * fraction));
     }
-    if (!tasks.some((t) => t.channel === ch)) push(intervals[0], intervals[0].begin);
+    if (!tasks.some((t) => t.channel === ch)) {
+      const first = intervals.find((s) => s.end - s.begin >= 5) || intervals[0];
+      push(first, first.begin);
+    }
   }
   const max = Math.max(channels.length, Math.min(24, Math.floor(48 / Math.max(1, work.cameras.length))));
   if (tasks.length > max) {
@@ -137,6 +168,47 @@ export function plan(c: Work['cameras'][number], segments: Window[], work: Work)
     return Array.from({ length: max }, (_, i) => groups.flatMap((g) => g.slice(i, i + 1))).flat().slice(0, max);
   }
   return tasks;
+}
+
+// The MP4 writer normalizes jumps. A five-second span needs five seconds on
+// the same side of every break, including the selected still when available.
+function previewAvailable(out: Capture) {
+  const seconds = out.playbackSeconds ?? out.seconds;
+  if (!(seconds >= 5) || !out.path || out.posterOnly) return false;
+  if (!out.breaks?.length) return true;
+  let start = 0;
+  for (const end of [...out.breaks.filter((t) => t < seconds), seconds]) {
+    if (end - start >= 5 && (!out.frames.length || out.frames.some((f) =>
+      f.offset !== undefined && f.offset >= start && f.offset < end
+    ))) return true;
+    start = end;
+  }
+  return false;
+}
+
+// An additional attempt is a separate job step, never a recursive capture or
+// parallel connection. Keep it on the same verified camera, recorder channel
+// and incident window. A selected historical export grants no live access.
+function recover(w: Work, task: Task, entry: Entry, out: Capture) {
+  if (task.recoveryFor || task.authorized || out.canRecover === false) return false;
+  if (!out.path && !out.canRecover) return false;
+  const cam = w.cameras?.find((c) => c.id === task.cameraId && c.unit === task.unit);
+  if (!cam || !(w.end - w.begin >= 5) || task.begin < w.begin || task.begin >= w.end) return false;
+  const seconds = Math.min(14, w.end - w.begin);
+  // The primary seek normally starts six seconds before the event. Include
+  // earlier context and at least three seconds after that event when possible.
+  const begin = Math.max(w.begin, Math.min(w.end - seconds, task.begin - 3));
+  const key = [cam.id, task.channel ?? 0, begin, seconds].join('/');
+  const recent = w.recoveryWindows ??= [];
+  if (recent.includes(key)) return false;
+  recent.push(key);
+  w.tasks!.unshift({
+    cameraId: cam.id, unit: cam.unit, channel: task.channel,
+    camera: cam.unit + ' · ' + cam.camera + (task.channel ? ' · Ch ' + task.channel : ''),
+    begin, seconds, recoveryFor: entry.id,
+  });
+  w.total = (w.total ?? w.tasks!.length) + 1;
+  return true;
 }
 
 async function saveFrame(db: any, id: string, at: string, path: string, jpeg?: string) {
@@ -157,7 +229,7 @@ async function saveFrame(db: any, id: string, at: string, path: string, jpeg?: s
 }
 
 function finish(w: Work) {
-  w.gaps = unique(w.gaps);
+  w.gaps = unique(w.gaps.map(display));
   w.timeline.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   w.evidence.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   w.sampled = w.evidence.reduce((n, e) => n + e.samples.length, 0);
@@ -168,7 +240,7 @@ function finish(w: Work) {
     phase: 'review',
     status: 'running',
     progress: 85 + 5 * (w.round || 0),
-    stage: 'Waiting for GPT to review the evidence',
+    stage: 'Waiting for Vision to review the evidence',
     work: w,
   };
 }
@@ -196,12 +268,12 @@ export async function step(db: any, j: { id: string; phase: string; work: Work; 
       }
     }
     const s = await jobs.sources(db, { site: w.site, unit: w.unit, begin: w.begin, end: w.end }, j.id);
-    w.gaps = s.gaps.slice();
+    w.gaps = s.gaps.map(display);
     if (s.hold) {
       return {
         status: 'needs_input',
         phase: 'done',
-        question: s.hold,
+        question: display(s.hold),
         stage: 'Confirm the incident location',
         work: w,
       };
@@ -214,11 +286,11 @@ export async function step(db: any, j: { id: string; phase: string; work: Work; 
     w.timeline = [];
     w.evidence = [];
     for (const a of s.alarms) {
-      const source = 'Watchful';
+      const source = station;
       w.timeline.push({
         source,
         at: a.at,
-        text: [a.ref, a.title, a.seen, a.by ? 'Recorded by ' + a.by : '', a.outcome].filter(Boolean).join(' · '),
+        text: display([a.ref, a.title, a.seen, a.by ? 'Recorded by ' + a.by : '', a.outcome].filter(Boolean).join(' · ')),
         url: a.reviewUrl || undefined,
       });
       for (const action of a.actions) {
@@ -232,10 +304,10 @@ export async function step(db: any, j: { id: string; phase: string; work: Work; 
         });
       }
     }
-    if (s.alarmScope) w.timeline.push({ source: 'Monitoring scope', at: iso(w.begin), text: s.alarmScope });
+    if (s.alarmScope) w.timeline.push({ source: 'Monitoring scope', at: iso(w.begin), text: display(s.alarmScope) });
     for (const r of s.routers || []) {
       w.timeline.push({
-        source: 'InHand',
+        source: 'COS router history',
         at: r.at,
         text: r.unit + ' · ' + (r.online ? 'router online' : 'router offline'),
       });
@@ -283,7 +355,8 @@ export async function step(db: any, j: { id: string; phase: string; work: Work; 
           seconds: 0,
           samples: [sample],
         });
-        w.timeline.push({ source: snap.provider, at: snap.at, text: snap.ref + ' · ' + snap.camera + ' · still' });
+        w.timeline.push({ source: snap.provider === 'watchful' ? station : 'COS archive', at: snap.at,
+          text: display(snap.ref + ' · ' + snap.camera + ' · still') });
       } catch {
         w.gaps.push('Could not read an archived image for ' + snap.camera);
       }
@@ -327,6 +400,7 @@ export async function step(db: any, j: { id: string; phase: string; work: Work; 
   if (j.phase !== 'collect') throw Error('invalid phase');
   const t = w.tasks!.shift()!;
   const tag = t.camera + ' at ' + iso(t.begin);
+  let recovering = false;
   try {
     // A lost lease can mean the video was too large for an edge worker. Retry
     // with a smaller excerpt. Never turn a second failed transfer into a loss
@@ -335,28 +409,46 @@ export async function step(db: any, j: { id: string; phase: string; work: Work; 
     const seconds = (j.attempts || 0) === 2 ? Math.min(8, t.seconds) : t.seconds;
     const out = t.archive
       ? await jobs.archive(db, { caseId: j.id, ...t, path: t.archive })
-      : await jobs.capture(db, { caseId: j.id, ...t, seconds, retry: j.attempts === 2 });
+      : await jobs.capture(db, { caseId: j.id, ...t, revision: j.revision, seconds, retry: j.attempts === 2 });
     w.gaps.push(...out.gaps.map((g) => tag + ' — ' + g));
     const e: Entry = {
       id: crypto.randomUUID(),
+      cameraId: t.cameraId,
+      channel: t.channel,
+      codec: out.codec,
+      breaks: out.breaks,
+      posterOnly: out.posterOnly,
+      partialOf: t.recoveryFor,
       camera: t.camera,
       at: iso(t.begin),
       seconds: out.seconds,
       path: out.path || undefined,
+      playbackPath: out.playbackPath,
+      playbackSha256: out.playbackSha256,
+      playbackSeconds: out.playbackSeconds,
       sha256: out.sha256,
       samples: [],
     };
     for (const f of out.frames) {
       try {
-        e.samples.push(await saveFrame(db, j.id, iso(f.at), f.path, f.jpeg));
+        const frame = await saveFrame(db, j.id, iso(f.at), f.path, f.jpeg);
+        e.samples.push(f.offset !== undefined && Number.isFinite(f.offset) &&
+            f.offset >= 0 && f.offset < out.seconds
+          ? { ...frame, offset: f.offset }
+          : frame);
       } catch {
         w.gaps.push(tag + ' — a frame could not be staged for review.');
       }
     }
     if (e.path || e.samples.length) w.evidence.push(e);
     if (!e.samples.length && (e.path || !out.gaps.length)) w.gaps.push(tag + ' — visual review unavailable.');
-    if (out.seconds > 0 && out.seconds < t.seconds - 1) {
-      w.gaps.push(tag + ' — only ' + out.seconds + ' of ' + t.seconds + ' seconds returned.');
+    const hasPreview = previewAvailable(out);
+    recovering = !hasPreview && recover(w, t, e, out);
+    if (out.seconds > 0 && out.seconds < t.seconds && (out.seconds < t.seconds - 1 || out.seconds < 5)) {
+      w.gaps.push(tag + ' — only ' + Math.floor(out.seconds * 1000) / 1000 + ' of ' + t.seconds + ' seconds returned.');
+    }
+    if (!recovering && !hasPreview && (out.path || t.recoveryFor)) {
+      w.gaps.push(tag + ' — a complete five-second preview could not be verified for this interval.');
     }
   } catch {
     w.gaps.push(tag + ((j.attempts || 0) >= 3
@@ -368,7 +460,8 @@ export async function step(db: any, j: { id: string; phase: string; work: Work; 
     progress: w.round
       ? 80 + w.round * 5 + Math.floor(4 * (1 - w.tasks!.length / w.total!))
       : 40 + Math.floor(44 * (1 - w.tasks!.length / w.total!)),
-    stage: 'Saving evidence · ' + (w.total! - w.tasks!.length) + ' of ' + w.total,
+    stage: recovering ? 'Retrieving more footage for a short recording'
+      : 'Saving evidence · ' + (w.total! - w.tasks!.length) + ' of ' + w.total,
     work: w,
   };
 }
