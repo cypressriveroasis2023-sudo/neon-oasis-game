@@ -25,6 +25,15 @@ for(const [name,width,height] of [['mobile',390,844],['desktop',1280,900]]){
  await page.screenshot({path:resolve(out,'followup-card-'+name+'.png')});
  await run(root=>root.querySelector('#list .row .sf-pic-button').click());
  await page.waitForFunction(()=>window.board.root.querySelector('dialog[aria-label="Last saved snapshot"]')?.open);
- console.log(name+' card, editor, saved refresh, down state, snapshot enlargement passed');await page.close();
+ await run(root=>root.querySelector('dialog[aria-label="Last saved snapshot"]').close());
+ await page.evaluate(()=>{
+   const data=structuredClone(window.previewData), rows=JSON.parse(localStorage.getItem('demo-followup'));
+   rows[0].closed_at=new Date().toISOString();rows[0].close_reason='Moved out of field · Shop (mHelp verified)';localStorage.setItem('demo-followup',JSON.stringify(rows));
+   data.mhelp={meta:{at:Math.floor(Date.now()/1000),total:2,field:1,shop:1,stands:0,standsField:0},recs:[{id:'8001',label:'SPOTTER 023',cat:'Spotter',flag:'',place:'shop',cust:'',addr:'',lat:0,lng:0,pk:''},{id:'8002',label:'SPOTTER 196',cat:'Spotter',flag:'',place:'field',cust:'Preview Construction',addr:'',lat:0,lng:0,pk:''}],fieldSupport:[]};
+   window.board.update(data);
+ });
+ assert.equal(await run(root=>[...root.querySelectorAll('#list .row')].some(r=>r.textContent.includes('Spotter 023'))),false);
+ assert.equal(await run(root=>root.querySelector('#list .row .pill').textContent.toLowerCase()),'down');
+ console.log(name+' card, editor, saved refresh, down state, snapshot enlargement, exact mHelp Shop removal passed');await page.close();
 }
 }finally{await browser.close();await server.close();}

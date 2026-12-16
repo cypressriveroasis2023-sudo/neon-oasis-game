@@ -15,5 +15,5 @@ const board=mountCosBoard(host,{serviceFollowup:{
 read:async()=>({records:current(),canEdit:true}),detail:async(pid,key)=>({records:current().filter(x=>x.product_id===pid),cameras:[1,2,3,4].map(n=>({id:n,label:'Camera '+n}))}),save:async req=>{
 const record={id:'demo-episode',product_id:req.productId,unit_key:req.unitKey,scope:req.scope,camera_id:req.cameraId,status:req.status,owner:req.owner,note:req.note,ticket:req.ticket,appointment_at:req.appointment?new Date(req.appointment+'-06:00').toISOString():null,updated_at:new Date().toISOString(),updated_by:'Preview IT',opened_at:new Date().toISOString(),closed_at:null,close_reason:null,revision:1};const rows=[record,...current().filter(x=>x.product_id!==req.productId)];localStorage.setItem('demo-followup',JSON.stringify(rows));return {records:rows,canEdit:true};
 }},wall:{read:async()=>({ok:true,data:[camera(411,'SPOTTER 023'),camera(412,'SPOTTER 196')]}),picture:async()=>jpg,avigs:empty,recons:empty,drops:empty}});
-window.board=board;board.update(data);board.setEdit({can:true});
+window.board=board;window.previewData=data;board.update(data);board.setEdit({can:true});
 </script>
