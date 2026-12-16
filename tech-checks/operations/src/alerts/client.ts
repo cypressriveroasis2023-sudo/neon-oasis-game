@@ -33,8 +33,10 @@ function loadGoogle() {
 function codeFor(client_id:string) {
   return new Promise<string>((resolve,reject)=>{
     const cancel=()=>reject(Error('Google sign-in did not finish. Nothing was sent.'));
-    const auth=oauth().initCodeClient({client_id,scope:'openid email https://www.googleapis.com/auth/gmail.send',
-      ux_mode:'popup',hint:'it@camerasonsite.com',error_callback:cancel,
+    // IT is a Google Group. Send alone cannot verify an accepted Send As address.
+    // The server reads only that address and never changes settings or retains the code.
+    const auth=oauth().initCodeClient({client_id,scope:'openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.settings.basic',
+      ux_mode:'popup',select_account:true,error_callback:cancel,
       callback:(r:{code?:string})=>r.code?resolve(r.code):cancel()});
     auth.requestCode();
   });

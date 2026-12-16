@@ -78,3 +78,6 @@
   .am .am-fields dd{margin-bottom:6px}
   .am .am-preview,.am .am-info{padding:14px}
 }
+
+.am .am-setup{color:var(--tx2);font-size:14px}
+.am .am-setup summary,.am .am-setup a{color:var(--cos-lux-strong);font-weight:650;cursor:pointer}

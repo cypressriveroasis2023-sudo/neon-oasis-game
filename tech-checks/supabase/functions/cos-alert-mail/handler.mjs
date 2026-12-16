@@ -6,7 +6,7 @@ const ROSTER='https://tughscoxralhofrckvxy.supabase.co/functions/v1/cos-alert-re
 const ORIGIN='https://cypressriveroasis2023-sudo.github.io';
 const changed='The unit, recipients or mail history changed. Refresh Alerts and review again.';
 const uncertain='Delivery is unconfirmed. Check Sent mail before trying again.';
-const noMailbox='Google has not verified IT@camerasonsite.com as a sender. Choose the IT mailbox. Nothing was sent.';
+const noMailbox='Google has not verified IT@camerasonsite.com as a sender. Use a company Google account with IT verified under Send mail as. Nothing was sent.';
 
 export function handler(env,request=fetch,clock=()=>new Date()) {
   const service=env('SUPABASE_SERVICE_ROLE_KEY');

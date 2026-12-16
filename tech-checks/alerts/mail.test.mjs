@@ -280,3 +280,16 @@ test('Gmail refusal records failure without advancing the follow-up date',async 
   assert.equal(f.finishes[0].p_state,'failed');
   assert.equal((await f.first()).previous,null);
 });
+
+test('a company sign-in must prove its IT group alias even with permission to inspect settings', async ()=>{
+  const f=fixture();
+  f.identity.email='technician@camerasonsite.com';
+  f.scope+=' https://www.googleapis.com/auth/gmail.settings.basic';
+  const alert=await f.first();
+  await f.send(alert,{code:'unverified'});
+  assert.equal(f.claims.length,0);
+  assert.equal(f.emails.length,0);
+  f.alias={verificationStatus:'accepted',sendAsEmail:IT};
+  assert.equal((await f.send(alert,{code:'verified'})).sent,true);
+  assert.equal(f.emails.length,1);
+});

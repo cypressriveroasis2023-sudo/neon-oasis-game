@@ -112,6 +112,11 @@ export function mountAlerts(board,{api,loadGoogle,codeFor},openUnit){
     const ack=el('label','am-check',check,r.sameDay?'I reviewed the recipients'+(r.warning?' and the service ticket':'')+' and want another email sent today.':
       'I reviewed the recipients'+(r.warning?' and the service ticket':'')+'. Send this email to the customer.');
     const submit=button('am-primary',r.sameDay?'Force send now':r.last?'Send follow-up':'Send customer email',()=>send());
+    const setup=el('details','am-setup',el('summary',null,'How to send as IT'),
+      el('p',null,'Choose your company Google account. Google may ask for Gmail settings permission so COS can verify your Send mail as address. COS only reads that setting.'),
+      el('p',null,'If IT is missing in Gmail, add IT@camerasonsite.com under Accounts → Send mail as and complete Google’s verification before sending.'));
+    const link=el('a',null,'Open Gmail account settings');
+    link.href='https://mail.google.com/mail/u/0/#settings/accounts';link.target='_blank';link.rel='noopener noreferrer';setup.append(link);setup.hidden=true;
     const status=el('p','am-status');status.setAttribute('role','status');
     const info=el('div','am-info',el('div','am-main',icon(r.last?'reply':'mail'),el('div',null,el('h3',null,r.unit),el('small',null,r.customer))),
       el('div',null,r.site),el('small',null,'A# '+r.product+' · Checked '+when(r.checked)),
@@ -121,7 +126,7 @@ export function mountAlerts(board,{api,loadGoogle,codeFor},openUnit){
       r.restricted?el('p','note','AT&T uses its designated contact only.'):group,
       r.restricted?null:el('small',null,'Saved for this unit at this site. Clear the address and save to remove it.'));
     const preview=el('div','am-preview',fields,el('div','am-body',mail.body),r.hold?null:ack,
-      status,el('div','am-actions',close,r.hold?null:submit));
+      status,setup,el('div','am-actions',close,r.hold?null:submit));
     box.append(info,preview);content.replaceChildren(box);view.scrollTop=0;
     header.scrollIntoView?.({block:'nearest'});
     let connection=null,problem='';
@@ -135,7 +140,7 @@ export function mountAlerts(board,{api,loadGoogle,codeFor},openUnit){
       save.disabled=working||!changed||!!(key&&!holder.validity.valid);
       submit.disabled=working||!!r.hold||!connection||!check.checked||changed||!mail.to.length;
       const hint=r.hold||(changed?(key&&!holder.validity.valid?'Enter a valid email.':'Save the keyholder to confirm this change.'):
-        !mail.to.length?'A customer email is required.':!connection?'Checking the IT mailbox…':connection.connected?'':'Choose the IT Google account when you send.');
+        !mail.to.length?'A customer email is required.':!connection?'Checking the IT mailbox…':connection.connected?'':'Use your company Google account with IT@camerasonsite.com verified under Send mail as.');
       status.textContent=problem||hint;status.classList.toggle('am-error',!!(problem||r.hold));
     }
     holder.oninput=()=>{problem='';check.checked=false;update();};check.onchange=update;
@@ -169,7 +174,7 @@ export function mountAlerts(board,{api,loadGoogle,codeFor},openUnit){
     if(!r.hold)api({action:'mailbox'}).then(async c=>{
       if(active!==r||gone)return;
       if(!c.connected){if(!c.client)throw Error('Connect the IT Google mailbox before sending.');await loadGoogle();}
-      connection=c;update();
+      connection=c;setup.hidden=!!c.connected;update();
     }).catch(e=>{problem=e.message;update();});
   }
   async function refresh(flash=''){
