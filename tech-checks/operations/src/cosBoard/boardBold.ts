@@ -130,7 +130,7 @@ const TABS: Array<[string, string, string]> = [
   ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabSched', 'cal', '#a78bfa'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#9aa7bd'],
   ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#7d8bff'],
   // 13 Dec 2026 (James's screenshot: the Footage tab had an empty icon tile)
-  ['tabFoot', 'desk', '#f2c14e'], ['tabMotion', 'eye', '#ff8a5c'],
+  ['tabInvestigations', 'search', '#58dbc0'], ['tabFoot', 'desk', '#f2c14e'], ['tabMotion', 'eye', '#ff8a5c'],
 ];
 const TAB_CSS = TABS.map(([id, icon, c]) => `#${id}{--tone:${c};--ic:${MASK(icon)};--icu:${ICON_URL(icon)}}`).join('\n');
 /* Counts and page headings: each gets its icon tile. Status counts keep their status colour (--c). */
@@ -147,6 +147,8 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 /* ---------- tabs: one coloured icon each; phone = one clean scrolling row ---------- */
 #cosb:not(.tv) .tabs .tab{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:750;white-space:nowrap}
 #cosb:not(.tv) .tabs .tab::before{${TILE(24, 8)}}
+#cosb .tabs #tabInvestigations[hidden]{display:none!important}
+#cosb #tabInvestigations[data-count]::after{content:attr(data-count);background:#58dbc0;color:#05231e;border-radius:20px;min-width:21px;padding:2px 6px;font-size:12px}
 #cosb:not(.tv) .tabs .tab:hover{color:#eef1f6;border-color:color-mix(in srgb,var(--tone) 45%,transparent)}
 #cosb:not(.tv) .tabs .tab[aria-selected="true"]{color:#fff;border-color:color-mix(in srgb,var(--tone) 75%,transparent);
   background:linear-gradient(160deg,color-mix(in srgb,var(--tone) 30%,transparent),color-mix(in srgb,var(--tone) 8%,transparent)),#161b25;
