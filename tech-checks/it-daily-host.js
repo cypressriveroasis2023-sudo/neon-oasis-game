@@ -174,7 +174,7 @@ async function open(value, generation, handoffFailure = null) {
   }
   frame = document.createElement('iframe'); frame.id='cosITDailyFrame'; frame.title=routerLaunch?'InHand Routers':'Fleet Dashboard and Camera Health';
   frame.allow='geolocation; fullscreen'; frame.allowFullscreen=true; frame.referrerPolicy='same-origin';
-  frame.src='./operations/dist/index.html?mode='+(value.role==='it'?'fleet':'it-daily')+'&v=router-checkmark-20261215'+(routerLaunch?'#inhand-routers':'#fleet-dashboard');
+  frame.src='./operations/dist/index.html?mode='+(value.role==='it'?'fleet':'it-daily')+'&v=alerts-20261216'+(routerLaunch?'#inhand-routers':'#fleet-dashboard');
   const board=document.createElement('section');board.className='cos-it-board-loading';board.style.position='relative';board.setAttribute('aria-busy','true');
   const pending=document.createElement('section');pending.className='cos-it-daily-status';pending.style.cssText='position:absolute;inset:0;z-index:1;margin:0;min-height:180px';
   const heading=document.createElement('h1');heading.textContent=routerLaunch?'InHand Routers':'Camera Health and Fleet Map';

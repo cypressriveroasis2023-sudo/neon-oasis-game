@@ -1,0 +1,39 @@
+name: COS Alerts checks
+on:
+  push:
+    branches: ['build/cos-alerts-checks-20261215']
+    paths-ignore: ['.github/workflows/cos-alerts-checks-20261215.yml']
+permissions:
+  contents: write
+jobs:
+  alerts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    defaults:
+      run:
+        working-directory: tech-checks/operations
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tech-checks/operations/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: node --import tsx --test tests/cos-board-source.test.mjs tests/board-down-alerts.test.mjs tests/company-host-dark.test.mjs tests/operations-host.test.mjs ../alerts/mail.test.mjs
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser -- --workers=3 --retries=0 tests/board-down-alerts.browser.spec.mjs
+      - name: Save tested build on the isolated branch
+        working-directory: .
+        run: |
+          git add -f tech-checks/operations/dist
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build tested COS Alerts for review'
+            node .github/scripts/verify-cos-build-artifact.mjs
+            git push origin HEAD:refs/heads/build/cos-alerts-checks-20261215
+          else
+            node .github/scripts/verify-cos-build-artifact.mjs
+          fi
+          git rev-parse HEAD:tech-checks
