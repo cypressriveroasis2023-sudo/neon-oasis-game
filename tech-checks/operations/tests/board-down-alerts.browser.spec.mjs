@@ -20,6 +20,7 @@ test('Alerts tab: hidden until an Owner or IT read answers, then shows the watch
   const {app} = await mountFleet(page, false, {cameraStatus: report, advancingClock: true});
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   await page.route('**/functions/v1/cos-down-alerts', r => r.request().method() === 'OPTIONS' ? r.fulfill({status: 204, headers: cors}) : r.fulfill({status: 200, headers: cors, json: answer}));
+  await page.route('**/functions/v1/cos-alert-mail',r=>r.abort());
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   await page.clock.fastForward(125000);
@@ -32,4 +33,51 @@ test('Alerts tab: hidden until an Owner or IT read answers, then shows the watch
   // Most urgent first: the unit down over a day leads; the folded lists stay closed.
   expect(await inBoard(host, root => root.querySelector('.dncard h3').textContent)).toBe('Spotter 260HD');
   expect(await inBoard(host, root => [...root.querySelectorAll('.dnfold')].every(d => !d.open))).toBe(true);
+});
+
+test('Owner and IT review a contract copy, follow up and force a same-day reply in Alerts', async ({page},info)=>{
+  const sent=[];
+  const row={unit:'Spotter 260HD',site:'110 Sample Street, Houston, TX 77001',customer:'Demo Construction',product:'260',incident:'demo',
+    primary:['customer@example.org'],keyholder:'',asOf:t(2800),started:true,checked:t(1),review:'r1',sameDay:false,
+    envelope:{from:'IT@camerasonsite.com',subject:'Camera offline | Spotter 260HD',to:['customer@example.org'],cc:[],body:'The unit is offline. Reply to approve a service call.'}};
+  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
+  const {app}=await mountFleet(page,info.project.name.toLowerCase().includes('phone'),{cameraStatus:report,advancingClock:true});
+  await page.route('**/functions/v1/cos-down-alerts',r=>r.fulfill({status:r.request().method()==='OPTIONS'?204:200,headers,...(r.request().method()==='OPTIONS'?{}:{json:answer})}));
+  await page.route('**/functions/v1/cos-alert-mail',r=>{
+    if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers});
+    const b=r.request().postDataJSON(),done=json=>r.fulfill({status:200,headers,json});
+    if(b.action==='mailbox')return done({connected:true});
+    if(b.action==='save'){
+      row.keyholder=b.keyholder;row.envelope.cc=[b.keyholder];row.review='saved';
+      return done({alert:row});
+    }
+    if(b.action==='send'){
+      sent.push(b);row.last=t(1);row.sameDay=true;row.review='after-'+sent.length;return done({sent:true});
+    }
+    return done({alerts:[row],history:[],held:[]});
+  });
+  const host=app.locator('.cos-board-host');
+  await expect(host).toBeVisible();await page.clock.fastForward(125000);
+  const run=(fn,v)=>inBoard(host,fn,v);
+  const click=async sel=>run((root,s)=>root.querySelector(s).click(),sel);
+  const ready=async sel=>expect.poll(()=>run((root,s)=>Boolean(root.querySelector(s)),sel),{timeout:15000}).toBe(true);
+  await ready('#tabDown:not([hidden])');await click('#tabDown');
+  await ready('.am-go');await click('.am-go');await ready('.am-address');
+  expect(await run(root=>root.querySelector('.am-preview .am-primary').disabled)).toBe(true);
+  await run(root=>{const input=root.querySelector('.am-address');input.value='keyholder@example.org';input.dispatchEvent(new Event('input'));});
+  expect(await run(root=>root.querySelector('.am-fields').textContent)).toContain('keyholder@example.org');
+  await click('.am-edit button');
+  await expect.poll(()=>run(root=>root.querySelector('.am-msg').textContent)).toContain('Recipients updated');
+  expect(sent).toHaveLength(0);
+  await page.clock.fastForward(125000);
+  expect(await run(root=>root.querySelector('.am-address').value)).toBe('keyholder@example.org');
+  expect(await run(root=>root.querySelector('.am').scrollWidth<=root.querySelector('.am').clientWidth+1)).toBe(true);
+  await click('.am-check input');await ready('.am-preview .am-primary:enabled');await click('.am-preview .am-primary');
+  await ready('.am-go');expect(sent[0]).toMatchObject({review:'saved',confirm:true,force:false});
+  expect(await run(root=>root.querySelector('.am-go').textContent)).toBe('Force follow-up');
+  await click('.am-go');await click('.am-check input');await ready('.am-preview .am-primary:enabled');
+  await click('.am-preview .am-primary');await ready('.am-go');expect(sent[1].force).toBe(true);
+  row.sameDay=false;await click('.am-top button');
+  await expect.poll(()=>run(root=>root.querySelector('.am-go').textContent)).toBe('Review follow-up');
+  expect(await run(root=>root.querySelector('.am').scrollWidth<=root.querySelector('.am').clientWidth+1)).toBe(true);
 });

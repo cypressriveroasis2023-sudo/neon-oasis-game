@@ -9,6 +9,7 @@
  *  - a hand fix is handed to Fleet, which saves it through the same route as Camera status. The board itself
  *    still sends nothing. The work log and the board's own tech check form need a place to save and are off.
  */
+import {mountAlerts} from '../alerts/panel.js';
 import {summarizeValarm} from '../valarmPreview';
 import {BOLD_CSS, boldPaint, boldIcon, boldHeads} from './boardBold';
 import mapData from './boardMap.json';
@@ -4730,14 +4731,21 @@ function schedBox(v){
   boldPaint(el,"Schedule",sum);
   return el;
 }
-const DN = { view:null, at:0, more:false };
+const DN = { view:null, at:0, more:false, desk:null, disposed:false };
+cleanups.push(()=>{ DN.disposed=true; DN.desk?.dispose(); });
 async function loadDown(){
   if(!hooks || typeof hooks.loadDown!=="function") return;
   try{
     const r = await hooks.loadDown();
-    if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabDown").hidden = true; if(S.view==="down") drawDown(); return; }
+    if(DN.disposed) return;
+    if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabDown").hidden = true;
+      if($("tabDown").hidden){ DN.desk?.dispose(); DN.desk=null; DN.view=null; } if(S.view==="down") drawDown(); return; }
     DN.view = downView(r.data, Date.now()); DN.at = Date.now();
     const t=$("tabDown"); t.hidden=false; t.textContent=tabLabel(DN.view); t.classList.toggle("alert", DN.view.counts.down>0);
+    if(hooks.alertMail && DN.view.mode.tone==="dry"){
+      if(!DN.desk) DN.desk=mountAlerts(root,hooks.alertMail,n=>openByName(n,true));
+      else DN.desk.badge();
+    }else if(DN.desk){ DN.desk.dispose(); DN.desk=null; }
     if(S.view==="down") drawDown();
   }catch(_){ /* the tab keeps its last answer */ }
 }
