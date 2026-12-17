@@ -181,6 +181,11 @@ export async function advance(j: Job, io: Operations, now = Date.now()) {
         return save('installing','The camera is installing the update. It restarts by itself.'+tail);
       if (j.state==='installing' || j.state==='restarting')
         return save('restarting','The camera is restarting. COS verifies the new build when it answers.'+tail);
+      // While it downloads over the cellular link the camera often answers too slowly to read
+      // (Helios 009, 17 Dec 2026: 17 minutes). Keep the Download stage, not Verify. A refused
+      // sign-in is not a download.
+      if (j.state==='downloading' && !/login refused/.test(String(e)))
+        return save('downloading','The camera is downloading the update and answers slowly meanwhile. COS will check again.'+tail,null,j.percent);
     }
     return waitForCamera('Waiting to reconnect and verify the camera. COS will check again.');
   }
