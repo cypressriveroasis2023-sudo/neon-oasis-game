@@ -5,15 +5,17 @@ import {countUnits} from '../shared/starUnitStatus.ts';
 /* James (16 Dec 2026): "Why am I still seeing things offline when I can get to it from the web link on COS? There has to be
    a way to make this to where I can press a button and fix it." A camera Star4Live calls offline, but whose own port
    answered COS's check, reads Reachable; Recheck cameras checks the unit now. Phone and desktop (the config's projects). */
+/* Read at the fixture's own now, so the camera list is still fresh (20 minutes) after the board's 15-minute tick below. */
+const readAt = new Date(now).toISOString();
 const unit = {unit: 'HELIOS 015', placement: 'FIELD', site: 'Fixture yard', siteNamePending: false, state: 'RED',
-  cameras: 2, online: 1, offline: 1, unknown: 0, down: ['HELIOS 015 / Cam 001'], onlineInShop: false, publicIp: '38.246.195.72', observedAt: fresh,
+  cameras: 2, online: 1, offline: 1, unknown: 0, down: ['HELIOS 015 / Cam 001'], onlineInShop: false, publicIp: '38.246.195.72', observedAt: readAt,
   cameraList: [
     {name: 'HELIOS 015 / Cam 001', status: 'offline', atSite: true, port: 1400},
     {name: 'HELIOS 015 / Cam 002', status: 'online', atSite: true, port: 1500},
   ], source: 'star4live'};
 const report = {contract: 'COS_STAR_UNIT_STATUS_V1', units: [unit], counts: countUnits([unit]),
-  feed: {provider: 'star4live', syncedAt: fresh, status: 'ok', enabled: true, fresh: true, ageMs: 1000},
-  handEditsRead: true, otherSourcesRead: true, canEdit: true, refreshedAt: fresh, source: 'Star4Live'};
+  feed: {provider: 'star4live', syncedAt: readAt, status: 'ok', enabled: true, fresh: true, ageMs: 1000},
+  handEditsRead: true, otherSourcesRead: true, canEdit: true, refreshedAt: readAt, source: 'Star4Live'};
 const portChecks = {cameras: [
   {id: 3322, unit: 'HELIOS 015', name: 'HELIOS 015 / Cam 001', port: 1400, ip: '38.246.195.72', star: 'offline', starAt: fresh, starOnlineAt: '2026-10-04T20:48:00Z', open: true, at: fresh, ms: 82},
   {id: 3323, unit: 'HELIOS 015', name: 'HELIOS 015 / Cam 002', port: 1500, ip: '38.246.195.72', star: 'online', starAt: fresh, starOnlineAt: fresh, open: true, at: fresh, ms: 75},
