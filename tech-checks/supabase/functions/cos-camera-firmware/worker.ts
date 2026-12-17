@@ -60,10 +60,10 @@ export function assess(r: Reading, gate: Evidence | null, second?: Reading | nul
   if (!p || p.phase === 'unknown' || (p.phase === 'failed' && p.busy))
     return {state:'blocked',latest:t,note:'The camera could not confirm it is ready. Check again before updating.'};
   // One separate, explicitly confirmed camera. Never bypass a local file error,
-  // an in-progress restart, a branch change or missing evidence.
+  // an in-progress restart or missing evidence. A reviewed offer may change the
+  // firmware branch, as an ordinary one does (17 Dec 2026): compatible() above
+  // already requires the same platform and a newer build.
   if (gate?.decision === 'review' && Number.isSafeInteger(gate.reviewKey) && Number(gate.reviewKey)>0 && gate.note?.trim()) {
-    if (v.split('.').slice(0,3).join('.') !== t.split('.').slice(0,3).join('.'))
-      return {state:'cloud_bad', latest:t, note:'Ask Alibi to verify this upgrade path. This offer changes the firmware branch.'};
     // Some cameras retain 4 after reboot. It never proves the offered build is
     // installed. Require a separate authenticated session with the same fresh
     // offer, identity and installed version, both here and before a reviewed PUT.
@@ -170,8 +170,18 @@ export async function advance(j: Job, io: Operations, now = Date.now()) {
     }
     if (p?.phase === 'installed') return save('restarting','Waiting for the new version after restart.',r.version);
     return waitForCamera('The camera still reports the earlier build. COS will check again.');
-  } catch {
+  } catch (e) {
     if (!dispatched) return save('held','The pre-update check could not finish. No update sent. Check again.');
+    // Neither answer is a result, and neither frees the queue. While it installs, the camera
+    // answers its sign-in with HTTP 5xx and no challenge (Helios 012, 14 Dec 2026). After that
+    // it restarts and answers nothing. Show that stage until the new build has been read once.
+    if (j.observed!==j.latest) {
+      const tail=slow?' Over 30 minutes. Other cameras will wait while COS rechecks.':'';
+      if (/no digest challenge \(HTTP 5\d\d\)/.test(String(e)))
+        return save('installing','The camera is installing the update. It restarts by itself.'+tail);
+      if (j.state==='installing' || j.state==='restarting')
+        return save('restarting','The camera is restarting. COS verifies the new build when it answers.'+tail);
+    }
     return waitForCamera('Waiting to reconnect and verify the camera. COS will check again.');
   }
 }

@@ -10,6 +10,7 @@ const owner = '00000000-0000-4000-8000-000000000001';
 const offerMigration = new URL('20261215225343_cos_firmware_offer_review.sql', inventoryMigration);
 const activityMigration = new URL('20261216_cos_firmware_activity.sql', inventoryMigration);
 const serialMigration = new URL('20261216_cos_firmware_serial.sql', inventoryMigration);
+const byModelMigration = new URL('20261217_cos_firmware_offer_by_model.sql', inventoryMigration);
 const it = '00000000-0000-4000-8000-000000000002';
 const tech = '00000000-0000-4000-8000-000000000003';
 const unit = 'HELIOS 901', other = 'HELIOS 902';
@@ -72,6 +73,8 @@ async function fixture(db, beforeInventory) {
   assert.equal(updated.split('where exists')[0],dispatch.split('where exists')[0]);
   assert.match(updated,/where j.id=app_private[.]fw_head_v1\(\)/);
   assert.doesNotMatch(updated,/x.unit=j.unit/);
+  // 17 Dec 2026: file rejections are judged per camera model. Same signature and grants.
+  await db.exec(readFileSync(byModelMigration, 'utf8'));
 }
 
 test('durable firmware queue', async t => {
@@ -297,22 +300,74 @@ test('durable firmware queue', async t => {
     }
   });
 
-  await t.test('a rejected file holds its camera and source build, and requires review on a different path', async () => {
+  await t.test('a rejected file holds only its camera; the same model is reviewed one camera at a time', async () => {
     assert.equal((await offer(cam(1))).decision, 'clear');
     const reviewKey = await rejectFile();
     assert.ok(Number.isSafeInteger(reviewKey) && reviewKey > 0);
     assert.equal((await offer(cam(3))).decision, 'hold');
-    assert.equal((await offer({...cam(2), version:rejectedVersion})).decision, 'hold');
+    const samePath = await offer({...cam(2), version:rejectedVersion});
+    assert.equal(samePath.decision, 'review');
+    assert.equal(samePath.reviewKey, reviewKey);
+    assert.match(samePath.note, /from the same installed version/);
     const decision = await offer(cam(1));
     assert.equal(decision.decision, 'review');
     assert.equal(decision.reviewKey, reviewKey);
+    assert.match(decision.note, /from a different installed version/);
     assert.equal((await offer({...cam(1), latest:newer})).decision, 'clear');
+    // A review needs a newer build of the same platform.
+    assert.equal((await offer({...cam(1), version:cam(1).version.replace('6213','6202')})).decision, 'hold');
+    assert.equal((await offer({...cam(1), version:cam(1).latest.replace('261102','261201')})).decision, 'hold');
     await assert.rejects(enqueue([cam(1)]));
     await assert.rejects(enqueue([{...cam(1), reviewKey:reviewKey+1}]));
     await assert.rejects(enqueue([{...cam(3), reviewKey}]));
-    await assert.rejects(enqueue([{...cam(2), version:rejectedVersion, reviewKey}]));
     await assert.rejects(enqueue([{...cam(1), reviewKey}, {...cam(2), latest:newer}]));
     assert.deepEqual(await jobs(), []);
+    // The same starting build may be tried by one other camera, with the exact receipt.
+    assert.equal((await enqueue([{...cam(2), version:rejectedVersion, reviewKey}])).length, 1);
+  });
+
+  await t.test('another camera model is not held by a file rejection', async () => {
+    const otherModel = 'ALI-FB41-UA-D';
+    const setModel = model => query(`update public.camera_devices set device_model=$1,
+      source_metadata=jsonb_set(source_metadata,'{deviceModel}',to_jsonb($1::text)) where id=4`, [model]);
+    await rejectFile(); await rejectFile(2);
+    await setModel(otherModel);
+    try {
+      assert.equal((await offer({...cam(4), model:otherModel}, other)).decision, 'clear');
+      assert.equal((await offer({...cam(4), model:otherModel, version:rejectedVersion}, other)).decision, 'clear');
+      assert.equal((await enqueue([{...cam(4), model:otherModel}], other)).length, 1);
+      // A receipt whose camera record is gone counts for every model.
+      await query('update app_private.camera_setting_changes set camera_device_id=999 where camera_device_id=2');
+      await db.exec('truncate app_private.firmware_jobs');
+      assert.equal((await offer({...cam(4), model:otherModel}, other)).decision, 'review');
+    } finally { await setModel(cam(4).model); }
+  });
+
+  await t.test('rejections on two units from one starting build hold that path only', async () => {
+    // One site can have its own cause: every camera there may reject without holding the fleet.
+    await rejectFile(); await rejectFile(3); await rejectFile(2);
+    for (const [id, key] of [[1, unit], [4, other]])
+      assert.equal((await offer({...cam(id), version:rejectedVersion}, key)).decision, 'review');
+    const newest = await rejectFile(4);
+    const path = await offer({...cam(1), version:rejectedVersion});
+    assert.equal(path.decision, 'hold');
+    assert.match(path.note, /on 2 units rejected this build from this installed version/);
+    const elsewhere = await offer(cam(1));
+    assert.equal(elsewhere.decision, 'review');
+    assert.equal(elsewhere.reviewKey, newest);
+    for (const id of [2,3]) assert.equal((await offer(cam(id))).decision, 'hold');
+    assert.equal((await offer(cam(4), other)).decision, 'hold');
+  });
+
+  await t.test('a reviewed camera that rejects the file is a rejection, not an unknown outcome', async () => {
+    const reviewKey = await rejectFile();
+    await enqueue([{...cam(1), reviewKey}]);
+    const [job] = await claim();
+    assert.equal(await progress(job, 'starting', job.version), true);
+    assert.equal(await rpc('cos_fw_progress_v1($1,$2,$3,$4,$5,$6)',
+      [job.id, job.lease, 'failed', "The update file failed the camera's check.", job.version, null]), true);
+    assert.equal((await offer(cam(4), other)).decision, 'review');
+    assert.equal((await offer({...cam(2), version:rejectedVersion})).decision, 'review');
   });
 
   await t.test('one reviewed camera reserves the target across units until two reads verify the path', async () => {
@@ -326,9 +381,10 @@ test('durable firmware queue', async t => {
     assert.equal((await offer(cam(4), other)).decision, 'hold');
     assert.equal(await progress(fresh, 'done', fresh.latest), true);
     assert.equal((await offer(cam(4), other)).decision, 'clear');
-    assert.equal((await offer({...cam(2), version:'GIPC-B6213.6.9.C00703.NB.260920'})).decision, 'hold');
+    // Another starting build is its own path: one more camera at a time, not a hold.
+    assert.equal((await offer({...cam(2), version:'GIPC-B6213.6.9.C00703.NB.260920'})).decision, 'review');
     assert.equal((await offer(cam(3))).decision, 'hold');
-    assert.equal((await offer({...cam(2), version:rejectedVersion})).decision, 'hold');
+    assert.equal((await offer({...cam(2), version:rejectedVersion})).decision, 'review');
     await enqueue([cam(4)], other);
   });
 
@@ -351,7 +407,7 @@ test('durable firmware queue', async t => {
     assert.deepEqual(await query('select * from app_private.test_log'), []);
   });
 
-  await t.test('a second file rejection holds the target everywhere and invalidates a queued approval', async () => {
+  await t.test('a second file rejection invalidates a queued approval and holds both cameras', async () => {
     const reviewKey = await rejectFile();
     await enqueue([{...cam(1), reviewKey}]);
     const [job] = await claim();
@@ -360,9 +416,13 @@ test('durable firmware queue', async t => {
     assert.equal((await jobs())[0].started_at, null);
     assert.deepEqual(await query('select * from app_private.test_log'), []);
     assert.equal(await progress(job, 'held'), true);
-    for (const id of [1,2,3,4]) {
-      assert.equal((await offer(cam(id), id === 4 ? other : unit)).decision, 'hold');
+    for (const id of [2,3]) assert.equal((await offer(cam(id))).decision, 'hold');
+    for (const id of [1,4]) {
+      const key = id === 4 ? other : unit;
+      for (const version of [rejectedVersion, cam(id).version])
+        assert.equal((await offer({...cam(id), version}, key)).decision, 'review');
     }
+    // The earlier receipt is no longer the newest one.
     await assert.rejects(enqueue([{...cam(4), reviewKey}], other));
   });
 
