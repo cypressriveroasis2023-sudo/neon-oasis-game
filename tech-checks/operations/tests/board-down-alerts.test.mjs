@@ -156,3 +156,34 @@ test('the cards agree with the Board: a shop unit is a quiet note, and Board-dow
   assert.deepEqual(alignWithBoard(cards, null), cards);
   assert.deepEqual(alignWithBoard(cards, {keyOf, placeOf: () => '', down: []}).map((c) => c.unit), cards.map((c) => c.unit));
 });
+
+// Restarts on the cards (James, 17 Dec 2026: "A then b").
+import {restartFor, restartWords, RESTART_GRACE_MS} from '../src/cosBoard/boardDown.ts';
+test('a restart from COS shows on the down unit\'s card; once it has had its time, the card says to send a tech', () => {
+  const since = '2026-12-06T15:00:00Z';
+  const data = {...answer, repeat: [], standing: [],
+    down: [{unit: 'Spotter 307', key: 'SPOTTER:307', since, route: 'CUSTOMER', group: 'customer', customerState: 'sent', to: [], cc: [], lastResult: 'no_answer: 443 timeout, 80 timeout'}],
+    restarts: [
+      {kind: 'camera', unit: 'SPOTTER 307', what: 'Spotter 307 / Cam 001', at: '2026-12-06T16:10:00Z', sent: true, answer: 'sent: Succeed', by: 'jmartin@camerasonsite.com'},
+      {kind: 'router', unit: 'SPOTTER 307', what: 'Router', at: '2026-12-06T14:00:00Z', sent: true, answer: 'sent', by: 'x'},
+      {kind: 'camera', unit: 'SPOTTER 307', what: 'Spotter 307 / Cam 002', at: '2026-12-06T16:12:00Z', sent: false, answer: 'not sent: camera did not answer', by: 'x'}]};
+  // 5 minutes after: wait.
+  let v = downView(data, NOW), card = decisions(v, NOW).find(c => c.unit === 'Spotter 307');
+  assert.equal(card.restart, 'Camera restarted from COS at 10:10 AM by jmartin (Cam 001).');
+  assert.equal(card.todo, 'Restarted at 10:10 AM. Give it until 10:20 AM, then check again.');
+  // 20 minutes after, still down: send a tech.
+  const later = NOW + 15 * 60000;
+  card = decisions(downView(data, later), later).find(c => c.unit === 'Spotter 307');
+  assert.equal(card.todo, 'Restarted at 10:10 AM and still down. A restart did not fix it: send a tech.');
+  // A restart from before it went down, or one that was not sent, does not count.
+  assert.equal(restartFor(v, 'Spotter 307', Date.parse('2026-12-06T16:12:00Z')), null);
+  assert.equal(restartFor(v, 'Spotter 3070', 0), null);
+  // Router and recorder get 15 minutes; a Sniper camera's words name its port.
+  assert.equal(RESTART_GRACE_MS.router, 15 * 60000);
+  assert.equal(restartWords({kind: 'avigilon', what: 'SNIPER 331 / Avigilon camera on 1600', at: NOW, by: 'COS test (lab)'}, false, NOW).line, 'Camera restarted from COS at 10:15 AM (the camera on 1600).');
+  assert.equal(restartWords({kind: 'router', what: 'Router', at: NOW, by: ''}, true, NOW + 16 * 60000).todo, 'Restarted at 10:15 AM and still down. A restart did not fix it: send a tech.');
+  // No restarts in the answer (an older server): nothing changes on the card.
+  const plain = decisions(downView({...data, restarts: undefined}, NOW), NOW).find(c => c.unit === 'Spotter 307');
+  assert.equal(plain.restart, '');
+  assert.match(plain.todo, /^Customer is told/);
+});

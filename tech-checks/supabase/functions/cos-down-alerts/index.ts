@@ -1,7 +1,8 @@
 // cos-down-alerts: the COS Board "Down alerts" tab (James, Sun 6 Dec 2026: "I want something to be able to use this
 // info on COS"). Read only. Answers what the down-unit email watch (cos-down-unit-email) knows right now: units down,
 // units waiting on a second check, units that keep dropping, and every email sent in the last 48 hours with who it was
-// meant for and where it went. COS Owner and IT only, checked against their own sign-in. Nothing is written.
+// meant for and where it went, and (17 Dec 2026) every restart sent from COS in the last 48 hours. COS Owner and IT only,
+// checked against their own sign-in. Nothing is written.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
@@ -50,5 +51,11 @@ Deno.serve(async request => {
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
   const { data, error } = await db.rpc('cos_down_alerts_board_v1');
   if (error || !data) return reply(request, { error: 'Down alerts are unavailable right now.' }, 503);
+  // Restarts sent from COS in the last 48 hours (James, 17 Dec 2026: "A then b"): cameras, recorders, Snipers and routers.
+  // An extra: if it cannot be read, the alerts still go out without it.
+  try {
+    const r = await db.rpc('cos_restarts_recent_v1', { p_hours: 48 });
+    if (!r.error && Array.isArray(r.data) && data && typeof data === 'object') (data as Record<string, unknown>).restarts = r.data;
+  } catch { /* alerts without restarts */ }
   return reply(request, data);
 });

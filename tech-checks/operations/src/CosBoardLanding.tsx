@@ -20,7 +20,7 @@ import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend, restartRouter} from './routerDetails';
 import {readSpeakers} from './heliosSpeakers';
 import {readPortChecks, recheckUnit} from './cameraRecheck';
-import {restartCamera} from './cameraRestart';
+import {listAvigilon, restartAvigilon, restartCamera} from './cameraRestart';
 import {readSdCards} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
 import {captureSettingsFrame, readWall, snapWall, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
@@ -402,6 +402,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // Reset on each camera row (James, 17 Dec 2026): restart one camera, as its own Restart does. Owner and IT; Tech
       // Check cos-camera-restart checks the camera, the wait between restarts and any firmware update, and logs who asked.
       camRestart: (cameraId: number, unit: string) => restartCamera(cameraId, unit),
+      avigilon: {list: (unit: string) => listAvigilon(unit), restart: (unit: string, port: number) => restartAvigilon(unit, port)},
       // Camera Desk (James, 11 Dec 2026): find recordings, pull a clip, read a camera's info. Owner and IT; the camera
       // login stays on the server (Tech Check cos-camera-desk), which only reads from the camera.
       desk: {

@@ -157,3 +157,54 @@ test('a Ranger camera row has Reset', async ({page}) => {
   expect(calls.map(c => c.body)).toEqual([{action: 'restart', camera_id: 234, unit: 'RANGER 008'}]);
   expect(state.errors).toEqual([]);
 });
+
+/* James, 17 Dec 2026, 12:37 PM: "A then b". A Sniper or CAM V is one COS record; opening its card asks the unit which
+   ports have an Avigilon camera, and each one gets its own Reset (by port). */
+test('a Sniper card lists its Avigilon cameras, each with its own Reset', async ({page}) => {
+  const sniper = {...unit, unit: 'SNIPER 331', state: 'GREEN', cameras: 1, online: 1, offline: 0, down: [], source: 'ip_check', publicIp: '166.203.204.81',
+    cameraList: [{name: 'SNIPER 331', status: 'online'}]};
+  const {host, state, calls} = await open(page, {status: reportFor(sniper), label: 'SNIPER 331', title: 'Sniper 331', checks: {cameras: []},
+    restart: route => {
+      const b = route.request().postDataJSON();
+      if (b.action === 'avigilon_list') return route.fulfill({headers, json: {ok: true, unit: 'SNIPER 331', at: readAt, cameras: [
+        {port: 1600, model: '6.0C-H5A-BO1-IR', serial: 'S1', firmware: '4.12.0.56', login: true, restarted: null},
+        {port: 1700, model: '6.0C-H5A-BO1-IR', serial: 'S2', firmware: '4.12.0.56', login: false, restarted: null}]}});
+      return route.fulfill({headers, json: {ok: true, state: 'sent', kind: 'avigilon', port: b.port, at: readAt, message: 'Restart sent. The camera is off for about 3 minutes. Then check it again.'}});
+    }});
+  await inBoard(host, root => { if (!root.getElementById('cameraRows').getClientRects().length) root.querySelector('[aria-controls="cameraRows"]')?.click(); });
+  await expect.poll(() => resets(host).then(r => r.filter(x => /^Camera on/.test(x.name || '')))).toEqual([
+    {name: 'Camera on 1600', buttons: ['Reset'], note: ''},
+    {name: 'Camera on 1700', buttons: [], note: ''},
+  ]);
+  await tap(host, 'Camera on 1600', 'Reset');
+  await expect.poll(async () => (await resets(host)).find(x => x.name === 'Camera on 1600')).toEqual(
+    {name: 'Camera on 1600', buttons: ['Reset now', 'Cancel'], note: 'Restart the camera on port 1600 now? It is off for about 3 minutes. No setting is changed.'});
+  const fit = await inBoard(host, root => {
+    const box = root.getElementById('cameraRows'), bs = [...box.querySelectorAll('.camreset button')].map(b => b.getBoundingClientRect());
+    const r = box.getBoundingClientRect();
+    return {tall: bs.every(b => b.height >= 44), inside: bs.every(b => b.left >= r.left - 1 && b.right <= r.right + 1)};
+  });
+  expect(fit).toEqual({tall: true, inside: true});
+  await tap(host, 'Camera on 1600', 'Reset now');
+  await expect.poll(async () => (await resets(host)).find(x => x.name === 'Camera on 1600').note).toBe('Restart sent. The camera is off for about 3 minutes. Then check it again.');
+  // The list is asked on opening and again on the board's 15-minute refresh; only one restart is sent, for that port.
+  expect(calls.map(c => c.body).filter(b => b.action !== 'avigilon_list')).toEqual([{action: 'avigilon_restart', unit: 'SNIPER 331', port: 1600}]);
+  expect(calls.every(c => c.body.action !== 'avigilon_list' || (c.body.unit === 'SNIPER 331' && Object.keys(c.body).length === 2))).toBe(true);
+  expect(calls.every(c => /forceFunctionRegion=us-east-1/.test(c.url) && c.auth === 'Bearer synthetic-fleet-dashboard-only')).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
+test('when the Sniper does not answer, the card says so and can ask again', async ({page}) => {
+  const sniper = {...unit, unit: 'SNIPER 331', state: 'GREEN', cameras: 1, online: 1, offline: 0, down: [], source: 'ip_check', publicIp: '166.203.204.81',
+    cameraList: [{name: 'SNIPER 331', status: 'online'}]};
+  let answers = false;
+  const {host, calls} = await open(page, {status: reportFor(sniper), label: 'SNIPER 331', title: 'Sniper 331', checks: {cameras: []},
+    restart: route => route.fulfill({headers, json: {ok: true, unit: 'SNIPER 331', at: readAt, cameras: answers ? [{port: 1600, model: 'H5A', serial: 'S1', firmware: 'F', login: true, restarted: null}] : []}})});
+  const text = () => inBoard(host, root => root.querySelector('#cameraRows .avcams')?.textContent || '');
+  await expect.poll(text).toContain('No Avigilon camera answered on ports 1400 to 1900 just now');
+  const asked = calls.length;
+  answers = true;
+  await inBoard(host, root => [...root.querySelectorAll('#cameraRows .avcams button')].find(b => b.textContent === 'Ask again').click());
+  await expect.poll(text).toContain('Camera on 1600');
+  expect(calls.length).toBe(asked + 1);
+});

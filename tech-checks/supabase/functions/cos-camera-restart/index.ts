@@ -19,6 +19,8 @@
 // Runs from us-east-1 (the client asks for it), like the other camera functions: the routers refuse some regions.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { get, login, put, type Session } from './camera.ts';
+import { listCameras, restartOne, type AvLogin } from './avigilon.ts';
+import { cameraName, isAvigilonAction, portRows, readAvigilon, unitTarget } from './avigilonRules.ts';
 import { firmwareBusy, INFO, LAB_UNITS, LOGIN, outcomeOf, passwordsFor, plainError, readRequest, REBOOT, SETTING, targetOf, tooSoon, WEB_PORTS, type Device } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
@@ -74,6 +76,7 @@ Deno.serve(async request => {
   if (OFF) return no('Camera restart from COS is switched off right now.', 503, 'off');
   let body: unknown;
   try { body = await request.json(); } catch { return no('The request could not be read.', 400); }
+  if (isAvigilonAction(body)) return avigilon(request, body, reply, no);
   const ask = readRequest(body);
   if (!ask) return no('The request could not be read.', 400);
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
@@ -170,3 +173,76 @@ Deno.serve(async request => {
   return reply({ ok: sent, state: outcome.state, kind: target.kind, unit: target.unit, camera: target.name, at: new Date().toISOString(),
     message: outcome.message + (logged ? '' : ' COS could not save the result to its log.') }, sent ? 200 : 502);
 });
+
+// ---------- Snipers and CAM Vs (avigilon.ts) ----------
+// list: Owner/IT, or the scheduler secret with lab:true (read only, any Sniper / CAM V). restart: Owner/IT only.
+async function avigilon(request: Request, body: unknown, reply: (b: unknown, s?: number) => Response, no: (m: string, s?: number, c?: string) => Response) {
+  const ask = readAvigilon(body);
+  if (!ask) return no('The request could not be read.', 400);
+  const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
+  let who: Who;
+  if (ask.lab) {
+    let valid = false;
+    try { valid = (await db.rpc('verify_camera_health_cron_secret', { candidate: request.headers.get('x-camera-cron-secret') })).data === true; } catch { /* refused below */ }
+    if (!valid) return no('Forbidden', 403);
+    who = { id: '', email: 'COS test (read only)' };
+  } else {
+    const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (!token || token.length > 8192) return no('Sign in to COS to continue.', 401);
+    let found: Who | null = null;
+    try { found = await ownerOrIt(token); } catch { return no('Your sign-in could not be checked.', 503); }
+    if (!found) return no('Restarting a camera is for COS Owner and IT accounts.', 403);
+    who = found;
+  }
+  const rows = await db.from('camera_devices').select('id,unit_key,device_model,device_type,public_ip,activation_state,do_not_use')
+    .or('device_model.eq.Sniper,device_type.ilike.*camv*,device_type.ilike.*sniper*').limit(500);
+  if (rows.error) return no('COS could not read this unit right now. Nothing was sent.', 503);
+  const t = unitTarget(rows.data as any[], ask.unit);
+  if (!t.ok) return no(t.message, 409, t.code);
+  const user = Deno.env.get('avigilon_username') ?? '';
+  const pws = [Deno.env.get('avigilon_password'), Deno.env.get('avigilon_password_2')].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
+  if (!user || !pws.length) return no('COS has no stored Avigilon login. Nothing was sent.', 503);
+  const login: AvLogin = { user, pws };
+
+  if (ask.action === 'list') {
+    const cameras = await listCameras(t.host, login);
+    const recent = await db.rpc('cos_cam_setting_recent_v1', { p_camera: t.id, p_limit: 50 });
+    const last = (port: number) => {
+      const r = portRows(recent.error ? [] : recent.data, port).find((x: any) => /^sent\b/i.test(String(x.answer ?? '')));
+      return r ? { at: r.at, by: r.by ?? null } : null;
+    };
+    return reply({ ok: true, unit: t.unit, cameras: cameras.map(c => ({ ...c, restarted: last(c.port) })), at: new Date().toISOString() });
+  }
+
+  // restart: ten minutes between restarts of one camera, three tries in ten minutes (the Alibi rules, per port).
+  const recent = await db.rpc('cos_cam_setting_recent_v1', { p_camera: t.id, p_limit: 50 });
+  const wait = recent.error ? undefined : tooSoon(portRows(recent.data, ask.port), Date.now(), 'camera');
+  if (wait === undefined) return no('COS could not read this camera\'s restart history. Nothing was sent. Try again.', 503);
+  if (wait) return no(wait.message, 409, wait.code);
+  // The serial COS restarts is the one this camera shows right now, read just before, never a typed one.
+  const cams = await listCameras(t.host, login);
+  const cam = cams.find(c => c.port === ask.port);
+  if (!cam) return no('No Avigilon camera answered on port ' + ask.port + '. Nothing was sent.', 502, 'unreachable');
+  if (!cam.login || !cam.serial) return no('The camera on port ' + ask.port + ' refused the stored Avigilon login. Nothing was sent.', 502, 'unreachable');
+  const name = cameraName(t.unit, ask.port);
+  const log = async (ok: boolean, answer: string) => {
+    try {
+      const r = await db.rpc('cos_cam_setting_log_v1', { p: { camera_device_id: t.id, unit_key: t.unit, camera: name, setting: SETTING,
+        before: { port: ask.port, serial: cam.serial, model: cam.model }, sent: { onvif: 'SystemReboot', port: ask.port }, after: null, ok, answer: answer.slice(0, 200), by_user: who.id, by_email: who.email } });
+      return !r.error && /^[1-9]\d*$/.test(String(r.data));
+    } catch { return false; }
+  };
+  if (!await log(false, 'requested: not yet sent')) return no('COS could not write this restart to its log, so nothing was sent. Try again.', 503);
+  const r = await restartOne(t.host, ask.port, cam.serial, login);
+  const words: Record<string, [boolean, string, string]> = {
+    sent: [true, 'sent: SystemReboot accepted', 'Restart sent. The camera is off for about 3 minutes. Then check it again.'],
+    unconfirmed: [true, 'sent, not confirmed: no answer to SystemReboot', 'Restart sent, but the camera did not confirm it. Check it again in about 3 minutes.'],
+    refused: [false, 'not sent: camera refused the Avigilon login', 'The camera refused the stored Avigilon login. Nothing was sent.'],
+    identity: [false, 'not sent: another serial number on this port', 'A different camera answered on this port just now. Nothing was sent. Open the card again and try once more.'],
+    unreachable: [false, 'not sent: camera did not answer', 'The camera did not answer. Nothing was sent.'],
+  };
+  const [sent, answer, message] = words[r.state];
+  const logged = await log(r.state === 'sent', answer);
+  return reply({ ok: sent, state: r.state, kind: 'avigilon', unit: t.unit, camera: name, port: ask.port, at: new Date().toISOString(),
+    message: message + (logged ? '' : ' COS could not save the result to its log.') }, sent ? 200 : 502);
+}

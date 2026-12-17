@@ -81,3 +81,28 @@ test('Owner and IT review a contract copy, follow up and force a same-day reply 
   await expect.poll(()=>run(root=>root.querySelector('.am-go').textContent)).toBe('Review follow-up');
   expect(await run(root=>root.querySelector('.am').scrollWidth<=root.querySelector('.am').clientWidth+1)).toBe(true);
 });
+
+/* James, 17 Dec 2026: "A then b". A restart sent from COS shows on the down unit's card, and once it has had its time
+   and the unit is still down, the card's Do line says to send a tech. */
+test('Alerts: a restart from COS shows on the card, and the Do line follows it', async ({page}) => {
+  const {app} = await mountFleet(page, false, {cameraStatus: report, advancingClock: true});
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const withRestart = {...answer, restarts: [{kind: 'router', unit: 'SOLARSPOTTER 050', what: 'Router', at: t(40), sent: true, answer: 'sent', by: 'it@camerasonsite.com'},
+    {kind: 'camera', unit: 'SPOTTER 307', what: 'Spotter 307 / Cam 001', at: t(60), sent: true, answer: 'sent: Succeed', by: 'jmartin@camerasonsite.com'}]};
+  await page.route('**/functions/v1/cos-down-alerts', r => r.request().method() === 'OPTIONS' ? r.fulfill({status: 204, headers: cors}) : r.fulfill({status: 200, headers: cors, json: withRestart}));
+  await page.route('**/functions/v1/cos-alert-mail', r => r.abort());
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await page.clock.fastForward(125000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabDown').hidden), {timeout: 15000}).toBe(true);
+  await inBoard(host, root => root.getElementById('tabDown').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('.dnrestart')?.textContent || '')).toMatch(/^Router restarted from COS at \d{1,2}:\d\d [AP]M by it\.$/);
+  const card = await inBoard(host, root => { const c = root.querySelector('.dnrestart').closest('.dncard'); const r = c.getBoundingClientRect(), b = root.getElementById('dnBody').getBoundingClientRect();
+    return {unit: c.querySelector('h3').textContent, todo: c.querySelector('.dntodo').textContent, inside: r.left >= b.left - 1 && r.right <= b.right + 1}; });
+  expect(card.unit).toBe('SOLAR SPOTTER 050');
+  expect(card.todo).toMatch(/^Do: Restarted at \d{1,2}:\d\d [AP]M and still down\. A restart did not fix it: send a tech\.$/);
+  expect(card.inside).toBe(true);
+  // Spotter 307 came back after its restart: Down and back says so.
+  expect(await inBoard(host, root => { const f = [...root.querySelectorAll('.dnfold')].find(d => /Down and back/.test(d.querySelector('summary').textContent)); f.open = true;
+    return [...f.querySelectorAll('.dnrow2')].map(r => r.textContent).find(t => /SPOTTER 307/.test(t)) || ''; })).toContain('back after a restart from COS');
+});
