@@ -168,7 +168,10 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 #cosb.wide:not(.tv) #dnBody{max-width:none}
 #cosb.wide:not(.tv) .dncards{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
 #cosb.wide:not(.tv) #viewPunch>*,#cosb.wide:not(.tv) #viewActivity>*{max-width:none}
-@media (min-width:900px){.sdlist{grid-template-columns:repeat(auto-fill,minmax(440px,1fr))!important}}
+/* SD cards on a desk: cards are packed in columns, so a short card no longer leaves a hole beside a tall one
+   (James, 17 Dec 2026: "This looks bad in the desktop"). Order still runs worst first, down each column. */
+@media (min-width:900px){#sdBody .sdlist{display:block!important;columns:420px 3;column-gap:14px}
+  #sdBody .sdlist>.sdunit{display:block;width:100%;box-sizing:border-box;margin:0 0 14px;break-inside:avoid;-webkit-column-break-inside:avoid;page-break-inside:avoid}}
 #cosb.wide:not(.tv) .wgrid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
 
 /* ---------- Wall: the SD cards look ---------- */

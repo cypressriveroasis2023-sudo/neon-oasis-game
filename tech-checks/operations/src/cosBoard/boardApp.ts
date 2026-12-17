@@ -325,6 +325,7 @@ const SD_CSS = `
 #sdBody .sdquiets{margin:10px 0 0}
 #sdBody .sdlisthead{margin:16px 2px 8px}
 #sdBody .sdlist{align-items:start}
+#sdBody .sdkey{margin:0 2px 10px;font-size:13px;color:#9aa7bd;line-height:1.4}#sdBody .sdkey b{color:#e6d8b8}
 #sdBody .sdunit .sdhead{gap:10px;padding:11px 14px 10px}
 #sdBody .sdname{flex:1;min-width:0}
 #sdBody .sdname b{font-size:16.5px}
@@ -4917,6 +4918,8 @@ function drawSd(){
         WALL.cams ? "Good also means video came out: each camera is matched to the Video Wall's last picture." : "", r.mailed ? "Emailed to you and IT." : ""].filter(Boolean).join(" ")})),
     h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+list.length+" "+(SD.g==="helios"?"Helios ":"")+"unit"+(list.length===1?"":"s")),
       SD.f!=="all" ? h("button",{class:"sdall",type:"button",onclick:()=>{ SD.f="all"; drawSd(); }},"Show all "+mine.length) : null),
+    /* James, 17 Dec 2026: "what does 15 of 24 hrs mean?" One line says what the ring is. */
+    h("p",{class:"sdkey"},h("b",{text:"The ring: "}),"hours of video the card saved yesterday, midnight to midnight, out of 24. Under 20 h is \u201cLook at\u201d: the camera lost power or the card stopped writing part of the day."),
     h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }})),
     list.length ? h("div",{class:"sdlist"},list.map(card)) : h("div",{class:"empty",text: SD.f==="red" ? "No service calls. Every camera COS reached recorded." : "Nothing matches."}),
     ...[cardsBox(r.cards)].filter(Boolean));
