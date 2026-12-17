@@ -87,7 +87,8 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 .welcome-orbit::after{inset:10px;border:1px dashed #d83b5277;animation:vision-orbit 34s linear infinite}
 /* extra conic sweep ring */
 .welcome-orbit{position:relative}
-.welcome-orbit > img{filter:drop-shadow(0 0 16px #d83b5277) drop-shadow(0 0 5px #d8bf8a66);z-index:2}
+.welcome-orbit > img{z-index:2;animation:av-breathe 4.8s ease-in-out infinite;will-change:transform,filter}
+@keyframes av-breathe{0%,100%{transform:scale(1);filter:drop-shadow(0 0 12px #d83b5266) drop-shadow(0 0 4px #d8bf8a55)}50%{transform:scale(1.045);filter:drop-shadow(0 0 22px #d83b5299) drop-shadow(0 0 7px #d8bf8a88)}}
 .welcome-orbit::before{background:conic-gradient(from 0deg,transparent 0 78%,#d8bf8a55 88%,transparent);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));animation:vision-orbit 12s linear infinite}
 .welcome h2{font-size:clamp(26px,4.4vw,36px);background:linear-gradient(94deg,#fff,#efe6cf 55%,#d8bf8a);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
 .welcome .eyebrow{color:var(--gold);text-shadow:0 0 14px #d8bf8a44}
@@ -95,10 +96,10 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 /* --- quick action tiles: glass + lit tone icon + sheen on hover --- */
 .quick{gap:12px}
 .quick button{position:relative;overflow:hidden;border:1px solid rgba(216,191,138,.18);background:linear-gradient(150deg,rgba(32,38,50,.9),rgba(19,23,31,.92));border-radius:16px;min-height:76px;padding:13px;transition:transform .16s cubic-bezier(.2,.7,.2,1),box-shadow .2s,border-color .16s}
-.quick button:nth-child(1){--tone:var(--t-cyan)}
-.quick button:nth-child(2){--tone:var(--t-gold)}
-.quick button:nth-child(3){--tone:var(--t-violet)}
-.quick button:nth-child(4){--tone:var(--t-green)}
+.quick button:nth-child(1){--tone:#4f9dff}  /* COS cameras blue */
+.quick button:nth-child(2){--tone:#2fd3a6}  /* COS tech green */
+.quick button:nth-child(3){--tone:#b18cff}  /* COS map violet */
+.quick button:nth-child(4){--tone:#ff9b50}  /* COS alert amber */
 .quick button::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 55%,transparent),transparent 55%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.5;transition:opacity .2s}
 .quick button::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.12),transparent);transform:skewX(-18deg);transition:left .5s ease;pointer-events:none}
 .quick button:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--tone) 60%,transparent);box-shadow:0 18px 34px -16px color-mix(in srgb,var(--tone) 75%,transparent)}
@@ -138,6 +139,6 @@ form{background:linear-gradient(0deg,rgba(14,17,24,.96) 70%,transparent)}
 
 @media(max-width:680px){.welcome-orbit{width:118px;height:118px}.quick{gap:9px}}
 @media(prefers-reduced-motion:reduce){
-  body::before,.top::after,.brand img,.welcome,.turn,.welcome-orbit::after,.welcome-orbit::before{animation:none!important}
+  body::before,.top::after,.brand img,.welcome,.turn,.welcome-orbit::after,.welcome-orbit::before,.welcome-orbit>img{animation:none!important}
   .quick button::after,#send::after{display:none}
 }
