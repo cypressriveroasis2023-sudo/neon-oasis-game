@@ -96,10 +96,12 @@ language sql stable security definer set search_path to 'public', 'app_private' 
   -- the short breaks: a camera (or recorder channel) that kept stopping and starting
   holes as (
     select b.camera_device_id, b.nk, b.solar,
-           sum((x->>'n')::int) hole_n, sum((x->>'s')::int) hole_s,
+           -- a recorder: its worst camera (channels are not added up); a camera: its own breaks
+           case when bool_or(x ? 'ch') then max((x->>'n')::int) else sum((x->>'n')::int) end hole_n,
+           case when bool_or(x ? 'ch') then max((x->>'s')::int) else sum((x->>'s')::int) end hole_s,
            max(nullif(x->>'chs', '')::int) nch, bool_or(x ? 'ch') rec,
            count(*) filter (where (x->>'s')::int >= 1800) flick_ch,
-           (select coalesce(sum(ge - gb), 0) from g where g.camera_device_id = b.camera_device_id) gap_s
+           (select coalesce(max(t), 0) from (select sum(ge - gb) t from g where g.camera_device_id = b.camera_device_id group by g.ch) z) gap_s
     from base b, jsonb_array_elements(b.gaps) x
     where jsonb_typeof(x) = 'object' and (x->>'n') ~ '^\d+$' and (x->>'s') ~ '^\d+$'
     group by b.camera_device_id, b.nk, b.solar
