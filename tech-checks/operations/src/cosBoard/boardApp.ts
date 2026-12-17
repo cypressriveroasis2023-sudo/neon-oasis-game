@@ -38,6 +38,7 @@ import {footageAddress, footageCustomer, footageSource, footageSuggestions, foot
 import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
 import {RECHECK_CSS, camState, portKey, recheckLine} from './boardRecheck';
+import {RESET_CSS, RESET_GAP_MS, resetId, resetQuestion} from './boardRestart';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -604,7 +605,7 @@ const STAND_CSS = `
 .pin circle.standpin{stroke:#060a11;stroke-width:2}
 .pin circle.standbadge{fill:var(--stand);stroke:#060a11;stroke-width:1.5}
 `;
-const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + RECHECK_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS;
+const style = document.createElement('style'); style.textContent = BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -1694,7 +1695,7 @@ function camsBox(v){
       : {status: c.st===1 ? "Online" : c.st===0 ? "Offline" : "No reading", tone:"", note:""};
     const meta=[c.type,c.model,c.fw ? "Firmware "+c.fw : "",cs.status==="Offline" && c.lo ? "Offline since "+when(c.lo) : "",
       cs.note || (c.st===0 && v.u.s==="v" && v.u.t ? "Star4Live read "+when(v.u.t) : "")].filter(Boolean).join(" · ");
-    return deviceRow(c.name, cs.status, meta, camAddr(ip,c), camLinks(c));
+    return deviceRow(c.name, cs.status, meta, camAddr(ip,c), camLinks(c), "cam", resetBox(v, c));
   });
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
     recheckBar(v, list),
@@ -1702,12 +1703,38 @@ function camsBox(v){
     v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, speakerRow(v, ip),
     v.u.t ? h("p",{class:"note",text:"Camera list read "+when(v.u.t)+"."}) : null);
 }
-function deviceRow(name,status,meta,address,links,icon="cam"){
+function deviceRow(name,status,meta,address,links,icon="cam",extra=null){
   const tone=status==="Online" ? "ok" : status==="Offline" ? "bad" : status==="Reachable" ? "warn" : "unk";
   return h("div",{class:"cam",role:"group","aria-label":name},
     h("div",{class:"device-head"},boldIcon(icon),h("b",{text:name}),h("span",{class:"cst "+tone,text:status})),
     meta ? h("p",{class:"device-note",text:meta}) : null,
-    address,links);
+    address,links,extra);
+}
+/* Reset on each camera row (James, 17 Dec 2026: "I want there to be a reset button on the camera card somewhere in COS").
+   It restarts that one camera, as the camera's own Restart does: off for about 2 minutes, every setting kept. Two taps on
+   the row, never a browser dialog. Shown to Owner and IT on Star4Live cameras COS can address; never on a recorder. The
+   server checks the person, the camera's serial, the 10 minutes between restarts and any firmware update, and logs it. */
+function resetBox(v, c){
+  if(!hooks || typeof hooks.camRestart!=="function" || v.mhOnly || nvrOnly(v)) return null;
+  const id = resetId(c, v.u.s==="v", S.cc && S.cc.get(portKey(v.k, c.p)));
+  if(!id) return null;
+  S.cr = S.cr || new Map();
+  const cache=S.cr, kept=cache.get(id) || {step:"idle"};
+  /* The server holds 10 minutes between restarts of one camera, so the button comes back when that has passed. */
+  const got = kept.step==="done" && kept.ok && Date.now()-kept.at > RESET_GAP_MS ? {step:"idle"} : kept;
+  const set=next=>{ if(S.cr!==cache) return; cache.set(id,next); const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===unitKeyOf(v.k)) drawPanel(); };
+  const wrap=(...kids)=>h("div",{class:"camreset","data-camera":String(id)},...kids);
+  const ask=h("button",{class:"rsb",type:"button","aria-label":"Reset "+c.name,onclick:()=>set({step:"ask"})},"Reset");
+  if(got.step==="busy") return wrap(h("button",{class:"rsb",type:"button",disabled:true,"aria-busy":"true"},"Sending…"),h("p",{class:"note",role:"status",text:"Sending the restart to the camera…"}));
+  if(got.step==="ask") return wrap(
+    h("p",{class:"note warn",text:resetQuestion(c.name)}),
+    h("button",{class:"rsb go",type:"button",onclick:()=>{ set({step:"busy"});
+      Promise.resolve(hooks.camRestart(id, v.k))
+        .then(res=>set({step:"done",ok:!!(res&&res.ok),msg:(res&&res.message)||"The restart was not sent.",at:Date.now()}),
+              ()=>set({step:"done",ok:false,msg:"The restart was not sent. Check your connection and try again.",at:Date.now()})); }},"Reset now"),
+    h("button",{class:"rsb no",type:"button",onclick:()=>set({step:"idle"})},"Cancel"));
+  if(got.step==="done") return wrap(got.ok ? null : ask, h("p",{class:"note "+(got.ok?"rrok":"warn"),role:"status",text:got.msg}));
+  return wrap(ask);
 }
 /* Addresses on the card (James, 3 Dec 2026: "I don't even see the current IP address and ports"). A camera answers on
    the unit's public IP at its forwarded port; inside the unit it is 192.168.10.<port/100> (1400 -> .14). */
@@ -1959,7 +1986,7 @@ let routerRequest=0;
 function clearRouters(){
   ++routerRequest;
   S.rd=null; S.routerInventory=null; S.routerProducts=null; S.routerDetails=null; S.routerCheck=null;
-  S.rt=null; S.rr=null; S.restartShopOnly=true;
+  S.rt=null; S.rr=null; S.cr=null; S.restartShopOnly=true;
 }
 onWin("cos-private-data-invalidated",()=>{ clearRouters(); if(S.meta) render(); });
 cleanups.push(clearRouters);

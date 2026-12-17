@@ -528,7 +528,7 @@ export function makeCamSet(dep){
       if(I.firmware) kids.push(h('p',{class:'cs-checked',text:'Firmware '+I.firmware}));
       if(I.recent?.length){
         kids.push(h('details',{class:'cs-history'},h('summary',null,'Changes made from COS'),h("ul",{class:"cs-recent"}, I.recent.map(c=>h("li",{text:
-          [new Date(c.at).toLocaleString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}), labelOf(R,c.setting), c.answer?.startsWith('pending:')?'baseline saved before change':c.ok?'verified':'not verified', c.by].filter(Boolean).join(" · ")})))));
+          [new Date(c.at).toLocaleString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}), labelOf(R,c.setting), c.setting==='reboot'?restartWord(c.answer):c.answer?.startsWith('pending:')?'baseline saved before change':c.ok?'verified':'not verified', c.by].filter(Boolean).join(" · ")})))));
       }
     } else if(!d.busy){
       kids.push(h('button',{class:'dk-go',type:'button',onclick:()=>d.cams?.length?readCam(v,d):loadCams(v,d)},d.cams?.length?"Read this camera's settings":"Load cameras"));
@@ -537,7 +537,9 @@ export function makeCamSet(dep){
     // The unit card can be moved into the sheet just after box() returns.
     if(d===selected) queueMicrotask(sync);
   }
-  const labelOf = (R,key) => R.pages[key]?.page.label || key;
+  /* A restart from the card's Reset button (cos-camera-restart) is in the same log. It is not a setting and has no value. */
+  const labelOf = (R,key) => R.pages[key]?.page.label || (key==='reboot' ? 'Camera restart' : key);
+  const restartWord = answer => { const a=String(answer||''); return /^requested\b/i.test(a) ? 'asked' : /^sent, not confirmed/i.test(a) ? 'sent, not confirmed' : /^(sent|Succeed)\b/i.test(a) ? 'sent' : 'not sent'; };
 
   function pageCard(v, d, R, P){
     const el = h("div",{class:"cs-page",'data-setting':P.page.key});
