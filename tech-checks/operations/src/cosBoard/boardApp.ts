@@ -38,7 +38,7 @@ import {footageAddress, footageCustomer, footageSource, footageSuggestions, foot
 import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
 import {RECHECK_CSS, camState, portKey, recheckLine} from './boardRecheck';
-import {RESET_CSS, RESET_GAP_MS, resetId, resetQuestion} from './boardRestart';
+import {RESET_CSS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -1710,24 +1710,26 @@ function deviceRow(name,status,meta,address,links,icon="cam",extra=null){
     meta ? h("p",{class:"device-note",text:meta}) : null,
     address,links,extra);
 }
-/* Reset on each camera row (James, 17 Dec 2026: "I want there to be a reset button on the camera card somewhere in COS").
-   It restarts that one camera, as the camera's own Restart does: off for about 2 minutes, every setting kept. Two taps on
-   the row, never a browser dialog. Shown to Owner and IT on Star4Live cameras COS can address; never on a recorder. The
-   server checks the person, the camera's serial, the 10 minutes between restarts and any firmware update, and logs it. */
+/* Reset on each camera row (James, 17 Dec 2026: "I want there to be a reset button on the camera card somewhere in COS";
+   then "bring the reset for all units"). It restarts that one device, as its own Restart does: a camera (a Ranger's too)
+   is off for about 2 minutes, a recorder and every camera on it for about 5; every setting is kept. Two taps on the row,
+   never a browser dialog. Shown to Owner and IT on Star4Live cameras and recorders COS can address. The server checks
+   the person, the serial, the wait between restarts (10 minutes, 30 for a recorder) and any firmware update, and logs it. */
 function resetBox(v, c){
-  if(!hooks || typeof hooks.camRestart!=="function" || v.mhOnly || nvrOnly(v)) return null;
+  if(!hooks || typeof hooks.camRestart!=="function" || v.mhOnly) return null;
   const id = resetId(c, v.u.s==="v", S.cc && S.cc.get(portKey(v.k, c.p)));
   if(!id) return null;
+  const kind = resetKind(c), rec = kind==="recorder";
   S.cr = S.cr || new Map();
   const cache=S.cr, kept=cache.get(id) || {step:"idle"};
-  /* The server holds 10 minutes between restarts of one camera, so the button comes back when that has passed. */
-  const got = kept.step==="done" && kept.ok && Date.now()-kept.at > RESET_GAP_MS ? {step:"idle"} : kept;
+  /* The server holds 10 minutes between restarts of one camera (30 for a recorder), so the button comes back after that. */
+  const got = kept.step==="done" && kept.ok && Date.now()-kept.at > resetGap(kind) ? {step:"idle"} : kept;
   const set=next=>{ if(S.cr!==cache) return; cache.set(id,next); const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===unitKeyOf(v.k)) drawPanel(); };
   const wrap=(...kids)=>h("div",{class:"camreset","data-camera":String(id)},...kids);
-  const ask=h("button",{class:"rsb",type:"button","aria-label":"Reset "+c.name,onclick:()=>set({step:"ask"})},"Reset");
-  if(got.step==="busy") return wrap(h("button",{class:"rsb",type:"button",disabled:true,"aria-busy":"true"},"Sending…"),h("p",{class:"note",role:"status",text:"Sending the restart to the camera…"}));
+  const ask=h("button",{class:"rsb",type:"button","aria-label":"Reset "+c.name,onclick:()=>set({step:"ask"})},rec ? "Reset recorder" : "Reset");
+  if(got.step==="busy") return wrap(h("button",{class:"rsb",type:"button",disabled:true,"aria-busy":"true"},"Sending…"),h("p",{class:"note",role:"status",text:"Sending the restart to the "+(rec?"recorder":"camera")+"…"}));
   if(got.step==="ask") return wrap(
-    h("p",{class:"note warn",text:resetQuestion(c.name)}),
+    h("p",{class:"note warn",text:resetQuestion(c.name, kind)}),
     h("button",{class:"rsb go",type:"button",onclick:()=>{ set({step:"busy"});
       Promise.resolve(hooks.camRestart(id, v.k))
         .then(res=>set({step:"done",ok:!!(res&&res.ok),msg:(res&&res.message)||"The restart was not sent.",at:Date.now()}),

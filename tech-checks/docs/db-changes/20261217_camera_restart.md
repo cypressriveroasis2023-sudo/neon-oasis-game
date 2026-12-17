@@ -68,6 +68,27 @@ Until step 3 nobody sees a button. If step 3 lands before step 1, the button ans
 - Pull request #860 merged at `9bc8e85` (13:41 UTC), which publishes the button.
 - The pull request's long `verify` check failed only on the four App.tsx / it-daily-mode pins that also fail on `main`.
 
+## Rangers and recorders, 17 Dec 2026 (James, 7:49 AM CT: "bring the reset for all units")
+
+- **Rangers.** A Ranger's camera is an Alibi camera that answers on web port 80 on most units, not on the 1400 its
+  place in the unit suggests. The function now takes the address COS's other camera tools have proven
+  (`public.cos_wall_targets_v1(1, <camera>)`, one camera) and falls back to the camera's own port. The card no longer
+  hides Reset on a Ranger.
+- **Recorders** (`ALI-NR*` / `ALI-HR*`, 73 units, mostly Spotters). The recorder's row gets **Reset recorder**. Its
+  question says every camera on it drops and nothing is recorded for about 5 minutes. Rules that differ from a camera:
+  - **One sign-in try**, with the one password the recorder is known to take (`camera_login_hints.password_index`,
+    none = the main one). Never the list: a recorder locks its account after wrong passwords.
+  - A recorder that refused the login is **not tried again for a day**.
+  - **Thirty minutes** between restarts (ten for a camera).
+  - Port: the proven one, else 81.
+- Same single request (`PUT /LAPI/V1.0/System/Reboot`), same serial check, same log (`reboot` rows).
+- The function may now reach ports 80, 81, 1400, 1500, 1600, 1700 and 1900 of the one device's address, and nothing else.
+- **Not proven on a recorder:** no recorder is online in the shop, so the first recorder restart is on a field unit.
+  If the recorder does not take the request it answers an error and nothing changes.
+- **Not covered:** Snipers and CAM Vs (Avigilon; COS has no restart request for them yet) and Recons (battery
+  detectors that report through the Reconeyez cloud; COS has no restart for them).
+- Also in this change: the Victron tech guide's "Restarting a Helios camera" line points at Reset on the unit card.
+
 ## Rollback
 
 - Set `CAMERA_RESTART_OFF=yes`, or replace `cos-camera-restart` with a 410 stub (or delete it in the dashboard).
