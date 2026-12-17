@@ -141,7 +141,16 @@ export function createPhoneGuide({form,draft,transfer,needsPhoto,actorName,simRu
       const b=action(option.text,()=>{
         if(locked()||select.value===option.value)return;
         select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));sync();
+        // James, 17 Dec 2026: one thing at a time, easy steps. A step that only asks this one question goes on by itself.
+        const key=choices.dataset.g;
+        // (Choosing a purpose redraws the form, so press Next on the form now on the screen, still on this question.)
+        if(['purpose','who'].includes(key))setTimeout(()=>{
+          const f=form.isConnected?form:document.querySelector('.tc-transfer form.tc-phone-guide');
+          const on=f?.querySelector('.tc-phone-options.g-on');
+          if(on?.dataset.g===key&&on.querySelector('[aria-pressed="true"]'))f.querySelector('.tc-guide-moves .tc-guide-next')?.click();
+        },260);
       },true);
+      b.dataset.option=option.value;
       buttons.set(option.value,b);choices.append(b);
     }
     sync();select.addEventListener('change',sync);select.tabIndex=-1;select.setAttribute('aria-hidden','true');

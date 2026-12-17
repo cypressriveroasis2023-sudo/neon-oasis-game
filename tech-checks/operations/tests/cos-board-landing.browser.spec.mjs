@@ -1811,6 +1811,7 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
 // SD report groups (James, 17 Dec 2026): "a button that gets me the report I need just for those Helios, and then the full
 // report minus the Helios", and a camera that lists recordings but gives no video is not Good (Helios 020).
 test('the SD cards tab splits into Helios and all but Helios, gives each report as a file, and flags recorded-but-no-video', async ({page}, info) => {
+  await page.addInitScript(() => { try { Object.defineProperty(navigator, 'share', {configurable: true, value: async () => { window.top.__sdShared = (window.top.__sdShared || 0) + 1; }}); Object.defineProperty(navigator, 'canShare', {configurable: true, value: () => true}); } catch {} });
   const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units), advancingClock: true});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
@@ -1857,17 +1858,22 @@ test('the SD cards tab splits into Helios and all but Helios, gives each report 
   expect(await inBoard(host, root => { const b = root.getElementById('sdBody'); return [...b.querySelectorAll('.sdgroup,.sdpdf,.sdstat,.sdunit')].every(e => e.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1); })).toBe(true);
   // the report file: made in the browser, named for the group and the day
   const get = async () => { const [d] = await Promise.all([page.waitForEvent('download'), inBoard(host, root => root.getElementById('sdGet').click())]); return d; };
-  expect(await inBoard(host, root => root.getElementById('sdGet').textContent)).toBe('Get the Helios report');
+  expect(await inBoard(host, root => root.getElementById('sdGet').textContent)).toBe('Save the Helios report');
   const file = await get();
   expect(file.suggestedFilename()).toBe('COS SD report - Helios - 2026-10-05.pdf');
   const bytes = await (await import('node:fs/promises')).readFile(await file.path());
   expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4'); expect(bytes.length).toBeGreaterThan(3000);
   expect(bytes.toString('latin1')).toContain('HELIOS 020'); expect(bytes.toString('latin1')).not.toContain('SPOTTER 002');
-  await expect.poll(() => inBoard(host, root => root.getElementById('sdGet').textContent)).toContain('Get it again');
+  // James, 17 Dec 2026: "i would like to be able to save it to my computer so i can send it". A computer saves the file
+  // even when the browser offers a share menu, and the tab keeps Save again / Open for it.
+  expect(await page.evaluate(() => window.__sdShared || 0)).toBe(0);
+  await expect.poll(() => inBoard(host, root => root.getElementById('sdMade')?.textContent || '')).toContain('Saved to Downloads: COS SD report - Helios - 2026-10-05.pdf');
+  expect(await inBoard(host, root => root.getElementById('sdSaveAgain').getAttribute('download'))).toBe('COS SD report - Helios - 2026-10-05.pdf');
+  expect(await inBoard(host, root => root.getElementById('sdOpen').getAttribute('href').startsWith('blob:'))).toBe(true);
   // all but Helios, and the choice is remembered on this device
   await inBoard(host, root => root.querySelector('#sdBody [data-g="rest"]').click());
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('1 of 2 other cameras recorded all day');
-  expect(await inBoard(host, root => root.getElementById('sdGet').textContent)).toBe('Get the report without Helios');
+  expect(await inBoard(host, root => root.getElementById('sdGet').textContent)).toBe('Save the report without Helios');
   expect((await get()).suggestedFilename()).toBe('COS SD report - All but Helios - 2026-10-05.pdf');
   expect(await page.evaluate(() => { for (const f of [window, ...Array.from(window.frames)]) { try { const v = f.localStorage.getItem('cos-sd-group'); if (v) return v; } catch {} } return null; })).toBe('rest');
   if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#sdBody [data-g="helios"]').click()); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-sd-helios.png'}); }
