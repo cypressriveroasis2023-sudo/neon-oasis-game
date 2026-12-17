@@ -37,6 +37,18 @@ export function gapsOf(segs: Array<{ b: number; e: number }>, b: number, e: numb
   if (e - at >= minS) out.push([at, e]);
   return out.slice(0, 24);
 }
+/** The short breaks (minS to under maxS long) between recordings, counted and added up. Most short recordings are not one
+ *  long outage but hundreds of breaks of a few minutes (17 Dec 2026: Helios 010 lost 7 h, 24 min of it in breaks of 10 min
+ *  or more): a card that stalls, or a camera that keeps restarting. */
+export function holesOf(segs: Array<{ b: number; e: number }>, b: number, e: number, minS = 30, maxS = 600): { n: number; s: number } {
+  const s = segs.map(x => [Math.max(b, x.b), Math.min(e, x.e)]).filter(([x, y]) => y > x).sort((p, q) => p[0] - q[0]);
+  let n = 0, total = 0, at: number | null = null;
+  for (const [x, y] of s) {
+    if (at !== null && x - at >= minS && x - at < maxS) { n++; total += x - at; }
+    at = at === null ? y : Math.max(at, y);
+  }
+  return { n, s: total };
+}
 /** Seconds covered by the segments inside [b, e), overlaps counted once. */
 export function unionSeconds(segs: Array<{ b: number; e: number }>, b: number, e: number): number {
   const s = segs.map(x => [Math.max(b, x.b), Math.min(e, x.e)]).filter(([x, y]) => y > x).sort((p, q) => p[0] - q[0]);

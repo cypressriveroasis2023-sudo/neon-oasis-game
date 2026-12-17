@@ -128,3 +128,12 @@ test('the email says what COS found and gives its fix as the next step', () => {
   assert.match(m.body, /COS found: The unit's router was off too \(10:00 AM to 5:00 PM\)/);
   assert.match(m.body, /Next: Check the power at the site\./);
 });
+
+test('short breaks are counted apart from the long gaps', () => {
+  const { holesOf } = R.judge ? R : R.default;
+  const b = 0, e = 86400;
+  // 3 breaks: 20 s (too short to count), 4 min, 9 min; then a 2 h gap (a long gap, not a short break)
+  const s = [{ b: 0, e: 1000 }, { b: 1020, e: 2000 }, { b: 2240, e: 3000 }, { b: 3540, e: 5000 }, { b: 12200, e: 86400 }];
+  assert.deepEqual(holesOf(s, b, e), { n: 2, s: 240 + 540 });
+  assert.deepEqual(holesOf([], b, e), { n: 0, s: 0 });
+});
