@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Ask Vision · Cameras Onsite</title><link rel="icon" href="./techcheck-eye-favicon-32.png"><link rel="stylesheet" href="./ask-vision.css?v=1"></head>
+<body>
+<header class="top"><a class="back" href="./">← COS</a><div class="brand"><img src="./operations/dist/resources/vision-eye-round.svg" alt=""><span><strong>Ask Vision</strong><small>CAMERAS ONSITE</small></span></div><button id="refresh" class="secondary" type="button">Refresh</button></header>
+<main id="main">
+<div id="gate" class="card" role="status">Verifying your COS account…</div>
+<section id="workspace" hidden>
+<div class="heading"><div><span class="eyebrow" id="role"></span><h1 id="greeting">Ask Vision</h1><p id="notice">Work conversations and Vision activity are recorded for Owner review. Do not enter passwords or credentials.</p></div><button id="new" type="button">New conversation</button></div>
+<nav class="tabs" aria-label="Vision views"><button type="button" id="my" aria-pressed="true">My conversations</button><button type="button" id="all" hidden aria-pressed="false">Employee activity</button><button type="button" id="knowledge" hidden aria-pressed="false">Shared knowledge</button></nav>
+<div id="message" role="status"></div>
+<div class="layout">
+<aside class="card conversations"><div class="section-head"><h2 id="listTitle">Conversations</h2><button id="older" class="secondary" hidden type="button">Older</button></div><div id="list"></div></aside>
+<section class="card content" aria-label="Conversation">
+<div id="thread" aria-live="polite"></div>
+<div id="prompts" class="quick"><button type="button" data-prompt="Check the current COS Field fleet for offline equipment and identify what needs attention.">Check offline units</button><button type="button" data-prompt="Help me troubleshoot a camera that is not responding. Ask for the unit number if needed.">Troubleshoot camera</button><button type="button" data-prompt="Explain the COS-approved steps for diagnosing a cellular router problem.">Router troubleshooting</button><button type="button" data-prompt="Help me investigate a technical problem.">Technical support</button></div>
+<form id="compose"><label for="prompt">Ask Vision</label><textarea id="prompt" maxlength="12000" rows="4" placeholder="Ask a question or describe the job…"></textarea><div class="composer-actions"><label class="attachment">Attach screenshot<input id="image" type="file" accept="image/png,image/jpeg,image/webp"></label><span id="filename"></span><button id="send" type="submit">Send to Vision</button></div><small>Vision can continue processing after you leave. Live changes require separate approval.</small></form>
+<div id="audit" hidden></div>
+</section></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
+<script src="./ask-vision.js?v=1" defer></script>
+</body></html>

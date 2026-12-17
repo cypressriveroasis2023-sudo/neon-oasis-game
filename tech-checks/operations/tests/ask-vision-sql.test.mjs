@@ -1,0 +1,17 @@
+import {PGlite} from '@electric-sql/pglite';
+import fs from 'node:fs';import assert from 'node:assert/strict';
+const db=new PGlite();await db.waitReady;
+await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key);create table public.vision_knowledge_entries(id uuid primary key);insert into auth.users values('123e4567-e89b-42d3-a456-426614174001');`);
+await db.exec(fs.readFileSync(new URL('../../supabase/migrations/20261217082000_cos_ask_vision.sql',import.meta.url),'utf8'));
+await db.exec(`set role service_role;insert into public.cos_ask_vision_turns(id,actor_id,request_id,thread_id,actor_name,actor_role,prompt) values('123e4567-e89b-42d3-a456-426614174010','123e4567-e89b-42d3-a456-426614174001','123e4567-e89b-42d3-a456-426614174011','123e4567-e89b-42d3-a456-426614174012','Synthetic IT','it','test');`);
+await assert.rejects(db.exec(`insert into public.cos_ask_vision_turns(actor_id,request_id,thread_id,actor_name,actor_role,prompt) values('123e4567-e89b-42d3-a456-426614174001','123e4567-e89b-42d3-a456-426614174013','123e4567-e89b-42d3-a456-426614174014','Synthetic IT','it','test2');`));
+await db.exec(`update public.cos_ask_vision_turns set status='running';update public.cos_ask_vision_turns set status='completed',answer='synthetic answer';`);
+assert.deepEqual((await db.query('select kind from public.cos_ask_vision_events order by id')).rows.map(r=>r.kind),['submitted','started','completed']);
+await db.exec('reset role;set role authenticated;');
+await assert.rejects(db.query('select * from public.cos_ask_vision_turns'));
+await assert.rejects(db.query('select * from public.cos_ask_vision_events'));
+await assert.rejects(db.exec("update public.cos_ask_vision_turns set status='failed'"));
+await db.exec('reset role;set role anon;');
+await assert.rejects(db.query('select * from public.cos_ask_vision_turns'));
+console.log('PASS: SQL migration, atomic event audit, one-active-turn guard, client read/write denial');
+await db.close();

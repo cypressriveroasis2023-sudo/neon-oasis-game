@@ -281,7 +281,7 @@ function OwnerApp() {
     <main className='owner-it-main' inert={menu}>
       <section className='company-utility-bar' aria-label='Workspace utilities'>
         <div className='company-mobile-brand'><AnimatedEye full/></div><span className='company-breadcrumb'>{route.createType?'Create ticket':label(active)}</span>
-        <span className={'company-connection'+(!authorized?' company-connection-pending':'')} role='status'><i aria-hidden='true'/>{authorized?'OPERATIONS CONNECTED':checking?'VERIFYING ACCESS':'ACCESS UNAVAILABLE'}</span>
+        {authorized&&!reloadRequired&&['Owner','IT'].includes(String(session?.role))&&<a className='ask-vision-launch' href='../../ask-vision.html' target='_top' style={{display:'inline-flex',alignItems:'center',justifyContent:'center',minHeight:44,padding:'6px 12px',border:'1px solid var(--cos-lux-soft,#d8bf8a)',borderRadius:9,color:'var(--cos-lux-strong,#e6d8b8)',fontWeight:700,textDecoration:'none',whiteSpace:'nowrap'}}>Ask Vision</a>}<span className={'company-connection'+(!authorized?' company-connection-pending':'')} role='status'><i aria-hidden='true'/>{authorized?'OPERATIONS CONNECTED':checking?'VERIFYING ACCESS':'ACCESS UNAVAILABLE'}</span>
         {(fleetOnly||dailyOnly)&&<button type='button' className='operations-open-menu' aria-label='More' aria-expanded={menu} onClick={openMenu}>Menu <span aria-hidden='true'>☰</span></button>}
       </section>
 
@@ -312,3 +312,4 @@ function OwnerApp() {
 export default function App() {
   return new URLSearchParams(location.search).get('mode') === 'production-assignments' ? <ProductionAssignments/> : <OwnerApp/>;
 }
+
