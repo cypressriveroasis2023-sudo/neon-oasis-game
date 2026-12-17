@@ -223,6 +223,9 @@ jobs:
         run: node node_modules/@playwright/test/cli.js install --with-deps chromium
         timeout-minutes: 15
         id: browser_install
+      - name: Confirm H.264 browser for real media regressions
+        if: ${{ !cancelled() && steps.browser_install.outcome == 'success' }}
+        run: google-chrome --version
       - name: Verify the site picker keeps focus on a real pointer click
         if: ${{ !cancelled() && steps.browser_install.outcome == 'success' }}
         run: npx playwright test --config tests/playwright.picker.config.mjs --workers=1 --retries=0

@@ -5,7 +5,7 @@ import {port,snapshot,resource} from './fixtures/camera-evidence-fixtures.mjs';
 const origin=process.env.COS_MAP_TEST_ORIGIN||'http://127.0.0.1:4173';
 const id='11111111-1111-4111-8111-111111111111',id2='22222222-2222-4222-8222-222222222222',id3='33333333-3333-4333-8333-333333333333',site='44444444-4444-4444-8444-444444444444',customer='55555555-5555-4555-8555-555555555555';
 const now='2026-10-06T18:00:00Z',fresh='2026-10-06T17:55:00Z';
-async function mount(page,{historical=false,ambiguous=false,oldApi=false,nativeOverview=false,entryLabel='',evidenceCase=false,scopeCase=false,accessCase=false,trackerCase=false,crowded=false,crowdedCount=3,mixedCrowd=false,nearbyCrowd=false,ordinaryStand=false,htmlLabel=false,pausedClock=false}={}){
+async function mount(page,{historical=false,ambiguous=false,oldApi=false,nativeOverview=false,entryLabel='',evidenceCase=false,recentRecon=false,scopeCase=false,accessCase=false,trackerCase=false,crowded=false,crowdedCount=3,mixedCrowd=false,nearbyCrowd=false,ordinaryStand=false,htmlLabel=false,pausedClock=false}={}){
  const state={writes:[],requests:[],fail:false};
  const base={status:'installed',currentLocationType:'site',modelName:'Solar Spotter',address:'100 Fixture Road',site:'Synthetic site',customer:'Synthetic customer',installedSiteId:site,latitude:29.76,longitude:-95.37,locationVerification:'owner_verified',gpsRecordedAt:fresh,locationVerifiedAt:fresh,coordinateSource:'site',hasUnitGps:true};
  state.units=[{...base,id,unitNumber:'Solar Spotter 51'}, {...base,id:id2,unitNumber:'Solar Spotter 52',latitude:29.79}, {...base,id:id3,unitNumber:'Solar Spotter 53',latitude:29.82}];
@@ -18,7 +18,7 @@ async function mount(page,{historical=false,ambiguous=false,oldApi=false,nativeO
  if(ambiguous)state.units[1].unitNumber='SOLAR SPOTTER 051';
  let rows=state.units.map((u,i)=>resource(i+1,'SOLARSPOTTER '+(51+i),{name:'Fixture camera '+(i+1),status:i===1?'offline':'online',checkedAt:fresh,...(!oldApi?{evidence:{kind:'provider',source:'Star4Live',resource:'camera',active:true,status:i===1?'offline':'online',observedAt:i===2?'2026-10-06T16:00:00Z':fresh,lastOnlineAt:fresh}}:{evidence:undefined})}));
  if(mixedCrowd)rows=rows.map((row,i)=>i>2?{...row,evidence:{...row.evidence,observedAt:'2026-10-06T16:00:00Z'}}:row);
- if(evidenceCase)rows=[resource(1,'SOLARSPOTTER 51',{name:'Fixture recorder',type:'NVR'}),resource(2,'SOLARSPOTTER 52',{name:'Fixture service unit',type:'Sniper',serviceEvidence:port()}),resource(3,'SOLARSPOTTER 53',{name:'Fixture Recon detector',type:'detector',evidence:{kind:'provider',source:'Reconeyez',resource:'detector',active:true,status:'offline',observedAt:'2026-10-06T16:00:00Z',lastOnlineAt:'2026-10-05T12:00:00Z'}})];
+ if(evidenceCase)rows=[resource(1,'SOLARSPOTTER 51',{name:'Fixture recorder',type:'NVR'}),resource(2,'SOLARSPOTTER 52',{name:'Fixture service unit',type:'Sniper',serviceEvidence:port()}),resource(3,'SOLARSPOTTER 53',{name:'Fixture Recon detector',type:'detector',evidence:{kind:'provider',source:'Reconeyez',resource:'detector',active:true,status:'offline',observedAt:recentRecon?'2026-10-06T16:00:00Z':'2026-10-06T11:00:00Z',lastOnlineAt:'2026-10-05T12:00:00Z'}})];
  if(accessCase){state.units=state.units.map((unit,i)=>({...unit,unitNumber:['SNIPER 2 005','CAM V 002','CAM V 003'][i],modelName:i?'CAM V & RSU':'SNIPERS'}));rows=[resource(101,'SNIPER 2 005',{type:'Sniper 2',evidence:undefined,serviceEvidence:port(),connection:{publicIp:'203.0.113.12',ports:[80,443,554,38880]}}),resource(102,'CAM V 002',{type:'CAMV',evidence:undefined,serviceEvidence:port({status:'offline',reachable:false,confirmedOutage:true})}),resource(103,'CAM V 003',{type:'CAMV',evidence:undefined,serviceEvidence:port({status:'unknown',reachable:null})})];}
  if(trackerCase){state.units=[{...state.units[0],unitNumber:'Sniper 2 344',modelName:'SNIPERS',readOnly:true,latitude:null,longitude:null,locationVerification:'address_only',hasUnitGps:false},{...state.units[1],unitNumber:'CAMV 010',modelName:'CAM V & RSU',readOnly:true,latitude:null,longitude:null,locationVerification:'address_only',hasUnitGps:false},{...state.units[2],unitNumber:'Sniper 334',modelName:'SNIPERS',readOnly:true,latitude:null,longitude:null,locationVerification:'address_only',hasUnitGps:false}];rows=[resource(101,'Sniper 2 344',{type:'Sniper 2',evidence:undefined,scope:'unknown',serviceEvidence:port()}),resource(102,'CAMV 010',{type:'CAMV',evidence:undefined,scope:'unknown',serviceEvidence:port({status:'offline',reachable:false,confirmedOutage:true})})];}
  if(scopeCase)rows=rows.map((row,i)=>({...row,scope:['unknown','shop','inactive'][i],activationState:i===2?'deactivated':'active'}));
@@ -140,7 +140,7 @@ test('native recorder, service-only, and old Recon observations keep separate st
  await expect(recorder).toContainText('Camera status unverified');await expect(recorder).toContainText('Camera channel status unavailable');
  await frame.getByLabel('Camera Health unit filter').selectOption('service');await expect(frame.locator('.camera-overview-card')).toHaveCount(1);await expect(frame.locator('.camera-overview-card')).toContainText('Camera status unverified');await expect(frame.locator('.camera-overview-card')).toContainText('Camera channel status unavailable');
  await frame.getByLabel('Camera Health unit filter').selectOption('all');await frame.locator('.camera-overview-card').filter({hasText:'SOLARSPOTTER 53'}).locator('.camera-card-main').click();
- const detail=frame.getByRole('dialog',{name:'Camera Health unit details'});await expect(detail).toContainText('DETECTOR NOT VERIFIED');await expect(detail).toContainText('Last reported detector state: OFFLINE');await expect(detail).toContainText('2 hr ago');await expect(detail).toContainText('older observation; current status unverified');await detail.getByRole('button',{name:'Back to units',exact:true}).click();
+ const detail=frame.getByRole('dialog',{name:'Camera Health unit details'});await expect(detail).toContainText('DETECTOR NOT VERIFIED');await expect(detail).toContainText('Last reported detector state: OFFLINE');await expect(detail).toContainText('7 hr ago');await expect(detail).toContainText('older observation; current status unverified');await detail.getByRole('button',{name:'Back to units',exact:true}).click();
  const child=page.frames().find(child=>child.parentFrame());await child.evaluate(()=>{location.hash='field-map';});await showAllFieldHealth(frame);await expect(frame.locator('.cos-field-pin,.cos-field-cluster').first()).toBeVisible();const group=frame.locator('.cos-field-cluster-wrap');if(await group.count()){await expect(group).toHaveCount(1);await group.click();}await expect(frame.locator('.cos-field-pin')).toHaveCount(3);for(const pin of await frame.locator('.cos-field-pin').all())await expect(pin).toHaveAttribute('data-health','unknown');
  await frame.locator('.cos-fleet-unit-row').filter({hasText:'Solar Spotter 51'}).click();
  const unitSummary=frame.getByRole('region',{name:'Selected unit camera health',exact:true});
@@ -153,6 +153,18 @@ test('native recorder, service-only, and old Recon observations keep separate st
  await expect(recorderObservation.getByText('RECORDER ONLINE',{exact:true})).toBeVisible();
  await expect(recorderObservation).toContainText('Star4Live · Last reported recorder state: ONLINE');
  await expect(recorderObservation).toContainText('Camera channel status unavailable from this recorder observation.');
+ expect(state.writes).toHaveLength(0);
+});
+
+test('a two-hour Recon offline event is current and the age label uses its own window',async({page})=>{
+ const {frame,state}=await mount(page,{nativeOverview:true,evidenceCase:true,recentRecon:true});
+ const card=frame.locator('.camera-overview-card').filter({hasText:'SOLARSPOTTER 53'});
+ await expect(card).toContainText('2 hr ago · within 6-hour Recon event window');
+ await card.locator('.camera-card-main').click();
+ const detail=frame.getByRole('dialog',{name:'Camera Health unit details'});
+ await expect(detail).toContainText('DETECTOR OFFLINE');
+ await expect(detail).toContainText('Last reported detector state: OFFLINE');
+ await expect(detail).toContainText('2 hr ago · within 6-hour Recon event window');
  expect(state.writes).toHaveLength(0);
 });
 

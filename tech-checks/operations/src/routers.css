@@ -34,7 +34,7 @@
 #root#root#root .router-workspace :is(button,a){cursor:pointer;touch-action:manipulation;padding:10px 14px}
 #root#root#root .router-workspace :is(select,input,textarea){
   font-size:16px!important;font-weight:500!important;background-color:#0b0e14!important;color:var(--cos-ink)!important;
-  border:1px solid var(--cos-lux-soft)!important;width:100%;padding:10px 12px;
+  border:1px solid #7d7260!important;width:100%;padding:10px 12px;
 }
 #root#root#root .router-workspace select{white-space:nowrap!important;text-overflow:ellipsis;cursor:pointer}
 #root#root#root .router-workspace textarea{display:block;min-height:110px!important;width:100%}

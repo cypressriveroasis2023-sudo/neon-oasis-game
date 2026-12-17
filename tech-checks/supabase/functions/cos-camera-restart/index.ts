@@ -1,11 +1,13 @@
 // cos-camera-restart: the Reset button on the camera card (James, 17 Dec 2026: "I want there to be a reset button on the
-// camera card somewhere in COS"). It restarts ONE camera, the same as the camera's own Restart: the camera is off for
-// about two minutes and comes back with every setting as it was. It is not a factory reset and changes no setting.
+// camera card somewhere in COS"; 7:49 AM: "bring the reset for all units"). It restarts ONE device, the same as its own
+// Restart: an Alibi camera (a Ranger's too) is off for about two minutes, an Alibi recorder and every camera on it for
+// about five. It comes back with every setting as it was. It is not a factory reset and changes no setting.
 //
 // Small and standalone, on Tech Check (where camera_devices lives). COS Owner and IT only, checked on their own sign-in
-// (verify_jwt off, as cos-camera-settings). Alibi cameras only, never recorders. The camera login stays on the server.
+// (verify_jwt off, as cos-camera-settings). Alibi cameras and recorders. The camera login stays on the server.
+// A recorder gets ONE sign-in try with the password it is known to take, and thirty minutes between restarts.
 // Before anything is sent:
-//   - the camera must be this unit's, active, on its own camera port of a public address (rules.ts targetOf)
+//   - the device must be this unit's, active, at the address COS has proven for it (rules.ts targetOf)
 //   - no firmware update may be unfinished on it (public.cos_fw_list_v1); a restart in the middle of one can ruin it
 //   - ten minutes between restarts of one camera, three tries in ten minutes (public.cos_cam_setting_recent_v1)
 //   - COS signs in and the camera must show the serial number COS has for it
@@ -17,7 +19,7 @@
 // Runs from us-east-1 (the client asks for it), like the other camera functions: the routers refuse some regions.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { get, login, put, type Session } from './camera.ts';
-import { CAM_PORTS, firmwareBusy, INFO, LAB_UNITS, LOGIN, outcomeOf, plainError, readRequest, REBOOT, SETTING, targetOf, tooSoon, type Device } from './rules.ts';
+import { firmwareBusy, INFO, LAB_UNITS, LOGIN, outcomeOf, passwordsFor, plainError, readRequest, REBOOT, SETTING, targetOf, tooSoon, WEB_PORTS, type Device } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -56,7 +58,7 @@ async function ownerOrIt(token: string): Promise<Who | null> {
 function fence(host: string, port: number): typeof fetch {
   return ((input: any, init?: RequestInit) => {
     const u = new URL(typeof input === 'string' ? input : input.url), m = String(init?.method ?? 'GET').toUpperCase();
-    if (u.protocol !== 'http:' || u.hostname !== host || Number(u.port || 80) !== port || !CAM_PORTS.includes(port)) return Promise.reject(new Error('blocked host'));
+    if (u.protocol !== 'http:' || u.hostname !== host || Number(u.port || 80) !== port || !WEB_PORTS.includes(port)) return Promise.reject(new Error('blocked host'));
     const ok = (m === 'PUT' && (u.pathname === LOGIN || u.pathname === REBOOT)) || (m === 'GET' && u.pathname === INFO);
     if (!ok) return Promise.reject(new Error('blocked ' + m + ' ' + u.pathname));
     return fetch(input, { ...init, redirect: 'error' });
@@ -94,26 +96,38 @@ Deno.serve(async request => {
   // 1. Which camera, and is it one COS restarts.
   const { data: row, error: rowError } = await db.from('camera_devices').select(COLUMNS).eq('id', ask.cameraId).maybeSingle();
   if (rowError) return no('COS could not read this camera right now. Nothing was sent.', 503);
-  const target = targetOf(row as Device | null, ask.unit);
+  // The address COS's other camera tools have proven for it (a Ranger on 80, a recorder on 81). None is not an error.
+  let proven: { host?: unknown; port?: unknown } | null = null;
+  try { const t = await db.rpc('cos_wall_targets_v1', { p_limit: 1, p_camera: ask.cameraId }); proven = !t.error && Array.isArray(t.data) ? (t.data[0] ?? null) : null; } catch { /* own port below */ }
+  const target = targetOf(row as Device | null, ask.unit, proven);
   if (!target.ok) return no(target.message, 409, target.code);
+  const word = target.kind === 'recorder' ? 'recorder' : 'camera';
 
   // 2. Never in the middle of a firmware update. If COS cannot tell, it does not send.
   const jobs = await db.rpc('cos_fw_list_v1');
   const busy = jobs.error ? null : firmwareBusy(jobs.data, ask.cameraId);
-  if (busy === null) return no('COS could not check for a firmware update on this camera. Nothing was sent. Try again.', 503);
-  if (busy) return no('This camera has a firmware update in progress. A restart now could ruin it. Wait until the update is done.', 409, 'firmware');
+  if (busy === null) return no('COS could not check for a firmware update on this ' + word + '. Nothing was sent. Try again.', 503);
+  if (busy) return no('This ' + word + ' has a firmware update in progress. A restart now could ruin it. Wait until the update is done.', 409, 'firmware');
 
-  // 3. Ten minutes between restarts of one camera.
+  // 3. Ten minutes between restarts of one camera, thirty for a recorder.
   const recent = await db.rpc('cos_cam_setting_recent_v1', { p_camera: ask.cameraId, p_limit: 50 });
-  const wait = recent.error ? undefined : tooSoon(recent.data, Date.now());
-  if (wait === undefined) return no('COS could not read this camera\'s restart history. Nothing was sent. Try again.', 503);
+  const wait = recent.error ? undefined : tooSoon(recent.data, Date.now(), target.kind);
+  if (wait === undefined) return no('COS could not read this ' + word + '\'s restart history. Nothing was sent. Try again.', 503);
   if (wait) return no(wait.message, 409, wait.code);
 
-  // 4. Sign in. Each saved password is tried once, and only after the camera refused the one before.
+  // 4. Sign in. A camera: each saved password once, and only after the camera refused the one before.
+  //    A recorder: one try, with the one password it is known to take, so its account is never locked.
   const { data: cred } = await db.rpc('get_camera_playback_secrets');
   const c0 = Array.isArray(cred) ? cred[0] : cred;
   if (!c0?.username) return no('COS has no stored camera login. Nothing was sent.', 503);
-  const passwords = [c0.password, ...((c0.alt_passwords ?? []) as string[])].filter((x, i, a) => !!x && a.indexOf(x) === i);
+  let hint: unknown = 0;
+  if (target.kind === 'recorder') {
+    const h = await db.from('camera_login_hints').select('password_index').eq('camera_device_id', ask.cameraId).maybeSingle();
+    if (h.error) return no('COS could not read which login this recorder takes. Nothing was sent. Try again.', 503);
+    hint = Number(h.data?.password_index ?? 0);
+  }
+  const passwords = passwordsFor(target.kind, c0.password, c0.alt_passwords, hint);
+  if (!passwords.length) return no('COS has no stored login for this ' + word + '. Nothing was sent.', 503);
   const log = async (ok: boolean, answer: string) => {
     try {
       const r = await db.rpc('cos_cam_setting_log_v1', { p: { camera_device_id: ask.cameraId, unit_key: target.unit, camera: target.name, setting: SETTING,
@@ -133,26 +147,26 @@ Deno.serve(async request => {
     }
     if (!s) throw last ?? new Error('login refused');
   } catch (e) {
-    const message = plainError(e);
-    await log(false, 'not sent: ' + (/refused the stored/.test(message) ? 'camera refused the COS login' : 'camera did not answer'));
+    const message = plainError(e, target.kind);
+    await log(false, 'not sent: ' + (/refused the stored/.test(message) ? word + ' refused the COS login' : word + ' did not answer'));
     return no(message, 502, 'unreachable');
   }
 
-  // 5. An address is not a camera. The camera at this address must show the serial COS has for this camera.
+  // 5. An address is not a device. What answers at this address must show the serial COS has for this camera or recorder.
   let seen = '';
   try { const info = await get(s, INFO); seen = info.json?.ResponseCode === 0 ? String(info.json?.Data?.SerialNumber ?? '').trim() : ''; } catch { /* refused below */ }
   if (!seen || seen !== target.serial) {
-    await log(false, 'not sent: ' + (seen ? 'another serial number at this address' : 'camera did not show its serial number'));
-    return no(seen ? 'The camera at this address is not the one COS has on this card (the serial number is different). Nothing was sent. Check the unit IP under Fix the record.'
-      : 'The camera would not show its serial number, so COS could not be sure which camera this is. Nothing was sent.', 409, 'identity');
+    await log(false, 'not sent: ' + (seen ? 'another serial number at this address' : word + ' did not show its serial number'));
+    return no(seen ? 'The ' + word + ' at this address is not the one COS has on this card (the serial number is different). Nothing was sent. Check the unit IP under Fix the record.'
+      : 'The ' + word + ' would not show its serial number, so COS could not be sure which device this is. Nothing was sent.', 409, 'identity');
   }
 
   // 6. The restart. One request, never repeated.
   let answer: Awaited<ReturnType<typeof put>> | null = null;
-  try { answer = await put(s, REBOOT); } catch { /* no answer: the camera may already be restarting */ }
-  const outcome = outcomeOf(answer);
+  try { answer = await put(s, REBOOT); } catch { /* no answer: it may already be restarting */ }
+  const outcome = outcomeOf(answer, target.kind);
   const logged = await log(outcome.state === 'sent', outcome.answer);
   const sent = outcome.state === 'sent' || outcome.state === 'unconfirmed';
-  return reply({ ok: sent, state: outcome.state, unit: target.unit, camera: target.name, at: new Date().toISOString(),
+  return reply({ ok: sent, state: outcome.state, kind: target.kind, unit: target.unit, camera: target.name, at: new Date().toISOString(),
     message: outcome.message + (logged ? '' : ' COS could not save the result to its log.') }, sent ? 200 : 502);
 });
