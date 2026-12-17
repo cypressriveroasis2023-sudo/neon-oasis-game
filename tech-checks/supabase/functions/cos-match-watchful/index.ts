@@ -11,6 +11,14 @@
 //   4. saves what the camera had first (app_private.match_watchful_runs), writes, reads back, and says per camera
 //      "Matches Watchful" or "Did not match" (a person has to look; it is never marked done by itself);
 //   5. Undo puts back what the camera had, only where the camera still has what this wrote.
+// A press recovers by itself where it safely can (James, 17 Dec 2026: "make sure that the programming is perfect to where
+// it will update and not fail, but if it does there has to be a way to just start over"):
+//   - a camera answer lost on the cellular link is asked for again, on a fresh sign-in when the camera dropped it;
+//   - a save the camera did not take is sent once more; a camera that went quiet gets one more whole try in the same press;
+//   - Watchful is read a second time when the first read is lost (never after a refused sign-in);
+//   - the press stops starting work before the gateway gives up on it, so a save is never cut in half;
+//   - one press per unit at a time. A camera whose try did not finish is marked `again`, and the answer carries
+//     `start_over`, so the card can offer Start over: the same press again from the top.
 // Every camera write is also logged in the camera settings log (cos_cam_setting_log_v1), so the card's Camera settings
 // shows it with who did it.
 //
@@ -30,6 +38,23 @@ const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 // Live on every unit since 14 Dec 2026 (James: "Yes", then "Match"). Set MATCH_WATCHFUL_LIVE=off to go back to lab only.
 const LIVE = (Deno.env.get('MATCH_WATCHFUL_LIVE') ?? 'on') !== 'off';
 const LAB = new Set(['HELIOS 012']);
+const setting = (key: string, fallback: number) => { const raw = Deno.env.get(key); const v = Number(raw); return raw !== undefined && raw !== '' && Number.isFinite(v) && v >= 0 ? v : fallback; };
+// The gateway stops waiting for an answer at 150 s. No camera and no save is started once this much of a press is used.
+const BUDGET_MS = setting('MATCH_WATCHFUL_BUDGET_MS', 95000);
+const RETRY_MS = setting('MATCH_WATCHFUL_RETRY_MS', 1500);
+// A press still marked running is treated as finished (it died) after this long.
+const BUSY_MS = 180000;
+const pause = (ms: number) => ms > 0 ? new Promise(resolve => setTimeout(resolve, ms)) : Promise.resolve();
+const OUT_OF_TIME = 'COS ran out of time on this press before finishing this camera. Nothing was left half saved. Press Start over to finish it.';
+// A second try reports the earlier try's verdict for a setting it wrote, unless the second try learned more.
+const laterPage = (first: any, second: any) => {
+  if (!first || !second) return second ?? first;
+  if (!['matched', 'undone', 'not_confirmed', 'undo_not_confirmed'].includes(first.result)) return second;
+  if (['not_read', 'held', 'left'].includes(second.result)) return first;
+  if (first.result === 'matched' && second.result === 'matches') return { ...second, result: 'matched' };
+  if (['undone', 'undo_not_confirmed'].includes(first.result) && second.result === 'nothing_to_undo' && second.restore_verified === true) return { ...second, result: 'undone' };
+  return second;
+};
 // IANA zone1970.tab US Central locations. Their current eras all use -06:00 with US DST
 // (https://data.iana.org/time-zones/tzdb/northamerica). Keep the reported zone and
 // local weekly hours intact. A matching offset today alone cannot establish summer time.
@@ -116,6 +141,8 @@ Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
   if (request.method !== 'POST') return reply({ error: 'Use POST.' }, 405);
   if (!URL_ || !SERVICE) return reply({ error: 'Match Watchful is unavailable.' }, 503);
+  const started = Date.now();
+  const timeLeft = (needMs: number) => Date.now() - started + needMs < BUDGET_MS;
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
 
   let who: Who | null = null;
@@ -149,9 +176,19 @@ Deno.serve(async request => {
     unit = String(undoRun.unit_key);
   }
   if (!unit || unit.length > 60) return reply({ error: 'Pick a valid unit.' }, 400);
-  if (action === 'last') return reply({ ok: true, unit, live: LIVE || LAB.has(unit), last: (await db.rpc('cos_match_watchful_last_v1', { p_unit: unit })).data ?? null });
+  const newest = action === 'preview' ? null : ((await db.rpc('cos_match_watchful_last_v1', { p_unit: unit })).data ?? null);
+  const newestAge = newest?.at ? Date.now() - Date.parse(newest.at) : NaN;
+  const running = newest?.status === 'running' && !newest.undone_at && newestAge >= 0 && newestAge < BUSY_MS;
+  if (action === 'last') {
+    // Start over is offered when the newest press died before it finished, or left a camera it could not finish.
+    const died = newest?.status === 'running' && !newest.undone_at && !running;
+    const unfinished = !!newest && !newest.undone_at && Array.isArray(newest.summary) && newest.summary.some((c: any) => c?.again === true);
+    return reply({ ok: true, unit, live: LIVE || LAB.has(unit), last: newest, running, start_over: died || unfinished });
+  }
   const mayWrite = LIVE || LAB.has(unit);
   if ((action === 'apply' || action === 'undo') && !mayWrite) return reply({ error: 'Match Watchful is being tested on the lab unit first. It is not switched on for ' + unit + ' yet.', live: false }, 409);
+  // One press per unit at a time: two presses writing the same cameras could each undo the other's check.
+  if (running) return reply({ error: 'A match is already running on ' + unit + (newest.by ? ', started by ' + String(newest.by).slice(0, 80) : '') + '. Nothing was changed by this press. Give it a minute to finish, then press Start over.', busy: true, retry: true }, 409);
 
   // ---------- the Watchful site and its schedule (live)
   // These rows link a unit to a project only. Never take times from a holiday, a cached plan or another campaign.
@@ -177,8 +214,15 @@ Deno.serve(async request => {
     if (!pid) return reply({ error: 'COS could not verify one confirmed Watchful site for this unit. Check the site link before matching.', unlinked: true }, 409);
     const email = Deno.env.get('WATCHFUL_BOT_EMAIL'), pw = Deno.env.get('WATCHFUL_BOT_PASSWORD');
     if (!email || !pw) return reply({ error: 'COS has no Watchful login for reading schedules.' }, 503);
-    try { site = await readSite(await signIn(email, pw), pid); watchfulCheckedAt = new Date().toISOString(); armed = site.armed; }
-    catch (e) { return reply({ error: 'Watchful could not be read just now, so nothing was changed. (' + String((e as Error)?.message || e).slice(0, 80) + ')' }, 502); }
+    // A lost answer is asked for once more. A refused sign-in or an answer for the wrong site is never tried again.
+    const readWatchful = async () => await readSite(await signIn(email, pw), pid!);
+    const final = (e: unknown) => /password not accepted|second factor|bad site id|unexpected redirect|state mismatch|could not verify|blocked host|only reads/i.test(String((e as Error)?.message || e));
+    try {
+      try { site = await readWatchful(); }
+      catch (e) { if (final(e)) throw e; await pause(RETRY_MS * 2); site = await readWatchful(); }
+      watchfulCheckedAt = new Date().toISOString(); armed = site.armed;
+    }
+    catch (e) { return reply({ error: 'Watchful could not be read just now, so nothing was changed. Press Start over to try again. (' + String((e as Error)?.message || e).slice(0, 80) + ')', retry: !final(e) }, 502); }
     if (site.archived) return reply({ error: 'The Watchful site for this unit is archived, so nothing was changed.' }, 409);
     if (site.id !== pid || ![0, 1, 2, 3, 4, 5, 6].every(d => M.watchfulDay(armed!, d) !== null))
       return reply({ error: 'The linked Watchful site and its full regular week could not be verified. Nothing was changed.' }, 409);
@@ -225,7 +269,7 @@ Deno.serve(async request => {
   // the run is saved before any camera is written, and again after each camera
   let run: any = { id: null, unit_key: unit, watchful_project_id: site?.id ?? null, watchful_name: site?.name ?? null, armed, by_user: who.id, by_email: who.email, cameras: [] as any[] };
   const save = async () => { const { data, error } = await db.rpc('cos_match_watchful_save_v1', { p: run }); if (error) throw new Error('could not save the run: ' + error.message); run.id = data; };
-  if (action === 'apply') { try { await save(); } catch (e) { return reply({ error: 'COS could not save what the cameras have now, so nothing was changed.' }, 503); } }
+  if (action === 'apply') { try { await save(); } catch (e) { return reply({ error: 'COS could not save what the cameras have now, so nothing was changed. Press Start over to try again.', retry: true }, 503); } }
 
   // The comparison card must use fresh observed data, not a second cache from before this check.
   // Undo uses a historical Watchful snapshot solely to describe what was restored. Never publish it as a fresh read.
@@ -234,15 +278,33 @@ Deno.serve(async request => {
     try { const r = await db.rpc('cos_sched_watchful_save_v1', { p_rows: [{ id: site.id, name: site.name, tz: site.tz, armed }] }); watchfulSaved = !r.error && Number(r.data) === 1; } catch { /* surfaced in compare_note */ }
   }
   const results: any[] = [];
+  const verdict = (out: any) => {
+    const rs = Object.values(out.pages).map((p: any) => p.result);
+    out.result = rs.every((r: string) => ['matches', 'matched', 'not_supported', 'undone', 'nothing_to_undo'].includes(r)) ? (action === 'preview' ? 'matches' : action === 'undo' ? 'undone' : 'matched')
+      : rs.some((r: string) => r === 'not_confirmed' || r === 'undo_not_confirmed') ? 'needs_a_person'
+      : rs.includes('would_change') && !rs.some((r: string) => ['held', 'not_read'].includes(r)) ? 'would_change' : 'partly';
+    if (out.warnings.length && ['matches', 'matched'].includes(out.result)) out.result = 'partly';
+    if (out.warnings.length) out.note = out.warnings.join(' ');
+  };
   for (const cam of cams as any[]) {
-    const out: any = { id: cam.id, camera: cam.device_name, result: 'read', pages: {}, warnings: [], compare_refreshed: false };
+   let out: any = null;
+   for (let pass = 1; pass <= 2; pass++) {
+    const earlier: any = out;
+    out = { id: cam.id, camera: cam.device_name, result: 'read', pages: {}, warnings: [], compare_refreshed: false, tries: pass, again: false };
     const warn = (note: string) => { if (!out.warnings.includes(note)) out.warnings.push(note); };
-    results.push(out);
     if (cam.restore_blocked) {
       out.result = 'partly'; out.note = cam.restore_blocked; warn(cam.restore_blocked);
       out.pages = Object.fromEntries(cam.restore_pages.map((name: PageName) => [name, { label: PAGE[name].label, result: 'left', note: cam.restore_blocked, restore_verified: false }]));
-      continue;
+      break;
     }
+    if (!timeLeft(25000)) {
+      if (earlier) { out = earlier; break; }
+      out.result = 'partly'; out.note = OUT_OF_TIME; out.again = true; warn(OUT_OF_TIME);
+      break;
+    }
+    // lost: answers that never arrived, after every retry. unsettled: the try stopped for a reason another try can clear.
+    // offer: a person may start over, but COS does not try again by itself (someone else may be changing this camera).
+    let lost = 0, unsettled = false, offer = false;
     try {
       const { data: t } = await db.rpc('cos_wall_targets_v1', { p_limit: 1, p_camera: cam.id });
       const tg = (t ?? [])[0];
@@ -250,13 +312,38 @@ Deno.serve(async request => {
       if (Number(tg.camera_device_id) !== Number(cam.id) || tg.unit_key !== unit)
         throw new Error('The camera address no longer belongs to this unit. Verify its assignment before matching.');
       const f = fence(tg.host);
-      let s: any = null, last: unknown = null;
+      let s: any = null, last: unknown = null, accepted = '';
       for (const pw of passwords) {
-        try { s = await login(f, tg.host, Number(tg.port), c0.username, pw); break; }
+        try { s = await login(f, tg.host, Number(tg.port), c0.username, pw); accepted = pw; break; }
         catch (e) { last = e; if (!/login refused/i.test(String((e as Error)?.message || e))) break; }
       }
       if (!s) throw last ?? new Error('login refused');
-      const read = async (path: string) => { const r = await get(s, path); return r.json?.ResponseCode === 0 ? (r.json.Data ?? null) : undefined; };
+      // Only the password this camera just accepted is used again, so a retry can never lock the camera.
+      const freshSignIn = async () => { try { s = await login(f, tg.host, Number(tg.port), c0.username, accepted); } catch { /* keep the sign-in COS has */ } };
+      const shown = new Set<string>();
+      // A camera that says "no" to a page it has not shown in this sign-in has answered. A lost or broken answer, a dropped
+      // sign-in, or a "no" for a page it showed a moment ago is asked for once more. After one answer is lost for good the
+      // camera has gone quiet: the rest of this try stops asking, so the press keeps its time for the other cameras.
+      const read = async (path: string) => {
+        if (lost > 0) throw new Error('The camera stopped answering. It may be offline or its router may be down.');
+        let failure: unknown = null;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          let r: any = null; failure = null;
+          try { r = await get(s, path); } catch (e) { failure = e; }
+          if (!failure && r?.json?.ResponseCode === 0) { shown.add(path); return r.json.Data ?? null; }
+          const http = Number(r?.http);
+          const dropped = !failure && (http === 401 || http === 403);
+          const broken = !failure && !r?.json && !(http >= 400 && http < 500);
+          const flipped = !failure && !!r?.json && shown.has(path);
+          if (!failure && !dropped && !broken && !flipped) return undefined;
+          if (attempt === 2 || !timeLeft(20000)) break;
+          await pause(RETRY_MS);
+          if (dropped || flipped) await freshSignIn();
+        }
+        lost++;
+        if (failure) throw failure;
+        return undefined;
+      };
       const info = await read(INFO);
       const expectedSerial = String(cam.device_serial ?? '').trim(), observedSerial = String(info?.SerialNumber ?? '').trim();
       if (expectedSerial && observedSerial && observedSerial !== expectedSerial) throw new Error('This is not the camera COS expects at that address (serial ' + observedSerial + '), so it was left alone.');
@@ -304,7 +391,7 @@ Deno.serve(async request => {
         const pg: any = { label: P.label };
         out.pages[name] = pg;
         const before = await read(P.path).catch(() => undefined);
-        if (before === undefined || before === null) { pg.result = 'not_read'; pg.note = 'The camera would not show this setting.'; continue; }
+        if (before === undefined || before === null) { pg.result = 'not_read'; pg.note = lost ? 'The camera stopped answering before COS could read this setting.' : 'The camera would not show this setting.'; continue; }
         pg.checked_at = new Date().toISOString();
         observedView(pg, name, before);
         if (name === 'intrusion') {
@@ -321,13 +408,24 @@ Deno.serve(async request => {
           observedView(pg, name, before, saved?.before);
           if (!attempted(saved)) { pg.result = 'nothing_to_undo'; continue; }
           if (same(before, saved.before)) { pg.result = 'nothing_to_undo'; pg.restore_verified = true; pg.note = 'The saved original is already in place.'; continue; }
-          if (saved.after === null || saved.after === undefined) { pg.result = 'left'; pg.note = 'The original save had no confirmed readback. Read and review this setting before restoring it.'; continue; }
-          if (!same(before, saved.after)) { pg.result = 'left'; pg.note = 'Changed on the camera since, so it was left as it is.'; continue; }
+          if (saved.after === null || saved.after === undefined) {
+            // The camera's answer to that save was lost. Restore only when the camera now shows exactly what was sent.
+            const landed = saved.sent !== null && saved.sent !== undefined && (name === 'intrusion' ? same(before, saved.sent) : M.outputsMatch(before, armed!, saved.sent));
+            if (!landed) { pg.result = 'left'; pg.note = 'The original save had no confirmed readback, and the camera does not show what was sent. Read and review this setting before restoring it.'; continue; }
+          } else if (!same(before, saved.after)) { pg.result = 'left'; pg.note = 'Changed on the camera since, so it was left as it is.'; continue; }
+          if (!timeLeft(20000)) { pg.result = 'left'; pg.note = OUT_OF_TIME; unsettled = true; continue; }
           // A transport failure can happen after the camera accepted PUT. Always read before classifying the outcome.
-          let w: any;
-          try { w = await put(s, P.path, M.orderLike(before, saved.before)); }
-          catch (e) { w = { http: 0, code: null, text: plainError(e) }; }
-          const after = await read(P.path).catch(() => undefined);
+          let w: any, after: any, sends = 0;
+          for (;;) {
+            sends++;
+            try { w = await put(s, P.path, M.orderLike(before, saved.before)); }
+            catch (e) { w = { http: 0, code: null, text: plainError(e) }; }
+            after = await read(P.path).catch(() => undefined);
+            // The camera still shows exactly what it had and did not say no: the save did not land. Send it once more.
+            const refusedIt = w.http !== 0 && !(w.http === 200 && w.code === 0);
+            if (sends === 2 || refusedIt || after === undefined || after === null || !same(after, before) || !timeLeft(25000)) break;
+            await pause(RETRY_MS); await freshSignIn();
+          }
           pg.checked_at = new Date().toISOString();
           observedView(pg, name, after, saved.before);
           if (who.lab && body.raw === true) pg.raw_after = after ?? null;
@@ -336,7 +434,7 @@ Deno.serve(async request => {
           pg.restore_verified = pg.result === 'undone';
           if (pg.result !== 'undone') pg.note = after === undefined || after === null ? 'The restore outcome is unknown because the camera did not read back. Verify before trying again.' : 'The camera read back different settings from the saved original. Review the camera before retrying.';
           await logChange({ camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, setting: P.key,
-            before, sent: saved.before, after: after ?? null, ok: pg.result === 'undone', answer: 'Match Watchful undo: ' + w.text, by_user: who.id, by_email: who.email });
+            before, sent: saved.before, after: after ?? null, ok: pg.result === 'undone', answer: 'Match Watchful undo: ' + w.text + (sends === 2 ? ' (sent twice)' : ''), by_user: who.id, by_email: who.email });
           continue;
         }
         let target: any, activating = false;
@@ -367,14 +465,30 @@ Deno.serve(async request => {
         }
         const isSame = same(target, before);
         if (action === 'preview') { pg.result = isSame ? 'matches' : 'would_change'; continue; }
+        // What an earlier try in this same press saved for this setting, when it sent a save.
+        const sentEarlier: any = run.cameras.find((x: any) => x.id === cam.id)?.pages?.[name];
+        if (isSame && sentEarlier?.attempted === true && sentEarlier.verification === 'outcome_unknown') {
+          // The earlier try sent this save and lost the camera's answer. The camera shows it now: judge it as a readback.
+          const ok = name === 'intrusion' ? same(before, sentEarlier.sent) && M.matches('intrusion', before, armed!) : M.outputsMatch(before, armed!, sentEarlier.sent);
+          Object.assign(sentEarlier, { after: before, written: true, ok, checked_at: pg.checked_at, verification: ok ? 'verified' : 'readback_mismatch' });
+          try { await save(); } catch { warn('The camera was read back, but the saved change record could not be updated.'); }
+          pg.result = ok ? 'matched' : 'not_confirmed';
+          await logChange({ camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, setting: P.key,
+            before: sentEarlier.before, sent: sentEarlier.sent, after: before, ok, answer: 'Match Watchful: read back on a second try', by_user: who.id, by_email: who.email });
+          if (!ok) { uncertainWrite = true; pg.note = 'The camera read back different settings from the requested change. Review its times, switches and warning settings.'; }
+          continue;
+        }
         if (isSame) { pg.result = 'matches'; continue; }
         if (uncertainWrite) { pg.result = 'held'; pg.note = 'The earlier save on this camera could not be verified, so this setting was left unchanged. Verify and review the camera first.'; continue; }
-        // apply: save the camera's own value first
+        if (!timeLeft(20000)) { pg.result = 'held'; pg.note = OUT_OF_TIME; unsettled = true; continue; }
+        // apply: save the camera's own value first. A second try keeps the first try's original, so Undo still goes all the way back.
         const rc: any = run.cameras.find((x: any) => x.id === cam.id) ?? (run.cameras.push({ id: cam.id, camera: cam.device_name, pages: {} }), run.cameras[run.cameras.length - 1]);
-        rc.pages[name] = { before, sent: target, written: false, attempted: false };
+        const original = sentEarlier?.attempted === true ? sentEarlier.before : before;
+        rc.pages[name] = { before: original, sent: target, written: sentEarlier?.written === true, attempted: sentEarlier?.attempted === true };
         await save();
         const current = await read(P.path).catch(() => undefined);
         if (current === undefined || current === null || !same(current, before)) {
+          offer = true;
           pg.result = 'held'; pg.note = 'The camera changed or could not be reread while preparing the change. Verify again before applying.';
           pg.checked_at = new Date().toISOString();
           observedView(pg, name, current);
@@ -405,22 +519,29 @@ Deno.serve(async request => {
         }
         rc.pages[name].attempted = true;
         await save();
-        let w: any;
-        try { w = await put(s, P.path, target); }
-        catch (e) { w = { http: 0, code: null, text: plainError(e) }; }
-        const after = await read(P.path).catch(() => undefined);
+        let w: any, after: any, sends = 0;
+        for (;;) {
+          sends++;
+          try { w = await put(s, P.path, target); }
+          catch (e) { w = { http: 0, code: null, text: plainError(e) }; }
+          after = await read(P.path).catch(() => undefined);
+          // The camera still shows exactly what it had and did not say no: the save did not land. Send it once more.
+          const refusedIt = w.http !== 0 && !(w.http === 200 && w.code === 0);
+          if (sends === 2 || refusedIt || after === undefined || after === null || !same(after, before) || !timeLeft(25000)) break;
+          await pause(RETRY_MS); await freshSignIn();
+        }
         pg.checked_at = new Date().toISOString();
         observedView(pg, name, after);
         if (who.lab && body.raw === true) pg.raw_after = after ?? null;
         if (name === 'intrusion') nativePlan = after;
         const took = w.http === 200 && w.code === 0;
         const ok = name === 'intrusion' ? same(after, target) && M.matches('intrusion', after, armed!) : M.outputsMatch(after, armed!, target);
-        rc.pages[name] = { before, sent: target, after: after ?? null, attempted: true, written: took || after !== undefined && after !== null && !same(after, before), ok,
-          checked_at: pg.checked_at, verification: ok ? 'verified' : after === undefined || after === null ? 'outcome_unknown' : 'readback_mismatch', answer: w.text };
+        rc.pages[name] = { before: original, sent: target, after: after ?? null, attempted: true, written: took || sentEarlier?.written === true || after !== undefined && after !== null && !same(after, before), ok,
+          checked_at: pg.checked_at, verification: ok ? 'verified' : after === undefined || after === null ? 'outcome_unknown' : 'readback_mismatch', answer: w.text + (sends === 2 ? ' (sent twice)' : '') };
         try { await save(); } catch { warn('The camera was read back, but the saved change record could not be updated.'); }
         pg.result = ok ? 'matched' : 'not_confirmed';
         await logChange({ camera_device_id: cam.id, unit_key: unit, camera: cam.device_name, setting: P.key,
-          before, sent: target, after: after ?? null, ok, answer: 'Match Watchful: ' + w.text, by_user: who.id, by_email: who.email });
+          before, sent: target, after: after ?? null, ok, answer: 'Match Watchful: ' + w.text + (sends === 2 ? ' (sent twice)' : ''), by_user: who.id, by_email: who.email });
         if (!ok) uncertainWrite = true;
         if (!ok) pg.note = after === undefined || after === null ? 'The save outcome is unknown because the camera did not read back. Verify before trying again.' : 'The camera read back different settings from the requested change. Review its times, switches and warning settings.';
         if (!ok && name === 'outputs' && M.outputsMatch(after, armed!) &&
@@ -445,17 +566,31 @@ Deno.serve(async request => {
       }
       if (out.legacy_verified && !M.comparisonSafe(legacy)) warn('The older comparison cannot correctly count this plan’s disabled periods. Its saved result is not current verification.');
       if (!out.compare_refreshed) out.compare_note = 'The saved comparison was not refreshed for this camera. Use this live read and review any warnings.';
-      const rs = Object.values(out.pages).map((p: any) => p.result);
-      out.result = rs.every((r: string) => ['matches', 'matched', 'not_supported', 'undone', 'nothing_to_undo'].includes(r)) ? (action === 'preview' ? 'matches' : action === 'undo' ? 'undone' : 'matched')
-        : rs.some((r: string) => r === 'not_confirmed' || r === 'undo_not_confirmed') ? 'needs_a_person'
-        : rs.includes('would_change') && !rs.some((r: string) => ['held', 'not_read'].includes(r)) ? 'would_change' : 'partly';
-      if (out.warnings.length && ['matches', 'matched'].includes(out.result)) out.result = 'partly';
-      if (out.warnings.length) out.note = out.warnings.join(' ');
+      if (earlier) for (const name of Object.keys(earlier.pages)) out.pages[name] = laterPage(earlier.pages[name], out.pages[name]);
+      verdict(out);
     } catch (e) {
-      out.result = 'failed'; out.note = plainError(e);
-      const rc = run.cameras.find((x: any) => x.id === cam.id);
-      if (rc) { rc.error = out.note; try { await save(); } catch { /* */ } }
+      const note = plainError(e), quiet = /did not answer|stopped answering/.test(note);
+      if (earlier) {
+        // The second try could not reach the camera. What the first try found still stands.
+        out = { ...earlier, tries: pass, warnings: [...earlier.warnings] };
+        if (quiet) lost++;
+        else { out.warnings.push(note); out.note = out.warnings.join(' '); offer = earlier.again === true; }
+      } else {
+        out.result = 'failed'; out.note = note;
+        if (quiet) lost++;
+        const rc = run.cameras.find((x: any) => x.id === cam.id);
+        if (rc) { rc.error = out.note; try { await save(); } catch { /* */ } }
+      }
     }
+    // Another try is worth it only when the camera's own settings did not stand in the way: an answer was lost, the press
+    // ran short of time, or a save could not be confirmed. Start over is offered for the same cases.
+    const finished = ['matches', 'matched', 'undone', 'would_change'].includes(out.result);
+    const unconfirmed = Object.values(out.pages).some((p: any) => p?.result === 'not_confirmed' || p?.result === 'undo_not_confirmed');
+    out.again = !finished && (lost > 0 || unsettled || unconfirmed || offer);
+    if (finished || !(lost > 0 || unsettled) || pass === 2 || !timeLeft(30000)) break;
+    await pause(RETRY_MS * 2);
+   }
+   results.push(out);
   }
   if (action === 'undo') {
     for (const saved of undoTargets) {
@@ -467,7 +602,7 @@ Deno.serve(async request => {
   }
   if (action === 'apply') {
     run.status = results.every(r => r.result === 'matched') ? 'matched' : results.some(r => r.result === 'needs_a_person') ? 'needs_a_person' : 'partly';
-    run.summary = results.map(r => ({ id: r.id, camera: r.camera, result: r.result, note: r.note ?? null,
+    run.summary = results.map(r => ({ id: r.id, camera: r.camera, result: r.result, note: r.note ?? null, again: r.again === true, tries: r.tries ?? 1,
       checked_at: r.checked_at ?? null, warnings: r.warnings, compare_refreshed: r.compare_refreshed,
       pages: Object.fromEntries(Object.entries(r.pages).map(([k, v]: any) => [k, { result: v.result, note: v.note ?? null, checked_at: v.checked_at ?? null }])) }));
     try { await save(); } catch { /* the cameras are logged in the camera settings log too */ }
@@ -478,7 +613,7 @@ Deno.serve(async request => {
   }
   const compareRefreshed = watchfulSaved && results.every(r => r.compare_refreshed);
   return reply({ ok: true, action, unit, live: mayWrite, run_id: run.id ?? undoRun?.id ?? null, checked_at: new Date().toISOString(),
-    watchful_checked_at: watchfulCheckedAt, compare_refreshed: compareRefreshed,
+    watchful_checked_at: watchfulCheckedAt, compare_refreshed: compareRefreshed, start_over: action !== 'preview' && results.some(r => r.again === true),
     compare_note: compareRefreshed ? null : action === 'undo' ? 'Restored camera readings were checked. Use Verify now to reread Watchful and refresh the full comparison.' : 'The saved comparison could not be fully refreshed. This live result is separate from older comparison readings.',
     site: site ? { name: site.name, week: M.weekLines(armed!) } : null, cameras: results });
 });

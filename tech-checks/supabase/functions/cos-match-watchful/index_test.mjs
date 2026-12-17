@@ -77,7 +77,7 @@ function harness(options = {}) {
         const run = copy(args.p); run.id ??= nextRun++; state.runs.set(run.id, run); return {data: run.id, error: null};
       }
       if (name === 'cos_match_watchful_get_v1') return {data: copy(state.runs.get(args.p_id))};
-      if (name === 'cos_match_watchful_last_v1') return {data: null};
+      if (name === 'cos_match_watchful_last_v1') return {data: copy(options.lastRun?.(state) ?? null)};
       if (name === 'cos_match_watchful_undone_v1') {state.undone.push(copy(args)); return {data: null};}
       if (name === 'cos_cam_setting_log_v1') {state.log.push(copy(args.p)); return {data: 1};}
       if (name === 'cos_sched_plan_save_v1') {state.storedPlans.push(...copy(args.p_rows)); return {data: args.p_rows.length, error: null};}
@@ -97,6 +97,7 @@ function harness(options = {}) {
       const count = (state.reads.get(url.pathname) || 0) + 1; state.reads.set(url.pathname, count);
       options.beforeRead?.(url.pathname, count, state);
       if (options.failRead?.(url.pathname, count, state)) throw new Error('simulated camera timeout');
+      if (options.dropSignIn?.(url.pathname, count, state)) return new Response('', {status: 401});
       const data = copy(pages.get(url.pathname));
       return json(data === undefined ? {ResponseCode: 1} : {ResponseCode: 0, Data: data});
     }
@@ -111,15 +112,17 @@ function harness(options = {}) {
     return json({ResponseCode: 0, ResponseString: 'Succeed'});
   };
   runInNewContext(compiled, {
-    Deno: {env: {get: k => ({SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'fixture-service', SUPABASE_ANON_KEY: 'fixture-anon', MATCH_WATCHFUL_LIVE: options.liveOff ? 'off' : 'on', WATCHFUL_BOT_EMAIL: 'fixture@example.test', WATCHFUL_BOT_PASSWORD: 'fixture-password'})[k]}, serve: fn => {state.handler = fn;}},
+    Deno: {env: {get: k => ({SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'fixture-service', SUPABASE_ANON_KEY: 'fixture-anon', MATCH_WATCHFUL_LIVE: options.liveOff ? 'off' : 'on', MATCH_WATCHFUL_RETRY_MS: '0', MATCH_WATCHFUL_BUDGET_MS: options.budgetMs === undefined ? undefined : String(options.budgetMs), WATCHFUL_BOT_EMAIL: 'fixture@example.test', WATCHFUL_BOT_PASSWORD: 'fixture-password'})[k]}, serve: fn => {state.handler = fn;}},
     createClient: () => db,
     crypto: {getRandomValues: webcrypto.getRandomValues.bind(webcrypto), subtle: {digest: async (alg, data) => {const b = createHash(alg.toLowerCase()).update(data).digest(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);}}},
     CAM_PORTS: [80, 1400, 1500, 1600, 1700], LOGIN: L + 'Login', M,
-    login: async (f, host, port, u, p) => ({f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p}),
-    get: async (s, path) => ({json: await (await s.f(s.base + path, {method: 'GET'})).json()}),
+    login: async (f, host, port, u, p) => {state.events.push('camera:signIn'); return {f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p};},
+    get: async (s, path) => {const res = await s.f(s.base + path, {method: 'GET'}); return {http: res.status, json: await res.json().catch(() => null)};},
     signIn: async () => {state.events.push('watchful:signIn'); return 'fixture-token';},
-    readSite: async (_token, pid) => {state.events.push('watchful:readSite'); state.pid = pid; return {id: options.returnedId ?? SITE, name: 'Lab site', tz: Object.hasOwn(options, 'tz') ? options.tz : 'America/Chicago', archived: !!options.archivedSite, armed: copy(options.armed || allDay)};},
-    fetch: mockedFetch, URL, Response, Request, Headers, TextEncoder, AbortSignal, Uint8Array,
+    readSite: async (_token, pid) => {state.events.push('watchful:readSite'); state.pid = pid;
+      const lostRead = options.watchfulFailure?.(state.events.filter(e => e === 'watchful:readSite').length); if (lostRead) throw new Error(lostRead);
+      return {id: options.returnedId ?? SITE, name: 'Lab site', tz: Object.hasOwn(options, 'tz') ? options.tz : 'America/Chicago', archived: !!options.archivedSite, armed: copy(options.armed || allDay)};},
+    fetch: mockedFetch, URL, Response, Request, Headers, TextEncoder, AbortSignal, Uint8Array, setTimeout,
   });
   return {
     state,
@@ -260,7 +263,11 @@ test('missing readback after a PUT never becomes verified success or an invented
   assert.equal(cam.result, 'needs_a_person'); assert.equal(r.body.compare_refreshed, false);
   assert.equal(cam.pages.intrusion.result, 'not_confirmed'); assert.match(cam.pages.intrusion.note, /outcome is unknown/);
   assert.deepEqual(cam.pages.intrusion.now, []);
-  assert.equal(cam.pages.outputs.result, 'held'); assert.equal(h.state.puts.length, 1);
+  // Once an answer is lost for good the camera has gone quiet: nothing more is asked or saved in that try, and the second
+  // try (same press) learns nothing new, so the first try's verdict stands and Start over is offered.
+  assert.equal(cam.pages.outputs.result, 'not_read'); assert.match(cam.pages.outputs.note, /stopped answering/);
+  assert.equal(h.state.puts.length, 1); assert.equal(cam.tries, 2);
+  assert.equal(cam.again, true); assert.equal(r.body.start_over, true);
   assert.ok(h.state.log.every(x => x.ok === false && x.after === null));
   assert.equal([...h.state.runs.values()][0].cameras[0].pages.intrusion.verification, 'outcome_unknown');
 });
@@ -285,6 +292,8 @@ test('a concurrent change after backup is preserved and stops a stale page write
   assert.match(r.body.cameras[0].pages.intrusion.note, /changed or could not be reread/);
   assert.equal(h.state.puts.some(x => x.path === P.intrusion), false);
   assert.equal(h.state.pages.get(P.intrusion).Enabled, 0);
+  // COS does not try again by itself over someone else's change; the person is offered Start over.
+  assert.equal(r.body.cameras[0].tries, 1); assert.equal(r.body.cameras[0].again, true); assert.equal(r.body.start_over, true);
 });
 
 test('a failure to store the original prevents camera writes', async () => {
@@ -912,4 +921,159 @@ test('a newly active override or changed detection blocks warning activation jus
     assert.equal(cam.pages.outputs.result, 'held');
     assert.equal(h.state.puts.length, 0);
   }
+});
+
+// ---------- a press that recovers by itself, and Start over (James, 17 Dec 2026)
+const count = (h, event) => h.state.events.filter(e => e === event).length;
+const applyLab = {action: 'apply', unit: 'HELIOS 012'};
+
+test('an answer lost once on the cellular link is asked for again and the press still matches', async () => {
+  const h = harness({armed, failRead: (path, n) => path === P.outputs && n === 1});
+  const r = await h.call(applyLab); const cam = r.body.cameras[0];
+  assert.equal(cam.result, 'matched'); assert.equal(cam.tries, 1); assert.equal(cam.again, false);
+  assert.equal(r.body.start_over, false); assert.equal(h.state.puts.length, 2);
+});
+
+test('a camera that drops the sign-in is signed in again with the accepted password and read again', async () => {
+  const h = harness({armed, dropSignIn: (path, n) => path === P.outputs && n === 1});
+  const r = await h.call(applyLab);
+  assert.equal(r.body.cameras[0].result, 'matched'); assert.equal(count(h, 'camera:signIn'), 2);
+  assert.equal(r.body.cameras[0].tries, 1); assert.equal(h.state.puts.length, 2);
+});
+
+test('a camera that says no to a page from the start is not asked again or treated as a lost answer', async () => {
+  const h = harness({armed, pages: {[P.caps]: undefined}}); const r = await h.call({action: 'preview', unit: 'HELIOS 012'});
+  assert.equal(h.state.reads.get(P.caps), 1); assert.equal(r.body.cameras[0].tries, 1); assert.equal(count(h, 'camera:signIn'), 1);
+});
+
+test('a camera that goes quiet late in a press gets one more whole try, without a second save', async () => {
+  const h = harness({armed, failRead: (path, n) => path === P.legacy && n <= 2});
+  const r = await h.call(applyLab); const cam = r.body.cameras[0];
+  assert.equal(cam.result, 'matched'); assert.equal(cam.tries, 2); assert.equal(cam.again, false);
+  assert.equal(cam.pages.intrusion.result, 'matched'); assert.equal(cam.pages.outputs.result, 'matched');
+  assert.equal(h.state.puts.length, 2); assert.equal(cam.legacy_verified, true); assert.equal(r.body.compare_refreshed, true);
+  assert.equal(r.body.start_over, false); assert.equal([...h.state.runs.values()][0].status, 'matched');
+});
+
+test('a save whose answer was lost is confirmed by the second try, keeps the true original and can be undone', async () => {
+  const original = fullPlan(); let failures = 0;
+  const h = harness({armed, failRead: (path, _n, state) => path === P.intrusion && state.puts.length === 1 && ++failures <= 2});
+  const r = await h.call(applyLab); const cam = r.body.cameras[0];
+  assert.equal(cam.result, 'matched'); assert.equal(cam.tries, 2); assert.equal(r.body.start_over, false);
+  assert.equal(h.state.puts.filter(x => x.path === P.intrusion).length, 1, 'the save is not sent twice when the camera shows it');
+  assert.equal(h.state.puts.filter(x => x.path === P.outputs).length, 1);
+  const saved = [...h.state.runs.values()][0].cameras[0].pages;
+  assert.equal(saved.intrusion.verification, 'verified'); assert.equal(saved.intrusion.ok, true);
+  assert.deepEqual(saved.intrusion.before, original);
+  const rows = h.state.log.filter(x => x.setting === 'intrusionPlan');
+  assert.deepEqual(rows.map(x => x.ok), [false, true]); assert.match(rows[1].answer, /second try/);
+  const undo = await h.call({action: 'undo', run_id: r.body.run_id});
+  assert.equal(undo.body.cameras[0].result, 'undone'); assert.deepEqual(h.state.pages.get(P.intrusion), original);
+  assert.equal(h.state.undone.length, 1);
+});
+
+test('when the second try cannot reach the camera, what the first try found still stands and Start over is offered', async () => {
+  const h = harness({armed, failRead: (path, n) => (path === P.legacy && n <= 2) || (path === P.info && n >= 2)});
+  const r = await h.call(applyLab); const cam = r.body.cameras[0];
+  assert.equal(cam.tries, 2); assert.equal(cam.pages.intrusion.result, 'matched'); assert.equal(cam.pages.outputs.result, 'matched');
+  assert.equal(cam.result, 'partly'); assert.equal(cam.again, true); assert.equal(r.body.start_over, true);
+  assert.equal(h.state.puts.length, 2);
+  const summary = [...h.state.runs.values()][0].summary[0];
+  assert.equal(summary.again, true); assert.equal(summary.tries, 2);
+});
+
+test('a save the camera acknowledged but did not keep is sent once more, and an explicit refusal is not', async () => {
+  const kept = harness({armed, afterPut: (path, sent, state) => path === P.intrusion && state.puts.filter(x => x.path === path).length === 1 ? copy(state.pages.get(path)) : sent});
+  const r = await kept.call(applyLab);
+  assert.equal(r.body.cameras[0].result, 'matched');
+  assert.equal(kept.state.puts.filter(x => x.path === P.intrusion).length, 2);
+  assert.match(kept.state.log.find(x => x.setting === 'intrusionPlan').answer, /sent twice/);
+  assert.equal(kept.state.log.find(x => x.setting === 'intrusionPlan').ok, true);
+  const refused = harness({armed, rejectPut: path => path === P.intrusion});
+  const no = await refused.call(applyLab);
+  assert.equal(refused.state.puts.filter(x => x.path === P.intrusion).length, 1);
+  assert.equal(no.body.cameras[0].pages.intrusion.result, 'not_confirmed');
+  assert.equal(no.body.cameras[0].again, true); assert.equal(no.body.cameras[0].tries, 1);
+});
+
+test('a press that is out of time starts no camera and no save, and says to start over', async () => {
+  const h = harness({armed, budgetMs: 0}); const r = await h.call(applyLab); const cam = r.body.cameras[0];
+  assert.equal(r.status, 200); assert.equal(cam.result, 'partly'); assert.match(cam.note, /Start over/);
+  assert.equal(cam.again, true); assert.equal(r.body.start_over, true);
+  assert.equal(h.state.puts.length, 0); assert.equal(count(h, 'camera:signIn'), 0);
+  assert.equal([...h.state.runs.values()][0].status, 'partly');
+  const done = harness({armed}); const applied = await done.call(applyLab);
+  const lateUndo = harness({armed, budgetMs: 0}); lateUndo.state.runs.set(applied.body.run_id, done.state.runs.get(applied.body.run_id));
+  const u = await lateUndo.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(u.body.cameras[0].again, true); assert.equal(lateUndo.state.undone.length, 0); assert.equal(lateUndo.state.puts.length, 0);
+});
+
+test('one press per unit at a time; a press that died stops blocking and offers Start over', async () => {
+  const fresh = new Date(Date.now() - 20000).toISOString(), stale = new Date(Date.now() - 600000).toISOString();
+  const busy = harness({armed, lastRun: () => ({id: 3, at: fresh, status: 'running', by: 'owner@example.test', summary: null, undone_at: null})});
+  const r = await busy.call(applyLab);
+  assert.equal(r.status, 409); assert.equal(r.body.busy, true); assert.equal(r.body.retry, true); assert.match(r.body.error, /already running/);
+  assert.equal(busy.state.puts.length, 0); assert.equal(busy.state.runs.size, 0); assert.equal(count(busy, 'watchful:signIn'), 0);
+  const last = await busy.call({action: 'last', unit: 'HELIOS 012'});
+  assert.equal(last.body.running, true); assert.equal(last.body.start_over, false);
+  const died = harness({armed, lastRun: () => ({id: 3, at: stale, status: 'running', by: 'owner@example.test', summary: null, undone_at: null})});
+  const lastDied = await died.call({action: 'last', unit: 'HELIOS 012'});
+  assert.equal(lastDied.body.running, false); assert.equal(lastDied.body.start_over, true);
+  assert.equal((await died.call(applyLab)).body.cameras[0].result, 'matched');
+  const preview = await busy.call({action: 'preview', unit: 'HELIOS 012'});
+  assert.equal(preview.status, 200, 'Verify now only reads, so it is never blocked');
+});
+
+test('the last press says whether Start over is worth offering', async () => {
+  const summary = again => [{id: 1, camera: 'Lab camera', result: 'partly', again}];
+  const at = new Date(Date.now() - 600000).toISOString();
+  for (const [row, expected] of [
+    [{id: 4, at, status: 'partly', summary: summary(true), undone_at: null}, true],
+    [{id: 4, at, status: 'partly', summary: summary(false), undone_at: null}, false],
+    [{id: 4, at, status: 'partly', summary: summary(true), undone_at: at}, false],
+    [{id: 4, at, status: 'matched', summary: [{id: 1, result: 'matched'}], undone_at: null}, false],
+    [null, false],
+  ]) {
+    const h = harness({lastRun: () => row}); const r = await h.call({action: 'last', unit: 'HELIOS 012'});
+    assert.equal(r.body.start_over, expected); assert.equal(h.state.puts.length, 0);
+  }
+});
+
+test('Watchful is read once more when its answer is lost, and never after a refused sign-in', async () => {
+  const lost = harness({armed, watchfulFailure: n => n === 1 ? 'watchful: site read failed (HTTP 502)' : null});
+  const r = await lost.call(applyLab);
+  assert.equal(r.status, 200); assert.equal(r.body.cameras[0].result, 'matched'); assert.equal(count(lost, 'watchful:readSite'), 2);
+  const down = harness({armed, watchfulFailure: () => 'watchful: site read failed (HTTP 502)'});
+  const d = await down.call(applyLab);
+  assert.equal(d.status, 502); assert.equal(d.body.retry, true); assert.match(d.body.error, /Start over/);
+  assert.equal(count(down, 'watchful:readSite'), 2); assert.equal(down.state.puts.length, 0); assert.equal(down.state.runs.size, 0);
+  const refused = harness({armed, watchfulFailure: () => 'watchful: password not accepted'});
+  const no = await refused.call(applyLab);
+  assert.equal(no.status, 502); assert.equal(no.body.retry, false); assert.equal(count(refused, 'watchful:signIn'), 1);
+});
+
+test('Undo restores a save whose answer was lost only when the camera shows exactly what was sent', async () => {
+  const original = fullPlan();
+  const options = {armed, failRead: (path, _n, state) => state.puts.some(x => x.path === path)};
+  const h = harness(options); const applied = await h.call(applyLab);
+  assert.equal([...h.state.runs.values()][0].cameras[0].pages.intrusion.verification, 'outcome_unknown');
+  options.failRead = undefined;
+  const sent = copy(h.state.pages.get(P.intrusion));
+  h.state.pages.get(P.intrusion).Days[0].TimeSectionInfos[0].End = '04:00:00';   // someone changed it since
+  const left = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(left.body.cameras[0].pages.intrusion.result, 'left'); assert.match(left.body.cameras[0].pages.intrusion.note, /does not show what was sent/);
+  assert.equal(h.state.undone.length, 0); assert.equal(h.state.puts.length, 1);
+  h.state.pages.set(P.intrusion, sent);
+  const back = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(back.body.cameras[0].pages.intrusion.result, 'undone'); assert.deepEqual(h.state.pages.get(P.intrusion), original);
+  assert.equal(back.body.cameras[0].restore_complete, true); assert.equal(h.state.undone.length, 1);
+});
+
+test('an Undo the camera acknowledged but did not keep is sent once more', async () => {
+  const options = {armed}; const h = harness(options); const original = copy(h.state.pages.get(P.intrusion));
+  const applied = await h.call(applyLab); const before = h.state.puts.length; let dropped = false;
+  options.afterPut = (path, sent, state) => { if (path === P.intrusion && !dropped) { dropped = true; return copy(state.pages.get(path)); } return sent; };
+  const r = await h.call({action: 'undo', run_id: applied.body.run_id});
+  assert.equal(r.body.cameras[0].result, 'undone'); assert.deepEqual(h.state.pages.get(P.intrusion), original);
+  assert.equal(h.state.puts.slice(before).filter(x => x.path === P.intrusion).length, 2); assert.equal(h.state.undone.length, 1);
 });

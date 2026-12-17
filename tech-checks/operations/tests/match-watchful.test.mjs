@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {matchWatchful, previewWatchful, undoWatchful, lastWatchful, parseRun} from '../src/matchWatchful.ts';
-import {mwWord, mwLines, mwSummary, mwCanUndo} from '../src/cosBoard/boardMatch.ts';
+import {mwWord, mwLines, mwSummary, mwCanUndo, mwStartOver} from '../src/cosBoard/boardMatch.ts';
 import {flipAct} from '../src/cosBoard/boardCamSet.ts';
 
 const answer = (status, body) => async () => ({status, json: async () => body});
@@ -71,7 +71,7 @@ test('undo and last send what they should', async () => {
   await lastWatchful('LAB 1', f, 't');
   assert.deepEqual(body, {action: 'last', unit: 'LAB 1'});
   const l = await lastWatchful('LAB 1', answer(200, {ok: true, live: false, last: {id: 3, at: '2026-12-14T05:00:00Z', status: 'matched', site: 'Lab site', by: 'it@example.com', undone_at: null}}), 't');
-  assert.deepEqual(l, {ok: true, data: {live: false, last: {id: 3, at: '2026-12-14T05:00:00Z', status: 'matched', watchful: 'Lab site', by: 'it@example.com', undone: false}}});
+  assert.deepEqual(l, {ok: true, data: {live: false, last: {id: 3, at: '2026-12-14T05:00:00Z', status: 'matched', watchful: 'Lab site', by: 'it@example.com', undone: false}, startOver: false, running: false}});
 });
 
 test('the card says per camera whether it matches, with lights and sound', () => {
@@ -170,4 +170,41 @@ test('the white light switch takes its light warning schedule with it', () => {
   const bools = [{ActID: 25, Enabled: true, ActParam: {Enabled: true}}, {ActID: 29, Enabled: true}];
   flipAct(bools, bools[0]);
   assert.equal(bools[0].Enabled, false); assert.equal(bools[0].ActParam.Enabled, false); assert.equal(bools[1].Enabled, false);
+});
+
+// ---------- Start over (James, 17 Dec 2026: "if it does [fail] there has to be a way to just start over")
+test('a press that could not finish offers Start over, and a finished or blocked one does not', async () => {
+  const unfinished = {...applied, start_over: true, cameras: [applied.cameras[0],
+    {id: 2, camera: 'PTZ', result: 'partly', again: true, tries: 2, note: 'The camera stopped answering before COS could read this setting.',
+      pages: {intrusion: {result: 'matched'}, outputs: {result: 'not_read'}}}]};
+  const r = await matchWatchful('LAB 1', answer(200, unfinished), 't');
+  assert.equal(r.data.startOver, true); assert.equal(r.data.cameras[1].again, true); assert.equal(r.data.cameras[1].tries, 2);
+  assert.equal(mwStartOver(r), true);
+  assert.deepEqual(mwSummary(r.data), {text: '1 of 2 cameras match Watchful. 1 did not finish.', tone: 'err'});
+  assert.equal(mwCanUndo(r.data), true, 'what the press did change can still be put back');
+  const done = await matchWatchful('LAB 1', answer(200, {...applied, cameras: [applied.cameras[0]]}), 't');
+  assert.equal(done.data.startOver, false); assert.equal(mwStartOver(done), false);
+  const preview = await previewWatchful('LAB 1', answer(200, {...unfinished, action: 'preview'}), 't');
+  assert.equal(mwStartOver(preview), false, 'Verify now never changes the button');
+});
+
+test('a press that failed outright offers Start over only when another press can clear it', async () => {
+  const watchful = await matchWatchful('SS 1', answer(502, {error: 'Watchful could not be read just now, so nothing was changed. Press Start over to try again.', retry: true}), 't');
+  assert.equal(mwStartOver(watchful), true);
+  const busy = await matchWatchful('SS 1', answer(409, {error: 'A match is already running on SS 1.', busy: true, retry: true}), 't');
+  assert.equal(busy.busy, true); assert.equal(mwStartOver(busy), true);
+  const gateway = await matchWatchful('SS 1', answer(504, null), 't');
+  assert.equal(mwStartOver(gateway), true);
+  const offline = await matchWatchful('SS 1', async () => { throw new Error('offline'); }, 't');
+  assert.equal(mwStartOver(offline), true);
+  const unlinked = await matchWatchful('SS 1', answer(409, {error: 'COS could not verify one confirmed Watchful site for this unit.', unlinked: true}), 't');
+  assert.equal(mwStartOver(unlinked), false);
+  const refused = await matchWatchful('SS 1', answer(502, {error: 'Watchful could not be read just now.', retry: false}), 't');
+  assert.equal(mwStartOver(refused), true, 'a server error without a camera change can always be tried again');
+  assert.equal(mwStartOver(null), false);
+});
+
+test('the last press carries whether Start over is offered when the card opens', async () => {
+  const l = await lastWatchful('LAB 1', answer(200, {ok: true, live: true, start_over: true, running: false, last: {id: 9, at: '2026-12-17T12:40:00Z', status: 'partly', site: 'Lab site', by: 'owner@example.com', undone_at: null}}), 't');
+  assert.equal(l.data.startOver, true); assert.equal(l.data.running, false);
 });
