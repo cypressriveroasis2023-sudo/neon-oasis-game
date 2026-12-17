@@ -88,3 +88,10 @@ something to put back.
 
 Roll back: redeploy the four files from `d5e04879c7d47b7946bac709c9c0c28c79b1ad1c` (v11). `MATCH_WATCHFUL_LIVE=off`
 still puts writes back to the lab unit only.
+
+## Live
+
+17 Dec 2026, about 11:41 AM CT, on James's "Yes": #867 merged at `fca1cc960e22b126292e917b7e2bffbd4f1f393a`, then
+`cos-match-watchful` v12 deployed as a one-line loader pinned to that commit (`verify_jwt` off). `match.ts`, `watchful.ts`
+and `camera.ts` at that commit are byte for byte the v11 files. No press was running. An unauthenticated call answered
+401. A next change must redeploy with a new pin.
