@@ -65,7 +65,7 @@ Until step 3 nobody sees a button. If step 3 lands before step 1, the button ans
 - A second try right after was refused (`too_soon`, 409) and wrote no row.
 - About 90 seconds later the firmware function's read-only lab check signed in to all three HELIOS 012 cameras; Cam 001
   showed its own serial and the same firmware as before. Not measured: how long the camera was off (its uptime was not read).
-- Pull request #860 merged at `9bc8e85` (13:42 UTC), which publishes the button.
+- Pull request #860 merged at `9bc8e85` (13:41 UTC), which publishes the button.
 - The pull request's long `verify` check failed only on the four App.tsx / it-daily-mode pins that also fail on `main`.
 
 ## Rollback
