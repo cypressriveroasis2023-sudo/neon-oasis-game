@@ -2,7 +2,7 @@
 'use strict';
 const panel=new URLSearchParams(location.search).get('panel')==='1'&&window.parent!==window;
 if(panel){document.documentElement.classList.add('vision-panel');const all=document.getElementById('all'),knowledge=document.getElementById('knowledge');all.setAttribute('aria-label','Employee activity');all.textContent='Activity';knowledge.setAttribute('aria-label','Shared knowledge');knowledge.textContent='Knowledge';}
-const eye='./operations/dist/resources/vision-eye-round.svg';
+const eye='./ask-vision-robot.png?v=robot-20261217';
 const $=id=>document.getElementById(id), URL='https://goqrnolcvqnirjmzaeyk.supabase.co';
 const client=window.supabase?.createClient(URL,'sb_publishable__URX6fCOr6KVvGsUsGS7wA_a1AmU7Rw');
 const el=(name,text,cls)=>{const n=document.createElement(name);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n};

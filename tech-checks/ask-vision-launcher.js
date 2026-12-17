@@ -2,7 +2,7 @@
 // Operations iframe. The server, not the launcher, grants access or answers.
 const $=id=>document.getElementById(id);
 const API='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-ask-vision';
-const eye='./operations/dist/resources/vision-eye-round.svg';
+const eye='./ask-vision-robot.png?v=robot-20261217';
 const launch=document.createElement('button');
 launch.id='cosAskVisionEye';launch.type='button';launch.hidden=true;
 launch.setAttribute('aria-label','Open Ask Vision');launch.setAttribute('aria-haspopup','dialog');launch.setAttribute('aria-expanded','false');

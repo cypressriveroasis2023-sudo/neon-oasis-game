@@ -82,24 +82,24 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 /* --- welcome hero: cinematic orbiting eye --- */
 .welcome{animation:av-rise .6s cubic-bezier(.2,.7,.2,1) both}
 @keyframes av-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-.welcome-orbit{width:140px;height:140px;background:radial-gradient(circle,#b91c3640,transparent 66%);box-shadow:0 0 70px #d83b5233,inset 0 0 40px #d8bf8a14}
+.welcome-orbit{width:140px;height:140px;background:radial-gradient(circle,#c01f3a66,transparent 64%);box-shadow:0 0 80px #d83b5244,inset 0 0 44px #d83b5218}
 .welcome-orbit::before{inset:0;border:1px solid #d8bf8a3a;box-shadow:inset 0 0 24px #d8bf8a18}
 .welcome-orbit::after{inset:10px;border:1px dashed #d83b5277;animation:vision-orbit 34s linear infinite}
 /* extra conic sweep ring */
 .welcome-orbit{position:relative}
-.welcome-orbit > img{z-index:2;animation:av-breathe 4.8s ease-in-out infinite;will-change:transform,filter}
-@keyframes av-breathe{0%,100%{transform:scale(1);filter:drop-shadow(0 0 12px #d83b5266) drop-shadow(0 0 4px #d8bf8a55)}50%{transform:scale(1.045);filter:drop-shadow(0 0 22px #d83b5299) drop-shadow(0 0 7px #d8bf8a88)}}
-.welcome-orbit::before{background:conic-gradient(from 0deg,transparent 0 78%,#d8bf8a55 88%,transparent);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));animation:vision-orbit 12s linear infinite}
+.welcome-orbit > img{z-index:2;width:76%;height:76%;border-radius:50%;object-fit:cover;object-position:50% 42%;box-shadow:0 0 34px #d83b5255,inset 0 0 0 1px rgba(255,255,255,.12);animation:av-breathe 4.8s ease-in-out infinite;will-change:transform,filter}
+@keyframes av-breathe{0%,100%{transform:scale(1);filter:drop-shadow(0 0 14px #d83b5255)}50%{transform:scale(1.04);filter:drop-shadow(0 0 26px #ff3350aa)}}
+.welcome-orbit::before{background:conic-gradient(from 0deg,transparent 0 74%,#ff3b58aa 86%,transparent);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));animation:vision-orbit 12s linear infinite}
 .welcome h2{font-size:clamp(26px,4.4vw,36px);background:linear-gradient(94deg,#fff,#efe6cf 55%,#d8bf8a);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
 .welcome .eyebrow{color:var(--gold);text-shadow:0 0 14px #d8bf8a44}
 
 /* --- quick action tiles: glass + lit tone icon + sheen on hover --- */
 .quick{gap:12px}
 .quick button{position:relative;overflow:hidden;border:1px solid rgba(216,191,138,.18);background:linear-gradient(150deg,rgba(32,38,50,.9),rgba(19,23,31,.92));border-radius:16px;min-height:76px;padding:13px;transition:transform .16s cubic-bezier(.2,.7,.2,1),box-shadow .2s,border-color .16s}
-.quick button:nth-child(1){--tone:#4f9dff}  /* COS cameras blue */
-.quick button:nth-child(2){--tone:#2fd3a6}  /* COS tech green */
-.quick button:nth-child(3){--tone:#b18cff}  /* COS map violet */
-.quick button:nth-child(4){--tone:#ff9b50}  /* COS alert amber */
+.quick button:nth-child(1){--tone:#fb4f63}  /* COS red */
+.quick button:nth-child(2){--tone:#ff6a4d}  /* ember */
+.quick button:nth-child(3){--tone:#e24d7a}  /* rose */
+.quick button:nth-child(4){--tone:#ff9b50}  /* warm amber */
 .quick button::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 55%,transparent),transparent 55%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.5;transition:opacity .2s}
 .quick button::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.12),transparent);transform:skewX(-18deg);transition:left .5s ease;pointer-events:none}
 .quick button:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--tone) 60%,transparent);box-shadow:0 18px 34px -16px color-mix(in srgb,var(--tone) 75%,transparent)}
