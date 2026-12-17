@@ -9,7 +9,7 @@ test('Service phone completes a signed morning from its tile, one inventory answ
   await mountServiceBasics(page);
   await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
   const panel = page.locator('[data-sh-phone]');
-  await expect(panel.locator('.sh-tiles button:visible')).toHaveCount(3);
+  await expect(panel.locator('.sh-tiles button:visible')).toHaveCount(4);
   await panel.getByRole('button',{name:/Start my day/}).click();
   await page.getByRole('dialog').getByRole('button',{name:/Truck and trailer inspection/}).click();
   await page.locator('#wlInspection [data-wl-vehicle="own"]').click();
@@ -50,7 +50,10 @@ test('Service phone completes a signed morning from its tile, one inventory answ
   await expect(panel).toBeVisible();
   const saved=await page.evaluate(()=>fixture.calls.filter(c=>c.name==='complete_service_daily_report_v4'));
   expect(saved).toHaveLength(1);expect(saved[0].args.p_photos).toHaveLength(18);
-  await panel.getByRole('button',{name:'Completed',exact:true}).click();
+  // the Start my day tile says so, and Completed is behind More tools (James, 17 Dec 2026: only the big tiles)
+  await expect(panel.locator('[data-sh-tile="day"]')).toContainText('Done today');
+  await panel.getByRole('button',{name:/More tools/}).click();
+  await page.getByRole('dialog').getByRole('button',{name:/Completed/}).click();
   await expect(page.getByRole('dialog')).toContainText('Daily truck check');
 });
 
