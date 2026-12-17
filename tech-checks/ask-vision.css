@@ -99,12 +99,12 @@ body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
 .quick button{--tone:#fb4f63}  /* all red — talking to Vision */
 .quick button::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 55%,transparent),transparent 55%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.5;transition:opacity .2s}
 .quick button::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.12),transparent);transform:skewX(-18deg);transition:left .5s ease;pointer-events:none}
-.quick button:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--tone) 60%,transparent);box-shadow:0 18px 34px -16px color-mix(in srgb,var(--tone) 75%,transparent)}
+.quick button:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--tone) 60%,transparent);box-shadow:0 18px 34px -16px color-mix(in srgb,var(--tone) 75%,transparent),0 0 34px -10px color-mix(in srgb,var(--tone) 65%,transparent)}
 .quick button:hover::before{opacity:1}
 .quick button:hover::after{left:120%}
 .quick-icon{color:#0a0d12;border:0;font-weight:800;width:38px;height:38px;
   background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 85%,#fff),var(--tone) 46%,color-mix(in srgb,var(--tone) 70%,#000));
-  box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone) 72%,transparent),inset 0 1px 0 rgba(255,255,255,.55)}
+  box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone) 75%,transparent),0 0 26px -2px color-mix(in srgb,var(--tone) 70%,transparent),0 0 46px -8px color-mix(in srgb,var(--tone) 60%,transparent),inset 0 1px 0 rgba(255,255,255,.55)}
 .quick strong{letter-spacing:-.01em}
 .quick-arrow{transition:transform .18s,color .18s}
 .quick button:hover .quick-arrow{color:var(--tone);transform:translate(3px,-3px)}
@@ -144,7 +144,7 @@ form{background:linear-gradient(0deg,rgba(14,17,24,.96) 70%,transparent)}
 .welcome-orbit{width:214px;height:214px;border-radius:50%;background:#05070b;overflow:hidden;position:relative;display:grid;place-items:center;box-shadow:0 0 50px #ff001e3a,inset 0 0 0 1px rgba(255,255,255,.08)}
 .welcome-orbit>img{width:100%!important;height:100%!important;border-radius:50%;object-fit:contain;object-position:center;animation:none!important;filter:none;box-shadow:none}
 /* glowing red eyes overlaid on his eyes — same red as his eyes/the tiles — that look around */
-.welcome-orbit::before,.welcome-orbit::after{content:"";display:block!important;position:absolute;inset:auto;border:0;-webkit-mask:none;mask:none;top:39%;width:13%;height:9%;border-radius:50%;z-index:3;pointer-events:none;mix-blend-mode:screen;background:radial-gradient(circle,#fff 0%,#ff2626 30%,#ff0014 56%,rgba(255,0,20,0) 74%);box-shadow:0 0 16px 4px #ff0018cc;animation:av-eyes 5.5s ease-in-out infinite}
+.welcome-orbit::before,.welcome-orbit::after{content:"";display:block!important;position:absolute;inset:auto;border:0;-webkit-mask:none;mask:none;top:40%;width:11%;height:8%;border-radius:50%;z-index:3;pointer-events:none;mix-blend-mode:screen;background:radial-gradient(ellipse at center,rgba(255,40,40,.75) 0%,rgba(255,0,24,.35) 38%,rgba(255,0,24,0) 70%);box-shadow:none;filter:blur(1.5px);animation:av-eyes 5.5s ease-in-out infinite}
 .welcome-orbit::before{left:31.5%}
 .welcome-orbit::after{left:57%}
 @keyframes av-eyes{0%{transform:translateX(0);opacity:.9}12%{opacity:1}24%{transform:translateX(-20%)}40%{transform:translateX(-20%)}54%{transform:translateX(0)}68%{transform:translateX(22%)}84%{transform:translateX(22%)}100%{transform:translateX(0);opacity:.9}}
