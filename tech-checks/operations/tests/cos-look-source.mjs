@@ -1,3 +1,4 @@
+import { beforeReviewedRouterHeader } from './reviewed-router-source.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -10,6 +11,7 @@ export function beforeCosLookSource(name,source){
  const file=manifest.files.find(item=>item.path===name);
  if(!file)return source;
  if(name==='App.tsx'){
+  source=beforeReviewedRouterHeader(source);
   // Reverse only the proposed Owner equipment shortcut presentation before checking the unchanged approved pins.
   for(const [from,to] of [
    ["import {OwnerEquipmentShortcuts} from './OwnerEquipmentShortcuts';\n",""],
