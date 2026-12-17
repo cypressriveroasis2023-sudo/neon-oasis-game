@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {advance,assess,compatible,view,recorderInventory} from './worker.ts';
+import {advance,assess,compatible,view,historyView,lastResult,recorderInventory} from './worker.ts';
 import {step} from './firmware.ts';
 
 const model='ALI-PB50-LUAIS-D',serial='TEST0000000000000001',unit='TEST 101';
@@ -61,8 +61,8 @@ test('download, install, restart, exact target, wrong build, wrong camera, faile
   const j={started_at:recent};
   for(const [state,r] of [
     ['downloading',{progress:step(1042)}],['installing',{progress:step(0)}],['restarting',{progress:step(16)}],
-    ['verifying',{version:null}],['verifying',{serial:null}],['held',{serial:'other',version:latest}],
-    ['held',{model:'other',version:latest}],['held',{version:latest+'X'}],['failed',{progress:step(5)}],
+    ['verifying',{version:null}],['verifying',{serial:null}],['verifying',{serial:'other',version:latest}],
+    ['verifying',{model:'other',version:latest}],['held',{version:latest+'X'}],['failed',{progress:step(5)}],
     ['installing',{version:latest,progress:step(0)}],['verifying',{version:latest,progress:step(16)}],
   ]){
     const calls=await run({j,r});assert.equal(calls.length,1);assert.equal(calls[0].state,state);
@@ -70,7 +70,55 @@ test('download, install, restart, exact target, wrong build, wrong camera, faile
   }
   assert.equal((await run({j:{started_at:new Date(now-31*60000).toISOString()}}))[0].state,'timeout');
 });
-test('no credential, lease or operator details in public view and no fabricated recorder identity',()=>{
+test('slow cellular downloads, lost connections and busy cameras keep the only active slot until a confirmed outcome',async()=>{
+  const j={started_at:new Date(now-45*60_000).toISOString(),state:'downloading',observed:version};
+  for (const [state,r] of [
+    ['downloading',{progress:step(1015)}],['installing',{progress:step(0)}],['restarting',{progress:step(4)}],
+    ['verifying',{progress:step(11)}],['verifying',{progress:null}],['verifying',{progress:step(919)}],
+    ['verifying',{serial:'other'}],['verifying',{version:latest,progress:step(11)}],
+    ['failed',{progress:step(18)}],['verifying',{version:latest}],
+  ]) {
+    const calls=await run({j,r});
+    assert.deepEqual(calls.map(x=>x.state),[state]);
+  }
+  for(const opts of [{registry:async()=>null},{read:async()=>{throw Error('slow link')}}]){
+    const calls=await run({j,opts});
+    assert.deepEqual(calls.map(x=>x.state),['verifying']);
+    assert.match(calls[0].note,/30 minutes/);
+  }
+  for(const [second,state] of [[reading,'timeout'],[{...reading,serial:'other'},'verifying'],
+    [{...reading,version:latest},'verifying'],[{...reading,progress:step(0)},'verifying']]){
+    let reads=0;
+    const opts={read:async(_,before)=>{assert.equal(before,false);return ++reads===1?reading:second;}};
+    assert.deepEqual((await run({j,opts})).map(x=>x.state),[state]);
+    assert.equal(reads,2);
+  }
+  const done=await run({j:{...j,state:'verifying',observed:latest},r:{version:latest}});
+  assert.deepEqual(done.map(x=>x.state),['done']);
+});
+test('only waiting jobs report a valid queue position',()=>{
+  assert.equal(view({...job,state:'queued',queue_position:2}).queue_position,2);
+  assert.equal(view({...job,state:'checking',queue_position:2}).queue_position,null);
+  assert.equal(view({...job,state:'queued',queue_position:-1}).queue_position,null);
+});
+test('activity shows the account label and timestamps without releasing credentials or contact details',()=>{
+  const row={...job,requested_by:'Test Operator',started_at:recent,finished_at:recent,at:recent,
+    by_email:'private@example.invalid',by_user:'private',lease:'private',review_key:'private',key:'log:1'};
+  for(const select of [view,historyView]){
+    const v=select(row);
+    assert.equal(v.requested_by,'Test Operator');
+    assert.equal(v.started_at,recent);
+    assert.equal(select({...row,requested_by:null}).requested_by,null);
+    assert.equal(select({...row,requested_by:row.by_email}).requested_by,null);
+    assert.ok(!JSON.stringify(v).includes('private'));
+  }
+  assert.equal(view(row).finished_at,recent);
+  assert.equal(historyView(row).at,recent);
+  assert.equal(lastResult(camera,[row]).by,'Test Operator');
+  for(const changed of [{id:2},{device_serial:'REPLACED'},{device_model:'OTHER'}])
+    assert.equal(lastResult({...camera,...changed},[row]),null);
+});
+test('no credential or lease in public view and no fabricated recorder identity',()=>{
   const v=view({...job,lease:'private',by_email:'private',by_user:'private'});
   assert.ok(!JSON.stringify(v).includes('private'));
   const rec={...camera,device_type:'NVR',device_name:'Recorder'};

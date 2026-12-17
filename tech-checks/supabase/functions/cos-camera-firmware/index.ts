@@ -5,7 +5,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
 import { step, type Step } from './firmware.ts';
-import { advance, assess, bound, compatible, confirmPreviousInstall, matches, recorderInventory, view, type Camera, type Job, type Reading, type Evidence } from './worker.ts';
+import { advance, assess, bound, compatible, confirmPreviousInstall, historyView, lastResult, matches, recorderInventory, view, type Camera, type Job, type Reading, type Evidence } from './worker.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -18,7 +18,6 @@ const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https:
 const L = '/LAPI/V1.0/System/';
 const INFO = L + 'DeviceInfo', OFFER = L + 'UpgradeInfo', STATUS = L + 'UpdateStatus', UPGRADE = L + 'Upgrade';
 const CHANNELS = '/LAPI/V1.0/Channels/System/DeviceInfos';
-const SETTING = 'Firmware update';
 
 function headers(request: Request): Headers {
   const h = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -108,7 +107,7 @@ Deno.serve(async request => {
     return reply({error:'Only scheduled checks or a lab read are allowed.'},403);
   if (internal && !who.lab) return reply({error:'Internal worker only.'},403);
   if (action === 'start' || action === 'status') return reply({error:unauthorizedStart},409);
-  if (!internal && !['jobs','enqueue','check'].includes(action)) return reply({error:'Unknown action.'},400);
+  if (!internal && !['jobs','history','enqueue','check'].includes(action)) return reply({error:'Unknown action.'},400);
   if ((action === 'check' || action === 'enqueue') && (!unit || unit.length>60))
     return reply({error:'Pick a unit.'},400);
 
@@ -130,6 +129,16 @@ Deno.serve(async request => {
   if (action === 'jobs') {
     try { return reply({ok:true,jobs:(await rpc('cos_fw_list_v1')).map(view)}); }
     catch { return reply({error:'Could not read firmware activity. Try again.'},503); }
+  }
+  if (action === 'history') {
+    const {before=null,key=null}=body;
+    if ((before!==null || key!==null) && (typeof before!=='string' || before.length>40 || !Number.isFinite(Date.parse(before)) ||
+      typeof key!=='string' || !/^(job:[a-f0-9-]{36}|log:[0-9]{1,20})$/.test(key)))
+      return reply({error:'Refresh firmware history and try again.'},400);
+    try {
+      const rows=await rpc('cos_fw_history_v1',{p_before:before,p_key:key});
+      return reply({ok:true,records:rows.slice(0,50).map(historyView),more:rows.length>50});
+    } catch { return reply({error:'Could not read firmware history. Try again.'},503); }
   }
   if (action === 'enqueue') {
     if (!mayRun(unit)) return reply({error:'Firmware updates are switched off for this unit.'},409);
@@ -163,6 +172,8 @@ Deno.serve(async request => {
   if (action === 'tick') {
     try { work = await rpc('cos_fw_claim_v1'); }
     catch { return reply({error:'Queue unavailable.'},503); }
+    if (!Array.isArray(work) || work.length>1)
+      return reply({error:'Expected one firmware camera at a time.'},503);
     if (!work.length) return reply({ok:true,processed:0});
   }
   const {data:cred} = await db.rpc('get_camera_playback_secrets');
@@ -230,9 +241,10 @@ Deno.serve(async request => {
   }
 
   if (action === 'tick') {
-    const results = await Promise.allSettled(work.map(async j => {
+    const [j]=work;
+    try {
       let session: Session | undefined;
-      return advance(j,{
+      const ok=await advance(j,{
         enabled: mayRun(j.unit), evidence:()=>evidence(j.camera_id,j.unit,j.model,j.serial,j.version,j.latest,j.id),
         registry: async () => {
           const {data,error} = await db.from('camera_devices').select(columns).eq('id',j.camera_id).maybeSingle();
@@ -251,15 +263,15 @@ Deno.serve(async request => {
           return w.http===200 && w.code===0 ? 'accepted' : w.http===200 && typeof w.code==='number' ? 'rejected' : 'uncertain';
         },
       });
-    }));
-    const processed=results.filter(r=>r.status==='fulfilled' && r.value).length;
-    return reply({ok:processed===work.length,processed},processed===work.length?200:503);
+      return reply({ok,processed:ok?1:0},ok?200:503);
+    } catch { return reply({ok:false,processed:0},503); }
   }
 
   const {data,error} = await db.from('camera_devices').select(columns).eq('unit_key',unit)
     .eq('activation_state','active').order('device_name');
   if (error) return reply({error:'Camera records unavailable. Check again.'},503);
   const cams = ((data ?? []) as Camera[]).filter(c=>c.device_type!=='NVR' && !/^ALI-(NR|HR)/i.test(c.device_model ?? ''));
+  const history = who.lab || !cams.some(bound) ? [] : await rpc('cos_fw_last_v1',{p_unit:unit}).catch(()=>[]);
   async function check(c: Camera) {
     const row = {id:c.id,camera:c.device_name,model:c.device_model,serial:c.device_serial,verified:false,
       version:null,latest:null,state:'unknown',note:null,progress:null,last:null};
@@ -270,13 +282,11 @@ Deno.serve(async request => {
         note:detector?'Only a Reconeyez provider ID is available. No manufacturer serial or Alibi cloud update.':'This unit record has no individual camera identity. Alibi cloud updates are unavailable.'};
     }
     if (!bound(c)) return {...row,state:'blocked',note:'The camera model or serial could not be verified against inventory.'};
-    const history = await rpc('cos_cam_setting_recent_v1',{p_camera:c.id,p_limit:20}).catch(()=>[]);
-    const l = Array.isArray(history) && history.find(x=>x?.setting===SETTING);
-    const last = l ? {at:l.at,ok:l.ok,by:l.by,before:l.before?.version,after:l.after?.version,result:l.after?.result ?? 'requested'} : null;
+    const last = lastResult(c,Array.isArray(history) ? history : []);
     try {
       const at = new Date().toISOString();
       const r = await read(await open(c,false),c,true);
-      if (!matches(c,r)) return {...row,last,actualModel:r.model,actualSerial:r.serial,state:'blocked',
+      if (!matches(c,r)) return {...row,actualModel:r.model,actualSerial:r.serial,state:'blocked',
         note:'The live model and serial number must both match the camera record.'};
       const gate = await evidence(c.id,c.unit_key,r.model,r.serial,r.version,r.offer?.NewFirmwareVersion).catch(()=>null);
       const repeat = confirmPreviousInstall(r,gate);

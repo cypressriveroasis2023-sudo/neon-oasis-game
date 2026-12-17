@@ -8,6 +8,8 @@ const migration = new URL('../../docs/db-changes/20261215_firmware_queue.sql', i
 const inventoryMigration = new URL('../../docs/db-changes/20261215202218_cos_firmware_inventory.sql', import.meta.url);
 const owner = '00000000-0000-4000-8000-000000000001';
 const offerMigration = new URL('20261215225343_cos_firmware_offer_review.sql', inventoryMigration);
+const activityMigration = new URL('20261216_cos_firmware_activity.sql', inventoryMigration);
+const serialMigration = new URL('20261216_cos_firmware_serial.sql', inventoryMigration);
 const it = '00000000-0000-4000-8000-000000000002';
 const tech = '00000000-0000-4000-8000-000000000003';
 const unit = 'HELIOS 901', other = 'HELIOS 902';
@@ -22,9 +24,12 @@ async function fixture(db, beforeInventory) {
     create role authenticated;
     create role service_role;
     create schema app_private;
-    create table public.profiles(user_id uuid primary key, active boolean, role text, archived_at timestamptz);
+    create table public.profiles(user_id uuid primary key, active boolean, role text, archived_at timestamptz,
+      full_name text, username text);
     insert into public.profiles values
-      ('${owner}',true,'owner',null), ('${it}',true,'it',null), ('${tech}',true,'service',null);
+      ('${owner}',true,'owner',null,'Casey Owner','cowner'),
+      ('${it}',true,'it',null,'Jordan Tech','jtech'),
+      ('${tech}',true,'service',null,'Service User','service');
     create table public.camera_devices(
       id bigint primary key, unit_key text, device_name text, device_serial text, device_model text,
       device_type text default 'IPC', activation_state text default 'active', do_not_use boolean default false,
@@ -34,7 +39,8 @@ async function fixture(db, beforeInventory) {
     );
     create table app_private.camera_setting_changes(
       id bigserial primary key, at timestamptz default now(), camera_device_id bigint, unit_key text,
-      camera text, setting text, ok boolean, before jsonb, sent jsonb, after jsonb, answer text
+      camera text, setting text, ok boolean, before jsonb, sent jsonb, after jsonb, answer text,
+      by_user uuid, by_email text
     );
     create table app_private.test_log(id bigserial, entry jsonb);
     create function public.cos_cam_setting_log_v1(p jsonb) returns bigint language sql as $$
@@ -51,6 +57,21 @@ async function fixture(db, beforeInventory) {
   if (beforeInventory) await beforeInventory();
   await db.exec(readFileSync(inventoryMigration, 'utf8'));
   await db.exec(readFileSync(offerMigration, 'utf8'));
+  await db.exec(readFileSync(activityMigration, 'utf8'));
+  // Exercise the scheduler change without pg_net or any external request.
+  await db.exec(`
+    create schema cron;
+    create table cron.job(jobid bigint, jobname text, command text);
+    create function cron.alter_job(bigint,command text) returns void language sql as $$
+      update cron.job set command=$2 where jobid=$1
+    $$;`);
+  const dispatch=readFileSync(new URL('20261215_firmware_dispatch.sql',migration),'utf8').split('$cron$')[1];
+  await db.query("insert into cron.job values (1,'cos-firmware-pending',$1)",[dispatch]);
+  await db.exec(readFileSync(serialMigration, 'utf8'));
+  const updated=(await db.query('select command from cron.job')).rows[0].command;
+  assert.equal(updated.split('where exists')[0],dispatch.split('where exists')[0]);
+  assert.match(updated,/where j.id=app_private[.]fw_head_v1\(\)/);
+  assert.doesNotMatch(updated,/x.unit=j.unit/);
 }
 
 test('durable firmware queue', async t => {
@@ -71,6 +92,11 @@ test('durable firmware queue', async t => {
   const progress = (job, state, observed = null, percent = null) =>
     rpc('cos_fw_progress_v1($1,$2,$3,$4,$5,$6)', [job.id, job.lease, state, state, observed, percent]);
   const jobs = () => query('select * from app_private.firmware_jobs order by camera_id');
+  const positions = async () => (await rpc('cos_fw_list_v1()'))
+    .filter(j => !j.finished_at).sort((a,b) => a.camera_id-b.camera_id)
+    .map(j => [j.camera_id, j.queue_position]);
+  const history = cursor => cursor ? rpc('cos_fw_history_v1($1,$2)', [cursor.at,cursor.key]) : rpc('cos_fw_history_v1()');
+  const last = key => rpc('cos_fw_last_v1($1)', [key]);
   const inventory = () => query('select * from app_private.firmware_inventory order by camera_id');
   const versions = async () => (await query('select device_version from public.camera_devices order by id')).map(d => d.device_version);
   const batch = async () => (await rpc('cos_fw_inventory_batch_v1()')).map(d => d.id).sort();
@@ -99,8 +125,9 @@ test('durable firmware queue', async t => {
     assert.equal(await progress(job, 'verifying', job.latest), true);
     assert.equal(await progress(job, 'done', job.latest), false);
     await expire(job);
-    const [fresh] = await claim();
-    assert.equal(fresh.id, job.id);
+    const claimed = await claim();
+    assert.deepEqual(claimed.map(j => j.id), [job.id]);
+    const [fresh] = claimed;
     assert.notEqual(fresh.lease, job.lease);
     assert.equal(fresh.state, 'verifying');
     assert.equal(fresh.observed, job.latest);
@@ -130,6 +157,21 @@ test('durable firmware queue', async t => {
     assert.deepEqual(stored.map(i => i.camera_id), [1]);
     assert.equal(stored[0].job_id, (await jobs())[0].id);
     assert.deepEqual(await versions(), [cam(1).latest, null, null, newer]);
+    const existing = await rpc('cos_fw_list_v1()');
+    assert.equal(existing.length, 5);
+    assert.ok(existing.every(j => j.requested_by === 'Casey Owner'));
+    assert.equal(existing.find(j => j.camera_id === 2).serial, 'PREVIOUS-SERIAL');
+  });
+  await t.test('unit cards show the latest result per exact camera and never inherit another serial', async () => {
+    const cards = (await last(unit)).sort((a,b) => a.camera_id-b.camera_id);
+    assert.deepEqual(cards.map(j => [j.camera_id,j.state,j.requested_by]),
+      [[1,'done','Casey Owner'],[3,'failed','Casey Owner']]);
+    assert.deepEqual((await last(other)).map(j => j.camera_id), [4]);
+    assert.doesNotMatch(JSON.stringify(cards), /by_user|by_email|lease|@|00000000-0000-4000/);
+    await db.exec(`update app_private.firmware_jobs set finished_at=finished_at-interval '1 month';
+      update public.camera_devices set device_model='ALI-NEW' where id=1`);
+    assert.deepEqual(await rpc('cos_fw_list_v1()'), []);
+    assert.deepEqual((await last(unit)).map(j => j.camera_id), [3]);
   });
   t.beforeEach(() => db.exec(`
     truncate app_private.firmware_jobs, app_private.test_log,
@@ -146,6 +188,8 @@ test('durable firmware queue', async t => {
       from pg_proc where pronamespace='public'::regnamespace and proname like 'cos_fw_%'`);
     assert.ok(grants.length >= 7);
     assert.ok(grants.some(fn => fn.proname === 'cos_fw_offer_v1'));
+    assert.ok(grants.some(fn => fn.proname === 'cos_fw_history_v1'));
+    assert.ok(grants.some(fn => fn.proname === 'cos_fw_last_v1'));
     for (const fn of grants) assert.deepEqual([fn.anon,fn.signed_in,fn.worker], [false,false,true], fn.proname);
     for (const role of ['anon', 'authenticated']) {
       const exposed = await query(`select relname from pg_class where relnamespace='app_private'::regnamespace
@@ -155,6 +199,94 @@ test('durable firmware queue', async t => {
       assert.deepEqual(await query(`select proname from pg_proc where pronamespace='app_private'::regnamespace
         and proname like 'fw_%' and has_function_privilege($1,oid,'execute')`, [role]), [], role);
     }
+  });
+
+  await t.test('each camera keeps the original account through a rename, refresh and completion', async () => {
+    const batch = await enqueue([{...cam(1), by_user:owner, requested_by:'Forged'}, cam(2)], unit, it);
+    assert.deepEqual(batch.map(j => j.requested_by), ['Jordan Tech','Jordan Tech']);
+    assert.deepEqual(await history(), []);
+    const [job] = await claim();
+    assert.equal(await progress(job, 'starting', job.version), true);
+    await db.exec("update public.profiles set full_name='Another Name' where role='it'");
+    try {
+      const running = await rpc('cos_fw_list_v1()');
+      assert.ok(running.every(j => j.requested_by === 'Jordan Tech'));
+      assert.deepEqual(await history(), []);
+      const fresh = await verifyAgain(job);
+      assert.equal(await progress(fresh, 'done', job.latest), true);
+      const result = await history();
+      assert.equal(result.length, 1);
+      const [h] = result;
+      assert.deepEqual([h.key,h.state,h.requested_by,h.unit,h.camera,h.serial,h.model,h.version,h.latest,h.observed],
+        ['job:'+job.id,'done','Jordan Tech',unit,job.camera,job.serial,job.model,job.version,job.latest,job.latest]);
+      const done = (await rpc('cos_fw_list_v1()')).find(j => j.id === job.id);
+      assert.deepEqual([h.created_at,h.started_at,h.at], [done.created_at,done.started_at,done.finished_at]);
+      assert.doesNotMatch(JSON.stringify(h), /by_user|by_email|lease|@|00000000-0000-4000/);
+    } finally {
+      await db.exec("update public.profiles set full_name='Jordan Tech' where role='it'");
+    }
+  });
+
+  await t.test('blank names fall back to a username or an unknown account, never an email', async () => {
+    await db.exec('begin');
+    try {
+      await db.exec(`update public.profiles set full_name='   ' where role='it';
+        update public.profiles set full_name='Private@example.invalid',username='hidden@example.invalid' where role='owner'`);
+      assert.equal((await enqueue([cam(1)], unit, it))[0].requested_by, 'jtech');
+      assert.equal((await enqueue([cam(4)], other))[0].requested_by, null);
+    } finally {
+      await db.exec('rollback');
+    }
+  });
+
+  await t.test('earlier history includes only firmware results without a queue job and never guesses hardware or people', async () => {
+    const [job] = await enqueue([cam(1)]);
+    const [claimed] = await claim();
+    assert.equal(await progress(claimed, 'held'), true);
+    const log = async (user, email, result, extra = {}, setting = 'Firmware update') => {
+      const [event] = await query(`insert into app_private.camera_setting_changes
+        (camera_device_id,unit_key,camera,setting,ok,before,sent,after,by_user,by_email)
+        values (1,$1,'Cam 1',$2,$3,$4,$5,$6,$7,$8) returning id`,
+      [unit,setting,result !== 'failed',{version:job.version},{target:job.latest,...extra},
+        result ? {result,version:result === 'done' ? job.latest : job.version} : null,user,email]);
+      return 'log:'+event.id;
+    };
+    const done = await log(it, 'private@example.invalid', 'done');
+    const failed = await log(null, 'jtech@example.invalid', 'failed');
+    const lab = await log(null, 'lab test (Firmware)', 'done');
+    const unverified = await log(it, '', 'done', {target:newer});
+    await log(it, '', null);
+    await log(it, '', 'done', {job:job.id});
+    await log(it, '', 'done', {}, 'Another setting');
+    const rows = await history();
+    assert.equal(rows.length, 5);
+    const byKey = Object.fromEntries(rows.map(j => [j.key,j]));
+    assert.equal(byKey['job:'+job.id].state, 'held');
+    assert.equal(byKey[done].state, 'done');
+    assert.equal(byKey[done].requested_by, 'Jordan Tech');
+    assert.equal(byKey[done].serial, null);
+    assert.equal(byKey[done].model, null);
+    assert.equal(byKey[failed].state, 'failed');
+    assert.equal(byKey[failed].requested_by, null);
+    assert.equal(byKey[lab].requested_by, 'Lab test');
+    assert.equal(byKey[unverified].state, 'timeout');
+    assert.doesNotMatch(JSON.stringify(rows), /by_user|by_email|lease|@|00000000-0000-4000/);
+  });
+
+  await t.test('history pages through tied timestamps beyond the recent seven days without gaps', async () => {
+    const all = await query(`insert into app_private.camera_setting_changes
+        (at,camera_device_id,unit_key,camera,setting,ok,before,sent,after,by_user)
+      select now()-interval '1 month',1,$1,'Cam 1','Firmware update',true,$2,$3,$4,$5
+      from generate_series(1,54) returning 'log:'||id as key`, [unit,
+        JSON.stringify({version:cam(1).version}),JSON.stringify({target:cam(1).latest}),
+        JSON.stringify({result:'done',version:cam(1).latest}),it]);
+    const first = await history();
+    assert.equal(first.length, 51);
+    const next = await history(first[49]);
+    assert.equal(next.length, 4);
+    assert.equal(next[0].key, first[50].key);
+    assert.deepEqual([...first.slice(0,50),...next].map(r => r.key), all.map(r => r.key).sort().reverse());
+    assert.deepEqual(await history(next.at(-1)), []);
   });
 
   await t.test('invalid membership, swapped identity or duplicate camera rejects the entire batch', async () => {
@@ -234,24 +366,41 @@ test('durable firmware queue', async t => {
     await assert.rejects(enqueue([{...cam(4), reviewKey}], other));
   });
 
-  await t.test('one camera per unit at a time across workers and operators', async () => {
+  await t.test('one camera across the fleet, even when two operators queue different units', async () => {
     const accepted = await enqueue([cam(1), cam(2)]);
     assert.equal(accepted.length, 2);
     assert.equal(accepted[0].batch, accepted[1].batch);
     await assert.rejects(enqueue([cam(1)]));
     await assert.rejects(enqueue([cam(3)], unit, it));
-    await enqueue([cam(4)], other, it);
+    await db.exec("update app_private.firmware_jobs set created_at=now()-interval '1 minute'");
+    const [waiting] = await enqueue([cam(4)], other, it);
+    assert.deepEqual(await positions(), [[1,1], [2,2], [4,3]]);
     const active = await claim();
-    assert.deepEqual(active.map(j => j.camera_id).sort(), [1, 4]);
+    assert.deepEqual(active.map(j => j.camera_id), [1]);
+    assert.deepEqual(await positions(), [[1,null], [2,1], [4,2]]);
+    const [first] = active;
+    // Even a second worker with different approval, unit and serial must wait.
+    await assert.rejects(query("update app_private.firmware_jobs set state='checking' where id=$1",
+      [waiting.id]), {code:'23505'});
     assert.deepEqual(await claim(), []);
-    const first = active.find(j => j.camera_id === 1);
     assert.equal(await progress(first, 'starting', first.version), true);
+    assert.deepEqual(await claim(), []);
     assert.equal(await progress(first, 'downloading', first.version, 42), true);
+    // No lease between polls. The download still owns the only active slot.
     assert.equal((await jobs())[0].percent, 42);
+    assert.deepEqual(await claim(), []);
+    assert.deepEqual(await positions(), [[1,null], [2,1], [4,2]]);
     await expire(first);
-    const [next] = await claim();
-    assert.equal(next.id, first.id);
+    const resumed = await claim();
+    assert.deepEqual(resumed.map(j => j.id), [first.id]);
+    const [next] = resumed;
     const fresh = await verifyAgain(next);
+    assert.deepEqual(await claim(), []);
+    for (const queued of (await jobs()).slice(1)) {
+      assert.equal(queued.state, 'queued');
+      assert.equal(queued.lease, null);
+      assert.equal(queued.started_at, null);
+    }
     assert.deepEqual(await inventory(), []);
     assert.equal(await progress(fresh, 'done', first.latest), true);
     assert.deepEqual(await versions(), [first.latest, null, null, null]);
@@ -260,29 +409,86 @@ test('durable firmware queue', async t => {
     assert.equal(stored.serial, first.serial);
     assert.equal(stored.model, first.model);
     assert.equal(stored.version, first.latest);
-    assert.deepEqual((await claim()).map(j => j.camera_id), [2]);
+    const following = await claim();
+    assert.deepEqual(following.map(j => j.camera_id), [2]);
+    assert.deepEqual(await positions(), [[2,null], [4,1]]);
     const [done] = await jobs();
     assert.equal(done.observed, done.latest);
     assert.ok(done.finished_at);
     const visible = await rpc('cos_fw_list_v1()');
     assert.deepEqual(visible.map(j => j.camera_id).sort(), [1, 2, 4]);
     assert.equal(visible.find(j => j.id === first.id).state, 'done');
+    assert.deepEqual(visible.sort((a,b) => a.camera_id-b.camera_id).map(j => j.requested_by),
+      ['Casey Owner','Casey Owner','Jordan Tech']);
     const log = (await query('select entry from app_private.test_log order by id')).map(r => r.entry);
     assert.deepEqual(log.map(event => event.sent.job), [first.id, first.id]);
     assert.equal(log[0].after, null);
     assert.deepEqual(log[1].after, {version:first.latest, result:'done'});
+    const [second] = following;
+    assert.equal(await progress(second, 'starting', second.version), true);
+    const verified = await verifyAgain(second);
+    assert.equal(await progress(verified, 'done', second.latest), true);
+    const nextUnit = await claim();
+    assert.deepEqual(nextUnit.map(j => [j.id, j.requested_by]), [[waiting.id, 'Jordan Tech']]);
+    assert.deepEqual(await positions(), [[4,null]]);
+  });
+
+  await t.test('a timestamp tie keeps each batch together and the displayed order matches dispatch', async () => {
+    const [a] = await enqueue([cam(3),cam(1)]);
+    const [b] = await enqueue([cam(4)], other, it);
+    await db.exec('update app_private.firmware_jobs set created_at=now()');
+    const expected = a.batch < b.batch ? [3,1,4] : [4,3,1];
+    const waiting = await positions();
+    assert.deepEqual(waiting.sort((a,b) => a[1]-b[1]).map(([id]) => id), expected);
+    for (const id of expected) {
+      const active = await claim();
+      assert.deepEqual(active.map(j => j.camera_id), [id]);
+      const [job] = active;
+      assert.equal(await progress(job, 'starting', job.version), true);
+      const confirmed = await verifyAgain(job);
+      assert.equal(await progress(confirmed, 'done', job.latest), true);
+    }
+    assert.deepEqual(await positions(), []);
+  });
+
+  await t.test('the oldest batch wins across units and a later batch cannot bypass a recovering camera', async () => {
+    const [older] = await enqueue([cam(4)], other, it);
+    await db.exec("update app_private.firmware_jobs set created_at=now()-interval '2 minutes'");
+    await enqueue([cam(3), cam(1)]);
+    assert.deepEqual(await positions(), [[1,3], [3,2], [4,1]]);
+    const first = await claim();
+    assert.deepEqual(first.map(j => j.id), [older.id]);
+    let [current] = first;
+    assert.equal(await progress(current, 'starting', current.version), true);
+    for (const state of ['installing','restarting','verifying']) {
+      assert.equal(await progress(current, state, current.version), true);
+      assert.deepEqual(await claim(), []);
+      await expire(current);
+      const resumed = await claim();
+      assert.deepEqual(resumed.map(j => j.id), [older.id]);
+      [current] = resumed;
+      assert.deepEqual(await claim(), []);
+    }
+    const confirmed = await verifyAgain(current);
+    assert.equal(await progress(confirmed, 'done', current.latest), true);
+    assert.deepEqual((await claim()).map(j => j.camera_id), [3]);
   });
 
   await t.test('expired leases cannot start or finish a job, and recovery never repeats a start', async () => {
     await enqueue([cam(1)]);
     const [original] = await claim();
+    await enqueue([cam(4)], other, it);
     await expire(original);
-    const [retry] = await claim();
+    const retryClaims = await claim();
+    assert.deepEqual(retryClaims.map(j => j.id), [original.id]);
+    const [retry] = retryClaims;
     assert.notEqual(retry.lease, original.lease);
     assert.equal(await progress(original, 'starting', original.version), false);
     assert.equal(await progress(retry, 'starting', retry.version), true);
     await expire(retry);
-    const [resumed] = await claim();
+    const resumedClaims = await claim();
+    assert.deepEqual(resumedClaims.map(j => j.id), [original.id]);
+    const [resumed] = resumedClaims;
     assert.ok(resumed.started_at);
     assert.equal(await progress(retry, 'done', retry.latest), false);
     assert.equal(await progress(resumed, 'starting', resumed.version), false);
@@ -290,6 +496,51 @@ test('durable firmware queue', async t => {
     assert.equal(await progress(resumed, 'done', resumed.latest), false);
     assert.equal(await progress(fresh, 'done', fresh.latest), true);
     assert.equal(await progress(fresh, 'failed'), false);
+    assert.deepEqual((await claim()).map(j => j.camera_id), [4]);
+  });
+
+  await t.test('time spent waiting for another unit does not renew a two-hour launch approval', async () => {
+    await enqueue([cam(4)], other, it);
+    const [active] = await claim();
+    await enqueue([cam(1),cam(2)]);
+    await db.exec("update app_private.firmware_jobs set created_at=now()-interval '121 minutes' where state='queued'");
+    assert.equal(await progress(active, 'starting', active.version), true);
+    const confirmed = await verifyAgain(active);
+    assert.equal(await progress(confirmed, 'done', active.latest), true);
+    const [expired] = await claim();
+    assert.equal(expired.camera_id, 1);
+    assert.equal(await progress(expired, 'starting', expired.version), false);
+    assert.equal(await progress(expired, 'held'), true);
+    const stale = (await jobs()).filter(j => j.unit === unit);
+    assert.deepEqual(stale.map(j => j.state), ['held','held']);
+    assert.ok(stale.every(j => j.started_at === null));
+    assert.deepEqual(await claim(), []);
+  });
+
+  await t.test('a slow cellular reconnect keeps the camera active and backs off between polls', async () => {
+    await enqueue([cam(1)]);
+    const [job] = await claim();
+    assert.equal(await progress(job, 'starting', job.version), true);
+    await enqueue([cam(4)], other, it);
+    const delay = async () => (await query(`select extract(epoch from due_at-updated_at)::int as seconds
+      from app_private.firmware_jobs where id=$1`, [job.id]))[0].seconds;
+    assert.equal(await progress(job, 'downloading', job.version, 11), true);
+    assert.equal(await delay(), 10);
+    await expire(job);
+    const [slow] = await claim();
+    await query(`update app_private.firmware_jobs set created_at=now()-interval '32 minutes',
+      started_at=now()-interval '31 minutes' where id=$1`, [job.id]);
+    assert.equal(await progress(slow, 'verifying', job.version), true);
+    assert.equal(await delay(), 60);
+    assert.deepEqual(await claim(), []);
+    assert.deepEqual(await positions(), [[1,null], [4,1]]);
+    await expire(slow);
+    const [resumed] = await claim();
+    assert.equal(resumed.id, job.id);
+    assert.equal(await progress(resumed, 'starting', job.version), false);
+    const verified = await verifyAgain(resumed);
+    assert.equal(await progress(verified, 'done', job.latest), true);
+    assert.deepEqual((await claim()).map(j => j.camera_id), [4]);
   });
 
   await t.test('a missing or unexpected version never counts as a verified update', async () => {
@@ -447,6 +698,9 @@ test('durable firmware queue', async t => {
       assert.deepEqual(rows.map(j => j.state), ['held', state, 'held']);
       assert.ok(rows.every(j => j.finished_at));
       assert.deepEqual(rows.filter(j => j.started_at).map(j => j.id), [job.id]);
+      const ended = await history();
+      assert.deepEqual(ended.map(h => h.state).sort(), ['held','held',state].sort());
+      assert.ok(ended.every(h => h.requested_by === 'Casey Owner'));
       assert.deepEqual(await inventory(), []);
       assert.deepEqual(await versions(), [null,null,null,null]);
       assert.deepEqual(await claim(), []);

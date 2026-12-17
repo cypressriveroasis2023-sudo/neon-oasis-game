@@ -14,12 +14,22 @@ export type FwJob = {
   id: string; batch: string; unit: string; camera_id: number; camera: string; model: string; serial: string;
   version: string; latest: string; observed: string | null; state: string; percent: number | null;
   note: string | null; created_at: string; updated_at: string;
+  requested_by: string | null; started_at: string | null; finished_at: string | null; queue_position: number | null;
+};
+type HistoryPage = {records: FwOutcome[]; more: boolean};
+type FwOutcome = {
+  key: string; at: string; unit: string; camera: string; camera_id: number; state: string;
+  requested_by: string | null; model: string | null; serial: string | null;
+  version: string | null; latest: string | null; observed: string | null;
+  created_at: string | null; started_at: string | null; note: string | null;
 };
 type FwAnswer<T> = {ok: true; data: T} | {ok: false; error: string};
 
 const str = (v: unknown, max = 200) => typeof v === 'string' ? v.slice(0, max) : null;
 // Never shorten a model, serial, version or job key before comparison or confirmation.
 const exact = (v: unknown) => typeof v === 'string' && v.trim() && v.length <= 200 ? v : null;
+const account = (v: unknown) => typeof v === 'string' && !v.includes('@') ? exact(v)?.trim() || null : null;
+const instant = (v: unknown) => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v)) ? v : null;
 const percent = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 100 ? v : null;
 function progress(v: any): FwProgress {
   if (!v || typeof v !== 'object') return null;
@@ -27,7 +37,7 @@ function progress(v: any): FwProgress {
 }
 function last(v: any): FwLast {
   if (!v || typeof v !== 'object') return null;
-  return {at: str(v.at, 40) || '', ok: v.ok === true, by: str(v.by) || '', before: exact(v.before), after: exact(v.after), result: str(v.result, 20) || ''};
+  return {at: instant(v.at) || '', ok: v.ok === true, by: account(v.by) || '', before: exact(v.before), after: exact(v.after), result: str(v.result, 20) || ''};
 }
 
 // A warning is a different kind of offer. Never downgrade it to a normal batch item.
@@ -81,9 +91,36 @@ export function parseJobs(v: any): FwJob[] | null {
       state: unverified ? 'held' : j.state, percent: percent(j.percent),
       note: unverified ? 'The installed version could not be verified.' : str(j.note, 500),
       created_at: j.created_at, updated_at: j.updated_at,
+      requested_by: account(j.requested_by), started_at: instant(j.started_at), finished_at: instant(j.finished_at),
+      queue_position: j.state === 'queued' && Number.isSafeInteger(j.queue_position) && j.queue_position > 0 ? j.queue_position : null,
     });
   }
   return jobs;
+}
+
+// Historical outcomes may predate hardware snapshots. They are never actionable jobs.
+export function parseHistory(v: any): HistoryPage | null {
+  if (v?.ok !== true || !Array.isArray(v.records) || v.records.length > 50 ||
+      typeof v.more !== 'boolean' || (v.more && !v.records.length)) return null;
+  const records: FwOutcome[] = [];
+  const seen = new Set<string>();
+  for (const r of v.records) {
+    if (!r || !exact(r.key) || !/^(job:[a-f0-9-]{36}|log:[0-9]{1,20})$/.test(r.key) || seen.has(r.key) ||
+        !instant(r.at) || !exact(r.unit) || !exact(r.camera) || !Number.isSafeInteger(r.camera_id) || r.camera_id <= 0 ||
+        !['done','failed','held','timeout'].includes(r.state)) return null;
+    seen.add(r.key);
+    const version = exact(r.version), latest = exact(r.latest), observed = exact(r.observed);
+    const legacy = r.key.startsWith('log:');
+    const model = legacy ? null : exact(r.model), serial = legacy ? null : exact(r.serial);
+    const verified = version && latest && latest !== version && observed === latest && (legacy || (model && serial));
+    records.push({
+      key: r.key, at: r.at, unit: r.unit, camera: r.camera, camera_id: r.camera_id,
+      state: r.state === 'done' && !verified ? 'timeout' : r.state, requested_by: account(r.requested_by),
+      model, serial, version, latest, observed, created_at: instant(r.created_at), started_at: instant(r.started_at),
+      note: str(r.note, 500),
+    });
+  }
+  return {records, more: v.more};
 }
 
 async function call<T>(body: {action: string; unit?: string}, parse: (json: unknown) => T | null, fetcher: typeof fetch, token?: string | null): Promise<FwAnswer<T>> {
@@ -109,6 +146,10 @@ export const checkFirmware = (unit: string, fetcher: typeof fetch = fetch, token
   }, fetcher, token);
 export const firmwareJobs = (fetcher: typeof fetch = fetch, token?: string | null) =>
   call({action: 'jobs'}, parseJobs, fetcher, token);
+export function firmwareHistory(cursor?: Pick<FwOutcome,'at'|'key'>, fetcher: typeof fetch = fetch, token?: string | null) {
+  const body = {action: 'history', ...(cursor ? {before: cursor.at, key: cursor.key} : {})};
+  return call(body, parseHistory, fetcher, token);
+}
 export async function enqueueFirmware(unit: string, cameras: FwCamera[], fetcher: typeof fetch = fetch, token?: string | null): Promise<FwAnswer<FwJob[]>> {
   if (!cameras.length || new Set(cameras.map(c => c.id)).size !== cameras.length ||
     cameras.some(c => !firmwareOfferMode(c) || (c.state === 'review_one' && cameras.length !== 1))) {

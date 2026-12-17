@@ -25,13 +25,14 @@ import {flagMotion, readMotion} from './cameraMotion';
 import {captureSettingsFrame, readWall, snapWall, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
-import {checkFirmware, enqueueFirmware, firmwareJobs} from './cameraFirmware';
+import {checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {alertMail} from './alerts/client';
 import {readDownAlerts} from './downAlerts';
 import {askFreshReading, linkTrackerUnits, logContinue, readFixList, readTrackerUnits, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
+import {Investigations, type InvestigationHost} from './investigations/Investigations';
 import {mountCosBoard} from './cosBoard/boardApp';
 import {readCheckNowPlan, checkNowWaitMs, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
 import {loadBoardFonts} from './cosBoard/boardFonts';
@@ -98,6 +99,8 @@ function checked(value: unknown): Reading {
  * split of the Fleet headline and never a second count.
  */
 export default function CosBoardLanding({feed, recorderRows, now, fieldMap, routers, upload, addresses, onFeed, onReady, onNone, unitAsked = null, refreshInventory}: CosBoardLandingProps) {
+  const [investigationHost, setInvestigationHost] = useState<InvestigationHost | null>(null);
+  const [investigationOpen, setInvestigationOpen] = useState(false);
   const rereadInventory = useRef(refreshInventory);
   rereadInventory.current = refreshInventory;
   // The mHelp copy this screen holds is older than mHelp's own read cadence: ask for it again, at most every 10 minutes.
@@ -264,6 +267,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     if (!element) return;
     loadBoardFonts();
     const mounted: Board = mountCosBoard(element, {
+      onInvestigationHost: setInvestigationHost, onInvestigationView: setInvestigationOpen,
       // The person asked for a new reading (James, 27 Nov: "click refresh and it will refresh and update"). Refresh
       // first asks COS to run the camera checks now, waits for them, then reads. If the request fails the saved
       // reading is still read and the board says a live check could not run. A sign-in that may not start checks, or
@@ -427,7 +431,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // its Watchful site's armed time. Tech Check cos-match-watchful checks the person and every rule, reads back, keeps undo.
       match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit)},
       // Confirm once. The server owns the batch even when this component is unmounted.
-      firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs},
+      firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs, history: firmwareHistory},
       motion: {read: (hours: number) => readMotion(hours), flag: (cameraId: number, begin: number, on: boolean, note?: string | null) => flagMotion(cameraId, begin, on, note)},
       // Video wall (James, 11 Dec 2026): each Alibi camera's last picture; a new one on tap. Owner and IT only.
       wall: {read: () => readWall(), snap: (cameraId: number) => snapWall(cameraId), avsnap: (device: number, port: number) => snapAvig(device, port), drops: () => readDrops(), thumb: (cameraId: number, takenAt: string, jpeg: Blob) => saveWallThumb(cameraId, takenAt, jpeg), picture: (url: string) => loadWallPicture(url), recons: () => readRecons(), reconPic: (id: number) => loadReconPicture(id), avigs: () => readAvigs()},
@@ -540,5 +544,6 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void reread.current(); }, REREAD_MS);
     return () => window.clearInterval(timer);
   }, []);
-  return <div ref={host} className='cos-board-host'/>;
+  return <><div ref={host} className='cos-board-host'/>
+    {investigationHost && <Investigations host={investigationHost} open={investigationOpen}/>}</>;
 }
