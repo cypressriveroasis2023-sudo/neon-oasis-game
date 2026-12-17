@@ -9,7 +9,9 @@ export type SdVerdict = 'red' | 'offline' | 'login' | 'amber' | 'green' | 'grey'
 export type SdCamera = {id: number; unit: string; camera: string; placement: string | null; customer: string | null; verdict: SdVerdict; reason: string; todo: string | null;
   recordedS: number | null; motion: number | null; weekOld: boolean | null; totalMb: number | null; freeMb: number | null; recorder: boolean; at: string | null;
   /* days of video the card / drive really holds (oldest recording; 12 Dec 2026) */
-  daysHeld: number | null};
+  daysHeld: number | null;
+  /* why it recorded only part of the day, as COS worked it out (cos_sd_why_v1, 17 Dec 2026): power / battery / unitcams / somecams / camera / card / cos */
+  cause: string | null; found: string | null};
 /* Watchful vs camera schedule (James, 11 Dec 2026, option A): a gap is Watchful armed while the camera is not detecting. */
 export type SchedCamera = {id: number | null; unit: string; camera: string; site: string | null; watchful: string | null; cameraAt: string | null; watchfulAt: string | null; verdict: 'gap' | 'extra' | 'match' | 'unlinked'; gapMin: number; extraMin: number; gaps: string[]; extras: string[]};
 export type SchedReport = {checkedAt: string | null; watchfulAt: string | null; counts: {gap: number; extra: number; match: number; unlinked: number}; cameras: SchedCamera[]};
@@ -35,7 +37,8 @@ export function parseSdReport(v: any): SdReport | null {
       ? [{id: n(x.id) ?? 0, unit: x.unit.slice(0, 80), camera: x.camera.slice(0, 80), placement: s(x.placement, 10), customer: s(x.customer, 120), verdict: x.verdict,
         reason: s(x.reason, 240) || '', todo: s(x.todo, 240), recordedS: n(x.recordedS), motion: n(x.motion), weekOld: typeof x.weekOld === 'boolean' ? x.weekOld : null,
         totalMb: n(x.totalMb), freeMb: n(x.freeMb), recorder: x.recorder === true, at: s(x.at, 40),
-        daysHeld: (() => { const d = n(x.daysHeld); return d != null && d > 0 && d < 400 ? Math.round(d * 10) / 10 : null; })()}] : []),
+        daysHeld: (() => { const d = n(x.daysHeld); return d != null && d > 0 && d < 400 ? Math.round(d * 10) / 10 : null; })(),
+        cause: s(x.cause, 20), found: s(x.found, 400)}] : []),
     schedule: parseSched(v.schedule),
     cards: parseCards(v.cards),
   };
