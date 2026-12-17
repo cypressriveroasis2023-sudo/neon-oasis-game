@@ -1,8 +1,7 @@
 /* COS opening intro (James, 17 Dec 2026): Vision, the COS robot, fades in, a red target locks on his left eye, the camera
    pushes into it and it settles into the COS eye above "COS", which then looks around while COS loads. The bar follows the
    real steps: sign-in, then the board's own data-cos-board (loading / cameras / official), the same signal
-   cos-launch-hold.js waits on. The full intro plays once a day on a device (localStorage cosIntroFull-<date>); other opens
-   get the short one. Tap anywhere skips. It never takes clicks (pointer-events:none), never shows in a frame or under
+   cos-launch-hold.js waits on. The full intro plays on every open (James, 17 Dec 5:21 PM: "force it"). Tap anywhere skips. It never takes clicks (pointer-events:none), never shows in a frame or under
    automation, gives up after 14 s, and leaves the sign-in screen as soon as the logo is up. Pictures: ./cos-intro/. */
 (function(){
   if (window.top !== window || navigator.webdriver || !document.body) return;
@@ -178,7 +177,7 @@
   function step(p, a, b){ if (a === last) return; last = a; COSSplash.step(p, a, b); }
   function end(){ if (gone) return; gone = true; clearInterval(iv); COSSplash.done(); setTimeout(function(){ el.remove(); st.remove(); }, 1500); }
   document.addEventListener('pointerdown', function(){ if (!gone) { gone = true; clearInterval(iv); COSSplash.skip(); setTimeout(function(){ el.remove(); st.remove(); }, 900); } }, { capture: true, once: true });
-  COSSplash.start({});
+  COSSplash.start({ mode: 'full' });
   step(8, 'Waking the sentinel\u2026', 'core systems');
   var iv = setInterval(function(){
     var now = Date.now();
