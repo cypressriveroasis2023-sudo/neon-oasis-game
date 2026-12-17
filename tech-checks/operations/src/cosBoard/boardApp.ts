@@ -1925,7 +1925,7 @@ function recheckBar(v, list){
   const live = S.ccLive && unitKeyOf(S.ccLive.unit)===unitKeyOf(v.k) ? S.ccLive : null;
   const said = busy ? "Opening each camera's port and asking Star4Live…" : mine && mine.state==="fail" ? mine.said : live ? recheckLine(live, when)
     : "Checks each camera's own web port now and asks Star4Live again.";
-  return h("div",{class:"recheck"},h("button",{class:"lk",type:"button",disabled:busy,"aria-busy":String(busy),onclick:()=>recheckCams(v)},busy ? "Checking…" : "Recheck cameras"),
+  return h("div",{class:"recheck"},h("button",{class:"rk",type:"button",disabled:busy,"aria-busy":String(busy),onclick:()=>recheckCams(v)},busy ? "Checking…" : "Recheck cameras"),
     h("p",{class:"note"+(mine && mine.state==="fail" ? " s-down" : ""),role:"status",text:said}));
 }
 async function recheckCams(v){

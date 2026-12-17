@@ -53,6 +53,8 @@ export const RECHECK_CSS = `
 .cst.warn{color:var(--warn)}
 #cosb #cameraRows .cst.warn{--state:#fbbf24}
 #cosb #cameraRows .recheck{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px}
-#cosb #cameraRows .recheck .lk{min-height:44px}
+/* Its own class: the camera card's Copy buttons (button.lk) carry a copy icon and a grid place. */
+#cosb #cameraRows .recheck button.rk{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid #405d81;background:#1e324d;color:#d8e9ff;font:inherit;font-size:14.5px;font-weight:650;cursor:pointer}
+#cosb #cameraRows .recheck button.rk:disabled{opacity:.7;cursor:progress}
 #cosb #cameraRows .recheck .note{flex:1 1 220px;margin:0}
 `;

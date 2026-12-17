@@ -64,7 +64,7 @@ test('a camera Star4Live calls offline but whose port answers reads Reachable, a
   // Fits the screen: the button is a full touch target and nothing runs off the side.
   const fit = await inBoard(host, root => {
     const box = root.getElementById('cameraRows'), b = root.querySelector('#cameraRows .recheck button').getBoundingClientRect();
-    return {overflow: box.scrollWidth > box.clientWidth + 1, right: b.right <= innerWidth + 1, tall: b.height >= 43};
+    return {overflow: box.scrollWidth > box.clientWidth + 1, right: b.right <= innerWidth + 1, tall: b.height >= 43 || 'button is ' + Math.round(b.height) + 'px tall'};
   });
   expect(fit).toEqual({overflow: false, right: true, tall: true});
   expect(state.errors).toEqual([]);
