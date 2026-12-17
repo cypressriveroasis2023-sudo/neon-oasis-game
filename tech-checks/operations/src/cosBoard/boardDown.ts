@@ -86,6 +86,8 @@ export function downView(data, nowMs = Date.now()){
     to: emails(e.to), cc: emails(e.cc), bcc: emails(e.bcc), deliveredTo: emails(e.deliveredTo), subject: str(e.subject),
     dry: str(e.mode) !== "live",
   }));
+  const restarts = rows(d.restarts).map(r => ({kind: str(r.kind), unit: str(r.unit), what: str(r.what), at: ms(r.at), sent: r.sent === true,
+    answer: str(r.answer), by: str(r.by)})).filter(r => r.unit && r.at).sort((a, b) => b.at - a.at);
   const today = d.today && typeof d.today === "object" ? d.today : {};
   const flapKeys = new Set(repeat.map(r => r.key));
   for(const u of down) u.repeat = flapKeys.has(u.key);
@@ -93,7 +95,7 @@ export function downView(data, nowMs = Date.now()){
     at: ms(d.at), mode: modeWords(mode), live,
     counts: {down: down.length, checking: checking.length, standing: standing.length, repeat: repeat.length,
       downToday: Number(today.down) || 0, backToday: Number(today.back) || 0, emailsToday: Number(today.emails) || 0},
-    down, checking, standing, repeat, recent, emails: sent,
+    down, checking, standing, repeat, recent, emails: sent, restarts,
   };
 }
 
@@ -110,16 +112,44 @@ export function tabLabel(view){
 
 const DAY_MS = 24 * 3600e3;
 
+/* ---------- Restarts on the cards (James, 17 Dec 2026: "A then b") ----------
+   A restart sent from COS (Reset on a camera, recorder or Sniper camera, or the router's Restart) is shown on that
+   unit's card, and once it has had time to come back and the unit is still down, the card says to send a tech. */
+const squashUnit = s => str(s).toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** How long a restart is given before "still down" means it did not help: the router and a recorder take longer. */
+export const RESTART_GRACE_MS = {camera: 10 * 60000, avigilon: 10 * 60000, recorder: 15 * 60000, router: 15 * 60000};
+const KIND_WORD = {camera: "Camera", avigilon: "Camera", recorder: "Recorder", router: "Router"};
+const clockWords = t => new Date(t).toLocaleTimeString("en-US", {timeZone: "America/Chicago", hour: "numeric", minute: "2-digit"});
+const thing = r => r.kind === "router" ? "the router" : r.kind === "recorder" ? "the recorder" : str(r.what).split(" / ").pop().replace(/^Avigilon camera on /, "the camera on ") || "a camera";
+
+/** The newest restart sent to this unit since `sinceMs` (when it went down; 0 = any in the list). Pure. */
+export function restartFor(view, unit, sinceMs = 0){
+  const k = squashUnit(unit);
+  if(!view || !k) return null;
+  return (view.restarts || []).find(r => r.sent && squashUnit(r.unit) === k && (!sinceMs || r.at >= sinceMs - 60000)) || null;
+}
+/** One line for the card and, once the restart has had its time and the unit is still down, the Do line. */
+export function restartWords(r, stillDown, nowMs = Date.now()){
+  if(!r) return null;
+  const at = clockWords(r.at), who = r.by && !/^COS test/i.test(r.by) ? " by " + r.by.replace(/@.*$/, "") : "";
+  const line = (KIND_WORD[r.kind] || "Camera") + " restarted from COS at " + at + who + (r.kind === "router" ? "" : " (" + thing(r) + ")") + ".";
+  const grace = RESTART_GRACE_MS[r.kind] || RESTART_GRACE_MS.camera;
+  if(!stillDown) return {line, todo: null};
+  if(nowMs - r.at < grace) return {line, todo: "Restarted at " + at + ". Give it until " + clockWords(r.at + grace) + ", then check again."};
+  return {line, todo: "Restarted at " + at + " and still down. A restart did not fix it: send a tech."};
+}
+
 /** tone: "bad" acts now, "warn" acts today, "info" is handled and only worth knowing. */
 export function decisions(view, nowMs = Date.now()){
   if(!view) return [];
   const out = [];
   const repeatKeys = new Set(view.repeat.map(r => r.key));
   for(const r of view.repeat){
+    const rs = restartWords(restartFor(view, r.unit, nowMs - DAY_MS) || restartFor(view, r.key, nowMs - DAY_MS), false, nowMs);
     out.push({key: r.key, unit: r.unit, site: r.site, tone: "warn", rank: 1,
       title: "Keeps dropping",
       what: "Down " + r.times + " times in the last 24 hours.",
-      todo: "Send a tech to check power and signal at the unit."});
+      todo: "Send a tech to check power and signal at the unit.", restart: rs ? rs.line : ""});
   }
   for(const u of view.down){
     if(repeatKeys.has(u.key)) continue;
@@ -141,8 +171,10 @@ export function decisions(view, nowMs = Date.now()){
       tone = "bad"; rank = 0;
       todo = /outside 7 AM/.test(s) ? "Down over a day. Send a tech. The customer is emailed at 7 AM." : /IT is told/.test(s) ? "Down over a day. Schedule a tech for the solar." : "Down over a day. Send a tech.";
     }
+    const rs = restartWords(restartFor(view, u.unit, u.since) || restartFor(view, u.key, u.since), true, nowMs);
+    if(rs && rs.todo && !noIp && !/open mHelp ticket/.test(s)) todo = rs.todo;
     out.push({key: u.key, unit: u.unit, site: [u.customer, u.site].filter(Boolean).join(" · "), tone, rank, title,
-      what: [u.check, s].filter(Boolean).join(" · "), todo, to: u.to, cc: u.cc});
+      what: [u.check, s].filter(Boolean).join(" · "), todo, to: u.to, cc: u.cc, restart: rs ? rs.line : ""});
   }
   if(view.standing.length){
     out.push({key: "standing", unit: view.standing.length + " unit" + (view.standing.length === 1 ? "" : "s") + " already down", site: "", tone: "info", rank: 5,

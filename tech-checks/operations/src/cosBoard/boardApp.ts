@@ -30,7 +30,7 @@ import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardFix';
 import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
-import {downView, tabLabel, decisions, headline, alignWithBoard} from './boardDown';
+import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
@@ -38,7 +38,7 @@ import {footageAddress, footageCustomer, footageSource, footageSuggestions, foot
 import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
 import {RECHECK_CSS, camState, portKey, recheckLine} from './boardRecheck';
-import {RESET_CSS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
+import {RESET_CSS, RESET_GAP_MS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
 import {SD_GROUPS, SD_GROUP_KEY, SD_JOBS, SD_RANK, SD_WORDS, buildSdPdf, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHeadline, sdHoursText, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../sdReport';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
@@ -325,6 +325,7 @@ const SD_CSS = `
 #sdBody .sdquiets{margin:10px 0 0}
 #sdBody .sdlisthead{margin:16px 2px 8px}
 #sdBody .sdlist{align-items:start}
+#sdBody .sdkey{margin:0 2px 10px;font-size:13px;color:#9aa7bd;line-height:1.4}#sdBody .sdkey b{color:#e6d8b8}
 #sdBody .sdunit .sdhead{gap:10px;padding:11px 14px 10px}
 #sdBody .sdname{flex:1;min-width:0}
 #sdBody .sdname b{font-size:16.5px}
@@ -503,6 +504,8 @@ const DOWN_CSS = `
 .dncard.t-bad{--c:var(--down)}.dncard.t-warn{--c:var(--warn)}.dncard.t-info{--c:#5b7fb3}
 .dntop{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .dntag{font-size:12px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--c)}
+.dnrestart{margin:6px 0 0;font-size:14px;line-height:1.4;color:var(--tx);opacity:.9;padding-left:22px;position:relative}
+.dnrestart::before{content:"";position:absolute;left:0;top:2px;width:15px;height:15px;background:currentColor;-webkit-mask:var(--rsi) center/contain no-repeat;mask:var(--rsi) center/contain no-repeat;--rsi:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 1 1-2.6-5.9'/%3E%3Cpath d='M20 4v5h-5'/%3E%3C/svg%3E")}
 .dncard h3{font-family:var(--display);font-weight:800;font-size:21px;line-height:1.15;margin:6px 0 2px;color:var(--tx);overflow-wrap:anywhere}
 .dnsite{margin:0;font-size:13.5px;color:var(--tx3);overflow-wrap:anywhere}
 .dnwhat{margin:10px 0 0;font-size:14.5px;color:var(--tx2);line-height:1.45}
@@ -1735,7 +1738,8 @@ function camsBox(v){
   if(!list || !list.length) return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
     v.u.s==="a" && ip ? portRows(ip, [["Web",80,"http"],["HTTPS",443,"https"],["HTTPS",8443,"https"]]) : null,
     v.u.s==="v" && ip ? allPortsFold(ip) : null,
-    h("p",{class:"note",text:"No individual camera readings available here from "+provider+". A unit connection result is not a camera-by-camera test."}));
+    v.u.s==="a" && ip ? avRows(v, ip) : null,
+    v.u.s==="a" && ip && avAsked(v) ? null : h("p",{class:"note",text:"No individual camera readings available here from "+provider+". A unit connection result is not a camera-by-camera test."}));
   /* James, 25 Nov: "a link to each cameras interface directly." Each camera's own page through the router's forwarded
      port (1400 → .14, 1500 → .15, 1600 → .16, 1700 → .17, 1900 → .19; https on the same port + 43). */
   const nvr = nvrWeb(v);
@@ -1755,7 +1759,7 @@ function camsBox(v){
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
     recheckBar(v, list),
     nvr && ip ? h("div",{class:"camaddr ports nvrweb","aria-label":"Recorder links"},...nvrLinks(ip)) : null,
-    v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, speakerRow(v, ip),
+    v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, v.u.s==="a" && ip ? avRows(v, ip) : null, speakerRow(v, ip),
     v.u.t ? h("p",{class:"note",text:"Camera list read "+when(v.u.t)+"."}) : null);
 }
 function deviceRow(name,status,meta,address,links,icon="cam",extra=null){
@@ -1770,28 +1774,63 @@ function deviceRow(name,status,meta,address,links,icon="cam",extra=null){
    is off for about 2 minutes, a recorder and every camera on it for about 5; every setting is kept. Two taps on the row,
    never a browser dialog. Shown to Owner and IT on Star4Live cameras and recorders COS can address. The server checks
    the person, the serial, the wait between restarts (10 minutes, 30 for a recorder) and any firmware update, and logs it. */
-function resetBox(v, c){
-  if(!hooks || typeof hooks.camRestart!=="function" || v.mhOnly) return null;
-  const id = resetId(c, v.u.s==="v", S.cc && S.cc.get(portKey(v.k, c.p)));
-  if(!id) return null;
-  const kind = resetKind(c), rec = kind==="recorder";
+/* Snipers and CAM Vs (James, 17 Dec 2026: "A then b", after "bring the reset for all units"). One COS record covers the
+   whole unit; its Avigilon cameras answer on the unit's IP at ports 1400 to 1900. Opening the card asks the unit which
+   ports have a camera (Owner and IT, read only, about 10 seconds; kept 5 minutes), and each camera gets its own Reset.
+   The server reads the camera's serial again just before it sends the one restart. */
+const AV_KEEP_MS = 5*60000;
+const avAsked = v => !!(hooks && hooks.avigilon && typeof hooks.avigilon.list==="function" && !v.mhOnly);
+function avRows(v, ip){
+  if(!avAsked(v)) return null;
+  S.avl = S.avl || new Map();
+  const cache=S.avl, k=unitKeyOf(v.k), got=cache.get(k);
+  const redraw=()=>{ if(S.avl!==cache) return; const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===k) drawPanel(); };
+  const load=()=>{ cache.set(k,{state:"busy",at:Date.now()});
+    Promise.resolve(hooks.avigilon.list(v.k)).then(r=>{ if(S.avl!==cache) return;
+      cache.set(k, r && r.ok ? {state:"ok",cams:r.cameras,at:Date.now()} : {state:"err",msg:(r&&r.message)||"COS could not ask this unit's cameras.",at:Date.now()}); redraw(); },
+      ()=>{ if(S.avl!==cache) return; cache.set(k,{state:"err",msg:"COS could not ask this unit's cameras. Check your connection and try again.",at:Date.now()}); redraw(); }); };
+  if(!got || (got.state==="ok" && Date.now()-got.at>AV_KEEP_MS)) load();
+  const now=cache.get(k);
+  const head=h("p",{class:"note avhead",text:"Avigilon cameras on this unit, asked just now"});
+  if(now.state==="busy") return h("div",{class:"avcams"},h("p",{class:"note",role:"status",text:"Asking this unit's Avigilon cameras… (about 10 seconds)"}));
+  const again=msg=>h("div",{class:"avcams cam"},h("div",{class:"camreset"},h("p",{class:"note warn",text:msg}),
+    h("button",{class:"rsb",type:"button",onclick:()=>{ cache.delete(k); redraw(); }},"Ask again")));
+  if(now.state==="err") return again(now.msg);
+  if(!now.cams.length) return again("No Avigilon camera answered on ports 1400 to 1900 just now. The unit may be off or its router may not forward these ports.");
+  return h("div",{class:"avcams"},head,...now.cams.map(c=>{
+    const meta=[c.model, c.firmware ? "Firmware "+c.firmware : "", c.login ? "" : "Refused the stored Avigilon login",
+      c.restarted ? "Restarted "+when(c.restarted.at)+(c.restarted.by ? " by "+c.restarted.by : "") : ""].filter(Boolean).join(" · ");
+    return deviceRow("Camera on "+c.port, c.login ? "Online" : "Reachable", meta, camAddr(ip,{p:c.port}), null, "cam",
+      c.login ? resetFlow("a:"+k+":"+c.port, "camera on "+c.port, RESET_GAP_MS, avQuestion(c.port), ()=>hooks.avigilon.restart(v.k, c.port), v) : null);
+  }));
+}
+const avQuestion = port => "Restart the camera on port "+port+" now? It is off for about 3 minutes. No setting is changed.";
+/* The two-tap Reset, shared by every kind of device: Reset, then Reset now / Cancel, then what the server said. */
+function resetFlow(id, what, gap, question, run, v, label="Reset", name=what){
   S.cr = S.cr || new Map();
   const cache=S.cr, kept=cache.get(id) || {step:"idle"};
-  /* The server holds 10 minutes between restarts of one camera (30 for a recorder), so the button comes back after that. */
-  const got = kept.step==="done" && kept.ok && Date.now()-kept.at > resetGap(kind) ? {step:"idle"} : kept;
+  const got = kept.step==="done" && kept.ok && Date.now()-kept.at > gap ? {step:"idle"} : kept;
   const set=next=>{ if(S.cr!==cache) return; cache.set(id,next); const open=S.openId && S.vmap && S.vmap[S.openId]; if(open && unitKeyOf(open.k)===unitKeyOf(v.k)) drawPanel(); };
   const wrap=(...kids)=>h("div",{class:"camreset","data-camera":String(id)},...kids);
-  const ask=h("button",{class:"rsb",type:"button","aria-label":"Reset "+c.name,onclick:()=>set({step:"ask"})},rec ? "Reset recorder" : "Reset");
-  if(got.step==="busy") return wrap(h("button",{class:"rsb",type:"button",disabled:true,"aria-busy":"true"},"Sending…"),h("p",{class:"note",role:"status",text:"Sending the restart to the "+(rec?"recorder":"camera")+"…"}));
+  const ask=h("button",{class:"rsb",type:"button","aria-label":"Reset "+name,onclick:()=>set({step:"ask"})},label);
+  if(got.step==="busy") return wrap(h("button",{class:"rsb",type:"button",disabled:true,"aria-busy":"true"},"Sending…"),h("p",{class:"note",role:"status",text:"Sending the restart to the "+what+"…"}));
   if(got.step==="ask") return wrap(
-    h("p",{class:"note warn",text:resetQuestion(c.name, kind)}),
+    h("p",{class:"note warn",text:question}),
     h("button",{class:"rsb go",type:"button",onclick:()=>{ set({step:"busy"});
-      Promise.resolve(hooks.camRestart(id, v.k))
+      Promise.resolve(run())
         .then(res=>set({step:"done",ok:!!(res&&res.ok),msg:(res&&res.message)||"The restart was not sent.",at:Date.now()}),
               ()=>set({step:"done",ok:false,msg:"The restart was not sent. Check your connection and try again.",at:Date.now()})); }},"Reset now"),
     h("button",{class:"rsb no",type:"button",onclick:()=>set({step:"idle"})},"Cancel"));
   if(got.step==="done") return wrap(got.ok ? null : ask, h("p",{class:"note "+(got.ok?"rrok":"warn"),role:"status",text:got.msg}));
   return wrap(ask);
+}
+function resetBox(v, c){
+  if(!hooks || typeof hooks.camRestart!=="function" || v.mhOnly) return null;
+  const id = resetId(c, v.u.s==="v", S.cc && S.cc.get(portKey(v.k, c.p)));
+  if(!id) return null;
+  const kind = resetKind(c), rec = kind==="recorder";
+  /* The server holds 10 minutes between restarts of one camera (30 for a recorder), so the button comes back after that. */
+  return resetFlow(id, rec ? "recorder" : "camera", resetGap(kind), resetQuestion(c.name, kind), ()=>hooks.camRestart(id, v.k), v, rec ? "Reset recorder" : "Reset", c.name);
 }
 /* Addresses on the card (James, 3 Dec 2026: "I don't even see the current IP address and ports"). A camera answers on
    the unit's public IP at its forwarded port; inside the unit it is 192.168.10.<port/100> (1400 -> .14). */
@@ -2043,7 +2082,7 @@ let routerRequest=0;
 function clearRouters(){
   ++routerRequest;
   S.rd=null; S.routerInventory=null; S.routerProducts=null; S.routerDetails=null; S.routerCheck=null;
-  S.rt=null; S.rr=null; S.cr=null; S.restartShopOnly=true;
+  S.rt=null; S.rr=null; S.cr=null; S.avl=null; S.restartShopOnly=true;
 }
 onWin("cos-private-data-invalidated",()=>{ clearRouters(); if(S.meta) render(); });
 cleanups.push(clearRouters);
@@ -4879,6 +4918,8 @@ function drawSd(){
         WALL.cams ? "Good also means video came out: each camera is matched to the Video Wall's last picture." : "", r.mailed ? "Emailed to you and IT." : ""].filter(Boolean).join(" ")})),
     h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+list.length+" "+(SD.g==="helios"?"Helios ":"")+"unit"+(list.length===1?"":"s")),
       SD.f!=="all" ? h("button",{class:"sdall",type:"button",onclick:()=>{ SD.f="all"; drawSd(); }},"Show all "+mine.length) : null),
+    /* James, 17 Dec 2026: "what does 15 of 24 hrs mean?" One line says what the ring is. */
+    h("p",{class:"sdkey"},h("b",{text:"The ring: "}),"hours of video the card saved yesterday, midnight to midnight, out of 24. Under 20 h is \u201cLook at\u201d: the camera lost power or the card stopped writing part of the day."),
     h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }})),
     list.length ? h("div",{class:"sdlist"},list.map(card)) : h("div",{class:"empty",text: SD.f==="red" ? "No service calls. Every camera COS reached recorded." : "Nothing matches."}),
     ...[cardsBox(r.cards)].filter(Boolean));
@@ -4995,7 +5036,8 @@ function drawDown(){
      v.emails.length>25 ? h("button",{class:"lk",type:"button",onclick:()=>{ DN.more=!DN.more; drawDown(); }},DN.more ? "Show fewer" : "Show all "+v.emails.length) : null]));
   const back=v.recent.filter(r=>!r.open).slice(0,40);
   out.push(dnFold("Down and back, last 48 hours", back.length, "",
-    back.map(r=>dnLine2(r.unit, dnWhen(r.started)+" to "+dnWhen(r.closed)+" · "+r.lasted+(r.site?" · "+r.site:""), r.unit))));
+    back.map(r=>{ const rs=restartFor(v, r.unit, r.started), helped=rs && rs.at<=r.closed;
+      return dnLine2(r.unit, dnWhen(r.started)+" to "+dnWhen(r.closed)+" · "+r.lasted+(helped?" · back after a restart from COS":"")+(r.site?" · "+r.site:""), r.unit); })));
   out.push(h("p",{class:"dnfoot",text:"COS checks every field unit's IP every minute. Down means two missed checks 5 minutes apart. Read "+dnWhen(DN.at)+"."}));
   box.replaceChildren(...out);
 }
@@ -5007,6 +5049,7 @@ function dnCard(d){
     h("h3",{text:d.unit}),
     d.site ? h("p",{class:"dnsite",text:d.site}) : null,
     d.group ? h("div",{class:"dnchips"},...d.group.map(n=>h("button",{class:"chip",type:"button",onclick:()=>openByName(n,true)},n))) : (d.what ? h("p",{class:"dnwhat",text:d.what}) : null),
+    d.restart ? h("p",{class:"dnrestart",text:d.restart}) : null,
     h("p",{class:"dntodo"},h("b",{text:"Do: "}),d.todo),
     d.plan ? h("p",{class:"dnplan",text:d.plan}) : null,
     (()=>{ if(d.group) return null; const l=dropsFor(d.unit), got=l.filter(x=>x.url).length;
