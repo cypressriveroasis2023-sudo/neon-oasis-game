@@ -141,7 +141,7 @@ form{background:linear-gradient(0deg,rgba(14,17,24,.96) 70%,transparent)}
 }
 
 /* ===== 17 Dec 2026 (James): bigger clean circle, whole head; eyes glow bright red and look around; red matches his eyes ===== */
-.welcome-orbit{width:214px;height:214px;border-radius:50%;background:#05070b;overflow:hidden;position:relative;display:grid;place-items:center;box-shadow:0 0 50px #ff001e3a,inset 0 0 0 1px rgba(255,255,255,.08)}
+.welcome-orbit{width:268px;height:268px;border-radius:50%;background:#05070b;overflow:hidden;position:relative;display:grid;place-items:center;box-shadow:0 0 50px #ff001e3a,inset 0 0 0 1px rgba(255,255,255,.08)}
 .welcome-orbit>img{width:100%!important;height:100%!important;border-radius:50%;object-fit:contain;object-position:center;animation:none!important;filter:none;box-shadow:none}
 /* glowing red eyes overlaid on his eyes — same red as his eyes/the tiles — that look around */
 .welcome-orbit::before,.welcome-orbit::after{display:none!important}  /* no eye overlays — leave his picture as is */
@@ -149,4 +149,4 @@ form{background:linear-gradient(0deg,rgba(14,17,24,.96) 70%,transparent)}
 .brand img{animation:none!important}
 .quick button{--tone:#f51223!important}
 .quick-icon{--tone:#f51223}
-@media(max-width:680px){.welcome-orbit{width:172px;height:172px}}
+@media(max-width:680px){.welcome-orbit{width:208px;height:208px}}
