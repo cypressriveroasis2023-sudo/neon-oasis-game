@@ -42,3 +42,11 @@ test('days of video kept comes through, nonsense dropped', () => {
     {unit: 'R1', camera: 'Ranger 001', verdict: 'green', reason: 'x'}]});
   assert.deepEqual(r.cameras.map(c => c.daysHeld), [2.7, null, null, null]);
 });
+test('what COS found about a short recording comes through, and nothing else is made up', () => {
+  const r = parseSdReport({day: '2026-12-16', cameras: [
+    {unit: 'S', camera: 'S1', verdict: 'amber', reason: 'Only 8 h', cause: 'power', found: 'The unit\'s router was off too (2:00 AM to 2:00 PM).'},
+    {unit: 'T', camera: 'T1', verdict: 'amber', reason: 'Only 9 h', cause: 7, found: {x: 1}}]});
+  assert.equal(r.cameras[0].cause, 'power');
+  assert.equal(r.cameras[0].found, 'The unit\'s router was off too (2:00 AM to 2:00 PM).');
+  assert.equal(r.cameras[1].cause, null); assert.equal(r.cameras[1].found, null);
+});

@@ -3,7 +3,7 @@ import {createPortal} from 'react-dom';
 import {active, attention, CaseError, displayText, labels, readCases, type Command, type Investigation} from './client';
 import {CustomerReport, customerCopy, period, when} from './Report';
 import {Evidence} from './Evidence';
-import {linkedCase} from './link';
+import {linkedCase,forgetLinkedCase} from './link';
 import {investigationsCSS} from './style';
 
 export type InvestigationHost={panel:HTMLElement;tab:HTMLButtonElement;leave:()=>void;notify:(message:string)=>void};
@@ -192,6 +192,7 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
       if(id){
         host.tab.click();
         setSelected(id);
+        forgetLinkedCase();
       }
     }
   },[host,cases]);

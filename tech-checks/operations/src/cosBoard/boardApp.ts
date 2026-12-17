@@ -310,6 +310,8 @@ const SD_CSS = `
 #sdBody .sdpdf{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:10px 18px;border:0;border-radius:13px;background:linear-gradient(150deg,#f3e2b8,#d8bf8a 55%,#b0925a);color:#1b1408;font:inherit;font-size:15.5px;font-weight:850;cursor:pointer;box-shadow:0 10px 22px -14px rgba(216,191,138,.9)}
 #sdBody .sdpdf .fi{--tone:#1b1408;width:24px;height:24px;border-radius:8px;background:rgba(27,20,8,.14);box-shadow:none;color:#1b1408}
 #sdBody .sdreport small{flex:1 1 240px;font-size:12px;line-height:1.4;color:#8e9aad}
+#sdBody .sdmade{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:10px 0 0;padding:9px 12px;border-radius:12px;background:rgba(63,210,127,.09);border:1px solid rgba(63,210,127,.32);font-size:13.5px;color:#d6dde8}#sdBody .sdmade b{color:#fff;font-weight:700;overflow-wrap:anywhere}#sdBody .sdmade span{flex:1 1 220px}
+#sdBody .sdmadebtn{display:inline-flex;align-items:center;min-height:36px;padding:6px 14px;border-radius:10px;border:1px solid rgba(216,191,138,.5);color:#e6d8b8;font-weight:800;text-decoration:none}
 #sdBody .sdacts{grid-template-columns:1fr;gap:8px;margin:10px 0 4px}
 @media (min-width:900px){#sdBody .sdacts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #sdBody .sdacts .sdstat{grid-template-columns:46px minmax(0,1fr) auto;column-gap:12px;row-gap:1px;padding:9px 12px 9px 9px;border-radius:14px;border:1px solid rgba(255,255,255,.1);background:#141a25;color:#eef1f6;box-shadow:none}
@@ -326,6 +328,9 @@ const SD_CSS = `
 #sdBody .sdlisthead{margin:16px 2px 8px}
 #sdBody .sdlist{align-items:start}
 #sdBody .sdkey{margin:0 2px 10px;font-size:13px;color:#9aa7bd;line-height:1.4}#sdBody .sdkey b{color:#e6d8b8}
+#sdBody .sdfound{margin:8px 0 0;padding:9px 12px;border-radius:10px;font-size:13.5px;line-height:1.45;color:#e8edf5;background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.35)}#sdBody .sdfound b{color:#9cc7ff}
+#sdBody .sdfound.sdc-power,#sdBody .sdfound.sdc-battery{background:rgba(255,122,61,.10);border-color:rgba(255,122,61,.4)}#sdBody .sdfound.sdc-power b,#sdBody .sdfound.sdc-battery b{color:#ffb38a}
+#sdBody .sdfound.sdc-cos{background:rgba(63,210,127,.09);border-color:rgba(63,210,127,.35)}#sdBody .sdfound.sdc-cos b{color:#8ff0b8}
 #sdBody .sdunit .sdhead{gap:10px;padding:11px 14px 10px}
 #sdBody .sdname{flex:1;min-width:0}
 #sdBody .sdname b{font-size:16.5px}
@@ -2514,7 +2519,7 @@ let CAMSET=null;
 cleanups.push(()=>CAMSET?.destroy());
 const SCHED_CHECKS=new Map();
 /* g: which units the SD tab reports on (Helios / all but Helios / everything), kept on this device (James, 17 Dec 2026) */
-const SD = { rep:null, at:0, f:"red", q:"", g:"all", open:new Set(), logo:null, logoAsked:false, cardsOpen:false, readGeneration:0 };
+const SD = { rep:null, at:0, f:"red", q:"", g:"all", open:new Set(), logo:null, logoAsked:false, cardsOpen:false, readGeneration:0, made:null };
 try{ SD.g=sdGroupOf(localStorage.getItem(SD_GROUP_KEY)); if(SD.g!=="all") SD.f="all"; }catch(_){}
 /* A first report can arrive after the unit opens. Only rebuild the whole menu if
    availability changes. Otherwise update just that section, leaving editors intact. */
@@ -4786,23 +4791,33 @@ function sdLogo(){
     img.src=new URL("./resources/company-logo-poster.webp",document.baseURI).href;
   }catch(_){}
 }
-/* The report file (James, 17 Dec 2026: "a button that gets me the report I need"). Made on this phone from what the tab
-   already shows; the phone's share sheet takes it (Files, Mail, Messages), a desk computer downloads it. COS keeps nothing. */
-async function sdReportFile(g, btn){
+/* The report file (James, 17 Dec 2026: "a button that gets me the report I need"). Made in the browser from what the tab
+   already shows; COS keeps nothing. James, 17 Dec 2026 2:52 PM CT: "when i go to my get full report i cant copy it. i would
+   like to be able to save it to my computer so i can send it": a computer (no touch screen) always downloads the PDF to
+   its Downloads folder, never the system share menu (Windows has no Save there). A phone opens its share sheet (Files,
+   Mail, Messages). Either way the made file stays on the tab as "Save again" and "Open" until the tab is redrawn. */
+const sdOnPhone = () => { try{ return !W.wide && matchMedia("(pointer: coarse)").matches; }catch(_){ return false; } };
+function sdSaveFile(file){
+  const u=URL.createObjectURL(file), a=document.createElement("a"); a.href=u; a.download=file.name; a.style.display="none"; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ try{ a.remove(); }catch(_){} }, 1000);
+  return u;
+}
+async function sdReportFile(g){
   if(!SD.rep) return;
   const info=sdGroupInfo(g), name=sdReportFileName(g, SD.rep.day);
   let file;
   try{ file=new File([buildSdPdf({report:SD.rep, group:g, wall:WALL.cams, logo:SD.logo||null})], name, {type:"application/pdf"}); }
   catch(_){ toast("Couldn't make the report. Tap again."); return; }
   let shared=false;
-  try{ if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:info.report}); shared=true; } }
-  catch(e){ if(e && e.name==="AbortError") return; }
-  if(!shared){
-    const u=URL.createObjectURL(file), a=document.createElement("a"); a.href=u; a.download=name; a.style.display="none"; document.body.appendChild(a); a.click();
-    setTimeout(()=>{ try{ a.remove(); URL.revokeObjectURL(u); }catch(_){} }, 60000);
-    toast("Report downloaded: "+name);
+  if(sdOnPhone()){
+    try{ if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:info.report}); shared=true; } }
+    catch(e){ if(e && e.name==="AbortError") shared=true; /* closed the sheet: still offer the file below */ }
   }
-  if(btn) btn.textContent = shared ? "Sent ✓ · Get it again" : "Downloaded ✓ · Get it again";
+  if(SD.made && SD.made.url) try{ URL.revokeObjectURL(SD.made.url); }catch(_){}
+  const url = shared ? URL.createObjectURL(file) : sdSaveFile(file);
+  SD.made={g, name, url, shared};
+  if(!shared) toast("Saved to your Downloads folder: "+name);
+  drawSd();
 }
 function drawSd(){
   const box=$("sdBody"); if(!box) return;
@@ -4834,6 +4849,8 @@ function drawSd(){
     return h("div",{class:"sdcam"},
       h("div",{class:"sdring sd-"+x.verdict,style:"--p:"+pct,title:sdHours(x.recordedS)+" of 24 h recorded"},h("b",null,x.recordedS==null ? "—" : sdHours(x.recordedS),h("small",{text:"OF 24 H"}))),
       h("div",{class:"sdtxt"},h("div",{class:"sdline"},h("b",{text:shortCam(u.unit,x.camera),title:x.camera}),h("span",{class:"sdpill sd-"+x.verdict,text:SD_WORDS[x.verdict]})),why ? h("span",{text:why}) : null,
+        /* James, 17 Dec 2026: "COS should figure out on its own and report the solutions back" (cos_sd_why_v1) */
+        x.found ? h("p",{class:"sdfound sdc-"+(x.cause||"camera")},h("b",{text:"COS found: "}),x.found) : null,
         todo ? h("p",{class:"sdtodo"},h("b",{text:"What to do: "}),todo) : null,
         facts.length ? h("div",{class:"sdfacts"},...facts) : null));
   };
@@ -4902,13 +4919,19 @@ function drawSd(){
       drawSd(); }},h("b",{text:g.label}),h("span",{text:line}),t.need ? h("i",{text:t.need+" to do"}) : null);
   };
   const info=sdGroupInfo(SD.g);
-  const getBtn=h("button",{class:"sdpdf",type:"button",id:"sdGet"},boldIcon("sd"),SD.g==="helios" ? "Get the Helios report" : SD.g==="rest" ? "Get the report without Helios" : "Get the full report");
-  getBtn.addEventListener("click",()=>{ void sdReportFile(SD.g,getBtn.lastChild); });
+  const getBtn=h("button",{class:"sdpdf",type:"button",id:"sdGet"},boldIcon("sd"),(sdOnPhone() ? "Get " : "Save ")+(SD.g==="helios" ? "the Helios report" : SD.g==="rest" ? "the report without Helios" : "the full report"));
+  getBtn.addEventListener("click",()=>{ void sdReportFile(SD.g); });
+  /* the file just made: save it again (to this computer or phone) or open it to read or print */
+  const made = SD.made && SD.made.g===SD.g ? SD.made : null;
+  const madeRow = made ? h("div",{class:"sdmade",id:"sdMade"},h("span",null,made.shared ? "Shared " : "Saved to Downloads: ",h("b",{text:made.name})),
+    h("a",{class:"sdmadebtn",href:made.url,download:made.name,id:"sdSaveAgain"},"Save again"),
+    h("a",{class:"sdmadebtn",href:made.url,target:"_blank",rel:"noopener",id:"sdOpen"},"Open")) : null;
   box.replaceChildren(
     h("div",{class:"sdtop sdhero"},h("div",{class:"sdeyebrow"},boldIcon("sd"),"SD cards · last night, "+day),
       h("div",{class:"sdgroups",role:"group","aria-label":"Which units to report on"},...SD_GROUPS.map(groupBtn)),
       answer,
-      h("div",{class:"sdreport"},getBtn,h("small",{text:k.units+" unit"+(k.units===1?"":"s")+", "+k.cameras+" camera"+(k.cameras===1?"":"s")+". A PDF made on this "+(W.wide?"computer":"phone")+" to save or send. COS keeps nothing."})),
+      h("div",{class:"sdreport"},getBtn,h("small",{text:k.units+" unit"+(k.units===1?"":"s")+", "+k.cameras+" camera"+(k.cameras===1?"":"s")+". "+(sdOnPhone() ? "A PDF made on this phone to save or send." : "A PDF saved to this computer's Downloads folder, ready to attach to an email.")+" COS keeps nothing."})),
+      madeRow,
       h("p",{class:"sdsub",text: !k.checked ? k.grey ? k.grey+" in the shop or not in use." : "" : k.need ? k.need+" need someone. Do them in this order:" : "Nothing to do."}),
       jobs.length ? h("div",{class:"sdacts"},...jobs.map(job)) : null,
       h("div",{class:"sdquiets"},quiet("green","good, recording all day"),quiet("grey","in the shop or not in use")),
