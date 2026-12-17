@@ -1,0 +1,47 @@
+name: Verify camera Recheck and Reachable status
+on:
+  pull_request:
+    paths:
+      - 'tech-checks/operations/src/CosBoardLanding.tsx'
+      - 'tech-checks/operations/src/cosBoard/**'
+      - 'tech-checks/operations/src/cameraRecheck.ts'
+      - 'tech-checks/operations/tests/camera-recheck.test.mjs'
+      - 'tech-checks/operations/tests/camera-recheck.browser.spec.mjs'
+      - 'tech-checks/supabase/functions/cos-camera-recheck/**'
+      - '.github/workflows/cos-camera-recheck-verification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  camera-recheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tech-checks/operations
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tech-checks/operations/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - name: Verify the recheck helpers, client and board wiring
+        run: node --import tsx --test --test-concurrency=1 tests/camera-recheck.test.mjs tests/cos-board-source.test.mjs
+      - run: npm run build
+      - name: Verify the committed frontend artifact
+        run: node ../../.github/scripts/verify-cos-build-artifact.mjs
+      - run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Verify Recheck cameras and Reachable on phone and desktop
+        run: npm run test:browser -- tests/camera-recheck.browser.spec.mjs --workers=2 --retries=0
+      - name: Preserve camera recheck evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: camera-recheck-verification
+          path: |
+            tech-checks/operations/test-results
+            tech-checks/operations/playwright-report
+          if-no-files-found: ignore

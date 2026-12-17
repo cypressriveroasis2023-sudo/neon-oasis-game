@@ -19,6 +19,7 @@ import {readSchedule, type Schedule} from './mhelpSchedule';
 import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend, restartRouter} from './routerDetails';
 import {readSpeakers} from './heliosSpeakers';
+import {readPortChecks, recheckUnit} from './cameraRecheck';
 import {readSdCards} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
 import {captureSettingsFrame, readWall, snapWall, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
@@ -394,6 +395,9 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       loadRouters: () => readRouterDetails(),
       // The Helios IP speaker check (port 1700), Owner and IT only.
       loadSpeakers: () => readSpeakers(),
+      // Camera Recheck (James, 16 Dec 2026): COS's own check of each camera's port beside Star4Live, and a live check on a
+      // press. Owner and IT; Tech Check cos-camera-recheck only opens the camera's port and asks for its web page.
+      recheck: {read: () => readPortChecks(), check: (unit: string) => recheckUnit(unit)},
       // Camera Desk (James, 11 Dec 2026): find recordings, pull a clip, read a camera's info. Owner and IT; the camera
       // login stays on the server (Tech Check cos-camera-desk), which only reads from the camera.
       desk: {
