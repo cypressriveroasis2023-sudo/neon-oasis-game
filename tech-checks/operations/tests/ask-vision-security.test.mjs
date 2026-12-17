@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {actorFor,mayView,inputValid,displayText} from '../../supabase/functions/cos-ask-vision/policy.ts';
+import * as policyModule from '../../supabase/functions/cos-ask-vision/policy.ts';
+const {actorFor,mayView,inputValid,displayText}=policyModule.default??policyModule;
 const owner='123e4567-e89b-42d3-a456-426614174001', it='123e4567-e89b-42d3-a456-426614174002', other='123e4567-e89b-42d3-a456-426614174003';
 const user=id=>({id,email_confirmed_at:'2026-12-17'});
 const p=(id,role)=>({user_id:id,role,active:true,full_name:'Synthetic user'});

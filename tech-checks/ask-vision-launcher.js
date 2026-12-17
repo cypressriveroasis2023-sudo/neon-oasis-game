@@ -1,0 +1,67 @@
+// COS's workplace assistant lives above both the native IT handoff and the
+// Operations iframe. The server, not the launcher, grants access or answers.
+const $=id=>document.getElementById(id);
+const API='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-ask-vision';
+const eye='./operations/dist/resources/vision-eye-round.svg';
+const launch=document.createElement('button');
+launch.id='cosAskVisionEye';launch.type='button';launch.hidden=true;
+launch.setAttribute('aria-label','Open Ask Vision');launch.setAttribute('aria-haspopup','dialog');launch.setAttribute('aria-expanded','false');
+const mark=document.createElement('span');mark.className='cos-vision-orb';const logo=document.createElement('img');logo.src=eye;logo.alt='';mark.append(logo);
+const label=document.createElement('span');label.className='cos-vision-label';label.textContent='Ask Vision';launch.append(mark,label);
+const dialog=document.createElement('dialog');dialog.id='cosAskVisionDock';dialog.setAttribute('aria-label','Ask Vision assistant');
+const bar=document.createElement('div');bar.className='cos-vision-dockbar';
+const brand=document.createElement('div');brand.className='cos-vision-dockbrand';
+const mini=document.createElement('img');mini.src=eye;mini.alt='';
+const words=document.createElement('div'),title=document.createElement('strong'),sub=document.createElement('small');title.textContent='Vision';sub.textContent='CAMERAS ONSITE';words.append(title,sub);brand.append(mini,words);
+const actions=document.createElement('div');actions.className='cos-vision-dockactions';
+const full=document.createElement('a');full.className='cos-vision-expand';full.href='./ask-vision.html';full.setAttribute('aria-label','Open full Ask Vision workspace');full.textContent='Full';full.title='Full workspace';
+const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Minimize Ask Vision');close.title='Minimize';
+actions.append(full,close);bar.append(brand,actions);dialog.append(bar);document.body.append(launch,dialog);
+let frame=null,verified=null,scopeKey='',generation=0,lastCheck=0,checking=false,observed=false,authSubject,restoreFocus=null;
+const scope=()=>{
+ const context=window.TechCheckContext,session=context?.getSession(),profile=context?.getProfile(),role=context?.getRole(),effective=context?.getEffectiveRole();
+ if(!session?.user?.id||!session.access_token||!profile||profile.user_id!==session.user.id||profile.active!==true||profile.archived_at||profile.must_change_password||!['owner','it'].includes(role)||role!==effective||document.body.classList.contains('owner-test-role-preview')||!$('appView')||$('appView').classList.contains('hidden')||(authSubject!==undefined&&authSubject!==session.user.id))return null;
+ return {id:session.user.id,role,token:session.access_token,key:session.user.id+':'+role};
+};
+const wallDisplay=()=>Boolean(document.fullscreenElement||['cosOperationsFrame','cosITDailyFrame'].some(id=>$(id)?.style.position==='fixed'));
+function minimize(){if(dialog.open)dialog.close();launch.setAttribute('aria-expanded','false');}
+function clear(){generation++;verified=null;lastCheck=0;checking=false;launch.hidden=true;minimize();frame?.remove();frame=null;}
+function updateVisibility(){const s=scope();const visible=!!verified&&s?.key===verified.key&&!wallDisplay();launch.hidden=!visible;if(!visible&&dialog.open)minimize();}
+async function sync(){
+ const context=window.TechCheckContext;
+ if(!observed&&context?.db?.auth?.onAuthStateChange){observed=true;context.db.auth.onAuthStateChange((_event,session)=>{authSubject=session?.user?.id||null;setTimeout(sync,0);});}
+ const s=scope(),key=s?.key||'';
+ if(key!==scopeKey){clear();scopeKey=key;}
+ if(!s){updateVisibility();return;}
+ updateVisibility();
+ if(checking||Date.now()-lastCheck<60000)return;
+ const revision=generation;checking=true;lastCheck=Date.now();
+ try{
+  const response=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({action:'status'}),cache:'no-store',signal:AbortSignal.timeout(15000)});
+  const data=await response.json();
+  if(generation!==revision||scope()?.key!==key)return;
+  if(!response.ok||data.actor?.id!==s.id||data.actor.role!==s.role){clear();lastCheck=Date.now();return;}
+  verified={key,role:s.role};
+ }catch{if(generation===revision){clear();lastCheck=Date.now();}}
+ finally{if(generation===revision){checking=false;updateVisibility();}}
+}
+function open(){
+ const s=scope();
+ if(!verified||verified.key!==s?.key||wallDisplay())return false;
+ if(!frame){frame=document.createElement('iframe');frame.title='Ask Vision';frame.referrerPolicy='no-referrer';frame.src='./ask-vision.html?panel=1&v=eye-20261217';dialog.append(frame);}
+ if(!dialog.open){restoreFocus=document.activeElement;dialog.showModal();launch.setAttribute('aria-expanded','true');close.focus();}
+ return true;
+}
+launch.addEventListener('click',open);
+close.addEventListener('click',minimize);
+dialog.addEventListener('close',()=>{launch.setAttribute('aria-expanded','false');if(!launch.hidden&&scope()?.key===verified?.key)(restoreFocus?.isConnected&&restoreFocus!==document.body?restoreFocus:launch).focus();restoreFocus=null;});
+dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)minimize();}});
+window.addEventListener('message',e=>{
+ if(e.origin!==location.origin)return;
+ if(e.data?.type==='COS_ASK_VISION_CLOSE'&&e.source===frame?.contentWindow){minimize();return;}
+});
+window.addEventListener('techcheck:view-changed',sync);window.addEventListener('techcheck:data-refreshed',sync);
+document.addEventListener('fullscreenchange',sync);
+window.addEventListener('pagehide',clear);
+window.addEventListener('pageshow',sync);
+setInterval(sync,1000);void sync();

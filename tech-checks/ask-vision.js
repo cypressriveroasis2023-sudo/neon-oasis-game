@@ -1,12 +1,15 @@
 (()=>{
 'use strict';
+const panel=new URLSearchParams(location.search).get('panel')==='1'&&window.parent!==window;
+if(panel){document.documentElement.classList.add('vision-panel');const all=document.getElementById('all'),knowledge=document.getElementById('knowledge');all.setAttribute('aria-label','Employee activity');all.textContent='Activity';knowledge.setAttribute('aria-label','Shared knowledge');knowledge.textContent='Knowledge';}
+const eye='./operations/dist/resources/vision-eye-round.svg';
 const $=id=>document.getElementById(id), URL='https://goqrnolcvqnirjmzaeyk.supabase.co';
 const client=window.supabase?.createClient(URL,'sb_publishable__URX6fCOr6KVvGsUsGS7wA_a1AmU7Rw');
 const el=(name,text,cls)=>{const n=document.createElement(name);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n};
 let actor=null,subject=null,epoch=0,threadId=null,view='my',turns=[],olderRows=[],selected=null,entries=[],sending=false,pendingId=null,image=null,timer=null,reading=false,refreshRevision=0;
 const text=(id,t)=>$(id).textContent=t;
 const time=at=>new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Chicago'}).format(new Date(at))+' CT';
-function lock(note){epoch++;refreshRevision++;actor=null;subject=null;threadId=null;turns=[];olderRows=[];selected=null;entries=[];pendingId=null;image=null;sending=false;reading=false;clearInterval(timer);$('workspace').hidden=true;$('gate').hidden=false;text('gate',note);$('list').replaceChildren();$('thread').replaceChildren();$('audit').replaceChildren();$('prompt').value='';$('image').value='';text('filename','');}
+function lock(note){setHistory(false);$('search').value='';epoch++;refreshRevision++;actor=null;subject=null;threadId=null;turns=[];olderRows=[];selected=null;entries=[];pendingId=null;image=null;sending=false;reading=false;clearInterval(timer);$('workspace').hidden=true;$('gate').hidden=false;text('gate',note);$('list').replaceChildren();$('thread').replaceChildren();$('audit').replaceChildren();$('prompt').value='';$('image').value='';text('filename','');}
 async function api(body,expected=epoch){
   const {data}=await client.auth.getSession();if(expected!==epoch)throw Error('Session changed.');
   const session=data?.session;if(!session||subject&&session.user.id!==subject)throw Error('Sign in again to COS.');
@@ -17,11 +20,18 @@ async function api(body,expected=epoch){
 }
 function groups(){const out=new Map();for(const r of [...turns,...olderRows])if(!out.has(r.thread_id))out.set(r.thread_id,r);return [...out.values()];}
 const inProgress=()=>turns.some(r=>r.actor_id===actor?.id&&['queued','running'].includes(r.status));
+function setHistory(open){$('workspace').classList.toggle('history-open',open);$('history').setAttribute('aria-expanded',String(open));}
+function welcome(){
+ const hero=el('div',null,'welcome'),orbit=el('div',null,'welcome-orbit'),logo=el('img');
+ logo.src=eye;logo.alt='';orbit.append(logo);hero.append(orbit,el('div','YOUR COS ASSISTANT','eyebrow'),el('h2','What are we working on?'),el('p','Ask about your fleet, troubleshoot equipment, or get help with a technical question.'));
+ return hero;
+}
 function modeUI(){
   for(const name of ['my','all','knowledge'])$(name).setAttribute('aria-pressed',String(view===name));
   $('compose').hidden=view!=='my';$('prompts').hidden=view!=='my'||!!threadId;
   $('new').hidden=view!=='my';$('send').disabled=sending||inProgress();
   text('listTitle',view==='all'?'Employee conversations':view==='knowledge'?'Approved knowledge':'Conversations');
+  $('search').hidden=view==='knowledge';
 }
 function render(){
   if(!actor)return;
@@ -36,12 +46,13 @@ function render(){
     return;
   }
   $('older').hidden=turns.length<100;
-  const visible=groups().filter(r=>view!=='all'||r.actor_role==='it');
-  for(const r of visible){const btn=el('button',null,'conversation-item');btn.type='button';btn.textContent=(view==='all'?r.actor_name+' · ':'')+r.prompt.slice(0,96);btn.setAttribute('aria-current',String(threadId===r.thread_id));btn.append(el('small',time(r.created_at)+' · '+r.status));btn.onclick=()=>{threadId=r.thread_id;selected=null;render();};list.append(btn);}
+  const query=$('search').value.trim().toLowerCase();
+  const visible=groups().filter(r=>(view!=='all'||r.actor_role==='it')&&(!query||(r.actor_name+' '+r.prompt+' '+r.status).toLowerCase().includes(query)));
+  for(const r of visible){const btn=el('button',null,'conversation-item');btn.type='button';btn.textContent=(view==='all'?r.actor_name+' · ':'')+r.prompt.slice(0,96);btn.setAttribute('aria-current',String(threadId===r.thread_id));btn.append(el('small',time(r.created_at)+' · '+r.status));btn.onclick=()=>{threadId=r.thread_id;selected=null;setHistory(false);render();};list.append(btn);}
   if(!visible.length)list.append(el('p','No conversations yet.','empty'));
   const records=[...turns,...olderRows].filter(r=>r.thread_id===threadId&&(view!=='all'||r.actor_role==='it')).sort((a,b)=>a.created_at.localeCompare(b.created_at));
-  if(!records.length)thread.append(el('h2',view==='all'?'Select an employee conversation':'What can Vision help you with?'));
-  for(const r of records){const turn=el('article',null,'turn');turn.append(el('div',r.actor_name+' · '+time(r.created_at),'meta'),el('div',r.prompt,'question'),el('div','Vision · '+r.status,'status '+r.status));if(r.answer)turn.append(el('div',r.answer,'answer'));if(r.failure)turn.append(el('p',r.failure,'answer'));if(!r.answer&&!r.failure)turn.append(el('p','Processing in the background. You can return later.','empty'));const details=el('button','View activity and attachments','secondary');details.type='button';details.onclick=()=>showDetail(r.id);turn.append(details);thread.append(turn);}
+  if(!records.length)thread.append(view==='all'?el('h2','Select an employee conversation'):welcome());
+  for(const r of records){const turn=el('article',null,'turn');turn.append(el('div',r.actor_name+' · '+time(r.created_at),'meta'),el('div',r.prompt,'question'));const reply=el('div',null,'reply-head'),logo=el('img');logo.src=eye;logo.alt='';reply.append(logo,el('strong','Vision'),el('span',r.status,'status '+r.status));turn.append(reply);if(r.answer)turn.append(el('div',r.answer,'answer'));if(r.failure)turn.append(el('p',r.failure,'answer'));if(!r.answer&&!r.failure)turn.append(el('p','Processing in the background. You can return later.','empty'));const details=el('button','View activity and attachments','secondary detail-button');details.type='button';details.onclick=()=>showDetail(r.id);turn.append(details);thread.append(turn);}
   if(selected)void showDetail(selected);
 }
 async function showDetail(id){
@@ -49,7 +60,7 @@ async function showDetail(id){
   try{const d=await api({action:'detail',id},current);if(current!==epoch||picked!==threadId||selected!==id||rev!==refreshRevision)return;
     const a=$('audit');a.hidden=false;a.replaceChildren(el('h2','Vision activity'));
     if(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(d.turn.image_data||'')){const img=el('img');img.className='evidence';img.alt='Submitted screenshot';img.src=d.turn.image_data;a.append(img);}
-    for(const e of d.events){const detail=el('details');detail.append(el('summary',time(e.created_at)+' · '+e.kind.replaceAll('_',' ')),el('pre',JSON.stringify(e.detail,null,2)));a.append(detail);}
+    for(const e of d.events){const detail=el('details');const label=({submitted:'Question submitted',started:'Vision started',tool_call:'Source requested',tool_result:'Source checked · tool result',completed:'Answer completed',failed:'Request failed'}[e.kind]||e.kind.replaceAll('_',' '));detail.append(el('summary',label+' · '+time(e.created_at)));if(e.detail?.tool)detail.append(el('p','Source: '+String(e.detail.tool).replaceAll('_',' '),'event-description'));detail.append(el('pre',JSON.stringify(e.detail,null,2)));a.append(detail);}
   }catch(e){if(current===epoch)text('message',e.message);}
 }
 async function load(older=false){
@@ -68,9 +79,10 @@ async function begin(){
   try{if(!client)throw Error('COS connection unavailable.');const d=await api({action:'status'},current);if(current!==epoch)return;actor=d.actor;subject=actor.id;$('gate').hidden=true;$('workspace').hidden=false;text('role',actor.role==='owner'?'OWNER · OVERSIGHT':'IT · ASSISTANT');text('greeting','Ask Vision');$('all').hidden=actor.role!=='owner';$('knowledge').hidden=actor.role!=='owner';view='my';if(!d.modelConfigured)text('message','AI model connection is not configured. No AI answer can be generated yet.');else text('message','');await load();if(current===epoch)timer=setInterval(()=>{if(document.visibilityState==='visible'&&view!=='knowledge')void load();},12000);
   }catch(e){if(current===epoch)lock(e.message+' Return to COS to sign in.');}
 }
-function switchView(name){if(!actor||name!=='my'&&actor.role!=='owner')return;view=name;threadId=null;selected=null;turns=[];olderRows=[];entries=[];refreshRevision++;reading=false;render();void load();}
+function switchView(name){if(!actor||name!=='my'&&actor.role!=='owner')return;view=name;setHistory(name==='all');$('search').value='';threadId=null;selected=null;turns=[];olderRows=[];entries=[];refreshRevision++;reading=false;render();void load();}
+$('history').onclick=()=>setHistory(!$('workspace').classList.contains('history-open'));$('search').oninput=()=>render();
 $('my').onclick=()=>switchView('my');$('all').onclick=()=>switchView('all');$('knowledge').onclick=()=>switchView('knowledge');$('refresh').onclick=()=>actor?load():begin();$('older').onclick=()=>load(true);
-$('new').onclick=()=>{threadId=null;selected=null;$('prompt').value='';$('image').value='';image=null;pendingId=null;text('filename','');render();$('prompt').focus();};
+$('new').onclick=()=>{setHistory(false);threadId=null;selected=null;$('prompt').value='';$('image').value='';image=null;pendingId=null;text('filename','');render();$('prompt').focus();};
 for(const b of document.querySelectorAll('[data-prompt]'))b.onclick=()=>{$('prompt').value=b.dataset.prompt;$('prompt').focus();};
 $('image').onchange=async()=>{const f=$('image').files[0],current=epoch;image=null;if(!f){text('filename','');return;}if(f.size>2000000||!['image/png','image/jpeg','image/webp'].includes(f.type)){$('image').value='';text('filename','Choose a PNG, JPEG or WebP under 2 MB.');return;}const reader=new FileReader();reader.onload=()=>{if(epoch===current&&$('image').files[0]===f){image=String(reader.result);text('filename',f.name);}};reader.readAsDataURL(f);};
 $('compose').onsubmit=async event=>{
@@ -78,11 +90,12 @@ $('compose').onsubmit=async event=>{
   const prompt=$('prompt').value.trim();if(!prompt)return;
   if($('image').files.length&&!image){text('message','Wait for the screenshot to load.');return;}
   threadId=threadId||crypto.randomUUID();const requestId=pendingId||crypto.randomUUID();pendingId=requestId;const current=epoch;const submittedThread=threadId;sending=true;$('send').disabled=true;text('message','Submitting your request…');
-  try{const d=await api({action:'submit',requestId,threadId:submittedThread,prompt,image},current);if(current!==epoch)return;pendingId=null;refreshRevision++;$('prompt').value='';$('image').value='';image=null;text('filename','');turns=[d.turn,...turns.filter(r=>r.id!==d.turn.id)];text('message','Saved. Vision will investigate in the background.');if(view==='my'&&threadId===submittedThread)render();}
+  try{const d=await api({action:'submit',requestId,threadId:submittedThread,prompt,image},current);if(current!==epoch)return;pendingId=null;refreshRevision++;$('prompt').value='';$('image').value='';image=null;text('filename','');turns=[d.turn,...turns.filter(r=>r.id!==d.turn.id)];text('message','Saved. Vision will investigate in the background.');if(view==='my'&&threadId===submittedThread){render();$('conversationScroll').scrollTop=$('conversationScroll').scrollHeight;}}
   catch(e){if(current===epoch){text('message',e.message+' Refresh to check whether your request was saved.');await load();}}
   finally{if(current===epoch){sending=false;modeUI();}}
 };
 if(client){client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||subject&&session?.user?.id!==subject)lock('Your COS session changed. Return to COS to sign in.');});}
+if(panel)window.addEventListener('keydown',e=>{if(e.key==='Escape'){window.parent.postMessage({type:'COS_ASK_VISION_CLOSE'},location.origin);}});
 window.addEventListener('pagehide',()=>lock('Return to COS to reopen Vision.'));
 window.addEventListener('pageshow',e=>{if(e.persisted)void begin();});
 void begin();

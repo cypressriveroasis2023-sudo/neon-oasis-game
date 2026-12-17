@@ -30,7 +30,11 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(dailyHostTags.length,1);
   assert.equal(html.split(dailyHostTags[0]).length-1,1);
   assert.equal(html.split('operations-host.js?v=alerts-20261216').length-1,1);
-  const scripts=[...originalHost.replace(dailyHostTags[0],'').replace('<script type="module" src="./it-ticket-instructions-host.js?v=service-ticket-instructions-20261010"></script>','').replace('<script type="module" src="./verified-it-fleet-host.js?v=it-fleet-parity-20261022"></script>','').replace('production-assignments-host.js?v=operations-assigned-prep-20261006','production-assignments-host.js?v=operations-v100-phase2-20261004').replace('<script src="./cos-launch-hold.js?v=20261211"></script>\n','').replace('<link rel="stylesheet" href="./cos-eye-branding.css?v=20261018-cos-centered">\n<script defer src="./cos-eye-branding.js?v=20261018-cos-centered"></script>\n','').matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(match=>match[0]);
+  // Reviewed, isolated Ask Vision launcher. Reverse exactly its single module tag; the historical script hash stays pinned.
+  const askVisionTag='<script type="module" src="./ask-vision-launcher.js?v=eye-20261217"></script>';
+  assert.equal(html.split(askVisionTag).length-1,1);
+  assert.equal(html.split('ask-vision-launcher.css?v=eye-20261217').length-1,1);
+  const scripts=[...originalHost.replace(askVisionTag,'').replace(dailyHostTags[0],'').replace('<script type="module" src="./it-ticket-instructions-host.js?v=service-ticket-instructions-20261010"></script>','').replace('<script type="module" src="./verified-it-fleet-host.js?v=it-fleet-parity-20261022"></script>','').replace('production-assignments-host.js?v=operations-assigned-prep-20261006','production-assignments-host.js?v=operations-v100-phase2-20261004').replace('<script src="./cos-launch-hold.js?v=20261211"></script>\n','').replace('<link rel="stylesheet" href="./cos-eye-branding.css?v=20261018-cos-centered">\n<script defer src="./cos-eye-branding.js?v=20261018-cos-centered"></script>\n','').matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(match=>match[0]);
   assert.equal(scripts.length,8);
   // Baseline main 9af5916e: includes full inline bodies and external module URLs.
   const baselineScripts=scripts.join('\n').replace('app.js?v=hino-truck-20261211','app.js?v=owner-single-paint-20260929d').replace('operations-host.js?v=alerts-20261216','operations-host.js?v=operations-v100-phase2-20261004');
