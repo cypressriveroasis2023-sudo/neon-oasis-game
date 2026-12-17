@@ -41,7 +41,7 @@ export function sdRows(cameras: SdCamera[], wall: SdWallSeen[] | null | undefine
     if (/did not answer|password|offline/i.test(w.error || '')) return row;
     return {...row, verdict: 'novideo', videoOk: false,
       reason: 'The card lists ' + sdHoursText(x.recordedS) + ' recorded, but no video comes out of this camera (' + (w.error || 'no video') + '). Last picture: ' + (row.videoAt ? centralDay(row.videoAt) : 'never') + '.',
-      todo: 'Footage cannot be pulled until this is fixed. It is usually the unit\'s router not passing video: restart the router from the unit card, then try Take a new picture. If it still sends nothing, send a tech.'};
+      todo: 'Footage cannot be pulled until this is fixed. It is usually the unit\'s router not passing video: restart the router from the unit card, then try Take a new picture. If it still sends nothing, send a tech.', cause: null, found: null};
   });
 }
 
@@ -201,11 +201,13 @@ export function buildSdPdf({report, group, logo, wall, now}: SdPdfInput): Uint8A
     const told = x.unit + '|' + (x.todo || ''), fresh = !!x.todo && told !== lastTold; lastTold = told;
     const todo = fresh ? wrap('What to do: ' + x.todo, INNER - 10, 8.5, false) : [];
     const why = wrap(x.reason || '', INNER - 10, 9, false);
-    room(16 + why.length * 11 + todo.length * 10.5 + 8);
+    const found = x.found ? wrap('COS found: ' + x.found, INNER - 10, 8.5, false) : [];
+    room(16 + why.length * 11 + found.length * 10.5 + todo.length * 10.5 + 8);
     text(fit(x.unit + '  ·  ' + shortCam(x.unit, x.camera), INNER - 110, 10.5, true), M, y + 3, 10.5, true, INK);
     text(SD_WORDS[x.verdict].toUpperCase(), PAGE_W - M, y + 3, 8.5, true, RED, 'r'); y += 13;
     if (x.customer) { text(fit(x.customer, INNER - 10, 8.5, false), M, y + 1, 8.5, false, MUTE); y += 11; }
     for (const l of why) { text(l, M, y + 1, 9, false, INK); y += 11; }
+    for (const l of found) { text(l, M, y + 1, 8.5, false, INK); y += 10.5; }
     for (const l of todo) { text(l, M, y + 1, 8.5, false, MUTE); y += 10.5; }
     rect(M, y + 2, INNER, 0.6, HAIR); y += 9;
   }
