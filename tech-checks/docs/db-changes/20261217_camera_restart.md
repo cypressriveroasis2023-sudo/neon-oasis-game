@@ -54,6 +54,20 @@ and the restart.
 
 Until step 3 nobody sees a button. If step 3 lands before step 1, the button answers "The restart was not sent (404)".
 
+## Live, 17 Dec 2026 (James, 7:36 AM CT: "Yes", "Go live")
+
+- `cos-camera-restart` **v1** deployed to Tech Check at about 13:37 UTC, verify_jwt off, straight from this folder's three
+  files at commit `1d09353` (not a pinned loader). A next change must start from `main`.
+- Refusals checked on the live function before anything was sent: no sign-in 401; lab path with a wrong secret 403; lab
+  path on a unit that is not HELIOS 012 403; a request with an extra key 400.
+- Lab restart, HELIOS 012 / Cam 001 (camera 3313, in the shop), 13:39:01 UTC: the camera answered `Succeed`. Two log rows
+  (`requested: not yet sent`, then `sent: Succeed`), by "COS test (shop lab unit only)".
+- A second try right after was refused (`too_soon`, 409) and wrote no row.
+- About 90 seconds later the firmware function's read-only lab check signed in to all three HELIOS 012 cameras; Cam 001
+  showed its own serial and the same firmware as before. Not measured: how long the camera was off (its uptime was not read).
+- Pull request #860 merged at `9bc8e85` (13:42 UTC), which publishes the button.
+- The pull request's long `verify` check failed only on the four App.tsx / it-daily-mode pins that also fail on `main`.
+
 ## Rollback
 
 - Set `CAMERA_RESTART_OFF=yes`, or replace `cos-camera-restart` with a 410 stub (or delete it in the dashboard).
