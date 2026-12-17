@@ -16,6 +16,9 @@ export function beforeCosLookSource(name,source){
    ["      {!fleetOnly&&!dailyOnly&&authorized&&session?.role==='Owner'&&!reloadRequired&&<OwnerEquipmentShortcuts active={active} navigate={navigate} trackerAvailable={trackerAccess(session)} powerAvailable={fleetVrmReadAllowed(session)}/>}\n",""],
    // Phone bar Power button (6 Dec 2026): the one prop it adds to the phone navigation.
    ["<ApprovedCosNavigation active={active} navigate={navigate} mobile powerAvailable={!!session&&fleetVrmReadAllowed(session)}/>","<ApprovedCosNavigation active={active} navigate={navigate} mobile/>"],
+   // InHand Routers page draws its own header (15 Dec 2026, ed71f5a2): the description line it dropped and the header test it added.
+   ["  'Camera Health':'Live camera status and existing diagnostics.',\n  'Victron VRM':","  'Camera Health':'Live camera status and existing diagnostics.',\n  'InHand Routers':'Router inventory, IP addresses and timestamped management-port observations.',\n  'Victron VRM':"],
+   ["active!=='Fleet Dashboard'&&active!=='InHand Routers'&&(active!=='Camera Health'||route.diagnostics)","active!=='Fleet Dashboard'&&(active!=='Camera Health'||route.diagnostics)"],
   ]){
    assert.equal(source.split(from).length-1,1,'exact Owner shortcut change');
    source=source.replace(from,to);
