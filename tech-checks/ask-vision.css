@@ -33,3 +33,31 @@ html.vision-panel,html.vision-panel body{height:100%;min-height:0;overflow:hidde
 @media(prefers-reduced-motion:reduce){.welcome-orbit::after{animation:none}}
 
 .reference-heading{display:block;margin:12px 0 5px;color:var(--gold-light);font-size:13px}.reference-link{display:block;font-size:12px;line-height:1.5;text-decoration:underline;overflow-wrap:anywhere;margin:5px 0}
+
+/* ===== COS glowing tiles & polish (17 Dec 2026, James: make it the COS look — glowing tiles) ===== */
+:root{--t-cyan:#2fc6e6;--t-gold:#e2c178;--t-violet:#9a7cff;--t-green:#4fd59a;--t-red:#e0566c}
+/* brand eye gets the COS red glow */
+.brand img{filter:drop-shadow(0 0 11px #d83b5255) drop-shadow(0 0 2px #d8bf8a40)}
+/* tabs: the selected view lights up like a COS tab */
+.tabs button[aria-pressed=true]{box-shadow:0 0 16px -3px var(--gold),inset 0 1px 0 rgba(255,255,255,.12)}
+.tabs button.new-chat{box-shadow:0 0 13px -4px var(--gold)}
+.tabs button:not([aria-pressed=true]):hover{color:var(--gold-light);border-color:var(--edge)}
+/* quick actions: each a COS lit tile — dark icon on a bright tone gradient with a coloured glow */
+.quick button{position:relative;transition:transform .13s ease,box-shadow .13s ease,border-color .13s ease}
+.quick button:nth-child(1){--tone:var(--t-cyan)}
+.quick button:nth-child(2){--tone:var(--t-gold)}
+.quick button:nth-child(3){--tone:var(--t-violet)}
+.quick button:nth-child(4){--tone:var(--t-green)}
+.quick button::after{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:11px 0 0 11px;background:var(--tone);box-shadow:0 0 12px var(--tone);opacity:0;transition:opacity .13s}
+.quick button:hover{transform:translateY(-1px);border-color:var(--tone);box-shadow:0 15px 28px -14px color-mix(in srgb,var(--tone) 80%,transparent)}
+.quick button:hover::after{opacity:.95}
+.quick-icon{color:#0b0e13;border:0;font-weight:800;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
+  box-shadow:0 5px 14px -4px color-mix(in srgb,var(--tone) 72%,transparent),inset 0 1px 0 rgba(255,255,255,.5)}
+.quick button:hover .quick-arrow{color:var(--tone)}
+/* welcome orbit: a touch more COS glow */
+.welcome-orbit{box-shadow:0 0 55px #d83b5222,inset 0 0 30px #d8bf8a14}
+/* send button: gold glow on hover, the COS primary action */
+#send:hover:not(:disabled){box-shadow:0 0 16px -2px var(--gold)}
+/* completed/running status dots pick up a soft glow */
+.completed{text-shadow:0 0 10px #69d59455}.running,.queued{text-shadow:0 0 10px #e2bc6c55}
