@@ -1,0 +1,284 @@
+// SD report groups and the report file (James, 17 Dec 2026): "a button that gets me the report I need just for those
+// Helios, and then the full report minus the Helios". The nightly SD check already reads every camera; this splits its
+// one answer into Helios / all but Helios / everything, and writes the report as a PDF on the phone itself (red and
+// black COS sheet look). Nothing is kept in COS: the file goes to the phone's share sheet or downloads.
+// Pure: no DOM, no network. The board draws from sdTally / sdUnits; buildSdPdf returns the file's bytes.
+import type {SdCamera, SdReport, SdVerdict} from './sdCards';
+
+export type SdGroup = 'all' | 'helios' | 'rest';
+export const SD_GROUP_KEY = 'cos-sd-group';
+export const SD_GROUPS: {key: SdGroup; label: string; noun: string; report: string; file: string}[] = [
+  {key: 'helios', label: 'Helios', noun: 'Helios cameras', report: 'Helios SD card report', file: 'Helios'},
+  {key: 'rest', label: 'All but Helios', noun: 'other cameras', report: 'SD card report, all but Helios', file: 'All but Helios'},
+  {key: 'all', label: 'Everything', noun: 'cameras', report: 'SD card report, every unit', file: 'Everything'},
+];
+export const sdGroupOf = (v: unknown): SdGroup => v === 'helios' || v === 'rest' ? v : 'all';
+export const sdGroupInfo = (g: SdGroup) => SD_GROUPS.find(x => x.key === g) || SD_GROUPS[2];
+/* A Helios is a unit whose name starts with the word Helios ("HELIOS 012", "Helios012"). */
+export const isHelios = (unit: string) => /^\s*helios(?![a-z])/i.test(String(unit || ''));
+export const inSdGroup = (g: SdGroup, unit: string) => g === 'all' || (g === 'helios') === isHelios(unit);
+export const sdGroupCameras = (cameras: SdRow[], g: SdGroup) => g === 'all' ? cameras : cameras.filter(x => inSdGroup(g, x.unit));
+
+/* Recorded, but no video comes out (James, 17 Dec 2026, Helios 020: the report said Good while nobody could pull footage).
+   The nightly check reads the camera's LIST of recordings; it does not prove video leaves the unit. The Video Wall asks
+   every camera for a picture about every half hour, so its answer is the proof: a camera the SD check calls good whose
+   last Wall try failed with the camera answering, and with no picture in 6 hours, is marked novideo here. A camera that
+   is simply offline now, or refusing the password, is not this (the Board and the login job cover those). */
+export type SdMark = SdVerdict | 'novideo';
+export type SdRow = Omit<SdCamera, 'verdict'> & {verdict: SdMark; videoOk: boolean | null; videoAt: string | null};
+export type SdWallSeen = {id: number; ok: boolean; takenAt: string | null; triedAt: string | null; error: string | null};
+export const SD_VIDEO_TRY_MS = 8 * 3600000, SD_VIDEO_PICTURE_MS = 6 * 3600000;
+const centralDay = (iso: string) => new Date(iso).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago'});
+export function sdRows(cameras: SdCamera[], wall: SdWallSeen[] | null | undefined, now: number): SdRow[] {
+  const seen = new Map<number, SdWallSeen>();
+  for (const w of wall || []) if (w && typeof w.id === 'number') seen.set(w.id, w);
+  return cameras.map((x): SdRow => {
+    const w = x.id ? seen.get(x.id) : undefined;
+    const tried = w?.triedAt ? Date.parse(w.triedAt) : NaN, taken = w?.takenAt ? Date.parse(w.takenAt) : NaN;
+    const fresh = Number.isFinite(tried) && now - tried < SD_VIDEO_TRY_MS, pictured = Number.isFinite(taken) && now - taken < SD_VIDEO_PICTURE_MS;
+    const row: SdRow = {...x, videoOk: pictured ? true : null, videoAt: Number.isFinite(taken) ? w!.takenAt : null};
+    if (!w || pictured || !fresh || w.ok || x.placement === 'SHOP' || (x.verdict !== 'green' && x.verdict !== 'amber')) return row;
+    if (/did not answer|password|offline/i.test(w.error || '')) return row;
+    return {...row, verdict: 'novideo', videoOk: false,
+      reason: 'The card lists ' + sdHoursText(x.recordedS) + ' recorded, but no video comes out of this camera (' + (w.error || 'no video') + '). Last picture: ' + (row.videoAt ? centralDay(row.videoAt) : 'never') + '.',
+      todo: 'Footage cannot be pulled until this is fixed. It is usually the unit\'s router not passing video: restart the router from the unit card, then try Take a new picture. If it still sends nothing, send a tech.'};
+  });
+}
+
+/* One count for the tab, the group buttons and the report file, so the numbers agree everywhere. */
+export type SdTally = Record<SdMark, number> & {cameras: number; units: number; checked: number; need: number};
+export function sdTally(cameras: SdRow[]): SdTally {
+  const t: SdTally = {red: 0, novideo: 0, offline: 0, login: 0, amber: 0, green: 0, grey: 0, cameras: cameras.length, units: 0, checked: 0, need: 0};
+  const units = new Set<string>();
+  for (const x of cameras) { t[x.verdict] += 1; units.add(x.unit); }
+  t.units = units.size; t.need = t.red + t.novideo + t.login + t.offline + t.amber; t.checked = t.need + t.green;
+  return t;
+}
+/* The order jobs are done in: a tech first, then no video out, the login, getting it online, then the ones to look at. */
+export const SD_RANK: Record<SdMark, number> = {red: 0, novideo: 1, login: 2, offline: 3, amber: 4, green: 5, grey: 6};
+export const SD_JOBS: SdMark[] = ['red', 'novideo', 'login', 'offline', 'amber'];
+export const SD_WORDS: Record<SdMark, string> = {red: 'Send a tech', novideo: 'No video out', offline: 'Offline', login: "Can't get in", amber: 'Look at', grey: 'Shop / not in use', green: 'Good'};
+
+export type SdUnit = {unit: string; customer: string | null; placement: string | null; worst: SdMark; good: number; cameras: SdRow[]};
+const natural = new Intl.Collator('en', {numeric: true, sensitivity: 'base'});
+export function sdUnits(cameras: SdRow[]): SdUnit[] {
+  const by = new Map<string, SdUnit>();
+  for (const x of cameras) {
+    let u = by.get(x.unit);
+    if (!u) { u = {unit: x.unit, customer: x.customer, placement: x.placement, worst: x.verdict, good: 0, cameras: []}; by.set(x.unit, u); }
+    u.cameras.push(x);
+    if (x.verdict === 'green') u.good += 1;
+    if (SD_RANK[x.verdict] < SD_RANK[u.worst]) u.worst = x.verdict;
+    if (!u.customer && x.customer) u.customer = x.customer;
+  }
+  const list = [...by.values()];
+  for (const u of list) u.cameras.sort((a, b) => SD_RANK[a.verdict] - SD_RANK[b.verdict] || natural.compare(a.camera, b.camera));
+  return list.sort((a, b) => SD_RANK[a.worst] - SD_RANK[b.worst] || natural.compare(a.unit, b.unit));
+}
+/* "Helios 001 / Cam 001" under the heading HELIOS 001 reads "Cam 001". A name that is only the unit stays whole. */
+export function shortCam(unit: string, camera: string): string {
+  const flat = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const want = flat(unit); let i = 0, seen = '';
+  while (i < camera.length && seen.length < want.length) { seen += flat(camera[i]); i += 1; }
+  if (!want || seen !== want) return camera.trim();
+  const rest = camera.slice(i).replace(/^[\s/_\-.:]+/, '').trim();
+  return rest || camera.trim();
+}
+export const sdHoursText = (s: number | null) => s == null ? '-' : (s / 3600 >= 10 ? Math.round(s / 3600) : Math.round(s / 360) / 10) + ' h';
+export const sdGbText = (mb: number) => mb >= 1024 ? (mb / 1024 >= 100 ? Math.round(mb / 1024) : Math.round(mb / 102.4) / 10) + ' GB' : Math.round(mb) + ' MB';
+/* The one sentence at the top, the same on the tab and in the file. */
+export function sdHeadline(t: SdTally, g: SdGroup): {count: string; rest: string; ok: boolean} {
+  const noun = g === 'all' ? 'field cameras' : sdGroupInfo(g).noun;
+  if (!t.checked) return {count: '', rest: g === 'helios' ? 'No Helios cameras checked yet' : 'No field cameras checked yet', ok: false};
+  return t.need ? {count: t.green + ' of ' + t.checked, rest: ' ' + noun + ' recorded all day', ok: false} : {count: 'All ' + t.checked, rest: ' ' + noun + ' recorded all day', ok: true};
+}
+export const sdReportFileName = (g: SdGroup, day: string) => 'COS SD report - ' + sdGroupInfo(g).file + ' - ' + day + '.pdf';
+
+/* ---------- the PDF: written by hand so nothing new is loaded on the phone ---------- */
+const W_REG = [278,278,355,556,556,889,667,222,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,222,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+const W_BOLD = [278,333,474,556,556,889,722,278,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,278,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+/* the few marks outside plain ASCII the report uses, as WinAnsi codes with their widths */
+const EXTRA: Record<string, [number, number]> = {'·': [0xb7, 278], '’': [0x92, 250], '‘': [0x91, 250], '–': [0x96, 556], '—': [0x97, 1000], '×': [0xd7, 584], '°': [0xb0, 400], '“': [0x93, 333], '”': [0x94, 333], '…': [0x85, 1000], 'é': [0xe9, 556], 'ñ': [0xf1, 556]};
+const clean = (s: string) => String(s ?? '').replace(/\s+/g, ' ').trim();
+function widthOf(text: string, size: number, bold: boolean): number {
+  const table = bold ? W_BOLD : W_REG; let w = 0;
+  for (const ch of text) { const c = ch.charCodeAt(0); w += c >= 32 && c <= 126 ? table[c - 32] : EXTRA[ch] ? EXTRA[ch][1] : 556; }
+  return w * size / 1000;
+}
+function pdfText(text: string): string {
+  let out = '';
+  for (const ch of text) {
+    const c = ch.charCodeAt(0);
+    if (ch === '\\' || ch === '(' || ch === ')') out += '\\' + ch;
+    else if (c >= 32 && c <= 126) out += ch;
+    else if (EXTRA[ch]) out += '\\' + EXTRA[ch][0].toString(8).padStart(3, '0');
+    else out += '?';
+  }
+  return out;
+}
+function fit(text: string, max: number, size: number, bold: boolean): string {
+  if (widthOf(text, size, bold) <= max) return text;
+  let t = text;
+  while (t.length > 1 && widthOf(t + '...', size, bold) > max) t = t.slice(0, -1);
+  return t.trimEnd() + '...';
+}
+function wrap(text: string, max: number, size: number, bold: boolean): string[] {
+  const lines: string[] = []; let line = '';
+  for (const word of clean(text).split(' ')) {
+    const next = line ? line + ' ' + word : word;
+    if (widthOf(next, size, bold) <= max || !line) line = next; else { lines.push(line); line = word; }
+  }
+  if (line) lines.push(line);
+  return lines.map(l => fit(l, max, size, bold));
+}
+
+type Rgb = [number, number, number];
+const INK: Rgb = [0.09, 0.1, 0.12], MUTE: Rgb = [0.42, 0.45, 0.5], RED: Rgb = [0.8, 0.09, 0.15], WHITE: Rgb = [1, 1, 1], BAND: Rgb = [15 / 255, 26 / 255, 43 / 255], HAIR: Rgb = [0.82, 0.84, 0.87], WASH: Rgb = [0.95, 0.955, 0.965], BLACK: Rgb = [0.05, 0.05, 0.06];
+const PAGE_W = 612, PAGE_H = 792, M = 36, INNER = PAGE_W - 2 * M, BOTTOM = PAGE_H - 46;
+const num = (v: number) => (Math.round(v * 100) / 100).toString();
+
+export type SdPdfLogo = {jpeg: Uint8Array; width: number; height: number};
+export type SdPdfInput = {report: SdReport; group: SdGroup; logo?: SdPdfLogo | null; wall?: SdWallSeen[] | null; now?: number};
+
+export function buildSdPdf({report, group, logo, wall, now}: SdPdfInput): Uint8Array {
+  const info = sdGroupInfo(group);
+  const cameras = sdGroupCameras(sdRows(report.cameras, wall, now ?? Date.now()), group), tally = sdTally(cameras), units = sdUnits(cameras);
+  const day = new Date(report.day + 'T12:00:00Z').toLocaleDateString('en-US', {weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
+  const checked = report.checkedAt && Number.isFinite(Date.parse(report.checkedAt))
+    ? new Date(report.checkedAt).toLocaleString('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago'}) + ' Central' : null;
+  const title = info.report.toUpperCase();
+
+  const pages: string[][] = []; let ops: string[] = []; let y = 0;
+  const fill = (c: Rgb) => ops.push(c.map(num).join(' ') + ' rg');
+  const rect = (x: number, top: number, w: number, h: number, c: Rgb) => { fill(c); ops.push([x, PAGE_H - top - h, w, h].map(num).join(' ') + ' re f'); };
+  const text = (s: string, x: number, base: number, size: number, bold = false, c: Rgb = INK, align: 'l' | 'r' | 'c' = 'l') => {
+    if (!s) return;
+    const w = align === 'l' ? 0 : widthOf(s, size, bold), tx = align === 'r' ? x - w : align === 'c' ? x - w / 2 : x;
+    fill(c); ops.push('BT /' + (bold ? 'F2' : 'F1') + ' ' + num(size) + ' Tf ' + num(tx) + ' ' + num(PAGE_H - base) + ' Td (' + pdfText(s) + ') Tj ET');
+  };
+  const newPage = (first: boolean) => {
+    ops = []; pages.push(ops);
+    if (first) {
+      rect(0, 0, PAGE_W, 96, BAND);
+      if (logo) ops.push('q ' + num(68 * logo.width / logo.height) + ' 0 0 68 ' + M + ' ' + num(PAGE_H - 14 - 68) + ' cm /Im1 Do Q');
+      else { text('CAMERAS', M, 46, 22, true, [1, 0.2, 0.25]); text('ONSITE', M, 70, 22, true, WHITE); }
+      text(fit(title, 320, 16, true), PAGE_W - M, 46, 16, true, WHITE, 'r');
+      text('Recordings for ' + day, PAGE_W - M, 63, 9.5, false, [0.78, 0.82, 0.88], 'r');
+      text('Cameras Onsite nightly SD card check', PAGE_W - M, 77, 8, false, [0.6, 0.66, 0.74], 'r');
+      rect(0, 96, PAGE_W, 5, RED); y = 122;
+    } else {
+      rect(0, 0, PAGE_W, 30, BAND); text(title, M, 19.5, 9.5, true, WHITE); text('Recordings for ' + day, PAGE_W - M, 19.5, 8.5, false, [0.78, 0.82, 0.88], 'r');
+      rect(0, 30, PAGE_W, 2.5, RED); y = 52;
+    }
+  };
+  const room = (need: number, again?: () => void) => { if (y + need > BOTTOM) { newPage(false); if (again) again(); } };
+  const section = (label: string) => { room(54); rect(M, y, INNER, 18, BLACK); rect(M, y, 5, 18, RED); text(label, M + 13, y + 12.5, 9, true, WHITE); y += 26; };
+
+  newPage(true);
+  /* the answer */
+  const head = sdHeadline(tally, group);
+  text(head.count + head.rest + '.', M, y + 4, 15, true, INK); y += 20;
+  text(tally.need ? tally.need + ' need someone. ' + tally.units + ' unit' + (tally.units === 1 ? '' : 's') + ', ' + tally.cameras + ' camera' + (tally.cameras === 1 ? '' : 's') + ' in this report.'
+    : 'Nothing to do. ' + tally.units + ' unit' + (tally.units === 1 ? '' : 's') + ', ' + tally.cameras + ' camera' + (tally.cameras === 1 ? '' : 's') + ' in this report.', M, y, 9.5, false, MUTE); y += 13;
+  text((checked ? 'Last read ' + checked + '. ' : '') + 'Read only: nothing on the cameras was changed.', M, y, 8.5, false, MUTE); y += 14;
+  /* six counts */
+  const tiles: [string, number, boolean][] = [['RECORDED ALL DAY', tally.green, false], ['SEND A TECH', tally.red, true], ['NO VIDEO OUT', tally.novideo, true], ["CAN'T GET IN", tally.login, true], ['OFFLINE', tally.offline, true], ['LOOK AT', tally.amber, true], ['SHOP / NOT IN USE', tally.grey, false]];
+  const tw = (INNER - 6 * 6) / 7;
+  tiles.forEach(([label, n, bad], i) => {
+    const x = M + i * (tw + 6), hot = bad && n > 0;
+    rect(x, y, tw, 46, WASH); rect(x, y, tw, 3, hot ? RED : BLACK);
+    text(String(n), x + 7, y + 27, 19, true, hot ? RED : INK); text(label, x + 7, y + 39, 6.1, true, MUTE);
+  });
+  y += 62;
+
+  /* what needs someone, with what to do */
+  const problems = cameras.filter(x => SD_RANK[x.verdict] <= SD_RANK.amber).sort((a, b) => SD_RANK[a.verdict] - SD_RANK[b.verdict] || natural.compare(a.unit, b.unit) || natural.compare(a.camera, b.camera));
+  section('NEEDS SOMEONE (' + problems.length + ')');
+  if (!problems.length) { text('Nothing. Every camera COS reached recorded all day.', M, y + 2, 10, false, INK); y += 18; }
+  let lastTold = '';
+  for (const x of problems) {
+    /* one unit, one instruction: the same "what to do" is printed once for a unit, not under each of its cameras */
+    const told = x.unit + '|' + (x.todo || ''), fresh = !!x.todo && told !== lastTold; lastTold = told;
+    const todo = fresh ? wrap('What to do: ' + x.todo, INNER - 10, 8.5, false) : [];
+    const why = wrap(x.reason || '', INNER - 10, 9, false);
+    room(16 + why.length * 11 + todo.length * 10.5 + 8);
+    text(fit(x.unit + '  ·  ' + shortCam(x.unit, x.camera), INNER - 110, 10.5, true), M, y + 3, 10.5, true, INK);
+    text(SD_WORDS[x.verdict].toUpperCase(), PAGE_W - M, y + 3, 8.5, true, RED, 'r'); y += 13;
+    if (x.customer) { text(fit(x.customer, INNER - 10, 8.5, false), M, y + 1, 8.5, false, MUTE); y += 11; }
+    for (const l of why) { text(l, M, y + 1, 9, false, INK); y += 11; }
+    for (const l of todo) { text(l, M, y + 1, 8.5, false, MUTE); y += 10.5; }
+    rect(M, y + 2, INNER, 0.6, HAIR); y += 9;
+  }
+  y += 8;
+
+  /* every camera, unit by unit */
+  const cols: [string, number, 'l' | 'r'][] = [['UNIT', 78, 'l'], ['CAMERA', 100, 'l'], ['SITE', 112, 'l'], ['RECORDED', 44, 'r'], ['CARD', 44, 'r'], ['FREE', 42, 'r'], ['KEEPS', 34, 'r'], ['VIDEO', 32, 'r'], ['STATUS', 54, 'r']];
+  const tableHead = () => {
+    rect(M, y, INNER, 15, WASH); let x = M;
+    for (const [label, w, a] of cols) { text(label, a === 'r' ? x + w - 4 : x + 4, y + 10.2, 6.8, true, MUTE, a); x += w; }
+    y += 15;
+  };
+  room(80); rect(M, y, INNER, 18, BLACK); rect(M, y, 5, 18, RED);
+  text('EVERY CAMERA (' + tally.cameras + ' ON ' + tally.units + ' UNIT' + (tally.units === 1 ? '' : 'S') + ')', M + 13, y + 12.5, 9, true, WHITE); y += 20;
+  tableHead();
+  let band = false, recorders = 0;
+  for (const u of [...units].sort((a, b) => natural.compare(a.unit, b.unit))) {
+    band = !band;
+    [...u.cameras].sort((a, b) => natural.compare(a.camera, b.camera)).forEach((x, i) => {
+      room(13, tableHead);
+      if (band) rect(M, y, INNER, 13, [0.975, 0.977, 0.982]);
+      const bad = SD_RANK[x.verdict] <= SD_RANK.amber; if (x.recorder && x.totalMb) recorders += 1;
+      const cells = [i === 0 || y < 70 ? u.unit : '', shortCam(u.unit, x.camera), x.placement === 'SHOP' ? 'In the shop' : x.customer || (x.placement ? '' : 'Not matched in mHelp'), sdHoursText(x.recordedS),
+        x.totalMb ? sdGbText(x.totalMb) + (x.recorder ? '*' : '') : '-', x.totalMb && !x.recorder && x.freeMb != null ? sdGbText(x.freeMb) : '-', x.daysHeld != null ? x.daysHeld + ' d' : '-', x.videoOk === true ? 'Yes' : x.videoOk === false ? 'NO' : '-',
+        x.verdict === 'green' ? 'OK' : x.verdict === 'grey' ? 'Shop' : SD_WORDS[x.verdict]];
+      let cx = M;
+      cols.forEach(([, w, a], k) => {
+        const boldCell = k === 0 || (k === 8 && bad) || (k === 7 && x.videoOk === false), value = fit(clean(cells[k]), w - 8, 7.8, boldCell);
+        text(value, a === 'r' ? cx + w - 4 : cx + 4, y + 9.2, 7.8, boldCell, k === 8 ? (bad ? RED : x.verdict === 'grey' ? MUTE : INK) : k === 7 && x.videoOk === false ? RED : k === 2 ? MUTE : INK, a); cx += w;
+      });
+      y += 13;
+    });
+  }
+  y += 8;
+  const notes = ['Recorded is yesterday, out of 24 hours, from the camera\'s own list. Keeps is how many days of video the card holds before it records over the oldest.',
+    'Video: Yes means the Video Wall got a picture from the camera in the last 6 hours. NO means the camera answers but sends no video. "-" means no recent try.',
+    ...(recorders ? ['* A recorder: the size is its hard drive, which runs full and records over itself, so free space is left out.'] : []),
+    ...(tally.grey ? ['Shop units are not counted as problems. A shop unit that is switched off shows "-".'] : [])];
+  for (const n of notes) for (const l of wrap(n, INNER, 7.8, false)) { room(11); text(l, M, y + 2, 7.8, false, MUTE); y += 10.5; }
+
+  /* footers, now that the page count is known */
+  pages.forEach((p, i) => {
+    ops = p; rect(M, PAGE_H - 34, INNER, 0.6, HAIR);
+    text('Cameras Onsite  ·  ' + info.report + '  ·  ' + report.day, M, PAGE_H - 22, 7.5, false, MUTE);
+    text('Page ' + (i + 1) + ' of ' + pages.length, PAGE_W - M, PAGE_H - 22, 7.5, false, MUTE, 'r');
+  });
+
+  /* ---------- write the file ---------- */
+  const chunks: Uint8Array[] = []; let size = 0; const offsets: number[] = [];
+  const latin = (s: string) => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i += 1) b[i] = s.charCodeAt(i) & 0xff; return b; };
+  const push = (b: Uint8Array | string) => { const bytes = typeof b === 'string' ? latin(b) : b; chunks.push(bytes); size += bytes.length; };
+  const obj = (n: number, body: string, stream?: Uint8Array) => {
+    offsets[n] = size; push(n + ' 0 obj\n' + body + '\n');
+    if (stream) { push('stream\n'); push(stream); push('\nendstream\n'); }
+    push('endobj\n');
+  };
+  const imageId = logo ? 5 : 0, firstPage = logo ? 6 : 5, total = firstPage + pages.length * 2 - 1;
+  push('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, '<< /Type /Pages /Count ' + pages.length + ' /Kids [' + pages.map((_, i) => (firstPage + i * 2 + 1) + ' 0 R').join(' ') + '] >>');
+  obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  obj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  if (logo) obj(5, '<< /Type /XObject /Subtype /Image /Width ' + logo.width + ' /Height ' + logo.height + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + logo.jpeg.length + ' >>', logo.jpeg);
+  pages.forEach((p, i) => {
+    const body = latin(p.join('\n')), c = firstPage + i * 2;
+    obj(c, '<< /Length ' + body.length + ' >>', body);
+    obj(c + 1, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PAGE_W + ' ' + PAGE_H + '] /Contents ' + c + ' 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >>' + (imageId ? ' /XObject << /Im1 ' + imageId + ' 0 R >>' : '') + ' >> >>');
+  });
+  const xref = size;
+  push('xref\n0 ' + (total + 1) + '\n0000000000 65535 f \n');
+  for (let n = 1; n <= total; n += 1) push(String(offsets[n]).padStart(10, '0') + ' 00000 n \n');
+  push('trailer\n<< /Size ' + (total + 1) + ' /Root 1 0 R /Info << /Title (' + pdfText(info.report + ' ' + report.day) + ') /Producer (COS) >> >>\nstartxref\n' + xref + '\n%%EOF\n');
+  const out = new Uint8Array(size); let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.length; }
+  return out;
+}

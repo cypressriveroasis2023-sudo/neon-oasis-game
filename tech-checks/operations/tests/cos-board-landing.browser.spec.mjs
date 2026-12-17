@@ -1808,6 +1808,69 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   expect(state.errors).toEqual([]);
 });
 
+// SD report groups (James, 17 Dec 2026): "a button that gets me the report I need just for those Helios, and then the full
+// report minus the Helios", and a camera that lists recordings but gives no video is not Good (Helios 020).
+test('the SD cards tab splits into Helios and all but Helios, gives each report as a file, and flags recorded-but-no-video', async ({page}, info) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units), advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const cam = (id, unit, camera, verdict, reason, recordedS, extra = {}) => ({id, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', daysHeld: 12.5, ...extra});
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 0, login: 0, amber: 1, green: 5, grey: 1, notChecked: 0, underWeek: 0},
+    cameras: [cam(11, 'SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0, {todo: 'Swap the card.'}),
+      cam(12, 'HELIOS 001', 'Helios 001 / Cam 001', 'amber', 'Only 17 h of 24 h recorded', 61200, {todo: 'Check the card.'}), cam(13, 'HELIOS 001', 'Helios 001 / Cam 002', 'green', '24 h recorded · 238 GB card', 86400),
+      cam(14, 'HELIOS 020', 'Helios 020 Cam 001', 'green', '24 h recorded · 238 GB card', 86400), cam(15, 'HELIOS 020', 'Helios 020 Cam 002', 'green', '24 h recorded · 238 GB card', 86400),
+      cam(16, 'HELIOS 003', 'Helios 003 / Cam 001', 'green', '24 h recorded · 238 GB card', 86400), cam(17, 'SPOTTER 003', 'SPOTTER 003 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400),
+      cam(18, 'HELIOS 013', 'Helios 013 Cam 001', 'grey', 'In the shop. Not checked.', null, {placement: 'SHOP', totalMb: null, freeMb: null, daysHeld: null})]}}));
+  // the Video Wall: Helios 020 answers but sends no video; the others sent a picture a few minutes ago
+  const at = ms => new Date(Date.parse(fresh) + ms).toISOString();
+  const seen = (id, extra = {}) => ({id, unit: 'u', camera: 'c' + id, placement: 'FIELD', customer: 'Fixture', takenAt: at(10 * 60000), triedAt: at(10 * 60000), ok: true, error: null, url: null, ...extra});
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors})
+    : route.fulfill({status: 200, headers: cors, json: route.request().postDataJSON().action === 'read' ? {cameras: [seen(12), seen(13), seen(16), seen(17),
+      seen(14, {ok: false, error: 'camera stopped sending video', takenAt: null}), seen(15, {ok: false, error: 'camera stopped sending video', takenAt: at(-3 * 864e5)})]} : {}}));
+  await page.clock.fastForward(20 * 60000 + 5000);   // the SD report re-reads every 15 minutes, the Wall every 20
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
+  // service calls on the tab: the red camera and the two that give no video
+  await expect.poll(() => inBoard(host, root => root.getElementById('tabSd').textContent), {timeout: 15000}).toBe('SD cards 3');
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  const groups = () => inBoard(host, root => [...root.querySelectorAll('#sdBody .sdgroup')].map(b => [b.querySelector('b').textContent, b.querySelector('span').textContent, b.getAttribute('aria-pressed')].join('|')));
+  await expect.poll(groups).toEqual(['Helios|2 of 5 good|false', 'All but Helios|1 of 2 good|false', 'Everything|3 of 7 good|true']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('3 of 7 field cameras recorded all day');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat span')].map(x => x.textContent))).toEqual(['Send a tech', 'Recorded, but no video comes out', 'Look at when you can']);
+  // Helios: its own answer, its own jobs, every Helios unit listed, quiet units folded to one line
+  await inBoard(host, root => root.querySelector('#sdBody [data-g="helios"]').click());
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('2 of 5 Helios cameras recorded all day');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdlisthead h3').textContent)).toBe('Showing: All cameras · 4 Helios units');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdunit .sdname b')].map(x => x.textContent))).toEqual(['HELIOS 020', 'HELIOS 001', 'HELIOS 003', 'HELIOS 013']);
+  const h20 = await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent);
+  expect(h20).toContain('No video out'); expect(h20).toContain('no video comes out of this camera (camera stopped sending video). Last picture: never.');
+  expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit.sd-novideo .sdtodo').length)).toBe(1);   // said once for the unit
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber').textContent)).toContain('Video came through');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody details.sdfold .sdsum b')].map(x => x.textContent))).toEqual(['1 of 1 recorded all day', 'In the shop · not checked']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody details.sdfold').open)).toBe(false);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-novideo .sdline b').textContent)).toBe('Cam 001');
+  // nothing in the tab runs off the side at this width
+  expect(await inBoard(host, root => { const b = root.getElementById('sdBody'); return [...b.querySelectorAll('.sdgroup,.sdpdf,.sdstat,.sdunit')].every(e => e.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1); })).toBe(true);
+  // the report file: made in the browser, named for the group and the day
+  const get = async () => { const [d] = await Promise.all([page.waitForEvent('download'), inBoard(host, root => root.getElementById('sdGet').click())]); return d; };
+  expect(await inBoard(host, root => root.getElementById('sdGet').textContent)).toBe('Get the Helios report');
+  const file = await get();
+  expect(file.suggestedFilename()).toBe('COS SD report - Helios - 2026-10-05.pdf');
+  const bytes = await (await import('node:fs/promises')).readFile(await file.path());
+  expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4'); expect(bytes.length).toBeGreaterThan(3000);
+  expect(bytes.toString('latin1')).toContain('HELIOS 020'); expect(bytes.toString('latin1')).not.toContain('SPOTTER 002');
+  await expect.poll(() => inBoard(host, root => root.getElementById('sdGet').textContent)).toContain('Get it again');
+  // all but Helios, and the choice is remembered on this device
+  await inBoard(host, root => root.querySelector('#sdBody [data-g="rest"]').click());
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('1 of 2 other cameras recorded all day');
+  expect(await inBoard(host, root => root.getElementById('sdGet').textContent)).toBe('Get the report without Helios');
+  expect((await get()).suggestedFilename()).toBe('COS SD report - All but Helios - 2026-10-05.pdf');
+  expect(await page.evaluate(() => { for (const f of [window, ...Array.from(window.frames)]) { try { const v = f.localStorage.getItem('cos-sd-group'); if (v) return v; } catch {} } return null; })).toBe('rest');
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#sdBody [data-g="helios"]').click()); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-sd-helios.png'}); }
+  expect(state.errors).toEqual([]);
+});
+
 // Video wall (James, 11 Dec 2026): each camera's last picture with that camera's own up/down.
 test('the Wall tab shows every camera with its state, down first, and opens big', async ({page}, info) => {
   const {host, state} = await phoneBoard(page);
