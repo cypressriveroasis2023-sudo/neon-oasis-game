@@ -49,6 +49,9 @@ for (const access of ['owner','denied']) test('direct case link with no camera s
     expect(await read(host)).toContain('Approved privately');
     expect(await read(host)).not.toContain('Approve report');
     expect(calls).toContainEqual({action:'detail',id});
+    // Followed once, then gone from the address, so the next board mount
+    // (Tech Check's manager view, back to Fleet) stays where it was sent.
+    await expect.poll(()=>page.url()).not.toContain('visionCase');
   }else{
     await expect.poll(()=>visible(host)).toBe(false);
     expect(calls.some(b=>b.action!=='list')).toBe(false);

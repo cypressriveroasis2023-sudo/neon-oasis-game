@@ -58,6 +58,8 @@ new action value needs adding to the allow-list.
 
 ## Log of changes to shared ground
 
+- **2026-12-17** — **A Vision report link is followed once** (James 2:22 PM CT: Tech Check "took me to the investigation tab for no reason"). `?visionCase=<id>` on the COS address was never cleared, so every board mount (Tech Check → Open the manager view, back to Fleet) clicked the Investigations tab again. `src/investigations/link.ts` `forgetLinkedCase()` removes it from the parent address with `replaceState` right after `Investigations` follows it. Client only. Test `vision-refresh` owner case checks the address is clean. `operations/dist` rebuilt.
+
 Newest first. One line: date, what changed, what to watch.
 
 - **2026-12-17** — **SD cards tab packs its unit cards on a desk; the ring is explained** (James 1:48 PM CT, photo of the desk: "This looks bad in the desktop. Also what does 15 of 24hrs mean?"). Client only, looks and one line of words: `boardBold.ts` replaces the desk `.sdlist` grid (`auto-fill minmax(440px)`, which left holes beside tall cards) with CSS columns (`#sdBody .sdlist` `columns:420px 3`, each `.sdunit` `break-inside:avoid`); order still worst first, down each column. `boardApp.ts` `drawSd` adds `p.sdkey` under the list head: the ring is hours of video the card saved yesterday, midnight to midnight, out of 24; under 20 h is Look at (`GAP_SHARE` in `cos-sd-check/rules.ts`). No server, table, cron or function change. `operations/dist` rebuilt.
