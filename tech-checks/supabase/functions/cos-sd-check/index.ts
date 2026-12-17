@@ -18,6 +18,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { get, guarded, login, PLAN, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
 import { readSchedules, signIn } from './watchful.ts';
 import { centralDay, dayWindow, judge, judgeRecorder, mailFor, rawEmail, unionSeconds } from './rules.ts';
+import type { SdMail } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -265,7 +266,7 @@ Deno.serve(async request => {
 });
 
 /** James's Gmail, the same connection and secrets as cos-down-unit-email and cos-vendor-request. */
-async function sendGmail(mail: { to: string[]; subject: string; body: string }, id: string): Promise<string> {
+async function sendGmail(mail: SdMail, id: string): Promise<string> {
   const c = ['TECHCHECK_GOOGLE_CLIENT_ID', 'TECHCHECK_GOOGLE_CLIENT_SECRET', 'TECHCHECK_GOOGLE_REFRESH_TOKEN'].map(n => String(Deno.env.get(n) || ''));
   if (c.some(v => !v)) throw new Error('google_not_set_up');
   const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -282,3 +283,4 @@ async function sendGmail(mail: { to: string[]; subject: string; body: string }, 
   if (!s.ok || !sent.id) throw new Error('gmail_refused_' + s.status);
   return String(sent.id);
 }
+

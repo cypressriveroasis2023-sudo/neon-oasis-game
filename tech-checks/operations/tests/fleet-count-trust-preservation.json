@@ -398,7 +398,7 @@
     {
       "path": "it-daily-mode.browser.spec.mjs",
       "baselineBlob": "30566c2f5e51ff34d9d95bb8195d84f85de472c1",
-      "candidateBlob": "ea3d90e40200e306c822762bbcc772d203fcff30",
+      "candidateBlob": "ac30df8c606fd7994556e6c8caf8d5a21bb85939",
       "replacements": [
         {
           "from": "  const readCount=()=>state.calls.filter(call=>call.path===sourcePaths.cameras).length;\n  const scheduledRead=async()=>{\n    const before=readCount(),current=await frame.locator('body').evaluate(()=>Date.now());\n    await page.clock.pauseAt(new Date(current+1000));\n    await page.clock.setSystemTime(new Date(current+10*60000));\n    for(let tick=0;tick<61&&readCount()===before;tick++)await page.clock.runFor(1000);\n    await page.clock.resume();await expect.poll(readCount).toBe(before+1);\n  };\n  state.fail[sourcePaths.cameras]=true;\n  await scheduledRead();\n  await expect(frame.locator('.cos-fleet-message[role=\"alert\"]')).toContainText('source');\n  await expect(frame.locator('.cos-fleet-map-canvas')).toBeVisible();\n  delete state.fail[sourcePaths.cameras];\n  await scheduledRead();\n  await expect(frame.locator('.cos-fleet-message[role=\"alert\"]').filter({hasText:'Synthetic source unavailable'})).toHaveCount(0);\n  await expect(frame.locator('.cos-fleet-map-canvas')).toBeVisible();\n  await assertReadBoundary(page,state);\n});\n",
@@ -428,6 +428,11 @@
         {
           "from": "    if (url.origin === origin && ['/it-daily-host.js', '/it-feature-availability.js', '/field-map-display-host.js', '/verified-it-fleet-host.js', '/production-assignments-host.js', '/it-ticket-instructions-host.js', '/it-mhelp-projection.js', '/transfers/desk.js', '/transfers/equipment-search.js', '/transfers/model.js', '/transfers/readiness.js', '/transfers/client.js', '/service-signoff-ui.js', '/tech-check-rules.js'].includes(url.pathname)) {\n",
           "to": "    if (url.origin === origin && ['/it-daily-host.js', '/it-feature-availability.js', '/field-map-display-host.js', '/verified-it-fleet-host.js', '/production-assignments-host.js', '/it-ticket-instructions-host.js', '/it-mhelp-projection.js', '/transfers/desk.js', '/transfers/phone-guide.js', '/transfers/checkout-sim-policy.js', '/transfers/equipment-search.js', '/transfers/model.js', '/transfers/readiness.js', '/transfers/client.js', '/service-signoff-ui.js', '/tech-check-rules.js'].includes(url.pathname)) {\n",
+          "count": 1
+        },
+        {
+          "from": "test('phone IT exposes only held check-in/check-out when rollout is unavailable',async({page})=>{",
+          "to": "test('router bookmark opens the verified IT workspace on phones and desktops',async({page})=>{\n  const {frame,state}=await mount(page,options({deepLink:'?routerView=1'}));\n  await expect(frame.getByRole('region',{name:'InHand Routers workspace'})).toBeVisible();\n  expect(await frame.locator('body').evaluate(()=>location.hash)).toBe('#inhand-routers');\n  expect(await page.evaluate(()=>window.fixtureTokens)).toBeGreaterThan(0);\n  await expect.poll(()=>state.calls.some(call=>call.path==='/api/routers')).toBe(true);\n  await assertReadBoundary(page,state);\n  if(page.viewportSize().width<=900){\n    const nav=page.getByRole('navigation',{name:'IT daily views'});\n    await nav.getByRole('button',{name:'Check out / check in'}).click();\n    await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);\n    await nav.getByRole('button',{name:'Fleet map & troubleshooting'}).click();\n    await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);\n  }\n});\n\ntest('phone IT exposes only held check-in/check-out when rollout is unavailable',async({page})=>{",
           "count": 1
         }
       ]

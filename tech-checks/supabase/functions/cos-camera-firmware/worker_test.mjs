@@ -134,7 +134,9 @@ test('one rejection on a different path requires the exact reviewed receipt, a f
   const j={review_key:98};
   assert.equal(assess(reading,gate).state,'review_one');
   assert.equal(assess({...reading,version:latest},{decision:'hold'}).state,'current');
-  assert.equal(assess({...reading,version:version.replace('.6.9.', '.6.8.')},gate).state,'cloud_bad');
+  // A reviewed offer may change the firmware branch, as an ordinary one does. The platform may not.
+  assert.equal(assess({...reading,version:version.replace('.6.9.', '.6.8.')},gate).state,'review_one');
+  assert.equal(assess({...reading,version:version.replace('6213','6202')},gate).state,'blocked');
   for(const progress of [null, step(5),step(11),step(4),step(14),step(1003),step(0)]) {
     assert.notEqual(assess({...reading,progress},gate).state,'review_one');
   }
@@ -176,4 +178,30 @@ test('retained status 4 requires two fresh, identical preflight sessions for exp
   assert.equal(assess(first,{decision:'hold'},first).state,'cloud_bad');
   const after=await run({j:{review_key:91,started_at:recent,state:'verifying'},r:first});
   assert.deepEqual(after.map(c=>c.state),['restarting']);
+});
+
+test('a camera that is busy installing or restarting shows that stage and keeps the queue',async()=>{
+  let puts=0;
+  const busy=async()=>{throw Error('no digest challenge (HTTP 500)');}, silent=async()=>{throw Error('connection refused');};
+  const opts={upgrade:async()=>{puts++;return 'accepted';}};
+  const last=async input=>(await run(input)).at(-1);
+  const j={started_at:recent,state:'downloading'};
+  assert.equal((await last({j,opts:{...opts,read:busy}})).state,'installing');
+  assert.equal((await last({j:{...j,state:'verifying'},opts:{...opts,read:busy}})).state,'installing');
+  // Silent before any install was seen stays an open question, as before.
+  assert.equal((await last({j,opts:{...opts,read:silent}})).state,'verifying');
+  for(const state of ['installing','restarting'])
+    assert.equal((await last({j:{...j,state},opts:{...opts,read:silent}})).state,'restarting');
+  // Once the new build has been read, a miss never moves the bar back.
+  for(const read of [busy,silent])
+    assert.equal((await last({j:{...j,state:'verifying',observed:latest},opts:{...opts,read}})).state,'verifying');
+  // A sign-in refusal or any other answer is not an install.
+  assert.equal((await last({j,opts:{...opts,read:async()=>{throw Error('login refused (HTTP 401, code 1/2); not retried');}}})).state,'verifying');
+  // Before the request is sent, a busy camera is a hold with nothing sent.
+  assert.deepEqual((await run({opts:{...opts,read:busy}})).map(c=>c.state),['held']);
+  const old=new Date(now-31*60_000).toISOString();
+  const slow=await last({j:{...j,started_at:old,state:'installing'},opts:{...opts,read:busy}});
+  assert.equal(slow.state,'installing');assert.match(slow.note,/Over 30 minutes/);
+  for(const c of [slow,await last({j,opts:{...opts,read:busy}})]) assert.equal(c.observed,undefined);
+  assert.equal(puts,0);
 });
