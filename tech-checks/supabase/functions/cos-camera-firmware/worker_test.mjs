@@ -81,9 +81,9 @@ test('slow cellular downloads, lost connections and busy cameras keep the only a
     const calls=await run({j,r});
     assert.deepEqual(calls.map(x=>x.state),[state]);
   }
-  for(const opts of [{registry:async()=>null},{read:async()=>{throw Error('slow link')}}]){
+  for(const [opts,state] of [[{registry:async()=>null},'verifying'],[{read:async()=>{throw Error('slow link')}},'downloading']]){
     const calls=await run({j,opts});
-    assert.deepEqual(calls.map(x=>x.state),['verifying']);
+    assert.deepEqual(calls.map(x=>x.state),[state]);
     assert.match(calls[0].note,/30 minutes/);
   }
   for(const [second,state] of [[reading,'timeout'],[{...reading,serial:'other'},'verifying'],
@@ -188,8 +188,11 @@ test('a camera that is busy installing or restarting shows that stage and keeps 
   const j={started_at:recent,state:'downloading'};
   assert.equal((await last({j,opts:{...opts,read:busy}})).state,'installing');
   assert.equal((await last({j:{...j,state:'verifying'},opts:{...opts,read:busy}})).state,'installing');
-  // Silent before any install was seen stays an open question, as before.
-  assert.equal((await last({j,opts:{...opts,read:silent}})).state,'verifying');
+  // Silent while downloading stays on Download and keeps the last percent (17 Dec 2026).
+  const dl=await last({j:{...j,percent:42},opts:{...opts,read:silent}});
+  assert.equal(dl.state,'downloading');assert.equal(dl.pct,42);
+  // Silent after an unclear acknowledgement stays an open question, as before.
+  assert.equal((await last({j:{...j,state:'verifying'},opts:{...opts,read:silent}})).state,'verifying');
   for(const state of ['installing','restarting'])
     assert.equal((await last({j:{...j,state},opts:{...opts,read:silent}})).state,'restarting');
   // Once the new build has been read, a miss never moves the bar back.
