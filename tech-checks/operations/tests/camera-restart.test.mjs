@@ -190,3 +190,69 @@ test('the board wires Reset into each camera row and the host passes the hook', 
   // Two taps on the card, never a browser dialog.
   assert.doesNotMatch(read('../src/cosBoard/boardRestart.ts'), /\bconfirm\(|\balert\(|\bprompt\(/);
 });
+
+// ---------- Snipers and CAM Vs (James, 17 Dec 2026: "A then b") ----------
+import {AV_PORTS, BODIES, envelope, cameraName, isAvigilonAction, portRows, readAvigilon, readInfo, rebootAccepted, unitTarget} from '../../supabase/functions/cos-camera-restart/avigilonRules.ts';
+import {listAvigilon, restartAvigilon} from '../src/cameraRestart.ts';
+
+test('Sniper / CAM V requests: a list for any unit, a restart only with a camera port, nothing else', () => {
+  assert.deepEqual(readAvigilon({action: 'avigilon_list', unit: ' sniper 331 '}), {action: 'list', unit: 'SNIPER 331', lab: false});
+  assert.deepEqual(readAvigilon({action: 'avigilon_list', unit: 'CAMV 013', lab: true}), {action: 'list', unit: 'CAMV 013', lab: true});
+  assert.deepEqual(readAvigilon({action: 'avigilon_restart', unit: 'SNIPER 331', port: 1600}), {action: 'restart', unit: 'SNIPER 331', port: 1600, lab: false});
+  // The lab secret never restarts a Sniper; ports outside 1400-1900, strings and extra keys are refused.
+  for (const bad of [{action: 'avigilon_restart', unit: 'SNIPER 331', port: 1600, lab: true}, {action: 'avigilon_restart', unit: 'SNIPER 331', port: 80},
+    {action: 'avigilon_restart', unit: 'SNIPER 331', port: '1600'}, {action: 'avigilon_restart', unit: 'SNIPER 331'}, {action: 'avigilon_list', unit: ''},
+    {action: 'avigilon_list', unit: 'X', camera_id: 1}, {action: 'avigilon_reboot', unit: 'X', port: 1600}]) assert.equal(readAvigilon(bad), null, JSON.stringify(bad));
+  assert.equal(isAvigilonAction({action: 'avigilon_list'}), true);
+  assert.equal(isAvigilonAction({action: 'restart'}), false);
+  assert.deepEqual(AV_PORTS, [1400, 1500, 1600, 1700, 1800, 1900]);
+});
+
+test('only read requests and the one standard restart can be sent; never a Set or factory reset', () => {
+  assert.deepEqual(Object.keys(BODIES), ['time', 'info', 'reboot']);
+  for (const k of Object.keys(BODIES)) assert.doesNotMatch(envelope(k), /<tds:Set|FactoryDefault|SetSystemFactoryDefault/);
+  assert.match(envelope('reboot'), /<tds:SystemReboot\/>/);
+  assert.equal(rebootAccepted(200, '<s:Body><tds:SystemRebootResponse><tds:Message>Rebooting</tds:Message></tds:SystemRebootResponse></s:Body>'), true);
+  assert.equal(rebootAccepted(200, '<s:Fault>no</s:Fault>'), false);
+  assert.equal(rebootAccepted(401, '<tds:SystemRebootResponse/>'), false);
+  assert.deepEqual(readInfo('<tds:Manufacturer>Avigilon</tds:Manufacturer><tds:Model>6.0C-H5A-BO1-IR</tds:Model><tds:FirmwareVersion>4.20.0.24</tds:FirmwareVersion><tds:SerialNumber>2203101</tds:SerialNumber>'),
+    {maker: 'Avigilon', model: '6.0C-H5A-BO1-IR', firmware: '4.20.0.24', serial: '2203101'});
+});
+
+test('the unit must have one active Sniper / CAM V record with one public address', () => {
+  const row = (o = {}) => ({id: 622, unit_key: 'SNIPER 331', device_model: 'Sniper', device_type: 'Sniper', public_ip: '166.203.204.81', activation_state: 'active', do_not_use: null, ...o});
+  assert.deepEqual(unitTarget([row()], 'Sniper 331'), {ok: true, id: 622, host: '166.203.204.81', unit: 'SNIPER 331'});
+  assert.deepEqual(unitTarget([row({id: 645, unit_key: 'CAMV 013', device_model: null, device_type: 'CAMV', public_ip: '166.203.204.168'})], 'CAMV 013').ok, true);
+  // A retired or do-not-use row does not count; a second address, a private address or an Alibi camera never qualify.
+  assert.equal(unitTarget([row({activation_state: 'deactivated'})], 'SNIPER 331').code, 'not_avigilon');
+  assert.equal(unitTarget([row({do_not_use: true})], 'SNIPER 331').code, 'not_avigilon');
+  assert.equal(unitTarget([row(), row({id: 700, public_ip: '1.2.3.4'})], 'SNIPER 331').code, 'two_addresses');
+  assert.equal(unitTarget([row({public_ip: '192.168.10.14'})], 'SNIPER 331').code, 'no_address');
+  assert.equal(unitTarget([row({device_model: 'ALI-PB50-LUAIS-D', device_type: 'IPC'})], 'SNIPER 331').code, 'not_avigilon');
+  assert.equal(unitTarget([row()], 'SNIPER 33').code, 'not_avigilon');
+});
+
+test('each Sniper camera has its own wait between restarts, by its port', () => {
+  const recent = [{setting: SETTING, at: new Date(NOW - 3 * 60000).toISOString(), answer: 'sent: SystemReboot accepted', by: 'it@x', before: {port: 1600}},
+    {setting: SETTING, at: new Date(NOW - 4 * 60000).toISOString(), answer: 'requested: not yet sent', by: 'it@x', before: {port: 1600}}];
+  assert.equal(portRows(recent, 1600).length, 2);
+  assert.equal(tooSoon(portRows(recent, 1600), NOW).code, 'too_soon');
+  assert.equal(tooSoon(portRows(recent, 1400), NOW), null);
+  assert.equal(cameraName('SNIPER 331', 1600), 'SNIPER 331 / Avigilon camera on 1600');
+});
+
+test('the card asks for a unit\'s Sniper cameras and restarts one by its port', async () => {
+  const sent = [];
+  const fake = answer => async (url, init) => { sent.push({url, body: JSON.parse(init.body), auth: init.headers.Authorization}); return {status: answer.status ?? 200, json: async () => answer.json}; };
+  const list = await listAvigilon('SNIPER 331', fake({json: {ok: true, at: '2026-12-17T19:00:00Z', cameras: [{port: 1600, model: 'H5A', serial: 'S', firmware: 'F', login: true, restarted: null}, {port: 80, model: 'x'}]}}), 'tok');
+  assert.deepEqual(list, {ok: true, at: '2026-12-17T19:00:00Z', cameras: [{port: 1600, model: 'H5A', serial: 'S', firmware: 'F', login: true, restarted: null}]});
+  assert.deepEqual(sent[0].body, {action: 'avigilon_list', unit: 'SNIPER 331'});
+  assert.match(sent[0].url, /cos-camera-restart\?forceFunctionRegion=us-east-1$/);
+  const r = await restartAvigilon('SNIPER 331', 1600, fake({json: {ok: true, at: '2026-12-17T19:01:00Z', message: 'Restart sent. The camera is off for about 3 minutes. Then check it again.'}}), 'tok');
+  assert.equal(r.ok, true);
+  assert.deepEqual(sent[1].body, {action: 'avigilon_restart', unit: 'SNIPER 331', port: 1600});
+  assert.equal((await restartAvigilon('SNIPER 331', 80, fake({json: {}}), 'tok')).ok, false);
+  assert.equal(sent.length, 2);
+  assert.deepEqual(await listAvigilon('SNIPER 331', fake({status: 403, json: {ok: false, message: 'Restarting a camera is for COS Owner and IT accounts.'}}), 'tok'),
+    {ok: false, message: 'Restarting a camera is for COS Owner and IT accounts.'});
+});

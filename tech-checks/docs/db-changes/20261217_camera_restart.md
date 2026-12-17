@@ -93,3 +93,34 @@ Until step 3 nobody sees a button. If step 3 lands before step 1, the button ans
 
 - Set `CAMERA_RESTART_OFF=yes`, or replace `cos-camera-restart` with a 410 stub (or delete it in the dashboard).
 - Revert the pull request to remove the button. Nothing in the database needs undoing; the log rows are history.
+
+## Snipers and CAM Vs; restarts on the Alerts tab, 17 Dec 2026 (James, 12:37 PM CT: "A then b")
+
+- **Read-only check first** (one-off `cos-avigilon-restart-probe-20261217`, now a 410 stub): SNIPER 331 (camera on 1600)
+  and CAMV 013 (cameras on 1400 to 1700) answer the standard ONVIF device service at `/onvif/device_service`, with the
+  Avigilon login COS already keeps for the Video Wall (`avigilon_username` / `avigilon_password(_2)` secrets), and that
+  login is an **Administrator**, which the standard restart (`SystemReboot`) needs. Models 6.0C-H5A-BO1-IR, firmware
+  4.12 and 4.20. Nothing was changed on either camera.
+- **Server** (`cos-camera-restart`, new files `avigilonRules.ts` (pure, tested) and `avigilon.ts`):
+  - `{action:'avigilon_list', unit}`: which of ports 1400 to 1900 answer as an Avigilon camera, with model, serial,
+    firmware and the last restart sent from COS. Read only. Owner/IT, or the scheduler secret with `lab:true`.
+  - `{action:'avigilon_restart', unit, port}`: Owner/IT only (no lab path: no Sniper is online in the shop). The unit
+    must have exactly one active, not do-not-use Sniper/CAM V record with one public address. Ten minutes between
+    restarts of one camera and three tries in ten minutes, counted per port (`before.port` in the camera settings log).
+    COS reads the camera's serial just before, signs in, and sends ONE `SystemReboot`. Logged as setting `reboot`,
+    camera "<UNIT> / Avigilon camera on <port>".
+  - Fence: only POST to `/onvif/device_service` on this unit's public address and ports 1400 to 1900, and only three
+    request bodies (GetSystemDateAndTime, GetDeviceInformation, SystemReboot). Never a Set request or a factory reset.
+- **Board**: a Sniper / CAM V card asks the unit on opening (kept 5 minutes, asked again on the board's 15-minute
+  refresh) and lists "Camera on <port>" rows, each with Reset (two taps). A camera that refuses the login shows as
+  Reachable with no Reset. If no camera answers, the card says so with **Ask again**.
+- **Alerts tab (B)**: new `public.cos_restarts_recent_v1(p_hours)` (service_role only; file
+  `tech-checks/docs/db-changes/20261217_restarts_on_alerts.sql`) lists camera, recorder, Sniper and router restarts
+  sent from COS. `cos-down-alerts` adds it to its answer as `restarts` (best effort). A down unit's card shows
+  "Camera/Recorder/Router restarted from COS at 10:10 AM by …"; until the restart has had its time (10 minutes, 15 for
+  a recorder or router) the Do line says when to check again, after that "Restarted at … and still down. A restart
+  did not fix it: send a tech." Down and back marks "back after a restart from COS".
+- **Not proven:** a Sniper restart has not been sent to a real camera yet (it needs a field Sniper; none is online in
+  the shop).
+- **Rollback:** redeploy the v2 loader (pin `578dc9b`) for `cos-camera-restart`; redeploy `cos-down-alerts` v3 from
+  `d5e0487`; `drop function if exists public.cos_restarts_recent_v1(integer);`; revert the pull request.
