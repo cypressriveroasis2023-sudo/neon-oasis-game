@@ -22,9 +22,10 @@ const portChecks = {cameras: [
 const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
 const inBoard = (host, fn, value) => host.evaluate((element, [source, input]) => (0, eval)('(' + source + ')')(element.cosBoardRoot, input), [fn.toString(), value]);
 
-async function open(page, {checks = portChecks, restart} = {}) {
+const reportFor = u => ({...report, units: [u], counts: countUnits([u])});
+async function open(page, {checks = portChecks, restart, status = report, label = 'HELIOS 015', title = 'Helios 015'} = {}) {
   await page.addInitScript(() => { try { localStorage.setItem('cos.fleetBoard.shown', '1'); } catch {} });
-  const {app, state} = await mountFleet(page, false, {hash: '#fleet-dashboard?unitLabel=HELIOS%20015', cameraStatus: report, advancingClock: true});
+  const {app, state} = await mountFleet(page, false, {hash: '#fleet-dashboard?unitLabel=' + encodeURIComponent(label), cameraStatus: status, advancingClock: true});
   await page.route(/\/functions\/v1\/cos-camera-recheck(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     return checks ? route.fulfill({headers, json: checks}) : route.fulfill({status: 403, headers, json: {error: 'Camera checks are for COS Owner and IT accounts.'}});
@@ -37,7 +38,7 @@ async function open(page, {checks = portChecks, restart} = {}) {
   });
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
-  await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent || '')).toBe('Helios 015');
+  await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent || '')).toBe(title);
   // The board reads the port checks (which carry each camera's COS id) on its 15-minute tick.
   await page.clock.fastForward(15 * 60000 + 10);
   return {host, state, calls};
@@ -116,4 +117,43 @@ test('without the Owner and IT camera list there is no Reset', async ({page}) =>
   await expect.poll(async () => (await resets(host)).map(r => r.name)).toEqual(['HELIOS 015 / Cam 001', 'HELIOS 015 / Cam 002']);
   expect((await resets(host)).flatMap(r => r.buttons)).toEqual([]);
   expect(calls).toEqual([]);
+});
+
+/* James, 17 Dec 2026, 7:49 AM: "bring the reset for all units". A recorder's row gets Reset recorder, with its own
+   warning (every camera on it drops), and a Ranger's camera row gets Reset like any other camera. */
+test('a recorder row has Reset recorder, and its question says every camera drops', async ({page}) => {
+  const spotter = {...unit, unit: 'SPOTTER 180', state: 'GREEN', cameras: 1, online: 1, offline: 0, down: [],
+    cameraList: [{name: 'SPOTTER 180 / NVR', status: 'online', atSite: true, port: 1900}]};
+  const {host, state, calls} = await open(page, {status: reportFor(spotter), label: 'SPOTTER 180', title: 'Spotter 180',
+    checks: {cameras: [{id: 386, unit: 'SPOTTER 180', name: 'SPOTTER 180 / NVR', port: 1900, ip: '38.246.195.72', star: 'online', starAt: fresh, starOnlineAt: fresh, open: null, at: null, ms: null}]},
+    restart: route => route.fulfill({headers, json: {ok: true, state: 'sent', kind: 'recorder', unit: 'SPOTTER 180', camera: 'SPOTTER 180 / NVR', at: readAt,
+      message: 'Restart sent. The recorder and every camera on it are off for about 5 minutes, and nothing is recorded until it is back. Then check it again.'}})});
+  await expect.poll(() => resets(host)).toEqual([{name: 'SPOTTER 180 / NVR', buttons: ['Reset recorder'], note: ''}]);
+  await tap(host, 'SPOTTER 180 / NVR', 'Reset recorder');
+  await expect.poll(() => resets(host)).toEqual([{name: 'SPOTTER 180 / NVR', buttons: ['Reset now', 'Cancel'],
+    note: 'Restart this recorder now? Every camera on it drops and nothing is recorded for about 5 minutes. No setting is changed.'}]);
+  expect(calls).toEqual([]);
+  await tap(host, 'SPOTTER 180 / NVR', 'Reset now');
+  await expect.poll(async () => (await resets(host))[0].note).toContain('The recorder and every camera on it are off for about 5 minutes');
+  expect(calls.map(c => c.body)).toEqual([{action: 'restart', camera_id: 386, unit: 'SPOTTER 180'}]);
+  // Ten minutes is a camera's wait; the recorder's Reset stays away for thirty.
+  await page.clock.fastForward(15 * 60000 + 10);
+  expect((await resets(host))[0].buttons).toEqual([]);
+  await page.clock.fastForward(16 * 60000);
+  await expect.poll(async () => (await resets(host))[0].buttons).toEqual(['Reset recorder']);
+  expect(state.errors).toEqual([]);
+});
+
+test('a Ranger camera row has Reset', async ({page}) => {
+  const ranger = {...unit, unit: 'RANGER 008', state: 'GREEN', cameras: 1, online: 1, offline: 0, down: [],
+    cameraList: [{name: 'RANGER 008 / Cam 001', status: 'online', atSite: true, port: 1400}]};
+  const {host, state, calls} = await open(page, {status: reportFor(ranger), label: 'RANGER 008', title: 'Ranger 008',
+    checks: {cameras: [{id: 234, unit: 'RANGER 008', name: 'RANGER 008 / Cam 001', port: 1400, ip: '38.246.195.72', star: 'online', starAt: fresh, starOnlineAt: fresh, open: null, at: null, ms: null}]},
+    restart: route => route.fulfill({headers, json: {ok: true, state: 'sent', kind: 'camera', message: 'Restart sent. The camera is off for about 2 minutes. Then check it again.', at: readAt}})});
+  await expect.poll(() => resets(host)).toEqual([{name: 'RANGER 008 / Cam 001', buttons: ['Reset'], note: ''}]);
+  await tap(host, 'RANGER 008 / Cam 001', 'Reset');
+  await tap(host, 'RANGER 008 / Cam 001', 'Reset now');
+  await expect.poll(async () => (await resets(host))[0].note).toBe('Restart sent. The camera is off for about 2 minutes. Then check it again.');
+  expect(calls.map(c => c.body)).toEqual([{action: 'restart', camera_id: 234, unit: 'RANGER 008'}]);
+  expect(state.errors).toEqual([]);
 });
