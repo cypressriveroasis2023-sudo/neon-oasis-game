@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from './rules.ts';
 // Node loads rules.ts as CommonJS here (no package.json says module), so its exports arrive on default.
-const {centralDay, dayWindow, unionSeconds, judge, judgeRecorder, mailFor, scheduleLines} = R.judge ? R : R.default;
+const {centralDay, dayWindow, unionSeconds, judge, judgeRecorder, mailFor, rawEmail, scheduleLines} = R.judge ? R : R.default;
 test('Central day and its window', () => {
   assert.equal(centralDay(Date.UTC(2026, 11, 11, 3, 0), 0), '2026-12-10'); // 9 PM CST on the 10th
   assert.equal(centralDay(Date.UTC(2026, 11, 11, 20, 0), -1), '2026-12-10');
@@ -31,7 +31,7 @@ test('the email groups a unit into one stop', () => {
   const m = mailFor({day: '2026-12-10', counts: {red: 1, amber: 0, green: 3, grey: 0, notChecked: 0}, cameras: [
     {unit: 'SOLARSPOTTER 030', camera: 'SS030_1', placement: 'FIELD', customer: 'Clark', verdict: 'red', reason: 'No video recorded all day'},
     {unit: 'SOLARSPOTTER 030', camera: 'SS030_2', placement: 'FIELD', customer: 'Clark', verdict: 'red', reason: 'No SD card found in the camera'}]}, ['a@b.co']);
-  assert.match(m.subject, /^SD cards Thu, Dec 10: 1 service call, 0 to look at$/);
+  assert.match(m.subject, /^Cameras Onsite SD Report \| Thu, Dec 10 \| 1 service review$/);
   assert.equal((m.body.match(/SOLARSPOTTER 030/g) || []).length, 1);
 });
 
@@ -55,8 +55,54 @@ test('recorder verdicts: the worst camera channel decides', () => {
   assert.equal(judgeRecorder({...full, placement: 'SHOP', chans: [{n: 1, rec: 0}]}).verdict, 'grey');
 });
 
-test('the email puts "under a week of video" in one quiet line', () => {
+test('the email preserves short retention as information, not dispatch', () => {
   const m = mailFor({day: '2026-12-11', counts: {red: 0, amber: 0, green: 3, grey: 0, underWeek: 2}, cameras: []}, ['a@b.co']);
-  assert.match(m.body, /HOLD UNDER A WEEK OF VIDEO: 2 record all day/);
-  assert.doesNotMatch(mailFor({day: '2026-12-11', counts: {green: 1}, cameras: []}, ['a@b.co']).body, /UNDER A WEEK/);
+  assert.match(m.body, /2 otherwise normal entries are flagged for short retention/);
+  assert.doesNotMatch(mailFor({day: '2026-12-11', counts: {green: 1}, cameras: []}, ['a@b.co']).body, /flagged for short retention/);
+});
+
+
+test('both formats lead with action, preserve exact camera claims, and keep retention separate', () => {
+  const common = {unit: 'Unit <A>', camera: 'Cam 4 & Aux', placement: 'FIELD', customer: 'A & <B>', reason: 'No <video> found'};
+  const m = mailFor({day:'2026-12-16', counts:{red:2, offline:1,login:1,amber:1,green:4,grey:2,notChecked:1}, cameras:[
+    {...common, verdict:'red'}, {...common, camera:'Cam 2', verdict:'red'},
+    {...common, unit:'Unit Two', verdict:'offline'},
+    {...common, unit:'Unit Three', verdict:'login'},
+    {...common, unit:'Unit Four', verdict:'amber', daysHeld:2.4},
+  ]}, ['owner@example.com'], {counts:{gap:1,match:2,extra:0,unlinked:3},cameras:[
+    {unit:'Unit Two', camera:'Cam 4', site:'A & <B>', verdict:'gap',gapMin:90,gaps:['Tue 5–6:30 p.m.']},
+  ]});
+  assert.match(m.subject,/1 service review$/);
+  assert.match(m.body,/1 unit needs service review/);
+  assert.match(m.body,/Cam 4 & Aux: No <video> found/);
+  assert.match(m.body,/No camera settings were changed/);
+  assert.match(m.body,/Central Station|CENTRAL STATION/);
+  assert.doesNotMatch(m.body,/WATCHFUL|Becklar/i);
+  assert.ok(m.body.indexOf('SERVICE REVIEW FIRST') < m.body.indexOf('VIDEO RETENTION'));
+  assert.match(m.html,/Cam 4 &amp; Aux: No &lt;video&gt; found/);
+  assert.match(m.html,/A &amp; &lt;B&gt;/);
+  assert.doesNotMatch(m.html,/<video>/);
+  assert.match(m.html,/cid:cos-sd-wordmark@camerasonsite.com/);
+  assert.match(m.html,/alt="Cameras Onsite"/);
+});
+
+test('email MIME has plain text and HTML alternatives and an inline PNG brand asset', () => {
+  const m = mailFor({day:'2026-12-16', counts:{}, cameras:[]}, ['owner@example.com', 'not a recipient']);
+  const mime = Buffer.from(rawEmail(m,'jmartin@camerasonsite.com','sd-2026-12-16'), 'base64url').toString('utf8');
+  assert.match(mime,/To: owner@example.com\r\n/);
+  assert.match(mime,/multipart\/alternative/);
+  assert.match(mime,/multipart\/related/);
+  assert.match(mime,/Content-Type: text\/plain; charset=UTF-8/);
+  assert.match(mime,/Content-Type: text\/html; charset=UTF-8/);
+  assert.match(mime,/Content-Type: image\/png/);
+  assert.match(mime,/Content-ID: <cos-sd-wordmark@camerasonsite.com>/);
+  assert.match(mime,/iVBORw0KGgo/);
+  assert.match(mime,/--cos-sd-alternative-sd-2026-12-16--\r\n$/);
+});
+
+test('empty results are not called verified playback or a completed service visit', () => {
+  const r = mailFor({day:'2026-12-16',counts:{notChecked:3},cameras:[]}, ['a@b.co']);
+  assert.match(r.body,/3 not checked/);
+  assert.match(r.body,/Recording search is not a playback test/);
+  assert.doesNotMatch(r.body,/service call scheduled/i);
 });

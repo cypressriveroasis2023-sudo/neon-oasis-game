@@ -1,4 +1,5 @@
 // Rules for the daily SD card check (pure; tested in rules_test.mjs).
+import { COS_WORDMARK_PNG } from "./email-wordmark.ts";
 
 /** The Central (America/Chicago) calendar day of a moment, moved by `offset` days. */
 export function centralDay(ms: number, offset = 0): string {
@@ -110,45 +111,120 @@ export function keptLines(rep: Report): string[] {
   return ['', 'DAYS OF VIDEO KEPT (oldest recording still on the card or drive): ' + n(0, 3) + ' under 3 days · ' + n(3, 7) + ' 3 to 7 · ' + n(7, 14) + ' 7 to 14 · ' + n(14, 1e9) + ' 14 or more',
     ...short.slice(0, 40).map(x => '  ' + x.camera + (x.customer ? ' — ' + x.customer : '') + ': ' + x.daysHeld + ' days')];
 }
-export function mailFor(rep: Report, to: string[], sched: Sched = null): { to: string[]; subject: string; body: string } {
-  const c = rep.counts, when = new Date(rep.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-  const group = (verdict: string) => {
-    const by = new Map<string, typeof rep.cameras>();
-    for (const x of rep.cameras.filter(x => x.verdict === verdict)) { const k = x.unit; by.set(k, [...(by.get(k) || []), x]); }
-    return [...by.entries()].map(([unit, cams]) => '  ' + unit + (cams[0].customer ? ' — ' + cams[0].customer : '') + (cams[0].placement ? '' : ' (placement not matched in mHelp)') + '\n'
-      + cams.map(x => '      ' + x.camera + ': ' + x.reason).join('\n')
-      // one "What to do" per unit when every camera has the same one, else per camera
-      + (() => { const t = [...new Set(cams.map(x => x.todo).filter(Boolean))]; return t.length ? '\n' + t.map(x => '      What to do: ' + x).join('\n') : ''; })());
-  };
-  const red = group('red'), off = group('offline'), login = group('login'), amber = group('amber'), grey = group('grey');
-  const lines = [
-    'SD card check for ' + when + ' (Central)', '',
-    (c.red || 0) + ' service call' + (c.red === 1 ? '' : 's') + ' · ' + (c.offline || 0) + ' offline · ' + (c.login || 0) + ' online but COS could not get in · ' + (c.amber || 0) + ' to look at · ' + (c.green || 0) + ' good · ' + (c.grey || 0) + ' in the shop'
-      + (c.notChecked ? ' · ' + c.notChecked + ' not checked yet' : ''), '',
-    'SERVICE CALLS (no card, or no video all day):', ...(red.length ? red : ['  None']), '',
-    'OFFLINE (Star4Live shows these offline too, so the card could not be read):', ...(off.length ? off : ['  None']), '',
-    'ONLINE, BUT COS COULD NOT GET IN (the camera is up; COS could not read its card):', ...(login.length ? login : ['  None']), '',
-    'LOOK AT (part of the day missing, or a card or drive problem):', ...(amber.length ? amber : ['  None']), '',
-    'IN THE SHOP OR NOT IN USE: ' + (c.grey || 0) + ' cameras, nothing to do.',
-    // James, 12 Dec 2026: under a week of video is one quiet line, not "look at"
-    ...(c.underWeek ? ['HOLD UNDER A WEEK OF VIDEO: ' + c.underWeek + ' record all day, but the card or drive fills in a few days and overwrites. Nothing to do now.'] : []),
-    ...keptLines(rep),
-    ...scheduleLines(sched), '',
-    'Full list: COS board, SD cards tab.',
-    'Read-only check: COS signed in to each camera and read its card and recording list. Nothing on the cameras was changed.',
+/** Render one model into both mail formats. Counts use unit stops only where clearly labeled. */
+export type SdMail = { to: string[]; subject: string; body: string; html?: string };
+const BOARD = 'https://cypressriveroasis2023-sudo.github.io/neon-oasis-game/tech-checks/?fleetDashboard=1';
+const h = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
+const NO_VISIT = 'Check for an open service ticket before scheduling a visit.';
+const guidance = (verdict: string, todo?: string | null): string => {
+  if (verdict === 'red') {
+    if (/recorder/i.test(todo ?? '')) return 'Check the affected channel and recorder storage, then test recorded playback.';
+    return 'Check recording settings and storage status, then test recorded playback. Save needed footage before replacing or formatting storage.';
+  }
+  if (verdict === 'offline') return 'Check connectivity and power first. Storage could not be verified.';
+  if (verdict === 'login') return 'Check COS access and retry playback. Storage could not be verified.';
+  return 'Test playback in the reported gap and check the recording and storage status.';
+};
+const headingStyle = 'margin:0 0 5px;font-size:20px;line-height:26px;color:#fff';
+const muted = 'color:#c7ccd4;font-size:14px;line-height:21px';
+export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail {
+  const c = rep.counts;
+  const when = new Date(rep.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const specs = [
+    ['red', 'Service review first', 'No usable recording was listed for at least one camera, or storage was reported missing.', '#ff6767'],
+    ['offline', 'Unit offline', 'COS could not check storage while the unit was offline.', '#ffbc65'],
+    ['login', 'Online, but COS could not check', 'The unit appeared online, but COS could not read its recordings or storage.', '#f9ce7e'],
+    ['amber', 'Recording or storage needs review', 'COS found a gap or a storage warning. Test playback before calling it a failure.', '#f9ce7e'],
   ];
-  const gapN = sched?.counts?.gap || 0;
-  return { to, subject: 'SD cards ' + when + ': ' + (c.red || 0) + ' service call' + (c.red === 1 ? '' : 's') + ', ' + (c.amber || 0) + ' to look at' + (gapN ? ', ' + gapN + ' schedule gap' + (gapN === 1 ? '' : 's') : ''), body: lines.join('\n') };
+  const sections = specs.map(([key, title, summary, color]) => {
+    const by = new Map<string, typeof rep.cameras>();
+    for (const x of rep.cameras.filter(x => x.verdict === key)) {
+      const identity = JSON.stringify([x.unit, x.customer, x.placement]);
+      by.set(identity, [...(by.get(identity) ?? []), x]);
+    }
+    const units = [...by.values()].map(rows => [rows[0].unit, rows] as const);
+    return { key, title, summary, color, units };
+  });
+  const stops = sections[0].units.length;
+  const work = (n: number, label: string) => n + ' ' + label + (n === 1 ? '' : 's');
+  const redLabel = stops + (stops === 1 ? ' unit needs service review' : ' units need service review');
+  const longWhen = when + ', ' + rep.day.slice(0, 4);
+  const health = (c.green || 0) + ' passed the check · ' + (c.grey || 0) + ' shop or not in use' +
+    (c.notChecked ? ' · ' + c.notChecked + ' not checked' : '');
+  const kept = rep.cameras.filter(x => typeof x.daysHeld === 'number' && x.daysHeld > 0);
+  const short = kept.filter(x => x.daysHeld! < 7).sort((a, b) => a.daysHeld! - b.daysHeld!);
+  const retention = (kept.length ? short.length + ' of ' + kept.length + ' measured entries showed less than 7 days.' : 'No retention measurements available.') + (c.underWeek ? ' ' + c.underWeek + ' otherwise normal entries are flagged for short retention.' : '') + (short.length || c.underWeek ? ' Preserve needed footage before it rolls off.' : '');
+  const gaps = (sched?.cameras ?? []).filter(x => x.verdict === 'gap');
+  const gapHeading = gaps.length ? work(gaps.length, 'camera schedule gap') : 'No schedule gaps listed';
+  const gapSummary = sched?.counts ? (sched.counts.match || 0) + ' match · ' + (sched.counts.extra || 0) + ' detect outside armed hours · ' + (sched.counts.unlinked || 0) + ' not linked' : '';
+  const gapText = (x: typeof gaps[number]) => x.camera + (x.site ? ' | ' + x.site : '') + ': ' + Math.round(x.gapMin / 6) / 10 + ' h/week missing' +
+    (x.gaps?.length ? ' · ' + x.gaps.slice(0, 2).join('; ') : '');
+  const evidenceNote = 'Recording search is not a playback test. No camera settings were changed.';
+  const actionLabel = (x: Report['cameras'][number]) => x.recorder ? 'Recorder' : 'Camera';
+  const nextSteps = (key: string, rows: typeof rep.cameras) => [...new Set(rows.map(x => guidance(key, x.recorder ? 'recorder' : x.todo)))];
+  const titleFor = (unit: string, rows: typeof rep.cameras) =>
+    unit + (rows[0]?.customer ? ' | ' + rows[0].customer : '') + (rows[0]?.placement ? '' : ' | placement unverified');
+  const overview = [redLabel, (c.offline || 0) + ' offline', (c.login || 0) + ' online, not checked', (c.amber || 0) + ' recording/storage warnings'];
+  const body = [
+    'CAMERAS ONSITE', 'Daily recording & storage check', longWhen + ' (Central)', '', ...overview, health, '',
+    ...sections.flatMap(({ key, title, summary, units }) => [title.toUpperCase(), summary,
+      ...(units.length ? units.flatMap(([unit, rows]) => [titleFor(unit, rows),
+        ...rows.map(x => '  • ' + actionLabel(x) + ' ' + x.camera + ': ' + x.reason),
+        ...nextSteps(key, rows).map(t => '  Next: ' + t), '']) : ['None listed.', '']),
+      ...(key === 'red' && units.length ? [NO_VISIT, ''] : [])]),
+    'VIDEO RETENTION', retention, ...short.slice(0, 40).map(x => '  • ' + x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'),
+    ...(short.length > 40 ? ['See COS for the rest.'] : []), '',
+    ...(sched?.counts ? ['CENTRAL STATION SCHEDULE', gapHeading, gapSummary, ...gaps.map(gapText), ''] : []),
+    'Full details: COS > SD Cards', BOARD, evidenceNote
+  ].join('\n');
+  const deck = (title: string, subtitle: string, content: string, accent: string) =>
+    '<tr><td style="padding:20px 18px;border-top:3px solid '+ accent +';background:#17181e">' +
+    '<h2 style="'+headingStyle+'">'+h(title)+'</h2><p style="margin:0 0 12px;'+muted+'">'+h(subtitle)+'</p>'+ content +'</td></tr>';
+  const mutedLine = (s: string) => '<p style="margin:6px 0;'+muted+'">'+h(s)+'</p>';
+  const info = (s: string) => '<li style="margin:0 0 5px;overflow-wrap:anywhere">'+h(s)+'</li>';
+  const list = (ls: string[]) => '<ul style="padding-left:17px;margin:6px 0;color:#f1f2f4;font-size:14px;line-height:21px">'+ls.join('')+'</ul>';
+  const html = '<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>'+
+    '<body style="margin:0;background:#0b0d12;color:#f4f4f5;font:16px Arial,sans-serif">'+
+    '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#0b0d12"><tr><td style="padding:12px 8px" align="center">'+
+    '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background:#121318;text-align:left">'+
+    '<tr><td style="padding:22px 18px;border-top:4px solid #e23534;background:#111820">'+
+    '<img src="cid:cos-sd-wordmark@camerasonsite.com" alt="Cameras Onsite" width="220" height="78" style="display:block;max-width:100%;height:auto;color:#fff;font-size:21px;font-weight:bold">'+
+    '<h1 style="margin:16px 0 6px;color:#fff;font-size:26px;line-height:30px">Daily recording &amp; storage check</h1>'+
+    '<p style="margin:0;color:#f7c76b;font-size:14px">'+h(longWhen)+' · Central time</p></td></tr>'+
+    deck('At a glance', health, list(overview.map(info)), '#e23534') +
+    sections.map(({ key, title, summary, color, units }) => deck(title, summary,
+      units.length ? units.map(([unit, rows]) => '<div style="margin:0 0 10px;padding:12px;background:#22242c;border-left:3px solid '+color+'">'+
+        '<p style="margin:0;font-size:15px;font-weight:bold;color:#fff;overflow-wrap:anywhere">'+h(titleFor(unit, rows))+'</p>'+
+        list(rows.map(x => info(actionLabel(x)+' '+x.camera+': '+x.reason))) +
+        nextSteps(key, rows).map(t => mutedLine('Next: '+t)).join('')+'</div>').join('') +
+        (key === 'red' ? mutedLine(NO_VISIT) : '') : mutedLine('None listed.'), color)).join('')+
+    deck('Video retention', retention, short.length ? list(short.slice(0, 40).map(x => info(x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'))) + (short.length > 40 ? mutedLine('See COS for the rest.') : '') : '', '#e3b75f')+
+    (sched?.counts ? deck('Central Station schedule', gapHeading + ' · ' + gapSummary, list(gaps.map(x => info(gapText(x)))), '#e3b75f') : '')+
+    '<tr><td style="padding:22px 18px;color:#fff"><a href="'+BOARD+'" style="display:inline-block;padding:12px 16px;background:#f7c76b;color:#191511;font-weight:bold;text-decoration:none;border-radius:6px">Open COS</a>'+
+    mutedLine('In COS, open SD Cards for the full list.')+mutedLine(evidenceNote)+'</td></tr></table></td></tr></table></body></html>';
+  const subject = 'Cameras Onsite SD Report | ' + when + ' | ' + stops + ' service review' + (stops === 1 ? '' : 's');
+  return { to, subject, body, html };
 }
 
 const EMAIL = /^[^\s@<>",]+@[^\s@<>",]+\.[A-Za-z]{2,}$/;
-export function rawEmail(m: { to: string[]; subject: string; body: string }, sender: string, id: string): string {
+export function rawEmail(m: SdMail, sender: string, id: string): string {
   const b64 = (s: string) => btoa(unescape(encodeURIComponent(s)));
+  const wrap = (s: string) => (s.match(/.{1,76}/g) ?? []).join('\r\n');
+  const enc = (s: string) => wrap(b64(s.replace(/\r?\n/g, '\r\n')));
   const to = m.to.filter(e => EMAIL.test(e)).join(', ');
   if (!to) throw new Error('no_recipient');
-  const head = 'From: "James Martin" <' + sender + '>\r\nTo: ' + to + '\r\nSubject: =?UTF-8?B?' + b64(m.subject.replace(/[\r\n]/g, ' ')) + '?=\r\n'
-    + 'Message-ID: <cos-sd-' + id.replace(/[^A-Za-z0-9-]/g, '') + '@camerasonsite.com>\r\nMIME-Version: 1.0\r\n'
-    + 'Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n';
-  const body = b64(m.body.replace(/\r?\n/g, '\r\n')).replace(/.{1,76}/g, '$&\r\n');
-  return b64(head + body).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const safeId = id.replace(/[^A-Za-z0-9-]/g, '');
+  const alt = 'cos-sd-alternative-' + safeId, related = 'cos-sd-related-' + safeId;
+  const subject = m.subject.replace(/[\r\n]/g, ' ');
+  const foldedSubject = /^[\x20-\x7e]+$/.test(subject) ? subject : '=?UTF-8?B?' + b64(subject) + '?=';
+  const head = 'From: "James Martin" <' + sender + '>\r\nTo: ' + to + '\r\nSubject: ' + foldedSubject + '\r\n'
+    + 'Message-ID: <cos-sd-' + safeId + '@camerasonsite.com>\r\nMIME-Version: 1.0\r\n';
+  const part = (kind: string, value: string) => 'Content-Type: text/' + kind + '; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n' + enc(value) + '\r\n';
+  const mime = m.html ? 'Content-Type: multipart/alternative; boundary="' + alt + '"\r\n\r\n'
+    + '--' + alt + '\r\n' + part('plain', m.body)
+    + '--' + alt + '\r\nContent-Type: multipart/related; type="text/html"; boundary="' + related + '"\r\n\r\n'
+    + '--' + related + '\r\n' + part('html', m.html)
+    + '--' + related + '\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <cos-sd-wordmark@camerasonsite.com>\r\nContent-Disposition: inline\r\n\r\n'
+    + wrap(COS_WORDMARK_PNG) + '\r\n--' + related + '--\r\n--' + alt + '--\r\n' : part('plain', m.body);
+  return b64(head + mime).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
