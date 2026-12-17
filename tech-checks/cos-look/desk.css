@@ -145,3 +145,17 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer label:has(
   border-radius:16px!important;border:1px solid rgba(255,255,255,.14)!important;background:linear-gradient(180deg,#171c27,#10141c)!important;font:700 17px/1.35 system-ui,Arial,sans-serif!important;color:#f6f7fa!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer label:has(>input[type=checkbox][aria-label="I confirm this report is accurate"]) input{flex:none!important;width:32px!important;height:32px!important;margin:0!important;accent-color:#2fd3a6}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer label:has(>input[type=checkbox][aria-label="I confirm this report is accurate"]:checked){border:2px solid #8be0ad!important;background:linear-gradient(120deg,rgba(47,211,166,.18),transparent 70%),#121a19!important}
+
+/* Big answer tiles (James, 17 Dec 2026: "only big tiles with 1 thing at a time ... the flow by steps to be easy").
+   A short list of answers is big tiles, two across, lit in gold when chosen; "What is this unit for?" and "Which tech?"
+   go on to the next step by themselves after the tap. */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options.g-on{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button{flex-direction:column!important;justify-content:center!important;text-align:center!important;
+  min-height:120px!important;padding:16px 10px!important;border-radius:22px!important;font:850 20px/1.2 system-ui,Arial,sans-serif!important;color:#f6f7fa!important;
+  border:1px solid rgba(216,191,138,.3)!important;background:radial-gradient(90% 70% at 50% 20%,rgba(216,191,138,.14),transparent 70%),linear-gradient(180deg,#171c27,#0e1219)!important;
+  box-shadow:0 14px 26px -18px rgba(216,191,138,.7),inset 0 1px 0 rgba(255,255,255,.07)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button::before{position:static!important;margin:0 0 4px!important;width:28px!important;height:28px!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button[aria-pressed=true]{border:2px solid #f0dcae!important;
+  background:radial-gradient(90% 70% at 50% 20%,rgba(240,220,174,.36),transparent 72%),linear-gradient(180deg,#221d14,#12100b)!important;box-shadow:0 0 0 4px rgba(216,191,138,.2),0 0 28px -4px rgba(216,191,138,.7)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button:only-child,
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button:nth-child(odd):last-child{grid-column:1/-1!important}
