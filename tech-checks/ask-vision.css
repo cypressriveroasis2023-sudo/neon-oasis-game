@@ -34,30 +34,110 @@ html.vision-panel,html.vision-panel body{height:100%;min-height:0;overflow:hidde
 
 .reference-heading{display:block;margin:12px 0 5px;color:var(--gold-light);font-size:13px}.reference-link{display:block;font-size:12px;line-height:1.5;text-decoration:underline;overflow-wrap:anywhere;margin:5px 0}
 
-/* ===== COS glowing tiles & polish (17 Dec 2026, James: make it the COS look — glowing tiles) ===== */
-:root{--t-cyan:#2fc6e6;--t-gold:#e2c178;--t-violet:#9a7cff;--t-green:#4fd59a;--t-red:#e0566c}
-/* brand eye gets the COS red glow */
-.brand img{filter:drop-shadow(0 0 11px #d83b5255) drop-shadow(0 0 2px #d8bf8a40)}
-/* tabs: the selected view lights up like a COS tab */
-.tabs button[aria-pressed=true]{box-shadow:0 0 16px -3px var(--gold),inset 0 1px 0 rgba(255,255,255,.12)}
-.tabs button.new-chat{box-shadow:0 0 13px -4px var(--gold)}
-.tabs button:not([aria-pressed=true]):hover{color:var(--gold-light);border-color:var(--edge)}
-/* quick actions: each a COS lit tile — dark icon on a bright tone gradient with a coloured glow */
-.quick button{position:relative;transition:transform .13s ease,box-shadow .13s ease,border-color .13s ease}
+/* ======================================================================
+   COS premium look — Ask Vision (17 Dec 2026, James: "make it amazing")
+   Ambient aurora, cinematic welcome, glass tone tiles, lit tabs, command bar.
+   CSS only; markup/JS untouched. GPU-friendly (transform/opacity).
+   ====================================================================== */
+:root{
+  --t-cyan:#2fc6e6;--t-gold:#e6c57c;--t-violet:#9a7cff;--t-green:#4fd59a;--t-red:#e0566c;
+  --glass:linear-gradient(160deg,rgba(32,38,50,.92),rgba(16,19,26,.94));
+  --ring:rgba(216,191,138,.30);
+}
+/* --- ambient background: slow champagne/red aurora over graphite --- */
+body{background:#07090d;position:relative;isolation:isolate}
+body::before{content:"";position:fixed;inset:-20% -10% -10%;z-index:-2;pointer-events:none;
+  background:
+    radial-gradient(60% 50% at 18% 0%,rgba(216,59,82,.16),transparent 60%),
+    radial-gradient(55% 45% at 85% 8%,rgba(47,198,230,.12),transparent 62%),
+    radial-gradient(60% 60% at 60% 100%,rgba(216,191,138,.10),transparent 60%);
+  animation:av-aurora 26s ease-in-out infinite alternate;will-change:transform,opacity}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(120% 90% at 50% -10%,transparent 60%,rgba(0,0,0,.55));}
+@keyframes av-aurora{0%{transform:translate3d(0,0,0) scale(1);opacity:.9}100%{transform:translate3d(0,-2.5%,0) scale(1.06);opacity:1}}
+
+/* --- header: glass, animated red underglow, pulsing eye --- */
+.top{background:linear-gradient(110deg,rgba(33,30,39,.82),rgba(16,19,26,.72));backdrop-filter:blur(14px) saturate(130%);-webkit-backdrop-filter:blur(14px) saturate(130%);box-shadow:inset 0 2px 0 #b6263e,0 10px 30px -20px #000}
+.top::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:linear-gradient(90deg,transparent,#d83b52aa 20%,#d8bf8a88 50%,#d83b52aa 80%,transparent);background-size:200% 100%;animation:av-sheen 7s linear infinite;opacity:.8}
+@keyframes av-sheen{to{background-position:200% 0}}
+.brand img{filter:drop-shadow(0 0 12px #d83b5266) drop-shadow(0 0 3px #d8bf8a55);animation:av-eye 4.5s ease-in-out infinite}
+@keyframes av-eye{0%,100%{filter:drop-shadow(0 0 9px #d83b5244) drop-shadow(0 0 2px #d8bf8a40)}50%{filter:drop-shadow(0 0 18px #d83b5288) drop-shadow(0 0 5px #d8bf8a70)}}
+.brand strong{background:linear-gradient(92deg,#fff,#e6d8b8 60%,#d8bf8a);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.refresh{backdrop-filter:blur(6px)}
+
+/* --- headings: gradient display type --- */
+.heading h1{background:linear-gradient(94deg,#fff,#efe6cf 55%,#d8bf8a);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+
+/* --- tabs: a lit segmented pill --- */
+.tabs{gap:6px}
+.tabs button{transition:color .15s,background .15s,box-shadow .2s,border-color .15s;border-radius:12px}
+.tabs button:not([aria-pressed=true]):hover{color:var(--gold-light)}
+.tabs button[aria-pressed=true]{background:linear-gradient(180deg,#2a2630,#1b1b22);color:var(--gold-light);border:1px solid var(--ring);box-shadow:0 0 18px -4px var(--gold),inset 0 1px 0 rgba(255,255,255,.14)}
+.tabs button.new-chat{box-shadow:0 0 15px -5px var(--gold)}
+
+/* --- cards: deeper glass + soft ring --- */
+.card{background:var(--glass);border-color:rgba(216,191,138,.20);box-shadow:0 18px 46px -26px #000,inset 0 1px 0 rgba(255,255,255,.05);backdrop-filter:blur(8px)}
+.content{background:radial-gradient(700px 420px at 50% -6%,rgba(34,38,52,.65),transparent 72%),linear-gradient(170deg,rgba(18,22,30,.95),rgba(11,13,18,.96))}
+
+/* --- welcome hero: cinematic orbiting eye --- */
+.welcome{animation:av-rise .6s cubic-bezier(.2,.7,.2,1) both}
+@keyframes av-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.welcome-orbit{width:140px;height:140px;background:radial-gradient(circle,#b91c3640,transparent 66%);box-shadow:0 0 70px #d83b5233,inset 0 0 40px #d8bf8a14}
+.welcome-orbit::before{inset:0;border:1px solid #d8bf8a3a;box-shadow:inset 0 0 24px #d8bf8a18}
+.welcome-orbit::after{inset:10px;border:1px dashed #d83b5277;animation:vision-orbit 34s linear infinite}
+/* extra conic sweep ring */
+.welcome-orbit{position:relative}
+.welcome-orbit > img{filter:drop-shadow(0 0 16px #d83b5277) drop-shadow(0 0 5px #d8bf8a66);z-index:2}
+.welcome-orbit::before{background:conic-gradient(from 0deg,transparent 0 78%,#d8bf8a55 88%,transparent);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));animation:vision-orbit 12s linear infinite}
+.welcome h2{font-size:clamp(26px,4.4vw,36px);background:linear-gradient(94deg,#fff,#efe6cf 55%,#d8bf8a);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.welcome .eyebrow{color:var(--gold);text-shadow:0 0 14px #d8bf8a44}
+
+/* --- quick action tiles: glass + lit tone icon + sheen on hover --- */
+.quick{gap:12px}
+.quick button{position:relative;overflow:hidden;border:1px solid rgba(216,191,138,.18);background:linear-gradient(150deg,rgba(32,38,50,.9),rgba(19,23,31,.92));border-radius:16px;min-height:76px;padding:13px;transition:transform .16s cubic-bezier(.2,.7,.2,1),box-shadow .2s,border-color .16s}
 .quick button:nth-child(1){--tone:var(--t-cyan)}
 .quick button:nth-child(2){--tone:var(--t-gold)}
 .quick button:nth-child(3){--tone:var(--t-violet)}
 .quick button:nth-child(4){--tone:var(--t-green)}
-.quick button::after{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:11px 0 0 11px;background:var(--tone);box-shadow:0 0 12px var(--tone);opacity:0;transition:opacity .13s}
-.quick button:hover{transform:translateY(-1px);border-color:var(--tone);box-shadow:0 15px 28px -14px color-mix(in srgb,var(--tone) 80%,transparent)}
-.quick button:hover::after{opacity:.95}
-.quick-icon{color:#0b0e13;border:0;font-weight:800;
-  background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
-  box-shadow:0 5px 14px -4px color-mix(in srgb,var(--tone) 72%,transparent),inset 0 1px 0 rgba(255,255,255,.5)}
-.quick button:hover .quick-arrow{color:var(--tone)}
-/* welcome orbit: a touch more COS glow */
-.welcome-orbit{box-shadow:0 0 55px #d83b5222,inset 0 0 30px #d8bf8a14}
-/* send button: gold glow on hover, the COS primary action */
-#send:hover:not(:disabled){box-shadow:0 0 16px -2px var(--gold)}
-/* completed/running status dots pick up a soft glow */
+.quick button::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 55%,transparent),transparent 55%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.5;transition:opacity .2s}
+.quick button::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.12),transparent);transform:skewX(-18deg);transition:left .5s ease;pointer-events:none}
+.quick button:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--tone) 60%,transparent);box-shadow:0 18px 34px -16px color-mix(in srgb,var(--tone) 75%,transparent)}
+.quick button:hover::before{opacity:1}
+.quick button:hover::after{left:120%}
+.quick-icon{color:#0a0d12;border:0;font-weight:800;width:38px;height:38px;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 85%,#fff),var(--tone) 46%,color-mix(in srgb,var(--tone) 70%,#000));
+  box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone) 72%,transparent),inset 0 1px 0 rgba(255,255,255,.55)}
+.quick strong{letter-spacing:-.01em}
+.quick-arrow{transition:transform .18s,color .18s}
+.quick button:hover .quick-arrow{color:var(--tone);transform:translate(3px,-3px)}
+
+/* --- message bubbles --- */
+.turn{animation:av-rise .4s ease both}
+.question{background:linear-gradient(135deg,rgba(54,45,46,.9),rgba(34,36,46,.92));border-color:#d8bf8a3a;box-shadow:0 10px 24px -18px #000}
+.answer{background:linear-gradient(170deg,rgba(21,27,37,.95),rgba(16,20,28,.96));border-color:rgba(255,255,255,.08)}
+.reply-head img{filter:drop-shadow(0 0 7px #d83b5255)}
 .completed{text-shadow:0 0 10px #69d59455}.running,.queued{text-shadow:0 0 10px #e2bc6c55}
+
+/* --- command bar (composer) --- */
+form{background:linear-gradient(0deg,rgba(14,17,24,.96) 70%,transparent)}
+.composer{background:linear-gradient(180deg,rgba(26,31,42,.96),rgba(19,23,31,.96));border:1px solid #d8bf8a40;box-shadow:0 14px 40px -22px #000,inset 0 1px 0 rgba(255,255,255,.05);transition:border-color .2s,box-shadow .2s}
+.composer:focus-within{border-color:var(--gold);box-shadow:0 0 0 1px #d8bf8a55,0 0 26px -6px #d8bf8a66,0 14px 40px -22px #000}
+#send{position:relative;overflow:hidden}
+#send::after{content:"";position:absolute;top:0;left:-70%;width:45%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-18deg);transition:left .55s}
+#send:hover:not(:disabled){box-shadow:0 0 20px -2px var(--gold)}
+#send:hover:not(:disabled)::after{left:130%}
+
+/* --- scrollbars + selection --- */
+.conversation-scroll,.conversations{scrollbar-width:thin;scrollbar-color:#4a4550 transparent}
+.conversation-scroll::-webkit-scrollbar,.conversations::-webkit-scrollbar{width:9px}
+.conversation-scroll::-webkit-scrollbar-thumb,.conversations::-webkit-scrollbar-thumb{background:linear-gradient(#3a3640,#2a2730);border-radius:9px;border:2px solid transparent;background-clip:padding-box}
+::selection{background:#d8bf8a44;color:#fff}
+
+/* conversation list: lit current item */
+.conversation-item[aria-current=true]{box-shadow:0 0 16px -6px #d83b52;border-left-color:#d83b52}
+
+@media(max-width:680px){.welcome-orbit{width:118px;height:118px}.quick{gap:9px}}
+@media(prefers-reduced-motion:reduce){
+  body::before,.top::after,.brand img,.welcome,.turn,.welcome-orbit::after,.welcome-orbit::before{animation:none!important}
+  .quick button::after,#send::after{display:none}
+}
