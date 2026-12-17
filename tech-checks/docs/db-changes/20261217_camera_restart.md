@@ -1,0 +1,60 @@
+# 17 Dec 2026: Reset on each camera row of the unit card
+
+James, 6:45 AM CT: "I want there to be a reset button on the camera card somewhere in COS."
+
+## What it is
+
+- **Reset restarts one camera**, the same as the camera's own Restart: off for about 2 minutes, every setting kept.
+  It is **not a factory reset** and changes no setting. A factory reset from COS would wipe the camera's address and
+  login and take it off the network until someone is on site, so COS does not offer one.
+- On the unit card, under **Cameras on this unit**, each camera row has **Reset** below its Web and HTTPS links.
+  Two taps (Reset, then Reset now), never a browser dialog. Phone and desktop.
+- Shown to **Owner and IT** only, on Star4Live Alibi cameras COS can address (the same camera list Recheck cameras
+  uses). Never on a recorder: a recorder restart drops every camera on the unit and stops recording.
+
+## What the server checks before anything is sent
+
+New Tech Check function `cos-camera-restart` (verify_jwt off; checks the caller's own sign-in, as `cos-camera-settings`):
+
+1. The person is an active Owner or IT account.
+2. The camera is this unit's, active, an Alibi camera (not `ALI-NR*` / `ALI-HR*`), on its own camera port
+   (1400, 1500, 1600 or 1700 from its `192.168.10.14`-`.17` address) of a public unit address, with a serial on record.
+3. No firmware update is unfinished on it (`public.cos_fw_list_v1`). If the queue cannot be read, nothing is sent.
+4. Ten minutes between restarts of one camera, and at most three tries in ten minutes
+   (`public.cos_cam_setting_recent_v1`).
+5. The try is logged first (`public.cos_cam_setting_log_v1`, setting `reboot`, who asked). No log, no restart.
+6. COS signs in (each saved password once, only after a refusal) and the camera must show the serial COS has for it.
+
+Then one `PUT /LAPI/V1.0/System/Reboot` (never repeated), and the answer is logged as a second row:
+`sent: …`, `sent, not confirmed: …` (the camera dropped the connection, which a restarting camera does) or `not sent: …`.
+
+The function can only reach that camera's address and port, and only the sign-in, `GET /LAPI/V1.0/System/DeviceInfo`
+and the restart.
+
+## Database, schedules, other functions
+
+- **No new table, function, cron job or audit action.** It reads `camera_devices`, `cos_fw_list_v1`,
+  `cos_cam_setting_recent_v1`, `get_camera_playback_secrets`, and writes rows to the existing camera settings log
+  (`app_private.camera_setting_changes`, setting `reboot`, the name the 13 and 15 Dec one-off restarts already use).
+- Every other reader of that log filters on its own setting name (`Firmware update`, a settings page key), so the
+  restart rows change nothing for them. The card's "Changes made from COS" list shows them as "Camera restart".
+
+## Switches
+
+- Function secret `CAMERA_RESTART_OFF=yes` turns it off everywhere (the card then says it is switched off).
+- Test path: the scheduler secret with `{"action":"restart","camera_id":…,"unit":"HELIOS 012","lab":true}` may restart a
+  camera on the shop lab unit **HELIOS 012** only.
+
+## Release order
+
+1. Deploy `cos-camera-restart` to Tech Check (`goqrnolcvqnirjmzaeyk`), verify_jwt off, from this folder's three files
+   (`index.ts`, `camera.ts`, `rules.ts`).
+2. One lab restart of a HELIOS 012 camera through the test path; confirm the log rows and that the camera is back.
+3. Merge the pull request (publishes `operations/dist`, which puts the button on the card).
+
+Until step 3 nobody sees a button. If step 3 lands before step 1, the button answers "The restart was not sent (404)".
+
+## Rollback
+
+- Set `CAMERA_RESTART_OFF=yes`, or replace `cos-camera-restart` with a 410 stub (or delete it in the dashboard).
+- Revert the pull request to remove the button. Nothing in the database needs undoing; the log rows are history.
