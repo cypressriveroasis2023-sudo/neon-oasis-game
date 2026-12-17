@@ -25,5 +25,6 @@ test('limits inputs and attachments; no input-generated markup',()=>{
  assert.equal(inputValid({...body,prompt:'x'.repeat(12001)}),false);
  assert.equal(inputValid({...body,image:'data:image/svg+xml;base64,abc'}),false);
  assert.equal(inputValid({...body,image:'data:image/png;base64,AAAA'}),true);
- assert.equal(displayText('ChatGPT and Becklar'), 'Vision and Central Station');
+ assert.equal(displayText('I am ChatGPT and Becklar'), 'I’m Vision and Central Station');
+ assert.equal(displayText('OpenAI GPT-6.3 Astra and ChatGPT'), 'OpenAI GPT-6.3 Astra and ChatGPT');
 });

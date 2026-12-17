@@ -33,6 +33,17 @@ function modeUI(){
   text('listTitle',view==='all'?'Employee conversations':view==='knowledge'?'Approved knowledge':'Conversations');
   $('search').hidden=view==='knowledge';
 }
+function answerNode(value){
+ const n=el('div',null,'answer'), raw=String(value??''), marker='\n\nVerified public references:\n', ix=raw.lastIndexOf(marker);
+ if(ix<0){n.textContent=raw;return n;}
+ const domains=['openai.com','developers.openai.com','anthropic.com','docs.anthropic.com','platform.claude.com','ai.google.dev','deepmind.google','cloud.google.com','learn.microsoft.com','nvidia.com','nist.gov','cisa.gov','owasp.org','ietf.org','rfc-editor.org','cisco.com','onvif.org','itu.int'];
+ n.append(document.createTextNode(raw.slice(0,ix)),el('strong','Verified public references','reference-heading'));
+ for(const line of raw.slice(ix+marker.length).split('\n').slice(0,8)){
+  try{const u=new window.URL(line);if(u.protocol!=='https:'||u.username||u.password||u.port||!domains.some(d=>u.hostname===d||u.hostname.endsWith('.'+d)))continue;const a=el('a',u.href,'reference-link');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';n.append(a);}
+  catch{/* Only approved HTTPS reference links may become clickable. */}
+ }
+ return n;
+}
 function render(){
   if(!actor)return;
   modeUI();const list=$('list'),thread=$('thread');list.replaceChildren();thread.replaceChildren();
@@ -52,7 +63,7 @@ function render(){
   if(!visible.length)list.append(el('p','No conversations yet.','empty'));
   const records=[...turns,...olderRows].filter(r=>r.thread_id===threadId&&(view!=='all'||r.actor_role==='it')).sort((a,b)=>a.created_at.localeCompare(b.created_at));
   if(!records.length)thread.append(view==='all'?el('h2','Select an employee conversation'):welcome());
-  for(const r of records){const turn=el('article',null,'turn');turn.append(el('div',r.actor_name+' · '+time(r.created_at),'meta'),el('div',r.prompt,'question'));const reply=el('div',null,'reply-head'),logo=el('img');logo.src=eye;logo.alt='';reply.append(logo,el('strong','Vision'),el('span',r.status,'status '+r.status));turn.append(reply);if(r.answer)turn.append(el('div',r.answer,'answer'));if(r.failure)turn.append(el('p',r.failure,'answer'));if(!r.answer&&!r.failure)turn.append(el('p','Processing in the background. You can return later.','empty'));const details=el('button','View activity and attachments','secondary detail-button');details.type='button';details.onclick=()=>showDetail(r.id);turn.append(details);thread.append(turn);}
+  for(const r of records){const turn=el('article',null,'turn');turn.append(el('div',r.actor_name+' · '+time(r.created_at),'meta'),el('div',r.prompt,'question'));const reply=el('div',null,'reply-head'),logo=el('img');logo.src=eye;logo.alt='';reply.append(logo,el('strong','Vision'),el('span',r.status,'status '+r.status));turn.append(reply);if(r.answer)turn.append(answerNode(r.answer));if(r.failure)turn.append(el('p',r.failure,'answer'));if(!r.answer&&!r.failure)turn.append(el('p','Processing in the background. You can return later.','empty'));const details=el('button','View activity and attachments','secondary detail-button');details.type='button';details.onclick=()=>showDetail(r.id);turn.append(details);thread.append(turn);}
   if(selected)void showDetail(selected);
 }
 async function showDetail(id){

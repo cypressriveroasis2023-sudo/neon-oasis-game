@@ -4,7 +4,7 @@ const userId='123e4567-e89b-42d3-a456-426614174002';
 const ownerId='123e4567-e89b-42d3-a456-426614174001';
 const origin='http://127.0.0.1:4173';
 const asset=(name)=>readFileSync(new URL('../../'+name,import.meta.url));
-const turn={id:'123e4567-e89b-42d3-a456-426614174005',thread_id:'123e4567-e89b-42d3-a456-426614174004',actor_id:userId,actor_name:'Victor',actor_role:'it',status:'completed',created_at:'2026-12-17T14:00:00Z',prompt:'Check Spotter 024',answer:'The saved camera source was checked. Confirm fresh provider observations before classifying this camera.'};
+const turn={id:'123e4567-e89b-42d3-a456-426614174005',thread_id:'123e4567-e89b-42d3-a456-426614174004',actor_id:userId,actor_name:'Victor',actor_role:'it',status:'completed',created_at:'2026-12-17T14:00:00Z',prompt:'Check Spotter 024',answer:'The saved camera source was checked. Confirm fresh provider observations before classifying this camera.\n\nVerified public references:\nhttps://developers.openai.com/api/docs/models\nhttps://fakeopenai.com/steal'};
 async function mount(page,role='it',{permitted=true,preview=false}={}){
  const id=role==='owner'?ownerId:userId, actor={id,name:role==='owner'?'James':'Victor',role};let saved=[],calls=[];
  const host=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/vision-demo/ask-vision-launcher.css"><style>
@@ -61,7 +61,9 @@ test('Owner can open employee activity including source evidence and return to c
  const {open,chat}=await mount(page,'owner');await open.click();
  await expect(chat.getByRole('heading',{name:'What are we working on?'})).toBeVisible();
  await chat.getByRole('button',{name:'Employee activity'}).click();await chat.getByRole('button',{name:/Victor · Check Spotter 024/}).click();
- await expect(chat.getByText(turn.answer)).toBeVisible();
+ await expect(chat.locator('.answer')).toContainText('The saved camera source was checked. Confirm fresh provider observations before classifying this camera.');
+ await expect(chat.getByRole('link',{name:'https://developers.openai.com/api/docs/models'})).toHaveAttribute('href','https://developers.openai.com/api/docs/models');
+ await expect(chat.getByRole('link',{name:'https://fakeopenai.com/steal'})).toHaveCount(0);
  await chat.getByRole('button',{name:'View activity and attachments'}).click();
  await expect(chat.getByRole('heading',{name:'Vision activity'})).toBeVisible();await chat.getByText(/Source checked · tool result/).click();
  await expect(chat.getByText(/synthetic source/)).toBeVisible();await expect(chat.getByRole('textbox',{name:'Ask Vision',exact:true})).not.toBeVisible();
