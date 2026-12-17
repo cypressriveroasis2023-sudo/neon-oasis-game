@@ -26,6 +26,17 @@ export function dayWindow(day: string): [number, number] {
   const next = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
   return [centralMidnight(day), centralMidnight(next)];
 }
+/** The stretches of [b, e) with no recording, each at least minS long, oldest first, at most 24 (James, 17 Dec 2026:
+ *  "COS should figure out on its own" why a camera recorded only part of the day: the gap times are what it matches
+ *  against the router, the unit's other cameras and COS's own restarts). Returns [begin, end] in epoch seconds. */
+export function gapsOf(segs: Array<{ b: number; e: number }>, b: number, e: number, minS = 600): Array<[number, number]> {
+  const s = segs.map(x => [Math.max(b, x.b), Math.min(e, x.e)]).filter(([x, y]) => y > x).sort((p, q) => p[0] - q[0]);
+  const out: Array<[number, number]> = [];
+  let at = b;
+  for (const [x, y] of s) { if (x - at >= minS) out.push([at, x]); at = Math.max(at, y); }
+  if (e - at >= minS) out.push([at, e]);
+  return out.slice(0, 24);
+}
 /** Seconds covered by the segments inside [b, e), overlaps counted once. */
 export function unionSeconds(segs: Array<{ b: number; e: number }>, b: number, e: number): number {
   const s = segs.map(x => [Math.max(b, x.b), Math.min(e, x.e)]).filter(([x, y]) => y > x).sort((p, q) => p[0] - q[0]);
@@ -90,7 +101,7 @@ export function judgeRecorder(r: RecRow): { verdict: 'red' | 'amber' | 'green' |
   return { verdict: v, reason: why };
 }
 
-type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null; daysHeld?: number | null; recorder?: boolean }> };
+type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null; daysHeld?: number | null; recorder?: boolean; found?: string | null }> };
 /** The morning email. Grouped by unit so a service call reads as one stop. */
 /** The schedule check's part of the morning email: Watchful armed but the camera not detecting, per camera. */
 export type Sched = { counts: { gap: number; extra: number; match: number; unlinked: number }; cameras: { unit: string; camera: string; site: string | null; verdict: string; gapMin: number; gaps: string[] }[] } | null;
@@ -161,7 +172,9 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
     (x.gaps?.length ? ' · ' + x.gaps.slice(0, 2).join('; ') : '');
   const evidenceNote = 'Recording search is not a playback test. No camera settings were changed.';
   const actionLabel = (x: Report['cameras'][number]) => x.recorder ? 'Recorder' : 'Camera';
-  const nextSteps = (key: string, rows: typeof rep.cameras) => [...new Set(rows.map(x => guidance(key, x.recorder ? 'recorder' : x.todo)))];
+  // what COS found about a short recording (17 Dec 2026): its fix is the next step, said once per unit
+  const nextSteps = (key: string, rows: typeof rep.cameras) => [...new Set(rows.map(x => x.found && x.todo ? x.todo : guidance(key, x.recorder ? 'recorder' : x.todo)))];
+  const line = (x: Report['cameras'][number]) => actionLabel(x) + ' ' + x.camera + ': ' + x.reason + (x.found ? '. COS found: ' + x.found : '');
   const titleFor = (unit: string, rows: typeof rep.cameras) =>
     unit + (rows[0]?.customer ? ' | ' + rows[0].customer : '') + (rows[0]?.placement ? '' : ' | placement unverified');
   const overview = [redLabel, (c.offline || 0) + ' offline', (c.login || 0) + ' online, not checked', (c.amber || 0) + ' recording/storage warnings'];
@@ -169,7 +182,7 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
     'CAMERAS ONSITE', 'Daily recording & storage check', longWhen + ' (Central)', '', ...overview, health, '',
     ...sections.flatMap(({ key, title, summary, units }) => [title.toUpperCase(), summary,
       ...(units.length ? units.flatMap(([unit, rows]) => [titleFor(unit, rows),
-        ...rows.map(x => '  • ' + actionLabel(x) + ' ' + x.camera + ': ' + x.reason),
+        ...rows.map(x => '  • ' + line(x)),
         ...nextSteps(key, rows).map(t => '  Next: ' + t), '']) : ['None listed.', '']),
       ...(key === 'red' && units.length ? [NO_VISIT, ''] : [])]),
     'VIDEO RETENTION', retention, ...short.slice(0, 40).map(x => '  • ' + x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'),
@@ -195,7 +208,7 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
     sections.map(({ key, title, summary, color, units }) => deck(title, summary,
       units.length ? units.map(([unit, rows]) => '<div style="margin:0 0 10px;padding:12px;background:#22242c;border-left:3px solid '+color+'">'+
         '<p style="margin:0;font-size:15px;font-weight:bold;color:#fff;overflow-wrap:anywhere">'+h(titleFor(unit, rows))+'</p>'+
-        list(rows.map(x => info(actionLabel(x)+' '+x.camera+': '+x.reason))) +
+        list(rows.map(x => info(line(x)))) +
         nextSteps(key, rows).map(t => mutedLine('Next: '+t)).join('')+'</div>').join('') +
         (key === 'red' ? mutedLine(NO_VISIT) : '') : mutedLine('None listed.'), color)).join('')+
     deck('Video retention', retention, short.length ? list(short.slice(0, 40).map(x => info(x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'))) + (short.length > 40 ? mutedLine('See COS for the rest.') : '') : '', '#e3b75f')+

@@ -106,3 +106,25 @@ test('empty results are not called verified playback or a completed service visi
   assert.match(r.body,/Recording search is not a playback test/);
   assert.doesNotMatch(r.body,/service call scheduled/i);
 });
+
+test('gaps: the stretches with no recording, 10 minutes or longer', () => {
+  const b = 1000, e = 1000 + 86400;
+  assert.deepEqual((R.judge ? R : R.default).gapsOf([], b, e), [[b, e]]);
+  assert.deepEqual((R.judge ? R : R.default).gapsOf([{ b: b, e: e }], b, e), []);
+  // a 5-minute hole is ignored; a 2-hour hole, and the end of the day after the camera stopped, are kept
+  const s = [{ b: b, e: b + 3600 }, { b: b + 3900, e: b + 7200 }, { b: b + 14400, e: b + 50000 }];
+  assert.deepEqual((R.judge ? R : R.default).gapsOf(s, b, e), [[b + 7200, b + 14400], [b + 50000, e]]);
+  // overlapping and out-of-order segments, and segments outside the day
+  assert.deepEqual((R.judge ? R : R.default).gapsOf([{ b: b + 5000, e: e + 99 }, { b: b - 50, e: b + 6000 }], b, e), []);
+});
+
+test('the email says what COS found and gives its fix as the next step', () => {
+  const { mailFor } = R.judge ? R : R.default;
+  const rep = { day: '2026-12-16', counts: { red: 0, amber: 1, green: 0, grey: 0, offline: 0, login: 0 },
+    cameras: [{ unit: 'SPOTTER 196', camera: 'Spotter 196HD', placement: 'FIELD', customer: 'Blazer', verdict: 'amber',
+      reason: 'Cam 1 only 17 h of 24 h (recorder)', todo: 'Check the power at the site.', recorder: true,
+      found: "The unit's router was off too (10:00 AM to 5:00 PM), so the whole unit lost power, not just the cameras." }] };
+  const m = mailFor(rep, ['x@y.z']);
+  assert.match(m.body, /COS found: The unit's router was off too \(10:00 AM to 5:00 PM\)/);
+  assert.match(m.body, /Next: Check the power at the site\./);
+});
