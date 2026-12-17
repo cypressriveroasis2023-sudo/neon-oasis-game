@@ -127,8 +127,28 @@ async function fixture(page, {comparison = false, it = false, variedAudio = fals
   await page.route(/\/functions\/v1\/cos-match-watchful(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON(); server.matchCalls.push(clone(body));
-    if (body.action === 'last') return reply(route, {ok: true, live: true, last: clone(server.lastHistory)});
+    if (body.action === 'last') return reply(route, {ok: true, live: true, last: clone(server.lastHistory), start_over: server.lastStartOver === true, running: false});
     server.checked = true;
+    if (body.action === 'apply' && server.watchfulDown > 0) {
+      server.watchfulDown--;
+      return reply(route, {error: 'Watchful could not be read just now, so nothing was changed. Press Start over to try again. (fixture)', retry: true}, 502);
+    }
+    if (body.action === 'apply' && server.unfinished > 0) {
+      // The press reached the camera and then lost it: nothing matched, and the server says to start over.
+      server.unfinished--;
+      server.lastHistory = {id: 40, at: checkedTime, status: 'partly', site: 'Fixture monitoring site',
+        by: 'fixture-owner@example.com', undone_at: null, undo_id: null, undo_at: null};
+      server.lastStartOver = true;
+      const was = weekdays.map(d => `${d} 00:00–06:00, 18:00–24:00`), goal = weekdays.map(d => `${d} all day`);
+      return reply(route, {ok: true, action: 'apply', unit: 'SPOTTER 002', live: true, run_id: 40, checked_at: checkedTime,
+        watchful_checked_at: checkedTime, compare_refreshed: false, compare_note: 'The saved comparison could not be fully refreshed.', start_over: true,
+        site: {name: 'Fixture monitoring site', week: goal}, cameras: [{id: 415, camera: 'SPOTTER 002 / Cam 1', result: 'partly', again: true, tries: 2,
+          note: 'The camera stopped answering before COS could read this setting.', checked_at: checkedTime, compare_refreshed: false,
+          outputs: {light: false, sound: true}, pages: {
+            intrusion: {label: 'Intrusion schedule', result: 'held', note: 'The camera changed or could not be reread while preparing the change. Verify again before applying.', now: was, want: goal},
+            outputs: {label: 'Lights and sound schedule', result: 'not_read', note: 'The camera stopped answering before COS could read this setting.', acts: []}}}]});
+    }
+    if (body.action === 'apply') server.lastStartOver = false;
     if (body.action === 'apply') {
       server.undo = clone(server.cam); server.matches = true;
       server.lastHistory = {id: 41, at: checkedTime, status: 'matched', site: 'Fixture monitoring site',
@@ -738,5 +758,88 @@ test('alternate camera hours are read only and disappear when the editable intru
   expect(await view()).toBeNull();
   expect(await inBoard(host,root=>!!root.querySelector('#cardCamSet [data-setting=intrusionPlan]'))).toBe(true);
   expect(requests.every(r=>r.action==='read')).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
+// James, 17 Dec 2026: "make sure that the programming is perfect to where it will update and not fail, but if it does
+// there has to be a way to just start over". Runs at the phone and both desktop widths.
+const goldButtons = host => inBoard(host, root => [...root.querySelectorAll('#cardMatch button.mw-go')].map(b => b.textContent.trim()));
+const matchText = host => inBoard(host, root => root.querySelector('#cardMatch').textContent);
+
+test('a press that could not finish offers Start over, and Start over runs the whole match again', async ({page}) => {
+  const {host, state, server} = await fixture(page);
+  server.unfinished = 1;
+  await button(host, '#cardMatch', 'Match Watchful');
+  await expect.poll(() => server.matchCalls.filter(c => c.action === 'apply').length).toBe(1);
+  await expect.poll(() => goldButtons(host)).toEqual(['Start over']);
+  const text = await matchText(host);
+  expect(text).toContain('0 of 1 cameras match Watchful. 1 did not finish.');
+  expect(text).toContain('This press did not finish.');
+  expect(text).toContain('Start over runs the whole match again from the top');
+  expect(text).toContain('Did not finish');
+  expect(text).toContain('COS tried this camera twice in this press.');
+  expect(text).not.toContain('Someone needs to look');
+  // The button and its explanation are on screen and inside the card at this width.
+  const fits = await inBoard(host, root => {
+    const card = root.querySelector('#cardMatch').getBoundingClientRect();
+    return [root.querySelector('#cardMatch button.mw-go'), root.querySelector('#mwAgain')].every(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height >= 40 && r.left >= card.left - 1 && r.right <= card.right + 1 && r.right <= innerWidth + 1;
+    });
+  });
+  expect(fits).toBe(true);
+  if (process.env.SHOT_DIR) {   // look pictures, only when asked for
+    const clip = await inBoard(host, root => { const el = root.querySelector('#cardMatch'); el.scrollIntoView({block: 'start'});
+      const r = el.getBoundingClientRect(), y = Math.max(0, r.y); return {x: Math.max(0, r.x), y, width: r.width, height: Math.min(r.height, innerHeight - y)}; });
+    await page.screenshot({path: `${process.env.SHOT_DIR}/match-start-over-${page.viewportSize().width}.png`, clip});
+  }
+  await button(host, '#cardMatch', 'Start over');
+  await expect.poll(() => server.matchCalls.filter(c => c.action === 'apply').length).toBe(2);
+  await expect.poll(() => goldButtons(host)).toEqual(['Match Watchful']);
+  expect(server.matchCalls.filter(c => c.action === 'apply')[1]).toEqual({action: 'apply', unit: 'SPOTTER 002', enable_supported_warnings: true});
+  const after = await matchText(host);
+  expect(after).toContain('One camera matches Watchful');
+  expect(await inBoard(host, root => !!root.querySelector('#mwAgain'))).toBe(false);
+  expect(server.cam.intrusionLink.Actions.find(a => a.ActID === 29).Enabled).toBe(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('a press that failed before reaching a camera offers Start over with the reason', async ({page}) => {
+  const {host, server} = await fixture(page);
+  server.watchfulDown = 1;
+  await button(host, '#cardMatch', 'Match Watchful');
+  await expect.poll(() => goldButtons(host)).toEqual(['Start over']);
+  expect(await matchText(host)).toContain('Watchful could not be read just now, so nothing was changed.');
+  await button(host, '#cardMatch', 'Start over');
+  await expect.poll(() => goldButtons(host)).toEqual(['Match Watchful']);
+  expect(await matchText(host)).toContain('One camera matches Watchful');
+});
+
+test('reopening the card after a press that did not finish still offers Start over', async ({page}) => {
+  const {host, state, server} = await fixture(page);
+  server.lastHistory = {id: 40, at: checkedTime, status: 'partly', site: 'Fixture monitoring site',
+    by: 'fixture-owner@example.com', undone_at: null, undo_id: null, undo_at: null};
+  server.lastStartOver = true;
+  const reads = server.matchCalls.filter(c => c.action === 'last').length;
+  await page.reload();
+  await expect(host).toBeVisible();
+  await expect.poll(() => inBoard(host, root => root?.querySelectorAll('#tiles .tile').length || 0)).toBe(4);
+  const opened = await inBoard(host, root => {
+    for (const kind of ['down', 'issues', 'unknown', 'up']) {
+      root.querySelector('#tiles .t-' + kind)?.click();
+      const row = [...root.querySelectorAll('#list .row')].find(el => el.querySelector('.name')?.textContent === 'Spotter 002');
+      if (row) { row.click(); return true; }
+    }
+    return false;
+  });
+  expect(opened).toBe(true);
+  await expect.poll(() => server.matchCalls.filter(c => c.action === 'last').length).toBeGreaterThan(reads);
+  await expect.poll(() => goldButtons(host)).toEqual(['Start over']);
+  const text = await matchText(host);
+  expect(text).toContain('The last press did not finish.');
+  expect(text).toContain('partly matched');
+  expect(server.matchCalls.some(c => c.action === 'apply')).toBe(false);
+  await button(host, '#cardMatch', 'Start over');
+  await expect.poll(() => goldButtons(host)).toEqual(['Match Watchful']);
   expect(state.errors).toEqual([]);
 });

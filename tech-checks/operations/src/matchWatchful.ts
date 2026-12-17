@@ -3,6 +3,9 @@
 // Tech Check's cos-match-watchful reads the unit's Watchful site schedule live, sets each Alibi camera's intrusion
 // schedule, turns on supported light and voice warnings for those same times, reads them back and keeps what the
 // camera had, so Undo can put it back. Owner and IT only; the camera login and the Watchful login never leave the server.
+// A press that could not finish (a lost answer, a press that ran out of time or died, a save that was not confirmed)
+// comes back with `startOver`, and the card then offers Start over: the same press again from the top
+// (James, 17 Dec 2026: "if it does [fail] there has to be a way to just start over").
 import {readParentAccessToken} from './cosPowerAlarms';
 
 // us-east-1, as the other camera functions (the camera routers refuse some regions)
@@ -11,11 +14,11 @@ const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-match-wa
 export type MwAct = {act: 'light' | 'sound'; on: boolean; now: string[]; want: string[]; followsWeek: boolean};
 export type MwPage = {label: string; result: string; note: string | null; now: string[]; want: string[]; acts: MwAct[]};
 export type MwCamera = {id: number; camera: string; result: string; note: string | null; disarmNote: string | null;
-  light: boolean | null; sound: boolean | null; checkedAt: string | null; compareRefreshed: boolean; pages: {intrusion: MwPage | null; outputs: MwPage | null}};
+  light: boolean | null; sound: boolean | null; checkedAt: string | null; compareRefreshed: boolean; again: boolean; tries: number; pages: {intrusion: MwPage | null; outputs: MwPage | null}};
 export type MwRun = {action: string; unit: string; live: boolean; runId: number | null; site: {name: string; week: string[]} | null; cameras: MwCamera[];
-  checkedAt: string | null; watchfulReadAt: string | null; compareRefreshed: boolean; compareNote: string | null};
+  checkedAt: string | null; watchfulReadAt: string | null; compareRefreshed: boolean; compareNote: string | null; startOver: boolean};
 export type MwLast = {id: number; at: string; status: string; watchful: string; by: string; undone: boolean; undoId?: number | null; undoAt?: string | null} | null;
-export type MwAnswer<T> = {ok: true; data: T} | {ok: false; error: string; unlinked?: boolean};
+export type MwAnswer<T> = {ok: true; data: T} | {ok: false; error: string; unlinked?: boolean; retry?: boolean; busy?: boolean};
 
 const str = (v: unknown, max = 200) => typeof v === 'string' ? v.slice(0, max) : null;
 const lines = (v: unknown) => (Array.isArray(v) ? v : []).filter(x => typeof x === 'string').slice(0, 7).map(x => (x as string).slice(0, 80));
@@ -32,11 +35,12 @@ export function parseRun(v: any): MwRun | null {
   return {
     action: str(v.action, 20) || '', unit: str(v.unit, 80) || '', live: v.live === true,
     checkedAt: str(v.checked_at, 40), watchfulReadAt: str(v.watchful_checked_at, 40), compareRefreshed: v.compare_refreshed === true, compareNote: str(v.compare_note, 400),
+    startOver: v.start_over === true,
     runId: Number.isFinite(Number(v.run_id)) && v.run_id !== null ? Number(v.run_id) : null,
     site: v.site && typeof v.site === 'object' ? {name: str(v.site.name, 120) || '', week: lines(v.site.week)} : null,
     cameras: v.cameras.slice(0, 8).map((c: any) => ({
       id: Number(c?.id) || 0, camera: str(c?.camera, 120) || '', result: str(c?.result, 30) || '', note: str(c?.note, 300),
-      checkedAt: str(c?.checked_at, 40), compareRefreshed: c?.compare_refreshed === true,
+      checkedAt: str(c?.checked_at, 40), compareRefreshed: c?.compare_refreshed === true, again: c?.again === true, tries: Number(c?.tries) === 2 ? 2 : 1,
       disarmNote: str(c?.disarm_note, 300), light: bool(c?.outputs?.light), sound: bool(c?.outputs?.sound),
       pages: {intrusion: page(c?.pages?.intrusion), outputs: page(c?.pages?.outputs)},
     })),
@@ -61,10 +65,11 @@ const failed = (r: {status: number; json: any}) => str(r.json?.error, 300) || (r
 async function run(body: Record<string, unknown>, fetcher: typeof fetch, token: string | null | undefined, offline: string): Promise<MwAnswer<MwRun>> {
   try {
     const r = await call(body, fetcher, token);
-    if (r.status !== 200) return {ok: false, error: failed(r), unlinked: r.json?.unlinked === true};
+    if (r.status !== 200) return {ok: false, error: failed(r), unlinked: r.json?.unlinked === true,
+      ...(r.json?.retry === true || r.status >= 500 ? {retry: true} : {}), ...(r.json?.busy === true ? {busy: true} : {})};
     const data = parseRun(r.json);
     return data ? {ok: true, data} : {ok: false, error: 'The answer could not be read.'};
-  } catch { return {ok: false, error: offline}; }
+  } catch { return {ok: false, error: offline, retry: true}; }
 }
 /** One press: read Watchful, set the cameras, read them back. */
 export const matchWatchful = (unit: string, fetcher: typeof fetch = fetch, token?: string | null) =>
@@ -74,10 +79,10 @@ export const previewWatchful = (unit: string, fetcher: typeof fetch = fetch, tok
   run({action: 'preview', unit, enable_supported_warnings: true}, fetcher, token, 'No connection. Try again.');
 export const undoWatchful = (runId: number, fetcher: typeof fetch = fetch, token?: string | null) =>
   run({action: 'undo', run_id: runId}, fetcher, token, 'No connection. COS could not tell whether the undo went through.');
-export async function lastWatchful(unit: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<MwAnswer<{live: boolean; last: MwLast}>> {
+export async function lastWatchful(unit: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<MwAnswer<{live: boolean; last: MwLast; startOver: boolean; running: boolean}>> {
   try {
     const r = await call({action: 'last', unit}, fetcher, token);
     if (r.status !== 200 || r.json?.ok !== true) return {ok: false, error: failed(r)};
-    return {ok: true, data: {live: r.json.live === true, last: parseLast(r.json)}};
+    return {ok: true, data: {live: r.json.live === true, last: parseLast(r.json), startOver: r.json.start_over === true, running: r.json.running === true}};
   } catch { return {ok: false, error: 'No connection.'}; }
 }
