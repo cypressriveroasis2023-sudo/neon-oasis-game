@@ -7,6 +7,10 @@
 // to take (camera_login_hints), and never again that day after a refusal, so a recorder's account is never locked.
 // v11 (12 Dec 2026, James: "I need this report to be accurate on our video footage for the customer"): every reached
 // camera and recorder also reports how many days of video it really holds (held(): oldest recording, ~7 record searches).
+// v14 (17 Dec 2026, James: "COS should figure out on its own and report the solutions back"): a camera or recorder
+// channel also saves its missing stretches (gaps: [begin, end]; a recorder [begin, end, channel, channels]; then its short
+// breaks under 10 min as {n, s} or, per recorder channel, {n, s, ch, chs}), which cos_sd_why_v1 matches against the router, the unit's other
+// cameras and COS's own restarts. Action 'gaps' fills them for a day already checked (short cameras only, read only).
 // No setting is written. The week plan feeds the Watchful schedule check (11 Dec 2026, James: option A).
 // The camera login comes from get_camera_playback_secrets() on the server and is never returned.
 // Callers:
@@ -17,7 +21,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { get, guarded, login, PLAN, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
 import { readSchedules, signIn } from './watchful.ts';
-import { centralDay, dayWindow, judge, judgeRecorder, mailFor, rawEmail, unionSeconds } from './rules.ts';
+import { centralDay, dayWindow, gapsOf, holesOf, judge, judgeRecorder, mailFor, rawEmail, unionSeconds } from './rules.ts';
 import type { SdMail } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
@@ -105,6 +109,7 @@ async function checkRecorder(t: Target, day: string, user: string, pass: string)
     const cams = chs.filter(c => String(c?.SerialNumber ?? '').trim()).map(c => Number(c.ID)).filter(n => n >= 1 && n <= 32);
     const [b, e] = dayWindow(day);
     const chans: { n: number; rec: number }[] = [];
+    const gaps: any[] = [];
     let segs = 0, motion = 0;
     for (const n of cams) {
       const got: Seg[] = [];
@@ -112,6 +117,8 @@ async function checkRecorder(t: Target, day: string, user: string, pass: string)
       try { for (let x = b; x < e; x += 6 * 3600) got.push(...await segments(s, x, Math.min(e, x + 6 * 3600), 0, recSearch(n))); }
       catch { got.length = 0; }
       chans.push({ n, rec: unionSeconds(got, b, e) });
+      for (const [x, y] of gapsOf(got, b, e)) if (gaps.length < 120) gaps.push([x, y, n, cams.length]);
+      const ho = holesOf(got, b, e); if (ho.n) gaps.push({ ...ho, ch: n, chs: cams.length });
       segs += got.filter(x => !x.motion).length; motion += got.filter(x => x.motion).length;
     }
     const weekB = b - 7 * 86400;
@@ -122,7 +129,7 @@ async function checkRecorder(t: Target, day: string, user: string, pass: string)
       sd_num: Number.isFinite(Number(det.LocalHDDNum)) ? Number(det.LocalHDDNum) : hdds.length,
       sd_status: h0 ? Number(h0.Status) : null, total_mb: h0 ? Number(h0.TotalCapacity) : null, free_mb: h0 ? Number(h0.RemainCapacity) : null,
       recorded_s: chans.length ? Math.min(...chans.map(c => c.rec)) : 0, segments: segs, motion_events: motion,
-      week_old: old === null ? null : old.length > 0 };
+      week_old: old === null ? null : old.length > 0, gaps };
     return { ...row, ...judgeRecorder({ placement: t.placement, hdd_num: row.sd_num, hdd_status: row.sd_status, total_mb: row.total_mb, chans, week_old: row.week_old, days_held: row.days_held }) };
   } catch (err) {
     const m = String((err as Error)?.message || err).slice(0, 160);
@@ -174,13 +181,45 @@ async function checkOne(t: Target, day: string, user: string, passes: string[]) 
       sd_status: sd[0] ? Number(sd[0].Status) : null, total_mb: sd[0] ? Number(sd[0].TotalCapacity) : null, free_mb: sd[0] ? Number(sd[0].RemainCapacity) : null,
       recorded_s: unionSeconds(segs.filter(x => !x.motion), b, e) || unionSeconds(segs, b, e),
       segments: segs.filter(x => !x.motion).length, motion_events: segs.filter(x => x.motion).length,
-      week_old: old === null ? null : old.length > 0 };
+      week_old: old === null ? null : old.length > 0,
+      gaps: gapsWithHoles(segs.some(x => !x.motion) ? segs.filter(x => !x.motion) : segs, b, e) };
     return { ...row, ...judge(row), plan };
   } catch (err) {
     const m = String((err as Error)?.message || err).slice(0, 160);
     return { ...base, reached: false, error: m, sd_num: null, sd_status: null, total_mb: null, free_mb: null, recorded_s: null, segments: null, motion_events: null, week_old: null,
       ...judge({ reached: false, error: m, placement: t.placement } as any) };
   }
+}
+
+/** A camera's gaps (10 min or longer, as [begin, end]) and, last, its short breaks as {n, s} when it had any. */
+function gapsWithHoles(segs: Seg[], b: number, e: number): any[] {
+  const ho = holesOf(segs, b, e);
+  return [...gapsOf(segs, b, e), ...(ho.n ? [ho] : [])];
+}
+
+/** Only the missing stretches of a day already checked (action 'gaps'). Read only, no storage pages, no held() search.
+ *  A recorder is read only when that night's check got in, with the one password it is known to take. */
+async function gapsFor(t: Target, day: string, user: string, passes: string[], recPass: string) {
+  const [b, e] = dayWindow(day);
+  try {
+    if (t.kind === 'recorder') {
+      const s = await login(guarded(t.host), t.host, t.port, user, recPass);
+      const chs = ((await get(s, REC_CHANNELS)).json?.Data?.DeviceInfos ?? []) as any[];
+      const gaps: any[] = [];
+      const cams = chs.filter(c => String(c?.SerialNumber ?? '').trim()).map(c => Number(c.ID)).filter(n => n >= 1 && n <= 32);
+      for (const n of cams) {
+        const got: Seg[] = [];
+        try { for (let x = b; x < e; x += 6 * 3600) got.push(...await segments(s, x, Math.min(e, x + 6 * 3600), 0, recSearch(n))); } catch { got.length = 0; }
+        for (const [x, y] of gapsOf(got, b, e)) if (gaps.length < 120) gaps.push([x, y, n, cams.length]);
+        const ho = holesOf(got, b, e); if (ho.n) gaps.push({ ...ho, ch: n, chs: cams.length });
+      }
+      return { camera_device_id: t.camera_device_id, gaps };
+    }
+    const s = await camReady(t, user, passes, b);
+    const segs: Seg[] = [];
+    for (let x = b; x < e; x += 6 * 3600) segs.push(...await segments(s, x, Math.min(e, x + 6 * 3600)));
+    return { camera_device_id: t.camera_device_id, gaps: gapsWithHoles(segs.some(x => !x.motion) ? segs.filter(x => !x.motion) : segs, b, e) };
+  } catch { return null; }
 }
 
 Deno.serve(async request => {
@@ -221,6 +260,26 @@ Deno.serve(async request => {
       const plans = rows.filter(r => r.plan).map(r => ({ camera_device_id: r.camera_device_id, unit_key: r.unit_key, camera: r.camera, plan: r.plan }));
       const { data: planned } = plans.length ? await db.rpc('cos_sched_plan_save_v1', { p_rows: plans }) : { data: 0 };
       return reply({ ok: true, day, checked: rows.length, reached: rows.filter(r => r.reached).length, recorders: list.filter(t => t.kind === 'recorder').length, plans: planned ?? 0, ms: Date.now() - started });
+    }
+    if (action === 'gaps') {
+      const { data: targets, error } = await db.rpc('cos_sd_gap_targets_v1', { p_day: day, p_limit: BATCH });
+      if (error) return reply({ ok: false, error: 'targets_failed' }, 502);
+      const list = (targets ?? []) as Target[];
+      if (!list.length) return reply({ ok: true, day, read: 0 });
+      const { data: cred } = await db.rpc('get_camera_playback_secrets');
+      const c0 = Array.isArray(cred) ? cred[0] : cred;
+      if (!c0?.username) return reply({ ok: false, error: 'no stored camera login' }, 503);
+      const passes = [c0.password, ...(c0.alt_passwords ?? [])].filter((x: string, k: number, a: string[]) => !!x && a.indexOf(x) === k);
+      const { data: hintRows } = await db.from('camera_login_hints').select('camera_device_id, password_index');
+      const hints = new Map(((hintRows ?? []) as any[]).map(h => [Number(h.camera_device_id), Number(h.password_index)]));
+      const recPass = (id: number) => { const k = hints.get(id) ?? 0; return k === 0 ? c0.password : ((c0.alt_passwords ?? [])[k - 1] ?? c0.password); };
+      const started = Date.now(), rows: any[] = [];
+      let i = 0;
+      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; const g = await gapsFor(t, day, c0.username, passes, recPass(t.camera_device_id)); rows.push(g ?? { camera_device_id: t.camera_device_id, gaps: null }); } };
+      await Promise.all(Array.from({ length: WORKERS }, worker));
+      const { data: saved, error: e2 } = await db.rpc('cos_sd_gaps_save_v1', { p_day: day, p_rows: rows });
+      if (e2) return reply({ ok: false, error: 'save_failed', detail: e2.message }, 502);
+      return reply({ ok: true, day, read: rows.filter(r => r.gaps).length, failed: rows.filter(r => !r.gaps).length, saved, ms: Date.now() - started });
     }
     if (action === 'watchful') {
       const user = (Deno.env.get('WATCHFUL_BOT_EMAIL') ?? '').trim(), pass = Deno.env.get('WATCHFUL_BOT_PASSWORD') ?? '';

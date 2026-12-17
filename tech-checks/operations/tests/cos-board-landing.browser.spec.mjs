@@ -1819,7 +1819,7 @@ test('the SD cards tab splits into Helios and all but Helios, gives each report 
   await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
     day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 0, login: 0, amber: 1, green: 5, grey: 1, notChecked: 0, underWeek: 0},
     cameras: [cam(11, 'SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0, {todo: 'Swap the card.'}),
-      cam(12, 'HELIOS 001', 'Helios 001 / Cam 001', 'amber', 'Only 17 h of 24 h recorded', 61200, {todo: 'Check the card.'}), cam(13, 'HELIOS 001', 'Helios 001 / Cam 002', 'green', '24 h recorded · 238 GB card', 86400),
+      cam(12, 'HELIOS 001', 'Helios 001 / Cam 001', 'amber', 'Only 17 h of 24 h recorded', 61200, {todo: 'Check the battery and solar panel.', cause: 'battery', found: 'The whole unit went dark overnight (1:10 AM to 7:55 AM): its router was off too. The battery ran down.'}), cam(13, 'HELIOS 001', 'Helios 001 / Cam 002', 'green', '24 h recorded · 238 GB card', 86400),
       cam(14, 'HELIOS 020', 'Helios 020 Cam 001', 'green', '24 h recorded · 238 GB card', 86400), cam(15, 'HELIOS 020', 'Helios 020 Cam 002', 'green', '24 h recorded · 238 GB card', 86400),
       cam(16, 'HELIOS 003', 'Helios 003 / Cam 001', 'green', '24 h recorded · 238 GB card', 86400), cam(17, 'SPOTTER 003', 'SPOTTER 003 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400),
       cam(18, 'HELIOS 013', 'Helios 013 Cam 001', 'grey', 'In the shop. Not checked.', null, {placement: 'SHOP', totalMb: null, freeMb: null, daysHeld: null})]}}));
@@ -1847,6 +1847,9 @@ test('the SD cards tab splits into Helios and all but Helios, gives each report 
   expect(h20).toContain('No video out'); expect(h20).toContain('no video comes out of this camera (camera stopped sending video). Last picture: never.');
   expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit.sd-novideo .sdtodo').length)).toBe(1);   // said once for the unit
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber').textContent)).toContain('Video came through');
+  // COS says why it recorded only part of the day, and its fix is the What to do (James, 17 Dec 2026)
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber .sdfound.sdc-battery').textContent)).toBe('COS found: The whole unit went dark overnight (1:10 AM to 7:55 AM): its router was off too. The battery ran down.');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber .sdtodo').textContent)).toBe('What to do: Check the battery and solar panel.');
   expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody details.sdfold .sdsum b')].map(x => x.textContent))).toEqual(['1 of 1 recorded all day', 'In the shop · not checked']);
   expect(await inBoard(host, root => root.querySelector('#sdBody details.sdfold').open)).toBe(false);
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-novideo .sdline b').textContent)).toBe('Cam 001');
