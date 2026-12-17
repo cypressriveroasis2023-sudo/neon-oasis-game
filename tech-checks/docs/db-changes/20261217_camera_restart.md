@@ -122,5 +122,6 @@ Until step 3 nobody sees a button. If step 3 lands before step 1, the button ans
   did not fix it: send a tech." Down and back marks "back after a restart from COS".
 - **Not proven:** a Sniper restart has not been sent to a real camera yet (it needs a field Sniper; none is online in
   the shop).
+- **Live 17 Dec 2026, 19:29 UTC (James: "yes"):** migration `cos_restarts_recent_v1` applied (rolled-back trial first: 10 rows, camera and router kinds); `cos-down-alerts` v4 and `cos-camera-restart` v3, both loaders pinned to `cf2d5fa`. Checks: unauthenticated 401; lab-secret Sniper restart refused 400; Helios lab path on another unit 403; Sniper list on SNIPER 331 and CAMV 013 returned 1 and 4 cameras with serials. No Sniper restart sent from COS yet.
 - **Rollback:** redeploy the v2 loader (pin `578dc9b`) for `cos-camera-restart`; redeploy `cos-down-alerts` v3 from
   `d5e0487`; `drop function if exists public.cos_restarts_recent_v1(integer);`; revert the pull request.
