@@ -34,3 +34,7 @@
 .cos-vision-dockbrand img{border-radius:50%;object-fit:cover;object-position:50% 40%;box-shadow:0 0 14px #ff335055}
 .cos-vision-dockbar{box-shadow:inset 0 2px 0 #e0566c}
 @media(prefers-reduced-motion:reduce){.cos-vision-orb::before{animation:none!important}}
+
+/* 17 Dec 2026 (James): red and static — no animated ring */
+.cos-vision-orb::before{display:none!important}
+.cos-vision-orb::after{animation:none!important;border-color:#ff3b5866}
