@@ -65,7 +65,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     // a recorder goes quiet when its window is sent: once video has come, 2.5 s of quiet ends it
     const idle = recorder && aus.length ? 2500 : 8000;
     // the quiet timer is cleared after each read (before, every read left an 8 s timer running: thousands per clip)
-    let timer: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const n = await Promise.race([conn.read(c), new Promise<null | "to">((r) => { timer = setTimeout(() => r("to"), Math.min(idle, left)); })])
       .finally(() => clearTimeout(timer));
     if (n === "to") throw new Error("camera stopped sending");
@@ -122,7 +122,14 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     const pr = await send("PLAY", cb, (recorder ? "Range: npt=0.000-\r\n" : `Range: clock=${iso}-\r\n`) + req + (fast ? "Rate-Control: no\r\n" : ""));
     playHead = pr.head.replace(/\r\n/g, " | ").slice(0, 300);
     let cur: AU | null = null; let fu: Uint8Array[] = []; let firstTs: number | null = null; let lastRaw = -1; let wrap = 0; let started = false;
+    // The investigation worker requests bounded cellular reads. Recorder metadata,
+    // parameter sets and incomplete fragments can carry unrelated RTP timestamps.
+    // Count elapsed time only between complete pictures (including genuine wrap).
+    // A jump the MP4 writer will repair cannot satisfy the requested duration.
+    const byPicture = connectMs !== undefined && !recorder;
+    let priorPicture: number | undefined, elapsed = 0, enough = false;
     const pushNal = (n: Uint8Array, ts: number) => {
+      if (enough) return;
       let key = false;
       if (hevc) {
         const nt = (n[0] >> 1) & 0x3f;
@@ -138,6 +145,23 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       }
       if (key) started = true;
       if (!started) return;
+      if (byPicture) {
+        const kind = hevc ? (n[0] >> 1) & 63 : n[0] & 31;
+        const tick = ts >>> 0;
+        const wrapped = priorPicture !== undefined && priorPicture - tick > 2 ** 31;
+        // Project metadata onto the last picture's epoch without allowing a
+        // stray metadata timestamp to advance that epoch for later pictures.
+        ts = tick + wrap + (wrapped ? 2 ** 32 : 0);
+        if (hevc ? kind < 32 : (kind >= 1 && kind <= 5) || kind === 19 || kind === 20) {
+          if (wrapped) wrap += 2 ** 32;
+          if (priorPicture !== undefined) {
+            const delta = (tick - priorPicture) >>> 0;
+            if (delta <= 180000) elapsed += delta;
+          }
+          priorPicture = tick;
+          if (elapsed >= seconds * 90000) { enough = true; return; }
+        }
+      }
       if (!cur || cur.ts !== ts) { cur = { ts, nals: [], key: false }; aus.push(cur); }
       cur.nals.push(n); if (key) cur.key = true;
     };
@@ -150,7 +174,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       if (chn !== 0 || pkt.length < 13) continue;
       const cc = pkt[0] & 0x0f, ext = (pkt[0] & 0x10) !== 0;
       const raw = ((pkt[4] << 24) >>> 0) + (pkt[5] << 16) + (pkt[6] << 8) + pkt[7];
-      if (lastRaw >= 0 && raw < lastRaw && lastRaw - raw > 2 ** 31) wrap += 2 ** 32; lastRaw = raw;
+      if (!byPicture && lastRaw >= 0 && raw < lastRaw && lastRaw - raw > 2 ** 31) wrap += 2 ** 32; lastRaw = raw;
       const ts90 = raw + wrap;
       let off = 12 + cc * 4; if (ext) off += 4 + (((pkt[off + 2] << 8) | pkt[off + 3]) * 4);
       const pl = pkt.subarray(off); if (!pl.length) continue;
@@ -167,7 +191,8 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       }
       if (started && firstTs === null && aus.length) firstTs = aus[0].ts;
       // a recorder's frame clock jumps; it ends the window given in its address itself, so only a camera stops on the clock
-      if (!recorder && firstTs !== null && ts90 - firstTs >= seconds * 90000) break;
+      if (byPicture ? enough : !recorder && firstTs !== null && ts90 - firstTs >= seconds * 90000) break;
+      if (byPicture && aus.length > seconds * 90 + 180) { stopReason = "unreliable playback clock"; break; }
       if (recorder && aus.length > seconds * 40) break;
       if (Date.now() > deadline - 1500) { stopReason = "time budget"; break; }
     }

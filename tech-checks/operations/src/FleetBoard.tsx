@@ -2,6 +2,7 @@ import {lazy, Suspense, useEffect, useState} from 'react';
 import ViewErrorBoundary from './ViewErrorBoundary';
 import type {UnitCameraStatus} from '../shared/starUnitStatus';
 import type {CosBoardLandingProps} from './CosBoardLanding';
+import {linkedCase} from './investigations/link';
 
 const loadBoard = () => import('./CosBoardLanding');
 const CosBoardLanding = lazy(loadBoard);
@@ -70,8 +71,9 @@ function Board({feed, notice = '', ...rest}: Props) {
     return () => window.clearTimeout(timer);
   }, [waiting]);
   if (!feed && !known) {
-    // Only a device that was shown the board before is told it is missing. Anywhere else this is simply Fleet.
-    return failed ? <div className='cos-board-landing' data-board='off'>
+    // A direct case link needs the owner tab even when the unrelated live
+    // status feed is down. Preserve the normal fallback on other visits.
+    if (!linkedCase()) return failed ? <div className='cos-board-landing' data-board='off'>
       <p className='cos-board-notice' role='status'>The board could not be loaded, so this is the older Fleet screen. <button type='button' onClick={() => { setFailed(false); setKnown(true); }}>Try again</button></p>
     </div> : null;
   }
