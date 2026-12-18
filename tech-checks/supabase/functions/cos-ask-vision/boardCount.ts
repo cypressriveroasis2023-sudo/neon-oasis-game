@@ -38,6 +38,78 @@ const WITNESS_PIDS = { "1713914":"Spotter 052", "2036036":"Spotter 088" };
 const notMonitored = r => r.cat==="Wall-E" || Object.prototype.hasOwnProperty.call(WITNESS_PIDS, String(r.id));
 const STANDS = new Set(['Stand', 'Solar Stand 72', 'Solar Pole 72', 'Solar Skid 144']);
 const FEED_STATE = { GREEN:'up', RED:'down', YELLOW:'issues', UNKNOWN:'unknown' };
+
+// ---- The Board's own verdict for one feed unit (boardData.ts call() and routerWitness()). ----
+// Values copied from operations/src/cameraEvidence.ts and cosBoard/boardData.ts; the drift test checks them.
+export const CAMERA_FRESH_MS = 20 * 60 * 1000;
+export const RECON_FRESH_MS = 6 * 60 * 60 * 1000;
+export const ROUTER_WITNESS_SOURCE = 'InHand live pull';
+export const ROUTER_WITNESS_FRESH_MS = 45 * 60 * 1000;
+export const ROUTER_WITNESS_MAX_GAP_MS = 6 * 60 * 60 * 1000;
+const STAMP = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-]\d{2}(?::?\d{2})?)$/;
+/** cameraTimestamp(): a well-formed stamp no later than now, in ms, or NaN. */
+function stampMs(value, now){
+  if(typeof value!=='string') return NaN;
+  const p=STAMP.exec(value); if(!p) return NaN;
+  const d=new Date(Date.UTC(+p[1],+p[2]-1,+p[3]));
+  if(d.getUTCFullYear()!==+p[1]||d.getUTCMonth()!==+p[2]-1||d.getUTCDate()!==+p[3]||+p[4]>=24||+p[5]>=60||+p[6]>=60) return NaN;
+  const at=Date.parse(value.replace(/([+-]\d{2})$/,'$1:00'));
+  return Number.isFinite(at)&&at>0&&at<=now ? at : NaN;
+}
+/** presentedCameraState(): a reading older than the window is Unknown, never Offline. */
+function presented(status, observedAt, now, freshMs){
+  const at=stampMs(observedAt, now);
+  if(!Number.isFinite(at) || now-at>freshMs) return 'unknown';
+  return status==='online' ? 'online' : status==='offline' ? 'offline' : 'unknown';
+}
+/** unitVerdict() */
+function verdictOf(online, offline, unknown){
+  if(offline<=0) return online>0 && unknown<=0 ? 'up' : 'unknown';
+  if(online<=0 && unknown<=0) return 'down';
+  return 'issues';
+}
+const lineOf = v => typeof v==='string' ? v.trim() : '';
+export const exactUnitName = v => lineOf(v).replace(/\s+/g,' ').toLowerCase();
+/** routerWitness(): the unit's one InHand router may uphold what COS's own check last found, once that check has gone quiet. */
+export function routerWitness(feed, routers, now){
+  const check = feed.directCheck;
+  if(feed.source!=='ip_check' || !lineOf(feed.publicIp) || !check || !routers || routers.length!==1) return null;
+  const checked=Date.parse(check.at), router=routers[0], reported=router.reportedAt ? Date.parse(router.reportedAt) : NaN;
+  if(!Number.isFinite(checked) || checked>now || now-checked>ROUTER_WITNESS_MAX_GAP_MS) return null;
+  if(router.reportedSource!==ROUTER_WITNESS_SOURCE || !Number.isFinite(reported) || reported>now || now-reported>ROUTER_WITNESS_FRESH_MS || reported<=checked) return null;
+  const says=lineOf(router.reportedStatus).toLowerCase();
+  if(check.status==='online' && says==='online') return { state:'online', at:router.reportedAt, checkAt:check.at };
+  if(check.status==='offline' && check.confirmed===true && says==='offline') return { state:'offline', at:router.reportedAt, checkAt:check.at };
+  return null;
+}
+/**
+ * The Board's verdict for one feed unit (boardData.ts call(), with the router witness on top).
+ * A Shop unit keeps the feed's own state. A Field unit is judged on fresh readings only:
+ * 20 minutes for polled units, 6 hours for Reconeyez. A unit with no placement is Unknown.
+ * Not copied: the Board's recorder links and the field-map shop check, which can only turn
+ * a stale Avigilon unit into a reading or a Field unit into Shop.
+ */
+export function boardVerdict(feed, now, routersByUnit){
+  if(feed.placement==='SHOP') return { fs: FEED_STATE[feed.state]||'unknown', witness:null };
+  if(feed.placement!=='FIELD') return { fs:'unknown', witness:null };
+  const fresh = feed.source==='reconeyez' ? RECON_FRESH_MS : CAMERA_FRESH_MS;
+  const listed=(feed.cameraList||[]).filter(c=>c && !c.removed && c.atSite!==false);
+  const statuses = listed.length ? listed.map(c=>c.status)
+    : [...Array(feed.online||0).fill('online'), ...Array(feed.offline||0).fill('offline'), ...Array(feed.unknown||0).fill('unknown')];
+  const states=statuses.map(s=>presented(s, feed.observedAt, now, fresh));
+  const on=states.filter(s=>s==='online').length, off=states.filter(s=>s==='offline').length;
+  const fs=verdictOf(on, off, states.length-on-off);
+  if(fs!=='unknown' || !routersByUnit) return { fs, witness:null };
+  const witness=routerWitness(feed, routersByUnit.get(exactUnitName(feed.unit))||[], now);
+  return witness ? { fs: witness.state==='online' ? 'up' : 'down', witness } : { fs, witness:null };
+}
+/** Group the router list by exact unit name, as boardData() does. */
+export function routersByUnitName(routers){
+  if(!Array.isArray(routers)) return null;
+  const m=new Map();
+  for(const r of routers){ if(!r) continue; const k=exactUnitName(r.unitKey); m.set(k,[...(m.get(k)||[]), r]); }
+  return m;
+}
 const SOURCE = { ip_check:'a', reconeyez:'r' };
 const text = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
 
@@ -56,11 +128,12 @@ export function mhelpRecords(upload){
 }
 
 /** One feed unit as the Board's view() sees it. A placement set by hand in COS is already in the feed's placement. */
-function feedView(u){
+function feedView(u, now, routersByUnit){
   const s = SOURCE[u.source] || 'v', k = String(u.unit||'');
   const hand = {}; if(u.handEdits && u.handEdits.placement) hand.place = 1;
   const place = u.placement==='SHOP' ? 'shop' : 'field';
-  return { id:k, k, u:{ s, pid: text(u.productId) }, hand, name: text(u.displayName) || nameOf(k,s), place, fs: FEED_STATE[u.state] || 'unknown', feed:u };
+  const {fs, witness} = boardVerdict(u, now, routersByUnit);
+  return { id:k, k, u:{ s, pid: text(u.productId) }, hand, name: text(u.displayName) || nameOf(k,s), place, fs, witness, feed:u };
 }
 
 /** Line feed units up against mHelp the way the Board's reconcile() does: Product ID, then family and number, then same number in the family group. */
@@ -86,8 +159,8 @@ function matchAll(vs, mh){
  * mHelp decides Field or Shop unless a person set the place by hand. A unit counts only if mHelp has it.
  * A Field unit in mHelp with no camera record is Unknown, as on the Board.
  */
-export function boardViews(feed, mh){
-  const vs = (feed||[]).map(feedView);
+export function boardViews(feed, mh, now = Date.now(), routersByUnit = null){
+  const vs = (feed||[]).map(u => feedView(u, now, routersByUnit));
   if(!mh) return vs.map(v => ({...v, status: v.place==='shop' ? ((v.fs==='up'||v.fs==='issues') ? 'shopOnline' : 'shop') : v.fs, counted:true}));
   const {match, mhOnly} = matchAll(vs, mh);
   for(const v of vs){ const m=match[v.id];
