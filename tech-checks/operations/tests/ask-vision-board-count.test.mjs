@@ -17,7 +17,7 @@ const NOW = Date.parse('2026-12-18T15:14:00Z');
 const body = (source, start) => { const i = source.indexOf(start); assert.ok(i >= 0, start + ' is gone'); return source.slice(i, source.indexOf('\n}\n', i) + 2); };
 const sha = text => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
-test('the matching helpers are word for word the Board\'s own', () => {
+test('the helpers are word for word the Board\'s own', () => {
   const block = copy.split('// BEGIN boardApp copy\n')[1].split('// END boardApp copy')[0];
   assert.ok(block.length > 1000);
   assert.ok(boardApp.includes(block), 'boardCount.ts no longer matches boardApp.ts; copy the helpers again');
@@ -38,9 +38,10 @@ const upload = {records: [
   rec('1713914', 'Spotter 052HDC2', 'Spotter HD', 'FIELD'),
 ]};
 const feed = [
-  feedUnit('RANGER 007', 'RED'), feedUnit('RANGER 015', 'RED'), feedUnit('SNIPER 227', 'RED', 'FIELD', {source: 'ip_check'}),
-  feedUnit('SPOTTER 269', 'RED'), feedUnit('SPOTTER 183', 'RED'),
-  feedUnit('SNIPER 168', 'UNKNOWN', 'FIELD', {source: 'ip_check'}), feedUnit('SNIPER 323', 'UNKNOWN', 'FIELD', {source: 'ip_check'}),
+  feedUnit('RANGER 007', 'RED', 'FIELD', {productId: '2271868'}), feedUnit('RANGER 015', 'RED', 'FIELD', {productId: '2285299'}),
+  feedUnit('SNIPER 227', 'RED', 'FIELD', {source: 'ip_check', productId: '1714021'}),
+  feedUnit('SPOTTER 269', 'RED', 'FIELD', {productId: '1996358'}), feedUnit('SPOTTER 183', 'RED', 'FIELD', {productId: '1935397'}),
+  feedUnit('SNIPER 168', 'UNKNOWN', 'FIELD', {source: 'ip_check', productId: '1287615'}), feedUnit('SNIPER 323', 'UNKNOWN', 'FIELD', {source: 'ip_check', productId: '1825636'}),
   feedUnit('SPOTTER 999', 'RED'),
 ];
 
@@ -61,7 +62,7 @@ test('mHelp decides Field or Shop, so a shop unit is never down', () => {
 });
 
 test('a placement set by hand in COS is kept over mHelp', () => {
-  const views = boardViews([feedUnit('SPOTTER 183', 'RED', 'FIELD', {handEdits: {placement: {value: 'FIELD'}}})], mhelpRecords(upload), NOW);
+  const views = boardViews([feedUnit('SPOTTER 183', 'RED', 'FIELD', {productId: '1935397', handEdits: {placement: {value: 'FIELD'}}})], mhelpRecords(upload), NOW);
   assert.equal(views.find(v => v.k === 'SPOTTER 183').status, 'down');
 });
 
@@ -120,4 +121,25 @@ test('the router check: InHand can uphold what the quiet COS check last found, a
   assert.equal(boardVerdict(sniper('RED', {status: 'offline', at: minutesAgo(5), confirmed: true}), NOW, by([router('online', minutesAgo(1))])).fs, 'down');
   // Without the router list the unit simply stays Unknown.
   assert.equal(boardVerdict(sniper('GREEN', quietUp), NOW, null).fs, 'unknown');
+});
+
+test('the Board links a unit to mHelp by its A# only, never by name (#909)', () => {
+  const mh = mhelpRecords(upload);
+  // Same name, no A#: identity held, not counted, and mHelp's Ranger 007 is listed as Unknown with no camera link.
+  let views = boardViews([feedUnit('RANGER 007', 'RED')], mh, NOW);
+  assert.equal(views.find(v => v.k === 'RANGER 007').status, 'notin');
+  assert.equal(views.find(v => v.k === 'RANGER 007').identityHold, 'No A# linked in COS.');
+  assert.equal(boardCounts(views).down, 0);
+  // Two feed units claiming one A#: both held.
+  views = boardViews([feedUnit('RANGER 007', 'RED', 'FIELD', {productId: '2271868'}), feedUnit('RANGER 017', 'RED', 'FIELD', {productId: '2271868'})], mh, NOW);
+  assert.deepEqual(views.filter(v => !v.mhOnly).map(v => v.status), ['notin', 'notin']);
+  // An mHelp row marked missing or under review reads Unknown, not Down.
+  const flagged = mhelpRecords({records: [{...rec('2271868', 'RANGER 007', 'RANGER', 'FIELD'), uploadLifecycle: 'MISSING'},
+    {...rec('2285299', 'RANGER 015', 'RANGER', 'FIELD'), binding: {state: 'held', reason: 'identity_conflict'}}]});
+  views = boardViews([feedUnit('RANGER 007', 'RED', 'FIELD', {productId: '2271868'}), feedUnit('RANGER 015', 'RED', 'FIELD', {productId: '2285299'})], flagged, NOW);
+  assert.deepEqual(views.map(v => [v.status, v.held]), [['unknown', 'Marked missing in mHelp.'], ['unknown', 'Conflicting unit records']]);
+  // A shop stand is listed in the shop and never counted as up, down or unknown.
+  views = boardViews([], mhelpRecords({records: [rec('1000003', 'Solar Stand 4', 'Solar Stand 72', 'SHOP')]}), NOW);
+  assert.equal(views[0].status, 'shop');
+  assert.deepEqual(boardCounts(views), {up: 0, down: 0, camera_issues: 0, unknown: 0});
 });

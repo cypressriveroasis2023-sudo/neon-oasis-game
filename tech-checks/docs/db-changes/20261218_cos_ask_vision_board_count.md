@@ -28,3 +28,16 @@ commit `bf46828` (v15).
 
 ## Live
 - 18 Dec 2026 ~15:28 UTC, on James's "Put it live": Tech Check `cos-ask-vision` v16 deployed from this change's `index.ts` and `boardCount.ts` (verify_jwt false, entrypoint `index.ts`). Before it, v15 matched `index.ts` at `bf46828` and `main` had not moved.
+
+## Second change: A# only, fresh readings and the router check (prepared 18 Dec ~15:55 UTC, not live until James says yes)
+- **Why.** James 9:31 AM: "Proceed with the other fixes" (Ranger 015, the Board's router check). While this was built, #909
+  (merged 15:43 UTC) changed the Board to link a unit to mHelp by its A# (Product ID) only, never by name, and to read an
+  mHelp row under review, missing or marked do not use as Unknown. v16 still matches by name, so it can differ from the Board.
+- **Ranger 015** needed no change: VCC had it offline at COS's 9:03 AM read and online at 9:18 AM.
+- **Change.** `boardCount.ts` copies `nameOf`, `famOfCat` and `productId` word for word and ports `reconcile()` (A# only,
+  duplicate A#s held), `boardMhelp()` (support lists, flag, review), `inventoryReview()`, `call()` (Field readings older than
+  20 min, 6 h for Reconeyez, are Unknown; a Shop unit keeps the feed state; no placement is Unknown) and `routerWitness()`.
+  `index.ts` also reads `/api/routers` (25 s; without it no unit is witnessed) and returns `router_check`, `identity_hold`
+  and `mhelp_review` per unit. The test pins hashes of the Board's `call()`, `routerWitness()` and `presentedCameraState()`.
+- **Not ported.** The Board's recorder links (stale Avigilon units read from their recorder) and the field-map shop check.
+- **Deploy.** `index.ts` + `boardCount.ts` as v17. **Rollback:** v16, the same two files from `7c020ee`.
