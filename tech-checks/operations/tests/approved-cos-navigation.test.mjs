@@ -20,7 +20,12 @@ test('mobile exposes four destinations plus the existing More dialog button',()=
  assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile powerAvailable=\{!!session&&fleetVrmReadAllowed\(session\)\} onVision=\{openVision\}\/>/);
  // 18 Dec 2026: the Ask Vision button (James: "center of COS") opens the full page.
  // The app runs in a frame two folders below the Tech Check page, so the link is built from there and opens in the whole window (18 Dec: a bare 'ask-vision.html' was a 404).
- assert.ok(app.includes("const openVision=useCallback(()=>{const page=new URL('../../ask-vision.html',window.location.href).href;try{(window.top||window).location.assign(page);}catch{window.location.assign(page);}},[]);"));
+ assert.ok(app.includes("const openVision=useCallback(()=>{openAskVision();},[]);"));
+ // 18 Dec 2026: Vision opens over COS on the Tech Check page; with no answer it falls back to that same whole-window page.
+ const door=readFileSync(new URL('../src/visionDoor.ts',import.meta.url),'utf8');
+ assert.match(door,/new URL\('\.\.\/\.\.\/ask-vision\.html', window\.location\.href\)\.href/);
+ assert.match(door,/window\.parent\.postMessage\(\{type: 'COS_ASK_VISION_OPEN'\}, location\.origin\)/);
+ assert.doesNotMatch(door,/'\*'|fetch|localStorage/);
  assert.equal(new URL('../../ask-vision.html','https://example.test/neon-oasis-game/tech-checks/operations/dist/index.html').pathname,'/neon-oasis-game/tech-checks/ask-vision.html');
  assert.match(app,/aria-label='More' aria-expanded=\{menu\}/);
 });

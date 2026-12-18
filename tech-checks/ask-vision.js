@@ -107,6 +107,9 @@ $('compose').onsubmit=async event=>{
 };
 if(client){client.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||subject&&session?.user?.id!==subject)lock('Your COS session changed. Return to COS to sign in.');});}
 if(panel)window.addEventListener('keydown',e=>{if(e.key==='Escape'){window.parent.postMessage({type:'COS_ASK_VISION_CLOSE'},location.origin);}});
+// Shown full screen over COS (18 Dec 2026, James's recording: going back from Vision loaded all of COS again, intro
+// included): "‹ COS" and Escape hand back to the COS underneath, which never left. Opened on its own, the link works as before.
+if(!panel&&window.parent!==window){const back=document.querySelector('.back');const leave=()=>window.parent.postMessage({type:'COS_ASK_VISION_CLOSE'},location.origin);back?.addEventListener('click',e=>{e.preventDefault();leave();});window.addEventListener('keydown',e=>{if(e.key==='Escape')leave();});}
 window.addEventListener('pagehide',()=>lock('Return to COS to reopen Vision.'));
 window.addEventListener('pageshow',e=>{if(e.persisted)void begin();});
 void begin();

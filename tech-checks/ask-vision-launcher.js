@@ -29,8 +29,8 @@ const scope=()=>{
 const wallDisplay=()=>Boolean(document.fullscreenElement||['cosOperationsFrame','cosITDailyFrame'].some(id=>$(id)?.style.position==='fixed'));
 // Keep the orb hidden while COS is still loading: the robot intro splash, the launch-hold cover, or the pre-sign-in loader.
 const loading=()=>{const sp=$('cos-splash');return Boolean($('sessionLoading')||$('cosLaunchHold')||(sp&&!sp.classList.contains('out')));};
-function minimize(){if(dialog.open)dialog.close();launch.setAttribute('aria-expanded','false');}
-function clear(){generation++;verified=null;lastCheck=0;checking=false;launch.hidden=true;minimize();frame?.remove();frame=null;}
+function minimize(){if(dialog.open)dialog.close();dialog.classList.remove('cos-vision-full');launch.setAttribute('aria-expanded','false');}
+function clear(){generation++;verified=null;lastCheck=0;checking=false;launch.hidden=true;minimize();frame?.remove();frame=null;fullFrame?.remove();fullFrame=null;dialog.classList.remove('cos-vision-full');}
 function updateVisibility(){const s=scope();const visible=!!verified&&s?.key===verified.key&&!wallDisplay()&&!loading();launch.hidden=!visible;if(!visible&&dialog.open)minimize();}
 async function sync(){
  const context=window.TechCheckContext;
@@ -63,9 +63,28 @@ dialog.addEventListener('close',()=>{launch.setAttribute('aria-expanded','false'
 dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)minimize();}});
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin)return;
- if(e.data?.type==='COS_ASK_VISION_CLOSE'&&e.source===frame?.contentWindow){minimize();return;}
+ if(e.data?.type==='COS_ASK_VISION_CLOSE'&&(e.source===frame?.contentWindow||e.source===fullFrame?.contentWindow)){minimize();return;}
+ // 18 Dec 2026: the Vision button in the COS app asks for Vision here, so COS stays loaded underneath and coming back is instant.
+ if(e.data?.type==='COS_ASK_VISION_OPEN'&&appFrame(e.source)){const ok=openFull();e.source.postMessage({type:'COS_ASK_VISION_OPENED',ok},location.origin);}
 });
+// Only the COS app's own frame on this page may ask.
+function appFrame(source){return !!source&&[...document.querySelectorAll('iframe')].some(f=>f.contentWindow===source&&/operations\/dist\/index\.html/.test(f.getAttribute('src')||''));}
+// The full Ask Vision page, full screen over COS. It is kept after closing, so the next open is instant and the chat is where it was left.
+let fullFrame=null;
+function openFull(){
+ if(!scope()||wallDisplay())return false;
+ if(!fullFrame){fullFrame=document.createElement('iframe');fullFrame.title='Ask Vision';fullFrame.referrerPolicy='no-referrer';fullFrame.src='./ask-vision.html?v=over-cos-20261218';}
+ if(frame&&frame.isConnected)frame.hidden=true;
+ if(fullFrame.parentNode!==dialog)dialog.append(fullFrame);
+ fullFrame.hidden=false;dialog.classList.add('cos-vision-full');
+ if(!document.body.contains(dialog))document.body.append(dialog);
+ if(!dialog.open){restoreFocus=document.activeElement;dialog.showModal();}
+ try{fullFrame.focus();}catch{}
+ return true;
+}
 window.addEventListener('techcheck:view-changed',sync);window.addEventListener('techcheck:data-refreshed',sync);
+// A sign-out or account change closes and drops the full-screen Vision too.
+window.addEventListener('techcheck:view-changed',()=>{if(fullFrame&&!scope())clear();});
 document.addEventListener('fullscreenchange',sync);
 window.addEventListener('pagehide',clear);
 window.addEventListener('pageshow',sync);
