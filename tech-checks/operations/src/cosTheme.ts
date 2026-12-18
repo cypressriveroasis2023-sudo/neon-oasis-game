@@ -137,6 +137,11 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
   #cosb:not(.tv) .top{position:absolute;top:0;right:0;z-index:3;background:none;border:0}
   #cosb:not(.tv) .top .wrap{padding-top:8px;padding-bottom:0}
   #cosb:not(.tv) .top .refresh{padding:8px 14px;font-size:14px;border-radius:10px}
+  /* Refresh + Firmware box (James, 18 Dec 2026): a tidy equal-width column that blends into the black header. */
+  #cosb:not(.tv) .top .topbtns{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding-left:0;border-left:0;margin-left:0}
+  #cosb:not(.tv) .top .topbtns .tvgo{display:none}
+  #cosb:not(.tv) .top .topbtns .refresh,#cosb:not(.tv) .top .topbtns #fwActivity{width:100%;min-width:96px;box-sizing:border-box;padding:8px 12px;font-size:13px;font-weight:650;border-radius:10px;text-align:center;line-height:1.15}
+  #cosb:not(.tv) .top .topbtns #fwActivity{background:#0c0c0e;color:var(--cos-lux,#f0dcae);border:1px solid var(--cos-lux-soft,#3a3320);box-shadow:none}
   #cosb:not(.tv) .asof .wrap{padding-right:112px;min-height:40px;align-content:center}
   #cosb:not(.tv) .tabs{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
   #cosb:not(.tv) .tabs{gap:3px}

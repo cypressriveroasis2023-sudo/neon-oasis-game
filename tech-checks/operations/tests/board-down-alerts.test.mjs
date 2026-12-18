@@ -187,3 +187,46 @@ test('a restart from COS shows on the down unit\'s card; once it has had its tim
   assert.equal(plain.restart, '');
   assert.match(plain.todo, /^Customer is told/);
 });
+
+// A paused watch is a snapshot (James, 18 Dec 2026: "Why is this showing offline in alerts but online when I click it??").
+test('a watch that is not checking defers to the Board: units the Board shows up leave the down cards', async () => {
+  const {alignWithBoard, staleWords, WATCH_STALE_MS} = await import('../src/cosBoard/boardDown.ts');
+  const keyOf = (n) => String(n || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const now = Date.parse('2026-12-18T12:20:00Z'), last = '2026-12-16T19:12:16Z';
+  const paused = {contract: 'COS_DOWN_ALERTS_V1', mode: 'off', down: [
+    {unit: 'Sniper 148', key: 'SNIPER:148', since: '2026-12-16T14:20:00Z', customerState: 'sent', lastCheck: last, lastResult: 'no_answer: 443 unreachable, 80 unreachable'},
+    {unit: 'Spotter 196HDC2', key: 'SPOTTER:196', since: '2026-12-16T16:04:00Z', customerState: 'sent', lastCheck: last, lastResult: 'no_answer: 443 timeout, 80 timeout'},
+    {unit: 'Spotter 269HDC2', key: 'SPOTTER:269', since: '2026-12-15T17:50:00Z', customerState: 'sent', lastCheck: last, lastResult: 'no_answer: 443 timeout, 80 timeout'}]};
+  const v = downView(paused, now);
+  assert.deepEqual(v.stale, {since: Date.parse(last), off: true});
+  assert.match(staleWords(v), /^The down-unit watch is switched off and has not checked since Wed,? 1:12 PM\. Down now comes from the Board\.$/);
+  // The tab's number is the Board's, never the frozen watch's.
+  assert.equal(tabLabel(v, 5), 'Alerts 5');
+  assert.equal(tabLabel(v, 0), 'Alerts');
+  assert.equal(tabLabel(v), 'Alerts');
+  const board = {keyOf, placeOf: () => 'field',
+    statusOf: (n) => ({SNIPER148: 'up', SPOTTER196HDC2: 'issues', SPOTTER269HDC2: 'down'})[keyOf(n)] || '',
+    down: [{name: 'Spotter 269HDC2'}, {name: 'Ranger 015'}]};
+  const lined = alignWithBoard(decisions(v, now), board, v.stale);
+  assert.ok(!lined.some((c) => c.unit === 'Sniper 148' || c.unit === 'Spotter 196HDC2'));
+  const up = lined.find((c) => c.key === 'board-up');
+  assert.deepEqual(up.group, ['Sniper 148', 'Spotter 196HDC2']);
+  assert.equal(up.tone, 'info');
+  assert.equal(up.unit, '2 back up on the Board');
+  assert.match(up.todo, /^Nothing\. The watch had these units down when it last checked \(Wed,? 1:12 PM\)\. The Board's live reading shows them up\.$/);
+  // A unit the Board also has down keeps its card, and Board-down units the watch never had are still listed.
+  assert.ok(lined.some((c) => c.unit === 'Spotter 269HDC2' && c.tone === 'bad'));
+  assert.deepEqual(lined.find((c) => c.key === 'board-down').group, ['Ranger 015']);
+  assert.equal(headline(v, lined), '2 things need you');
+  // Without the Board's status the cards are left alone; a watch that is checking keeps its own answer.
+  assert.ok(alignWithBoard(decisions(v, now), {keyOf, placeOf: () => 'field', down: []}, v.stale).some((c) => c.unit === 'Sniper 148'));
+  const fresh = downView({...paused, mode: 'dry_run', down: paused.down.map((d) => ({...d, lastCheck: new Date(now - 60000).toISOString()}))}, now);
+  assert.equal(fresh.stale, null);
+  assert.equal(staleWords(fresh), '');
+  assert.ok(alignWithBoard(decisions(fresh, now), board, fresh.stale).some((c) => c.unit === 'Sniper 148'));
+  // A watch left on that has stopped checking is stale too.
+  const stuck = downView({...paused, mode: 'dry_run'}, now);
+  assert.deepEqual(stuck.stale, {since: Date.parse(last), off: false});
+  assert.ok(now - Date.parse(last) > WATCH_STALE_MS);
+  assert.match(staleWords(stuck), /^The down-unit watch has not checked since/);
+});

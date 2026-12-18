@@ -30,7 +30,7 @@ import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardFix';
 import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
-import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor} from './boardDown';
+import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
@@ -5023,7 +5023,9 @@ async function loadDown(){
     if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabDown").hidden = true;
       if($("tabDown").hidden){ DN.desk?.dispose(); DN.desk=null; DN.view=null; } if(S.view==="down") drawDown(); return; }
     DN.view = downView(r.data, Date.now()); DN.at = Date.now();
-    const t=$("tabDown"); t.hidden=false; t.textContent=tabLabel(DN.view); t.classList.toggle("alert", DN.view.counts.down>0);
+    /* A paused watch is a snapshot: the tab's number is then the Board's own down count (see boardDown). */
+    const bdn = DN.view.stale ? (S.meta && S.vmap ? allViews().filter(u=>u.status==="down").length : 0) : null;
+    const t=$("tabDown"); t.hidden=false; t.textContent=tabLabel(DN.view, bdn); t.classList.toggle("alert", (DN.view.stale ? bdn : DN.view.counts.down)>0);
     if(hooks.alertMail && DN.view.mode.tone==="dry"){
       if(!DN.desk) DN.desk=mountAlerts(root,hooks.alertMail,n=>openByName(n,true));
       else DN.desk.badge();
@@ -5043,13 +5045,16 @@ function drawDown(){
   const one = n => { const hit=bidx[squash(n)]; return hit && hit.size===1 ? [...hit][0] : null; };
   const c=v.counts, cards=alignWithBoard(decisions(v, Date.now()), bvs ? {keyOf:squash,
     placeOf:n=>{ const u=one(n); return u ? (u.place==="shop" ? "shop" : "field") : ""; },
-    down:bvs.filter(u=>u.status==="down").sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(u=>({name:u.name}))} : null), out=[];
+    statusOf:n=>{ const u=one(n); return u ? u.status : ""; },
+    down:bvs.filter(u=>u.status==="down").sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(u=>({name:u.name}))} : null, v.stale), out=[];
+  const downNow = v.stale && bvs ? bvs.filter(u=>u.status==="down").length : c.down, paused = staleWords(v);
   if(bvs) for(const d of cards){ if(d.group || d.shop) continue; const u=one(d.unit), pl=u ? planFor(u) : null; if(pl) d.plan=planLine(pl); }
   out.push(h("div",{class:"dnhead"},
     h("div",{class:"dnmode dn-"+v.mode.tone},h("i"),v.mode.title==="Dry run" ? "Dry run · emails go to valarm@" : "Emails "+v.mode.title.toLowerCase()),
     h("h2",{class:"dnh",text:headline(v, cards)}),
+    paused ? h("p",{class:"note",id:"dnPaused",text:paused}) : null,
     h("div",{class:"dnstats"},
-      dnStat(c.down,"down now","down"), dnStat(c.repeat,"keep dropping","warn"), dnStat(c.checking,"checking","unk"),
+      dnStat(downNow,"down now","down"), dnStat(c.repeat,"keep dropping","warn"), dnStat(c.checking,"checking","unk"),
       dnStat(c.downToday,"down today","unk"), dnStat(c.backToday,"back today","up"))));
   if(cards.length) out.push(h("div",{class:"dncards"},...cards.map(dnCard)));
   else out.push(h("div",{class:"dnclear"},h("b",{text:"All clear"}),h("span",{text:"No field unit is down and none keep dropping."})));
