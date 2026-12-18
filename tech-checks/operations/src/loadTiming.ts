@@ -121,8 +121,11 @@ function collect(record: LoadRecord) {
     }
   } catch { record.host = null; }
 }
-/** A file of this site carries its size; one from another site reports nothing, and is left without one. */
+/** A file of this site carries its size; one from another site reports nothing, and is left without one.
+ * So is one the app's service worker handed over: the browser reports 0 for those whether the worker had a saved
+ * copy or asked the server, so a size there would read as "saved copy" when it may not be (seen live, 18 Dec). */
 function sized(row: TimedRead, entry: PerformanceResourceTiming): TimedRead {
+  if (entry.workerStart > 0) return row;
   let own = false;
   try { own = new URL(entry.name).origin === location.origin; } catch { /* no size */ }
   if (own && typeof entry.transferSize === 'number' && (entry.transferSize > 0 || entry.decodedBodySize > 0)) row[3] = entry.transferSize === 0 ? 0 : Math.max(1, Math.round(entry.transferSize / 1024));

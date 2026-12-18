@@ -67,6 +67,8 @@ test('the probe keeps to timing records: no request, no COS record, no sign-in v
   assert.doesNotMatch(probe, /\.search\b|\.hash\b|document\.cookie|sessionStorage/);
   assert.equal((probe.match(/localStorage\.(?:setItem|getItem)\(KEY/g) || []).length, 2);
   assert.match(probe, /new URL\(address\)\.pathname\.split\('\/'\)\.pop\(\)/);
+  // A file handed over by the service worker reports no size, so none is shown for it.
+  assert.match(probe, /if \(entry\.workerStart > 0\) return row;/);
   assert.match(source('main.tsx'), /startLoadProbe\(\);/);
   assert.match(source('OperationsAreas.tsx'), /data-tool='Load timing' onClick=\{openLoadTiming\}/);
 });
