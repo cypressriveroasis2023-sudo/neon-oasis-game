@@ -4,6 +4,7 @@ export type TrackerLink = {productId: string; unitId: string; deviceId: string};
 export type FixAsk =
   | {action: 'read'}
   | {action: 'refresh'}
+  | {action: 'inventory'}
   | {action: 'release'; productId: string; unitNumber: string}
   | {action: 'trackers'}
   | {action: 'link_trackers'; links: TrackerLink[]}
@@ -21,7 +22,7 @@ const plain = (v: unknown, max: number) => typeof v === 'string' && v.length <= 
 export function readFixAsk(body: unknown): FixAsk | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>, n = Object.keys(b).length;
-  if ((b.action === 'read' || b.action === 'refresh' || b.action === 'trackers') && n === 1) return {action: b.action};
+  if ((b.action === 'read' || b.action === 'refresh' || b.action === 'inventory' || b.action === 'trackers') && n === 1) return {action: b.action};
   if (b.action === 'link_trackers' && n === 2) {
     const links = readTrackerLinks(b.links);
     return links ? {action: 'link_trackers', links} : null;

@@ -31,7 +31,8 @@ import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {alertMail} from './alerts/client';
 import {readDownAlerts} from './downAlerts';
-import {askFreshReading, linkTrackerUnits, logContinue, readFixList, readTrackerUnits, releaseHold} from './fixList';
+import {forceInventory} from './inventoryCheck';
+import {askInventory, askFreshReading, linkTrackerUnits, logContinue, readFixList, readTrackerUnits, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {Investigations, type InvestigationHost} from './investigations/Investigations';
 import {mountCosBoard} from './cosBoard/boardApp';
@@ -102,6 +103,7 @@ function checked(value: unknown): Reading {
 export default function CosBoardLanding({feed, recorderRows, now, fieldMap, routers, upload, addresses, onFeed, onReady, onNone, unitAsked = null, refreshInventory}: CosBoardLandingProps) {
   const [investigationHost, setInvestigationHost] = useState<InvestigationHost | null>(null);
   const [investigationOpen, setInvestigationOpen] = useState(false);
+  const receipt = useRef<unknown>(null);
   const rereadInventory = useRef(refreshInventory);
   rereadInventory.current = refreshInventory;
   // The mHelp copy this screen holds is older than mHelp's own read cadence: ask for it again, at most every 10 minutes.
@@ -268,6 +270,21 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     if (!element) return;
     loadBoardFonts();
     const mounted: Board = mountCosBoard(element, {
+      onForceInventory: async (say: (message: string) => void) => {
+        if (writing.current) throw Error('Finish saving the open edit first.');
+        const current = api.captureSession();
+        return forceInventory({
+          current: () => current() && board.current === mounted && !writing.current,
+          read: () => receipt.current, request: askInventory, now: Date.now, say,
+          wait: ms => new Promise(resolve => window.setTimeout(resolve, ms)),
+          rebuild: async () => {
+            if (!api.usesDurableFleetBoard()) return rereadInventory.current?.();
+            // One authorized POST, followed by the existing saved-board poller.
+            await api.fleet(true);
+            if (current() && board.current === mounted) window.dispatchEvent(new Event('cos-fleet-snapshot-updated'));
+          },
+        });
+      },
       onInvestigationHost: setInvestigationHost, onInvestigationView: setInvestigationOpen,
       // The person asked for a new reading (James, 27 Nov: "click refresh and it will refresh and update"). Refresh
       // first asks COS to run the camera checks now, waits for them, then reads. If the request fails the saved
@@ -516,6 +533,9 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   // While the board is up, a sign-in hiccup refreshes quietly instead of dropping it.
   useEffect(() => { setBoardSessionHold(true); return () => setBoardSessionHold(false); }, []);
   useEffect(() => { if (data) board.current?.update(data); }, [data]);
+  useEffect(() => {
+    receipt.current = data?.mhelp ? (fieldMap as any)?.uploadInventory ?? upload : null;
+  }, [fieldMap, upload, data]);
   useEffect(() => { board.current?.setSchedule(schedule); }, [schedule]);
   // "Take me to the unit in COS" lands on the board's own unit card, not the older Fleet details drawer.
   useEffect(() => { if (unitAsked?.name) board.current?.openByName(unitAsked.name); }, [unitAsked?.n]);
