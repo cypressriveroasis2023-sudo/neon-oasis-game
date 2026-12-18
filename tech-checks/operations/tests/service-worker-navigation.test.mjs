@@ -41,6 +41,8 @@ function harness(scope, options = {}) {
       saved.set(key(request), response.clone());
     },
     async add() {},
+    async keys() { return [...saved.keys()].map(url => ({ url })); },
+    async delete(request) { return saved.delete(key(request)); },
   };
   const context = {
     URL, Request: FixtureRequest, Response,
@@ -275,3 +277,69 @@ for (const [name, path, extra] of [
   });
 }
 
+
+// James, 18 Dec 2026: every program file was downloaded in full on every open. Build files are named after the hash
+// of their contents, so a saved copy is always right; every other file is still checked with the server every time.
+const build = name => `operations/dist/assets/${name}`;
+const script = (body = 'export default 1', type = 'text/javascript') => new Response(body, { headers: { 'content-type': type } });
+const asset = { mode: 'cors', destination: 'script' };
+for (const scope of scopes) {
+  test(`${scope}: a hashed build file is downloaded once, then served from this device`, async () => {
+    const h = harness(scope, { fetch: async () => script('build one') });
+    const first = await h.navigate(build('index-AbCd1234.js'), asset);
+    assert.equal(await first.response.text(), 'build one');
+    assert.equal(h.calls.fetch.length, 1);
+    assert.equal(h.calls.fetch[0], first.request, 'asked for as the page asked, with no cache override');
+    assert.deepEqual(h.calls.put, [new URL(build('index-AbCd1234.js'), scope).href]);
+    const second = await h.navigate(build('index-AbCd1234.js'), asset);
+    assert.equal(await second.response.text(), 'build one');
+    assert.equal(h.calls.fetch.length, 1, 'no second download');
+    assert.equal(h.calls.globalMatch, 0);
+  });
+  test(`${scope}: a new build replaces the older build of the same file and leaves the others`, async () => {
+    const h = harness(scope, { fetch: async () => script('newer') });
+    for (const name of ['index-AAAAAAAA.js', 'CosBoardLanding-BBBBBBBB.js', 'index-AAAAAAAA.css']) h.saved.set(new URL(build(name), scope).href, script('older'));
+    await h.navigate(build('index-CCCCCCCC.js'), asset);
+    assert.deepEqual([...h.saved.keys()].map(url => url.split('/').pop()).sort(), ['CosBoardLanding-BBBBBBBB.js', 'index-AAAAAAAA.css', 'index-CCCCCCCC.js']);
+  });
+}
+for (const [name, answer] of [
+  ['a missing file', () => new Response('not found', { status: 404, headers: { 'content-type': 'text/javascript' } })],
+  ['an error page sent as 200', () => script('<h1>oops</h1>', 'text/html')],
+]) {
+  test(`${name} is passed on but never kept as a build file`, async () => {
+    const h = harness(scopes[1], { fetch: async () => answer() });
+    const { response } = await h.navigate(build('index-AbCd1234.js'), asset);
+    assert.equal(response.status === 404 || await response.text() === '<h1>oops</h1>', true);
+    assert.equal(h.saved.size, 0);
+    await h.navigate(build('index-AbCd1234.js'), asset);
+    assert.equal(h.calls.fetch.length, 2, 'asked for again next time');
+  });
+}
+test('a build file with no saved copy and no network is a plain failure, and a broken cache still loads it', async () => {
+  const offline = harness(scopes[1]);
+  assert.equal((await offline.navigate(build('index-AbCd1234.js'), asset)).response.status, 503);
+  const network = script('live');
+  const broken = harness(scopes[1], { openFails: true, fetch: async () => network });
+  assert.equal((await broken.navigate(build('index-AbCd1234.js'), asset)).response, network);
+});
+test('every other script is still checked with the server on every open, without a forced download', async () => {
+  let live = 'version one';
+  const h = harness(scopes[1], { fetch: async () => script(live) });
+  const path = 'start-here/host.js?v=big-tiles-v1';
+  assert.equal(await (await h.navigate(path, { mode: 'cors', destination: 'script' })).response.text(), 'version one');
+  live = 'version two';
+  assert.equal(await (await h.navigate(path, { mode: 'cors', destination: 'script' })).response.text(), 'version two', 'a changed file is taken at once');
+  assert.equal(h.calls.fetch.length, 2);
+  assert.deepEqual(h.calls.fetch.map(request => request.cache), ['no-cache', 'no-cache']);
+  assert.equal(h.calls.globalMatch, 0, "only this app's own cache is read");
+  // The page itself is still fetched with no saved copy involved.
+  await h.navigate('operations/dist/index.html?v=x', { destination: 'iframe' });
+  assert.equal(h.calls.fetch[2].cache, 'reload');
+  assert.doesNotMatch(source, /cache:\s*'reload'\s*}\)\);\s*\n\s*if\(response\?\.ok\)/, 'the script path no longer forces a download');
+});
+test('with no network, a script falls back to the copy this device kept', async () => {
+  const path = 'start-here/host.js?v=big-tiles-v1';
+  const h = harness(scopes[1], { saved: [[new URL(path, scopes[1]).href, script('kept copy')]] });
+  assert.equal(await (await h.navigate(path, { mode: 'cors', destination: 'script' })).response.text(), 'kept copy');
+});
