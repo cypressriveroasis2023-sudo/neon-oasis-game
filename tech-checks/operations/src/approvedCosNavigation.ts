@@ -6,9 +6,12 @@ export const approvedPrimaryAreas = [
   {workspace:'Team', label:'Team', icon:'team'},
   {workspace:'Operations', label:'More', icon:'more'},
 ] as const;
-export type ApprovedIcon = typeof approvedPrimaryAreas[number]['icon'] | 'power';
+export type ApprovedIcon = typeof approvedPrimaryAreas[number]['icon'] | 'power' | 'vision';
 /** The phone bar's Victron button (6 Dec 2026). Not a main area: the desktop sidebar has it as an Owner shortcut. */
 export const approvedPowerArea = {workspace:'Victron VRM', label:'Power', icon:'power'} as const;
+/** Ask Vision button (18 Dec 2026, James: "center of COS"). Opens the full Ask Vision page, not an app route.
+ *  Workspace key 'Ask Vision' deliberately avoids the retired CRM 'Vision' module key. */
+export const approvedVisionArea = {workspace:'Ask Vision', label:'Vision', icon:'vision'} as const;
 
 const fleetAreas = new Set(['Fleet Dashboard','Camera Health','Unit Tracker','Units On Hand','InHand Routers','Victron VRM','Equipment']);
 export function approvedArea(workspace:string):string {
