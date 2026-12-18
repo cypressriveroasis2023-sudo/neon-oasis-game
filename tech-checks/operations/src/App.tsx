@@ -239,7 +239,7 @@ function OwnerApp() {
     },()=>{setWeather(null);setWeatherStatus('Enable local weather');},{enableHighAccuracy:false,timeout:10000,maximumAge:300000});
   },[]);
   // Ask Vision button (18 Dec 2026, James: "center of COS"): leave the app and open the full Ask Vision page.
-  const openVision=useCallback(()=>{window.location.assign('ask-vision.html');},[]);
+  const openVision=useCallback(()=>{const page=new URL('../../ask-vision.html',window.location.href).href;try{(window.top||window).location.assign(page);}catch{window.location.assign(page);}},[]);
   const navigate=useCallback(guardCurrent((name:string)=>{
     name=canonicalWorkspace(name);
     setTrackerConnectionOpen(false);

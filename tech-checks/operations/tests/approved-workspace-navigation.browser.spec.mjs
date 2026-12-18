@@ -12,8 +12,9 @@ test('all five approved Owner destinations remain reachable by visible navigatio
  const {app,state}=await mountFleet(page);
  const mobile=page.viewportSize().width<=700;
  const nav=app.getByRole('navigation',{name:mobile?'Mobile Operations navigation':'COS Operations',exact:true});
+ // 18 Dec 2026: Vision is first; it leaves the app for the full Ask Vision page, so it is not pressed here.
  // 6 Dec 2026: the phone bar adds Power (Victron) after Tech Check; it opens the Victron page and lights itself.
- await expect(nav.getByRole('button')).toHaveText(mobile?['Fleet','Boards','Tech Check','Power','Team','More']:['Fleet','Boards','Tech Check','Team','More']);
+ await expect(nav.getByRole('button')).toHaveText(mobile?['Vision','Fleet','Boards','Tech Check','Power','Team','More']:['Vision','Fleet','Boards','Tech Check','Team','More']);
  if(mobile){const power=nav.getByRole('button',{name:'Power',exact:true});await power.click();await expect.poll(()=>route(app)).toBe('#victron-vrm');await expect(power).toHaveClass(/cos-approved-selected/);await expect(power).toHaveAttribute('aria-current','page');await expect(nav.getByRole('button',{name:'Fleet',exact:true})).not.toHaveClass(/cos-approved-selected/);}
  for(const [workspace,hash] of [['Daily Board','#daily-board'],['Tech Check','#tech-check'],['Team','#team'],['Operations','#operations'],['Field Map','#fleet-dashboard']]){
   const before=await route(app);await openWorkspace(app,workspace);
