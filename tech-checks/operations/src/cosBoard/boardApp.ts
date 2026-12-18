@@ -532,7 +532,7 @@ const DOWN_CSS = `
 .dnrow2{display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--s2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:inherit;font-family:inherit}
 .dnrow2 b{font-weight:700;font-size:15px}.dnrow2 span{font-size:13px;color:var(--tx3);overflow-wrap:anywhere}
 .dnfoot{font-size:12.5px;color:var(--tx3);margin:2px}
-.cosb.wide .top .tabs{flex-basis:760px}
+.cosb.wide .top .tabs{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;gap:6px}
 `;
 const FIX_CSS = `
 .fixc{background:var(--s1);border:1px solid var(--line);border-left:6px solid var(--c,var(--line2));border-radius:var(--rad);padding:14px 14px 12px;display:grid;gap:8px}
@@ -646,8 +646,10 @@ const RESPONSIVE_BOARD_CSS = `
 .cosb.wide:not(.roomy):not(.tv) #list .row .seen{grid-row:2}
 .cosb.wide:not(.roomy):not(.tv) #list .row .read{grid-row:3}
 .cosb.wide:not(.roomy):not(.tv) .panel{width:min(440px,46vw)}
-.cosb.wide:not(.tv) .top .wrap{gap:12px}
+.cosb.wide:not(.tv) .top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
 .cosb.wide:not(.tv) .top .tab{white-space:nowrap;min-width:0}
+.cosb.wide:not(.tv) .top .topbtns{display:inline-flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;align-self:center;padding-left:12px;border-left:1px solid var(--cos-lux-soft,#2b3a4e)}
+.cosb.wide:not(.tv) .top .topbtns .tvgo,.cosb.wide:not(.tv) .top .topbtns #fwActivity{padding:7px 12px;font-size:13px}
 @media (max-height:560px){
   .cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(250px,1fr)}
 }
