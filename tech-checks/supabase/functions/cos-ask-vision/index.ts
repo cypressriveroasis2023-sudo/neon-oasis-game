@@ -105,8 +105,9 @@ async function processTurn(id:string,token:string,actor:Actor){
     const sources:ReferenceSource[]=[];
     const deadline=Date.now()+110000;
     const requiredTopic=currentTopic(row.prompt);
-    // The first model call can fall back only on a documented model-access error.
-    // Never replay a successful model turn or COS tool on another model.
+    // The first model call may fall back through the whole model chain on ANY failure
+    // (no work has run yet), so a flagship the account cannot use lands on a working model.
+    // Later rounds never fall back: never replay a successful model turn or COS tool on another model.
     for(let round=0;round<4;round++){
       const now=await getActor(token);
       if(!now||now.id!==actor.id||now.role!==actor.role)throw Error('ACCESS_REVOKED');
@@ -117,8 +118,8 @@ async function processTurn(id:string,token:string,actor:Actor){
         const res=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model,input,tools,tool_choice:round===3?'none':round===0&&requiredTopic?{type:'function',name:'public_ai_reference'}:'auto',parallel_tool_calls:false,max_output_tokens:5000,store:false,...modelSettings(model)}),signal:AbortSignal.timeout(Math.max(1000,deadline-Date.now()))});
         out=await res.json();
         if(res.ok){await record(id,'model_request',{round:round+1,model,outcome:'response_received',returnedModel:typeof out.model==='string'?out.model.slice(0,100):model});break;}
-        if(round!==0||!modelUnavailable(res.status,out)||modelIndex+1>=models.length)throw Error('MODEL_REQUEST_FAILED');
-        await record(id,'model_request',{round:1,model,outcome:'model_unavailable',status:res.status});
+        if(round!==0||modelIndex+1>=models.length){await record(id,'model_request',{round:round+1,model,outcome:'request_failed',status:res.status,code:String(out?.error?.code||out?.error?.type||'')}).catch(()=>{});throw Error('MODEL_REQUEST_FAILED');}
+        await record(id,'model_request',{round:1,model,outcome:'model_fallback',status:res.status,code:String(out?.error?.code||out?.error?.type||'')});
         model=models[++modelIndex];
         const changed=await db.from(table).update({model,updated_at:new Date().toISOString()}).eq('id',id).eq('status','running');
         if(changed.error)throw Error('AUDIT_WRITE_FAILED');

@@ -24,9 +24,11 @@ const scope=()=>{
  return {id:session.user.id,role,token:session.access_token,key:session.user.id+':'+role};
 };
 const wallDisplay=()=>Boolean(document.fullscreenElement||['cosOperationsFrame','cosITDailyFrame'].some(id=>$(id)?.style.position==='fixed'));
+// Keep the orb hidden while COS is still loading: the robot intro splash, the launch-hold cover, or the pre-sign-in loader.
+const loading=()=>{const sp=$('cos-splash');return Boolean($('sessionLoading')||$('cosLaunchHold')||(sp&&!sp.classList.contains('out')));};
 function minimize(){if(dialog.open)dialog.close();launch.setAttribute('aria-expanded','false');}
 function clear(){generation++;verified=null;lastCheck=0;checking=false;launch.hidden=true;minimize();frame?.remove();frame=null;}
-function updateVisibility(){const s=scope();const visible=!!verified&&s?.key===verified.key&&!wallDisplay();launch.hidden=!visible;if(!visible&&dialog.open)minimize();}
+function updateVisibility(){const s=scope();const visible=!!verified&&s?.key===verified.key&&!wallDisplay()&&!loading();launch.hidden=!visible;if(!visible&&dialog.open)minimize();}
 async function sync(){
  const context=window.TechCheckContext;
  if(!observed&&context?.db?.auth?.onAuthStateChange){observed=true;context.db.auth.onAuthStateChange((_event,session)=>{authSubject=session?.user?.id||null;setTimeout(sync,0);});}
