@@ -9,6 +9,19 @@ const blob=source=>{const bytes=Buffer.from(source);return createHash('sha1').up
 export function beforeCosLookSource(name,source){
  const file=manifest.files.find(item=>item.path===name);
  if(!file)return source;
+ if(name==='FleetDashboard.tsx'){
+  // Reverse only the fallback Fleet refresh permission change before checking the reviewed layout.
+  for(const [from,to] of [
+   ["import {can} from './cosCapabilities';\n",""],
+   [` const manualHealthRefreshEnabled=can(session,'equipment.refresh')&&(
+  session.role==='Owner'&&session.legacyOwner!==false ||
+  session.role==='IT'&&session.legacyOwner===false&&session.features?.fleetAccess===true&&session.productionOwnerUserId==null&&Boolean(readingKey)
+ );`," const manualHealthRefreshEnabled=session.role!=='IT';"],
+  ]){
+   assert.equal(source.split(from).length-1,1,'exact fallback Fleet refresh permission change');
+   source=source.replace(from,to);
+  }
+ }
  if(name==='App.tsx'){
   // Reverse only the proposed Owner equipment shortcut presentation before checking the unchanged approved pins.
   for(const [from,to] of [

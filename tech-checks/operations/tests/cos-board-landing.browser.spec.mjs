@@ -51,7 +51,7 @@ const typeAndSave = async (host, id, value) => {
 
 /** A stand-in for the edit route: it records what was sent and answers the way the server does. */
 async function editServer(page, start = units, flags = {}) {
-  const server = {units: structuredClone(start), sent: [], fail: null, pinNote: null, reads: 0};
+  const server = {units: structuredClone(start), sent: [], fail: null, pinNote: null, reads: 0, checks: 0};
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const edit = (row, field, value, clear) => {
     const hand = {...(row.handEdits || {})};
@@ -71,6 +71,7 @@ async function editServer(page, start = units, flags = {}) {
   await page.route('**/functions/v1/cos-unit-camera-status', async route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = JSON.parse(route.request().postData() || '{}');
+    if (body.path === '/api/unit-camera-status/check-now') server.checks++;
     if (body.path === '/api/unit-camera-status/link-a') {
       server.linked = [...(server.linked || []), body.body];
       server.units = server.units.map(row => row.unit === body.body.unitKey ? {...row, productId: body.body.productId} : row);
@@ -239,6 +240,78 @@ test('Refresh on the board reads the camera feed again and Fleet follows', async
   await inBoard(host, root => root.getElementById('refresh').click());
   await expect.poll(() => toastText(host)).toMatch(/^No newer Star4Live reading yet\. Last read .+\.$/);
   await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera Issues': '1', Unknown: '1', Up: '2'});
+  expect(server.sent).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
+test('Fleet Refresh shows the saved feed before the check responds, shares the active run and follows changes', async ({page}) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus: report, advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '1'});
+  const server = await editServer(page);
+  let grant;
+  const gate = new Promise(resolve => { grant = resolve; });
+  let checks = 0;
+  await page.route('**/functions/v1/cos-unit-camera-status', async route => {
+    if (route.request().method() === 'OPTIONS' || route.request().postDataJSON().path !== '/api/unit-camera-status/check-now') return route.fallback();
+    checks++;
+    await gate;
+    return route.fulfill({headers: {'access-control-allow-origin': '*'}, json: {
+      contract: 'COS_CHECK_NOW_STARTED_V1', started: true, reason: 'started', waitSeconds: 75,
+    }});
+  });
+  const click = () => inBoard(host, root => root.getElementById('refresh').click());
+  server.units = units.map(row => row.unit === 'SPOTTER 002' ? unit(row.unit) : row);
+  await click();
+  await expect.poll(() => checks).toBe(1);
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '0', Up: '2'});
+  grant();
+  await expect.poll(() => toastText(host)).toContain('running in the background');
+  const before = server.reads;
+  await click();
+  await expect.poll(() => server.reads).toBeGreaterThan(before);
+  await expect.poll(() => inBoard(host, root => root.getElementById('refresh').disabled)).toBe(false);
+  server.units = units;
+  await page.clock.fastForward(16000);
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '1', Up: '1'});
+  server.units = units.map(row => row.unit === 'SPOTTER 002' ? unit(row.unit) : row);
+  await page.clock.fastForward(61000);
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '0', Up: '2'});
+  expect(checks).toBe(1);
+  expect(state.errors).toEqual([]);
+});
+
+for (const it of [false, true]) test((it ? 'IT' : 'Owner') + ' sees saved Fleet status update each minute without opening a card or starting checks', async ({page}) => {
+  const {app, state} = await mountFleet(page, it, {cameraStatus: report, advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '1'});
+  const server = await editServer(page);
+  const actions = [];
+  await page.route(/\/functions\/v1\/cos-camera-(recheck|wall)\b/, route => {
+    const headers = {'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST,OPTIONS', 'access-control-allow-headers': '*'};
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    actions.push(route.request().postDataJSON().action);
+    return route.fulfill({headers, json: {cameras: []}});
+  });
+  await page.clock.fastForward(5000);
+  actions.length = 0;
+  server.units = units.map(row => row.unit === 'SPOTTER 002' ? unit(row.unit) : row);
+  await page.clock.fastForward(60000);
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '0', Up: '2'});
+  await expect.poll(() => actions).toEqual(['read']);
+  const reads = server.reads;
+  await inBoard(host, root => { Object.defineProperty(root.ownerDocument, 'visibilityState', {value: 'hidden', configurable: true}); });
+  await page.clock.fastForward(60000);
+  expect(server.reads).toBe(reads);
+  expect(actions).toEqual(['read']);
+  await inBoard(host, root => {
+    delete root.ownerDocument.visibilityState;
+    root.ownerDocument.dispatchEvent(new Event('visibilitychange'));
+    root.ownerDocument.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => actions).toEqual(['read', 'read']);
+  await expect.poll(() => server.reads).toBe(reads + 1);
+  expect(server.checks).toBe(0);
   expect(server.sent).toEqual([]);
   expect(state.errors).toEqual([]);
 });
