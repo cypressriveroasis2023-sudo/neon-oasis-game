@@ -1,8 +1,8 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2.120.1';
-import {actorFor, mayView, inputValid, uuid, displayText, COMPANY_RULES, type Actor} from './policy.ts';
-import {modelChain,modelUnavailable,modelSettings,FLAGSHIP_MODEL,EFFICIENT_MODEL,PUBLIC_TOPICS,validPublicTopic,currentTopic,publicRequest,publicResult,type PublicTopic,type ReferenceSource} from './intelligence.ts';
-import {readVisionFleetHealth} from '../onsite-vision-agent/fleetIntelligence.ts';
+import {actorFor, mayView, inputValid, uuid, displayText, COMPANY_RULES, type Actor} from 'https://raw.githubusercontent.com/cypressriveroasis2023-sudo/neon-oasis-game/089380175080256b77e50f25eae9820a011fd4cf/tech-checks/supabase/functions/cos-ask-vision/policy.ts';
+import {modelChain,modelUnavailable,modelSettings,FLAGSHIP_MODEL,EFFICIENT_MODEL,PUBLIC_TOPICS,validPublicTopic,currentTopic,publicRequest,publicResult,type PublicTopic,type ReferenceSource} from 'https://raw.githubusercontent.com/cypressriveroasis2023-sudo/neon-oasis-game/089380175080256b77e50f25eae9820a011fd4cf/tech-checks/supabase/functions/cos-ask-vision/intelligence.ts';
+import {readVisionFleetHealth} from 'https://raw.githubusercontent.com/cypressriveroasis2023-sudo/neon-oasis-game/089380175080256b77e50f25eae9820a011fd4cf/tech-checks/supabase/functions/onsite-vision-agent/fleetIntelligence.ts';
 
 const url=Deno.env.get('SUPABASE_URL')!;
 const db=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
