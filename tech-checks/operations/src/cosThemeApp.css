@@ -98,7 +98,7 @@ html:not([data-theme='light']) #root#root .operations-shell .operations-team .re
    "I love the icons with the light behind them ... on the tabs and on all the other things"). ----------
    The board's graphite and its glowing icon tiles, on the side menu, the phone bar and every page heading.
    Each area keeps one colour (chrome only, never a status). Looks only; no text or markup changes. */
-html:not([data-theme='light']) #root#root .operations-shell.operations-shell{background:#0b0e14!important}
+html:not([data-theme='light']) #root#root .operations-shell.operations-shell{background:#000!important}
 html:not([data-theme='light']) #root#root .company-shell>.operations-sidebar.operations-sidebar{background:linear-gradient(180deg,#10141c,#0b0e14)!important;border-right:1px solid rgba(216,191,138,.14)!important}
 html:not([data-theme='light']) #root#root .operations-shell :is(.owner-it-main,main){background:transparent}
 /* side menu and phone bar: each icon is a coloured tile with its glow */
