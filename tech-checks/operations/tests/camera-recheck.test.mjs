@@ -16,7 +16,7 @@ const port = (over = {}) => ({id: 3322, unit: 'HELIOS 015', name: 'Helios 015 Ca
 test('a fresh open port lifts Star4Live Offline to Reachable, and says why', () => {
   const s = camState({st: 0, p: 1400}, port(), null, null, NOW, when);
   assert.equal(s.status, 'Reachable'); assert.equal(s.tone, 'warn');
-  assert.match(s.note, /answered on port 1400 at 16:16.*Star4Live says offline since 20:48.*cloud link is down, not the camera/);
+  assert.match(s.note, /answered on port 1400 at 16:16.*Star4Live says offline since 20:48.*Check the monitoring connection/);
 });
 
 test('a port check never overrules Star4Live Online, and never counts when old, closed or missing', () => {
@@ -29,13 +29,13 @@ test('a port check never overrules Star4Live Online, and never counts when old, 
 
 test('a live Recheck wins and is said plainly', () => {
   const live = {id: 3322, name: 'x', port: 1400, open: true, web: 200, star: 'offline', starLive: true, starOnlineAt: '2026-12-14T20:48:09Z', verdict: 'reachable'};
-  const r = camState({st: 0, p: 1400}, null, live, '2026-12-16T16:22:00Z', NOW, when);
-  assert.equal(r.status, 'Reachable'); assert.match(r.note, /at 16:22, but Star4Live still says offline since 20:48/);
-  assert.equal(camState({st: 0, p: 1400}, port(), {...live, verdict: 'online', star: 'online'}, '2026-12-16T16:22:00Z', NOW, when).status, 'Online');
-  const off = camState({st: 1, p: 1400}, port(), {...live, open: false, web: null, verdict: 'offline'}, '2026-12-16T16:22:00Z', NOW, when);
+  const r = camState({st: 0, p: 1400}, null, live, '2026-12-16T16:19:00Z', NOW, when);
+  assert.equal(r.status, 'Reachable'); assert.match(r.note, /at 16:19, but Star4Live still says offline since 20:48/);
+  assert.equal(camState({st: 0, p: 1400}, port(), {...live, verdict: 'online', star: 'online'}, '2026-12-16T16:19:00Z', NOW, when).status, 'Online');
+  const off = camState({st: 1, p: 1400}, port(), {...live, open: false, web: null, verdict: 'offline'}, '2026-12-16T16:19:00Z', NOW, when);
   assert.equal(off.status, 'Offline'); assert.match(off.note, /No answer on port 1400/);
-  assert.match(recheckLine({unit: 'HELIOS 015', checkedAt: '2026-12-16T16:22:00Z', starRead: false, cameras: [live, {...live, verdict: 'online'}]}, when),
-    /^Checked 16:22: 1 online, 1 reachable with Star4Live down\. Star4Live could not be read just now/);
+  assert.match(recheckLine({unit: 'HELIOS 015', checkedAt: '2026-12-16T16:19:00Z', starRead: false, cameras: [live, {...live, verdict: 'online'}]}, when),
+    /^Checked 16:19\. No fresh Star4Live answer\. Kept the saved monitoring status/);
   assert.equal(portKey(' Helios  015 ', 1400), 'HELIOS 015|1400');
 });
 
@@ -77,10 +77,10 @@ test('the client checks what comes back before the card draws it', async () => {
   assert.deepEqual(parsePortChecks({cameras: [port(), {...port(), port: 8080}, {...port(), id: 'x'}]}).map(c => c.id), [3322]);
   assert.throws(() => parsePortChecks({}));
   assert.equal(parseLiveCheck({ok: true, checkedAt: 'nope', cameras: []}), null);
-  const live = parseLiveCheck({ok: true, unit: 'HELIOS 015', checkedAt: '2026-12-16T16:22:00Z', starRead: true, cameras: [{id: 3322, name: 'c', port: 1400, open: true, web: 200, star: 'offline', starLive: true, verdict: 'reachable'}, {id: 1, port: 1400, verdict: 'great'}]});
+  const live = parseLiveCheck({ok: true, unit: 'HELIOS 015', checkedAt: '2026-12-16T16:19:00Z', starRead: true, cameras: [{id: 3322, name: 'c', port: 1400, open: true, web: 200, star: 'offline', starLive: true, verdict: 'reachable'}, {id: 1, port: 1400, verdict: 'great'}]});
   assert.equal(live.cameras.length, 1);
   const sent = [];
-  const f = async (url, init) => { sent.push([url, JSON.parse(init.body), init.headers.Authorization]); return {status: 200, json: async () => ({ok: true, unit: 'HELIOS 015', checkedAt: '2026-12-16T16:22:00Z', cameras: []})}; };
+  const f = async (url, init) => { sent.push([url, JSON.parse(init.body), init.headers.Authorization]); return {status: 200, json: async () => ({ok: true, unit: 'HELIOS 015', checkedAt: '2026-12-16T16:19:00Z', cameras: []})}; };
   assert.equal((await recheckUnit('HELIOS 015', f, 'tok')).ok, true);
   assert.match(sent[0][0], /cos-camera-recheck\?forceFunctionRegion=us-east-1$/); assert.deepEqual(sent[0][1], {action: 'check', unit: 'HELIOS 015'}); assert.equal(sent[0][2], 'Bearer tok');
   assert.deepEqual(await recheckUnit('HELIOS 015', async () => ({status: 403, json: async () => ({error: 'Camera checks are for COS Owner and IT accounts.'})}), 't'), {ok: false, error: 'Camera checks are for COS Owner and IT accounts.'});

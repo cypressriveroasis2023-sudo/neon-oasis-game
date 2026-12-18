@@ -415,6 +415,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       loadSpeakers: () => readSpeakers(),
       // Camera Recheck (James, 16 Dec 2026): COS's own check of each camera's port beside Star4Live, and a live check on a
       // press. Owner and IT; Tech Check cos-camera-recheck only opens the camera's port and asks for its web page.
+      onSavedStatus: () => reread.current(),
       recheck: {read: () => readPortChecks(), check: (unit: string) => recheckUnit(unit)},
       // Reset on each camera row (James, 17 Dec 2026): restart one camera, as its own Restart does. Owner and IT; Tech
       // Check cos-camera-restart checks the camera, the wait between restarts and any firmware update, and logs who asked.

@@ -76,7 +76,7 @@ export type BoardHandEdit = {f: string; b: string; by: string; role: string; at:
 export type BoardChange = BoardHandEdit & {k: string; nm: string};
 
 /** p = the router's forwarded web port for this camera (1400/1500/1600/1700/1900), when COS knows it. */
-export type BoardCamera = {name: string; type: string; model: string; fw: string; st: 1 | 0 | null; lo: number; p?: number};
+export type BoardCamera = {deviceId?: number; name: string; type: string; model: string; fw: string; st: 1 | 0 | null; lo: number; p?: number};
 
 export type BoardMhelpRecord = {
   review?: string;
@@ -279,9 +279,13 @@ function call(feed: UnitCameraStatus, unit: CountUnit | undefined, now: number):
 }
 
 function cameraRows(feed: UnitCameraStatus, now: number): BoardCamera[] {
-  return (feed.cameraList || []).map(camera => {
+  // The server projects both arrays in the same order, including removed rows.
+  const ids = (feed.deviceIds || []).map(Number);
+  const aligned = ids.length === feed.cameraList?.length && ids.every(n => Number.isSafeInteger(n) && n > 0) && new Set(ids).size === ids.length;
+  return (feed.cameraList || []).map((camera, index) => {
     const state = camera.removed ? 'unknown' : presentedCameraState({state: camera.status, observedAt: feed.observedAt}, now, freshWindow(feed));
     return {
+      ...(aligned ? {deviceId: ids[index]} : {}),
       name: camera.name,
       type: camera.removed ? 'Taken off this unit by hand' : camera.atSite === false ? 'In the shop, not at the site' : '',
       model: '', fw: '',

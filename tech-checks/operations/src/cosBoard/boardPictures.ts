@@ -15,7 +15,7 @@ type Deps = {
   squash:(s:string)=>string; riiNo:(s:string)=>string; when:(sec:number)=>string;
   get:(c:WallCamera)=>Promise<string|null>; fallback:(c:WallCamera)=>Promise<Frame|null>;
   slot:(kind:string, job:()=>Promise<Frame|null>, key:string)=>Promise<Frame|null>;
-  reload:()=>Promise<void>; drawWall:()=>void;
+  reload:()=>Promise<void>; drawWall:()=>void; onCapture?:()=>void;
 };
 
 const names=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
@@ -293,6 +293,7 @@ export function makeUnitPictures(d:Deps) {
       messages.delete(id);
       messages.delete(frameKey(v,next));
       if(state.view==='wall') d.drawWall();
+      if(next.kind==='v') d.onCapture?.();
     }catch{
       if(live()) messages.set(id,shown.has(id)?'Update failed. Kept the last picture. Try again.':'No picture came back. Try again.');
     }finally{
