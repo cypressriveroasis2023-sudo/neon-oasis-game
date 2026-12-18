@@ -27,8 +27,8 @@ export const CAMSET_CSS = `
 .camset .cs-dirty{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(127,179,255,.18);color:#9cc4ff}
 .camset .cs-f{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,1.4fr);gap:8px 12px;align-items:center;margin:0 0 6px;font-size:14px}
 .camset .cs-f>span{opacity:.85}
-.camset .cs-f input[type=number],.camset .cs-f input[type=text],.camset .cs-f select,.camset input[type=time]{font:inherit;font-size:15px;padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0b0d12;color:inherit;color-scheme:dark;min-width:0;width:100%;box-sizing:border-box}
-.camset .cs-rng{display:flex;gap:8px;align-items:center}.camset .cs-rng input[type=range]{flex:1;min-width:0;accent-color:var(--cos-lux,#d8bf8a)}
+.camset .cs-f input[type=number],.camset .cs-f input[type=text],.camset .cs-f select,.camset input[type=time]{font:inherit;font-size:15px;padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#02050b;color:inherit;color-scheme:dark;min-width:0;width:100%;box-sizing:border-box}
+.camset .cs-rng{display:flex;gap:8px;align-items:center}.camset .cs-rng input[type=range]{flex:1;min-width:0;accent-color:var(--cos-lux,#9fb3cc)}
 .camset .cs-rng output{min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
 .camset .cs-sw{position:relative;width:52px;height:30px;border-radius:999px;border:0;background:rgba(255,255,255,.18);cursor:pointer;flex:none;justify-self:start}
 .camset .cs-sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}
@@ -58,13 +58,13 @@ export const CAMSET_CSS = `
 .camset .cs-pic svg{position:absolute;inset:0;width:100%;height:100%}
 .camset .cs-pic .cs-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;opacity:.7;text-align:center;padding:10px}
 .camset .cs-pic.drawing{outline:2px solid #f2c14e;cursor:crosshair}
-.camset textarea{width:100%;box-sizing:border-box;min-height:140px;font:12px/1.4 ui-monospace,Menlo,monospace;background:#0b0d12;color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px}
+.camset textarea{width:100%;box-sizing:border-box;min-height:140px;font:12px/1.4 ui-monospace,Menlo,monospace;background:#02050b;color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px}
 .camset details.cs-adv>summary{cursor:pointer;font-size:13px;opacity:.8;margin:8px 0 4px}
 .camset .cs-recent{list-style:none;margin:6px 0 0;padding:0;font-size:13px}
 .camset .cs-recent li{padding:5px 0;border-bottom:1px solid var(--cos-hair,rgba(255,255,255,.06))}
 .camset .cs-clips{margin:0;padding-left:18px;font-size:13px}
 .camset .cs-checked{font-size:13px;color:#b9c7d9;margin:4px 0 12px}
-.camset .cs-plan{margin:12px 0;padding:12px;border:1px solid rgba(216,191,138,.32);border-radius:12px;min-width:0}
+.camset .cs-plan{margin:12px 0;padding:12px;border:1px solid rgba(109,143,191,.32);border-radius:12px;min-width:0}
 .camset .cs-plan h6{font-size:16px;margin:0 0 8px;color:#e5cf9f}
 .camset fieldset{border:0;padding:0;margin:0;min-width:0}
 .camset .cs-plan .cs-x{min-height:40px}.camset .cs-review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:12px}

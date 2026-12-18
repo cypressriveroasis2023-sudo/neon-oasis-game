@@ -154,7 +154,7 @@ export const SCHEDULE_CSS = `
 #schedBody details[open]>summary .sc-more:after,#schedBody .sc-details[open] summary:after{transform:rotate(225deg);margin-top:4px}
 .sc-overview{padding:8px 16px 14px;border-radius:18px;background:linear-gradient(115deg,#1b202b,#10141c 70%,#25232a);border:1px solid var(--cos-lux-soft)}
 .sc-heading{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--cos-lux-strong)}
-.sc-heading .fi{--tone:#d8bf8a;width:30px;height:30px;border-radius:9px}
+.sc-heading .fi{--tone:#9fb3cc;width:30px;height:30px;border-radius:9px}
 .sc-heading .fi svg{width:18px;height:18px}
 .sc-about>div{margin:10px 0;padding:10px 0;border-block:1px solid var(--sc-rule);font-size:14px;color:var(--sc-muted)}
 #schedBody h2{margin:5px 0 2px;color:var(--sc-tone);letter-spacing:-.025em;font-size:clamp(22px,3vw,28px);line-height:1.2}

@@ -33,7 +33,7 @@
 }
 #root#root#root .router-workspace :is(button,a){cursor:pointer;touch-action:manipulation;padding:10px 14px}
 #root#root#root .router-workspace :is(select,input,textarea){
-  font-size:16px!important;font-weight:500!important;background-color:#0b0e14!important;color:var(--cos-ink)!important;
+  font-size:16px!important;font-weight:500!important;background-color:#03060c!important;color:var(--cos-ink)!important;
   border:1px solid #7d7260!important;width:100%;padding:10px 12px;
 }
 #root#root#root .router-workspace select{white-space:nowrap!important;text-overflow:ellipsis;cursor:pointer}
@@ -66,9 +66,9 @@
 .router-workspace .router-icon{display:grid;place-items:center;flex:none}
 .router-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 .router-workspace .panelhead>.ri-router{--tone:#22c3e6;width:46px;height:46px}
-#root#root#root .router-workspace .panelhead>.ri-router svg{width:26px;height:26px;color:#0b0e14!important}
+#root#root#root .router-workspace .panelhead>.ri-router svg{width:26px;height:26px;color:#03060c!important}
 .router-workspace .panelhead>.router-icon,.router-workspace .router-shortcuts .router-icon{
-  color:#0b0e14;border-radius:12px;
+  color:#03060c;border-radius:12px;
   background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
   box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone) 60%,transparent),inset 0 1px 0 #fff7;
 }
@@ -171,7 +171,7 @@
 .router-workspace .router-repair{
   width:min(500px,95vw);max-width:95vw;max-height:90vh;max-height:90dvh;margin:auto;
   overflow:auto;overscroll-behavior:contain;border:1px solid var(--cos-lux-soft);border-radius:20px;
-  padding:0 14px 14px;background:radial-gradient(900px 520px at 70% -10%,#1a1f29,transparent 60%),#07090d;
+  padding:0 14px 14px;background:radial-gradient(900px 520px at 70% -10%,#0e1828,transparent 60%),#07090d;
   color:var(--cos-ink);box-shadow:0 12px 60px #0009;scroll-padding-top:76px;
 }
 .router-workspace .router-repair[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}

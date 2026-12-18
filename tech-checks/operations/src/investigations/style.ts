@@ -21,7 +21,7 @@ export const investigationsCSS=`
 .iv-main textarea{width:100%;box-sizing:border-box;display:block;resize:vertical;border:1px solid #46546a;border-radius:12px;padding:12px;background:#080d14;color:var(--tx);font:16px/1.5 var(--body)}
 .iv-main textarea::placeholder{color:#97a6bc}
 .iv-main :is(textarea,button,a,summary):focus-visible{outline:2px solid var(--cos-lux-strong,#ecd4a3);outline-offset:2px}
-.iv-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:44px;font:650 14.5px var(--body);background:#161b24;color:var(--cos-ink,#f4f6fa);border-radius:11px;border:1px solid var(--cos-lux-soft,#455060);padding:10px 15px;text-align:center;cursor:pointer}
+.iv-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:44px;font:650 14.5px var(--body);background:#0a1220;color:var(--cos-ink,#f4f6fa);border-radius:11px;border:1px solid var(--cos-lux-soft,#455060);padding:10px 15px;text-align:center;cursor:pointer}
 .iv-btn.primary{background:var(--cos-gold-button,#e5c489);color:var(--cos-gold-button-ink,#191206);font-size:15px}
 .iv-btn.alt{border-color:#a04c54;color:#ffb5bf}
 .iv-btn:disabled,.iv-case:disabled{opacity:.56;cursor:default}
