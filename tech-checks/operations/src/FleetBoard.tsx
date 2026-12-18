@@ -23,6 +23,8 @@ const OFF = 'cos.fleetBoard.off';
 const switchedOff = () => { try { return window.localStorage.getItem(OFF) === '1'; } catch { return false; } };
 /** Whether this device shows the board on Fleet: it has before, and it is not switched off. */
 export const boardShownHere = (): boolean => recall() && !switchedOff();
+/** Start fetching the board's code before Fleet is on screen (main.tsx calls this at start-up). Code only: no data is read. */
+export const preloadBoard = (): void => { if (boardShownHere()) void loadBoard().catch(() => {}); };
 
 function Forget() {
   useEffect(() => { remember(false); }, []);
