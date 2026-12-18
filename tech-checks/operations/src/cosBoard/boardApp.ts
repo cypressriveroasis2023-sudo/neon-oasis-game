@@ -362,7 +362,7 @@ const SD_CSS = `
 .sdcam{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--cos-hair,rgba(255,255,255,.07))}
 .sdtxt b{display:block;font-size:14px}.sdtxt span{font-size:13px;opacity:.85}
 .sdpill{padding:4px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
-.sdpill.sd-red{background:#e5484d;color:#fff}.sdpill.sd-amber{background:#f5b33a;color:#1b1408}.sdpill.sd-grey{background:#5b6474;color:#fff}.droplist{display:grid;gap:10px}.droprow{padding:10px 12px;border-radius:12px;background:#151a23;border:1px solid #2a3140}.drophead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.drophead span{color:#9aa7bd;font-size:13px}.dropvid{width:100%;max-height:60vh;margin-top:8px;border-radius:10px;background:#000}.dnclip{margin-top:8px;padding:8px 12px;border-radius:10px;border:1px solid rgba(216,191,138,.45);background:rgba(216,191,138,.12);color:#e6d8b8;font:inherit;font-weight:700;cursor:pointer;text-align:left}.schlist.one{grid-template-columns:1fr}.schpill{font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;background:#202734;color:#cfd6e2;white-space:nowrap}.sch-match .schpill{background:#14532d;color:#bbf7d0}.schrow.sch-match{--v:#3fd27f}.schrow.sch-unlinked{--v:#7a8496}#cardSched .fl.bad{color:#ff8f93}
+.sdpill.sd-red{background:#e5484d;color:#fff}.sdpill.sd-amber{background:#f5b33a;color:#1b1408}.sdpill.sd-grey{background:#5b6474;color:#fff}.droplist{display:grid;gap:10px}.droprow{padding:10px 12px;border-radius:12px;background:#151a23;border:1px solid #2a3140}.drophead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.drophead span{color:#9aa7bd;font-size:13px}.dropvid{width:100%;max-height:60vh;margin-top:8px;border-radius:10px;background:#000}.dropparts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.droppart{min-height:36px;padding:6px 14px}.droppart.on{background:rgba(216,191,138,.22);border-color:rgba(216,191,138,.6);color:#f3e6c6}.dnclip{margin-top:8px;padding:8px 12px;border-radius:10px;border:1px solid rgba(216,191,138,.45);background:rgba(216,191,138,.12);color:#e6d8b8;font:inherit;font-weight:700;cursor:pointer;text-align:left}.schlist.one{grid-template-columns:1fr}.schpill{font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;background:#202734;color:#cfd6e2;white-space:nowrap}.sch-match .schpill{background:#14532d;color:#bbf7d0}.schrow.sch-match{--v:#3fd27f}.schrow.sch-unlinked{--v:#7a8496}#cardSched .fl.bad{color:#ff8f93}
 .schlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin:10px 0}
 .schrow{border-radius:12px;padding:12px 14px;background:#151a23;border:1px solid #2a3140;border-left:5px solid var(--v,#7a8496)}.schrow.sch-gap{--v:#ff5d63}.schrow.sch-extra{--v:#96c9ff}
 .schhead{display:flex;align-items:center;gap:10px}.schhead>div{flex:1;min-width:0}.schhead b{display:block}.schhead small{color:#9aa7bd;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -5260,8 +5260,21 @@ const dropWhen = iso => { const t=Date.parse(iso||""); return isFinite(t) ? when
 function dropRow(d){
   return h("div",{class:"droprow d-"+d.state},
     h("div",{class:"drophead"},h("b",{text:d.camera}),h("span",{text:"Went offline "+dropWhen(d.droppedAt)+(d.backAt ? " · back "+dropWhen(d.backAt) : "")})),
-    d.url ? h("video",{class:"dropvid",controls:true,playsinline:true,preload:"metadata",src:d.url}) : h("p",{class:"note",text:DROP_WORD[d.state] || ""}),
-    d.url ? h("p",{class:"note",text:"The "+Math.round(d.seconds||30)+" seconds of recording just before it went offline, from its SD card."}) : null);
+    d.url ? dropPlayer(d) : h("p",{class:"note",text:DROP_WORD[d.state] || ""}),
+    d.url ? h("p",{class:"note",text:"The "+Math.round(dropSecs(d)||30)+" seconds of recording just before it went offline, from its SD card."}) : null);
+}
+const dropSecs = d => d.parts && d.parts.length>1 ? d.parts.reduce((a,p)=>a+(Number(p.seconds)||0),0) : d.seconds;
+/* 18 Dec 2026: the 30 s comes in up to three 10-second pieces (one long pull ran out of computing time). One player plays
+   them in order, and Part 1 / 2 / 3 jumps to a piece; a clip in one piece plays as before. Same on a desk and a phone. */
+function dropPlayer(d){
+  const parts=(d.parts&&d.parts.length) ? d.parts : [{url:d.url,seconds:d.seconds}];
+  const vid=h("video",{class:"dropvid",controls:true,playsinline:true,preload:"metadata",src:parts[0].url});
+  if(parts.length<2) return vid;
+  let at=0;
+  const btns=parts.map((p,i)=>h("button",{class:"chip droppart"+(i===0?" on":""),type:"button",onclick:()=>go(i,true)},"Part "+(i+1)));
+  function go(i,play){ at=i; vid.src=parts[i].url; btns.forEach((b,k)=>b.classList.toggle("on",k===i)); if(play) vid.play().catch(()=>{}); }
+  vid.addEventListener("ended",()=>{ if(at+1<parts.length) go(at+1,true); });
+  return h("div",{class:"dropplay"},vid,h("div",{class:"dropparts"},...btns));
 }
 function dropBox(v){
   const l=dropsFor(v.k); if(!l.length) return null;

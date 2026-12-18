@@ -178,14 +178,17 @@ export async function readAvigs(fetcher: typeof fetch = fetch, token?: string | 
 }
 
 export type DropClip = {id: number; cameraId: number; unit: string; camera: string; droppedAt: string; backAt: string | null;
-  state: 'waiting' | 'pulled' | 'no_video' | 'failed' | 'gave_up'; error: string | null; seconds: number | null; url: string | null};
+  state: 'waiting' | 'pulled' | 'no_video' | 'failed' | 'gave_up'; error: string | null; seconds: number | null; url: string | null;
+  /** 18 Dec 2026: the 30 s comes as up to three 10-second pieces, in order (only pieces with a link) */
+  parts: {url: string; seconds: number | null}[]};
 const clip = (v: unknown) => typeof v === 'string' && /^https:\/\/goqrnolcvqnirjmzaeyk\.supabase\.co\/storage\/v1\/object\/sign\/incident-review\//.test(v) ? v : null;
 const STATES = new Set(['waiting', 'pulled', 'no_video', 'failed', 'gave_up']);
 export function parseDrops(v: any): DropClip[] | null {
   if (!v || !Array.isArray(v.drops)) return null;
   return v.drops.flatMap((d: any): DropClip[] => typeof d?.id === 'number' && typeof d?.unit === 'string' && typeof d?.camera === 'string' && typeof d?.droppedAt === 'string' && STATES.has(d.state)
     ? [{id: d.id, cameraId: Number(d.cameraId) || 0, unit: d.unit.slice(0, 80), camera: d.camera.slice(0, 80), droppedAt: d.droppedAt.slice(0, 40), backAt: s(d.backAt, 40),
-      state: d.state, error: s(d.error), seconds: typeof d.seconds === 'number' ? d.seconds : Number(d.seconds) || null, url: clip(d.url)}] : []).slice(0, 300);
+      state: d.state, error: s(d.error), seconds: typeof d.seconds === 'number' ? d.seconds : Number(d.seconds) || null, url: clip(d.url),
+      parts: (Array.isArray(d.pieces) ? d.pieces : []).slice(0, 3).flatMap((p: any) => { const url = clip(p?.url); return url ? [{url, seconds: Number(p.seconds) || null}] : []; })}] : []).slice(0, 300);
 }
 export async function readDrops(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: DropClip[]} | {ok: false; status: number}> {
   try {
