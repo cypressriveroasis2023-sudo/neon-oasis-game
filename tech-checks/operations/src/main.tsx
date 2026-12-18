@@ -6,12 +6,15 @@ import ViewErrorBoundary from './ViewErrorBoundary';
 import MhelpLocationImport from './MhelpLocationImport';
 import SimCancelChecklist from './SimCancelChecklist';
 import {preloadBoard} from './FleetBoard';
+import {startLoadProbe} from './loadTiming';
 import './index.css';
 import './shell.css';
 import './companyTheme.css';
 import './cameraHealthOverview.css';
 import './visionAreas.css';
 import './mhelpTicketPrivateSample.css';
+// Times this open on the device itself (More > Load timing). It reads the browser's own timing records and a clock, nothing else.
+startLoadProbe();
 // The approved company workspace is dark, including technician assignment mode.
 document.documentElement.dataset.theme = 'dark';
 // James, 3 Dec 2026: COS always opens on the Fleet board. Camera Health is the board's Cameras tab, and the app keeps the
