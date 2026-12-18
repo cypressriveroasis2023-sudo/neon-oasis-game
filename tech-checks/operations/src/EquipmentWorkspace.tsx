@@ -31,7 +31,7 @@ export default function EquipmentWorkspace({show,initialUnitName=''}:{show:(mess
   return <section className='panel module operations-equipment' aria-label='Equipment Workspace'>
     <div className='panelhead'><h2>Live Equipment Operations</h2><span>COS production registry</span></div>
     <div className='purchase-actions'>
-      <button disabled={busy||!data||uncertain} onClick={()=>edit({modelId:'',unitNumber:'',serialNumber:'',status:'available',currentLocationType:'shop'})}>+ ADD EQUIPMENT UNIT</button>
+      <button disabled={busy||!data||uncertain} onClick={()=>edit({modelId:'',unitNumber:'',serialNumber:'',status:'available',currentLocationType:'shop'})} aria-label='+ ADD EQUIPMENT UNIT' className='cos-eq-add'>+ Add equipment unit</button>
       <button className='secondary' disabled={loading||busy} onClick={()=>void reload()}>{loading?'REFRESHING…':'REFRESH RECORDS'}</button>
       <input aria-label='Search equipment' value={query} onChange={event=>setQuery(event.target.value)} placeholder='Search unit, model, serial, job, site…'/>
       {data&&<span>{data.items.length} production units</span>}
