@@ -91,8 +91,16 @@ async function starInventory(db:any){
   const base=String(host).startsWith("http")?String(host):`https://${host}`;
   const pwd=await loginPassword(password);
   const hardId=(await md5(navigator.userAgent))+navigator.userAgent;
-  const tok=await post(`${base}/openapi/user/account/token/get`,{clientId:"",clientName:"ucs-bs",hardId,password:pwd,passwordVersion:1,platform:navigator.platform||"Supabase Edge",username});
-  const token=tok?.data?.token||tok?.data?.accessToken||tok?.data?.authorization;
+  // James, 18 Dec 2026: at 8:18 AM Star4Live answered the sign-in with no token once, the run failed, and the board
+  // showed 152 units Unknown until the next run 15 minutes later. Ask again, at most twice, before giving up.
+  let token="";
+  for(let attempt=0;attempt<3&&!token;attempt++){
+    if(attempt)await new Promise(r=>setTimeout(r,attempt*3000));
+    try{
+      const tok=await post(`${base}/openapi/user/account/token/get`,{clientId:"",clientName:"ucs-bs",hardId,password:pwd,passwordVersion:1,platform:navigator.platform||"Supabase Edge",username});
+      token=tok?.data?.token||tok?.data?.accessToken||tok?.data?.authorization||"";
+    }catch(e){if(attempt===2)throw e}
+  }
   if(!token)throw new Error("Star4Live login succeeded but no token was returned");
 
   const {data:tracker,error:te}=await db.from("equipment_master")
