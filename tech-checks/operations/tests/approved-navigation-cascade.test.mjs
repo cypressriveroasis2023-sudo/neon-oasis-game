@@ -17,7 +17,10 @@ test('both approved primary navigation layouts use the same selected style',()=>
  assert.match(css,/operations-area-nav button\.cos-approved-selected/);
  assert.match(css,/operations-bottom-nav > button\.cos-approved-selected/);
  assert.doesNotMatch(css,/#root#root|button\.active/);
- assert.equal((css.match(/background:var\(--approved-red\) !important|background: var\(--approved-red\) !important/g)||[]).length,2);
+ // 17 Dec 2026 (James): the selected tab is the lit icon tile, not a red block.
+ assert.equal((css.match(/background:var\(--approved-red\) !important|background: var\(--approved-red\) !important/g)||[]).length,0);
+ assert.match(css,/operations-area-nav button\.cos-approved-selected \{\s*color: #fff !important;[\s\S]*?background: #161b25 !important;/);
+ assert.match(css,/operations-bottom-nav > button\.cos-approved-selected \{color:#fff !important;background:#161b25 !important;\}/);
 });
 test('selection remains presentation only and retains all original primary destinations',()=>{
  assert.deepEqual(approvedPrimaryAreas.map(x=>x.workspace),['Fleet Dashboard','Daily Board','Tech Check','Team','Operations']);

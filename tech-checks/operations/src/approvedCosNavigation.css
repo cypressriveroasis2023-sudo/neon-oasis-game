@@ -1,6 +1,6 @@
 /* Approved Owner navigation only. No Fleet/status/provider/host selectors. */
 #root .operations-shell.cos-approved-shell {
-  --approved-navy: #0d2137;
+  --approved-navy: #1d222b; /* charcoal tab bars (James 17 Dec); red kept for alerts, not the selected tab */
   --approved-red: #c80d24;
   --approved-ink: #15283e;
   --approved-muted: #4d5d71;
@@ -17,11 +17,11 @@
   gap: 12px !important;
 }
 #root .operations-shell.cos-approved-shell .operations-area-nav button.cos-approved-selected {
-  background: var(--approved-red) !important;
-  color: #fff !important;
+  color: #fff !important; /* selected tab is the lit icon tile, not a red block */
+  background: #161b25 !important;
 }
 #root .operations-shell.cos-approved-shell .operations-area-nav button:hover:not(.cos-approved-selected) {
-  background: #223e59 !important;
+  background: #2a313c !important;
   color: #fff !important;
 }
 #root .operations-shell.cos-approved-shell :is(.operations-area-nav,.operations-bottom-nav) svg {
@@ -141,7 +141,7 @@
     line-height:1.2;
     white-space:normal;
   }
-  #root .operations-shell.cos-approved-shell .operations-bottom-nav > button.cos-approved-selected {background:var(--approved-red) !important;color:#fff !important;}
+  #root .operations-shell.cos-approved-shell .operations-bottom-nav > button.cos-approved-selected {color:#fff !important;background:#161b25 !important;}
   #root .operations-shell.cos-approved-shell .operations-sidebar-open {
     width:min(420px,100vw) !important;
     max-width:100vw;
