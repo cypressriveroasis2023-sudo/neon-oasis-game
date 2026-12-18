@@ -16,7 +16,10 @@ const words=document.createElement('div'),title=document.createElement('strong')
 const actions=document.createElement('div');actions.className='cos-vision-dockactions';
 const full=document.createElement('a');full.className='cos-vision-expand';full.href='./ask-vision.html';full.setAttribute('aria-label','Open full Ask Vision workspace');full.textContent='Full';full.title='Full workspace';
 const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Minimize Ask Vision');close.title='Minimize';
-actions.append(full,close);bar.append(brand,actions);dialog.append(bar);document.body.append(launch,dialog);
+actions.append(full,close);bar.append(brand,actions);dialog.append(bar);
+// Orb retired 18 Dec 2026 (James: "center of COS"): Ask Vision now lives in the bottom nav (ApprovedCosNavigation),
+// so the floating orb is no longer mounted and the status polling below does not run. The elements stay built but
+// detached, and the module keeps its handlers inert, so nothing floats over the unit card any more.
 let frame=null,verified=null,scopeKey='',generation=0,lastCheck=0,checking=false,observed=false,authSubject,restoreFocus=null;
 const scope=()=>{
  const context=window.TechCheckContext,session=context?.getSession(),profile=context?.getProfile(),role=context?.getRole(),effective=context?.getEffectiveRole();
@@ -66,4 +69,4 @@ window.addEventListener('techcheck:view-changed',sync);window.addEventListener('
 document.addEventListener('fullscreenchange',sync);
 window.addEventListener('pagehide',clear);
 window.addEventListener('pageshow',sync);
-setInterval(sync,1000);void sync();
+// Orb retired: do not start the visibility/status loop. (Kept: the definitions above, for an easy revert.)
