@@ -27,7 +27,8 @@
 //   COS Owner / IT on their own sign-in {action:'avigs'}      -> those pictures (1-hour links), one per camera
 //   COS Owner / IT on their own sign-in {action:'avsnap', device, port} -> a fresh picture now from one Sniper or CAM V camera
 // Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds"): each run
-// also pulls up to 2 of those, once Star4Live reports the camera online again. The camera cannot be reached while it is
+// also pulls up to 2 of those, once Star4Live reports the camera online again (18 Dec 2026: in three 10-second pieces, each
+// in its own call {action:'drop_piece'} and saved as it finishes). The camera cannot be reached while it is
 // offline; its SD card keeps the recording. Read only at the camera: the same replay the Camera Desk uses.
 import { cardClaim, rotate } from './rotation.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -145,43 +146,76 @@ async function takeWith(db: any, t: Target, u: string, p: string, route: Route =
   return row;
 }
 
-type Drop = { id: number; camera_device_id: number; unit_key: string; camera: string; host: string; port: number; dropped_at: string };
-/* The recording from 35 s to 5 s before the camera dropped (the last seconds are often not written before power goes). */
-async function pullDrop(db: any, d: Drop, c: Cred) {
-  const t = Math.floor(Date.parse(d.dropped_at) / 1000) - BEFORE_S;
+/* Before it went offline, in three 10-second pieces (James, 18 Dec 2026: "Fix and put it live"). One 30 s pull ran the
+   function out of CPU time (HTTP 546 about 23 s in) before it could save, so every try was lost and the clip gave up after 3.
+   Now each piece is pulled in its own call of this function and saved as soon as it is done; the cron call only hands the
+   pieces out, one at a time (a camera plays back one session, and the video comes over the unit's cellular router). */
+const PIECE_S = 10, PIECES = 3, DROPS_BUDGET_MS = 100_000;
+type Drop = { id: number; camera_device_id: number; unit_key: string; camera: string; host: string; port: number; dropped_at: string; piece: number; pw?: number };
+/* One piece of the recording from 35 s to 5 s before the camera dropped (the last seconds are often not written before
+   power goes): piece 1 is 35 to 25 s before, piece 2 25 to 15 s, piece 3 15 to 5 s. */
+async function pullPiece(db: any, d: Drop, c: Cred) {
+  const t0 = Math.floor(Date.parse(d.dropped_at) / 1000) - BEFORE_S, t = t0 + (d.piece - 1) * PIECE_S;
+  const all = passwords(c), first = Number.isInteger(d.pw) && d.pw! >= 0 && d.pw! < all.length ? d.pw! : 0;
+  const order = [first, ...all.map((_, i) => i).filter(i => i !== first)];
   let last = '';
-  for (const p of passwords(c)) {
-    const r = await pullClip(d.host, rtspPort(d.port), '/media/record1', t, CLIP_S, c.username, p, false, 45_000);
+  for (const k of order) {
+    const r = await pullClip(d.host, rtspPort(d.port), '/media/record1', t, PIECE_S, c.username, all[k], false, 30_000);
     if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) {
       last = r.stopReason;
       if (isAuth(last)) continue;
       // the camera answered but had nothing for that time: say so, do not try again
-      if (/-> 4\d\d|-> 5\d\d|duration reached|time budget/i.test(last)) return { id: d.id, state: 'no_video', error: 'No recording on the card for that time' };
-      return { id: d.id, state: 'failed', error: plain(last) };
+      if (/-> 4\d\d|-> 5\d\d|duration reached|time budget/i.test(last)) return { id: d.id, piece: d.piece, state: 'no_video', error: 'No recording on the card for that time' };
+      return { id: d.id, piece: d.piece, state: 'failed', error: plain(last) };
     }
     const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
     const seconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
     const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
     r.aus.length = 0;
     const safe = (v: string) => String(v).replace(/[^A-Za-z0-9_.-]+/g, '_');
-    const path = `drops/${safe(d.unit_key)}/${safe(d.camera)}/before_${t + BEFORE_S}.mp4`;
+    const path = `drops/${safe(d.unit_key)}/${safe(d.camera)}/before_${t0 + BEFORE_S}_p${d.piece}.mp4`;
     const { error } = await db.storage.from(CLIPS).upload(path, new Blob([mp4], { type: 'video/mp4' }), { contentType: 'video/mp4', upsert: true });
-    if (error) return { id: d.id, state: 'failed', error: 'save: ' + error.message };
+    if (error) return { id: d.id, piece: d.piece, state: 'failed', error: 'save: ' + error.message };
     // also in the Camera Desk's saved clips for that unit
     await db.from('incident_review_clips').insert({ camera_device_id: d.camera_device_id, camera: d.camera, begin_unix: t, seconds, path, bytes: mp4.length,
       case_label: 'before-offline' }).then(() => {}, () => {});
-    return { id: d.id, state: 'pulled', error: null, path, bytes: mp4.length, seconds };
+    return { id: d.id, piece: d.piece, state: 'piece', error: null, path, bytes: mp4.length, seconds, pw: k };
   }
-  return { id: d.id, state: 'failed', error: plain(last || 'no picture') };
+  return { id: d.id, piece: d.piece, state: 'failed', error: plain(last || 'no picture') };
 }
-async function runDrops(db: any, c: Cred, n: number) {
-  const { data } = await db.rpc('cos_drop_clips_due_v1', { p_limit: n });
+/** The piece a cron call hands to its own call of this function (checked before anything is asked of a camera). */
+function dropOf(v: any): Drop | null {
+  if (!v || typeof v !== 'object') return null;
+  const d = v as Drop;
+  return Number.isSafeInteger(d.id) && d.id > 0 && Number.isSafeInteger(d.camera_device_id) && typeof d.unit_key === 'string' && typeof d.camera === 'string'
+    && typeof d.host === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(d.host) && Number.isInteger(d.port) && d.port > 0 && d.port < 65536
+    && Number.isInteger(d.piece) && d.piece >= 1 && d.piece <= PIECES && typeof d.dropped_at === 'string' && isFinite(Date.parse(d.dropped_at)) ? d : null;
+}
+async function runDrops(db: any, n: number, secret: string) {
+  const started = Date.now();
+  const { data } = await db.rpc('cos_drop_clips_due_v2', { p_limit: n });
   const out: unknown[] = [];
-  for (const d of (data ?? []) as Drop[]) {     // one at a time: a camera plays back one session
-    let row: any;
-    try { row = await pullDrop(db, d, c); } catch (e) { row = { id: d.id, state: 'failed', error: plain(e) }; }
-    await db.rpc('cos_drop_clip_save_v1', { p_row: row });
-    out.push({ camera: d.camera, state: row.state });
+  for (const d0 of (data ?? []) as Drop[]) {     // one camera at a time
+    let d: Drop = { ...d0 }, state = 'waiting', got = 0;
+    while (d.piece <= PIECES && Date.now() - started < DROPS_BUDGET_MS) {
+      const r = await fetch(URL_ + '/functions/v1/cos-camera-wall', { method: 'POST', signal: AbortSignal.timeout(50_000),
+        headers: { 'Content-Type': 'application/json', 'x-region': 'us-east-1', 'x-camera-cron-secret': secret },
+        body: JSON.stringify({ action: 'drop_piece', drop: d }) }).catch(() => null);
+      const j = r?.ok ? await r.json().catch(() => null) : null;
+      if (!j || typeof j.state !== 'string') {
+        // that call stopped before it could save (546 = it ran out of computing time): this counts as a try
+        const error = !r ? 'COS stopped waiting for the camera' : r.status === 546 ? 'COS ran out of computing time on this piece' : 'COS could not pull this piece (' + r.status + ')';
+        const { data: s } = await db.rpc('cos_drop_clip_piece_save_v1', { p_row: { id: d.id, piece: d.piece, state: 'failed', error } });
+        state = typeof s === 'string' ? s : state;
+        break;
+      }
+      state = j.state;
+      if (j.piece !== 'piece') break;
+      got++;
+      if (state !== 'waiting') break;
+      d = { ...d, piece: d.piece + 1, pw: Number.isInteger(j.pw) ? j.pw : d.pw };
+    }
+    out.push({ camera: d.camera, state, pieces: got });
   }
   return out;
 }
@@ -239,9 +273,17 @@ Deno.serve(async request => {
       if(save||n!==1) return reply({error:'No confirmed capture time.'},502);
       return reply({ ok: true, row });
     }
-    if (action === 'drops') return reply({ ok: true, drops: await runDrops(db, c0, Number(body.n) || 2) });
+    if (action === 'drops') return reply({ ok: true, drops: await runDrops(db, Math.min(6, Math.max(1, Number(body.n) || 2)), secret) });
+    if (action === 'drop_piece') {
+      const d = dropOf(body.drop); if (!d) return reply({ error: 'bad piece' }, 400);
+      let row: any;
+      try { row = await pullPiece(db, d, c0); } catch (e) { row = { id: d.id, piece: d.piece, state: 'failed', error: plain(e) }; }
+      const { data: state, error } = await db.rpc('cos_drop_clip_piece_save_v1', { p_row: row });
+      if (error) return reply({ error: 'save failed' }, 502);
+      return reply({ ok: true, state, piece: row.state, seconds: row.seconds ?? null, pw: row.pw ?? null });
+    }
     if (action === 'run') {
-      const drops = runDrops(db, c0, 2).catch(() => []);
+      const drops = runDrops(db, 2, secret).catch(() => []);
       const { data: targets, error } = await db.rpc('cos_wall_targets_v1', { p_limit: BATCH, p_camera: null });
       if (error) return reply({ ok: false, error: 'targets_failed' }, 502);
       const list = (targets ?? []) as Target[];
@@ -323,14 +365,18 @@ Deno.serve(async request => {
     const { data, error } = await db.rpc('cos_drop_clips_read_v1');
     if (error) return reply({ error: 'The offline clips are unavailable right now.' }, 503);
     const rows = ((data ?? []) as any[]).map(r => r.cos_drop_clips_read_v1 ?? r);
-    const paths = rows.filter(r => r.path).map(r => r.path);
+    const parts = (r: any) => (Array.isArray(r.pieces) ? r.pieces : []).filter((p: any) => p && typeof p.path === 'string');
+    const paths = [...new Set(rows.flatMap(r => [...(r.path ? [r.path] : []), ...parts(r).map((p: any) => p.path)]))];
     const urls = new Map<string, string>();
     for (let k = 0; k < paths.length; k += 100) {
       const { data: signed } = await db.storage.from(CLIPS).createSignedUrls(paths.slice(k, k + 100), 3600);
       for (const x of signed ?? []) if (x.signedUrl && x.path) urls.set(x.path, x.signedUrl);
     }
     return reply({ drops: rows.map(r => ({ id: r.id, cameraId: r.cameraId, unit: r.unit, camera: r.camera, droppedAt: r.droppedAt, backAt: r.backAt,
-      state: r.state, error: r.error, seconds: r.seconds, url: r.path ? urls.get(r.path) ?? null : null })) });
+      // 18 Dec 2026: the 30 s comes as up to three 10-second pieces, in order; url and seconds stay the first piece's, so an
+      // older board that plays only url says how long that one is (the board adds the pieces up itself)
+      state: r.state, error: r.error, seconds: parts(r).length ? parts(r)[0].seconds ?? null : r.seconds, url: r.path ? urls.get(r.path) ?? null : null,
+      pieces: parts(r).map((p: any) => ({ url: urls.get(p.path) ?? null, seconds: p.seconds ?? null })) })) });
   }
   if (action === 'snap') {
     const skip=await timedClaim(); if(skip) return skip;
