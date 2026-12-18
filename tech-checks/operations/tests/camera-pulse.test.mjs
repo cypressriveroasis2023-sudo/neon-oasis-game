@@ -1,12 +1,25 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mergePulses,pulseAnswer,pulseUnit,readPulse,FRAME_TTL,PULSE_TTL} from '../src/cameraPulse.ts';
+import {frameClaimSeconds} from '../../supabase/functions/cos-camera-pulse/renewal.ts';
 const now=Date.parse('2026-12-18T16:30:00Z');
 const iso=(offset=0)=>new Date(now+offset).toISOString();
 const row={id:81,unit:'TEST 121',pid:'121',ip:'203.0.113.11',port:1400,at:iso(),direct:true,frameAt:iso(),star:'offline',misses:0};
 const unit={k:row.unit,s:'v',pl:'field',pid:row.pid,ip:row.ip,n:1,on:0,off:1,t:now/1000-60,vd:'down'};
 const cam={deviceId:row.id,p:row.port,st:0,name:'Test 1',type:''};
 const map=(...rs)=>mergePulses(new Map(),rs,now);
+test('an offline provider and a live camera renew before the verified picture expires',()=>{
+  // Reproduce Helios 011: a 285-second-old picture at the next direct check.
+  for(const age of [0,60_000,120_000,164_999]) assert.equal(frameClaimSeconds(iso(-age),false,now),null);
+  for(const age of [165_000,180_000,285_000]) {
+    const prior=iso(-age);
+    assert.equal(frameClaimSeconds(prior,false,now),165);
+    assert.equal(pulseAnswer({...row,frameAt:prior},now).st,1);
+  }
+  assert.equal(pulseAnswer({...row,frameAt:iso(-FRAME_TTL)},now).st,null);
+  assert.equal(frameClaimSeconds(iso(-1000),true,now),15);
+  for(const bad of [null,'invalid',iso(5000)]) assert.equal(frameClaimSeconds(bad,false,now),270);
+});
 test('all three pairs count, preserving the original provider answer and raw feed',()=>{
   for (const r of [row,{...row,star:'online',direct:false},{...row,star:'online',frameAt:null}]){
     const result=pulseUnit(unit,[cam],map(r),now);
