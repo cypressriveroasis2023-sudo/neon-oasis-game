@@ -469,7 +469,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs, history: firmwareHistory},
       motion: {read: (hours: number) => readMotion(hours), flag: (cameraId: number, begin: number, on: boolean, note?: string | null) => flagMotion(cameraId, begin, on, note)},
       // Video wall (James, 11 Dec 2026): each Alibi camera's last picture; a new one on tap. Owner and IT only.
-      wall: {read: () => readWall(), snap: (cameraId: number) => snapWall(cameraId), avsnap: (device: number, port: number) => snapAvig(device, port), drops: () => readDrops(), thumb: (cameraId: number, takenAt: string, jpeg: Blob) => saveWallThumb(cameraId, takenAt, jpeg), picture: (url: string) => loadWallPicture(url), recons: () => readRecons(), reconPic: (id: number) => loadReconPicture(id), avigs: () => readAvigs()},
+      wall: {read: () => readWall(), snap: (cameraId: number, autoPid?: string) => snapWall(cameraId, undefined, undefined, autoPid), avsnap: (device: number, port: number, autoPid?: string) => snapAvig(device, port, undefined, undefined, autoPid), drops: () => readDrops(), thumb: (cameraId: number, takenAt: string, jpeg: Blob) => saveWallThumb(cameraId, takenAt, jpeg), picture: (url: string) => loadWallPicture(url), recons: () => readRecons(), reconPic: (id: number) => loadReconPicture(id), avigs: () => readAvigs()},
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
       // The one command COS sends to InHand: restart this unit's router (Owner and IT; the server checks every rule).
       onRouterRestart: (unit: string) => restartRouter(unit),
