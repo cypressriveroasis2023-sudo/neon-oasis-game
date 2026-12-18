@@ -14,6 +14,7 @@ import {approvedArea,approvedWorkspaceLabel} from './approvedCosNavigation';
 import './approvedCosNavigation.css';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, openLegacy } from './api';
+import {openAskVision} from './visionDoor';
 import {useOperationsSession} from './useOperationsSession';
 import TvSignedOutBoard from './TvSignedOutBoard';
 import ItTechChecksDoor from './ItTechChecksDoor';
@@ -238,8 +239,8 @@ function OwnerApp() {
       try{const response=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+position.coords.latitude+'&longitude='+position.coords.longitude+'&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto');if(!response.ok)throw new Error('Weather unavailable');const data=await response.json();if(!data.current||!Number.isFinite(data.current.temperature_2m))throw new Error('Weather unavailable');setWeather(data.current);setWeatherStatus('Current location');}catch{setWeather(null);setWeatherStatus('Weather unavailable');}
     },()=>{setWeather(null);setWeatherStatus('Enable local weather');},{enableHighAccuracy:false,timeout:10000,maximumAge:300000});
   },[]);
-  // Ask Vision button (18 Dec 2026, James: "center of COS"): leave the app and open the full Ask Vision page.
-  const openVision=useCallback(()=>{const page=new URL('../../ask-vision.html',window.location.href).href;try{(window.top||window).location.assign(page);}catch{window.location.assign(page);}},[]);
+  // Ask Vision button (18 Dec 2026, James: "center of COS"): the full Ask Vision page, over COS (visionDoor.ts).
+  const openVision=useCallback(()=>{openAskVision();},[]);
   const navigate=useCallback(guardCurrent((name:string)=>{
     name=canonicalWorkspace(name);
     setTrackerConnectionOpen(false);
