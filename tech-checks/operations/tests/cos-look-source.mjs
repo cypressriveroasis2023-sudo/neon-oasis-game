@@ -19,6 +19,9 @@ export function beforeCosLookSource(name,source){
    // InHand Routers page draws its own header (15 Dec 2026, ed71f5a2): the description line it dropped and the header test it added.
    ["  'Camera Health':'Live camera status and existing diagnostics.',\n  'Victron VRM':","  'Camera Health':'Live camera status and existing diagnostics.',\n  'InHand Routers':'Router inventory, IP addresses and timestamped management-port observations.',\n  'Victron VRM':"],
    ["active!=='Fleet Dashboard'&&active!=='InHand Routers'&&(active!=='Camera Health'||route.diagnostics)","active!=='Fleet Dashboard'&&(active!=='Camera Health'||route.diagnostics)"],
+   // Back to More from a tool opened there (17 Dec 2026): its import and the one line that draws it.
+   ["import {MoreBack} from './MoreBack';\n",""],
+   ["      <MoreBack active={active} navigate={navigate} show={!fleetOnly&&!dailyOnly}/>\n",""],
   ]){
    assert.equal(source.split(from).length-1,1,'exact Owner shortcut change');
    source=source.replace(from,to);
