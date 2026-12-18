@@ -20,7 +20,10 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   // Reviewed extension: the COS robot opening intro (James, 17 Dec 2026).
   const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261217"></script>\n';
   assert.equal(html.split(introTag).length-1,1);
-  const originalHost=html.replace(introTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=phone-jobs-20261208"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
+  // Reviewed extension: the robotic "Vision" voice for the opening intro (James, 17 Dec 2026).
+  const voiceTag='      <script src="./cos-intro/voice.js?v=vision-voice-20261217"></script>\n';
+  assert.equal(html.split(voiceTag).length-1,1);
+  const originalHost=html.replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=phone-jobs-20261208"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
   assert.equal(html.split('verified-it-fleet-host.js?v=it-fleet-parity-20261022').length-1,1);
