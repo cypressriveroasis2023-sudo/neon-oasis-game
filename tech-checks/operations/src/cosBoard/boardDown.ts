@@ -91,17 +91,35 @@ export function downView(data, nowMs = Date.now()){
   const today = d.today && typeof d.today === "object" ? d.today : {};
   const flapKeys = new Set(repeat.map(r => r.key));
   for(const u of down) u.repeat = flapKeys.has(u.key);
+  // The watch is not checking (switched off, or its newest check is old): its list is a snapshot, not "now".
+  const newest = Math.max(0, ...down.map(u => u.lastCheck || 0));
+  const stale = mode === "off" || (newest > 0 && nowMs - newest > WATCH_STALE_MS) ? {since: newest, off: mode === "off"} : null;
   return {
-    at: ms(d.at), mode: modeWords(mode), live,
+    at: ms(d.at), mode: modeWords(mode), live, stale,
     counts: {down: down.length, checking: checking.length, standing: standing.length, repeat: repeat.length,
       downToday: Number(today.down) || 0, backToday: Number(today.back) || 0, emailsToday: Number(today.emails) || 0},
     down, checking, standing, repeat, recent, emails: sent, restarts,
   };
 }
 
-/** The tab's label (short, so the tab row still fits a phone): the number is units down now plus units that keep dropping, so it is never 0 while one flaps. */
-export function tabLabel(view){
+/* ---------- A paused watch is a snapshot (James, 18 Dec 2026: "Why is this showing offline in alerts but online when I click it??") ----------
+   The watch was switched off on 16 Dec and its six open outages stayed on the tab as "down now" with a growing timer,
+   while two of them (Sniper 148, Spotter 196) had come back. When the watch is off, or has not checked for
+   WATCH_STALE_MS, the tab takes "down now" from the Board's live reading instead: see alignWithBoard. */
+export const WATCH_STALE_MS = 30 * 60000;
+const dayClock = t => new Date(t).toLocaleString("en-US", {timeZone: "America/Chicago", weekday: "short", hour: "numeric", minute: "2-digit"});
+/** One line saying the watch is not checking, or "" when it is. */
+export function staleWords(view){
+  if(!view || !view.stale) return "";
+  const since = view.stale.since ? " since " + dayClock(view.stale.since) : "";
+  return (view.stale.off ? "The down-unit watch is switched off and has not checked" : "The down-unit watch has not checked") + since + ". Down now comes from the Board.";
+}
+
+/** The tab's label (short, so the tab row still fits a phone): the number is units down now plus units that keep dropping, so it is never 0 while one flaps.
+ *  While the watch is not checking, the number is the Board's own down count (`boardDown`), or none until the Board has read. */
+export function tabLabel(view, boardDown = null){
   if(!view) return "Alerts";
+  if(view.stale) return boardDown ? "Alerts " + boardDown : "Alerts";
   const n = view.counts.down + view.repeat.filter(r => !view.down.some(d => d.key === r.key)).length;
   return n ? "Alerts " + n : "Alerts";
 }
@@ -193,17 +211,25 @@ export function decisions(view, nowMs = Date.now()){
    - units the Board has down that the watch does not list get one card of their own, so nothing down is missing here.
 
    Pure. `board.placeOf(unit)` answers "shop", "field" or "" (not found); `board.down` is the Board's down list. */
-export function alignWithBoard(cards, board){
+export function alignWithBoard(cards, board, stale = null){
   const list = Array.isArray(cards) ? cards : [];
   if(!board || typeof board.placeOf !== "function") return list;
-  const named = new Set();
+  const named = new Set(), backUp = [];
   const out = list.map(c => {
     if(c.group){ for(const n of c.group) named.add(board.keyOf(n)); return c; }
     named.add(board.keyOf(c.unit));
-    if(board.placeOf(c.unit) !== "shop") return c;
-    return {...c, tone: "info", rank: 6, title: "In the shop on the Board", shop: true,
+    if(board.placeOf(c.unit) === "shop") return {...c, tone: "info", rank: 6, title: "In the shop on the Board", shop: true,
       todo: "Nothing. The Board has this unit in the shop, so it is not counted as down. It leaves this list when mHelp shows it in the shop too.", to: [], cc: []};
-  });
+    // A watch that is not checking cannot say a unit is down now. The Board's live reading decides.
+    if(stale && typeof board.statusOf === "function" && ["up", "issues"].includes(board.statusOf(c.unit))){ backUp.push(c.unit); return null; }
+    return c;
+  }).filter(Boolean);
+  if(backUp.length){
+    out.push({key: "board-up", unit: backUp.length + " back up on the Board", site: "", tone: "info", rank: 5.5,
+      title: "Up now", what: backUp.join(", "),
+      todo: "Nothing. The watch had " + (backUp.length === 1 ? "this unit" : "these units") + " down when it last checked" + (stale.since ? " (" + dayClock(stale.since) + ")" : "") + ". The Board's live reading shows " + (backUp.length === 1 ? "it" : "them") + " up.",
+      group: backUp});
+  }
   const missing = (Array.isArray(board.down) ? board.down : []).filter(u => u && u.name && !named.has(board.keyOf(u.name)));
   if(missing.length){
     out.push({key: "board-down", unit: missing.length + " more down on the Board", site: "", tone: "warn", rank: 2.5,
