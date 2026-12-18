@@ -1,7 +1,7 @@
 /* COS opening intro (James, 17 Dec 2026): Vision, the COS robot, fades in, a red target locks on his left eye, the camera
    pushes into it and it settles into the COS eye above "COS", which then looks around while COS loads. The bar follows the
    real steps: sign-in, then the board's own data-cos-board (loading / cameras / official), the same signal
-   cos-launch-hold.js waits on. The full intro plays on every open (James, 17 Dec 5:21 PM: "force it"). There is no skip (18 Dec). It never takes clicks (pointer-events:none), never shows in a frame or under
+   cos-launch-hold.js waits on. The full intro plays on the first open of each day and the short one after that (James, 18 Dec 6:44 AM, chose it over full on every open, which he had asked for on 17 Dec). The robot voice follows the full intro only. There is no skip (18 Dec). It never takes clicks (pointer-events:none), never shows in a frame or under
    automation, stays up while COS signs in or holds for the board (so the older splash is never seen), and leaves the sign-in screen as soon as the logo is up. Pictures: ./cos-intro/. */
 (function(){
   if (window.top !== window || navigator.webdriver || !document.body) return;
@@ -181,7 +181,7 @@
      If the sign-in stalls past 15 s the robot says so, and a tap then loads COS again. */
   var stalled = false;
   document.addEventListener('pointerdown', function(){ if (!gone && stalled) location.reload(); }, { capture: true });
-  COSSplash.start({ mode: 'full' });
+  COSSplash.start({});
   step(8, 'Waking the sentinel\u2026', 'core systems');
   var iv = setInterval(function(){
     var now = Date.now();

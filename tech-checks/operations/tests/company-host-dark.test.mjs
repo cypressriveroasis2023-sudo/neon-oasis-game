@@ -18,7 +18,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const startHereTag='    <script type="module" src="./start-here/host.js?v=big-tiles-v1"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   // Reviewed extension: the COS robot opening intro (James, 17 Dec 2026).
-  const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261218"></script>\n';
+  const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261218b"></script>\n';
   assert.equal(html.split(introTag).length-1,1);
   // Reviewed extension: the robotic "Vision" voice for the opening intro (James, 17 Dec 2026).
   const voiceTag='      <script src="./cos-intro/voice.js?v=vision-voice-20261217"></script>\n';
