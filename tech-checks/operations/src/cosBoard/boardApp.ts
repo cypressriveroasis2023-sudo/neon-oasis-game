@@ -4454,6 +4454,9 @@ $("tabActivity").addEventListener("click",()=>setView("activity"));
 if(hooks && typeof hooks.onTechCheck==="function") $("tabTech").addEventListener("click",()=>hooks.onTechCheck(MG.on===true || MG.state!=="failed")); else $("tabTech").hidden = true;
 const WALL = { cams:null, drops:null, at:0, f:"field", q:"", open:null, aopen:null, busy:false, msg:"", io:null, readId:0, closed:false };
 const pictures=makeUnitPictures({root,state:S,wall:WALL,api:hooks?.wall,h,squash:s=>squash(s),riiNo:s=>riiNo(s),when,
+  canAuto:v=>S.can===true && !!S.mh && !v.identityHold && !!checkPid(v) && v.place==="field" && v.mh?.rec?.place==="field" &&
+    !v.mh.rec.review && !v.mh.rec.flag && !notMonitored(v.mh.rec),
+  idle:()=>!S.busy && !S.form && !S.section && !WALL.busy && S.ccRun?.state!=="run",
   get:wallGet,fallback:wallFallback,slot:wallSlot,reload:loadWall,drawWall,onCapture:()=>{ if(!WALL.closed) render(); }});
 cleanups.push(()=>{
   WALL.closed=true; checkGeneration++; portRequest++; rechecks.clear(); pictures.destroy(); clearTimeout(WALL.warmT); clearTimeout(WALL.allT);
@@ -4495,7 +4498,11 @@ cleanups.push(()=>clearInterval(fixTick));
 const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
 void loadDown(); void loadSd(); void loadWall(); void loadFoot(); void loadMotion();
-const wallTick=setInterval(()=>{ void loadWall(); }, 20*60000);
+// Read the saved wall only. Opening a unit card controls its separate, single-camera timer.
+const wallTick=setInterval(()=>{ if(document.visibilityState==="visible") void loadWall(); }, 15*60000);
+onDoc("visibilitychange",()=>{
+  if(document.visibilityState==="visible" && WALL.at && Date.now()-WALL.at>=15*60000) void loadWall();
+});
 cleanups.push(()=>clearInterval(wallTick));
 const sdTick=setInterval(()=>{ void loadSd(); }, 15*60000);
 cleanups.push(()=>clearInterval(sdTick));
@@ -4508,7 +4515,7 @@ cleanups.push(()=>clearInterval(dnTick));
    nothing here sends an email or changes the watch. */
 /* ---------- Video wall (James, 11 Dec 2026) ----------
    "I want to be able to view the cameras last image on each camera. Is there a way to get a video wall and see what is up
-   or down?" Every Alibi camera's last picture (refreshed about every 2 hours, and on tap), with that camera's own up/down
+   or down?" Every Alibi camera's last picture, with that camera's own up/down
    from the board's reading. Pictures load only as they scroll into view. Read-only at the cameras. */
 async function loadWall(){
   if(!hooks?.wall?.read || WALL.closed) return;
@@ -4597,9 +4604,19 @@ const wallOld = iso => { const t=Date.parse(iso||""); return !isFinite(t) || Dat
    longer throws them away; the whole list loads ahead of the scroll, the ones on screen first. */
 const WALL_DECODE_AT_ONCE = 3, WALL_FETCH_AT_ONCE = 8, WALL_CACHE = "cos-wall-v1";
 const wallKey = c => c.id+"@"+(c.takenAt||"");
-function wallCacheReq(key){ return new Request(location.origin+"/__cos_wall__/"+encodeURIComponent(key)); }
-async function wallCacheGet(key){ try{ if(typeof caches==="undefined") return null; const c=await caches.open(WALL_CACHE); const r=await c.match(wallCacheReq(key)); return r ? URL.createObjectURL(await r.blob()) : null; }catch(_){ return null; } }
-async function wallCachePut(key, blob){ try{ if(typeof caches==="undefined" || !blob) return; const c=await caches.open(WALL_CACHE); await c.put(wallCacheReq(key), new Response(blob,{headers:{"content-type":"image/jpeg"}})); }catch(_){} }
+// New pictures only replace the last good JPEG for this camera. Read older browser
+// versions' timestamped entries if present, but don't add a permanent copy each minute.
+async function wallCacheGet(camera){
+  try{
+    if(typeof caches==="undefined") return null;
+    const cache=await caches.open(WALL_CACHE);
+    let r=await cache.match(wallLastReq(camera.id));
+    if(!r || r.headers.get("x-cos-at")!==camera.takenAt){
+      r=await cache.match(location.origin+"/__cos_wall__/"+encodeURIComponent(wallKey(camera)));
+    }
+    return r ? URL.createObjectURL(await r.blob()) : null;
+  }catch(_){ return null; }
+}
 /* One camera's picture as a blob: URL (null if none could be had). Shared by the tiles, the big view, the TV and the card. */
 function wallGet(c){
   if(!c || !c.url) return Promise.resolve(null);
@@ -4608,13 +4625,13 @@ function wallGet(c){
   const have=WALL.pics.get(key); if(have) return Promise.resolve(have);
   const busy=WALL.wait.get(key); if(busy) return busy;
   const job=(async()=>{
-    let src=await wallCacheGet(key);
-    if(!src && c.thumb && hooks && hooks.wall && typeof hooks.wall.picture==="function"){ src=await wallSlot("fetch", async()=>{ try{ const b=await hooks.wall.picture(c.thumb); if(!b) return null; void wallCachePut(key,b); void wallLastPut(c.id,c.takenAt,b); return URL.createObjectURL(b); }catch(_){ return null; } }, key); }
+    let src=await wallCacheGet(c);
+    if(!src && c.thumb && hooks && hooks.wall && typeof hooks.wall.picture==="function"){ src=await wallSlot("fetch", async()=>{ try{ const b=await hooks.wall.picture(c.thumb); if(!b) return null; void wallLastPut(c.id,c.takenAt,b); return URL.createObjectURL(b); }catch(_){ return null; } }, key); }
     if(!src){
       // the fast decoder runs with the downloads (8 at once); only a phone without it uses the slow player queue (3)
       let made=await wallSlot("fetch", ()=>wallFrameFast(c.url).catch(()=>null), key);
       if(!made) made=await wallSlot("decode", ()=>wallFrameSlow(c.url).catch(()=>null), key);
-      if(made){ src=URL.createObjectURL(made); void wallCachePut(key,made); void wallLastPut(c.id,c.takenAt,made);
+      if(made){ src=URL.createObjectURL(made); void wallLastPut(c.id,c.takenAt,made);
         if(hooks && hooks.wall && typeof hooks.wall.thumb==="function" && c.takenAt) hooks.wall.thumb(c.id, c.takenAt, made).then(u=>{ if(u) c.thumb=u; }).catch(()=>{}); }
     }
     if(src){ WALL.pics.set(key, src); wallRemember(c, src); }
@@ -4647,7 +4664,11 @@ function wallRemember(c, src){
   if(had && had.at && at && Date.parse(had.at)>Date.parse(at)) return;
   WALL.last.set(c.id,{src, at, key:wallKey(c)});
   // the picture it replaced is let go a minute later (tiles still showing it keep their copy)
-  if(had && had.key && had.key!==wallKey(c)) setTimeout(()=>{ if(WALL.pics && WALL.pics.get(had.key)===had.src) WALL.pics.delete(had.key); },60000);
+  if(had && had.key && had.key!==wallKey(c)) setTimeout(()=>{
+    if(WALL.pics?.get(had.key)!==had.src || WALL.last?.get(c.id)?.src===had.src) return;
+    WALL.pics.delete(had.key);
+    if(!pictures.retains(had.src)) URL.revokeObjectURL(had.src);
+  },60000);
 }
 function wallLastReq(id){ return new Request(location.origin+"/__cos_wall__/last-"+encodeURIComponent(String(id))); }
 async function wallLastPut(id, at, blob){ try{ if(typeof caches==="undefined" || !blob || !at) return; const c=await caches.open(WALL_CACHE); const old=await c.match(wallLastReq(id));
@@ -4939,7 +4960,7 @@ function drawWall(){
   };
   const kids=[
     h("div",{class:"wtop"},h("h2",{text:"Video wall"}),
-      h("p",{class:"note",text:"Each Alibi, Sniper and CAM V camera's last picture, about every 30 minutes, and each Recon detector's last photo. A Sniper or CAM V that sends no picture shows its last Watchful alarm picture instead. The numbers are units, the same as the board. Each picture's tag is that camera's own reading. Tap a picture to see it big or take a new one."})),
+      h("p",{class:"note",text:"Eligible Field cameras refresh about every 15 minutes. Open a unit card for 60-second updates from the selected camera. Recon shows its latest event photo. A Sniper or CAM V that sends no picture shows its last Watchful alarm picture instead. The numbers are units, the same as the board. Each picture's tag is that camera's own reading. Tap a picture to see it big or take a new one."})),
     h("div",{class:"wstats"},
       h("div",{class:"wstat w-down"},h("b",{text:String(bc.down)}),h("span",{text:"Down"})),
       h("div",{class:"wstat w-unknown"},h("b",{text:String(bc.unknown)}),h("span",{text:"Unknown"})),

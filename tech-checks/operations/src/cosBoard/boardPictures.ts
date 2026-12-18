@@ -9,13 +9,16 @@ type Wall = {cams:WallCamera[]|null; avigs?:AvPic[]; recons?:ReconPic[]; memo?:u
   rpics?:Map<number,string>; apics?:Map<string,string>};
 type Deps = {
   root:ShadowRoot; state:{vmap?:Record<string,Unit>; openId:string|null; view:string}; wall:Wall;
-  api:{snap:typeof snapWall; avsnap:typeof snapAvig; avigs:typeof readAvigs; recons:typeof readRecons;
+  api:{snap:(id:number,autoPid?:string)=>ReturnType<typeof snapWall>;
+    avsnap:(device:number,port:number,autoPid?:string)=>ReturnType<typeof snapAvig>;
+    avigs:typeof readAvigs; recons:typeof readRecons;
     reconPic:(id:number)=>Promise<Blob|null>};
   h:(tag:string, attrs:Record<string,unknown>|null,...kids:unknown[])=>HTMLElement;
   squash:(s:string)=>string; riiNo:(s:string)=>string; when:(sec:number)=>string;
   get:(c:WallCamera)=>Promise<string|null>; fallback:(c:WallCamera)=>Promise<Frame|null>;
   slot:(kind:string, job:()=>Promise<Frame|null>, key:string)=>Promise<Frame|null>;
   reload:()=>Promise<void>; drawWall:()=>void; onCapture?:()=>void;
+  canAuto:(v:Unit)=>boolean; idle:()=>boolean;
 };
 
 const names=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
@@ -58,6 +61,7 @@ export function makeUnitPictures(d:Deps) {
   const shown=new Map<string,Frame>(), loading=new Map<string,Promise<Frame|null>>();
   const messages=new Map<string,string>(), busy=new Set<string>();
   let observer:IntersectionObserver|undefined, disposed=false, access=0;
+  let autoTimer:number|undefined, autoId='', autoPaused=false;
   // Recon event labels include site text that can differ from Fleet. Match the full RII
   // number like the Wall, and exclude ambiguous numbers or units without a usable key.
   const keyFor=(kind:string,unit:string)=>{
@@ -209,7 +213,45 @@ export function makeUnitPictures(d:Deps) {
       if(observer) observer.observe(row); else show(row);
     }
   }
+  // Re-resolve the open card and its exact camera on every tick. A board redraw can
+  // replace both objects without changing the selection or its next due time.
+  function autoChoice(){
+    if(disposed || autoPaused || !wall.cams || !state.openId || document.visibilityState!=='visible' ||
+      !root.getElementById('sheet')?.classList.contains('open')) return;
+    const v=state.vmap?.[state.openId];
+    if(!v || !eligible(v) || !v.u.pid || !d.canAuto(v)) return;
+    const c=current(v,choices.get(unitKey(v))||[]);
+    if(!c || c.kind==='r') return;
+    if(c.kind==='v'){
+      if(c.row.placement!=='FIELD' || wall.cams.filter(p=>p.id===c.row.id).length!==1) return;
+    }else if(c.row.src!=='direct' || !positive(c.row.port) ||
+      wall.avigs?.filter(p=>p.device===c.row.device && p.port===c.row.port).length!==1) return;
+    return {v,c,id:frameKey(v,c)};
+  }
+  function stopAuto(){
+    window.clearTimeout(autoTimer);
+    autoTimer=undefined;
+    autoId='';
+  }
+  function syncAuto(){
+    const target=autoChoice();
+    if(target && target.id===autoId && autoTimer!==undefined) return;
+    stopAuto();
+    if(!target) return;
+    autoId=target.id;
+    autoTimer=window.setTimeout(()=>{
+      const due=autoId;
+      stopAuto();
+      const next=autoChoice(), slot=root.getElementById('unitPicture');
+      if(next?.id===due && slot && !slot.hidden && slot.getClientRects().length && !busy.size && d.idle()){
+        void refreshPicture(next.v,next.c,true);
+      }
+      syncAuto();
+    },60000);
+  }
+  document.addEventListener('visibilitychange',syncAuto);
   function panel(){
+    syncAuto();
     const slot=root.getElementById('unitPicture'), v=state.openId && state.vmap?.[state.openId];
     if(!slot) return;
     slot.replaceChildren();
@@ -235,18 +277,21 @@ export function makeUnitPictures(d:Deps) {
     const box=h('div',{class:'pic-frame'},'Loading picture…');
     const clock=h('span',{class:'pic-time'});
     const backup=c.kind==='a' && c.row.src==='watchful';
-    const msg=messages.get(frameKey(v,c)) || (backup?'Update checks all cameras on this unit.':c.kind==='r'?'Latest saved event photo.':'');
+    const id=frameKey(v,c);
+    const msg=backup?'Update checks all cameras on this unit.':c.kind==='r'?'Latest saved event photo.':
+      autoPaused?'Automatic pictures paused. Check your COS sign-in.':autoId===id?'Updates every 60 seconds while this card is open.':'';
     const refresh=h('button',{class:'pic-refresh',type:'button',disabled:running,onclick:()=>void refreshPicture(v,c)},
       running?'Updating…':c.kind==='r'?'Check for new photo':'Update picture');
     slot.hidden=false;
     slot.append(h('div',{class:'pic-head'},h('span',{class:'pic-source',text:c.source}),select),box,
       h('div',{class:'pic-tools'},clock,refresh),
-      h('div',{class:'pic-message',role:'status',text:running?'Checking for a new picture…':msg}));
+      h('div',{class:'pic-message',role:'status',text:running?'Checking for a new picture…':messages.get(id)||msg}));
     paint(v,c,box,clock,false);
   }
-  async function refreshPicture(v:Unit,c:Choice){
+  async function refreshPicture(v:Unit,c:Choice,automatic=false){
     const job=preference(v), id=frameKey(v,c), epoch=access, started=Date.now();
     if(busy.has(job) || !wall.cams || disposed) return;
+    stopAuto();
     busy.add(job);
     const live=()=>!disposed && access===epoch && wall.cams && state.vmap?.[v.id] && eligible(state.vmap[v.id]) && preference(state.vmap[v.id])===job;
     panel();
@@ -259,8 +304,21 @@ export function makeUnitPictures(d:Deps) {
         if(!row || time(row.at)<=time(c.at)){ messages.set(id,'No newer event photo.'); return; }
         next={...c,row,at:row.at,source:row.kind==='alarm'?'Recon alarm':'Recon routine photo'};
       } else {
-        const r=await bounded(c.kind==='v' ? api.snap(c.row.id) : api.avsnap(c.row.device,c.row.port));
-        if(!live() || !r.ok || time(r.takenAt)<started-60000 || time(r.takenAt)>Date.now()+60000 || time(r.takenAt)<=time(c.at)) throw Error();
+        const pid=automatic?v.u.pid:undefined;
+        const r=await bounded(c.kind==='v' ? api.snap(c.row.id,pid) : api.avsnap(c.row.device,c.row.port,pid));
+        if(!live()) return;
+        if(!r.ok){
+          if(r.denied){ autoPaused=true; stopAuto(); messages.delete(id); return; }
+          if(automatic && r.skipped){ messages.delete(id); return; }
+          throw Error();
+        }
+        // Concurrent viewers may be served a cached picture, even after a newer wall read.
+        const latest=choices.get(unitKey(v))?.find(o=>o.key===c.key);
+        if(automatic && time(r.takenAt)<=Math.max(time(c.at),time(latest?.at||''),time(shown.get(id)?.at||''))){
+          messages.delete(id);
+          return;
+        }
+        if(time(r.takenAt)<started-60000 || time(r.takenAt)>Date.now()+60000 || time(r.takenAt)<=time(c.at)) throw Error();
         if(c.kind==='v'){
           next={...c,at:r.takenAt,available:true,row:{...c.row,url:r.url,takenAt:r.takenAt,thumb:null,ok:true,error:null}};
         }else if(c.row.src==='watchful'){
@@ -278,6 +336,7 @@ export function makeUnitPictures(d:Deps) {
       }
       // Only publish a fully decoded image. Recheck the assignment after each asynchronous capture.
       const frame=await obtain(v,next);
+      if(automatic && frame && time(frame.at)>time(next.at)) return;
       if(!live() || !frame || frame.at!==next.at) throw Error();
       const now=choices.get(unitKey(v))?.find(o=>o.key===c.key);
       if(!now || time(now.at)>time(next.at)) return;
@@ -288,7 +347,10 @@ export function makeUnitPictures(d:Deps) {
           selected.set(job,next.key);
           try{ localStorage.setItem(job,next.key); }catch{}
         }
-      }else Object.assign(now.row,next.row);
+      }else {
+        if(c.kind==='a') wall.apics?.delete(c.row.device+'-'+c.row.port+'-'+c.row.camera+'@'+c.at);
+        Object.assign(now.row,next.row);
+      }
       wall.memo=null;
       messages.delete(id);
       messages.delete(frameKey(v,next));
@@ -322,6 +384,8 @@ export function makeUnitPictures(d:Deps) {
     }
   },30000);
   return {render,panel,clear,useButton,
+    retains:(src:string)=>Array.from(shown.values()).some(frame=>frame.src===src),
     useDetector(v:Unit,row:ReconPic){ if(eligible(v)) choose(v,'recon:'+row.device); },
-    destroy(){disposed=true; clearInterval(timer); observer?.disconnect(); clear();}};
+    destroy(){disposed=true; stopAuto(); document.removeEventListener('visibilitychange',syncAuto);
+      clearInterval(timer); observer?.disconnect(); clear();}};
 }

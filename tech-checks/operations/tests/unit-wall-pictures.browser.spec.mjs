@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {test, expect} from '@playwright/test';
-import {mountFleet, fresh} from './fleet-dashboard-fixtures.mjs';
+import {mountFleet, fresh, field} from './fleet-dashboard-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
 
 // Synthetic responses only. mountFleet blocks unhandled external requests. Different
@@ -19,19 +19,39 @@ const avig = (device, unit, number, port) => ({
   url:storage+'avigilon/'+device+'-'+port+'.jpg?token=fixture',
 });
 
-async function setup(page, {alibi=false, denied=false, mismatch=false, recon=false, backup=false}={}) {
+async function setup(page, {alibi=false, denied=false, mismatch=false, recon=false, backup=false, automatic=''}={}) {
   const unit = recon ? 'RII010' : alibi ? 'HELIOS 012' : 'CAMV 013';
+  const shop=automatic==='shop', held=automatic==='held';
   const rows = [{
     unit, productId:'2000012', placement:'FIELD', site:'Fixture yard', siteNamePending:false, state:'GREEN',
     publicIp:'203.0.113.12', cameras:1, online:1, offline:0, unknown:0, down:[], onlineInShop:false, observedAt:fresh,
     cameraList:[{name:unit+' / Cam 1',status:'online',atSite:true}], source:recon?'reconeyez':alibi?'star4live':'ip_check',
   }];
+  // Auto-refresh is allowed only for an exact, eligible Field link. Keep the
+  // legacy fixture unchanged so manual actions still have independent coverage.
+  const options={};
+  if (automatic) {
+    const record=rows[0], n=shop?0:1;
+    record.deviceIds=[alibi?'415':'901'];
+    if (alibi) record.cameraList[0].port=1400;
+    if (shop) {record.placement='SHOP'; record.onlineInShop=true;}
+    options.advancingClock=true;
+    options.field={...field,uploadInventory:{
+      contract:'COS_MHELP_UPLOAD_INVENTORY_V1',source:'mhelpdesk_api',
+      countBasis:'mhelp_product_records_not_unique_physical_units',sourceSha256:'b'.repeat(64),
+      receivedAt:fresh,lastApiReadAt:fresh,
+      records:[{productId:record.productId,recordId:'mhelp_product:'+record.productId,
+        placement:record.placement,unitNumber:unit,customer:record.site,category:alibi?'Helios':'CAM-V',
+        uploadLifecycle:'UNFLAGGED',binding:held?{state:'held',reason:'identity_conflict'}:{state:'linked',reason:null}}],
+      summary:{totalRecords:1,fieldRecords:n,shopRecords:1-n,unflaggedFieldRecords:n,doNotUseRecords:0,missingRecords:0},
+    }};
+  }
   const cameraStatus = {
     contract:'COS_STAR_UNIT_STATUS_V1', units:rows, counts:countUnits(rows), refreshedAt:fresh, source:'Star4Live',
     feed:{provider:'star4live',syncedAt:fresh,status:'ok',enabled:true,fresh:true,ageMs:1000},
     handEditsRead:true, otherSourcesRead:true, canEdit:true,
   };
-  const {app,state} = await mountFleet(page,alibi,{cameraStatus,skipInitialFieldCount:true});
+  const {app,state} = await mountFleet(page,alibi,{cameraStatus,skipInitialFieldCount:true,...options});
   const images = await page.evaluate(() => [160,192,224].map((w,i)=>{
     const canvas = document.createElement('canvas');
     canvas.width=w; canvas.height=w*9/16;
@@ -49,7 +69,7 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
   const detector = {id:701,device:'A1',name:'Detector 1',unit:'RII010 - Fixture yard',kind:'routine',at:fresh};
   server.recons=[{...detector,device:'B1',unit:'RII0100 - Fixture yard',id:700},detector];
   const camera = {
-    id:415, unit:'HELIOS 012', camera:'HELIOS 012 / Cam 1', placement:'FIELD', takenAt:fresh, ok:true,
+    id:415, unit:'HELIOS 012', camera:'HELIOS 012 / Cam 1', placement:shop?'SHOP':'FIELD', takenAt:fresh, ok:true,
     url:storage+'415.mp4?token=fixture', thumb:storage+'thumbs/415-'+Date.parse(fresh)/1000+'.jpg?token=fixture',
   };
   await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, async route => {
@@ -75,6 +95,7 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
     if (req.action!=='snap' && req.action!=='avsnap') return reply({error:'Unexpected action.'},400);
     server.shots.push(req);
     if (server.hold) await server.hold;
+    if (server.blockShots) return reply({error:'Access denied.'},403);
     if (server.fail) return reply({error:'Camera did not respond.'},502);
     const at = await page.evaluate(()=>new Date().toISOString());
     if (req.action==='snap') {
@@ -100,11 +121,100 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
   await expect(host).toBeVisible();
   await expect.poll(()=>server.reads.includes(denied?'read':'avigs')).toBe(true);
   await expect.poll(()=>inBoard(host,root=>!!root.querySelector('#tiles .t-up'))).toBe(true);
-  await click(host,'#tiles .t-up');
+  if (automatic) await expect(host).toHaveAttribute('data-cos-board','official');
+  await click(host,shop?'#shoprow .mini':held?'#tiles .t-unknown':'#tiles .t-up');
   await expect.poll(()=>inBoard(host,root=>root.querySelector('#list .row .name')?.textContent)).toBe(recon?'RII-010':alibi?'Helios 012':'CAM V 013');
   await inBoard(host,root=>root.querySelector('#list .row').scrollIntoView({block:'center'}));
   return {host,server,state};
 }
+
+const captureTime=host=>inBoard(host,root=>root.querySelector('#unitPicture .pic-time')?.dataset.capture);
+const changeVisibility=(host,hidden)=>inBoard(host,(root,value)=>{
+  const doc=root.ownerDocument;
+  Object.defineProperty(doc,'hidden',{configurable:true,value});
+  Object.defineProperty(doc,'visibilityState',{configurable:true,value:value?'hidden':'visible'});
+  doc.dispatchEvent(new Event('visibilitychange'));
+},hidden);
+
+test('Owner minute pictures follow only the selected camera across board redraws and stop on close',async({page})=>{
+  const {host,server,state}=await setup(page,{automatic:'field'});
+  await expect.poll(()=>width(host,preview)).toBe(160);
+  await page.clock.fastForward(61000);
+  expect(server.shots).toEqual([]);
+  await click(host,'#list .row');
+  await expect.poll(()=>width(host,picture)).toBe(160);
+  await page.clock.fastForward(25000);
+  await inBoard(host,root=>{
+    const select=root.querySelector('#unitPicture select');
+    select.selectedIndex=1;
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  await expect.poll(()=>width(host,picture)).toBe(192);
+  const before=await captureTime(host);
+  // The board's saved-read timer redraws the open card while this timer runs.
+  await page.clock.fastForward(42000);
+  expect(server.shots).toEqual([]);
+  let release;
+  server.hold=new Promise(resolve=>{release=resolve;});
+  try {
+    await page.clock.fastForward(20000);
+    await expect.poll(()=>server.shots.length).toBe(1);
+    await click(host,refresh);
+    expect(await inBoard(host,(root,s)=>root.querySelector(s).disabled,refresh)).toBe(true);
+    expect(await width(host,picture)).toBe(192);
+    expect(await captureTime(host)).toBe(before);
+  } finally {release();}
+  await expect.poll(()=>width(host,picture)).toBe(224);
+  expect(await captureTime(host)).not.toBe(before);
+  expect(server.shots).toEqual([{action:'avsnap',device:901,port:1500,auto:true,pid:'2000012'}]);
+  await click(host,'#panel .close');
+  await expect.poll(()=>width(host,preview)).toBe(224);
+  await page.clock.fastForward(125000);
+  expect(server.shots).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('IT minute pictures preserve the prior frame on failure and stop when the phone is hidden',async({page})=>{
+  const {host,server,state}=await setup(page,{automatic:'field',alibi:true});
+  await click(host,'#list .row');
+  await expect.poll(()=>width(host,picture)).toBe(160);
+  const before=await captureTime(host);
+  expect(before).toBe(fresh);
+  server.fail=true;
+  await page.clock.fastForward(61000);
+  await expect.poll(()=>server.shots).toEqual([{action:'snap',camera_id:415,auto:true,pid:'2000012'}]);
+  await expect.poll(()=>inBoard(host,root=>root.querySelector('#unitPicture')?.textContent)).toMatch(/kept/i);
+  expect(await width(host,picture)).toBe(160);
+  expect(await captureTime(host)).toBe(before);
+  await changeVisibility(host,true);
+  await page.clock.fastForward(125000);
+  expect(server.shots).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('IT minute pictures stop on a denied capture instead of retrying without access',async({page})=>{
+  const {host,server,state}=await setup(page,{automatic:'field',alibi:true});
+  await click(host,'#list .row');
+  await expect.poll(()=>width(host,picture)).toBe(160);
+  server.blockShots=true;
+  await page.clock.fastForward(61000);
+  await expect.poll(()=>server.shots.length).toBe(1);
+  await expect.poll(()=>inBoard(host,root=>root.querySelector('#unitPicture')?.textContent)).toMatch(/automatic pictures paused/i);
+  await page.clock.fastForward(61000);
+  await page.clock.fastForward(61000);
+  expect(server.shots).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+for(const scope of ['shop','held']) test('No minute pictures for a '+scope+' unit card',async({page})=>{
+  const {host,server,state}=await setup(page,{automatic:scope,alibi:true});
+  await click(host,'#list .row');
+  await expect.poll(()=>inBoard(host,root=>root.getElementById('pname')?.textContent)).toBe('Helios 012');
+  await page.clock.fastForward(61000);
+  await page.clock.fastForward(61000);
+  expect(server.shots).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
 
 test('CAM V pictures follow the selected camera, deduplicate Update and keep the last good frame on failure',async ({page},info)=>{
   const {host,server,state}=await setup(page);

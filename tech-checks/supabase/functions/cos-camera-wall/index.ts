@@ -1,5 +1,5 @@
 // cos-camera-wall: the video wall (James, 11 Dec 2026: "I want to be able to view the cameras last image on each camera.
-// Is there a way to get a video wall and see what is up or down?" Chose: every 2 hours + on tap; hourly from 11 Dec 6:21 PM, "b").
+// Is there a way to get a video wall and see what is up or down?" 15-minute Field pictures and selected camera refresh, 18 Dec).
 // READ-ONLY at the camera: RTSP DESCRIBE/SETUP/PLAY/TEARDOWN on the live sub stream, first key frame only, kept as a
 // one-frame MP4 the browser shows as a still. (The stored COS camera login is a playback account: the camera refuses it
 // the JPEG snapshot pages, checked 11 Dec 2026, so the picture comes from the live stream instead.)
@@ -7,7 +7,8 @@
 // One picture per camera is kept (overwritten) in the private bucket camera-wall.
 // Recorders (ALI-NR*, web port 81) give their channel 1: 57 Spotters have only their recorder in COS (11 Dec 2026).
 // Callers:
-//   cron (x-camera-cron-secret) {action:'run'}               -> up to 200 pictures: online field cameras about every 30 min, others every 6 h
+//   cron (x-camera-cron-secret) {action:'rotate'}            -> a small group of due Field cameras
+//   legacy (x-camera-cron-secret) {action:'run'}               -> up to 200 pictures: online field cameras about every 30 min, others every 6 h
 //   cron (x-camera-cron-secret) {action:'probe', camera_id}  -> one camera, with what was asked (for setup checks)
 //   COS Owner / IT on their own sign-in {action:'read'}      -> every camera's last picture (1-hour links)
 //   COS Owner / IT on their own sign-in {action:'snap', camera_id} -> a fresh picture now
@@ -28,6 +29,7 @@
 // Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds"): each run
 // also pulls up to 2 of those, once Star4Live reports the camera online again. The camera cannot be reached while it is
 // offline; its SD card keeps the recording. Read only at the camera: the same replay the Camera Desk uses.
+import { cardClaim, rotate } from './rotation.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pullClip, toMp4 } from './live.ts';
 import { avcSize, hevcSize } from './sps.ts';
@@ -202,6 +204,15 @@ Deno.serve(async request => {
     return (data ?? [])[0] ?? null;
   };
 
+  async function timedClaim(): Promise<Response|null> {
+    if(body.auto!==true) return null;
+    const c=await cardClaim(db,body).catch(()=>null);
+    if(!c || c.state==='error') return reply({error:'Picture check unavailable.'},503);
+    if(c.state==='capture') return null;
+    if(c.state==='reuse') return reply(c.result);
+    if(c.state==='denied') return reply({error:'No verified Field camera.'},409);
+    return new Response(null,{status:204,headers:headers(request)});
+  }
   const secret = request.headers.get('x-camera-cron-secret');
   if (secret) {
     const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: secret });
@@ -213,10 +224,19 @@ Deno.serve(async request => {
     if (action === 'watchful') return reply(await watchfulRun(db));
     if (action === 'avigs') return reply({ avigs: (await avigilonWallAll(db, watchfulWall)).map(p => ({ ...p, url: !!p.url })) });
     const c0 = await cred(); if (!c0) return reply({ ok: false, error: 'no stored camera login' }, 503);
+    if (action === 'rotate') {
+      try {
+        let lone:Promise<Set<string>>|undefined;
+        const r=await rotate(db,async (t:Target)=>takeOne(db,t,c0,(await (lone??=loneUnits(db))).has(t.unit_key)));
+        return reply(r,r.ok?200:502);
+      } catch { return reply({error:'Picture rotation failed.'},503); }
+    }
     if (action === 'probe') {
+      const skip=await timedClaim(); if(skip) return skip;
       const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'no camera' }, 404);
       const row = await takeOne(db, t, c0, (await loneUnits(db)).has(t.unit_key));
-      await db.rpc('cos_wall_save_v1', { p_rows: [row] });
+      const {data:n,error:save}=await db.rpc('cos_wall_save_v1',{p_rows:[row]});
+      if(save||n!==1) return reply({error:'No confirmed capture time.'},502);
       return reply({ ok: true, row });
     }
     if (action === 'drops') return reply({ ok: true, drops: await runDrops(db, c0, Number(body.n) || 2) });
@@ -289,6 +309,7 @@ Deno.serve(async request => {
     catch { return reply({ error: 'The Avigilon pictures are unavailable right now.' }, 503); }
   }
   if (action === 'avsnap') {
+    const skip=await timedClaim(); if(skip) return skip;
     const r = await avigilonSnap(db, Math.floor(Number(body.device)), Math.floor(Number(body.port))).catch(() => ({ ok: false, error: 'No picture came back.' }));
     return r.ok ? reply(r) : reply({ error: r.error }, 502);
   }
@@ -312,10 +333,12 @@ Deno.serve(async request => {
       state: r.state, error: r.error, seconds: r.seconds, url: r.path ? urls.get(r.path) ?? null : null })) });
   }
   if (action === 'snap') {
+    const skip=await timedClaim(); if(skip) return skip;
     const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'The video wall works on Alibi cameras in COS only.' }, 404);
     const c0 = await cred(); if (!c0) return reply({ error: 'COS has no stored camera login.' }, 503);
     const row = await takeOne(db, t, c0, (await loneUnits(db)).has(t.unit_key));
-    await db.rpc('cos_wall_save_v1', { p_rows: [row] });
+    const {data:n,error:save}=await db.rpc('cos_wall_save_v1',{p_rows:[row]});
+    if(save||n!==1) return reply({error:'No confirmed capture time.'},502);
     if (!row.ok) return reply({ error: 'No picture: ' + row.error + '.' }, 502);
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(t.camera_device_id + '.mp4', 3600);
     // the saved picture time, so a JPEG made from it matches its thumb name

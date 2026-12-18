@@ -72,10 +72,9 @@ async function writeState(db: any, s: State) {
 
 /** The Snipers and CAM Vs COS saw online in the last 2 hours, with a public address. */
 async function units(db: any) {
-  const since = new Date(Date.now() - 2 * 3600_000).toISOString();
-  const { data } = await db.from('camera_devices').select('id,unit_key,public_ip,device_model,device_type,do_not_use,last_probe_online_at')
-    .or('device_model.eq.Sniper,device_type.eq.CAMV').not('public_ip', 'is', null).gte('last_probe_online_at', since).limit(500);
-  return ((data ?? []) as any[]).filter(d => d.do_not_use !== true && d.unit_key && /^\d{1,3}(\.\d{1,3}){3}$/.test(String(d.public_ip)));
+  const {data,error}=await db.rpc('cos_wall_av_field_v1');
+  if(error || !Array.isArray(data)) throw Error('No verified Field list.');
+  return data;
 }
 
 /** Cron: a new picture of every camera of every online Sniper and CAM V. */
@@ -143,7 +142,7 @@ export async function avigilonWallAll(db: any, backup: (db: any, direct: Set<num
 }
 
 /** "Take a new picture" on one Sniper or CAM V camera (15 Dec 2026, James: "if i press "new pic" in the camera area will it
- *  grab a new pic from the camera and update it"). The same single read-only GET as the 30-minute run, for one port; port 0
+ *  grab a new pic from the camera and update it"). The same single read-only GET as the 15-minute run, for one port; port 0
  *  asks every port of the unit (a tile showing a Watchful backup picture has no port). A camera that refused every login
  *  recently is not asked again, so a tap can never lock the login out. */
 export async function avigilonSnap(db: any, device: number, port: number): Promise<{ ok: boolean; error?: string; url?: string | null; at?: string; taken?: number }> {
