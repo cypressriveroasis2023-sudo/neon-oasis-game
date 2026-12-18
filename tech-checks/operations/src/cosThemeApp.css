@@ -87,11 +87,16 @@ html:not([data-theme='light']) #root#root .operations-shell .operations-team .re
 html:not([data-theme='light']) #root#root .operations-shell .operations-team .record.op-record>em{font-style:normal;font-size:12px;font-weight:650;letter-spacing:.04em;padding:5px 11px;border-radius:999px;border:1px solid var(--cos-lux-soft);color:var(--cos-ink)}
 
 /* Phone bar with the Victron Power button (6 Dec 2026): six across instead of five. */
+/* Ask Vision button (18 Dec 2026): a 7th button gets seven across, tightened so the labels still fit one row. */
 @media (max-width:700px){
   #root#root .operations-shell.cos-approved-shell .operations-bottom-nav:has(> button:nth-child(6)){grid-template-columns:repeat(6,minmax(0,1fr)) !important}
+  #root#root .operations-shell.cos-approved-shell .operations-bottom-nav:has(> button:nth-child(7)){grid-template-columns:repeat(7,minmax(0,1fr)) !important}
+  #root#root .operations-shell.cos-approved-shell .operations-bottom-nav:has(> button:nth-child(7)) > button{font-size:10px !important;padding:6px 0 !important;gap:3px !important}
+  #root#root .operations-shell.cos-approved-shell .operations-bottom-nav:has(> button:nth-child(7)) > button svg{width:20px !important;height:20px !important}
 }
 @media (orientation: landscape) and (pointer: coarse) and (min-width: 701px) and (max-width: 1000px) and (max-height: 560px){
   #root#root#root .cos-approved-shell:has(.cos-fleet-dashboard) .operations-bottom-nav:has(> button:nth-child(6)){grid-template-columns:repeat(6,minmax(0,1fr)) !important}
+  #root#root#root .cos-approved-shell:has(.cos-fleet-dashboard) .operations-bottom-nav:has(> button:nth-child(7)){grid-template-columns:repeat(7,minmax(0,1fr)) !important}
 }
 
 /* ---------- One look everywhere (James, 11 Dec 2026: "go in every single area ... make it all look the same";
