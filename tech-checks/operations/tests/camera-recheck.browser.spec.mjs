@@ -35,7 +35,7 @@ test('a camera Star4Live calls offline but whose port answers reads Reachable, a
     calls.push({body, auth: route.request().headers().authorization});
     if (body.action === 'read') return route.fulfill({headers, json: portChecks});
     await held;
-    return route.fulfill({headers, json: {ok: true, unit: 'HELIOS 015', checkedAt: new Date(now + 16 * 60000).toISOString(), starRead: true, cameras: [
+    return route.fulfill({headers, json: {ok: true, unit: 'HELIOS 015', checkedAt: new Date(now + 15 * 60000).toISOString(), starRead: true, cameras: [
       {id: 3322, name: 'HELIOS 015 / Cam 001', port: 1400, open: true, ms: 80, error: null, web: 200, star: 'offline', starLive: true, starOnlineAt: '2026-10-04T20:48:00Z', verdict: 'reachable'},
       {id: 3323, name: 'HELIOS 015 / Cam 002', port: 1500, open: true, ms: 70, error: null, web: 200, star: 'online', starLive: true, starOnlineAt: fresh, verdict: 'online'},
     ]}});
