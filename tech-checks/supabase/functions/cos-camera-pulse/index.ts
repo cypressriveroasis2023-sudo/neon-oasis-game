@@ -2,6 +2,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { publicHost, starBySerial, starQuery, unitKey } from '../cos-camera-recheck/recheck.ts';
+import { frameClaimSeconds } from './renewal.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -138,8 +139,9 @@ async function measure(targets:Target[],unit:string|null,secret:string|null,toke
   let attempts=0;
   for(const r of needed){
     const t=targets.find(t=>t.id===r.id)!;
-    if((!unit && t.prior) || Date.now()-started>30000 || attempts>=(unit?4:2)) continue;
-    if(!await claim('frame-'+r.id,unit?15:270)) continue;
+    const wait=frameClaimSeconds(t.prior,!!unit,Date.now());
+    if(wait===null || Date.now()-started>30000 || attempts>=(unit?4:2)) continue;
+    if(!await claim('frame-'+r.id,wait)) continue;
     r.captured=true; attempts++;
     try { await capture(t.id,secret,token); }catch{ /* Only verified saved frames count. */ }
   }
