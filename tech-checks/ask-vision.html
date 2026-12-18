@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Ask Vision · Cameras Onsite</title><link rel="icon" href="./techcheck-eye-favicon-32.png"><link rel="stylesheet" href="./ask-vision.css?v=ai-20261217-vision6"></head>
+<body>
+<header class="top"><a class="back" href="./" aria-label="Back to COS">‹ <span>COS</span></a><div class="brand"><img src="./ask-vision-robot.png?v=robot-20261217" alt=""><span><strong>Vision</strong><small>CAMERAS ONSITE</small></span></div><button id="refresh" class="secondary refresh" type="button" aria-label="Refresh Vision"><span aria-hidden="true">↻</span> <span>Refresh</span></button></header>
+<main id="main">
+<div id="gate" class="card gate" role="status">Verifying your COS account…</div>
+<section id="workspace" hidden>
+<div class="heading"><div><span class="eyebrow" id="role"></span><h1 id="greeting">Ask Vision</h1><p id="notice">Ask questions, investigate saved COS information, and get technical guidance.</p></div></div>
+<nav class="tabs" aria-label="Vision views"><button type="button" id="my" aria-pressed="true">Chat</button><button type="button" id="all" hidden aria-pressed="false">Employee activity</button><button type="button" id="knowledge" hidden aria-pressed="false">Shared knowledge</button><div class="tab-spacer"></div><button id="history" type="button" class="secondary history" aria-expanded="false" aria-controls="conversationList">☰ <span>History</span></button><button id="new" type="button" class="new-chat" aria-label="New chat">＋ <span>New</span></button></nav>
+<div id="message" role="status"></div>
+<div class="layout">
+<aside class="card conversations" id="conversationList"><div class="section-head"><h2 id="listTitle">Conversations</h2><button id="older" class="secondary" hidden type="button">Older</button></div><div class="list-search"><label for="search" class="sr-only">Search conversations</label><input id="search" type="search" placeholder="Search conversations"></div><div id="list"></div></aside>
+<section class="card content" aria-label="Conversation">
+<div id="conversationScroll" class="conversation-scroll">
+<div id="thread" aria-live="polite"></div>
+<div id="prompts" class="quick">
+<button type="button" data-prompt="Check the current COS Field fleet for offline equipment and identify what needs attention."><span class="quick-icon" aria-hidden="true">◎</span><span><strong>Check offline units</strong><small>Saved fleet status</small></span><span class="quick-arrow" aria-hidden="true">↗</span></button>
+<button type="button" data-prompt="Help me troubleshoot a camera that is not responding. Ask for the unit number if needed."><span class="quick-icon" aria-hidden="true">▣</span><span><strong>Troubleshoot camera</strong><small>Diagnose a device</small></span><span class="quick-arrow" aria-hidden="true">↗</span></button>
+<button type="button" data-prompt="Explain the COS-approved steps for diagnosing a cellular router problem."><span class="quick-icon" aria-hidden="true">⌁</span><span><strong>Router troubleshooting</strong><small>Connection guidance</small></span><span class="quick-arrow" aria-hidden="true">↗</span></button>
+<button type="button" data-prompt="Help me investigate a technical problem."><span class="quick-icon" aria-hidden="true">✦</span><span><strong>Technical support</strong><small>Ask anything</small></span><span class="quick-arrow" aria-hidden="true">↗</span></button>
+</div>
+<div id="audit" hidden></div>
+</div>
+<form id="compose">
+<div class="composer"><label for="prompt" class="sr-only">Ask Vision</label><textarea id="prompt" maxlength="12000" rows="3" placeholder="Ask Vision anything…"></textarea><div class="composer-actions"><label class="attachment" for="image"><span aria-hidden="true">＋</span> Attach screenshot<input id="image" type="file" accept="image/png,image/jpeg,image/webp"></label><span id="filename"></span><button id="send" type="submit" aria-label="Send to Vision"><span>Send</span> <span aria-hidden="true">↑</span></button></div></div>
+<small class="disclosure">Work chats, attachments and activity are visible to the COS Owner. Do not enter passwords. Live changes need approval.</small>
+</form>
+</section></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
+<script src="./ask-vision.js?v=ai-20261217" defer></script>
+</body></html>

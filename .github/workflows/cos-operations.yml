@@ -165,7 +165,12 @@ jobs:
           settings_migration='tech-checks/supabase/migrations/20261116_cos_power_alarm_settings.sql'
           sim_migration='tech-checks/supabase/migrations/20261117_cos_sim_cancel_records.sql'
           router_grants_migration='tech-checks/supabase/migrations/20261118_camera_unit_routers_read_grants.sql'
-          test "$(git diff --name-only f9725fc776f91b7920a7cfc59d3d07c5dd6b53d3 -- ../supabase/migrations | sort)" = "$(printf '%s\n%s\n%s\n%s' "$settings_migration" "$sim_migration" "$timeout_migration" "$router_grants_migration" | sort)"
+          ask_vision_migration='tech-checks/supabase/migrations/20261217082000_cos_ask_vision.sql'
+          test "$(git diff --name-only f9725fc776f91b7920a7cfc59d3d07c5dd6b53d3 -- ../supabase/migrations | sort)" = "$(printf '%s\n%s\n%s\n%s\n%s' "$settings_migration" "$sim_migration" "$timeout_migration" "$router_grants_migration" "$ask_vision_migration" | sort)"
+          # James approved this isolated Ask Vision ledger on 2026-12-17. Continue pinning every reviewed migration.
+          ask_vision_blob='29033ba922888b0f91982cd3d2055820ea8c14fc'
+          test "$(git rev-parse HEAD:$ask_vision_migration)" = "$ask_vision_blob"
+          test "$(git hash-object ../supabase/migrations/20261217082000_cos_ask_vision.sql)" = "$ask_vision_blob"
           timeout_blob='be212be3ca031febc644d6d2a23816b9e7a12d91'
           test "$(git rev-parse HEAD:$timeout_migration)" = "$timeout_blob"
           test "$(git hash-object ../supabase/migrations/20261107_extend_internal_fleet_snapshot_read_timeout.sql)" = "$timeout_blob"
@@ -218,6 +223,9 @@ jobs:
         run: node node_modules/@playwright/test/cli.js install --with-deps chromium
         timeout-minutes: 15
         id: browser_install
+      - name: Confirm H.264 browser for real media regressions
+        if: ${{ !cancelled() && steps.browser_install.outcome == 'success' }}
+        run: google-chrome --version
       - name: Verify the site picker keeps focus on a real pointer click
         if: ${{ !cancelled() && steps.browser_install.outcome == 'success' }}
         run: npx playwright test --config tests/playwright.picker.config.mjs --workers=1 --retries=0

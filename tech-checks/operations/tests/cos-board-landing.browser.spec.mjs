@@ -2009,8 +2009,17 @@ test('the Wall never goes black: an older picture shows with its own time until 
 
 // James, 13 Dec 2026 ("Still slow. Still not loading them all"): a picture with no kept JPEG is turned into one by the
 // phone's own decoder from the clip (no hidden player), and the JPEG is handed back so the next phone gets it at once.
-test('the Wall turns a clip into a picture with the fast decoder and hands the JPEG back', async ({page}) => {
+// This case must decode real H.264 bytes. Playwright 1.51's pinned Linux
+// headless shell does not provide H.264 (VideoDecoder.isConfigSupported is false
+// and HTMLVideoElement.canPlayType returns empty). Use real Chrome for this
+// case at every viewport; retain the real clip, decoding and JPEG assertions.
+const mediaTest=test.extend({channel:'chrome'});
+mediaTest('the Wall turns a clip into a picture with the fast decoder and hands the JPEG back', async ({page}) => {
   const {host, state} = await phoneBoard(page);
+  // Fail rather than silently skip a media regression if the installed browser
+  // cannot decode the fixture's H.264 Main profile.
+  expect(await page.evaluate(async()=>typeof VideoDecoder==='function'&&
+    (await VideoDecoder.isConfigSupported({codec:'avc1.4d4016'})).supported)).toBe(true);
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
   const clip = (await import('node:fs')).readFileSync(new URL('./fixtures/wall-one-frame.mp4', import.meta.url));
@@ -2032,6 +2041,7 @@ test('the Wall turns a clip into a picture with the fast decoder and hands the J
   expect(thumbs[0].jpeg.startsWith('/9j/')).toBe(true);
   expect(state.errors).toEqual([]);
 });
+
 
 // James, 13 Dec 2026 ("For the recons ... can't you just use that pic ... for my wall?"): a Recon unit's blank tile
 // becomes one tile per detector with its newest photo from the Reconeyez events COS keeps.

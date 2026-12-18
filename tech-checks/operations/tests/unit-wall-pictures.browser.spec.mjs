@@ -153,7 +153,12 @@ test('CAM V pictures follow the selected camera, deduplicate Update and keep the
   expect(state.errors).toEqual([]);
 });
 
-test('IT refreshes the Alibi Wall picture from a unit card without changing settings',async ({page})=>{
+// This case must decode real H.264 bytes. Playwright 1.51's pinned Linux
+// headless shell does not provide H.264 (VideoDecoder.isConfigSupported is false
+// and HTMLVideoElement.canPlayType returns empty). Use real Chrome for this
+// case at every viewport; retain the real clip, decoding and JPEG assertions.
+const mediaTest=test.extend({channel:'chrome'});
+mediaTest('IT refreshes the Alibi Wall picture from a unit card without changing settings',async ({page})=>{
   const {host,server,state}=await setup(page,{alibi:true});
   await expect.poll(()=>width(host,preview)).toBe(160);
   await click(host,'#list .row');
@@ -168,6 +173,7 @@ test('IT refreshes the Alibi Wall picture from a unit card without changing sett
   await expect.poll(()=>width(host,preview)).toBe(640);
   expect(state.errors).toEqual([]);
 });
+
 
 test('CAM V pictures stay with the requested camera if a user closes the card before the update finishes',async ({page})=>{
   const {host,server,state}=await setup(page);
