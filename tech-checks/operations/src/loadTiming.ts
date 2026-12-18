@@ -8,7 +8,8 @@
 // sign-in value, and keeps the last three opens on this device only (James, 13 Dec: keep it on the phone).
 // More > Load timing shows it; the person can copy the text or take a picture of it.
 
-export type TimedRead = [start: number, end: number, name: string];
+/** kb: kilobytes that came over the network for a file of this site; 0 = the device's saved copy; left out when the browser does not say. */
+export type TimedRead = [start: number, end: number, name: string, kb?: number];
 export type Stall = [at: number, ms: number];
 export type LoadRecord = {
   at: string;
@@ -24,6 +25,9 @@ export type LoadRecord = {
   reads: TimedRead[];
   code: TimedRead[];
   hidden: boolean;
+  /** The Tech Check page's busy spells (from its cos-load-probe.js) and its slowest files. */
+  hostBusy?: Stall[];
+  hostFiles?: TimedRead[];
 };
 
 const KEY = 'cos.loadTiming.v1', KEEP = 3, TICK = 50, LATE = 100, WINDOW_MS = 45000, SETTLE_MS = 5000;
@@ -40,8 +44,11 @@ export function summarize(load: LoadRecord): string[] {
   const line = (label: string, value: string, note = '') => { out.push(label + ': ' + value); if (note) out.push('   ' + note); };
   out.push('Load timing · ' + load.at + ' · ' + load.device);
   if (load.hidden) out.push('COS was in the background for part', 'of this open, so these times run long.');
-  if (load.frameAt > 0) line('Tech Check page starting', seconds(load.frameAt), 'before this screen exists');
-  line('COS code ready', '+' + seconds(load.codeAt - load.frameAt));
+  // Before this screen's own timer runs, the Tech Check page's timer says whether the device was working or the files were arriving.
+  const before = load.hostBusy ? [...load.hostBusy, ...load.stalls] : null;
+  const waited = (from: number, to: number) => before ? busy(before, from, to).replace('it was waiting', 'files were arriving') : '';
+  if (load.frameAt > 0) { line('Tech Check page starting', seconds(load.frameAt), 'before this screen exists'); if (waited(0, load.frameAt)) out.push('   ' + waited(0, load.frameAt)); }
+  line('COS code ready', '+' + seconds(load.codeAt - load.frameAt), waited(load.frameAt, load.codeAt));
   const signIn = reads.find(read => read[2] === 'cos-operations-pages');
   if (signIn) {
     line('Wait before sign-in check', '+' + seconds(signIn[0] - load.codeAt), busy(load.stalls, load.codeAt, signIn[0]));
@@ -60,9 +67,15 @@ export function summarize(load: LoadRecord): string[] {
   line('Device too busy, total', seconds(total) + ' (' + load.stalls.length + ' times)');
   const worst = [...load.stalls].sort((a, b) => b[1] - a[1]).slice(0, 6);
   if (worst.length) { out.push('Longest busy spells:'); for (const [at, ms] of worst) out.push('   ' + seconds(ms) + ' at ' + seconds(at)); }
+  if (load.hostBusy) line('Tech Check page busy', seconds(load.hostBusy.reduce((sum, stall) => sum + stall[1], 0)) + ' (' + load.hostBusy.length + ' times)');
   if (load.host) { out.push('Tech Check page itself:'); out.push('   answered ' + seconds(load.host.answered), '   ready ' + seconds(load.host.ready), '   loaded ' + seconds(load.host.loaded)); }
+  const size = (kb?: number) => kb === undefined ? '' : kb === 0 ? '  saved copy' : '  ' + kb + ' KB';
+  if (load.hostFiles?.length) {
+    out.push('', 'Tech Check page, slowest files:');
+    for (const [start, end, name, kb] of load.hostFiles) out.push('  ' + (start / 1000).toFixed(2) + ' to ' + seconds(end) + size(kb), '     ' + name.slice(0, 36));
+  }
   out.push('', 'Code fetched (start to end):');
-  for (const [start, end, name] of load.code) out.push('  ' + (start / 1000).toFixed(2) + ' to ' + seconds(end) + '  ' + name);
+  for (const [start, end, name, kb] of load.code) out.push('  ' + (start / 1000).toFixed(2) + ' to ' + seconds(end) + size(kb), '     ' + name.slice(0, 36));
   out.push('', 'Reads (start to end):');
   for (const [start, end, name] of reads) out.push('  ' + (start / 1000).toFixed(2) + ' to ' + seconds(end) + '  ' + name);
   return out;
@@ -90,14 +103,30 @@ function collect(record: LoadRecord) {
     if (!name) continue;
     const row: TimedRead = [Math.round(entry.startTime + offset), Math.round(entry.responseEnd + offset), name];
     if (entry.initiatorType === 'fetch' || entry.initiatorType === 'xmlhttprequest') { if (reads.length < MAX_READS) reads.push(row); }
-    else if (/\.js$/.test(name) && code.length < 12) code.push(row);
+    else if (/\.js$/.test(name) && code.length < 12) code.push(sized(row, entry));
   }
   record.reads = reads.sort((a, b) => a[0] - b[0]);
   record.code = code.sort((a, b) => a[0] - b[0]);
   try {
     const page = window.parent !== window ? window.parent.performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined : undefined;
     record.host = page ? {answered: Math.round(page.responseEnd), ready: Math.round(page.domContentLoadedEventEnd), loaded: Math.round(page.loadEventEnd)} : null;
+    if (window.parent !== window) {
+      const host = window.parent as unknown as {__cosHostBusy?: unknown; performance: Performance};
+      if (Array.isArray(host.__cosHostBusy)) record.hostBusy = host.__cosHostBusy.filter((row): row is Stall => Array.isArray(row) && row.length === 2 && row.every(Number.isFinite)).slice(0, MAX_STALLS);
+      // The Tech Check page's own files, slowest first: its address is this site's, so the browser gives their sizes.
+      record.hostFiles = (host.performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+        .filter(entry => entry.initiatorType !== 'fetch' && entry.initiatorType !== 'xmlhttprequest' && entry.initiatorType !== 'iframe' && shortName(entry.name))
+        .sort((a, b) => b.duration - a.duration).slice(0, 8)
+        .map(entry => sized([Math.round(entry.startTime), Math.round(entry.responseEnd), shortName(entry.name)], entry));
+    }
   } catch { record.host = null; }
+}
+/** A file of this site carries its size; one from another site reports nothing, and is left without one. */
+function sized(row: TimedRead, entry: PerformanceResourceTiming): TimedRead {
+  let own = false;
+  try { own = new URL(entry.name).origin === location.origin; } catch { /* no size */ }
+  if (own && typeof entry.transferSize === 'number' && (entry.transferSize > 0 || entry.decodedBodySize > 0)) row[3] = entry.transferSize === 0 ? 0 : Math.max(1, Math.round(entry.transferSize / 1024));
+  return row;
 }
 export function savedLoads(): LoadRecord[] {
   try {
