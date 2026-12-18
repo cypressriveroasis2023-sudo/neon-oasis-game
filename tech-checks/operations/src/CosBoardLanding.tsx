@@ -1,3 +1,4 @@
+import {readPulse} from "./cameraPulse";
 import {valarmByProduct} from './valarmPreview';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {api, openLegacy} from './api';
@@ -36,7 +37,7 @@ import {askInventory, askFreshReading, linkTrackerUnits, logContinue, readFixLis
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {Investigations, type InvestigationHost} from './investigations/Investigations';
 import {mountCosBoard} from './cosBoard/boardApp';
-import {readCheckNowPlan, checkNowWaitMs, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
+import {readCheckNowPlan, followCheckNow, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
 import {loadBoardFonts} from './cosBoard/boardFonts';
 import {vendorAccount, vendorAccountSet, vendorCameras, vendorCheck, vendorClose, vendorForm, vendorOpen, vendorPreview, vendorRecent, vendorSend, vendorTemplates, verifyVendorGmail} from './vendorRequest';
 import {addSims, managerHost, managerKnown, managerPhoto, markSim, requireSims, readManager, rememberManager, removeTruckExtra, saveTruck, setTruckStandard, takeBoardView, type TruckKit, type TruckType} from './managerBridge';
@@ -222,20 +223,27 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   };
   // A save moves this on. A read that started before a save is older than what the save returned, so it is dropped.
   const generation = useRef(0);
-  // One read at a time. A read that fails leaves the reading on screen as it is.
-  const reading = useRef(false);
-  const reread = useRef(async () => {});
-  reread.current = async () => {
-    if (reading.current || writing.current) return;
-    reading.current = true;
+  // A timer, a return to Fleet and a tap can all ask at once. Share a pending
+  // read only within the same board, session and edit generation.
+  const reading = useRef<{current: () => boolean; done: Promise<boolean>} | null>(null);
+  const reread = useRef(async () => false);
+  reread.current = () => {
+    if (writing.current || !board.current) return Promise.resolve(false);
+    if (reading.current?.current()) return reading.current.done;
     const started = generation.current;
-    try {
-      const result = checked((await api.get('/api/unit-camera-status')).data);
-      if (started === generation.current) take.current(result);
-    } catch {
-      // With a reading on screen, keep it. With none, there is no board to show: say so, and Fleet shows as before.
+    const session = api.captureSession(), mounted = board.current;
+    const current = () => session() && board.current === mounted && started === generation.current && !writing.current;
+    const done = api.get('/api/unit-camera-status').then(response => {
+      if (!current()) return false;
+      take.current(checked(response.data));
+      return true;
+    }).catch(() => {
+      if (!current()) return false;
       if (!held.current) none.current?.();
-    } finally { reading.current = false; }
+      return false;
+    }).finally(() => { if (reading.current?.current === current) reading.current = null; });
+    reading.current = {current, done};
+    return done;
   };
   // One save at a time, each through the route Camera status uses. The board asks; this is the only place that sends.
   const fix = useRef(async (_unit: string, _steps: BoardFixStep[]): Promise<string> => 'Saved.');
@@ -269,6 +277,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     const element = host.current;
     if (!element) return;
     loadBoardFonts();
+    let checking: {current: () => boolean; done: Promise<boolean | null>} | null = null;
     const mounted: Board = mountCosBoard(element, {
       onForceInventory: async (say: (message: string) => void) => {
         if (writing.current) throw Error('Finish saving the open edit first.');
@@ -286,34 +295,37 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         });
       },
       onInvestigationHost: setInvestigationHost, onInvestigationView: setInvestigationOpen,
-      // The person asked for a new reading (James, 27 Nov: "click refresh and it will refresh and update"). Refresh
-      // first asks COS to run the camera checks now, waits for them, then reads. If the request fails the saved
-      // reading is still read and the board says a live check could not run. A sign-in that may not start checks, or
-      // a route that is not live yet, reads the saved reading as Refresh always has, with nothing extra said.
-      // A good reading also lifts the hold a failed save left.
+      // Paint the saved feed as soon as it arrives. Follow the one manual check
+      // in the background. Further taps during that run only read saved data.
       onRefresh: async (say?: (text: string) => void) => {
         if (writing.current) throw new Error('A save is still in progress.');
-        const started = generation.current;
+        const started = generation.current, session = api.captureSession();
+        const current = () => session() && board.current === mounted && started === generation.current && !writing.current;
+        const read = async () => {
+          if (!current() || !await reread.current() || !current()) return false;
+          setLocked(false);
+          return true;
+        };
+        const first = read();
+        if (checking?.current()) {
+          const pending = checking.done;
+          return {live: true, saved: await first, pending};
+        }
         // The mHelp list is read again alongside the cameras, so Refresh never leaves an old mHelp copy on screen.
         try { void Promise.resolve(rereadInventory.current?.()).catch(() => undefined); } catch { /* cameras still read */ }
         let plan: CheckNowPlan | null = null, quiet = false;
         try { plan = readCheckNowPlan((await api.post('/api/unit-camera-status/check-now', {})).data); } catch (error) { plan = null; quiet = checkNowFailureIsQuiet(error); }
-        if (plan) {
-          const label = plan.reason === 'started' ? 'Checking' : plan.reason === 'checked_recently' ? 'Just checked' : 'Check running';
-          for (let left = checkNowWaitMs(plan, Date.now()); left > 0; left = checkNowWaitMs(plan, Date.now())) {
-            say?.(label + '… ' + Math.ceil(left / 1000) + 's');
-            await new Promise(resolve => window.setTimeout(resolve, Math.min(1000, left)));
-            if (started !== generation.current) return {live: true};
-          }
-          say?.('Reading…');
+        if (plan && plan.waitSeconds > 0 && current()) {
+          say?.('Checking…');
+          const pending = followCheckNow(plan, {
+            current, read, now: Date.now, visible: () => document.visibilityState === 'visible',
+            wait: ms => new Promise(resolve => window.setTimeout(resolve, ms)),
+          }).finally(() => { if (checking?.current === current) checking = null; });
+          checking = {current, done: pending};
+          return {live: true, saved: await first, pending};
         }
-        const result = checked((await api.get('/api/unit-camera-status')).data);
-        // live: true a check ran; false one should have and could not; null there was none to run for this sign-in.
-        const live = plan !== null ? true : quiet ? null : false;
-        if (started !== generation.current) return {live};
-        take.current(result);
-        setLocked(false);
-        return {live};
+        if (!await first) throw new Error('The camera reading did not load.');
+        return {live: plan !== null ? true : quiet ? null : false};
       },
       onEdit: (unitKey: string, steps: BoardFixStep[]) => fix.current(unitKey, steps),
       // A tech standing at a unit asks the cameras now rather than waiting for the next sweep. This is the same
@@ -416,7 +428,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // Camera Recheck (James, 16 Dec 2026): COS's own check of each camera's port beside Star4Live, and a live check on a
       // press. Owner and IT; Tech Check cos-camera-recheck only opens the camera's port and asks for its web page.
       onSavedStatus: () => reread.current(),
-      recheck: {read: () => readPortChecks(), check: (unit: string) => recheckUnit(unit)},
+      onCameraPulse: readPulse, recheck: {read: () => readPortChecks(), check: (unit: string) => recheckUnit(unit)},
       // Reset on each camera row (James, 17 Dec 2026): restart one camera, as its own Restart does. Owner and IT; Tech
       // Check cos-camera-restart checks the camera, the wait between restarts and any firmware update, and logs who asked.
       camRestart: (cameraId: number, unit: string) => restartCamera(cameraId, unit),
@@ -565,11 +577,13 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     const timer = window.setTimeout(() => { void reread.current(); }, SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [now]);
-  // Star4Live is read every fifteen minutes. While this screen is in view, pick the new reading up without a tap.
+  // The visible Owner / IT board already picks up the saved feed with its port
+  // readings every minute. Keep the slower fallback for other states.
   useEffect(() => {
+    if (boardEditState(flags, locked).can) return;
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void reread.current(); }, REREAD_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [flags?.canEdit, flags?.handEditsRead, locked]);
   return <><div ref={host} className='cos-board-host'/>
     {investigationHost && <Investigations host={investigationHost} open={investigationOpen}/>}</>;
 }

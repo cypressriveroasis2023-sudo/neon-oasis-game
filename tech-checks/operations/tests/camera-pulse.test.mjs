@@ -1,0 +1,63 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mergePulses,pulseAnswer,pulseUnit,readPulse,FRAME_TTL,PULSE_TTL} from '../src/cameraPulse.ts';
+const now=Date.parse('2026-12-18T16:30:00Z');
+const iso=(offset=0)=>new Date(now+offset).toISOString();
+const row={id:81,unit:'TEST 121',pid:'121',ip:'203.0.113.11',port:1400,at:iso(),direct:true,frameAt:iso(),star:'offline',misses:0};
+const unit={k:row.unit,s:'v',pl:'field',pid:row.pid,ip:row.ip,n:1,on:0,off:1,t:now/1000-60,vd:'down'};
+const cam={deviceId:row.id,p:row.port,st:0,name:'Test 1',type:''};
+const map=(...rs)=>mergePulses(new Map(),rs,now);
+test('all three pairs count, preserving the original provider answer and raw feed',()=>{
+  for (const r of [row,{...row,star:'online',direct:false},{...row,star:'online',frameAt:null}]){
+    const result=pulseUnit(unit,[cam],map(r),now);
+    assert.equal(result.unit.vd,'up');
+    assert.equal(result.cameras[0].pulse.star,r.star);
+    assert.equal(result.cameras[0].pulse.votes,2);
+    assert.equal(unit.vd,'down'); assert.equal(cam.st,0);
+  }
+});
+test('older frames, future dates, duplicate identities and signal reuse never authorize a result',()=>{
+  assert.equal(pulseAnswer({...row,frameAt:iso(-FRAME_TTL)},now).st,null);
+  assert.equal(pulseAnswer({...row,frameAt:iso(10000)},now).st,null);
+  assert.equal(pulseAnswer({...row,frameAt:null},now,iso(-9000)).st,null);
+  assert.equal(pulseAnswer({...row,frameAt:null},now,iso(0)).st,1);
+  assert.equal(pulseUnit(unit,[cam],map(row),now+PULSE_TTL),null);
+  assert.equal(map(row,{...row,id:92}).size,0);
+  assert.equal(map(row,{...row,port:1500}).size,0);
+  for(const diff of [{pid:'312'},{ip:'203.0.113.12'},{unit:'TEST 122'},{id:93},{port:1500}])
+    assert.equal(pulseUnit(unit,[cam],map({...row,...diff}),now),null);
+  for(const diff of [{x:true},{s:'r'},{s:'a'},{pl:'shop'},{n:2}])
+    assert.equal(pulseUnit({...unit,...diff},[cam],map(row),now),null);
+});
+test('a camera outage requires two real misses and an offline provider reading',()=>{
+  const failed={...row,frameAt:null,direct:false,misses:2};
+  assert.equal(pulseAnswer(failed,now).st,0);
+  for(const change of [{misses:1},{direct:null},{star:'unknown'},{star:'online'},{frameAt:iso()}])
+    assert.equal(pulseAnswer({...failed,...change},now).st,null);
+  const out=mergePulses(map(row),[{...failed,at:iso(-1000)}],now);
+  assert.equal(out.get(row.id).direct,true);
+});
+test('partial contact stays visible without borrowing proof from a second camera',()=>{
+  const another={...row,id:82,port:1500,frameAt:null,direct:false,misses:2};
+  const list=[cam,{...cam,p:1500,deviceId:82,name:'Second'}];
+  const result=pulseUnit({...unit,n:2},list,map(row,another),now);
+  assert.equal(result.unit.vd,'issues');assert.equal(result.unit.on,1);assert.equal(result.unit.off,1);
+  assert.equal(result.unit.bad,'Second');
+  assert.equal(pulseUnit({...unit,n:2},list,map(another),now).unit.vd,'unknown');
+});
+test('verified low-port recorder and Ranger work with a unique feed name or ID only',()=>{
+  for(const port of [80,81]){
+    const r={...row,port,socket:port,name:cam.name};
+    assert.equal(pulseUnit(unit,[{...cam,p:undefined,deviceId:undefined}],map(r),now).unit.on,1);
+    assert.equal(pulseUnit(unit,[{...cam,p:undefined,deviceId:90}],map(r),now),null);
+    assert.equal(pulseUnit(unit,[{...cam,p:undefined,deviceId:undefined,name:'Other'}],map(r),now),null);
+  }
+});
+test('no credentials means no network, background polls read only and explicit checks include the A#',async()=>{
+  const sent=[];
+  const send=async(_,init)=>{sent.push(JSON.parse(init.body));return Response.json({ok:true,rows:[row]});};
+  await assert.rejects(readPulse(undefined,undefined,send,null));
+  await readPulse(undefined,undefined,send,'test');
+  await readPulse(unit.k,unit.pid,send,'test');
+  assert.deepEqual(sent,[{action:'read'},{action:'check',pid:unit.pid,unit:unit.k}]);
+});

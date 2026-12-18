@@ -2,6 +2,7 @@ import {test,expect} from '@playwright/test';
 import {mountFleet,now} from './fleet-dashboard-fixtures.mjs';
 import {fieldProductFixture} from './fixtures/mhelp-field-health-fixtures.mjs';
 import {openFleetView} from './fleet-view-navigation-helper.mjs';
+import {clickAfterTrial} from './helpers/click-after-trial.mjs';
 import {completedBoard} from '../durable-board/project.ts';
 const owner='00000000-0000-4000-8000-000000000001';
 const reads=state=>state.calls.filter(c=>['/api/camera-health/summary-v3','/api/field-map','/api/product-connections','/api/routers','/api/vrm-fleet'].includes(c.path));
@@ -114,7 +115,7 @@ test('IT cold reopen retains complete counts and original observation times with
  expect(await savedPresentation(app)).toEqual(original);
  await app.locator('body').evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
  expect(reads(state)).toHaveLength(0);
- await expect(manualRefreshButtons(app)).toHaveCount(0);
+ await expect(manualRefreshButtons(app)).toBeEnabled();
  await app.getByRole('button',{name:'Open Helios 1 Product 1001',exact:true}).click();
  await expect(drawer.locator('.cos-fleet-camera-card > small')).toHaveText(originalObservation);
  assertSavedReadsOnly(state);
@@ -153,33 +154,50 @@ test('IT failed scheduled refresh retains completed counts and observation times
  await expect(app.locator('.cos-fleet-status-strip').filter({hasText:'Supporting source update incomplete'})).toBeVisible();
  await expect(app.locator('.cos-equipment-totals strong,.cos-equipment-totals b')).toHaveText(counts);
  expect(await savedPresentation(app)).toEqual(original);
- await expect(manualRefreshButtons(app)).toHaveCount(0);assertSavedReadsOnly(state);
+ await expect(manualRefreshButtons(app)).toBeEnabled();assertSavedReadsOnly(state);
 });
 
-for(const it of [true,false])test((it?'IT omits':'Owner retains')+' manual health refresh in Fleet, unit details, troubleshooting and Data sources',async({page})=>{
+for(const it of [true,false])test((it?'Verified IT':'Owner')+' can refresh saved health in Fleet, unit details, troubleshooting and Data sources',async({page})=>{
  const {app,state}=await setup(page,{},it);
  const headingRefresh=app.locator('.cos-fleet-heading').getByRole('button',{name:/Refresh data/});
- if(it)await expect(headingRefresh).toHaveCount(0);else await expect(headingRefresh).toBeVisible();
+ await expect(headingRefresh).toBeEnabled();
+ const healthReads=()=>state.calls.filter(call=>call.path==='/api/camera-health/summary-v3').length;
+ const before=healthReads();
+ await clickAfterTrial(headingRefresh);
+ await expect.poll(healthReads).toBe(before+1);
+ await expect(headingRefresh).toBeEnabled();
  await app.getByRole('button',{name:'Open Helios 1 Product 1001',exact:true}).click();
  const drawer=app.getByRole('dialog',{name:'Helios 1 unit intelligence',exact:true});
- if(it)await expect(drawer.getByRole('button',{name:/Refresh data/})).toHaveCount(0);else await expect(drawer.getByRole('button',{name:/Refresh data/})).toBeVisible();
+ await expect(drawer.getByRole('button',{name:/Refresh data/})).toBeVisible();
  await drawer.locator('.cos-fleet-troubleshooting > summary').click();
  const workspace=drawer.getByRole('region',{name:'Camera Health',exact:true});
  await expect(workspace).toBeVisible();
- if(it)await expect(workspace.getByRole('button',{name:'Reload saved results',exact:true})).toHaveCount(0);else await expect(workspace.getByRole('button',{name:'Reload saved results',exact:true})).toBeVisible();
+ await expect(workspace.getByRole('button',{name:'Reload saved results',exact:true})).toBeVisible();
  await expect(workspace.getByRole('button',{name:'Open Camera Health diagnostics',exact:true})).toBeVisible();
  await drawer.getByRole('button',{name:'Close unit details',exact:true}).click();
  await openFleetView(app,'Data sources');
  const command=app.getByRole('region',{name:'Complete mHelpDesk Fleet command center',exact:true});await expect(command).toBeVisible();
- if(it)await expect(manualRefreshButtons(app)).toHaveCount(0);else await expect(command.getByRole('button',{name:'Refresh saved evidence'})).toBeVisible();
+ await expect(command.getByRole('button',{name:'Refresh saved evidence'})).toBeVisible();
  assertSavedReadsOnly(state);
 });
 
-test('IT diagnostics deep link retains the allowed Camera Health view without manual refresh',async({page})=>{
+test('verified IT diagnostics deep link retains the allowed Camera Health view and saved refresh',async({page})=>{
  const {app,state}=await setup(page,{hash:'#camera-health?diagnostics=1'},true);
  await expect(app.getByRole('heading',{name:'Fleet health',exact:true,includeHidden:true})).toBeAttached();
- await expect(manualRefreshButtons(app)).toHaveCount(0);
+ await expect(manualRefreshButtons(app)).toBeEnabled();
  await expect(app.locator('.cos-equipment-grid')).toBeVisible();assertSavedReadsOnly(state);
+});
+
+for(const [reason,session] of [
+ ['missing technician ID',{}],
+ ['invalid technician ID',{productionTechnicianUserId:'bad-id'}],
+ ['conflicting Owner ID',{productionTechnicianUserId:technician,productionOwnerUserId:owner}],
+ ['missing Fleet grant',{productionTechnicianUserId:technician,features:{fleetAccess:false}}],
+])test('unverified IT cannot refresh saved Fleet readings with '+reason,async({page})=>{
+ const {app,state}=await mountFleet(page,true,session);
+ await expect(app.locator('.cos-fleet-stat-field strong')).toHaveText('3');
+ await expect(manualRefreshButtons(app)).toHaveCount(0);
+ assertSavedReadsOnly(state);
 });
 
 test('Owner standalone Camera Health retains explicit saved-result reload',async({page})=>{

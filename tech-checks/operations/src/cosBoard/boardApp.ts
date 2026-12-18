@@ -38,6 +38,7 @@ import {footageAddress, footageCustomer, footageSource, footageSuggestions, foot
 import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
 import {CAMERA_EVIDENCE_CSS, RECHECK_CSS, camState, portKey, recheckLine} from './boardRecheck';
+import {mergePulses,pulseUnit} from '../cameraPulse';
 import {cameraEvidence,checkedUnit,matchingCheck,portIndex,withPortIds} from './cameraEvidence';
 import {RESET_CSS, RESET_GAP_MS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
 import {SD_GROUPS, SD_GROUP_KEY, SD_JOBS, SD_RANK, SD_WORDS, buildSdPdf, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHeadline, sdHoursText, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../sdReport';
@@ -831,7 +832,7 @@ const ORDER = { down:0, issues:1, unknown:2, up:3, nm:3.5, stand:3.6, shopOnline
 const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pole 72":"Solar Pole", "Solar Skid 144":"Solar Skid" };
 const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
 /* What a unit is called on its pill: a stand says which kind of stand it is. */
-const stateWord = v => v.stand ? STAND_CATS[v.type] : LABEL[v.status];
+const stateWord = v => v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
 const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat) && !S.rec?.duplicateIds.has(r.id)) : [];
 
 /* Turn one unit from the app's camera feed into what the board shows. Shop or field, and up or down, are the
@@ -891,6 +892,28 @@ function allViews(){
       if(S.dev===S.feedCameras) S.dev={...S.feedCameras};
       S.dev[v.k]=next.cameras;
       vs[i]=view(next.unit);
+    }
+  }
+  // Project exact fresh checks onto a copy. Monitoring and alert records remain independent.
+  if(S.can && S.mh && pulses.size){
+    const frames=new Map(), seen=new Set(), now=Date.now();
+    for(const c of WALL.cams||[]){
+      const p=pulses.get(c.id);
+      if(!p) continue;
+      if(seen.has(c.id)){ frames.delete(c.id); continue; }
+      seen.add(c.id);
+      if(c.ok && c.placement==="FIELD" && c.unit===p.unit && c.takenAt) frames.set(c.id,c.takenAt);
+    }
+    for(let i=0;i<vs.length;i++){
+      const v=vs[i], m=rec.match[v.id]?.rec;
+      if(!m || m.review || m.flag || m.place!=="field" || m.id!==v.u.pid || notMonitored(m) || rec.claims.get(m.id)!==1) continue;
+      const next=pulseUnit(v.u,S.dev[v.k]||[],pulses,now,frames);
+      if(!next) continue;
+      if(S.dev===S.feedCameras) S.dev={...S.feedCameras};
+      S.dev[v.k]=next.cameras;
+      vs[i]=view(next.unit);
+      if(vs[i].fs==="unknown") vs[i].why="Waiting for two fresh checks or a repeat outage confirmation.";
+      vs[i].side=next.unit.on+"/"+next.unit.n;
     }
   }
   if(S.mh){
@@ -970,7 +993,10 @@ function render(){
   $("asofSub").replaceChildren(...sub.map(t=>h("span",{class:"warnline",text:t})),
     ...(S.mh?.meta.at ? [h("span",{text:"mHelp read "+when(S.mh.meta.at)})] : []));
 
-  const vs = allViews(); const c = {down:0,issues:0,up:0,unknown:0,shop:0,shopOnline:0,notin:0,excl:0,nm:0};
+  const vs = allViews();
+  const pulseTimes=vs.map(v=>v.u.pulseAt).filter(Boolean);
+  if(pulseTimes.length) $("asofSub").append(h("span",{text:"COS direct · "+when(Math.max(...pulseTimes))+" · "+pulseTimes.length+" units"}));
+  const c = {down:0,issues:0,up:0,unknown:0,shop:0,shopOnline:0,notin:0,excl:0,nm:0};
   /* Count what the family chips are showing. The tiles used to count every unit
      while the list under them obeyed the chips, so with Avigilon picked the tile
      could read "2 online in shop" above a list that said nothing matches. A tile
@@ -1427,10 +1453,12 @@ async function fxFresh(id){
   fxSay(id, "Loading the new reading…", "work");
   const stamp=S.meta;
   const response=typeof hooks.onRefresh==="function" ? await hooks.onRefresh(label=>fxSay(id,label,"work")) : null;
+  // Continue must verify the final reading, even though Fleet shows saved results right away.
+  const completed=response?.pending ? await response.pending : true;
   /* The mHelp list arrives a moment after the cameras. Give it up to 30 seconds to show a read newer than the tap. */
   for(let i=0; i<30 && !(S.mh?.observedMs > pressed); i++) await new Promise(r=>setTimeout(r, 1000));
   await loadFix();
-  return {inventory:!!(S.mh?.observedMs > pressed), board:stamp!==S.meta && response?.live===true};
+  return {inventory:!!(S.mh?.observedMs > pressed), board:stamp!==S.meta && response?.live===true && completed===true};
 }
 async function continueFix(it){
   if(FX.busy || S.busy || TR.loading || !fxCan()) return;
@@ -1673,8 +1701,8 @@ function rowEl(v){
   // Every list that draws this row (the down card, camera issues, the map's lists)
   // says when a unit whose cameras are down was last connected.
   const downish = v.fs==="down" || v.fs==="issues";
-  const split=downish && splitReadings(v);
-  if(split?.length) sub.push(h("span",{class:"tag",text:split.some(x=>x.photo) ? "COS picture · Star4Live offline" : "Port answered · Star4Live offline"}));
+  const split=(downish || v.u.pulseAt) && splitReadings(v);
+  if(split?.length) sub.push(h("span",{class:"tag",text:v.u.pulseAt ? (split.some(x=>x.star.includes("offline")) ? "Check monitoring · Star4Live offline" : "Check monitoring") : split.some(x=>x.photo) ? "COS picture · Star4Live offline" : "Port answered · Star4Live offline"}));
   const seen = downish ? h("span",{class:"seen",text:lastSeenLine(v.u.lo, feedNowMs(), v.u.lv)}) : null;
   const read = downish && v.u.lr ? h("span",{class:"read",text:offlineReadingLine(v.u.lr)}) : null;
   const pl = !split?.length && planFor(v), plan = pl ? h("span",{class:"plan"},h("b",{text:pl.likely})," "+pl.next) : null;
@@ -1768,7 +1796,7 @@ function diagnose(v){
   const split=splitReadings(v);
   let cam;
   if(u.s==="a") cam = u.w && v.last ? "Router reports "+v.last+" (InHand) · "+when(u.t)+". COS's own check last read this unit "+when(u.wt)+" and cannot reach it now." : u.t && v.last ? "COS checked this unit's address · "+v.last+" · "+when(u.t) : (u.ip ? "No check on record" : "No IP address saved, so COS has never checked it");
-  else cam = (u.s==="r" ? "Recon cloud" : "Star4Live")+": "+u.on+" of "+u.n+" online"+(u.off ? ", "+u.off+" offline" : "")+(v.unk ? ", "+v.unk+" no reading" : "");
+  else cam = (u.pulseAt ? "COS" : u.s==="r" ? "Recon cloud" : "Star4Live")+": "+u.on+" of "+u.n+" online"+(u.off ? ", "+u.off+" offline" : "")+(v.unk ? ", "+v.unk+" no reading" : "");
   ck.push({k:"Cameras", s: fs==="up"?"ok":fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam+(checked ? " · "+checked : "")});
   const ih = inhandNow(u);
   if(u.rs && u.rs!=="un" && !ih.issue && (!S.rd || ih.r)) ck.push({k:"Router, COS check", s: u.rs==="on"?"ok":"bad", t:(RW[u.rs]||u.rs)+(u.rt ? " · "+when(u.rt) : "")});
@@ -1797,6 +1825,8 @@ function diagnose(v){
   let cause;
   if(v.status==="notin") cause="This camera record has no verified mHelp A# link, so it is not counted.";
   else if(v.place==="shop") cause = (fs==="up"||fs==="issues") ? "Online, but filed under shop. If it is really on a site, the placement is what needs fixing." : "In the shop. Nothing to troubleshoot unless it should be on a site.";
+  else if(u.pulseAt && split.length) cause="Camera contact and monitoring differ. Verify the Star4Live connection and alert delivery.";
+  else if(u.pulseAt && fs==="issues") cause="The unit is online. Check the individual cameras marked offline or unverified.";
   else if(split.length) cause="Star4Live still reports a camera offline. Check live video and alert delivery before closing this issue.";
   else if(firmware) cause=firmware+" Check any other offline cameras separately.";
   else if(fs==="down" && lowBattery(u.pw)) cause = "Victron shows the battery at "+u.pw.b+"%"+(u.pw.w!==null ? " with "+u.pw.w+" W of solar coming in" : "")+". The unit is most likely out of power. Check the panels and the charge controller before anything else."
@@ -1844,7 +1874,7 @@ function camsBox(v){
   /* James, 25 Nov: "a link to each cameras interface directly." Each camera's own page through the router's forwarded
      port (1400 → .14, 1500 → .15, 1600 → .16, 1700 → .17, 1900 → .19; https on the same port + 43). */
   const nvr = nvrWeb(v);
-  const camLinks = c => !nvrOnly(v) && v.u.s!=="a" && ip && c.p ? h("span",{class:"camlinks"},
+  const camLinks = c => !nvrOnly(v) && v.u.s!=="a" && ip && c.p && c.p!==81 ? h("span",{class:"camlinks"},
     h("a",{class:"lk camlk",href:"http://"+ip+":"+c.p,target:"_blank",rel:"noopener noreferrer"},"Web"),
     h("a",{class:"lk camlk",href:"https://"+ip+":"+(c.p+43),target:"_blank",rel:"noopener noreferrer"},"HTTPS")) : null;
   /* James, 16 Dec 2026: a camera can be up while Star4Live calls it offline. COS's own check of the camera's own port,
@@ -2138,9 +2168,64 @@ async function loadSpeakers(){
    the speakers. Best effort: without it the card shows Star4Live alone, as before. */
 // A recheck is scoped to this account, camera assignment and open board instance.
 const rechecks=new Map();
+let pulses=new Map(), pulseReady=false;
+function resetPulse(){ pulses.clear(); pulseReady=false; if(S.chk?.pulse){ S.chk=null; S.busy=false; } }
+async function loadLatestPulse(){
+  if(!S.can || !hooks?.onCameraPulse || WALL.closed) return;
+  const generation=checkGeneration;
+  try {
+    const rows=await hooks.onCameraPulse();
+    if(!rows || generation!==checkGeneration || WALL.closed || !S.can) return;
+    pulseReady=true;
+    pulses=mergePulses(pulses,rows,Date.now());
+    if(S.meta && !S.form) render();
+  }catch{ /* The original saved feed remains available. */ }
+}
+function quickUnit(v){
+  return !!(pulseReady && S.can && !v.mhOnly && !v.u.x && !v.identityHold && !v.mh?.rec?.review &&
+    !v.mh?.rec?.flag && v.place==="field" && checkPid(v) && v.u.s==="v" && v.mh?.rec?.place==="field" &&
+    !notMonitored(v.mh.rec) && S.dev[v.k]?.some(c=>!c.type));
+}
+async function refreshOne(v){
+  if(!quickUnit(v) || S.busy || S.ccRun?.state==="run") return;
+  const generation=checkGeneration;
+  S.busy=true; S.chk={unit:v.id,pulse:true,state:"run",said:"Checking the direct connection and Star4Live. A split reading may need a fresh picture."}; drawPanel();
+  try{
+    const rows=await hooks.onCameraPulse(v.k,v.u.pid);
+    if(WALL.closed || generation!==checkGeneration) return;
+    const current=S.vmap[v.id];
+    if(!current || !quickUnit(current) || v.u.pid!==current.u.pid || v.ip!==current.ip) throw Error("The assignment changed. Refresh again.");
+    if(rows===null){ S.busy=false; return checkNow(current); }
+    const fresh=mergePulses(new Map(),rows,Date.now());
+    if(!fresh.size || [...fresh.values()].some(r=>r.unit!==v.k || r.pid!==v.u.pid || r.ip!==v.ip))
+      throw Error("The returned cameras could not be verified.");
+    pulses=mergePulses(pulses,rows,Date.now());
+    rechecks.delete(v.id); S.ccRun=null;
+    const unit=allViews().find(u=>u.id===v.id)?.u;
+    if(!unit?.pulseAt) throw Error("Camera identities could not be verified. Refresh inventory.");
+    const warning=splitReadings(S.vmap[v.id]).length;
+    S.chk={unit:v.id,pulse:true,at:unit.pulseAt,state:"done",tone:unit.on?"up":unit.vd==="down"?"down":"info",
+      said:unit.on+" of "+unit.n+" cameras online · "+when(unit.pulseAt)+(warning ? ". Monitoring needs confirmation." : "")};
+    if(rows.some(r=>r.frameAt && Date.parse(r.frameAt)>=Date.parse(r.at))) void loadWall();
+  }catch(e){
+    if(generation===checkGeneration && !WALL.closed) S.chk={unit:v.id,state:"fail",said:e?.message||"Refresh failed. Try again."};
+  }finally{
+    if(generation===checkGeneration && !WALL.closed && S.chk?.state!=="run"){ S.busy=false; render(); }
+  }
+}
 let portRequest=0, checkGeneration=0;
 const activeCheck=v=>rechecks.get(v.id)?.read||null;
 function cameraReading(v,c){
+  if(c.pulse){
+    const r=c.pulse;
+    const status=c.st===1?"Online":c.st===0?"Offline":r.misses===1?"Checking":"Unverified";
+    const star=r.star==="unknown"?"Star4Live unconfirmed":"Star4Live "+r.star;
+    const direct=[r.direct===true?"Direct connection answered":r.direct===false?"No direct response":"Direct check unavailable",
+      r.frameAt && "COS picture · "+when(Date.parse(r.frameAt)/1000)].filter(Boolean);
+    const summary=r.votes+" of 3 passed · "+when(Date.parse(r.at)/1000);
+    return {status,star,direct,summary,split:r.star!=="online" && r.votes>0,photo:!!r.frameAt,
+      note:[summary,...direct,star,r.misses===1 && "Awaiting a second check"].filter(Boolean).join(" · ")};
+  }
   const live=activeCheck(v);
   const evidence=cameraEvidence(v.k,c,S.dev[v.k]||[],WALL.cams,S.cc,live,v.u.t,Date.now());
   const base=camState(c,null,null,null,Date.now(),when);
@@ -2159,45 +2244,39 @@ function cameraReading(v,c){
   return base;
 }
 function splitReadings(v){
-  if(v?.u?.s!=="v" || !["down","issues"].includes(v.status) || v.place!=="field") return [];
-  return (S.dev?.[v.k]||[]).filter(c=>c.st===0 && !c.type).map(c=>({...cameraReading(v,c),name:c.name})).filter(x=>x.split);
+  if(v?.u?.s!=="v" || (!["down","issues"].includes(v.status) && !v.u.pulseAt) || v.place!=="field") return [];
+  return (S.dev?.[v.k]||[]).filter(c=>(c.pulse || c.st===0) && !c.type).map(c=>({...cameraReading(v,c),name:c.name})).filter(x=>x.split);
 }
 function evidenceBox(v){
   const split=splitReadings(v);
   if(!split.length) return null;
   return h("section",{id:"cameraEvidence",role:"status","aria-label":"Camera and monitoring status"},
     h("strong",{text:"Check monitoring"}),
-    split.map(x=>h("div",null,h("b",{text:x.name}),h("span",{class:"direct",text:x.direct.join(" · ")}),h("span",{class:"provider",text:x.star}))),
-    h("small",{text:"Open Cameras and tap Recheck cameras to check both connections."}));
+    split.map(x=>h("div",null,h("b",{text:x.name+(x.summary ? " · "+x.status+" · "+x.summary : "")}),h("span",{class:"direct",text:x.direct.join(" · ")}),h("span",{class:"provider",text:x.star}))),
+    h("small",{text:v.u.pulseAt ? "Camera contact does not confirm alerts or recording. Verify monitoring separately." : "Open Cameras and tap Recheck cameras to check both connections."}));
 }
-async function loadCamChecks(watchedId=null){
+async function loadCamChecks(){
+  void loadLatestPulse();
   if(!hooks || !hooks.recheck || typeof hooks.recheck.read!=="function") return;
   const request=++portRequest;
   try{ const res = await hooks.recheck.read(); if(request!==portRequest || WALL.closed || !res || res.ok!==true) return;
     S.cc = portIndex(res.cameras);
-    if(watchedId && watchedId===S.openId){
-      const v=S.vmap[watchedId];
-      // Only fetch the larger saved report if the provider's clock moved.
-      if(v && (S.dev?.[v.k]||[]).some(c=>{
-        const saved=c.p && S.cc.get(portKey(v.k,c.p));
-        return c.deviceId && saved?.id===c.deviceId && Date.parse(saved.starAt)>v.u.t*1000+500;
-      })) void hooks.onSavedStatus?.();
-    }
-    if(!watchedId || (S.openId===watchedId && watchingCamera())) render();
+    render();
   }catch(_){ /* Star4Live alone */ }
 }
 const canRecheck = (v, list) => !!(hooks && hooks.recheck && typeof hooks.recheck.check==="function") && v.u.s==="v" && !v.mhOnly && !nvrOnly(v) && list.some(c=>c.p);
 function recheckBar(v, list){
   if(!canRecheck(v, list)) return null;
-  const mine = S.ccRun && S.ccRun.unit===v.id ? S.ccRun : null, busy = !!(mine && mine.state==="run");
+  const mine = S.ccRun && S.ccRun.unit===v.id ? S.ccRun : null, busy = !!(mine && mine.state==="run") || !!(S.busy && S.chk?.unit===v.id && S.chk?.state==="run");
   const live = activeCheck(v);
-  const said = busy ? "Opening each camera's port and asking Star4Live…" : mine && mine.state==="fail" ? mine.said : live ? recheckLine(live, when)
+  const said = quickUnit(v) ? (busy ? "Checking camera contact…" : "Refresh the direct connection and Star4Live. A split reading may need a picture.") : busy ? "Opening each camera's port and asking Star4Live…" : mine && mine.state==="fail" ? mine.said : live ? recheckLine(live, when)
     : "Checks each camera's own web port now and asks Star4Live again.";
   return h("div",{class:"recheck"},h("button",{class:"rk",type:"button",disabled:busy,"aria-busy":String(busy),onclick:()=>recheckCams(v)},busy ? "Checking…" : "Recheck cameras"),
     h("p",{class:"note"+(mine && mine.state==="fail" ? " s-down" : ""),role:"status",text:said}));
 }
 async function recheckCams(v){
-  if(S.ccRun && S.ccRun.state==="run") return;
+  if(S.busy || S.ccRun && S.ccRun.state==="run") return;
+  if(quickUnit(v)) return refreshOne(v);
   const generation=checkGeneration;
   S.ccRun={unit:v.id, state:"run"}; drawPanel();
   try{
@@ -2239,7 +2318,7 @@ function clearRouters(){
   S.rd=null; S.routerInventory=null; S.routerProducts=null; S.routerDetails=null; S.routerCheck=null;
   S.rt=null; S.rr=null; S.cr=null; S.avl=null; S.restartShopOnly=true;
 }
-onWin("cos-private-data-invalidated",()=>{ checkGeneration++; portRequest++; rechecks.clear(); S.cc=null; S.ccRun=null; clearRouters(); if(S.meta) render(); });
+onWin("cos-private-data-invalidated",()=>{ resetPulse(); checkGeneration++; portRequest++; rechecks.clear(); S.cc=null; S.ccRun=null; clearRouters(); if(S.meta) render(); });
 cleanups.push(clearRouters);
 async function loadRouters(check=null){
   if(!hooks || typeof hooks.loadRouters!=="function" || (!check && S.routerCheck?.pending)) return;
@@ -2317,6 +2396,7 @@ function showCardSection(id, navigate=true){
 const toolNames=new Intl.Collator("en",{sensitivity:"base"});
 function toolsBar(v, sections, result){
   const checking = S.chk && S.chk.unit===v.id && S.chk.state==="run";
+  const quick=quickUnit(v), enabled=pulseReady && S.can && v.place==="field" && !!checkPid(v) && !v.identityHold && !v.mh?.rec?.review && !v.mh?.rec?.flag;
   const unavailable = !hooks || typeof hooks.onCheckUnit!=="function" ? "This check is not available in this view."
     : !checkPid(v) ? "No verified mHelp A# is available for this check."
     : v.place!=="field" ? "Live connection check is for Field equipment." : "";
@@ -2327,9 +2407,9 @@ function toolsBar(v, sections, result){
       onclick:()=>showCardSection(S.section===box.id ? null : box.id)
     },label,notice ? h("small",{class:box?"attention":null,text:notice}) : null),label);
   });
-  return h("div",{class:"tools"},h("button",{class:"tool t-ck",type:"button",disabled:S.busy || Boolean(unavailable),"aria-busy":String(Boolean(checking)),onclick:()=>checkNow(v)},
-    h("b",{text:checking ? "Checking…" : "Check this unit now"}),
-    h("span",{text:checking ? "Waiting for the latest result" : unavailable || "Run a live connection check"})),
+  return h("div",{class:"tools"},h("button",{class:"tool t-ck",...(enabled?{id:"unitRefresh"}:{}),type:"button",disabled:S.busy || Boolean(unavailable) || (quick && S.ccRun?.state==="run"),"aria-busy":String(Boolean(checking)),onclick:()=>quick ? refreshOne(v) : checkNow(v)},
+    h("b",{text:checking ? "Checking…" : enabled ? "Refresh unit" : "Check this unit now"}),
+    h("span",{text:checking ? "Waiting for the latest result" : unavailable || quick && "Two of three checks confirm camera contact" || "Run a live connection check"})),
     result,
     h("div",{id:"cardTools",class:"card-shortcuts",role:"group","aria-label":"Camera card sections"},tiles));
 }
@@ -2833,13 +2913,13 @@ function drawPanel(){
     return;
   }
   const u=v.u, P=$("panel");
-  const src = u.s==="v" ? "Star4Live" : u.s==="a" ? (u.w ? "Router (InHand)" : "COS's own check") : "Recon cloud";
+  const src = u.pulseAt ? "COS connection" : u.s==="v" ? "Star4Live" : u.s==="a" ? (u.w ? "Router (InHand)" : "COS's own check") : "Recon cloud";
   let reading;
   if(u.s==="a") reading = u.w && v.last ? (v.last==="online"?"Online":"Offline")+" · reported "+when(u.t)+" · COS's own check last read it "+when(u.wt) : u.t && v.last ? (v.last==="online"?"Online":"Offline")+" · checked "+when(u.t) : "No check on record";
   else reading = u.on+" of "+u.n+" online"+(u.off?" · "+u.off+" offline":"")+(v.unk?" · "+v.unk+" no reading":"")+(u.s==="r"&&u.t?" · last heard "+when(u.t):"");
   const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : v.identityHold ? " · feed only, not verified" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
-  if(u.bad) kv.push([u.off ? (u.s==="v" ? "Star4Live offline" : "Not online") : "No reading", u.bad.split(";").join(", ")]);
+  if(u.bad) kv.push([u.pulseAt ? "Offline or unverified" : u.off ? (u.s==="v" ? "Star4Live offline" : "Not online") : "No reading", u.bad.split(";").join(", ")]);
   if(v.fs==="down" || v.fs==="issues") kv.push(["Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
   if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push(["Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
@@ -2893,14 +2973,14 @@ function drawPanel(){
   /* One "Check this unit now": the bright button in the tools bar. Its answer shows right under it. */
   let cb=null;
   if(!v.mhOnly && hooks && typeof hooks.onCheckUnit==="function"){
-    const c = S.chk && S.chk.unit===v.id ? S.chk : null, pid = checkPid(v);
+    const c = S.chk && S.chk.unit===v.id && (!S.chk.at || S.chk.at===u.pulseAt) ? S.chk : null, pid = checkPid(v);
     if(!pid) cb=h("p",{class:"note",id:"chkBox",style:"margin:-4px 2px 0",text:(v.identityHold ? v.identityHold+" COS did not run a check. " : "This unit has no unique A# in COS, so there is nothing to check it against. ")+(canLinkA(v) && S.can===true ? "Add it under Fix the record with Add A#." : "Ask the Owner to confirm the mHelp link.")});
     else if(c){
       const tone = c.state==="run" ? "checking" : c.state==="fail" ? "unconfirmed" : c.tone==="up" ? "reachable" : c.tone==="down" ? "down" : "unconfirmed";
       const heading={checking:"Checking the cameras",unconfirmed:"No confirmed result",reachable:"Connection check: Online",down:"Connection check: Offline"}[tone];
       cb=h("div",{class:"box chkb check-"+tone,id:"chkBox",role:"status","aria-live":"polite"},
         h("strong",{class:"check-title",text:heading}),c.said ? h("p",{class:"check-detail",text:c.said}) : null,
-        c.tone==="up" && v.u.s==="v" && v.u.off ? h("p",{class:"note",text:"The unit answered. Star4Live still reports an offline camera."}) : null);
+        c.tone==="up" && !c.pulse && v.u.s==="v" && v.u.off ? h("p",{class:"note",text:"The unit answered. Star4Live still reports an offline camera."}) : null);
     }
   }
   const ih=inhandNow(v.u), rr=ih.r, rFresh=!!ih.st;
@@ -3270,23 +3350,35 @@ async function checkNow(v){
 }
 
 /* ---------- fresh reading on demand ---------- */
+let refreshRequest=0;
 async function refresh(){
   const btn=$("refresh"); if(btn.disabled) return;
   const was = S.meta ? when(S.meta.v) : "the last reading";
   if(!hooks || typeof hooks.onRefresh!=="function"){ toast("Refresh isn't available here. Still showing the reading from "+was+"."); return; }
-  btn.disabled=true; btn.textContent="Reading…";
-  void loadRouters();
+  const request=++refreshRequest;
+  btn.disabled=true; btn.textContent="Reading…"; S.announce=false;
+  lastWatch=Date.now();
+  void loadRouters(); void loadCamChecks();
   S.before = S.meta ? S.meta.v : null;
-  /* Refresh asks COS to run the camera checks now and waits for them (James, 27 Nov). The app says where it is
-     ("Checking… 42s") and whether a live check ran; without one this is the saved reading, and the board says so. */
+  // A second tap during the background run only reloads saved readings.
   try{
     const got = await hooks.onRefresh(text => { if(typeof text==="string" && text) btn.textContent=text.slice(0,24); });
-    void loadRouters(); void loadCamChecks();
+    if(WALL.closed || request!==refreshRequest) return;
+    if(got?.pending){
+      btn.disabled=false; btn.textContent="Refresh";
+      toast((got.saved ? "Saved readings loaded. " : "Still showing the last reading. ")+"Camera checks are running in the background.", 6000);
+      const completed=await got.pending;
+      if(WALL.closed || request!==refreshRequest || completed===null) return;
+      if(!completed){ toast("Couldn’t load the check results. Still showing the last saved reading.", 9000); return; }
+      lastWatch=Date.now();
+      void loadCamChecks();
+    }
+    void loadRouters();
     S.live = !got || got.live!==false;
     S.announce=true; clearTimeout(announceTimer); announceTimer=setTimeout(announce, 1500);
   }
-  catch(_){ toast("Couldn't get a new reading. Still showing "+was+".", 12000); }
-  btn.disabled=false; btn.textContent="Refresh";
+  catch(_){ if(!WALL.closed && request===refreshRequest) toast("Couldn't get a new reading. Still showing "+was+".", 12000); }
+  finally{ if(!WALL.closed && request===refreshRequest){ btn.disabled=false; btn.textContent="Refresh"; } }
 }
 /* The reading reaches this screen a moment after it is read. Say what came back once it is on screen:
    a newer Star4Live reading, or the same one because Star4Live has not been read again yet. */
@@ -4373,22 +4465,19 @@ $("q").addEventListener("input",ev=>{ S.q=ev.target.value; render(); });
 $("refresh").addEventListener("click",refresh);
 $("sheet").addEventListener("click",ev=>{ if(ev.target===$("sheet")) closeUnit(); });
 onDoc("keydown",ev=>{ if(ev.key==="Escape" && S.openId && !$("fwJobs")?.open) closeUnit(); });
-// The fast path only reads stored telemetry. A phone in the background never polls.
-function watchingCamera(){
-  const v=S.vmap?.[S.openId];
-  return !!(v && S.can && v.u.s==="v" && v.place==="field" && (v.status==="issues" || v.status==="down" || rechecks.has(v.id))
-    && (!S.section || S.section==="cameraRows") && !S.form && !S.busy && S.ccRun?.state!=="run");
-}
-let lastWatch=0, watching=false;
-async function watchCamera(){
-  if(watching || document.visibilityState!=="visible" || !watchingCamera() || Date.now()-lastWatch<45000) return;
+// One visible-board timer for saved direct and provider readings, including
+// open cards. Never start a camera check or ask for an image on this timer.
+let lastWatch=Date.now(), watching=false;
+async function watchSavedFleet(){
+  if(watching || document.visibilityState!=="visible" || !S.can || S.form || S.busy ||
+    S.ccRun?.state==="run" || Date.now()-lastWatch<45000) return;
   lastWatch=Date.now(); watching=true;
-  try { await loadCamChecks(S.openId); } finally { watching=false; }
+  try { await Promise.all([loadCamChecks(), hooks.onSavedStatus?.()]); } finally { watching=false; }
 }
-onDoc("visibilitychange",watchCamera);
+onDoc("visibilitychange",watchSavedFleet);
 const tick=setInterval(()=>{
-  if(S.meta && (!S.openId || rechecks.size || $("cameraEvidence"))) render();
-  void watchCamera();
+  if(S.meta && (!S.openId || rechecks.size || pulses.size || $("cameraEvidence"))) render();
+  void watchSavedFleet();
 }, 60000);
 cleanups.push(()=>clearInterval(tick));
 M.data = mapData;
@@ -4403,7 +4492,7 @@ void loadRouters(); void loadSpeakers(); void loadCamChecks();
 void loadFix();
 const fixTick=setInterval(()=>{ if(!FX.busy && !TR.loading) void loadFix(); }, 15*60000);
 cleanups.push(()=>clearInterval(fixTick));
-const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); void loadCamChecks(); }, 15*60000);
+const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
 void loadDown(); void loadSd(); void loadWall(); void loadFoot(); void loadMotion();
 const wallTick=setInterval(()=>{ void loadWall(); }, 20*60000);
@@ -5212,7 +5301,7 @@ function drawDown(){
   const one = n => { const hit=bidx[squash(n)]; return hit && hit.size===1 ? [...hit][0] : null; };
   const c=v.counts, cards=alignWithBoard(decisions(v, Date.now()), bvs ? {keyOf:squash,
     placeOf:n=>{ const u=one(n); return u ? (u.place==="shop" ? "shop" : "field") : ""; },
-    statusOf:n=>{ const u=one(n); return u ? u.status : ""; },
+    statusOf:n=>{ const u=one(n); return u && !splitReadings(u).length ? u.status : ""; },
     down:bvs.filter(u=>u.status==="down").sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(u=>({name:u.name}))} : null, v.stale), out=[];
   const downNow = v.stale && bvs ? bvs.filter(u=>u.status==="down").length : c.down, paused = staleWords(v);
   if(bvs) for(const d of cards){ if(d.group || d.shop) continue; const u=one(d.unit), pl=u ? planFor(u) : null; if(pl) d.plan=planLine(pl); }
@@ -6036,7 +6125,7 @@ function drawMotion(){
   box.replaceChildren(...kids);
 }
 /* Whether this person may make a hand fix right now, and the reason when not. */
-function setEdit(state){ if(S.can && state?.can!==true){ checkGeneration++; portRequest++; rechecks.clear(); S.cc=null; S.ccRun=null; } S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; setupFirmware(); if(S.meta) render(); }
+function setEdit(state){ const entered=!S.can && state?.can===true; if(S.can && state?.can!==true){ resetPulse(); checkGeneration++; portRequest++; rechecks.clear(); S.cc=null; S.ccRun=null; } S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(entered) void loadLatestPulse(); setupFirmware(); if(S.meta) render(); }
 function destroy(){ footReset(); for(const c of FT.mine) if(c.file && c.url) try{ URL.revokeObjectURL(c.url); }catch(_){} for(const fn of cleanups.splice(0)){ try{ fn(); }catch(_){} } clearTimeout(toastTimer); clearTimeout(announceTimer); clearTimeout(savedTimer); cancelAnimationFrame(M.raf); root.replaceChildren(); }
 /* "leaveCams": the side menu went back to Fleet. Only the Cameras tab gives way; any other tab (Manager, Punch list) stays. */
 const showView = vw => {
