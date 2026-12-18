@@ -47,7 +47,7 @@ test('old VISION links open only the approved workspace and keep native navigati
  const borders=await nav.locator('button:not(.cos-approved-selected)').evaluateAll(buttons=>buttons.map(button=>getComputedStyle(button).borderTopColor));
  expect(borders.every(color=>color!==selectedBorder)).toBe(true);
  const backgrounds=await nav.locator('button:not(.cos-approved-selected)').evaluateAll(buttons=>buttons.map(button=>getComputedStyle(button).backgroundColor));
- expect(backgrounds.every(color=>color!=='rgb(200, 13, 36)')).toBe(true);
+ expect(backgrounds.every(color=>color!=='rgb(22, 27, 37)')).toBe(true);
  const opened=await openApprovedMore(frame);await dismissApprovedMore(frame,opened);
  await frame.locator('.company-utility-bar').screenshot({path:testInfo.outputPath('approved-header.png')});
  expect(requests.every(r=>r.method==='GET')).toBeTruthy();
