@@ -38,10 +38,10 @@ export const COS_BOARD_THEME_CSS = `
 /* ---- COS look (from the Victron Power page, 28 Nov 2026) ---- */
 :host{${COS_THEME_VARS}}
 .cosb{--s1:#10131a;--s2:#161b24;--s3:#1c222d;--line:var(--cos-lux-faint);--line2:rgba(216,191,138,.22);--rad:var(--cos-radius)}
-.top{background:linear-gradient(180deg,#0c1119,#080b11);border-bottom:1px solid var(--cos-lux-faint)}
+.top{background:linear-gradient(180deg,#0a0a0a,#000);border-bottom:1px solid var(--cos-lux-faint)}
 .eyebrow{color:var(--cos-lux);letter-spacing:.16em;text-transform:uppercase;font-size:11px}
 h1{letter-spacing:-.005em}
-.asof{background:#0a0e15;border-bottom:1px solid var(--cos-lux-faint)}
+.asof{background:#060606;border-bottom:1px solid var(--cos-lux-faint)}
 .refresh,.fixbtn,.trbtn.go,.tool.t-tr{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);box-shadow:0 6px 18px -8px rgba(216,191,138,.55),inset 0 1px 0 rgba(255,255,255,.45)}
 .fixbtn.alt,.close,.lk,.segb,.pdone{background:transparent;border:1px solid var(--cos-lux-soft);box-shadow:none;color:var(--cos-ink)}
 a.lk,button.mgitem{color:var(--cos-lux-strong)}
