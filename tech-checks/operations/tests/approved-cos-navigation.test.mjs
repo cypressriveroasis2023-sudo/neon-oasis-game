@@ -17,7 +17,9 @@ test('mobile exposes four destinations plus the existing More dialog button',()=
  assert.deepEqual(approvedPrimaryAreas.filter(x=>x.workspace!=='Operations').map(x=>x.label),['Fleet','Boards','Tech Check','Team']);
  assert.match(source('ApprovedCosNavigation.tsx'),/!mobile\|\|area.workspace!=='Operations'/);
  // 6 Dec 2026: the phone bar also gets Victron Power for someone who may read it (James: "I have to hunt it").
- assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile powerAvailable=\{!!session&&fleetVrmReadAllowed\(session\)\}\/>/);
+ assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile powerAvailable=\{!!session&&fleetVrmReadAllowed\(session\)\} onVision=\{openVision\}\/>/);
+ // 18 Dec 2026: the Ask Vision button (James: "center of COS") opens the full page.
+ assert.match(app,/const openVision=useCallback\(\(\)=>\{window\.location\.assign\('ask-vision\.html'\);\},\[\]\);/);
  assert.match(app,/aria-label='More' aria-expanded=\{menu\}/);
 });
 test('secondary workspaces select their primary area without redirecting',()=>{

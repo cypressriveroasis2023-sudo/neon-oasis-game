@@ -12,6 +12,10 @@ export function beforeCosLookSource(name,source){
  if(name==='App.tsx'){
   // Reverse only the proposed Owner equipment shortcut presentation before checking the unchanged approved pins.
   for(const [from,to] of [
+   // Ask Vision button (18 Dec 2026, James: "center of COS"): the openVision callback and the one prop it adds to each navigation. Reverted before the pinned baseline check.
+   ["  // Ask Vision button (18 Dec 2026, James: \"center of COS\"): leave the app and open the full Ask Vision page.\n  const openVision=useCallback(()=>{window.location.assign('ask-vision.html');},[]);\n",""],
+   ["<ApprovedCosNavigation active={active} navigate={navigate} mobile powerAvailable={!!session&&fleetVrmReadAllowed(session)} onVision={openVision}/>","<ApprovedCosNavigation active={active} navigate={navigate} mobile powerAvailable={!!session&&fleetVrmReadAllowed(session)}/>"],
+   ["<ApprovedCosNavigation active={active} navigate={navigate} onVision={openVision}/>","<ApprovedCosNavigation active={active} navigate={navigate}/>"],
    ["import {OwnerEquipmentShortcuts} from './OwnerEquipmentShortcuts';\n",""],
    ["      {!fleetOnly&&!dailyOnly&&authorized&&session?.role==='Owner'&&!reloadRequired&&<OwnerEquipmentShortcuts active={active} navigate={navigate} trackerAvailable={trackerAccess(session)} powerAvailable={fleetVrmReadAllowed(session)}/>}\n",""],
    // Phone bar Power button (6 Dec 2026): the one prop it adds to the phone navigation.
