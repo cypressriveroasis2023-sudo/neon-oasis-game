@@ -6,7 +6,7 @@ const eye='./ask-vision-robot.png?v=robot-20261217';
 const $=id=>document.getElementById(id), URL='https://goqrnolcvqnirjmzaeyk.supabase.co';
 const client=window.supabase?.createClient(URL,'sb_publishable__URX6fCOr6KVvGsUsGS7wA_a1AmU7Rw');
 const el=(name,text,cls)=>{const n=document.createElement(name);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n};
-let actor=null,subject=null,epoch=0,threadId=null,view='my',turns=[],olderRows=[],selected=null,entries=[],sending=false,pendingId=null,image=null,timer=null,reading=false,refreshRevision=0;
+let actor=null,subject=null,epoch=0,threadId=null,view='my',turns=[],olderRows=[],selected=null,entries=[],sending=false,pendingId=null,image=null,timer=null,tick=0,reading=false,refreshRevision=0;
 const text=(id,t)=>$(id).textContent=t;
 const time=at=>new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Chicago'}).format(new Date(at))+' CT';
 function lock(note){setHistory(false);$('search').value='';epoch++;refreshRevision++;actor=null;subject=null;threadId=null;turns=[];olderRows=[];selected=null;entries=[];pendingId=null;image=null;sending=false;reading=false;clearInterval(timer);$('workspace').hidden=true;$('gate').hidden=false;text('gate',note);$('list').replaceChildren();$('thread').replaceChildren();$('audit').replaceChildren();$('prompt').value='';$('image').value='';text('filename','');}
@@ -87,7 +87,7 @@ async function load(older=false){
 }
 async function begin(){
   lock('Verifying your COS account…');const current=epoch;
-  try{if(!client)throw Error('COS connection unavailable.');const d=await api({action:'status'},current);if(current!==epoch)return;actor=d.actor;subject=actor.id;$('gate').hidden=true;$('workspace').hidden=false;text('role',actor.role==='owner'?'OWNER · OVERSIGHT':'IT · ASSISTANT');text('greeting','Ask Vision');$('all').hidden=actor.role!=='owner';$('knowledge').hidden=actor.role!=='owner';view='my';if(!d.modelConfigured)text('message','AI model connection is not configured. No AI answer can be generated yet.');else text('message','');await load();if(current===epoch)timer=setInterval(()=>{if(document.visibilityState==='visible'&&view!=='knowledge')void load();},12000);
+  try{if(!client)throw Error('COS connection unavailable.');const d=await api({action:'status'},current);if(current!==epoch)return;actor=d.actor;subject=actor.id;$('gate').hidden=true;$('workspace').hidden=false;text('role',actor.role==='owner'?'OWNER · OVERSIGHT':'IT · ASSISTANT');text('greeting','Ask Vision');$('all').hidden=actor.role!=='owner';$('knowledge').hidden=actor.role!=='owner';view='my';if(!d.modelConfigured)text('message','AI model connection is not configured. No AI answer can be generated yet.');else text('message','');await load();if(current===epoch)timer=setInterval(()=>{if(document.visibilityState!=='visible'||view==='knowledge')return;tick++;/* 18 Dec 2026 (James: why so long): while an answer is being worked on, check every 1.5 s; otherwise every 12 s as before. */if(inProgress()||tick%8===0)void load();},1500);
   }catch(e){if(current===epoch)lock(e.message+' Return to COS to sign in.');}
 }
 function switchView(name){if(!actor||name!=='my'&&actor.role!=='owner')return;view=name;setHistory(name==='all');$('search').value='';threadId=null;selected=null;turns=[];olderRows=[];entries=[];refreshRevision++;reading=false;render();void load();}
