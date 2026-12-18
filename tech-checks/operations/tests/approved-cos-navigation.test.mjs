@@ -19,7 +19,9 @@ test('mobile exposes four destinations plus the existing More dialog button',()=
  // 6 Dec 2026: the phone bar also gets Victron Power for someone who may read it (James: "I have to hunt it").
  assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile powerAvailable=\{!!session&&fleetVrmReadAllowed\(session\)\} onVision=\{openVision\}\/>/);
  // 18 Dec 2026: the Ask Vision button (James: "center of COS") opens the full page.
- assert.match(app,/const openVision=useCallback\(\(\)=>\{window\.location\.assign\('ask-vision\.html'\);\},\[\]\);/);
+ // The app runs in a frame two folders below the Tech Check page, so the link is built from there and opens in the whole window (18 Dec: a bare 'ask-vision.html' was a 404).
+ assert.ok(app.includes("const openVision=useCallback(()=>{const page=new URL('../../ask-vision.html',window.location.href).href;try{(window.top||window).location.assign(page);}catch{window.location.assign(page);}},[]);"));
+ assert.equal(new URL('../../ask-vision.html','https://example.test/neon-oasis-game/tech-checks/operations/dist/index.html').pathname,'/neon-oasis-game/tech-checks/ask-vision.html');
  assert.match(app,/aria-label='More' aria-expanded=\{menu\}/);
 });
 test('secondary workspaces select their primary area without redirecting',()=>{
