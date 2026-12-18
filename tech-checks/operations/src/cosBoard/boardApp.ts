@@ -599,6 +599,17 @@ const RESPONSIVE_BOARD_CSS = `
 .mg-phone-flow .mgfield{display:grid;gap:6px}
 .mg-phone-flow .tin{width:100%;box-sizing:border-box;min-height:48px}
 
+#inventoryLine{grid-area:mode;min-width:0}
+#inventoryBar:not([hidden]){display:flex;flex-wrap:wrap;grid-column:1/-1;gap:6px 10px;align-items:center;min-width:0;font-size:14px;font-weight:650}
+#inventoryNote{flex:1 1 205px;color:var(--tx2);line-height:1.35;overflow-wrap:anywhere}
+#inventoryNote[data-tone="warn"]{color:#ffd489}
+#inventoryNote[data-tone="checked"]{color:#7fe2bc}
+#inventoryBar button{border:1px solid #526179;border-radius:9px;min-height:42px;padding:7px 12px;font:inherit;cursor:pointer}
+#inventoryBar #forceInventory{background:#e8c884;color:#111a27;border-color:#e8c884;font-weight:800}
+#inventoryBar #inventoryReview{color:#ffda90;background:#252331;border-color:#86683a}
+#inventoryBar button:disabled{opacity:.65;cursor:wait}
+#inventoryBar button:focus-visible{outline:2px solid white;outline-offset:2px}
+@media (max-width:540px){#inventoryNote{flex-basis:100%}#inventoryBar button{flex:auto}}
 /* One grid gives field, camera, and shop count buttons the same footprint. */
 .cosb:not(.tv) #kpi{
   --count-height:92px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
@@ -747,62 +758,56 @@ function nameOf(k,s){
   return k; }
 function famOfCat(c){ if(/^Spotter/.test(c)) return "SP"; if(c==="Solar Spotter") return "SS"; if(c==="Sniper 4") return "S4"; if(/^Thermal/.test(c)) return "TH"; if(/^Radar/.test(c)) return "RD";
   if(/^Sniper/.test(c)) return "SN"; if(c==="CAM-V") return "CV"; if(c==="Recon II") return "RC"; if(/^RANGER/i.test(c)) return "RG"; if(/^Helios/.test(c)) return "HE"; return c; }
-function numFirst(t){ const m=String(t).replace(/\(.*?\)/g," ").match(/(\d+(?:\.\d+)?)/); return m ? String(parseFloat(m[1])) : ""; }
-function numLast(t){ const m=String(t).match(/\d+/g); return m ? String(parseInt(m[m.length-1],10)) : ""; }
-const LASTNUM = { SN:1, S4:1, SA:1, TH:1, RD:1 };
-function mhKey(r){ const fam=famOfCat(r.cat); const lab=r.label.replace(/-?\s*DO NOT USE/i,"").replace(/\bES\b/i,""); return [fam, LASTNUM[fam] ? numLast(lab) : numFirst(lab)]; }
-function bdKey(v){ const N=v.name.toUpperCase(); let fam=null;
-  if(v.u.s==="r") fam = /^RII/.test(N) ? "RC" : null;
-  else if(/^RII|^RECON II/.test(N)) fam="RC";
-  else if(/^SOLAR ?SPOTTER/.test(N) || /^SS ?\d/.test(N)) fam="SS";
-  else if(/^SS ?HYBRID/.test(N)) fam="SH";
-  else if(/^SPOTTER/.test(N)) fam="SP";
-  else if(/^RANGER/.test(N)) fam="RG";
-  else if(/^HELIOS/.test(N)) fam="HE";
-  else if(/^SNIPER ALIBI/.test(N)) fam="SA";
-  else if(/^SNIPER 4[ -]\d/.test(N)) fam="S4";
-  else if(/^SNIPER/.test(N)) fam="SN";
-  else if(/^CAM ?V/.test(N)) fam="CV";
-  if(!fam) return [null,""];
-  return [fam, LASTNUM[fam] ? numLast(N) : numFirst(N.replace(/^SS ?HYBRID|^SOLAR ?SPOTTER|^SPOTTER( NVR)?|^SS|^RECON II|^CAM ?V/,""))]; }
-const GROUP = { SP:1, SS:1, SH:1, SN:2, SA:2, TH:2, RD:2 };
-/* Line the board up against mHelp. Exact name first, then same number inside the same family group. */
+/* Product IDs are the only identity link. A shared name or number is never proof, even
+   within a camera family. Hold an ID if either source claims it more than once. */
+const productId = (id: unknown) => typeof id==="string" && /^[1-9][0-9]{0,14}$/.test(id) ? id : "";
 function reconcile(vs, mh){
-  const out={ match:{}, items:[], mhOnly:[] }; if(!mh) return out;
-  const used=new Set(), byKey={}, keys=mh.recs.map(mhKey);
-  mh.recs.forEach((r,i)=>{ const k=keys[i].join("|"); (byKey[k]=byKey[k]||[]).push(i); });
-  const sorted=vs.slice().sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})), bk=new Map(), left=[];
-  const byId={}; mh.recs.forEach((r,i)=>{ byId[r.id]=i; });
-  for(const v of sorted){ const i = v.u.pid ? byId[v.u.pid] : undefined; if(i!=null && !used.has(i)){ used.add(i); out.match[v.id]={ rec:mh.recs[i], fuzzy:false }; } }
-  for(const v of sorted){ const k=bdKey(v); bk.set(v.id,k); if(out.match[v.id]) continue; let hit=-1;
-    if(k[0] && k[1]!=="") for(const i of (byKey[k.join("|")]||[])) if(!used.has(i)){ hit=i; break; }
-    if(hit>=0){ used.add(hit); out.match[v.id]={ rec:mh.recs[hit], fuzzy:false }; } else left.push(v); }
-  const still=[];
-  for(const v of left){ const k=bk.get(v.id), g=GROUP[k[0]]; let best=-1;
-    if(g && k[1]!==""){ const n=Math.floor(parseFloat(k[1]));
-      mh.recs.forEach((r,i)=>{ if(used.has(i) || GROUP[keys[i][0]]!==g || keys[i][1]==="" || Math.floor(parseFloat(keys[i][1]))!==n) return;
-        if(best<0 || (r.place===v.place && mh.recs[best].place!==v.place)) best=i; }); }
-    if(best>=0){ used.add(best); out.match[v.id]={ rec:mh.recs[best], fuzzy:true }; } else still.push(v); }
+  const out={ match:{}, items:[], mhOnly:[], claims:new Map<string,number>(), duplicateIds:new Set<string>() };
+  const byId=new Map<string,any[]>();
+  for(const v of vs){ const pid=productId(v.u.pid); if(pid) out.claims.set(pid,(out.claims.get(pid)||0)+1); }
+  if(!mh) return out;
+  const supportIds=new Set<string>();
+  for(const r of [...(mh.fieldSupport||[]), ...(mh.shopSupport||[])]){
+    const pid=productId(r.id);
+    if(!pid) continue;
+    if(supportIds.has(pid)) out.duplicateIds.add(pid);
+    supportIds.add(pid);
+  }
+  for(const r of mh.recs){ const pid=productId(r.id); if(!pid) continue;
+    const records=byId.get(pid)||[]; records.push(r); byId.set(pid,records);
+    if(records.length>1 || supportIds.has(pid)) out.duplicateIds.add(pid);
+  }
+  const used=new Set();
+  const sorted=vs.slice().sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
   const pl=p=>p==="field"?"Field":"Shop";
-  for(const v of sorted){ const m=out.match[v.id]; if(!m) continue; const r=m.rec;
-    if(v.place!==r.place) out.items.push({ id:"place~"+v.id, sec:"place", fixed:!!v.hand.place, unit:v.id, name:v.name, st:v.status,
-      text:[["mHelp: ",pl(r.place)+(r.cust?" at "+r.cust:"")+(m.fuzzy?" (listed as "+r.label+")":"")],[SRC(v)+": ",pl(v.place)+(v.site?" at "+v.site:"")]] });
-    else if(m.fuzzy) out.items.push({ id:"name~"+v.id, sec:"name", fixed:!!v.hand.name, unit:v.id, name:v.name, st:v.status, text:[["mHelp: ",r.label+" (A# "+r.id+")"],[SRC(v)+": ",v.name]] });
-  }
-  /* Field units COS checks itself with no address saved: Unknown for good until someone types the IP. */
   for(const v of sorted){
-    if(v.mhOnly || v.place!=="field" || v.u.s!=="a" || v.ip) continue;
-    out.items.push({ id:"noip~"+v.id, sec:"noip", fixed:!!v.hand.ip, unit:v.id, name:v.name, st:v.status,
-      text:[["COS: ","no IP address saved, so this unit has never been checked"],["What to do: ","open the unit and add the IP under Fix the record using Correct IP"]] });
+    const pid=productId(v.u.pid), records=byId.get(pid)||[];
+    const r=records.length===1 && !out.duplicateIds.has(pid) && out.claims.get(pid)===1 ? records[0] : null;
+    if(r){
+      used.add(r); out.match[v.id]={rec:r};
+      if(v.place!==r.place) out.items.push({ id:"place~"+v.id, sec:"place", fixed:!!v.hand.place, unit:v.id, name:v.name, st:v.status,
+        text:[["mHelp: ",pl(r.place)+(r.cust?" at "+r.cust:"")],[SRC(v)+": ",pl(v.place)+(v.site?" at "+v.site:"")]] });
+      else if(normName(v.name)!==normName(r.label)) out.items.push({ id:"name~"+v.id, sec:"name", fixed:!!v.hand.name, unit:v.id, name:v.name, st:v.status,
+        text:[["mHelp: ",r.label+" (A# "+r.id+")"],[SRC(v)+": ",v.name]] });
+      /* Field units COS checks itself with no address saved: Unknown until someone enters the IP. */
+      if((v.hand.place?v.place:r.place)==="field" && v.u.s==="a" && !v.ip)
+        out.items.push({ id:"noip~"+v.id, sec:"noip", fixed:!!v.hand.ip, unit:v.id, name:v.name, st:v.status,
+          text:[["COS: ","no IP address saved, so this unit has never been checked"],["What to do: ","open the unit and add the IP under Fix the record using Correct IP"]] });
+    } else {
+      v.identityHold=!pid ? "No A# linked in COS." : records.length || out.claims.get(pid)>1
+        ? "A# "+pid+" is claimed by more than one record." : "A# "+pid+" is not in the current mHelp equipment list.";
+      out.items.push({ id:"bd~"+v.id, sec:v.place==="field"?"bdField":"bdShop", unit:v.id, name:v.name, st:v.status,
+        text:[[SRC(v)+": ",pl(v.place)+(v.site?" at "+v.site:"")+" · "+v.type],["Identity held: ",v.identityHold+" Not counted."]] });
+    }
   }
-  const seen={}; for(const v of sorted){ if(out.match[v.id]) { const k=bk.get(v.id).join("|"); seen[k]=1; } }
-  for(const v of still){ const k=bk.get(v.id); const dup = k[0] && seen[k.join("|")];
-    out.items.push({ id:"bd~"+v.id, sec: v.place==="field"?"bdField":"bdShop", unit:v.id, name:v.name, st:v.status,
-      text:[[SRC(v)+": ",pl(v.place)+(v.site?" at "+v.site:"")+" · "+v.type],["mHelp: ", dup ? "no second record. Another unit already uses this number. Not counted." : "nothing by this name. Not counted."]] }); }
-  mh.recs.forEach((r,i)=>{ if(used.has(i)) return; out.mhOnly.push(r);
+  for(const pid of out.duplicateIds){
+    out.items.push({ id:"mh-hold~"+pid, sec:"mhField", unit:null, name:"A# "+pid, st:null,
+      text:[["mHelp: ","More than one row claims this A#."],["Identity held: ","Ask the Owner to confirm the correct mHelp record. Not counted or pinned."]] });
+  }
+  mh.recs.forEach(r=>{ if(!productId(r.id) || used.has(r) || out.duplicateIds.has(r.id)) return; out.mhOnly.push(r);
     if(r.place==="field" && notMonitored(r)) return;
-    out.items.push({ id:"mh~"+r.id, sec: r.place==="field"?"mhField":"mhShop", unit:"mh~"+r.id, name:r.label, st:null, flag:r.flag,
-      text:[["mHelp: ",pl(r.place)+(r.cust?" at "+r.cust:"")+" · "+r.cat+" · A# "+r.id],["Camera feed: ","none under this name"]] }); });
+    out.items.push({ id:"mh~"+r.id, sec:r.place==="field"?"mhField":"mhShop", unit:"mh~"+r.id, name:r.label, st:null, flag:r.flag,
+      text:[["mHelp: ",pl(r.place)+(r.cust?" at "+r.cust:"")+" · "+r.cat+" · A# "+r.id],["Camera feed: ","no unique A# link"]] }); });
   return out;
 }
 const FAM = { v:"Alibi", a:"Avigilon", r:"Recon II", x:"Other" };
@@ -811,7 +816,7 @@ const FAM = { v:"Alibi", a:"Avigilon", r:"Recon II", x:"Other" };
    status, and an Unknown counts only when it is a field unit COS is meant to check (the board's own rule since Nov). */
 const countable = (v:any) => v.status!=="unknown" || (v.place==="field" && (!v.mhOnly || (v.fam!=="Other" && !v.nm)));
 function countsOf(vs:any[]){ const c:any={down:0,issues:0,up:0,unknown:0,shop:0,shopOnline:0,notin:0,excl:0,nm:0}; for(const v of vs) if(countable(v)) c[v.status]=(c[v.status]||0)+1; return c; }
-const LABEL = { down:"Down", issues:"Camera issues", up:"Up", unknown:"Unknown", shop:"In shop", shopOnline:"Online in shop", notin:"Not in mHelp", excl:"Not counted", nm:"Not monitored", stand:"Stand" };
+const LABEL = { down:"Down", issues:"Camera issues", up:"Up", unknown:"Unknown", shop:"In shop", shopOnline:"Online in shop", notin:"Identity held", excl:"Not counted", nm:"Not monitored", stand:"Stand" };
 /* Field equipment James says is not monitored (28 Nov 2026). It still counts in the field and sits on the map
    at its mHelp site, but it has no camera status, so it is never Unknown. Wall-E is the stand a Recon goes on;
    the two Spotters at David Weekley Sunfield are witness cameras that are watched but not monitored. */
@@ -826,7 +831,7 @@ const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pol
 const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
 /* What a unit is called on its pill: a stand says which kind of stand it is. */
 const stateWord = v => v.stand ? STAND_CATS[v.type] : LABEL[v.status];
-const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat)) : [];
+const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat) && !S.rec?.duplicateIds.has(r.id)) : [];
 
 /* Turn one unit from the app's camera feed into what the board shows. Shop or field, and up or down, are the
    app's own calls: the same ones its shared count makes, so a tile here always equals the headline.
@@ -856,7 +861,7 @@ function pseudo(r, support = false){ const f=famOfCat(r.cat), place=r.place, nm 
   return { id:"mh~"+r.id, k:r.label, name:r.label.replace(/\s*-?\s*DO NOT USE/i,"").trim(), fam, type:r.cat, place, site: place==="field" ? r.cust : "", ip:"", note:"", hand:{}, e:S.edits["mh~"+r.id]||{}, edited:false,
     mhOnly:true, nm, support, counted:true, rec:r, fs: nm ? "nm" : "unknown", status: nm ? "nm" : place==="field" ? "unknown" : "shop", side:"",
     why: support ? "This equipment has no camera health status." : nm ? (r.cat==="Wall-E" ? "Equipment that goes with a Recon. It has no cameras of its own, so there is nothing to check." : "A witness camera: watched, not monitored, so COS does not check it.")
-      : "mHelp lists this unit. COS has no camera record under this name, so the board cannot tell whether it is up.",
+      : "mHelp lists this unit. COS has no verified camera link for this A#, so the board cannot tell whether it is up.",
     u:{ s:"m", o:"", n:0, on:0, off:0, t:0, lo:0, ip:"", bad:"", pid:r.id, fl:r.flag==="D"?"x":"", rs:"", rt:0, ri:"", rp:"", rr:"", ro:0, rm:"" } }; }
 /* A field stand from mHelp. It is its own state on the map and in the list, and stays not monitored everywhere else. */
 function standView(r){ const v=pseudo(r,true); if(v.nm && isStandCat(r.cat)){ v.stand=true; v.status="stand"; v.why="A "+STAND_CATS[r.cat].toLowerCase()+". It has no cameras of its own, so there is nothing to check."; } return v; }
@@ -866,14 +871,64 @@ function allViews(){
   if(S.mh){
     for(const v of vs){ const m=rec.match[v.id];
       if(m){ v.mh=m; v.counted=true;
-        if(!v.hand.place && v.place!==m.rec.place){ v.srcDiff=true; v.place=m.rec.place; if(!v.hand.site) v.site = m.rec.place==="field" ? m.rec.cust : ""; }
+        if(!v.hand.place && v.place!==m.rec.place){ v.srcDiff=true; v.place=m.rec.place; }
+        if(!v.hand.site) v.site = v.place==="field" && m.rec.place==="field" ? m.rec.cust : "";
+        if(m.rec.review || m.rec.flag){
+          v.fs="unknown"; v.side=""; v.why=m.rec.review || (m.rec.flag==="M" ? "Marked missing in mHelp." : "Marked do not use in mHelp.");
+        }
         v.status = v.place==="shop" ? ((v.fs==="up"||v.fs==="issues") ? "shopOnline" : "shop") : v.fs;
       } else { v.counted=false; v.status="notin"; }
     }
     for(const r of rec.mhOnly) vs.push(pseudo(r));
+    for(const r of S.mh.shopSupport||[]) if(!rec.duplicateIds.has(r.id)) vs.push(pseudo(r,true));
   }
   const map={}; for(const v of vs) map[v.id]=v; S.vmap=map;
   return vs;
+}
+/* A camera check and a complete inventory read have independent evidence. */
+const inventoryButton=h("button",{type:"button",id:"forceInventory",onclick:forceList,text:"Force inventory"});
+const inventoryReviewButton=h("button",{type:"button",id:"inventoryReview",onclick:()=>{ S.fam="all"; openCount("identity"); }});
+const inventoryNote=h("span",{role:"status",id:"inventoryNote","aria-live":"polite"});
+const inventoryBar=h("div",{id:"inventoryBar",hidden:true},inventoryNote,inventoryReviewButton,inventoryButton);
+const inventoryLine=h("div",{id:"inventoryLine"});
+$("modeRow").before(inventoryLine);
+inventoryLine.append($("modeRow"),inventoryBar);
+let inventoryBusy=false, inventoryOutcome=null, candidate=null, rejectedAt=0;
+onWin("cos-private-data-invalidated",()=>{ S.mh=null; candidate=null; inventoryOutcome=null; rejectedAt=0; });
+function inventoryDisplay(){
+  inventoryBar.hidden=!S.can || typeof hooks.onForceInventory!=="function";
+  if(inventoryBar.hidden) return;
+  const mh=S.mh, m=mh?.meta;
+  if(!inventoryBusy){
+    const saved=m ? m.total+" total · "+m.field+" Field · "+m.shop+" Shop" : "Waiting for inventory";
+    const outcome=inventoryOutcome && inventoryOutcome.at===mh?.observedMs && (inventoryOutcome.tone!=="checked" || Date.now()-inventoryOutcome.at<45*60000) ? inventoryOutcome : null;
+    inventoryNote.dataset.tone=outcome?.tone||"";
+    inventoryNote.textContent=(outcome ? outcome.text+" · " : "")+saved;
+  }
+  const n=S.inventoryIssues?.length||0;
+  inventoryReviewButton.hidden=!n;
+  inventoryReviewButton.textContent=n+" to review";
+  inventoryReviewButton.setAttribute("aria-pressed",String(S.filter==="identity"));
+  inventoryButton.disabled=inventoryBusy;
+}
+async function forceList(){
+  if(inventoryBusy || !S.can || typeof hooks.onForceInventory!=="function") return;
+  inventoryBusy=true; inventoryOutcome=null; candidate=null;
+  inventoryButton.textContent="Checking…"; inventoryButton.disabled=true;
+  inventoryNote.dataset.tone="";
+  try{
+    const result=await hooks.onForceInventory(text=>{inventoryNote.textContent=text;});
+    const at=Date.parse(result.receivedAt);
+    if(!candidate?.complete || at!==candidate.observedMs || candidate.meta.total!==result.total || candidate.sourceSha!==result.sourceSha256)
+      throw Error("The screen changed. Check the inventory again.");
+    S.mh=candidate; rejectedAt=0; render();
+    inventoryOutcome={tone:"checked",text:result.total+" A#s checked at "+when(at/1000),at};
+  }catch(e){
+    if(candidate?.observedMs>(S.mh?.observedMs||0)) rejectedAt=candidate.observedMs;
+    inventoryOutcome={tone:"warn",text:(e?.message||"Could not verify the list.")+" Showing saved counts",at:S.mh?.observedMs};
+  }finally{
+    inventoryBusy=false; candidate=null; inventoryButton.textContent="Force inventory"; inventoryDisplay();
+  }
 }
 function render(){
   if(!S.meta){ return; }
@@ -901,9 +956,18 @@ function render(){
   const wholeField = S.mh ? [
     ...vs.filter(v => (v.mhOnly ? v.rec : v.mh && v.mh.rec)?.place === "field")
       .map(v => v.place === "field" ? (v.mhOnly && !health(v) && !v.nm ? pseudo(v.rec,true) : v) : pseudo(v.mh.rec)),
-    ...(S.mh.fieldSupport || []).map(standView),
+    ...(S.mh.fieldSupport || []).filter(r=>!S.rec.duplicateIds.has(r.id)).map(standView),
   ] : vs.filter(v => v.place==="field" && v.status!=="excl");
   for(const v of wholeField) if(v.support || !S.vmap[v.id]) S.vmap[v.id]=v;
+  S.inventoryIssues=[...vs,...wholeField.filter(v=>v.stand)].filter(v=>{
+    const r=v.mhOnly ? v.rec : v.mh?.rec;
+    if(!r) return false;
+    v.inventoryIssue=r.review || (S.rec.claims.get(r.id)>1 ? "Duplicate camera links" :
+      v.hand?.place && v.place!==r.place ? "Manual placement differs from mHelp" :
+      r.flag==="M" ? "Marked missing in mHelp" : "");
+    return !!v.inventoryIssue;
+  });
+  inventoryDisplay();
   Object.assign(c, countsOf(vs.filter(inFamily)));
   S.downBySite = new Map(); for(const v of vs) if(v.status==="down" && v.place==="field" && v.site) S.downBySite.set(v.site,(S.downBySite.get(v.site)||0)+1);
   /* One count. mHelp is the official list: a unit is in the field, at the site mHelp gives, until mHelp shows it back in the shop or it is moved by hand here. */
@@ -915,7 +979,7 @@ function render(){
      day always shows last night's mHelp read, and the board asks for a fresh one by itself within a minute. Until that has
      had its two minutes, say so quietly; red only if the copy is still old after that. */
   const mhCatchingUp = mhAge > 50*60 && Date.now() - BOARD_SHOWN_AT < MH_CATCH_UP_MS;
-  const mhLate = mhAge > 50*60 && !mhCatchingUp ? h("p",{class:"mgerr",role:"alert",style:"flex-basis:100%;margin:0 0 4px",text:"mHelpDesk was last read "+when(S.mh.meta.at)+". COS tries again every 15 minutes; tap Refresh to read it now. "+(mhAge > 24*3600 ? "Camera checks have stopped using the old list, so Snipers and CAM Vs can read Unknown. The Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk." : "Camera checks keep using the last good mHelp list for 24 hours. If this stays after Refresh for over an hour, the Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk.")}) : null;
+  const mhLate = mhAge > 50*60 && !mhCatchingUp ? h("p",{class:"mgerr",role:"alert",style:"flex-basis:100%;margin:0 0 4px",text:"mHelpDesk was last read "+when(S.mh.meta.at)+". COS tries again every 15 minutes; use Force inventory for a new mHelp check. "+(mhAge > 24*3600 ? "Camera checks have stopped using the old list, so Snipers and CAM Vs can read Unknown. The Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk." : "Camera checks keep using the last good mHelp list for 24 hours. If this stays for over an hour, the Owner can reconnect mHelpDesk: Unit Tracker → Advanced / IT tools → Reconnect mHelpDesk.")}) : null;
   $("modeRow").hidden = !mhLate && !mhCatchingUp;
   $("modeRow").replaceChildren(...(mhLate ? [mhLate] : []), ...(mhCatchingUp ? [h("p",{class:"hint mhcatch",style:"margin:0 0 4px",text:"Getting the latest mHelp list. Using the saved list for now."})] : []));
   /* James read the board twice within a minute and got two different counts, because the first read came before
@@ -933,7 +997,7 @@ function render(){
   $("tiles").replaceChildren(tile("up","t-up","Up"),tile("down","t-down","Down"),tile("unknown","t-unknown","Unknown"),tile("issues","t-issues","Camera Issues"));
   const mini=(key,num,lab)=>h("button",{class:"mini",type:"button","aria-pressed":String(S.filter===key),"aria-controls":"list",onclick:()=>openCount(key)},
     h("b",{text:num}),h("span",{class:"lab",text:lab}));
-  $("shoprow").replaceChildren(...[mini("shopAll",c.shop+c.shopOnline,"in the shop"),mini("shopOnline",c.shopOnline,"online in shop"), !S.mh ? (c.excl ? mini("excl",c.excl,"marked do not use") : null) : mini("notin",c.notin,"not in mHelp")].filter(Boolean));
+  $("shoprow").replaceChildren(...[mini("shopAll",c.shop+c.shopOnline,"in the shop"),mini("shopOnline",c.shopOnline,"online in shop"), !S.mh ? (c.excl ? mini("excl",c.excl,"marked do not use") : null) : mini("notin",c.notin,"identity held")].filter(Boolean));
   $("provNote").textContent = S.mh ? "" : "Not the official count. These are what the camera systems can see, until mHelp has loaded.";
   $("provNote").hidden = Boolean(S.mh);
   const fams=[["all","All"],["Alibi","Alibi"],["Avigilon","Avigilon"],["Recon II","Recon II"]];
@@ -951,8 +1015,8 @@ function render(){
      clearing the box goes back to the list that was open. */
   const fieldSrc = S.mh ? new Set(vs.filter(v => (v.mhOnly ? v.rec : v.mh && v.mh.rec)?.place === "field").map(v=>v.id)) : null;
   const everything = q ? [...new Map([...wholeField, ...vs.filter(v => fieldSrc ? !fieldSrc.has(v.id) : !(v.place==="field" && v.status!=="excl"))].map(v=>[v.id,v])).values()] : null;
-  const rows = (everything || (S.filter==="field" || S.filter==="stands" ? wholeField : vs)).filter(v=>{
-    if(everything){ /* every unit on the board */ }
+  const rows = (everything || (S.filter==="identity" ? S.inventoryIssues : S.filter==="field" || S.filter==="stands" ? wholeField : vs)).filter(v=>{
+    if(everything || S.filter==="identity"){ /* Already selected. */ }
     else if(S.filter==="stands"){ if(!v.stand) return false; }
     else if(S.filter==="field"){ /* Already selected from mHelp placement above. */ }
     else if(S.filter==="shopAll"){ if(v.place!=="shop" || v.status==="notin" || v.status==="excl") return false; }
@@ -961,7 +1025,7 @@ function render(){
     if(q && !(v.name+" "+v.k+" "+v.site+" "+v.u.o+" "+v.type+" "+(v.u.pid||"")+" "+(v.ip||"")+" "+v.note).toLowerCase().includes(q)) return false;
     return true;
   }).sort((a,b)=>ORDER[a.status]-ORDER[b.status] || (S.filter==="stands" ? a.type.localeCompare(b.type) : 0) || a.name.localeCompare(b.name,undefined,{numeric:true}));
-  const what = {stands:"stands in the field",field:"units in the field",shopAll:"units in the shop",shopOnline:"units online in the shop",down:"field units down",issues:"field units with camera issues",up:"field units up",unknown:"field units unknown",notin:"camera records not in mHelp (not counted)",excl:"units marked DO NOT USE (not counted)"}[S.filter];
+  const what = {identity:"inventory records to review",stands:"stands in the field",field:"units in the field",shopAll:"units in the shop",shopOnline:"units online in the shop",down:"field units down",issues:"field units with camera issues",up:"field units up",unknown:"field units unknown",notin:"camera records without a unique mHelp A# link (not counted)",excl:"units marked DO NOT USE (not counted)"}[S.filter];
   /* One unit reads "1 field unit down", not "1 field units down". */
   const said = rows.length===1 ? what.replace(/^(stands|units|records)\b/, w=>w.slice(0,-1)).replace(/^(field|camera) (units|records)\b/, (m,a,b)=>a+" "+b.slice(0,-1)) : what;
   $("count").textContent = everything ? rows.length+(rows.length===1?" unit":" units")+" matching “"+S.q.trim()+"”"+(S.fam!=="all"?" · "+S.fam:"")
@@ -986,10 +1050,10 @@ const PSEC = [["fix","Fix list","Down units come first. Check the cause, make th
   ["place","Placed differently","Confirm the site and Field or Shop placement in mHelp. Correct the camera system if it differs."],
   ["noip","Field, no IP in COS","Verify the unit’s IP in InHand. Open Fix record and choose Correct IP."],
   ["mhField","Field, no camera feed","Check the unit name and camera connection. mHelp lists it in the field, but COS has no camera record."],
-  ["bdField","Field feed, not in mHelp","Verify the A# and name in mHelp before linking a camera feed."],
-  ["name","Names differ","Confirm the A# before matching the camera name to mHelp."],
+  ["bdField","Field feed, identity held","The camera feed calls these Field, but COS has no unique A# link to mHelp. Names alone are not proof."],
+  ["name","Names differ","A verified A# can have different names in each system. Names do not establish identity."],
   ["mhShop","Shop, no camera feed","No camera feed is expected for equipment on the shelf. These are inventory records."],
-  ["bdShop","Shop feed, not in mHelp","Check whether the camera is a test device, retired or missing from mHelp."],
+  ["bdShop","Shop feed, identity held","The camera feed calls these Shop, but COS has no unique A# link to mHelp. Not counted."],
   ["morning","Morning list","Copy the field outages to the IT sheet. New outages appear first, followed by those still down."],
   ["sent","Sent to IT","Oldest reports first. Open a report, record what you did, then choose Fixed or Not needed."],
   ["swap","Router swapped","Verify the new router in InHand before changing the COS link. Allow up to 30 minutes for the next reading."],
@@ -1328,7 +1392,7 @@ function drawFix(tasks=taskList()){
 }
 /* Ask every source for a reading now, wait for it, and load it onto the board. */
 async function fxFresh(id){
-  const pressed = Date.now();
+  const pressed = Math.max(Date.now(), S.mh?.observedMs || 0);
   let plan = null;
   try{ plan = await hooks.fix.refresh(); } catch(e){ fxSay(id, "Couldn't ask for a new reading ("+((e && e.message)||"no answer")+"). Checking what COS has now.", "work"); }
   for(let left = plan ? plan.waitSeconds : 0; left > 0; left--){
@@ -1339,9 +1403,9 @@ async function fxFresh(id){
   const stamp=S.meta;
   const response=typeof hooks.onRefresh==="function" ? await hooks.onRefresh(label=>fxSay(id,label,"work")) : null;
   /* The mHelp list arrives a moment after the cameras. Give it up to 30 seconds to show a read newer than the tap. */
-  for(let i=0; i<30 && !(S.mh && S.mh.meta && S.mh.meta.at*1000 >= pressed - 60000); i++) await new Promise(r=>setTimeout(r, 1000));
+  for(let i=0; i<30 && !(S.mh?.observedMs > pressed); i++) await new Promise(r=>setTimeout(r, 1000));
   await loadFix();
-  return {inventory:!!(S.mh?.meta?.at*1000 >= pressed - 60000), board:stamp!==S.meta && response?.live===true};
+  return {inventory:!!(S.mh?.observedMs > pressed), board:stamp!==S.meta && response?.live===true};
 }
 async function continueFix(it){
   if(FX.busy || S.busy || TR.loading || !fxCan()) return;
@@ -1355,9 +1419,9 @@ async function continueFix(it){
       const r = await hooks.fix.release(c.productId, c.unitNumber);
       released=true;
       fxSay(it.id, r.already ? "The hold was already off. Checking again…" : "Hold taken off for “"+c.unitNumber+"”. Reading mHelp again…", "work");
-      await fxFresh(it.id);
+      const refreshed = await fxFresh(it.id);
       const again = stillThere(fixList(), it.id);
-      result = again || FX.holdsError ? "released" : "fixed";
+      result = !refreshed.inventory || again || FX.holdsError ? "released" : "fixed";
       text = result==="released" ? "Hold released. Wait for the next mHelp reading." : "Hold released. COS no longer lists this name hold.";
     } else {
       const fresh = await fxFresh(it.id);
@@ -1590,7 +1654,7 @@ function rowEl(v){
   return h("button",{class:"row s-"+v.status,type:"button","data-unit-id":v.id,onclick:()=>openUnit(v.id)},
     h("span",{class:"name",text:v.name}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
-    h("span",{class:"sub"},sub),
+    h("span",{class:"sub"}, S.filter==="identity" && v.inventoryIssue ? "A# "+v.u.pid+" · "+v.inventoryIssue+" · " : "",sub),
     savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read, plan);
 }
 /* A count is a direct link to those rows, not an on/off toggle. Searches narrow the
@@ -1613,10 +1677,10 @@ function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CA
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
   if(v.mhOnly) return v.place==="field"
-    ? ["mHelp says this unit is in the field. COS has no camera record under this name.","Find out what name its cameras go by in Star4Live, the 2027 tracker or the Recon cloud, and make the names match.","If it is not out there, tell James. James makes any mHelp edit."]
-    : ["In the shop per mHelp. No camera record, which is normal for a unit on the shelf."];
+    ? ["mHelp says this unit is in the field. COS has no verified camera link for its A#.","Ask James to verify the equipment's exact mHelp Product ID before linking its camera record.","If it is not out there, tell James. James makes any mHelp edit."]
+    : ["In the shop per mHelp. No verified camera link, which is normal for a unit on the shelf."];
   if(v.status==="excl") return ["This unit is marked DO NOT USE, so it is left out of every total.","If that is wrong, the flag is on its mHelp record."];
-  if(v.status==="notin") return ["This has a camera record, but mHelp has no equipment by this name, so it is not counted.","If it is real equipment, tell James so it gets added in mHelp, or rename it here to match mHelp.","If it is a test device or an old record, leave it."];
+  if(v.status==="notin") return ["This camera record is not counted without a unique mHelp A# link.","Ask James to verify and link its exact mHelp Product ID. Renaming the record will not link it.","If it is a test device or an old record, leave it."];
   const pre = v.srcDiff ? ["mHelp says "+v.place+", and mHelp is the official count. "+SRC(v)+" says "+v.feedPlace+". "+(v.u.s==="a" ? "That is a COS record for James to fix. Do not change mHelp or the tracker because of it." : "Fix it in "+SRC(v)+". Do not change mHelp to match it.")] : [];
   return pre.concat(steps0(v));
 }
@@ -1697,12 +1761,12 @@ function diagnose(v){
   if((fs==="down" || fs==="issues") && u.lr) ck.push({k:"Last reading", s:"info", t:offlineReadingLine(u.lr)});
   const m = S.mh && S.rec ? S.rec.match[v.id] : null;
   if(S.mh){
-    if(!m) ck.push({k:"mHelp", s:"warn", t:"Nothing by this name. Not counted."});
+    if(!m) ck.push({k:"mHelp", s:"warn", t:(v.identityHold || "No unique A# link.")+" Not counted."});
     else { const cur = v.hand.place ? v.e.place : v.feedPlace;
       ck.push(cur!==m.rec.place ? {k:"Shop or field", s:"warn", t:"mHelp says "+m.rec.place+". "+SRC(v)+" says "+cur+"."} : {k:"Shop or field", s:"ok", t:"mHelp and "+SRC(v)+" agree: "+m.rec.place}); }
   }
   let cause;
-  if(v.status==="notin") cause="This has a camera record but is not in mHelp, so it is not counted.";
+  if(v.status==="notin") cause="This camera record has no verified mHelp A# link, so it is not counted.";
   else if(v.place==="shop") cause = (fs==="up"||fs==="issues") ? "Online, but filed under shop. If it is really on a site, the placement is what needs fixing." : "In the shop. Nothing to troubleshoot unless it should be on a site.";
   else if(firmware) cause=firmware+" Check any other offline cameras separately.";
   else if(fs==="down" && lowBattery(u.pw)) cause = "Victron shows the battery at "+u.pw.b+"%"+(u.pw.w!==null ? " with "+u.pw.w+" W of solar coming in" : "")+". The unit is most likely out of power. Check the panels and the charge controller before anything else."
@@ -2170,8 +2234,8 @@ const toolNames=new Intl.Collator("en",{sensitivity:"base"});
 function toolsBar(v, sections, result){
   const checking = S.chk && S.chk.unit===v.id && S.chk.state==="run";
   const unavailable = !hooks || typeof hooks.onCheckUnit!=="function" ? "This check is not available in this view."
-    : v.place!=="field" ? "Live connection check is for Field equipment."
-    : !checkPid(v) ? "No verified mHelp A# is available for this check." : "";
+    : !checkPid(v) ? "No verified mHelp A# is available for this check."
+    : v.place!=="field" ? "Live connection check is for Field equipment." : "";
   const tiles=sections.map(({label,box,notice,href})=>{
     if(href) return jumpTile(h("a",{class:"card-jump card-app",href,target:"_blank",rel:"noopener noreferrer"},label),label);
     return jumpTile(h("button",{
@@ -2472,7 +2536,7 @@ async function vendorSend(){
 function histBox(v){ const hist=(v.u && v.u.hx)||[]; return hist.length ? h("div",{class:"box"},h("h3",{text:"Set by hand on this unit"}),h("ul",{class:"hist"},hist.map(x=>histLi(x,null)))) : null; }
 function drawMhPanel(v){
   const P=$("panel"), r=v.rec, dl=h("dl",{class:"kv"});
-  for(const [a,b] of [["Where",(v.place==="field"?"Field":"Shop")+" · per mHelp"],["Site",v.site||"—"],["Type",v.type+" · "+v.fam],["mHelp","A# "+r.id+" · listed as "+r.label+(r.flag==="D"?" · marked DO NOT USE":"")],["Camera feed",v.nm ? "None. Not monitored" : "None under this name"]]) dl.append(h("dt",{text:a}),h("dd",{text:b}));
+  for(const [a,b] of [["Where",(v.place==="field"?"Field":"Shop")+" · per mHelp"],["Site",v.site||"—"],["Type",v.type+" · "+v.fam],["mHelp","A# "+r.id+" · listed as "+r.label+(r.flag==="D"?" · marked DO NOT USE":"")],["Camera feed",v.nm ? "None. Not monitored" : "No verified A# link"]]) dl.append(h("dt",{text:a}),h("dd",{text:b}));
   P.className="panel s-"+v.status;
   P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),
     h("div",{class:"pbody"}, h("div",{class:"box"},h("h3",{text:"What it says"}),dl,h("p",{class:"note",text:v.why})),
@@ -2689,15 +2753,15 @@ function drawPanel(){
   let reading;
   if(u.s==="a") reading = u.w && v.last ? (v.last==="online"?"Online":"Offline")+" · reported "+when(u.t)+" · COS's own check last read it "+when(u.wt) : u.t && v.last ? (v.last==="online"?"Online":"Offline")+" · checked "+when(u.t) : "No check on record";
   else reading = u.on+" of "+u.n+" online"+(u.off?" · "+u.off+" offline":"")+(v.unk?" · "+v.unk+" no reading":"")+(u.s==="r"&&u.t?" · last heard "+when(u.t):"");
-  const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
+  const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : v.identityHold ? " · feed only, not verified" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.off ? "Not online" : "No reading", u.bad.split(";").join(", ")]);
   if(v.fs==="down" || v.fs==="issues") kv.push(["Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
   if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push(["Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
   const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
-  if(mm) kv.push(["mHelp", (mm.rec.place==="field"?"Field":"Shop")+(mm.rec.cust?" · "+mm.rec.cust:"")+" · A# "+mm.rec.id+(mm.fuzzy?" · listed as "+mm.rec.label:"")+(mm.rec.flag==="D"?" · marked DO NOT USE":"")]);
-  else if(S.mh) kv.push(["mHelp","Nothing by this name. Not counted."]);
+  if(mm) kv.push(["mHelp", (mm.rec.place==="field"?"Field":"Shop")+(mm.rec.cust?" · "+mm.rec.cust:"")+" · A# "+mm.rec.id+(mm.rec.flag==="D"?" · marked DO NOT USE":"")]);
+  else if(S.mh) kv.push(["mHelp",(v.identityHold || "No unique A# link.")+" Not counted."]);
   if(u.pid && (!mm || mm.rec.id!==u.pid)) kv.push(["A# in COS", u.pid]);
   if(u.rs && u.rs!=="un" && !inhandNow(u).issue && (!S.rd || inhandNow(u).r)) kv.push(["Router check", ({on:"Online",of:"Offline",un:"Unknown"}[u.rs]||u.rs)+(u.rt?" · "+when(u.rt):"")+" · reference only"]);
   if(u.fl.includes("d")) kv.push(["COS record","Marked deactivated"]);
@@ -2746,7 +2810,7 @@ function drawPanel(){
   let cb=null;
   if(!v.mhOnly && hooks && typeof hooks.onCheckUnit==="function"){
     const c = S.chk && S.chk.unit===v.id ? S.chk : null, pid = checkPid(v);
-    if(!pid) cb=h("p",{class:"note",id:"chkBox",style:"margin:-4px 2px 0",text:"This unit has no A# in COS yet, so there is nothing to check it against. "+(canLinkA(v) && S.can===true ? "Add it under Fix the record with Add A#." : "Give it an A# in mHelp first.")});
+    if(!pid) cb=h("p",{class:"note",id:"chkBox",style:"margin:-4px 2px 0",text:(v.identityHold ? v.identityHold+" COS did not run a check. " : "This unit has no unique A# in COS, so there is nothing to check it against. ")+(canLinkA(v) && S.can===true ? "Add it under Fix the record with Add A#." : "Ask the Owner to confirm the mHelp link.")});
     else if(c){
       const tone = c.state==="run" ? "checking" : c.state==="fail" ? "unconfirmed" : c.tone==="up" ? "reachable" : c.tone==="down" ? "down" : "unconfirmed";
       const heading={checking:"Checking the cameras",unconfirmed:"No confirmed result",reachable:"Connection check: Online",down:"Connection check: Offline"}[tone];
@@ -2855,6 +2919,7 @@ const toLL=(x,y)=>[GEO.N-y/100, x/GEO.kx+GEO.W];
 const recOf = v => v.mhOnly ? v.rec : (S.rec && S.rec.match[v.id] ? S.rec.match[v.id].rec : null);
 /* A pin dropped by hand wins. Otherwise the pin is the site address from mHelp, as the COS app already placed it. */
 function pinOf(v){
+  if(v.identityHold) return null;
   const e=v.e||{};
   if(e.pin && isFinite(+e.pin.lat) && isFinite(+e.pin.lng)) return {lat:+e.pin.lat,lng:+e.pin.lng,kind:"hand"};
   const rec=recOf(v); if(!rec || rec.place!=="field") return null;
@@ -3090,7 +3155,7 @@ async function save(v, ch){
    standing at a unit does not wait for the next sweep. A check that does not run says so: a stale reading is
    never redrawn as if it were current, and nothing is written to mHelp, Star4Live or InHand. */
 /* Add A#: drawn only where the unit has no A# to check against and the app can link one. */
-function canLinkA(v){ return !v.mhOnly && v.u.s!=="r" && !checkPid(v) && !!(hooks && typeof hooks.onLinkA==="function"); }
+function canLinkA(v){ return !v.mhOnly && v.u.s!=="r" && !productId(v.u.pid) && !!(hooks && typeof hooks.onLinkA==="function"); }
 async function linkA(v, pid){
   if(S.can!==true || S.busy || !canLinkA(v)) return;
   if(!/^[1-9][0-9]{0,14}$/.test(pid)){ toast("Not linked. Enter the A# from mHelp, digits only.", 8000); return; }
@@ -3100,11 +3165,10 @@ async function linkA(v, pid){
   S.busy=false; render();
 }
 function checkPid(v){
-  /* The unit's own A# first. An mHelp match counts only when it is exact: a fuzzy name match can belong to another unit,
-     and checking it would report that unit's cameras on this card. */
-  if(v.u.pid) return v.u.pid;
-  const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
-  return (mm && !mm.fuzzy && mm.rec && mm.rec.id) || "";
+  const pid=productId(v.u.pid);
+  if(!pid || S.rec?.claims.get(pid)!==1) return "";
+  // When a current mHelp list exists, a saved A# absent from it is not a verified link.
+  return !S.mh || S.rec.match[v.id]?.rec.id===pid ? pid : "";
 }
 async function checkNow(v){
   if(S.busy || v.mhOnly || v.place!=="field" || !checkPid(v) || !hooks || typeof hooks.onCheckUnit!=="function") return;
@@ -5145,7 +5209,10 @@ function update(data){
   if(!data || !data.meta || !Array.isArray(data.units)) return;
   const units = data.units.map(u=>Object.assign({}, u, {id:unitId(u.k)}));
   S.dev = data.cameras || {}; S.devAt = data.meta.v; S.health = Array.isArray(data.health) ? data.health : [];
-  S.mh = data.mhelp || null;
+  if(inventoryBusy) candidate=data.mhelp||null;
+  else if(!data.mhelp || data.mhelp.observedMs!==rejectedAt || !rejectedAt){
+    if(!S.mh?.complete || (data.mhelp?.complete && data.mhelp.observedMs>=S.mh.observedMs)) S.mh=data.mhelp||null;
+  }
   S.meta = data.meta; S.units = units; S.feedNote = ""; S.changes = Array.isArray(data.changes) ? data.changes : [];
   render();
   announce();

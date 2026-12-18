@@ -143,7 +143,8 @@ test('Punch list: Router problems lists field units with an offline router, down
     records: [record(1, 'Helios 001', 'Helios Solar Tower'), record(2, 'Spotter 002', 'Spotter'), record(3, 'Spotter 003', 'Spotter')],
     summary: {totalRecords: 3, fieldRecords: 3, shopRecords: 0, unflaggedFieldRecords: 3, doNotUseRecords: 0, missingRecords: 0},
   };
-  const {app} = await mountFleet(page, false, {cameraStatus: report, field: value});
+  const linkedReport = {...report, units: report.units.map((row, index) => ({...row, productId: String(index + 1)}))};
+  const {app} = await mountFleet(page, false, {cameraStatus: linkedReport, field: value});
   const host = app.locator('.cos-board-host');
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
   await detailsServer(page, {routers: [
@@ -151,7 +152,7 @@ test('Punch list: Router problems lists field units with an offline router, down
     {unit: 'HELIOS 001', serial: 'RF3022412359404', status: 'online', at: fresh, ip: '203.0.113.9', port: 8080, sig: {level: 1, rsrp: -112}}], unmatched: [], units: []});
   await page.route('**/functions/v1/cos-unit-camera-status', route => route.request().method() === 'OPTIONS'
     ? route.fulfill({status: 204, headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
-    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: report}));
+    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: linkedReport}));
   await inBoard(host, root => root.getElementById('refresh').click());
   await refreshed(host);
   await inBoard(host, root => root.getElementById('tabPunch').click());
@@ -197,7 +198,7 @@ test('Punch list: Router far from site lists field units whose router is over 25
     summary: {totalRecords: 3, fieldRecords: 3, shopRecords: 0, unflaggedFieldRecords: 3, doNotUseRecords: 0, missingRecords: 0},
   };
   const at = (latitude, longitude) => ({location: {latitude, longitude, matchedAddress: null, source: 'hand'}});
-  const placedRows = [unit('HELIOS 001', at(29.76, -95.37)), unit('SPOTTER 002', at(29.76, -95.37))];
+  const placedRows = [unit('HELIOS 001', {...at(29.76, -95.37), productId:'1'}), unit('SPOTTER 002', {...at(29.76, -95.37), productId:'2'})];
   const placedReport = {...report, units: placedRows, counts: countUnits(placedRows)};
   const {app} = await mountFleet(page, false, {cameraStatus: placedReport, field: value});
   const host = app.locator('.cos-board-host');

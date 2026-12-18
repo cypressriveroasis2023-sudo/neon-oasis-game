@@ -41,7 +41,7 @@ function fake(role, rpcs = {}, opsReply = {items: []}) {
     if (url.endsWith('/auth/v1/user')) return new Response(JSON.stringify({id: USER}));
     if (url.includes('/rest/v1/profiles')) return new Response(JSON.stringify([{user_id: USER, full_name: 'James Martin', role, active: true, archived_at: null}]));
     if (url.includes('/rest/v1/rpc/')) { const n = url.split('/rpc/')[1]; const v = rpcs[n]; return v instanceof Response ? v : new Response(JSON.stringify(v ?? {})); }
-    if (url.includes('cos-fix-holds')) return opsReply instanceof Response ? opsReply : new Response(JSON.stringify(opsReply));
+    if (url.includes('cos-fix-holds') || url.includes('cos-mhelp-')) return typeof opsReply === 'function' ? opsReply(JSON.parse(init.body).action) : opsReply instanceof Response ? opsReply : new Response(JSON.stringify(opsReply));
     return new Response('{}', {status: 404});
   };
   return {calls, handler: createFixList({getEnv: n => env[n], fetch})};
@@ -146,4 +146,33 @@ test('the Owner links: account checked first, links sent with the name, then log
   assert.equal(log.p_kind, 'tracker_link');
   assert.equal(log.p_result, 'applied');
   assert.equal(log.p_detail.saved, 1);
+});
+
+test('inventory authenticates the approved actor and checks complete current readback before returning only proof',async()=>{
+  const sourceSha256='b'.repeat(64),summary={total:1,field:1,shop:0};
+  const records=[{productId:'1',unitNumber:'Test unit',placement:'FIELD',lifecycle:'UNFLAGGED',customer:'Site'}];
+  const rpcs={cos_fix_recent_v1:[],cos_vendor_log_secret_v1:'internal'};
+  const source=action=>Response.json(action==='status'?{enabled:true,lastSuccessAt:new Date().toISOString(),sourceSha256}:
+    action==='run'?{sourceActivated:true,state:'current',sourceSha256,summary}:
+    {contract:'cos-mhelp-field-list-v1',complete:true,portalId:'224643',sourceSha256,records,recordCount:1});
+  for(const role of ['owner','it']){
+    const {handler,calls}=fake(role,rpcs,source);
+    const v=await (await handler(post({action:'inventory'}))).json();
+    assert.equal(v.contract,'COS_INVENTORY_CHECK_V1');assert.equal(v.total,1);assert.match(v.digest,/^[a-f0-9]{64}$/);
+    assert.doesNotMatch(JSON.stringify(v),/internal|Test unit|Site/);
+    assert.deepEqual(calls.filter(([url])=>url.includes('cos-mhelp-')).map(([,b])=>b.action),['run','list','status']);
+    assert.ok(!calls.some(([url])=>url.includes('cos_fix_refresh_v1')));
+  }
+  for(const [role,rpc,status] of [['service',rpcs,403],['it',{cos_fix_recent_v1:Response.json({code:'42501'},{status:403})},403]]){
+    const f=fake(role,rpc,source);assert.equal((await f.handler(post({action:'inventory'}))).status,status);
+    assert.equal(f.calls.some(([url])=>url.includes('cos-mhelp-')),false);
+  }
+  assert.equal(readFixAsk({action:'inventory',force:true}),null);
+  for(const problem of [{state:'paused'},{state:'deferred'},{state:'staged'},{state:'current',sourceActivated:false}]){
+    const f=fake('owner',rpcs,problem);assert.equal((await f.handler(post({action:'inventory'}))).status,409);
+  }
+  for(const change of [{complete:false},{recordCount:2},{sourceSha256:'c'.repeat(64)},{records:[...records,...records]}]){
+    const f=fake('owner',rpcs,async a=>a==='list'?Response.json({...await source(a).json(),...change}):source(a));
+    assert.equal((await f.handler(post({action:'inventory'}))).ok,false);
+  }
 });

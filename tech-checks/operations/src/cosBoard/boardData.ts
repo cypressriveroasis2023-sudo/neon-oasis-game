@@ -1,3 +1,5 @@
+import {readMhelpInventoryAuthority} from '../mhelpInventoryAuthority';
+import {inventoryReview} from '../inventoryCheck';
 import {inhandRouterReading} from '../inhandRouterStatus';
 import type {CardNotice} from '../valarmPreview';
 import {presentedCameraState, type CountUnit} from '../sharedFleetCounts';
@@ -77,6 +79,7 @@ export type BoardChange = BoardHandEdit & {k: string; nm: string};
 export type BoardCamera = {name: string; type: string; model: string; fw: string; st: 1 | 0 | null; lo: number; p?: number};
 
 export type BoardMhelpRecord = {
+  review?: string;
   id: string; label: string; cat: string; flag: '' | 'D' | 'M'; place: 'field' | 'shop';
   cust: string; addr: string; lat: number; lng: number; pk: '' | 'm' | 'r';
 };
@@ -85,6 +88,10 @@ export type BoardMhelp = {
   meta: {at: number; total: number; field: number; shop: number; stands: number; standsField: number};
   recs: BoardMhelpRecord[];
   fieldSupport: BoardMhelpRecord[];
+  shopSupport: BoardMhelpRecord[];
+  observedMs: number;
+  complete: boolean;
+  sourceSha: string;
 };
 
 export type BoardData = {
@@ -366,7 +373,7 @@ function handEdits(unit: UnitCameraStatus): BoardHandEdit[] {
   return list.sort((left, right) => right.at - left.at || left.f.localeCompare(right.f));
 }
 
-/** mHelp counts stands, poles and skids, but they carry no cameras, so the board does not list them. */
+/** mHelp counts stands, poles and skids, separately from cameras in both locations. */
 const STANDS = new Set(['Stand', 'Solar Stand 72', 'Solar Pole 72', 'Solar Skid 144']);
 
 function address(value: unknown): string {
@@ -379,7 +386,7 @@ function address(value: unknown): string {
 export function boardMhelp(upload: unknown, addresses?: MhelpAddressMapResult | null): BoardMhelp | null {
   if (!record(upload) || !Array.isArray(upload.records)) return null;
   const pins = new Map((addresses?.pins || []).map(pin => [pin.productId, pin]));
-  const recs: BoardMhelpRecord[] = [], fieldSupport: BoardMhelpRecord[] = [];
+  const recs: BoardMhelpRecord[] = [], fieldSupport: BoardMhelpRecord[] = [], shopSupport: BoardMhelpRecord[] = [];
   let field = 0, stands = 0, standsField = 0, total = 0;
   for (const item of upload.records) {
     if (!record(item) || typeof item.productId !== 'string') continue;
@@ -389,8 +396,9 @@ export function boardMhelp(upload: unknown, addresses?: MhelpAddressMapResult | 
     const isStand = STANDS.has(cat);
     if (isStand) { stands += 1; if (place === 'field') standsField += 1; }
     const pin = pins.get(item.productId);
-    if (isStand && place !== 'field') continue;
-    (isStand ? fieldSupport : recs).push({
+    const review = inventoryReview(item);
+    (isStand ? (place === 'field' ? fieldSupport : shopSupport) : recs).push({
+      ...(review ? {review} : {}),
       id: item.productId, label: line(item.unitNumber), cat,
       flag: item.uploadLifecycle === 'DO_NOT_USE' ? 'D' : item.uploadLifecycle === 'MISSING' ? 'M' : '',
       place,
@@ -402,7 +410,9 @@ export function boardMhelp(upload: unknown, addresses?: MhelpAddressMapResult | 
   }
   recs.sort((left, right) => left.cat.localeCompare(right.cat) || left.label.localeCompare(right.label, undefined, {numeric: true}));
   const at = seconds(upload.source === 'mhelpdesk_api' ? upload.lastApiReadAt : upload.receivedAt);
-  return {meta: {at, total, field, shop: total - field, stands, standsField}, recs, fieldSupport};
+  return {meta: {at, total, field, shop: total - field, stands, standsField}, recs, fieldSupport, shopSupport,
+    complete: Boolean(readMhelpInventoryAuthority(upload)), sourceSha: line(upload.sourceSha256),
+    observedMs: upload.source === 'mhelpdesk_api' && typeof upload.lastApiReadAt === 'string' ? Date.parse(upload.lastApiReadAt) || 0 : 0};
 }
 
 export type BoardInput = {

@@ -68,15 +68,19 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
         cont:{type:"recheck"}});
     } else if(it.sec==="bdField" && v){
       out.push({id:"fix:"+it.id, src:it.id, kind:"not_in_mhelp", unit:v.id, name:it.name, sev:2,
-        what:it.name+" is reporting cameras "+placeWords("field", v.feedSite||v.site)+", but mHelp has no equipment by that name, so it is not counted.",
-        where:{label:"mHelp, or "+feedName(v)},
-        steps:["If it is real equipment, add it to mHelp (or fix its name in mHelp) so the names match exactly.", "If the name is wrong in "+feedName(v)+", rename it there to match mHelp.", "If it is a test device or retired, remove it from "+feedName(v)+"."],
+        what:it.name+" has no verified mHelp A# link and is not counted."+(v.identityHold ? " "+v.identityHold : ""),
+        where:{label:"Exact Product ID in mHelp and COS"},
+        steps:["Ask the Owner to verify the unit's exact A# in mHelp and link it in COS.", "Do not rename or reassign an asset to make a name match."],
         cont:{type:"recheck"}});
     } else if(it.sec==="mhField"){
+      const duplicate=it.id.startsWith("mh-hold~");
       out.push({id:"fix:"+it.id, src:it.id, kind:"no_feed", unit:it.unit, name:it.name, sev:1,
-        what:"mHelp has "+it.name+" "+(mh ? "("+mh+")" : "in the field")+", but no camera system reports under that name.",
-        where:{label:"VCC, the Recon cloud or the unit"},
-        steps:["Find the unit's cameras in VCC (or the Recon cloud).", "If they are there under another name, rename them to match mHelp exactly.", "If the cameras are missing, check the router connection and site power.", "If mHelp is wrong (the unit is not out there), fix mHelp."],
+        what:duplicate ? "mHelp has conflicting equipment rows for "+it.name+". They are not pinned or assigned camera health."
+          : "mHelp has "+it.name+" "+(mh ? "("+mh+")" : "in the field")+", but COS has no verified camera link for its exact A#.",
+        where:{label:"Exact Product ID in mHelp and COS"},
+        steps:duplicate
+          ? ["Ask the Owner to confirm the correct mHelp record."]
+          : ["Ask the Owner to verify the unit's exact A# in mHelp and link its camera record in COS.", "Do not rename or reassign an asset to make a name match."],
         cont:{type:"recheck"}});
     } else if(it.sec==="name" && v){
       out.push({id:"fix:"+it.id, src:it.id, kind:"name", unit:v.id, name:it.name, sev:3,
