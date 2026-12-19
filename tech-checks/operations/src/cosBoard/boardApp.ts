@@ -995,7 +995,7 @@ function render(){
 
   const vs = allViews();
   const pulseTimes=vs.map(v=>v.u.pulseAt).filter(Boolean);
-  if(pulseTimes.length) $("asofSub").append(h("span",{text:"COS direct · "+when(Math.max(...pulseTimes))+" · "+pulseTimes.length+" units"}));
+  if(pulseTimes.length) $("asofSub").append(h("span",{text:($("asofSub").childNodes.length ? " · " : "")+"COS direct · "+when(Math.max(...pulseTimes))+" · "+pulseTimes.length+" units"}));
   const c = {down:0,issues:0,up:0,unknown:0,shop:0,shopOnline:0,notin:0,excl:0,nm:0};
   /* Count what the family chips are showing. The tiles used to count every unit
      while the list under them obeyed the chips, so with Avigilon picked the tile
