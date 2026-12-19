@@ -83,7 +83,11 @@ export function pulseUnit(u:BoardUnit,list:Camera[],pulses:PulseMap,now:number,f
     // (the 15-minute account read, shown as "Star4Live read …") is the cloud vote instead.
     const star=(newer || r.star==='unknown') && c.st!==null ? c.st===1?'online' as const:'offline' as const : r.star;
     const pulse=pulseAnswer({...r,star},now,frames?.get(c.deviceId));
-    return pulse?{...c,st:pulse.st,pulse,lo:pulse.st===1?0:c.lo}:c;
+    // Same evening: with no Star4Live answer of its own the pulse never counts a miss (misses need its own 'offline'),
+    // so a unit that is truly off (Ranger 007: no direct answer, Star4Live offline) read Unknown instead of Down.
+    // A failed direct connection plus the board's Star4Live 'offline' is the same outage the board showed before #912.
+    const st=pulse?.st ?? (pulse && r.star==='unknown' && r.direct===false && star==='offline' ? 0 : null);
+    return pulse?{...c,st,pulse:{...pulse,st},lo:st===1?0:c.lo}:c;
   });
   const monitored=cameras.filter(c=>!c.type), checked=monitored.filter(c=>c.pulse);
   if(!checked.length) return null;
