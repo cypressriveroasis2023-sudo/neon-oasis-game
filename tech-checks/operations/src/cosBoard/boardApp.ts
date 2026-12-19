@@ -39,6 +39,8 @@ import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
 import {CAMERA_EVIDENCE_CSS, RECHECK_CSS, camState, portKey, recheckLine} from './boardRecheck';
 import {mergePulses,pulseUnit} from '../cameraPulse';
+/* Last two-vote Up time per camera, for the short-gap hold in pulseUnit (kept while this board is open). */
+const PULSE_LAST_UP=new Map<number,number>();
 import {cameraEvidence,checkedUnit,matchingCheck,portIndex,withPortIds} from './cameraEvidence';
 import {RESET_CSS, RESET_GAP_MS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
 import {SD_GROUPS, SD_GROUP_KEY, SD_JOBS, SD_RANK, SD_WORDS, buildSdPdf, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHeadline, sdHoursText, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../sdReport';
@@ -907,7 +909,7 @@ function allViews(){
     for(let i=0;i<vs.length;i++){
       const v=vs[i], m=rec.match[v.id]?.rec;
       if(!m || m.review || m.flag || m.place!=="field" || m.id!==v.u.pid || notMonitored(m) || rec.claims.get(m.id)!==1) continue;
-      const next=pulseUnit(v.u,S.dev[v.k]||[],pulses,now,frames);
+      const next=pulseUnit(v.u,S.dev[v.k]||[],pulses,now,frames,PULSE_LAST_UP);
       if(!next) continue;
       if(S.dev===S.feedCameras) S.dev={...S.feedCameras};
       S.dev[v.k]=next.cameras;

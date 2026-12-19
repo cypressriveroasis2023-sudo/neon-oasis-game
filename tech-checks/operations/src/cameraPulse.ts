@@ -57,7 +57,11 @@ export function pulseAnswer(r:Pulse,now:number,liveFrame?:string|null):Answer|nu
   return {...r,frameAt,votes,st};
 }
 
-export function pulseUnit(u:BoardUnit,list:Camera[],pulses:PulseMap,now:number,frames?:Map<number,string>){
+/** James, 19 Dec 2026 ("A"): Solar Spotter 004 and 040 read Unknown for 3 minutes when COS's direct check missed while
+ * Star4Live still said online. A camera this board last saw Up keeps Up through such a gap for at most HOLD_UP_MS,
+ * measured from its last two-vote Up reading. A Star4Live 'offline' or a confirmed outage ends the hold at once. */
+export const HOLD_UP_MS=180000;
+export function pulseUnit(u:BoardUnit,list:Camera[],pulses:PulseMap,now:number,frames?:Map<number,string>,lastUp?:Map<number,number>){
   if(u.s!=='v'||u.x||u.pl!=='field'||!u.pid||!u.ip||!list.length) return null;
   const used=list.filter(c=>!c.type);
   if(!used.length || used.length!==u.n) return null;
@@ -86,7 +90,13 @@ export function pulseUnit(u:BoardUnit,list:Camera[],pulses:PulseMap,now:number,f
     // Same evening: with no Star4Live answer of its own the pulse never counts a miss (misses need its own 'offline'),
     // so a unit that is truly off (Ranger 007: no direct answer, Star4Live offline) read Unknown instead of Down.
     // A failed direct connection plus the board's Star4Live 'offline' is the same outage the board showed before #912.
-    const st=pulse?.st ?? (pulse && r.star==='unknown' && r.direct===false && star==='offline' ? 0 : null);
+    let st=pulse?.st ?? (pulse && r.star==='unknown' && r.direct===false && star==='offline' ? 0 : null);
+    if(lastUp && pulse){
+      const seen=lastUp.get(c.deviceId);
+      if(st===1) lastUp.set(c.deviceId,Math.max(seen||0,ms(pulse.at)));
+      else if(st===null && star==='online' && seen && ms(pulse.at)-seen<=HOLD_UP_MS && now-seen<=HOLD_UP_MS+PULSE_TTL) st=1;
+      else if(st===0 || star==='offline') lastUp.delete(c.deviceId);
+    }
     return pulse?{...c,st,pulse:{...pulse,st},lo:st===1?0:c.lo}:c;
   });
   const monitored=cameras.filter(c=>!c.type), checked=monitored.filter(c=>c.pulse);
