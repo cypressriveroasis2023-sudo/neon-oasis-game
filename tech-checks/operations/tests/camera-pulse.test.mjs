@@ -74,3 +74,18 @@ test('no credentials means no network, background polls read only and explicit c
   await readPulse(unit.k,unit.pid,send,'test');
   assert.deepEqual(sent,[{action:'read'},{action:'check',pid:unit.pid,unit:unit.k}]);
 });
+test('with no Star4Live answer of its own, the minute check takes the board\'s Star4Live reading as the cloud vote', ()=>{
+  // 18 Dec 2026 7:20 PM: every minute run had star 'unknown', so cameras that answered directly read Unknown.
+  const answered={...row,star:'unknown',frameAt:null,direct:true};
+  const fresh={...unit,t:now/1000-60};
+  const online=pulseUnit(fresh,[{...cam,st:1}],map(answered),now);
+  assert.equal(online.unit.vd,'up');
+  assert.equal(online.cameras[0].pulse.star,'online');
+  assert.equal(online.cameras[0].pulse.votes,2);
+  // The board says offline and the camera answers: one vote each way, so it stays unconfirmed, not up.
+  assert.equal(pulseUnit(fresh,[{...cam,st:0}],map(answered),now).unit.vd,'unknown');
+  // No board reading either: still unknown, as before.
+  assert.equal(pulseUnit(fresh,[{...cam,st:null}],map(answered),now).unit.vd,'unknown');
+  // A real Star4Live answer from the minute check is still used when the board reading is older.
+  assert.equal(pulseUnit(fresh,[{...cam,st:1}],map({...answered,star:'offline'}),now).cameras[0].pulse.star,'offline');
+});
