@@ -77,7 +77,11 @@ export function pulseUnit(u:BoardUnit,list:Camera[],pulses:PulseMap,now:number,f
     // Supersede an older provider-only verdict. A newer contradictory reading
     // invalidates the cloud vote, while two direct proofs stand on their own.
     const newer=u.t*1000>ms(r.at)+1000;
-    const star=newer && c.st!==null ? c.st===1?'online' as const:'offline' as const : r.star;
+    // James, 18 Dec 2026 7:20 PM: 166 Unknown with every camera answering. The minute check signs in to Star4Live
+    // on its own and got no list on about 7 runs in 10, so its cloud vote read 'unknown' and a camera with a good
+    // direct answer had one vote, not two. When it has no Star4Live answer, the board's own Star4Live reading
+    // (the 15-minute account read, shown as "Star4Live read …") is the cloud vote instead.
+    const star=(newer || r.star==='unknown') && c.st!==null ? c.st===1?'online' as const:'offline' as const : r.star;
     const pulse=pulseAnswer({...r,star},now,frames?.get(c.deviceId));
     return pulse?{...c,st:pulse.st,pulse,lo:pulse.st===1?0:c.lo}:c;
   });
