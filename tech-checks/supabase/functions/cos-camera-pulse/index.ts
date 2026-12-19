@@ -101,13 +101,40 @@ async function direct(t:Target):Promise<boolean|null> {
     return ac.signal.aborted || /connection refused|timed out/i.test(String(e)) ? false : null;
   } finally { clearTimeout(timer); }
 }
+// James, 18 Dec 2026 ("Fix it all"): signing in to Star4Live every minute came back with no complete list on about
+// half the runs, and every camera then had no cloud vote. The scheduled run now uses the Star4Live status COS already
+// saves for each camera (camera-provider-reconcile reads the whole account every 15 minutes and stamps syncedAt), and
+// only when that save is under 20 minutes old. A Refresh for one unit still asks Star4Live live, then falls back to it.
+const SAVED_MAX_MS=20*60_000;
+async function saved(targets:Target[]){
+  const out=new Map<string,'online'|'offline'|'unknown'>();
+  const ids=[...new Set(targets.map(t=>t.id))];
+  if(!ids.length) return out;
+  const {data,error}=await db.from('camera_devices').select('id,device_serial,source,source_status,source_metadata').in('id',ids);
+  if(error||!Array.isArray(data)) return out;
+  const now=Date.now();
+  for(const d of data){
+    if(d?.source!=='vigilant_control_center') continue;
+    const synced=Date.parse(String(d?.source_metadata?.syncedAt||''));
+    if(!Number.isFinite(synced)||synced>now+60_000||now-synced>SAVED_MAX_MS) continue;
+    const status=String(d?.source_status||'').toLowerCase();
+    const serial=String(d?.device_serial||'').trim().toLowerCase();
+    if(serial&&(status==='online'||status==='offline')) out.set(serial,status);
+  }
+  // Only serials the targets carry, the same key the live answer uses.
+  const want=new Set(targets.map(t=>t.serial.trim().toLowerCase()));
+  for(const k of [...out.keys()]) if(!want.has(k)) out.delete(k);
+  return out;
+}
 async function provider(targets:Target[], unit:string|null){
-  const q=unit?starQuery(unit):null;
-  if(unit && !q) return new Map();
+  if(!unit) return saved(targets);
+  const q=starQuery(unit);
+  if(!q) return saved(targets);
   try {
-    const r=await starList(await starLogin(),q,unit?5:20);
-    return r.complete ? starBySerial(r.resources,targets.map(t=>t.serial)) : new Map();
-  }catch{return new Map()}
+    const r=await starList(await starLogin(),q,5);
+    if(r.complete) return starBySerial(r.resources,targets.map(t=>t.serial));
+  }catch{ /* fall back to the saved status below */ }
+  return saved(targets);
 }
 async function capture(id:number,secret:string|null,token:string){
   // Reuse the authenticated wall capture. Only the timestamp stored by the wall counts.
