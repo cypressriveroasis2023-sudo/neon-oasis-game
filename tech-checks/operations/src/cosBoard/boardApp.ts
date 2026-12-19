@@ -921,7 +921,13 @@ function allViews(){
       if(m){ v.mh=m; v.counted=true;
         if(!v.hand.place && v.place!==m.rec.place){ v.srcDiff=true; v.place=m.rec.place; }
         if(!v.hand.site) v.site = v.place==="field" && m.rec.place==="field" ? m.rec.cust : "";
-        if(m.rec.review || m.rec.flag){
+        /* James, 19 Dec 2026 ("Fix it", 12 Unknown): Helios 009, Ranger 029, Solar Spotter 012/034, Spotter 263/265 all had
+           every camera online but read Unknown because their mHelp record is waiting in "to review" (a name or record to
+           confirm). The camera reading is matched by the same A#, so it still counts; the record stays in "to review".
+           A missing / do-not-use mark, a different A#, or an A# claimed by more than one unit still reads Unknown. */
+        const sameA = !!m.rec.review && !m.rec.flag && m.rec.id===v.u.pid && rec.claims.get(m.rec.id)===1;
+        if(sameA) v.reviewNote=m.rec.review;
+        else if(m.rec.review || m.rec.flag){
           v.fs="unknown"; v.side=""; v.why=m.rec.review || (m.rec.flag==="M" ? "Marked missing in mHelp." : "Marked do not use in mHelp.");
         }
         v.status = v.place==="shop" ? ((v.fs==="up"||v.fs==="issues") ? "shopOnline" : "shop") : v.fs;
