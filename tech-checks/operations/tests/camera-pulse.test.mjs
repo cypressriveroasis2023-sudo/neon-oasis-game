@@ -89,3 +89,12 @@ test('with no Star4Live answer of its own, the minute check takes the board\'s S
   // A real Star4Live answer from the minute check is still used when the board reading is older.
   assert.equal(pulseUnit(fresh,[{...cam,st:1}],map({...answered,star:'offline'}),now).cameras[0].pulse.star,'offline');
 });
+test('no direct answer and the board\'s Star4Live offline reads Down, not Unknown', ()=>{
+  const off={...row,star:'unknown',frameAt:null,direct:false,misses:0};
+  const fresh={...unit,t:now/1000-60};
+  assert.equal(pulseUnit(fresh,[{...cam,st:0}],map(off),now).unit.vd,'down');
+  // The board says online but the camera does not answer: a split, left unconfirmed.
+  assert.equal(pulseUnit(fresh,[{...cam,st:1}],map(off),now).unit.vd,'unknown');
+  // The pulse's own Star4Live answer keeps the two-miss rule.
+  assert.equal(pulseUnit(fresh,[{...cam,st:0}],map({...off,star:'offline'}),now).unit.vd,'unknown');
+});
