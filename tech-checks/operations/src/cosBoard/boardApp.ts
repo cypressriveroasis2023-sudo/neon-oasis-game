@@ -872,6 +872,20 @@ function pseudo(r, support = false){ const f=famOfCat(r.cat), place=r.place, nm 
 /* A field stand from mHelp. It is its own state on the map and in the list, and stays not monitored everywhere else. */
 function standView(r){ const v=pseudo(r,true); if(v.nm && isStandCat(r.cat)){ v.stand=true; v.status="stand"; v.why="A "+STAND_CATS[r.cat].toLowerCase()+". It has no cameras of its own, so there is nothing to check."; } return v; }
 /* mHelp is the official count: a unit counts only if mHelp has it, and mHelp decides shop or field unless someone set it by hand here. */
+const AVIG_PICTURE_MS=15*60000;
+function avigPictureUp(v, now){
+  if(v.u?.s!=="a" || v.fs!=="unknown" || v.place!=="field" || !Array.isArray(WALL.avigs)) return;
+  const k=squash(v.k);
+  let newest=0;
+  for(const p of WALL.avigs){
+    if(p.src!=="direct" || !p.url || squash(p.unit)!==k) continue;
+    const t=Date.parse(p.at);
+    if(Number.isFinite(t) && t<=now+60000 && t>newest) newest=t;
+  }
+  if(!newest || now-newest>AVIG_PICTURE_MS) return;
+  v.fs="up"; v.side=""; v.picUp=newest; if(v.status==="unknown") v.status="up";
+  v.why="The connection check missed once, but COS took a picture from this unit at "+when(Math.round(newest/1000))+", so its camera is working.";
+}
 function allViews(){
   // Always start from the untouched feed. A new provider pass retires the temporary recheck.
   S.dev=S.feedCameras;
@@ -920,6 +934,11 @@ function allViews(){
       vs[i].side=next.unit.on+"/"+next.unit.n;
     }
   }
+  /* James, 20 Dec 2026 ("A"): at midnight CAM V 008, Sniper 193 and 324 read Unknown for 15 minutes on one missed
+     connection check while their cameras had sent COS a picture 2 minutes before. A Sniper / CAM V with no current verdict
+     reads Up when COS itself took a picture from one of its cameras in the last AVIG_PICTURE_MS. A unit really down sends
+     no picture, and its second miss in a row (or a confirmed outage) is Down, which this never touches. */
+  for(const v of vs) avigPictureUp(v, Date.now());
   if(S.mh){
     for(const v of vs){ const m=rec.match[v.id];
       if(m){ v.mh=m; v.counted=true;
@@ -4654,6 +4673,8 @@ async function loadWall(){
         if(!result?.ok) return;
         WALL[name]=result.data;
         if(name==="drops") refreshCardTool("cardDrops",dropBox);
+        // A new Avigilon picture can turn a unit with one missed check back to Up (avigPictureUp).
+        else if(name==="avigs" && S.meta) render();
         else pictures.render();
       }catch(_){ /* retain the last successful authorized reading */ }
     }));
