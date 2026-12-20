@@ -98,3 +98,31 @@ test('Add a holiday fills in the standard times and email dates',async({page},in
 });
 
 // IT accounts open COS in the Fleet-only shell, which has no Holiday calendar; the server also refuses IT any change.
+
+test('a day inside Christmas or too soon cannot be saved, and every box fits the form',async({page},info)=>{
+  const {app,state}=await mount(page);
+  await app.getByRole('button',{name:'+ Add a holiday'}).click();
+  const form=app.getByRole('form',{name:'Add a holiday'});
+  await form.getByLabel('Holiday').fill('Christmas Eve');
+  await form.getByLabel('Date').fill('2026-12-24');
+  await expect(form.getByRole('alert')).toContainText('Too soon');
+  await expect(form.getByRole('button',{name:'Save'})).toBeDisabled();
+  await form.getByLabel('Date').fill('2026-12-31');
+  await expect(form.getByRole('alert')).toContainText('overlap Christmas and New Year');
+  await expect(form.getByRole('button',{name:'Save'})).toBeDisabled();
+  const spill=await form.evaluate(f=>{const r=f.getBoundingClientRect();return [...f.querySelectorAll('input')].filter(i=>{const b=i.getBoundingClientRect();return b.right>r.right+1||b.left<r.left-1;}).length;});
+  expect(spill).toBe(0);
+  await form.screenshot({path:info.outputPath('holiday-guard.png')});
+  expect(state.cal.filter(c=>c.action==='save')).toHaveLength(0);
+  expect(state.errors).toEqual([]);
+});
+
+test('quick picks leave out Christmas and New Year while the Christmas jobs run',async({page})=>{
+  const {app}=await mount(page);
+  await expect(app.locator('.hcal-suggest')).not.toContainText("New Year's Day");
+  await app.getByRole('button',{name:'+ Add a holiday'}).click();
+  const picks=app.getByRole('form',{name:'Add a holiday'}).locator('.hcal-picks');
+  await expect(picks).toContainText('Presidents');
+  await expect(picks).not.toContainText("New Year's Day");
+  await expect(picks).not.toContainText('Fri Dec 25');
+});

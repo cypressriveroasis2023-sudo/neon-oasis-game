@@ -112,3 +112,20 @@ export function phaseOf(h: Holiday, today: string): Phase {
 
 export const choiceWords = (s: HolidaySite) => !s.answer ? (s.status === 'sent' ? 'Waiting' : s.status === 'removed' ? 'Left out' : 'Not sent yet')
   : s.answer.choice === 'normal' ? 'No change' : s.own ? 'Own times' : 'Closed';
+
+/** Same rule as the server (holiday-cal/rules.ts MIN_NOTICE_DAYS): customers need time to answer. */
+export const MIN_NOTICE_DAYS = 4;
+type FormLike = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string};
+/** What stops this holiday from being saved, in plain words, or null. Two holidays on the same days would both
+ *  write Watchful and the cameras, so an overlap (Christmas included) is refused here and on the server. */
+export function formProblem(f: FormLike, all: Pick<Holiday, 'label' | 'name' | 'status' | 'start_local' | 'end_local'>[], today: string): string | null {
+  const s = f.start_local.slice(0, 16), e = f.end_local.slice(0, 16);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(e)) return 'Pick when monitoring starts and ends.';
+  if (e <= s) return 'Monitoring has to end after it starts.';
+  if (s.slice(0, 10) < addDays(today, MIN_NOTICE_DAYS)) return `Too soon: monitoring has to start at least ${MIN_NOTICE_DAYS} days from today, so customers have time to answer.`;
+  const clash = all.find(h => h.status !== 'cancelled' && h.label !== f.label && s < h.end_local.slice(0, 16) && h.start_local.slice(0, 16) < e);
+  if (clash) return `These days overlap ${clash.name} (${dayWords(clash.start_local.slice(0, 10))} to ${dayWords(clash.end_local.slice(0, 10))}). Pick other days.`;
+  return null;
+}
+/** True when a holiday is added too late for the 3-week form email: it then goes as soon as James approves. */
+export const lateAdd = (f: Pick<FormLike, 'holiday_date' | 'send_on'>, today: string) => f.send_on === today && addDays(f.holiday_date, -21) < today;

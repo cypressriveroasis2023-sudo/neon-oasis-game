@@ -68,6 +68,14 @@ export const dayText = (day: string) => { const d = new Date(Date.parse(day + "T
 export const windowText = (start: string, end: string) => `${whenText(start)} through ${whenText(end)}`;
 
 /** Checks a holiday someone typed in the COS calendar. Returns the cleaned holiday or an error in plain words. */
+/** Customers need time to answer: monitoring can't start sooner than this many days from today. */
+export const MIN_NOTICE_DAYS = 4;
+
+/** Two monitoring windows overlap (local "YYYY-MM-DDTHH:MM:SS" text compares in time order). */
+export function overlaps(a: { start_local: string; end_local: string }, b: { start_local: string; end_local: string }): boolean {
+  return a.start_local < b.end_local && b.start_local < a.end_local;
+}
+
 export function checkHoliday(v: any, today = chicagoDay()): { ok: true; h: { name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string } } | { ok: false; error: string } {
   const name = String(v?.name ?? "").replace(/\s+/g, " ").trim();
   if (name.length < 2 || name.length > 60) return { ok: false, error: "Give the holiday a name (2 to 60 letters)." };
@@ -86,6 +94,7 @@ export function checkHoliday(v: any, today = chicagoDay()): { ok: true; h: { nam
   if (!(send <= reminder && reminder <= answerBy)) return { ok: false, error: "The form email has to go before the reminder, and the reminder before the answer deadline." };
   if (answerBy > start.slice(0, 10)) return { ok: false, error: "Answers have to be due before monitoring starts." };
   if (send < today) return { ok: false, error: "The form email date has already passed. Pick today or later." };
+  if (start.slice(0, 10) < addDays(today, MIN_NOTICE_DAYS)) return { ok: false, error: `Monitoring has to start at least ${MIN_NOTICE_DAYS} days from today, so customers have time to answer.` };
   return { ok: true, h: { name, holiday_date: day, start_local: start, end_local: end, send_on: send, reminder_on: reminder, answer_by: answerBy } };
 }
 
