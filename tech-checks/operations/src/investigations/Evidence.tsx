@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {displayText, type Investigation, type Evidence as Recording} from './client';
-import {cameraLabel, eventCaption, eventGroups, eventTime, previewWindow} from './evidenceTools';
+import {cameraLabel, cameraRolls, eventCaption, eventGroups, eventTime, previewWindow, rollSpan, type Roll} from './evidenceTools';
+import {SaveFile, fileName} from './saveFile';
 import {evidenceStyle} from './evidenceStyle';
 
 function EnlargedPicture({url, caption, label, close}: {url:string; caption:string; label:string; close:()=>void}) {
@@ -136,6 +137,8 @@ function View({entry, site, lazy = false}: {entry:Recording; site:string; lazy?:
       {entry.url && (!available || failed) &&
         <a className="iv-btn" href={entry.url} target="_blank" rel="noopener noreferrer">View Full Recording</a>}
       {entry.original && <a className="iv-btn" href={entry.original} target="_blank" rel="noopener noreferrer">Original file</a>}
+      {available && <SaveFile url={entry.original || entry.url} kind="video" label="Clip"
+        name={fileName([site, camera, clock.date, clock.time.replace(/:/g, '.')], 'video')}/>}
       {entry.still && <button className="iv-btn" type="button" onClick={() => setEnlarged(true)}>Enlarge Picture</button>}
     </div>
     {enlarged && entry.still && <EnlargedPicture label={label} caption={body} url={entry.still} close={() => setEnlarged(false)} />}
@@ -149,6 +152,43 @@ function View({entry, site, lazy = false}: {entry:Recording; site:string; lazy?:
     {available && !entry.still && <p className="iv-source-note iv-incomplete">No matching picture is available.</p>}
     {available && !range.verified && !short && <p className="iv-source-note">Preview position estimated from the recording time.</p>}
   </div>;
+}
+
+const ROLL_STEP = 6;
+function CameraRoll({roll, site, open}: {roll:Roll; site:string; open:boolean}) {
+  const [shown, setShown] = useState(open ? ROLL_STEP : 0);
+  const more = roll.entries.length - shown;
+  return <details className="iv-card iv-roll" open={open} onToggle={event => {
+    const panel = event.currentTarget;
+    if (panel.open && !shown) setShown(ROLL_STEP);
+    if (!panel.open) panel.querySelectorAll('video').forEach(video => video.pause());
+  }}>
+    <summary><strong>{displayText(roll.camera)}</strong>
+      <span className="iv-quiet">{roll.videos} {roll.videos === 1 ? 'clip' : 'clips'}{roll.entries.length > roll.videos ? ' · ' + (roll.entries.length - roll.videos) + ' pictures' : ''} · {rollSpan(roll)}</span></summary>
+    {shown > 0 && <div className="iv-media">
+      {roll.entries.slice(0, shown).map(entry => <View key={entry.id} entry={entry} site={site} lazy/>)}
+    </div>}
+    {shown > 0 && more > 0 && <button type="button" className="iv-btn" onClick={() => setShown(n => n + ROLL_STEP)}>
+      Show {Math.min(more, ROLL_STEP)} more · {more} left</button>}
+  </details>;
+}
+
+// While the case is still working (or Vision picked no key moment), the saved footage is the
+// answer so far: show it by camera, the first camera open, instead of one closed box.
+export function FootageSoFar({item, working}: {item:Investigation; working:boolean}) {
+  if (!item.evidence?.length) return null;
+  const site = displayText(item.shortSite || item.site?.split(' · ')[0] || 'Cameras Onsite');
+  const rolls = cameraRolls(item.evidence);
+  const clips = rolls.reduce((n, r) => n + r.videos, 0);
+  return <section className="iv-views iv-sofar" aria-label="Footage so far">
+    <style>{evidenceStyle}</style>
+    <div className="iv-row"><h3>Footage so far</h3>
+      <span className="iv-quiet">{clips} {clips === 1 ? 'clip' : 'clips'} from {rolls.length} {rolls.length === 1 ? 'camera' : 'cameras'} · Central time</span></div>
+    <p className="iv-quiet">{working
+      ? 'Saved from the cameras for this case. Watch or save them now; Vision is still picking the key moments.'
+      : 'Vision has not marked key moments in this case. Here is everything saved, by camera.'}</p>
+    {rolls.map((roll, i) => <CameraRoll key={roll.camera} roll={roll} site={site} open={i === 0}/>)}
+  </section>;
 }
 
 export function Evidence({item}: {item:Investigation}) {
