@@ -1,0 +1,142 @@
+import {active, attention, type Investigation} from './client';
+
+/* Pure helpers for the Investigate screen. No reads, no writes, no clock of their own. */
+
+export type StartForm = {site:string; first:string; last:string; from:string; to:string; focus:string; unit:string};
+export const MAX_DAYS = 7;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^\d{2}:\d{2}$/;
+
+// A date typed as YYYY-MM-DD is a calendar day, so read it at noon UTC and print it in UTC.
+// That way no device time zone can move it to another day.
+export function dayLabel(day:string):string {
+  const t = Date.parse(day + 'T12:00:00Z');
+  return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}) : day;
+}
+export function clock12(hhmm:string):string {
+  const [h,m] = hhmm.split(':').map(Number);
+  return ((h + 11) % 12 + 1) + ':' + String(m).padStart(2,'0') + ' ' + (h < 12 ? 'AM' : 'PM');
+}
+export function daysBetween(first:string, last:string):string[] {
+  if (!DAY.test(first) || !DAY.test(last)) return [];
+  const a = Date.parse(first + 'T12:00:00Z'), b = Date.parse(last + 'T12:00:00Z');
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return [];
+  const out:string[] = [];
+  for (let t = a; t <= b && out.length <= MAX_DAYS; t += 86400000) out.push(new Date(t).toISOString().slice(0,10));
+  return out;
+}
+
+// What is wrong with the form, in words, or '' when it can be sent. Every case covers one day's window
+// of at most 24 hours; a date range becomes one case per day.
+export function formProblem(f:StartForm):string {
+  if (f.site.trim().length < 3) return 'Add the site, customer or street.';
+  if (!DAY.test(f.first)) return 'Pick the day.';
+  const last = f.last || f.first;
+  if (!DAY.test(last)) return 'Pick the last day.';
+  const days = daysBetween(f.first, last);
+  if (!days.length) return 'The last day cannot be before the first.';
+  if (days.length > MAX_DAYS) return 'Up to ' + MAX_DAYS + ' days at a time.';
+  if (!TIME.test(f.from) || !TIME.test(f.to)) return 'Pick the start and end time.';
+  if (f.from === f.to) return 'The start and end time are the same.';
+  if (f.focus.trim().length > 400 || f.site.length > 200 || f.unit.length > 120) return 'Shorten the text.';
+  return '';
+}
+
+export function composeRequest(f:StartForm, day:string):string {
+  const overnight = f.to < f.from;
+  const lines = [
+    'Site: ' + f.site.trim(),
+    'Date: ' + dayLabel(day) + ' (Central time)',
+    'Time: ' + clock12(f.from) + ' to ' + clock12(f.to) + (overnight ? ' the next morning' : ''),
+  ];
+  if (f.focus.trim()) lines.push('Look for: ' + f.focus.trim());
+  if (f.unit.trim()) lines.push('Unit or camera: ' + f.unit.trim());
+  return lines.join('\n');
+}
+export function requestsFor(f:StartForm):string[] {
+  if (formProblem(f)) return [];
+  return daysBetween(f.first, f.last || f.first).map(day => composeRequest(f, day));
+}
+
+export type Gap = {camera:string; count:number; reasons:{text:string; count:number}[]};
+const GAP = /^(.*?)\s+at\s+\d{4}-\d{2}-\d{2}T[\d:.]+Z\s+[—–-]\s+(.*)$/s;
+const GAP_PLAIN = /^(.*?)\s+[—–]\s+(.*)$/s;
+// The collector writes one line per missing stretch, so a long case repeats the same few reasons
+// hundreds of times. Show one row per camera and one line per distinct reason.
+export function groupGaps(gaps:string[]):Gap[] {
+  const cameras = new Map<string, {count:number; reasons:Map<string,{text:string;count:number}>}>();
+  for (const raw of gaps) {
+    const m = GAP.exec(raw) || GAP_PLAIN.exec(raw);
+    const camera = (m ? m[1] : 'Other').trim() || 'Other';
+    const reason = (m ? m[2] : raw).trim();
+    const key = reason.replace(/\d+(?:\.\d+)?/g, '#').toLowerCase();
+    let c = cameras.get(camera);
+    if (!c) cameras.set(camera, c = {count:0, reasons:new Map()});
+    c.count++;
+    const r = c.reasons.get(key);
+    if (r) r.count++; else c.reasons.set(key, {text:reason, count:1});
+  }
+  return [...cameras].map(([camera, c]) => ({camera, count:c.count, reasons:[...c.reasons.values()].sort((a,b)=>b.count-a.count)}))
+    .sort((a,b) => b.count - a.count || a.camera.localeCompare(b.camera));
+}
+
+export type Filter = 'all'|'needs'|'working'|'done';
+export const filters:{id:Filter;label:string}[] = [
+  {id:'all',label:'All'},{id:'needs',label:'Needs you'},{id:'working',label:'Working'},{id:'done',label:'Done'},
+];
+export function inFilter(c:Investigation, f:Filter):boolean {
+  if (f === 'all') return true;
+  if (f === 'needs') return attention(c.status);
+  if (f === 'working') return active(c.status);
+  return c.status === 'approved' || c.status === 'cancelled';
+}
+export function matches(c:Investigation, query:string):boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [c.title, c.site, c.shortSite, c.id.slice(0,8), c.report?.summary].some(v => (v || '').toLowerCase().includes(q));
+}
+export function filterCases(cases:Investigation[], query:string, f:Filter):Investigation[] {
+  return cases.filter(c => inFilter(c,f) && matches(c,query));
+}
+export function counts(cases:Investigation[]):Record<Filter,number> {
+  return {all:cases.length, needs:cases.filter(c=>inFilter(c,'needs')).length,
+    working:cases.filter(c=>inFilter(c,'working')).length, done:cases.filter(c=>inFilter(c,'done')).length};
+}
+
+export function elapsed(fromIso:string, now:number):string {
+  const ms = now - Date.parse(fromIso);
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const min = Math.floor(ms / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return min + ' min';
+  const h = Math.floor(min / 60), m = min % 60;
+  return h < 24 ? h + 'h ' + String(m).padStart(2,'0') + 'm' : Math.floor(h / 24) + 'd ' + (h % 24) + 'h';
+}
+
+export type Glance = {moments:number; cameras:number; gapCameras:number; pictures:number};
+export function glance(item:Investigation):Glance {
+  const ev = item.evidence || [];
+  return {
+    moments: new Set(ev.filter(e => e.key).map(e => e.event || e.id)).size,
+    cameras: new Set(ev.map(e => e.camera)).size,
+    gapCameras: groupGaps(item.gaps || []).length,
+    pictures: ev.filter(e => e.still).length,
+  };
+}
+
+// Central time is the one clock for everything the owner types or reads.
+export function centralParts(ms:number):{date:string; time:string} {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hourCycle:'h23',
+    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return {date:p.year + '-' + p.month + '-' + p.day, time:p.hour + ':' + p.minute};
+}
+export type Quick = 'last-night'|'yesterday'|'today';
+export const quicks:{id:Quick;label:string}[] = [
+  {id:'last-night',label:'Last night'},{id:'yesterday',label:'Yesterday'},{id:'today',label:'Today so far'},
+];
+export function quickPick(kind:Quick, ms:number):Pick<StartForm,'first'|'last'|'from'|'to'> {
+  const now = centralParts(ms), yesterday = centralParts(ms - 86400000).date;
+  if (kind === 'last-night') return {first:yesterday, last:'', from:'18:00', to:'06:00'};
+  if (kind === 'yesterday') return {first:yesterday, last:'', from:'00:00', to:'23:59'};
+  return {first:now.date, last:'', from:'00:00', to:now.time === '00:00' ? '00:01' : now.time};
+}

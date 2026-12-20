@@ -148,6 +148,12 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 #cosb:not(.tv) .tabs .tab{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:750;white-space:nowrap}
 #cosb:not(.tv) .tabs .tab::before{${TILE(24, 8)}}
 #cosb .tabs #tabInvestigations[hidden]{display:none!important}
+#cosb .tabs #tabFoot,#cosb .tabs #tabMotion{display:none!important}
+#cosb .inv-sub{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 14px}
+#cosb .inv-sub[hidden]{display:none}
+#cosb .inv-sub-btn{flex:1 1 0;white-space:nowrap;min-height:44px;padding:8px 14px;border:1px solid #46546a;border-radius:999px;background:#10151d;color:#d8e1ee;font:650 14.5px var(--body);cursor:pointer}
+#cosb .inv-sub-btn[aria-pressed="true"]{background:var(--cos-gold-button,#e5c489);border-color:transparent;color:var(--cos-gold-button-ink,#191206)}
+#cosb .inv-sub-btn:focus-visible{outline:2px solid var(--cos-lux-strong,#ecd4a3);outline-offset:2px}
 #cosb #tabInvestigations[data-count]::after{content:attr(data-count);background:#58dbc0;color:#05231e;border-radius:20px;min-width:21px;padding:2px 6px;font-size:12px}
 #cosb:not(.tv) .tabs .tab:hover{color:#eef1f6;border-color:color-mix(in srgb,var(--tone) 45%,transparent)}
 #cosb:not(.tv) .tabs .tab[aria-selected="true"]{color:#fff;border-color:color-mix(in srgb,var(--tone) 75%,transparent);
