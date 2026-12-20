@@ -288,3 +288,10 @@ Deno.test('A Reconeyez photo must have the assigned camera ID and a verified arc
   equal(denied.snapshots, []);
   equal(paths.length, 1);
 });
+
+Deno.test('A site picked from the register ("Customer · Address") names exactly that location.', () => {
+  const site = 'Example: Cedar Heights · 71 Cedar Road, Test, TX';
+  equal(resolveSite([row, second, other], { ...q, site }).cameras.map((c) => c.id), [1, 2]);
+  equal(resolveSite([row, second, other], { ...q, site, unit: 'UNIT 002' }).cameras.map((c) => c.id), [1, 2]);
+  equal(resolveSite([row, second, other], { ...q, site, unit: 'UNIT 003' }).cameras, []);
+});

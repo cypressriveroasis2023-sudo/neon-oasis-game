@@ -114,3 +114,26 @@ test('working time counts from the last start or resume, not the first', () => {
   assert.equal(workingSince({created_at:'2026-12-19T23:43:00Z', started_at:'nonsense'}), '2026-12-19T23:43:00Z');
   assert.equal(workingSince({created_at:'2026-12-19T23:43:00Z', started_at:'2026-12-01T00:00:00Z'}), '2026-12-19T23:43:00Z');
 });
+
+test('the site picker matches COS sites by any words or an exact unit, and the request carries exact names', async () => {
+  const {matchSites, typedUnit, sitesWindow, composeRequest} = await import('../src/investigations/caseTools.ts');
+  const list = [
+    {site:'Rosenberger Construction: Inteplast Warehouse · 7255 Neuhaus St, Houston, Tx, 77061', units:['SOLARSPOTTER 007','SPOTTER 101']},
+    {site:'Acme · 1 Main St', units:['SOLARSPOTTER 070']},
+  ];
+  assert.deepEqual(matchSites(list, 'inteplast').map(s=>s.units[0]), ['SOLARSPOTTER 007']);
+  assert.deepEqual(matchSites(list, '7255 neuhaus').length, 1);
+  assert.deepEqual(matchSites(list, 'Solar Spotter 007').map(s=>s.site.slice(0,5)), ['Rosen']);
+  assert.deepEqual(matchSites(list, 'x'), []);
+  assert.equal(typedUnit(list[0], 'solarspotter 007'), 'SOLARSPOTTER 007');
+  assert.equal(typedUnit(list[0], 'inteplast'), '');
+  const w = sitesWindow('2026-12-14', '', Date.parse('2026-12-20T17:00:00Z'));
+  assert.equal(w.end - w.begin, 86400 + 7*3600);
+  assert.ok(w.begin <= Date.parse('2026-12-14T06:00:00Z')/1000);
+  const future = sitesWindow('2027-01-01', '', Date.parse('2026-12-20T17:00:00Z'));
+  assert.equal(future.end - future.begin, 3*86400);
+  const text = composeRequest({...form, picked:list[0].site, unit:'SOLARSPOTTER 007'}, '2026-12-14');
+  assert.match(text, /^COS site: Rosenberger Construction: Inteplast Warehouse · 7255 Neuhaus St, Houston, Tx, 77061$/m);
+  assert.match(text, /^COS unit: SOLARSPOTTER 007$/m);
+  assert.doesNotMatch(composeRequest(form, '2026-12-14'), /COS site/);
+});

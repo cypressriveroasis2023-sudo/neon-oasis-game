@@ -2,7 +2,8 @@ import {active, attention, type Investigation} from './client';
 
 /* Pure helpers for the Investigate screen. No reads, no writes, no clock of their own. */
 
-export type StartForm = {site:string; first:string; last:string; from:string; to:string; focus:string; unit:string};
+export type StartForm = {site:string; first:string; last:string; from:string; to:string; focus:string; unit:string; picked?:string};
+export type Site = {site:string; units:string[]};
 export const MAX_DAYS = 7;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^\d{2}:\d{2}$/;
@@ -51,6 +52,11 @@ export function composeRequest(f:StartForm, day:string):string {
   ];
   if (f.focus.trim()) lines.push('Look for: ' + f.focus.trim());
   if (f.unit.trim()) lines.push('Unit or camera: ' + f.unit.trim());
+  // Exact register names: COS finds the site from these lines itself, whatever else the request says.
+  if (f.picked) {
+    lines.push('COS site: ' + f.picked);
+    if (f.unit.trim()) lines.push('COS unit: ' + f.unit.trim());
+  }
   return lines.join('\n');
 }
 export function requestsFor(f:StartForm):string[] {
@@ -146,4 +152,32 @@ export function quickPick(kind:Quick, ms:number):Pick<StartForm,'first'|'last'|'
   if (kind === 'last-night') return {first:yesterday, last:'', from:'18:00', to:'06:00'};
   if (kind === 'yesterday') return {first:yesterday, last:'', from:'00:00', to:'23:59'};
   return {first:now.date, last:'', from:'00:00', to:now.time === '00:00' ? '00:01' : now.time};
+}
+
+// The register days the site list should cover: the chosen days (or the last three), wide enough
+// to hold the whole Central day on either side.
+export function sitesWindow(first:string, last:string, ms:number):{begin:number;end:number} {
+  const now = Math.floor(ms / 1000);
+  if (!DAY.test(first)) return {begin: now - 3 * 86400, end: now};
+  const a = Date.parse(first + 'T00:00:00Z') / 1000, b = Date.parse((DAY.test(last) ? last : first) + 'T00:00:00Z') / 1000;
+  const end = Math.min(now, b + 86400 + 7 * 3600);
+  return end > a ? {begin: a, end} : {begin: now - 3 * 86400, end: now};
+}
+const flat = (s:string) => s.toLowerCase().replace(/[^a-z0-9]+/g,'');
+const parts = (s:string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+// Sites whose name or units hold every word typed. A unit typed exactly comes first.
+export function matchSites(list:Site[], text:string, max = 6):Site[] {
+  const words = parts(text), whole = flat(text);
+  if (whole.length < 2) return [];
+  const hits = list.filter(s => {
+    const hay = parts(s.site + ' ' + s.units.join(' '));
+    return words.every(w => hay.some(h => h.startsWith(w))) || s.units.some(u => flat(u) === whole);
+  });
+  const exact = (s:Site) => s.units.some(u => flat(u) === whole) ? 0 : 1;
+  return hits.sort((a,b) => exact(a) - exact(b)).slice(0, max);
+}
+// The unit to fill in when a site is picked: the one typed, if it is that site's.
+export function typedUnit(site:Site, text:string):string {
+  const whole = flat(text);
+  return site.units.find(u => flat(u) === whole) || '';
 }

@@ -80,7 +80,8 @@ export function resolveSite(rows: Roster[], input: Input) {
   const matches = [...groups.values()].filter((g) => {
     if (unit && !g.some((r) => flat(r.unit) === unit)) return false;
     if (!site) return !!unit;
-    const names = [g[0].customer, g[0].address, ...g.flatMap((r) => [r.label, r.alias, r.unit])];
+    const names = [g[0].customer, g[0].address, g[0].customer + ' ' + g[0].address,
+      ...g.flatMap((r) => [r.label, r.alias, r.unit])];
     if (names.some((n) => flat(n) === site)) return true;
     if (site.length < 5 || !terms.some((t) => t.length >= 3)) return false;
     const local = new Set(names.flatMap(words));
