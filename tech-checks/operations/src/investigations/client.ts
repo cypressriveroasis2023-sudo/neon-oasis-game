@@ -12,7 +12,7 @@ export type Evidence = {id:string; camera:string; at:string; seconds:number; cap
 export type Entry = {at:string; source:string; text:string; url?:string};
 export type Investigation = {
   id:string; title:string; revision:number; status:Status; stage:string; progress:number;
-  created_at:string; updated_at:string; question?:string; email?:string; site?:string;
+  created_at:string; started_at?:string; updated_at:string; question?:string; email?:string; site?:string;
   begin?:number; end?:number; gaps?:string[]; timeline?:Entry[]; evidence?:Evidence[];
   history?:{revision:number;at:string;status:string}[];
   shortSite?:string; files?:{pdf?:string;video?:string};

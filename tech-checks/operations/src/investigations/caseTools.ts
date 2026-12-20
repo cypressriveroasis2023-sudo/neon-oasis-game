@@ -103,6 +103,13 @@ export function counts(cases:Investigation[]):Record<Filter,number> {
     working:cases.filter(c=>inFilter(c,'working')).length, done:cases.filter(c=>inFilter(c,'done')).length};
 }
 
+// The last start or resume, not the first: a case that sat stopped for hours
+// waiting for the owner's answer is not "working" through that time.
+export function workingSince(item:{created_at:string; started_at?:string}):string {
+  const t=Date.parse(item.started_at||'');
+  return Number.isFinite(t) && t>=Date.parse(item.created_at) ? item.started_at! : item.created_at;
+}
+
 export function elapsed(fromIso:string, now:number):string {
   const ms = now - Date.parse(fromIso);
   if (!Number.isFinite(ms) || ms < 0) return '';

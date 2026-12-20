@@ -7,7 +7,7 @@ const origins = new Set([
 const uuid = (s: unknown) => typeof s === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
 const str = (s: unknown) => typeof s === 'string' ? s.trim() : '';
 const table = 'cos_investigations';
-const columns = 'id,revision,title,status,stage,progress,created_at,updated_at';
+const columns = 'id,revision,title,status,stage,progress,created_at,started_at,updated_at';
 const historyTable = 'cos_investigation_history';
 type Revision = { revision: number; at: string; status: string };
 type View = Entry & {
@@ -86,7 +86,7 @@ async function owner(db: any, token: string) {
 
 export async function detail(db: any, j: any, archived = false) {
   const w: Review = j.work;
-  const { id, revision, title, status, stage, progress, created_at, updated_at, question, email } = described(j);
+  const { id, revision, title, status, stage, progress, created_at, started_at, updated_at, question, email } = described(j);
   const { site, begin, end, report, timeline } = w;
   const gaps = (w.gaps || []).map(display);
   let history: Revision[] = [];
@@ -166,6 +166,7 @@ export async function detail(db: any, j: any, archived = false) {
     stage,
     progress,
     created_at,
+    started_at: started_at || created_at,
     updated_at,
     question: question && display(question),
     email: [email, ...notes].join('\n\n'),

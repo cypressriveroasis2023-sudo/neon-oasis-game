@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {composeRequest, requestsFor, formProblem, daysBetween, dayLabel, clock12, groupGaps, filterCases, counts, elapsed, glance, MAX_DAYS}
+import {composeRequest, requestsFor, formProblem, daysBetween, dayLabel, clock12, groupGaps, filterCases, counts, elapsed, workingSince, glance, MAX_DAYS}
   from '../src/investigations/caseTools.ts';
 
 const form = {site:'Inteplast Warehouse', first:'2026-12-14', last:'', from:'05:05', to:'09:40', focus:'equipment leaving', unit:''};
@@ -105,4 +105,12 @@ test('quick picks use the Central clock, not the device clock', () => {
   const late = Date.parse('2026-12-20T05:30:00Z'); // 11:30 PM Dec 19 Central
   assert.equal(centralParts(late).date, '2026-12-19');
   assert.equal(quickPick('last-night', late).first, '2026-12-18');
+});
+
+test('working time counts from the last start or resume, not the first', () => {
+  const c = {created_at:'2026-12-19T23:43:00Z', started_at:'2026-12-20T17:23:15Z'};
+  assert.equal(elapsed(workingSince(c), Date.parse('2026-12-20T17:30:15Z')), '7 min');
+  assert.equal(workingSince({created_at:'2026-12-19T23:43:00Z'}), '2026-12-19T23:43:00Z');
+  assert.equal(workingSince({created_at:'2026-12-19T23:43:00Z', started_at:'nonsense'}), '2026-12-19T23:43:00Z');
+  assert.equal(workingSince({created_at:'2026-12-19T23:43:00Z', started_at:'2026-12-01T00:00:00Z'}), '2026-12-19T23:43:00Z');
 });
