@@ -122,7 +122,8 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
   await expect.poll(()=>server.reads.includes(denied?'read':'avigs')).toBe(true);
   await expect.poll(()=>inBoard(host,root=>!!root.querySelector('#tiles .t-up'))).toBe(true);
   if (automatic) await expect(host).toHaveAttribute('data-cos-board','official');
-  await click(host,shop?'#shoprow .mini':held?'#tiles .t-unknown':'#tiles .t-up');
+  // Since 19 Dec a unit in review with the same A# keeps its camera reading, so a held Helios reads Up (still in review).
+  await click(host,shop?'#shoprow .mini':'#tiles .t-up');
   await expect.poll(()=>inBoard(host,root=>root.querySelector('#list .row .name')?.textContent)).toBe(recon?'RII-010':alibi?'Helios 012':'CAM V 013');
   await inBoard(host,root=>root.querySelector('#list .row').scrollIntoView({block:'center'}));
   return {host,server,state};
