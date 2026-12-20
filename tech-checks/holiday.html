@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Holiday camera monitoring · Cameras Onsite</title>
+<!-- Customer answer page for the COS holiday calendar (James Martin, 20 Dec 2026). Each site gets its own private link
+     (?t=...) in the holiday email. Choices: No change, Closed for the holiday window, or the site's own closing and
+     back-to-work times. The answer is saved by Tech Check's holiday-cal function and set in Watchful and on the
+     cameras automatically. Nothing is stored in this page or the browser. -->
+<style>
+  :root{--red:#d01a00;--ink:#1a1a1a;--mute:#5f5f5f;--line:#e2e2e2}
+  *{box-sizing:border-box}
+  body{margin:0;background:#ececec;font-family:Arial,Helvetica,sans-serif;color:var(--ink)}
+  .wrap{max-width:620px;margin:0 auto;background:#fff;min-height:100vh}
+  header{background:#000;padding:20px;text-align:center}
+  .bar{height:6px;background:var(--red)}
+  main{padding:26px 22px 34px}
+  .kicker{color:var(--red);font-size:13px;font-weight:bold;letter-spacing:2px;text-transform:uppercase}
+  h1{font-size:27px;margin:6px 0 12px;line-height:1.2}
+  .site{display:inline-block;background:#000;color:#fff;font-weight:bold;font-size:14px;padding:7px 12px;border-radius:4px}
+  p{line-height:1.55}
+  .opt{display:block;width:100%;text-align:left;border:2px solid var(--line);background:#f6f6f6;border-radius:10px;padding:14px 16px;margin:10px 0;font:inherit;cursor:pointer;color:var(--ink);border-left:8px solid #9a9a9a}
+  .opt.closed{border-left-color:var(--red)} .opt.custom{border-left-color:#000}
+  .opt b{display:block;font-size:17px} .opt span{display:block;color:var(--mute);font-size:14px;margin-top:3px}
+  .opt[aria-pressed=true]{border-color:var(--red);background:#fff4f2}
+  .times{display:none;border:2px solid #000;border-radius:10px;padding:14px;margin:4px 0 10px}
+  .times.on{display:block}
+  label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+  input,textarea{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid #bbb;border-radius:8px;background:#fff;color:var(--ink)}
+  textarea{min-height:64px}
+  .send{display:block;width:100%;margin-top:18px;background:var(--red);color:#fff;border:0;border-radius:8px;padding:16px;font-size:18px;font-weight:bold;letter-spacing:.5px;cursor:pointer}
+  .send:disabled{opacity:.55}
+  .msg{border-radius:8px;padding:12px 14px;margin-top:14px;line-height:1.5}
+  .msg.bad{background:#fff0ed;border:1px solid #f3b3a6}
+  .msg.good{background:#eef8ef;border:1px solid #a8d8ad}
+  .done h2{margin:0 0 6px}
+  .prev{background:#f6f6f6;border-radius:8px;padding:10px 12px;font-size:14px;color:var(--mute)}
+  footer{background:#000;color:#cfcfcf;padding:20px 22px;font-size:14px;line-height:1.6}
+  footer b{color:#fff;font-size:16px} footer a{color:#fff;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><img src="https://ci3.googleusercontent.com/mail-sig/AIorK4zpcg81EGG1WwEcbN4iim0qBoytbWSHuPX1ytl58U9YDm7_rrR0sXtn4TmGJxUC1XZ2DHUh23KreIds" width="230" alt="Cameras Onsite" style="display:block;margin:0 auto;width:230px;max-width:70%;height:auto"></header>
+  <div class="bar"></div>
+  <main id="main"><p id="status">Loading your site…</p></main>
+  <footer><b>James Martin</b><br>Operations Manager, Cameras Onsite LLC<br>Cell: <a href="tel:+13463149208">(346) 314-9208</a> · Office: <a href="tel:+12815177600">(281) 517-7600</a><br><a href="https://www.camerasonsite.com/">camerasonsite.com</a></footer>
+</div>
+<script>
+(function(){
+  'use strict';
+  var API='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/holiday-cal';
+  var t=new URLSearchParams(location.search).get('t')||'';
+  var main=document.getElementById('main');
+  function el(tag,attrs,kids){var e=document.createElement(tag);for(var k in attrs||{}){if(k==='text')e.textContent=attrs[k];else e.setAttribute(k,attrs[k]);}(kids||[]).forEach(function(c){if(c)e.appendChild(c);});return e;}
+  function post(body){return fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({t:t},body)),cache:'no-store'}).then(function(r){return r.json().catch(function(){return {ok:false,error:'The page could not be reached. Please try again.'};});});}
+  var DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function when(v){var d=new Date(v.slice(0,10)+'T12:00:00Z'),h=+v.slice(11,13);return DOW[d.getUTCDay()]+' '+MON[d.getUTCMonth()]+' '+d.getUTCDate()+', '+(h%12||12)+':'+v.slice(14,16)+' '+(h<12?'AM':'PM');}
+  function day(v){var d=new Date(v+'T12:00:00Z');return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getUTCDay()]+', '+['January','February','March','April','May','June','July','August','September','October','November','December'][d.getUTCMonth()]+' '+d.getUTCDate();}
+  function fail(msg){main.textContent='';main.appendChild(el('div',{'class':'msg bad',role:'alert',text:msg+' Questions? Call us at (346) 314-9208.'}));}
+  if(!/^[A-Za-z0-9_-]{20,64}$/.test(t)){fail('This link is not complete. Please use the button in your email.');return;}
+  post({action:'answer_load'}).then(function(r){
+    if(!r||!r.ok){fail(r&&r.error||'This link is not valid.');return;}
+    var h=r.holiday,choice=null;
+    main.textContent='';
+    main.appendChild(el('div',{'class':'kicker',text:h.name}));
+    main.appendChild(el('h1',{text:'Holiday camera monitoring'}));
+    main.appendChild(el('div',{'class':'site',text:'Site: '+r.site}));
+    if(r.over){main.appendChild(el('p',{text:'This holiday has passed. Thank you.'}));return;}
+    main.appendChild(el('p',{text:'Pick one option for your site. Please choose by '+day(h.answer_by)+'. Times are your site\u2019s local time, and your normal schedule comes back on its own after the holiday.'}));
+    if(r.answer){main.appendChild(el('p',{'class':'prev',text:'Your current answer: '+r.answer.text+'. You can change it below.'}));}
+    var opts=[['normal','No change','Keep your normal schedule'],['closed','Closed for '+h.name,'24-hour monitoring '+when(h.start)+' through '+when(h.end)],['custom','Different days or times','Pick when you close and when you are back to work']];
+    var buttons={};
+    var times=el('div',{'class':'times'},[
+      el('label',{'for':'from',text:'We close'}),el('input',{id:'from',type:'datetime-local',value:h.start.slice(0,16)}),
+      el('label',{'for':'until',text:'We are back to work'}),el('input',{id:'until',type:'datetime-local',value:h.end.slice(0,16)})]);
+    opts.forEach(function(o){var b=el('button',{type:'button','class':'opt '+o[0],'aria-pressed':'false'},[el('b',{text:o[1]}),el('span',{text:o[2]})]);
+      b.addEventListener('click',function(){choice=o[0];for(var k in buttons)buttons[k].setAttribute('aria-pressed',String(k===choice));times.className='times'+(choice==='custom'?' on':'');send.disabled=false;});
+      buttons[o[0]]=b;main.appendChild(b);if(o[0]==='custom')main.appendChild(times);});
+    main.appendChild(el('label',{'for':'who',text:'Your name'}));var who=el('input',{id:'who',autocomplete:'name',maxlength:'120'});main.appendChild(who);
+    main.appendChild(el('label',{'for':'mail',text:'Your email (optional)'}));var mail=el('input',{id:'mail',type:'email',autocomplete:'email',maxlength:'160'});main.appendChild(mail);
+    main.appendChild(el('label',{'for':'note',text:'Anything we should know? (optional)'}));var note=el('textarea',{id:'note',maxlength:'400'});main.appendChild(note);
+    var send=el('button',{type:'button','class':'send',disabled:'disabled',text:'SEND MY ANSWER'});main.appendChild(send);
+    var msg=el('div',{role:'status'});main.appendChild(msg);
+    send.addEventListener('click',function(){
+      if(!choice)return;
+      var body={action:'answer_save',choice:choice,name:who.value,email:mail.value,note:note.value};
+      if(choice==='custom'){body.start=document.getElementById('from').value;body.end=document.getElementById('until').value;}
+      send.disabled=true;send.textContent='SENDING…';msg.className='';msg.textContent='';
+      post(body).then(function(a){
+        if(!a||!a.ok){send.disabled=false;send.textContent='SEND MY ANSWER';msg.className='msg bad';msg.textContent=(a&&a.error)||'Your answer could not be saved. Please try again.';return;}
+        main.textContent='';
+        main.appendChild(el('div',{'class':'kicker',text:h.name}));
+        main.appendChild(el('div',{'class':'msg good done'},[el('h2',{text:'Thank you, we have your answer.'}),el('p',{text:'Site: '+r.site}),el('p',{text:a.saved})]));
+        main.appendChild(el('p',{text:'Need to change it? Open the link in your email again and send a new answer. Questions? Just reply to the email.'}));
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

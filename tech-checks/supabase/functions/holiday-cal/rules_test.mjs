@@ -1,0 +1,81 @@
+// node --experimental-strip-types --test rules_test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { addDays, chicagoToUtcMs, chicagoDay, defaultsFor, labelFor, whenText, windowText, checkHoliday, stepsFor } from './rules.ts';
+
+test('Central time: winter is UTC-6, summer is UTC-5', () => {
+  assert.equal(new Date(chicagoToUtcMs('2026-12-24T18:00:00')).toISOString(), '2026-12-25T00:00:00.000Z');
+  assert.equal(new Date(chicagoToUtcMs('2027-05-30T18:00:00')).toISOString(), '2027-05-30T23:00:00.000Z');
+  assert.equal(new Date(chicagoToUtcMs('2027-07-05T07:00:00')).toISOString(), '2027-07-05T12:00:00.000Z');
+  assert.equal(chicagoDay(Date.parse('2026-12-21T05:30:00Z')), '2026-12-20');
+});
+
+test('standard plan: 6 PM the night before to 7 AM the morning after, form 21 days before', () => {
+  const d = defaultsFor('2027-05-31', '2027-01-01');
+  assert.deepEqual(d, { start_local: '2027-05-30T18:00:00', end_local: '2027-06-01T07:00:00', send_on: '2027-05-10', reminder_on: '2027-05-24', answer_by: '2027-05-26' });
+  assert.equal(addDays('2027-03-01', -1), '2027-02-28');
+});
+
+test('a holiday added late sends as soon as approved, dates stay in order', () => {
+  const d = defaultsFor('2027-01-18', '2026-12-30');
+  assert.equal(d.send_on, '2026-12-30');
+  assert.equal(d.reminder_on, '2027-01-11');
+  const late = defaultsFor('2027-01-05', '2027-01-01');
+  assert.ok(late.send_on <= late.reminder_on && late.reminder_on <= late.answer_by);
+});
+
+test('labels and words', () => {
+  assert.equal(labelFor('Memorial Day', '2027-05-31'), 'memorial_day_2027');
+  assert.equal(labelFor('4th of July!', '2027-07-04'), '4th_of_july_2027');
+  assert.equal(whenText('2027-05-30T18:00:00'), 'Sun May 30, 6:00 PM');
+  assert.equal(windowText('2027-05-30T18:00:00', '2027-06-01T07:00:00'), 'Sun May 30, 6:00 PM through Tue Jun 1, 7:00 AM');
+});
+
+test('checkHoliday refuses what would break the process', () => {
+  const today = '2027-01-01';
+  assert.equal(checkHoliday({ name: 'Memorial Day', holiday_date: '2027-05-31' }, today).ok, true);
+  assert.match(checkHoliday({ name: '', holiday_date: '2027-05-31' }, today).error, /name/);
+  assert.match(checkHoliday({ name: 'X Day', holiday_date: '2026-12-01' }, today).error, /passed/);
+  assert.match(checkHoliday({ name: 'X Day', holiday_date: '2027-05-31', end_local: '2027-05-29T07:00:00' }, today).error, /after it starts/);
+  assert.match(checkHoliday({ name: 'X Day', holiday_date: '2027-05-31', answer_by: '2027-05-31' }, today).error, /before monitoring/);
+});
+
+const base = { label: 'memorial_day_2027', name: 'Memorial Day', holiday_date: '2027-05-31', start_local: '2027-05-30T18:00:00', end_local: '2027-06-01T07:00:00',
+  send_on: '2027-05-10', reminder_on: '2027-05-24', answer_by: '2027-05-26', status: 'planned', legacy: false, cameras_on: true,
+  prepared_at: null, notified_ready_at: null, approved_at: null, sent_at: null, reminded_at: null, snapshot_at: null, apply_report_at: null, restore_report_at: null };
+const at = (s) => Date.parse(s);
+const first = chicagoToUtcMs(base.start_local), last = chicagoToUtcMs(base.end_local);
+
+test('the year in order: prepare, ask James, nothing to customers until approved', () => {
+  assert.deepEqual(stepsFor(base, at('2027-05-01T15:00:00Z'), first, last, 0), []);
+  assert.deepEqual(stepsFor(base, at('2027-05-08T15:00:00Z'), first, last, 0), ['prepare']);
+  const prepared = { ...base, prepared_at: '2027-05-08T15:00:00Z' };
+  assert.deepEqual(stepsFor(prepared, at('2027-05-10T15:00:00Z'), first, last, 0), ['notify_ready']);
+  const ready = { ...prepared, status: 'ready', notified_ready_at: '2027-05-10T15:00:00Z' };
+  assert.deepEqual(stepsFor(ready, at('2027-05-12T15:00:00Z'), first, last, 0), []);
+  assert.deepEqual(stepsFor(ready, at('2027-06-03T15:00:00Z'), first, last, 0), ['done'], 'never approved: closed after it passes, nothing sent');
+});
+
+test('approved: send, remind, Watchful, save schedules, cameras, reports, done', () => {
+  const ok = { ...base, status: 'approved', prepared_at: 'x', notified_ready_at: 'x', approved_at: 'x' };
+  assert.deepEqual(stepsFor(ok, at('2027-05-10T15:00:00Z'), first, last, 0), ['send']);
+  const sent = { ...ok, sent_at: '2027-05-10T15:00:00Z' };
+  assert.deepEqual(stepsFor(sent, at('2027-05-20T15:00:00Z'), first, last, 3), ['digest', 'watchful']);
+  assert.deepEqual(stepsFor(sent, at('2027-05-24T15:00:00Z'), first, last, 3), ['remind', 'digest', 'watchful']);
+  const rem = { ...sent, reminded_at: 'x' };
+  assert.ok(stepsFor(rem, at('2027-05-29T15:00:00Z'), first, last, 3).includes('snapshot'));
+  assert.ok(!stepsFor(rem, at('2027-05-30T22:30:00Z'), first, last, 3).includes('snapshot'), 'no new snapshot in the last hour before the start');
+  assert.ok(stepsFor(rem, at('2027-05-30T22:30:00Z'), first, last, 3).includes('cameras'));
+  assert.ok(!stepsFor(rem, at('2027-05-29T15:00:00Z'), first, last, 3).includes('cameras'));
+  assert.ok(stepsFor(rem, at('2027-05-31T02:00:00Z'), first, last, 3).includes('report_apply'));
+  const after = stepsFor({ ...rem, apply_report_at: 'x' }, at('2027-06-01T16:00:00Z'), first, last, 3);
+  assert.ok(after.includes('cameras') && after.includes('report_restore'));
+  assert.deepEqual(stepsFor({ ...rem, apply_report_at: 'x', restore_report_at: 'x' }, at('2027-06-02T13:00:00Z'), first, last, 3), ['digest', 'done']);
+  assert.deepEqual(stepsFor({ ...ok, legacy: true }, at('2027-05-10T15:00:00Z'), first, last, 0), []);
+});
+
+test('no answers: no Watchful, no cameras', () => {
+  const sent = { ...base, status: 'approved', prepared_at: 'x', sent_at: 'x', reminded_at: 'x' };
+  const s = stepsFor(sent, at('2027-05-30T23:30:00Z'), first, last, 0);
+  assert.ok(!s.includes('cameras') && !s.includes('watchful'));
+});
