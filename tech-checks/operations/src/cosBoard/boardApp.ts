@@ -2485,7 +2485,7 @@ function custBox(v){
   if(CM.done){
     box.append(h("p",{class:"note s-up",role:"status",text:"Sent to "+CM.done.to.join(", ")+(CM.done.cc.length?" (cc "+CM.done.cc.join(", ")+")":"")+"."}));
   } else if(!CM.prev){
-    box.append(h("p",{class:"note",text:"Sends the standard offline email from IT@camerasonsite.com to the customer contact on file in mHelp. You see the exact email first; nothing goes until you press Send."}),
+    box.append(h("p",{class:"note",text:"Sends the standard offline email to the customer contact on file in mHelp, with IT copied. You see the exact email first; nothing goes until you press Send."}),
       CM.err ? h("p",{class:"note s-down",role:"alert",text:CM.err}) : null,
       h("div",{class:"vbtns"},h("button",{class:"vbtn vsend",type:"button",disabled:CM.busy,"aria-busy":CM.busy?"true":"false",onclick:prepare},CM.busy?"Checking the contact and replies…":"Prepare the email")));
   } else {
