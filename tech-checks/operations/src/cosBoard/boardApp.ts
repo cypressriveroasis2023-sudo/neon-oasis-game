@@ -569,6 +569,8 @@ const VENDOR_CSS = `
 .ven .vbtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:8px}
 .ven .vbtn{min-height:52px;border:0;border-radius:12px;padding:12px 14px;font-weight:800;font-size:15.5px;background:var(--s2);color:var(--tx);box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer}
 .ven .vbtn.vsend{background:#c8102e;color:#fff;box-shadow:none}
+.ven .cmbody{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14.5px;line-height:1.45;margin:10px 0;padding:12px;border-radius:12px;background:var(--bg2);box-shadow:inset 0 0 0 1px var(--line2);max-height:340px;overflow:auto}
+.diag .cmgo{display:block;width:100%;margin-top:12px;min-height:50px;border:0;border-radius:12px;font:inherit;font-weight:800;font-size:16px;cursor:pointer;color:#1b1406;background:linear-gradient(180deg,#f3dfb0,#cfae6a)}
 .ven .vbtn.alt{background:transparent}
 .ven .vbtn:disabled{opacity:.5}
 .ven .vhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-size:16px}
@@ -2458,6 +2460,58 @@ function logBox(){ return null; }
 /* Email a vendor (James, 25 Nov): cancel a SIM with Vendera or Simetry, or add / remove / swap a unit at an Eyeforce
    account (Stages and Watchful). The server keeps one template per request, the same every time; the card fills the
    blanks it knows, shows the exact email, and sends it with one tap. The server verifies the sender for every action. */
+/* Email the customer (James, 19 Dec 2026: "When cameras go down, there needs to be a way for me to click it and send the
+   email to the customer we have on file, with the standard email we send when it goes down"). The server
+   (cos-customer-down-mail) holds the template, reads the contact card in mHelp and checks the customer's replies; this
+   only shows the exact email and sends it on a second, deliberate tap. */
+const CM = { key:null, denied:false, busy:false, prev:null, err:"", done:null, recent:null };
+function custDown(v){ return v.place==="field" && (v.status==="down" || v.status==="issues"); }
+function custBox(v){
+  if(!hooks || !hooks.customer || CM.denied || v.place!=="field") return null;
+  const pid=String(v.mh?.rec?.id || v.u?.pid || "").trim();
+  if(CM.key!==v.name+"|"+pid){
+    Object.assign(CM,{key:v.name+"|"+pid,busy:false,prev:null,err:"",done:null,recent:null});
+    if(pid) hooks.customer.recent(pid).then(r=>{ if(CM.key===v.name+"|"+pid){ CM.recent=r; if(S.section==="custBox") drawPanel(); } }).catch(()=>{});
+  }
+  const box=h("div",{class:"box ven",id:"custBox"},h("h3",{text:"Email the customer"}));
+  if(!pid){ box.append(h("p",{class:"note",text:"This unit has no A# link to mHelp, so COS does not know the customer. Add the A# under Fix record first."})); return box; }
+  const again=()=>{ if(S.section==="custBox") drawPanel(); };
+  const prepare=async()=>{
+    CM.busy=true; CM.err=""; CM.done=null; again();
+    try{ CM.prev=await hooks.customer.preview(pid); }
+    catch(e){ if(/owner or approved IT/i.test(String(e?.message))) CM.denied=true; CM.err=String(e?.message||e); CM.prev=null; }
+    CM.busy=false; again();
+  };
+  if(CM.done){
+    box.append(h("p",{class:"note s-up",role:"status",text:"Sent to "+CM.done.to.join(", ")+(CM.done.cc.length?" (cc "+CM.done.cc.join(", ")+")":"")+"."}));
+  } else if(!CM.prev){
+    box.append(h("p",{class:"note",text:"Sends the standard offline email from IT@camerasonsite.com to the customer contact on file in mHelp. You see the exact email first; nothing goes until you press Send."}),
+      CM.err ? h("p",{class:"note s-down",role:"alert",text:CM.err}) : null,
+      h("div",{class:"vbtns"},h("button",{class:"vbtn vsend",type:"button",disabled:CM.busy,"aria-busy":CM.busy?"true":"false",onclick:prepare},CM.busy?"Checking the contact and replies…":"Prepare the email")));
+  } else {
+    const m=CM.prev.mail;
+    box.append(
+      h("dl",{class:"kv"},h("dt",{text:"Customer"}),h("dd",{text:CM.prev.customer}),h("dt",{text:"To"}),h("dd",{text:m.to.join(", ")}),
+        m.cc.length?h("dt",{text:"Cc"}):null,m.cc.length?h("dd",{text:m.cc.join(", ")}):null,h("dt",{text:"From"}),h("dd",{text:m.from}),
+        h("dt",{text:"Subject"}),h("dd",{text:m.subject})),
+      h("pre",{class:"cmbody",text:m.body}),
+      ...CM.prev.warnings.map(w=>h("p",{class:"note s-issues",text:w})),
+      CM.prev.blocked ? h("p",{class:"note s-down",role:"alert",text:CM.prev.blocked}) : h("p",{class:"note",text:"Replies from this customer were checked: nobody asked to be taken off."}),
+      CM.err ? h("p",{class:"note s-down",role:"alert",text:CM.err}) : null,
+      h("div",{class:"vbtns"},
+        h("button",{class:"vbtn vsend",type:"button",disabled:CM.busy||!!CM.prev.blocked,onclick:async()=>{
+          CM.busy=true; CM.err=""; again();
+          try{ CM.done=await hooks.customer.send(pid,CM.prev.fingerprint,crypto.randomUUID()); CM.prev=null;
+            hooks.customer.recent(pid).then(r=>{ CM.recent=r; again(); }).catch(()=>{}); toast("Email sent to the customer"); }
+          catch(e){ CM.err=String(e?.message||e); }
+          CM.busy=false; again();
+        }},CM.busy?"Sending…":"Send to "+(m.to.length===1?m.to[0]:m.to.length+" contacts")),
+        h("button",{class:"vbtn alt",type:"button",disabled:CM.busy,onclick:()=>{ CM.prev=null; CM.err=""; again(); }},"Cancel")));
+  }
+  const sent=(CM.recent||[]).filter(r=>r.state!=="failed").slice(0,5);
+  if(sent.length) box.append(h("p",{class:"vlabel",text:"Sent before"}),h("ul",{class:"hist"},sent.map(r=>h("li",{text:(r.sent_at?when(secOf(r.sent_at)):when(secOf(r.at)))+" · "+(r.by||"COS")+" · to "+(r.to||[]).join(", ")+(r.state==="sent"?"":" · "+(r.state==="review"?"not confirmed, check IT Sent mail":r.state))}))));
+  return box;
+}
 const VEN = { conn:null, denied:false, unit:null, tpls:null, err:"", kind:null, vals:{}, mail:null, missing:[], busy:false, result:null, id:null, recent:null, open:{}, cams:0, camMsg:"", form:null, account:null, acct:null };
 function vendorBox(v, mm){
   if(!hooks || !hooks.vendor || VEN.denied) return null;
@@ -2945,6 +2999,8 @@ function drawPanel(){
   const ob = openBox(v);
   if(ob) ob.id="cardApps";
   const dg = diagBox(v, null);
+  if(v.status==="down" && custDown(v) && hooks?.customer && !CM.denied)
+    dg.append(h("button",{class:"cmgo",type:"button",onclick:()=>showCardSection("custBox")},"Email the customer"));
   /* Fix it */
   const can = S.can===true;
   const fx=h("div",{class:"box",id:"cardFix"},h("h3",{text:"Fix the record"}),h("p",{class:"note",text:"Only when COS has this unit's facts wrong. These change the record, not the cameras."}));
@@ -3021,6 +3077,7 @@ function drawPanel(){
       notice:lowBattery(pw) ? "Low battery" : pw?.al ? "Check alarm" : null},
     {label:"Where it is",box:fold(locBox(v),"Where it is",where,"cardLocation")},
     {label:"Email a vendor",box:fold(vendorBox(v,mm),"Email a vendor","Cancel a SIM · Eyeforce account")},
+    {label:"Email customer",box:custDown(v) ? fold(custBox(v),"Email the customer","Standard offline email to the contact on file") : null},
     {label:"Sent to IT",box:sent,notice:openReports ? openReports+" open" : null},
     {label:"Watchful Health",box:health},
     {label:"Details",box:fold(details,"Details",[v.place==="field" ? "Field" : "Shop",v.site,mm ? "A# "+mm.rec.id : ""].filter(Boolean).join(" · "),"cardDetails")},
