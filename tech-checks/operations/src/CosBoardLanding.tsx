@@ -37,6 +37,7 @@ import {askInventory, askFreshReading, linkTrackerUnits, logContinue, readFixLis
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {Investigations, type InvestigationHost} from './investigations/Investigations';
 import {mountCosBoard} from './cosBoard/boardApp';
+import {customerPreview, customerRecent, customerSend} from './customerDownMail';
 import {readCheckNowPlan, followCheckNow, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
 import {loadBoardFonts} from './cosBoard/boardFonts';
 import {vendorAccount, vendorAccountSet, vendorCameras, vendorCheck, vendorClose, vendorForm, vendorOpen, vendorPreview, vendorRecent, vendorSend, vendorTemplates, verifyVendorGmail} from './vendorRequest';
@@ -485,6 +486,9 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       },
       // Email a vendor from the unit card (James, 25 Nov): SIM cancellations and Eyeforce account changes.
       // The server keeps the templates, decides who may send which, and verifies the signed-in person's Gmail.
+      // Email the customer from a down unit's card (James, 19 Dec 2026). The server decides who may send (Owner or approved IT).
+      customer: {preview: (product: string) => customerPreview(product), send: (product: string, fingerprint: string, id: string) => customerSend(product, fingerprint, id),
+        recent: (product: string) => customerRecent(product)},
       vendor: managerHost() ? {
         templates: () => vendorTemplates(),
         preview: vendorPreview,

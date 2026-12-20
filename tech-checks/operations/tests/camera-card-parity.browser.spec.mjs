@@ -50,8 +50,10 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
      return false;
    },label);
    assert.equal(opened,true,label+' can be reached through its camera-status tile');
+   // James, 19 Dec 2026: a down (or camera-issues) field unit also gets Email customer.
+   const mailable=await inBoard(host,root=>/\bs-(down|issues)\b/.test(root.getElementById('panel').className));
    assert.deepEqual(await actions(),[...(desk?[['Camera Desk',false],['Camera settings',false]]:[]),
-     ['Cameras',false],['Details',false],['Email a vendor',false],['Firmware',false],['Fix record',false],
+     ['Cameras',false],['Details',false],['Email a vendor',false],...(mailable?[['Email customer',false]]:[]),['Firmware',false],['Fix record',false],
      ...(desk?[['Match Watchful',false]]:[]),['Other apps',false],...(label.startsWith('Helios')?[['Power',false]]:[]),
      ['Router',true],...(label==='Spotter 002'?[['Web ports',false]]:[]),['Where it is',false]]);
    assert.equal(await inBoard(host,root=>root.querySelector('.t-ck').disabled),!canCheck);
