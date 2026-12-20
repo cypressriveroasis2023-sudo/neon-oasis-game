@@ -10,7 +10,9 @@
 // "Send mail as". Recipients: the customer's contact card in mHelp (AT&T: only the one contact James named).
 // James, 17 Dec: before any customer email, check the customer's replies and never email anyone who asked to be taken
 // off, left the company, or is no longer on the project. If COS cannot read those replies, nothing is sent.
-import {readConfig, ticketState, splitEmails, isATT, type Item, type Ticket} from '../cos-down-unit-email/rules.ts';
+import {readConfig, ticketState, splitEmails, isATT, rawEmail, type Item, type Ticket} from '../cos-down-unit-email/rules.ts';
+import {SIGNATURE, SENDER} from '../cos-vendor-request/templates.ts';
+import {googleMailbox, mailbox} from '../cos-vendor-request/mailbox.ts';
 // @ts-ignore plain JS module shared with cos-alert-mail
 import {prepare, message, valid} from '../cos-alert-mail/mail.mjs';
 // @ts-ignore plain JS module shared with cos-alert-mail
@@ -84,6 +86,22 @@ export async function checkReplies(addresses: string[], auth: Record<string, str
   return {ok: true, hits};
 }
 
+/** The standard notice as James sends it: from his Gmail, his signature once, IT@ copied. */
+export function asOwner(m: Mail): Mail {
+  const body = m.body.replace(/\n\nThank you,\nCameras Onsite IT\n[^\n]*$/i, '') + '\n\nThank you,\n\n' + SIGNATURE;
+  const it = 'IT@camerasonsite.com';
+  return {...m, from: SENDER, body, cc: [...m.cc.filter(e => e.toLowerCase() !== it.toLowerCase()), it]};
+}
+async function sendOwn(auth: Record<string, string>, m: Mail, id: string, request: typeof fetch): Promise<{state: string; gmail?: string}> {
+  try {
+    const r = await request('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {method: 'POST', redirect: 'error', headers: {...auth, 'Content-Type': 'application/json'},
+      body: JSON.stringify({raw: rawEmail({to: m.to, cc: m.cc, bcc: [], subject: m.subject, body: m.body}, 'customer-' + id)}), signal: AbortSignal.timeout(18000)});
+    const sent = await r.json().catch(() => null);
+    if (r.ok && sent?.id) return {state: 'sent', gmail: String(sent.id)};
+    if ([400, 401, 403, 404, 429].includes(r.status)) return {state: 'failed'};
+  } catch { /* unknown below */ }
+  return {state: 'unknown'};
+}
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
 const ct = (iso: string) => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit'}).format(new Date(iso)) + ' CT';
 
@@ -123,8 +141,16 @@ export function createCustomerDownHandler({admin, userClient, env, fetch: reques
     const lastOk = recent.find(x => x.state === 'sent' && x.sent_at && at.getTime() - Date.parse(x.sent_at) < 24 * 3600000);
     const p = await plan({roster, product, config: load?.config, now: at, lastSent: lastOk ? ct(lastOk.sent_at!) : null});
     if (!p.ok) return reply(p, 409);
-    const auth = await itAuth(env, null, origin, request).catch(() => null);
-    if (!auth) return reply({ok: false, error: 'Google has not verified IT@camerasonsite.com as a sender. Nothing was sent.'}, 409);
+    // From IT@ when the connected Google account may send as IT@ (the Alerts tab's way). Otherwise, for the Owner, from
+    // his own Gmail (the vendor emails' way): his one signature replaces the IT sign-off, and IT@ is copied.
+    let auth: Record<string, string> | null = await itAuth(env, null, origin, request).catch(() => null);
+    let asJames = false;
+    if (!auth && actor.owner) {
+      const sender = mailbox(user.user.id, actor);
+      if (sender?.james) { auth = await googleMailbox(sender, null, origin, env, request).catch(() => null); asJames = !!auth; }
+    }
+    if (!auth) return reply({ok: false, error: 'COS cannot send from IT@ or your Gmail right now (Google connection). Nothing was sent.'}, 409);
+    if (asJames) p.mail = asOwner(p.mail);
     const rc = await checkReplies(p.replies.addresses, auth, request).catch(() => ({ok: false, hits: [] as string[], error: 'gmail_unavailable'}));
     p.replies.checked = rc.ok;
     if (!rc.ok) p.blocked = rc.error === 'read_not_allowed'
@@ -140,7 +166,7 @@ export function createCustomerDownHandler({admin, userClient, env, fetch: reques
     const claim = await call('cos_customer_down_claim_v1', {p_id: body.request_id, p_product: product, p_unit: p.unit,
       p_mail: {to: p.mail.to, cc: p.mail.cc, subject: p.mail.subject}, p_actor: user.user.id});
     if (claim?.state !== 'new') return reply({ok: claim?.state === 'sent', state: claim?.state, sent_at: claim?.sent_at, error: claim?.error || undefined});
-    const delivery = await deliver(auth, message(p.mail, body.request_id, null), request);
+    const delivery = asJames ? await sendOwn(auth, p.mail, body.request_id, request) : await deliver(auth, message(p.mail, body.request_id, null), request);
     await call('cos_customer_down_finish_v1', {p_id: body.request_id, p_state: delivery.state === 'unknown' ? 'review' : delivery.state,
       p_gmail: delivery.gmail || null, p_error: delivery.state === 'sent' ? null : delivery.state});
     if (delivery.state === 'sent') return reply({ok: true, state: 'sent', to: p.mail.to, cc: p.mail.cc});
