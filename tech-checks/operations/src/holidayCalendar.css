@@ -99,3 +99,18 @@
   .hcal-top .hcal-gold{width:100%}
   .hcal-actions button{flex:1 1 auto}
 }
+
+/* The app paints every button; inside the calendar these win. */
+#root#root .hcal button{box-shadow:none!important;text-transform:none!important;letter-spacing:normal!important}
+#root#root .hcal .hcal-month-nav button,#root#root .hcal .hcal-suggest button,#root#root .hcal .hcal-actions button:not(.hcal-gold),#root#root .hcal .hcal-picks button{background:#141820!important;border:1px solid var(--hc-edge)!important;color:var(--hc-ink)!important;border-radius:12px!important}
+#root#root .hcal .hcal-picks button.on{border-color:var(--hc-lux)!important}
+#root#root .hcal .hcal-actions button.hcal-danger:not(.hcal-gold){color:#ff8a78!important;border-color:rgba(255,138,120,.4)!important}
+#root#root .hcal .hcal-gold{background:var(--cos-gold-button,linear-gradient(180deg,#f0dcae,#d8bf8a 55%,#b99a5c))!important;color:var(--cos-gold-button-ink,#1b1408)!important;border:0!important;border-radius:12px!important}
+#root#root .hcal .hcal-day{background:rgba(255,255,255,.025)!important;border:1px solid transparent!important;color:var(--hc-ink)!important;border-radius:10px!important;padding:6px 7px!important;min-height:62px!important;font-weight:400!important;justify-content:flex-start!important;align-items:stretch!important}
+#root#root .hcal .hcal-day.win{background:rgba(208,26,0,.18)!important}
+#root#root .hcal .hcal-day.main{background:linear-gradient(160deg,rgba(208,26,0,.8),rgba(140,18,0,.7))!important}
+#root#root .hcal .hcal-day.now{border-color:var(--hc-lux)!important}
+#root#root .hcal .hcal-day.sel{box-shadow:0 0 0 2px var(--hc-lux) inset!important}
+#root#root .hcal .hcal-list button{background:var(--cos-card,#10131a)!important;border:1px solid var(--hc-edge)!important;color:var(--hc-ink)!important;border-radius:14px!important;padding:10px 12px!important;font-weight:400!important;justify-content:flex-start!important}
+#root#root .hcal .hcal-list button.on{border-color:var(--hc-lux)!important}
+@media (max-width:860px){#root#root .hcal .hcal-day{min-height:46px!important;padding:4px 5px!important}}

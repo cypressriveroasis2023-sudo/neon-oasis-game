@@ -95,7 +95,7 @@ begin
   foreach u in array units loop
     insert into holiday_schedule_choices (holiday_label, unit_key, site_label, customer, choice, requested_at, responded_at, response_source,
       response_actor, deadline_at, approved_by, approved_at, notes)
-    values (s.holiday_label, u, s.site_label, s.site_label, v_choice, s.sent_at, now(), 'cos_answer_page',
+    values (s.holiday_label, u, s.site_label, s.site_label, v_choice, coalesce(s.sent_at, now()), now(), 'cos_answer_page',
       left(coalesce(trim(p_name), '') || ' <' || coalesce(trim(p_email), '') || '>', 200),
       (c.answer_by + 1)::timestamp at time zone 'America/Chicago', 'James Martin (holiday calendar, full process)', now(), 'COS answer page')
     on conflict (holiday_label, unit_key) do update set choice = excluded.choice, site_label = excluded.site_label, customer = excluded.customer,
@@ -129,3 +129,12 @@ language sql security definer set search_path = public, app_private as $$
 $$;
 revoke all on function public.holiday_cal_unit_places_v1(text[]) from public, anon, authenticated;
 grant execute on function public.holiday_cal_unit_places_v1(text[]) to service_role;
+
+-- migration holiday_cal_answer_requested_at_fix (same day, found in the lab test): holiday_schedule_choices.requested_at is
+-- NOT NULL, so an answer before the site's email went out failed. The one change: requested_at = coalesce(s.sent_at, now()).
+
+-- migration holiday_schedule_choices_allow_closed (same day): calendar holidays use the choice 'closed'.
+alter table public.holiday_schedule_choices drop constraint holiday_schedule_choices_choice_check;
+alter table public.holiday_schedule_choices add constraint holiday_schedule_choices_choice_check
+  check (choice = any (array['24h_day1','24h_day2','24h_both','normal','no_response','closed_christmas','closed_both_holidays','closed_whole_break','closed']));
+-- rollback of this one: the same without 'closed' (only once no row uses it).

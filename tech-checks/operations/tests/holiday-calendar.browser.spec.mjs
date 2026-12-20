@@ -1,0 +1,100 @@
+// Holiday calendar (More > Holiday calendar), 20 Dec 2026. Full compiled app, synthetic answers only:
+// no real sign-in, no external request, nothing sent to a customer.
+import {test,expect} from '@playwright/test';
+import {snapshot,fresh} from './fixtures/camera-evidence-fixtures.mjs';
+const origin='http://127.0.0.1:4173';
+const owner={authorized:true,legacyOwner:true,role:'Owner',name:'Synthetic Owner',productionOwnerUserId:'11111111-1111-4111-8111-111111111111',features:{fleetAccess:true,unitTracker:true,vrmRead:true,fleetPlacementEdit:false,fieldLocationVerification:false}};
+const counts=(o={})=>({sites:84,sent:0,left_out:5,answered:0,waiting:84,closed:0,normal:0,own_times:0,...o});
+const H=(o)=>({label:'memorial_day_2027',name:'Memorial Day',holiday_date:'2027-05-31',start_local:'2027-05-30T18:00:00',end_local:'2027-06-01T07:00:00',send_on:'2027-05-10',reminder_on:'2027-05-24',answer_by:'2027-05-26',
+  status:'planned',legacy:false,cameras_on:true,prepared_at:null,notified_ready_at:null,approved_by:null,approved_at:null,sent_at:null,reminded_at:null,apply_report_at:null,restore_report_at:null,window_text:'Sun May 30, 6:00 PM through Tue Jun 1, 7:00 AM',notes:null,counts:counts(),...o});
+
+async function mount(page,{holidays,role='owner'}={}) {
+  const state={errors:[],cal:[]};
+  page.on('pageerror',error=>state.errors.push(error.message));
+  let list=holidays??[
+    H({label:'christmas_newyear_2026',name:'Christmas and New Year',holiday_date:'2026-12-25',start_local:'2026-12-24T18:00:00',end_local:'2027-01-02T07:00:00',send_on:'2026-12-10',reminder_on:'2026-12-18',answer_by:'2026-12-18',status:'approved',legacy:true,sent_at:'x',counts:counts({sites:91,sent:91,answered:43,waiting:48,closed:24,normal:19,own_times:8})}),
+    H({label:'mlk_day_2027',name:'Martin Luther King Jr. Day',holiday_date:'2027-01-18',start_local:'2027-01-17T18:00:00',end_local:'2027-01-19T07:00:00',send_on:'2026-12-28',reminder_on:'2027-01-11',answer_by:'2027-01-13',prepared_at:'2026-12-26T12:00:00Z'}),
+  ];
+  const sites=[
+    {site:'Harvey Cleary Viridian Data Center',status:'ready',contacts:['a@example.com','b@example.com'],sent_at:null,note:null,units:['SOLARSPOTTER 014'],answer:null,own:null,watchful:null,cameras:null},
+    {site:'AT&T - Mansard St.',status:'ready',contacts:['c@example.com'],sent_at:null,note:'SNIPER 168 is back in the shop',units:['SNIPER 317'],answer:null,own:null,watchful:null,cameras:null},
+    {site:'RAC Material',status:'removed',contacts:['d@example.com'],sent_at:null,note:'its units are no longer at this site',units:[],answer:null,own:null,watchful:null,cameras:null},
+  ];
+  await page.route('**/*',async route=>{
+    const request=route.request(),url=new URL(request.url());
+    if(url.origin===origin&&url.pathname==='/holiday-fixture')return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:24px;font:12px/24px sans-serif;background:#fff;color:#111;text-align:center}iframe{display:block;width:100%;height:calc(100vh - 24px);border:0}</style></head><body><header>SYNTHETIC TEST — NOT LIVE OPERATIONS</header><iframe title="COS test application" src="/#holidays"></iframe><script>addEventListener('message',e=>{const f=document.querySelector('iframe');if(e.origin!==location.origin||e.source!==f.contentWindow||e.data?.type!=='COS_OPERATIONS_TOKEN_REQUEST')return;e.source.postMessage({type:'COS_OPERATIONS_TOKEN_RESPONSE',requestId:e.data.requestId,role:'${role}',accessToken:'synthetic-test-only'},location.origin)})</script></body></html>`});
+    if(url.origin===origin)return route.continue();
+    const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, content-type'};
+    if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    if(url.pathname.endsWith('/functions/v1/holiday-cal')){
+      const body=request.postDataJSON();state.cal.push(body);
+      if(body.action==='list')return route.fulfill({headers,json:{ok:true,today:'2026-12-20',holidays:list}});
+      if(body.action==='detail'){const h=list.find(x=>x.label===body.label);return route.fulfill({headers,json:{ok:true,holiday:h,sites:h?.legacy?[]:sites}});}
+      if(body.action==='save'){list=[...list,H({label:'memorial_day_2027',name:body.name,holiday_date:body.holiday_date,start_local:body.start_local,end_local:body.end_local,send_on:body.send_on,reminder_on:body.reminder_on,answer_by:body.answer_by,counts:counts({sites:0,waiting:0,left_out:0})})];return route.fulfill({headers,json:{ok:true,label:'memorial_day_2027'}});}
+      if(body.action==='approve'){list=list.map(h=>h.label===body.label?{...h,status:'approved',approved_at:'x'}:h);return route.fulfill({headers,json:{ok:true,approved:true,sends_on:'2026-12-28'}});}
+      return route.fulfill({status:400,headers,json:{ok:false,error:'not in this test'}});
+    }
+    if(!url.pathname.endsWith('/functions/v1/cos-operations-pages'))return route.abort('blockedbyclient');
+    const body=request.postDataJSON();
+    if(body.method!=='GET')return route.fulfill({status:400,headers,json:{error:'Synthetic writes prohibited'}});
+    const data=body.path==='/api/session'?{...owner,...(role==='it'?{role:'IT',legacyOwner:false,productionOwnerUserId:null}:{})}:body.path==='/api/field-map'?{items:[],inventoryItems:[],summary:{fieldUnits:0,mappedUnits:0,unitGps:0,missingGps:0},generatedAt:fresh}:body.path==='/api/camera-health/summary-v3'?snapshot([]):{items:[]};
+    return route.fulfill({headers,json:data});
+  });
+  await page.clock.setFixedTime(new Date('2026-12-20T18:00:00Z'));
+  await page.goto('/holiday-fixture');
+  const app=page.frameLocator('iframe');
+  await expect(app.getByRole('region',{name:'Holiday calendar'})).toBeVisible();
+  return {app,state};
+}
+const fits=async app=>{const g=await app.locator('.hcal').evaluate(e=>({w:document.documentElement.clientWidth,s:document.documentElement.scrollWidth,r:e.getBoundingClientRect().right}));expect(g.s).toBeLessThanOrEqual(g.w+1);expect(g.r).toBeLessThanOrEqual(g.w+1);};
+
+test('opens on the next holiday that needs James, with Christmas shown as running',async({page},info)=>{
+  const {app,state}=await mount(page);
+  const cal=app.getByRole('region',{name:'Holiday calendar'});
+  await expect(cal.locator('.hcal-list li')).toHaveCount(2);
+  await expect(cal.locator('.hcal-list li').first()).toContainText('Running');
+  await app.getByRole('button',{name:/Martin Luther King Jr\. Day/}).first().click();
+  const card=cal.locator('.hcal-card').first();
+  await expect(card).toContainText('Needs your OK');
+  await expect(card.getByRole('button',{name:'Approve and send'})).toBeVisible();
+  await expect(card.locator('.hcal-sites li')).toHaveCount(3);
+  await expect(card.locator('.hcal-sites li').nth(2)).toContainText('Left out');
+  await fits(app);
+  await page.screenshot({path:info.outputPath('holiday-calendar.png'),fullPage:true});
+  expect(state.errors).toEqual([]);
+});
+
+test('Approve and send takes two taps and says when the emails go',async({page})=>{
+  const {app,state}=await mount(page);
+  await app.getByRole('button',{name:/Martin Luther King Jr\. Day/}).first().click();
+  const go=app.locator('.hcal-card').getByRole('button',{name:'Approve and send'});
+  await go.click();
+  expect(state.cal.filter(c=>c.action==='approve')).toHaveLength(0);
+  await app.locator('.hcal-card').getByRole('button',{name:/Tap again/}).click();
+  await expect(app.getByRole('status').filter({hasText:'Approved'})).toBeVisible();
+  expect(state.cal.filter(c=>c.action==='approve')).toEqual([{action:'approve',label:'mlk_day_2027'}]);
+  await expect(app.locator('.hcal-card').first()).toContainText('Approved');
+});
+
+test('Add a holiday fills in the standard times and email dates',async({page},info)=>{
+  const {app,state}=await mount(page);
+  await app.getByRole('button',{name:'+ Add a holiday'}).click();
+  const form=app.getByRole('form',{name:'Add a holiday'});
+  await form.getByRole('button',{name:/^Memorial Day/}).click();
+  await expect(form.getByLabel('Holiday')).toHaveValue('Memorial Day');
+  await expect(form.getByLabel('Date')).toHaveValue('2027-05-31');
+  await expect(form.getByLabel('From')).toHaveValue('2027-05-30T18:00');
+  await expect(form.getByLabel('Until')).toHaveValue('2027-06-01T07:00');
+  await expect(form.getByLabel('Form email')).toHaveValue('2027-05-10');
+  await expect(form.getByLabel('Reminder')).toHaveValue('2027-05-24');
+  await expect(form.getByLabel('Answers due')).toHaveValue('2027-05-26');
+  await fits(app);
+  await page.screenshot({path:info.outputPath('holiday-add.png'),fullPage:true});
+  await form.getByRole('button',{name:'Save'}).click();
+  await expect(app.getByRole('status').filter({hasText:'Memorial Day is on the calendar'})).toBeVisible();
+  const saved=state.cal.find(c=>c.action==='save');
+  expect(saved).toMatchObject({name:'Memorial Day',holiday_date:'2027-05-31',start_local:'2027-05-30T18:00:00',end_local:'2027-06-01T07:00:00',send_on:'2027-05-10'});
+  expect(state.errors).toEqual([]);
+});
+
+// IT accounts open COS in the Fleet-only shell, which has no Holiday calendar; the server also refuses IT any change.
