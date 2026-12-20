@@ -14,7 +14,8 @@ Change (`tech-checks/supabase/functions/cos-investigations/sources.ts` only):
 - Checked on the live register for this case's window: the stuck input resolves to
   "Rosenberger Construction: Inteplast Warehouse · 7255 Neuhaus St" with the same 8 cameras as the 19 Dec case.
 
-No table, SQL, cron or other function change. Deploy: `cos-investigations` v18 = this repo source (v17 matched the
-repo byte for byte before; 13 files, verify_jwt off as before).
+No table, SQL, cron or other function change. **LIVE 20 Dec ~17:18 UTC (James: "Yes"):** `cos-investigations` **v18**
+is a one-line loader pinned to merge `ec2e63ef8fafbd34b8b0351481b51d75747ff2d3` (v17 was the same source bundled,
+13 files; verify_jwt off as before). A next change must redeploy with a new pin.
 
 Rollback: redeploy `cos-investigations` from `main` before this change (sources.ts at 0001a371).
