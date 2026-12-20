@@ -46,7 +46,7 @@ function Review({item,save,busy,disabled,note,setNote}:ReviewProps){
           onClick={()=>save({action:confirm,id:item.id,revision:item.revision})}>{confirm==='approve'?'Confirm approval':'Confirm cancellation'}</button>
       </div>
     </> : pending ? <>
-      <p>You can leave COS. Vision will notify you when the review is ready or needs your input.</p>
+      <p>You can leave COS. If this case stops and needs your answer, COS sends a notification to your phone.</p>
       <button className="iv-btn alt" onClick={()=>setAsk({action:'cancel',revision:item.revision})} disabled={disabled}>Cancel investigation</button>
     </> : <>
       {approve && <button className="iv-btn primary" disabled={disabled || !!text} onClick={()=>setAsk({action:'approve',revision:item.revision})}>Approve report</button>}
@@ -217,6 +217,8 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
     const count=cases?.filter(c=>attention(c.status)).length || 0;
     if(host.owner) host.owner(cases!==null); else host.tab.hidden=cases===null;
     if(count) host.tab.dataset.count=String(count); else delete host.tab.dataset.count;
+    // A case that stopped on a question or failed is waiting on the Owner: the count turns red.
+    if(cases?.some(c=>c.status==='needs_input'||c.status==='failed')) host.tab.dataset.urgent=''; else delete host.tab.dataset.urgent;
     host.tab.setAttribute('aria-label',count ? 'Investigations · '+count+' need review' : 'Investigations');
     if(cases && followLink.current){
       followLink.current=false;
