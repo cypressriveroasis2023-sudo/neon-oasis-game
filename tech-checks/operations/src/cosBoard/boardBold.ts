@@ -155,6 +155,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 #cosb .inv-sub-btn[aria-pressed="true"]{background:var(--cos-gold-button,#e5c489);border-color:transparent;color:var(--cos-gold-button-ink,#191206)}
 #cosb .inv-sub-btn:focus-visible{outline:2px solid var(--cos-lux-strong,#ecd4a3);outline-offset:2px}
 #cosb #tabInvestigations[data-count]::after{content:attr(data-count);background:#58dbc0;color:#05231e;border-radius:20px;min-width:21px;padding:2px 6px;font-size:12px}
+#cosb #tabInvestigations[data-count][data-urgent]::after{background:#e5243b;color:#fff}
 #cosb:not(.tv) .tabs .tab:hover{color:#eef1f6;border-color:color-mix(in srgb,var(--tone) 45%,transparent)}
 #cosb:not(.tv) .tabs .tab[aria-selected="true"]{color:#fff;border-color:color-mix(in srgb,var(--tone) 75%,transparent);
   background:linear-gradient(160deg,color-mix(in srgb,var(--tone) 30%,transparent),color-mix(in srgb,var(--tone) 8%,transparent)),#161b25;
