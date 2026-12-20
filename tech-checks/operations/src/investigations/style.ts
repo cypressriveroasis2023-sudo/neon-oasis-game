@@ -94,6 +94,12 @@ export const investigationsCSS=`
 .iv-gap>summary{font-size:15px;color:#ffca75}
 .iv-gap ul{font-size:14px;color:#c4d1e0;margin-bottom:8px}
 @media(min-width:900px){.iv-layout{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}}
+.iv-save{display:contents}
+.iv-files{flex-wrap:wrap}
+.iv-roll{padding:0}
+.iv-roll>summary{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:14px 16px;cursor:pointer;min-height:44px}
+.iv-roll>.iv-media,.iv-roll>.iv-btn{margin:0 12px 14px}
+.iv-sofar>p{margin:0}
 @media(max-width:380px){.iv-glance{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.iv-actions .iv-btn{width:100%}.iv-main .iv-btn{padding:10px 12px}.iv-main .iv-card{padding:13px}.iv-case{padding:12px}.iv-main .iv-nav{gap:7px}.iv-main .iv-nav .iv-btn{font-size:14px;padding-inline:10px}.iv-body{gap:12px}.iv-links .iv-btn{flex-basis:7.4rem}}
 `;

@@ -2,7 +2,8 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {active, attention, CaseError, displayText, labels, readCases, type Command, type Investigation} from './client';
 import {CustomerReport, customerCopy, period, when} from './Report';
-import {Evidence} from './Evidence';
+import {Evidence, FootageSoFar} from './Evidence';
+import {SaveFile, fileName} from './saveFile';
 import {linkedCase,forgetLinkedCase} from './link';
 import {centralParts,counts,elapsed,filterCases,filters,formProblem,glance,groupGaps,quickPick,quicks,requestsFor,type Filter,type StartForm} from './caseTools';
 import {investigationsCSS} from './style';
@@ -19,6 +20,8 @@ function Stage({item}:{item:Investigation}){
     {item.stage && item.stage!==labels[item.status] && item.status!=='approved' && <span>{displayText(item.stage)}</span>}
     {active(item.status) && <span className="iv-progress"><progress aria-label="Investigation progress" value={item.progress} max="100"/>{Math.round(item.progress)}%</span>}
     {active(item.status) && <span className="iv-quiet">Working for {elapsed(item.created_at,Date.now()) || 'a moment'}</span>}
+    {active(item.status) && /waiting for vision/i.test(item.stage||'') && !!item.evidence?.length &&
+      <span className="iv-notice">All footage is saved. Only Vision's write-up is left, so you can watch and save the clips now.</span>}
   </>;
 }
 
@@ -120,6 +123,11 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
   const records=[...item.history||[]].filter(h=>h.revision<item.revision).sort((a,b)=>b.revision-a.revision);
   const hasMedia=!!item.evidence?.length;
   const file=item.files;
+  const working=active(item.status);
+  const keyed=!!item.evidence?.some(e=>e.key || /^\s*Key view\s*·/i.test(e.caption||''));
+  const soFar=hasMedia && (working || !keyed);
+  const day=item.begin?new Date(item.begin*1000).toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',year:'numeric'}):'';
+  const base=[displayText(item.shortSite||item.site?.split(' · ')[0]||item.title||'COS case'),day];
   return <div className="iv-body">
     <section className="iv-card iv-heading">
       <div className="iv-eyebrow">Case {item.id.slice(0,8)}{past?' · Previous review · Read only':''}</div>
@@ -131,12 +139,14 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
       {item.status==='approved' && <p className="iv-notice">Approved privately. Nothing was sent.</p>}
       {hasMedia && <Glance item={item}/>}
       {(hasMedia || (!past && item.status==='ready')) && <div className="iv-links">
-        {hasMedia && <button className="iv-btn" onClick={()=>evidence.current?.scrollIntoView({block:'start'})}>View evidence</button>}
+        {hasMedia && <button className="iv-btn" onClick={()=>evidence.current?.scrollIntoView({block:'start'})}>{soFar?'Watch footage so far':'View evidence'}</button>}
         {!past && item.status==='ready' && <button className="iv-btn" onClick={()=>decision.current?.scrollIntoView({block:'start'})}>Review decision</button>}
       </div>}
-      {(file?.pdf || file?.video) && <div className="iv-links">
-        {file.pdf && <a className="iv-btn" href={file.pdf} target="_blank" rel="noopener noreferrer">Open private PDF</a>}
-        {file.video && <a className="iv-btn" href={file.video} target="_blank" rel="noopener noreferrer">Play compiled video</a>}
+      {(file?.pdf || file?.video) && <div className="iv-links iv-files">
+        {file.pdf && <SaveFile primary url={file.pdf} kind="pdf" label="Report" name={fileName([...base,'report'],'pdf')}/>}
+        {file.video && <SaveFile url={file.video} kind="video" label="Video" name={fileName([...base,'video'],'video')}/>}
+        {file.pdf && <a className="iv-btn" href={file.pdf} target="_blank" rel="noopener noreferrer">Open report</a>}
+        {file.video && <a className="iv-btn" href={file.video} target="_blank" rel="noopener noreferrer">Play video</a>}
       </div>}
       {!past && !!records.length && <details className="iv-fold">
         <summary>Previous reviews · {records.length}</summary>
@@ -148,7 +158,7 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
     </section>
     {!past && item.status!=='ready' && <Review {...props}/>}
     <Findings item={item}/>
-    {hasMedia && <div ref={evidence} className="iv-anchor"><Evidence item={item}/></div>}
+    {hasMedia && <div ref={evidence} className="iv-anchor">{soFar?<FootageSoFar item={item} working={working}/>:<Evidence item={item}/>}</div>}
     <Sources item={item}/>
     {item.report && (past || item.status==='ready'||item.status==='approved') && <CustomerReport item={item}/>}
     {!past && item.status==='ready' && <div className="iv-anchor" ref={decision}><Review {...props}/></div>}
