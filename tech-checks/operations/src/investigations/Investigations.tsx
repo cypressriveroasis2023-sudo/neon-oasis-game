@@ -5,7 +5,7 @@ import {CustomerReport, customerCopy, period, when} from './Report';
 import {Evidence, FootageSoFar} from './Evidence';
 import {SaveFile, fileName} from './saveFile';
 import {linkedCase,forgetLinkedCase} from './link';
-import {centralParts,counts,elapsed,filterCases,filters,formProblem,glance,groupGaps,quickPick,quicks,requestsFor,type Filter,type StartForm} from './caseTools';
+import {centralParts,counts,elapsed,workingSince,filterCases,filters,formProblem,glance,groupGaps,quickPick,quicks,requestsFor,type Filter,type StartForm} from './caseTools';
 import {investigationsCSS} from './style';
 
 export type InvestigationHost={panel:HTMLElement;tab:HTMLButtonElement;leave:()=>void;notify:(message:string)=>void;
@@ -19,7 +19,7 @@ function Stage({item}:{item:Investigation}){
       <span className="iv-quiet">{when(item.updated_at)}</span></span>
     {item.stage && item.stage!==labels[item.status] && item.status!=='approved' && <span>{displayText(item.stage)}</span>}
     {active(item.status) && <span className="iv-progress"><progress aria-label="Investigation progress" value={item.progress} max="100"/>{Math.round(item.progress)}%</span>}
-    {active(item.status) && <span className="iv-quiet">Working for {elapsed(item.created_at,Date.now()) || 'a moment'}</span>}
+    {active(item.status) && <span className="iv-quiet">Working for {elapsed(workingSince(item),Date.now()) || 'a moment'}</span>}
     {active(item.status) && /waiting for vision/i.test(item.stage||'') && !!item.evidence?.length &&
       <span className="iv-notice">All footage is saved. Only Vision's write-up is left, so you can watch and save the clips now.</span>}
   </>;
