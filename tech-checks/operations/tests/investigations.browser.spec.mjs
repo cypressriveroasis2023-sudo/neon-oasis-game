@@ -42,6 +42,7 @@ test('owner can leave an investigation, follow up, inspect the draft and approve
   await expect.poll(()=>read(host)).toContain('Start investigation');
   expect(await run(host,r=>{const el=r.querySelector('#viewInvestigations');return el.scrollWidth-el.clientWidth;})).toBeLessThanOrEqual(1);
   const message='Report of activity at test yard on Monday. <img src=x onerror=alert(1)>';
+  await click(host,'Paste an email instead');
   await type(host,'ivRequest',message);
   await click(host,'Start investigation');
   await expect.poll(()=>read(host)).toContain('Checking request');
