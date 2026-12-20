@@ -47,6 +47,21 @@ Deno.test('Unique customer plus street returns all verified angles. Unit hints c
   equal(resolveSite([row], { ...q, site: 'Cedar Roadway' }).cameras, []);
 });
 
+Deno.test('An exact unit at its written street address matches despite extra words; nothing looser does.', () => {
+  const site = 'Example Cedar Heights - 71 Cedar Road, Test, TX - Example / Renamed Builders';
+  // Combined unit hint: one part is exactly a unit in the register.
+  equal(resolveSite([row, second, other], { ...q, site, unit: 'UNIT 001 / Unit 001 Cam 1' }).cameras.map((c) => c.id), [1, 2]);
+  // Without the unit the extra word still holds the request.
+  equal(resolveSite([row, second, other], { ...q, site }).cameras, []);
+  // The unit must stand at the written street: another site's unit is held.
+  equal(resolveSite([row, second, other], { ...q, site, unit: 'UNIT 003' }).cameras, []);
+  // Street name alone, or a different number, is not enough.
+  equal(resolveSite([row, other], { ...q, site: 'Cedar Road Renamed', unit: 'UNIT 001' }).cameras, []);
+  equal(resolveSite([row, other], { ...q, site: '72 Cedar Road Renamed', unit: 'UNIT 001' }).cameras, []);
+  // Two parts that are both units stay strict.
+  equal(resolveSite([row, second, other], { ...q, site, unit: 'UNIT 001 / UNIT 002' }).cameras, []);
+});
+
 Deno.test('An intervening move, unverified ID or shared provider project cannot select the wrong camera or incident.', () => {
   const held = { ...row, issue: 'Assignment changed' };
   equal(resolveSite([held], q).cameras, []);

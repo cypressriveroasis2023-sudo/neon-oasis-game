@@ -49,8 +49,24 @@ const words = (s: string | null) =>
 const flat = (s: string | null) => words(s).join('');
 const siteKey = (r: Roster) => words(r.customer).join(' ') + '|' + words(r.address).join(' ');
 
+// A unit hint may name more than one thing ("SOLARSPOTTER 007 / Solar Spotter 007 Cam 1"). Keep it only when
+// exactly one of its parts is, letter for letter, a unit in the register; otherwise keep it whole (and strict).
+function unitHint(rows: Roster[], raw: string) {
+  const whole = flat(raw);
+  if (!whole) return '';
+  const known = new Set(rows.map((r) => flat(r.unit)).filter(Boolean));
+  if (known.has(whole)) return whole;
+  const hits = new Set(raw.split(/\s*(?:[\/,;|]|\band\b)\s*/i).map(flat).filter((u) => known.has(u)));
+  return hits.size === 1 ? [...hits][0] : whole;
+}
+// The street number and the street name together, both written in the request, name one address.
+function streetOf(address: string) {
+  const w = words(address), i = w.findIndex((t) => /^\d{2,6}$/.test(t));
+  return i >= 0 && w[i + 1] && w[i + 1].length >= 3 && /[a-z]/.test(w[i + 1]) ? [w[i], w[i + 1]] : null;
+}
+
 export function resolveSite(rows: Roster[], input: Input) {
-  const site = flat(input.site), unit = flat(input.unit || '');
+  const site = flat(input.site), unit = unitHint(rows, input.unit || '');
   const terms = words(input.site);
   const groups = new Map<string, Roster[]>();
   for (const r of rows) {
@@ -68,7 +84,10 @@ export function resolveSite(rows: Roster[], input: Input) {
     if (names.some((n) => flat(n) === site)) return true;
     if (site.length < 5 || !terms.some((t) => t.length >= 3)) return false;
     const local = new Set(names.flatMap(words));
-    return terms.every((t) => local.has(t));
+    if (terms.every((t) => local.has(t))) return true;
+    // Extra words (a renamed customer, a city) may not block an exact unit at the exact street address.
+    const street = streetOf(g[0].address);
+    return !!unit && !!street && street.every((t) => terms.includes(t));
   });
   const fail = (hold: string) => ({
     hold,
