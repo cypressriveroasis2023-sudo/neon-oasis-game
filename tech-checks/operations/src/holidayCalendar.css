@@ -114,3 +114,10 @@
 #root#root .hcal .hcal-list button{background:var(--cos-card,#10131a)!important;border:1px solid var(--hc-edge)!important;color:var(--hc-ink)!important;border-radius:14px!important;padding:10px 12px!important;font-weight:400!important;justify-content:flex-start!important}
 #root#root .hcal .hcal-list button.on{border-color:var(--hc-lux)!important}
 @media (max-width:860px){#root#root .hcal .hcal-day{min-height:46px!important;padding:4px 5px!important}}
+
+/* Phone: iPhone date-time boxes have a wide natural width, so they get the whole row and may shrink. */
+#root#root .hcal .hcal-form label{min-width:0}
+#root#root .hcal .hcal-form input{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+@media (max-width:560px){#root#root .hcal .hcal-form fieldset.hcal-times{grid-template-columns:1fr}#root#root .hcal .hcal-form fieldset{grid-template-columns:1fr 1fr}}
+.hcal-warn{margin:4px 0 0;padding:10px 12px;border-radius:10px;background:rgba(208,26,0,.16);border:1px solid rgba(255,120,100,.45);color:#ffb4a6;font-size:14px}
+.hcal-warn.soft{background:rgba(216,191,138,.12);border-color:rgba(216,191,138,.4);color:#ecd9ae}

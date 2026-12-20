@@ -5,7 +5,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
 import {approveHoliday, cancelHoliday, holidayDetail, listHolidays, prepareHoliday, saveHoliday, testHoliday} from './holidayCal';
-import {addDays, choiceWords, dayWords, defaultsFor, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidaySite} from './holidayCalModel';
+import {addDays, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidaySite} from './holidayCalModel';
 
 type Props = {owner: boolean};
 type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string};
@@ -45,6 +45,7 @@ export default function HolidayCalendar({owner}: Props) {
   }, [picked, list]);
 
   const holidays = list ?? [];
+  const problem = form ? formProblem(form, holidays, today) : null;
   const sel = holidays.find(h => h.label === picked) ?? null;
   const byDay = useMemo(() => {
     const m = new Map<string, {h: Holiday; main: boolean}[]>();
@@ -52,8 +53,10 @@ export default function HolidayCalendar({owner}: Props) {
     return m;
   }, [holidays]);
   const upcoming = holidays.filter(h => h.end_local.slice(0, 10) >= today && h.status !== 'cancelled');
+  // A US holiday is offered only when it could be saved: far enough out and not on another holiday's days.
+  const canAdd = (s: {name: string; date: string}) => formProblem({name: s.name, holiday_date: s.date, ...defaultsFor(s.date, today)}, holidays, today) === null;
   const suggestions = usHolidays(+today.slice(0, 4)).concat(usHolidays(+today.slice(0, 4) + 1))
-    .filter(s => s.date > today && s.date <= addDays(today, 400) && !holidays.some(h => h.status !== 'cancelled' && Math.abs(Date.parse(h.holiday_date) - Date.parse(s.date)) < 4 * 86_400_000)).slice(0, 4);
+    .filter(s => s.date <= addDays(today, 400) && canAdd(s)).slice(0, 4);
 
   const run = async (key: string, f: () => Promise<{ok: boolean; error?: string}>, done: string) => {
     setBusy(key); setNote(null); setArm('');
@@ -125,10 +128,10 @@ export default function HolidayCalendar({owner}: Props) {
         {form ? <form className='hcal-card hcal-form' aria-label={form.label ? 'Change holiday' : 'Add a holiday'} onSubmit={e => { e.preventDefault(); void save(); }}>
           <h3>{form.label ? 'Change ' + form.name : 'Add a holiday'}</h3>
           <label><span>Holiday</span><input value={form.name} maxLength={60} placeholder='Memorial Day' onChange={e => setForm({...form, name: e.target.value})} required/></label>
-          {!form.label && <div className='hcal-picks'>{usHolidays(+today.slice(0, 4)).concat(usHolidays(+today.slice(0, 4) + 1)).filter(s => s.date > today).slice(0, 9).map(s =>
+          {!form.label && <div className='hcal-picks'>{usHolidays(+today.slice(0, 4)).concat(usHolidays(+today.slice(0, 4) + 1)).filter(s => s.date > today && canAdd(s)).slice(0, 9).map(s =>
             <button type='button' key={s.name + s.date} className={form.name === s.name && form.holiday_date === s.date ? 'on' : ''} onClick={() => setForm({...form, name: s.name, holiday_date: s.date, ...defaultsFor(s.date, today)})}>{s.name}<small>{dayWords(s.date)}</small></button>)}</div>}
           <label><span>Date</span><input type='date' value={form.holiday_date} min={today} onChange={e => setDay(e.target.value)} required/></label>
-          <fieldset><legend>If a site is closed, monitoring runs 24 hours</legend>
+          <fieldset className='hcal-times'><legend>If a site is closed, monitoring runs 24 hours</legend>
             <label><span>From</span><input type='datetime-local' value={local16(form.start_local)} onChange={e => setForm({...form, start_local: e.target.value})} required/></label>
             <label><span>Until</span><input type='datetime-local' value={local16(form.end_local)} onChange={e => setForm({...form, end_local: e.target.value})} required/></label>
           </fieldset>
@@ -138,7 +141,8 @@ export default function HolidayCalendar({owner}: Props) {
             <label><span>Answers due</span><input type='date' value={form.answer_by} min={form.reminder_on} onChange={e => setForm({...form, answer_by: e.target.value})} required/></label>
           </fieldset>
           <p className='hcal-quiet'>Customers can pick No change, Closed for these hours, or their own closing and back-to-work times. Every answer is set in Watchful and on the cameras by itself.</p>
-          <div className='hcal-actions'><button type='submit' className='hcal-gold' disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : 'Save'}</button><button type='button' onClick={() => setForm(null)}>Cancel</button></div>
+          {problem ? <p className='hcal-warn' role='alert'>{problem}</p> : lateAdd(form, today) ? <p className='hcal-warn soft'>This is less than 3 weeks away, so the form email goes the day you approve.</p> : null}
+          <div className='hcal-actions'><button type='submit' className='hcal-gold' disabled={busy === 'save' || !!problem}>{busy === 'save' ? 'Saving…' : 'Save'}</button><button type='button' onClick={() => setForm(null)}>Cancel</button></div>
         </form>
 
         : !sel ? <div className='hcal-card hcal-empty'><h3>Holidays through the year</h3><p>Pick a holiday on the calendar{owner ? ', or press Add a holiday' : ''}. For each one COS emails your customers, sets each answer in Watchful and switches the cameras on and back by itself.</p></div>

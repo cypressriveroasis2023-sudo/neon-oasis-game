@@ -18,7 +18,7 @@
 // Christmas / New Year 2026 is on the calendar as `legacy`; this function never runs it.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { googleToken } from "./google.ts";
-import { checkHoliday, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step } from "./rules.ts";
+import { checkHoliday, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps } from "./rules.ts";
 import { formEmail, rawMessage } from "./email.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL") ?? "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -325,6 +325,11 @@ async function save(db: any, who: Who, b: any) {
   const label = typeof b?.label === "string" ? b.label : null;
   const checked = checkHoliday(b);
   if (!checked.ok) return checked;
+  // Two holidays on the same days would both write Watchful and the cameras: refuse it (Christmas included).
+  const { data: others, error: oErr } = await db.from("holiday_calendar").select("label, name, start_local, end_local").neq("status", "cancelled");
+  if (oErr) return { ok: false, error: oErr.message };
+  const clash = ((others ?? []) as any[]).find((o) => o.label !== label && overlaps(o, checked.h));
+  if (clash) return { ok: false, error: `Those days overlap ${clash.name} (${clash.start_local.slice(5, 10)} to ${clash.end_local.slice(5, 10)}). Pick other days, or change ${clash.name}.` };
   if (label) {
     const { data: cur } = await db.from("holiday_calendar").select("label, status, legacy, sent_at").eq("label", label).maybeSingle();
     if (!cur) return { ok: false, error: "That holiday is not on the calendar." };

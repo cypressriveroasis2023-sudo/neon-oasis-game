@@ -56,3 +56,16 @@ test('Holiday calendar is in More > In use, after the Watchful setup check, and 
   assert.equal(workspaceLabel('Holidays'), 'Holiday calendar');
   assert.equal(readWorkspaceRoute(workspaceHash({workspace: 'Holidays', jobId: '', detail: false})).workspace, 'Holidays');
 });
+
+test('a holiday on Christmas days, or too soon, cannot be saved; a late add is flagged', async () => {
+  const {formProblem, lateAdd} = await import('../src/holidayCalModel.ts');
+  const xmas = {label: 'christmas_newyear_2026', name: 'Christmas and New Year', status: 'approved', start_local: '2026-12-24T18:00:00', end_local: '2027-01-02T07:00:00'};
+  const eve = {name: 'Christmas Eve', holiday_date: '2026-12-24', start_local: '2026-12-23T18:00', end_local: '2026-12-25T07:00', send_on: '2026-12-20'};
+  assert.match(formProblem(eve, [xmas], '2026-12-20'), /Too soon/);
+  assert.match(formProblem({...eve, holiday_date: '2026-12-31', start_local: '2026-12-30T18:00', end_local: '2027-01-01T07:00'}, [xmas], '2026-12-20'), /overlap Christmas and New Year/);
+  const mlk = {name: 'MLK', holiday_date: '2027-01-18', start_local: '2027-01-17T18:00:00', end_local: '2027-01-19T07:00:00', send_on: '2026-12-28'};
+  assert.equal(formProblem(mlk, [xmas], '2026-12-20'), null);
+  assert.equal(formProblem({...mlk, label: 'mlk'}, [xmas, {...mlk, label: 'mlk', status: 'planned'}], '2026-12-20'), null);
+  assert.equal(lateAdd({holiday_date: '2027-01-02', send_on: '2026-12-20'}, '2026-12-20'), true);
+  assert.equal(lateAdd(mlk, '2026-12-20'), false);
+});

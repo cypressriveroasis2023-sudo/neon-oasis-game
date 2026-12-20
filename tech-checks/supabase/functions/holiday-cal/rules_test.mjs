@@ -79,3 +79,17 @@ test('no answers: no Watchful, no cameras', () => {
   const s = stepsFor(sent, at('2027-05-30T23:30:00Z'), first, last, 0);
   assert.ok(!s.includes('cameras') && !s.includes('watchful'));
 });
+
+test("a window that overlaps another holiday is caught, back-to-back is not", async () => {
+  const { overlaps } = await import("./rules.ts");
+  const xmas = { start_local: "2026-12-24T18:00:00", end_local: "2027-01-02T07:00:00" };
+  assert.equal(overlaps({ start_local: "2026-12-23T18:00:00", end_local: "2026-12-25T07:00:00" }, xmas), true);
+  assert.equal(overlaps({ start_local: "2027-01-02T07:00:00", end_local: "2027-01-03T07:00:00" }, xmas), false);
+  assert.equal(overlaps({ start_local: "2027-01-17T18:00:00", end_local: "2027-01-19T07:00:00" }, xmas), false);
+});
+
+test("monitoring has to start at least four days out", async () => {
+  const { checkHoliday } = await import("./rules.ts");
+  assert.equal(checkHoliday({ name: "Christmas Eve", holiday_date: "2026-12-24" }, "2026-12-20").ok, false);
+  assert.equal(checkHoliday({ name: "Day off", holiday_date: "2026-12-26" }, "2026-12-20").ok, true);
+});
