@@ -1,0 +1,195 @@
+// Holiday calendar (More > Holiday calendar). James Martin, 20 Dec 2026: "I want to build an area with a calendar where
+// we can set holidays through out the year". He chose: in the COS calendar, the full Christmas process for every
+// holiday, form email 3 weeks before with a reminder 1 week before, and customer emails only after his OK.
+// Desk: the month on the left, the holiday on the right. Phone: the month, then the holiday below it.
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import './holidayCalendar.css';
+import {approveHoliday, cancelHoliday, holidayDetail, listHolidays, prepareHoliday, saveHoliday, testHoliday} from './holidayCal';
+import {addDays, choiceWords, dayWords, defaultsFor, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidaySite} from './holidayCalModel';
+
+type Props = {owner: boolean};
+type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string};
+const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const local16 = (v: string) => v.slice(0, 16);
+
+export default function HolidayCalendar({owner}: Props) {
+  const [list, setList] = useState<Holiday[] | null>(null);
+  const [today, setToday] = useState(() => new Date().toISOString().slice(0, 10));
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [picked, setPicked] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{holiday: Holiday; sites: HolidaySite[]} | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState<{text: string; bad?: boolean} | null>(null);
+  const [arm, setArm] = useState('');
+  const [find, setFind] = useState('');
+  const gen = useRef(0);
+
+  const load = useCallback(async (keep?: string | null) => {
+    const g = ++gen.current;
+    const r = await listHolidays();
+    if (g !== gen.current) return;
+    if (!r.ok) { setNote({text: r.error, bad: true}); setList(l => l ?? []); return; }
+    setList(r.data.holidays); setToday(r.data.today);
+    const want = keep ?? picked;
+    const next = want && r.data.holidays.some(h => h.label === want) ? want : r.data.holidays.find(h => h.holiday_date >= r.data.today && h.status !== 'cancelled')?.label ?? null;
+    setPicked(next);
+  }, [picked]);
+  useEffect(() => { void load(); /* first read only */ // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!picked) { setDetail(null); return; }
+    let live = true;
+    void holidayDetail(picked).then(r => { if (live) setDetail(r.ok ? r.data : null); });
+    return () => { live = false; };
+  }, [picked, list]);
+
+  const holidays = list ?? [];
+  const sel = holidays.find(h => h.label === picked) ?? null;
+  const byDay = useMemo(() => {
+    const m = new Map<string, {h: Holiday; main: boolean}[]>();
+    for (const h of holidays) if (h.status !== 'cancelled') for (const d of windowDays(h)) m.set(d, [...(m.get(d) ?? []), {h, main: d === h.holiday_date}]);
+    return m;
+  }, [holidays]);
+  const upcoming = holidays.filter(h => h.end_local.slice(0, 10) >= today && h.status !== 'cancelled');
+  const suggestions = usHolidays(+today.slice(0, 4)).concat(usHolidays(+today.slice(0, 4) + 1))
+    .filter(s => s.date > today && s.date <= addDays(today, 400) && !holidays.some(h => h.status !== 'cancelled' && Math.abs(Date.parse(h.holiday_date) - Date.parse(s.date)) < 4 * 86_400_000)).slice(0, 4);
+
+  const run = async (key: string, f: () => Promise<{ok: boolean; error?: string}>, done: string) => {
+    setBusy(key); setNote(null); setArm('');
+    const r = await f();
+    setBusy('');
+    setNote(r.ok ? {text: done} : {text: r.error ?? 'That did not work.', bad: true});
+    await load(picked);
+  };
+  const openNew = (date?: string, name?: string) => {
+    const day = date ?? nextHoliday('Memorial Day', today) ?? addDays(today, 30);
+    const d = defaultsFor(day, today);
+    setForm({name: name ?? '', holiday_date: day, ...d}); setNote(null);
+  };
+  const openEdit = (h: Holiday) => setForm({label: h.label, name: h.name, holiday_date: h.holiday_date, start_local: h.start_local, end_local: h.end_local, send_on: h.send_on, reminder_on: h.reminder_on, answer_by: h.answer_by});
+  const setDay = (day: string) => setForm(f => f && {...f, holiday_date: day, ...(/^\d{4}-\d{2}-\d{2}$/.test(day) ? defaultsFor(day, today) : {})});
+  const save = async () => {
+    if (!form) return;
+    setBusy('save'); setNote(null);
+    const r = await saveHoliday({...form, start_local: local16(form.start_local) + ':00', end_local: local16(form.end_local) + ':00'});
+    setBusy('');
+    if (!r.ok) { setNote({text: r.error, bad: true}); return; }
+    setForm(null); setNote({text: form.label ? 'Saved.' : `${form.name} is on the calendar. COS builds its email list ${dayWords(addDays(form.send_on, -2))} and asks for your OK.`});
+    setMonth(form.holiday_date.slice(0, 7));
+    await load(r.data.label);
+  };
+
+  const phase = sel ? phaseOf(sel, today) : null;
+  const sites = (detail?.holiday.label === sel?.label ? detail?.sites : null) ?? [];
+  const shown = sites.filter(s => !find.trim() || (s.site + ' ' + s.units.join(' ') + ' ' + s.contacts.join(' ')).toLowerCase().includes(find.trim().toLowerCase()));
+
+  return <section className='hcal' aria-label='Holiday calendar'>
+    <div className='hcal-top'>
+      <div className='hcal-month-nav'>
+        <button type='button' aria-label='Previous month' onClick={() => setMonth(m => moveMonth(m, -1))}>‹</button>
+        <strong>{monthWords(month)}</strong>
+        <button type='button' aria-label='Next month' onClick={() => setMonth(m => moveMonth(m, 1))}>›</button>
+        <button type='button' className='hcal-today' onClick={() => setMonth(today.slice(0, 7))}>Today</button>
+      </div>
+      {owner && <button type='button' className='hcal-gold' onClick={() => openNew()}>+ Add a holiday</button>}
+    </div>
+    {note && <p className={'hcal-note' + (note.bad ? ' bad' : '')} role={note.bad ? 'alert' : 'status'}>{note.text}</p>}
+
+    <div className='hcal-body'>
+      <div className='hcal-left'>
+        <div className='hcal-grid' role='grid' aria-label={monthWords(month)}>
+          {DOW.map((d, i) => <span key={'h' + i} className='hcal-dow' aria-hidden='true'>{d}</span>)}
+          {monthGrid(month).map(day => {
+            const on = byDay.get(day) ?? [];
+            const main = on.find(x => x.main);
+            return <button type='button' role='gridcell' key={day} aria-label={dayWords(day) + (on.length ? ' · ' + on.map(x => x.h.name).join(', ') : '')}
+              className={'hcal-day' + (day.slice(0, 7) !== month ? ' out' : '') + (day === today ? ' now' : '') + (on.length ? ' win' : '') + (main ? ' main' : '') + (on.some(x => x.h.label === picked) ? ' sel' : '')}
+              onClick={() => { if (on.length) setPicked(on[0].h.label); else if (owner && day > today) openNew(day); }}>
+              <b>{+day.slice(8, 10)}</b>{main && <i>{main.h.name}</i>}
+            </button>;
+          })}
+        </div>
+        <h3 className='hcal-h3'>Coming up</h3>
+        {list === null ? <p className='hcal-quiet' role='status'>Loading holidays…</p> : !upcoming.length ? <p className='hcal-quiet'>No holidays on the calendar yet.</p> :
+          <ul className='hcal-list'>{upcoming.map(h => { const p = phaseOf(h, today); return <li key={h.label}>
+            <button type='button' className={h.label === picked ? 'on' : ''} onClick={() => { setPicked(h.label); setMonth(h.holiday_date.slice(0, 7)); }}>
+              <span className='hcal-date'><b>{+h.holiday_date.slice(8, 10)}</b><small>{monthWords(h.holiday_date).slice(0, 3)}</small></span>
+              <span className='hcal-what'><strong>{h.name}</strong><small>{p.next}</small></span>
+              <span className={'hcal-chip ' + p.tone}>{p.word}</span>
+            </button></li>; })}</ul>}
+        {owner && suggestions.length > 0 && <div className='hcal-suggest'><span>Add next:</span>{suggestions.map(s => <button type='button' key={s.name + s.date} onClick={() => openNew(s.date, s.name)}>{s.name} · {dayWords(s.date)}</button>)}</div>}
+      </div>
+
+      <div className='hcal-right'>
+        {form ? <form className='hcal-card hcal-form' aria-label={form.label ? 'Change holiday' : 'Add a holiday'} onSubmit={e => { e.preventDefault(); void save(); }}>
+          <h3>{form.label ? 'Change ' + form.name : 'Add a holiday'}</h3>
+          <label><span>Holiday</span><input value={form.name} maxLength={60} placeholder='Memorial Day' onChange={e => setForm({...form, name: e.target.value})} required/></label>
+          {!form.label && <div className='hcal-picks'>{usHolidays(+today.slice(0, 4)).concat(usHolidays(+today.slice(0, 4) + 1)).filter(s => s.date > today).slice(0, 9).map(s =>
+            <button type='button' key={s.name + s.date} className={form.name === s.name && form.holiday_date === s.date ? 'on' : ''} onClick={() => setForm({...form, name: s.name, holiday_date: s.date, ...defaultsFor(s.date, today)})}>{s.name}<small>{dayWords(s.date)}</small></button>)}</div>}
+          <label><span>Date</span><input type='date' value={form.holiday_date} min={today} onChange={e => setDay(e.target.value)} required/></label>
+          <fieldset><legend>If a site is closed, monitoring runs 24 hours</legend>
+            <label><span>From</span><input type='datetime-local' value={local16(form.start_local)} onChange={e => setForm({...form, start_local: e.target.value})} required/></label>
+            <label><span>Until</span><input type='datetime-local' value={local16(form.end_local)} onChange={e => setForm({...form, end_local: e.target.value})} required/></label>
+          </fieldset>
+          <fieldset><legend>Customer emails (only after you approve)</legend>
+            <label><span>Form email</span><input type='date' value={form.send_on} min={today} onChange={e => setForm({...form, send_on: e.target.value})} required/></label>
+            <label><span>Reminder</span><input type='date' value={form.reminder_on} min={form.send_on} onChange={e => setForm({...form, reminder_on: e.target.value})} required/></label>
+            <label><span>Answers due</span><input type='date' value={form.answer_by} min={form.reminder_on} onChange={e => setForm({...form, answer_by: e.target.value})} required/></label>
+          </fieldset>
+          <p className='hcal-quiet'>Customers can pick No change, Closed for these hours, or their own closing and back-to-work times. Every answer is set in Watchful and on the cameras by itself.</p>
+          <div className='hcal-actions'><button type='submit' className='hcal-gold' disabled={busy === 'save'}>{busy === 'save' ? 'Saving…' : 'Save'}</button><button type='button' onClick={() => setForm(null)}>Cancel</button></div>
+        </form>
+
+        : !sel ? <div className='hcal-card hcal-empty'><h3>Holidays through the year</h3><p>Pick a holiday on the calendar{owner ? ', or press Add a holiday' : ''}. For each one COS emails your customers, sets each answer in Watchful and switches the cameras on and back by itself.</p></div>
+
+        : <div className='hcal-card' aria-label={sel.name}>
+          <div className='hcal-head'>
+            <div><small>{dayWords(sel.holiday_date)}</small><h3>{sel.name}</h3></div>
+            <span className={'hcal-chip ' + phase!.tone}>{phase!.word}</span>
+          </div>
+          <p className='hcal-next'>{phase!.next}</p>
+          <ol className='hcal-steps'>
+            <li className={sel.sent_at ? 'done' : ''}><b>Form email</b><span>{dayWords(sel.send_on)}{sel.sent_at ? ' · sent' : ''}</span></li>
+            <li className={sel.reminded_at ? 'done' : ''}><b>Reminder</b><span>{dayWords(sel.reminder_on)}{sel.reminded_at ? ' · sent' : ''}</span></li>
+            <li className={today > sel.answer_by ? 'done' : ''}><b>Answers due</b><span>{dayWords(sel.answer_by)}</span></li>
+            <li className={sel.apply_report_at ? 'done' : ''}><b>24-hour monitoring</b><span>{timeWords(sel.start_local)} to {timeWords(sel.end_local)}</span></li>
+          </ol>
+          {owner && !sel.legacy && <div className='hcal-actions'>
+            {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' className='hcal-gold' disabled={!!busy}
+              onClick={() => arm === 'approve' ? void run('approve', () => approveHoliday(sel.label), today >= sel.send_on ? 'Approved. The form emails are going out now.' : `Approved. The form emails go out ${dayWords(sel.send_on)}.`) : setArm('approve')}>
+              {busy === 'approve' ? 'Sending…' : arm === 'approve' ? (today >= sel.send_on ? `Tap again to email ${sel.counts?.sites || 'the'} sites now` : `Tap again to approve for ${dayWords(sel.send_on)}`) : 'Approve and send'}</button>}
+            {(sel.status === 'planned' || sel.status === 'ready') && !sel.prepared_at && <button type='button' disabled={!!busy} onClick={() => void run('prepare', () => prepareHoliday(sel.label), 'Email list built from the last holiday.')}>{busy === 'prepare' ? 'Building…' : 'Build the email list now'}</button>}
+            {sel.status !== 'done' && sel.status !== 'cancelled' && <button type='button' disabled={!!busy} onClick={() => void run('test', () => testHoliday(sel.label), 'A test email is in your inbox.')}>{busy === 'test' ? 'Sending…' : 'Send me a test email'}</button>}
+            {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' disabled={!!busy} onClick={() => openEdit(sel)}>Change dates</button>}
+            {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' className='hcal-danger' disabled={!!busy}
+              onClick={() => arm === 'cancel' ? void run('cancel', () => cancelHoliday(sel.label), `${sel.name} is cancelled. Nothing was sent.`) : setArm('cancel')}>{arm === 'cancel' ? 'Tap again to cancel it' : 'Cancel holiday'}</button>}
+          </div>}
+          {sel.counts && <div className='hcal-tiles'>
+            <div><b>{sel.counts.sites}</b><span>Sites</span></div>
+            <div><b>{sel.counts.answered}</b><span>Answered</span></div>
+            <div className='red'><b>{sel.counts.closed}</b><span>Closed</span></div>
+            <div><b>{sel.counts.normal}</b><span>No change</span></div>
+            <div><b>{sel.counts.own_times}</b><span>Own times</span></div>
+            <div className={sel.counts.waiting ? 'gold' : ''}><b>{sel.counts.waiting}</b><span>Waiting</span></div>
+          </div>}
+          {sites.length > 0 && <>
+            <div className='hcal-sites-head'><h4>Sites</h4><input type='search' placeholder='Find a site, unit or contact' value={find} onChange={e => setFind(e.target.value)} aria-label='Find a site'/></div>
+            <ul className='hcal-sites'>{shown.map(s => <li key={s.site} className={'st-' + choiceWords(s).toLowerCase().replace(/\s+/g, '-')}>
+              <details><summary><strong>{s.site}</strong><span className='hcal-ans'>{choiceWords(s)}</span></summary>
+                <div className='hcal-site-more'>
+                  {s.answer && <p><b>Answer:</b> {s.answer.text}{s.answer.by ? ` · ${s.answer.by}` : ''}</p>}
+                  {s.own?.start && <p><b>Their times:</b> {timeWords(s.own.start)} to {timeWords(s.own.end!)}</p>}
+                  {s.units.length > 0 && <p><b>Units:</b> {s.units.join(', ')}</p>}
+                  {s.contacts.length > 0 && <p><b>Emails:</b> {s.contacts.join(', ')}</p>}
+                  {s.watchful && <p><b>Watchful:</b> {s.watchful.action.replace(/_/g, ' ')}</p>}
+                  {s.cameras && <p><b>Cameras:</b> {s.cameras.on} of {s.cameras.total} on 24/7 · {s.cameras.back} back to normal</p>}
+                  {s.note && <p className='hcal-quiet'>{s.note}</p>}
+                </div></details></li>)}</ul>
+          </>}
+          {sites.length === 0 && !sel.legacy && <p className='hcal-quiet'>{sel.prepared_at ? 'No sites on the list.' : `The site list is built from the last holiday's contacts ${dayWords(addDays(sel.send_on, -2))}, leaving out anyone who asked off.`}</p>}
+        </div>}
+      </div>
+    </div>
+  </section>;
+}

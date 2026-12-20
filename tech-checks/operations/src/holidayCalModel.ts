@@ -1,0 +1,114 @@
+// Holiday calendar: pure helpers for the screen (tested by tests/holiday-calendar.test.mjs).
+// James Martin, 20 Dec 2026: "I want to build an area with a calendar where we can set holidays through out the year".
+// The dates COS fills in match Tech Check's holiday-cal rules.ts: monitoring 6 PM the night before to 7 AM the morning
+// after; form email 21 days before, reminder 7 days before, answers due 5 days before.
+
+export type HolidayCounts = {sites: number; sent: number; left_out: number; answered: number; waiting: number; closed: number; normal: number; own_times: number};
+export type Holiday = {
+  label: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string;
+  status: string; legacy: boolean; cameras_on: boolean; prepared_at: string | null; notified_ready_at: string | null; approved_by: string | null; approved_at: string | null;
+  sent_at: string | null; reminded_at: string | null; apply_report_at: string | null; restore_report_at: string | null; window_text: string; notes: string | null;
+  counts?: HolidayCounts;
+};
+export type HolidaySite = {
+  site: string; status: string; contacts: string[]; sent_at: string | null; note: string | null; units: string[];
+  answer: {choice: string; text: string; by: string | null; email: string | null; at: string} | null;
+  own: {start?: string; end?: string; christmas?: (string | null)[]; newyear?: (string | null)[]} | null;
+  watchful: {action: string; at: string} | null; cameras: {total: number; on: number; back: number} | null;
+};
+
+const DAY = 86_400_000;
+const pad = (n: number) => String(n).padStart(2, '0');
+const iso = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+export const addDays = (day: string, n: number) => iso(new Date(Date.parse(day + 'T12:00:00Z') + n * DAY));
+export const weekday = (day: string) => new Date(Date.parse(day + 'T12:00:00Z')).getUTCDay();
+
+/** n-th (1-based) weekday (0 = Sunday) of a month; n = -1 is the last one. */
+function nth(year: number, month: number, dow: number, n: number): string {
+  if (n > 0) { const first = new Date(Date.UTC(year, month, 1, 12)); const shift = (dow - first.getUTCDay() + 7) % 7; return iso(new Date(Date.UTC(year, month, 1 + shift + 7 * (n - 1), 12))); }
+  const last = new Date(Date.UTC(year, month + 1, 0, 12)); const back = (last.getUTCDay() - dow + 7) % 7; return iso(new Date(Date.UTC(year, month + 1, -back, 12)));
+}
+/** Easter Sunday (Gregorian, anonymous algorithm). */
+function easter(y: number): string {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${y}-${pad(month)}-${pad(day)}`;
+}
+/** The usual US holidays a construction site closes for, for one year. */
+export function usHolidays(year: number): {name: string; date: string}[] {
+  return [
+    {name: "New Year's Day", date: `${year}-01-01`},
+    {name: 'Martin Luther King Jr. Day', date: nth(year, 0, 1, 3)},
+    {name: "Presidents' Day", date: nth(year, 1, 1, 3)},
+    {name: 'Good Friday', date: addDays(easter(year), -2)},
+    {name: 'Memorial Day', date: nth(year, 4, 1, -1)},
+    {name: 'Independence Day', date: `${year}-07-04`},
+    {name: 'Labor Day', date: nth(year, 8, 1, 1)},
+    {name: 'Thanksgiving', date: nth(year, 10, 4, 4)},
+    {name: 'Christmas', date: `${year}-12-25`},
+  ];
+}
+/** The next date of a named US holiday on or after today. */
+export function nextHoliday(name: string, today: string): string | null {
+  const y = Number(today.slice(0, 4));
+  for (const year of [y, y + 1]) { const h = usHolidays(year).find(x => x.name === name); if (h && h.date >= today) return h.date; }
+  return null;
+}
+
+export function defaultsFor(day: string, today: string) {
+  let send = addDays(day, -21), reminder = addDays(day, -7), answerBy = addDays(day, -5);
+  if (send < today) send = today;
+  if (reminder < send) reminder = send;
+  if (answerBy < reminder) answerBy = reminder;
+  return {start_local: `${addDays(day, -1)}T18:00:00`, end_local: `${addDays(day, 1)}T07:00:00`, send_on: send, reminder_on: reminder, answer_by: answerBy};
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const dayWords = (day: string) => `${DOW[weekday(day)]} ${MON[+day.slice(5, 7) - 1]} ${+day.slice(8, 10)}`;
+export const monthWords = (month: string) => `${MONTH[+month.slice(5, 7) - 1]} ${month.slice(0, 4)}`;
+export function timeWords(local: string) {
+  const h = +local.slice(11, 13), m = local.slice(14, 16);
+  return `${dayWords(local.slice(0, 10))}, ${h % 12 || 12}:${m} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** The weeks shown for a month (Sunday first), as 'YYYY-MM-DD'. */
+export function monthGrid(month: string): string[] {
+  const first = month + '-01';
+  const start = addDays(first, -weekday(first));
+  const last = addDays(addDays(first, 32).slice(0, 8) + '01', -1);
+  const end = addDays(last, 6 - weekday(last));
+  const days: string[] = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
+  return days;
+}
+export const moveMonth = (month: string, n: number) => { const y = +month.slice(0, 4), m = +month.slice(5, 7) - 1 + n; const d = new Date(Date.UTC(y, m, 1, 12)); return iso(d).slice(0, 7); };
+
+/** Which days a holiday's monitoring window touches (for shading the calendar). */
+export function windowDays(h: Pick<Holiday, 'start_local' | 'end_local'>): string[] {
+  const out: string[] = [];
+  for (let d = h.start_local.slice(0, 10); d <= h.end_local.slice(0, 10); d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+export type Phase = {word: string; tone: 'grey' | 'gold' | 'blue' | 'green' | 'red'; next: string};
+/** Where a holiday is, in plain words, and what happens next. */
+export function phaseOf(h: Holiday, today: string): Phase {
+  const c = h.counts;
+  if (h.legacy) return {word: 'Running', tone: 'green', next: 'Run by the Christmas and New Year jobs set up on Dec 10.'};
+  if (h.status === 'cancelled') return {word: 'Cancelled', tone: 'grey', next: 'Nothing was sent.'};
+  if (h.status === 'done') return {word: 'Done', tone: 'grey', next: c ? `${c.answered} of ${c.sites} sites answered; cameras back to normal.` : 'Finished.'};
+  if (h.status === 'approved') {
+    if (!h.sent_at) return {word: 'Approved', tone: 'blue', next: `Form emails go out ${dayWords(h.send_on)}, reminder ${dayWords(h.reminder_on)}.`};
+    if (today <= h.answer_by) return {word: 'Emails sent', tone: 'blue', next: `${c?.answered ?? 0} of ${c?.sites ?? 0} sites answered. ${h.reminded_at ? 'Reminder sent.' : `Reminder goes ${dayWords(h.reminder_on)}.`}`};
+    if (today < h.start_local.slice(0, 10)) return {word: 'Answers in', tone: 'green', next: `${c?.answered ?? 0} of ${c?.sites ?? 0} sites answered. Watchful is set; cameras switch on their own.`};
+    return {word: 'Under way', tone: 'green', next: 'Cameras switch at each site\u2019s own times and come back on their own. You get a report.'};
+  }
+  if (h.prepared_at) return {word: 'Needs your OK', tone: 'gold', next: `${c?.sites ?? 0} sites ready. Press Approve and send; nothing goes to customers before that.`};
+  return {word: 'Planned', tone: 'grey', next: `COS builds the email list ${dayWords(addDays(h.send_on, -2))} and asks for your OK.`};
+}
+
+export const choiceWords = (s: HolidaySite) => !s.answer ? (s.status === 'sent' ? 'Waiting' : s.status === 'removed' ? 'Left out' : 'Not sent yet')
+  : s.answer.choice === 'normal' ? 'No change' : s.own ? 'Own times' : 'Closed';

@@ -1,0 +1,25 @@
+-- 20 Dec 2026 — COS holiday calendar (James Martin: "I want to build an area with a calendar where we can set holidays
+-- through out the year"). Tech Check goqrnolcvqnirjmzaeyk. Applied as migrations holiday_calendar_v1 and
+-- holiday_calendar_unit_places_v1 (additive: one table, one column, three functions; nothing else changed).
+--
+--   public.holiday_calendar               one row per holiday (service_role only). Christmas / New Year 2026 is a
+--                                          `legacy` row: shown on the calendar, run by its own jobs, never by the tick.
+--   public.holiday_form_sends.answer_token private link per site for the COS answer page (tech-checks/holiday.html).
+--   public.holiday_cal_answer_v1(...)     saves an answer page answer in one step (answer, unit choices, own times).
+--   public.holiday_cal_call_v1(fn, body)  queues a call to holiday-watchful / -schedule-window / -nvr-window / -cal.
+--   public.holiday_cal_unit_places_v1(units)  where each unit is now (app_private.cos_camera_place_v1).
+--
+-- Calendar holidays reuse the Christmas tables keyed by holiday_label. A calendar holiday's one window is kept in
+-- holiday_site_windows' christmas_start_local / christmas_end_local columns; its choices are 'normal' / 'closed'.
+--
+-- Not yet scheduled (waits for James's go): the 15-minute tick, a Tech Check cron job calling holiday-cal {action:'tick'}:
+--   select cron.schedule('holiday-calendar-tick', '6,21,36,51 * * * *', $$select public.holiday_cal_call_v1('holiday-cal', '{"action":"tick"}'::jsonb)$$);
+--
+-- Rollback (nothing else depends on these):
+--   select cron.unschedule('holiday-calendar-tick');   -- if scheduled
+--   drop function if exists public.holiday_cal_unit_places_v1(text[]);
+--   drop function if exists public.holiday_cal_answer_v1(text, text, text, text, text, text, text);
+--   drop function if exists public.holiday_cal_call_v1(text, jsonb);
+--   drop index if exists public.holiday_form_sends_answer_token_key;
+--   alter table public.holiday_form_sends drop column if exists answer_token;
+--   drop table if exists public.holiday_calendar;
