@@ -2478,7 +2478,7 @@ function custBox(v){
   const again=()=>{ if(S.section==="custBox") drawPanel(); };
   const prepare=async()=>{
     CM.busy=true; CM.err=""; CM.done=null; again();
-    try{ CM.prev=await hooks.customer.preview(pid); }
+    try{ CM.prev=await hooks.customer.preview(pid); if(CM.prev?.google && hooks.customer.ready) hooks.customer.ready().catch(()=>{}); }
     catch(e){ if(/owner or approved IT/i.test(String(e?.message))) CM.denied=true; CM.err=String(e?.message||e); CM.prev=null; }
     CM.busy=false; again();
   };
@@ -2496,12 +2496,13 @@ function custBox(v){
         h("dt",{text:"Subject"}),h("dd",{text:m.subject})),
       h("pre",{class:"cmbody",text:m.body}),
       ...CM.prev.warnings.map(w=>h("p",{class:"note s-issues",text:w})),
-      CM.prev.blocked ? h("p",{class:"note s-down",role:"alert",text:CM.prev.blocked}) : h("p",{class:"note",text:"Replies from this customer were checked: nobody asked to be taken off."}),
+      CM.prev.blocked && CM.prev.google ? h("p",{class:"note s-issues",text:"Before sending, COS checks this customer's replies in your Gmail. Send opens Google once so COS can read them; if anyone asked to be taken off, nothing is sent."})
+        : CM.prev.blocked ? h("p",{class:"note s-down",role:"alert",text:CM.prev.blocked}) : h("p",{class:"note",text:"Replies from this customer were checked: nobody asked to be taken off."}),
       CM.err ? h("p",{class:"note s-down",role:"alert",text:CM.err}) : null,
       h("div",{class:"vbtns"},
-        h("button",{class:"vbtn vsend",type:"button",disabled:CM.busy||!!CM.prev.blocked,onclick:async()=>{
+        h("button",{class:"vbtn vsend",type:"button",disabled:CM.busy||(!!CM.prev.blocked&&!CM.prev.google),onclick:async()=>{
           CM.busy=true; CM.err=""; again();
-          try{ CM.done=await hooks.customer.send(pid,CM.prev.fingerprint,crypto.randomUUID()); CM.prev=null;
+          try{ CM.done=await hooks.customer.send(pid,CM.prev.fingerprint,crypto.randomUUID(),CM.prev.blocked?CM.prev.google:null); CM.prev=null;
             hooks.customer.recent(pid).then(r=>{ CM.recent=r; again(); }).catch(()=>{}); toast("Email sent to the customer"); }
           catch(e){ CM.err=String(e?.message||e); }
           CM.busy=false; again();

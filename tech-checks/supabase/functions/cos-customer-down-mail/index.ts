@@ -12,7 +12,7 @@
 // off, left the company, or is no longer on the project. If COS cannot read those replies, nothing is sent.
 import {readConfig, ticketState, splitEmails, isATT, rawEmail, type Item, type Ticket} from '../cos-down-unit-email/rules.ts';
 import {SIGNATURE, SENDER} from '../cos-vendor-request/templates.ts';
-import {googleMailbox, mailbox} from '../cos-vendor-request/mailbox.ts';
+import {googleMailbox, mailbox, webClient} from '../cos-vendor-request/mailbox.ts';
 // @ts-ignore plain JS module shared with cos-alert-mail
 import {prepare, message, valid} from '../cos-alert-mail/mail.mjs';
 // @ts-ignore plain JS module shared with cos-alert-mail
@@ -86,6 +86,21 @@ export async function checkReplies(addresses: string[], auth: Record<string, str
   return {ok: true, hits};
 }
 
+/** A one-use Google code from the card's popup (Owner only): send and read access for his own Gmail, used once. */
+export async function codeAuth(env: (n: string) => string | undefined, code: string, origin: string | null, email: string, request: typeof fetch): Promise<Record<string, string> | null> {
+  const prefix = env('COS_VENDOR_GOOGLE_CLIENT_ID') ? 'COS_VENDOR_GOOGLE_' : 'TECHCHECK_GOOGLE_';
+  const client_id = env(prefix + 'CLIENT_ID'), client_secret = env(prefix + 'CLIENT_SECRET');
+  if (!client_id || !client_secret || !origin || !code || code.length > 4096) return null;
+  const r = await request('https://oauth2.googleapis.com/token', {method: 'POST', redirect: 'error', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({client_id, client_secret, grant_type: 'authorization_code', code, redirect_uri: origin}), signal: AbortSignal.timeout(20000)});
+  const t = await r.json().catch(() => ({}));
+  const scopes = String(t.scope || '').split(/\s+/);
+  if (!r.ok || !t.access_token || !scopes.some(x => /gmail\.(send|compose|modify)$|mail\.google\.com\/?$/.test(x)) || !scopes.some(x => /gmail\.(readonly|modify)$|mail\.google\.com\/?$/.test(x))) return null;
+  const auth = {Authorization: 'Bearer ' + t.access_token};
+  const who = await request('https://openidconnect.googleapis.com/v1/userinfo', {headers: auth, redirect: 'error', signal: AbortSignal.timeout(20000)});
+  const me = await who.json().catch(() => ({}));
+  return who.ok && me.email_verified === true && String(me.email || '').toLowerCase() === email.toLowerCase() ? auth : null;
+}
 /** The standard notice as James sends it: from his Gmail, his signature once, IT@ copied. */
 export function asOwner(m: Mail): Mail {
   const body = m.body.replace(/\n\nThank you,\nCameras Onsite IT\n[^\n]*$/i, '') + '\n\nThank you,\n\n' + SIGNATURE;
@@ -157,9 +172,19 @@ export function createCustomerDownHandler({admin, userClient, env, fetch: reques
       ? 'COS is not allowed to read the Gmail replies, so it cannot check whether this customer asked to be taken off. Nothing will be sent.'
       : 'COS could not check this customer\'s replies in Gmail right now. Nothing will be sent. Try again in a minute.';
     else if (rc.hits.length) p.blocked = 'Not sent: a reply asks not to be emailed (' + rc.hits.join('; ') + '). Fix the contact in mHelp first.';
+    // The saved Google sign-in may only send. The Owner can let COS read his replies for this one send from a Google popup.
+    const google = !rc.ok && rc.error === 'read_not_allowed' && asJames && webClient(env) ? {client: webClient(env), email: SENDER} : null;
     // Send must match exactly what was previewed: same unit, recipients and text.
     const fingerprint = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([product, p.mail]))));
-    if (action === 'preview') return reply({...p, fingerprint});
+    if (action === 'preview') return reply({...p, fingerprint, google});
+    if (google && typeof body.code === 'string') {
+      const once = await codeAuth(env, body.code, origin, SENDER, request).catch(() => null);
+      if (!once) return reply({ok: false, error: 'Google did not allow COS to read your replies for this send. Nothing was sent.'}, 409);
+      const again = await checkReplies(p.replies.addresses, once, request).catch(() => ({ok: false, hits: [] as string[], error: 'gmail_unavailable'}));
+      if (!again.ok) return reply({ok: false, state: 'blocked', error: 'COS still could not read your replies. Nothing was sent.'}, 409);
+      if (again.hits.length) return reply({ok: false, state: 'blocked', error: 'Not sent: a reply asks not to be emailed (' + again.hits.join('; ') + '). Fix the contact in mHelp first.'}, 409);
+      p.blocked = null; p.replies.checked = true; auth = once;
+    }
     if (p.blocked) return reply({ok: false, state: 'blocked', error: p.blocked}, 409);
     if (typeof body.request_id !== 'string' || !UUID.test(body.request_id)) return reply({error: 'Request ID required.'}, 400);
     if (body.fingerprint !== fingerprint) return reply({ok: false, error: 'Something changed since the preview (contact, ticket or unit). Preview again before sending.'}, 409);
