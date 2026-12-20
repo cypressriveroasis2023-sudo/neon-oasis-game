@@ -935,7 +935,7 @@ function allViews(){
     }
   }
   /* James, 20 Dec 2026 ("A"): at midnight CAM V 008, Sniper 193 and 324 read Unknown for 15 minutes on one missed
-     Avigilon check while their cameras had sent COS a picture 2 minutes before. A Sniper / CAM V with no current verdict
+     connection check while their cameras had sent COS a picture 2 minutes before. A Sniper / CAM V with no current verdict
      reads Up when COS itself took a picture from one of its cameras in the last AVIG_PICTURE_MS. A unit really down sends
      no picture, and its second miss in a row (or a confirmed outage) is Down, which this never touches. */
   for(const v of vs) avigPictureUp(v, Date.now());
