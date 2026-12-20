@@ -13,7 +13,10 @@
 -- holiday_site_windows' christmas_start_local / christmas_end_local columns; its choices are 'normal' / 'closed'.
 --
 -- Not yet scheduled (waits for James's go): the 15-minute tick, a Tech Check cron job calling holiday-cal {action:'tick'}:
---   select cron.schedule('holiday-calendar-tick', '6,21,36,51 * * * *', $$select public.holiday_cal_call_v1('holiday-cal', '{"action":"tick"}'::jsonb)$$);
+-- SCHEDULED 20 Dec 2026 23:16 UTC on James's go ("Yes"), as cron job 56 at 4,19,34,49 (6,21,36,51 belongs to job 3):
+--   select cron.schedule('holiday-calendar-tick', '4,19,34,49 * * * *', $$select public.holiday_cal_call_v1('holiday-cal', '{"action":"tick"}'::jsonb)$$);
+-- First run answered 200 {"ok":true,"holidays":[]} (only the legacy Christmas row exists, which the tick never runs).
+-- Rollback of the schedule: select cron.unschedule('holiday-calendar-tick');
 --
 -- Rollback (nothing else depends on these):
 --   select cron.unschedule('holiday-calendar-tick');   -- if scheduled
