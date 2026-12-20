@@ -1,4 +1,5 @@
 import type { Entry, Work } from './process.ts';
+import { siteList } from './picked.ts';
 
 const origins = new Set([
   'https://cypressriveroasis2023-sudo.github.io',
@@ -244,6 +245,16 @@ export function handler({ db, run, probe, repairPlayback }: Backend) {
       if (!who) return bad('Private owner access required.', 403);
       const mine = () => db.from(table).select('*').eq('owner_id', who);
       const conflict = () => bad('This case changed. Refresh it before continuing.', 409);
+      if (b.action === 'sites') {
+        // The register for the chosen days (up to 3), so a site picked here is one COS can find.
+        const now = Math.floor(Date.now() / 1000);
+        const end = Number.isSafeInteger(b.end) ? Math.min(b.end, now) : now;
+        const begin = Number.isSafeInteger(b.begin) ? Math.max(b.begin, end - 259200) : end - 86400;
+        if (!(end > begin && begin > 1700000000)) return bad('Choose a past day.');
+        const { data, error } = await db.rpc('cos_investigation_roster_v1', { p_begin: begin, p_end: end });
+        if (error || !Array.isArray(data)) throw error || Error('register');
+        return reply({ sites: siteList(data) });
+      }
       if (b.action === 'list') {
         const { data, error } = await db.from(table).select(columns).eq('owner_id', who).order('updated_at', {
           ascending: false,

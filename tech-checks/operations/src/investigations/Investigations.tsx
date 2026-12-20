@@ -1,11 +1,11 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {active, attention, CaseError, displayText, labels, readCases, type Command, type Investigation} from './client';
+import {active, attention, CaseError, displayText, labels, readCases, readSites, type Command, type Investigation} from './client';
 import {CustomerReport, customerCopy, period, when} from './Report';
 import {Evidence, FootageSoFar} from './Evidence';
 import {SaveFile, fileName} from './saveFile';
 import {linkedCase,forgetLinkedCase} from './link';
-import {centralParts,counts,elapsed,workingSince,filterCases,filters,formProblem,glance,groupGaps,quickPick,quicks,requestsFor,type Filter,type StartForm} from './caseTools';
+import {centralParts,counts,elapsed,workingSince,filterCases,filters,formProblem,glance,groupGaps,matchSites,quickPick,quicks,requestsFor,sitesWindow,typedUnit,type Filter,type Site,type StartForm} from './caseTools';
 import {investigationsCSS} from './style';
 
 export type InvestigationHost={panel:HTMLElement;tab:HTMLButtonElement;leave:()=>void;notify:(message:string)=>void;
@@ -185,6 +185,8 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
   const blank:StartForm={site:'',first:'',last:'',from:'',to:'',focus:'',unit:''};
   const [form,setForm]=useState<StartForm>(blank);
   const [paste,setPaste]=useState(false);
+  const [sites,setSites]=useState<Site[]|null>(null);
+  const [sitesOff,setSitesOff]=useState(false);
   const [multi,setMulti]=useState(false);
   const [query,setQuery]=useState('');
   const [filter,setFilter]=useState<Filter>('all');
@@ -232,6 +234,19 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
       }
     }
   },[host,cases]);
+
+  // The COS register for the chosen days, so the site can be picked rather than typed.
+  const owner=cases!==null, formOpen=owner && !paste && !selected;
+  const sitesFor=sitesWindow(form.first, multi?form.last:'', Math.floor(Date.now()/3600000)*3600000);
+  const sitesKey=sitesFor.begin+'-'+sitesFor.end;
+  useEffect(()=>{
+    if(!formOpen) return;
+    let live=true;
+    readSites(sitesFor.begin,sitesFor.end).then(list=>{ if(live){ setSites(list); setSitesOff(false); } })
+      .catch(()=>{ if(live) setSitesOff(true); });
+    return ()=>{ live=false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[formOpen,sitesKey]);
 
   useEffect(()=>{
     let disposed=false, timeout=0;
@@ -365,6 +380,9 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
     }
   }
   const setField=(k:keyof StartForm)=>(e:{target:{value:string}})=>setForm(f=>({...f,[k]:e.target.value}));
+  const pickSite=(s:Site)=>setForm(f=>({...f,site:s.site,picked:s.site,unit:typedUnit(s,f.site)||(f.unit&&s.units.includes(f.unit)?f.unit:'')}));
+  const pickedSite=form.picked ? sites?.find(s=>s.site===form.picked) : undefined;
+  const suggestions=!form.picked && sites ? matchSites(sites,form.site) : [];
   const problem=formProblem({...form,last:multi?form.last:''});
   if(!cases) return null;
   const textLength=email.trim().length;
@@ -403,8 +421,18 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
             {textLength>20000 && <p className="iv-warning" role="alert">Shorten this request to 20,000 characters.</p>}
             <button className="iv-btn primary" disabled={busy || textLength<5 || textLength>20000} onClick={start}>Start investigation</button>
           </> : <>
-            <label htmlFor="ivSite">Site, customer or street</label>
-            <input id="ivSite" className="iv-input" value={form.site} disabled={busy} autoComplete="off" maxLength={200} onChange={setField('site')} placeholder="Inteplast Warehouse"/>
+            <label htmlFor="ivSite">Site, customer, street or unit</label>
+            <input id="ivSite" className="iv-input" value={form.site} disabled={busy} autoComplete="off" maxLength={200}
+              onChange={e=>setForm(f=>({...f,site:e.target.value,picked:undefined}))} placeholder="Inteplast, 7255 Neuhaus or Solar Spotter 007"
+              aria-describedby="ivSiteHelp"/>
+            {pickedSite ? <p id="ivSiteHelp" className="iv-picked" role="status"><span>✓ Found in COS · {pickedSite.units.length} unit{pickedSite.units.length===1?'':'s'}</span>
+                <button type="button" className="iv-link" disabled={busy} onClick={()=>setForm(f=>({...f,picked:undefined,unit:''}))}>Change</button></p>
+              : suggestions.length ? <div id="ivSiteHelp" className="iv-picks" role="listbox" aria-label="COS sites">{suggestions.map(s=>
+                  <button key={s.site} type="button" role="option" aria-selected="false" className="iv-pick" disabled={busy} onClick={()=>pickSite(s)}>
+                    <b>{s.site}</b><span>{s.units.join(' · ')}</span></button>)}</div>
+              : <p id="ivSiteHelp" className="iv-quiet">{sitesOff ? 'COS sites could not be loaded. Type the site and Vision will look it up.'
+                  : form.site.trim().length>=2 && sites ? 'No COS site matches. Vision will look it up from what you typed.'
+                  : 'Pick the site from COS so the case starts without questions.'}</p>}
             <div className="iv-quicks" role="group" aria-label="Quick times">{quicks.map(q=>
               <button key={q.id} type="button" className="iv-btn" disabled={busy} onClick={()=>{setMulti(false);setForm(f=>({...f,...quickPick(q.id,Date.now())}));}}>{q.label}</button>)}</div>
             <div className="iv-fields">
@@ -417,7 +445,9 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
             <label htmlFor="ivFocus">What to look for</label>
             <textarea id="ivFocus" rows={2} value={form.focus} disabled={busy} maxLength={400} autoComplete="off" onChange={setField('focus')} placeholder="Equipment leaving, a truck at the gate, a person near the fence…"/>
             <label htmlFor="ivUnit">Unit or camera <span className="iv-quiet">(optional)</span></label>
-            <input id="ivUnit" className="iv-input" value={form.unit} disabled={busy} autoComplete="off" maxLength={120} onChange={setField('unit')} placeholder="Spotter 012"/>
+            {pickedSite ? <select id="ivUnit" className="iv-input" value={form.unit} disabled={busy} onChange={setField('unit')}>
+                <option value="">Any unit at this site</option>{pickedSite.units.map(u=><option key={u} value={u}>{u}</option>)}</select>
+              : <input id="ivUnit" className="iv-input" value={form.unit} disabled={busy} autoComplete="off" maxLength={120} onChange={setField('unit')} placeholder="Spotter 012"/>}
             {problem && (form.site||form.first||form.from||form.to) && <p className="iv-quiet" role="status">{problem}</p>}
             <button className="iv-btn primary" disabled={busy || !!problem} onClick={()=>void startForm()}>
               {multi && form.last && form.last!==form.first ? 'Start investigations' : 'Start investigation'}</button>

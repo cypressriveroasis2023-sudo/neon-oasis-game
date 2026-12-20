@@ -108,3 +108,14 @@ export async function readCases(body:Command|Read, fetcher=fetch, token?:string|
      (body.action==='cancel' && item.status!=='cancelled')) throw invalid();
   return item;
 }
+
+// The COS register's locations for the chosen days, for the site picker. Owner only.
+export async function readSites(begin:number, end:number, fetcher=fetch, token?:string|null):Promise<{site:string;units:string[]}[]> {
+  const access=token===undefined ? await readParentAccessToken() : token;
+  if(!access) throw new CaseError('Sign in to COS to continue.',401);
+  const response=await fetcher(endpoint,{method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000),
+    headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({action:'sites',begin,end})});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok || !Array.isArray(data?.sites)) throw new CaseError('COS sites are unavailable.',response.status);
+  return data.sites.filter((s:any)=>s && string(s.site) && Array.isArray(s.units) && s.units.every(string)).slice(0,2000);
+}

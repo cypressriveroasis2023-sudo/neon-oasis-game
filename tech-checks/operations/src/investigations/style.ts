@@ -81,6 +81,15 @@ export const investigationsCSS=`
 .iv-quicks .iv-btn{min-height:40px;flex:1 1 7rem}
 .iv-link{align-self:flex-start;background:none;border:0;padding:8px 0;min-height:44px;color:var(--cos-lux-strong,#ecd4a3);font:650 14.5px var(--body);text-decoration:underline;cursor:pointer}
 .iv-link:disabled{opacity:.56;cursor:default}
+.iv-picks{display:grid;gap:6px;margin:-2px 0 4px}
+.iv-pick{display:grid;gap:2px;text-align:left;min-height:48px;padding:9px 12px;border-radius:12px;border:1px solid rgba(236,212,163,.28);background:rgba(255,255,255,.04);color:inherit;font:inherit;cursor:pointer}
+.iv-pick:hover,.iv-pick:focus-visible{border-color:var(--cos-lux-strong,#ecd4a3);background:rgba(236,212,163,.09)}
+.iv-pick b{font:700 15px var(--body);overflow-wrap:anywhere}
+.iv-pick span{font-size:13px;opacity:.75;overflow-wrap:anywhere}
+.iv-pick:disabled{opacity:.56;cursor:default}
+.iv-picked{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:-2px 0 4px;color:#58dbc0;font-weight:650}
+.iv-picked .iv-link{padding:4px 0;min-height:36px}
+select.iv-input{appearance:auto}
 .iv-chip{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:6px 13px;border:1px solid #46546a;border-radius:999px;background:#10151d;color:#d8e1ee;font:650 14px var(--body);cursor:pointer}
 .iv-chip b{font-variant-numeric:tabular-nums;color:#97a6bc;font-weight:700}
 .iv-chip.on{background:var(--cos-gold-button,#e5c489);border-color:transparent;color:var(--cos-gold-button-ink,#191206)}

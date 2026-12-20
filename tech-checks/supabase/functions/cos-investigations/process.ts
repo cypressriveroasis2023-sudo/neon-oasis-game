@@ -1,5 +1,6 @@
 // An investigation is independent of a browser session. One resumable step per lease.
 import type { Sources } from './sources.ts';
+import { pickedSite } from './picked.ts';
 
 export interface Window {
   begin: number;
@@ -244,7 +245,7 @@ function finish(w: Work) {
     work: w,
   };
 }
-export async function step(db: any, j: { id: string; phase: string; work: Work; attempts?: number; revision?: number; owner_id?: string }, jobs: Jobs): Promise<any> {
+export async function step(db: any, j: { id: string; phase: string; work: Work; attempts?: number; revision?: number; owner_id?: string; email?: string; notes?: string[] }, jobs: Jobs): Promise<any> {
   const w = j.work;
   if (j.phase === 'sources') {
     // A verified historical export can support an owner refinement even when
@@ -267,7 +268,10 @@ export async function step(db: any, j: { id: string; phase: string; work: Work; 
         return { phase:'collect',progress:40,stage:'Checking selected camera exports',work:w };
       }
     }
-    const s = await jobs.sources(db, { site: w.site, unit: w.unit, begin: w.begin, end: w.end }, j.id);
+    // A site picked from the register in the owner's form beats Vision's reading of the request.
+    const picked = pickedSite([j.email, ...(j.notes || [])]);
+    const where = picked ? { site: picked.site, unit: picked.unit || undefined } : { site: w.site, unit: w.unit };
+    const s = await jobs.sources(db, { ...where, begin: w.begin, end: w.end }, j.id);
     w.gaps = s.gaps.map(display);
     if (s.hold) {
       return {
