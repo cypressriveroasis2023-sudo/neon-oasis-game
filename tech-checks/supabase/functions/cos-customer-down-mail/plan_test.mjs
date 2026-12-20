@@ -43,3 +43,13 @@ test('opt-out wording in a reply is caught; ordinary replies are not', async () 
   const denied = async () => new Response('{}', {status:403});
   assert.equal((await checkReplies(['pat@acme.com'], {}, denied)).error, 'read_not_allowed');
 });
+test('sent as the Owner: his signature once, IT@ copied', async () => {
+  const {asOwner} = await import('./index.ts');
+  const p = await plan({roster:roster(), product:'2252403', config:{}, now});
+  const m = asOwner(p.mail);
+  assert.equal(m.from, 'jmartin@camerasonsite.com');
+  assert.deepEqual(m.cc, ['IT@camerasonsite.com']);
+  assert.doesNotMatch(m.body, /Cameras Onsite IT/);
+  assert.equal(m.body.split('James Martin').length - 1, 1);
+  assert.match(m.body, /Our monitoring team found Sniper 321 offline/);
+});
