@@ -137,3 +137,10 @@ test('short breaks are counted apart from the long gaps', () => {
   assert.deepEqual(holesOf(s, b, e), { n: 2, s: 240 + 540 });
   assert.deepEqual(holesOf([], b, e), { n: 0, s: 0 });
 });
+
+test('plain and HTML report links identify the recording day and carry no credentials', () => {
+  const m=mailFor({day:'2026-12-20',counts:{},cameras:[]},['fixture@example.test']);
+  assert.match(m.body,/fleetDashboard=1&sdReport=2026-12-20/);
+  assert.match(m.html,/fleetDashboard=1&amp;sdReport=2026-12-20/);
+  assert.match(m.html,/>Open SD report<\/a>/);
+});

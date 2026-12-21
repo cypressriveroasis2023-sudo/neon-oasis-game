@@ -2392,3 +2392,29 @@ test('Fleet holds ambiguous A# claims and uses only a unique mHelp A# for site, 
     .toContain("Ask the Owner to verify the unit's exact A# in mHelp");
   expect(state.errors).toEqual([]);
 });
+
+for(const it of [false,true]) test('dated SD report link opens the exact recording day for '+(it?'IT':'Owner'), async ({page})=>{
+  const {app,state}=await mountFleet(page,it,{hash:(it?'&':'?')+'sdReport=2026-10-03#fleet-dashboard',cameraStatus:report,advancingClock:true});
+  const host=app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
+  const asked=[];
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/,route=>{
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+    const {day}=route.request().postDataJSON();asked.push(day||'latest');
+    const historical=day==='2026-10-03';
+    return route.fulfill({status:200,headers:cors,json:{day:day||'2026-10-05',checkedAt:'2026-10-06T09:00:00Z',mailed:true,
+      counts:{red:historical?1:0,green:historical?0:1,offline:0,amber:0,login:0,grey:0,notChecked:0},
+      cameras:[{id:1,unit:'HELIOS 001',camera:'Cam 1',placement:'FIELD',verdict:historical?'red':'green',
+        reason:historical?'No recordings listed on historical day':'Full recording day',recordedS:historical?0:86400}]}});});
+  await page.clock.fastForward(15*60000+5000);
+  await expect.poll(()=>inBoard(host,r=>!r.getElementById('viewSd').hidden)).toBe(true);
+  await expect.poll(()=>inBoard(host,r=>r.querySelector('#sdBody .sdeyebrow')?.textContent||'')).toContain('Oct 3, 2026');
+  expect(asked).toContain('2026-10-03');
+  expect(await inBoard(host,r=>r.getElementById('tabSd').textContent)).toBe('SD cards');
+  expect(await inBoard(host,r=>r.getElementById('sdBody').textContent)).toContain('No recordings listed on historical day');
+  expect(await inBoard(host,r=>r.getElementById('sdBody').textContent)).toContain('Historical recording results');
+  await inBoard(host,r=>[...r.querySelectorAll('#sdBody button')].find(b=>b.textContent==='Latest report').click());
+  await expect.poll(()=>inBoard(host,r=>r.querySelector('#sdBody .sdeyebrow')?.textContent||'')).toContain('Oct 5, 2026');
+  expect(state.errors).toEqual([]);
+});

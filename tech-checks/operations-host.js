@@ -152,6 +152,7 @@ function present() {
     frame.title = 'COS Operations';
     const mapParams = new URLSearchParams(window.location.search);
     const fieldUnit = mapParams.get('fieldUnit');
+    const sdReport=mapParams.get('sdReport'), sdLaunch=mapParams.get('fleetDashboard')==='1' && /^(latest|\d{4}-\d{2}-\d{2})$/.test(sdReport||'');
     const fieldRoute = mapParams.get('fleetDashboard')==='1'&&!fieldUnit?'#fleet-dashboard':mapParams.get('cameraView')==='1'?'#camera-health':fieldUnit && fieldUnit.length <= 120 && !/[\u0000-\u001f]/.test(fieldUnit) ? '#fleet-dashboard?unitLabel=' + encodeURIComponent(fieldUnit) : '#fleet-dashboard';
     const tvLaunch = mapParams.get('tvBoard') === '1';
     const tvParams = new URLSearchParams();
@@ -159,7 +160,7 @@ function present() {
     const locationParams=new URLSearchParams();if(mapParams.get('locationImport')==='1'&&/^HELIOS\s+\d{1,3}$/i.test(mapParams.get('locationUnit')||'')&&/^[a-f0-9-]{36}$/i.test(mapParams.get('locationNonce')||'')){for(const key of ['locationImport','locationUnit','locationNonce'])locationParams.set(key,mapParams.get(key));}
     const routerLaunch = !locationParams.size && mapParams.get('routerView') === '1';
     const route = tvLaunch ? '#daily-board' : routerLaunch ? '#inhand-routers' : fieldRoute;
-    frame.src = './operations/dist/index.html?v=' + (locationParams.size?'mhelp-location-import-20261012':'alerts-20261216') + (locationParams.size?'&'+locationParams:'') + (tvLaunch?'&'+tvParams:'') + route;
+    frame.src = './operations/dist/index.html?v=' + (locationParams.size?'mhelp-location-import-20261012':'alerts-20261216') + (locationParams.size?'&'+locationParams:'') + (tvLaunch?'&'+tvParams:'') + (sdLaunch?'&sdReport='+encodeURIComponent(sdReport):'') + route;
     frame.allow = 'geolocation; fullscreen';frame.allowFullscreen=true;
     frame.referrerPolicy = 'same-origin';
     frame.addEventListener('load', () => {setFieldMapDisplay(frame,false); if (toolFromHash()) showTechCheckHome(); });
@@ -541,4 +542,5 @@ if (serviceView) new MutationObserver(presentServiceOwnerContext).observe(servic
   childList:true, subtree:true, attributes:true, attributeFilter:['class','style']
 });
 present();
+
 

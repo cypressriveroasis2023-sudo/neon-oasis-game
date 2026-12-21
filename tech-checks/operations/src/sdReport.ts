@@ -105,11 +105,11 @@ export function sdDayHours(day: string) {
   return 24 + Number(centralHour.format(noon - 86400000)) - Number(centralHour.format(noon));
 }
 const centralDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'});
-export function sdWarnings(report: SdReport, now: number, cached = false): string[] {
+export function sdWarnings(report: SdReport, now: number, cached = false, historical = false): string[] {
   const warnings: string[] = [];
   if (cached) warnings.push('Refresh failed. Showing a saved report.');
   const today = Date.parse(centralDate.format(now) + 'T00:00:00Z');
-  if (Date.parse(report.day + 'T00:00:00Z') !== today - 86400000) warnings.push('This report does not cover yesterday in Central time.');
+  if (!historical && Date.parse(report.day + 'T00:00:00Z') !== today - 86400000) warnings.push('This report does not cover yesterday in Central time.');
   const checked = Date.parse(report.checkedAt || '');
   if (!Number.isFinite(checked) || checked > now || centralDate.format(checked) <= report.day) warnings.push('The check time could not be verified.');
   const c = report.counts;
@@ -170,9 +170,9 @@ const PAGE_W = 612, PAGE_H = 792, M = 36, INNER = PAGE_W - 2 * M, BOTTOM = PAGE_
 const num = (v: number) => (Math.round(v * 100) / 100).toString();
 
 export type SdPdfLogo = {jpeg: Uint8Array; width: number; height: number};
-export type SdPdfInput = {report: SdReport; group: SdGroup; logo?: SdPdfLogo | null; wall?: SdWallSeen[] | null; now?: number; cached?: boolean};
+export type SdPdfInput = {report: SdReport; group: SdGroup; logo?: SdPdfLogo | null; wall?: SdWallSeen[] | null; now?: number; cached?: boolean; historical?: boolean};
 
-export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached}: SdPdfInput): Uint8Array {
+export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached, historical}: SdPdfInput): Uint8Array {
   const info = sdGroupInfo(group);
   const cameras = sdGroupCameras(sdRows(report.cameras, wall, now), group), tally = sdTally(cameras), units = sdUnits(cameras);
   const day = new Date(report.day + 'T12:00:00Z').toLocaleDateString('en-US', {weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
@@ -210,7 +210,7 @@ export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached}
   /* the answer */
   const head = sdHeadline(tally, group);
   text(head.count + head.rest + '.', M, y + 4, 15, true, INK); y += 20;
-  for (const warning of sdWarnings(report, now, cached)) { text(warning, M, y, 9.5, true, RED); y += 13; }
+  for (const warning of sdWarnings(report, now, cached, historical)) { text(warning, M, y, 9.5, true, RED); y += 13; }
   text('For review: ' + tally.need + '. Recording duration unknown: ' + tally.unverified + '. Units: ' + tally.units + '.', M, y, 9.5, false, MUTE); y += 13;
   text((checked ? 'Last read ' + checked + '. ' : '') + 'COS checked recording lists. Playback was not tested.', M, y, 8.5, false, MUTE); y += 14;
   const tiles: [string, number, boolean][] = [['PASSED', tally.green, false], ['PRIORITY', tally.red, true], ['NO PICTURE', tally.novideo, true], ['ACCESS', tally.login, true], ['OFFLINE', tally.offline, true], ['REVIEW', tally.amber, true], ['EXCLUDED', tally.grey, false]];
