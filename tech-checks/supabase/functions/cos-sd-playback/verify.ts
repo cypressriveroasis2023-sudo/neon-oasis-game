@@ -19,8 +19,16 @@ function annexB(nals: Uint8Array[]) {
   return bytes;
 }
 export async function verifyReplay(r:Replay, beforeDecode?: (evidence:Record<string,unknown>)=>Promise<void>, remoteDecode?: DecodeGroup) {
-  const base={codec:r.hevc?'H.265':'H.264',bytes:r.bytes,transfer_ms:r.wallMs,rtp_errors:r.rtpErrors};
-  if(!['duration reached','window ended'].includes(r.stopReason)) return {...base,state:'unverified',reason:r.stopReason==='byte budget'?'byte_limit':'incomplete_transfer'};
+  const base={codec:r.hevc?'H.265':'H.264',bytes:r.bytes,transfer_ms:r.wallMs,rtp_errors:r.rtpErrors,ignored_non_video_payloads:r.ignoredPayloads};
+  if(!['duration reached','window ended'].includes(r.stopReason)){
+    // Only bounded diagnostic categories; no raw URL, server response, IP, or credential.
+    const m=r.stopReason;
+    const transfer_reason=m==='byte budget'?'byte_limit':m==='time budget'?'time_limit':m==='picture budget'?'picture_limit':m==='unreliable playback clock'?'unreliable_clock':
+      /^DESCRIBE ->/.test(m)?'describe_rejected':/^SETUP ->/.test(m)?'setup_rejected':/^PLAY ->/.test(m)?'play_rejected':
+      /missing negotiated interleaved/.test(m)?'transport_unverified':/no video track|ambiguous video track|unsupported video packetization/.test(m)?'video_track_unverified':
+      /closed the stream|stopped sending/.test(m)?'stream_ended':/auth failed/.test(m)?'replay_auth_failed':'protocol_or_transfer_unverified';
+    return {...base,state:'unverified',reason:m==='byte budget'?'byte_limit':'incomplete_transfer',transfer_reason};
+  }
   if(r.parameterChange)return {...base,state:'unverified',reason:'codec_headers_changed'};
   if(!r.sps||!r.pps||(r.hevc&&!r.vps)) return {...base,state:'unverified',reason:'missing_codec_headers'};
   const size=r.hevc?hevcSize(r.sps):avcSize(r.sps);
