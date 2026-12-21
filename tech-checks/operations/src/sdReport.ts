@@ -4,6 +4,7 @@
 // black COS sheet look). Nothing is kept in COS: the file goes to the phone's share sheet or downloads.
 // Pure: no DOM, no network. The board draws from sdTally / sdUnits; buildSdPdf returns the file's bytes.
 import type {SdCamera, SdReport, SdVerdict} from './sdCards';
+import {isPlaybackPilotDay,playbackRows,playbackTally,playbackWords,playbackDetail,playbackName} from './sdPlayback';
 
 export type SdGroup = 'all' | 'helios' | 'rest';
 export const SD_GROUP_KEY = 'cos-sd-group';
@@ -212,7 +213,7 @@ export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached,
   text(head.count + head.rest + '.', M, y + 4, 15, true, INK); y += 20;
   for (const warning of sdWarnings(report, now, cached, historical)) { text(warning, M, y, 9.5, true, RED); y += 13; }
   text('For review: ' + tally.need + '. Recording duration unknown: ' + tally.unverified + '. Units: ' + tally.units + '.', M, y, 9.5, false, MUTE); y += 13;
-  text((checked ? 'Last read ' + checked + '. ' : '') + 'COS checked recording lists. Playback was not tested.', M, y, 8.5, false, MUTE); y += 14;
+  text((checked ? 'Last read ' + checked + '. ' : '') + (isPlaybackPilotDay(report.day)?'Storage and playback results are reported separately.':'COS checked recording lists. Playback was not tested.'), M, y, 8.5, false, MUTE); y += 14;
   const tiles: [string, number, boolean][] = [['PASSED', tally.green, false], ['PRIORITY', tally.red, true], ['NO PICTURE', tally.novideo, true], ['ACCESS', tally.login, true], ['OFFLINE', tally.offline, true], ['REVIEW', tally.amber, true], ['EXCLUDED', tally.grey, false]];
   const tw = (INNER - 6 * 6) / 7;
   tiles.forEach(([label, n, bad], i) => {
@@ -221,6 +222,26 @@ export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached,
     text(String(n), x + 7, y + 27, 19, true, hot ? RED : INK); text(label, x + 7, y + 39, 6.1, true, MUTE);
   });
   y += 62;
+
+  if(isPlaybackPilotDay(report.day)){
+    section('RECORDED PLAYBACK - LIMITED PILOT');
+    if(!report.playback||report.playback.scope!=='pilot'){text('Playback evidence unavailable. Recording lists are not playback proof.',M,y+2,9,false,RED);y+=18;}
+    else {
+      const rows=playbackRows(report.playback,u=>inSdGroup(group,u)),p=playbackTally(rows);
+      for(const l of wrap(p.verified+' verified samples | '+p.no_index+' empty indexes | '+p.unverified+' unverified | '+(p.claimed+p.not_tested)+' pending',INNER,9,true)){room(13);text(l,M,y+1,9,true,INK);y+=13;}
+      for(const l of wrap('Only sampled clips are verified. No full-day playback guarantee. Other units are outside this pilot.',INNER,8.5,false)){room(12);text(l,M,y+1,8.5,false,MUTE);y+=12;}
+      if(!rows.length){room(14);text('No pilot targets in this selection.',M,y+1,9,false,MUTE);y+=14;}
+      for(const r of rows){
+        const detail=wrap(playbackDetail(r),INNER-8,8.5,false);
+        room(20+detail.length*11);
+        text(fit(r.unit+'  ·  '+playbackName(r),INNER-130,10,true),M,y+2,10,true,INK);
+        text(playbackWords[r.state],PAGE_W-M,y+2,8.5,true,r.state==='verified'?INK:RED,'r');y+=13;
+        for(const l of detail){text(l,M,y+1,8.5,false,MUTE);y+=11;}
+        rect(M,y+1,INNER,0.6,HAIR);y+=7;
+      }
+      y+=8;
+    }
+  }
 
   /* what needs someone, with what to do */
   const problems = cameras.filter(x => SD_RANK[x.verdict] <= SD_RANK.amber).sort((a, b) => SD_RANK[a.verdict] - SD_RANK[b.verdict] || natural.compare(a.unit, b.unit) || natural.compare(a.camera, b.camera));

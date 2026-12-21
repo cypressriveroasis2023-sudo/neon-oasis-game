@@ -5,6 +5,7 @@ on:
       - 'tech-checks/operations/src/**'
       - 'tech-checks/operations/tests/cos-board-landing.browser.spec.mjs'
       - 'tech-checks/operations/tests/sd-cards.test.mjs'
+      - 'tech-checks/operations/tests/sd-report.test.mjs'
       - 'tech-checks/supabase/functions/cos-sd-check/**'
       - 'tech-checks/operations-host.js'
       - 'tech-checks/verified-it-fleet-host.js'
@@ -36,4 +37,4 @@ jobs:
       - working-directory: tech-checks/operations
         run: npx playwright install --with-deps chromium
       - working-directory: tech-checks/operations
-        run: npm run test:browser -- tests/cos-board-landing.browser.spec.mjs --grep 'dated SD report link|SD cards tab shows service calls first' --project=mobile-390
+        run: npm run test:browser -- tests/cos-board-landing.browser.spec.mjs --grep 'dated SD report link|SD cards tab shows service calls first|SD playback pilot shows' --project=mobile-390

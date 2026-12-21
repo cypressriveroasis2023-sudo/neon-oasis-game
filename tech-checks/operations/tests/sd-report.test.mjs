@@ -137,3 +137,17 @@ test('pending, stale, cached and inconsistent reports stay visibly qualified in 
   const dst = {...report, day:'2026-03-08'};
   assert.equal(sdWarnings(dst, Date.parse('2026-03-09T05:01:00Z')).some(w=>w.includes('yesterday')),false);
 });
+
+test('pilot PDF clearly separates sample playback, empty indexes and unverified reads',async()=>{
+  const day='2026-12-20';
+  const base={id:3,unit:'SPOTTER 221',camera:'Recorder',channel:3,recorder:true,state:'verified',reason:'all_sample_frames_decoded',attempts:2,frames:150,decoded:150,seconds:4.967,width:1920,height:1080};
+  const playback={day,scope:'pilot',rows:[base,{...base,channel:4,state:'unverified',reason:'malformed_rtp_video'},{...base,id:4,unit:'HELIOS 020',recorder:false,channel:0,camera:'Cam 2',state:'no_index',reason:'verified_empty_recording_index',decoded:null,frames:null,seconds:null}]};
+  const pdf=(await pdfText(buildSdPdf({report:{...report,day,playback},group:'all',historical:true,now:Date.parse('2026-12-21T15:00:00Z')}))).join(' ');
+  assert.match(pdf,/RECORDED PLAYBACK - LIMITED PILOT/);
+  assert.match(pdf,/1 verified samples.*1 empty indexes.*1 unverified/);
+  assert.match(pdf,/150 of 150 frames decoded/);
+  assert.match(pdf,/No full-day playback guarantee/);
+  const helios=(await pdfText(buildSdPdf({report:{...report,day,playback},group:'helios',historical:true,now:Date.parse('2026-12-21T15:00:00Z')}))).join(' ');
+  assert.match(helios,/0 verified samples.*1 empty indexes.*0 unverified/);
+  assert.doesNotMatch(helios,/150 of 150 frames decoded/);
+});

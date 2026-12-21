@@ -44,6 +44,7 @@ const PULSE_LAST_UP=new Map<number,number>();
 import {cameraEvidence,checkedUnit,matchingCheck,portIndex,withPortIds} from './cameraEvidence';
 import {RESET_CSS, RESET_GAP_MS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
 import {sdLatestDay, sdLinkTarget} from '../sdCards';
+import {isPlaybackPilotDay,playbackRows,playbackTally,playbackWords,playbackDetail,playbackName} from '../sdPlayback';
 import {SD_GROUPS, SD_GROUP_KEY, SD_JOBS, SD_RANK, SD_WORDS, buildSdPdf, sdDayHours, sdWarnings, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHeadline, sdHoursText, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../sdReport';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
@@ -330,6 +331,17 @@ const SD_CSS = `
 #sdBody .sdacts .sdstat[aria-pressed="true"] .sdgo{background:var(--v);border-color:transparent;color:#10131a}
 @media (max-width:620px){#sdBody .sdacts .sdstat{grid-template-columns:42px minmax(0,1fr) auto;column-gap:10px;padding:8px 10px 8px 8px}#sdBody .sdacts .sdstat b{width:42px;height:42px;font-size:22px}#sdBody .sdacts .sdstat span{font-size:15px}#sdBody .sdacts .sdstat small{font-size:12px}
   #sdBody .sdgroup{padding:9px 9px 10px}#sdBody .sdgroup b{font-size:14.5px}#sdBody .sdgroup span{font-size:11.5px}#sdBody .sdpdf{width:100%}#sdBody .sdreport small{flex-basis:100%}}
+#sdBody .sdplayback{margin:14px 0;padding:14px;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:#141a25;color:#e9eef6}
+#sdBody .sdplayback h3{margin:0 0 5px;font-size:16px;color:#fff}#sdBody .sdplayback p{margin:5px 0 9px;font-size:12.5px;line-height:1.45;color:#aeb8c8}
+#sdBody .sdplayback-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:9px 0}
+#sdBody .sdplayback-count{padding:8px 6px;text-align:center;border:1px solid rgba(255,255,255,.11);border-radius:10px;color:#c9d2e0;font-size:11.5px;line-height:1.2;overflow-wrap:anywhere}
+#sdBody .sdplayback-count b{display:block;font-size:23px;line-height:1.1;margin-bottom:3px;color:var(--playtone,#c9d2e0)}
+#sdBody .sdplayback details>summary{padding:8px 0;cursor:pointer;color:#e6d8b8;font-size:13px;font-weight:750}
+#sdBody .sdplayback-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:10px 0;border-top:1px solid rgba(255,255,255,.12);align-items:start}
+#sdBody .sdplayback-row b{font-size:13.5px;overflow-wrap:anywhere}#sdBody .sdplayback-row .sdplayback-status{font-size:12px;color:var(--playtone,#c9d2e0);font-weight:780}
+#sdBody .sdplayback-row small{grid-column:1;color:#aeb8c8;font-size:12px;line-height:1.4;overflow-wrap:anywhere}#sdBody .sdplayback-row button{grid-column:2;grid-row:1/3;align-self:center}
+#sdBody .sdplayback [data-status="verified"]{--playtone:#63df99}#sdBody .sdplayback [data-status="no_index"]{--playtone:#ff7279}#sdBody .sdplayback [data-status="unverified"]{--playtone:#ffcb67}
+@media(max-width:440px){#sdBody .sdplayback-counts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #sdBody .sdquiets{margin:10px 0 0}
 #sdBody .sdlisthead{margin:16px 2px 8px}
 #sdBody .sdlist{align-items:start}
@@ -5174,7 +5186,7 @@ async function loadSd(){
     const r = await hooks.loadSd();
     if(generation!==SD.readGeneration) return false;
     if(!r || r.ok!==true) return failed(r?.status);
-    if(SD.made && (!SD.day || SD.day===r.data.day) && (r.data.day!==SD.rep?.day || r.data.checkedAt!==SD.rep?.checkedAt)){
+    if(SD.made && (!SD.day || SD.day===r.data.day) && (r.data.day!==SD.rep?.day || r.data.checkedAt!==SD.rep?.checkedAt || JSON.stringify(r.data.playback)!==JSON.stringify(SD.rep?.playback))){
       URL.revokeObjectURL(SD.made.url); SD.made=null;
     }
     SD.rep = r.data; SD.refreshFailed=false;
@@ -5210,7 +5222,7 @@ async function loadSdHistory(){
       SD.historyFailed=true;
       if(r?.status===401 || r?.status===403){ SD.history=null; sdClearFile(); }
     }else{
-      if(SD.history?.checkedAt!==r.data.checkedAt) sdClearFile();
+      if(SD.history?.checkedAt!==r.data.checkedAt || JSON.stringify(SD.history?.playback)!==JSON.stringify(r.data.playback)) sdClearFile();
       SD.history=r.data; SD.historyFailed=false;
     }
   }catch(_){ if(generation!==SD.historyGen) return; SD.historyFailed=true; }
@@ -5277,6 +5289,21 @@ async function sdReportFile(g){
   SD.made={g, name, url, shared};
   if(!shared) toast("Saved to your Downloads folder: "+name);
   drawSd();
+}
+/* Separate recorded sample verification; never changes the storage verdict. */
+function sdPlaybackPanel(report){
+  if(!isPlaybackPilotDay(report.day))return null;
+  const heading=h("h3",{text:"Recorded playback · limited pilot"});
+  if(!report.playback||report.playback.scope!=="pilot")return h("section",{class:"sdplayback","aria-label":"Recorded playback pilot"},heading,h("p",{role:"status",text:"Playback results unavailable. SD recording-index results are still shown."}));
+  const rows=playbackRows(report.playback,u=>SD.g==="all"||(SD.g==="helios")===/^\s*helios(?![a-z])/i.test(u)),p=playbackTally(rows);
+  const tile=(state,count,label)=>h("div",{class:"sdplayback-count","data-status":state},h("b",{text:String(count)}),label);
+  return h("section",{class:"sdplayback","aria-label":"Recorded playback pilot"},heading,
+    h("p",{text:"Actual short sample decode, separate from SD storage. Other units are outside the pilot; a pass does not guarantee the full day's video."+(sdVisibleFailed()?" Showing cached results.":"")}),
+    h("div",{class:"sdplayback-counts"},tile("verified",p.verified,"Verified samples"),tile("no_index",p.no_index,"Empty indexes"),tile("unverified",p.unverified,"Unverified"),tile("pending",p.claimed+p.not_tested,"Pending")),
+    rows.length?h("details",null,h("summary",{text:"View "+rows.length+" playback targets"}),...rows.map(x=>h("div",{class:"sdplayback-row","data-status":x.state},
+      h("div",null,h("b",{text:x.unit+" · "+playbackName(x)}),h("div",{class:"sdplayback-status",text:playbackWords[x.state]})),
+      h("small",{text:playbackDetail(x)+(x.attempts?" · "+x.attempts+" attempt"+(x.attempts===1?"":"s"):"")}),
+      h("button",{class:"sdopen",type:"button","aria-label":"Open "+x.unit,onclick:()=>openByName(x.unit,true)},"Open unit")))):h("p",{text:"No playback pilot targets in this selection."}));
 }
 function drawSd(){
   const box=$("sdBody"); if(!box) return;
@@ -5401,6 +5428,7 @@ function drawSd(){
       h("p",{class:"sdmeta",text:["COS reads storage and recording lists. A live picture does not verify recorded playback.", Number.isFinite(Date.parse(r.checkedAt)) ? "Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "",
         SD.g==="all" && c.underWeek ? c.underWeek+" with estimated retention under a week." : "",
         r.mailed ? "A report for this day was emailed." : ""].filter(Boolean).join(" ")})),
+    ...[sdPlaybackPanel(r)].filter(Boolean),
     h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+list.length+" "+(SD.g==="helios"?"Helios ":"")+"unit"+(list.length===1?"":"s")),
       SD.f!=="all" ? h("button",{class:"sdall",type:"button",onclick:()=>{ SD.f="all"; drawSd(); }},"Show all "+mine.length) : null),
     /* James, 17 Dec 2026: "what does 15 of 24 hrs mean?" One line says what the ring is. */
