@@ -4,8 +4,8 @@
 // Desk: the month on the left, the holiday on the right. Phone: the month, then the holiday below it.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
-import {approveHoliday, cancelHoliday, holidayDetail, listHolidays, prepareHoliday, saveHoliday, testHoliday} from './holidayCal';
-import {addDays, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidaySite} from './holidayCalModel';
+import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, prepareHoliday, saveHoliday, setHolidayCameras, testHoliday} from './holidayCal';
+import {addDays, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
 
 type Props = {owner: boolean};
 type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string};
@@ -17,7 +17,8 @@ export default function HolidayCalendar({owner}: Props) {
   const [today, setToday] = useState(() => new Date().toISOString().slice(0, 10));
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [picked, setPicked] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{holiday: Holiday; sites: HolidaySite[]} | null>(null);
+  const [detail, setDetail] = useState<HolidayDetail | null>(null);
+  const [poll, setPoll] = useState(0);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState<{text: string; bad?: boolean} | null>(null);
@@ -42,7 +43,14 @@ export default function HolidayCalendar({owner}: Props) {
     let live = true;
     void holidayDetail(picked).then(r => { if (live) setDetail(r.ok ? r.data : null); });
     return () => { live = false; };
-  }, [picked, list]);
+  }, [picked, list, poll]);
+  // While a check runs, read the results again every 8 seconds.
+  const checking = !!detail?.check?.pending;
+  useEffect(() => {
+    if (!checking) return;
+    const t = setTimeout(() => setPoll(n => n + 1), 8000);
+    return () => clearTimeout(t);
+  }, [checking, poll]);
 
   const holidays = list ?? [];
   const problem = form ? formProblem(form, holidays, today) : null;
@@ -85,6 +93,13 @@ export default function HolidayCalendar({owner}: Props) {
 
   const phase = sel ? phaseOf(sel, today) : null;
   const sites = (detail?.holiday.label === sel?.label ? detail?.sites : null) ?? [];
+  const cams = detail?.holiday.label === sel?.label ? detail?.cameras : undefined;
+  const check = detail?.holiday.label === sel?.label ? detail?.check ?? null : null;
+  const problems = check && !check.pending ? sites.filter(s => check.sites[s.site]?.mark === 'bad' || check.sites[s.site]?.mark === 'warn') : [];
+  const live = sel && sel.status !== 'cancelled' && sel.status !== 'done';
+  // Christmas / New Year with its camera jobs off still needs James: say so on the card.
+  const shownPhase = sel?.legacy && cams && !cams.on ? {word: 'Needs your OK', tone: 'gold' as const, next: 'Camera changes are off. Press Check now, then Turn on camera changes.'} : phase;
+  const checkNow = () => void run('check', async () => { const r = await checkHolidayNow(sel!.label); if (r.ok) setPoll(n => n + 1); return r; }, 'Checking now. Results show below in a minute or two. Nothing is changed.');
   const shown = sites.filter(s => !find.trim() || (s.site + ' ' + s.units.join(' ') + ' ' + s.contacts.join(' ')).toLowerCase().includes(find.trim().toLowerCase()));
 
   return <section className='hcal' aria-label='Holiday calendar'>
@@ -150,9 +165,9 @@ export default function HolidayCalendar({owner}: Props) {
         : <div className='hcal-card' aria-label={sel.name}>
           <div className='hcal-head'>
             <div><small>{dayWords(sel.holiday_date)}</small><h3>{sel.name}</h3></div>
-            <span className={'hcal-chip ' + phase!.tone}>{phase!.word}</span>
+            <span className={'hcal-chip ' + shownPhase!.tone}>{shownPhase!.word}</span>
           </div>
-          <p className='hcal-next'>{phase!.next}</p>
+          <p className='hcal-next'>{shownPhase!.next}</p>
           <ol className='hcal-steps'>
             <li className={sel.sent_at ? 'done' : ''}><b>Form email</b><span>{dayWords(sel.send_on)}{sel.sent_at ? ' · sent' : ''}</span></li>
             <li className={sel.reminded_at ? 'done' : ''}><b>Reminder</b><span>{dayWords(sel.reminder_on)}{sel.reminded_at ? ' · sent' : ''}</span></li>
@@ -169,6 +184,31 @@ export default function HolidayCalendar({owner}: Props) {
             {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' className='hcal-danger' disabled={!!busy}
               onClick={() => arm === 'cancel' ? void run('cancel', () => cancelHoliday(sel.label), `${sel.name} is cancelled. Nothing was sent.`) : setArm('cancel')}>{arm === 'cancel' ? 'Tap again to cancel it' : 'Cancel holiday'}</button>}
           </div>}
+          {live && cams && <div className={'hcal-cams' + (cams.on ? ' on' : '')} aria-label='Camera changes'>
+            <div className='hcal-cams-head'>
+              <div><h4>Camera changes</h4>
+                <p>{cams.on ? 'On: COS switches each site at the times below and puts it back by itself.' : cams.some ? 'Partly on. Turn it on again, or stop it.' : 'Off: nothing on the cameras will change until this is on.'}</p></div>
+              <span className={'hcal-chip ' + (cams.on ? 'green' : cams.some ? 'gold' : 'grey')}>{cams.on ? 'On' : cams.some ? 'Partly on' : 'Off'}</span>
+            </div>
+            <ul className='hcal-switches'>{cams.switches.map(w => <li key={w.what}><b>{w.what}</b><span>{w.when}</span><small>{w.retry}</small></li>)}</ul>
+            <div className='hcal-actions'>
+              <button type='button' className='hcal-gold' disabled={!!busy || checking} onClick={checkNow}>{busy === 'check' || checking ? 'Checking…' : 'Check now'}</button>
+              {owner && !cams.on && <button type='button' className='hcal-go' disabled={!!busy}
+                onClick={() => arm === 'cams-on' ? void run('cams', () => setHolidayCameras(sel.label, true), 'Camera changes are on. COS switches each site at its time and puts it back by itself.') : setArm('cams-on')}>
+                {busy === 'cams' ? 'Turning on…' : arm === 'cams-on' ? 'Tap again to turn on' : 'Turn on camera changes'}</button>}
+              {owner && cams.some && <button type='button' className='hcal-danger' disabled={!!busy}
+                onClick={() => arm === 'cams-off' ? void run('cams', () => setHolidayCameras(sel.label, false), 'Camera changes are off. Nothing more will switch.') : setArm('cams-off')}>
+                {busy === 'cams' ? 'Stopping…' : arm === 'cams-off' ? 'Tap again to stop' : 'Stop camera changes'}</button>}
+            </div>
+            <p className='hcal-quiet'>Check now reads every camera and Watchful site without changing anything{check ? '' : ', then shows each site below'}. Watchful entries for answered sites are kept up to date every 15 minutes.</p>
+          </div>}
+          {live && check && <div className={'hcal-check' + (check.pending ? ' pending' : problems.length ? ' bad' : ' ok')} role='status' aria-label='Check results'>
+            <b>{check.pending ? 'Checking…' : `Checked ${centralWords(check.at)}`}</b>
+            <span>{checkWords(check)}</span>
+            {!check.pending && problems.length > 0 && <ul className='hcal-problems'>{problems.map(s => <li key={s.site}><strong>{s.site}</strong>
+              {check.sites[s.site].lines.filter(l => !l.startsWith('✅')).map(l => <span key={l}>{l}</span>)}</li>)}</ul>}
+            {!check.pending && check.other.length > 0 && <ul className='hcal-problems'><li><strong>Not on any site's list</strong>{check.other.map(l => <span key={l}>{l}</span>)}</li></ul>}
+          </div>}
           {sel.counts && <div className='hcal-tiles'>
             <div><b>{sel.counts.sites}</b><span>Sites</span></div>
             <div><b>{sel.counts.answered}</b><span>Answered</span></div>
@@ -180,7 +220,7 @@ export default function HolidayCalendar({owner}: Props) {
           {sites.length > 0 && <>
             <div className='hcal-sites-head'><h4>Sites</h4><input type='search' placeholder='Find a site, unit or contact' value={find} onChange={e => setFind(e.target.value)} aria-label='Find a site'/></div>
             <ul className='hcal-sites'>{shown.map(s => <li key={s.site} className={'st-' + choiceWords(s).toLowerCase().replace(/\s+/g, '-')}>
-              <details><summary><strong>{s.site}</strong><span className='hcal-ans'>{choiceWords(s)}</span></summary>
+              <details><summary>{check && !check.pending && check.sites[s.site] && <i className={'hcal-mark ' + check.sites[s.site].mark} aria-label={check.sites[s.site].mark === 'bad' ? 'Problem' : check.sites[s.site].mark === 'warn' ? 'Watch' : check.sites[s.site].mark === 'ok' ? 'Good' : 'Nothing to do'}/>}<strong>{s.site}</strong><span className='hcal-ans'>{choiceWords(s)}</span></summary>
                 <div className='hcal-site-more'>
                   {s.answer && <p><b>Answer:</b> {s.answer.text}{s.answer.by ? ` · ${s.answer.by}` : ''}</p>}
                   {s.own?.start && <p><b>Their times:</b> {timeWords(s.own.start)} to {timeWords(s.own.end!)}</p>}
@@ -189,6 +229,7 @@ export default function HolidayCalendar({owner}: Props) {
                   {s.watchful && <p><b>Watchful:</b> {s.watchful.action.replace(/_/g, ' ')}</p>}
                   {s.cameras && <p><b>Cameras:</b> {s.cameras.on} of {s.cameras.total} on 24/7 · {s.cameras.back} back to normal</p>}
                   {s.note && <p className='hcal-quiet'>{s.note}</p>}
+                  {check && !check.pending && check.sites[s.site] && <div className='hcal-site-check'><b>Check {centralWords(check.at)}</b>{check.sites[s.site].lines.map(l => <span key={l}>{l}</span>)}</div>}
                 </div></details></li>)}</ul>
           </>}
           {sites.length === 0 && !sel.legacy && <p className='hcal-quiet'>{sel.prepared_at ? 'No sites on the list.' : `The site list is built from the last holiday's contacts ${dayWords(addDays(sel.send_on, -2))}, leaving out anyone who asked off.`}</p>}

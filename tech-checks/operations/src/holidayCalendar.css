@@ -121,3 +121,33 @@
 @media (max-width:560px){#root#root .hcal .hcal-form fieldset.hcal-times{grid-template-columns:1fr}#root#root .hcal .hcal-form fieldset{grid-template-columns:1fr 1fr}}
 .hcal-warn{margin:4px 0 0;padding:10px 12px;border-radius:10px;background:rgba(208,26,0,.16);border:1px solid rgba(255,120,100,.45);color:#ffb4a6;font-size:14px}
 .hcal-warn.soft{background:rgba(216,191,138,.12);border-color:rgba(216,191,138,.4);color:#ecd9ae}
+
+/* Camera and Watchful changes: the switch, its times, Check now and the results (21 Dec 2026). */
+.hcal-cams{border:1px solid var(--hc-edge);border-radius:14px;padding:12px 14px;margin:12px 0;background:rgba(255,255,255,.02)}
+.hcal-cams.on{border-color:rgba(127,220,143,.45)}
+.hcal-cams-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.hcal-cams h4{margin:0 0 4px;font-size:15px}
+.hcal-cams-head p{margin:0;color:var(--hc-mute);font-size:14px;line-height:1.45}
+.hcal-switches{list-style:none;margin:10px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px}
+.hcal-switches li{border:1px solid var(--hc-edge);border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.hcal-switches b{font-size:13px}.hcal-switches span{font-size:14px;color:var(--hc-lux)}.hcal-switches small{font-size:12px;color:var(--hc-mute)}
+.hcal-check{border-radius:14px;padding:12px 14px;margin:0 0 12px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--hc-edge)}
+.hcal-check.ok{border-color:rgba(127,220,143,.5);background:rgba(127,220,143,.06)}
+.hcal-check.bad{border-color:rgba(255,138,120,.55);background:rgba(255,138,120,.07)}
+.hcal-check.pending{border-color:rgba(216,191,138,.5);background:rgba(216,191,138,.06)}
+.hcal-check>span{color:var(--hc-mute);font-size:14px}
+.hcal-problems{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.hcal-problems li{border-top:1px solid var(--hc-edge);padding-top:6px;display:flex;flex-direction:column;gap:2px;font-size:14px;min-width:0;overflow-wrap:anywhere}
+.hcal-mark{flex:none;width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:8px;background:#6b7383}
+.hcal-mark.ok{background:#7fdc8f}.hcal-mark.warn{background:#e6c977}.hcal-mark.bad{background:#ff6b57}
+.hcal-site-check{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--hc-edge);padding-top:6px;margin-top:6px;font-size:14px;overflow-wrap:anywhere}
+.hcal-site-check b{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--hc-mute)}
+#root#root .hcal .hcal-actions button.hcal-go{background:rgba(127,220,143,.12)!important;color:#9ff0ab!important;border-color:rgba(127,220,143,.5)!important;font-weight:700}
+#root#root .hcal .hcal-actions .hcal-danger{color:#ff8a78!important;border-color:rgba(255,138,120,.4)!important}
+@media (max-width:560px){
+  .hcal-cams .hcal-actions button{flex:1 1 100%}
+  .hcal-switches{grid-template-columns:1fr}
+}
+.hcal-sites summary{align-items:center}
+.hcal-sites summary strong{flex:1;min-width:0;text-align:left}
+.hcal-sites summary .hcal-mark{margin-right:0}
