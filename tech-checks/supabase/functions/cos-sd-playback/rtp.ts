@@ -45,3 +45,14 @@ export function fragment(payload:Uint8Array,hevc:boolean){
   const header=hevc?new Uint8Array([(payload[0]&129)|(type<<1),payload[1]]):new Uint8Array([(payload[0]&224)|type]);
   return {start,end,header,payload:payload.slice(offset)};
 }
+
+// Stop on a complete preceding sample, not merely the next raw timestamp.
+// The caller has already verified packet integrity up to this boundary;
+// malformed or discontinuous packets remain held by the final gate.
+export function completeSample(ticks:number[],next:number,seconds:number){
+  if(ticks.length<6||next-ticks[0]<seconds*90000)return false;
+  const sorted=[...ticks].sort((a,b)=>a-b);
+  if(sorted.some((t,i)=>i>0&&(t-sorted[i-1]<=0||t-sorted[i-1]>45000)))return false;
+  const duration=(sorted.at(-1)!-sorted[0])/90000;
+  return duration>=seconds-0.25&&duration<=seconds+0.75;
+}

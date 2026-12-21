@@ -1,7 +1,7 @@
 // Pilot-only bounded copy of COS Camera Desk replay; no media output.
 // RTSP replay -> MP4 for the Camera Desk. Copied from incident-clip (11 Dec 2026). Read-only: DESCRIBE/SETUP/PLAY/TEARDOWN.
 import { crypto } from "jsr:@std/crypto@1";
-import { videoMedia, parseRtp, unwrap90k, consecutive, aggregate, fragment } from './rtp.ts';
+import { videoMedia, parseRtp, unwrap90k, consecutive, aggregate, fragment, completeSample } from './rtp.ts';
 import { avcExtensionSignal } from '../cos-camera-desk/replayAccessUnits.ts';
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -49,7 +49,10 @@ export async function pullClip(host: string, port: number, replayPath: string, t
   const t0 = Date.now(); const deadline = t0 + budgetMs;
   // one read buffer for the whole pull (12 Dec 2026: a fresh 512 KB buffer per read ran a 30 s 4K clip out of CPU time)
   const rd = new Uint8Array(262144);
-  let bytes = 0, lost = false, parameterChange = false, malformed = false; let priorSeq: number | undefined; let priorSsrc: number | undefined;
+  let bytes = 0, lost = false, parameterChange = false, malformed = false; const rtpErrors:Record<string,number>={};
+  const count=(kind:string)=>{rtpErrors[kind]=(rtpErrors[kind]??0)+1;};
+  const mark=(kind:string)=>{malformed=true;count(kind);};
+  let priorSeq: number | undefined; let priorSsrc: number | undefined;
   const fill = async () => {
     // Investigation playback retains a view of unread bytes. Append fragmented
     // reads in place, compacting only at the end. Saved NALs own their bytes.
@@ -138,17 +141,17 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     const update = (old:Uint8Array|null,n:Uint8Array) => {if(started&&changed(old,n))parameterChange=true;return n;};
     const pushNal = (n: Uint8Array, ts: number) => {
       if (enough) return;
-      if(n.length<(hevc?2:1)||(n[0]&128)){malformed=true;return;}
+      if(n.length<(hevc?2:1)||(n[0]&128)){mark("invalid_nal_header");return;}
       const nt=hevc?(n[0]>>1)&63:n[0]&31;
       if(hevc){
         if(nt===32){vps=update(vps,n);return;}
         if(nt===33){sps=update(sps,n);return;}
         if(nt===34){pps=update(pps,n);return;}
-        if(nt>=48){malformed=true;return;}
+        if(nt>=48){mark("nested_or_unknown_nal");return;}
         if(nt>=32)return;
       }else{
         if(avcExtensionSignal(n)||(nt===21&&(!sps||![77,100].includes(sps[1]))))avcExtensions=true;
-        if(nt>=24||nt===0){malformed=true;return;}
+        if(nt>=24||nt===0){mark("nested_or_unknown_nal");return;}
         if(nt===7){sps=update(sps,n);return;}
         if(nt===8){pps=update(pps,n);return;}
         if(nt<1||nt>5)return;
@@ -159,7 +162,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       ts=unwrap90k(priorPicture,ts);
       if(!cur||cur.ts!==ts){
         if(firstPicture===undefined)firstPicture=ts;
-        if(!recorder&&ts-firstPicture>=seconds*90000){enough=true;return;}
+        if(ts-firstPicture>=seconds*90000&&completeSample(aus.map(a=>a.ts),ts,seconds)){enough=true;return;}
         priorPicture=ts;
         cur={ts,nals:[],key:false};aus.push(cur);
       }
@@ -167,58 +170,59 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     };
     while (true) {
       if (buf.length < 4) { await fill(); continue; }
-      if (buf[0] !== 0x24) { const s2 = dec.decode(buf.subarray(0, Math.min(buf.length, 2000))); const he = s2.indexOf("\r\n\r\n"); if (he < 0) { await fill(); continue; } const cl = Number((s2.match(/content-length:\s*(\d+)/i) || [])[1] || 0); buf = buf.subarray(he + 4 + cl); continue; }
+      if (buf[0] !== 0x24) { const s2 = dec.decode(buf.subarray(0, Math.min(buf.length, 2000))); const he = s2.indexOf("\r\n\r\n"); if (he < 0) { await fill(); continue; } const cl = Number((s2.match(/content-length:\s*(\d+)/i) || [])[1] || 0); if(buf.length<he+4+cl){await fill();continue;} buf = buf.subarray(he + 4 + cl); continue; }
       const chn = buf[1], len = (buf[2] << 8) | buf[3];
       if (buf.length < 4 + len) { await fill(); continue; }
       const pkt = buf.subarray(4, 4 + len); buf = buf.subarray(4 + len);
       if(chn!==videoChannel)continue;
       const r=parseRtp(pkt);
-      if(!r){malformed=true;continue;}
-      if(r.pt!==media.pt){if(priorSsrc===r.ssrc)malformed=true;continue;}
+      if(!r){mark("invalid_rtp_header");continue;}
+      if(r.pt!==media.pt){if(priorSsrc===r.ssrc)mark("unexpected_payload_type");continue;}
       if(priorSeq!==undefined&&(!consecutive(priorSeq,r.seq)||priorSsrc!==r.ssrc)){
-        if(started)lost=true;
+        if(started){lost=true;count(priorSsrc!==r.ssrc?"ssrc_changed":"sequence_gap");}
         fu=[];fuTs=undefined;fuHeader=undefined;
       }
       priorSeq=r.seq;priorSsrc=r.ssrc;
       const pl=r.payload;
-      if(pl.length<(hevc?2:1)){malformed=true;continue;}
+      if(pl.length<(hevc?2:1)){mark("short_video_payload");continue;}
       const kind=hevc?(pl[0]>>1)&63:pl[0]&31;
       if(kind===(hevc?49:28)){
         const f=fragment(pl,hevc);
-        if(!f){malformed=true;fu=[];continue;}
+        if(!f){mark("invalid_fragment_header");fu=[];continue;}
         if(f.start){
-          if(fu.length)malformed=true;
+          if(fu.length)mark("fragment_restarted");
           fu=[f.header];fuTs=r.ts;fuHeader=f.header;
         }
         if(!fu.length||fuTs!==r.ts||!fuHeader||f.header.some((v,i)=>v!==fuHeader![i])){
           // A replay may begin mid-fragment, before the first key picture.
-          if(started||fu.length)malformed=true;
+          if(started||fu.length)mark("fragment_without_matching_start");
           fu=[];continue;
         }
         fu.push(f.payload);
         if(f.end){pushNal(cat(fu),r.ts);fu=[];fuHeader=undefined;fuTs=undefined;}
       }else{
-        if(fu.length){malformed=true;fu=[];}
+        if(fu.length){mark("fragment_interrupted");fu=[];}
         if(kind===(hevc?48:24)){
           const nals=aggregate(pl,hevc?2:1,hevc?2:1);
-          if(!nals){malformed=true;continue;}
+          if(!nals){mark("invalid_aggregate");continue;}
           for(const n of nals)pushNal(n,r.ts);
         }else if(hevc?kind<48:kind>=1&&kind<=23)pushNal(pl.slice(),r.ts);
-        else malformed=true;
+        else mark("unsupported_packet_type");
       }
-      // a recorder's frame clock jumps; it ends the window given in its address itself, so only a camera stops on the clock
-      if (!recorder && enough) break;
+      // A recorder can oversend its requested time window. Stop only after
+      // the preceding contiguous ~five-second picture sample is complete.
+      if (enough) break;
       if (aus.length > seconds * 90 + 180) { stopReason = "unreliable playback clock"; break; }
       if (recorder && aus.length > seconds * 40) {stopReason="picture budget";break;}
       if (Date.now() > deadline - 1500) { stopReason = "time budget"; break; }
     }
-    if(fu.length&&!enough)malformed=true;
+    if(fu.length&&!enough)mark("incomplete_fragment");
     try { await conn.write(enc.encode(`TEARDOWN ${cb} RTSP/1.0\r\nCSeq: ${++cseq}\r\nSession: ${session}\r\n\r\n`)); } catch { /* */ }
   } catch (e) {
     stopReason = String((e as any)?.message || e);
     // a recorder closing or going quiet after sending its window is the normal end
     if (recorder && aus.length && /closed the stream|stopped sending/.test(stopReason)) stopReason = "window ended";
   } finally { try { conn.close(); } catch { /* */ } }
-  if(fu.length)malformed=true;
-  return { aus, sps, pps, vps, hevc, avcExtensions, width, height, playHead, stopReason, bytes, lost, malformed, parameterChange, wallMs: Date.now() - t0 };
+  if(fu.length&&!rtpErrors.incomplete_fragment)mark("incomplete_fragment");
+  return { aus, sps, pps, vps, hevc, avcExtensions, width, height, playHead, stopReason, bytes, lost, malformed, rtpErrors, parameterChange, wallMs: Date.now() - t0 };
 }
