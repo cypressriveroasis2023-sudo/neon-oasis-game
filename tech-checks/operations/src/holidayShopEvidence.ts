@@ -10,6 +10,9 @@ export const SHOP_DEVICES = [
   {id: 38, name: 'SolarSpotter 058 CAM 3', model: 'ALI-PB50-LUAIS'},
   {id: 37, name: 'SolarSpotter 058 CAM 4', model: 'ALI-PB50-LUAIS'},
 ] as const;
+// Owner's Dec 21 shop pilot is explicitly cameras 2–4; camera 1 has a failing stream.
+// Keep the full roster for identity checking and full-unit evidence, never interpret a partial test as 4/4.
+export const SHOP_PILOT_DEVICES = SHOP_DEVICES.filter(d => d.id !== 40);
 export const SHOP_KEYS = ['motion', 'motionGrid', 'motionPlan', 'motionLink', 'intrusion', 'intrusionAreas', 'intrusionPlan', 'intrusionLink', 'arming'];
 export type ShopRead = Record<number, CamSettings | undefined>;
 export type ShopRow = {
@@ -222,8 +225,9 @@ function canonical(v: unknown): unknown {
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
-export function shopCheck(current: ShopRead, before?: ShopRead, now = Date.now()): ShopRow[] {
-  return SHOP_DEVICES.map(device => {
+export function shopCheck(current: ShopRead, before?: ShopRead, now = Date.now(), scope: 'full' | 'working-pilot' = 'full'): ShopRow[] {
+  const devices = scope === 'working-pilot' ? SHOP_PILOT_DEVICES : SHOP_DEVICES;
+  return devices.map(device => {
     const row = inspect(current, device, now);
     if (!before) return row;
     row.comparison = 'unknown';
