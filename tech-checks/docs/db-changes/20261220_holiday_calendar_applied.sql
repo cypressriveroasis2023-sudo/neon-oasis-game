@@ -138,3 +138,10 @@ alter table public.holiday_schedule_choices drop constraint holiday_schedule_cho
 alter table public.holiday_schedule_choices add constraint holiday_schedule_choices_choice_check
   check (choice = any (array['24h_day1','24h_day2','24h_both','normal','no_response','closed_christmas','closed_both_holidays','closed_whole_break','closed']));
 -- rollback of this one: the same without 'closed' (only once no row uses it).
+
+-- 20 Dec 2026 ~00:45 UTC 21 Dec (James: "the snipers will get changed in watchful and I can have the IT guys change the camera time"),
+-- migration holiday_calendar_it_list_at. COS cannot change Sniper / CAM V schedules, so the day after answers are due
+-- holiday-cal emails IT@ (cc James, Jacob) the Snipers / CAM Vs at sites that chose closed, with each site's window;
+-- the apply / restore reports repeat the list ("set if not done yet" / "put back now").
+alter table public.holiday_calendar add column if not exists it_list_at timestamptz;
+-- Rollback: alter table public.holiday_calendar drop column it_list_at;  (redeploy the holiday-cal loader pinned to 6f90dc2 first)
