@@ -2,7 +2,7 @@
 // report, "recorded, but no video comes out" from the Video Wall's last picture, and the PDF made on the phone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildSdPdf, inSdGroup, isHelios, sdGroupCameras, sdGroupOf, sdHeadline, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../src/sdReport.ts';
+import {buildSdPdf, sdWarnings, sdDayHours, sdHoursText, inSdGroup, isHelios, sdGroupCameras, sdGroupOf, sdHeadline, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../src/sdReport.ts';
 
 const NOW = Date.parse('2026-12-17T14:00:00Z');
 const cam = (id, unit, camera, verdict, extra = {}) => ({id, unit, camera, placement: 'FIELD', customer: 'Fixture site', verdict, reason: verdict === 'green' ? '24 h recorded · 238 GB card' : 'Fixture reason',
@@ -31,21 +31,21 @@ test('a Helios is a unit whose name starts with Helios; the three groups split t
 test('with no Wall answer the tally is the nightly report\'s own counts', () => {
   const t = sdTally(sdRows(cameras, null, NOW));
   for (const k of ['red', 'offline', 'login', 'amber', 'green', 'grey']) assert.equal(t[k], report.counts[k], k);
-  assert.equal(t.novideo, 0); assert.equal(t.need, 4); assert.equal(t.checked, 8); assert.equal(t.units, 7);
+  assert.equal(t.novideo, 0); assert.equal(t.need, 4); assert.equal(t.eligible, 8); assert.equal(t.units, 7);
 });
 
-test('a camera that lists recordings but gives the Wall no video is not Good', () => {
+test('a failed live picture prompts verification without claiming playback failed', () => {
   const rows = sdRows(cameras, wall, NOW), by = id => rows.find(x => x.id === id);
   assert.equal(by(2).verdict, 'novideo'); assert.equal(by(3).verdict, 'novideo');
-  assert.match(by(2).reason, /card lists 24 h recorded, but no video comes out .*stopped sending video.*Last picture: never\./);
+  assert.match(by(2).reason, /Recording list shows 24 h.*Live picture failed .*stopped sending video.*Last picture: unknown\./);
   assert.match(by(3).reason, /Last picture: Dec 14/);
-  assert.match(by(2).todo, /restart the router/);
+  assert.match(by(2).todo, /test recorded playback/);
   assert.equal(by(5).verdict, 'green'); assert.equal(by(5).videoOk, true);
   assert.equal(by(1).verdict, 'red');   // a camera with a job already keeps it
   const helios = sdTally(sdGroupCameras(rows, 'helios'));
-  assert.deepEqual([helios.green, helios.novideo, helios.amber, helios.grey, helios.need, helios.checked], [1, 2, 1, 1, 3, 4]);
-  assert.deepEqual(sdHeadline(helios, 'helios'), {count: '1 of 4', rest: ' Helios cameras recorded all day', ok: false});
-  assert.equal(sdHeadline(sdTally(rows), 'all').rest, ' field cameras recorded all day');
+  assert.deepEqual([helios.green, helios.novideo, helios.amber, helios.grey, helios.need, helios.eligible], [1, 2, 1, 1, 3, 4]);
+  assert.deepEqual(sdHeadline(helios, 'helios'), {count: '1 of 4', rest: ' Helios checks passed', ok: false});
+  assert.equal(sdHeadline(sdTally(rows), 'all').rest, ' checks passed');
 });
 
 test('offline now, a refused password, a shop unit, an old try or a recent picture are not "no video"', () => {
@@ -80,10 +80,10 @@ test('the Helios report file is a real PDF holding only Helios units', async () 
   assert.equal(new TextDecoder('latin1').decode(bytes.slice(0, 8)), '%PDF-1.4');
   const pages = await pdfText(bytes), all = pages.join(' ');
   assert.match(all, /HELIOS SD CARD REPORT/); assert.match(all, /Recordings for Wednesday, Dec 16, 2026/);
-  assert.match(all, /1 of 4 Helios cameras recorded all day\./); assert.match(all, /NEEDS SOMEONE \(3\)/); assert.match(all, /NO VIDEO OUT/);
-  assert.match(all, /EVERY CAMERA \(5 ON 3 UNITS\)/); assert.match(all, /HELIOS 013/); assert.match(all, /In the shop/);
+  assert.match(all, /1 of 4 Helios checks passed\./); assert.match(all, /NEEDS SOMEONE \(3\)/); assert.match(all, /NO PICTURE/);
+  assert.match(all, /ALL ENTRIES \(5 ON 3 UNITS\)/); assert.match(all, /HELIOS 013/); assert.match(all, /In the shop/);
   assert.doesNotMatch(all, /SPOTTER|RANGER/);
-  assert.equal((all.match(/What to do: Footage cannot be pulled/g) || []).length, 1);   // once for the unit, not per camera
+  assert.equal((all.match(/What to do: Request a new live picture/g) || []).length, 1);   // once for the unit, not per camera
   assert.match(pages.at(-1), /Page \d of \d/);
   assert.equal(sdReportFileName('helios', '2026-12-16'), 'COS SD report - Helios - 2026-12-16.pdf');
 });
@@ -91,9 +91,47 @@ test('the report without Helios leaves every Helios out, and a long report runs 
   const many = Array.from({length: 180}, (_, i) => cam(100 + i, 'SPOTTER ' + String(100 + Math.floor(i / 2)), 'SPOTTER ' + (100 + Math.floor(i / 2)) + ' / Cam ' + (i % 2 + 1), 'green'));
   const pages = await pdfText(buildSdPdf({report: {...report, cameras: [...cameras, ...many]}, group: 'rest', wall, now: NOW}));
   assert.ok(pages.length >= 4);
-  assert.doesNotMatch(pages.join(' '), /HELIOS \d/); assert.match(pages[0], /SD CARD REPORT, ALL BUT HELIOS/); assert.match(pages[0], /SEND A TECH/);
+  assert.doesNotMatch(pages.join(' '), /HELIOS \d/); assert.match(pages[0], /SD CARD REPORT, ALL BUT HELIOS/); assert.match(pages[0], /PRIORITY/);
   for (const p of pages.slice(1)) { assert.match(p, /UNIT\s+CAMERA\s+SITE/); assert.match(p, /Page \d+ of \d+/); }
   assert.match(pages.join(' '), /SPOTTER 006 +HDC-4 .*932 GB\*/);   // a recorder's drive is starred
   const logo = {jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), width: 4, height: 2};
   assert.ok(new TextDecoder('latin1').decode(buildSdPdf({report, group: 'all', logo, now: NOW})).includes('/DCTDecode'));
+});
+
+test('recording duration never rounds up to an entire day and Central days reflect DST', () => {
+  assert.equal(sdHoursText(86399), '23:59');
+  assert.equal(sdHoursText(85800), '23:50');
+  assert.equal(sdHoursText(3600), '1 h');
+  assert.equal(sdHoursText(1), '<1 min');
+  assert.equal(sdHoursText(0), '0 h');
+  assert.equal(sdHoursText(null), '-');
+  assert.equal(sdDayHours('2026-03-08'), 23);
+  assert.equal(sdDayHours('2026-03-09'), 24);
+  assert.equal(sdDayHours('2026-11-01'), 25);
+});
+
+test('a failed picture never conceals a warning or falsely diagnoses a storage fault', () => {
+  const warning = cam(2, 'HELIOS 020', '2', 'amber', {reason:'Unable to read storage', todo:'Verify access.', cause:'camera', found:'Access refused.'});
+  const row = sdRows([warning], wall, NOW)[0];
+  assert.match(row.reason, /Unable to read storage.*Live picture failed/);
+  assert.equal(row.todo, warning.todo); assert.equal(row.cause, warning.cause); assert.equal(row.found, warning.found);
+  assert.equal(row.verdict, 'amber'); assert.equal(row.videoOk, false);
+  const totals = sdTally([row]);
+  assert.equal(totals.need, 1); assert.equal(totals.unverified, 1); assert.equal(totals.eligible, 1);
+  const future = new Date(NOW+3600000).toISOString();
+  const futureRow = sdRows([cameras[1]], [seen(2, {ok:false, takenAt:future, triedAt:future})], NOW)[0];
+  assert.equal(futureRow.videoOk, null); assert.equal(futureRow.videoAt, null); assert.equal(futureRow.verdict, 'green');
+});
+
+test('pending, stale, cached and inconsistent reports stay visibly qualified in the exported file', async () => {
+  assert.deepEqual(sdWarnings(report, NOW), []);
+  const stale = {...report, day: '2026-12-11', counts: {...report.counts, notChecked: 1, green: 3}};
+  const warnings = sdWarnings(stale, NOW, true);
+  assert.equal(warnings.length, 4);
+  const pdf = (await pdfText(buildSdPdf({report:stale, group:'helios', cached:true, now:NOW}))).join(' ');
+  for (const w of warnings) assert.ok(pdf.includes(w), w);
+  assert.match(pdf, /Playback was not tested/);
+  assert.doesNotMatch(pdf, /Nothing to do|recorded all day/);
+  const dst = {...report, day:'2026-03-08'};
+  assert.equal(sdWarnings(dst, Date.parse('2026-03-09T05:01:00Z')).some(w=>w.includes('yesterday')),false);
 });

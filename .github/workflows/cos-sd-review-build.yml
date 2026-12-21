@@ -1,0 +1,36 @@
+name: SD review build
+on:
+  push:
+    branches: [cos/sd-verified-nightly-20261220-build]
+permissions:
+  contents: read
+jobs:
+  sd-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    defaults:
+      run:
+        working-directory: tech-checks/operations
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --import tsx --test tests/sd-cards.test.mjs tests/sd-report.test.mjs
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Collect only the reviewed distribution changes
+        run: |
+          git add -A dist
+          git diff --cached --name-status --no-renames -- dist
+          git diff --cached --binary --no-renames -- dist > ../../sd-build.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cos-sd-built-files
+          path: sd-build.patch
+          retention-days: 1
+      - run: npx playwright install chromium --with-deps
+      - run: npx playwright test --config tests/playwright.config.mjs cos-board-landing.browser.spec.mjs --grep 'the SD cards tab' --workers=1 --retries=0
