@@ -9,7 +9,7 @@ const H=(o)=>({label:'memorial_day_2027',name:'Memorial Day',holiday_date:'2027-
   status:'planned',legacy:false,cameras_on:true,prepared_at:null,notified_ready_at:null,approved_by:null,approved_at:null,sent_at:null,reminded_at:null,apply_report_at:null,restore_report_at:null,window_text:'Sun May 30, 6:00 PM through Tue Jun 1, 7:00 AM',notes:null,counts:counts(),...o});
 
 async function mount(page,{holidays,role='owner',legacySites=null}={}) {
-  const state={errors:[],cal:[],camsOn:false,checks:0};
+  const state={errors:[],cal:[],camsOn:false,checks:0,putback:{}};
   page.on('pageerror',error=>state.errors.push(error.message));
   let list=holidays??[
     H({label:'christmas_newyear_2026',name:'Christmas and New Year',holiday_date:'2026-12-25',start_local:'2026-12-24T18:00:00',end_local:'2027-01-02T07:00:00',send_on:'2026-12-10',reminder_on:'2026-12-18',answer_by:'2026-12-18',status:'approved',legacy:true,sent_at:'x',counts:counts({sites:91,sent:91,answered:43,waiting:48,closed:24,normal:19,own_times:8})}),
@@ -35,7 +35,13 @@ async function mount(page,{holidays,role='owner',legacySites=null}={}) {
           sites:{'Harvey Cleary Viridian Data Center':{mark:'later',lines:['🕑 SOLARSPOTTER 014: own times, checked and switched at its own start and end']},'AT&T - Mansard St.':{mark:'bad',lines:['❌ SNIPER 317: login failed','✅ Watchful: holiday event is on the calendar']},'RAC Material':{mark:'ok',lines:['✅ No change: keeps its normal schedule']}}};
         const check=state.checks===0?null:state.checks===1?{...done,pending:true,totals:{ok:0,warn:0,bad:0,info:0,later:0},sites:{}}:done;
         if(state.checks===1)state.checks=2;
-        return route.fulfill({headers,json:{ok:true,holiday:h,sites:h?.legacy?(legacySites??[]):sites,cameras,check}});}
+        // Put back to normal now: the first read after the press is pending, the next has the answers.
+        const putbacks={};
+        for(const [site,n] of Object.entries(state.putback)){putbacks[site]=n===1?{at:'2026-12-20T18:05:00Z',by:'owner@example.com',previous:'closed_christmas',pending:true,mark:'info',lines:[]}
+          :{at:'2026-12-20T18:05:00Z',by:'owner@example.com',previous:'closed_christmas',pending:false,mark:'ok',lines:['✅ SOLARSPOTTER 014: put back to its normal schedule','✅ Watchful: holiday event removed, normal schedule']};state.putback[site]=2;}
+        const shownSites=(h?.legacy?(legacySites??[]):sites).map(x=>state.putback[x.site]?{...x,answer:{...x.answer,choice:'normal',text:'Put back to normal in COS'}}:x);
+        return route.fulfill({headers,json:{ok:true,holiday:h,sites:shownSites,cameras,check,putbacks}});}
+      if(body.action==='putback'){state.putback[body.site]=1;return route.fulfill({headers,json:{ok:true,units:1}});}
       if(body.action==='cameras'){state.camsOn=body.on;return route.fulfill({headers,json:{ok:true,on:body.on}});}
       if(body.action==='check'){state.checks=1;return route.fulfill({headers,json:{ok:true,started:3}});}
       if(body.action==='save'){list=[...list,H({label:'memorial_day_2027',name:body.name,holiday_date:body.holiday_date,start_local:body.start_local,end_local:body.end_local,send_on:body.send_on,reminder_on:body.reminder_on,answer_by:body.answer_by,counts:counts({sites:0,waiting:0,left_out:0})})];return route.fulfill({headers,json:{ok:true,label:'memorial_day_2027'}});}
@@ -170,3 +176,31 @@ test('Christmas: camera changes turn on with two taps, and Check now shows each 
   expect(state.errors).toEqual([]);
 });
 
+
+test('Christmas: a site that is open after all is put back to normal with two taps',async({page},info)=>{
+  const legacySites=[
+    {site:'Harvey Cleary Viridian Data Center',status:'sent',contacts:['a@example.com'],sent_at:'x',note:null,units:['SOLARSPOTTER 014'],answer:{choice:'closed_christmas',text:'Closed Christmas',by:'A',email:null,at:'x'},own:null,watchful:null,cameras:null},
+    {site:'RAC Material',status:'sent',contacts:['d@example.com'],sent_at:'x',note:null,units:[],answer:{choice:'normal',text:'No change',by:'C',email:null,at:'x'},own:null,watchful:null,cameras:null},
+  ];
+  const {app,state}=await mount(page,{legacySites});
+  await app.getByRole('button',{name:/Christmas and New Year/}).first().click();
+  const harvey=app.locator('.hcal-sites li').filter({hasText:'Harvey Cleary'});
+  const rac=app.locator('.hcal-sites li').filter({hasText:'RAC Material'});
+  await harvey.locator('summary').click();await rac.locator('summary').click();
+  await expect(rac.getByRole('button',{name:/Put back/})).toHaveCount(0);
+  await harvey.getByRole('button',{name:'Put back to normal now'}).click();
+  expect(state.cal.filter(c=>c.action==='putback')).toHaveLength(0);
+  await expect(harvey).toContainText('cameras go back to their normal schedule now');
+  await harvey.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('putback-armed.png')});
+  await harvey.getByRole('button',{name:'Tap again to put it back now'}).click();
+  expect(state.cal.filter(c=>c.action==='putback')).toEqual([{action:'putback',label:'christmas_newyear_2026',site:'Harvey Cleary Viridian Data Center'}]);
+  await expect(app.getByRole('status').filter({hasText:'is going back to normal now'})).toBeVisible();
+  await expect(harvey).toContainText('Put back',{timeout:5000});
+  await expect(harvey).toContainText('SOLARSPOTTER 014: put back to its normal schedule',{timeout:20000});
+  await expect(harvey).toContainText('Watchful: holiday event removed');
+  await expect(harvey.locator('.hcal-mark.ok')).toHaveCount(1);
+  await expect(harvey.getByRole('button',{name:/Put back/})).toHaveCount(0);
+  await fits(app);
+  await harvey.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('putback-done.png')});
+  expect(state.errors).toEqual([]);
+});

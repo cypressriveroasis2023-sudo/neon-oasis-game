@@ -152,3 +152,7 @@
 .hcal-sites summary strong{flex:1;min-width:0;text-align:left}
 .hcal-sites summary .hcal-mark{margin-right:0}
 .hcal-mark.later{background:#8ec5ff}
+/* Put back to normal now (21 Dec 2026) */
+.hcal-putback{border-top-color:rgba(127,220,143,.35)}
+.hcal-site-more .hcal-actions{margin-top:8px;flex-wrap:wrap}
+.hcal-site-more .hcal-warn.soft{flex-basis:100%;margin:6px 0 0}

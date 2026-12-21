@@ -33,6 +33,10 @@
 // window, only units due now (Central time with summer time); a restore also reaches recorders switched to 24/7 whose
 // customer later chose No change. Live confirm "NVR HOLIDAY APPLY <label>" / "NVR HOLIDAY RESTORE <label>".
 // Without a calendar label this is the Christmas / New Year 2026 recorder writer exactly as before.
+// v11 (2026-12-21, James: "yes" to a per-site "Put back to normal now" button): {"mode":"putback","units":[...]} restores
+// ONLY the given units' recorder channels that this writer switched to 24/7 this holiday, right away, whatever their
+// window (COS sets the site's answer to No change first). Same restore rules: the site's saved Watchful schedule, only
+// if the channel still holds the 24/7 plan. Live confirm "NVR HOLIDAY PUTBACK" or "NVR HOLIDAY PUTBACK <label>".
 //
 // Modes:
 //   capture   READ ONLY. Saves each channel's current intrusion WeekPlan as its
@@ -161,14 +165,15 @@ Deno.serve(async (req: Request) => {
   if (ok !== true) return reply(403, { ok: false, error: "caller not recognised" });
   const body = await req.json().catch(() => ({})) as any;
   const mode = String(body?.mode ?? "");
+  const putback = mode === "putback"; // v11
   // v10: a COS holiday-calendar holiday, or the Christmas / New Year 2026 job.
   const LABEL = typeof body?.label === "string" && /^[a-z0-9_]{3,60}$/.test(body.label) ? body.label : DEFAULT_LABEL;
   let cal: any = null;
   if (LABEL !== DEFAULT_LABEL) {
     const { data: c } = await db.from("holiday_calendar").select("label, name, start_local, end_local, status, legacy, cameras_on").eq("label", LABEL).maybeSingle();
     if (!c || c.legacy) return reply(400, { ok: false, error: `no calendar holiday "${LABEL}"` });
-    if (body?.live === true && (c.status !== "approved" || c.cameras_on === false)) return reply(409, { ok: false, error: `${LABEL} is not approved for camera changes` });
-    if (mode !== "apply" && mode !== "restore") return reply(400, { ok: false, error: 'a calendar holiday mode is "apply" or "restore"' });
+    if (body?.live === true && !putback && (c.status !== "approved" || c.cameras_on === false)) return reply(409, { ok: false, error: `${LABEL} is not approved for camera changes` });
+    if (mode !== "apply" && mode !== "restore" && !putback) return reply(400, { ok: false, error: 'a calendar holiday mode is "apply", "restore" or "putback"' });
     cal = c;
   }
   const live = body?.live === true;
@@ -272,7 +277,9 @@ Deno.serve(async (req: Request) => {
       results, took_ms: Date.now() - started });
   }
 
-  const phase = cal ? { apply: { kind: "apply" as const, choices: ["closed"] }, restore: { kind: "restore" as const, choices: ["closed"] } }[mode as "apply" | "restore"] : PHASES[mode];
+  const phase = putback ? { kind: "restore" as const, choices: [] as string[] } : cal ? { apply: { kind: "apply" as const, choices: ["closed"] }, restore: { kind: "restore" as const, choices: ["closed"] } }[mode as "apply" | "restore"] : PHASES[mode];
+  if (putback && !onlyUnits?.length) return reply(400, { ok: false, error: "putback needs the units to put back" });
+  if (putback && (body?.extended === true || body?.test === true)) return reply(400, { ok: false, error: "putback is never extended or a test" });
   if (!phase) return reply(400, { ok: false, error: `mode must be capture or one of ${Object.keys(PHASES).join(", ")}` });
   const isTest = body?.test === true;
   if (isTest && !(onlyIds?.length === 1 && onlyChannels?.length === 1)) return reply(400, { ok: false, error: "a test needs exactly one nvr_id and one channel" });
@@ -317,7 +324,15 @@ Deno.serve(async (req: Request) => {
   const laterUnits: { unit: string; site: string; until: string; kind: string }[] = [];
   const notYet: { unit: string; site: string; at: string; kind: string }[] = [];
   if (isTest && extended) return reply(400, { ok: false, error: "extended is not for a test" });
-  if (!isTest) {
+  if (!isTest && putback) {
+    // v11: only the given units with a channel this writer switched to 24/7 this holiday. Each channel is then restored
+    // only if it still holds the 24/7 plan (one already on its normal plan reads "already in place").
+    const { data: on, error: onErr } = await db.from("holiday_schedule_baselines").select("unit_key").eq("holiday_label", LABEL).not("applied_at", "is", null)
+      .like("rule_path", "/LAPI/V1.0/Channels/%/Smart/IntrusionDetection/WeekPlan");
+    if (onErr) return reply(500, { ok: false, error: `baselines read failed: ${onErr.message}` });
+    units = [...new Set<string>(((on ?? []) as any[]).map((x) => String(x.unit_key).toUpperCase()))].filter((u) => onlyUnits!.includes(u));
+    if (!units.length) units = ["__none__"];
+  } else if (!isTest) {
     const { data: choices } = await db.from("holiday_schedule_choices").select("unit_key, choice").eq("holiday_label", LABEL).in("choice", phase.choices);
     const chosen = [...new Set<string>((choices ?? []).map((c: any) => String(c.unit_key).toUpperCase()))];
     units = live ? (onlyUnits ? chosen.filter((u) => onlyUnits.includes(u)) : chosen) : (onlyUnits ?? chosen);

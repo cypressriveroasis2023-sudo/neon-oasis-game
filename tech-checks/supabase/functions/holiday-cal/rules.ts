@@ -234,3 +234,30 @@ export function missingLine(unit: string): { mark: Mark; text: string } {
   if (isHandUnit(unit)) return { mark: "later", text: `${unit}: switches on its Watchful schedule; IT sets the camera by hand (on the IT list)` };
   return { mark: "warn", text: `${unit}: no camera reading in this check` };
 }
+
+// ------------------------------------------------------------------ Put back to normal now (James, 21 Dec 2026: "yes")
+/** One camera / recorder answer to a live put-back, in plain words. */
+export function putbackLine(unit: string, result: string, detail: string | null): { mark: Mark; text: string } {
+  const d = String(detail ?? "").replace(/^channel \d+: /, "");
+  if (result === "written_verified") return { mark: "ok", text: `${unit}: put back to its normal schedule` };
+  if (result === "already_in_place") return { mark: "ok", text: `${unit}: already on its normal schedule` };
+  if (result === "written_NOT_verified") return { mark: "bad", text: `${unit}: written, but the camera did not read back its normal schedule` };
+  if (result === "held") return { mark: "warn", text: `${unit}: held, ${d.slice(0, 140)}` };
+  if (["unreachable", "not_reached", "login_failed", "login_wait", "login_gave_up", "login_skipped"].includes(result))
+    return { mark: "warn", text: `${unit}: could not be reached (${result.replace(/_/g, " ")}); press Put back again in a few minutes` };
+  return { mark: "bad", text: `${unit}: ${result.replace(/_/g, " ")}${d ? `, ${d.slice(0, 120)}` : ""}` };
+}
+/** A unit the put-back answers did not mention: it was never switched to 24/7 (or it is set by hand). */
+export function putbackQuietLine(unit: string): { mark: Mark; text: string } {
+  if (isHandUnit(unit)) return { mark: "later", text: `${unit}: IT puts the camera back by hand` };
+  return { mark: "ok", text: `${unit}: was not on 24/7, nothing to put back` };
+}
+/** The Watchful answer to a live put-back for this site. */
+export function putbackWatchLine(r: { result?: string; removed?: unknown[]; held?: unknown[]; detail?: string } | null): { mark: Mark; text: string } {
+  if (!r) return { mark: "warn", text: "Watchful: no answer for this site; the 15-minute sync removes the holiday event" };
+  const removed = Array.isArray(r.removed) ? r.removed.length : 0;
+  if (r.result === "changed_verified" && removed) return { mark: "ok", text: "Watchful: holiday event removed, normal schedule" };
+  if (r.result === "already_correct") return { mark: "ok", text: "Watchful: no holiday event, normal schedule" };
+  if (r.result === "held") return { mark: "bad", text: "Watchful: the holiday event could not be removed; remove it in Watchful" };
+  return { mark: "bad", text: `Watchful: ${String(r.detail ?? r.result ?? "no answer").slice(0, 120)}` };
+}

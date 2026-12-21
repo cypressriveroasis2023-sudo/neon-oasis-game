@@ -47,6 +47,11 @@
 // run acts only on units due now, the way an extended run does (apply from 30 min before the start until the end,
 // restore from 30 min before the end; Central time with summer time). Live confirm: "HOLIDAY APPLY <label>" /
 // "HOLIDAY RESTORE <label>". Without a calendar label this is the Christmas / New Year 2026 writer exactly as before.
+// v13 (2026-12-21, James: "yes" to a per-site "Put back to normal now" button): {"phase":"putback","units":[...]}
+// restores ONLY the given units whose cameras this writer switched to 24/7 and has not put back yet, right away,
+// whatever their window (COS sets the site's answer to No change first, so no apply or retry reaches them again).
+// Same restore rules as always: the site's saved Watchful schedule, only if the camera still holds the 24/7 plan.
+// Live confirm "HOLIDAY PUTBACK" (Christmas / New Year) or "HOLIDAY PUTBACK <label>". Every other phase is unchanged.
 //
 // Phases (one per call):
 //   apply_christmas   Dec 24 ~17:30  sites: closed_christmas, closed_both_holidays, closed_whole_break
@@ -276,17 +281,18 @@ Deno.serve(async (req: Request) => {
   const label = String(body?.holiday_label ?? "christmas_newyear_2026");
   const captureOnly = String(body?.mode ?? "") === "capture";
   const phaseName = captureOnly ? "capture" : String(body?.phase ?? "");
+  const putback = !captureOnly && phaseName === "putback"; // v13
   // v12: a COS holiday-calendar holiday.
   let cal: any = null;
   if (label !== "christmas_newyear_2026") {
     if (!/^[a-z0-9_]{3,60}$/.test(label)) return reply(400, { ok: false, error: "bad holiday_label" });
     const { data: c } = await db.from("holiday_calendar").select("label, name, start_local, end_local, status, legacy, cameras_on").eq("label", label).maybeSingle();
     if (!c || c.legacy) return reply(400, { ok: false, error: `no calendar holiday "${label}"` });
-    if (!captureOnly && (c.status !== "approved" || c.cameras_on === false) && body?.live === true) return reply(409, { ok: false, error: `${label} is not approved for camera changes` });
+    if (!captureOnly && !putback && (c.status !== "approved" || c.cameras_on === false) && body?.live === true) return reply(409, { ok: false, error: `${label} is not approved for camera changes` });
     cal = c;
   }
   const GENERIC: Record<string, { kind: "apply" | "restore"; choices: string[] }> = { apply: { kind: "apply", choices: ["closed"] }, restore: { kind: "restore", choices: ["closed"] } };
-  const phase = captureOnly ? { kind: "capture" as const, choices: [] as string[] } : cal ? GENERIC[phaseName] : PHASES[phaseName];
+  const phase = captureOnly ? { kind: "capture" as const, choices: [] as string[] } : putback ? { kind: "restore" as const, choices: [] as string[] } : cal ? GENERIC[phaseName] : PHASES[phaseName];
   if (!phase) return reply(400, { ok: false, error: cal ? 'a calendar holiday phase is "apply" or "restore"' : `phase must be one of ${Object.keys(PHASES).join(", ")}, or mode "capture"` });
   const live = !captureOnly && body?.live === true;
   const confirm = cal ? `HOLIDAY ${phaseName.toUpperCase()} ${label}` : `HOLIDAY ${phaseName.toUpperCase()}`;
@@ -295,11 +301,21 @@ Deno.serve(async (req: Request) => {
   const onlyCams: number[] | null = Array.isArray(body?.camera_device_ids) ? body.camera_device_ids.map(Number) : null;
   const requestedBy = String(body?.requested_by ?? "unspecified").slice(0, 120);
   if (captureOnly && !onlyUnits?.length) return reply(400, { ok: false, error: "capture needs the units to read" });
+  if (putback && !onlyUnits?.length) return reply(400, { ok: false, error: "putback needs the units to put back" });
+  if (putback && body?.extended === true) return reply(400, { ok: false, error: "putback is never extended" });
 
   // Which sites: customers whose answer needs this phase (capture: the units given).
   let units: string[];
   if (captureOnly) units = onlyUnits!;
-  else {
+  else if (putback) {
+    // v13: only the given units this writer has switched to 24/7 at least once this holiday. Each camera is then
+    // restored only if it still holds the 24/7 plan (one already back on its normal plan reads "already in place").
+    // Not filtered on restored_verified: a New Year apply does not clear the Christmas restore mark.
+    const { data: on, error: onErr } = await db.from("holiday_schedule_baselines").select("unit_key").eq("holiday_label", label).eq("rule_path", PLAN)
+      .not("applied_at", "is", null);
+    if (onErr) return reply(500, { ok: false, error: `baselines read failed: ${onErr.message}` });
+    units = [...new Set<string>(((on ?? []) as any[]).map((x) => String(x.unit_key).toUpperCase()))].filter((u) => onlyUnits!.includes(u));
+  } else {
     const { data: choices, error: chErr } = await db.from("holiday_schedule_choices")
       .select("unit_key, choice, response_actor, responded_at").eq("holiday_label", label).in("choice", phase.choices);
     if (chErr) return reply(500, { ok: false, error: `choices read failed: ${chErr.message}` });
@@ -319,11 +335,11 @@ Deno.serve(async (req: Request) => {
   // v12: a calendar restore also reaches units that were switched to 24/7 and whose customer later chose No change
   // (no longer "closed"): those go back right away instead of staying on 24/7.
   const changedMind = new Set<string>();
-  if (!captureOnly && cal && phase.kind === "restore") {
+  if (!captureOnly && !putback && cal && phase.kind === "restore") {
     const { data: on } = await db.from("holiday_schedule_baselines").select("unit_key").eq("holiday_label", label).not("applied_at", "is", null).or("restored_verified.is.null,restored_verified.eq.false");
     for (const x of (on ?? []) as any[]) { const k = String(x.unit_key).toUpperCase(); if (!units.includes(k)) { changedMind.add(k); units.push(k); } }
   }
-  if (!captureOnly && cal) {
+  if (!captureOnly && !putback && cal) {
     // v12: every site of a calendar holiday has a window (its own times or the holiday's); act on units due now.
     const centralMs = (v: string) => {
       const base = Date.parse(v.slice(0, 19) + "Z");
@@ -347,7 +363,7 @@ Deno.serve(async (req: Request) => {
       if (!due) notYet.push({ unit: u, site: e.site, at: phase.kind === "apply" ? e.start : e.end, kind: phase.kind });
       return due;
     });
-  } else if (!captureOnly && (phase.kind === "restore" || phase.kind === "apply")) {
+  } else if (!captureOnly && !putback && (phase.kind === "restore" || phase.kind === "apply")) {
     const isXmas = phaseName.endsWith("christmas");
     const startCol = isXmas ? "christmas_start_local" : "newyear_start_local";
     const endCol = isXmas ? "christmas_end_local" : "newyear_end_local";
