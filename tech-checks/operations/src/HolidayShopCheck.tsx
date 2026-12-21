@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {readCamSettings} from './cameraSettings';
-import {SHOP_DEVICES, SHOP_KEYS, SHOP_LABEL, shopCheck, type ShopRead, type ShopRow} from './holidayShopEvidence';
+import {SHOP_PILOT_DEVICES, SHOP_KEYS, SHOP_LABEL, shopCheck, type ShopRead, type ShopRow} from './holidayShopEvidence';
 
 // Inspection only. The signed-in camera reader verifies the serial and
 // each page. This control never calls a writer, creates a holiday or
@@ -45,7 +45,7 @@ export default function HolidayShopCheck() {
     const t = setInterval(() => setNow(Date.now()), 15000);
     return () => clearInterval(t);
   }, [open]);
-  const rows = shopCheck(current, before, now);
+  const rows = shopCheck(current, before, now, 'working-pilot');
   const fresh = completed && !busy && rows.every(r => r.complete) && !Object.keys(errors).length;
   const count = rows.filter(r => r.complete).length;
 
@@ -58,7 +58,7 @@ export default function HolidayShopCheck() {
     setCompleted(false); setCurrent({}); setErrors({});
     try {
       // A single reader at a time; no background polling of the cellular router.
-      for (const camera of SHOP_DEVICES) {
+      for (const camera of SHOP_PILOT_DEVICES) {
         if (controller.signal.aborted) break;
         setBusy(camera.name.replace('SolarSpotter 058 ', ''));
         const r = await readCamSettings(camera.id, fetch, undefined, {keys: [...SHOP_KEYS], signal:controller.signal});
@@ -69,7 +69,7 @@ export default function HolidayShopCheck() {
       }
       if (!controller.signal.aborted) setCompleted(true);
     } catch {
-      if (!controller.signal.aborted) setErrors(prev => ({...prev, [0]:'Read interrupted. Read the entire unit again.'}));
+      if (!controller.signal.aborted) setErrors(prev => ({...prev, [0]:'Read interrupted. Read the three selected cameras again.'}));
     } finally {
       if (job.current === controller) {job.current = null; setBusy(''); setNow(Date.now());}
     }
@@ -77,7 +77,7 @@ export default function HolidayShopCheck() {
 
   return <section className='hcal-card hcal-shop' aria-label={SHOP_LABEL + ' shop verification'}>
     <header className='hcal-shop-header'>
-      <div><h3>{SHOP_LABEL} · Shop verification</h3><p className='hcal-quiet'>Inspect motion, intrusion, warnings and schedules on the four identified devices.</p></div>
+      <div><h3>{SHOP_LABEL} · Shop verification</h3><p className='hcal-quiet'>Inspect motion, intrusion, warnings and schedules on Cameras 2, 3 and 4. Camera 1 is excluded (unverified live video).</p></div>
       <button type='button' className='hcal-shop-button' aria-expanded={open} onClick={() => {setOpen(x => !x);setNow(Date.now());}}>
         {open ? 'Hide check' : 'Open check'}
       </button>
@@ -85,16 +85,16 @@ export default function HolidayShopCheck() {
     {open && <>
       <div className='hcal-shop-watchful'>
         <strong>Watchful and physical alarm test</strong>
-        <p>Confirm the exact shop site, linked devices, Test Mode, a fresh event video and supported audible/visible warnings on every device. This screen checks camera settings only; it does not verify Watchful, send an alarm or change any settings.</p>
+        <p>Confirm the exact shop site, linked devices, Test Mode, a fresh event video and supported audible/visible warnings on each selected camera. Watchful Test Mode does not exercise the calendar; a site-level calendar cannot target just Cameras 2–4. This screen checks camera settings only; it does not verify Watchful, send an alarm or change any settings.</p>
         <a href='https://v2.watchful.co.nz/sites?name=Solar+Spotter+058' target='_blank' rel='noreferrer'>Open Solar Spotter 058 Test</a>
       </div>
       <div className='hcal-shop-actions'>
-        <button type='button' className='hcal-gold' disabled={!!busy} onClick={() => void read()}>{before ? 'Read again and compare' : 'Read four cameras'}</button>
+        <button type='button' className='hcal-gold' disabled={!!busy} onClick={() => void read()}>{before ? 'Read again and compare' : 'Read Cameras 2–4'}</button>
         {busy && <button type='button' className='hcal-shop-button' onClick={() => job.current?.abort()}>Cancel read</button>}
         {!before && <button type='button' className='hcal-shop-button' disabled={!fresh} onClick={() => {setBefore(structuredClone(current));setNow(Date.now());}}>Keep as reference</button>}
       </div>
-      <p role='status' className='hcal-quiet'>{busy ? 'Reading ' + busy + ' · ' + count + '/' + SHOP_DEVICES.length + ' complete' :
-        !completed ? 'Read all four devices to start.' : count + '/' + SHOP_DEVICES.length + ' complete, current readings.'}</p>
+      <p role='status' className='hcal-quiet'>{busy ? 'Reading ' + busy + ' · ' + count + '/' + SHOP_PILOT_DEVICES.length + ' complete' :
+        !completed ? 'Read all three selected cameras to start.' : count + '/' + SHOP_PILOT_DEVICES.length + ' selected cameras complete, current readings (Camera 1 excluded).'}</p>
       {errors[0] && <p className='hcal-note bad' role='alert'>{errors[0]}</p>}
       {before && <p className='hcal-quiet'>Reference retained in this open screen. Read again to compare each setting. This is inspection evidence only, not the server’s saved restoration plan. Matching readings alone do not prove a holiday transition.</p>}
       <div className='hcal-shop-grid'>
