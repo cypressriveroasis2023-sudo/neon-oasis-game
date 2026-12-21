@@ -10,6 +10,8 @@
 --      "putback" (only units switched to 24/7 this holiday; each camera only if it still holds the 24/7 plan) and
 --      holiday-watchful holiday_sync with putback (its own event at this site is removed even if it has started).
 -- Nothing here touches a camera or Watchful by itself.
+-- APPLIED 21 Dec 2026 ~15:15 UTC as migration holiday_putback_v1 (James: "yes"), with deadline_at (NOT NULL on holiday_schedule_choices).
+-- Checked in a rolled-back block on Golf Carts of Houston - Kingwood: ok, units SNIPER 311 / 337; nothing kept.
 
 create table if not exists public.holiday_putbacks (
   id bigserial primary key,
@@ -51,8 +53,8 @@ begin
   values (p_label, row_no, now(), p_site, 'Put back to normal in COS (was: ' || left(coalesce(a.raw_choice, a.choice), 200) || ')', 'normal',
     'COS put back', left(p_by, 160), st, units, 'Put back to normal now, pressed in COS', now());
   foreach u in array units loop
-    insert into holiday_schedule_choices (holiday_label, unit_key, site_label, customer, choice, requested_at, responded_at, response_source, response_actor, approved_by, approved_at, notes)
-    values (p_label, u, p_site, p_site, 'normal', now(), now(), 'cos_putback', left(p_by, 200), left(p_by, 200), now(), 'Put back to normal now, pressed in COS')
+    insert into holiday_schedule_choices (holiday_label, unit_key, site_label, customer, choice, requested_at, responded_at, response_source, response_actor, deadline_at, approved_by, approved_at, notes)
+    values (p_label, u, p_site, p_site, 'normal', now(), now(), 'cos_putback', left(p_by, 200), now(), left(p_by, 200), now(), 'Put back to normal now, pressed in COS')
     on conflict (holiday_label, unit_key) do update set choice = 'normal', site_label = excluded.site_label, responded_at = excluded.responded_at,
       response_source = excluded.response_source, response_actor = excluded.response_actor, approved_by = excluded.approved_by, approved_at = excluded.approved_at, notes = excluded.notes;
   end loop;
