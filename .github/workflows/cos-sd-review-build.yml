@@ -1,11 +1,12 @@
 name: SD review build
 on:
-  push:
-    branches: [cos/sd-verified-nightly-20261220-build]
+  pull_request:
+    paths: ['tech-checks/operations/src/sdReport.ts']
 permissions:
   contents: read
 jobs:
   sd-review:
+    if: github.head_ref == 'cos/sd-verified-nightly-20261220-build'
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     defaults:
