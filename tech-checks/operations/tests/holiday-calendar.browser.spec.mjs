@@ -8,8 +8,8 @@ const counts=(o={})=>({sites:84,sent:0,left_out:5,answered:0,waiting:84,closed:0
 const H=(o)=>({label:'memorial_day_2027',name:'Memorial Day',holiday_date:'2027-05-31',start_local:'2027-05-30T18:00:00',end_local:'2027-06-01T07:00:00',send_on:'2027-05-10',reminder_on:'2027-05-24',answer_by:'2027-05-26',
   status:'planned',legacy:false,cameras_on:true,prepared_at:null,notified_ready_at:null,approved_by:null,approved_at:null,sent_at:null,reminded_at:null,apply_report_at:null,restore_report_at:null,window_text:'Sun May 30, 6:00 PM through Tue Jun 1, 7:00 AM',notes:null,counts:counts(),...o});
 
-async function mount(page,{holidays,role='owner'}={}) {
-  const state={errors:[],cal:[]};
+async function mount(page,{holidays,role='owner',legacySites=null}={}) {
+  const state={errors:[],cal:[],camsOn:false,checks:0};
   page.on('pageerror',error=>state.errors.push(error.message));
   let list=holidays??[
     H({label:'christmas_newyear_2026',name:'Christmas and New Year',holiday_date:'2026-12-25',start_local:'2026-12-24T18:00:00',end_local:'2027-01-02T07:00:00',send_on:'2026-12-10',reminder_on:'2026-12-18',answer_by:'2026-12-18',status:'approved',legacy:true,sent_at:'x',counts:counts({sites:91,sent:91,answered:43,waiting:48,closed:24,normal:19,own_times:8})}),
@@ -29,7 +29,15 @@ async function mount(page,{holidays,role='owner'}={}) {
     if(url.pathname.endsWith('/functions/v1/holiday-cal')){
       const body=request.postDataJSON();state.cal.push(body);
       if(body.action==='list')return route.fulfill({headers,json:{ok:true,today:'2026-12-20',holidays:list}});
-      if(body.action==='detail'){const h=list.find(x=>x.label===body.label);return route.fulfill({headers,json:{ok:true,holiday:h,sites:h?.legacy?[]:sites}});}
+      if(body.action==='detail'){const h=list.find(x=>x.label===body.label);
+        const cameras=h?.legacy?{on:state.camsOn,some:state.camsOn,switches:[{what:'Christmas: 24-hour monitoring on',when:'Thu Dec 24, 5:31 PM',retry:'tries again every hour until 11:05 PM'},{what:'Christmas: back to normal',when:'Sat Dec 26, 7:05 AM',retry:'tries again every hour until 2:05 PM'}]}:{on:true,some:true,switches:[]};
+        const done={at:'2026-12-20T18:00:00Z',by:'owner',pending:false,runs:2,expected:2,totals:{ok:1,warn:0,bad:1,info:1},other:[],
+          sites:{'Harvey Cleary Viridian Data Center':{mark:'info',lines:['SOLARSPOTTER 014: own times, switches at its own start and end']},'AT&T - Mansard St.':{mark:'bad',lines:['❌ SNIPER 317: login failed','✅ Watchful: holiday event is on the calendar']},'RAC Material':{mark:'ok',lines:['✅ No change: keeps its normal schedule']}}};
+        const check=state.checks===0?null:state.checks===1?{...done,pending:true,totals:{ok:0,warn:0,bad:0,info:0},sites:{}}:done;
+        if(state.checks===1)state.checks=2;
+        return route.fulfill({headers,json:{ok:true,holiday:h,sites:h?.legacy?(legacySites??[]):sites,cameras,check}});}
+      if(body.action==='cameras'){state.camsOn=body.on;return route.fulfill({headers,json:{ok:true,on:body.on}});}
+      if(body.action==='check'){state.checks=1;return route.fulfill({headers,json:{ok:true,started:3}});}
       if(body.action==='save'){list=[...list,H({label:'memorial_day_2027',name:body.name,holiday_date:body.holiday_date,start_local:body.start_local,end_local:body.end_local,send_on:body.send_on,reminder_on:body.reminder_on,answer_by:body.answer_by,counts:counts({sites:0,waiting:0,left_out:0})})];return route.fulfill({headers,json:{ok:true,label:'memorial_day_2027'}});}
       if(body.action==='approve'){list=list.map(h=>h.label===body.label?{...h,status:'approved',approved_at:'x'}:h);return route.fulfill({headers,json:{ok:true,approved:true,sends_on:'2026-12-28'}});}
       return route.fulfill({status:400,headers,json:{ok:false,error:'not in this test'}});
@@ -126,3 +134,37 @@ test('quick picks leave out Christmas and New Year while the Christmas jobs run'
   await expect(picks).not.toContainText("New Year's Day");
   await expect(picks).not.toContainText('Fri Dec 25');
 });
+
+test('Christmas: camera changes turn on with two taps, and Check now shows each site',async({page},info)=>{
+  const legacySites=[
+    {site:'Harvey Cleary Viridian Data Center',status:'sent',contacts:['a@example.com'],sent_at:'x',note:null,units:['SOLARSPOTTER 014'],answer:{choice:'closed_christmas',text:'Closed',by:'A',email:null,at:'x'},own:null,watchful:null,cameras:null},
+    {site:'AT&T - Mansard St.',status:'sent',contacts:['c@example.com'],sent_at:'x',note:null,units:['SNIPER 317'],answer:{choice:'closed_christmas',text:'Closed',by:'B',email:null,at:'x'},own:null,watchful:null,cameras:null},
+    {site:'RAC Material',status:'sent',contacts:['d@example.com'],sent_at:'x',note:null,units:[],answer:{choice:'normal',text:'No change',by:'C',email:null,at:'x'},own:null,watchful:null,cameras:null},
+  ];
+  const {app,state}=await mount(page,{legacySites});
+  await app.getByRole('button',{name:/Christmas and New Year/}).first().click();
+  const panel=app.getByRole('region',{name:'Holiday calendar'}).locator('[aria-label="Camera changes"]');
+  await expect(panel).toContainText('Off');
+  await expect(panel).toContainText('Thu Dec 24, 5:31 PM');
+  await expect(app.locator('.hcal-right .hcal-card').first()).toContainText('Needs your OK');
+  await app.locator('.hcal-right .hcal-head').first().scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('christmas-before.png')});
+  await panel.getByRole('button',{name:'Turn on camera changes'}).click();
+  expect(state.cal.filter(c=>c.action==='cameras')).toHaveLength(0);
+  await panel.getByRole('button',{name:'Tap again to turn on'}).click();
+  await expect(app.getByRole('status').filter({hasText:'Camera changes are on'})).toBeVisible();
+  expect(state.cal.filter(c=>c.action==='cameras')).toEqual([{action:'cameras',label:'christmas_newyear_2026',on:true}]);
+  await expect(panel).toContainText('On');
+  await expect(panel.getByRole('button',{name:'Stop camera changes'})).toBeVisible();
+  await panel.getByRole('button',{name:'Check now'}).click();
+  const res=app.getByRole('status',{name:'Check results'});
+  await expect(res).toContainText('1 problem',{timeout:20000});
+  await expect(res).toContainText('AT&T - Mansard St.');
+  await expect(res).toContainText('SNIPER 317: login failed');
+  expect(state.cal.filter(c=>c.action==='check')).toEqual([{action:'check',label:'christmas_newyear_2026'}]);
+  await expect(app.locator('.hcal-sites .hcal-mark.bad')).toHaveCount(1);
+  await fits(app);
+  await page.screenshot({path:info.outputPath('holiday-christmas-controls.png'),fullPage:true});
+  await app.locator('.hcal-sites').first().scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('christmas-after.png')});
+  expect(state.errors).toEqual([]);
+});
+

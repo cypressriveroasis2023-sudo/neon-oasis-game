@@ -16,6 +16,25 @@ export type HolidaySite = {
   own: {start?: string; end?: string; christmas?: (string | null)[]; newyear?: (string | null)[]} | null;
   watchful: {action: string; at: string} | null; cameras: {total: number; on: number; back: number} | null;
 };
+/** The camera switch and its times (Christmas / New Year: its own jobs; a calendar holiday: cameras_on). */
+export type HolidayCameras = {on: boolean; some: boolean; switches: {what: string; when: string; retry: string}[]};
+export type CheckMark = 'ok' | 'warn' | 'bad' | 'info';
+/** A read-only Check now: each site's badge and lines (lines start with ✅ / ⚠️ / ❌). */
+export type HolidayCheck = {at: string; by: string | null; pending: boolean; runs: number; expected: number;
+  totals: Record<CheckMark, number>; sites: Record<string, {mark: CheckMark; lines: string[]}>; other: string[]};
+export type HolidayDetail = {holiday: Holiday; sites: HolidaySite[]; cameras?: HolidayCameras; check?: HolidayCheck | null};
+/** A stored instant (UTC) as Central-time words, e.g. "Sun Dec 20, 10:41 PM". */
+export function centralWords(instant: string): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
+    .formatToParts(new Date(instant)).map(x => [x.type, x.value]));
+  return timeWords(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`);
+}
+/** The words at the top of a check. */
+export function checkWords(c: HolidayCheck): string {
+  if (c.pending) return 'Checking every camera and Watchful site now. This takes a minute or two…';
+  const parts = [c.totals.ok && `${c.totals.ok} good`, c.totals.warn && `${c.totals.warn} to watch`, c.totals.bad && `${c.totals.bad} problem${c.totals.bad === 1 ? '' : 's'}`, c.totals.info && `${c.totals.info} nothing to do`].filter(Boolean);
+  return parts.length ? parts.join(' · ') : 'Nothing to check yet.';
+}
 
 const DAY = 86_400_000;
 const pad = (n: number) => String(n).padStart(2, '0');

@@ -114,3 +114,36 @@ test("IT gets the Snipers / CAM Vs at closed sites, with the site's own times", 
   assert.equal(stepsFor(base, chicagoToUtcMs("2027-01-14T08:00:00"), first, last, 3).includes("it_list"), true);
   assert.equal(stepsFor({ ...base, it_list_at: "b" }, chicagoToUtcMs("2027-01-14T08:00:00"), first, last, 3).includes("it_list"), false);
 });
+
+test('Check now: which camera checks run for Christmas and for a calendar holiday', async () => {
+  const { checkCalls } = await import('./rules.ts');
+  const leg = { label: 'christmas_newyear_2026', legacy: true, start_local: '2026-12-24T18:00:00', end_local: '2027-01-02T07:00:00' };
+  const at = (s) => Date.parse(s);
+  assert.deepEqual(checkCalls(leg, at('2026-12-21T04:00:00Z')).map((c) => c.fn + ':' + c.phase), ['holiday-schedule-window:apply_christmas', 'holiday-nvr-window:apply_christmas']);
+  assert.deepEqual(checkCalls(leg, at('2026-12-27T18:00:00Z')).map((c) => c.phase), ['restore_christmas', 'restore_christmas', 'apply_newyear', 'apply_newyear']);
+  assert.deepEqual(checkCalls(leg, at('2027-01-03T18:00:00Z')).map((c) => c.phase), ['restore_newyear', 'restore_newyear']);
+  assert.deepEqual(checkCalls(leg, at('2026-12-21T04:00:00Z'))[1].body, { mode: 'apply_christmas' });
+  const cal = { label: 'memorial_day_2027', legacy: false, start_local: '2027-05-30T18:00:00', end_local: '2027-06-01T07:00:00' };
+  assert.deepEqual(checkCalls(cal, at('2027-05-20T12:00:00Z')).map((c) => c.body), [{ holiday_label: 'memorial_day_2027', phase: 'apply' }, { label: 'memorial_day_2027', mode: 'apply' }]);
+  assert.equal(checkCalls(cal, at('2027-06-02T12:00:00Z'))[0].body.phase, 'restore');
+});
+
+test('Check now: plain words and a badge per site', async () => {
+  const { camLine, watchLine, worst } = await import('./rules.ts');
+  const e = (outcome, due = false, kind = 'apply', detail = null) => camLine({ unit_key: 'SPOTTER 1', action: 'apply_check', outcome, detail, kind, due });
+  assert.deepEqual(e('already_in_place'), { mark: 'ok', text: 'SPOTTER 1: on 24/7' });
+  assert.equal(e('would_write').mark, 'ok');
+  assert.deepEqual(e('would_write', true), { mark: 'bad', text: 'SPOTTER 1: not on 24/7 yet' });
+  assert.equal(e('would_write', true, 'restore').text, 'SPOTTER 1: not back to normal yet');
+  assert.equal(e('held', false, 'apply', 'no saved original').mark, 'warn');
+  assert.equal(e('login_skipped').mark, 'warn');
+  assert.equal(e('failed', false, 'apply', 'Signal timed out.').mark, 'bad');
+  assert.equal(e('later').mark, 'info');
+  assert.equal(e('skipped', false, 'apply', 'provider status is offline, not online').mark, 'warn');
+  assert.equal(watchLine('kept', null, 'closed').mark, 'ok');
+  assert.equal(watchLine('would_add', null, 'closed').mark, 'warn');
+  assert.equal(watchLine('no_watchful_site', null, 'normal').mark, 'info');
+  assert.equal(watchLine('failed', 'events read failed', 'closed').mark, 'bad');
+  assert.equal(worst(['ok', 'info', 'warn']), 'warn');
+  assert.equal(worst([]), 'info');
+});

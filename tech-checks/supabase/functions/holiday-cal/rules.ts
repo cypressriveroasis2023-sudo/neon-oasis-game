@@ -149,3 +149,78 @@ export function handLines(list: HandSite[], kind: "set" | "back"): string[] {
   return list.flatMap((x) => [`- ${x.site}: ${x.units.join(", ")}`,
     kind === "set" ? `  Monitor 24 hours: ${windowText(x.start, x.end)}${x.own ? " (the customer's own times)" : ""}` : `  Put back to the normal schedule now (window ended ${whenText(x.end)})`]);
 }
+
+// ------------------------------------------------------------------ Check now and the camera switch (James, 20 Dec 2026:
+// "go to schedule and do it all from there ... easy to do and use and verify").
+
+/** Christmas / New Year 2026 runs on its own cron jobs; the screen turns exactly these on or off. */
+export const LEGACY_JOBS = [
+  "holiday-apply-christmas", "holiday-retry-apply-christmas", "holiday-report-apply-christmas",
+  "holiday-restore-christmas", "holiday-retry-restore-christmas", "holiday-report-restore-christmas",
+  "holiday-apply-newyear", "holiday-retry-apply-newyear", "holiday-report-apply-newyear",
+  "holiday-restore-newyear", "holiday-retry-restore-newyear", "holiday-report-restore-newyear",
+  "holiday-restore-christmas-extended", "holiday-restore-newyear-extended",
+];
+/** When the Christmas / New Year jobs act, in words (their cron times, Central). */
+export const LEGACY_SWITCHES = [
+  { what: "Christmas: 24-hour monitoring on", when: "Thu Dec 24, 5:31 PM", retry: "tries again every hour until 11:05 PM" },
+  { what: "Christmas: back to normal", when: "Sat Dec 26, 7:05 AM", retry: "tries again every hour until 2:05 PM" },
+  { what: "New Year: 24-hour monitoring on", when: "Thu Dec 31, 5:31 PM", retry: "tries again every hour until 11:05 PM" },
+  { what: "New Year: back to normal", when: "Sat Jan 2, 7:05 AM", retry: "tries again every hour until 2:05 PM" },
+  { what: "Sites with their own days or times", when: "every 30 minutes, Dec 22 to Jan 6", retry: "each site switches at its own start and end" },
+];
+
+export type CheckCall = { fn: "holiday-schedule-window" | "holiday-nvr-window"; body: Record<string, unknown>; phase: string; kind: "apply" | "restore" };
+/** Which read-only camera checks "Check now" runs: the next switch, and the last one that should already have happened. */
+export function checkCalls(h: Pick<Holiday, "label" | "legacy" | "start_local" | "end_local">, now = Date.now()): CheckCall[] {
+  const out: CheckCall[] = [];
+  const add = (phase: string, kind: "apply" | "restore") => {
+    if (h.legacy) {
+      out.push({ fn: "holiday-schedule-window", body: { phase }, phase, kind });
+      out.push({ fn: "holiday-nvr-window", body: { mode: phase }, phase, kind });
+    } else {
+      out.push({ fn: "holiday-schedule-window", body: { holiday_label: h.label, phase: kind }, phase: kind, kind });
+      out.push({ fn: "holiday-nvr-window", body: { label: h.label, mode: kind }, phase: kind, kind });
+    }
+  };
+  if (h.legacy) {
+    const t = (s: string) => chicagoToUtcMs(s);
+    if (now < t("2026-12-26T07:00:00")) add("apply_christmas", "apply");
+    else if (now < t("2026-12-31T18:00:00")) { add("restore_christmas", "restore"); add("apply_newyear", "apply"); }
+    else if (now < t("2027-01-02T07:00:00")) add("apply_newyear", "apply");
+    else add("restore_newyear", "restore");
+  } else add(now < chicagoToUtcMs(h.end_local) ? "apply" : "restore", now < chicagoToUtcMs(h.end_local) ? "apply" : "restore");
+  return out;
+}
+
+export type Mark = "ok" | "warn" | "bad" | "info";
+export type CamEvent = { unit_key: string; action: string; outcome: string; detail: string | null; kind: "apply" | "restore"; due: boolean };
+/** One camera reading from a read-only check, in plain words. `due` = the switch should already have happened. */
+export function camLine(e: CamEvent): { mark: Mark; text: string } {
+  const o = String(e.outcome), d = String(e.detail ?? "");
+  const on = e.kind === "apply" ? "on 24/7" : "back to normal";
+  if (o === "already_in_place") return { mark: "ok", text: `${e.unit_key}: ${on}` };
+  if (o === "would_write") return e.due ? { mark: "bad", text: `${e.unit_key}: not ${on} yet` } : { mark: "ok", text: `${e.unit_key}: ready, switches on time` };
+  if (o === "later" || o === "not_yet") return { mark: "info", text: `${e.unit_key}: own times, switches at its own start and end` };
+  if (o === "saved" || o === "ok" || o === "info") return { mark: "info", text: "" };
+  if (o === "skipped" && /offline/i.test(d)) return { mark: "warn", text: `${e.unit_key}: offline, can't be checked` };
+  if (o === "login_skipped") return { mark: "warn", text: `${e.unit_key}: camera refused the sign-in a little while ago, waiting before trying again` };
+  if (o === "held") return { mark: "warn", text: `${e.unit_key}: held, ${d.replace(/^channel \d+: /, "").slice(0, 140)}` };
+  if (o === "skipped") return { mark: "info", text: "" };
+  return { mark: "bad", text: `${e.unit_key}: ${o.replace(/_/g, " ")}${d ? `, ${d.slice(0, 120)}` : ""}` };
+}
+
+/** One Watchful reading from a read-only sync, in plain words. */
+export function watchLine(action: string, detail: string | null, choice: string | null): { mark: Mark; text: string } {
+  if (action === "kept") return { mark: "ok", text: "Watchful: holiday event is on the calendar" };
+  if (action === "would_add") return { mark: "warn", text: "Watchful: holiday event missing, the next sync (every 15 min) adds it" };
+  if (action === "would_remove") return { mark: "warn", text: "Watchful: an old holiday event is still there, the next sync removes it" };
+  if (action === "held") return { mark: "warn", text: `Watchful: ${String(detail ?? "held").slice(0, 120)}` };
+  if (action === "no_watchful_site") return choice === "normal" ? { mark: "info", text: "" } : { mark: "bad", text: "Watchful: no matching Watchful site" };
+  if (action === "skipped") return { mark: "info", text: "" };
+  return { mark: "bad", text: `Watchful: ${String(detail ?? action).slice(0, 120)}` };
+}
+
+const RANK: Record<Mark, number> = { info: 0, ok: 1, warn: 2, bad: 3 };
+/** The worst mark of a site's lines decides its badge. */
+export const worst = (marks: Mark[]): Mark => marks.reduce<Mark>((a, m) => (RANK[m] > RANK[a] ? m : a), "info");

@@ -1,7 +1,7 @@
 // Holiday calendar client: Tech Check's holiday-cal function on the person's own COS sign-in (Owner and IT read;
 // only the Owner changes the calendar or approves the customer emails, James's choice on 20 Dec 2026).
 import {readParentAccessToken} from './cosPowerAlarms';
-import type {Holiday, HolidaySite} from './holidayCalModel';
+import type {Holiday, HolidayDetail} from './holidayCalModel';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/holiday-cal';
 export type Answer<T> = {ok: true; data: T} | {ok: false; error: string};
@@ -17,7 +17,11 @@ async function call<T>(body: Record<string, unknown>, fetcher: typeof fetch = fe
   } catch { return {ok: false, error: 'No connection. Try again.'}; }
 }
 export const listHolidays = (f?: typeof fetch, t?: string | null) => call<{today: string; holidays: Holiday[]}>({action: 'list'}, f, t);
-export const holidayDetail = (label: string, f?: typeof fetch, t?: string | null) => call<{holiday: Holiday; sites: HolidaySite[]}>({action: 'detail', label}, f, t);
+export const holidayDetail = (label: string, f?: typeof fetch, t?: string | null) => call<HolidayDetail>({action: 'detail', label}, f, t);
+/** Read-only: the camera writers and the Watchful sync check every site without changing anything (Owner and IT). */
+export const checkHolidayNow = (label: string, f?: typeof fetch, t?: string | null) => call<{started?: number; already?: boolean; note?: string}>({action: 'check', label}, f, t);
+/** Owner: turn the holiday's camera changes on or off (Christmas / New Year: its 14 jobs). */
+export const setHolidayCameras = (label: string, on: boolean, f?: typeof fetch, t?: string | null) => call<{on: boolean}>({action: 'cameras', label, on}, f, t);
 export const saveHoliday = (h: Record<string, unknown>, f?: typeof fetch, t?: string | null) => call<{label: string}>({action: 'save', ...h}, f, t);
 export const cancelHoliday = (label: string, f?: typeof fetch, t?: string | null) => call<{}>({action: 'cancel', label}, f, t);
 export const prepareHoliday = (label: string, f?: typeof fetch, t?: string | null) => call<{sites?: number; left?: {site: string; why: string}[]}>({action: 'prepare', label}, f, t);

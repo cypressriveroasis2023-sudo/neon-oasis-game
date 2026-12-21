@@ -4,7 +4,7 @@
 // reminder 1 week before; customer emails wait for his OK each time.
 //
 // Callers
-//   COS app (Owner / IT on their own sign-in):   list, detail; Owner only: save, cancel, prepare, approve, test.
+//   COS app (Owner / IT on their own sign-in):   list, detail, check; Owner only: save, cancel, prepare, approve, test, cameras.
 //   Customer answer page (no sign-in, private link per site): answer_load, answer_save.
 //   Cron (camera cron secret, every 15 min):    tick.
 //
@@ -15,10 +15,14 @@
 //   goes to Watchful (holiday-watchful, label mode) -> save each site's Watchful schedule a day or so before ->
 //   cameras and recorders switch at each site's own start and end (holiday-schedule-window / holiday-nvr-window,
 //   label mode) -> reports -> done.
-// Christmas / New Year 2026 is on the calendar as `legacy`; this function never runs it.
+// Christmas / New Year 2026 is on the calendar as `legacy`; its own cron jobs run it. Since 21 Dec 2026 (James: "go to
+// schedule and do it all from there ... easy to do and use and verify") the screen can turn those jobs on or off
+// (action "cameras", Owner, public.holiday_legacy_jobs_v1) and anyone may run a read-only "check" for any holiday:
+// the camera writers and the Watchful sync in dry-run mode, results shown per site.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { googleToken } from "./google.ts";
-import { checkHoliday, handLines, handSites, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps } from "./rules.ts";
+import { checkHoliday, handLines, handSites, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps,
+  checkCalls, camLine, watchLine, worst, LEGACY_SWITCHES, type Mark } from "./rules.ts";
 import { formEmail, rawMessage } from "./email.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL") ?? "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -45,7 +49,7 @@ async function signedIn(token: string): Promise<Who | null> {
   return ok ? { id: u.id, email: typeof u.email === "string" ? u.email.slice(0, 200) : "", role: p.role } : null;
 }
 
-const HCOLS = "label, name, holiday_date, start_local, end_local, send_on, reminder_on, answer_by, status, legacy, cameras_on, copied_from, prepared_at, notified_ready_at, approved_by, approved_at, sent_at, reminded_at, snapshot_at, apply_report_at, restore_report_at, it_list_at, last_tick_at, last_tick_note, notes, created_by, created_at";
+const HCOLS = "label, name, holiday_date, start_local, end_local, send_on, reminder_on, answer_by, status, legacy, cameras_on, copied_from, prepared_at, notified_ready_at, approved_by, approved_at, sent_at, reminded_at, snapshot_at, apply_report_at, restore_report_at, it_list_at, checked_at, checked_by, last_tick_at, last_tick_note, notes, created_by, created_at";
 const token32 = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const words = (s: string) => new Set(String(s ?? "").toLowerCase().replace(/at&t/g, "att").replace(/&/g, " ").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/)
   .filter((w) => w.length >= 3 && !["the", "and", "llc", "inc", "companies", "company", "construction", "const", "project", "site"].includes(w)));
@@ -344,7 +348,87 @@ async function detail(db: any, label: string) {
       watchful: ev ? { action: ev.action, at: ev.observed_at } : null,
       cameras: base.length ? { total: base.length, on: base.filter((b) => b.applied_verified).length, back: base.filter((b) => b.restored_verified).length } : null };
   });
-  return { ok: true, holiday: { ...h, window_text: windowText(h.start_local, h.end_local) }, sites };
+  const answers = new Map(((aQ.data ?? []) as any[]).map((a) => [a.site_label, a.choice]));
+  const jobs = h.legacy ? await legacyJobs(db, null) : null;
+  return { ok: true, holiday: { ...h, window_text: windowText(h.start_local, h.end_local) }, sites,
+    cameras: h.legacy
+      ? { on: !!jobs?.length && jobs.every((j: any) => j.active), some: !!jobs?.some((j: any) => j.active), switches: LEGACY_SWITCHES }
+      : { on: h.cameras_on !== false, some: h.cameras_on !== false, switches: [
+          { what: "24-hour monitoring on", when: whenText(h.start_local), retry: "each site at its own start" },
+          { what: "Back to normal", when: whenText(h.end_local), retry: "each site at its own end" }] },
+    check: await checkResult(db, h, sites.map((s: any) => s.site), answers) };
+}
+
+// ------------------------------------------------------------------ Check now (read-only) and the camera switch
+async function legacyJobs(db: any, set: boolean | null): Promise<any[] | null> {
+  const { data, error } = await db.rpc("holiday_legacy_jobs_v1", { p_set: set });
+  return error ? null : (data as any[]);
+}
+
+/** Legacy phase -> the moment its switch is due (Central), for "not on 24/7 yet" vs "ready". */
+const LEGACY_DUE: Record<string, string> = { apply_christmas: "2026-12-24T18:00:00", restore_christmas: "2026-12-26T07:00:00", apply_newyear: "2026-12-31T18:00:00", restore_newyear: "2027-01-02T07:00:00" };
+
+async function checkResult(db: any, h: any, siteList: string[], answers: Map<string, string>) {
+  if (!h.checked_at) return null;
+  const since = new Date(Date.parse(h.checked_at) - 5000).toISOString();
+  const [rQ, uQ, wQ] = await Promise.all([
+    db.from("holiday_schedule_runs").select("id, phase, status, requested_by, started_at, finished_at, cameras_total").eq("holiday_label", h.label).gte("started_at", since).ilike("requested_by", "%COS check now%"),
+    db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", h.label),
+    db.from("holiday_watchful_events").select("site_label, action, detail, choice, observed_at").eq("holiday_label", h.label).eq("live", false).gte("observed_at", since).order("observed_at"),
+  ]);
+  const runs = (rQ.data ?? []) as any[];
+  const ids = runs.map((r) => r.id);
+  const evQ = ids.length ? await db.from("holiday_schedule_events").select("run_id, unit_key, action, outcome, detail").in("run_id", ids).limit(5000) : { data: [] };
+  const siteOf = new Map<string, string>();
+  for (const u of (uQ.data ?? []) as any[]) if (u.unit_key && !/^removed$/i.test(String(u.send_status ?? ""))) siteOf.set(String(u.unit_key).toUpperCase(), u.site_label);
+  const now = Date.now();
+  const dueOf = (r: any) => {
+    const kind = String(r.phase) === "restore" ? "restore" : "apply";
+    const ph = String(r.requested_by ?? "").replace(/^NVR /, "").split(";")[0].trim();
+    const at = h.legacy ? LEGACY_DUE[ph] : (kind === "apply" ? h.start_local : h.end_local);
+    return { kind: kind as "apply" | "restore", due: !!at && now >= chicagoToUtcMs(at) + 3600_000 };
+  };
+  const runInfo = new Map(runs.map((r) => [r.id, dueOf(r)]));
+  const lines = new Map<string, { mark: Mark; text: string }[]>();
+  const push = (site: string, l: { mark: Mark; text: string }) => { if (!l.text && l.mark === "info") return; lines.set(site, [...(lines.get(site) ?? []), l]); };
+  const unplaced: { mark: Mark; text: string }[] = [];
+  for (const e of (evQ.data ?? []) as any[]) {
+    const ri = runInfo.get(e.run_id)!;
+    const l = camLine({ unit_key: e.unit_key, action: e.action, outcome: e.outcome, detail: e.detail, kind: ri.kind, due: ri.due });
+    const site = siteOf.get(String(e.unit_key ?? "").toUpperCase());
+    if (site) push(site, l); else if (l.text) unplaced.push(l);
+  }
+  const seenW = new Map<string, any>();
+  for (const w of (wQ.data ?? []) as any[]) seenW.set(w.site_label + "|" + w.action, w);
+  for (const w of seenW.values()) push(w.site_label, watchLine(w.action, w.detail, w.choice));
+  const sites: Record<string, { mark: Mark; lines: string[] }> = {};
+  const totals = { ok: 0, warn: 0, bad: 0, info: 0 };
+  for (const site of siteList) {
+    const ch = answers.get(site);
+    let ls = lines.get(site) ?? [];
+    if (!ls.length) ls = ch === undefined ? [{ mark: "info", text: "No answer: keeps its normal schedule" }] : ch === "normal" ? [{ mark: "ok", text: "No change: keeps its normal schedule" }] : [{ mark: "info", text: "Nothing reported for this site in this check" }];
+    // The same unit can be read by both the camera and the recorder writer: keep each line once.
+    const uniq = [...new Map(ls.map((l) => [l.text, l])).values()];
+    const m = worst(uniq.map((l) => l.mark));
+    totals[m]++;
+    sites[site] = { mark: m, lines: uniq.map((l) => (l.mark === "bad" ? "❌ " : l.mark === "warn" ? "⚠️ " : l.mark === "ok" ? "✅ " : "") + l.text) };
+  }
+  const expected = checkCalls(h).length;
+  const finished = runs.filter((r) => r.finished_at).length;
+  const pending = now - Date.parse(h.checked_at) < 180_000 && (finished < expected || !(wQ.data ?? []).length);
+  return { at: h.checked_at, by: h.checked_by, pending, runs: runs.length, expected, totals, sites,
+    other: unplaced.slice(0, 20).map((l) => (l.mark === "bad" ? "❌ " : "⚠️ ") + l.text) };
+}
+
+async function startCheck(db: any, h: any, who: Who) {
+  if (h.checked_at && Date.now() - Date.parse(h.checked_at) < 120_000) return { ok: true, already: true, note: "A check is already running. Results show here in a minute or two." };
+  if (h.status === "cancelled") return { ok: false, error: "This holiday is cancelled." };
+  await db.from("holiday_calendar").update({ checked_at: new Date().toISOString(), checked_by: who.email }).eq("label", h.label);
+  const by = `COS check now by ${who.email}`;
+  const calls = checkCalls(h);
+  for (const c of calls) await db.rpc("holiday_cal_call_v1", { p_fn: c.fn, p_body: { ...c.body, requested_by: by } });
+  await db.rpc("holiday_cal_call_v1", { p_fn: "holiday-watchful", p_body: { mode: "holiday_sync", ...(h.legacy ? {} : { label: h.label }), requested_by: by } });
+  return { ok: true, started: calls.length + 1 };
 }
 
 async function save(db: any, who: Who, b: any) {
@@ -447,12 +531,33 @@ Deno.serve(async (req: Request) => {
   if (action === "list") return reply(await list(db));
   if (action === "detail") return reply(await detail(db, String(b.label ?? "")));
   if (action === "defaults") return reply({ ok: true, ...defaultsFor(String(b.holiday_date ?? "")) });
+  if (action === "check") {
+    const { data: hc } = await db.from("holiday_calendar").select(HCOLS).eq("label", String(b.label ?? "")).maybeSingle();
+    if (!hc) return reply({ ok: false, error: "That holiday is not on the calendar." }, 404);
+    return reply(await startCheck(db, hc, who));
+  }
   if (who.role !== "owner") return reply({ ok: false, error: "Only the Owner can change the holiday calendar." }, 403);
   if (action === "save") return reply(await save(db, who, b));
 
   const label = String(b.label ?? "");
   const { data: h } = await db.from("holiday_calendar").select(HCOLS).eq("label", label).maybeSingle();
   if (!h) return reply({ ok: false, error: "That holiday is not on the calendar." }, 404);
+  // The camera switch: Christmas / New Year turns its 14 cron jobs on or off; a calendar holiday sets cameras_on.
+  if (action === "cameras") {
+    const on = b.on === true;
+    if (b.on !== true && b.on !== false) return reply({ ok: false, error: "Say on or off." }, 400);
+    if (h.status === "cancelled" || h.status === "done") return reply({ ok: false, error: "This holiday is over or cancelled." }, 409);
+    if (h.legacy) {
+      const jobs = await legacyJobs(db, on);
+      if (!jobs) return reply({ ok: false, error: "The camera jobs could not be switched. Nothing changed." }, 500);
+      const now = jobs.filter((j) => j.active).length;
+      if (on ? now !== jobs.length : now !== 0) return reply({ ok: false, error: `Only ${now} of ${jobs.length} camera jobs are on. Try again.`, jobs }, 500);
+      await db.from("holiday_calendar").update({ updated_at: new Date().toISOString(), last_tick_note: `camera jobs turned ${on ? "on" : "off"} by ${who.email} at ${new Date().toISOString()}` }).eq("label", label);
+      return reply({ ok: true, on, jobs: jobs.length });
+    }
+    await db.from("holiday_calendar").update({ cameras_on: on, updated_at: new Date().toISOString() }).eq("label", label);
+    return reply({ ok: true, on });
+  }
   if (h.legacy) return reply({ ok: false, error: "Christmas and New Year 2026 is run by its own jobs." }, 400);
   if (action === "cancel") {
     if (h.sent_at || (await db.from("holiday_form_sends").select("id", { count: "exact", head: true }).eq("holiday_label", label).eq("status", "sent")).count)
