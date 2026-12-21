@@ -143,10 +143,11 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
         {!past && item.status==='ready' && <button className="iv-btn" onClick={()=>decision.current?.scrollIntoView({block:'start'})}>Review decision</button>}
       </div>}
       {(file?.pdf || file?.video) && <div className="iv-links iv-files">
-        {file.pdf && <SaveFile primary url={file.pdf} kind="pdf" label="Report" name={fileName([...base,'report'],'pdf')}/>}
-        {file.video && <SaveFile url={file.video} kind="video" label="Video" name={fileName([...base,'video'],'video')}/>}
-        {file.pdf && <a className="iv-btn" href={file.pdf} target="_blank" rel="noopener noreferrer">Open report</a>}
-        {file.video && <a className="iv-btn" href={file.video} target="_blank" rel="noopener noreferrer">Play video</a>}
+        {file.video && <SaveFile key={item.id+':'+item.revision+':video'} primary url={file.video} kind="video" label="Report" name={fileName([...base,'video report'],'video')}/>}
+        {file.pdf && <SaveFile key={item.id+':'+item.revision+':pdf'} primary={!file.video} url={file.pdf} kind="pdf" label="Report PDF" name={fileName([...base,'report'],'pdf')}/>}
+        {file.video && <a className="iv-btn" href={file.video} target="_blank" rel="noopener noreferrer">Play video report</a>}
+        {file.pdf && <a className="iv-btn" href={file.pdf} target="_blank" rel="noopener noreferrer">Open report PDF</a>}
+        {!file.video && <span className="iv-source-note iv-incomplete">No verified moving footage in this report. The PDF is available separately.</span>}
       </div>}
       {!past && !!records.length && <details className="iv-fold">
         <summary>Previous reviews · {records.length}</summary>

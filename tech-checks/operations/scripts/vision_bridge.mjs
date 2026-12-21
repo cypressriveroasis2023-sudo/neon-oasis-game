@@ -146,8 +146,13 @@
     }
     const available = new Map((await evidence()).map(e => [e.id, e]))
     check(m.case === job && r.case === job && m.events.length > 0 && m.events.length <= 48 &&
-      m.events.length === r.events.length && r.duration === r.clips*5 &&
-      r.clips === r.events.filter(e => e.previewStart != null).length, 'Mismatched render')
+      m.events.length === r.events.length && r.timelineVersion === 1 &&
+      r.clips === r.events.filter(e => e.previewStart != null).length &&
+      r.duration === (r.clips ? (r.events.length + 1)*5 : 0) &&
+      r.events.every((e,i) => r.clips
+        ? (e.previewStart != null ? e.videoOffset === (i + 1)*5 && e.cardOffset == null
+          : e.cardOffset === (i + 1)*5 && e.videoOffset == null)
+        : e.videoOffset == null && e.cardOffset == null), 'Mismatched render')
     const observations = other.map(({id, frame, caption}) => ({id, frame, caption, key:false}))
     const copies = new Map()
     for (const e of m.events) {
