@@ -52,3 +52,15 @@ Deno.test('split only at independent IDR, preserve every compressed frame',()=>{
   ok(unpackFrames(packed).every((p,i)=>p.every((v,j)=>v===a[i].nals[0][j])));
   let rejected=false;try{unpackFrames(packed.subarray(0,packed.length-1));}catch{rejected=true;}ok(rejected);
 });
+
+import {VideoSequence} from './rtp.ts';
+Deno.test('ignore foreign payload without concealing missing negotiated video',()=>{
+  const seq=new VideoSequence();
+  ok(seq.accept({pt:96,seq:100,ssrc:7},96)?.discontinuity===false);
+  ok(seq.accept({pt:110,seq:3400,ssrc:7},96)===null);
+  ok(seq.accept({pt:96,seq:101,ssrc:7},96)?.discontinuity===false);
+  ok(seq.accept({pt:110,seq:102,ssrc:7},96)===null);
+  ok(seq.accept({pt:96,seq:103,ssrc:7},96)?.discontinuity===true);
+  ok(seq.accept({pt:96,seq:104,ssrc:8},96)?.ssrcChanged===true);
+  ok(seq.ignored===2);
+});

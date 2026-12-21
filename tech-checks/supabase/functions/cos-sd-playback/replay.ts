@@ -1,7 +1,7 @@
 // Pilot-only bounded copy of COS Camera Desk replay; no media output.
 // RTSP replay -> MP4 for the Camera Desk. Copied from incident-clip (11 Dec 2026). Read-only: DESCRIBE/SETUP/PLAY/TEARDOWN.
 import { crypto } from "jsr:@std/crypto@1";
-import { videoMedia, parseRtp, unwrap90k, consecutive, aggregate, fragment, completeSample } from './rtp.ts';
+import { videoMedia, parseRtp, unwrap90k, aggregate, fragment, completeSample, VideoSequence } from './rtp.ts';
 import { avcExtensionSignal } from '../cos-camera-desk/replayAccessUnits.ts';
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -52,7 +52,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
   let bytes = 0, lost = false, parameterChange = false, malformed = false; const rtpErrors:Record<string,number>={};
   const count=(kind:string)=>{rtpErrors[kind]=(rtpErrors[kind]??0)+1;};
   const mark=(kind:string)=>{malformed=true;count(kind);};
-  let priorSeq: number | undefined; let priorSsrc: number | undefined;
+  const sequence=new VideoSequence();
   const fill = async () => {
     // Investigation playback retains a view of unread bytes. Append fragmented
     // reads in place, compacting only at the end. Saved NALs own their bytes.
@@ -177,12 +177,12 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       if(chn!==videoChannel)continue;
       const r=parseRtp(pkt);
       if(!r){mark("invalid_rtp_header");continue;}
-      if(r.pt!==media.pt){if(priorSsrc===r.ssrc)mark("unexpected_payload_type");continue;}
-      if(priorSeq!==undefined&&(!consecutive(priorSeq,r.seq)||priorSsrc!==r.ssrc)){
-        if(started){lost=true;count(priorSsrc!==r.ssrc?"ssrc_changed":"sequence_gap");}
+      const packetSequence=sequence.accept(r,media.pt);
+      if(!packetSequence)continue;
+      if(packetSequence.discontinuity){
+        if(started){lost=true;count(packetSequence.ssrcChanged?"ssrc_changed":"sequence_gap");}
         fu=[];fuTs=undefined;fuHeader=undefined;
       }
-      priorSeq=r.seq;priorSsrc=r.ssrc;
       const pl=r.payload;
       if(pl.length<(hevc?2:1)){mark("short_video_payload");continue;}
       const kind=hevc?(pl[0]>>1)&63:pl[0]&31;
@@ -224,5 +224,5 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     if (recorder && aus.length && /closed the stream|stopped sending/.test(stopReason)) stopReason = "window ended";
   } finally { try { conn.close(); } catch { /* */ } }
   if(fu.length&&!rtpErrors.incomplete_fragment)mark("incomplete_fragment");
-  return { aus, sps, pps, vps, hevc, avcExtensions, width, height, playHead, stopReason, bytes, lost, malformed, rtpErrors, parameterChange, wallMs: Date.now() - t0 };
+  return { aus, sps, pps, vps, hevc, avcExtensions, width, height, playHead, stopReason, bytes, lost, malformed, rtpErrors, ignoredPayloads:sequence.ignored, parameterChange, wallMs: Date.now() - t0 };
 }

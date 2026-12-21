@@ -56,3 +56,17 @@ export function completeSample(ticks:number[],next:number,seconds:number){
   const duration=(sorted.at(-1)!-sorted[0])/90000;
   return duration>=seconds-0.25&&duration<=seconds+0.75;
 }
+
+// RFC 3550 section 5.1: ignore unrecognized payload types. Do not let
+// those packets advance or reset the negotiated video's sequence state.
+// Any actual gap or SSRC change in video packets still fails the sample.
+export class VideoSequence {
+  private prior:{seq:number,ssrc:number}|undefined;
+  ignored=0;
+  accept(r:{pt:number,seq:number,ssrc:number},videoPt:number) {
+    if(r.pt!==videoPt){this.ignored++;return null;}
+    const previous=this.prior;
+    this.prior={seq:r.seq,ssrc:r.ssrc};
+    return {discontinuity:previous!==undefined&&(!consecutive(previous.seq,r.seq)||previous.ssrc!==r.ssrc),ssrcChanged:previous!==undefined&&previous.ssrc!==r.ssrc};
+  }
+}
