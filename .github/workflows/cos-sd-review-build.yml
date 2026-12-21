@@ -1,37 +1,40 @@
-name: SD review build
+name: SD checks with synthetic data
 on:
   pull_request:
-    paths: ['tech-checks/operations/src/sdReport.ts']
+    paths: ['tech-checks/supabase/functions/cos-sd-check/**']
 permissions:
   contents: read
 jobs:
-  sd-review:
+  sd-verification:
     if: github.head_ref == 'cos/sd-verified-nightly-20261220-build'
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_DB: sd_test
+          POSTGRES_PASSWORD: synthetic-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sd_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
-        working-directory: tech-checks/operations
+        working-directory: tech-checks/supabase/functions/cos-sd-check
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --import tsx --test tests/sd-cards.test.mjs tests/sd-report.test.mjs
-      - run: npm run typecheck
-      - run: npm run build
-      - name: Collect only the reviewed distribution changes
-        run: |
-          git add -A dist
-          git diff --cached --name-status --no-renames -- dist
-          git diff --cached --binary --no-renames -- dist > ../../sd-build.patch
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cos-sd-built-files
-          path: sd-build.patch
-          retention-days: 1
-      - run: npx playwright install chromium --with-deps
-      - run: npx playwright test --config tests/playwright.config.mjs cos-board-landing.browser.spec.mjs --grep 'the SD cards tab' --workers=1 --retries=0
+          node-version: '24'
+      - run: node --test *_test.mjs
+      - run: psql -X -h localhost -U postgres -d sd_test -v ON_ERROR_STOP=1 -f roster_test.sql
+        env:
+          PGPASSWORD: synthetic-test-only
+      - name: Check the Deno entry point
+        run: npx --yes deno@2.4.5 check --no-lock index.ts

@@ -23,7 +23,7 @@ export function guarded(host: string): typeof fetch {
     const m = String(init?.method ?? "GET").toUpperCase();
     if (u.protocol !== "http:" || u.hostname !== host || !CAM_PORTS.includes(Number(u.port || 80)) ||
       !(allowed.some(([am, ap]) => am === m && ap === u.pathname) || (m === "GET" && REC_SEARCH.test(u.pathname)))) return Promise.reject(new Error(`blocked: ${m} ${u.pathname}`));
-    return real(input, init);
+    return real(input, { ...init, redirect: "error" });
   }) as typeof fetch;
 }
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
