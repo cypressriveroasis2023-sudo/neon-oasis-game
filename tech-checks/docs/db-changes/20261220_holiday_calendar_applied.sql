@@ -145,3 +145,10 @@ alter table public.holiday_schedule_choices add constraint holiday_schedule_choi
 -- the apply / restore reports repeat the list ("set if not done yet" / "put back now").
 alter table public.holiday_calendar add column if not exists it_list_at timestamptz;
 -- Rollback: alter table public.holiday_calendar drop column it_list_at;  (redeploy the holiday-cal loader pinned to 6f90dc2 first)
+
+-- 21 Dec 2026 03:05 UTC: James pressed SEND on the MLK test email's link, which was ACE Spring's real link, so it saved a real
+-- answer (holiday_form_answers id 51, "Closed") and a holiday_schedule_choices row (SPOTTER 232, closed). The holiday was not
+-- approved, so nothing reached Watchful or the cameras. Undone on James's "Yes": answer 51 marked superseded (kept, with a TEST note);
+-- the SPOTTER 232 choice row deleted. Fix: test emails now link "test-" + the token; holiday-cal shows the page and never saves.
+-- update public.holiday_form_answers set status='superseded', detail=... where id=51;
+-- delete from public.holiday_schedule_choices where holiday_label='martin_luther_king_jr_day_2027' and site_label='ACE Spring' and response_source='cos_answer_page';
