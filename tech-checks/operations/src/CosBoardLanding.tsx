@@ -22,7 +22,7 @@ import {readRouterDetails, readRouterTrend, restartRouter} from './routerDetails
 import {readSpeakers} from './heliosSpeakers';
 import {readPortChecks, recheckUnit} from './cameraRecheck';
 import {listAvigilon, restartAvigilon, restartCamera} from './cameraRestart';
-import {readSdCards} from './sdCards';
+import {readSdCards, sdLinkTarget} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
 import {captureSettingsFrame, readWall, snapWall, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
@@ -459,7 +459,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       loadDown: () => readDownAlerts(),
       alertMail,
       // SD cards (James, 11 Dec 2026): the overnight SD card check. Owner and IT only.
-      loadSd: () => readSdCards(),
+      loadSd: (day?: string) => readSdCards(undefined, undefined, day),
       // Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Tech Check cos-camera-settings
       // reads them live and saves one page at a time (checked, read back, logged); the camera login stays on the server.
       camset: {picture: captureSettingsFrame, read: (cameraId: number, options?: Parameters<typeof readCamSettings>[3]) => readCamSettings(cameraId, fetch, undefined, options), save: (cameraId: number, key: string, data: unknown, expected: unknown) => saveCamSetting(cameraId, key, data, fetch, undefined, expected)},
@@ -521,7 +521,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       } : undefined,
       // Tech Check sends the owner here to the manager view, and Boards sends anyone here to the TV board.
       // Camera Health in the side menu opens the board's Cameras tab (James, 3 Dec 2026).
-      startView: /^#camera-health\b/.test(window.location.hash) ? 'cams' : takeBoardView(),
+      startView: /^#camera-health\b/.test(window.location.hash) ? 'cams' : sdLinkTarget(window.location.search) ? 'sd' : takeBoardView(),
+      startSdDay: sdLinkTarget(window.location.search),
       // The TV board is the board itself, drawn large. The app around the frame is told so it clears its own chrome,
       // and the session is held through a silent re-login the way the older TV display held it.
       onTv: (on: boolean) => {
@@ -591,3 +592,4 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   return <><div ref={host} className='cos-board-host'/>
     {investigationHost && <Investigations host={investigationHost} open={investigationOpen}/>}</>;
 }
+

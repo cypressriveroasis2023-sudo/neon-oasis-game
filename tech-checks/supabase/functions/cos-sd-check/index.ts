@@ -280,6 +280,9 @@ Deno.serve(async request => {
   let ok = false;
   try { ok = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
   if (!ok) return reply({ error: 'The SD card report is for COS Owner and IT accounts.' }, 403);
+  if (body.day !== undefined && (!askedDay || !Number.isFinite(Date.parse(askedDay)) ||
+      new Date(Date.parse(askedDay)).toISOString().slice(0,10)!==askedDay || askedDay>=centralDay(Date.now())))
+    return reply({error:'Use a completed Central recording day.'},400);
   const data=await report(db,askedDay??centralDay(Date.now(),-1)).catch(()=>null);
   if (!data) return reply({ error: 'The SD card report is unavailable right now.' }, 503);
   const { data: sched } = await db.rpc('cos_sched_report_v1');

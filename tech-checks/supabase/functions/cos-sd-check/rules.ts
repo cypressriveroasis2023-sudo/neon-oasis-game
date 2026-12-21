@@ -143,7 +143,7 @@ export function keptLines(rep: Report): string[] {
 }
 /** Render one model into both mail formats. Counts use unit stops only where clearly labeled. */
 export type SdMail = { to: string[]; subject: string; body: string; html?: string };
-const BOARD = 'https://cypressriveroasis2023-sudo.github.io/neon-oasis-game/tech-checks/?fleetDashboard=1';
+const BOARD = 'https://cypressriveroasis2023-sudo.github.io/neon-oasis-game/tech-checks/?fleetDashboard=1&sdReport=';
 const h = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 const NO_VISIT = 'Check for an open service ticket before scheduling a visit.';
 const guidance = (verdict: string, todo?: string | null): string => {
@@ -159,6 +159,7 @@ const headingStyle = 'margin:0 0 5px;font-size:20px;line-height:26px;color:#fff'
 const muted = 'color:#c7ccd4;font-size:14px;line-height:21px';
 export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail {
   const c = rep.counts;
+  const reportLink = BOARD + encodeURIComponent(rep.day);
   const when = new Date(rep.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
   const specs = [
     ['red', 'Service review first', 'No usable recording was listed for at least one camera, or storage was reported missing.', '#ff6767'],
@@ -207,7 +208,7 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
     'VIDEO RETENTION', retention, ...short.slice(0, 40).map(x => '  • ' + x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'),
     ...(short.length > 40 ? ['See COS for the rest.'] : []), '',
     ...(sched?.counts ? ['CENTRAL STATION SCHEDULE', gapHeading, gapSummary, ...gaps.map(gapText), ''] : []),
-    'Full details: COS > SD Cards', BOARD, evidenceNote
+    'Open the dated COS SD report:', reportLink, evidenceNote
   ].join('\n');
   const deck = (title: string, subtitle: string, content: string, accent: string) =>
     '<tr><td style="padding:20px 18px;border-top:3px solid '+ accent +';background:#17181e">' +
@@ -232,8 +233,8 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
         (key === 'red' ? mutedLine(NO_VISIT) : '') : mutedLine('None listed.'), color)).join('')+
     deck('Video retention', retention, short.length ? list(short.slice(0, 40).map(x => info(x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'))) + (short.length > 40 ? mutedLine('See COS for the rest.') : '') : '', '#e3b75f')+
     (sched?.counts ? deck('Central Station schedule', gapHeading + ' · ' + gapSummary, list(gaps.map(x => info(gapText(x)))), '#e3b75f') : '')+
-    '<tr><td style="padding:22px 18px;color:#fff"><a href="'+BOARD+'" style="display:inline-block;padding:12px 16px;background:#f7c76b;color:#191511;font-weight:bold;text-decoration:none;border-radius:6px">Open COS</a>'+
-    mutedLine('In COS, open SD Cards for the full list.')+mutedLine(evidenceNote)+'</td></tr></table></td></tr></table></body></html>';
+    '<tr><td style="padding:22px 18px;color:#fff"><a href="'+h(reportLink)+'" style="display:inline-block;padding:12px 16px;background:#f7c76b;color:#191511;font-weight:bold;text-decoration:none;border-radius:6px">Open SD report</a>'+
+    mutedLine('Sign in to COS as Owner or IT to see this recording day.')+mutedLine(evidenceNote)+'</td></tr></table></td></tr></table></body></html>';
   const summary = stops ? stops + ' service review' + (stops === 1 ? '' : 's')
     : (c.amber||0)+(c.login||0)+(c.offline||0) + ' need review';
   const subject = (c.notChecked ? 'INCOMPLETE | ' : '') + 'Cameras Onsite SD Report | ' + when + ' | ' + summary;
