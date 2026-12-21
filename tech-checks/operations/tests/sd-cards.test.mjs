@@ -8,6 +8,8 @@ test('a report keeps known verdicts only', () => {
   assert.deepEqual(r.counts, {red: 2, offline: 0, login: 0, amber: 0, green: 0, grey: 0, notChecked: 0, underWeek: 0});
   assert.equal(r.schedule, null);
   assert.equal(parseSdReport({day: 'yesterday'}), null);
+  assert.equal(parseSdReport({day: '2026-02-29'}), null);
+  assert.equal(parseSdReport({day: '2026-13-01'}), null);
 });
 test('a refused read hides the tab', async () => {
   assert.deepEqual(await readSdCards(async () => ({status: 403, json: async () => ({})}), 't'), {ok: false, status: 403});

@@ -29,6 +29,8 @@ const s = (v: unknown, max = 160) => typeof v === 'string' ? v.slice(0, max) : n
 
 export function parseSdReport(v: any): SdReport | null {
   if (!v || typeof v !== 'object' || typeof v.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.day)) return null;
+  const day = Date.parse(v.day + 'T00:00:00Z');
+  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== v.day) return null;
   const c = v.counts || {};
   return {
     day: v.day, checkedAt: s(v.checkedAt, 40), mailed: !!v.mailed,

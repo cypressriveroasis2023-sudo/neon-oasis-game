@@ -19,11 +19,8 @@ export const isHelios = (unit: string) => /^\s*helios(?![a-z])/i.test(String(uni
 export const inSdGroup = (g: SdGroup, unit: string) => g === 'all' || (g === 'helios') === isHelios(unit);
 export const sdGroupCameras = (cameras: SdRow[], g: SdGroup) => g === 'all' ? cameras : cameras.filter(x => inSdGroup(g, x.unit));
 
-/* Recorded, but no video comes out (James, 17 Dec 2026, Helios 020: the report said Good while nobody could pull footage).
-   The nightly check reads the camera's LIST of recordings; it does not prove video leaves the unit. The Video Wall asks
-   every camera for a picture about every half hour, so its answer is the proof: a camera the SD check calls good whose
-   last Wall try failed with the camera answering, and with no picture in 6 hours, is marked novideo here. A camera that
-   is simply offline now, or refusing the password, is not this (the Board and the login job cover those). */
+/* A live picture is a separate signal. A failed attempt warrants a playback test,
+   but cannot establish a recording failure or replace an existing storage warning. */
 export type SdMark = SdVerdict | 'novideo';
 export type SdRow = Omit<SdCamera, 'verdict'> & {verdict: SdMark; videoOk: boolean | null; videoAt: string | null};
 export type SdWallSeen = {id: number; ok: boolean; takenAt: string | null; triedAt: string | null; error: string | null};
@@ -33,31 +30,40 @@ export function sdRows(cameras: SdCamera[], wall: SdWallSeen[] | null | undefine
   const seen = new Map<number, SdWallSeen>();
   for (const w of wall || []) if (w && typeof w.id === 'number') seen.set(w.id, w);
   return cameras.map((x): SdRow => {
+    if (x.verdict === 'green' && !(x.recordedS != null && x.recordedS > 0)) {
+      return {...x, verdict: 'amber', videoAt: null, videoOk: null, recordedS: null,
+        reason: 'No recording duration supports this result.', todo: 'Verify the recording list and test playback.'};
+    }
     const w = x.id ? seen.get(x.id) : undefined;
     const tried = w?.triedAt ? Date.parse(w.triedAt) : NaN, taken = w?.takenAt ? Date.parse(w.takenAt) : NaN;
-    const fresh = Number.isFinite(tried) && now - tried < SD_VIDEO_TRY_MS, pictured = Number.isFinite(taken) && now - taken < SD_VIDEO_PICTURE_MS;
-    const row: SdRow = {...x, videoOk: pictured ? true : null, videoAt: Number.isFinite(taken) ? w!.takenAt : null};
-    if (!w || pictured || !fresh || w.ok || x.placement === 'SHOP' || (x.verdict !== 'green' && x.verdict !== 'amber')) return row;
+    const fresh = tried <= now && now - tried < SD_VIDEO_TRY_MS, pictured = taken <= now && now - taken < SD_VIDEO_PICTURE_MS;
+    const row: SdRow = {...x, videoOk: pictured ? true : null, videoAt: taken <= now ? w!.takenAt : null};
+    if (!w || pictured || !fresh || w.ok !== false || x.placement === 'SHOP' || (x.verdict !== 'green' && x.verdict !== 'amber')) return row;
     if (/did not answer|password|offline/i.test(w.error || '')) return row;
+    const picture = 'Live picture failed' + (w.error ? ' (' + w.error + ')' : '') + '. Last picture: ' + (row.videoAt ? centralDay(row.videoAt) : 'unknown') + '.';
+    if (x.verdict === 'amber') return {...row, videoOk: false, reason: x.reason + ' ' + picture};
     return {...row, verdict: 'novideo', videoOk: false,
-      reason: 'The card lists ' + sdHoursText(x.recordedS) + ' recorded, but no video comes out of this camera (' + (w.error || 'no video') + '). Last picture: ' + (row.videoAt ? centralDay(row.videoAt) : 'never') + '.',
-      todo: 'Footage cannot be pulled until this is fixed. It is usually the unit\'s router not passing video: restart the router from the unit card, then try Take a new picture. If it still sends nothing, send a tech.', cause: null, found: null};
+      reason: 'Recording list shows ' + sdHoursText(x.recordedS) + '. ' + picture,
+      todo: 'Request a new live picture and test recorded playback. If either fails, ask IT to check the connection.'};
   });
 }
 
 /* One count for the tab, the group buttons and the report file, so the numbers agree everywhere. */
-export type SdTally = Record<SdMark, number> & {cameras: number; units: number; checked: number; need: number};
+export type SdTally = Record<SdMark, number> & {cameras: number; units: number; eligible: number; need: number; unverified: number};
 export function sdTally(cameras: SdRow[]): SdTally {
-  const t: SdTally = {red: 0, novideo: 0, offline: 0, login: 0, amber: 0, green: 0, grey: 0, cameras: cameras.length, units: 0, checked: 0, need: 0};
+  const t: SdTally = {red: 0, novideo: 0, offline: 0, login: 0, amber: 0, green: 0, grey: 0, cameras: cameras.length, units: 0, eligible: 0, need: 0, unverified: 0};
   const units = new Set<string>();
-  for (const x of cameras) { t[x.verdict] += 1; units.add(x.unit); }
-  t.units = units.size; t.need = t.red + t.novideo + t.login + t.offline + t.amber; t.checked = t.need + t.green;
+  for (const x of cameras) {
+    t[x.verdict] += 1; units.add(x.unit);
+    if (x.verdict !== 'grey' && x.recordedS == null) t.unverified += 1;
+  }
+  t.units = units.size; t.need = t.red + t.novideo + t.login + t.offline + t.amber; t.eligible = t.need + t.green;
   return t;
 }
-/* The order jobs are done in: a tech first, then no video out, the login, getting it online, then the ones to look at. */
+/* The order jobs are done in: verify missing storage or recordings first, then picture issues, the login, getting it online, then the ones to look at. */
 export const SD_RANK: Record<SdMark, number> = {red: 0, novideo: 1, login: 2, offline: 3, amber: 4, green: 5, grey: 6};
 export const SD_JOBS: SdMark[] = ['red', 'novideo', 'login', 'offline', 'amber'];
-export const SD_WORDS: Record<SdMark, string> = {red: 'Send a tech', novideo: 'No video out', offline: 'Offline', login: "Can't get in", amber: 'Look at', grey: 'Shop / not in use', green: 'Good'};
+export const SD_WORDS: Record<SdMark, string> = {red: 'Priority', novideo: 'No picture', offline: 'Offline', login: 'Access', amber: 'Review', grey: 'Excluded', green: 'Passed'};
 
 export type SdUnit = {unit: string; customer: string | null; placement: string | null; worst: SdMark; good: number; cameras: SdRow[]};
 const natural = new Intl.Collator('en', {numeric: true, sensitivity: 'base'});
@@ -84,13 +90,39 @@ export function shortCam(unit: string, camera: string): string {
   const rest = camera.slice(i).replace(/^[\s/_\-.:]+/, '').trim();
   return rest || camera.trim();
 }
-export const sdHoursText = (s: number | null) => s == null ? '-' : (s / 3600 >= 10 ? Math.round(s / 3600) : Math.round(s / 360) / 10) + ' h';
+// Show elapsed hours and minutes. Never round 23 h 30 min up to a complete day.
+export function sdHoursText(s: number | null) {
+  if (s == null || !Number.isFinite(s) || s < 0) return '-';
+  if (s > 0 && s < 60) return '<1 min';
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return s % 3600 === 0 ? h + ' h' : h + ':' + String(m).padStart(2, '0');
+}
+// In Chicago, changes of offset occur after midnight and before noon.
+// Compare the UTC-noon local hours surrounding the recording day's transition.
+const centralHour = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23'});
+export function sdDayHours(day: string) {
+  const noon = Date.parse(day + 'T12:00:00Z');
+  return 24 + Number(centralHour.format(noon - 86400000)) - Number(centralHour.format(noon));
+}
+const centralDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'});
+export function sdWarnings(report: SdReport, now: number, cached = false): string[] {
+  const warnings: string[] = [];
+  if (cached) warnings.push('Refresh failed. Showing a saved report.');
+  const today = Date.parse(centralDate.format(now) + 'T00:00:00Z');
+  if (Date.parse(report.day + 'T00:00:00Z') !== today - 86400000) warnings.push('This report does not cover yesterday in Central time.');
+  const checked = Date.parse(report.checkedAt || '');
+  if (!Number.isFinite(checked) || checked > now || centralDate.format(checked) <= report.day) warnings.push('The check time could not be verified.');
+  const c = report.counts;
+  if (c.notChecked) warnings.push('Fleet checks without results: ' + c.notChecked + '.');
+  if (c.red + c.offline + c.login + c.amber + c.green + c.grey !== report.cameras.length) warnings.push('The fleet totals do not match the rows received.');
+  return warnings;
+}
 export const sdGbText = (mb: number) => mb >= 1024 ? (mb / 1024 >= 100 ? Math.round(mb / 1024) : Math.round(mb / 102.4) / 10) + ' GB' : Math.round(mb) + ' MB';
 /* The one sentence at the top, the same on the tab and in the file. */
 export function sdHeadline(t: SdTally, g: SdGroup): {count: string; rest: string; ok: boolean} {
-  const noun = g === 'all' ? 'field cameras' : sdGroupInfo(g).noun;
-  if (!t.checked) return {count: '', rest: g === 'helios' ? 'No Helios cameras checked yet' : 'No field cameras checked yet', ok: false};
-  return t.need ? {count: t.green + ' of ' + t.checked, rest: ' ' + noun + ' recorded all day', ok: false} : {count: 'All ' + t.checked, rest: ' ' + noun + ' recorded all day', ok: true};
+  const noun = g === 'helios' ? 'Helios checks' : g === 'rest' ? 'other checks' : 'checks';
+  if (!t.eligible) return {count: '', rest: 'No eligible ' + noun + ' in this report', ok: false};
+  return {count: t.green + ' of ' + t.eligible, rest: ' ' + noun + ' passed', ok: !t.need};
 }
 export const sdReportFileName = (g: SdGroup, day: string) => 'COS SD report - ' + sdGroupInfo(g).file + ' - ' + day + '.pdf';
 
@@ -138,11 +170,11 @@ const PAGE_W = 612, PAGE_H = 792, M = 36, INNER = PAGE_W - 2 * M, BOTTOM = PAGE_
 const num = (v: number) => (Math.round(v * 100) / 100).toString();
 
 export type SdPdfLogo = {jpeg: Uint8Array; width: number; height: number};
-export type SdPdfInput = {report: SdReport; group: SdGroup; logo?: SdPdfLogo | null; wall?: SdWallSeen[] | null; now?: number};
+export type SdPdfInput = {report: SdReport; group: SdGroup; logo?: SdPdfLogo | null; wall?: SdWallSeen[] | null; now?: number; cached?: boolean};
 
-export function buildSdPdf({report, group, logo, wall, now}: SdPdfInput): Uint8Array {
+export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached}: SdPdfInput): Uint8Array {
   const info = sdGroupInfo(group);
-  const cameras = sdGroupCameras(sdRows(report.cameras, wall, now ?? Date.now()), group), tally = sdTally(cameras), units = sdUnits(cameras);
+  const cameras = sdGroupCameras(sdRows(report.cameras, wall, now), group), tally = sdTally(cameras), units = sdUnits(cameras);
   const day = new Date(report.day + 'T12:00:00Z').toLocaleDateString('en-US', {weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
   const checked = report.checkedAt && Number.isFinite(Date.parse(report.checkedAt))
     ? new Date(report.checkedAt).toLocaleString('en-US', {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago'}) + ' Central' : null;
@@ -178,11 +210,10 @@ export function buildSdPdf({report, group, logo, wall, now}: SdPdfInput): Uint8A
   /* the answer */
   const head = sdHeadline(tally, group);
   text(head.count + head.rest + '.', M, y + 4, 15, true, INK); y += 20;
-  text(tally.need ? tally.need + ' need someone. ' + tally.units + ' unit' + (tally.units === 1 ? '' : 's') + ', ' + tally.cameras + ' camera' + (tally.cameras === 1 ? '' : 's') + ' in this report.'
-    : 'Nothing to do. ' + tally.units + ' unit' + (tally.units === 1 ? '' : 's') + ', ' + tally.cameras + ' camera' + (tally.cameras === 1 ? '' : 's') + ' in this report.', M, y, 9.5, false, MUTE); y += 13;
-  text((checked ? 'Last read ' + checked + '. ' : '') + 'Read only: nothing on the cameras was changed.', M, y, 8.5, false, MUTE); y += 14;
-  /* six counts */
-  const tiles: [string, number, boolean][] = [['RECORDED ALL DAY', tally.green, false], ['SEND A TECH', tally.red, true], ['NO VIDEO OUT', tally.novideo, true], ["CAN'T GET IN", tally.login, true], ['OFFLINE', tally.offline, true], ['LOOK AT', tally.amber, true], ['SHOP / NOT IN USE', tally.grey, false]];
+  for (const warning of sdWarnings(report, now, cached)) { text(warning, M, y, 9.5, true, RED); y += 13; }
+  text('For review: ' + tally.need + '. Recording duration unknown: ' + tally.unverified + '. Units: ' + tally.units + '.', M, y, 9.5, false, MUTE); y += 13;
+  text((checked ? 'Last read ' + checked + '. ' : '') + 'COS checked recording lists. Playback was not tested.', M, y, 8.5, false, MUTE); y += 14;
+  const tiles: [string, number, boolean][] = [['PASSED', tally.green, false], ['PRIORITY', tally.red, true], ['NO PICTURE', tally.novideo, true], ['ACCESS', tally.login, true], ['OFFLINE', tally.offline, true], ['REVIEW', tally.amber, true], ['EXCLUDED', tally.grey, false]];
   const tw = (INNER - 6 * 6) / 7;
   tiles.forEach(([label, n, bad], i) => {
     const x = M + i * (tw + 6), hot = bad && n > 0;
@@ -194,7 +225,7 @@ export function buildSdPdf({report, group, logo, wall, now}: SdPdfInput): Uint8A
   /* what needs someone, with what to do */
   const problems = cameras.filter(x => SD_RANK[x.verdict] <= SD_RANK.amber).sort((a, b) => SD_RANK[a.verdict] - SD_RANK[b.verdict] || natural.compare(a.unit, b.unit) || natural.compare(a.camera, b.camera));
   section('NEEDS SOMEONE (' + problems.length + ')');
-  if (!problems.length) { text('Nothing. Every camera COS reached recorded all day.', M, y + 2, 10, false, INK); y += 18; }
+  if (!problems.length) { text('No issues listed for these rows.', M, y + 2, 10, false, INK); y += 18; }
   let lastTold = '';
   for (const x of problems) {
     /* one unit, one instruction: the same "what to do" is printed once for a unit, not under each of its cameras */
@@ -202,7 +233,7 @@ export function buildSdPdf({report, group, logo, wall, now}: SdPdfInput): Uint8A
     const todo = fresh ? wrap('What to do: ' + x.todo, INNER - 10, 8.5, false) : [];
     const why = wrap(x.reason || '', INNER - 10, 9, false);
     const found = x.found ? wrap('COS found: ' + x.found, INNER - 10, 8.5, false) : [];
-    room(16 + why.length * 11 + found.length * 10.5 + todo.length * 10.5 + 8);
+    room(16 + (x.customer ? 11 : 0) + why.length * 11 + found.length * 10.5 + todo.length * 10.5 + 8);
     text(fit(x.unit + '  ·  ' + shortCam(x.unit, x.camera), INNER - 110, 10.5, true), M, y + 3, 10.5, true, INK);
     text(SD_WORDS[x.verdict].toUpperCase(), PAGE_W - M, y + 3, 8.5, true, RED, 'r'); y += 13;
     if (x.customer) { text(fit(x.customer, INNER - 10, 8.5, false), M, y + 1, 8.5, false, MUTE); y += 11; }
@@ -214,14 +245,14 @@ export function buildSdPdf({report, group, logo, wall, now}: SdPdfInput): Uint8A
   y += 8;
 
   /* every camera, unit by unit */
-  const cols: [string, number, 'l' | 'r'][] = [['UNIT', 78, 'l'], ['CAMERA', 100, 'l'], ['SITE', 112, 'l'], ['RECORDED', 44, 'r'], ['CARD', 44, 'r'], ['FREE', 42, 'r'], ['KEEPS', 34, 'r'], ['VIDEO', 32, 'r'], ['STATUS', 54, 'r']];
+  const cols: [string, number, 'l' | 'r'][] = [['UNIT', 78, 'l'], ['CAMERA', 100, 'l'], ['SITE', 112, 'l'], ['RECORDED', 44, 'r'], ['CARD', 44, 'r'], ['FREE', 42, 'r'], ['KEEPS', 34, 'r'], ['PHOTO', 32, 'r'], ['STATUS', 54, 'r']];
   const tableHead = () => {
     rect(M, y, INNER, 15, WASH); let x = M;
     for (const [label, w, a] of cols) { text(label, a === 'r' ? x + w - 4 : x + 4, y + 10.2, 6.8, true, MUTE, a); x += w; }
     y += 15;
   };
   room(80); rect(M, y, INNER, 18, BLACK); rect(M, y, 5, 18, RED);
-  text('EVERY CAMERA (' + tally.cameras + ' ON ' + tally.units + ' UNIT' + (tally.units === 1 ? '' : 'S') + ')', M + 13, y + 12.5, 9, true, WHITE); y += 20;
+  text('ALL ENTRIES (' + tally.cameras + ' ON ' + tally.units + ' UNIT' + (tally.units === 1 ? '' : 'S') + ')', M + 13, y + 12.5, 9, true, WHITE); y += 20;
   tableHead();
   let band = false, recorders = 0;
   for (const u of [...units].sort((a, b) => natural.compare(a.unit, b.unit))) {
@@ -232,7 +263,7 @@ export function buildSdPdf({report, group, logo, wall, now}: SdPdfInput): Uint8A
       const bad = SD_RANK[x.verdict] <= SD_RANK.amber; if (x.recorder && x.totalMb) recorders += 1;
       const cells = [i === 0 || y < 70 ? u.unit : '', shortCam(u.unit, x.camera), x.placement === 'SHOP' ? 'In the shop' : x.customer || (x.placement ? '' : 'Not matched in mHelp'), sdHoursText(x.recordedS),
         x.totalMb ? sdGbText(x.totalMb) + (x.recorder ? '*' : '') : '-', x.totalMb && !x.recorder && x.freeMb != null ? sdGbText(x.freeMb) : '-', x.daysHeld != null ? x.daysHeld + ' d' : '-', x.videoOk === true ? 'Yes' : x.videoOk === false ? 'NO' : '-',
-        x.verdict === 'green' ? 'OK' : x.verdict === 'grey' ? 'Shop' : SD_WORDS[x.verdict]];
+        x.verdict === 'green' ? 'OK' : x.verdict === 'grey' ? 'Excluded' : SD_WORDS[x.verdict]];
       let cx = M;
       cols.forEach(([, w, a], k) => {
         const boldCell = k === 0 || (k === 8 && bad) || (k === 7 && x.videoOk === false), value = fit(clean(cells[k]), w - 8, 7.8, boldCell);
@@ -242,8 +273,8 @@ export function buildSdPdf({report, group, logo, wall, now}: SdPdfInput): Uint8A
     });
   }
   y += 8;
-  const notes = ['Recorded is yesterday, out of 24 hours, from the camera\'s own list. Keeps is how many days of video the card holds before it records over the oldest.',
-    'Video: Yes means the Video Wall got a picture from the camera in the last 6 hours. NO means the camera answers but sends no video. "-" means no recent try.',
+  const notes = ['Recorded shows listed time (hours:minutes) out of ' + sdDayHours(report.day) + ' hours Central. Passing allows less than 10 minutes missing in total. Keeps estimates the age of the oldest recording found.',
+    'Photo shows a live picture within six hours (Yes), a failed picture request (NO), or no confirmation (-). A picture cannot verify recorded playback.',
     ...(recorders ? ['* A recorder: the size is its hard drive, which runs full and records over itself, so free space is left out.'] : []),
     ...(tally.grey ? ['Shop units are not counted as problems. A shop unit that is switched off shows "-".'] : [])];
   for (const n of notes) for (const l of wrap(n, INNER, 7.8, false)) { room(11); text(l, M, y + 2, 7.8, false, MUTE); y += 10.5; }
