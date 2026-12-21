@@ -163,7 +163,7 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
   const specs = [
     ['red', 'Service review first', 'No usable recording was listed for at least one camera, or storage was reported missing.', '#ff6767'],
     ['offline', 'Unit offline', 'COS could not check storage while the unit was offline.', '#ffbc65'],
-    ['login', 'Online, but COS could not check', 'The unit appeared online, but COS could not read its recordings or storage.', '#f9ce7e'],
+    ['login', 'Check access', 'COS could not read all recordings or storage details.', '#f9ce7e'],
     ['amber', 'Recording, storage or incomplete check', 'Review missing time of 10 minutes or more, storage warnings and unverified checks. Confirm playback before dispatch.', '#f9ce7e'],
   ];
   const sections = specs.map(([key, title, summary, color]) => {
@@ -196,7 +196,7 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
   const line = (x: Report['cameras'][number]) => actionLabel(x) + ' ' + x.camera + ': ' + x.reason + (x.found ? '. COS found: ' + x.found : '');
   const titleFor = (unit: string, rows: typeof rep.cameras) =>
     unit + (rows[0]?.customer ? ' | ' + rows[0].customer : '') + (rows[0]?.placement ? '' : ' | placement unverified');
-  const overview = [redLabel, (c.offline || 0) + ' offline', (c.login || 0) + ' online, not checked', (c.amber || 0) + ' need review, including incomplete checks'];
+  const overview = [redLabel, (c.offline || 0) + ' offline', (c.login || 0) + ' need access checks', (c.amber || 0) + ' need review, including incomplete checks'];
   const body = [
     'CAMERAS ONSITE', 'Daily recording & storage check', longWhen + ' (Central)', '', ...overview, health, '',
     ...sections.flatMap(({ key, title, summary, units }) => [title.toUpperCase(), summary,
@@ -234,7 +234,9 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
     (sched?.counts ? deck('Central Station schedule', gapHeading + ' · ' + gapSummary, list(gaps.map(x => info(gapText(x)))), '#e3b75f') : '')+
     '<tr><td style="padding:22px 18px;color:#fff"><a href="'+BOARD+'" style="display:inline-block;padding:12px 16px;background:#f7c76b;color:#191511;font-weight:bold;text-decoration:none;border-radius:6px">Open COS</a>'+
     mutedLine('In COS, open SD Cards for the full list.')+mutedLine(evidenceNote)+'</td></tr></table></td></tr></table></body></html>';
-  const subject = (c.notChecked ? 'INCOMPLETE | ' : '') + 'Cameras Onsite SD Report | ' + when + ' | ' + stops + ' service review' + (stops === 1 ? '' : 's');
+  const summary = stops ? stops + ' service review' + (stops === 1 ? '' : 's')
+    : (c.amber||0)+(c.login||0)+(c.offline||0) + ' need review';
+  const subject = (c.notChecked ? 'INCOMPLETE | ' : '') + 'Cameras Onsite SD Report | ' + when + ' | ' + summary;
   return { to, subject, body, html };
 }
 

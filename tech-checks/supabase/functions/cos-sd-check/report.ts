@@ -78,12 +78,17 @@ function review(t:Target,x:any,length:number,now:number) {
     freeMb:x.freeMb,totalMb:x.totalMb,sdNum:x.sdNum,sdStatus:x.sdStatus,weekOld:x.weekOld,motion:x.motion,segments:x.segments};
   // Old collector versions treated failed pages as empty. Never dispatch based on those zeros.
   if (!t.audit && (!s||!x.sdNum)) return {...issue('Earlier check could not prove '+(!s?'zero footage':'the storage location')+'. '+(x.reason?.match(/^Cam [0-9, ]+/)?.[0]??''),
-    'Verify the device and play this time before requesting service. The next automatic check validates each response.'),recordedS:s||null};
+    'Verify the device and play this time before requesting service. The next automatic check validates each response.'),recordedS:s||null,unverified:!s};
+  if (recorder && t.audit && (!t.audit.channels?.length ||
+      t.audit.channels.some(c=>!Number.isInteger(c.rec)||c.rec<0||c.rec>length) ||
+      Math.min(...t.audit.channels.map(c=>c.rec))!==s)) {
+    return issue('Recorder channel results are incomplete.','Confirm all assigned channels and check playback on the recorder.');
+  }
   const day={day_s:length,days_held:x.daysHeld,week_old:x.weekOld,total_mb:x.totalMb};
   const assessed=recorder?judgeRecorder({...day,hdd_num:x.sdNum,hdd_status:x.sdStatus,chans:t.audit?.channels??[{n:0,rec:s}]})
     :judge({...day,reached:true,recorded_s:s,sd_num:x.sdNum,sd_status:x.sdStatus});
   let {reason}=assessed, verdict:string=assessed.verdict;
-  const underWeek=x.daysHeld>0&&x.daysHeld<7;
+  const underWeek=Boolean(x.daysHeld>0&&x.daysHeld<7);
   if (/under a week/.test(reason)) { verdict='green'; reason=hours(s)+' listed · estimated retention '+x.daysHeld+' days'; }
   if (recorder&&!t.audit&&s>0&&length-s>=GAP_SECONDS) reason='Shortest channel missing '+hours(length-s)+' of '+hours(length)+'.';
   let found:string|null=null, todo:string|null=null;
@@ -119,7 +124,7 @@ export function reportFor(raw:any,targets:Target[],now=Date.now()) {
     if (item.recorder) counts.recorders++;
     if (item.pending) counts.notChecked++;
     if (item.unverified) counts.unverified++;
-    if (item.underWeek) counts.underWeek++;
+    if (item.underWeek && item.verdict==='green') counts.underWeek++;
     return item;
   });
   return {...raw,cameras,counts};
