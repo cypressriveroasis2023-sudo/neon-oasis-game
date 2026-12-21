@@ -13,7 +13,7 @@ function allowed(t:any) {
   const ip=(t.host as string).split('.').map(Number),[a,b]=ip;
   return ip.join('.')===t.host&&ip.every(v=>v<=255)&&a>0&&a<224&&![10,127].includes(a)&&!(a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&[0,168].includes(b)||a===100&&b>=64&&b<=127||a===198&&[18,19].includes(b))&&(t.kind==='recorder'?t.port===81:[80,1400,1500,1600,1700].includes(t.port));
 }
-async function probe(db:any,t:any,day:string,channel:number) {
+async function probe(db:any,t:any,day:string,channel:number,attempt:number) {
   if(!allowed(t)) return {state:'unverified',reason:'identity_or_endpoint_hold'};
   const {data:hint,error:hintError}=await db.from('camera_login_hints').select('password_index').eq('camera_device_id',t.camera_device_id).maybeSingle();
   const {data:secrets,error}=await db.rpc('get_camera_playback_secrets');
@@ -28,7 +28,7 @@ async function probe(db:any,t:any,day:string,channel:number) {
   const [b,e]=dayWindow(day);
   // Search short windows and select only a seek point inside an actual listed segment.
   let seek:number|undefined;
-  for(const offset of [0.5,0.25,0.75]){
+  for(const offset of attempt===1?[0.5,0.25,0.75]:[0.75,0.25,0.5]){
     const at=Math.floor(b+(e-b)*offset);
     const p=recordPage(await get(s,recorder?recSearch(channel):SEARCH,'Begin='+at+'&End='+(at+600)),at,at+600,recorder);
     if(p.partial) continue;
@@ -37,7 +37,7 @@ async function probe(db:any,t:any,day:string,channel:number) {
   }
   if(seek===undefined)return {state:'unverified',reason:'no_usable_sample_window'};
   try {
-    const r=await pullClip(t.host,t.port<1000?554:t.port+54,recorder?'/c'+channel+'/b'+seek+'/e'+(seek+5)+'/replay/':'/media/record1',seek,5,user,pwd,true,30000,recorder,7000);
+    const r=await pullClip(t.host,t.port<1000?554:t.port+54,recorder?'/c'+channel+'/b'+seek+'/e'+(seek+5)+'/replay/':'/media/record1',seek,5,user,pwd,attempt===1,30000,recorder,7000);
     // No raw RTSP headers or video are returned. Seek offset is approximate to keyframe.
     return {...await verifyReplay(r),seek_at:new Date(seek*1000).toISOString()};
   } catch {return {state:'unverified',reason:'replay_connection_unverified'};}
@@ -62,7 +62,7 @@ Deno.serve(async req=>{
   if(error||!c)return reply({error:'claim_failed'},409);
   if(c.state!=='claimed')return reply({state:c.state,reason:c.reason});
   let evidence:Record<string,unknown>;
-  try{evidence=await probe(db,c.target,day,b.channel);}catch{evidence={state:'unverified',reason:'read_unverified'};}
+  try{evidence=await probe(db,c.target,day,b.channel,Number(c.attempt??1));}catch{evidence={state:'unverified',reason:'read_unverified'};}
   const {data:saved,error:saveError}=await db.rpc('cos_sd_playback_pilot_finish_v1',{p_claim:c.claim,p_evidence:evidence});
   return reply(saveError?{state:'unverified',reason:'audit_save_failed'}:{state:saved,evidence},saveError?503:200);
 });

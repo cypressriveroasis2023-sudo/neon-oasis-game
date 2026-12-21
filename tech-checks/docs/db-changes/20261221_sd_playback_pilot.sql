@@ -59,7 +59,7 @@ begin
  values(p_day,p_id,p_channel,t.unit_key,t.camera,t.serial,t.product,t.host,r.checked_at,state,
  case when state<>'claimed' then now() end,case when why is not null then jsonb_build_object('reason',why) else '{}'::jsonb end) returning id into c;
  if state<>'claimed' then return jsonb_build_object('state',state,'reason',why); end if;
- return jsonb_build_object('state',state,'claim',c,'target',to_jsonb(t));
+ return jsonb_build_object('state',state,'claim',c,'attempt',prior+1,'target',to_jsonb(t));
 end $fn$;
 create function public.cos_sd_playback_pilot_finish_v1(p_claim bigint,p_evidence jsonb)
 returns text language plpgsql security definer set search_path='' as $fn$

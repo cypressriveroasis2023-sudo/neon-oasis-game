@@ -130,7 +130,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     // parameter sets and incomplete fragments can carry unrelated RTP timestamps.
     // Count elapsed time only between complete pictures (including genuine wrap).
     // A jump the MP4 writer will repair cannot satisfy the requested duration.
-    const byPicture = connectMs !== undefined && !recorder;
+    const byPicture = true;
     let priorPicture: number | undefined, elapsed = 0, enough = false;
     const changed = (a:Uint8Array|null,b:Uint8Array) => !!a && (a.length!==b.length || a.some((v,i)=>v!==b[i]));
     const update = (old:Uint8Array|null,n:Uint8Array) => {if(started&&changed(old,n))parameterChange=true;return n;};
@@ -165,7 +165,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
             if (delta <= 180000) elapsed += delta;
           }
           priorPicture = tick;
-          if (elapsed >= seconds * 90000) { enough = true; return; }
+          if (!recorder && elapsed >= seconds * 90000) { enough = true; return; }
         }
       }
       if (!cur || cur.ts !== ts) { cur = { ts, nals: [], key: false }; aus.push(cur); }
@@ -201,7 +201,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       }
       if (started && firstTs === null && aus.length) firstTs = aus[0].ts;
       // a recorder's frame clock jumps; it ends the window given in its address itself, so only a camera stops on the clock
-      if (byPicture ? enough : !recorder && firstTs !== null && ts90 - firstTs >= seconds * 90000) break;
+      if (!recorder && enough) break;
       if (byPicture && aus.length > seconds * 90 + 180) { stopReason = "unreliable playback clock"; break; }
       if (recorder && aus.length > seconds * 40) break;
       if (Date.now() > deadline - 1500) { stopReason = "time budget"; break; }
