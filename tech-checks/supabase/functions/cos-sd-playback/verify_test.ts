@@ -31,3 +31,24 @@ Deno.test('strict RTP header, padding, aggregation and fragment checks',()=>{
   ok(unwrap90k(4294967000,100)===4294967396);
   ok(unwrap90k(4294967396,4294967000)===4294967000);
 });
+
+import {completeSample} from './rtp.ts';
+import {independentGroups,packFrames,unpackFrames} from './decode-wire.ts';
+Deno.test('cut oversent recorder video only at a complete continuous sample',()=>{
+  const ticks=Array.from({length:150},(_,i)=>i*3000);
+  ok(completeSample(ticks,450000,5));
+  ok(!completeSample(ticks.slice(0,30),450000,5));
+  ok(!completeSample(ticks.filter(n=>n<150000||n>240000),450000,5));
+  ok(!completeSample([...ticks,ticks[3]],450000,5));
+  ok(!completeSample(ticks,440000,5));
+});
+Deno.test('split only at independent IDR, preserve every compressed frame',()=>{
+  const a=Array.from({length:150},(_,i)=>({ts:i*3000,key:i%30===0,nals:[new Uint8Array([i%30===0?0x65:0x41,1,2])]}));
+  const groups=independentGroups(a,false,1920*1080);
+  ok(groups.length===3&&groups.flat().length===150&&groups.every(g=>(g[0].nals[0][0]&31)===5));
+  const hevc=[{ts:0,key:true,nals:[new Uint8Array([42,1])]}, {ts:1,key:true,nals:[new Uint8Array([42,1])]}, {ts:2,key:true,nals:[new Uint8Array([38,1])]}];
+  ok(independentGroups(hevc,true,75_000_000).length===2);
+  const packed=packFrames(a.map(x=>x.nals[0]));
+  ok(unpackFrames(packed).every((p,i)=>p.every((v,j)=>v===a[i].nals[0][j])));
+  let rejected=false;try{unpackFrames(packed.subarray(0,packed.length-1));}catch{rejected=true;}ok(rejected);
+});

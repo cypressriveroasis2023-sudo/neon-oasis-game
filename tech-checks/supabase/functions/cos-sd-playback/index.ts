@@ -6,6 +6,7 @@ import { assertIdentity, channels, recordPage } from '../cos-sd-check/evidence.t
 import { centralDay, dayWindow } from '../cos-sd-check/rules.ts';
 import { pullClip } from './replay.ts';
 import { verifyReplay, decodePackets } from './verify.ts';
+import {packFrames, type DecodeGroup} from './decode-wire.ts';
 import { samples } from './fixtures.ts';
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 function allowed(t:any) {
@@ -13,7 +14,7 @@ function allowed(t:any) {
   const ip=(t.host as string).split('.').map(Number),[a,b]=ip;
   return ip.join('.')===t.host&&ip.every(v=>v<=255)&&a>0&&a<224&&![10,127].includes(a)&&!(a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&[0,168].includes(b)||a===100&&b>=64&&b<=127||a===198&&[18,19].includes(b))&&(t.kind==='recorder'?t.port===81:[80,1400,1500,1600,1700].includes(t.port));
 }
-async function probe(db:any,t:any,day:string,channel:number,attempt:number,claim:number) {
+async function probe(db:any,t:any,day:string,channel:number,attempt:number,claim:number,decode:DecodeGroup) {
   if(!allowed(t)) return {state:'unverified',reason:'identity_or_endpoint_hold'};
   const {data:hint,error:hintError}=await db.from('camera_login_hints').select('password_index').eq('camera_device_id',t.camera_device_id).maybeSingle();
   const {data:secrets,error}=await db.rpc('get_camera_playback_secrets');
@@ -44,7 +45,7 @@ async function probe(db:any,t:any,day:string,channel:number,attempt:number,claim
     await progress('transfer',{});
     const r=await pullClip(t.host,t.port<1000?554:t.port+54,recorder?'/c'+channel+'/b'+seek+'/e'+(seek+5)+'/replay/':'/media/record1',seek,5,user,pwd,attempt===1,30000,recorder,7000);
     // No raw RTSP headers or video are returned. Seek offset is approximate to keyframe.
-    return {...await verifyReplay(r,meta=>progress('decode',meta)),seek_at:new Date(seek*1000).toISOString()};
+    return {...await verifyReplay(r,meta=>progress('decode',meta),decode),seek_at:new Date(seek*1000).toISOString()};
   } catch(e) {return {state:'unverified',reason:(e as Error).message==='progress_save_failed'?'audit_save_failed':'replay_connection_unverified'};}
 }
 Deno.serve(async req=>{
@@ -55,9 +56,22 @@ Deno.serve(async req=>{
   const {data:valid}=await db.rpc('verify_camera_health_cron_secret',{candidate:secret});
   if(valid!==true)return reply({error:'forbidden'},403);
   let b:any;try{b=await req.json();}catch{return reply({error:'body'},400);}
-  if(b.action==='decoder_test'){
+  const decode:DecodeGroup=async(packets,hevc,width,height)=>{
+    const res=await fetch(Deno.env.get('SUPABASE_URL')!+'/functions/v1/cos-sd-playback-decode',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
+      headers:{'content-type':'application/octet-stream','x-camera-cron-secret':secret,'x-sample-codec':hevc?'hevc':'h264','x-sample-width':String(width),'x-sample-height':String(height),'x-region':'us-east-1'},
+      body:packFrames(packets)
+    }).catch(()=>{throw new Error('decode_worker_unavailable');});
+    if(res.status===546||res.status===504)throw new Error('decode_resource_budget');
+    const result=await res.json().catch(()=>null);
+    if(!result||!Number.isSafeInteger(result.decoded)||result.decoded<0||result.decoded>packets.length)throw new Error('decode_worker_unavailable');
+    if(!res.ok)throw Object.assign(new Error(['decode_resource_budget','native_decode_api_unavailable','decode_frame_failed','invalid_decoded_frame','decode_packet_failed','decode_flush_failed'].includes(result.error)?result.error:'decode_worker_unavailable'),{decoded:result.decoded});
+    if(typeof result.strict!=='boolean')throw new Error('decode_worker_unavailable');
+    return {decoded:result.decoded,strict:result.strict};
+  };
+  if(b.action==='decoder_test'||b.action==='isolated_decoder_test'){
     try{
-      const decoded=[];for(const [i,v] of samples.entries())decoded.push(await decodePackets(v.map(x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0))),i===1,64,64));
+      const decoded=[];for(const [i,v] of samples.entries())decoded.push(await (b.action==='isolated_decoder_test'?decode:decodePackets)(v.map(x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0))),i===1,64,64));
       return reply({ok:decoded.every(n=>n.decoded===50&&n.strict),decoded});
     }catch(e){const m=(e as Error).message;return reply({ok:false,error:['native_decode_api_unavailable','decode_frame_failed','invalid_decoded_frame','decode_packet_failed','decode_flush_failed'].includes(m)?m:'decoder_self_test_failed'},500);}
   }
@@ -67,7 +81,7 @@ Deno.serve(async req=>{
   if(error||!c)return reply({error:'claim_failed'},409);
   if(c.state!=='claimed')return reply({state:c.state,reason:c.reason});
   let evidence:Record<string,unknown>;
-  try{evidence=await probe(db,c.target,day,b.channel,Number(c.attempt??1),c.claim);}catch{evidence={state:'unverified',reason:'read_unverified'};}
+  try{evidence=await probe(db,c.target,day,b.channel,Number(c.attempt??1),c.claim,decode);}catch{evidence={state:'unverified',reason:'read_unverified'};}
   const {data:saved,error:saveError}=await db.rpc('cos_sd_playback_pilot_finish_v1',{p_claim:c.claim,p_evidence:evidence});
   return reply(saveError?{state:'unverified',reason:'audit_save_failed'}:{state:saved,evidence},saveError?503:200);
 });

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'tech-checks/supabase/functions/cos-sd-playback/**'
+      - 'tech-checks/supabase/functions/cos-sd-playback-decode/**'
       - 'tech-checks/docs/db-changes/20261221_sd_playback_pilot.sql'
       - '.github/workflows/cos-sd-playback-pilot.yml'
 permissions:
@@ -16,4 +17,5 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno check --no-lock tech-checks/supabase/functions/cos-sd-playback/index.ts
+      - run: deno check --no-lock tech-checks/supabase/functions/cos-sd-playback-decode/index.ts
       - run: deno test --no-lock -A tech-checks/supabase/functions/cos-sd-playback/verify_test.ts
