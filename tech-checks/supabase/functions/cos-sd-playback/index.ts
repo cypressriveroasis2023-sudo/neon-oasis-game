@@ -10,7 +10,7 @@ import { samples } from './fixtures.ts';
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 function allowed(t:any) {
   if(t.placement!=='FIELD'||t.hold||!t.serial||!t.product||typeof t.host!=='string'||!/^\d{1,3}(\.\d{1,3}){3}$/.test(t.host))return false;
-  const ip=t.host.split('.').map(Number),[a,b]=ip;
+  const ip=(t.host as string).split('.').map(Number),[a,b]=ip;
   return ip.join('.')===t.host&&ip.every(v=>v<=255)&&a>0&&a<224&&![10,127].includes(a)&&!(a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&[0,168].includes(b)||a===100&&b>=64&&b<=127||a===198&&[18,19].includes(b))&&(t.kind==='recorder'?t.port===81:[80,1400,1500,1600,1700].includes(t.port));
 }
 async function probe(db:any,t:any,day:string,channel:number) {
@@ -54,7 +54,7 @@ Deno.serve(async req=>{
     try{
       const decoded=[];for(const [i,v] of samples.entries())decoded.push(await decodePackets(v.map(x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0))),i===1,64,64));
       return reply({ok:decoded.every(n=>n.decoded===50&&n.strict),decoded});
-    }catch(e){const m=(e as Error).message;return reply({ok:false,error:['strict_decoder_unavailable','invalid_decoded_frame'].includes(m)?m:'decoder_self_test_failed'},500);}
+    }catch(e){const m=(e as Error).message;return reply({ok:false,error:['native_decode_api_unavailable','decode_frame_failed','invalid_decoded_frame','decode_packet_failed','decode_flush_failed'].includes(m)?m:'decoder_self_test_failed'},500);}
   }
   const day=centralDay(Date.now(),-1);
   if(b.action!=='probe'||b.day!==day||!Number.isSafeInteger(b.id)||!Number.isInteger(b.channel)||b.channel<0||b.channel>32)return reply({error:'invalid_pilot_request'},400);
