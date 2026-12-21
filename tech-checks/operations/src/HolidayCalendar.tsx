@@ -4,6 +4,7 @@
 // Desk: the month on the left, the holiday on the right. Phone: the month, then the holiday below it.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
+import HolidayShopCheck from './HolidayShopCheck';
 import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, prepareHoliday, saveHoliday, setHolidayCameras, testHoliday} from './holidayCal';
 import {addDays, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
 
@@ -113,6 +114,8 @@ export default function HolidayCalendar({owner}: Props) {
       {owner && <button type='button' className='hcal-gold' onClick={() => openNew()}>+ Add a holiday</button>}
     </div>
     {note && <p className={'hcal-note' + (note.bad ? ' bad' : '')} role={note.bad ? 'alert' : 'status'}>{note.text}</p>}
+
+    {owner && <HolidayShopCheck />}
 
     <div className='hcal-body'>
       <div className='hcal-left'>
@@ -238,3 +241,4 @@ export default function HolidayCalendar({owner}: Props) {
     </div>
   </section>;
 }
+

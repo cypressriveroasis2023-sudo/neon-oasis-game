@@ -152,3 +152,24 @@
 .hcal-sites summary strong{flex:1;min-width:0;text-align:left}
 .hcal-sites summary .hcal-mark{margin-right:0}
 .hcal-mark.later{background:#8ec5ff}
+
+
+/* Read-only shop check. Keep camera evidence legible on desk and phone. */
+.hcal-shop{padding:14px;display:grid;gap:12px}
+.hcal-shop-header,.hcal-shop-camera header{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.hcal-shop-header .hcal-quiet{margin:3px 0 0}
+.hcal-shop-button{background:#141820;color:var(--hc-ink);border:1px solid var(--hc-edge);border-radius:10px;padding:9px 12px;font-weight:600}
+.hcal-shop-button:disabled{opacity:.55;cursor:default}
+.hcal-shop-watchful{background:rgba(216,191,138,.07);border:1px solid var(--hc-edge);border-radius:10px;padding:12px}
+.hcal-shop-watchful p{font-size:13px;line-height:1.5;margin:5px 0}
+.hcal-shop-watchful a{color:var(--hc-lux);text-decoration:underline;font-size:13px}
+.hcal-shop-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hcal-shop-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}
+.hcal-shop-camera{border:1px solid var(--hc-edge);border-radius:10px;padding:12px;min-width:0;overflow-wrap:anywhere;background:rgba(255,255,255,.025)}
+.hcal-shop-pill{font-size:11px;padding:4px 8px;border-radius:8px;background:rgba(216,191,138,.13);color:var(--hc-lux)}
+.hcal-shop-pill.ok{background:rgba(43,170,105,.13);color:#70d3a4}
+.hcal-shop-camera dl{margin:10px 0;display:grid;gap:5px;line-height:1.45}
+.hcal-shop-camera dt{font-size:11px;text-transform:uppercase;color:var(--hc-mute);font-weight:700;padding-top:4px}
+.hcal-shop-camera dd{font-size:13px;margin:0;border-bottom:1px solid var(--hc-edge);padding-bottom:8px}
+.hcal-shop-camera dd small{display:block;margin-top:3px;color:var(--hc-mute);font-size:12px}
+.hcal-shop-issues{margin:4px 0;padding-left:17px;color:var(--hc-lux);font-size:12px;line-height:1.4}
