@@ -264,12 +264,12 @@ async function doStep(db: any, h: Holiday, s: Step, started: number): Promise<un
       const hand = await handList(db, h);
       if (!hand.length) { await db.from("holiday_calendar").update({ it_list_at: now() }).eq("label", h.label); return { ok: true, units: 0 }; }
       const n = hand.reduce((k, x) => k + x.units.length, 0);
-      const text = [`${h.name}: ${n} Sniper / CAM V unit${n === 1 ? "" : "s"} for IT to set by hand.`, "",
-        "COS sets Watchful and the Alibi cameras by itself. It can't change Sniper or CAM V schedules, so please set these on the cameras:", "",
+      const text = [`${h.name}: ${n} Sniper / CAM V / Recon unit${n === 1 ? "" : "s"} for IT to set by hand.`, "",
+        "COS sets Watchful and the Alibi cameras by itself. Watchful already switches these units; COS can't change their camera schedules, so please set these on the cameras:", "",
         ...handLines(hand, "set"), "",
         "After each window ends, put them back to their normal schedule. COS emails a reminder then.",
         "Sites that chose No change or didn't answer: nothing to do.", "", "COS holiday calendar"].join("\n");
-      const m = await gmail(IT_TO, IT_CC, `${h.name}: ${n} Sniper / CAM V to set by hand`, null, text);
+      const m = await gmail(IT_TO, IT_CC, `${h.name}: ${n} Sniper / CAM V / Recon to set by hand`, null, text);
       if (m.ok) await db.from("holiday_calendar").update({ it_list_at: now() }).eq("label", h.label);
       return m;
     }
@@ -425,7 +425,7 @@ async function checkResult(db: any, h: any, siteRows: { site: string; status: st
     else if (ch === undefined) ls = [{ mark: "info", text: "No answer: keeps its normal schedule" }];
     else if (ch === "normal") ls = [{ mark: "ok", text: "No change: keeps its normal schedule" }];
     else {
-      ls = s.units.length ? [] : [{ mark: "warn", text: "No unit on this site's list, so no camera will switch (Watchful only)" }];
+      ls = s.units.length ? [] : [{ mark: "warn", text: "No unit on COS's list for this site: Watchful switches it, but IT won't get a camera to set" }];
       for (const u of s.units) { const got = unitLines.get(normUnit(u)); ls.push(...(got?.length ? got : (camChecks ? [missingLine(u)] : []))); }
       const w = wl.get(s.site);
       ls.push(...(w?.length ? w : (seenW.size ? [{ mark: "warn" as Mark, text: "Watchful: not checked for this site" }] : [])));

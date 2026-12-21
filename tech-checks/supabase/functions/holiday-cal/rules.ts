@@ -129,7 +129,8 @@ export const answerLink = (token: string) => `${ANSWER_PAGE}?t=${encodeURICompon
 export const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i;
 
 /** Snipers and CAM Vs are Avigilon: COS sets Watchful for them, but IT changes the camera schedule by hand. */
-export const isHandUnit = (unit: string) => /^\s*(SNIP+ER|CAM\s*-?\s*V)\b/i.test(String(unit ?? ""));
+/** Snipers, CAM Vs (Avigilon) and Recons (Reconeyez): Watchful switches them, IT sets the camera by hand (James, 20 Dec). */
+export const isHandUnit = (unit: string) => /^\s*(SNIP+ER|CAM\s*-?\s*V\b|RII)/i.test(String(unit ?? ""));
 
 export type HandSite = { site: string; units: string[]; start: string; end: string; own: boolean };
 /** The sites that chose closed (or their own times) with a Sniper / CAM V, each with the window IT has to set. */
@@ -228,7 +229,8 @@ export const worst = (marks: Mark[]): Mark => marks.reduce<Mark>((a, m) => (RANK
 
 /** A closed site's unit that no camera check reported on: never shown as good. */
 export function missingLine(unit: string): { mark: Mark; text: string } {
-  if (isHandUnit(unit)) return { mark: "later", text: `${unit}: Sniper / CAM V, IT sets it by hand (on the IT list)` };
-  if (/^\s*RII/i.test(unit)) return { mark: "warn", text: `${unit}: Recon detector, COS has no camera schedule to change on it; check how it is monitored over the holiday` };
+  // James, 20 Dec 10:51-10:52 PM: Snipers, CAM Vs and Recons switch on their Watchful schedule, "with IT" setting the camera
+  // by hand; COS does not change their camera schedule.
+  if (isHandUnit(unit)) return { mark: "later", text: `${unit}: switches on its Watchful schedule; IT sets the camera by hand (on the IT list)` };
   return { mark: "warn", text: `${unit}: no camera reading in this check` };
 }
