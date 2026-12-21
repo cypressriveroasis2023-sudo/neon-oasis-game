@@ -160,7 +160,7 @@ async function sendMail(db: any, h: Holiday, reminder: boolean, started: number,
       results.push({ site: r.site_label, sent: false, why: "asked off" }); continue;
     }
     const to = testTo ? [testTo] : list.slice(0, 1), cc = testTo ? [] : list.slice(1);
-    const m = formEmail({ holiday: h.name, site: r.site_label, token: r.answer_token, start: h.start_local, end: h.end_local, answerBy: h.answer_by, reminder });
+    const m = formEmail({ holiday: h.name, site: r.site_label, token: (testTo ? "test-" : "") + r.answer_token, start: h.start_local, end: h.end_local, answerBy: h.answer_by, reminder });
     const sent = await gmail(to, cc, (testTo ? "TEST - " : "") + m.subject, m.html, m.text);
     results.push({ site: r.site_label, to, cc, sent: sent.ok, error: sent.error });
     if (testTo) continue;
@@ -385,8 +385,10 @@ Deno.serve(async (req: Request) => {
 
   // Customer answer page: no sign-in, the private link is the key.
   if (action === "answer_load" || action === "answer_save") {
-    const t = typeof b.t === "string" && /^[A-Za-z0-9_-]{20,64}$/.test(b.t) ? b.t : null;
-    if (!t) return reply({ ok: false, error: "This link is not valid." }, 400);
+    const raw = typeof b.t === "string" && /^[A-Za-z0-9_-]{20,64}$/.test(b.t) ? b.t : null;
+    if (!raw) return reply({ ok: false, error: "This link is not valid." }, 400);
+    // A test email's link is "test-" + the site's token: it shows the real page but never saves (James, 20 Dec: his test press saved ACE Spring).
+    const test = raw.startsWith("test-"), t = test ? raw.slice(5) : raw;
     const { data: s } = await db.from("holiday_form_sends").select("holiday_label, site_label, status").eq("answer_token", t).maybeSingle();
     if (!s) return reply({ ok: false, error: "This link is not valid." }, 404);
     const { data: h } = await db.from("holiday_calendar").select(HCOLS).eq("label", s.holiday_label).maybeSingle();
@@ -396,11 +398,17 @@ Deno.serve(async (req: Request) => {
       const { data: a } = await db.from("holiday_form_answers").select("raw_choice, choice, submitted_at, responder_name").eq("holiday_label", h.label).eq("site_label", s.site_label)
         .in("status", ["recorded", "recorded_watchful_only"]).order("submitted_at", { ascending: false }).limit(1);
       const { data: w } = await db.from("holiday_site_windows").select("christmas_start_local, christmas_end_local").eq("holiday_label", h.label).eq("site_label", s.site_label).maybeSingle();
-      return reply({ ok: true, site: s.site_label, holiday: { name: h.name, date: h.holiday_date, start: h.start_local, end: h.end_local, window_text: windowText(h.start_local, h.end_local), answer_by: h.answer_by },
+      return reply({ ok: true, test, site: s.site_label, holiday: { name: h.name, date: h.holiday_date, start: h.start_local, end: h.end_local, window_text: windowText(h.start_local, h.end_local), answer_by: h.answer_by },
         answer: a?.[0] ? { text: a[0].raw_choice, choice: a[0].choice, at: a[0].submitted_at, own: w?.christmas_start_local ? { start: w.christmas_start_local, end: w.christmas_end_local } : null } : null, over });
     }
     if (over) return reply({ ok: false, error: "This holiday has passed." }, 409);
     const choice = String(b.choice ?? "");
+    if (test) {
+      if (!["normal", "closed", "custom"].includes(choice)) return reply({ ok: false, error: "Pick one option." }, 400);
+      const own = choice === "custom" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(b.start)) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(b.end))
+        ? ` from ${whenText(String(b.start) + ":00")} through ${whenText(String(b.end) + ":00")}` : "";
+      return reply({ ok: true, test: true, saved: "TEST ONLY, nothing was saved. A customer would see: " + (choice === "normal" ? "No change: your site keeps its normal schedule." : `24-hour monitoring${own || " " + windowText(h.start_local, h.end_local)}.`) });
+    }
     const r = await db.rpc("holiday_cal_answer_v1", { p_token: t, p_choice: choice, p_start: String(b.start ?? ""), p_end: String(b.end ?? ""),
       p_name: String(b.name ?? "").slice(0, 120), p_email: String(b.email ?? "").slice(0, 160), p_note: String(b.note ?? "").slice(0, 400) });
     if (r.error) return reply({ ok: false, error: "Your answer could not be saved. Please try again." }, 500);
