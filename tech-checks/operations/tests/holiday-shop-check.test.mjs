@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SHOP_DEVICES, SHOP_KEYS, SHOP_UNIT, shopCheck} from '../src/holidayShopEvidence.ts';
+import {SHOP_DEVICES, SHOP_PILOT_DEVICES, SHOP_KEYS, SHOP_UNIT, shopCheck} from '../src/holidayShopEvidence.ts';
 
 const now = Date.parse('2026-12-20T16:00:00Z');
 const iso = at => new Date(at).toISOString();
@@ -266,4 +266,28 @@ test('four-device simulated normal → holiday → normal readback preserves the
   // A hidden motion-grid change must prevent a clean round-trip result.
   page(after, 'motionGrid', 37).Grid[0] = 1;
   assert.equal(shopCheck(after, baseline, now)[3].comparison, 'changed');
+});
+
+test('explicit working-camera pilot tests only 2–4 without treating it as a full-unit pass', () => {
+  assert.deepEqual(SHOP_PILOT_DEVICES.map(d => d.id), [39,38,37]);
+  const baseline = read(now - 120000);
+  for (const {id} of SHOP_PILOT_DEVICES) {
+    const plan = page(baseline, 'intrusionPlan', id);
+    for (const day of plan.Days) day.TimeSectionInfos[0].Begin = '08:00:00';
+  }
+  delete baseline[40];
+  const during = read(now - 60000);
+  delete during[40];
+  const selected = shopCheck(during, baseline, now, 'working-pilot');
+  assert.deepEqual(selected.map(r => r.id), [39,38,37]);
+  assert.ok(selected.every(r => r.complete && r.allDay && r.comparison === 'changed' && r.changes.join() === 'intrusionPlan'));
+  const after = structuredClone(baseline);
+  for (const cam of Object.values(after)) {
+    cam.readAt = iso(now);
+    for (const p of cam.pages) p.readAt = iso(now - 1000);
+  }
+  assert.ok(shopCheck(after, baseline, now, 'working-pilot').every(r => r.complete && !r.allDay && r.comparison === 'same'));
+  assert.equal(shopCheck(after, baseline, now).every(r => r.complete), false);
+  delete after[37];
+  assert.equal(shopCheck(after, baseline, now, 'working-pilot').every(r => r.complete), false);
 });
