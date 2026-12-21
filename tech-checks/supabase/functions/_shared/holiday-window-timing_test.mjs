@@ -35,9 +35,9 @@ test('invalid dates and zero/reversed windows cannot write',()=>{
 });
 
 test('a scoped shop restore cannot add unrelated customer units',()=>{
-  const outstanding=[{unit_key:'HELIOS 012'}, {unit_key:'OTHER UNIT'}, {unit_key:'OTHER UNIT'}];
-  assert.deepEqual(outstandingWithdrawals([],outstanding,['HELIOS 012']),['HELIOS 012']);
-  assert.deepEqual(outstandingWithdrawals(['HELIOS 012'],outstanding,['HELIOS 012']),[]);
+  const outstanding=[{unit_key:'SOLARSPOTTER 058'}, {unit_key:'OTHER UNIT'}, {unit_key:'OTHER UNIT'}];
+  assert.deepEqual(outstandingWithdrawals([],outstanding,['SOLARSPOTTER 058']),['SOLARSPOTTER 058']);
+  assert.deepEqual(outstandingWithdrawals(['SOLARSPOTTER 058'],outstanding,['SOLARSPOTTER 058']),[]);
   assert.deepEqual(outstandingWithdrawals([],outstanding,[]),[]);
-  assert.deepEqual(outstandingWithdrawals(['HELIOS 012'],outstanding,null),['OTHER UNIT']);
+  assert.deepEqual(outstandingWithdrawals(['SOLARSPOTTER 058'],outstanding,null),['OTHER UNIT']);
 });

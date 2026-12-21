@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SHOP_DEVICES, SHOP_KEYS, shopCheck} from '../src/holidayShopEvidence.ts';
+import {SHOP_DEVICES, SHOP_KEYS, SHOP_UNIT, shopCheck} from '../src/holidayShopEvidence.ts';
 
 const now = Date.parse('2026-12-20T16:00:00Z');
 const iso = at => new Date(at).toISOString();
@@ -11,7 +11,7 @@ const week = (begin = '00:00:00') => ({
 });
 function read(at = now) {
   return Object.fromEntries(SHOP_DEVICES.map(({id, name, model}) => {
-    const light = id !== 3315;
+    const light = true;
     const links = [
       {ActID: 25, Enabled: 0, ActParam: {Enabled: 0}},
       {ActID: 28, Enabled: 1, ActParam: {TimeMode: 0, AudioCustomInfo: week()}},
@@ -25,7 +25,7 @@ function read(at = now) {
         PointList: [{X: 0, Y: 0}, {X: 9999, Y: 0}, {X: 9999, Y: 9999}, {X: 0, Y: 9999}]}]},
     };
     return [id, {
-      camera: name, unit: 'HELIOS 012', model, firmware: 'test1', partial: false, unavailable: [], recent: [],
+      camera: name, unit: SHOP_UNIT, model, firmware: 'test1', partial: false, unavailable: [], recent: [],
       supports: {sound: true, light, talk: true, grid: [12, 16], areas: 4},
       identity: {verified: true, storedSerial: 'test-' + id, observedSerial: 'test-' + id},
       readAt: iso(at), pages: Object.entries(data).map(([key, value]) => ({
@@ -34,17 +34,17 @@ function read(at = now) {
     }];
   }));
 }
-const page = (s, key, id = 3313) => s[id].pages.find(p => p.key === key).data;
+const page = (s, key, id = 40) => s[id].pages.find(p => p.key === key).data;
 const first = (s, before) => shopCheck(s, before, now)[0];
 
-test('only the three shop devices are examined and distinct features are reported without a write', () => {
+test('only the four shop devices are examined and distinct features are reported without a write', () => {
   const s = read(), copy = structuredClone(s);
-  const rows = shopCheck({...s, 99: s[3313]}, undefined, now);
-  assert.deepEqual(rows.map(r => r.id), [3313, 3314, 3315]);
+  const rows = shopCheck({...s, 99: s[40]}, undefined, now);
+  assert.deepEqual(rows.map(r => r.id), [40, 39, 38, 37]);
   assert.ok(rows.every(r => r.identity && r.complete && r.allDay && r.comparison === 'none'));
   assert.match(rows[0].motion, /Rule off, plan hours on 7\/7/);
   assert.match(rows[0].light, /action off, plan on \(24\/7\)/);
-  assert.match(rows[2].light, /Support unconfirmed · Intrusion action off, plan absent/);
+  assert.match(rows[3].light, /action off, plan on \(24\/7\)/);
   assert.match(rows[0].sound, /Intrusion action absent, plan on .*Motion action off/);
   assert.deepEqual(s, copy);
 });
@@ -86,19 +86,19 @@ test('calendar hours group consecutive matching days, preserve gaps and stay sep
 
 test('invalid identities and duplicate serials cannot confirm an intrusion plan or match', () => {
   for (const change of [
-    {camera: 'Other'}, {unit: 'HELIOS 013'}, {model: 'Unknown'}, {identity: {...read()[3313].identity, verified: false}},
-    ...[['', ''], [' ', ' '], ['a', 'A'], ['test-3314', 'test-3314']].map(([storedSerial, observedSerial]) =>
+    {camera: 'Other'}, {unit: 'SPOTTER 058'}, {model: 'Unknown'}, {identity: {...read()[40].identity, verified: false}},
+    ...[['', ''], [' ', ' '], ['a', 'A'], ['test-39', 'test-39']].map(([storedSerial, observedSerial]) =>
       ({identity: {verified: true, storedSerial, observedSerial}})),
   ]) {
     const s = read();
-    Object.assign(s[3313], change);
+    Object.assign(s[40], change);
     const r = first(s, read(now - 10_000));
     assert.equal(r.identity, false);
     assert.equal(r.allDay, null);
     assert.equal(r.comparison, 'unknown');
   }
   const s = read();
-  s[3313].identity = s[3314].identity;
+  s[40].identity = s[39].identity;
   assert.equal(shopCheck(s, undefined, now)[1].identity, false);
   assert.equal(first({}).complete, false);
 });
@@ -128,21 +128,21 @@ test('all-day requires enabled intrusion and a gap-free native week, independent
 test('stale, incomplete and malformed data cannot produce a matched comparison', () => {
   const before = read(now - 600_000);
   const changes = [
-    s => s[3313].partial = true,
-    s => s[3313].firmware = null,
-    s => s[3313].supports.grid = [],
-    s => delete s[3313].supports.talk,
-    s => s[3313].readAt = iso(now + 1),
-    s => s[3313].pages[0].readAt = iso(now - 301_000),
-    s => s[3313].pages.push(s[3313].pages[0]),
-    s => s[3313].unavailable = [{key: 'intrusionPlan', alternateHours: {week: []}}],
+    s => s[40].partial = true,
+    s => s[40].firmware = null,
+    s => s[40].supports.grid = [],
+    s => delete s[40].supports.talk,
+    s => s[40].readAt = iso(now + 1),
+    s => s[40].pages[0].readAt = iso(now - 301_000),
+    s => s[40].pages.push(s[40].pages[0]),
+    s => s[40].unavailable = [{key: 'intrusionPlan', alternateHours: {week: []}}],
     s => page(s, 'motionPlan').Days[0].Num = 2,
     s => page(s, 'intrusionPlan').Days[0].TimeSectionInfos[0].End = '24:01:00',
     s => page(s, 'intrusionLink').Actions[1].ActParam.TimeMode = -1,
     s => page(s, 'intrusionLink').Actions[2].ActParam.LightCustomInfo = {},
     s => page(s, 'intrusionLink').Actions[2].ActID = 28,
     s => page(s, 'arming').Mode = null,
-    ...SHOP_KEYS.map(key => s => s[3313].pages = s[3313].pages.filter(p => p.key !== key)),
+    ...SHOP_KEYS.map(key => s => s[40].pages = s[40].pages.filter(p => p.key !== key)),
   ];
   for (const change of changes) {
     const s = read();
@@ -166,17 +166,18 @@ test('a direct switch alone never implies an independent plan or warning output'
   assert.ok(r.issues.some(v => v.includes('light')));
 });
 
-test('generic PTZ lighting is distinct from a warning plan and requires a complete, dormant control', () => {
-  const s = read(), link = page(s, 'intrusionLink', 3315);
-  const row = () => shopCheck(s, undefined, now)[2];
-  s[3315].supports.light = true;
-  assert.equal(row().complete, true);
-  assert.match(row().light, /Light control reported · Intrusion action off, plan absent/);
-  link.Actions[0].ActParam.Enabled = 1;
-  assert.equal(row().complete, false);
-  link.Actions[0].ActParam.Enabled = 0;
-  delete link.Num;
-  assert.equal(row().complete, false);
+test('missing, wrong or offline fourth camera prevents complete shop evidence', () => {
+  const s = read(), before = read(now - 20000);
+  delete s[37];
+  const rows = shopCheck(s, before, now);
+  assert.equal(rows.length, 4);
+  assert.equal(rows[3].identity, false);
+  assert.equal(rows[3].complete, false);
+  assert.equal(rows[3].comparison, 'unknown');
+  assert.equal(rows.every(r => r.complete), false);
+  const wrong = read();
+  wrong[37].unit = 'SPOTTER 058'; // separate mHelp asset, not Solar Spotter
+  assert.equal(shopCheck(wrong, before, now)[3].identity, false);
 });
 
 test('intrusion areas require an enabled, valid polygon independently of the master and plan', () => {
@@ -216,30 +217,31 @@ test('intrusion areas require an enabled, valid polygon independently of the mas
 
 test('new reads compare all page contents, verified identity, firmware and capabilities exactly', () => {
   const before = read(now - 600_000), s = read();
-  s[3313].pages.reverse();
+  s[40].pages.reverse();
   const p = page(s, 'intrusionPlan');
   delete p.Num;
   p.Num = 7;
   assert.equal(first(s, before).comparison, 'same');
   for (const key of SHOP_KEYS) page(s, key).extra = {test: true};
-  Object.assign(s[3313].identity, {observedSerial: 'new-serial', storedSerial: 'new-serial'});
-  s[3313].firmware = 'test2';
-  s[3313].supports.talk = false;
+  Object.assign(s[40].identity, {observedSerial: 'new-serial', storedSerial: 'new-serial'});
+  s[40].firmware = 'test2';
+  s[40].supports.talk = false;
   const r = first(s, before);
   assert.equal(r.comparison, 'changed');
   assert.deepEqual(r.changes, ['identity', 'firmware', 'capabilities', ...SHOP_KEYS]);
-  before[3313].pages[0].data = null;
+  before[40].pages[0].data = null;
   assert.equal(first(s, before).comparison, 'unknown');
 });
 
-test('three-device simulated normal → holiday → normal readback preserves the full reference', () => {
+test('four-device simulated normal → holiday → normal readback preserves the full reference', () => {
   const baseline = read(now - 120000);
   for (const {id} of SHOP_DEVICES) {
     const normal = page(baseline, 'intrusionPlan', id);
     for (const [i, day] of normal.Days.entries()) {
-      if (i < 6) {
-        day.TimeSectionInfos[0].Begin = '08:00:00';
-        day.TimeSectionInfos[0].End = i === 5 ? '15:00:00' : '17:00:00';
+      if (i < 5) {
+        day.TimeSectionInfos[0].End = '05:00:00';
+        day.TimeSectionInfos.push({Enabled: 1, Begin: '21:00:00', End: '23:59:59'});
+        day.Num = 2;
       }
     }
   }
@@ -262,6 +264,6 @@ test('three-device simulated normal → holiday → normal readback preserves th
   assert.ok(shopCheck(after, baseline, now).every(r =>
     r.complete && !r.allDay && r.comparison === 'same'));
   // A hidden motion-grid change must prevent a clean round-trip result.
-  page(after, 'motionGrid', 3315).Grid[0] = 1;
-  assert.equal(shopCheck(after, baseline, now)[2].comparison, 'changed');
+  page(after, 'motionGrid', 37).Grid[0] = 1;
+  assert.equal(shopCheck(after, baseline, now)[3].comparison, 'changed');
 });

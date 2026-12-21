@@ -2,10 +2,13 @@
 // establish a transition, an actual motion event, or monitoring coverage.
 import type {CamSettings} from './cameraSettings';
 
+export const SHOP_UNIT = 'SOLARSPOTTER 058';
+export const SHOP_LABEL = 'Solar Spotter 058';
 export const SHOP_DEVICES = [
-  {id: 3313, name: 'Helios 012 / Cam 001', model: 'ALI-PB50-LUAIS-D'},
-  {id: 3314, name: 'Helios 012 / Cam 002', model: 'ALI-PB50-LUAIS-D'},
-  {id: 3315, name: 'Helios 012 / PTZ Cam 003 & 004', model: 'ALI-PZ40-UZAI-D'},
+  {id: 40, name: 'SolarSpotter 058 CAM 1', model: 'ALI-PB50-LUAIS'},
+  {id: 39, name: 'SolarSpotter 058 CAM 2', model: 'ALI-PB50-LUAIS'},
+  {id: 38, name: 'SolarSpotter 058 CAM 3', model: 'ALI-PB50-LUAIS'},
+  {id: 37, name: 'SolarSpotter 058 CAM 4', model: 'ALI-PB50-LUAIS'},
 ] as const;
 export const SHOP_KEYS = ['motion', 'motionGrid', 'motionPlan', 'motionLink', 'intrusion', 'intrusionAreas', 'intrusionPlan', 'intrusionLink', 'arming'];
 export type ShopRead = Record<number, CamSettings | undefined>;
@@ -155,7 +158,7 @@ function inspect(read: ShopRead, device: typeof SHOP_DEVICES[number], now: numbe
     allDay: null, issues: [], comparison: 'none', changes: []};
   if (!s) { row.issues.push('No live read.'); return row; }
   const i = s.identity;
-  row.identity = s.unit?.trim().toUpperCase() === 'HELIOS 012' && s.camera === name && s.model === model &&
+  row.identity = s.unit?.trim().toUpperCase() === SHOP_UNIT && s.camera === name && s.model === model &&
     i?.verified === true && !!serial(s) && i.storedSerial === i.observedSerial &&
     !SHOP_DEVICES.some(d => d.id !== id && serial(read[d.id]) === serial(s));
   if (!row.identity) { row.issues.push('Check shop unit, camera, model and unique verified serial.'); return row; }
@@ -198,20 +201,13 @@ function inspect(read: ShopRead, device: typeof SHOP_DEVICES[number], now: numbe
   else row.override = override === 0 ? 'Off' : 'Mode ' + override + ' can hold warnings off';
   const intrusion = actions(pages.intrusionLink), motion = actions(pages.motionLink);
   // supports.light also counts generic illuminators. A complete, sound-only
-  // PTZ action list can omit 29 when its separate light control is dormant.
-  const light = intrusion?.get(25);
-  const idle = !light || (flag(light.Enabled) === false &&
-    (!('ActParam' in light) || flag(obj(light.ActParam)?.Enabled) === false));
-  const soundOnly = model === 'ALI-PZ40-UZAI-D' && idle && intrusion?.has(28) &&
-    !intrusion.has(29) && integer(pages.intrusionLink?.Num) === intrusion.size;
   for (const kind of ['sound', 'light'] as const) {
     const supported = s.supports?.[kind];
-    const required = kind === 'sound' || !soundOnly;
     const intr = warning(intrusion, kind), mot = warning(motion, kind);
     const capability = supported === true ? (kind === 'light' ? 'Light control reported' : 'Support reported') : 'Support unconfirmed';
     row[kind] = capability +
       ' · Intrusion ' + (intr ?? 'unknown') + ' · Motion ' + (mot ?? 'unknown');
-    if (!intr || !mot || typeof supported !== 'boolean' || (required && !intrusion?.has(kind === 'sound' ? 28 : 29)))
+    if (!intr || !mot || typeof supported !== 'boolean' || !intrusion?.has(kind === 'sound' ? 28 : 29))
       row.issues.push('Check ' + kind + ' links and plans.');
   }
   row.complete = !row.issues.length;

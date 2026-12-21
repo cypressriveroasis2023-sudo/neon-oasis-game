@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {readCamSettings} from './cameraSettings';
-import {SHOP_DEVICES, SHOP_KEYS, shopCheck, type ShopRead, type ShopRow} from './holidayShopEvidence';
+import {SHOP_DEVICES, SHOP_KEYS, SHOP_LABEL, shopCheck, type ShopRead, type ShopRow} from './holidayShopEvidence';
 
 // Inspection only. The signed-in camera reader verifies the serial and
 // each page. This control never calls a writer, creates a holiday or
@@ -14,7 +14,7 @@ function CameraEvidence({row, stamp, error}: {row:ShopRow; stamp?:string|null; e
   const result = error || !row.complete ? 'Needs review' : row.comparison === 'same' ? 'Matches reference' :
     row.comparison === 'changed' ? 'Different from reference' : row.comparison === 'unknown' ? 'Comparison unverified' : 'Settings read';
   return <article className='hcal-shop-camera'>
-    <header><strong>{row.name.replace('Helios 012 / ', '')}</strong>
+    <header><strong>{row.name.replace('SolarSpotter 058 ', '')}</strong>
       <span className={'hcal-shop-pill ' + (!error && row.complete && (row.comparison === 'same' || row.comparison === 'none') ? 'ok' : '')}>{result}</span></header>
     <p className='hcal-quiet'>{stamp ? central(stamp) : 'Waiting for live read'} · {row.identity ? 'Serial verified' : 'Identity unverified'}</p>
     {error && <p className='hcal-note bad' role='alert'>{error}</p>}
@@ -60,7 +60,7 @@ export default function HolidayShopCheck() {
       // A single reader at a time; no background polling of the cellular router.
       for (const camera of SHOP_DEVICES) {
         if (controller.signal.aborted) break;
-        setBusy(camera.name.replace('Helios 012 / ', ''));
+        setBusy(camera.name.replace('SolarSpotter 058 ', ''));
         const r = await readCamSettings(camera.id, fetch, undefined, {keys: [...SHOP_KEYS], signal:controller.signal});
         if (controller.signal.aborted) break;
         if (r.ok) s[camera.id] = r.data;
@@ -75,9 +75,9 @@ export default function HolidayShopCheck() {
     }
   };
 
-  return <section className='hcal-card hcal-shop' aria-label='Helios 012 shop verification'>
+  return <section className='hcal-card hcal-shop' aria-label={SHOP_LABEL + ' shop verification'}>
     <header className='hcal-shop-header'>
-      <div><h3>Helios 012 · Shop verification</h3><p className='hcal-quiet'>Inspect motion, intrusion, warnings and schedules on the three identified devices.</p></div>
+      <div><h3>{SHOP_LABEL} · Shop verification</h3><p className='hcal-quiet'>Inspect motion, intrusion, warnings and schedules on the four identified devices.</p></div>
       <button type='button' className='hcal-shop-button' aria-expanded={open} onClick={() => {setOpen(x => !x);setNow(Date.now());}}>
         {open ? 'Hide check' : 'Open check'}
       </button>
@@ -86,15 +86,15 @@ export default function HolidayShopCheck() {
       <div className='hcal-shop-watchful'>
         <strong>Watchful and physical alarm test</strong>
         <p>Confirm the exact shop site, linked devices, Test Mode, a fresh event video and supported audible/visible warnings on every device. This screen checks camera settings only; it does not verify Watchful, send an alarm or change any settings.</p>
-        <a href='https://v2.watchful.co.nz/sites?name=Helios+012' target='_blank' rel='noreferrer'>Open Helios 012 shop site</a>
+        <a href='https://v2.watchful.co.nz/sites?name=Solar+Spotter+058' target='_blank' rel='noreferrer'>Open Solar Spotter 058 Test</a>
       </div>
       <div className='hcal-shop-actions'>
-        <button type='button' className='hcal-gold' disabled={!!busy} onClick={() => void read()}>{before ? 'Read again and compare' : 'Read three cameras'}</button>
+        <button type='button' className='hcal-gold' disabled={!!busy} onClick={() => void read()}>{before ? 'Read again and compare' : 'Read four cameras'}</button>
         {busy && <button type='button' className='hcal-shop-button' onClick={() => job.current?.abort()}>Cancel read</button>}
         {!before && <button type='button' className='hcal-shop-button' disabled={!fresh} onClick={() => {setBefore(structuredClone(current));setNow(Date.now());}}>Keep as reference</button>}
       </div>
-      <p role='status' className='hcal-quiet'>{busy ? 'Reading ' + busy + ' · ' + count + '/3 complete' :
-        !completed ? 'Read all three devices to start.' : count + '/3 complete, current readings.'}</p>
+      <p role='status' className='hcal-quiet'>{busy ? 'Reading ' + busy + ' · ' + count + '/' + SHOP_DEVICES.length + ' complete' :
+        !completed ? 'Read all four devices to start.' : count + '/' + SHOP_DEVICES.length + ' complete, current readings.'}</p>
       {errors[0] && <p className='hcal-note bad' role='alert'>{errors[0]}</p>}
       {before && <p className='hcal-quiet'>Reference retained in this open screen. Read again to compare each setting. This is inspection evidence only, not the server’s saved restoration plan. Matching readings alone do not prove a holiday transition.</p>}
       <div className='hcal-shop-grid'>
