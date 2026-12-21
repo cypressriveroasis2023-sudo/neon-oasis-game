@@ -1,12 +1,12 @@
 // Join to the complete eligible inventory. Never expose hosts, serials, login
 // responses or raw provider errors to the board or morning email.
-import { dayWindow, GAP_SECONDS, hours, judge, judgeRecorder } from './rules.ts';
+import { centralDay, dayWindow, GAP_SECONDS, hours, judge, judgeRecorder } from './rules.ts';
 
 export type Target = {
   camera_device_id:number; unit_key:string; camera:string; serial:string|null; host:string; port:number;
   placement:string|null; customer:string|null; kind:string; hold:string|null; product:string|null;
-  attempted_at:string|null; attempts:number; retry:boolean; provider:string|null; seen_at:string|null;
-  audit?:{serial?:string; product?:string; channels?:{n:number;rec:number}[]; unknown?:{n:number;error:string}[]}|null;
+  followup_id?:number; attempted_at:string|null; attempts:number; retry:boolean; provider:string|null; seen_at:string|null;
+  audit?:{serial?:string; product?:string; channels?:{n:number;rec:number}[]; unknown?:{n:number;error:string}[]; followup?:{state:string;at:string}}|null;
   gaps?:unknown[];
 };
 
@@ -115,6 +115,17 @@ export function reportFor(raw:any,targets:Target[],now=Date.now()) {
   const cameras=targets.map(t=>{
     const x=saved.get(t.camera_device_id);
     const item=review(t,x,e-b,now);
+    const followup=t.audit?.followup;
+    if (followup && !t.hold && t.audit?.serial===t.serial && t.audit?.product===t.product) {
+      const message=followup.state==='saved'?'Automatically rechecked recording index and storage.':followup.state==='preserved'
+        ?'Later index contained less data; earlier verified evidence retained.':'Automatic recheck incomplete.';
+      item.reason+=' · '+message;
+    } else if (!t.hold && t.placement==='FIELD' && raw.day===centralDay(now,-1)
+      && t.provider==='online' && now-Date.parse(t.seen_at??'')>=0 && now-Date.parse(t.seen_at??'')<=30*60000
+      && item.verdict!=='green' && !/login refused|serial mismatch|HTTP 40[13]|invalid connection/i.test(String(x?.error??''))) {
+      // Do not claim the problem is resolved, and don't obscure an urgent zero index.
+      item.reason+=' · Eligible for automatic follow-up.';
+    }
     if (t.placement!=='FIELD') {
       counts.grey++;
       return {...item,verdict:'grey',todo:null,found:null,underWeek:false,

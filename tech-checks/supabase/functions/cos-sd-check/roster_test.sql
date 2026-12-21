@@ -69,4 +69,5 @@ begin
  perform public.cos_sd_save_v1(current_date, '[{"camera_device_id":1,"unit_key":"Unit","camera":"Test","placement":"FIELD","reached":true,"recorded_s":86394,"verdict":"green","audit":{"serial":"ABC","product":"A1","channels":[]}}]');
  assert (select attempts=2 and not retry and audit->>'product'='A1' from public.cos_sd_roster_v3(current_date) where camera_device_id=1);
 end $test$;
+\ir followup_test.sql
 rollback;
