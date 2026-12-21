@@ -1,6 +1,7 @@
 // Pilot-only bounded copy of COS Camera Desk replay; no media output.
 // RTSP replay -> MP4 for the Camera Desk. Copied from incident-clip (11 Dec 2026). Read-only: DESCRIBE/SETUP/PLAY/TEARDOWN.
 import { crypto } from "jsr:@std/crypto@1";
+import { videoMedia, parseRtp, unwrap90k, consecutive, aggregate, fragment } from './rtp.ts';
 import { avcExtensionSignal } from '../cos-camera-desk/replayAccessUnits.ts';
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -48,7 +49,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
   const t0 = Date.now(); const deadline = t0 + budgetMs;
   // one read buffer for the whole pull (12 Dec 2026: a fresh 512 KB buffer per read ran a 30 s 4K clip out of CPU time)
   const rd = new Uint8Array(262144);
-  let bytes = 0, lost = false, parameterChange = false; let priorSeq: number | undefined; let priorSsrc: number | undefined;
+  let bytes = 0, lost = false, parameterChange = false, malformed = false; let priorSeq: number | undefined; let priorSsrc: number | undefined;
   const fill = async () => {
     // Investigation playback retains a view of unread bytes. Append fragmented
     // reads in place, compacting only at the end. Saved NALs own their bytes.
@@ -102,74 +103,67 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     }
     throw new Error(`${method} auth failed`);
   };
+  let fu: Uint8Array[] = [];
   const aus: AU[] = []; let sps: Uint8Array | null = null, pps: Uint8Array | null = null, vps: Uint8Array | null = null; let hevc = false; let avcExtensions = false; let width = 1920, height = 1080; let playHead = ""; let stopReason = "duration reached";
   try {
     const base = `rtsp://${host}:${port}${replayPath}`;
     const req = fast ? "Require: onvif-replay\r\n" : "";
     const d = await send("DESCRIBE", base, "Accept: application/sdp\r\n" + req);
-    const vsec = d.body.split("m=video")[1] || "";
-    hevc = /H265\/90000/i.test(vsec);
+    const media = videoMedia(d.body);
+    const vsec = media.section;
+    hevc = media.hevc;
     const dims = vsec.match(/x-dimensions:(\d+),(\d+)/); if (dims) { width = Number(dims[1]); height = Number(dims[2]); }
     if (hevc) {
-      const g = (k: string) => (vsec.match(new RegExp(`sprop-${k}=([^;\\s]+)`)) || [])[1];
+      const g = (k: string) => (media.fmtp.match(new RegExp(`sprop-${k}=([^;\\s]+)`)) || [])[1];
       if (g("vps")) vps = b64d(g("vps")!); if (g("sps")) sps = b64d(g("sps")!); if (g("pps")) pps = b64d(g("pps")!);
     } else {
-      const sp = vsec.match(/sprop-parameter-sets=([^,;\r\n]+),([^;\r\n]+)/);
+      const sp = media.fmtp.match(/sprop-parameter-sets=([^,;\r\n]+),([^;\r\n]+)/);
       if (sp) { sps = b64d(sp[1]); pps = b64d(sp[2]); }
     }
-    const ctl = (d.body.split("m=video")[1] || "").match(/a=control:(\S+)/)?.[1] || "trackID=1";
+    const ctl = vsec.match(/a=control:(\S+)/)?.[1] || "trackID=1";
     const cb = ((d.head.match(/Content-Base:\s*(\S+)/i) || [])[1] || base);
     const setupUrl = ctl.startsWith("rtsp://") ? `rtsp://${host}:${port}` + new URL(ctl.replace("rtsp://", "http://")).pathname : cb.replace(/\/?$/, "/") + ctl;
     const s = await send("SETUP", setupUrl, "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n" + req);
+    const transport = s.head.match(/interleaved=(\d+)-(\d+)/i);
+    if (!transport) throw new Error("missing negotiated interleaved channels");
+    const videoChannel = Number(transport[1]);
     session = ((s.head.match(/Session:\s*([^;\r\n]+)/i) || [])[1] || "").trim();
     const iso = new Date(t * 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
     const pr = await send("PLAY", cb, (recorder ? "Range: npt=0.000-\r\n" : `Range: clock=${iso}-\r\n`) + req + (fast ? "Rate-Control: no\r\n" : ""));
     playHead = pr.head.replace(/\r\n/g, " | ").slice(0, 300);
-    let cur: AU | null = null; let fu: Uint8Array[] = []; let firstTs: number | null = null; let lastRaw = -1; let wrap = 0; let started = false;
-    // The investigation worker requests bounded cellular reads. Recorder metadata,
-    // parameter sets and incomplete fragments can carry unrelated RTP timestamps.
-    // Count elapsed time only between complete pictures (including genuine wrap).
-    // A jump the MP4 writer will repair cannot satisfy the requested duration.
-    const byPicture = true;
-    let priorPicture: number | undefined, elapsed = 0, enough = false;
+    let cur: AU | null = null; let fuTs:number|undefined;
+    let fuHeader:Uint8Array|undefined; let started=false;
+    let priorPicture:number|undefined, firstPicture:number|undefined, enough=false;
     const changed = (a:Uint8Array|null,b:Uint8Array) => !!a && (a.length!==b.length || a.some((v,i)=>v!==b[i]));
     const update = (old:Uint8Array|null,n:Uint8Array) => {if(started&&changed(old,n))parameterChange=true;return n;};
     const pushNal = (n: Uint8Array, ts: number) => {
       if (enough) return;
-      let key = false;
-      if (hevc) {
-        const nt = (n[0] >> 1) & 0x3f;
-        if (nt === 32) { vps = update(vps,n); return; } if (nt === 33) { sps = update(sps,n); return; } if (nt === 34) { pps = update(pps,n); return; } if (nt === 35) return;
-        key = nt >= 16 && nt <= 21;
-      } else {
-        const nt = n[0] & 0x1f;
-        // Prefix/subset signalling can arrive before the first IDR and is not
-        // retained as a picture below. Remember it before the !started return.
-        if (avcExtensionSignal(n)) avcExtensions = true;
-        if (nt === 7) { sps = update(sps,n); return; } if (nt === 8) { pps = update(pps,n); return; } if (nt === 9) return;
-        key = nt === 5;
+      if(n.length<(hevc?2:1)||(n[0]&128)){malformed=true;return;}
+      const nt=hevc?(n[0]>>1)&63:n[0]&31;
+      if(hevc){
+        if(nt===32){vps=update(vps,n);return;}
+        if(nt===33){sps=update(sps,n);return;}
+        if(nt===34){pps=update(pps,n);return;}
+        if(nt>=48){malformed=true;return;}
+        if(nt>=32)return;
+      }else{
+        if(avcExtensionSignal(n)||(nt===21&&(!sps||![77,100].includes(sps[1]))))avcExtensions=true;
+        if(nt>=24||nt===0){malformed=true;return;}
+        if(nt===7){sps=update(sps,n);return;}
+        if(nt===8){pps=update(pps,n);return;}
+        if(nt<1||nt>5)return;
       }
-      if (key) started = true;
-      if (!started) return;
-      if (byPicture) {
-        const kind = hevc ? (n[0] >> 1) & 63 : n[0] & 31;
-        const tick = ts >>> 0;
-        const wrapped = priorPicture !== undefined && priorPicture - tick > 2 ** 31;
-        // Project metadata onto the last picture's epoch without allowing a
-        // stray metadata timestamp to advance that epoch for later pictures.
-        ts = tick + wrap + (wrapped ? 2 ** 32 : 0);
-        if (hevc ? kind < 32 : (kind >= 1 && kind <= 5) || kind === 19 || kind === 20) {
-          if (wrapped) wrap += 2 ** 32;
-          if (priorPicture !== undefined) {
-            const delta = (tick - priorPicture) >>> 0;
-            if (delta <= 180000) elapsed += delta;
-          }
-          priorPicture = tick;
-          if (!recorder && elapsed >= seconds * 90000) { enough = true; return; }
-        }
+      const key=hevc?nt>=16&&nt<=21:nt===5;
+      if(key)started=true;
+      if(!started)return;
+      ts=unwrap90k(priorPicture,ts);
+      if(!cur||cur.ts!==ts){
+        if(firstPicture===undefined)firstPicture=ts;
+        if(!recorder&&ts-firstPicture>=seconds*90000){enough=true;return;}
+        priorPicture=ts;
+        cur={ts,nals:[],key:false};aus.push(cur);
       }
-      if (!cur || cur.ts !== ts) { cur = { ts, nals: [], key: false }; aus.push(cur); }
-      cur.nals.push(n); if (key) cur.key = true;
+      cur.nals.push(n);if(key)cur.key=true;
     };
     while (true) {
       if (buf.length < 4) { await fill(); continue; }
@@ -177,40 +171,54 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       const chn = buf[1], len = (buf[2] << 8) | buf[3];
       if (buf.length < 4 + len) { await fill(); continue; }
       const pkt = buf.subarray(4, 4 + len); buf = buf.subarray(4 + len);
-      if (chn !== 0 || pkt.length < 13) continue;
-      const seq = (pkt[2] << 8) | pkt[3];
-      const ssrc = ((pkt[8]<<24)>>>0)+(pkt[9]<<16)+(pkt[10]<<8)+pkt[11];
-      if (priorSeq !== undefined && (seq !== ((priorSeq+1)&65535) || priorSsrc !== ssrc)) { lost = true; fu = []; }
-      priorSeq=seq;priorSsrc=ssrc;
-      const cc = pkt[0] & 0x0f, ext = (pkt[0] & 0x10) !== 0;
-      const raw = ((pkt[4] << 24) >>> 0) + (pkt[5] << 16) + (pkt[6] << 8) + pkt[7];
-      if (!byPicture && lastRaw >= 0 && raw < lastRaw && lastRaw - raw > 2 ** 31) wrap += 2 ** 32; lastRaw = raw;
-      const ts90 = raw + wrap;
-      let off = 12 + cc * 4; if (ext) off += 4 + (((pkt[off + 2] << 8) | pkt[off + 3]) * 4);
-      const pl = pkt.subarray(off); if (!pl.length) continue;
-      if (hevc) {
-        const ht = (pl[0] >> 1) & 0x3f;
-        if (ht === 48) { let i = 2; while (i + 2 < pl.length) { const l = (pl[i] << 8) | pl[i + 1]; pushNal(pl.slice(i + 2, i + 2 + l), ts90); i += 2 + l; } }
-        else if (ht === 49) { const fh = pl[2], s0 = (fh & 0x80) !== 0, e0 = (fh & 0x40) !== 0; if (s0) fu = [new Uint8Array([(pl[0] & 0x81) | ((fh & 0x3f) << 1), pl[1]])]; if (fu.length) fu.push(pl.slice(3)); if (e0 && fu.length) { pushNal(cat(fu), ts90); fu = []; } }
-        else pushNal(pl.slice(), ts90);
-      } else {
-      const type = pl[0] & 0x1f;
-      if (type >= 1 && type <= 23) pushNal(pl.slice(), ts90);
-      else if (type === 24) { let i = 1; while (i + 2 < pl.length) { const l = (pl[i] << 8) | pl[i + 1]; pushNal(pl.slice(i + 2, i + 2 + l), ts90); i += 2 + l; } }
-      else if (type === 28) { const s0 = (pl[1] & 0x80) !== 0, e0 = (pl[1] & 0x40) !== 0; if (s0) fu = [new Uint8Array([(pl[0] & 0xe0) | (pl[1] & 0x1f)])]; if (fu.length) fu.push(pl.slice(2)); if (e0 && fu.length) { pushNal(cat(fu), ts90); fu = []; } }
+      if(chn!==videoChannel)continue;
+      const r=parseRtp(pkt);
+      if(!r){malformed=true;continue;}
+      if(r.pt!==media.pt){if(priorSsrc===r.ssrc)malformed=true;continue;}
+      if(priorSeq!==undefined&&(!consecutive(priorSeq,r.seq)||priorSsrc!==r.ssrc)){
+        if(started)lost=true;
+        fu=[];fuTs=undefined;fuHeader=undefined;
       }
-      if (started && firstTs === null && aus.length) firstTs = aus[0].ts;
+      priorSeq=r.seq;priorSsrc=r.ssrc;
+      const pl=r.payload;
+      if(pl.length<(hevc?2:1)){malformed=true;continue;}
+      const kind=hevc?(pl[0]>>1)&63:pl[0]&31;
+      if(kind===(hevc?49:28)){
+        const f=fragment(pl,hevc);
+        if(!f){malformed=true;fu=[];continue;}
+        if(f.start){
+          if(fu.length)malformed=true;
+          fu=[f.header];fuTs=r.ts;fuHeader=f.header;
+        }
+        if(!fu.length||fuTs!==r.ts||!fuHeader||f.header.some((v,i)=>v!==fuHeader![i])){
+          // A replay may begin mid-fragment, before the first key picture.
+          if(started||fu.length)malformed=true;
+          fu=[];continue;
+        }
+        fu.push(f.payload);
+        if(f.end){pushNal(cat(fu),r.ts);fu=[];fuHeader=undefined;fuTs=undefined;}
+      }else{
+        if(fu.length){malformed=true;fu=[];}
+        if(kind===(hevc?48:24)){
+          const nals=aggregate(pl,hevc?2:1,hevc?2:1);
+          if(!nals){malformed=true;continue;}
+          for(const n of nals)pushNal(n,r.ts);
+        }else if(hevc?kind<48:kind>=1&&kind<=23)pushNal(pl.slice(),r.ts);
+        else malformed=true;
+      }
       // a recorder's frame clock jumps; it ends the window given in its address itself, so only a camera stops on the clock
       if (!recorder && enough) break;
-      if (byPicture && aus.length > seconds * 90 + 180) { stopReason = "unreliable playback clock"; break; }
-      if (recorder && aus.length > seconds * 40) break;
+      if (aus.length > seconds * 90 + 180) { stopReason = "unreliable playback clock"; break; }
+      if (recorder && aus.length > seconds * 40) {stopReason="picture budget";break;}
       if (Date.now() > deadline - 1500) { stopReason = "time budget"; break; }
     }
+    if(fu.length&&!enough)malformed=true;
     try { await conn.write(enc.encode(`TEARDOWN ${cb} RTSP/1.0\r\nCSeq: ${++cseq}\r\nSession: ${session}\r\n\r\n`)); } catch { /* */ }
   } catch (e) {
     stopReason = String((e as any)?.message || e);
     // a recorder closing or going quiet after sending its window is the normal end
     if (recorder && aus.length && /closed the stream|stopped sending/.test(stopReason)) stopReason = "window ended";
   } finally { try { conn.close(); } catch { /* */ } }
-  return { aus, sps, pps, vps, hevc, avcExtensions, width, height, playHead, stopReason, bytes, lost, parameterChange, wallMs: Date.now() - t0 };
+  if(fu.length)malformed=true;
+  return { aus, sps, pps, vps, hevc, avcExtensions, width, height, playHead, stopReason, bytes, lost, malformed, parameterChange, wallMs: Date.now() - t0 };
 }
