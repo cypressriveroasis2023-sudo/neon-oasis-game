@@ -29,6 +29,8 @@ const s = (v: unknown, max = 160) => typeof v === 'string' ? v.slice(0, max) : n
 
 export function parseSdReport(v: any): SdReport | null {
   if (!v || typeof v !== 'object' || typeof v.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.day)) return null;
+  const day = Date.parse(v.day + 'T00:00:00Z');
+  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== v.day) return null;
   const c = v.counts || {};
   return {
     day: v.day, checkedAt: s(v.checkedAt, 40), mailed: !!v.mailed,
@@ -67,13 +69,25 @@ export function parseSched(v: any): SchedReport | null {
         gapMin: n(x.gapMin) ?? 0, extraMin: n(x.extraMin) ?? 0, gaps: list(x.gaps), extras: list(x.extras)}] : []).slice(0, 800)};
 }
 
-export async function readSdCards(fetcher: typeof fetch = fetch, token?: string | null): Promise<SdResult> {
+// A dated report link carries no credentials. Accept only a real completed Central day.
+export function sdLatestDay(now = Date.now()): string {
+  const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'}).format(now);
+  return new Date(Date.parse(today + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
+}
+export function sdLinkTarget(search: string, now = Date.now()): string | null {
+  const value = new URLSearchParams(search).get('sdReport');
+  if (value === 'latest') return value;
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const d = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(d) && new Date(d).toISOString().slice(0, 10) === value && value <= sdLatestDay(now) ? value : null;
+}
+export async function readSdCards(fetcher: typeof fetch = fetch, token?: string | null, day?: string): Promise<SdResult> {
   try {
     const access = token === undefined ? await readParentAccessToken() : token;
     if (!access) return {ok: false, status: 401};
-    const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify({action: 'read'}), cache: 'no-store'});
+    const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify({action: 'read', ...(day ? {day} : {})}), cache: 'no-store'});
     if (response.status !== 200) return {ok: false, status: response.status};
     const data = parseSdReport(await response.json());
-    return data ? {ok: true, data} : {ok: false, status: 502};
+    return data && (!day || data.day === day) ? {ok: true, data} : {ok: false, status: 502};
   } catch { return {ok: false, status: 0}; }
 }

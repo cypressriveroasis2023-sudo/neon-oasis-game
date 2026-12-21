@@ -1829,16 +1829,16 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
         {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 2', customer: 'Fixture customer', model: 'ALI-PB81-AI-D', placement: 'FIELD', gb: 128}]}}}));
   await page.clock.fastForward(15 * 60000 + 5000); // the tab re-reads every 15 minutes
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
-  expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 1');
+  expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 4');
   await inBoard(host, root => root.getElementById('tabSd').click());
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBe(1);
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('No video recorded all day');
   // James, 12 Dec 2026: holding under a week of video is one quiet line, not a "look at"
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdmeta').textContent)).toContain('58 record all day but hold under a week of video');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdmeta').textContent)).toContain('58 with estimated retention under a week');
   // James, 12 Dec 2026: card sizes by count, folded; open shows each model and the smallest cards by site
   expect(await inBoard(host, root => root.querySelector('#sdCards summary').textContent)).toContain('18128 GB');
   // days of video kept (12 Dec 2026)
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('Keeps 3.5 days of video');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('Estimated retention 3.5 days of video');
   expect(await inBoard(host, root => root.querySelector('#sdCards summary').textContent)).toContain('13no card');
   await inBoard(host, root => { root.getElementById('sdCards').open = true; });
   expect(await inBoard(host, root => root.querySelectorAll('#sdCards .cdmodel').length)).toBe(2);
@@ -1849,12 +1849,12 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Get it back online');
   // a job with nothing in it is left out (this fixture has no camera COS cannot get into)
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdacts .sdstat.sd-login'))).toBe(null);
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('in the shop or not in use');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('outside field totals');
   // James, 13 Dec 2026 ("I don't know what I'm looking at"): one answer on top, the jobs in order, no repeated numbers
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toMatch(/^\d+ of \d+ field cameras recorded all day$/);
-  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat span')].map(x => x.textContent)[0])).toBe('Send a tech');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toMatch(/^\d+ of \d+ checks passed$/);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat span')].map(x => x.textContent)[0])).toBe('Priority review');
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdribbon, #sdBody .sdlegend, #sdBody .sdseg'))).toBe(null);
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdlisthead h3').textContent)).toContain('Showing: Send a tech');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdlisthead h3').textContent)).toContain('Showing: Priority review');
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 004');
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdpill').textContent)).toBe('Offline');
@@ -1886,6 +1886,10 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await inBoard(host, root => [...root.querySelectorAll('.card-shortcuts > *')].find(b => b.firstChild.textContent === 'Schedule').click());
   expect(await inBoard(host, root => root.getElementById('cardSched').open)).toBe(true);
   expect(await inBoard(host, root => root.querySelector('#cardSched .schrow').textContent)).toContain('Mon 7:00 AM to 5:00 PM');
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {}}));
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdwarning')?.textContent || '')).toContain('Refresh failed');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdeyebrow').textContent)).toContain('Oct 5, 2026');
   expect(state.errors).toEqual([]);
 });
 
@@ -1913,26 +1917,26 @@ test('the SD cards tab splits into Helios and all but Helios, gives each report 
       seen(14, {ok: false, error: 'camera stopped sending video', takenAt: null}), seen(15, {ok: false, error: 'camera stopped sending video', takenAt: at(-3 * 864e5)})]} : {}}));
   await page.clock.fastForward(20 * 60000 + 5000);   // the SD report re-reads every 15 minutes, the Wall every 20
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
-  // service calls on the tab: the red camera and the two that give no video
-  await expect.poll(() => inBoard(host, root => root.getElementById('tabSd').textContent), {timeout: 15000}).toBe('SD cards 3');
+  // the tab counts all four items requiring review
+  await expect.poll(() => inBoard(host, root => root.getElementById('tabSd').textContent), {timeout: 15000}).toBe('SD cards 4');
   await inBoard(host, root => root.getElementById('tabSd').click());
   const groups = () => inBoard(host, root => [...root.querySelectorAll('#sdBody .sdgroup')].map(b => [b.querySelector('b').textContent, b.querySelector('span').textContent, b.getAttribute('aria-pressed')].join('|')));
-  await expect.poll(groups).toEqual(['Helios|2 of 5 good|false', 'All but Helios|1 of 2 good|false', 'Everything|3 of 7 good|true']);
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('3 of 7 field cameras recorded all day');
-  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat span')].map(x => x.textContent))).toEqual(['Send a tech', 'Recorded, but no video comes out', 'Look at when you can']);
+  await expect.poll(groups).toEqual(['Helios|2 of 5 passed|false', 'All but Helios|1 of 2 passed|false', 'Everything|3 of 7 passed|true']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('3 of 7 checks passed');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat span')].map(x => x.textContent))).toEqual(['Priority review', 'Check live picture', 'Review results']);
   // Helios: its own answer, its own jobs, every Helios unit listed, quiet units folded to one line
   await inBoard(host, root => root.querySelector('#sdBody [data-g="helios"]').click());
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('2 of 5 Helios cameras recorded all day');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('2 of 5 Helios checks passed');
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdlisthead h3').textContent)).toBe('Showing: All cameras · 4 Helios units');
   expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdunit .sdname b')].map(x => x.textContent))).toEqual(['HELIOS 020', 'HELIOS 001', 'HELIOS 003', 'HELIOS 013']);
   const h20 = await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent);
-  expect(h20).toContain('No video out'); expect(h20).toContain('no video comes out of this camera (camera stopped sending video). Last picture: never.');
+  expect(h20).toContain('No picture'); expect(h20).toContain('Live picture failed (camera stopped sending video). Last picture: unknown.');
   expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit.sd-novideo .sdtodo').length)).toBe(1);   // said once for the unit
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber').textContent)).toContain('Video came through');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber').textContent)).toContain('Live picture');
   // COS says why it recorded only part of the day, and its fix is the What to do (James, 17 Dec 2026)
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber .sdfound.sdc-battery').textContent)).toBe('COS found: The whole unit went dark overnight (1:10 AM to 7:55 AM): its router was off too. The battery ran down.');
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber .sdtodo').textContent)).toBe('What to do: Check the battery and solar panel.');
-  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody details.sdfold .sdsum b')].map(x => x.textContent))).toEqual(['1 of 1 recorded all day', 'In the shop · not checked']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody details.sdfold .sdsum b')].map(x => x.textContent))).toEqual(['1 of 1 passed', 'In the shop · excluded']);
   expect(await inBoard(host, root => root.querySelector('#sdBody details.sdfold').open)).toBe(false);
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-novideo .sdline b').textContent)).toBe('Cam 001');
   // nothing in the tab runs off the side at this width
@@ -1953,7 +1957,7 @@ test('the SD cards tab splits into Helios and all but Helios, gives each report 
   expect(await inBoard(host, root => root.getElementById('sdOpen').getAttribute('href').startsWith('blob:'))).toBe(true);
   // all but Helios, and the choice is remembered on this device
   await inBoard(host, root => root.querySelector('#sdBody [data-g="rest"]').click());
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('1 of 2 other cameras recorded all day');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('1 of 2 other checks passed');
   expect(await inBoard(host, root => root.getElementById('sdGet').textContent)).toBe('Save the report without Helios');
   expect((await get()).suggestedFilename()).toBe('COS SD report - All but Helios - 2026-10-05.pdf');
   expect(await page.evaluate(() => { for (const f of [window, ...Array.from(window.frames)]) { try { const v = f.localStorage.getItem('cos-sd-group'); if (v) return v; } catch {} } return null; })).toBe('rest');
@@ -2386,5 +2390,31 @@ test('Fleet holds ambiguous A# claims and uses only a unique mHelp A# for site, 
   await inBoard(host, root=>root.getElementById('tabPunch').click());
   await expect.poll(()=>inBoard(host, root=>root.getElementById('viewPunch').textContent))
     .toContain("Ask the Owner to verify the unit's exact A# in mHelp");
+  expect(state.errors).toEqual([]);
+});
+
+for(const it of [false,true]) test('dated SD report link opens the exact recording day for '+(it?'IT':'Owner'), async ({page})=>{
+  const {app,state}=await mountFleet(page,it,{hash:(it?'&':'?')+'sdReport=2026-10-03#fleet-dashboard',cameraStatus:report,advancingClock:true});
+  const host=app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
+  const asked=[];
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/,route=>{
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+    const {day}=route.request().postDataJSON();asked.push(day||'latest');
+    const historical=day==='2026-10-03';
+    return route.fulfill({status:200,headers:cors,json:{day:day||'2026-10-05',checkedAt:'2026-10-06T09:00:00Z',mailed:true,
+      counts:{red:historical?1:0,green:historical?0:1,offline:0,amber:0,login:0,grey:0,notChecked:0},
+      cameras:[{id:1,unit:'HELIOS 001',camera:'Cam 1',placement:'FIELD',verdict:historical?'red':'green',
+        reason:historical?'No recordings listed on historical day':'Full recording day',recordedS:historical?0:86400}]}});});
+  await page.clock.fastForward(15*60000+5000);
+  await expect.poll(()=>inBoard(host,r=>!r.getElementById('viewSd').hidden)).toBe(true);
+  await expect.poll(()=>inBoard(host,r=>r.querySelector('#sdBody .sdeyebrow')?.textContent||'')).toContain('Oct 3, 2026');
+  expect(asked).toContain('2026-10-03');
+  expect(await inBoard(host,r=>r.getElementById('tabSd').textContent)).toBe('SD cards');
+  expect(await inBoard(host,r=>r.getElementById('sdBody').textContent)).toContain('No recordings listed on historical day');
+  expect(await inBoard(host,r=>r.getElementById('sdBody').textContent)).toContain('Historical recording results');
+  await inBoard(host,r=>[...r.querySelectorAll('#sdBody button')].find(b=>b.textContent==='Latest report').click());
+  await expect.poll(()=>inBoard(host,r=>r.querySelector('#sdBody .sdeyebrow')?.textContent||'')).toContain('Oct 5, 2026');
   expect(state.errors).toEqual([]);
 });
