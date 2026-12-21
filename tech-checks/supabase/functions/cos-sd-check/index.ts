@@ -157,7 +157,8 @@ Deno.serve(async request => {
     const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: secret });
     if (valid !== true) return reply({ error: 'Forbidden' }, 403);
     const day = askedDay ?? centralDay(Date.now(), -1);
-    if (action === 'run' || action === 'verify') {
+    if (action === 'run' || action === 'verify' || action === 'followup') {
+      const followup=action==='followup';
       const preview=action==='verify';
       if (day >= centralDay(Date.now()) || isNaN(Date.parse(day)) || new Date(day).toISOString().slice(0,10)!==day)
         return reply({error:'Use a completed recording day.'},400);
@@ -165,11 +166,11 @@ Deno.serve(async request => {
       try { all=await roster(db,day); } catch { return reply({ok:false,error:'targets_failed'},502); }
       // A cron-authenticated diagnostic reads one existing device. It never saves,
       // sends, performs a login retry on a recorder, or accepts a caller-supplied host.
-      const list=all.filter(t=>allowed(t) && (preview
+      let list=all.filter(t=>allowed(t) && (preview
         ? t.camera_device_id===body.id && (t.kind!=='recorder'||t.audit?.channels?.length || !t.attempts)
         : t.retry)).slice(0,preview?1:BATCH);
       if (preview && !list.length) return reply({ok:false,error:'target_unavailable'},409);
-      if (!list.length) return reply({ok:true,day,checked:0,left:0,holds:all.filter(t=>t.placement==='FIELD'&&!allowed(t)).length});
+      if (!followup && !list.length) return reply({ok:true,day,checked:0,left:0,holds:all.filter(t=>t.placement==='FIELD'&&!allowed(t)).length});
       const { data: cred } = await db.rpc('get_camera_playback_secrets');
       const c0 = Array.isArray(cred) ? cred[0] : cred;
       if (!c0?.username) return reply({ ok: false, error: 'no stored camera login' }, 503);
@@ -181,6 +182,11 @@ Deno.serve(async request => {
       const started = Date.now(), rows: any[] = [];
       if (!passes.length || !Array.isArray(hintRows)) return reply({ok:false,error:'credentials_unavailable'},503);
       // Up to eight separate routers, but only one read in flight per cellular link.
+      if (followup) {
+        const {data,error}=await db.rpc('cos_sd_followup_claim_v1',{p_day:day,p_limit:6});
+        if (error || !Array.isArray(data)) return reply({ok:false,error:'claim_failed'},502);
+        list=data.filter((t:Target)=>allowed(t));
+      }
       const busy=new Set<string>(), pending=[...list];
       const worker=async()=>{
         while (Date.now()-started < BUDGET_MS) {
@@ -188,11 +194,23 @@ Deno.serve(async request => {
           if (i<0) return;
           const [t]=pending.splice(i,1);
           busy.add(t.host);
-          try { rows.push(await check(t,day,c0.username,passes,recPass(t.camera_device_id),started+BUDGET_MS+12000,preview)); }
+          try {
+            const row=await check(t,day,c0.username,passes,recPass(t.camera_device_id),started+BUDGET_MS+12000,preview);
+            if (followup) {
+              const {plan:_plan,...result}=row;
+              const {data,error}=await db.rpc('cos_sd_followup_save_v1',{p_id:t.followup_id,p_row:result});
+              rows.push({...row,followup: error ? 'save_failed' : data});
+            } else rows.push(row);
+          }
           finally { busy.delete(t.host); }
         }
       };
-      await Promise.all(Array.from({length:WORKERS},worker));
+      await Promise.all(Array.from({length:followup?3:WORKERS},worker));
+      if (followup) {
+        const outcomes:Record<string,number>={};
+        for (const row of rows) outcomes[row.followup]=(outcomes[row.followup]??0)+1;
+        return reply({ok:!outcomes.save_failed,day,checked:rows.length,outcomes,remaining:pending.length},outcomes.save_failed?502:200);
+      }
       if (preview) {
         const r=rows[0];
         return reply({ok:true,day,id:r.camera_device_id,reached:r.reached,reason:r.reason,status:r.sd_status,
