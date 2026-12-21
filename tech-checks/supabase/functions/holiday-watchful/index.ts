@@ -37,6 +37,10 @@
 // christmas_* columns), choices normal / closed, times in Central with summer time. Without "label" it is the
 // Christmas / New Year 2026 job exactly as before, except that each job now only counts and removes ITS OWN
 // event names, so two holidays' events never remove each other.
+// v17 (2026-12-21, James: "yes" to a per-site "Put back to normal now" button): holiday_sync with {"putback":true,
+// "sites":[...]} (sites required) may also remove this job's own events at THOSE sites that have already started or
+// start within the hour: the person pressed Put back to normal, so the site's answer is now No change. Every other
+// site, and every run without putback, keeps the old rule (a started event is held for a person to decide).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const ISSUER = "https://api.auth.watchful.cloud/";
@@ -279,6 +283,9 @@ Deno.serve(async (req: Request) => {
     // Default is a DRY RUN. Live needs {"live":true,"confirm":"WATCHFUL HOLIDAY SYNC"}.
     // {"simulate":[{"choice":"..."}]} tests the whole path on Solar Spotter 058 Test only.
     const live = body?.live === true;
+    // v17: sites a person just put back to normal; only these may lose an event that has started.
+    const putbackSites: string[] = body?.putback === true && Array.isArray(body?.sites) ? body.sites.map(String) : [];
+    if (body?.putback === true && !putbackSites.length) return reply(400, { ok: false, error: "putback needs the sites" });
     if (live && body?.confirm !== "WATCHFUL HOLIDAY SYNC") return reply(400, { ok: false, error: 'a live run needs confirm "WATCHFUL HOLIDAY SYNC"' });
     const started = Date.now();
     const runId = `wf-${new Date().toISOString()}-${crypto.randomUUID().slice(0, 6)}`;
@@ -396,7 +403,7 @@ Deno.serve(async (req: Request) => {
       for (const e of ours) {
         if (keep.has(e)) continue;
         const ev = { name: e?.name, start: e?.startDate, end: e?.endDate };
-        if (Date.now() >= ctInstant(String(e?.startDate)) - 3600_000) { r.held.push(e?.name); L(t, "held", ev, "not removed: it has started or starts within the hour; a person decides", e?.id ?? null); continue; }
+        if (!putbackSites.includes(t.site_label) && Date.now() >= ctInstant(String(e?.startDate)) - 3600_000) { r.held.push(e?.name); L(t, "held", ev, "not removed: it has started or starts within the hour; a person decides", e?.id ?? null); continue; }
         if (!live) { r.removed.push(e?.name); L(t, "would_remove", ev, "would remove (dry run): the answer no longer needs it", e?.id ?? null); continue; }
         const del = await wf(ADMIN + `Calendar/${cal}/delete`, { method: "DELETE", headers: H!, body: JSON.stringify(e) });
         const dj: any = await del.json().catch(() => null);

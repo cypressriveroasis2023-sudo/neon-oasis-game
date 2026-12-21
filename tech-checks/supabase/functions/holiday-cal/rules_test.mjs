@@ -158,3 +158,20 @@ test('Check now: a closed unit with no reading is never good', async () => {
   assert.match(missingLine('RII010').text, /Watchful schedule; IT sets the camera by hand/);
   assert.equal(missingLine('RII010').mark, 'later');
 });
+
+test("putback lines: what the writers answered, in plain words", async () => {
+  const { putbackLine, putbackQuietLine, putbackWatchLine } = await import("./rules.ts");
+  assert.equal(putbackLine("SPOTTER 222", "written_verified", null).mark, "ok");
+  assert.equal(putbackLine("SPOTTER 222", "already_in_place", null).text, "SPOTTER 222: already on its normal schedule");
+  assert.equal(putbackLine("SPOTTER 222", "written_NOT_verified", null).mark, "bad");
+  assert.equal(putbackLine("SPOTTER 222", "held", "channel 2: schedule is no longer the holiday plan").text, "SPOTTER 222: held, schedule is no longer the holiday plan");
+  assert.equal(putbackLine("SPOTTER 222", "unreachable", null).mark, "warn");
+  assert.equal(putbackLine("SPOTTER 222", "failed", "boom").mark, "bad");
+  assert.equal(putbackQuietLine("SNIPER 311").mark, "later");
+  assert.equal(putbackQuietLine("RII010").text, "RII010: IT puts the camera back by hand");
+  assert.equal(putbackQuietLine("SPOTTER 222").text, "SPOTTER 222: was not on 24/7, nothing to put back");
+  assert.equal(putbackWatchLine({ result: "changed_verified", removed: ["COS Holiday - Christmas"] }).mark, "ok");
+  assert.equal(putbackWatchLine({ result: "already_correct", removed: [] }).mark, "ok");
+  assert.equal(putbackWatchLine({ result: "held", removed: [] }).mark, "bad");
+  assert.equal(putbackWatchLine(null).mark, "warn");
+});

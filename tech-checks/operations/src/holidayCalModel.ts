@@ -22,7 +22,12 @@ export type CheckMark = 'ok' | 'warn' | 'bad' | 'info' | 'later';
 /** A read-only Check now: each site's badge and lines (lines start with ✅ / ⚠️ / ❌). */
 export type HolidayCheck = {at: string; by: string | null; pending: boolean; runs: number; expected: number;
   totals: Record<CheckMark, number>; sites: Record<string, {mark: CheckMark; lines: string[]}>; other: string[]};
-export type HolidayDetail = {holiday: Holiday; sites: HolidaySite[]; cameras?: HolidayCameras; check?: HolidayCheck | null};
+/** A site put back to normal now (James, 21 Dec 2026): who, when, and what the cameras, recorders and Watchful answered. */
+export type HolidayPutback = {at: string; by: string; previous: string | null; pending: boolean; mark: CheckMark; lines: string[]};
+export type HolidayDetail = {holiday: Holiday; sites: HolidaySite[]; cameras?: HolidayCameras; check?: HolidayCheck | null; putbacks?: Record<string, HolidayPutback>};
+/** A site can be put back while its answer closes it and the holiday has not ended yet (its own times included). */
+export const canPutBack = (s: HolidaySite, h: Holiday, today: string) => !!s.answer && s.answer.choice !== 'normal' && s.status !== 'removed'
+  && h.status !== 'cancelled' && h.status !== 'done' && today <= h.end_local.slice(0, 10);
 /** A stored instant (UTC) as Central-time words, e.g. "Sun Dec 20, 10:41 PM". */
 export function centralWords(instant: string): string {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})

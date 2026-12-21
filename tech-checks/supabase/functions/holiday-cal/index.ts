@@ -4,7 +4,7 @@
 // reminder 1 week before; customer emails wait for his OK each time.
 //
 // Callers
-//   COS app (Owner / IT on their own sign-in):   list, detail, check; Owner only: save, cancel, prepare, approve, test, cameras.
+//   COS app (Owner / IT on their own sign-in):   list, detail, check, putback; Owner only: save, cancel, prepare, approve, test, cameras.
 //   Customer answer page (no sign-in, private link per site): answer_load, answer_save.
 //   Cron (camera cron secret, every 15 min):    tick.
 //
@@ -19,10 +19,14 @@
 // schedule and do it all from there ... easy to do and use and verify") the screen can turn those jobs on or off
 // (action "cameras", Owner, public.holiday_legacy_jobs_v1) and anyone may run a read-only "check" for any holiday:
 // the camera writers and the Watchful sync in dry-run mode, results shown per site.
+// Since 21 Dec 2026 (James: "yes"): action "putback" (Owner and IT, two taps): a site whose customer is open after all goes
+// back to normal now. public.holiday_putback_record_v1 sets its answer to No change (so nothing switches it again), then
+// the camera and recorder writers run phase / mode "putback" live for its units (only cameras switched to 24/7, only if
+// they still hold the 24/7 plan) and the Watchful sync removes its holiday event, even one that has started.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { googleToken } from "./google.ts";
 import { checkHoliday, handLines, handSites, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps,
-  checkCalls, camLine, watchLine, worst, missingLine, LEGACY_SWITCHES, type Mark } from "./rules.ts";
+  checkCalls, camLine, watchLine, worst, missingLine, LEGACY_SWITCHES, type Mark, putbackLine, putbackQuietLine, putbackWatchLine } from "./rules.ts";
 import { formEmail, rawMessage } from "./email.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL") ?? "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -356,7 +360,88 @@ async function detail(db: any, label: string) {
       : { on: h.cameras_on !== false, some: h.cameras_on !== false, switches: [
           { what: "24-hour monitoring on", when: whenText(h.start_local), retry: "each site at its own start" },
           { what: "Back to normal", when: whenText(h.end_local), retry: "each site at its own end" }] },
-    check: await checkResult(db, h, sites, answers) };
+    check: await checkResult(db, h, sites, answers), putbacks: await putbacksOf(db, h) };
+}
+
+// ------------------------------------------------------------------ Put back to normal now
+async function startPutback(db: any, h: any, who: Who, site: string) {
+  if (h.status === "cancelled" || h.status === "done") return { ok: false, error: "This holiday is over or cancelled." };
+  if (Date.now() > chicagoToUtcMs(h.end_local) + 12 * 3600_000) return { ok: false, error: "This holiday is over, so every site is already back to normal." };
+  const { data: last } = await db.from("holiday_putbacks").select("at").eq("holiday_label", h.label).eq("site_label", site).order("at", { ascending: false }).limit(1);
+  const rec = await db.rpc("holiday_putback_record_v1", { p_label: h.label, p_site: site, p_by: who.email });
+  if (rec.error) return { ok: false, error: "The put-back could not be saved. Nothing changed." };
+  if (rec.data?.ok !== true) {
+    // Pressed again (the site is already No change from an earlier put-back): run the writers again, e.g. after a camera was offline.
+    if (!last?.length) return { ok: false, error: String(rec.data?.error ?? "The put-back could not be saved.") };
+  }
+  let id: number, units: string[];
+  if (rec.data?.ok === true) { id = Number(rec.data.id); units = (rec.data.units ?? []) as string[]; }
+  else {
+    const { data: again } = await db.from("holiday_putbacks").insert({ holiday_label: h.label, site_label: site, by_email: who.email, previous_choice: "normal", previous_text: "pressed again",
+      units: ((await db.from("holiday_site_units").select("unit_key, send_status").eq("holiday_label", h.label).eq("site_label", site)).data ?? [])
+        .filter((u: any) => u.unit_key && !/^removed$/i.test(String(u.send_status ?? ""))).map((u: any) => u.unit_key) }).select("id, units").single();
+    if (!again) return { ok: false, error: "The put-back could not be saved. Nothing changed." };
+    id = Number(again.id); units = again.units ?? [];
+  }
+  const by = `COS put back by ${who.email}`;
+  const cal = h.legacy ? null : h.label;
+  const calls: { fn: string; body: Record<string, unknown> }[] = [];
+  if (units.length) {
+    calls.push({ fn: "holiday-schedule-window", body: { phase: "putback", units, live: true, confirm: cal ? `HOLIDAY PUTBACK ${cal}` : "HOLIDAY PUTBACK", ...(cal ? { holiday_label: cal } : {}) } });
+    calls.push({ fn: "holiday-nvr-window", body: { mode: "putback", units, live: true, confirm: cal ? `NVR HOLIDAY PUTBACK ${cal}` : "NVR HOLIDAY PUTBACK", ...(cal ? { label: cal } : {}) } });
+  }
+  calls.push({ fn: "holiday-watchful", body: { mode: "holiday_sync", ...(cal ? { label: cal } : {}), sites: [site], putback: true, live: true, confirm: "WATCHFUL HOLIDAY SYNC" } });
+  const ids: number[] = [];
+  for (const c of calls) { const r = await db.rpc("holiday_cal_call_v1", { p_fn: c.fn, p_body: { ...c.body, requested_by: by } }); if (typeof r.data === "number") ids.push(r.data); }
+  await db.from("holiday_putbacks").update({ requests: ids }).eq("id", id);
+  if (ids.length < calls.length) return { ok: false, error: "The answer is now No change, but not every switch could be started. Press Put back again." };
+  return { ok: true, units: units.length };
+}
+
+/** The newest put-back of each site, with what the cameras, recorders and Watchful answered. */
+async function putbacksOf(db: any, h: any) {
+  const { data } = await db.from("holiday_putbacks").select("site_label, units, previous_choice, by_email, at, requests").eq("holiday_label", h.label).order("at", { ascending: false }).limit(300);
+  const latest = new Map<string, any>();
+  for (const p of (data ?? []) as any[]) if (!latest.has(p.site_label)) latest.set(p.site_label, p);
+  if (!latest.size) return {};
+  const ids = [...latest.values()].flatMap((p) => (Array.isArray(p.requests) ? p.requests : [])).slice(0, 300);
+  const { data: rs } = ids.length ? await db.rpc("holiday_check_responses_v1", { p_ids: ids }) : { data: [] };
+  const byId = new Map(((rs ?? []) as any[]).map((r) => [Number(r.id), r]));
+  const icon = (m: Mark) => (m === "bad" ? "❌ " : m === "warn" ? "⚠️ " : m === "ok" ? "✅ " : m === "later" ? "🕑 " : "");
+  const out: Record<string, { at: string; by: string; previous: string | null; pending: boolean; mark: Mark; lines: string[] }> = {};
+  for (const p of latest.values()) {
+    const req: number[] = Array.isArray(p.requests) ? p.requests.map(Number) : [];
+    const resp = req.map((i) => byId.get(i)).filter(Boolean) as any[];
+    const age = Date.now() - Date.parse(p.at);
+    const ls: { mark: Mark; text: string }[] = [];
+    let pending = false;
+    if (!req.length) ls.push({ mark: "bad", text: "The switches were not started. Press Put back again." });
+    else if (resp.length < req.length) {
+      if (age < 180_000) pending = true;
+      else if (age > 5 * 3600_000) ls.push({ mark: "info", text: "Put back earlier; the detailed answers are no longer kept. Press Check now to see the cameras." });
+      else ls.push({ mark: "bad", text: "Not every switch answered in 3 minutes. Press Put back again." });
+    }
+    const unitLines = new Map<string, { mark: Mark; text: string }[]>();
+    let camAnswers = 0, watch: any = undefined;
+    for (const r of resp) {
+      const c = r.content;
+      if (r.status_code !== 200 && !Array.isArray(c?.results)) { ls.push({ mark: "bad", text: `A switch did not answer properly (${r.status_code ?? "no answer"}${c?.error ? ", " + String(c.error).slice(0, 80) : ""}). Press Put back again.` }); continue; }
+      if (c?.summary?.sites !== undefined) { watch = ((c.results ?? []) as any[]).find((x) => x.site === p.site_label) ?? null; continue; }
+      camAnswers++;
+      for (const x of (c?.results ?? []) as any[]) {
+        if (!x.unit || x.unit === "__none__") continue;
+        const l = putbackLine(String(x.unit), String(x.result ?? "unknown"), x.detail ?? null);
+        unitLines.set(normUnit(x.unit), [...(unitLines.get(normUnit(x.unit)) ?? []), l]);
+      }
+    }
+    const camsDone = !pending && camAnswers >= Math.min(2, req.length - 1);
+    for (const u of (p.units ?? []) as string[]) { const got = unitLines.get(normUnit(u)); if (got?.length) ls.push(...got); else if (camsDone) ls.push(putbackQuietLine(u)); }
+    if (watch !== undefined) ls.push(putbackWatchLine(watch));
+    else if (!pending && resp.length === req.length && req.length) ls.push(putbackWatchLine(null));
+    const uniq = [...new Map(ls.map((l) => [l.text, l])).values()];
+    out[p.site_label] = { at: p.at, by: p.by_email, previous: p.previous_choice, pending, mark: pending ? "info" : worst(uniq.map((l) => l.mark)), lines: uniq.map((l) => icon(l.mark) + l.text) };
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ Check now (read-only) and the camera switch
@@ -557,6 +642,13 @@ Deno.serve(async (req: Request) => {
     const { data: hc } = await db.from("holiday_calendar").select(HCOLS).eq("label", String(b.label ?? "")).maybeSingle();
     if (!hc) return reply({ ok: false, error: "That holiday is not on the calendar." }, 404);
     return reply(await startCheck(db, hc, who));
+  }
+  if (action === "putback") {
+    const { data: hp } = await db.from("holiday_calendar").select(HCOLS).eq("label", String(b.label ?? "")).maybeSingle();
+    if (!hp) return reply({ ok: false, error: "That holiday is not on the calendar." }, 404);
+    const site = typeof b.site === "string" ? b.site.slice(0, 200) : "";
+    if (!site) return reply({ ok: false, error: "Pick a site." }, 400);
+    return reply(await startPutback(db, hp, who, site));
   }
   if (who.role !== "owner") return reply({ ok: false, error: "Only the Owner can change the holiday calendar." }, 403);
   if (action === "save") return reply(await save(db, who, b));

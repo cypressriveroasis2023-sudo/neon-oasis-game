@@ -22,6 +22,8 @@ export const holidayDetail = (label: string, f?: typeof fetch, t?: string | null
 export const checkHolidayNow = (label: string, f?: typeof fetch, t?: string | null) => call<{started?: number; already?: boolean; note?: string}>({action: 'check', label}, f, t);
 /** Owner: turn the holiday's camera changes on or off (Christmas / New Year: its 14 jobs). */
 export const setHolidayCameras = (label: string, on: boolean, f?: typeof fetch, t?: string | null) => call<{on: boolean}>({action: 'cameras', label, on}, f, t);
+/** Owner and IT: a site whose customer is open after all goes back to normal now (cameras, recorders and Watchful). */
+export const putBackSite = (label: string, site: string, f?: typeof fetch, t?: string | null) => call<{units?: number}>({action: 'putback', label, site}, f, t);
 export const saveHoliday = (h: Record<string, unknown>, f?: typeof fetch, t?: string | null) => call<{label: string}>({action: 'save', ...h}, f, t);
 export const cancelHoliday = (label: string, f?: typeof fetch, t?: string | null) => call<{}>({action: 'cancel', label}, f, t);
 export const prepareHoliday = (label: string, f?: typeof fetch, t?: string | null) => call<{sites?: number; left?: {site: string; why: string}[]}>({action: 'prepare', label}, f, t);

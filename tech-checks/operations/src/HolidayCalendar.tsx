@@ -4,8 +4,8 @@
 // Desk: the month on the left, the holiday on the right. Phone: the month, then the holiday below it.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
-import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, prepareHoliday, saveHoliday, setHolidayCameras, testHoliday} from './holidayCal';
-import {addDays, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
+import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, prepareHoliday, putBackSite, saveHoliday, setHolidayCameras, testHoliday} from './holidayCal';
+import {addDays, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
 
 type Props = {owner: boolean};
 type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string};
@@ -44,8 +44,8 @@ export default function HolidayCalendar({owner}: Props) {
     void holidayDetail(picked).then(r => { if (live) setDetail(r.ok ? r.data : null); });
     return () => { live = false; };
   }, [picked, list, poll]);
-  // While a check runs, read the results again every 8 seconds.
-  const checking = !!detail?.check?.pending;
+  // While a check or a put-back runs, read the results again every 8 seconds.
+  const checking = !!detail?.check?.pending || Object.values(detail?.putbacks ?? {}).some(p => p.pending);
   useEffect(() => {
     if (!checking) return;
     const t = setTimeout(() => setPoll(n => n + 1), 8000);
@@ -100,6 +100,12 @@ export default function HolidayCalendar({owner}: Props) {
   // Christmas / New Year with its camera jobs off still needs James: say so on the card.
   const shownPhase = sel?.legacy && cams && !cams.on ? {word: 'Needs your OK', tone: 'gold' as const, next: 'Camera changes are off. Press Check now, then Turn on camera changes.'} : phase;
   const checkNow = () => void run('check', async () => { const r = await checkHolidayNow(sel!.label); if (r.ok) setPoll(n => n + 1); return r; }, 'Checking now. Results show below in a minute or two. Nothing is changed.');
+  const putbacks = detail?.holiday.label === sel?.label ? detail?.putbacks ?? {} : {};
+  /** The newer of the site's Check now reading and its put-back decides its dot. */
+  const markOf = (site: string) => { const p = putbacks[site], c = check && !check.pending ? check.sites[site] : undefined;
+    return p && (!c || !check || p.at >= check.at) ? (p.pending ? undefined : p.mark) : c?.mark; };
+  const putBack = (site: string) => void run('pb', async () => { const r = await putBackSite(sel!.label, site); if (r.ok) setPoll(n => n + 1); return r; },
+    `${site} is going back to normal now. What the cameras and Watchful answer shows on the site in a minute.`);
   const shown = sites.filter(s => !find.trim() || (s.site + ' ' + s.units.join(' ') + ' ' + s.contacts.join(' ')).toLowerCase().includes(find.trim().toLowerCase()));
 
   return <section className='hcal' aria-label='Holiday calendar'>
@@ -220,7 +226,7 @@ export default function HolidayCalendar({owner}: Props) {
           {sites.length > 0 && <>
             <div className='hcal-sites-head'><h4>Sites</h4><input type='search' placeholder='Find a site, unit or contact' value={find} onChange={e => setFind(e.target.value)} aria-label='Find a site'/></div>
             <ul className='hcal-sites'>{shown.map(s => <li key={s.site} className={'st-' + choiceWords(s).toLowerCase().replace(/\s+/g, '-')}>
-              <details><summary>{check && !check.pending && check.sites[s.site] && <i className={'hcal-mark ' + check.sites[s.site].mark} aria-label={check.sites[s.site].mark === 'bad' ? 'Problem' : check.sites[s.site].mark === 'warn' ? 'Watch' : check.sites[s.site].mark === 'ok' ? 'Good' : check.sites[s.site].mark === 'later' ? 'At its own time or by hand' : 'Nothing to do'}/>}<strong>{s.site}</strong><span className='hcal-ans'>{choiceWords(s)}</span></summary>
+              <details><summary>{(() => { const m = markOf(s.site); return m && <i className={'hcal-mark ' + m} aria-label={m === 'bad' ? 'Problem' : m === 'warn' ? 'Watch' : m === 'ok' ? 'Good' : m === 'later' ? 'At its own time or by hand' : 'Nothing to do'}/>; })()}<strong>{s.site}</strong><span className='hcal-ans'>{putbacks[s.site] ? 'Put back' : choiceWords(s)}</span></summary>
                 <div className='hcal-site-more'>
                   {s.answer && <p><b>Answer:</b> {s.answer.text}{s.answer.by ? ` · ${s.answer.by}` : ''}</p>}
                   {s.own?.start && <p><b>Their times:</b> {timeWords(s.own.start)} to {timeWords(s.own.end!)}</p>}
@@ -230,6 +236,14 @@ export default function HolidayCalendar({owner}: Props) {
                   {s.cameras && <p><b>Cameras:</b> {s.cameras.on} of {s.cameras.total} on 24/7 · {s.cameras.back} back to normal</p>}
                   {s.note && <p className='hcal-quiet'>{s.note}</p>}
                   {check && !check.pending && check.sites[s.site] && <div className='hcal-site-check'><b>Check {centralWords(check.at)}</b>{check.sites[s.site].lines.map(l => <span key={l}>{l}</span>)}</div>}
+                  {putbacks[s.site] && <div className='hcal-site-check hcal-putback' role='status'><b>Put back to normal {centralWords(putbacks[s.site].at)} · {putbacks[s.site].by}</b>
+                    {putbacks[s.site].pending ? <span>Putting the cameras and Watchful back to normal…</span> : putbacks[s.site].lines.map(l => <span key={l}>{l}</span>)}</div>}
+                  {sel.status !== 'cancelled' && (canPutBack(s, sel, today) || (putbacks[s.site] && !putbacks[s.site].pending && (putbacks[s.site].mark === 'warn' || putbacks[s.site].mark === 'bad') && today <= sel.end_local.slice(0, 10))) && <div className='hcal-actions'>
+                    <button type='button' className='hcal-danger' disabled={!!busy}
+                      onClick={() => arm === 'pb:' + s.site ? putBack(s.site) : setArm('pb:' + s.site)}>
+                      {busy === 'pb' ? 'Putting back…' : arm === 'pb:' + s.site ? 'Tap again to put it back now' : putbacks[s.site] ? 'Put back again' : 'Put back to normal now'}</button>
+                    {arm === 'pb:' + s.site && <p className='hcal-warn soft'>For a customer who is open after all: this site's cameras go back to their normal schedule now and its Watchful holiday event is removed, for the rest of this holiday.</p>}
+                  </div>}
                 </div></details></li>)}</ul>
           </>}
           {sites.length === 0 && !sel.legacy && <p className='hcal-quiet'>{sel.prepared_at ? 'No sites on the list.' : `The site list is built from the last holiday's contacts ${dayWords(addDays(sel.send_on, -2))}, leaving out anyone who asked off.`}</p>}
