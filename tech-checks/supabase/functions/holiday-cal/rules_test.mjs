@@ -155,6 +155,6 @@ test('Check now: a closed unit with no reading is never good', async () => {
   assert.deepEqual(missingLine('SPOTTER 226'), { mark: 'warn', text: 'SPOTTER 226: no camera reading in this check' });
   assert.equal(missingLine('SNIPER 311').mark, 'later');
   assert.equal(missingLine('CAMV 008').mark, 'later');
-  assert.match(missingLine('RII010').text, /Recon/);
-  assert.equal(missingLine('RII010').mark, 'warn');
+  assert.match(missingLine('RII010').text, /Watchful schedule; IT sets the camera by hand/);
+  assert.equal(missingLine('RII010').mark, 'later');
 });
