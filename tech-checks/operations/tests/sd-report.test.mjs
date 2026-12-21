@@ -125,6 +125,8 @@ test('a failed picture never conceals a warning or falsely diagnoses a storage f
 
 test('pending, stale, cached and inconsistent reports stay visibly qualified in the exported file', async () => {
   assert.deepEqual(sdWarnings(report, NOW), []);
+  assert.equal(sdWarnings({...report, checkedAt: '2026-12-16T18:00:00Z'}, NOW).length, 1);
+  assert.equal(sdRows([{...cameras[1], recordedS:null}], null, NOW)[0].verdict, 'amber');
   const stale = {...report, day: '2026-12-11', counts: {...report.counts, notChecked: 1, green: 3}};
   const warnings = sdWarnings(stale, NOW, true);
   assert.equal(warnings.length, 4);

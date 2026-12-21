@@ -1834,11 +1834,11 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBe(1);
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('No video recorded all day');
   // James, 12 Dec 2026: holding under a week of video is one quiet line, not a "look at"
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdmeta').textContent)).toContain('58 passed with under a week of video');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdmeta').textContent)).toContain('58 with estimated retention under a week');
   // James, 12 Dec 2026: card sizes by count, folded; open shows each model and the smallest cards by site
   expect(await inBoard(host, root => root.querySelector('#sdCards summary').textContent)).toContain('18128 GB');
   // days of video kept (12 Dec 2026)
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('Keeps 3.5 days of video');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('Estimated retention 3.5 days of video');
   expect(await inBoard(host, root => root.querySelector('#sdCards summary').textContent)).toContain('13no card');
   await inBoard(host, root => { root.getElementById('sdCards').open = true; });
   expect(await inBoard(host, root => root.querySelectorAll('#sdCards .cdmodel').length)).toBe(2);
@@ -1849,7 +1849,7 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Get it back online');
   // a job with nothing in it is left out (this fixture has no camera COS cannot get into)
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdacts .sdstat.sd-login'))).toBe(null);
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('in the shop or not in use');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('outside field totals');
   // James, 13 Dec 2026 ("I don't know what I'm looking at"): one answer on top, the jobs in order, no repeated numbers
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toMatch(/^\d+ of \d+ checks passed$/);
   expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat span')].map(x => x.textContent)[0])).toBe('Priority review');
@@ -1886,7 +1886,7 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await inBoard(host, root => [...root.querySelectorAll('.card-shortcuts > *')].find(b => b.firstChild.textContent === 'Schedule').click());
   expect(await inBoard(host, root => root.getElementById('cardSched').open)).toBe(true);
   expect(await inBoard(host, root => root.querySelector('#cardSched .schrow').textContent)).toContain('Mon 7:00 AM to 5:00 PM');
-  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.fulfill({status: 503, headers: cors}));
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {}}));
   await inBoard(host, root => root.getElementById('tabSd').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdwarning')?.textContent || '')).toContain('Refresh failed');
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdeyebrow').textContent)).toContain('Oct 5, 2026');

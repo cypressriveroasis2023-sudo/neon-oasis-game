@@ -5261,8 +5261,8 @@ function drawSd(){
     if(x.totalMb) facts.push(fact("sd","#d8bf8a",gb(x.totalMb)+(x.recorder ? " recorder drive" : " card"+(x.freeMb!=null ? " · "+gb(x.freeMb)+" free" : ""))));
     if(x.motion) facts.push(fact("eye","#ffc23d",x.motion+" motion event"+(x.motion===1?"":"s")));
     /* days of video really kept (12 Dec 2026, James: accurate footage answers for customers) */
-    if(x.daysHeld!=null) facts.push(fact("hist",x.daysHeld<7 ? "#ffc23d" : "#9aa7bd","Keeps "+x.daysHeld+" day"+(x.daysHeld===1?"":"s")+" of video"));
-    else if(x.weekOld===false) facts.push(fact("hist","#9aa7bd","Under a week of video"));
+    if(x.daysHeld!=null) facts.push(fact("hist",x.daysHeld<7 ? "#ffc23d" : "#9aa7bd","Estimated retention "+x.daysHeld+" day"+(x.daysHeld===1?"":"s")+" of video"));
+    else if(x.weekOld===false) facts.push(fact("hist","#9aa7bd","No recording found in the week-old sample"));
     if(x.at && Number.isFinite(Date.parse(x.at))) facts.push(fact("hist","#9aa7bd","Checked "+when(Math.round(Date.parse(x.at)/1000))));
     /* Live picture status is independent of playback. */
     if(x.videoOk===true && x.videoAt) facts.push(fact("wall","#3fd27f","Live picture "+when(Math.round(Date.parse(x.videoAt)/1000))));
@@ -5286,7 +5286,7 @@ function drawSd(){
     const rec=u.cameras.filter(x=>x.recordedS>0).length, inShop=u.placement==="SHOP" || !u.good;
     const sum = !inShop ? u.good+" of "+u.cameras.length+" passed" : u.placement!=="SHOP" ? "Excluded" : rec ? "In the shop · "+rec+" with recordings" : "In the shop · excluded";
     return h("details",{class:"sdunit sdfold sd-"+u.worst,open:SD.open.has(u.unit),ontoggle:ev=>{ ev.currentTarget.open ? SD.open.add(u.unit) : SD.open.delete(u.unit); }},
-      h("summary",{class:"sdhead"},name,h("span",{class:"sdsum"},h("b",{class:inShop?"shop":"",text:sum}),least!=null ? h("small",{class:least<7?"low":"",text:"keeps "+least+(kept.length>1?"+":"")+" day"+(least===1?"":"s")}) : null)),
+      h("summary",{class:"sdhead"},name,h("span",{class:"sdsum"},h("b",{class:inShop?"shop":"",text:sum}),least!=null ? h("small",{class:least<7?"low":"",text:"estimated "+least+(kept.length>1?"+":"")+" day"+(least===1?"":"s")}) : null)),
       h("div",{class:"sdfoldbar"},open),...u.cameras.map(x=>camRow(u,x,told)));
   };
   /* Card sizes (James, 12 Dec 2026: "how many of each camera have 512 GB or 128 GB, one terabyte etc."). One line of counts,
@@ -5329,7 +5329,7 @@ function drawSd(){
   const job=key=>h("button",{class:"sdstat sdjob sd-"+key,type:"button","aria-pressed":String(SD.f===key),onclick:()=>pick(key)},
     h("b",{text:String(n(key))}),h("span",{text:SD_JOB[key][0]}),h("small",{text:SD_JOB[key][1]}),h("i",{class:"sdgo",text:SD.f===key ? "Showing" : "Show"}));
   const quiet=(key,label)=>h("button",{class:"sdstat sdquiet sd-"+key,type:"button","aria-pressed":String(SD.f===key),onclick:()=>pick(key)},h("b",{text:String(n(key))}),h("span",{text:label}));
-  const showing = SD.f==="all" ? "All cameras" : SD.f==="green" ? "Passed" : SD.f==="grey" ? "Shop / not in use" : SD_JOB[SD.f] ? SD_JOB[SD.f][0] : SD_WORDS[SD.f];
+  const showing = SD.f==="all" ? "All cameras" : SD.f==="green" ? "Passed" : SD.f==="grey" ? "Outside field totals" : SD_JOB[SD.f] ? SD_JOB[SD.f][0] : SD_WORDS[SD.f];
   const jobs=SD_JOBS.filter(key=>n(key));
   const groupBtn=g=>{
     const t = g.key===SD.g ? k : sdTally(sdGroupCameras(every, g.key));
@@ -5353,16 +5353,16 @@ function drawSd(){
       answer,
       h("div",{class:"sdreport"},getBtn,h("small",{text:k.units+" unit"+(k.units===1?"":"s")+", "+k.cameras+" "+(k.cameras===1?"entry":"entries")+". "+(sdOnPhone() ? "A PDF made on this phone to save or send." : "A PDF saved to this computer's Downloads folder, ready to attach to an email.")})),
       madeRow,
-      h("p",{class:"sdsub",text: k.need ? k.need+" need review. "+(k.unverified ? "Recording duration unknown for "+k.unverified+"." : "") : "No issues listed for this selection."}),
+      h("p",{class:"sdsub",text: k.need ? k.need+(k.need===1?" needs review. ":" need review. ")+(k.unverified ? "Recording duration unknown for "+k.unverified+"." : "") : "No issues listed for this selection."}),
       jobs.length ? h("div",{class:"sdacts"},...jobs.map(job)) : null,
-      h("div",{class:"sdquiets"},quiet("green","passed"),quiet("grey","in the shop or not in use")),
+      h("div",{class:"sdquiets"},quiet("green","passed"),quiet("grey","outside field totals")),
       h("p",{class:"sdmeta",text:["COS reads storage and recording lists. A live picture does not verify recorded playback.", Number.isFinite(Date.parse(r.checkedAt)) ? "Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "",
-        SD.g==="all" && c.underWeek ? c.underWeek+" passed with under a week of video." : "",
+        SD.g==="all" && c.underWeek ? c.underWeek+" with estimated retention under a week." : "",
         r.mailed ? "A report for this day was emailed." : ""].filter(Boolean).join(" ")})),
     h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+list.length+" "+(SD.g==="helios"?"Helios ":"")+"unit"+(list.length===1?"":"s")),
       SD.f!=="all" ? h("button",{class:"sdall",type:"button",onclick:()=>{ SD.f="all"; drawSd(); }},"Show all "+mine.length) : null),
     /* James, 17 Dec 2026: "what does 15 of 24 hrs mean?" One line says what the ring is. */
-    h("p",{class:"sdkey"},h("b",{text:"The ring shows "}),"listed recording time (hours:minutes) out of "+hours+" hours Central. Passing allows less than 10 minutes missing in total."),
+    h("p",{class:"sdkey"},h("b",{text:"The ring shows "}),"listed recording time (hours:minutes) out of "+hours+" hours Central. A recorder shows its shortest channel. Passing allows less than 10 minutes missing in total."),
     h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }})),
     list.length ? h("div",{class:"sdlist"},list.map(card)) : h("div",{class:"empty",text:"No matching results. Check the filters or choose Show all."}),
     ...[cardsBox(r.cards)].filter(Boolean));

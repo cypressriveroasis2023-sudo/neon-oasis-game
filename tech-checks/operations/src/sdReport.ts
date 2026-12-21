@@ -30,6 +30,10 @@ export function sdRows(cameras: SdCamera[], wall: SdWallSeen[] | null | undefine
   const seen = new Map<number, SdWallSeen>();
   for (const w of wall || []) if (w && typeof w.id === 'number') seen.set(w.id, w);
   return cameras.map((x): SdRow => {
+    if (x.verdict === 'green' && !(x.recordedS != null && x.recordedS > 0)) {
+      return {...x, verdict: 'amber', videoAt: null, videoOk: null, recordedS: null,
+        reason: 'No recording duration supports this result.', todo: 'Verify the recording list and test playback.'};
+    }
     const w = x.id ? seen.get(x.id) : undefined;
     const tried = w?.triedAt ? Date.parse(w.triedAt) : NaN, taken = w?.takenAt ? Date.parse(w.takenAt) : NaN;
     const fresh = tried <= now && now - tried < SD_VIDEO_TRY_MS, pictured = taken <= now && now - taken < SD_VIDEO_PICTURE_MS;
@@ -107,9 +111,9 @@ export function sdWarnings(report: SdReport, now: number, cached = false): strin
   const today = Date.parse(centralDate.format(now) + 'T00:00:00Z');
   if (Date.parse(report.day + 'T00:00:00Z') !== today - 86400000) warnings.push('This report does not cover yesterday in Central time.');
   const checked = Date.parse(report.checkedAt || '');
-  if (!Number.isFinite(checked) || checked > now) warnings.push('The check time could not be verified.');
+  if (!Number.isFinite(checked) || checked > now || centralDate.format(checked) <= report.day) warnings.push('The check time could not be verified.');
   const c = report.counts;
-  if (c.notChecked) warnings.push('Fleet checks pending: ' + c.notChecked + '.');
+  if (c.notChecked) warnings.push('Fleet checks without results: ' + c.notChecked + '.');
   if (c.red + c.offline + c.login + c.amber + c.green + c.grey !== report.cameras.length) warnings.push('The fleet totals do not match the rows received.');
   return warnings;
 }
@@ -207,7 +211,7 @@ export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached}
   const head = sdHeadline(tally, group);
   text(head.count + head.rest + '.', M, y + 4, 15, true, INK); y += 20;
   for (const warning of sdWarnings(report, now, cached)) { text(warning, M, y, 9.5, true, RED); y += 13; }
-  text(tally.need + ' need review. Recording duration unknown for ' + tally.unverified + '. ' + tally.units + ' units in this report.', M, y, 9.5, false, MUTE); y += 13;
+  text('For review: ' + tally.need + '. Recording duration unknown: ' + tally.unverified + '. Units: ' + tally.units + '.', M, y, 9.5, false, MUTE); y += 13;
   text((checked ? 'Last read ' + checked + '. ' : '') + 'COS checked recording lists. Playback was not tested.', M, y, 8.5, false, MUTE); y += 14;
   const tiles: [string, number, boolean][] = [['PASSED', tally.green, false], ['PRIORITY', tally.red, true], ['NO PICTURE', tally.novideo, true], ['ACCESS', tally.login, true], ['OFFLINE', tally.offline, true], ['REVIEW', tally.amber, true], ['EXCLUDED', tally.grey, false]];
   const tw = (INNER - 6 * 6) / 7;
