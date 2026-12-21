@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mergePulses,pulseAnswer,pulseUnit,readPulse,FRAME_TTL,PULSE_TTL} from '../src/cameraPulse.ts';
-import {frameClaimSeconds} from '../../supabase/functions/cos-camera-pulse/renewal.ts';
+import * as renewal from '../../supabase/functions/cos-camera-pulse/renewal.ts';
+// Edge Functions live outside this package's ESM boundary; tsx may expose a CommonJS namespace.
+const {frameClaimSeconds} = renewal.default ?? renewal;
 const now=Date.parse('2026-12-18T16:30:00Z');
 const iso=(offset=0)=>new Date(now+offset).toISOString();
 const row={id:81,unit:'TEST 121',pid:'121',ip:'203.0.113.11',port:1400,at:iso(),direct:true,frameAt:iso(),star:'offline',misses:0};
