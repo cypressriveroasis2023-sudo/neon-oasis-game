@@ -93,3 +93,24 @@ test("monitoring has to start at least four days out", async () => {
   assert.equal(checkHoliday({ name: "Christmas Eve", holiday_date: "2026-12-24" }, "2026-12-20").ok, false);
   assert.equal(checkHoliday({ name: "Day off", holiday_date: "2026-12-26" }, "2026-12-20").ok, true);
 });
+
+test("IT gets the Snipers / CAM Vs at closed sites, with the site's own times", async () => {
+  const { handSites, handLines, isHandUnit, stepsFor, chicagoToUtcMs } = await import("./rules.ts");
+  assert.equal(isHandUnit("SNIPER 2 348"), true); assert.equal(isHandUnit("CAMV 008"), true); assert.equal(isHandUnit("SNIPPER 500"), true);
+  assert.equal(isHandUnit("SPOTTER 180"), false); assert.equal(isHandUnit("SOLARSPOTTER 018"), false);
+  const h = { start_local: "2027-01-17T18:00:00", end_local: "2027-01-19T07:00:00" };
+  const list = handSites([
+    { site_label: "AT&T - Mansard", unit_key: "SNIPER 317", choice: "closed" },
+    { site_label: "AT&T - Mansard", unit_key: "SPOTTER 101", choice: "closed" },
+    { site_label: "Open Site", unit_key: "SNIPER 318", choice: "normal" },
+    { site_label: "Own Times", unit_key: "CAMV 008", choice: "closed" },
+  ], [{ site_label: "Own Times", christmas_start_local: "2027-01-16T14:00:00", christmas_end_local: "2027-01-19T05:00:00" }], h);
+  assert.deepEqual(list.map((x) => [x.site, x.units, x.start]), [["AT&T - Mansard", ["SNIPER 317"], "2027-01-17T18:00:00"], ["Own Times", ["CAMV 008"], "2027-01-16T14:00:00"]]);
+  assert.match(handLines(list, "set").join("\n"), /Sat Jan 16, 2:00 PM through Tue Jan 19, 5:00 AM \(the customer's own times\)/);
+  const base = { label: "x", name: "MLK", holiday_date: "2027-01-18", ...h, send_on: "2026-12-28", reminder_on: "2027-01-11", answer_by: "2027-01-13", status: "approved", legacy: false, cameras_on: true,
+    prepared_at: "a", notified_ready_at: "a", approved_at: "a", sent_at: "a", reminded_at: "a", snapshot_at: null, apply_report_at: null, restore_report_at: null, it_list_at: null };
+  const first = chicagoToUtcMs(h.start_local), last = chicagoToUtcMs(h.end_local);
+  assert.equal(stepsFor(base, chicagoToUtcMs("2027-01-13T12:00:00"), first, last, 3).includes("it_list"), false);
+  assert.equal(stepsFor(base, chicagoToUtcMs("2027-01-14T08:00:00"), first, last, 3).includes("it_list"), true);
+  assert.equal(stepsFor({ ...base, it_list_at: "b" }, chicagoToUtcMs("2027-01-14T08:00:00"), first, last, 3).includes("it_list"), false);
+});

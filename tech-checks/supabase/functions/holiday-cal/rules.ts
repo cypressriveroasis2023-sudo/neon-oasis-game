@@ -8,6 +8,7 @@ export type Holiday = {
   send_on: string; reminder_on: string; answer_by: string; status: string; legacy: boolean; cameras_on: boolean;
   prepared_at: string | null; notified_ready_at: string | null; approved_at: string | null; sent_at: string | null;
   reminded_at: string | null; snapshot_at: string | null; apply_report_at: string | null; restore_report_at: string | null;
+  it_list_at?: string | null;
 };
 
 const DAY = 86_400_000;
@@ -98,7 +99,7 @@ export function checkHoliday(v: any, today = chicagoDay()): { ok: true; h: { nam
   return { ok: true, h: { name, holiday_date: day, start_local: start, end_local: end, send_on: send, reminder_on: reminder, answer_by: answerBy } };
 }
 
-export type Step = "prepare" | "notify_ready" | "send" | "remind" | "digest" | "snapshot" | "watchful" | "cameras" | "report_apply" | "report_restore" | "done";
+export type Step = "prepare" | "notify_ready" | "send" | "remind" | "digest" | "it_list" | "snapshot" | "watchful" | "cameras" | "report_apply" | "report_restore" | "done";
 /** What the 15-minute tick should do for one holiday now. `first` / `last` are the earliest start and latest end
  *  across its sites (their own times included), as instants. Pure, so the order of the whole year can be tested. */
 export function stepsFor(h: Holiday, now: number, first: number, last: number, answered: number): Step[] {
@@ -112,6 +113,8 @@ export function stepsFor(h: Holiday, now: number, first: number, last: number, a
   if (h.sent_at && !h.reminded_at && today >= h.reminder_on && today <= h.answer_by && now < first) out.push("remind");
   if (h.sent_at) out.push("digest");
   if (h.sent_at && answered > 0 && now < last) out.push("watchful");
+  // The day after answers are due, IT gets the Snipers / CAM Vs it has to set by hand (COS can't reach their schedules).
+  if (h.sent_at && !h.it_list_at && today > h.answer_by && now < first) out.push("it_list");
   if (h.cameras_on && answered > 0 && now >= first - 3 * DAY && now < first - 3600_000 && (!h.snapshot_at || now - Date.parse(h.snapshot_at) > 20 * 3600_000)) out.push("snapshot");
   if (h.cameras_on && answered > 0 && now >= first - 45 * 60_000 && now < last + 12 * 3600_000) out.push("cameras");
   if (h.sent_at && !h.apply_report_at && now >= first + 2 * 3600_000) out.push("report_apply");
@@ -124,3 +127,25 @@ export function stepsFor(h: Holiday, now: number, first: number, last: number, a
 export const ANSWER_PAGE = "https://cypressriveroasis2023-sudo.github.io/neon-oasis-game/tech-checks/holiday.html";
 export const answerLink = (token: string) => `${ANSWER_PAGE}?t=${encodeURIComponent(token)}`;
 export const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i;
+
+/** Snipers and CAM Vs are Avigilon: COS sets Watchful for them, but IT changes the camera schedule by hand. */
+export const isHandUnit = (unit: string) => /^\s*(SNIP+ER|CAM\s*-?\s*V)\b/i.test(String(unit ?? ""));
+
+export type HandSite = { site: string; units: string[]; start: string; end: string; own: boolean };
+/** The sites that chose closed (or their own times) with a Sniper / CAM V, each with the window IT has to set. */
+export function handSites(choices: { site_label: string; unit_key: string; choice: string }[],
+  windows: { site_label: string; christmas_start_local: string | null; christmas_end_local: string | null }[],
+  h: Pick<Holiday, "start_local" | "end_local">): HandSite[] {
+  const bySite = new Map<string, string[]>();
+  for (const c of choices) if (c.choice !== "normal" && isHandUnit(c.unit_key)) bySite.set(c.site_label, [...(bySite.get(c.site_label) ?? []), c.unit_key]);
+  return [...bySite.entries()].map(([site, units]) => {
+    const w = windows.find((x) => x.site_label === site && x.christmas_start_local && x.christmas_end_local);
+    return { site, units: [...new Set(units)].sort(), start: w?.christmas_start_local ?? h.start_local, end: w?.christmas_end_local ?? h.end_local, own: !!w };
+  }).sort((a, b) => a.site.localeCompare(b.site));
+}
+
+/** The lines IT reads: one block per site, what to set and when to put it back. */
+export function handLines(list: HandSite[], kind: "set" | "back"): string[] {
+  return list.flatMap((x) => [`- ${x.site}: ${x.units.join(", ")}`,
+    kind === "set" ? `  Monitor 24 hours: ${windowText(x.start, x.end)}${x.own ? " (the customer's own times)" : ""}` : `  Put back to the normal schedule now (window ended ${whenText(x.end)})`]);
+}

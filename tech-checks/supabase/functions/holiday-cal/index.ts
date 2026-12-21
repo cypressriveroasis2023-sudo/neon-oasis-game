@@ -18,7 +18,7 @@
 // Christmas / New Year 2026 is on the calendar as `legacy`; this function never runs it.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { googleToken } from "./google.ts";
-import { checkHoliday, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps } from "./rules.ts";
+import { checkHoliday, handLines, handSites, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps } from "./rules.ts";
 import { formEmail, rawMessage } from "./email.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL") ?? "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -45,7 +45,7 @@ async function signedIn(token: string): Promise<Who | null> {
   return ok ? { id: u.id, email: typeof u.email === "string" ? u.email.slice(0, 200) : "", role: p.role } : null;
 }
 
-const HCOLS = "label, name, holiday_date, start_local, end_local, send_on, reminder_on, answer_by, status, legacy, cameras_on, copied_from, prepared_at, notified_ready_at, approved_by, approved_at, sent_at, reminded_at, snapshot_at, apply_report_at, restore_report_at, last_tick_at, last_tick_note, notes, created_by, created_at";
+const HCOLS = "label, name, holiday_date, start_local, end_local, send_on, reminder_on, answer_by, status, legacy, cameras_on, copied_from, prepared_at, notified_ready_at, approved_by, approved_at, sent_at, reminded_at, snapshot_at, apply_report_at, restore_report_at, it_list_at, last_tick_at, last_tick_note, notes, created_by, created_at";
 const token32 = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const words = (s: string) => new Set(String(s ?? "").toLowerCase().replace(/at&t/g, "att").replace(/&/g, " ").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/)
   .filter((w) => w.length >= 3 && !["the", "and", "llc", "inc", "companies", "company", "construction", "const", "project", "site"].includes(w)));
@@ -174,6 +174,16 @@ async function sendMail(db: any, h: Holiday, reminder: boolean, started: number,
 }
 
 /** Plain-words camera report from the saved originals of this holiday. */
+/** Snipers / CAM Vs at sites that chose closed, for IT to set by hand. */
+async function handList(db: any, h: Holiday) {
+  const [cQ, wQ] = await Promise.all([
+    db.from("holiday_schedule_choices").select("site_label, unit_key, choice").eq("holiday_label", h.label),
+    db.from("holiday_site_windows").select("site_label, christmas_start_local, christmas_end_local").eq("holiday_label", h.label),
+  ]);
+  return handSites((cQ.data ?? []) as any[], (wQ.data ?? []) as any[], h);
+}
+const IT_TO = ["it@camerasonsite.com"], IT_CC = ["jmartin@camerasonsite.com", "jperret@serviceasap.com"];
+
 async function cameraReport(db: any, h: Holiday, kind: "apply" | "restore") {
   const { data } = await db.from("holiday_schedule_baselines").select("unit_key, applied_verified, restored_verified, last_error").eq("holiday_label", h.label);
   const rows = (data ?? []) as any[];
@@ -189,8 +199,11 @@ async function cameraReport(db: any, h: Holiday, kind: "apply" | "restore") {
     `- Done and confirmed: ${done.length} unit${done.length === 1 ? "" : "s"}`,
     `- Not done yet: ${notDone.length} unit${notDone.length === 1 ? "" : "s"}${notDone.length ? " (COS keeps trying every 15 minutes until 12 hours after the holiday)" : ""}`,
     ...notDone.slice(0, 40).map(([k, u]) => `  - ${k}: ${u.ok} of ${u.n} cameras${u.err ? ` (${String(u.err).slice(0, 120)})` : ""}`),
-    "", "COS holiday calendar",
   ];
+  const hand = await handList(db, h);
+  if (hand.length) lines.push("", kind === "apply" ? `IT sets these Snipers / CAM Vs by hand (COS set Watchful for them), if not done yet:` : `IT: put these Snipers / CAM Vs back to their normal schedule now:`,
+    ...handLines(hand, kind === "apply" ? "set" : "back"));
+  lines.push("", "COS holiday calendar");
   return { subject: `${h.name} cameras ${kind === "apply" ? "on 24/7" : "back to normal"}: ${done.length} done, ${notDone.length} not yet`, text: lines.join("\n") };
 }
 
@@ -241,6 +254,19 @@ async function doStep(db: any, h: Holiday, s: Step, started: number): Promise<un
         "", "COS holiday calendar"].join("\n");
       const m = await gmail([JAMES], [], `${h.name}: ${list.length} new answer${list.length === 1 ? "" : "s"}`, null, text);
       if (m.ok) await db.from("holiday_form_answers").update({ notified_at: now() }).in("id", list.map((a) => a.id));
+      return m;
+    }
+    case "it_list": {
+      const hand = await handList(db, h);
+      if (!hand.length) { await db.from("holiday_calendar").update({ it_list_at: now() }).eq("label", h.label); return { ok: true, units: 0 }; }
+      const n = hand.reduce((k, x) => k + x.units.length, 0);
+      const text = [`${h.name}: ${n} Sniper / CAM V unit${n === 1 ? "" : "s"} for IT to set by hand.`, "",
+        "COS sets Watchful and the Alibi cameras by itself. It can't change Sniper or CAM V schedules, so please set these on the cameras:", "",
+        ...handLines(hand, "set"), "",
+        "After each window ends, put them back to their normal schedule. COS emails a reminder then.",
+        "Sites that chose No change or didn't answer: nothing to do.", "", "COS holiday calendar"].join("\n");
+      const m = await gmail(IT_TO, IT_CC, `${h.name}: ${n} Sniper / CAM V to set by hand`, null, text);
+      if (m.ok) await db.from("holiday_calendar").update({ it_list_at: now() }).eq("label", h.label);
       return m;
     }
     case "watchful": return await call("holiday-watchful", { mode: "holiday_sync", label: h.label, live: true, confirm: "WATCHFUL HOLIDAY SYNC" });
