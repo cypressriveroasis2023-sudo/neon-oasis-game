@@ -31,9 +31,9 @@ async function mount(page,{holidays,role='owner',legacySites=null}={}) {
       if(body.action==='list')return route.fulfill({headers,json:{ok:true,today:'2026-12-20',holidays:list}});
       if(body.action==='detail'){const h=list.find(x=>x.label===body.label);
         const cameras=h?.legacy?{on:state.camsOn,some:state.camsOn,switches:[{what:'Christmas: 24-hour monitoring on',when:'Thu Dec 24, 5:31 PM',retry:'tries again every hour until 11:05 PM'},{what:'Christmas: back to normal',when:'Sat Dec 26, 7:05 AM',retry:'tries again every hour until 2:05 PM'}]}:{on:true,some:true,switches:[]};
-        const done={at:'2026-12-20T18:00:00Z',by:'owner',pending:false,runs:2,expected:2,totals:{ok:1,warn:0,bad:1,info:1},other:[],
-          sites:{'Harvey Cleary Viridian Data Center':{mark:'info',lines:['SOLARSPOTTER 014: own times, switches at its own start and end']},'AT&T - Mansard St.':{mark:'bad',lines:['❌ SNIPER 317: login failed','✅ Watchful: holiday event is on the calendar']},'RAC Material':{mark:'ok',lines:['✅ No change: keeps its normal schedule']}}};
-        const check=state.checks===0?null:state.checks===1?{...done,pending:true,totals:{ok:0,warn:0,bad:0,info:0},sites:{}}:done;
+        const done={at:'2026-12-20T18:00:00Z',by:'owner',pending:false,runs:2,expected:2,totals:{ok:1,warn:0,bad:1,info:0,later:1},other:[],
+          sites:{'Harvey Cleary Viridian Data Center':{mark:'later',lines:['🕑 SOLARSPOTTER 014: own times, checked and switched at its own start and end']},'AT&T - Mansard St.':{mark:'bad',lines:['❌ SNIPER 317: login failed','✅ Watchful: holiday event is on the calendar']},'RAC Material':{mark:'ok',lines:['✅ No change: keeps its normal schedule']}}};
+        const check=state.checks===0?null:state.checks===1?{...done,pending:true,totals:{ok:0,warn:0,bad:0,info:0,later:0},sites:{}}:done;
         if(state.checks===1)state.checks=2;
         return route.fulfill({headers,json:{ok:true,holiday:h,sites:h?.legacy?(legacySites??[]):sites,cameras,check}});}
       if(body.action==='cameras'){state.camsOn=body.on;return route.fulfill({headers,json:{ok:true,on:body.on}});}
@@ -162,6 +162,8 @@ test('Christmas: camera changes turn on with two taps, and Check now shows each 
   await expect(res).toContainText('SNIPER 317: login failed');
   expect(state.cal.filter(c=>c.action==='check')).toEqual([{action:'check',label:'christmas_newyear_2026'}]);
   await expect(app.locator('.hcal-sites .hcal-mark.bad')).toHaveCount(1);
+  await expect(app.locator('.hcal-sites .hcal-mark.later')).toHaveCount(1);
+  await expect(res).toContainText('1 at their own time or by hand');
   await fits(app);
   await page.screenshot({path:info.outputPath('holiday-christmas-controls.png'),fullPage:true});
   await app.locator('.hcal-sites').first().scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('christmas-after.png')});

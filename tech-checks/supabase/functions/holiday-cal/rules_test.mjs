@@ -138,7 +138,7 @@ test('Check now: plain words and a badge per site', async () => {
   assert.equal(e('held', false, 'apply', 'no saved original').mark, 'warn');
   assert.equal(e('login_skipped').mark, 'warn');
   assert.equal(e('failed', false, 'apply', 'Signal timed out.').mark, 'bad');
-  assert.equal(e('later').mark, 'info');
+  assert.equal(e('later').mark, 'later');
   assert.equal(e('skipped', false, 'apply', 'provider status is offline, not online').mark, 'warn');
   assert.equal(watchLine('kept', null, 'closed').mark, 'ok');
   assert.equal(watchLine('would_add', null, 'closed').mark, 'warn');
@@ -146,4 +146,15 @@ test('Check now: plain words and a badge per site', async () => {
   assert.equal(watchLine('failed', 'events read failed', 'closed').mark, 'bad');
   assert.equal(worst(['ok', 'info', 'warn']), 'warn');
   assert.equal(worst([]), 'info');
+  assert.equal(worst(['ok', 'later']), 'later');
+  assert.equal(worst(['later', 'warn']), 'warn');
+});
+
+test('Check now: a closed unit with no reading is never good', async () => {
+  const { missingLine } = await import('./rules.ts');
+  assert.deepEqual(missingLine('SPOTTER 226'), { mark: 'warn', text: 'SPOTTER 226: no camera reading in this check' });
+  assert.equal(missingLine('SNIPER 311').mark, 'later');
+  assert.equal(missingLine('CAMV 008').mark, 'later');
+  assert.match(missingLine('RII010').text, /Recon/);
+  assert.equal(missingLine('RII010').mark, 'warn');
 });

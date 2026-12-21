@@ -220,7 +220,7 @@ export default function HolidayCalendar({owner}: Props) {
           {sites.length > 0 && <>
             <div className='hcal-sites-head'><h4>Sites</h4><input type='search' placeholder='Find a site, unit or contact' value={find} onChange={e => setFind(e.target.value)} aria-label='Find a site'/></div>
             <ul className='hcal-sites'>{shown.map(s => <li key={s.site} className={'st-' + choiceWords(s).toLowerCase().replace(/\s+/g, '-')}>
-              <details><summary>{check && !check.pending && check.sites[s.site] && <i className={'hcal-mark ' + check.sites[s.site].mark} aria-label={check.sites[s.site].mark === 'bad' ? 'Problem' : check.sites[s.site].mark === 'warn' ? 'Watch' : check.sites[s.site].mark === 'ok' ? 'Good' : 'Nothing to do'}/>}<strong>{s.site}</strong><span className='hcal-ans'>{choiceWords(s)}</span></summary>
+              <details><summary>{check && !check.pending && check.sites[s.site] && <i className={'hcal-mark ' + check.sites[s.site].mark} aria-label={check.sites[s.site].mark === 'bad' ? 'Problem' : check.sites[s.site].mark === 'warn' ? 'Watch' : check.sites[s.site].mark === 'ok' ? 'Good' : check.sites[s.site].mark === 'later' ? 'At its own time or by hand' : 'Nothing to do'}/>}<strong>{s.site}</strong><span className='hcal-ans'>{choiceWords(s)}</span></summary>
                 <div className='hcal-site-more'>
                   {s.answer && <p><b>Answer:</b> {s.answer.text}{s.answer.by ? ` · ${s.answer.by}` : ''}</p>}
                   {s.own?.start && <p><b>Their times:</b> {timeWords(s.own.start)} to {timeWords(s.own.end!)}</p>}
