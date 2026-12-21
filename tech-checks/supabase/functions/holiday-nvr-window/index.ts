@@ -45,6 +45,7 @@
 // its original (or is already 24/7); restore only if it still holds the 24/7
 // plan (or already its original). Writes are read back.
 
+import { holidayWindowDue, outstandingWithdrawals } from "../_shared/holiday-window-timing.ts";
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -313,12 +314,15 @@ Deno.serve(async (req: Request) => {
   }
 
   let units: string[] = [];
+  const bothHolidayUnits = new Set<string>();
   const extended = body?.extended === true;
   const laterUnits: { unit: string; site: string; until: string; kind: string }[] = [];
   const notYet: { unit: string; site: string; at: string; kind: string }[] = [];
   if (isTest && extended) return reply(400, { ok: false, error: "extended is not for a test" });
   if (!isTest) {
-    const { data: choices } = await db.from("holiday_schedule_choices").select("unit_key, choice").eq("holiday_label", LABEL).in("choice", phase.choices);
+    const { data: choices, error: chErr } = await db.from("holiday_schedule_choices").select("unit_key, choice").eq("holiday_label", LABEL).in("choice", phase.choices);
+    if (chErr) return reply(500, { ok: false, error: `choices read failed: ${chErr.message}` });
+    for (const c of (choices ?? []) as any[]) if (c.choice === "closed_both_holidays") bothHolidayUnits.add(String(c.unit_key).toUpperCase());
     const chosen = [...new Set<string>((choices ?? []).map((c: any) => String(c.unit_key).toUpperCase()))];
     units = live ? (onlyUnits ? chosen.filter((u) => onlyUnits.includes(u)) : chosen) : (onlyUnits ?? chosen);
 
@@ -326,25 +330,29 @@ Deno.serve(async (req: Request) => {
     // that says they have different programming scheduled than what we offer them then you do it how they say it"):
     // per-site custom windows (holiday_site_windows) can move the START as well as the END of a holiday.
     // A normal run leaves those sites' units alone ("later"); {"extended":true} handles ONLY them, and a live
-    // extended run acts only on units that are due now (apply: from 30 min before their start until their end;
-    // restore: from 30 min before their end). Units not due yet are reported "not_yet" - nothing is written.
+    // extended run acts only on units that are due now (apply: from their start until their end;
+    // restore: at or after their end). Units not due yet are reported "not_yet" - nothing is written.
     if (cal) {
       // v10: every site has a window (its own times or the holiday's); act on units due now.
       const centralMs = (v: string) => {
-        const base = Date.parse(v.slice(0, 19) + "Z");
+        const base = typeof v === "string" ? Date.parse(v.slice(0, 19) + "Z") : NaN;
+        if (!Number.isFinite(base)) return NaN;
         const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
         const wall = (ms: number) => { const q = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return Date.UTC(+q.year, +q.month - 1, +q.day, +q.hour % 24, +q.minute, +q.second); };
         let g = base + 6 * 3600_000; for (let i = 0; i < 3; i++) g += base - wall(g); return g;
       };
       const changedMind = new Set<string>();
       if (phase.kind === "restore") {
-        const { data: on } = await db.from("holiday_schedule_baselines").select("unit_key").eq("holiday_label", LABEL).not("applied_at", "is", null)
+        const { data: on, error: outstandingError } = await db.from("holiday_schedule_baselines").select("unit_key").eq("holiday_label", LABEL).not("applied_at", "is", null)
           .like("rule_path", "/LAPI/V1.0/Channels/%/Smart/IntrusionDetection/WeekPlan").or("restored_verified.is.null,restored_verified.eq.false");
-        for (const x of (on ?? []) as any[]) { const k = String(x.unit_key).toUpperCase(); if (!units.includes(k)) { changedMind.add(k); units.push(k); } }
+        if (outstandingError) return reply(500, { ok: false, error: "outstanding restore state read failed" });
+        for (const k of outstandingWithdrawals(units, on ?? [], onlyUnits)) { changedMind.add(k); units.push(k); }
       }
-      const { data: wr } = await db.from("holiday_site_windows").select("site_label, christmas_start_local, christmas_end_local").eq("holiday_label", LABEL);
+      const { data: wr, error: windowError } = await db.from("holiday_site_windows").select("site_label, christmas_start_local, christmas_end_local").eq("holiday_label", LABEL);
+      if (windowError) return reply(500, { ok: false, error: "holiday site windows read failed" });
       const own = new Map(((wr ?? []) as any[]).map((w) => [String(w.site_label), w]));
-      const { data: su3 } = await db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", LABEL);
+      const { data: su3, error: siteError } = await db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", LABEL);
+      if (siteError) return reply(500, { ok: false, error: "holiday site units read failed" });
       const win = new Map<string, { site: string; start: string; end: string }>();
       for (const x of (su3 ?? []) as any[]) {
         if (!x.unit_key || /^removed$/i.test(String(x.send_status))) continue;
@@ -354,7 +362,7 @@ Deno.serve(async (req: Request) => {
       units = units.filter((u) => win.has(u));
       if (live) units = units.filter((u) => {
         const e = win.get(u)!; const now = Date.now();
-        const due = changedMind.has(u) || (phase.kind === "apply" ? (now >= centralMs(e.start) - 30 * 60_000 && now < centralMs(e.end)) : now >= centralMs(e.end) - 30 * 60_000);
+        const due = holidayWindowDue(phase.kind, now, centralMs(e.start), centralMs(e.end), changedMind.has(u));
         if (!due) notYet.push({ unit: u, site: e.site, at: phase.kind === "apply" ? e.start : e.end, kind: phase.kind });
         return due;
       });
@@ -363,11 +371,14 @@ Deno.serve(async (req: Request) => {
       const startCol = isXmas ? "christmas_start_local" : "newyear_start_local";
       const endCol = isXmas ? "christmas_end_local" : "newyear_end_local";
       const stdEnd = isXmas ? "2026-12-26T07:00:00" : "2027-01-02T07:00:00";
+      const stdStart = isXmas ? "2026-12-24T17:30:00" : "2026-12-31T17:30:00";
       const keyCol = phase.kind === "apply" ? startCol : endCol;
-      const { data: wr } = await db.from("holiday_site_windows").select("site_label, christmas_start_local, christmas_end_local, newyear_start_local, newyear_end_local").eq("holiday_label", LABEL);
-      const custom = new Map(((wr ?? []) as any[]).filter((w) => w[keyCol]).map((w) => [String(w.site_label), { start: w[startCol] ? String(w[startCol]) : null, end: String(w[endCol] ?? stdEnd) }]));
-      const { data: su3 } = await db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", LABEL);
-      const extUnit = new Map<string, { site: string; start: string | null; end: string }>();
+      const { data: wr, error: windowError } = await db.from("holiday_site_windows").select("site_label, christmas_start_local, christmas_end_local, newyear_start_local, newyear_end_local").eq("holiday_label", LABEL);
+      if (windowError) return reply(500, { ok: false, error: "holiday site windows read failed" });
+      const custom = new Map(((wr ?? []) as any[]).filter((w) => w[keyCol]).map((w) => [String(w.site_label), { start: String(w[startCol] ?? stdStart), end: String(w[endCol] ?? stdEnd), nextStart: isXmas ? String(w.newyear_start_local ?? "2026-12-31T17:30:00") : null }]));
+      const { data: su3, error: siteError } = await db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", LABEL);
+      if (siteError) return reply(500, { ok: false, error: "holiday site units read failed" });
+      const extUnit = new Map<string, { site: string; start: string; end: string; nextStart: string | null }>();
       for (const x of (su3 ?? []) as any[]) {
         if (x.unit_key && custom.has(String(x.site_label)) && !/^removed$/i.test(String(x.send_status))) extUnit.set(String(x.unit_key).toUpperCase(), { site: String(x.site_label), ...custom.get(String(x.site_label))! });
       }
@@ -377,7 +388,7 @@ Deno.serve(async (req: Request) => {
         units = units.filter((u) => extUnit.has(u));
         if (live) units = units.filter((u) => {
           const e = extUnit.get(u)!; const now = Date.now();
-          const due = phase.kind === "apply" ? (now >= at(e.start!) - 30 * 60_000 && now < at(e.end)) : now >= at(e.end) - 30 * 60_000;
+          const due = holidayWindowDue(phase.kind, now, at(e.start), at(e.end), false, e.nextStart && bothHolidayUnits.has(u) ? at(e.nextStart) : Infinity);
           if (!due) notYet.push({ unit: u, site: e.site, at: phase.kind === "apply" ? e.start! : e.end, kind: phase.kind });
           return due;
         });
@@ -474,12 +485,15 @@ Deno.serve(async (req: Request) => {
           if (phase.kind === "restore") { const w = watchfulTarget(r.unit_key, original); target = w.plan; out.restore_to = `Watchful schedule of ${w.site}`; }
           const other = phase.kind === "apply" ? original : holiday;
           let wfNormal: any = null; // v7: the site's Watchful schedule also counts as normal before an apply
-          if (phase.kind === "apply") { try { wfNormal = watchfulTarget(r.unit_key, original).plan; } catch { wfNormal = null; } }
+          if (phase.kind === "apply") {
+            try { wfNormal = watchfulTarget(r.unit_key, original).plan; }
+            catch { throw new Hold("no valid saved Watchful restoration plan; not applying a holiday"); }
+          }
           const cur = await get(s, wpPath(r.channel));
           out.current = text(cur); out.target = text(target);
           if (canon(cur) === canon(target)) {
             out.result = "already_in_place";
-            if (live) await db.from("holiday_schedule_baselines").update(phase.kind === "apply" ? { applied_payload: target, applied_at: new Date().toISOString(), applied_verified: true, last_error: null } : { restored_at: new Date().toISOString(), restored_verified: true, last_error: null }).eq("id", r.id);
+            if (live) await db.from("holiday_schedule_baselines").update(phase.kind === "apply" ? { applied_payload: target, applied_at: new Date().toISOString(), restored_at: null, restored_verified: null, applied_verified: true, last_error: null } : { restored_at: new Date().toISOString(), restored_verified: true, last_error: null }).eq("id", r.id);
             continue;
           }
           if (canon(cur) !== canon(other) && !(wfNormal && canon(cur) === canon(wfNormal))) throw new Hold(phase.kind === "apply" ? "schedule changed since the original was saved; not overwriting" : "schedule is no longer the holiday plan this writer applied; someone changed it, so not overwriting");
@@ -490,7 +504,7 @@ Deno.serve(async (req: Request) => {
           out.write = w; out.after = text(after); out.result = okw ? "written_verified" : "written_NOT_verified";
           events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}${isTest ? "_test" : ""}`, outcome: okw ? "verified" : "not_verified", detail: `channel ${r.channel}; device said ${w?.StatusString ?? w?.StatusCode}`, http_status: w?.http ?? null });
           await db.from("holiday_schedule_baselines").update(phase.kind === "apply"
-            ? { applied_payload: target, applied_at: new Date().toISOString(), applied_verified: okw, last_error: okw ? null : "apply readback did not match" }
+            ? { applied_payload: target, applied_at: new Date().toISOString(), restored_at: null, restored_verified: null, applied_verified: okw, last_error: okw ? null : "apply readback did not match" }
             : { restored_at: new Date().toISOString(), restored_verified: okw, last_error: okw ? null : "restore readback did not match" }).eq("id", r.id);
         } catch (e) {
           out.result = e instanceof Hold ? "held" : "failed";
@@ -514,3 +528,4 @@ Deno.serve(async (req: Request) => {
     cameras_skipped: summary.held + summary.not_reached + loginSkipped, cameras_failed: failed }).eq("id", runId);
   return reply(200, { ok: failed === 0, run_id: runId, mode, live, test: isTest, units, summary, results, took_ms: Date.now() - started });
 });
+
