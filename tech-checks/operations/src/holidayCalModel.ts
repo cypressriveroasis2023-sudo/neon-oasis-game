@@ -18,7 +18,7 @@ export type HolidaySite = {
 };
 /** The camera switch and its times (Christmas / New Year: its own jobs; a calendar holiday: cameras_on). */
 export type HolidayCameras = {on: boolean; some: boolean; switches: {what: string; when: string; retry: string}[]};
-export type CheckMark = 'ok' | 'warn' | 'bad' | 'info';
+export type CheckMark = 'ok' | 'warn' | 'bad' | 'info' | 'later';
 /** A read-only Check now: each site's badge and lines (lines start with ✅ / ⚠️ / ❌). */
 export type HolidayCheck = {at: string; by: string | null; pending: boolean; runs: number; expected: number;
   totals: Record<CheckMark, number>; sites: Record<string, {mark: CheckMark; lines: string[]}>; other: string[]};
@@ -32,7 +32,7 @@ export function centralWords(instant: string): string {
 /** The words at the top of a check. */
 export function checkWords(c: HolidayCheck): string {
   if (c.pending) return 'Checking every camera and Watchful site now. This takes a minute or two…';
-  const parts = [c.totals.ok && `${c.totals.ok} good`, c.totals.warn && `${c.totals.warn} to watch`, c.totals.bad && `${c.totals.bad} problem${c.totals.bad === 1 ? '' : 's'}`, c.totals.info && `${c.totals.info} nothing to do`].filter(Boolean);
+  const parts = [c.totals.ok && `${c.totals.ok} good`, c.totals.later && `${c.totals.later} at their own time or by hand`, c.totals.warn && `${c.totals.warn} to watch`, c.totals.bad && `${c.totals.bad} problem${c.totals.bad === 1 ? '' : 's'}`, c.totals.info && `${c.totals.info} not closed (nothing to switch)`].filter(Boolean);
   return parts.length ? parts.join(' · ') : 'Nothing to check yet.';
 }
 

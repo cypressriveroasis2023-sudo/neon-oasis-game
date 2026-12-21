@@ -151,3 +151,4 @@
 .hcal-sites summary{align-items:center}
 .hcal-sites summary strong{flex:1;min-width:0;text-align:left}
 .hcal-sites summary .hcal-mark{margin-right:0}
+.hcal-mark.later{background:#8ec5ff}

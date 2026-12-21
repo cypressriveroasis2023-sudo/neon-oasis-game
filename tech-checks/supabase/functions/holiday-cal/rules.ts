@@ -193,7 +193,8 @@ export function checkCalls(h: Pick<Holiday, "label" | "legacy" | "start_local" |
   return out;
 }
 
-export type Mark = "ok" | "warn" | "bad" | "info";
+/** info = nothing to do; later = checked at its own time or set by IT by hand; then good, to watch, problem. */
+export type Mark = "ok" | "warn" | "bad" | "info" | "later";
 export type CamEvent = { unit_key: string; action: string; outcome: string; detail: string | null; kind: "apply" | "restore"; due: boolean };
 /** One camera reading from a read-only check, in plain words. `due` = the switch should already have happened. */
 export function camLine(e: CamEvent): { mark: Mark; text: string } {
@@ -201,7 +202,7 @@ export function camLine(e: CamEvent): { mark: Mark; text: string } {
   const on = e.kind === "apply" ? "on 24/7" : "back to normal";
   if (o === "already_in_place") return { mark: "ok", text: `${e.unit_key}: ${on}` };
   if (o === "would_write") return e.due ? { mark: "bad", text: `${e.unit_key}: not ${on} yet` } : { mark: "ok", text: `${e.unit_key}: ready, switches on time` };
-  if (o === "later" || o === "not_yet") return { mark: "info", text: `${e.unit_key}: own times, switches at its own start and end` };
+  if (o === "later" || o === "not_yet") return { mark: "later", text: `${e.unit_key}: own times, checked and switched at its own start and end` };
   if (o === "saved" || o === "ok" || o === "info") return { mark: "info", text: "" };
   if (o === "skipped" && /offline/i.test(d)) return { mark: "warn", text: `${e.unit_key}: offline, can't be checked` };
   if (o === "login_skipped") return { mark: "warn", text: `${e.unit_key}: camera refused the sign-in a little while ago, waiting before trying again` };
@@ -221,6 +222,13 @@ export function watchLine(action: string, detail: string | null, choice: string 
   return { mark: "bad", text: `Watchful: ${String(detail ?? action).slice(0, 120)}` };
 }
 
-const RANK: Record<Mark, number> = { info: 0, ok: 1, warn: 2, bad: 3 };
+const RANK: Record<Mark, number> = { info: 0, ok: 1, later: 2, warn: 3, bad: 4 };
 /** The worst mark of a site's lines decides its badge. */
 export const worst = (marks: Mark[]): Mark => marks.reduce<Mark>((a, m) => (RANK[m] > RANK[a] ? m : a), "info");
+
+/** A closed site's unit that no camera check reported on: never shown as good. */
+export function missingLine(unit: string): { mark: Mark; text: string } {
+  if (isHandUnit(unit)) return { mark: "later", text: `${unit}: Sniper / CAM V, IT sets it by hand (on the IT list)` };
+  if (/^\s*RII/i.test(unit)) return { mark: "warn", text: `${unit}: Recon detector, COS has no camera schedule to change on it; check how it is monitored over the holiday` };
+  return { mark: "warn", text: `${unit}: no camera reading in this check` };
+}
