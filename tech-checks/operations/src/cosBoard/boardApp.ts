@@ -658,7 +658,8 @@ const RESPONSIVE_BOARD_CSS = `
 .cosb:not(.tv) #kpi .mini .lab{color:var(--tx2)}
 .cosb.wide:not(.tv) #viewBoard{
   grid-template-columns:minmax(0,1fr) minmax(245px,39%);
-  grid-template-rows:auto auto minmax(0,1fr);gap:8px 16px
+  /* Keep the list and map usable when count rows consume the available height. */
+  grid-template-rows:auto auto minmax(250px,1fr);gap:8px 16px;overflow-y:auto
 }
 .cosb.wide:not(.tv) #boardSide{width:auto;min-width:0;min-height:0}
 .cosb.wide:not(.tv) #boardSide #mapGo{flex-wrap:wrap;overflow:visible}
@@ -681,10 +682,6 @@ const RESPONSIVE_BOARD_CSS = `
 .cosb.wide:not(.tv) .top .tab{white-space:nowrap;min-width:0}
 .cosb.wide:not(.tv) .top .topbtns{display:inline-flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;align-self:center;padding-left:12px;border-left:1px solid var(--cos-lux-soft,#2b3a4e)}
 .cosb.wide:not(.tv) .top .topbtns .tvgo,.cosb.wide:not(.tv) .top .topbtns #fwActivity{padding:7px 12px;font-size:13px}
-@media (max-height:560px){
-  .cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(250px,1fr)}
-}
-
 @media (max-width:619px){
   .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;overflow:visible}
   .tabs .tab{min-width:0;min-height:44px;padding:6px 2px;font-size:clamp(10px,3.2vw,14px);line-height:1.15;white-space:normal;overflow-wrap:anywhere}

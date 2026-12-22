@@ -454,6 +454,12 @@ test('a concurrent edit blocks a stale save and keeps the unsaved draft availabl
 
 test('the comparison shows all missing weekdays without text overlap and refreshes after a match', async ({page}, info) => {
   const {host, state, server} = await fixture(page, {comparison: true});
+  // The comparison response can arrive before the async card section mounts.
+  // Wait for the actual control; a missing/disabled control must still fail.
+  await expect.poll(() => inBoard(host, root => {
+    const toggle = root.querySelector('[aria-controls="cardSched"]');
+    return !!toggle && !toggle.disabled && toggle.getClientRects().length > 0;
+  })).toBe(true);
   await inBoard(host, root => { root.querySelector('[aria-controls="cardSched"]').click(); });
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardSched .schtimes span').length)).toBe(5);
   expect(await inBoard(host, root => root.querySelector('#cardSched').textContent)).toContain('Fri 5:00 AM to 7:30 PM');
