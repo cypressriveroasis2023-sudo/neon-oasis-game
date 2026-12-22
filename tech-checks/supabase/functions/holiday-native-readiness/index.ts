@@ -112,11 +112,20 @@ Deno.serve(async(req:Request)=>{
     try{result=await one(db,unit,id,scope.product);}catch(e){return reply({unit,camera:id,product:scope.product,status:"held",why:safe(e),cameraRead:false,watchful:{verified:w.verified,problem:w.problem,own:w.own,conflicts:w.conflicts,mode:w.mode,startLocal:g.startLocal,endLocal:g.endLocal,zone:g.zone,observed:new Date(w.observed).toISOString()},noSettingsWrites:true,authorization:"preview only"});}
     const s=result.snapshot;
     const checks={intrusionEnabled:M.enabled(s.ruleEnabled)===true,disarmOff:[0,"0"].includes(s.disarmMode as any),intrusionNormal:M.matches("intrusion",s.pages.intrusionPlan,w.armed),legacyNormal:M.legacyMatches(s.legacy,w.armed),warningNormal:M.outputsMatch(s.pages.intrusionLink,w.armed),soundOn:M.warningOn(s.pages.intrusionLink,"sound"),lightOn:M.warningOn(s.pages.intrusionLink,"light")};
+    const normalPlan=M.build("intrusion",s.pages.intrusionPlan,w.armed);
+    const normalWarnings=M.buildWarningMatch(s.pages.intrusionLink,w.armed,s.identity.model,s.identity.model,s.caps);
+    const currentIntrusion=(M.readIntrusionDays(s.pages.intrusionPlan)??[]).map(d=>({day:d.day,time:M.rangeText(d.now)}));
+    const proposedNormal={
+      intrusion:normalPlan.ok?{supported:true,change:!M.same(normalPlan.data,s.pages.intrusionPlan)}:{supported:false,why:normalPlan.why},
+      warnings:normalWarnings.ok?{supported:true,change:!M.same(normalWarnings.data,s.pages.intrusionLink),activate:normalWarnings.activate,unsupported:normalWarnings.unsupported,missing:normalWarnings.missing}:{supported:false,why:normalWarnings.why},
+    };
+    // Fingerprint only, not a durable restorable baseline.
+    const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify({pages:s.pages,legacy:s.legacy}))))).map(x=>x.toString(16).padStart(2,"0")).join("");
     let status="configuration_candidate",why:string|null=null,warnings:string[]=[];
     try{const p=prepare(s.identity,s,w.armed,w.window,Date.now());warnings=p.warnings;}catch(e){status="held";why=safe(e);}
     if(!w.verified||w.mode==="TestMode"||w.mode==="unreported"){status="held";why=[why,w.problem,(w.mode==="TestMode"||w.mode==="unreported")?"field site mode not verified":null].filter(Boolean).join("; ");}
     return reply({unit,camera:id,name:result.name,model:s.identity.model,product:scope.product,firmware:result.firmware,connectionRevision:result.connectionRevision,
-      status,why,observed:new Date(s.at).toISOString(),checks,supportedWarnings:warnings,watchful:{verified:w.verified,problem:w.problem,own:w.own,conflicts:w.conflicts,mode:w.mode,startLocal:g.startLocal,endLocal:g.endLocal,zone:g.zone,normalWeek:w.armed,observed:new Date(w.observed).toISOString()},
+      status,why,observed:new Date(s.at).toISOString(),checks,currentIntrusion,proposedNormal,baselineFingerprint:fingerprint,supportedWarnings:warnings,watchful:{verified:w.verified,problem:w.problem,own:w.own,conflicts:w.conflicts,mode:w.mode,startLocal:g.startLocal,endLocal:g.endLocal,zone:g.zone,normalWeek:w.armed,observed:new Date(w.observed).toISOString()},
       noSettingsWrites:true,fieldPlacement:"independently checked outside endpoint",restorationArmed:false,physicalBehavior:"not tested",authorization:"preview only"});
   }catch(e){return reply({status:"held",why:safe(e),noSettingsWrites:true,authorization:"preview only"},409);}
 });
