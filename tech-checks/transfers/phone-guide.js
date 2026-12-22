@@ -32,6 +32,7 @@ export function markPhoneSteps(form, draft) {
           continue;
         }
         if (child.matches('.tc-g-quiet,.tc-g-quiet-button,[data-phone-omit]')) { child.hidden = true; continue; }
+        if (child.matches('[data-optional-receipt-photo]')) { set('photo', 'Keep this optional photo?'); continue; }
         if (child.matches('label:has([data-transfer-photo]),.tc-photo-take,.tc-evidence:not(.tc-original-evidence),[data-photo-note]')) {
           set('photo', 'Can you photograph this unit?'); continue;
         }

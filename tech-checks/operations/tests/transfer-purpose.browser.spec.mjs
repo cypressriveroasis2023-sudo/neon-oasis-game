@@ -206,3 +206,74 @@ for(const owner of [false,true])test('phone '+(owner?'Owner resolution':'legacy 
  }
  expect(f.errors).toEqual([]);
 });
+
+for(const keep of [true,false])test('truck receipt signs with '+(keep?'the retained':'no removed')+' optional photo when switching to As listed',async({page})=>{
+ f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment',seedItems:[solar]});
+ await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
+ await page.getByRole('button',{name:'Something is different or missing',exact:true}).click();
+ await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);
+ await expect(page.locator('.tc-evidence:not(.tc-original-evidence) img')).toBeVisible();
+ await page.getByRole('button',{name:'Receive this equipment as listed',exact:true}).click();
+ const preview=page.locator('[data-optional-receipt-photo]');
+ await expect(preview.getByAltText('Optional equipment photo for Solar Spotter 039')).toBeVisible();
+ await expect(preview).toContainText('included in the signed receipt');
+ if(!keep){
+  await preview.getByRole('button',{name:'Remove optional equipment photo',exact:true}).click();
+  await expect(preview).toContainText('Photo removed');
+  await expect(preview.locator('img')).toHaveCount(0);
+ }
+ await expect(page.getByAltText('Original IT handoff photo for Solar Spotter 039',{exact:true})).toBeVisible();
+ await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();
+ await sign(page);
+ await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
+ await expect(page.getByText('Received by Service',{exact:true})).toBeVisible();
+ const receipts=(await f.db.query("select snapshot,photos from app_private.techcheck_transfer_events where kind='receipt'")).rows;
+ expect(receipts).toHaveLength(1);
+ expect(receipts[0].photos).toHaveLength(keep?1:0);
+ if(keep)expect(receipts[0].photos[0]).toMatchObject({kind:'unit',equipment_key:solar.equipment_key});
+ expect(receipts[0].snapshot.differences).toEqual([]);
+ expect(receipts[0].snapshot.actual[0].sims).toEqual(solar.sims);
+ expect((await f.db.query('select count(*)::int n from service_truck_units')).rows[0].n).toBe(0);
+ expect(f.errors).toEqual([]);
+});
+
+test('phone Service receipt lets the tech review and remove its optional photo before signing',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:'truck_replenishment',seedItems:[solar]});
+ await page.evaluate(()=>{const home=document.createElement('div');home.id='wlSvcHome';home.innerHTML='<div class="wl-service-action-list"><button data-wl-service-truck-inventory>Truck Inventory</button></div>';document.getElementById('view-svc').prepend(home);});
+ await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
+ await page.locator('[data-cos-start-here]').getByRole('button',{name:/Receive a unit/}).click();
+ const step=page.locator('.tc-guide-name'),next=page.getByRole('button',{name:'Next',exact:true});
+ await expect(step).toHaveText('Did you receive this unit as listed?');
+ await page.getByRole('button',{name:'Something is different or missing',exact:true}).click();
+ // Simulate the phone file picker returning the photo into the draft.
+ await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);
+ await expect(page.locator('.tc-evidence:not(.tc-original-evidence) img')).toHaveCount(1);
+ await page.getByRole('button',{name:'Receive this equipment as listed',exact:true}).click();
+ await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();
+ await next.click();
+ for(const check of await page.locator('select[data-service-check]').all()){
+  const pass=page.getByRole('button',{name:'Pass',exact:true});
+  await expect(pass).toBeVisible();await pass.click();await next.click();
+ }
+ await expect(step).toHaveText('Keep this optional photo?');
+ const preview=page.locator('[data-optional-receipt-photo]');
+ await expect(preview.getByAltText('Optional equipment photo for Solar Spotter 039')).toBeVisible();
+ await preview.getByRole('button',{name:'Remove optional equipment photo',exact:true}).click();
+ await expect(preview).toContainText('Photo removed');
+ await next.click();
+ await expect(step).toHaveText('Anything to note?');
+ await next.click();
+ await page.getByRole('radio',{name:'Type signature',exact:true}).check();
+ await page.getByRole('textbox',{name:'Type your full name',exact:true}).fill('Synthetic Service');
+ await next.click();
+ await expect(step).toHaveText('Ready to submit?');
+ await page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true}).check();
+ await page.getByRole('button',{name:'Sign & confirm received',exact:true}).click();
+ await expect(page.getByText('Received by Service',{exact:true})).toBeVisible();
+ const events=(await f.db.query("select snapshot,photos from app_private.techcheck_transfer_events where kind='receipt'")).rows;
+ expect(events).toHaveLength(1);
+ expect(events[0].photos).toEqual([]);
+ expect(events[0].snapshot.actual[0].sims).toEqual(solar.sims);
+ expect(f.errors).toEqual([]);
+});

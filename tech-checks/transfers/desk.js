@@ -305,6 +305,19 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   photoInput.onchange=async()=>{if(busy||!photoInput.files[0])return;const ownerDraft=draft,formRevision=revision;pending++;photoInput.disabled=true;try{const blob=await transferJpeg(photoInput.files[0]);guard();if(draft!==ownerDraft||formRevision!==revision)return;draft.photos=draft.photos.filter(p=>p.equipment_key!==item.equipment_key).concat({equipment_key:item.equipment_key,kind:'unit',blob});invalidate();await persist();show(blob);root.querySelector('[data-transfer-submit-error]')?.remove();message(draft.guided?'Photo saved.':'Photo saved in this device draft.');}catch(e){message(e.message,true);}finally{pending--;photoInput.disabled=false;photoInput.value='';}};
   group.append(label('Equipment photo — required',photoInput),take,preview);
  }
+ function optionalReceiptPhoto(group,item){
+  const photo=draft.photos.find(p=>p.kind==='unit'&&p.equipment_key===item.equipment_key);if(!photo)return;
+  const url=URL.createObjectURL(photo.blob);urls.add(url);
+  const preview=element('figure','','tc-evidence');preview.dataset.optionalReceiptPhoto='';
+  const img=element('img');img.alt='Optional equipment photo for '+item.family+' '+item.unit_tag;img.src=url;
+  const remove=button('Remove optional equipment photo',()=>{
+   if(busy||pending||draft.request)return;
+   draft.photos=draft.photos.filter(p=>p!==photo);URL.revokeObjectURL(url);urls.delete(url);
+   preview.replaceChildren(element('figcaption','Photo removed. It will not be included in the signed receipt.'));changed();
+  },true);
+  preview.append(img,element('figcaption','This photo will be included in the signed receipt. Remove it if it does not show this exact unit.'),remove);
+  group.append(preview);
+ }
  function initialItem(i,kind,purpose){
   return {...i,simText:i.sims.join('\n'),batteryText:kind==='receipt'&&purpose==='truck_replenishment'?'':String(i.battery_count??''),
    batteryConfiguration:i.battery_configuration||installationBatteryPlan(i.family).configuration,partsText:i.parts.map(p=>p.name+' | '+p.quantity).join('\n'),
@@ -383,6 +396,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    if(draft.kind==='receipt'&&!asListed){const missing=element('input');missing.type='checkbox';missing.checked=item.missing;missing.onchange=()=>{item.missing=missing.checked;changed();render(transfer);};const missingLabel=label('I did not receive this item',missing);missingLabel.dataset.missingChoice='';group.append(missingLabel);}
    if(draft.kind==='receipt'&&!item.missing)serviceChecks(group,item,expected,transfer);
    if(asListed&&(install||item.requirePhoto||hasProblem(item))){if(!install&&!item.requirePhoto){const note=element('p','You marked a Problem. Take a photo that shows it.','tc-purpose-note');note.dataset.photoNote='';group.append(note);}photoField(group,item,index);}
+   else if(asListed&&!item.missing)optionalReceiptPhoto(group,item);
    if(!item.missing&&!asListed){
     const usePolicy=simPolicy&&draft.kind==='checkout';
     const swapping=usePolicy&&checkoutIntent()==='swap';
@@ -464,7 +478,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     if(!draft.signature.confirmed)throw new Error('Sign and confirm the accuracy statement.');
     const name=context.getProfile()?.full_name||context.getProfile()?.username||'';const sig={method:draft.signature.method,name:draft.signature.method==='typed'?draft.signature.typedName:name,confirmed:true};
     if(sig.name.trim().replace(/\s+/g,' ').toLowerCase()!==name.trim().replace(/\s+/g,' ').toLowerCase())throw new Error('Use the name on your signed-in account.');
-    photos=draft.photos.filter(p=>draft.items.some(i=>!i.missing&&i.equipment_key===p.equipment_key&&needsPhoto(i)));
+    photos=draft.photos.filter(p=>draft.items.some(i=>!i.missing&&i.equipment_key===p.equipment_key&&(needsPhoto(i)||(draft.kind==='receipt'&&p.kind==='unit'))));
     if(draft.items.some(i=>!i.missing&&needsPhoto(i)&&!photos.some(p=>p.equipment_key===i.equipment_key)))throw new Error('Photograph each received or transferred unit.');
     if(sig.method==='drawn'){const blob=draft.signature.blob||await signatureJpeg(draft.signature);photos=photos.concat({kind:'signature',equipment_key:'',blob});}
     const paths=await client.paths(draft.id,photos);guard();if(sig.method==='drawn')sig.path=paths.find(p=>p.kind==='signature').path;
@@ -495,7 +509,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
     const u='u'+fieldIndex++;c.dataset.gf=u;let phase='details';
     for(const k of [...c.children]){
      if(k.tagName==='LEGEND')continue;
-     if(k.querySelector?.('input[data-transfer-photo]')||k.classList.contains('tc-photo-take')||(k.classList.contains('tc-evidence')&&!k.classList.contains('tc-original-evidence')&&k.previousElementSibling?.dataset.g===u+'-photo')){tag(k,u+'-photo');continue;}
+     if(k.hasAttribute('data-optional-receipt-photo')||k.querySelector?.('input[data-transfer-photo]')||k.classList.contains('tc-photo-take')||(k.classList.contains('tc-evidence')&&!k.classList.contains('tc-original-evidence')&&k.previousElementSibling?.dataset.g===u+'-photo')){tag(k,u+'-photo');continue;}
      if(k.classList.contains('tc-service-checks')){tag(k,u+'-checks');continue;}
      if(draft.kind==='checkout'&&k.tagName==='SMALL'&&/checks\./.test(k.textContent))phase='checks';
      if(draft.kind==='return'&&k.querySelector?.('select option[value="false"]')&&/repair/i.test(k.textContent))phase='checks';
