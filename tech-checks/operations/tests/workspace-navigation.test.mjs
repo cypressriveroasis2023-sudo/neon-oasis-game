@@ -2,11 +2,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {workspaces,workspaceGroups,hiddenWorkspaces,retiredBusinessWorkspaces,workspaceLabel,workspaceHash,readWorkspaceRoute} from '../src/workspaceNavigation.ts';
+import {approvedToolGroups} from '../src/approvedCosNavigation.ts';
 test('kept areas cover the camera workspace and retired screens are not shown',()=>{
   assert.deepEqual(workspaceGroups.map(group=>group.label),['Overview','Cameras & handoff','Equipment','Team']);
   const items=workspaceGroups.flatMap(group=>group.items);
   assert.equal(new Set(items).size,items.length);
-  assert.deepEqual([...items,...hiddenWorkspaces,...retiredBusinessWorkspaces].sort(),[...workspaces].sort());
+  // PR #942 added Holidays in Owner More rather than in the legacy groups.
+  const ownerMoreOnly=['Holidays'];
+  assert.equal(approvedToolGroups.flatMap(group=>group.items).filter(name=>name==='Holidays').length,1);
+  assert.ok(approvedToolGroups.find(group=>group.label==='In use')?.items.includes('Holidays'));
+  assert.deepEqual([...items,...ownerMoreOnly,...hiddenWorkspaces,...retiredBusinessWorkspaces].sort(),[...workspaces].sort());
+  const holiday={workspace:'Holidays',jobId:'',detail:false};
+  assert.equal(workspaceHash(holiday),'#holidays');
+  assert.deepEqual(readWorkspaceRoute('#holidays'),holiday);
   for(const retired of retiredBusinessWorkspaces) assert.ok(!items.includes(retired),retired+' is still shown');
   assert.equal(workspaceLabel('Today'),'Overview');
   assert.equal(workspaceLabel('Daily Board'),'Dispatch Board');

@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cardClaim,rotate} from '../../supabase/functions/cos-camera-wall/rotation.ts';
+// Deno modules outside the Operations ESM package can be CommonJS to Node/tsx.
+// Resolve the actual exports and keep all of the rotation/claim assertions.
+import * as rotation from '../../supabase/functions/cos-camera-wall/rotation.ts';
+const cardClaim=rotation.cardClaim??rotation.default?.cardClaim;
+const rotate=rotation.rotate??rotation.default?.rotate;
+assert.equal(typeof cardClaim,'function');
+assert.equal(typeof rotate,'function');
 
 const row={camera_device_id:1,host:'192.0.2.1'};
 const card={action:'snap',camera_id:1,pid:'91000',auto:true};
