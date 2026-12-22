@@ -99,7 +99,7 @@ export function legacyGates(units:string[],rows:CandidateRows,phaseName:string,c
       const next=phaseName==="restore_christmas"&&choices[0].choice==="closed_both_holidays"?requestedWindow("closed_both_holidays","apply_newyear",override[0],null):null;
       const restoreUntil=next?instant(next.startLocal,zone):Infinity;
       if(end>restoreUntil) throw new Error("overlapping Christmas and New Year windows");
-      gates.set(unit,{unit,site,start,end,apply:phaseName.startsWith("apply"),restoreUntil,custom:wanted.custom,project:mapping[0].watchful_project_id,zone,...wanted});
+      gates.set(unit,{unit,site,start,end,apply:phaseName.startsWith("apply"),restoreUntil,project:mapping[0].watchful_project_id,zone,...wanted});
     }catch(e){held.push({unit,reason:String((e as Error).message)});}
   }
   return {gates,held};

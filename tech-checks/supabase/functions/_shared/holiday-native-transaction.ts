@@ -7,19 +7,24 @@ export type Identity={camera:number; product:string; serial:string; model:string
 export type Page="intrusionPlan"|"intrusionLink";
 export type Pages=Record<Page,unknown>;
 export type Snapshot={identity:Identity; placement:string; verified:boolean; at:number; pages:Pages; legacy:unknown; ruleEnabled:unknown; disarmMode:unknown; caps:unknown};
-export type Prepared={identity:Identity; window:Window; normal:M.Armed; holiday:M.Armed; baseline:Pages; legacy:unknown; target:Pages; warnings:("sound"|"light")[]};
+export type Prepared={identity:Identity; window:Window; normal:M.Armed; holiday:M.Armed; baseline:Pages; legacy:unknown; target:Pages; warnings:("sound"|"light")[]; scope?:"shop058"};
 const clone=structuredClone;
 const ALL_DAY:M.Armed=Object.fromEntries(Array.from({length:7},(_,d)=>[String(d),["00:00:00-23:59:59"]]));
 function hold(s:string):never {throw new Error("HOLD: "+s)}
-function sameIdentity(expected:Identity,r:Snapshot,now:number) {
-  return r.placement==="FIELD" && r.verified===true && expected.product.length>0 &&
+export const SHOP058={unit:"SOLARSPOTTER 058",product:"2300347",project:"01a231e7-ce52-73f1-b3da-17cf91af2050",zone:"America/Chicago",site:"Solar Spotter 058 Test",cameras:[39,38,37]} as const;
+function shopIdentity(i:Identity,w:Window){
+  return i.unit===SHOP058.unit && i.product===SHOP058.product && SHOP058.cameras.some(c=>c===i.camera) &&
+    w.project===SHOP058.project && w.zone===SHOP058.zone && w.end-w.start===30*60_000;
+}
+function sameIdentity(expected:Identity,r:Snapshot,now:number,scope?:"shop058") {
+  return r.placement===(scope==="shop058"?"SHOP":"FIELD") && r.verified===true && expected.product.length>0 &&
     expected.serial.length>0 && expected.model.length>0 && expected.unit.length>0 &&
     Number.isInteger(expected.camera) && Number.isInteger(expected.port) && expected.port>0 &&
     M.same(expected,r.identity) && Number.isFinite(r.at) && r.at<=now && now-r.at<=5*60_000;
 }
 function verified(p:Prepared,r:Snapshot,normal:boolean,now:number) {
   const hours=normal?p.normal:p.holiday, target=normal?p.baseline:p.target;
-  return sameIdentity(p.identity,r,now) && M.enabled(r.ruleEnabled)===true &&
+  return sameIdentity(p.identity,r,now,p.scope) && M.enabled(r.ruleEnabled)===true &&
     [0,"0"].includes(r.disarmMode as number|string) && M.enabled((r.pages.intrusionPlan as any)?.Enabled)===true &&
     M.same(r.pages.intrusionPlan,target.intrusionPlan) && M.matches("intrusion",r.pages.intrusionPlan,hours) &&
     (normal?M.same(r.pages.intrusionLink,target.intrusionLink):M.warningPaddingEquivalent(r.pages.intrusionLink,target.intrusionLink)) &&
@@ -30,8 +35,16 @@ function verified(p:Prepared,r:Snapshot,normal:boolean,now:number) {
 /** Prepare only from verified normal settings, never a historical already-modified baseline.
  * Unsupported/missing or disabled supported warnings are held, not silently changed. */
 export function prepare(identity:Identity,r:Snapshot,normal:M.Armed,window:Window,now:number):Prepared {
-  if (!sameIdentity(identity,r,now)||!Number.isFinite(window.start)||!Number.isFinite(window.end)||window.start>=window.end||now>=window.end)
-    hold("exact FIELD identity or timing not verified");
+  return prepareScoped(identity,r,normal,window,now);
+}
+/** Separate shop policy. Not an authorization to call a device. */
+export function prepareShop058(identity:Identity,r:Snapshot,normal:M.Armed,window:Window,now:number):Prepared {
+  if(!shopIdentity(identity,window)) hold("outside exact 058 SHOP scope");
+  return prepareScoped(identity,r,normal,window,now,"shop058");
+}
+function prepareScoped(identity:Identity,r:Snapshot,normal:M.Armed,window:Window,now:number,scope?:"shop058"):Prepared {
+  if (!sameIdentity(identity,r,now,scope)||!Number.isFinite(window.start)||!Number.isFinite(window.end)||window.start>=window.end||now>=window.end)
+    hold("exact "+(scope==="shop058"?"SHOP":"FIELD")+" identity or timing not verified");
   const normalWarning=M.buildWarningMatch(r.pages.intrusionLink,normal,identity.model,r.identity.model,r.caps);
   const holidayWarning=M.buildWarningMatch(r.pages.intrusionLink,ALL_DAY,identity.model,r.identity.model,r.caps);
   if(!normalWarning.ok||!holidayWarning.ok||normalWarning.missing.length||holidayWarning.missing.length||
@@ -41,6 +54,7 @@ export function prepare(identity:Identity,r:Snapshot,normal:M.Armed,window:Windo
   const warnings=(["sound","light"] as const).filter(k=>!normalWarning.unsupported.includes(k));
   const p:Prepared={identity:clone(identity),window:clone(window),normal:clone(normal),holiday:clone(ALL_DAY),baseline:clone(r.pages),legacy:clone(r.legacy),
     target:{intrusionPlan:clone(h.data),intrusionLink:clone(holidayWarning.data)},warnings};
+  if(scope) p.scope=scope;
   if(!verified(p,r,true,now)) hold("original native, warning or legacy hours do not match Watchful exactly");
   return p;
 }
@@ -68,6 +82,18 @@ const order:Page[]=["intrusionPlan","intrusionLink"];
 /** Caller may not mark a run active or restored until this returns and an
  * independent server read of every camera is recorded. Preserve historic error. */
 export async function execute(p:Prepared,j:Journal,a:Adapter,phase:"apply"|"restore"):Promise<"active"|"restored"|"held"> {
+  if(p.scope!==undefined) return "held";
+  return executeScoped(p,j,a,phase);
+}
+export async function executeShop058(p:Prepared,j:Journal,a:Adapter,phase:"apply"|"restore"):Promise<"active"|"restored"|"held"> {
+  if(p.scope!=="shop058"||!shopIdentity(p.identity,p.window)) return "held";
+  return executeScoped(p,j,a,phase);
+}
+/** Independent fresh server readback, including exact original legacy pages. */
+export function verifyShop058(p:Prepared,r:Snapshot,normal:boolean,now:number):boolean {
+  return p.scope==="shop058" && shopIdentity(p.identity,p.window) && verified(p,r,normal,now);
+}
+async function executeScoped(p:Prepared,j:Journal,a:Adapter,phase:"apply"|"restore"):Promise<"active"|"restored"|"held"> {
   const fails=(e:unknown)=>String((e as Error)?.message??e).slice(0,300);
   const attempted=()=>j.attempted.length>0;
   const unchanged=M.same(p.baseline,p.target);
@@ -78,7 +104,7 @@ export async function execute(p:Prepared,j:Journal,a:Adapter,phase:"apply"|"rest
   for(const k of phase==="apply"?order:[...order].reverse()) {
     try{
       const r=await a.read(false);
-      if(!sameIdentity(p.identity,r,a.now())) hold("identity changed");
+      if(!sameIdentity(p.identity,r,a.now(),p.scope)) hold("identity changed");
       const s=state(p,k,r.pages[k]);
       if(s==="unknown") hold("unrelated edit; not overwriting "+k);
       if(phase==="apply"){
@@ -95,7 +121,7 @@ export async function execute(p:Prepared,j:Journal,a:Adapter,phase:"apply"|"rest
         await a.write(k,r.pages[k],p.baseline[k],phase,p);
       }
       const after=await a.read(false), v=state(p,k,after.pages[k]);
-      if(!sameIdentity(p.identity,after,a.now()) ||
+      if(!sameIdentity(p.identity,after,a.now(),p.scope) ||
         (phase==="apply" ? !["holiday","both"].includes(v) : !M.same(after.pages[k],p.baseline[k])))
         hold("page readback mismatch "+k);
       const arr=phase==="apply"?j.applied:j.restored;
