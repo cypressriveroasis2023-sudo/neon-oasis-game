@@ -80,6 +80,7 @@
 //   - Outbound requests are limited to login, device info, plan read and plan
 //     write, on that camera's own address and web ports.
 
+import {withHolidayWriterLock} from "../_shared/holiday-writer-lock.ts";
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { loadLegacyGates, gateDue, type Gate } from "../_shared/holiday-approved-window.ts";
@@ -527,8 +528,11 @@ Deno.serve(async (req: Request) => {
     if (!live) { out.result = "would_write"; ev(r, `${phase.kind}_check`, "would_write", JSON.stringify(out.target)); return; }
 
     if (!putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window is not due at write boundary");
-    const w = await putPlan(s, target);
-    const after = await getData(s, PLAN);
+    const {w,after}=await withHolidayWriterLock(db,r.unit_key,async()=>{
+      if (!putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window closed");
+      if(canon(await getData(s,PLAN))!==canon(current))throw new Hold("camera changed after acquiring holiday writer gate");
+      const w=await putPlan(s,target),after=await getData(s,PLAN);return {w,after};
+    });
     const ok = canon(after) === canon(target);
     out.write = w; out.after = byDay(after);
     out.result = ok ? "written_verified" : "written_NOT_verified";
