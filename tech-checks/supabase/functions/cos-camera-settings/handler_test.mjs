@@ -6,16 +6,18 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {createHash, webcrypto} from 'node:crypto';
 import vm from 'node:vm';
+import * as WriterLock from '../_shared/holiday-writer-lock.ts';
 import * as importedPages from './pages.ts';
 import * as importedVerification from './verification.ts';
 const pages = importedPages.BY_KEY ? importedPages : importedPages.default;
 const verification = importedVerification.sameJson ? importedVerification : importedVerification.default;
 
+const {withHolidayWriterLock} = WriterLock.withHolidayWriterLock ? WriterLock : WriterLock.default;
 const require = createRequire(new URL('../../../operations/package.json', import.meta.url));
 const ts = require('typescript');
 const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '');
 const code = ts.transpileModule(`
-const {createClient, crypto, CAM_PORTS, get, login, LOGIN, PLAN} = __deps;
+const {createClient, crypto, CAM_PORTS, get, login, LOGIN, PLAN, withHolidayWriterLock} = __deps;
 const {BY_KEY, PAGES, sameShape} = __deps.pages;
 const {intrusionHours, sameJson, validateSetting, verifyObserved} = __deps.verification;
 ${source}`, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext}}).outputText;
@@ -42,6 +44,15 @@ function harness(options = {}) {
       }};
     },
     async rpc(name, args) {
+      if (name === 'cos_holiday_native_writer_acquire_v1') {
+        state.events.push('lock:acquire'); assert.equal(args.p_unit, 'HELIOS 002');
+        if (options.lockDenied) return {data: false};
+        if (options.lockUnavailable) return {error: {message: 'lock unavailable'}};
+        state.lock = args.p_token; return {data: true};
+      }
+      if (name === 'cos_holiday_native_writer_release_v1') {
+        state.events.push('lock:release'); assert.equal(args.p_token, state.lock); state.lock = null; return {data: true};
+      }
       if (name === 'cos_wall_targets_v1') return {data: [{host: '203.0.113.1', port: 1400}]};
       if (name === 'get_camera_playback_secrets') return {data: {username: 'mock-user', password: 'mock-password'}};
       if (name === 'cos_cam_setting_recent_v1') {
@@ -66,14 +77,14 @@ function harness(options = {}) {
     if (url.includes('/rest/v1/profiles?')) return json([{user_id: WHO, role: options.role ?? 'owner', active: options.active !== false, archived_at: null}]);
     if (options.transport) return options.transport(new URL(url), init);
     if (url.startsWith('http://203.0.113.1:1400/') && init?.method === 'PUT') {
-      state.puts++; state.events.push('put'); state.sent = JSON.parse(init.body);
+      assert.ok(state.lock, 'PUT must hold the unit writer lock'); state.puts++; state.events.push('put'); state.sent = JSON.parse(init.body);
       if (options.putThrows) throw Error('connection lost after sending the PUT');
       return json({Response: {ResponseCode: options.putRefused ? 4 : 0, ResponseString: options.putRefused ? 'Refused' : 'OK'}});
     }
     throw Error('NO NETWORK: unmocked request ' + url);
   };
   const deps = {
-    pages, verification, createClient: () => db, CAM_PORTS: [1400], LOGIN: '/LAPI/V1.0/System/Login', PLAN: LEGACY,
+    pages, verification, withHolidayWriterLock, createClient: () => db, CAM_PORTS: [1400], LOGIN: '/LAPI/V1.0/System/Login', PLAN: LEGACY,
     crypto: {subtle: {async digest(_algorithm, value) { const result = createHash('md5').update(Buffer.from(value)).digest(); return result.buffer.slice(result.byteOffset, result.byteOffset + result.byteLength); }}},
     async login(f, host, port, user, password) {
       state.logins++;
@@ -190,13 +201,13 @@ test('different readback is a mismatch and returns only the observed camera valu
 test('lost PUT response is followed by a GET and can be independently verified', async () => {
   const h = harness({putThrows: true}), r = await h.request();
   assert.equal(r.http, 200); assert.equal(r.body.verification, 'verified'); assert.equal(r.body.acknowledged, null);
-  assert.equal(h.state.settingReads, 3); assert.equal(h.state.logs.at(-1).ok, true);
+  assert.equal(h.state.settingReads, 4); assert.equal(h.state.logs.at(-1).ok, true);
 });
 
 test('lost PUT response plus missing GET remains unknown', async () => {
   const h = harness({putThrows: true, after: undefined}), r = await h.request();
   assert.equal(r.http, 502); assert.equal(r.body.verification, 'unknown'); assert.equal(r.body.attempted, true);
-  assert.equal(h.state.settingReads, 3); assert.equal(h.state.logs.at(-1).ok, false);
+  assert.equal(h.state.settingReads, 4); assert.equal(h.state.logs.at(-1).ok, false);
 });
 
 test('a rejected PUT cannot claim the old setting unless it was actually observed', async () => {
@@ -534,5 +545,15 @@ test('a dedicated retry reads compact hours first but prefers a complete native 
     if (full) assert.deepEqual(r.body.unavailable,[]);
     else assert.equal(r.body.unavailable[0].hours.length,7);
     assert.equal(h.state.puts,0);
+  }
+});
+
+
+test('a reserved unit or missing writer gate blocks device writes', async () => {
+  for (const options of [{lockDenied: true}, {lockUnavailable: true}]) {
+    const h = harness(options), r = await h.request();
+    assert.equal(r.body.attempted, false); assert.equal(h.state.puts, 0);
+    assert.ok(h.state.events.includes('lock:acquire'));
+    assert.ok(!h.state.events.includes('lock:release'));
   }
 });
