@@ -33,7 +33,14 @@ jobs:
         with:
           name: cos-sd-report-link-build
           path: /tmp/sd-link-build.patch
+      # Playwright 1.51 test discovery stalls under Node 24 (including --list).
+      # Match the verified Operations browser runner; keep Node 24 for all
+      # SD function tests, source checks, build and artifact verification above.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - working-directory: tech-checks/operations
         run: npx playwright install --with-deps chromium
       - working-directory: tech-checks/operations
+        timeout-minutes: 10
         run: npm run test:browser -- tests/cos-board-landing.browser.spec.mjs --grep 'dated SD report link|SD cards tab shows service calls first' --project=mobile-390
