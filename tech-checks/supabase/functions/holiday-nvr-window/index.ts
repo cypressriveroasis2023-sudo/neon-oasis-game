@@ -49,6 +49,7 @@
 // its original (or is already 24/7); restore only if it still holds the 24/7
 // plan (or already its original). Writes are read back.
 
+import {withHolidayWriterLock} from "../_shared/holiday-writer-lock.ts";
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { loadLegacyGates, gateDue, type Gate } from "../_shared/holiday-approved-window.ts";
@@ -459,8 +460,11 @@ Deno.serve(async (req: Request) => {
           if (canon(cur) !== canon(other) && !(wfNormal && canon(cur) === canon(wfNormal))) throw new Hold(phase.kind === "apply" ? "schedule changed since the original was saved; not overwriting" : "schedule is no longer the holiday plan this writer applied; someone changed it, so not overwriting");
           if (!live) { out.result = "would_write"; continue; }
           if (!isTest && !putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window is not due at write boundary");
-          const w = await put(s, wpPath(r.channel), target);
-          const after = await get(s, wpPath(r.channel));
+          const {w,after}=await withHolidayWriterLock(db,r.unit_key,async()=>{
+            if (!isTest && !putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window closed");
+            if(canon(await get(s,wpPath(r.channel)))!==canon(cur))throw new Hold("recorder changed after acquiring holiday writer gate");
+            const w=await put(s,wpPath(r.channel),target),after=await get(s,wpPath(r.channel));return {w,after};
+          });
           const okw = canon(after) === canon(target);
           out.write = w; out.after = text(after); out.result = okw ? "written_verified" : "written_NOT_verified";
           events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}${isTest ? "_test" : ""}`, outcome: okw ? "verified" : "not_verified", detail: `channel ${r.channel}; device said ${w?.StatusString ?? w?.StatusCode}`, http_status: w?.http ?? null });
