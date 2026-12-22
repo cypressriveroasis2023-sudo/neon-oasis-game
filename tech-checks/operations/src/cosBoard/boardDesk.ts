@@ -1,17 +1,22 @@
-import type {DeskAnswer, DeskCamera, DeskClip, DeskInfo, DeskSegment} from '../cameraDesk';
+import type {DeskAnswer, DeskCamera, DeskClip, DeskInfo, DeskSegment, DeskCase} from '../cameraDesk';
 import {boldIcon, boldPaint} from './boardBold';
 import {deskCoverage} from './deskCoverage';
+import type {DeskQueue, Job} from './deskQueue';
+import {sdLatestDay,type SdReport} from '../sdCards';
 
 type Reply<T> = Promise<DeskAnswer<T>>;
-type Clip = DeskClip & {kept?: DeskClip};
+type Clip = DeskClip & {kept?: DeskClip; cases?: DeskCase[]; attached?: string; caseError?: string};
 type Desk = {
   cameras(unit: string): Reply<DeskCamera[]>;
   clips(unit: string): Reply<DeskClip[]>;
   requests(): Reply<DeskClip[]>;
   info(id: number): Reply<DeskInfo>;
   search(id: number, begin: number, end: number): Promise<DeskAnswer<DeskSegment[]> & {camera?: string}>;
-  clip(id: number, begin: number, seconds: number): Reply<DeskClip>;
+  clip(id: number, begin: number, seconds: number, label?:string, proof?:boolean): Reply<DeskClip>;
   keep(id: number, begin: number, seconds: number, label: string): Reply<DeskClip>;
+  keepFile(c:DeskClip,label:string): Reply<DeskClip>;
+  fileCases(c:DeskClip): Reply<DeskCase[]>;
+  attachFile(c:DeskClip,id:string): Reply<boolean>;
   toCentral(t: number): {date: string; time: string};
   toUnix(day: string, time: string): number;
 };
@@ -22,6 +27,10 @@ type Options = {
   unit: string;
   save: (url: string, name: string, file?: File) => HTMLButtonElement;
   can: () => boolean;
+  queue: DeskQueue;
+  health: ()=>SdReport|null;
+  readHealth: ()=>Promise<unknown>;
+  isOwner: ()=>boolean;
 };
 type WindowResult = ReturnType<typeof deskCoverage> & {begin: number; end: number; warnings: string[]; shown?: number};
 const clock = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', second: '2-digit'});
@@ -34,13 +43,17 @@ const duration = (s: number) => [Math.floor(s/3600) + 'h', Math.floor(s/60)%60 +
 const release = (c?: DeskClip) => { if (c?.file && c.url?.startsWith('blob:')) URL.revokeObjectURL(c.url); };
 const isRecorder = (cam: DeskCamera) => /^ALI-NR/i.test(cam.model || '');
 const sourceId = (cam: DeskCamera) => isRecorder(cam) ? Math.floor((cam.id - 1_000_000) / 100) : cam.id;
-const lengths = [5, 10, 15, 30, 45, 55];
+const lengths = [5, 10, 15, 30, 45, 55, 60, 120, 300, 600, 1800];
 const mismatch = 'The reply belongs to a different camera. Refresh cameras and try again.';
 
-export function makeDesk({h, desk, unit, save, can}: Options) {
+export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, isOwner}: Options) {
   let cameras: DeskCamera[] = [], camera: DeskCamera | undefined;
   let discovery: string[] = [], results: WindowResult | undefined;
-  let busy = '', error = '', destroyed = false, view: 'Video' | 'Camera info' | 'Saved clips' = 'Video';
+  let busy = '', error = '', destroyed = false, view: 'Video' | 'Camera info' | 'Saved clips' | 'Downloads' | 'Health' = 'Video';
+  let requestDownloads=false;
+  let compare=false, custom=false, customLength=300, zoom=1, zoomAt: number|undefined;
+  let downloadPart:Clip|undefined, compareJob:Job|undefined, compareAt=0, compareAll=false;
+  const angles=new Set<number>(); const verified=new Map<number,{at:number;begin:number}>();
   let info: DeskInfo | undefined, readAt = 0;
   let clip: Clip | undefined, recent: DeskClip[] = [], historyNotes: string[] = [];
   const kept = new Map<string, DeskClip>();
@@ -75,7 +88,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     camera = next;
     error = '';
     info = undefined;
-    results = undefined;
+    results = undefined; zoom=1; zoomAt=undefined;
     view = 'Video';
   }
   async function run(label: string, job: () => Promise<void>, target = '.dk-msg') {
@@ -84,7 +97,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     error = '';
     render();
     show('.dk-msg.run');
-    try { await job(); }
+    try { await queue.exclusive(async()=>{if(!destroyed&&can())await job();}); }
     catch { error = 'COS could not finish this request. Check your connection and try again.'; }
     finally {
       busy = '';
@@ -106,7 +119,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
       cameras = r.data;
       if (!cameras.length) { error = 'No Alibi cameras are listed for this unit. Check the unit record or try again.'; return; }
       discovery = [...new Set([...(r.warnings || []), ...cameras.flatMap(c => c.discoveryWarning ? [c.discoveryWarning] : [])])];
-      changeCamera(cameras.find(c => c.id === id) || cameras[0]);
+      changeCamera(cameras.find(c => c.id === id) || cameras[0]);if(requestDownloads){view='Downloads';requestDownloads=false;}
     }, '.dk-cams');
   }
   function readInfo(cam: DeskCamera) {
@@ -153,7 +166,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     error = '';
   }
   function search(cam: DeskCamera) {
-    results = undefined;
+    results = undefined; zoom=1; zoomAt=undefined;
     clearClip();
     const begin = desk.toUnix(day,from), end = Math.min(now(),desk.toUnix(day,to)+60);
     if (!Number.isFinite(begin) || !Number.isFinite(end)) return fail('Enter a valid date and both times in Central time.');
@@ -177,11 +190,19 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
   }
   function pull(cam: DeskCamera) {
     clearClip();
-    const t = startAt(), seconds = length;
+    const t = startAt(), seconds = custom?customLength:length;
     if (!Number.isFinite(t)) return fail('Enter a valid date and clip start time in Central time.');
+    if (!Number.isSafeInteger(seconds)||seconds<5||seconds>1800) return fail('Choose a length of 5 seconds to 30 minutes.');
     if (t + seconds > now()) return fail('This clip would end in the future. Start earlier or choose a shorter length.');
+    if (seconds>55 || compare) {
+      const chosen=compare?cameras.filter(c=>angles.has(c.id)):[cam];
+      if(!chosen.length)return fail('Choose at least one camera.');
+      const j=queue.add(unit,chosen,t,seconds);
+      if(!j)return fail('The download queue is full or the time is invalid. Save and clear finished downloads first.');
+      view='Downloads'; downloadPart=undefined;compareJob=undefined;render();return;
+    }
     return run('Getting '+seconds+' seconds from '+short(cam.name)+'…', async () => {
-      const r = await desk.clip(cam.id,t,seconds);
+      const r = await desk.clip(cam.id,t,seconds,undefined,true);
       if (!r.ok) { error = r.error; return; }
       if (destroyed || !can() || r.data.camera !== cam.name || r.data.cameraId !== cam.id || r.data.begin !== t) {
         release(r.data);
@@ -192,15 +213,79 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     },'.dk-player');
   }
   function keep(c: Clip) {
-    if (!c.file || !c.cameraId || !c.requestedSeconds || c.kept) return;
-    const id = c.cameraId, seconds = c.requestedSeconds;
+    if (!c.file || !c.receipt || c.kept) return;
     return run('Saving the camera recording to Drive…',async () => {
-      const r = await desk.keep(id,c.begin,seconds,unit+' '+desk.toCentral(c.begin).date);
+      const r = await desk.keepFile(c,(c.unit||unit)+' '+desk.toCentral(c.begin).date);
       if (!r.ok) { error = r.error; return; }
-      if (r.data.camera !== c.camera || !r.data.url) { error = 'Check COS Footage in Drive. The saved camera could not be verified.'; return; }
+      if (r.data.camera !== c.camera || r.data.cameraId!==c.cameraId || r.data.begin!==c.begin || r.data.bytes!==c.bytes || !r.data.url) { error = 'Check COS Footage in Drive. The saved camera could not be verified.'; return; }
       c.kept = r.data;
       kept.set(r.data.url,r.data);
     },'.dk-player');
+  }
+  function fileCases(c:Clip){
+    return run('Finding matching investigations…',async()=>{const r=await desk.fileCases(c);c.caseError=r.ok?'':r.error;c.cases=r.ok?r.data:undefined;},'.dk-case-picker');
+  }
+  function casePicker(c:Clip){
+    const box=h('div',{class:'dk-case-picker'},h('b',{text:'Private investigation evidence'}),note('Only cases with this camera and recording window are listed. Attachments do not change any approved report.'));
+    if(c.caseError)box.append(message(c.caseError));
+    if(c.attached)box.append(note('Attached to case '+c.attached.slice(0,8)+'. Open the case in Investigate to review.'));
+    else if(c.cases?.length)for(const j of c.cases)box.append(button(j.title+' · '+j.id.slice(0,8),()=>run('Attaching exact video…',async()=>{
+      const r=await desk.attachFile(c,j.id);if(r.ok){c.attached=j.id;c.caseError='';}else c.caseError=r.error;
+    },'.dk-case-picker')));
+    else if(c.cases)box.append(note('No verified investigation matches this camera and time.'));
+    return box;
+  }
+  function recordingHealth(cam:DeskCamera){
+    const report=health(), source=sourceId(cam), key=(s:string)=>s.toUpperCase().replace(/[^A-Z0-9]/g,'');
+    const rows=report?.cameras.filter(c=>c.id===source&&key(c.unit)===key(unit))||[];
+    const row=rows.length===1?rows[0]:undefined;
+    const playback=verified.get(cam.id);
+    const box=h('section',{class:'dk-step dk-health'},h('h4',{text:'Recording health · '+short(cam.name)}));
+    if(row&&report){
+      const verdict=({green:'Index checked',red:'Needs IT review',amber:'Needs review',offline:'Connection unavailable',login:'Login needs IT',grey:'Unverified'} as const)[row.verdict];
+      const stale=report.day!==sdLatestDay();
+      box.append(message(verdict+' · '+report.day, row.verdict==='green'&&!stale?'run':'warn'), ...(stale?[note('Older SD report. Current recording health is unverified until checked again.')]:[]),note(row.reason),note(row.at?'Read '+new Date(row.at).toLocaleString('en-US',{timeZone:'America/Chicago'})+' CT':'Check time not reported'),note(row.recorder?'Recorder-level reading. Individual channel playback is separate.':'Camera SD card reading.'));
+      if(row.totalMb!=null)box.append(note('Storage '+Math.round(row.totalMb/1024)+' GB'+(row.freeMb!=null?' · '+Math.round(row.freeMb/1024)+' GB free':'')));
+      if(row.daysHeld!=null)box.append(note('Estimated footage retained: '+row.daysHeld+' days. Search video to check an exact date.'));
+      if(row.recordedS!=null)box.append(note('Recording index on '+report.day+': '+duration(row.recordedS)));
+      if(row.todo)box.append(note('IT next step: '+row.todo));
+    }else box.append(note('No matching saved SD check for this camera. Recording health is unverified.'));
+    box.append(note(playback?'Playback confirmed on this device at '+date(playback.at)+' '+time(playback.at)+' CT · clip from '+date(playback.begin)+' '+time(playback.begin):'No successful playback observed in this COS session. An SD index does not prove playback.'),button('Refresh SD report',()=>run('Reading latest SD report…',async()=>{if(!await readHealth())error='Latest SD report could not be read. The saved report may be older.';},'.dk-health')));
+    return box;
+  }
+  function downloads(){
+    const jobs=queue.jobs.filter(j=>compareAll||j.unit===unit);
+    const box=h('section',{class:'dk-step dk-downloads'},h('h4',{text:'Downloads'}),note('One camera transfer at a time. Keep COS open; files live on this device until saved. Closing or reloading COS ends this session.'));
+    if(!jobs.length)box.append(note('No downloads yet.'));
+    for(const j of jobs){
+      const row=h('section',{class:'dk-job'},h('b',{text:j.unit+' · '+j.state}),note(date(j.begin)+' · '+time(j.begin)+' CT · '+duration(j.seconds)+' · '+j.cameras.length+' camera(s)'),
+        h('progress',{value:j.done,max:j.total,'aria-label':'Download progress'}),note(j.message+' · '+j.parts.length+' file(s)'));
+      if(j.state==='Queued'||j.state==='Working')row.append(button('Stop after current request',()=>queue.stop(j),'dk-go alt'));
+      else row.append(button('Discard local files',()=>{if(downloadPart&&j.parts.some(p=>p.clip===downloadPart))downloadPart=undefined;if(compareJob===j)compareJob=undefined;queue.remove(j);},'dk-go alt'));
+      if(j.parts.length&&j.cameras.length>1&&j.state!=='Working'&&j.state!=='Queued')row.append(button('Compare downloaded angles',()=>{compareJob=j;compareAt=j.begin;downloadPart=undefined;render();},'dk-go alt'));
+      const parts=h('div',{class:'dk-parts'});
+      for(const p of j.parts)parts.append(button(short(p.camera.name)+' · '+time(p.clip.begin)+' · '+secondsText(p.clip.seconds),()=>{downloadPart=p.clip;compareJob=undefined;render();show('.dk-player');},'dk-quick'));
+      row.append(parts);
+      if(j.gaps.length)row.append(h('details',null,h('summary',{text:j.gaps.length+' unreturned interval(s)'}),...j.gaps.map(g=>note(g.camera+' · '+time(g.begin)+'–'+time(g.end)+' · '+g.reason))));
+      box.append(row);
+    }
+    if(compareJob){
+      const j=compareJob;
+      const set=(n:number)=>{compareAt=n;render();};
+      const range=h('input',{type:'range',min:j.begin,max:j.begin+j.seconds-1,step:1,value:compareAt,'aria-label':'Compare time',onchange:(e:Event)=>set(Number((e.target as HTMLInputElement).value))});
+      const grid=h('section',{class:'dk-comparison'},h('h4',{text:'Same requested time · '+time(compareAt)+' CT'}),note('Angles use the same requested Central time. Camera clocks and decoded start times can differ.'),range,
+        h('div',{class:'dk-zoom'},button('−5s',()=>set(Math.max(j.begin,compareAt-5)),'dk-quick'),button('+5s',()=>set(Math.min(j.begin+j.seconds-1,compareAt+5)),'dk-quick')));
+      for(const cam of j.cameras){
+        const p=j.parts.find(p=>p.camera.id===cam.id&&p.clip.begin<=compareAt&&p.clip.begin+p.clip.seconds>compareAt);
+        if(!p){grid.append(note(cam.name+' · No retrieved video for this time'));continue;}
+        const card=h('div',{class:'dk-angle'},h('b',{text:cam.name}));
+        const v=h('video',{controls:true,playsinline:true,preload:'metadata',src:p.clip.url,'aria-label':cam.name+' angle',onloadedmetadata:(e:Event)=>{const v=e.currentTarget as HTMLVideoElement;v.currentTime=Math.min(v.duration||0,compareAt-p.clip.begin);}});
+        card.append(v,button('Open this file',()=>{downloadPart=p.clip;compareJob=undefined;render();},'dk-go alt'));grid.append(card);
+      }
+      box.append(grid);
+    }
+    if(downloadPart)box.append(player(downloadPart));
+    return box;
   }
   function cameraInfo(cam: DeskCamera) {
     const box = h('div',{class:'dk-step'},h('h4',{text:isRecorder(cam)?'Recorder details':'Camera details'}));
@@ -245,6 +330,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
       'Playback failed. Refresh clips for a new link or try Save video.');
     fallback.hidden = true;
     const video = h('video',{controls:true,playsinline:true,preload:'metadata','aria-label':c.camera+' '+stamp(c),
+      ontimeupdate:(e:Event)=>{const v=e.currentTarget as HTMLVideoElement;if(c.cameraId&&v.currentTime>0&&v.played.length>0&&v.readyState>=2&&!v.error)verified.set(c.cameraId,{at:now(),begin:c.begin});},
       onerror:(e:Event)=>{
         const warning = (e.currentTarget as HTMLVideoElement).nextElementSibling as HTMLElement | null;
         if (warning) warning.hidden = false;
@@ -253,7 +339,8 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     const links = h('div',{class:'dk-links'},save(url,c.file?.name || fileName,c.file));
     if (c.file) {
       if (c.kept?.url) links.append(driveLink(c.kept.url));
-      else links.append(button('Keep in Drive',()=>keep(c)));
+      else links.append(button('Keep in Drive',()=>keep(c),'dk-go alt',{disabled:!!busy||!c.receipt,title:c.receipt?'Save the exact video file already downloaded':'No verified upload receipt. Save the video to this device.'}));
+      if(c.receipt&&isOwner()) links.append(button('Add to investigation',()=>fileCases(c)));
     } else {
       links.append(button('Copy link',async ()=>{
         try {
@@ -263,12 +350,13 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
       }));
     }
     const receipt = note(c.file ? c.kept ? 'Drive copy · '+secondsText(c.kept.seconds)+' of video. Sharing permissions are unchanged.' :
-      'Save / Send keeps this file before you change the selection. Keep in Drive retrieves the same time again. The length can vary.' :
+      c.receipt?'Save / Send uses this file. Keep in Drive saves these exact bytes without contacting the camera.':'Save / Send uses this file. A verified upload receipt is unavailable for this clip. Camera identity or file size could not be verified for upload.' :
       'Anyone with the link can view it. COS links expire two hours after the list loads.');
     receipt.setAttribute('role','status');
     box.append(h('h4',{text:c.camera}),note(stamp(c)),video,fallback,
       note([lengthText,c.codec,c.size,c.bytes ? c.bytes<104858 ? Math.ceil(c.bytes/1024)+' KB' : (c.bytes/1048576).toFixed(1)+' MB' : ''].filter(Boolean).join(' · ')),
       links,receipt);
+    if(c.cases||c.caseError||c.attached)box.append(casePicker(c));
     return box;
   }
   function field(label: string, type: string, value: string, set: (s:string)=>void, attrs: Record<string,unknown>={}) {
@@ -295,26 +383,33 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     const bar = body.querySelector<HTMLInputElement>('.dk-slider');
     const marker = body.querySelector<HTMLElement>('.dk-marker');
     const valid = Number.isFinite(t);
-    const inside = results && t>=results.begin && t<results.end;
+    const win=results&&zoomWindow(results);
+    const inside = win && t>=win.begin && t<win.end;
     let hint = '';
     if (valid && results) {
-      if (!inside) hint = 'Outside the search window';
+      if(t<results.begin||t>=results.end) hint = 'Outside the search window';
       else if (!results.recorded.some(r=>t>=r.begin && t<r.end)) hint = results.warnings.length ? 'Recording unverified here' : 'No recording listed here';
     }
     if (label) label.textContent = valid ? date(t)+' · '+time(t)+' CT'+(hint ? ' · '+hint:'') : 'Enter a valid clip start.';
-    if (bar && marker && results) {
+    if (bar && marker && win) {
       marker.hidden = !inside;
       bar.disabled = !!busy;
-      bar.value = String(inside ? t : results.begin);
+      bar.value = String(inside ? t : win.begin);
       bar.setAttribute('aria-valuetext',inside ? time(t)+' Central' : 'Choose a time');
-      if (inside) marker.style.left = (t-results.begin)/(results.end-results.begin)*100+'%';
+      if (inside) marker.style.left = (t-win.begin)/(win.end-win.begin)*100+'%';
     }
   }
+  function zoomWindow(r:WindowResult){
+    const span=Math.max(10,Math.ceil((r.end-r.begin)/zoom));
+    const begin=zoom===1?r.begin:Math.min(Math.max(r.begin,Math.floor((zoomAt??(Number.isFinite(startAt())?startAt():r.begin))-span/2)),Math.max(r.begin,r.end-span));
+    return {begin,end:Math.min(r.end,begin+span)};
+  }
   function timeline(cam: DeskCamera, r: WindowResult) {
-    const {begin,end,motion,recorded,warnings} = r;
+    const {motion,recorded,warnings}=r;
+    const {begin,end}=zoomWindow(r);
     const partial = warnings.length > 0;
     const box = h('div',{class:'dk-results'},
-      note(date(begin)+' · '+short(cam.name)+(desk.toCentral(end).date===day && end<desk.toUnix(day,to)+60 ? ' · As of '+time(end)+' CT' : '')),
+      note(date(r.begin)+' · '+short(cam.name)+(desk.toCentral(r.end).date===day && r.end<desk.toUnix(day,to)+60 ? ' · As of '+time(r.end)+' CT' : '')),
       partial ? message('Incomplete results. '+warnings.join(' '),'warn') : null);
     if (!recorded.length) {
       box.append(note(partial?'No recordings confirmed yet. Try a shorter window.':'No recordings listed in this window. Try another time or camera.'));
@@ -322,7 +417,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     }
     const stat = (cls:string, number:string, text:string) => h('div',{class:'dk-stat '+cls},h('b',{text:number}),h('span',{text}));
     const segment = (s:{begin:number;end:number}, cls:string) =>
-      h('i',{class:cls,style:'left:'+(s.begin-begin)*100/(end-begin)+'%;width:'+(s.end-s.begin)*100/(end-begin)+'%'});
+      s.end<=begin||s.begin>=end?null:h('i',{class:cls,style:'left:'+(Math.max(s.begin,begin)-begin)*100/(end-begin)+'%;width:'+(Math.min(s.end,end)-Math.max(s.begin,begin))*100/(end-begin)+'%'});
     const slider = h('input',{class:'dk-slider',type:'range',min:begin,max:end - 1,step:1,disabled:!!busy,'aria-label':'Clip start on recording timeline'});
     slider.oninput=()=>{
       pick(Number(slider.value));
@@ -335,6 +430,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     const bar = h('div',{class:'dk-bar'},recorded.map(s=>segment(s,'r')),motion.map(s=>segment(s,'m')),h('span',{class:'dk-marker'}),slider);
     box.append(h('div',{class:'dk-stats'},stat('rec',duration(r.recordedSeconds),'Recorded'),
       stat('mot',String(motion.length),'Motion'),stat('gap',duration(r.gapSeconds),partial?'Unverified':'Not listed')),
+      h('div',{class:'dk-zoom'},button('Zoom in',()=>{zoomAt=startAt();zoom=Math.min(128,zoom*4);render();},'dk-quick',{disabled:!!busy||zoom>=128}),button('Zoom out',()=>{zoom=Math.max(1,zoom/4);render();},'dk-quick',{disabled:!!busy||zoom===1}),button('Full window',()=>{zoom=1;render();},'dk-quick',{disabled:!!busy||zoom===1})),
       bar,h('div',{class:'dk-axis'},h('span',{text:time(begin)}),h('span',{text:time(end - 1)})),
       h('div',{class:'dk-key'},h('span',null,h('i',{class:'r'}),'Recorded'),h('span',null,h('i',{class:'m'}),'Motion'),h('span',null,h('i',{class:'g'}),partial?'Unverified':'Not listed')),
       note('Tap or drag to set the clip start.'));
@@ -350,7 +446,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
         const at = Math.max(s.begin-5,row?.begin ?? r.begin);
         const seconds = [15,30,55].find(n=>n>=s.end-at+5) || 55;
         list.append(h('li',null,h('span',null,h('div',null,time(s.begin),note(duration(s.end-s.begin)+(s.end>at+seconds?' · First part only':'')))),
-          button('Pull this clip',()=>{ pick(at); length=seconds; void pull(cam); },'dk-pull-event',{'aria-label':'Pull this clip at '+time(s.begin)})));
+          button('Pull this clip',()=>{ pick(at); length=seconds; custom=false; compare=false; void pull(cam); },'dk-pull-event',{'aria-label':'Pull this clip at '+time(s.begin)})));
       }
       offset += count;
       r.shown = offset;
@@ -361,7 +457,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
   }
   function videoTools(cam: DeskCamera) {
     const dayButton = (text:string, value:()=>string) => button(text,()=>{
-      day=value(); picked=undefined; from='00:00'; to='23:59'; results=undefined; error=''; clearClip(); render();
+      day=value(); picked=undefined; from='00:00'; to='23:59'; results=undefined; zoom=1; zoomAt=undefined; error=''; clearClip(); render();
     },'dk-quick');
     const searchBox = h('section',{class:'dk-step'},h('h4',null,'Find video',h('small',{text:'Central time'})),
       h('div',{class:'dk-row dk-date'},
@@ -370,8 +466,8 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
       h('div',{class:'dk-row'},field('From','time',from,x=>{from=x;}),field('To','time',to,x=>{to=x;})),
       button('Find recordings',()=>search(cam),'dk-go dk-wide'),
       results ? timeline(cam,results) : note('Know the time? Skip the search and pull a clip below.'));
-    const select = h('select',{'aria-label':'Length',disabled:!!busy},lengths.map(n=>h('option',{value:n,selected:n===length},n+' seconds')));
-    select.onchange=()=>{length=Number(select.value);clearClip();error='';body.querySelector('.dk-msg.err')?.remove();};
+    const select = h('select',{'aria-label':'Length',disabled:!!busy},[...lengths.map(n=>h('option',{value:n,selected:!custom&&n===length},n<60?n+' seconds':n/60+' minutes')),h('option',{value:'custom',selected:custom},'Custom length')]);
+    select.onchange=()=>{custom=select.value==='custom';if(!custom)length=Number(select.value);clearClip();error='';render();};
     const nudge = (n:number) => button((n<0?'−':'+')+Math.abs(n)+'s',()=>{
       const t=startAt()+n;
       if (!Number.isFinite(t)) return fail('Choose a valid start time first.');
@@ -384,8 +480,12 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     },'dk-quick',{'aria-label':Math.abs(n)+' seconds '+(n<0?'earlier':'later')});
     const pullBox=h('section',{class:'dk-step dk-adjust'},h('h4',null,'Pull a clip',h('small',{text:short(cam.name)})),
       h('div',{class:'dk-row dk-time'},field('Starts at','time',start,x=>{start=x;picked=undefined;},{step:1}),h('label',null,'Length',select)),
+      custom?h('label',{class:'dk-custom'},'Length in seconds (5–1800)',h('input',{type:'number',min:5,max:1800,value:customLength,'aria-label':'Custom seconds',oninput:(e:Event)=>{customLength=Number((e.target as HTMLInputElement).value);}})):null,
       h('div',{class:'dk-nudge'},[-30,-5,5,30].map(nudge)),h('p',{class:'dk-picked','aria-live':'polite'}),
-      button('Pull clip',()=>pull(cam),'dk-go dk-wide'));
+      h('label',{class:'dk-check'},h('input',{type:'checkbox',checked:compare,disabled:!!busy,onchange:(e:Event)=>{compare=(e.target as HTMLInputElement).checked;if(compare&&!angles.size)angles.add(cam.id);render();}}),'Compare cameras at this time'),
+      compare?h('div',{class:'dk-angles'},cameras.map(c=>h('label',{class:'dk-check'},h('input',{type:'checkbox',checked:angles.has(c.id),onchange:(e:Event)=>{if((e.target as HTMLInputElement).checked)angles.add(c.id);else angles.delete(c.id);}}),short(c.name)))):null,
+      button('Pull clip',()=>pull(cam),'dk-go dk-wide'),
+      note('Long windows and multiple angles continue in Downloads while COS is open. One camera request at a time.'));
     return h('div',{class:'dk-video'},searchBox,pullBox,
       clip ? player(clip) : null,results?.motion.length ? events(cam,results) : null);
   }
@@ -406,12 +506,14 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     const options = h('div',{class:'dk-nav',role:'group','aria-label':'Camera tools'},
       button('Video',()=>{view='Video';error='';render();},'dk-go alt',{'aria-pressed':String(view==='Video')}),
       button('Camera info',()=>readInfo(cam),'dk-go alt',{'aria-pressed':String(view==='Camera info')}),
-      button('Saved clips',loadHistory,'dk-go alt',{'aria-pressed':String(view==='Saved clips')}));
+      button('Saved clips',loadHistory,'dk-go alt',{'aria-pressed':String(view==='Saved clips')}),
+      button('Downloads',()=>{view='Downloads';compareAll=false;error='';render();},'dk-go alt',{'aria-pressed':String(view==='Downloads')}),
+      button('Health',()=>{view='Health';error='';render();},'dk-go alt',{'aria-pressed':String(view==='Health')}));
     const top = h('div',{class:'dk-top'},h('b',{text:'Choose camera'}),button('Refresh cameras',load,'dk-refresh'));
     const scrollTop = body.querySelector('.dk-events .dk-ev')?.scrollTop || 0;
     const tools = view==='Video' ? videoTools(cam) : null;
     const status = busy ? message(busy,'run') : error ? message(error) : null;
-    const pane = view==='Camera info' ? cameraInfo(cam) : view==='Saved clips' ? history() : null;
+    const pane = view==='Camera info' ? cameraInfo(cam) : view==='Saved clips' ? history() : view==='Downloads' ? downloads() : view==='Health' ? recordingHealth(cam) : null;
 
     const current = body.querySelector('video');
     const next = (pane || tools)?.querySelector('video');
@@ -420,7 +522,7 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
       const fallback = current.nextElementSibling as HTMLElement | null;
       if (fallback) fallback.hidden = !current.error;
     } else current?.pause();
-    const parts = [top,cards,...discovery.map(s=>message(s,'warn')),options];
+    const parts:HTMLElement[] = [top,cards,...discovery.map(s=>message(s,'warn')),options];
     if (status) parts.push(status);
     if (pane) parts.push(pane);
     if (tools) parts.push(tools);
@@ -433,5 +535,6 @@ export function makeDesk({h, desk, unit, save, can}: Options) {
     if (!el.open) body.querySelector('video')?.pause();
     else if (!camera && !busy) void load();
   });
-  return {el,destroy(){destroyed=true;clearClip();}};
+  const unsubscribe=queue.subscribe(()=>{if(!destroyed&&can()&&view==='Downloads'&&!busy&&!compareJob){if(downloadPart&&!queue.jobs.some(j=>j.parts.some(p=>p.clip===downloadPart)))downloadPart=undefined;render();}});
+  return {el,openDownloads(){view='Downloads';compareAll=true;error='';if(camera)render();else requestDownloads=true;},destroy(){destroyed=true;unsubscribe();clearClip();}};
 }

@@ -36,6 +36,7 @@ import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
 import {footageAddress, footageCustomer, footageSource, footageSuggestions, footageUnitKey, footageUnitMatches} from '../footageSearch';
 import {makeDesk} from './boardDesk';
+import {makeDeskQueue} from './deskQueue';
 import {FW_CSS, makeFirmware} from './boardFirmware';
 import {CAMERA_EVIDENCE_CSS, RECHECK_CSS, camState, portKey, recheckLine} from './boardRecheck';
 import {mergePulses,pulseUnit} from '../cameraPulse';
@@ -2826,7 +2827,21 @@ function powerBox(v){
    recordings on its SD card, and recorded video. One request at a time, since a camera plays back one session.
    The desk keeps its own element per unit, so a board refresh does not wipe a search or a clip being watched. */
 const DESK = new Map();
-cleanups.push(()=>{ for (const desk of DESK.values()) desk.destroy(); DESK.clear(); });
+const DESK_QUEUE = hooks?.desk ? makeDeskQueue(hooks.desk,()=>S.can===true) : null;
+const deskJobsButton=h('button',{class:'refresh dk-job-launch',type:'button',hidden:true,onclick:()=>{
+  const jobs=DESK_QUEUE?.jobs||[], job=jobs.find(j=>j.state==='Working'||j.state==='Queued')||jobs.at(-1);
+  if(!job||S.can!==true)return;
+  const hits=Object.values(S.vmap||{}).filter(v=>v.k===job.unit&&!v.mhOnly&&v.u?.s==='v');
+  if(hits.length!==1){toast('The unit card is no longer available. Open Camera Desk on another unit to see the queue.');return;}
+  openUnit(hits[0].id);showCardSection('cardDesk');DESK.get(job.unit)?.openDownloads();
+}},'Downloads');
+root.querySelector('.topbtns')?.prepend(deskJobsButton);
+const unDesk=DESK_QUEUE?.subscribe(()=>{
+  const jobs=DESK_QUEUE.jobs;deskJobsButton.hidden=!jobs.length||S.can!==true;
+  const active=jobs.filter(j=>j.state==='Working'||j.state==='Queued').length;
+  deskJobsButton.textContent=active?'Downloads · '+active+' active':'Downloads · '+jobs.length;
+});
+cleanups.push(()=>{ unDesk?.();for (const desk of DESK.values()) desk.destroy(); DESK.clear(); DESK_QUEUE?.destroy(); });
 /* Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Drawn by boardCamSet.ts; the settings
    are read and saved through the camset hook, and the area editors share a fresh picture of the selected camera. */
 let CAMSET=null;
@@ -2918,7 +2933,7 @@ function deskBox(v){
   if(!hooks || !hooks.desk || S.can!==true || !v.u || v.u.s!=="v" || v.mhOnly) return null;
   let desk = DESK.get(v.k);
   if(!desk){
-    desk = makeDesk({h, desk:hooks.desk, unit:v.k, save:deskSaveButton, can:()=>S.can===true});
+    desk = makeDesk({h, desk:hooks.desk, unit:v.k, save:deskSaveButton, can:()=>S.can===true, queue:DESK_QUEUE, health:()=>SD.rep, readHealth:loadSd, isOwner:()=>INV.owner});
     DESK.set(v.k,desk);
   }
   return desk.el;
@@ -6342,7 +6357,7 @@ function drawMotion(){
   box.replaceChildren(...kids);
 }
 /* Whether this person may make a hand fix right now, and the reason when not. */
-function setEdit(state){ const entered=!S.can && state?.can===true; if(S.can && state?.can!==true){ resetPulse(); checkGeneration++; portRequest++; rechecks.clear(); S.cc=null; S.ccRun=null; } S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(entered) void loadLatestPulse(); setupFirmware(); if(S.meta) render(); }
+function setEdit(state){ const entered=!S.can && state?.can===true; if(S.can && state?.can!==true){ for(const desk of DESK.values())desk.destroy(); DESK.clear(); DESK_QUEUE?.reset(); resetPulse(); checkGeneration++; portRequest++; rechecks.clear(); S.cc=null; S.ccRun=null; } S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(entered) void loadLatestPulse(); setupFirmware(); if(S.meta) render(); }
 function destroy(){ footReset(); for(const c of FT.mine) if(c.file && c.url) try{ URL.revokeObjectURL(c.url); }catch(_){} for(const fn of cleanups.splice(0)){ try{ fn(); }catch(_){} } clearTimeout(toastTimer); clearTimeout(announceTimer); clearTimeout(savedTimer); cancelAnimationFrame(M.raf); root.replaceChildren(); }
 /* "leaveCams": the side menu went back to Fleet. Only the Cameras tab gives way; any other tab (Manager, Punch list) stays. */
 const showView = vw => {
