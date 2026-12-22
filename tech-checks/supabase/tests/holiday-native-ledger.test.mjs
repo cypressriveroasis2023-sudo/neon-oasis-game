@@ -106,7 +106,7 @@ test('owner approval is disabled by default; exact complete live-preview receipt
   CREATE TABLE public.holiday_watchful_events(id bigint,holiday_label text,site_label text,event_name text,live bool,observed_at timestamptz,action text,watchful_event_id text,watchful_project_id text,start_local text,end_local text);
   INSERT INTO public.holiday_schedule_choices VALUES(1,'christmas_newyear_2026','UNIT A','S','closed_whole_break','2026-12-01T12:00:00Z',now());
   INSERT INTO public.holiday_site_units VALUES('christmas_newyear_2026','UNIT A','S','sent');
-  INSERT INTO public.holiday_watchful_sites VALUES('christmas_newyear_2026','S',true,'P','America/Chicago');
+  INSERT INTO public.holiday_watchful_sites VALUES('christmas_newyear_2026','S',true,'P','Etc/UTC');
   INSERT INTO public.holiday_watchful_events VALUES(1,'christmas_newyear_2026','S','break',true,now(),'added','E','P','start-local','end-local');
   INSERT INTO public.camera_devices VALUES(3,'UNIT A','123','serial-C','model-C','active',true,false,1,'Camera 3');
   `);
@@ -114,9 +114,11 @@ test('owner approval is disabled by default; exact complete live-preview receipt
   const q=async(sql,params=[]) => (await db.query(sql,params)).rows;
   const val=async(sql,params=[]) => Object.values((await q(sql,params))[0])[0];
   const role=async(r)=>db.exec('SET ROLE '+r);
-  const now=Date.now(),start=now+300000,end=now+600000;
-  const a={...approval,eventName:'break',startLocal:'start-local',endLocal:'end-local',sourceChoiceId:1,sourceApprovedAt:'2026-12-01T12:00:00Z',sourceChoice:'closed_whole_break',phaseName:'apply_christmas'};
-  const prepared=(id,serial,model)=>({...prep(id,'UNIT A','123',start,end),identity:{camera:id,unit:'UNIT A',product:'123',serial,model,port:1400},legacy:{},normal:{},holiday:{},warnings:[]});
+  const now=Date.now(),start=Math.floor((now+300000)/1000)*1000,end=Math.floor((now+600000)/1000)*1000;
+  const startLocal=new Date(start).toISOString().slice(0,19),endLocal=new Date(end).toISOString().slice(0,19);
+  await q("update public.holiday_watchful_events set start_local=$1,end_local=$2",[startLocal+'.000Z',endLocal+'.000Z']);
+  const a={...approval,zone:'Etc/UTC',eventName:'break',startLocal,endLocal,sourceChoiceId:1,sourceApprovedAt:'2026-12-01T12:00:00Z',sourceChoice:'closed_whole_break',phaseName:'apply_christmas'};
+  const prepared=(id,serial,model)=>({...prep(id,'UNIT A','123',start,end),window:{start,end,project:'P',eventId:'E',zone:'Etc/UTC'},identity:{camera:id,unit:'UNIT A',product:'123',serial,model,port:1400},legacy:{},normal:{},holiday:{},warnings:[]});
   const preview=(id,p,owner=token)=>val("select public.cos_holiday_native_preview_save_v1($1,'christmas_newyear_2026','UNIT A','123',$2,'S',1,$3,$4,$5)",[owner,id,a,p,new Date(now).toISOString()]);
   const approve=(items,owner=token)=>val("select public.cos_holiday_native_preview_approve_v1($1,$2)",[owner,items]);
   await role('service_role');
