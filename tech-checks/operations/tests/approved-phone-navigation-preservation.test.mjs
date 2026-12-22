@@ -11,3 +11,10 @@ test('the approved Vision entry does not permit unrelated navigation test edits'
  assert.throws(()=>verify(file,text.replace("['Vision','Fleet'","['Vision','Unknown'")),/Committed phone test differs/);
  assert.throws(()=>verify(file,text+'\n// unrelated edit'),/Committed phone test differs/);
 });
+
+test('the approved Holiday label and Owner Vision position do not permit unrelated phone test edits',()=>{
+ for(const file of ['navigation-helper.mjs','fleet-first-navigation.browser.spec.mjs']){
+  const text=readFileSync(new URL(file,import.meta.url),'utf8');
+  assert.throws(()=>verify(file,text+'\n// unrelated edit'),/Committed phone test differs/);
+ }
+});
