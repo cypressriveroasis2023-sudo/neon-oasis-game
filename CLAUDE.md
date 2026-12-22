@@ -60,6 +60,7 @@ new action value needs adding to the allow-list.
 
 
 Newest first. One line: date, what changed, what to watch.
+- **2026-12-22** — Fleet picture review shows every saved angle and its age. Refresh all serializes verified Field claims and stops on close or a lost reply. Comparison keeps one prior decoded frame per camera on the open unit only. No change to identity holds, camera configuration or photo retention on the server.
 - **2026-12-21** — Playback pilot: Spotter 221 channel 4 decoded 150/150 1080p frames (4.967s) after isolation, but was held for 25 foreign RTP packets. Follow RFC 3550 negotiated-payload filtering, retain per-type counts, and still reject actual negotiated video sequence gaps/SSRC changes. Prior audit untouched; retest prospectively only.
 - **2026-12-21** — Six-unit SD playback pilot only: isolate native decode in authenticated same-project worker requests; split only at independent IDR boundaries, preserve strict all-frame/full-duration gate, bound internal transfers and stop recorder oversend on complete sample. No media saved, no new camera connections, no email/roster/schedule changes; review field retry outcomes before expansion.
 - **2026-12-21** — SD playback pilot resource repair: negotiated RTP validation, bounded strict decode, service-role-only transfer/decode progress retained on timeout. Five-second standard and six-unit pilot limits unchanged; no green report from index alone. Watch for resource-budget or packet-integrity holds before fleet expansion.

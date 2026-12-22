@@ -4,6 +4,7 @@
    These colours are chrome only: Up / Down / Unknown keep their own status colours, and a section colour never means a status.
    Icons are drawn here (24 grid, 2 stroke, the COS line style), never emoji, and carry no text, so no label changes. */
 
+import {PICTURE_VIEWER_CSS} from './pictureViewer';
 const SVG = (d: string) => '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + d + '</svg>';
 export const BOLD_ICONS: Record<string, string> = {
   cam: SVG('<path d="M3 7.5h11a2 2 0 0 1 2 2v.8l5-3v9.4l-5-3v.8a2 2 0 0 1-2 2H3z"/>'),
@@ -143,7 +144,7 @@ const ICONS_FOR: Array<[string, string, string]> = [
 ];
 const ICON_CSS = ICONS_FOR.map(([sel, icon, c]) => `#cosb ${sel}{--tone:${c};--icu:${ICON_URL(icon)}}`).join('\n');
 
-export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
+export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 /* ---------- tabs: one coloured icon each; phone = one clean scrolling row ---------- */
 #cosb:not(.tv) .tabs .tab{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:750;white-space:nowrap}
 #cosb:not(.tv) .tabs .tab::before{${TILE(24, 8)}}
@@ -283,7 +284,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 #unitPicture .pic-frame+.pic-tools{margin-top:10px}
 #unitPicture .pic-time{min-width:0;font-size:13px;font-weight:600;line-height:1.4;color:#d0deef;font-variant-numeric:tabular-nums}
 #cosb .thumb-age.old,#unitPicture .pic-time.old{color:#ffd182}
-#cosb #unitPicture button{flex:none;min-height:44px;max-width:58%;border:1px solid #e9cd94;border-radius:12px;
+#cosb #unitPicture :is(.pic-refresh,.pic-refresh-all,.pic-check){flex:1;min-height:44px;border:1px solid #e9cd94;border-radius:12px;
   background:var(--cos-gold-button,#e5c489);color:#191206;cursor:pointer;font:800 14px/1.18 var(--body);padding:9px 12px}
 #cosb #unitPicture .pic-refresh:before{content:"↻";display:inline-block;line-height:1;font-size:19px;vertical-align:-1px;margin-right:6px}
 #cosb #unitPicture button:disabled{opacity:.76;cursor:progress}
@@ -291,6 +292,34 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + `
 #unitPicture .pic-message{font-size:13px;line-height:1.4;color:#dbe7f7;overflow-wrap:anywhere}
 #unitPicture>.pic-message:not(:empty){margin-top:8px}
 #unitPicture .pic-message:empty{display:none}
+#cosb #unitPicture .pic-frame{position:relative;border:0;padding:0;cursor:zoom-in;font-family:inherit}
+#cosb #unitPicture .pic-frame:has(img)::after{content:"";position:absolute;bottom:9px;right:9px;width:30px;height:30px;
+  border:1px solid #ffffff45;border-radius:9px;background:#000a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M2 6V2h4m6 0h4v4m0 6v4h-4m-6 0H2v-4'/%3E%3C/svg%3E") center no-repeat}
+#unitPicture .pic-choices:not(:empty){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,73px),1fr));
+  gap:7px;margin-top:10px}
+#cosb #unitPicture .pic-choice{display:flex;flex-direction:column;align-items:center;gap:3px;
+  min-width:0;min-height:44px;overflow:hidden;cursor:pointer;position:relative;line-height:1.2;
+  padding:3px 3px 6px;background:#0a1422;color:#e4eeff;border:1px solid #334862;border-radius:11px}
+#cosb #unitPicture .pic-choice[aria-pressed=true]{background:#16365b;border-color:#77baff;box-shadow:0 0 0 1px #77baff}
+#unitPicture .pic-mini{display:grid;place-items:center;aspect-ratio:16/9;width:100%;max-height:78px;overflow:hidden;
+  background:#080e19;border-radius:7px;color:#9db0c7}
+#unitPicture .pic-mini img{width:100%;height:100%;min-height:0;object-fit:cover}
+#unitPicture .pic-label{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:700 12px/1.3 var(--body);margin-top:1px}
+#unitPicture .pic-full-name{position:absolute;width:1px;height:1px;clip-path:inset(100%);overflow:hidden}
+#unitPicture .pic-health{color:#bfd8fa;font:750 11px/1.15 var(--body);white-space:nowrap}
+#unitPicture .pic-health[data-health=Current]{color:#6ff0b9}
+#unitPicture .pic-health[data-health=Overdue],#unitPicture .pic-health[data-health=Missing]{color:#ffcf73}
+#unitPicture .pic-health[data-health=Failed]{color:#ffa6aa}
+#unitPicture .pic-tools .pic-health{font-size:12px;display:inline-flex;align-items:center;gap:6px}
+#unitPicture .pic-tools .pic-health::before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+#unitPicture .pic-age{font:600 11px/1.12 var(--body);color:#bdcadb}
+#unitPicture .pic-time{text-align:right}
+#unitPicture .pic-actions{display:flex;gap:9px;margin-top:11px}
+#cosb #unitPicture .pic-refresh-all{flex:.8;background:#192e49;color:#d9edff;border-color:#53769f}
+#cosb #unitPicture .pic-check{flex:none}
+#list .unit-thumb[data-health=Failed]{border-color:#d96772}
+#list .unit-thumb[data-health=Failed] .thumb-age{color:#ffb1b8}
 
 /* Camera list in the selected unit. Keep the separate fleet-wide list unchanged. */
 #cosb #panel #cameraRows{--tone:#4f9dff;padding:clamp(10px,2vw,16px);border-radius:18px;
