@@ -35,7 +35,7 @@ export async function readWall(fetcher: typeof fetch = fetch, token?: string | n
   } catch { return {ok: false, status: 0}; }
 }
 
-type PictureResult = {ok: true; url: string; takenAt: string} | {ok: false; error: string; skipped?: boolean; denied?: boolean};
+type PictureResult = {ok: true; url: string; takenAt: string} | {ok: false; error: string; skipped?: boolean; unverified?: boolean; denied?: boolean; uncertain?: boolean};
 
 // Manual calls retain their existing body. A timed capture must target one camera on a verified A#.
 async function pictureCall(body: Record<string, number | string>, fetcher: typeof fetch, token?: string | null, autoPid?: string) {
@@ -49,7 +49,8 @@ async function pictureCall(body: Record<string, number | string>, fetcher: typeo
 export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, token?: string | null, autoPid?: string): Promise<PictureResult> {
   try {
     const r = await pictureCall({action: 'snap', camera_id: cameraId}, fetcher, token, autoPid);
-    if (autoPid !== undefined && (r.status === 204 || r.status === 409)) return {ok: false, skipped: true, error: ''};
+    if (autoPid !== undefined && r.status === 409) return {ok:false, skipped:true, unverified:true, error:'Field camera not verified.'};
+    if (autoPid !== undefined && r.status === 204) return {ok: false, skipped: true, error: ''};
     if (r.status === 401 || r.status === 403) return {ok: false, denied: true, error: 'Check your COS sign-in and camera access.'};
     const url = pic(r.json?.url);
     if (r.status === 200 && url) {
@@ -61,7 +62,7 @@ export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, 
       return {ok: true, url, takenAt};
     }
     return {ok: false, error: s(r.json?.error) || 'No picture came back (HTTP ' + r.status + ').'};
-  } catch { return {ok: false, error: 'The video wall could not be reached.'}; }
+  } catch { return {ok: false, uncertain:true, error: 'The video wall could not be reached.'}; }
 }
 
 // Masking must read the bytes belonging to this capture. The server replaces <id>.mp4 in place,
@@ -94,7 +95,8 @@ export async function snapAvig(device: number, port: number, fetcher: typeof fet
     return {ok: false, error: 'Choose a Sniper or CAM V camera for this picture.'};
   try {
     const r = await pictureCall({action: 'avsnap', device, port}, fetcher, token, autoPid);
-    if (autoPid !== undefined && (r.status === 204 || r.status === 409)) return {ok: false, skipped: true, error: ''};
+    if (autoPid !== undefined && r.status === 409) return {ok:false, skipped:true, unverified:true, error:'Field camera not verified.'};
+    if (autoPid !== undefined && r.status === 204) return {ok: false, skipped: true, error: ''};
     if (r.status === 401 || r.status === 403) return {ok: false, denied: true, error: 'Check your COS sign-in and camera access.'};
     const url = pic(r.json?.url);
     if (r.status === 200 && r.json?.ok === true && url) {
@@ -110,7 +112,7 @@ export async function snapAvig(device: number, port: number, fetcher: typeof fet
       return {ok: true, url: image.href, takenAt};
     }
     return {ok: false, error: s(r.json?.error) || 'No picture came back (HTTP ' + r.status + ').'};
-  } catch { return {ok: false, error: 'The video wall could not be reached.'}; }
+  } catch { return {ok: false, uncertain:true, error: 'The video wall could not be reached.'}; }
 }
 
 /* James, 13 Dec 2026 ("blank blue screen when I scroll ... the last pic shows slowly ... I need this to be super fast"):
