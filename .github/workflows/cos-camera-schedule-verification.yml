@@ -13,6 +13,10 @@ on:
       - 'tech-checks/supabase/functions/cos-camera-settings/**'
       - 'tech-checks/supabase/functions/cos-match-watchful/**'
       - 'tech-checks/docs/db-changes/20261214_schedule_comparison_verified.sql'
+      - 'tech-checks/supabase/functions/_shared/holiday-*'
+      - 'tech-checks/supabase/functions/holiday-native-*/**'
+      - 'tech-checks/supabase/tests/holiday-native-ledger.test.mjs'
+      - 'docs/db-changes/20261222_holiday_native_*'
       - '.github/workflows/cos-camera-schedule-verification.yml'
   workflow_dispatch:
 permissions:
@@ -44,6 +48,15 @@ jobs:
           tests/camera-settings-verification.test.mjs
           tests/schedule-comparison-database.test.mjs
           tests/match-watchful.test.mjs
+      - name: Verify holiday recovery and owner approval without live devices
+        run: >-
+          node --experimental-strip-types --test --test-concurrency=1
+          ../supabase/functions/_shared/holiday-automation_test.mjs
+          ../supabase/functions/_shared/holiday-writer-lock_test.mjs
+          ../supabase/functions/cos-match-watchful/holiday-warning-padding_test.mjs
+          ../supabase/functions/holiday-native-worker/worker_test.mjs
+          ../supabase/functions/holiday-native-preflight/preflight_test.mjs
+          ../supabase/tests/holiday-native-ledger.test.mjs
       - run: npm run build
       - name: Verify the committed frontend artifact
         run: node ../../.github/scripts/verify-cos-build-artifact.mjs
@@ -60,3 +73,4 @@ jobs:
             tech-checks/operations/playwright-report
             cos-build-evidence/manifest.json
           if-no-files-found: ignore
+

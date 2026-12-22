@@ -305,27 +305,36 @@ export function buildOutputs(current: any, armed: Armed): BuiltOut {
   }
   return { ok: true, data: changed ? data : current, changed, acts: out };
 }
-/** Some cameras expand a compact warning day back to four slots. Compare every field as sent,
- *  allowing only additional trailing, disabled midnight sentinels. Never change the raw Undo evidence. */
-function sameOutputWrite(actual: any, expected: any): boolean {
-  if (same(actual, expected)) return true;
-  if (!Array.isArray(expected?.Actions)) return false;
-  const compact = structuredClone(actual);
-  for (const [i, action] of compact.Actions.entries()) {
-    const days = outputDays(action);
-    if (!days) continue;
-    const sentDays = outputDays(expected.Actions[i]);
-    if (!sentDays) return false;
-    for (const [j, day] of days.entries()) {
-      const sent = sentDays[j], n = sent?.TimeSectionInfos?.length;
-      if (day.Num !== OUT_SLOTS || !Number.isInteger(n) || n < 1 || n >= OUT_SLOTS || sent.Num !== n) continue;
-      const padding = day.TimeSectionInfos.slice(n);
-      if (!padding.every((s: any) => enabled(s.Enabled) === false && s.Begin === UNUSED && s.End === UNUSED)) return false;
-      day.TimeSectionInfos.length = n;
-      day.Num = n;
+/** Native firmware may compact or expand trailing unused warning slots.
+ * Never ignore active periods, changed actions, or unrelated settings.
+ * The exact saved baseline is still required for restoration. */
+export function warningPaddingEquivalent(left: any, right: any): boolean {
+  if (same(left, right)) return true;
+  if (!Array.isArray(left?.Actions) || !Array.isArray(right?.Actions) ||
+      left.Actions.length !== right.Actions.length) return false;
+  const a = structuredClone(left), b = structuredClone(right);
+  for (let i = 0; i < a.Actions.length; i++) {
+    if (Number(a.Actions[i]?.ActID) !== Number(b.Actions[i]?.ActID)) return false;
+    const ad = outputDays(a.Actions[i]), bd = outputDays(b.Actions[i]);
+    if (!ad && !bd) continue;
+    if (!Array.isArray(ad) || !Array.isArray(bd) || ad.length !== bd.length) return false;
+    for (let j = 0; j < ad.length; j++) {
+      const x = ad[j], y = bd[j], xx = x?.TimeSectionInfos, yy = y?.TimeSectionInfos;
+      if (Number(x?.ID) !== Number(y?.ID) || !Array.isArray(xx) || !Array.isArray(yy) ||
+          Number(x.Num) !== xx.length || Number(y.Num) !== yy.length ||
+          xx.length < 1 || yy.length < 1 || xx.length > OUT_SLOTS || yy.length > OUT_SLOTS) return false;
+      if (xx.length === yy.length) continue;
+      const n = Math.min(xx.length, yy.length), longer = xx.length > yy.length ? x : y;
+      if (!longer.TimeSectionInfos.slice(n).every((slot: any) =>
+        enabled(slot.Enabled) === false && slot.Begin === UNUSED && slot.End === UNUSED)) return false;
+      longer.TimeSectionInfos.length = n;
+      longer.Num = typeof longer.Num === 'string' ? String(n) : n;
     }
   }
-  return same(compact, expected);
+  return same(a, b);
+}
+function sameOutputWrite(actual: any, expected: any): boolean {
+  return warningPaddingEquivalent(actual, expected);
 }
 export function outputsMatch(data: any, armed: Armed, expected?: unknown): boolean {
   const acts = Array.isArray(data?.Actions) ? data.Actions : null; if (!acts) return false;
@@ -381,3 +390,4 @@ export function orderLike(tpl: any, v: any): any {
   const keys = [...Object.keys(t).filter(k => k in v), ...Object.keys(v).filter(k => !(k in t))];
   return Object.fromEntries(keys.map(k => [k, orderLike(t[k], v[k])]));
 }
+

@@ -49,8 +49,10 @@
 // its original (or is already 24/7); restore only if it still holds the 24/7
 // plan (or already its original). Writes are read back.
 
+import {withHolidayWriterLock} from "../_shared/holiday-writer-lock.ts";
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { loadLegacyGates, gateDue, type Gate } from "../_shared/holiday-approved-window.ts";
 
 const DEFAULT_LABEL = "christmas_newyear_2026";
 const LOGIN = "/LAPI/V1.0/System/Security/Login";
@@ -170,7 +172,7 @@ Deno.serve(async (req: Request) => {
   const LABEL = typeof body?.label === "string" && /^[a-z0-9_]{3,60}$/.test(body.label) ? body.label : DEFAULT_LABEL;
   let cal: any = null;
   if (LABEL !== DEFAULT_LABEL) {
-    const { data: c } = await db.from("holiday_calendar").select("label, name, start_local, end_local, status, legacy, cameras_on").eq("label", LABEL).maybeSingle();
+    const { data: c } = await db.from("holiday_calendar").select("label, name, holiday_date, start_local, end_local, status, legacy, cameras_on").eq("label", LABEL).maybeSingle();
     if (!c || c.legacy) return reply(400, { ok: false, error: `no calendar holiday "${LABEL}"` });
     if (body?.live === true && !putback && (c.status !== "approved" || c.cameras_on === false)) return reply(409, { ok: false, error: `${LABEL} is not approved for camera changes` });
     if (mode !== "apply" && mode !== "restore" && !putback) return reply(400, { ok: false, error: 'a calendar holiday mode is "apply", "restore" or "putback"' });
@@ -320,6 +322,8 @@ Deno.serve(async (req: Request) => {
   }
 
   let units: string[] = [];
+  const timeGates = new Map<string,Gate>();
+  const gateHolds: {unit:string;reason:string}[]=[];
   const extended = body?.extended === true;
   const laterUnits: { unit: string; site: string; until: string; kind: string }[] = [];
   const notYet: { unit: string; site: string; at: string; kind: string }[] = [];
@@ -337,70 +341,24 @@ Deno.serve(async (req: Request) => {
     const chosen = [...new Set<string>((choices ?? []).map((c: any) => String(c.unit_key).toUpperCase()))];
     units = live ? (onlyUnits ? chosen.filter((u) => onlyUnits.includes(u)) : chosen) : (onlyUnits ?? chosen);
 
-    // v11 window / v9 NVR (2026-12-18, James: "if there's extra programming or different programming from a customer
-    // that says they have different programming scheduled than what we offer them then you do it how they say it"):
-    // per-site custom windows (holiday_site_windows) can move the START as well as the END of a holiday.
-    // A normal run leaves those sites' units alone ("later"); {"extended":true} handles ONLY them, and a live
-    // extended run acts only on units that are due now (apply: from 30 min before their start until their end;
-    // restore: from 30 min before their end). Units not due yet are reported "not_yet" - nothing is written.
-    if (cal) {
-      // v10: every site has a window (its own times or the holiday's); act on units due now.
-      const centralMs = (v: string) => {
-        const base = Date.parse(v.slice(0, 19) + "Z");
-        const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        const wall = (ms: number) => { const q = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return Date.UTC(+q.year, +q.month - 1, +q.day, +q.hour % 24, +q.minute, +q.second); };
-        let g = base + 6 * 3600_000; for (let i = 0; i < 3; i++) g += base - wall(g); return g;
-      };
-      const changedMind = new Set<string>();
-      if (phase.kind === "restore") {
-        const { data: on } = await db.from("holiday_schedule_baselines").select("unit_key").eq("holiday_label", LABEL).not("applied_at", "is", null)
-          .like("rule_path", "/LAPI/V1.0/Channels/%/Smart/IntrusionDetection/WeekPlan").or("restored_verified.is.null,restored_verified.eq.false");
-        for (const x of (on ?? []) as any[]) { const k = String(x.unit_key).toUpperCase(); if (!units.includes(k)) { changedMind.add(k); units.push(k); } }
+    // Shared exact site-local timing guard. No 30-minute early writes.
+    try {
+      const checked=await loadLegacyGates(db,LABEL,units,mode,cal);
+      gateHolds.push(...checked.held);
+      checked.gates.forEach((v,k)=>timeGates.set(k,v));
+    } catch { return reply(503,{ok:false,error:"approved timing sources unavailable; nothing written"}); }
+    units=units.filter(u=>{
+      const g=timeGates.get(u);
+      if(!g) return false;
+      const at=phase.kind==="apply"?g.startLocal:g.endLocal;
+      if(!cal&&extended!==g.custom){
+        laterUnits.push({unit:u,site:g.site,until:at,kind:phase.kind});return false;
       }
-      const { data: wr } = await db.from("holiday_site_windows").select("site_label, christmas_start_local, christmas_end_local").eq("holiday_label", LABEL);
-      const own = new Map(((wr ?? []) as any[]).map((w) => [String(w.site_label), w]));
-      const { data: su3 } = await db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", LABEL);
-      const win = new Map<string, { site: string; start: string; end: string }>();
-      for (const x of (su3 ?? []) as any[]) {
-        if (!x.unit_key || /^removed$/i.test(String(x.send_status))) continue;
-        const w = own.get(String(x.site_label));
-        win.set(String(x.unit_key).toUpperCase(), { site: String(x.site_label), start: w?.christmas_start_local || cal.start_local, end: w?.christmas_end_local || cal.end_local });
+      if(live&&!gateDue(g,Date.now())){
+        notYet.push({unit:u,site:g.site,at,kind:phase.kind});return false;
       }
-      units = units.filter((u) => win.has(u));
-      if (live) units = units.filter((u) => {
-        const e = win.get(u)!; const now = Date.now();
-        const due = changedMind.has(u) || (phase.kind === "apply" ? (now >= centralMs(e.start) - 30 * 60_000 && now < centralMs(e.end)) : now >= centralMs(e.end) - 30 * 60_000);
-        if (!due) notYet.push({ unit: u, site: e.site, at: phase.kind === "apply" ? e.start : e.end, kind: phase.kind });
-        return due;
-      });
-    } else if ((phase.kind === "restore" || phase.kind === "apply")) {
-      const isXmas = mode.endsWith("christmas");
-      const startCol = isXmas ? "christmas_start_local" : "newyear_start_local";
-      const endCol = isXmas ? "christmas_end_local" : "newyear_end_local";
-      const stdEnd = isXmas ? "2026-12-26T07:00:00" : "2027-01-02T07:00:00";
-      const keyCol = phase.kind === "apply" ? startCol : endCol;
-      const { data: wr } = await db.from("holiday_site_windows").select("site_label, christmas_start_local, christmas_end_local, newyear_start_local, newyear_end_local").eq("holiday_label", LABEL);
-      const custom = new Map(((wr ?? []) as any[]).filter((w) => w[keyCol]).map((w) => [String(w.site_label), { start: w[startCol] ? String(w[startCol]) : null, end: String(w[endCol] ?? stdEnd) }]));
-      const { data: su3 } = await db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", LABEL);
-      const extUnit = new Map<string, { site: string; start: string | null; end: string }>();
-      for (const x of (su3 ?? []) as any[]) {
-        if (x.unit_key && custom.has(String(x.site_label)) && !/^removed$/i.test(String(x.send_status))) extUnit.set(String(x.unit_key).toUpperCase(), { site: String(x.site_label), ...custom.get(String(x.site_label))! });
-      }
-      // Site-local wall time; Texas sites are Central (UTC-6 in Dec/Jan).
-      const at = (v: string) => Date.parse(`${v}Z`) + 6 * 3600_000;
-      if (extended) {
-        units = units.filter((u) => extUnit.has(u));
-        if (live) units = units.filter((u) => {
-          const e = extUnit.get(u)!; const now = Date.now();
-          const due = phase.kind === "apply" ? (now >= at(e.start!) - 30 * 60_000 && now < at(e.end)) : now >= at(e.end) - 30 * 60_000;
-          if (!due) notYet.push({ unit: u, site: e.site, at: phase.kind === "apply" ? e.start! : e.end, kind: phase.kind });
-          return due;
-        });
-      } else {
-        for (const u of units) if (extUnit.has(u)) { const e = extUnit.get(u)!; laterUnits.push({ unit: u, site: e.site, until: phase.kind === "apply" ? e.start! : e.end, kind: phase.kind }); }
-        units = units.filter((u) => !extUnit.has(u));
-      }
-    } else if (extended) return reply(400, { ok: false, error: "extended is only for an apply or restore phase" });
+      return true;
+    });
     if (!units.length) units = ["__none__"];
   }
 
@@ -408,6 +366,7 @@ Deno.serve(async (req: Request) => {
     started_at: new Date(started).toISOString(), requested_by: `NVR ${isTest ? "TEST " : ""}${mode}; ${String(body?.requested_by ?? "unspecified").slice(0, 100)}`, cameras_total: 0 }).select("id").single();
   const runId = run?.id ?? null;
   const results: any[] = [];
+  for(const h of gateHolds) results.push({unit:h.unit,result:"held",detail:h.reason});
   for (const x of laterUnits) results.push({ unit: x.unit, result: "later", detail: x.kind === "apply" ? `${x.site} has its own start time (${x.until.replace("T", " ").slice(0, 16)} site time); its cameras are set by the custom-window job` : `${x.site} asked to stay closed until ${x.until.replace("T", " ").slice(0, 16)} site time; its cameras are restored by the custom-window job` });
   for (const x of notYet) results.push({ unit: x.unit, result: "not_yet", detail: `${x.site}: its own ${x.kind === "apply" ? "start" : "end"} time is ${x.at.replace("T", " ").slice(0, 16)} site time; nothing written yet` });
 
@@ -489,9 +448,11 @@ Deno.serve(async (req: Request) => {
           if (phase.kind === "restore") { const w = watchfulTarget(r.unit_key, original); target = w.plan; out.restore_to = `Watchful schedule of ${w.site}`; }
           const other = phase.kind === "apply" ? original : holiday;
           let wfNormal: any = null; // v7: the site's Watchful schedule also counts as normal before an apply
-          if (phase.kind === "apply") { try { wfNormal = watchfulTarget(r.unit_key, original).plan; } catch { wfNormal = null; } }
+          if (phase.kind === "apply" && !isTest) { wfNormal = watchfulTarget(r.unit_key, original).plan; }
           const cur = await get(s, wpPath(r.channel));
           out.current = text(cur); out.target = text(target);
+          if(live){const reserved=await db.rpc("cos_holiday_native_reserved_v1",{p_unit:r.unit_key});if(reserved.error||reserved.data!==false)throw new Hold("native holiday reservation active or could not be verified");}
+          if (live && !isTest && !putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window is not due");
           if (canon(cur) === canon(target)) {
             out.result = "already_in_place";
             if (live) await db.from("holiday_schedule_baselines").update(phase.kind === "apply" ? { applied_payload: target, applied_at: new Date().toISOString(), applied_verified: true, last_error: null } : { restored_at: new Date().toISOString(), restored_verified: true, last_error: null }).eq("id", r.id);
@@ -499,8 +460,12 @@ Deno.serve(async (req: Request) => {
           }
           if (canon(cur) !== canon(other) && !(wfNormal && canon(cur) === canon(wfNormal))) throw new Hold(phase.kind === "apply" ? "schedule changed since the original was saved; not overwriting" : "schedule is no longer the holiday plan this writer applied; someone changed it, so not overwriting");
           if (!live) { out.result = "would_write"; continue; }
-          const w = await put(s, wpPath(r.channel), target);
-          const after = await get(s, wpPath(r.channel));
+          if (!isTest && !putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window is not due at write boundary");
+          const {w,after}=await withHolidayWriterLock(db,r.unit_key,async()=>{
+            if (!isTest && !putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window closed");
+            if(canon(await get(s,wpPath(r.channel)))!==canon(cur))throw new Hold("recorder changed after acquiring holiday writer gate");
+            const w=await put(s,wpPath(r.channel),target),after=await get(s,wpPath(r.channel));return {w,after};
+          });
           const okw = canon(after) === canon(target);
           out.write = w; out.after = text(after); out.result = okw ? "written_verified" : "written_NOT_verified";
           events.push({ run_id: runId, unit_key: r.unit_key, camera_device_id: nvrId, action: `nvr_${phase.kind}${isTest ? "_test" : ""}`, outcome: okw ? "verified" : "not_verified", detail: `channel ${r.channel}; device said ${w?.StatusString ?? w?.StatusCode}`, http_status: w?.http ?? null });
@@ -527,5 +492,6 @@ Deno.serve(async (req: Request) => {
     cameras_total: results.length,
     cameras_written: summary.written_verified + count("written_NOT_verified"), cameras_verified: summary.written_verified + summary.already_in_place,
     cameras_skipped: summary.held + summary.not_reached + loginSkipped, cameras_failed: failed }).eq("id", runId);
-  return reply(200, { ok: failed === 0, run_id: runId, mode, live, test: isTest, units, summary, results, took_ms: Date.now() - started });
+  return reply(200, { ok: failed === 0 && gateHolds.length === 0, run_id: runId, mode, live, test: isTest, units, summary, results, took_ms: Date.now() - started });
 });
+
