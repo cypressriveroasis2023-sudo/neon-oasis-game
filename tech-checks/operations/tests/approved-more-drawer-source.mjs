@@ -41,13 +41,17 @@ export const addition=`
 }
 `;
 const blob=text=>createHash('sha1').update('blob '+Buffer.byteLength(text)+'\0').update(text).digest('hex');
+// 17 Dec: James's charcoal tab bars, without changing the drawer or navigation layout.
+const charcoalEdits=[["--approved-navy: #0d2137;", "--approved-navy: #1d222b; /* charcoal tab bars (James 17 Dec); red kept for alerts, not the selected tab */"], ["  background: var(--approved-red) !important;\n  color: #fff !important;", "  color: #fff !important; /* selected tab is the lit icon tile, not a red block */\n  background: #161b25 !important;"], ["  background: #223e59 !important;", "  background: #2a313c !important;"], ["{background:var(--approved-red) !important;color:#fff !important;}", "{color:#fff !important;background:#161b25 !important;}"]];
+const applyEdits=(text, edits)=>{for(const [before,after] of edits){if(text.split(before).length!==2)throw Error('Non-unique reviewed charcoal edit');text=text.replace(before,after);}return text;};
 export function verify(text){
+ text=applyEdits(text,charcoalEdits.map(([before,after])=>[after,before]));
  if(!text.endsWith(addition)||blob(text.slice(0,-addition.length))!==originalBlob)throw Error('Unreviewed navigation CSS change');
  if(createHash('sha256').update(text).digest('hex')!==correctedSHA256)throw Error('Corrected CSS mismatch');
 }
 if(process.argv[2]){
  const mode=process.argv[2],path=new URL('../src/approvedCosNavigation.css',import.meta.url),text=readFileSync(path,'utf8');
- if(mode==='apply'){if(blob(text)!==originalBlob)throw Error('Original CSS changed');verify(text+addition);writeFileSync(path,text+addition);}
+ if(mode==='apply'){if(blob(text)!==originalBlob)throw Error('Original CSS changed');const revised=applyEdits(text+addition,charcoalEdits);verify(revised);writeFileSync(path,revised);}
  else if(mode==='check')verify(text);else throw Error('Use apply or check');
  console.log(mode+': duplicate phone menu fix verified; original CSS otherwise exact');
 }

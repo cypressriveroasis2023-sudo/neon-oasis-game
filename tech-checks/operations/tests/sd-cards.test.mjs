@@ -68,3 +68,23 @@ test('SD report dates are completed Central dates and reads are pinned to the li
   assert.deepEqual(request,{action:'read',day:'2026-12-19'});
   assert.deepEqual(await readSdCards(read,'fixture','2026-12-18'),{ok:false,status:502});
 });
+
+test('pilot read is pinned to recording day, validated separately and cannot conceal a failed report',async()=>{
+  const day='2026-12-20',row={id:123,unit:'SPOTTER 221',camera:'Spotter 221',channel:3,recorder:true,state:'verified',reason:'all_sample_frames_decoded',attempts:2,frames:150,decoded:150,seconds:4.967,width:1920,height:1080};
+  const asks=[];
+  const get=async(url,init)=>{
+    asks.push({playback:url.includes('cos-sd-playback-report'),body:JSON.parse(init.body),auth:init.headers.Authorization});
+    return {status:200,json:async()=>url.includes('cos-sd-playback-report')?{day,scope:'pilot',rows:[row]}:{day,counts:{green:1},cameras:[]}};
+  };
+  const r=await readSdCards(get,'fixture',day);
+  assert.equal(r.ok,true);assert.equal(r.data.playback.rows[0].decoded,150);
+  assert.equal(r.data.counts.green,1);assert.deepEqual(asks.map(x=>x.body),[{action:'read',day},{day}]);
+  assert.ok(asks.every(x=>x.auth==='Bearer fixture'));
+  const unavailable=await readSdCards(async(url,init)=>url.includes('cos-sd-playback-report')?{status:403}:get(url,init),'fixture',day);
+  assert.equal(unavailable.ok,true);assert.equal(unavailable.data.playback,null);assert.equal(unavailable.data.counts.green,1);
+  const {parsePlaybackReport}=await import('../src/sdPlayback.ts');
+  assert.equal(parsePlaybackReport({day,scope:'pilot',rows:[{...row,decoded:149}]},day),null);
+  assert.equal(parsePlaybackReport({day,scope:'pilot',rows:[row,row]},day),null);
+  assert.equal(parsePlaybackReport({day:'2026-12-19',scope:'pilot',rows:[row]},day),null);
+  assert.equal(parsePlaybackReport({day,scope:'pilot',rows:[{...row,state:'no_index',reason:'worker_did_not_finish'}]},day),null);
+});

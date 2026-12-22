@@ -2,8 +2,10 @@
 // reads every Alibi camera's card and recording list overnight (read-only) and answers Owner and IT only.
 // Best-effort: when it cannot be read, the tab stays hidden and the board is unchanged.
 import {readParentAccessToken} from './cosPowerAlarms';
+import {isPlaybackPilotDay,parsePlaybackReport,type PlaybackReport} from './sdPlayback';
 
 // us-east-1: the region whose connections the camera routers accept (cron sends the same; 11 Dec 2026, taps from a phone landed elsewhere and were refused)
+const PLAYBACK_URL = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-sd-playback-report';
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-sd-check?forceFunctionRegion=us-east-1';
 export type SdVerdict = 'red' | 'offline' | 'login' | 'amber' | 'green' | 'grey';
 export type SdCamera = {id: number; unit: string; camera: string; placement: string | null; customer: string | null; verdict: SdVerdict; reason: string; todo: string | null;
@@ -20,7 +22,7 @@ export type CardSize = {size: string; gb: number; n: number; field: number; shop
 export type CardModel = {model: string; n: number; sizes: Record<string, number>; noCard: number; unknown: number};
 export type CardSmall = {unit: string; camera: string; customer: string | null; model: string | null; placement: string | null; gb: number | null};
 export type CardsReport = {at: string | null; sizes: CardSize[]; noCard: number; unknown: number; drives: {size: string; gb: number; n: number}[]; drivesUnknown: number; models: CardModel[]; smallest: number | null; small: CardSmall[]};
-export type SdReport = {day: string; checkedAt: string | null; counts: Record<SdVerdict | 'notChecked' | 'underWeek', number>; mailed: boolean; cameras: SdCamera[]; schedule: SchedReport | null; cards: CardsReport | null};
+export type SdReport = {day: string; checkedAt: string | null; counts: Record<SdVerdict | 'notChecked' | 'underWeek', number>; mailed: boolean; cameras: SdCamera[]; schedule: SchedReport | null; cards: CardsReport | null; playback?: PlaybackReport | null};
 export type SdResult = {ok: true; data: SdReport} | {ok: false; status: number};
 
 const VERDICTS = new Set(['red', 'offline', 'login', 'amber', 'green', 'grey']);
@@ -88,6 +90,16 @@ export async function readSdCards(fetcher: typeof fetch = fetch, token?: string 
     const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify({action: 'read', ...(day ? {day} : {})}), cache: 'no-store'});
     if (response.status !== 200) return {ok: false, status: response.status};
     const data = parseSdReport(await response.json());
-    return data && (!day || data.day === day) ? {ok: true, data} : {ok: false, status: 502};
+    if(!data||(day&&data.day!==day))return {ok:false,status:502};
+    // A separate role-gated read cannot block the original SD report. The
+    // current pilot is explicitly limited to the two recording dates.
+    if(isPlaybackPilotDay(data.day)){
+      data.playback=null;
+      try {
+        const p=await fetcher(PLAYBACK_URL,{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({day:data.day}),cache:'no-store',signal:AbortSignal.timeout(7000)});
+        if(p.status===200)data.playback=parsePlaybackReport(await p.json(),data.day);
+      }catch{/* show unavailable; preserve the recording index report */}
+    }
+    return {ok:true,data};
   } catch { return {ok: false, status: 0}; }
 }

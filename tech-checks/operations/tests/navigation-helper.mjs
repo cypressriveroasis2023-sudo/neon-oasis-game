@@ -8,6 +8,7 @@ const primaryLabels = {
 };
 const toolLabels = {
   Today: 'Overview', 'Units On Hand': 'Shop inventory', 'Victron VRM': 'Victron Power',
+  Holidays: 'Holiday calendar', // approved 20 Dec holiday-calendar display name
   Jobs: 'Job flow', Billing: 'Billing & Invoices', Invoices: 'Billing & Invoices',
 };
 const restrictedLabels = {

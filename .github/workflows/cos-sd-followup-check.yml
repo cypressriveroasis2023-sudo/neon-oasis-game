@@ -4,6 +4,7 @@ on:
     paths:
       - 'tech-checks/supabase/functions/cos-sd-check/**'
       - 'tech-checks/docs/db-changes/*sd*.sql'
+      - 'tech-checks/supabase/functions/cos-sd-playback-report/**'
       - '.github/workflows/cos-sd-followup-check.yml'
 jobs:
   checks:
@@ -30,7 +31,13 @@ jobs:
           deno-version: v2.x
       - run: node --test *_test.mjs
       - run: deno check --no-lock index.ts
+      - run: deno check --no-lock ../cos-sd-playback-report/index.ts
       - run: psql -X -v ON_ERROR_STOP=1 -f roster_test.sql
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: test
+      - run: psql -X -v ON_ERROR_STOP=1 -f playback_report_test.sql
         env:
           PGHOST: localhost
           PGUSER: postgres

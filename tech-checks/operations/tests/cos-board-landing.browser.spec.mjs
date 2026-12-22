@@ -2418,3 +2418,24 @@ for(const it of [false,true]) test('dated SD report link opens the exact recordi
   await expect.poll(()=>inBoard(host,r=>r.querySelector('#sdBody .sdeyebrow')?.textContent||'')).toContain('Oct 5, 2026');
   expect(state.errors).toEqual([]);
 });
+
+test('SD playback pilot shows separate verified samples and unverified targets',async({page})=>{
+  const {app,state}=await mountFleet(page,false,{hash:'?sdReport=latest#fleet-dashboard',cameraStatus:report,advancingClock:true});
+  const host=app.locator('.cos-board-host');await expect(host).toBeVisible();
+  const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
+  const day='2026-12-20';
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/,route=>route.request().method()==='OPTIONS'?route.fulfill({status:204,headers:cors}):route.fulfill({status:200,headers:cors,json:{day,checkedAt:'2026-12-21T10:00:00Z',counts:{green:1},cameras:[{id:1,unit:'SPOTTER 221',camera:'Recorder',placement:'FIELD',verdict:'green',reason:'Recording list available',recordedS:86400}]}}));
+  const row={id:1,unit:'SPOTTER 221',camera:'Recorder',channel:3,recorder:true,state:'verified',reason:'all_sample_frames_decoded',attempts:2,frames:150,decoded:150,seconds:4.967,width:1920,height:1080};
+  await page.route(/\/functions\/v1\/cos-sd-playback-report(\?|$)/,route=>{
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+    expect(route.request().postDataJSON().day).toBe(day);
+    return route.fulfill({status:200,headers:cors,json:{day,scope:'pilot',rows:[row,{...row,channel:4,state:'unverified',reason:'malformed_rtp_video'}]}});
+  });
+  await page.clock.fastForward(15*60000+5000);
+  await expect.poll(()=>inBoard(host,r=>r.querySelector('#sdBody .sdplayback')?.textContent||'')).toContain('Verified samples');
+  await inBoard(host,r=>r.querySelector('#sdBody .sdplayback summary').click());
+  const details=await inBoard(host,r=>[...r.querySelectorAll('#sdBody .sdplayback-row')].map(x=>x.textContent));
+  expect(details).toHaveLength(2);expect(details[0]).toContain('Channel 4');expect(details[0]).toContain('Unverified');expect(details[1]).toContain('150 of 150 frames decoded');
+  expect(await inBoard(host,r=>r.querySelector('#sdBody .sdplayback').textContent)).toContain("does not guarantee the full day's video");
+  expect(state.errors).toEqual([]);
+});

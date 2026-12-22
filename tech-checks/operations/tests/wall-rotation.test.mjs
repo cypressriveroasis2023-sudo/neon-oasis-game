@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cardClaim,rotate} from '../../supabase/functions/cos-camera-wall/rotation.ts';
+import * as rotation from '../../supabase/functions/cos-camera-wall/rotation.ts';
+// Edge Functions live outside this package's ESM boundary; tsx may expose a CommonJS namespace.
+const {cardClaim,rotate} = rotation.default ?? rotation;
 
 const row={camera_device_id:1,host:'192.0.2.1'};
 const card={action:'snap',camera_id:1,pid:'91000',auto:true};
