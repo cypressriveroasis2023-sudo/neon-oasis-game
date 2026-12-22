@@ -451,6 +451,7 @@ Deno.serve(async (req: Request) => {
           if (phase.kind === "apply" && !isTest) { wfNormal = watchfulTarget(r.unit_key, original).plan; }
           const cur = await get(s, wpPath(r.channel));
           out.current = text(cur); out.target = text(target);
+          if(live){const reserved=await db.rpc("cos_holiday_native_reserved_v1",{p_unit:r.unit_key});if(reserved.error||reserved.data!==false)throw new Hold("native holiday reservation active or could not be verified");}
           if (live && !isTest && !putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window is not due");
           if (canon(cur) === canon(target)) {
             out.result = "already_in_place";
