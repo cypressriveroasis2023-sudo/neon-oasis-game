@@ -26,6 +26,8 @@
 // Writes work on every unit unless MATCH_WATCHFUL_LIVE is "off" (then only the lab unit(s) below). Reads work everywhere.
 // Actions: preview {unit} | apply {unit} | undo {run_id} | last {unit}
 //          lab only: {watchful_project_id} overrides the site (a lab unit is not linked to a Watchful site).
+import {linkedProject as resolveLinkedProject} from "./project-link.ts";
+import {withHolidayWriterLock} from "../_shared/holiday-writer-lock.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
@@ -192,15 +194,7 @@ Deno.serve(async request => {
 
   // ---------- the Watchful site and its schedule (live)
   // These rows link a unit to a project only. Never take times from a holiday, a cached plan or another campaign.
-  const linkedProject = async (): Promise<string | null> => {
-    const { data: links, error } = await db.from('holiday_site_units').select('holiday_label, site_label')
-      .eq('unit_key', unit).limit(2);
-    if (error || links?.length !== 1 || !links[0].site_label || !links[0].holiday_label) return null;
-    const { data: sites, error: siteError } = await db.from('holiday_watchful_sites').select('watchful_project_id, confirmed')
-      .eq('holiday_label', links[0].holiday_label).eq('site_label', links[0].site_label).limit(2);
-    if (siteError || sites?.length !== 1 || sites[0].confirmed !== true) return null;
-    return sites[0].watchful_project_id ?? null;
-  };
+  const linkedProject = () => resolveLinkedProject(db,unit);
   let armed: M.Armed | null = null, site: any = null, watchfulCheckedAt: string | null = null;
   if (action === 'undo') { armed = undoRun.armed; site = { id: undoRun.watchful_project_id, name: undoRun.watchful_name }; }
   else {
@@ -418,9 +412,13 @@ Deno.serve(async request => {
           let w: any, after: any, sends = 0;
           for (;;) {
             sends++;
-            try { w = await put(s, P.path, M.orderLike(before, saved.before)); }
-            catch (e) { w = { http: 0, code: null, text: plainError(e) }; }
-            after = await read(P.path).catch(() => undefined);
+            try {
+              await withHolidayWriterLock(db,unit,async()=>{
+                if(!same(await read(P.path),before))throw Error("camera changed after acquiring holiday writer gate");
+                try { w=await put(s,P.path,M.orderLike(before, saved.before)); } catch(e) {w={http:0,code:null,text:plainError(e)};}
+                after=await read(P.path).catch(()=>undefined);
+              });
+            } catch(e) {w={http:409,code:null,text:plainError(e)};after=await read(P.path).catch(()=>undefined);}
             // The camera still shows exactly what it had and did not say no: the save did not land. Send it once more.
             const refusedIt = w.http !== 0 && !(w.http === 200 && w.code === 0);
             if (sends === 2 || refusedIt || after === undefined || after === null || !same(after, before) || !timeLeft(25000)) break;
@@ -522,9 +520,13 @@ Deno.serve(async request => {
         let w: any, after: any, sends = 0;
         for (;;) {
           sends++;
-          try { w = await put(s, P.path, target); }
-          catch (e) { w = { http: 0, code: null, text: plainError(e) }; }
-          after = await read(P.path).catch(() => undefined);
+          try {
+            await withHolidayWriterLock(db,unit,async()=>{
+              if(!same(await read(P.path),before))throw Error("camera changed after acquiring holiday writer gate");
+              try { w=await put(s,P.path,target); } catch(e) {w={http:0,code:null,text:plainError(e)};}
+              after=await read(P.path).catch(()=>undefined);
+            });
+          } catch(e) {w={http:409,code:null,text:plainError(e)};after=await read(P.path).catch(()=>undefined);}
           // The camera still shows exactly what it had and did not say no: the save did not land. Send it once more.
           const refusedIt = w.http !== 0 && !(w.http === 200 && w.code === 0);
           if (sends === 2 || refusedIt || after === undefined || after === null || !same(after, before) || !timeLeft(25000)) break;
@@ -617,3 +619,4 @@ Deno.serve(async request => {
     compare_note: compareRefreshed ? null : action === 'undo' ? 'Restored camera readings were checked. Use Verify now to reread Watchful and refresh the full comparison.' : 'The saved comparison could not be fully refreshed. This live result is separate from older comparison readings.',
     site: site ? { name: site.name, week: M.weekLines(armed!) } : null, cameras: results });
 });
+
