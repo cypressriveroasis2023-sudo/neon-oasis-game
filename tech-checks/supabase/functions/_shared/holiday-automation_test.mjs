@@ -90,3 +90,97 @@ test('unrelated manual edit held, never overwritten during restoration',async()=
 test('fresh independent mismatch never reported active',async()=>{
   const r=rig();r.independentFail();assert.equal(await T.execute(r.p,r.j,r.a,'apply'),'held');assert(r.j.error);
 });
+
+// Priority fixtures use actual scoped unit/product/window labels but synthetic
+// serials, connection and event IDs. Nothing below contacts COS or Watchful.
+import * as P from './holiday-priority-field-policy.ts';
+const ra={unit:'RANGER 004',product:'2271864',cameraIds:[86],project:'07e7e28b-bddf-4faf-bade-add7e3d84810',
+  zone:'America/Chicago',startLocal:'2026-12-22T17:00:00',endLocal:'2027-01-04T07:00:00',
+  eventIds:['synthetic-earlier-event','synthetic-cos-event'],warningPolicy:'enable_supported'};
+const rs=W.instant(ra.startLocal,zone),re=W.instant(ra.endLocal,zone);
+const rc={project:ra.project,zone,mode:'Auto',at:rs,events:[
+  {id:ra.eventIds[0],name:'Holiday break',startDate:ra.startLocal+'Z',endDate:'2027-01-04T06:30:00Z',armingEventType:'Armed',isEnabled:true},
+  {id:ra.eventIds[1],name:'COS Holiday - Whole Break',startDate:'2026-12-23T00:00:00Z',endDate:ra.endLocal+'Z',armingEventType:'Armed',isEnabled:true}]};
+test('priority Ranger scope verifies both exact approved Armed events, never permits unrelated overlap or ordinary production bypass',()=>{
+  const w=P.exactPriorityWindow(ra,rc,rs);assert.equal(w.start,rs);assert.equal(w.end,re);
+  assert.throws(()=>W.exactWindow({...ra,eventId:ra.eventIds[1],eventName:rc.events[1].name,startLocal:'2026-12-23T00:00:00'},rc,rs),/overlap/);
+  for(const mutate of [r=>r.mode='Test',r=>r.at=rs-301000,r=>r.events[0].isEnabled=false,r=>r.events[0].armingEventType='Disarmed',
+    r=>r.events[0].endDate='2027-01-04T06:00:00Z',r=>r.events.push({...r.events[0],id:'third-event'})]){
+    const r=c(rc);mutate(r);assert.throws(()=>P.exactPriorityWindow(ra,r,rs),/HOLD/);
+  }
+  assert.throws(()=>P.exactPriorityWindow({...ra,cameraIds:[86,39]},rc,rs),/scope/);
+  assert.throws(()=>P.exactPriorityWindow({...ra,eventIds:[ra.eventIds[1],ra.eventIds[0]]},rc,rs),/event changed/);
+});
+function priorityRig(policy){
+  const approval={...ra,warningPolicy:policy},w=P.exactPriorityWindow(approval,rc,rs);
+  let now=rs-1000,s=snapshot(),armed=true,cal=true;
+  s.identity={...identity,unit:ra.unit,product:ra.product,camera:86,model:'ALI-PT80-LUAIS-D'};
+  s.at=now;
+  for(const a of s.pages.intrusionLink.Actions.filter(a=>[24,25,28,29].includes(a.ActID))){
+    a.Enabled=0;if('Enabled' in a.ActParam)a.ActParam.Enabled=0;
+  }
+  const original=c(s);
+  assert.throws(()=>T.prepare(s.identity,s,normal,w,now),/warning/);
+  const p=T.preparePriorityField(s.identity,s,normal,w,now,approval);
+  const j={attempted:[],applied:[],restored:[],error:null,restoreErrors:[]},writes=[],journal=[];
+  const a={now:()=>now,read:async()=>({...c(s),at:now}),restoreArmed:async()=>armed,
+    calendarVerified:async()=>{if(!cal)return false;return M.same(P.exactPriorityWindow(approval,{...rc,at:now},now),w)},
+    persist:async j=>journal.push(c(j)),write:async(k,expected,target,phase)=>{
+      assert.deepEqual(expected,s.pages[k]);assert(journal.at(-1).attempted.includes(k));
+      writes.push([phase,k]);s.pages[k]=c(target);
+      if(k==='intrusionPlan')s.legacy=legacy(phase==='apply'?p.holiday:p.normal);
+    }};
+  return {p,s,original,j,a,writes,at:v=>now=v,arm:v=>armed=v,cal:v=>cal=v};
+}
+for(const policy of ['intrusion_only','enable_supported'])test('priority exact warning decision '+policy+' and original disabled switches round-trip',async()=>{
+  const r=priorityRig(policy);
+  assert.equal(await T.execute(r.p,r.j,r.a,'apply'),'held');
+  assert.equal(await T.executePriorityField(r.p,r.j,r.a,'apply'),'held');assert.equal(r.writes.length,0);
+  r.at(rs);r.arm(false);assert.equal(await T.executePriorityField(r.p,r.j,r.a,'apply'),'held');
+  r.arm(true);r.cal(false);assert.equal(await T.executePriorityField(r.p,r.j,r.a,'apply'),'held');r.cal(true);
+  assert.equal(await T.executePriorityField(r.p,r.j,r.a,'apply'),'active');
+  assert.equal(M.warningOn(r.s.pages.intrusionLink,'sound'),policy==='enable_supported');
+  assert.equal(M.warningOn(r.s.pages.intrusionLink,'light'),policy==='enable_supported');
+  assert.equal(r.writes.length,policy==='enable_supported'?2:1);
+  if(policy==='intrusion_only')assert.deepEqual(r.s.pages.intrusionLink,r.original.pages.intrusionLink);
+  r.at(re-1);assert.equal(await T.executePriorityField(r.p,r.j,r.a,'restore'),'held');
+  r.at(re);assert.equal(await T.executePriorityField(r.p,r.j,r.a,'restore'),'restored');
+  assert.deepEqual(r.s.pages,r.original.pages);assert.deepEqual(r.s.legacy,r.original.legacy);
+  assert.equal(M.warningOn(r.s.pages.intrusionLink,'sound'),false);assert.equal(M.warningOn(r.s.pages.intrusionLink,'light'),false);
+});
+test('priority 014 denies incomplete scope or mismatched Field identity; non-reduction guard only holds 015',()=>{
+  const a={unit:'SOLARSPOTTER 014',product:'2233381',cameraIds:[183,184,185,186],project:'0d2ed736-4814-4bdd-a93a-892c9678fcfb',
+    zone,startLocal:'2026-12-23T14:00:00',endLocal:'2026-12-28T05:00:00',eventIds:['synthetic-014-cos'],warningPolicy:'enable_supported'};
+  const at=W.instant(a.startLocal,zone),r={project:a.project,zone,mode:'Auto',at,events:[{id:a.eventIds[0],
+    name:'COS Holiday - Christmas',startDate:a.startLocal,endDate:a.endLocal,armingEventType:'Armed',isEnabled:true}]};
+  const w=P.exactPriorityWindow(a,r,at);
+  assert.throws(()=>P.exactPriorityWindow({...a,cameraIds:[183,184,185]},r,at),/scope/);
+  const s=snapshot();s.identity={...identity,unit:a.unit,product:a.product,camera:185,model:'ALI-PB81-AI-D'};s.at=at;s.placement='SHOP';
+  assert.throws(()=>T.preparePriorityField(s.identity,s,normal,w,at,a),/identity/);
+  assert(P.preserve015('SOLARSPOTTER 015',999));assert(P.preserve015('wrong label',423));
+  assert(!P.preserve015('SOLARSPOTTER 014',184));assert(!P.preserve015('RANGER 004',86));
+});
+test('priority 014 mixed 4-camera fixture: enable only supported outputs, restore exact individual warning states',async()=>{
+  const a={unit:'SOLARSPOTTER 014',product:'2233381',cameraIds:[183,184,185,186],project:'0d2ed736-4814-4bdd-a93a-892c9678fcfb',
+    zone,startLocal:'2026-12-23T14:00:00',endLocal:'2026-12-28T05:00:00',eventIds:['synthetic-014-cos'],warningPolicy:'enable_supported'};
+  let now=W.instant(a.startLocal,zone);const r={project:a.project,zone,mode:'Auto',at:now,events:[{id:a.eventIds[0],
+    name:'COS Holiday - Christmas',startDate:a.startLocal,endDate:a.endLocal,armingEventType:'Armed',isEnabled:true}]};
+  const w=P.exactPriorityWindow(a,r,now),fixtures=[];
+  for(const id of a.cameraIds){
+    let s=snapshot();s.identity={...identity,unit:a.unit,product:a.product,camera:id,model:id===183?'ALI-FB41-LUA-D':'ALI-PB81-AI-D'};s.at=now;
+    if(id===183){s.pages.intrusionLink={Num:1,Actions:[{ActID:4,Enabled:1,ActParam:{Other:17}}]};s.caps={IsSupportedAudioAlarm:0,IsSupportedLightAlarm:0};}
+    else for(const act of s.pages.intrusionLink.Actions.filter(x=>[24,25,28,29].includes(x.ActID))){
+      const on=id!==184&&[25,29].includes(act.ActID)?1:0;act.Enabled=on;if('Enabled' in act.ActParam)act.ActParam.Enabled=on;
+    }
+    const original=c(s),p=T.preparePriorityField(s.identity,s,normal,w,now,a),j={attempted:[],applied:[],restored:[],error:null,restoreErrors:[]};
+    const adapter={now:()=>now,read:async()=>({...c(s),at:now}),restoreArmed:async()=>true,
+      calendarVerified:async()=>M.same(P.exactPriorityWindow(a,{...r,at:now},now),w),persist:async()=>{},
+      write:async(k,expected,target,phase)=>{assert.deepEqual(s.pages[k],expected);s.pages[k]=c(target);if(k==='intrusionPlan')s.legacy=legacy(phase==='apply'?p.holiday:p.normal);}};
+    assert.equal(await T.executePriorityField(p,j,adapter,'apply'),'active');
+    if(id===183)assert.deepEqual(s.pages.intrusionLink,original.pages.intrusionLink);
+    else {assert.equal(M.warningOn(s.pages.intrusionLink,'sound'),true);assert.equal(M.warningOn(s.pages.intrusionLink,'light'),true);}
+    fixtures.push({s,original,p,j,adapter});
+  }
+  now=w.end;
+  for(const {s,original,p,j,adapter} of fixtures){assert.equal(await T.executePriorityField(p,j,adapter,'restore'),'restored');assert.deepEqual(s.pages,original.pages);assert.deepEqual(s.legacy,original.legacy);}
+});

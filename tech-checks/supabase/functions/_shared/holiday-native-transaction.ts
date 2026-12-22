@@ -3,11 +3,12 @@
 // No network, credentials, or cron changes are performed by this module.
 import * as M from "../cos-match-watchful/match.ts";
 import { due, type Window } from "./holiday-approved-window.ts";
+import { priorityIdentity, type PriorityScope } from "./holiday-priority-field-policy.ts";
 export type Identity={camera:number; product:string; serial:string; model:string; port:number; unit:string};
 export type Page="intrusionPlan"|"intrusionLink";
 export type Pages=Record<Page,unknown>;
 export type Snapshot={identity:Identity; placement:string; verified:boolean; at:number; pages:Pages; legacy:unknown; ruleEnabled:unknown; disarmMode:unknown; caps:unknown};
-export type Prepared={identity:Identity; window:Window; normal:M.Armed; holiday:M.Armed; baseline:Pages; legacy:unknown; target:Pages; warnings:("sound"|"light")[]; scope?:"shop058"};
+export type Prepared={identity:Identity; window:Window; normal:M.Armed; holiday:M.Armed; baseline:Pages; legacy:unknown; target:Pages; warnings:("sound"|"light")[]; scope?:"shop058"|"priorityField";priority?:PriorityScope};
 const clone=structuredClone;
 const ALL_DAY:M.Armed=Object.fromEntries(Array.from({length:7},(_,d)=>[String(d),["00:00:00-23:59:59"]]));
 function hold(s:string):never {throw new Error("HOLD: "+s)}
@@ -16,7 +17,7 @@ function shopIdentity(i:Identity,w:Window){
   return i.unit===SHOP058.unit && i.product===SHOP058.product && SHOP058.cameras.some(c=>c===i.camera) &&
     w.project===SHOP058.project && w.zone===SHOP058.zone && w.end-w.start===30*60_000;
 }
-function sameIdentity(expected:Identity,r:Snapshot,now:number,scope?:"shop058") {
+function sameIdentity(expected:Identity,r:Snapshot,now:number,scope?:"shop058"|"priorityField") {
   return r.placement===(scope==="shop058"?"SHOP":"FIELD") && r.verified===true && expected.product.length>0 &&
     expected.serial.length>0 && expected.model.length>0 && expected.unit.length>0 &&
     Number.isInteger(expected.camera) && Number.isInteger(expected.port) && expected.port>0 &&
@@ -24,12 +25,14 @@ function sameIdentity(expected:Identity,r:Snapshot,now:number,scope?:"shop058") 
 }
 function verified(p:Prepared,r:Snapshot,normal:boolean,now:number) {
   const hours=normal?p.normal:p.holiday, target=normal?p.baseline:p.target;
+  const priority=p.scope==="priorityField";
+  const skipWarningSchedule=priority&&(normal||p.priority?.warningPolicy==="intrusion_only");
   return sameIdentity(p.identity,r,now,p.scope) && M.enabled(r.ruleEnabled)===true &&
     [0,"0"].includes(r.disarmMode as number|string) && M.enabled((r.pages.intrusionPlan as any)?.Enabled)===true &&
     M.same(r.pages.intrusionPlan,target.intrusionPlan) && M.matches("intrusion",r.pages.intrusionPlan,hours) &&
-    (normal?M.same(r.pages.intrusionLink,target.intrusionLink):M.warningPaddingEquivalent(r.pages.intrusionLink,target.intrusionLink)) &&
-    (!p.warnings.length||M.outputsMatch(r.pages.intrusionLink,hours)) &&
-    p.warnings.every(k=>M.warningOn(r.pages.intrusionLink,k)===true) &&
+    ((normal||priority&&p.priority?.warningPolicy==="intrusion_only")?M.same(r.pages.intrusionLink,target.intrusionLink):M.warningPaddingEquivalent(r.pages.intrusionLink,target.intrusionLink)) &&
+    (skipWarningSchedule||!p.warnings.length||M.outputsMatch(r.pages.intrusionLink,hours)) &&
+    (skipWarningSchedule||p.warnings.every(k=>M.warningOn(r.pages.intrusionLink,k)===true)) &&
     M.legacyMatches(r.legacy,hours) && (!normal||M.same(r.legacy,p.legacy));
 }
 /** Prepare only from verified normal settings, never a historical already-modified baseline.
@@ -42,7 +45,28 @@ export function prepareShop058(identity:Identity,r:Snapshot,normal:M.Armed,windo
   if(!shopIdentity(identity,window)) hold("outside exact 058 SHOP scope");
   return prepareScoped(identity,r,normal,window,now,"shop058");
 }
-function prepareScoped(identity:Identity,r:Snapshot,normal:M.Armed,window:Window,now:number,scope?:"shop058"):Prepared {
+/** Separate priority Field policy. Caller must persist the full original and
+ * authenticated exact owner approval (including warning policy), not a fingerprint.
+ * Cannot be passed to the existing production Field executor. */
+export function preparePriorityField(identity:Identity,r:Snapshot,normal:M.Armed,window:Window,now:number,a:PriorityScope):Prepared {
+  if(!priorityIdentity(identity,window,a)||!sameIdentity(identity,r,now,"priorityField")||now>=window.end)
+    hold("exact priority Field identity or timing not verified");
+  const h=M.build("intrusion",r.pages.intrusionPlan,ALL_DAY);
+  if(!h.ok) hold("native intrusion plan unsupported");
+  // Confirm supported capabilities and original warning switch states, but do not
+  // require a currently disabled warning to be enabled in the normal baseline.
+  const hWarnings=M.buildWarningMatch(r.pages.intrusionLink,ALL_DAY,identity.model,r.identity.model,r.caps);
+  if(!hWarnings.ok||hWarnings.missing.length) hold("priority warning capability not verified");
+  const supported=(["sound","light"] as const).filter(k=>!hWarnings.unsupported.includes(k));
+  if(supported.some(k=>M.warningOn(r.pages.intrusionLink,k)===null))hold("original warning switch unknown");
+  const p:Prepared={identity:clone(identity),scope:"priorityField",priority:clone(a),window:clone(window),
+    normal:clone(normal),holiday:clone(ALL_DAY),baseline:clone(r.pages),legacy:clone(r.legacy),
+    target:{intrusionPlan:clone(h.data),intrusionLink:clone(a.warningPolicy==="enable_supported"?hWarnings.data:r.pages.intrusionLink)},
+    warnings:a.warningPolicy==="enable_supported"?supported:[]};
+  if(!verified(p,r,true,now))hold("original intrusion/native/legacy settings not verified");
+  return p;
+}
+function prepareScoped(identity:Identity,r:Snapshot,normal:M.Armed,window:Window,now:number,scope?:"shop058"|"priorityField"):Prepared {
   if (!sameIdentity(identity,r,now,scope)||!Number.isFinite(window.start)||!Number.isFinite(window.end)||window.start>=window.end||now>=window.end)
     hold("exact "+(scope==="shop058"?"SHOP":"FIELD")+" identity or timing not verified");
   const normalWarning=M.buildWarningMatch(r.pages.intrusionLink,normal,identity.model,r.identity.model,r.caps);
@@ -88,6 +112,15 @@ export async function execute(p:Prepared,j:Journal,a:Adapter,phase:"apply"|"rest
 export async function executeShop058(p:Prepared,j:Journal,a:Adapter,phase:"apply"|"restore"):Promise<"active"|"restored"|"held"> {
   if(p.scope!=="shop058"||!shopIdentity(p.identity,p.window)) return "held";
   return executeScoped(p,j,a,phase);
+}
+/** The adapter's calendarVerified must independently call exactPriorityWindow
+ * with the immutable approved scope; no anonymous or live route is installed. */
+export async function executePriorityField(p:Prepared,j:Journal,a:Adapter,phase:"apply"|"restore"):Promise<"active"|"restored"|"held"> {
+  if(p.scope!=="priorityField"||!p.priority||!priorityIdentity(p.identity,p.window,p.priority))return "held";
+  return executeScoped(p,j,a,phase);
+}
+export function verifyPriorityField(p:Prepared,r:Snapshot,normal:boolean,now:number):boolean{
+  return p.scope==="priorityField"&&!!p.priority&&priorityIdentity(p.identity,p.window,p.priority)&&verified(p,r,normal,now);
 }
 /** Independent fresh server readback, including exact original legacy pages. */
 export function verifyShop058(p:Prepared,r:Snapshot,normal:boolean,now:number):boolean {

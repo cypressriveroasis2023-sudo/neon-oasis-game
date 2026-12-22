@@ -53,6 +53,7 @@ import {withHolidayWriterLock} from "../_shared/holiday-writer-lock.ts";
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { loadLegacyGates, gateDue, type Gate } from "../_shared/holiday-approved-window.ts";
+import { preserve015 } from "../_shared/holiday-priority-field-policy.ts";
 
 const DEFAULT_LABEL = "christmas_newyear_2026";
 const LOGIN = "/LAPI/V1.0/System/Security/Login";
@@ -444,6 +445,7 @@ Deno.serve(async (req: Request) => {
           const ci = await get(s, `/LAPI/V1.0/Channels/${r.channel}/System/DeviceInfo`);
           if (String(ci?.SerialNumber ?? "").trim() !== String(r.baseline_payload?.camera_serial ?? "").trim()) throw new Hold(`channel ${r.channel} now has camera ${ci?.SerialNumber}, original was saved for ${r.baseline_payload?.camera_serial}`);
           const holiday = allDay(original);
+          if(preserve015(r.unit_key,nvrId)) throw new Hold("SS015 existing coverage protected; no recorder holiday write");
           let target = holiday;
           if (phase.kind === "restore") { const w = watchfulTarget(r.unit_key, original); target = w.plan; out.restore_to = `Watchful schedule of ${w.site}`; }
           const other = phase.kind === "apply" ? original : holiday;

@@ -84,6 +84,7 @@ import {withHolidayWriterLock} from "../_shared/holiday-writer-lock.ts";
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { loadLegacyGates, gateDue, type Gate } from "../_shared/holiday-approved-window.ts";
+import { preserve015 } from "../_shared/holiday-priority-field-policy.ts";
 
 const LOGIN = "/LAPI/V1.0/System/Security/Login";
 const INFO = "/LAPI/V1.0/System/DeviceInfo";
@@ -506,6 +507,15 @@ Deno.serve(async (req: Request) => {
     const current = await getData(s, PLAN);
     out.current = byDay(current);
     out.target = byDay(target);
+    // 015 had independent 24/7 coverage before this campaign. Never write or
+    // mark it owned by a holiday run, even on a putback or stale baseline.
+    if(preserve015(r.unit_key,r.camera_device_id)) {
+      if(phase.kind==="apply"&&canon(current)===canon(holiday)){
+        out.result="already_in_place";out.detail="existing 24/7 coverage preserved; no holiday ownership";
+        ev(r,"apply_check","already_in_place",out.detail);return;
+      }
+      throw new Hold("SS015 existing coverage protected; exact owner-reviewed plan required");
+    }
 
     if(live){const reserved=await db.rpc("cos_holiday_native_reserved_v1",{p_unit:r.unit_key});if(reserved.error||reserved.data!==false)throw new Hold("native holiday reservation active or could not be verified");}
     if (live && !putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window is not due");
