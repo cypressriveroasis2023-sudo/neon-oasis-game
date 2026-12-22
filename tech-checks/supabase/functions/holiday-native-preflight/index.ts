@@ -88,6 +88,12 @@ Deno.serve(async(req:Request)=>{
  if(profile.error||profile.data?.length!==1||profile.data[0].role!=="owner"||profile.data[0].active!==true||profile.data[0].archived_at!=null)return reply({error:"active COS owner only"},403);
  try{
   const b=await req.json();
+  if(b?.action==="scope"){
+   require(typeof b.unit==="string"&&b.unit.length>0&&b.unit.length<=100&&b.unit===b.unit.trim().toUpperCase()&&Object.keys(b).length===2,"exact campaign unit required");
+   const q=await db.rpc("cos_holiday_native_operator_scope_v1",{p_owner:owner,p_unit:b.unit});
+   require(!q.error&&q.data?.unit===b.unit,q.error?.message??"current whole-unit scope unavailable");
+   return reply({...q.data,noSettingsWrites:true});
+  }
   if(b?.action==="approve"){
    require(b.confirm===true&&Array.isArray(b.receipts)&&b.receipts.length>0&&b.receipts.length<=16&&Object.keys(b).every(k=>["action","confirm","receipts"].includes(k)),"explicit owner approval and exact receipt list required");
    require(b.receipts.every((r:any)=>r&&uuid(r.preview_id)&&typeof r.digest==="string"&&/^[a-f0-9]{64}$/.test(r.digest)&&Object.keys(r).length===2),"exact preview IDs and fingerprints required");

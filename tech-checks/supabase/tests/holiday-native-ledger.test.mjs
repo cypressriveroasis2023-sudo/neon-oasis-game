@@ -122,6 +122,14 @@ test('owner approval is disabled by default; exact complete live-preview receipt
   const preview=(id,p,owner=token)=>val("select public.cos_holiday_native_preview_save_v1($1,'christmas_newyear_2026','UNIT A','123',$2,'S',1,$3,$4,$5)",[owner,id,a,p,new Date(now).toISOString()]);
   const approve=(items,owner=token)=>val("select public.cos_holiday_native_preview_approve_v1($1,$2)",[owner,items]);
   await role('service_role');
+  const scope=(who=token,unit='UNIT A')=>val("select public.cos_holiday_native_operator_scope_v1($1,$2)",[who,unit]);
+  await assert.rejects(scope(run),/owner scope service only/);
+  await assert.rejects(scope(token,'UNKNOWN'),/not in this holiday campaign/);
+  const originalScope=await scope();
+  assert.equal(originalScope.product,'123');assert.equal(originalScope.site,'S');assert.equal(originalScope.release_enabled,false);
+  assert.deepEqual(originalScope.cameras.map(c=>c.camera),[1,3]);assert.ok(originalScope.cameras.every(c=>c.eligible));
+  assert.equal(originalScope.hold_reason,null);assert.deepEqual(originalScope.runs,[]);
+  assert.ok(!JSON.stringify(originalScope).includes('serial-A'));
   await assert.rejects(preview(1,prepared(1,'serial-A','model-A'),run),/owner preview service only/);
   await assert.rejects(preview(1,prepared(1,'wrong','model-A')),/immutable baseline unavailable/);
   const x=await preview(1,prepared(1,'serial-A','model-A')), y=await preview(3,prepared(3,'serial-C','model-C'));
@@ -144,7 +152,16 @@ test('owner approval is disabled by default; exact complete live-preview receipt
   await db.exec('RESET ROLE');await db.exec("update public.camera_devices set connection_revision=1 where id=3");
   await role('service_role');const out=await approve(selected);assert.equal(out.status,'queued_not_applied');assert.equal(out.run_ids.length,2);
   assert.deepEqual(out.camera_ids.sort(),[1,3]);await assert.rejects(approve(selected),/already consumed/);
+  const queued=await scope();assert.equal(queued.restore_ready,true);assert.equal(queued.runs.length,2);
+  assert.ok(queued.runs.every(r=>r.phase==='ready'&&r.checked_at===null&&r.attempted.length===0&&r.product==='123'&&r.current_binding===true));
+  assert.deepEqual(queued.runs.map(r=>r.run_id).sort(),out.run_ids.sort());
+  assert.ok(!JSON.stringify(queued).includes('baseline'));assert.ok(!JSON.stringify(queued).includes(x.digest));
+  await db.exec('RESET ROLE');
+  await db.exec("update public.camera_devices set mhelp_product_id='9999' where id=3");
+  await role('service_role');const moved=await scope();
+  assert.equal(moved.product,null);assert.ok(moved.hold_reason);assert.equal(moved.runs.length,2);assert.ok(moved.runs.every(r=>!r.current_binding));
+  await db.exec('RESET ROLE');await db.exec("update public.camera_devices set mhelp_product_id='123' where id=3");await role('service_role');
   await db.exec('RESET ROLE');assert.equal(await val("select count(*)::int from app_private.holiday_native_camera_runs_v1 where phase='ready'"),2);
-  await role('authenticated');await assert.rejects(approve(selected),/permission denied/);
+  await role('authenticated');await assert.rejects(approve(selected),/permission denied/);await assert.rejects(scope(),/permission denied/);
  }finally{await db.close()}
 });

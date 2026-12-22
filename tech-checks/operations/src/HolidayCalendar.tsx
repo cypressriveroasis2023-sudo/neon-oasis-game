@@ -4,6 +4,7 @@
 // Desk: the month on the left, the holiday on the right. Phone: the month, then the holiday below it.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
+import HolidayNativeApproval from './HolidayNativeApproval';
 import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, prepareHoliday, putBackSite, saveHoliday, setHolidayCameras, testHoliday} from './holidayCal';
 import {addDays, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
 
@@ -193,14 +194,14 @@ export default function HolidayCalendar({owner}: Props) {
           {live && cams && <div className={'hcal-cams' + (cams.on ? ' on' : '')} aria-label='Camera changes'>
             <div className='hcal-cams-head'>
               <div><h4>Camera changes</h4>
-                <p>{cams.on ? 'On: COS switches each site at the times below and puts it back by itself.' : cams.some ? 'Partly on. Turn it on again, or stop it.' : 'Off: nothing on the cameras will change until this is on.'}</p></div>
+                <p>{cams.on ? 'Existing holiday jobs are enabled. This is not proof that any camera has been applied or restored.' : cams.some ? 'Partly on. Turn it on again, or stop it.' : 'Off: nothing on the cameras will change until this is on.'}</p></div>
               <span className={'hcal-chip ' + (cams.on ? 'green' : cams.some ? 'gold' : 'grey')}>{cams.on ? 'On' : cams.some ? 'Partly on' : 'Off'}</span>
             </div>
             <ul className='hcal-switches'>{cams.switches.map(w => <li key={w.what}><b>{w.what}</b><span>{w.when}</span><small>{w.retry}</small></li>)}</ul>
             <div className='hcal-actions'>
               <button type='button' className='hcal-gold' disabled={!!busy || checking} onClick={checkNow}>{busy === 'check' || checking ? 'Checking…' : 'Check now'}</button>
               {owner && !cams.on && <button type='button' className='hcal-go' disabled={!!busy}
-                onClick={() => arm === 'cams-on' ? void run('cams', () => setHolidayCameras(sel.label, true), 'Camera changes are on. COS switches each site at its time and puts it back by itself.') : setArm('cams-on')}>
+                onClick={() => arm === 'cams-on' ? void run('cams', () => setHolidayCameras(sel.label, true), 'Camera changes are on. Existing holiday jobs are enabled; verify individual camera results.') : setArm('cams-on')}>
                 {busy === 'cams' ? 'Turning on…' : arm === 'cams-on' ? 'Tap again to turn on' : 'Turn on camera changes'}</button>}
               {owner && cams.some && <button type='button' className='hcal-danger' disabled={!!busy}
                 onClick={() => arm === 'cams-off' ? void run('cams', () => setHolidayCameras(sel.label, false), 'Camera changes are off. Nothing more will switch.') : setArm('cams-off')}>
@@ -208,6 +209,7 @@ export default function HolidayCalendar({owner}: Props) {
             </div>
             <p className='hcal-quiet'>Check now reads every camera and Watchful site without changing anything{check ? '' : ', then shows each site below'}. Watchful entries for answered sites are kept up to date every 15 minutes.</p>
           </div>}
+          {owner && sel.label==='christmas_newyear_2026' && <HolidayNativeApproval key={sel.label} sites={sites}/> }
           {live && check && <div className={'hcal-check' + (check.pending ? ' pending' : problems.length ? ' bad' : ' ok')} role='status' aria-label='Check results'>
             <b>{check.pending ? 'Checking…' : `Checked ${centralWords(check.at)}`}</b>
             <span>{checkWords(check)}</span>

@@ -131,3 +131,56 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.cos_holiday_native_preview_approve_v1(uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.cos_holiday_native_preview_approve_v1(uuid,jsonb) TO service_role;
+
+-- Candidate owner display: derive the exact whole-unit set and return only
+-- operator-safe metadata. Do not expose a raw baseline, target host, serial,
+-- credentials, or another owner's private preview receipts. No device access.
+CREATE FUNCTION public.cos_holiday_native_operator_scope_v1(p_owner uuid,p_unit text)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE ids text[]; product text; site text; sites text[]; scope_hold text; cameras jsonb; runs jsonb; gate_on boolean; arming boolean;
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' OR NOT app_private.holiday_native_owner_v1(p_owner)
+ THEN RAISE EXCEPTION 'owner scope service only' USING ERRCODE='42501'; END IF;
+ IF p_unit IS NULL OR length(p_unit) NOT BETWEEN 1 AND 100 OR upper(trim(p_unit))<>p_unit THEN RAISE EXCEPTION 'exact unit required'; END IF;
+ SELECT array_agg(DISTINCT site_label ORDER BY site_label) INTO sites
+ FROM public.holiday_site_units WHERE holiday_label='christmas_newyear_2026' AND unit_key=p_unit AND coalesce(send_status,'')<>'removed';
+ IF coalesce(cardinality(sites),0)=0 AND NOT EXISTS(SELECT 1 FROM app_private.holiday_native_camera_runs_v1 WHERE holiday_label='christmas_newyear_2026' AND unit_key=p_unit)
+ THEN RAISE EXCEPTION 'unit is not in this holiday campaign'; END IF;
+ IF cardinality(sites)=1 THEN site:=sites[1]; ELSE scope_hold:='Current holiday site is missing or ambiguous'; END IF;
+ IF site IS NOT NULL AND ((SELECT count(*) FROM public.holiday_schedule_choices WHERE holiday_label='christmas_newyear_2026' AND unit_key=p_unit)<>1 OR NOT EXISTS(
+ SELECT 1 FROM public.holiday_schedule_choices WHERE holiday_label='christmas_newyear_2026' AND unit_key=p_unit AND site_label=site AND approved_at IS NOT NULL AND responded_at IS NOT NULL
+ AND choice IN ('closed_christmas','closed_both_holidays','closed_whole_break')))
+ THEN scope_hold:='No exact approved closed customer choice'; END IF;
+ SELECT array_agg(DISTINCT pid) INTO ids FROM (
+ SELECT mhelp_product_id pid FROM app_private.cos_mhelp_unit_link WHERE upper(trim(unit_key))=p_unit
+ UNION SELECT mhelp_product_id FROM public.camera_devices WHERE unit_key=p_unit AND activation_state='active' AND monitoring_enabled AND NOT coalesce(do_not_use,false)
+ ) x WHERE nullif(pid,'') IS NOT NULL;
+ IF cardinality(ids)=1 AND ids[1] ~ '^[0-9]+$' THEN product:=ids[1]; ELSE scope_hold:=coalesce(scope_hold,'Current mHelp product identity is missing or ambiguous'); END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('camera',d.id,'name',d.device_name,'model',d.device_model,
+ 'eligible',product IS NOT NULL AND public.cos_holiday_native_exact_target_v1(p_unit,product,d.id) IS NOT NULL) ORDER BY d.id),'[]'::jsonb) INTO cameras
+ FROM public.camera_devices d WHERE d.unit_key=p_unit AND d.activation_state='active' AND d.monitoring_enabled AND NOT coalesce(d.do_not_use,false);
+ IF jsonb_array_length(cameras) NOT BETWEEN 1 AND 16 THEN scope_hold:=coalesce(scope_hold,'Whole-unit monitoring camera count is missing or outside supported bounds');
+ ELSIF EXISTS(SELECT 1 FROM jsonb_array_elements(cameras) c WHERE c->>'eligible' IS DISTINCT FROM 'true')
+ THEN scope_hold:=coalesce(scope_hold,'One or more current monitoring cameras cannot be verified against the exact Field product'); END IF;
+ SELECT EXISTS(SELECT 1 FROM app_private.holiday_native_release_gate_v1 WHERE singleton AND enabled) INTO gate_on;
+ SELECT gate_on AND EXISTS(SELECT 1 FROM app_private.holiday_native_worker_heartbeat_v1 WHERE source='restore' AND observed_at>now()-interval '3 minutes')
+ AND EXISTS(SELECT 1 FROM cron.job WHERE jobname='cos-holiday-native-restore-v1' AND active AND schedule='* * * * *' AND trim(command)='select public.cos_holiday_native_dispatch_v1(''restore'');')
+ AND EXISTS(SELECT 1 FROM cron.job WHERE jobname='cos-holiday-native-apply-v1' AND active AND schedule='* * * * *' AND trim(command)='select public.cos_holiday_native_dispatch_v1(''apply'');')
+ INTO arming;
+ -- The journal and checked_at come from the persisted worker, not the UI.
+ -- Preserve historical errors even if restoration subsequently succeeded.
+ SELECT coalesce(jsonb_agg(jsonb_build_object('run_id',r.run_id,'camera',r.camera_id,'product',r.product_id,'site',r.site_label,'phase',r.phase,
+ 'window',r.prepared->'window','approved_at',r.approved_at,'checked_at',r.checked_at,'updated_at',r.updated_at,
+ 'current_binding',coalesce((t.target->>'connectionRevision')::bigint=r.connection_revision AND r.prepared->'identity'=
+ jsonb_build_object('camera',r.camera_id,'product',r.product_id,'unit',r.unit_key,'serial',trim(t.target->>'serial'),'model',trim(t.target->>'model'),'port',(t.target->>'port')::int),false),
+ 'attempted',r.journal->'attempted','applied',r.journal->'applied','restored',r.journal->'restored',
+ 'apply_error',r.journal->>'error' IS NOT NULL,'restore_error_count',jsonb_array_length(r.journal->'restoreErrors'),
+ 'last_result',CASE WHEN r.last_result IN ('active','restored','held','needs_attention') THEN r.last_result ELSE NULL END) ORDER BY r.start_at DESC,r.camera_id),'[]'::jsonb) INTO runs
+ FROM app_private.holiday_native_camera_runs_v1 r
+ CROSS JOIN LATERAL (SELECT public.cos_holiday_native_exact_target_v1(r.unit_key,r.product_id,r.camera_id) AS target) t
+ WHERE r.holiday_label='christmas_newyear_2026' AND r.unit_key=p_unit;
+ RETURN jsonb_build_object('unit',p_unit,'product',product,'site',site,'hold_reason',scope_hold,'cameras',cameras,'runs',runs,
+ 'release_enabled',gate_on,'restore_ready',arming,'observed_at',clock_timestamp());
+END $$;
+REVOKE ALL ON FUNCTION public.cos_holiday_native_operator_scope_v1(uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.cos_holiday_native_operator_scope_v1(uuid,text) TO service_role;

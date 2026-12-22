@@ -8,8 +8,8 @@ const counts=(o={})=>({sites:84,sent:0,left_out:5,answered:0,waiting:84,closed:0
 const H=(o)=>({label:'memorial_day_2027',name:'Memorial Day',holiday_date:'2027-05-31',start_local:'2027-05-30T18:00:00',end_local:'2027-06-01T07:00:00',send_on:'2027-05-10',reminder_on:'2027-05-24',answer_by:'2027-05-26',
   status:'planned',legacy:false,cameras_on:true,prepared_at:null,notified_ready_at:null,approved_by:null,approved_at:null,sent_at:null,reminded_at:null,apply_report_at:null,restore_report_at:null,window_text:'Sun May 30, 6:00 PM through Tue Jun 1, 7:00 AM',notes:null,counts:counts(),...o});
 
-async function mount(page,{holidays,role='owner',legacySites=null}={}) {
-  const state={errors:[],cal:[],camsOn:false,checks:0,putback:{}};
+async function mount(page,{holidays,role='owner',legacySites=null,native=null}={}) {
+  const state={errors:[],cal:[],native:[],camsOn:false,checks:0,putback:{}};
   page.on('pageerror',error=>state.errors.push(error.message));
   let list=holidays??[
     H({label:'christmas_newyear_2026',name:'Christmas and New Year',holiday_date:'2026-12-25',start_local:'2026-12-24T18:00:00',end_local:'2027-01-02T07:00:00',send_on:'2026-12-10',reminder_on:'2026-12-18',answer_by:'2026-12-18',status:'approved',legacy:true,sent_at:'x',counts:counts({sites:91,sent:91,answered:43,waiting:48,closed:24,normal:19,own_times:8})}),
@@ -26,6 +26,11 @@ async function mount(page,{holidays,role='owner',legacySites=null}={}) {
     if(url.origin===origin)return route.continue();
     const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, content-type'};
     if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    if(url.pathname.endsWith('/functions/v1/holiday-native-preflight')){
+      const body=request.postDataJSON();state.native.push(body);
+      if(!native)return route.fulfill({status:404,headers,json:{error:'Not deployed'}});
+      const result=await native(body,state);return route.fulfill({headers,status:result.status??200,json:result.json});
+    }
     if(url.pathname.endsWith('/functions/v1/holiday-cal')){
       const body=request.postDataJSON();state.cal.push(body);
       if(body.action==='list')return route.fulfill({headers,json:{ok:true,today:'2026-12-20',holidays:list}});
@@ -203,4 +208,56 @@ test('Christmas: a site that is open after all is put back to normal with two ta
   await fits(app);
   await harvey.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('putback-done.png')});
   expect(state.errors).toEqual([]);
+});
+
+
+// The verified workflow uses only synthetic server receipts; no external connections.
+const nativeSites=[{site:'Fixture Site',status:'sent',contacts:[],sent_at:'x',note:null,units:['SOLARSPOTTER 014'],answer:{choice:'closed_christmas',text:'Closed',by:'A',email:null,at:'x'},own:null,watchful:null,cameras:null}];
+const nw={start:Date.parse('2026-12-24T00:00:00Z'),end:Date.parse('2026-12-26T13:00:00Z'),zone:'America/Chicago',eventId:'synthetic-event',project:'00000000-0000-4000-8000-000000000001'};
+const week=Object.fromEntries(Array.from({length:7},(_,i)=>[i,['00:00:00-23:59:59']]));
+const ids=[183,184];
+const sscope=(o={})=>({unit:'SOLARSPOTTER 014',product:'2233381',site:'Fixture Site',hold_reason:null,cameras:ids.map((camera,i)=>({camera,name:'Camera '+(i+1),model:'Fixture Alibi',eligible:true})),runs:[],release_enabled:false,restore_ready:false,observed_at:'2026-12-20T18:00:00Z',...o});
+const rid=id=>'00000000-0000-4000-8000-000000000'+id;
+const receipt=(camera,o={})=>({preview_id:rid(camera),digest:String(camera===183?'a':'b').repeat(64),unit:'SOLARSPOTTER 014',product:'2233381',camera,site:'Fixture Site',expires_at:'2026-12-20T18:15:00Z',window:nw,normal:week,holiday:week,warnings:['sound','light'],status:'preview_only',watchfulMode:'Auto',...o});
+const run=(camera,phase,o={})=>({run_id:rid(camera+100),camera,product:'2233381',site:'Fixture Site',phase,window:nw,approved_at:'2026-12-20T18:00:00Z',checked_at:null,current_binding:true,updated_at:'2026-12-20T18:00:00Z',attempted:[],applied:[],restored:[],apply_error:false,restore_error_count:0,last_result:null,...o});
+const openNative=async app=>{await app.getByRole('button',{name:/Christmas and New Year/}).first().click();const p=app.getByRole('region',{name:'Verified holiday camera approval'});await p.getByLabel('Verified holiday unit').selectOption('SOLARSPOTTER 014');await p.getByRole('button',{name:'Read exact unit & status'}).click();return p};
+test('native release disabled: exact unit roster and every read-only preview visible, no approval',async({page},info)=>{
+ const {app,state}=await mount(page,{legacySites:nativeSites,native:b=>({json:b.action==='scope'?sscope():receipt(b.camera)})});
+ const p=await openNative(app);await expect(p).toContainText('Product 2233381');await expect(p).toContainText('Native release disabled');
+ await p.getByRole('button',{name:'Preview all monitoring cameras'}).click();await expect(p).toContainText('2/2 exact preview receipts');
+ await expect(p).toContainText('Watchful · verified existing Armed event');await expect(p).toContainText('Camera 1 · ID 183');
+ await expect(p.getByRole('button',{name:'Approve exact unit & queue'})).toBeDisabled();
+ expect(state.native).toEqual([{action:'scope',unit:'SOLARSPOTTER 014'},...ids.map(camera=>({action:'preview',unit:'SOLARSPOTTER 014',product:'2233381',camera,phase:'apply_christmas'}))]);
+ await fits(app);await p.screenshot({path:info.outputPath('holiday-native-preview.png')});expect(state.errors).toEqual([]);
+});
+test('missing, mismatched or expired camera receipt holds approval even when release ready',async({page})=>{
+ const {app,state}=await mount(page,{legacySites:nativeSites,native:b=>b.action==='scope'?{json:sscope({release_enabled:true,restore_ready:true})}:b.camera===184?{status:409,json:{why:'camera baseline differs'}}:{json:receipt(183,{expires_at:'2026-12-20T17:59:00Z'})}});
+ const p=await openNative(app);await p.getByRole('button',{name:'Preview all monitoring cameras'}).click();
+ await expect(p).toContainText('camera baseline differs');await expect(p).toContainText('1/2 exact preview receipts');await expect(p.getByRole('button',{name:'Approve exact unit & queue'})).toBeDisabled();expect(state.native.filter(x=>x.action==='approve')).toHaveLength(0);
+});
+test('explicit owner approval sends only the complete receipt list; fresh ledger distinguishes queued and restored after error',async({page},info)=>{
+ let approved=false;
+ const {app,state}=await mount(page,{legacySites:nativeSites,native:b=>{
+  if(b.action==='scope')return {json:sscope({release_enabled:true,restore_ready:true,observed_at:approved?'2026-12-24T00:01:00Z':'2026-12-20T18:00:00Z',runs:approved?[run(183,'ready'),run(184,'restored',{checked_at:'2026-12-24T00:00:30Z',attempted:['intrusionPlan','intrusionLink'],applied:['intrusionPlan','intrusionLink'],restored:['intrusionPlan','intrusionLink'],apply_error:true})]:[]})};
+  if(b.action==='preview')return {json:receipt(b.camera)};
+  approved=true;return {json:{status:'queued_not_applied',unit:'SOLARSPOTTER 014',product:'2233381',camera_ids:ids,run_ids:ids.map(id=>rid(id+100)),window:nw,approved_at:'2026-12-20T18:00:00Z'}};
+ }});
+ const p=await openNative(app);await p.getByRole('button',{name:'Preview all monitoring cameras'}).click();await expect(p).toContainText('2/2 exact preview receipts');
+ const approve=p.getByRole('button',{name:'Approve exact unit & queue'});await expect(approve).toBeDisabled();
+ await p.getByRole('checkbox').check();await expect(approve).toBeEnabled();await approve.click();
+ await expect(p).toContainText('Complete unit queue recorded');await expect(p).toContainText('Queued · not applied');await expect(p).toContainText('Restored · apply failed');
+ expect(state.native.filter(x=>x.action==='approve')).toEqual([{action:'approve',confirm:true,receipts:ids.map(camera=>({preview_id:receipt(camera).preview_id,digest:receipt(camera).digest}))}]);
+ await expect(p.getByRole('button',{name:'Preview all monitoring cameras'})).toBeDisabled();await fits(app);await p.screenshot({path:info.outputPath('holiday-native-status.png')});
+});
+test('lost queue reply never reports success or retries, and incomplete readback is not green',async({page})=>{
+ let requested=false;
+ const {app,state}=await mount(page,{legacySites:nativeSites,native:b=>{
+  if(b.action==='scope')return {json:sscope({release_enabled:true,restore_ready:true,runs:requested?[run(183,'active',{checked_at:null,applied:['intrusionPlan']}),run(184,'needs_attention',{restore_error_count:1,attempted:['intrusionPlan']})]:[]})};
+  if(b.action==='preview')return {json:receipt(b.camera)};
+  requested=true;return {status:502,json:{error:'response lost'}};
+ }});
+ const p=await openNative(app);await p.getByRole('button',{name:'Preview all monitoring cameras'}).click();await expect(p).toContainText('2/2 exact preview receipts');
+ await p.getByRole('checkbox').check();await p.getByRole('button',{name:'Approve exact unit & queue'}).click();
+ await expect(p).toContainText('Approval was not confirmed');await expect(p.getByText('Needs attention · outcome not confirmed',{exact:true})).toHaveCount(2);
+ await expect(p.getByRole('button',{name:'Approve exact unit & queue'})).toBeDisabled();expect(state.native.filter(x=>x.action==='approve')).toHaveLength(1);
 });

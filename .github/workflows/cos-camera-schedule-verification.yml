@@ -5,6 +5,11 @@ on:
       - 'tech-checks/operations/src/CosBoardLanding.tsx'
       - 'tech-checks/operations/src/cosBoard/**'
       - 'tech-checks/operations/src/cameraSettings.ts'
+      - 'tech-checks/operations/src/HolidayCalendar.tsx'
+      - 'tech-checks/operations/src/HolidayNativeApproval.tsx'
+      - 'tech-checks/operations/src/holidayNative.ts'
+      - 'tech-checks/operations/src/holidayCalendar.css'
+      - 'tech-checks/operations/tests/holiday-*.mjs'
       - 'tech-checks/operations/src/matchWatchful.ts'
       - 'tech-checks/operations/src/sdCards.ts'
       - 'tech-checks/operations/tests/camera-schedule-cards.browser.spec.mjs'
@@ -48,6 +53,8 @@ jobs:
           tests/camera-settings-verification.test.mjs
           tests/schedule-comparison-database.test.mjs
           tests/match-watchful.test.mjs
+          tests/holiday-calendar.test.mjs
+          tests/holiday-native-ui.test.mjs
       - name: Verify holiday recovery and owner approval without live devices
         run: >-
           node --experimental-strip-types --test --test-concurrency=1
@@ -62,7 +69,7 @@ jobs:
         run: node ../../.github/scripts/verify-cos-build-artifact.mjs
       - run: node node_modules/@playwright/test/cli.js install --with-deps chromium
       - name: Verify camera cards on phone and desktop
-        run: npm run test:browser -- tests/camera-schedule-cards.browser.spec.mjs --workers=2 --retries=0
+        run: npm run test:browser -- tests/camera-schedule-cards.browser.spec.mjs tests/holiday-calendar.browser.spec.mjs --workers=2 --retries=0
       - name: Preserve schedule verification evidence
         if: always()
         uses: actions/upload-artifact@v4
