@@ -83,3 +83,15 @@ test("apply is window-bounded; failure and end time leave restoration due", () =
   assert.equal(due(end+1,now,end,false,false),"hold");
   assert.equal(due(now,now,now,false,true),"restore");
 });
+
+test("058 Cam 3 style firmware compacting of already-all-day weekend slots permits exact baseline restoration",()=>{
+  const p=prepare(site(),readings(),now)[0], observed=structuredClone(p.holiday.intrusionLink);
+  for(const action of observed.Actions){const ds=action.ActID===28?action.ActParam.AudioCustomInfo.Days:action.ActID===29?action.ActParam.LightCustomInfo.LightWeekPlanInfo.Days:null;if(!ds)continue;for(const d of ds)if(d.TimeSectionInfos.length>1){d.TimeSectionInfos=d.TimeSectionInfos.slice(0,1);d.Num=1;}}
+  assert.equal(pageState(p,"intrusionLink",observed),"holiday");
+  assert.equal(mutation(p,"intrusionLink",observed,"restore",true).action,"write");
+  assert.ok(M.same(mutation(p,"intrusionLink",observed,"restore",true).data,p.baseline.intrusionLink));
+  const changed=structuredClone(observed);changed.Actions[0].ActParam.AudioID=44;
+  assert.equal(pageState(p,"intrusionLink",changed),"unknown");
+  const bad=structuredClone(observed);const a=bad.Actions.find(x=>x.ActID===28);a.ActParam.TimeMode=1;
+  assert.equal(pageState(p,"intrusionLink",bad),"unknown");
+});
