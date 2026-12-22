@@ -172,7 +172,12 @@ test('three-camera approval, durable claims, native/legacy readback and independ
   assert.equal(writes.length,0);
   await db.exec('RESET ROLE');await db.exec('update app_private.holiday_native_release_gate_v1 set enabled=true');await role('service_role');
   const runOne=async(source)=>{
-    const run=await val('select public.cos_holiday_native_claim_v1($1)',[source]);assert.ok(run);
+    const run=await val('select public.cos_holiday_native_claim_v1($1)',[source]);
+    if(!run){
+      await db.exec('RESET ROLE');
+      const evidence=await q("select camera_id,phase,start_at,end_at,lease_until,clock_timestamp() as db_now from app_private.holiday_native_camera_runs_v1 order by camera_id");
+      assert.fail(source+' claim unexpectedly missing: '+JSON.stringify(evidence));
+    }
     const id=Number(run.camera_id),cam=cameras.get(id),p=run.prepared,journal=run.journal;
     assert.ok(cam);assert.equal(await val('select public.cos_holiday_native_claim_v1($1)',[source]),null);
     const persist=(next,final=null)=>val('select public.cos_holiday_native_save_v1($1,$2,$3,$4,null)',[run.run_id,run.revision,next,final]);
@@ -194,6 +199,22 @@ test('three-camera approval, durable claims, native/legacy readback and independ
       }};
     const outcome=await Native.execute(p,journal,adapter,source);
     assert.equal(outcome,source==='apply'?'active':'restored');assert.equal(await persist(journal,outcome),true);
+    // A terminal save releases at PostgreSQL now(); the claim deliberately
+    // uses a strict lease_until < clock_timestamp() guard. Fast PGlite runners
+    // can execute the next statement in the very same millisecond. Verify the
+    // terminal phase and released lease first, then wait ONLY for the database
+    // clock to cross that exact boundary (never retry a failed claim or wait
+    // for a still-live 180s writer lease).
+    await db.exec('RESET ROLE');
+    const [released]=await q("select phase,lease_until<=clock_timestamp() as released,lease_until<clock_timestamp() as strictly_past from app_private.holiday_native_camera_runs_v1 where run_id=$1",[run.run_id]);
+    assert.equal(released.phase,outcome);assert.equal(released.released,true);
+    let past=released.strictly_past;
+    for(let i=0;!past&&i<20;i++){
+      await new Promise(resolve=>setTimeout(resolve,2));
+      past=await val("select lease_until<clock_timestamp() from app_private.holiday_native_camera_runs_v1 where run_id=$1",[run.run_id]);
+    }
+    assert.equal(past,true,'terminal release boundary must pass before next claim');
+    await role('service_role');
   };
   for(let i=0;i<3;i++)await runOne('apply');
   assert.equal(writes.length,6);assert.ok((await scope()).runs.every(x=>x.phase==='active'&&x.applied.length===2&&!x.apply_error));
@@ -201,8 +222,11 @@ test('three-camera approval, durable claims, native/legacy readback and independ
   assert.equal(writes.length,6);
   // Advance only the fixture clocks/immutable window to model the scheduled end.
   // This is NOT a production ledger edit or a wall-clock 30-minute observation.
-  await new Promise(resolve=>setTimeout(resolve,Math.max(0,start+1500-Date.now())));
-  await db.exec('RESET ROLE');const fixtureEnd=Date.now()-1000;
+  await new Promise(resolve=>setTimeout(resolve,Math.max(0,start+2000-Date.now())));
+  await db.exec('RESET ROLE');
+  const dbNow=Number(await val("select floor(extract(epoch from clock_timestamp())*1000)::bigint"));
+  const fixtureEnd=Math.min(Date.now(),dbNow)-1000;
+  assert.ok(fixtureEnd>start,'fixture end must follow the original start');
   await q("update app_private.holiday_native_camera_runs_v1 set end_at=to_timestamp($1::numeric/1000),prepared=jsonb_set(prepared,'{window,end}',to_jsonb($1::numeric)),lease_until=now()-interval '1 second'",[fixtureEnd]);
   await db.exec('update app_private.holiday_native_release_gate_v1 set enabled=false');
   await role('service_role');for(let i=0;i<3;i++)await runOne('restore');
