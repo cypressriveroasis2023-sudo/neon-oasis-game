@@ -13,9 +13,10 @@ CREATE TABLE app_private.holiday_native_camera_runs_v1 (
   revision bigint NOT NULL DEFAULT 0, lease_until timestamptz NOT NULL DEFAULT '-infinity',
   checked_at timestamptz, last_result text, updated_at timestamptz NOT NULL DEFAULT now(),
   CHECK (jsonb_typeof(prepared)='object' AND jsonb_typeof(approval)='object'),
-  CHECK (prepared #>> '{identity,camera}' = camera_id::text AND prepared #>> '{identity,unit}'=unit_key AND prepared #>> '{identity,product}'=product_id),
-  CHECK ((prepared #>> '{window,start}')::numeric=extract(epoch from start_at)*1000 AND (prepared #>> '{window,end}')::numeric=extract(epoch from end_at)*1000),
-  CHECK (prepared #>> '{window,project}'=approval->>'project' AND prepared #>> '{window,eventId}'=approval->>'eventId' AND prepared #>> '{window,zone}'=approval->>'zone'),
+  CHECK (prepared #>> '{identity,camera}' IS NOT DISTINCT FROM camera_id::text AND prepared #>> '{identity,unit}' IS NOT DISTINCT FROM unit_key AND prepared #>> '{identity,product}' IS NOT DISTINCT FROM product_id),
+  CHECK ((prepared #>> '{window,start}')::numeric IS NOT DISTINCT FROM extract(epoch from start_at)*1000 AND (prepared #>> '{window,end}')::numeric IS NOT DISTINCT FROM extract(epoch from end_at)*1000),
+  CHECK (nullif(approval->>'project','') IS NOT NULL AND nullif(approval->>'eventId','') IS NOT NULL AND nullif(approval->>'zone','') IS NOT NULL AND prepared #>> '{window,project}' IS NOT DISTINCT FROM approval->>'project' AND prepared #>> '{window,eventId}' IS NOT DISTINCT FROM approval->>'eventId' AND prepared #>> '{window,zone}' IS NOT DISTINCT FROM approval->>'zone'),
+  CHECK (jsonb_typeof(prepared->'baseline') IS NOT DISTINCT FROM 'object' AND jsonb_typeof(prepared->'target') IS NOT DISTINCT FROM 'object' AND prepared->'baseline' ?& ARRAY['intrusionPlan','intrusionLink'] AND prepared->'target' ?& ARRAY['intrusionPlan','intrusionLink']),
   UNIQUE(holiday_label,camera_id,start_at,end_at)
 );
 ALTER TABLE app_private.holiday_native_camera_runs_v1 ENABLE ROW LEVEL SECURITY;
@@ -60,6 +61,13 @@ BEGIN
  -- Serialise the candidate worker across all cameras initially. Never claim a
  -- second camera while a previous request can still be on the wire.
  IF EXISTS(SELECT 1 FROM app_private.holiday_native_camera_runs_v1 WHERE lease_until>=n) THEN RETURN NULL; END IF;
+ -- A completely missed window with no attempted device operation expires as
+ -- held. An expired run with an attempted operation remains reserved for restoration.
+ UPDATE app_private.holiday_native_camera_runs_v1 SET phase='held',last_result='window expired before any camera write',updated_at=n
+ WHERE phase IN ('ready','applying') AND end_at<=n AND lease_until<n
+ AND journal->'attempted'='[]'::jsonb AND journal->'applied'='[]'::jsonb;
+ IF p_source='apply' AND EXISTS(SELECT 1 FROM app_private.holiday_native_camera_runs_v1 q
+ WHERE q.phase IN ('applying','active','restoring') AND (q.end_at<=n OR q.journal->>'error' IS NOT NULL OR q.phase='restoring')) THEN RETURN NULL; END IF;
  SELECT * INTO r FROM app_private.holiday_native_camera_runs_v1 q
  WHERE q.lease_until<n AND (
   (p_source='apply' AND q.phase IN ('ready','applying') AND q.start_at<=n AND n<q.end_at AND q.journal->>'error' IS NULL)
@@ -91,15 +99,26 @@ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE n int;
 BEGIN
  IF current_setting('role',true) IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'service only' USING ERRCODE='42501'; END IF;
- IF jsonb_typeof(p_journal->'attempted')<>'array' OR jsonb_typeof(p_journal->'applied')<>'array' OR jsonb_typeof(p_journal->'restored')<>'array' OR jsonb_typeof(p_journal->'restoreErrors')<>'array' THEN RETURN false; END IF;
+ IF jsonb_typeof(p_journal) IS DISTINCT FROM 'object'
+ OR NOT (p_journal ? 'error')
+ OR jsonb_typeof(p_journal->'error') NOT IN ('null','string')
+ OR jsonb_typeof(p_journal->'attempted') IS DISTINCT FROM 'array'
+ OR jsonb_typeof(p_journal->'applied') IS DISTINCT FROM 'array'
+ OR jsonb_typeof(p_journal->'restored') IS DISTINCT FROM 'array'
+ OR jsonb_typeof(p_journal->'restoreErrors') IS DISTINCT FROM 'array' THEN RETURN false; END IF;
+ IF EXISTS (SELECT 1 FROM unnest(ARRAY['attempted','applied','restored']) k
+ WHERE NOT ('["intrusionPlan","intrusionLink"]'::jsonb @> (p_journal->k))
+ OR jsonb_array_length(p_journal->k)<>(SELECT count(DISTINCT j.value) FROM jsonb_array_elements(p_journal->k) j))
+ OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_journal->'restoreErrors') j WHERE jsonb_typeof(j.value)<>'string')
+ THEN RETURN false; END IF;
  UPDATE app_private.holiday_native_camera_runs_v1 r SET journal=p_journal,
  phase=coalesce(p_final,r.phase),last_result=left(p_result,200),checked_at=CASE WHEN p_final IN ('active','restored') THEN now() ELSE r.checked_at END,
  lease_until=CASE WHEN p_final IS NULL THEN r.lease_until ELSE now() END,updated_at=now()
  WHERE r.run_id=p_run AND r.revision=p_revision AND r.lease_until>now()
  AND r.phase IN ('applying','restoring')
- AND p_journal->'attempted' @> r.journal->'attempted' AND p_journal->'applied' @> r.journal->'applied' AND p_journal->'restored' @> r.journal->'restored'
- AND p_journal->'restoreErrors' @> r.journal->'restoreErrors'
- AND (r.journal->>'error' IS NULL OR p_journal->>'error'=r.journal->>'error')
+ AND (p_journal->'attempted') @> (r.journal->'attempted') AND (p_journal->'applied') @> (r.journal->'applied') AND (p_journal->'restored') @> (r.journal->'restored')
+ AND (p_journal->'restoreErrors') @> (r.journal->'restoreErrors')
+ AND (r.journal->>'error' IS NULL OR (p_journal->>'error')=(r.journal->>'error'))
  AND (p_final IS NULL OR (r.phase='applying' AND p_final IN ('active','restoring','held')) OR (r.phase='restoring' AND p_final IN ('restored','needs_attention','restoring')))
  AND (p_final IS DISTINCT FROM 'held' OR jsonb_array_length(p_journal->'attempted')=0)
  AND (p_final IS DISTINCT FROM 'active' OR (p_journal->>'error' IS NULL AND jsonb_array_length(p_journal->'applied')=2))
