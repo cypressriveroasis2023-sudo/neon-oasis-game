@@ -44,7 +44,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  WHERE holiday_label=p_label AND site_label=p_site AND event_name=p_approval->>'eventName' AND live
  ORDER BY observed_at DESC,id DESC LIMIT 1) e WHERE e.action IN ('added','kept')
  AND e.watchful_event_id=p_approval->>'eventId' AND e.watchful_project_id=p_approval->>'project'
- AND e.start_local=p_approval->>'startLocal' AND e.end_local=p_approval->>'endLocal')
+ AND e.start_local::timestamp=(p_approval->>'startLocal')::timestamp AND e.end_local::timestamp=(p_approval->>'endLocal')::timestamp)
 $$;
 REVOKE ALL ON FUNCTION app_private.holiday_native_source_v1(text,text,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
@@ -67,6 +67,8 @@ BEGIN
  OR p_prepared->'legacy' IS NULL OR p_prepared->'normal' IS NULL OR p_prepared->'holiday' IS NULL
  OR (p_prepared #>> '{window,start}') IS NULL OR (p_prepared #>> '{window,end}') IS NULL
  OR (p_prepared #>> '{window,start}')::numeric>= (p_prepared #>> '{window,end}')::numeric
+ OR (p_prepared #>> '{window,start}')::numeric IS DISTINCT FROM extract(epoch FROM ((p_approval->>'startLocal')::timestamp AT TIME ZONE (p_approval->>'zone')))*1000
+ OR (p_prepared #>> '{window,end}')::numeric IS DISTINCT FROM extract(epoch FROM ((p_approval->>'endLocal')::timestamp AT TIME ZONE (p_approval->>'zone')))*1000
  OR to_timestamp((p_prepared #>> '{window,start}')::numeric/1000)<=n
  OR p_prepared #>> '{window,project}' IS DISTINCT FROM p_approval->>'project'
  OR p_prepared #>> '{window,eventId}' IS DISTINCT FROM p_approval->>'eventId'
