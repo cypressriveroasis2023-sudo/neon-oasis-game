@@ -78,13 +78,45 @@ export function prepare(site: Site, readings: Reading[], now: number): Prepared[
   });
 }
 
+/** The firmware may expand or compact trailing explicitly disabled midnight
+ * slots on either side, including days already armed for all 24 hours.
+ * Compare every other field and every common slot exactly; never ignore a
+ * differing active slot or a changed unrelated action. */
+export function warningPaddingEquivalent(left: any, right: any): boolean {
+  if (M.same(left, right)) return true;
+  if (!Array.isArray(left?.Actions) || !Array.isArray(right?.Actions) ||
+      left.Actions.length !== right.Actions.length) return false;
+  const a = structuredClone(left), b = structuredClone(right);
+  const named = (x: any) => Number(x?.ActID) === 28 ? x.ActParam?.AudioCustomInfo?.Days :
+    Number(x?.ActID) === 29 ? x.ActParam?.LightCustomInfo?.LightWeekPlanInfo?.Days : undefined;
+  for (let i=0; i<a.Actions.length; i++) {
+    if (Number(a.Actions[i]?.ActID) !== Number(b.Actions[i]?.ActID)) return false;
+    const ad=named(a.Actions[i]), bd=named(b.Actions[i]);
+    if (ad === undefined && bd === undefined) continue;
+    if (!Array.isArray(ad) || !Array.isArray(bd) || ad.length !== bd.length) return false;
+    for (let j=0; j<ad.length; j++) {
+      const x=ad[j], y=bd[j], xx=x?.TimeSectionInfos, yy=y?.TimeSectionInfos;
+      if (Number(x?.ID)!==Number(y?.ID) || !Array.isArray(xx)||!Array.isArray(yy) ||
+          Number(x.Num)!==xx.length || Number(y.Num)!==yy.length ||
+          xx.length<1 || yy.length<1 || xx.length>4 || yy.length>4) return false;
+      if (xx.length===yy.length) continue;
+      const n=Math.min(xx.length,yy.length), longer=xx.length>yy.length?x:y;
+      if (!longer.TimeSectionInfos.slice(n).every((slot:any)=>
+        M.enabled(slot.Enabled)===false&&slot.Begin==="24:00:00"&&slot.End==="24:00:00")) return false;
+      longer.TimeSectionInfos.length=n;
+      longer.Num=typeof longer.Num==="string"?String(n):n;
+    }
+  }
+  return M.same(a,b);
+}
+
 /** A normal page must be completely unchanged, not merely have similar hours.
- * The holiday warning payload may be expanded by the device using disabled slots. */
+ * Holiday readback may expand or compact only trailing disabled slots. */
 export function pageState(plan: Prepared, page: Page, observed: unknown):
     "normal" | "holiday" | "unknown" {
   if (M.same(observed, plan.baseline[page])) return "normal";
   if (page === "intrusionPlan" ? M.same(observed, plan.holiday[page]) :
-      M.outputsMatch(observed, ALL_DAY, plan.holiday[page])) return "holiday";
+      (M.outputsMatch(observed, ALL_DAY) && warningPaddingEquivalent(observed, plan.holiday[page]))) return "holiday";
   return "unknown";
 }
 
