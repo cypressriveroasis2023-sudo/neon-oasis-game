@@ -34,7 +34,13 @@ jobs:
         with:
           name: cos-sd-report-link-build
           path: /tmp/sd-link-build.patch
+      # Playwright 1.51.1 hangs during test discovery on Node 24.
+      # Keep the reviewed build/artifact on Node 24; use the Operations browser runtime only here.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - working-directory: tech-checks/operations
         run: npx playwright install --with-deps chromium
       - working-directory: tech-checks/operations
+        timeout-minutes: 10
         run: npm run test:browser -- tests/cos-board-landing.browser.spec.mjs --grep 'dated SD report link|SD cards tab shows service calls first|SD playback pilot shows' --project=mobile-390
