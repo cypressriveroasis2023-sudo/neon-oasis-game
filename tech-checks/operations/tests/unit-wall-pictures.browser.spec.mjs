@@ -11,15 +11,19 @@ const inBoard = (host, fn, input) => host.evaluate((el,[src,arg]) => (0,eval)('(
 const click = (host, selector) => inBoard(host,(root,s) => root.querySelector(s).click(),selector);
 const width = (host, selector) => inBoard(host,(root,s) => root.querySelector(s)?.naturalWidth || 0,selector);
 const preview = '#list .row .unit-thumb img';
-const picture = '#panel #unitPicture img';
+const picture = '#panel #unitPicture .pic-frame img';
 const refresh = '#panel #unitPicture .pic-refresh';
+const refreshAll = '#panel #unitPicture .pic-refresh-all';
+const chooseCamera = (host,index) => inBoard(host,(root,i)=>root.querySelectorAll('#unitPicture .pic-choice')[i].click(),index);
+const thumbnails = host => inBoard(host,root=>[...root.querySelectorAll('#unitPicture .pic-choice')].map(b=>b.querySelector('img')?.naturalWidth || 0));
+const health = host => inBoard(host,root=>[...root.querySelectorAll('#unitPicture .pic-choice .pic-health')].map(s=>s.textContent.trim()));
 const age = host => inBoard(host,root => root.querySelector('#unitPicture .pic-time')?.textContent || '');
 const avig = (device, unit, number, port) => ({
   device, unit, port, camera:'Camera '+number, at:fresh, src:'direct',
   url:storage+'avigilon/'+device+'-'+port+'.jpg?token=fixture',
 });
 
-async function setup(page, {alibi=false, denied=false, mismatch=false, recon=false, backup=false, automatic=''}={}) {
+async function setup(page, {alibi=false, denied=false, mismatch=false, recon=false, backup=false, degraded=false, four=false, automatic=''}={}) {
   const unit = recon ? 'RII010' : alibi ? 'HELIOS 012' : 'CAMV 013';
   const shop=automatic==='shop', held=automatic==='held';
   const rows = [{
@@ -65,6 +69,10 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
   const server = {shots:[], requests:[], reads:[], events:[], fail:false, hold:null};
   const other = avig(902,'CAM V 0130',1,1400);
   const first = avig(901,'CAM V 013',1,1400), second = avig(901,'CAM V 013',2,1500);
+  if(degraded){
+    first.at=new Date(Date.parse(fresh)-4*3600000).toISOString();
+    second.url=null;
+  }
   const alarm = {...first,src:'watchful',port:0,url:storage+'watchful/901-abcdef01-1-'+Date.parse(fresh)/1000+'.jpg?token=fixture'};
   const detector = {id:701,device:'A1',name:'Detector 1',unit:'RII010 - Fixture yard',kind:'routine',at:fresh};
   server.recons=[{...detector,device:'B1',unit:'RII0100 - Fixture yard',id:700},detector];
@@ -80,6 +88,7 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
     if (denied) return reply({error:'Access denied.'},403);
     if (req.action==='read') return reply({cameras:alibi?[camera]:[]});
     if (req.action==='avigs') {
+      if(four) return reply({avigs:[other,second,first,avig(901,'CAM V 013',4,1700),avig(901,'CAM V 013',3,1600)]});
       if (alibi||mismatch||recon) return reply({avigs:[other]});
       if (backup) return reply({avigs:second.at===fresh?[other,alarm]:[other,first,second]});
       return reply({avigs:[other,second,first]});
@@ -95,15 +104,17 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
     if (req.action!=='snap' && req.action!=='avsnap') return reply({error:'Unexpected action.'},400);
     server.shots.push(req);
     if (server.hold) await server.hold;
+    if (server.unverified) return reply({error:'No verified Field camera.'},409);
     if (server.blockShots) return reply({error:'Access denied.'},403);
-    if (server.fail) return reply({error:'Camera did not respond.'},502);
+    if (server.fail || (req.action==='avsnap' && server.failPort===req.port)) return reply({error:'Camera did not respond.'},502);
     const at = await page.evaluate(()=>new Date().toISOString());
     if (req.action==='snap') {
       Object.assign(camera,{takenAt:at,thumb:null});
       return reply({id:camera.id,url:camera.url,takenAt:at});
     }
-    second.at=at;
-    return reply({ok:true,at,url:second.url,taken:1});
+    const target=req.port===first.port ? first : second;
+    target.at=at;
+    return reply({ok:true,at,url:target.url,taken:1});
   });
   await page.route('**/storage/v1/object/sign/camera-wall/**', route => {
     if (route.request().method()==='OPTIONS') return route.fulfill({status:204,headers:cors});
@@ -136,6 +147,103 @@ const changeVisibility=(host,hidden)=>inBoard(host,(root,value)=>{
   Object.defineProperty(doc,'visibilityState',{configurable:true,value:value?'hidden':'visible'});
   doc.dispatchEvent(new Event('visibilitychange'));
 },hidden);
+
+test('CAM V pictures show all saved views and selecting a thumbnail changes the card without taking a picture',async({page})=>{
+  const {host,server,state}=await setup(page);
+  await click(host,'#list .row');
+  await expect.poll(()=>thumbnails(host)).toEqual([160,192]);
+  await expect.poll(()=>health(host)).toEqual(['Current','Current']);
+  expect(await inBoard(host,root=>[...root.querySelectorAll('#unitPicture .pic-choice')].every((b,i)=>
+    b.getBoundingClientRect().height>=44 && (b.getAttribute('aria-label')||b.textContent).includes('Camera '+(i+1))))).toBe(true);
+  await chooseCamera(host,1);
+  await expect.poll(()=>width(host,picture)).toBe(192);
+  expect(await inBoard(host,root=>[...root.querySelectorAll('#unitPicture .pic-choice')].map(b=>b.getAttribute('aria-pressed')==='true'))).toEqual([false,true]);
+  await click(host,'#panel .close');
+  await expect.poll(()=>width(host,preview)).toBe(192);
+  expect(server.shots).toEqual([]);
+  expect(server.requests.some(p=>p.includes('/902-'))).toBe(false);
+  expect(state.errors).toEqual([]);
+});
+
+test('CAM V pictures distinguish an overdue saved view from a missing one without borrowing the other camera',async({page})=>{
+  const {host,server,state}=await setup(page,{degraded:true});
+  await click(host,'#list .row');
+  await expect.poll(()=>thumbnails(host)).toEqual([160,0]);
+  await expect.poll(()=>health(host)).toEqual(['Overdue','Missing']);
+  await chooseCamera(host,1);
+  await expect.poll(()=>width(host,picture)).toBe(0);
+  expect(await captureTime(host)).toBeFalsy();
+  await chooseCamera(host,0);
+  await expect.poll(()=>width(host,picture)).toBe(160);
+  expect(Date.parse(await captureTime(host))).toBe(Date.parse(fresh)-4*3600000);
+  expect(server.shots).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
+test('CAM V pictures refresh all in sequence and keep the original view and timestamp when one camera fails',async({page})=>{
+  const {host,server,state}=await setup(page,{automatic:'field'});
+  await click(host,'#list .row');
+  await expect.poll(()=>thumbnails(host)).toEqual([160,192]);
+  await expect.poll(()=>width(host,picture)).toBe(160);
+  const before=await captureTime(host);
+  let release;
+  server.hold=new Promise(resolve=>{release=resolve;});
+  server.failPort=1400;
+  try{
+    await click(host,refreshAll);
+    await expect.poll(()=>server.shots.map(s=>s.port)).toEqual([1400]);
+    // While the first request is blocked even another manual tap must not start a capture.
+    await click(host,refresh);
+    await page.clock.fastForward(1000);
+    expect(server.shots.map(s=>s.port)).toEqual([1400]);
+    expect(await width(host,picture)).toBe(160);
+  }finally{release();}
+  await expect.poll(()=>thumbnails(host)).toEqual([160,224]);
+  await expect.poll(()=>health(host)).toEqual(['Failed','Current']);
+  expect(server.shots.map(s=>[s.action,s.device,s.port])).toEqual([['avsnap',901,1400],['avsnap',901,1500]]);
+  expect(await width(host,picture)).toBe(160);
+  expect(await captureTime(host)).toBe(before);
+  await chooseCamera(host,1);
+  await expect.poll(()=>width(host,picture)).toBe(224);
+  expect(await captureTime(host)).not.toBe(before);
+  expect(state.errors).toEqual([]);
+});
+
+test('CAM V pictures enlarge, zoom and swipe without mixing the before and after views across cameras',async({page},info)=>{
+  const {host,server,state}=await setup(page);
+  await click(host,'#list .row');
+  await expect.poll(()=>thumbnails(host)).toEqual([160,192]);
+  await chooseCamera(host,1);
+  await expect.poll(()=>width(host,picture)).toBe(192);
+  await click(host,refresh);
+  await expect.poll(()=>width(host,picture)).toBe(224);
+  await click(host,'#unitPicture .pic-frame');
+  const current='#pictureViewer .pv-now img', previous='#pictureViewer .pv-before img';
+  const zoom=()=>inBoard(host,root=>Number(root.querySelector('#pictureViewer .pv-stage')?.dataset.zoom));
+  await expect.poll(()=>width(host,current)).toBe(224);
+  await click(host,'#pictureViewer .pv-plus');
+  await expect.poll(zoom).toBeGreaterThan(1);
+  await click(host,'#pictureViewer .pv-fit');
+  await expect.poll(zoom).toBe(1);
+  await click(host,'#pictureViewer .pv-compare');
+  await expect.poll(()=>width(host,previous)).toBe(192);
+  expect(await width(host,current)).toBe(224);
+  if(process.env.SHOT_DIR) await page.screenshot({path:process.env.SHOT_DIR+'/'+info.project.name+'-compare-pictures.png'});
+  await click(host,'#pictureViewer .pv-compare');
+  await inBoard(host,root=>{
+    const stage=root.querySelector('#pictureViewer .pv-stage'), rect=stage.getBoundingClientRect();
+    for(const [type,dx] of [['pointerdown',0],['pointermove',95],['pointerup',95]]){
+      stage.dispatchEvent(new PointerEvent(type,{pointerId:3,pointerType:'touch',bubbles:true,isPrimary:true,
+        clientX:rect.left+rect.width/3+dx,clientY:rect.top+rect.height/2,buttons:type==='pointerup'?0:1}));
+    }
+  });
+  await expect.poll(()=>width(host,current)).toBe(160);
+  expect(await width(host,previous)).toBe(0);
+  await click(host,'#pictureViewer .pv-close');
+  await expect.poll(()=>width(host,picture)).toBe(160);
+  expect(server.shots).toEqual([{action:'avsnap',device:901,port:1500}]);
+  expect(state.errors).toEqual([]);
+});
 
 test('Owner minute pictures follow only the selected camera across board redraws and stop on close',async({page})=>{
   const {host,server,state}=await setup(page,{automatic:'field'});
@@ -386,5 +494,42 @@ test('Watchful backup refresh uses port zero and selects the exact returned dire
   await click(host,'#panel .close');
   await expect.poll(()=>width(host,preview)).toBe(224);
   expect(server.requests.some(p=>p.includes('/902-'))).toBe(false);
+  expect(state.errors).toEqual([]);
+});
+
+test('CAM V pictures show four saved cameras, stop the batch on close, and retain the in-flight result',async({page},info)=>{
+  const {host,server,state}=await setup(page,{automatic:'field',four:true});
+  await click(host,'#list .row');
+  await expect.poll(()=>thumbnails(host)).toEqual([160,192,160,160]);
+  expect(await inBoard(host,root=>{
+    const box=root.querySelector('#unitPicture');
+    return box.scrollWidth<=box.clientWidth+1 && box.querySelector('.pic-refresh-all').getBoundingClientRect().height>=44;
+  })).toBe(true);
+  if(process.env.SHOT_DIR) await page.screenshot({path:process.env.SHOT_DIR+'/'+info.project.name+'-four-cameras.png'});
+  const original=await captureTime(host);
+  let release;
+  server.hold=new Promise(resolve=>{release=resolve;});
+  try{
+    await click(host,refreshAll);
+    await expect.poll(()=>server.shots.length).toBe(1);
+    await click(host,'#panel .close');
+  }finally{ release(); }
+  await expect.poll(async()=>Date.parse(await inBoard(host,root=>root.querySelector('#list .unit-thumb .thumb-age')?.dataset.capture||''))).toBeGreaterThan(Date.parse(original));
+  await page.clock.fastForward(65000);
+  expect(server.shots).toEqual([{action:'avsnap',device:901,port:1400,auto:true,pid:'2000012'}]);
+  expect(state.errors).toEqual([]);
+});
+
+test('CAM V pictures explain a Field hold and never retry it as a manual request',async({page})=>{
+  const {host,server,state}=await setup(page,{automatic:'field'});
+  server.unverified=true;
+  await click(host,'#list .row');
+  await expect.poll(()=>thumbnails(host)).toEqual([160,192]);
+  await page.clock.fastForward(61000);
+  await expect.poll(()=>inBoard(host,root=>root.querySelector('#unitPicture .pic-message')?.textContent||'')).toMatch(/on hold/i);
+  expect(await inBoard(host,(root,s)=>root.querySelector(s).disabled,refresh)).toBe(true);
+  await page.clock.fastForward(125000);
+  expect(server.shots).toEqual([{action:'avsnap',device:901,port:1400,auto:true,pid:'2000012'}]);
+  expect(await width(host,picture)).toBe(160);
   expect(state.errors).toEqual([]);
 });

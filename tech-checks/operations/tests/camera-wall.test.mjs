@@ -112,3 +112,18 @@ test('snapAvig verifies device, requested port and capture time, including a ref
     assert.equal((await snapAvig(device, port, async () => { calls++; }, 't')).ok, false);
   assert.equal(calls, 0);
 });
+
+test('verified picture requests distinguish a Field hold from a busy camera, a denied session and a lost reply',async()=>{
+  for(const ask of [send=>snapWall(415,send,'token','2000012'),send=>snapAvig(901,1400,send,'token','2000012')]){
+    const reply=status=>async(_url,{body})=>{
+      assert.equal(JSON.parse(body).pid,'2000012');
+      assert.equal(JSON.parse(body).auto,true);
+      return new Response(null,{status});
+    };
+    const held=await ask(reply(409)), busy=await ask(reply(204));
+    assert.ok(held.skipped && held.unverified && !held.denied);
+    assert.ok(busy.skipped && !busy.unverified);
+    assert.ok((await ask(reply(403))).denied);
+    assert.ok((await ask(async()=>{throw new Error('Connection lost');})).uncertain);
+  }
+});
