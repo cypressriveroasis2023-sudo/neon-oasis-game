@@ -1,6 +1,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {approvedToolGroups} from '../src/approvedCosNavigation.ts';
 import {workspaces,workspaceGroups,hiddenWorkspaces,retiredBusinessWorkspaces,workspaceLabel,workspaceHash,readWorkspaceRoute} from '../src/workspaceNavigation.ts';
 test('kept areas cover the camera workspace and retired screens are not shown',()=>{
   assert.deepEqual(workspaceGroups.map(group=>group.label),['Overview','Cameras & handoff','Equipment','Team']);
@@ -10,6 +11,14 @@ test('kept areas cover the camera workspace and retired screens are not shown',(
   for(const retired of retiredBusinessWorkspaces) assert.ok(!items.includes(retired),retired+' is still shown');
   assert.equal(workspaceLabel('Today'),'Overview');
   assert.equal(workspaceLabel('Daily Board'),'Dispatch Board');
+});
+test('Holiday calendar is reachable through Owner More without duplicating generic navigation',()=>{
+  assert.ok(hiddenWorkspaces.includes('Holidays'));
+  assert.equal(workspaceGroups.flatMap(g=>g.items).includes('Holidays'),false);
+  assert.equal(approvedToolGroups.flatMap(g=>g.items).filter(name=>name==='Holidays').length,1);
+  assert.equal(workspaceLabel('Holidays'),'Holiday calendar');
+  assert.equal(readWorkspaceRoute('#holidays').workspace,'Holidays');
+  assert.equal(workspaceHash({workspace:'Holidays',jobId:'',detail:false}),'#holidays');
 });
 test('retired business bookmarks open Today and do not keep a job or ticket target',()=>{
   for(const hash of ['#jobs','#unscheduled','#dispatch','#calendar','#quotes','#invoices','#billing','#purchasing','#crm','#customers','#sites','#work-requests','#owner-tasks','#jobs?job=42&detail=1','#today?job=42&detail=1','#daily-board?create=SERVICE']){

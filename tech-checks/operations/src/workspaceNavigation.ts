@@ -20,7 +20,8 @@ export const retiredBusinessWorkspaces = [
   'Customers','Sites','Work Requests','CRM','Owner Tasks','Accounting','Collections','Payments',
   'History','Reports','Activity','Needs Attention','Vision',
 ];
-export const hiddenWorkspaces: string[] = [];
+// Holidays is intentionally reached through the Owner More tools, not the generic navigation groups.
+export const hiddenWorkspaces: string[] = ['Holidays'];
 export const isRetiredBusinessWorkspace = (name: string) => retiredBusinessWorkspaces.includes(canonicalWorkspace(name));
 export const canonicalWorkspace = (name:string) => name==='Field Map'||name==='Field View'?'Fleet Dashboard':name;
 export const workspaceLabel = (name:string) => ({'Tech Check':'Tech Checks',Today:'Overview','Daily Board':'Dispatch Board','Field Map':'Fleet Dashboard','Victron VRM':'Victron Power',Holidays:'Holiday calendar',Jobs:'Job flow',Calendar:'Calendar',Billing:'Billing & Invoices',Invoices:'Billing & Invoices'} as Record<string,string>)[name] || name;
