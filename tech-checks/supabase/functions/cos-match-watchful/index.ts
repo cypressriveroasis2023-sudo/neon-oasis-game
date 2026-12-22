@@ -409,7 +409,7 @@ Deno.serve(async request => {
           } else if (!same(before, saved.after)) { pg.result = 'left'; pg.note = 'Changed on the camera since, so it was left as it is.'; continue; }
           if (!timeLeft(20000)) { pg.result = 'left'; pg.note = OUT_OF_TIME; unsettled = true; continue; }
           // A transport failure can happen after the camera accepted PUT. Always read before classifying the outcome.
-          let w: any, after: any, sends = 0;
+          let w: any, after: any, sends = 0, gateHeld = false;
           for (;;) {
             sends++;
             try {
@@ -418,12 +418,13 @@ Deno.serve(async request => {
                 try { w=await put(s,P.path,M.orderLike(before, saved.before)); } catch(e) {w={http:0,code:null,text:plainError(e)};}
                 after=await read(P.path).catch(()=>undefined);
               });
-            } catch(e) {w={http:409,code:null,text:plainError(e)};after=await read(P.path).catch(()=>undefined);}
+            } catch(e) {gateHeld=true;w={http:409,code:null,text:plainError(e)};after=await read(P.path).catch(()=>undefined);}
             // The camera still shows exactly what it had and did not say no: the save did not land. Send it once more.
             const refusedIt = w.http !== 0 && !(w.http === 200 && w.code === 0);
             if (sends === 2 || refusedIt || after === undefined || after === null || !same(after, before) || !timeLeft(25000)) break;
             await pause(RETRY_MS); await freshSignIn();
           }
+          if(gateHeld){pg.result='left';pg.restore_verified=false;pg.note='Holiday writer gate held the restore; no success claimed. '+String(w?.text??'');continue;}
           pg.checked_at = new Date().toISOString();
           observedView(pg, name, after, saved.before);
           if (who.lab && body.raw === true) pg.raw_after = after ?? null;
@@ -515,23 +516,24 @@ Deno.serve(async request => {
             continue;
           }
         }
-        rc.pages[name].attempted = true;
-        await save();
-        let w: any, after: any, sends = 0;
+        let w: any, after: any, sends = 0, gateHeld = false;
         for (;;) {
           sends++;
           try {
             await withHolidayWriterLock(db,unit,async()=>{
               if(!same(await read(P.path),before))throw Error("camera changed after acquiring holiday writer gate");
+              rc.pages[name].attempted=true;
+              await save();
               try { w=await put(s,P.path,target); } catch(e) {w={http:0,code:null,text:plainError(e)};}
               after=await read(P.path).catch(()=>undefined);
             });
-          } catch(e) {w={http:409,code:null,text:plainError(e)};after=await read(P.path).catch(()=>undefined);}
+          } catch(e) {gateHeld=true;w={http:409,code:null,text:plainError(e)};after=await read(P.path).catch(()=>undefined);}
           // The camera still shows exactly what it had and did not say no: the save did not land. Send it once more.
           const refusedIt = w.http !== 0 && !(w.http === 200 && w.code === 0);
           if (sends === 2 || refusedIt || after === undefined || after === null || !same(after, before) || !timeLeft(25000)) break;
           await pause(RETRY_MS); await freshSignIn();
         }
+        if(gateHeld){pg.result='held';pg.note='Holiday writer gate held this save; no success claimed. '+String(w?.text??'');uncertainWrite=true;continue;}
         pg.checked_at = new Date().toISOString();
         observedView(pg, name, after);
         if (who.lab && body.raw === true) pg.raw_after = after ?? null;
