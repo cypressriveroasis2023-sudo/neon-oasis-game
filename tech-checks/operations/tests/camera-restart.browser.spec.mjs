@@ -25,16 +25,22 @@ const inBoard = (host, fn, value) => host.evaluate((element, [source, input]) =>
 const reportFor = u => ({...report, units: [u], counts: countUnits([u])});
 async function open(page, {checks = portChecks, restart, status = report, label = 'HELIOS 015', title = 'Helios 015'} = {}) {
   await page.addInitScript(() => { try { localStorage.setItem('cos.fleetBoard.shown', '1'); } catch {} });
-  const {app, state} = await mountFleet(page, false, {hash: '#fleet-dashboard?unitLabel=' + encodeURIComponent(label), cameraStatus: status, advancingClock: true});
-  await page.route(/\/functions\/v1\/cos-camera-recheck(\?|$)/, route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
-    return checks ? route.fulfill({headers, json: checks}) : route.fulfill({status: 403, headers, json: {error: 'Camera checks are for COS Owner and IT accounts.'}});
-  });
   const calls = [];
-  await page.route(/\/functions\/v1\/cos-camera-restart(\?|$)/, async route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
-    calls.push({body: route.request().postDataJSON(), auth: route.request().headers().authorization, url: route.request().url()});
-    return restart(route);
+  // The deep-linked card can request its camera list during the first render.
+  // Register the isolated mocks after the fixture firewall but before navigation.
+  const {app, state} = await mountFleet(page, false, {
+    hash: '#fleet-dashboard?unitLabel=' + encodeURIComponent(label), cameraStatus: status, advancingClock: true,
+    installRoutes: async page => {
+      await page.route(/\/functions\/v1\/cos-camera-recheck(\?|$)/, route => {
+        if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+        return checks ? route.fulfill({headers, json: checks}) : route.fulfill({status: 403, headers, json: {error: 'Camera checks are for COS Owner and IT accounts.'}});
+      });
+      await page.route(/\/functions\/v1\/cos-camera-restart(\?|$)/, async route => {
+        if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+        calls.push({body: route.request().postDataJSON(), auth: route.request().headers().authorization, url: route.request().url()});
+        return restart(route);
+      });
+    },
   });
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();

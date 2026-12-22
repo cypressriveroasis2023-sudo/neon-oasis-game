@@ -1,7 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mergePulses,pulseAnswer,pulseUnit,readPulse,FRAME_TTL,PULSE_TTL} from '../src/cameraPulse.ts';
-import {frameClaimSeconds} from '../../supabase/functions/cos-camera-pulse/renewal.ts';
+// The Deno function directory is outside the Operations ESM package. Node/tsx
+// may expose that TypeScript module as CommonJS; exercise the same real export.
+import * as renewal from '../../supabase/functions/cos-camera-pulse/renewal.ts';
+const frameClaimSeconds=renewal.frameClaimSeconds??renewal.default?.frameClaimSeconds;
+assert.equal(typeof frameClaimSeconds,'function');
 const now=Date.parse('2026-12-18T16:30:00Z');
 const iso=(offset=0)=>new Date(now+offset).toISOString();
 const row={id:81,unit:'TEST 121',pid:'121',ip:'203.0.113.11',port:1400,at:iso(),direct:true,frameAt:iso(),star:'offline',misses:0};

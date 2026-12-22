@@ -2,13 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import {workspaces,workspaceGroups,hiddenWorkspaces,retiredBusinessWorkspaces,readWorkspaceRoute,workspaceHash} from '../src/workspaceNavigation.ts';
+import {approvedToolGroups} from '../src/approvedCosNavigation.ts';
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 test('every company route is shown or retired to Today',()=>{
   assert.deepEqual(workspaceGroups.map(g=>g.label),['Overview','Cameras & handoff','Equipment','Team']);
   const destinations=workspaceGroups.flatMap(g=>g.items);
   assert.equal(new Set(destinations).size,destinations.length);
-  assert.deepEqual([...destinations,...hiddenWorkspaces,...retiredBusinessWorkspaces].sort(),[...workspaces].sort());
-  for(const workspace of destinations) assert.equal(readWorkspaceRoute(workspaceHash({workspace,jobId:'',detail:false})).workspace,workspace);
+  // PR #942 added only the Holiday calendar to Owner More, not the legacy
+  // grouped navigation. It must still appear exactly once in that approved list.
+  const ownerMoreOnly=['Holidays'];
+  assert.equal(approvedToolGroups.flatMap(g=>g.items).filter(v=>v==='Holidays').length,1);
+  assert.ok(approvedToolGroups.find(g=>g.label==='In use')?.items.includes('Holidays'));
+  assert.deepEqual([...destinations,...ownerMoreOnly,...hiddenWorkspaces,...retiredBusinessWorkspaces].sort(),[...workspaces].sort());
+  for(const workspace of [...destinations,...ownerMoreOnly]) assert.equal(readWorkspaceRoute(workspaceHash({workspace,jobId:'',detail:false})).workspace,workspace);
   for(const workspace of retiredBusinessWorkspaces) assert.equal(readWorkspaceRoute(workspaceHash({workspace,jobId:'job',detail:true})).workspace,'Today');
 });
 test('native app uses exact approved dark palette and self-hosted Open Sans',()=>{

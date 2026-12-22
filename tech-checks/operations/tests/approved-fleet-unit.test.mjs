@@ -89,6 +89,13 @@ const expected={
 for (const [name,sha] of Object.entries(expected)) test('unit presentation preserves '+name,()=>{
  const raw=readFileSync(new URL('../src/'+name,import.meta.url));
  let reviewed=beforeFleetCountTrustSource(name,beforeWatchfulMonitoredCountSource(name,beforeBoardFreshStatusSource(name,beforeCosLookSource(name,raw.toString('utf8')))));
+ // PR #942: the approved holiday calendar is a separate More tool. Reverse only
+ // its two exact presentation edits, retaining the original reviewed blob pin.
+ if(name==='workspaceNavigation.ts'){
+  for(const [after,before] of [["'Victron VRM','Holidays','Dispatch'","'Victron VRM','Dispatch'"],["'Victron VRM':'Victron Power',Holidays:'Holiday calendar',Jobs:","'Victron VRM':'Victron Power',Jobs:"]]){
+   assert.equal(reviewed.split(after).length-1,1,'one approved Holiday calendar edit');reviewed=reviewed.replace(after,before);
+  }
+ }
  const current=['FleetDashboard.tsx','useCameraHealth.ts'].includes(name)?previousReviewedMainSource(name,reviewed):reviewed;
  const restored=name==='FleetDashboard.tsx'?originalFleetViewMarkup(current):['api.ts','useCameraHealth.ts'].includes(name)?originalFleetConnectionReadSource(name,current):name==='App.tsx'?originalItSavedReadingSource(name,current):null;
  const b=Buffer.from(restored===null?current:restored);
