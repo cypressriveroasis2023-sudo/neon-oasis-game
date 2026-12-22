@@ -518,3 +518,64 @@ test('4 Dec repeat: a bookkeeping failure after a send, or a run that dies befor
   await v.at('2026-12-03T19:08:00Z');
   assert.equal(v.sends.length, 1, 'one email, whatever happened to the saves');
 });
+
+const itConfig = {mode: 'it_first', it_first_since: '2026-12-03T18:30:00Z'};
+test('IT-first requires a valid nonfuture cutover; off never probes', async () => {
+  for (const cfg of [{mode:'it_first'}, {mode:'it_first', it_first_since:'n/a'}, {...itConfig, it_first_since:'2026-12-03T19:10:00Z'}]) {
+    const w = world({config: cfg});
+    assert.deepEqual(await w.at('2026-12-03T19:00:00Z'), {mode: 'off', sent: 0});
+    assert.equal(w.probes.length, 0);
+  }
+});
+
+test('IT-first sends one internal email only after two misses; no recovery email', async () => {
+  const w = world(); await settled(w); w.config = itConfig;
+  await w.at('2026-12-03T19:00:00Z');
+  assert.equal(w.sends.length, 0);
+  await w.at('2026-12-03T19:05:00Z'); await w.at('2026-12-03T19:10:00Z');
+  assert.equal(w.sends.length, 1);
+  const [mail] = w.sends;
+  assert.deepEqual([mail.to, mail.cc, mail.bcc], [[IT], [], [JAMES]]);
+  assert.equal(mail.subject, '[COS OFFLINE] Sniper 302 | 1 Main');
+  assert.match(mail.body, /customer contact name and email/);
+  assert.match(mail.body, /No open mHelp ticket was found/);
+  assert.doesNotMatch(mail.body, /pat@example.com|lee@example.com|192\.0\.2/);
+  w.answers['192.0.2.10'] = 'answer'; w.tc['SNIPER:302'].off = 0;
+  await w.at('2026-12-03T19:15:00Z');
+  assert.equal(w.unit('SNIPER:302').state, 'up');
+  assert.equal(w.sends.length, 1);
+});
+
+test('IT-first never replays legacy down rows or pending checks', async () => {
+  const w = world(); await settled(w);
+  await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z');
+  assert.equal(w.sends.length, 1);
+  w.config = {...itConfig, it_first_since:'2026-12-03T19:15:00Z'};
+  await w.at('2026-12-03T19:20:00Z');
+  w.answers['192.0.2.10'] = 'answer'; w.tc['SNIPER:302'].off = 0;
+  await w.at('2026-12-03T19:30:00Z');
+  assert.equal(w.sends.length, 1);
+  const p = world(); await settled(p);
+  await p.at('2026-12-03T19:00:00Z'); p.config = {...itConfig, it_first_since:'2026-12-03T19:01:00Z'};
+  await p.at('2026-12-03T19:05:00Z');
+  assert.equal(p.sends.length, 0);
+});
+
+test('IT-first identifies solar as internal-only with no contact requested', async () => {
+  const w = world(); await settled(w, 'SOLAR SPOTTER:2', '192.0.2.20'); w.config = itConfig;
+  await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z');
+  assert.equal(w.sends.length, 1);
+  assert.match(w.sends[0].body, /Internal investigation only/);
+  assert.doesNotMatch(w.sends[0].body, /verified customer contact name and email/);
+});
+test('IT-first waits for the fresh exact mHelp ticket read and reuses an open call', async () => {
+  const w = world(); await settled(w); w.config = itConfig; w.roster.ticketChecked = {};
+  await w.at('2026-12-03T19:00:00Z'); await w.at('2026-12-03T19:05:00Z');
+  assert.equal(w.sends.length, 0);
+  w.roster.ticketChecked = {'100':'2026-12-03T19:25:00Z'};
+  w.roster.tickets = [{equipmentId:'100', number:'23104', status:'Open', type:'Service Call', created:'2026-12-03T19:10:00Z', scheduled:null}];
+  await w.at('2026-12-03T19:26:00Z');
+  assert.equal(w.sends.length, 1);
+  assert.match(w.sends[0].body, /Use the existing mHelp ticket\(s\) #23104/);
+  assert.doesNotMatch(w.sends[0].body, /Please create a service ticket/);
+});
