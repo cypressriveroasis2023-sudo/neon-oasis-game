@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(new URL('../../operations/package.json',import.meta.url));
 const {PGlite}=require('@electric-sql/pglite');
 const migration=readFileSync(new URL('../../../docs/db-changes/20261222_holiday_native_worker_candidate.sql',import.meta.url),'utf8');
+const approvalMigration=readFileSync(new URL('../../../docs/db-changes/20261222_holiday_native_approval_candidate.sql',import.meta.url),'utf8');
 const bootstrap=`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE SCHEMA app_private; CREATE SCHEMA cron; CREATE SCHEMA vault; CREATE SCHEMA net;
@@ -92,4 +93,56 @@ test('candidate migration: PostgreSQL verifies exact scope, exclusive writer fen
   await assert.rejects(val("select public.cos_holiday_native_claim_v1('apply')"),/permission denied/);
   await assert.rejects(q("select * from app_private.holiday_native_camera_runs_v1"),/permission denied/);
  } finally {await db.close()}
+});
+
+test('owner approval is disabled by default; exact complete live-preview receipts queue atomically only after verified worker readiness',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(bootstrap);await db.exec(migration);
+  await db.exec(`
+  CREATE TABLE public.holiday_schedule_choices(id bigint,holiday_label text,unit_key text,site_label text,choice text,approved_at timestamptz,responded_at timestamptz);
+  CREATE TABLE public.holiday_site_units(holiday_label text,unit_key text,site_label text,send_status text);
+  CREATE TABLE public.holiday_watchful_sites(holiday_label text,site_label text,confirmed bool,watchful_project_id text,watchful_timezone text);
+  CREATE TABLE public.holiday_watchful_events(id bigint,holiday_label text,site_label text,event_name text,live bool,observed_at timestamptz,action text,watchful_event_id text,watchful_project_id text,start_local text,end_local text);
+  INSERT INTO public.holiday_schedule_choices VALUES(1,'christmas_newyear_2026','UNIT A','S','closed_whole_break','2026-12-01T12:00:00Z',now());
+  INSERT INTO public.holiday_site_units VALUES('christmas_newyear_2026','UNIT A','S','sent');
+  INSERT INTO public.holiday_watchful_sites VALUES('christmas_newyear_2026','S',true,'P','America/Chicago');
+  INSERT INTO public.holiday_watchful_events VALUES(1,'christmas_newyear_2026','S','break',true,now(),'added','E','P','start-local','end-local');
+  INSERT INTO public.camera_devices VALUES(3,'UNIT A','123','serial-C','model-C','active',true,false,1,'Camera 3');
+  `);
+  await db.exec(approvalMigration);
+  const q=async(sql,params=[]) => (await db.query(sql,params)).rows;
+  const val=async(sql,params=[]) => Object.values((await q(sql,params))[0])[0];
+  const role=async(r)=>db.exec('SET ROLE '+r);
+  const now=Date.now(),start=now+300000,end=now+600000;
+  const a={...approval,eventName:'break',startLocal:'start-local',endLocal:'end-local',sourceChoiceId:1,sourceApprovedAt:'2026-12-01T12:00:00Z',sourceChoice:'closed_whole_break',phaseName:'apply_christmas'};
+  const prepared=(id,serial,model)=>({...prep(id,'UNIT A','123',start,end),identity:{camera:id,unit:'UNIT A',product:'123',serial,model,port:1400},legacy:{},normal:{},holiday:{},warnings:[]});
+  const preview=(id,p,owner=token)=>val("select public.cos_holiday_native_preview_save_v1($1,'christmas_newyear_2026','UNIT A','123',$2,'S',1,$3,$4,$5)",[owner,id,a,p,new Date(now).toISOString()]);
+  const approve=(items,owner=token)=>val("select public.cos_holiday_native_preview_approve_v1($1,$2)",[owner,items]);
+  await role('service_role');
+  await assert.rejects(preview(1,prepared(1,'serial-A','model-A'),run),/owner preview service only/);
+  await assert.rejects(preview(1,prepared(1,'wrong','model-A')),/immutable baseline unavailable/);
+  const x=await preview(1,prepared(1,'serial-A','model-A')), y=await preview(3,prepared(3,'serial-C','model-C'));
+  assert.equal(x.status,'preview_only');assert.equal(x.digest.length,64);assert.equal(x.camera,1);
+  const selected=[x,y].map(({preview_id,digest})=>({preview_id,digest}));
+  await assert.rejects(approve(selected),/not enabled/);
+  await db.exec('RESET ROLE');await db.exec("update app_private.holiday_native_release_gate_v1 set enabled=true");
+  await role('service_role');await assert.rejects(approve(selected),/restoration not armed/);
+  await val("select public.cos_holiday_native_claim_v1('restore')");
+  await db.exec('RESET ROLE');
+  await db.exec("insert into cron.job values ('cos-holiday-native-restore-v1',true,'* * * * *','select public.cos_holiday_native_dispatch_v1(''restore'');'),('cos-holiday-native-apply-v1',true,'* * * * *','select public.cos_holiday_native_dispatch_v1(''apply'');')");
+  await role('service_role');
+  await assert.rejects(approve([selected[0]]),/all current monitoring cameras/);
+  await assert.rejects(approve([{...selected[0],digest:'wrong'},selected[1]]),/receipt missing/);
+  await assert.rejects(approve([selected[0],selected[0]]),/duplicate receipt/);
+  await db.exec('RESET ROLE');
+  assert.equal(await val("select count(*)::int from app_private.holiday_native_camera_runs_v1"),0);
+  await db.exec("update public.camera_devices set connection_revision=2 where id=3");
+  await role('service_role');await assert.rejects(approve(selected),/identity changed/);
+  await db.exec('RESET ROLE');await db.exec("update public.camera_devices set connection_revision=1 where id=3");
+  await role('service_role');const out=await approve(selected);assert.equal(out.status,'queued_not_applied');assert.equal(out.run_ids.length,2);
+  assert.deepEqual(out.camera_ids.sort(),[1,3]);await assert.rejects(approve(selected),/already consumed/);
+  await db.exec('RESET ROLE');assert.equal(await val("select count(*)::int from app_private.holiday_native_camera_runs_v1 where phase='ready'"),2);
+  await role('authenticated');await assert.rejects(approve(selected),/permission denied/);
+ }finally{await db.close()}
 });
