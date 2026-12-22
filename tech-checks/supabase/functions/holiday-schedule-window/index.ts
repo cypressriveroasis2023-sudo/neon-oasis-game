@@ -82,6 +82,7 @@
 
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { loadLegacyGates, gateDue, type Gate } from "../_shared/holiday-approved-window.ts";
 
 const LOGIN = "/LAPI/V1.0/System/Security/Login";
 const INFO = "/LAPI/V1.0/System/DeviceInfo";
@@ -286,7 +287,7 @@ Deno.serve(async (req: Request) => {
   let cal: any = null;
   if (label !== "christmas_newyear_2026") {
     if (!/^[a-z0-9_]{3,60}$/.test(label)) return reply(400, { ok: false, error: "bad holiday_label" });
-    const { data: c } = await db.from("holiday_calendar").select("label, name, start_local, end_local, status, legacy, cameras_on").eq("label", label).maybeSingle();
+    const { data: c } = await db.from("holiday_calendar").select("label, name, holiday_date, start_local, end_local, status, legacy, cameras_on").eq("label", label).maybeSingle();
     if (!c || c.legacy) return reply(400, { ok: false, error: `no calendar holiday "${label}"` });
     if (!captureOnly && !putback && (c.status !== "approved" || c.cameras_on === false) && body?.live === true) return reply(409, { ok: false, error: `${label} is not approved for camera changes` });
     cal = c;
@@ -323,74 +324,32 @@ Deno.serve(async (req: Request) => {
     if (onlyUnits) units = live ? units.filter((u) => onlyUnits.includes(u)) : onlyUnits; // v8: a dry run may check any unit
   }
 
-  // v11 window / v9 NVR (2026-12-18, James: "if there's extra programming or different programming from a customer
-  // that says they have different programming scheduled than what we offer them then you do it how they say it"):
-  // per-site custom windows (holiday_site_windows) can move the START as well as the END of a holiday.
-  // A normal run leaves those sites' units alone ("later"); {"extended":true} handles ONLY them, and a live
-  // extended run acts only on units that are due now (apply: from 30 min before their start until their end;
-  // restore: from 30 min before their end). Units not due yet are reported "not_yet" - nothing is written.
+  // Timing candidate: exact site-local window and confirmed Watchful identity.
+  // This does not authorize new field writes or replace the native transaction.
   const extended = body?.extended === true;
   const laterUnits: { unit: string; site: string; until: string; kind: string }[] = [];
   const notYet: { unit: string; site: string; at: string; kind: string }[] = [];
-  // v12: a calendar restore also reaches units that were switched to 24/7 and whose customer later chose No change
-  // (no longer "closed"): those go back right away instead of staying on 24/7.
-  const changedMind = new Set<string>();
-  if (!captureOnly && !putback && cal && phase.kind === "restore") {
-    const { data: on } = await db.from("holiday_schedule_baselines").select("unit_key").eq("holiday_label", label).not("applied_at", "is", null).or("restored_verified.is.null,restored_verified.eq.false");
-    for (const x of (on ?? []) as any[]) { const k = String(x.unit_key).toUpperCase(); if (!units.includes(k)) { changedMind.add(k); units.push(k); } }
-  }
-  if (!captureOnly && !putback && cal) {
-    // v12: every site of a calendar holiday has a window (its own times or the holiday's); act on units due now.
-    const centralMs = (v: string) => {
-      const base = Date.parse(v.slice(0, 19) + "Z");
-      const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      const wall = (ms: number) => { const q = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return Date.UTC(+q.year, +q.month - 1, +q.day, +q.hour % 24, +q.minute, +q.second); };
-      let g = base + 6 * 3600_000; for (let i = 0; i < 3; i++) g += base - wall(g); return g;
-    };
-    const { data: wr } = await db.from("holiday_site_windows").select("site_label, christmas_start_local, christmas_end_local").eq("holiday_label", label);
-    const own = new Map(((wr ?? []) as any[]).map((w) => [String(w.site_label), w]));
-    const { data: su3 } = await db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", label);
-    const win = new Map<string, { site: string; start: string; end: string }>();
-    for (const x of (su3 ?? []) as any[]) {
-      if (!x.unit_key || /^removed$/i.test(String(x.send_status))) continue;
-      const w = own.get(String(x.site_label));
-      win.set(String(x.unit_key).toUpperCase(), { site: String(x.site_label), start: w?.christmas_start_local || cal.start_local, end: w?.christmas_end_local || cal.end_local });
-    }
-    units = units.filter((u) => win.has(u));
-    if (live) units = units.filter((u) => {
-      const e = win.get(u)!; const now = Date.now();
-      const due = changedMind.has(u) || (phase.kind === "apply" ? (now >= centralMs(e.start) - 30 * 60_000 && now < centralMs(e.end)) : now >= centralMs(e.end) - 30 * 60_000);
-      if (!due) notYet.push({ unit: u, site: e.site, at: phase.kind === "apply" ? e.start : e.end, kind: phase.kind });
-      return due;
+  const gateHolds: {unit:string; reason:string}[] = [];
+  const timeGates = new Map<string,Gate>();
+  if (!captureOnly && !putback) {
+    try {
+      const checked = await loadLegacyGates(db,label,units,phaseName,cal);
+      gateHolds.push(...checked.held);
+      checked.gates.forEach((v,k)=>timeGates.set(k,v));
+    } catch { return reply(503,{ok:false,error:"approved timing sources unavailable; nothing written"}); }
+    units = units.filter(u=>{
+      const g=timeGates.get(u);
+      if(!g) return false;
+      const at=phase.kind==="apply"?g.startLocal:g.endLocal;
+      if(!cal && extended!==g.custom) {
+        laterUnits.push({unit:u,site:g.site,until:at,kind:phase.kind});return false;
+      }
+      if(live&&!gateDue(g,Date.now())) {
+        notYet.push({unit:u,site:g.site,at,kind:phase.kind});return false;
+      }
+      return true;
     });
-  } else if (!captureOnly && !putback && (phase.kind === "restore" || phase.kind === "apply")) {
-    const isXmas = phaseName.endsWith("christmas");
-    const startCol = isXmas ? "christmas_start_local" : "newyear_start_local";
-    const endCol = isXmas ? "christmas_end_local" : "newyear_end_local";
-    const stdEnd = isXmas ? "2026-12-26T07:00:00" : "2027-01-02T07:00:00";
-    const keyCol = phase.kind === "apply" ? startCol : endCol;
-    const { data: wr } = await db.from("holiday_site_windows").select("site_label, christmas_start_local, christmas_end_local, newyear_start_local, newyear_end_local").eq("holiday_label", label);
-    const custom = new Map(((wr ?? []) as any[]).filter((w) => w[keyCol]).map((w) => [String(w.site_label), { start: w[startCol] ? String(w[startCol]) : null, end: String(w[endCol] ?? stdEnd) }]));
-    const { data: su3 } = await db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", label);
-    const extUnit = new Map<string, { site: string; start: string | null; end: string }>();
-    for (const x of (su3 ?? []) as any[]) {
-      if (x.unit_key && custom.has(String(x.site_label)) && !/^removed$/i.test(String(x.send_status))) extUnit.set(String(x.unit_key).toUpperCase(), { site: String(x.site_label), ...custom.get(String(x.site_label))! });
-    }
-    // Site-local wall time; Texas sites are Central (UTC-6 in Dec/Jan).
-    const at = (v: string) => Date.parse(`${v}Z`) + 6 * 3600_000;
-    if (extended) {
-      units = units.filter((u) => extUnit.has(u));
-      if (live) units = units.filter((u) => {
-        const e = extUnit.get(u)!; const now = Date.now();
-        const due = phase.kind === "apply" ? (now >= at(e.start!) - 30 * 60_000 && now < at(e.end)) : now >= at(e.end) - 30 * 60_000;
-        if (!due) notYet.push({ unit: u, site: e.site, at: phase.kind === "apply" ? e.start! : e.end, kind: phase.kind });
-        return due;
-      });
-    } else {
-      for (const u of units) if (extUnit.has(u)) { const e = extUnit.get(u)!; laterUnits.push({ unit: u, site: e.site, until: phase.kind === "apply" ? e.start! : e.end, kind: phase.kind }); }
-      units = units.filter((u) => !extUnit.has(u));
-    }
-  } else if (extended) return reply(400, { ok: false, error: "extended is only for an apply or restore phase" });
+  } else if (extended) return reply(400,{ok:false,error:"extended is only for apply or restore"});
 
   const { data: cred } = await db.rpc("get_camera_playback_secrets");
   const c0 = Array.isArray(cred) ? cred[0] : cred;
@@ -465,6 +424,7 @@ Deno.serve(async (req: Request) => {
   const runId = run?.id ?? null;
 
   const results: any[] = [];
+  for(const h of gateHolds) results.push({unit:h.unit,result:"held",detail:h.reason});
   const events: any[] = [];
   for (const x of laterUnits) results.push({ unit: x.unit, result: "later", detail: x.kind === "apply" ? `${x.site} has its own start time (${x.until.replace("T", " ").slice(0, 16)} site time); its cameras are set by the custom-window job` : `${x.site} asked to stay closed until ${x.until.replace("T", " ").slice(0, 16)} site time; its cameras are restored by the custom-window job` });
   for (const x of notYet) results.push({ unit: x.unit, result: "not_yet", detail: `${x.site}: its own ${x.kind === "apply" ? "start" : "end"} time is ${x.at.replace("T", " ").slice(0, 16)} site time; nothing written yet` });
@@ -536,7 +496,7 @@ Deno.serve(async (req: Request) => {
     if (phase.kind === "restore") { const w = watchfulTarget(r.unit_key, original); target = w.plan; out.restore_to = `Watchful schedule of ${w.site}`; }
     const other = phase.kind === "apply" ? original : holiday;
     let wfNormal: any = null; // v9: the site's Watchful schedule also counts as normal before an apply
-    if (phase.kind === "apply") { try { wfNormal = watchfulTarget(r.unit_key, original).plan; } catch { wfNormal = null; } }
+    if (phase.kind === "apply") { wfNormal = watchfulTarget(r.unit_key, original).plan; }
 
     const s = await login(guarded(r.host), r.host, r.port, c0.username, passFor(r.camera_device_id));
     const info = await getData(s, INFO);
@@ -546,6 +506,7 @@ Deno.serve(async (req: Request) => {
     out.current = byDay(current);
     out.target = byDay(target);
 
+    if (live && !putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window is not due");
     if (canon(current) === canon(target)) {
       out.result = "already_in_place";
       out.detail = phase.kind === "apply" ? "camera already covers 24 hours every day; nothing to write" : "camera already matches its site's Watchful schedule";
@@ -565,6 +526,7 @@ Deno.serve(async (req: Request) => {
     }
     if (!live) { out.result = "would_write"; ev(r, `${phase.kind}_check`, "would_write", JSON.stringify(out.target)); return; }
 
+    if (!putback && !gateDue(timeGates.get(r.unit_key),Date.now())) throw new Hold("approved site-local window is not due at write boundary");
     const w = await putPlan(s, target);
     const after = await getData(s, PLAN);
     const ok = canon(after) === canon(target);
@@ -655,5 +617,6 @@ Deno.serve(async (req: Request) => {
     halt_reason: summary.not_reached ? "out of time; run again to finish (finished cameras are skipped as already in place)" : null,
   }).eq("id", runId);
 
-  return reply(200, { ok: failed === 0, run_id: runId, phase: phaseName, live, units, summary, results, took_ms: Date.now() - started });
+  return reply(200, { ok: failed === 0 && gateHolds.length === 0, run_id: runId, phase: phaseName, live, units, summary, results, took_ms: Date.now() - started });
 });
+
