@@ -1,13 +1,8 @@
 -- CANDIDATE ONLY. Apply after the reviewed native worker migration.
 -- Inert by default: neither a preview nor an approval schedules a camera
 -- operation until the independently tested release gate is enabled.
-CREATE TABLE app_private.holiday_native_release_gate_v1(
- singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
- enabled boolean NOT NULL DEFAULT false
-);
-INSERT INTO app_private.holiday_native_release_gate_v1 VALUES(true,false);
-ALTER TABLE app_private.holiday_native_release_gate_v1 ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON app_private.holiday_native_release_gate_v1 FROM PUBLIC,anon,authenticated,service_role;
+-- The worker migration owns the release gate so that disabling it also
+-- prevents already-queued applications. Restoration is not gated by it.
 
 CREATE TABLE app_private.holiday_native_previews_v1(
  preview_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

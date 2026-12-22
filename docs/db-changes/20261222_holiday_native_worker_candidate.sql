@@ -30,6 +30,17 @@ CREATE TABLE app_private.holiday_native_worker_heartbeat_v1(
 ALTER TABLE app_private.holiday_native_worker_heartbeat_v1 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON app_private.holiday_native_worker_heartbeat_v1 FROM PUBLIC,anon,authenticated,service_role;
 
+-- The disabled-by-default gate protects the write boundary as well as approval.
+-- Turning it off must stop new/ongoing APPLY requests, but never prevent an
+-- independently authorized restoration of a camera the worker already touched.
+CREATE TABLE app_private.holiday_native_release_gate_v1(
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ enabled boolean NOT NULL DEFAULT false
+);
+INSERT INTO app_private.holiday_native_release_gate_v1 VALUES(true,false);
+ALTER TABLE app_private.holiday_native_release_gate_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON app_private.holiday_native_release_gate_v1 FROM PUBLIC,anon,authenticated,service_role;
+
 -- Service-only exact current product/serial/model/connection proof.
 CREATE FUNCTION public.cos_holiday_native_exact_target_v1(p_unit text,p_product text,p_camera bigint)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
@@ -66,6 +77,7 @@ BEGIN
  UPDATE app_private.holiday_native_camera_runs_v1 SET phase='held',last_result='window expired before any camera write',updated_at=n
  WHERE phase IN ('ready','applying') AND end_at<=n AND lease_until<n
  AND journal->'attempted'='[]'::jsonb AND journal->'applied'='[]'::jsonb;
+ IF p_source='apply' AND NOT EXISTS(SELECT 1 FROM app_private.holiday_native_release_gate_v1 WHERE singleton AND enabled) THEN RETURN NULL; END IF;
  IF p_source='apply' AND EXISTS(SELECT 1 FROM app_private.holiday_native_camera_runs_v1 q
  WHERE q.phase IN ('applying','active','restoring') AND (q.end_at<=n OR q.journal->>'error' IS NOT NULL OR q.phase='restoring')) THEN RETURN NULL; END IF;
  SELECT * INTO r FROM app_private.holiday_native_camera_runs_v1 q
@@ -81,7 +93,8 @@ CREATE FUNCTION public.cos_holiday_native_fence_v1(p_run uuid,p_revision bigint,
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT current_setting('role',true)='service_role' AND EXISTS(
  SELECT 1 FROM app_private.holiday_native_camera_runs_v1 r WHERE r.run_id=p_run AND r.revision=p_revision AND r.lease_until>now()+interval '20 seconds'
- AND ((p_source='apply' AND r.phase='applying' AND now()>=r.start_at AND now()+interval '20 seconds'<r.end_at) OR (p_source='restore' AND r.phase='restoring'))
+ AND ((p_source='apply' AND r.phase='applying' AND now()>=r.start_at AND now()+interval '20 seconds'<r.end_at
+ AND EXISTS(SELECT 1 FROM app_private.holiday_native_release_gate_v1 WHERE singleton AND enabled)) OR (p_source='restore' AND r.phase='restoring'))
  )
 $$;
 -- Separate job must actually have called the restore worker recently. Candidate
