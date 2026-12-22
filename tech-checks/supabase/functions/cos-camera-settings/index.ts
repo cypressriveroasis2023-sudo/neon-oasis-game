@@ -14,6 +14,7 @@
 //                                      with who did it. Only matching readback is a verified save.
 //                                      (public.cos_cam_setting_log_v1 -> app_private.camera_setting_changes).
 //                                      Undo = set the logged "before" again.
+import {withHolidayWriterLock} from "../_shared/holiday-writer-lock.ts";
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { CAM_PORTS, get, login, LOGIN, PLAN } from './camera.ts';
@@ -319,14 +320,16 @@ Deno.serve(async request => {
     if (current === undefined || current === null) return notWritten('unavailable', 'The setting could not be reread before saving. Nothing was changed. Read again before retrying.', 502, null, { before, baseline_audit_id: baselineAuditId });
     if (!sameJson(current, before)) return notWritten('conflict', 'This setting changed on the camera while COS was preparing the save. No change was sent. Read again and review your edit.', 409, current, { before, baseline_audit_id: baselineAuditId, recent: await recent() });
 
-    let w: Awaited<ReturnType<typeof put>> | null = null;
-    let writeError: string | null = null;
-    attempted = true;
-    try { w = await put(s, page!.path, body.data); }
-    catch (e) { writeError = plainError(e); }
-    // A timed-out or lost PUT reply does not establish that the camera rejected
-    // the write. Always read the camera before classifying the result.
-    const after = await read(page!.path).catch(() => undefined);
+    const {w,writeError,after}=await withHolidayWriterLock(db,cam.unit_key,async()=>{
+      let w: Awaited<ReturnType<typeof put>> | null = null;
+      let writeError: string | null = null;
+      const lockedCurrent=await read(page!.path).catch(()=>undefined);
+      if(!sameJson(lockedCurrent,before))throw Error("Settings changed after acquiring holiday writer gate; nothing sent.");
+      attempted=true;
+      try{w=await put(s,page!.path,body.data);}catch(e){writeError=plainError(e);}
+      const after=await read(page!.path).catch(()=>undefined);
+      return {w,writeError,after};
+    });
     const verification = verifyObserved(body.data, after);
     const verified = verification === 'verified';
     const acknowledged = w ? w.http === 200 && w.code === 0 : null;
@@ -356,3 +359,4 @@ Deno.serve(async request => {
     return notWritten('unavailable', plainError(e), 502);
   }
 });
+
