@@ -6,9 +6,13 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
 import {createHash, webcrypto} from 'node:crypto';
+import * as WriterLock from '../_shared/holiday-writer-lock.ts';
+import * as ProjectLink from './project-link.ts';
 import * as Rules from './match.ts';
 
+const {linkedProject: resolveLinkedProject} = ProjectLink.linkedProject ? ProjectLink : ProjectLink.default;
 const M = Rules.build ? Rules : Rules.default;
+const {withHolidayWriterLock} = WriterLock.withHolidayWriterLock ? WriterLock : WriterLock.default;
 const require = createRequire(new URL('../../../operations/package.json', import.meta.url));
 const ts = require('typescript');
 const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '');
@@ -52,15 +56,16 @@ function harness(options = {}) {
   const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
   const db = {
     from(table) {
-      const filters = [];
+      const filters = []; const inFilters = [];
       const chain = {
         select: () => chain, eq: (key, value) => { filters.push([key, value]); return chain; },
+        in: (key, values) => { inFilters.push([key, values]); return chain; },
         order: () => chain, limit: () => chain, not: () => chain,
         then(resolve, reject) {
           let rows = table === 'camera_devices' ? copy(options.cameras || [CAM])
             : table === 'holiday_site_units' ? (options.links || [LINK])
             : table === 'holiday_watchful_sites' ? (options.bindings || [BINDING]) : [];
-          rows = rows.filter(r => filters.every(([k, v]) => r[k] === v));
+          rows = rows.filter(r => filters.every(([k, v]) => r[k] === v) && inFilters.every(([k, values]) => values.includes(r[k])));
           return Promise.resolve({data: rows, error: null}).then(resolve, reject);
         },
       };
@@ -69,6 +74,13 @@ function harness(options = {}) {
     async rpc(name, args) {
       state.calls.push({name, args: copy(args)}); state.events.push('rpc:' + name);
       if (options.rpcFailure?.(name, args, state)) return {data: null, error: {message: 'simulated persistence failure'}};
+      if (name === 'cos_holiday_native_writer_acquire_v1') {
+        if (options.lockDenied || state.lock) return {data: false};
+        state.lock = args.p_token; return {data: true};
+      }
+      if (name === 'cos_holiday_native_writer_release_v1') {
+        assert.equal(args.p_token, state.lock); state.lock = null; return {data: true};
+      }
       if (name === 'verify_camera_health_cron_secret') return {data: args.candidate === 'test-cron'};
       if (name === 'cos_wall_targets_v1') return {data: options.noTarget ? [] : [{host: '203.0.113.12', port: 1400,
         camera_device_id: args.p_camera, unit_key: CAM.unit_key, ...options.target}]};
@@ -102,6 +114,7 @@ function harness(options = {}) {
       return json(data === undefined ? {ResponseCode: 1} : {ResponseCode: 0, Data: data});
     }
     if (method !== 'PUT' || ![P.intrusion, P.outputs].includes(url.pathname)) throw new Error('Unexpected mutation: ' + method + ' ' + url.pathname);
+    assert.ok(state.lock, 'PUT must hold the unit writer lock');
     const sent = JSON.parse(init.body);
     state.puts.push({path: url.pathname, data: copy(sent), runsBeforePut: [...state.runs.values()].map(copy)});
     if (options.rejectPut?.(url.pathname, state)) return json({ResponseCode: 1, ResponseString: 'Refused'});
@@ -113,7 +126,7 @@ function harness(options = {}) {
   };
   runInNewContext(compiled, {
     Deno: {env: {get: k => ({SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'fixture-service', SUPABASE_ANON_KEY: 'fixture-anon', MATCH_WATCHFUL_LIVE: options.liveOff ? 'off' : 'on', MATCH_WATCHFUL_RETRY_MS: '0', MATCH_WATCHFUL_BUDGET_MS: options.budgetMs === undefined ? undefined : String(options.budgetMs), WATCHFUL_BOT_EMAIL: 'fixture@example.test', WATCHFUL_BOT_PASSWORD: 'fixture-password'})[k]}, serve: fn => {state.handler = fn;}},
-    createClient: () => db,
+    createClient: () => db, withHolidayWriterLock, resolveLinkedProject,
     crypto: {getRandomValues: webcrypto.getRandomValues.bind(webcrypto), subtle: {digest: async (alg, data) => {const b = createHash(alg.toLowerCase()).update(data).digest(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);}}},
     CAM_PORTS: [80, 1400, 1500, 1600, 1700], LOGIN: L + 'Login', M,
     login: async (f, host, port, u, p) => {state.events.push('camera:signIn'); return {f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p};},
@@ -1076,4 +1089,13 @@ test('an Undo the camera acknowledged but did not keep is sent once more', async
   const r = await h.call({action: 'undo', run_id: applied.body.run_id});
   assert.equal(r.body.cameras[0].result, 'undone'); assert.deepEqual(h.state.pages.get(P.intrusion), original);
   assert.equal(h.state.puts.slice(before).filter(x => x.path === P.intrusion).length, 2); assert.equal(h.state.undone.length, 1);
+});
+
+
+test('a holiday reservation blocks Match Watchful apply without a PUT', async () => {
+  const h = harness({armed, lockDenied: true});
+  const r = await h.call({action:'apply', unit:'HELIOS 012'});
+  assert.equal(h.state.puts.length, 0);
+  assert.ok(h.state.calls.some(c => c.name === 'cos_holiday_native_writer_acquire_v1'));
+  assert.notEqual(r.body.cameras?.[0]?.result, 'matches');
 });
