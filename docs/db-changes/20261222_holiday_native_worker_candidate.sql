@@ -162,7 +162,7 @@ CREATE FUNCTION app_private.holiday_native_stage_guard_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 BEGIN
  PERFORM pg_advisory_xact_lock(hashtext(NEW.unit_key),963);
- IF NEW.phase<>'ready' OR NEW.approved_at>now() OR NEW.approved_at<now()-interval '24 hours'
+ IF NEW.phase<>'ready' OR NEW.approved_at>clock_timestamp() OR NEW.approved_at<clock_timestamp()-interval '24 hours'
  OR NOT EXISTS(SELECT 1 FROM public.profiles p WHERE p.user_id=NEW.approved_by AND p.role='owner' AND p.active=true AND p.archived_at IS NULL)
  OR EXISTS(SELECT 1 FROM app_private.holiday_native_writer_leases_v1 WHERE unit_key=NEW.unit_key AND lease_until>now())
  THEN RAISE EXCEPTION 'exact owner approval or exclusive stage gate unavailable'; END IF;
