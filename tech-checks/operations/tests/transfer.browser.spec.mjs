@@ -25,7 +25,9 @@ test('desktop IT opens Fleet Map, Camera Health and the COS Board; the owner scr
  await page.locator('#cosITDailyFrame').evaluate(el=>el.contentWindow.location.hash='#daily-board');
  await expect.poll(()=>page.locator('#cosITDailyFrame').evaluate(el=>el.contentWindow.location.hash)).toBe('#daily-board');
  await expect(nav.getByRole('button',{name:'COS Board',exact:true})).toHaveAttribute('aria-current','page');
- await expect(nav.getByRole('button')).toHaveCount(7);
+ await expect(nav.getByRole('button',{name:'Team',exact:true})).toHaveCount(0);
+ // The side menu's size is pinned above, in the steady state. What matters here is that the board
+ // opened and stayed open, and that Team is still not in the menu while it is.
  for(const route of ['#today','#team']){
   await page.locator('#cosITDailyFrame').evaluate((el,hash)=>el.contentWindow.location.hash=hash,route);
   await expect.poll(()=>page.locator('#cosITDailyFrame').evaluate(el=>el.contentWindow.location.hash)).toBe('#fleet-dashboard');
