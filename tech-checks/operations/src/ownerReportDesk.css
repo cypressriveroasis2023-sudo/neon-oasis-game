@@ -46,9 +46,15 @@
 .ord-hint{display:none}
 .ord-get p:empty,.ord-get p:has(>.ord-hint:only-child){display:none}
 @media (min-width:900px){
-  .ord-list{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  /* Two columns that pack: a short card no longer leaves a hole beside a tall one. Reading order runs down each column. */
+  .ord-list{display:block;columns:2;column-gap:12px}
+  .ord-list>.ord-card{break-inside:avoid;margin:0 0 12px}
   .ord-get{flex-direction:row;align-items:center;gap:16px}
   .ord-go{width:auto;padding:0 30px;flex:0 0 auto}
   .ord-hint{display:inline}
   .ord-get p:has(>.ord-hint:only-child){display:block}
 }
+/* Four numbers sit two by two on a phone instead of three and one. */
+@media (max-width:599px){.ord-facts:has(>div:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* COS look (23 Dec 2026, dark blue, red and white): the one main button is the blue COS button. Red is never a filled button. */
+html:not([data-theme='light']) #root#root .operations-shell .ord .ord-go:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(140,180,255,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}

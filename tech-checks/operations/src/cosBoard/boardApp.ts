@@ -96,7 +96,7 @@ const DESK_CSS = `
 .desk .dk-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:6px 0 10px}
 .desk .dk-row label{display:flex;flex-direction:column;gap:3px;font-size:12px;opacity:.85}
 .desk .dk-row input,.desk .dk-row select{font:inherit;font-size:15px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#061022;color:inherit;color-scheme:dark}
-.desk .dk-go{text-decoration:none;display:inline-block;padding:10px 16px;border-radius:10px;border:0;background:var(--cos-gold-button,#7fb0ff);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-weight:700;cursor:pointer}
+.desk .dk-go{text-decoration:none;display:inline-block;padding:10px 16px;border-radius:10px;border:0;background:var(--cos-gold-button,#2455ad);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-weight:700;cursor:pointer}
 .desk .dk-go.alt{background:transparent;color:inherit;border:1px solid rgba(255,255,255,.22);font-weight:600}
 .desk .dk-go:disabled{opacity:.5;cursor:default}
 .desk .dk-bar{position:relative;height:26px;border-radius:6px;background:rgba(255,255,255,.05);overflow:hidden;margin:4px 0 2px;cursor:pointer}
@@ -163,7 +163,7 @@ const WALL_CSS = `
 .wbigin{width:min(1100px,100%);max-height:100%;overflow:auto;background:var(--cos-card,#0a1b33);border-radius:16px;padding:14px}
 .wbighead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}
 .wbighead b{display:block;font-size:17px}.wbighead small{opacity:.75}
-.wbig .dk-go{text-decoration:none;display:inline-block;padding:10px 16px;border-radius:10px;border:0;background:var(--cos-gold-button,#7fb0ff);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-weight:700;cursor:pointer}
+.wbig .dk-go{text-decoration:none;display:inline-block;padding:10px 16px;border-radius:10px;border:0;background:var(--cos-gold-button,#2455ad);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-weight:700;cursor:pointer}
 .wbig .dk-go.alt{background:transparent;color:inherit;border:1px solid rgba(255,255,255,.22);font-weight:600}
 .wbig .dk-msg{margin:6px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.05)}
 .wbig .links{display:flex;gap:8px;flex-wrap:wrap}
@@ -614,7 +614,7 @@ const RESPONSIVE_BOARD_CSS = `
 #inventoryNote[data-tone="warn"]{color:#ffd489}
 #inventoryNote[data-tone="checked"]{color:#7fe2bc}
 #inventoryBar button{border:1px solid #526179;border-radius:9px;min-height:42px;padding:7px 12px;font:inherit;cursor:pointer}
-#inventoryBar #forceInventory{background:var(--cos-gold-button,#7fb0ff);color:var(--cos-gold-button-ink,#ffffff);border-color:rgba(140,180,255,.5);font-weight:800}
+#inventoryBar #forceInventory{background:var(--cos-gold-button,#2455ad);color:var(--cos-gold-button-ink,#ffffff);border-color:rgba(140,180,255,.5);font-weight:800}
 #inventoryBar #inventoryReview{color:#ffda90;background:#252331;border-color:#86683a}
 #inventoryBar button:disabled{opacity:.65;cursor:wait}
 #inventoryBar button:focus-visible{outline:2px solid white;outline-offset:2px}
