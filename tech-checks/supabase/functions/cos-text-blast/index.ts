@@ -10,7 +10,7 @@
 //             number is not texted twice in ten minutes, never before 8 AM or after 9 PM Central, 40 texts a send and
 //             300 a day at most.
 //   optout    puts a number on the off-the-list list, or takes it off.
-//   test      one text of the message to the Owner's own test number (secret COS_TEXT_TEST_NUMBER), so he can see
+//   test      one text of the message to the Owner's own test number (kept in Tech Check, read by cos_text_test_number_v1), so he can see
 //             what a customer would get. The request cannot name a number. Not counted, not kept.
 // COS keeps no phone number and no message text: a number is kept only as a keyed hash plus its last four digits.
 // The only calls out are GETs to Watchful, GET /api/v2/numbers and POST /api/v2/sms at Dialpad.
@@ -22,7 +22,6 @@ const ADMIN = 'https://api.admin.watchful.cloud/', TENANT = 'fa90f66b-5a94-4dbd-
 const DIALPAD = 'https://dialpad.com/api/v2/';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io']);
 const dialpadKey = () => (Deno.env.get('DIALPAD_API_KEY') ?? '').trim();
-const testNumber = () => e164(Deno.env.get('COS_TEXT_TEST_NUMBER') ?? '');
 let lastTest = 0;
 
 function headers(request: Request): Headers {
@@ -57,6 +56,9 @@ async function rpc(name: string, args: unknown) {
   if (!r.ok) throw Error('rpc');
   return r.json();
 }
+
+/** The Owner's own test number, or null. A failed read is no test number: the button hides, nothing is texted. */
+const testNumber = async (): Promise<string | null> => { try { const n = await rpc('cos_text_test_number_v1', {}); return typeof n === 'string' ? e164(n) : null; } catch { return null; } };
 
 /** A number as COS keeps it: HMAC-SHA256 with the server key. Without that key it cannot be worked back to a number. */
 let hashKey: CryptoKey | null = null;
@@ -143,11 +145,11 @@ Deno.serve(async (request) => {
 
   try {
     if (ask.action === 'setup') {
-      const [pad, list, off, recent] = await Promise.all([
+      const [pad, list, off, recent, mine] = await Promise.all([
         numbers(), sites().then((s) => ({ sites: s }), (e) => ({ error: String((e as Error).message).slice(0, 120) })),
-        rpc('cos_text_optouts_v1', {}), rpc('cos_text_recent_v1', {})]);
+        rpc('cos_text_optouts_v1', {}), rpc('cos_text_recent_v1', {}), testNumber()]);
       return reply(request, { ok: true, dialpad: pad, sites: 'sites' in list ? list.sites : null, sitesError: 'error' in list ? list.error : undefined,
-        templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS }, test: testNumber() ? { last4: testNumber()!.slice(-4) } : null });
+        templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS }, test: mine ? { last4: mine.slice(-4) } : null });
     }
 
     if (ask.action === 'contacts') {
@@ -167,8 +169,8 @@ Deno.serve(async (request) => {
     }
 
     if (ask.action === 'test') {
-      const to = testNumber();
-      if (!to) return reply(request, { error: 'No test number is set on COS (Tech Check secret COS_TEXT_TEST_NUMBER).' }, 409);
+      const to = await testNumber();
+      if (!to) return reply(request, { error: 'No test number is set on COS.' }, 409);
       const wrong = textProblem(ask.text);
       if (wrong) return reply(request, { error: wrong }, 400);
       if (Date.now() - lastTest < 15_000) return reply(request, { error: 'A test just went. Wait a few seconds.' }, 429);
