@@ -91,8 +91,8 @@ export default function WorkDesk({owner}: {owner: boolean}) {
 
   return <section className='wd' aria-label='Jobs and POs'>
     <nav className='wd-tabs' aria-label='Jobs and POs views'>
-      <button type='button' aria-pressed={tab === 'jobs'} onClick={() => setTab('jobs')}>IT jobs{help > 0 && <b>{help}</b>}</button>
-      <button type='button' aria-pressed={tab === 'pos'} onClick={() => setTab('pos')}>PO requests{waiting.length > 0 && <b>{waiting.length}</b>}</button>
+      <button type='button' className={tab === 'jobs' ? '' : 'secondary'} aria-pressed={tab === 'jobs'} onClick={() => setTab('jobs')}>IT jobs{help > 0 && <b>{help}</b>}</button>
+      <button type='button' className={tab === 'pos' ? '' : 'secondary'} aria-pressed={tab === 'pos'} onClick={() => setTab('pos')}>PO requests{waiting.length > 0 && <b>{waiting.length}</b>}</button>
     </nav>
     {note && <p className={'wd-note' + (note.bad ? ' bad' : '')} role={note.bad ? 'alert' : 'status'}>{note.text}</p>}
 

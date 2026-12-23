@@ -5,8 +5,8 @@
 .wd button,.wd input,.wd select,.wd textarea{font:inherit}
 .wd-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:520px}
 .wd-tabs button{min-height:54px;border-radius:14px;font-weight:700;font-size:16px}
-.wd-tabs button[aria-pressed=false]{background:#141820!important;color:var(--wd-ink)!important;border:1px solid var(--wd-edge)!important}
-.wd-tabs b{display:inline-block;min-width:22px;margin-left:8px;padding:1px 7px;border-radius:999px;background:#fff;color:#111;font-size:13px}
+/* The open tab is the theme's main button, the other its quiet one. The count is dark on white on either. */
+#root#root .wd .wd-tabs b{display:inline-block;min-width:22px;margin-left:8px;padding:1px 7px;border-radius:999px;background:#fff!important;color:#111!important;font-size:13px;line-height:1.5}
 .wd-note{margin:0;padding:10px 14px;border-radius:12px;background:rgba(57,179,107,.12);border:1px solid rgba(57,179,107,.4)}
 .wd-note.bad{background:rgba(208,26,0,.14);border-color:rgba(255,90,71,.5)}
 .wd-quiet{margin:0;color:var(--wd-mute);font-size:15px;line-height:1.5}
