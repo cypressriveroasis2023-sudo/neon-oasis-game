@@ -613,7 +613,7 @@ const RESPONSIVE_BOARD_CSS = `
 #inventoryNote[data-tone="warn"]{color:#ffd489}
 #inventoryNote[data-tone="checked"]{color:#7fe2bc}
 #inventoryBar button{border:1px solid #526179;border-radius:9px;min-height:42px;padding:7px 12px;font:inherit;cursor:pointer}
-#inventoryBar #forceInventory{background:#e8c884;color:#111a27;border-color:#e8c884;font-weight:800}
+#inventoryBar #forceInventory{background:var(--cos-gold-button,#9fb3cc);color:var(--cos-gold-button-ink,#050a14);border-color:rgba(244,247,251,.5);font-weight:800}
 #inventoryBar #inventoryReview{color:#ffda90;background:#252331;border-color:#86683a}
 #inventoryBar button:disabled{opacity:.65;cursor:wait}
 #inventoryBar button:focus-visible{outline:2px solid white;outline-offset:2px}

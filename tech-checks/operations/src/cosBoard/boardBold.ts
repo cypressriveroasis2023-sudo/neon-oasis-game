@@ -284,7 +284,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #unitPicture .pic-frame+.pic-tools{margin-top:10px}
 #unitPicture .pic-time{min-width:0;font-size:13px;font-weight:600;line-height:1.4;color:#d0deef;font-variant-numeric:tabular-nums}
 #cosb .thumb-age.old,#unitPicture .pic-time.old{color:#ffd182}
-#cosb #unitPicture :is(.pic-refresh,.pic-refresh-all,.pic-check){flex:1;min-height:44px;border:1px solid #e9cd94;border-radius:12px;
+#cosb #unitPicture :is(.pic-refresh,.pic-refresh-all,.pic-check){flex:1;min-height:44px;border:1px solid rgba(244,247,251,.5);border-radius:12px;
   background:var(--cos-gold-button,#e5c489);color:#191206;cursor:pointer;font:800 14px/1.18 var(--body);padding:9px 12px}
 #cosb #unitPicture .pic-refresh:before{content:"↻";display:inline-block;line-height:1;font-size:19px;vertical-align:-1px;margin-right:6px}
 #cosb #unitPicture button:disabled{opacity:.76;cursor:progress}
@@ -352,7 +352,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb #cameraRows .camaddr b{font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#eff6ff}
 #cosb #cameraRows .camaddr small{font-size:13px;color:#abbdd4}
 #cosb #cameraRows .allports{margin:9px 0 0;border-radius:12px;border:1px solid #344863;background:#141f30}
-#cosb #cameraRows .allports>summary{padding:12px;min-height:44px;font-size:13px;line-height:1.35;font-weight:700;color:#e9cf99}
+#cosb #cameraRows .allports>summary{padding:12px;min-height:44px;font-size:13px;line-height:1.35;font-weight:700;color:#dfe7f2}
 #cosb #cameraRows .allports .ports{padding:0 9px 9px;margin:0}
 #cosb #panel #cameraRows .camlinks,#cosb #panel :is(#cameraRows,#cardPorts) .ports{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(90px,100%),1fr));gap:8px}
 #cosb #panel :is(#cameraRows,#cardPorts) .ports{grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr))}
@@ -443,7 +443,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cardDesk .dk-nav button[aria-pressed=true]{background:#363022;color:#ffe39a;border-color:#ad8a41}
 #cardDesk .dk-step{padding:12px}
 #cardDesk h4{gap:8px;justify-content:space-between}
-#cardDesk h4 small{font-size:13px;font-weight:650;color:#ebcc83;text-align:right}
+#cardDesk h4 small{font-size:13px;font-weight:650;color:#c9d6e6;text-align:right}
 #cardDesk .dk-note,#cardDesk .dk-picked{margin:7px 0 0;font-size:13px;line-height:1.4;color:#c0cbdb}
 #cardDesk .dk-picked{margin:10px 0;text-align:center;font-weight:700;color:#fff1cd;font-variant-numeric:tabular-nums}
 #cardDesk .dk-row,#cardDesk .dk-nudge{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}

@@ -20,7 +20,7 @@ export const MATCH_CSS = `
 .mw .mw-alt.sure{border-color:#f2c14e;color:#f2c14e}
 .mw .mw-what{font-size:13px;opacity:.78;margin:0 0 8px;line-height:1.4}
 .mw .mw-again{margin:0 0 8px;padding:10px 12px;border-radius:10px;border:1px solid rgba(109,143,191,.45);background:rgba(109,143,191,.08);font-size:14px;line-height:1.4}
-.mw .mw-again b{display:block;color:#e5cf9f;margin-bottom:2px}
+.mw .mw-again b{display:block;color:#dfe7f2;margin-bottom:2px}
 .mw .mw-msg{margin:6px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.05);font-size:14px}
 .mw .mw-msg.err{border-left:3px solid #e74c3c}.mw .mw-msg.run{border-left:3px solid var(--cos-lux,#9fb3cc)}.mw .mw-msg.ok{border-left:3px solid #2ecc71}.mw .mw-msg.warn{border-left:3px solid #f2c14e}
 .mw .mw-cam{border-top:1px solid var(--cos-hair,rgba(255,255,255,.07));padding:10px 0 6px}
@@ -35,7 +35,7 @@ export const MATCH_CSS = `
 .mw .mw-week ul{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:2px 12px;font-variant-numeric:tabular-nums}
 .mw .mw-last{font-size:12px;opacity:.7;margin:6px 0 0}
 .mw .mw-compare{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 14px;margin:8px 0;padding:10px;border:1px solid rgba(109,143,191,.25);border-radius:10px;overflow-wrap:anywhere}
-.mw .mw-compare ul{font-size:13px}.mw .mw-compare b{display:block;color:#e5cf9f;margin-bottom:4px}
+.mw .mw-compare ul{font-size:13px}.mw .mw-compare b{display:block;color:#dfe7f2;margin-bottom:4px}
 @media (max-width:560px){ .mw .mw-go{width:100%} .mw .mw-alt{flex:1} }
 `;
 

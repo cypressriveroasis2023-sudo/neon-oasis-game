@@ -65,7 +65,7 @@ export const CAMSET_CSS = `
 .camset .cs-clips{margin:0;padding-left:18px;font-size:13px}
 .camset .cs-checked{font-size:13px;color:#b9c7d9;margin:4px 0 12px}
 .camset .cs-plan{margin:12px 0;padding:12px;border:1px solid rgba(109,143,191,.32);border-radius:12px;min-width:0}
-.camset .cs-plan h6{font-size:16px;margin:0 0 8px;color:#e5cf9f}
+.camset .cs-plan h6{font-size:16px;margin:0 0 8px;color:#dfe7f2}
 .camset fieldset{border:0;padding:0;margin:0;min-width:0}
 .camset .cs-plan .cs-x{min-height:40px}.camset .cs-review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:12px}
 .camset .cs-grp,.camset .cs-sub,.camset .cs-page{min-width:0}.camset .cs-slot{max-width:100%;flex-wrap:wrap}
