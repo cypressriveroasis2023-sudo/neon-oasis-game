@@ -1,8 +1,10 @@
 -- Idle SIMs (More > Idle SIMs). James Martin, 23 Dec 2026: "Okay let's do all upgrades"; the seventh of eight:
 -- the SIM cards COS is likely still paying for on routers that have gone dark.
 --
--- STATUS: NOT APPLIED. Tech Check (goqrnolcvqnirjmzaeyk). Apply only on James's yes, before deploying
--- cos-router-details with the `idle` action.
+-- STATUS: APPLIED 23 Dec 2026 ~18:45 UTC to Tech Check (goqrnolcvqnirjmzaeyk) as migration `cos_sim_idle_v1`, on James's
+-- "A" (12:43 PM CT). Read back after: RLS on, 0 policies, anon and authenticated can neither read the table nor run
+-- either function, service_role can; the read answered 61 dark routers on units and 32 on no unit. Then the new
+-- function cos-sim-idle v1 was deployed (verify_jwt off; record tech-checks/docs/cos-sim-idle-v1-entry/index.ts).
 --
 -- One new table and two new functions. No cron job, audit action or existing object changes.
 --
