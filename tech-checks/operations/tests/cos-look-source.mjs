@@ -66,6 +66,10 @@ export function beforeCosLookSource(name,source){
    ["import WorkDesk from './WorkDesk';\n",""],
    ["  'Work Desk':'Put jobs on a tech\\u2019s phone, answer help requests and approve PO requests.',\n",""],
    ["        :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>\n",""],
+   // Alarm report (23 Dec 2026, upgrade 5): one import, one description, one render line.
+   ["import AlarmReportDesk from './AlarmReportDesk';\n",""],
+   ["  'Alarm Report':'Last 24 hours of Watchful and Becklar: alerts, false alarms by who caused them, police dispatch. Review it, then send Mike his copy.',\n",""],
+   ["        :active==='Alarm Report'?<AlarmReportDesk owner={session?.role==='Owner'} by={session?.name||''}/>\n",""],
    // Owner report (23 Dec 2026): one import, one description, one render line.
    ["import OwnerReportDesk from './OwnerReportDesk';\n",""],
    ["  'Owner Report':'This week for the owner: fleet, repeat problem units, recording, IT work, POs and handoffs. Review it, add your notes, get the PDF.',\n",""],

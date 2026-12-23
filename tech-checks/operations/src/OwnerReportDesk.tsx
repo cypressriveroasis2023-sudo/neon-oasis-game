@@ -27,7 +27,7 @@ export async function readOwnerSources(): Promise<OwnerSources> {
 
 /* The COS wordmark for the file's black header, drawn once. Without it the file prints the name in type. */
 let logoAsked: Promise<ReportLogo | null> | null = null;
-function reportLogo(): Promise<ReportLogo | null> {
+export function reportLogo(): Promise<ReportLogo | null> {
   logoAsked ??= new Promise(resolve => {
     const done = window.setTimeout(() => resolve(null), 4000);
     try {
@@ -46,7 +46,7 @@ function reportLogo(): Promise<ReportLogo | null> {
   });
   return logoAsked;
 }
-const onPhone = () => { try { return window.matchMedia('(pointer: coarse)').matches && window.matchMedia('(max-width: 900px)').matches; } catch { return false; } };
+export const onPhone = () => { try { return window.matchMedia('(pointer: coarse)').matches && window.matchMedia('(max-width: 900px)').matches; } catch { return false; } };
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', {timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit'});
 
 export default function OwnerReportDesk({owner, by = '', read = readOwnerSources}: {owner: boolean; by?: string; read?: () => Promise<OwnerSources>}) {
