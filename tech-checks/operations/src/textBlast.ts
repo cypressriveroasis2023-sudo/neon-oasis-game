@@ -6,11 +6,12 @@
 export type TextTemplate = {key: string; label: string; text: string};
 export type TextNumber = {number: string; label: string};
 export type TextSite = {id: string; name: string};
-export type TextPerson = {name: string; phone: string; last4: string; hash: string; off: boolean};
+export type TextPerson = {name: string; phone: string; last4: string; hash: string; off: boolean; source: '' | 'Watchful' | 'Stages'};
 export type TextOptout = {hash: string; last4: string; label: string; reason: string; by: string; at: string};
 export type TextSend = {id: string; at: string; by: string; template: string; sent: number; failed: number; unknown: number; sites: number};
 export type TextSetup = {dialpad: {ready: boolean; numbers: TextNumber[]; error: string}; sites: TextSite[] | null; sitesError: string; templates: TextTemplate[];
-  optouts: TextOptout[]; recent: {today: number; cap: number; sends: TextSend[]}; quiet: boolean; maxTexts: number; testLast4: string};
+  optouts: TextOptout[]; recent: {today: number; cap: number; sends: TextSend[]}; quiet: boolean; maxTexts: number; testLast4: string;
+  stages: {people: number; sites: number; at: string} | null};   // the Stages call list COS keeps, or null when there is none
 export type TextResult = {site: string; siteName: string; name: string; last4: string; state: string; error: string};
 export const TEXT_MAX = 320, MAX_SITES = 25;
 
@@ -36,13 +37,18 @@ export function parseSetup(v: unknown): TextSetup | null {
   return {dialpad: {ready: d.ready === true, numbers: list(d.numbers).filter(n => /^\+1\d{10}$/.test(str(n.number))).map(n => ({number: str(n.number, 12), label: str(n.label, 80)})), error: str(d.error)},
     sites: Array.isArray(j.sites) ? list(j.sites).filter(s => str(s.id) && str(s.name)).map(s => ({id: str(s.id, 40), name: str(s.name, 160)})) : null, sitesError: str(j.sitesError),
     templates, optouts: parseOptouts(j.optouts), recent: parseRecent(j.recent), quiet: j.quiet === true, maxTexts: num(limits.texts) || 40,
-    testLast4: /^\d{4}$/.test(str((j.test as {last4?: unknown} | null)?.last4)) ? str((j.test as {last4?: unknown}).last4) : ''};
+    testLast4: /^\d{4}$/.test(str((j.test as {last4?: unknown} | null)?.last4)) ? str((j.test as {last4?: unknown}).last4) : '', stages: parseStages(j.stages)};
+}
+function parseStages(v: unknown): TextSetup['stages'] {
+  const s = v && typeof v === 'object' ? v as Record<string, unknown> : null;
+  return s && num(s.people) > 0 ? {people: num(s.people), sites: num(s.sites), at: str(s.at, 40)} : null;
 }
 export function parsePeople(v: unknown): Record<string, TextPerson[]> {
   const out: Record<string, TextPerson[]> = {}, j = v && typeof v === 'object' ? (v as {contacts?: unknown}).contacts : null;
   if (!j || typeof j !== 'object') return out;
   for (const [site, rows] of Object.entries(j as Record<string, unknown>))
-    out[site] = list(rows).map(p => ({name: str(p.name, 60), phone: str(p.phone, 20), last4: str(p.last4, 4), hash: HASH.test(str(p.hash)) ? str(p.hash) : '', off: p.off === true}));
+    out[site] = list(rows).map(p => ({name: str(p.name, 60), phone: str(p.phone, 20), last4: str(p.last4, 4), hash: HASH.test(str(p.hash)) ? str(p.hash) : '', off: p.off === true,
+      source: p.source === 'Stages' ? 'Stages' as const : p.source === 'Watchful' ? 'Watchful' as const : '' as const}));
   return out;
 }
 export function parseResults(v: unknown): TextResult[] {
