@@ -1,0 +1,219 @@
+// cos-text-blast (Tech Check). James Martin, 23 Dec 2026, upgrade 6 of eight: "Pick sites, pick a standard message
+// (holiday, unit down, tech on the way), and send through Dialpad. People who asked off the list are skipped."
+// The Owner's own COS sign-in on every call (verify_jwt off, like cos-sim-idle). Four actions:
+//   setup     the Watchful site list, Dialpad's sending numbers, the standard messages, the off-the-list people and
+//             the last sends.
+//   contacts  who Watchful lists at up to 25 sites (GET only), each marked if they are off the list.
+//   send      texts the picked people, one text per person (never a group text), from the picked Dialpad number.
+//             The numbers are read again from Watchful here: the request only says which site and which person, so a
+//             text can only go to a number Watchful lists for that site. Off-the-list people are skipped, the same
+//             number is not texted twice in ten minutes, never before 8 AM or after 9 PM Central, 40 texts a send and
+//             300 a day at most.
+//   optout    puts a number on the off-the-list list, or takes it off.
+// COS keeps no phone number and no message text: a number is kept only as a keyed hash plus its last four digits.
+// The only calls out are GETs to Watchful, GET /api/v2/numbers and POST /api/v2/sms at Dialpad.
+import { signIn } from '../cos-sd-check/watchful.ts';
+import { allowed, e164, finalText, MAX_TEXTS, pretty, quiet, readRequest, sendingNumbers, siteContacts, TEMPLATES, textProblem, type Profile } from './rules.ts';
+
+const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+const ADMIN = 'https://api.admin.watchful.cloud/', TENANT = 'fa90f66b-5a94-4dbd-a26e-ff892de0633e', CUSTOMER = '2d635ff8-7d20-40be-a497-be09c7a635ab';
+const DIALPAD = 'https://dialpad.com/api/v2/';
+const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io']);
+const dialpadKey = () => (Deno.env.get('DIALPAD_API_KEY') ?? '').trim();
+
+function headers(request: Request): Headers {
+  const h = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  const origin = request.headers.get('Origin');
+  if (origin && ORIGINS.has(origin)) {
+    h.set('Access-Control-Allow-Origin', origin);
+    h.set('Access-Control-Allow-Headers', 'authorization, content-type');
+    h.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    h.set('Vary', 'Origin');
+  }
+  return h;
+}
+const reply = (request: Request, body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: headers(request) });
+
+async function profileOf(token: string): Promise<Profile | null> {
+  const user = await fetch(URL_ + '/auth/v1/user', { headers: { apikey: ANON || SERVICE, Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(10000) });
+  if (!user.ok) return null;
+  const u = await user.json();
+  if (!u || typeof u.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(u.id)) return null;
+  const rows = await fetch(URL_ + '/rest/v1/profiles?select=user_id,full_name,role,active,archived_at&user_id=eq.' + u.id + '&limit=1',
+    { headers: { apikey: SERVICE, Authorization: 'Bearer ' + SERVICE }, signal: AbortSignal.timeout(10000) });
+  if (!rows.ok) return null;
+  const list = await rows.json(), p = Array.isArray(list) ? list[0] : null;
+  if (!p || p.user_id !== u.id || p.archived_at) return null;
+  return { id: u.id, name: typeof p.full_name === 'string' ? p.full_name : '', role: String(p.role || ''), active: p.active === true };
+}
+
+async function rpc(name: string, args: unknown) {
+  const r = await fetch(URL_ + '/rest/v1/rpc/' + name, { method: 'POST', headers: { apikey: SERVICE, Authorization: 'Bearer ' + SERVICE, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args), signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw Error('rpc');
+  return r.json();
+}
+
+/** A number as COS keeps it: HMAC-SHA256 with the server key. Without that key it cannot be worked back to a number. */
+let hashKey: CryptoKey | null = null;
+async function hashOf(number: string): Promise<string> {
+  hashKey ??= await crypto.subtle.importKey('raw', new TextEncoder().encode('cos-text:' + SERVICE), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', hashKey, new TextEncoder().encode(number)));
+  return [...sig].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+let watchful: { token: string; at: number } | null = null;
+async function wget(path: string) {
+  if (!watchful || Date.now() - watchful.at > 10 * 60_000) {
+    const email = (Deno.env.get('WATCHFUL_BOT_EMAIL') ?? '').trim(), pass = Deno.env.get('WATCHFUL_BOT_PASSWORD') ?? '';
+    if (!email || !pass) throw new Error('The Watchful sign-in is not set up on COS.');
+    watchful = { token: await signIn(email, pass), at: Date.now() };
+  }
+  const url = new URL(path, ADMIN);
+  if (url.hostname !== 'api.admin.watchful.cloud') throw new Error('blocked host');
+  const r = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(25000), headers: { authorization: `Bearer ${watchful.token}`, accept: 'application/json', 'X-Tenant-Id': TENANT } });
+  if (r.status === 401 || r.status === 403) watchful = null;
+  if (!r.ok) throw new Error(`Watchful answered ${r.status}`);
+  return await r.json();
+}
+async function sites(): Promise<{ id: string; name: string }[]> {
+  const j = await wget(`Customer/${CUSTOMER}/project/search?pageSize=500`);
+  // deno-lint-ignore no-explicit-any
+  return ((j?.rows ?? []) as any[]).filter((x) => !x?.archivedAt && typeof x?.id === 'string').map((x) => ({ id: String(x.id), name: String(x.name ?? '').slice(0, 160) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Dialpad, fenced: GET numbers and POST sms only. */
+async function dialpad(method: 'GET' | 'POST', path: 'numbers' | 'sms', query = '', body?: unknown): Promise<Response> {
+  const key = dialpadKey();
+  if (!key) throw new Error('no key');
+  return await fetch(DIALPAD + path + query, { method, redirect: 'error', signal: AbortSignal.timeout(20000),
+    headers: { Authorization: 'Bearer ' + key, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+}
+async function numbers(): Promise<{ ready: boolean; numbers: { number: string; label: string }[]; error?: string }> {
+  if (!dialpadKey()) return { ready: false, numbers: [], error: 'The Dialpad key is not on COS yet (Tech Check secret DIALPAD_API_KEY).' };
+  // deno-lint-ignore no-explicit-any
+  const items: any[] = [];
+  let cursor = '';
+  try {
+    for (let page = 0; page < 6; page += 1) {
+      const r = await dialpad('GET', 'numbers', '?limit=200' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (r.status === 401 || r.status === 403) return { ready: false, numbers: [], error: 'Dialpad refused the key. Check DIALPAD_API_KEY.' };
+      if (!r.ok) return { ready: false, numbers: [], error: `Dialpad answered ${r.status} when asked for its numbers.` };
+      const j = await r.json();
+      if (Array.isArray(j?.items)) items.push(...j.items);
+      cursor = typeof j?.cursor === 'string' ? j.cursor : '';
+      if (!cursor) break;
+    }
+  } catch { return { ready: false, numbers: [], error: 'Dialpad did not answer.' }; }
+  const list = sendingNumbers(items);
+  return list.length ? { ready: true, numbers: list } : { ready: false, numbers: [], error: 'Dialpad lists no number assigned to a person or a group.' };
+}
+
+type Person = { name: string; number: string; hash: string };
+async function peopleAt(site: string): Promise<Person[]> {
+  const out: Person[] = [];
+  for (const c of siteContacts(await wget(`Customer/${CUSTOMER}/project/${site}/contacts`))) {
+    const number = e164(c.phone);
+    if (!number) { out.push({ name: c.name, number: '', hash: '' }); continue; }
+    const hash = await hashOf(number);
+    if (!out.some((p) => p.hash === hash)) out.push({ name: c.name, number, hash });
+  }
+  return out;
+}
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
+  if (request.method !== 'POST') return reply(request, { error: 'Use POST.' }, 405);
+  if (!URL_ || !SERVICE) return reply(request, { error: 'Texting is unavailable.' }, 503);
+  const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token || token.length > 8192) return reply(request, { error: 'Sign in to COS to continue.' }, 401);
+  let body: unknown;
+  try { body = await request.json(); } catch { return reply(request, { error: 'The request could not be read.' }, 400); }
+  const ask = readRequest(body);
+  if (!ask) return reply(request, { error: 'The request could not be read.' }, 400);
+  let profile: Profile | null = null;
+  try { profile = await profileOf(token); } catch { return reply(request, { error: 'Your sign-in could not be checked.' }, 503); }
+  if (!allowed(profile)) return reply(request, { error: 'Texting customers is for the Owner.' }, 403);
+  const who = { p_actor: profile!.id, p_name: profile!.name || 'COS Owner' };
+
+  try {
+    if (ask.action === 'setup') {
+      const [pad, list, off, recent] = await Promise.all([
+        numbers(), sites().then((s) => ({ sites: s }), (e) => ({ error: String((e as Error).message).slice(0, 120) })),
+        rpc('cos_text_optouts_v1', {}), rpc('cos_text_recent_v1', {})]);
+      return reply(request, { ok: true, dialpad: pad, sites: 'sites' in list ? list.sites : null, sitesError: 'error' in list ? list.error : undefined,
+        templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS } });
+    }
+
+    if (ask.action === 'contacts') {
+      const off = new Set<string>((await rpc('cos_text_optouts_v1', {}) as { hash: string }[]).map((o) => o.hash));
+      const out: Record<string, { name: string; phone: string; last4: string; hash: string; off: boolean }[]> = {};
+      await Promise.all(ask.sites.map(async (id) => {
+        try { out[id] = (await peopleAt(id)).map((p) => ({ name: p.name, phone: p.number ? pretty(p.number) : '', last4: p.number.slice(-4), hash: p.hash, off: !!p.hash && off.has(p.hash) })); }
+        catch { /* left out: the screen says the people at that site could not be read */ }
+      }));
+      return reply(request, { ok: true, contacts: out });
+    }
+
+    if (ask.action === 'optout') {
+      const hash = ask.hash || await hashOf(ask.phone);
+      const result = await rpc('cos_text_optout_set_v1', { p_hash: hash, p_last4: ask.last4, p_label: ask.label, p_reason: ask.reason, p_on: ask.on, ...who });
+      return result?.ok ? reply(request, { ok: true, hash, off: ask.on, optouts: await rpc('cos_text_optouts_v1', {}) }) : reply(request, { error: 'That could not be saved.' }, 409);
+    }
+
+    // send
+    const problem = textProblem(ask.text);
+    if (problem) return reply(request, { error: problem }, 400);
+    if (quiet()) return reply(request, { error: 'Texts go out 8 AM to 9 PM Central only. Nothing was sent.' }, 409);
+    const pad = await numbers();
+    if (!pad.ready) return reply(request, { error: pad.error || 'Dialpad is not ready.' }, 503);
+    if (!pad.numbers.some((n) => n.number === ask.from)) return reply(request, { error: 'That sending number is not one of your Dialpad numbers.' }, 400);
+    const names = new Map((await sites()).map((s) => [s.id, s.name]));
+    type Row = { site: string; siteName: string; name: string; last4: string; state: string; error?: string };
+    const rows: Row[] = [], seen = new Set<string>(), queue: { site: string; siteName: string; person: Person }[] = [];
+    for (const pick of ask.picks) {
+      const siteName = names.get(pick.site);
+      if (!siteName) { rows.push({ site: pick.site, siteName: '', name: '', last4: '', state: 'failed', error: 'Watchful no longer lists that site.' }); continue; }
+      let people: Person[];
+      try { people = await peopleAt(pick.site); } catch { rows.push({ site: pick.site, siteName, name: '', last4: '', state: 'failed', error: 'The people at this site could not be read.' }); continue; }
+      for (const h of pick.hashes) {
+        const person = people.find((p) => p.hash === h);
+        if (!person) { rows.push({ site: pick.site, siteName, name: '', last4: '', state: 'failed', error: 'Watchful no longer lists that person here.' }); continue; }
+        if (seen.has(h)) continue;   // one text per person, however many sites they are on
+        seen.add(h); queue.push({ site: pick.site, siteName, person });
+      }
+    }
+    if (queue.length > MAX_TEXTS) return reply(request, { error: `That is ${queue.length} texts. Send ${MAX_TEXTS} or fewer at a time.` }, 400);
+    const started = Date.now();
+    let stopped = '';
+    for (const q of queue) {
+      const row: Row = { site: q.site, siteName: q.siteName, name: q.person.name, last4: q.person.number.slice(-4), state: 'failed' };
+      rows.push(row);
+      if (stopped) { row.error = stopped; continue; }
+      if (Date.now() - started > 100_000) { row.error = 'Out of time. Send the rest again.'; continue; }
+      const claim = await rpc('cos_text_claim_v1', { p_request: ask.request, p_hash: q.person.hash, p_last4: row.last4, p_site: q.site, p_site_name: q.siteName, p_template: ask.template, ...who });
+      if (claim !== 'new') { row.state = ['off', 'already', 'recent', 'cap'].includes(claim) ? claim : 'failed'; continue; }
+      const finish = (state: string, error: string | null) => rpc('cos_text_finish_v1', { p_request: ask.request, p_hash: q.person.hash, p_state: state, p_error: error }).catch(() => null);
+      try {
+        // One text per person: to_numbers always holds one number, so nobody lands in a group text.
+        const r = await dialpad('POST', 'sms', '', { from_number: ask.from, to_numbers: [q.person.number], text: finalText(ask.text, q.siteName) });
+        if (r.ok) { row.state = 'sent'; await finish('sent', null); }
+        else {
+          const said = (await r.text().catch(() => '')).replace(/\+?\d[\d\s().-]{8,}\d/g, '[number]').replace(/\s+/g, ' ').slice(0, 140);
+          row.error = `Dialpad answered ${r.status}${said ? ': ' + said : ''}`; await finish('failed', row.error);
+          if (r.status === 401 || r.status === 403 || r.status === 429) stopped = 'Not tried: Dialpad refused the one before it.';   // the rest would fail the same way
+        }
+      } catch (e) {
+        // A timeout after Dialpad took it may still have delivered: held as unknown, and the ten-minute guard stops a blind retry.
+        const timeout = /abort|timeout/i.test(String((e as Error).name) + String((e as Error).message));
+        row.state = timeout ? 'unknown' : 'failed'; row.error = timeout ? 'Dialpad did not answer in time. It may still have gone.' : 'Dialpad could not be reached.';
+        await finish(row.state, row.error);
+      }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    return reply(request, { ok: true, results: rows, recent: await rpc('cos_text_recent_v1', {}).catch(() => null) });
+  } catch {
+    return reply(request, { error: 'Texting could not finish that. Try again.' }, 503);
+  }
+});
