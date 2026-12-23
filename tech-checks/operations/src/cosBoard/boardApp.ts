@@ -3847,7 +3847,8 @@ function mgGaps(d){
   const title=h("h3",{text:"Handoff check"});
   const g=d.gaps;
   if(!g) return h("div",{class:"box"},title,h("p",{class:"note",text:"The handoff check could not be read just now."}));
-  const total=g.noHandoff.length+g.loaded.length+g.late.length+(g.returns||[]).length;
+  const gone=g.gone||[];
+  const total=g.noHandoff.length+g.loaded.length+g.late.length+(g.returns||[]).length+gone.length;
   const row=(cls, main, sub)=>h("div",{class:"prow "+cls},h("div",{class:"pmain"},h("span",{class:"name",text:main}),h("span",{class:"sub",text:sub})));
   const part=(head, rows)=>rows.length ? h("div",null,h("p",null,h("b",{text:head})),...rows) : null;
   const st=g.selftest;
@@ -3858,6 +3859,8 @@ function mgGaps(d){
     : h("p",{class:"note",id:"mgSelftest",text:"Handoff self-test: no run yet. It runs every night at 2:29 AM."});
   return h("div",{class:"box",id:"mgGapBox"},title,selftest,
     h("p",{class:"big",text: total ? mgPlural(total,"thing")+" to look at." : "All clear. Every unit on a truck came through a signed handoff."}),
+    part("Still logged to a tech who has left", gone.map(x=>row("s-down", x.tech+" · "+x.item,
+      x.holds+(x.leftOn ? " · left "+mgWhen(x.leftOn) : "")+(x.since ? " · held since "+mgWhen(x.since) : "")+" · nobody is coming back to sign for this"))),
     part("On a truck with no handoff", g.noHandoff.map(x=>row("s-down", x.tech+" · "+x.unit,
       (x.by ? "Put on by "+x.by : "On the truck")+(x.at ? " · "+mgWhen(x.at) : "")+(x.listed ? "" : " · Not in the COS equipment list")))),
     part("Loaded without a handoff (last 7 days)", g.loaded.map(x=>row("s-issues", x.tech+" · "+x.unit,
