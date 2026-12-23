@@ -4,8 +4,14 @@ James, 2:50 AM CT: "Tech check needs to be fixed." The nightly handoff self-test
 failed every night since 16 Dec with `Equipment unavailable: Existing equipment custody or maintenance.`
 and alerted Owner + IT each night.
 
-**Status: tested on the live project in a rolled-back transaction. NOT applied yet** (auto mode blocked
-the migration; waiting for James's yes). Update this line when it is applied.
+**Status: LIVE on Tech Check 23 Dec 09:02 UTC (James 3:01 AM CT: "A").** Migration
+`techcheck_checkin_off_truck_v1` (version `20261223090223`), the text of the SQL file below. Auto mode
+blocked the first try; applied after James's yes. Checked right after: src md5s `fcd5246d…` (check-in),
+`3e6d24b6…` (truck-move holder), `ff2ca2a9…` (self-test); trigger present; no anon / authenticated
+execute; backup row saved. `app_private.techcheck_selftest_run_v1()` run by hand: **45 of 45 on
+Spotter 006** (log id 33; ids 30-32 were used by the rolled-back trial). Handoffs 5, returns 4, truck
+moves 1, live extras 0 before and after. Job 16 sends Owner + IT "handoff self-test passes again" at its
+next run (:11 / :41). Cron job 25 unchanged.
 
 SQL: `tech-checks/database-maintenance/techcheck-checkin-off-truck-v1.sql` (safe to run twice).
 Migration name to use: `techcheck_checkin_off_truck_v1`.
