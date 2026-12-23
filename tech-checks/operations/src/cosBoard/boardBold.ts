@@ -438,7 +438,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cardDesk .dk-cam{min-width:0;padding:10px;gap:8px}
 #cardDesk .dk-cam:only-child{grid-column:1/-1}
 #cardDesk .dk-cam small{font-size:12px}
-#cardDesk .dk-nav{display:grid;grid-template-columns:.78fr 1.25fr 1.15fr;gap:3px;background:#090e16;border:1px solid #323946;border-radius:14px;padding:4px;margin:0 0 12px}
+#cardDesk .dk-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;background:#090e16;border:1px solid #323946;border-radius:14px;padding:4px;margin:0 0 12px}
 #cardDesk .dk-nav button{padding:5px 3px;font-size:14px;font-weight:750;line-height:1.25;border:1px solid transparent;border-radius:10px;color:#c7d1e3;background:transparent}
 #cardDesk .dk-nav button[aria-pressed=true]{background:#363022;color:#ffe39a;border-color:#ad8a41}
 #cardDesk .dk-step{padding:12px}
@@ -483,6 +483,20 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cardDesk .dk-info>div:last-child,#cardDesk .dk-info .dk-address{grid-column:1/-1}
 #cardDesk .dk-key{margin:6px 0;gap:8px}
 #cardDesk .dk-ev button{min-height:44px}
+#cardDesk .dk-zoom{display:flex;gap:5px;margin:8px 0;flex-wrap:wrap}
+#cardDesk .dk-zoom button{flex:1 1 75px;min-height:44px}
+#cardDesk .dk-check{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650;margin:9px 0;color:#ecf3ff;min-height:36px}
+#cardDesk .dk-check input{width:20px;height:20px;accent-color:#e9ba50}
+#cardDesk .dk-custom{display:grid;gap:6px;margin:10px 0}
+#cardDesk .dk-custom input{width:100%;min-height:44px}
+#cardDesk .dk-job,#cardDesk .dk-case-picker,#cardDesk .dk-comparison{border:1px solid #38465e;padding:10px;border-radius:12px;margin:10px 0;display:grid;gap:8px;min-width:0}
+#cardDesk .dk-job progress{width:100%;height:12px;accent-color:#e9ba50}
+#cardDesk .dk-parts{display:grid;grid-template-columns:1fr;gap:5px;max-height:260px;overflow:auto}
+#cardDesk .dk-parts button{min-height:44px;text-align:left}
+#cardDesk .dk-angle{min-width:0;display:grid;gap:6px}
+#cardDesk .dk-angle video{width:100%;max-height:230px;background:#070b12}
+#cardDesk .dk-case-picker button{min-height:44px;white-space:normal}
+#cardDesk .dk-player video{max-height:400px}
 #cardDesk button:disabled{opacity:.6;cursor:wait}
 @container (max-width:320px){
   #cardDesk .dk-row.dk-date{grid-template-columns:repeat(2,minmax(0,1fr))}
