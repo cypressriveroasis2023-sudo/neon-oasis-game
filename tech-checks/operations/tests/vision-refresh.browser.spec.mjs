@@ -5,11 +5,6 @@ import {countUnits} from '../shared/starUnitStatus.ts';
 const cameraStatus={contract:'COS_STAR_UNIT_STATUS_V1',units:[],counts:countUnits([]),feed:{provider:'star4live',syncedAt:fresh,status:'ok',enabled:true,fresh:true,ageMs:1000},handEditsRead:true,otherSourcesRead:true,canEdit:true,refreshedAt:fresh,source:'Star4Live'};
 const path=/\/functions\/v1\/cos-investigations(\?|$)/;
 const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
-const sitesRead={action:'sites',begin:1791050400,end:1791309600};
-const checkedSites=(route,body)=>{
-  expect(body).toEqual(sitesRead);
-  return route.fulfill({headers,json:{sites:[]}});
-};
 const run=(host,fn,arg)=>host.evaluate((el,[code,arg])=>(0,eval)('('+code+')')(el.cosBoardRoot,arg),[fn.toString(),arg]);
 const read=host=>run(host,r=>r.getElementById('viewInvestigations').textContent);
 const click=(host,label)=>run(host,(r,label)=>{
@@ -41,7 +36,6 @@ for (const access of ['owner','denied']) test('direct case link with no camera s
     calls.push(body);
     if(access==='denied') return route.fulfill({status:403,headers,json:{error:'Owner access required.'}});
     if(body.action==='list') return route.fulfill({headers,json:{cases:[]}});
-    if(body.action==='sites') return checkedSites(route,body);
     if(body.action==='detail' && body.id===id) return route.fulfill({headers,json:{item}});
     return route.abort();
   })});
@@ -62,8 +56,10 @@ for (const access of ['owner','denied']) test('direct case link with no camera s
     expect(calls.some(b=>b.action!=='list')).toBe(false);
     expect(await read(host)).not.toContain(item.title);
   }
-  expect(calls.every(b=>b.action==='list'||b.action==='detail'||(access==='owner'&&b.action==='sites'))).toBe(true);
-  if(access==='owner')expect(calls.filter(b=>b.action==='sites')).toEqual([sitesRead]);
+  // Main's direct-case navigation defers the site picker until opening the new-case form.
+  // A linked case must therefore issue no site read, even on visibility refresh.
+  expect(calls.every(b=>b.action==='list'||b.action==='detail')).toBe(true);
+  expect(calls.filter(b=>b.action==='sites')).toEqual([]);
   expect(state.errors).toEqual([]);
 });
 
@@ -86,7 +82,6 @@ test('private case link, playback, review history and notes survive background p
     if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
     const b=route.request().postDataJSON();calls.push(b);
     if (b.action==='list') return route.fulfill({headers,json:{cases:[item]}});
-    if (b.action==='sites') return checkedSites(route,b);
     if (b.action==='history') return route.fulfill({headers,json:{item:{...item,title:'Previous version',revision:6}}});
     expect(b).toEqual({action:'detail',id});
     return route.fulfill({headers,json:{item}});
@@ -129,7 +124,7 @@ test('private case link, playback, review history and notes survive background p
   await click(host,'‹ Current case');
   await expect.poll(()=>read(host)).toContain('Approve report');
   expect(await run(host,r=>r.getElementById('ivNote').value)).toBe('Check the drive at 8.');
-  expect(calls.filter(b=>!['list','detail','history','sites'].includes(b.action))).toEqual([]);
-  expect(calls.filter(b=>b.action==='sites')).toEqual([sitesRead]);
+  expect(calls.filter(b=>!['list','detail','history'].includes(b.action))).toEqual([]);
+  expect(calls.filter(b=>b.action==='sites')).toEqual([]);
   expect(state.errors).toEqual([]);
 });
