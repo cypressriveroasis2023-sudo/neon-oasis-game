@@ -1,5 +1,7 @@
 -- Alarm report (More > Alarm report). James Martin, 23 Dec 2026, upgrade 5 of eight.
--- STATUS: NOT APPLIED. Tech Check (goqrnolcvqnirjmzaeyk). Apply only on James's go, before deploying cos-alarm-report.
+-- STATUS: APPLIED 23 Dec 2026 ~18:00 UTC on James's "yes" (11:53 AM CT), Tech Check (goqrnolcvqnirjmzaeyk), migration cos_alarm_report_v1.
+-- Checked after: row level security on, 0 policies, anon and authenticated cannot read the table or run any of the four
+-- functions, service_role can; cos_alarm_schedules_v1() returned 101 sites. Safe to run again (create if not exists / or replace).
 --
 -- What it adds, all new, nothing existing changes (no cron job, no audit action, no edit to another function):
 --   app_private.alarm_report_sends   who sent Mike's copy, for which window, when. No email text and no file are kept.
