@@ -8,7 +8,9 @@
 -- (the cos-work-desk function) reads or writes them; a signed-in browser cannot.
 --
 -- BEFORE APPLYING: set the first PO number below to the first unused number in the Drive PO Tracker (tab 01.2026,
--- column C). It was 11309 on 12 Dec 2026; POs James has emailed since then move it up.
+-- column C). Read 23 Dec 2026: 11309 is the last one used (21 Dec), so 11310 is next; a PO James has emailed since and
+-- not yet logged moves it up, so read the tracker and his sent PO emails again on the day. The tracker's pre-numbered
+-- rows list 11314 twice; COS never issues a number twice, so one of those two rows will stay empty.
 
 create table public.cos_it_jobs (
   id uuid primary key default gen_random_uuid(),
@@ -64,7 +66,7 @@ create table public.cos_po_counter (
   one boolean primary key default true check (one),
   next_number integer not null check (next_number > 0)
 );
-insert into public.cos_po_counter (next_number) values (11309);   -- SET THIS: first unused number in the PO Tracker
+insert into public.cos_po_counter (next_number) values (11310);   -- SET THIS: first unused number in the PO Tracker
 
 alter table public.cos_it_jobs enable row level security;
 alter table public.cos_it_job_reports enable row level security;
