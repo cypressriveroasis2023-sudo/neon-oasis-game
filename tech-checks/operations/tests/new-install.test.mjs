@@ -85,8 +85,9 @@ test('the block for the monitoring add lists the responders and hours', () => {
   assert.ok(text.includes('Special instructions: Gate code is at the office.'));
 });
 
-test('New install is a More tool with its own address, last in the list', () => {
-  assert.equal(approvedToolGroups[0].items.at(-1), 'New install');
+test('New install is a More tool with its own address, right after Idle SIMs', () => {
+  const items = approvedToolGroups[0].items;
+  assert.equal(items.indexOf('New install'), items.indexOf('Idle SIMs') + 1);
   assert.ok(hiddenWorkspaces.includes('New install'));
   const hash = workspaceHash({workspace: 'New install', jobId: '', detail: false});
   assert.equal(hash, '#new-install');
