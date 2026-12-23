@@ -135,6 +135,8 @@ function phonePanel(s, panel, list) {
     if (s.role === 'service' || document.querySelector('#cosITDailyHost [data-cos-watchful-setup]')) {
       choices.push(['install', 'Camera tests', 'Start or resume a test', () => watchful('')]);
     }
+    // My work (James, 23 Dec 2026: IT jobs on the phone and PO requests). Its own page on the same sign-in.
+    choices.push(['ticket', 'My work', s.role === 'it' ? 'Today\u2019s jobs and PO requests' : 'Ask for a PO, see your PO numbers', () => window.location.assign('./my-work.html')]);
     openChoices('More Tech Check tools', choices);
   }, 'sh-more'));
   if (s.role === 'it') {
