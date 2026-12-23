@@ -78,7 +78,7 @@ test('the board count is cleaned on the way in and kept in memory only', () => {
 });
 
 test('Needs you is a More tool with its own address, and the tools before it keep their places', () => {
-  assert.deepEqual(approvedToolGroups[0].items, ['Watchful setup check', 'Holidays', 'Unit Tracker', 'InHand Routers', 'Victron VRM', 'Needs You', 'Work Desk', 'Owner Report']);
+  assert.deepEqual(approvedToolGroups[0].items, ['Watchful setup check', 'Holidays', 'Unit Tracker', 'InHand Routers', 'Victron VRM', 'Needs You', 'Work Desk', 'Owner Report', 'Alarm Report']);
   assert.equal(workspaceLabel('Needs You'), 'Needs you');
   assert.ok(hiddenWorkspaces.includes('Needs You'));
   assert.equal(workspaceGroups.flatMap(g => g.items).includes('Needs You'), false);

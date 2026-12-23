@@ -1,0 +1,36 @@
+/* Alarm report (23 Dec 2026). Uses the Owner report's cards (.ord*); these are the two parts it adds: where the numbers
+   come from, and Mike's copy. Phone: one column. Desk (900px+): the two sources side by side. */
+.ard-src{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.ard-src>li{background:var(--cos-card,#10131a);border:1px solid var(--or-edge);border-radius:var(--cos-radius,16px);padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.ard-src h3{margin:0;font-size:17px;font-weight:600;color:var(--or-ink);display:flex;align-items:center;gap:8px}
+.ard-src h3 i{flex:none;width:10px;height:10px;border-radius:50%;background:var(--or-mute)}
+.ard-src li[data-state=ok] h3 i{background:#35c47a}
+.ard-src li[data-state=bad] h3 i{background:var(--or-bad)}
+.ard-src li[data-state=wait] h3 i{background:#f0b440}
+.ard-src p{margin:0;color:var(--or-mute);font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.ard-src p b{color:var(--or-ink);font-weight:600}
+.ard-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+.ard-acts button,.ard-acts label{min-height:44px;border-radius:12px;padding:0 16px;font-weight:600;font-size:15px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-sizing:border-box}
+.ard-acts label{border:1px solid var(--or-edge);color:var(--or-ink);background:#090b10}
+.ard-acts label:focus-within{outline:2px solid var(--or-lux);outline-offset:1px}
+.ard-acts input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.ard-gold{background:linear-gradient(180deg,#e6cf9c,#c9ad74);color:#121a26;border:0}
+.ard-gold:disabled,.ard-send:disabled{opacity:.55;cursor:default}
+.ard-mail{background:var(--cos-card,#10131a);border:1px solid var(--or-edge);border-top:4px solid #c8172b;border-radius:var(--cos-radius,16px);padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.ard-mail h3{margin:0;font-size:19px;font-weight:600;color:var(--or-ink)}
+.ard-mail dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:14px}
+.ard-mail dt{color:var(--or-mute)}
+.ard-mail dd{margin:0;color:var(--or-ink);overflow-wrap:anywhere}
+.ard-mail label{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--or-mute)}
+.ard-mail input[type=text],.ard-mail textarea{font:inherit;font-size:16px;line-height:1.45;color:var(--or-ink);background:#090b10;border:1px solid var(--or-edge);border-radius:12px;padding:11px 12px;width:100%;box-sizing:border-box}
+.ard-mail textarea{min-height:200px;resize:vertical}
+.ard-mail input:focus-visible,.ard-mail textarea:focus-visible{outline:2px solid var(--or-lux);outline-offset:1px}
+.ard-sign{margin:0;white-space:pre-wrap;color:var(--or-mute);font-size:14px;line-height:1.45;border-left:3px solid var(--or-edge);padding-left:12px}
+.ard-send{min-height:48px;border-radius:12px;padding:0 20px;font-weight:700;font-size:16px;background:#c8172b;color:#fff;border:0}
+.ard-send[data-sure=yes]{background:linear-gradient(180deg,#e6cf9c,#c9ad74);color:#121a26}
+.ard-mail p{margin:0;font-size:14px;line-height:1.45;color:var(--or-mute)}
+.ard-mail p[data-tone=ok]{color:#5fd597}
+.ard-mail p[data-tone=bad]{color:var(--or-bad)}
+.ard-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.ard-row .secondary{min-height:44px;border-radius:12px;padding:0 16px;font-weight:600}
+@media (min-width:900px){.ard-src{grid-template-columns:repeat(2,minmax(0,1fr))}}

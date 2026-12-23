@@ -167,7 +167,7 @@ export function ownerReport(src: OwnerSources, now = Date.now()): OwnerReport {
 }
 
 /** What this report does not cover yet, told to the manager on the screen (never printed for the owner). */
-export const NOT_YET = ['False alarms and alarm counts (they come with the alarm report page).', 'Ramp card charges (COS does not read Ramp; the PO amounts are approved limits).'];
+export const NOT_YET = ['False alarms and alarm counts for the week (More > Alarm report has each day; COS keeps no weekly total).', 'Ramp card charges (COS does not read Ramp; the PO amounts are approved limits).'];
 export const cleanNotes = (v: unknown) => typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').slice(0, NOTES_MAX) : '';
 export const ownerReportFileName = (r: OwnerReport) => 'COS weekly report - ' + r.from + ' to ' + r.to + '.pdf';
 
@@ -179,8 +179,16 @@ const num = (v: number) => (Math.round(v * 100) / 100).toString();
 const {widthOf, pdfText, fit, wrap} = pdfMeasure;
 export type ReportLogo = {jpeg: Uint8Array; width: number; height: number};
 
-export function buildOwnerPdf({report, notes = '', by = '', logo}: {report: OwnerReport; notes?: string; by?: string; logo?: ReportLogo | null}): Uint8Array {
-  const title = 'WEEKLY OPERATIONS REPORT', weekLine = 'Week of ' + report.week;
+export const buildOwnerPdf = ({report, notes = '', by = '', logo}: {report: OwnerReport; notes?: string; by?: string; logo?: ReportLogo | null}): Uint8Array =>
+  buildSheetPdf({title: 'WEEKLY OPERATIONS REPORT', range: 'Week of ' + report.week, footer: 'Weekly operations report \u00b7 ' + report.from + ' to ' + report.to,
+    docTitle: 'Cameras Onsite weekly operations report ' + report.from + ' to ' + report.to, report, notes, by, logo});
+
+/** What one COS sheet prints: a headline, a summary and sections of fact tiles and lines. */
+export type SheetReport = {madeAt: number; headline: string; summary: string; sections: Section[]};
+/** The red and black COS sheet shared by the weekly owner report and the daily alarm report. */
+export function buildSheetPdf({title, range, footer, docTitle, report, notes = '', by = '', logo}: {title: string; range: string; footer: string; docTitle: string;
+  report: SheetReport; notes?: string; by?: string; logo?: ReportLogo | null}): Uint8Array {
+  const weekLine = range;
   const pages: string[][] = []; let ops: string[] = []; let y = 0;
   const fill = (c: Rgb) => ops.push(c.map(num).join(' ') + ' rg');
   const rect = (x: number, top: number, w: number, h: number, c: Rgb) => { fill(c); ops.push([x, PAGE_H - top - h, w, h].map(num).join(' ') + ' re f'); };
@@ -226,7 +234,9 @@ export function buildOwnerPdf({report, notes = '', by = '', logo}: {report: Owne
   }
 
   for (const s of report.sections) {
-    bar(s.title, s.asOf, (s.facts.length ? 58 : 0) + (s.lines.length ? 36 : 14));
+    // A section whose body is only a note keeps its heading and the note together; a note is not left as two orphan lines.
+    const noteLines = s.note ? wrap(s.note, INNER - 10, 8.8, false) : [], noteNeed = noteLines.length <= 16 ? noteLines.length * 11.5 : 0;
+    bar(s.title, s.asOf, (s.facts.length ? 58 : 0) + (s.lines.length ? 36 : Math.max(14, noteNeed)));
     if (s.facts.length) {
       const n = s.facts.length, gap = 6, tw = (INNER - gap * (n - 1)) / n;
       s.facts.forEach((f, i) => {
@@ -246,14 +256,15 @@ export function buildOwnerPdf({report, notes = '', by = '', logo}: {report: Owne
       y += 6;
     }
     if (s.more) { room(14); put(s.more, M + 10, y + 7, 9, true, MUTE); y += 15; }
-    if (s.note) for (const l of wrap(s.note, INNER - 10, 8.8, false)) { room(12); put(l, M, y + 7, 8.8, false, MUTE); y += 11.5; }
+    if (noteNeed) room(noteNeed);
+    for (const l of noteLines) { room(12); put(l, M, y + 7, 8.8, false, MUTE); y += 11.5; }
     y += 14;
   }
   if (!report.sections.length) { put('No section of this report could be read.', M, y + 4, 11, true, RED); y += 18; }
 
   pages.forEach((p, i) => {
     ops = p; rect(M, PAGE_H - 34, INNER, 0.6, HAIR);
-    put('Cameras Onsite \u00b7 Weekly operations report \u00b7 ' + report.from + ' to ' + report.to, M, PAGE_H - 22, 7.5, false, MUTE);
+    put(fit('Cameras Onsite \u00b7 ' + footer, INNER - 70, 7.5, false), M, PAGE_H - 22, 7.5, false, MUTE);
     put('Page ' + (i + 1) + ' of ' + pages.length, PAGE_W - M, PAGE_H - 22, 7.5, false, MUTE, 'r');
   });
 
@@ -280,7 +291,7 @@ export function buildOwnerPdf({report, notes = '', by = '', logo}: {report: Owne
   const xref = size;
   push('xref\n0 ' + (total + 1) + '\n0000000000 65535 f \n');
   for (let n = 1; n <= total; n += 1) push(String(offsets[n]).padStart(10, '0') + ' 00000 n \n');
-  push('trailer\n<< /Size ' + (total + 1) + ' /Root 1 0 R /Info << /Title (' + pdfText('Cameras Onsite weekly operations report ' + report.from + ' to ' + report.to) + ') /Producer (COS) >> >>\nstartxref\n' + xref + '\n%%EOF\n');
+  push('trailer\n<< /Size ' + (total + 1) + ' /Root 1 0 R /Info << /Title (' + pdfText(docTitle) + ') /Producer (COS) >> >>\nstartxref\n' + xref + '\n%%EOF\n');
   const out = new Uint8Array(size); let at = 0;
   for (const c of chunks) { out.set(c, at); at += c.length; }
   return out;

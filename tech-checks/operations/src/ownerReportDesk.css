@@ -46,9 +46,13 @@
 .ord-hint{display:none}
 .ord-get p:empty,.ord-get p:has(>.ord-hint:only-child){display:none}
 @media (min-width:900px){
-  .ord-list{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  /* Two columns that pack: a short card no longer leaves a hole beside a tall one. Reading order runs down each column. */
+  .ord-list{display:block;columns:2;column-gap:12px}
+  .ord-list>.ord-card{break-inside:avoid;margin:0 0 12px}
   .ord-get{flex-direction:row;align-items:center;gap:16px}
   .ord-go{width:auto;padding:0 30px;flex:0 0 auto}
   .ord-hint{display:inline}
   .ord-get p:has(>.ord-hint:only-child){display:block}
 }
+/* Four numbers sit two by two on a phone instead of three and one. */
+@media (max-width:599px){.ord-facts:has(>div:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
