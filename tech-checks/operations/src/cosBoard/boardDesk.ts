@@ -53,7 +53,8 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
   let requestDownloads=false;
   let compare=false, custom=false, customLength=300, zoom=1, zoomAt: number|undefined;
   let downloadPart:Clip|undefined, compareJob:Job|undefined, compareAt=0, compareAll=false;
-  const angles=new Set<number>(); const verified=new Map<number,{at:number;begin:number}>();
+  const angles=new Set<number>();
+  const playbackChecks=new Map<number,{at:number;begin:number;result:'complete'|'failed'|'partial'}>();
   let info: DeskInfo | undefined, readAt = 0;
   let clip: Clip | undefined, recent: DeskClip[] = [], historyNotes: string[] = [];
   const kept = new Map<string, DeskClip>();
@@ -239,7 +240,7 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
     const report=health(), source=sourceId(cam), key=(s:string)=>s.toUpperCase().replace(/[^A-Z0-9]/g,'');
     const rows=report?.cameras.filter(c=>c.id===source&&key(c.unit)===key(unit))||[];
     const row=rows.length===1?rows[0]:undefined;
-    const playback=verified.get(cam.id);
+    const playback=playbackChecks.get(cam.id);
     const box=h('section',{class:'dk-step dk-health'},h('h4',{text:'Recording health · '+short(cam.name)}));
     if(row&&report){
       const verdict=({green:'Index checked',red:'Needs IT review',amber:'Needs review',offline:'Connection unavailable',login:'Login needs IT',grey:'Unverified'} as const)[row.verdict];
@@ -250,7 +251,13 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
       if(row.recordedS!=null)box.append(note('Recording index on '+report.day+': '+duration(row.recordedS)));
       if(row.todo)box.append(note('IT next step: '+row.todo));
     }else box.append(note('No matching saved SD check for this camera. Recording health is unverified.'));
-    box.append(note(playback?'Playback confirmed on this device at '+date(playback.at)+' '+time(playback.at)+' CT · clip from '+date(playback.begin)+' '+time(playback.begin):'No successful playback observed in this COS session. An SD index does not prove playback.'),button('Refresh SD report',()=>run('Reading latest SD report…',async()=>{if(!await readHealth())error='Latest SD report could not be read. The saved report may be older.';},'.dk-health')));
+    const playbackLabel=playback?(
+      playback.result==='complete'?'Playback confirmed on this device':
+      playback.result==='failed'?'Playback failed on this device; recording playback remains unverified':
+      'Playback was only partial; recording playback remains unverified'
+    )+' at '+date(playback.at)+' '+time(playback.at)+' CT · clip from '+date(playback.begin)+' '+time(playback.begin):
+      'No successful playback observed in this COS session. An SD index does not prove playback.';
+    box.append(note(playbackLabel),button('Refresh SD report',()=>run('Reading latest SD report…',async()=>{if(!await readHealth())error='Latest SD report could not be read. The saved report may be older.';},'.dk-health')));
     return box;
   }
   function downloads(){
@@ -326,13 +333,31 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
     const box = h('section',{class:'dk-step dk-player','aria-label':'Clip playback'});
     const url = c.url!;
     const fileName = (c.camera+'_'+desk.toCentral(c.begin).date+'_'+desk.toCentral(c.begin).time.replace(/:/g,'-')+'.mp4').replace(/[^A-Za-z0-9_.-]+/g,'_');
-    const fallback = message(c.file ? 'This browser could not play the video. Use Save / Send to open the file in a video player.' :
+    const fallback = message(c.file ? 'Playback did not finish in this browser'+(c.codec?' ('+c.codec+')':'')+'. Retry the clip or use Save / Send to open the retrieved file in a compatible video player. Playback is not verified.' :
       'Playback failed. Refresh clips for a new link or try Save video.');
     fallback.hidden = true;
+    const rememberPlayback=(v:HTMLVideoElement,result:'complete'|'failed'|'partial')=>{
+      if(c.cameraId&&v.isConnected&&!destroyed&&can())playbackChecks.set(c.cameraId,{at:now(),begin:c.begin,result});
+    };
     const video = h('video',{controls:true,playsinline:true,preload:'metadata','aria-label':c.camera+' '+stamp(c),
-      ontimeupdate:(e:Event)=>{const v=e.currentTarget as HTMLVideoElement;if(c.cameraId&&v.currentTime>0&&v.played.length>0&&v.readyState>=2&&!v.error)verified.set(c.cameraId,{at:now(),begin:c.begin});},
+      ontimeupdate:(e:Event)=>{
+        const v=e.currentTarget as HTMLVideoElement;
+        if(v.currentTime>0&&v.played.length>0&&!v.ended&&!v.error&&v.readyState>=2)rememberPlayback(v,'partial');
+      },
+      onended:(e:Event)=>{
+        const v=e.currentTarget as HTMLVideoElement;
+        // A decoded first frame, a seek to the end, or a mid-stream decoder
+        // failure is not proof of complete playback. Require actual contiguous
+        // played coverage from start to end. Allow only small timestamp rounding.
+        const tolerance=Math.min(.15,v.duration*.05);
+        const complete=v.ended&&!v.error&&Number.isFinite(v.duration)&&v.duration>0&&
+          v.played.length===1&&v.played.start(0)<=tolerance&&v.played.end(0)>=v.duration-tolerance;
+        rememberPlayback(v,v.error?'failed':complete?'complete':'partial');
+      },
       onerror:(e:Event)=>{
-        const warning = (e.currentTarget as HTMLVideoElement).nextElementSibling as HTMLElement | null;
+        const v=e.currentTarget as HTMLVideoElement;
+        rememberPlayback(v,'failed');
+        const warning = v.nextElementSibling as HTMLElement | null;
         if (warning) warning.hidden = false;
       },src:url});
     const lengthText = secondsText(c.seconds)+' of video'+(c.requestedSeconds?' · '+c.requestedSeconds+'s requested':'');

@@ -349,3 +349,47 @@ test('zoom narrows timeline, health reads saved SD result, and owner attaches th
   expect(asked.find(b=>b.action==='clip').proof).toBe(true);
   expect(state.errors).toEqual([]);
 });
+
+test('recording health cannot confirm partial, failed or seek-only playback',async({page})=>{
+  const {host,asked,state}=await openDesk(page,body=>{
+    if(body.action==='clip')return {body:frame,headers:{...cors,'content-type':'video/mp4','access-control-expose-headers':'x-clip',
+      'x-clip':encodeURIComponent(JSON.stringify({cameraId:415,camera:cameras[0].name,begin:body.begin,seconds:5,bytes:frame.length,codec:'H.265',receipt:'fixture.signed'}))}};
+  },false,true);
+  await ready(host);
+  const pull=async()=>{
+    await press(host,'Pull clip');
+    await expect.poll(()=>count(host,'.dk-player video')).toBe(1);
+  };
+  // Deterministic MediaElement event regression, not a simulated decoder test.
+  // A real shop clip had frames at 3 seconds, then a decode error before 5 seconds.
+  const playback=async(event,start,end,failed=false)=>inBoard(host,(root,{event,start,end,failed})=>{
+    const v=root.querySelector('#cardDesk .dk-player video');
+    const played={length:1,start:()=>start,end:()=>end};
+    for(const [name,value] of Object.entries({duration:5,played,currentTime:end,readyState:2,ended:event==='ended',error:failed?{code:3}:null}))
+      Object.defineProperty(v,name,{configurable:true,value});
+    v.dispatchEvent(new Event(event));
+  },{event,start,end,failed});
+  const health=async(label)=>{
+    await press(host,'Health');
+    await expect.poll(()=>content(host,'.dk-health')).toContain(label);
+  };
+  await pull();
+  await playback('timeupdate',0,3);
+  await health('Playback was only partial');
+  expect(await content(host,'.dk-health')).not.toContain('Playback confirmed');
+  await press(host,'Video');
+  await playback('timeupdate',0,3);
+  await playback('error',0,3,true);
+  expect(await content(host,'.dk-player')).toContain('Playback is not verified');
+  await health('Playback failed on this device');
+  expect(await content(host,'.dk-health')).not.toContain('Playback confirmed');
+  await press(host,'Video');await pull();
+  await playback('ended',4,5);
+  await health('Playback was only partial');
+  expect(await content(host,'.dk-health')).not.toContain('Playback confirmed');
+  await press(host,'Video');await pull();
+  await playback('ended',0,5);
+  await health('Playback confirmed on this device');
+  expect(asked.filter(b=>b.action==='clip')).toHaveLength(3);
+  expect(state.errors).toEqual([]);
+});
