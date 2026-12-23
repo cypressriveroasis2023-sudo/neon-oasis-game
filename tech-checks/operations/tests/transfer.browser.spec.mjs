@@ -7,23 +7,29 @@ async function fillUnit(page,tag='001',sim='00123456789012345670'){
  await setFamily(page,'Sniper');await page.getByLabel('Unit number 1',{exact:true}).fill(tag);await page.getByLabel('Exact SIM numbers (one per line; blank only when none) 1',{exact:true}).fill(sim);await page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true}).fill('2');await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('SD card | 1');
  await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img')).toBeVisible();
 }
-test('desktop IT opens Fleet Map plus Camera Health; unrelated workspaces stay denied',async({page},info)=>{
+test('desktop IT opens Fleet Map, Camera Health and the COS Board; the owner screens stay denied',async({page},info)=>{
  await page.setViewportSize({width:1440,height:900});f=await mountTransfers(page);
  const frame=page.frameLocator('#cosITDailyFrame');
  await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
  const nav=frame.locator('nav[aria-label="COS Operations"]');
- await expect(nav.getByRole('button')).toHaveCount(6);
+ await expect(nav.getByRole('button')).toHaveCount(7);
  await expect(nav.getByRole('button',{name:'Fleet Dashboard',exact:true})).toHaveAttribute('aria-current','page');
  await expect(nav.getByRole('button',{name:'Camera Health',exact:true})).toBeVisible();
  await expect(page.locator('#legacy')).toBeHidden();
  await expect(frame.getByRole('button',{name:'Tech Checks',exact:true})).toHaveCount(0);
  await page.screenshot({path:info.outputPath('IT-desktop-fleet-map.png'),fullPage:true});
- // The tracker and Victron are equipment and a tech opens them now, so only
- // the owner's board is still turned away here.
- for(const route of ['#daily-board']){
+ // The tracker and Victron are equipment and a tech opens them now, and since 23 Dec 2026 so is the COS
+ // Board (James: "i want cos to show up on victors account like mine minus the owner app controls"), so
+ // #daily-board stays instead of being sent back to the Fleet Dashboard. Team, Today and mHelp are still
+ // the owner's, and a tech has no button and no route to them.
+ await page.locator('#cosITDailyFrame').evaluate(el=>el.contentWindow.location.hash='#daily-board');
+ await expect.poll(()=>page.locator('#cosITDailyFrame').evaluate(el=>el.contentWindow.location.hash)).toBe('#daily-board');
+ await expect(nav.getByRole('button',{name:'COS Board',exact:true})).toHaveAttribute('aria-current','page');
+ await expect(nav.getByRole('button')).toHaveCount(7);
+ for(const route of ['#today','#team']){
   await page.locator('#cosITDailyFrame').evaluate((el,hash)=>el.contentWindow.location.hash=hash,route);
   await expect.poll(()=>page.locator('#cosITDailyFrame').evaluate(el=>el.contentWindow.location.hash)).toBe('#fleet-dashboard');
-  await expect(nav.getByRole('button')).toHaveCount(6);
+  await expect(nav.getByRole('button')).toHaveCount(7);
  }
  expect(f.errors).toEqual([]);expect(f.calls.some(c=>c.path==='/api/unit-tracker')).toBe(false);
 });
