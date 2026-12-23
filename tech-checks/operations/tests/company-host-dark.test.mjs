@@ -9,7 +9,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(html.split('service-basics-host.js?v=truck-count-20261223').length-1,1);
   assert.equal(html.split('service-basics-host.css?v=20261016e').length-1,1);
   assert.equal(html.split('app.js?v=hino-truck-20261211').length-1,1);
-  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=accounts-says-why-20261223"></script>';
+  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=view-as-20261223"></script>';
   assert.equal(html.split(ownerHostTag).length-1,1);
   // Reviewed extension: the Watchful setup check (James's install checklist spec, PR #603).
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>\n';
@@ -27,7 +27,11 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const fastTag='    <script async src="./cos-load-probe.js?v=20261218"></script>\n';
   assert.equal(html.split(fastTag).length-1,1);
   assert.ok(html.indexOf(fastTag)<html.indexOf('rel="stylesheet"'));
-  const originalHost=html.replace(fastTag,'').replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=truck-count-20261223"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
+  // Reviewed extension: View as IT / Service (James, 23 Dec 2026). It acts only in a same-site frame opened with ?viewas=.
+  const viewAsTag='      <script src="./view-as/session.js?v=view-as-20261223"></script>\n';
+  assert.equal(html.split(viewAsTag).length-1,1);
+  assert.ok(html.indexOf('supabase-js@2')<html.indexOf(viewAsTag)&&html.indexOf(viewAsTag)<html.indexOf('./app.js?v='));
+  const originalHost=html.replace(fastTag,'').replace(viewAsTag,'').replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=truck-count-20261223"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
   assert.equal(html.split('verified-it-fleet-host.js?v=sd-report-links-20261221').length-1,1);
