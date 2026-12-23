@@ -1,0 +1,77 @@
+// Text customers (More > Text customers), 23 Dec 2026, upgrade 6. The screen's pure logic, and that its preview says
+// exactly what the server will send.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {MAX_SITES, findSites, finalText, parsePeople, parseResults, parseSetup, resultLine, sendPlan, stateWords, textProblem, textable} from '../src/textBlast.ts';
+import * as serverRules from '../../supabase/functions/cos-text-blast/rules.ts';
+const server = serverRules.TEMPLATES ? serverRules : serverRules.default;   // the functions folder is not an ES module package
+import {approvedToolGroups} from '../src/approvedCosNavigation.ts';
+import {hiddenWorkspaces, readWorkspaceRoute, workspaceHash} from '../src/workspaceNavigation.ts';
+import {H, U, people, setup} from './fixtures/text-blast-fixtures.mjs';
+
+test('the preview and the server say the same thing about every message', () => {
+  const texts = [...server.TEMPLATES.map(t => t.text), '', 'Hi', 'Tech at {site} now.\nGate is open.', 'Hello {name}.', 'Call us. Reply STOP to opt out.', 'x'.repeat(250), 'x'.repeat(300), 'Closed [DATES].'];
+  for (const t of texts) {
+    assert.equal(textProblem(t), server.textProblem(t), t);
+    for (const site of ['Sample Landing', '', '  Two   Words  ']) assert.equal(finalText(t, site), server.finalText(t, site), t);
+  }
+  assert.equal(MAX_SITES, server.MAX_SITES);
+});
+
+test('the server\u2019s answers are read strictly', () => {
+  const s = parseSetup(setup());
+  assert.equal(s.dialpad.ready, true);
+  assert.deepEqual(s.dialpad.numbers.map(n => n.number), ['+17135550100', '+18325550101']);
+  assert.equal(s.sites.length, 4);
+  assert.deepEqual(s.templates.map(t => t.key), ['holiday', 'unit_down', 'tech_on_way', 'custom']);
+  assert.deepEqual([s.optouts.length, s.recent.today, s.recent.cap, s.recent.sends.length, s.maxTexts, s.quiet], [1, 3, 300, 1, 40, false]);
+  assert.equal(parseSetup({dialpad: null}), null);
+  assert.equal(parseSetup(null), null);
+  const none = parseSetup(setup({sites: null, sitesError: 'Watchful answered 500', dialpad: {ready: false, numbers: [{number: 'junk'}], error: 'Dialpad refused the key.'}}));
+  assert.deepEqual([none.sites, none.sitesError, none.dialpad.ready, none.dialpad.numbers.length], [null, 'Watchful answered 500', false, 0]);
+  const p = parsePeople({contacts: people()});
+  assert.deepEqual(p[U(1)].map(x => [x.name, textable(x)]), [['Ana Synthetic', true], ['Ray Example', false], ['Front Desk', false]]);
+  assert.deepEqual(parsePeople(null), {});
+  assert.deepEqual(parseResults({results: [{site: U(1), siteName: 'A', name: 'Ana', last4: '0101', state: 'sent'}, 5]}), [{site: U(1), siteName: 'A', name: 'Ana', last4: '0101', state: 'sent', error: ''}]);
+});
+
+test('sites are found by every word typed, picked ones left out', () => {
+  const sites = parseSetup(setup()).sites;
+  assert.deepEqual(findSites(sites, 'sample', []).map(s => s.name), ['Sample Landing', 'Sample Tower']);
+  assert.deepEqual(findSites(sites, 'sample  tow', []).map(s => s.name), ['Sample Tower']);
+  assert.deepEqual(findSites(sites, 'sample', [U(1)]).map(s => s.name), ['Sample Tower']);
+  assert.deepEqual(findSites(sites, '  ', []), []);
+});
+
+test('one text per person, never to someone off the list or with no number', () => {
+  const p = parsePeople({contacts: people()});
+  // Ana is on both sites and ticked on both: she gets one text, from the first site picked.
+  const plan = sendPlan([U(1), U(2)], {[U(1)]: [H('a'), H('b'), 'made-up'], [U(2)]: [H('a'), H('d')]}, p);
+  assert.deepEqual(plan, {picks: [{site: U(1), hashes: [H('a')]}, {site: U(2), hashes: [H('d')]}], texts: 2, sites: 2});
+  assert.deepEqual(sendPlan([U(2), U(1)], {[U(1)]: [H('a')], [U(2)]: [H('a')]}, p).picks, [{site: U(2), hashes: [H('a')]}]);
+  assert.deepEqual(sendPlan([U(1)], {[U(1)]: [H('b')]}, p), {picks: [], texts: 0, sites: 0}, 'Ray is off the list');
+  assert.deepEqual(sendPlan([U(3)], {[U(3)]: [H('a')]}, p), {picks: [], texts: 0, sites: 0}, 'a site whose people were never read');
+});
+
+test('a send is summed up in plain words', () => {
+  const rows = ['sent', 'sent', 'off', 'recent', 'failed', 'unknown'].map(state => ({site: U(1), siteName: 'A', name: 'x', last4: '0000', state, error: ''}));
+  assert.equal(resultLine(rows), '2 sent, 2 skipped, 1 not sent, 1 not known.');
+  assert.equal(resultLine(rows.slice(0, 2)), '2 sent.');
+  assert.equal(resultLine([]), '0 sent.');
+  assert.equal(stateWords('off'), 'Skipped: off the list');
+  assert.equal(stateWords('anything else'), 'Not sent');
+});
+
+test('Text customers is a More tool with its own address, last in the list', () => {
+  assert.equal(approvedToolGroups[0].items.at(-1), 'Text customers');
+  assert.ok(hiddenWorkspaces.includes('Text customers'));
+  const hash = workspaceHash({workspace: 'Text customers', jobId: '', detail: false});
+  assert.equal(hash, '#text-customers');
+  assert.equal(readWorkspaceRoute(hash).workspace, 'Text customers');
+});
+
+test('the screen learns only the last four digits of the test number', () => {
+  assert.equal(parseSetup(setup()).testLast4, '0199');
+  assert.equal(parseSetup(setup({test: null})).testLast4, '');
+  assert.equal(parseSetup(setup({test: {last4: '+18325550199'}})).testLast4, '');
+});

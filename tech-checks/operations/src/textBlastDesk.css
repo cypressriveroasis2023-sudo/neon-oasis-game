@@ -1,0 +1,48 @@
+/* Text customers (23 Dec 2026). Uses the Owner report's shell (.ord*); these are the parts it adds. */
+.tbd-chips{display:flex;flex-wrap:wrap;gap:8px}
+.tbd-chip{min-height:44px;border-radius:999px;padding:0 16px;font-weight:600;font-size:15px}
+.tbd-field{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--or-mute);min-width:0}
+.tbd-preview{margin:0;padding:12px 14px;border-radius:14px 14px 14px 4px;background:#0f2a52;border:1px solid rgba(74,134,255,.35);color:#f4f8ff;font-size:15.5px;line-height:1.45;overflow-wrap:anywhere;max-width:520px}
+.tbd-found{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.tbd-found button{width:100%;min-height:44px;border-radius:12px;text-align:left;padding:8px 14px;font-weight:600;font-size:15px;overflow-wrap:anywhere}
+.tbd-site{border:1px solid var(--or-edge);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;background:#090b10}
+.tbd-sitehead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.tbd-sitehead b{font-size:16px;color:var(--or-ink);overflow-wrap:anywhere;min-width:0}
+.tbd-sitehead button,.tbd-off{min-height:36px;border-radius:10px;padding:0 12px;font-size:13.5px;font-weight:600;flex:none}
+.tbd-people{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.tbd-people li{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.tbd-people label{display:flex;align-items:center;gap:12px;min-height:44px;min-width:0;flex:1 1 200px;cursor:pointer}
+.tbd-people input{width:22px;height:22px;flex:none}
+.tbd-people span{display:flex;flex-direction:column;min-width:0}
+.tbd-people b{font-size:15px;font-weight:600;color:var(--or-ink);overflow-wrap:anywhere}
+.tbd-people small{font-size:13.5px;color:var(--or-mute)}
+.tbd-people li[data-off] b{text-decoration:line-through;color:var(--or-mute)}
+.tbd-people li[data-off] small{color:var(--or-bad);font-weight:600}
+.tbd-acts{display:flex}
+.tbd-go{min-height:54px;border-radius:14px;font-weight:700;font-size:18px;width:100%}
+.tbd-go:disabled{opacity:.55;cursor:default}
+.tbd-say{margin:0;font-size:14px;line-height:1.45;color:var(--or-mute)}
+.tbd-say[data-tone=ok]{color:#5fd597;font-weight:600}
+.tbd-say[data-tone=bad]{color:var(--or-bad);font-weight:600}
+.tbd-n{display:inline-block;min-width:26px;padding:1px 8px;margin-left:4px;border-radius:999px;background:#090b10;border:1px solid var(--or-edge);color:var(--or-mute);font-size:14px;font-weight:700;text-align:center;vertical-align:2px}
+.tbd-add{display:flex;gap:8px;flex-wrap:wrap}
+.tbd-add input{flex:1 1 180px;min-width:0}
+.tbd-add button{min-height:46px;border-radius:12px;padding:0 16px;font-weight:600}
+.tbd .ord-lines span .tbd-off{margin-left:10px}
+@media (min-width:900px){.tbd .ord-list{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.tbd-go{width:auto;padding:0 28px}}
+/* COS look (dark blue, red and white): fields dark with a blue edge; the send button is the blue COS button, and
+   goes amber-edged while it waits for the second tap. Red is never a filled button. */
+html:not([data-theme='light']) #root#root .operations-shell .ord.tbd input[type=search],
+html:not([data-theme='light']) #root#root .operations-shell .ord.tbd input[type=tel],
+html:not([data-theme='light']) #root#root .operations-shell .ord.tbd select,
+html:not([data-theme='light']) #root#root .operations-shell .ord.tbd textarea{font:inherit;font-size:16px!important;color:#f6f0e4!important;background:#090b10!important;border:1px solid rgba(74,134,255,.3)!important;border-radius:12px!important;padding:10px 12px!important;min-height:46px!important;width:100%;box-sizing:border-box;box-shadow:none!important}
+html:not([data-theme='light']) #root#root .operations-shell .ord.tbd textarea::placeholder,
+html:not([data-theme='light']) #root#root .operations-shell .ord.tbd input::placeholder{color:#9aa6b8!important;opacity:1}
+html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-go:not(:disabled),
+html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-pressed=true]{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(140,180,255,.5)!important}
+html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-go[data-armed]:not(:disabled){border:2px solid #edc27b!important;box-shadow:0 0 0 3px rgba(237,194,123,.25)!important}
+html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-pressed=false]{background:#090b10!important;color:#f6f0e4!important;border:1px solid rgba(74,134,255,.35)!important;box-shadow:none!important}
+.tbd-test{margin-top:14px;padding-top:12px;border-top:1px solid rgba(74,134,255,.22);display:grid;gap:6px}
+.tbd-test button{min-height:46px;border-radius:12px;font-weight:700;justify-self:start}
+.tbd-test-say[data-tone=ok]{color:#7fe0a8}.tbd-test-say[data-tone=bad]{color:#ff9aa0}
+@media (max-width:899px){.tbd-test button{justify-self:stretch}}

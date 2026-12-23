@@ -1,0 +1,100 @@
+// Text customers (More > Text customers). James Martin, 23 Dec 2026, upgrade 6 of eight: "Pick sites, pick a standard
+// message (holiday, unit down, tech on the way), and send through Dialpad. People who asked off the list are skipped."
+// Pure: what the server's answers mean, who is picked, what the message will read, and what a send did.
+// finalText and textProblem say the same thing as cos-text-blast/rules.ts (a test holds the two together); the server
+// decides, this is the preview.
+export type TextTemplate = {key: string; label: string; text: string};
+export type TextNumber = {number: string; label: string};
+export type TextSite = {id: string; name: string};
+export type TextPerson = {name: string; phone: string; last4: string; hash: string; off: boolean};
+export type TextOptout = {hash: string; last4: string; label: string; reason: string; by: string; at: string};
+export type TextSend = {id: string; at: string; by: string; template: string; sent: number; failed: number; unknown: number; sites: number};
+export type TextSetup = {dialpad: {ready: boolean; numbers: TextNumber[]; error: string}; sites: TextSite[] | null; sitesError: string; templates: TextTemplate[];
+  optouts: TextOptout[]; recent: {today: number; cap: number; sends: TextSend[]}; quiet: boolean; maxTexts: number; testLast4: string};
+export type TextResult = {site: string; siteName: string; name: string; last4: string; state: string; error: string};
+export const TEXT_MAX = 320, MAX_SITES = 25;
+
+const str = (v: unknown, max = 200) => typeof v === 'string' ? v.slice(0, max) : '';
+const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+const list = (v: unknown): Record<string, unknown>[] => Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)) : [];
+const HASH = /^[0-9a-f]{64}$/;
+
+export function parseOptouts(v: unknown): TextOptout[] {
+  return list(v).filter(o => HASH.test(str(o.hash))).map(o => ({hash: str(o.hash), last4: str(o.last4, 4), label: str(o.label, 120), reason: str(o.reason), by: str(o.by, 80), at: str(o.at, 40)}));
+}
+export function parseRecent(v: unknown): TextSetup['recent'] {
+  const r = v && typeof v === 'object' ? v as Record<string, unknown> : {};
+  return {today: num(r.today), cap: num(r.cap) || 300, sends: list(r.sends).map(s => ({id: str(s.id, 40), at: str(s.at, 40), by: str(s.by, 80), template: str(s.template, 20),
+    sent: num(s.sent), failed: num(s.failed), unknown: num(s.unknown), sites: num(s.sites)}))};
+}
+export function parseSetup(v: unknown): TextSetup | null {
+  if (!v || typeof v !== 'object') return null;
+  const j = v as Record<string, unknown>, d = j.dialpad && typeof j.dialpad === 'object' ? j.dialpad as Record<string, unknown> : null;
+  const templates = list(j.templates).filter(t => str(t.key) && str(t.label)).map(t => ({key: str(t.key, 20), label: str(t.label, 40), text: str(t.text, 600)}));
+  if (!d || !templates.length) return null;
+  const limits = j.limits && typeof j.limits === 'object' ? j.limits as Record<string, unknown> : {};
+  return {dialpad: {ready: d.ready === true, numbers: list(d.numbers).filter(n => /^\+1\d{10}$/.test(str(n.number))).map(n => ({number: str(n.number, 12), label: str(n.label, 80)})), error: str(d.error)},
+    sites: Array.isArray(j.sites) ? list(j.sites).filter(s => str(s.id) && str(s.name)).map(s => ({id: str(s.id, 40), name: str(s.name, 160)})) : null, sitesError: str(j.sitesError),
+    templates, optouts: parseOptouts(j.optouts), recent: parseRecent(j.recent), quiet: j.quiet === true, maxTexts: num(limits.texts) || 40,
+    testLast4: /^\d{4}$/.test(str((j.test as {last4?: unknown} | null)?.last4)) ? str((j.test as {last4?: unknown}).last4) : ''};
+}
+export function parsePeople(v: unknown): Record<string, TextPerson[]> {
+  const out: Record<string, TextPerson[]> = {}, j = v && typeof v === 'object' ? (v as {contacts?: unknown}).contacts : null;
+  if (!j || typeof j !== 'object') return out;
+  for (const [site, rows] of Object.entries(j as Record<string, unknown>))
+    out[site] = list(rows).map(p => ({name: str(p.name, 60), phone: str(p.phone, 20), last4: str(p.last4, 4), hash: HASH.test(str(p.hash)) ? str(p.hash) : '', off: p.off === true}));
+  return out;
+}
+export function parseResults(v: unknown): TextResult[] {
+  return list((v as {results?: unknown})?.results).map(r => ({site: str(r.site, 40), siteName: str(r.siteName, 160), name: str(r.name, 60), last4: str(r.last4, 4), state: str(r.state, 20), error: str(r.error)}));
+}
+
+const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** The text one site's people get: the site name filled in, and the opt-out line always on the end. */
+export function finalText(text: string, site: string): string {
+  const body = clean(text.split('{site}').join(clean(site) || 'your site'));
+  return /\bSTOP\b/.test(body) ? body : body + ' Reply STOP to opt out.';
+}
+/** Why a message cannot go, or '' when it can. */
+export function textProblem(text: string): string {
+  const t = clean(text);
+  if (t.length < 10) return 'Write the message first.';
+  if (/\[[^\]]*\]/.test(t)) return 'Replace the words in [BRACKETS] first.';
+  if (/\{(?!site\})[^}]*\}/.test(t)) return 'Only {site} can be used as a fill-in.';
+  if (finalText(t, 'A site name of ordinary length here').length > TEXT_MAX) return `Keep it under ${TEXT_MAX} characters with the site name and the opt-out line.`;
+  return '';
+}
+
+/** Sites whose name holds every word typed, the picked ones left out. */
+export function findSites(sites: TextSite[], words: string, picked: string[], limit = 8): TextSite[] {
+  const want = words.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!want.length) return [];
+  return sites.filter(s => !picked.includes(s.id) && want.every(w => s.name.toLowerCase().includes(w))).slice(0, limit);
+}
+/** Who can be texted at a site: a number a text can reach, and not off the list. */
+export const textable = (p: TextPerson) => !!p.hash && !p.off;
+
+export type Picked = Record<string, string[]>;   // site id -> the hashes ticked there
+/** One text per person however many picked sites list them: the first site that has them keeps them. */
+export function sendPlan(order: string[], picked: Picked, people: Record<string, TextPerson[]>): {picks: {site: string; hashes: string[]}[]; texts: number; sites: number} {
+  const seen = new Set<string>(), picks: {site: string; hashes: string[]}[] = [];
+  for (const site of order) {
+    const here = (people[site] ?? []).filter(textable).map(p => p.hash);
+    const hashes = (picked[site] ?? []).filter(h => here.includes(h) && !seen.has(h));
+    hashes.forEach(h => seen.add(h));
+    if (hashes.length) picks.push({site, hashes});
+  }
+  return {picks, texts: seen.size, sites: picks.length};
+}
+
+const STATE: Record<string, string> = {sent: 'Sent', failed: 'Not sent', off: 'Skipped: off the list', already: 'Already in this send', recent: 'Skipped: texted in the last 10 minutes',
+  cap: 'Skipped: today\u2019s limit reached', unknown: 'Not known: Dialpad did not answer'};
+export const stateWords = (s: string) => STATE[s] ?? 'Not sent';
+export function resultLine(rows: TextResult[]): string {
+  const n = (s: string) => rows.filter(r => r.state === s).length, sent = n('sent'), skipped = n('off') + n('recent') + n('already') + n('cap'), bad = n('failed'), unsure = n('unknown');
+  const parts = [`${sent} sent`];
+  if (skipped) parts.push(`${skipped} skipped`);
+  if (bad) parts.push(`${bad} not sent`);
+  if (unsure) parts.push(`${unsure} not known`);
+  return parts.join(', ') + '.';
+}
