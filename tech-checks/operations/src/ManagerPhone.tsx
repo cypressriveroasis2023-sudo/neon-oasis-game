@@ -36,6 +36,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
   const techs = snapshot?.techs.filter(tech => !tech.test);
   const unready = techs?.filter(tech => !tech.ready);
   const open = snapshot?.exchanges?.filter(x => ['awaiting_service', 'discrepancy'].includes(x.state));
+  const restartTrucks = snapshot?.restart?.trucks.filter(t => t.active);
   const tile = (label: string, action: () => void, note?: string) => <Tile key={label} label={label} note={note} action={action}/>;
   const board = (section: string) => () => openDetail(section);
   const legacy = (route: string) => () => openLegacy(route);
@@ -47,6 +48,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
     {menu === 'home' && <>
       {tile('Needs attention', () => setMenu('attention'), [unready?.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : '', open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : ''].filter(Boolean).join(' · ') || undefined)}
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
+      {restartTrucks && restartTrucks.length > 0 && tile('Truck inventory', board('restart'), restartTrucks.filter(t => t.countedAt).length + ' of ' + restartTrucks.length + ' counted since the fresh start')}
       {tile('Assign a check', legacy('assign'))}
       {tile('Completed', () => setMenu('completed'))}
       <button type="button" className="manager-phone-back" onClick={() => setMenu('tools')}>More manager tools</button>

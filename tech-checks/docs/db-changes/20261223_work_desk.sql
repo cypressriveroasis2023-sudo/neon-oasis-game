@@ -1,7 +1,9 @@
 -- Work desk: IT jobs on the phone and PO requests (James Martin, 23 Dec 2026, "Okay let's do all upgrades", 2 and 3).
 -- Project: Tech Check (goqrnolcvqnirjmzaeyk).
--- STATUS: NOT APPLIED. Prepared with PR "Work desk"; waits for James's yes. Apply as migration `cos_work_desk_v1`,
--- then deploy the function `cos-work-desk` (verify_jwt off; it checks the person's own sign-in), then merge the screens.
+-- STATUS: APPLIED 23 Dec 2026 ~14:15 UTC as migration `cos_work_desk_v1` (James: "Yes a", 6:46 AM CT), counter at 11310
+-- (PO Tracker and his sent mail re-read that morning: 11309 still the last one used). Then the function `cos-work-desk`
+-- v1 was deployed (a loader pinned to 9cf4fb3; verify_jwt off; it checks the person's own sign-in), then the screens merged.
+-- Do not run this file again.
 --
 -- What it adds: four tables and one function. Nothing existing is changed: no cron job, no audit action, no
 -- camera_devices / equipment_master row, no other function. RLS is on with no policy, so only the service key

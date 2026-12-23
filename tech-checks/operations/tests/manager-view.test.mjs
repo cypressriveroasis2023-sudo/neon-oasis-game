@@ -53,7 +53,7 @@ test('the host hands the manager view only what it draws, in a fixed shape', asy
     ? {data: {service_techs: [boardRow(), {name: 'No id is dropped'}, boardRow({user_id: '00000000-0000-4000-8000-00000000a009', name: 'Test Service'})], it_techs: [{name: 'Jordan Fixture'}, {name: 'Test IT'}]}, error: null}
     : {data: {transfers}, error: null}});
   const {snapshot} = await answer({kind: 'read'});
-  assert.deepEqual(calls.map(call => call.name), ['owner_tech_command_board_v2', 'techcheck_transfer_context_v1', 'techcheck_handoff_gaps_v1', 'techcheck_selftest_latest_v1', 'sim_drawer_v1', 'owner_truck_board_v1']);
+  assert.deepEqual(calls.map(call => call.name), ['owner_tech_command_board_v2', 'techcheck_transfer_context_v1', 'techcheck_handoff_gaps_v1', 'techcheck_selftest_latest_v1', 'sim_drawer_v1', 'owner_truck_board_v1', 'owner_truck_restart_v1']);
   assert.deepEqual(snapshot.gaps, {enforced: true, noHandoff: [], loaded: [], late: [], returns: []});
   assert.match(calls[0].args.p_date, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(snapshot.day, /^\d{4}-\d{2}-\d{2}$/);
@@ -139,8 +139,8 @@ test('a truck save is the truck editor call with an exact, checked shape, and no
   assert.equal(refused.state.refreshed, 0);
   // Every database call in the manager part is one of these three.
   const block = hostSource.slice(hostSource.indexOf('// ---- Manager view'), hostSource.indexOf("window.addEventListener('message', async event => {"));
-  assert.deepEqual([...block.matchAll(/\.rpc\('([a-z0-9_]+)'/g)].map(match => match[1]), ['owner_tech_command_board_v2', 'techcheck_transfer_context_v1', 'techcheck_handoff_gaps_v1', 'techcheck_selftest_latest_v1', 'sim_drawer_v1', 'owner_truck_board_v1', 'sim_drawer_add_v1', 'sim_drawer_mark_v1', 'sim_drawer_require_v1', 'owner_truck_standard_set_v1', 'owner_truck_extra_remove_v1', 'owner_save_service_truck_inventory_batch_v1']);
-  assert.doesNotMatch(block, /\.from\('(?!techcheck-transfer-evidence'\))|\.(?:insert|update|delete|upsert|upload|remove)\(|fetch\(|localStorage|innerHTML/);
+  assert.deepEqual([...block.matchAll(/\.rpc\('([a-z0-9_]+)'/g)].map(match => match[1]), ['owner_tech_command_board_v2', 'techcheck_transfer_context_v1', 'techcheck_handoff_gaps_v1', 'techcheck_selftest_latest_v1', 'sim_drawer_v1', 'owner_truck_board_v1', 'owner_truck_restart_v1', 'sim_drawer_add_v1', 'sim_drawer_mark_v1', 'sim_drawer_require_v1', 'owner_truck_standard_set_v1', 'owner_truck_extra_remove_v1', 'owner_save_service_truck_inventory_batch_v1']);
+  assert.doesNotMatch(block, /\.from\('(?!techcheck-transfer-evidence'\)|techcheck-truck-moves'\))|\.(?:insert|update|delete|upsert|upload|remove)\(|fetch\(|localStorage|innerHTML/);
 });
 
 test('only the signed-in owner, with the app on screen, is answered', () => {
@@ -295,4 +295,43 @@ test('the truck standard is read in a fixed shape; changing it or taking an extr
   assert.deepEqual(plain(calls.at(-1)), {name: 'owner_truck_extra_remove_v1', args: {p_extra: extra, p_reason: 'Counted twice by mistake'}});
   for (const bad of [{kind: 'truckStandard', unitType: 'Bogus', required: 1}, {kind: 'truckStandard', unitType: 'Ranger', required: 11}, {kind: 'truckStandard', unitType: 'Ranger', required: 1.5},
     {kind: 'truckExtraRemove', extraId: 'nope', reason: 'x'}]) assert.deepEqual(plain(await answer(bad)), {error: 'invalid'});
+});
+
+test('the truck restart is read for the manager: before, counted and now; count photos open only from the truck store', async () => {
+  const A = '00000000-0000-4000-8000-00000000a001', LINE = '00000000-0000-4000-8000-00000000e001', HASH = 'ab'.repeat(32);
+  const photo = A + '/' + LINE + '/' + HASH + '.jpg', sign = A + '/' + LINE + '/' + 'cd'.repeat(32) + '.jpg';
+  const restart = {restart: {id: 'x', opened_at: '2026-12-23T09:16:29Z', opened_by: 'Fixture Owner', note: 'ignored'}, checked_at: '2026-12-23T10:00:00Z', trucks: [
+    {id: A, name: 'Avery Fixture', active: true, cleared_at: '2026-12-23T09:16:29Z', counted_at: '2026-12-23T15:00:00Z',
+      was: {units: [{type: 'Sniper', tag: '332', mhelp: 'SHOP', place: 'slot', since: 'x'}, {type: 'Solar Spotter', tag: '202', mhelp: null, place: 'slot'}, {type: 'Drone', tag: '1'}],
+        sims: [{slot: 1, sim_number: '019534', status: 'assigned'}, {slot: 2, sim_number: null}], stock: {recon_battery_qty: 25, agm_12v_110ah_qty: 4, litime_12v_100ah_qty: 2, battery_12v_35ah_qty: 4, updated_at: 'x'}, last_truck_check: '2026-11-25'},
+      count: {units: [{type: 'Spotter', tag: '006', place: 'extra', known: true, mhelp: 'SHOP', photo, lifecycle: 'x', equipment_key: 'spotter:006'}, {type: 'Solar Spotter', tag: '202', place: 'slot', known: false, mhelp: null, photo: '../outside.jpg'}],
+        sims: ['8901260000001234567'], stock: {recon_battery_qty: 12, agm_12v_110ah_qty: 2, litime_12v_100ah_qty: 0, battery_12v_35ah_qty: -3}, note: 'Two\nladders'},
+      signature: {method: 'drawn', name: 'Avery Fixture', at: '2026-12-23T15:00:00Z', path: sign},
+      now: {units: [{type: 'Spotter', tag: '006', place: 'extra'}], sims: ['8901260000001234567'], stock: {recon_battery_qty: 12}}},
+    {id: 'not-an-id', name: 'Dropped'}]};
+  const {answer, signed} = host({rpc: name => name === 'owner_tech_command_board_v2' ? {data: {service_techs: [], it_techs: []}, error: null}
+    : name === 'owner_truck_restart_v1' ? {data: restart, error: null} : {data: null, error: {message: 'held'}}});
+  assert.deepEqual(await answer({kind: 'photo', path: photo}), {error: 'invalid'});          // nothing is listed before a read
+  const {snapshot} = await answer({kind: 'read'});
+  assert.deepEqual(snapshot.restart, {openedAt: '2026-12-23T09:16:29.000Z', openedBy: 'Fixture Owner', trucks: [{id: A, name: 'Avery Fixture', active: true,
+    clearedAt: '2026-12-23T09:16:29.000Z', countedAt: '2026-12-23T15:00:00.000Z',
+    was: {units: [{type: 'Sniper', tag: '332', extra: false, mhelp: 'SHOP'}, {type: 'Solar Spotter', tag: '202', extra: false, mhelp: ''}], sims: ['019534'],
+      stock: {recon_battery_qty: 25, agm_12v_110ah_qty: 4, litime_12v_100ah_qty: 2, battery_12v_35ah_qty: 4}, lastCheck: '2026-11-25'},
+    count: {units: [{type: 'Spotter', tag: '006', extra: true, mhelp: 'SHOP', known: true, photo}, {type: 'Solar Spotter', tag: '202', extra: false, mhelp: '', known: false, photo: ''}],
+      sims: ['8901260000001234567'], stock: {recon_battery_qty: 12, agm_12v_110ah_qty: 2, litime_12v_100ah_qty: 0, battery_12v_35ah_qty: 0}, note: 'Two ladders'},
+    signature: {typed: false, name: 'Avery Fixture', at: '2026-12-23T15:00:00.000Z', path: sign},
+    now: {units: [{type: 'Spotter', tag: '006', extra: true, mhelp: ''}], sims: ['8901260000001234567'], stock: {recon_battery_qty: 12, agm_12v_110ah_qty: 0, litime_12v_100ah_qty: 0, battery_12v_35ah_qty: 0}}}]});
+  assert.deepEqual(await answer({kind: 'photo', path: photo}), {url: 'https://store.example/' + photo});
+  assert.deepEqual(await answer({kind: 'photo', path: '../outside.jpg'}), {error: 'invalid'});
+  assert.deepEqual(signed, [{bucket: 'techcheck-truck-moves', path: photo, seconds: 300}]);
+  // A tech added after the restart counted with nothing on record before: "before" is empty, not a row of zeros.
+  const added = host({rpc: name => name === 'owner_tech_command_board_v2' ? {data: {service_techs: [], it_techs: []}, error: null}
+    : {data: {restart: {opened_at: '2026-12-23T09:16:29Z'}, trucks: [{id: A, name: 'New Fixture', active: true, counted_at: '2026-12-24T15:00:00Z',
+      was: {units: [], sims: [], stock: {}, new_tech: true}, count: {units: [], sims: [], stock: {}, note: ''}, signature: {method: 'typed', name: 'New Fixture', at: '2026-12-24T15:00:00Z'}, now: {}}]}, error: null}});
+  const fresh = (await added.answer({kind: 'read'})).snapshot.restart.trucks[0];
+  assert.equal(fresh.was, null);
+  assert.deepEqual(fresh.signature, {typed: true, name: 'New Fixture', at: '2026-12-24T15:00:00.000Z', path: ''});
+  // No restart on record, or a failed read, is simply no inventory page.
+  const none = host({rpc: name => name === 'owner_tech_command_board_v2' ? {data: {service_techs: [], it_techs: []}, error: null} : {data: {restart: null, trucks: []}, error: null}});
+  assert.equal((await none.answer({kind: 'read'})).snapshot.restart, null);
 });
