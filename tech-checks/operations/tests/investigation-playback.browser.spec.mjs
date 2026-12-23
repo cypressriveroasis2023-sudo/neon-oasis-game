@@ -15,7 +15,7 @@ test('Vision plays five actual seconds at 1×, renews links, and expands the mat
   const host=app.locator('.cos-board-host');
   const item={
     id:'test-vision',title:'Test yard',site:'Test yard',revision:7,status:'ready',stage:'Review',progress:100,
-    created_at:fresh,updated_at:fresh,
+    created_at:fresh,updated_at:fresh,files:{video:media+'compiled.webm?token=first'},
     evidence:[{id:'a',at:fresh,offset:3,key:true,seconds:7,camera:'Cam 1',caption:'A white test square.',clock:fresh,
       still:media+'image.png?token=fixture',url:media+'clip.webm?token=first'}],
   };
@@ -54,7 +54,10 @@ test('Vision plays five actual seconds at 1×, renews links, and expands the mat
   await expect.poll(()=>visible('.iv-case')).toBeTruthy();
   await click('.iv-case');
   await expect.poll(()=>visible('.iv-media-tools .primary')).toBeTruthy();
+  await click('.iv-compiled .iv-btn');
+  await expect.poll(()=>host.evaluate(el=>el.cosBoardRoot.querySelector('.iv-compiled video').currentTime)).toBeGreaterThan(0);
   await click('.iv-media-tools .primary');
+  await expect.poll(()=>host.evaluate(el=>el.cosBoardRoot.querySelector('.iv-compiled video').paused)).toBe(true);
   await expect.poll(async()=> (await video()).time).toBeGreaterThan(1);
   expect(await video()).toMatchObject({paused:false,rate:1,loop:false,src:media+'clip.webm?token=first'});
   const initialReads=reads;

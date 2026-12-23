@@ -137,6 +137,19 @@ function Glance({item}:{item:Investigation}){
   return <dl className="iv-glance" aria-label="At a glance">{cells.map(([n,l])=><div key={l}><dt>{n}</dt><dd>{l}</dd></div>)}</dl>;
 }
 
+function CompiledVideo({url}:{url:string}){
+  const video=useRef<HTMLVideoElement>(null);
+  const [initial]=useState(url);
+  const [failed,setFailed]=useState(false);
+  return <section className="iv-card iv-compiled" aria-label="Compiled video report">
+    <h3>Watch compiled report</h3>
+    <p className="iv-quiet">Start here for the assembled evidence. Review the timeline below for individual clips, stills and any gaps.</p>
+    <video ref={video} src={initial} controls playsInline preload="none" onError={()=>setFailed(true)} onPlay={e=>{const node=e.currentTarget;node.closest('.iv-body')?.querySelectorAll('video').forEach(other=>{if(other!==node)other.pause();});}} aria-label="Compiled report video"/>
+    {failed && <p role="alert" className="iv-warning">Playback unavailable. Open the video file above or retry with the latest private link.</p>}
+    <button type="button" className="iv-btn" onClick={()=>{const v=video.current;if(!v)return;if(v.src!==url||v.error)v.src=url;setFailed(false);v.play().catch(()=>setFailed(true));}}>Play compiled report</button>
+  </section>;
+}
+
 function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>void}){
   const {item,disabled,past,choose}=props;
   const decision=useRef<HTMLDivElement>(null);
@@ -160,14 +173,14 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
       {item.status==='approved' && <p className="iv-notice">Approved privately. Nothing was sent.</p>}
       {hasMedia && <Glance item={item}/>}
       {(hasMedia || (!past && item.status==='ready')) && <div className="iv-links">
-        {hasMedia && <button className="iv-btn" onClick={()=>evidence.current?.scrollIntoView({block:'start'})}>{soFar?'Watch footage so far':'View evidence'}</button>}
+        {hasMedia && <button className="iv-btn" onClick={()=>evidence.current?.scrollIntoView({block:'start'})}>{soFar?'Watch footage so far':'View case footage & timeline'}</button>}
         {!past && item.status==='ready' && <button className="iv-btn" onClick={()=>decision.current?.scrollIntoView({block:'start'})}>Review decision</button>}
       </div>}
       {(file?.pdf || file?.video) && <div className="iv-links iv-files">
         {file.pdf && <SaveFile primary url={file.pdf} kind="pdf" label="Report" name={fileName([...base,'report'],'pdf')}/>}
         {file.video && <SaveFile url={file.video} kind="video" label="Video" name={fileName([...base,'video'],'video')}/>}
         {file.pdf && <a className="iv-btn" href={file.pdf} target="_blank" rel="noopener noreferrer">Open report</a>}
-        {file.video && <a className="iv-btn" href={file.video} target="_blank" rel="noopener noreferrer">Play video</a>}
+        {file.video && <a className="iv-btn" href={file.video} target="_blank" rel="noopener noreferrer">Open video file</a>}
       </div>}
       {!past && !!records.length && <details className="iv-fold">
         <summary>Previous reviews · {records.length}</summary>
@@ -177,6 +190,7 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
       </details>}
       {item.email && <details className="iv-fold"><summary>Private request & notes</summary><div className="iv-note">{displayText(item.email)}</div></details>}
     </section>
+    {file?.video && <CompiledVideo url={file.video}/>}
     {!past && item.status!=='ready' && <Review {...props}/>}
     <Findings item={item}/>
     {hasMedia && <div ref={evidence} className="iv-anchor">{soFar?<FootageSoFar item={item} working={working}/>:<Evidence item={item}/>}</div>}
