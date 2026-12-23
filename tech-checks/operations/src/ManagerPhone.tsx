@@ -24,7 +24,7 @@ function truckSummary(tech: ManagerTech) {
 // One icon and one colour per job, the way the IT and Service homes do it (James, 23 Dec 2026: one look for everyone).
 // The colour lights the tile; it is never a status. A tile that is not named here is a truck or a handoff.
 const looks: Record<string, [CosIconName, string]> = {
-  'Needs attention': ['warning', '#ff9b50'], 'Trucks & stock': ['truck', '#d8bf8a'], 'Truck inventory': ['inventory', '#7d8bff'],
+  'Needs attention': ['warning', '#ff9b50'], 'Trucks & stock': ['truck', '#7fb0ff'], 'Truck inventory': ['inventory', '#7d8bff'],
   'Assign a check': ['ticket', '#4f9dff'], 'Completed': ['signFor', '#2fd3a6'],
   'Truck and field conflicts': ['flag', '#ff9b50'], 'Other checks needing attention': ['warning', '#f3d48a'],
   'Completed checks': ['signFor', '#2fd3a6'], 'Received handoffs': ['checkIn', '#2fd3a6'], 'Check history': ['ticket', '#7d8bff'],
@@ -32,12 +32,12 @@ const looks: Record<string, [CosIconName, string]> = {
   'Check schedule': ['ticket', '#4f9dff'], 'Handoffs & returns': ['handOver', '#22c3e6'], 'IT workspace': ['outToTech', '#4f9dff'],
   'Service workspace': ['truckCheck', '#2fd3a6'], 'Check activity': ['refresh', '#aab3c5'],
   'Truck & team readiness': ['truckCheck', '#2fd3a6'], 'Technician accounts': ['person', '#b18cff'], 'Test trucks': ['truck', '#aab3c5'],
-  'Owner test center': ['flag', '#aab3c5'], 'Truck standards & transfers': ['swaps', '#d8bf8a'], 'SIM drawer': ['link', '#22c3e6'],
+  'Owner test center': ['flag', '#aab3c5'], 'Truck standards & transfers': ['swaps', '#7fb0ff'], 'SIM drawer': ['link', '#22c3e6'],
   'Checked equipment': ['inventory', '#7d8bff'], 'Handoffs & follow-up': ['handOver', '#22c3e6'], 'Handoff checks': ['signFor', '#2fd3a6'],
   'Handoff history': ['ticket', '#7d8bff'], 'Vendor follow-up': ['upload', '#b18cff'], 'Camera status': ['photo', '#4f9dff'],
 };
 function Tile({label, note, action, kind}: {label: string; note?: string; action: () => void; kind?: 'truck' | 'handoff'}) {
-  const [icon, tone] = looks[label] ?? (kind === 'handoff' ? ['handOver', '#22c3e6'] : ['truck', '#d8bf8a']);
+  const [icon, tone] = looks[label] ?? (kind === 'handoff' ? ['handOver', '#22c3e6'] : ['truck', '#7fb0ff']);
   return <button type="button" className="manager-phone-tile" style={{'--tone': tone} as CSSProperties} onClick={action}><CosIcon name={icon}/><span><b>{label}</b>{note && <small>{note}</small>}</span><span aria-hidden="true">›</span></button>;
 }
 export default function ManagerPhone({openDetail}: {openDetail: (section: string) => void}) {

@@ -1,6 +1,6 @@
 /* Owner report (23 Dec 2026). The review screen is COS graphite like Needs you; the file itself is the red and black
    COS sheet. Phone: one column with the Get button pinned at the bottom. Desk (900px+): two columns of sections. */
-.ord{--or-ink:var(--cos-ink,#f6f0e4);--or-mute:var(--cos-mute,#98a1b0);--or-lux:var(--cos-lux,#d8bf8a);--or-edge:var(--cos-lux-faint,rgba(216,191,138,.14));--or-bad:#ff5a47;
+.ord{--or-ink:var(--cos-ink,#f6f0e4);--or-mute:var(--cos-mute,#98a1b0);--or-lux:var(--cos-lux,#7fb0ff);--or-edge:var(--cos-lux-faint,rgba(74,134,255,.14));--or-bad:#ff5a47;
   color:var(--or-ink);display:flex;flex-direction:column;gap:14px;padding:4px 0 28px;min-width:0}
 .ord button{font:inherit;cursor:pointer}
 .ord-hero{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--cos-card,#10131a);border:1px solid var(--or-edge);
