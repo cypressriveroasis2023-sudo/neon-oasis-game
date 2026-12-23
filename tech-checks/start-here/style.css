@@ -69,7 +69,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-w
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-where,.sh-panel .sh-tile.sh-where{min-height:158px!important;background:linear-gradient(180deg,#151a23 0%,#0e1218 100%)!important}
 /* Something is waiting: the number, and a gold edge so it is the first thing seen. Gold is the COS trim, not a status colour. */
 .sh-panel .sh-badge{position:absolute;top:12px;right:12px;min-width:44px;height:44px;padding:0 10px;border-radius:22px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;
-  background:linear-gradient(180deg,#ecd9a8,#cfb173);color:#141922;font:800 24px/1 system-ui;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+  background:linear-gradient(180deg,#4d86e8,#2a5fc4);color:#fff;font:800 24px/1 system-ui;box-shadow:0 2px 8px rgba(0,0,0,.45)}
 .sh-panel .sh-badge[hidden]{display:none}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-hot,.sh-panel .sh-tile.sh-hot{border:2px solid #7fb0ff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 3px rgba(74,134,255,.16),0 8px 18px rgba(0,0,0,.36)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-hot .sh-text small,.sh-panel .sh-tile.sh-hot .sh-text small{color:#ecd9a8!important;font-weight:800!important}
