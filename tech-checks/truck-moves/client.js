@@ -17,6 +17,13 @@ export function truckClient(context) {
     if (error) throw new Error(error.message || 'That did not save. Check your signal and try again.');
     return shape(data);
   };
+  const callRaw = async (name, args = {}) => {
+    assert();
+    const {data, error} = await context.db.rpc(name, args);
+    assert();
+    if (error) throw new Error(error.message || 'That did not save. Check your signal and try again.');
+    return data;
+  };
   async function upload(move, blobs) {
     const paths = [];
     for (const blob of blobs) {
@@ -47,6 +54,16 @@ export function truckClient(context) {
       if (signature.method === 'drawn') sign = {method: 'drawn', path: (await upload(move, [signature.blob]))[0]};
       return rpc('truck_take_v1', {p_move: move, p_accept: true, p_checks: checks, p_photos: paths, p_signature: sign, p_note: note || ''});
     },
+    // The truck count after a restart: every unit with its own photo, SIM cards, batteries, signed.
+    countState: async () => countShape((await callRaw('truck_count_state_v1')) || {}),
+    countCheck: async (type, tag) => unitShape(await callRaw('truck_count_check_v1', {p_type: type, p_tag: tag})),
+    async countSubmit({id, units, sims, stock, note, signature}) {
+      const lines = [];
+      for (const u of units) lines.push({line: u.line, type: u.type, tag: u.tag, photo: (await upload(u.line, [u.photo]))[0]});
+      let sign = {method: 'typed', name: signature.typedName || ''};
+      if (signature.method === 'drawn') sign = {method: 'drawn', path: (await upload(id, [signature.blob]))[0]};
+      return countShape(await callRaw('truck_count_submit_v1', {p_count: id, p_units: lines, p_sims: sims, p_stock: stock, p_note: note || '', p_signature: sign}));
+    },
     async photoUrl(path) {
       assert();
       const {data, error} = await context.db.storage.from(BUCKET).createSignedUrl(path, 300);
@@ -75,6 +92,18 @@ export function shape(d) {
     held: list(d.held).map(x => ({type: text(x.type, 30), tag: text(x.tag, 40), from: text(x.from)})).filter(x => x.type && x.tag),
     techs: list(d.techs).map(t => ({id: text(t.id, 40), name: text(t.name)})).filter(t => t.id),
   };
+}
+export const STOCK = [['recon_battery_qty', 'Recon batteries'], ['agm_12v_110ah_qty', 'AGM 12V 110Ah'], ['litime_12v_100ah_qty', 'LiTime 12V 100Ah'], ['battery_12v_35ah_qty', '12V 35Ah']];
+// What COS answers about one unit number while it is being counted.
+export function unitShape(d) {
+  if (!d || typeof d !== 'object' || !TYPES.includes(d.type) || !text(d.tag, 40)) throw new Error('That number could not be checked. Check your signal and try again.');
+  return {type: d.type, tag: text(d.tag, 40), known: d.known === true, mine: d.mine === true, blocked: text(d.blocked, 400)};
+}
+export function countShape(d) {
+  if (!d || typeof d !== 'object') throw new Error('Your truck count could not be read. Pull down to refresh.');
+  const c = d.counted && typeof d.counted === 'object' ? d.counted : null;
+  return {needed: d.needed === true, me: text(d.me), countedAt: text(d.counted_at, 40),
+    counted: c ? {units: list(c.units).map(u => ({type: text(u?.type, 30), tag: text(u?.tag, 40)})).filter(u => u.type && u.tag), sims: Number(c.sims) || 0} : null};
 }
 // Every unit on my truck, the slot first.
 export const myUnits = data => data.kinds.flatMap(k => [...(k.slot ? [{type: k.type, tag: k.slot}] : []), ...k.extras.map(x => ({type: k.type, tag: x.tag, extra: true}))]);

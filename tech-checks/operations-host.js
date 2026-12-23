@@ -255,7 +255,7 @@ const managerTime = value => { const at = typeof value === 'string' ? Date.parse
 const managerCount = value => { const n = Math.floor(Number(value)); return Number.isFinite(n) ? Math.max(0, Math.min(9999, n)) : 0; };
 const managerHeld = status => status === 'assigned' ? 'assigned' : status === 'used_restock_due' ? 'used' : 'missing';
 const managerTest = name => /^test\b/i.test(name);
-let managerPhotoPaths = new Set();
+let managerPhotoPaths = new Set(), managerTruckPhotoPaths = new Set();
 const managerReady = () => Boolean(owner() && context()?.getEffectiveRole() === 'owner' && typeof context()?.db?.rpc === 'function' &&
   !document.getElementById('appView')?.classList.contains('hidden'));
 function managerTech(row) {
@@ -346,6 +346,32 @@ function managerTruckStd(data) {
     moves:rows(data.moves, 10).map(move).filter(m => m.tag),
   };
 }
+// The truck restart (James, 23 Dec 2026): what each truck held before it was cleared, what its tech counted, and what
+// it holds now. Read only. Count photos live in the truck-moves bucket; only paths listed here can be opened.
+function managerRestart(data, paths) {
+  if (!data.restart || typeof data.restart !== 'object') return null;
+  const rows = (value, max) => Array.isArray(value) ? value.slice(0, max).filter(row => row && typeof row === 'object') : [];
+  const qty = value => Number.isSafeInteger(value) && value >= 0 && value <= 9999 ? value : 0;
+  const stock = value => Object.fromEntries(managerStock.map(([, key]) => [key, qty(value?.[key])]));
+  const photo = value => typeof value === 'string' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{64}\.jpg$/i.test(value) ? (paths.add(value), value) : '';
+  const place = value => ['SHOP','FIELD'].includes(value) ? value : '';
+  const unit = row => ({ type:MANAGER_TRUCK_TYPES.includes(row.type) ? row.type : '', tag:managerText(row.tag, 40), extra:row.place === 'extra', mhelp:place(row.mhelp) });
+  const sims = value => (Array.isArray(value) ? value : []).slice(0, 6).map(sim => managerText(typeof sim === 'object' ? sim?.sim_number : sim, 30)).filter(Boolean);
+  return { openedAt:managerTime(data.restart.opened_at), openedBy:managerText(data.restart.opened_by, 80),
+    trucks:rows(data.trucks, 50).map(row => {
+      // A tech added after the restart has an empty placeholder there: nothing was on that truck before.
+      const was = row.was && typeof row.was === 'object' && row.was.new_tech !== true ? row.was : null, count = row.count && typeof row.count === 'object' ? row.count : null;
+      const sign = row.signature && typeof row.signature === 'object' ? row.signature : null, now = row.now && typeof row.now === 'object' ? row.now : {};
+      return { id:managerUuid(row.id) ? row.id.toLowerCase() : '', name:managerText(row.name, 80), active:row.active === true,
+        clearedAt:managerTime(row.cleared_at), countedAt:managerTime(row.counted_at),
+        was:was ? { units:rows(was.units, 30).map(unit).filter(u => u.type && u.tag), sims:sims(was.sims), stock:stock(was.stock),
+          lastCheck:typeof was.last_truck_check === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(was.last_truck_check) ? was.last_truck_check : '' } : null,
+        count:count ? { units:rows(count.units, 30).map(u => ({ ...unit(u), known:u.known !== false, photo:photo(u.photo) })).filter(u => u.type && u.tag),
+          sims:sims(count.sims), stock:stock(count.stock), note:managerText(count.note, 500) } : null,
+        signature:sign ? { typed:sign.method === 'typed', name:managerText(sign.name, 80), at:managerTime(sign.at), path:photo(sign.path) } : null,
+        now:{ units:rows(now.units, 40).map(unit).filter(u => u.type && u.tag), sims:sims(now.sims), stock:stock(now.stock) } };
+    }).filter(t => t.id && t.name) };
+}
 async function managerRead() {
   const db = context().db;
   const parts = new Intl.DateTimeFormat('en-US', {timeZone:'America/Chicago', year:'numeric', month:'2-digit', day:'2-digit'}).formatToParts(new Date());
@@ -385,7 +411,15 @@ async function managerRead() {
     const read = await db.rpc('owner_truck_board_v1');
     if (!read?.error && read?.data && typeof read.data === 'object') standard = managerTruckStd(read.data);
   } catch {}
-  return { day, at:new Date().toISOString(), gaps, sims, standard,
+  // The truck restart: before, counted, now. Read only; Owner or IT.
+  let restart = null;
+  const truckPaths = new Set();
+  try {
+    const read = await db.rpc('owner_truck_restart_v1');
+    if (!read?.error && read?.data && typeof read.data === 'object') restart = managerRestart(read.data, truckPaths);
+  } catch {}
+  managerTruckPhotoPaths = truckPaths;
+  return { day, at:new Date().toISOString(), gaps, sims, standard, restart,
     techs:board.data.service_techs.slice(0, 100).map(managerTech).filter(Boolean),
     it:(Array.isArray(board.data.it_techs) ? board.data.it_techs : []).slice(0, 100).map(row => managerText(row?.name, 80)).filter(Boolean).map(name => ({ name, test:managerTest(name) })),
     exchanges };
@@ -405,8 +439,10 @@ async function managerAnswer(data) {
   if (data.kind === 'hello') return {};
   if (data.kind === 'read') return { snapshot:await managerRead() };
   if (data.kind === 'photo') {
-    if (typeof data.path !== 'string' || !managerPhotoPaths.has(data.path)) return { error:'invalid' };
-    const signed = await context().db.storage.from('techcheck-transfer-evidence').createSignedUrl(data.path, 300);
+    const truck = typeof data.path === 'string' && managerTruckPhotoPaths.has(data.path);
+    if (typeof data.path !== 'string' || (!truck && !managerPhotoPaths.has(data.path))) return { error:'invalid' };
+    const store = truck ? context().db.storage.from('techcheck-truck-moves') : context().db.storage.from('techcheck-transfer-evidence');
+    const signed = await store.createSignedUrl(data.path, 300);
     return !signed?.error && typeof signed?.data?.signedUrl === 'string' ? { url:signed.data.signedUrl } : { error:'unavailable' };
   }
   if (data.kind === 'simAdd') {

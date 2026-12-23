@@ -17,6 +17,7 @@ async function installTruckFixture(page) {
     const state = window.truckDraftTest = {sent: [], incoming: [incoming], writes: [], uploads: []};
     db.rpc = async (name, args) => {
       if (!name.startsWith('truck_')) return original(name, args);
+      if (name === 'truck_count_state_v1') return {data: {needed: false}};
       if (name !== 'truck_my_v1') state.writes.push({name, args});
       if (name === 'truck_give_v1') state.sent.push({id: args.p_move, type: args.p_type, tag: args.p_tag, to: 'Abel Cervantes'});
       if (name === 'truck_take_v1') state.incoming = [];
