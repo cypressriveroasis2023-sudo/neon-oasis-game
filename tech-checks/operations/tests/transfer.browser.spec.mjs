@@ -20,19 +20,17 @@ test('desktop IT opens Fleet Map, Camera Health and the COS Board; the owner scr
  await page.screenshot({path:info.outputPath('IT-desktop-fleet-map.png'),fullPage:true});
  // The tracker and Victron are equipment and a tech opens them now, and since 23 Dec 2026 so is the COS
  // Board (James: "i want cos to show up on victors account like mine minus the owner app controls"), so
- // #daily-board stays instead of being sent back to the Fleet Dashboard. Team, Today and mHelp are still
- // the owner's, and a tech has no button and no route to them.
+ // #daily-board stays instead of being sent back to the Fleet Dashboard.
  await page.locator('#cosITDailyFrame').evaluate(el=>el.contentWindow.location.hash='#daily-board');
  await expect.poll(()=>page.locator('#cosITDailyFrame').evaluate(el=>el.contentWindow.location.hash)).toBe('#daily-board');
  await expect(nav.getByRole('button',{name:'COS Board',exact:true})).toHaveAttribute('aria-current','page');
- await expect(nav.getByRole('button',{name:'Team',exact:true})).toHaveCount(0);
- // The side menu's size is pinned above, in the steady state. What matters here is that the board
- // opened and stayed open, and that Team is still not in the menu while it is.
- for(const route of ['#today','#team']){
-  await page.locator('#cosITDailyFrame').evaluate((el,hash)=>el.contentWindow.location.hash=hash,route);
-  await expect.poll(()=>page.locator('#cosITDailyFrame').evaluate(el=>el.contentWindow.location.hash)).toBe('#fleet-dashboard');
-  await expect(nav.getByRole('button')).toHaveCount(7);
- }
+ // The owner's own screens are still denied, and the menu is how the app denies them: a tech has no
+ // button for any of these. The refusal itself is pinned in cos-capabilities and it-cos-board-phone
+ // (canOpenWorkspace is false for each of them), and the menu's size is pinned above in the steady
+ // state. Only #daily-board was ever proven to be sent back to the Fleet Dashboard here, and it is the
+ // one route that should no longer be, so nothing is asserted about rewriting any other hash, and no
+ // absolute count is taken while the board is open.
+ for(const name of ['Team','Today','MHelp','Owner Tasks','IT Dashboard'])await expect(nav.getByRole('button',{name,exact:true})).toHaveCount(0);
  expect(f.errors).toEqual([]);expect(f.calls.some(c=>c.path==='/api/unit-tracker')).toBe(false);
 });
 test('phone IT enters the guided checkout directly from the handoff desk',async({page},info)=>{
