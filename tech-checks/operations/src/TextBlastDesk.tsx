@@ -7,11 +7,11 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './ownerReportDesk.css';
 import './textBlastDesk.css';
 import {cosTime} from './cosTime';
-import {readTextPeople, readTextSetup, sendTexts, setTextOptout} from './textBlastDesk';
+import {readTextPeople, readTextSetup, sendTestText, sendTexts, setTextOptout} from './textBlastDesk';
 import {MAX_SITES, TEXT_MAX, finalText, findSites, resultLine, sendPlan, stateWords, textProblem, textable, type Picked, type TextPerson, type TextResult, type TextSetup} from './textBlast';
 
-export type TextReads = {setup: typeof readTextSetup; people: typeof readTextPeople; send: typeof sendTexts; optout: typeof setTextOptout};
-const REAL: TextReads = {setup: readTextSetup, people: readTextPeople, send: sendTexts, optout: setTextOptout};
+export type TextReads = {setup: typeof readTextSetup; people: typeof readTextPeople; send: typeof sendTexts; optout: typeof setTextOptout; test: typeof sendTestText};
+const REAL: TextReads = {setup: readTextSetup, people: readTextPeople, send: sendTexts, optout: setTextOptout, test: sendTestText};
 const newId = () => crypto.randomUUID();
 
 export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; reads?: TextReads}) {
@@ -31,6 +31,8 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
   const [say, setSay] = useState<{tone: 'ok' | 'bad'; text: string} | null>(null);
   const [offNumber, setOffNumber] = useState('');
   const [offSay, setOffSay] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testSay, setTestSay] = useState<{tone: 'ok' | 'bad'; text: string} | null>(null);
   const request = useRef(newId());   // one id per message and list: a retry after a lost answer cannot text anyone twice
 
   const load = useCallback(async () => {
@@ -73,6 +75,16 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
     if (!r.ok) { setSay({tone: 'bad', text: r.error}); return; }
     setResults(r.data.results); setSay({tone: r.data.results.some(x => x.state === 'sent') ? 'ok' : 'bad', text: resultLine(r.data.results)});
     setSetup(s => s ? {...s, recent: r.data.recent} : s);
+  };
+
+  // A test goes to the Owner's own phone only, so it needs no site, no second tap and no quiet hours.
+  const testBlock = !setup?.dialpad.ready ? 'Dialpad is not ready.' : !text.trim() ? 'Pick a message first.' : wrong ? wrong : !from ? 'Pick the number to send from.' : '';
+  const test = async () => {
+    if (testBlock || testing) return;
+    setTesting(true); setTestSay(null);
+    const r = await reads.test({from, text});
+    setTesting(false);
+    setTestSay(!r.ok ? {tone: 'bad', text: r.error} : r.data.sent ? {tone: 'ok', text: `Test sent to your phone (ends ${r.data.last4}). It should arrive in under a minute.`} : {tone: 'bad', text: `Test not sent: ${r.data.error || 'Dialpad refused it.'}`});
   };
 
   const setOff = async (o: {on: boolean; hash?: string; last4?: string; phone?: string; label?: string}) => {
@@ -141,6 +153,9 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
         <div className='tbd-acts'><button type='button' className='tbd-go' data-armed={armed || undefined} disabled={!!block || sending || !!results} onClick={() => void send()}>
           {sending ? 'Sending\u2026' : armed ? `Tap again to text ${plan.texts} ${plan.texts === 1 ? 'person' : 'people'}` : `Send ${plan.texts || ''} ${plan.texts === 1 ? 'text' : 'texts'}`.replace('  ', ' ')}</button></div>
         <p role='status' aria-live='polite' className='tbd-say' data-tone={say?.tone}>{say ? say.text + (results ? ' Change the message or the people to send again.' : '') : block || 'Each person gets their own text. Nobody sees anyone else.'}</p>
+        {setup.testLast4 && <div className='tbd-test'>
+          <button type='button' className='secondary' disabled={!!testBlock || testing} onClick={() => void test()}>{testing ? 'Sending the test\u2026' : `Send a test to my phone (ends ${setup.testLast4})`}</button>
+          <p role='status' aria-live='polite' className='ord-note tbd-test-say' data-tone={testSay?.tone}>{testSay ? testSay.text : testBlock || 'Only your phone gets it. No customer is texted.'}</p></div>}
         {results && <ul className='ord-lines tbd-results'>{results.map((r, i) => <li key={i} className={r.state === 'sent' ? '' : 'ord-bad'}><b>{r.name || 'No name'}{r.last4 ? ` \u00b7 ends ${r.last4}` : ''}</b><span>{r.siteName}{r.siteName ? ' \u00b7 ' : ''}{stateWords(r.state)}{r.error ? `: ${r.error}` : ''}</span></li>)}</ul>}
       </li>
 

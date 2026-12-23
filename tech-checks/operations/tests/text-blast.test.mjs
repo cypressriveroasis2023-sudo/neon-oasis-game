@@ -69,3 +69,9 @@ test('Text customers is a More tool with its own address, last in the list', () 
   assert.equal(hash, '#text-customers');
   assert.equal(readWorkspaceRoute(hash).workspace, 'Text customers');
 });
+
+test('the screen learns only the last four digits of the test number', () => {
+  assert.equal(parseSetup(setup()).testLast4, '0199');
+  assert.equal(parseSetup(setup({test: null})).testLast4, '');
+  assert.equal(parseSetup(setup({test: {last4: '+18325550199'}})).testLast4, '');
+});

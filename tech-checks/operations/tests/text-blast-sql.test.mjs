@@ -64,3 +64,23 @@ test('the text record installs, locks out browsers and guards every text', async
   const cols = (await db.query(`select column_name from information_schema.columns where table_schema = 'app_private' and table_name in ('text_sends', 'text_optouts')`)).rows.map(r => r.column_name);
   for (const c of cols) assert.ok(!/^(phone|number|text|body|message)$/.test(c), c);
 });
+
+test('the test number record keeps one number, shaped as a US number, away from browsers', async () => {
+  const record = readFileSync(new URL('../../docs/db-changes/20261223_text_test_number.sql', import.meta.url), 'utf8');
+  assert.doesNotMatch(record.replace(/'\^\\\+1\[2-9\]\[0-9\]\{9\}\$'/g, ''), /\+1\d{10}|\d{3}[-.) ]\s?\d{3}[-. ]\d{4}/);   // no real number in the repo
+  const db = new PGlite();
+  await db.exec('create role anon; create role authenticated; create role service_role; create schema app_private;');
+  await db.exec(record); await db.exec(record);
+  const one = async (q, p = []) => (await db.query(q, p)).rows[0];
+  assert.equal((await one('select public.cos_text_test_number_v1() as n')).n, null);
+  assert.equal((await one("select public.cos_text_test_number_set_v1('8325550199', 'x') as ok")).ok, false);
+  assert.equal((await one("select public.cos_text_test_number_set_v1('+18325550199', ' Synthetic Owner ') as ok")).ok, true);
+  assert.equal((await one("select public.cos_text_test_number_set_v1('+17135550142', 'Synthetic Owner') as ok")).ok, true);
+  assert.deepEqual(await one('select count(*)::int as n, min(number) as number, min(set_by) as by from app_private.text_test_number'), {n: 1, number: '+17135550142', by: 'Synthetic Owner'});
+  assert.equal((await one('select public.cos_text_test_number_v1() as n')).n, '+17135550142');
+  for (const f of ['cos_text_test_number_v1()', 'cos_text_test_number_set_v1(text,text)'])
+    assert.deepEqual(await one(`select has_function_privilege('anon', 'public.${f}', 'execute') as anon, has_function_privilege('authenticated', 'public.${f}', 'execute') as auth, has_function_privilege('service_role', 'public.${f}', 'execute') as svc`), {anon: false, auth: false, svc: true}, f);
+  assert.deepEqual(await one(`select c.relrowsecurity as rls, has_table_privilege('anon', c.oid, 'select') as anon from pg_class c where c.oid = 'app_private.text_test_number'::regclass`), {rls: true, anon: false});
+  assert.equal((await one('select public.cos_text_test_number_set_v1(null, null) as ok')).ok, true);
+  assert.equal((await one('select public.cos_text_test_number_v1() as n')).n, null);
+});
