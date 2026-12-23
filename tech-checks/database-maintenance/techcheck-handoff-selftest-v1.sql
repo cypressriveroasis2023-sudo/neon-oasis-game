@@ -180,7 +180,7 @@ begin
   out := out || jsonb_build_object('step', 'cancelled unit is free again', 'pass', not exists (select 1 from app_private.techcheck_transfer_reservations where equipment_key = k), 'got', '');
   update app_private.techcheck_transfers set updated_at = now() - interval '90 minutes' where id = tid;
 
-  -- 6. IT "Check in this handoff" frees the unit
+  -- 6. IT "Check in this handoff" frees the unit and takes it off the truck
   tid := gen_random_uuid(); ph := app_private.techcheck_selftest_photo_v1('techcheck-transfer-evidence', it, tid);
   perform app_private.techcheck_selftest_as_v1(it, format(co, tid, tid, svc, item, jsonb_build_object(k, chk), sig_it, jsonb_build_array(jsonb_build_object('equipment_key', k, 'kind', 'unit', 'path', ph)), 'self-test'));
   perform app_private.techcheck_selftest_as_v1(svc, format(rc, gen_random_uuid(), tid, svc, item, jsonb_build_object(k, chk), sig_s, '[]', ''));
@@ -189,11 +189,16 @@ begin
     format('select public.submit_techcheck_transfer_v2(%L,%L,''return'',2,%L,%L::jsonb,%L::jsonb,%L::jsonb,%L::jsonb,'''',''truck_replenishment'')',
       rid, tid, svc, item, jsonb_build_object(k, intake - 'batteries_ok'), sig_it, jsonb_build_array(jsonb_build_object('equipment_key', k, 'kind', 'unit', 'path', ph))), 'ok:returned_review');
   out := out || jsonb_build_object('step', 'passed check-in frees the unit', 'pass', not exists (select 1 from app_private.techcheck_transfer_reservations where equipment_key = k), 'got', '');
+  out := out || jsonb_build_object('step', 'checked-in unit is off Test Service''s truck', 'pass',
+    not exists (select 1 from app_private.truck_unit_places_v1(fam, tag)), 'got', '');
+  out := out || jsonb_build_object('step', 'checked-in unit is back in Shop stock', 'pass',
+    app_private.techcheck_transfer_custody_hold_v1(k) is null, 'got', coalesce(app_private.techcheck_transfer_custody_hold_v1(k), ''));
   update app_private.techcheck_transfers set updated_at = now() - interval '80 minutes' where id = tid;
 
   -- 7. Tech to tech (another Service tech receives it; rolled back, nothing reaches them)
   tid := gen_random_uuid(); ph := app_private.techcheck_selftest_photo_v1('techcheck-transfer-evidence', it, tid);
-  perform app_private.techcheck_selftest_as_v1(it, format(co, tid, tid, svc, item, jsonb_build_object(k, chk), sig_it, jsonb_build_array(jsonb_build_object('equipment_key', k, 'kind', 'unit', 'path', ph)), 'self-test'));
+  out := out || app_private.techcheck_selftest_step_v1('same unit handed out again after "Check in this handoff"', it,
+    format(co, tid, tid, svc, item, jsonb_build_object(k, chk), sig_it, jsonb_build_array(jsonb_build_object('equipment_key', k, 'kind', 'unit', 'path', ph)), 'self-test'), 'ok:awaiting_service');
   perform app_private.techcheck_selftest_as_v1(svc, format(rc, gen_random_uuid(), tid, svc, item, jsonb_build_object(k, chk), sig_s, '[]', ''));
   out := out || app_private.techcheck_selftest_step_v1('new handoff goes back on the truck', svc, format('select public.truck_put_from_it_v1(%L,%L)', fam, tag), 'ok');
   if other is not null then
@@ -213,6 +218,9 @@ begin
     out := out || jsonb_build_object('step', 'unit moved to the other truck', 'pass',
       exists (select 1 from app_private.truck_unit_places_v1(fam, tag) w where w.service_tech_id = other)
       and not exists (select 1 from app_private.truck_unit_places_v1(fam, tag) w where w.service_tech_id = svc), 'got', '');
+    rid := gen_random_uuid(); ph := app_private.techcheck_selftest_photo_v1('techcheck-ticketfree-evidence', other, rid);
+    out := out || app_private.techcheck_selftest_step_v1('other tech can bring it back to IT', other,
+      format('select public.submit_techcheck_ticketfree_return_v1(%L,%L,null,''self-test'',%L::text[])', rid, k, array[ph]), 'ok:waiting_it');
   end if;
 
   return jsonb_build_object('unit', fam || ' ' || tag, 'steps', out);

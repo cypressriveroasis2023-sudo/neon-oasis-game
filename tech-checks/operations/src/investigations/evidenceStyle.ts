@@ -45,7 +45,7 @@ export const evidenceStyle = `
 .iv-sofar .iv-roll .iv-evidence{max-width:none}
 
 .iv-timeline-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;min-width:0}
-.iv-event-list{display:grid;gap:6px;max-height:280px;overflow:auto;overscroll-behavior:contain;padding:3px;min-width:0}
+.iv-event-list{display:grid;gap:6px;overflow:auto;overscroll-behavior:contain;padding:3px;min-width:0}
 .iv-event-list .iv-event-choice{display:grid;gap:4px;text-align:left;border:1px solid #43516a;background:#0b111c;color:#f4f6fa;padding:10px;border-radius:8px;min-width:0;cursor:pointer;overflow-wrap:anywhere}
 .iv-event-choice.selected{border-color:#ff3940;box-shadow:inset 3px 0 #ff3940}
 .iv-event-choice small{display:block;color:#b9c8d9;font-size:12px}
@@ -55,5 +55,14 @@ export const evidenceStyle = `
 .iv-archive-filter{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
 .iv-archive-filter label{display:grid;gap:4px;flex:1 1 150px;min-width:0}
 .iv-archive-filter select{width:100%;max-width:100%;min-height:42px;color:#f4f6fa;background:#0b111c;border:1px solid #43516a;border-radius:6px;padding:5px}
+.iv-clip-strip .iv-clip-time{display:none}
+.iv-event-list .iv-event-choice{scroll-margin-top:12px}
+@media(max-width:759px){
+  .iv-timeline-layout{gap:8px}
+  .iv-timeline-layout .iv-event-list{display:contents}
+  .iv-timeline-layout .iv-event-open{margin-bottom:8px}
+  .iv-has-both .iv-still-strip,.iv-has-both .iv-pic-open,.iv-has-both .iv-speed{display:none}
+  .iv-has-both .iv-clip-strip .iv-clip-time{display:block}
+}
 @media(min-width:760px){.iv-timeline-layout{grid-template-columns:minmax(210px,1fr) minmax(0,2fr)}.iv-event-list{max-height:680px}}
 `;

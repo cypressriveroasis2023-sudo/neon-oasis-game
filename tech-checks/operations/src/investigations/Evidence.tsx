@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {displayText, type Investigation, type Evidence as Recording} from './client';
 import {cameraLabel, cameraRolls, eventCaption, eventGroups, eventTime, previewWindow, rollSpan, type Roll} from './evidenceTools';
 import {SaveFile, fileName} from './saveFile';
@@ -22,7 +22,7 @@ function EnlargedPicture({url, caption, label, close}: {url:string; caption:stri
   </dialog>;
 }
 
-function View({entry, site, lazy = false}: {entry:Recording; site:string; lazy?:boolean}) {
+function View({entry, site}: {entry:Recording; site:string}) {
   const video = useRef<HTMLVideoElement>(null);
   const [enlarged, setEnlarged] = useState(false);
   const [failedPicture, setFailedPicture] = useState('');
@@ -80,7 +80,7 @@ function View({entry, site, lazy = false}: {entry:Recording; site:string; lazy?:
     // Request play inside the user gesture, including with iOS preload="none".
     player.play().catch(error => { if (error.name !== 'AbortError') setFailed(true); });
   };
-  return <div className="iv-evidence">
+  return <div className={'iv-evidence' + (available && entry.still ? ' iv-has-both' : '')}>
     <figure>
       <div className="iv-clip-head">
         <img alt="Cameras Onsite" loading="lazy" src={new URL('./resources/company-logo-poster.webp', document.baseURI).href}/>
@@ -89,11 +89,12 @@ function View({entry, site, lazy = false}: {entry:Recording; site:string; lazy?:
       {available && <>
         <div className="iv-clip-strip iv-red">
           <strong>{full ? 'Full recording' : short ? 'Partial video / ' + length + ' s' : 'Video   /   5 seconds'}</strong>
-          {!full && <span>Normal speed</span>}
+          {!full && <span className="iv-speed">Normal speed</span>}
+          <time className="iv-clip-time" dateTime={entry.clock || entry.stillAt || entry.at}>{clock.estimate && 'Approx. '}{clock.time}</time>
         </div>
         <div className="iv-player">
           <video ref={video} aria-label={label} src={initial || entry.url} controls={full} playsInline preload="none"
-            poster={lazy ? undefined : entry.still}
+            poster={entry.still}
             onError={() => {setFailed(true); setPlaying(false);}}
             onLoadedMetadata={event => {
               const node = event.currentTarget;
@@ -118,7 +119,7 @@ function View({entry, site, lazy = false}: {entry:Recording; site:string; lazy?:
         </div>
       </>}
       {entry.still && <>
-        <div className="iv-clip-strip">
+        <div className="iv-clip-strip iv-still-strip">
           <strong>{entry.posterOnly ? 'Still only · unverified video' : entry.seconds > 0 ? 'Still from video' : 'Camera picture'}</strong>
           <time dateTime={entry.clock || entry.stillAt || entry.at}>{clock.estimate && 'Approx. '}{clock.time}</time>
         </div>
@@ -166,7 +167,7 @@ function CameraRoll({roll, site, open}: {roll:Roll; site:string; open:boolean}) 
     <summary><strong>{displayText(roll.camera)}</strong>
       <span className="iv-quiet">{roll.videos} {roll.videos === 1 ? 'clip' : 'clips'}{roll.entries.length > roll.videos ? ' · ' + (roll.entries.length - roll.videos) + ' pictures' : ''} · {rollSpan(roll)}</span></summary>
     {shown > 0 && <div className="iv-media">
-      {roll.entries.slice(0, shown).map(entry => <View key={entry.id} entry={entry} site={site} lazy/>)}
+      {roll.entries.slice(0, shown).map(entry => <View key={entry.id} entry={entry} site={site}/>)}
     </div>}
     {shown > 0 && more > 0 && <button type="button" className="iv-btn" onClick={() => setShown(n => n + ROLL_STEP)}>
       Show {Math.min(more, ROLL_STEP)} more · {more} left</button>}
@@ -222,17 +223,24 @@ function PrivateArchive({entries, site}:{entries:Recording[];site:string}) {
       </div>
       <div className="iv-row"><span className="iv-quiet">{filtered.length ? current*PAGE+1 : 0}–{Math.min((current+1)*PAGE,filtered.length)} of {filtered.length} items</span>
         <div className="iv-row"><button className="iv-btn" disabled={!current} onClick={()=>setPage(current-1)}>Previous</button><button className="iv-btn" disabled={current+1>=pages} onClick={()=>setPage(current+1)}>Next</button></div></div>
-      <div className="iv-media">{filtered.slice(current*PAGE,(current+1)*PAGE).map(e=><View key={e.id} entry={e} site={site} lazy/>)}</div>
+      <div className="iv-media">{filtered.slice(current*PAGE,(current+1)*PAGE).map(e=><View key={e.id} entry={e} site={site}/>)}</div>
     </>}
   </details>;
 }
 
 export function Evidence({item}: {item:Investigation}) {
   const [chosen,setChosen] = useState('');
+  const picked = useRef<HTMLButtonElement>(null);
+  // On a phone the evidence opens under its row. An open event above it closes at the same
+  // moment, so bring the chosen row back to the top instead of letting it slide away.
+  useLayoutEffect(() => {
+    if (chosen && window.matchMedia('(max-width:759px)').matches) picked.current?.scrollIntoView({block:'start'});
+  }, [chosen]);
   if (!item.evidence?.length) return null;
   const site = displayText(item.shortSite || item.site?.split(' · ')[0] || 'Cameras Onsite');
   const {groups, other} = eventGroups(item.evidence);
   const selected = groups.find(([id])=>id===chosen) || groups[0];
+  const position = groups.indexOf(selected);
   const clips = groups.filter(([,angles])=>angles.some(playable)).length;
   return <section className="iv-views" aria-label="Case camera evidence">
     <style>{evidenceStyle}</style>
@@ -243,14 +251,14 @@ export function Evidence({item}: {item:Investigation}) {
         <nav className="iv-event-list" aria-label="Chronological evidence">
           {groups.map(([id,angles],i)=>{
             const e=angles[0], clock=eventTime(e), heading=displayText(e.headline || '') || eventCaption(displayText(e.caption)) || 'Awaiting visual review';
-            return <button type="button" key={id} className={'iv-event-choice'+(selected?.[0]===id?' selected':'')} aria-pressed={selected?.[0]===id} onClick={()=>setChosen(id)}>
+            return <button type="button" key={id} ref={selected?.[0]===id?picked:undefined} style={{order:i*2}} className={'iv-event-choice'+(selected?.[0]===id?' selected':'')} aria-pressed={selected?.[0]===id} onClick={()=>setChosen(id)}>
               <span><b>{i+1}. {clock.time}</b><small>{clock.date} · {cameraLabel(displayText(e.camera))}</small></span>
               <strong>{heading}</strong>
               <span className={'iv-event-badge'+(angles.some(playable)?' playable':'')}>{angles.some(playable)?'Playable clip':angles.some(a=>a.still)?'Still only · video unverified':'Source only'}{angles.length>1?' · '+angles.length+' views':''}</span>
             </button>;
           })}
         </nav>
-        {selected && <div className="iv-media" key={selected[0]}>
+        {selected && <div className="iv-media iv-event-open" key={selected[0]} style={{order:position*2+1}}>
           <div className="iv-angle-group">
             {selected[1].length>1 && <strong>Same event · {selected[1].length} views</strong>}
             {selected[1].map(entry => <View key={entry.id} entry={entry} site={site}/>)}

@@ -115,7 +115,7 @@ test('an expired link says what to do and offers to open it instead',async({page
   expect(await text(host,'#viewInvestigations .iv-files')).toContain('Open instead');
 });
 
-test('a Blazer-sized finished case has a compact timeline and bounded private originals',async({page})=>{
+test('a Blazer-sized finished case has a compact timeline and bounded private originals',async({page},info)=>{
   const chosen=Array.from({length:9},(_,i)=>({...clip(i+100,1,i+1),key:true,posterOnly:i!==0,
     caption:'Key view · Event '+(i+1),clock:'2026-12-14T11:0'+(i+1)+':00Z'}));
   const archive=Array.from({length:57},(_,i)=>({...clip(i+200,1+i%3,i),key:false}));
@@ -129,9 +129,22 @@ test('a Blazer-sized finished case has a compact timeline and bounded private or
   await run(host,r=>r.querySelectorAll('.iv-event-choice')[1].click());
   await expect.poll(()=>run(host,r=>r.querySelectorAll('.iv-media video').length)).toBe(0);
   expect(await text(host,'.iv-timeline-layout')).toContain('Inspect source file (private)');
+  // Phone: every event is in the page, and the chosen one opens right under its own row.
+  const place=()=>run(host,r=>{const b=r.querySelectorAll('.iv-event-choice'),o=r.querySelector('.iv-event-open').getBoundingClientRect(),l=r.querySelector('.iv-event-list');
+    const s=r.querySelector('.iv-event-choice.selected').getBoundingClientRect(),n=b[2].getBoundingClientRect();
+    return {gap:o.top-s.bottom,beside:o.left>=s.right,before:o.bottom<=n.top,top:s.top,boxed:l.scrollHeight>l.clientHeight+1};});
+  if(info.project.name==='mobile-390'){
+    const at=await place();
+    expect(at).toMatchObject({beside:false,before:true,boxed:false});
+    expect(at.gap).toBeGreaterThanOrEqual(0); expect(at.gap).toBeLessThan(20);
+    expect(at.top).toBeGreaterThanOrEqual(0); expect(at.top).toBeLessThan(400);
+  } else expect((await place()).beside).toBe(true);
   await run(host,r=>r.querySelector('.iv-originals summary').click());
   await expect.poll(()=>run(host,r=>r.querySelectorAll('.iv-originals .iv-evidence').length)).toBe(6);
   expect(await text(host,'.iv-originals')).toContain('1–6 of 57 items');
+  // A clip shows its still before it plays, never a black box; a phone does not repeat that picture below it.
+  expect(await run(host,r=>[...r.querySelectorAll('.iv-originals video')].every(v=>/still\d+\.jpg/.test(v.poster)&&v.preload==='none'))).toBe(true);
+  expect(await run(host,r=>[...r.querySelectorAll('.iv-originals .iv-has-both .iv-pic-open')].filter(b=>b.getClientRects().length).length)).toBe(info.project.name==='mobile-390'?0:6);
   await press(host,'.iv-originals','Next');
   await expect.poll(()=>text(host,'.iv-originals')).toContain('7–12 of 57 items');
   await run(host,r=>{const s=r.querySelector('.iv-archive-filter select');s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}));});
