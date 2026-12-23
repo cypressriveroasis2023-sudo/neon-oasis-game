@@ -32,7 +32,11 @@ test('Vision plays five actual seconds at 1×, renews links, and expands the mat
     if (route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
     const body=route.request().postDataJSON();
     if (body.action==='list') return route.fulfill({headers,json:{cases:[item]}});
-    expect(body.action).toBe('detail');
+    if(body.action==='sites'){
+      expect(body).toEqual({action:'sites',begin:1791050400,end:1791309600});
+      return route.fulfill({headers,json:{sites:[]}});
+    }
+    expect(body).toEqual({action:'detail',id:item.id});
     reads++;
     return route.fulfill({headers,json:{item}});
   });

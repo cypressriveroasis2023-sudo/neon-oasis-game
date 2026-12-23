@@ -49,7 +49,7 @@ test('VISION preserves original observation time when the next IT saved read fai
  const observation=brief.locator('.cos-vision-attention-evidence>small:last-child');
  const original=await observation.textContent();expect(original).toMatch(/^Observed /);
  state.fail=true;state.productConnections=null;
- await nextScheduledFleetRead(page,app,state);
+ await nextScheduledFleetRead(page,app,state,'/api/camera-health/summary-v3',{verifiedItManualRefresh:true});
  await expect(brief.getByText('Saved results retained',{exact:true})).toBeVisible();
  await expect(brief.locator('.cos-vision-priority-offline strong')).toHaveText('1');
  await expect(observation).toHaveText(original);

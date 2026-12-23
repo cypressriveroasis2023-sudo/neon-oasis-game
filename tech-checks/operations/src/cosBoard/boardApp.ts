@@ -670,9 +670,11 @@ const RESPONSIVE_BOARD_CSS = `
 .cosb.wide:not(.tv) .top .tab{white-space:nowrap;min-width:0}
 .cosb.wide:not(.tv) .top .topbtns{display:inline-flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;align-self:center;padding-left:12px;border-left:1px solid var(--cos-lux-soft,#2b3a4e)}
 .cosb.wide:not(.tv) .top .topbtns .tvgo,.cosb.wide:not(.tv) .top .topbtns #fwActivity{padding:7px 12px;font-size:13px}
-@media (max-height:560px){
-  .cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(250px,1fr)}
-}
+/* Allow the complete list and map to retain their readable minimum whenever
+   the approved inventory row and wrapped toolbar consume vertical space.
+   At normal desktop height the board still fits one screen; only the board
+   scrolls if the contents no longer fit, independent of the outer viewport. */
+.cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(290px,1fr)}
 
 @media (max-width:619px){
   .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;overflow:visible}

@@ -59,26 +59,64 @@ function open(){
 }
 launch.addEventListener('click',open);
 close.addEventListener('click',minimize);
-dialog.addEventListener('close',()=>{launch.setAttribute('aria-expanded','false');if(!launch.hidden&&scope()?.key===verified?.key)(restoreFocus?.isConnected&&restoreFocus!==document.body?restoreFocus:launch).focus();restoreFocus=null;});
+dialog.addEventListener('close',()=>{
+ if(dialog.open)return;
+ launch.setAttribute('aria-expanded','false');
+ // The full-screen handoff must return keyboard focus to the Vision button
+ // inside COS, not to the detached legacy orb. Never restore across a sign-out
+ // or account/role change.
+ if(fullReturn){
+  const {key,source,element}=fullReturn;fullReturn=null;
+  const returnFocus=()=>{
+   if(dialog.open||scope()?.key!==key||!appFrame(source)||!element?.isConnected)return;
+   try{
+    if(element.ownerDocument!==source.document)return;
+    // Do not pull focus away if the user already selected another control.
+    const active=document.activeElement;let inside=source.document.activeElement;
+    while(inside?.shadowRoot?.activeElement)inside=inside.shadowRoot.activeElement;
+    if(active&&active!==document.body&&active!==document.documentElement&&active!==fullFrame&&active.contentWindow!==source)return;
+    if(active?.contentWindow===source&&inside===element)return;
+    if(active?.contentWindow===source&&inside&&inside!==source.document.body&&!inside.contains(element))return;
+    source.frameElement?.focus({preventScroll:true});element.focus({preventScroll:true});
+   }catch{}
+  };
+  // Closing a modal that contains an iframe can finish browser focus
+  // bookkeeping after the close event (especially in mobile Chromium).
+  // Return once the modal is gone, without overriding any new user focus.
+  returnFocus();
+  requestAnimationFrame(returnFocus);
+  setTimeout(returnFocus,50);
+ }else if(!launch.hidden&&scope()?.key===verified?.key)(restoreFocus?.isConnected&&restoreFocus!==document.body?restoreFocus:launch).focus();
+ restoreFocus=null;
+});
 dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)minimize();}});
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin)return;
  if(e.data?.type==='COS_ASK_VISION_CLOSE'&&(e.source===frame?.contentWindow||e.source===fullFrame?.contentWindow)){minimize();return;}
  // 18 Dec 2026: the Vision button in the COS app asks for Vision here, so COS stays loaded underneath and coming back is instant.
- if(e.data?.type==='COS_ASK_VISION_OPEN'&&appFrame(e.source)){const ok=openFull();e.source.postMessage({type:'COS_ASK_VISION_OPENED',ok},location.origin);}
+ if(e.data?.type==='COS_ASK_VISION_OPEN'&&appFrame(e.source)){const ok=openFull(e.source);e.source.postMessage({type:'COS_ASK_VISION_OPENED',ok},location.origin);}
 });
 // Only the COS app's own frame on this page may ask.
 function appFrame(source){return !!source&&[...document.querySelectorAll('iframe')].some(f=>f.contentWindow===source&&/operations\/dist\/index\.html/.test(f.getAttribute('src')||''));}
 // The full Ask Vision page, full screen over COS. It is kept after closing, so the next open is instant and the chat is where it was left.
-let fullFrame=null;
-function openFull(){
- if(!scope()||wallDisplay())return false;
+let fullFrame=null,fullReturn=null;
+function openFull(source){
+ const s=scope();if(!s||wallDisplay())return false;
+ // Capture focus in the requesting frame before inserting or showing Vision.
+ if(!dialog.open){
+  let element=null;
+  try{
+   element=source.document.activeElement;
+   while(element?.shadowRoot?.activeElement)element=element.shadowRoot.activeElement;
+  }catch{}
+  fullReturn={key:s.key,source,element};
+ }
  if(!fullFrame){fullFrame=document.createElement('iframe');fullFrame.title='Ask Vision';fullFrame.referrerPolicy='no-referrer';fullFrame.src='./ask-vision.html?v=over-cos-20261218';}
  if(frame&&frame.isConnected)frame.hidden=true;
  if(fullFrame.parentNode!==dialog)dialog.append(fullFrame);
  fullFrame.hidden=false;dialog.classList.add('cos-vision-full');
  if(!document.body.contains(dialog))document.body.append(dialog);
- if(!dialog.open){restoreFocus=document.activeElement;dialog.showModal();}
+ if(!dialog.open)dialog.showModal();
  try{fullFrame.focus();}catch{}
  return true;
 }
