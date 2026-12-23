@@ -1,5 +1,6 @@
 import './readingScope.css';
 import './sourceAttention.css';
+import {can} from './cosCapabilities';
 import {browserFleetStorage,readFleetPresentation,saveFleetPresentation,fleetDisplaySaveTime,type SavedFleetPresentation} from './savedFleetPresentation';
 import {fleetReadingKey,readFleetReading,saveFleetReading} from './savedFleetReading';
 import {retainCompletedConnectionMap,newerFleetConnectionRead,latestFleetConnectionRead,type FleetConnectionRead} from './snapshotRetention';
@@ -99,7 +100,10 @@ function FleetDashboardEntry(props:Props & {readingKey:string|null}){
 }
 function FleetDashboardLive({countsOnly=false,readingKey,initialPresentation,openMhelpConnection,entryRevision=0,initialView='map',openAdvancedDiagnostics,session,navigate,initialUnitId='',initialUnitLabel='',onSelectUnit,openUnitHealth,show,historyReadEnabled,locationWritesEnabled,ownerManagementEnabled,ownerCensusEnabled,registerEquipment,createTicket}:Props & {readingKey:string|null;initialPresentation:SavedFleetPresentation|null}){
  const [boardAsk,setBoardAsk]=useState<{name:string;n:number}>({name:'',n:0});
- const manualHealthRefreshEnabled=session.role!=='IT';
+ const manualHealthRefreshEnabled=can(session,'equipment.refresh')&&(
+  session.role==='Owner'&&session.legacyOwner!==false ||
+  session.role==='IT'&&session.legacyOwner===false&&session.features?.fleetAccess===true&&session.productionOwnerUserId==null&&Boolean(readingKey)
+ );
  const canManageOwner=ownerManagementEnabled&&(session.legacyOwner===true||session.legacyOwner!==false&&session.role==='Owner');
  const canOpenInstallation=canManageOwner||locationWritesEnabled;
  const restored=useRef(readFieldMapView(history.state));

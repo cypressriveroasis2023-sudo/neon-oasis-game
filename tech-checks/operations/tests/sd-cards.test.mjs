@@ -8,6 +8,8 @@ test('a report keeps known verdicts only', () => {
   assert.deepEqual(r.counts, {red: 2, offline: 0, login: 0, amber: 0, green: 0, grey: 0, notChecked: 0, underWeek: 0});
   assert.equal(r.schedule, null);
   assert.equal(parseSdReport({day: 'yesterday'}), null);
+  assert.equal(parseSdReport({day: '2026-02-29'}), null);
+  assert.equal(parseSdReport({day: '2026-13-01'}), null);
 });
 test('a refused read hides the tab', async () => {
   assert.deepEqual(await readSdCards(async () => ({status: 403, json: async () => ({})}), 't'), {ok: false, status: 403});
@@ -49,4 +51,20 @@ test('what COS found about a short recording comes through, and nothing else is 
   assert.equal(r.cameras[0].cause, 'power');
   assert.equal(r.cameras[0].found, 'The unit\'s router was off too (2:00 AM to 2:00 PM).');
   assert.equal(r.cameras[1].cause, null); assert.equal(r.cameras[1].found, null);
+});
+
+test('SD report dates are completed Central dates and reads are pinned to the link', async () => {
+  const {sdLinkTarget, sdLatestDay} = await import('../src/sdCards.ts');
+  const now=Date.parse('2026-12-21T05:00:00Z');
+  assert.equal(sdLatestDay(now),'2026-12-19');
+  assert.equal(sdLinkTarget('?sdReport=2026-12-19',now),'2026-12-19');
+  assert.equal(sdLinkTarget('?sdReport=latest',now),'latest');
+  assert.equal(sdLinkTarget('?sdReport=2026-12-20',now),null);
+  assert.equal(sdLinkTarget('?sdReport=2026-02-29',now),null);
+  assert.equal(sdLinkTarget('?sdReport=javascript:alert(1)',now),null);
+  let request;
+  const read=async (url,init)=>{request=JSON.parse(init.body);return {status:200,json:async()=>({day:'2026-12-19',cameras:[]})}};
+  assert.equal((await readSdCards(read,'fixture','2026-12-19')).ok,true);
+  assert.deepEqual(request,{action:'read',day:'2026-12-19'});
+  assert.deepEqual(await readSdCards(read,'fixture','2026-12-18'),{ok:false,status:502});
 });

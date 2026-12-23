@@ -67,3 +67,26 @@ export function eventGroups(entries: Evidence[]) {
   }
   return {groups: [...groups], other: sorted.filter(e => !promoted.has(e.id))};
 }
+
+// Footage so far: while Vision has not picked key moments yet, show what the collector
+// already saved, one roll per camera, oldest first, clips with video before stills.
+export type Roll = {camera: string; entries: Evidence[]; videos: number; first: number; last: number};
+export function cameraRolls(entries: Evidence[]): Roll[] {
+  const rolls = new Map<string, Evidence[]>();
+  for (const e of entries) {
+    const name = cameraLabel(e.camera || 'Camera');
+    const list = rolls.get(name);
+    if (list) list.push(e); else rolls.set(name, [e]);
+  }
+  return [...rolls].map(([camera, list]) => {
+    const sorted = [...list].sort((a, b) => at(a) - at(b));
+    const times = sorted.map(at).filter(Number.isFinite);
+    return {camera, entries: sorted, videos: sorted.filter(e => !!e.url && e.seconds > 0 && !e.posterOnly).length,
+      first: times[0] ?? NaN, last: times[times.length - 1] ?? NaN};
+  }).sort((a, b) => b.videos - a.videos || a.camera.localeCompare(b.camera));
+}
+export function rollSpan(r: Roll): string {
+  if (!Number.isFinite(r.first)) return '';
+  const t = (n: number) => time.format(n).replace(/:\d\d(?= )/, '');
+  return r.first === r.last ? t(r.first) + ' CT' : t(r.first) + ' – ' + t(r.last) + ' CT';
+}

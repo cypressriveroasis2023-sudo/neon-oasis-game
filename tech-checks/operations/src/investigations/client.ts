@@ -12,7 +12,7 @@ export type Evidence = {id:string; camera:string; at:string; seconds:number; cap
 export type Entry = {at:string; source:string; text:string; url?:string};
 export type Investigation = {
   id:string; title:string; revision:number; status:Status; stage:string; progress:number;
-  created_at:string; updated_at:string; question?:string; email?:string; site?:string;
+  created_at:string; started_at?:string; updated_at:string; question?:string; email?:string; site?:string;
   begin?:number; end?:number; gaps?:string[]; timeline?:Entry[]; evidence?:Evidence[];
   history?:{revision:number;at:string;status:string}[];
   shortSite?:string; files?:{pdf?:string;video?:string};
@@ -107,4 +107,15 @@ export async function readCases(body:Command|Read, fetcher=fetch, token?:string|
   if(('revision' in body && body.action!=='history' && item.revision<=body.revision) || (body.action==='approve' && item.status!=='approved') ||
      (body.action==='cancel' && item.status!=='cancelled')) throw invalid();
   return item;
+}
+
+// The COS register's locations for the chosen days, for the site picker. Owner only.
+export async function readSites(begin:number, end:number, fetcher=fetch, token?:string|null):Promise<{site:string;units:string[]}[]> {
+  const access=token===undefined ? await readParentAccessToken() : token;
+  if(!access) throw new CaseError('Sign in to COS to continue.',401);
+  const response=await fetcher(endpoint,{method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000),
+    headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify({action:'sites',begin,end})});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok || !Array.isArray(data?.sites)) throw new CaseError('COS sites are unavailable.',response.status);
+  return data.sites.filter((s:any)=>s && string(s.site) && Array.isArray(s.units) && s.units.every(string)).slice(0,2000);
 }

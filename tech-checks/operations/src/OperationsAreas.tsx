@@ -6,6 +6,7 @@ import './approvedCosToolSearch.css';
 import './cosThemeMore.css';
 import {WATCHFUL_SETUP_TOOL,openWatchfulSetup} from './watchfulSetupDoor';
 import {noteOpenedFromMore} from './MoreBack';
+import {openLoadTiming} from './loadTiming';
 
 const toolLabel=(name:string)=>name==='Units On Hand'?'Shop inventory':workspaceLabel(name);
 // The tools in daily use are on the page as it opens. The older screens stay folded until asked for.
@@ -30,5 +31,10 @@ export default function OperationsAreas({navigate:openWorkspace,trackerVisible=f
       <summary>{group.label}</summary>
       <div className='operations-directory-links'>{group.items.map(name=><button type='button' className='secondary' key={name} data-tool={name} onClick={()=>navigate(name)}>{toolLabel(name)}</button>)}</div>
     </details>)}
+    {/* Not a workspace: it opens a readout over this screen (James, 18 Dec 2026: where an open's time goes, measured on the device). */}
+    {!searching&&<details className='cos-approved-tool-group' open>
+      <summary>This device</summary>
+      <div className='operations-directory-links'><button type='button' className='secondary' data-tool='Load timing' onClick={openLoadTiming}>Load timing</button></div>
+    </details>}
   </section>;
 }

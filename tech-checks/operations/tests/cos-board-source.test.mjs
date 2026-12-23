@@ -11,14 +11,14 @@ test('the board carries no fleet data and reads nothing itself', () => {
   // This repository is public. Unit names, customers, addresses and IPs reach the board from the signed-in feed only.
   const files = readdirSync(new URL('../src/cosBoard/', import.meta.url), {recursive: true}).map(name => String(name).replace(/\\/g, '/')).sort();
   assert.deepEqual(files, [
-    'boardApp.ts', 'boardBold.ts', 'boardCamSet.ts', 'boardCard.ts', 'boardData.ts', 'boardDesk.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFirmware.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardMatch.ts', 'boardPictures.ts', 'boardPlan.ts', 'boardPower.ts', 'boardRecheck.ts', 'boardRestart.ts', 'boardSchedules.ts', 'boardStyle.ts', 'boardTrackers.ts', 'boardTrouble.ts', 'deskCoverage.ts',
+    'boardApp.ts', 'boardBold.ts', 'boardCamSet.ts', 'boardCard.ts', 'boardData.ts', 'boardDesk.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFirmware.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardMatch.ts', 'boardPictures.ts', 'boardPlan.ts', 'boardPower.ts', 'boardRecheck.ts', 'boardRestart.ts', 'boardSchedules.ts', 'boardStyle.ts', 'boardTrackers.ts', 'boardTrouble.ts', 'cameraEvidence.ts', 'deskCoverage.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
-    'managerStockPhone.ts', 'scheduleTimes.ts', 'settingsPanel.ts',
+    'managerStockPhone.ts', 'pictureViewer.ts', 'scheduleTimes.ts', 'settingsPanel.ts',
   ]);
   const map = JSON.parse(read('../src/cosBoard/boardMap.json'));
   // A plain base map of Texas and its projection numbers. No pins, units or sites.
   assert.deepEqual(Object.keys(map).sort(), ['N', 'W', 'counties', 'h', 'hl', 'hwy', 'kx', 'lakes', 'land', 'places', 'rivers', 'roads', 'states', 'urban', 'w']);
-  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardTrackers.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts'), read('../src/cosBoard/boardBold.ts'), read('../src/cosBoard/boardCamSet.ts'), read('../src/cosBoard/boardMatch.ts'), read('../src/cosBoard/boardRecheck.ts'), read('../src/cosBoard/boardRestart.ts'), read('../src/cosBoard/boardPictures.ts'), read('../src/cosBoard/boardSchedules.ts'), read('../src/cosBoard/scheduleTimes.ts'), read('../src/cosBoard/boardFirmware.ts'), read('../src/cosBoard/boardDesk.ts'), read('../src/cosBoard/deskCoverage.ts'), read('../src/cosBoard/settingsPanel.ts')]) {
+  for (const source of [app, read('../src/cosBoard/cameraEvidence.ts'), read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardTrackers.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts'), read('../src/cosBoard/boardBold.ts'), read('../src/cosBoard/boardCamSet.ts'), read('../src/cosBoard/boardMatch.ts'), read('../src/cosBoard/boardRecheck.ts'), read('../src/cosBoard/boardRestart.ts'), read('../src/cosBoard/boardPictures.ts'), read('../src/cosBoard/pictureViewer.ts'), read('../src/cosBoard/boardSchedules.ts'), read('../src/cosBoard/scheduleTimes.ts'), read('../src/cosBoard/boardFirmware.ts'), read('../src/cosBoard/boardDesk.ts'), read('../src/cosBoard/deskCoverage.ts'), read('../src/cosBoard/settingsPanel.ts')]) {
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|googleapis|gstatic|supabase\.co|execute_sql/i);
   }
 });
@@ -64,8 +64,8 @@ test('the board is isolated from the rest of COS and sends nothing itself', () =
   // handoff's signed report and each of its photos; on the Punch list, Router far from site's map link; and (3 Dec 2026)
   // an Avigilon unit's port links on its card plus each camera's Web and HTTPS links on the Cameras tab; and the Helios IP
   // speaker's Web link on the card and on the Cameras tab; and (11 Dec 2026) a Ranger or Spotter's Web :81/:80/:1900 links.
-  // and (11 Dec 2026) the folded All web ports links.
-  assert.equal(links.length, 16);
+  // and (11 Dec 2026) the folded All web ports links; and (23 Dec 2026) a truck count's photo on Truck inventory.
+  assert.equal(links.length, 17);
   for (const link of links) assert.match(link, /href:[^,}]+,target:"_blank",rel:"noopener noreferrer"/);
 });
 
@@ -330,9 +330,11 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   assert.match(app, /!rr \? "No router linked" : !rOk \? "Not confirmed"/);
   assert.ok(app.includes("S.rd = indexRouters(res.data.routers)"));
   assert.doesNotMatch(app, /function routerQuickLine/);
-  // Felix: it could check the wrong unit. The unit's own A# comes first, and a fuzzy mHelp name match is never used.
-  assert.match(app, /if\(v\.u\.pid\) return v\.u\.pid;/);
-  assert.match(app, /mm && !mm\.fuzzy && mm\.rec && mm\.rec\.id/);
+  // The board can check only a unique saved A# and, when mHelp is loaded, an exact match there.
+  assert.match(app, /const pid=productId\(v\.u\.pid\);/);
+  assert.match(app, /S\.rec\?\.claims\.get\(pid\)!==1/);
+  assert.match(app, /S\.rec\.match\[v\.id\]\?\.rec\.id===pid/);
+  assert.doesNotMatch(app, /function (mhKey|bdKey)\(/);
 });
 
 test('each camera links its own page through the forwarded port, and the card has a VCC button', () => {

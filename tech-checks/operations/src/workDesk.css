@@ -1,0 +1,38 @@
+/* Jobs and POs (23 Dec 2026). COS graphite cards with champagne edges, like Needs you and the Holiday calendar.
+   Red edge = needs the Owner, amber = not reported, green = reported. Phone: one column. Desk (900px+): two. */
+.wd{--wd-ink:var(--cos-ink,#f1f4f8);--wd-mute:var(--cos-mute,#98a1b0);--wd-lux:var(--cos-lux,#9fb3cc);--wd-edge:var(--cos-lux-faint,rgba(109,143,191,.14));
+  --wd-bad:#ff5a47;--wd-warn:#f0b440;--wd-ok:#39b36b;color:var(--wd-ink);display:flex;flex-direction:column;gap:14px;padding:4px 0 28px}
+.wd button,.wd input,.wd select,.wd textarea{font:inherit}
+.wd-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:520px}
+.wd-tabs button{min-height:54px;border-radius:14px;font-weight:700;font-size:16px}
+/* The open tab is the theme's main button, the other its quiet one. The count is dark on white on either. */
+#root#root .wd .wd-tabs b{display:inline-block;min-width:22px;margin-left:8px;padding:1px 7px;border-radius:999px;background:#fff!important;color:#111!important;font-size:13px;line-height:1.5}
+.wd-note{margin:0;padding:10px 14px;border-radius:12px;background:rgba(57,179,107,.12);border:1px solid rgba(57,179,107,.4)}
+.wd-note.bad{background:rgba(208,26,0,.14);border-color:rgba(255,90,71,.5)}
+.wd-quiet{margin:0;color:var(--wd-mute);font-size:15px;line-height:1.5}
+.wd-pane{display:flex;flex-direction:column;gap:14px}
+.wd-gold{min-height:52px;padding:0 22px;border-radius:12px;font-weight:700;font-size:16px;align-self:flex-start}
+.wd-tech>h3,.wd-h{margin:8px 0 10px;font-size:20px;font-weight:600;color:var(--wd-ink);display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}
+.wd-tech>h3 small{font-size:13px;color:var(--wd-mute);font-weight:400}
+.wd-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.wd-card{background:var(--cos-card,#10131a);border:1px solid var(--wd-edge);border-left:5px solid var(--wd-lux);border-radius:var(--cos-radius,16px);padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.wd-card.wd-help{border-left-color:var(--wd-bad)} .wd-card.wd-missed{border-left-color:var(--wd-warn)} .wd-card.wd-sent{border-left-color:var(--wd-ok)}
+.wd-card h4,.wd-form h3{margin:0;font-size:19px;line-height:1.25;font-weight:600;color:var(--wd-ink);overflow-wrap:anywhere}
+.wd-tags{display:flex;flex-wrap:wrap;gap:6px}
+.wd-tag{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:#1b212c;color:var(--wd-mute)}
+.wd-t-help{background:rgba(255,90,71,.18);color:var(--wd-bad)} .wd-t-missed{background:rgba(240,180,64,.16);color:var(--wd-warn)} .wd-t-sent{background:rgba(57,179,107,.16);color:var(--wd-ok)}
+.wd-card dl{margin:0} .wd-card dt{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--wd-lux);margin-top:8px}
+.wd-card dd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.wd-help>p{margin:4px 0}
+.wd-box{display:flex;flex-direction:column;gap:5px;font-weight:700}
+.wd-box :is(textarea,input,select){width:100%;background:#0a0d12;color:var(--wd-ink);border:1px solid var(--wd-edge);border-radius:12px;padding:11px;font-size:16px;font-weight:400}
+.wd-box small{align-self:flex-end;color:var(--wd-mute);font-size:12px;font-weight:400}
+.wd-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.wd-row button,.wd-card>button,.wd-help>button{min-height:48px;padding:0 18px;border-radius:12px;font-weight:700}
+.wd-card>button{align-self:flex-start;margin-top:4px}
+.wd-armed{outline:2px solid var(--wd-warn);outline-offset:2px}
+.wd-fold summary{cursor:pointer;color:var(--wd-mute);padding:8px 0}
+.wd-done{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.wd-done li{background:var(--cos-card,#10131a);border:1px solid var(--wd-edge);border-radius:12px;padding:10px 12px;overflow-wrap:anywhere;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wd-copy{min-height:40px;padding:0 14px;border-radius:10px;margin-left:auto}
+@media (min-width:900px){.wd-list{grid-template-columns:repeat(2,minmax(0,1fr))}.wd-form{max-width:720px}}

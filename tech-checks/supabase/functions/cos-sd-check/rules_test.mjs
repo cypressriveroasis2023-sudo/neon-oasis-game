@@ -20,16 +20,16 @@ test('verdicts', () => {
   assert.equal(judge({reached: false, error: 'timeout', placement: 'FIELD'}).reason, 'Offline in the field: COS could not reach the camera (camera or router down)');
   assert.equal(judge({reached: false, error: 'timeout', placement: 'SHOP'}).verdict, 'grey');
   assert.equal(judge({reached: true, sd_num: 0, recorded_s: 0}).verdict, 'red');
-  assert.equal(judge({reached: true, sd_num: 0, recorded_s: 86400, week_old: true}).verdict, 'green');
-  assert.equal(judge({reached: true, sd_num: 1, sd_status: 3, recorded_s: 0}).reason, 'No video recorded all day');
+  assert.equal(judge({reached: true, sd_num: 0, recorded_s: 86400, week_old: true}).verdict, 'amber');
+  assert.equal(judge({reached: true, sd_num: 1, sd_status: 3, recorded_s: 0}).reason, 'No recordings listed for this day');
   assert.equal(judge({reached: true, sd_num: 1, sd_status: 3, recorded_s: 36000, week_old: true}).verdict, 'amber');
-  assert.equal(judge({reached: true, sd_num: 1, sd_status: 3, recorded_s: 86400, week_old: false}).verdict, 'amber');
+  assert.equal(judge({reached: true, sd_num: 1, sd_status: 3, recorded_s: 86400, week_old: false}).verdict, 'green');
   assert.equal(judge({reached: true, sd_num: 1, sd_status: 3, recorded_s: 86400, week_old: true, total_mb: 243712}).reason, '24 h recorded · 238 GB card');
   assert.equal(judge({reached: true, sd_num: 0, placement: 'SHOP'}).verdict, 'grey');
 });
 test('the email groups a unit into one stop', () => {
   const m = mailFor({day: '2026-12-10', counts: {red: 1, amber: 0, green: 3, grey: 0, notChecked: 0}, cameras: [
-    {unit: 'SOLARSPOTTER 030', camera: 'SS030_1', placement: 'FIELD', customer: 'Clark', verdict: 'red', reason: 'No video recorded all day'},
+    {unit: 'SOLARSPOTTER 030', camera: 'SS030_1', placement: 'FIELD', customer: 'Clark', verdict: 'red', reason: 'No recordings listed for this day'},
     {unit: 'SOLARSPOTTER 030', camera: 'SS030_2', placement: 'FIELD', customer: 'Clark', verdict: 'red', reason: 'No SD card found in the camera'}]}, ['a@b.co']);
   assert.match(m.subject, /^Cameras Onsite SD Report \| Thu, Dec 10 \| 1 service review$/);
   assert.equal((m.body.match(/SOLARSPOTTER 030/g) || []).length, 1);
@@ -44,12 +44,12 @@ test('the email lists Watchful schedule gaps', () => {
 
 test('recorder verdicts: the worst camera channel decides', () => {
   const full = {hdd_num: 1, hdd_status: 3, total_mb: 953869, week_old: true};
-  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 86400}, {n: 2, rec: 86400}]}).reason, '2 cameras on the recorder · 24 h each · 932 GB drive');
+  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 86400}, {n: 2, rec: 86400}]}).reason, '2 cameras on the recorder · 24 h minimum · 932 GB drive');
   assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 86400}, {n: 2, rec: 0}]}).verdict, 'red');
-  assert.match(judgeRecorder({...full, chans: [{n: 1, rec: 86400}, {n: 2, rec: 0}]}).reason, /^Cam 2 recorded nothing all day/);
-  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 0}]}).reason, 'Recorder recorded nothing all day on any camera');
-  assert.equal(judgeRecorder({...full, hdd_num: 0, chans: [{n: 1, rec: 0}]}).reason, 'Recorder has no working hard drive');
-  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 36000}]}).reason, 'Cam 1 only 10 h of 24 h (recorder)');
+  assert.match(judgeRecorder({...full, chans: [{n: 1, rec: 86400}, {n: 2, rec: 0}]}).reason, /^Cam 2 had no recordings listed/);
+  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 0}]}).reason, 'No recordings listed on any recorder channel');
+  assert.equal(judgeRecorder({...full, hdd_num: 0, chans: [{n: 1, rec: 0}]}).reason, 'Recorder reports no local hard drive');
+  assert.equal(judgeRecorder({...full, chans: [{n: 1, rec: 36000}]}).reason, 'Cam 1 missing 14 h of 24 h');
   assert.equal(judgeRecorder({...full, hdd_status: 5, chans: [{n: 1, rec: 86400}]}).verdict, 'amber');
   assert.equal(judgeRecorder({...full, chans: []}).verdict, 'amber');
   assert.equal(judgeRecorder({...full, placement: 'SHOP', chans: [{n: 1, rec: 0}]}).verdict, 'grey');
@@ -136,4 +136,11 @@ test('short breaks are counted apart from the long gaps', () => {
   const s = [{ b: 0, e: 1000 }, { b: 1020, e: 2000 }, { b: 2240, e: 3000 }, { b: 3540, e: 5000 }, { b: 12200, e: 86400 }];
   assert.deepEqual(holesOf(s, b, e), { n: 2, s: 240 + 540 });
   assert.deepEqual(holesOf([], b, e), { n: 0, s: 0 });
+});
+
+test('plain and HTML report links identify the recording day and carry no credentials', () => {
+  const m=mailFor({day:'2026-12-20',counts:{},cameras:[]},['fixture@example.test']);
+  assert.match(m.body,/fleetDashboard=1&sdReport=2026-12-20/);
+  assert.match(m.html,/fleetDashboard=1&amp;sdReport=2026-12-20/);
+  assert.match(m.html,/>Open SD report<\/a>/);
 });

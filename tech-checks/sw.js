@@ -49,6 +49,39 @@ async function cachedNavigation(request, url) {
   return null;
 }
 
+// The COS app's build files: operations/dist/assets/<name>-<8 character content hash>.js or .css (Vite).
+// index.html, always fetched fresh as a navigation, names the current ones, so a new build is still picked up at once.
+const BUILD_FILE = /\/operations\/dist\/assets\/([A-Za-z0-9_.]+)-[A-Za-z0-9_-]{8}\.(js|css)$/;
+
+async function buildFile(event, request, url) {
+  let cache = null;
+  try {
+    cache = await caches.open(CACHE_NAME);
+    const saved = await cache.match(request);
+    if (saved?.ok) return saved;
+  } catch { cache = null; }
+  let response;
+  try { response = await fetch(request); }
+  catch { return new Response('', { status: 503, statusText: 'Offline' }); }
+  // Keep only a complete file of the right kind: never an error page, a redirect or a partial answer.
+  const kind = response.headers?.get('content-type') || '';
+  if (cache && response.status === 200 && /javascript|css/i.test(kind)) {
+    const copy = response.clone();
+    event.waitUntil((async () => {
+      try {
+        await cache.put(request, copy);
+        // One build of each file is enough: drop the older builds of this one.
+        const [, name, type] = BUILD_FILE.exec(url.pathname);
+        for (const key of await cache.keys()) {
+          const other = BUILD_FILE.exec(new URL(key.url).pathname);
+          if (other && other[1] === name && other[2] === type && key.url !== request.url) await cache.delete(key);
+        }
+      } catch {}
+    })());
+  }
+  return response;
+}
+
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
@@ -109,11 +142,19 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (!['script','style','image','font','manifest'].includes(request.destination)) return;
+  // A build file is named after the hash of its own contents, so the copy this device keeps cannot be out of date.
+  if (BUILD_FILE.test(url.pathname)) { event.respondWith(buildFile(event, request, url)); return; }
   event.respondWith((async () => {
-    const cached=await caches.match(request);
+    // Only this app's own cache, never another app's on this origin; a cache that cannot be read is no saved copy.
+    let cached;
+    try{cached=await (await caches.open(CACHE_NAME)).match(request);}catch{}
     const loadFresh=async()=>{
       try{
-        const response=await fetch(new Request(request,{cache:'reload'}));
+        // James, 18 Dec 2026: this used 'reload', which downloaded every program file in full on every open; his
+        // phone's own readout showed 11 of an open's 14 seconds spent before COS asked for a single record.
+        // 'no-cache' still asks the server every single time and takes whatever is newer; the only difference from
+        // 'reload' is that a file the server says has not changed is not downloaded again.
+        const response=await fetch(new Request(request,{cache:'no-cache'}));
         if(response?.ok){
           const cache=await caches.open(CACHE_NAME);
           cache.put(request,response.clone()).catch(()=>{});

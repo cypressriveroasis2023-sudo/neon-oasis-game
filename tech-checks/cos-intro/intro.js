@@ -1,7 +1,7 @@
 /* COS opening intro (James, 17 Dec 2026): Vision, the COS robot, fades in, a red target locks on his left eye, the camera
    pushes into it and it settles into the COS eye above "COS", which then looks around while COS loads. The bar follows the
    real steps: sign-in, then the board's own data-cos-board (loading / cameras / official), the same signal
-   cos-launch-hold.js waits on. The full intro plays on every open (James, 17 Dec 5:21 PM: "force it"). There is no skip (18 Dec). It never takes clicks (pointer-events:none), never shows in a frame or under
+   cos-launch-hold.js waits on. The full intro plays on every open (James, 17 Dec, and again 18 Dec 9:12 AM: "I want my robot intro"; the once-a-day trial that morning hid it). The robot voice follows it. There is no skip (18 Dec). It never takes clicks (pointer-events:none), never shows in a frame or under
    automation, stays up while COS signs in or holds for the board (so the older splash is never seen), and leaves the sign-in screen as soon as the logo is up. Pictures: ./cos-intro/. */
 (function(){
   if (window.top !== window || navigator.webdriver || !document.body) return;

@@ -23,8 +23,8 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button{bac
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button:not(:disabled):is(:hover,:focus-visible){border-color:var(--cl-lux)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button:disabled{opacity:.55!important}
 /* The main move on a screen is the gold COS button: Next, Sign / Submit, Verify equipment received, Check in this handoff */
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer :is(button[type=submit],button.tc-guide-next,button[data-tc-receive],button[data-tc-checkin]){background:linear-gradient(180deg,#f0dcae 0%,#d8bf8a 55%,#b99a5c 100%)!important;color:#1b1408!important;border-color:#e6d8b8!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer :is(button[data-tc-receive],button[data-tc-checkin]) .cl-ico{background:rgba(27,20,8,.12)!important;border-color:rgba(27,20,8,.35)!important;color:#1b1408!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer :is(button[type=submit],button.tc-guide-next,button[data-tc-receive],button[data-tc-checkin]){background:linear-gradient(180deg,#f4f7fb 0%,#9fb3cc 55%,#5c7fb0 100%)!important;color:#050a14!important;border-color:#dfe7f2!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer :is(button[data-tc-receive],button[data-tc-checkin]) .cl-ico{background:rgba(27,20,8,.12)!important;border-color:rgba(27,20,8,.35)!important;color:#050a14!important}
 
 /* Check Out / Check In: big graphite cards, icon on top, like the Service home */
 html body #appView :is(#view-it,#view-svc,#view-service) :is(.tc-transfer .tc-actions,.cos-it-handoff-actions)>button{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:flex-start!important;gap:10px!important;text-align:left!important;
@@ -37,7 +37,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.cl-
 
 /* IT phone: the two views under the desk (Check out / check in, Fleet map). The open one is marked in champagne. */
 html body #appView #view-it .cos-it-handoff-actions>button{min-height:96px!important}
-html body #appView #view-it .cos-it-handoff-actions>button[aria-pressed=true]{border-color:var(--cl-lux)!important;background:linear-gradient(180deg,rgba(216,191,138,.16),rgba(216,191,138,.04)),#10131a!important;color:var(--cl-lux-strong)!important}
+html body #appView #view-it .cos-it-handoff-actions>button[aria-pressed=true]{border-color:var(--cl-lux)!important;background:linear-gradient(180deg,rgba(109,143,191,.16),rgba(109,143,191,.04)),#10131a!important;color:var(--cl-lux-strong)!important}
 html body #appView #view-it .cos-it-handoff-actions>button:disabled{opacity:.55!important;cursor:not-allowed!important}
 
 /* Opening / not-available panel */
@@ -108,14 +108,14 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-gu
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided label{font-size:18px!important;line-height:1.35!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea){min-height:58px!important;font-size:19px!important;padding:12px 14px!important;border-radius:14px!important;
   background:#0b0e14!important;color:#f6f7fa!important;border:1px solid rgba(255,255,255,.16)!important;box-sizing:border-box!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided :is(input,select,textarea):focus{outline:3px solid #d8bf8a!important;outline-offset:1px!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided :is(input,select,textarea):focus{outline:3px solid #9fb3cc!important;outline-offset:1px!important}
 /* Choices (what is it for, which tech, yes / no): big rows with a round mark that fills in gold when chosen */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options.g-on{gap:12px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button{position:relative!important;display:flex!important;align-items:center!important;gap:14px!important;min-height:72px!important;padding:14px 16px 14px 58px!important;
   border-radius:16px!important;border:1px solid rgba(255,255,255,.14)!important;background:linear-gradient(180deg,#171c27,#10141c)!important;color:#f6f7fa!important;font:750 19px/1.25 system-ui,Arial,sans-serif!important;text-align:left!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button::before{content:"";position:absolute;left:18px;top:50%;width:24px;height:24px;margin-top:-12px;border-radius:50%;border:2px solid #8b93a3;box-sizing:border-box}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button[aria-pressed=true]{border:2px solid #d8bf8a!important;background:linear-gradient(120deg,rgba(216,191,138,.2),transparent 70%),#151a23!important;box-shadow:0 0 0 3px rgba(216,191,138,.16)!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button[aria-pressed=true]::before{border-color:#f0dcae;background:radial-gradient(circle,#f0dcae 0 38%,transparent 42%)}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button[aria-pressed=true]{border:2px solid #9fb3cc!important;background:linear-gradient(120deg,rgba(109,143,191,.2),transparent 70%),#151a23!important;box-shadow:0 0 0 3px rgba(109,143,191,.16)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button[aria-pressed=true]::before{border-color:#f4f7fb;background:radial-gradient(circle,#f4f7fb 0 38%,transparent 42%)}
 /* Tick boxes: a big row; ticked turns green (it is the answer) */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided fieldset>label:has(>input[type=checkbox]){min-height:72px!important;padding:16px 18px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.14)!important;
   background:linear-gradient(180deg,#171c27,#10141c)!important;font:750 19px/1.3 system-ui,Arial,sans-serif!important;color:#f6f7fa!important;gap:16px!important}
@@ -129,11 +129,11 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-two bu
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-two button.tc-two-yes[aria-pressed=true]{background:linear-gradient(180deg,#2a6b45,#1f4a31)!important;color:#fff!important;border-color:#8be0ad!important;box-shadow:0 0 0 4px rgba(139,224,173,.22),0 12px 24px -12px rgba(47,211,166,.9)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-two button.tc-two-no[aria-pressed=true]{background:linear-gradient(180deg,#7a2a36,#5a2029)!important;color:#fff!important;border-color:#ffb3bd!important;box-shadow:0 0 0 4px rgba(255,179,189,.2),0 12px 24px -12px rgba(255,122,128,.9)!important}
 /* Take the photo: the big gold button */
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take:not(.tc-photo-done){min-height:96px!important;font:850 22px/1.2 system-ui,Arial,sans-serif!important;border-radius:20px!important;box-shadow:0 12px 26px -12px rgba(216,191,138,.8),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take:not(.tc-photo-done){min-height:96px!important;font:850 22px/1.2 system-ui,Arial,sans-serif!important;border-radius:20px!important;box-shadow:0 12px 26px -12px rgba(109,143,191,.8),inset 0 1px 0 rgba(255,255,255,.45)!important}
 /* Back and Next: big; Next is the gold COS main button */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-guide-moves{gap:12px!important;margin:24px 0 12px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-guide-moves button{min-height:72px!important;font:850 21px/1.2 system-ui,Arial,sans-serif!important;border-radius:18px!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-guide-moves button.tc-guide-next,html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided button[type=submit]{box-shadow:0 12px 26px -12px rgba(216,191,138,.85),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-guide-moves button.tc-guide-next,html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided button[type=submit]{box-shadow:0 12px 26px -12px rgba(109,143,191,.85),inset 0 1px 0 rgba(255,255,255,.45)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided button[type=submit]{min-height:76px!important;font:850 21px/1.2 system-ui,Arial,sans-serif!important;border-radius:18px!important}
 /* What IT listed, on the Service screens: a clear card to check against */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-expected{border-radius:16px!important;border:1px solid rgba(79,157,255,.34)!important;background:linear-gradient(120deg,rgba(79,157,255,.12),transparent 62%),#10141c!important;font-size:17px!important;padding:12px 14px!important;color:#e7ecf3!important}
@@ -152,10 +152,10 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer label:has(
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options.g-on{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button{flex-direction:column!important;justify-content:center!important;text-align:center!important;
   min-height:120px!important;padding:16px 10px!important;border-radius:22px!important;font:850 20px/1.2 system-ui,Arial,sans-serif!important;color:#f6f7fa!important;
-  border:1px solid rgba(216,191,138,.3)!important;background:radial-gradient(90% 70% at 50% 20%,rgba(216,191,138,.14),transparent 70%),linear-gradient(180deg,#171c27,#0e1219)!important;
-  box-shadow:0 14px 26px -18px rgba(216,191,138,.7),inset 0 1px 0 rgba(255,255,255,.07)!important}
+  border:1px solid rgba(109,143,191,.3)!important;background:radial-gradient(90% 70% at 50% 20%,rgba(109,143,191,.14),transparent 70%),linear-gradient(180deg,#171c27,#0e1219)!important;
+  box-shadow:0 14px 26px -18px rgba(109,143,191,.7),inset 0 1px 0 rgba(255,255,255,.07)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button::before{position:static!important;margin:0 0 4px!important;width:28px!important;height:28px!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button[aria-pressed=true]{border:2px solid #f0dcae!important;
-  background:radial-gradient(90% 70% at 50% 20%,rgba(240,220,174,.36),transparent 72%),linear-gradient(180deg,#221d14,#12100b)!important;box-shadow:0 0 0 4px rgba(216,191,138,.2),0 0 28px -4px rgba(216,191,138,.7)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button[aria-pressed=true]{border:2px solid #f4f7fb!important;
+  background:radial-gradient(90% 70% at 50% 20%,rgba(240,220,174,.36),transparent 72%),linear-gradient(180deg,#221d14,#12100b)!important;box-shadow:0 0 0 4px rgba(109,143,191,.2),0 0 28px -4px rgba(109,143,191,.7)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button:only-child,
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button:nth-child(odd):last-child{grid-column:1/-1!important}

@@ -15,7 +15,7 @@ async function call(body: unknown, fetcher: typeof fetch = fetch, token?: string
   if (!access) throw new Error('Sign in to COS to continue.');
   let response: Response;
   try {
-    response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'});
+    response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store', ...((body as any)?.action === 'inventory' ? {signal: AbortSignal.timeout(155000)} : {})});
   } catch { throw new Error('COS could not be reached. Check your connection and try again.'); }
   let json: any = null;
   try { json = await response.json(); } catch { /* no body */ }
@@ -35,6 +35,8 @@ export function parseFixRead(v: any): FixRead {
 }
 
 export async function readFixList(fetcher?: typeof fetch, token?: string | null): Promise<FixRead> { return parseFixRead(await call({action: 'read'}, fetcher, token)); }
+
+export const askInventory = () => call({action: 'inventory'});
 
 export async function askFreshReading(fetcher?: typeof fetch, token?: string | null): Promise<FixRefresh> {
   const v = await call({action: 'refresh'}, fetcher, token);

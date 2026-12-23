@@ -6,7 +6,7 @@ import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=hino-tr
 import {canRecordReceipt,isPhoneSurface} from '../transfers/model.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
-import {truckClient} from '../truck-moves/client.js?v=truck-held-v1';
+import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
@@ -135,6 +135,8 @@ function phonePanel(s, panel, list) {
     if (s.role === 'service' || document.querySelector('#cosITDailyHost [data-cos-watchful-setup]')) {
       choices.push(['install', 'Camera tests', 'Start or resume a test', () => watchful('')]);
     }
+    // My work (James, 23 Dec 2026: IT jobs on the phone and PO requests). Its own page on the same sign-in.
+    choices.push(['ticket', 'My work', s.role === 'it' ? 'Today\u2019s jobs and PO requests' : 'Ask for a PO, see your PO numbers', () => window.location.assign('./my-work.html')]);
     openChoices('More Tech Check tools', choices);
   }, 'sh-more'));
   if (s.role === 'it') {
@@ -208,6 +210,16 @@ function panelFor(s) {
 
 // ---- Numbers on the tiles. Each comes from a read that already exists; a failed read shows no number.
 let handoffCounts = null, serviceRead = 0, serviceReading = false;
+// My truck says when this tech's truck count is due (the 23 Dec 2026 restart); the home then leads with it.
+// The My truck button carries the answer (it is read with this tech's own sign-in), so a home drawn later still sees it.
+if (typeof window !== 'undefined') window.addEventListener('techcheck:truck-count', () => paintWaiting());
+function paintCount() {
+  const list = mounted.querySelector('.sh-tiles'), due = document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dataset.cosTruckCount === 'due', shown = list?.querySelector('[data-sh-tile="count"]');
+  if (!list || due === Boolean(shown)) return;
+  if (!due) return shown.remove();
+  list.prepend(tile('count', 'inventory', 'Count my truck', 'Fresh start: list what is on your truck', () =>
+    document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dispatchEvent(new CustomEvent('techcheck:truck-task', {detail: 'count'})), 'sh-wide sh-hot'));
+}
 if (typeof window !== 'undefined') window.addEventListener('techcheck:handoffs-read', e => { handoffCounts = e.detail || null; paintWaiting(); });
 const launchNumber = (sel, pattern) => { const m = [...document.querySelectorAll(sel)].map(b => b.textContent.match(pattern)).find(Boolean); return m ? Number(m[1]) : 0; };
 function paintWaiting() {
@@ -219,6 +231,7 @@ function paintWaiting() {
     const n = c ? c.awaiting + c.review : 0;
     setWaiting(mounted, 'waiting', n, !c ? '' : n ? [c.awaiting ? c.awaiting + ' not signed yet' : '', c.review ? c.review + ' to review' : ''].filter(Boolean).join(' · ') : 'Nothing waiting');
   } else {
+    paintCount();
     const sign = launchNumber('#wlSvcHome [data-cos-my-truck]', /(\d+) to sign for/), short = launchNumber('#wlSvcHome [data-cos-my-truck]', /short (\d+)/);
     setWaiting(mounted, 'truck', sign, sign ? sign + ' ready to go on' : short ? 'Short ' + short + (short === 1 ? ' unit' : ' units') : '');
     // Today's daily check: the tile says Done today (the old line under the tiles is out of sight on a phone).

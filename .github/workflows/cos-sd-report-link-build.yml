@@ -1,0 +1,46 @@
+name: COS SD report link build
+on:
+  pull_request:
+    paths:
+      - 'tech-checks/operations/src/**'
+      - 'tech-checks/operations/tests/cos-board-landing.browser.spec.mjs'
+      - 'tech-checks/operations/tests/sd-cards.test.mjs'
+      - 'tech-checks/supabase/functions/cos-sd-check/**'
+      - 'tech-checks/operations-host.js'
+      - 'tech-checks/verified-it-fleet-host.js'
+      - '.github/workflows/cos-sd-report-link-build.yml'
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tech-checks/supabase/functions/cos-sd-check/*_test.mjs
+      - run: node --check tech-checks/operations-host.js && node --check tech-checks/verified-it-fleet-host.js
+      - working-directory: tech-checks/operations
+        run: npm ci
+      - working-directory: tech-checks/operations
+        run: node --import tsx --test tests/sd-cards.test.mjs tests/sd-report.test.mjs
+      - working-directory: tech-checks/operations
+        run: |
+          rm -rf dist/assets
+          git checkout -- dist
+          npm run build
+      - run: git diff --binary -- tech-checks/operations/dist > /tmp/sd-link-build.patch; git ls-files --others --exclude-standard tech-checks/operations/dist > /tmp/sd-link-new.txt; while IFS= read -r f; do git diff --binary --no-index /dev/null "$f" >> /tmp/sd-link-build.patch || test "$?" -eq 1; done < /tmp/sd-link-new.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cos-sd-report-link-build
+          path: /tmp/sd-link-build.patch
+      # Playwright 1.51 test discovery stalls under Node 24 (including --list).
+      # Match the verified Operations browser runner; keep Node 24 for all
+      # SD function tests, source checks, build and artifact verification above.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: tech-checks/operations
+        run: npx playwright install --with-deps chromium
+      - working-directory: tech-checks/operations
+        timeout-minutes: 10
+        run: npm run test:browser -- tests/cos-board-landing.browser.spec.mjs --grep 'dated SD report link|SD cards tab shows service calls first' --project=mobile-390

@@ -1,5 +1,7 @@
 // Add the existing equipment desk to the Owner route without altering legacy checks.
 import {mountTransferDesk} from './transfers/desk.js';
+// The Owner's Create Technician form says why a login was not created (James, 23 Dec 2026).
+import './owner-accounts-host.js?v=says-why-20261223';
 let mounted=null,dispose=null,identity='',pageFor=null,queued=false;
 const scope=()=>{
  const c=window.TechCheckContext,id=c?.getSession()?.user?.id,p=c?.getProfile?.();

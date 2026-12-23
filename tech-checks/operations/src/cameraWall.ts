@@ -1,5 +1,5 @@
 // Video wall (James, 11 Dec 2026: "I want to be able to view the cameras last image on each camera. Is there a way to get a
-// video wall and see what is up or down?" Chose every 2 hours + on tap). Tech Check's cos-camera-wall keeps one picture per
+// video wall and see what is up or down?"). Tech Check's cos-camera-wall keeps one picture per
 // Alibi camera (a one-frame MP4 from the live sub stream) and answers Owner and IT only. Read-only at the camera.
 import {readParentAccessToken} from './cosPowerAlarms';
 
@@ -35,10 +35,23 @@ export async function readWall(fetcher: typeof fetch = fetch, token?: string | n
   } catch { return {ok: false, status: 0}; }
 }
 
+type PictureResult = {ok: true; url: string; takenAt: string} | {ok: false; error: string; skipped?: boolean; unverified?: boolean; denied?: boolean; uncertain?: boolean};
+
+// Manual calls retain their existing body. A timed capture must target one camera on a verified A#.
+async function pictureCall(body: Record<string, number | string>, fetcher: typeof fetch, token?: string | null, autoPid?: string) {
+  if (autoPid === undefined) return call(body, fetcher, token);
+  if (!/^[1-9][0-9]{0,14}$/.test(autoPid) || body.port === 0) return {status: 409, json: null};
+  const signal = AbortSignal.timeout(38000);
+  return call({...body, auto: true, pid: autoPid}, (url, init) => fetcher(url, {...init, signal}), token);
+}
+
 /** A fresh picture now (takes a few seconds; the camera gives one live session). */
-export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; url: string; takenAt: string} | {ok: false; error: string}> {
+export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, token?: string | null, autoPid?: string): Promise<PictureResult> {
   try {
-    const r = await call({action: 'snap', camera_id: cameraId}, fetcher, token);
+    const r = await pictureCall({action: 'snap', camera_id: cameraId}, fetcher, token, autoPid);
+    if (autoPid !== undefined && r.status === 409) return {ok:false, skipped:true, unverified:true, error:'Field camera not verified.'};
+    if (autoPid !== undefined && r.status === 204) return {ok: false, skipped: true, error: ''};
+    if (r.status === 401 || r.status === 403) return {ok: false, denied: true, error: 'Check your COS sign-in and camera access.'};
     const url = pic(r.json?.url);
     if (r.status === 200 && url) {
       const takenAt = s(r.json?.takenAt, 40);
@@ -48,9 +61,8 @@ export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, 
         return {ok: false, error: 'The picture time could not be verified.'};
       return {ok: true, url, takenAt};
     }
-    if (r.status === 401 || r.status === 403) return {ok: false, error: 'Check your COS sign-in and camera access.'};
     return {ok: false, error: s(r.json?.error) || 'No picture came back (HTTP ' + r.status + ').'};
-  } catch { return {ok: false, error: 'The video wall could not be reached.'}; }
+  } catch { return {ok: false, uncertain:true, error: 'The video wall could not be reached.'}; }
 }
 
 // Masking must read the bytes belonging to this capture. The server replaces <id>.mp4 in place,
@@ -78,11 +90,14 @@ const avPorts = [1400, 1500, 1600, 1700, 1800, 1900];
 
 /** A fresh picture now from one Sniper or CAM V camera (James, 15 Dec 2026: "if i press "new pic" in the camera area will it
     grab a new pic from the camera and update it"). One read-only still-picture request at that camera's own port. */
-export async function snapAvig(device: number, port: number, fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; url: string; takenAt: string} | {ok: false; error: string}> {
+export async function snapAvig(device: number, port: number, fetcher: typeof fetch = fetch, token?: string | null, autoPid?: string): Promise<PictureResult> {
   if (!Number.isSafeInteger(device) || device <= 0 || (port !== 0 && !avPorts.includes(port)))
     return {ok: false, error: 'Choose a Sniper or CAM V camera for this picture.'};
   try {
-    const r = await call({action: 'avsnap', device, port}, fetcher, token);
+    const r = await pictureCall({action: 'avsnap', device, port}, fetcher, token, autoPid);
+    if (autoPid !== undefined && r.status === 409) return {ok:false, skipped:true, unverified:true, error:'Field camera not verified.'};
+    if (autoPid !== undefined && r.status === 204) return {ok: false, skipped: true, error: ''};
+    if (r.status === 401 || r.status === 403) return {ok: false, denied: true, error: 'Check your COS sign-in and camera access.'};
     const url = pic(r.json?.url);
     if (r.status === 200 && r.json?.ok === true && url) {
       const image = new URL(url);
@@ -97,7 +112,7 @@ export async function snapAvig(device: number, port: number, fetcher: typeof fet
       return {ok: true, url: image.href, takenAt};
     }
     return {ok: false, error: s(r.json?.error) || 'No picture came back (HTTP ' + r.status + ').'};
-  } catch { return {ok: false, error: 'The video wall could not be reached.'}; }
+  } catch { return {ok: false, uncertain:true, error: 'The video wall could not be reached.'}; }
 }
 
 /* James, 13 Dec 2026 ("blank blue screen when I scroll ... the last pic shows slowly ... I need this to be super fast"):
@@ -152,7 +167,7 @@ export async function loadReconPicture(eventId: number, fetcher: typeof fetch = 
 
 /* Avigilon pictures (James, 15 Dec 2026: "i need to figure out a way to get my avigilon cameras and camv units to send a
    snapshot of the camera like all the others on the video wall"). Each camera of each Sniper and CAM V, a still picture the
-   server takes with the stored Avigilon login (about every 30 minutes); read only at the camera. */
+   server takes with the stored Avigilon login; read only at the camera. */
 export type AvPic = {device: number; unit: string; port: number; camera: string; at: string; url: string | null; skip: string | null; src: 'direct' | 'watchful'};
 export async function readAvigs(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: AvPic[]} | {ok: false; status: number}> {
   try {
@@ -165,14 +180,17 @@ export async function readAvigs(fetcher: typeof fetch = fetch, token?: string | 
 }
 
 export type DropClip = {id: number; cameraId: number; unit: string; camera: string; droppedAt: string; backAt: string | null;
-  state: 'waiting' | 'pulled' | 'no_video' | 'failed' | 'gave_up'; error: string | null; seconds: number | null; url: string | null};
+  state: 'waiting' | 'pulled' | 'no_video' | 'failed' | 'gave_up'; error: string | null; seconds: number | null; url: string | null;
+  /** 18 Dec 2026: the 30 s comes as up to three 10-second pieces, in order (only pieces with a link) */
+  parts: {url: string; seconds: number | null}[]};
 const clip = (v: unknown) => typeof v === 'string' && /^https:\/\/goqrnolcvqnirjmzaeyk\.supabase\.co\/storage\/v1\/object\/sign\/incident-review\//.test(v) ? v : null;
 const STATES = new Set(['waiting', 'pulled', 'no_video', 'failed', 'gave_up']);
 export function parseDrops(v: any): DropClip[] | null {
   if (!v || !Array.isArray(v.drops)) return null;
   return v.drops.flatMap((d: any): DropClip[] => typeof d?.id === 'number' && typeof d?.unit === 'string' && typeof d?.camera === 'string' && typeof d?.droppedAt === 'string' && STATES.has(d.state)
     ? [{id: d.id, cameraId: Number(d.cameraId) || 0, unit: d.unit.slice(0, 80), camera: d.camera.slice(0, 80), droppedAt: d.droppedAt.slice(0, 40), backAt: s(d.backAt, 40),
-      state: d.state, error: s(d.error), seconds: typeof d.seconds === 'number' ? d.seconds : Number(d.seconds) || null, url: clip(d.url)}] : []).slice(0, 300);
+      state: d.state, error: s(d.error), seconds: typeof d.seconds === 'number' ? d.seconds : Number(d.seconds) || null, url: clip(d.url),
+      parts: (Array.isArray(d.pieces) ? d.pieces : []).slice(0, 3).flatMap((p: any) => { const url = clip(p?.url); return url ? [{url, seconds: Number(p.seconds) || null}] : []; })}] : []).slice(0, 300);
 }
 export async function readDrops(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: DropClip[]} | {ok: false; status: number}> {
   try {

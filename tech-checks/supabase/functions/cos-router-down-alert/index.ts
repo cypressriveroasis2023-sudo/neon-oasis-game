@@ -2,9 +2,10 @@
 // stayed offline for two pulls, or came back, and tell Owner and IT. The rules live in Tech Check
 // public.cos_router_down_alerts_v1(), which also writes the in-app notifications; this function only adds the
 // phone push. Read-only towards InHand. Scheduler secret as the camera health sweep.
+// An alert with `recipients` (investigations: the Owner only) is pushed only to those users' devices.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
-import { pushPayload, readAlerts } from './message.ts';
+import { pushPayload, readAlerts, targetsFor } from './message.ts';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -27,7 +28,7 @@ Deno.serve(async req => {
   const { data: targets } = await db.rpc('cos_router_alert_push_targets_v1');
   let pushed = 0, failed = 0;
   for (const alert of alerts) {
-    for (const t of (targets || []) as Array<{ endpoint: string; p256dh: string; auth: string; sub_id: string }>) {
+    for (const t of targetsFor(alert, (targets || []) as Array<{ user_id: string; endpoint: string; p256dh: string; auth: string; sub_id: string }>)) {
       try {
         await webpush.sendNotification({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } }, pushPayload(alert, alerts.length), { TTL: 3600 });
         pushed += 1;

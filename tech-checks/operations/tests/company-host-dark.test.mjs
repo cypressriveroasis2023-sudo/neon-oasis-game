@@ -6,27 +6,31 @@ import { createHash } from 'node:crypto';
 const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
 const css=readFileSync(new URL('../../company-host-theme.css',import.meta.url),'utf8');
 test('dark host preserves script bodies and URLs except reviewed extensions and integration cache versions',()=>{
-  assert.equal(html.split('service-basics-host.js?v=phone-jobs-20261208').length-1,1);
+  assert.equal(html.split('service-basics-host.js?v=truck-count-20261223').length-1,1);
   assert.equal(html.split('service-basics-host.css?v=20261016e').length-1,1);
   assert.equal(html.split('app.js?v=hino-truck-20261211').length-1,1);
-  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=owner-handoff-desk-20261022"></script>';
+  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=accounts-says-why-20261223"></script>';
   assert.equal(html.split(ownerHostTag).length-1,1);
   // Reviewed extension: the Watchful setup check (James's install checklist spec, PR #603).
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
-  const startHereTag='    <script type="module" src="./start-here/host.js?v=big-tiles-v1"></script>\n';
+  const startHereTag='    <script type="module" src="./start-here/host.js?v=my-work-v1"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   // Reviewed extension: the COS robot opening intro (James, 17 Dec 2026).
-  const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261218"></script>\n';
+  const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261218c"></script>\n';
   assert.equal(html.split(introTag).length-1,1);
   // Reviewed extension: the robotic "Vision" voice for the opening intro (James, 17 Dec 2026).
   const voiceTag='      <script src="./cos-intro/voice.js?v=vision-voice-20261217"></script>\n';
   assert.equal(html.split(voiceTag).length-1,1);
-  const originalHost=html.replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=phone-jobs-20261208"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
+  // Reviewed extension: COS load probe (James, 18 Dec 2026): notes this page's busy spells for More > Load timing. It asks for nothing.
+  const fastTag='    <script async src="./cos-load-probe.js?v=20261218"></script>\n';
+  assert.equal(html.split(fastTag).length-1,1);
+  assert.ok(html.indexOf(fastTag)<html.indexOf('rel="stylesheet"'));
+  const originalHost=html.replace(fastTag,'').replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=truck-count-20261223"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
-  assert.equal(html.split('verified-it-fleet-host.js?v=it-fleet-parity-20261022').length-1,1);
+  assert.equal(html.split('verified-it-fleet-host.js?v=sd-report-links-20261221').length-1,1);
   assert.equal(html.split('it-ticket-instructions-host.js?v=service-ticket-instructions-20261010').length-1,1);
   // Exact reviewed cache version; the PR267 diagnostics and session repairs remain intact.
   // Router bookmarks load through the same signed-in host on desktop and phone.
@@ -35,15 +39,15 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
     .filter(tag=>html.includes(tag));
   assert.equal(dailyHostTags.length,1);
   assert.equal(html.split(dailyHostTags[0]).length-1,1);
-  assert.equal(html.split('operations-host.js?v=alerts-20261216').length-1,1);
+  assert.equal(html.split('operations-host.js?v=truck-restart-20261223').length-1,1);
   // Reviewed, isolated Ask Vision launcher. Reverse exactly its single module tag; the historical script hash stays pinned.
-  const askVisionTag='<script type="module" src="./ask-vision-launcher.js?v=vision-retired-20261218"></script>';
+  const askVisionTag='<script type="module" src="./ask-vision-launcher.js?v=over-cos-20261218"></script>';
   assert.equal(html.split(askVisionTag).length-1,1);
-  assert.equal(html.split('ask-vision-launcher.css?v=vision2-20261217').length-1,1);
-  const scripts=[...originalHost.replace(askVisionTag,'').replace(dailyHostTags[0],'').replace('<script type="module" src="./it-ticket-instructions-host.js?v=service-ticket-instructions-20261010"></script>','').replace('<script type="module" src="./verified-it-fleet-host.js?v=it-fleet-parity-20261022"></script>','').replace('production-assignments-host.js?v=operations-assigned-prep-20261006','production-assignments-host.js?v=operations-v100-phase2-20261004').replace('<script src="./cos-launch-hold.js?v=20261211"></script>\n','').replace('<link rel="stylesheet" href="./cos-eye-branding.css?v=20261018-cos-centered">\n<script defer src="./cos-eye-branding.js?v=20261018-cos-centered"></script>\n','').matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(match=>match[0]);
+  assert.equal(html.split('ask-vision-launcher.css?v=over-cos-20261218').length-1,1);
+  const scripts=[...originalHost.replace(askVisionTag,'').replace(dailyHostTags[0],'').replace('<script type="module" src="./it-ticket-instructions-host.js?v=service-ticket-instructions-20261010"></script>','').replace('<script type="module" src="./verified-it-fleet-host.js?v=sd-report-links-20261221"></script>','').replace('production-assignments-host.js?v=operations-assigned-prep-20261006','production-assignments-host.js?v=operations-v100-phase2-20261004').replace('<script src="./cos-launch-hold.js?v=20261211"></script>\n','').replace('<link rel="stylesheet" href="./cos-eye-branding.css?v=20261018-cos-centered">\n<script defer src="./cos-eye-branding.js?v=20261018-cos-centered"></script>\n','').matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(match=>match[0]);
   assert.equal(scripts.length,8);
   // Baseline main 9af5916e: includes full inline bodies and external module URLs.
-  const baselineScripts=scripts.join('\n').replace('app.js?v=hino-truck-20261211','app.js?v=owner-single-paint-20260929d').replace('operations-host.js?v=alerts-20261216','operations-host.js?v=operations-v100-phase2-20261004');
+  const baselineScripts=scripts.join('\n').replace('app.js?v=hino-truck-20261211','app.js?v=owner-single-paint-20260929d').replace('operations-host.js?v=truck-restart-20261223','operations-host.js?v=operations-v100-phase2-20261004');
   assert.equal(createHash('sha256').update(baselineScripts).digest('hex'),'3794b35dcb29cf38aeacc107c543259c5b53ccde8e454e4b3aa294463319682d');
 });
 test('dark host selects dark browser chrome before blocking styles and preserves state ownership',()=>{

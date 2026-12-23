@@ -14,6 +14,7 @@ import {approvedArea,approvedWorkspaceLabel} from './approvedCosNavigation';
 import './approvedCosNavigation.css';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, openLegacy } from './api';
+import {openAskVision} from './visionDoor';
 import {useOperationsSession} from './useOperationsSession';
 import TvSignedOutBoard from './TvSignedOutBoard';
 import ItTechChecksDoor from './ItTechChecksDoor';
@@ -45,6 +46,9 @@ import './continuation.css';
 import './cosThemeApp.css';
 import './cosThemeFleet.css';
 import {MoreBack} from './MoreBack';
+import HolidayCalendar from './HolidayCalendar';
+import NeedsYouDesk from './NeedsYouDesk';
+import WorkDesk from './WorkDesk';
 import { workspaces as nav, itWorkspaces, workspaceGroups, workspaceLabel, workspaceGroup, canonicalWorkspace, isRetiredBusinessWorkspace, readWorkspaceRoute, workspaceHash, type WorkspaceRoute } from './workspaceNavigation';
 
 type Row = Record<string, any>;
@@ -76,6 +80,9 @@ const descriptions: Record<string,string> = {
   Invoices:'Invoice review and issuing.',
   Billing:'Invoice records and Owner approval.',
   Purchasing:'Purchase requests, three-way matching and AP decisions.',
+  Holidays:'Holidays through the year: customer emails after your OK, then Watchful and the cameras by themselves.',
+  'Needs You':'Everything waiting on you, most urgent first: down units, tech help, PO requests, investigations, holiday emails, handoffs and the Fix list.',
+  'Work Desk':'Put jobs on a tech\u2019s phone, answer help requests and approve PO requests.',
   'Camera Health':'Live camera status and existing diagnostics.',
   'Victron VRM':'Battery, solar and power dashboards for the connected Victron fleet.',
   'Tech Check':'IT and Service checklists, check assignments and technician access in one place.',
@@ -238,8 +245,9 @@ function OwnerApp() {
       try{const response=await fetch('https://api.open-meteo.com/v1/forecast?latitude='+position.coords.latitude+'&longitude='+position.coords.longitude+'&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto');if(!response.ok)throw new Error('Weather unavailable');const data=await response.json();if(!data.current||!Number.isFinite(data.current.temperature_2m))throw new Error('Weather unavailable');setWeather(data.current);setWeatherStatus('Current location');}catch{setWeather(null);setWeatherStatus('Weather unavailable');}
     },()=>{setWeather(null);setWeatherStatus('Enable local weather');},{enableHighAccuracy:false,timeout:10000,maximumAge:300000});
   },[]);
-  // Ask Vision button (18 Dec 2026, James: "center of COS"): leave the app and open the full Ask Vision page.
-  const openVision=useCallback(()=>{const page=new URL('../../ask-vision.html',window.location.href).href;try{(window.top||window).location.assign(page);}catch{window.location.assign(page);}},[]);
+  // Ask Vision button (18 Dec 2026, James: "center of COS"): the full Ask Vision page, over COS (visionDoor.ts).
+  const openVision=useCallback(()=>{openAskVision();},[]);
+  useEffect(()=>{const denied=()=>show('Vision could not verify your COS access. Sign in again or retry.');window.addEventListener('cos-vision-access-denied',denied);return()=>window.removeEventListener('cos-vision-access-denied',denied);},[show]);
   const navigate=useCallback(guardCurrent((name:string)=>{
     name=canonicalWorkspace(name);
     setTrackerConnectionOpen(false);
@@ -263,6 +271,7 @@ function OwnerApp() {
     else{setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,unitId});window.scrollTo({top:0,behavior:'instant'});}
   }),[guardCurrent,setRouteLocation]);
   const authorized=session?.authorized===true;
+  const nativeItVision=authorized&&!reloadRequired&&session?.role==='IT'&&session.legacyOwner===false&&session.features?.fleetAccess===true&&session.productionOwnerUserId==null&&typeof session.productionTechnicianUserId==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(session.productionTechnicianUserId);
   useEffect(()=>{
     if(fleetOnly&&!fleetWorkspaces.includes(active)) setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false},true);
   },[fleetOnly,dailyOnly,active,setRouteLocation,fleetWorkspaces]);
@@ -279,7 +288,7 @@ function OwnerApp() {
       <nav className='operations-area-nav' aria-label='COS Operations'>{fleetOnly||dailyOnly?fleetWorkspaces.filter(workspace=>!dailyOnly||workspace!=='IT Dashboard').map(workspace=>({workspace,label:label(workspace),icon:({'IT Dashboard':'dashboard','Fleet Dashboard':'map','InHand Routers':'router','Camera Health':'camera','Victron VRM':'power','MHelp':'operations','Unit Tracker':'units','Tech Check':'operations'} as Record<string,string>)[workspace]||'dashboard'})).map(area=><button type='button' key={area.workspace} className={selectedArea===area.workspace?'active':''} onClick={()=>navigate(area.workspace)} aria-current={selectedArea===area.workspace?'page':undefined}><AreaIcon name={area.icon}/>{area.label}</button>):<ApprovedCosNavigation active={active} navigate={navigate} onVision={openVision}/>}</nav>
       {!fleetOnly&&!dailyOnly&&authorized&&session?.role==='Owner'&&!reloadRequired&&<OwnerEquipmentShortcuts active={active} navigate={navigate} trackerAvailable={trackerAccess(session)} powerAvailable={fleetVrmReadAllowed(session)}/>}
       {menu&&!fleetOnly&&!dailyOnly&&<div className='cos-approved-more-drawer'><h2>More</h2><OperationsAreas navigate={navigate} trackerVisible={trackerAccess(session)}/></div>}
-      <div className='company-sidebar-footer'><div className='company-sidebar-actions'>{fleetOnly&&!dailyOnly&&<button type='button' onClick={()=>navigate('Tech Check')}>Tech Checks</button>}<button type='button' onClick={()=>{setMenu(false);openLegacy('logout');}}>Sign out</button></div><div className='company-owner'><span aria-hidden='true'>{ownerInitials}</span><div><strong>{session?.name||'Owner'}</strong><small>COS workspace</small></div></div></div>
+      <div className='company-sidebar-footer'><div className='company-sidebar-actions'>{nativeItVision&&<button type='button' onClick={openVision}><ApprovedCosIcon name='vision'/> Vision</button>}{fleetOnly&&!dailyOnly&&<button type='button' onClick={()=>navigate('Tech Check')}>Tech Checks</button>}<button type='button' onClick={()=>{setMenu(false);openLegacy('logout');}}>Sign out</button></div><div className='company-owner'><span aria-hidden='true'>{ownerInitials}</span><div><strong>{session?.name||'Owner'}</strong><small>COS workspace</small></div></div></div>
     </aside>
     <main className='owner-it-main' inert={menu}>
       <section className='company-utility-bar' aria-label='Workspace utilities'>
@@ -304,6 +313,9 @@ function OwnerApp() {
         :active==='Team'?<TeamWorkspace show={show} openWorkspace={navigate}/>
         :active==='Tech Check'?(fleetOnly?<ItTechChecksDoor open={()=>openLegacy('it')}/>:<TechChecksWorkspace/>)
         :active==='Camera Health'?<CameraHealthWorkspace manualRefreshEnabled={can(session,'equipment.refresh')} powerReadEnabled={fleetVrmReadAllowed(session||{})} initialUnitId={route.unitId} backToMap={returnToMap} createTicket={undefined} canEditPlacement={session?.features?.fleetPlacementEdit===true} canEditConnection={session?.features?.fleetConnectionEdit===true} canReviewIdentity={session?.features?.ownerIdentityReview===true}/>
+        :active==='Holidays'?<HolidayCalendar owner={session?.role==='Owner'}/>
+        :active==='Needs You'?<NeedsYouDesk owner={session?.role==='Owner'} navigate={navigate}/>
+        :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>
         :active==='InHand Routers'?<RouterWorkspace openMap={guardCurrent(unitId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,unitId}))}/>
         :active==='Victron VRM'?<VrmWorkspace canDiscover={!fleetOnly} initialUnit={heliosUnit} initialInstallationId={route.installationId} onSelectInstallation={guardCurrent(installationId=>setRouteLocation({workspace:'Victron VRM',jobId:'',detail:false,installationId},true))}/>
         :<section className='panel module operations-reference' aria-label={active+' workspace'}><h2>{active}</h2><p>This workspace remains available in AppDeploy COS Operations. Open the platform and select <b>{active}</b> from its navigation. AppDeploy may ask you to sign in separately.</p><a className='operations-reference-link' href={referenceUrl} target='_blank' rel='noopener noreferrer'>Open AppDeploy COS Operations ↗</a><p>Your existing IT and Service workspaces remain accessible here.</p><button className='secondary' onClick={()=>navigate('Today')}>Back to Overview</button></section>}</Fragment>}

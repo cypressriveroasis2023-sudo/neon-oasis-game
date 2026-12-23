@@ -19,7 +19,7 @@ export function parsePortChecks(value: unknown): PortCheck[] {
   return list.slice(0, 3000).flatMap((c): PortCheck[] => {
     const p = port(c?.port), unit = str(c?.unit, 80).trim();
     if (!p || !unit || !Number.isSafeInteger(c?.id)) return [];
-    return [{id: c.id, unit, name: str(c?.name), port: p, star: star(c?.star), starOnlineAt: time(c?.starOnlineAt),
+    return [{id: c.id, unit, name: str(c?.name), port: p, star: star(c?.star), starAt: time(c?.starAt), starOnlineAt: time(c?.starOnlineAt),
       open: typeof c?.open === 'boolean' ? c.open : null, at: time(c?.at)}];
   });
 }

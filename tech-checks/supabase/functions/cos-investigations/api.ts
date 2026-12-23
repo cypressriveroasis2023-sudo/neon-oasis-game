@@ -1,4 +1,5 @@
 import type { Entry, Work } from './process.ts';
+import { siteList } from './picked.ts';
 
 const origins = new Set([
   'https://cypressriveroasis2023-sudo.github.io',
@@ -7,7 +8,7 @@ const origins = new Set([
 const uuid = (s: unknown) => typeof s === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
 const str = (s: unknown) => typeof s === 'string' ? s.trim() : '';
 const table = 'cos_investigations';
-const columns = 'id,revision,title,status,stage,progress,created_at,updated_at';
+const columns = 'id,revision,title,status,stage,progress,created_at,started_at,updated_at';
 const historyTable = 'cos_investigation_history';
 type Revision = { revision: number; at: string; status: string };
 type View = Entry & {
@@ -86,7 +87,7 @@ async function owner(db: any, token: string) {
 
 export async function detail(db: any, j: any, archived = false) {
   const w: Review = j.work;
-  const { id, revision, title, status, stage, progress, created_at, updated_at, question, email } = described(j);
+  const { id, revision, title, status, stage, progress, created_at, started_at, updated_at, question, email } = described(j);
   const { site, begin, end, report, timeline } = w;
   const gaps = (w.gaps || []).map(display);
   let history: Revision[] = [];
@@ -166,6 +167,7 @@ export async function detail(db: any, j: any, archived = false) {
     stage,
     progress,
     created_at,
+    started_at: started_at || created_at,
     updated_at,
     question: question && display(question),
     email: [email, ...notes].join('\n\n'),
@@ -243,6 +245,16 @@ export function handler({ db, run, probe, repairPlayback }: Backend) {
       if (!who) return bad('Private owner access required.', 403);
       const mine = () => db.from(table).select('*').eq('owner_id', who);
       const conflict = () => bad('This case changed. Refresh it before continuing.', 409);
+      if (b.action === 'sites') {
+        // The register for the chosen days (up to 3), so a site picked here is one COS can find.
+        const now = Math.floor(Date.now() / 1000);
+        const end = Number.isSafeInteger(b.end) ? Math.min(b.end, now) : now;
+        const begin = Number.isSafeInteger(b.begin) ? Math.max(b.begin, end - 259200) : end - 86400;
+        if (!(end > begin && begin > 1700000000)) return bad('Choose a past day.');
+        const { data, error } = await db.rpc('cos_investigation_roster_v1', { p_begin: begin, p_end: end });
+        if (error || !Array.isArray(data)) throw error || Error('register');
+        return reply({ sites: siteList(data) });
+      }
       if (b.action === 'list') {
         const { data, error } = await db.from(table).select(columns).eq('owner_id', who).order('updated_at', {
           ascending: false,

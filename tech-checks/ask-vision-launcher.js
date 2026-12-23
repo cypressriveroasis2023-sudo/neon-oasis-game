@@ -29,8 +29,8 @@ const scope=()=>{
 const wallDisplay=()=>Boolean(document.fullscreenElement||['cosOperationsFrame','cosITDailyFrame'].some(id=>$(id)?.style.position==='fixed'));
 // Keep the orb hidden while COS is still loading: the robot intro splash, the launch-hold cover, or the pre-sign-in loader.
 const loading=()=>{const sp=$('cos-splash');return Boolean($('sessionLoading')||$('cosLaunchHold')||(sp&&!sp.classList.contains('out')));};
-function minimize(){if(dialog.open)dialog.close();launch.setAttribute('aria-expanded','false');}
-function clear(){generation++;verified=null;lastCheck=0;checking=false;launch.hidden=true;minimize();frame?.remove();frame=null;}
+function minimize(){if(dialog.open)dialog.close();dialog.classList.remove('cos-vision-full');launch.setAttribute('aria-expanded','false');}
+function clear(){generation++;verified=null;lastCheck=0;checking=false;launch.hidden=true;minimize();frame?.remove();frame=null;fullFrame?.remove();fullFrame=null;dialog.classList.remove('cos-vision-full');}
 function updateVisibility(){const s=scope();const visible=!!verified&&s?.key===verified.key&&!wallDisplay()&&!loading();launch.hidden=!visible;if(!visible&&dialog.open)minimize();}
 async function sync(){
  const context=window.TechCheckContext;
@@ -59,14 +59,47 @@ function open(){
 }
 launch.addEventListener('click',open);
 close.addEventListener('click',minimize);
-dialog.addEventListener('close',()=>{launch.setAttribute('aria-expanded','false');if(!launch.hidden&&scope()?.key===verified?.key)(restoreFocus?.isConnected&&restoreFocus!==document.body?restoreFocus:launch).focus();restoreFocus=null;});
+dialog.addEventListener('close',()=>{launch.setAttribute('aria-expanded','false');if(scope()?.key===verified?.key&&restoreFocus?.isConnected&&restoreFocus!==document.body)restoreFocus.focus();restoreFocus=null;const opener=fullOpener;fullOpener=null;if(opener&&appFrame(opener))opener.postMessage({type:'COS_ASK_VISION_CLOSED',restore:scope()?.key===verified?.key},location.origin);});
 dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)minimize();}});
-window.addEventListener('message',e=>{
+window.addEventListener('message',async e=>{
  if(e.origin!==location.origin)return;
- if(e.data?.type==='COS_ASK_VISION_CLOSE'&&e.source===frame?.contentWindow){minimize();return;}
+ if(e.data?.type==='COS_ASK_VISION_CLOSE'&&(e.source===frame?.contentWindow||e.source===fullFrame?.contentWindow)){minimize();return;}
+ // 18 Dec 2026: the Vision button in the COS app asks for Vision here, so COS stays loaded underneath and coming back is instant.
+ if(e.data?.type==='COS_ASK_VISION_OPEN'&&appFrame(e.source)){const ok=await openFull(e.source);e.source.postMessage({type:'COS_ASK_VISION_OPENED',ok},location.origin);}
 });
-window.addEventListener('techcheck:view-changed',sync);window.addEventListener('techcheck:data-refreshed',sync);
-document.addEventListener('fullscreenchange',sync);
+// Only the COS app's own frame on this page may ask.
+function appFrame(source){return !!source&&[...document.querySelectorAll('iframe')].some(f=>f.contentWindow===source&&/operations\/dist\/index\.html/.test(f.getAttribute('src')||''));}
+// The full Ask Vision page, full screen over COS. It is kept after closing, so the next open is instant and the chat is where it was left.
+let fullFrame=null,fullOpener=null;
+async function openFull(opener){
+ const s=scope();if(!s||wallDisplay()||loading())return false;
+ const context=window.TechCheckContext;
+ if(!observed&&context?.db?.auth?.onAuthStateChange){observed=true;context.db.auth.onAuthStateChange((_event,session)=>{authSubject=session?.user?.id||null;checkFullScope();});}
+ // No retired orb polling: verify the actual owner/IT identity for each explicit open.
+ if(scopeKey!==s.key){clear();scopeKey=s.key;}
+ const revision=generation;
+ try{
+  const response=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({action:'status'}),cache:'no-store',signal:AbortSignal.timeout(10000)});
+  const data=await response.json();
+  if(generation!==revision||scope()?.key!==s.key)return false;
+  if(!response.ok||data.actor?.id!==s.id||data.actor.role!==s.role){clear();return false;}
+  verified={key:s.key,role:s.role};lastCheck=Date.now();
+ }catch{if(generation===revision)clear();return false;}
+ if(wallDisplay()||loading())return false;
+ if(!fullFrame){fullFrame=document.createElement('iframe');fullFrame.title='Ask Vision';fullFrame.referrerPolicy='no-referrer';fullFrame.src='./ask-vision.html?v=over-cos-20261218';}
+ if(frame&&frame.isConnected)frame.hidden=true;
+ if(fullFrame.parentNode!==dialog)dialog.append(fullFrame);
+ fullOpener=opener;fullFrame.hidden=false;dialog.classList.add('cos-vision-full');
+ if(!document.body.contains(dialog))document.body.append(dialog);
+ if(!dialog.open){restoreFocus=document.activeElement;dialog.showModal();}
+ try{fullFrame.focus();}catch{}
+ return true;
+}
+// A sign-out or account/role change closes and drops the full-screen Vision.
+// Do not poll merely because the host refreshes. The inner page authorizes every request.
+function checkFullScope(){if(fullFrame&&scope()?.key!==verified?.key)clear();else if(fullFrame&&wallDisplay())minimize();}
+window.addEventListener('techcheck:view-changed',checkFullScope);window.addEventListener('techcheck:data-refreshed',checkFullScope);
+document.addEventListener('fullscreenchange',checkFullScope);
 window.addEventListener('pagehide',clear);
-window.addEventListener('pageshow',sync);
+window.addEventListener('pageshow',checkFullScope);
 // Orb retired: do not start the visibility/status loop. (Kept: the definitions above, for an easy revert.)

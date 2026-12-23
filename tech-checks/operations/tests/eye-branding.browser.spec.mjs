@@ -168,7 +168,10 @@ test('Operations desktop and mobile use a complete animated company logo',async(
       expect(status.x+status.width).toBeLessThanOrEqual(width-11);
       expect(Math.abs(status.y+status.height/2-(bounds.y+bounds.height/2))).toBeLessThanOrEqual(1);
       expect(bar.height).toBeCloseTo(64,0);
-      await expect(frame.locator('.company-utility-bar')).toHaveCSS('border-bottom-width','0px');
+      // James's Dec. 18 black header uses a subtle one-pixel graphite divider.
+      await expect(frame.locator('.company-utility-bar')).toHaveCSS('border-bottom-width','1px');
+      await expect(frame.locator('.company-utility-bar')).toHaveCSS('border-bottom-color','rgb(21, 24, 31)');
+      await expect(frame.locator('.company-utility-bar')).toHaveCSS('background-color','rgb(0, 0, 0)');
       expect(status.y+status.height).toBeLessThanOrEqual(bar.y+bar.height+1);
     }
     const sidebar=frame.locator('.operations-sidebar:visible');
