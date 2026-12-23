@@ -143,7 +143,8 @@ test('Punch list: Router problems lists field units with an offline router, down
     records: [record(1, 'Helios 001', 'Helios Solar Tower'), record(2, 'Spotter 002', 'Spotter'), record(3, 'Spotter 003', 'Spotter')],
     summary: {totalRecords: 3, fieldRecords: 3, shopRecords: 0, unflaggedFieldRecords: 3, doNotUseRecords: 0, missingRecords: 0},
   };
-  const {app} = await mountFleet(page, false, {cameraStatus: report, field: value});
+  const linkedReport = {...report, units: report.units.map((row, index) => ({...row, productId: String(index + 1)}))};
+  const {app} = await mountFleet(page, false, {cameraStatus: linkedReport, field: value});
   const host = app.locator('.cos-board-host');
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
   await detailsServer(page, {routers: [
@@ -151,7 +152,7 @@ test('Punch list: Router problems lists field units with an offline router, down
     {unit: 'HELIOS 001', serial: 'RF3022412359404', status: 'online', at: fresh, ip: '203.0.113.9', port: 8080, sig: {level: 1, rsrp: -112}}], unmatched: [], units: []});
   await page.route('**/functions/v1/cos-unit-camera-status', route => route.request().method() === 'OPTIONS'
     ? route.fulfill({status: 204, headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
-    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: report}));
+    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: linkedReport}));
   await inBoard(host, root => root.getElementById('refresh').click());
   await refreshed(host);
   await inBoard(host, root => root.getElementById('tabPunch').click());
@@ -197,7 +198,7 @@ test('Punch list: Router far from site lists field units whose router is over 25
     summary: {totalRecords: 3, fieldRecords: 3, shopRecords: 0, unflaggedFieldRecords: 3, doNotUseRecords: 0, missingRecords: 0},
   };
   const at = (latitude, longitude) => ({location: {latitude, longitude, matchedAddress: null, source: 'hand'}});
-  const placedRows = [unit('HELIOS 001', at(29.76, -95.37)), unit('SPOTTER 002', at(29.76, -95.37))];
+  const placedRows = [unit('HELIOS 001', {...at(29.76, -95.37), productId:'1'}), unit('SPOTTER 002', {...at(29.76, -95.37), productId:'2'})];
   const placedReport = {...report, units: placedRows, counts: countUnits(placedRows)};
   const {app} = await mountFleet(page, false, {cameraStatus: placedReport, field: value});
   const host = app.locator('.cos-board-host');
@@ -235,3 +236,259 @@ test('a router that drops overnight says power, not the router, on the card and 
   await openUnit(host, 'Spotter 002');
   await expect.poll(() => inBoard(host, root => root.querySelector('#rtrBox .note.power')?.textContent || '')).toContain('Power, not the router: Dropped overnight on 3 of the last 7 days');
 });
+
+/* Restart router (James, 12 Dec 2026): the one command COS sends to InHand. Two taps on the card, then one POST to
+   cos-router-restart with the unit; the server's own words are shown. */
+const RESTART = '**/functions/v1/cos-router-restart';
+async function restartServer(page, answer) {
+  const seen = [];
+  await page.route(RESTART, async route => {
+    const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'POST, OPTIONS'};
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    seen.push(route.request().postDataJSON());
+    return route.fulfill({status: answer.status, headers, json: answer.json});
+  });
+  return seen;
+}
+const restartRouterRow = extra => ({unit: 'SPOTTER 002', serial: 'RF6150001', model: 'IR615', status: 'online', at: fresh,
+  ip: '203.0.113.42', ipFrom: 'inhand', port: 8080, canRestart: true, ...extra});
+async function openRouterCard(page, details, expected = 'Open router (:8080)', cameraReport = report) {
+  const {app} = await mountFleet(page, false, {cameraStatus: cameraReport});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  await detailsServer(page, details);
+  await page.route('**/functions/v1/cos-unit-camera-status', route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({status: 204, headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
+    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: cameraReport}));
+  await inBoard(host, root => root.getElementById('refresh').click());
+  await refreshed(host);
+  await openUnit(host, 'Spotter 002');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.textContent || '')).toContain(expected);
+  return host;
+}
+const restartText = host => inBoard(host, root => root.getElementById('rtrRestart')?.textContent ?? null);
+
+test('Restart router takes two taps, sends one request for that unit, and shows what the server said', async ({page}, info) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow({restartAt: fresh, restartBy: 'Teddy (IT)'})], unmatched: [], units: [], restartShopOnly: false});
+  const seen = await restartServer(page, {status: 200, json: {ok: true, state: 'sent', unit: 'SPOTTER 002', message: 'Restart sent. The router drops for about 2 minutes, and its cameras come back after it does.'}});
+  await expect.poll(() => restartText(host)).toContain('Restart router');
+  expect(await restartText(host)).toContain('by Teddy (IT)');
+  await inBoard(host, root => root.querySelector('[aria-controls="rtrBox"]').click());
+  const size = await inBoard(host, root => { const b = root.getElementById('rtrRestartAsk').getBoundingClientRect(); const box = root.getElementById('rtrBox').getBoundingClientRect(); return {h: b.height, inside: b.left >= box.left - 1 && b.right <= box.right + 1}; });
+  expect(size.h).toBeGreaterThanOrEqual(44);
+  expect(size.inside, info.project.name).toBe(true);
+  // First tap only asks. Nothing is sent, and Cancel puts the button back.
+  await inBoard(host, root => root.getElementById('rtrRestartAsk').click());
+  await expect.poll(() => restartText(host)).toContain('Restart this router now? It drops for about 2 minutes');
+  expect(seen).toEqual([]);
+  await inBoard(host, root => root.getElementById('rtrRestartNo').click());
+  await expect.poll(() => inBoard(host, root => !!root.getElementById('rtrRestartAsk'))).toBe(true);
+  expect(seen).toEqual([]);
+  // Second time through: Restart now sends exactly one request.
+  await inBoard(host, root => root.getElementById('rtrRestartAsk').click());
+  await expect.poll(() => inBoard(host, root => !!root.getElementById('rtrRestartGo'))).toBe(true);
+  await inBoard(host, root => root.getElementById('rtrRestartGo').click());
+  await expect.poll(() => restartText(host)).toContain('Restart sent. The router drops for about 2 minutes');
+  expect(seen).toEqual([{action: 'restart', unit: 'SPOTTER 002'}]);
+  expect(await inBoard(host, root => !!root.getElementById('rtrRestartAsk'))).toBe(false);
+});
+
+test('a restart the server turns down says why and offers the button again', async ({page}) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow()], unmatched: [], units: [], restartShopOnly: false});
+  const seen = await restartServer(page, {status: 409, json: {ok: false, code: 'too_soon', message: 'This router was restarted at 9:14 PM by James Martin (Owner). Wait 30 minutes between restarts.'}});
+  await expect.poll(() => inBoard(host, root => !!root.getElementById('rtrRestartAsk'))).toBe(true);
+  await inBoard(host, root => root.getElementById('rtrRestartAsk').click());
+  await expect.poll(() => inBoard(host, root => !!root.getElementById('rtrRestartGo'))).toBe(true);
+  await inBoard(host, root => root.getElementById('rtrRestartGo').click());
+  await expect.poll(() => restartText(host)).toContain('Wait 30 minutes between restarts.');
+  expect(seen.length).toBe(1);
+  expect(await inBoard(host, root => !!root.getElementById('rtrRestartAsk'))).toBe(true);
+});
+
+test('shop trial: a field unit\'s card has no Restart router, a shop unit\'s card does', async ({page}) => {
+  // The server's default until the first restart is confirmed on a shop router.
+  const shopRows = [...rows, unit('SPOTTER 003', {placement: 'SHOP', state: 'RED', online: 0, offline: 1, cameraList: [{name: 'SPOTTER 003 / Cam 1', status: 'offline', atSite: false}]})];
+  const shopReport = {...report, units: shopRows, counts: countUnits(shopRows)};
+  const {app} = await mountFleet(page, false, {cameraStatus: shopReport});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  await detailsServer(page, {routers: [restartRouterRow(), restartRouterRow({unit: 'SPOTTER 003', serial: 'RF6150003'})], unmatched: [], units: [], restartShopOnly: true});
+  await page.route('**/functions/v1/cos-unit-camera-status', route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({status: 204, headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
+    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: shopReport}));
+  await inBoard(host, root => root.getElementById('refresh').click());
+  await refreshed(host);
+  await openUnit(host, 'Spotter 002');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.textContent || '')).toContain('Open router (:8080)');
+  expect(await restartText(host)).toBe(null);
+  // Find a unit reaches the shop unit; its card offers the restart.
+  await inBoard(host, root => { root.getElementById('pclose')?.click(); const q = root.getElementById('q'); q.value = 'Spotter 003'; q.dispatchEvent(new Event('input', {bubbles: true})); });
+  await openUnit(host, 'Spotter 003');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.textContent || '')).toContain('Open router (:8080)');
+  await expect.poll(() => restartText(host)).toContain('Restart router');
+});
+test('Restart router is not offered when COS cannot address the router', async ({page}) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow({canRestart: undefined})], unmatched: [], units: [], restartShopOnly: false});
+  expect(await restartText(host)).toBe(null);
+});
+test('an offline router has no Restart router button', async ({page}) => {
+  const {app} = await mountFleet(page, false, {cameraStatus: report});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('.tile').length)).toBe(4);
+  await detailsServer(page, {routers: [restartRouterRow({status: 'offline'})], unmatched: [], units: [], restartShopOnly: false});
+  await page.route('**/functions/v1/cos-unit-camera-status', route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({status: 204, headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}})
+    : route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, json: report}));
+  await inBoard(host, root => root.getElementById('refresh').click());
+  await refreshed(host);
+  await openUnit(host, 'Spotter 002');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrBox')?.querySelector('.cst')?.textContent || '')).toBe('Offline');
+  expect(await restartText(host)).toBe(null);
+});
+
+test('a router whose link is in doubt says so on the card and offers no restart', async ({page}) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow({linkDoubt: 'SPOTTER 224'})], unmatched: [], units: [], restartShopOnly: false}, 'Not confirmed');
+  expect(await inBoard(host, root => !!root.querySelector('#rtrBox a.rbtn'))).toBe(false);
+  expect(await inBoard(host, root => root.querySelector('.diag .chk').textContent)).toContain('Link in doubt');
+  await expect.poll(() => inBoard(host, root => root.getElementById('rtrLinkDoubt')?.textContent || '')).toContain("matches the cameras on SPOTTER 224, not this unit's");
+  expect(await restartText(host)).toBe(null);
+});
+
+test('a different tracker label uses the saved unit link on every part of the card', async ({page}) => {
+  const host = await openRouterCard(page, {routers: [restartRouterRow()], unmatched: [], units: [],
+    inventory: [{productId: '700002', unit: 'SPOTTER 002', label: 'Spotter 002HDC2', placement: 'FIELD'}]});
+  expect(await inBoard(host, root => root.querySelector('#rtrBox').textContent)).toContain('A# 700002');
+  expect(await inBoard(host, root => root.querySelector('.diag .chk').textContent)).toContain('InHand saysOK · Online');
+});
+
+test('a shared serial, a held Product ID and a missing link stay reviewable without router controls', async ({page}) => {
+  for (const [routers, issue, why] of [
+    [[restartRouterRow(), restartRouterRow({unit:'HELIOS 001'})], undefined, 'assigned more than once'],
+    [[restartRouterRow()], 'Check the installed serial.', 'Check the installed serial.'],
+    [[], 'No InHand serial linked.', 'No InHand serial linked.']
+  ]) {
+    const host = await openRouterCard(page, {routers, unmatched: [], units: [], restartShopOnly:false,
+      inventory:[{productId:'700002', unit:'SPOTTER 002', label:'Spotter 002HDC2', placement:'FIELD',issue}]}, why);
+    const result = await inBoard(host, root => {
+      const box=root.getElementById('rtrBox');
+      root.querySelector('.card-shortcuts [aria-controls="rtrBox"]').click();
+      return {open:box.open, controls:!!box.querySelector('#rtrRestart, a.rbtn'), text:root.querySelector('.diag .chk').textContent};
+    });
+    expect(result.open).toBe(true);
+    expect(result.controls).toBe(false);
+    expect(result.text).toContain(why);
+    expect(result.text).not.toContain('InHand saysOK');
+    await page.unroute(DETAILS);
+  }
+});
+
+const fieldRouter = (item, routers = [restartRouterRow()]) => ({
+  inventory:[{productId:'700002', unit:'SPOTTER 002', label:'Spotter 002HDC2', placement:'FIELD', ...item}],
+  routers, unmatched:[], units:[], restartShopOnly:false
+});
+const missingSerial = fieldRouter({issue:'No InHand serial linked. Confirm the router provider and serial.'}, []);
+const openCheck = host => inBoard(host, root => root.querySelector('.card-shortcuts [aria-controls="rtrBox"]').click());
+const check = host => inBoard(host, root => root.getElementById('rtrCheck').click());
+const result = host => inBoard(host, root => root.getElementById('rtrCheckResult')?.textContent || '');
+const hasControls = host => inBoard(host, root => !!root.querySelector('#rtrRestart, #rtrBox a.rbtn, #cardApps a[href*=":8080"]'));
+
+test('Check & Fix checks the current A# again and explains an address conflict before showing a resolved link', async ({page}) => {
+  const host = await openRouterCard(page, missingSerial, 'No InHand serial');
+  await openCheck(host);
+  const size=await inBoard(host,root=>{
+    const button=root.getElementById('rtrCheck'), b=button.getBoundingClientRect(), box=root.getElementById('rtrBox').getBoundingClientRect();
+    return {name:button.textContent,h:b.height,inside:b.left>=box.left && b.right<=box.right};
+  });
+  expect(size.name).toBe('Check & Fix');
+  expect(size.h).toBeGreaterThanOrEqual(44);
+  expect(size.inside).toBe(true);
+  await page.unroute(DETAILS);
+  let next=fieldRouter({},[restartRouterRow({linkDoubt:'SPOTTER 224'})]);
+  const seen=await detailsServer(page,()=>({status:200,json:next}));
+  // The original element and its replacement cannot queue a second read while the first is pending.
+  await inBoard(host,root=>{root.getElementById('rtrCheck').click(); root.getElementById('rtrCheck').click();});
+  await expect.poll(()=>result(host)).toContain('SPOTTER 224');
+  expect(seen).toEqual([{action:'read'}]);
+  expect(await hasControls(host)).toBe(false);
+  expect(await inBoard(host,root=>root.querySelector('#rtrCheckResult span')?.textContent.length || 0)).toBeGreaterThan(12);
+  next=fieldRouter({});
+  await check(host);
+  await expect.poll(()=>inBoard(host,root=>root.querySelector('#rtrBox summary .fl')?.textContent || '')).toContain('Connected');
+  expect(await inBoard(host,root=>root.querySelector('.diag .chk').textContent)).toContain('InHand saysOK · Online');
+  expect(await inBoard(host,root=>!!root.getElementById('diagRouterFix'))).toBe(false);
+  expect(await hasControls(host)).toBe(true);
+  expect(seen.filter(r=>r.action!=='trend')).toEqual([{action:'read'},{action:'read'}]);
+});
+
+test('Check & Fix rejects failed reads and a different A# and removes the previous result when access expires', async ({page}) => {
+  const host = await openRouterCard(page, missingSerial, 'No InHand serial');
+  await openCheck(host);
+  await page.unroute(DETAILS);
+  let answer={status:503,json:{error:'Unavailable'}};
+  const seen=await detailsServer(page,()=>answer);
+  await check(host);
+  await expect.poll(()=>result(host)).toContain('Check incomplete');
+  expect(await hasControls(host)).toBe(false);
+  answer={status:200,json:fieldRouter({productId:'999999'})};
+  await check(host);
+  await expect.poll(()=>result(host)).toContain('Product ID changed');
+  expect(await hasControls(host)).toBe(false);
+  answer={status:403,json:{error:'Denied'}};
+  await check(host);
+  await expect.poll(()=>inBoard(host,root=>!!root.getElementById('rtrBox'))).toBe(false);
+  expect(await inBoard(host,root=>!!root.getElementById('diagRouterFix'))).toBe(false);
+  expect(await inBoard(host,root=>root.getElementById('panel').textContent)).not.toContain('RF6150001');
+  expect(seen).toEqual([{action:'read'},{action:'read'},{action:'read'}]);
+});
+
+test('a camera without a saved unit link can check its exact Product ID while an unrelated same-label ID stays out', async ({page}) => {
+  const data=fieldRouter({unit:undefined, issue:'No camera unit linked to this Product ID.'},[]);
+  data.inventory.unshift({...data.inventory[0],productId:'777777',issue:'Unrelated hold'});
+  const withPid={...report,units:rows.map(row=>row.unit==='SPOTTER 002' ? {...row,productId:'700002'} : row)};
+  const host=await openRouterCard(page,data,'No camera unit linked',withPid);
+  await openCheck(host);
+  await check(host);
+  await expect.poll(()=>result(host)).not.toBe('');
+  const text=await inBoard(host,root=>root.getElementById('rtrBox').textContent);
+  expect(text).toContain('700002');
+  expect(text).not.toMatch(/777777|Unrelated hold|Check incomplete|Product ID changed/);
+  expect(await hasControls(host)).toBe(false);
+});
+
+test('a confirmed non-InHand modem shows its own provider and next step on the card', async ({page}) => {
+  const data=fieldRouter({issue:'Other router provider. Check its own status.',checks:{provider:'MoFi',cameras:1}},[]);
+  const host=await openRouterCard(page,data,'MoFi');
+  expect(await inBoard(host,root=>root.querySelector('.diag .chk').textContent)).toContain('ConnectivityMoFi');
+  expect(await inBoard(host,root=>!!root.getElementById('diagRouterFix'))).toBe(false);
+  expect(await inBoard(host,root=>root.querySelector('.card-shortcuts [aria-controls="rtrBox"]').textContent)).not.toContain('Check link');
+  await openCheck(host);
+  await check(host);
+  await expect.poll(()=>result(host)).toContain('MoFi');
+  expect(await hasControls(host)).toBe(false);
+});
+
+for (const entry of ['Fix router link in the diagnosis', 'Open InHand Routers']) {
+test(entry+' takes the user straight to the exact A# without putting it in the URL', async ({page}) => {
+  const data=structuredClone(missingSerial);
+  data.inventory.unshift({...data.inventory[0],productId:'700001',unit:'HELIOS 001',label:'Helios 001'});
+  const host=await openRouterCard(page,data,'No InHand serial');
+  if(entry==='Open InHand Routers'){
+    await openCheck(host);
+    await check(host);
+    await expect.poll(()=>result(host)).toContain('700002');
+    await inBoard(host,root=>root.getElementById('rtrReview').click());
+  }else{
+    const button=await inBoard(host,root=>{
+      const fix=root.querySelector('.diag .chk #diagRouterFix'), b=fix.getBoundingClientRect(), box=root.querySelector('.diag').getBoundingClientRect();
+      return {name:fix.textContent,height:b.height,inside:b.left>=box.left && b.right<=box.right,routerOpen:root.getElementById('rtrBox').open};
+    });
+    expect(button).toMatchObject({name:'Fix router link',inside:true,routerOpen:false});
+    expect(button.height).toBeGreaterThanOrEqual(44);
+    await inBoard(host,root=>root.getElementById('diagRouterFix').click());
+  }
+  const current=page.frameLocator('iframe').locator('.router-check-current');
+  await expect(current).toContainText('A#700002');
+  await expect(current).not.toContainText('A#700001');
+  expect(await page.locator('iframe').evaluate(el=>el.contentWindow.location.href)).not.toContain('700002');
+});
+}

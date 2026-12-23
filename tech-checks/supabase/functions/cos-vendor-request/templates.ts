@@ -27,10 +27,10 @@ const unitFields: Field[] = [
 ];
 const SIM: Field = {key: 'sim', label: 'SIM number (ICCID)', required: true, hint: 'The long number on the SIM card, 19 or 20 digits'};
 const JOB: Field = {key: 'job', label: 'mHelp job number', required: false};
-const EYE: Field = {key: 'eye', label: 'Eyeforce account number', required: true, hint: 'Starts with EYE, for example EYE17351'};
+const EYE: Field = {key: 'eye', label: 'Eyeforce account number', required: true, hint: 'Enter EYE followed by the account digits'};
 const DATE: Field = {key: 'date', label: 'Effective date', required: true, hint: 'For example 11/25/2026'};
 
-export type Sender = {name: string; james: boolean; it?: boolean};
+export type Sender = {name: string; email: string; james: boolean; it?: boolean};
 // who: 'owner' = the Owner only; 'fleet' = the Owner or approved IT (James: techs fill the Eyeforce forms and send them).
 export const TEMPLATES: Record<Kind, {title: string; button: string; to: string; fields: Field[]; sheet: 'sim' | 'monitoring' | null; who: 'owner' | 'fleet'; form?: boolean}> = {
   sim_cancel_vendera: {title: 'Cancel SIM with Vendera', button: 'Cancel SIM: Vendera', to: 'support@vendera.freshdesk.com',
@@ -82,11 +82,10 @@ const line = (label: string, v?: string) => v ? label + ': ' + v + '\n' : '';
 const where = (v: Values) => [v.site, v.address].filter(Boolean).join(', ');
 
 /** The email exactly as it will be sent. */
-export function render(kind: Kind, v: Values, sender: Sender = {name: 'James Martin', james: true}): {to: string; cc: string; subject: string; body: string; from: string} {
+export function render(kind: Kind, v: Values, sender: Sender): {to: string; cc: string; subject: string; body: string; from: string; fromEmail: string} {
   const t = TEMPLATES[kind];
   let subject = '', body = '';
-  // Sent from James's Gmail either way; a tech signs with their own name, once.
-  const sign = sender.james ? SIGNATURE : [sender.name, sender.it ? 'IT, Cameras Onsite LLC' : 'Cameras Onsite LLC', 'Sent through COS from James Martin\'s mailbox', 'Office: (281) 517-7600'].join('\n');
+  const sign = sender.james ? SIGNATURE : [sender.name, sender.it ? 'IT, Cameras Onsite LLC' : 'Cameras Onsite LLC', sender.email, 'Office: (281) 517-7600'].join('\n');
   if (kind === 'sim_cancel_vendera' || kind === 'sim_cancel_simetry') {
     const vendor = kind === 'sim_cancel_vendera' ? 'Vendera' : 'Simetry';
     subject = 'SIM cancellation request - ' + v.unit + ' - SIM ' + v.sim;
@@ -111,7 +110,7 @@ export function render(kind: Kind, v: Values, sender: Sender = {name: 'James Mar
       + cifSummary('monitor_swap', v)
       + '\nPlease reply to confirm when it is updated.\n\nThank you,\n\n' + sign;
   }
-  return {to: t.to, cc: TEAM_CC, subject: oneLine(subject).slice(0, 200), body, from: sender.james ? 'James Martin' : oneLine(sender.name).replace(/[^A-Za-z .'-]/g, '').slice(0, 60) + ' via COS'};
+  return {to: t.to, cc: TEAM_CC, subject: oneLine(subject).slice(0, 200), body, fromEmail: sender.email, from: sender.james ? 'James Martin' : oneLine(sender.name).replace(/[^A-Za-z .'-]/g, '').slice(0, 60) + ' via COS'};
 }
 
 /** The row for the deactivation sheet, in its own column order, or null when the kind is not logged there. */
@@ -125,13 +124,14 @@ export function sheetRow(kind: Kind, v: Values, day: string): string[] | null {
 }
 
 /** The raw RFC 2822 message, base64url, for Gmail's send call. Plain text, UTF-8, with an optional attachment. */
-export function rawEmail(mail: {to: string; cc: string; subject: string; body: string; from?: string}, requestId: string,
+export function rawEmail(mail: {to: string; cc: string; subject: string; body: string; from: string; fromEmail: string}, requestId: string,
   attachment?: {name: string; type: string; bytes: Uint8Array}): string {
   const b64 = (s: string) => btoa(unescape(encodeURIComponent(s)));
   const fold = (s: string) => s.replace(/.{1,76}/g, '$&\r\n');
   const bin = (u: Uint8Array) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
-  const from = (mail.from || 'James Martin').replace(/["\r\n]/g, '');
-  const top = 'From: "' + from + '" <' + SENDER + '>\r\nTo: ' + mail.to + '\r\nCc: ' + mail.cc + '\r\nSubject: =?UTF-8?B?' + b64(mail.subject) + '?=\r\n'
+  if (!/^[a-z0-9][a-z0-9._+-]*@camerasonsite\.com$/.test(mail.fromEmail)) throw new Error('Missing company email.');
+  const from = mail.from.replace(/["\r\n]/g, '');
+  const top = 'From: "' + from + '" <' + mail.fromEmail + '>\r\nTo: ' + mail.to + '\r\nCc: ' + mail.cc + '\r\nSubject: =?UTF-8?B?' + b64(mail.subject) + '?=\r\n'
     + 'Message-ID: <cos-vendor-' + requestId + '@camerasonsite.com>\r\nMIME-Version: 1.0\r\n';
   const text = 'Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n' + fold(b64(mail.body.replace(/\r?\n/g, '\r\n')));
   let content: string;

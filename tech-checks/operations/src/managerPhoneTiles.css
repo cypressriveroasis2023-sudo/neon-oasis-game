@@ -1,0 +1,38 @@
+/* The manager's Tech Check on a phone, in the same big lit tiles as the IT and Service homes
+   (tech-checks/start-here/style.css): two across, the job's own icon with its colour lit behind it.
+   Looks only. The colour is the tile's, never a status. */
+#root#root .operations-shell .manager-phone{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:44rem;padding:16px 14px 18px;border-radius:22px;
+  border:1px solid rgba(47,211,166,.26);background:radial-gradient(120% 70% at 0% 0%,rgba(47,211,166,.12),transparent 60%),linear-gradient(180deg,#121722,#0b0e14)}
+#root#root .operations-shell .manager-phone > :not(.manager-phone-tile){grid-column:1/-1}
+#root#root .operations-shell .manager-phone .manager-phone-kicker{margin:2px 0 -6px;font:800 12.5px/1 system-ui,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#7fe8c8}
+#root#root .operations-shell .manager-phone h2{margin:0 0 4px;font:850 clamp(1.55rem,6.6vw,2.05rem)/1.12 system-ui,Arial,sans-serif;letter-spacing:-.01em;color:#f6f7fa}
+#root#root .operations-shell .manager-phone :is(p,div[role='alert'] p){color:#c9d6e6}
+#root#root .operations-shell .manager-phone .cos-view-as-switch{margin:0 0 4px}
+
+#root#root .operations-shell .manager-phone .manager-phone-tile{position:relative;flex-direction:column;align-items:center;justify-content:flex-start;gap:12px;min-height:176px;padding:18px 10px 14px;text-align:center;
+  border:1px solid color-mix(in srgb,var(--tone) 42%,transparent) !important;border-radius:20px;color:#f6f7fa !important;
+  background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--tone) 26%,transparent),transparent 70%),linear-gradient(180deg,#171c27,#10141c) !important;
+  box-shadow:0 12px 24px -14px color-mix(in srgb,var(--tone) 80%,transparent),inset 0 1px 0 rgba(255,255,255,.07) !important;transition:transform .12s,box-shadow .12s}
+#root#root .operations-shell .manager-phone .manager-phone-tile:is(:hover,:focus-visible){border-color:var(--tone) !important;
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 30%,transparent),0 14px 26px -12px color-mix(in srgb,var(--tone) 90%,transparent) !important}
+#root#root .operations-shell .manager-phone .manager-phone-tile:active{transform:translateY(1px) scale(.995);
+  background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--tone) 34%,transparent),transparent 70%),linear-gradient(180deg,#1b2130,#121722) !important}
+#root#root .operations-shell .manager-phone .manager-phone-tile > span:not(.cos-ico):not(:last-child){display:block;min-width:0;max-width:100%}
+#root#root .operations-shell .manager-phone .manager-phone-tile b{font:850 1.22rem/1.16 system-ui,Arial,sans-serif;letter-spacing:-.01em;color:#f6f7fa !important;overflow-wrap:anywhere}
+#root#root .operations-shell .manager-phone .manager-phone-tile small{margin-top:6px;font:650 .95rem/1.28 system-ui,Arial,sans-serif;color:color-mix(in srgb,var(--tone) 40%,#d3dae5) !important;overflow-wrap:anywhere}
+#root#root .operations-shell .manager-phone .manager-phone-tile > span:last-child{display:none}
+
+/* The icon on its lit tile, as on the tech screens. */
+#root#root .operations-shell .manager-phone .cos-ico{flex:none;display:grid;place-items:center;width:72px;height:72px;border-radius:20px;color:#fff;
+  background:linear-gradient(160deg,color-mix(in srgb,var(--tone) 88%,#fff),color-mix(in srgb,var(--tone) 78%,#000));
+  box-shadow:0 0 26px color-mix(in srgb,var(--tone) 62%,transparent),inset 0 1px 0 rgba(255,255,255,.35)}
+#root#root .operations-shell .manager-phone .cos-ico svg{width:40px;height:40px}
+
+/* More manager tools: one wide tile under the four, like More tools on the tech homes but full width here. */
+#root#root .operations-shell .manager-phone .manager-phone-more{justify-self:stretch;display:flex;align-items:center;gap:14px;min-height:84px;padding:12px 16px;border-radius:20px;text-align:left;
+  border:1px solid color-mix(in srgb,var(--tone) 38%,transparent) !important;color:#f6f7fa !important;font:850 1.15rem/1.2 system-ui,Arial,sans-serif;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--tone) 16%,transparent),transparent 62%),linear-gradient(180deg,#171c27,#10141c) !important}
+#root#root .operations-shell .manager-phone .manager-phone-more .cos-ico{width:52px;height:52px;border-radius:15px}
+#root#root .operations-shell .manager-phone .manager-phone-more .cos-ico svg{width:30px;height:30px}
+#root#root .operations-shell .manager-phone .manager-phone-back:not(.manager-phone-more){min-height:48px;border-radius:14px;border-color:rgba(74,134,255,.5) !important;color:#f3e3bd !important;font-weight:800}
+@media (max-width:340px){#root#root .operations-shell .manager-phone .manager-phone-tile{min-height:160px}#root#root .operations-shell .manager-phone .cos-ico{width:62px;height:62px}}

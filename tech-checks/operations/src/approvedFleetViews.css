@@ -110,7 +110,7 @@
     border:0 !important;border-radius:8px !important;background:transparent !important;
     color:#e8eef5 !important;font-size:11px !important;font-weight:600 !important;line-height:1.2;
   }
-  #root#root .cos-approved-shell:has(.cos-fleet-dashboard) .operations-bottom-nav > button.cos-approved-selected {background:var(--approved-red) !important;color:#fff !important;}
+  #root#root .cos-approved-shell:has(.cos-fleet-dashboard) .operations-bottom-nav > button.cos-approved-selected {color:#fff !important;background:#161b25 !important;}
   #root#root .cos-approved-shell:has(.cos-fleet-dashboard) > .operations-sidebar-open {
     display:block !important;width:min(420px,100vw) !important;max-width:100vw;
     box-sizing:border-box;padding:18px !important;overflow-y:auto !important;

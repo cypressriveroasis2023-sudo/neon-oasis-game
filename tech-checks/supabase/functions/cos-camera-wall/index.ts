@@ -1,5 +1,5 @@
 // cos-camera-wall: the video wall (James, 11 Dec 2026: "I want to be able to view the cameras last image on each camera.
-// Is there a way to get a video wall and see what is up or down?" Chose: every 2 hours + on tap; hourly from 11 Dec 6:21 PM, "b").
+// Is there a way to get a video wall and see what is up or down?" 15-minute Field pictures and selected camera refresh, 18 Dec).
 // READ-ONLY at the camera: RTSP DESCRIBE/SETUP/PLAY/TEARDOWN on the live sub stream, first key frame only, kept as a
 // one-frame MP4 the browser shows as a still. (The stored COS camera login is a playback account: the camera refuses it
 // the JPEG snapshot pages, checked 11 Dec 2026, so the picture comes from the live stream instead.)
@@ -7,17 +7,36 @@
 // One picture per camera is kept (overwritten) in the private bucket camera-wall.
 // Recorders (ALI-NR*, web port 81) give their channel 1: 57 Spotters have only their recorder in COS (11 Dec 2026).
 // Callers:
-//   cron (x-camera-cron-secret) {action:'run'}               -> up to 200 pictures: online field cameras about every 30 min, others every 6 h
+//   cron (x-camera-cron-secret) {action:'rotate'}            -> a small group of due Field cameras
+//   legacy (x-camera-cron-secret) {action:'run'}               -> up to 200 pictures: online field cameras about every 30 min, others every 6 h
 //   cron (x-camera-cron-secret) {action:'probe', camera_id}  -> one camera, with what was asked (for setup checks)
 //   COS Owner / IT on their own sign-in {action:'read'}      -> every camera's last picture (1-hour links)
 //   COS Owner / IT on their own sign-in {action:'snap', camera_id} -> a fresh picture now
 //   COS Owner / IT on their own sign-in {action:'drops'}     -> the 30 s before each camera went offline (last 14 days)
+//   COS Owner / IT on their own sign-in {action:'thumb', camera_id, taken_at, jpeg} -> keeps the JPEG a phone made from a
+//     picture, as thumbs/<id>-<taken_at seconds>.jpg, so the next phone shows it at once (James, 13 Dec 2026: the wall
+//     "shows slowly ... I need this to be super fast"). read hands it out as `thumb` while it matches the picture.
+//   COS Owner / IT on their own sign-in {action:'recons'}    -> each Recon detector's newest picture (James, 13 Dec 2026: "For
+//     the recons ... can't you just use that pic ... for my wall?"). Recons send a Routine Check photo to the Reconeyez
+//     webhook, which already keeps it in the private event archive; nothing new is kept here.
+//   COS Owner / IT on their own sign-in {action:'recon_pic', event_id} -> that picture as image/jpeg
+//   cron (x-camera-cron-secret) {action:'avigilon'}           -> a new still picture of each camera of every online Sniper
+//     and CAM V (James, 15 Dec 2026: "make a work around to get it"); see avigilon.ts
+//   cron (x-camera-cron-secret) {action:'watchful'}           -> a Sniper or CAM V with no direct picture in 3 h gets its
+//     cameras' newest Watchful alarm picture (James, 15 Dec 2026: "Fallback only"); READ ONLY in Watchful; see watchful.ts
+//   COS Owner / IT on their own sign-in {action:'avigs'}      -> those pictures (1-hour links), one per camera
+//   COS Owner / IT on their own sign-in {action:'avsnap', device, port} -> a fresh picture now from one Sniper or CAM V camera
 // Before it went offline (James, 11 Dec 2026: "when the camera goes offline we can see the last 30 seconds"): each run
-// also pulls up to 2 of those, once Star4Live reports the camera online again. The camera cannot be reached while it is
+// also pulls up to 2 of those, once Star4Live reports the camera online again (18 Dec 2026: in three 10-second pieces, each
+// in its own call {action:'drop_piece'} and saved as it finishes). The camera cannot be reached while it is
 // offline; its SD card keeps the recording. Read only at the camera: the same replay the Camera Desk uses.
+import { cardClaim, rotate } from './rotation.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pullClip, toMp4 } from './live.ts';
 import { avcSize, hevcSize } from './sps.ts';
+import { reconPicture, reconWall } from './recon.ts';
+import { avigilonRun, avigilonSnap, avigilonWallAll } from './avigilon.ts';
+import { watchfulRun, watchfulWall } from './watchful.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -70,23 +89,49 @@ const isAuth = (m: string) => /-> 401|auth failed/i.test(m);
    One try each, so a camera never sees more than three wrong passwords a run. */
 type Cred = { username: string; password: string; alt_passwords?: string[] | null };
 const passwords = (c: Cred) => [c.password, ...(c.alt_passwords ?? [])].filter((x, i, a) => !!x && a.indexOf(x) === i);
-async function takeOne(db: any, t: Target, c: Cred) {
+/* Ways in to a camera, in order (15 Dec 2026, James: "I know COS can't fix it but you can ... Fix it for me"):
+   1. its video port (554, or the web port + 54), as before;
+   2. its own web port, through the camera's RTSP-over-HTTP tunnel, for a router that forwards the web port but not the
+      video port (SS018_1, SS263_2: tested 15 Dec 2026, a picture each);
+   3. the standard 554, only on a unit with this one camera in COS, so it can never be another camera's picture (Ranger 008:
+      COS has web port 1400, but its router forwards the standard ports; tested 15 Dec 2026).
+   The next way is tried only when the router refuses the connection, so a camera that is offline costs no more time. */
+type Route = { port: number; tunnel: boolean };
+const routes = (t: Target, alone: boolean): Route[] => {
+  const v = rtspPort(t.port), out: Route[] = [{ port: v, tunnel: false }];
+  if (t.port !== v) out.push({ port: t.port, tunnel: true });
+  if (alone && v !== 554) out.push({ port: 554, tunnel: false });
+  return out;
+};
+const refused = (m: string) => /connection refused|no route to host|tunnel refused/i.test(m);
+/** Units with exactly one Wall camera in COS (way 3 above is used only there). */
+async function loneUnits(db: any): Promise<Set<string>> {
+  const { data } = await db.from('camera_devices').select('unit_key').ilike('device_model', 'ALI-%').not('unit_key', 'is', null)
+    .or('activation_state.is.null,activation_state.neq.deactivated').limit(5000);
+  const n = new Map<string, number>();
+  for (const r of (data ?? []) as { unit_key: string }[]) n.set(r.unit_key, (n.get(r.unit_key) ?? 0) + 1);
+  return new Set([...n].filter(([, k]) => k === 1).map(([u]) => u));
+}
+async function takeOne(db: any, t: Target, c: Cred, alone = false) {
   let row: Record<string, unknown> = {};
-  for (const p of passwords(c)) {
-    row = await takeWith(db, t, c.username, p);
-    if (row.ok || !row.auth) break;
+  for (const r of routes(t, alone)) {
+    for (const p of passwords(c)) {
+      row = await takeWith(db, t, c.username, p, r);
+      if (row.ok || !row.auth) break;
+    }
+    if (row.ok || !refused(String(row.raw ?? ''))) break;
   }
-  delete row.auth;
+  delete row.auth; delete row.raw;
   return row;
 }
-async function takeWith(db: any, t: Target, u: string, p: string) {
-  const row: Record<string, unknown> = { camera_device_id: t.camera_device_id, ok: false, error: null, bytes: null, snap_path: t.snap_path, auth: false };
+async function takeWith(db: any, t: Target, u: string, p: string, route: Route = { port: rtspPort(t.port), tunnel: false }) {
+  const row: Record<string, unknown> = { camera_device_id: t.camera_device_id, ok: false, error: null, bytes: null, snap_path: t.snap_path, auth: false, raw: '' };
   try {
     let lastErr = '';
     // 12 Dec 2026 (James: "Find a way to get me results"): a stream that opens and then stops sending is tried on the
     // next stream too, ending with the smallest one (352x288), since some units only get video through when it is small.
     for (const path of [t.snap_path, '/media/video2', '/media/video1', '/media/video3'].filter((x, i, a): x is string => !!x && a.indexOf(x) === i)) {
-      const r = await pullClip(t.host, rtspPort(t.port), path, 0, 0, u, p, false, 12_000);
+      const r = await pullClip(t.host, route.port, path, 0, 0, u, p, false, 12_000, { tunnel: route.tunnel });
       if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) { lastErr = r.stopReason; if (isAuth(r.stopReason)) break; if (/-> 4\d\d|stopped sending/.test(r.stopReason)) continue; break; }
       // the stream's own size: the SDP often has none, and guessing 1920x1080 drew small pictures in a green corner
       const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
@@ -97,50 +142,86 @@ async function takeWith(db: any, t: Target, u: string, p: string) {
       return row;
     }
     throw new Error(lastErr || 'no picture');
-  } catch (e) { row.auth = isAuth(String((e as Error)?.message || e)); row.error = plain(e); }
+  } catch (e) { const m = String((e as Error)?.message || e); row.auth = isAuth(m); row.raw = m; row.error = plain(e); }
   return row;
 }
 
-type Drop = { id: number; camera_device_id: number; unit_key: string; camera: string; host: string; port: number; dropped_at: string };
-/* The recording from 35 s to 5 s before the camera dropped (the last seconds are often not written before power goes). */
-async function pullDrop(db: any, d: Drop, c: Cred) {
-  const t = Math.floor(Date.parse(d.dropped_at) / 1000) - BEFORE_S;
+/* Before it went offline, in three 10-second pieces (James, 18 Dec 2026: "Fix and put it live"). One 30 s pull ran the
+   function out of CPU time (HTTP 546 about 23 s in) before it could save, so every try was lost and the clip gave up after 3.
+   Now each piece is pulled in its own call of this function and saved as soon as it is done; the cron call only hands the
+   pieces out, one at a time (a camera plays back one session, and the video comes over the unit's cellular router). */
+const PIECE_S = 10, PIECES = 3, DROPS_BUDGET_MS = 100_000;
+type Drop = { id: number; camera_device_id: number; unit_key: string; camera: string; host: string; port: number; dropped_at: string; piece: number; pw?: number };
+/* One piece of the recording from 35 s to 5 s before the camera dropped (the last seconds are often not written before
+   power goes): piece 1 is 35 to 25 s before, piece 2 25 to 15 s, piece 3 15 to 5 s. */
+async function pullPiece(db: any, d: Drop, c: Cred) {
+  const t0 = Math.floor(Date.parse(d.dropped_at) / 1000) - BEFORE_S, t = t0 + (d.piece - 1) * PIECE_S;
+  const all = passwords(c), first = Number.isInteger(d.pw) && d.pw! >= 0 && d.pw! < all.length ? d.pw! : 0;
+  const order = [first, ...all.map((_, i) => i).filter(i => i !== first)];
   let last = '';
-  for (const p of passwords(c)) {
-    const r = await pullClip(d.host, rtspPort(d.port), '/media/record1', t, CLIP_S, c.username, p, false, 45_000);
+  for (const k of order) {
+    const r = await pullClip(d.host, rtspPort(d.port), '/media/record1', t, PIECE_S, c.username, all[k], false, 30_000);
     if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) {
       last = r.stopReason;
       if (isAuth(last)) continue;
       // the camera answered but had nothing for that time: say so, do not try again
-      if (/-> 4\d\d|-> 5\d\d|duration reached|time budget/i.test(last)) return { id: d.id, state: 'no_video', error: 'No recording on the card for that time' };
-      return { id: d.id, state: 'failed', error: plain(last) };
+      if (/-> 4\d\d|-> 5\d\d|duration reached|time budget/i.test(last)) return { id: d.id, piece: d.piece, state: 'no_video', error: 'No recording on the card for that time' };
+      return { id: d.id, piece: d.piece, state: 'failed', error: plain(last) };
     }
     const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
     const seconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
     const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
     r.aus.length = 0;
     const safe = (v: string) => String(v).replace(/[^A-Za-z0-9_.-]+/g, '_');
-    const path = `drops/${safe(d.unit_key)}/${safe(d.camera)}/before_${t + BEFORE_S}.mp4`;
+    const path = `drops/${safe(d.unit_key)}/${safe(d.camera)}/before_${t0 + BEFORE_S}_p${d.piece}.mp4`;
     const { error } = await db.storage.from(CLIPS).upload(path, new Blob([mp4], { type: 'video/mp4' }), { contentType: 'video/mp4', upsert: true });
-    if (error) return { id: d.id, state: 'failed', error: 'save: ' + error.message };
+    if (error) return { id: d.id, piece: d.piece, state: 'failed', error: 'save: ' + error.message };
     // also in the Camera Desk's saved clips for that unit
     await db.from('incident_review_clips').insert({ camera_device_id: d.camera_device_id, camera: d.camera, begin_unix: t, seconds, path, bytes: mp4.length,
       case_label: 'before-offline' }).then(() => {}, () => {});
-    return { id: d.id, state: 'pulled', error: null, path, bytes: mp4.length, seconds };
+    return { id: d.id, piece: d.piece, state: 'piece', error: null, path, bytes: mp4.length, seconds, pw: k };
   }
-  return { id: d.id, state: 'failed', error: plain(last || 'no picture') };
+  return { id: d.id, piece: d.piece, state: 'failed', error: plain(last || 'no picture') };
 }
-async function runDrops(db: any, c: Cred, n: number) {
-  const { data } = await db.rpc('cos_drop_clips_due_v1', { p_limit: n });
+/** The piece a cron call hands to its own call of this function (checked before anything is asked of a camera). */
+function dropOf(v: any): Drop | null {
+  if (!v || typeof v !== 'object') return null;
+  const d = v as Drop;
+  return Number.isSafeInteger(d.id) && d.id > 0 && Number.isSafeInteger(d.camera_device_id) && typeof d.unit_key === 'string' && typeof d.camera === 'string'
+    && typeof d.host === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(d.host) && Number.isInteger(d.port) && d.port > 0 && d.port < 65536
+    && Number.isInteger(d.piece) && d.piece >= 1 && d.piece <= PIECES && typeof d.dropped_at === 'string' && isFinite(Date.parse(d.dropped_at)) ? d : null;
+}
+async function runDrops(db: any, n: number, secret: string) {
+  const started = Date.now();
+  const { data } = await db.rpc('cos_drop_clips_due_v2', { p_limit: n });
   const out: unknown[] = [];
-  for (const d of (data ?? []) as Drop[]) {     // one at a time: a camera plays back one session
-    let row: any;
-    try { row = await pullDrop(db, d, c); } catch (e) { row = { id: d.id, state: 'failed', error: plain(e) }; }
-    await db.rpc('cos_drop_clip_save_v1', { p_row: row });
-    out.push({ camera: d.camera, state: row.state });
+  for (const d0 of (data ?? []) as Drop[]) {     // one camera at a time
+    let d: Drop = { ...d0 }, state = 'waiting', got = 0;
+    while (d.piece <= PIECES && Date.now() - started < DROPS_BUDGET_MS) {
+      const r = await fetch(URL_ + '/functions/v1/cos-camera-wall', { method: 'POST', signal: AbortSignal.timeout(50_000),
+        headers: { 'Content-Type': 'application/json', 'x-region': 'us-east-1', 'x-camera-cron-secret': secret },
+        body: JSON.stringify({ action: 'drop_piece', drop: d }) }).catch(() => null);
+      const j = r?.ok ? await r.json().catch(() => null) : null;
+      if (!j || typeof j.state !== 'string') {
+        // that call stopped before it could save (546 = it ran out of computing time): this counts as a try
+        const error = !r ? 'COS stopped waiting for the camera' : r.status === 546 ? 'COS ran out of computing time on this piece' : 'COS could not pull this piece (' + r.status + ')';
+        const { data: s } = await db.rpc('cos_drop_clip_piece_save_v1', { p_row: { id: d.id, piece: d.piece, state: 'failed', error } });
+        state = typeof s === 'string' ? s : state;
+        break;
+      }
+      state = j.state;
+      if (j.piece !== 'piece') break;
+      got++;
+      if (state !== 'waiting') break;
+      d = { ...d, piece: d.piece + 1, pw: Number.isInteger(j.pw) ? j.pw : d.pw };
+    }
+    out.push({ camera: d.camera, state, pieces: got });
   }
   return out;
 }
+
+/** thumbs/<camera>-<picture time in seconds>.jpg: a new picture gets a new name, so an old JPEG is never shown for it. */
+const thumbPath = (id: number, takenAt: string) => 'thumbs/' + id + '-' + Math.floor(Date.parse(takenAt) / 1000) + '.jpg';
 
 Deno.serve(async request => {
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: headers(request) });
@@ -157,28 +238,62 @@ Deno.serve(async request => {
     return (data ?? [])[0] ?? null;
   };
 
+  async function timedClaim(): Promise<Response|null> {
+    if(body.auto!==true) return null;
+    const c=await cardClaim(db,body).catch(()=>null);
+    if(!c || c.state==='error') return reply({error:'Picture check unavailable.'},503);
+    if(c.state==='capture') return null;
+    if(c.state==='reuse') return reply(c.result);
+    if(c.state==='denied') return reply({error:'No verified Field camera.'},409);
+    return new Response(null,{status:204,headers:headers(request)});
+  }
   const secret = request.headers.get('x-camera-cron-secret');
   if (secret) {
     const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: secret });
     if (valid !== true) return reply({ error: 'Forbidden' }, 403);
+    // read-only Recon picture list (for checks); never reaches a camera
+    if (action === 'recons') return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) });
+    if (action === 'recon_pic') { const pic = await reconPicture(db, Number(body.event_id)).catch(() => null); return reply({ ok: !!pic, bytes: pic?.length ?? 0 }); }
+    if (action === 'avigilon') return reply(await avigilonRun(db));
+    if (action === 'watchful') return reply(await watchfulRun(db));
+    if (action === 'avigs') return reply({ avigs: (await avigilonWallAll(db, watchfulWall)).map(p => ({ ...p, url: !!p.url })) });
     const c0 = await cred(); if (!c0) return reply({ ok: false, error: 'no stored camera login' }, 503);
+    if (action === 'rotate') {
+      try {
+        let lone:Promise<Set<string>>|undefined;
+        const r=await rotate(db,async (t:Target)=>takeOne(db,t,c0,(await (lone??=loneUnits(db))).has(t.unit_key)));
+        return reply(r,r.ok?200:502);
+      } catch { return reply({error:'Picture rotation failed.'},503); }
+    }
     if (action === 'probe') {
+      const skip=await timedClaim(); if(skip) return skip;
       const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'no camera' }, 404);
-      const row = await takeOne(db, t, c0);
-      await db.rpc('cos_wall_save_v1', { p_rows: [row] });
+      const row = await takeOne(db, t, c0, (await loneUnits(db)).has(t.unit_key));
+      const {data:n,error:save}=await db.rpc('cos_wall_save_v1',{p_rows:[row]});
+      if(save||n!==1) return reply({error:'No confirmed capture time.'},502);
       return reply({ ok: true, row });
     }
-    if (action === 'drops') return reply({ ok: true, drops: await runDrops(db, c0, Number(body.n) || 2) });
+    if (action === 'drops') return reply({ ok: true, drops: await runDrops(db, Math.min(6, Math.max(1, Number(body.n) || 2)), secret) });
+    if (action === 'drop_piece') {
+      const d = dropOf(body.drop); if (!d) return reply({ error: 'bad piece' }, 400);
+      let row: any;
+      try { row = await pullPiece(db, d, c0); } catch (e) { row = { id: d.id, piece: d.piece, state: 'failed', error: plain(e) }; }
+      const { data: state, error } = await db.rpc('cos_drop_clip_piece_save_v1', { p_row: row });
+      if (error) return reply({ error: 'save failed' }, 502);
+      return reply({ ok: true, state, piece: row.state, seconds: row.seconds ?? null, pw: row.pw ?? null });
+    }
     if (action === 'run') {
-      const drops = runDrops(db, c0, 2).catch(() => []);
+      const drops = runDrops(db, 2, secret).catch(() => []);
       const { data: targets, error } = await db.rpc('cos_wall_targets_v1', { p_limit: BATCH, p_camera: null });
       if (error) return reply({ ok: false, error: 'targets_failed' }, 502);
       const list = (targets ?? []) as Target[];
+      const lone = await loneUnits(db);
       const started = Date.now(), rows: any[] = [];
       let i = 0;
       let saved = 0;
       const flush = async () => { const part = rows.slice(saved); saved = rows.length; if (part.length) await db.rpc('cos_wall_save_v1', { p_rows: part }); };
-      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await takeOne(db, t, c0)); if (rows.length - saved >= 8) await flush(); } };
+      // 15 Dec 2026: most runs end at the platform's resource limit (HTTP 546), so each picture is saved as soon as it is taken
+      const worker = async () => { while (i < list.length && Date.now() - started < BUDGET_MS) { const t = list[i++]; rows.push(await takeOne(db, t, c0, lone.has(t.unit_key))); await flush(); } };
       await Promise.all(Array.from({ length: WORKERS }, worker));
       await flush();
       return reply({ ok: true, taken: rows.filter(r => r.ok).length, failed: rows.filter(r => !r.ok).length, drops: await drops, ms: Date.now() - started });
@@ -197,35 +312,108 @@ Deno.serve(async request => {
     if (error) return reply({ error: 'The video wall is unavailable right now.' }, 503);
     const rows = (data ?? []) as any[];
     const withPic = rows.filter(r => r.taken_at).map(r => r.camera_device_id + '.mp4');
+    const thumbs = rows.filter(r => r.taken_at).map(r => thumbPath(r.camera_device_id, r.taken_at));
     const urls = new Map<string, string>();
-    for (let k = 0; k < withPic.length; k += 200) {
-      const { data: signed } = await db.storage.from(BUCKET).createSignedUrls(withPic.slice(k, k + 200), 3600);
-      for (const s of signed ?? []) if (s.signedUrl && s.path) urls.set(s.path, s.signedUrl);
+    // 15 Dec 2026: every batch of 200 is signed at the same time, not one after another, so the wall opens sooner
+    const sign = async (list: string[]) => {
+      const parts: string[][] = [];
+      for (let k = 0; k < list.length; k += 200) parts.push(list.slice(k, k + 200));
+      await Promise.all(parts.map(async part => {
+        const { data: signed } = await db.storage.from(BUCKET).createSignedUrls(part, 3600);
+        for (const s of signed ?? []) if (s.signedUrl && s.path && !s.error) urls.set(s.path, s.signedUrl);
+      }));
+    };
+    // which thumbs exist: list the folder once (a signed link is handed out for a missing file too)
+    const have = new Set<string>();
+    for (let off = 0; off < 20000; off += 1000) {
+      const { data: files } = await db.storage.from(BUCKET).list('thumbs', { limit: 1000, offset: off });
+      for (const f of files ?? []) have.add('thumbs/' + f.name);
+      if (!files || files.length < 1000) break;
     }
-    return reply({ cameras: rows.map(r => ({ id: r.camera_device_id, unit: r.unit_key, camera: r.camera, placement: r.placement, customer: r.customer,
-      takenAt: r.taken_at, triedAt: r.tried_at, ok: r.ok, error: r.error, url: urls.get(r.camera_device_id + '.mp4') ?? null })) });
+    // James, 14 Dec 2026 ("I Need this video wall to work all the time"): the newest JPEG any device made for each camera,
+    // even when the camera has a newer picture since, so a phone shows it at once (with its own time) while it makes the new one
+    const newest = new Map<number, { path: string; at: number }>();
+    for (const p of have) { const m = /^thumbs\/(\d+)-(\d+)\.jpg$/.exec(p); if (!m) continue; const id = Number(m[1]), at = Number(m[2]); const o = newest.get(id); if (!o || at > o.at) newest.set(id, { path: p, at }); }
+    const lastFor = (r: any) => { const n = newest.get(r.camera_device_id); return n && n.path !== (r.taken_at ? thumbPath(r.camera_device_id, r.taken_at) : '') ? n : null; };
+    const lasts = rows.map(lastFor).filter((n): n is { path: string; at: number } => !!n).map(n => n.path);
+    await Promise.all([sign(withPic), sign(thumbs.filter(t => have.has(t))), sign(lasts)]);
+    return reply({ cameras: rows.map(r => { const n = lastFor(r); return { id: r.camera_device_id, unit: r.unit_key, camera: r.camera, placement: r.placement, customer: r.customer,
+      takenAt: r.taken_at, triedAt: r.tried_at, ok: r.ok, error: r.error, url: urls.get(r.camera_device_id + '.mp4') ?? null,
+      thumb: r.taken_at ? urls.get(thumbPath(r.camera_device_id, r.taken_at)) ?? null : null,
+      lastThumb: n ? urls.get(n.path) ?? null : null, lastThumbAt: n ? new Date(n.at * 1000).toISOString() : null }; }) });
+  }
+  if (action === 'recons') {
+    try { return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) }); }
+    catch { return reply({ error: 'The Recon pictures are unavailable right now.' }, 503); }
+  }
+  if (action === 'avigs') {
+    try { return reply({ avigs: await avigilonWallAll(db, watchfulWall) }); }
+    catch { return reply({ error: 'The Avigilon pictures are unavailable right now.' }, 503); }
+  }
+  if (action === 'avsnap') {
+    const skip=await timedClaim(); if(skip) return skip;
+    const r = await avigilonSnap(db, Math.floor(Number(body.device)), Math.floor(Number(body.port))).catch(() => ({ ok: false, error: 'No picture came back.' }));
+    return r.ok ? reply(r) : reply({ error: r.error }, 502);
+  }
+  if (action === 'recon_pic') {
+    const pic = await reconPicture(db, Number(body.event_id)).catch(() => null);
+    if (!pic) return reply({ error: 'That Recon picture is not available.' }, 404);
+    const h = headers(request); h.set('Content-Type', 'image/jpeg'); h.set('Cache-Control', 'private, max-age=86400');
+    return new Response(pic, { status: 200, headers: h });
   }
   if (action === 'drops') {
     const { data, error } = await db.rpc('cos_drop_clips_read_v1');
     if (error) return reply({ error: 'The offline clips are unavailable right now.' }, 503);
     const rows = ((data ?? []) as any[]).map(r => r.cos_drop_clips_read_v1 ?? r);
-    const paths = rows.filter(r => r.path).map(r => r.path);
+    const parts = (r: any) => (Array.isArray(r.pieces) ? r.pieces : []).filter((p: any) => p && typeof p.path === 'string');
+    const paths = [...new Set(rows.flatMap(r => [...(r.path ? [r.path] : []), ...parts(r).map((p: any) => p.path)]))];
     const urls = new Map<string, string>();
     for (let k = 0; k < paths.length; k += 100) {
       const { data: signed } = await db.storage.from(CLIPS).createSignedUrls(paths.slice(k, k + 100), 3600);
       for (const x of signed ?? []) if (x.signedUrl && x.path) urls.set(x.path, x.signedUrl);
     }
     return reply({ drops: rows.map(r => ({ id: r.id, cameraId: r.cameraId, unit: r.unit, camera: r.camera, droppedAt: r.droppedAt, backAt: r.backAt,
-      state: r.state, error: r.error, seconds: r.seconds, url: r.path ? urls.get(r.path) ?? null : null })) });
+      // 18 Dec 2026: the 30 s comes as up to three 10-second pieces, in order; url and seconds stay the first piece's, so an
+      // older board that plays only url says how long that one is (the board adds the pieces up itself)
+      state: r.state, error: r.error, seconds: parts(r).length ? parts(r)[0].seconds ?? null : r.seconds, url: r.path ? urls.get(r.path) ?? null : null,
+      pieces: parts(r).map((p: any) => ({ url: urls.get(p.path) ?? null, seconds: p.seconds ?? null })) })) });
   }
   if (action === 'snap') {
+    const skip=await timedClaim(); if(skip) return skip;
     const t = await one(Number(body.camera_id)); if (!t) return reply({ error: 'The video wall works on Alibi cameras in COS only.' }, 404);
     const c0 = await cred(); if (!c0) return reply({ error: 'COS has no stored camera login.' }, 503);
-    const row = await takeOne(db, t, c0);
-    await db.rpc('cos_wall_save_v1', { p_rows: [row] });
+    const row = await takeOne(db, t, c0, (await loneUnits(db)).has(t.unit_key));
+    const {data:n,error:save}=await db.rpc('cos_wall_save_v1',{p_rows:[row]});
+    if(save||n!==1) return reply({error:'No confirmed capture time.'},502);
     if (!row.ok) return reply({ error: 'No picture: ' + row.error + '.' }, 502);
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(t.camera_device_id + '.mp4', 3600);
-    return reply({ id: t.camera_device_id, takenAt: new Date().toISOString(), url: s?.signedUrl ?? null });
+    // the saved picture time, so a JPEG made from it matches its thumb name
+    const { data: rs } = await db.rpc('cos_wall_read_v1');
+    const mine = ((rs ?? []) as any[]).find(r => r.camera_device_id === t.camera_device_id);
+    return reply({ id: t.camera_device_id, takenAt: mine?.taken_at ?? new Date().toISOString(), url: s?.signedUrl ?? null });
+  }
+  if (action === 'thumb') {
+    const id = Math.floor(Number(body.camera_id)), at = String(body.taken_at ?? ''), b64 = String(body.jpeg ?? '');
+    if (!(id > 0) || !isFinite(Date.parse(at)) || b64.length < 100 || b64.length > 700_000) return reply({ error: 'bad thumb' }, 400);
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)); } catch { return reply({ error: 'bad thumb' }, 400); }
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) return reply({ error: 'not a JPEG' }, 400);
+    const path = thumbPath(id, at), secs = Math.floor(Date.parse(at) / 1000);
+    // James, 15 Dec 2026 ("If trashing the old pics from the program is causing an issue, solve it"): the clip is overwritten in place,
+    // so a desk holding an older link can send a JPEG under an older time. That one is refused when a newer JPEG is already kept,
+    // and only JPEGs older than the one kept are removed, so the newest picture of a camera is never thrown away.
+    const mine = async () => {
+      const { data: files } = await db.storage.from(BUCKET).list('thumbs', { search: id + '-', limit: 1000 });
+      return (files ?? []).map(f => { const m = /^(\d+)-(\d+)\.jpg$/.exec(f.name); return m && Number(m[1]) === id ? { path: 'thumbs/' + f.name, at: Number(m[2]) } : null; })
+        .filter((f): f is { path: string; at: number } => !!f);
+    };
+    if ((await mine()).some(f => f.at > secs)) return reply({ error: 'a newer picture is already kept' }, 409);
+    const { error } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: 'image/jpeg', upsert: true, cacheControl: '86400' });
+    if (error) return reply({ error: 'could not keep it' }, 502);
+    const gone = (await mine()).filter(f => f.at < secs).map(f => f.path);
+    if (gone.length) await db.storage.from(BUCKET).remove(gone);
+    const { data: s } = await db.storage.from(BUCKET).createSignedUrl(path, 3600);
+    return reply({ ok: true, thumb: s?.signedUrl ?? null });
   }
   return reply({ error: 'The request could not be read.' }, 400);
 });

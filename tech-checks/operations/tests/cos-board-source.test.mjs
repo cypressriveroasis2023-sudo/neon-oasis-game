@@ -11,14 +11,14 @@ test('the board carries no fleet data and reads nothing itself', () => {
   // This repository is public. Unit names, customers, addresses and IPs reach the board from the signed-in feed only.
   const files = readdirSync(new URL('../src/cosBoard/', import.meta.url), {recursive: true}).map(name => String(name).replace(/\\/g, '/')).sort();
   assert.deepEqual(files, [
-    'boardApp.ts', 'boardBold.ts', 'boardCard.ts', 'boardData.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardPower.ts', 'boardStyle.ts', 'boardTrouble.ts',
+    'boardApp.ts', 'boardBold.ts', 'boardCamSet.ts', 'boardCard.ts', 'boardData.ts', 'boardDesk.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFirmware.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardMap.json', 'boardMatch.ts', 'boardPictures.ts', 'boardPlan.ts', 'boardPower.ts', 'boardRecheck.ts', 'boardRestart.ts', 'boardSchedules.ts', 'boardStyle.ts', 'boardTrackers.ts', 'boardTrouble.ts', 'cameraEvidence.ts', 'deskCoverage.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
-    'managerStockPhone.ts',
+    'managerStockPhone.ts', 'pictureViewer.ts', 'scheduleTimes.ts', 'settingsPanel.ts',
   ]);
   const map = JSON.parse(read('../src/cosBoard/boardMap.json'));
   // A plain base map of Texas and its projection numbers. No pins, units or sites.
   assert.deepEqual(Object.keys(map).sort(), ['N', 'W', 'counties', 'h', 'hl', 'hwy', 'kx', 'lakes', 'land', 'places', 'rivers', 'roads', 'states', 'urban', 'w']);
-  for (const source of [app, read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts'), read('../src/cosBoard/boardBold.ts')]) {
+  for (const source of [app, read('../src/cosBoard/cameraEvidence.ts'), read('../src/cosBoard/boardData.ts'), read('../src/cosBoard/boardEdit.ts'), read('../src/cosBoard/boardStyle.ts'), read('../src/cosBoard/boardFonts.ts'), read('../src/cosBoard/boardPower.ts'), read('../src/cosBoard/boardCard.ts'), read('../src/cosBoard/boardFix.ts'), read('../src/cosBoard/boardTrackers.ts'), read('../src/cosBoard/boardDown.ts'), read('../src/cosBoard/managerStockPhone.ts'), read('../src/cosBoard/boardBold.ts'), read('../src/cosBoard/boardCamSet.ts'), read('../src/cosBoard/boardMatch.ts'), read('../src/cosBoard/boardRecheck.ts'), read('../src/cosBoard/boardRestart.ts'), read('../src/cosBoard/boardPictures.ts'), read('../src/cosBoard/pictureViewer.ts'), read('../src/cosBoard/boardSchedules.ts'), read('../src/cosBoard/scheduleTimes.ts'), read('../src/cosBoard/boardFirmware.ts'), read('../src/cosBoard/boardDesk.ts'), read('../src/cosBoard/deskCoverage.ts'), read('../src/cosBoard/settingsPanel.ts')]) {
     assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|googleapis|gstatic|supabase\.co|execute_sql/i);
   }
 });
@@ -64,8 +64,8 @@ test('the board is isolated from the rest of COS and sends nothing itself', () =
   // handoff's signed report and each of its photos; on the Punch list, Router far from site's map link; and (3 Dec 2026)
   // an Avigilon unit's port links on its card plus each camera's Web and HTTPS links on the Cameras tab; and the Helios IP
   // speaker's Web link on the card and on the Cameras tab; and (11 Dec 2026) a Ranger or Spotter's Web :81/:80/:1900 links.
-  // and (11 Dec 2026) the folded All web ports links.
-  assert.equal(links.length, 16);
+  // and (11 Dec 2026) the folded All web ports links; and (23 Dec 2026) a truck count's photo on Truck inventory.
+  assert.equal(links.length, 17);
   for (const link of links) assert.match(link, /href:[^,}]+,target:"_blank",rel:"noopener noreferrer"/);
 });
 
@@ -77,8 +77,8 @@ test('on a desk the board is one screen, with one map that keeps the drawing\'s 
   // The board's own width decides, read again whenever it changes.
   assert.match(app, /const across = \$\("cosb"\)\.getBoundingClientRect\(\)\.width, on = across >= 840;/);
   assert.match(app, /\$\("cosb"\)\.classList\.toggle\("roomy", across >= 1200\);/);
-  assert.match(app, /new ResizeObserver\(\(\)=>\{ measureWide\(\);/);
-  assert.match(app, /cleanups\.push\(\(\)=>seen\.disconnect\(\)\);/);
+  assert.match(app, /new ResizeObserver\(\(\)=>\{\s*if\(frame\) return;\s*frame=requestAnimationFrame\(\(\)=>\{\s*frame=0; measureWide\(\);/);
+  assert.match(app, /cleanups\.push\(\(\)=>\{ seen\.disconnect\(\); cancelAnimationFrame\(frame\); \}\);/);
   // One map. Beside the list on a wide Board tab, otherwise on its own tab; beside the list the count tiles choose what it shows.
   // The map lives on the board on a phone too: the desk case names boardSide, the phone case boardList (after the list, James 3 Dec).
   assert.match(app, /const block=\$\("mapBlock"\), home = side \? \$\("boardSide"\) : onBoard \? \$\("boardList"\) : \$\("viewMap"\);/);
@@ -262,8 +262,7 @@ test('the board counts one way, and a hand fix comes first on the card and says 
   assert.ok(app.includes('(v.excl && !S.mh) ? "excl"'));
   assert.ok(app.includes('const feeds = !S.mh;'));
   // Fixing the record sits after troubleshooting and the unit's own pages, and the save waits for the saved reading before saying how the count moved.
-  // James, 28 Nov: every section below the answer folds to one line; Fix the record still comes right after the unit's own pages.
-  assert.match(app, /fold\(ob, "Open in other apps"[^\n]*\n\s+fold\(fx, "Fix the record"/);
+  assert.match(app, /fold\(ob,"Open in other apps"[\s\S]*label:"Fix record",box:can \? fold\(fx,"Fix the record"/);
   assert.equal(app.includes('body.push(fx);'), false);
   assert.match(app, /S\.saved=\{was, said: said \|\| "Saved\.", unit:v\.id, ip:steps\.some\(x=>x\.field==="public_ip"\)\}; clearTimeout\(savedTimer\); savedTimer=setTimeout\(saidSaved, 1500\);/);
   // A corrected IP is kept for every unit, and the save names the system that still decides Up or Down.
@@ -318,7 +317,8 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   // Checking must not run while a hand fix is in flight, and must not run twice at once.
   assert.match(app, /if\(S\.busy \|\| v\.mhOnly \|\| v\.place!=="field" \|\| !checkPid\(v\) \|\| !hooks \|\| typeof hooks\.onCheckUnit!=="function"\) return;/);
   // A single check button is followed immediately by its result, without a quiz.
-  assert.match(app, /dg, tools, cb, camsBox\(v\), deskBox\(v\) \|\| h\("p",\{class:"note card-playback"[^\n]+\), sbx,/);
+  assert.match(app, /dg,toolsBar\(v,sections,cb\)/);
+  assert.match(app, /Run a live connection check"\}\)\),\s*result,\s*h\("div",\{id:"cardTools"/);
 
   // Felix: the green "Checked just now" showed when no check had run. Green only when the check came back online;
   // a check with no answer says so instead of a success line.
@@ -326,13 +326,15 @@ test('checking one unit asks the app, never the network, and never fakes a readi
   assert.match(app, /c\.state==="fail" \? "unconfirmed" : c\.tone==="up" \? "reachable"/);
   assert.doesNotMatch(app, /s-"\+\(c\.state==="fail"\?"down":"up"\)/);
   // James, 3 Dec: the router shows once, as the Router fold's line. It still trusts only a verified link to this unit.
-  assert.match(app, /const rOk = !!S\.verifiedRouters\?\.get\(unitKeyOf\(v\.k\)\);/);
+  assert.match(app, /const rOk = !!rr && !ih\.issue;/);
   assert.match(app, /!rr \? "No router linked" : !rOk \? "Not confirmed"/);
-  assert.match(app, /units\.get\(unitKeyOf\(r\.unit\)\)===1 && serials\.get\(serial\)===1/);
+  assert.ok(app.includes("S.rd = indexRouters(res.data.routers)"));
   assert.doesNotMatch(app, /function routerQuickLine/);
-  // Felix: it could check the wrong unit. The unit's own A# comes first, and a fuzzy mHelp name match is never used.
-  assert.match(app, /if\(v\.u\.pid\) return v\.u\.pid;/);
-  assert.match(app, /mm && !mm\.fuzzy && mm\.rec && mm\.rec\.id/);
+  // The board can check only a unique saved A# and, when mHelp is loaded, an exact match there.
+  assert.match(app, /const pid=productId\(v\.u\.pid\);/);
+  assert.match(app, /S\.rec\?\.claims\.get\(pid\)!==1/);
+  assert.match(app, /S\.rec\.match\[v\.id\]\?\.rec\.id===pid/);
+  assert.doesNotMatch(app, /function (mhKey|bdKey)\(/);
 });
 
 test('each camera links its own page through the forwarded port, and the card has a VCC button', () => {

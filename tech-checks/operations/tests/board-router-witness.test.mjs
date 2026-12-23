@@ -133,3 +133,12 @@ test('26 Nov: 29 Snipers quiet for hours with routers online read Up; the one re
   assert.deepEqual(tally(before), {unknown: 30});
   assert.deepEqual(tally(after), {up: 18, unknown: 11, down: 1});
 });
+
+test('InHand status lasts across the 30-minute feed interval while local probes age separately', () => {
+  const feed=[sniper('SNIPER 301', said('online', 5))];
+  for(const [age, expected] of [[25,'on'], [75,'on'], [76,''], [-1,'']]) {
+    const [u]=board(feed,[router('SNIPER 301','online',age,{probeStatus:'online', checkedAt:at(25)})]);
+    assert.equal(u.rs,'un');
+    assert.equal(u.rr,expected);
+  }
+});

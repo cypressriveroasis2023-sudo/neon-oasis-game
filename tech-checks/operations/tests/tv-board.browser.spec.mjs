@@ -93,6 +93,27 @@ test('the TV board is the board drawn large: the same count, the down units by n
   expect(errors).toEqual([]);
 });
 
+/* James, 12 Dec 2026: one TV screen read "192 in the field", "191 units" and a row that added to 188, because the
+   area rows counted map pins. "I need all numbers to match everywhere all the time." */
+test('Field totals counts what the tiles count: a field unit with no map pin is still in All field units', async ({page}) => {
+  const {host} = await mount(page, {manager: manager()}, reportOf([...placed, unit('SPOTTER 501', {site: 'Fixture no pin'})]));
+  await expect.poll(async () => (await boardTiles(host)).length).toBe(4);
+  expect(await boardTiles(host)).toEqual(['6 Up', '2 Down', '0 Unknown', '1 Camera Issues']);
+  await inBoard(host, root => root.getElementById('tvGo').click());
+  await expect.poll(async () => (await tv(host)).on).toBe(true);
+  await expect.poll(async () => (await tv(host)).pins).toBeGreaterThan(0);
+  await host.click({position: {x: 20, y: 20}});
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await tv(host)).head.startsWith('Field totals')).toBe(true);
+  const totals = await tv(host);
+  expect(totals.tiles).toEqual(['2 Down', '1 Camera issues', '0 Unknown', '6 Up']);
+  expect(totals.minis[0]).toBe('9in the field');
+  expect(totals.head.startsWith('Field totals · 9 in the field · 6 up')).toBe(true);
+  // The first row is the tiles' own count, and its map title says how many have no pin.
+  expect(totals.rows[0]).toBe('All field units | 9 units | 6 up · 2 down · 1 with camera issues');
+  expect(totals.title).toBe('All field units · 9 units · 2 down · 1 with camera issues · 1 with no pin1 / 5');
+});
+
 test('Boards opens the TV board on a device that shows the board, and its Exit button leads back to the board', async ({page}) => {
   const {frame, host} = await mount(page, {manager: manager()}, reportOf(placed));
   await expect.poll(async () => (await boardTiles(host)).length).toBe(4);

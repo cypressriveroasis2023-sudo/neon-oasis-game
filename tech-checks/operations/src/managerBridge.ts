@@ -34,7 +34,21 @@ export type ManagerSnapshot = {
   sims: ManagerSims | null;
   /** Null when the truck standard could not be read. */
   standard: ManagerTruckStd | null;
+  /** Null when there is no truck restart, or it could not be read. */
+  restart: ManagerRestart | null;
 };
+/** The truck restart: what each truck held before it was cleared, what its tech counted, and what it holds now. */
+export type RestartUnit = {type: string; tag: string; extra: boolean; mhelp: '' | 'SHOP' | 'FIELD'};
+export type RestartCounted = RestartUnit & {known: boolean; photo: string};
+export type RestartStock = Record<string, number>;
+export type ManagerRestartTruck = {
+  id: string; name: string; active: boolean; clearedAt: string | null; countedAt: string | null;
+  was: {units: RestartUnit[]; sims: string[]; stock: RestartStock; lastCheck: string} | null;
+  count: {units: RestartCounted[]; sims: string[]; stock: RestartStock; note: string} | null;
+  signature: {typed: boolean; name: string; at: string | null; path: string} | null;
+  now: {units: RestartUnit[]; sims: string[]; stock: RestartStock};
+};
+export type ManagerRestart = {openedAt: string | null; openedBy: string; trucks: ManagerRestartTruck[]};
 export type ManagerSimStatus = 'in_drawer' | 'in_unit' | 'on_truck' | 'bad' | 'deactivated' | 'removed';
 export type ManagerSimCard = {sim: string; carrier: string; status: ManagerSimStatus; location: string; note: string; by: string; at: string | null};
 export type ManagerSims = {requireListed: boolean; cards: ManagerSimCard[]; notListed: {sim: string; detail: string; by: string; at: string | null}[]};
@@ -185,6 +199,26 @@ function parseSims(value: unknown): ManagerSims | null {
   };
 }
 
+export const restartStockKeys = ['recon_battery_qty', 'agm_12v_110ah_qty', 'litime_12v_100ah_qty', 'battery_12v_35ah_qty'] as const;
+function parseRestart(value: unknown): ManagerRestart | null {
+  if (!record(value) || !Array.isArray(value.trucks)) return null;
+  const photo = (v: unknown) => typeof v === 'string' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{64}\.jpg$/i.test(v) ? v : '';
+  const unit = (row: Record<string, unknown>): RestartUnit => ({type: text(row.type, 30), tag: text(row.tag, 40), extra: row.extra === true, mhelp: row.mhelp === 'SHOP' || row.mhelp === 'FIELD' ? row.mhelp : ''});
+  const units = (v: unknown) => list(v, 40).filter(record).map(unit).filter(u => u.type && u.tag);
+  const sims = (v: unknown) => list(v, 6).map(sim => text(sim, 30)).filter(Boolean);
+  const stock = (v: unknown): RestartStock => Object.fromEntries(restartStockKeys.map(key => [key, count(record(v) ? v[key] : 0)]));
+  return {openedAt: time(value.openedAt), openedBy: text(value.openedBy, 80),
+    trucks: list(value.trucks, 50).filter(record).map((row): ManagerRestartTruck => {
+      const was = record(row.was) ? row.was : null, counted = record(row.count) ? row.count : null, sign = record(row.signature) ? row.signature : null, now = record(row.now) ? row.now : {};
+      return {id: uuidish(row.id), name: text(row.name, 80), active: row.active === true, clearedAt: time(row.clearedAt), countedAt: time(row.countedAt),
+        was: was ? {units: units(was.units), sims: sims(was.sims), stock: stock(was.stock), lastCheck: typeof was.lastCheck === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(was.lastCheck) ? was.lastCheck : ''} : null,
+        count: counted ? {units: list(counted.units, 40).filter(record).map(u => ({...unit(u), known: u.known !== false, photo: photo(u.photo)})).filter(u => u.type && u.tag),
+          sims: sims(counted.sims), stock: stock(counted.stock), note: text(counted.note, 500)} : null,
+        signature: sign ? {typed: sign.typed === true, name: text(sign.name, 80), at: time(sign.at), path: photo(sign.path)} : null,
+        now: {units: units(now.units), sims: sims(now.sims), stock: stock(now.stock)}};
+    }).filter(t => t.id && t.name)};
+}
+
 export function parseManagerSnapshot(value: unknown): ManagerSnapshot {
   if (!record(value) || typeof value.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.day) || !Array.isArray(value.techs)) throw new ManagerError(said.unavailable);
   return {
@@ -195,6 +229,7 @@ export function parseManagerSnapshot(value: unknown): ManagerSnapshot {
     gaps: parseGaps(value.gaps),
     sims: parseSims(value.sims),
     standard: parseTruckStd(value.standard),
+    restart: parseRestart(value.restart),
   };
 }
 

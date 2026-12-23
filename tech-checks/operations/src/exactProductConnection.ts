@@ -59,6 +59,8 @@ export type ExactProductConnection={
  checkedAt:string|null;
  resourceId:string|null;
  reason:string;
+ /** Owner-confirmed tracker link for this Product ID (ownerTrackerLinks.ts), when one is saved. */
+ ownerLink?:{unitId:string;deviceId:string;confirmedAt:string};
 };
 export type ExactProductConnectionEnvelope={
  contract:typeof EXACT_PRODUCT_CONNECTION_CONTRACT;

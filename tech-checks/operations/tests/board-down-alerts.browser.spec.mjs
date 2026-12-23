@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {mountFleet, fresh} from './fleet-dashboard-fixtures.mjs';
+import {mountFleet, fresh, field} from './fleet-dashboard-fixtures.mjs';
 import {now} from './fixtures/camera-evidence-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
 const unit = (name, extra = {}) => ({unit: name, placement: 'FIELD', site: 'Fixture yard', siteNamePending: false, state: 'GREEN', cameras: 1, online: 1, offline: 0, unknown: 0, down: [], onlineInShop: false, publicIp: null, observedAt: fresh, cameraList: [{name: name + ' / Cam 1', status: 'online', atSite: true}], source: 'star4live', ...extra});
@@ -20,6 +20,7 @@ test('Alerts tab: hidden until an Owner or IT read answers, then shows the watch
   const {app} = await mountFleet(page, false, {cameraStatus: report, advancingClock: true});
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   await page.route('**/functions/v1/cos-down-alerts', r => r.request().method() === 'OPTIONS' ? r.fulfill({status: 204, headers: cors}) : r.fulfill({status: 200, headers: cors, json: answer}));
+  await page.route('**/functions/v1/cos-alert-mail',r=>r.abort());
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   await page.clock.fastForward(125000);
@@ -28,8 +29,110 @@ test('Alerts tab: hidden until an Owner or IT read answers, then shows the watch
   await inBoard(host, root => root.getElementById('tabDown').click());
   await expect.poll(() => inBoard(host, root => root.getElementById('dnBody').textContent)).toContain('Keeps dropping');
   const text = await inBoard(host, root => root.getElementById('dnBody').textContent);
-  for (const s of ['Dry run · emails go to valarm@', 'things need you', 'Down 30 times in the last 24 hours.', 'Do: Send a tech to check power and signal at the unit.', 'Email would go to office@example.com', 'Down before the watch', 'Emails, last 48 hours']) expect(text).toContain(s);
+  for (const s of ['Dry run · emails go to valarm@', 'Current Fleet not verified · watch only', 'Down 30 times in the last 24 hours.', 'Do: Send a tech to check power and signal at the unit.', 'Email would go to office@example.com', 'Down before the watch', 'Emails, last 48 hours']) expect(text).toContain(s);
   // Most urgent first: the unit down over a day leads; the folded lists stay closed.
   expect(await inBoard(host, root => root.querySelector('.dncard h3').textContent)).toBe('Spotter 260HD');
   expect(await inBoard(host, root => [...root.querySelectorAll('.dnfold')].every(d => !d.open))).toBe(true);
+});
+
+test('Owner and IT review a contract copy, follow up and force a same-day reply in Alerts', async ({page},info)=>{
+  const sent=[];
+  const row={unit:'Spotter 260HD',site:'110 Sample Street, Houston, TX 77001',customer:'Demo Construction',product:'260',incident:'demo',
+    primary:['customer@example.org'],keyholder:'',asOf:t(2800),started:true,checked:t(1),review:'r1',sameDay:false,
+    envelope:{from:'IT@camerasonsite.com',subject:'Camera offline | Spotter 260HD',to:['customer@example.org'],cc:[],body:'The unit is offline. Reply to approve a service call.'}};
+  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
+  const {app}=await mountFleet(page,info.project.name.toLowerCase().includes('phone'),{cameraStatus:report,advancingClock:true});
+  await page.route('**/functions/v1/cos-down-alerts',r=>r.fulfill({status:r.request().method()==='OPTIONS'?204:200,headers,...(r.request().method()==='OPTIONS'?{}:{json:answer})}));
+  await page.route('**/functions/v1/cos-alert-mail',r=>{
+    if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers});
+    const b=r.request().postDataJSON(),done=json=>r.fulfill({status:200,headers,json});
+    if(b.action==='mailbox')return done({connected:true});
+    if(b.action==='save'){
+      row.keyholder=b.keyholder;row.envelope.cc=[b.keyholder];row.review='saved';
+      return done({alert:row});
+    }
+    if(b.action==='send'){
+      sent.push(b);row.last=t(1);row.sameDay=true;row.review='after-'+sent.length;return done({sent:true});
+    }
+    return done({alerts:[row],history:[],held:[]});
+  });
+  const host=app.locator('.cos-board-host');
+  await expect(host).toBeVisible();await page.clock.fastForward(125000);
+  const run=(fn,v)=>inBoard(host,fn,v);
+  const click=async sel=>run((root,s)=>root.querySelector(s).click(),sel);
+  const ready=async sel=>expect.poll(()=>run((root,s)=>Boolean(root.querySelector(s)),sel),{timeout:15000}).toBe(true);
+  await ready('#tabDown:not([hidden])');await click('#tabDown');
+  await ready('.am-go');await click('.am-go');await ready('.am-address');
+  expect(await run(root=>root.querySelector('.am-preview .am-primary').disabled)).toBe(true);
+  await run(root=>{const input=root.querySelector('.am-address');input.value='keyholder@example.org';input.dispatchEvent(new Event('input'));});
+  expect(await run(root=>root.querySelector('.am-fields').textContent)).toContain('keyholder@example.org');
+  await click('.am-edit button');
+  await expect.poll(()=>run(root=>root.querySelector('.am-msg').textContent)).toContain('Recipients updated');
+  expect(sent).toHaveLength(0);
+  await page.clock.fastForward(125000);
+  expect(await run(root=>root.querySelector('.am-address').value)).toBe('keyholder@example.org');
+  expect(await run(root=>root.querySelector('.am').scrollWidth<=root.querySelector('.am').clientWidth+1)).toBe(true);
+  await click('.am-check input');await ready('.am-preview .am-primary:enabled');await click('.am-preview .am-primary');
+  await ready('.am-go');expect(sent[0]).toMatchObject({review:'saved',confirm:true,force:false});
+  expect(await run(root=>root.querySelector('.am-go').textContent)).toBe('Force follow-up');
+  await click('.am-go');await click('.am-check input');await ready('.am-preview .am-primary:enabled');
+  await click('.am-preview .am-primary');await ready('.am-go');expect(sent[1].force).toBe(true);
+  row.sameDay=false;await click('.am-top button');
+  await expect.poll(()=>run(root=>root.querySelector('.am-go').textContent)).toBe('Review follow-up');
+  expect(await run(root=>root.querySelector('.am').scrollWidth<=root.querySelector('.am').clientWidth+1)).toBe(true);
+});
+
+/* James, 17 Dec 2026: "A then b". A restart sent from COS shows on the down unit's card, and once it has had its time
+   and the unit is still down, the card's Do line says to send a tech. */
+test('Alerts: a restart from COS shows on the card, and the Do line follows it', async ({page}) => {
+  const {app} = await mountFleet(page, false, {cameraStatus: report, advancingClock: true});
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const withRestart = {...answer, restarts: [{kind: 'router', unit: 'SOLARSPOTTER 050', what: 'Router', at: t(40), sent: true, answer: 'sent', by: 'it@camerasonsite.com'},
+    {kind: 'camera', unit: 'SPOTTER 307', what: 'Spotter 307 / Cam 001', at: t(60), sent: true, answer: 'sent: Succeed', by: 'jmartin@camerasonsite.com'}]};
+  await page.route('**/functions/v1/cos-down-alerts', r => r.request().method() === 'OPTIONS' ? r.fulfill({status: 204, headers: cors}) : r.fulfill({status: 200, headers: cors, json: withRestart}));
+  await page.route('**/functions/v1/cos-alert-mail', r => r.abort());
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await page.clock.fastForward(125000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabDown').hidden), {timeout: 15000}).toBe(true);
+  await inBoard(host, root => root.getElementById('tabDown').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('.dnrestart')?.textContent || '')).toMatch(/^Router restarted from COS at \d{1,2}:\d\d [AP]M by it\.$/);
+  const card = await inBoard(host, root => { const c = root.querySelector('.dnrestart').closest('.dncard'); const r = c.getBoundingClientRect(), b = root.getElementById('dnBody').getBoundingClientRect();
+    return {unit: c.querySelector('h3').textContent, todo: c.querySelector('.dntodo').textContent, inside: r.left >= b.left - 1 && r.right <= b.right + 1}; });
+  expect(card.unit).toBe('SOLAR SPOTTER 050');
+  expect(card.todo).toMatch(/^Do: Restarted at \d{1,2}:\d\d [AP]M and still down\. A restart did not fix it: send a tech\.$/);
+  expect(card.inside).toBe(true);
+  // Spotter 307 came back after its restart: Down and back says so.
+  expect(await inBoard(host, root => { const f = [...root.querySelectorAll('.dnfold')].find(d => /Down and back/.test(d.querySelector('summary').textContent)); f.open = true;
+    return [...f.querySelectorAll('.dnrow2')].map(r => r.textContent).find(t => /SPOTTER 307/.test(t)) || ''; })).toContain('back after a restart from COS');
+});
+
+test('paused watch cannot resurrect old outages: exact Product IDs bridge HDC2 names and Fleet cards', async({page})=>{
+ const ids=['19601','26901','7001','16801'];
+ const fleetRows=[
+   unit('SPOTTER 196',{productId:ids[0]}),
+   unit('SPOTTER 269',{productId:ids[1]}),
+   unit('RANGER 007',{productId:ids[2],state:'RED',online:0,offline:1,cameraList:[{name:'Ranger 007 / Cam 1',status:'offline',atSite:true}]}),
+   unit('SNIPER 168',{productId:ids[3],placement:'SHOP',state:'SHOP',online:0,offline:0,cameraList:[]})
+ ];
+ const records=fleetRows.map((r,i)=>({productId:ids[i],recordId:'mhelp_product:'+ids[i],unitNumber:i===0?'Spotter 196HDC2':i===1?'Spotter 269HDC2':i===2?'Ranger 007':'Sniper 168',category:i<2?'Spotter HDC2':i===2?'Ranger':'Sniper 2',placement:r.placement,customer:'Fixture',uploadLifecycle:'UNFLAGGED',binding:{state:'linked',reason:null}}));
+ const uploadInventory={contract:'COS_MHELP_UPLOAD_INVENTORY_V1',source:'mhelpdesk_api',countBasis:'mhelp_product_records_not_unique_physical_units',receivedAt:fresh,lastApiReadAt:fresh,sourceSha256:'a'.repeat(64),records,summary:{totalRecords:4,fieldRecords:3,shopRecords:1,unflaggedFieldRecords:3,doNotUseRecords:0,missingRecords:0}};
+ const {app,state}=await mountFleet(page,false,{cameraStatus:{...report,units:fleetRows,counts:countUnits(fleetRows)},field:{...field,uploadInventory},skipInitialFieldCount:true,advancingClock:true});
+ const headers={'access-control-allow-origin':'*','access-control-allow-headers':'content-type,authorization','access-control-allow-methods':'POST,OPTIONS'};
+ const paused={...answer,mode:'off',standing:[],repeat:[],checking:[],down:[{unit:'Spotter 196HDC2',productId:ids[0],key:'SPOTTER:196',since:t(8400),lastCheck:t(8400),customerState:'sent'},{unit:'Spotter 269HDC2',productId:ids[1],key:'SPOTTER:269',since:t(8400),lastCheck:t(8400),customerState:'sent'},{unit:'Sniper 168',productId:ids[3],key:'SNIPER:168',since:t(8400),lastCheck:t(8400),customerState:'sent'}]};
+ await page.route('**/functions/v1/cos-down-alerts',r=>r.fulfill({status:r.request().method()==='OPTIONS'?204:200,headers,...(r.request().method()==='OPTIONS'?{}:{json:paused})}));
+ const host=app.locator('.cos-board-host');
+ await expect.poll(()=>inBoard(host,root=>root.getElementById('inventoryNote')?.textContent)).toContain('4 total');
+ await page.clock.fastForward(125000);
+ await expect.poll(()=>inBoard(host,root=>root.getElementById('tabDown').textContent)).toBe('Alerts 1');
+ await inBoard(host,root=>root.getElementById('tabDown').click());
+ await expect.poll(()=>inBoard(host,root=>root.getElementById('dnBody').textContent)).toContain('1 field unit is down');
+ const actual=await inBoard(host,root=>[...root.querySelectorAll('.dncard')].map(c=>c.querySelector('h3').textContent));
+ expect(actual).toEqual(['Ranger 007']);
+ const text=await inBoard(host,root=>root.getElementById('dnBody').textContent);
+ expect(text).toContain('Spotter 196 · Online now');
+ expect(text).toContain('Spotter 269 · Online now');
+ expect(text).toContain('Sniper 168 · In the shop');
+ expect(text).not.toContain('Customer emailed (dry run)');
+ expect(state.errors).toEqual([]);
 });

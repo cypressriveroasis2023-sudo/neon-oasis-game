@@ -64,6 +64,10 @@ Deno.serve(async req => {
       const st = await get(s, '/LAPI/V1.0/Storage/Containers/DetailInfos');
       const sd = (st.json?.Data?.SDList ?? [])[0];
       r.card = sd ? { totalMB: Number(sd.TotalCapacity), freeMB: Number(sd.RemainCapacity), status: Number(sd.Status) } : null;
+      // still recording? the latest recording segment in the last 15 minutes (v2)
+      { const g = await get(s, SEARCH, `Begin=${now - 900}&End=${now}`); const l = (g.json?.Data?.RecordInfos ?? []) as any[];
+        r.recent = { http: g.http, segments: l.length, lastEnd: l.length ? Math.max(...l.map(x => Number(x.End))) : null, now }; }
+      if (body.quick) { out.push(r); return; }
       r.streams = {};
       for (const p of STREAM_PATHS) { const g = await get(s, p).catch(e => ({ http: 0, text: String(e) })); r.streams[p] = { http: g.http, body: cut((g as any).json ?? (g as any).text) }; if (g.http === 200 && (g as any).json?.Data) break; }
       // days held: one hour at noon of each day back until a day has nothing, then the earliest recording on the last day found

@@ -1,6 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {mountFleet, field, fresh, units as fleetUnits} from './fleet-dashboard-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
+import {syntheticFootageDecoder} from './helpers/footage-decoder-fixture.mjs';
 
 const unit = (name, extra = {}) => ({
   unit: name, placement: 'FIELD', site: 'Fixture yard', siteNamePending: false, state: 'GREEN',
@@ -20,6 +21,9 @@ const reportOf = (rows, extra = {}) => ({
   handEditsRead: true, otherSourcesRead: true, canEdit: true, refreshedAt: fresh, source: 'Star4Live', ...extra,
 });
 const report = reportOf(units);
+const byProductId = (rows, ids) => rows.map(row => ids[row.unit] ? {...row, productId: ids[row.unit]} : row);
+const commonIds = {'HELIOS 001':'1','SPOTTER 002':'2','SPOTTER 003':'3'};
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const REVISION = '11111111-2222-4333-8444-555555555555';
 
@@ -37,7 +41,9 @@ const openUnit = async (host, name) => {
   await expect.poll(() => inBoard(host, root => root.getElementById('pname')?.textContent)).toBe(name);
 };
 const pressFix = async (host, label) => {
-  expect(await inBoard(host, (root, wanted) => { const button = [...root.querySelectorAll('#panel .fixbtn, #panel button.lk')].find(item => item.textContent === wanted); button?.click(); return Boolean(button); }, label)).toBe(true);
+  expect(await inBoard(host, (root, wanted) => { const button = [...root.querySelectorAll('#panel .fixbtn, #panel button.lk')].find(item => item.textContent === wanted); const box = button?.closest('#cardSections > *');
+    if (box?.hidden) root.querySelector('[aria-controls="'+box.id+'"]').click();
+    button?.click(); return Boolean(button); }, label)).toBe(true);
 };
 const typeAndSave = async (host, id, value) => {
   await inBoard(host, (root, [field, text]) => { const input = root.getElementById(field); input.value = text; input.form.requestSubmit(); }, [id, value]);
@@ -45,7 +51,7 @@ const typeAndSave = async (host, id, value) => {
 
 /** A stand-in for the edit route: it records what was sent and answers the way the server does. */
 async function editServer(page, start = units, flags = {}) {
-  const server = {units: structuredClone(start), sent: [], fail: null, pinNote: null, reads: 0};
+  const server = {units: structuredClone(start), sent: [], fail: null, pinNote: null, reads: 0, checks: 0};
   const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
   const edit = (row, field, value, clear) => {
     const hand = {...(row.handEdits || {})};
@@ -65,6 +71,7 @@ async function editServer(page, start = units, flags = {}) {
   await page.route('**/functions/v1/cos-unit-camera-status', async route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = JSON.parse(route.request().postData() || '{}');
+    if (body.path === '/api/unit-camera-status/check-now') server.checks++;
     if (body.path === '/api/unit-camera-status/link-a') {
       server.linked = [...(server.linked || []), body.body];
       server.units = server.units.map(row => row.unit === body.body.unitKey ? {...row, productId: body.body.productId} : row);
@@ -178,6 +185,38 @@ for (const it of [false, true]) test('Camera Health opens on the same board, for
   expect(state.errors).toEqual([]);
 });
 
+/* James, 12 Dec 2026: "Helios 004" typed into Find a unit answered "0 field units down · None right now", because the
+   box only narrowed the list that was open and the board opens on the down list. */
+test('Find a unit looks through every unit on the board, whichever count is open, and clearing it goes back', async ({page}) => {
+  const {app} = await mountFleet(page, false, {cameraStatus: report});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera Issues': '1', Unknown: '1', Up: '1'});
+  const find = text => inBoard(host, (root, value) => { const box = root.getElementById('q'); box.value = value; box.dispatchEvent(new Event('input', {bubbles: true})); }, text);
+  const shown = () => inBoard(host, root => [root.getElementById('count').textContent, ...[...root.querySelectorAll('#list .row .name')].map(name => name.textContent), ...[...root.querySelectorAll('#list .empty')].map(empty => empty.textContent)]);
+  expect(await shown()).toEqual(['1 field unit down', 'Spotter 002']);
+  // An Up unit is found from the down list.
+  await find('helios 001');
+  expect(await shown()).toEqual(['1 unit matching “helios 001”', 'Helios 001']);
+  // So is a unit in the shop.
+  await find('SNIPER 4');
+  expect(await shown()).toEqual(['1 unit matching “SNIPER 4”', 'Sniper 4-100']);
+  // A site name finds every unit there, down ones first.
+  await find('fixture');
+  expect((await shown())[0]).toBe('4 units matching “fixture”');
+  expect((await shown())[1]).toBe('Spotter 002');
+  // The tiles do not move while searching: a search narrows the list, never the counts.
+  expect(await tiles(host)).toEqual({Down: '1', 'Camera Issues': '1', Unknown: '1', Up: '1'});
+  // A family chip still narrows the search, and says so when that is why nothing matched.
+  await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'Recon II').click());
+  expect(await shown()).toEqual(['0 units matching “fixture” · Recon II', 'Nothing matches in Recon II. Tap All to look through every unit.']);
+  await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'All').click());
+  await find('no such unit');
+  expect(await shown()).toEqual(['0 units matching “no such unit”', 'Nothing matches. Check the spelling, or try the unit number alone.']);
+  // Clearing the box puts back the list that was open.
+  await find('');
+  expect(await shown()).toEqual(['1 field unit down', 'Spotter 002']);
+});
+
 test('Refresh on the board reads the camera feed again and Fleet follows', async ({page}, info) => {
   test.skip(info.project.name !== 'mobile-390', 'the board is the phone Fleet screen');
   const {app, state, host, server} = await phoneBoard(page);
@@ -205,6 +244,78 @@ test('Refresh on the board reads the camera feed again and Fleet follows', async
   expect(state.errors).toEqual([]);
 });
 
+test('Fleet Refresh shows the saved feed before the check responds, shares the active run and follows changes', async ({page}) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus: report, advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '1'});
+  const server = await editServer(page);
+  let grant;
+  const gate = new Promise(resolve => { grant = resolve; });
+  let checks = 0;
+  await page.route('**/functions/v1/cos-unit-camera-status', async route => {
+    if (route.request().method() === 'OPTIONS' || route.request().postDataJSON().path !== '/api/unit-camera-status/check-now') return route.fallback();
+    checks++;
+    await gate;
+    return route.fulfill({headers: {'access-control-allow-origin': '*'}, json: {
+      contract: 'COS_CHECK_NOW_STARTED_V1', started: true, reason: 'started', waitSeconds: 75,
+    }});
+  });
+  const click = () => inBoard(host, root => root.getElementById('refresh').click());
+  server.units = units.map(row => row.unit === 'SPOTTER 002' ? unit(row.unit) : row);
+  await click();
+  await expect.poll(() => checks).toBe(1);
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '0', Up: '2'});
+  grant();
+  await expect.poll(() => toastText(host)).toContain('running in the background');
+  const before = server.reads;
+  await click();
+  await expect.poll(() => server.reads).toBeGreaterThan(before);
+  await expect.poll(() => inBoard(host, root => root.getElementById('refresh').disabled)).toBe(false);
+  server.units = units;
+  await page.clock.fastForward(16000);
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '1', Up: '1'});
+  server.units = units.map(row => row.unit === 'SPOTTER 002' ? unit(row.unit) : row);
+  await page.clock.fastForward(61000);
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '0', Up: '2'});
+  expect(checks).toBe(1);
+  expect(state.errors).toEqual([]);
+});
+
+for (const it of [false, true]) test((it ? 'IT' : 'Owner') + ' sees saved Fleet status update each minute without opening a card or starting checks', async ({page}) => {
+  const {app, state} = await mountFleet(page, it, {cameraStatus: report, advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '1'});
+  const server = await editServer(page);
+  const actions = [];
+  await page.route(/\/functions\/v1\/cos-camera-(recheck|wall)\b/, route => {
+    const headers = {'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST,OPTIONS', 'access-control-allow-headers': '*'};
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    actions.push(route.request().postDataJSON().action);
+    return route.fulfill({headers, json: {cameras: []}});
+  });
+  await page.clock.fastForward(5000);
+  actions.length = 0;
+  server.units = units.map(row => row.unit === 'SPOTTER 002' ? unit(row.unit) : row);
+  await page.clock.fastForward(60000);
+  await expect.poll(() => tiles(host)).toMatchObject({Down: '0', Up: '2'});
+  await expect.poll(() => actions).toEqual(['read']);
+  const reads = server.reads;
+  await inBoard(host, root => { Object.defineProperty(root.ownerDocument, 'visibilityState', {value: 'hidden', configurable: true}); });
+  await page.clock.fastForward(60000);
+  expect(server.reads).toBe(reads);
+  expect(actions).toEqual(['read']);
+  await inBoard(host, root => {
+    delete root.ownerDocument.visibilityState;
+    root.ownerDocument.dispatchEvent(new Event('visibilitychange'));
+    root.ownerDocument.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => actions).toEqual(['read', 'read']);
+  await expect.poll(() => server.reads).toBe(reads + 1);
+  expect(server.checks).toBe(0);
+  expect(server.sent).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
 test('the board has one count: mHelp once its list has loaded, with no other way of counting to pick', async ({page}) => {
   // A device that had picked the camera-systems count does not keep it.
   await page.addInitScript(() => { try { localStorage.setItem('cos-count-mode', 'feeds'); } catch {} });
@@ -216,12 +327,17 @@ test('the board has one count: mHelp once its list has loaded, with no other way
     records: [record(1, 'Helios 001', 'Helios Solar Tower', 'FIELD', 'Fixture Homes'), record(2, 'Spotter 002', 'Spotter', 'SHOP', 'Shop'), record(3, 'Spotter 003', 'Spotter', 'FIELD', 'Fixture Homes: Lot 3'), record(9, 'Spotter 009', 'Spotter', 'FIELD', 'Fixture Homes: Lot 9')],
     summary: {totalRecords: 4, fieldRecords: 3, shopRecords: 1, unflaggedFieldRecords: 3, doNotUseRecords: 0, missingRecords: 0},
   };
-  const {app, state} = await mountFleet(page, false, {cameraStatus: report, field: value});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(units, commonIds)), field: value});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   // The count is mHelp's: the unit mHelp has in the shop is not down, the one only mHelp lists is counted, and the two it does not list are set aside.
   await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera Issues': '1', Unknown: '1', Up: '1'});
-  expect(await minis(host)).toEqual(['1in the shop', '0online in shop', '2not in mHelp']);
+  expect(await minis(host)).toEqual(['1in the shop', '0online in shop', '2identity held']);
+  await inBoard(host, root=>root.querySelector('#shoprow .mini').click());
+  await openUnit(host, 'Spotter 002');
+  expect(await panel(host)).toContain('Shop · per mHelp');
+  expect(await inBoard(host, root=>root.querySelector('#panel .tool.t-ck').disabled)).toBe(true);
+  await inBoard(host, root=>root.querySelector('#panel .close').click());
   const chrome = await inBoard(host, root => ({
     duplicateTitle: Boolean(root.querySelector('.top .logo')),
     refresh: root.getElementById('refresh').textContent,
@@ -270,26 +386,26 @@ test('what is fixed by hand is off the punch list and stays off', async ({page},
     {...units[1], placement: 'SHOP', site: null},
     {...units[2], placement: 'SHOP', site: null, providerPlacement: 'FIELD', providerSite: 'Fixture yard', providerPublicIp: null, handEdits: byHand},
   ];
-  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(rows), field: value});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(rows, commonIds)), field: value});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   // mHelp wins over Star4Live for Spotter 002, so it is in the field and down. The hand fix wins for Spotter 003, so it is in the shop.
   await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera Issues': '0', Unknown: '0', Up: '1'});
-  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0not in mHelp']);
+  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0identity held']);
   // A tile and the list under it can never disagree. Picking a family none of
   // these units belongs to empties the list, so every tile reads zero too. The
   // tiles used to count every unit whatever the chips said, which is how the
   // board came to show "1 online in shop" over a list that said nothing matches.
   await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'Recon II').click());
-  expect(await minis(host)).toEqual(['0in the shop', '0online in shop', '0not in mHelp']);
+  expect(await minis(host)).toEqual(['0in the shop', '0online in shop', '0identity held']);
   await expect.poll(() => tiles(host)).toEqual({Down: '0', 'Camera Issues': '0', Unknown: '0', Up: '0'});
   await inBoard(host, root => [...root.querySelectorAll('#fam .chip')].find(chip => chip.textContent === 'All').click());
-  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0not in mHelp']);
+  expect(await minis(host)).toEqual(['1in the shop', '1online in shop', '0identity held']);
   await inBoard(host, root => root.getElementById('tabPunch').click());
   const chips = () => inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].map(chip => chip.textContent));
   // Only the unit nobody has settled is open. The one set by hand is under its own heading, with what mHelp still says.
   // The Fix list (James, 3 Dec) comes first and opens by default; its own cards are tested in board-fix-list.test.mjs.
-  await expect.poll(async () => (await chips()).slice(1)).toEqual(['Placed differently · 1', 'Field, no IP in COS · 0', 'Field, no camera feed · 0', 'Field feed, not in mHelp · 0', 'Names differ · 0', 'Shop, no camera feed · 0', 'Shop feed, not in mHelp · 0', 'Router far from site · 0', 'Router problems · 0', 'Fixed by hand · 1']);
+  await expect.poll(async () => (await chips()).slice(1)).toEqual(['Router problems · No data', 'Placed differently · 1', 'Field, no IP in COS · 0', 'Field, no camera feed · 0', 'Field feed, identity held · 0', 'Names differ · 0', 'Shop, no camera feed · 0', 'Shop feed, identity held · 0', 'Router far from site · No data', 'Fixed by hand · 1']);
   expect((await chips())[0]).toMatch(/^Fix list · \d+$/);
   await inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].find(chip => chip.textContent.startsWith('Placed differently')).click());
   expect(await inBoard(host, root => [root.querySelector('#punchTop .big').textContent, ...[...root.querySelectorAll('#punchList .prow .name')].map(name => name.textContent)])).toEqual(['1 place where the camera systems disagree with mHelp', 'Spotter 002']);
@@ -321,11 +437,13 @@ test('a hand fix on the board is saved through the Camera status route and shows
   await openUnit(host, 'Spotter 002');
   // None of these fixture units has an A#, so Add A# is offered with the other record fixes (James, 25 Nov).
   await expect.poll(() => fixButtons(host)).toEqual(['Move to shop', 'Change site', 'Rename', 'Correct IP', 'Add A#']);
-  // What is wrong comes first, then troubleshooting; fixing the record comes after the unit's own pages.
+  // The diagnosis stays first. The panels follow the alphabetical tiles, including Fix record, Other apps and Router.
   const heads = await inBoard(host, root => [...root.querySelectorAll('#panel .box > h3, #panel details.fold > summary .ft')].map(head => head.textContent));
-  // James, 28 Nov: the answer and what to do come first; every other section folds to one line that says what is in it.
   expect(heads[0]).toBe("What's going on");
-  expect(heads.indexOf('Fix the record')).toBe(heads.indexOf('Open in other apps') + 1);
+  expect(heads).toContain('Open in other apps');
+  expect(heads).toContain('Fix the record');
+  expect(heads.indexOf('Fix the record')).toBeLessThan(heads.indexOf('Open in other apps'));
+  expect(await inBoard(host, root => root.getElementById('cardSections').hidden)).toBe(true);
   expect(await inBoard(host, root => root.querySelectorAll('#panel button.fixbtn, #panel .tools .tool').length)).toBeGreaterThan(0);
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel button')].filter(b => /^Check this unit now/.test(b.textContent)).length)).toBeLessThan(2);
   await pressFix(host, 'Move to shop');
@@ -345,6 +463,8 @@ test('a hand fix on the board is saved through the Camera status route and shows
   expect(sheet).toContain('Shop · set by hand');
   expect(sheet).toContain('Set by hand');
   expect(sheet).toContain('Fixture Owner set placement to “Shop”');
+  await inBoard(host,root=>root.querySelector('[aria-controls="cardHistory"]').click());
+  expect(await inBoard(host,root=>root.querySelector('#cardHistory .hist').checkVisibility())).toBe(true);
   expect(await fixButtons(host)).toEqual(['Move to field', 'Change site', 'Rename', 'Correct IP', 'Add A#', 'Undo hand edits']);
   // The Changes tab lists every hand fix in force.
   await inBoard(host, root => root.querySelector('#panel .close').click());
@@ -458,8 +578,8 @@ for (const [title, flags, says] of [
   // What is left is looking, not changing.
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel button.lk')].map(button => button.textContent))).toEqual(['Copy', 'Copy IP']);
   expect(server.sent).toEqual([]);
-  // The shortcut row only scrolls. Fix record is absent, and nothing is sent.
-  expect(await inBoard(host, root => [...root.querySelectorAll('#panel .card-shortcuts button')].map(button => button.firstChild.textContent))).toEqual(['Cameras', 'Router', 'Other apps']);
+  // Read-only tools open without a Fix record tile or a write.
+  expect(await inBoard(host, root => [...root.querySelectorAll('#cardTools > *')].map(tile => tile.firstChild.textContent))).toEqual(['Cameras', 'Details', 'Email a vendor', 'Email customer', 'Other apps', 'Router', 'Star4Live', 'VCC', 'Web ports', 'Where it is']);
   await inBoard(host, root => { for (const button of root.querySelectorAll('#panel .card-shortcuts button')) button.click(); });
   expect(server.sent).toEqual([]);
   expect(state.errors).toEqual([]);
@@ -752,7 +872,9 @@ test('on a desk the board is one screen: a slim bar, grouped counts, the list an
       root.querySelectorAll('#mapWrap').length,
       [...root.getElementById('boardMain').children].map(child => child.id),
       root.getElementById('mapBlock').nextElementSibling?.id,
-    ])).toEqual([1, ['modeRow', 'kpi', 'boardList'], 'screensRow']);
+      root.getElementById('modeRow').parentElement?.id,
+      root.getElementById('inventoryBar').parentElement?.id,
+    ])).toEqual([1, ['inventoryLine', 'kpi', 'boardList'], 'screensRow', 'inventoryLine', 'inventoryLine']);
     return;
   }
   await expect.poll(async () => (await layout()).pins.length).toBeGreaterThan(0);
@@ -780,7 +902,8 @@ test('on a desk the board is one screen: a slim bar, grouped counts, the list an
   expect(first.listScrolls).toBe('auto');
   expect(first.main.bottom).toBeLessThanOrEqual(first.tall + 1);
   expect(first.rowTall).toBeGreaterThan(50);
-  expect(first.rowTall).toBeLessThanOrEqual(90);
+  // A down row also carries one line saying what it likely needs and what to bring (12 Dec 2026), so it is one line taller.
+  expect(first.rowTall).toBeLessThanOrEqual(info.project.name === 'desktop-1440' ? 100 : 112);
   expect(await inBoard(host, root => {
     const row = root.querySelector('#list .row');
     const seen = row.querySelector('.seen');
@@ -857,6 +980,8 @@ test('Send to IT stays Open on the card until someone closes it with a note', as
   });
   await openUnit(host, 'Spotter 002');
   await expect.poll(() => panel(host)).toContain('Sent to IT · 1 open');
+  await inBoard(host,root=>root.querySelector('[aria-controls="sentBox"]').click());
+  expect(await inBoard(host,root=>root.getElementById('sentBox').checkVisibility())).toBe(true);
   // A note is required before it can be closed.
   await inBoard(host, root => [...root.querySelectorAll('#sentBox button')].find(b => b.textContent === 'Fixed').click());
   await expect.poll(() => toastText(host)).toContain('Say what was done');
@@ -881,7 +1006,7 @@ test('Router swapped lists a unit still linked to its old router, and one tap mo
     summary: {totalRecords: 2, fieldRecords: 2, shopRecords: 0, unflaggedFieldRecords: 2, doNotUseRecords: 0, missingRecords: 0},
   };
   const swap = {key: 'swap:rf3152533023860', unit: 'SPOTTER 002', routerId: 89, oldSerial: 'RF3022434424854', oldStatus: 'offline', oldLastOnline: fresh, newSerial: 'RF3152533023860', newName: 'Spotter 002 (Solar)', why: 'InHand lists "Spotter 002 (Solar)" online, linked to nothing.'};
-  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units, {routerSwaps: [swap]}), field: value, skipInitialFieldCount: true});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(units, commonIds), {routerSwaps: [swap]}), field: value, skipInitialFieldCount: true});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   const sent = [];
@@ -892,7 +1017,7 @@ test('Router swapped lists a unit still linked to its old router, and one tap mo
     if (envelope.path !== '/api/unit-camera-status/router-swap') return route.fallback();
     sent.push(envelope.body);
     return route.fulfill({status: 200, headers: {'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'},
-      json: {...reportOf(units, {routerSwaps: []}), routerSwapped: {key: swap.key, unit: 'SPOTTER 002', newSerial: swap.newSerial, oldSerial: swap.oldSerial, by: 'Fixture Owner'}}});
+      json: {...reportOf(byProductId(units, commonIds), {routerSwaps: []}), routerSwapped: {key: swap.key, unit: 'SPOTTER 002', newSerial: swap.newSerial, oldSerial: swap.oldSerial, by: 'Fixture Owner'}}});
   });
   await inBoard(host, root => root.getElementById('tabPunch').click());
   const chips = () => inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].map(chip => chip.textContent));
@@ -920,7 +1045,7 @@ test('the morning list shows new and still-down field units with a likely cause,
   };
   const item = (unitKey, isNew, cause) => ({unitKey, new: isNew, down: 1, total: 2, downSince: fresh, cameras: [{name: unitKey + ' Cam 1', downSince: fresh}], router: {status: 'offline', carrier: 'AT&T', bars: '3'}, cause, sheetLine: unitKey + ': 1 of 2 cameras offline. Router offline. Likely power or signal.'});
   const overnight = {since: fresh, items: [item('HELIOS 001', true, 'The router is offline too: no power or no cell signal at the unit.'), item('SPOTTER 002', false, 'Check power and battery first.')]};
-  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units, {overnight}), field: value, skipInitialFieldCount: true});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(units, commonIds), {overnight}), field: value, skipInitialFieldCount: true});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   await inBoard(host, root => root.getElementById('tabPunch').click());
@@ -954,7 +1079,7 @@ test('Moved in VCC lists camera records VCC disagrees with, and one tap fixes on
   const renamed = {key: 'moved:sn-ren', kind: 'moved', rename: true, cameraId: 8, serial: 'SN-REN', vccName: 'Spotter 002 CAM 4', cosName: 'Spotter 002 CAM 1', fromUnit: 'SPOTTER 002', toUnit: 'SPOTTER 002', canApply: true, why: 'VCC calls this camera Spotter 002 CAM 4. COS calls it Spotter 002 CAM 1.'};
   const shop = {key: 'new:sn-shop', kind: 'new', serial: 'SN-SHOP', vccName: 'Shop', toUnit: null, canApply: false, why: 'Its VCC name gives no unit.'};
   const vccMoves = {fresh: true, syncedAt: fresh, items: [moved, renamed, shop]};
-  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units, {vccMoves}), field: value, skipInitialFieldCount: true});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(units, commonIds), {vccMoves}), field: value, skipInitialFieldCount: true});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   const sent = [];
@@ -965,7 +1090,7 @@ test('Moved in VCC lists camera records VCC disagrees with, and one tap fixes on
     if (envelope.path !== '/api/unit-camera-status/vcc-move') return route.fallback();
     sent.push(envelope.body);
     return route.fulfill({status: 200, headers: {'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'},
-      json: {...reportOf(units, {vccMoves: {fresh: true, syncedAt: fresh, items: [renamed, shop]}}), vccMoved: {key: moved.key, kind: 'moved', unit: 'SPOTTER 002', name: 'Spotter 002 CAM 4', state: 'active', by: 'Fixture Owner'}}});
+      json: {...reportOf(byProductId(units, commonIds), {vccMoves: {fresh: true, syncedAt: fresh, items: [renamed, shop]}}), vccMoved: {key: moved.key, kind: 'moved', unit: 'SPOTTER 002', name: 'Spotter 002 CAM 4', state: 'active', by: 'Fixture Owner'}}});
   });
   await inBoard(host, root => root.getElementById('tabPunch').click());
   const chips = () => inBoard(host, root => [...root.querySelectorAll('#punchChips .chip')].map(chip => chip.textContent));
@@ -975,7 +1100,7 @@ test('Moved in VCC lists camera records VCC disagrees with, and one tap fixes on
   expect(shown).toContain('VCC names this camera for SPOTTER 002');
   expect(shown).toContain('Its VCC name gives no unit');
   // Only the item with one safe answer gets a button.
-  expect(await inBoard(host, root => [...root.querySelectorAll('#punchList .pdone')].map(b => b.textContent))).toEqual(['Move it', "Use VCC's name"]);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#punchList .pdone')].map(b => b.textContent))).toEqual(['Move in COS', "Use VCC's name"]);
   expect(shown).toContain('Camera number differs from VCC');
   await inBoard(host, root => root.querySelector('#punchList .pdone').click());
   await expect.poll(() => sent.length).toBe(1);
@@ -998,7 +1123,7 @@ test('a field unit COS cannot check at all is a job on the punch list', async ({
   // COS checks a Sniper by pinging a saved address. This one has none, so it can only ever show Unknown.
   const rows = [units[0], units[1], unit('SNIPER 401', {state: 'UNKNOWN', online: 0, unknown: 1, source: 'ip_check', publicIp: null,
     site: 'Fixture yard', observedAt: '2026-10-01T00:00:00Z', cameraList: [{name: 'SNIPER 401 / Cam 1', status: 'unknown', atSite: true}]})];
-  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(rows), field: value});
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(byProductId(rows, {...commonIds, 'SNIPER 401':'9'})), field: value});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   await inBoard(host, root => root.getElementById('tabPunch').click());
@@ -1078,7 +1203,7 @@ test('a camera issue names the affected camera and offers one real check without
   // Each camera carries its forwarded web port; the card links Web and HTTPS for it.
   const withPorts = structuredClone(report);
   for (const unit of withPorts.units) if (unit.cameraList) unit.cameraList = unit.cameraList.map((camera, i) => ({...camera, port: [1400, 1500, 1600, 1700][i] ?? undefined}));
-  for (const unit of withPorts.units) if (/SPOTTER 003/i.test(unit.unit)) unit.publicIp = '203.0.113.130';
+  for (const unit of withPorts.units) if (/SPOTTER 003/i.test(unit.unit)) Object.assign(unit, {publicIp:'203.0.113.130', productId:'3'});
   const {app, state} = await mountFleet(page, false, {cameraStatus: withPorts, field: value, skipInitialFieldCount: true});
   const host = app.locator('.cos-board-host');
   await expect.poll(() => tiles(host)).toMatchObject({'Camera Issues': '1'});
@@ -1395,10 +1520,12 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON(); asked.push(body);
+    // 13 Dec 2026 (James: offload to the phone, keep nothing in COS): the clip comes back as the video itself
+    if (body.action === 'clip' && body.to === 'phone') return route.fulfill({status: 200, body: Buffer.alloc(4096, 1), headers: {...cors, 'access-control-expose-headers': 'x-clip', 'content-type': 'video/mp4',
+      'x-clip': encodeURIComponent(JSON.stringify({camera: 'SPOTTER 002 / Cam 1', begin: body.begin, seconds: 30, codec: 'H.264', size: '1920x1080', bytes: 4096}))}});
     const json = body.action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}]}
       : body.action === 'clips' ? {clips: []}
       : body.action === 'search' ? {segments: [{begin: body.begin, end: body.begin + 20000, motion: false}, {begin: body.begin + 25000, end: body.end, motion: false}, {begin: body.begin + 48000, end: body.begin + 48060, motion: true}]}
-      : body.action === 'clip' ? {camera: 'SPOTTER 002 / Cam 1', begin: body.begin, seconds: 30, codec: 'H.264', size: '1920x1080', bytes: 4000000, url: 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/incident-review/desk/x.mp4?token=t'}
       : {camera: 'SPOTTER 002 / Cam 1', address: '203.0.113.42:1400', model: 'ALI-PB81-AI-D', firmware: 'GIPC-B6203', serial: '210235UCP', serialMatches: true};
     return route.fulfill({status: 200, headers: cors, json});
   });
@@ -1414,10 +1541,24 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
   // James, 12 Dec 2026: one tap on a motion event pulls its clip (from 5 s before, long enough to cover it, at most 55 s)
   expect(await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').textContent)).toBe('Pull this clip');
   await inBoard(host, root => root.querySelector('#cardDesk .dk-ev button').click());
-  await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk video')?.getAttribute('src') || '')).toContain('/storage/v1/object/sign/incident-review/');
-  expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 55});
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk video')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  expect(asked.find(a => a.action === 'clip')).toMatchObject({camera_id: 415, begin: day + 48000 - 5, seconds: 55, to: 'phone'});
+  // the clip is already on the phone: Save / Send needs no second download and COS never leaves the app; Keep in Drive is offered
+  expect(await inBoard(host, root => root.querySelector('#cardDesk .dk-links a'))).toBe(null);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-links button')].map(b => b.textContent))).toEqual(expect.arrayContaining(['Save / Send', 'Keep in Drive']));
+  const before = page.url();
+  const saved = page.waitForEvent('download');
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-links button')].find(b => b.textContent === 'Save / Send').click());
+  const file = await saved;
+  expect(file.suggestedFilename()).toMatch(/^SPOTTER_002_Cam_1_2026-10-05_.*\.mp4$/);
+  expect(page.url()).toBe(before);
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-links button')].map(b => b.textContent).join('|'))).toContain('Downloaded');
   await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-go')].find(b => /info$/.test(b.textContent)).click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#cardDesk .dk-info')?.textContent || '')).toContain('matches COS');
+  // The info and history panes stay short. Return to Video without pulling another clip.
+  await inBoard(host, root => [...root.querySelectorAll('#cardDesk .dk-nav button')].find(b=>b.textContent==='Video').click());
+  expect(await inBoard(host, root=>!!root.querySelector('#cardDesk video')?.getClientRects().length)).toBe(true);
+  expect(asked.filter(a=>a.action==='clip')).toHaveLength(1);
   if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#cardDesk .dk-ev').scrollIntoView({block: 'center'})); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-desk.png'}); }
   if (info.project.name === 'mobile-390') {
     await inBoard(host, root => root.getElementById('cardDesk').scrollIntoView({block: 'start'}));
@@ -1425,6 +1566,243 @@ test('the Camera Desk finds recordings, pulls a clip and reads camera info for a
     await inBoard(host, root => root.querySelector('#cardDesk video').scrollIntoView({block: 'start'}));
     await page.screenshot({path: test.info().outputPath('camera-desk-2.png')});
   }
+  expect(state.errors).toEqual([]);
+});
+
+// Only CI builds lacking H.264 need the deterministic decoder. Use the real fixture on supported browsers.
+async function settingsCodec(page) {
+  if (!await page.evaluate(() => !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.4D4016"')))
+    await syntheticFootageDecoder(page);
+}
+
+// The Wall overwrites the same MP4 on each capture. Return the same signed URL every time to exercise fresh reads.
+async function settingsPictures(page) {
+  const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS'};
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  const clip = (await import('node:fs')).readFileSync(new URL('./fixtures/wall-one-frame.mp4', import.meta.url));
+  const pictures = {requests: [], urls: [], fail: false};
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    const body = route.request().postDataJSON();
+    if (body.action !== 'snap') return route.fulfill({headers, json: {cameras: [], drops: []}});
+    const id = body.camera_id;
+    pictures.requests.push(id);
+    if (pictures.fail) return route.fulfill({status: 502, headers, json: {error: 'No picture came back.'}});
+    const takenAt = await page.evaluate(() => new Date().toISOString());
+    return route.fulfill({headers, json: {id, takenAt, url: base + id + '.mp4?token=t'}});
+  });
+  await page.route('**/storage/v1/object/sign/camera-wall/**', route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    pictures.urls.push(route.request().url());
+    return route.fulfill({headers, contentType: 'video/mp4', body: clip});
+  });
+  return pictures;
+}
+
+// Camera settings (James, 13 Dec 2026: the camera's options in its card, "toggle things on and off", "draw motion",
+// "lights on, motion on, sound on and the plan schedules"; "ALL"). Read live, edit a copy, Save twice, Undo.
+test('Camera settings read every page, save a change twice-tapped, undo it, set a schedule, a light and an area', async ({page}, info) => {
+  await settingsCodec(page);
+  const {host, state} = await phoneBoard(page);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const day = id => ({ID: id, Num: 4, TimeSectionInfos: [{Begin: '00:00:00', End: '23:59:59'}, {Begin: '24:00:00', End: '24:00:00'}, {Begin: '24:00:00', End: '24:00:00'}, {Begin: '24:00:00', End: '24:00:00'}]});
+  const cam = {
+    motion: {Enabled: 0, Mode: 0},
+    motionPlan: {Enabled: 1, Num: 7, Days: [1, 2, 3, 4, 5, 6, 7].map(day)},
+    intrusion: {Enabled: 1},
+    intrusionLink: {Num: 3, Actions: [{Enabled: 1, ActID: 16}, {Enabled: 0, ActID: 24, ActParam: {Enabled: 0, AudioFileID: 0, WarnCount: 3}}, {Enabled: 0, ActID: 25, ActParam: {Enabled: 0, Interval: 10, Luminance: 50}}]},
+    intrusionAreas: {Num: 2, PolygonInfoList: [{ID: 0, Enabled: 1, Sensitivity: 50, PointNum: 4, PointList: [{X: 0, Y: 0}, {X: 9999, Y: 0}, {X: 9999, Y: 9999}, {X: 0, Y: 9999}]}, {ID: 1, Enabled: 0, Sensitivity: 50, PointNum: 0, PointList: []}]},
+    clips: {Num: 2, FileInfoList: [{ID: 0, FileName: 'Please leave!.pcm'}, {ID: 9, FileName: 'Warning!.pcm'}]},
+  };
+  const meta = {motion: ['Motion', 'Motion detection', true, false], motionPlan: ['Motion', 'Motion schedule', true, false], intrusion: ['Intrusion (Watchful)', 'Intrusion detection', true, true],
+    intrusionLink: ['Intrusion (Watchful)', 'What intrusion sets off', true, true], intrusionAreas: ['Intrusion (Watchful)', 'Intrusion areas', true, true], clips: ['Sound and light', 'Voice clips on the camera', false, false]};
+  const sets = [];
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors})
+    : route.fulfill({status: 200, headers: cors, json: route.request().postDataJSON().action === 'cameras' ? {cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', model: 'ALI-PB81-AI-D', port: 1400}, {id: 1004201, name: 'SPOTTER 002 / Recorder · Cam 1', model: 'ALI-NR080F-1', port: 81}]} : {clips: []}}));
+  await settingsPictures(page);
+  await page.route(/\/functions\/v1\/cos-camera-settings(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    if (body.action === 'read') return route.fulfill({status: 200, headers: cors, json: {camera: 'SPOTTER 002 / Cam 1', unit: 'SPOTTER 002', model: 'ALI-PB81-AI-D', firmware: 'GIPC-B6203',
+      pages: Object.keys(cam).map(k => ({key: k, group: meta[k][0], label: meta[k][1], write: meta[k][2], watchful: meta[k][3], data: cam[k]})), supports: {grid: [22, 18], areas: 4, light: true, sound: true, talk: true}, recent: []}});
+    sets.push(body); const before = cam[body.key]; cam[body.key] = body.data;
+    return route.fulfill({status: 200, headers: cors, json: {ok: true, data: body.data, before, matches: true, recent: [{at: '2026-10-06T14:00:00Z', setting: body.key, ok: true, by: 'owner@example.com'}]}});
+  });
+  await openUnit(host, 'Spotter 002');
+  await inBoard(host, root => root.querySelector('[aria-controls="cardCamSet"]').click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardCamSet .cs-grp').length)).toBe(3);
+  // recorder channels are never offered
+  expect(await inBoard(host, root => root.querySelectorAll('#cardCamSet .dk-cams[aria-label="Camera"] .dk-cam').length)).toBe(1);
+  // motion on: one tap arms, the second saves
+  await inBoard(host, root => root.querySelector('#cardCamSet .cs-sw[aria-label="On"]').click());
+  const save = page => inBoard(host, (root, i) => [...root.querySelectorAll('#cardCamSet .cs-page')][i].querySelector(':scope > .cs-acts .dk-go:not(.alt)').click(), page);
+  await save(0);
+  expect(sets.length).toBe(0);
+  await save(0);
+  await expect.poll(() => sets.length).toBe(1);
+  expect(sets[0]).toMatchObject({action: 'set', camera_id: 415, key: 'motion', data: {Enabled: 1, Mode: 0}});
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardCamSet .cs-page .cs-msg')?.textContent || '')).toContain('Saved. The camera reads back the same.');
+  // Undo puts the old value back
+  await inBoard(host, root => [...root.querySelector('#cardCamSet .cs-page').querySelectorAll('.cs-acts button')].find(b => b.textContent === 'Undo').click());
+  await expect.poll(() => sets.length).toBe(2);
+  expect(sets[1]).toMatchObject({key: 'motion', data: {Enabled: 0, Mode: 0}});
+  // the motion schedule: nights, every day
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet .cs-x')].find(b => b.textContent === 'Nights 6 PM – 6 AM').click());
+  await save(1); await save(1);
+  await expect.poll(() => sets.length).toBe(3);
+  expect(sets[2].key).toBe('motionPlan');
+  expect(sets[2].data.Days[6].TimeSectionInfos.slice(0, 3)).toEqual([{Begin: '00:00:00', End: '06:00:00'}, {Begin: '18:00:00', End: '23:59:59'}, {Begin: '24:00:00', End: '24:00:00'}]);
+  // intrusion: the white light goes on with its own switch; the area is drawn on the picture
+  await inBoard(host, root => { const summary = [...root.querySelectorAll('#cardCamSet .cs-grp > summary')].find(s => s.textContent.startsWith('Intrusion'));
+    if (!summary.parentElement.open) summary.click(); });
+  expect(await inBoard(host, root => root.querySelector('#cardCamSet .cs-tag').textContent)).toBe('Watchful / Becklar');
+  await inBoard(host, root => root.querySelector('#cardCamSet .cs-sw[aria-label="Flash the white light"]').click());
+  const pageOf = label => inBoard(host, (root, l) => [...root.querySelectorAll('#cardCamSet .cs-page')].findIndex(p => p.querySelector('h5').textContent.startsWith(l)), label);
+  const li = await pageOf('What intrusion sets off');
+  await save(li); await save(li);
+  await expect.poll(() => sets.length).toBe(4);
+  expect(sets[3].data.Actions[2]).toEqual({Enabled: 1, ActID: 25, ActParam: {Enabled: 1, Interval: 10, Luminance: 50}});
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardCamSet .cs-pic img')?.naturalWidth || 0)).toBeGreaterThan(0);
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet .dk-cam')].find(b => b.textContent === 'Area 2').click());
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].some(b => b.textContent === 'Draw area 2' && !b.matches(':disabled')))).toBe(true);
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].find(b => b.textContent === 'Draw area 2').click());
+  const tap = (x, y) => inBoard(host, (root, [px, py]) => { const p = root.querySelector('#cardCamSet .cs-pic.drawing'); const r = p.getBoundingClientRect();
+    p.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: r.left + r.width * px, clientY: r.top + r.height * py})); }, [x, y]);
+  await tap(0.1, 0.1); await tap(0.5, 0.1); await tap(0.5, 0.5);
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet .dk-go')].find(b => b.textContent === 'Finish').click());
+  const ai = await pageOf('Intrusion areas');
+  await save(ai); await save(ai);
+  await expect.poll(() => sets.length).toBe(5);
+  const area = sets[4].data.PolygonInfoList[1];
+  expect(area.Enabled).toBe(1);
+  expect(area.PointNum).toBe(3);
+  expect(area.PointList[1].X).toBeGreaterThan(4800);
+  expect(area.PointList[1].X).toBeLessThan(5200);
+  if (info.project.name === 'mobile-390') {
+    await inBoard(host, root => root.getElementById('cardCamSet').scrollIntoView({block: 'start'}));
+    await page.screenshot({path: test.info().outputPath('camera-settings-1.png')});
+  }
+  expect(state.errors).toEqual([]);
+});
+
+test('Camera settings refresh the selected picture, keep mask drafts and age the last picture after failure', async ({page}, info) => {
+  await settingsCodec(page);
+  const {app, state} = await mountFleet(page, false, {cameraStatus: report, advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const cameras = [415, 416].map((id, i) => ({id, name: 'SPOTTER 002 / Cam ' + (i + 1), model: 'ALI-PB81-AI-D', port: 1400 + i * 100}));
+  const settings = [];
+  let mismatch = false;
+  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers})
+    : route.fulfill({headers, json: {cameras, clips: []}}));
+  await page.route(/\/functions\/v1\/cos-camera-settings(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    const body = route.request().postDataJSON();
+    settings.push([body.action, body.camera_id]);
+    if (mismatch) return route.fulfill({status: 409, headers, json: {status: 'identity_mismatch', error: 'Serial number mismatch.'}});
+    return route.fulfill({headers, json: {camera: cameras.find(c => c.id === body.camera_id).name, unit: 'SPOTTER 002', pages: [
+      {key: 'intrusionAreas', label: 'Intrusion areas', group: 'Intrusion (Watchful)', write: true,
+        data: {Num: 1, PolygonInfoList: [{ID: 0, Enabled: 1, PointNum: 0, PointList: []}]}},
+      {key: 'privacy', label: 'Privacy masks', group: 'Picture', write: true, data: {Num: 0}},
+    ]}});
+  });
+  const pictures = await settingsPictures(page);
+  const select = i => inBoard(host, (root, index) => root.querySelectorAll('#cardCamSet [aria-label="Camera"] .dk-cam')[index].click(), i);
+  const toggle = () => inBoard(host, root => root.querySelector('[aria-controls="cardCamSet"]').click());
+  const refresh = () => inBoard(host, root => root.querySelector('#cardCamSet .cs-refresh').click());
+  const age = () => inBoard(host, root => root.querySelector('#cardCamSet .cs-age')?.textContent || '');
+  const frame = () => inBoard(host, root => {
+    const img = root.querySelector('[data-setting="intrusionAreas"] .cs-pic img');
+    return img?.naturalWidth ? img.src : '';
+  });
+  const waitForNewFrame = previous => expect.poll(async () => { const src = await frame(); return !!src && src !== previous; }).toBe(true);
+  const canDraw = () => inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].some(b => b.textContent === 'Draw area 1' && !b.matches(':disabled')));
+  const failed = () => inBoard(host, root => {
+    const area = root.querySelector('[data-setting="intrusionAreas"]');
+    const status = area?.querySelector('.cs-frame-status');
+    return !!(status?.getClientRects().length && /Drawing paused/.test(status.textContent) && area.querySelector('.cs-refresh:enabled'));
+  });
+  await openUnit(host, 'Spotter 002');
+  expect(pictures.requests).toEqual([]);
+  await toggle();
+  await expect.poll(canDraw).toBe(true);
+  await expect.poll(frame).toMatch(/^blob:/);
+  const first = await frame();
+  await expect.poll(() => inBoard(host, root => root.querySelector('[data-setting="privacy"] .cs-pic img')?.src)).toBe(first);
+  expect(pictures.requests).toEqual([415]);
+  expect(pictures.urls).toHaveLength(1);
+  await page.clock.fastForward(12_000);
+  await expect.poll(age).toMatch(/Picture age.*1\d sec/);
+  if (info.project.name === 'mobile-390') {
+    await inBoard(host, root => root.querySelector('#cardCamSet .cs-pic').scrollIntoView({block: 'center'}));
+    await page.screenshot({path: test.info().outputPath('settings-picture.png')});
+  }
+
+  // A failed refresh must not reset the time of the old picture or allow drawing over it.
+  pictures.fail = true;
+  await refresh();
+  await expect.poll(() => pictures.requests.length).toBe(2);
+  await expect.poll(failed).toBe(true);
+  await expect.poll(canDraw).toBe(false);
+  expect(await frame()).toBe(first);
+  expect(await age()).toMatch(/1\d sec/);
+  pictures.fail = false;
+  await refresh();
+  await expect.poll(canDraw).toBe(true);
+  await waitForNewFrame(first);
+  expect(pictures.urls).toHaveLength(2);
+  expect(pictures.urls[1]).not.toBe(pictures.urls[0]);
+  expect(settings).toEqual([['read', 415]]);
+
+  // Refresh only the background, even mid-polygon. A timer must never submit, clear or relocate a corner.
+  await inBoard(host, root => {
+    [...root.querySelectorAll('#cardCamSet button')].find(b => b.textContent === 'Draw area 1').click();
+    const p = root.querySelector('#cardCamSet .cs-pic.drawing'), r = p.getBoundingClientRect();
+    p.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: r.left + r.width / 3, clientY: r.top + r.height / 2}));
+  });
+  const corner = () => inBoard(host, root => root.querySelector('#cardCamSet .cs-pic.drawing circle')?.outerHTML);
+  const point = await corner(), previous = await frame();
+  expect(point).toBeTruthy();
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => pictures.requests.length).toBe(4);
+  await waitForNewFrame(previous);
+  expect(await corner()).toBe(point);
+  await inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].find(b => b.textContent === 'Cancel').click());
+
+  // Camera 2 has never answered. It must not inherit camera 1's picture.
+  pictures.fail = true;
+  await select(1);
+  await expect.poll(() => pictures.requests.at(-1)).toBe(416);
+  await expect.poll(failed).toBe(true);
+  expect(await frame()).toBe('');
+  expect(await canDraw()).toBe(false);
+  pictures.fail = false;
+  await select(0);
+  await expect.poll(() => pictures.requests).toEqual([415, 415, 415, 415, 416, 415]);
+  await expect.poll(canDraw).toBe(true);
+  await toggle();
+  await page.clock.fastForward(65_000);
+  expect(pictures.requests).toHaveLength(6);
+  await toggle();
+  await expect.poll(() => pictures.requests.length).toBe(7);
+  await expect.poll(canDraw).toBe(true);
+  expect(settings).toEqual([['read', 415], ['read', 416]]);
+  const reread = () => inBoard(host, root => [...root.querySelectorAll('#cardCamSet button')].find(b => b.textContent === 'Read again').click());
+  mismatch = true;
+  await reread();
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardCamSet .cs-msg.err')?.textContent)).toContain('Serial number mismatch');
+  expect(await frame()).toBe('');
+  await page.clock.fastForward(65_000);
+  expect(pictures.requests).toHaveLength(7);
+  mismatch = false;
+  await reread();
+  await expect.poll(canDraw).toBe(true);
+  expect(pictures.requests).toHaveLength(8);
+  await inBoard(host, root => root.querySelector('#panel .phead .close').click());
+  await page.clock.fastForward(65_000);
+  expect(pictures.requests).toHaveLength(8);
+  expect(settings).toEqual([['read', 415], ['read', 416], ['read', 415], ['read', 415]]);
   expect(state.errors).toEqual([]);
 });
 
@@ -1440,7 +1818,7 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   const cam = (unit, camera, verdict, reason, recordedS, extra = {}) => ({id: 1, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', ...extra});
   await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
     day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 1, login: 0, amber: 1, green: 1, grey: 0, notChecked: 0, underWeek: 58},
-    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'offline', 'Offline since Dec 10, 3:00 PM. Star4Live shows it offline too.', null, {totalMb: null, freeMb: null, todo: 'Check power and the router at the site.'}),
+    cameras: [cam('SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0, {daysHeld: 3.5}), cam('SPOTTER 004', 'SPOTTER 004 / Cam 1', 'offline', 'Offline since Dec 10, 3:00 PM. Star4Live shows it offline too.', null, {totalMb: null, freeMb: null, todo: 'Check power and the router at the site.'}),
       cam('SPOTTER 003', 'SPOTTER 003 / Cam 1', 'amber', 'Only 14 h of 24 h recorded', 50400),
       cam('SPOTTER 006', 'Spotter 006HDC-4', 'amber', 'Nothing on the recorder drive from a week ago (drive small or replaced)', 86400, {recorder: true, totalMb: 953869, freeMb: 0}), cam('HELIOS 001', 'HELIOS 001 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400)],
     schedule: {checkedAt: '2026-10-06T09:00:00Z', watchfulAt: '2026-10-06T06:59:00Z', counts: {gap: 1, extra: 1, match: 5, unlinked: 2}, cameras: [
@@ -1453,14 +1831,16 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
         {unit: 'SPOTTER 003', camera: 'SPOTTER 003 / Cam 2', customer: 'Fixture customer', model: 'ALI-PB81-AI-D', placement: 'FIELD', gb: 128}]}}}));
   await page.clock.fastForward(15 * 60000 + 5000); // the tab re-reads every 15 minutes
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
-  expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 1');
+  expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 4');
   await inBoard(host, root => root.getElementById('tabSd').click());
   await expect.poll(() => inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBe(1);
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('No video recorded all day');
   // James, 12 Dec 2026: holding under a week of video is one quiet line, not a "look at"
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdmeta').textContent)).toContain('58 record all day but hold under a week of video');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdmeta').textContent)).toContain('58 with estimated retention under a week');
   // James, 12 Dec 2026: card sizes by count, folded; open shows each model and the smallest cards by site
   expect(await inBoard(host, root => root.querySelector('#sdCards summary').textContent)).toContain('18128 GB');
+  // days of video kept (12 Dec 2026)
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent)).toContain('Estimated retention 3.5 days of video');
   expect(await inBoard(host, root => root.querySelector('#sdCards summary').textContent)).toContain('13no card');
   await inBoard(host, root => { root.getElementById('sdCards').open = true; });
   expect(await inBoard(host, root => root.querySelectorAll('#sdCards .cdmodel').length)).toBe(2);
@@ -1468,9 +1848,15 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   expect(await inBoard(host, root => root.querySelector('#sdCards .cdunit span').textContent)).toBe('Cam 1, Cam 2');
   expect(await inBoard(host, root => root.querySelector('#sdCards .sdsub').textContent)).toContain('Recorder hard drives: 58 × 1 TB, 55 not read yet.');
     // James, 11 Dec 2026: an unreached camera in the field is Offline, not "could not check"
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Offline');
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-login').textContent)).toContain("Online, can't get in");
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('Shop / not in use');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').textContent)).toContain('Get it back online');
+  // a job with nothing in it is left out (this fixture has no camera COS cannot get into)
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdacts .sdstat.sd-login'))).toBe(null);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-grey').textContent)).toContain('outside field totals');
+  // James, 13 Dec 2026 ("I don't know what I'm looking at"): one answer on top, the jobs in order, no repeated numbers
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toMatch(/^\d+ of \d+ checks passed$/);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat span')].map(x => x.textContent)[0])).toBe('Priority review');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdribbon, #sdBody .sdlegend, #sdBody .sdseg'))).toBe(null);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdlisthead h3').textContent)).toContain('Showing: Priority review');
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-offline').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 004');
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdpill').textContent)).toBe('Offline');
@@ -1481,12 +1867,12 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await expect.poll(() => inBoard(host, root => !root.getElementById('tabSched').hidden)).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabSched').textContent)).toBe('Schedules 1');
   await inBoard(host, root => root.getElementById('tabSched').click());
-  expect(await inBoard(host, root => root.querySelector('#schedBody h2').textContent)).toBe('1 camera miss Watchful time');
-  expect(await inBoard(host, root => root.querySelector('#schedBody .schrow.sch-gap').textContent)).toContain('Mon 5:00 AM to 7:30 PM');
-  expect(await inBoard(host, root => root.querySelector('#schedBody .schrow.sch-gap .sdtodo').textContent)).toContain('detection schedule');
-  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .schrow').length)).toBe(1);
-  await inBoard(host, root => [...root.querySelectorAll('#schedBody .sdseg button')].find(b => b.textContent.startsWith('All')).click());
-  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .schrow').length)).toBe(2);
+  expect(await inBoard(host, root => root.querySelector('#schedBody h2').textContent)).toBe('1 camera has a gap');
+  expect(await inBoard(host, root => root.querySelector('#schedBody .sc-card.sc-gap .sc-time').textContent)).toBe('Mon · 5:00 AM – 7:30 PM');
+  expect(await inBoard(host, root => root.querySelector('#schedBody .sc-card.sc-gap p').textContent)).toContain('Review the intrusion schedule');
+  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .sc-card').length)).toBe(1);
+  await inBoard(host, root => root.querySelector('#schedBody [data-filter="all"]').click());
+  expect(await inBoard(host, root => root.querySelectorAll('#schedBody .sc-card').length)).toBe(2);
   await inBoard(host, root => root.getElementById('tabSd').click());
   await inBoard(host, root => root.querySelector('#sdBody .sdstat.sd-amber').click());
   await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit b').textContent)).toBe('SPOTTER 003');
@@ -1502,6 +1888,82 @@ test('the SD cards tab shows service calls first and opens the unit', async ({pa
   await inBoard(host, root => [...root.querySelectorAll('.card-shortcuts > *')].find(b => b.firstChild.textContent === 'Schedule').click());
   expect(await inBoard(host, root => root.getElementById('cardSched').open)).toBe(true);
   expect(await inBoard(host, root => root.querySelector('#cardSched .schrow').textContent)).toContain('Mon 7:00 AM to 5:00 PM');
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {}}));
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdwarning')?.textContent || '')).toContain('Refresh failed');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdeyebrow').textContent)).toContain('Oct 5, 2026');
+  expect(state.errors).toEqual([]);
+});
+
+// SD report groups (James, 17 Dec 2026): "a button that gets me the report I need just for those Helios, and then the full
+// report minus the Helios", and a camera that lists recordings but gives no video is not Good (Helios 020).
+test('the SD cards tab splits into Helios and all but Helios, gives each report as a file, and flags recorded-but-no-video', async ({page}, info) => {
+  await page.addInitScript(() => { try { Object.defineProperty(navigator, 'share', {configurable: true, value: async () => { window.top.__sdShared = (window.top.__sdShared || 0) + 1; }}); Object.defineProperty(navigator, 'canShare', {configurable: true, value: () => true}); } catch {} });
+  const {app, state} = await mountFleet(page, false, {cameraStatus: reportOf(units), advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const cam = (id, unit, camera, verdict, reason, recordedS, extra = {}) => ({id, unit, camera, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: '2026-10-06T08:00:00Z', daysHeld: 12.5, ...extra});
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors}) : route.fulfill({status: 200, headers: cors, json: {
+    day: '2026-10-05', checkedAt: '2026-10-06T09:00:00Z', mailed: true, counts: {red: 1, offline: 0, login: 0, amber: 1, green: 5, grey: 1, notChecked: 0, underWeek: 0},
+    cameras: [cam(11, 'SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', 'No video recorded all day', 0, {todo: 'Swap the card.'}),
+      cam(12, 'HELIOS 001', 'Helios 001 / Cam 001', 'amber', 'Only 17 h of 24 h recorded', 61200, {todo: 'Check the battery and solar panel.', cause: 'battery', found: 'The whole unit went dark overnight (1:10 AM to 7:55 AM): its router was off too. The battery ran down.'}), cam(13, 'HELIOS 001', 'Helios 001 / Cam 002', 'green', '24 h recorded · 238 GB card', 86400),
+      cam(14, 'HELIOS 020', 'Helios 020 Cam 001', 'green', '24 h recorded · 238 GB card', 86400), cam(15, 'HELIOS 020', 'Helios 020 Cam 002', 'green', '24 h recorded · 238 GB card', 86400),
+      cam(16, 'HELIOS 003', 'Helios 003 / Cam 001', 'green', '24 h recorded · 238 GB card', 86400), cam(17, 'SPOTTER 003', 'SPOTTER 003 / Cam 1', 'green', '24 h recorded · 238 GB card', 86400),
+      cam(18, 'HELIOS 013', 'Helios 013 Cam 001', 'grey', 'In the shop. Not checked.', null, {placement: 'SHOP', totalMb: null, freeMb: null, daysHeld: null})]}}));
+  // the Video Wall: Helios 020 answers but sends no video; the others sent a picture a few minutes ago
+  const at = ms => new Date(Date.parse(fresh) + ms).toISOString();
+  const seen = (id, extra = {}) => ({id, unit: 'u', camera: 'c' + id, placement: 'FIELD', customer: 'Fixture', takenAt: at(10 * 60000), triedAt: at(10 * 60000), ok: true, error: null, url: null, ...extra});
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors})
+    : route.fulfill({status: 200, headers: cors, json: route.request().postDataJSON().action === 'read' ? {cameras: [seen(12), seen(13), seen(16), seen(17),
+      seen(14, {ok: false, error: 'camera stopped sending video', takenAt: null}), seen(15, {ok: false, error: 'camera stopped sending video', takenAt: at(-3 * 864e5)})]} : {}}));
+  await page.clock.fastForward(20 * 60000 + 5000);   // the SD report re-reads every 15 minutes, the Wall every 20
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
+  // the tab counts all four items requiring review
+  await expect.poll(() => inBoard(host, root => root.getElementById('tabSd').textContent), {timeout: 15000}).toBe('SD cards 4');
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  const groups = () => inBoard(host, root => [...root.querySelectorAll('#sdBody .sdgroup')].map(b => [b.querySelector('b').textContent, b.querySelector('span').textContent, b.getAttribute('aria-pressed')].join('|')));
+  await expect.poll(groups).toEqual(['Helios|2 of 5 passed|false', 'All but Helios|1 of 2 passed|false', 'Everything|3 of 7 passed|true']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('3 of 7 checks passed');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat span')].map(x => x.textContent))).toEqual(['Priority review', 'Check live picture', 'Review results']);
+  // Helios: its own answer, its own jobs, every Helios unit listed, quiet units folded to one line
+  await inBoard(host, root => root.querySelector('#sdBody [data-g="helios"]').click());
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('2 of 5 Helios checks passed');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdlisthead h3').textContent)).toBe('Showing: All cameras · 4 Helios units');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdunit .sdname b')].map(x => x.textContent))).toEqual(['HELIOS 020', 'HELIOS 001', 'HELIOS 003', 'HELIOS 013']);
+  const h20 = await inBoard(host, root => root.querySelector('#sdBody .sdunit').textContent);
+  expect(h20).toContain('No picture'); expect(h20).toContain('Live picture failed (camera stopped sending video). Last picture: unknown.');
+  expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit.sd-novideo .sdtodo').length)).toBe(1);   // said once for the unit
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber').textContent)).toContain('Live picture');
+  // COS says why it recorded only part of the day, and its fix is the What to do (James, 17 Dec 2026)
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber .sdfound.sdc-battery').textContent)).toBe('COS found: The whole unit went dark overnight (1:10 AM to 7:55 AM): its router was off too. The battery ran down.');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-amber .sdtodo').textContent)).toBe('What to do: Check the battery and solar panel.');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody details.sdfold .sdsum b')].map(x => x.textContent))).toEqual(['1 of 1 passed', 'In the shop · excluded']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody details.sdfold').open)).toBe(false);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-novideo .sdline b').textContent)).toBe('Cam 001');
+  // nothing in the tab runs off the side at this width
+  expect(await inBoard(host, root => { const b = root.getElementById('sdBody'); return [...b.querySelectorAll('.sdgroup,.sdpdf,.sdstat,.sdunit')].every(e => e.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1); })).toBe(true);
+  // the report file: made in the browser, named for the group and the day
+  const get = async () => { const [d] = await Promise.all([page.waitForEvent('download'), inBoard(host, root => root.getElementById('sdGet').click())]); return d; };
+  expect(await inBoard(host, root => root.getElementById('sdGet').textContent)).toBe('Save the Helios report');
+  const file = await get();
+  expect(file.suggestedFilename()).toBe('COS SD report - Helios - 2026-10-05.pdf');
+  const bytes = await (await import('node:fs/promises')).readFile(await file.path());
+  expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4'); expect(bytes.length).toBeGreaterThan(3000);
+  expect(bytes.toString('latin1')).toContain('HELIOS 020'); expect(bytes.toString('latin1')).not.toContain('SPOTTER 002');
+  // James, 17 Dec 2026: "i would like to be able to save it to my computer so i can send it". A computer saves the file
+  // even when the browser offers a share menu, and the tab keeps Save again / Open for it.
+  expect(await page.evaluate(() => window.__sdShared || 0)).toBe(0);
+  await expect.poll(() => inBoard(host, root => root.getElementById('sdMade')?.textContent || '')).toContain('Saved to Downloads: COS SD report - Helios - 2026-10-05.pdf');
+  expect(await inBoard(host, root => root.getElementById('sdSaveAgain').getAttribute('download'))).toBe('COS SD report - Helios - 2026-10-05.pdf');
+  expect(await inBoard(host, root => root.getElementById('sdOpen').getAttribute('href').startsWith('blob:'))).toBe(true);
+  // all but Helios, and the choice is remembered on this device
+  await inBoard(host, root => root.querySelector('#sdBody [data-g="rest"]').click());
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('1 of 2 other checks passed');
+  expect(await inBoard(host, root => root.getElementById('sdGet').textContent)).toBe('Save the report without Helios');
+  expect((await get()).suggestedFilename()).toBe('COS SD report - All but Helios - 2026-10-05.pdf');
+  expect(await page.evaluate(() => { for (const f of [window, ...Array.from(window.frames)]) { try { const v = f.localStorage.getItem('cos-sd-group'); if (v) return v; } catch {} } return null; })).toBe('rest');
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#sdBody [data-g="helios"]').click()); await page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-sd-helios.png'}); }
   expect(state.errors).toEqual([]);
 });
 
@@ -1547,6 +2009,7 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
   await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit)').click());
   await inBoard(host, root => [...root.querySelectorAll('#wallBody .wbig .dk-go')].find(b => b.textContent === 'Open unit').click());
   await expect.poll(() => inBoard(host, root => !!root.getElementById('cardDrops'))).toBe(true);
+  await inBoard(host, root => root.querySelector('[aria-controls="cardDrops"]').click());
   expect(await inBoard(host, root => ({open: root.getElementById('cardDrops').open, video: root.querySelector('#cardDrops video')?.getAttribute('src'),
     rows: [...root.querySelectorAll('#cardDrops .droprow')].map(r => r.textContent)}))).toEqual({open: true, video: clipUrl,
     rows: [expect.stringContaining('SPOTTER 002 / Cam 1'), expect.stringContaining('Waiting for it to come back online')]});
@@ -1565,6 +2028,138 @@ test('the Wall tab shows every camera with its state, down first, and opens big'
     first: root.querySelector('#tvWall .tvwtile .wst').textContent}))).toEqual({grid: 'none', wall: 2, first: 'Down'});
   if (info.project.name === 'desktop-1440' && process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/tv-wall.png'});
   await page.keyboard.press('Escape');
+  expect(state.errors).toEqual([]);
+});
+
+// James, 13 Dec 2026 ("blank blue screen when I scroll ... the last pic taken shows slowly ... super fast"): a picture another
+// phone already turned into a JPEG is shown from that JPEG, fetched once; going back to the Wall does not fetch it again,
+// and a tile still loading shows a shimmer, not a blank.
+test('the Wall shows kept JPEGs at once and keeps them when you come back', async ({page}) => {
+  const {host, state} = await phoneBoard(page);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  let thumbGets = 0;
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors})
+    : route.request().postDataJSON().action === 'drops' ? route.fulfill({status: 200, headers: cors, json: {drops: []}})
+    : route.fulfill({status: 200, headers: cors, json: {cameras: [
+      {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: '2026-10-06T17:00:00Z', ok: true, url: base + '1.mp4?token=t', thumb: base + 'thumbs/1-1791306000.jpg?token=t'}]}}));
+  await page.route('**/storage/v1/object/sign/camera-wall/thumbs/**', route => { thumbGets++; return route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.from([0xff, 0xd8, 0xff, 0xd9])}); });
+  await page.route('**/storage/v1/object/sign/camera-wall/1.mp4**', route => route.fulfill({status: 404}));
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').classList.contains('wwait'))).toBe(false);
+  expect(thumbGets).toBe(1);
+  // leave and come back: drawn from memory, no second download
+  await inBoard(host, root => root.getElementById('tabBoard')?.click() || root.querySelector('[id^="tab"]').click());
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  expect(thumbGets).toBe(1);
+  expect(state.errors).toEqual([]);
+});
+
+// James, 14 Dec 2026 (9:32 PM, "I Need this video wall to work all the time"): most tiles went black after the wall got
+// newer pictures, because each tile dropped the picture it had while the phone made the new one. A tile now shows the
+// newest JPEG any device made for that camera at once, with that picture's own (older) time and an updating mark, then the
+// current picture takes its place with the current time.
+test('the Wall never goes black: an older picture shows with its own time until the new one is ready', async ({page}) => {
+  const {host, state} = await phoneBoard(page);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  // the current picture's JPEG comes late, as on a phone working down a long list; no video decoder is needed here
+  let release; const newReady = new Promise(r => { release = r; });
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    if (body.action === 'drops') return route.fulfill({status: 200, headers: cors, json: {drops: []}});
+    return route.fulfill({status: 200, headers: cors, json: {cameras: [
+      {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: new Date(Date.now() - 6 * 60000).toISOString(), ok: true,
+        url: base + '1.mp4?token=t', thumb: base + 'thumbs/1-1791306000.jpg?token=t', lastThumb: base + 'thumbs/1-1791304200.jpg?token=t', lastThumbAt: new Date(Date.now() - 36 * 60000).toISOString()}]}});
+  });
+  await page.route('**/storage/v1/object/sign/camera-wall/thumbs/1-1791304200.jpg**', route => route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.from([0xff, 0xd8, 0xff, 0xd9])}));
+  await page.route('**/storage/v1/object/sign/camera-wall/thumbs/1-1791306000.jpg**', async route => { await newReady; return route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9])}); });
+  await page.route('**/storage/v1/object/sign/camera-wall/1.mp4**', route => route.fulfill({status: 404}));
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  // the older picture at once, not a dark tile, marked as updating
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wage').classList.contains('wupd'))).toBe(true);
+  const olderSrc = await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').getAttribute('src'));
+  // the new picture replaces it with the current time
+  release();
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wage').classList.contains('wupd')), {timeout: 15000}).toBe(false);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').getAttribute('src'))).not.toBe(olderSrc);
+  // and the tile is never dark on the way
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img').classList.contains('wnopic'))).toBe(false);
+  expect(state.errors).toEqual([]);
+});
+
+// James, 13 Dec 2026 ("Still slow. Still not loading them all"): a picture with no kept JPEG is turned into one by the
+// phone's own decoder from the clip (no hidden player), and the JPEG is handed back so the next phone gets it at once.
+// This case must decode real H.264 bytes. Playwright 1.51's pinned Linux
+// headless shell does not provide H.264 (VideoDecoder.isConfigSupported is false
+// and HTMLVideoElement.canPlayType returns empty). Use real Chrome for this
+// case at every viewport; retain the real clip, decoding and JPEG assertions.
+const mediaTest=test.extend({channel:'chrome'});
+mediaTest('the Wall turns a clip into a picture with the fast decoder and hands the JPEG back', async ({page}) => {
+  const {host, state} = await phoneBoard(page);
+  // Fail rather than silently skip a media regression if the installed browser
+  // cannot decode the fixture's H.264 Main profile.
+  expect(await page.evaluate(async()=>typeof VideoDecoder==='function'&&
+    (await VideoDecoder.isConfigSupported({codec:'avc1.4d4016'})).supported)).toBe(true);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  const clip = (await import('node:fs')).readFileSync(new URL('./fixtures/wall-one-frame.mp4', import.meta.url));
+  const thumbs = [];
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    if (body.action === 'drops') return route.fulfill({status: 200, headers: cors, json: {drops: []}});
+    if (body.action === 'thumb') { thumbs.push(body); return route.fulfill({status: 200, headers: cors, json: {ok: true, thumb: base + 'thumbs/1-1791306000.jpg?token=t'}}); }
+    return route.fulfill({status: 200, headers: cors, json: {cameras: [
+      {id: 1, unit: 'HELIOS 001', camera: 'HELIOS 001 / Cam 1', placement: 'FIELD', customer: 'Fixture', takenAt: '2026-10-06T17:00:00Z', ok: true, url: base + '1.mp4?token=t', thumb: null}]}});
+  });
+  await page.route('**/storage/v1/object/sign/camera-wall/1.mp4**', route => route.fulfill({status: 200, headers: {...cors, 'content-type': 'video/mp4'}, body: clip}));
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  await expect.poll(() => inBoard(host, root => root.querySelector('#wallBody .wtile:not(.wunit) .wpic img')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  await expect.poll(() => thumbs.length).toBe(1);
+  expect(thumbs[0]).toMatchObject({camera_id: 1, taken_at: '2026-10-06T17:00:00Z'});
+  expect(thumbs[0].jpeg.startsWith('/9j/')).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
+
+// James, 13 Dec 2026 ("For the recons ... can't you just use that pic ... for my wall?"): a Recon unit's blank tile
+// becomes one tile per detector with its newest photo from the Reconeyez events COS keeps.
+test('the Wall shows each Recon detector\'s last photo', async ({page}) => {
+  const recon = unit('RII010 - Arcosa', {source: 'reconeyez', state: 'GREEN', cameras: 2, online: 2,
+    cameraList: [{name: 'Camera 1: 0695', status: 'online', atSite: true}, {name: 'Camera 2: 136F', status: 'online', atSite: true}]});
+  const {host, state} = await phoneBoard(page, [...units, recon]);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const pics = [];
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    if (body.action === 'drops') return route.fulfill({status: 200, headers: cors, json: {drops: []}});
+    if (body.action === 'recons') return route.fulfill({status: 200, headers: cors, json: {recons: [
+      {id: 69359, device: 'A1', name: 'Camera 1: 0695', unit: 'RII010 - ArcosaAggregate_ConroeNorth', at: '2026-10-06T16:30:36Z', kind: 'alarm', battery: 81, signal: -60},
+      {id: 69360, device: 'A2', name: 'Camera 2: 136F', unit: 'RII010 - ArcosaAggregate_ConroeNorth', at: '2026-10-06T16:31:41Z', kind: 'routine', battery: 77, signal: -58},
+      {id: 70149, device: 'B1', name: 'Camera 1: F1DC', unit: 'RII005 - Newmark/Gembler', at: '2026-10-06T16:23:23Z', kind: 'alarm', battery: 87, signal: -13}]}});
+    if (body.action === 'recon_pic') { pics.push(body.event_id); return route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg'}, body: Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(200), Buffer.from([0xff, 0xd9])])}); }
+    return route.fulfill({status: 200, headers: cors, json: {cameras: []}});
+  });
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  // the Recon unit shows its two detectors, not the "Alibi cameras only" tile; RII005 is not on the board, so not shown
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile.wrecon .wcap b')].map(b => b.textContent))).toEqual(['Camera 1: 0695', 'Camera 2: 136F']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile.wrecon .wkind')].map(b => b.textContent))).toEqual(['Alarm photo', 'Routine photo']);
+  expect(await inBoard(host, root => root.querySelector('#wallBody .wtile.wrecon .wcap small').textContent)).toContain('battery 81%');
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile.wrecon .wpic img')].map(i => (i.getAttribute('src') || '').slice(0, 5)))).toEqual(['blob:', 'blob:']);
+  expect(pics.sort()).toEqual([69359, 69360]);
+  // search finds a detector by its name
+  await inBoard(host, root => { const i = root.querySelector('#wallBody input.search'); i.value = '136f'; i.dispatchEvent(new Event('input')); });
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#wallBody .wtile')].map(t => t.querySelector('.wcap b').textContent))).toEqual(['Camera 2: 136F']);
   expect(state.errors).toEqual([]);
 });
 
@@ -1606,7 +2201,7 @@ test('look pictures: unit card, Camera Desk, SD cards', async ({page}, info) => 
   await inBoard(host, root => root.querySelector('#sdBody .sdlist').scrollIntoView({block: 'start'}));
   await page.screenshot({path: dir + '-sd-2.png'});
   await inBoard(host, root => root.getElementById('tabSched').click());
-  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#schedBody .schrow').length)).toBeGreaterThan(0);
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#schedBody .sc-card').length)).toBeGreaterThan(0);
   await page.screenshot({path: dir + '-sched.png'});
   await inBoard(host, root => root.getElementById('tabSd').click());
   await inBoard(host, root => root.querySelector('#sdBody').scrollIntoView({block: 'start'}));
@@ -1658,4 +2253,170 @@ test('look pictures: every tab', async ({page}, info) => {
     await page.waitForTimeout(500);
     await page.screenshot({path: dir + '-' + id.slice(3).toLowerCase() + '.png'});
   }
+});
+
+test('Punch list prioritizes outages, filters work and opens the right camera and IT panels', async ({page},info) => {
+  const value=structuredClone(field);
+  const records=[2,3].map(id=>({recordId:'mhelp_product:'+id,productId:String(id),unitNumber:'Spotter 00'+id,category:'Spotter',placement:'FIELD',uploadLifecycle:'UNFLAGGED',customer:'Fixture Homes: Lot '+id}));
+  value.uploadInventory={contract:'COS_MHELP_UPLOAD_INVENTORY_V1',source:'mhelpdesk_api',countBasis:'mhelp_product_records_not_unique_physical_units',sourceSha256:'a'.repeat(64),receivedAt:fresh,lastApiReadAt:fresh,
+    records,summary:{totalRecords:2,fieldRecords:2,shopRecords:0,unflaggedFieldRecords:2,doNotUseRecords:0,missingRecords:0}};
+  const open={id:'11111111-1111-4111-8111-111111111111',unitKey:'SPOTTER 002',unitName:'Spotter 002',result:'Router offline',next:null,managerHelp:false,note:'Check power',by:'Fixture IT',at:fresh,closed:false};
+  const {app,state}=await mountFleet(page,info.project.name==='desktop-1024',{field:value,cameraStatus:reportOf(byProductId(units.slice(1,3),commonIds),{troubleshootReports:[open]}),skipInitialFieldCount:true});
+  const host=app.locator('.cos-board-host');
+  await expect.poll(()=>tiles(host)).toMatchObject({Down:'1','Camera Issues':'1'});
+  await inBoard(host,root=>root.getElementById('tabPunch').click());
+  const names=()=>inBoard(host,root=>[...root.querySelectorAll('.pl-task .pl-unit')].map(x=>x.textContent));
+  await expect.poll(names).toEqual(['Spotter 002','Spotter 003']);
+  expect(await inBoard(host,root=>root.querySelector('#punchList .pl-status').textContent)).toBe('Down');
+  expect(await inBoard(host,root=>root.getElementById('punchList').textContent)).toContain('SPOTTER 003 / Cam 2');
+  expect(await inBoard(host,root=>root.getElementById('punchList').textContent)).not.toMatch(/Troubleshoot|Continue/);
+  expect(await inBoard(host,root=>root.getElementById('punchExtra').hidden)).toBe(true);
+  await inBoard(host,root=>root.querySelector('.pl-more').click());
+  expect(await inBoard(host,root=>root.querySelector('#punchExtra .chip').checkVisibility())).toBe(true);
+  await inBoard(host,root=>root.querySelector('.pl-more').click());
+  const geometry=await inBoard(host,root=>{
+    const p=root.getElementById('viewPunch'), first=p.querySelector('.pl-task');
+    return {overflow:p.scrollWidth-p.clientWidth,buttons:[...p.querySelectorAll('button,.fopen')].filter(b=>b.checkVisibility()).map(b=>b.getBoundingClientRect().height),width:first.getBoundingClientRect().width};
+  });
+  expect(geometry.overflow).toBeLessThanOrEqual(1);
+  expect(geometry.width).toBeGreaterThan(270);
+  expect(Math.min(...geometry.buttons)).toBeGreaterThanOrEqual(44);
+  const search=q=>inBoard(host,(root,q)=>{const i=root.querySelector('#punchTools input');i.focus();i.value=q;i.dispatchEvent(new Event('input'));return root.activeElement===i;},q);
+  expect(await search('003')).toBe(true);
+  expect(await names()).toEqual(['Spotter 003']);
+  await search('does not exist');
+  expect(await names()).toEqual([]);
+  await search('');
+  await inBoard(host,root=>{const i=root.querySelector('#punchTools select');i.value='down';i.dispatchEvent(new Event('change'));});
+  expect(await names()).toEqual(['Spotter 002']);
+  // The fixture starts with no fix service. Retry using a synthetic tracker response, then
+  // verify that reloading the list never sends a link or other write.
+  const requests=[];
+  await page.route('**/functions/v1/cos-fix-list',async route=>{
+    const headers={'access-control-allow-origin':'*','access-control-allow-methods':'POST,OPTIONS','access-control-allow-headers':'authorization,content-type'};
+    if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
+    const action=route.request().postDataJSON().action;
+    requests.push(action);
+    const json=action==='trackers'?{contract:'COS_FIX_TRACKER_UNITS_V1',items:[
+      {productId:'9001',unitNumber:'Test 9001',customer:'Fixture site',verdict:'needs',need:'no_cos_unit'},
+      {productId:'9002',unitNumber:'Test 9002',trackerName:'Test 9002',unitId:'11111111-2222-4333-8444-555555555555',deviceId:'100',verdict:'link'}]}
+      : {contract:'COS_FIX_LIST_V1',mhelpHolds:[],recent:[]};
+    return route.fulfill({headers,json});
+  });
+  await expect.poll(()=>inBoard(host,root=>!!root.querySelector('.pl-notice.down button'))).toBe(true);
+  await inBoard(host,root=>root.querySelector('.pl-notice.down button').click());
+  await expect.poll(()=>requests.length).toBe(2);
+  await inBoard(host,root=>{const i=root.querySelector('#punchTools select');i.value='tracker';i.dispatchEvent(new Event('change'));});
+  await expect.poll(names).toEqual(['Test 9001','Test 9002']);
+  expect(await inBoard(host,root=>root.querySelector('.pl-links strong').textContent)).toContain('Owner only');
+  await search('A#9001');
+  expect(await names()).toEqual(['Test 9001']);
+  expect(await inBoard(host,root=>root.querySelector('.pl-links')===null)).toBe(true);
+  await inBoard(host,root=>[...root.querySelectorAll('.pl-task button')].find(b=>b.textContent==='Reload tracker').click());
+  await expect.poll(()=>requests).toEqual(['read','trackers','read','trackers']);
+  await search('');
+  await inBoard(host,root=>{const i=root.querySelector('#punchTools select');i.value='down';i.dispatchEvent(new Event('change'));});
+  await inBoard(host,root=>root.querySelector('.pl-task .fgo').click());
+  expect(await inBoard(host,root=>root.getElementById('cameraRows').checkVisibility())).toBe(true);
+  await inBoard(host,root=>root.querySelector('#panel .close').click());
+  await inBoard(host,root=>root.querySelector('[data-list="sent"]').click());
+  await inBoard(host,root=>root.querySelector('#punchList .pmain').click());
+  expect(await inBoard(host,root=>root.getElementById('sentBox').checkVisibility())).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
+test('Fleet holds ambiguous A# claims and uses only a unique mHelp A# for site, map and checks', async ({page}) => {
+  const value = structuredClone(field), source = 'a'.repeat(64), payload = 'b'.repeat(64);
+  const data = [
+    ['123', 'Spotter 023', 'Wrong Customer', 29.2, -95.2],
+    ['456', 'Spotter 023', 'Verified Customer', 29.6, -95.6],
+    ['789', 'Spotter 024', 'Held Customer', 30.2, -96.2],
+  ];
+  const address = id => ({street:id+' Synthetic Yard St', city:'Houston', state:'TX', zip:'77064'});
+  const records = data.map(([productId, unitNumber, customer]) => ({recordId:'mhelp_product:'+productId, productId, unitNumber, category:'Spotter', placement:'FIELD', uploadLifecycle:'UNFLAGGED', customer, sourceAddress:address(productId)}));
+  value.uploadInventory = {contract:'COS_MHELP_UPLOAD_INVENTORY_V1', source:'mhelpdesk_api', countBasis:'mhelp_product_records_not_unique_physical_units', sourceSha256:source, payloadSha256:payload, receivedAt:fresh, lastApiReadAt:fresh, records,
+    summary:{totalRecords:3,fieldRecords:3,shopRecords:0,unflaggedFieldRecords:3,doNotUseRecords:0,missingRecords:0}};
+  value.mhelpAddressMap = {contract:'COS_MHELP_CENSUS_ADDRESS_MAP_V1', sourceSha256:source, payloadSha256:payload, totalProducts:3, fieldProducts:3, shopProducts:0, verifiedGps:false, liveGps:false, confidence:'mhelpdesk_customer_address_reference_only',
+    items:data.map(([productId, unitNumber, customer, latitude, longitude]) => ({productId, sourceRowSha256:'c'.repeat(64), unitNumber, customer, category:'Spotter', placement:'FIELD', lifecycle:'UNFLAGGED', placementHeld:false,
+      sourceAddress:address(productId), status:'matched', reason:null, matchedAddress:productId+' SYNTHETIC YARD ST, HOUSTON, TX, 77064',
+      latitude, longitude, geocodedAt:fresh, geocodeSource:'us_census_address_range', verified:false, liveGps:false, confidence:'mhelpdesk_address_census_range_unverified'}))};
+  const rows = [
+    unit('SPOTTER 023', {placement:'SHOP', site:null}),
+    unit('SPOTTER 025', {productId:'456', site:'Stale Provider Customer'}),
+    unit('SPOTTER 024', {productId:'789'}),
+    unit('SPOTTER 026', {productId:'789'}),
+    unit('SOLARSPOTTER 023', {productId:'999'}),
+  ];
+  const {app, state} = await mountFleet(page,false,{cameraStatus:reportOf(rows), field:value, skipInitialFieldCount:true});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const checks = [];
+  await page.route('**/functions/v1/cos-operations-pages', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().path !== '/api/product-connections/verify') return route.fallback();
+    const {body} = request.postDataJSON();
+    checks.push(body);
+    return route.fulfill({headers:{'access-control-allow-origin':request.headers().origin || '*'},json:{
+      contract:'COS_VERIFY_PRODUCTS_NOW_V1',items:[{productId:'456', status:'online', checkedAt:fresh, reason:'Synthetic exact check'}]
+    }});
+  });
+  await expect.poll(()=>tiles(host)).toEqual({Down:'0','Camera Issues':'0',Unknown:'2',Up:'1'});
+  expect(await minis(host)).toContain('4identity held');
+  await inBoard(host, root=>root.querySelector('#shoprow .mini:last-child').click());
+  const blocked = () => inBoard(host, root=>root.querySelector('#panel .tool.t-ck').disabled);
+  const check = () => inBoard(host, root=>root.querySelector('#panel .tool.t-ck').click());
+  for (const [name, reason] of [
+    ['Spotter 023', 'No A# linked in COS'],
+    ['Spotter 024', 'A# 789 is claimed by more than one record'],
+    ['Solar Spotter 023', 'A# 999 is not in the current mHelp equipment list'],
+  ]) {
+    await openUnit(host, name);
+    expect(await blocked()).toBe(true);
+    expect(await panel(host)).toContain(reason);
+    await check();
+    await inBoard(host, root=>root.querySelector('#panel .close').click());
+  }
+  expect(checks).toEqual([]);
+  await inBoard(host, root=>root.querySelector('.tile.t-up').click());
+  await openUnit(host, 'Spotter 025');
+  expect(await panel(host)).toContain('Verified Customer');
+  expect(await panel(host)).not.toContain('Stale Provider Customer');
+  expect(await panel(host)).toContain('456 Synthetic Yard St');
+  expect(await blocked()).toBe(false);
+  await check();
+  await expect.poll(()=>checks).toEqual([{productIds:['456']}]);
+  await expect.poll(()=>panel(host)).toContain('Connection check: Online');
+  await inBoard(host, root=>{root.querySelector('#panel .close').click(); root.getElementById('tabMap').click();});
+  await expect.poll(()=>inBoard(host, root=>[...root.querySelectorAll('#mapPins .pin')].map(x=>x.getAttribute('aria-label')).sort()))
+    .toEqual(['Spotter 023, Unknown', 'Spotter 024, Unknown', 'Spotter 025, Up']);
+  await inBoard(host, root=>root.getElementById('tabPunch').click());
+  await expect.poll(()=>inBoard(host, root=>root.getElementById('viewPunch').textContent))
+    .toContain("Ask the Owner to verify the unit's exact A# in mHelp");
+  expect(state.errors).toEqual([]);
+});
+
+for(const it of [false,true]) test('dated SD report link opens the exact recording day for '+(it?'IT':'Owner'), async ({page})=>{
+  const {app,state}=await mountFleet(page,it,{hash:(it?'&':'?')+'sdReport=2026-10-03#fleet-dashboard',cameraStatus:report,advancingClock:true});
+  const host=app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'};
+  const asked=[];
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/,route=>{
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:cors});
+    const {day}=route.request().postDataJSON();asked.push(day||'latest');
+    const historical=day==='2026-10-03';
+    return route.fulfill({status:200,headers:cors,json:{day:day||'2026-10-05',checkedAt:'2026-10-06T09:00:00Z',mailed:true,
+      counts:{red:historical?1:0,green:historical?0:1,offline:0,amber:0,login:0,grey:0,notChecked:0},
+      cameras:[{id:1,unit:'HELIOS 001',camera:'Cam 1',placement:'FIELD',verdict:historical?'red':'green',
+        reason:historical?'No recordings listed on historical day':'Full recording day',recordedS:historical?0:86400}]}});});
+  await page.clock.fastForward(15*60000+5000);
+  await expect.poll(()=>inBoard(host,r=>!r.getElementById('viewSd').hidden)).toBe(true);
+  await expect.poll(()=>inBoard(host,r=>r.querySelector('#sdBody .sdeyebrow')?.textContent||'')).toContain('Oct 3, 2026');
+  expect(asked).toContain('2026-10-03');
+  expect(await inBoard(host,r=>r.getElementById('tabSd').textContent)).toBe('SD cards');
+  expect(await inBoard(host,r=>r.getElementById('sdBody').textContent)).toContain('No recordings listed on historical day');
+  expect(await inBoard(host,r=>r.getElementById('sdBody').textContent)).toContain('Historical recording results');
+  await inBoard(host,r=>[...r.querySelectorAll('#sdBody button')].find(b=>b.textContent==='Latest report').click());
+  await expect.poll(()=>inBoard(host,r=>r.querySelector('#sdBody .sdeyebrow')?.textContent||'')).toContain('Oct 5, 2026');
+  expect(state.errors).toEqual([]);
 });

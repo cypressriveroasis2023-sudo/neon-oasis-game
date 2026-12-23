@@ -115,3 +115,59 @@ test('fifteen-minute router polling preserves the map viewport and cannot supply
  await expect(frame.getByLabel('Router context for selected unit')).toContainText('Same-name match only');
  await expect(frame.locator('.cos-field-pin')).toHaveAttribute('data-health','unknown');await expect(frame.locator('.cos-reticle-artwork')).toHaveCSS('color','rgb(148, 163, 184)');await expect(frame.locator('.cos-map-status-dot')).toHaveCount(1);await expect(frame.locator('.cos-reticle-approved-eye')).toHaveCount(0);
 });
+
+test('Owner sees the field inventory by Product ID, can review gaps, and gets refreshed serial readings', async ({page}) => {
+  const {frame} = await mountRouterFixture(page);
+  const at = new Date(Date.now() - 30 * 60000).toISOString();
+  const body = {
+    inventory: [
+      {productId:'100', label:'Solar Spotter 047HDC2', unit:'SOLARSPOTTER 047', placement:'FIELD'},
+      {productId:'101', label:'Spotter 222', unit:'SPOTTER 222', placement:'FIELD'},
+      {productId:'102', label:'Helios 015', issue:'Check the camera Product ID', placement:'FIELD'},
+      {productId:'103', label:'Helios 001', unit:'HELIOS 001', placement:'SHOP'},
+    ],
+    routers: [
+      {unit:'SOLARSPOTTER 047', serial:'RF100000', status:'online', at},
+      {unit:'SPOTTER 222', serial:'RF200000', status:'online', linkDoubt:'SPOTTER 224', at},
+      {unit:'HELIOS 001', serial:'RF300000', status:'offline', at},
+      {unit:'HELIOS 015', serial:'RF400000', status:'online', at},
+    ],
+    units:[], unmatched:[],
+  };
+  let reads = 0;
+  await page.route('**/functions/v1/cos-router-details', route => {
+    const headers = {'access-control-allow-origin':'*','access-control-allow-headers':'*'};
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status:204, headers});
+    expect(route.request().postDataJSON()).toEqual({action:'read'});
+    reads++;
+    return route.fulfill({headers, json:body});
+  });
+  await openRouters(frame);
+  const ws = routerWorkspace(frame), rows = records(frame), selection = ws.getByLabel('Selected router details');
+  await expect(ws.locator('.panelhead')).toContainText('3 field units');
+  await expect(ws.locator('.router-tile-online b')).toHaveText('1');
+  await expect(ws.locator('.router-tile-offline b')).toHaveText('0');
+  await expect(ws.locator('.router-tile-unknown b')).toHaveText('2');
+  await expect(ws.locator('.router-tile-in_shop b')).toHaveText('1');
+  await ws.getByRole('button',{name:'Review field links (2)'}).click();
+  await expect(rows.getByRole('button')).toHaveCount(2);
+  await expect(rows).toContainText('A#102');
+  await expect(rows).toContainText('Check the camera Product ID');
+  await ws.getByRole('button',{name:/^Alerts/}).click();
+  await ws.getByRole('button',{name:'SPOTTER 222 (address of SPOTTER 224)'}).click();
+  const repair = ws.getByRole('dialog',{name:'Fix router for A#101'});
+  await expect(repair).toContainText('IP conflict with SPOTTER 224');
+  await repair.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(selection).toContainText('Address matches SPOTTER 224');
+  await expect(selection).toContainText('Unknown');
+  await ws.getByLabel('Search routers').fill('RF100000');
+  await expect(selection).toContainText('A#100');
+  await expect(selection).toContainText('Online');
+  await expect(rows.getByRole('button')).toHaveCount(1);
+  body.routers[0].status = 'offline';
+  await ws.getByRole('button',{name:'Refresh routers'}).click();
+  await expect(selection).toContainText('Offline');
+  await expect(ws.locator('.router-tile-offline b')).toHaveText('1');
+  expect(reads).toBe(3);
+  expect(await ws.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});

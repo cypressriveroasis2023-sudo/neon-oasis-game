@@ -16,6 +16,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="./techcheck-eye-apple-180.png?v=20261018-cos-centered" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <script async src="./cos-load-probe.js?v=20261218"></script>
     <link rel="stylesheet" href="./styles.css?v=owner-mobile-owner-polish-20260929b" />
     <!-- iPhone Work Date hard containment v71 -->
     <style>
@@ -237,11 +238,14 @@
   <link rel="stylesheet" href="./cos-eye-branding.css?v=20261018-cos-centered">
   <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">
 <script defer src="./cos-eye-branding.js?v=20261018-cos-centered"></script>
+  <link rel="stylesheet" href="./ask-vision-launcher.css?v=over-cos-20261218">
 </head>
   <body>
     <div id="app">
       <div id="sessionLoading" class="visionLaunch" role="status" aria-live="polite"><div class="visionLaunchOrb" aria-hidden="true"><div class="visionLaunchHalo h1"></div><div class="visionLaunchHalo h2"></div><img class="visionLaunchLogo" src="./resources/vision-ai.jpg?v=20261014" alt="" /></div><div class="visionLaunchWord cosLaunchWord" aria-label="COS">COS</div><div class="visionLaunchCompany">CAMERAS ONSITE</div><span class="visionLaunchStatus">Signing in…</span><div class="cosLaunchBar" aria-hidden="true"><i></i></div><button id="sessionLoadingRetry" type="button" hidden onclick="location.reload()">Try again</button></div>
       <script src="./cos-launch-hold.js?v=20261211"></script>
+      <script src="./cos-intro/intro.js?v=robot-intro-20261218c"></script>
+      <script src="./cos-intro/voice.js?v=vision-voice-20261217"></script>
       <script>setTimeout(function(){var panel=document.getElementById('sessionLoading');if(panel){panel.querySelector('.visionLaunchStatus').textContent='Taking longer than expected. Check your connection and try again.';document.getElementById('sessionLoadingRetry').hidden=false;}},15000);</script>
       <div id="authView" class="wrap auth hidden">
         <div class="hero">
@@ -588,16 +592,17 @@
 </section>
       </div>
       <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+      <script src="./view-as/session.js?v=view-as-20261223"></script>
     </div>
     <script src="./tech-check-rules.js?v=helios-field-clarity-20260924q"></script>
-    <script type="module" src="./it-daily-host.js?v=it-tech-check-tab-20261129"></script>
+    <script type="module" src="./it-daily-host.js?v=alerts-20261216"></script>
     <script type="module" src="./app.js?v=hino-truck-20261211"></script>
-    <script type="module" src="./owner-transfer-host.js?v=owner-handoff-desk-20261022"></script>
-    <script type="module" src="./service-basics-host.js?v=phone-jobs-20261208"></script>
+    <script type="module" src="./owner-transfer-host.js?v=view-as-20261223"></script>
+    <script type="module" src="./service-basics-host.js?v=truck-count-20261223"></script>
     <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>
-    <script type="module" src="./start-here/host.js?v=onelook-v1"></script>
-    <script type="module" src="./operations-host.js?v=unified-fleet-20261013"></script>
-    <script type="module" src="./verified-it-fleet-host.js?v=it-fleet-parity-20261022"></script>
+    <script type="module" src="./start-here/host.js?v=my-work-v1"></script>
+    <script type="module" src="./operations-host.js?v=truck-restart-20261223"></script>
+    <script type="module" src="./verified-it-fleet-host.js?v=sd-report-links-20261221"></script>
     <script type="module" src="./production-assignments-host.js?v=operations-assigned-prep-20261006"></script>
     <script type="module" src="./it-ticket-instructions-host.js?v=service-ticket-instructions-20261010"></script>
     <script>
@@ -619,6 +624,8 @@
       }
     </script>
   <script type="module" src="./vision-workspace.js?v=approved-workspace-20261006"></script>
+  <script type="module" src="./ask-vision-launcher.js?v=over-cos-20261218"></script>
 </body>
 </html>
+
 

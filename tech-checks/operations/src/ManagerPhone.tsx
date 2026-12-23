@@ -1,7 +1,11 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState, type CSSProperties} from 'react';
 import {openLegacy} from './api';
 import {readManager, type ManagerSnapshot, type ManagerTech} from './managerBridge';
+import CosIcon from './CosIcon';
+import type {CosIconName} from './cosIcons';
+import ViewAsSwitch from './ViewAsSwitch';
 import './managerPhone.css';
+import './managerPhoneTiles.css';
 
 type Menu = 'home' | 'attention' | 'trucks' | 'completed' | 'tools' | 'records' | 'followup' | 'workTools' | 'teamTools' | 'testTrucks';
 const labels: Record<Menu, string> = {
@@ -17,8 +21,24 @@ function truckSummary(tech: ManagerTech) {
   else if (tech.stockCheck.state !== 'done') issues.push(tech.stockCheck.state === 'verify' ? 'Stock check due' : 'Stock short');
   return issues.join(' · ') || (tech.ready ? 'Ready' : 'Readiness needs review');
 }
-function Tile({label, note, action}: {label: string; note?: string; action: () => void}) {
-  return <button type="button" className="manager-phone-tile" onClick={action}><span><b>{label}</b>{note && <small>{note}</small>}</span><span aria-hidden="true">›</span></button>;
+// One icon and one colour per job, the way the IT and Service homes do it (James, 23 Dec 2026: one look for everyone).
+// The colour lights the tile; it is never a status. A tile that is not named here is a truck or a handoff.
+const looks: Record<string, [CosIconName, string]> = {
+  'Needs attention': ['warning', '#ff9b50'], 'Trucks & stock': ['truck', '#7fb0ff'], 'Truck inventory': ['inventory', '#7d8bff'],
+  'Assign a check': ['ticket', '#4f9dff'], 'Completed': ['signFor', '#2fd3a6'],
+  'Truck and field conflicts': ['flag', '#ff9b50'], 'Other checks needing attention': ['warning', '#f3d48a'],
+  'Completed checks': ['signFor', '#2fd3a6'], 'Received handoffs': ['checkIn', '#2fd3a6'], 'Check history': ['ticket', '#7d8bff'],
+  'Stock settings & records': ['inventory', '#7d8bff'], 'Checks & workspaces': ['ticket', '#4f9dff'], 'Team & accounts': ['person', '#b18cff'],
+  'Check schedule': ['ticket', '#4f9dff'], 'Handoffs & returns': ['handOver', '#22c3e6'], 'IT workspace': ['outToTech', '#4f9dff'],
+  'Service workspace': ['truckCheck', '#2fd3a6'], 'Check activity': ['refresh', '#aab3c5'],
+  'Truck & team readiness': ['truckCheck', '#2fd3a6'], 'Technician accounts': ['person', '#b18cff'], 'Test trucks': ['truck', '#aab3c5'],
+  'Owner test center': ['flag', '#aab3c5'], 'Truck standards & transfers': ['swaps', '#7fb0ff'], 'SIM drawer': ['link', '#22c3e6'],
+  'Checked equipment': ['inventory', '#7d8bff'], 'Handoffs & follow-up': ['handOver', '#22c3e6'], 'Handoff checks': ['signFor', '#2fd3a6'],
+  'Handoff history': ['ticket', '#7d8bff'], 'Vendor follow-up': ['upload', '#b18cff'], 'Camera status': ['photo', '#4f9dff'],
+};
+function Tile({label, note, action, kind}: {label: string; note?: string; action: () => void; kind?: 'truck' | 'handoff'}) {
+  const [icon, tone] = looks[label] ?? (kind === 'handoff' ? ['handOver', '#22c3e6'] : ['truck', '#7fb0ff']);
+  return <button type="button" className="manager-phone-tile" style={{'--tone': tone} as CSSProperties} onClick={action}><CosIcon name={icon}/><span><b>{label}</b>{note && <small>{note}</small>}</span><span aria-hidden="true">›</span></button>;
 }
 export default function ManagerPhone({openDetail}: {openDetail: (section: string) => void}) {
   const [menu, setMenu] = useState<Menu>('home');
@@ -36,24 +56,28 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
   const techs = snapshot?.techs.filter(tech => !tech.test);
   const unready = techs?.filter(tech => !tech.ready);
   const open = snapshot?.exchanges?.filter(x => ['awaiting_service', 'discrepancy'].includes(x.state));
+  const restartTrucks = snapshot?.restart?.trucks.filter(t => t.active);
   const tile = (label: string, action: () => void, note?: string) => <Tile key={label} label={label} note={note} action={action}/>;
   const board = (section: string) => () => openDetail(section);
   const legacy = (route: string) => () => openLegacy(route);
   const back: Menu = menu === 'followup' ? 'records' : menu === 'testTrucks' ? 'teamTools' : ['records','workTools','teamTools'].includes(menu) ? 'tools' : 'home';
   const truckTile = (tech: ManagerTech) => <Tile key={tech.id} label={tech.name} note={truckSummary(tech)} action={board('truck/' + tech.id)}/>;
   return <section className="manager-phone" aria-label="Manager Tech Check">
+    {menu === 'home' && <ViewAsSwitch/>}
     {menu !== 'home' && <button type="button" className="manager-phone-back" onClick={() => setMenu(back)}>‹ Back</button>}
+    <p className="manager-phone-kicker">Tech Check · Manager</p>
     <h2 ref={heading} tabIndex={-1}>{labels[menu]}</h2>
     {menu === 'home' && <>
-      {tile('Needs attention', () => setMenu('attention'), unready && unready.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : undefined)}
+      {tile('Needs attention', () => setMenu('attention'), [unready?.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : '', open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : ''].filter(Boolean).join(' · ') || undefined)}
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
+      {restartTrucks && restartTrucks.length > 0 && tile('Truck inventory', board('restart'), restartTrucks.filter(t => t.countedAt).length + ' of ' + restartTrucks.length + ' counted since the fresh start')}
       {tile('Assign a check', legacy('assign'))}
       {tile('Completed', () => setMenu('completed'))}
-      <button type="button" className="manager-phone-back" onClick={() => setMenu('tools')}>More manager tools</button>
+      <button type="button" className="manager-phone-back manager-phone-more" style={{'--tone': '#aab3c5'} as CSSProperties} onClick={() => setMenu('tools')}><CosIcon name="whereIs"/><span>More manager tools</span></button>
     </>}
     {menu === 'attention' && <>
       {unready?.map(truckTile)}
-      {open?.map(x => <Tile key={x.id} label={x.items.join(', ') || 'Equipment handoff'} note={x.state === 'discrepancy' ? 'Differences to review' : 'Waiting for ' + x.to} action={board('handoff/' + x.id)}/>)}
+      {open?.map(x => <Tile key={x.id} label={x.items.join(', ') || 'Equipment handoff'} note={x.state === 'discrepancy' ? 'Differences to review' : 'Waiting for ' + x.to} action={board('handoff/' + x.id)} kind="handoff"/>)}
       {snapshot && !snapshot.exchanges && <p role="status">The handoff list could not be read.</p>}
       {unready?.length === 0 && open?.length === 0 && <p>No open handoffs or truck readiness issues.</p>}
       {tile('Truck and field conflicts', board('conflicts'))}

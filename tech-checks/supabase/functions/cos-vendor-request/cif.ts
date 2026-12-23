@@ -133,7 +133,7 @@ export const ADD_FIELDS: Field[] = [
 ];
 
 export const SWAP_FIELDS: Field[] = [
-  f('eye', 'Eyeforce account number', true, {section: S.site, hint: 'Starts with EYE, for example EYE17351'}),
+  f('eye', 'Eyeforce account number', true, {section: S.site, hint: 'Enter EYE followed by the account digits'}),
   f('unit', 'Unit taken out', true, {section: S.site}), f('new_unit', 'Unit put in', true, {section: S.site}),
   f('site', 'Location name', true, {section: S.site}), f('address', 'Address', false, {section: S.site}), f('customer', 'Customer', false, {section: S.site}),
   f('job', 'mHelp job number', false, {section: S.site}), f('date', 'Date of the swap', true, {section: S.site, hint: 'For example 11/25/2026'}),

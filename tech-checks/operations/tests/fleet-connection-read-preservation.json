@@ -6,7 +6,7 @@
     {
       "path": "api.ts",
       "baselineBlob": "b00323c7dc29b5e8cfb05851dcf65bf53c9108a7",
-      "candidateBlob": "0847e583c2d75e36355c2cac17da46a3ebcc686b",
+      "candidateBlob": "99091cb58d635cc27cc48405cdb1d6a9b9e76dd9",
       "replacements": [
         {
           "from": "const fleetSnapshots=new Map<string,{value:FleetSnapshot;at:number}>();\ntype FleetReads={health:Promise<FleetSnapshot['health']>;fieldMap:Promise<FleetSnapshot['fieldMap']>;connectionMap:Promise<FleetSnapshot['fieldMap']>;paired:Promise<FleetSnapshot>};\nconst pendingFleetSnapshots=new Map<string,FleetReads>();\n",
@@ -61,6 +61,31 @@
         {
           "from": "    if (authenticationDenied) invalidatePrivateData('authentication-denied');",
           "to": "    if (authenticationDenied) invalidatePrivateData('authentication-denied', path);",
+          "count": 1
+        },
+        {
+          "from": "let fleetRevision=0,privateSessionRevision=0;",
+          "to": "// James, 15 Dec 2026 (\"Cos loading time is super slow\"): every screen that asked for the saved board, and every\n// listener of a new board, downloaded and parsed the whole 1.1 MB board again. A board this session read in the\n// last minute is reused; a forced read, a new session or a hidden page still reads it again.\nconst DURABLE_REUSE_MS=60000,durableFetchedAt=new Map<string,number>();\nlet fleetRevision=0,privateSessionRevision=0;",
+          "count": 1
+        },
+        {
+          "from": "function clearSharedReads(){pendingReads.clear();fleetSnapshots.clear();pendingFleetSnapshots.clear();fleetRevision++;}",
+          "to": "function clearSharedReads(){pendingReads.clear();fleetSnapshots.clear();pendingFleetSnapshots.clear();durableFetchedAt.clear();fleetRevision++;}",
+          "count": 1
+        },
+        {
+          "from": "      const generation=++fleetRevision,privateRevision=privateSessionRevision;",
+          "to": "      const reuse=fleetSnapshots.get(key),fetchedAt=durableFetchedAt.get(key);\n      if(!force&&reuse&&fetchedAt&&Date.now()-fetchedAt<DURABLE_REUSE_MS){onSaved?.(reuse.value);const value=Promise.resolve(reuse.value);return {revision:reuse.value.readRevision??0,paired:value,health:value.then(v=>v.health),fieldMap:value.then(v=>v.fieldMap),connectionMap:value.then(v=>v.fieldMap)};}\n      const generation=++fleetRevision,privateRevision=privateSessionRevision;",
+          "count": 1
+        },
+        {
+          "from": "      const publish=(value:FleetSnapshot)=>{if(!current())return;fleetSnapshots.set(key,{value:{...value,readRevision:generation},at:Date.parse(value.readAt)});window.dispatchEvent?.(new Event('cos-fleet-snapshot-updated'));};",
+          "to": "      const publish=(value:FleetSnapshot)=>{if(!current())return;fleetSnapshots.set(key,{value:{...value,readRevision:generation},at:Date.parse(value.readAt)});durableFetchedAt.set(key,Date.now());window.dispatchEvent?.(new Event('cos-fleet-snapshot-updated'));};",
+          "count": 1
+        },
+        {
+          "from": "      },force)).then(value=>{if(!current())throw new OperationsApiError('Your fleet session changed.',409);const accepted={...value,readRevision:generation};fleetSnapshots.set(key,{value:accepted,at:Date.parse(value.readAt)});return accepted;});",
+          "to": "      },force)).then(value=>{if(!current())throw new OperationsApiError('Your fleet session changed.',409);const accepted={...value,readRevision:generation};fleetSnapshots.set(key,{value:accepted,at:Date.parse(value.readAt)});durableFetchedAt.set(key,Date.now());return accepted;});",
           "count": 1
         }
       ]

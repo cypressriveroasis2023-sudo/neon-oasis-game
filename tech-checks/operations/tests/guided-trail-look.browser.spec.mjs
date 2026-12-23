@@ -10,14 +10,15 @@ test('start screen on the real Service home: full width, COS look',async({page})
  const list=page.locator('#wlSvcHome .wl-service-action-list');
  expect(await panel.evaluate(e=>e.nextElementSibling?.classList.contains('wl-service-action-list'))).toBe(true);
  await expect(list).toBeHidden();
- // Big tiles: two across, each a big target with a big icon; the one for IT's handoffs runs the full width
+ // Big tiles (James, 17 Dec 2026): four squares, two across, a big glowing icon centred over the words
  const job=panel.getByRole('button',{name:/Receive a unit/});
- await expect(job).toHaveCSS('text-align','left');
+ await expect(job).toHaveCSS('text-align','center');
  await expect(job).not.toHaveCSS('background-color','rgb(200, 16, 46)');
  const tiles=await panel.locator('.sh-tile').evaluateAll(bs=>bs.map(b=>{const r=b.getBoundingClientRect(),i=b.querySelector('.cl-ico').getBoundingClientRect(),t=getComputedStyle(b.querySelector('strong'));return {key:b.dataset.shTile,w:r.width,h:r.height,icon:i.width,title:parseFloat(t.fontSize)};}));
- expect(tiles.map(t=>t.key)).toEqual(['day','get','truck']);
- for(const t of tiles){expect(t.h).toBeGreaterThanOrEqual(84);expect(t.icon).toBeGreaterThanOrEqual(46);expect(t.title).toBeGreaterThanOrEqual(20);}
- expect(Math.abs(tiles[0].w-tiles[1].w)).toBeLessThan(2);expect(Math.abs(tiles[1].w-tiles[2].w)).toBeLessThan(2);
+ expect(tiles.map(t=>t.key)).toEqual(['day','get','truck','more']);
+ for(const t of tiles){expect(t.h).toBeGreaterThanOrEqual(170);expect(t.icon).toBeGreaterThanOrEqual(72);expect(t.title).toBeGreaterThanOrEqual(18);}
+ for(const t of tiles)expect(Math.abs(t.w-tiles[0].w)).toBeLessThan(2);
+ expect(tiles[0].w).toBeLessThan(200); // two across on a 390 phone
  // the older buttons for the same jobs step aside (the tiles press them), and My truck's count shows on its tile
  await expect(page.locator('#wlSvcHome [data-cos-my-truck]')).toBeHidden();
  await expect(page.locator('#wlSvcHome [data-cos-ticketfree-returns]')).toBeHidden();
@@ -49,21 +50,37 @@ test('IT phone home: every button has its COS icon, none red, no emoji',async({p
   // the seeded handoff has not been signed for: the tile says so with a number
   await expect(board.locator('[data-sh-tile="waiting"] .sh-badge')).toHaveText('1');
   await expect(board.locator('[data-sh-tile="waiting"]')).toContainText('1 not signed yet');
-  await expect(page.getByRole('button',{name:'Fleet map & troubleshooting',exact:true})).toBeVisible();
+  // only the tiles: the old view buttons and the empty handoff box are out of sight; Fleet map is in More tools
+  await expect(page.locator('#cosITDailyHost .cos-it-handoff-actions')).toBeHidden();
+  await expect(page.locator('#cosITDailyHost .tc-transfer')).toBeHidden();
   await page.waitForTimeout(300);
   const report=await page.locator('#view-it button:visible').evaluateAll(bs=>bs.map(b=>({t:b.textContent.trim().slice(0,40),icon:!!b.querySelector('.cl-ico svg,.sh-icon svg'),emoji:/\p{Extended_Pictographic}/u.test(b.textContent),bg:getComputedStyle(b).backgroundColor,close:b.classList.contains('sh-close')})));
   expect(report.filter(r=>!r.icon&&!r.close)).toEqual([]);
   expect(report.filter(r=>r.emoji)).toEqual([]);
   expect(report.filter(r=>r.bg==='rgb(200, 16, 46)')).toEqual([]);
-  await expect(board.getByRole('button',{name:/Check out a unit/})).toHaveCSS('flex-direction','row');
+  await expect(board.getByRole('button',{name:/Check out a unit/})).toHaveCSS('flex-direction','column');
+  expect(await board.locator('.sh-tile').evaluateAll(bs=>bs.map(b=>b.dataset.shTile))).toEqual(['out','in','waiting','more']);
   await expect(page.locator('.tc-transfer')).not.toHaveCSS('background-color','rgb(23, 23, 23)');
   if(process.env.SH_SHOTS)await page.screenshot({path:process.env.SH_SHOTS+'/real-it-home.png',fullPage:true});
+  await board.getByRole('button',{name:/More tools/}).click();
+  await expect(page.getByRole('button',{name:/Fleet map & troubleshooting/})).toBeVisible();
+  if(process.env.SH_SHOTS)await page.screenshot({path:process.env.SH_SHOTS+'/real-it-more.png'});
+  await page.locator('.sh-sheet .sh-close').click();
   // The guided Next is the gold COS button, not red
   await page.locator('[data-cos-start-here]').getByRole('button',{name:/Check out a unit/}).click();
   const next=page.getByRole('button',{name:'Next',exact:true});
   await expect(next).toBeVisible();
   expect(await next.evaluate(b=>getComputedStyle(b).backgroundImage)).toContain('gradient');
   if(process.env.SH_SHOTS)await page.screenshot({path:process.env.SH_SHOTS+'/real-it-step.png'});
+  // Step 1 is two big answer tiles side by side; one tap answers it and goes on to step 2 by itself
+  const opts=page.locator('.tc-phone-options.g-on button');
+  await expect(opts).toHaveCount(2);
+  const boxes=await opts.evaluateAll(bs=>bs.map(b=>{const r=b.getBoundingClientRect();return {x:r.x,y:r.y,h:r.height};}));
+  expect(Math.abs(boxes[0].y-boxes[1].y)).toBeLessThan(2);expect(boxes[0].h).toBeGreaterThanOrEqual(110);
+  const stepName=page.locator('.tc-guide-name');const first=await stepName.textContent();
+  await opts.first().click();
+  await expect(stepName).not.toHaveText(first);
+  if(process.env.SH_SHOTS)await page.screenshot({path:process.env.SH_SHOTS+'/real-it-step2.png'});
  }finally{await f.close();}
 });
 

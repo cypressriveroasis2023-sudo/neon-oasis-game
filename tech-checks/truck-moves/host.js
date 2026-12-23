@@ -1,7 +1,7 @@
 // "My truck" for Service techs, on the phone: what is on my truck against the standard,
 // units coming to me, units IT gave me, and giving a unit to another tech.
 // One question per screen, big buttons. The server checks everything again.
-import {truckClient, myUnits} from './client.js?v=truck-extras-v1';
+import {truckClient, myUnits, STOCK, TYPES} from './client.js?v=truck-count-v1';
 import {openTicketfreeReturns} from '../ticketfree-returns/host.js';
 import {deviceDraft, transferJpeg} from '../transfers/client.js';
 import {isPhoneSurface} from '../transfers/model.js';
@@ -36,7 +36,7 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
   const refresh = button('↻', () => void load(), 'tm-icon'); refresh.setAttribute('aria-label', 'Refresh');
   bar.append(node('div', 'CAMERAS ONSITE', 'tm-brand'), refresh, closeButton);
   dialog.append(bar, status, body); document.body.append(dialog);
-  let alive = true, busy = false, data = null, flow = null;
+  let alive = true, busy = false, data = null, flow = null, tally = null;
   const drafts = new Map();
   const draftKey = slot => 'truck-moves:v1:' + client.actor + ':' + slot;
   function remember(slot, state) {
@@ -74,6 +74,10 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
         if (d && Array.isArray(d.photos) && d.photos.every(p => p instanceof Blob)) drafts.set(slot, d);
       } catch { failed = true; }
     }));
+    try {
+      const key = draftKey('count'), d = await draftOperation(key, () => deviceDraft(key));
+      if (valid() && !drafts.has('count') && d && Array.isArray(d.units) && d.units.every(u => u && u.photo instanceof Blob)) drafts.set('count', d);
+    } catch { failed = true; }
     const g = drafts.get('give');
     if (g && (data.sent.some(m => m.id === g.move) || data.recent.some(m => m.id === g.move))) await removeDraft('give');
     return failed;
@@ -102,13 +106,17 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
     let failed;
     if (!(await run('Loading your truck…', async () => {
       data = await client.read();
+      try { tally = await client.countState(); } catch { tally = null; }
       failed = await readDrafts();
+      if (tally && !tally.needed && drafts.has('count')) await removeDraft('count');
       return data;
     }))) return;
     if (!valid()) return;
     flow = null;
     const incoming = prior?.startsWith('take:') && data.coming.find(m => 'take:' + m.id === prior);
-    if (prior === 'give' && drafts.has('give')) startGive(drafts.get('give'));
+    if (prior === 'count' && tally?.needed) startCount(drafts.get('count'));
+    else if (initialTask === 'count') { if (tally?.needed) startCount(drafts.get('count')); else render(); }
+    else if (prior === 'give' && drafts.has('give')) startGive(drafts.get('give'));
     else if (incoming && drafts.has(prior)) startTake(incoming, drafts.get(prior));
     else if (initialTask === 'give' && myUnits(data).length && data.techs.length) startGive(drafts.get('give'));
     else render();
@@ -145,8 +153,11 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
     body.replaceChildren();
     if (!data) return;
     if (flow) { flow.render(); draftStatus(); return; }
+    if (initialTask === 'count') return showCountDone();
     if (initialTask) return showTask();
     body.append(node('h1', 'My truck', 'tm-title'));
+    if (tally?.needed) body.append(countCard());
+    else if (tally?.countedAt) body.append(node('p', 'Truck counted ' + countDay(tally.countedAt) + '. ' + plural(tally.counted?.units.length || 0, 'unit') + ' listed.', 'tm-note tm-counted'));
     for (const m of data.coming) {
       const card = node('section', '', 'tm-card tm-alert');
       card.append(node('h2', first(m.from) + ' is giving you ' + unitName(m)), node('p', 'It goes on your truck when you check it and sign.'));
@@ -177,6 +188,15 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
       grid.append(tile);
     }
     body.append(grid);
+    if (data.held.length) {
+      const card = node('section', '', 'tm-card');
+      card.setAttribute('aria-label', 'Also with you');
+      card.append(node('h2', 'Also with you'), node('p', 'You signed for these from IT. They are not part of the truck count.'));
+      const tags = node('div', '', 'tm-tags');
+      for (const u of data.held) tags.append(node('span', unitName(u), 'tm-tag'));
+      card.append(tags);
+      body.append(card);
+    }
     const units = myUnits(data);
     const manage = node('section', '', 'tm-card');
     manage.append(node('h2', 'Manage truck equipment'), node('p', 'Add from IT, return unused equipment to the shop, or hand it to another tech.'));
@@ -252,6 +272,191 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
       body.append(row, node('p', state.photos.length + ' photo' + (state.photos.length > 1 ? 's' : '') + ' taken', 'tm-note'));
       body.append(button('Next', onNext, 'tm-big tm-go'));
     }
+  }
+
+  // ------------------------------------------------------------- count my truck (the restart)
+  // James, 23 Dec 2026: "have the techs verify the units on the truck and all other equipment and start from the
+  // beginning". The trucks were cleared in the app; each tech lists what is really on the truck, one thing per
+  // screen: every unit with its own photo, SIM cards, batteries, then signs. That list is the new start.
+  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const countDay = at => { const d = new Date(at); return Number.isFinite(d.getTime()) ? d.toLocaleDateString('en-US', {timeZone: 'America/Chicago', month: 'short', day: 'numeric'}) : ''; };
+  function countCard() {
+    const card = node('section', '', 'tm-card tm-alert tm-count-card');
+    const saved = drafts.get('count');
+    card.append(node('h2', 'Count your truck'),
+      node('p', 'The truck lists were cleared for a fresh start. List what is really on your truck: every unit with a photo, SIM cards and batteries. Then sign.'));
+    card.append(button(saved ? 'Keep counting (' + plural(saved.units.length, 'unit') + ' so far)' : 'Start the count', () => startCount(saved), 'tm-big tm-go'));
+    if (saved) card.append(button('Start the count over', async () => { await removeDraft('count'); if (valid()) render(); }, 'tm-small'));
+    return card;
+  }
+  function showCountDone() {
+    body.append(node('h1', tally?.needed ? 'Truck count' : 'Your truck count is in', 'tm-title'));
+    if (tally?.needed) body.append(countCard());
+    else if (tally?.counted) {
+      const tags = node('div', '', 'tm-tags');
+      for (const u of tally.counted.units) tags.append(node('span', unitName(u), 'tm-tag'));
+      body.append(node('p', tally.counted.units.length ? 'On your truck:' : 'No camera units on your truck.'), tags,
+        node('p', 'To change it, use Receive a unit or Move or return a unit.', 'tm-note'));
+    } else body.append(node('p', 'There is no truck count to do right now.'));
+    body.append(button('Back to Tech Check', close, 'tm-small'));
+  }
+  function startCount(saved) {
+    const slot = 'count';
+    const c = {id: uuid(), units: [], sims: ['', '', ''], stock: {}, note: '', at: 'units', add: null, ...saved, signature: newSignature()};
+    const redraw = () => { render(); remember(slot, c); };
+    const total = 5;
+    const simClean = v => String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+    const unitRows = () => {
+      const list = node('div', '', 'tm-count-list');
+      for (const u of c.units) {
+        const row = node('div', '', 'tm-count-row');
+        const img = node('img'); img.alt = 'Photo of ' + unitName(u); img.dataset.draftPhoto = ''; img.src = URL.createObjectURL(u.photo);
+        const text = node('div', '', 'tm-count-text'); text.append(node('strong', unitName(u)));
+        if (!u.known) text.append(node('small', 'Not on the COS list. James will see it.'));
+        row.append(img, text, button('Take off', () => { c.units = c.units.filter(x => x.line !== u.line); redraw(); }, 'tm-small'));
+        row.lastChild.setAttribute('aria-label', 'Take ' + unitName(u) + ' off the count');
+        list.append(row);
+      }
+      return list;
+    };
+    const backToList = () => { c.add = null; redraw(); };
+    function addUnit() {
+      const a = c.add;
+      if (!a.type) {
+        step(1, total, 'What kind of unit?', backToList);
+        const grid = node('div', '', 'tm-kinds');
+        for (const type of TYPES) grid.append(button(type, () => { a.type = type; redraw(); }, 'tm-big tm-pick tm-kind'));
+        body.append(grid);
+      } else if (!a.checked) {
+        step(1, total, 'What number is on the ' + a.type + '?', () => { a.type = ''; a.tag = ''; redraw(); });
+        const input = node('input'); input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'off'; input.maxLength = 40; input.value = a.tag || ''; input.className = 'tm-number';
+        input.placeholder = 'Like 012'; input.setAttribute('aria-label', a.type + ' number');
+        const next = button('Next', () => check(), 'tm-big tm-go');
+        const gate = () => { next.disabled = !input.value.trim(); };
+        input.addEventListener('input', () => { a.tag = input.value; a.problem = ''; gate(); });
+        input.addEventListener('keydown', e => { if (e.key === 'Enter' && input.value.trim()) { e.preventDefault(); void check(); } });
+        body.append(node('p', 'Read it off the unit itself, not from memory.', 'tm-note'), input);
+        if (a.problem) body.append(node('p', a.problem, 'tm-card tm-alert'));
+        body.append(next); gate();
+        if (!isPhoneSurface()) input.focus();
+        async function check() {
+          let found = null;
+          const ok = await run('Checking ' + a.type + ' ' + input.value.trim() + '…', async () => { found = await client.countCheck(a.type, input.value.trim()); });
+          if (!valid() || !ok || !found) return;
+          tell('');
+          if (c.units.some(u => u.type === found.type && u.tag === found.tag)) a.problem = unitName(found) + ' is already in your count.';
+          else if (found.blocked) a.problem = found.blocked;
+          else { a.tag = found.tag; a.known = found.known; a.checked = true; a.sure = found.known; a.problem = ''; }
+          redraw();
+        }
+      } else if (!a.sure) {
+        step(1, total, 'Is ' + a.type + ' ' + a.tag + ' right?', () => { a.checked = false; redraw(); });
+        body.append(node('p', 'COS does not have a ' + a.type + ' with the number ' + a.tag + '. Look at the unit again.', 'tm-card tm-alert'),
+          button('Yes, the unit says ' + a.tag, () => { a.sure = true; redraw(); }, 'tm-big tm-go'),
+          button('Fix the number', () => { a.checked = false; redraw(); }, 'tm-big tm-pick'));
+      } else {
+        step(1, total, 'Take a photo of ' + a.type + ' ' + a.tag, () => { a.checked = false; a.sure = false; redraw(); });
+        body.append(node('p', 'Show the unit number in the photo.', 'tm-note'));
+        const input = node('input'); input.type = 'file'; input.accept = 'image/*'; input.setAttribute('capture', 'environment'); input.className = 'tm-file';
+        input.setAttribute('aria-label', 'Photo of ' + a.type + ' ' + a.tag);
+        const take = node('label', '', 'tm-big tm-photo'); take.append(node('span', 'Take the photo'), input);
+        input.addEventListener('change', async () => {
+          if (busy || !input.files.length) return; busy = true; tell('Saving the photo…');
+          try {
+            const photo = await transferJpeg(input.files[0]);
+            if (!valid()) return;
+            c.units.push({line: uuid(), type: a.type, tag: a.tag, known: a.known === true, photo}); c.add = null;
+            tell(a.type + ' ' + a.tag + ' is in your count.');
+          } catch (e) { tell(e.message, true); }
+          finally { busy = false; if (valid()) redraw(); }
+        });
+        body.append(take);
+      }
+    }
+    flow = {slot, render() {
+      if (c.at === 'units' && c.add) return addUnit();
+      if (c.at === 'units') {
+        step(1, total, 'Camera units on your truck', () => { flow = null; render(); });
+        body.append(node('p', c.units.length ? plural(c.units.length, 'unit') + ' so far. Add every camera unit on the truck.' : 'Add every camera unit that is on your truck right now, one at a time.', 'tm-note'));
+        if (c.units.length) body.append(unitRows());
+        const add = button(c.units.length ? 'Add another unit' : 'Add a unit', () => { c.add = {type: '', tag: ''}; tell(''); redraw(); }, 'tm-big ' + (c.units.length ? 'tm-pick' : 'tm-go'));
+        if (c.units.length >= 24) { add.disabled = true; add.title = 'Tell James about any more.'; }
+        body.append(add);
+        if (c.units.length) body.append(button('That is every unit. Next', () => { c.at = 'sims'; tell(''); redraw(); }, 'tm-big tm-go'));
+        else body.append(button('No camera units on my truck', () => { c.at = 'sims'; tell(''); redraw(); }, 'tm-big tm-pick'));
+      } else if (c.at === 'sims') {
+        step(2, total, 'SIM cards on your truck', () => { c.at = 'units'; redraw(); });
+        body.append(node('p', 'Type the long number printed on each spare SIM card. Leave a box empty if you have fewer than three.', 'tm-note'));
+        const next = button('Next', () => { c.at = 'stock'; redraw(); }, 'tm-big tm-go');
+        const warn = node('p', '', 'tm-note tm-warn'); warn.setAttribute('aria-live', 'polite');
+        const gate = () => {
+          const typed = c.sims.map(simClean).filter(Boolean), bad = typed.find(v => v.length < 8 || v.length > 24), twice = typed.find((v, i) => typed.indexOf(v) !== i);
+          warn.textContent = bad ? 'SIM number ' + bad + ' is too short or too long. Type the whole number on the card.' : twice ? 'The same SIM number is in two boxes.' : '';
+          next.disabled = Boolean(bad || twice);
+        };
+        c.sims.forEach((value, i) => {
+          const label = node('label', 'SIM card ' + (i + 1), 'tm-field');
+          const input = node('input'); input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'off'; input.maxLength = 30; input.value = value; input.className = 'tm-number';
+          input.addEventListener('input', () => { c.sims[i] = input.value; gate(); remember(slot, c); });
+          label.append(input); body.append(label);
+        });
+        body.append(warn, next); gate();
+      } else if (c.at === 'stock') {
+        step(3, total, 'Batteries on your truck', () => { c.at = 'sims'; redraw(); });
+        body.append(node('p', 'Count each kind. Tap 0 if you have none.', 'tm-note'));
+        const next = button('Next', () => { c.at = 'note'; redraw(); }, 'tm-big tm-go');
+        const gate = () => { next.disabled = !STOCK.every(([key]) => Number.isInteger(c.stock[key])); };
+        for (const [key, name] of STOCK) {
+          const row = node('div', '', 'tm-stock');
+          const input = node('input'); input.type = 'text'; input.inputMode = 'numeric'; input.maxLength = 3; input.className = 'tm-number'; input.setAttribute('aria-label', name);
+          input.value = Number.isInteger(c.stock[key]) ? String(c.stock[key]) : '';
+          const set = n => { c.stock[key] = Math.max(0, Math.min(999, n)); input.value = String(c.stock[key]); gate(); remember(slot, c); };
+          input.addEventListener('input', () => { const v = input.value.replace(/\D/g, ''); if (v !== input.value) input.value = v; if (v === '') delete c.stock[key]; else c.stock[key] = Number(v); gate(); remember(slot, c); });
+          const less = button('−', () => set((c.stock[key] || 0) - 1), 'tm-step-button'), more = button('+', () => set((Number.isInteger(c.stock[key]) ? c.stock[key] : -1) + 1), 'tm-step-button');
+          less.setAttribute('aria-label', 'One fewer ' + name); more.setAttribute('aria-label', 'One more ' + name);
+          const controls = node('div', '', 'tm-stock-set'); controls.append(less, input, more);
+          row.append(node('strong', name), controls); body.append(row);
+        }
+        body.append(next); gate();
+      } else if (c.at === 'note') {
+        step(4, total, 'Anything else on the truck?', () => { c.at = 'stock'; redraw(); });
+        const note = node('textarea'); note.rows = 4; note.maxLength = 500; note.value = c.note;
+        note.placeholder = 'Optional. Other equipment, missing parts, or anything James should know.'; note.setAttribute('aria-label', 'Anything else on the truck');
+        note.addEventListener('input', () => { c.note = note.value; remember(slot, c); });
+        body.append(note, button('Next', () => { c.at = 'sign'; redraw(); }, 'tm-big tm-go'));
+      } else {
+        step(5, total, 'Check your count and sign', () => { c.at = 'note'; redraw(); });
+        const sims = c.sims.map(simClean).filter(Boolean);
+        const sum = node('div', '', 'tm-card tm-count-sum');
+        sum.append(node('h2', plural(c.units.length, 'camera unit')));
+        if (c.units.length) { const tags = node('div', '', 'tm-tags'); for (const u of c.units) tags.append(node('span', unitName(u), 'tm-tag')); sum.append(tags); }
+        sum.append(node('p', plural(sims.length, 'SIM card') + (sims.length ? ': ending ' + sims.map(v => v.slice(-4)).join(', ') : '')),
+          node('p', 'Batteries: ' + STOCK.map(([key, name]) => c.stock[key] + ' ' + name).join(' · ')));
+        if (c.note.trim()) sum.append(node('p', 'Note: ' + c.note.trim()));
+        body.append(sum);
+        const sign = button('Sign and send my count', () => submitCount(), 'tm-big tm-go');
+        const ready = () => { sign.disabled = !(c.signature.confirmed && (c.signature.method === 'typed' ? c.signature.typedName.trim() : hasSignatureInk(c.signature))); };
+        body.append(createDailySignoff({state: c.signature, actorName: data.me.name, isBusy: () => busy, onChange: ready,
+          statementText: 'I looked at my truck today. This list is every camera unit, SIM card and battery on it, and the photos show the units.',
+          signatureGroup: 'tm-signature-count'}), sign);
+        ready();
+      }
+    }};
+    async function submitCount() {
+      const same = v => String(v || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      // Checked here first so no photo is sent for a count the server would refuse; the server checks it again.
+      if (c.signature.method === 'typed' && same(c.signature.typedName) !== same(data.me.name)) return tell('Type your full name exactly as it shows: ' + data.me.name, true);
+      const ok = await run('Sending your count…', async () => {
+        if (c.signature.method === 'drawn' && !c.signature.blob) c.signature.blob = await signatureJpeg(c.signature);
+        tally = await client.countSubmit({id: c.id, units: c.units, sims: c.sims.map(simClean).filter(Boolean),
+          stock: Object.fromEntries(STOCK.map(([key]) => [key, c.stock[key]])), note: c.note.trim(), signature: c.signature});
+        await removeDraft(slot);
+        return client.read();
+      });
+      if (ok && valid()) { flow = null; render(); tell('Your truck count is saved. ' + plural(c.units.length, 'unit') + ' on your truck.'); }
+    }
+    if (saved) redraw(); else render();
+    tell('');
   }
 
   // ------------------------------------------------------------- give
@@ -398,7 +603,7 @@ function sync() {
     mounted = button('🚚 My truck', () => { closePanel?.(); closePanel = openMyTruck(s.c, {onChange: () => { lastCount = 0; void count(); }}); }, 'tm-launch');
     mounted.dataset.cosMyTruck = '';
     mounted.addEventListener('techcheck:truck-task', e => {
-      if (!['give', 'take', 'add'].includes(e.detail) || scope()?.id !== s.id) return;
+      if (!['give', 'take', 'add', 'count'].includes(e.detail) || scope()?.id !== s.id) return;
       closePanel?.();
       closePanel = openMyTruck(s.c, {initialTask:e.detail,onChange:() => { lastCount = 0; void count(); }});
     });
@@ -412,14 +617,16 @@ async function count() {
   counting = true; lastCount = Date.now();
   try {
     const d = await truckClient(s.c).read();
+    const due = await truckClient(s.c).countState().then(t => t.needed, () => false);
+    if (b.dataset.cosTruckCount !== (due ? 'due' : 'no')) { b.dataset.cosTruckCount = due ? 'due' : 'no'; window.dispatchEvent(new CustomEvent('techcheck:truck-count', {detail: {actor: s.id, due}})); }
     const waiting = d.coming.length + d.fromIt.length, short = d.kinds.filter(k => k.have < k.required).length;
-    b.textContent = '🚚 My truck' + (waiting ? ' — ' + waiting + ' to sign for' : short ? ' — short ' + short : '');
-    b.classList.toggle('tm-launch-alert', waiting > 0);
+    b.textContent = '🚚 My truck' + (due ? ' — count your truck' : waiting ? ' — ' + waiting + ' to sign for' : short ? ' — short ' + short : '');
+    b.classList.toggle('tm-launch-alert', waiting > 0 || due);
   } catch { /* the button still opens; the screen shows the error */ }
   finally { counting = false; }
 }
 if (typeof document !== 'undefined') {
-  const css = node('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=truck-extras-v1', import.meta.url).href; document.head.append(css);
+  const css = node('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=truck-count-v1', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => { lastCount = 0; schedule(); });

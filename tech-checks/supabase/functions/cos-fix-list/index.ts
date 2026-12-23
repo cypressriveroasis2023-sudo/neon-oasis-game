@@ -7,8 +7,12 @@
 //   refresh  -> public.cos_fix_refresh_v1: asks mHelp, Star4Live/VCC, Recon and the camera sweep for a reading now
 //   release  -> Operations cos-fix-holds release: clears one hold for that exact current mHelp name, then logs it
 //   log      -> public.cos_fix_log_v1: what a Continue found
+//   trackers -> Operations cos-fix-holds trackers: the Unknown Field Snipers/CAMVs, each ready to link or with what is missing
+//   link_trackers (Owner only) -> Operations cos-fix-holds link_trackers: saves the links the server still offers, then logs
+//              (James, 15 Dec 2026: "there should be a button where i can push it and it fixes what the issues are")
 // Nothing is ever written to mHelpDesk, VCC, InHand or Reconeyez.
-import {allowed, readFixAsk, actorName, type Profile} from './rules.ts';
+import {inventoryProof} from './inventoryProof.ts';
+import {allowed, mayLink, readFixAsk, actorName, type Profile} from './rules.ts';
 
 const OPS_HOLDS = 'https://tughscoxralhofrckvxy.supabase.co/functions/v1/cos-fix-holds';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
@@ -76,12 +80,65 @@ export function createFixList(o: {getEnv: (n: string) => string | undefined; fet
         try { mhelpHolds = (await holds({action: 'list'}))?.items ?? null; } catch (e) { holdsError = (e as Error).message; }
         return reply({contract: 'COS_FIX_LIST_V1', recent, mhelpHolds, holdsError: holdsError || undefined});
       }
+      if (ask.action === 'inventory') {
+        // Same approved-actor check as the other Fix list operations. Never trust client IDs, URLs or counts.
+        await rpc('cos_fix_recent_v1', {p_actor: p.id});
+        const secret = await rpc('cos_vendor_log_secret_v1', {});
+        if (typeof secret !== 'string' || !secret) return reply({error: 'Inventory access is unavailable.'}, 503);
+        const read = async (action: 'run' | 'list' | 'status') => {
+          const path = action === 'list' ? 'cos-mhelp-field-list' : 'cos-mhelp-inventory-sync';
+          const r = await request('https://tughscoxralhofrckvxy.supabase.co/functions/v1/' + path, {
+            method: 'POST', redirect: 'error', headers: {'Content-Type':'application/json', 'x-camera-cron-secret':secret},
+            body: JSON.stringify({action}), signal: AbortSignal.timeout(action === 'run' ? 125000 : 12000),
+          });
+          if (!r.ok) throw Error('mHelp could not confirm the inventory. Try again later.');
+          return await r.json();
+        };
+        try {
+          const started = Date.now();
+          const run = await read('run');
+          if (run?.state === 'deferred' || run?.state === 'paused') {
+            const error = run.reason === 'inventory_read_in_progress' ? 'Another inventory check is running. Try again in a minute.'
+              : run.reason === 'source_rate_limited' ? 'mHelp is limiting requests. Try again later.' : 'The mHelp inventory check is paused.';
+            return reply({error}, 409);
+          }
+          if (run?.state !== 'current' || run.sourceActivated !== true || !/^[a-f0-9]{64}$/.test(run.sourceSha256))
+            return reply({error: 'mHelp did not accept a complete inventory.'}, 409);
+          const [list, status] = await Promise.all([read('list'), read('status')]);
+          const at = Date.parse(status?.lastSuccessAt);
+          if (status?.enabled !== true || status.errorCode || !Number.isFinite(at) || at < started || at > Date.now()+5000 ||
+              status.sourceSha256 !== run.sourceSha256 || list?.sourceSha256 !== run.sourceSha256 ||
+              list.contract !== 'cos-mhelp-field-list-v1' || list.portalId !== '224643' || list.complete !== true)
+            return reply({error: 'The inventory changed during verification. Check again.'}, 409);
+          const proof = await inventoryProof(list.records, 'source');
+          if (proof.total !== list.recordCount || proof.total !== run.summary?.total ||
+              proof.field !== run.summary.field || proof.shop !== run.summary.shop)
+            return reply({error: 'The mHelp totals disagree. Check again.'}, 409);
+          return reply({contract:'COS_INVENTORY_CHECK_V1', sourceSha256:run.sourceSha256, checkedAt:status.lastSuccessAt, ...proof});
+        } catch {
+          return reply({error:'The complete mHelp list could not be verified. Try again later.'}, 503);
+        }
+      }
       if (ask.action === 'refresh') return reply(await rpc('cos_fix_refresh_v1', {p_actor: p.id}));
       if (ask.action === 'release') {
         await rpc('cos_fix_recent_v1', {p_actor: p.id}); // approved account first, before anything is written
         const done = await holds({action: 'release', productId: ask.productId, unitNumber: ask.unitNumber, by: name});
         await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: 'mhelp_hold', p_key: 'hold:' + ask.productId, p_unit: ask.unitNumber,
           p_result: 'released', p_detail: {productId: ask.productId, already: done?.already === true}}).catch(() => null);
+        return reply(done);
+      }
+      if (ask.action === 'trackers') {
+        await rpc('cos_fix_recent_v1', {p_actor: p.id});
+        return reply(await holds({action: 'trackers'}));
+      }
+      if (ask.action === 'link_trackers') {
+        if (!mayLink(p)) return reply({error: 'Only the COS Owner can confirm tracker links.'}, 403);
+        await rpc('cos_fix_recent_v1', {p_actor: p.id}); // approved account first, before anything is written
+        const done = await holds({action: 'link_trackers', links: ask.links, by: name});
+        const saved = Array.isArray(done?.savedProductIds) ? done.savedProductIds.filter((x: unknown) => typeof x === 'string').slice(0, 200) : [];
+        await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: 'tracker_link', p_key: 'trackers:' + new Date().toISOString().slice(0, 16),
+          p_unit: saved.length + ' linked', p_result: saved.length ? 'applied' : 'not_fixed',
+          p_detail: {saved: saved.length, asked: ask.links.length, productIds: saved.slice(0, 60)}}).catch(() => null);
         return reply(done);
       }
       return reply(await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: ask.kind, p_key: ask.key, p_unit: ask.unit,

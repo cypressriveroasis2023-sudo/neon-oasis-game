@@ -11,11 +11,28 @@
 //   clip    {camera_id, begin, seconds} -> MP4 of the recording, max 55 s, saved privately, link for 7 days
 //                                          (fast replay first, normal speed if the camera refuses it; real picture size)
 //   clips   {unit}                      -> clips already pulled for this unit (last 30 days), fresh 2-hour links
+//   requests {}                         -> footage requests (clips pulled under a request name, last 60 days), 7-day links
+//   clip also takes {case}: the footage request the clip belongs to (James, 12 Dec 2026: "an area where I can
+//   investigate"); saved as case_label 'req:<name>'. Without it the clip is a plain Camera Desk pull, as before.
+//   clip also takes {to}: 'phone' sends the MP4 straight back and keeps nothing (James, 13 Dec 2026: "use the person's
+//   phone to offload things and not the program itself. I don't want to keep anything unless we have to and then we use
+//   Drive"); 'drive' saves it in his Google Drive, folder "COS Footage" / <request name>, and lists it under the request.
+//   Without {to} the old behaviour (private storage, 7-day link) stays for phones still on the old screen.
+//   look    {want, frames:[{key,jpeg}]} -> scores 0-100 per still against what the person is looking for (13 Dec 2026, James:
+//                                          "guy stealing a box. Cos would look for that in the footage"). Up to 8 stills,
+//                                          made on the phone; nothing is kept. Claude if ANTHROPIC_API_KEY is set, else OpenAI.
+//   alarms  {site, also?:[...], hours?}  -> the site's Watchful alarms and what was done about each (police called, guard,
+//                                          talk-down, keyholder), newest first, up to 72 h (13 Dec 2026, James: "Mario trying to
+//                                          figure out if we dispatched on them ... I need to be able to get it"). READ ONLY in
+//                                          Watchful (GET), nothing kept. Answers {site, alarms} or {maybe:[sites]} to choose.
 // The camera allows one playback session at a time, so one clip per request.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CAM_PORTS, get, guarded, INFO, login, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
 import { pullClip, toMp4 } from './clip.ts';
 import { avcSize, hevcSize } from './sps.ts';
+import { cleanFrames, cleanWant, lookFor, lookForClaude } from './look.ts';
+import { alarmWindow, pickSite, siteAlarms, watchfulSites } from './alarms.ts';
+import { cameraFailure } from './errors.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -23,6 +40,8 @@ const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io', 'https://cos-vision-integration-preview.pages.dev']);
 const BUCKET = 'incident-review';
 const MAX_CLIP_S = 55, MAX_SEARCH_S = 24 * 3600;
+/** A footage request's name: letters, digits and simple punctuation, at most 80 characters. */
+const caseName = (v: unknown) => String(v ?? '').replace(/[^\p{L}\p{N} .,#&()/:'-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
 const norm = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function headers(request: Request): Headers {
@@ -32,6 +51,7 @@ function headers(request: Request): Headers {
     h.set('Access-Control-Allow-Origin', origin);
     h.set('Access-Control-Allow-Headers', 'authorization, content-type');
     h.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    h.set('Access-Control-Expose-Headers', 'x-clip');
     h.set('Vary', 'Origin');
   }
   return h;
@@ -79,12 +99,6 @@ function address(c: Cam, known: number | null = null) {
   if (!CAM_PORTS.includes(port)) throw new Error('COS has no port for this camera.');
   return { host, port };
 }
-const plainError = (e: unknown) => {
-  const m = String((e as Error)?.message || e);
-  if (/refused|timed? ?out|abort|unreachable|connect/i.test(m)) return 'The camera did not answer. It may be offline or its router may be down.';
-  if (/login refused|digest/i.test(m)) return 'The camera refused the stored COS login.';
-  return m.slice(0, 200);
-};
 
 /** Sign in to a recorder: the saved password it is known to take (camera_login_hints) if any, else the stored one and
  *  then its spares, one try each and only after a refusal. */
@@ -103,21 +117,131 @@ async function recSignIn(db: any, id: number, host: string, port: number) {
   throw last ?? new Error('login refused');
 }
 
+/* Google Drive, on the Operations Manager's own Google account (the same sign-in the Tech Check handoff archive uses).
+   Only folders and files this app made are used: "COS Footage" (appProperties cos=footage-root), one folder per request. */
+async function driveToken(): Promise<string> {
+  const c = ['TECHCHECK_GOOGLE_CLIENT_ID', 'TECHCHECK_GOOGLE_CLIENT_SECRET', 'TECHCHECK_GOOGLE_REFRESH_TOKEN'].map(n => String(Deno.env.get(n) || ''));
+  if (c.some(v => !v)) throw new Error('drive: Google is not connected in COS.');
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: c[0], client_secret: c[1], refresh_token: c[2], grant_type: 'refresh_token' }), signal: AbortSignal.timeout(20000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error('drive: the Google connection needs reconnecting.');
+  return j.access_token;
+}
+async function driveApi(tok: string, url: string, init: RequestInit = {}) {
+  const r = await fetch(url, { ...init, headers: { Authorization: 'Bearer ' + tok, ...(init.headers || {}) }, signal: AbortSignal.timeout(60000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('drive: Google Drive answered ' + r.status + '.');
+  return j;
+}
+async function driveFolder(tok: string, name: string, parent: string | null, prop: Record<string, string>) {
+  const q = [`mimeType='application/vnd.google-apps.folder'`, `trashed=false`, ...Object.entries(prop).map(([k, v]) => `appProperties has { key='${k}' and value='${v.replace(/'/g, "\\'")}' }`)];
+  if (parent) q.push(`'${parent}' in parents`);
+  const found = await driveApi(tok, 'https://www.googleapis.com/drive/v3/files?fields=files(id)&pageSize=1&q=' + encodeURIComponent(q.join(' and ')));
+  if (found.files?.[0]?.id) return found.files[0].id as string;
+  const made = await driveApi(tok, 'https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', appProperties: prop, ...(parent ? { parents: [parent] } : {}) }) });
+  return made.id as string;
+}
+async function driveSave(mp4: Blob, fileName: string, request: string) {
+  const tok = await driveToken();
+  const root = await driveFolder(tok, 'COS Footage', null, { cos: 'footage-root' });
+  const sub = await driveFolder(tok, request, root, { cos: 'footage-request', req: request.slice(0, 100) });
+  const b = 'cos_' + crypto.randomUUID();
+  const meta = JSON.stringify({ name: fileName, parents: [sub], mimeType: 'video/mp4' });
+  const body = new Blob(['--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + b + '\r\nContent-Type: video/mp4\r\n\r\n', mp4, '\r\n--' + b + '--']);
+  const f = await driveApi(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+  return { id: f.id as string, link: (f.webViewLink as string) || 'https://drive.google.com/file/d/' + f.id + '/view' };
+}
+
 Deno.serve(async request => {
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: headers(request) });
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
   if (request.method !== 'POST') return reply({ error: 'Use POST.' }, 405);
   if (!URL_ || !SERVICE) return reply({ error: 'The Camera Desk is unavailable.' }, 503);
-  const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
-  if (!token || token.length > 8192) return reply({ error: 'Sign in to COS to continue.' }, 401);
-  let who: Who | null = null;
-  try { who = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
-  if (!who) return reply({ error: 'The Camera Desk is for COS Owner and IT accounts.' }, 403);
-
   let body: Record<string, unknown> = {};
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
   const action = String(body.action ?? '');
+  const reference = crypto.randomUUID();
+  const diagnostic = (code: string, status: number, cameraId?: number) => {
+    const time = (key: string) => Number.isFinite(Number(body[key])) ? Math.floor(Number(body[key])) : undefined;
+    console.warn(JSON.stringify({event: 'COS_CAMERA_DESK_FAILURE', reference, action: ['alarms','requests','cameras','clips','search','clip','info','look'].includes(action) ? action : 'unknown',
+      cameraId, begin: time('begin'), end: time('end'), seconds: time('seconds'), code, status}));
+  };
+  const failed = (code: string, error: string, status = 502, cameraId?: number) => { diagnostic(code, status, cameraId); return reply({error, code, reference}, status); };
+  const failedCamera = (e: unknown, id: number) => { const f = cameraFailure(e); return failed(f.code, f.message, 502, id); };
+  // the server-held check key may call 'look' and 'alarms' only (for checks; neither reaches a camera)
+  const cronKey = request.headers.get('x-camera-cron-secret');
+  let who: Who | null = null;
+  if (cronKey && (action === 'look' || action === 'alarms')) {
+    const { data: ok } = await db.rpc('verify_camera_health_cron_secret', { candidate: cronKey });
+    if (ok !== true) return reply({ error: 'Forbidden' }, 403);
+    who = { id: 'check', email: 'check' } as Who;
+  } else {
+    const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (!token || token.length > 8192) return reply({ error: 'Sign in to COS to continue.' }, 401);
+    try { who = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
+    if (!who) return reply({ error: 'The Camera Desk is for COS Owner and IT accounts.' }, 403);
+  }
+
+  // ---- Watchful alarms for a site (13 Dec 2026) ----
+  if (action === 'alarms') {
+    const asked = [body.site, ...(Array.isArray(body.also) ? body.also : [])].map((v) => String(v ?? '').slice(0, 160)).filter((v) => v.trim()).slice(0, 6);
+    const pickedId = typeof body.site_id === 'string' && /^[0-9a-f-]{36}$/i.test(body.site_id) ? body.site_id : '';
+    const range = alarmWindow(body);
+    if (!range) return reply({error: 'Pick a Watchful time window in the past, no longer than 72 hours.'}, 400);
+    const hours = (range.end - range.begin) / 3600;
+    if (!asked.length && !pickedId) return reply({ error: 'Pick a customer or unit first.' }, 400);
+    try {
+      const sites = await watchfulSites();
+      const found = pickedId ? { site: sites.find((x) => x.id === pickedId) ?? null, maybe: [] } : pickSite(sites, asked);
+      if (!found.site) return reply({ site: null, maybe: found.maybe, alarms: [], range, complete: false, truncated: false, hours });
+      const read = await siteAlarms(found.site, range);
+      return reply({ site: found.site, hours, ...read, source: 'watchful_incident_records', eventsIncluded: false, clipsIncluded: false, readAt: new Date().toISOString() });
+    } catch (e) {
+      return failed('WATCHFUL_READ_FAILED', 'Watchful could not be read. Its incident records and dispatch status have not been verified.');
+    }
+  }
+
+  // ---- look for it (13 Dec 2026) ----
+  if (action === 'look') {
+    const want = cleanWant(body.want);
+    if (want.length < 3) return reply({ error: 'Say what you are looking for, like "man carrying a box".' }, 400);
+    const frames = cleanFrames(body.frames);
+    if (typeof frames === 'string') return reply({ error: frames }, 400);
+    const claudeKey = Deno.env.get('ANTHROPIC_API_KEY') ?? '', openaiKey = Deno.env.get('OPENAI_API_KEY') ?? '';
+    if (!claudeKey && !openaiKey) return reply({ error: 'Look for it needs an AI key on COS. The Owner can add one (ANTHROPIC_API_KEY or OPENAI_API_KEY) in Tech Check, Edge Functions, Secrets.' }, 503);
+    try {
+      const results = claudeKey
+        ? await lookForClaude(want, frames, claudeKey, Deno.env.get('FOOTAGE_LOOK_CLAUDE_MODEL') || 'claude-sonnet-5-5')
+        : await lookFor(want, frames, openaiKey, Deno.env.get('FOOTAGE_LOOK_MODEL') || Deno.env.get('ONSITE_VISION_MODEL') || 'gpt-5.6-sol');
+      return reply({ results });
+    }
+    catch (e) { console.error('look failed', String((e as Error)?.message || e).slice(0, 400)); return reply({ error: 'COS could not look at these pictures right now. Try again in a minute.' }, 502); }
+  }
+
+  // ---- footage requests (12 Dec 2026) ----
+  if (action === 'requests') {
+    const since = new Date(Date.now() - 60 * 86400_000).toISOString();
+    const { data: rows, error } = await db.from('incident_review_clips').select('id, created_at, camera_device_id, camera, begin_unix, seconds, path, bytes, requested_by_email, case_label, signed_url')
+      .like('case_label', 'req:%').gte('created_at', since).order('created_at', { ascending: false }).limit(400);
+    if (error) return reply({ error: 'Footage requests unavailable right now.' }, 503);
+    const list = rows ?? [];
+    const stored = list.filter(r => !String(r.path).startsWith('drive:'));
+    const { data: signed } = stored.length ? await db.storage.from(BUCKET).createSignedUrls(stored.map(r => r.path), 7 * 86400) : { data: [] };
+    const urlOf = new Map((signed ?? []).filter((x: any) => x?.signedUrl).map((x: any) => [x.path, x.signedUrl]));
+    const clips = [];
+    for (const r of list) {
+      // a clip kept in Drive: its Drive link (path drive:<file id>/<unit>)
+      const drive = String(r.path).startsWith('drive:');
+      const url = drive ? (r as any).signed_url : urlOf.get(r.path);
+      const unit = (drive ? String(r.path).split('/')[1] : String(r.path).split('/')[1])?.replace(/_/g, ' ') ?? '';
+      if (url) clips.push({ id: r.id, at: r.created_at, cameraId: r.camera_device_id, camera: r.camera, begin: r.begin_unix, seconds: r.seconds, bytes: r.bytes,
+        by: r.requested_by_email || null, url, case: String(r.case_label).slice(4), unit, drive });
+    }
+    return reply({ clips });
+  }
 
   // ---- by unit ----
   if (action === 'cameras' || action === 'clips') {
@@ -129,25 +253,26 @@ Deno.serve(async request => {
       .sort((a, b) => String(a.source_metadata?.localIp ?? '').localeCompare(String(b.source_metadata?.localIp ?? '')));
     if (action === 'cameras') {
       const ports = await Promise.all(cams.map(c => knownPort(db, c.id).catch(() => null)));
-      const out: { id: number; name: string; model: string | null; port: number | null }[] = [];
+      const out: { id: number; name: string; model: string | null; port: number | null; discoveryWarning?: string }[] = [];
       for (let i = 0; i < cams.length; i++) {
         const c = cams[i], port = ports[i] ?? (Number(String(c.source_metadata?.localIp ?? '').split('.').pop()) * 100 || null);
         if (!isRecorder(c)) { out.push({ id: c.id, name: c.device_name, model: c.device_model, port }); continue; }
         // a recorder: one entry per channel that has a camera (one sign-in, read only); channel 1 alone if it cannot be read
-        let chans: number[] = [];
+        let chans: number[] = [], discoveryWarning = '';
         try {
           const { host } = address(c, port);
           const s = await recSignIn(db, c.id, host, port ?? 81);
           chans = (((await get(s, REC_CHANNELS)).json?.Data?.DeviceInfos ?? []) as any[])
             .filter(x => String(x?.SerialNumber ?? '').trim()).map(x => Number(x.ID)).filter(n => n >= 1 && n <= 32);
-        } catch { /* listed as channel 1 below */ }
-        for (const n of chans.length ? chans : [1]) out.push({ id: chanId(c.id, n), name: c.device_name + ' · Cam ' + n, model: c.device_model, port });
+        } catch (e) { diagnostic(cameraFailure(e).code, 200, c.id); discoveryWarning = 'The recorder channel list could not be read. Only channel 1 is available to try; the other channels have not been searched.'; }
+        if (!chans.length && !discoveryWarning) discoveryWarning = 'The recorder did not identify its connected channels. Only channel 1 is available to try; the other channels have not been searched.';
+        for (const n of chans.length ? chans : [1]) out.push({ id: chanId(c.id, n), name: c.device_name + ' · Cam ' + n, model: c.device_model, port, ...(discoveryWarning ? {discoveryWarning} : {}) });
       }
       return reply({ cameras: out });
     }
     if (!cams.length) return reply({ clips: [] });
     const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-    const { data: rows, error: e2 } = await db.from('incident_review_clips').select('id, created_at, camera_device_id, camera, begin_unix, seconds, path, bytes, requested_by_email')
+    const { data: rows, error: e2 } = await db.from('incident_review_clips').select('id, created_at, camera_device_id, camera, begin_unix, seconds, path, bytes, requested_by_email, case_label')
       .in('camera_device_id', cams.map(c => c.id)).gte('created_at', since).order('created_at', { ascending: false }).limit(40);
     if (e2) return reply({ error: 'Saved clips unavailable right now.' }, 503);
     // one signing call for every clip (was one call per clip, up to 40 in a row)
@@ -157,7 +282,7 @@ Deno.serve(async request => {
     const clips = [];
     for (const r of list) {
       const url = urlOf.get(r.path);
-      if (url) clips.push({ id: r.id, at: r.created_at, cameraId: r.camera_device_id, camera: r.camera, begin: r.begin_unix, seconds: r.seconds, bytes: r.bytes, by: r.requested_by_email || null, url });
+      if (url) clips.push({ id: r.id, at: r.created_at, cameraId: r.camera_device_id, camera: r.camera, begin: r.begin_unix, seconds: r.seconds, bytes: r.bytes, by: r.requested_by_email || null, url, case: /^req:/.test(String(r.case_label ?? '')) ? String(r.case_label).slice(4) : null });
     }
     return reply({ clips });
   }
@@ -199,7 +324,7 @@ Deno.serve(async request => {
         model: d.DeviceModel ?? null, firmware: d.FirmwareVersion ?? null, hardware: d.HardwareVersion ?? null,
         serial: serial || null, serialMatches: !!serial && serial === String(cam.device_serial ?? '').trim(),
         manufacturer: d.Manufacturer ?? null, mac: d.MAC ?? d.Mac ?? null });
-    } catch (e) { return reply({ error: plainError(e) }, 502); }
+    } catch (e) { return failedCamera(e, asked); }
   }
 
   if (action === 'search') {
@@ -208,22 +333,26 @@ Deno.serve(async request => {
     try {
       const s = await signIn();
       const segs: { begin: number; end: number; motion: boolean }[] = [];
-      let total = 0;
+      let total = 0, complete = true;
       for (let b = begin; b < end; b += 6 * 3600) {           // six-hour asks keep each answer small
         const e = Math.min(end, b + 6 * 3600);
         const r = await get(s, recorder ? recSearch(ch) : SEARCH, `Begin=${b}&End=${e}`);
-        if (r.http !== 200 || !r.json?.Data) throw new Error('The camera would not list its recordings (HTTP ' + r.http + ').');
+        if (r.http !== 200 || !r.json?.Data || (r.json.ResponseCode !== undefined && r.json.ResponseCode !== 0)) throw new Error('The camera would not list its recordings (HTTP ' + r.http + ').');
         const d = r.json.Data;
+        if (!Array.isArray(d.RecordInfos) && d.Nums !== 0 && d.Total !== 0) throw new Error('The camera would not list its recordings (unreadable result).');
+        if (Number(d.Total ?? d.Nums ?? 0) > (d.RecordInfos ?? []).length) complete = false;
         total += Number(d.Total ?? d.Nums ?? 0);
         // camera: RecordType 1 = all-day recording; recorder: 128 = normal, bit 4 (132) = motion
         for (const x of Array.isArray(d.RecordInfos) ? d.RecordInfos : []) {
           const xb = Number(x.Begin), xe = Number(x.End), rt = Number(x.RecordType);
-          if (xb > 0 && xe > xb) segs.push({ begin: xb, end: xe, motion: recorder ? (rt & 4) !== 0 : rt !== 1 });
+          if (Number.isFinite(xb) && Number.isFinite(xe) && xb > 0 && xe > xb) segs.push({ begin: xb, end: xe, motion: recorder ? (rt & 4) !== 0 : rt !== 1 });
+          else complete = false;
         }
       }
       segs.sort((a, b) => a.begin - b.begin);
-      return reply({ camera: camName, begin, end, segments: segs, listed: segs.length, total });
-    } catch (e) { return reply({ error: plainError(e) }, 502); }
+      return reply({ camera: camName, begin, end, segments: segs, listed: segs.length, total, complete,
+        warnings: complete ? [] : ['The camera returned only part of its recording list. Narrow the time window; missing entries have not been checked.'] });
+    } catch (e) { return failedCamera(e, asked); }
   }
 
   if (action === 'clip') {
@@ -252,25 +381,46 @@ Deno.serve(async request => {
         if (!refused(r.stopReason)) break;
       }
       if (!r) throw new Error('login refused');
-      if (refused(r.stopReason)) return reply({ error: 'The camera refused the stored COS login.' }, 502);
-      if (!r.aus.length && /refused|timed? ?out|unreachable|connect/i.test(r.stopReason)) return reply({ error: plainError(r.stopReason) }, 502);
-      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) return reply({ error: 'The camera sent no recorded video for that time. It may not have been recording then.' }, 404);
+      if (refused(r.stopReason)) return failedCamera(r.stopReason, asked);
+      if (!r.aus.length && /refused|timed? ?out|unreachable|connect/i.test(r.stopReason)) return failedCamera(r.stopReason, asked);
+      /* 13 Dec 2026 (James, Helios 020: "This doesn't work"): the camera said yes to the replay and then sent nothing; the Wall
+         gets no live picture from that unit either. That is the unit's router not passing video, not a missing recording. */
+      if (!r.aus.length && /stopped sending/i.test(r.stopReason) && /200 OK/.test(r.playHead))
+        return failed('CAMERA_VIDEO_TRANSFER_FAILED', 'The camera accepted playback but sent no usable video. The video connection or requested recording needs checking; this does not prove the recording is absent.', 502, asked);
+      if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) return failed('CAMERA_VIDEO_EMPTY', 'No usable recorded video was returned for that time. COS could not verify whether the issue is recording availability, stream format or transfer. Try a nearby recorded time or review the source player.', 502, asked);
       // 12 Dec 2026 (James: picture in a corner of a green box): the size comes from the stream's own header.
       // The replay's SDP has none, and the old 1920x1080 guess drew a 720x576 recording in the top-left corner.
       const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
-      const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
+      const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null, r.avcExtensions);
       // after toMp4, whose timing is smoothed (a recorder's frame clock jumps)
       const videoSeconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
       r.aus.length = 0;
       const safe = (v: string) => v.replace(/[^A-Za-z0-9_.-]+/g, '_');
+      const meta = { camera: camName, begin: t, seconds: videoSeconds, requestedSeconds: seconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, case: caseName(body.case) || null };
+      const to = String(body.to ?? '');
+      if (to === 'phone') {
+        // straight to the phone; nothing is kept
+        const hd = headers(request); hd.set('Content-Type', 'video/mp4'); hd.set('x-clip', encodeURIComponent(JSON.stringify(meta)));
+        return new Response(mp4, { status: 200, headers: hd });
+      }
+      if (to === 'drive') {
+        const req = caseName(body.case) || (cam.unit_key + ' ' + new Date(t * 1000).toISOString().slice(0, 10));
+        const local = new Date(t * 1000).toLocaleString('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(/[\/, :]+/g, '-');
+        let saved;
+        try { saved = await driveSave(mp4, safe(camName) + '_' + local + '.mp4', req); }
+        catch (e) { return reply({ error: String((e as Error).message).replace(/^drive: /, 'Could not save to Drive: ') }, 502); }
+        await db.from('incident_review_clips').insert({ camera_device_id: id, camera: camName, begin_unix: t, seconds: videoSeconds, path: 'drive:' + saved.id + '/' + safe(cam.unit_key), bytes: mp4.size,
+          signed_url: saved.link, case_label: 'req:' + req, requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
+        return reply({ ...meta, case: req, url: saved.link, drive: true });
+      }
       const path = `desk/${safe(cam.unit_key)}/${safe(camName)}/clip_${t}_${seconds}s.mp4`;
       const { error } = await db.storage.from(BUCKET).upload(path, mp4, { contentType: 'video/mp4', upsert: true });
       if (error) return reply({ error: 'The clip could not be saved.' }, 502);
       const { data: s } = await db.storage.from(BUCKET).createSignedUrl(path, 7 * 86400);
       await db.from('incident_review_clips').insert({ camera_device_id: id, camera: camName, begin_unix: t, seconds: videoSeconds, path, bytes: mp4.size,
-        signed_url: s?.signedUrl, case_label: 'camera-desk', requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
-      return reply({ camera: camName, begin: t, seconds: videoSeconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, url: s?.signedUrl ?? null });
-    } catch (e) { return reply({ error: plainError(e) }, 502); }
+        signed_url: s?.signedUrl, case_label: caseName(body.case) ? 'req:' + caseName(body.case) : 'camera-desk', requested_by: who.id, requested_by_email: who.email }).then(() => {}, () => {});
+      return reply({ ...meta, url: s?.signedUrl ?? null });
+    } catch (e) { return failedCamera(e, asked); }
   }
 
   return reply({ error: 'The request could not be read.' }, 400);

@@ -3,7 +3,9 @@
  *
  * Reads iot.inhandnetworks.com only: GET /api/platform/config (public OAuth
  * client), POST /oauth2/access_token (sign-in / refresh), GET /api/devices.
- * It never sends a command, setting or write to InHand.
+ * It never sends a command, setting or write to InHand. (The one command COS can
+ * send, a router restart, lives apart in cos-router-restart and borrows the
+ * session this pull keeps; it never signs in itself.)
  *
  * The secrets live in Supabase only and never leave this file: they are not
  * logged, returned, or written into an error message.
@@ -32,7 +34,8 @@ export type ReadingDetails = {
   sig?: { level?: number; radio?: string; band?: string; rsrp?: number; rsrq?: number; sinr?: number; ts?: string };
   gps?: { lat: number; lng: number; t?: string };
 };
-export type Reading = { serial: string; online: 0 | 1; d?: ReadingDetails };
+/** `id` is InHand's own device id (not a SIM or network number); a restart is addressed to it. */
+export type Reading = { serial: string; online: 0 | 1; id?: string; d?: ReadingDetails };
 
 export type PullDeps = {
   fetch: typeof fetch;
@@ -183,7 +186,9 @@ export function readingOf(device: any): Reading | null {
   const online = device?.online;
   const flag = online === 1 || online === true ? 1 : online === 0 || online === false ? 0 : null;
   if (flag === null) return null;
-  return { serial, online: flag, d: detailsOf(device) };
+  const rawId = [device?._id, device?.id].find(v => typeof v === 'string');
+  const id = typeof rawId === 'string' && /^[A-Za-z0-9]{12,40}$/.test(rawId) ? rawId : undefined;
+  return { serial, online: flag, ...(id ? { id } : {}), d: detailsOf(device) };
 }
 
 /** Every page of /api/devices. Throws 'devices_unauthorized' on 401/403 so the caller can sign in again once. */

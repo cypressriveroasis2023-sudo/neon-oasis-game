@@ -5,6 +5,7 @@ import type {FleetDashboardRow} from './fleetDashboardModel';
 import {fieldProductEvidence,type FieldProductEvidence} from './fieldProductEvidence';
 import {readExactProductConnections} from './exactProductConnection';
 import {fieldProductFollowUp} from './fieldProductFollowUp';
+import {ownerLinkMatches} from './ownerTrackerLinks';
 
 export const PROVIDER_REPORTED='Provider-reported, not direct-connection verified. ';
 export const DIRECT_SOURCE_GAP='No direct connection check is available (the Product-ID connection source is unavailable, stale or does not match the current inventory). ';
@@ -32,8 +33,13 @@ export function mhelpFieldHealth(value:unknown,roster:RecordedRoster|null,rows:F
   const label=typeof product.unitNumber==='string'&&product.unitNumber.trim()?product.unitNumber:'Product '+product.productId;
   const exact=connections?.get(product.productId);
   const support=Boolean(row?.support)||isSupportEquipment({id:product.recordId,unitNumber:label,modelName:typeof product.category==='string'?product.category:undefined});
+  // James, 15 Dec 2026: a tracker unit (Sniper, CAMV) has no provider association at all. An Owner's saved
+  // confirmation of this exact A#, unit and checked device stands in for it. It never applies over an existing
+  // association, and it never applies to a different device than the one the completed check used.
+  const ownerTrackerLinked=Boolean(record?.kind==='unit'&&row&&!row.camera.association&&exact?.resourceId
+    &&ownerLinkMatches(exact,record.unitId));
   const exactResourceVerified=Boolean(record?.kind==='unit'&&row?.camera.association&&exact?.resourceId
-    &&row.camera.association.deviceIds.includes(String(exact.resourceId)));
+    &&row.camera.association.deviceIds.includes(String(exact.resourceId)))||ownerTrackerLinked;
   // A unique tracker IP is not enough to assign a saved endpoint to a Product ID.
   // Direct TCP can override Fleet health only when that exact resource belongs to
   // the reviewed Product-ID -> COS unit -> device association.
@@ -76,7 +82,7 @@ export function mhelpFieldHealth(value:unknown,roster:RecordedRoster|null,rows:F
     reason=CURRENT_SOURCE_CONFLICT+'Direct: '+exact.reason+' Provider: '+unitHealthLabel(row!.camera)+'.';
    }else{
     state=exact.status==='online'?'online':'offline';
-    reason=exact.reason;
+    reason=exact.reason+(ownerTrackerLinked?' Tracker link confirmed by the Owner.':'');
    }
   }else if(!record){
    state='review';reason=related.length?'Multiple COS representations claim this Product ID.':'No current COS roster representation is available for this Product ID.';

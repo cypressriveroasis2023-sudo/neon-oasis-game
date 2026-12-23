@@ -1,21 +1,36 @@
 // InHand router facts for the unit card and the Link router list (cos-router-details, Tech Check).
 // Owner and IT only. Best-effort: when it cannot be read, the card says so and nothing else changes.
+import {INHAND_ROUTER_FRESHNESS_MS, inhandRouterBrand} from './inhandRouterStatus';
 import {readParentAccessToken} from './cosPowerAlarms';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-router-details';
+/** The one command COS sends to InHand (James, 12 Dec 2026). Owner and IT only; every rule is checked on the server. */
+const RESTART_URL = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-router-restart';
 /** The pull runs every 30 minutes. Two missed pulls and the reading is no longer called current. */
-export const ROUTER_DETAIL_FRESH_MS = 75 * 60 * 1000;
+export const ROUTER_DETAIL_FRESH_MS = INHAND_ROUTER_FRESHNESS_MS;
 
 export type RouterSignal = {level?: number; radio?: string; band?: string; rsrp?: number; rsrq?: number; sinr?: number; ts?: string};
 export type RouterDetail = {
-  unit: string; serial: string; model?: string; status?: 'online' | 'offline'; at?: string;
+  unit: string; serial: string; productEntry?: boolean; model?: string; status?: 'online' | 'offline'; at?: string;
   ip?: string; ipFrom?: 'inhand' | 'cos'; cosDiffers?: boolean; port: number;
   sig?: RouterSignal; carrier?: string; fw?: string; gps?: {lat: number; lng: number; t?: string}; detailsAt?: string;
   /** Recent days (last 7) this router dropped overnight and came back in daylight: two or more means power, not the router. */
   nightDrops?: number;
+  /** COS knows this router's InHand id, so a restart can be asked for (the server still checks it is online). */
+  canRestart?: boolean;
+  /** The last restart COS sent to this router, and who asked. */
+  restartAt?: string; restartBy?: string;
+  /** The other unit whose cameras are on this router's live address, when this unit's own cameras are not: the link is in doubt. */
+  linkDoubt?: string; issue?: string;
 };
 export type UnmatchedRouter = {serial: string; name: string | null; model: string | null; online: boolean; lastSeen: string | null; at: string};
-export type RouterDetails = {routers: RouterDetail[]; unmatched: UnmatchedRouter[]; units: string[]};
+/** `restartShopOnly`: the restart is in its shop trial, so it is offered only on a unit in the shop (the server enforces it). */
+export type RouterChecks = {
+  hold?: string; site?: string; priorLabel?: string; category?: string; reportedBy?: string; sharedWith?: string;
+  cameras?: number; cameraId?: string; ipAgrees?: boolean; provider?: string; serialEntry?: boolean; allowProduct?: boolean;
+};
+export type RouterInventory = {checks?: RouterChecks; productId: string; label: string; unit?: string; placement: 'FIELD' | 'SHOP'; issue?: string};
+export type RouterDetails = {inventory?: RouterInventory[]; routers: RouterDetail[]; unmatched: UnmatchedRouter[]; units: string[]; restartShopOnly: boolean};
 export type RouterDetailsResult = {ok: true; data: RouterDetails} | {ok: false; denied: boolean; message: string};
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
@@ -26,23 +41,75 @@ const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : un
 /** Same key the board uses for a unit: whole name, spaces collapsed, case ignored. */
 export const unitKeyOf = (name: string) => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
+// A label can change, and more than one camera shares a router. Only the stored unit
+// association can connect them. Preserve disputed rows for review without selecting a winner.
+export function indexRouters(routers: RouterDetail[]): Map<string, RouterDetail> {
+  const byUnit = new Map<string, RouterDetail>();
+  const serials = new Map<string, number>();
+  for (const r of routers) {
+    const serial = r.serial.trim().toUpperCase();
+    serials.set(serial, (serials.get(serial) || 0) + 1);
+  }
+  for (const r of routers) {
+    const key = unitKeyOf(r.unit), serial = r.serial.trim().toUpperCase();
+    if (!key) continue;
+    if (byUnit.has(key)) {
+      byUnit.set(key, {unit: r.unit, serial: '', port: 8080, issue: 'Multiple routers are saved for this unit. Check the serial on the installed router.'});
+    } else if (!serial || serials.get(serial) !== 1) {
+      byUnit.set(key, {unit: r.unit, serial, port: 8080, issue: 'This router serial is missing or assigned more than once. Check the installed serial.'});
+    } else byUnit.set(key, r);
+  }
+  return byUnit;
+}
+
+export function routerCurrent(r: RouterDetail | null | undefined, now = Date.now()) {
+  if (!r?.at || !r.status || r.issue || r.linkDoubt || inhandRouterBrand(null, r.model) !== 'other') return false;
+  const at = Date.parse(r.at);
+  return Number.isFinite(at) && at <= now && now - at <= ROUTER_DETAIL_FRESH_MS;
+}
+
+function parseInventory(rows: unknown): RouterInventory[] {
+  if (!Array.isArray(rows)) throw Error('Router inventory unavailable');
+  const ids = new Set<string>(), units = new Set<string>();
+  return rows.map(row => {
+    const productId = str(row?.productId, 32), label = str(row?.label, 160), unit = str(row?.unit, 80);
+    const placement = row?.placement;
+    if (row?.unit?.length > 80 || row?.productId?.length > 32 || !productId || !/^\d+$/.test(productId) || ids.has(productId) || !label ||
+        (placement !== 'FIELD' && placement !== 'SHOP') || (unit && units.has(unitKeyOf(unit)))) throw Error('Invalid router inventory');
+    ids.add(productId);
+    if (unit) units.add(unitKeyOf(unit));
+    const c = row.checks;
+    const checks: RouterChecks | undefined = placement === 'FIELD' && c && typeof c === 'object' && !Array.isArray(c) ? {
+      hold: str(c.hold, 40), site: str(c.site, 250), priorLabel: str(c.priorLabel, 160), category: str(c.category, 100),
+      reportedBy: str(c.reportedBy, 240), sharedWith: str(c.sharedWith, 240),
+      cameras: Number.isSafeInteger(c.cameras) && c.cameras >= 0 ? c.cameras : undefined,
+      cameraId: typeof c.cameraId === 'string' && /^[1-9]\d{0,14}$/.test(c.cameraId) ? c.cameraId : undefined,
+      ipAgrees: c.ipAgrees === true, provider: str(c.provider, 32), serialEntry: c.serialEntry === true, allowProduct: c.allowProduct === true,
+    } : undefined;
+    return {productId, label, unit, placement, issue: str(row.issue, 240), ...(checks && {checks})};
+  });
+}
+
 export function parseRouterDetails(value: unknown): RouterDetails {
   const v = value as Record<string, unknown>;
   if (!v || !Array.isArray(v.routers) || !Array.isArray(v.unmatched) || !Array.isArray(v.units)) throw Error('Router details unavailable');
   const routers = (v.routers as any[]).flatMap((r): RouterDetail[] => {
     const unit = str(r?.unit, 80), serial = str(r?.serial, 40);
     if (!unit || !serial) return [];
+    if (r.unit.trim().length > 80 || r.serial.trim().length > 40) throw Error('Router identity exceeds maximum length');
     const s = r.sig && typeof r.sig === 'object' ? r.sig : null;
     const sig: RouterSignal | undefined = s ? {level: fin(s.level), radio: str(s.radio, 8), band: str(s.band, 8), rsrp: fin(s.rsrp), rsrq: fin(s.rsrq), sinr: fin(s.sinr), ts: time(s.ts)} : undefined;
     const g = r.gps && typeof r.gps === 'object' ? r.gps : null;
     const gps = g && fin(g.lat) !== undefined && fin(g.lng) !== undefined && Math.abs(g.lat) <= 90 && Math.abs(g.lng) <= 180 ? {lat: g.lat, lng: g.lng, t: time(g.t)} : undefined;
     return [{
-      unit, serial, model: str(r.model, 40),
+      unit, serial, ...(r.productEntry === true && {productEntry:true}), model: str(r.model, 40),
       status: r.status === 'online' || r.status === 'offline' ? r.status : undefined, at: time(r.at),
       ip: typeof r.ip === 'string' && IPV4.test(r.ip) ? r.ip : undefined,
       ipFrom: r.ipFrom === 'inhand' || r.ipFrom === 'cos' ? r.ipFrom : undefined, cosDiffers: r.cosDiffers === true,
       port: 8080, sig, carrier: str(r.carrier, 24), fw: str(r.fw, 24), gps, detailsAt: time(r.detailsAt),
       nightDrops: typeof r.nightDrops === 'number' && r.nightDrops > 0 && r.nightDrops <= 7 ? Math.round(r.nightDrops) : undefined,
+      canRestart: r.canRestart === true ? true : undefined, restartAt: time(r.restartAt), restartBy: str(r.restartBy, 120),
+      linkDoubt: str(r.linkDoubt, 200),
     }];
   });
   const unmatched = (v.unmatched as any[]).flatMap((u): UnmatchedRouter[] => {
@@ -51,13 +118,22 @@ export function parseRouterDetails(value: unknown): RouterDetails {
       online: u.online === true, lastSeen: time(u.lastSeen) ?? null, at: time(u.at) ?? ''}] : [];
   });
   const units = (v.units as unknown[]).flatMap(u => typeof u === 'string' && u.trim() ? [u.trim().slice(0, 80)] : []);
-  return {routers, unmatched, units};
+  const inventory = v.inventory === undefined ? undefined : parseInventory(v.inventory);
+  if (inventory) {
+    const byUnit = new Map(inventory.filter(item => item.unit).map(item => [unitKeyOf(item.unit!), item]));
+    for (const r of routers) {
+      const item = byUnit.get(unitKeyOf(r.unit));
+      r.issue = item ? item.issue : 'No exact mHelp Product ID link. Confirm the unit and installed router serial.';
+      if (r.issue || r.linkDoubt) r.canRestart = undefined;
+    }
+  }
+  return {routers, unmatched, units, inventory, restartShopOnly: v.restartShopOnly !== false};
 }
 
-async function call(body: unknown, fetcher: typeof fetch, token?: string | null) {
+async function call(body: unknown, fetcher: typeof fetch, token?: string | null, url = URL_) {
   const access = token === undefined ? await readParentAccessToken() : token;
   if (!access) return {status: 401, json: {error: 'Sign in to COS to continue.'}};
-  const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'});
+  const response = await fetcher(url, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'});
   let json: any = null;
   try { json = await response.json(); } catch { /* no body */ }
   return {status: response.status, json};
@@ -77,6 +153,15 @@ export async function linkRouter(unit: string, serial: string, fetcher: typeof f
     const message = (json && (typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : '')) || 'The link could not be saved.';
     return {ok: status === 200 && json?.ok === true, message};
   } catch { return {ok: false, message: 'The link could not be saved. Check your connection and try again.'}; }
+}
+
+/** Ask InHand to restart one unit's router. `ok` only when the restart was sent; the message is the server's own words. */
+export async function restartRouter(unit: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: boolean; message: string}> {
+  try {
+    const {status, json} = await call({action: 'restart', unit}, fetcher, token, RESTART_URL);
+    const message = (json && (typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : '')) || 'The restart was not sent.';
+    return {ok: status === 200 && json?.ok === true, message};
+  } catch { return {ok: false, message: 'The restart was not sent. Check your connection and try again.'}; }
 }
 
 /** Signal in plain words, by LTE RSRP when known, else InHand's 0-5 level. */

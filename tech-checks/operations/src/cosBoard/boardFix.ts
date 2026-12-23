@@ -36,7 +36,11 @@ const sevOf = (place, status) => place==="field" ? (status==="down" ? 0 : status
 /* recItems: the punch list's own items; vs: the board's units (by id in vmap); vcc, swaps, holds as the board holds them. */
 export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, holds = null}){
   const out = [];
-  const byKey = {}; for(const v of Object.values(vmap)) if(v && v.k) byKey[String(v.k).toUpperCase()] = v;
+  const byKey = Object.create(null);
+  for(const v of Object.values(vmap)) if(v && v.k){
+    const key = String(v.k).toUpperCase();
+    byKey[key] = key in byKey ? null : v;
+  }
   const unitFor = key => key ? byKey[String(key).toUpperCase()] || null : null;
 
   for(const it of recItems){
@@ -47,10 +51,10 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
       const mhSite0 = v.mh && v.mh.rec ? v.mh.rec.cust : "", mhSite = siteName(mhSite0);
       const src = feedName(v);
       const steps = isAvigilon(v)
-        ? ["Check where "+it.name+" really is.", "If mHelp is right, COS follows mHelp by itself within 30 minutes: tap Continue to check now.", "If mHelp is wrong, fix the job in mHelp first, then tap Continue."]
+        ? ["Check where "+it.name+" really is.", "If mHelp is right, wait for COS to catch up or recheck now.", "If it is wrong, correct the job in mHelp first."]
         : v.u.s==="v"
-        ? ["Open VCC and find "+it.name+"'s cameras.", mhPlace==="field" ? "Move them out of root to the site mHelp names: "+(mhSite||"(mHelp names no site)")+"." : "Move them back under root, because mHelp has the unit in the shop.", "If mHelp is the one that's wrong, fix mHelp instead.", "Tap Continue."]
-        : ["Open the Recon cloud and move "+it.name+" to match mHelp: "+placeWords(mhPlace, mhSite)+".", "If mHelp is the one that's wrong, fix mHelp instead.", "Tap Continue."];
+        ? ["Open VCC and find "+it.name+"'s cameras.", mhPlace==="field" ? "Move them out of root to the site mHelp names: "+(mhSite||"(mHelp names no site)")+"." : "Move them back under root, because mHelp has the unit in the shop.", "If mHelp is the one that's wrong, fix mHelp instead."]
+        : ["Open the Recon cloud and move "+it.name+" to match mHelp: "+placeWords(mhPlace, mhSite)+".", "If mHelp is the one that's wrong, fix mHelp instead."];
       out.push({id:"fix:"+it.id, src:it.id, kind:"place", unit:v.id, name:it.name, sev:sevOf(mhPlace, v.status),
         what:"mHelp has it "+placeWords(mhPlace, mhSite)+". "+src+" has it "+placeWords(v.feedPlace||v.place, v.feedSite||v.site)+".",
         note:siteNote(mhSite0, v.feedSite||v.site),
@@ -60,25 +64,29 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
       out.push({id:"fix:"+it.id, src:it.id, kind:"noip", unit:v.id, name:it.name, sev:1,
         what:"COS has no IP address for "+it.name+", so it has never been checked.",
         where:{label:"This unit's card in COS", card:true},
-        steps:["Get the unit's IP address from the tech or the 2027 tracker.", "Tap Open unit, then Fix the record, and type the IP.", "Tap Continue: COS checks the cameras on that address."],
+        steps:["Verify the router IP in InHand for this exact unit.", "Open Fix record and choose Correct IP. Save the verified address, then recheck."],
         cont:{type:"recheck"}});
     } else if(it.sec==="bdField" && v){
       out.push({id:"fix:"+it.id, src:it.id, kind:"not_in_mhelp", unit:v.id, name:it.name, sev:2,
-        what:it.name+" is reporting cameras "+placeWords("field", v.feedSite||v.site)+", but mHelp has no equipment by that name, so it is not counted.",
-        where:{label:"mHelp, or "+feedName(v)},
-        steps:["If it is real equipment, add it to mHelp (or fix its name in mHelp) so the names match exactly.", "If the name is wrong in "+feedName(v)+", rename it there to match mHelp.", "If it is a test device or retired, remove it from "+feedName(v)+".", "Tap Continue."],
+        what:it.name+" has no verified mHelp A# link and is not counted."+(v.identityHold ? " "+v.identityHold : ""),
+        where:{label:"Exact Product ID in mHelp and COS"},
+        steps:["Ask the Owner to verify the unit's exact A# in mHelp and link it in COS.", "Do not rename or reassign an asset to make a name match."],
         cont:{type:"recheck"}});
     } else if(it.sec==="mhField"){
+      const duplicate=it.id.startsWith("mh-hold~");
       out.push({id:"fix:"+it.id, src:it.id, kind:"no_feed", unit:it.unit, name:it.name, sev:1,
-        what:"mHelp has "+it.name+" "+(mh ? "("+mh+")" : "in the field")+", but no camera system reports under that name.",
-        where:{label:"VCC, the Recon cloud or the unit"},
-        steps:["Find the unit's cameras in VCC (or the Recon cloud).", "If they are there under another name, rename them to match mHelp exactly.", "If they are not there at all, the unit may be off the network: send IT.", "If mHelp is wrong (the unit is not out there), fix mHelp.", "Tap Continue."],
+        what:duplicate ? "mHelp has conflicting equipment rows for "+it.name+". They are not pinned or assigned camera health."
+          : "mHelp has "+it.name+" "+(mh ? "("+mh+")" : "in the field")+", but COS has no verified camera link for its exact A#.",
+        where:{label:"Exact Product ID in mHelp and COS"},
+        steps:duplicate
+          ? ["Ask the Owner to confirm the correct mHelp record."]
+          : ["Ask the Owner to verify the unit's exact A# in mHelp and link its camera record in COS.", "Do not rename or reassign an asset to make a name match."],
         cont:{type:"recheck"}});
     } else if(it.sec==="name" && v){
       out.push({id:"fix:"+it.id, src:it.id, kind:"name", unit:v.id, name:it.name, sev:3,
         what:"The names differ: "+(mh || "mHelp")+" in mHelp, "+(v.feedName||v.name)+" in "+feedName(v)+".",
         where:{label:"mHelp or "+feedName(v)},
-        steps:["Decide which name is right.", "Change the other system so both use exactly the same name.", "Tap Continue."],
+        steps:["Decide which name is right.", "Change the other system so both use exactly the same name."],
         cont:{type:"recheck"}});
     }
   }
@@ -91,10 +99,12 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
     out.push({id:"fix:cam~"+v.id, src:"cam~"+v.id, kind:"camera_"+v.status, unit:v.id, name:v.name, sev:v.status==="down" ? 0 : v.status==="unknown" ? 1 : 2,
       what:v.name+" "+word+(siteName(v.site) ? " at "+siteName(v.site) : "")+"."+(v.why ? " "+v.why : ""),
       note:siteNote(v.site),
-      where:{label:"At the unit (open the card to send IT)", card:true},
-      steps: v.status==="unknown" && isAvigilon(v) && !v.ip
-        ? ["Add the unit's IP under Fix the record on its card.", "Tap Continue."]
-        : ["Open the unit and use Troubleshoot to see which camera and since when.", "Fix it at the unit, or send it to IT from the card.", "Tap Continue: COS checks the cameras again now."],
+      where:{label:"Unit card", card:true},
+      steps: v.status==="unknown"
+        ? isAvigilon(v) && !v.ip ? ["Verify the router IP in InHand. In Fix record, choose Correct IP."]
+          : ["Check the last reading and confirm the unit is linked to the correct camera record. A missing reading does not confirm an outage."]
+        : v.status==="issues" ? ["Check power and cabling on the affected cameras. The unit is reachable."]
+          : ["Check site power and the router connection, then check the cameras."],
       cont:{type:"recheck"}});
   }
 
@@ -105,12 +115,13 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
       : it.kind==="new" ? "VCC has a camera COS has never recorded: "+name+"."
       : it.rename ? "VCC numbers "+name+" differently from COS."
       : "VCC has "+name+" on "+(it.toUnit||"another unit")+"; COS still has it on "+(it.fromUnit||"the old unit")+".";
-    const steps = it.kind==="gone"
-      ? ["If you removed it from VCC on purpose, tap Continue: COS checks VCC once more and takes it out of COS.", "If it should still be in VCC, put it back in VCC first, then tap Continue."]
-      : it.canApply ? ["VCC is right about its own cameras. Tap Continue and COS matches VCC."]
-      : ["Fix the name in VCC: "+(it.why||"name it for its unit, for example \"Spotter 265 CAM 1\"."), "Tap Continue."];
+    const steps = !it.canApply
+      ? [it.why||"Check the unit name and camera number in VCC.", "Correct the record in VCC and recheck before applying a change."]
+      : it.kind==="gone"
+      ? ["Confirm the removal in VCC. If it was intentional, turn off this record in COS.", "If the camera belongs in VCC, restore it there first and refresh the board."]
+      : ["Verify the camera and unit in VCC before updating COS."];
     out.push({id:"fix:vcc:"+it.key, src:it.key, kind:"vcc_"+it.kind, unit:uv ? uv.id : null, name, sev:3, what,
-      where: it.canApply ? {label:"Here in COS (Continue does it)"} : {label:"VCC", href:VCC_URL},
+      where:{label:"VCC", href:VCC_URL}, change:it,
       steps, cont:{type:"apply_vcc", key:it.key}});
   }
 
@@ -118,20 +129,20 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
     const uv = unitFor(s.unit);
     out.push({id:"fix:swap:"+s.key, src:s.key, kind:"router_swap", unit:uv ? uv.id : null, name:s.unit||"Router", sev:2,
       what:(s.unit||"This unit")+" is still linked to its old router, which is offline. InHand has a newer router named for it online.",
-      where:{label:"Here in COS (Continue does it)"},
-      steps:["Tap Continue: COS moves the unit to its new router.", "Its router reading shows after the next InHand pull, within 30 minutes."],
+      where:{label:"InHand", href:INHAND_URL},
+      steps:["Verify the replacement in InHand before linking "+(s.newName || "the new router")+(s.newSerial ? " ("+s.newSerial+")" : "")+" in COS.", "Its router reading shows after the next InHand pull, within 30 minutes."],
       cont:{type:"apply_swap", key:s.key}});
   }
 
   for(const h of holds || []){
     if(!h || !h.productId) continue;
-    const uv = unitFor(h.unitNumber), field = h.placement==="FIELD";
+    const uv = byProduct(vmap, h.productId), field = h.placement==="FIELD";
     const checks = /sniper|cam\s*-?v/i.test(h.unitNumber+" "+(h.category||""));
     out.push({id:"fix:hold:"+h.productId, src:"hold:"+h.productId, kind:"mhelp_hold", unit:uv ? uv.id : null, name:h.unitNumber, sev: field ? (checks ? 0 : 3) : 4,
       what:"mHelp's name for A# "+h.productId+" changed, so COS holds it as unconfirmed"+(checks && field ? " and does not check its cameras." : ".")
         +" It is "+(field ? "in the field"+(h.customer ? " at "+h.customer : "") : "in the shop")+".",
       where:{label:"mHelp, then here"},
-      steps:["In mHelp, open A# "+h.productId+" and check the name is right: \""+h.unitNumber+"\".", "If the name is wrong, fix it in mHelp first and come back after 15 minutes.", "If the name is right, tap Continue: COS takes the hold off for this exact name. A later rename puts it back on hold."],
+      steps:["In mHelp, open A# "+h.productId+" and check the name is right: \""+h.unitNumber+"\".", "If the name is wrong, fix it in mHelp first and come back after 15 minutes.", "Release the hold only if the name and A# match."],
       cont:{type:"release", productId:h.productId, unitNumber:h.unitNumber}});
   }
 
@@ -141,3 +152,50 @@ export function fixItems({recItems = [], vmap = {}, vcc = null, swaps = null, ho
 /* After a Continue: is the same card still there? Cards are matched by id, so a different problem on the same unit
    is a new card, not this one. */
 export function stillThere(items, id){ return items.find(i=>i.id===id) || null; }
+
+/** A tracker row or detector can share a card only with its single exact product. */
+export function byProduct(vmap, id){
+  if(!id) return null;
+  const hits=Object.values(vmap).filter(v=>String(v?.u?.pid || "")===String(id));
+  return hits.length===1 ? hits[0] : null;
+}
+
+/** One row per task. Keep distinct repairs for the same unit, e.g. an outage and a record change.
+    Merge specific detector, missing-IP or tracker guidance with a matching generic check. */
+export function punchTasks(fixes, vmap, trackers=[], recons=[]){
+  const tasks=fixes.map(it=>({...it}));
+  for(const u of recons){
+    const unit=byProduct(vmap,u.productId)?.id;
+    const expected=u.status==="offline"?"camera_down":"camera_unknown";
+    const match=unit && tasks.find(t=>t.unit===unit && t.kind===expected && !t.recon);
+    if(match) match.recon=u;
+    else tasks.push({id:"recon:"+u.productId,unit,name:u.unitNumber,kind:"recon",recon:u,sev:u.status==="offline"?0:1});
+  }
+  for(const u of trackers){
+    if(u.need==="already_linked") continue;
+    const unit=byProduct(vmap,u.productId)?.id;
+    const match=unit && tasks.find(t=>t.unit===unit && t.kind==="camera_unknown" && !t.recon);
+    if(match) match.tracker=u;
+    else tasks.push({id:"tracker:"+u.productId,unit,name:u.unitNumber,kind:"tracker",tracker:u,sev:1});
+  }
+  const noIp=new Set(tasks.filter(t=>t.kind==="noip" && t.unit).map(t=>t.unit));
+  const visible=tasks.filter(t=>!(t.kind==="camera_unknown" && noIp.has(t.unit) && !t.tracker && !t.recon));
+  for(const t of visible){
+    t.group=t.recon ? "recon" : t.tracker ? "tracker" : t.kind.startsWith("camera_") ? "camera" : "record";
+    t.down=t.kind==="camera_down" || (t.kind==="recon" && t.recon.status==="offline");
+  }
+  return visible.sort((a,b)=>Number(b.down)-Number(a.down) || a.sev-b.sev || String(a.name).localeCompare(String(b.name),undefined,{numeric:true}));
+}
+
+/** Never convert a read-only recheck into a record update if eligibility changes during the wait. */
+export function punchAction(it){
+  switch(it.cont?.type){
+    case "release": return "Release name hold";
+    case "apply_swap": return "Link new router";
+    case "apply_vcc":
+      if(!it.change?.canApply) return "Recheck VCC";
+      if(it.change.rename) return "Use VCC’s name";
+      return ({gone:"Turn off in COS",new:"Add to COS",moved:"Move in COS"})[it.change.kind] || "Match VCC";
+    default: return "Recheck";
+  }
+}

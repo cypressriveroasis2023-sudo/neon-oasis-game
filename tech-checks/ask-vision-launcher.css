@@ -1,0 +1,48 @@
+/* The official red COS eye, floating above the gold-and-graphite workspace. */
+#cosAskVisionEye{position:fixed;right:max(19px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));z-index:2147483000;display:flex;align-items:center;gap:9px;height:66px;padding:6px 17px 6px 7px;border:1px solid #7fb0ff80;border-radius:999px;color:#f1f4f8;background:linear-gradient(145deg,#252630,#111319 60%,#0b0d12);box-shadow:0 12px 34px #0009,0 0 24px #c2213533,inset 0 1px 0 #ffffff16;font:700 14px/1.2 system-ui,sans-serif;cursor:pointer;transition:transform .18s,box-shadow .18s}
+#cosAskVisionEye[hidden]{display:none!important}
+#cosAskVisionEye:hover{transform:translateY(-3px);box-shadow:0 14px 36px #000a,0 0 24px #eb354c55}
+#cosAskVisionEye:focus-visible,#cosAskVisionDock :focus-visible{outline:2px solid #ffffff;outline-offset:3px}
+.cos-vision-orb{position:relative;display:grid;place-items:center;width:50px;height:50px;flex:0 0 50px;border:1px solid #f3455b70;border-radius:50%;background:radial-gradient(circle,#781a2d55,#121620 70%);box-shadow:0 0 18px #f0324a40}
+.cos-vision-orb::after{content:"";position:absolute;inset:-4px;border:1px solid #ef465b4d;border-radius:50%;animation:cos-vision-breathe 3.6s ease-in-out infinite;pointer-events:none}
+.cos-vision-orb img{width:46px;height:46px;display:block;object-fit:contain}
+@keyframes cos-vision-breathe{50%{opacity:.3;transform:scale(1.08)}}
+#cosAskVisionDock{position:fixed;inset:auto max(19px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) auto;margin:0;padding:0;width:min(448px,calc(100vw - 38px));height:min(745px,calc(100dvh - 44px));max-width:none;max-height:none;overflow:hidden;background:#0d1016;color:#f1f4f8;border:1px solid #7fb0ff66;border-radius:23px;box-shadow:0 32px 110px #000b,0 0 0 1px #7fb0ff0d;font:inherit}
+#cosAskVisionDock[open]{display:flex;flex-direction:column;animation:cos-vision-arrive .22s ease-out}
+#cosAskVisionDock::backdrop{background:#0005}
+.cos-vision-dockbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:13px 14px;background:linear-gradient(120deg,#24212b,#12151d 65%);border-bottom:1px solid #7fb0ff36;box-shadow:inset 0 2px 0 #c92b43;flex:none}
+.cos-vision-dockbrand{display:flex;align-items:center;gap:9px;min-width:0}.cos-vision-dockbrand img{width:39px;height:39px;object-fit:contain}
+.cos-vision-dockbrand strong{display:block;font:750 20px/1.1 system-ui,sans-serif;letter-spacing:.01em}.cos-vision-dockbrand small{display:block;margin-top:3px;font:650 9px/1.2 system-ui,sans-serif;letter-spacing:.16em;color:#7fb0ff}
+.cos-vision-dockactions{display:flex;gap:7px}.cos-vision-dockactions a,.cos-vision-dockactions button{display:grid;place-items:center;width:42px;height:42px;min-width:42px;padding:0;margin:0;border-radius:12px;border:1px solid #7fb0ff30;background:#1c2029;color:#f1f4f8;font:500 25px/1 system-ui,sans-serif;text-decoration:none;cursor:pointer;box-shadow:none}
+.cos-vision-dockactions .cos-vision-expand{width:52px;min-width:52px;font-size:12px;font-weight:650;color:#ffffff}
+#cosAskVisionDock iframe{width:100%;height:100%;min-height:0;flex:1;border:0;display:block;background:#0d1016}
+@keyframes cos-vision-arrive{from{transform:translateY(14px) scale(.98);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}
+@media(max-width:680px){#cosAskVisionEye{right:max(12px,env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));height:58px;padding:5px 12px 5px 5px;font-size:13px}.cos-vision-orb{width:46px;height:46px;flex-basis:46px}.cos-vision-orb img{width:42px;height:42px}#cosAskVisionDock{inset:auto 0 0 0;width:100%;height:calc(100dvh - 8px);border-radius:21px 21px 0 0;border-bottom:0;padding-bottom:env(safe-area-inset-bottom)}}
+@media(prefers-reduced-motion:reduce){#cosAskVisionDock,#cosAskVisionEye,.cos-vision-orb::after{animation:none!important;transition:none!important}}
+
+/* ===== Vision robot icon — super-cool corner launcher (17 Dec 2026) ===== */
+#cosAskVisionEye{background:linear-gradient(145deg,#1b2740,#111319 62%,#0b0d12);border-color:#e0566c66;box-shadow:0 14px 36px #000a,0 0 26px #e0566c44,inset 0 1px 0 #ffffff16}
+#cosAskVisionEye:hover{box-shadow:0 16px 40px #000b,0 0 30px #ff3350aa}
+.cos-vision-orb{border:1px solid #ff3b5870;background:radial-gradient(circle,#2a1420,#0c0f16 72%);box-shadow:0 0 20px #ff335055,inset 0 0 14px #00000080;overflow:hidden}
+.cos-vision-orb img{width:100%!important;height:100%!important;object-fit:cover;object-position:50% 40%;border-radius:50%}
+.cos-vision-orb::after{border:1px solid #ff3b5866;box-shadow:0 0 16px #ff335066;animation:cos-vision-breathe 3.2s ease-in-out infinite}
+/* a slow red scan ring sweeping the orb */
+.cos-vision-orb::before{content:"";position:absolute;inset:-5px;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 76%,#ff3b58cc 88%,transparent);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));animation:cos-vision-scan 6s linear infinite;pointer-events:none}
+@keyframes cos-vision-scan{to{transform:rotate(360deg)}}
+.cos-vision-label{background:linear-gradient(92deg,#fff,#ffd9df 60%,#ff8a99);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+/* dock header: robot mark round + red underglow */
+.cos-vision-dockbrand img{border-radius:50%;object-fit:cover;object-position:50% 40%;box-shadow:0 0 14px #ff335055}
+.cos-vision-dockbar{box-shadow:inset 0 2px 0 #e0566c}
+@media(prefers-reduced-motion:reduce){.cos-vision-orb::before{animation:none!important}}
+
+/* 17 Dec 2026 (James): red and static — no animated ring */
+.cos-vision-orb::before{display:none!important}
+.cos-vision-orb::after{animation:none!important;border-color:#ff3b5866}
+
+/* 18 Dec 2026: the Vision button opens the full Ask Vision page full screen over COS; its own "‹ COS" closes it. */
+/* The page around it covers the iPhone's notch and home bar (viewport-fit=cover), and a frame is told nothing about
+   them, so the panel keeps clear of both itself; the Vision page's own header then sits under the clock. */
+#cosAskVisionDock.cos-vision-full{inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);border:0;border-radius:0;box-shadow:none;background:#0b0d12;animation:none}
+#cosAskVisionDock.cos-vision-full .cos-vision-dockbar{display:none}
+#cosAskVisionDock.cos-vision-full::backdrop{background:#000}
+#cosAskVisionDock iframe[hidden]{display:none}

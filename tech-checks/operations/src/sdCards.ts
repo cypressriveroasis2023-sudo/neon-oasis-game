@@ -7,9 +7,13 @@ import {readParentAccessToken} from './cosPowerAlarms';
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-sd-check?forceFunctionRegion=us-east-1';
 export type SdVerdict = 'red' | 'offline' | 'login' | 'amber' | 'green' | 'grey';
 export type SdCamera = {id: number; unit: string; camera: string; placement: string | null; customer: string | null; verdict: SdVerdict; reason: string; todo: string | null;
-  recordedS: number | null; motion: number | null; weekOld: boolean | null; totalMb: number | null; freeMb: number | null; recorder: boolean; at: string | null};
+  recordedS: number | null; motion: number | null; weekOld: boolean | null; totalMb: number | null; freeMb: number | null; recorder: boolean; at: string | null;
+  /* days of video the card / drive really holds (oldest recording; 12 Dec 2026) */
+  daysHeld: number | null;
+  /* why it recorded only part of the day, as COS worked it out (cos_sd_why_v1, 17 Dec 2026): power / battery / unitcams / somecams / camera / card / cos */
+  cause: string | null; found: string | null};
 /* Watchful vs camera schedule (James, 11 Dec 2026, option A): a gap is Watchful armed while the camera is not detecting. */
-export type SchedCamera = {unit: string; camera: string; site: string | null; watchful: string | null; verdict: 'gap' | 'extra' | 'match' | 'unlinked'; gapMin: number; extraMin: number; gaps: string[]; extras: string[]};
+export type SchedCamera = {id: number | null; unit: string; camera: string; site: string | null; watchful: string | null; cameraAt: string | null; watchfulAt: string | null; verdict: 'gap' | 'extra' | 'match' | 'unlinked'; gapMin: number; extraMin: number; gaps: string[]; extras: string[]};
 export type SchedReport = {checkedAt: string | null; watchfulAt: string | null; counts: {gap: number; extra: number; match: number; unlinked: number}; cameras: SchedCamera[]};
 /* Card sizes (James, 12 Dec 2026): each camera's latest card size the SD check read, by size, by model, and the smallest ones by site. */
 export type CardSize = {size: string; gb: number; n: number; field: number; shop: number};
@@ -25,6 +29,8 @@ const s = (v: unknown, max = 160) => typeof v === 'string' ? v.slice(0, max) : n
 
 export function parseSdReport(v: any): SdReport | null {
   if (!v || typeof v !== 'object' || typeof v.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.day)) return null;
+  const day = Date.parse(v.day + 'T00:00:00Z');
+  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== v.day) return null;
   const c = v.counts || {};
   return {
     day: v.day, checkedAt: s(v.checkedAt, 40), mailed: !!v.mailed,
@@ -32,7 +38,9 @@ export function parseSdReport(v: any): SdReport | null {
     cameras: (Array.isArray(v.cameras) ? v.cameras : []).flatMap((x: any): SdCamera[] => typeof x?.unit === 'string' && typeof x?.camera === 'string' && VERDICTS.has(x.verdict)
       ? [{id: n(x.id) ?? 0, unit: x.unit.slice(0, 80), camera: x.camera.slice(0, 80), placement: s(x.placement, 10), customer: s(x.customer, 120), verdict: x.verdict,
         reason: s(x.reason, 240) || '', todo: s(x.todo, 240), recordedS: n(x.recordedS), motion: n(x.motion), weekOld: typeof x.weekOld === 'boolean' ? x.weekOld : null,
-        totalMb: n(x.totalMb), freeMb: n(x.freeMb), recorder: x.recorder === true, at: s(x.at, 40)}] : []),
+        totalMb: n(x.totalMb), freeMb: n(x.freeMb), recorder: x.recorder === true, at: s(x.at, 40),
+        daysHeld: (() => { const d = n(x.daysHeld); return d != null && d > 0 && d < 400 ? Math.round(d * 10) / 10 : null; })(),
+        cause: s(x.cause, 20), found: s(x.found, 400)}] : []),
     schedule: parseSched(v.schedule),
     cards: parseCards(v.cards),
   };
@@ -53,21 +61,33 @@ export function parseCards(v: any): CardsReport | null {
 }
 export function parseSched(v: any): SchedReport | null {
   if (!v || typeof v !== 'object' || !v.counts) return null;
-  const c = v.counts, list = (x: any) => Array.isArray(x) ? x.filter((g: any) => typeof g === 'string').slice(0, 4).map((g: string) => g.slice(0, 60)) : [];
+  const c = v.counts, list = (x: any) => Array.isArray(x) ? x.filter((g: any) => typeof g === 'string').slice(0, 56).map((g: string) => g.slice(0, 100)) : [];
   return {checkedAt: s(v.checkedAt, 40), watchfulAt: s(v.watchfulAt, 40),
     counts: {gap: n(c.gap) ?? 0, extra: n(c.extra) ?? 0, match: n(c.match) ?? 0, unlinked: n(c.unlinked) ?? 0},
     cameras: (Array.isArray(v.cameras) ? v.cameras : []).flatMap((x: any): SchedCamera[] => typeof x?.unit === 'string' && typeof x?.camera === 'string' && ['gap', 'extra', 'match', 'unlinked'].includes(x.verdict)
-      ? [{unit: x.unit.slice(0, 80), camera: x.camera.slice(0, 80), site: s(x.site, 120), watchful: s(x.watchful, 120), verdict: x.verdict,
+      ? [{id: n(x.id), unit: x.unit.slice(0, 80), camera: x.camera.slice(0, 80), site: s(x.site, 120), watchful: s(x.watchful, 120), cameraAt: s(x.cameraAt, 40), watchfulAt: s(x.watchfulAt, 40), verdict: x.verdict,
         gapMin: n(x.gapMin) ?? 0, extraMin: n(x.extraMin) ?? 0, gaps: list(x.gaps), extras: list(x.extras)}] : []).slice(0, 800)};
 }
 
-export async function readSdCards(fetcher: typeof fetch = fetch, token?: string | null): Promise<SdResult> {
+// A dated report link carries no credentials. Accept only a real completed Central day.
+export function sdLatestDay(now = Date.now()): string {
+  const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'}).format(now);
+  return new Date(Date.parse(today + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
+}
+export function sdLinkTarget(search: string, now = Date.now()): string | null {
+  const value = new URLSearchParams(search).get('sdReport');
+  if (value === 'latest') return value;
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const d = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(d) && new Date(d).toISOString().slice(0, 10) === value && value <= sdLatestDay(now) ? value : null;
+}
+export async function readSdCards(fetcher: typeof fetch = fetch, token?: string | null, day?: string): Promise<SdResult> {
   try {
     const access = token === undefined ? await readParentAccessToken() : token;
     if (!access) return {ok: false, status: 401};
-    const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify({action: 'read'}), cache: 'no-store'});
+    const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify({action: 'read', ...(day ? {day} : {})}), cache: 'no-store'});
     if (response.status !== 200) return {ok: false, status: response.status};
     const data = parseSdReport(await response.json());
-    return data ? {ok: true, data} : {ok: false, status: 502};
+    return data && (!day || data.day === day) ? {ok: true, data} : {ok: false, status: 502};
   } catch { return {ok: false, status: 0}; }
 }

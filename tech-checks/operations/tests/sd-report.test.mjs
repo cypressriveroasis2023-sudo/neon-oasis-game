@@ -1,0 +1,139 @@
+// SD report groups and the report file (James, 17 Dec 2026): Helios / all but Helios / everything from the one nightly
+// report, "recorded, but no video comes out" from the Video Wall's last picture, and the PDF made on the phone.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildSdPdf, sdWarnings, sdDayHours, sdHoursText, inSdGroup, isHelios, sdGroupCameras, sdGroupOf, sdHeadline, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../src/sdReport.ts';
+
+const NOW = Date.parse('2026-12-17T14:00:00Z');
+const cam = (id, unit, camera, verdict, extra = {}) => ({id, unit, camera, placement: 'FIELD', customer: 'Fixture site', verdict, reason: verdict === 'green' ? '24 h recorded · 238 GB card' : 'Fixture reason',
+  todo: null, recordedS: verdict === 'green' ? 86400 : null, motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, recorder: false, at: '2026-12-17T09:00:00Z', daysHeld: 12.5, ...extra});
+const cameras = [
+  cam(1, 'SPOTTER 002', 'SPOTTER 002 / Cam 1', 'red', {recordedS: 0, todo: 'Swap the card.'}),
+  cam(2, 'HELIOS 020', 'Helios 020 Cam 001', 'green'), cam(3, 'HELIOS 020', 'Helios 020 Cam 002', 'green'),
+  cam(4, 'HELIOS 010', 'Helios 010/ Cam', 'amber', {recordedS: 61200, todo: 'Check the card.'}), cam(5, 'HELIOS 010', 'Helios 010/ Cam 002', 'green'),
+  cam(6, 'HELIOS 013', 'Helios 013 Cam 001', 'grey', {placement: 'SHOP', recordedS: null, totalMb: null, freeMb: null, daysHeld: null}),
+  cam(7, 'SPOTTER 006', 'Spotter 006HDC-4', 'green', {recorder: true, totalMb: 953869, freeMb: 0}), cam(8, 'RANGER 001', 'Ranger 001', 'login'), cam(9, 'SPOTTER 004', 'SPOTTER 004 / Cam 1', 'offline'),
+];
+const seen = (id, extra = {}) => ({id, ok: true, error: null, triedAt: '2026-12-17T13:30:00Z', takenAt: '2026-12-17T13:30:00Z', ...extra});
+const wall = [seen(2, {ok: false, error: 'camera stopped sending video', takenAt: null}), seen(3, {ok: false, error: 'camera stopped sending video', takenAt: '2026-12-14T06:26:00Z'}), seen(4), seen(5), seen(7)];
+const report = {day: '2026-12-16', checkedAt: '2026-12-17T10:57:00Z', mailed: true, counts: {red: 1, offline: 1, login: 1, amber: 1, green: 4, grey: 1, notChecked: 0, underWeek: 0}, cameras, schedule: null, cards: null};
+
+test('a Helios is a unit whose name starts with Helios; the three groups split the same list', () => {
+  assert.equal(isHelios('HELIOS 012'), true); assert.equal(isHelios(' helios020'), true);
+  assert.equal(isHelios('HELIOSTAT 1'), false); assert.equal(isHelios('SOLARSPOTTER 012'), false); assert.equal(isHelios(''), false);
+  assert.equal(inSdGroup('rest', 'SPOTTER 002'), true); assert.equal(inSdGroup('rest', 'HELIOS 001'), false); assert.equal(inSdGroup('all', 'HELIOS 001'), true);
+  assert.equal(sdGroupOf('helios'), 'helios'); assert.equal(sdGroupOf('nonsense'), 'all'); assert.equal(sdGroupOf(null), 'all');
+  const rows = sdRows(cameras, null, NOW);
+  assert.equal(sdGroupCameras(rows, 'helios').length + sdGroupCameras(rows, 'rest').length, rows.length);
+  assert.deepEqual(sdGroupCameras(rows, 'helios').map(x => x.id), [2, 3, 4, 5, 6]);
+});
+
+test('with no Wall answer the tally is the nightly report\'s own counts', () => {
+  const t = sdTally(sdRows(cameras, null, NOW));
+  for (const k of ['red', 'offline', 'login', 'amber', 'green', 'grey']) assert.equal(t[k], report.counts[k], k);
+  assert.equal(t.novideo, 0); assert.equal(t.need, 4); assert.equal(t.eligible, 8); assert.equal(t.units, 7);
+});
+
+test('a failed live picture prompts verification without claiming playback failed', () => {
+  const rows = sdRows(cameras, wall, NOW), by = id => rows.find(x => x.id === id);
+  assert.equal(by(2).verdict, 'novideo'); assert.equal(by(3).verdict, 'novideo');
+  assert.match(by(2).reason, /Recording list shows 24 h.*Live picture failed .*stopped sending video.*Last picture: unknown\./);
+  assert.match(by(3).reason, /Last picture: Dec 14/);
+  assert.match(by(2).todo, /test recorded playback/);
+  assert.equal(by(5).verdict, 'green'); assert.equal(by(5).videoOk, true);
+  assert.equal(by(1).verdict, 'red');   // a camera with a job already keeps it
+  const helios = sdTally(sdGroupCameras(rows, 'helios'));
+  assert.deepEqual([helios.green, helios.novideo, helios.amber, helios.grey, helios.need, helios.eligible], [1, 2, 1, 1, 3, 4]);
+  assert.deepEqual(sdHeadline(helios, 'helios'), {count: '1 of 4', rest: ' Helios checks passed', ok: false});
+  assert.equal(sdHeadline(sdTally(rows), 'all').rest, ' checks passed');
+});
+
+test('offline now, a refused password, a shop unit, an old try or a recent picture are not "no video"', () => {
+  const one = (w, extra = {}) => sdRows([cam(2, 'HELIOS 020', 'Helios 020 Cam 001', 'green', extra)], w ? [w] : [], NOW)[0].verdict;
+  assert.equal(one(seen(2, {ok: false, error: 'camera stopped sending video', takenAt: null})), 'novideo');
+  assert.equal(one(seen(2, {ok: false, error: 'camera did not answer (offline, or router down)', takenAt: null})), 'green');
+  assert.equal(one(seen(2, {ok: false, error: "camera refused COS's password", takenAt: null})), 'green');
+  assert.equal(one(seen(2, {ok: false, error: 'camera stopped sending video', takenAt: null}), {placement: 'SHOP'}), 'green');
+  assert.equal(one(seen(2, {ok: false, error: 'camera stopped sending video', takenAt: null, triedAt: '2026-12-16T20:00:00Z'})), 'green');
+  assert.equal(one(seen(2, {ok: false, error: 'camera stopped sending video', takenAt: '2026-12-17T11:00:00Z'})), 'green');
+  assert.equal(one(null), 'green');
+});
+
+test('units come worst first with their cameras, and camera names lose the unit', () => {
+  const units = sdUnits(sdRows(cameras, wall, NOW));
+  assert.deepEqual(units.map(u => u.unit), ['SPOTTER 002', 'HELIOS 020', 'RANGER 001', 'SPOTTER 004', 'HELIOS 010', 'SPOTTER 006', 'HELIOS 013']);
+  assert.equal(units.find(u => u.unit === 'HELIOS 010').worst, 'amber'); assert.equal(units.find(u => u.unit === 'HELIOS 010').good, 1);
+  assert.equal(shortCam('HELIOS 001', 'Helios 001 / Cam 001'), 'Cam 001'); assert.equal(shortCam('HELIOS 010', 'Helios 010/ Cam'), 'Cam');
+  assert.equal(shortCam('HELIOS 003', 'Helios 003 / PTZ  003 & 004'), 'PTZ  003 & 004'); assert.equal(shortCam('SPOTTER 006', 'Spotter 006HDC-4'), 'HDC-4');
+  assert.equal(shortCam('RANGER 001', 'Ranger 001'), 'Ranger 001'); assert.equal(shortCam('SS053', 'SS053_1'), '1'); assert.equal(shortCam('HELIOS 001', 'Front gate'), 'Front gate');
+});
+
+async function pdfText(bytes) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await pdfjs.getDocument({data: new Uint8Array(bytes), useSystemFonts: true, verbosity: 0}).promise;
+  const pages = [];
+  for (let i = 1; i <= doc.numPages; i += 1) pages.push((await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' '));
+  return pages;
+}
+test('the Helios report file is a real PDF holding only Helios units', async () => {
+  const bytes = buildSdPdf({report, group: 'helios', wall, now: NOW});
+  assert.equal(new TextDecoder('latin1').decode(bytes.slice(0, 8)), '%PDF-1.4');
+  const pages = await pdfText(bytes), all = pages.join(' ');
+  assert.match(all, /HELIOS SD CARD REPORT/); assert.match(all, /Recordings for Wednesday, Dec 16, 2026/);
+  assert.match(all, /1 of 4 Helios checks passed\./); assert.match(all, /NEEDS SOMEONE \(3\)/); assert.match(all, /NO PICTURE/);
+  assert.match(all, /ALL ENTRIES \(5 ON 3 UNITS\)/); assert.match(all, /HELIOS 013/); assert.match(all, /In the shop/);
+  assert.doesNotMatch(all, /SPOTTER|RANGER/);
+  assert.equal((all.match(/What to do: Request a new live picture/g) || []).length, 1);   // once for the unit, not per camera
+  assert.match(pages.at(-1), /Page \d of \d/);
+  assert.equal(sdReportFileName('helios', '2026-12-16'), 'COS SD report - Helios - 2026-12-16.pdf');
+});
+test('the report without Helios leaves every Helios out, and a long report runs over pages with its header', async () => {
+  const many = Array.from({length: 180}, (_, i) => cam(100 + i, 'SPOTTER ' + String(100 + Math.floor(i / 2)), 'SPOTTER ' + (100 + Math.floor(i / 2)) + ' / Cam ' + (i % 2 + 1), 'green'));
+  const pages = await pdfText(buildSdPdf({report: {...report, cameras: [...cameras, ...many]}, group: 'rest', wall, now: NOW}));
+  assert.ok(pages.length >= 4);
+  assert.doesNotMatch(pages.join(' '), /HELIOS \d/); assert.match(pages[0], /SD CARD REPORT, ALL BUT HELIOS/); assert.match(pages[0], /PRIORITY/);
+  for (const p of pages.slice(1)) { assert.match(p, /UNIT\s+CAMERA\s+SITE/); assert.match(p, /Page \d+ of \d+/); }
+  assert.match(pages.join(' '), /SPOTTER 006 +HDC-4 .*932 GB\*/);   // a recorder's drive is starred
+  const logo = {jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), width: 4, height: 2};
+  assert.ok(new TextDecoder('latin1').decode(buildSdPdf({report, group: 'all', logo, now: NOW})).includes('/DCTDecode'));
+});
+
+test('recording duration never rounds up to an entire day and Central days reflect DST', () => {
+  assert.equal(sdHoursText(86399), '23:59');
+  assert.equal(sdHoursText(85800), '23:50');
+  assert.equal(sdHoursText(3600), '1 h');
+  assert.equal(sdHoursText(1), '<1 min');
+  assert.equal(sdHoursText(0), '0 h');
+  assert.equal(sdHoursText(null), '-');
+  assert.equal(sdDayHours('2026-03-08'), 23);
+  assert.equal(sdDayHours('2026-03-09'), 24);
+  assert.equal(sdDayHours('2026-11-01'), 25);
+});
+
+test('a failed picture never conceals a warning or falsely diagnoses a storage fault', () => {
+  const warning = cam(2, 'HELIOS 020', '2', 'amber', {reason:'Unable to read storage', todo:'Verify access.', cause:'camera', found:'Access refused.'});
+  const row = sdRows([warning], wall, NOW)[0];
+  assert.match(row.reason, /Unable to read storage.*Live picture failed/);
+  assert.equal(row.todo, warning.todo); assert.equal(row.cause, warning.cause); assert.equal(row.found, warning.found);
+  assert.equal(row.verdict, 'amber'); assert.equal(row.videoOk, false);
+  const totals = sdTally([row]);
+  assert.equal(totals.need, 1); assert.equal(totals.unverified, 1); assert.equal(totals.eligible, 1);
+  const future = new Date(NOW+3600000).toISOString();
+  const futureRow = sdRows([cameras[1]], [seen(2, {ok:false, takenAt:future, triedAt:future})], NOW)[0];
+  assert.equal(futureRow.videoOk, null); assert.equal(futureRow.videoAt, null); assert.equal(futureRow.verdict, 'green');
+});
+
+test('pending, stale, cached and inconsistent reports stay visibly qualified in the exported file', async () => {
+  assert.deepEqual(sdWarnings(report, NOW), []);
+  assert.equal(sdWarnings({...report, checkedAt: '2026-12-16T18:00:00Z'}, NOW).length, 1);
+  assert.equal(sdRows([{...cameras[1], recordedS:null}], null, NOW)[0].verdict, 'amber');
+  const stale = {...report, day: '2026-12-11', counts: {...report.counts, notChecked: 1, green: 3}};
+  const warnings = sdWarnings(stale, NOW, true);
+  assert.equal(warnings.length, 4);
+  const pdf = (await pdfText(buildSdPdf({report:stale, group:'helios', cached:true, now:NOW}))).join(' ');
+  for (const w of warnings) assert.ok(pdf.includes(w), w);
+  assert.match(pdf, /Playback was not tested/);
+  assert.doesNotMatch(pdf, /Nothing to do|recorded all day/);
+  const dst = {...report, day:'2026-03-08'};
+  assert.equal(sdWarnings(dst, Date.parse('2026-03-09T05:01:00Z')).some(w=>w.includes('yesterday')),false);
+});

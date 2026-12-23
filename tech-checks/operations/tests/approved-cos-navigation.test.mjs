@@ -17,7 +17,19 @@ test('mobile exposes four destinations plus the existing More dialog button',()=
  assert.deepEqual(approvedPrimaryAreas.filter(x=>x.workspace!=='Operations').map(x=>x.label),['Fleet','Boards','Tech Check','Team']);
  assert.match(source('ApprovedCosNavigation.tsx'),/!mobile\|\|area.workspace!=='Operations'/);
  // 6 Dec 2026: the phone bar also gets Victron Power for someone who may read it (James: "I have to hunt it").
- assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile powerAvailable=\{!!session&&fleetVrmReadAllowed\(session\)\}\/>/);
+ // 23 Dec 2026: canOpen, so a tech's bar leaves out an area they may not open (James: COS on Victor's phone
+ // "like mine minus the owner app controls"). The four destinations above are what the owner still sees.
+ assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile powerAvailable=\{!!session&&fleetVrmReadAllowed\(session\)\} onVision=\{openVision\} canOpen=\{workspace=>canOpenWorkspace\(session,workspace\)&&\(!fleetOnly\|\|fleetWorkspaces\.includes\(workspace\)\)\}\/>/);
+ assert.match(source('ApprovedCosNavigation.tsx'),/\(!canOpen\|\|canOpen\(area\.workspace\)\)/);
+ // 18 Dec 2026: the Ask Vision button (James: "center of COS") opens the full page.
+ // The app runs in a frame two folders below the Tech Check page, so the link is built from there and opens in the whole window (18 Dec: a bare 'ask-vision.html' was a 404).
+ assert.ok(app.includes("const openVision=useCallback(()=>{openAskVision();},[]);"));
+ // 18 Dec 2026: Vision opens over COS on the Tech Check page; with no answer it falls back to that same whole-window page.
+ const door=readFileSync(new URL('../src/visionDoor.ts',import.meta.url),'utf8');
+ assert.match(door,/new URL\('\.\.\/\.\.\/ask-vision\.html', window\.location\.href\)\.href/);
+ assert.match(door,/window\.parent\.postMessage\(\{type: 'COS_ASK_VISION_OPEN'\}, location\.origin\)/);
+ assert.doesNotMatch(door,/'\*'|fetch|localStorage/);
+ assert.equal(new URL('../../ask-vision.html','https://example.test/neon-oasis-game/tech-checks/operations/dist/index.html').pathname,'/neon-oasis-game/tech-checks/ask-vision.html');
  assert.match(app,/aria-label='More' aria-expanded=\{menu\}/);
 });
 test('secondary workspaces select their primary area without redirecting',()=>{

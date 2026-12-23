@@ -6,9 +6,9 @@ import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=hino-tr
 import {canRecordReceipt,isPhoneSurface} from '../transfers/model.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
-import {truckClient} from '../truck-moves/client.js?v=truck-extras-v1';
+import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
-import '../cos-look/service.js?v=onelook-20261211'; // the COS look and icons on the rest of the home
+import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 function job(icon, title, sub, fn, cls = '') {
@@ -120,21 +120,25 @@ function phonePanel(s, panel, list) {
       tile('truck', 'handOver', 'Move or return a unit', 'Another truck or back to IT', moveChoice)
     );
   }
-  const links = node('div', '', 'sh-tools');
+  // James, 17 Dec 2026: "big tiles that have the light behind them just like cos icons ... stupid simple". Four big
+  // tiles, two across: the three jobs and More. Completed and the rarer tools live behind More.
   const link = (icon, title, run) => {
     const button = node('button', title); button.type = 'button'; button.prepend(cosIcon(icon));
     button.onclick = run; return button;
   };
-  links.append(link('signFor', 'Completed', () => void completed(s)), link('whereIs', 'More tools', () => {
-    const choices = [['whereIs', 'Find a unit', 'Search handoffs, returns and setup', () => whereIs(s)]];
+  list.append(tile('more', 'whereIs', 'More tools', 'Completed, find a unit', () => {
+    const choices = [['signFor', 'Completed', 'Everything you finished', () => void completed(s)],
+      ['whereIs', 'Find a unit', 'Search handoffs, returns and setup', () => whereIs(s)]];
     if (s.role === 'service') choices.push(['truck', 'My truck stock and history', 'Review units and earlier moves', () => click(forRole('[data-cos-my-truck]'))]);
-    if (s.role === 'it') choices.push(['signFor', 'Waiting on Service', 'Who still needs to sign', () => waitingOnService(s)]);
+    if (s.role === 'it') choices.push(['signFor', 'Waiting on Service', 'Who still needs to sign', () => waitingOnService(s)],
+      ['map', 'Fleet map & troubleshooting', 'The board, the map and camera fixes', () => click('#cosITDailyHost [data-cos-it-view="fleet"]')]);
     if (s.role === 'service' || document.querySelector('#cosITDailyHost [data-cos-watchful-setup]')) {
       choices.push(['install', 'Camera tests', 'Start or resume a test', () => watchful('')]);
     }
+    // My work (James, 23 Dec 2026: IT jobs on the phone and PO requests). Its own page on the same sign-in.
+    choices.push(['ticket', 'My work', s.role === 'it' ? 'Today\u2019s jobs and PO requests' : 'Ask for a PO, see your PO numbers', () => window.location.assign('./my-work.html')]);
     openChoices('More Tech Check tools', choices);
-  }));
-  panel.append(links);
+  }, 'sh-more'));
   if (s.role === 'it') {
     const back = link('bringBack', 'Back to Tech Check', () => { delete panel.dataset.shRecords; panel.querySelector('[data-sh-tile="waiting"]')?.focus(); });
     back.className = 'sh-records-back'; panel.append(back);
@@ -206,6 +210,16 @@ function panelFor(s) {
 
 // ---- Numbers on the tiles. Each comes from a read that already exists; a failed read shows no number.
 let handoffCounts = null, serviceRead = 0, serviceReading = false;
+// My truck says when this tech's truck count is due (the 23 Dec 2026 restart); the home then leads with it.
+// The My truck button carries the answer (it is read with this tech's own sign-in), so a home drawn later still sees it.
+if (typeof window !== 'undefined') window.addEventListener('techcheck:truck-count', () => paintWaiting());
+function paintCount() {
+  const list = mounted.querySelector('.sh-tiles'), due = document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dataset.cosTruckCount === 'due', shown = list?.querySelector('[data-sh-tile="count"]');
+  if (!list || due === Boolean(shown)) return;
+  if (!due) return shown.remove();
+  list.prepend(tile('count', 'inventory', 'Count my truck', 'Fresh start: list what is on your truck', () =>
+    document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dispatchEvent(new CustomEvent('techcheck:truck-task', {detail: 'count'})), 'sh-wide sh-hot'));
+}
 if (typeof window !== 'undefined') window.addEventListener('techcheck:handoffs-read', e => { handoffCounts = e.detail || null; paintWaiting(); });
 const launchNumber = (sel, pattern) => { const m = [...document.querySelectorAll(sel)].map(b => b.textContent.match(pattern)).find(Boolean); return m ? Number(m[1]) : 0; };
 function paintWaiting() {
@@ -217,8 +231,14 @@ function paintWaiting() {
     const n = c ? c.awaiting + c.review : 0;
     setWaiting(mounted, 'waiting', n, !c ? '' : n ? [c.awaiting ? c.awaiting + ' not signed yet' : '', c.review ? c.review + ' to review' : ''].filter(Boolean).join(' · ') : 'Nothing waiting');
   } else {
+    paintCount();
     const sign = launchNumber('#wlSvcHome [data-cos-my-truck]', /(\d+) to sign for/), short = launchNumber('#wlSvcHome [data-cos-my-truck]', /short (\d+)/);
     setWaiting(mounted, 'truck', sign, sign ? sign + ' ready to go on' : short ? 'Short ' + short + (short === 1 ? ' unit' : ' units') : '');
+    // Today's daily check: the tile says Done today (the old line under the tiles is out of sight on a phone).
+    const daily = document.querySelector('#wlSvcHome [data-daily-delivery-status]')?.textContent || '';
+    const done = /Daily check completed/.test(daily), day = mounted.querySelector('[data-sh-tile="day"]');
+    if (day && day.classList.contains('sh-done') !== done) day.classList.toggle('sh-done', done);
+    setWaiting(mounted, 'day', 0, done ? 'Done today' : '');
     const c = handoffCounts?.role === 'service' && handoffCounts.actor === s.id ? handoffCounts : null;
     setWaiting(mounted, 'get', c ? c.toSign : 0, !c ? '' : c.toSign ? c.toSign + ' waiting for you to sign' : c.review ? c.review + ' with IT for review' : 'Nothing waiting');
   }
@@ -401,7 +421,7 @@ function sync() {
   paintWaiting(); void readServiceWaiting();
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=inspection-phone-v1', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=big-tiles-20261217', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

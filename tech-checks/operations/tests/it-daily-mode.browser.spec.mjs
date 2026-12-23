@@ -174,12 +174,15 @@ async function navMenu(frame) {
 async function scopedMenu(frame) {
   const menu=await navMenu(frame);
   const nav=menu.getByRole('navigation',{name:'COS Operations',exact:true});
-  // A tech reaches every stand and every camera: the equipment screens, and
-  // nothing of the owner's. IT Dashboard stays out of this nav, and so do
-  // MHelp, Team and Dispatch, which are management.
-  await expect(nav.getByRole('button')).toHaveCount(6);
-  for(const name of ['Fleet Dashboard','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check'])await expect(nav.getByRole('button',{name,exact:true})).toBeVisible();
-  for(const name of ['IT Dashboard','MHelp','Team','Dispatch','Boards','Owner Tasks'])await expect(nav.getByRole('button',{name,exact:true})).toHaveCount(0);
+  // A tech reaches every stand, every camera and the COS Board: the equipment
+  // screens plus the board (James, 23 Dec 2026), and nothing of the owner's.
+  // IT Dashboard stays out of this nav, and so do MHelp, Team and Dispatch,
+  // which are management. The board is "COS Board" here, the longer name this
+  // menu uses throughout ("Victron Power", "2027 Unit Tracker"); the phone bar
+  // says "Boards", the same word the owner's bar uses.
+  await expect(nav.getByRole('button')).toHaveCount(7);
+  for(const name of ['Fleet Dashboard','COS Board','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check'])await expect(nav.getByRole('button',{name,exact:true})).toBeVisible();
+  for(const name of ['IT Dashboard','MHelp','Team','Dispatch','Owner Tasks','Today'])await expect(nav.getByRole('button',{name,exact:true})).toHaveCount(0);
   return {menu,nav};
 }
 async function choose(frame,name) {
@@ -390,6 +393,22 @@ test('a denied native Operations session remains read-only and shows retry',asyn
   await frame.getByRole('button',{name:'Retry Operations access',exact:true}).click();
   await readyFleet(frame);
   await assertReadBoundary(page,state);
+});
+
+test('router bookmark opens the verified IT workspace on phones and desktops',async({page})=>{
+  const {frame,state}=await mount(page,options({deepLink:'?routerView=1'}));
+  await expect(frame.getByRole('region',{name:'InHand Routers workspace'})).toBeVisible();
+  expect(await frame.locator('body').evaluate(()=>location.hash)).toBe('#inhand-routers');
+  expect(await page.evaluate(()=>window.fixtureTokens)).toBeGreaterThan(0);
+  await expect.poll(()=>state.calls.some(call=>call.path==='/api/routers')).toBe(true);
+  await assertReadBoundary(page,state);
+  if(page.viewportSize().width<=900){
+    const nav=page.getByRole('navigation',{name:'IT daily views'});
+    await nav.getByRole('button',{name:'Check out / check in'}).click();
+    await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
+    await nav.getByRole('button',{name:'Fleet map & troubleshooting'}).click();
+    await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);
+  }
 });
 
 test('phone IT exposes only held check-in/check-out when rollout is unavailable',async({page})=>{

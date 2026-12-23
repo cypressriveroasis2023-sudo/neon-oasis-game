@@ -106,6 +106,9 @@ $function$;`);
   const extras = sql('techcheck-truck-extras-v1.sql');
   await db.exec(extras);
   await db.exec(extras); // running it twice changes nothing
+  const accept = sql('techcheck-accept-to-truck-v1.sql');
+  await db.exec(accept);
+  await db.exec(accept); // running it twice changes nothing
 });
 after(async () => db?.close());
 
@@ -319,4 +322,59 @@ test('after the fix: a passed "Check in this handoff" frees the unit; a failed o
   // an unrelated change to a finished handoff does nothing more
   await db.query('update app_private.techcheck_transfers set updated_at=now() where id=$1', [t2]);
   assert.equal(await held(bad), 1);
+});
+
+// Dec 15: Test Service signed for Helios 012, but it never showed on My truck or in
+// "Return unused equipment", and nothing recorded Test Service as holding it.
+test('a signed IT receipt puts truck units on the truck, records the holder, and lists a Helios as held until it goes back', async () => {
+  const [ranger, helios, solar] = [await equipment('Ranger', '451'), await equipment('Helios', '12'), await equipment('Solar Spotter', '453')];
+  const receive = async (to, name, items, purpose = 'truck_replenishment') => {
+    const id = randomUUID();
+    await db.query(`insert into app_private.techcheck_transfers(id,it_actor,service_actor,it_name,service_name,manifest,state,purpose)
+      values($1,$2,$3,'Teddy Hopper',$4,$5,'awaiting_service',$6)`, [id, teddy, to, name, JSON.stringify(items.map(([k, f, t]) => ({equipment_key: k, family: f, unit_tag: t}))), purpose]);
+    await db.query('insert into app_private.techcheck_transfer_reservations select x, $1 from unnest($2::text[]) x', [id, items.map(i => i[0])]);
+    return id;
+  };
+  const accept = id => db.query("update app_private.techcheck_transfers set state='accepted', revision=revision+1, updated_at=now() where id=$1", [id]);
+  const reg = async (type, tag) => (await db.query('select lifecycle_status life, current_holder_id holder from public.unit_registry where equipment_type=$1 and unit_tag=$2', [type, tag])).rows[0];
+
+  // a receipt with a difference waits for IT; nothing moves yet
+  const h1 = await receive(testSvc, 'Test Service', [[ranger, 'Ranger', '451'], [helios, 'Helios', '12']]);
+  await db.query("update app_private.techcheck_transfers set state='discrepancy' where id=$1", [h1]);
+  assert.deepEqual(await slot(testSvc, 'Ranger'), {unit_tag: null, status: 'unassigned'});
+  assert.equal(await reg('Helios', '12'), undefined);
+  // accepted: the Ranger fills the empty slot, the Helios is held by Test Service
+  await accept(h1);
+  assert.deepEqual(await slot(testSvc, 'Ranger'), {unit_tag: '451', status: 'assigned'});
+  assert.deepEqual(await reg('Ranger', '451'), {life: 'assigned_to_tech', holder: testSvc});
+  assert.deepEqual(await reg('Helios', '12'), {life: 'assigned_to_tech', holder: testSvc});
+  let my = await call(testSvc, 'truck_my_v1');
+  assert.deepEqual([kind(my, 'Ranger').have, my.from_it.length, my.held.map(x => [x.type, x.tag, x.from])], [1, 0, [['Helios', '12', 'Teddy Hopper']]]);
+  let ctx = await call(testSvc, 'techcheck_ticketfree_context_v1');
+  assert.deepEqual(ctx.truck.filter(t => t.family === 'Helios').map(t => [t.unit_tag, t.status, t.equipment_key]), [['12', 'held', helios]]);
+  // saving the handoff again changes nothing
+  await db.query('update app_private.techcheck_transfers set revision=revision+1 where id=$1', [h1]);
+  assert.equal((await db.query("select count(*)::int n from public.service_truck_unit_history where service_tech_id=$1 and unit_tag='451'", [testSvc])).rows[0].n, 1);
+
+  // a full slot: the unit goes on as an extra from that handoff
+  const h2 = await receive(josh, 'Josh Mireles', [[solar, 'Solar Spotter', '453']]);
+  await accept(h2);
+  my = await call(josh, 'truck_my_v1');
+  assert.ok(kind(my, 'Solar Spotter').slot?.tag === '453' || kind(my, 'Solar Spotter').extras.some(x => x.tag === '453'));
+  // Josh may still have older units from earlier tests waiting; this one is not among them
+  assert.deepEqual(my.from_it.filter(x => x.tag === '453'), []);
+
+  // an installation handoff is not truck stock: nothing goes on the truck
+  const inst = await equipment('Sniper', '454');
+  await accept(await receive(abel, 'Abel Cervantes', [[inst, 'Sniper', '454']], 'installation'));
+  assert.equal((await db.query("select count(*)::int n from app_private.truck_unit_places_v1('Sniper','454')")).rows[0].n, 0);
+
+  // the held Helios goes back to IT unused, and leaves the list
+  const r = randomUUID();
+  await call(testSvc, 'submit_techcheck_ticketfree_return_v1', [r, helios, null, 'Not needed', []]);
+  assert.equal((await reg('Helios', '12')).life, 'returned_waiting_it');
+  my = await call(testSvc, 'truck_my_v1');
+  assert.deepEqual(my.held, []);
+  ctx = await call(testSvc, 'techcheck_ticketfree_context_v1');
+  assert.equal(ctx.truck.filter(t => t.family === 'Helios').length, 0);
 });

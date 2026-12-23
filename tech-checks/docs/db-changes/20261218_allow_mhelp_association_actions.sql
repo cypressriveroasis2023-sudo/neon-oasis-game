@@ -1,0 +1,11 @@
+-- Tech Check goqrnolcvqnirjmzaeyk, 18 Dec 2026 ~01:58 UTC (19 Dec), James's go ("Fix it all").
+-- Why: audit rows 105 (REMOVE_INCORRECT_MHELP_ASSOCIATION, SPOTTER 019) and 106-107 (REPAIR_MHELP_UNIT_ASSOCIATION,
+-- SPOTTER 023 -> SS023.1, RII028) were written 18:57-19:03 UTC by another session without adding the actions to the
+-- allow-lists, so cos_tracker_endpoint_claims_v1 treated the endpoint history as incomplete and the camera sweep held
+-- all 45 Sniper / CAM V units from the 19:00 UTC run (Board: Avigilon Unknown, ~6 h). The watchdog alarmed every run.
+-- The rows carry unit_link / unit_key / product_id only (no id / public_ip), so they add nothing to the claims.
+-- Change (migration cos_sweep_allow_mhelp_association_actions): both allow-lists gain the two actions.
+--   public.cos_tracker_endpoint_claims_v1  guarded on md5 9c8ee31958ed3b5f321da9708179f45a
+--   public.cos_sweep_watchdog_check_v1     guarded on md5 3faba2ed9d3d1668964e0ec92867075a
+-- Applied with pg_get_functiondef + one exact replace each; grants unchanged.
+-- Rollback (only after rows 105-107 are relabelled or removed): the same replace in reverse on both functions.

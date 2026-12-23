@@ -1,59 +1,100 @@
-import { useEffect, useRef, useState } from 'react';
+import {RouterCheckPanel} from './RouterCheckPanel';
+import {INHAND_URL} from './cosBoard/boardFix';
+import {unitCardPath} from './cameraCardActions';
+import {consumeRouterCheck} from './routerCheck';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {cosTime} from './cosTime';
 import { useRouters } from './useRouters';
 import { type RouterRow } from '../../supabase/functions/cos-operations-pages/routers';
 import { api } from './api';
 import { inventoryPlacement } from './fleetSnapshot';
 import { INHAND_ROUTER_FRESHNESS_MS, routerLiveReading } from './inhandRouterStatus';
-import { readRouterDetails, linkRouter, suggestUnit, type RouterDetails } from './routerDetails';
+import { readRouterDetails, linkRouter, suggestUnit, unitKeyOf, type RouterDetails } from './routerDetails';
+import {BOLD_ICONS} from './cosBoard/boardBold';
+import {loadBoardFonts} from './cosBoard/boardFonts';
+import { routerWork, type RouterJob } from './routerWork';
+import { coverageCounts, coverageMatches, routerCoverage, type RouterPlacements, type CoverageRow } from './routerCoverage';
 import './routers.css';
 export const routerTime = (value: string | null) => value && Number.isFinite(Date.parse(value)) ? cosTime(value) : 'Not recorded';
 export { routerLiveReading };
 export function RouterBadge({ row, now, placement }: { row: RouterRow; now: number; placement?: string | null }) {
   const reading = routerLiveReading(row, placement, now);
-  return <span className={'router-badge router-' + reading.state} style={reading.color ? {color: reading.color} : undefined}>{reading.label}</span>;
+  return <StatusBadge reading={reading}/>;
 }
-function useExactPlacements() {
-  const [byId, setById] = useState<Map<string, 'field' | 'shop' | 'unknown'>>(new Map());
-  const [ready, setReady] = useState(false);
+function StatusBadge({reading, external, verified}: Pick<CoverageRow, 'reading'|'external'> & {verified?:boolean}) {
+  if (external) return <span className="router-badge router-unknown">{external}</span>;
+  return <span className={'router-badge router-' + reading.state + (verified && reading.state==='online' ? ' router-verified' : '')} style={reading.color ? {color: reading.color} : undefined}>{reading.label}</span>;
+}
+// One Owner/IT read per snapshot. Counts, work list, selected unit and available links change together.
+function useRouterCoverage() {
+  const source = useRouters();
+  const [loaded, setLoaded] = useState<{details: RouterDetails | null; placements: RouterPlacements; at: number; warning: string} | null>(null);
+  const [pending, setPending] = useState(false);
+  const [revision, reload] = useState(0);
+  const version = useRef(0);
+  const accept = (details:RouterDetails) => {
+    version.current++;
+    setLoaded({details, placements:new Map(), warning:'', at:Date.now()});
+    setPending(false);
+  };
+  const check = async () => {
+    const ticket = ++version.current;
+    setPending(true);
+    try {
+      const result = await readRouterDetails((url,init)=>fetch(url,{...init,signal:AbortSignal.timeout(25000)}));
+      if (ticket !== version.current) throw Error('The list changed. Check again.');
+      if (!result.ok && result.denied) setLoaded({details:null,placements:new Map(),at:Date.now(),warning:'Sign in again to check router links.'});
+      if (!result.ok || !result.data.inventory?.some(i=>i.placement==='FIELD')) {
+        throw Error('Check incomplete. Refresh the router list and retry. No links were changed.');
+      }
+      accept(result.data);
+      return result.data;
+    } finally { if (ticket === version.current) setPending(false); }
+  };
   useEffect(() => {
-    let live = true;
-    const clear = () => { if (live) { setById(new Map()); setReady(true); } };
-    api.get('/api/field-map').then(result => {
-      if (!live) return;
-      const next = new Map<string, 'field' | 'shop' | 'unknown'>();
-      const rows = [...(result.data?.inventoryItems || []), ...(result.data?.items || [])];
-      for (const row of rows) if (row && typeof row.id === 'string' && !next.has(row.id)) next.set(row.id, inventoryPlacement(row));
-      setById(next);
-      setReady(true);
-    }).catch(() => { if (live) { setById(new Map()); setReady(true); } });
+    if (!source.data) { setLoaded(null); setPending(false); return; }
+    const ticket = ++version.current;
+    const clear = () => { version.current++; setLoaded(null); setPending(false); };
     window.addEventListener('cos-private-data-invalidated', clear);
-    return () => { live = false; window.removeEventListener('cos-private-data-invalidated', clear); };
-  }, []);
-  return {byId, ready};
-}
-function placementFor(row: RouterRow, placements: Map<string, 'field' | 'shop' | 'unknown'>) {
-  if (row.match !== 'exact_name' || !row.candidateUnit?.id) return null;
-  return placements.get(row.candidateUnit.id) || null;
-}
-function summarizeLive(rows: RouterRow[], placements: Map<string, 'field' | 'shop' | 'unknown'>, now: number) {
-  const counts = {online: 0, offline: 0, unknown: 0, inShop: 0, outages: 0};
-  for (const row of rows) {
-    const reading = routerLiveReading(row, placementFor(row, placements), now);
-    if (reading.state === 'in_shop') counts.inShop += 1;
-    else counts[reading.state] += 1;
-    counts.outages += reading.outageCount;
-  }
-  return counts;
+    setPending(true);
+    void (async () => {
+      const result = await readRouterDetails((url,init)=>fetch(url,{...init,signal:AbortSignal.timeout(25000)}));
+      if (ticket !== version.current) return;
+      if (!result.ok && result.denied) setLoaded(null);
+      const details = result.ok ? result.data : null;
+      const warning = !result.ok && !result.denied ? result.message : '';
+      const placements: RouterPlacements = new Map();
+      if (!details?.inventory) {
+        try {
+          const {data} = await api.get('/api/field-map');
+          for (const row of [...(data?.inventoryItems || []), ...(data?.items || [])]) {
+            if (row && typeof row.id === 'string' && !placements.has(row.id)) placements.set(row.id, inventoryPlacement(row));
+          }
+        } catch { /* unresolved placements remain Unknown */ }
+      }
+      if (ticket !== version.current) return;
+      // A failed refresh cannot replace established Product ID links with same-name guesses.
+      setLoaded(previous => warning && previous?.details?.inventory ? {...previous, warning} :
+        {details, placements, warning, at: Date.now()});
+      setPending(false);
+    })();
+    return () => { version.current++; window.removeEventListener('cos-private-data-invalidated', clear); };
+  }, [source.data, revision]);
+  const now = Math.max(source.now, loaded?.at || 0);
+  const items = useMemo(() => source.data && loaded ?
+    routerCoverage(source.data.items, loaded.placements, loaded.details, now) : [], [source.data, loaded, now]);
+  const summary = source.data && loaded ? coverageCounts(items) : null;
+  return {...source, now, check, accept, loading: source.loading || pending, items, summary, details: loaded?.details || null,
+    inventory: !!loaded?.details?.inventory, warning: loaded?.warning, reloadLinks: () => reload(n => n + 1)};
 }
 export function RouterOverview({ openWorkspace }: { openWorkspace: (name: string) => void }) {
-  const { data, error, loading, refresh, now } = useRouters();
-  const placements = useExactPlacements();
-  const summary = data && placements.ready ? summarizeLive(data.items, placements.byId, now) : null;
+  const { data, error, loading, refresh, summary, inventory, warning } = useRouterCoverage();
   return <section className='panel router-overview' aria-label='InHand router overview'>
     <div className='panelhead'><div><h2>InHand routers</h2><span>Live InHand status</span></div><button className='secondary' disabled={loading} onClick={() => void refresh()}>{loading ? 'Refreshing routers…' : 'Refresh routers'}</button></div>
     {error && <p role='alert'>{error}{data ? ' Showing the previous inventory; status is aged from each InHand time.' : ''}</p>}
-    <div className='router-metrics'>{[['ROUTERS', data?.items.length], ['ONLINE', summary?.online], ['OFFLINE', summary?.offline], ['UNKNOWN', summary?.unknown], ['IN SHOP', summary?.inShop]].map(([label, count]) => <div key={label}><b>{count ?? '—'}</b><span>{label}</span></div>)}</div>
+    {warning && <p role='status'>{warning} {inventory ? 'Showing the previous Product ID links.' : 'Showing the limited inventory.'}</p>}
+    <div className='router-metrics'>{[inventory ? ['IN FIELD', summary?.field] : ['ROUTERS', data?.items.length], ['ONLINE', summary?.online], ['OFFLINE', summary?.offline], ['UNKNOWN', summary?.unknown], ['IN SHOP', summary?.in_shop]].map(([label, count]) => <div key={label}><b>{count ?? '—'}</b><span>{label}</span></div>)}</div>
+    {!!summary?.external && <p>{summary.external} field records are tracked outside InHand.</p>}
     <p>Shop units show In Shop and add 0 to the offline count. GPS is not part of this feed. Location pins use stored COS coordinates.</p>
     <div className='purchase-actions'><button onClick={() => openWorkspace('InHand Routers')}>View routers</button><button className='secondary' onClick={() => openWorkspace('Field Map')}>Open location map</button></div>
   </section>;
@@ -71,91 +112,269 @@ export function routerAge(value: string | null | undefined, now: number) {
   const days = Math.round(hours / 24);
   return days + (days === 1 ? ' day ago' : ' days ago');
 }
-function newestReading(rows: RouterRow[]) {
+function newestReading(rows: CoverageRow[], now: number) {
   let best = NaN;
-  for (const row of rows) { const at = row.reportedAt ? Date.parse(row.reportedAt) : NaN; if (Number.isFinite(at) && !(at <= best)) best = at; }
+  for (const row of rows) { const at = row.reportedAt ? Date.parse(row.reportedAt) : NaN; if (Number.isFinite(at) && at <= now && !(at <= best)) best = at; }
   return Number.isFinite(best) ? best : null;
 }
-const matchNote = (row: RouterRow) => row.match === 'exact_name' ? null : row.match === 'ambiguous' ? 'Duplicate name · review' : 'No COS unit match';
+// Only bundled camera-card artwork is rendered here. No inventory text enters the SVG.
+function RouterIcon({name}:{name:'router'|'fix'|'alert'|'network'|'search'|'hist'}) {
+  return <span aria-hidden="true" className={'router-icon ri-'+name} dangerouslySetInnerHTML={{__html:BOLD_ICONS[name]}}/>;
+}
+type View = 'list'|'alerts'|'unlinked';
 export default function RouterWorkspace({ openMap }: { openMap: (unitId: string) => void }) {
-  const { data, error, loading, refresh, now } = useRouters();
-  const placements = useExactPlacements();
+  const { data, error, loading, refresh, now, items, summary, details, inventory, warning, reloadLinks, check, accept } = useRouterCoverage();
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [selectedId, setSelectedId] = useState('');
-  const detailRef = useRef<HTMLElement>(null);
-  const items = data?.items || [];
-  const readingOf = (row: RouterRow) => routerLiveReading(row, placementFor(row, placements.byId), now);
-  const filtered = items.filter(row => {
-    const reading = readingOf(row);
-    const statusOk = filter === 'all' || reading.state === filter || filter === 'needs_link' && row.match !== 'exact_name';
-    const haystack = [row.unitKey, row.name, row.model].filter(Boolean).join(' ').toLowerCase();
-    return statusOk && haystack.includes(query.trim().toLowerCase());
-  });
+  useEffect(loadBoardFonts,[]);
+  const [unlinkedSearch,setUnlinkedSearch] = useState('');
+  const [view,setView] = useState<View>('list');
+  const [focus, setFocus] = useState<{productId:string}|null>(null);
+  useEffect(() => {
+    const id = consumeRouterCheck();
+    if (id) setFocus({productId:id});
+    const reset = () => { setFocus(null); setUnlinkedSearch(''); setView('list'); setQuery(''); setFilter('all'); setSelectedId(''); };
+    window.addEventListener('cos-private-data-invalidated', reset);
+    return () => window.removeEventListener('cos-private-data-invalidated', reset);
+  }, []);
+  const detailRef = useRef<HTMLElement>(null), searchRef = useRef<HTMLInputElement>(null);
+  const listRef=useRef<HTMLDivElement>(null);
+  const filtered = useMemo(()=>{
+    const rows = items.filter(row => coverageMatches(row, filter, query));
+    // Keep every record searchable. Bring field links needing a decision to the top on first open.
+    if (inventory && filter==='all' && !query.trim()) {
+      const rank=(row:CoverageRow)=>coverageMatches(row,'needs_link','')?0:row.reading.state==='offline'?1:2;
+      rows.sort((a,b)=>rank(a)-rank(b));
+    }
+    return rows;
+  },[items,filter,query,inventory]);
+  const jobs=useMemo(()=>routerWork(items.map(row=>({unit:row.unitKey,state:row.reading.state,blocked:!!row.note})),warning?null:details,now),[items,warning,details,now]);
+  const alertCount=jobs.reduce((n,job)=>n+job.units.length,0);
+  const canShowUnlinked=!!details && !warning;
+  useEffect(()=>{ if (listRef.current) listRef.current.scrollTop=0; },[filter,query,view]);
+  const showList=(status='all')=>{
+    setQuery(''); setFilter(status); setView('list'); setSelectedId('');
+  };
   const selected = filtered.find(row => row.id === selectedId) || filtered[0];
-  const selectedReading = selected ? readingOf(selected) : null;
-  const ready = Boolean(data && placements.ready);
-  const summary = ready ? summarizeLive(items, placements.byId, now) : null;
-  const newest = ready ? newestReading(items) : null;
-  const feedStale = ready && items.length > 0 && (newest === null || now - newest > INHAND_ROUTER_FRESHNESS_MS);
+  const ready = !!summary;
+  const newest = ready ? newestReading(items, now) : null;
+  const feedStale = ready && (inventory ? details!.routers.length > 0 : items.length > 0) && (newest === null || now - newest > INHAND_ROUTER_FRESHNESS_MS);
+  const currentView = !inventory || (view==='alerts' && feedStale) || (view==='unlinked' && !canShowUnlinked) ? 'list' : view;
+  const listOpen = currentView==='list';
+  const reviewing = listOpen && filter==='needs_link';
   const freshMinutes = Math.round(INHAND_ROUTER_FRESHNESS_MS / 60000);
   const choose = (id: string) => {
     setSelectedId(id);
-    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 700px)').matches) requestAnimationFrame(() => detailRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'}));
+    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 850px)').matches) requestAnimationFrame(() => detailRef.current?.scrollIntoView({behavior: 'smooth', block: 'start'}));
   };
-  const tiles: Array<[string, string, number | undefined]> = [['online', 'Online', summary?.online], ['offline', 'Offline', summary?.offline], ['unknown', 'Unknown', summary?.unknown], ['in_shop', 'In Shop', summary?.inShop]];
+  const pick = (unit: string) => {
+    const key = unit.replace(/ \(address of .*\)$/, '');
+    const matches = items.filter(item => unitKeyOf(item.unitKey) === unitKeyOf(key));
+    const row = matches.find(item=>item.serial) || matches[0];
+    setView('list'); setFilter('all');
+    setQuery(row?.unitKey || key);
+    if (row) setSelectedId(row.id);
+    if (row?.productId && row.note && row.reading.state!=='in_shop' && matches.length===1) {
+      setFocus({productId:row.productId});
+      return;
+    }
+    requestAnimationFrame(() => (row ? detailRef : searchRef).current?.scrollIntoView({block: 'center'}));
+  };
+  const openFix = (productId:string) => setFocus({productId});
+  const showUnlinked = (name:string) => {
+    setUnlinkedSearch(name); setView('unlinked');
+    requestAnimationFrame(()=>{
+      const list = document.querySelector('.router-workspace .router-unlinked');
+      const matches = Array.from(list?.querySelectorAll<HTMLElement>('[data-router-name]') || []).filter(el=>el.dataset.routerName===name);
+      const target = matches.length===1 ? matches[0] : list;
+      if (target instanceof HTMLElement) { target.focus({preventScroll:true}); target.scrollIntoView({block:'center'}); }
+    });
+  };
+  const tiles: Array<[string, string, number | undefined]> = [['online', 'Online', summary?.online], ['offline', 'Offline', summary?.offline], ['unknown', 'Unknown', summary?.unknown], ['in_shop', 'In Shop', summary?.in_shop]];
   return <section className='panel module router-workspace' aria-label='InHand Routers workspace'>
-    <div className='panelhead'><div><h2>InHand router status</h2><span>{data && placements.ready ? items.length + ' router records' : 'InHand feed'}{newest !== null ? ' · last reading ' + routerAge(new Date(newest).toISOString(), now).toLowerCase() : ''}</span></div><button disabled={loading} onClick={() => void refresh()}>{loading ? 'Refreshing routers…' : 'Refresh routers'}</button></div>
+    <div className="panelhead">
+      <RouterIcon name="router"/>
+      <div><h1 aria-label="InHand router status">InHand Routers</h1>
+        <span>{summary ? (inventory ? summary.field+' field units' : items.length+' router records') : 'InHand feed'}{newest!==null && ' · '+routerAge(new Date(newest).toISOString(),now).toLowerCase()}</span>
+      </div>
+      <button type="button" title="Refresh routers" className="secondary router-refresh" aria-label={loading?'Refreshing routers…':'Refresh routers'} disabled={loading} onClick={()=>void refresh()}>
+        <RouterIcon name="hist"/><span>{loading?'Refreshing…':'Refresh'}</span>
+      </button>
+    </div>
     {error && <p className='operations-error' role='alert'>{error}{data && ' Showing the last successful inventory.'}</p>}
+    {warning && <p className='router-caption' role='status'>{warning} {inventory ? 'Showing the previous Product ID links.' : 'Showing the limited inventory.'}</p>}
     {feedStale && <div className='router-stale' role='status'><b>InHand feed is behind</b><span>{newest === null ? 'No router has an InHand time yet.' : 'Newest reading is from ' + routerTime(new Date(newest).toISOString()) + ' (' + routerAge(new Date(newest).toISOString(), now) + ').'} Routers show Unknown until a reading less than {freshMinutes} minutes old comes in. Unknown is not Offline.</span></div>}
-    {summary && <div className='router-tiles' role='group' aria-label='Router status counts'>{tiles.map(([key, label, count]) => <button type='button' key={key} className={'router-tile router-tile-' + key + (filter === key ? ' on' : '')} aria-pressed={filter === key} onClick={() => setFilter(filter === key ? 'all' : key)}><b>{count ?? '—'}</b><span>{label}</span></button>)}</div>}
-    <div className='router-toolbar'><input aria-label='Search routers' enterKeyHint='search' value={query} onChange={e => setQuery(e.target.value)} placeholder='Search unit, router, or model'/><select aria-label='Router status filter' value={filter} onChange={e => setFilter(e.target.value)}>{FILTERS.map(([value, label]) => <option key={value} value={value}>{value === 'all' ? 'All routers' : value === 'needs_link' ? 'No unique same-name COS unit' : label}</option>)}</select></div>
-    {(!data && !error || data && !placements.ready) && <p role='status'>Loading router inventory…</p>}
-    {ready && <div className='router-layout'><div className='router-list' aria-label='Router records'>
-      {filtered.map(row => { const reading = readingOf(row), note = matchNote(row); return <button type='button' className={'router-row router-row-' + reading.state + (selected?.id === row.id ? ' selected' : '')} key={row.id} onClick={() => choose(row.id)} aria-pressed={selected?.id === row.id}>
-        <span className='router-row-main'><strong>{row.unitKey}</strong><small>{row.model || 'Model not recorded'} · {routerAge(row.reportedAt, now)}</small>{note && <small className='router-row-note'>{note}</small>}</span>
-        <RouterBadge row={row} now={now} placement={placementFor(row, placements.byId)}/>
-      </button>; })}
+    {summary && <div className='router-tiles' role='group' aria-label='Router status counts'>{tiles.map(([key, label, count]) => <button type='button' key={key} className={'router-tile router-tile-' + key + (listOpen && filter === key ? ' on' : '')} aria-pressed={listOpen && filter === key} onClick={() => showList(listOpen && filter === key ? 'all' : key)}><b>{count ?? '—'}</b><span>{label}</span></button>)}</div>}
+    {summary && details?.inventory && <RouterCheckPanel details={details} now={now} loading={loading} focus={focus} clearFocus={()=>setFocus(null)} nextFix={openFix}
+      check={check} accept={accept} warning={!!warning} />}
+    {!inventory && !loading && (summary || error || (data && warning)) && <div className="router-notice" role="status">
+      <b>Field repair tools unavailable</b>
+      <p>Open COS as Owner or IT and retry to load verified Product IDs and router links.</p>
+      <button type="button" onClick={()=>data ? reloadLinks() : void refresh()}>Retry repair tools</button>
+    </div>}
+    {summary && inventory && <div className="router-shortcuts" role="group" aria-label="Router tools">
+      <button type="button" aria-label={'Fix links · Review field links ('+summary.review+')'} aria-pressed={reviewing}
+        onClick={()=>showList(reviewing?'all':'needs_link')}>
+        <RouterIcon name="fix"/><span>Fix links</span><small>{summary.review}</small>
+      </button>
+      <button type="button" aria-pressed={currentView==='alerts'} disabled={feedStale}
+        onClick={()=>currentView==='alerts'?showList():setView('alerts')}>
+        <RouterIcon name="alert"/><span>Alerts</span><small>{feedStale?'—':alertCount}</small>
+      </button>
+      <button type="button" aria-pressed={currentView==='unlinked'} disabled={!canShowUnlinked}
+        onClick={()=>{setUnlinkedSearch(''); currentView==='unlinked'?showList():setView('unlinked');}}>
+        <RouterIcon name="network"/><span>Unlinked</span><small>{canShowUnlinked?details.unmatched.length:'—'}</small>
+      </button>
+    </div>}
+    {ready && !listOpen && <button type="button" className="secondary router-back" onClick={()=>showList()}>← All routers</button>}
+    {ready && !feedStale && (currentView==='alerts'||!inventory) && <RouterWorkList jobs={jobs} pick={pick} showUnlinked={showUnlinked}/>}
+    {listOpen && <div className='router-toolbar'>
+      <label className="router-search"><RouterIcon name="search"/>
+        <input ref={searchRef} aria-label='Search routers' enterKeyHint='search' value={query} onChange={e => setQuery(e.target.value)}
+          placeholder={inventory ? 'Unit, A#, serial or model' : 'Search unit, router, or model'}/>
+      </label>
+      <select aria-label='Router status filter' value={filter} onChange={e => setFilter(e.target.value)}>
+        {FILTERS.map(([value, label]) => <option key={value} value={value}>{value === 'all' ? 'All routers' : value === 'needs_link' ? (inventory ? 'Review field links' : 'No unique same-name COS unit') : label}</option>)}
+        {inventory && <option value="field">All field units</option>}
+        {inventory && !!summary?.external && <option value="external">Outside InHand ({summary.external})</option>}
+        {inventory && <option value="unassigned">No Product ID ({summary?.unassigned})</option>}
+      </select>
+    </div>}
+    {!ready && !error && loading && <p role='status'>Loading router inventory…</p>}
+    {ready && listOpen && <div className="router-results">
+      <span role="status">{filtered.length} {reviewing?'to review':filtered.length===1?'record':'records'}</span>
+      {(filter!=='all'||query) && <button className="secondary" type="button" onClick={()=>showList()}>Clear filters</button>}
+    </div>}
+    {ready && listOpen && <div className='router-layout'><div ref={listRef} className='router-list' aria-label='Router records'>
+      {filtered.map(row => {
+        const field = row.productId && row.reading.state !== 'in_shop' && !row.external;
+        const repair = field && (row.note || row.reading.state==='unknown');
+        const action = repair ? 'Fix' : row.unassigned ? 'Find A#' : field ? 'Check' : 'Details';
+        return <button type="button" className={'router-row router-row-' + row.reading.state + (selected?.id === row.id ? ' selected' : '')}
+          key={row.id} aria-haspopup={field ? 'dialog' : undefined} aria-pressed={field ? undefined : selected?.id===row.id}
+          aria-label={action+' '+row.unitKey+(row.productId ? ' · A#'+row.productId : '')}
+          onClick={()=>{
+            if (field && row.productId) { setSelectedId(row.id); openFix(row.productId); }
+            else choose(row.id);
+          }}>
+          <span className="router-row-main"><strong>{row.unitKey}</strong>
+            <small>{[row.productId && 'A#' + row.productId, row.model, !row.external && routerAge(row.reportedAt, now)].filter(Boolean).join(' · ')}</small>
+            {row.note && <small className="router-row-note">{row.note}</small>}
+          </span>
+          <span className="router-row-actions">
+            <StatusBadge reading={row.reading} external={row.external} verified={!!row.productId && !loading && !warning && !error}/>
+            <span className={repair || row.unassigned ? 'rc-fix' : 'rc-view'}>{action} →</span>
+          </span>
+        </button>;
+      })}
       {!filtered.length && <p className='router-empty'>No routers match this search or filter.</p>}
-    </div><section ref={detailRef} className={'router-detail router-detail-' + (selectedReading?.state || 'none')} aria-label='Selected router details'>{selected && selectedReading ? <>
-      <div className='router-detail-title'><div><h3>{selected.unitKey}</h3><small>{selected.name}</small></div><RouterBadge row={selected} now={now} placement={placementFor(selected, placements.byId)}/></div>
-      <dl><div><dt>Model</dt><dd>{selected.model || 'Not recorded'}</dd></div><div><dt>InHand status</dt><dd>{selectedReading.label}</dd></div><div><dt>InHand time</dt><dd>{routerTime(selected.reportedAt)} <small>({routerAge(selected.reportedAt, now)})</small></dd></div><div><dt>Feed</dt><dd>{selected.reportedSource || 'Not recorded'}</dd></div><div><dt>GPS</dt><dd>Not available from this source</dd></div></dl>
-      <section className='router-match'><b>COS unit</b><p>{selected.match === 'exact_name' ? 'Matched to the COS unit with the same name.' : selected.match === 'ambiguous' ? 'This name is duplicated. No unit is selected automatically.' : 'No exact same-name COS unit was found. Nothing is guessed from a partial name.'}</p>{selected.candidateUnit && <button className='secondary' onClick={() => openMap(selected.candidateUnit!.id)}>View same-name COS unit</button>}</section>
+    </div><section ref={detailRef} className={'router-detail router-detail-' + (selected?.reading.state || 'none')} aria-label='Selected router details'>{selected ? <>
+      <div className='router-detail-title'><div><h3>{selected.unitKey}</h3>{selected.name && unitKeyOf(selected.name)!==unitKeyOf(selected.unitKey) && <small>{selected.name}</small>}</div><StatusBadge reading={selected.reading} external={selected.external} verified={!!selected.productId && !loading && !warning && !error}/></div>
+      {inventory && selected.productId && selected.reading.state !== 'in_shop' &&
+        <button type="button" disabled={loading} onClick={()=>setFocus({productId:selected.productId!})}>Check &amp; Fix this unit</button>}
+      {selected.unassigned && details && <div className="router-match">
+        <p>Check the A# on the install record. Choose it below to verify the installed serial.</p>
+        <FieldPicker data={details} kind="product" openFix={openFix} />
+        <a href={unitCardPath(selected.unitKey)} target="_blank" rel="noopener noreferrer">Open {selected.unitKey} in COS ↗</a>
+      </div>}
+      {selected.external ? <p>A#{selected.productId} · {selected.external} · No InHand link required.</p> : <>
+      <dl>
+        {inventory && <><div><dt>Product ID</dt><dd>{selected.productId ? 'A#' + selected.productId : 'Unconfirmed'}</dd></div>
+          <div><dt>Saved serial</dt><dd>{selected.serial || 'No serial linked'}</dd></div></>}
+        <div><dt>Model</dt><dd>{selected.model || 'Not recorded'}</dd></div>
+        <div><dt>InHand status</dt><dd>{selected.reading.label}</dd></div>
+        <div><dt>InHand time</dt><dd>{routerTime(selected.reportedAt)} <small>({routerAge(selected.reportedAt, now)})</small></dd></div>
+        <div><dt>Feed</dt><dd>{selected.reportedSource || 'Not recorded'}</dd></div>
+        {!inventory && <div><dt>GPS</dt><dd>Not available from this source</dd></div>}
+      </dl>
+      <section className='router-match'><b>{selected.note ? 'Check the link' : 'COS unit'}</b>
+        {selected.legacy ? <>
+          <p>{selected.legacy.match === 'exact_name' ? selected.note || 'Matched to the COS unit with the same name.' : selected.legacy.match === 'ambiguous' ? 'This name is duplicated. No unit is selected automatically.' : 'No exact same-name COS unit was found. Nothing is guessed from a partial name.'}</p>
+          {selected.legacy.candidateUnit && !selected.note && <button className='secondary' onClick={() => openMap(selected.legacy!.candidateUnit!.id)}>View same-name COS unit</button>}
+        </> : <p>{selected.note || 'The saved Product ID and router serial link to this unit.'}</p>}
+      </section></>}
     </> : <p>Select a router.</p>}</section></div>}
-    <UnlinkedRouters/>
-    <details className='router-help'><summary><b>Live InHand status</b><span>How these colors work</span></summary><ul><li>Online and Offline come straight from the InHand feed.</li><li>Unknown means the reading is older than {freshMinutes} minutes, the router is MOFI or Cradlepoint, or no single COS unit has the same name. Unknown is never counted as Offline.</li><li>Shop units show In Shop and are not outages. Only a field unit can be Offline.</li><li>Router status is not camera health. Refresh only re-reads the saved feed; this page does not show network addresses.</li></ul>{data && <p className='router-caption'>Inventory loaded {routerTime(data.generatedAt)}.</p>}</details>
+    {ready && details && !warning && <div hidden={inventory && currentView!=='unlinked'}>
+      <UnlinkedRouters search={unlinkedSearch} setSearch={setUnlinkedSearch} data={details} reload={reloadLinks} openFix={openFix} />
+    </div>}
+    <details className='router-help'><summary><b>Live InHand status</b><span>How these colors work</span></summary><ul>
+      <li>Online and Offline come straight from the InHand feed.</li>
+      {inventory && <li>Online, Offline and Unknown count field units only. Routers without a confirmed Product ID appear separately under No Product ID.</li>}
+      <li>Unknown means a link needs review, no current InHand reading exists, or the provider is unclear. Confirmed exceptions appear under Outside InHand. Readings expire after {freshMinutes} minutes.</li>
+      <li>Shop units show In Shop and are excluded from outages.</li>
+      <li>Router status is separate from camera health. Refresh reads the saved feed.</li>
+    </ul>{data && <p className='router-caption'>Inventory loaded {routerTime(data.generatedAt)}.</p>}</details>
+  </section>;
+}
+
+/* What to do about the routers today, worst first (routerWork.ts). The readings are the screen's own; the signal,
+   address and night-drop jobs need the Owner/IT details read and are simply left out for anyone else. */
+function RouterWorkList({jobs,pick,showUnlinked}: {jobs:RouterJob[];showUnlinked:(name:string)=>void;pick:(unit:string)=>void}) {
+  return <section className='router-work' aria-label='Router work list'>
+    <h3>Router alerts <small>{jobs.reduce((n, job) => n + job.units.length, 0)}</small></h3>
+    {!jobs.length && <p className='router-empty'>No current alerts from linked routers.</p>}
+    {jobs.map(job => <article key={job.key} className={'router-job router-job-' + job.tone}>
+      <header><b>{job.title}</b><span>{job.units.length}</span></header>
+      <p>{job.todo}</p>
+      <div className='router-job-units'>{job.units.map(unit => job.key === 'unlinked'
+        ? <button className='secondary' type="button" key={unit} onClick={()=>showUnlinked(unit)}>Review {unit} →</button>
+        : <button className='secondary' type='button' key={unit} onClick={() => pick(unit)}>{job.key==='link' ? 'Fix ' : ''}{unit} →</button>)}</div>
+    </article>)}
   </section>;
 }
 
 /* InHand routers that no COS unit has yet. Owner and IT link each one to its unit here; Tech Check writes who linked
    it, when and why into the camera inventory audit. Anyone else sees nothing, because the read itself is refused. */
-export function UnlinkedRouters({ read = readRouterDetails, link = linkRouter }: { read?: typeof readRouterDetails; link?: typeof linkRouter } = {}) {
-  const [data, setData] = useState<RouterDetails | null>(null), [note, setNote] = useState(''), [busy, setBusy] = useState('');
+function FieldPicker({data,kind,openFix}:{data:RouterDetails;kind:'serial'|'product';openFix:(id:string)=>void}) {
+  const choices = data.inventory?.filter(i=>i.placement==='FIELD' && (kind==='product' ? i.checks?.allowProduct : i.checks?.serialEntry));
+  if (!choices?.length) return <p>No field units are ready for this link. Check the A# and review any holds first.</p>;
+  return <select aria-label="Choose field A# to verify" value="" onChange={e=>openFix(e.target.value)}>
+    <option value="" disabled>Choose field A# to verify…</option>
+    {choices.map(i=><option key={i.productId} value={i.productId}>{i.label} · A#{i.productId}</option>)}
+  </select>;
+}
+
+function UnlinkedRouters({data, reload, openFix, search, setSearch}: {search:string; setSearch:(text:string)=>void; data: RouterDetails; reload: () => void; openFix:(id:string)=>void}) {
+  const [busy, setBusy] = useState('');
+  const visible=data.unmatched.filter(r=>[r.name,r.serial,r.model].some(v=>v?.toLowerCase().includes(search.trim().toLowerCase())));
   const [picked, setPicked] = useState<Record<string, string>>({}), [said, setSaid] = useState<Record<string, {ok: boolean; text: string}>>({});
-  const load = async () => { const res = await read(); if (res.ok) { setData(res.data); setNote(''); } else setNote(res.denied ? '' : res.message); };
-  useEffect(() => { void load(); }, []);
-  if (!data) return note ? <p className='router-caption'>InHand routers not linked to a unit: {note}</p> : null;
-  const units = data.units;
+  // A typed label must never override a field hold, address conflict or provider exclusion.
+  const units = data.inventory ? data.units.filter(key => {
+    const item = data.inventory!.find(i => i.unit && unitKeyOf(i.unit) === unitKeyOf(key));
+    // Field links are handled by the serial check above. Keep non-field inventory available.
+    return !item || (item.placement === 'SHOP' && (!item.issue || item.issue.startsWith('No InHand serial linked.')));
+  }) : data.units;
   const go = async (serial: string, unit: string) => {
     setBusy(serial);
-    const res = await link(unit, serial);
+    const res = await linkRouter(unit, serial);
     setSaid(s => ({...s, [serial]: {ok: res.ok, text: res.message}}));
     setBusy('');
-    if (res.ok) void load();
+    if (res.ok) reload();
   };
-  return <section className='router-unlinked' aria-label='InHand routers not linked to a unit'>
-    <h3>InHand routers not linked to a unit <small>{data.unmatched.length}</small></h3>
-    <p className='router-caption'>Owner and IT only. Pick the COS unit each router is on and press Link. COS saves your name, the time and the router serial. Nothing changes in InHand. Shop spares can stay unlinked.</p>
+  return <section className='router-unlinked' tabIndex={-1} aria-label='InHand routers not linked to a unit'>
+    <h3>Unlinked routers <small>{data.unmatched.length}</small></h3>
+    <p className='router-caption'>{data.inventory ? 'Choose the field A# and verify the installed serial, or pick a shop unit below.' : 'Check the serial on the installed router, then pick the COS unit and press Link.'} Spares can stay unlinked. COS logs each save.</p>
     {!data.unmatched.length && <p className='router-empty'>Every InHand router is linked to a unit.</p>}
+    {data.inventory && data.unmatched.length>0 && <div className="router-field-picker">
+      <FieldPicker data={data} kind="serial" openFix={openFix}/>
+      <a href={INHAND_URL} target="_blank" rel="noopener noreferrer">Find router in InHand ↗</a>
+    </div>}
     <datalist id='router-unit-list'>{units.map(u => <option key={u} value={u}/>)}</datalist>
-    <ul>{data.unmatched.map(r => {
-      const value = picked[r.serial] ?? suggestUnit(r.name, units) ?? '';
-      const valid = units.includes(value);
+    {data.unmatched.length>0 && <label className="router-search"><RouterIcon name="search"/>
+      <input type="search" aria-label="Search unlinked routers" placeholder="Router name, serial or model" value={search} onChange={e=>setSearch(e.target.value)}/>
+    </label>}
+    {!visible.length && search && <button type="button" className="secondary" onClick={()=>setSearch('')}>No matches · Clear search</button>}
+    <ul>{visible.map(r => {
+      const value = picked[r.serial] ?? (data.inventory ? '' : suggestUnit(r.name, units)) ?? '';
+      const flagged = /bad|broken|test|retired|do not use/i.test(r.name || '');
+      const valid = units.includes(value) && !said[r.serial]?.ok && !flagged;
       const msg = said[r.serial];
-      return <li key={r.serial} className={'router-unlinked-row ' + (r.online ? 'on' : 'off')}>
+      return <li key={r.serial} tabIndex={-1} data-router-name={r.name || r.serial} className={'router-unlinked-row ' + (r.online ? 'on' : 'off')}>
         <span className='router-row-main'><strong>{r.name || 'No name in InHand'}</strong><small>{[r.model, r.serial, r.online ? 'Online' : 'Offline'].filter(Boolean).join(' · ')}</small></span>
+        {flagged ? <small>Flagged in InHand. Keep unlinked until IT verifies this serial. <a href={INHAND_URL} target="_blank" rel="noopener noreferrer">Open InHand ↗</a></small> :
         <span className='router-unlinked-pick'>
-          <input aria-label={'COS unit for router ' + r.serial} list='router-unit-list' value={value} placeholder='COS unit name' onChange={e => setPicked(p => ({...p, [r.serial]: e.target.value}))}/>
-          <button type='button' disabled={!valid || busy !== ''} onClick={() => void go(r.serial, value)}>{busy === r.serial ? 'Linking…' : 'Link'}</button>
-        </span>
+          <input aria-label={'COS unit for router ' + r.serial} list='router-unit-list' value={value} placeholder={data.inventory?'Shop unit name':'COS unit name'} onChange={e => setPicked(p => ({...p, [r.serial]: e.target.value}))}/>
+          <button type='button' disabled={!valid || busy !== ''} onClick={() => void go(r.serial, value)}>{busy === r.serial ? 'Linking…' : data.inventory ? 'Link shop' : 'Link'}</button>
+        </span>}
         {msg && <small className={msg.ok ? 'router-ok' : 'operations-error'} role='status'>{msg.text}</small>}
       </li>;
     })}</ul>

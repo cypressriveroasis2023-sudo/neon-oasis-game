@@ -1,6 +1,7 @@
 // RTSP replay -> MP4 for the Camera Desk. Copied from incident-clip (11 Dec 2026). Read-only: DESCRIBE/SETUP/PLAY/TEARDOWN.
 import { crypto } from "jsr:@std/crypto@1";
 import { Muxer, StreamTarget } from "npm:mp4-muxer@5";
+import { avcExtensionSignal, omitAvcReplayMetadata } from './replayAccessUnits.ts';
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 const md5 = async (s: string) => hex(await crypto.subtle.digest("MD5", new TextEncoder().encode(s)));
@@ -19,25 +20,58 @@ const b64d = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 type AU = { ts: number; nals: Uint8Array[]; key: boolean };
 
-export async function pullClip(host: string, port: number, replayPath: string, t: number, seconds: number, u: string, p: string, fast: boolean, budgetMs: number, recorder = false) {
-  const conn = await Deno.connect({ hostname: host, port });
+export class ReplayConnectTimeout extends Error {}
+
+// The streaming budget starts after TCP connects. Only background investigations
+// opt into a separate connection deadline so one offline port cannot stall the queue.
+async function connectReplay(hostname: string, port: number, timeoutMs: number) {
+  const controller = new AbortController();
+  const options = { hostname, port, signal: controller.signal };
+  const pending = Deno.connect(options);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new ReplayConnectTimeout("Video connection timed out."));
+      controller.abort();
+      // Some edge runtimes ignore the abort signal. Never use or leak a late socket.
+      void pending.then((late) => { try { late.close(); } catch { /* already closed */ } }, () => {});
+    }, timeoutMs);
+  });
+  try { return await Promise.race([pending, timeout]); }
+  finally { clearTimeout(timer); }
+}
+
+export async function pullClip(host: string, port: number, replayPath: string, t: number, seconds: number, u: string, p: string, fast: boolean, budgetMs: number, recorder = false, connectMs?: number) {
+  const conn = connectMs === undefined ? await Deno.connect({ hostname: host, port }) : await connectReplay(host, port, connectMs);
   const enc = new TextEncoder(), dec = new TextDecoder("latin1");
   let buf = new Uint8Array(0); let cseq = 0; let auth: any = null; let session = "";
   const t0 = Date.now(); const deadline = t0 + budgetMs;
   // one read buffer for the whole pull (12 Dec 2026: a fresh 512 KB buffer per read ran a 30 s 4K clip out of CPU time)
   const rd = new Uint8Array(262144);
   const fill = async () => {
-    const c = rd;
+    // Investigation playback retains a view of unread bytes. Append fragmented
+    // reads in place, compacting only at the end. Saved NALs own their bytes.
+    let c = rd;
+    if (connectMs !== undefined && buf.length) {
+      let tail = buf.byteOffset + buf.length;
+      if (tail === rd.length) {
+        if (buf.length === rd.length) throw new Error("oversized replay response");
+        rd.copyWithin(0, buf.byteOffset, tail);
+        tail = buf.length;
+      }
+      c = rd.subarray(tail);
+    }
     const left = deadline - Date.now(); if (left <= 0) throw new Error("time budget");
     // a recorder goes quiet when its window is sent: once video has come, 2.5 s of quiet ends it
     const idle = recorder && aus.length ? 2500 : 8000;
     // the quiet timer is cleared after each read (before, every read left an 8 s timer running: thousands per clip)
-    let timer: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const n = await Promise.race([conn.read(c), new Promise<null | "to">((r) => { timer = setTimeout(() => r("to"), Math.min(idle, left)); })])
       .finally(() => clearTimeout(timer));
     if (n === "to") throw new Error("camera stopped sending");
     if (n === null) throw new Error("camera closed the stream");
-    buf = buf.length ? cat([buf, c.subarray(0, n as number)]) : c.slice(0, n as number);
+    if (connectMs !== undefined) buf = rd.subarray(c.byteOffset - buf.length, c.byteOffset + n);
+    else buf = buf.length ? cat([buf, c.subarray(0, n as number)]) : c.slice(0, n as number);
   };
   const readResp = async () => {
     while (true) {
@@ -64,7 +98,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     }
     throw new Error(`${method} auth failed`);
   };
-  const aus: AU[] = []; let sps: Uint8Array | null = null, pps: Uint8Array | null = null, vps: Uint8Array | null = null; let hevc = false; let width = 1920, height = 1080; let playHead = ""; let stopReason = "duration reached";
+  const aus: AU[] = []; let sps: Uint8Array | null = null, pps: Uint8Array | null = null, vps: Uint8Array | null = null; let hevc = false; let avcExtensions = false; let width = 1920, height = 1080; let playHead = ""; let stopReason = "duration reached";
   try {
     const base = `rtsp://${host}:${port}${replayPath}`;
     const req = fast ? "Require: onvif-replay\r\n" : "";
@@ -88,7 +122,14 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     const pr = await send("PLAY", cb, (recorder ? "Range: npt=0.000-\r\n" : `Range: clock=${iso}-\r\n`) + req + (fast ? "Rate-Control: no\r\n" : ""));
     playHead = pr.head.replace(/\r\n/g, " | ").slice(0, 300);
     let cur: AU | null = null; let fu: Uint8Array[] = []; let firstTs: number | null = null; let lastRaw = -1; let wrap = 0; let started = false;
+    // The investigation worker requests bounded cellular reads. Recorder metadata,
+    // parameter sets and incomplete fragments can carry unrelated RTP timestamps.
+    // Count elapsed time only between complete pictures (including genuine wrap).
+    // A jump the MP4 writer will repair cannot satisfy the requested duration.
+    const byPicture = connectMs !== undefined && !recorder;
+    let priorPicture: number | undefined, elapsed = 0, enough = false;
     const pushNal = (n: Uint8Array, ts: number) => {
+      if (enough) return;
       let key = false;
       if (hevc) {
         const nt = (n[0] >> 1) & 0x3f;
@@ -96,11 +137,31 @@ export async function pullClip(host: string, port: number, replayPath: string, t
         key = nt >= 16 && nt <= 21;
       } else {
         const nt = n[0] & 0x1f;
+        // Prefix/subset signalling can arrive before the first IDR and is not
+        // retained as a picture below. Remember it before the !started return.
+        if (avcExtensionSignal(n)) avcExtensions = true;
         if (nt === 7) { sps = n; return; } if (nt === 8) { pps = n; return; } if (nt === 9) return;
         key = nt === 5;
       }
       if (key) started = true;
       if (!started) return;
+      if (byPicture) {
+        const kind = hevc ? (n[0] >> 1) & 63 : n[0] & 31;
+        const tick = ts >>> 0;
+        const wrapped = priorPicture !== undefined && priorPicture - tick > 2 ** 31;
+        // Project metadata onto the last picture's epoch without allowing a
+        // stray metadata timestamp to advance that epoch for later pictures.
+        ts = tick + wrap + (wrapped ? 2 ** 32 : 0);
+        if (hevc ? kind < 32 : (kind >= 1 && kind <= 5) || kind === 19 || kind === 20) {
+          if (wrapped) wrap += 2 ** 32;
+          if (priorPicture !== undefined) {
+            const delta = (tick - priorPicture) >>> 0;
+            if (delta <= 180000) elapsed += delta;
+          }
+          priorPicture = tick;
+          if (elapsed >= seconds * 90000) { enough = true; return; }
+        }
+      }
       if (!cur || cur.ts !== ts) { cur = { ts, nals: [], key: false }; aus.push(cur); }
       cur.nals.push(n); if (key) cur.key = true;
     };
@@ -113,7 +174,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       if (chn !== 0 || pkt.length < 13) continue;
       const cc = pkt[0] & 0x0f, ext = (pkt[0] & 0x10) !== 0;
       const raw = ((pkt[4] << 24) >>> 0) + (pkt[5] << 16) + (pkt[6] << 8) + pkt[7];
-      if (lastRaw >= 0 && raw < lastRaw && lastRaw - raw > 2 ** 31) wrap += 2 ** 32; lastRaw = raw;
+      if (!byPicture && lastRaw >= 0 && raw < lastRaw && lastRaw - raw > 2 ** 31) wrap += 2 ** 32; lastRaw = raw;
       const ts90 = raw + wrap;
       let off = 12 + cc * 4; if (ext) off += 4 + (((pkt[off + 2] << 8) | pkt[off + 3]) * 4);
       const pl = pkt.subarray(off); if (!pl.length) continue;
@@ -130,7 +191,8 @@ export async function pullClip(host: string, port: number, replayPath: string, t
       }
       if (started && firstTs === null && aus.length) firstTs = aus[0].ts;
       // a recorder's frame clock jumps; it ends the window given in its address itself, so only a camera stops on the clock
-      if (!recorder && firstTs !== null && ts90 - firstTs >= seconds * 90000) break;
+      if (byPicture ? enough : !recorder && firstTs !== null && ts90 - firstTs >= seconds * 90000) break;
+      if (byPicture && aus.length > seconds * 90 + 180) { stopReason = "unreliable playback clock"; break; }
       if (recorder && aus.length > seconds * 40) break;
       if (Date.now() > deadline - 1500) { stopReason = "time budget"; break; }
     }
@@ -140,7 +202,7 @@ export async function pullClip(host: string, port: number, replayPath: string, t
     // a recorder closing or going quiet after sending its window is the normal end
     if (recorder && aus.length && /closed the stream|stopped sending/.test(stopReason)) stopReason = "window ended";
   } finally { try { conn.close(); } catch { /* */ } }
-  return { aus, sps, pps, vps, hevc, width, height, playHead, stopReason, wallMs: Date.now() - t0 };
+  return { aus, sps, pps, vps, hevc, avcExtensions, width, height, playHead, stopReason, wallMs: Date.now() - t0 };
 }
 
 function unescape(n: Uint8Array) { const o: number[] = []; for (let i = 0; i < n.length; i++) { if (i >= 2 && n[i] === 3 && n[i - 1] === 0 && n[i - 2] === 0) continue; o.push(n[i]); } return new Uint8Array(o); }
@@ -152,8 +214,12 @@ function hvcC(vps: Uint8Array, sps: Uint8Array, pps: Uint8Array) {
 /** MP4 from the access units, built to use little memory (12 Dec 2026, James: Ranger 026 4K clip "HTTP 546", the
  *  function's memory limit): each frame is written once into the file's pieces and then dropped from the list, and the
  *  pieces become the Blob without one big copy. moov at the end (iOS and browsers play it; storage answers ranges). */
-export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number, height: number, vps: Uint8Array | null = null): Blob {
+export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number, height: number, vps: Uint8Array | null = null, avcExtensions = false): Blob {
   const isH = !!vps;
+  if (!isH) {
+    omitAvcReplayMetadata(aus, sps, avcExtensions);
+    if (!aus.length) throw new Error('No picture access units remain in the replay.');
+  }
   const desc = isH ? hvcC(vps!, sps, pps) : cat([new Uint8Array([1, sps[1], sps[2], sps[3], 0xff, 0xe1, sps.length >> 8, sps.length & 255]), sps, new Uint8Array([1, pps.length >> 8, pps.length & 255]), pps]);
   const codecStr = isH ? "hvc1.1.6.L120.90" : "avc1.640028";
   const pieces: { pos: number; data: Uint8Array }[] = [];

@@ -77,13 +77,20 @@ const batch=(overrides={})=>{
 test('a completed batch reads the three sources in order, records progress and commits once',async()=>{
  const b=batch();assert.equal(await b.run(),true);
  assert.deepEqual(b.reads.map(r=>r[0]),['/api/product-connections','/api/fleet-map-source','/api/camera-health/summary-v3']);
- assert.deepEqual(b.calls.map(c=>c[0]),['cos_fleet_board_progress','cos_fleet_board_progress','cos_fleet_board_progress','cos_fleet_board_finish']);
- const finish=b.calls.at(-1)[1];assert.equal(finish.p_payload.previous,null);assert.ok(b.calls.every(c=>c[1].p_producer==='token-a'),'every write carries the claimant token');assert.equal(finish.p_payload.map.path,'/api/fleet-map-source');assert.equal(finish.p_payload.connections.path,'/api/product-connections');assert.equal(finish.p_payload.health.path,'/api/camera-health/summary-v3');
- assert.deepEqual(finish.p_diagnostics.steps.map(s=>[s.step,s.ok]),[['connections',true],['map',true],['health',true],['project',true]]);
+ assert.deepEqual(b.calls.map(c=>c[0]),['cos_fleet_board_progress','cos_fleet_board_progress','cos_fleet_board_progress','cos_owner_tracker_links_read_v1','cos_fleet_board_finish']);
+ const finish=b.calls.at(-1)[1];assert.equal(finish.p_payload.previous,null);assert.ok(b.calls.filter(c=>c[0]!=='cos_owner_tracker_links_read_v1').every(c=>c[1].p_producer==='token-a'),'every write carries the claimant token');assert.equal(finish.p_payload.map.path,'/api/fleet-map-source');assert.equal(finish.p_payload.connections.path,'/api/product-connections');assert.equal(finish.p_payload.health.path,'/api/camera-health/summary-v3');
+ assert.deepEqual(finish.p_diagnostics.steps.map(s=>[s.step,s.ok]),[['connections',true],['map',true],['health',true],['ownerTrackerLinks',true],['project',true]]);
  assert.deepEqual(b.calls[0][1].p_diagnostics.reached,'connections');assert.deepEqual(b.calls[1][1].p_diagnostics.reached,'map');
  // Every read is bounded by the batch deadline minus the commit reserve.
  for(const [,limits] of b.reads){assert.ok(limits.attemptMs<=70000);assert.equal(limits.until,1000+FLEET_BATCH_BUDGET_MS-COMMIT_RESERVE_MS);}
  assert.deepEqual(b.bounds,[COMMIT_REQUEST_MAX_MS]);
+});
+test('the Owner tracker links read is optional: a failure is recorded and the board still commits without links',async()=>{
+ let given='unset';
+ const b=batch({rpc:name=>{if(name==='cos_owner_tracker_links_read_v1')throw Error('PGRST202');return true;},project:(...args)=>{given=args[5];return {ok:true};}});
+ assert.equal(await b.run(),true);assert.equal(given,null);
+ const finish=b.calls.at(-1);assert.equal(finish[0],'cos_fleet_board_finish');
+ assert.deepEqual(finish[1].p_diagnostics.steps.map(s=>[s.step,s.ok]),[['connections',true],['map',true],['health',true],['ownerTrackerLinks',false],['project',true]]);
 });
 test('a failing source is named with bounded categories and nothing is committed',async()=>{
  const b=batch({read:async path=>{if(path==='/api/product-connections')throw Object.assign(Error('source_read_failed'),{detail:{kind:'http',status:503,attempts:3,stage:'tracker_source',code:'timeout',secret:'10.1.2.3',message:'raw private text'}});}});

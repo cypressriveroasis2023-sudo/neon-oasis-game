@@ -2,6 +2,7 @@ import {lazy, Suspense, useEffect, useState} from 'react';
 import ViewErrorBoundary from './ViewErrorBoundary';
 import type {UnitCameraStatus} from '../shared/starUnitStatus';
 import type {CosBoardLandingProps} from './CosBoardLanding';
+import {linkedCase} from './investigations/link';
 
 const loadBoard = () => import('./CosBoardLanding');
 const CosBoardLanding = lazy(loadBoard);
@@ -22,6 +23,8 @@ const OFF = 'cos.fleetBoard.off';
 const switchedOff = () => { try { return window.localStorage.getItem(OFF) === '1'; } catch { return false; } };
 /** Whether this device shows the board on Fleet: it has before, and it is not switched off. */
 export const boardShownHere = (): boolean => recall() && !switchedOff();
+/** Start fetching the board's code before Fleet is on screen (main.tsx calls this at start-up). Code only: no data is read. */
+export const preloadBoard = (): void => { if (boardShownHere()) void loadBoard().catch(() => {}); };
 
 function Forget() {
   useEffect(() => { remember(false); }, []);
@@ -57,6 +60,8 @@ export default function FleetBoard(props: Props) {
 }
 
 function Board({feed, notice = '', ...rest}: Props) {
+  // Consume the URL once, but retain this mount while the report stays open.
+  const [caseMount] = useState(() => Boolean(linkedCase()));
   const [ready, setReady] = useState(false), [known, setKnown] = useState(recall), [failed, setFailed] = useState(false);
   // Fetch the board's code while the feed is being read, so it is on screen as soon as there is something to draw.
   useEffect(() => { void loadBoard().catch(() => {}); }, []);
@@ -70,8 +75,9 @@ function Board({feed, notice = '', ...rest}: Props) {
     return () => window.clearTimeout(timer);
   }, [waiting]);
   if (!feed && !known) {
-    // Only a device that was shown the board before is told it is missing. Anywhere else this is simply Fleet.
-    return failed ? <div className='cos-board-landing' data-board='off'>
+    // A direct case link needs the owner tab even when the unrelated live
+    // status feed is down. Preserve the normal fallback on other visits.
+    if (!caseMount && !linkedCase()) return failed ? <div className='cos-board-landing' data-board='off'>
       <p className='cos-board-notice' role='status'>The board could not be loaded, so this is the older Fleet screen. <button type='button' onClick={() => { setFailed(false); setKnown(true); }}>Try again</button></p>
     </div> : null;
   }

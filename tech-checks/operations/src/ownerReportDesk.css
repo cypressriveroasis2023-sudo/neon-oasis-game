@@ -1,0 +1,60 @@
+/* Owner report (23 Dec 2026). The review screen is COS graphite like Needs you; the file itself is the red and black
+   COS sheet. Phone: one column with the Get button pinned at the bottom. Desk (900px+): two columns of sections. */
+.ord{--or-ink:var(--cos-ink,#f6f0e4);--or-mute:var(--cos-mute,#98a1b0);--or-lux:var(--cos-lux,#7fb0ff);--or-edge:var(--cos-lux-faint,rgba(74,134,255,.14));--or-bad:#ff5a47;
+  color:var(--or-ink);display:flex;flex-direction:column;gap:14px;padding:4px 0 28px;min-width:0}
+.ord button{font:inherit;cursor:pointer}
+.ord-hero{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--cos-card,#10131a);border:1px solid var(--or-edge);
+  border-radius:var(--cos-radius,16px);padding:18px 20px}
+.ord-hero>div{min-width:0;flex:1 1 260px}
+.ord-week{display:block;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--or-lux);margin-bottom:6px}
+.ord-hero h2{margin:0;font-size:24px;line-height:1.25;font-weight:600;color:var(--or-ink);overflow-wrap:anywhere}
+.ord-hero p{margin:6px 0 0;color:var(--or-ink);font-size:15px;line-height:1.45}
+.ord-hero p.ord-read{color:var(--or-mute);font-size:14px}
+.ord-refresh{border-radius:12px;min-height:44px;padding:0 18px;font-weight:600}
+.ord-refresh:disabled{opacity:.6}
+.ord-unread{margin:0;padding:12px 14px;border-radius:12px;background:rgba(240,180,64,.12);border:1px solid rgba(240,180,64,.45);font-size:14px;line-height:1.45}
+.ord-quiet{margin:0;color:var(--or-mute);font-size:14px;line-height:1.5}
+.ord-quiet b{color:var(--or-ink)}
+.ord-notes{display:flex;flex-direction:column;gap:8px;background:var(--cos-card,#10131a);border:1px solid var(--or-edge);border-radius:var(--cos-radius,16px);padding:16px 18px}
+.ord-notes>span{font-size:16px;font-weight:600}
+.ord-notes small{color:var(--or-mute);font-weight:400;font-size:13px}
+.ord-notes textarea{font:inherit;font-size:16px;line-height:1.45;color:var(--or-ink);background:#090b10;border:1px solid var(--or-edge);border-radius:12px;padding:12px;min-height:110px;resize:vertical;width:100%;box-sizing:border-box}
+.ord-notes textarea:focus-visible{outline:2px solid var(--or-lux);outline-offset:1px}
+.ord-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.ord-card{background:var(--cos-card,#10131a);border:1px solid var(--or-edge);border-top:4px solid #c8172b;border-radius:var(--cos-radius,16px);padding:16px 16px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.ord-card h3{margin:0;font-size:19px;line-height:1.25;font-weight:600;color:var(--or-ink)}
+.ord-asof{margin:0;color:var(--or-mute);font-size:13px}
+.ord-facts{margin:4px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px}
+.ord-facts>div{background:#090b10;border:1px solid var(--or-edge);border-radius:12px;padding:10px 10px 8px;min-width:0}
+.ord-facts dd{margin:0;font-size:24px;font-weight:700;line-height:1.1;color:var(--or-ink);overflow-wrap:anywhere}
+.ord-facts dt{margin-top:4px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--or-mute)}
+.ord-facts .ord-bad dd{color:var(--or-bad)}
+.ord-lines{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ord-lines li{border-left:3px solid var(--or-edge);padding:2px 0 2px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ord-lines li.ord-bad{border-left-color:var(--or-bad)}
+.ord-lines b{font-size:15px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.ord-lines span{font-size:13.5px;line-height:1.4;color:var(--or-mute);overflow-wrap:anywhere}
+.ord-more{margin:0;font-size:14px;font-weight:600;color:var(--or-mute)}
+.ord-note{margin:0;font-size:13.5px;line-height:1.45;color:var(--or-mute)}
+.ord-get{position:sticky;bottom:0;z-index:2;display:flex;flex-direction:column;gap:8px;background:linear-gradient(180deg,rgba(6,8,12,0),rgba(6,8,12,.94) 26%);padding:18px 0 10px}
+.ord-go{min-height:54px;border-radius:14px;font-weight:700;font-size:18px;width:100%}
+.ord-go:disabled{opacity:.6}
+.ord-get p{margin:0;font-size:14px;line-height:1.45;color:var(--or-mute);overflow-wrap:anywhere}
+.ord-get a{color:var(--or-lux);font-weight:600}
+.ord-problem{color:var(--or-bad);font-weight:600}
+/* Phone: the pinned bar is the button alone until there is something to say (made, or a problem). */
+.ord-hint{display:none}
+.ord-get p:empty,.ord-get p:has(>.ord-hint:only-child){display:none}
+@media (min-width:900px){
+  /* Two columns that pack: a short card no longer leaves a hole beside a tall one. Reading order runs down each column. */
+  .ord-list{display:block;columns:2;column-gap:12px}
+  .ord-list>.ord-card{break-inside:avoid;margin:0 0 12px}
+  .ord-get{flex-direction:row;align-items:center;gap:16px}
+  .ord-go{width:auto;padding:0 30px;flex:0 0 auto}
+  .ord-hint{display:inline}
+  .ord-get p:has(>.ord-hint:only-child){display:block}
+}
+/* Four numbers sit two by two on a phone instead of three and one. */
+@media (max-width:599px){.ord-facts:has(>div:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* COS look (23 Dec 2026, dark blue, red and white): the one main button is the blue COS button. Red is never a filled button. */
+html:not([data-theme='light']) #root#root .operations-shell .ord .ord-go:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(140,180,255,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}

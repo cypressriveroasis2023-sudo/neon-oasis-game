@@ -9,13 +9,83 @@ const blob=source=>{const bytes=Buffer.from(source);return createHash('sha1').up
 export function beforeCosLookSource(name,source){
  const file=manifest.files.find(item=>item.path===name);
  if(!file)return source;
+ if(name==='FleetDashboard.tsx'){
+  // Reverse only the fallback Fleet refresh permission change before checking the reviewed layout.
+  for(const [from,to] of [
+   ["import {can} from './cosCapabilities';\n",""],
+   [` const manualHealthRefreshEnabled=can(session,'equipment.refresh')&&(
+  session.role==='Owner'&&session.legacyOwner!==false ||
+  session.role==='IT'&&session.legacyOwner===false&&session.features?.fleetAccess===true&&session.productionOwnerUserId==null&&Boolean(readingKey)
+ );`," const manualHealthRefreshEnabled=session.role!=='IT';"],
+  ]){
+   assert.equal(source.split(from).length-1,1,'exact fallback Fleet refresh permission change');
+   source=source.replace(from,to);
+  }
+ }
  if(name==='App.tsx'){
+  // Dec 22: explicit Vision denial feedback, no app routing or data changes.
+  const denialFeedback="  useEffect(()=>{const denied=()=>show('Vision could not verify your COS access. Sign in again or retry.');window.addEventListener('cos-vision-access-denied',denied);return()=>window.removeEventListener('cos-vision-access-denied',denied);},[show]);\n";
+  assert.equal(source.split(denialFeedback).length-1,1,'exact Vision denial feedback');
+  source=source.replace(denialFeedback,'');
+  const itVisionLine="  const nativeItVision=authorized&&!reloadRequired&&session?.role==='IT'&&session.legacyOwner===false&&session.features?.fleetAccess===true&&session.productionOwnerUserId==null&&typeof session.productionTechnicianUserId==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(session.productionTechnicianUserId);\n";
+  const itVisionButton="{nativeItVision&&<button type='button' onClick={openVision}><ApprovedCosIcon name='vision'/> Vision</button>}";
+  for(const exact of [itVisionLine,itVisionButton]){assert.equal(source.split(exact).length-1,1,'exact native IT Vision door');source=source.replace(exact,'');}
+
   // Reverse only the proposed Owner equipment shortcut presentation before checking the unchanged approved pins.
   for(const [from,to] of [
+   // COS on a tech's phone (23 Dec 2026, James: "i want cos to show up on victors account like mine minus the
+   // owner app controls"): the capability filter on the phone navigation, and the hard-coded IT phone bar it
+   // takes the place of. Reverted first, so the Ask Vision pair below still matches its exact string.
+   [" canOpen={workspace=>canOpenWorkspace(session,workspace)&&(!fleetOnly||fleetWorkspaces.includes(workspace))}",""],
+   ["import {can,canOpenWorkspace} from './cosCapabilities';\n","import {can} from './cosCapabilities';\n"],
+   ["{fleetOnly&&!dailyOnly?[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'IT overview',workspace:'IT Dashboard'},{label:'Tech Checks',workspace:'Tech Check'}].filter(area=>fleetWorkspaces.includes(area.workspace))","{fleetOnly||dailyOnly?(dailyOnly?[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'Camera Health',workspace:'Camera Health'}]:[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'IT overview',workspace:'IT Dashboard'},{label:'Tech Checks',workspace:'Tech Check'}]).filter(area=>!fleetOnly||fleetWorkspaces.includes(area.workspace))"],
+   // Ask Vision button (18 Dec 2026, James: "center of COS"): the openVision callback and the one prop it adds to each navigation. Reverted before the pinned baseline check.
+   ["  // Ask Vision button (18 Dec 2026, James: \"center of COS\"): the full Ask Vision page, over COS (visionDoor.ts).\n  const openVision=useCallback(()=>{openAskVision();},[]);\n",""],
+   ["import {openAskVision} from './visionDoor';\n",""],
+   ["<ApprovedCosNavigation active={active} navigate={navigate} mobile powerAvailable={!!session&&fleetVrmReadAllowed(session)} onVision={openVision}/>","<ApprovedCosNavigation active={active} navigate={navigate} mobile powerAvailable={!!session&&fleetVrmReadAllowed(session)}/>"],
+   ["<ApprovedCosNavigation active={active} navigate={navigate} onVision={openVision}/>","<ApprovedCosNavigation active={active} navigate={navigate}/>"],
    ["import {OwnerEquipmentShortcuts} from './OwnerEquipmentShortcuts';\n",""],
    ["      {!fleetOnly&&!dailyOnly&&authorized&&session?.role==='Owner'&&!reloadRequired&&<OwnerEquipmentShortcuts active={active} navigate={navigate} trackerAvailable={trackerAccess(session)} powerAvailable={fleetVrmReadAllowed(session)}/>}\n",""],
    // Phone bar Power button (6 Dec 2026): the one prop it adds to the phone navigation.
    ["<ApprovedCosNavigation active={active} navigate={navigate} mobile powerAvailable={!!session&&fleetVrmReadAllowed(session)}/>","<ApprovedCosNavigation active={active} navigate={navigate} mobile/>"],
+   // InHand Routers page draws its own header (15 Dec 2026, ed71f5a2): the description line it dropped and the header test it added.
+   ["  'Camera Health':'Live camera status and existing diagnostics.',\n  'Victron VRM':","  'Camera Health':'Live camera status and existing diagnostics.',\n  'InHand Routers':'Router inventory, IP addresses and timestamped management-port observations.',\n  'Victron VRM':"],
+   ["active!=='Fleet Dashboard'&&active!=='InHand Routers'&&(active!=='Camera Health'||route.diagnostics)","active!=='Fleet Dashboard'&&(active!=='Camera Health'||route.diagnostics)"],
+   // Back to More from a tool opened there (17 Dec 2026): its import and the one line that draws it.
+   ["import {MoreBack} from './MoreBack';\n",""],
+   ["      <MoreBack active={active} navigate={navigate} show={!fleetOnly&&!dailyOnly}/>\n",""],
+   // Holiday calendar (20 Dec 2026, James: "an area with a calendar where we can set holidays through out the year"): its import, its description and the one line that draws it.
+   ["import HolidayCalendar from './HolidayCalendar';\n",""],
+   ["  Holidays:'Holidays through the year: customer emails after your OK, then Watchful and the cameras by themselves.',\n",""],
+   ["        :active==='Holidays'?<HolidayCalendar owner={session?.role==='Owner'}/>\n",""],
+   // Needs you (23 Dec 2026, James: "let's do all upgrades", one list of everything waiting on him): its import, its description and the one line that draws it.
+   ["import NeedsYouDesk from './NeedsYouDesk';\n",""],
+   ["  'Needs You':'Everything waiting on you, most urgent first: down units, tech help, PO requests, investigations, holiday emails, handoffs and the Fix list.',\n",""],
+   ["        :active==='Needs You'?<NeedsYouDesk owner={session?.role==='Owner'} navigate={navigate}/>\n",""],
+   // Jobs and POs (23 Dec 2026, upgrades 2 and 3: IT jobs on the phone and PO requests): its import, its description and the one line that draws it.
+   ["import WorkDesk from './WorkDesk';\n",""],
+   ["  'Work Desk':'Put jobs on a tech\\u2019s phone, answer help requests and approve PO requests.',\n",""],
+   ["        :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>\n",""],
+   // Text customers (23 Dec 2026, upgrade 6): one import, one description, one render line.
+   ["import TextBlastDesk from './TextBlastDesk';\n",""],
+   ["  'Text customers':'Pick a standard message and the sites, and text each person through Dialpad. People off the list are skipped.',\n",""],
+   ["        :active==='Text customers'?<TextBlastDesk owner={session?.role==='Owner'}/>\n",""],
+   // New install (23 Dec 2026, upgrade 8): one import, one description, one render line.
+   ["import NewInstallDesk from './NewInstallDesk';\n",""],
+   ["  'New install':'Read the signed customer form, see what is missing, and put the prep job on a tech\\u2019s phone.',\n",""],
+   ["        :active==='New install'?<NewInstallDesk owner={session?.role==='Owner'}/>\n",""],
+   // Idle SIMs (23 Dec 2026, upgrade 7): one import, one description, one render line.
+   ["import SimIdleDesk from './SimIdleDesk';\n",""],
+   ["  'Idle SIMs':'Routers dark 14 days or more, sorted by where the unit is: the SIMs to cancel or keep.',\n",""],
+   ["        :active==='Idle SIMs'?<SimIdleDesk owner={session?.role==='Owner'} by={session?.name||''}/>\n",""],
+   // Alarm report (23 Dec 2026, upgrade 5): one import, one description, one render line.
+   ["import AlarmReportDesk from './AlarmReportDesk';\n",""],
+   ["  'Alarm Report':'Last 24 hours of Watchful and Becklar: alerts, false alarms by who caused them, police dispatch. Review it, then send Mike his copy.',\n",""],
+   ["        :active==='Alarm Report'?<AlarmReportDesk owner={session?.role==='Owner'} by={session?.name||''}/>\n",""],
+   // Owner report (23 Dec 2026): one import, one description, one render line.
+   ["import OwnerReportDesk from './OwnerReportDesk';\n",""],
+   ["  'Owner Report':'This week for the owner: fleet, repeat problem units, recording, IT work, POs and handoffs. Review it, add your notes, get the PDF.',\n",""],
+   ["        :active==='Owner Report'?<OwnerReportDesk owner={session?.role==='Owner'} by={session?.name||''}/>\n",""],
   ]){
    assert.equal(source.split(from).length-1,1,'exact Owner shortcut change');
    source=source.replace(from,to);

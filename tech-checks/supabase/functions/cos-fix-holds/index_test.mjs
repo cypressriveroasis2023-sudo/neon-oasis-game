@@ -46,3 +46,20 @@ test('refuses on the wrong project', async () => {
   const h = createFixHolds({getEnv: n => n === 'SUPABASE_URL' ? 'https://other.supabase.co' : 'k', verify: async () => true});
   assert.equal((await h(post({action: 'list'}))).status, 503);
 });
+
+test('tracker links are exact (James, 15 Dec 2026)', async () => {
+  const u = '9eef7ad6-c0b6-443a-bd09-fced09e39aec', ok = {productId: '2223245', unitId: u, deviceId: '545'};
+  assert.deepEqual(readHoldAsk({action: 'trackers'}), {action: 'trackers'});
+  assert.deepEqual(readHoldAsk({action: 'link_trackers', links: [ok], by: 'James Martin (Owner, Fix list)'}),
+    {action: 'link_trackers', links: [ok], by: 'James Martin (Owner, Fix list)'});
+  assert.equal(readHoldAsk({action: 'link_trackers', links: [], by: 'J'}), null);
+  assert.equal(readHoldAsk({action: 'link_trackers', links: [ok, ok], by: 'J'}), null);
+  assert.equal(readHoldAsk({action: 'link_trackers', links: [{...ok, deviceId: '1 OR 1'}], by: 'J'}), null);
+  assert.equal(readHoldAsk({action: 'link_trackers', links: [{...ok, extra: 1}], by: 'J'}), null);
+  assert.equal(readHoldAsk({action: 'link_trackers', links: [ok], by: ''}), null);
+  const calls = [];
+  const h = createFixHolds({getEnv: n => env[n], verify: async () => true, fetch: async (url, init) => { calls.push([url, JSON.parse(init.body)]); return new Response('{"saved":1}'); }});
+  assert.equal((await h(post({action: 'link_trackers', links: [ok], by: 'James'}))).status, 200);
+  assert.match(calls[0][0], /cos_fix_tracker_link_v1$/);
+  assert.deepEqual(calls[0][1], {p_links: [ok], p_approved_by: 'James'});
+});

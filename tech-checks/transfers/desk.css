@@ -19,16 +19,16 @@
 /* Step by step: one part of the same form per screen. Hidden parts keep their answers and are still checked when signing. */
 .tc-transfer form.tc-guided [data-g]:not(.g-on),.tc-transfer form.tc-guided fieldset[data-gf]:not(.g-on){display:none!important}
 .tc-transfer .tc-guide{position:sticky;top:0;z-index:2;margin:0 -4px 14px;padding:12px 4px 10px;background:#171717;border-bottom:1px solid #3a3a3a}
-.tc-transfer .tc-guide-count{font:800 14px/1.2 Arial;letter-spacing:.08em;text-transform:uppercase;color:#d8bf8a}
+.tc-transfer .tc-guide-count{font:800 14px/1.2 Arial;letter-spacing:.08em;text-transform:uppercase;color:#7fb0ff}
 .tc-transfer .tc-guide-bar{height:10px;border-radius:999px;background:#2b2b2b;overflow:hidden;margin:8px 0}
-.tc-transfer .tc-guide-bar>div{height:100%;border-radius:999px;background:linear-gradient(180deg,#f0dcae,#d8bf8a 55%,#b99a5c);transition:width .25s}
+.tc-transfer .tc-guide-bar>div{height:100%;border-radius:999px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);transition:width .25s}
 .tc-transfer .tc-guide-name{margin:6px 0 0;font-size:24px;line-height:1.25}
 .tc-transfer .tc-guide-added{margin:8px 0 0;padding:0;list-style:none;color:#8be0ad;font-weight:700}
 .tc-transfer .tc-guide-moves{display:grid;grid-template-columns:1fr 2fr;gap:12px;margin:22px 0 10px}
 .tc-transfer .tc-guide-moves button{min-height:64px;font-size:19px}
 .tc-transfer .tc-guide-moves button[hidden]{display:none}
 .tc-transfer .tc-guide-moves button[hidden]+button{grid-column:1/-1}
-.tc-transfer .tc-guide-next{background:linear-gradient(180deg,#f0dcae 0%,#d8bf8a 55%,#b99a5c 100%);color:#1b1408;border-color:#e6d8b8}
+.tc-transfer .tc-guide-next{background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%);color:#ffffff;border-color:#ffffff}
 .tc-transfer form.tc-guided button[type=submit]{display:block;width:100%;min-height:68px;font-size:20px;margin-top:16px}
 .tc-transfer .tc-guide-all{display:block;width:100%;margin-top:8px;font-size:14px;min-height:44px;opacity:.85}
 .tc-transfer form.tc-guided fieldset{border-color:#4a4a4a}
@@ -54,8 +54,8 @@
 .tc-transfer .tc-guide-added .tc-guide-hint{color:#c6c6c6;font-weight:400;margin-top:4px}
 /* The same, on the IT and Service screens that wear the COS look (its button rule is stronger than the ones above). */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take{align-items:center!important;justify-content:center!important;min-height:84px!important;font-size:20px!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take:not(.tc-photo-done){background:linear-gradient(180deg,#f0dcae 0%,#d8bf8a 55%,#b99a5c 100%)!important;color:#1b1408!important;border-color:#e6d8b8!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take:not(.tc-photo-done) .cl-ico{background:rgba(27,20,8,.12)!important;border-color:rgba(27,20,8,.35)!important;color:#1b1408!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take:not(.tc-photo-done){background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%)!important;color:#ffffff!important;border-color:#ffffff!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take:not(.tc-photo-done) .cl-ico{background:rgba(27,20,8,.12)!important;border-color:rgba(27,20,8,.35)!important;color:#050a14!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take.tc-photo-done{min-height:52px!important;font-size:16px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-two button{min-height:60px!important;font-size:18px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-two button.tc-two-yes[aria-pressed=true]{background:#1f4a31!important;color:#fff!important;border-color:#8be0ad!important}
@@ -73,5 +73,5 @@ html body .tc-transfer form.tc-phone-guide .tc-restart-hidden{display:none!impor
 
 .tc-transfer form.tc-phone-guide .tc-phone-options.g-on{display:grid;gap:8px}
 .tc-transfer form.tc-phone-guide .tc-phone-options button{min-height:55px;text-align:left}
-.tc-transfer form.tc-phone-guide .tc-phone-options [aria-pressed=true]{border-color:#efcf88;background:#3b3223}
+.tc-transfer form.tc-phone-guide .tc-phone-options [aria-pressed=true]{border-color:#c9d6e6;background:#16233a}
 .tc-transfer form.tc-phone-guide .tc-phone-native-choice.g-on{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;padding:0}

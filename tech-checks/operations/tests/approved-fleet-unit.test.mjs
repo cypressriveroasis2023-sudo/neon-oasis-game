@@ -88,11 +88,53 @@ const expected={
 };
 for (const [name,sha] of Object.entries(expected)) test('unit presentation preserves '+name,()=>{
  const raw=readFileSync(new URL('../src/'+name,import.meta.url));
- const reviewed=beforeFleetCountTrustSource(name,beforeWatchfulMonitoredCountSource(name,beforeBoardFreshStatusSource(name,beforeCosLookSource(name,raw.toString('utf8')))));
+ let reviewed=beforeFleetCountTrustSource(name,beforeWatchfulMonitoredCountSource(name,beforeBoardFreshStatusSource(name,beforeCosLookSource(name,raw.toString('utf8')))));
  const current=['FleetDashboard.tsx','useCameraHealth.ts'].includes(name)?previousReviewedMainSource(name,reviewed):reviewed;
  const restored=name==='FleetDashboard.tsx'?originalFleetViewMarkup(current):['api.ts','useCameraHealth.ts'].includes(name)?originalFleetConnectionReadSource(name,current):name==='App.tsx'?originalItSavedReadingSource(name,current):null;
- const b=Buffer.from(restored===null?current:restored);
+ // The approved Holiday Calendar is a More-only route (Dec. 20). Reverse
+ // its exact declarations before comparing to the original presentation pin.
+ let bytes=restored===null?current:restored;
+ if(name==='workspaceNavigation.ts'){
+  for(const [after,before] of [
+   // Text customers (Dec. 23, upgrade 6) is a More-only route too. Its label is its name, so two declarations. Reverse them first.
+   ["'Idle SIMs','New install','Text customers','Dispatch'","'Idle SIMs','New install','Dispatch'"],
+   ["'Alarm Report','Idle SIMs','New install','Text customers'];","'Alarm Report','Idle SIMs','New install'];"],
+   // New install (Dec. 23, upgrade 8) is a More-only route too. Its label is its name, so two declarations. Reverse them first.
+   ["'Alarm Report','Idle SIMs','New install','Dispatch'","'Alarm Report','Idle SIMs','Dispatch'"],
+   ["'Owner Report','Alarm Report','Idle SIMs','New install'];","'Owner Report','Alarm Report','Idle SIMs'];"],
+   // Idle SIMs (Dec. 23, upgrade 7) is a More-only route too. Its label is its name, so two declarations. Reverse them first.
+   ["'Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Idle SIMs','Dispatch'","'Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Dispatch'"],
+   ["export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Idle SIMs'];","export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report','Alarm Report'];"],
+   // The Alarm report (Dec. 23, upgrade 5) is a More-only route too. Reverse its three declarations first.
+   ["'Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Dispatch'","'Holidays','Needs You','Work Desk','Owner Report','Dispatch'"],
+   ["'Owner Report':'Owner report','Alarm Report':'Alarm report',Jobs:","'Owner Report':'Owner report',Jobs:"],
+   ["export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report','Alarm Report'];","export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report'];"],
+   // The Owner report (Dec. 23) is a More-only route too. Reverse its three declarations first.
+   ["'Holidays','Needs You','Work Desk','Owner Report','Dispatch'","'Holidays','Needs You','Work Desk','Dispatch'"],
+   ["'Work Desk':'Jobs and POs','Owner Report':'Owner report',Jobs:","'Work Desk':'Jobs and POs',Jobs:"],
+   ["export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report'];","export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk'];"],
+   // Jobs and POs (Dec. 23) is a More-only route too. Reverse its three declarations first, then Needs you's.
+   ["'Holidays','Needs You','Work Desk','Dispatch'","'Holidays','Needs You','Dispatch'"],
+   ["'Needs You':'Needs you','Work Desk':'Jobs and POs',Jobs:","'Needs You':'Needs you',Jobs:"],
+   ["export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk'];","export const hiddenWorkspaces: string[] = ['Holidays','Needs You'];"],
+   ["'Victron VRM','Holidays','Needs You','Dispatch'","'Victron VRM','Holidays','Dispatch'"],
+   ["Holidays:'Holiday calendar','Needs You':'Needs you',Jobs:","Holidays:'Holiday calendar',Jobs:"],
+   ["export const hiddenWorkspaces: string[] = ['Holidays','Needs You'];","export const hiddenWorkspaces: string[] = ['Holidays'];"],
+   ["'Victron VRM','Holidays','Dispatch'","'Victron VRM','Dispatch'"],
+   ["Victron VRM':'Victron Power',Holidays:'Holiday calendar',Jobs:","Victron VRM':'Victron Power',Jobs:"],
+   ["// Holidays is intentionally reached through the Owner More tools, not the generic navigation groups.\nexport const hiddenWorkspaces: string[] = ['Holidays'];","export const hiddenWorkspaces: string[] = [];"]
+  ]){assert.equal(bytes.split(after).length-1,1,'one reviewed More-only route edit');bytes=bytes.replace(after,before);}
+ }
+ const b=Buffer.from(bytes);
  if(name==='cameraEvidence.ts'){
+  // Recon detector window (James, 15 Dec 2026: "tons of unknown ... recons"): providerFresh gives a Reconeyez
+  // detector RECON_FRESH_MS. Reverse exactly that edit, then check the reviewed bytes as before.
+  {const added=reviewed.indexOf('/** A Reconeyez detector speaks only when it has an event'),end=reviewed.indexOf('export function currentCameraStatus');
+   assert.ok(added>0&&end>added);
+   let back=reviewed.slice(0,added)+reviewed.slice(end);
+   for(const [to,from] of [["&&providerFresh(evidence,now)&&","&&cameraTimestamp(evidence.observedAt,now).fresh&&"],["return providerFresh(row.evidence,now)&&","return cameraTimestamp(row.evidence.observedAt,now).fresh&&"]]){
+    assert.equal(back.split(to).length-1,1,'one reviewed Recon window edit');back=back.replace(to,from);}
+   reviewed=back;}
   // Rule change, reviewer finding on #458: a camera health value older than
   // 20 minutes, missing, or in the future is grey Unknown (#94a3b8), never
   // online and never Down. CAMERA_FRESH_MS and cameraTimestamp stay as pinned;
@@ -128,7 +170,10 @@ test('stylesheet is imported once only by approved navigation',()=>{
 
 // Pin moved 6 Dec 2026: the phone bar's Victron Power button (approvedPowerArea, only with powerAvailable).
 // Pin moved 3 Dec 2026 (#679): the side menu lights one item, approvedSelectedArea(active,!mobile), so an Owner shortcut no longer lights Fleet too.
+// Pin moved 18 Dec 2026: the Ask Vision button (approvedVisionArea + onVision, James: "center of COS").
+// Pin moved 23 Dec 2026: canOpen, so a tech's phone bar leaves out an area they may not open (James: COS on
+// Victor's phone "like mine minus the owner app controls"). Left out, every area shows, as before.
 test('approved navigation component changes only by its presentation import',()=>{
  const s=readFileSync(new URL('../src/ApprovedCosNavigation.tsx',import.meta.url),'utf8').replace("import './approvedFleetUnit.css';\n",'');
- assert.equal(createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex'),'82db017ce1b9b9c8408e6467f4bea69929452d44');
+ assert.equal(createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex'),'26611ef1f75ea3bcea1dc7fb07dbb6b9ef3ef9a3');
 });

@@ -2,8 +2,11 @@ import {prepareImmutableIdentityEnvelope} from '../src/verifiedUnitIdentity';
 import {reconcileFleetSnapshot} from '../src/fleetSnapshot';
 import {cameraFieldProducts} from '../src/cameraFieldProducts';
 import {readExactProductConnections} from '../src/exactProductConnection';
+import {attachOwnerTrackerLinks,readOwnerTrackerLinks} from '../src/ownerTrackerLinks';
 /** Server-only projection. No client-provided health is accepted. */
-export function completedBoard(health:any,map:any,connections:any,previous:any,at=Date.now()){
+export function completedBoard(health:any,map:any,rawConnections:any,previous:any,at=Date.now(),ownerTrackerLinks:unknown=null){
+ // Owner-confirmed tracker links (Snipers, CAMVs). A missing or unreadable answer adds none.
+ const connections=attachOwnerTrackerLinks(rawConnections,readOwnerTrackerLinks(ownerTrackerLinks)) as any;
  const upload=map?.uploadInventory,ids=upload?.records?.filter((r:any)=>r.placement==='FIELD').map((r:any)=>r.productId);
  if(!upload||!ids?.length||!readExactProductConnections(connections,upload.sourceSha256,ids,at))throw Error('connection_source_incomplete');
  prepareImmutableIdentityEnvelope(health);
