@@ -391,7 +391,7 @@ test('the Manager tab shows every truck against the standard; the owner changes 
     await tapStock(host,'Take it off');expect(await textOf(host,'mgStd')).toContain('Write why (at least 10 characters).');
     await typeIn(host,'#mgStd input','Counted twice by mistake');await tapStock(host,'Take it off');
     await expect.poll(()=>textOf(host,'mgStd')).toContain('Ranger 011 removed from Avery Fixture');
-    expect((await page.evaluate(()=>window.fixture.rpc)).map(c=>c.name).filter(n=>n.startsWith('owner_truck_')&&n!=='owner_truck_board_v1')).toEqual(['owner_truck_standard_set_v1','owner_truck_extra_remove_v1']);
+    expect((await page.evaluate(()=>window.fixture.rpc)).map(c=>c.name).filter(n=>n.startsWith('owner_truck_')&&!['owner_truck_board_v1','owner_truck_restart_v1'].includes(n))).toEqual(['owner_truck_standard_set_v1','owner_truck_extra_remove_v1']);
     return;
   }
   await expect.poll(() => textOf(host, 'mgStd')).toContain('1 type short on a truck.');
@@ -407,7 +407,7 @@ test('the Manager tab shows every truck against the standard; the owner changes 
   await typeIn(host, '#mgStdBox input.tin', 'Counted twice by mistake');
   await press(host, '#mgStdBox', 'Take it off');
   await expect.poll(() => textOf(host, 'mgStd')).not.toContain('011 (extra)');
-  const calls = (await page.evaluate(() => window.fixture.rpc)).map(c => c.name).filter(n => n.startsWith('owner_truck_') && n !== 'owner_truck_board_v1');
+  const calls = (await page.evaluate(() => window.fixture.rpc)).map(c => c.name).filter(n => n.startsWith('owner_truck_') && !['owner_truck_board_v1', 'owner_truck_restart_v1'].includes(n));   // the two reads are left out
   expect(calls).toEqual(['owner_truck_standard_set_v1', 'owner_truck_extra_remove_v1']);
 });
 
@@ -564,4 +564,74 @@ test.describe('Manager phone stock navigation', () => {
     expect(await inBoard(host,root=>[...root.querySelectorAll('dialog[open], [aria-modal="true"]')].filter(el=>el.getClientRects().length))).toEqual([]);
     expect(errors).toEqual([]);
   });
+});
+
+// ---------------------------------------------------------------- Truck inventory (the 23 Dec 2026 restart)
+const LEFT = '00000000-0000-4000-8000-00000000a00f', LINE = '00000000-0000-4000-8000-00000000e0a1';
+const countPhoto = AVERY + '/' + LINE + '/' + 'ab'.repeat(32) + '.jpg', countSign = AVERY + '/' + LINE + '/' + 'cd'.repeat(32) + '.jpg';
+const stockOf = (a, b, c, d) => ({recon_battery_qty: a, agm_12v_110ah_qty: b, litime_12v_100ah_qty: c, battery_12v_35ah_qty: d});
+const restartOf = () => ({restart: {id: 'r1', opened_at: '2026-10-06T09:16:00Z', opened_by: 'Fixture Owner'}, checked_at: '2026-10-06T16:00:00Z', trucks: [
+  {id: AVERY, name: 'Avery Fixture', active: true, cleared_at: '2026-10-06T09:16:00Z', counted_at: '2026-10-06T15:00:00Z',
+    was: {units: [{type: 'Sniper', tag: '101', mhelp: 'SHOP', place: 'slot'}, {type: 'Spotter', tag: '002', mhelp: 'FIELD', place: 'slot'}], sims: [{slot: 1, sim_number: '10001'}], stock: stockOf(25, 4, 2, 4), last_truck_check: '2026-10-05'},
+    count: {units: [{type: 'Sniper', tag: '101', place: 'slot', known: true, mhelp: 'SHOP', photo: countPhoto}, {type: 'Ranger', tag: '044', place: 'slot', known: true, mhelp: 'SHOP', photo: ''},
+      {type: 'Solar Spotter', tag: '777', place: 'slot', known: false, mhelp: null, photo: ''}], sims: ['8901260000001234567'], stock: stockOf(12, 4, 2, 4), note: 'Two ladders'},
+    signature: {method: 'drawn', name: 'Avery Fixture', at: '2026-10-06T15:00:00Z', path: countSign},
+    now: {units: [{type: 'Sniper', tag: '101', place: 'slot'}, {type: 'Ranger', tag: '044', place: 'slot'}, {type: 'Solar Spotter', tag: '777', place: 'slot'}], sims: ['8901260000001234567'], stock: stockOf(12, 4, 2, 4)}},
+  {id: RILEY, name: 'Riley Fixture', active: true, cleared_at: null, counted_at: null, was: null, count: null, signature: null, now: {units: [], sims: [], stock: stockOf(0, 0, 0, 0)}},
+  {id: LEFT, name: 'Morgan Fixture', active: false, cleared_at: '2026-10-06T09:16:00Z', counted_at: null,
+    was: {units: [{type: 'Ranger', tag: '044', mhelp: 'SHOP', place: 'slot'}, {type: 'Solar Spotter', tag: '010', mhelp: null, place: 'slot'}], sims: [], stock: stockOf(25, 4, 2, 4), last_truck_check: null},
+    count: null, signature: null, now: {units: [], sims: [], stock: stockOf(0, 0, 0, 0)}}]});
+
+test('Truck inventory: each truck before the restart, what its tech counted and signed, and what changed', async ({page}) => {
+  const fixture = {manager: manager()};
+  fixture.manager.restart = restartOf();
+  const {frame, host, errors} = await mount(page, fixture);
+  await expect.poll(() => seen(host, 'tabManager')).toBe(true);
+  await inBoard(host, root => root.getElementById('tabManager').click());
+  if (await phoneManager(frame)) {
+    const tile = frame.getByRole('button', {name: /^Truck inventory/});
+    await expect(tile).toContainText('1 of 2 counted since the fresh start');
+    await tile.click();
+  }
+  await expect.poll(() => textOf(host, 'mgRestart')).toContain('1 of 2 trucks counted since the fresh start.');
+  const trucks = await inBoard(host, root => [...root.querySelectorAll('#mgRestartBox .rstruck')].map(truck => ({
+    name: truck.querySelector('h4').textContent, head: truck.querySelector('.prow .name').textContent, tone: truck.querySelector('.prow').className,
+    columns: [...truck.querySelectorAll('.rscol h5')].map(item => item.textContent),
+    flagged: [...truck.querySelectorAll('.rscol li.rsflag')].map(item => item.textContent),
+    changed: [...truck.querySelectorAll('.rsdiff li')].map(item => item.textContent)})));
+  expect(trucks.map(t => t.name)).toEqual(['Avery Fixture', 'Riley Fixture', 'Morgan Fixture']);
+  // Counted: before, counted and what changed. "On the truck now" is left out while it is the same as the count.
+  expect(trucks[0].head).toMatch(/^Counted .* · signed by Avery Fixture$/);
+  expect(trucks[0].tone).toContain('s-up');
+  expect(trucks[0].columns).toEqual(['Before the restart', 'Counted by Avery Fixture']);
+  expect(trucks[0].flagged).toEqual(['Spotter 002mHelp says it is in the field', 'Solar Spotter 777Not in the COS equipment list']);
+  expect(trucks[0].changed).toEqual(['Spotter 002 was on the truck and was not counted. It is not on any truck in the app.',
+    'Ranger 044 was counted and was not on the truck before.', 'Solar Spotter 777 was counted and was not on the truck before.',
+    'Recon batteries: 25 before, 12 counted.']);
+  // A new truck has nothing before; it waits for its count.
+  expect(trucks[1]).toMatchObject({head: 'Not counted yet', columns: ['Before the restart', 'Counted by Riley Fixture'], changed: []});
+  expect(trucks[1].tone).toContain('s-issues');
+  // A tech who left is not asked to count; a unit another tech counted is traced to that truck.
+  expect(trucks[2].head).toBe('No longer with the company. This truck will not be counted.');
+  expect(trucks[2].columns).toEqual(['Before the restart']);
+  expect(trucks[2].changed).toEqual(['Ranger 044 was on the truck. It is on Avery Fixture’s truck now.', 'Solar Spotter 010 was on the truck. It is not on any truck in the app.']);
+
+  // Photos are fetched only when asked for, from the truck store, and only the ones the read listed.
+  expect((await page.evaluate(() => window.fixture.photos)).filter(p => p.bucket === 'techcheck-truck-moves')).toEqual([]);
+  await press(host, '#mgRestartBox', 'Show the 1 photo');
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#mgRestartBox .mgshot span')].map(item => item.textContent))).toEqual(['Sniper 101', 'Signature']);
+  expect((await page.evaluate(() => window.fixture.photos)).filter(p => p.bucket === 'techcheck-truck-moves').map(p => p.path).sort()).toEqual([countPhoto, countSign].sort());
+  // Nothing on this page writes.
+  expect((await page.evaluate(() => window.fixture.rpc.map(call => call.name))).filter(name => /set|save|remove|add|mark|submit/.test(name))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('with no truck restart on record the Manager tab has no Truck inventory', async ({page}) => {
+  const {frame, host} = await mount(page);
+  await expect.poll(() => seen(host, 'tabManager')).toBe(true);
+  await inBoard(host, root => root.getElementById('tabManager').click());
+  // The phone's home lists its tiles; the desk draws the boxes. Neither has the inventory.
+  if (await phoneManager(frame)) { await expect(frame.getByRole('button', {name: /^Trucks & stock/})).toBeVisible(); await expect(frame.getByRole('button', {name: /^Truck inventory/})).toHaveCount(0); return; }
+  await expect.poll(() => textOf(host, 'mgTrucks')).toContain('Avery Fixture');
+  expect(await textOf(host, 'mgRestart')).toBe('');
 });

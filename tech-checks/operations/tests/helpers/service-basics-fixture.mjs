@@ -75,6 +75,7 @@ const liveDb={auth:{onAuthStateChange:fn=>{subscriptions.push(fn);return {};},ge
       return {data:structuredClone(fixture.readiness)};
     }
     if(name==='truck_my_v1')return {data:{me:{id:fixture.actor,name:'Synthetic Service'},kinds:fixture.readiness.units.map(u=>({type:u.equipment_type,required:1,have:u.unit_tag?1:0,slot:u.unit_tag?{tag:u.unit_tag}:null,slot_used:false,extras:[]})),coming:[],sent:[],recent:[],from_it:[],techs:[]}};
+    if(name==='truck_count_state_v1')return {data:{needed:false}};
     throw new Error('Unexpected synthetic RPC '+name);
   },
   from:()=>{const q={select:()=>q,eq:()=>q,gte:()=>q,order:()=>q,limit:async()=>({data:fixture.morning?[structuredClone(fixture.morning)]:[]})};return q;}
