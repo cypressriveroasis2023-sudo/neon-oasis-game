@@ -60,6 +60,10 @@ export function beforeCosLookSource(name,source){
    ["import WorkDesk from './WorkDesk';\n",""],
    ["  'Work Desk':'Put jobs on a tech\\u2019s phone, answer help requests and approve PO requests.',\n",""],
    ["        :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>\n",""],
+   // Text customers (23 Dec 2026, upgrade 6): one import, one description, one render line.
+   ["import TextBlastDesk from './TextBlastDesk';\n",""],
+   ["  'Text customers':'Pick a standard message and the sites, and text each person through Dialpad. People off the list are skipped.',\n",""],
+   ["        :active==='Text customers'?<TextBlastDesk owner={session?.role==='Owner'}/>\n",""],
    // New install (23 Dec 2026, upgrade 8): one import, one description, one render line.
    ["import NewInstallDesk from './NewInstallDesk';\n",""],
    ["  'New install':'Read the signed customer form, see what is missing, and put the prep job on a tech\\u2019s phone.',\n",""],
