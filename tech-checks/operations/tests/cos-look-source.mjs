@@ -60,6 +60,10 @@ export function beforeCosLookSource(name,source){
    ["import WorkDesk from './WorkDesk';\n",""],
    ["  'Work Desk':'Put jobs on a tech\\u2019s phone, answer help requests and approve PO requests.',\n",""],
    ["        :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>\n",""],
+   // Idle SIMs (23 Dec 2026, upgrade 7): one import, one description, one render line.
+   ["import SimIdleDesk from './SimIdleDesk';\n",""],
+   ["  'Idle SIMs':'Routers dark 14 days or more, sorted by where the unit is: the SIMs to cancel or keep.',\n",""],
+   ["        :active==='Idle SIMs'?<SimIdleDesk owner={session?.role==='Owner'} by={session?.name||''}/>\n",""],
    // Alarm report (23 Dec 2026, upgrade 5): one import, one description, one render line.
    ["import AlarmReportDesk from './AlarmReportDesk';\n",""],
    ["  'Alarm Report':'Last 24 hours of Watchful and Becklar: alerts, false alarms by who caused them, police dispatch. Review it, then send Mike his copy.',\n",""],

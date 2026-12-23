@@ -161,7 +161,7 @@ test("Mike's email is the 11 November shape, and the PDF is the red and black sh
 });
 
 test('Alarm report is an Owner tool under More, with its own address', () => {
-  assert.equal(approvedToolGroups.find(g => g.label === 'In use').items.at(-1), 'Alarm Report');
+  assert.equal(approvedToolGroups.find(g => g.label === 'In use').items.at(-2), 'Alarm Report');   // Idle SIMs (upgrade 7) follows it
   assert.ok(hiddenWorkspaces.includes('Alarm Report'));
   assert.equal(workspaceLabel('Alarm Report'), 'Alarm report');
   assert.equal(workspaceHash({workspace: 'Alarm Report', jobId: '', detail: false}), '#alarm-report');
