@@ -2,7 +2,8 @@
 -- "Pick sites, pick a standard message (holiday, unit down, tech on the way), and send through Dialpad. People who
 -- asked off the list are skipped."
 --
--- STATUS: NOT APPLIED. Tech Check (goqrnolcvqnirjmzaeyk). Apply only on James's go, before deploying cos-text-blast.
+-- STATUS: APPLIED 23 Dec 2026 ~21:44 UTC, Tech Check (goqrnolcvqnirjmzaeyk), migration cos_text_blast_v1, on James's
+-- "yes apply" (3:43 PM CT). Checked after: RLS on, 0 policies, the five functions service_role only.
 --
 -- Two new tables and five new functions. No cron job, audit action or existing object changes.
 -- COS keeps no phone number: a number is stored only as a keyed hash the server makes (HMAC-SHA256 with the server
