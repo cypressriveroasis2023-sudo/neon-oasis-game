@@ -28,11 +28,11 @@ test('the tab is built from the watch answer, in plain words', () => {
   assert.equal(v.mode.title, 'Dry run');
   assert.match(v.mode.text, /valarm@camerasonsite\.com/);
   assert.deepEqual(v.counts, {down: 2, checking: 1, standing: 1, repeat: 1, downToday: 29, backToday: 30, emailsToday: 53});
-  assert.equal(v.down[0].customer_.text, 'Solar unit: IT is told, not the customer · IT email sent (dry run)');
+  assert.equal(v.down[0].customer_.text, 'Solar unit: IT-only route · dry run, no IT or customer email');
   assert.equal(v.down[0].check, "No route to the unit's IP (router or SIM)");
   assert.equal(v.down[0].forHow, '14 h 2 min');
   assert.deepEqual(v.down[1].to, ['ausadmin@dwhomes.com'], 'a value that is not an email address is dropped');
-  assert.equal(v.down[1].customer_.text, 'Customer emailed (dry run)');
+  assert.equal(v.down[1].customer_.text, 'Dry run only; customer not emailed');
   assert.equal(v.repeat.length, 1, 'fewer than 3 drops is not a repeat dropper');
   assert.equal(v.emails[0].kind, 'Back online (to IT)');
   assert.deepEqual(v.emails[0].deliveredTo, ['valarm@camerasonsite.com']);
@@ -108,7 +108,7 @@ test('the cards say what needs a decision, most urgent first, each with one thin
   ]);
   assert.equal(cards[0].todo, 'Down over a day. Send a tech.');
   assert.equal(cards[1].todo, 'Send a tech to check power and signal at the unit.');
-  assert.match(cards[2].todo, /IT has it/);
+  assert.match(cards[2].todo, /Dry run only/);
   assert.deepEqual(cards[3].group, ['Sniper 302']);
   assert.equal(headline(v, cards), '3 things need you');
 });
@@ -185,7 +185,7 @@ test('a restart from COS shows on the down unit\'s card; once it has had its tim
   // No restarts in the answer (an older server): nothing changes on the card.
   const plain = decisions(downView({...data, restarts: undefined}, NOW), NOW).find(c => c.unit === 'Spotter 307');
   assert.equal(plain.restart, '');
-  assert.match(plain.todo, /^Customer is told/);
+  assert.match(plain.todo, /^Dry run only/);
 });
 
 // A paused watch is a snapshot (James, 18 Dec 2026: "Why is this showing offline in alerts but online when I click it??").
@@ -229,4 +229,43 @@ test('a watch that is not checking defers to the Board: units the Board shows up
   assert.deepEqual(stuck.stale, {since: Date.parse(last), off: false});
   assert.ok(now - Date.parse(last) > WATCH_STALE_MS);
   assert.match(staleWords(stuck), /^The down-unit watch has not checked since/);
+});
+
+import {currentBoardAlerts} from '../src/cosBoard/boardDown.ts';
+test('live Fleet is authoritative; HDC2 watch aliases join by Product ID, not name',()=>{
+ const now=Date.parse('2026-12-22T16:36:00Z');
+ const v=downView({mode:'off',down:[
+   {unit:'Spotter 196HDC2',key:'SPOTTER:196',productId:'19601',since:'2026-12-16T16:04:00Z',lastCheck:'2026-12-16T19:12:16Z',customerState:'sent'},
+   {unit:'Spotter 269HDC2',key:'SPOTTER:269',productId:26901,since:'2026-12-15T17:50:00Z',lastCheck:'2026-12-16T19:12:16Z',customerState:'sent'},
+   {unit:'Sniper 168',productId:'16801',customerState:'sent'},
+   {unit:'Spotter 333',productId:'33399',customerState:'sent'},
+   {unit:'Spotter 269',productId:'26999',customerState:'sent'},
+   {unit:'Spotter 696',customerState:'sent'},
+ ]},now);
+ const row=(name,productId,status,place='field',identityVerified=true)=>({id:'row-'+name,name,productId,status,place,identityVerified,checkedAt:now-60000});
+ const result=currentBoardAlerts(v,[
+ row('Spotter 196','19601','up'),row('Spotter 269','26901','up'),row('Sniper 168','16801','shop','shop'),
+ row('Spotter 333','33301','down'),row('Ranger 007','7001','down'),row('Spotter 696','69601','up'),
+ row('Spotter 500','50001','unknown'),row('Helios 020','2001','issues')
+ ],now);
+ assert.equal(result.down,2);assert.equal(result.issues,1);assert.equal(result.unknown,1);
+ assert.deepEqual(result.recovered,['Spotter 196','Spotter 269']);
+ assert.deepEqual(result.shops,['Sniper 168']);
+ assert.deepEqual(result.unverified,['Spotter 333','Spotter 269','Spotter 696']);
+ assert.deepEqual(result.cards.map(x=>[x.unit,x.title]),[['Ranger 007','Down now'],['Spotter 333','Down now'],['Helios 020','Camera issues'],['Spotter 500','Unknown — check needed']]);
+ assert.ok(!result.cards.some(x=>x.unit==='Spotter 196'||x.unit==='Spotter 269'));
+ assert.ok(result.history.find(x=>x.unit==='Spotter 196'&&x.status==='Online now'));
+ assert.ok(result.history.find(x=>x.unit==='Spotter 269'&&x.status==='Online now'));
+ assert.ok(result.history.every(x=>!x.customer.includes('Customer emailed')));
+ assert.ok(result.cards.every(x=>x.to.length===0));
+ assert.equal(currentBoardAlerts(v,null,now),null);
+});
+test('ambiguous Product IDs are not treated as recovered, and active Fleet status updates independently of the saved watch',()=>{
+ const now=Date.parse('2026-12-22T16:36:00Z'), v=downView({mode:'off',down:[{unit:'Spotter 196HDC2',productId:'12345'}]},now);
+ const a={id:'1',name:'Spotter 196',productId:'12345',status:'up',place:'field',identityVerified:true};
+ assert.deepEqual(currentBoardAlerts(v,[a,{...a,id:'2'}],now).recovered,[]);
+ assert.deepEqual(currentBoardAlerts(v,[{...a,identityVerified:false}],now).recovered,[]);
+ assert.equal(currentBoardAlerts(v,[{...a,status:'down'}],now).down,1);
+ assert.equal(currentBoardAlerts(v,[a],now).down,0);
+ assert.equal(currentBoardAlerts(v,[a],now).history[0].status,'Online now');
 });

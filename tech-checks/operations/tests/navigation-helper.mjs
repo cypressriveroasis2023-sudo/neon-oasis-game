@@ -7,7 +7,7 @@ const primaryLabels = {
   'Daily Board': 'Boards', 'Tech Check': 'Tech Check', Team: 'Team', Operations: 'More',
 };
 const toolLabels = {
-  Today: 'Overview', 'Units On Hand': 'Shop inventory', 'Victron VRM': 'Victron Power',
+  Today: 'Overview', 'Units On Hand': 'Shop inventory', 'Victron VRM': 'Victron Power', Holidays: 'Holiday calendar',
   Jobs: 'Job flow', Billing: 'Billing & Invoices', Invoices: 'Billing & Invoices',
 };
 const restrictedLabels = {

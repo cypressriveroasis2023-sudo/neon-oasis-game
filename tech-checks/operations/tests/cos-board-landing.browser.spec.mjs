@@ -872,7 +872,9 @@ test('on a desk the board is one screen: a slim bar, grouped counts, the list an
       root.querySelectorAll('#mapWrap').length,
       [...root.getElementById('boardMain').children].map(child => child.id),
       root.getElementById('mapBlock').nextElementSibling?.id,
-    ])).toEqual([1, ['modeRow', 'kpi', 'boardList'], 'screensRow']);
+      root.getElementById('modeRow').parentElement?.id,
+      root.getElementById('inventoryBar').parentElement?.id,
+    ])).toEqual([1, ['inventoryLine', 'kpi', 'boardList'], 'screensRow', 'inventoryLine', 'inventoryLine']);
     return;
   }
   await expect.poll(async () => (await layout()).pins.length).toBeGreaterThan(0);
