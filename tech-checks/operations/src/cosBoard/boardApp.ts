@@ -314,7 +314,7 @@ const SD_CSS = `
 #sdBody .sdgroup[aria-pressed="true"]{border-color:var(--cos-lux,#7fb0ff);background:linear-gradient(160deg,rgba(74,134,255,.26),rgba(74,134,255,.07));box-shadow:inset 0 0 0 1px var(--cos-lux,#7fb0ff)}
 #sdBody .sdgroup[aria-pressed="true"] b{color:var(--cos-lux-strong,#ffffff)}
 #sdBody .sdreport{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0 0}
-#sdBody .sdpdf{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:10px 18px;border:0;border-radius:13px;background:linear-gradient(150deg,#f3e2b8,#7fb0ff 55%,#b0925a);color:#050a14;font:inherit;font-size:15.5px;font-weight:850;cursor:pointer;box-shadow:0 10px 22px -14px rgba(74,134,255,.9)}
+#sdBody .sdpdf{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:10px 18px;border:0;border-radius:13px;background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f));color:var(--cos-gold-button-ink,#fff);font:inherit;font-size:15.5px;font-weight:850;cursor:pointer;box-shadow:0 10px 22px -14px rgba(74,134,255,.9)}
 #sdBody .sdpdf .fi{--tone:#050a14;width:24px;height:24px;border-radius:8px;background:rgba(27,20,8,.14);box-shadow:none;color:#050a14}
 #sdBody .sdreport small{flex:1 1 240px;font-size:12px;line-height:1.4;color:#8e9aad}
 #sdBody .sdmade{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:10px 0 0;padding:9px 12px;border-radius:12px;background:rgba(63,210,127,.09);border:1px solid rgba(63,210,127,.32);font-size:13.5px;color:#d6dde8}#sdBody .sdmade b{color:#fff;font-weight:700;overflow-wrap:anywhere}#sdBody .sdmade span{flex:1 1 220px}
@@ -573,7 +573,7 @@ const VENDOR_CSS = `
 .ven .vbtn{min-height:52px;border:0;border-radius:12px;padding:12px 14px;font-weight:800;font-size:15.5px;background:var(--s2);color:var(--tx);box-shadow:inset 0 0 0 1px var(--line2);cursor:pointer}
 .ven .vbtn.vsend{background:#c8102e;color:#fff;box-shadow:none}
 .ven .cmbody{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14.5px;line-height:1.45;margin:10px 0;padding:12px;border-radius:12px;background:var(--bg2);box-shadow:inset 0 0 0 1px var(--line2);max-height:340px;overflow:auto}
-.diag .cmgo{display:block;width:100%;margin-top:12px;min-height:50px;border:0;border-radius:12px;font:inherit;font-weight:800;font-size:16px;cursor:pointer;color:#1b1406;background:linear-gradient(180deg,#f3dfb0,#cfae6a)}
+.diag .cmgo{display:block;width:100%;margin-top:12px;min-height:50px;border:0;border-radius:12px;font:inherit;font-weight:800;font-size:16px;cursor:pointer;color:var(--cos-gold-button-ink,#fff);background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))}
 .ven .vbtn.alt{background:transparent}
 .ven .vbtn:disabled{opacity:.5}
 .ven .vhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-size:16px}
@@ -3867,7 +3867,8 @@ function mgGaps(d){
   const title=h("h3",{text:"Handoff check"});
   const g=d.gaps;
   if(!g) return h("div",{class:"box"},title,h("p",{class:"note",text:"The handoff check could not be read just now."}));
-  const total=g.noHandoff.length+g.loaded.length+g.late.length+(g.returns||[]).length;
+  const gone=g.gone||[];
+  const total=g.noHandoff.length+g.loaded.length+g.late.length+(g.returns||[]).length+gone.length;
   const row=(cls, main, sub)=>h("div",{class:"prow "+cls},h("div",{class:"pmain"},h("span",{class:"name",text:main}),h("span",{class:"sub",text:sub})));
   const part=(head, rows)=>rows.length ? h("div",null,h("p",null,h("b",{text:head})),...rows) : null;
   const st=g.selftest;
@@ -3878,6 +3879,8 @@ function mgGaps(d){
     : h("p",{class:"note",id:"mgSelftest",text:"Handoff self-test: no run yet. It runs every night at 2:29 AM."});
   return h("div",{class:"box",id:"mgGapBox"},title,selftest,
     h("p",{class:"big",text: total ? mgPlural(total,"thing")+" to look at." : "All clear. Every unit on a truck came through a signed handoff."}),
+    part("Still logged to a tech who has left", gone.map(x=>row("s-down", x.tech+" · "+x.item,
+      x.holds+(x.leftOn ? " · left "+mgWhen(x.leftOn) : "")+(x.since ? " · held since "+mgWhen(x.since) : "")+" · nobody is coming back to sign for this"))),
     part("On a truck with no handoff", g.noHandoff.map(x=>row("s-down", x.tech+" · "+x.unit,
       (x.by ? "Put on by "+x.by : "On the truck")+(x.at ? " · "+mgWhen(x.at) : "")+(x.listed ? "" : " · Not in the COS equipment list")))),
     part("Loaded without a handoff (last 7 days)", g.loaded.map(x=>row("s-issues", x.tech+" · "+x.unit,

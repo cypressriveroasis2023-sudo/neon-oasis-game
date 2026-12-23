@@ -168,7 +168,9 @@ test('Operations desktop and mobile use a complete animated company logo',async(
       expect(status.x+status.width).toBeLessThanOrEqual(width-11);
       expect(Math.abs(status.y+status.height/2-(bounds.y+bounds.height/2))).toBeLessThanOrEqual(1);
       expect(bar.height).toBeCloseTo(64,0);
-      // The published Dec. 23 blue/red/white theme uses the same one-pixel black-header divider with an exact red glow (#897).
+      // James's Dec. 18 black header keeps its one-pixel divider. Since the COS blue theme went live on
+      // 23 Dec (#897) that hairline is COS red at 35%, which is what that theme uses red for: the glow
+      // only, never a filled card or button. The graphite rgb(21, 24, 31) it pinned before is gone.
       await expect(frame.locator('.company-utility-bar')).toHaveCSS('border-bottom-width','1px');
       await expect(frame.locator('.company-utility-bar')).toHaveCSS('border-bottom-color','rgba(227, 38, 45, 0.35)');
       await expect(frame.locator('.company-utility-bar')).toHaveCSS('background-color','rgb(0, 0, 0)');

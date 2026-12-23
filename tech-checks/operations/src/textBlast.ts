@@ -10,7 +10,7 @@ export type TextPerson = {name: string; phone: string; last4: string; hash: stri
 export type TextOptout = {hash: string; last4: string; label: string; reason: string; by: string; at: string};
 export type TextSend = {id: string; at: string; by: string; template: string; sent: number; failed: number; unknown: number; sites: number};
 export type TextSetup = {dialpad: {ready: boolean; numbers: TextNumber[]; error: string}; sites: TextSite[] | null; sitesError: string; templates: TextTemplate[];
-  optouts: TextOptout[]; recent: {today: number; cap: number; sends: TextSend[]}; quiet: boolean; maxTexts: number};
+  optouts: TextOptout[]; recent: {today: number; cap: number; sends: TextSend[]}; quiet: boolean; maxTexts: number; testLast4: string};
 export type TextResult = {site: string; siteName: string; name: string; last4: string; state: string; error: string};
 export const TEXT_MAX = 320, MAX_SITES = 25;
 
@@ -35,7 +35,8 @@ export function parseSetup(v: unknown): TextSetup | null {
   const limits = j.limits && typeof j.limits === 'object' ? j.limits as Record<string, unknown> : {};
   return {dialpad: {ready: d.ready === true, numbers: list(d.numbers).filter(n => /^\+1\d{10}$/.test(str(n.number))).map(n => ({number: str(n.number, 12), label: str(n.label, 80)})), error: str(d.error)},
     sites: Array.isArray(j.sites) ? list(j.sites).filter(s => str(s.id) && str(s.name)).map(s => ({id: str(s.id, 40), name: str(s.name, 160)})) : null, sitesError: str(j.sitesError),
-    templates, optouts: parseOptouts(j.optouts), recent: parseRecent(j.recent), quiet: j.quiet === true, maxTexts: num(limits.texts) || 40};
+    templates, optouts: parseOptouts(j.optouts), recent: parseRecent(j.recent), quiet: j.quiet === true, maxTexts: num(limits.texts) || 40,
+    testLast4: /^\d{4}$/.test(str((j.test as {last4?: unknown} | null)?.last4)) ? str((j.test as {last4?: unknown}).last4) : ''};
 }
 export function parsePeople(v: unknown): Record<string, TextPerson[]> {
   const out: Record<string, TextPerson[]> = {}, j = v && typeof v === 'object' ? (v as {contacts?: unknown}).contacts : null;

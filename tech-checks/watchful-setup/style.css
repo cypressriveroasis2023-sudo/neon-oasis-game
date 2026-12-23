@@ -142,3 +142,9 @@ html body #appView :is(#view-it,#view-svc,#view-service) .ws-launch.ws-launch-al
 /* Icon size inside the Watchful screens even where cos-look/service.css has not loaded */
 .ws-dialog .cl-inline,.ws-launch .cl-inline{display:inline-flex;vertical-align:-.2em;margin-right:.4em}
 .ws-dialog .cl-inline svg,.ws-launch .cl-inline svg{width:1.15em;height:1.15em;display:block}
+
+/* ---- Robot lettering (James, 23 Dec 2026: "make the rest of the program letters match the robot looking letters").
+   The Vision page's and the intro's own lettering: small labels in the monospace, capitals, spaced wide; plain
+   buttons in the monospace as written; headings, tiles and sentences stay as they were. Only the typeface and
+   spacing change, never the words. ---- */
+.ws-brand,.ws-kicker,.ws-field>span,.ws-model,.ws-timer{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}

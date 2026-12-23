@@ -221,3 +221,5 @@ html.vision-panel,html.vision-panel body{height:100%;min-height:0;overflow:hidde
 .vision-panel .disclosure{font-size:10px}
 
 @media(prefers-reduced-motion:reduce){.welcome,.turn,.gate::before,.hero-live i,.running::before,.queued::before{animation:none!important}.quick button,.q-go{transition:none}}
+/* Robot lettering (23 Dec 2026): the plain buttons join the labels in the monospace, as on the rest of COS. */
+#refresh,#older,#send,.attachment{font-family:var(--mono);letter-spacing:.01em}

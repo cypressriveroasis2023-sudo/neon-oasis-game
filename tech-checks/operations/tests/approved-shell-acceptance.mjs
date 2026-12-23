@@ -11,7 +11,8 @@ export async function expectApprovedAreas(frame) {
   // 6 Dec 2026: the phone bar adds Power (Victron) after Tech Check for someone who may read Victron.
   // 18 Dec 2026: the approved Vision shortcut sits before Fleet.
   const names=['Vision','Fleet','Boards','Tech Check','Team','More'];
-  await expect.poll(async()=>(await nav.getByRole('button').allInnerTexts()).map(t=>t.trim()).filter(t=>t!=='Power')).toEqual(names);
+  // 23 Dec 2026: the menu is drawn in capitals by CSS (robot lettering), so the words as written are read, not as drawn.
+  await expect.poll(async()=>(await nav.getByRole('button').allTextContents()).map(t=>t.trim()).filter(t=>t!=='Power')).toEqual(names);
   for(const name of names)await expect(nav.getByRole('button',{name,exact:true})).toBeVisible();
   await expect(frame.locator('.company-utility-bar .operations-open-menu')).toHaveCount(0);
   return nav;

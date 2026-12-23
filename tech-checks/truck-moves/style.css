@@ -81,3 +81,9 @@
 .tm-count-sum h2{margin:0 0 4px;font:800 22px/1.2 system-ui}
 .tm-count-sum p{margin:8px 0 0}
 @media (max-width:360px){.tm-kinds{grid-template-columns:1fr}.tm-stock{flex-direction:column;align-items:stretch}.tm-stock-set{justify-content:space-between}}
+
+/* ---- Robot lettering (James, 23 Dec 2026: "make the rest of the program letters match the robot looking letters").
+   The Vision page's and the intro's own lettering: small labels in the monospace, capitals, spaced wide; plain
+   buttons in the monospace as written; headings, tiles and sentences stay as they were. Only the typeface and
+   spacing change, never the words. ---- */
+.tm-brand,.tm-flag{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}

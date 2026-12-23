@@ -159,3 +159,10 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-ph
   background:radial-gradient(90% 70% at 50% 20%,rgba(240,220,174,.36),transparent 72%),linear-gradient(180deg,#221d14,#12100b)!important;box-shadow:0 0 0 4px rgba(74,134,255,.2),0 0 28px -4px rgba(74,134,255,.7)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button:only-child,
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-phone-options button:nth-child(odd):last-child{grid-column:1/-1!important}
+
+/* ---- Robot lettering (James, 23 Dec 2026: "make the rest of the program letters match the robot looking letters").
+   The Vision page's and the intro's own lettering: small labels in the monospace, capitals, spaced wide.
+   Buttons, the big step and answer tiles, headings and sentences keep their letters: the header's Refresh and
+   Sign Out grew a line taller on a phone in the monospace, so Tech Check buttons are left alone. Only the
+   typeface changes, never the words. ---- */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer>h2,html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer>small:first-child,html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide-count,html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-expected,html body #appView #view-svc #wlSvcHome .wl-service-simple-kicker,html body #appView #view-svc #wlInspection .wl-head .kicker,html body #appView #view-svc #wlInspection .wl-question .qnum{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important}

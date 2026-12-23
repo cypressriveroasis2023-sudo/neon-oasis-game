@@ -542,7 +542,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 .sdunit .sdhead b{font-size:18px;font-weight:900;letter-spacing:-.01em}
 .sdunit.sd-red{--v:#ff5d63;border-color:rgba(255,93,99,.45)}.sdunit.sd-amber{--v:#ffb52e;border-color:rgba(255,181,46,.35)}
 .sdunit.sd-green{--v:#3fd27f}.sdunit.sd-grey{--v:#7a8496}.sdunit.sd-offline{--v:#ff7a3d}.sdunit.sd-login{--v:#a78bfa}
-.sdunit .sdopen{border:0;background:linear-gradient(150deg,#f3e2b8,#7fb0ff 55%,#b0925a);color:#050a14;font-weight:850;padding:8px 14px}
+.sdunit .sdopen{border:0;background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f));color:var(--cos-gold-button-ink,#fff);font-weight:850;padding:8px 14px}
 .sdcam{grid-template-columns:auto minmax(0,1fr);gap:12px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.06);align-items:center}
 .sdring{--p:0;--v:#7a8496;position:relative;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;
   background:conic-gradient(var(--v) calc(var(--p)*1%),rgba(255,255,255,.08) 0)}

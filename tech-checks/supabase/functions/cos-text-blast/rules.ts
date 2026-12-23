@@ -69,6 +69,7 @@ export type Ask =
   | { action: 'setup' }
   | { action: 'contacts'; sites: string[] }
   | { action: 'send'; request: string; from: string; template: TemplateKey; text: string; picks: Pick[] }
+  | { action: 'test'; from: string; text: string }
   | { action: 'optout'; on: boolean; hash: string; last4: string; phone: string; label: string; reason: string };
 
 const line = (v: unknown, max: number) => typeof v === 'string' ? clean(v).slice(0, max) : '';
@@ -92,6 +93,11 @@ export function readRequest(body: unknown): Ask | null {
     }
     if (!picks.length || picks.length > MAX_SITES) return null;
     return { action: 'send', request: b.request.toLowerCase(), from, template, text: clean(b.text).slice(0, 600), picks };
+  }
+  // A test goes to the Owner's own test number, which only the server knows: the request cannot name a number.
+  if (b.action === 'test') {
+    const from = typeof b.from === 'string' ? e164(b.from) : null;
+    return from && typeof b.text === 'string' ? { action: 'test', from, text: clean(b.text).slice(0, 600) } : null;
   }
   if (b.action === 'optout' && typeof b.on === 'boolean') {
     const hash = typeof b.hash === 'string' && HASH.test(b.hash) ? b.hash : '', phone = typeof b.phone === 'string' ? (e164(b.phone) ?? '') : '';
