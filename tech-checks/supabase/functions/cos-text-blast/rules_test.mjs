@@ -65,3 +65,12 @@ test('only Dialpad numbers assigned to a person or a group can send', () => {
     [{ number: '+17135550100', label: '(713) 555-0100 (office)' }, { number: '+18325550101', label: '(832) 555-0101 (a person\u2019s line)' }]);
   assert.deepEqual(sendingNumbers(null), []);
 });
+
+test('a test text names the sending number and the words, never who gets it', () => {
+  assert.deepEqual(readRequest({ action: 'test', from: '(713) 555-0100', text: '  Cameras Onsite: a technician is on the way to {site} today. ' }),
+    { action: 'test', from: '+17135550100', text: 'Cameras Onsite: a technician is on the way to {site} today.' });
+  // A number to send to in the request is ignored: the answer carries only from and text.
+  assert.deepEqual(Object.keys(readRequest({ action: 'test', from: '7135550100', text: 'Hello there, this is a test.', to: '+18325550199', to_numbers: ['+18325550199'] })).sort(), ['action', 'from', 'text']);
+  assert.equal(readRequest({ action: 'test', from: 'nope', text: 'Hello there, this is a test.' }), null);
+  assert.equal(readRequest({ action: 'test', from: '7135550100' }), null);
+});

@@ -42,3 +42,7 @@ html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-go:not(:di
 html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-pressed=true]{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(140,180,255,.5)!important}
 html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-go[data-armed]:not(:disabled){border:2px solid #edc27b!important;box-shadow:0 0 0 3px rgba(237,194,123,.25)!important}
 html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-pressed=false]{background:#090b10!important;color:#f6f0e4!important;border:1px solid rgba(74,134,255,.35)!important;box-shadow:none!important}
+.tbd-test{margin-top:14px;padding-top:12px;border-top:1px solid rgba(74,134,255,.22);display:grid;gap:6px}
+.tbd-test button{min-height:46px;border-radius:12px;font-weight:700;justify-self:start}
+.tbd-test-say[data-tone=ok]{color:#7fe0a8}.tbd-test-say[data-tone=bad]{color:#ff9aa0}
+@media (max-width:899px){.tbd-test button{justify-self:stretch}}

@@ -12,7 +12,7 @@ export const setup = (over = {}) => ({ok: true,
   templates: TEMPLATES,
   optouts: [{hash: H('b'), last4: '0102', label: 'Ray Example \u00b7 Sample Landing', reason: 'Asked to be taken off', by: 'Synthetic Owner', at: '2026-12-20T16:00:00Z'}],
   recent: {today: 3, cap: 300, sends: [{id: U(90), at: '2026-12-22T15:00:00Z', by: 'Synthetic Owner', template: 'tech_on_way', sent: 3, failed: 0, unknown: 0, sites: 2}]},
-  quiet: false, limits: {texts: 40}, ...over});
+  quiet: false, limits: {texts: 40}, test: {last4: '0199'}, ...over});
 export const people = () => ({
   [U(1)]: [{name: 'Ana Synthetic', phone: '(713) 555-0101', last4: '0101', hash: H('a'), off: false}, {name: 'Ray Example', phone: '(713) 555-0102', last4: '0102', hash: H('b'), off: true},
     {name: 'Front Desk', phone: '', last4: '', hash: '', off: false}],
