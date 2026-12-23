@@ -1,5 +1,6 @@
 import {useEffect, useState, useSyncExternalStore, type ReactNode} from 'react';
 import ManagerPhone from './ManagerPhone';
+import ViewAsSwitch from './ViewAsSwitch';
 import {MANAGER_PHONE_MEDIA, managerHello, managerHost, requestBoardView} from './managerBridge';
 import {workspaceHash} from './workspaceNavigation';
 
@@ -19,9 +20,9 @@ export function openManagerView(section?: string): void {
 /** Shown only where the signed-in Tech Check app around this frame offers the manager view (the owner). */
 export function ManagerViewButton() {
   if (!managerHost()) return null;
-  return <button type='button' className='cos-manager-door-open' onClick={() => openManagerView()}>
+  return <><ViewAsSwitch/><button type='button' className='cos-manager-door-open' onClick={() => openManagerView()}>
     <b>Open the manager view</b><span>Truck inspections, what each truck carries, and today's IT / Service handoffs</span>
-  </button>;
+  </button></>;
 }
 
 const phoneMedia = MANAGER_PHONE_MEDIA;
