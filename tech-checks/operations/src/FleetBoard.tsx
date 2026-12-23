@@ -60,6 +60,8 @@ export default function FleetBoard(props: Props) {
 }
 
 function Board({feed, notice = '', ...rest}: Props) {
+  // Consume the URL once, but retain this mount while the report stays open.
+  const [caseMount] = useState(() => Boolean(linkedCase()));
   const [ready, setReady] = useState(false), [known, setKnown] = useState(recall), [failed, setFailed] = useState(false);
   // Fetch the board's code while the feed is being read, so it is on screen as soon as there is something to draw.
   useEffect(() => { void loadBoard().catch(() => {}); }, []);
@@ -75,7 +77,7 @@ function Board({feed, notice = '', ...rest}: Props) {
   if (!feed && !known) {
     // A direct case link needs the owner tab even when the unrelated live
     // status feed is down. Preserve the normal fallback on other visits.
-    if (!linkedCase()) return failed ? <div className='cos-board-landing' data-board='off'>
+    if (!caseMount && !linkedCase()) return failed ? <div className='cos-board-landing' data-board='off'>
       <p className='cos-board-notice' role='status'>The board could not be loaded, so this is the older Fleet screen. <button type='button' onClick={() => { setFailed(false); setKnown(true); }}>Try again</button></p>
     </div> : null;
   }

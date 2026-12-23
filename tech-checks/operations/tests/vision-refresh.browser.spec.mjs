@@ -29,9 +29,8 @@ for (const access of ['owner','denied']) test('direct case link with no camera s
   const id='614a6584-1edf-44b9-b01a-9bdd7c6db511';
   const item={id,title:'Earlier review',revision:6,status:'approved',stage:'Approved',progress:100,created_at:fresh,updated_at:fresh};
   await linkCase(page,id);
-  const {app,state}=await mountFleet(page,false,{cameraStatus:null,advancingClock:true});
   const calls=[];
-  await page.route(path,route=>{
+  const {app,state}=await mountFleet(page,false,{cameraStatus:null,advancingClock:true,installRoutes:async page=>page.route(path,route=>{
     if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
     const body=route.request().postDataJSON();
     calls.push(body);
@@ -39,7 +38,7 @@ for (const access of ['owner','denied']) test('direct case link with no camera s
     if(body.action==='list') return route.fulfill({headers,json:{cases:[]}});
     if(body.action==='detail' && body.id===id) return route.fulfill({headers,json:{item}});
     return route.abort();
-  });
+  })});
   const host=app.locator('.cos-board-host');
   await refresh(host);
   await expect.poll(()=>calls.length).toBeGreaterThan(0);
@@ -76,14 +75,13 @@ test('private case link, playback, review history and notes survive background p
     files:{video:base+'compiled.mp4?token=fixture',pdf:base+'report.pdf?token=fixture'}};
   const calls=[];
   await linkCase(page,id);
-  const {app,state}=await mountFleet(page,false,{cameraStatus,advancingClock:true});
-  await page.route(path,route=>{
+  const {app,state}=await mountFleet(page,false,{cameraStatus,advancingClock:true,installRoutes:async page=>page.route(path,route=>{
     if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
     const b=route.request().postDataJSON();calls.push(b);
     if (b.action==='list') return route.fulfill({headers,json:{cases:[item]}});
     if (b.action==='history') return route.fulfill({headers,json:{item:{...item,title:'Previous version',revision:6}}});
     return route.fulfill({headers,json:{item}});
-  });
+  })});
   await page.route(/a\.jpg\?token=fixture/,route=>route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')}));
   const host=app.locator('.cos-board-host');
   await refresh(host);
