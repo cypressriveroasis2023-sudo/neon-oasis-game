@@ -40,7 +40,7 @@ export const PICTURE_VIEWER_CSS = `
 #pictureViewer button:focus-visible{outline:3px solid #99caff;outline-offset:2px}
 #pictureViewer button:enabled:active{background:#37577e}
 #pictureViewer .pv-close{border-color:#786944;color:#ffeac1;background:#161b23;padding:0 16px}
-#pictureViewer .pv-compare:enabled{color:#201605;background:var(--cos-gold-button,linear-gradient(#f6e6c1,#cfad6c));border-color:#f3d8a3}
+#pictureViewer .pv-compare:enabled{color:var(--cos-gold-button-ink,#fff);background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f));border-color:rgba(140,180,255,.5)}
 #pictureViewer .pv-compare[aria-pressed=true]{background:#c9e0ff;border-color:#aaceff}
 #pictureViewer .pv-fit{font-size:13px;width:54px;padding:0;font-variant-numeric:tabular-nums}
 #pictureViewer :is(.pv-prev,.pv-next,.pv-minus,.pv-plus){font:500 26px/1 system-ui;padding:0}

@@ -315,7 +315,7 @@ html:not([data-theme='light']) .vrm-workspace .vrm-native-grid~.vrm-native-capti
 html:not([data-theme='light']) .vrm-workspace .cos-energy-flow{padding:20px 10px 14px;border:1px solid var(--vt-hair);border-radius:16px;background:rgba(255,255,255,.02);color:var(--vt-ink)}
 html:not([data-theme='light']) .vrm-workspace .cos-energy-node>span{width:48px;height:48px;border-radius:50%;border:1px solid var(--vt-lux-faint);background:rgba(255,255,255,.03);color:var(--vt-amber)}
 html:not([data-theme='light']) .vrm-workspace .cos-energy-node:nth-child(5)>span{color:var(--vt-lux)}
-html:not([data-theme='light']) .vrm-workspace .cos-energy-hub>span{border:0;background:linear-gradient(180deg,#ecd9ab,#b8964a);color:#1a1509;box-shadow:0 0 0 4px rgba(74,134,255,.1),0 8px 22px rgba(74,134,255,.22)}
+html:not([data-theme='light']) .vrm-workspace .cos-energy-hub>span{border:0;background:linear-gradient(180deg,#4d86e8,#2a5fc4);color:#fff;box-shadow:0 0 0 4px rgba(74,134,255,.1),0 8px 22px rgba(74,134,255,.22)}
 html:not([data-theme='light']) .vrm-workspace .cos-energy-node small,html:not([data-theme='light']) .vrm-workspace .cos-energy-flow-caption{color:var(--vt-mute);letter-spacing:.04em}
 html:not([data-theme='light']) .vrm-workspace .cos-energy-node strong{font-size:17px;font-weight:300;color:var(--vt-ink)}
 html:not([data-theme='light']) .vrm-workspace .cos-energy-line{height:1px;background:rgba(255,255,255,.12);overflow:visible}
