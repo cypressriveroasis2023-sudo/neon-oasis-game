@@ -114,3 +114,29 @@ test('an expired link says what to do and offers to open it instead',async({page
   await expect.poll(()=>text(host,'#viewInvestigations .iv-files')).toContain('Could not get the file');
   expect(await text(host,'#viewInvestigations .iv-files')).toContain('Open instead');
 });
+
+test('a Blazer-sized finished case has a compact timeline and bounded private originals',async({page})=>{
+  const chosen=Array.from({length:9},(_,i)=>({...clip(i+100,1,i+1),key:true,posterOnly:i!==0,
+    caption:'Key view · Event '+(i+1),clock:'2026-12-14T11:0'+(i+1)+':00Z'}));
+  const archive=Array.from({length:57},(_,i)=>({...clip(i+200,1+i%3,i),key:false}));
+  const host=await mount(page,{...ready,evidence:[...archive,...chosen]});
+  await expect.poll(()=>text(host,'.iv-compiled')).toContain('Watch compiled report');
+  expect(await run(host,r=>r.querySelector('.iv-compiled').compareDocumentPosition(r.querySelector('.iv-timeline-layout'))&4)).toBe(4);
+  expect(await run(host,r=>r.querySelectorAll('.iv-event-choice').length)).toBe(9);
+  expect(await text(host,'.iv-event-list')).toContain('Still only · video unverified');
+  expect(await text(host,'.iv-event-list')).toContain('Playable clip');
+  expect(await run(host,r=>r.querySelectorAll('.iv-evidence').length)).toBe(1);
+  await run(host,r=>r.querySelectorAll('.iv-event-choice')[1].click());
+  await expect.poll(()=>run(host,r=>r.querySelectorAll('.iv-media video').length)).toBe(0);
+  expect(await text(host,'.iv-timeline-layout')).toContain('Inspect source file (private)');
+  await run(host,r=>r.querySelector('.iv-originals summary').click());
+  await expect.poll(()=>run(host,r=>r.querySelectorAll('.iv-originals .iv-evidence').length)).toBe(6);
+  expect(await text(host,'.iv-originals')).toContain('1–6 of 57 items');
+  await press(host,'.iv-originals','Next');
+  await expect.poll(()=>text(host,'.iv-originals')).toContain('7–12 of 57 items');
+  await run(host,r=>{const s=r.querySelector('.iv-archive-filter select');s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}));});
+  await expect.poll(()=>text(host,'.iv-originals')).toContain('1–6 of 19 items');
+  expect(await run(host,r=>{const el=r.getElementById('viewInvestigations');return el.scrollWidth-el.clientWidth;})).toBeLessThanOrEqual(1);
+  await run(host,r=>r.querySelector('.iv-originals summary').click());
+  await expect.poll(()=>run(host,r=>r.querySelectorAll('.iv-originals .iv-evidence').length)).toBe(0);
+});
