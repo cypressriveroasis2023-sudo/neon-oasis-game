@@ -34,5 +34,5 @@
   background:linear-gradient(120deg,color-mix(in srgb,var(--tone) 16%,transparent),transparent 62%),linear-gradient(180deg,#171c27,#10141c) !important}
 #root#root .operations-shell .manager-phone .manager-phone-more .cos-ico{width:52px;height:52px;border-radius:15px}
 #root#root .operations-shell .manager-phone .manager-phone-more .cos-ico svg{width:30px;height:30px}
-#root#root .operations-shell .manager-phone .manager-phone-back:not(.manager-phone-more){min-height:48px;border-radius:14px;border-color:rgba(216,191,138,.5) !important;color:#f3e3bd !important;font-weight:800}
+#root#root .operations-shell .manager-phone .manager-phone-back:not(.manager-phone-more){min-height:48px;border-radius:14px;border-color:rgba(74,134,255,.5) !important;color:#f3e3bd !important;font-weight:800}
 @media (max-width:340px){#root#root .operations-shell .manager-phone .manager-phone-tile{min-height:160px}#root#root .operations-shell .manager-phone .cos-ico{width:62px;height:62px}}

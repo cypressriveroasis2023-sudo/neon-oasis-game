@@ -1,6 +1,6 @@
 /* Needs you (23 Dec 2026). COS graphite cards with champagne edges, like the Holiday calendar. Red = now, amber =
    today, grey-blue = good to know. Phone: one column of big cards. Desk (900px+): two columns. */
-.nyd{--ny-ink:var(--cos-ink,#f6f0e4);--ny-mute:var(--cos-mute,#98a1b0);--ny-lux:var(--cos-lux,#d8bf8a);--ny-edge:var(--cos-lux-faint,rgba(216,191,138,.14));
+.nyd{--ny-ink:var(--cos-ink,#f1f4f8);--ny-mute:var(--cos-mute,#98a1b0);--ny-lux:var(--cos-lux,#7fb0ff);--ny-edge:var(--cos-lux-faint,rgba(74,134,255,.14));
   --ny-bad:#ff5a47;--ny-warn:#f0b440;--ny-info:#7fa8d8;color:var(--ny-ink);display:flex;flex-direction:column;gap:14px;padding:4px 0 28px}
 .nyd button{font:inherit;cursor:pointer}
 .nyd-hero{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--cos-card,#10131a);border:1px solid var(--ny-edge);
@@ -30,3 +30,7 @@
   .nyd-list{grid-template-columns:repeat(2,minmax(0,1fr))}
   .nyd-go{align-self:flex-start;padding:0 22px}
 }
+
+/* Robot intro look (23 Dec 2026): the main buttons are the chrome COS button and the picked tab is black steel with the red glow edge.
+   COS red is never a filled button here, so it cannot be read as Down. Looks only. */
+html:not([data-theme='light']) #root#root .operations-shell .nyd-go:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:1px solid rgba(140,180,255,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}

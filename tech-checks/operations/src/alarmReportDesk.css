@@ -14,7 +14,7 @@
 .ard-acts label{border:1px solid var(--or-edge);color:var(--or-ink);background:#090b10}
 .ard-acts label:focus-within{outline:2px solid var(--or-lux);outline-offset:1px}
 .ard-acts input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-.ard-gold{background:linear-gradient(180deg,#e6cf9c,#c9ad74);color:#121a26;border:0}
+.ard-gold{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f));color:var(--cos-gold-button-ink,#fff);border:1px solid rgba(140,180,255,.5)}
 .ard-gold:disabled,.ard-send:disabled{opacity:.55;cursor:default}
 .ard-mail{background:var(--cos-card,#10131a);border:1px solid var(--or-edge);border-top:4px solid #c8172b;border-radius:var(--cos-radius,16px);padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .ard-mail h3{margin:0;font-size:19px;font-weight:600;color:var(--or-ink)}
@@ -26,11 +26,15 @@
 .ard-mail textarea{min-height:200px;resize:vertical}
 .ard-mail input:focus-visible,.ard-mail textarea:focus-visible{outline:2px solid var(--or-lux);outline-offset:1px}
 .ard-sign{margin:0;white-space:pre-wrap;color:var(--or-mute);font-size:14px;line-height:1.45;border-left:3px solid var(--or-edge);padding-left:12px}
-.ard-send{min-height:48px;border-radius:12px;padding:0 20px;font-weight:700;font-size:16px;background:#c8172b;color:#fff;border:0}
-.ard-send[data-sure=yes]{background:linear-gradient(180deg,#e6cf9c,#c9ad74);color:#121a26}
+.ard-send{min-height:48px;border-radius:12px;padding:0 20px;font-weight:700;font-size:16px;background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f));color:var(--cos-gold-button-ink,#fff);border:1px solid rgba(140,180,255,.5)}
 .ard-mail p{margin:0;font-size:14px;line-height:1.45;color:var(--or-mute)}
 .ard-mail p[data-tone=ok]{color:#5fd597}
 .ard-mail p[data-tone=bad]{color:var(--or-bad)}
 .ard-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .ard-row .secondary{min-height:44px;border-radius:12px;padding:0 16px;font-weight:600}
 @media (min-width:900px){.ard-src{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* COS look (23 Dec 2026, dark blue, red and white): the main buttons are the blue COS button; red is never a filled button, so it
+   cannot be read as Down. The confirm step turns white, so the second tap is plainly a different button. */
+html:not([data-theme='light']) #root#root .operations-shell .ord .ard-gold:not(:disabled),
+html:not([data-theme='light']) #root#root .operations-shell .ord .ard-send:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(140,180,255,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html:not([data-theme='light']) #root#root .operations-shell .ord .ard-send[data-sure=yes]:not(:disabled){background:#fff!important;color:#0a1b33!important;border:1px solid #fff!important}

@@ -1,7 +1,7 @@
 /* Watchful setup check: phone first, in the COS look (graphite cards, champagne edges, gold main button; cosTheme.ts).
    Status colours keep their meaning: red = returned / problem, amber = warning / unconfirmed, green = done / live, grey = unknown.
    Champagne is chrome only, never a status. The red COS mark stays. Buttons 56px+, one question per screen. */
-.ws-launch,.ws-dialog{--cos-lux:#d8bf8a;--cos-lux-strong:#e6d8b8;--cos-lux-soft:rgba(216,191,138,.34);--cos-lux-faint:rgba(216,191,138,.14);--cos-ink:#f6f0e4;--cos-mute:#98a1b0;--cos-hair:rgba(255,255,255,.07);--cos-card:radial-gradient(130% 90% at 0% 0%,#1a1f29 0%,#10131a 60%,#0b0d12 100%);--cos-card-flat:#10131a;--cos-card-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28);--cos-gold-button:linear-gradient(180deg,#f0dcae 0%,#d8bf8a 55%,#b99a5c 100%);--cos-gold-button-ink:#1b1408;--cos-radius:16px}
+.ws-launch,.ws-dialog{--cos-lux:#7fb0ff;--cos-lux-strong:#ffffff;--cos-lux-soft:rgba(74,134,255,.34);--cos-lux-faint:rgba(74,134,255,.14);--cos-ink:#f1f4f8;--cos-mute:#98a1b0;--cos-hair:rgba(255,255,255,.07);--cos-card:radial-gradient(130% 90% at 0% 0%,#1a1f29 0%,#10131a 60%,#0b0d12 100%);--cos-card-flat:#10131a;--cos-card-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28);--cos-gold-button:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%);--cos-gold-button-ink:#ffffff;--cos-radius:16px}
 .ws-launch{display:block;width:100%;margin:10px 0;min-height:64px;padding:14px 18px;border:1px solid var(--cos-lux-soft);border-radius:var(--cos-radius);background:var(--cos-card);box-shadow:var(--cos-card-edge);color:var(--cos-lux-strong);font:800 20px/1.25 system-ui;text-align:left;cursor:pointer;box-sizing:border-box}
 .ws-launch strong,.ws-launch b{color:var(--cos-lux-strong)}
 .ws-launch-alert{background:#2a1216;border:1px solid #ff5a6b;color:#fff}
@@ -23,8 +23,8 @@
 .ws-sub{color:var(--cos-mute);font-size:16px;margin:4px 0}
 .ws-big{display:block;width:100%;min-height:60px;margin:12px 0;padding:14px 18px;border-radius:14px;border:1px solid var(--cos-lux-soft);background:transparent;color:var(--cos-ink);font:800 20px/1.3 system-ui;cursor:pointer;text-align:center;box-sizing:border-box}
 .ws-big:disabled{opacity:.45;cursor:not-allowed}
-.ws-go{background:var(--cos-gold-button);border-color:#e6d8b8;color:var(--cos-gold-button-ink);box-shadow:0 6px 18px -8px rgba(216,191,138,.55),inset 0 1px 0 rgba(255,255,255,.45)}
-.ws-next{min-height:72px;font-size:22px;box-shadow:0 0 0 3px rgba(216,191,138,.28),0 6px 18px -8px rgba(216,191,138,.55)}
+.ws-go{background:var(--cos-gold-button);border-color:#ffffff;color:var(--cos-gold-button-ink);box-shadow:0 6px 18px -8px rgba(74,134,255,.55),inset 0 1px 0 rgba(255,255,255,.45)}
+.ws-next{min-height:72px;font-size:22px;box-shadow:0 0 0 3px rgba(74,134,255,.28),0 6px 18px -8px rgba(74,134,255,.55)}
 .ws-stop{background:#2a1d10;border-color:#d58a3b;color:#ffd7a8}
 .ws-warnbtn{background:#3a2a08;border-color:#f0b429;color:#ffe9b0}
 .ws-quietbtn{background:transparent;border-color:var(--cos-hair);color:var(--cos-mute);font-weight:700}
@@ -91,7 +91,7 @@
 .ws-tab[aria-selected="true"],.ws-tab.ws-on{background:var(--cos-card);border-color:var(--cos-lux-soft);color:var(--cos-ink)}
 .ws-tab{flex:0 0 auto;min-height:52px;padding:10px 16px;border-radius:999px;border:1px solid var(--cos-lux-faint);background:transparent;color:var(--cos-mute);font:800 16px/1 system-ui;cursor:pointer}
 .ws-checkrow{display:flex;align-items:center;gap:12px;min-height:52px;font-weight:700}
-.ws-checkrow input{width:26px;height:26px;accent-color:#d8bf8a}
+.ws-checkrow input{width:26px;height:26px;accent-color:#7fb0ff}
 @media (prefers-reduced-motion:reduce){.ws-progress>div{transition:none}}
 @media (max-width:640px){.ws-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;padding:0 14px calc(28px + env(safe-area-inset-bottom))}.ws-bar{padding-top:calc(10px + env(safe-area-inset-top))}}
 
@@ -102,7 +102,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .ws-launch.ws-launch-al
    reporting, grey = unknown, blue = FYI, green = OK, dim = excluded. No "Offline" / "Down" anywhere. */
 .ws-job-line{display:inline-block;margin:2px 0 6px;padding:6px 12px;border-radius:999px;border:1px solid var(--cos-lux-soft);color:var(--cos-lux-strong);font:800 16px/1.3 system-ui}
 .ws-checkrow{display:flex;gap:12px;align-items:flex-start;min-height:48px;padding:8px 0;font-weight:700;cursor:pointer}
-.ws-checkrow input{width:28px;height:28px;flex:0 0 auto;accent-color:#d8bf8a;margin-top:2px}
+.ws-checkrow input{width:28px;height:28px;flex:0 0 auto;accent-color:#7fb0ff;margin-top:2px}
 .ws-cover{margin:10px 0}
 .ws-cover-tick{border:1px dashed var(--cos-lux-soft);border-radius:12px;padding:10px 12px}
 .ws-locked{opacity:.45;cursor:not-allowed}
