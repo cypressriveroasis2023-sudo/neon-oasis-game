@@ -16,15 +16,16 @@ export type NeedGo = {workspace: string; unitLabel?: string; boardView?: string;
 export type NeedItem = {id: string; kind: NeedKind; tone: NeedTone; title: string; detail: string; todo: string; go: NeedGo};
 
 /** What the Fleet board last drew. Memory only: it is gone on a reload, and then the list says so. */
-export type BoardCount = {at: number; official: boolean; down: number; issues: number; unknown: number; up: number; downUnits: {name: string; site: string}[]};
+export type BoardCount = {at: number; official: boolean; down: number; issues: number; unknown: number; up: number; downUnits: {name: string; site: string; /** When it last answered (ms), 0 if never seen. */ seen?: number; /** The board's own likely cause. */ why?: string}[]};
 let board: BoardCount | null = null;
 const text = (v: unknown, max = 90) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, max) : '';
+const seenAt = (v: unknown, now: number) => typeof v === 'number' && Number.isFinite(v) && v > 1e12 && v <= now + 60000 ? Math.round(v) : 0;
 const whole = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v < 100000 ? v : 0;
 export function noteBoardCount(value: unknown, now = Date.now()): void {
   if (!value || typeof value !== 'object') return;
   const v = value as Record<string, unknown>;
   const units = Array.isArray(v.downUnits) ? v.downUnits.slice(0, 400).filter(u => u && typeof u === 'object')
-    .map(u => ({name: text((u as any).name, 60), site: text((u as any).site, 90)})).filter(u => u.name) : [];
+    .map(u => ({name: text((u as any).name, 60), site: text((u as any).site, 90), seen: seenAt((u as any).seen, now), why: text((u as any).why, 160)})).filter(u => u.name) : [];
   board = {at: now, official: v.official === true, down: whole(v.down), issues: whole(v.issues), unknown: whole(v.unknown), up: whole(v.up), downUnits: units};
 }
 export const boardCount = (): BoardCount | null => board;
