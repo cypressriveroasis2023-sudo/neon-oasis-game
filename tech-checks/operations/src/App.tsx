@@ -49,6 +49,7 @@ import {MoreBack} from './MoreBack';
 import HolidayCalendar from './HolidayCalendar';
 import NeedsYouDesk from './NeedsYouDesk';
 import WorkDesk from './WorkDesk';
+import OwnerReportDesk from './OwnerReportDesk';
 import { workspaces as nav, itWorkspaces, workspaceGroups, workspaceLabel, workspaceGroup, canonicalWorkspace, isRetiredBusinessWorkspace, readWorkspaceRoute, workspaceHash, type WorkspaceRoute } from './workspaceNavigation';
 
 type Row = Record<string, any>;
@@ -83,6 +84,7 @@ const descriptions: Record<string,string> = {
   Holidays:'Holidays through the year: customer emails after your OK, then Watchful and the cameras by themselves.',
   'Needs You':'Everything waiting on you, most urgent first: down units, tech help, PO requests, investigations, holiday emails, handoffs and the Fix list.',
   'Work Desk':'Put jobs on a tech\u2019s phone, answer help requests and approve PO requests.',
+  'Owner Report':'This week for the owner: fleet, repeat problem units, recording, IT work, POs and handoffs. Review it, add your notes, get the PDF.',
   'Camera Health':'Live camera status and existing diagnostics.',
   'Victron VRM':'Battery, solar and power dashboards for the connected Victron fleet.',
   'Tech Check':'IT and Service checklists, check assignments and technician access in one place.',
@@ -316,6 +318,7 @@ function OwnerApp() {
         :active==='Holidays'?<HolidayCalendar owner={session?.role==='Owner'}/>
         :active==='Needs You'?<NeedsYouDesk owner={session?.role==='Owner'} navigate={navigate}/>
         :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>
+        :active==='Owner Report'?<OwnerReportDesk owner={session?.role==='Owner'} by={session?.name||''}/>
         :active==='InHand Routers'?<RouterWorkspace openMap={guardCurrent(unitId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,unitId}))}/>
         :active==='Victron VRM'?<VrmWorkspace canDiscover={!fleetOnly} initialUnit={heliosUnit} initialInstallationId={route.installationId} onSelectInstallation={guardCurrent(installationId=>setRouteLocation({workspace:'Victron VRM',jobId:'',detail:false,installationId},true))}/>
         :<section className='panel module operations-reference' aria-label={active+' workspace'}><h2>{active}</h2><p>This workspace remains available in AppDeploy COS Operations. Open the platform and select <b>{active}</b> from its navigation. AppDeploy may ask you to sign in separately.</p><a className='operations-reference-link' href={referenceUrl} target='_blank' rel='noopener noreferrer'>Open AppDeploy COS Operations ↗</a><p>Your existing IT and Service workspaces remain accessible here.</p><button className='secondary' onClick={()=>navigate('Today')}>Back to Overview</button></section>}</Fragment>}

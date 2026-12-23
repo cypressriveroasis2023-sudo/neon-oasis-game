@@ -1,6 +1,6 @@
 /* Jobs and POs (23 Dec 2026). COS graphite cards with champagne edges, like Needs you and the Holiday calendar.
    Red edge = needs the Owner, amber = not reported, green = reported. Phone: one column. Desk (900px+): two. */
-.wd{--wd-ink:var(--cos-ink,#f6f0e4);--wd-mute:var(--cos-mute,#98a1b0);--wd-lux:var(--cos-lux,#d8bf8a);--wd-edge:var(--cos-lux-faint,rgba(216,191,138,.14));
+.wd{--wd-ink:var(--cos-ink,#f1f4f8);--wd-mute:var(--cos-mute,#98a1b0);--wd-lux:var(--cos-lux,#7fb0ff);--wd-edge:var(--cos-lux-faint,rgba(74,134,255,.14));
   --wd-bad:#ff5a47;--wd-warn:#f0b440;--wd-ok:#39b36b;color:var(--wd-ink);display:flex;flex-direction:column;gap:14px;padding:4px 0 28px}
 .wd button,.wd input,.wd select,.wd textarea{font:inherit}
 .wd-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:520px}
@@ -36,3 +36,8 @@
 .wd-done li{background:var(--cos-card,#10131a);border:1px solid var(--wd-edge);border-radius:12px;padding:10px 12px;overflow-wrap:anywhere;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .wd-copy{min-height:40px;padding:0 14px;border-radius:10px;margin-left:auto}
 @media (min-width:900px){.wd-list{grid-template-columns:repeat(2,minmax(0,1fr))}.wd-form{max-width:720px}}
+
+/* Robot intro look (23 Dec 2026): the main buttons are the chrome COS button and the picked tab is black steel with the red glow edge.
+   COS red is never a filled button here, so it cannot be read as Down. Looks only. */
+html:not([data-theme='light']) #root#root .operations-shell .wd .wd-gold:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:1px solid rgba(140,180,255,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html:not([data-theme='light']) #root#root .operations-shell .wd .wd-tabs button[aria-pressed=true]{background:linear-gradient(160deg,rgba(227,38,45,.16),rgba(227,38,45,.03)),#05080f!important;color:#fff!important;border:1px solid rgba(227,38,45,.75)!important;box-shadow:0 0 18px -6px rgba(227,38,45,.7),inset 0 1px 0 rgba(255,255,255,.08)!important}

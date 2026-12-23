@@ -164,6 +164,9 @@ function wrap(text: string, max: number, size: number, bold: boolean): string[] 
   return lines.map(l => fit(l, max, size, bold));
 }
 
+/* The text measures above, for other COS report files written the same way (the owner report, 23 Dec 2026). */
+export const pdfMeasure = {widthOf, pdfText, fit, wrap, clean};
+
 type Rgb = [number, number, number];
 const INK: Rgb = [0.09, 0.1, 0.12], MUTE: Rgb = [0.42, 0.45, 0.5], RED: Rgb = [0.8, 0.09, 0.15], WHITE: Rgb = [1, 1, 1], BAND: Rgb = [15 / 255, 26 / 255, 43 / 255], HAIR: Rgb = [0.82, 0.84, 0.87], WASH: Rgb = [0.95, 0.955, 0.965], BLACK: Rgb = [0.05, 0.05, 0.06];
 const PAGE_W = 612, PAGE_H = 792, M = 36, INNER = PAGE_W - 2 * M, BOTTOM = PAGE_H - 46;

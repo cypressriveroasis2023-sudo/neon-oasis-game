@@ -1,0 +1,23 @@
+/* View as IT / Service: the bar over the real Tech Check page, in the COS look. Status colours stay status colours. */
+html.cos-view-as-open,html.cos-view-as-open body{overflow:hidden!important}
+.cos-view-as{position:fixed;inset:0;z-index:999900;display:flex;flex-direction:column;background:#07090d;color:#f6f7fa;font:16px/1.35 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+.cos-view-as[hidden]{display:none}
+.cos-view-as-bar{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;
+  padding:calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 10px calc(14px + env(safe-area-inset-left));
+  background:radial-gradient(120% 140% at 0% 0%,rgba(74,134,255,.16),transparent 60%),linear-gradient(180deg,#151a23,#0c0f15);
+  border-bottom:1px solid rgba(74,134,255,.42);box-shadow:0 10px 24px -16px rgba(74,134,255,.8)}
+.cos-view-as-who{display:flex;align-items:center;gap:10px;min-width:0}
+.cos-view-as-who>span{font:800 12px/1 system-ui,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#7fb0ff;white-space:nowrap}
+.cos-view-as-picks{display:flex;gap:6px;padding:4px;border-radius:16px;background:#0a0d12;border:1px solid #2a3240}
+.cos-view-as .cos-view-as-pick{appearance:none;min-width:76px;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid transparent;background:transparent;color:#c3cad6;font:800 17px/1 system-ui,Arial,sans-serif;cursor:pointer}
+.cos-view-as .cos-view-as-pick[aria-pressed="true"]{color:#14110a;background:#dcc186 linear-gradient(180deg,#4d86e8,#c9a866);border-color:#f3e3bd;box-shadow:0 6px 16px -8px #7fb0ff}
+.cos-view-as .cos-view-as-back{appearance:none;min-height:48px;padding:0 16px;border-radius:14px;border:1px solid rgba(74,134,255,.55);background:#141922;color:#f3e3bd;font:800 16px/1 system-ui,Arial,sans-serif;cursor:pointer;white-space:nowrap}
+.cos-view-as :is(.cos-view-as-pick,.cos-view-as-back):focus-visible{outline:3px solid #92caff;outline-offset:2px}
+.cos-view-as-line{grid-column:1/-1;margin:0;font:650 14px/1.35 system-ui,Arial,sans-serif;color:#a9b1bf;min-height:19px}
+.cos-view-as-line[data-tone="ok"]{color:#9fe3c8}
+.cos-view-as-line[data-tone="warn"]{color:#f3d48a}
+.cos-view-as-line[data-tone="bad"]{color:#ffb08a;font-weight:800}
+.cos-view-as-stage{flex:1 1 auto;min-height:0;position:relative;background:#0b111c}
+.cos-view-as-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#0b111c}
+.cos-view-as-stage iframe[hidden]{display:none}
+@media (max-width:420px){.cos-view-as .cos-view-as-pick{min-width:62px;padding:0 12px;font-size:16px}.cos-view-as-who>span{display:none}}

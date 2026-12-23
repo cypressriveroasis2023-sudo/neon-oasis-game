@@ -67,7 +67,7 @@ test('the board count is cleaned on the way in and kept in memory only', () => {
   forgetBoardCount();
   noteBoardCount(null); assert.equal(boardCount(), null);
   noteBoardCount({official: true, down: 1, issues: 2, unknown: -4, up: 'x', downUnits: [{name: ' SPOTTER\n900 ', site: 5}, {name: ''}, null]}, now);
-  assert.deepEqual(boardCount(), {at: now, official: true, down: 1, issues: 2, unknown: 0, up: 0, downUnits: [{name: 'SPOTTER 900', site: ''}]});
+  assert.deepEqual(boardCount(), {at: now, official: true, down: 1, issues: 2, unknown: 0, up: 0, downUnits: [{name: 'SPOTTER 900', site: '', seen: 0, why: ''}]});
   forgetBoardCount(); assert.equal(boardCount(), null);
   const model = readFileSync(new URL('../src/needsYou.ts', import.meta.url), 'utf8'), screen = readFileSync(new URL('../src/NeedsYouDesk.tsx', import.meta.url), 'utf8');
   // The list reads nothing itself and stores nothing; the screen only uses the clients the other tools use.
@@ -78,7 +78,7 @@ test('the board count is cleaned on the way in and kept in memory only', () => {
 });
 
 test('Needs you is a More tool with its own address, and the tools before it keep their places', () => {
-  assert.deepEqual(approvedToolGroups[0].items, ['Watchful setup check', 'Holidays', 'Unit Tracker', 'InHand Routers', 'Victron VRM', 'Needs You', 'Work Desk']);
+  assert.deepEqual(approvedToolGroups[0].items, ['Watchful setup check', 'Holidays', 'Unit Tracker', 'InHand Routers', 'Victron VRM', 'Needs You', 'Work Desk', 'Owner Report']);
   assert.equal(workspaceLabel('Needs You'), 'Needs you');
   assert.ok(hiddenWorkspaces.includes('Needs You'));
   assert.equal(workspaceGroups.flatMap(g => g.items).includes('Needs You'), false);
