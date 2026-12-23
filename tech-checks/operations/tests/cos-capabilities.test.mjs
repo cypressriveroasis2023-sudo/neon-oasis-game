@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {can, canOpenWorkspace, capabilities, signedIn, unavailableBecause, EQUIPMENT_CAPABILITIES, OWNER_CAPABILITIES}
+import {can, canOpenWorkspace, capabilities, signedIn, unavailableBecause, EQUIPMENT_CAPABILITIES, BOARD_CAPABILITIES, OWNER_CAPABILITIES}
   from '../src/cosCapabilities.ts';
 
 // What the deployed function actually hands an IT/fleet session today.
@@ -56,22 +56,38 @@ test('an owner whose legacy link is gone is not treated as an owner', () => {
   assert.equal(can(demoted, 'equipment.see'), true, 'equipment is unaffected');
 });
 
-test('every capability is answered, and the two lists do not overlap', () => {
+test('every capability is answered, and the three lists do not overlap', () => {
   const all = capabilities(it);
-  for (const name of [...EQUIPMENT_CAPABILITIES, ...OWNER_CAPABILITIES]) assert.equal(typeof all[name], 'boolean', name);
-  assert.equal(Object.keys(all).length, EQUIPMENT_CAPABILITIES.length + OWNER_CAPABILITIES.length);
-  for (const name of EQUIPMENT_CAPABILITIES) assert.ok(!OWNER_CAPABILITIES.includes(name), name);
+  const lists = [EQUIPMENT_CAPABILITIES, BOARD_CAPABILITIES, OWNER_CAPABILITIES];
+  for (const name of lists.flat()) assert.equal(typeof all[name], 'boolean', name);
+  assert.equal(Object.keys(all).length, lists.reduce((total, list) => total + list.length, 0));
+  // A capability belongs to exactly one list, so none is granted by one rule and refused by another.
+  assert.equal(new Set(lists.flat()).size, lists.flat().length);
+  for (const name of [...EQUIPMENT_CAPABILITIES, ...BOARD_CAPABILITIES]) assert.ok(!OWNER_CAPABILITIES.includes(name), name);
+});
+
+// The board is a tech's too, but it is the only management-side screen that is.
+test('the board capability is the owner-and-IT one, and the rest stay the owner\u2019s', () => {
+  assert.deepEqual([...BOARD_CAPABILITIES], ['boards.see']);
+  assert.equal(can(it, 'boards.see'), true);
+  assert.equal(can(owner, 'boards.see'), true);
+  assert.equal(can(null, 'boards.see'), false, 'still nothing without a sign-in');
+  assert.equal(can(it, 'owner.boards'), false, 'Today and the rest stay with the owner');
+  assert.equal(canOpenWorkspace(it, 'Something Invented Later'), false, 'the fallback is still management');
 });
 
 // One app, one nav. A workspace is absent because the person cannot use it,
 // never because they signed in as the wrong kind of person.
 test('a tech reaches every equipment workspace, and no management one', () => {
+  // The COS Board joined this list on 23 Dec 2026 (James: COS on a tech's phone "like mine minus the owner
+  // app controls"). Every read behind the board is already Owner or IT; the Manager tab is not a workspace
+  // and stays the owner's, because its own read refuses anyone else.
   for (const workspace of ['Fleet Dashboard','Camera Health','Units On Hand','Equipment',
-    'InHand Routers','Victron VRM','Unit Tracker','Tech Check','Handoffs','Operations']) {
+    'InHand Routers','Victron VRM','Unit Tracker','Tech Check','Handoffs','Operations','Daily Board']) {
     assert.equal(canOpenWorkspace(it, workspace), true, workspace + ' must be open to IT');
     assert.equal(canOpenWorkspace(owner, workspace), true, workspace + ' must be open to the owner');
   }
-  for (const workspace of ['Daily Board','Today','Team','Owner Tasks','MHelp','Billing','Customers','Jobs']) {
+  for (const workspace of ['Today','Team','Owner Tasks','MHelp','Billing','Customers','Jobs']) {
     assert.equal(canOpenWorkspace(it, workspace), false, workspace + ' must stay with the owner');
     assert.equal(canOpenWorkspace(owner, workspace), true, workspace);
   }

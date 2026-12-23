@@ -154,7 +154,9 @@ test('stylesheet is imported once only by approved navigation',()=>{
 // Pin moved 6 Dec 2026: the phone bar's Victron Power button (approvedPowerArea, only with powerAvailable).
 // Pin moved 3 Dec 2026 (#679): the side menu lights one item, approvedSelectedArea(active,!mobile), so an Owner shortcut no longer lights Fleet too.
 // Pin moved 18 Dec 2026: the Ask Vision button (approvedVisionArea + onVision, James: "center of COS").
+// Pin moved 23 Dec 2026: canOpen, so a tech's phone bar leaves out an area they may not open (James: COS on
+// Victor's phone "like mine minus the owner app controls"). Left out, every area shows, as before.
 test('approved navigation component changes only by its presentation import',()=>{
  const s=readFileSync(new URL('../src/ApprovedCosNavigation.tsx',import.meta.url),'utf8').replace("import './approvedFleetUnit.css';\n",'');
- assert.equal(createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex'),'727bc53a73623a67c99d95fb8d411fa1ac58ee8e');
+ assert.equal(createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0').update(s).digest('hex'),'26611ef1f75ea3bcea1dc7fb07dbb6b9ef3ef9a3');
 });

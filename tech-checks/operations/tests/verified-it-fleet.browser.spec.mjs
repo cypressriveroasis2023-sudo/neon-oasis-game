@@ -130,8 +130,16 @@ test('Owner Home Fleet Dashboard supports keyboard, browser Back and repeated en
 test('IT entry uses touch activation and daily views without paused Tech Checks',async({browser})=>{
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,baseURL:origin});const page=await context.newPage();
  try{await mount(page);const entry=page.locator('[data-cos-field-view]');await entry.tap();const frame=page.frameLocator('iframe');await expect(frame.locator('.cos-fleet-unit-row')).toHaveCount(1);
-  await expect(frame.getByRole('navigation',{name:'Mobile Operations navigation'}).getByRole('button',{name:'Tech Checks',exact:true})).toHaveCount(0);
-  await frame.getByRole('navigation',{name:'Mobile Operations navigation'}).getByRole('button',{name:'Camera Health',exact:true}).tap();
+  const bar=frame.getByRole('navigation',{name:'Mobile Operations navigation'});
+  // The paused legacy "Tech Checks" page is still not on the bar. Since 23 Dec 2026 the bar is the same one
+  // the owner gets, minus the areas a tech may not open (James: "i want cos to show up on victors account
+  // like mine minus the owner app controls"), so the board is here and Team is not.
+  await expect(bar.getByRole('button',{name:'Tech Checks',exact:true})).toHaveCount(0);
+  await expect(bar.getByRole('button',{name:'Boards',exact:true})).toBeVisible();
+  await expect(bar.getByRole('button',{name:'Team',exact:true})).toHaveCount(0);
+  // Camera Health moved off the bar with it, and is reached from the menu.
+  await bar.getByRole('button',{name:'Menu',exact:true}).tap();
+  await frame.getByRole('navigation',{name:'COS Operations',exact:true}).getByRole('button',{name:'Camera Health',exact:true}).tap();
   await expect(frame.locator('.cos-equipment-card')).toBeVisible();
   await page.getByRole('button',{name:'Return to IT Tech Checks'}).tap();await expect(page.locator('dialog,iframe')).toHaveCount(0);await expect(entry).toBeFocused();
  }finally{await context.close();}

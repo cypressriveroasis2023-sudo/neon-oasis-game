@@ -30,6 +30,9 @@ export type Capability =
   |'equipment.rename'         // the name the board shows for a unit
   |'equipment.ticket'         // raise a ticket from what you are looking at
   |'equipment.techCheck'      // tech checks, in the app rather than the legacy page
+  // The COS Board. Owner and IT both, because every read behind it is already
+  // Owner or IT; the Manager tab is not here and stays the owner's.
+  |'boards.see'                // the COS Board itself
   // Management and record authority. The owner's, unless James moves one.
   |'owner.boards'             // daily board, today's work
   |'owner.team'               // team and owner tasks
@@ -45,6 +48,11 @@ export const EQUIPMENT_CAPABILITIES = [
   'equipment.routers','equipment.power','equipment.tracker','equipment.placement',
   'equipment.site','equipment.address','equipment.publicIp','equipment.cameraSwap',
   'equipment.rename','equipment.ticket','equipment.techCheck',
+] as const satisfies readonly Capability[];
+
+/** The COS Board. Owner and IT are identical here (James, 23 Dec 2026). */
+export const BOARD_CAPABILITIES = [
+  'boards.see',
 ] as const satisfies readonly Capability[];
 
 /** Management and record authority. Not field work. */
@@ -112,7 +120,7 @@ const WORKSPACE_CAPABILITY:Record<string,Capability>={
   // can open, so a tech still reaches the routers, the power and the tracker.
   'Operations':'equipment.see',
   'MHelp':'owner.mhelpSync',
-  'Daily Board':'owner.boards',
+  'Daily Board':'boards.see',
   'Today':'owner.boards',
   'Team':'owner.team',
   'Owner Tasks':'owner.team',
@@ -125,7 +133,7 @@ export function canOpenWorkspace(session:unknown,workspace:string):boolean{
 
 /** Every capability at once, for a shell that has to lay out a whole screen. */
 export function capabilities(session:unknown):Record<Capability,boolean>{
-  const all=[...EQUIPMENT_CAPABILITIES,...OWNER_CAPABILITIES];
+  const all=[...EQUIPMENT_CAPABILITIES,...BOARD_CAPABILITIES,...OWNER_CAPABILITIES];
   return Object.fromEntries(all.map(name=>[name,can(session,name)])) as Record<Capability,boolean>;
 }
 
