@@ -65,4 +65,18 @@ test('blue action surfaces retain 4.5:1 contrast and consistent shadow-root toke
  for(const color of [fill,...stops])assert.ok((luminance(ink)+.05)/(luminance(color)+.05)>=4.5,color);
  assert.doesNotMatch(css,/background:var\(--cos-gold-button\) var\(--cos-lux\)/);
  assert.doesNotMatch(read('../src/cosThemeFleet.css'),/background:var\(--cos-gold-button\) var\(--cos-lux\)/);
+ const holiday=read('../src/holidayCalendar.css');
+ const holidayActions=[...holiday.matchAll(/\.hcal-gold\{background:var\(--cos-gold-button,([^;]+?)\)!important;background-color:var\(--cos-action-fill,(#[0-9a-f]{6})\)!important/g)];
+ assert.equal(holidayActions.length,2);
+ for(const [,fallback,opaque] of holidayActions){assert.equal(fallback,gradient);assert.equal(opaque,fill);}
+
+});
+
+// Keep the boundary of a search/input visible against the dark field surface.
+test('shared form fields have a 3:1 visible boundary on COS dark surfaces',()=>{
+ const css=read('../src/cosThemeApp.css');
+ const border=css.match(/:is\(input,select,textarea\):not\(\[type=checkbox\]\)[^{}]*\{border-color:(#[0-9a-f]{6})!important;border-radius:12px\}/i)?.[1];
+ assert.ok(border);
+ const lum=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+ for(const surface of ['#0b111c','#0a1b33','#12284a'])assert.ok((lum(border)+.05)/(lum(surface)+.05)>=3,surface);
 });

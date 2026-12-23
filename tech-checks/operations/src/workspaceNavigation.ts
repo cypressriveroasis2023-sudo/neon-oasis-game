@@ -3,7 +3,7 @@ import { type TicketType } from './ticketTypes';
 
 /** Presentation routes only. Authorization and actions stay in their existing workspaces. */
 export const itWorkspaces = ['IT Dashboard','Fleet Dashboard','MHelp'];
-export const workspaces = ['Operations','Units On Hand','Today','Daily Board','Fleet Dashboard','Unit Tracker','Vision','Camera Health','InHand Routers','Victron VRM','Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Dispatch','Calendar','Unscheduled','Customers','Sites','Work Requests','CRM','Quotes','Jobs','Tech Check','Owner Tasks','Handoffs','Owner Review','Equipment','Team','Purchasing','Billing','Invoices','Accounting','Collections','Payments','Needs Attention','History','Reports','Activity'];
+export const workspaces = ['Operations','Units On Hand','Today','Daily Board','Fleet Dashboard','Unit Tracker','Vision','Camera Health','InHand Routers','Victron VRM','Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Idle SIMs','Dispatch','Calendar','Unscheduled','Customers','Sites','Work Requests','CRM','Quotes','Jobs','Tech Check','Owner Tasks','Handoffs','Owner Review','Equipment','Team','Purchasing','Billing','Invoices','Accounting','Collections','Payments','Needs Attention','History','Reports','Activity'];
 export const workspaceGroups = [
   { label:'Overview', home:'Today', items:['Operations','Today','Daily Board'] },
   { label:'Cameras & handoff', home:'Owner Review', items:['Owner Review','Handoffs','Tech Check'] },
@@ -21,7 +21,7 @@ export const retiredBusinessWorkspaces = [
   'History','Reports','Activity','Needs Attention','Vision',
 ];
 // Holidays is intentionally reached through the Owner More tools, not the generic navigation groups.
-export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report','Alarm Report'];
+export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Idle SIMs'];
 export const isRetiredBusinessWorkspace = (name: string) => retiredBusinessWorkspaces.includes(canonicalWorkspace(name));
 export const canonicalWorkspace = (name:string) => name==='Field Map'||name==='Field View'?'Fleet Dashboard':name;
 export const workspaceLabel = (name:string) => ({'Tech Check':'Tech Checks',Today:'Overview','Daily Board':'Dispatch Board','Field Map':'Fleet Dashboard','Victron VRM':'Victron Power',Holidays:'Holiday calendar','Needs You':'Needs you','Work Desk':'Jobs and POs','Owner Report':'Owner report','Alarm Report':'Alarm report',Jobs:'Job flow',Calendar:'Calendar',Billing:'Billing & Invoices',Invoices:'Billing & Invoices'} as Record<string,string>)[name] || name;

@@ -38,7 +38,7 @@ html:not([data-theme='light']) #root#root .operations-shell .operations-section-
 html:not([data-theme='light']) #root#root .operations-sidebar .operations-area-nav button.active:not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]),html:not([data-theme='light']) #root#root .operations-sidebar .operations-area-nav button:hover:not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]){background:rgba(74,134,255,.08)!important;color:var(--cos-lux)!important}
 
 /* Fields. */
-html:not([data-theme='light']) #root#root .operations-shell :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not(.vrm-workspace *):not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]){border-color:#3d5c85!important;border-radius:12px}
+html:not([data-theme='light']) #root#root .operations-shell :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not(.vrm-workspace *):not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]){border-color:#5679a8!important;border-radius:12px}
 html:not([data-theme='light']) #root#root .operations-shell :is(input,select,textarea):focus:not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]){border-color:var(--cos-lux)!important}
 
 /* Screen links in a tool grid (Tech Check, More): every one a graphite card, its title gold, its line muted.
