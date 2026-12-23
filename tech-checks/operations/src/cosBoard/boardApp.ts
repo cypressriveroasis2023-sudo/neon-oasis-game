@@ -30,7 +30,7 @@ import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardFix';
 import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
-import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords} from './boardDown';
+import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords, currentBoardAlerts} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
@@ -646,7 +646,7 @@ const RESPONSIVE_BOARD_CSS = `
 .cosb:not(.tv) #kpi .mini .lab{color:var(--tx2)}
 .cosb.wide:not(.tv) #viewBoard{
   grid-template-columns:minmax(0,1fr) minmax(245px,39%);
-  grid-template-rows:auto auto minmax(0,1fr);gap:8px 16px
+  grid-template-rows:auto auto minmax(320px,1fr);gap:8px 16px;overflow-y:auto
 }
 .cosb.wide:not(.tv) #boardSide{width:auto;min-width:0;min-height:0}
 .cosb.wide:not(.tv) #boardSide #mapGo{flex-wrap:wrap;overflow:visible}
@@ -670,7 +670,7 @@ const RESPONSIVE_BOARD_CSS = `
 .cosb.wide:not(.tv) .top .topbtns{display:inline-flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;align-self:center;padding-left:12px;border-left:1px solid var(--cos-lux-soft,#2b3a4e)}
 .cosb.wide:not(.tv) .top .topbtns .tvgo,.cosb.wide:not(.tv) .top .topbtns #fwActivity{padding:7px 12px;font-size:13px}
 @media (max-height:560px){
-  .cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(250px,1fr)}
+  .cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(320px,1fr)}
 }
 
 @media (max-width:619px){
@@ -1123,6 +1123,7 @@ function render(){
   if(S.openId) drawPanel();
   if(S.view==="activity") drawActivity();
   if(S.view==="cams") drawCams();
+  if(DN.view) { updateDownBadge(vs); if(S.view==="down") drawDown(vs); }
   if(S.view==="punch") drawPunch(vs);
   sideFilter();
   if(S.view==="map" || W.side) drawMap(vs);
@@ -5496,9 +5497,8 @@ async function loadDown(){
     if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabDown").hidden = true;
       if($("tabDown").hidden){ DN.desk?.dispose(); DN.desk=null; DN.view=null; } if(S.view==="down") drawDown(); return; }
     DN.view = downView(r.data, Date.now()); DN.at = Date.now();
-    /* A paused watch is a snapshot: the tab's number is then the Board's own down count (see boardDown). */
-    const bdn = DN.view.stale ? (S.meta && S.vmap ? allViews().filter(u=>u.status==="down").length : 0) : null;
-    const t=$("tabDown"); t.hidden=false; t.textContent=tabLabel(DN.view, bdn); t.classList.toggle("alert", (DN.view.stale ? bdn : DN.view.counts.down)>0);
+    const t=$("tabDown"); t.hidden=false;
+    updateDownBadge(S.meta && S.vmap ? allViews() : null);
     if(hooks.alertMail && DN.view.mode.tone==="dry"){
       if(!DN.desk) DN.desk=mountAlerts(root,hooks.alertMail,n=>openByName(n,true));
       else DN.desk.badge();
@@ -5508,45 +5508,78 @@ async function loadDown(){
 }
 const dnWhen = ms => ms ? when(ms/1000) : "";
 /* The tab reads top to bottom as a decision: one sentence, the cards that need you, then everything else folded away. */
-function drawDown(){
+// mHelp Product ID is the identity authority. Include mHelp-only Shop rows so the old watch
+// can be labelled correctly, but never bind a field camera by a similar name or a held identity.
+function fleetAlertRows(vs){
+  if(!S.mh || !Array.isArray(vs)) return null;
+  return vs.map(u=>{
+    const rec=u.mhOnly ? u.rec : u.mh?.rec;
+    const pid=productId(rec?.id);
+    const verified=!!pid && !S.rec?.duplicateIds.has(pid) && (u.mhOnly ? u.place==="shop" : u.u?.pid===pid && S.rec?.claims.get(pid)===1);
+    return {id:u.id,name:u.name,site:u.site,place:u.place,status:u.status,productId:pid,identityVerified:verified,
+      countable:countable(u),checkedAt:(u.status==="down" && u.u?.lr ? u.u.lr : u.u?.t || 0)*1000,lastSeen:(u.u?.lo||0)*1000};
+  });
+}
+function updateDownBadge(vs){
+  const v=DN.view,t=$("tabDown"); if(!v||!t||t.hidden) return;
+  const current=currentBoardAlerts(v,fleetAlertRows(vs));
+  const n=current ? current.down : (v.stale ? null : v.counts.down+v.repeat.filter(r=>!v.down.some(d=>d.key===r.key)).length);
+  t.textContent=n ? "Alerts "+n : "Alerts";
+  t.classList.toggle("alert",Boolean(n));
+}
+function drawDown(vs = null){
   const box=$("dnBody"); if(!box) return;
+  const opened=new Set([...box.querySelectorAll("details[open] summary span")].map(x=>x.textContent));
   const v=DN.view;
   if(!v){ box.replaceChildren(h("p",{class:"note",text:"The alerts could not be read yet. They load again every 2 minutes."})); return; }
   /* The cards are lined up with the Board's own reading before they are shown: see alignWithBoard. */
-  const bvs = S.meta && S.vmap ? allViews() : null, bidx = {};
+  const bvs = vs || (S.meta && S.vmap ? allViews() : null), bidx = {};
   if(bvs) for(const u of Object.values(S.vmap)) for(const n of [u.k, u.name]) if(n){ const k=squash(n); (bidx[k]=bidx[k]||new Set()).add(u); }
   const one = n => { const hit=bidx[squash(n)]; return hit && hit.size===1 ? [...hit][0] : null; };
-  const c=v.counts, cards=alignWithBoard(decisions(v, Date.now()), bvs ? {keyOf:squash,
-    placeOf:n=>{ const u=one(n); return u ? (u.place==="shop" ? "shop" : "field") : ""; },
-    statusOf:n=>{ const u=one(n); return u && !splitReadings(u).length ? u.status : ""; },
-    down:bvs.filter(u=>u.status==="down").sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(u=>({name:u.name}))} : null, v.stale), out=[];
-  const downNow = v.stale && bvs ? bvs.filter(u=>u.status==="down").length : c.down, paused = staleWords(v);
-  if(bvs) for(const d of cards){ if(d.group || d.shop) continue; const u=one(d.unit), pl=u ? planFor(u) : null; if(pl) d.plan=planLine(pl); }
+  const current=currentBoardAlerts(v,fleetAlertRows(bvs)), c=v.counts;
+  const cards=current ? current.cards : v.stale ? [] : alignWithBoard(decisions(v,Date.now()),null);
+  const downNow=current ? current.down : v.stale ? 0 : c.down, paused=staleWords(v), out=[];
+  if(bvs) for(const d of cards){ if(d.group || d.shop) continue; const u=d.unitId ? S.vmap[d.unitId] : one(d.unit), pl=u ? planFor(u) : null; if(pl) d.plan=planLine(pl); }
+  const htext=current ? (current.down ? current.down+" field unit"+(current.down===1?" is":"s are")+" down" : current.issues || current.unknown ? "No confirmed field outage · checks needed" : "No field units down") : v.stale ? "Current Fleet status unavailable" : "Current Fleet not verified · watch only";
   out.push(h("div",{class:"dnhead"},
     h("div",{class:"dnmode dn-"+v.mode.tone},h("i"),v.mode.title==="Dry run" ? "Dry run · emails go to valarm@" : "Emails "+v.mode.title.toLowerCase()),
-    h("h2",{class:"dnh",text:headline(v, cards)}),
+    h("h2",{class:"dnh",text:htext}),
+    current ? h("p",{class:"note",text:"Current health matches Fleet. Email watch history is separate."}) : h("p",{class:"note",text:"Current Fleet health is not verified; watch records are not a current outage count."}),
     paused ? h("p",{class:"note",id:"dnPaused",text:paused}) : null,
     h("div",{class:"dnstats"},
-      dnStat(downNow,"down now","down"), dnStat(c.repeat,"keep dropping","warn"), dnStat(c.checking,"checking","unk"),
-      dnStat(c.downToday,"down today","unk"), dnStat(c.backToday,"back today","up"))));
+      ...(current || !v.stale ? [dnStat(downNow,current ? "down now" : "watch down","down")] : []),
+      ...(current ? [dnStat(current.issues,"camera issues","warn"),dnStat(current.unknown,"unknown","unk")] : []),
+      ...(!v.stale ? [dnStat(c.repeat,"watch repeat","warn"),dnStat(c.checking,"watch checking","unk"),dnStat(c.downToday,"watch down today","unk"),dnStat(c.backToday,"watch back today","up")] : [])) ));
   if(cards.length) out.push(h("div",{class:"dncards"},...cards.map(dnCard)));
-  else out.push(h("div",{class:"dnclear"},h("b",{text:"All clear"}),h("span",{text:"No field unit is down and none keep dropping."})));
-  out.push(dnFold("Checking again", v.checking.length, "Missed one check. COS checks again in 5 minutes before anyone is emailed.",
+  else if(current) out.push(h("div",{class:"dnclear"},h("b",{text:"All clear"}),h("span",{text:"No field unit is currently down, with camera issues or unknown in Fleet."})));
+  if(current && current.history.length) {
+    out.push(dnFold("Prior watch records (not current outages)",current.history.length,
+      "These are the email watch's saved checks, not active outages. Only Fleet health is current.",
+      current.history.map(r=>h("div",{class:"dnrow2"},h("b",{text:r.unit+" · "+r.status}),h("span",{text:(r.checked?"Last watch check "+dnWhen(r.checked)+". ":"")+(r.old||"")+(r.customer?" · "+r.customer:"")}),r.unitId?h("button",{type:"button",class:"lk",onclick:()=>openUnit(r.unitId)},"Open unit"):null))));
+  }
+  if(current && v.repeat.length) out.push(dnFold("Repeat drops · email watch history",v.repeat.length,
+    "Watch events are not proof of a current outage. Review the actual Fleet card before acting.",
+    v.repeat.map(r=>dnLine2(r.unit,r.times+" recorded drops"+(r.last?" · Last "+dnWhen(r.last):""),r.unit))));
+  if(current && v.standing.length) out.push(dnFold("Watch baseline · already down",v.standing.length,
+    "These are old watch baseline entries, not additional units down now.",
+    v.standing.map(r=>dnLine2(r.unit,r.check||"No current watch evidence",r.unit))));
+  out.push(dnFold(v.stale ? "Prior pending watch checks" : "Checking again", v.checking.length, v.stale ? "Saved pending checks; watch is not currently checking." : "Missed one check. The email watch checks again before emailing.",
     v.checking.map(u=>dnLine2(u.unit, "First miss "+dnWhen(u.since)+(u.check?" · "+u.check:""), u.unit))));
   const em = DN.more ? v.emails : v.emails.slice(0,25);
-  out.push(dnFold("Emails, last 48 hours", v.emails.length, v.live ? "" : "Dry run: each one went to valarm@ instead of the people listed.",
-    [...em.map(e=>dnLine2(e.unit, dnWhen(e.at)+" · "+e.kind+" · to "+[...e.to, ...e.cc].join(", "), e.unit)),
+  out.push(dnFold("Emails, last 48 hours", v.emails.length, "Actual delivery is listed by each saved record. A dry run is not a customer email.",
+    [...em.map(e=>dnLine2(e.unit, dnWhen(e.at)+" · "+e.kind+" · "+(e.dry?"DRY RUN · ":"")+(e.state||"")+" · "+(e.deliveredTo.length?"Delivered to "+e.deliveredTo.join(", "):"Delivery destination not recorded"), e.unit)),
      v.emails.length>25 ? h("button",{class:"lk",type:"button",onclick:()=>{ DN.more=!DN.more; drawDown(); }},DN.more ? "Show fewer" : "Show all "+v.emails.length) : null]));
   const back=v.recent.filter(r=>!r.open).slice(0,40);
   out.push(dnFold("Down and back, last 48 hours", back.length, "",
     back.map(r=>{ const rs=restartFor(v, r.unit, r.started), helped=rs && rs.at<=r.closed;
       return dnLine2(r.unit, dnWhen(r.started)+" to "+dnWhen(r.closed)+" · "+r.lasted+(helped?" · back after a restart from COS":"")+(r.site?" · "+r.site:""), r.unit); })));
-  out.push(h("p",{class:"dnfoot",text:"COS checks every field unit's IP every minute. Down means two missed checks 5 minutes apart. Read "+dnWhen(DN.at)+"."}));
+  out.push(h("p",{class:"dnfoot",text:"Fleet health and the separate email watch are different checks. Watch record read "+dnWhen(DN.at)+"."}));
   box.replaceChildren(...out);
+  for(const d of box.querySelectorAll("details")) if(opened.has(d.querySelector("summary span")?.textContent)) d.open=true;
 }
 const dnStat = (n,label,tone) => h("span",{class:"dnstat"+(n?"":" zero"),style:"--c:var(--"+tone+")"},h("b",{text:String(n)}),label);
 function dnCard(d){
-  const open = d.group ? null : h("button",{class:"dnopen",type:"button","aria-label":"Open "+d.unit,onclick:()=>openByName(d.unit,true)},"Open");
+  const open = d.group ? null : h("button",{class:"dnopen",type:"button","aria-label":"Open "+d.unit,onclick:()=>d.unitId ? openUnit(d.unitId) : openByName(d.unit,true)},"Open");
   return h("article",{class:"dncard t-"+d.tone},
     h("div",{class:"dntop"},h("span",{class:"dntag",text:d.title}),open),
     h("h3",{text:d.unit}),

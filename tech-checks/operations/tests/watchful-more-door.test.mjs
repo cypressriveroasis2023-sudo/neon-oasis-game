@@ -15,5 +15,5 @@ test('the More item asks the Tech Check page to open it, same origin only, and n
   assert.match(door, /window\.parent\.postMessage\(ask, location\.origin\)/);
   assert.match(door, /'\.\.\/\.\.\/index\.html\?watchful=1'/);
   assert.doesNotMatch(door, /\bfetch\b|api\.|localStorage|'\*'/);
-  assert.match(src('OperationsAreas.tsx'), /if\(name===WATCHFUL_SETUP_TOOL\)openWatchfulSetup\(\);else openWorkspace\(name\);/);
+  assert.match(src('OperationsAreas.tsx'), /if\(name===WATCHFUL_SETUP_TOOL\)openWatchfulSetup\(\);else\{noteOpenedFromMore\(name\);openWorkspace\(name\);\}/);
 });

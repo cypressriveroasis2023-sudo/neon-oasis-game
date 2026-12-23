@@ -41,7 +41,19 @@ export const addition=`
 }
 `;
 const blob=text=>createHash('sha1').update('blob '+Buffer.byteLength(text)+'\0').update(text).digest('hex');
+// Dec. 17 approved charcoal navigation: reverse its four exact color edits.
+const reviewedThemeEdits=[
+ ['  --approved-navy: #1d222b; /* charcoal tab bars (James 17 Dec); red kept for alerts, not the selected tab */','  --approved-navy: #0d2137;'],
+ ['  color: #fff !important; /* selected tab is the lit icon tile, not a red block */\n  background: #161b25 !important;','  background: var(--approved-red) !important;\n  color: #fff !important;'],
+ ['  background: #2a313c !important;','  background: #223e59 !important;'],
+ ['  #root .operations-shell.cos-approved-shell .operations-bottom-nav > button.cos-approved-selected {color:#fff !important;background:#161b25 !important;}','  #root .operations-shell.cos-approved-shell .operations-bottom-nav > button.cos-approved-selected {background:var(--approved-red) !important;color:#fff !important;}']
+];
 export function verify(text){
+ const hasReviewedTheme=text.includes(reviewedThemeEdits[0][0]);
+ if(hasReviewedTheme)for(const [after,before] of reviewedThemeEdits){
+  if(text.split(after).length!==2)throw Error('Missing or duplicate reviewed navigation color edit');
+  text=text.replace(after,before);
+ }
  if(!text.endsWith(addition)||blob(text.slice(0,-addition.length))!==originalBlob)throw Error('Unreviewed navigation CSS change');
  if(createHash('sha256').update(text).digest('hex')!==correctedSHA256)throw Error('Corrected CSS mismatch');
 }
