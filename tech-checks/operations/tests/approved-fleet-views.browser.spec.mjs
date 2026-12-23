@@ -24,7 +24,7 @@ test('Owner Fleet exposes three primary views and all secondary tools without si
 test('original secondary destinations and count text remain reachable and close after selection',async({page})=>{
  const {app,state}=await mountFleet(page);
  for(const [name,view] of [[/Location verification/,'verify'],[/Needs setup/,'setup'],[/^Data sources$/,'sources']]){
-  await toggle(app).click();const button=nav(app).getByRole('button',{name}),originalText=(await button.innerText()).trim();
+  await toggle(app).click();const button=nav(app).getByRole('button',{name}),originalText=(await button.textContent()).trim(); // 23 Dec 2026: tabs are drawn in capitals by CSS; the words as written are compared
   await button.click();await expect(app.locator('.cos-fleet-dashboard')).toHaveAttribute('data-fleet-view',view);
   await expect(nav(app).locator('details')).not.toHaveAttribute('open','');await expect(toggle(app)).toHaveAttribute('aria-current','page');await expect(toggle(app)).toContainText(originalText);await expect(toggle(app)).toBeFocused();
  }

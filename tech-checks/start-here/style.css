@@ -307,3 +307,9 @@ html body #appView #wlSvcHome .wl-service-simple-shell:has([data-sh-phone])>[dat
 .sh-sheet .sh-body>.sh-job .sh-text small{font-size:14px}
 .sh-sheet .sh-body>:not(.sh-job){grid-column:1/-1}
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="map"]){--sh-tone:#b18cff}
+
+/* ---- Robot lettering (James, 23 Dec 2026: "make the rest of the program letters match the robot looking letters").
+   The Vision page's and the intro's own lettering: small labels in the monospace, capitals, spaced wide; plain
+   buttons in the monospace as written; headings, tiles and sentences stay as they were. Only the typeface and
+   spacing change, never the words. ---- */
+.sh-kicker,html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-kicker,html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-kicker,.sh-board .sh-kicker,.sh-badge{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important}

@@ -67,7 +67,7 @@ export const FW_CSS = `
 .fw .fw-queue-position{margin:0}
 .fw .fw-times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:0;font-size:12px;line-height:1.4}
 .fw .fw-times dt{opacity:.7}.fw .fw-times dd{margin:0}
-#fwActivity{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--cos-lux,#7fb0ff);border:1px solid var(--cos-lux-soft,#806945);background:var(--s2);padding:8px 12px;font:inherit;font-weight:750;font-size:14px;line-height:1.3;border-radius:11px;min-height:40px;cursor:pointer;flex:none;white-space:nowrap}
+#fwActivity{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--cos-lux,#7fb0ff);border:1px solid var(--cos-lux-soft,rgba(74,134,255,.45));background:var(--s2);padding:8px 12px;font:inherit;font-weight:750;font-size:14px;line-height:1.3;border-radius:11px;min-height:40px;cursor:pointer;flex:none;white-space:nowrap}
 #fwActivity span{font-size:12px;color:var(--tx2)}
 #fwActivity.run span{color:#f2c14e}
 #fwActivity.warn span{color:#ff998d}
@@ -81,7 +81,7 @@ export const FW_CSS = `
 #fwJobs .fw-results>strong{margin-top:10px;font-size:16px}
 #fwJobs .fw-views{display:flex;gap:4px;background:var(--s2,rgba(255,255,255,.04));border-radius:12px;padding:4px;margin-bottom:12px}
 #fwJobs .fw-views button{flex:1;min-height:42px;padding:6px;border-color:transparent;font-size:14px}
-#fwJobs .fw-views button[aria-pressed=true]{color:var(--cos-lux,#7fb0ff);background:rgba(74,134,255,.1);border-color:var(--cos-lux-soft,#806945)}
+#fwJobs .fw-views button[aria-pressed=true]{color:var(--cos-lux,#7fb0ff);background:rgba(74,134,255,.1);border-color:var(--cos-lux-soft,rgba(74,134,255,.45))}
 #fwJobs .fw-details summary{cursor:pointer;min-height:36px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650}
 #fwJobs .fw-details summary::before{content:'+'}
 #fwJobs .fw-details[open] summary::before{content:'−'}

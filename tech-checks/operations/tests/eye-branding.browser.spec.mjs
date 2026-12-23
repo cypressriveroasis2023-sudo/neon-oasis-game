@@ -168,9 +168,9 @@ test('Operations desktop and mobile use a complete animated company logo',async(
       expect(status.x+status.width).toBeLessThanOrEqual(width-11);
       expect(Math.abs(status.y+status.height/2-(bounds.y+bounds.height/2))).toBeLessThanOrEqual(1);
       expect(bar.height).toBeCloseTo(64,0);
-      // James's Dec. 18 black header uses a subtle one-pixel graphite divider.
+      // James's Dec. 18 black header keeps a one-pixel line under it; since the COS blue theme (#897, 23 Dec) it is the COS red hairline.
       await expect(frame.locator('.company-utility-bar')).toHaveCSS('border-bottom-width','1px');
-      await expect(frame.locator('.company-utility-bar')).toHaveCSS('border-bottom-color','rgb(21, 24, 31)');
+      await expect(frame.locator('.company-utility-bar')).toHaveCSS('border-bottom-color','rgba(227, 38, 45, 0.35)');
       await expect(frame.locator('.company-utility-bar')).toHaveCSS('background-color','rgb(0, 0, 0)');
       expect(status.y+status.height).toBeLessThanOrEqual(bar.y+bar.height+1);
     }
