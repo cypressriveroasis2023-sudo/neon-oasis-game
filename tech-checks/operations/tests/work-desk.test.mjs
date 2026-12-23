@@ -40,7 +40,7 @@ test('Needs you: a desk that is not deployed yet is "not there", a failed read i
 });
 
 test('Jobs and POs is a More tool with its own address; techs reach My work from Tech Check\u2019s More tools', () => {
-  assert.equal(approvedToolGroups[0].items.at(-1), 'Work Desk');
+  assert.ok(approvedToolGroups[0].items.includes('Work Desk'));
   assert.equal(workspaceLabel('Work Desk'), 'Jobs and POs');
   assert.ok(hiddenWorkspaces.includes('Work Desk'));
   assert.equal(workspaceGroups.flatMap(g => g.items).includes('Work Desk'), false);

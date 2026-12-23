@@ -51,7 +51,7 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Fix (the )?record/, '#ff9b50', 'fix'],
   [/^Email a vendor/, '#2fd3a6', 'mail'],
   [/^Details/, '#9aa7bd', 'details'],
-  [/^Set by hand/, '#d8bf8a', 'hist'],
+  [/^Set by hand/, '#7fb0ff', 'hist'],
   [/^Web ports/, '#56cbd8', 'network'],
   [/^Camera settings/, '#58c4f4', 'sliders'],
   [/^Match Watchful/, '#f1ba68', 'check'],
@@ -62,7 +62,7 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Before it went offline/, '#ff7a3d', 'hist'],
   /* box headers across the board's tabs (James, 11 Dec 2026: "make it all look the same") */
   [/^(Truck inspections|Tech check)/, '#2fd3a6', 'check'],
-  [/^(What is on each truck|Truck standard|Truck inventory|Units)/, '#d8bf8a', 'shop'],
+  [/^(What is on each truck|Truck standard|Truck inventory|Units)/, '#7fb0ff', 'shop'],
   [/^SIM/, '#22c3e6', 'chip'],
   [/^What's going on/, '#ff7a80', 'alert'],
   [/^(Sent to IT|Waiting on vendor)/, '#2fd3a6', 'mail'],
@@ -122,12 +122,12 @@ const MASK = (name: string) => 'url("data:image/svg+xml,' + encodeURIComponent(
 /* Each board tab: its icon and colour. Chrome only; the red Alerts / SD cards warning keeps its own red. */
 /* The same icon tile as .fi, drawn in CSS: a dark line icon on the tone's gradient, with its glow. */
 const ICON_URL = (name: string) => 'url("data:image/svg+xml,' + encodeURIComponent(
-  (BOLD_ICONS[name] || '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="%230b0e14" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" ').replace('%230b0e14', '#0b0e14')) + '")';
+  (BOLD_ICONS[name] || '').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="%230b0e14" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" ').replace('%230b0e14', '#03060c')) + '")';
 const TILE = (size: number, radius: number) => `content:"";flex:none;display:inline-block;width:${size}px;height:${size}px;border-radius:${radius}px;
   background:var(--icu) center/60% no-repeat,linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
   box-shadow:0 5px 14px -4px color-mix(in srgb,var(--tone) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.45);-webkit-mask:none;mask:none;opacity:1`;
 const TABS: Array<[string, string, string]> = [
-  ['tabBoard', 'board', '#d8bf8a'], ['tabMap', 'map', '#b18cff'], ['tabCams', 'cam', '#4f9dff'], ['tabDown', 'bell', '#ff9b50'],
+  ['tabBoard', 'board', '#7fb0ff'], ['tabMap', 'map', '#b18cff'], ['tabCams', 'cam', '#4f9dff'], ['tabDown', 'bell', '#ff9b50'],
   ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabSched', 'cal', '#a78bfa'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#9aa7bd'],
   ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#7d8bff'],
   // 13 Dec 2026 (James's screenshot: the Footage tab had an empty icon tile)
@@ -137,9 +137,9 @@ const TAB_CSS = TABS.map(([id, icon, c]) => `#${id}{--tone:${c};--ic:${MASK(icon
 /* Counts and page headings: each gets its icon tile. Status counts keep their status colour (--c). */
 const ICONS_FOR: Array<[string, string, string]> = [
   ['#kpi .tile.t-up', 'ok', 'var(--c)'], ['#kpi .tile.t-down', 'alert', 'var(--c)'], ['#kpi .tile.t-unknown', 'search', 'var(--c)'], ['#kpi .tile.t-issues', 'cam', 'var(--c)'],
-  ['#kpi .field-total', 'pin', '#d8bf8a'], ['#shoprow .mini:nth-child(1)', 'shop', '#60a5fa'], ['#shoprow .mini:nth-child(2)', 'ok', '#34d399'], ['#shoprow .mini:nth-child(3)', 'details', '#9aa7bd'],
+  ['#kpi .field-total', 'pin', '#7fb0ff'], ['#shoprow .mini:nth-child(1)', 'shop', '#60a5fa'], ['#shoprow .mini:nth-child(2)', 'ok', '#34d399'], ['#shoprow .mini:nth-child(3)', 'details', '#9aa7bd'],
   ['#tvTiles .tile.t-up', 'ok', 'var(--c)'], ['#tvTiles .tile.t-down', 'alert', 'var(--c)'], ['#tvTiles .tile.t-unknown', 'search', 'var(--c)'], ['#tvTiles .tile.t-issues', 'cam', 'var(--c)'],
-  ['#count', 'board', '#d8bf8a'], ['#camCount', 'cam', '#4f9dff'], ['#punchCount', 'punch', '#ff8fb0'], ['#actNote', 'hist', '#7d8bff'], ['#actCount', 'hist', '#7d8bff'],
+  ['#count', 'board', '#7fb0ff'], ['#camCount', 'cam', '#4f9dff'], ['#punchCount', 'punch', '#ff8fb0'], ['#actNote', 'hist', '#7d8bff'], ['#actCount', 'hist', '#7d8bff'],
   ['.dnhead .dnh', 'bell', '#ff9b50'], ['details.dnfold>summary', 'hist', '#7d8bff'], ['.wtop h2', 'wall', '#22c3e6'], ['#mapNote .mapkey>summary', 'map', '#b18cff'],
 ];
 const ICON_CSS = ICONS_FOR.map(([sel, icon, c]) => `#cosb ${sel}{--tone:${c};--icu:${ICON_URL(icon)}}`).join('\n');
@@ -153,7 +153,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb .inv-sub{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 14px}
 #cosb .inv-sub[hidden]{display:none}
 #cosb .inv-sub-btn{flex:1 1 0;white-space:nowrap;min-height:44px;padding:8px 14px;border:1px solid #46546a;border-radius:999px;background:#10151d;color:#d8e1ee;font:650 14.5px var(--body);cursor:pointer}
-#cosb .inv-sub-btn[aria-pressed="true"]{background:var(--cos-gold-button,#e5c489);border-color:transparent;color:var(--cos-gold-button-ink,#191206)}
+#cosb .inv-sub-btn[aria-pressed="true"]{background:var(--cos-gold-button,#e5c489);border-color:transparent;color:var(--cos-gold-button-ink,#ffffff)}
 #cosb .inv-sub-btn:focus-visible{outline:2px solid var(--cos-lux-strong,#ecd4a3);outline-offset:2px}
 #cosb #tabInvestigations[data-count]::after{content:attr(data-count);background:#58dbc0;color:#05231e;border-radius:20px;min-width:21px;padding:2px 6px;font-size:12px}
 #cosb #tabInvestigations[data-count][data-urgent]::after{background:#e5243b;color:#fff}
@@ -196,7 +196,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 .wstat.w-down{background:linear-gradient(155deg,#ff6a6f,#d32a31 55%,#8f1117)!important}
 .wstat.w-unknown{background:linear-gradient(155deg,#7d8799,#4e5668 55%,#30353f)!important}
 .wstat.w-up{background:linear-gradient(155deg,#5ce898,#1fb25f 55%,#0d6c36)!important}
-.wstat.w-pics{background:linear-gradient(155deg,#f3e2b8,#d8bf8a 55%,#9a7b3f)!important}
+.wstat.w-pics{background:linear-gradient(155deg,#f3e2b8,#7fb0ff 55%,#9a7b3f)!important}
 .wtile{border-radius:16px!important;box-shadow:0 12px 26px -18px #000!important}
 .wtile video,.wtile .wpic{background:#05070b}
 
@@ -205,7 +205,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #viewCams .count,#viewPunch .count,#viewActivity .count{font-weight:850;letter-spacing:.12em}
 #activity>li,#punchList>.row,#punchList>.fcard{border-radius:16px}
 #viewActivity #actNote,#viewCams #camNote{color:#aeb8c8}
-#cosb:not(.tv) .empty{border-radius:16px;border:1px dashed rgba(216,191,138,.28);background:rgba(216,191,138,.04);color:#cfd6e1;font-weight:650;padding:22px}
+#cosb:not(.tv) .empty{border-radius:16px;border:1px dashed rgba(74,134,255,.28);background:rgba(74,134,255,.04);color:#cfd6e1;font-weight:650;padding:22px}
 `.replace(/^/, '') + `
 /* ---------- unit card: shortcut tiles ---------- */
 #cosb #panel .card-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:9px;margin:12px 0 0}
@@ -255,7 +255,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb #panel details.fold.bold>summary:focus-visible{outline:3px solid var(--tone);outline-offset:-3px;border-radius:18px}
 
 /* the icon tile, shared */
-.fi{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:13px;color:#0b0e14;
+.fi{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:13px;color:#03060c;
   background:var(--tone,#9aa7bd);background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
   box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone) 60%,transparent),inset 0 1px 0 rgba(255,255,255,.45)}
 .fi svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
@@ -284,8 +284,8 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #unitPicture .pic-frame+.pic-tools{margin-top:10px}
 #unitPicture .pic-time{min-width:0;font-size:13px;font-weight:600;line-height:1.4;color:#d0deef;font-variant-numeric:tabular-nums}
 #cosb .thumb-age.old,#unitPicture .pic-time.old{color:#ffd182}
-#cosb #unitPicture :is(.pic-refresh,.pic-refresh-all,.pic-check){flex:1;min-height:44px;border:1px solid #e9cd94;border-radius:12px;
-  background:var(--cos-gold-button,#e5c489);color:#191206;cursor:pointer;font:800 14px/1.18 var(--body);padding:9px 12px}
+#cosb #unitPicture :is(.pic-refresh,.pic-refresh-all,.pic-check){flex:1;min-height:44px;border:1px solid rgba(140,180,255,.5);border-radius:12px;
+  background:var(--cos-gold-button,#e5c489);color:#ffffff;cursor:pointer;font:800 14px/1.18 var(--body);padding:9px 12px}
 #cosb #unitPicture .pic-refresh:before{content:"↻";display:inline-block;line-height:1;font-size:19px;vertical-align:-1px;margin-right:6px}
 #cosb #unitPicture button:disabled{opacity:.76;cursor:progress}
 #cosb #unitPicture :is(button,select):focus-visible{outline:3px solid #88bdff;outline-offset:2px}
@@ -352,7 +352,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb #cameraRows .camaddr b{font-size:15px;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#eff6ff}
 #cosb #cameraRows .camaddr small{font-size:13px;color:#abbdd4}
 #cosb #cameraRows .allports{margin:9px 0 0;border-radius:12px;border:1px solid #344863;background:#141f30}
-#cosb #cameraRows .allports>summary{padding:12px;min-height:44px;font-size:13px;line-height:1.35;font-weight:700;color:#e9cf99}
+#cosb #cameraRows .allports>summary{padding:12px;min-height:44px;font-size:13px;line-height:1.35;font-weight:700;color:#ffffff}
 #cosb #cameraRows .allports .ports{padding:0 9px 9px;margin:0}
 #cosb #panel #cameraRows .camlinks,#cosb #panel :is(#cameraRows,#cardPorts) .ports{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(90px,100%),1fr));gap:8px}
 #cosb #panel :is(#cameraRows,#cardPorts) .ports{grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr))}
@@ -388,7 +388,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 .desk .dk-cam[aria-pressed="true"] .fi{--tone:#f2c14e}
 .desk .dk-step{position:relative;margin:0 0 12px;padding:14px 14px 12px;border-radius:16px;background:#121722;border:1px solid rgba(255,255,255,.08)}
 .desk .dk-step>h4{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-size:16px;font-weight:850;color:#f6f7fa}
-.desk .dk-step>h4 .n{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:14px;font-weight:900;color:#1b1408;background:linear-gradient(150deg,#ffe29a,#f2c14e 55%,#b9861d);box-shadow:0 4px 12px -4px #f2c14e}
+.desk .dk-step>h4 .n{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:14px;font-weight:900;color:#050a14;background:linear-gradient(150deg,#ffe29a,#f2c14e 55%,#b9861d);box-shadow:0 4px 12px -4px #f2c14e}
 .desk .dk-row{margin:0 0 4px}
 .desk .dk-row label{font-weight:700;opacity:1;color:#aeb8c8}
 .desk .dk-row input,.desk .dk-row select{border-color:rgba(255,255,255,.16);background:#0b0e15;border-radius:10px;padding:9px 10px}
@@ -443,7 +443,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cardDesk .dk-nav button[aria-pressed=true]{background:#363022;color:#ffe39a;border-color:#ad8a41}
 #cardDesk .dk-step{padding:12px}
 #cardDesk h4{gap:8px;justify-content:space-between}
-#cardDesk h4 small{font-size:13px;font-weight:650;color:#ebcc83;text-align:right}
+#cardDesk h4 small{font-size:13px;font-weight:650;color:#c9d6e6;text-align:right}
 #cardDesk .dk-note,#cardDesk .dk-picked{margin:7px 0 0;font-size:13px;line-height:1.4;color:#c0cbdb}
 #cardDesk .dk-picked{margin:10px 0;text-align:center;font-weight:700;color:#fff1cd;font-variant-numeric:tabular-nums}
 #cardDesk .dk-row,#cardDesk .dk-nudge{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}
@@ -509,10 +509,10 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 }
 
 /* ---------- SD cards tab ---------- */
-.sdhero{position:relative;overflow:hidden;margin:4px 0 14px;padding:18px 18px 16px;border-radius:20px;border:1px solid rgba(216,191,138,.28);
-  background:radial-gradient(90% 120% at 100% 0%,rgba(216,191,138,.20),transparent 60%),linear-gradient(160deg,#171c27,#0f131b)}
-.sdhero .sdeyebrow{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;color:#d8bf8a}
-.sdhero .sdeyebrow .fi{--tone:#d8bf8a;width:34px;height:34px;border-radius:11px}
+.sdhero{position:relative;overflow:hidden;margin:4px 0 14px;padding:18px 18px 16px;border-radius:20px;border:1px solid rgba(74,134,255,.28);
+  background:radial-gradient(90% 120% at 100% 0%,rgba(74,134,255,.20),transparent 60%),linear-gradient(160deg,#171c27,#0f131b)}
+.sdhero .sdeyebrow{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;color:#7fb0ff}
+.sdhero .sdeyebrow .fi{--tone:#7fb0ff;width:34px;height:34px;border-radius:11px}
 .sdhero h2{margin:10px 0 2px;font-size:clamp(22px,3.4vw,30px);font-weight:900;letter-spacing:-.015em;color:#fff;line-height:1.12}
 .sdhero h2 em{font-style:normal;color:#ff7a80}
 .sdhero h2 em.ok{color:#5fe39a}
@@ -542,7 +542,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 .sdunit .sdhead b{font-size:18px;font-weight:900;letter-spacing:-.01em}
 .sdunit.sd-red{--v:#ff5d63;border-color:rgba(255,93,99,.45)}.sdunit.sd-amber{--v:#ffb52e;border-color:rgba(255,181,46,.35)}
 .sdunit.sd-green{--v:#3fd27f}.sdunit.sd-grey{--v:#7a8496}.sdunit.sd-offline{--v:#ff7a3d}.sdunit.sd-login{--v:#a78bfa}
-.sdunit .sdopen{border:0;background:linear-gradient(150deg,#f3e2b8,#d8bf8a 55%,#b0925a);color:#1b1408;font-weight:850;padding:8px 14px}
+.sdunit .sdopen{border:0;background:linear-gradient(150deg,#f3e2b8,#7fb0ff 55%,#b0925a);color:#050a14;font-weight:850;padding:8px 14px}
 .sdcam{grid-template-columns:auto minmax(0,1fr);gap:12px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.06);align-items:center}
 .sdring{--p:0;--v:#7a8496;position:relative;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;
   background:conic-gradient(var(--v) calc(var(--p)*1%),rgba(255,255,255,.08) 0)}

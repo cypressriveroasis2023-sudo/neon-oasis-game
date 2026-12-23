@@ -96,6 +96,10 @@ for (const [name,sha] of Object.entries(expected)) test('unit presentation prese
  let bytes=restored===null?current:restored;
  if(name==='workspaceNavigation.ts'){
   for(const [after,before] of [
+   // The Owner report (Dec. 23) is a More-only route too. Reverse its three declarations first.
+   ["'Holidays','Needs You','Work Desk','Owner Report','Dispatch'","'Holidays','Needs You','Work Desk','Dispatch'"],
+   ["'Work Desk':'Jobs and POs','Owner Report':'Owner report',Jobs:","'Work Desk':'Jobs and POs',Jobs:"],
+   ["export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report'];","export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk'];"],
    // Jobs and POs (Dec. 23) is a More-only route too. Reverse its three declarations first, then Needs you's.
    ["'Holidays','Needs You','Work Desk','Dispatch'","'Holidays','Needs You','Dispatch'"],
    ["'Needs You':'Needs you','Work Desk':'Jobs and POs',Jobs:","'Needs You':'Needs you',Jobs:"],

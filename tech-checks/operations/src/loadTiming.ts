@@ -169,10 +169,10 @@ export function startLoadProbe(): void {
 
 const STYLE = '#cosLoadTiming{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:rgba(0,0,0,.72);padding:12px;box-sizing:border-box}'
   + '#cosLoadTiming .sheet{width:min(600px,100%);max-height:86vh;display:flex;flex-direction:column;gap:10px;box-sizing:border-box;padding:16px;border-radius:16px;background:var(--cos-card,#0c0c0e);color:#f3f1ea;border:1px solid var(--cos-lux-soft,#3a3320);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}'
-  + '#cosLoadTiming h2{margin:0;font-size:18px;color:var(--cos-lux,#f0dcae)}#cosLoadTiming p{margin:0;color:#b9b6ac}'
+  + '#cosLoadTiming h2{margin:0;font-size:18px;color:var(--cos-lux,#f4f7fb)}#cosLoadTiming p{margin:0;color:#b9b6ac}'
   + '#cosLoadTiming pre{margin:0;flex:1;min-height:120px;overflow:auto;padding:12px;border-radius:10px;background:#000;border:1px solid #1c1c20;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}'
-  + '#cosLoadTiming .row{display:flex;flex-wrap:wrap;gap:8px}#cosLoadTiming button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--cos-lux-soft,#3a3320);background:#0c0c0e;color:var(--cos-lux,#f0dcae);font:600 14px system-ui,-apple-system,sans-serif;cursor:pointer}'
-  + '#cosLoadTiming button[aria-pressed="true"],#cosLoadTiming button.main{background:linear-gradient(180deg,#f3e2b6,#c9a961);color:#121a26;border-color:#c9a961}';
+  + '#cosLoadTiming .row{display:flex;flex-wrap:wrap;gap:8px}#cosLoadTiming button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--cos-lux-soft,#3a3320);background:#0c0c0e;color:var(--cos-lux,#f4f7fb);font:600 14px system-ui,-apple-system,sans-serif;cursor:pointer}'
+  + '#cosLoadTiming button[aria-pressed="true"],#cosLoadTiming button.main{background:linear-gradient(180deg,#4d86e8,#2a5fc4);color:#ffffff;border-color:rgba(140,180,255,.5)}';
 
 /** More > Load timing. Plain DOM, so no screen of the app changes to show it. */
 export function openLoadTiming(): void {

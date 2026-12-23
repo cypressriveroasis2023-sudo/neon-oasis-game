@@ -20,8 +20,8 @@ async function mount(page,role='it',{permitted=true,preview=false}={}){
    const name=url.pathname.replace('/vision-demo/','');
    if(name==='operations/dist/index.html')return route.fulfill({contentType:'text/html',body:`<!doctype html><button type="button" id="open">Vision</button><p id="boardState">Fleet remains open</p><p id="denied" role="status"></p><script type="module">import {openAskVision} from '/vision-demo/door.js';document.getElementById('open').onclick=openAskVision;window.addEventListener('cos-vision-access-denied',()=>document.getElementById('denied').textContent='Access denied');</script>`});
    if(name==='door.js')return route.fulfill({contentType:'application/javascript',body:door});
-   const types={css:'text/css',js:'application/javascript',html:'text/html',svg:'image/svg+xml',png:'image/png'};
-   if(['ask-vision-launcher.js','ask-vision-launcher.css','ask-vision.html','ask-vision.css','ask-vision.js','ask-vision-robot.png','operations/dist/resources/vision-eye-round.svg'].includes(name))return route.fulfill({contentType:types[name.split('.').at(-1)],body:asset(name)});
+   const types={css:'text/css',js:'application/javascript',html:'text/html',svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg'};
+   if(['ask-vision-launcher.js','ask-vision-launcher.css','ask-vision.html','ask-vision.css','ask-vision.js','ask-vision-robot.png','cos-intro/robot.jpg','operations/dist/resources/vision-eye-round.svg'].includes(name))return route.fulfill({contentType:types[name.split('.').at(-1)],body:asset(name)});
    return route.fulfill({status:404,body:''});
   }
   if(url.hostname==='cdn.jsdelivr.net')return route.fulfill({contentType:'application/javascript',body:`window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:'${id}'},access_token:'synthetic'}}}),onAuthStateChange:()=>({})}})};`});
@@ -51,7 +51,7 @@ test('verified IT Vision door opens full screen over COS; returning preserves dr
  await expect(board.locator('#boardState')).toHaveText('Fleet remains open');
  await board.locator('#boardState').evaluate(n=>n.dataset.retained='yes');
  await page.screenshot({path:info.outputPath('vision-eye-closed.png')});
- await open.focus();await expect(open).toBeFocused();await open.press('Enter');await expect(dock).toBeVisible();await expect(dock).toHaveClass(/cos-vision-full/);await expect(chat.getByRole('heading',{name:'What are we working on?'})).toBeVisible();
+ await open.focus();await expect(open).toBeFocused();await open.press('Enter');await expect(dock).toBeVisible();await expect(dock).toHaveClass(/cos-vision-full/);await expect(chat.getByRole('heading',{name:'What do you need eyes on?'})).toBeVisible();
  await expect(chat.getByRole('button',{name:'Employee activity'})).toHaveCount(0);
  await page.locator('#cosAskVisionDock').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
  await page.screenshot({path:info.outputPath('vision-eye-open.png')});
@@ -67,7 +67,7 @@ test('verified IT Vision door opens full screen over COS; returning preserves dr
 });
 test('Owner can open employee activity including source evidence and return to conversation',async({page},info)=>{
  const {open,chat}=await mount(page,'owner');await open.click();
- await expect(chat.getByRole('heading',{name:'What are we working on?'})).toBeVisible();
+ await expect(chat.getByRole('heading',{name:'What do you need eyes on?'})).toBeVisible();
  await chat.getByRole('button',{name:'Employee activity'}).click();await chat.getByRole('button',{name:/Victor · Check Spotter 024/}).click();
  await expect(chat.locator('.answer')).toContainText('The saved camera source was checked. Confirm fresh provider observations before classifying this camera.');
  await expect(chat.getByRole('link',{name:'https://developers.openai.com/api/docs/models'})).toHaveAttribute('href','https://developers.openai.com/api/docs/models');
