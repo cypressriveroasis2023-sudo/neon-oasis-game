@@ -6154,6 +6154,7 @@ function drawFoot(preserveForm=false){
   const hero=h("div",{class:"ft-hero"},h("div",{class:"ft-hero-top"},hi,h("div",null,h("b",{text:"Footage requests"}),h("span",{text:"Find it, pull it to your phone, send it. COS keeps nothing; Drive only when you choose."}))),
     h("ol",{class:"ft-steps"},h("li",null,h("i",{text:"1"}),"Unit and time"),h("li",null,h("i",{text:"2"}),"Pull the moments"),h("li",null,h("i",{text:"3"}),"Save, send or keep")));
   kids.push(hero);
+  if(INV.owner) kids.push(h("div",{class:"ft-hero"},h("b",{text:"Looking for an investigation report?"}),h("p",{class:"note",text:"Footage requests is for pulling new recordings. Saved case footage, timelines and compiled reports are under Cases."}),h("button",{type:"button",class:"ft-quick",onclick:()=>invGo("investigations")},"Open investigation cases")));
   const quick=(label,fn)=>h("button",{type:"button",class:"ft-quick",disabled:busy,onclick:()=>{ footReset(); fn(); FT.focusNext="find"; drawFoot(); footFocus(box,"find",true); FT.focusNext=""; }},label);
   const nowC=()=>hooks.desk.toCentral(Math.floor(Date.now()/1000));
   const inp=(type,value,set,extra)=>h("input",Object.assign({type,value,disabled:busy,onchange:ev=>{ set(ev.target.value); }},extra||{}));

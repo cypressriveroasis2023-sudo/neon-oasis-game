@@ -111,4 +111,8 @@ select.iv-input{appearance:auto}
 .iv-sofar>p{margin:0}
 @media(max-width:380px){.iv-glance{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.iv-actions .iv-btn{width:100%}.iv-main .iv-btn{padding:10px 12px}.iv-main .iv-card{padding:13px}.iv-case{padding:12px}.iv-main .iv-nav{gap:7px}.iv-main .iv-nav .iv-btn{font-size:14px;padding-inline:10px}.iv-body{gap:12px}.iv-links .iv-btn{flex-basis:7.4rem}}
+
+.iv-compiled{display:grid;gap:12px;min-width:0}
+.iv-compiled video{width:100%;max-height:65vh;aspect-ratio:16/9;object-fit:contain;background:#000;border:1px solid #43516a;border-radius:8px}
+.iv-compiled .iv-btn{justify-self:start}
 `;
