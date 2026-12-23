@@ -30,3 +30,7 @@
   .nyd-list{grid-template-columns:repeat(2,minmax(0,1fr))}
   .nyd-go{align-self:flex-start;padding:0 22px}
 }
+
+/* Robot intro look (23 Dec 2026): the main buttons are the chrome COS button and the picked tab is black steel with the red glow edge.
+   COS red is never a filled button here, so it cannot be read as Down. Looks only. */
+html:not([data-theme='light']) #root#root .operations-shell .nyd-go:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#f4f7fb,#9fb3cc 55%,#5c7fb0))!important;color:var(--cos-gold-button-ink,#050a14)!important;border:1px solid rgba(244,247,251,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
