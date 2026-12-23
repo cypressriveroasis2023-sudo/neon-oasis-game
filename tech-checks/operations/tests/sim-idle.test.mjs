@@ -134,8 +134,9 @@ test('the list prints on the COS sheet', () => {
   assert.ok(pdf.length > 3000 && pdf.length < 200000);
 });
 
-test('Idle SIMs is a More tool with its own address, last in the list', () => {
-  assert.deepEqual(approvedToolGroups[0].items.slice(-2), ['Alarm Report', 'Idle SIMs']);
+test('Idle SIMs is a More tool with its own address, right after the Alarm report', () => {
+  const items = approvedToolGroups[0].items;
+  assert.equal(items.indexOf('Idle SIMs'), items.indexOf('Alarm Report') + 1);
   assert.ok(hiddenWorkspaces.includes('Idle SIMs'));
   assert.equal(workspaceLabel('Idle SIMs'), 'Idle SIMs');
   const hash = workspaceHash({workspace: 'Idle SIMs', jobId: '', detail: false});

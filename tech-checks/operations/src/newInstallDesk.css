@@ -1,0 +1,32 @@
+/* New install (23 Dec 2026). Uses the Owner report's shell (.ord*); these are the parts it adds. */
+.nid-pick{flex:0 0 auto;min-height:48px;border-radius:12px;padding:0 20px;font-weight:700;font-size:16px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-sizing:border-box;
+  background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f));color:var(--cos-gold-button-ink,#fff);border:1px solid rgba(140,180,255,.5)}
+.nid-pick:focus-within{outline:2px solid #fff;outline-offset:2px}
+.nid-pick input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.nid-extra{border-top-color:var(--or-edge)}
+.nid label{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--or-mute);min-width:0}
+.nid label.nid-pick{flex-direction:row;color:var(--cos-gold-button-ink,#fff);font-size:16px}
+.nid-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.nid label.nid-check{flex-direction:row;align-items:center;gap:10px;font-size:16px;color:var(--or-ink);min-height:44px}
+.nid-check input{width:22px;height:22px;flex:none}
+.nid-n{display:inline-block;min-width:26px;padding:1px 8px;margin-left:4px;border-radius:999px;background:#090b10;border:1px solid rgba(255,90,71,.45);color:var(--or-bad);font-size:14px;font-weight:700;text-align:center;vertical-align:2px}
+.nid-dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;font-size:15px}
+.nid-dl dt{color:var(--or-mute)}
+.nid-dl dd{margin:0;color:var(--or-ink);overflow-wrap:anywhere}
+.nid-title{margin:0;font-size:17px;font-weight:600;color:var(--or-ink);overflow-wrap:anywhere}
+.nid-do{margin:0;white-space:pre-wrap;font:inherit;font-size:14.5px;line-height:1.5;color:var(--or-ink);background:#090b10;border:1px solid var(--or-edge);border-radius:12px;padding:12px;overflow-wrap:anywhere}
+.nid-acts{display:flex;flex-wrap:wrap;gap:8px}
+.nid-acts button{min-height:48px;border-radius:12px;padding:0 20px;font-weight:700;font-size:16px;flex:1 1 200px}
+.nid-go:disabled{opacity:.55;cursor:default}
+.nid-say{margin:0;font-size:14px;line-height:1.45;color:var(--or-mute)}
+.nid-say[data-tone=ok]{color:#5fd597}
+.nid-say[data-tone=bad]{color:var(--or-bad);font-weight:600}
+@media (min-width:900px){.nid-fields{grid-template-columns:repeat(4,minmax(0,1fr))}.nid-acts button{flex:0 0 auto}}
+/* COS look (dark blue, red and white): fields are dark with a blue edge; the main buttons are the blue COS button. */
+html:not([data-theme='light']) #root#root .operations-shell .ord.nid input[type=text],
+html:not([data-theme='light']) #root#root .operations-shell .ord.nid select,
+html:not([data-theme='light']) #root#root .operations-shell .ord.nid textarea{font:inherit;font-size:16px!important;color:#f6f0e4!important;background:#090b10!important;border:1px solid rgba(74,134,255,.3)!important;border-radius:12px!important;padding:10px 12px!important;min-height:46px!important;width:100%;box-sizing:border-box;box-shadow:none!important}
+html:not([data-theme='light']) #root#root .operations-shell .ord.nid textarea::placeholder,
+html:not([data-theme='light']) #root#root .operations-shell .ord.nid input::placeholder{color:#9aa6b8!important;opacity:1}
+html:not([data-theme='light']) #root#root .operations-shell .ord .nid-go:not(:disabled),
+html:not([data-theme='light']) #root#root .operations-shell .ord .nid-pick{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(140,180,255,.5)!important}
