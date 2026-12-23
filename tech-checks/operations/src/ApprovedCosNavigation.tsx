@@ -14,13 +14,15 @@ export function ApprovedCosIcon({name}:{name:ApprovedIcon}) {
   return <svg viewBox='0 0 24 24' aria-hidden='true' focusable='false' fill='none' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' strokeLinejoin='round'><path d={paths[name]}/></svg>;
 }
 
-/** Owner presentation only; App keeps the existing IT/Service eligibility gates. */
-export default function ApprovedCosNavigation({active,navigate,mobile=false,powerAvailable=false,onVision}:{active:string;navigate:(workspace:string)=>void;mobile?:boolean;powerAvailable?:boolean;onVision?:()=>void}) {
+/** Presentation only; App keeps the existing IT/Service eligibility gates. A session that may not open an
+ * area does not get its button (James, 23 Dec 2026: the same COS on a tech's phone, minus the owner's own
+ * screens). Left out, canOpen offers every area, so the owner's bar is what it was. */
+export default function ApprovedCosNavigation({active,navigate,mobile=false,powerAvailable=false,canOpen,onVision}:{active:string;navigate:(workspace:string)=>void;mobile?:boolean;powerAvailable?:boolean;canOpen?:(workspace:string)=>boolean;onVision?:()=>void}) {
   // Phone bar: Victron Power gets its own button after Tech Check (James, 6 Dec 2026: "I want to see my Victron tab
   // somewhere on my phone app. I have to hunt it currently."). Only for someone who may read Victron.
   const power=mobile&&powerAvailable;
   const lit=power&&active==='Victron VRM'?'Victron VRM':approvedSelectedArea(active,!mobile);
-  const areas=approvedPrimaryAreas.filter(area=>!mobile||area.workspace!=='Operations') as readonly {workspace:string;label:string;icon:ApprovedIcon}[];
+  const areas=approvedPrimaryAreas.filter(area=>(!mobile||area.workspace!=='Operations')&&(!canOpen||canOpen(area.workspace))) as readonly {workspace:string;label:string;icon:ApprovedIcon}[];
   const shown=power?[...areas.slice(0,3),approvedPowerArea,...areas.slice(3)]:areas;
   return <>
     {onVision&&<button

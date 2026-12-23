@@ -435,6 +435,7 @@ function linkedUnitObservation(rows, now = Date.now()) {
 // ../it-feature-availability.js
 var IT_DAILY_WORKSPACES = Object.freeze([
   "Fleet Dashboard",
+  "Daily Board",
   "Camera Health",
   "InHand Routers",
   "Victron VRM",

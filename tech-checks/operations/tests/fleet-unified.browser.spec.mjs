@@ -18,8 +18,12 @@ for(const it of [false,true])test(`${it?'Verified IT':'Owner'} has a visible dir
  if(it)await expect(app.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
  else await app.getByRole('region',{name:'Fleet Dashboard shortcut'}).getByRole('button',{name:'Fleet Dashboard',exact:true}).click();
  await expect(app.getByRole('heading',{name:'Fleet Dashboard',exact:true})).toBeVisible();
- const navigation=app.getByRole('navigation',{name:page.viewportSize().width<=700?'Mobile Operations navigation':'COS Operations',exact:true});
- await expect(navigation.getByRole('button',{name:it?'Fleet Dashboard':'Fleet',exact:true})).toHaveAttribute('aria-current','page');
+ const phone=page.viewportSize().width<=700;
+ const navigation=app.getByRole('navigation',{name:phone?'Mobile Operations navigation':'COS Operations',exact:true});
+ // Since 23 Dec 2026 a tech's phone bar is the owner's own bar (James: COS on Victor's phone "like mine
+ // minus the owner app controls"), so there the button reads "Fleet" for both. The desktop side menu
+ // still calls it "Fleet Dashboard" for a tech.
+ await expect(navigation.getByRole('button',{name:it&&!phone?'Fleet Dashboard':'Fleet',exact:true})).toHaveAttribute('aria-current','page');
  await expect(navigation.getByRole('button',{name:'Field View',exact:true})).toHaveCount(0);
  await expect(app.locator('.cos-fleet-map-canvas')).toHaveCount(1);
  await expect(app.locator('.field-map-canvas')).toHaveCount(0);

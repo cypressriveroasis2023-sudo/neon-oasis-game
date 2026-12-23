@@ -19,10 +19,12 @@ for(const it of [false,true])test(`${it?'Verified IT':'Owner'} opens Fleet first
  }
  await expect(nav.getByRole('button',{name:it?'Fleet Dashboard':'Fleet',exact:true})).toHaveAttribute('aria-current','page');
  if(it){
-  await expect(nav.getByRole('button')).toHaveCount(6);
+  // 7 since 23 Dec 2026: the COS Board joined a tech's menu as "COS Board" (James: COS on Victor's
+  // phone "like mine minus the owner app controls"). Fleet still opens first.
+  await expect(nav.getByRole('button')).toHaveCount(7);
   // The old IT dashboard is gone: there is one shell, and Fleet opens first.
   await expect(nav.getByRole('button',{name:'IT Dashboard',exact:true})).toHaveCount(0);
-  for(const name of ['Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check'])await expect(nav.getByRole('button',{name,exact:true})).toHaveCount(1);
+  for(const name of ['COS Board','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check'])await expect(nav.getByRole('button',{name,exact:true})).toHaveCount(1);
  }
  if(mobile&&it)await app.getByRole('button',{name:/Close menu/}).click();
  const design=await app.locator('.cos-fleet-dashboard').evaluate(el=>({font:getComputedStyle(el).fontFamily,border:getComputedStyle(el).borderTopWidth,panel:getComputedStyle(el.querySelector('.cos-fleet-stats button')).backgroundImage,scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
