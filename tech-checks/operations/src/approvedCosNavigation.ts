@@ -41,7 +41,7 @@ export function approvedWorkspaceLabel(workspace:string, fallback=workspace):str
 export const approvedToolGroups = [
   // Holiday calendar (20 Dec 2026, James: "an area with a calendar where we can set holidays through out the year").
   // Needs you (23 Dec 2026, James: "let's do all upgrades"): one list of everything waiting on the owner. Then Jobs and POs (same day: IT jobs on the phone and PO requests). Both last here so the tools before them keep their places.
-  {label:'In use', items:['Watchful setup check','Holidays','Unit Tracker','InHand Routers','Victron VRM','Needs You','Work Desk','Owner Report','Alarm Report','Idle SIMs']},
+  {label:'In use', items:['Watchful setup check','Holidays','Unit Tracker','InHand Routers','Victron VRM','Needs You','Work Desk','Owner Report','Alarm Report','Idle SIMs','New install']},
   {label:'Older screens', items:['Camera Health','Units On Hand','Equipment','Today','Handoffs','Owner Review']},
 ] as const;
 export function visibleApprovedTools(items:readonly string[],trackerVisible:boolean):string[] {

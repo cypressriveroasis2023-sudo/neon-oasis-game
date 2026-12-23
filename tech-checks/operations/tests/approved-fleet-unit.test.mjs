@@ -96,6 +96,9 @@ for (const [name,sha] of Object.entries(expected)) test('unit presentation prese
  let bytes=restored===null?current:restored;
  if(name==='workspaceNavigation.ts'){
   for(const [after,before] of [
+   // New install (Dec. 23, upgrade 8) is a More-only route too. Its label is its name, so two declarations. Reverse them first.
+   ["'Alarm Report','Idle SIMs','New install','Dispatch'","'Alarm Report','Idle SIMs','Dispatch'"],
+   ["'Owner Report','Alarm Report','Idle SIMs','New install'];","'Owner Report','Alarm Report','Idle SIMs'];"],
    // Idle SIMs (Dec. 23, upgrade 7) is a More-only route too. Its label is its name, so two declarations. Reverse them first.
    ["'Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Idle SIMs','Dispatch'","'Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Dispatch'"],
    ["export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report','Alarm Report','Idle SIMs'];","export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk','Owner Report','Alarm Report'];"],
