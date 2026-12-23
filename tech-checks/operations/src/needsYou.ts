@@ -8,9 +8,10 @@
 import {dayWords, phaseOf, type Holiday} from './holidayCalModel';
 import type {Investigation} from './investigations/client';
 import type {ManagerSnapshot} from './managerBridge';
+import type {DeskJob, DeskPo} from './workDesk';
 
 export type NeedTone = 'bad' | 'warn' | 'info';
-export type NeedKind = 'down' | 'holiday' | 'case' | 'handoff' | 'selftest' | 'truck' | 'fix';
+export type NeedKind = 'down' | 'help' | 'po' | 'holiday' | 'case' | 'handoff' | 'selftest' | 'report' | 'truck' | 'fix';
 export type NeedGo = {workspace: string; unitLabel?: string; boardView?: string; label: string};
 export type NeedItem = {id: string; kind: NeedKind; tone: NeedTone; title: string; detail: string; todo: string; go: NeedGo};
 
@@ -36,13 +37,15 @@ export type NeedSources = {
   cases?: Investigation[] | null;
   manager?: ManagerSnapshot | null;
   fixHolds?: number | null;
+  /** Jobs and POs (the work desk): tech help requests, PO requests waiting, jobs nobody reported on. */
+  desk?: {jobs: DeskJob[]; pos: DeskPo[]} | null;
 };
 export type NeedList = {items: NeedItem[]; act: number; unread: string[]; headline: string};
 
 /** A board reading older than this is not "now" (the board itself calls a camera reading Unknown after 20 minutes). */
 export const BOARD_FRESH_MS = 20 * 60000;
 const RANK: Record<NeedTone, number> = {bad: 0, warn: 1, info: 2};
-const KIND_ORDER: NeedKind[] = ['down', 'case', 'holiday', 'handoff', 'selftest', 'truck', 'fix'];
+const KIND_ORDER: NeedKind[] = ['down', 'help', 'case', 'po', 'holiday', 'handoff', 'selftest', 'report', 'truck', 'fix'];
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const hours = (h: number | null) => h == null ? '' : h >= 48 ? Math.round(h / 24) + ' days' : Math.round(h) + ' h';
 
@@ -61,6 +64,20 @@ export function needList(src: NeedSources, now = Date.now()): NeedList {
     // The board counted a down unit this list was not given by name: say the number, never drop it.
     if (b.down > b.downUnits.length) items.push({id: 'down:count', kind: 'down', tone: 'bad', title: plural(b.down - b.downUnits.length, 'more unit') + ' down on the board',
       detail: 'Counted by the Fleet board.', todo: 'Open the Fleet board and tap Down.', go: {workspace: 'Fleet Dashboard', label: 'Open the Fleet board'}});
+  }
+
+  // Jobs and POs: a tech asked for his help, a PO request waits for his approval, a job went a workday with no report.
+  if (src.desk === null) unread.push('Jobs and POs');
+  else if (src.desk) {
+    const go: NeedGo = {workspace: 'Work Desk', label: 'Open Jobs and POs'};
+    for (const j of src.desk.jobs) if (j.status === 'open' && j.helpOpen) items.push({id: 'help:' + j.helpOpen.id, kind: 'help', tone: 'bad', title: j.tech + ' needs your help',
+      detail: j.title + ' \u00b7 ' + text(j.helpOpen.need_text, 200), todo: 'Open Jobs and POs and send your answer.', go});
+    for (const p of src.desk.pos) if (p.status === 'asked') items.push({id: 'po:' + p.id, kind: 'po', tone: 'warn', title: p.who + ' asks for a PO',
+      detail: p.vendor + ' \u00b7 up to $' + p.amount_limit.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' \u00b7 ' + text(p.what, 160), todo: 'Open Jobs and POs, PO requests, and approve or decline.', go});
+    const missed = new Map<string, number>();
+    for (const j of src.desk.jobs) if (j.status === 'open' && j.missed) missed.set(j.tech, (missed.get(j.tech) ?? 0) + 1);
+    for (const [tech, n] of missed) items.push({id: 'report:' + tech, kind: 'report', tone: 'warn', title: tech + ' did not report on ' + plural(n, 'job') + ' last workday',
+      detail: 'The ' + (n === 1 ? 'job is' : 'jobs are') + ' still on the list, marked for today.', todo: 'Ask ' + tech + ' for the report, or take the job off the list.', go});
   }
 
   // Investigations: a stopped case waits on him; a finished report waits for his approval.

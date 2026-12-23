@@ -15,7 +15,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
-  const startHereTag='    <script type="module" src="./start-here/host.js?v=truck-count-v1"></script>\n';
+  const startHereTag='    <script type="module" src="./start-here/host.js?v=my-work-v1"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   // Reviewed extension: the COS robot opening intro (James, 17 Dec 2026).
   const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261218c"></script>\n';

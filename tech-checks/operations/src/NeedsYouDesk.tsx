@@ -1,6 +1,6 @@
 // Needs you (More > Needs you). James Martin, 23 Dec 2026: one list of everything waiting on him.
 // Reads only, through the clients each tool already uses (Holiday calendar, Investigate, the Manager view, the Fix
-// list) and the Fleet board's own count. Nothing is sent, changed or kept by this screen.
+// list, Jobs and POs) and the Fleet board's own count. Nothing is sent, changed or kept by this screen.
 // Phone: one column of big cards. Desk: two columns.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import './needsYouDesk.css';
@@ -8,6 +8,7 @@ import {listHolidays} from './holidayCal';
 import {readCases} from './investigations/client';
 import {ManagerError, readManager, requestBoardView} from './managerBridge';
 import {readFixList} from './fixList';
+import {readDesk} from './workDesk';
 import {workspaceHash} from './workspaceNavigation';
 import {boardCount, needList, type NeedGo, type NeedItem, type NeedList, type NeedSources} from './needsYou';
 
@@ -16,13 +17,14 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', {timeZone
 
 /** Every read at once; one that fails is null (named on the screen), one this sign-in is not offered is undefined. */
 export async function readNeedSources(): Promise<NeedSources> {
-  const [holidays, cases, manager, fix] = await Promise.all([
+  const [holidays, cases, manager, fix, desk] = await Promise.all([
     listHolidays().then(r => r.ok ? r.data : null, () => null),
     readCases({action: 'list'}).then(list => list, () => null),
     readManager().then(s => s, (e: unknown) => e instanceof ManagerError && e.gone ? undefined : null),
     readFixList().then(r => r.holds ? r.holds.length : null, () => null),
+    readDesk().catch(() => null),
   ]);
-  return {board: boardCount(), holidays, cases, manager, fixHolds: fix};
+  return {board: boardCount(), holidays, cases, manager, fixHolds: fix, desk};
 }
 
 export default function NeedsYouDesk({owner, navigate, read = readNeedSources}: {owner: boolean; navigate: (workspace: string) => void; read?: () => Promise<NeedSources>}) {
@@ -33,7 +35,7 @@ export default function NeedsYouDesk({owner, navigate, read = readNeedSources}: 
   const load = useCallback(async () => {
     const g = ++gen.current;
     setBusy(true);
-    const src = await read().catch(() => ({board: boardCount(), holidays: null, cases: null, manager: null, fixHolds: null} as NeedSources));
+    const src = await read().catch(() => ({board: boardCount(), holidays: null, cases: null, manager: null, fixHolds: null, desk: null} as NeedSources));
     if (g !== gen.current) return;
     setList(needList(src)); setAt(Date.now()); setBusy(false);
   }, [read]);
