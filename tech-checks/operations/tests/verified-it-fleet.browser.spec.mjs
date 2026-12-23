@@ -137,8 +137,9 @@ test('IT entry uses touch activation and daily views without paused Tech Checks'
   await expect(bar.getByRole('button',{name:'Tech Checks',exact:true})).toHaveCount(0);
   await expect(bar.getByRole('button',{name:'Boards',exact:true})).toBeVisible();
   await expect(bar.getByRole('button',{name:'Team',exact:true})).toHaveCount(0);
-  // Camera Health moved off the bar with it, and is reached from the menu.
-  await bar.getByRole('button',{name:'Menu',exact:true}).tap();
+  // Camera Health moved off the bar with it, and is reached from the menu. That button reads "Menu" but
+  // its accessible name is its aria-label, "More".
+  await bar.getByRole('button',{name:'More',exact:true}).tap();
   await frame.getByRole('navigation',{name:'COS Operations',exact:true}).getByRole('button',{name:'Camera Health',exact:true}).tap();
   await expect(frame.locator('.cos-equipment-card')).toBeVisible();
   await page.getByRole('button',{name:'Return to IT Tech Checks'}).tap();await expect(page.locator('dialog,iframe')).toHaveCount(0);await expect(entry).toBeFocused();
