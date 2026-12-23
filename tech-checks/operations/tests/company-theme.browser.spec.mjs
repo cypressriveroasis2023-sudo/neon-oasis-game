@@ -43,13 +43,11 @@ async function mount(page, denied = false) {
 test('approved shell is dark with exact desktop proportions and a compact mobile bar', async ({page},testInfo)=>{
   const {frame}=await mount(page);
   await expect(frame.getByRole('heading',{name:'Company overview',exact:true})).toBeVisible();
-  const facts=await frame.locator('.company-shell').evaluate(shell=>({theme:document.documentElement.dataset.theme,font:getComputedStyle(shell).fontFamily,bg:getComputedStyle(shell).backgroundColor,sidebar:getComputedStyle(shell.querySelector('.operations-sidebar')).backgroundImage,width:shell.querySelector('.operations-sidebar').getBoundingClientRect().width,bar:shell.querySelector('.company-utility-bar').getBoundingClientRect().height,scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
-  // PR #746's approved black shell and charcoal gradient. Keep the sidebar
-  // and viewport assertions active (an old inline comment had swallowed them).
-  expect(facts.theme).toBe('dark');expect(facts.font).toContain('Open Sans');expect(facts.bg).toBe('rgb(0, 0, 0)');
-  expect(facts.sidebar).toBe('linear-gradient(rgb(16, 20, 28), rgb(11, 14, 20))');
+  const facts=await frame.locator('.company-shell').evaluate(shell=>({theme:document.documentElement.dataset.theme,font:getComputedStyle(shell).fontFamily,bg:getComputedStyle(shell).backgroundColor,sidebar:getComputedStyle(shell.querySelector('.operations-sidebar')).backgroundColor,sidebarImage:getComputedStyle(shell.querySelector('.operations-sidebar')).backgroundImage,width:shell.querySelector('.operations-sidebar').getBoundingClientRect().width,bar:shell.querySelector('.company-utility-bar').getBoundingClientRect().height,scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
+  expect(facts.theme).toBe('dark');expect(facts.font).toContain('Open Sans');expect(facts.bg).toBe('rgb(0, 0, 0)'); // 18 Dec 2026: owner-approved black shell.
   expect(facts.scroll).toBeLessThanOrEqual(facts.viewport+1);
-  if(facts.viewport>700){expect(facts.width).toBe(184);expect(facts.bar).toBe(76);}
+  if(facts.viewport>700){expect(facts.width).toBe(184);expect(facts.bar).toBe(76);expect(facts.sidebarImage).toBe('linear-gradient(rgb(16, 20, 28), rgb(11, 14, 20))');}
+  else{expect(facts.width).toBe(0);expect(facts.bar).toBe(64);}
   await expectApprovedAreas(frame);
   await page.screenshot({path:testInfo.outputPath('company-approved-shell.png'),fullPage:true});
 });
@@ -58,8 +56,7 @@ test('Single phone menu traps focus; desktop More is a page and browser Back res
   await expectApprovedAreas(frame);
   const opened=await openApprovedMore(frame),{tools,dialog,mobile}=opened;
   expect((await auditDarkPresentation(mobile?dialog:tools)).failures).toEqual([]);
-  // PR #899 added the device-local Load timing group. Check all exact
-  // groups, including the existing two; no extra tools are silently allowed.
+  await expect(tools.locator('details')).toHaveCount(3);
   await expect(tools.locator('details > summary')).toHaveText(['In use','Older screens','This device']);
   await expect(tools.getByRole('button',{name:'Load timing',exact:true})).toBeVisible();
   await tools.getByRole('searchbox',{name:'Find a tool',exact:true}).fill('InHand Routers');

@@ -20,6 +20,6 @@ test('shared phone acceptance retains route, keyboard focus and duplicate-menu c
 });
 test('the approved charcoal delta does not permit any other CSS change',()=>{
  const text=readFileSync(new URL('../src/approvedCosNavigation.css',import.meta.url),'utf8');
- assert.throws(()=>verify(text.replace('background: #161b25 !important;','background: #000000 !important;')),/Unreviewed navigation CSS change/);
+ assert.throws(()=>verify(text.replace('background: #161b25 !important;','background: #000000 !important;')),/Missing or duplicate reviewed navigation color edit/);
  assert.throws(()=>verify(text.replace('gap: 12px !important;','gap: 13px !important;')),/Unreviewed navigation CSS change/);
 });

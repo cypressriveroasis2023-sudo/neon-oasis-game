@@ -258,7 +258,7 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
   },[host,cases]);
 
   // The COS register for the chosen days, so the site can be picked rather than typed.
-  const owner=cases!==null, formOpen=owner && !paste && !selected;
+  const owner=cases!==null, formOpen=owner && open && !paste && !selected && !linkedCase();
   const sitesFor=sitesWindow(form.first, multi?form.last:'', Math.floor(Date.now()/3600000)*3600000);
   const sitesKey=sitesFor.begin+'-'+sitesFor.end;
   useEffect(()=>{

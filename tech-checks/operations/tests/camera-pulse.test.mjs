@@ -1,10 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mergePulses,pulseAnswer,pulseUnit,readPulse,FRAME_TTL,PULSE_TTL} from '../src/cameraPulse.ts';
-// The Deno function directory is outside the Operations ESM package. Node/tsx
-// may expose that TypeScript module as CommonJS; exercise the same real export.
-import * as renewal from '../../supabase/functions/cos-camera-pulse/renewal.ts';
-const frameClaimSeconds=renewal.frameClaimSeconds??renewal.default?.frameClaimSeconds;
+import * as edgeHelper from '../../supabase/functions/cos-camera-pulse/renewal.ts';
+// tsx loads Deno files outside this ESM package through its CommonJS bridge.
+const {frameClaimSeconds}=edgeHelper.default ?? edgeHelper;
 assert.equal(typeof frameClaimSeconds,'function');
 const now=Date.parse('2026-12-18T16:30:00Z');
 const iso=(offset=0)=>new Date(now+offset).toISOString();

@@ -2,13 +2,11 @@ import {expect} from '@playwright/test';
 
 // Exercise the real saved-read timer. Only tests that install an advancing clock
 // use this helper; advancing wall time does not send requests or invoke UI handlers.
-export async function advanceToScheduledFleetRead(page,app,observed,{verifiedItManualRefresh=false}={}){
- const manual=app.getByRole('button',{name:/Refresh data|Reading data|Reload saved results|Reading saved results|Refresh saved evidence|Retry saved data/});
- if(verifiedItManualRefresh){
-  await expect(manual).toHaveCount(1);
-  await expect(manual).toHaveAccessibleName('↻ Refresh data');
-  await expect(manual).toBeEnabled();
- }else await expect(manual).toHaveCount(0);
+export async function advanceToScheduledFleetRead(page,app,observed,{manualAllowed=false}={}){
+ const refresh=app.getByRole('button',{name:/Refresh data|Reading data|Reload saved results|Reading saved results|Refresh saved evidence|Retry saved data/});
+ // Owner-approved manual access for the verified production technician does not disable the timer.
+ if(manualAllowed){await expect(refresh).toHaveCount(1);await expect(refresh).toHaveAccessibleName('↻ Refresh data');await expect(refresh).toBeEnabled();}
+ else await expect(refresh).toHaveCount(0);
  const current=await app.locator('body').evaluate(()=>Date.now());
  // Leave CI scheduling headroom between reading Date.now() and pausing.
  // One minute is below the ten-minute read interval and avoids pausing in the past.
@@ -19,7 +17,7 @@ export async function advanceToScheduledFleetRead(page,app,observed,{verifiedItM
  await expect.poll(observed).toBe(true);
 }
 
-export async function nextScheduledFleetRead(page,app,state,path='/api/camera-health/summary-v3',options){
+export async function nextScheduledFleetRead(page,app,state,path='/api/camera-health/summary-v3',options={}){
  const reads=()=>state.calls.filter(call=>call.path===path).length,before=reads();
  await advanceToScheduledFleetRead(page,app,()=>reads()>before,options);
  await expect.poll(reads).toBe(before+1);

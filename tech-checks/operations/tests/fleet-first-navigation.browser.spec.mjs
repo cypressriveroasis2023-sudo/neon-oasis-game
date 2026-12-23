@@ -11,10 +11,12 @@ for(const it of [false,true])test(`${it?'Verified IT':'Owner'} opens Fleet first
  const mobile=page.viewportSize().width<=700;
  if(mobile&&it)await app.getByRole('button',{name:'More',exact:true}).click();
  const nav=app.getByRole('navigation',{name:mobile&&!it?'Mobile Operations navigation':'COS Operations',exact:true});
- // PR #895 puts the external Vision launcher first for Owner only. Fleet
- // remains the selected entry and first internal destination. IT is unchanged.
  if(it)await expect(nav.getByRole('button').first()).toHaveText('Fleet Dashboard');
- else{await expect(nav.getByRole('button').nth(0)).toHaveText('Vision');await expect(nav.getByRole('button').nth(1)).toHaveText('Fleet');}
+ else{
+  // The approved Owner Vision shortcut precedes Fleet; Fleet remains the default workspace.
+  await expect(nav.getByRole('button').first()).toHaveText('Vision');
+  await expect(nav.getByRole('button').nth(1)).toHaveText('Fleet');
+ }
  await expect(nav.getByRole('button',{name:it?'Fleet Dashboard':'Fleet',exact:true})).toHaveAttribute('aria-current','page');
  if(it){
   await expect(nav.getByRole('button')).toHaveCount(6);

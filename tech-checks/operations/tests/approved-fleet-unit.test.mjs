@@ -89,16 +89,19 @@ const expected={
 for (const [name,sha] of Object.entries(expected)) test('unit presentation preserves '+name,()=>{
  const raw=readFileSync(new URL('../src/'+name,import.meta.url));
  let reviewed=beforeFleetCountTrustSource(name,beforeWatchfulMonitoredCountSource(name,beforeBoardFreshStatusSource(name,beforeCosLookSource(name,raw.toString('utf8')))));
- // PR #942: the approved holiday calendar is a separate More tool. Reverse only
- // its two exact presentation edits, retaining the original reviewed blob pin.
- if(name==='workspaceNavigation.ts'){
-  for(const [after,before] of [["'Victron VRM','Holidays','Dispatch'","'Victron VRM','Dispatch'"],["'Victron VRM':'Victron Power',Holidays:'Holiday calendar',Jobs:","'Victron VRM':'Victron Power',Jobs:"]]){
-   assert.equal(reviewed.split(after).length-1,1,'one approved Holiday calendar edit');reviewed=reviewed.replace(after,before);
-  }
- }
  const current=['FleetDashboard.tsx','useCameraHealth.ts'].includes(name)?previousReviewedMainSource(name,reviewed):reviewed;
  const restored=name==='FleetDashboard.tsx'?originalFleetViewMarkup(current):['api.ts','useCameraHealth.ts'].includes(name)?originalFleetConnectionReadSource(name,current):name==='App.tsx'?originalItSavedReadingSource(name,current):null;
- const b=Buffer.from(restored===null?current:restored);
+ // The approved Holiday Calendar is a More-only route (Dec. 20). Reverse
+ // its exact declarations before comparing to the original presentation pin.
+ let bytes=restored===null?current:restored;
+ if(name==='workspaceNavigation.ts'){
+  for(const [after,before] of [
+   ["'Victron VRM','Holidays','Dispatch'","'Victron VRM','Dispatch'"],
+   ["Victron VRM':'Victron Power',Holidays:'Holiday calendar',Jobs:","Victron VRM':'Victron Power',Jobs:"],
+   ["// Holidays is intentionally reached through the Owner More tools, not the generic navigation groups.\nexport const hiddenWorkspaces: string[] = ['Holidays'];","export const hiddenWorkspaces: string[] = [];"]
+  ]){assert.equal(bytes.split(after).length-1,1,'one reviewed Holiday calendar edit');bytes=bytes.replace(after,before);}
+ }
+ const b=Buffer.from(bytes);
  if(name==='cameraEvidence.ts'){
   // Recon detector window (James, 15 Dec 2026: "tons of unknown ... recons"): providerFresh gives a Reconeyez
   // detector RECON_FRESH_MS. Reverse exactly that edit, then check the reviewed bytes as before.

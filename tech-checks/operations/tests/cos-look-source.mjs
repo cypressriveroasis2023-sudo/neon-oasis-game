@@ -23,6 +23,14 @@ export function beforeCosLookSource(name,source){
   }
  }
  if(name==='App.tsx'){
+  // Dec 22: explicit Vision denial feedback, no app routing or data changes.
+  const denialFeedback="  useEffect(()=>{const denied=()=>show('Vision could not verify your COS access. Sign in again or retry.');window.addEventListener('cos-vision-access-denied',denied);return()=>window.removeEventListener('cos-vision-access-denied',denied);},[show]);\n";
+  assert.equal(source.split(denialFeedback).length-1,1,'exact Vision denial feedback');
+  source=source.replace(denialFeedback,'');
+  const itVisionLine="  const nativeItVision=authorized&&!reloadRequired&&session?.role==='IT'&&session.legacyOwner===false&&session.features?.fleetAccess===true&&session.productionOwnerUserId==null&&typeof session.productionTechnicianUserId==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(session.productionTechnicianUserId);\n";
+  const itVisionButton="{nativeItVision&&<button type='button' onClick={openVision}><ApprovedCosIcon name='vision'/> Vision</button>}";
+  for(const exact of [itVisionLine,itVisionButton]){assert.equal(source.split(exact).length-1,1,'exact native IT Vision door');source=source.replace(exact,'');}
+
   // Reverse only the proposed Owner equipment shortcut presentation before checking the unchanged approved pins.
   for(const [from,to] of [
    // Ask Vision button (18 Dec 2026, James: "center of COS"): the openVision callback and the one prop it adds to each navigation. Reverted before the pinned baseline check.

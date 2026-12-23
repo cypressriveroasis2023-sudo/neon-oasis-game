@@ -30,7 +30,6 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const originalHost=html.replace(fastTag,'').replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=phone-jobs-20261208"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
-  // PR #953: both reviewed hosts carry the dated SD report links.
   assert.equal(html.split('verified-it-fleet-host.js?v=sd-report-links-20261221').length-1,1);
   assert.equal(html.split('it-ticket-instructions-host.js?v=service-ticket-instructions-20261010').length-1,1);
   // Exact reviewed cache version; the PR267 diagnostics and session repairs remain intact.
@@ -42,7 +41,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(html.split(dailyHostTags[0]).length-1,1);
   assert.equal(html.split('operations-host.js?v=sd-report-links-20261221').length-1,1);
   // Reviewed, isolated Ask Vision launcher. Reverse exactly its single module tag; the historical script hash stays pinned.
-  const askVisionTag='<script type="module" src="./ask-vision-launcher.js?v=return-focus-20261222"></script>';
+  const askVisionTag='<script type="module" src="./ask-vision-launcher.js?v=over-cos-20261218"></script>';
   assert.equal(html.split(askVisionTag).length-1,1);
   assert.equal(html.split('ask-vision-launcher.css?v=over-cos-20261218').length-1,1);
   const scripts=[...originalHost.replace(askVisionTag,'').replace(dailyHostTags[0],'').replace('<script type="module" src="./it-ticket-instructions-host.js?v=service-ticket-instructions-20261010"></script>','').replace('<script type="module" src="./verified-it-fleet-host.js?v=sd-report-links-20261221"></script>','').replace('production-assignments-host.js?v=operations-assigned-prep-20261006','production-assignments-host.js?v=operations-v100-phase2-20261004').replace('<script src="./cos-launch-hold.js?v=20261211"></script>\n','').replace('<link rel="stylesheet" href="./cos-eye-branding.css?v=20261018-cos-centered">\n<script defer src="./cos-eye-branding.js?v=20261018-cos-centered"></script>\n','').matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(match=>match[0]);

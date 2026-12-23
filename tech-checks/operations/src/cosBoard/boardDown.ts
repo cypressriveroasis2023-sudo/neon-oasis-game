@@ -12,6 +12,7 @@ const arr = v => Array.isArray(v) ? v : [];
 const rows = v => arr(v).filter(x => x && typeof x === "object");
 const str = v => typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
 const ms = v => { const t = typeof v === "string" ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : 0; };
+const alertProductId = v => /^[1-9][0-9]{0,14}$/.test(String(v ?? "")) ? String(v) : "";
 const emails = v => arr(v).map(str).filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
 
 /** How long, in plain words: "45 min", "3 h 10 min", "2 days 4 h". */
@@ -35,9 +36,8 @@ export function modeWords(mode){
 /** What happened to the customer email for one outage. */
 export function customerWords(o, live){
   const s = str(o && o.customerState), group = str(o && o.group), route = str(o && o.route);
-  const would = live ? "" : " (dry run)";
-  if(s === "not_customer" || group === "internal") return {tone: "info", text: (route === "SOLAR DOWN" ? "Solar unit: " : "") + "IT is told, not the customer" + (o && o.internalSent ? " · IT email sent" + would : "")};
-  if(s === "sent") return {tone: "ok", text: "Customer emailed" + would};
+  if(s === "not_customer" || group === "internal") return {tone: "info", text: (route === "SOLAR DOWN" ? "Solar unit: " : "") + (live ? "IT is told, not the customer" + (o && o.internalSent ? " · IT email sent" : "") : "IT-only route · dry run, no IT or customer email")};
+  if(s === "sent") return {tone: "ok", text: live ? "Customer emailed" : "Dry run only; customer not emailed"};
   if(s === "held_hours") return {tone: "warn", text: "Customer email waiting: outside 7 AM to 7 PM"};
   if(s === "waiting_ticket") return {tone: "warn", text: "Customer email waiting: reading this unit's mHelp tickets first"};
   if(s === "held_ticket") return {tone: "warn", text: "Customer email held: open mHelp ticket already"};
@@ -66,9 +66,9 @@ export function downView(data, nowMs = Date.now()){
   const down = rows(d.down).map(o => {
     const since = ms(o.since);
     return {
-      unit: str(o.unit) || str(o.key), key: str(o.key), site: str(o.site), city: str(o.city), customer: str(o.customer),
+      unit: str(o.unit) || str(o.key), key: str(o.key), productId: alertProductId(o.productId), site: str(o.site), city: str(o.city), customer: str(o.customer),
       since, confirmed: ms(o.confirmed), forHow: span(since, nowMs), route: str(o.route), cls: str(o.cls),
-      to: emails(o.to), cc: emails(o.cc), customer_: customerWords(o, live),
+      to: emails(o.to), cc: emails(o.cc), customer_: customerWords(o, live), customerState: str(o.customerState),
       lastAnswer: ms(o.lastAnswer), lastCheck: ms(o.lastCheck), check: checkWords(o.lastResult),
     };
   });
@@ -179,6 +179,7 @@ export function decisions(view, nowMs = Date.now()){
     else if(/could not be read/.test(s)){ tone = "bad"; rank = 0; todo = "Check this unit's tickets in mHelp. The customer email is held until they are read."; }
     else if(/too many/.test(s)){ tone = "bad"; rank = 0; todo = "Many units went down at once. Check them by hand before any customer is emailed."; }
     else if(/open mHelp ticket/.test(s)){ tone = "info"; rank = 4; todo = "A ticket is already open. Follow the ticket."; }
+    else if(/dry run/i.test(s)) todo = "Dry run only. Verify the unit and existing ticket before any outreach.";
     else if(/IT is told/.test(s)){ todo = long ? "Down over a day. Schedule a tech for the solar." : "IT has it. Check the solar and battery if it is not back by tonight."; }
     else if(/outside 7 AM/.test(s)){ tone = "info"; rank = 3; todo = "The customer is emailed at 7 AM. Nothing to do unless you want to call first."; }
     else if(/reading this unit's mHelp tickets/.test(s)){ tone = "info"; rank = 3; todo = "COS is checking mHelp tickets first. The customer email follows within the hour."; }
@@ -247,4 +248,57 @@ export function headline(view, cards){
   const act = cards.filter(c => c.tone !== "info").length;
   if(!view.down.length && !view.repeat.length) return "All field units are answering.";
   return act ? act + (act === 1 ? " thing needs" : " things need") + " you" : "Nothing needs you right now";
+}
+
+/** Alerts' active list is a projection of the same exact, current Fleet rows that power Board.
+ *  The watch is independently paused or stale and aliases are not identities. Its persisted Product ID
+ *  is the only permitted join to a uniquely linked Fleet row; historical data never supplies current health.
+ *  This does not change watch state, monitoring, recovery history or email delivery.
+ */
+export function currentBoardAlerts(view, boardRows, nowMs = Date.now()){
+  if(!Array.isArray(boardRows)) return null;
+  const byId=new Map();
+  for(const row of boardRows){
+    const pid=alertProductId(row.productId);
+    if(!pid) continue;
+    const matches=byId.get(pid)||[]; matches.push(row); byId.set(pid,matches);
+  }
+  const resolve=pid=>{const matches=byId.get(alertProductId(pid));return matches?.length===1 && matches[0].identityVerified ? matches[0] : null;};
+  const recovered=[], shops=[], unverified=[], matchingDown=new Map();
+  for(const item of view?.down||[]){
+    const row=resolve(item.productId);
+    if(!row){unverified.push(item.unit); continue;}
+    if(row.place==="shop"){shops.push(row.name);continue;}
+    if(row.status==="up" || row.status==="issues"){recovered.push(row.name);continue;}
+    if(row.status!=="down"){unverified.push(row.name);continue;}
+    matchingDown.set(row.id,matchingDown.has(row.id)?null:item);
+  }
+  const down=boardRows.filter(row=>row.place==="field" && row.status==="down");
+  const issues=boardRows.filter(row=>row.place==="field" && row.status==="issues");
+  const unknown=boardRows.filter(row=>row.place==="field" && row.status==="unknown" && row.countable!==false);
+  const current=down.map(row=>{
+    const old=matchingDown.get(row.id);
+    const recentRestart=old && !view.stale && old.lastCheck>0 && nowMs-old.lastCheck<=WATCH_STALE_MS
+      ? restartWords(restartFor(view,row.name,old.since)||restartFor(view,old.unit,old.since),true,nowMs) : null;
+    // Keep old watch information in the history below, not in the current outage age or actions.
+    const verifiedAge=Number(row.offlineSince)>0 && Number(row.offlineSince)<=nowMs ? span(Number(row.offlineSince),nowMs) : "";
+    const detail=row.checkedAt ? "Fleet checked "+dayClock(row.checkedAt)+". " : "";
+    const lastSeen=row.lastSeen ? " Last confirmed contact "+dayClock(row.lastSeen)+" ("+span(row.lastSeen,nowMs)+" ago)." : "";
+    return {key:"fleet-"+row.id, unitId:row.id, unit:row.name, site:row.site, tone:"bad",rank:0,
+      title:verifiedAge ? "Down "+verifiedAge : "Down now",
+      what:detail+"Current Fleet reading: offline."+lastSeen,
+      todo:recentRestart?.todo || "Review the unit and existing mHelp tickets. IT confirms power/connectivity and next action; James schedules any visit.",restart:recentRestart?.line||"",
+      to:[],cc:[]};
+  });
+  for(const row of issues) current.push({key:"fleet-"+row.id,unitId:row.id,unit:row.name,site:row.site,tone:"warn",rank:1,
+    title:"Camera issues",what:"Unit is responding; one or more camera readings need attention.",todo:"Open the unit to check the affected cameras. Do not treat the entire unit as offline.",to:[],cc:[]});
+  for(const row of unknown) current.push({key:"fleet-"+row.id,unitId:row.id,unit:row.name,site:row.site,tone:"info",rank:5,
+    title:"Unknown — check needed",what:"No verified current health verdict.",todo:"Verify the reading or identity. Do not send an offline notice based on this.",to:[],cc:[]});
+  const oldCards=(view?.down||[]).map(item=>{
+    const row=resolve(item.productId);
+    const status=!row?"Identity not verified":row.place==="shop"?"In the shop":row.status==="up"?"Online now":row.status==="issues"?"Online with camera issues":row.status==="down"?"Down on Fleet":"Current health unknown";
+    return {unit:row?.name||item.unit,unitId:row?.id,status,checked:item.lastCheck,old:item.check,customer:item.customerState ? "Saved email state: "+item.customerState.replaceAll("_"," ")+" (delivery not inferred)" : ""};
+  });
+  return {cards:current.sort((a,b)=>a.rank-b.rank||a.unit.localeCompare(b.unit,undefined,{numeric:true})),down:down.length,issues:issues.length,unknown:unknown.length,
+    recovered:[...new Set(recovered)],shops:[...new Set(shops)],unverified:[...new Set(unverified)],history:oldCards};
 }

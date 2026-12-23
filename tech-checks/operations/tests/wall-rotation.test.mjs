@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-// Deno modules outside the Operations ESM package can be CommonJS to Node/tsx.
-// Resolve the actual exports and keep all of the rotation/claim assertions.
-import * as rotation from '../../supabase/functions/cos-camera-wall/rotation.ts';
-const cardClaim=rotation.cardClaim??rotation.default?.cardClaim;
-const rotate=rotation.rotate??rotation.default?.rotate;
+import * as edgeHelper from '../../supabase/functions/cos-camera-wall/rotation.ts';
+// tsx loads Deno files outside this ESM package through its CommonJS bridge.
+const {cardClaim,rotate}=edgeHelper.default ?? edgeHelper;
 assert.equal(typeof cardClaim,'function');
 assert.equal(typeof rotate,'function');
 
