@@ -33,6 +33,12 @@ export function beforeCosLookSource(name,source){
 
   // Reverse only the proposed Owner equipment shortcut presentation before checking the unchanged approved pins.
   for(const [from,to] of [
+   // COS on a tech's phone (23 Dec 2026, James: "i want cos to show up on victors account like mine minus the
+   // owner app controls"): the capability filter on the phone navigation, and the hard-coded IT phone bar it
+   // takes the place of. Reverted first, so the Ask Vision pair below still matches its exact string.
+   [" canOpen={workspace=>canOpenWorkspace(session,workspace)&&(!fleetOnly||fleetWorkspaces.includes(workspace))}",""],
+   ["import {can,canOpenWorkspace} from './cosCapabilities';\n","import {can} from './cosCapabilities';\n"],
+   ["{fleetOnly&&!dailyOnly?[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'IT overview',workspace:'IT Dashboard'},{label:'Tech Checks',workspace:'Tech Check'}].filter(area=>fleetWorkspaces.includes(area.workspace))","{fleetOnly||dailyOnly?(dailyOnly?[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'Camera Health',workspace:'Camera Health'}]:[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'IT overview',workspace:'IT Dashboard'},{label:'Tech Checks',workspace:'Tech Check'}]).filter(area=>!fleetOnly||fleetWorkspaces.includes(area.workspace))"],
    // Ask Vision button (18 Dec 2026, James: "center of COS"): the openVision callback and the one prop it adds to each navigation. Reverted before the pinned baseline check.
    ["  // Ask Vision button (18 Dec 2026, James: \"center of COS\"): the full Ask Vision page, over COS (visionDoor.ts).\n  const openVision=useCallback(()=>{openAskVision();},[]);\n",""],
    ["import {openAskVision} from './visionDoor';\n",""],

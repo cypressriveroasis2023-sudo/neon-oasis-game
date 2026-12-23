@@ -17,7 +17,10 @@ test('mobile exposes four destinations plus the existing More dialog button',()=
  assert.deepEqual(approvedPrimaryAreas.filter(x=>x.workspace!=='Operations').map(x=>x.label),['Fleet','Boards','Tech Check','Team']);
  assert.match(source('ApprovedCosNavigation.tsx'),/!mobile\|\|area.workspace!=='Operations'/);
  // 6 Dec 2026: the phone bar also gets Victron Power for someone who may read it (James: "I have to hunt it").
- assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile powerAvailable=\{!!session&&fleetVrmReadAllowed\(session\)\} onVision=\{openVision\}\/>/);
+ // 23 Dec 2026: canOpen, so a tech's bar leaves out an area they may not open (James: COS on Victor's phone
+ // "like mine minus the owner app controls"). The four destinations above are what the owner still sees.
+ assert.match(app,/<ApprovedCosNavigation active=\{active\} navigate=\{navigate\} mobile powerAvailable=\{!!session&&fleetVrmReadAllowed\(session\)\} onVision=\{openVision\} canOpen=\{workspace=>canOpenWorkspace\(session,workspace\)&&\(!fleetOnly\|\|fleetWorkspaces\.includes\(workspace\)\)\}\/>/);
+ assert.match(source('ApprovedCosNavigation.tsx'),/\(!canOpen\|\|canOpen\(area\.workspace\)\)/);
  // 18 Dec 2026: the Ask Vision button (James: "center of COS") opens the full page.
  // The app runs in a frame two folders below the Tech Check page, so the link is built from there and opens in the whole window (18 Dec: a bare 'ask-vision.html' was a 404).
  assert.ok(app.includes("const openVision=useCallback(()=>{openAskVision();},[]);"));
