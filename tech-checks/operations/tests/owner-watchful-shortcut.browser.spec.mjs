@@ -96,7 +96,9 @@ for (const account of [
     await expect.poll(() => frame.locator('body').evaluate(() => location.hash)).toBe('#fleet-dashboard');
     if (page.viewportSize().width <= 700) await frame.getByRole('button', {name: 'More', exact: true}).click();
     const nav=frame.getByRole('navigation',{name:'COS Operations',exact:true});
-    await expect(nav.getByRole('button')).toHaveCount(6);
+    // 7 since 23 Dec 2026: the COS Board joined a tech's menu (James: COS on Victor's phone
+    // "like mine minus the owner app controls"). Watchful is still absent, which is the point here.
+    await expect(nav.getByRole('button')).toHaveCount(7);
     await expect(nav.getByRole('button',{name:'Fleet Dashboard',exact:true})).toBeVisible();
     await expect(nav.getByRole('button',{name:'Camera Health',exact:true})).toBeVisible();
     await expect(frame.getByRole('button',{name:'Register in COS inventory →',exact:true})).toHaveCount(0);
