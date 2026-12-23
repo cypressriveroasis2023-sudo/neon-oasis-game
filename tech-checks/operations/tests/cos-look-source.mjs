@@ -52,6 +52,14 @@ export function beforeCosLookSource(name,source){
    ["import HolidayCalendar from './HolidayCalendar';\n",""],
    ["  Holidays:'Holidays through the year: customer emails after your OK, then Watchful and the cameras by themselves.',\n",""],
    ["        :active==='Holidays'?<HolidayCalendar owner={session?.role==='Owner'}/>\n",""],
+   // Needs you (23 Dec 2026, James: "let's do all upgrades", one list of everything waiting on him): its import, its description and the one line that draws it.
+   ["import NeedsYouDesk from './NeedsYouDesk';\n",""],
+   ["  'Needs You':'Everything waiting on you, most urgent first: down units, tech help, PO requests, investigations, holiday emails, handoffs and the Fix list.',\n",""],
+   ["        :active==='Needs You'?<NeedsYouDesk owner={session?.role==='Owner'} navigate={navigate}/>\n",""],
+   // Jobs and POs (23 Dec 2026, upgrades 2 and 3: IT jobs on the phone and PO requests): its import, its description and the one line that draws it.
+   ["import WorkDesk from './WorkDesk';\n",""],
+   ["  'Work Desk':'Put jobs on a tech\\u2019s phone, answer help requests and approve PO requests.',\n",""],
+   ["        :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>\n",""],
   ]){
    assert.equal(source.split(from).length-1,1,'exact Owner shortcut change');
    source=source.replace(from,to);
