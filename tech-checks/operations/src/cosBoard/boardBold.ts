@@ -62,7 +62,7 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Before it went offline/, '#ff7a3d', 'hist'],
   /* box headers across the board's tabs (James, 11 Dec 2026: "make it all look the same") */
   [/^(Truck inspections|Tech check)/, '#2fd3a6', 'check'],
-  [/^(What is on each truck|Truck standard|Units)/, '#d8bf8a', 'shop'],
+  [/^(What is on each truck|Truck standard|Truck inventory|Units)/, '#d8bf8a', 'shop'],
   [/^SIM/, '#22c3e6', 'chip'],
   [/^What's going on/, '#ff7a80', 'alert'],
   [/^(Sent to IT|Waiting on vendor)/, '#2fd3a6', 'mail'],
