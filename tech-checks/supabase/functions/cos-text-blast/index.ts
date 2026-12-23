@@ -10,6 +10,8 @@
 //             number is not texted twice in ten minutes, never before 8 AM or after 9 PM Central, 40 texts a send and
 //             300 a day at most.
 //   optout    puts a number on the off-the-list list, or takes it off.
+//   test      one text of the message to the Owner's own test number (secret COS_TEXT_TEST_NUMBER), so he can see
+//             what a customer would get. The request cannot name a number. Not counted, not kept.
 // COS keeps no phone number and no message text: a number is kept only as a keyed hash plus its last four digits.
 // The only calls out are GETs to Watchful, GET /api/v2/numbers and POST /api/v2/sms at Dialpad.
 import { signIn } from '../cos-sd-check/watchful.ts';
@@ -20,6 +22,8 @@ const ADMIN = 'https://api.admin.watchful.cloud/', TENANT = 'fa90f66b-5a94-4dbd-
 const DIALPAD = 'https://dialpad.com/api/v2/';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io']);
 const dialpadKey = () => (Deno.env.get('DIALPAD_API_KEY') ?? '').trim();
+const testNumber = () => e164(Deno.env.get('COS_TEXT_TEST_NUMBER') ?? '');
+let lastTest = 0;
 
 function headers(request: Request): Headers {
   const h = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -143,7 +147,7 @@ Deno.serve(async (request) => {
         numbers(), sites().then((s) => ({ sites: s }), (e) => ({ error: String((e as Error).message).slice(0, 120) })),
         rpc('cos_text_optouts_v1', {}), rpc('cos_text_recent_v1', {})]);
       return reply(request, { ok: true, dialpad: pad, sites: 'sites' in list ? list.sites : null, sitesError: 'error' in list ? list.error : undefined,
-        templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS } });
+        templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS }, test: testNumber() ? { last4: testNumber()!.slice(-4) } : null });
     }
 
     if (ask.action === 'contacts') {
@@ -160,6 +164,24 @@ Deno.serve(async (request) => {
       const hash = ask.hash || await hashOf(ask.phone);
       const result = await rpc('cos_text_optout_set_v1', { p_hash: hash, p_last4: ask.last4, p_label: ask.label, p_reason: ask.reason, p_on: ask.on, ...who });
       return result?.ok ? reply(request, { ok: true, hash, off: ask.on, optouts: await rpc('cos_text_optouts_v1', {}) }) : reply(request, { error: 'That could not be saved.' }, 409);
+    }
+
+    if (ask.action === 'test') {
+      const to = testNumber();
+      if (!to) return reply(request, { error: 'No test number is set on COS (Tech Check secret COS_TEXT_TEST_NUMBER).' }, 409);
+      const wrong = textProblem(ask.text);
+      if (wrong) return reply(request, { error: wrong }, 400);
+      if (Date.now() - lastTest < 15_000) return reply(request, { error: 'A test just went. Wait a few seconds.' }, 429);
+      const pad = await numbers();
+      if (!pad.ready) return reply(request, { error: pad.error || 'Dialpad is not ready.' }, 503);
+      if (!pad.numbers.some((n) => n.number === ask.from)) return reply(request, { error: 'That sending number is not one of your Dialpad numbers.' }, 400);
+      lastTest = Date.now();
+      try {
+        const r = await dialpad('POST', 'sms', '', { from_number: ask.from, to_numbers: [to], text: finalText(ask.text, 'your site') });
+        if (r.ok) return reply(request, { ok: true, test: { state: 'sent', last4: to.slice(-4) } });
+        const said = (await r.text().catch(() => '')).replace(/\+?\d[\d\s().-]{8,}\d/g, '[number]').replace(/\s+/g, ' ').slice(0, 140);
+        return reply(request, { ok: true, test: { state: 'failed', last4: to.slice(-4), error: `Dialpad answered ${r.status}${said ? ': ' + said : ''}` } });
+      } catch { return reply(request, { ok: true, test: { state: 'failed', last4: to.slice(-4), error: 'Dialpad did not answer. It may still have gone.' } }); }
     }
 
     // send

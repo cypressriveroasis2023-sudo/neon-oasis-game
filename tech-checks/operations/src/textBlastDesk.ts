@@ -35,3 +35,10 @@ export async function setTextOptout(o: {on: boolean; hash?: string; last4?: stri
   const r = await call({action: 'optout', ...o});
   return r.ok ? {ok: true, data: parseOptouts((r.data as {optouts?: unknown}).optouts)} : r;
 }
+/** One text of the message to the Owner's own test number. The server knows the number; this call cannot name one. */
+export async function sendTestText(t: {from: string; text: string}): Promise<TextAnswer<{sent: boolean; last4: string; error: string}>> {
+  const r = await call({action: 'test', ...t}, 45000);
+  if (!r.ok) return r;
+  const j = (r.data as {test?: {state?: unknown; last4?: unknown; error?: unknown}}).test;
+  return j ? {ok: true, data: {sent: j.state === 'sent', last4: typeof j.last4 === 'string' ? j.last4.slice(0, 4) : '', error: typeof j.error === 'string' ? j.error.slice(0, 200) : ''}} : {ok: false, error: 'The test came back in a shape COS does not know.', status: 200};
+}

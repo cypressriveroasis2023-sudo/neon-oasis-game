@@ -22,6 +22,7 @@ async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true
       if(b.action==='setup')return route.fulfill({headers,json:setup({optouts:optouts(),...over})});
       if(b.action==='contacts'){const all=people(),out={};for(const s of b.sites)if(all[s])out[s]=all[s].map(p=>({...p,off:!!p.hash&&state.off.has(p.hash)}));return route.fulfill({headers,json:{ok:true,contacts:out}});}
       if(b.action==='optout'){const h=b.hash||H('f');b.on?state.off.add(h):state.off.delete(h);return route.fulfill({headers,json:{ok:true,hash:h,off:b.on,optouts:optouts()}});}
+      if(b.action==='test')return route.fulfill({headers,json:over.testAnswer??{ok:true,test:{state:'sent',last4:'0199'}}});
       if(b.action==='send'){
         if(sendStatus!==200)return route.fulfill({status:sendStatus,headers,json:{error:'Texts go out 8 AM to 9 PM Central only. Nothing was sent.'}});
         const all=people(),names={[U(1)]:'Sample Landing',[U(2)]:'Sample Tower'};
@@ -151,4 +152,36 @@ test('an IT sign-in never gets the tool, and nothing is read',async({page})=>{
   await page.waitForLoadState('networkidle');
   await expect(app.locator('.tbd')).toHaveCount(0);
   expect(state.calls).toEqual([]);
+});
+
+test('a test goes to the Owner\u2019s own phone: one tap, no site, and the request names no number to send to',async({page},info)=>{
+  const {app,state}=await mount(page);
+  const tool=app.getByRole('region',{name:'Text customers',exact:true});
+  const button=tool.getByRole('button',{name:'Send a test to my phone (ends 0199)'});
+  await expect(button).toBeDisabled();
+  await expect(tool.locator('.tbd-test-say')).toHaveText('Pick a message first.');
+  await tool.getByRole('button',{name:'Tech on the way',exact:true}).click();
+  await expect(tool.locator('.tbd-test-say')).toHaveText('Pick the number to send from.');
+  await tool.getByLabel('Send from').selectOption('+17135550100');
+  await expect(tool.locator('.tbd-test-say')).toHaveText('Only your phone gets it. No customer is texted.');
+  await button.click();
+  await expect(tool.locator('.tbd-test-say')).toHaveText('Test sent to your phone (ends 0199). It should arrive in under a minute.');
+  const tests=state.calls.filter(c=>c.action==='test');
+  expect(tests).toEqual([{action:'test',from:'+17135550100',text:'Cameras Onsite: a technician is on the way to {site} today.'}]);
+  expect(state.calls.filter(c=>c.action==='send')).toEqual([]);          // no customer send
+  await expect(tool.locator('.tbd-go')).toBeDisabled();                   // and the customer send still waits for a site
+  await tool.locator('[data-section="send"]').scrollIntoViewIfNeeded();await fits(app);await shot(page,info,'text-customers-test');
+  expect(state.errors).toEqual([]);
+});
+
+test('no test number on COS: no test button; a refused test says why',async({page})=>{
+  const a=await mount(page,{over:{test:null}});
+  await expect(a.app.getByRole('region',{name:'Text customers',exact:true}).locator('.tbd-test')).toHaveCount(0);
+  const b=await mount(page,{over:{testAnswer:{ok:true,test:{state:'failed',last4:'0199',error:'Dialpad answered 400: number cannot receive texts'}}}});
+  const tool=b.app.getByRole('region',{name:'Text customers',exact:true});
+  await tool.getByRole('button',{name:'Unit down',exact:true}).click();
+  await tool.getByLabel('Send from').selectOption('+17135550100');
+  await tool.getByRole('button',{name:/Send a test to my phone/}).click();
+  await expect(tool.locator('.tbd-test-say')).toHaveText('Test not sent: Dialpad answered 400: number cannot receive texts');
+  await expect(tool.locator('.tbd-test-say')).toHaveAttribute('data-tone','bad');
 });
