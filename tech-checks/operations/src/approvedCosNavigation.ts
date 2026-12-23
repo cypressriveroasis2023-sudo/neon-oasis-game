@@ -40,7 +40,8 @@ export function approvedWorkspaceLabel(workspace:string, fallback=workspace):str
 // The tools in daily use come first and stand open. The older screens are kept, folded below them and found by search.
 export const approvedToolGroups = [
   // Holiday calendar (20 Dec 2026, James: "an area with a calendar where we can set holidays through out the year").
-  {label:'In use', items:['Watchful setup check','Holidays','Unit Tracker','InHand Routers','Victron VRM']},
+  // Needs you (23 Dec 2026, James: "let's do all upgrades"): one list of everything waiting on the owner. Last here so the tools before it keep their places.
+  {label:'In use', items:['Watchful setup check','Holidays','Unit Tracker','InHand Routers','Victron VRM','Needs You']},
   {label:'Older screens', items:['Camera Health','Units On Hand','Equipment','Today','Handoffs','Owner Review']},
 ] as const;
 export function visibleApprovedTools(items:readonly string[],trackerVisible:boolean):string[] {

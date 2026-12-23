@@ -1,4 +1,5 @@
 import {readPulse} from "./cameraPulse";
+import {noteBoardCount} from './needsYou';
 import {valarmByProduct} from './valarmPreview';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {api, openLegacy} from './api';
@@ -457,6 +458,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       },
       // Down alerts (James, 6 Dec): what the down-unit email watch knows now. Owner and IT only.
       loadDown: () => readDownAlerts(),
+      // Needs you (James, 23 Dec 2026): the board's own count, kept in memory for the owner's list. Nothing is sent.
+      onCount: (count: unknown) => noteBoardCount(count),
       alertMail,
       // SD cards (James, 11 Dec 2026): the overnight SD card check. Owner and IT only.
       loadSd: (day?: string) => readSdCards(undefined, undefined, day),

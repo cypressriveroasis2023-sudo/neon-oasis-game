@@ -1,0 +1,32 @@
+/* Needs you (23 Dec 2026). COS graphite cards with champagne edges, like the Holiday calendar. Red = now, amber =
+   today, grey-blue = good to know. Phone: one column of big cards. Desk (900px+): two columns. */
+.nyd{--ny-ink:var(--cos-ink,#f6f0e4);--ny-mute:var(--cos-mute,#98a1b0);--ny-lux:var(--cos-lux,#d8bf8a);--ny-edge:var(--cos-lux-faint,rgba(216,191,138,.14));
+  --ny-bad:#ff5a47;--ny-warn:#f0b440;--ny-info:#7fa8d8;color:var(--ny-ink);display:flex;flex-direction:column;gap:14px;padding:4px 0 28px}
+.nyd button{font:inherit;cursor:pointer}
+.nyd-hero{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--cos-card,#10131a);border:1px solid var(--ny-edge);
+  border-radius:var(--cos-radius,16px);padding:18px 20px}
+.nyd-hero-act{border-color:rgba(255,90,71,.5);box-shadow:0 0 0 1px rgba(255,90,71,.18) inset}
+.nyd-hero h2{margin:0;font-size:26px;line-height:1.2;font-weight:600;color:var(--ny-ink)}
+.nyd-hero p{margin:6px 0 0;color:var(--ny-mute);font-size:14px}
+.nyd-refresh{border-radius:12px;min-height:44px;padding:0 18px;font-weight:600}
+.nyd-refresh:disabled{opacity:.6}
+.nyd-unread{margin:0;padding:12px 14px;border-radius:12px;background:rgba(240,180,64,.12);border:1px solid rgba(240,180,64,.45);font-size:14px;line-height:1.45}
+.nyd-quiet{margin:0;color:var(--ny-mute);font-size:15px;line-height:1.5}
+.nyd-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.nyd-card{position:relative;background:var(--cos-card,#10131a);border:1px solid var(--ny-edge);border-left:5px solid var(--ny-info);border-radius:var(--cos-radius,16px);
+  padding:16px 16px 14px 18px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.nyd-card.nyd-bad{border-left-color:var(--ny-bad)}
+.nyd-card.nyd-warn{border-left-color:var(--ny-warn)}
+.nyd-tone{align-self:flex-start;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--ny-info)}
+.nyd-bad .nyd-tone{color:var(--ny-bad)}
+.nyd-warn .nyd-tone{color:var(--ny-warn)}
+.nyd-card h3{margin:0;font-size:19px;line-height:1.25;font-weight:600;color:var(--ny-ink);overflow-wrap:anywhere}
+.nyd-detail{margin:0;color:var(--ny-mute);font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.nyd-todo{margin:2px 0 0;font-size:15px;line-height:1.45}
+.nyd-todo b{color:var(--ny-lux)}
+/* Button colours come from the COS theme: its main button for a card that needs him, its quiet button for good-to-know. */
+.nyd-go{align-self:stretch;margin-top:8px;min-height:48px;border-radius:12px;font-weight:700;font-size:16px}
+@media (min-width:900px){
+  .nyd-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nyd-go{align-self:flex-start;padding:0 22px}
+}
