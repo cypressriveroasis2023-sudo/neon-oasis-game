@@ -60,6 +60,10 @@ export function beforeCosLookSource(name,source){
    ["import WorkDesk from './WorkDesk';\n",""],
    ["  'Work Desk':'Put jobs on a tech\\u2019s phone, answer help requests and approve PO requests.',\n",""],
    ["        :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>\n",""],
+   // New install (23 Dec 2026, upgrade 8): one import, one description, one render line.
+   ["import NewInstallDesk from './NewInstallDesk';\n",""],
+   ["  'New install':'Read the signed customer form, see what is missing, and put the prep job on a tech\\u2019s phone.',\n",""],
+   ["        :active==='New install'?<NewInstallDesk owner={session?.role==='Owner'}/>\n",""],
    // Idle SIMs (23 Dec 2026, upgrade 7): one import, one description, one render line.
    ["import SimIdleDesk from './SimIdleDesk';\n",""],
    ["  'Idle SIMs':'Routers dark 14 days or more, sorted by where the unit is: the SIMs to cancel or keep.',\n",""],
