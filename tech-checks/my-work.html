@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>My work · Cameras Onsite</title><link rel="icon" href="./techcheck-eye-favicon-32.png">
+<!-- My work (James Martin, 23 Dec 2026, "Okay let's do all upgrades"). A tech's own page, on their Tech Check sign-in:
+     IT jobs for today (Done / Not done / Need manager help; what is not finished carries over by itself) and PO requests
+     (ask, James approves, the number shows here). Phone first: one thing at a time, big buttons. Nothing is kept in the
+     browser; everything is read from and saved by Tech Check's cos-work-desk function. -->
+<style>
+  :root{--bg:#07090d;--card:#10131a;--edge:rgba(216,191,138,.16);--ink:#f6f0e4;--mute:#98a1b0;--lux:#d8bf8a;--red:#d01a00;--ok:#39b36b;--warn:#f0b440;--bad:#ff5a47;color-scheme:dark}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Open Sans",Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%}
+  button,input,textarea{font:inherit;color:inherit}
+  .top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:#000;border-bottom:1px solid var(--edge)}
+  .top a{color:var(--ink);text-decoration:none;font-weight:700;min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border:1px solid var(--edge);border-radius:12px;background:#141820}
+  .top strong{font-size:18px;letter-spacing:.02em}
+  .top small{display:block;color:var(--lux);font-size:11px;letter-spacing:.18em}
+  main{max-width:1100px;margin:0 auto;padding:16px 14px calc(40px + env(safe-area-inset-bottom))}
+  .gate,.note{background:var(--card);border:1px solid var(--edge);border-radius:16px;padding:16px;margin:0 0 14px}
+  .note.bad{border-color:rgba(255,90,71,.55);background:rgba(208,26,0,.14)}
+  .note.good{border-color:rgba(57,179,107,.5);background:rgba(57,179,107,.12)}
+  .tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 16px}
+  .tabs button{min-height:56px;border-radius:14px;border:1px solid var(--edge);background:#141820;font-weight:700;font-size:17px;cursor:pointer}
+  .tabs button[aria-pressed=true]{background:linear-gradient(180deg,#f0dcae,#d8bf8a 55%,#b99a5c);color:#1b1408;border-color:transparent}
+  .tabs b{display:inline-block;min-width:24px;margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--red);color:#fff;font-size:13px}
+  h1{font-size:24px;margin:0 0 4px;font-weight:600}
+  h2{font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--lux);margin:22px 0 10px;font-weight:600}
+  .lead{color:var(--mute);margin:0 0 14px}
+  .list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+  .card{background:var(--card);border:1px solid var(--edge);border-left:5px solid var(--lux);border-radius:16px;padding:16px;min-width:0}
+  .card.missed{border-left-color:var(--bad)} .card.carried{border-left-color:var(--warn)} .card.sent{border-left-color:var(--ok)}
+  .card h3{margin:0 0 4px;font-size:20px;line-height:1.25;overflow-wrap:anywhere}
+  .tags{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+  .tag{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:#1b212c;color:var(--mute)}
+  .tag.missed{background:rgba(255,90,71,.18);color:var(--bad)} .tag.carried{background:rgba(240,180,64,.16);color:var(--warn)} .tag.sent{background:rgba(57,179,107,.16);color:var(--ok)}
+  dl{margin:8px 0 0} dt{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--lux);margin-top:10px} dd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .big{min-height:60px;border-radius:14px;border:2px solid var(--edge);background:#141820;font-weight:800;font-size:18px;cursor:pointer}
+  .big.yes{border-color:rgba(57,179,107,.6)} .big.no{border-color:rgba(240,180,64,.6)}
+  .big[aria-pressed=true].yes{background:var(--ok);color:#04130a;border-color:var(--ok)} .big[aria-pressed=true].no{background:var(--warn);color:#1b1408;border-color:var(--warn)}
+  .gold{width:100%;min-height:58px;margin-top:14px;border:0;border-radius:14px;font-weight:800;font-size:18px;cursor:pointer;background:linear-gradient(180deg,#f0dcae,#d8bf8a 55%,#b99a5c);color:#1b1408}
+  .gold:disabled,.big:disabled{opacity:.55}
+  .quiet{min-height:46px;padding:0 16px;border-radius:12px;border:1px solid var(--edge);background:#141820;font-weight:700;cursor:pointer}
+  label{display:block;font-weight:700;margin:14px 0 6px}
+  textarea,input[type=text],input[type=number]{width:100%;background:#0a0d12;border:1px solid var(--edge);border-radius:12px;padding:12px;font-size:17px}
+  textarea{min-height:150px;resize:vertical}
+  .count{display:block;text-align:right;color:var(--mute);font-size:12px;margin-top:3px}
+  .po-num{font-size:34px;font-weight:800;letter-spacing:.02em;color:var(--lux);margin:4px 0}
+  .empty{color:var(--mute);padding:8px 2px}
+  [hidden]{display:none!important}
+  @media (min-width:900px){.list{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs{max-width:520px}.gold{width:auto;padding:0 34px}}
+</style></head>
+<body>
+<header class="top"><a href="./" aria-label="Back to Tech Check">‹ Tech Check</a><div><strong>My work</strong><small>CAMERAS ONSITE</small></div></header>
+<main id="main">
+  <div id="gate" class="gate" role="status">Checking your sign-in…</div>
+  <section id="work" hidden>
+    <nav class="tabs" aria-label="My work"><button type="button" id="tabJobs" aria-pressed="true">My jobs</button><button type="button" id="tabPos" aria-pressed="false">POs</button></nav>
+    <div id="msg" class="note" role="status" hidden></div>
+    <section id="jobs" aria-label="My jobs"></section>
+    <section id="pos" aria-label="Purchase orders" hidden></section>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
+<script src="./my-work.js?v=work-20261223" defer></script>
+</body></html>

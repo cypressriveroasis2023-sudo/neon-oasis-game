@@ -13,7 +13,7 @@ const holiday = (o = {}) => ({label: 'memorial_day_2027', name: 'Memorial Day', 
 const kase = (o = {}) => ({id: 'a', title: 'Synthetic case', revision: 1, status: 'running', stage: 'Collecting', progress: 10, created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', ...o});
 const gaps = (o = {}) => ({enforced: true, noHandoff: [], loaded: [], late: [], returns: [], selftest: null, ...o});
 const manager = (o = {}) => ({day: '2026-12-23', at: '2026-12-23T15:00:00Z', techs: [], it: [], exchanges: [], gaps: gaps(), sims: null, standard: null, ...o});
-const all = (o = {}) => ({board: board(), holidays: {today: '2026-12-23', holidays: []}, cases: [], manager: manager(), fixHolds: 0, ...o});
+const all = (o = {}) => ({board: board(), holidays: {today: '2026-12-23', holidays: []}, cases: [], manager: manager(), fixHolds: 0, desk: {jobs: [], pos: []}, ...o});
 
 test('nothing waiting is only said when every source answered', () => {
   const clear = needList(all(), now);
@@ -78,10 +78,26 @@ test('the board count is cleaned on the way in and kept in memory only', () => {
 });
 
 test('Needs you is a More tool with its own address, and the tools before it keep their places', () => {
-  assert.deepEqual(approvedToolGroups[0].items, ['Watchful setup check', 'Holidays', 'Unit Tracker', 'InHand Routers', 'Victron VRM', 'Needs You']);
+  assert.deepEqual(approvedToolGroups[0].items, ['Watchful setup check', 'Holidays', 'Unit Tracker', 'InHand Routers', 'Victron VRM', 'Needs You', 'Work Desk']);
   assert.equal(workspaceLabel('Needs You'), 'Needs you');
   assert.ok(hiddenWorkspaces.includes('Needs You'));
   assert.equal(workspaceGroups.flatMap(g => g.items).includes('Needs You'), false);
   assert.equal(workspaceHash({workspace: 'Needs You', jobId: '', detail: false}), '#needs-you');
   assert.equal(readWorkspaceRoute('#needs-you').workspace, 'Needs You');
+});
+
+test('tech help requests, PO requests and unreported jobs come from Jobs and POs', () => {
+  const job = (o = {}) => ({id: 'j1', tech_id: 't', tech: 'Synthetic IT', title: 'Spotter 900 recorder', problem: '', do_today: 'x', unit: '', status: 'open', created_at: '2026-12-22T15:00:00Z', closed_at: null, last: null, today: null, missed: false, carried: true, helpOpen: null, ...o});
+  const po = (o = {}) => ({id: 'p1', who: 'Synthetic Service', vendor: 'Home Depot', what: '2x conduit', amount_limit: 150, unit: '', status: 'asked', po_number: null, decided_at: null, decision_note: null, created_at: '2026-12-23T15:00:00Z', line: '', ...o});
+  const list = needList(all({desk: {
+    jobs: [job({helpOpen: {id: 'r1', need_text: 'The recorder password'}}), job({id: 'j2', missed: true}), job({id: 'j3', missed: true}), job({id: 'j4', status: 'done', missed: true, helpOpen: {id: 'r9', need_text: 'old'}})],
+    pos: [po(), po({id: 'p2', status: 'approved', po_number: 11400})]}}), now);
+  assert.deepEqual(list.items.map(i => [i.id, i.tone]), [['help:r1', 'bad'], ['po:p1', 'warn'], ['report:Synthetic IT', 'warn']]);
+  assert.equal(list.items[0].title, 'Synthetic IT needs your help');
+  assert.equal(list.items[1].detail, 'Home Depot \u00b7 up to $150.00 \u00b7 2x conduit');
+  assert.equal(list.items[2].title, 'Synthetic IT did not report on 2 jobs last workday');
+  for (const item of list.items) assert.equal(item.go.workspace, 'Work Desk');
+  // Not read is named; not there yet (before the function is deployed) is neither a card nor a failed read.
+  assert.deepEqual(needList(all({desk: null}), now).unread, ['Jobs and POs']);
+  assert.deepEqual(needList(all({desk: undefined}), now).unread, []);
 });

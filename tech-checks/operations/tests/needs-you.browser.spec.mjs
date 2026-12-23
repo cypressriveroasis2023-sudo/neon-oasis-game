@@ -9,7 +9,7 @@ const H=(o)=>({label:'mlk_day_2027',name:'Martin Luther King Jr. Day',holiday_da
   counts:{sites:84,sent:0,left_out:5,answered:0,waiting:84,closed:0,normal:0,own_times:0},...o});
 const C=(o)=>({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',title:'Synthetic gate case',revision:2,status:'needs_input',stage:'Waiting',progress:40,created_at:'2026-12-23T10:00:00Z',updated_at:'2026-12-23T11:00:00Z',question:'Which gate?',...o});
 
-async function mount(page,{role='owner',cases=[C({}),C({id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',title:'Synthetic yard case',status:'ready',question:undefined})],holidays=[H({})],fix={contract:'COS_FIX_LIST_V1',mhelpHolds:[{productId:'5',unitNumber:'SYNTHETIC 900',category:'Spotter',placement:'FIELD',customer:'Synthetic'}],recent:[]},casesStatus=200,ownerOnly=true}={}) {
+async function mount(page,{role='owner',cases=[C({}),C({id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',title:'Synthetic yard case',status:'ready',question:undefined})],holidays=[H({})],fix={contract:'COS_FIX_LIST_V1',mhelpHolds:[{productId:'5',unitNumber:'SYNTHETIC 900',category:'Spotter',placement:'FIELD',customer:'Synthetic'}],recent:[]},casesStatus=200,ownerOnly=true,desk={jobs:[{id:'j1',tech_id:'t',tech:'Synthetic IT',title:'Spotter 900 recorder',problem:'',do_today:'x',unit:'',status:'open',created_at:'2026-12-22T15:00:00Z',closed_at:null,last:null,today:null,missed:false,carried:true,helpOpen:{id:'r1',day:'2026-12-23',result:'not_done',did:'d',left_text:'l',need_manager:true,need_text:'The recorder password',help_answered_at:null,help_answer:null}}],pos:[]}}={}) {
   const state={errors:[],writes:[]};
   page.on('pageerror',error=>state.errors.push(error.message));
   await page.route('**/*',async route=>{
@@ -19,13 +19,14 @@ async function mount(page,{role='owner',cases=[C({}),C({id:'bbbbbbbb-bbbb-4bbb-8
     const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, content-type'};
     if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
     const fn=url.pathname.split('/functions/v1/')[1]||'';
-    if(['holiday-cal','cos-investigations','cos-fix-list'].includes(fn)){
+    if(['holiday-cal','cos-investigations','cos-fix-list','cos-work-desk'].includes(fn)){
       const body=request.postDataJSON();
       // This screen only reads. Any other action is a failure of the test.
       // Opening the Holiday calendar from a card reads that holiday's detail: also a read.
       if(fn==='holiday-cal'&&body.action==='detail')return route.fulfill({headers,json:{ok:true,holiday:holidays.find(h=>h.label===body.label),sites:[]}});
-      if(!['list','read'].includes(body.action)){state.writes.push(fn+':'+body.action);return route.fulfill({status:400,headers,json:{ok:false,error:'Synthetic writes prohibited'}});}
+      if(!['list','read','jobs','pos'].includes(body.action)){state.writes.push(fn+':'+body.action);return route.fulfill({status:400,headers,json:{ok:false,error:'Synthetic writes prohibited'}});}
       if(fn==='holiday-cal')return route.fulfill({headers,json:{ok:true,today:'2026-12-23',holidays}});
+      if(fn==='cos-work-desk')return route.fulfill({headers,json:body.action==='jobs'?{ok:true,today:'2026-12-23',role:'owner',jobs:desk.jobs,techs:[]}:{ok:true,role:'owner',pos:desk.pos}});
       if(fn==='cos-investigations')return route.fulfill({status:casesStatus,headers,json:casesStatus===200?{cases}:{error:'down'}});
       return route.fulfill({headers,json:fix});
     }
@@ -46,15 +47,18 @@ const fits=async app=>{const g=await app.locator('.nyd').evaluate(e=>({w:documen
 test('one list, most urgent first, and a source that was not read is named',async({page},info)=>{
   const {app,state}=await mount(page);
   const list=app.getByRole('region',{name:'Needs you'});
-  await expect(list.getByRole('heading',{level:2})).toHaveText('3 things need you');
+  await expect(list.getByRole('heading',{level:2})).toHaveText('4 things need you');
   const cards=list.locator('.nyd-card');
-  await expect(cards).toHaveCount(4);
-  await expect(cards.nth(0)).toContainText('Investigation needs your answer');
-  await expect(cards.nth(0)).toContainText('Which gate?');
-  await expect(cards.nth(1)).toContainText('Report ready for your approval');
-  await expect(cards.nth(2)).toContainText('Martin Luther King Jr. Day: customer emails wait for your OK');
-  await expect(cards.nth(3)).toContainText('1 unit held on the Fix list');
-  for(let i=0;i<4;i++)await expect(cards.nth(i).locator('.nyd-todo')).toContainText('Do:');
+  await expect(cards).toHaveCount(5);
+  // A tech's help request (Jobs and POs) comes first.
+  await expect(cards.nth(0)).toContainText('Synthetic IT needs your help');
+  await expect(cards.nth(0)).toContainText('The recorder password');
+  await expect(cards.nth(1)).toContainText('Investigation needs your answer');
+  await expect(cards.nth(1)).toContainText('Which gate?');
+  await expect(cards.nth(2)).toContainText('Report ready for your approval');
+  await expect(cards.nth(3)).toContainText('Martin Luther King Jr. Day: customer emails wait for your OK');
+  await expect(cards.nth(4)).toContainText('1 unit held on the Fix list');
+  for(let i=0;i<5;i++)await expect(cards.nth(i).locator('.nyd-todo')).toContainText('Do:');
   // The board has not drawn in this test, so its down units are not claimed to be none.
   await expect(list.getByRole('alert')).toContainText('Could not read: Fleet board');
   // Buttons are big enough to tap on a phone.
@@ -67,7 +71,7 @@ test('one list, most urgent first, and a source that was not read is named',asyn
 });
 
 test('a card opens the tool that settles it, and a failed read is never "nothing waiting"',async({page})=>{
-  const {app,state}=await mount(page,{casesStatus:500,holidays:[H({})],fix:{contract:'COS_FIX_LIST_V1',mhelpHolds:[],recent:[]}});
+  const {app,state}=await mount(page,{casesStatus:500,holidays:[H({})],fix:{contract:'COS_FIX_LIST_V1',mhelpHolds:[],recent:[]},desk:{jobs:[],pos:[]}});
   const list=app.getByRole('region',{name:'Needs you'});
   await expect(list.getByRole('heading',{level:2})).toHaveText('1 thing needs you');
   await expect(list.getByRole('alert')).toContainText('Investigations');

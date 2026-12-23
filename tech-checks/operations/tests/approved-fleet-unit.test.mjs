@@ -96,7 +96,10 @@ for (const [name,sha] of Object.entries(expected)) test('unit presentation prese
  let bytes=restored===null?current:restored;
  if(name==='workspaceNavigation.ts'){
   for(const [after,before] of [
-   // Needs you (Dec. 23) is a More-only route as well. Reverse its three declarations first.
+   // Jobs and POs (Dec. 23) is a More-only route too. Reverse its three declarations first, then Needs you's.
+   ["'Holidays','Needs You','Work Desk','Dispatch'","'Holidays','Needs You','Dispatch'"],
+   ["'Needs You':'Needs you','Work Desk':'Jobs and POs',Jobs:","'Needs You':'Needs you',Jobs:"],
+   ["export const hiddenWorkspaces: string[] = ['Holidays','Needs You','Work Desk'];","export const hiddenWorkspaces: string[] = ['Holidays','Needs You'];"],
    ["'Victron VRM','Holidays','Needs You','Dispatch'","'Victron VRM','Holidays','Dispatch'"],
    ["Holidays:'Holiday calendar','Needs You':'Needs you',Jobs:","Holidays:'Holiday calendar',Jobs:"],
    ["export const hiddenWorkspaces: string[] = ['Holidays','Needs You'];","export const hiddenWorkspaces: string[] = ['Holidays'];"],
