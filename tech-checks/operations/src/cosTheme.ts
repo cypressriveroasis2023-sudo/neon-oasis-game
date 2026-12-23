@@ -14,18 +14,18 @@
 
 /** The values, as CSS custom properties. Use these, not raw colours, so every screen moves together. */
 export const COS_THEME_VARS = [
-  '--cos-lux:#9fb3cc',
-  '--cos-lux-strong:#dfe7f2',
-  '--cos-lux-soft:rgba(109,143,191,.34)',
-  '--cos-lux-faint:rgba(109,143,191,.14)',
+  '--cos-lux:#7fb0ff',
+  '--cos-lux-strong:#ffffff',
+  '--cos-lux-soft:rgba(74,134,255,.34)',
+  '--cos-lux-faint:rgba(74,134,255,.14)',
   '--cos-ink:#f1f4f8',
   '--cos-mute:#98a1b0',
   '--cos-hair:rgba(255,255,255,.07)',
-  '--cos-card:radial-gradient(130% 90% at 0% 0%,#0e1828 0%,#070b13 60%,#02050b 100%)',
-  '--cos-card-flat:#070b13',
+  '--cos-card:radial-gradient(130% 90% at 0% 0%,#12284a 0%,#0a1b33 60%,#061022 100%)',
+  '--cos-card-flat:#0a1b33',
   '--cos-card-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28)',
-  '--cos-gold-button:linear-gradient(180deg,#f4f7fb 0%,#9fb3cc 55%,#5c7fb0 100%)',
-  '--cos-gold-button-ink:#050a14',
+  '--cos-gold-button:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%)',
+  '--cos-gold-button-ink:#ffffff',
   '--cos-radius:16px',
 ].join(';');
 
@@ -37,7 +37,7 @@ export const COS_THEME_VARS = [
 export const COS_BOARD_THEME_CSS = `
 /* ---- COS look (from the Victron Power page, 28 Nov 2026) ---- */
 :host{${COS_THEME_VARS}}
-.cosb{--s1:#070b13;--s2:#0a1220;--s3:#0f1a2b;--line:var(--cos-lux-faint);--line2:rgba(109,143,191,.22);--rad:var(--cos-radius)}
+.cosb{--s1:#0a1b33;--s2:#0d2244;--s3:#0f1a2b;--line:var(--cos-lux-faint);--line2:rgba(74,134,255,.22);--rad:var(--cos-radius)}
 .top{background:linear-gradient(180deg,#0a0a0a,#000);border-bottom:1px solid var(--cos-lux-faint)}
 .eyebrow{color:var(--cos-lux);letter-spacing:.16em;text-transform:uppercase;font-size:11px}
 h1{letter-spacing:-.005em}
@@ -68,7 +68,7 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 .row .side small{color:var(--cos-mute)}
 .tag{background:transparent;border-color:var(--cos-lux-faint);color:var(--cos-mute)}
 /* A unit's card. */
-.panel{background:radial-gradient(900px 520px at 70% -10%,#0e1828 0%,transparent 60%),#07090d}
+.panel{background:radial-gradient(900px 520px at 70% -10%,#12284a 0%,transparent 60%),#07090d}
 .phead{background:linear-gradient(180deg,#0c1119,#080b11)}
 .phead h2{color:var(--cos-ink)}
 .box,.prow,.tcard,.hist li{background:var(--cos-card);border-color:var(--cos-lux-faint);border-radius:var(--cos-radius);box-shadow:var(--cos-card-edge)}

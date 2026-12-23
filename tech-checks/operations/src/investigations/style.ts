@@ -21,8 +21,8 @@ export const investigationsCSS=`
 .iv-main textarea{width:100%;box-sizing:border-box;display:block;resize:vertical;border:1px solid #46546a;border-radius:12px;padding:12px;background:#080d14;color:var(--tx);font:16px/1.5 var(--body)}
 .iv-main textarea::placeholder{color:#97a6bc}
 .iv-main :is(textarea,button,a,summary):focus-visible{outline:2px solid var(--cos-lux-strong,#ecd4a3);outline-offset:2px}
-.iv-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:44px;font:650 14.5px var(--body);background:#0a1220;color:var(--cos-ink,#f4f6fa);border-radius:11px;border:1px solid var(--cos-lux-soft,#455060);padding:10px 15px;text-align:center;cursor:pointer}
-.iv-btn.primary{background:var(--cos-gold-button,#e5c489);color:var(--cos-gold-button-ink,#191206);font-size:15px}
+.iv-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:44px;font:650 14.5px var(--body);background:#0d2244;color:var(--cos-ink,#f4f6fa);border-radius:11px;border:1px solid var(--cos-lux-soft,#455060);padding:10px 15px;text-align:center;cursor:pointer}
+.iv-btn.primary{background:var(--cos-gold-button,#e5c489);color:var(--cos-gold-button-ink,#ffffff);font-size:15px}
 .iv-btn.alt{border-color:#a04c54;color:#ffb5bf}
 .iv-btn:disabled,.iv-case:disabled{opacity:.56;cursor:default}
 .iv-main :is(.iv-btn,.iv-case):not(:disabled):hover{border-color:var(--cos-lux-strong,#ecd4a3);filter:brightness(1.08)}
@@ -92,7 +92,7 @@ export const investigationsCSS=`
 select.iv-input{appearance:auto}
 .iv-chip{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:6px 13px;border:1px solid #46546a;border-radius:999px;background:#10151d;color:#d8e1ee;font:650 14px var(--body);cursor:pointer}
 .iv-chip b{font-variant-numeric:tabular-nums;color:#97a6bc;font-weight:700}
-.iv-chip.on{background:var(--cos-gold-button,#e5c489);border-color:transparent;color:var(--cos-gold-button-ink,#191206)}
+.iv-chip.on{background:var(--cos-gold-button,#e5c489);border-color:transparent;color:var(--cos-gold-button-ink,#ffffff)}
 .iv-chip.on b{color:inherit}
 .iv-glance{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 0;padding:0}
 .iv-glance div{background:#0b111c;border:1px solid #334155;border-radius:11px;padding:9px 6px;text-align:center}

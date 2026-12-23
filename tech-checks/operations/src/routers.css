@@ -171,7 +171,7 @@
 .router-workspace .router-repair{
   width:min(500px,95vw);max-width:95vw;max-height:90vh;max-height:90dvh;margin:auto;
   overflow:auto;overscroll-behavior:contain;border:1px solid var(--cos-lux-soft);border-radius:20px;
-  padding:0 14px 14px;background:radial-gradient(900px 520px at 70% -10%,#0e1828,transparent 60%),#07090d;
+  padding:0 14px 14px;background:radial-gradient(900px 520px at 70% -10%,#12284a,transparent 60%),#07090d;
   color:var(--cos-ink);box-shadow:0 12px 60px #0009;scroll-padding-top:76px;
 }
 .router-workspace .router-repair[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}

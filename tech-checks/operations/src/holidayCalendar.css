@@ -1,6 +1,6 @@
 /* Holiday calendar (20 Dec 2026). COS graphite cards with champagne edges; red marks the holiday days, gold is the
    one button that needs James (Approve and send). Desk: month left, holiday right. Phone: stacked. */
-.hcal{--hc-red:#d01a00;--hc-ink:var(--cos-ink,#f1f4f8);--hc-mute:var(--cos-mute,#98a1b0);--hc-lux:var(--cos-lux,#9fb3cc);--hc-edge:var(--cos-lux-faint,rgba(109,143,191,.14));
+.hcal{--hc-red:#d01a00;--hc-ink:var(--cos-ink,#f1f4f8);--hc-mute:var(--cos-mute,#98a1b0);--hc-lux:var(--cos-lux,#7fb0ff);--hc-edge:var(--cos-lux-faint,rgba(74,134,255,.14));
   color:var(--hc-ink);display:flex;flex-direction:column;gap:14px;padding:4px 0 28px}
 .hcal button{font:inherit;cursor:pointer}
 .hcal-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
@@ -8,7 +8,7 @@
 .hcal-month-nav strong{font-size:20px;font-weight:500;min-width:150px;text-align:center}
 .hcal-month-nav button{background:#141820;border:1px solid var(--hc-edge);color:var(--hc-ink);border-radius:10px;min-width:40px;height:40px;font-size:20px}
 .hcal-month-nav .hcal-today{font-size:14px;padding:0 12px}
-.hcal-gold{background:var(--cos-gold-button,linear-gradient(180deg,#f4f7fb,#9fb3cc 55%,#5c7fb0))!important;background-color:#9fb3cc!important;color:var(--cos-gold-button-ink,#050a14)!important;border:0!important;border-radius:12px;padding:11px 18px;font-weight:700}
+.hcal-gold{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;background-color:#7fb0ff!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:0!important;border-radius:12px;padding:11px 18px;font-weight:700}
 .hcal-gold:disabled{opacity:.6}
 .hcal-note{margin:0;padding:10px 14px;border-radius:12px;background:rgba(76,175,80,.12);border:1px solid rgba(76,175,80,.35)}
 .hcal-note.bad{background:rgba(208,26,0,.14);border-color:rgba(208,26,0,.45)}
@@ -39,7 +39,7 @@
 .hcal-what{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 .hcal-what small{color:var(--hc-mute);font-size:13px;line-height:1.35}
 .hcal-chip{flex:none;font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
-.hcal-chip.grey{color:#9aa3b2}.hcal-chip.gold{color:#e6c977;background:rgba(109,143,191,.12)}.hcal-chip.blue{color:#8ec5ff}.hcal-chip.green{color:#7fdc8f}.hcal-chip.red{color:#ff8a78}
+.hcal-chip.grey{color:#9aa3b2}.hcal-chip.gold{color:#e6c977;background:rgba(74,134,255,.12)}.hcal-chip.blue{color:#8ec5ff}.hcal-chip.green{color:#7fdc8f}.hcal-chip.red{color:#ff8a78}
 .hcal-suggest{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
 .hcal-suggest span{color:var(--hc-mute);font-size:13px}
 .hcal-suggest button,.hcal-actions button:not(.hcal-gold),.hcal-picks button{background:#141820;border:1px solid var(--hc-edge);color:var(--hc-ink);border-radius:12px;padding:9px 13px;font-size:14px}
@@ -105,7 +105,7 @@
 #root#root .hcal .hcal-month-nav button,#root#root .hcal .hcal-suggest button,#root#root .hcal .hcal-actions button:not(.hcal-gold),#root#root .hcal .hcal-picks button{background:#141820!important;border:1px solid var(--hc-edge)!important;color:var(--hc-ink)!important;border-radius:12px!important}
 #root#root .hcal .hcal-picks button.on{border-color:var(--hc-lux)!important}
 #root#root .hcal .hcal-actions button.hcal-danger:not(.hcal-gold){color:#ff8a78!important;border-color:rgba(255,138,120,.4)!important}
-#root#root .hcal .hcal-gold{background:var(--cos-gold-button,linear-gradient(180deg,#f4f7fb,#9fb3cc 55%,#5c7fb0))!important;background-color:#9fb3cc!important;color:var(--cos-gold-button-ink,#050a14)!important;border:0!important;border-radius:12px!important}
+#root#root .hcal .hcal-gold{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;background-color:#7fb0ff!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:0!important;border-radius:12px!important}
 #root#root .hcal .hcal-day{background:rgba(255,255,255,.025)!important;border:1px solid transparent!important;color:var(--hc-ink)!important;border-radius:10px!important;padding:6px 7px!important;min-height:62px!important;font-weight:400!important;justify-content:flex-start!important;align-items:stretch!important}
 #root#root .hcal .hcal-day.win{background:rgba(208,26,0,.18)!important}
 #root#root .hcal .hcal-day.main{background:linear-gradient(160deg,rgba(208,26,0,.8),rgba(140,18,0,.7))!important}
@@ -120,7 +120,7 @@
 #root#root .hcal .hcal-form input{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
 @media (max-width:560px){#root#root .hcal .hcal-form fieldset.hcal-times{grid-template-columns:1fr}#root#root .hcal .hcal-form fieldset{grid-template-columns:1fr 1fr}}
 .hcal-warn{margin:4px 0 0;padding:10px 12px;border-radius:10px;background:rgba(208,26,0,.16);border:1px solid rgba(255,120,100,.45);color:#ffb4a6;font-size:14px}
-.hcal-warn.soft{background:rgba(109,143,191,.12);border-color:rgba(109,143,191,.4);color:#ecd9ae}
+.hcal-warn.soft{background:rgba(74,134,255,.12);border-color:rgba(74,134,255,.4);color:#ecd9ae}
 
 /* Camera and Watchful changes: the switch, its times, Check now and the results (21 Dec 2026). */
 .hcal-cams{border:1px solid var(--hc-edge);border-radius:14px;padding:12px 14px;margin:12px 0;background:rgba(255,255,255,.02)}
@@ -134,7 +134,7 @@
 .hcal-check{border-radius:14px;padding:12px 14px;margin:0 0 12px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--hc-edge)}
 .hcal-check.ok{border-color:rgba(127,220,143,.5);background:rgba(127,220,143,.06)}
 .hcal-check.bad{border-color:rgba(255,138,120,.55);background:rgba(255,138,120,.07)}
-.hcal-check.pending{border-color:rgba(109,143,191,.5);background:rgba(109,143,191,.06)}
+.hcal-check.pending{border-color:rgba(74,134,255,.5);background:rgba(74,134,255,.06)}
 .hcal-check>span{color:var(--hc-mute);font-size:14px}
 .hcal-problems{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
 .hcal-problems li{border-top:1px solid var(--hc-edge);padding-top:6px;display:flex;flex-direction:column;gap:2px;font-size:14px;min-width:0;overflow-wrap:anywhere}
