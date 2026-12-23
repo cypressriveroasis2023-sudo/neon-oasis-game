@@ -4,7 +4,6 @@ import {active, attention, CaseError, displayText, labels, readCases, readSites,
 import {CustomerReport, customerCopy, period, when} from './Report';
 import {Evidence, FootageSoFar} from './Evidence';
 import {SaveFile, fileName} from './saveFile';
-import {deskCaseAttachments,type DeskAttachment} from '../cameraDesk';
 import {linkedCase,forgetLinkedCase} from './link';
 import {centralParts,counts,elapsed,workingSince,filterCases,filters,formProblem,glance,groupGaps,matchSites,quickPick,quicks,requestsFor,sitesWindow,typedUnit,type Filter,type Site,type StartForm} from './caseTools';
 import {investigationsCSS} from './style';
@@ -63,26 +62,6 @@ function Review({item,save,busy,disabled,note,setNote}:ReviewProps){
   </section>;
 }
 
-// Owner-added original clips are separate from Vision's reviewed evidence.
-function DeskAttachments({id}:{id:string}){
-  const [files,setFiles]=useState<DeskAttachment[]|null>(null);
-  const [error,setError]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [playing,setPlaying]=useState('');
-  const load=async()=>{setBusy(true);setError('');setPlaying('');try{
-    const r=await deskCaseAttachments(id);if(r.ok)setFiles(r.data);else{setFiles(null);setError(r.error);}
-  }finally{setBusy(false);}};
-  return <section className="iv-card"><h3>Camera Desk attachments</h3>
-    <p className="iv-quiet">Owner-added original clips. These do not change the reviewed report.</p>
-    <button className="iv-btn" disabled={busy} onClick={()=>void load()}>{busy?'Loading…':files?'Refresh attachments':'View attachments'}</button>
-    {error&&<p className="iv-warning">{error}</p>}
-    {files?.length===0&&<p className="iv-quiet">No Camera Desk files attached.</p>}
-    {files?.map(c=><div className="iv-card" key={c.sha+'/'+c.cameraId+'/'+c.begin}><strong>{c.camera}</strong><p>{when(new Date(c.begin*1000).toISOString())} · {c.seconds}s</p>
-      {playing===c.sha+'/'+c.cameraId+'/'+c.begin?<video controls playsInline preload="metadata" src={c.url} style={{width:'100%',maxHeight:400}}/>:<button className="iv-btn" onClick={()=>setPlaying(c.sha+'/'+c.cameraId+'/'+c.begin)}>Play attachment</button>}
-      <SaveFile url={c.url} kind="video" label="Clip" name={fileName([c.camera,String(c.begin)],'video')}/>
-    </div>)}
-  </section>;
-}
 function Findings({item}:{item:Investigation}){
   const r=item.report;
   if(!r) return null;
@@ -180,7 +159,6 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
     {!past && item.status!=='ready' && <Review {...props}/>}
     <Findings item={item}/>
     {hasMedia && <div ref={evidence} className="iv-anchor">{soFar?<FootageSoFar item={item} working={working}/>:<Evidence item={item}/>}</div>}
-    {!past&&<DeskAttachments key={item.id} id={item.id}/>}
     <Sources item={item}/>
     {item.report && (past || item.status==='ready'||item.status==='approved') && <CustomerReport item={item}/>}
     {!past && item.status==='ready' && <div className="iv-anchor" ref={decision}><Review {...props}/></div>}

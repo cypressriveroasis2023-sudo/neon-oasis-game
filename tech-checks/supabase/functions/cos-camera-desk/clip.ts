@@ -250,5 +250,5 @@ export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number
     aus[i] = { ts: fixed[i], nals: [], key: a.key };   // the frame's data now lives only in the file
   }
   muxer.finalize();
-  return new Blob(pieces.sort((x, y) => x.pos - y.pos).map((p) => p.data.buffer instanceof ArrayBuffer ? p.data as BlobPart : new Uint8Array(p.data)), { type: "video/mp4" });
+  return new Blob(pieces.sort((x, y) => x.pos - y.pos).map((p) => p.data), { type: "video/mp4" });
 }

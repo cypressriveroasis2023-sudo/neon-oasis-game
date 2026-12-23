@@ -33,7 +33,6 @@ import { avcSize, hevcSize } from './sps.ts';
 import { cleanFrames, cleanWant, lookFor, lookForClaude } from './look.ts';
 import { alarmWindow, pickSite, siteAlarms, watchfulSites } from './alarms.ts';
 import { cameraFailure } from './errors.ts';
-import { issue, readReceipt, checkedFile, fitsCase, attachmentName, attachmentInfo, digest } from './receipt.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -50,7 +49,7 @@ function headers(request: Request): Headers {
   const origin = request.headers.get('Origin');
   if (origin && ORIGINS.has(origin)) {
     h.set('Access-Control-Allow-Origin', origin);
-    h.set('Access-Control-Allow-Headers', 'authorization, content-type, x-cos-receipt, x-cos-label, x-cos-case');
+    h.set('Access-Control-Allow-Headers', 'authorization, content-type');
     h.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
     h.set('Access-Control-Expose-Headers', 'x-clip');
     h.set('Vary', 'Origin');
@@ -58,7 +57,7 @@ function headers(request: Request): Headers {
   return h;
 }
 
-type Who = { id: string; email: string; role: "owner" | "it" | "check" };
+type Who = { id: string; email: string };
 /** Owner and IT only, active, not archived. */
 async function ownerOrIt(token: string): Promise<Who | null> {
   const user = await fetch(URL_ + '/auth/v1/user', { headers: { apikey: ANON || SERVICE, Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(10000) });
@@ -70,7 +69,7 @@ async function ownerOrIt(token: string): Promise<Who | null> {
   if (!rows.ok) return null;
   const list = await rows.json(), p = Array.isArray(list) ? list[0] : null;
   const ok = !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it');
-  return ok ? { id: u.id, email: typeof u.email === 'string' ? u.email.slice(0, 200) : '', role: p.role } : null;
+  return ok ? { id: u.id, email: typeof u.email === 'string' ? u.email.slice(0, 200) : '' } : null;
 }
 
 type Cam = { id: number; unit_key: string; device_name: string; device_model: string | null; device_serial: string | null; public_ip: string | null; source_metadata: any; activation_state: string | null };
@@ -144,23 +143,14 @@ async function driveFolder(tok: string, name: string, parent: string | null, pro
     body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', appProperties: prop, ...(parent ? { parents: [parent] } : {}) }) });
   return made.id as string;
 }
-async function driveSave(mp4: Blob, fileName: string, request: string, exactKey?: string) {
+async function driveSave(mp4: Blob, fileName: string, request: string) {
   const tok = await driveToken();
   const root = await driveFolder(tok, 'COS Footage', null, { cos: 'footage-root' });
   const sub = await driveFolder(tok, request, root, { cos: 'footage-request', req: request.slice(0, 100) });
-  if(exactKey) {
-    const found=await driveApi(tok,'https://www.googleapis.com/drive/v3/files?fields=files(id,webViewLink,size,sha256Checksum)&pageSize=1&q='+encodeURIComponent(`'${sub}' in parents and trashed=false and appProperties has { key='cosExact' and value='${exactKey}' }`));
-    if(found.files?.[0]?.id){
-      const saved=found.files[0];
-      if(Number(saved.size)!==mp4.size||saved.sha256Checksum!==exactKey.split('-')[0])throw new Error('drive: saved bytes no longer match.');
-      return {id:String(saved.id),link:saved.webViewLink || 'https://drive.google.com/file/d/'+saved.id+'/view'};
-    }
-  }
   const b = 'cos_' + crypto.randomUUID();
-  const meta = JSON.stringify({ name: fileName, parents: [sub], mimeType: 'video/mp4', ...(exactKey ? {appProperties:{cosExact:exactKey}} : {}) });
+  const meta = JSON.stringify({ name: fileName, parents: [sub], mimeType: 'video/mp4' });
   const body = new Blob(['--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + b + '\r\nContent-Type: video/mp4\r\n\r\n', mp4, '\r\n--' + b + '--']);
-  const f = await driveApi(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink,size,sha256Checksum', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
-  if(exactKey && (Number(f.size)!==mp4.size||f.sha256Checksum!==exactKey.split('-')[0]))throw new Error('drive: saved bytes not yet confirmed.');
+  const f = await driveApi(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
   return { id: f.id as string, link: (f.webViewLink as string) || 'https://drive.google.com/file/d/' + f.id + '/view' };
 }
 
@@ -170,9 +160,7 @@ Deno.serve(async request => {
   if (request.method !== 'POST') return reply({ error: 'Use POST.' }, 405);
   if (!URL_ || !SERVICE) return reply({ error: 'The Camera Desk is unavailable.' }, 503);
   let body: Record<string, unknown> = {};
-  const rawAction=new URL(request.url).searchParams.get('deskFile');
-  if (rawAction==='keep' || rawAction==='attach') body={action:rawAction+'-file'};
-  else try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
+  try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
   const action = String(body.action ?? '');
   const reference = crypto.randomUUID();
@@ -189,87 +177,12 @@ Deno.serve(async request => {
   if (cronKey && (action === 'look' || action === 'alarms')) {
     const { data: ok } = await db.rpc('verify_camera_health_cron_secret', { candidate: cronKey });
     if (ok !== true) return reply({ error: 'Forbidden' }, 403);
-    who = { id: 'check', email: 'check', role: 'check' };
+    who = { id: 'check', email: 'check' } as Who;
   } else {
     const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
     if (!token || token.length > 8192) return reply({ error: 'Sign in to COS to continue.' }, 401);
     try { who = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
     if (!who) return reply({ error: 'The Camera Desk is for COS Owner and IT accounts.' }, 403);
-  }
-
-  // Exact-file uploads and case attachments use the existing authenticated actor.
-  // No camera login, camera request, new sharing permission or public URL.
-  const uuid=(v:unknown):v is string=>typeof v==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
-  const actor=who;
-  const caseOwner=async()=>{
-    if(actor.role!=="owner")return false;
-    const {data,error}=await db.from('cos_investigator_owner').select('user_id').eq('user_id',actor.id).maybeSingle();
-    return !error && data?.user_id===actor.id;
-  };
-  const caseRow=async (id:string)=>{
-    const {data,error}=await db.from('cos_investigations').select('id,title,work,status').eq('id',id).eq('owner_id',actor.id).maybeSingle();
-    return error?null:data;
-  };
-  if(action==='file-cases' || action==='case-attachments' || action==='attach-file' || action==='keep-file'){
-    if(action!=='keep-file' && !await caseOwner()) return reply({error:'Private owner access required.'},403);
-    if(action==='case-attachments'){
-      if(!uuid(body.id) || !await caseRow(body.id)) return reply({error:'Case unavailable.'},404);
-      const prefix=body.id+'/desk-attachments';
-      const bucket=db.storage.from('cos-investigations');
-      const {data,error}=await bucket.list(prefix,{limit:500,sortBy:{column:'name',order:'asc'}});
-      if(error || (data||[]).length>=500) return reply({error:'Attachment list could not be fully read.'},503);
-      const rows=(data||[]).flatMap(x=>{const meta=attachmentInfo(x.name);return meta?[{...meta,path:prefix+'/'+x.name}]:[];});
-      const {data:signed,error:err}=rows.length?await bucket.createSignedUrls(rows.map(x=>x.path),900):{data:[],error:null};
-      if(err || (signed||[]).filter(x=>x.signedUrl).length!==rows.length) return reply({error:'Attachments could not all be opened. Refresh and try again.'},503);
-      const urls=new Map((signed||[]).map(x=>[x.path,x.signedUrl]));
-      return reply({attachments:rows.map(({path,...r})=>({...r,url:urls.get(path)}))});
-    }
-    const receipt=await readReceipt(SERVICE,String(action==='file-cases'?body.receipt:request.headers.get('x-cos-receipt')||''),who.id);
-    if(!receipt) return reply({error:'This video receipt is expired or does not match your COS sign-in. Save the downloaded file to your device.'},400);
-    if(action==='file-cases'){
-      const {data,error}=await db.from('cos_investigations').select('id,title,work,status').eq('owner_id',actor.id).order('updated_at',{ascending:false}).limit(500);
-      if(error || (data||[]).length>=500) return reply({error:'Case list could not be fully read.'},503);
-      return reply({cases:(data||[]).filter(x=>x.status!=='cancelled'&&fitsCase(x.work,receipt)).map(x=>({id:x.id,title:x.title}))});
-    }
-    const caseId=request.headers.get('x-cos-case');
-    if(action==='attach-file'){
-      if(!uuid(caseId)) return reply({error:'Choose an investigation.'},400);
-      const job=await caseRow(caseId);
-      if(!job || job.status==='cancelled' || !fitsCase(job.work,receipt)) return reply({error:'This camera or recording time is outside the verified case.'},409);
-    }
-    const file=await checkedFile(request,receipt);
-    if(!file) return reply({error:'The uploaded video did not match the retrieved camera file.'},400);
-    if(action==='attach-file'){
-      const path=caseId+'/desk-attachments/'+attachmentName(receipt);
-      const bucket=db.storage.from('cos-investigations');
-      const put=await bucket.upload(path,file,{contentType:'video/mp4',upsert:false});
-      if(put.error){
-        // An earlier successful upload can have lost its reply. Only accept the
-        // exact deterministic path after confirming the existing bytes.
-        const existing=await bucket.download(path);
-        if(existing.error||!existing.data||existing.data.size!==file.size||
-          await digest(await existing.data.arrayBuffer())!==receipt.sha)
-          return reply({error:'Could not attach this video. Try again.'},503);
-      }
-      return reply({attached:true,caseId,sha:receipt.sha});
-    }
-    let label=''; try { label=caseName(decodeURIComponent(request.headers.get('x-cos-label')||'')); } catch { return reply({error:'Invalid request name.'},400); }
-    const req=label || caseName(receipt.unit+' '+new Date(receipt.begin*1000).toISOString().slice(0,10));
-    const safe=(v:string)=>v.replace(/[^A-Za-z0-9_.-]+/g,'_');
-    const exactKey=receipt.sha+'-'+receipt.cameraId+'-'+receipt.begin;
-    try {
-      const saved=await driveSave(file,safe(receipt.camera)+'_'+receipt.begin+'.mp4',req,exactKey);
-      const path='drive:'+saved.id+'/'+safe(receipt.unit);
-      const {data:known,error:lookup}=await db.from('incident_review_clips').select('id').eq('path',path).limit(1);
-      if(lookup || !known?.length){
-        const {error}=await db.from('incident_review_clips').insert({camera_device_id:receipt.sourceId,camera:receipt.camera,
-          begin_unix:receipt.begin,seconds:receipt.seconds,path,bytes:receipt.bytes,signed_url:saved.link,
-          case_label:'req:'+req,requested_by:who.id,requested_by_email:who.email});
-        if(error) return reply({error:'Drive saved the file but COS could not record it in history. Retry to record the same file.'},503);
-      }
-      return reply({cameraId:receipt.cameraId,camera:receipt.camera,begin:receipt.begin,seconds:receipt.seconds,
-        bytes:receipt.bytes,case:req,url:saved.link,drive:true,sha:receipt.sha});
-    } catch {return reply({error:'Could not confirm the Drive save. Try again with the same file.'},502);}
   }
 
   // ---- Watchful alarms for a site (13 Dec 2026) ----
@@ -447,23 +360,6 @@ Deno.serve(async request => {
     const seconds = Math.min(MAX_CLIP_S, Math.max(5, Math.floor(Number(body.seconds ?? 30))));
     if (!(t > 1.7e9) || t > Date.now() / 1000) return reply({ error: 'Pick a start time in the past.' }, 400);
     try {
-      // Only the new Desk requests a signed exact-file receipt. Other legacy video
-      // consumers keep their existing read path. A positive serial mismatch blocks
-      // the retrieval; unavailable identity permits device-local playback only.
-      let verifiedIdentity=false;
-      if(body.to==='phone' && body.proof===true && cam.device_serial?.trim()){
-        try {
-          const s=await signIn();
-          const d=(await get(s,INFO)).json?.Data ?? {};
-          const serial=String(d.SerialNumber??'').trim();
-          if(serial && serial!==cam.device_serial.trim())return failed('CAMERA_IDENTITY_MISMATCH','The camera identity does not match COS. Ask IT to verify the target.',409,asked);
-          verifiedIdentity=!!serial;
-          if(recorder && verifiedIdentity){
-            const list=(await get(s,REC_CHANNELS)).json?.Data?.DeviceInfos;
-            verifiedIdentity=Array.isArray(list)&&list.some(x=>Number(x.ID)===ch&&String(x.SerialNumber??'').trim());
-          }
-        } catch { verifiedIdentity=false; }
-      }
       // 12 Dec 2026 (James: "It's slow"): ask for the recording as fast as the camera can send it (ONVIF replay, no rate
       // control). Solar Spotter 013 Cam 1: 15 s came back in 2.4 s instead of 15.6 s, same 121 frames. A camera that
       // refuses it, or sends nothing that way, is asked again at normal speed.
@@ -500,12 +396,11 @@ Deno.serve(async request => {
       const videoSeconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
       r.aus.length = 0;
       const safe = (v: string) => v.replace(/[^A-Za-z0-9_.-]+/g, '_');
-      const meta = { cameraId: asked, camera: camName, unit:cam.unit_key, begin: t, seconds: videoSeconds, requestedSeconds: seconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, case: caseName(body.case) || null };
+      const meta = { camera: camName, begin: t, seconds: videoSeconds, requestedSeconds: seconds, codec: r.hevc ? 'H.265' : 'H.264', size: `${w}x${h}`, bytes: mp4.size, case: caseName(body.case) || null };
       const to = String(body.to ?? '');
       if (to === 'phone') {
         // straight to the phone; nothing is kept
-        const receipt=verifiedIdentity?await issue(SERVICE,{user:who.id,cameraId:asked,sourceId:id,camera:camName,unit:cam.unit_key,begin:t,seconds:videoSeconds,requestedSeconds:seconds,bytes:mp4.size},mp4):null;
-        const hd = headers(request); hd.set('Content-Type', 'video/mp4'); hd.set('x-clip', encodeURIComponent(JSON.stringify({...meta,receipt})));
+        const hd = headers(request); hd.set('Content-Type', 'video/mp4'); hd.set('x-clip', encodeURIComponent(JSON.stringify(meta)));
         return new Response(mp4, { status: 200, headers: hd });
       }
       if (to === 'drive') {

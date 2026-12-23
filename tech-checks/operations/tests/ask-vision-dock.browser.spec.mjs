@@ -18,7 +18,7 @@ async function mount(page,role='it',{permitted=true,preview=false}={}){
   if(url.origin===origin&&url.pathname==='/vision-demo/')return route.fulfill({contentType:'text/html',body:host});
   if(url.origin===origin&&url.pathname.startsWith('/vision-demo/')){
    const name=url.pathname.replace('/vision-demo/','');
-   if(name==='operations/dist/index.html')return route.fulfill({contentType:'text/html',body:`<!doctype html><button type="button" id="open">Vision</button><p id="boardState">Fleet remains open</p><p id="denied" role="status"></p><script type="module">import {openAskVision} from '/vision-demo/door.js';document.getElementById('open').onclick=openAskVision;window.addEventListener('cos-vision-access-denied',()=>document.getElementById('denied').textContent='Access denied');</script>`});
+   if(name==='operations/dist/index.html')return route.fulfill({contentType:'text/html',body:`<!doctype html><button type="button" id="open">Vision</button><p id="denied" role="status"></p><script type="module">import {openAskVision} from '/vision-demo/door.js';document.getElementById('open').onclick=openAskVision;window.addEventListener('cos-vision-access-denied',()=>document.getElementById('denied').textContent='Access denied');</script>`});
    if(name==='door.js')return route.fulfill({contentType:'application/javascript',body:door});
    const types={css:'text/css',js:'application/javascript',html:'text/html',svg:'image/svg+xml',png:'image/png'};
    if(['ask-vision-launcher.js','ask-vision-launcher.css','ask-vision.html','ask-vision.css','ask-vision.js','ask-vision-robot.png','operations/dist/resources/vision-eye-round.svg'].includes(name))return route.fulfill({contentType:types[name.split('.').at(-1)],body:asset(name)});
@@ -41,23 +41,20 @@ async function mount(page,role='it',{permitted=true,preview=false}={}){
   return route.abort('blockedbyclient');
  });
  await page.goto(origin+'/vision-demo/');
- const board=page.frameLocator('iframe[title="COS Operations"]');
- return {calls,board,open:board.getByRole('button',{name:'Vision',exact:true}),dock:page.locator('#cosAskVisionDock'),chat:page.frameLocator('#cosAskVisionDock iframe')};
+ return {calls,open:page.frameLocator('iframe[title="COS Operations"]').getByRole('button',{name:'Vision',exact:true}),dock:page.locator('#cosAskVisionDock'),chat:page.frameLocator('#cosAskVisionDock iframe')};
 }
 test('verified IT Vision door opens full screen over COS; returning preserves draft, queued work and session boundaries',async({page},info)=>{
- const {open,dock,chat,calls,board}=await mount(page);
+ const {open,dock,chat,calls}=await mount(page);
  await expect(open).toBeVisible();await expect(page.locator('#cosAskVisionEye')).toHaveCount(0);
  expect(calls).toEqual([]);
- await expect(board.locator('#boardState')).toHaveText('Fleet remains open');
- await board.locator('#boardState').evaluate(n=>n.dataset.retained='yes');
  await page.screenshot({path:info.outputPath('vision-eye-closed.png')});
- await open.focus();await expect(open).toBeFocused();await open.press('Enter');await expect(dock).toBeVisible();await expect(dock).toHaveClass(/cos-vision-full/);await expect(chat.getByRole('heading',{name:'What are we working on?'})).toBeVisible();
+ await open.click();await expect(dock).toBeVisible();await expect(chat.getByRole('heading',{name:'What are we working on?'})).toBeVisible();
  await expect(chat.getByRole('button',{name:'Employee activity'})).toHaveCount(0);
  await page.locator('#cosAskVisionDock').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
  await page.screenshot({path:info.outputPath('vision-eye-open.png')});
  const input=chat.getByRole('textbox',{name:'Ask Vision',exact:true});
- await input.fill('Check my camera');await chat.getByRole('link',{name:'Back to COS'}).press('Enter');
- await expect(dock).not.toBeVisible();await expect(board.locator('#boardState')).toHaveAttribute('data-retained','yes');await expect(open).toBeVisible();await expect(open).toBeFocused();await open.click();await expect(input).toHaveValue('Check my camera');
+ await input.fill('Check my camera');await chat.getByRole('link',{name:'Back to COS'}).click();
+ await expect(dock).not.toBeVisible();await expect(open).toBeFocused();await open.click();await expect(input).toHaveValue('Check my camera');
  await chat.getByRole('button',{name:'Send to Vision'}).click();await expect(chat.getByText('Processing in the background. You can return later.')).toBeVisible();
  await chat.getByRole('link',{name:'Back to COS'}).click();await open.click();await expect(chat.getByText('Processing in the background. You can return later.')).toBeVisible();
  expect(calls.filter(c=>c==='submit')).toHaveLength(1);

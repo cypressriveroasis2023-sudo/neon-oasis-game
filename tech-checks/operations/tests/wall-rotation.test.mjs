@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import * as edgeHelper from '../../supabase/functions/cos-camera-wall/rotation.ts';
 // tsx loads Deno files outside this ESM package through its CommonJS bridge.
 const {cardClaim,rotate}=edgeHelper.default ?? edgeHelper;
-assert.equal(typeof cardClaim,'function');
-assert.equal(typeof rotate,'function');
 
 const row={camera_device_id:1,host:'192.0.2.1'};
 const card={action:'snap',camera_id:1,pid:'91000',auto:true};

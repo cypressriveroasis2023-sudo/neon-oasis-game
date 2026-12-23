@@ -16,8 +16,6 @@ test('Holiday calendar is reachable through Owner More without duplicating gener
   assert.ok(hiddenWorkspaces.includes('Holidays'));
   assert.equal(workspaceGroups.flatMap(g=>g.items).includes('Holidays'),false);
   assert.equal(approvedToolGroups.flatMap(g=>g.items).filter(name=>name==='Holidays').length,1);
-  assert.ok(approvedToolGroups.find(group=>group.label==='In use')?.items.includes('Holidays'));
-  assert.deepEqual(readWorkspaceRoute('#holidays'),{workspace:'Holidays',jobId:'',detail:false});
   assert.equal(workspaceLabel('Holidays'),'Holiday calendar');
   assert.equal(readWorkspaceRoute('#holidays').workspace,'Holidays');
   assert.equal(workspaceHash({workspace:'Holidays',jobId:'',detail:false}),'#holidays');

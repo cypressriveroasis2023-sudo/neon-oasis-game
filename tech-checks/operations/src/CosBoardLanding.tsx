@@ -29,7 +29,7 @@ import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
 import {checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
-import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskKeepFile, deskFileCases, deskAttachFile, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
+import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {alertMail} from './alerts/client';
 import {readDownAlerts} from './downAlerts';
 import {forceInventory} from './inventoryCheck';
@@ -441,9 +441,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         clips: (unit: string) => deskClips(unit),
         search: (cameraId: number, begin: number, end: number) => deskSearch(cameraId, begin, end),
         // 13 Dec 2026 (James: offload to the phone, keep nothing unless needed, then Drive): a clip comes to the phone only
-        clip: (cameraId: number, begin: number, seconds: number, caseName?: string, proof=false) => deskClipPhone(cameraId, begin, seconds, caseName,undefined,undefined,proof),
+        clip: (cameraId: number, begin: number, seconds: number, caseName?: string) => deskClipPhone(cameraId, begin, seconds, caseName),
         keep: (cameraId: number, begin: number, seconds: number, caseName?: string) => deskClipDrive(cameraId, begin, seconds, caseName),
-        keepFile: deskKeepFile, fileCases: deskFileCases, attachFile: deskAttachFile,
         requests: () => deskRequests(),
         // 13 Dec 2026: score the phone's stills against what the person is looking for (nothing kept)
         look: (want: string, frames: {key: string; jpeg: string}[]) => deskLook(want, frames),
