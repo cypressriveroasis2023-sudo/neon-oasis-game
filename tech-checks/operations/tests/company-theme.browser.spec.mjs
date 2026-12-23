@@ -46,7 +46,7 @@ test('approved shell is dark with exact desktop proportions and a compact mobile
   const facts=await frame.locator('.company-shell').evaluate(shell=>({theme:document.documentElement.dataset.theme,font:getComputedStyle(shell).fontFamily,bg:getComputedStyle(shell).backgroundColor,sidebar:getComputedStyle(shell.querySelector('.operations-sidebar')).backgroundColor,sidebarImage:getComputedStyle(shell.querySelector('.operations-sidebar')).backgroundImage,width:shell.querySelector('.operations-sidebar').getBoundingClientRect().width,bar:shell.querySelector('.company-utility-bar').getBoundingClientRect().height,scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
   expect(facts.theme).toBe('dark');expect(facts.font).toContain('Open Sans');expect(facts.bg).toBe('rgb(0, 0, 0)'); // 18 Dec 2026: owner-approved black shell.
   expect(facts.scroll).toBeLessThanOrEqual(facts.viewport+1);
-  if(facts.viewport>700){expect(facts.width).toBe(184);expect(facts.bar).toBe(76);expect(facts.sidebarImage).toMatch(/linear-gradient\(.*rgb\(16, 20, 28\).*rgb\(11, 14, 20\)/);}
+  if(facts.viewport>700){expect(facts.width).toBe(184);expect(facts.bar).toBe(76);expect(facts.sidebarImage).toMatch(/linear-gradient\(.*rgb\(5, 8, 15\).*rgb\(0, 0, 0\)/);} // 23 Dec 2026: the side menu is black since the COS blue theme (#897); this pin was missed at that merge.
   else{expect(facts.width).toBe(0);expect(facts.bar).toBe(64);}
   await expectApprovedAreas(frame);
   await page.screenshot({path:testInfo.outputPath('company-approved-shell.png'),fullPage:true});
