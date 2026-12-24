@@ -18,3 +18,5 @@ Only the existing submitted screenshot and authorized read-only COS tools are av
 5. Rollback by restoring prior edge bundle and server configuration; retain all audit rows.
 
 References: https://console.groq.com/docs/vision ; https://developers.openai.com/api/docs/models/gpt-5.6-terra ; https://developers.openai.com/api/docs/guides/images-vision?api-mode=chat .
+
+Real COS-hosted synthetic test on Dec 24 found Chat Completions function tools reject Terra when reasoning_effort is low. The adapter uses none for its Chat Completions tool loop; a separate future Responses API reasoning mode requires its own verification. No existing live function configuration changed.
