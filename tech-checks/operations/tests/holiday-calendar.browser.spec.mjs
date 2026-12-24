@@ -286,17 +286,27 @@ test('a practice run: one test site, the Owner\u2019s phone, the lab unit, step 
   await card.getByRole('button',{name:'Start the practice'}).click();
   expect(state.cal.some(b=>b.action==='approve')).toBe(false);
   await card.getByRole('button',{name:'Tap again to text my phone'}).click();
-  await expect(cal.getByRole('status').filter({hasText:'practice text is on its way'})).toBeVisible();
+  await expect(cal.locator('.hcal-note').filter({hasText:'practice text is on its way'})).toBeVisible();
   await expect(card.locator('.hcal-chip').first()).toHaveText('Practice running');
   await expect(rows.nth(0)).toHaveClass(/done/);
   await expect(rows.nth(1)).toHaveClass(/now/);
   await expect(rows.nth(1)).toContainText('pick Closed');
   await expect(card.getByRole('button',{name:'Cancel practice'})).toHaveCount(0);
+  // What the press did is said right under the buttons (on a phone the note at the top is off the screen), with a
+  // moving bar while COS waits for the answers.
+  const prog=card.getByRole('status',{name:'Practice progress'});
+  await expect(prog.locator('b')).toHaveText('The practice text is on its way to your phone. Open its link and pick Closed.');
+  await expect(prog).toHaveAttribute('data-state','waiting');
+  await expect(prog.locator('.hcal-bar')).toBeVisible();
+  await expect(prog).toContainText('Waiting for Watchful and the cameras to answer');
+  await expect(prog.locator('small')).toContainText('You pressed at');
   // Run the next step now, three times: answered and Watchful, cameras on, cameras back.
   const step=card.getByRole('button',{name:'Run the next step now'});
   await step.click();
+  await expect(prog.locator('b')).toHaveText('COS set the answer in Watchful. Camera and Watchful answers show here in a minute.');
   await expect(rows.nth(2)).toHaveClass(/done/);
   await expect(rows.nth(2)).toContainText('Holiday entry added');
+  {const b=await prog.boundingBox(),w=await page.evaluate(()=>innerWidth);expect(b.x+b.width).toBeLessThanOrEqual(w+1);}
   await expect(rows.nth(3)).toHaveClass(/now/);
   await step.click();
   await expect(rows.nth(3)).toContainText('3 of 3 cameras switched');
