@@ -2,6 +2,7 @@
 import { crypto } from "jsr:@std/crypto@1";
 import { Muxer, StreamTarget } from "npm:mp4-muxer@5";
 import { avcExtensionSignal, omitAvcReplayMetadata } from './replayAccessUnits.ts';
+import { joinHevcMetadata, hevcReorderedTiming, markSignedCtts } from './hevcTiming.ts';
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join("");
 const md5 = async (s: string) => hex(await crypto.subtle.digest("MD5", new TextEncoder().encode(s)));
@@ -216,10 +217,10 @@ function hvcC(vps: Uint8Array, sps: Uint8Array, pps: Uint8Array) {
  *  pieces become the Blob without one big copy. moov at the end (iOS and browsers play it; storage answers ranges). */
 export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number, height: number, vps: Uint8Array | null = null, avcExtensions = false): Blob {
   const isH = !!vps;
-  if (!isH) {
-    omitAvcReplayMetadata(aus, sps, avcExtensions);
-    if (!aus.length) throw new Error('No picture access units remain in the replay.');
-  }
+  if (isH) joinHevcMetadata(aus);
+  else omitAvcReplayMetadata(aus, sps, avcExtensions);
+  if (!aus.length) throw new Error('No picture access units remain in the replay.');
+  const reordered = isH ? hevcReorderedTiming(aus) : null;
   const desc = isH ? hvcC(vps!, sps, pps) : cat([new Uint8Array([1, sps[1], sps[2], sps[3], 0xff, 0xe1, sps.length >> 8, sps.length & 255]), sps, new Uint8Array([1, pps.length >> 8, pps.length & 255]), pps]);
   const codecStr = isH ? "hvc1.1.6.L120.90" : "avc1.640028";
   const pieces: { pos: number; data: Uint8Array }[] = [];
@@ -238,17 +239,20 @@ export function toMp4(aus: AU[], sps: Uint8Array, pps: Uint8Array, width: number
   const gaps = aus.slice(1).map((a, i) => a.ts - aus[i].ts).filter((g) => g > 0 && g <= 180000).sort((x, y) => x - y);
   const usual = gaps.length ? gaps[gaps.length >> 1] : 3600;
   let clock = 0;
-  const fixed = aus.map((a, i) => { if (i) { const g = a.ts - aus[i - 1].ts; clock += g > 0 && g <= 180000 ? g : usual; } return clock; });
+  const fixed = reordered?.dts ?? aus.map((a, i) => { if (i) { const g = a.ts - aus[i - 1].ts; clock += g > 0 && g <= 180000 ? g : usual; } return clock; });
   for (let i = 0; i < aus.length; i++) {
     const a = aus[i];
     const next = i + 1 < aus.length ? fixed[i + 1] : fixed[i] + usual;
     const size = a.nals.reduce((n, x) => n + 4 + x.length, 0);
     const data = new Uint8Array(size); let o = 0;
     for (const n of a.nals) { data[o] = n.length >>> 24; data[o + 1] = (n.length >> 16) & 255; data[o + 2] = (n.length >> 8) & 255; data[o + 3] = n.length & 255; data.set(n, o + 4); o += 4 + n.length; }
-    const tsUs = Math.round((fixed[i] / 90000) * 1e6), durUs = Math.max(1, Math.round(((next - fixed[i]) / 90000) * 1e6));
-    muxer.addVideoChunkRaw(data, a.key ? "key" : "delta", tsUs, durUs, i === 0 ? { decoderConfig: { codec: codecStr, codedWidth: width, codedHeight: height, description: desc } } : undefined);
+    const tsUs = Math.round(((reordered?.pts[i] ?? fixed[i]) / 90000) * 1e6), durUs = Math.max(1, Math.round(((reordered?.duration[i] ?? (next - fixed[i])) / 90000) * 1e6));
+    const dtsUs = Math.round((fixed[i] / 90000) * 1e6);
+    muxer.addVideoChunkRaw(data, a.key ? "key" : "delta", tsUs, durUs, i === 0 ? { decoderConfig: { codec: codecStr, codedWidth: width, codedHeight: height, description: desc } } : undefined, reordered ? tsUs-dtsUs : undefined);
     aus[i] = { ts: fixed[i], nals: [], key: a.key };   // the frame's data now lives only in the file
   }
   muxer.finalize();
-  return new Blob(pieces.sort((x, y) => x.pos - y.pos).map((p) => p.data), { type: "video/mp4" });
+  pieces.sort((x, y) => x.pos - y.pos);
+  if (reordered?.pts.some((pts,i)=>pts<reordered.dts[i])) markSignedCtts(pieces,end);
+  return new Blob(pieces.sort((x, y) => x.pos - y.pos).map((p) => p.data.buffer instanceof ArrayBuffer ? p.data as BlobPart : new Uint8Array(p.data)), { type: "video/mp4" });
 }

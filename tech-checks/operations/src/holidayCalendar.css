@@ -8,7 +8,7 @@
 .hcal-month-nav strong{font-size:20px;font-weight:500;min-width:150px;text-align:center}
 .hcal-month-nav button{background:#141820;border:1px solid var(--hc-edge);color:var(--hc-ink);border-radius:10px;min-width:40px;height:40px;font-size:20px}
 .hcal-month-nav .hcal-today{font-size:14px;padding:0 12px}
-.hcal-gold{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;background-color:#2a5fc4!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:0!important;border-radius:12px;padding:11px 18px;font-weight:700}
+.hcal-gold{background:var(--cos-gold-button,linear-gradient(180deg,#3266c2 0%,#2455ad 55%,#173f8f 100%))!important;background-color:var(--cos-action-fill,#2455ad)!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:0!important;border-radius:12px;padding:11px 18px;font-weight:700}
 .hcal-gold:disabled{opacity:.6}
 .hcal-note{margin:0;padding:10px 14px;border-radius:12px;background:rgba(76,175,80,.12);border:1px solid rgba(76,175,80,.35)}
 .hcal-note.bad{background:rgba(208,26,0,.14);border-color:rgba(208,26,0,.45)}
@@ -105,7 +105,7 @@
 #root#root .hcal .hcal-month-nav button,#root#root .hcal .hcal-suggest button,#root#root .hcal .hcal-actions button:not(.hcal-gold),#root#root .hcal .hcal-picks button{background:#141820!important;border:1px solid var(--hc-edge)!important;color:var(--hc-ink)!important;border-radius:12px!important}
 #root#root .hcal .hcal-picks button.on{border-color:var(--hc-lux)!important}
 #root#root .hcal .hcal-actions button.hcal-danger:not(.hcal-gold){color:#ff8a78!important;border-color:rgba(255,138,120,.4)!important}
-#root#root .hcal .hcal-gold{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;background-color:#2a5fc4!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:0!important;border-radius:12px!important}
+#root#root .hcal .hcal-gold{background:var(--cos-gold-button,linear-gradient(180deg,#3266c2 0%,#2455ad 55%,#173f8f 100%))!important;background-color:var(--cos-action-fill,#2455ad)!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:0!important;border-radius:12px!important}
 #root#root .hcal .hcal-day{background:rgba(255,255,255,.025)!important;border:1px solid transparent!important;color:var(--hc-ink)!important;border-radius:10px!important;padding:6px 7px!important;min-height:62px!important;font-weight:400!important;justify-content:flex-start!important;align-items:stretch!important}
 #root#root .hcal .hcal-day.win{background:rgba(208,26,0,.18)!important}
 #root#root .hcal .hcal-day.main{background:linear-gradient(160deg,rgba(208,26,0,.8),rgba(140,18,0,.7))!important}
