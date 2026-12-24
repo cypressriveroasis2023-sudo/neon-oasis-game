@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
-import {INTAKE_CHECKS as handoffChecks, INTAKE_QUESTIONS as handoffQuestions, INTAKE_HINTS as handoffHints} from '../../transfers/model.js';
+import {INTAKE_CHECKS as handoffChecks, INTAKE_QUESTIONS as handoffQuestions, INTAKE_HINTS as handoffHints, RECEIPT_EYE_CHECKS} from '../../transfers/model.js';
 import {INTAKE_CHECKS as returnChecks, INTAKE_QUESTIONS as returnQuestions, INTAKE_HINTS as returnHints} from '../../ticketfree-returns/model.js';
 
 // James, 24 Dec 2026: one loop, one look, one set of words between IT and Service.
@@ -71,4 +71,21 @@ test('the main button is COS blue with white words in all three tools, and red i
   // one camera button for a photo in each tool (the browser's own file box stays underneath, out of sight)
   assert.match(returns, /\.cos-return-file\{position:absolute!important/);
   assert.match(truck, /\.tm-photo\{gap:12px;min-height:96px/);
+});
+
+// Step 2 (24 Dec 2026): when IT hands a unit over, Service answers what eyes can see, in the words a tech already knows
+// from taking a unit off another truck. The database accepts exactly these two answers for a receipt.
+test('a unit handed over by IT is asked the same two things as a unit taken from another truck', async () => {
+  assert.deepEqual(RECEIPT_EYE_CHECKS.map(c => c.field), ['number_matches', 'no_damage']);
+  assert.deepEqual(RECEIPT_EYE_CHECKS.map(c => c.ask('Sniper 001')), ['Does the unit say Sniper 001?', 'Is it free of damage?']);
+  const truck = await read('truck-moves/host.js');
+  assert.match(truck, /\['number_matches', u => 'Does the unit say ' \+ unitName\(u\) \+ '\?'/);
+  assert.match(truck, /\['no_damage', \(\) => 'Is it free of damage\?'/);
+  const sql = await read('database-maintenance/techcheck-receipt-eye-checks-v1.sql');
+  assert.match(sql, /foreach field in array array\['number_matches','no_damage'\] loop/);
+  // IT's bench list is no longer put in front of Service on a receipt
+  const desk = await read('transfers/desk.js');
+  const receipt = desk.slice(desk.indexOf('const receiptChecks='), desk.indexOf('function serviceChecks('));
+  assert.ok(receipt.length > 0 && !/itChecklist/.test(receipt));
+  for (const check of RECEIPT_EYE_CHECKS) assert.ok(check.problem && !/_/.test(check.problem));
 });

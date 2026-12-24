@@ -327,3 +327,17 @@ html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos .cl
   html body #appView.singleRoleView:has(>#view-svc:not(.hidden) [data-cos-start-here])>.mobileTop>.accountbar .accountActions button{min-height:40px!important;padding:6px 12px!important}
 }
 
+
+/* Units in repair (24 Dec 2026): what was wrong, what was fixed, one blue button that puts the unit back on the shelf. */
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="warning"]){--sh-tone:#ffb454}
+.sh-sheet .sh-repair{display:grid;gap:8px}
+.sh-sheet .sh-repair h3{margin:0}
+.sh-sheet .sh-repair .sh-now{margin:0;color:#f6f7fa;font-weight:700;line-height:1.35}
+.sh-sheet .sh-repair .sh-repair-failed{margin:0;color:#ffcbd2;font-weight:700;line-height:1.35}
+.sh-sheet .sh-fix-label{display:grid;gap:6px;margin-top:6px;font:800 16px/1.3 system-ui;color:#dfe6f2}
+.sh-sheet .sh-fix-note{min-height:72px!important;font:600 18px/1.35 system-ui!important;resize:vertical}
+.sh-sheet button.sh-fix{min-height:64px;width:100%;border-radius:16px;border:1px solid rgba(255,255,255,.28);background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font:850 20px/1.2 system-ui;cursor:pointer}
+.sh-sheet button.sh-fix:disabled{background:linear-gradient(180deg,#171c27,#10141c);border-color:rgba(255,255,255,.16);color:#8f99a8;cursor:default}
+.sh-sheet button.sh-fix:focus-visible{outline:3px solid #7fb0ff;outline-offset:2px}
+.sh-sheet .sh-repair .sh-live{color:#8be0ad;font-weight:800}
+.sh-sheet .sh-fixed-head{margin:18px 0 0;font:800 15px/1.3 system-ui,Arial,sans-serif;color:#9fb6cb}

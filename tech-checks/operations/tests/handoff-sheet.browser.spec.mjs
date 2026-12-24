@@ -36,16 +36,23 @@ async function openReceipt(page,purpose='truck_replenishment'){
   f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:purpose});
   await expect(page.getByText('Equipment received from IT').first()).toBeVisible();
   await button(page,'Verify equipment received').click();
-  await expect(title(page)).toHaveText('Did you receive this unit as listed?');
+  await expect(title(page)).toHaveText('Did you get everything IT sent?');
 }
+// One tap: everything IT sent is here, and the next step comes by itself. The form's own tick is what is saved.
 async function asListed(page){
-  await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();
-  await next(page);
+  const at=stepNumber(await page.locator('.tc-guide-count').textContent());
+  await expect(page.locator('.tc-list-tiles.g-on').getByRole('button')).toHaveText(['Yes, all here','Something is different or missing']);
+  await expect(button(page,'Next')).toBeHidden();
+  await button(page,'Yes, all here').click();
+  await expect(page.locator('.tc-guide-count')).toHaveText(new RegExp('^Step '+(at+1)+' of '));
+  await expect(page.locator('[data-transfer-field="receivedAsListed"]')).toBeChecked();
 }
 async function serviceChecks(page,{firstProblem=false,checkBlank=false}={}){
   const picks=page.locator('select[data-service-check]');
   const total=await picks.count();
-  expect(total).toBeGreaterThan(3);
+  // what eyes can see: the right unit and no damage. IT's bench list is IT's own.
+  expect(total).toBe(2);
+  await expect(page.getByText(/Monitoring Center|plugged into 120V/)).toHaveCount(0);
   await expect(picks.first().locator('option')).toHaveText(['Choose Pass or Problem','Pass','Problem']);
   for(let i=0;i<total;i++){
     // the check's own question is the heading; a tap on Pass or Problem answers it and the next step comes by itself

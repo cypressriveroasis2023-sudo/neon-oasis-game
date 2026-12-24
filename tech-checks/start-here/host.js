@@ -8,6 +8,7 @@ import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
 import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
+import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -132,6 +133,9 @@ function phonePanel(s, panel, list) {
     if (s.role === 'service') choices.push(['truck', 'My truck stock and history', 'Review units and earlier moves', () => click(forRole('[data-cos-my-truck]'))]);
     if (s.role === 'it') choices.push(['signFor', 'Waiting on Service', 'Who still needs to sign', () => waitingOnService(s)],
       ['map', 'Fleet map & troubleshooting', 'The board, the map and camera fixes', () => click('#cosITDailyHost [data-cos-it-view="fleet"]')]);
+    // Only once the database answers for it (the repair shelf is its own release).
+    if (s.role === 'it' && repairRead?.actor === s.id && repairRead.available) choices.splice(2, 0, ['warning', 'Units in repair',
+      repairRead.open ? repairRead.open + ' waiting to be fixed' : 'Nothing waiting', () => openRepairs(s)]);
     if (s.role === 'service' || document.querySelector('#cosITDailyHost [data-cos-watchful-setup]')) {
       choices.push(['install', 'Camera tests', 'Start or resume a test', () => watchful('')]);
     }
@@ -237,6 +241,7 @@ function paintWaiting() {
     const c = handoffCounts?.role === 'it' && handoffCounts.actor === s.id ? handoffCounts : null;
     const n = c ? c.awaiting + c.review : 0;
     setWaiting(mounted, 'waiting', n, !c ? '' : n ? [c.awaiting ? c.awaiting + ' not signed yet' : '', c.review ? c.review + ' to review' : ''].filter(Boolean).join(' · ') : 'Nothing waiting');
+    paintRepairs(s);
   } else {
     paintCount();
     const sign = launchNumber('#wlSvcHome [data-cos-my-truck]', /(\d+) to sign for/), short = launchNumber('#wlSvcHome [data-cos-my-truck]', /short (\d+)/);
@@ -249,6 +254,31 @@ function paintWaiting() {
     const c = handoffCounts?.role === 'service' && handoffCounts.actor === s.id ? handoffCounts : null;
     setWaiting(mounted, 'get', c ? c.toSign : 0, !c ? '' : c.toSign ? c.toSign + ' waiting for you to sign' : c.review ? c.review + ' with IT for review' : 'Nothing waiting');
   }
+}
+// IT: units waiting on a repair (James, 24 Dec 2026: a unit checked in with a Problem had no way back to the shelf).
+// Read when the home is drawn and after a check-in or a unit put back; no number, and no button, until the database answers.
+let repairRead = null, repairAt = 0;
+const openRepairs = s => void repairShelf({context: s.c, sheet, changed: () => void readRepairs('now')});
+// No argument: only when this home has not read yet. 'event': something may have changed, at most every 15 seconds. 'now': a unit was just put back.
+async function readRepairs(why = '') {
+  const s = scope(); if (!s || s.role !== 'it' || !mounted) return;
+  if (repairRead?.reading) { if (why === 'now') repairRead.again = true; return; }
+  if (repairRead?.actor === s.id && (!why || (why === 'event' && Date.now() - repairAt < 15000))) return;
+  const before = repairRead?.actor === s.id ? repairRead : null;
+  repairRead = {actor: s.id, available: before?.available || false, open: before?.open || 0, reading: true}; repairAt = Date.now();
+  try { const d = await repairsClient(s.c).read(); repairRead = {actor: s.id, available: true, open: d.open.length, again: repairRead.again}; }
+  catch (e) { repairRead = {actor: s.id, available: before?.available && !e.missing || false, open: before?.open || 0, again: repairRead.again}; }
+  if (scope()?.id === s.id) paintWaiting();
+  if (repairRead.again) { repairRead.again = false; void readRepairs('now'); }
+}
+function paintRepairs(s) {
+  const list = mounted.querySelector('.sh-tiles'), on = repairRead?.actor === s.id && repairRead.available, n = on ? repairRead.open : 0;
+  if (!list) return;
+  if (isPhoneSurface()) return setWaiting(mounted, 'more', n, n ? n + ' in repair' : '');
+  const have = list.querySelector('[data-sh-tile="repairs"]');
+  if (on && !have) list.querySelector('[data-sh-tile="where"]')?.before(tile('repairs', 'warning', 'Units in repair', 'Fixed one? Put it back on the shelf', () => openRepairs(s)));
+  if (!on && have) have.remove();
+  if (on) setWaiting(mounted, 'repairs', n, n ? n + ' waiting to be fixed' : 'Nothing waiting on a repair');
 }
 // The Service home has no handoff list open, so its number is read here (their own handoffs only, at most once a minute).
 async function readServiceWaiting(force = false) {
@@ -326,8 +356,8 @@ export function unitMatches(q, family, tag) {
   if (/^\d+$/.test(k)) return t === k || (/^\d+$/.test(t) && Number(t) === Number(k)) || (digits !== t && Number(digits) === Number(k) && /^\D*\d+$/.test(t));
   return full === k || t === k || full.endsWith(k) || (k.length >= 4 && full.includes(k));
 }
-export function unitSteps(q, {transfers = [], returns = [], watchful = []} = {}) {
-  const steps = [];
+export function unitSteps(q, {transfers = [], returns = [], watchful = [], repaired = []} = {}) {
+  const steps = repairSteps((family, tag) => unitMatches(q, family, tag), repaired);
   for (const t of transfers) for (const i of t.manifest || []) if (unitMatches(q, i.family, i.unit_tag)) {
     const at = (t.events || []).map(e => e.signed_at).filter(Boolean).sort().pop() || t.updated_at || t.created_at || '';
     steps.push({unit: i.family + ' ' + i.unit_tag, at, text: (TRANSFER_STEP[t.state] || (() => t.state))(t)});
@@ -350,10 +380,12 @@ function whereIs(s) {
   let data = null, seq = 0, timer = 0;
   const load = async () => {
     if (data) return data;
-    const [t, r] = await Promise.all([
+    const [t, r, fixed] = await Promise.all([
       transferClient(s.c).read().then(d => d.transfers).catch(() => null),
-      ticketfreeClient(s.c).read().then(d => d.returns || []).catch(() => null)]);
-    data = {transfers: t || [], returns: r || [], partial: !t || !r};
+      ticketfreeClient(s.c).read().then(d => d.returns || []).catch(() => null),
+      // IT only; before the repair shelf exists, or for Service, there is simply nothing to add
+      s.role === 'it' ? repairsClient(s.c).read().then(d => d.done).catch(() => []) : []]);
+    data = {transfers: t || [], returns: r || [], repaired: fixed || [], partial: !t || !r};
     return data;
   };
   const search = () => {
@@ -415,7 +447,7 @@ function sync() {
   if (!s) return;
   const at = placeFor(s.role);
   if (!at) { mounted?.remove(); mounted = null; return; }
-  if (!mounted) { mounted = panelFor(s); if (s.role === 'it') window.dispatchEvent(new CustomEvent('techcheck:handoffs-ask')); }
+  if (!mounted) { mounted = panelFor(s); if (s.role === 'it') { window.dispatchEvent(new CustomEvent('techcheck:handoffs-ask')); void readRepairs(); } }
   if (at.before) { if (at.before.previousElementSibling !== mounted) at.before.before(mounted); }
   else if (at.first.firstElementChild !== mounted) at.first.prepend(mounted);
   // While a handoff form is open, the start screen folds away so the form is all the tech sees.
@@ -424,7 +456,7 @@ function sync() {
   paintWaiting(); void readServiceWaiting();
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=one-tap-20261224', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=repair-shelf-20261224', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);
@@ -433,6 +465,7 @@ if (typeof document !== 'undefined') {
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow']) window.addEventListener(e, schedule);
   for (const e of ['techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => void readServiceWaiting(true));
+  for (const e of ['techcheck:data-refreshed', 'pageshow', 'techcheck:ticketfree-return-saved', 'techcheck:handoffs-read']) window.addEventListener(e, () => void readRepairs('event'));
   document.addEventListener('visibilitychange', () => void readServiceWaiting(true));
   schedule();
 }
