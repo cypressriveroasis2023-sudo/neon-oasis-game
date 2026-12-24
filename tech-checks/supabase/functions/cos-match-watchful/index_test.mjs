@@ -7,8 +7,10 @@ import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
 import {createHash, webcrypto} from 'node:crypto';
 import * as Rules from './match.ts';
+import * as HolRules from './holiday.ts';
 
 const M = Rules.build ? Rules : Rules.default;
+const HOL = HolRules.unitHoliday ? HolRules : HolRules.default;
 const require = createRequire(new URL('../../../operations/package.json', import.meta.url));
 const ts = require('typescript');
 const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '');
@@ -55,12 +57,14 @@ function harness(options = {}) {
       const filters = [];
       const chain = {
         select: () => chain, eq: (key, value) => { filters.push([key, value]); return chain; },
-        order: () => chain, limit: () => chain, not: () => chain,
+        in: (key, values) => { filters.push([key, values, 'in']); return chain; },
+        order: () => chain, limit: () => chain, not: () => chain, gte: () => chain,
         then(resolve, reject) {
           let rows = table === 'camera_devices' ? copy(options.cameras || [CAM])
             : table === 'holiday_site_units' ? (options.links || [LINK])
-            : table === 'holiday_watchful_sites' ? (options.bindings || [BINDING]) : [];
-          rows = rows.filter(r => filters.every(([k, v]) => r[k] === v));
+            : table === 'holiday_watchful_sites' ? (options.bindings || [BINDING])
+            : copy((options.tables || {})[table] || []);
+          rows = rows.filter(r => filters.every(([k, v, op]) => op === 'in' ? v.includes(r[k]) : r[k] === v));
           return Promise.resolve({data: rows, error: null}).then(resolve, reject);
         },
       };
@@ -115,7 +119,7 @@ function harness(options = {}) {
     Deno: {env: {get: k => ({SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'fixture-service', SUPABASE_ANON_KEY: 'fixture-anon', MATCH_WATCHFUL_LIVE: options.liveOff ? 'off' : 'on', MATCH_WATCHFUL_RETRY_MS: '0', MATCH_WATCHFUL_BUDGET_MS: options.budgetMs === undefined ? undefined : String(options.budgetMs), WATCHFUL_BOT_EMAIL: 'fixture@example.test', WATCHFUL_BOT_PASSWORD: 'fixture-password'})[k]}, serve: fn => {state.handler = fn;}},
     createClient: () => db,
     crypto: {getRandomValues: webcrypto.getRandomValues.bind(webcrypto), subtle: {digest: async (alg, data) => {const b = createHash(alg.toLowerCase()).update(data).digest(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);}}},
-    CAM_PORTS: [80, 1400, 1500, 1600, 1700], LOGIN: L + 'Login', M,
+    CAM_PORTS: [80, 1400, 1500, 1600, 1700], LOGIN: L + 'Login', M, HOL,
     login: async (f, host, port, u, p) => {state.events.push('camera:signIn'); return {f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p};},
     get: async (s, path) => {const res = await s.f(s.base + path, {method: 'GET'}); return {http: res.status, json: await res.json().catch(() => null)};},
     signIn: async () => {state.events.push('watchful:signIn'); return 'fixture-token';},
@@ -1076,4 +1080,45 @@ test('an Undo the camera acknowledged but did not keep is sent once more', async
   const r = await h.call({action: 'undo', run_id: applied.body.run_id});
   assert.equal(r.body.cameras[0].result, 'undone'); assert.deepEqual(h.state.pages.get(P.intrusion), original);
   assert.equal(h.state.puts.slice(before).filter(x => x.path === P.intrusion).length, 2); assert.equal(h.state.undone.length, 1);
+});
+
+// James, 24 Dec 2026: "i need the back end to work to match schedules. also, if the camera im looking at is in the middle
+// of a holiday scheudle then there should be an area on the camera card when opened to see it."
+const XMAS_CAL = {label: 'fixture', name: 'Christmas and New Year', status: 'approved', legacy: true, start_local: '2026-12-24T18:00:00', end_local: '2027-01-02T07:00:00', created_at: '2026-12-20T22:38:46Z'};
+const copies = [LINK, {...LINK, holiday_label: 'mlk'}, {...LINK, holiday_label: 'mlk_2'}];
+const cancelled = l => ({label: l, name: 'Martin Luther King Jr. Day', status: 'cancelled', legacy: false, start_local: '2027-01-17T18:00:00', end_local: '2027-01-19T07:00:00', created_at: '2026-12-24T05:33:11Z'});
+
+test('copied holiday lists no longer stop a press: the link comes from the lists that are not cancelled', async () => {
+  const h = harness({armed, links: copies, bindings: [BINDING, {...BINDING, holiday_label: 'mlk'}, {...BINDING, holiday_label: 'mlk_2'}],
+    tables: {holiday_calendar: [XMAS_CAL, cancelled('mlk'), cancelled('mlk_2')]}});
+  const r = await h.call(applyUnit);
+  assert.equal(r.status, 200); assert.equal(r.body.cameras[0].result, 'matched'); assert.equal(h.state.pid, SITE);
+  assert.equal(r.body.holiday, null);
+});
+
+const onPlan = {holiday_label: 'fixture', camera_device_id: CAM.id, rule_path: '/LAPI/V1.0/Channel/0/Plan/WeekPlan/IntrosionZone',
+  applied_at: new Date(Date.now() - 60_000).toISOString(), applied_verified: true, restored_at: null};
+const runningNow = () => ({holiday_calendar: [{...XMAS_CAL, start_local: '2020-01-01T00:00:00', end_local: '2099-01-01T00:00:00', legacy: false}],
+  holiday_schedule_choices: [{holiday_label: 'fixture', site_label: LINK.site_label, choice: 'closed', unit_key: CAM.unit_key}],
+  holiday_schedule_baselines: [{...onPlan, unit_key: CAM.unit_key}]});
+
+test('a unit in its holiday window is left alone: no camera sign-in, no write, no saved run', async () => {
+  for (const action of ['preview', 'apply']) {
+    const h = harness({armed, tables: runningNow()});
+    const r = await h.call({action, unit: 'HELIOS 012'});
+    assert.equal(r.status, 200); assert.equal(r.body.cameras[0].result, 'holiday'); assert.equal(r.body.nothing_changed, true);
+    assert.match(r.body.cameras[0].note, /holiday schedule/);
+    assert.equal(h.state.events.includes('camera:signIn'), false); assert.equal(h.state.puts.length, 0); assert.equal(h.state.runs.size, 0);
+    assert.equal(r.body.holiday.state, 'on');
+  }
+});
+
+test('the holiday action reads the unit\'s holiday schedule for the card, read only', async () => {
+  const h = harness({tables: runningNow()});
+  const r = await h.call({action: 'holiday', unit: 'HELIOS 012'});
+  assert.equal(r.status, 200); assert.equal(r.body.holiday.state, 'on'); assert.equal(r.body.holiday.cameras[0].on, true);
+  assert.equal(h.state.events.includes('watchful:signIn'), false); assert.equal(h.state.events.includes('camera:signIn'), false);
+  const none = await harness().call({action: 'holiday', unit: 'HELIOS 012'});
+  assert.equal(none.status, 200); assert.equal(none.body.holiday, null);
+  assert.equal((await harness({role: 'service'}).call({action: 'holiday', unit: 'HELIOS 012'})).status, 403);
 });

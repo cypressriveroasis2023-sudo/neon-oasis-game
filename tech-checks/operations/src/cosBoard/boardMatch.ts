@@ -51,6 +51,7 @@ export function mwWord(result){
     case 'needs_a_person': return {text:'Did not match. Someone needs to look', tone:'bad'};
     case 'partly': return {text:'Partly matched', tone:'warn'};
     case 'failed': return {text:'Could not be reached', tone:'bad'};
+    case 'holiday': return {text:'On its holiday schedule', tone:'warn'};
     default: return {text:'Not checked', tone:''};
   }
 }
@@ -104,6 +105,8 @@ export function mwSummary(run){
   const proposed = results.filter(r=>r==='would_change').length;
   const bad = n-good-proposed;
   if(!n) return {text:'No cameras were checked.', tone:'warn'};
+  // A unit on its holiday schedule (James, 24 Dec 2026): nothing was changed on purpose, and that is the answer.
+  if(l.every(c=>c.result==='holiday')) return {text:(l[0].note||'On its holiday schedule.')+' Nothing was changed.', tone:'warn'};
   if(run.action==='undo'){
     const back = l.filter(c=>c.result==='undone').length;
     return back===n ? {text:'Put back what the cameras had before.', tone:'ok'} : {text:back+' of '+n+' cameras put back. The rest were changed since or did not answer.', tone:'warn'};
@@ -211,6 +214,8 @@ export function makeMatch(dep){
   }
   function draw(v, d){
     const kids = [];
+    const hol=dep.holiday?.(v);
+    if(hol?.paused && hol.holdNote && !d.busy && !d.run) kids.push(h('div',{class:'mw-msg warn',id:'mwHoliday',text:hol.holdNote}));
     kids.push(h('p',{class:'mw-what',text:'Match Watchful sets intrusion to this site’s regular weekly Watchful schedule and turns on supported light and voice warnings for the same armed hours. COS checks each camera afterward. Verify now only checks. Undo restores the previous schedules and switches.'}));
     const top = h('div',{class:'mw-top'});
     if(hooks()?.preview) top.append(h('button',{class:'mw-alt',type:'button',disabled:!!d.busy,onclick:()=>verify(v,d)},'Verify now'));
@@ -238,5 +243,5 @@ export function makeMatch(dep){
     d.body.replaceChildren(...kids);
   }
   function invalidate(v){const d=ST.get(v.k);if(d){d.run=null;d.msg={tone:'warn',text:'Camera settings changed. Use Verify now to check the current schedules.'};draw(v,d);}}
-  return {box,verify,invalidate,busy:v=>!!ST.get(v.k)?.busy};
+  return {box,verify,invalidate,busy:v=>!!ST.get(v.k)?.busy,refresh:v=>{const d=ST.get(v.k);if(d?.el)draw(v,d);}};
 }
