@@ -126,3 +126,23 @@ test('the Stages call list record: browsers locked out, loaded all or nothing, r
   assert.deepEqual((await one('select public.cos_text_stages_people_v1($1) as r', [U(1)])).r, []);
   assert.equal((await one('select loaded_by from app_private.text_stages_contacts')).loaded_by, 'Synthetic Owner');
 });
+
+test('a holiday text run can tell which earlier texts of the same send went and which failed, by hash only', async () => {
+  const states = readFileSync(new URL('../../docs/db-changes/20261223_text_request_states.sql', import.meta.url), 'utf8');
+  const db = new PGlite();
+  await db.exec('create role anon; create role authenticated; create role service_role; create schema app_private;');
+  await db.exec(sql);
+  await db.exec(states);
+  await db.exec(states);   // running it twice changes nothing
+  const one = async (q, p = []) => (await db.query(q, p)).rows[0];
+  const r = await one(`select has_function_privilege('anon', 'public.cos_text_request_states_v1(uuid)', 'execute') as anon, has_function_privilege('authenticated', 'public.cos_text_request_states_v1(uuid)', 'execute') as auth,
+    has_function_privilege('service_role', 'public.cos_text_request_states_v1(uuid)', 'execute') as svc`);
+  assert.deepEqual(r, {anon: false, auth: false, svc: true});
+  const claim = (req, hash) => one('select public.cos_text_claim_v1($1,$2,$3,$4,$5,$6,$7,$8) as r', [U(req), hash, '0101', U(1), 'Sample Landing', 'holiday', U(7), 'Holiday calendar']);
+  await claim(1, H('a')); await claim(1, H('b')); await claim(1, H('c')); await claim(2, H('d'));
+  await one('select public.cos_text_finish_v1($1,$2,$3,$4)', [U(1), H('a'), 'sent', null]);
+  await one('select public.cos_text_finish_v1($1,$2,$3,$4)', [U(1), H('b'), 'failed', 'Dialpad answered 400']);
+  assert.deepEqual((await one('select public.cos_text_request_states_v1($1) as j', [U(1)])).j, {[H('a')]: 'sent', [H('b')]: 'failed', [H('c')]: 'sending'});
+  assert.deepEqual((await one('select public.cos_text_request_states_v1($1) as j', [U(9)])).j, {});
+  assert.equal((await claim(1, H('b'))).r, 'already');   // a failed text of this send is not tried again by itself
+});

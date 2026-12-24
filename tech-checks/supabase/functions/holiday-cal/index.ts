@@ -25,6 +25,7 @@
 // they still hold the 24/7 plan) and the Watchful sync removes its holiday event, even one that has started.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { googleToken } from "./google.ts";
+import { textOutcome, textTargets } from "./rules.ts";
 import { checkHoliday, handLines, handSites, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps,
   checkCalls, camLine, watchLine, worst, missingLine, LEGACY_SWITCHES, type Mark, putbackLine, putbackQuietLine, putbackWatchLine } from "./rules.ts";
 import { formEmail, rawMessage } from "./email.ts";
@@ -53,7 +54,7 @@ async function signedIn(token: string): Promise<Who | null> {
   return ok ? { id: u.id, email: typeof u.email === "string" ? u.email.slice(0, 200) : "", role: p.role } : null;
 }
 
-const HCOLS = "label, name, holiday_date, start_local, end_local, send_on, reminder_on, answer_by, status, legacy, cameras_on, copied_from, prepared_at, notified_ready_at, approved_by, approved_at, sent_at, reminded_at, snapshot_at, apply_report_at, restore_report_at, it_list_at, checked_at, checked_by, check_requests, last_tick_at, last_tick_note, notes, created_by, created_at";
+const HCOLS = "label, channel, name, holiday_date, start_local, end_local, send_on, reminder_on, answer_by, status, legacy, cameras_on, copied_from, prepared_at, notified_ready_at, approved_by, approved_at, sent_at, reminded_at, snapshot_at, apply_report_at, restore_report_at, it_list_at, checked_at, checked_by, check_requests, last_tick_at, last_tick_note, notes, created_by, created_at";
 const token32 = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const words = (s: string) => new Set(String(s ?? "").toLowerCase().replace(/at&t/g, "att").replace(/&/g, " ").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/)
   .filter((w) => w.length >= 3 && !["the", "and", "llc", "inc", "companies", "company", "construction", "const", "project", "site"].includes(w)));
@@ -109,6 +110,8 @@ async function prepare(db: any, h: Holiday) {
   if (pErr) return { ok: false, error: `placement read failed: ${pErr.message}` };
   const place = new Map(((places ?? []) as any[]).map((p) => [String(p.unit_key).toUpperCase(), p]));
 
+  // A holiday that asks by text keeps a site with no email as long as it is matched to a Watchful site (its phone list).
+  const linked = new Set(((wsQ.data ?? []) as any[]).map((w) => String(w.site_label)));
   const sends: any[] = [], units: any[] = [], left: any[] = [];
   for (const s of (sendsQ.data ?? []) as any[]) {
     const site = String(s.site_label), notes: string[] = [];
@@ -127,7 +130,7 @@ async function prepare(db: any, h: Holiday) {
     }
     let status = "ready";
     if (skipSite.has(site)) { status = "removed"; notes.unshift(`site left out: ${skipSite.get(site)}`); }
-    else if (!kept.length) { status = "removed"; notes.unshift("nobody left to email"); }
+    else if (!kept.length && !(h.channel === "text" && linked.has(site))) { status = "removed"; notes.unshift(h.channel === "text" ? "nobody to text or email" : "nobody left to email"); }
     else if (had.length && !keepUnits.length) { status = "removed"; notes.unshift("its units are no longer at this site"); }
     sends.push({ holiday_label: h.label, site_label: site, send_to: kept, status, answer_token: status === "ready" ? token32() : null, last_error: notes.join("; ").slice(0, 900) || null });
     if (status === "ready") for (const u of keepUnits) units.push({ holiday_label: h.label, site_label: site, unit_key: u.unit_key, customer: u.customer, send_status: "Ready" });
@@ -141,6 +144,24 @@ async function prepare(db: any, h: Holiday) {
   if (ws.length) { const c = await db.from("holiday_watchful_sites").upsert(ws, { onConflict: "holiday_label,site_label", ignoreDuplicates: true }); if (c.error) return { ok: false, error: c.error.message }; }
   await db.from("holiday_calendar").update({ prepared_at: new Date().toISOString(), copied_from: src, updated_at: new Date().toISOString() }).eq("label", h.label);
   return { ok: true, from: src, sites: sends.filter((s) => s.status === "ready").length, units: units.length, left };
+}
+
+/** One send per holiday and kind, so a later run carries on where the last one stopped and nobody is texted twice. */
+async function requestId(label: string, kind: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`cos-holiday-text|${label}|${kind}`)));
+  const x = [...d.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-4${x.slice(13, 16)}-8${x.slice(17, 20)}-${x.slice(20, 32)}`;
+}
+/** Asks cos-text-blast to text a holiday's due sites (its "campaign" action, which only takes the camera cron secret). */
+async function textCampaign(db: any, body: Record<string, unknown>): Promise<any> {
+  try {
+    const { data: secret } = await db.rpc("cos_vendor_log_secret_v1");
+    if (typeof secret !== "string" || !secret) return { ok: false, error: "The texting key could not be read." };
+    const r = await fetch(URL_ + "/functions/v1/cos-text-blast", { method: "POST", headers: { "Content-Type": "application/json", "x-camera-cron-secret": secret, apikey: ANON || SERVICE },
+      body: JSON.stringify({ action: "campaign", ...body }), signal: AbortSignal.timeout(100_000) });
+    const j = await r.json().catch(() => null);
+    return j && typeof j === "object" ? (r.ok ? j : { ok: false, error: String(j.error ?? `Texting answered ${r.status}.`) }) : { ok: false, error: `Texting answered ${r.status}.` };
+  } catch { return { ok: false, error: "Texting did not answer in time. What was sent is kept; the rest is tried again." }; }
 }
 
 /** Sends the form (or the reminder) to every site due one, until the time budget runs out. */
@@ -158,14 +179,48 @@ async function sendMail(db: any, h: Holiday, reminder: boolean, started: number,
   const skipSite = new Set(dne.filter((d) => !d.address && d.site_label).map((d) => d.site_label));
   const blocked = (site: string, a: string) => dne.some((d) => d.address && d.address.toLowerCase() === a.toLowerCase() && (!d.site_label || d.site_label === site));
   let due = ((sendsQ.data ?? []) as any[]).filter((r) => reminder ? !answered.has(r.site_label) && !reminded.has(r.site_label) : !r.sent_at);
-  if (testTo) due = due.slice(0, 1);
   const results: any[] = [];
+  let waiting = 0, textNote: string | null = null, textFailed = false;
+  const byText = h.channel === "text";
+  if (byText) {
+    // The form (or the reminder) by text. cos-text-blast reads who is on file at each due site and texts each person
+    // once; a site where nobody can be texted falls through to its email below, and a site not reached yet waits.
+    const kind = reminder ? "reminder" : "form";
+    const { data: ws } = await db.from("holiday_watchful_sites").select("site_label, watchful_project_id").eq("holiday_label", h.label).not("watchful_project_id", "is", null);
+    const pid = new Map(((ws ?? []) as any[]).map((w) => [String(w.site_label), String(w.watchful_project_id)]));
+    const targets = textTargets(due.filter((r) => !skipSite.has(r.site_label)).map((r) => ({ site: r.site_label, id: pid.get(r.site_label) ?? null, token: String(r.answer_token) })));
+    const sites = targets.filter((t) => t.id).map((t) => ({ id: t.id, label: t.site, token: t.token }));
+    if (testTo) {
+      if (!sites.length) return { ok: false, error: "No site on this list has a phone list to text.", sent: 0, left: 0, results };
+      const t = await textCampaign(db, { kind, holiday: h.name, answer_by: h.answer_by, request: await requestId(h.label, "test"), by: "", test: true, sites: sites.slice(0, 1) });
+      return t?.ok === true ? { ok: true, sent: 1, left: 0, text: true, results: [{ site: sites[0].label, sent: true, text: true }] }
+        : { ok: false, error: String(t?.error ?? "The test text did not go.").slice(0, 200), sent: 0, left: 0, results };
+    }
+    const run = sites.length ? await textCampaign(db, { kind, holiday: h.name, answer_by: h.answer_by, request: await requestId(h.label, kind), by: String(h.approved_by ?? "").slice(0, 80), test: false, sites }) : null;
+    if (run && run.ok !== true) { textFailed = true; textNote = String(run.error ?? "Texting did not answer.").slice(0, 200); }
+    else if (run?.quiet) textNote = "Texts go out 8 AM to 9 PM Central. They start at 8 AM.";
+    else if (run?.stopped) textNote = run.stopped === "cap" ? "Today's limit of texts is reached. The rest go tomorrow." : String(run.stopped).slice(0, 200);
+    const o = textOutcome(targets, run?.ok === true && !run.quiet && Array.isArray(run.sites) ? run.sites : null);
+    const at = new Date().toISOString();
+    for (const d of o.done) {
+      const row = due.find((x) => x.site_label === d.site);
+      if (reminder) await db.from("holiday_reminder_sends").upsert({ holiday_label: h.label, site_label: d.site, sent_at: at, gmail_id: null, to_addrs: [], cc_addrs: [], dropped_addrs: [], last_error: null, texted: d.texted });
+      else await db.from("holiday_form_sends").update({ status: "sent", sent_at: at, texted_at: at, texted: d.texted, last_error: null }).eq("id", row.id);
+      results.push({ site: d.site, sent: true, texted: d.texted });
+    }
+    waiting = o.wait.length;
+    const mail = new Set(o.email);
+    due = due.filter((r) => mail.has(r.site_label) || skipSite.has(r.site_label));
+  }
+  if (testTo) due = due.slice(0, 1);
+  const textDone = results.length;
   for (const r of due) {
     if (Date.now() - started > BUDGET_MS) break;
     const list = ((r.send_to ?? []) as string[]).map((e) => String(e).trim()).filter((e) => EMAIL_RE.test(e) && !blocked(r.site_label, e));
     if (!testTo && (skipSite.has(r.site_label) || !list.length)) {
-      if (!reminder) await db.from("holiday_form_sends").update({ status: "removed", last_error: "left out at send time: asked off" }).eq("id", r.id);
-      results.push({ site: r.site_label, sent: false, why: "asked off" }); continue;
+      const why = byText && !skipSite.has(r.site_label) ? "nobody to text or email" : "asked off";
+      if (!reminder) await db.from("holiday_form_sends").update({ status: "removed", last_error: "left out at send time: " + why }).eq("id", r.id);
+      results.push({ site: r.site_label, sent: false, why }); continue;
     }
     const to = testTo ? [testTo] : list.slice(0, 1), cc = testTo ? [] : list.slice(1);
     const m = formEmail({ holiday: h.name, site: r.site_label, token: (testTo ? "test-" : "") + r.answer_token, start: h.start_local, end: h.end_local, answerBy: h.answer_by, reminder });
@@ -176,9 +231,9 @@ async function sendMail(db: any, h: Holiday, reminder: boolean, started: number,
       gmail_id: sent.id, to_addrs: to, cc_addrs: cc, dropped_addrs: [], last_error: sent.error });
     else await db.from("holiday_form_sends").update(sent.ok ? { status: "sent", sent_at: new Date().toISOString(), gmail_id: sent.id, last_error: null } : { last_error: sent.error }).eq("id", r.id);
   }
-  const left = due.length - results.length;
+  const left = due.length - (results.length - textDone) + waiting;
   if (!testTo && left === 0) await db.from("holiday_calendar").update(reminder ? { reminded_at: new Date().toISOString() } : { sent_at: new Date().toISOString() }).eq("label", h.label);
-  return { ok: results.every((x) => x.sent || x.why), sent: results.filter((x) => x.sent).length, left, results };
+  return { ok: !textFailed && results.every((x) => x.sent || x.why), sent: results.filter((x) => x.sent).length, left, results, ...(textNote ? { note: textNote } : {}), ...(textFailed ? { error: textNote } : {}) };
 }
 
 /** Plain-words camera report from the saved originals of this holiday. */
@@ -242,12 +297,13 @@ async function doStep(db: any, h: Holiday, s: Step, started: number): Promise<un
     case "notify_ready": {
       const { data } = await db.from("holiday_form_sends").select("status, send_to").eq("holiday_label", h.label);
       const ready = ((data ?? []) as any[]).filter((r) => r.status === "ready");
-      const text = [`${h.name} holiday emails are ready to go out.`, "",
-        `- ${ready.length} sites, ${ready.reduce((n, r) => n + (r.send_to?.length ?? 0), 0)} contacts`,
+      const byText = h.channel === "text";
+      const text = [`${h.name} holiday ${byText ? "texts" : "emails"} are ready to go out.`, "",
+        byText ? `- ${ready.length} sites. Each site's cell numbers on file get the text; a site with none gets the email.` : `- ${ready.length} sites, ${ready.reduce((n, r) => n + (r.send_to?.length ?? 0), 0)} contacts`,
         `- Monitoring if closed: ${windowText(h.start_local, h.end_local)}`,
         `- Reminder ${h.reminder_on}, answers due ${h.answer_by}`, "",
         "Nothing goes to customers until you approve: open COS, More, Holiday calendar, then press Approve and send.", "", "COS holiday calendar"].join("\n");
-      const m = await gmail([JAMES], [], `${h.name}: holiday emails ready for your OK`, null, text);
+      const m = await gmail([JAMES], [], `${h.name}: holiday ${byText ? "texts" : "emails"} ready for your OK`, null, text);
       if (m.ok) await db.from("holiday_calendar").update({ notified_ready_at: now(), status: "ready", updated_at: now() }).eq("label", h.label);
       return m;
     }
@@ -330,7 +386,7 @@ async function detail(db: any, label: string) {
   const { data: h } = await db.from("holiday_calendar").select(HCOLS).eq("label", label).maybeSingle();
   if (!h) return { ok: false, error: "That holiday is not on the calendar." };
   const [sQ, aQ, wQ, uQ, eQ, bQ] = await Promise.all([
-    db.from("holiday_form_sends").select("site_label, send_to, status, sent_at, last_error").eq("holiday_label", label).neq("status", "test").order("site_label"),
+    db.from("holiday_form_sends").select("site_label, send_to, status, sent_at, last_error, texted").eq("holiday_label", label).neq("status", "test").order("site_label"),
     db.from("holiday_form_answers").select("site_label, choice, raw_choice, responder_name, responder_email, submitted_at, status").eq("holiday_label", label).in("status", ["recorded", "recorded_watchful_only"]),
     db.from("holiday_site_windows").select("*").eq("holiday_label", label),
     db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", label),
@@ -345,7 +401,7 @@ async function detail(db: any, label: string) {
     const units = ((uQ.data ?? []) as any[]).filter((u) => u.site_label === s.site_label && u.unit_key && !/^removed$/i.test(String(u.send_status ?? ""))).map((u) => u.unit_key);
     const base = ((bQ.data ?? []) as any[]).filter((b) => units.includes(b.unit_key));
     const ev = last.get(s.site_label);
-    return { site: s.site_label, status: s.status, contacts: s.send_to ?? [], sent_at: s.sent_at, note: s.last_error, units,
+    return { site: s.site_label, status: s.status, contacts: s.send_to ?? [], sent_at: s.sent_at, note: s.last_error, units, texted: typeof s.texted === "number" ? s.texted : null,
       answer: a ? { choice: a.choice, text: a.raw_choice, by: a.responder_name, email: a.responder_email, at: a.submitted_at } : null,
       own: label === LEGACY ? (w ? { christmas: [w.christmas_start_local, w.christmas_end_local], newyear: [w.newyear_start_local, w.newyear_end_local] } : null)
         : (w?.christmas_start_local || w?.christmas_end_local ? { start: w.christmas_start_local ?? h.start_local, end: w.christmas_end_local ?? h.end_local } : null),
@@ -696,7 +752,8 @@ Deno.serve(async (req: Request) => {
       .eq("label", label).select(HCOLS).single();
     if (chicagoDay() < h2.send_on) return reply({ ok: true, approved: true, sends_on: h2.send_on });
     const r = await sendMail(db, h2, false, started);
-    return reply({ ok: r.ok, approved: true, sent: r.sent, left: r.left, note: r.left ? "The rest go out with the next 15-minute run." : null });
+    // A text run that could not finish is tried again by the 15-minute run: the holiday is approved either way.
+    return reply({ ok: h2.channel === "text" ? true : r.ok, approved: true, sent: r.sent, left: r.left, note: (r as any).note ?? (r.left ? "The rest go out with the next 15-minute run." : null) });
   }
   return reply({ ok: false, error: "Unknown action." }, 400);
 });

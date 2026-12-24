@@ -8,14 +8,14 @@ const counts=(o={})=>({sites:84,sent:0,left_out:5,answered:0,waiting:84,closed:0
 const H=(o)=>({label:'memorial_day_2027',name:'Memorial Day',holiday_date:'2027-05-31',start_local:'2027-05-30T18:00:00',end_local:'2027-06-01T07:00:00',send_on:'2027-05-10',reminder_on:'2027-05-24',answer_by:'2027-05-26',
   status:'planned',legacy:false,cameras_on:true,prepared_at:null,notified_ready_at:null,approved_by:null,approved_at:null,sent_at:null,reminded_at:null,apply_report_at:null,restore_report_at:null,window_text:'Sun May 30, 6:00 PM through Tue Jun 1, 7:00 AM',notes:null,counts:counts(),...o});
 
-async function mount(page,{holidays,role='owner',legacySites=null}={}) {
+async function mount(page,{holidays,role='owner',legacySites=null,calendarSites=null,approveNote=''}={}) {
   const state={errors:[],cal:[],camsOn:false,checks:0,putback:{}};
   page.on('pageerror',error=>state.errors.push(error.message));
   let list=holidays??[
     H({label:'christmas_newyear_2026',name:'Christmas and New Year',holiday_date:'2026-12-25',start_local:'2026-12-24T18:00:00',end_local:'2027-01-02T07:00:00',send_on:'2026-12-10',reminder_on:'2026-12-18',answer_by:'2026-12-18',status:'approved',legacy:true,sent_at:'x',counts:counts({sites:91,sent:91,answered:43,waiting:48,closed:24,normal:19,own_times:8})}),
     H({label:'mlk_day_2027',name:'Martin Luther King Jr. Day',holiday_date:'2027-01-18',start_local:'2027-01-17T18:00:00',end_local:'2027-01-19T07:00:00',send_on:'2026-12-28',reminder_on:'2027-01-11',answer_by:'2027-01-13',prepared_at:'2026-12-26T12:00:00Z'}),
   ];
-  const sites=[
+  const sites=calendarSites??[
     {site:'Harvey Cleary Viridian Data Center',status:'ready',contacts:['a@example.com','b@example.com'],sent_at:null,note:null,units:['SOLARSPOTTER 014'],answer:null,own:null,watchful:null,cameras:null},
     {site:'AT&T - Mansard St.',status:'ready',contacts:['c@example.com'],sent_at:null,note:'SNIPER 168 is back in the shop',units:['SNIPER 317'],answer:null,own:null,watchful:null,cameras:null},
     {site:'RAC Material',status:'removed',contacts:['d@example.com'],sent_at:null,note:'its units are no longer at this site',units:[],answer:null,own:null,watchful:null,cameras:null},
@@ -44,8 +44,9 @@ async function mount(page,{holidays,role='owner',legacySites=null}={}) {
       if(body.action==='putback'){state.putback[body.site]=1;return route.fulfill({headers,json:{ok:true,units:1}});}
       if(body.action==='cameras'){state.camsOn=body.on;return route.fulfill({headers,json:{ok:true,on:body.on}});}
       if(body.action==='check'){state.checks=1;return route.fulfill({headers,json:{ok:true,started:3}});}
-      if(body.action==='save'){list=[...list,H({label:'memorial_day_2027',name:body.name,holiday_date:body.holiday_date,start_local:body.start_local,end_local:body.end_local,send_on:body.send_on,reminder_on:body.reminder_on,answer_by:body.answer_by,counts:counts({sites:0,waiting:0,left_out:0})})];return route.fulfill({headers,json:{ok:true,label:'memorial_day_2027'}});}
-      if(body.action==='approve'){list=list.map(h=>h.label===body.label?{...h,status:'approved',approved_at:'x'}:h);return route.fulfill({headers,json:{ok:true,approved:true,sends_on:'2026-12-28'}});}
+      if(body.action==='save'){list=[...list,H({label:'memorial_day_2027',name:body.name,holiday_date:body.holiday_date,start_local:body.start_local,end_local:body.end_local,send_on:body.send_on,reminder_on:body.reminder_on,answer_by:body.answer_by,channel:body.channel,counts:counts({sites:0,waiting:0,left_out:0})})];return route.fulfill({headers,json:{ok:true,label:'memorial_day_2027'}});}
+      if(body.action==='approve'){list=list.map(h=>h.label===body.label?{...h,status:'approved',approved_at:'x'}:h);return route.fulfill({headers,json:{ok:true,approved:true,sends_on:'2026-12-28',...(approveNote?{note:approveNote}:{})}});}
+      if(body.action==='test')return route.fulfill({headers,json:{ok:true,sent:1,left:0,text:true}});
       return route.fulfill({status:400,headers,json:{ok:false,error:'not in this test'}});
     }
     if(!url.pathname.endsWith('/functions/v1/cos-operations-pages'))return route.abort('blockedbyclient');
@@ -90,7 +91,7 @@ test('Approve and send takes two taps and says when the emails go',async({page})
   await expect(app.locator('.hcal-card').first()).toContainText('Approved');
 });
 
-test('Add a holiday fills in the standard times and email dates',async({page},info)=>{
+test('Add a holiday offers every national holiday, asks by text unless told email, and fills in the standard dates',async({page},info)=>{
   const {app,state}=await mount(page);
   await app.getByRole('button',{name:'+ Add a holiday'}).click();
   const form=app.getByRole('form',{name:'Add a holiday'});
@@ -99,15 +100,54 @@ test('Add a holiday fills in the standard times and email dates',async({page},in
   await expect(form.getByLabel('Date')).toHaveValue('2027-05-31');
   await expect(form.getByLabel('From')).toHaveValue('2027-05-30T18:00');
   await expect(form.getByLabel('Until')).toHaveValue('2027-06-01T07:00');
+  // James, 23 Dec 2026: "a huge list of all the national holidays and then I can pick one".
+  const picks=await form.locator('.hcal-picks button').allTextContents();
+  expect(picks.length).toBeGreaterThanOrEqual(14);
+  for(const name of ['Presidents\u2019 Day'.replace('\u2019',"'"),'Juneteenth','Independence Day','Veterans Day','Thanksgiving','Day after Thanksgiving','Christmas Eve'])expect(picks.some(p=>p.startsWith(name)),name).toBe(true);
+  // A new holiday asks by text; Email is one tap away and changes the wording back.
+  await expect(form.getByRole('radio',{name:'Text message'})).toBeChecked();
+  await expect(form.getByLabel('Form text')).toHaveValue('2027-05-10');
+  await form.getByRole('radio',{name:'Email'}).check();
   await expect(form.getByLabel('Form email')).toHaveValue('2027-05-10');
+  await form.getByRole('radio',{name:'Text message'}).check();
+  await expect(form).toContainText('A site with no cell number gets the email instead.');
   await expect(form.getByLabel('Reminder')).toHaveValue('2027-05-24');
-  await expect(form.getByLabel('Answers due')).toHaveValue('2027-05-26');
+  await expect(form.getByLabel('Last day to answer')).toHaveValue('2027-05-26');
   await fits(app);
   await page.screenshot({path:info.outputPath('holiday-add.png'),fullPage:true});
+  await form.screenshot({path:info.outputPath('holiday-add-form.png')});
   await form.getByRole('button',{name:'Save'}).click();
   await expect(app.getByRole('status').filter({hasText:'Memorial Day is on the calendar'})).toBeVisible();
   const saved=state.cal.find(c=>c.action==='save');
-  expect(saved).toMatchObject({name:'Memorial Day',holiday_date:'2027-05-31',start_local:'2027-05-30T18:00:00',end_local:'2027-06-01T07:00:00',send_on:'2027-05-10'});
+  expect(saved).toMatchObject({name:'Memorial Day',holiday_date:'2027-05-31',start_local:'2027-05-30T18:00:00',end_local:'2027-06-01T07:00:00',send_on:'2027-05-10',answer_by:'2027-05-26',channel:'text'});
+  expect(state.errors).toEqual([]);
+});
+
+// James, 23 Dec 2026: "I wanna do SMS blasts instead of emails for the holidays ... campaign the same way we're doing emails".
+const textHoliday=()=>[H({label:'memorial_day_2027',channel:'text',prepared_at:'2027-05-08T12:00:00Z',send_on:'2026-12-20',counts:counts({sites:2,waiting:2,left_out:1})})];
+const textSites=[
+  {site:'Harvey Cleary Viridian Data Center',status:'sent',contacts:['a@example.com'],sent_at:'2026-12-20T15:00:00Z',note:null,units:['SOLARSPOTTER 014'],answer:null,own:null,watchful:null,cameras:null,texted:2},
+  {site:'AT&T - Mansard St.',status:'ready',contacts:[],sent_at:null,note:null,units:['SNIPER 317'],answer:null,own:null,watchful:null,cameras:null,texted:null},
+];
+test('a holiday that asks by text says texts everywhere, sends a test text, and shows who was texted',async({page},info)=>{
+  const {app,state}=await mount(page,{holidays:textHoliday(),calendarSites:textSites,approveNote:'Texts go out 8 AM to 9 PM Central. They start at 8 AM.'});
+  const card=app.locator('.hcal-card').first();
+  await expect(card.locator('.hcal-steps li').first()).toContainText('Form text');
+  await expect(card.locator('.hcal-steps')).toContainText('Last day to answer');
+  await expect(card.getByRole('button',{name:'Send me a test email'})).toHaveCount(0);
+  await card.getByRole('button',{name:'Send me a test text'}).click();
+  await expect(app.getByRole('status').filter({hasText:'A test text is on its way to your phone. Its link saves nothing.'})).toBeVisible();
+  expect(state.cal.filter(c=>c.action==='test')).toEqual([{action:'test',label:'memorial_day_2027',reminder:false}]);
+  await card.locator('.hcal-sites summary').first().click();
+  await expect(card.locator('.hcal-site-more').first()).toContainText('Texted: 2 people on this site\u2019s phone list');
+  await fits(app);
+  await page.screenshot({path:info.outputPath('holiday-text.png'),fullPage:true});
+  await card.screenshot({path:info.outputPath('holiday-text-card.png')});
+  // Approve: two taps, the button says text, and what the server says about timing is shown as it is.
+  await card.getByRole('button',{name:'Approve and send'}).click();
+  await card.getByRole('button',{name:'Tap again to text 2 sites now'}).click();
+  await expect(app.getByRole('status').filter({hasText:'Approved. Texts go out 8 AM to 9 PM Central. They start at 8 AM.'})).toBeVisible();
+  expect(state.cal.filter(c=>c.action==='approve')).toEqual([{action:'approve',label:'memorial_day_2027'}]);
   expect(state.errors).toEqual([]);
 });
 

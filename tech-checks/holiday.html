@@ -61,7 +61,7 @@
   function when(v){var d=new Date(v.slice(0,10)+'T12:00:00Z'),h=+v.slice(11,13);return DOW[d.getUTCDay()]+' '+MON[d.getUTCMonth()]+' '+d.getUTCDate()+', '+(h%12||12)+':'+v.slice(14,16)+' '+(h<12?'AM':'PM');}
   function day(v){var d=new Date(v+'T12:00:00Z');return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getUTCDay()]+', '+['January','February','March','April','May','June','July','August','September','October','November','December'][d.getUTCMonth()]+' '+d.getUTCDate();}
   function fail(msg){main.textContent='';main.appendChild(el('div',{'class':'msg bad',role:'alert',text:msg+' Questions? Call us at (346) 314-9208.'}));}
-  if(!/^[A-Za-z0-9_-]{20,64}$/.test(t)){fail('This link is not complete. Please use the button in your email.');return;}
+  if(!/^[A-Za-z0-9_-]{20,64}$/.test(t)){fail('This link is not complete. Please use the link we sent you.');return;}
   post({action:'answer_load'}).then(function(r){
     if(!r||!r.ok){fail(r&&r.error||'This link is not valid.');return;}
     var h=r.holiday,choice=null;
@@ -96,7 +96,7 @@
         main.textContent='';
         main.appendChild(el('div',{'class':'kicker',text:h.name}));
         main.appendChild(el('div',{'class':'msg good done'},[el('h2',{text:a.test?'Test sent. Nothing was saved.':'Thank you, we have your answer.'}),el('p',{text:'Site: '+r.site}),el('p',{text:a.saved})]));
-        main.appendChild(el('p',{text:'Need to change it? Open the link in your email again and send a new answer. Questions? Just reply to the email.'}));
+        main.appendChild(el('p',{text:'Need to change it? Open your link again and send a new answer. Questions? Call Cameras Onsite at (281) 517-7600.'}));
       });
     });
   });
