@@ -101,6 +101,7 @@ test('look pictures: Investigate list and form',async({page},info)=>{
   await shot(page,info,'01-list');
   await into(host,'.iv-list');
   await shot(page,info,'02-cases');
+  await run(host,r=>{const b=r.querySelector('#viewInvestigations .iv-new');if(b&&b.offsetWidth)b.click();});
   await into(host,'.iv-intake');
   await run(host,r=>{const el=r.getElementById('ivSite');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'inteplast');el.dispatchEvent(new Event('input',{bubbles:true,composed:true}));});
   await expect.poll(()=>run(host,r=>r.querySelectorAll('#viewInvestigations .iv-pick').length)).toBe(1);
