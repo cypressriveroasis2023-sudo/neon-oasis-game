@@ -75,3 +75,12 @@ test('the screen learns only the last four digits of the test number', () => {
   assert.equal(parseSetup(setup({test: null})).testLast4, '');
   assert.equal(parseSetup(setup({test: {last4: '+18325550199'}})).testLast4, '');
 });
+
+test('each person carries where they came from, and the Stages list is summed up only when there is one', () => {
+  const p = parsePeople({contacts: {[U(1)]: [{name: 'A', phone: '(713) 555-0101', last4: '0101', hash: H('a'), off: false, source: 'Watchful'}, {name: 'B', phone: '(832) 555-0104', last4: '0104', hash: H('d'), off: false, source: 'Stages'},
+    {name: 'C', phone: '', last4: '', hash: '', off: false, source: 'Somewhere else'}, {name: 'D', phone: '', last4: '', hash: '', off: false}]}});
+  assert.deepEqual(p[U(1)].map(x => x.source), ['Watchful', 'Stages', '', '']);
+  assert.equal(parseSetup(setup()).stages, null, 'no list on COS: nothing is claimed');
+  assert.equal(parseSetup(setup({stages: {people: 0, sites: 0, at: null}})).stages, null);
+  assert.deepEqual(parseSetup(setup({stages: {people: 193, sites: 87, at: '2026-12-23T23:40:00Z'}})).stages, {people: 193, sites: 87, at: '2026-12-23T23:40:00Z'});
+});

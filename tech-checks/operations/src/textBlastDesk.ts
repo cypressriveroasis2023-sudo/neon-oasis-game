@@ -1,5 +1,6 @@
 // The Text customers screen's calls (More > Text customers). Tech Check cos-text-blast checks the caller's own sign-in:
-// the Owner only. A send names a site and a person, never a phone number; the server reads the number from Watchful.
+// the Owner only. A send names a site and a person, never a phone number; the server reads the number from Watchful
+// or from the Stages call list it keeps.
 import {readParentAccessToken} from './cosPowerAlarms';
 import {parseOptouts, parsePeople, parseRecent, parseResults, parseSetup, type TextOptout, type TextPerson, type TextResult, type TextSetup} from './textBlast';
 

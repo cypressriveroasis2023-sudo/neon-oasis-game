@@ -6,7 +6,7 @@ import {H,U,people,setup} from './fixtures/text-blast-fixtures.mjs';
 const origin='http://127.0.0.1:4173';
 const owner={authorized:true,legacyOwner:true,role:'Owner',name:'Synthetic Owner',productionOwnerUserId:'11111111-1111-4111-8111-111111111111',features:{fleetAccess:true,unitTracker:true,vrmRead:true,fleetPlacementEdit:false,fieldLocationVerification:false}};
 
-async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true}={}){
+async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true,more={}}={}){
   const state={errors:[],calls:[],other:[],off:new Set([H('b')])};
   page.on('pageerror',error=>state.errors.push(error.message));
   await page.route('**/*',async route=>{
@@ -20,12 +20,12 @@ async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true
       if(request.headers().authorization!=='Bearer synthetic-test-only')return route.fulfill({status:401,headers,json:{error:'Sign in to COS to continue.'}});
       const optouts=()=>[...state.off].map(h=>({hash:h,last4:h===H('b')?'0102':h===H('d')?'0104':'0142',label:h===H('b')?'Ray Example \u00b7 Sample Landing':'Typed in',reason:'Asked to be taken off',by:'Synthetic Owner',at:'2026-12-20T16:00:00Z'}));
       if(b.action==='setup')return route.fulfill({headers,json:setup({optouts:optouts(),...over})});
-      if(b.action==='contacts'){const all=people(),out={};for(const s of b.sites)if(all[s])out[s]=all[s].map(p=>({...p,off:!!p.hash&&state.off.has(p.hash)}));return route.fulfill({headers,json:{ok:true,contacts:out}});}
+      if(b.action==='contacts'){const all={...people(),...more},out={};for(const s of b.sites)if(all[s])out[s]=all[s].map(p=>({...p,off:!!p.hash&&state.off.has(p.hash)}));return route.fulfill({headers,json:{ok:true,contacts:out}});}
       if(b.action==='optout'){const h=b.hash||H('f');b.on?state.off.add(h):state.off.delete(h);return route.fulfill({headers,json:{ok:true,hash:h,off:b.on,optouts:optouts()}});}
       if(b.action==='test')return route.fulfill({headers,json:over.testAnswer??{ok:true,test:{state:'sent',last4:'0199'}}});
       if(b.action==='send'){
         if(sendStatus!==200)return route.fulfill({status:sendStatus,headers,json:{error:'Texts go out 8 AM to 9 PM Central only. Nothing was sent.'}});
-        const all=people(),names={[U(1)]:'Sample Landing',[U(2)]:'Sample Tower'};
+        const all={...people(),...more},names={[U(1)]:'Sample Landing',[U(2)]:'Sample Tower',[U(3)]:'Test Yard'};
         const results=b.picks.flatMap(p=>p.hashes.map(h=>{const who=all[p.site].find(x=>x.hash===h);return {site:p.site,siteName:names[p.site],name:who.name,last4:who.last4,state:h===H('d')?'failed':'sent',...(h===H('d')?{error:'Dialpad answered 400: number cannot receive texts'}:{})};}));
         return route.fulfill({headers,json:{ok:true,results,recent:{today:4,cap:300,sends:[{id:b.request,at:'2026-12-23T16:00:00Z',by:'Synthetic Owner',template:b.template,sent:1,failed:1,unknown:0,sites:2}]}}});
       }
@@ -184,4 +184,38 @@ test('no test number on COS: no test button; a refused test says why',async({pag
   await tool.getByRole('button',{name:/Send a test to my phone/}).click();
   await expect(tool.locator('.tbd-test-say')).toHaveText('Test not sent: Dialpad answered 400: number cannot receive texts');
   await expect(tool.locator('.tbd-test-say')).toHaveAttribute('data-tone','bad');
+});
+
+test('people from the Stages call list sit beside Watchful\u2019s, each tagged, and a send still names no number',async({page},info)=>{
+  const more={[U(3)]:[{name:'Wes Watchful',phone:'(713) 555-0105',last4:'0105',hash:H('e'),off:false,source:'Watchful'},{name:'Stacy Stages',phone:'(832) 555-0106',last4:'0106',hash:H('c'),off:false,source:'Stages'}]};
+  const {app,state}=await mount(page,{more,over:{stages:{people:193,sites:87,at:'2026-12-23T15:40:00Z'}}});
+  const tool=app.getByRole('region',{name:'Text customers',exact:true});
+  await expect(tool.locator('[data-section="sites"] .ord-note').last()).toHaveText('The people come from each site\u2019s Watchful contacts and its Stages call list (193 people at 87 sites, cell numbers only, loaded Wed 9:40 AM). Up to 25 sites a send.');
+  await expect(tool.locator('.ord-quiet').last()).toHaveText('COS keeps the Stages call list (names and cell numbers) so it can text those people. It keeps no message text, and a send is logged only as who sent which standard message, to a number\u2019s last four digits, and when.');
+  await tool.getByRole('button',{name:'Tech on the way',exact:true}).click();
+  await tool.getByLabel('Find a site').fill('test yard');
+  await tool.getByRole('button',{name:'Test Yard',exact:true}).click();
+  const site=tool.locator(`[data-site="${U(3)}"]`);
+  await expect(site.locator('.tbd-people li')).toHaveCount(2);
+  expect(await site.locator('.tbd-src').evaluateAll(els=>els.map(e=>[e.dataset.src,e.textContent]))).toEqual([['Watchful','Watchful'],['Stages','Stages']]);
+  await expect(site.getByRole('checkbox',{name:/Stacy Stages/})).toBeChecked();
+  await tool.getByLabel('Send from').selectOption('+17135550100');
+  const go=tool.locator('.tbd-go');
+  await go.click();await go.click();
+  await expect(tool.locator('.tbd-say')).toContainText('2 sent.');
+  const sent=state.calls.find(c=>c.action==='send');
+  expect(sent.picks).toEqual([{site:U(3),hashes:[H('e'),H('c')]}]);
+  expect(JSON.stringify(sent)).not.toMatch(/555-01|\+1\d{10}.*\+1\d{10}/);   // only the sending number is a number
+  await site.scrollIntoViewIfNeeded();await fits(app);await shot(page,info,'text-customers-stages');
+  expect(state.errors).toEqual([]);
+});
+
+test('with no Stages list on COS the screen claims none, and an empty site says so plainly',async({page})=>{
+  const {app}=await mount(page);
+  const tool=app.getByRole('region',{name:'Text customers',exact:true});
+  await expect(tool.locator('[data-section="sites"] .ord-note').last()).toHaveText('The people come from each site\u2019s Watchful contacts. Up to 25 sites a send.');
+  await expect(tool.locator('.ord-quiet').last()).toHaveText('COS keeps no phone number and no message text: only who sent which standard message, to a number\u2019s last four digits, and when.');
+  await tool.getByLabel('Find a site').fill('empty');
+  await tool.getByRole('button',{name:'Empty Lot',exact:true}).click();
+  await expect(tool.locator(`[data-site="${U(4)}"] .ord-note`)).toHaveText('Nobody is on file for this site, in Watchful or in Stages.');
 });
