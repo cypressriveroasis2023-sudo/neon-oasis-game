@@ -49,3 +49,27 @@ html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-
 
 /* Where a person came from: Watchful's contacts or the Stages call list. A quiet tag, never a status colour. */
 .tbd .tbd-src{font-style:normal;font:600 10px/1 var(--cos-mono,ui-monospace,Menlo,Consolas,monospace);letter-spacing:.08em;text-transform:uppercase;margin-left:8px;padding:3px 6px;border-radius:999px;border:1px solid rgba(127,176,255,.35);color:#cfe0ff;white-space:nowrap}
+
+/* Replies (24 Dec 2026): what customers texted back. The ones waiting for the Owner are cards with an amber edge;
+   what they wrote is quoted in full. Amber and green here are states (waiting, working), never decoration. */
+.tbd-n-hot{background:rgba(237,194,123,.16)!important;border-color:#edc27b!important;color:#edc27b!important}
+.tbd-rstatus{margin:0;padding:10px 12px;border-radius:12px;font-size:14px;line-height:1.5;border:1px solid rgba(74,134,255,.28);background:#090b10;color:#dbe4f3}
+.tbd-rstatus[data-tone=ok]{border-color:rgba(95,213,151,.5);color:#bdf0d3}
+.tbd-rstatus[data-tone=warn]{border-color:#edc27b;color:#f3dcae}
+.tbd-rlist{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.tbd-rlist>li{display:grid;gap:6px;padding:12px;border-radius:14px;border:1px solid #edc27b;background:#0b1120;min-width:0}
+.tbd-rhead{display:flex;gap:8px;justify-content:space-between;align-items:baseline;flex-wrap:wrap}
+.tbd-rhead b{font-size:16px;color:#fff;overflow-wrap:anywhere}
+.tbd-rhead small{color:var(--or-mute);font-size:13px}
+.tbd-rwords{display:block;quotes:'\201c' '\201d';font-size:17px;line-height:1.4;color:#fff;overflow-wrap:anywhere;padding:8px 10px;border-left:3px solid #4a86ff;background:#090b10;border-radius:0 10px 10px 0}
+.tbd-rnone{color:var(--or-mute);font-style:italic}
+.tbd-rdid{margin:0;font-size:14px;line-height:1.45;color:#f3dcae}
+.tbd-rlist button{min-height:46px;border-radius:12px;font-weight:700;padding:0 22px;justify-self:start}
+.tbd-rdone{margin-top:4px}
+.tbd-rdone summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:#dbe4f3}
+.tbd-rdone .ord-lines b{overflow-wrap:anywhere}
+.tbd-rturn{min-height:46px;border-radius:12px;font-weight:700;padding:0 18px}
+.tbd-rturn[data-armed]{border:2px solid #edc27b!important;box-shadow:0 0 0 3px rgba(237,194,123,.25)!important}
+.tbd-waiting{font-weight:700}
+@media (min-width:900px){.tbd-rlist{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:899px){.tbd-rlist button,.tbd-rturn{justify-self:stretch;width:100%}}

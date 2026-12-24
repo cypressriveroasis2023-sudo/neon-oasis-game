@@ -84,3 +84,31 @@ test('each person carries where they came from, and the Stages list is summed up
   assert.equal(parseSetup(setup({stages: {people: 0, sites: 0, at: null}})).stages, null);
   assert.deepEqual(parseSetup(setup({stages: {people: 193, sites: 87, at: '2026-12-23T23:40:00Z'}})).stages, {people: 193, sites: 87, at: '2026-12-23T23:40:00Z'});
 });
+
+// ---- Text replies (24 Dec 2026)
+test('the reply list: null where the server has no reply reading, and each reply says what COS did', async () => {
+  const {parseReplies, parseSetup, replyLines, repliesStatus} = await import('../src/textBlast.ts');
+  const fx = await import('./fixtures/text-blast-fixtures.mjs');
+  assert.equal(parseSetup(fx.setup()).replies, null, 'the server before reply reading: the screen stays as it was');
+  for (const bad of [null, [], 'x', {}, {settings: {}}, {settings: {enabled: 'yes'}}]) assert.equal(parseReplies(bad), null);
+  const r = parseSetup(fx.setup({replies: fx.replies()})).replies;
+  assert.deepEqual({on: r.on, proven: r.proven, wordless: r.wordless, open: r.open.length, done: r.done.length}, {on: true, proven: true, wordless: false, open: 2, done: 2});
+  assert.deepEqual(replyLines(r.open[0]), {who: 'Ana Synthetic \u00b7 ends 0101', words: 'We close at noon Friday', did: 'Could not be read. COS could not read this as 1 (closed) or 2 (no change).', where: 'Memorial Day \u00b7 Sample Landing'});
+  assert.deepEqual(replyLines(r.open[1]), {who: 'Number ending 0177', words: 'Who is this?', did: 'No open holiday question. COS has texted this number, but not about a holiday that is still open.', where: ''});
+  assert.equal(replyLines(r.done[0]).did, 'Saved: Closed, 24-hour monitoring. COS texted back what it saved.');
+  assert.equal(replyLines(parseReplies(fx.replies({done: [fx.reply({kind: 'answer', choice: 'normal', confirm: 'failed'})]})).done[0]).did, 'Saved: No change. The text back did not go.');
+  assert.equal(replyLines(r.done[1]).did, 'Taken off the list. COS will not text this number again.', 'the heading words are not said twice');
+  // Rows without an id, and fields of the wrong kind, never reach the screen.
+  const odd = parseReplies(fx.replies({open: [{id: 0, words: 'x'}, {id: 9, last4: '12', choice: 'maybe', confirm: 7, words: 5}, 'junk']}));
+  assert.deepEqual(odd.open.map(x => [x.id, x.last4, x.choice, x.confirm, x.words]), [[9, '', '', '', '']]);
+
+  // The status line never tells the Owner customers can reply before a reply has been seen to arrive with its words.
+  assert.equal(repliesStatus(parseReplies(fx.replies({settings: {enabled: false}}))).tone, 'off');
+  const unproven = repliesStatus(parseReplies(fx.replies({settings: {proven_at: null}})));
+  assert.equal(unproven.tone, 'warn'); assert.match(unproven.text, /customers are not told they can answer by text/);
+  const bare = repliesStatus(parseReplies(fx.replies({settings: {proven_at: null, wordless_at: '2026-12-23T15:00:00Z'}})));
+  assert.equal(bare.tone, 'warn'); assert.match(bare.text, /Message content export/);
+  assert.equal(repliesStatus(r).tone, 'ok');
+  // Turned off: nothing claims to be proven.
+  assert.equal(parseReplies(fx.replies({settings: {enabled: false}})).proven, false);
+});

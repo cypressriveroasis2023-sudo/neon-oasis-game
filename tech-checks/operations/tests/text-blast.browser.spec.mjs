@@ -2,12 +2,12 @@
 // sign-in, no Dialpad, no Watchful, no customer. Nothing is texted to anyone.
 import {test,expect} from '@playwright/test';
 import {snapshot,fresh} from './fixtures/camera-evidence-fixtures.mjs';
-import {H,U,people,setup} from './fixtures/text-blast-fixtures.mjs';
+import {H,U,people,replies,reply,setup} from './fixtures/text-blast-fixtures.mjs';
 const origin='http://127.0.0.1:4173';
 const owner={authorized:true,legacyOwner:true,role:'Owner',name:'Synthetic Owner',productionOwnerUserId:'11111111-1111-4111-8111-111111111111',features:{fleetAccess:true,unitTracker:true,vrmRead:true,fleetPlacementEdit:false,fieldLocationVerification:false}};
 
 async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true,more={}}={}){
-  const state={errors:[],calls:[],other:[],off:new Set([H('b')])};
+  const state={errors:[],calls:[],other:[],off:new Set([H('b')]),replies:over.replies?structuredClone(over.replies):null};
   page.on('pageerror',error=>state.errors.push(error.message));
   await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());
@@ -23,6 +23,15 @@ async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true
       if(b.action==='contacts'){const all={...people(),...more},out={};for(const s of b.sites)if(all[s])out[s]=all[s].map(p=>({...p,off:!!p.hash&&state.off.has(p.hash)}));return route.fulfill({headers,json:{ok:true,contacts:out}});}
       if(b.action==='optout'){const h=b.hash||H('f');b.on?state.off.add(h):state.off.delete(h);return route.fulfill({headers,json:{ok:true,hash:h,off:b.on,optouts:optouts()}});}
       if(b.action==='test')return route.fulfill({headers,json:over.testAnswer??{ok:true,test:{state:'sent',last4:'0199'}}});
+      // Text replies: the stand-in keeps one list, so Done and on/off read back what they changed.
+      if(['replies','reply_done','replies_on','replies_off'].includes(b.action)){
+        if(!state.replies)return route.fulfill({status:400,headers,json:{error:'The request could not be read.'}});
+        if(b.action==='replies_on'&&over.onError)return route.fulfill({status:409,headers,json:{error:over.onError}});
+        if(b.action==='reply_done'){const i=state.replies.open.findIndex(r=>r.id===b.id);if(i>=0){const [r]=state.replies.open.splice(i,1);state.replies.done.unshift({...r,handled_at:'2026-12-23T16:00:00Z',handled_by:'Synthetic Owner'});}}
+        if(b.action==='replies_on')state.replies.settings={...state.replies.settings,enabled:true,on_at:'2026-12-23T16:00:00Z',on_by:'Synthetic Owner',proven_at:null,last_event_at:null};
+        if(b.action==='replies_off')state.replies.settings={...state.replies.settings,enabled:false,on_at:null,proven_at:null};
+        return route.fulfill({headers,json:{ok:true,replies:state.replies}});
+      }
       if(b.action==='send'){
         if(sendStatus!==200)return route.fulfill({status:sendStatus,headers,json:{error:'Texts go out 8 AM to 9 PM Central only. Nothing was sent.'}});
         const all={...people(),...more},names={[U(1)]:'Sample Landing',[U(2)]:'Sample Tower',[U(3)]:'Test Yard'};
@@ -218,4 +227,91 @@ test('with no Stages list on COS the screen claims none, and an empty site says 
   await tool.getByLabel('Find a site').fill('empty');
   await tool.getByRole('button',{name:'Empty Lot',exact:true}).click();
   await expect(tool.locator(`[data-site="${U(4)}"] .ord-note`)).toHaveText('Nobody is on file for this site, in Watchful or in Stages.');
+});
+
+// ---- Text replies (24 Dec 2026)
+test('replies that need the Owner come first, in the customer\u2019s own words, and Done moves one to handled',async({page},info)=>{
+  const {app,state}=await mount(page,{over:{replies:replies()}});
+  const tool=app.getByRole('region',{name:'Text customers',exact:true});
+  await expect(tool.locator('.tbd-waiting')).toHaveText('2 replies need you. They are under Replies below.');
+  const card=tool.locator('[data-section="replies"]');
+  await expect(card.getByRole('heading',{level:3})).toHaveText('Replies 2');
+  await expect(card.locator('.tbd-rstatus')).toHaveAttribute('data-tone','ok');
+  await expect(card.locator('.tbd-rstatus')).toContainText('A customer asked about one site can reply 1 (closed) or 2 (no change) by the last day to answer');
+  await expect(card.locator('.tbd-rstatus')).toContainText('COS reads only replies to the office line, from numbers it has texted.');
+  const rows=card.locator('.tbd-rlist>li');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).locator('.tbd-rhead b')).toHaveText('Ana Synthetic \u00b7 ends 0101');
+  await expect(rows.nth(0).locator('.tbd-rwords')).toHaveText('We close at noon Friday');
+  await expect(rows.nth(0).locator('.tbd-rdid')).toHaveText('Could not be read. COS could not read this as 1 (closed) or 2 (no change).');
+  await expect(rows.nth(0).locator('.ord-note')).toHaveText('Memorial Day \u00b7 Sample Landing');
+  await expect(rows.nth(1).locator('.tbd-rhead b')).toHaveText('Number ending 0177');
+  // Handled ones are folded away: an answer COS saved and a STOP it honoured.
+  await expect(card.locator('.tbd-rdone summary')).toHaveText('Handled, last 30 days (2)');
+  await card.locator('.tbd-rdone summary').click();
+  await expect(card.locator('.tbd-rdone li').nth(0)).toContainText('Dee Sample \u00b7 ends 0104: \u201c1\u201d');
+  await expect(card.locator('.tbd-rdone li').nth(0)).toContainText('Saved: Closed, 24-hour monitoring. COS texted back what it saved. Memorial Day \u00b7 Sample Tower.');
+  await expect(card.locator('.tbd-rdone li').nth(1)).toContainText('Taken off the list. COS will not text this number again.');
+  // The screen says what COS keeps now, and who adds a STOP.
+  await expect(tool.locator('.tbd-keeps')).toHaveText('While reply reading is on, COS keeps the words of each reply for 30 days, with the number\u2019s last four digits, so you can read the ones it could not handle.');
+  await expect(tool.locator('[data-section="off"] .ord-note').first()).toHaveText('These people are never texted from COS. A person who replies STOP is added here by COS; add anyone who asks another way.');
+  const done=rows.nth(0).getByRole('button',{name:'Done with the reply from Ana Synthetic \u00b7 ends 0101'});
+  expect((await done.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await card.scrollIntoViewIfNeeded();await fits(app);await shot(page,info,'text-replies');
+  await done.click();
+  await expect(rows).toHaveCount(1);
+  await expect(card.getByRole('heading',{level:3})).toHaveText('Replies 1');
+  await expect(tool.locator('.tbd-waiting')).toHaveText('1 reply needs you. They are under Replies below.');
+  await expect(card.locator('.tbd-rdone summary')).toHaveText('Handled, last 30 days (3)');
+  expect(state.calls.filter(c=>c.action==='reply_done')).toEqual([{action:'reply_done',id:1}]);
+  // Reading a reply texts nobody and changes no list.
+  expect(state.calls.some(c=>['send','test','optout','replies_on','replies_off'].includes(c.action))).toBe(false);
+  expect(state.errors).toEqual([]);
+});
+
+test('reply reading is off until the Owner turns it on with two taps, and it does not claim to work before a reply arrives',async({page},info)=>{
+  const {app,state}=await mount(page,{over:{replies:replies({settings:{enabled:false,on_at:null,proven_at:null,last_event_at:null,open:0},open:[],done:[]})}});
+  const tool=app.getByRole('region',{name:'Text customers',exact:true}),card=tool.locator('[data-section="replies"]');
+  await expect(card.locator('.tbd-rstatus')).toHaveText('Reply reading is off. COS does not see what customers text back, so add anyone who asks to stop by hand.');
+  await expect(tool.locator('.tbd-keeps')).toHaveCount(0);
+  await expect(tool.locator('.tbd-waiting')).toHaveCount(0);
+  await expect(tool.locator('[data-section="off"] .ord-note').first()).toHaveText('These people are never texted from COS. COS cannot read replies, so add anyone who asks to stop.');
+  const turn=card.locator('.tbd-rturn');
+  await expect(turn).toHaveText('Turn reply reading on');
+  await turn.click();
+  await expect(turn).toHaveText('Tap again to turn it on');
+  expect(state.calls.some(c=>c.action==='replies_on')).toBe(false);   // one tap sets nothing up at Dialpad
+  await turn.click();
+  await expect(turn).toHaveText('Turn reply reading off');
+  expect(state.calls.filter(c=>c.action==='replies_on')).toEqual([{action:'replies_on'}]);
+  await expect(card.locator('.tbd-rstatus')).toHaveAttribute('data-tone','warn');
+  await expect(card.locator('.tbd-rstatus')).toHaveText('Reply reading is on, but no reply has arrived yet. Until one does, customers are not told they can answer by text. Run a practice and answer its text with 1.');
+  await expect(card).toContainText('No reply is waiting for you.');
+  await card.scrollIntoViewIfNeeded();await fits(app);await shot(page,info,'text-replies-on');
+  // Off again takes two taps too.
+  await turn.click();await expect(turn).toHaveText('Tap again to turn it off');await turn.click();
+  await expect(card.locator('.tbd-rstatus')).toContainText('Reply reading is off.');
+  expect(state.calls.filter(c=>c.action==='replies_off')).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('Dialpad refusing the set-up is said in its own words, and replies without words say what to fix',async({page})=>{
+  const one=await mount(page,{over:{replies:replies({settings:{enabled:false,proven_at:null,open:0},open:[],done:[]}),onError:'Dialpad answered 403 when asked for the webhook: missing scope'}});
+  const card=one.app.locator('[data-section="replies"]'),turn=card.locator('.tbd-rturn');
+  await turn.click();await turn.click();
+  await expect(card.getByRole('status').last()).toHaveText('Dialpad answered 403 when asked for the webhook: missing scope');
+  await expect(turn).toHaveText('Turn reply reading on');
+  const two=await mount(page,{over:{replies:replies({settings:{proven_at:null,wordless_at:'2026-12-23T15:00:00Z',open:1},open:[reply({kind:'wordless',words:null,person:'',result:'Dialpad sent this reply without its words.'})],done:[]})}});
+  const c2=two.app.locator('[data-section="replies"]');
+  await expect(c2.locator('.tbd-rstatus')).toContainText('Dialpad is sending replies without their words. Make the Dialpad key with Message content export ticked');
+  await expect(c2.locator('.tbd-rnone')).toHaveText('No words arrived.');
+});
+
+test('a server without reply reading shows no Replies section at all',async({page})=>{
+  const {app,state}=await mount(page);
+  const tool=app.getByRole('region',{name:'Text customers',exact:true});
+  await expect(tool.locator('[data-section="send"]')).toBeVisible();
+  await expect(tool.locator('[data-section="replies"]')).toHaveCount(0);
+  await expect(tool.locator('[data-section="off"] .ord-note').first()).toHaveText('These people are never texted from COS. COS cannot read replies, so add anyone who asks to stop.');
+  expect(state.calls.map(c=>c.action)).toEqual(['setup']);
 });
