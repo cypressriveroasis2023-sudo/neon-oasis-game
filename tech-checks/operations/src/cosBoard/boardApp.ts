@@ -1788,7 +1788,8 @@ function openCount(key){
 /* ---------- one unit ---------- */
 function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0;
   /* a card opens on the newest saved pictures, not on a list read minutes ago */
-  if(WALL.cams && WALL.at && Date.now()-WALL.at>=60000) void loadWall(); }
+  if(WALL.cams && WALL.at && Date.now()-WALL.at>=60000) void loadWall();
+  else if(WALL.cams && !WALL.nvrs && hasRecorder(S.vmap?.[id]?.k)) void loadNvrs(WALL.readId); }
 function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); pictures.panel(); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
@@ -1950,8 +1951,19 @@ function camsBox(v){
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
     recheckBar(v, list),
     nvr && ip ? h("div",{class:"camaddr ports nvrweb","aria-label":"Recorder links"},...nvrLinks(ip)) : null,
-    v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, v.u.s==="a" && ip ? avRows(v, ip) : null, speakerRow(v, ip),
+    v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, behindRows(v), v.u.s==="a" && ip ? avRows(v, ip) : null, speakerRow(v, ip),
     v.u.t ? h("p",{class:"note",text:"Camera list read "+when(v.u.t)+"."}) : null);
+}
+/* A recorder is one row above; each camera behind it gets a row here from its own last picture. A picture is not Star4Live's
+   Online, so the row never says Online. */
+function behindRows(v){
+  return pictures.behind(v).map(c=>{
+    const good=c.ok && !c.old;
+    return h("div",{class:"cam nvrcam",role:"group","aria-label":c.label},
+      h("div",{class:"device-head"},boldIcon("cam"),h("b",{text:c.label}),
+        h("span",{class:"cst "+(good?"ok":c.tried?"bad":"unk"),text:good?"Picture OK":!c.tried?"No picture yet":c.ok?"Old picture":"No new picture"})),
+      h("p",{class:"device-note",text:[c.ok?"":c.error,c.at?"Last picture "+wallAge(c.at):""].filter(Boolean).join(" · ") || "Behind this unit's recorder"}));
+  });
 }
 function deviceRow(name,status,meta,address,links,icon="cam",extra=null){
   const tone=status==="Online" ? "ok" : status==="Offline" ? "bad" : status==="Reachable" ? "warn" : "unk";
@@ -4755,7 +4767,7 @@ async function loadWall(){
   const denied=r=>r?.status===401 || r?.status===403;
   function revoke(){
     WALL.readId++;
-    WALL.cams=WALL.avigs=WALL.recons=WALL.drops=WALL.memo=WALL.open=WALL.aopen=null;
+    WALL.cams=WALL.nvrs=WALL.avigs=WALL.recons=WALL.drops=WALL.memo=WALL.open=WALL.aopen=null;
     $("tabWall").hidden=true;
     $("wallBody")?.replaceChildren();
     pictures.clear();
@@ -4774,6 +4786,7 @@ async function loadWall(){
     $("tabWall").hidden=false;
     if(S.meta) render(); else pictures.render();
     // A slow clip or detector lookup must not delay the unit's own camera preview.
+    if(hasRecorder()) void loadNvrs(generation);
     await Promise.all(["drops","recons","avigs"].map(async name=>{
       if(typeof hooks.wall[name]!=="function") return;
       try{
@@ -4790,6 +4803,18 @@ async function loadWall(){
     }));
     if(active() && S.view==="wall") drawWall();
   }catch(_){ /* the tab keeps its last answer */ }
+}
+/* Cameras 2 to 4 behind each recorder (James, 24 Dec 2026: "i want the nvr units to show all 4 cameras like the other do
+   on cos in the camera card when opend up"). Read only when this board has a recorder; the Wall itself is unchanged. */
+const hasRecorder = key => (key ? [S.dev?.[key]] : Object.values(S.dev||{})).some(list=>list?.some(c=>resetKind(c)==="recorder"));
+async function loadNvrs(generation){
+  if(typeof hooks?.wall?.nvrs!=="function") return;
+  try{
+    const r=await hooks.wall.nvrs();
+    if(WALL.closed || generation!==WALL.readId || !r?.ok) return;
+    WALL.nvrs=r.data;
+    if(S.meta) render(); else pictures.render();
+  }catch(_){ /* the card keeps the recorder's own picture */ }
 }
 /* One wall camera with the board's own reading: unit (by key) and that camera's line (by name). */
 /* James, 11 Dec 2026: "This is slow when I click it or any of the options." The wall used to look every camera's unit up
