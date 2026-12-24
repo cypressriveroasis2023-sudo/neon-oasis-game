@@ -165,6 +165,11 @@ async function assertReadBoundary(page,state) {
   expect(rpc.every(name=>allowed.has(name)),JSON.stringify(rpc)).toBe(true);
   expect(rpc.some(name=>name==='techcheck_transfer_context_v1'||name==='submit_techcheck_transfer_v1')).toBe(false);
 }
+// An IT phone opens on COS, full screen. Tech Check on the COS bar brings the handoff desk; its own nav goes back.
+async function toTechCheck(page,frame) {
+  await frame.getByRole('navigation',{name:'Mobile Operations navigation'}).getByRole('button',{name:'Tech Check',exact:true}).click();
+  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
+}
 async function navMenu(frame) {
   await frame.getByRole('button',{name:'More',exact:true}).first().click();
   const menu=frame.getByRole('dialog',{name:'Operations navigation'});
@@ -404,8 +409,7 @@ test('router bookmark opens the verified IT workspace on phones and desktops',as
   await assertReadBoundary(page,state);
   if(page.viewportSize().width<=900){
     const nav=page.getByRole('navigation',{name:'IT daily views'});
-    await nav.getByRole('button',{name:'Check out / check in'}).click();
-    await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
+    await toTechCheck(page,frame);
     await nav.getByRole('button',{name:'Fleet map & troubleshooting'}).click();
     await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);
   }
@@ -414,30 +418,38 @@ test('router bookmark opens the verified IT workspace on phones and desktops',as
 test('phone IT exposes only held check-in/check-out when rollout is unavailable',async({page})=>{
   test.setTimeout(30000);
   await phone(page);
-  const {state}=await mount(page,options());
+  const {frame,state}=await mount(page,options());
+  await readyFleet(frame);
+  await toTechCheck(page,frame);
   await expect(page.locator('#cosITDailyHost')).toBeVisible();
-  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Check Out / Hand Off',exact:true})).toBeDisabled({timeout:13000});
   await expect(page.getByRole('button',{name:'Check In / Return',exact:true})).toBeDisabled();
   await expect(page.locator('#existing-it-tool')).toBeHidden();
   expect(state.calls.every(call=>call.method==='GET')).toBe(true);
 });
 
-test('Test IT phone keeps equipment handoffs as the default and opens the shared Fleet on request',async({page})=>{
+test('Test IT phone opens on COS full screen, reaches the handoff desk from Tech Check and comes back',async({page})=>{
   await phone(page);
   const {frame,state}=await mount(page,options({testIT:true}));
+  // James, 23 Dec 2026: "I want cos to show up on victors account like mine". COS first, filling the phone.
+  await readyFleet(frame);
+  await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);
+  await expect(page.locator('body')).toHaveClass(/cos-it-board-full/);
+  const box=await page.locator('#cosITDailyFrame').boundingBox();
+  expect([Math.round(box.x),Math.round(box.y),Math.round(box.width),Math.round(box.height)]).toEqual([0,0,390,844]);
+  await expect(frame.getByRole('searchbox',{name:'Search units, customers, sites or addresses'})).toBeVisible();
+  // The Owner's bar, minus the Owner's screens.
+  const bar=frame.getByRole('navigation',{name:'Mobile Operations navigation'});
+  await expect(bar.getByRole('button')).toHaveText(['Vision','Fleet','Boards','Tech Check','Power','More']);
   const nav=page.getByRole('navigation',{name:'IT daily views'});
-  await expect(nav).toBeVisible();
+  await expect(nav).toBeHidden();
+  await toTechCheck(page,frame);
+  await expect(page.locator('body')).not.toHaveClass(/cos-it-board-full/);
   await expect(nav.getByRole('button',{name:'Check out / check in',exact:true})).toHaveAttribute('aria-pressed','true');
-  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Check In / Return',exact:true})).toBeDisabled();
   await nav.getByRole('button',{name:'Fleet map & troubleshooting',exact:true}).click();
   await readyFleet(frame);
-  await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);
-  await expect(frame.getByRole('searchbox',{name:'Search units, customers, sites or addresses'})).toBeVisible();
-  await nav.getByRole('button',{name:'Check out / check in',exact:true}).click();
-  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Check In / Return',exact:true})).toBeDisabled();
+  await expect(page.locator('body')).toHaveClass(/cos-it-board-full/);
   await assertReadBoundary(page,state);
 });
 
@@ -455,11 +467,15 @@ test('crossing phone boundary swaps the workspace without carrying a private ifr
   await desktop(page);
   const {frame}=await mount(page,options());
   await readyFleet(frame);
+  // The phone opens its own COS; the computer's frame is not carried across, and neither is the phone's back.
+  const first=await page.locator('#cosITDailyFrame').elementHandle();
   await phone(page);
-  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Check In / Return',exact:true})).toBeDisabled({timeout:13000});
+  await readyFleet(frame);
+  expect(await page.locator('#cosITDailyFrame').evaluate((node,old)=>node!==old,first)).toBe(true);
+  const second=await page.locator('#cosITDailyFrame').elementHandle();
   await desktop(page);
   await readyFleet(frame);
+  expect(await page.locator('#cosITDailyFrame').evaluate((node,old)=>node!==old,second)).toBe(true);
   await expect(page.locator('#existing-it-tool')).toBeHidden();
 });
 
@@ -503,7 +519,7 @@ for(const event of ['SIGNED_IN','TOKEN_REFRESHED'])test(`changed account ${event
 });
 
 test('same-account auth retains the selected phone view and unsent form',async({page})=>{
- await phone(page);await mount(page,options());
+ await phone(page);const {frame}=await mount(page,options());await readyFleet(frame);await toTechCheck(page,frame);
  const nav=page.getByRole('navigation',{name:'IT daily views'});await expect(nav).toBeVisible();
  await page.locator('#cosITDailyHost').evaluate(n=>{const f=document.createElement('form');f.innerHTML='<label>Unsent note<input name="note" value="Keep my handoff"></label>';n.append(f);});
  await page.evaluate(()=>{for(const fn of window.fixtureAuthListeners)fn('SIGNED_IN',window.fixtureSession());});

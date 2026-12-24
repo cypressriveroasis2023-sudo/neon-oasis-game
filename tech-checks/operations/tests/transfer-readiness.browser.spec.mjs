@@ -114,7 +114,9 @@ test('IT phone can explicitly open the same Fleet board and return to handoffs',
  await expect(page.locator('#cosITDailyFrame')).toBeVisible();
  await expect(page.frameLocator('#cosITDailyFrame').getByRole('heading',{name:'Fleet Dashboard',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('IT-phone-shared-fleet.png'),fullPage:true});
- await nav.getByRole('button',{name:'Check out / check in',exact:true}).click();
+ // COS fills the phone, so the way back is its own Tech Check button (James, 23 Dec 2026).
+ await expect(nav).toBeHidden();
+ await page.frameLocator('#cosITDailyFrame').getByRole('navigation',{name:'Mobile Operations navigation'}).getByRole('button',{name:'Tech Check',exact:true}).click();
  await expect(page.getByRole('button',{name:'Check Out / Hand Off',exact:true})).toBeVisible();await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
  expect(f.calls.some(c=>c.name==='submit_techcheck_transfer_v1')).toBe(false);expect(f.errors).toEqual([]);
 });

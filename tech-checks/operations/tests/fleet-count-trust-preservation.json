@@ -398,7 +398,7 @@
     {
       "path": "it-daily-mode.browser.spec.mjs",
       "baselineBlob": "30566c2f5e51ff34d9d95bb8195d84f85de472c1",
-      "candidateBlob": "41e595a8ef7666d2d0e3b0c4c00efad36b6babc8",
+      "candidateBlob": "c15feee9f7321195c6bd48ed6e0a1478e53b513c",
       "replacements": [
         {
           "from": "  const readCount=()=>state.calls.filter(call=>call.path===sourcePaths.cameras).length;\n  const scheduledRead=async()=>{\n    const before=readCount(),current=await frame.locator('body').evaluate(()=>Date.now());\n    await page.clock.pauseAt(new Date(current+1000));\n    await page.clock.setSystemTime(new Date(current+10*60000));\n    for(let tick=0;tick<61&&readCount()===before;tick++)await page.clock.runFor(1000);\n    await page.clock.resume();await expect.poll(readCount).toBe(before+1);\n  };\n  state.fail[sourcePaths.cameras]=true;\n  await scheduledRead();\n  await expect(frame.locator('.cos-fleet-message[role=\"alert\"]')).toContainText('source');\n  await expect(frame.locator('.cos-fleet-map-canvas')).toBeVisible();\n  delete state.fail[sourcePaths.cameras];\n  await scheduledRead();\n  await expect(frame.locator('.cos-fleet-message[role=\"alert\"]').filter({hasText:'Synthetic source unavailable'})).toHaveCount(0);\n  await expect(frame.locator('.cos-fleet-map-canvas')).toBeVisible();\n  await assertReadBoundary(page,state);\n});\n",
@@ -438,6 +438,71 @@
         {
           "from": "  // A tech reaches every stand and every camera: the equipment screens, and\n  // nothing of the owner's. IT Dashboard stays out of this nav, and so do\n  // MHelp, Team and Dispatch, which are management.\n  await expect(nav.getByRole('button')).toHaveCount(6);\n  for(const name of ['Fleet Dashboard','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check'])await expect(nav.getByRole('button',{name,exact:true})).toBeVisible();\n  for(const name of ['IT Dashboard','MHelp','Team','Dispatch','Boards','Owner Tasks'])await expect(nav.getByRole('button',{name,exact:true})).toHaveCount(0);",
           "to": "  // A tech reaches every stand, every camera and the COS Board: the equipment\n  // screens plus the board (James, 23 Dec 2026), and nothing of the owner's.\n  // IT Dashboard stays out of this nav, and so do MHelp, Team and Dispatch,\n  // which are management. The board is \"COS Board\" here, the longer name this\n  // menu uses throughout (\"Victron Power\", \"2027 Unit Tracker\"); the phone bar\n  // says \"Boards\", the same word the owner's bar uses.\n  await expect(nav.getByRole('button')).toHaveCount(7);\n  for(const name of ['Fleet Dashboard','COS Board','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check'])await expect(nav.getByRole('button',{name,exact:true})).toBeVisible();\n  for(const name of ['IT Dashboard','MHelp','Team','Dispatch','Owner Tasks','Today'])await expect(nav.getByRole('button',{name,exact:true})).toHaveCount(0);",
+          "count": 1
+        },
+        {
+          "from": "  expect(rpc.some(name=>name==='techcheck_transfer_context_v1'||name==='submit_techcheck_transfer_v1')).toBe(false);\n",
+          "to": "  expect(rpc.some(name=>name==='techcheck_transfer_context_v1'||name==='submit_techcheck_transfer_v1')).toBe(false);\n}\n// An IT phone opens on COS, full screen. Tech Check on the COS bar brings the handoff desk; its own nav goes back.\nasync function toTechCheck(page,frame) {\n  await frame.getByRole('navigation',{name:'Mobile Operations navigation'}).getByRole('button',{name:'Tech Check',exact:true}).click();\n  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);\n",
+          "count": 1
+        },
+        {
+          "from": "    const nav=page.getByRole('navigation',{name:'IT daily views'});\n    await nav.getByRole('button',{name:'Check out / check in'}).click();\n    await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);\n",
+          "to": "    const nav=page.getByRole('navigation',{name:'IT daily views'});\n    await toTechCheck(page,frame);\n",
+          "count": 1
+        },
+        {
+          "from": "  await phone(page);\n  const {state}=await mount(page,options());\n",
+          "to": "  await phone(page);\n  const {frame,state}=await mount(page,options());\n  await readyFleet(frame);\n  await toTechCheck(page,frame);\n",
+          "count": 1
+        },
+        {
+          "from": "  await expect(page.locator('#cosITDailyHost')).toBeVisible();\n  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);\n",
+          "to": "  await expect(page.locator('#cosITDailyHost')).toBeVisible();\n",
+          "count": 1
+        },
+        {
+          "from": "\ntest('Test IT phone keeps equipment handoffs as the default and opens the shared Fleet on request',async({page})=>{\n",
+          "to": "\ntest('Test IT phone opens on COS full screen, reaches the handoff desk from Tech Check and comes back',async({page})=>{\n",
+          "count": 1
+        },
+        {
+          "from": "  const {frame,state}=await mount(page,options({testIT:true}));\n",
+          "to": "  const {frame,state}=await mount(page,options({testIT:true}));\n  // James, 23 Dec 2026: \"I want cos to show up on victors account like mine\". COS first, filling the phone.\n  await readyFleet(frame);\n  await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);\n  await expect(page.locator('body')).toHaveClass(/cos-it-board-full/);\n  const box=await page.locator('#cosITDailyFrame').boundingBox();\n  expect([Math.round(box.x),Math.round(box.y),Math.round(box.width),Math.round(box.height)]).toEqual([0,0,390,844]);\n  await expect(frame.getByRole('searchbox',{name:'Search units, customers, sites or addresses'})).toBeVisible();\n  // The Owner's bar, minus the Owner's screens.\n  const bar=frame.getByRole('navigation',{name:'Mobile Operations navigation'});\n  await expect(bar.getByRole('button')).toHaveText(['Vision','Fleet','Boards','Tech Check','Power','More']);\n",
+          "count": 1
+        },
+        {
+          "from": "  const nav=page.getByRole('navigation',{name:'IT daily views'});\n  await expect(nav).toBeVisible();\n",
+          "to": "  const nav=page.getByRole('navigation',{name:'IT daily views'});\n  await expect(nav).toBeHidden();\n  await toTechCheck(page,frame);\n  await expect(page.locator('body')).not.toHaveClass(/cos-it-board-full/);\n",
+          "count": 1
+        },
+        {
+          "from": "  await expect(nav.getByRole('button',{name:'Check out / check in',exact:true})).toHaveAttribute('aria-pressed','true');\n  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);\n",
+          "to": "  await expect(nav.getByRole('button',{name:'Check out / check in',exact:true})).toHaveAttribute('aria-pressed','true');\n",
+          "count": 1
+        },
+        {
+          "from": "  await readyFleet(frame);\n  await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);\n  await expect(frame.getByRole('searchbox',{name:'Search units, customers, sites or addresses'})).toBeVisible();\n  await nav.getByRole('button',{name:'Check out / check in',exact:true}).click();\n  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);\n  await expect(page.getByRole('button',{name:'Check In / Return',exact:true})).toBeDisabled();\n",
+          "to": "  await readyFleet(frame);\n  await expect(page.locator('body')).toHaveClass(/cos-it-board-full/);\n",
+          "count": 1
+        },
+        {
+          "from": "  await readyFleet(frame);\n",
+          "to": "  await readyFleet(frame);\n  // The phone opens its own COS; the computer's frame is not carried across, and neither is the phone's back.\n  const first=await page.locator('#cosITDailyFrame').elementHandle();\n",
+          "count": 1
+        },
+        {
+          "from": "  await phone(page);\n  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);\n  await expect(page.getByRole('button',{name:'Check In / Return',exact:true})).toBeDisabled({timeout:13000});\n",
+          "to": "  await phone(page);\n  await readyFleet(frame);\n  expect(await page.locator('#cosITDailyFrame').evaluate((node,old)=>node!==old,first)).toBe(true);\n  const second=await page.locator('#cosITDailyFrame').elementHandle();\n",
+          "count": 1
+        },
+        {
+          "from": "  await readyFleet(frame);\n",
+          "to": "  await readyFleet(frame);\n  expect(await page.locator('#cosITDailyFrame').evaluate((node,old)=>node!==old,second)).toBe(true);\n",
+          "count": 1
+        },
+        {
+          "from": "test('same-account auth retains the selected phone view and unsent form',async({page})=>{\n await phone(page);await mount(page,options());\n",
+          "to": "test('same-account auth retains the selected phone view and unsent form',async({page})=>{\n await phone(page);const {frame}=await mount(page,options());await readyFleet(frame);await toTechCheck(page,frame);\n",
           "count": 1
         }
       ]
