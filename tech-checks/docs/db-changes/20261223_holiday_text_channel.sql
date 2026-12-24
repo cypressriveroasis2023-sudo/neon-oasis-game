@@ -2,7 +2,7 @@
 -- "I wanna do SMS blasts instead of emails for the holidays like we're doing now, but I wanna campaign the same way
 -- we're doing emails right now."
 --
--- STATUS: NOT APPLIED. Tech Check (goqrnolcvqnirjmzaeyk). Apply BEFORE deploying holiday-cal (its reads name the new
+-- STATUS: APPLIED 24 Dec 2026 ~01:35 UTC (23 Dec 7:35 PM CT), migration holiday_text_channel_v1, on James's "Yes" (7:20 PM CT). Was: Tech Check (goqrnolcvqnirjmzaeyk). Apply BEFORE deploying holiday-cal (its reads name the new
 -- columns), on James's go.
 --
 -- Three new columns and nothing else. No function, cron job, audit action or existing row changes:
