@@ -1,7 +1,8 @@
 -- Text customers: the Stages call list. James Martin, 23 Dec 2026, 4:29 PM CT: "you will check stages for customer phone
 -- numbers."; 5:15 PM, asked which way to bring them in: "you do it i dont want ot".
 --
--- STATUS: NOT APPLIED. Written and tested 23 Dec 2026; it goes on Tech Check (goqrnolcvqnirjmzaeyk) only on James's go.
+-- STATUS: APPLIED 24 Dec 2026 ~00:13 UTC (23 Dec 6:13 PM CT) on James's "Go", Tech Check (goqrnolcvqnirjmzaeyk), migration
+-- cos_text_stages_contacts_v1. The list was loaded once right after (195 people at 87 sites); no number is in this file.
 --
 -- Why: most Watchful sites list nobody to text, and Becklar's Stages portal lists a cell number for almost every
 -- customer site (its Site Contacts report, phone type "Cell"). Stages has no feed COS can read, so the list is loaded
