@@ -3,6 +3,8 @@ import {boldIcon, boldPaint} from './boardBold';
 import {deskCoverage} from './deskCoverage';
 import type {DeskQueue, Job} from './deskQueue';
 import {sdLatestDay,type SdReport} from '../sdCards';
+import {makeCompatiblePreview} from '../deskPlayback/preview';
+import {isHevc} from '../deskPlayback/limits';
 
 type Reply<T> = Promise<DeskAnswer<T>>;
 type Clip = DeskClip & {kept?: DeskClip; cases?: DeskCase[]; attached?: string; caseError?: string};
@@ -54,7 +56,29 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
   let compare=false, custom=false, customLength=300, zoom=1, zoomAt: number|undefined;
   let downloadPart:Clip|undefined, compareJob:Job|undefined, compareAt=0, compareAll=false;
   const angles=new Set<number>();
-  const playbackChecks=new Map<number,{at:number;begin:number;result:'complete'|'failed'|'partial'}>();
+  const playbackChecks=new Map<number,{at:number;begin:number;result:'complete'|'failed'|'partial';compatible:boolean}>();
+  let preview: {clip:Clip;pending?:ReturnType<typeof makeCompatiblePreview>;url?:string;seconds?:number;frames?:number;error?:string}|undefined;
+  function clearPreview(){
+    const old=preview;preview=undefined;old?.pending?.cancel();
+    if(old?.url)URL.revokeObjectURL(old.url);
+  }
+  function preparePreview(c:Clip){
+    if(!c.file||!isHevc(c.codec)||destroyed||!can())return;
+    body.querySelector('video')?.pause();
+    clearPreview();
+    const job:NonNullable<typeof preview>={clip:c};preview=job;
+    try{job.pending=makeCompatiblePreview(c.file);}catch(e){job.error=e instanceof Error?e.message:'Compatible preview unavailable.';render();return;}
+    render();
+    void job.pending.promise.then(result=>{
+      if(preview!==job||destroyed||!can()||!el.open||!el.isConnected){if(preview===job)clearPreview();return;}
+      job.pending=undefined;job.url=URL.createObjectURL(result.file);job.seconds=result.seconds;job.frames=result.frames;render();
+      const v=body.querySelector<HTMLVideoElement>('.dk-player video');
+      if(v&&v.src===job.url)void v.play().catch(()=>{/* Native Play remains available after preparation. */});
+    }).catch(e=>{
+      if(preview!==job||destroyed||!can()||!el.isConnected||!el.open){if(preview===job)clearPreview();return;}
+      job.pending=undefined;job.error=e instanceof Error?e.message:'Compatible preview unavailable.';render();
+    });
+  }
   let info: DeskInfo | undefined, readAt = 0;
   let clip: Clip | undefined, recent: DeskClip[] = [], historyNotes: string[] = [];
   const kept = new Map<string, DeskClip>();
@@ -79,6 +103,7 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
     body.querySelector<HTMLElement>(selector)?.scrollIntoView({block:'nearest'});
   };
   function clearClip() {
+    clearPreview();
     release(clip);
     clip = undefined;
     body.querySelector('video')?.pause();
@@ -252,7 +277,7 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
       if(row.todo)box.append(note('IT next step: '+row.todo));
     }else box.append(note('No matching saved SD check for this camera. Recording health is unverified.'));
     const playbackLabel=playback?(
-      playback.result==='complete'?'Playback confirmed on this device':
+      playback.result==='complete'?(playback.compatible?'Playback confirmed on this device (compatible preview)':'Playback confirmed on this device'):
       playback.result==='failed'?'Playback failed on this device; recording playback remains unverified':
       'Playback was only partial; recording playback remains unverified'
     )+' at '+date(playback.at)+' '+time(playback.at)+' CT · clip from '+date(playback.begin)+' '+time(playback.begin):
@@ -332,12 +357,14 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
   function player(c: Clip) {
     const box = h('section',{class:'dk-step dk-player','aria-label':'Clip playback'});
     const url = c.url!;
+    const compatibility=preview?.clip===c?preview:undefined;
+    const playbackUrl=compatibility?.url||url;
     const fileName = (c.camera+'_'+desk.toCentral(c.begin).date+'_'+desk.toCentral(c.begin).time.replace(/:/g,'-')+'.mp4').replace(/[^A-Za-z0-9_.-]+/g,'_');
-    const fallback = message(c.file ? 'Playback did not finish in this browser'+(c.codec?' ('+c.codec+')':'')+'. Retry the clip or use Save / Send to open the retrieved file in a compatible video player. Playback is not verified.' :
+    const fallback = message(c.file ? 'Playback did not finish in this browser'+(c.codec?' ('+c.codec+')':'')+'. '+(isHevc(c.codec)?'Try Play compatible preview if available, or use Save / Send to open the original file in a compatible video player.':'Retry the clip or use Save / Send to open the retrieved file in a compatible video player.')+' Playback is not verified.' :
       'Playback failed. Refresh clips for a new link or try Save video.');
     fallback.hidden = true;
     const rememberPlayback=(v:HTMLVideoElement,result:'complete'|'failed'|'partial')=>{
-      if(c.cameraId&&v.isConnected&&!destroyed&&can())playbackChecks.set(c.cameraId,{at:now(),begin:c.begin,result});
+      if(c.cameraId&&v.isConnected&&!destroyed&&can())playbackChecks.set(c.cameraId,{at:now(),begin:c.begin,result,compatible:!!compatibility?.url&&v.src===compatibility.url});
     };
     const video = h('video',{controls:true,playsinline:true,preload:'metadata','aria-label':c.camera+' '+stamp(c),
       ontimeupdate:(e:Event)=>{
@@ -351,7 +378,8 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
         // played coverage from start to end. Allow only small timestamp rounding.
         const tolerance=Math.min(.15,v.duration*.05);
         const complete=v.ended&&!v.error&&Number.isFinite(v.duration)&&v.duration>0&&
-          v.played.length===1&&v.played.start(0)<=tolerance&&v.played.end(0)>=v.duration-tolerance;
+          v.played.length===1&&v.played.start(0)<=tolerance&&v.played.end(0)>=v.duration-tolerance&&
+          (!compatibility?.url||v.src!==compatibility.url||Math.abs(v.duration-(compatibility.seconds||0))<=.05);
         rememberPlayback(v,v.error?'failed':complete?'complete':'partial');
       },
       onerror:(e:Event)=>{
@@ -359,7 +387,7 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
         rememberPlayback(v,'failed');
         const warning = v.nextElementSibling as HTMLElement | null;
         if (warning) warning.hidden = false;
-      },src:url});
+      },src:playbackUrl});
     const lengthText = secondsText(c.seconds)+' of video'+(c.requestedSeconds?' · '+c.requestedSeconds+'s requested':'');
     const links = h('div',{class:'dk-links'},save(url,c.file?.name || fileName,c.file));
     if (c.file) {
@@ -378,8 +406,16 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
       c.receipt?'Save / Send uses this file. Keep in Drive saves these exact bytes without contacting the camera.':'Save / Send uses this file. A verified upload receipt is unavailable for this clip. Camera identity or file size could not be verified for upload.' :
       'Anyone with the link can view it. COS links expire two hours after the list loads.');
     receipt.setAttribute('role','status');
-    box.append(h('h4',{text:c.camera}),note(stamp(c)),video,fallback,
-      note([lengthText,c.codec,c.size,c.bytes ? c.bytes<104858 ? Math.ceil(c.bytes/1024)+' KB' : (c.bytes/1048576).toFixed(1)+' MB' : ''].filter(Boolean).join(' · ')),
+    box.append(h('h4',{text:c.camera}),note(stamp(c)),video,fallback);
+    if(c.file&&isHevc(c.codec)){
+      const controls=h('div',{class:'dk-links'});
+      if(compatibility?.pending)controls.append(message('Preparing a compatible preview on this device…','run'),button('Cancel preview',()=>{clearPreview();render();}));
+      else if(compatibility?.url)controls.append(note('Compatible H.264 preview · '+compatibility.seconds?.toFixed(2)+'s · '+compatibility.frames+' decoded pictures. Save / Send, Drive and investigation use the untouched original H.265 file.'),button('Original recording',()=>{clearPreview();render();}));
+      else{if(compatibility?.error)controls.append(message(compatibility.error+' Playback is not verified. The original recording is still available.'));
+        controls.append(button('Play compatible preview',()=>preparePreview(c),'dk-go alt',{title:'Prepare a playback copy on this device without another camera request'}));}
+      box.append(controls);
+    }
+    box.append(note([lengthText,c.codec,c.size,c.bytes ? c.bytes<104858 ? Math.ceil(c.bytes/1024)+' KB' : (c.bytes/1048576).toFixed(1)+' MB' : ''].filter(Boolean).join(' · ')),
       links,receipt);
     if(c.cases||c.caseError||c.attached)box.append(casePicker(c));
     return box;
@@ -542,6 +578,7 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
 
     const current = body.querySelector('video');
     const next = (pane || tools)?.querySelector('video');
+    if(preview&&(!next||next.src!==(preview.url||preview.clip.url)))clearPreview();
     if (current && next && current.src===next.src) {
       next.replaceWith(current);
       const fallback = current.nextElementSibling as HTMLElement | null;
@@ -557,7 +594,7 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
     syncPosition();
   }
   el.addEventListener('toggle',()=>{
-    if (!el.open) body.querySelector('video')?.pause();
+    if (!el.open) {body.querySelector('video')?.pause();if(preview){clearPreview();render();}}
     else if (!camera && !busy) void load();
   });
   const unsubscribe=queue.subscribe(()=>{if(!destroyed&&can()&&view==='Downloads'&&!busy&&!compareJob){if(downloadPart&&!queue.jobs.some(j=>j.parts.some(p=>p.clip===downloadPart)))downloadPart=undefined;render();}});

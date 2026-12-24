@@ -14,7 +14,9 @@
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "leaflet": "1.9.4",
-    "pdfjs-dist": "6.4.299"
+    "pdfjs-dist": "6.4.299",
+    "@voyagerx/libav.js": "0.0.21",
+    "mp4-muxer": "5.2.2"
   },
   "devDependencies": {
     "jose": "6.2.12",

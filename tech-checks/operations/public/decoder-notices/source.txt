@@ -1,0 +1,19 @@
+COS Camera Desk compatible preview: third-party components and source references
+
+The original recording is not altered. This optional local playback copy uses:
+- @voyagerx/libav.js 0.0.21 (LGPL-2.1), distributed as the unmodified
+  package's separate WASM decoder and factory, with its license headers.
+  npm package: https://www.npmjs.com/package/@voyagerx/libav.js/v/0.0.21
+  Source tag v0.0.21, commit 783541978a9287f17d1b8537e8ede2e941d6e488:
+  https://github.com/v6x/libav.js/tree/783541978a9287f17d1b8537e8ede2e941d6e488
+  Build recipe, vrew configuration, patch series and dependency sources:
+  https://github.com/v6x/libav.js/tree/783541978a9287f17d1b8537e8ede2e941d6e488/configs/configs/vrew
+  https://github.com/v6x/libav.js/tree/783541978a9287f17d1b8537e8ede2e941d6e488/mk
+  FFmpeg version 8.0: https://ffmpeg.org/releases/ffmpeg-8.0.tar.xz
+  Upstream configuration includes additional third-party libraries; the original
+  package's license header is copied into libav.js-0.0.21-licenses.txt.
+  Source build: use the upstream tag, its prepare-emcc.sh (Emscripten 3.1.74),
+  package build script, makefiles and patches. COS uses the package as supplied.
+- mp4-muxer 5.2.2 (MIT), source:
+  https://github.com/Vanilagy/mp4-muxer/tree/48cfeb866cae3e0e17d8feb569a4deadb3f0c9d1
+  License: mp4-muxer-MIT.txt.
