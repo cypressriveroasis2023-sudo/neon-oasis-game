@@ -5,10 +5,10 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
 import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, prepareHoliday, putBackSite, saveHoliday, setHolidayCameras, testHoliday} from './holidayCal';
-import {addDays, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
+import {addDays, byText, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
 
 type Props = {owner: boolean};
-type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string};
+type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string; channel: 'text' | 'email'};
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const local16 = (v: string) => v.slice(0, 16);
 
@@ -25,6 +25,7 @@ export default function HolidayCalendar({owner}: Props) {
   const [arm, setArm] = useState('');
   const [find, setFind] = useState('');
   const gen = useRef(0);
+  const said = useRef('');   // what the server said about an approve (texts waiting for 8 AM, the rest going with the next run)
 
   const load = useCallback(async (keep?: string | null) => {
     const g = ++gen.current;
@@ -66,19 +67,19 @@ export default function HolidayCalendar({owner}: Props) {
   const suggestions = usHolidays(+today.slice(0, 4)).concat(usHolidays(+today.slice(0, 4) + 1))
     .filter(s => s.date <= addDays(today, 400) && canAdd(s)).slice(0, 4);
 
-  const run = async (key: string, f: () => Promise<{ok: boolean; error?: string}>, done: string) => {
+  const run = async (key: string, f: () => Promise<{ok: boolean; error?: string}>, done: string | (() => string)) => {
     setBusy(key); setNote(null); setArm('');
     const r = await f();
     setBusy('');
-    setNote(r.ok ? {text: done} : {text: r.error ?? 'That did not work.', bad: true});
+    setNote(r.ok ? {text: typeof done === 'string' ? done : done()} : {text: r.error ?? 'That did not work.', bad: true});
     await load(picked);
   };
   const openNew = (date?: string, name?: string) => {
     const day = date ?? nextHoliday('Memorial Day', today) ?? addDays(today, 30);
     const d = defaultsFor(day, today);
-    setForm({name: name ?? '', holiday_date: day, ...d}); setNote(null);
+    setForm({name: name ?? '', holiday_date: day, ...d, channel: 'text'}); setNote(null);   // James, 23 Dec 2026: text blasts instead of emails for the holidays
   };
-  const openEdit = (h: Holiday) => setForm({label: h.label, name: h.name, holiday_date: h.holiday_date, start_local: h.start_local, end_local: h.end_local, send_on: h.send_on, reminder_on: h.reminder_on, answer_by: h.answer_by});
+  const openEdit = (h: Holiday) => setForm({label: h.label, name: h.name, holiday_date: h.holiday_date, start_local: h.start_local, end_local: h.end_local, send_on: h.send_on, reminder_on: h.reminder_on, answer_by: h.answer_by, channel: byText(h) ? 'text' : 'email'});
   const setDay = (day: string) => setForm(f => f && {...f, holiday_date: day, ...(/^\d{4}-\d{2}-\d{2}$/.test(day) ? defaultsFor(day, today) : {})});
   const save = async () => {
     if (!form) return;
@@ -86,7 +87,7 @@ export default function HolidayCalendar({owner}: Props) {
     const r = await saveHoliday({...form, start_local: local16(form.start_local) + ':00', end_local: local16(form.end_local) + ':00'});
     setBusy('');
     if (!r.ok) { setNote({text: r.error, bad: true}); return; }
-    setForm(null); setNote({text: form.label ? 'Saved.' : `${form.name} is on the calendar. COS builds its email list ${dayWords(addDays(form.send_on, -2))} and asks for your OK.`});
+    setForm(null); setNote({text: form.label ? 'Saved.' : `${form.name} is on the calendar. COS builds its ${form.channel === 'text' ? 'site' : 'email'} list ${dayWords(addDays(form.send_on, -2))} and asks for your OK.`});
     setMonth(form.holiday_date.slice(0, 7));
     await load(r.data.label);
   };
@@ -149,20 +150,25 @@ export default function HolidayCalendar({owner}: Props) {
         {form ? <form className='hcal-card hcal-form' aria-label={form.label ? 'Change holiday' : 'Add a holiday'} onSubmit={e => { e.preventDefault(); void save(); }}>
           <h3>{form.label ? 'Change ' + form.name : 'Add a holiday'}</h3>
           <label><span>Holiday</span><input value={form.name} maxLength={60} placeholder='Memorial Day' onChange={e => setForm({...form, name: e.target.value})} required/></label>
-          {!form.label && <div className='hcal-picks'>{usHolidays(+today.slice(0, 4)).concat(usHolidays(+today.slice(0, 4) + 1)).filter(s => s.date > today && canAdd(s)).slice(0, 9).map(s =>
+          {!form.label && <div className='hcal-picks'>{usHolidays(+today.slice(0, 4)).concat(usHolidays(+today.slice(0, 4) + 1)).filter(s => s.date > today && canAdd(s)).map(s =>
             <button type='button' key={s.name + s.date} className={form.name === s.name && form.holiday_date === s.date ? 'on' : ''} onClick={() => setForm({...form, name: s.name, holiday_date: s.date, ...defaultsFor(s.date, today)})}>{s.name}<small>{dayWords(s.date)}</small></button>)}</div>}
           <label><span>Date</span><input type='date' value={form.holiday_date} min={today} onChange={e => setDay(e.target.value)} required/></label>
           <fieldset className='hcal-times'><legend>If a site is closed, monitoring runs 24 hours</legend>
             <label><span>From</span><input type='datetime-local' value={local16(form.start_local)} onChange={e => setForm({...form, start_local: e.target.value})} required/></label>
             <label><span>Until</span><input type='datetime-local' value={local16(form.end_local)} onChange={e => setForm({...form, end_local: e.target.value})} required/></label>
           </fieldset>
-          <fieldset><legend>Customer emails (only after you approve)</legend>
-            <label><span>Form email</span><input type='date' value={form.send_on} min={today} onChange={e => setForm({...form, send_on: e.target.value})} required/></label>
+          <fieldset className='hcal-channel'><legend>Ask customers by</legend>
+            <label><input type='radio' name='hcal-channel' checked={form.channel === 'text'} onChange={() => setForm({...form, channel: 'text'})}/><span>Text message</span></label>
+            <label><input type='radio' name='hcal-channel' checked={form.channel === 'email'} onChange={() => setForm({...form, channel: 'email'})}/><span>Email</span></label>
+            <p className='hcal-quiet'>{form.channel === 'text' ? 'Each site’s cell numbers on file (Watchful and the Stages call list) get a text with the site’s own link. A site with no cell number gets the email instead. Texts go out 8 AM to 9 PM Central.' : 'Each site’s contacts get the form by email, as before.'}</p>
+          </fieldset>
+          <fieldset><legend>{form.channel === 'text' ? 'Customer texts (only after you approve)' : 'Customer emails (only after you approve)'}</legend>
+            <label><span>{form.channel === 'text' ? 'Form text' : 'Form email'}</span><input type='date' value={form.send_on} min={today} onChange={e => setForm({...form, send_on: e.target.value})} required/></label>
             <label><span>Reminder</span><input type='date' value={form.reminder_on} min={form.send_on} onChange={e => setForm({...form, reminder_on: e.target.value})} required/></label>
-            <label><span>Answers due</span><input type='date' value={form.answer_by} min={form.reminder_on} onChange={e => setForm({...form, answer_by: e.target.value})} required/></label>
+            <label><span>Last day to answer</span><input type='date' value={form.answer_by} min={form.reminder_on} onChange={e => setForm({...form, answer_by: e.target.value})} required/></label>
           </fieldset>
           <p className='hcal-quiet'>Customers can pick No change, Closed for these hours, or their own closing and back-to-work times. Every answer is set in Watchful and on the cameras by itself.</p>
-          {problem ? <p className='hcal-warn' role='alert'>{problem}</p> : lateAdd(form, today) ? <p className='hcal-warn soft'>This is less than 3 weeks away, so the form email goes the day you approve.</p> : null}
+          {problem ? <p className='hcal-warn' role='alert'>{problem}</p> : lateAdd(form, today) ? <p className='hcal-warn soft'>This is less than 3 weeks away, so the form {form.channel === 'text' ? 'text' : 'email'} goes the day you approve.</p> : null}
           <div className='hcal-actions'><button type='submit' className='hcal-gold' disabled={busy === 'save' || !!problem}>{busy === 'save' ? 'Saving…' : 'Save'}</button><button type='button' onClick={() => setForm(null)}>Cancel</button></div>
         </form>
 
@@ -175,17 +181,18 @@ export default function HolidayCalendar({owner}: Props) {
           </div>
           <p className='hcal-next'>{shownPhase!.next}</p>
           <ol className='hcal-steps'>
-            <li className={sel.sent_at ? 'done' : ''}><b>Form email</b><span>{dayWords(sel.send_on)}{sel.sent_at ? ' · sent' : ''}</span></li>
+            <li className={sel.sent_at ? 'done' : ''}><b>{byText(sel) ? 'Form text' : 'Form email'}</b><span>{dayWords(sel.send_on)}{sel.sent_at ? ' · sent' : ''}</span></li>
             <li className={sel.reminded_at ? 'done' : ''}><b>Reminder</b><span>{dayWords(sel.reminder_on)}{sel.reminded_at ? ' · sent' : ''}</span></li>
-            <li className={today > sel.answer_by ? 'done' : ''}><b>Answers due</b><span>{dayWords(sel.answer_by)}</span></li>
+            <li className={today > sel.answer_by ? 'done' : ''}><b>Last day to answer</b><span>{dayWords(sel.answer_by)}</span></li>
             <li className={sel.apply_report_at ? 'done' : ''}><b>24-hour monitoring</b><span>{timeWords(sel.start_local)} to {timeWords(sel.end_local)}</span></li>
           </ol>
           {owner && !sel.legacy && <div className='hcal-actions'>
             {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' className='hcal-gold' disabled={!!busy}
-              onClick={() => arm === 'approve' ? void run('approve', () => approveHoliday(sel.label), today >= sel.send_on ? 'Approved. The form emails are going out now.' : `Approved. The form emails go out ${dayWords(sel.send_on)}.`) : setArm('approve')}>
-              {busy === 'approve' ? 'Sending…' : arm === 'approve' ? (today >= sel.send_on ? `Tap again to email ${sel.counts?.sites || 'the'} sites now` : `Tap again to approve for ${dayWords(sel.send_on)}`) : 'Approve and send'}</button>}
-            {(sel.status === 'planned' || sel.status === 'ready') && !sel.prepared_at && <button type='button' disabled={!!busy} onClick={() => void run('prepare', () => prepareHoliday(sel.label), 'Email list built from the last holiday.')}>{busy === 'prepare' ? 'Building…' : 'Build the email list now'}</button>}
-            {sel.status !== 'done' && sel.status !== 'cancelled' && <button type='button' disabled={!!busy} onClick={() => void run('test', () => testHoliday(sel.label), 'A test email is in your inbox.')}>{busy === 'test' ? 'Sending…' : 'Send me a test email'}</button>}
+              onClick={() => arm === 'approve' ? void run('approve', async () => { const r = await approveHoliday(sel.label); said.current = r.ok && typeof r.data.note === 'string' ? r.data.note : ''; return r; },
+                () => said.current ? `Approved. ${said.current}` : today >= sel.send_on ? `Approved. The form ${byText(sel) ? 'texts' : 'emails'} are going out now.` : `Approved. The form ${byText(sel) ? 'texts' : 'emails'} go out ${dayWords(sel.send_on)}.`) : setArm('approve')}>
+              {busy === 'approve' ? 'Sending…' : arm === 'approve' ? (today >= sel.send_on ? `Tap again to ${byText(sel) ? 'text' : 'email'} ${sel.counts?.sites || 'the'} sites now` : `Tap again to approve for ${dayWords(sel.send_on)}`) : 'Approve and send'}</button>}
+            {(sel.status === 'planned' || sel.status === 'ready') && !sel.prepared_at && <button type='button' disabled={!!busy} onClick={() => void run('prepare', () => prepareHoliday(sel.label), 'Site list built from the last holiday.')}>{busy === 'prepare' ? 'Building…' : byText(sel) ? 'Build the site list now' : 'Build the email list now'}</button>}
+            {sel.status !== 'done' && sel.status !== 'cancelled' && <button type='button' disabled={!!busy} onClick={() => void run('test', () => testHoliday(sel.label), byText(sel) ? 'A test text is on its way to your phone. Its link saves nothing.' : 'A test email is in your inbox.')}>{busy === 'test' ? 'Sending…' : byText(sel) ? 'Send me a test text' : 'Send me a test email'}</button>}
             {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' disabled={!!busy} onClick={() => openEdit(sel)}>Change dates</button>}
             {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' className='hcal-danger' disabled={!!busy}
               onClick={() => arm === 'cancel' ? void run('cancel', () => cancelHoliday(sel.label), `${sel.name} is cancelled. Nothing was sent.`) : setArm('cancel')}>{arm === 'cancel' ? 'Tap again to cancel it' : 'Cancel holiday'}</button>}
@@ -231,6 +238,7 @@ export default function HolidayCalendar({owner}: Props) {
                   {s.answer && <p><b>Answer:</b> {s.answer.text}{s.answer.by ? ` · ${s.answer.by}` : ''}</p>}
                   {s.own?.start && <p><b>Their times:</b> {timeWords(s.own.start)} to {timeWords(s.own.end!)}</p>}
                   {s.units.length > 0 && <p><b>Units:</b> {s.units.join(', ')}</p>}
+                  {typeof s.texted === 'number' && s.texted > 0 && <p><b>Texted:</b> {s.texted} {s.texted === 1 ? 'person' : 'people'} on this site{'\u2019'}s phone list</p>}
                   {s.contacts.length > 0 && <p><b>Emails:</b> {s.contacts.join(', ')}</p>}
                   {s.watchful && <p><b>Watchful:</b> {s.watchful.action.replace(/_/g, ' ')}</p>}
                   {s.cameras && <p><b>Cameras:</b> {s.cameras.on} of {s.cameras.total} on 24/7 · {s.cameras.back} back to normal</p>}
@@ -246,7 +254,7 @@ export default function HolidayCalendar({owner}: Props) {
                   </div>}
                 </div></details></li>)}</ul>
           </>}
-          {sites.length === 0 && !sel.legacy && <p className='hcal-quiet'>{sel.prepared_at ? 'No sites on the list.' : `The site list is built from the last holiday's contacts ${dayWords(addDays(sel.send_on, -2))}, leaving out anyone who asked off.`}</p>}
+          {sites.length === 0 && !sel.legacy && <p className='hcal-quiet'>{sel.prepared_at ? 'No sites on the list.' : `The site list is built from the last holiday's sites ${dayWords(addDays(sel.send_on, -2))}, leaving out anyone who asked off.`}</p>}
         </div>}
       </div>
     </div>

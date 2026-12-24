@@ -9,13 +9,17 @@ export type Holiday = {
   status: string; legacy: boolean; cameras_on: boolean; prepared_at: string | null; notified_ready_at: string | null; approved_by: string | null; approved_at: string | null;
   sent_at: string | null; reminded_at: string | null; apply_report_at: string | null; restore_report_at: string | null; window_text: string; notes: string | null;
   counts?: HolidayCounts;
+  channel?: string | null;   // 'text': the form and the reminder go by text message (James, 23 Dec 2026); anything else is email
 };
 export type HolidaySite = {
   site: string; status: string; contacts: string[]; sent_at: string | null; note: string | null; units: string[];
   answer: {choice: string; text: string; by: string | null; email: string | null; at: string} | null;
   own: {start?: string; end?: string; christmas?: (string | null)[]; newyear?: (string | null)[]} | null;
   watchful: {action: string; at: string} | null; cameras: {total: number; on: number; back: number} | null;
+  texted?: number | null;    // people at the site who got the form by text
 };
+/** True when this holiday asks its customers by text. */
+export const byText = (h: {channel?: string | null}) => h.channel === 'text';
 /** The camera switch and its times (Christmas / New Year: its own jobs; a calendar holiday: cameras_on). */
 export type HolidayCameras = {on: boolean; some: boolean; switches: {what: string; when: string; retry: string}[]};
 export type CheckMark = 'ok' | 'warn' | 'bad' | 'info' | 'later';
@@ -66,11 +70,18 @@ export function usHolidays(year: number): {name: string; date: string}[] {
     {name: 'Martin Luther King Jr. Day', date: nth(year, 0, 1, 3)},
     {name: "Presidents' Day", date: nth(year, 1, 1, 3)},
     {name: 'Good Friday', date: addDays(easter(year), -2)},
+    {name: 'Easter', date: easter(year)},
     {name: 'Memorial Day', date: nth(year, 4, 1, -1)},
+    {name: 'Juneteenth', date: `${year}-06-19`},
     {name: 'Independence Day', date: `${year}-07-04`},
     {name: 'Labor Day', date: nth(year, 8, 1, 1)},
+    {name: 'Columbus Day', date: nth(year, 9, 1, 2)},
+    {name: 'Veterans Day', date: `${year}-11-11`},
     {name: 'Thanksgiving', date: nth(year, 10, 4, 4)},
+    {name: 'Day after Thanksgiving', date: addDays(nth(year, 10, 4, 4), 1)},
+    {name: 'Christmas Eve', date: `${year}-12-24`},
     {name: 'Christmas', date: `${year}-12-25`},
+    {name: "New Year's Eve", date: `${year}-12-31`},
   ];
 }
 /** The next date of a named US holiday on or after today. */
@@ -125,13 +136,13 @@ export function phaseOf(h: Holiday, today: string): Phase {
   if (h.status === 'cancelled') return {word: 'Cancelled', tone: 'grey', next: 'Nothing was sent.'};
   if (h.status === 'done') return {word: 'Done', tone: 'grey', next: c ? `${c.answered} of ${c.sites} sites answered; cameras back to normal.` : 'Finished.'};
   if (h.status === 'approved') {
-    if (!h.sent_at) return {word: 'Approved', tone: 'blue', next: `Form emails go out ${dayWords(h.send_on)}, reminder ${dayWords(h.reminder_on)}.`};
-    if (today <= h.answer_by) return {word: 'Emails sent', tone: 'blue', next: `${c?.answered ?? 0} of ${c?.sites ?? 0} sites answered. ${h.reminded_at ? 'Reminder sent.' : `Reminder goes ${dayWords(h.reminder_on)}.`}`};
+    if (!h.sent_at) return {word: 'Approved', tone: 'blue', next: `Form ${byText(h) ? 'texts' : 'emails'} go out ${dayWords(h.send_on)}, reminder ${dayWords(h.reminder_on)}.`};
+    if (today <= h.answer_by) return {word: byText(h) ? 'Texts sent' : 'Emails sent', tone: 'blue', next: `${c?.answered ?? 0} of ${c?.sites ?? 0} sites answered. ${h.reminded_at ? 'Reminder sent.' : `Reminder goes ${dayWords(h.reminder_on)}.`}`};
     if (today < h.start_local.slice(0, 10)) return {word: 'Answers in', tone: 'green', next: `${c?.answered ?? 0} of ${c?.sites ?? 0} sites answered. Watchful is set; cameras switch on their own.`};
     return {word: 'Under way', tone: 'green', next: 'Cameras switch at each site\u2019s own times and come back on their own. You get a report.'};
   }
   if (h.prepared_at) return {word: 'Needs your OK', tone: 'gold', next: `${c?.sites ?? 0} sites ready. Press Approve and send; nothing goes to customers before that.`};
-  return {word: 'Planned', tone: 'grey', next: `COS builds the email list ${dayWords(addDays(h.send_on, -2))} and asks for your OK.`};
+  return {word: 'Planned', tone: 'grey', next: `COS builds the ${byText(h) ? 'site' : 'email'} list ${dayWords(addDays(h.send_on, -2))} and asks for your OK.`};
 }
 
 export const choiceWords = (s: HolidaySite) => !s.answer ? (s.status === 'sent' ? 'Waiting' : s.status === 'removed' ? 'Left out' : 'Not sent yet')

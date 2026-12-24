@@ -175,3 +175,33 @@ test("putback lines: what the writers answered, in plain words", async () => {
   assert.equal(putbackWatchLine({ result: "held", removed: [] }).mark, "bad");
   assert.equal(putbackWatchLine(null).mark, "warn");
 });
+
+test('a holiday asks by email unless it is told to ask by text', async () => {
+  const { checkHoliday } = await import('./rules.ts');
+  assert.equal(checkHoliday({ name: 'Memorial Day', holiday_date: '2027-05-31' }, '2027-01-01').h.channel, 'email');
+  assert.equal(checkHoliday({ name: 'Memorial Day', holiday_date: '2027-05-31', channel: 'text' }, '2027-01-01').h.channel, 'text');
+  assert.equal(checkHoliday({ name: 'Memorial Day', holiday_date: '2027-05-31', channel: 'pigeon' }, '2027-01-01').h.channel, 'email');
+});
+
+test('texting is asked only about sites with their own Watchful site; the others get their email', async () => {
+  const { textTargets } = await import('./rules.ts');
+  const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222';
+  const t = textTargets([{ site: 'One', id: A.toUpperCase(), token: 'a' }, { site: 'No link', id: null, token: 'b' }, { site: 'Same site again', id: A, token: 'c' }, { site: 'Two', id: B, token: 'd' }, { site: 'Bad', id: 'nope', token: 'e' }]);
+  assert.deepEqual(t.map((x) => x.id), [A, null, null, B, null]);
+});
+
+test('after a text run: texted sites are done, sites with nobody to text get the email, the rest wait', async () => {
+  const { textOutcome } = await import('./rules.ts');
+  const id = (n) => `${n}${n}${n}${n}${n}${n}${n}${n}-1111-4111-8111-111111111111`;
+  const targets = ['Done', 'Nobody', 'All off', 'Half', 'Unread', 'Missing'].map((site, i) => ({ site, id: id(i + 1), token: 't' })).concat([{ site: 'No link', id: null, token: 't' }]);
+  const o = textOutcome(targets, [{ id: id(1), people: 2, texted: 2, waiting: 0 }, { id: id(2), people: 0, texted: 0, waiting: 0 }, { id: id(3), people: 2, texted: 0, off: 2, waiting: 0 },
+    { id: id(4), people: 3, texted: 1, waiting: 2 }, { id: id(5), unread: true, people: 0, texted: 0, waiting: 0 }]);
+  assert.deepEqual(o.done, [{ site: 'Done', texted: 2 }]);
+  assert.deepEqual(o.email, ['Nobody', 'All off', 'No link']);
+  assert.deepEqual(o.wait, ['Half', 'Unread', 'Missing']);
+  // No run at all (before 8 AM, or texting did not answer): nothing is called done and nothing falls to email by mistake.
+  const none = textOutcome(targets, null);
+  assert.deepEqual(none.done, []);
+  assert.deepEqual(none.email, ['No link']);
+  assert.equal(none.wait.length, 6);
+});
