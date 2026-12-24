@@ -307,12 +307,6 @@ html body #appView #wlSvcHome .wl-service-simple-shell:has([data-sh-phone])>[dat
 .sh-sheet .sh-body>.sh-job .sh-text small{font-size:14px}
 .sh-sheet .sh-body>:not(.sh-job){grid-column:1/-1}
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="map"]){--sh-tone:#b18cff}
-
-/* ---- Robot lettering (James, 23 Dec 2026: "make the rest of the program letters match the robot looking letters").
-   The Vision page's and the intro's own lettering: small labels in the monospace, capitals, spaced wide; plain
-   buttons in the monospace as written; headings, tiles and sentences stay as they were. Only the typeface and
-   spacing change, never the words. ---- */
-.sh-kicker,html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-kicker,html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-kicker,.sh-board .sh-kicker,.sh-badge{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important}
 /* IT phone: the way back to COS, top right of the Tech Check heading (James, 23 Dec 2026). */
 html body #appView #view-it #cosITDailyHost .sh-panel .sh-head,.sh-panel .sh-head{position:relative}
 html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos,.sh-head>button.sh-cos{position:absolute!important;top:-6px!important;right:0!important;width:auto!important;min-width:0!important;min-height:38px!important;margin:0!important;padding:7px 15px!important;border-radius:999px!important;border:1px solid rgba(127,176,255,.55)!important;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f)!important;color:#fff!important;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;letter-spacing:.08em!important;box-shadow:0 0 18px rgba(74,134,255,.35)!important;text-transform:none!important}
