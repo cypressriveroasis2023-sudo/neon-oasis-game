@@ -129,6 +129,8 @@ test('look pictures: a ready report',async({page},info)=>{
   const host=await mount(page);
   await open(host,'ready');
   await shot(page,info,'07-ready');
+  await into(host,'.iv-compiled');
+  await shot(page,info,'07b-compiled');
   await into(host,'.iv-findings');
   await shot(page,info,'08-ready-findings');
   await into(host,'.iv-views');
