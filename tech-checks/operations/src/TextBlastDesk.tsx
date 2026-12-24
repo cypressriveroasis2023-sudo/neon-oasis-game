@@ -176,6 +176,7 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
           <span>{cosTime(s.at, '')} {'\u00b7'} {s.sites} {s.sites === 1 ? 'site' : 'sites'}{s.by ? ` \u00b7 ${s.by}` : ''}</span></li>)}</ul> : <p className='ord-note'>Nothing has been sent from COS yet.</p>}
       </li>
     </ul>}
-    <p className='ord-quiet'>COS keeps no phone number and no message text: only who sent which standard message, to a number{'\u2019'}s last four digits, and when.</p>
+    <p className='ord-quiet'>{setup?.stages ? 'COS keeps the Stages call list (names and cell numbers) so it can text those people. It keeps no message text, and a send is logged only as who sent which standard message, to a number\u2019s last four digits, and when.'
+      : 'COS keeps no phone number and no message text: only who sent which standard message, to a number\u2019s last four digits, and when.'}</p>
   </section>;
 }
