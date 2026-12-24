@@ -1786,7 +1786,9 @@ function openCount(key){
 }
 
 /* ---------- one unit ---------- */
-function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
+function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0;
+  /* a card opens on the newest saved pictures, not on a list read minutes ago */
+  if(WALL.cams && WALL.at && Date.now()-WALL.at>=60000) void loadWall(); }
 function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); pictures.panel(); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
@@ -4725,9 +4727,12 @@ const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*6
 cleanups.push(()=>clearInterval(rtrTick));
 void loadDown(); void loadSd(); void loadWall(); void loadFoot(); void loadMotion();
 // Read the saved wall only. Opening a unit card controls its separate, single-camera timer.
-const wallTick=setInterval(()=>{ if(document.visibilityState==="visible") void loadWall(); }, 15*60000);
+// Every 2 minutes (was 15: with the cameras' own 15-minute rotation a card could show a picture half an hour old
+// while a newer one was already saved; James, 24 Dec 2026). This reads COS's saved list, never a camera.
+const WALL_REREAD_MS=2*60000;
+const wallTick=setInterval(()=>{ if(document.visibilityState==="visible") void loadWall(); }, WALL_REREAD_MS);
 onDoc("visibilitychange",()=>{
-  if(document.visibilityState==="visible" && WALL.at && Date.now()-WALL.at>=15*60000) void loadWall();
+  if(document.visibilityState==="visible" && WALL.at && Date.now()-WALL.at>=WALL_REREAD_MS) void loadWall();
 });
 cleanups.push(()=>clearInterval(wallTick));
 const sdTick=setInterval(()=>{ void loadSd(); }, 15*60000);
