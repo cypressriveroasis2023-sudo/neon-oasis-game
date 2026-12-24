@@ -1,0 +1,19 @@
+COS Camera Desk compatible preview (device-local, original recording unchanged)
+
+The optional video decoder uses FFmpeg 8.0.3 (LGPL-2.1-or-later), libav.js
+source v0.0.21 (commit 783541978a9287f17d1b8537e8ede2e941d6e488, modified
+video-only variant), and emfiberthreads 1.3 (0BSD). It is a separate WebAssembly
+library with a JS factory. This build enables only MOV demuxing, HEVC decoding,
+related bitstream parsing, and local file access; no FFmpeg network protocol.
+Full corresponding source, dependency archives, patches, configure and build
+instructions: source.html, served alongside this notice. Download the complete
+archive there, or concatenate the four numbered parts in order. The resulting
+cos-preview-corresponding-source.tar.gz must have SHA-256:
+8fe76bd3069496ac33c2c1f05c3ac349a71e872c5fb0813f9a126e72e81242ad.
+The library notices are in libav-cos-preview-licenses.txt. COS does not claim
+ownership of the third-party libraries or impose additional restrictions on
+rights granted under their licenses. No patent license is represented here.
+
+The optional local playback copy uses the browser's WebCodecs AVC encoder and
+mp4-muxer 5.2.2 (MIT); original recording remains unchanged. mp4-muxer license:
+mp4-muxer-MIT.txt. Source: https://github.com/Vanilagy/mp4-muxer/tree/48cfeb866cae3e0e17d8feb569a4deadb3f0c9d1

@@ -445,9 +445,21 @@ test('a slow claim reply cannot push work or the publish request past the real l
  assert.deepEqual(calls.map(c=>c[0]),['cos_fleet_board_fail']);assert.equal(calls[0][1].p_diagnostics.steps[0].kind,'batch_deadline');
 });
 test('database: this migration applies to the original install, over each earlier draft, and twice, keeping every record',async()=>{
- const {execFileSync}=await import('node:child_process');
+ const {createHash}=await import('node:crypto');
  const current=readFileSync(new URL('../db/fleet-board-reliability-20261109.sql',import.meta.url),'utf8');
- const draft=sha=>execFileSync('git',['show',sha+':tech-checks/operations/db/fleet-board-reliability-20261109.sql'],{encoding:'utf8',maxBuffer:1e7});
+ // Exact historical files fetched from their original commit paths, not
+ // reconstructed SQL. Shallow CI/PR checkouts need not retain abandoned draft
+ // commit trees. Every fixture is independently pinned to its Git blob ID.
+ const draftBlob={
+  cb980cab46c8bbe1fc8ac5e149465ac70fa6c4dd:'59c9f77ac13914e25c98d7b11e649b8ef9d589e7',
+  bb322a5131e623ef6e680eefde7134ae37c9320d:'ab22a78be12fb0304013651439d0257d5421f8c5',
+  '6454b6136b20239b881f9ddf359a41e0ceff3435':'e56a68e79eafc8b743d845bb9e15008bd703dbe8',
+ };
+ const draft=sha=>{
+  const bytes=readFileSync(new URL('./fixtures/fleet-board-reliability-drafts/'+sha+'.sql',import.meta.url));
+  assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),draftBlob[sha],sha+': exact historical SQL');
+  return bytes.toString('utf8');
+ };
  const expected=['cos_fleet_board_begin(p_force boolean, p_request uuid)','cos_fleet_board_claim(p_run uuid, p_producer uuid)','cos_fleet_board_fail(p_run uuid, p_code text, p_products jsonb, p_diagnostics jsonb, p_producer uuid)','cos_fleet_board_finish(p_run uuid, p_payload jsonb, p_diagnostics jsonb, p_producer uuid)','cos_fleet_board_history(p_run uuid)','cos_fleet_board_payload(p_run uuid)','cos_fleet_board_progress(p_run uuid, p_diagnostics jsonb, p_producer uuid)','cos_fleet_board_read()','cos_fleet_board_stage(p_run uuid, p_sources jsonb)','cos_fleet_board_status()'];
  const payload={contract:'COS_SAVED_FLEET_BOARD_V1',fleet:{fieldMap:{sharedFleetView:true}},counts:{online:4},units:[{productId:'1001',status:'online'}]};
  for(const [label,drafts] of [['original install',[]],['cb980ca draft',['cb980cab46c8bbe1fc8ac5e149465ac70fa6c4dd']],['bb322a5 draft',['bb322a5131e623ef6e680eefde7134ae37c9320d']],['6454b61 draft',['6454b6136b20239b881f9ddf359a41e0ceff3435']]]){

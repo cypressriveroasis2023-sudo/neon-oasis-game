@@ -9,7 +9,7 @@ const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-d
 export type DeskCamera = {id: number; name: string; model: string | null; port: number | null; discoveryWarning?: string};
 export type DeskSegment = {begin: number; end: number; motion: boolean};
 export type DeskClip = {id?: number; at?: string; cameraId?: number; camera: string; begin: number; seconds: number; requestedSeconds?: number; bytes: number; by?: string | null; url: string | null; codec?: string; size?: string; case?: string | null; unit?: string;
-  /** kept in Google Drive (url is its Drive page) */ drive?: boolean; /** on this phone only (url is a blob: address) */ file?: File};
+  /** kept in Google Drive (url is its Drive page) */ drive?: boolean; receipt?: string; /** on this phone only (url is a blob: address) */ file?: File};
 export type DeskInfo = {camera: string; address: string; model: string | null; firmware: string | null; hardware: string | null; serial: string | null; serialMatches: boolean; manufacturer: string | null; mac: string | null};
 export type DeskAnswer<T> = {ok: true; data: T; warnings?: string[]} | {ok: false; error: string};
 
@@ -122,13 +122,14 @@ const fileName = (camera: string, begin: number) => {
   const c = unixToCentral(begin);
   return (camera + '_' + c.date + '_' + c.time.replace(/:/g, '-') + '.mp4').replace(/[^A-Za-z0-9_.-]+/g, '_');
 };
-export async function deskClipPhone(cameraId: number, begin: number, seconds: number, caseName?: string | null, f: typeof fetch = fetch, token?: string | null): Promise<DeskAnswer<DeskClip>> {
+export async function deskClipPhone(cameraId: number, begin: number, seconds: number, caseName?: string | null, f: typeof fetch = fetch, token?: string | null, proof=false): Promise<DeskAnswer<DeskClip>> {
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 120_000);
   try {
     const access = token === undefined ? await readParentAccessToken() : token;
     if (!access) return {ok: false, error: 'Sign in to COS to use the Camera Desk.'};
     const body: Record<string, unknown> = {action: 'clip', camera_id: cameraId, begin, seconds, to: 'phone'};
     if (caseName) body.case = caseName;
+    if(proof)body.proof=true;
     const r = await f(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store', signal: controller.signal});
     if (r.status !== 200 || !/^video\/mp4(?:;|$)/i.test(r.headers.get('content-type') || '')) {
       const j = await r.json().catch(() => null);
@@ -149,9 +150,61 @@ export async function deskClipPhone(cameraId: number, begin: number, seconds: nu
     const file = new File([blob], fileName(camera, begin), {type: 'video/mp4'});
     return {ok: true, ...(header === null ? {warnings: ['The camera name and video length were not returned.']} : {}),
       data: {cameraId, camera, begin, seconds: meta.seconds, requestedSeconds: clipRequestSeconds(seconds), bytes: file.size,
-      codec: str(meta.codec, 10) || undefined, size: str(meta.size, 20) || undefined, case: caseName || null, url: URL.createObjectURL(file), file}};
+      codec: str(meta.codec, 10) || undefined, size: str(meta.size, 20) || undefined, receipt: str(meta.receipt,3000) || undefined, unit:str(meta.unit,80)||undefined, case: caseName || null, url: URL.createObjectURL(file), file}};
   } catch { return {ok: false, error: controller.signal.aborted ? 'The video transfer timed out. The clip has not been retrieved.' : 'The Camera Desk could not be reached. Check the connection and try again.'}; }
   finally { clearTimeout(timer); }
+}
+// Send the exact already-reviewed file over the user's Internet connection.
+// The server verifies the signed receipt and hash; it never contacts the camera.
+async function uploadDeskFile(clip: DeskClip, action: 'keep'|'attach', label: string, fetcher: typeof fetch, token?:string|null):Promise<DeskAnswer<any>> {
+  if (!clip.file || !clip.receipt) return {ok:false,error:'This file has no verified COS receipt. Save it to your device.'};
+  try {
+    const access=token===undefined?await readParentAccessToken():token;
+    if(!access) return {ok:false,error:'Sign in to COS to save the video.'};
+    const r=await fetcher(URL_+'&deskFile='+action,{method:'POST',headers:{Authorization:'Bearer '+access,'Content-Type':'video/mp4',
+      'x-cos-receipt':clip.receipt,...(action==='keep'?{'x-cos-label':encodeURIComponent(label)}:{'x-cos-case':label})},
+      body:clip.file,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(120000)});
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j||j.error) return {ok:false,error:str(j?.error,400)||'Could not confirm the file save. Retry the same file.'};
+    return {ok:true,data:j};
+  }catch{return {ok:false,error:'Could not confirm the file save. Retry the same file.'};}
+}
+export async function deskKeepFile(c:DeskClip,label:string,f:typeof fetch=fetch,t?:string|null):Promise<DeskAnswer<DeskClip>>{
+  const r=await uploadDeskFile(c,'keep',label,f,t);
+  if(!r.ok)return r;
+  const saved=parseClip(r.data);
+  return saved?.drive&&saved.cameraId===c.cameraId&&saved.begin===c.begin&&saved.camera===c.camera&&saved.seconds===c.seconds&&saved.bytes===c.bytes?
+    {ok:true,data:saved}:mismatch;
+}
+export type DeskCase={id:string;title:string};
+const validCase=(s:unknown):s is string=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
+export async function deskFileCases(clip:DeskClip,f:typeof fetch=fetch,t?:string|null):Promise<DeskAnswer<DeskCase[]>>{
+  if(!clip.receipt)return {ok:false,error:'This file has no verified receipt.'};
+  const r=await call({action:'file-cases',receipt:clip.receipt},f,t);
+  if(!r.ok)return r;
+  if(!Array.isArray(r.data.cases))return {ok:false,error:'Cases unavailable.'};
+  return {ok:true,data:r.data.cases.filter((x:any)=>validCase(x?.id)&&typeof x.title==='string').map((x:any)=>({id:x.id,title:x.title.slice(0,160)}))};
+}
+export async function deskAttachFile(clip:DeskClip,id:string,f:typeof fetch=fetch,t?:string|null):Promise<DeskAnswer<boolean>>{
+  if(!validCase(id))return {ok:false,error:'Choose a case.'};
+  const r=await uploadDeskFile(clip,'attach',id,f,t);
+  return !r.ok?r:r.data.attached===true&&r.data.caseId===id?{ok:true,data:true}:{ok:false,error:'Could not confirm the attachment.'};
+}
+export type DeskAttachment={cameraId:number;camera:string;begin:number;seconds:number;sha:string;url:string};
+export async function deskCaseAttachments(id:string,f:typeof fetch=fetch,t?:string|null):Promise<DeskAnswer<DeskAttachment[]>>{
+  if(!validCase(id))return {ok:false,error:'Choose a case.'};
+  const r=await call({action:'case-attachments',id},f,t);
+  if(!r.ok)return r;
+  if(!Array.isArray(r.data.attachments))return {ok:false,error:'Attachments unavailable.'};
+  const out:DeskAttachment[]=[];
+  for(const x of r.data.attachments){
+    let url:URL;try{url=new URL(x.url);}catch{return {ok:false,error:'Attachment link unavailable.'};}
+    if(url.origin!=='https://goqrnolcvqnirjmzaeyk.supabase.co'||!url.pathname.startsWith('/storage/v1/object/sign/cos-investigations/'+id+'/desk-attachments/')||!url.searchParams.get('token')||
+      !validId(x.cameraId)||!unixSecond(x.begin)||!(num(x.seconds)>=0)||typeof x.camera!=='string'||!/^([a-f0-9]{64})$/.test(x.sha))
+      return {ok:false,error:'Attachment could not be verified.'};
+    out.push({cameraId:x.cameraId,camera:x.camera,begin:x.begin,seconds:x.seconds,sha:x.sha,url:url.href});
+  }
+  return {ok:true,data:out};
 }
 export const deskClipDrive = (cameraId: number, begin: number, seconds: number, caseName?: string | null, f: typeof fetch = fetch, t?: string | null): Promise<DeskAnswer<DeskClip>> =>
   call({action: 'clip', camera_id: cameraId, begin, seconds, to: 'drive', ...(caseName ? {case: caseName} : {})}, f, t).then(r => {

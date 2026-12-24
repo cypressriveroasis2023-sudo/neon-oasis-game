@@ -7,7 +7,7 @@
    - the COS red mark and the red bottom bar;
    - the Victron page, which this look is taken from, and the COS Board, which has its own copy in its shadow root.
    Champagne is chrome (labels, edges, buttons), never a status. */
-html:not([data-theme='light']) #root{--cos-lux:#7fb0ff;--cos-lux-strong:#ffffff;--cos-lux-soft:rgba(74,134,255,.34);--cos-lux-faint:rgba(74,134,255,.14);--cos-ink:#f1f4f8;--cos-mute:#98a1b0;--cos-hair:rgba(255,255,255,.07);--cos-card:radial-gradient(130% 90% at 0% 0%,#12284a 0%,#0a1b33 60%,#061022 100%);--cos-card-flat:#0a1b33;--cos-card-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28);--cos-gold-button:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%);--cos-gold-button-ink:#ffffff;--cos-radius:16px}
+html:not([data-theme='light']) #root{--cos-lux:#7fb0ff;--cos-lux-strong:#ffffff;--cos-lux-soft:rgba(74,134,255,.34);--cos-lux-faint:rgba(74,134,255,.14);--cos-ink:#f1f4f8;--cos-mute:#98a1b0;--cos-hair:rgba(255,255,255,.07);--cos-card:radial-gradient(130% 90% at 0% 0%,#12284a 0%,#0a1b33 60%,#061022 100%);--cos-card-flat:#0a1b33;--cos-card-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28);--cos-gold-button:linear-gradient(180deg,#3266c2 0%,#2455ad 55%,#173f8f 100%);--cos-gold-button-ink:#ffffff;--cos-action-fill:#2455ad;--cos-radius:16px}
 
 /* Page headings: a small gold label over a light title. */
 html:not([data-theme='light']) #root#root .operations-shell .command-page-header label{color:var(--cos-lux)!important;letter-spacing:.2em}
@@ -19,7 +19,7 @@ html:not([data-theme='light']) #root#root .operations-shell .panel:not(.vrm-work
 
 /* Main buttons: gold, like Open in VRM. */
 html:not([data-theme='light']) #root#root .operations-shell :where(.panel,.cos-daily-board,.router-workspace,.workspace-overview,.owner-command-home):not(.vrm-workspace):not(.vrm-workspace *) button:not([aria-pressed]):not(.field-map-workspace *):not(.workspace-job):not(.daily-board-card):not(.record):not(.secondary):not(.danger):not(.active):not(.selected):not(:has(>b)):not(:has(>:is(span,strong,small,div,em))):not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]),
-html:not([data-theme='light']) #root#root .production-assignment-view>header button:not(.secondary):not(.danger){background:var(--cos-gold-button) #2a5fc4!important;color:var(--cos-gold-button-ink)!important;border:1px solid rgba(140,180,255,.5)!important;border-radius:12px;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html:not([data-theme='light']) #root#root .production-assignment-view>header button:not(.secondary):not(.danger){background:var(--cos-gold-button) var(--cos-action-fill)!important;color:var(--cos-gold-button-ink)!important;border:1px solid rgba(140,180,255,.5)!important;border-radius:12px;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
 
 /* Buttons that open a screen (a title and a line under it): graphite cards with a gold title, like the Victron tiles. */
 html:not([data-theme='light']) #root#root .operations-shell :where(.panel,.workspace-overview,.owner-command-home):not(.vrm-workspace):not(.vrm-workspace *) button:not(.secondary):not(.danger):has(>b):not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]),
@@ -38,7 +38,7 @@ html:not([data-theme='light']) #root#root .operations-shell .operations-section-
 html:not([data-theme='light']) #root#root .operations-sidebar .operations-area-nav button.active:not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]),html:not([data-theme='light']) #root#root .operations-sidebar .operations-area-nav button:hover:not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]){background:rgba(74,134,255,.08)!important;color:var(--cos-lux)!important}
 
 /* Fields. */
-html:not([data-theme='light']) #root#root .operations-shell :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not(.vrm-workspace *):not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]){border-color:#5b86c9!important;border-radius:12px}
+html:not([data-theme='light']) #root#root .operations-shell :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not(.vrm-workspace *):not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]){border-color:#5679a8!important;border-radius:12px}
 html:not([data-theme='light']) #root#root .operations-shell :is(input,select,textarea):focus:not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]){border-color:var(--cos-lux)!important}
 
 /* Screen links in a tool grid (Tech Check, More): every one a graphite card, its title gold, its line muted.
@@ -53,7 +53,7 @@ html:not([data-theme='light']) #root#root .operations-shell .home-field-view>but
 html:not([data-theme='light']) #root#root .operations-shell .home-field-view>button :is(b,strong,h2,h3){color:var(--cos-lux-strong)!important}
 html:not([data-theme='light']) #root#root .operations-shell .home-field-view>button svg{color:var(--cos-lux)!important;stroke:var(--cos-lux)}
 html:not([data-theme='light']) #root#root .operations-shell .cos-inventory-overview{background:var(--cos-card) var(--cos-card-flat)!important;border-color:var(--cos-lux-faint)!important;border-radius:var(--cos-radius)!important;box-shadow:var(--cos-card-edge)!important}
-html:not([data-theme='light']) #root#root .operations-shell .cos-inventory-overview>header button{background:var(--cos-gold-button) #2a5fc4!important;color:var(--cos-gold-button-ink)!important;border:1px solid rgba(140,180,255,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html:not([data-theme='light']) #root#root .operations-shell .cos-inventory-overview>header button{background:var(--cos-gold-button) var(--cos-action-fill)!important;color:var(--cos-gold-button-ink)!important;border:1px solid rgba(140,180,255,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
 html:not([data-theme='light']) #root#root .operations-shell .cos-inventory-totals>button{background:var(--cos-card) var(--cos-card-flat)!important;border:1px solid var(--cos-lux-faint)!important;border-radius:14px!important;box-shadow:var(--cos-card-edge)!important;color:var(--cos-ink)!important}
 html:not([data-theme='light']) #root#root .operations-shell .cos-inventory-totals>button *{color:inherit!important}
 html:not([data-theme='light']) #root#root .operations-shell .cos-inventory-totals>button :is(span,small){color:var(--cos-mute)!important;letter-spacing:.04em;overflow-wrap:anywhere;text-transform:uppercase}

@@ -5,6 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {webcrypto} from 'node:crypto';
 import ts from 'typescript';
 import {avcExtensionSignal, omitAvcReplayMetadata} from '../../supabase/functions/cos-camera-desk/replayAccessUnits.ts';
+import {joinHevcMetadata, hevcReorderedTiming, markSignedCtts} from '../../supabase/functions/cos-camera-desk/hevcTiming.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/main-replay-pictures.json', import.meta.url), 'utf8'));
 const highFixture = JSON.parse(readFileSync(new URL('./fixtures/high-replay-pictures.json', import.meta.url), 'utf8'));
@@ -59,7 +60,7 @@ function harness(prefix = [], fixture_ = fixture) {
   }
   class StreamTarget {}
   const scope = {exports: {}, Deno: {connect: async () => connection}, crypto: webcrypto,
-    Muxer, StreamTarget, avcExtensionSignal, omitAvcReplayMetadata,
+    Muxer, StreamTarget, avcExtensionSignal, omitAvcReplayMetadata, joinHevcMetadata, hevcReorderedTiming, markSignedCtts,
     Uint8Array, TextEncoder, TextDecoder, Date, Blob, atob, setTimeout, clearTimeout};
   runInNewContext(compiled, scope, {filename: 'clip.ts'});
   return {chunks, ...scope.exports};

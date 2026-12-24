@@ -23,10 +23,29 @@ export async function auditDarkPresentation(root) {
       const ownText = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent.trim()).filter(Boolean).join(' ');
       const text = ownText || (element.matches('input,textarea') ? element.value || element.placeholder : '');
       if (!text) continue;
-      const bg = background(element);
-      const fg = blend(rgb(style.color), bg);
-      const [a, b] = [luminance(fg), luminance(bg)].sort((x, y) => y - x);
-      const contrast = (a + .05) / (b + .05);
+      let bg = background(element);
+      const ratio = color => {
+        const fg = blend(rgb(style.color), color);
+        const [a,b] = [luminance(fg),luminance(color)].sort((x,y)=>y-x);
+        return (a+.05)/(b+.05);
+      };
+      let contrast = ratio(bg);
+      // Holiday's approved solid gold gradient (#942) has a transparent
+      // background-color. Read the actual rendered image and audit the
+      // least-contrast stop, not the black page behind the button. All three
+      // opaque stops are channel-wise monotonic, so luminance is monotonic
+      // across each transition. If foreground luminance lies between their
+      // endpoints, a stop-to-stop transition can have contrast 1:1.
+      // Other backgrounds still take the original audit path, and a changed
+      // gradient is not treated as the approved gold surface.
+      const gold='linear-gradient(rgb(240, 220, 174) 0%, rgb(216, 191, 138) 55%, rgb(185, 154, 92) 100%)';
+      if (element.matches('button.hcal-gold') && style.backgroundImage.replace(/^linear-gradient\(180deg, /,'linear-gradient(')===gold && (rgb(style.color)[3]??1)===1) {
+        const stops=[[240,220,174],[216,191,138],[185,154,92]];
+        bg=stops.reduce((worst,stop)=>ratio(stop)<ratio(worst)?stop:worst);
+        contrast=ratio(bg);
+        const foreground=luminance(rgb(style.color));
+        if(foreground>=luminance(stops[2])&&foreground<=luminance(stops[0]))contrast=1;
+      }
       const large = parseFloat(style.fontSize) >= 24 || parseFloat(style.fontSize) >= 18.66 && Number(style.fontWeight) >= 700;
       checked++;
       if (element.matches('input:not([type=checkbox]):not([type=radio]),select,textarea')) {

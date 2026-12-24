@@ -1,64 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {test, expect} from '@playwright/test';
-import {mountFleet, fresh, now} from './fleet-dashboard-fixtures.mjs';
-import {countUnits} from '../shared/starUnitStatus.ts';
-
-const frame = readFileSync(new URL('./fixtures/wall-one-frame.mp4', import.meta.url));
-const cameras = [1, 2].map(n => ({id: 414 + n, name: 'SPOTTER 002 / Cam ' + n, port: 1300 + n * 100, model: 'ALI-PB81-AI-D'}));
-const drive = 'https://drive.google.com/file/d/fixture-only/view';
-const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'POST,OPTIONS'};
-const failure = error => ({status: 503, json: {error}});
-
-// Use the real board's closed shadow root and mountFleet's isolated session and fixed clock.
-const inBoard = (host, fn, input) => host.evaluate((element, [source, arg]) =>
-  (0, eval)('(' + source + ')')(element.cosBoardRoot, arg), [fn.toString(), input]);
-async function openDesk(page, respond, it = false) {
-  const units = [{
-    unit: 'SPOTTER 002', placement: 'FIELD', site: 'Fixture yard', state: 'RED', cameras: 2, online: 0, offline: 2,
-    unknown: 0, down: [], onlineInShop: false, publicIp: null, observedAt: fresh, source: 'star4live',
-    cameraList: cameras.map(({name}) => ({name, status: 'offline', atSite: true})),
-  }];
-  const cameraStatus = {
-    contract: 'COS_STAR_UNIT_STATUS_V1', units, counts: countUnits(units), canEdit: true, handEditsRead: true, otherSourcesRead: true,
-    feed: {provider: 'star4live', syncedAt: fresh, status: 'ok', enabled: true, fresh: true, ageMs: 1000}, refreshedAt: fresh,
-  };
-  const {app, state} = await mountFleet(page, it, {cameraStatus});
-  const host = app.locator('.cos-board-host');
-  const asked = [];
-  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, async route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
-    const body = route.request().postDataJSON();
-    asked.push(body);
-    const reply = await respond(body) ?? (body.action === 'cameras' ? {json: {cameras}}
-      : body.action === 'clips' ? {json: {clips: []}} : failure('Unexpected Desk request'));
-    return route.fulfill({status: 200, headers: cors, ...reply});
-  });
-  await expect.poll(() => inBoard(host, root => root.querySelector('#list .row .name')?.textContent)).toBe('Spotter 002');
-  await inBoard(host, root => root.querySelector('#list .row').click());
-  await expect.poll(() => inBoard(host, root => !!root.querySelector('[aria-controls="cardDesk"]'))).toBe(true);
-  await inBoard(host, root => root.querySelector('[aria-controls="cardDesk"]').click());
-  return {host, asked, state};
-}
-
-const count = (host, selector) => inBoard(host, (root, query) => root.getElementById('cardDesk').querySelectorAll(query).length, selector);
-const content = (host, selector) => inBoard(host, (root, query) => query
-  ? [...root.getElementById('cardDesk').querySelectorAll(query)].map(el => el.textContent).join(' ')
-  : root.getElementById('cardDesk').textContent, selector);
-const ready = host => expect.poll(() => count(host, '.dk-cam:enabled')).toBe(2);
-const press = (host, name, twice = false) => inBoard(host, (root, [label, repeat]) => {
-  const b = [...root.querySelectorAll('#cardDesk button, #cardDesk summary')].find(el => el.textContent.trim() === label);
-  if (!b || b.disabled || !b.getClientRects().length) throw Error('Desk control not available: ' + label);
-  b.click();
-  if (repeat) b.click();
-}, [name, twice]);
-const input = (host, selector, value) => inBoard(host, (root, [query, text]) => {
-  const element = root.getElementById('cardDesk').querySelector(query);
-  element.focus();
-  element.value = text;
-  element.dispatchEvent(new Event('input', {bubbles: true}));
-  element.dispatchEvent(new Event('change', {bubbles: true}));
-  return element.isConnected && root.activeElement === element && element.value === text;
-}, [selector, value]);
+import {now} from './fleet-dashboard-fixtures.mjs';
+import {frame,cameras,drive,cors,failure,inBoard,openDesk,count,content,ready,press,input,previewAvcCapability} from './camera-desk-browser-fixtures.mjs';
 
 test('Camera Desk retries discovery and keeps partial results, future time and edited dates distinct', async ({page}) => {
   let loads = 0, searches = 0;
@@ -100,9 +43,10 @@ test('Camera Desk retries discovery and keeps partial results, future time and e
 
 test('IT can play a local Desk clip, keep its requested window once and switch cameras without stale video', async ({page}) => {
   const {host, asked, state} = await openDesk(page, body => {
+    if(body.action==='keep-file')return {json:{cameraId:415,camera:cameras[0].name,begin:Date.UTC(2026,9,5,23,2,3)/1000,seconds:.04,bytes:frame.length,drive:true,url:drive}};
     if (body.action !== 'clip') return;
     if (body.camera_id === 416) return failure('Cam 2 could not transfer video');
-    const meta = {camera: cameras[0].name, begin: body.begin, requestedSeconds: body.seconds, seconds: 0.04,
+    const meta = {cameraId:415,camera: cameras[0].name, begin: body.begin, requestedSeconds: body.seconds, receipt:'fixture.signed', seconds: 0.04,
       bytes: frame.length, size: '640x360', codec: 'H.264'};
     if (body.to === 'drive') return {json: {...meta, drive: true, url: drive}};
     return {body: frame, headers: {...cors, 'content-type': 'video/mp4', 'access-control-expose-headers': 'x-clip',
@@ -138,7 +82,8 @@ test('IT can play a local Desk clip, keep its requested window once and switch c
   await press(host, 'Keep in Drive', true);
   await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#cardDesk a')]
     .find(a => /open/i.test(a.textContent) && /drive/i.test(a.textContent))?.href)).toBe(drive);
-  expect(asked.filter(b => b.to === 'drive')).toEqual([expect.objectContaining({camera_id: 415, begin: start, seconds: phone.seconds})]);
+  expect(asked.filter(b => b.to === 'drive')).toHaveLength(0);
+  expect(asked.filter(b=>b.action==='keep-file')).toEqual([{action:'keep-file',receipt:'fixture.signed',file:frame,caseId:undefined}]);
   await ready(host);
   await inBoard(host, root => root.querySelectorAll('#cardDesk .dk-cam')[1].click());
   expect(await count(host, '.dk-player video')).toBe(0);
@@ -286,5 +231,154 @@ test('saved COS video plays from its file link, copies the right URL and downloa
   await press(host,'Refresh clips');
   await expect.poll(()=>count(host,'.dk-play:enabled')).toBe(1);
   expect(await count(host,'video')).toBe(0);
+  expect(state.errors).toEqual([]);
+});
+
+
+test('long and multi-camera downloads continue after closing the card and compare the same time',async({page})=>{
+  const {host,asked,state}=await openDesk(page,async body=>{
+    if(body.action==='search')return {json:{camera:cameras.find(c=>c.id===body.camera_id).name,begin:body.begin,end:body.end,segments:[{begin:body.begin,end:body.end,motion:false}]}};
+    if(body.action==='clip'){
+      await new Promise(r=>setTimeout(r,150));
+      const meta={cameraId:body.camera_id,camera:cameras.find(c=>c.id===body.camera_id).name,begin:body.begin,seconds:body.seconds,bytes:frame.length,receipt:'fixture.signed'};
+      return {body:frame,headers:{...cors,'content-type':'video/mp4','access-control-expose-headers':'x-clip','x-clip':encodeURIComponent(JSON.stringify(meta))}};
+    }
+  });
+  await ready(host);
+  await input(host,'input[type="date"]','2026-10-05');
+  await input(host,'input[aria-label="Starts at"]','18:02:03');
+  await input(host,'select[aria-label="Length"]','60');
+  await inBoard(host,root=>root.querySelector('#cardDesk .dk-check input').click());
+  await inBoard(host,root=>root.querySelectorAll('#cardDesk .dk-angles input')[1].click());
+  await press(host,'Pull clip');
+  await expect.poll(()=>content(host,'.dk-downloads')).toMatch(/Working|Queued|Complete/);
+  await inBoard(host,root=>root.querySelector('#sheet').click());
+  await expect.poll(()=>inBoard(host,root=>root.querySelector('.dk-job-launch')?.textContent)).toMatch(/Downloads/);
+  await expect.poll(()=>asked.filter(b=>b.action==='clip').length).toBe(4);
+  await inBoard(host,root=>root.querySelector('.dk-job-launch').click());
+  await expect.poll(()=>content(host,'.dk-downloads')).toContain('Complete');
+  expect(asked.filter(b=>b.action==='clip').map(b=>[b.camera_id,b.seconds])).toEqual([[415,55],[415,5],[416,55],[416,5]]);
+  await press(host,'Compare downloaded angles');
+  expect(await count(host,'.dk-comparison video')).toBe(2);
+  expect(state.errors).toEqual([]);
+});
+
+test('zoom narrows timeline, health reads saved SD result, and owner attaches the exact clip',async({page})=>{
+  const id='00000000-0000-4000-8000-000000000123';
+  const {host,asked,state}=await openDesk(page,body=>{
+    if(body.action==='search')return {json:{camera:cameras[0].name,begin:body.begin,end:body.end,segments:[{begin:body.begin,end:body.end,motion:false}]}};
+    if(body.action==='clip')return {body:frame,headers:{...cors,'content-type':'video/mp4','access-control-expose-headers':'x-clip','x-clip':encodeURIComponent(JSON.stringify({cameraId:415,camera:cameras[0].name,begin:body.begin,seconds:30,bytes:frame.length,receipt:'fixture.signed'}))}};
+    if(body.action==='file-cases')return {json:{cases:[{id,title:'Fixture case'}]}};
+    if(body.action==='attach-file')return {json:{attached:true,caseId:id}};
+  },false,true);
+  await ready(host);
+  await input(host,'input[type="date"]','2026-10-05');
+  await input(host,'input[aria-label="Starts at"]','18:02:03');
+  await press(host,'Find recordings');
+  await expect.poll(()=>count(host,'.dk-slider')).toBe(1);
+  const span=()=>inBoard(host,root=>{const v=root.querySelector('#cardDesk .dk-slider');return Number(v.max)-Number(v.min);});
+  const full=await span();await press(host,'Zoom in');expect(await span()).toBeLessThan(full);
+  await press(host,'Full window');expect(await span()).toBe(full);
+  await press(host,'Health');await press(host,'Refresh SD report');await expect.poll(()=>content(host,'.dk-health')).toContain('Saved recording index checked');
+  expect(await content(host,'.dk-health')).toContain('12 days');
+  await press(host,'Video');await press(host,'Pull clip');
+  await expect.poll(()=>count(host,'.dk-player')).toBe(1);
+  await expect.poll(()=>inBoard(host,root=>[...root.querySelectorAll('#cardDesk button')].some(b=>b.textContent==='Add to investigation'))).toBe(true);
+  await press(host,'Add to investigation');await expect.poll(()=>content(host,'.dk-case-picker')).toContain('Fixture case');
+  await press(host,'Fixture case · 00000000');await expect.poll(()=>content(host,'.dk-case-picker')).toContain('Attached to case');
+  expect(asked.find(b=>b.action==='attach-file')).toMatchObject({receipt:'fixture.signed',file:frame,caseId:id});
+  expect(asked.find(b=>b.action==='clip').proof).toBe(true);
+  expect(state.errors).toEqual([]);
+});
+
+test('recording health cannot confirm partial, failed or seek-only playback',async({page})=>{
+  const {host,asked,state}=await openDesk(page,body=>{
+    if(body.action==='clip')return {body:frame,headers:{...cors,'content-type':'video/mp4','access-control-expose-headers':'x-clip',
+      'x-clip':encodeURIComponent(JSON.stringify({cameraId:415,camera:cameras[0].name,begin:body.begin,seconds:5,bytes:frame.length,codec:'H.265',receipt:'fixture.signed'}))}};
+  },false,true);
+  await ready(host);
+  const pull=async()=>{
+    await press(host,'Pull clip');
+    await expect.poll(()=>count(host,'.dk-player video')).toBe(1);
+  };
+  // Deterministic MediaElement event regression, not a simulated decoder test.
+  // A real shop clip had frames at 3 seconds, then a decode error before 5 seconds.
+  const playback=async(event,start,end,failed=false)=>inBoard(host,(root,{event,start,end,failed})=>{
+    const v=root.querySelector('#cardDesk .dk-player video');
+    const played={length:1,start:()=>start,end:()=>end};
+    for(const [name,value] of Object.entries({duration:5,played,currentTime:end,readyState:2,ended:event==='ended',error:failed?{code:3}:null}))
+      Object.defineProperty(v,name,{configurable:true,value});
+    v.dispatchEvent(new Event(event));
+  },{event,start,end,failed});
+  const health=async(label)=>{
+    await press(host,'Health');
+    await expect.poll(()=>content(host,'.dk-health')).toContain(label);
+  };
+  await pull();
+  await playback('timeupdate',0,3);
+  await health('Playback was only partial');
+  expect(await content(host,'.dk-health')).not.toContain('Playback confirmed');
+  await press(host,'Video');
+  await playback('timeupdate',0,3);
+  await playback('error',0,3,true);
+  expect(await content(host,'.dk-player')).toContain('Playback is not verified');
+  await health('Playback failed on this device');
+  expect(await content(host,'.dk-health')).not.toContain('Playback confirmed');
+  await press(host,'Video');await pull();
+  await playback('ended',4,5);
+  await health('Playback was only partial');
+  expect(await content(host,'.dk-health')).not.toContain('Playback confirmed');
+  await press(host,'Video');await pull();
+  await playback('ended',0,5);
+  await health('Playback confirmed on this device');
+  expect(asked.filter(b=>b.action==='clip')).toHaveLength(3);
+  expect(state.errors).toEqual([]);
+});
+
+
+// The default bundled Chromium may have no AVC encoder. Exercise the actual
+// capability of this browser; no simulated media events or disabled APIs.
+test('default browser handles unavailable AVC honestly and keeps the original',async({page})=>{
+  test.setTimeout(90000);
+  const hevc=readFileSync(new URL('./fixtures/desk-hevc-5s.mp4',import.meta.url));
+  const {host,asked,state}=await openDesk(page,body=>{
+    if(body.action==='clip')return {body:hevc,headers:{...cors,'content-type':'video/mp4','access-control-expose-headers':'x-clip',
+      'x-clip':encodeURIComponent(JSON.stringify({cameraId:415,camera:cameras[0].name,begin:body.begin,seconds:5,bytes:hevc.length,codec:'H.265',receipt:'fixture.signed'}))}};
+  },false,true);
+  const capability=await previewAvcCapability(page);
+  console.info('Camera Desk default browser media capability',capability);
+  await ready(host);await press(host,'Pull clip');
+  await expect.poll(()=>count(host,'.dk-player video')).toBe(1);
+  const original=await inBoard(host,root=>root.querySelector('#cardDesk .dk-player video').src);
+  await press(host,'Play compatible preview');
+  if(!capability.encoder){
+    await expect.poll(()=>content(host,'.dk-player'),{timeout:55000}).toContain('Could not verify a complete compatible preview');
+    expect(await inBoard(host,root=>root.querySelector('#cardDesk .dk-player video').src)).toBe(original);
+    expect(await content(host,'.dk-player')).toContain('Save / Send');
+    await press(host,'Health');
+    expect(await content(host,'.dk-health')).not.toContain('Playback confirmed');
+  }else{
+    // A future bundled browser may genuinely support AVC. Verify real playback
+    // when it does; an encoder alone is not enough to certify playback.
+    await expect.poll(()=>content(host,'.dk-player'),{timeout:55000}).toContain('75 decoded pictures');
+    if(capability.decoder){
+      await inBoard(host,root=>{const v=root.querySelector('#cardDesk .dk-player video');v.muted=true;void v.play().catch(()=>{});});
+      await expect.poll(()=>inBoard(host,root=>{
+        const v=root.querySelector('#cardDesk .dk-player video');
+        return {ended:v.ended,error:v.error?.code||null,duration:v.duration,current:v.currentTime,
+          frames:v.getVideoPlaybackQuality().totalVideoFrames,
+          played:Array.from({length:v.played.length},(_,i)=>[v.played.start(i),v.played.end(i)])};
+      }),{timeout:20000}).toEqual({ended:true,error:null,duration:5,current:5,frames:75,played:[[0,5]]});
+      await press(host,'Health');
+      await expect.poll(()=>content(host,'.dk-health')).toContain('Playback confirmed on this device (compatible preview)');
+    }else{
+      await press(host,'Health');
+      expect(await content(host,'.dk-health')).not.toContain('Playback confirmed');
+    }
+    await press(host,'Video');
+    expect(await inBoard(host,root=>root.querySelector('#cardDesk .dk-player video').src)).toBe(original);
+  }
+  expect(asked.filter(b=>b.action==='clip')).toHaveLength(1);
+  expect(asked.filter(b=>b.action==='keep-file'||b.action==='attach-file')).toHaveLength(0);
   expect(state.errors).toEqual([]);
 });
