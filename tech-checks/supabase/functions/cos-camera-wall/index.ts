@@ -151,7 +151,13 @@ async function takeWith(db: any, t: Target, u: string, p: string, route: Route =
    Now each piece is pulled in its own call of this function and saved as soon as it is done; the cron call only hands the
    pieces out, one at a time (a camera plays back one session, and the video comes over the unit's cellular router). */
 const PIECE_S = 10, PIECES = 3, DROPS_BUDGET_MS = 100_000;
-type Drop = { id: number; camera_device_id: number; unit_key: string; camera: string; host: string; port: number; dropped_at: string; piece: number; pw?: number };
+type Drop = { id: number; camera_device_id: number; unit_key: string; camera: string; host: string; port: number; dropped_at: string; piece: number; pw?: number; ch?: number };
+/* A recorder (ALI-NR…, the Spotter NR040F) has no /media/record1: asked for it, it answers 401, which read as "refused COS's
+   password" on every Spotter drop from 18 to 24 Dec 2026 while the same login gave live pictures (James, 24 Dec 2026: "the user and
+   password are working ... i just logged in to it 196"). A recorder plays back one channel by its replay address, as the nightly
+   SD check and the Camera Desk already do: /c<channel>/b<begin>/e<end>/replay/. The channel is the one the Wall shows. */
+const replayOf = (d: Drop, t: number) => d.ch ? { path: '/c' + d.ch + '/b' + t + '/e' + (t + PIECE_S) + '/replay/', at: 0 } : { path: '/media/record1', at: t };
+const channelOf = (snap: string | null | undefined) => Math.min(32, Math.max(1, Number((/\/c(\d+)\//.exec(snap ?? '') ?? [])[1]) || 1));
 /* One piece of the recording from 35 s to 5 s before the camera dropped (the last seconds are often not written before
    power goes): piece 1 is 35 to 25 s before, piece 2 25 to 15 s, piece 3 15 to 5 s. */
 async function pullPiece(db: any, d: Drop, c: Cred) {
@@ -160,7 +166,8 @@ async function pullPiece(db: any, d: Drop, c: Cred) {
   const order = [first, ...all.map((_, i) => i).filter(i => i !== first)];
   let last = '';
   for (const k of order) {
-    const r = await pullClip(d.host, rtspPort(d.port), '/media/record1', t, PIECE_S, c.username, all[k], false, 30_000);
+    const rp = replayOf(d, t);
+    const r = await pullClip(d.host, rtspPort(d.port), rp.path, rp.at, PIECE_S, c.username, all[k], false, 30_000);
     if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) {
       last = r.stopReason;
       if (isAuth(last)) continue;
@@ -189,7 +196,8 @@ function dropOf(v: any): Drop | null {
   const d = v as Drop;
   return Number.isSafeInteger(d.id) && d.id > 0 && Number.isSafeInteger(d.camera_device_id) && typeof d.unit_key === 'string' && typeof d.camera === 'string'
     && typeof d.host === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(d.host) && Number.isInteger(d.port) && d.port > 0 && d.port < 65536
-    && Number.isInteger(d.piece) && d.piece >= 1 && d.piece <= PIECES && typeof d.dropped_at === 'string' && isFinite(Date.parse(d.dropped_at)) ? d : null;
+    && Number.isInteger(d.piece) && d.piece >= 1 && d.piece <= PIECES && typeof d.dropped_at === 'string' && isFinite(Date.parse(d.dropped_at))
+    && (d.ch == null || (Number.isInteger(d.ch) && d.ch >= 1 && d.ch <= 32)) ? d : null;
 }
 async function runDrops(db: any, n: number, secret: string) {
   const started = Date.now();
@@ -197,6 +205,11 @@ async function runDrops(db: any, n: number, secret: string) {
   const out: unknown[] = [];
   for (const d0 of (data ?? []) as Drop[]) {     // one camera at a time
     let d: Drop = { ...d0 }, state = 'waiting', got = 0;
+    const { data: dev } = await db.from('camera_devices').select('device_model').eq('id', d0.camera_device_id).maybeSingle();
+    if (/^ALI-NR/i.test(String(dev?.device_model ?? ''))) {
+      const { data: tg } = await db.rpc('cos_wall_targets_v1', { p_limit: 1, p_camera: d0.camera_device_id });
+      d.ch = channelOf((tg ?? [])[0]?.snap_path);
+    }
     while (d.piece <= PIECES && Date.now() - started < DROPS_BUDGET_MS) {
       const r = await fetch(URL_ + '/functions/v1/cos-camera-wall', { method: 'POST', signal: AbortSignal.timeout(50_000),
         headers: { 'Content-Type': 'application/json', 'x-region': 'us-east-1', 'x-camera-cron-secret': secret },
