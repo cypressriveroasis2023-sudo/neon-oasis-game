@@ -85,7 +85,7 @@ const descriptions: Record<string,string> = {
   Invoices:'Invoice review and issuing.',
   Billing:'Invoice records and Owner approval.',
   Purchasing:'Purchase requests, three-way matching and AP decisions.',
-  Holidays:'Holidays through the year: customer emails after your OK, then Watchful and the cameras by themselves.',
+  Holidays:'Holidays through the year: customer texts or emails after your OK, then Watchful and the cameras by themselves.',
   'Needs You':'Everything waiting on you, most urgent first: down units, tech help, PO requests, investigations, holiday emails, handoffs and the Fix list.',
   'Work Desk':'Put jobs on a tech\u2019s phone, answer help requests and approve PO requests.',
   'Owner Report':'This week for the owner: fleet, repeat problem units, recording, IT work, POs and handoffs. Review it, add your notes, get the PDF.',

@@ -172,7 +172,7 @@ export default function HolidayCalendar({owner}: Props) {
           <div className='hcal-actions'><button type='submit' className='hcal-gold' disabled={busy === 'save' || !!problem}>{busy === 'save' ? 'Saving…' : 'Save'}</button><button type='button' onClick={() => setForm(null)}>Cancel</button></div>
         </form>
 
-        : !sel ? <div className='hcal-card hcal-empty'><h3>Holidays through the year</h3><p>Pick a holiday on the calendar{owner ? ', or press Add a holiday' : ''}. For each one COS emails your customers, sets each answer in Watchful and switches the cameras on and back by itself.</p></div>
+        : !sel ? <div className='hcal-card hcal-empty'><h3>Holidays through the year</h3><p>Pick a holiday on the calendar{owner ? ', or press Add a holiday' : ''}. For each one COS texts or emails your customers, sets each answer in Watchful and switches the cameras on and back by itself.</p></div>
 
         : <div className='hcal-card' aria-label={sel.name}>
           <div className='hcal-head'>
