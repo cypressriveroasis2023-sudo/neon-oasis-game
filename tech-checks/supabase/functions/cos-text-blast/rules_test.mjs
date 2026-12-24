@@ -132,3 +132,19 @@ test('one text per person however many due sites list them; what happened is tol
   const off = campaignSites([A], people, [{ sites: [A], state: 'off' }, { sites: [A], state: 'already' }, { sites: [A], state: 'failed' }]);
   assert.deepEqual([off[0].texted, off[0].off, off[0].failed], [1, 1, 1]);
 });
+
+test('a practice run: the real link, marked PRACTICE, and a request that could reach a customer is refused', async () => {
+  const { practiceText, readRequest, ANSWER_PAGE } = await import('./rules.ts');
+  const T = 'abcdefghijklmnopqrstuvwxyzABCDEF', ID = '11111111-2222-4333-8444-555555555555', REQ = '99999999-2222-4333-8444-555555555555';
+  const text = practiceText('form', 'Practice Dec 24, 12:15 AM', '2026-12-24', { label: 'Helios 012 - COS Shop Test', token: T });
+  assert.equal(text, `PRACTICE. Cameras Onsite: please choose Practice Dec 24, 12:15 AM camera monitoring for Helios 012 - COS Shop Test by Thu Dec 24: ${ANSWER_PAGE}?t=${T} No answer means no change. Questions: (281) 517-7600. Reply STOP to opt out.`);
+  assert.match(practiceText('reminder', 'Practice', '2026-12-24', { label: 'S', token: T }), /^PRACTICE\. Cameras Onsite reminder:/);
+  const ask = (extra) => readRequest({ action: 'campaign', kind: 'form', holiday: 'Practice', answer_by: '2026-12-24', request: REQ, by: '', sites: [{ id: ID, label: 'S', token: T }], ...extra });
+  assert.equal(ask({}).practice, false, 'an ordinary campaign is never a practice');
+  assert.equal(ask({ practice: true }).practice, true);
+  assert.equal(ask({ practice: 'true' }).practice, false, 'only the boolean turns it on');
+  assert.equal(ask({ practice: true, test: true }), null, 'not a test and a practice at once');
+  assert.equal(ask({ practice: true, sites: [{ id: ID, label: 'S', token: 'test-' + T }] }), null, 'a practice carries the real link');
+  const three = [0, 1, 2].map((i) => ({ id: ID.slice(0, -1) + i, label: 'S' + i, token: T }));
+  assert.equal(ask({ practice: true, sites: three }), null, 'a practice is one or two sites, never a list');
+});

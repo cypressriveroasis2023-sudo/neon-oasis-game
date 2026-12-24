@@ -143,6 +143,11 @@ export function campaignPeople<P extends { number: string; hash: string }>(sites
   }
   return out;
 }
+/** A practice run (James Martin, 24 Dec 2026: a practice "on you only": one test site, his phone, the lab unit). The
+ *  same words a customer would get, marked PRACTICE, with the site's real link so the answer drives the whole loop. */
+export const PRACTICE_SITES = 2;
+export const practiceText = (kind: CampaignKind, holiday: string, answerBy: string, site: { label: string; token: string }) =>
+  ('PRACTICE. ' + campaignText(kind, holiday, answerBy, [site])).slice(0, CAMPAIGN_TEXT_MAX);
 export type CampaignState = 'sent' | 'unknown' | 'already' | 'failed' | 'off' | 'wait';
 export type CampaignSiteResult = { id: string; label: string; unread: boolean; people: number; texted: number; off: number; failed: number; waiting: number };
 /** What happened at each site. texted counts a text that went, may have gone, or went in an earlier run of this send. */
@@ -155,7 +160,7 @@ export function campaignSites(sites: CampaignSite[], people: Map<string, unknown
 
 export type Pick = { site: string; hashes: string[] };
 export type Ask =
-  | { action: 'campaign'; kind: CampaignKind; holiday: string; answerBy: string; request: string; by: string; test: boolean; sites: CampaignSite[] }
+  | { action: 'campaign'; kind: CampaignKind; holiday: string; answerBy: string; request: string; by: string; test: boolean; practice: boolean; sites: CampaignSite[] }
   | { action: 'setup' }
   | { action: 'contacts'; sites: string[] }
   | { action: 'send'; request: string; from: string; template: TemplateKey; text: string; picks: Pick[] }
@@ -180,7 +185,10 @@ export function readRequest(body: unknown): Ask | null {
       if (!sites.some((s) => s.id === id)) sites.push({ id, label, token: r.token });
     }
     if (!sites.length || sites.length > CAMPAIGN_SITES) return null;
-    return { action: 'campaign', kind, holiday, answerBy, request: b.request.toLowerCase(), by: line(b.by, 80), test: b.test === true, sites };
+    // A practice run texts the Owner's own test number only, with each site's real link: never a test link, never both.
+    const practice = b.practice === true;
+    if (practice && (b.test === true || sites.length > PRACTICE_SITES || sites.some((s) => s.token.startsWith('test-')))) return null;
+    return { action: 'campaign', kind, holiday, answerBy, request: b.request.toLowerCase(), by: line(b.by, 80), test: b.test === true, practice, sites };
   }
   if (b.action === 'contacts') {
     const sites = Array.isArray(b.sites) ? [...new Set(b.sites.filter((s): s is string => typeof s === 'string' && UUID.test(s)))] : [];

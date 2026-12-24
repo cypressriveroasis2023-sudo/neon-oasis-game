@@ -162,3 +162,24 @@
 .hcal-putback{border-top-color:rgba(127,220,143,.35)}
 .hcal-site-more .hcal-actions{margin-top:8px;flex-wrap:wrap}
 .hcal-site-more .hcal-warn.soft{flex-basis:100%;margin:6px 0 0}
+
+/* A practice run (James, 24 Dec 2026): its note and its checklist. */
+#root#root .hcal .hcal-top-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+#root#root .hcal .hcal-top-actions button.hcal-try{background:transparent!important;color:#cfe0ff!important;border:1px solid rgba(74,134,255,.55)!important;border-radius:12px;padding:10px 14px;font-weight:700;min-height:44px}
+.hcal-practice{margin:12px 0 0;padding:11px 13px;border-radius:12px;border:1px dashed rgba(74,134,255,.6);background:rgba(74,134,255,.1);display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:1.45}
+.hcal-practice b{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#8ec5ff}
+.hcal-plist{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.hcal-plist li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:start;border:1px solid var(--hc-edge);border-radius:12px;padding:10px 12px}
+.hcal-plist li i{width:12px;height:12px;border-radius:50%;margin-top:4px;border:2px solid #6b7890;justify-self:center}
+.hcal-plist li div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.hcal-plist li b{font-size:15px;font-weight:700}
+.hcal-plist li span{font-size:13.5px;line-height:1.4;color:var(--hc-mute);overflow-wrap:anywhere}
+.hcal-plist li em{font-style:normal;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#6b7890;font-weight:700;padding-top:3px}
+.hcal-plist li.done{border-color:rgba(127,220,143,.45)}
+.hcal-plist li.done i{background:#7fdc8f;border-color:#7fdc8f}
+.hcal-plist li.done em{color:#7fdc8f}
+.hcal-plist li.now{border-color:rgba(74,134,255,.7);background:rgba(74,134,255,.08)}
+.hcal-plist li.now i{border-color:#8ec5ff;box-shadow:0 0 0 3px rgba(74,134,255,.25)}
+.hcal-plist li.now em{color:#8ec5ff}
+.hcal-plist li.now span{color:inherit}
+@media (max-width:560px){#root#root .hcal .hcal-top{flex-wrap:wrap}#root#root .hcal .hcal-top-actions{width:100%}#root#root .hcal .hcal-top-actions button{flex:1 1 0}}

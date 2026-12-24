@@ -28,4 +28,8 @@ export const saveHoliday = (h: Record<string, unknown>, f?: typeof fetch, t?: st
 export const cancelHoliday = (label: string, f?: typeof fetch, t?: string | null) => call<{}>({action: 'cancel', label}, f, t);
 export const prepareHoliday = (label: string, f?: typeof fetch, t?: string | null) => call<{sites?: number; left?: {site: string; why: string}[]}>({action: 'prepare', label}, f, t);
 export const testHoliday = (label: string, reminder = false, f?: typeof fetch, t?: string | null) => call<{sent: number}>({action: 'test', label, reminder}, f, t);
+/** Owner: put a practice run on the calendar (one test site, the Owner's phone, the lab unit). Nothing is sent yet. */
+export const startPractice = (f?: typeof fetch, t?: string | null) => call<{label: string; site?: string; unit?: string}>({action: 'practice_start'}, f, t);
+/** Owner: run a practice's due steps now instead of waiting for the 15-minute run. */
+export const practiceStep = (label: string, f?: typeof fetch, t?: string | null) => call<{note?: string; steps?: string[]; already?: boolean}>({action: 'practice_step', label}, f, t);
 export const approveHoliday = (label: string, f?: typeof fetch, t?: string | null) => call<{approved: boolean; sent?: number; left?: number; sends_on?: string; note?: string | null}>({action: 'approve', label}, f, t);

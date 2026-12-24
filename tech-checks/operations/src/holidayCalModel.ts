@@ -10,6 +10,8 @@ export type Holiday = {
   sent_at: string | null; reminded_at: string | null; apply_report_at: string | null; restore_report_at: string | null; window_text: string; notes: string | null;
   counts?: HolidayCounts;
   channel?: string | null;   // 'text': the form and the reminder go by text message (James, 23 Dec 2026); anything else is email
+  practice?: boolean | null; // a practice run: one test site, the Owner's phone, the lab unit (James, 24 Dec 2026)
+  last_tick_at?: string | null;
 };
 export type HolidaySite = {
   site: string; status: string; contacts: string[]; sent_at: string | null; note: string | null; units: string[];
@@ -129,9 +131,40 @@ export function windowDays(h: Pick<Holiday, 'start_local' | 'end_local'>): strin
 }
 
 export type Phase = {word: string; tone: 'grey' | 'gold' | 'blue' | 'green' | 'red'; next: string};
+
+// ---- A practice run (James Martin, 24 Dec 2026: a trial "on you only": one test site, his phone, the lab unit).
+export type PracticeRow = {what: string; state: 'done' | 'now' | 'wait'; note: string};
+/** 'YYYY-MM-DDTHH:MM:SS' wall time moved by minutes (text only, no time zone involved). */
+export const shiftLocal = (local: string, minutes: number) => new Date(Date.parse(local.slice(0, 19) + 'Z') + minutes * 60_000).toISOString().slice(0, 19);
+/** The practice as a checklist: what has happened, what is happening, what comes next and when. */
+export function practiceRows(h: Holiday, site: HolidaySite | null): PracticeRow[] {
+  const started = h.status === 'approved' || h.status === 'done', a = site?.answer ?? null, cams = site?.cameras ?? null;
+  const closed = !!a && a.choice !== 'normal', over = h.status === 'done';
+  const rows: PracticeRow[] = [];
+  const add = (what: string, done: boolean, note: string, waitNote?: string) => {
+    const earlier = rows.every(r => r.state === 'done');
+    rows.push({what, state: done ? 'done' : earlier && started && !over ? 'now' : 'wait', note: done || (earlier && started) ? note : waitNote ?? note});
+  };
+  add('Text to your phone', !!site?.sent_at, site?.sent_at ? 'Sent. It carries this site’s real answer link.' : started ? 'Going out now.' : 'Goes when you start the practice.');
+  add('Your answer', !!a, a ? a.text : 'Open the link in the text and pick Closed.', 'Then you answer on the link, like a customer.');
+  if (a && !closed) { rows.push({what: 'Nothing to switch', state: 'done', note: 'You picked No change, so Watchful and the cameras stay as they are.'}); }
+  else {
+    add('Watchful', !!site?.watchful, site?.watchful ? `Holiday entry ${site.watchful.action.replace(/_/g, ' ')} on the test site.` : 'COS puts the 24-hour entry on the test site’s Watchful calendar.');
+    add('Cameras on 24-hour', !!cams && cams.total > 0 && cams.on === cams.total, cams && cams.total ? `${cams.on} of ${cams.total} cameras switched and read back.` : `The lab unit switches from about ${timeWords(shiftLocal(h.start_local, -30))}.`);
+    add('Cameras back to normal', !!cams && cams.total > 0 && cams.back === cams.total, cams && cams.total && cams.back ? `${cams.back} of ${cams.total} cameras back on the test site’s normal schedule.` : `COS puts them back from about ${timeWords(shiftLocal(h.end_local, -30))}.`);
+    add('Reports in your email', !!h.restore_report_at, h.restore_report_at ? 'Both reports sent to you only.' : h.apply_report_at ? 'The cameras-on report is sent. The back-to-normal report follows.' : 'One when the cameras are on, one when they are back. To you only.');
+  }
+  add('Practice closed', over, over ? 'Finished. Nothing is left switched.' : 'COS closes it once everything is back.');
+  return rows;
+}
 /** Where a holiday is, in plain words, and what happens next. */
 export function phaseOf(h: Holiday, today: string): Phase {
   const c = h.counts;
+  if (h.practice && h.status !== 'cancelled') {
+    if (h.status === 'done') return {word: 'Practice done', tone: 'grey', next: 'The practice is finished. No customer was contacted.'};
+    if (h.status === 'approved') return {word: 'Practice running', tone: 'blue', next: `Cameras go to 24-hour about ${timeWords(shiftLocal(h.start_local, -30))} and come back about ${timeWords(shiftLocal(h.end_local, -30))}. No customer is contacted.`};
+    return {word: 'Practice', tone: 'gold', next: 'Ready. One test site, your phone, the lab unit. No customer is contacted. Press Start the practice.'};
+  }
   if (h.legacy) return {word: 'Running', tone: 'green', next: 'Run by the Christmas and New Year jobs set up on Dec 10.'};
   if (h.status === 'cancelled') return {word: 'Cancelled', tone: 'grey', next: 'Nothing was sent.'};
   if (h.status === 'done') return {word: 'Done', tone: 'grey', next: c ? `${c.answered} of ${c.sites} sites answered; cameras back to normal.` : 'Finished.'};
