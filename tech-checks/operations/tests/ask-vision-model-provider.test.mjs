@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {modelConfig,modelCandidates,userContent,requestBody,tokenUsage,GROQ_VISION} from '../../supabase/functions/cos-ask-vision/modelProvider.ts';
+import * as providerModule from '../../supabase/functions/cos-ask-vision/modelProvider.ts';
+const {modelConfig,modelCandidates,userContent,requestBody,tokenUsage,GROQ_VISION}=providerModule.default??providerModule;
 import {readFileSync} from 'node:fs';
 const env=values=>name=>values[name];
 const screenshot='data:image/png;base64,AAAA';
