@@ -1,0 +1,26 @@
+-- Tech Check (goqrnolcvqnirjmzaeyk), applied by hand 24 Dec 2026 about 21:26 UTC (3:26 PM CT) on James's "Take 029 off".
+-- Data only, holiday_label christmas_newyear_2026, site "Texan Dirt – 35 Acre Tract".
+-- Why: mHelp has SOLARSPOTTER 029 at Weisinger's MUD Well 10, not Texan Dirt. Left on the list, COS would have put
+-- Texan Dirt's hours on it on 28 Dec.
+--
+-- Deleted (two rows): holiday_schedule_choices 113 and holiday_site_units 194 (both SOLARSPOTTER 029).
+-- No camera was touched, and its saved originals stay. No schema, cron, function or screen change.
+-- Rows 113 and 194 were the copy source for SOLARSPOTTER 008 in 20261224_blazer_hartwood_holiday_list.sql; that
+-- record's rollback does not use them.
+
+-- Check (no rows; read back after the change):
+-- select id from public.holiday_site_units where holiday_label='christmas_newyear_2026' and unit_key='SOLARSPOTTER 029';
+-- select id from public.holiday_schedule_choices where holiday_label='christmas_newyear_2026' and unit_key='SOLARSPOTTER 029';
+
+-- Rollback: SPOTTER 265's rows (unit row 203, choice row 114) hold the same site, answer, approval and dates, so they
+-- are the copy; the new rows get new ids.
+-- begin;
+-- insert into public.holiday_site_units (holiday_label, site_label, customer, unit_key, send_status, created_at)
+-- select holiday_label, site_label, customer, 'SOLARSPOTTER 029', 'Ready', created_at
+--   from public.holiday_site_units where id=203 and unit_key='SPOTTER 265';
+-- insert into public.holiday_schedule_choices (holiday_label, site_label, customer, unit_key, choice, response_source,
+--        response_actor, requested_at, deadline_at, responded_at, approved_at, approved_by, notes, created_at)
+-- select holiday_label, site_label, customer, 'SOLARSPOTTER 029', choice, response_source,
+--        response_actor, requested_at, deadline_at, responded_at, approved_at, approved_by, notes, created_at
+--   from public.holiday_schedule_choices where id=114 and unit_key='SPOTTER 265';
+-- commit;
