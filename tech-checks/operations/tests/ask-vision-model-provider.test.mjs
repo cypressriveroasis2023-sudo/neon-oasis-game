@@ -34,7 +34,7 @@ test('image content really includes the attachment, not an image disclaimer',()=
 test('provider request limits; no stored OpenAI response or external tool types',()=>{
  const messages=[{role:'user',content:userContent('read',screenshot)}],tools=[{type:'function',function:{name:'board_status'}}];
  const o=requestBody('openai','gpt-5.6-terra',messages,tools,false);
- assert.equal(o.store,false);assert.equal(o.max_completion_tokens,1800);assert.equal(o.reasoning_effort,'low');assert.equal(o.temperature,undefined);assert.equal(o.messages[0].content[1].image_url.url,screenshot);assert.deepEqual(o.tools,tools);
+ assert.equal(o.store,false);assert.equal(o.max_completion_tokens,1800);assert.equal(o.reasoning_effort,'none');assert.equal(o.temperature,undefined);assert.equal(o.messages[0].content[1].image_url.url,screenshot);assert.deepEqual(o.tools,tools);
  const g=requestBody('groq',GROQ_VISION,messages,tools,false);assert.equal(g.reasoning_effort,'none');assert.deepEqual(g.tools,tools);
  const t=requestBody('groq','openai/gpt-oss-120b',[],tools,false);assert.equal(t.max_tokens,1800);assert.equal(t.temperature,0.2);
  const f=requestBody('openai','gpt-5.6-terra',messages,tools,true);assert.equal(f.tools,undefined);assert.equal(f.tool_choice,undefined);assert.equal(f.messages.length,2);assert.equal(messages.length,1);
