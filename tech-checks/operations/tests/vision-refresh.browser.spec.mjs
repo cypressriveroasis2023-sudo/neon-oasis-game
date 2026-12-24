@@ -56,7 +56,10 @@ for (const access of ['owner','denied']) test('direct case link with no camera s
     expect(calls.some(b=>b.action!=='list')).toBe(false);
     expect(await read(host)).not.toContain(item.title);
   }
+  // Main's direct-case navigation defers the site picker until opening the new-case form.
+  // A linked case must therefore issue no site read, even on visibility refresh.
   expect(calls.every(b=>b.action==='list'||b.action==='detail')).toBe(true);
+  expect(calls.filter(b=>b.action==='sites')).toEqual([]);
   expect(state.errors).toEqual([]);
 });
 
@@ -80,6 +83,7 @@ test('private case link, playback, review history and notes survive background p
     const b=route.request().postDataJSON();calls.push(b);
     if (b.action==='list') return route.fulfill({headers,json:{cases:[item]}});
     if (b.action==='history') return route.fulfill({headers,json:{item:{...item,title:'Previous version',revision:6}}});
+    expect(b).toEqual({action:'detail',id});
     return route.fulfill({headers,json:{item}});
   })});
   await page.route(/a\.jpg\?token=fixture/,route=>route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')}));
@@ -121,5 +125,6 @@ test('private case link, playback, review history and notes survive background p
   await expect.poll(()=>read(host)).toContain('Approve report');
   expect(await run(host,r=>r.getElementById('ivNote').value)).toBe('Check the drive at 8.');
   expect(calls.filter(b=>!['list','detail','history'].includes(b.action))).toEqual([]);
+  expect(calls.filter(b=>b.action==='sites')).toEqual([]);
   expect(state.errors).toEqual([]);
 });

@@ -875,6 +875,7 @@ test('on a desk the board is one screen: a slim bar, grouped counts, the list an
       root.getElementById('modeRow').parentElement?.id,
       root.getElementById('inventoryBar').parentElement?.id,
     ])).toEqual([1, ['inventoryLine', 'kpi', 'boardList'], 'screensRow', 'inventoryLine', 'inventoryLine']);
+    expect(await inBoard(host, root => [...root.getElementById('inventoryLine').children].map(child=>child.id))).toEqual(['modeRow','inventoryBar']);
     return;
   }
   await expect.poll(async () => (await layout()).pins.length).toBeGreaterThan(0);
