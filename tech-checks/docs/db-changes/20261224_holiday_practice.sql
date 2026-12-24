@@ -1,4 +1,4 @@
--- Holiday calendar: a practice run. STATUS: NOT APPLIED (waits for James's go).
+-- Holiday calendar: a practice run. STATUS: APPLIED 24 Dec 2026 ~14:08 UTC (8:08 AM CT) on James's "yes" (8:07 AM CT), migration `holiday_practice_v1`.
 -- Tech Check project (goqrnolcvqnirjmzaeyk).
 --
 -- James Martin, 24 Dec 2026 (asked which trial he wanted): "1" = "Trial on you only ... one test site, your phone,
