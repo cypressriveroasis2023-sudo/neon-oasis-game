@@ -1,7 +1,7 @@
 // cos-text-blast rules. Run: node --experimental-strip-types --test tech-checks/supabase/functions/cos-text-blast/rules_test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allowed, e164, finalText, pretty, quiet, readRequest, sendingNumbers, siteContacts, TEMPLATES, textProblem } from './rules.ts';
+import { allowed, e164, finalText, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem } from './rules.ts';
 
 const U = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, H = (c) => c.repeat(64);
 
@@ -73,4 +73,15 @@ test('a test text names the sending number and the words, never who gets it', ()
   assert.deepEqual(Object.keys(readRequest({ action: 'test', from: '7135550100', text: 'Hello there, this is a test.', to: '+18325550199', to_numbers: ['+18325550199'] })).sort(), ['action', 'from', 'text']);
   assert.equal(readRequest({ action: 'test', from: 'nope', text: 'Hello there, this is a test.' }), null);
   assert.equal(readRequest({ action: 'test', from: '7135550100' }), null);
+});
+
+test('the Stages call list joins Watchful\u2019s people: Watchful first, one row per number, no Stages row without a number', () => {
+  const stages = stagesContacts([{ name: ' Cy  Sample ', number: '+18325550104', account: 'Sample Landing (W)' }, { name: 'Ana Synthetic', number: '+17135550101' }, { name: 'No Number', number: '' }, 7, null]);
+  assert.deepEqual(stages, [{ name: 'Cy Sample', phone: '+18325550104' }, { name: 'Ana Synthetic', phone: '+17135550101' }]);
+  assert.deepEqual(stagesContacts({ error: 'x' }), []);
+  assert.equal(stagesContacts(Array.from({ length: 30 }, (_, i) => ({ name: 'P' + i, number: '+1713555' + String(1000 + i) }))).length, 12);
+  const merged = mergeContacts([{ name: 'Ana S.', phone: '(713) 555-0101' }, { name: 'Front Desk', phone: '713-555-0100 x4' }], [...stages, { name: 'Odd', phone: '555' }]);
+  assert.deepEqual(merged, [{ name: 'Ana S.', number: '+17135550101', source: 'Watchful' }, { name: 'Front Desk', number: '', source: 'Watchful' }, { name: 'Cy Sample', number: '+18325550104', source: 'Stages' }]);
+  assert.deepEqual(mergeContacts([], stages).map((p) => p.source), ['Stages', 'Stages']);
+  assert.deepEqual(mergeContacts([], []), []);
 });

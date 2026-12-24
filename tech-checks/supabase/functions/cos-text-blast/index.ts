@@ -3,19 +3,22 @@
 // The Owner's own COS sign-in on every call (verify_jwt off, like cos-sim-idle). Four actions:
 //   setup     the Watchful site list, Dialpad's sending numbers, the standard messages, the off-the-list people and
 //             the last sends.
-//   contacts  who Watchful lists at up to 25 sites (GET only), each marked if they are off the list.
+//   contacts  who Watchful lists at up to 25 sites (GET only), plus the people the Stages call list keeps for each
+//             site, each marked with where they came from and whether they are off the list.
 //   send      texts the picked people, one text per person (never a group text), from the picked Dialpad number.
-//             The numbers are read again from Watchful here: the request only says which site and which person, so a
-//             text can only go to a number Watchful lists for that site. Off-the-list people are skipped, the same
+//             The numbers are read again here, from Watchful and the Stages list: the request only says which site
+//             and which person, so a text can only go to a number on file for that site. Off-the-list people are skipped, the same
 //             number is not texted twice in ten minutes, never before 8 AM or after 9 PM Central, 40 texts a send and
 //             300 a day at most.
 //   optout    puts a number on the off-the-list list, or takes it off.
 //   test      one text of the message to the Owner's own test number (kept in Tech Check, read by cos_text_test_number_v1), so he can see
 //             what a customer would get. The request cannot name a number. Not counted, not kept.
-// COS keeps no phone number and no message text: a number is kept only as a keyed hash plus its last four digits.
+// COS keeps no message text. Sends and the off-the-list list keep a number only as a keyed hash plus its last four
+// digits. The one place customer numbers are kept is the Stages call list (Tech Check app_private.text_stages_contacts,
+// loaded from Becklar's Stages Site Contacts report: cell numbers only), read here by cos_text_stages_people_v1.
 // The only calls out are GETs to Watchful, GET /api/v2/numbers and POST /api/v2/sms at Dialpad.
 import { signIn } from '../cos-sd-check/watchful.ts';
-import { allowed, e164, finalText, MAX_TEXTS, pretty, quiet, readRequest, sendingNumbers, siteContacts, TEMPLATES, textProblem, type Profile } from './rules.ts';
+import { allowed, e164, finalText, MAX_TEXTS, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem, type Profile, type Source } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ADMIN = 'https://api.admin.watchful.cloud/', TENANT = 'fa90f66b-5a94-4dbd-a26e-ff892de0633e', CUSTOMER = '2d635ff8-7d20-40be-a497-be09c7a635ab';
@@ -116,15 +119,16 @@ async function numbers(): Promise<{ ready: boolean; numbers: { number: string; l
   return list.length ? { ready: true, numbers: list } : { ready: false, numbers: [], error: 'Dialpad lists no number assigned to a person or a group.' };
 }
 
-type Person = { name: string; number: string; hash: string };
+type Person = { name: string; number: string; hash: string; source: Source };
+/** Everyone on file for a site: Watchful's contacts, then the Stages call list. A Stages list that cannot be read (or is
+ *  not there yet) leaves Watchful's people; a failed Watchful read leaves the Stages people when there are any. */
 async function peopleAt(site: string): Promise<Person[]> {
+  const [w, s] = await Promise.allSettled([wget(`Customer/${CUSTOMER}/project/${site}/contacts`), rpc('cos_text_stages_people_v1', { p_site: site })]);
+  const kept = s.status === 'fulfilled' ? stagesContacts(s.value) : [];
+  if (w.status === 'rejected' && !kept.length) throw new Error('unread');   // never "nobody here" on a failed Watchful read
   const out: Person[] = [];
-  for (const c of siteContacts(await wget(`Customer/${CUSTOMER}/project/${site}/contacts`))) {
-    const number = e164(c.phone);
-    if (!number) { out.push({ name: c.name, number: '', hash: '' }); continue; }
-    const hash = await hashOf(number);
-    if (!out.some((p) => p.hash === hash)) out.push({ name: c.name, number, hash });
-  }
+  for (const c of mergeContacts(w.status === 'fulfilled' ? siteContacts(w.value) : [], kept))
+    out.push({ name: c.name, number: c.number, hash: c.number ? await hashOf(c.number) : '', source: c.source });
   return out;
 }
 
@@ -145,18 +149,18 @@ Deno.serve(async (request) => {
 
   try {
     if (ask.action === 'setup') {
-      const [pad, list, off, recent, mine] = await Promise.all([
+      const [pad, list, off, recent, mine, stages] = await Promise.all([
         numbers(), sites().then((s) => ({ sites: s }), (e) => ({ error: String((e as Error).message).slice(0, 120) })),
-        rpc('cos_text_optouts_v1', {}), rpc('cos_text_recent_v1', {}), testNumber()]);
+        rpc('cos_text_optouts_v1', {}), rpc('cos_text_recent_v1', {}), testNumber(), rpc('cos_text_stages_summary_v1', {}).catch(() => null)]);
       return reply(request, { ok: true, dialpad: pad, sites: 'sites' in list ? list.sites : null, sitesError: 'error' in list ? list.error : undefined,
-        templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS }, test: mine ? { last4: mine.slice(-4) } : null });
+        templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS }, test: mine ? { last4: mine.slice(-4) } : null, stages });
     }
 
     if (ask.action === 'contacts') {
       const off = new Set<string>((await rpc('cos_text_optouts_v1', {}) as { hash: string }[]).map((o) => o.hash));
-      const out: Record<string, { name: string; phone: string; last4: string; hash: string; off: boolean }[]> = {};
+      const out: Record<string, { name: string; phone: string; last4: string; hash: string; off: boolean; source: Source }[]> = {};
       await Promise.all(ask.sites.map(async (id) => {
-        try { out[id] = (await peopleAt(id)).map((p) => ({ name: p.name, phone: p.number ? pretty(p.number) : '', last4: p.number.slice(-4), hash: p.hash, off: !!p.hash && off.has(p.hash) })); }
+        try { out[id] = (await peopleAt(id)).map((p) => ({ name: p.name, phone: p.number ? pretty(p.number) : '', last4: p.number.slice(-4), hash: p.hash, off: !!p.hash && off.has(p.hash), source: p.source })); }
         catch { /* left out: the screen says the people at that site could not be read */ }
       }));
       return reply(request, { ok: true, contacts: out });
@@ -203,7 +207,7 @@ Deno.serve(async (request) => {
       try { people = await peopleAt(pick.site); } catch { rows.push({ site: pick.site, siteName, name: '', last4: '', state: 'failed', error: 'The people at this site could not be read.' }); continue; }
       for (const h of pick.hashes) {
         const person = people.find((p) => p.hash === h);
-        if (!person) { rows.push({ site: pick.site, siteName, name: '', last4: '', state: 'failed', error: 'Watchful no longer lists that person here.' }); continue; }
+        if (!person) { rows.push({ site: pick.site, siteName, name: '', last4: '', state: 'failed', error: 'That person is no longer on file for this site.' }); continue; }
         if (seen.has(h)) continue;   // one text per person, however many sites they are on
         seen.add(h); queue.push({ site: pick.site, siteName, person });
       }

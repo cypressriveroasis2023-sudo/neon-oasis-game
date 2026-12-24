@@ -1,8 +1,8 @@
 // Text customers (More > Text customers). James Martin, 23 Dec 2026, upgrade 6 of eight: "Pick sites, pick a standard
 // message (holiday, unit down, tech on the way), and send through Dialpad. People who asked off the list are skipped."
-// Three steps on one screen: the message, the sites and their people (read from Watchful as each site is picked),
-// then the send, which takes two taps. One text per person, never a group text. People off the list cannot be ticked.
-// COS keeps no phone number and no message text. Phone: one column. Desk: two columns.
+// Three steps on one screen: the message, the sites and their people (read as each site is picked, from Watchful and
+// from the Stages call list COS keeps), then the send, which takes two taps. One text per person, never a group text.
+// People off the list cannot be ticked. COS keeps no message text. Phone: one column. Desk: two columns.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './ownerReportDesk.css';
 import './textBlastDesk.css';
@@ -135,14 +135,14 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
         {order.map(id => { const rows = people[id]; return <div key={id} className='tbd-site' data-site={id}>
           <div className='tbd-sitehead'><b>{siteName(id)}</b><button type='button' className='secondary' onClick={() => dropSite(id)} aria-label={`Remove ${siteName(id)}`}>Remove</button></div>
           {unread.includes(id) ? <p className='ord-problem'>The people at this site could not be read.</p> : !rows ? <p className='ord-note'>Reading who is at this site{'\u2026'}</p>
-            : !rows.length ? <p className='ord-note'>Watchful lists nobody at this site.</p>
+            : !rows.length ? <p className='ord-note'>Nobody is on file for this site, in Watchful or in Stages.</p>
             : <ul className='tbd-people'>{rows.map((p, i) => <li key={p.hash || i} data-off={p.off || undefined}>
               <label><input type='checkbox' disabled={!textable(p)} checked={textable(p) && (ticks[id] ?? []).includes(p.hash)} onChange={e => tick(id, p.hash, e.target.checked)}/>
-                <span><b>{p.name || 'No name'}</b><small>{p.off ? 'Off the list' : p.hash ? p.phone : 'No number a text can reach'}</small></span></label>
+                <span><b>{p.name || 'No name'}</b><small>{p.off ? 'Off the list' : p.hash ? p.phone : 'No number a text can reach'}{p.source ? <i className='tbd-src' data-src={p.source}>{p.source}</i> : null}</small></span></label>
               {p.hash && <button type='button' className='secondary tbd-off' onClick={() => void setOff({on: !p.off, hash: p.hash, last4: p.last4, label: `${p.name || 'No name'} \u00b7 ${siteName(id)}`})}>{p.off ? 'Put back' : 'Take off the list'}</button>}
             </li>)}</ul>}
         </div>; })}
-        {!order.length && <p className='ord-note'>The people come from each site{'\u2019'}s Watchful contacts. Up to {MAX_SITES} sites a send.</p>}
+        {!order.length && <p className='ord-note'>The people come from each site{'\u2019'}s Watchful contacts{setup.stages ? ` and its Stages call list (${setup.stages.people} people at ${setup.stages.sites} sites, cell numbers only, loaded ${cosTime(setup.stages.at, 'earlier')})` : ''}. Up to {MAX_SITES} sites a send.</p>}
       </li>
 
       <li className='ord-card tbd-send' data-section='send'>
