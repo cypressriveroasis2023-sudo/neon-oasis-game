@@ -87,3 +87,15 @@
    buttons in the monospace as written; headings, tiles and sentences stay as they were. Only the typeface and
    spacing change, never the words. ---- */
 .tm-brand,.tm-flag{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+/* One look with the handoff desk (24 Dec 2026). The main button is COS blue with white words; red is a line or a glow that
+   says "this needs you", never a filled button or card; the photo button carries COS's own camera icon. No rule changes. */
+.tm-go{background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%);border:1px solid #fff;color:#fff;box-shadow:0 12px 26px -12px rgba(74,134,255,.85),inset 0 1px 0 rgba(255,255,255,.45)}
+.tm-launch-alert{background:#17394a;border-color:#e0313f;box-shadow:0 0 0 3px rgba(227,38,45,.2)}
+.tm-alert{border:2px solid #e0313f;background:#152233;box-shadow:0 0 0 3px rgba(227,38,45,.16)}
+.tm-photo{gap:12px;min-height:96px;border:1px solid #fff;border-radius:20px;background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%);color:#fff;font:850 22px/1.2 system-ui,Arial,sans-serif;box-shadow:0 12px 26px -12px rgba(74,134,255,.8),inset 0 1px 0 rgba(255,255,255,.45)}
+.tm-photo.tm-photo-took{min-height:60px;font-size:18px;background:#1b2b3e;border:2px solid #627a90;box-shadow:none}
+.tm-dialog .cl-ico{display:inline-grid;place-items:center;flex:0 0 auto;width:44px;height:44px;border-radius:12px;box-sizing:border-box}
+.tm-dialog .cl-ico svg{width:26px;height:26px;display:block}
+.tm-check .tm-choice{min-height:96px;font-size:20px;border-radius:18px}
+.tm-tile.tm-short{border-color:#e0313f;background:#152233}
