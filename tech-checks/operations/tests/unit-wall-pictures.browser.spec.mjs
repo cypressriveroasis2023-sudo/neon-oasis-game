@@ -252,7 +252,8 @@ test('Owner minute pictures follow only the selected camera across board redraws
   expect(server.shots).toEqual([]);
   await click(host,'#list .row');
   await expect.poll(()=>width(host,picture)).toBe(160);
-  await page.clock.fastForward(25000);
+  // A newly shown camera is asked after 5 seconds; choosing another camera starts its own 5 seconds.
+  await page.clock.fastForward(3000);
   await inBoard(host,root=>{
     const select=root.querySelector('#unitPicture select');
     select.selectedIndex=1;
@@ -261,12 +262,12 @@ test('Owner minute pictures follow only the selected camera across board redraws
   await expect.poll(()=>width(host,picture)).toBe(192);
   const before=await captureTime(host);
   // The board's saved-read timer redraws the open card while this timer runs.
-  await page.clock.fastForward(42000);
+  await page.clock.fastForward(4000);
   expect(server.shots).toEqual([]);
   let release;
   server.hold=new Promise(resolve=>{release=resolve;});
   try {
-    await page.clock.fastForward(20000);
+    await page.clock.fastForward(2000);
     await expect.poll(()=>server.shots.length).toBe(1);
     await click(host,refresh);
     expect(await inBoard(host,(root,s)=>root.querySelector(s).disabled,refresh)).toBe(true);
@@ -276,6 +277,9 @@ test('Owner minute pictures follow only the selected camera across board redraws
   await expect.poll(()=>width(host,picture)).toBe(224);
   expect(await captureTime(host)).not.toBe(before);
   expect(server.shots).toEqual([{action:'avsnap',device:901,port:1500,auto:true,pid:'2000012'}]);
+  // After the first ask the same camera is asked once a minute, not every 5 seconds.
+  await page.clock.fastForward(30000);
+  expect(server.shots).toHaveLength(1);
   await click(host,'#panel .close');
   await expect.poll(()=>width(host,preview)).toBe(224);
   await page.clock.fastForward(125000);

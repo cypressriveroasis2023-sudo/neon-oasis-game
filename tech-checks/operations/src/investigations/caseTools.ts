@@ -204,3 +204,9 @@ export function shortPeriod(item:Pick<Investigation,'begin'|'end'>):string {
   const same = shortDay.format(a) === shortDay.format(b);
   return shortDay.format(a)+' · '+shortClock.format(a)+' – '+(same ? '' : shortDay.format(b)+' · ')+shortClock.format(b)+' CT';
 }
+
+/** The picture shown on the compiled report before it plays: the first key moment's camera still, else the earliest still. */
+export function compiledPoster(evidence?:{at:string; key?:boolean; still?:string}[]):string|undefined {
+  const withStill = (evidence || []).filter(e => e.still).sort((a,b) => Date.parse(a.at) - Date.parse(b.at));
+  return (withStill.find(e => e.key) || withStill[0])?.still;
+}
