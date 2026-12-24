@@ -1,0 +1,30 @@
+name: Tech Check step 2 four screen tests
+on:
+  push:
+    branches: ['claude/step2-four-tests-20261224']
+permissions:
+  contents: read
+jobs:
+  screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [mobile-390, desktop-1440]
+        spec: [guided-trail, handoff-sheet, repair-shelf, transfer]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tech-checks/operations/package-lock.json
+      - run: npm ci
+        working-directory: tech-checks/operations
+      - run: npm run build
+        working-directory: tech-checks/operations
+      - run: npx playwright install --with-deps chromium
+        working-directory: tech-checks/operations
+      - run: npx playwright test --config tests/playwright.config.mjs --project=${{ matrix.project }} tests/${{ matrix.spec }}.browser.spec.mjs
+        working-directory: tech-checks/operations
