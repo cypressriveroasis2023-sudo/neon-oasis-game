@@ -137,3 +137,21 @@ test('the site picker matches COS sites by any words or an exact unit, and the r
   assert.match(text, /^COS unit: SOLARSPOTTER 007$/m);
   assert.doesNotMatch(composeRequest(form, '2026-12-14'), /COS site/);
 });
+
+test('a case shows where it is on the way to a decision, and its window in short',async()=>{
+  const {caseSteps,shortPeriod}=await import('../src/investigations/caseTools.ts');
+  const states=c=>caseSteps(c).map(s=>s.state).join(',');
+  assert.equal(states({status:'queued',stage:'Checking request',progress:0}),'now,next,next,next');
+  assert.equal(states({status:'running',stage:'Saving private evidence',progress:60}),'done,now,next,next');
+  assert.equal(states({status:'running',stage:'Waiting for Vision to review the evidence',progress:85}),'done,done,now,next');
+  assert.equal(states({status:'queued',stage:'Waiting for Vision to review your note',progress:0}),'done,done,now,next');
+  assert.equal(states({status:'needs_input',stage:'Confirm the incident location',progress:10}),'stopped,next,next,next');
+  assert.equal(states({status:'failed',stage:'Collection interrupted',progress:40}),'done,stopped,next,next');
+  assert.equal(states({status:'ready',stage:'Review',progress:100}),'done,done,done,now');
+  assert.equal(states({status:'approved',stage:'Approved',progress:100}),'done,done,done,done');
+  assert.deepEqual(caseSteps({status:'cancelled',stage:'Cancelled',progress:0}),[]);
+  const at=s=>Date.parse(s)/1000;
+  assert.equal(shortPeriod({begin:at('2026-10-06T10:05:00Z'),end:at('2026-10-06T14:40:00Z')}),'Tue, Oct 6 · 5:05 AM – 9:40 AM CT');
+  assert.equal(shortPeriod({begin:at('2026-10-06T03:00:00Z'),end:at('2026-10-06T11:00:00Z')}),'Mon, Oct 5 · 10:00 PM – Tue, Oct 6 · 6:00 AM CT');
+  assert.equal(shortPeriod({}),'');
+});
