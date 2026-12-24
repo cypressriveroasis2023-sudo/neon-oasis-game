@@ -151,7 +151,8 @@ grant execute on function public.cos_nvr_target_v1(bigint, integer), public.cos_
 --     url:='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-nvr-pictures?forceFunctionRegion=us-east-1',
 --     headers:=jsonb_build_object('Content-Type','application/json','x-region','us-east-1',
 --       'x-camera-cron-secret',(select decrypted_secret from vault.decrypted_secrets where name='camera_health_cron_secret')),
---     body:='{"action":"rotate"}'::jsonb, timeout_milliseconds:=10000);
+--     body:='{"action":"rotate"}'::jsonb, timeout_milliseconds:=10000)
+--   where now() >= timestamptz '2026-12-24 18:00 America/Chicago';   -- scheduled 5:01 PM CT, starts by itself at 6 PM
 -- $job$);
 
 -- Rollback (the card then shows camera 1 only, as before):
