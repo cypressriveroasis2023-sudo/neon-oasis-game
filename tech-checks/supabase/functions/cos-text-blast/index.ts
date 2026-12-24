@@ -201,11 +201,14 @@ Deno.serve(async (request) => {
   if (request.method !== 'POST') return reply(request, { error: 'Use POST.' }, 405);
   if (!URL_ || !SERVICE) return reply(request, { error: 'Texting is unavailable.' }, 503);
   const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
-  if (!token || token.length > 8192) return reply(request, { error: 'Sign in to COS to continue.' }, 401);
+  // The Holiday calendar's call carries the camera cron secret and no sign-in, so it is told apart before the sign-in check.
+  const fromCalendar = request.headers.has('x-camera-cron-secret');
+  if (!fromCalendar && (!token || token.length > 8192)) return reply(request, { error: 'Sign in to COS to continue.' }, 401);
   let body: unknown;
   try { body = await request.json(); } catch { return reply(request, { error: 'The request could not be read.' }, 400); }
   const ask = readRequest(body);
   if (!ask) return reply(request, { error: 'The request could not be read.' }, 400);
+  if (fromCalendar && ask.action !== 'campaign') return reply(request, { error: 'Sign in to COS to continue.' }, 401);
   if (ask.action === 'campaign') {
     // The Holiday calendar's own call. The secret is checked before anything is read or sent.
     const secret = request.headers.get('x-camera-cron-secret') ?? '';
