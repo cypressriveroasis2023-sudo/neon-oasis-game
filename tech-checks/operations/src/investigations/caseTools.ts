@@ -181,3 +181,26 @@ export function typedUnit(site:Site, text:string):string {
   const whole = flat(text);
   return site.units.find(u => flat(u) === whole) || '';
 }
+
+/** Where a case is on its way to a decision: request, footage, Vision's review, the Owner's decision. */
+export type CaseStep = {label:string; state:'done'|'now'|'stopped'|'next'};
+export function caseSteps(item:Pick<Investigation,'status'|'stage'|'progress'>):CaseStep[] {
+  const labels = ['Request','Footage','Vision review','Your decision'];
+  if (item.status === 'cancelled') return [];
+  const vision = /vision/i.test(item.stage || '');
+  const stopped = item.status === 'needs_input' || item.status === 'failed';
+  const at = item.status === 'approved' ? 4 : item.status === 'ready' ? 3
+    : vision ? 2 : item.status === 'running' ? 1 : stopped ? ((item.progress || 0) >= 15 ? 1 : 0) : 0;
+  return labels.map((label,i) => ({label, state: i < at ? 'done' : i > at ? 'next' : stopped ? 'stopped' : 'now'}));
+}
+
+const shortDay = new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'America/Chicago'});
+const shortClock = new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/Chicago'});
+/** "Tue, Oct 6 · 5:05 AM – 9:40 AM CT": the case window without seconds, the day said once. */
+export function shortPeriod(item:Pick<Investigation,'begin'|'end'>):string {
+  if (!item.begin || !item.end) return '';
+  const a = new Date(item.begin*1000), b = new Date(item.end*1000);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return '';
+  const same = shortDay.format(a) === shortDay.format(b);
+  return shortDay.format(a)+' · '+shortClock.format(a)+' – '+(same ? '' : shortDay.format(b)+' · ')+shortClock.format(b)+' CT';
+}
