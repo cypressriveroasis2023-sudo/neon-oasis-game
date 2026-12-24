@@ -54,6 +54,7 @@ function clearFrame() {
   // Retire references before DOM teardown: detaching a loading iframe can fire
   // its load/unload callbacks synchronously. Those callbacks must see it as stale.
   const obsolete=frame, dispose=disposeTransfer;frame=null;disposeTransfer=null;
+  document.body.classList.remove('cos-it-board-full');
   dispose?.();setFieldMapDisplay(obsolete,false);obsolete?.remove();
 }
 
@@ -79,12 +80,13 @@ function status(message, retry = false) {
   if (!root) return;
   clearFrame(); root.replaceChildren();
   const panel = document.createElement('section'); panel.className = 'cos-it-daily-status';
-  const title = document.createElement('h1'); title.textContent = routerLaunch?'InHand Routers':scope()?.phone?'Equipment Check Out / Check In':'Camera Health and Fleet Map';
+  const now = scope(), handoffFace = Boolean(now?.phone && handoffView(now));
+  const title = document.createElement('h1'); title.textContent = routerLaunch?'InHand Routers':handoffFace?'Equipment Check Out / Check In':'Camera Health and Fleet Map';
   const note = document.createElement('p'); note.textContent = message; note.setAttribute('role','status');
   panel.append(title);
   // Show the two safe, disabled phone actions immediately while the live
   // account and backend readiness checks run; this is not a custody form.
-  if (!routerLaunch && scope()?.phone) {
+  if (!routerLaunch && handoffFace) {
     const actions=document.createElement('div');actions.className='cos-it-handoff-actions';
     for (const label of ['Check Out / Hand Off','Check In / Return']) {
       const button=document.createElement('button');button.type='button';button.textContent=label;
@@ -145,8 +147,10 @@ async function open(value, generation, handoffFailure = null) {
     }
     return;
   }
-  // Handoffs remain the phone default. Fleet is an explicit verified read view,
-  // never an automatic substitute for an unavailable transfer backend.
+  // A signed-in IT tech opens on COS, phone and computer alike (James, 23 Dec 2026:
+  // "I want cos to show up on victors account like mine"). Tech Check on the COS bar
+  // comes back here for the handoff desk, and ?techCheck=1 opens straight on it.
+  // Fleet is still never an automatic substitute for an unavailable transfer backend.
   const handoffSelected=handoffView(value);
   let handoffFallback = null;
   if(handoffSelected){
@@ -203,6 +207,8 @@ async function open(value, generation, handoffFailure = null) {
     setFieldMapDisplay(currentFrame,false);scheduleFrameFit();
   });
   board.append(frame,pending);
+  // An IT account's own COS fills the screen as the Owner's does; COS has its own menu, Refresh and Sign out.
+  document.body.classList.toggle('cos-it-board-full',value.role==='it');
   root.replaceChildren(board,...(value.phone?[phoneNavigation(value,generation)]:[]));
   boardLoadTimer=setTimeout(()=>{if(!current())return;note.textContent='The board is taking longer than usual to open. You can keep waiting or retry.';retry.hidden=false;},20000);
   scheduleFrameFit();
@@ -241,13 +247,14 @@ function present() {
   // A router bookmark still opens through the normal verified IT frame. Switching
   // back to handoffs consumes it so the Fleet button can open the map as usual.
   routerLaunch=value.role==='it' && new URLSearchParams(location.search).get('routerView')==='1';
-  revision++;scopeKey=next;phoneBoard=routerLaunch;deskHandoff=false;clearFrame();
-  status(routerLaunch?'Opening InHand Routers…':value.phone?'Opening equipment Check Out / Check In…':'Opening Camera Health and Fleet Map…');
+  const handoffLaunch=!routerLaunch && value.role==='it' && new URLSearchParams(location.search).get('techCheck')==='1';
+  revision++;scopeKey=next;phoneBoard=routerLaunch||(value.role==='it'&&!handoffLaunch);deskHandoff=handoffLaunch;clearFrame();
+  status(routerLaunch?'Opening InHand Routers…':handoffView(value)?'Opening equipment Check Out / Check In…':'Opening Camera Health and Fleet Map…');
   void open(value,revision);
 }
 if (IT_DAILY_ONLY) {
   const style=document.createElement('style');
-  style.textContent='[data-cos-it-paused]{display:none!important}#cosITDailyHost{width:100%;min-width:0;display:block!important}#cosITDailyFrame{display:block;width:100%;height:60dvh;min-height:0;border:0;background:#0b111c}.cos-it-board-loading{display:block;min-height:60dvh}.cos-it-daily-status{padding:28px;background:#111b2a;border:1px solid #2c3b51;border-radius:16px;color:#e6edf7}.cos-it-daily-status button{min-height:44px;padding:10px 14px;background:#303a44;color:#fff;border:1px solid #6b7785;border-radius:9px}.cos-it-daily-status h1{font-size:24px;line-height:1.25;margin:0 0 12px}.cos-it-handoff-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}.cos-it-handoff-actions button{min-height:58px;padding:12px;font-size:16px;font-weight:700;border:1px solid #66717d;border-radius:10px;white-space:normal;background:#252d36;color:#fff}.cos-it-handoff-actions button[aria-pressed=true]{background:#97132c;border-color:#ed3652;color:#fff}.cos-it-handoff-actions button:disabled{opacity:1;background:#252d36;color:#cbd4dd;border-color:#566371;cursor:not-allowed}@media(max-width:420px){.cos-it-handoff-actions{grid-template-columns:1fr}}';
+  style.textContent='[data-cos-it-paused]{display:none!important}#cosITDailyHost{width:100%;min-width:0;display:block!important}#cosITDailyFrame{display:block;width:100%;height:60dvh;min-height:0;border:0;background:#0b111c}.cos-it-board-loading{display:block;min-height:60dvh}.cos-it-daily-status{padding:28px;background:#111b2a;border:1px solid #2c3b51;border-radius:16px;color:#e6edf7}.cos-it-daily-status button{min-height:44px;padding:10px 14px;background:#303a44;color:#fff;border:1px solid #6b7785;border-radius:9px}.cos-it-daily-status h1{font-size:24px;line-height:1.25;margin:0 0 12px}body.cos-it-board-full{overflow:hidden!important}body.cos-it-board-full #cosITDailyHost .cos-it-board-loading{position:fixed!important;inset:0!important;z-index:9000;min-height:0!important;margin:0!important;background:#03131f}body.cos-it-board-full #cosITDailyFrame{width:100%!important;height:100%!important}body.cos-it-board-full #cosITDailyHost>.cos-it-handoff-actions{display:none!important}.cos-it-handoff-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}.cos-it-handoff-actions button{min-height:58px;padding:12px;font-size:16px;font-weight:700;border:1px solid #66717d;border-radius:10px;white-space:normal;background:#252d36;color:#fff}.cos-it-handoff-actions button[aria-pressed=true]{background:#97132c;border-color:#ed3652;color:#fff}.cos-it-handoff-actions button:disabled{opacity:1;background:#252d36;color:#cbd4dd;border-color:#566371;cursor:not-allowed}@media(max-width:420px){.cos-it-handoff-actions{grid-template-columns:1fr}}';
   document.head.append(style);
   // Runs before protected legacy delegated/inline handlers; inert also blocks keyboard entry.
   for (const type of ['click','submit','change','input']) window.addEventListener(type,event=>{

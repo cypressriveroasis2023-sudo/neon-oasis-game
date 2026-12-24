@@ -142,6 +142,7 @@ export async function mountTransfers(page,{role='it',desktopForm=false,checkoutS
  if(url.origin==='http://127.0.0.1:4173'&&url.pathname.startsWith('/tech-checks/')){const path=resolve(root,'.'+url.pathname.slice('/tech-checks'.length));if(path.startsWith(root)){try{if((await stat(path)).isFile())return route.fulfill({body:await readFile(path),contentType:{'.js':'text/javascript','.json':'application/json','.css':'text/css','.html':'text/html','.png':'image/png','.svg':'image/svg+xml'}[extname(path)]||'application/octet-stream'});}catch{}}}
  unexpected.push(url.pathname);return route.abort();
  });
- await page.goto('http://127.0.0.1:4173/tech-checks/');
+ // An IT phone opens on COS; these tests are about the handoff desk, so they open straight on it (?techCheck=1).
+ await page.goto('http://127.0.0.1:4173/tech-checks/'+(role==='it'&&!desktopForm&&(page.viewportSize()?.width??0)<=900?'?techCheck=1':''));
  return {db,run,calls,unexpected,errors,handoff,paths,close:async()=>{await pending;await db.close();}};
 }
