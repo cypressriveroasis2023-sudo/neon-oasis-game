@@ -211,6 +211,8 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
   const blank:StartForm={site:'',first:'',last:'',from:'',to:'',focus:'',unit:''};
   const [form,setForm]=useState<StartForm>(blank);
   const [paste,setPaste]=useState(false);
+  const [newOpen,setNewOpen]=useState(false);
+  const intakeRef=useRef<HTMLElement>(null);
   const [sites,setSites]=useState<Site[]|null>(null);
   const [sitesOff,setSitesOff]=useState(false);
   const [multi,setMulti]=useState(false);
@@ -437,12 +439,11 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
           past={past} choose={v=>select(selected,v)}/>
         : !detailError && <p role="status">Opening case…</p>
       : <div className="iv-layout">
-        {cases.length>0 && <button type="button" className="iv-jump" onClick={()=>{setFilter(tally.needs?'needs':'all');listRef.current?.scrollIntoView({block:'start'});}}>
-          <b className={tally.needs?'hot':undefined}>{tally.needs||tally.all}</b>
-          <span>{tally.needs?(tally.needs===1?'case needs you':'cases need you'):(tally.all===1?'case':'cases')}{tally.working?' · '+tally.working+' working':''}</span>
-          <em aria-hidden="true">See cases ↓</em></button>}
-        <section className="iv-card iv-intake">
+        {cases.length>0 && !newOpen && <button type="button" className="iv-btn primary iv-new" disabled={busy}
+          onClick={()=>{setNewOpen(true);requestAnimationFrame(()=>intakeRef.current?.scrollIntoView({block:'start'}));}}>+ New investigation</button>}
+        <section ref={intakeRef} className={'iv-card iv-intake'+(cases.length>0&&!newOpen?' closed':'')}>
           <div className="iv-row"><h3>New investigation</h3>
+            {cases.length>0 && <button type="button" className="iv-link iv-close" disabled={busy} onClick={()=>setNewOpen(false)}>Close</button>}
             <button type="button" className="iv-btn" disabled={busy} onClick={()=>setPaste(v=>!v)}>{paste?'Fill in the details':'Paste an email instead'}</button></div>
           {paste ? <>
             <label htmlFor="ivRequest">Paste an email or describe an incident</label>

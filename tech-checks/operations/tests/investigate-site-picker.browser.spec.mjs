@@ -42,10 +42,14 @@ async function mount(page,{sitesOk=true}={}){
   await run(host,r=>r.ownerDocument.dispatchEvent(new Event('visibilitychange')));
   await expect.poll(()=>shown(host,'tabInvestigations')).toBeTruthy();
   await run(host,r=>r.getElementById('tabInvestigations').click());
+  await openForm(host);
   await expect.poll(()=>shown(host,'ivSite')).toBeTruthy();
   return {host,calls};
 }
 const shot=async(page,name)=>{ if(process.env.SHOT_DIR) await page.screenshot({path:process.env.SHOT_DIR+'/'+name+'.png'}); };
+
+// On a phone the cases come first and the form opens from + New investigation.
+const openForm=async host=>{await expect.poll(()=>run(host,r=>!!r.querySelector('#viewInvestigations .iv-intake'))).toBe(true);await run(host,r=>{const b=r.querySelector('#viewInvestigations .iv-new');if(b&&b.offsetWidth)b.click();});};
 
 test('typing a unit lists its COS site; a tap picks it and the request carries the exact names',async({page},info)=>{
   const {host,calls}=await mount(page);
