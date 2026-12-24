@@ -197,3 +197,24 @@
 .hcal-plist li.now i{animation:hcal-pulse 1.4s ease-in-out infinite}
 @keyframes hcal-pulse{0%,100%{box-shadow:0 0 0 3px rgba(74,134,255,.25)}50%{box-shadow:0 0 0 7px rgba(74,134,255,.05)}}
 @media (prefers-reduced-motion:reduce){.hcal-bar i{animation:none;width:100%;opacity:.6}.hcal-plist li.now i{animation:none}}
+
+/* Camera schedule changes (24 Dec 2026): counts of pending and finished, each opening its full camera list. The tile
+   colours are the board's status colours: red problem, amber waiting, blue on now, green finished, grey by hand. */
+.hcal-sched{margin-top:14px;padding:13px;border-radius:14px;border:1px solid var(--hc-line,rgba(74,134,255,.3));background:rgba(10,27,51,.55)}
+.hcal-sched h4{margin:0 0 2px}
+.hcal-sched-tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:10px 0 8px}
+.hcal-sched-tiles button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:64px;padding:9px 10px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:#0a1b33;color:#fff;text-align:left;cursor:pointer;border-left:4px solid var(--k,#8aa0bd)}
+.hcal-sched-tiles button b{font-size:22px;line-height:1.1}
+.hcal-sched-tiles button span{font-size:12px;line-height:1.25;color:#c9d6ea}
+.hcal-sched-tiles button[aria-pressed=true]{background:#12284a;border-color:var(--k,#8aa0bd);box-shadow:0 0 0 1px var(--k,#8aa0bd)}
+.hcal-sched [data-k=problem]{--k:#ff6b6b}.hcal-sched [data-k=wait]{--k:#edc27b}.hcal-sched [data-k=on]{--k:#7fb0ff}.hcal-sched [data-k=back]{--k:#5fd08a}.hcal-sched [data-k=hand]{--k:#8aa0bd}
+.hcal-sched-hint{margin:0 0 8px;font-size:13.5px;color:#c9d6ea}
+.hcal-sched-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:7px}
+.hcal-sched-list li{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:#061022;border-left:3px solid var(--k,#8aa0bd);font-size:13.5px;line-height:1.4;overflow-wrap:anywhere}
+.hcal-sched-list small{color:#9fb2cf;font-size:12px}
+.hcal-sched-list span{color:#dbe6f6}
+.hcal-sched-more{margin-top:8px}
+@media (max-width:620px){.hcal-sched-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.hcal-sched-tiles button:first-child{grid-column:1/-1}.hcal-sched-list{grid-template-columns:1fr}}
+#root#root .hcal .hcal-sched-tiles button{background:#0a1b33!important;color:#fff!important;border:1px solid rgba(255,255,255,.14)!important;border-left:4px solid var(--k,#8aa0bd)!important;border-radius:12px!important}
+#root#root .hcal .hcal-sched-tiles button[aria-pressed=true]{background:#12284a!important;border-color:var(--k,#8aa0bd)!important;box-shadow:0 0 0 1px var(--k,#8aa0bd)!important}
+#root#root .hcal .hcal-sched-more{background:#141820!important;border:1px solid var(--hc-edge)!important;color:var(--hc-ink)!important;border-radius:12px!important;padding:9px 13px}

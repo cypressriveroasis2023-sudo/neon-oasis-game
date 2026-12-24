@@ -19,7 +19,10 @@ export type HolidaySite = {
   own: {start?: string; end?: string; christmas?: (string | null)[]; newyear?: (string | null)[]} | null;
   watchful: {action: string; at: string} | null; cameras: {total: number; on: number; back: number} | null;
   texted?: number | null;    // people at the site who got the form by text
+  cams?: SiteCam[];          // each camera COS can set at this site (absent on a server without the list)
 };
+/** One camera of a holiday: what COS sent it and what it read back. */
+export type SiteCam = {unit: string; name: string | null; port: number | null; channel: number; on_at: string | null; on_ok: boolean; back_at: string | null; back_ok: boolean; error: string | null};
 /** True when this holiday asks its customers by text. */
 export const byText = (h: {channel?: string | null}) => h.channel === 'text';
 /** The camera switch and its times (Christmas / New Year: its own jobs; a calendar holiday: cameras_on). */
@@ -199,3 +202,40 @@ export function formProblem(f: FormLike, all: Pick<Holiday, 'label' | 'name' | '
 }
 /** True when a holiday is added too late for the 3-week form email: it then goes as soon as James approves. */
 export const lateAdd = (f: Pick<FormLike, 'holiday_date' | 'send_on'>, today: string) => f.send_on === today && addDays(f.holiday_date, -21) < today;
+
+/** Where every camera of a holiday stands (James, 24 Dec 2026: "what schedules are pending and what has been completed
+ *  with the full list of changed cameras"). One group per answer he needs, problems first. A camera at a site that stays
+ *  on its normal schedule is in no group. */
+export type ScheduleKey = 'problem' | 'wait' | 'on' | 'back' | 'hand';
+export type ScheduleRow = {site: string; unit: string; cam: string; line: string; at: string | null};
+export type ScheduleGroup = {key: ScheduleKey; label: string; hint: string; rows: ScheduleRow[]};
+const SCHED: Record<ScheduleKey, [string, string]> = {
+  problem: ['Problems', 'A change was sent and the camera did not confirm it, or it could not be reached.'],
+  wait: ['Waiting to switch', 'The site is closed for the holiday. COS switches these when their time comes.'],
+  on: ['On 24-hour now', 'Switched and read back. COS still has to put these back.'],
+  back: ['Back to normal', 'Switched, put back, and read back on the normal schedule. Finished.'],
+  hand: ['Set by hand', 'Closed sites\u2019 units with no camera COS can set. Watchful switches them; IT sets the camera.'],
+};
+const stampWords = (iso: string | null) => { const ms = Date.parse(String(iso ?? '')); return Number.isFinite(ms) ? new Date(ms).toLocaleString('en-US', {timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : ''; };
+/** Null when the server sent no camera list at all (an older function): the screen then shows nothing rather than zeros. */
+export function scheduleBoard(sites: HolidaySite[]): ScheduleGroup[] | null {
+  if (!sites.some(s => Array.isArray(s.cams))) return null;
+  const rows: Record<ScheduleKey, ScheduleRow[]> = {problem: [], wait: [], on: [], back: [], hand: []};
+  for (const s of sites) {
+    const closed = !!s.answer && s.answer.choice !== 'normal', cams = s.cams ?? [];
+    for (const c of cams) {
+      const cam = (c.name || `${c.unit}${c.port ? ' port ' + c.port : ''}`) + (c.channel > 0 ? ` ch ${c.channel}` : '');
+      const put = (key: ScheduleKey, line: string, at: string | null) => rows[key].push({site: s.site, unit: c.unit, cam, line, at});
+      if (c.back_ok) put('back', `Back on its normal schedule ${stampWords(c.back_at)}. Was on 24-hour from ${stampWords(c.on_at) || 'its start'}.`, c.back_at);
+      else if (c.back_at) put('problem', `Sent back to normal ${stampWords(c.back_at)}, but the camera did not read back normal.${c.error ? ' ' + c.error : ''}`, c.back_at);
+      else if (c.on_ok) put('on', `On 24-hour since ${stampWords(c.on_at)}. Read back from the camera.`, c.on_at);
+      else if (c.on_at) put('problem', `24-hour sent ${stampWords(c.on_at)}, but the camera did not confirm it.${c.error ? ' ' + c.error : ''}`, c.on_at);
+      else if (closed && c.error) put('problem', `Could not be switched: ${c.error}`, null);
+      else if (closed) put('wait', 'Not switched yet. Still on its normal schedule.', null);
+    }
+    if (closed) for (const u of s.units) if (!cams.some(c => c.unit === u)) rows.hand.push({site: s.site, unit: u, cam: u, line: 'No camera here that COS can set.', at: null});
+  }
+  return (['problem', 'wait', 'on', 'back', 'hand'] as ScheduleKey[]).map(key => ({key, label: SCHED[key][0], hint: SCHED[key][1], rows: rows[key]}));
+}
+/** The group to open first: problems, else what is on now, else what is waiting, else what is finished. */
+export const scheduleFirst = (g: ScheduleGroup[]): ScheduleKey => (g.find(x => x.key === 'problem' && x.rows.length) ?? g.find(x => x.key === 'on' && x.rows.length) ?? g.find(x => x.key === 'wait' && x.rows.length) ?? g.find(x => x.rows.length) ?? g[0]).key;

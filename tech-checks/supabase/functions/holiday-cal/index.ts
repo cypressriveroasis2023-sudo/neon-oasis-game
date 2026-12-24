@@ -32,7 +32,7 @@
 // for the 15-minute tick. A real holiday never copies a practice's site list and is never blocked by one.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { googleToken } from "./google.ts";
-import { applyHeld, practiceName, practiceTimes, STEP_WORDS, textOutcome, textTargets } from "./rules.ts";
+import { camRow, applyHeld, practiceName, practiceTimes, STEP_WORDS, textOutcome, textTargets } from "./rules.ts";
 import { checkHoliday, handLines, handSites, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps,
   checkCalls, camLine, watchLine, worst, missingLine, LEGACY_SWITCHES, type Mark, putbackLine, putbackQuietLine, putbackWatchLine } from "./rules.ts";
 import { formEmail, rawMessage } from "./email.ts";
@@ -453,8 +453,15 @@ async function detail(db: any, label: string) {
     db.from("holiday_site_windows").select("*").eq("holiday_label", label),
     db.from("holiday_site_units").select("site_label, unit_key, send_status").eq("holiday_label", label),
     db.from("holiday_watchful_events").select("site_label, action, observed_at, live").eq("holiday_label", label).eq("live", true).order("observed_at", { ascending: false }).limit(2000),
-    db.from("holiday_schedule_baselines").select("unit_key, applied_verified, restored_verified").eq("holiday_label", label),
+    db.from("holiday_schedule_baselines").select("unit_key, camera_device_id, channel, port, applied_at, applied_verified, restored_at, restored_verified, last_error").eq("holiday_label", label).order("unit_key").order("port").order("channel").limit(5000),
   ]);
+  // Each camera's own name, for the screen's list of changed cameras. A name that cannot be read is left out, never guessed.
+  const camIds = [...new Set(((bQ.data ?? []) as any[]).map((b) => b.camera_device_id).filter((n) => Number.isFinite(n)))];
+  const names = new Map<number, string>();
+  for (let i = 0; i < camIds.length; i += 200) {
+    const { data } = await db.from("camera_devices").select("id, device_name").in("id", camIds.slice(i, i + 200));
+    for (const d of (data ?? []) as any[]) if (typeof d.device_name === "string") names.set(d.id, d.device_name);
+  }
   const last = new Map<string, any>();
   for (const e of (eQ.data ?? []) as any[]) if (!last.has(e.site_label)) last.set(e.site_label, e);
   const sites = ((sQ.data ?? []) as any[]).map((s) => {
@@ -468,7 +475,8 @@ async function detail(db: any, label: string) {
       own: label === LEGACY ? (w ? { christmas: [w.christmas_start_local, w.christmas_end_local], newyear: [w.newyear_start_local, w.newyear_end_local] } : null)
         : (w?.christmas_start_local || w?.christmas_end_local ? { start: w.christmas_start_local ?? h.start_local, end: w.christmas_end_local ?? h.end_local } : null),
       watchful: ev ? { action: ev.action, at: ev.observed_at } : null,
-      cameras: base.length ? { total: base.length, on: base.filter((b) => b.applied_verified).length, back: base.filter((b) => b.restored_verified).length } : null };
+      cameras: base.length ? { total: base.length, on: base.filter((b) => b.applied_verified).length, back: base.filter((b) => b.restored_verified).length } : null ,
+      cams: base.map((b) => camRow(b, names.get(b.camera_device_id) ?? null)) };
   });
   const answers = new Map(((aQ.data ?? []) as any[]).map((a) => [a.site_label, a.choice]));
   const jobs = h.legacy ? await legacyJobs(db, null) : null;

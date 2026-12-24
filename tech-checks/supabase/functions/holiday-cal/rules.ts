@@ -347,3 +347,13 @@ export function putbackWatchLine(r: { result?: string; removed?: unknown[]; held
   if (r.result === "held") return { mark: "bad", text: "Watchful: the holiday event could not be removed; remove it in Watchful" };
   return { mark: "bad", text: `Watchful: ${String(r.detail ?? r.result ?? "no answer").slice(0, 120)}` };
 }
+
+/** One camera of a holiday, for the screen's list of changed cameras: what was sent and what the camera read back.
+ *  No address and no login; the error is cut short. */
+export function camRow(b: any, name: string | null) {
+  const t = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v)) ? v : null;
+  return { unit: String(b?.unit_key ?? ""), name: name && name.trim() ? name.trim().slice(0, 80) : null,
+    port: Number.isFinite(b?.port) ? Number(b.port) : null, channel: Number.isFinite(b?.channel) ? Number(b.channel) : 0,
+    on_at: t(b?.applied_at), on_ok: b?.applied_verified === true, back_at: t(b?.restored_at), back_ok: b?.restored_verified === true,
+    error: typeof b?.last_error === "string" && b.last_error.trim() ? b.last_error.trim().replace(/\s+/g, " ").slice(0, 160) : null };
+}

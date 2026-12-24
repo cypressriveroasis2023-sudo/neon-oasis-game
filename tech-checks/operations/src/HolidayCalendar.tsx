@@ -5,7 +5,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
 import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, practiceStep, prepareHoliday, putBackSite, saveHoliday, setHolidayCameras, startPractice, testHoliday} from './holidayCal';
-import {addDays, byText, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, practiceRows, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
+import {addDays, byText, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, practiceRows, scheduleBoard, scheduleFirst, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail, type ScheduleKey} from './holidayCalModel';
 
 type Props = {owner: boolean};
 type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string; channel: 'text' | 'email'};
@@ -148,6 +148,13 @@ export default function HolidayCalendar({owner}: Props) {
     return p && (!c || !check || p.at >= check.at) ? (p.pending ? undefined : p.mark) : c?.mark; };
   const putBack = (site: string) => void run('pb', async () => { const r = await putBackSite(sel!.label, site); if (r.ok) setPoll(n => n + 1); return r; },
     `${site} is going back to normal now. What the cameras and Watchful answer shows on the site in a minute.`);
+  // Camera schedule changes: what is pending and what is finished, with every camera behind each count.
+  const board = useMemo(() => scheduleBoard(sites), [sites]);
+  const [schedPick, setSchedPick] = useState<ScheduleKey | null>(null);
+  const [schedAll, setSchedAll] = useState(false);
+  const schedKey = board ? (schedPick && board.some(g => g.key === schedPick) ? schedPick : scheduleFirst(board)) : null;
+  const schedGroup = board?.find(g => g.key === schedKey) ?? null;
+  const schedTotal = board ? board.reduce((n, g) => n + g.rows.length, 0) : 0;
   const shown = sites.filter(s => !find.trim() || (s.site + ' ' + s.units.join(' ') + ' ' + s.contacts.join(' ')).toLowerCase().includes(find.trim().toLowerCase()));
 
   return <section className='hcal' aria-label='Holiday calendar'>
@@ -270,6 +277,18 @@ export default function HolidayCalendar({owner}: Props) {
             {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' className='hcal-danger' disabled={!!busy}
               onClick={() => arm === 'cancel' ? void run('cancel', () => cancelHoliday(sel.label), `${sel.name} is cancelled. Nothing was sent.`) : setArm('cancel')}>{arm === 'cancel' ? 'Tap again to cancel it' : 'Cancel holiday'}</button>}
           </div>}
+          {board && schedGroup && schedTotal > 0 && <section className='hcal-sched' aria-label='Camera schedule changes'>
+            <h4>Camera schedule changes</h4>
+            <p className='hcal-quiet'>{schedTotal} camera{schedTotal === 1 ? '' : 's'} and units at closed sites. Tap a count to see every one behind it.</p>
+            <div className='hcal-sched-tiles' role='group' aria-label='Schedule counts'>{board.map(g =>
+              <button key={g.key} type='button' data-k={g.key} aria-pressed={g.key === schedKey} onClick={() => { setSchedPick(g.key); setSchedAll(false); }}>
+                <b>{g.rows.length}</b><span>{g.label}</span></button>)}</div>
+            <p className='hcal-sched-hint'>{schedGroup.hint}</p>
+            {schedGroup.rows.length === 0 ? <p className='hcal-quiet'>None.</p>
+              : <ul className='hcal-sched-list' role='list' aria-label={schedGroup.label}>{(schedAll ? schedGroup.rows : schedGroup.rows.slice(0, 40)).map((r, i) =>
+                <li key={r.site + r.cam + i} data-k={schedGroup.key}><b>{r.cam}</b><small>{r.site}{r.unit && r.unit !== r.cam ? ' · ' + r.unit : ''}</small><span>{r.line}</span></li>)}</ul>}
+            {!schedAll && schedGroup.rows.length > 40 && <button type='button' className='hcal-sched-more' onClick={() => setSchedAll(true)}>Show all {schedGroup.rows.length}</button>}
+          </section>}
           {live && cams && <div className={'hcal-cams' + (cams.on ? ' on' : '')} aria-label='Camera changes'>
             <div className='hcal-cams-head'>
               <div><h4>Camera changes</h4>

@@ -124,3 +124,31 @@ test('a practice run reads as a checklist: what is done, what is happening now, 
   // An ordinary holiday's words are unchanged.
   assert.equal(phaseOf({...h, practice: false}, '2026-12-24').word, 'Needs your OK');
 });
+
+test('camera schedule counts: problems, waiting, on now, back and by hand, with every camera behind each', async()=>{
+  const {scheduleBoard,scheduleFirst}=await import('../src/holidayCalModel.ts');
+  const cam=(o)=>({unit:'SPOTTER 001',name:null,port:1400,channel:0,on_at:null,on_ok:false,back_at:null,back_ok:false,error:null,...o});
+  const site=(o)=>({site:'Site',status:'sent',contacts:[],sent_at:null,note:null,units:['SPOTTER 001'],answer:{choice:'closed',text:'',by:null,email:null,at:''},own:null,watchful:null,cameras:null,...o});
+  // A server without the list shows nothing, never zeros.
+  assert.equal(scheduleBoard([site({})]),null);
+  const g=scheduleBoard([
+    site({site:'A',cams:[cam({name:'A Cam 1'}),cam({name:'A Cam 2',on_at:'2026-12-24T18:31:00Z',on_ok:true}),cam({name:'A Cam 3',on_at:'2026-12-24T18:31:00Z',on_ok:true,back_at:'2026-12-24T19:16:00Z',back_ok:true})]}),
+    site({site:'B',cams:[cam({name:'B Cam 1',on_at:'2026-12-24T18:31:00Z'}),cam({name:'B Cam 2',on_at:'2026-12-24T18:31:00Z',on_ok:true,back_at:'2026-12-24T19:16:00Z',error:'timed out'}),cam({name:'B Cam 3',error:'login failed'}),cam({channel:2})]}),
+    site({site:'C',units:['SNIPER 300'],cams:[]}),
+    site({site:'D',answer:{choice:'normal',text:'',by:null,email:null,at:''},cams:[cam({name:'D Cam 1'}),cam({name:'D Cam 2',error:'old error'})]}),
+    site({site:'E',answer:null,cams:[cam({name:'E Cam 1'})]})]);
+  const n=Object.fromEntries(g.map(x=>[x.key,x.rows.length]));
+  assert.deepEqual(n,{problem:3,wait:2,on:1,back:1,hand:1});
+  assert.deepEqual(g.map(x=>x.key),['problem','wait','on','back','hand']);
+  assert.equal(scheduleFirst(g),'problem');
+  const by=k=>g.find(x=>x.key===k).rows;
+  assert.match(by('on')[0].line,/On 24-hour since Dec 24, 12:31 PM/);
+  assert.match(by('back')[0].line,/Back on its normal schedule Dec 24, 1:16 PM/);
+  assert.match(by('problem').find(r=>r.cam==='B Cam 2').line,/did not read back normal\. timed out/);
+  assert.match(by('problem').find(r=>r.cam==='B Cam 3').line,/Could not be switched: login failed/);
+  assert.equal(by('wait').find(r=>r.site==='B').cam,'SPOTTER 001 port 1400 ch 2');
+  assert.equal(by('hand')[0].unit,'SNIPER 300');
+  // A site on its normal schedule, or with no answer, puts no camera in any group.
+  assert.ok(g.every(x=>x.rows.every(r=>r.site!=='D'&&r.site!=='E')));
+  assert.equal(scheduleFirst(scheduleBoard([site({cams:[cam({})]})])),'wait');
+});

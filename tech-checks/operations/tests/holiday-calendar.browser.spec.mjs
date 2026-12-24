@@ -43,7 +43,8 @@ async function mount(page,{holidays,role='owner',legacySites=null,calendarSites=
         if(h?.practice){const g=state.stage,P='Helios 012 - COS Shop Test';
           const site={site:P,status:g>=1?'sent':'ready',contacts:['owner@example.com'],sent_at:g>=1?'2026-12-20T18:01:00Z':null,note:null,units:['HELIOS 012'],texted:g>=1?1:null,
             answer:g>=2?{choice:'closed',text:'Closed for the holiday window',by:'Synthetic Owner',email:null,at:'2026-12-20T18:04:00Z'}:null,own:null,
-            watchful:g>=2?{action:'added',at:'2026-12-20T18:05:00Z'}:null,cameras:g>=3?{total:3,on:3,back:g>=4?3:0}:null};
+            watchful:g>=2?{action:'added',at:'2026-12-20T18:05:00Z'}:null,cameras:g>=3?{total:3,on:3,back:g>=4?3:0}:null,
+            cams:[1,2,3].map(n=>({unit:'HELIOS 012',name:'Helios 012 Cam 00'+n,port:1300+n*100,channel:0,on_at:g>=3?'2026-12-20T18:31:00Z':null,on_ok:g>=3,back_at:g>=4?'2026-12-20T19:16:00Z':null,back_ok:g>=4,error:null}))};
           return route.fulfill({headers,json:{ok:true,holiday:h,sites:[site],cameras:{on:true,some:true,switches:[]},check:null,putbacks:{}}});}
         const shownSites=(h?.legacy?(legacySites??[]):sites).map(x=>state.putback[x.site]?{...x,answer:{...x.answer,choice:'normal',text:'Put back to normal in COS'}}:x);
         return route.fulfill({headers,json:{ok:true,holiday:h,sites:shownSites,cameras,check,putbacks}});}
@@ -308,14 +309,32 @@ test('a practice run: one test site, the Owner\u2019s phone, the lab unit, step 
   await expect(rows.nth(2)).toContainText('Holiday entry added');
   {const b=await prog.boundingBox(),w=await page.evaluate(()=>innerWidth);expect(b.x+b.width).toBeLessThanOrEqual(w+1);}
   await expect(rows.nth(3)).toHaveClass(/now/);
+  // Camera schedule changes: the three cameras wait, then are on 24-hour, then are back; each count opens its list.
+  const sched=card.getByRole('region',{name:'Camera schedule changes'});
+  await expect(sched.getByRole('button',{name:/Waiting to switch/})).toHaveAttribute('aria-pressed','true');
+  await expect(sched.getByRole('button',{name:/Waiting to switch/}).locator('b')).toHaveText('3');
+  await expect(sched.locator('ul[aria-label="Waiting to switch"] > li')).toHaveCount(3);
   await step.click();
   await expect(rows.nth(3)).toContainText('3 of 3 cameras switched');
+  await expect(sched.getByRole('button',{name:/On 24-hour now/})).toHaveAttribute('aria-pressed','true');
+  await expect(sched.locator('ul[aria-label="On 24-hour now"] > li').first()).toContainText('Helios 012 Cam 001');
+  await expect(sched.locator('ul[aria-label="On 24-hour now"] > li').first()).toContainText('On 24-hour since Dec 20, 12:31 PM');
+  await sched.getByRole('button',{name:/Back to normal/}).click();
+  await expect(sched).toContainText('None.');
+  await sched.getByRole('button',{name:/On 24-hour now/}).click();
+  {const b=await sched.boundingBox(),w=await page.evaluate(()=>innerWidth);expect(b.x+b.width).toBeLessThanOrEqual(w+1);}
   await expect(rows.nth(4)).toHaveClass(/now/);
   await card.scrollIntoViewIfNeeded();
   await page.screenshot({path:info.outputPath('practice-running.png'),fullPage:true});
   await card.screenshot({path:info.outputPath('practice-running-card.png')});
   await step.click();
   await expect(rows.nth(4)).toContainText('3 of 3 cameras back');
+  await expect(sched.getByRole('button',{name:/Back to normal/}).locator('b')).toHaveText('3');
+  await sched.getByRole('button',{name:/Back to normal/}).click();
+  await expect(sched.locator('ul[aria-label="Back to normal"] > li')).toHaveCount(3);
+  await expect(sched.locator('ul[aria-label="Back to normal"] > li').first()).toContainText('Back on its normal schedule Dec 20, 1:16 PM');
+  await sched.scrollIntoViewIfNeeded();
+  await sched.screenshot({path:info.outputPath('schedule-counts.png')});
   await expect(rows.nth(5)).toHaveClass(/done/);
   await step.click();
   await expect(card.locator('.hcal-chip').first()).toHaveText('Practice done');

@@ -264,3 +264,11 @@ test('the apply phase is left out while a closed site is in its last half hour',
   assert.equal(applyHeld([end + 3 * 3600_000, end], end - 10 * M), true, 'any one site is enough');
   assert.equal(applyHeld([], end), false);
 });
+
+test("camRow: one camera for the screen, with no address and a short error", async () => {
+  const { camRow } = await import("./rules.ts");
+  const r = camRow({ unit_key: "SPOTTER 001", port: 1400, channel: 0, applied_at: "2026-12-24T18:31:00Z", applied_verified: true, restored_at: "not a time", restored_verified: null, last_error: "  timed\n out " + "x".repeat(300), host: "203.0.113.9" }, "  Spotter 001 Cam 1 ");
+  assert.deepEqual({ ...r, error: r.error.length }, { unit: "SPOTTER 001", name: "Spotter 001 Cam 1", port: 1400, channel: 0, on_at: "2026-12-24T18:31:00Z", on_ok: true, back_at: null, back_ok: false, error: 160 });
+  assert.ok(!JSON.stringify(r).includes("203.0.113.9"));
+  assert.equal(camRow({}, null).name, null);
+});
