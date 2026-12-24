@@ -24,7 +24,7 @@ export function userContent(prompt:string,image:string|null){
 }
 export function requestBody(provider:string,model:string,messages:any[],tools:any[],final:boolean){
   const body:any={model,messages:final?[...messages,{role:'system',content:'No more lookups. Answer the question now from the tool results above, in the short phone format.'}]:messages};
-  if(provider==='openai')Object.assign(body,{store:false,max_completion_tokens:1800,reasoning_effort:'low'});
+  if(provider==='openai')Object.assign(body,{store:false,max_completion_tokens:1800,reasoning_effort:'none'});
   else if(model===GROQ_VISION)Object.assign(body,{max_completion_tokens:1800,reasoning_effort:'none',temperature:0.7});
   else Object.assign(body,{temperature:0.2,max_tokens:1800});
   if(!final){body.tools=tools;body.tool_choice='auto';}
