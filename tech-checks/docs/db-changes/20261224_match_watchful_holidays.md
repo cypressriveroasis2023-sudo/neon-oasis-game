@@ -48,3 +48,7 @@ they are.
 `cos-match-watchful` is deployed as a loader pinned to the merge commit (all five files: index.ts, match.ts,
 watchful.ts, camera.ts, holiday.ts). Rollback: the v12 loader pinned to `fca1cc960e22b126292e917b7e2bffbd4f1f393a`
 (then Match is stopped again by the copied lists).
+
+## Live
+
+24 Dec 2026 ~19:17 UTC, on James's "yes" (1:13 PM CT): #1009 merged at `af0e86b6a2312e905d088322c982d4595d52ba1c`; `cos-match-watchful` v13 (Supabase version 22) is a loader pinned to that commit, verify_jwt off as before. Checked: no press running at deploy; a call with no sign-in answers 401 (so the five files load). Not yet seen: a real signed-in press.
