@@ -37,6 +37,9 @@ import { avcSize, hevcSize } from './sps.ts';
 import { reconPicture, reconWall } from './recon.ts';
 import { avigilonRun, avigilonSnap, avigilonWallAll } from './avigilon.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
+// Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
+// (24 Dec 2026: the camera puller saved Spotter 261 with 6-hour pieces and refused Spotter 315 for a step back in time).
+import { pullClip as deskPull, toMp4 as deskMp4 } from '../cos-camera-desk/clip.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -157,6 +160,13 @@ type Drop = { id: number; camera_device_id: number; unit_key: string; camera: st
    password are working ... i just logged in to it 196"). A recorder plays back one channel by its replay address, as the nightly
    SD check and the Camera Desk already do: /c<channel>/b<begin>/e<end>/replay/. The channel is the one the Wall shows. */
 const replayOf = (d: Drop, t: number) => d.ch ? { path: '/c' + d.ch + '/b' + t + '/e' + (t + PIECE_S) + '/replay/', at: 0 } : { path: '/media/record1', at: t };
+/* A recorder piece's length as the MP4 plays it: the Camera Desk writer turns a frame gap over 2 s or a step back into the
+   usual frame gap; the length counts the gaps the same way, plus the last frame. */
+const frameSpan = (aus: { ts: number }[]) => {
+  const all = aus.slice(1).map((a, i) => a.ts - aus[i].ts), ok = (g: number) => g > 0 && g <= 180000;
+  const gaps = all.filter(ok).sort((x, y) => x - y), usual = gaps.length ? gaps[gaps.length >> 1] : 3600;
+  return Math.round((all.reduce((n, g) => n + (ok(g) ? g : usual), usual) / 90000) * 10) / 10;
+};
 const channelOf = (snap: string | null | undefined) => Math.min(32, Math.max(1, Number((/\/c(\d+)\//.exec(snap ?? '') ?? [])[1]) || 1));
 /* One piece of the recording from 35 s to 5 s before the camera dropped (the last seconds are often not written before
    power goes): piece 1 is 35 to 25 s before, piece 2 25 to 15 s, piece 3 15 to 5 s. */
@@ -167,7 +177,8 @@ async function pullPiece(db: any, d: Drop, c: Cred) {
   let last = '';
   for (const k of order) {
     const rp = replayOf(d, t);
-    const r = await pullClip(d.host, rtspPort(d.port), rp.path, rp.at, PIECE_S, c.username, all[k], false, 30_000);
+    const r: any = d.ch ? await deskPull(d.host, rtspPort(d.port), rp.path, t, PIECE_S, c.username, all[k], false, 30_000, true, 8000)
+      : await pullClip(d.host, rtspPort(d.port), rp.path, rp.at, PIECE_S, c.username, all[k], false, 30_000);
     if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) {
       last = r.stopReason;
       if (isAuth(last)) continue;
@@ -176,17 +187,20 @@ async function pullPiece(db: any, d: Drop, c: Cred) {
       return { id: d.id, piece: d.piece, state: 'failed', error: plain(last) };
     }
     const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
-    const seconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
-    const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
+    const mp4: Uint8Array | Blob = d.ch ? deskMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null, !!r.avcExtensions)
+      : toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
+    // after deskMp4: it drops recorder metadata frames and leaves each frame's fixed time in place
+    const seconds = d.ch ? frameSpan(r.aus) : Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
     r.aus.length = 0;
+    const size = mp4 instanceof Blob ? mp4.size : mp4.length;
     const safe = (v: string) => String(v).replace(/[^A-Za-z0-9_.-]+/g, '_');
     const path = `drops/${safe(d.unit_key)}/${safe(d.camera)}/before_${t0 + BEFORE_S}_p${d.piece}.mp4`;
-    const { error } = await db.storage.from(CLIPS).upload(path, new Blob([mp4], { type: 'video/mp4' }), { contentType: 'video/mp4', upsert: true });
+    const { error } = await db.storage.from(CLIPS).upload(path, mp4 instanceof Blob ? mp4 : new Blob([mp4 as BlobPart], { type: 'video/mp4' }), { contentType: 'video/mp4', upsert: true });
     if (error) return { id: d.id, piece: d.piece, state: 'failed', error: 'save: ' + error.message };
     // also in the Camera Desk's saved clips for that unit
-    await db.from('incident_review_clips').insert({ camera_device_id: d.camera_device_id, camera: d.camera, begin_unix: t, seconds, path, bytes: mp4.length,
+    await db.from('incident_review_clips').insert({ camera_device_id: d.camera_device_id, camera: d.camera, begin_unix: t, seconds, path, bytes: size,
       case_label: 'before-offline' }).then(() => {}, () => {});
-    return { id: d.id, piece: d.piece, state: 'piece', error: null, path, bytes: mp4.length, seconds, pw: k };
+    return { id: d.id, piece: d.piece, state: 'piece', error: null, path, bytes: size, seconds, pw: k };
   }
   return { id: d.id, piece: d.piece, state: 'failed', error: plain(last || 'no picture') };
 }
