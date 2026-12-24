@@ -65,26 +65,57 @@ window.addEventListener('message',async e=>{
  if(e.origin!==location.origin)return;
  if(e.data?.type==='COS_ASK_VISION_CLOSE'&&(e.source===frame?.contentWindow||e.source===fullFrame?.contentWindow)){minimize();return;}
  // 18 Dec 2026: the Vision button in the COS app asks for Vision here, so COS stays loaded underneath and coming back is instant.
- if(e.data?.type==='COS_ASK_VISION_OPEN'&&appFrame(e.source)){const ok=await openFull(e.source);e.source.postMessage({type:'COS_ASK_VISION_OPENED',ok},location.origin);}
+ if(e.data?.type==='COS_ASK_VISION_OPEN'&&appFrame(e.source)){
+  // Say at once that the request arrived, so the button can show it is working; the answer follows the check.
+  e.source.postMessage({type:'COS_ASK_VISION_OPENING'},location.origin);
+  let ok=false;try{ok=await openFull(e.source);}catch{ok=false;}
+  e.source.postMessage({type:'COS_ASK_VISION_OPENED',ok},location.origin);
+ }
 });
 // Only the COS app's own frame on this page may ask.
 function appFrame(source){return !!source&&[...document.querySelectorAll('iframe')].some(f=>f.contentWindow===source&&/operations\/dist\/index\.html/.test(f.getAttribute('src')||''));}
 // The full Ask Vision page, full screen over COS. It is kept after closing, so the next open is instant and the chat is where it was left.
 let fullFrame=null,fullOpener=null;
+// 24 Dec 2026 (James: "vision ai when clicked only works when it wants to"). The Tech Check page keeps the token it
+// signed in with, and that token runs out after an hour, so on a page left open every tap was refused (403) until a
+// reload. Supabase keeps the sign-in renewed: ask it for the current token. It must be the same person the page
+// shows, or Vision stays shut. With no answer in 4 s the page's own token is tried, as before.
+async function liveToken(s){
+ const auth=window.TechCheckContext?.db?.auth;
+ if(typeof auth?.getSession!=='function')return s.token;
+ let answer;
+ try{answer=await Promise.race([auth.getSession(),new Promise(done=>setTimeout(()=>done('slow'),4000))]);}catch{return s.token;}
+ if(answer==='slow')return s.token;
+ const live=answer?.data?.session;
+ return live?.access_token&&live.user?.id===s.id?live.access_token:'';
+}
+// A tap while the opening screen is still leaving is not an access refusal: wait for it, up to 6 s.
+async function settled(){for(let i=0;i<40&&loading();i++)await new Promise(done=>setTimeout(done,150));return !loading();}
 async function openFull(opener){
- const s=scope();if(!s||wallDisplay()||loading())return false;
+ let s=scope();if(!s||wallDisplay())return false;
+ if(!await settled())return false;
+ s=scope();if(!s||wallDisplay())return false;
  const context=window.TechCheckContext;
  if(!observed&&context?.db?.auth?.onAuthStateChange){observed=true;context.db.auth.onAuthStateChange((_event,session)=>{authSubject=session?.user?.id||null;checkFullScope();});}
  // No retired orb polling: verify the actual owner/IT identity for each explicit open.
  if(scopeKey!==s.key){clear();scopeKey=s.key;}
  const revision=generation;
- try{
-  const response=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:JSON.stringify({action:'status'}),cache:'no-store',signal:AbortSignal.timeout(10000)});
-  const data=await response.json();
-  if(generation!==revision||scope()?.key!==s.key)return false;
-  if(!response.ok||data.actor?.id!==s.id||data.actor.role!==s.role){clear();return false;}
-  verified={key:s.key,role:s.role};lastCheck=Date.now();
- }catch{if(generation===revision)clear();return false;}
+ const token=await liveToken(s);
+ if(generation!==revision||scope()?.key!==s.key)return false;
+ if(!token){clear();return false;}
+ // One more try when the network drops the check or the server stumbles; a refusal (401/403) is final.
+ let checked=false;
+ for(let attempt=0;attempt<2&&!checked;attempt++){
+  try{
+   const response=await fetch(API,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action:'status'}),cache:'no-store',signal:AbortSignal.timeout(6000)});
+   if(response.status>=500&&attempt===0)continue;
+   const data=await response.json();
+   if(generation!==revision||scope()?.key!==s.key)return false;
+   if(!response.ok||data.actor?.id!==s.id||data.actor.role!==s.role){clear();return false;}
+   verified={key:s.key,role:s.role};lastCheck=Date.now();checked=true;
+  }catch{if(generation!==revision)return false;if(attempt===1){clear();return false;}}
+ }
+ if(!checked){if(generation===revision)clear();return false;}
  if(wallDisplay()||loading())return false;
  if(!fullFrame){fullFrame=document.createElement('iframe');fullFrame.title='Ask Vision';fullFrame.referrerPolicy='no-referrer';fullFrame.src='./ask-vision.html?v=over-cos-20261218';}
  if(frame&&frame.isConnected)frame.hidden=true;

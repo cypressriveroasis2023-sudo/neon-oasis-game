@@ -176,20 +176,6 @@ html:not([data-theme='light']) #root#root .operations-shell .operations-section-
 html:not([data-theme='light']) #root#root .operations-shell :is(input,select,textarea):focus:not(:is([class*=cos-fleet],[class*=camera-],[class*=field-health],.field-map-workspace,.cos-field-map) *):not([class*=status]){border-color:var(--cos-red)!important;box-shadow:0 0 0 3px rgba(227,38,45,.18)!important}
 html:not([data-theme='light']) #root#root .operations-shell .panel:not(.vrm-workspace){background:linear-gradient(120deg,color-mix(in srgb,var(--page-tone,#7fb0ff) 6%,transparent),transparent 55%),radial-gradient(130% 90% at 0% 0%,#0b1322 0%,#05080f 60%,#061022 100%)!important}
 
-/* ---- Robot lettering (James, 23 Dec 2026: "make the rest of the program letters match the robot looking letters").
-   The Vision page's and the intro's own lettering across the app: the menu, tabs and every small label are the
-   monospace, in capitals, spaced wide; plain buttons are the monospace as written (no capitals, so "POs" and
-   names read right); page headings, tiles and sentences keep their own letters. Only typeface, case and spacing
-   change, never the words. The 11 Dec rule that keeps buttons out of capitals still stands; only the menu and
-   tabs are capitals. A new small label should use var(--cos-mono). ---- */
-html:not([data-theme='light']) #root#root .operations-shell :is(.operations-area-nav,.operations-bottom-nav)>button{font-family:var(--cos-mono);text-transform:uppercase!important;letter-spacing:.1em}
-html:not([data-theme='light']) #root#root .operations-shell .operations-area-nav>button{font-size:11.5px!important}
-html:not([data-theme='light']) #root#root .operations-shell .operations-bottom-nav>button{font-size:9px!important;letter-spacing:.05em}
-html:not([data-theme='light']) #root#root .operations-shell :is(.operations-section-nav button,[role=tab],.wd-tabs button,.cos-view-as-switch-pills button,.cos-fleet-tabs button){font-family:var(--cos-mono);text-transform:uppercase!important;letter-spacing:.1em;font-size:11.5px}
-html:not([data-theme='light']) #root#root .operations-shell :is(.cos-inventory-totals>button :is(span,small),.company-attention-row small,.company-nav-heading,.operations-workspace-menu h2,.operations-workspace-menu section h2,.operations-sidebar .platform h2,.daily-board-card-meta b,.daily-board-card footer b,.field-map-detail dt,.cos-shop-action-title>b,.cos-shared-count-block h3,.cos-camera-status-tile span,.hcal-h3,.hcal-date small,.hcal-head small,.hcal-steps li b,.hcal-site-check b,.accounting-form label,.job-pill,.job-lifecycle .lifecycle-context dt,.lifecycle-mobile-summary>span,.manager-phone .manager-phone-kicker,.nyd-tone,.ord-week,.ord-facts dt,.router-results,.cos-todo-group h3,.tech-check-tv-card-meta,.tech-check-tv-card footer b,.unit-tracker-table th,.cos-view-as-switch-label,.cos-watchful-kicker,.wd-tag,.wd-card dt,.hcal-chip,.workspace-list-title,.iv-eyebrow){font-family:var(--cos-mono)}
-html:not([data-theme='light']) #root#root .operations-shell :is(button:not(:has(:not(svg,svg *))),a.vrm-hero-btn){font-family:var(--cos-mono);letter-spacing:.01em}
-html:not([data-theme='light']) #root#root .operations-shell .cos-approved-tool-group>summary{font-family:var(--cos-mono);text-transform:uppercase;letter-spacing:.16em;font-size:11px}
-
 /* An IT sign-in gets the Owner's phone bar (James, 23 Dec 2026: "like mine"): one row, however many buttons it has. */
 @media (max-width:760px){
   #root#root#root .operations-shell.cos-it-shell .operations-bottom-nav{display:grid !important;grid-auto-flow:column !important;grid-auto-columns:minmax(0,1fr) !important;grid-template-columns:none !important;grid-template-rows:auto !important}
@@ -197,3 +183,10 @@ html:not([data-theme='light']) #root#root .operations-shell .cos-approved-tool-g
 }
 /* ...and the Owner's header strip: black, with the red line under it. */
 html:not([data-theme='light']) #root#root .operations-shell.cos-it-shell .company-utility-bar{background:#000!important;border-bottom:1px solid rgba(227,38,45,.35)!important;box-shadow:0 1px 10px -2px rgba(227,38,45,.45)}
+
+/* ---- Vision button while it is opening (James, 24 Dec 2026: "vision ai when clicked only works when it wants to").
+   From the tap until Vision answers, the button's icon pulses, so a tap is never met with nothing. ---- */
+@keyframes cos-vision-opening{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.9)}}
+html:not([data-theme='light']) #root#root .operations-shell button[aria-busy='true']:is(.cos-approved-vision,.company-sidebar-actions>button){cursor:progress}
+html:not([data-theme='light']) #root#root .operations-shell button[aria-busy='true']:is(.cos-approved-vision,.company-sidebar-actions>button) svg{animation:cos-vision-opening .9s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){html:not([data-theme='light']) #root#root .operations-shell button[aria-busy='true']:is(.cos-approved-vision,.company-sidebar-actions>button) svg{animation:none;opacity:.5}}
