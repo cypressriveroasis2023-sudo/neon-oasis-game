@@ -1,0 +1,29 @@
+-- Tech Check (goqrnolcvqnirjmzaeyk), applied by hand 24 Dec 2026 about 21:24 UTC (3:24 PM CT) on James's
+-- "Take 044 and 052 off" (3:23 PM CT).
+-- Data only, holiday_label christmas_newyear_2026, site "Blazer Building Southwest - Hartwood at Windstone".
+-- Why: SOLARSPOTTER 044 and 052 were swapped out for Spotters; the units there now are SPOTTER 196, 225, 236 and 292.
+-- Follows 20261224_blazer_hartwood_holiday_list.sql.
+--
+-- Deleted (four rows):
+--   holiday_schedule_choices 119 (SOLARSPOTTER 044) and 120 (SOLARSPOTTER 052)
+--   holiday_site_units       7 (SOLARSPOTTER 044) and 8 (SOLARSPOTTER 052)
+-- No camera was touched, and the cameras' saved originals stay. No schema, cron, function or screen change.
+
+-- Check (no rows; read back 21:25 UTC):
+-- select id from public.holiday_site_units where holiday_label='christmas_newyear_2026' and unit_key in ('SOLARSPOTTER 044','SOLARSPOTTER 052');
+-- select id from public.holiday_schedule_choices where id in (119,120);
+
+-- Rollback: put both units back with the answer they had. SPOTTER 292's rows (unit row 11, choice row 121) hold the same
+-- site, answer, approval and dates, so they are the copy; the new rows get new ids.
+-- begin;
+-- insert into public.holiday_site_units (holiday_label, site_label, customer, unit_key, send_status, created_at)
+-- select s.holiday_label, s.site_label, s.customer, u.k, 'Ready', s.created_at
+--   from public.holiday_site_units s cross join (values ('SOLARSPOTTER 044'),('SOLARSPOTTER 052')) u(k)
+--  where s.id=11 and s.unit_key='SPOTTER 292';
+-- insert into public.holiday_schedule_choices (holiday_label, site_label, customer, unit_key, choice, response_source,
+--        response_actor, requested_at, deadline_at, responded_at, approved_at, approved_by, notes, created_at)
+-- select c.holiday_label, c.site_label, c.customer, u.k, c.choice, c.response_source,
+--        c.response_actor, c.requested_at, c.deadline_at, c.responded_at, c.approved_at, c.approved_by, c.notes, c.created_at
+--   from public.holiday_schedule_choices c cross join (values ('SOLARSPOTTER 044'),('SOLARSPOTTER 052')) u(k)
+--  where c.id=121 and c.unit_key='SPOTTER 292';
+-- commit;
