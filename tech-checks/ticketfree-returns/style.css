@@ -79,3 +79,32 @@
  .cos-ticketfree-section h2{line-height:1.16;margin:8px 0 18px;overflow-wrap:anywhere}
  .cos-ticketfree-section small,.cos-ticketfree-section li{overflow-wrap:anywhere}
 }
+/* One look with the handoff desk (24 Dec 2026). The main button is COS blue with white words, an answer is one of two big
+   tiles, the photo is one camera button, and the icons are COS's own. Status colours and every rule are untouched. */
+.cos-ticketfree-dialog .cos-ticketfree-primary,.cos-ticketfree-dialog .cos-simple-receive{background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%)!important;color:#fff!important;border:1px solid #fff!important;border-radius:16px;min-height:64px;font-size:20px;font-weight:800;box-shadow:0 12px 26px -12px rgba(74,134,255,.85),inset 0 1px 0 rgba(255,255,255,.45)}
+.cos-return-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 16px}
+.cos-ticketfree-dialog .cos-return-two .cos-return-option{display:block;width:100%;min-height:112px;margin:0;text-align:center;font:850 24px/1.2 system-ui,Arial,sans-serif;border-radius:18px;background:linear-gradient(180deg,#171c27,#10141c)}
+.cos-ticketfree-dialog .cos-return-two .cos-return-yes{border:2px solid rgba(139,224,173,.55);color:#b9f0cf}
+.cos-ticketfree-dialog .cos-return-two .cos-return-no{border:2px solid rgba(255,179,189,.5);color:#ffcbd2}
+.cos-ticketfree-dialog .cos-return-two .cos-return-yes[aria-pressed=true]{background:linear-gradient(180deg,#2a6b45,#1f4a31);color:#fff;border-color:#8be0ad}
+.cos-ticketfree-dialog .cos-return-two .cos-return-no[aria-pressed=true]{background:linear-gradient(180deg,#7a2a36,#5a2029);color:#fff;border-color:#ffb3bd}
+.cos-ticketfree-dialog .cos-return-hint{margin:-6px 0 14px;color:#c9d3e2;font-size:15px}
+.cos-ticketfree-dialog .cos-return-file{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;opacity:0!important;pointer-events:none!important}
+.cos-ticketfree-dialog label:has(>.cos-return-file){position:relative}
+.cos-ticketfree-dialog .cos-return-take{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:96px;margin:8px 0 10px;border:1px solid #fff;border-radius:20px;background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%);color:#fff;font:850 22px/1.2 system-ui,Arial,sans-serif;box-shadow:0 12px 26px -12px rgba(74,134,255,.8),inset 0 1px 0 rgba(255,255,255,.45)}
+.cos-ticketfree-dialog .cos-return-take.cos-return-took{min-height:56px;font-size:17px;background:#14314f;border-color:#5c718a;box-shadow:none}
+.cos-ticketfree-dialog .cl-ico{display:inline-grid;place-items:center;flex:0 0 auto;width:44px;height:44px;border-radius:12px;box-sizing:border-box}
+.cos-ticketfree-dialog .cl-ico svg{width:26px;height:26px;display:block}
+.cos-ticketfree-dialog .cos-simple-ico{width:64px;height:64px;border-radius:18px}.cos-ticketfree-dialog .cos-simple-ico svg{width:36px;height:36px}
+.cos-ticketfree-dialog .cos-simple-ico-small{width:36px;height:36px;border-radius:10px}.cos-ticketfree-dialog .cos-simple-ico-small svg{width:20px;height:20px}
+.cos-ticketfree-dialog .cos-simple-badge{background:#2a5fc4;color:#fff!important}
+@media(max-width:900px){
+ /* Back is a small button at the left under the question, as on the handoff desk, so it is never mistaken for an answer. */
+ .cos-ticketfree-dialog .cos-ticketfree-section .cos-return-option.cos-return-back{display:inline-block;width:auto;min-width:108px;min-height:56px;margin:10px 12px 0 0;text-align:center;font-weight:800;font-size:18px;border-radius:14px}
+ .cos-ticketfree-dialog .cos-ticketfree-section .cos-ticketfree-start-over{min-height:48px}
+}
+.cos-ticketfree-dialog .cos-return-other{display:block;width:100%;min-height:56px;margin:14px 0 0;background:transparent;border:1px solid #5c718a;border-radius:14px;font-weight:700}
+@media(max-width:900px){
+ /* One blue button on a screen: the next thing to do. Until a photo is taken that is the camera, so Continue waits its turn. */
+ .cos-ticketfree-dialog .cos-return-take:not(.cos-return-took)~.cos-ticketfree-primary{background:#14314f!important;border-color:#5c718a!important;box-shadow:none;font-weight:700}
+}

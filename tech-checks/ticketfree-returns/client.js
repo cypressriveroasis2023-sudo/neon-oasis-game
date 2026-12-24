@@ -1,4 +1,4 @@
-import {validateContext} from './model.js?v=multi-20261020';
+import {validateContext} from './model.js?v=one-tap-20261224';
 export const BUCKET='techcheck-ticketfree-evidence';
 export function ticketfreeClient(context) {
  const actor=context.getSession()?.user?.id,role=context.getRole();
