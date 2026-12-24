@@ -120,11 +120,14 @@ test('receipt and original daily sign-off keep independent signature controls',a
  await expect(original.getByRole('radio',{name:'Type signature',exact:true})).toBeChecked();
 });
 
-test('Service must answer every check before signing, and a Problem needs a note and goes to review',async({page})=>{
+test('Service answers what eyes can see before signing, and a Problem needs a note and goes to review',async({page})=>{
  f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true});
  await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();await fillUnit(page);
- await expect(page.getByText('Check it yourself before you sign',{exact:true})).toBeVisible();
- const picks=page.locator('select[data-service-check]');expect(await picks.count()).toBeGreaterThan(3);
+ await expect(page.getByText('Look at the unit before you sign',{exact:true})).toBeVisible();
+ // two questions a tech can answer by looking, not IT's bench list
+ const picks=page.locator('select[data-service-check]');await expect(picks).toHaveCount(2);
+ await expect(page.getByLabel('Does the unit say Sniper 001?')).toBeVisible();await expect(page.getByLabel('Is it free of damage?')).toBeVisible();
+ await expect(page.getByText(/Monitoring Center|plugged into 120V/)).toHaveCount(0);
  // signing with the checks left blank is stopped on the first unanswered check
  await page.getByRole('radio',{name:'Type signature',exact:true}).check();await page.getByRole('textbox',{name:'Type your full name',exact:true}).fill('Synthetic Service');await page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true}).check();
  await page.getByRole('button',{name:'Sign & verify received equipment'}).click();
@@ -136,13 +139,15 @@ test('Service must answer every check before signing, and a Problem needs a note
  await expect(page.locator('.tc-submit-error')).toContainText('Write in Notes what is wrong');
  expect((await f.db.query("select * from app_private.techcheck_transfer_events where kind='receipt'")).rows).toHaveLength(0);
  // with a note it is saved for review, with the failed check recorded
- await page.getByLabel('Transfer notes',{exact:true}).fill('Unit will not power on from 120V.');
+ await page.getByLabel('Transfer notes',{exact:true}).fill('The tag on the unit says Sniper 002.');
  const confirm=page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true});if(!(await confirm.isChecked()))await confirm.check();
  await page.getByRole('button',{name:'Sign & verify received equipment'}).click();
  await expect(page.getByText('Discrepancy — not accepted',{exact:true})).toBeVisible();
  const [event]=(await f.db.query("select snapshot from app_private.techcheck_transfer_events where kind='receipt'")).rows;
- expect(event.snapshot.differences.filter(d=>String(d.field).startsWith('check:')).map(d=>d.field)).toEqual(['check:power_ok']);
- expect(event.snapshot.checks['sniper:001'].power_ok).toBe(false);
+ expect(event.snapshot.differences.filter(d=>String(d.field).startsWith('check:')).map(d=>d.field)).toEqual(['check:number_matches']);
+ expect(event.snapshot.checks['sniper:001']).toEqual({number_matches:false,no_damage:true});
+ // IT and the Owner read it in plain words
+ await expect(page.getByText('Service marked a Problem: the number on the unit does not match.',{exact:false}).first()).toBeVisible();
 });
 
 test('the database refuses a receipt with a blank check even if the screen is skipped',async({page})=>{
@@ -150,9 +155,37 @@ test('the database refuses a receipt with a blank check even if the screen is sk
  const [t]=(await f.db.query('select id,revision,purpose,manifest from app_private.techcheck_transfers')).rows;
  await f.db.exec('reset role');await f.db.query("select set_config('test.actor',$1,false)",[SERVICE]);await f.db.exec('set role authenticated');
  const items=t.manifest.map(({equipment_key,family,unit_tag,sims,parts,battery_count,battery_configuration})=>({equipment_key,family,unit_tag,sims,parts,battery_count,battery_configuration}));
- await expect(f.db.query("select submit_techcheck_transfer_v2($1,$2,'receipt',$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,'[]'::jsonb,'',$8)",
-  [crypto.randomUUID(),t.id,t.revision,SERVICE,JSON.stringify(items),JSON.stringify({'sniper:001':{}}),JSON.stringify({method:'typed',name:'Synthetic Service',confirmed:true}),t.purpose])).rejects.toThrow(/Answer every check for Sniper 001/);
+ const send=checks=>f.db.query("select submit_techcheck_transfer_v2($1,$2,'receipt',$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,'[]'::jsonb,'',$8)",
+  [crypto.randomUUID(),t.id,t.revision,SERVICE,JSON.stringify(items),JSON.stringify({'sniper:001':checks}),JSON.stringify({method:'typed',name:'Synthetic Service',confirmed:true}),t.purpose]);
+ await expect(send({})).rejects.toThrow(/Answer every check for Sniper 001/);
+ // one of the two eye answers alone is not a receipt, and neither is a word in place of Pass or Problem
+ await expect(send({number_matches:true})).rejects.toThrow(/Answer every check for Sniper 001/);
+ await expect(send({number_matches:true,no_damage:'pass'})).rejects.toThrow(/Answer every check for Sniper 001/);
+ // a Problem with no note is refused by the database too
+ await expect(send({number_matches:true,no_damage:false})).rejects.toThrow(/Write in Notes what is wrong/);
  await f.db.exec('reset role');
+ expect((await f.db.query("select * from app_private.techcheck_transfer_events where kind='receipt'")).rows).toHaveLength(0);
+});
+
+test('the database accepts the two eye answers, and still accepts the whole list from a phone on the older screen',async({page})=>{
+ for(const older of [false,true]){
+  f=await mountDesktopTransferForm(page,{role:'service',seedHandoff:true});
+  const [t]=(await f.db.query('select id,revision,purpose,manifest from app_private.techcheck_transfers')).rows;
+  const fields=(await f.db.query("select jsonb_array_elements_text(bool_fields) f from app_private.techcheck_transfer_rules where workflow_type='Sniper'")).rows.map(r=>r.f);
+  expect(fields.length).toBeGreaterThan(3);
+  const checks=older?Object.fromEntries(fields.map(k=>[k,true])):{number_matches:true,no_damage:true};
+  const items=t.manifest.map(({equipment_key,family,unit_tag,sims,parts,battery_count,battery_configuration})=>({equipment_key,family,unit_tag,sims,parts,battery_count,battery_configuration}));
+  const request=crypto.randomUUID(),path=SERVICE+'/'+request+'/'+'c'.repeat(64)+'.jpg';
+  await f.db.query("insert into storage.objects values('techcheck-transfer-evidence',$1,'{\"mimetype\":\"image/jpeg\",\"size\":1234}')",[path]);
+  await f.db.exec('reset role');await f.db.query("select set_config('test.actor',$1,false)",[SERVICE]);await f.db.exec('set role authenticated');
+  const {rows:[{result}]}=await f.db.query("select submit_techcheck_transfer_v2($1,$2,'receipt',$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8::jsonb,'',$9) as result",
+   [request,t.id,t.revision,SERVICE,JSON.stringify(items),JSON.stringify({'sniper:001':checks}),JSON.stringify({method:'typed',name:'Synthetic Service',confirmed:true}),JSON.stringify([{equipment_key:'sniper:001',kind:'unit',path}]),t.purpose]);
+  await f.db.exec('reset role');
+  expect(result.state).toBe('accepted');
+  const [event]=(await f.db.query("select snapshot from app_private.techcheck_transfer_events where kind='receipt'")).rows;
+  expect(event.snapshot.differences).toEqual([]);expect(event.snapshot.checks['sniper:001']).toEqual(checks);
+  await f.close();f=null;
+ }
 });
 
 test('IT picks a SIM from the drawer during a handoff, and that SIM leaves the drawer',async({page})=>{
