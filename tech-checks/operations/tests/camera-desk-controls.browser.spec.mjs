@@ -400,7 +400,7 @@ test('HEVC compatible preview plays every second and keeps the exact original re
   test.setTimeout(90000);
   const hevc=readFileSync(new URL('./fixtures/desk-hevc-5s.mp4',import.meta.url));
   const decoderRequests=[];
-  page.on('request',r=>{if(/(?:preview\.worker|libav-0\.21\.8\.0-vrew)/.test(r.url()))decoderRequests.push(r.url());});
+  page.on('request',r=>{if(/(?:preview\.worker|libav-0\.21\.8\.0\.3-cos-preview)/.test(r.url()))decoderRequests.push(r.url());});
   const {host,asked,state}=await openDesk(page,body=>{
     if(body.action==='keep-file')return {json:{cameraId:415,camera:cameras[0].name,begin:asked.find(b=>b.action==='clip').begin,seconds:5,bytes:hevc.length,drive:true,url:drive}};
     if(body.action==='clip')return {body:hevc,headers:{...cors,'content-type':'video/mp4','access-control-expose-headers':'x-clip',
@@ -426,6 +426,9 @@ test('HEVC compatible preview plays every second and keeps the exact original re
       played:Array.from({length:v.played.length},(_,i)=>[v.played.start(i),v.played.end(i)])};
   }),{timeout:20000}).toEqual({ended:true,error:null,duration:5,current:5,frames:75,played:[[0,5]]});
   expect(decoderRequests.length).toBeGreaterThanOrEqual(3);
+  expect(decoderRequests.some(u=>/preview\.worker-.*\.js$/.test(u))).toBe(true);
+  expect(decoderRequests.some(u=>/cos-preview\.wasm-.*\.mjs$/.test(u))).toBe(true);
+  expect(decoderRequests.some(u=>/cos-preview\.wasm-.*\.wasm$/.test(u))).toBe(true);
   expect(decoderRequests.every(u=>u.startsWith('http://127.0.0.1:4173/'))).toBe(true);
   expect(asked.filter(b=>b.action==='clip')).toHaveLength(1);
   await press(host,'Keep in Drive');

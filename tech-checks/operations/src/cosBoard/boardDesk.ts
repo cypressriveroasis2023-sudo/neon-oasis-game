@@ -413,6 +413,7 @@ export function makeDesk({h, desk, unit, save, can, queue, health, readHealth, i
       else if(compatibility?.url)controls.append(note('Compatible H.264 preview · '+compatibility.seconds?.toFixed(2)+'s · '+compatibility.frames+' decoded pictures. Save / Send, Drive and investigation use the untouched original H.265 file.'),button('Original recording',()=>{clearPreview();render();}));
       else{if(compatibility?.error)controls.append(message(compatibility.error+' Playback is not verified. The original recording is still available.'));
         controls.append(button('Play compatible preview',()=>preparePreview(c),'dk-go alt',{title:'Prepare a playback copy on this device without another camera request'}));}
+      controls.append(h('a',{href:'./decoder-notices/source.txt',target:'_blank',rel:'noopener noreferrer',text:'Decoder licenses'}),h('a',{href:'./decoder-notices/source.html',target:'_blank',rel:'noopener noreferrer',text:'Decoder source (LGPL)'}));
       box.append(controls);
     }
     box.append(note([lengthText,c.codec,c.size,c.bytes ? c.bytes<104858 ? Math.ceil(c.bytes/1024)+' KB' : (c.bytes/1048576).toFixed(1)+' MB' : ''].filter(Boolean).join(' · ')),

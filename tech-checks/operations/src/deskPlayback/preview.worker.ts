@@ -1,9 +1,9 @@
 /// <reference lib="webworker" />
-// Existing COS software decoder, pinned. Static assets are bundled locally,
+// COS video-only decoder, built from pinned source with FFmpeg 8.0.3. Assets are local,
 // not a remote decoder service. The original file stays with the caller.
-import LibAV from '@voyagerx/libav.js';
-import factoryUrl from '../../node_modules/@voyagerx/libav.js/dist/libav-0.21.8.0-vrew.wasm.mjs?url';
-import wasmUrl from '../../node_modules/@voyagerx/libav.js/dist/libav-0.21.8.0-vrew.wasm.wasm?url';
+import LibAV from './decoder/libav-cos-preview.mjs';
+import factoryUrl from './decoder/libav-0.21.8.0.3-cos-preview.wasm.mjs?url';
+import wasmUrl from './decoder/libav-0.21.8.0.3-cos-preview.wasm.wasm?url';
 import {Muxer,ArrayBufferTarget} from 'mp4-muxer';
 import {MAX_PREVIEW_BYTES,MAX_PREVIEW_PIXELS,MAX_PREVIEW_SECONDS,MAX_PREVIEW_FRAMES} from './limits';
 
@@ -15,8 +15,8 @@ async function transcode(input:ArrayBuffer) {
   // The application owns the outer worker and terminates it on all outcomes.
   const factory=new URL(factoryUrl,scope.location.href),wasm=new URL(wasmUrl,scope.location.href);
   assert(factory.origin===scope.location.origin&&wasm.origin===scope.location.origin,'decoder must be local');
-  // This upstream build includes an FFmpeg jsfetch protocol. Even a malformed
-  // file with external data references must not cause a network read. Restrict
+  // This dedicated build has no FFmpeg network or jsfetch protocol. Even a malformed
+  // file with external data references must not cause a network read; enforce again. Restrict
   // the worker's fetch capability to its one immutable same-origin WASM asset
   // during initialization, then revoke it before handing it any media bytes.
   const originalFetch=scope.fetch.bind(scope);
