@@ -101,3 +101,23 @@ test('tech help requests, PO requests and unreported jobs come from Jobs and POs
   assert.deepEqual(needList(all({desk: null}), now).unread, ['Jobs and POs']);
   assert.deepEqual(needList(all({desk: undefined}), now).unread, []);
 });
+
+test('text replies COS could not handle wait on the list, four by name and the rest as one line', async () => {
+  const {parseReplies} = await import('../src/textBlast.ts');
+  const fx = await import('./fixtures/text-blast-fixtures.mjs');
+  const open = parseReplies(fx.replies()).open;
+  const list = needList(all({replies: {open}}), now);
+  assert.deepEqual(list.items.map(i => [i.id, i.kind, i.tone]), [['reply:1', 'reply', 'warn'], ['reply:2', 'reply', 'warn']]);
+  assert.equal(list.items[0].title, 'Text reply from Ana Synthetic \u00b7 ends 0101');
+  assert.equal(list.items[0].detail, '\u201cWe close at noon Friday\u201d \u00b7 Memorial Day \u00b7 Sample Landing');
+  assert.equal(list.items[0].todo, 'Could not be read. COS could not read this as 1 (closed) or 2 (no change). Read it in Text customers, Replies, then tap Done.');
+  assert.equal(list.items[0].go.workspace, 'Text customers');
+  assert.equal(list.act, 2);
+  const many = parseReplies(fx.replies({open: [1, 2, 3, 4, 5, 6, 7].map(id => fx.reply({id}))})).open;
+  const long = needList(all({replies: {open: many}}), now).items;
+  assert.equal(long.length, 5); assert.equal(long[4].title, '3 more text replies to read');
+  // Not read is named; off, or not built on the server yet, is neither a card nor a failed read.
+  assert.deepEqual(needList(all({replies: null}), now).unread, ['Text replies']);
+  assert.deepEqual(needList(all({replies: undefined}), now).unread, []);
+  assert.deepEqual(needList(all({replies: {open: []}}), now).items, []);
+});

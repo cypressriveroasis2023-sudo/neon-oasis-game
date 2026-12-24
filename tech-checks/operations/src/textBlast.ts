@@ -11,7 +11,12 @@ export type TextOptout = {hash: string; last4: string; label: string; reason: st
 export type TextSend = {id: string; at: string; by: string; template: string; sent: number; failed: number; unknown: number; sites: number};
 export type TextSetup = {dialpad: {ready: boolean; numbers: TextNumber[]; error: string}; sites: TextSite[] | null; sitesError: string; templates: TextTemplate[];
   optouts: TextOptout[]; recent: {today: number; cap: number; sends: TextSend[]}; quiet: boolean; maxTexts: number; testLast4: string;
-  stages: {people: number; sites: number; at: string} | null};   // the Stages call list COS keeps, or null when there is none
+  stages: {people: number; sites: number; at: string} | null;   // the Stages call list COS keeps, or null when there is none
+  replies: TextReplies | null};   // what customers texted back, or null where reply reading is not built in yet
+/** One text a customer sent back. `look` rows wait for the Owner; the rest COS handled (an answer saved, a STOP honoured). */
+export type TextReply = {id: number; at: string; last4: string; person: string; kind: string; words: string; holiday: string; site: string; choice: '' | 'closed' | 'normal'; result: string;
+  confirm: '' | 'sent' | 'failed'; handledAt: string; handledBy: string};
+export type TextReplies = {on: boolean; onAt: string; onBy: string; lastAt: string; proven: boolean; wordless: boolean; open: TextReply[]; done: TextReply[]};
 export type TextResult = {site: string; siteName: string; name: string; last4: string; state: string; error: string};
 export const TEXT_MAX = 320, MAX_SITES = 25;
 
@@ -37,7 +42,34 @@ export function parseSetup(v: unknown): TextSetup | null {
   return {dialpad: {ready: d.ready === true, numbers: list(d.numbers).filter(n => /^\+1\d{10}$/.test(str(n.number))).map(n => ({number: str(n.number, 12), label: str(n.label, 80)})), error: str(d.error)},
     sites: Array.isArray(j.sites) ? list(j.sites).filter(s => str(s.id) && str(s.name)).map(s => ({id: str(s.id, 40), name: str(s.name, 160)})) : null, sitesError: str(j.sitesError),
     templates, optouts: parseOptouts(j.optouts), recent: parseRecent(j.recent), quiet: j.quiet === true, maxTexts: num(limits.texts) || 40,
-    testLast4: /^\d{4}$/.test(str((j.test as {last4?: unknown} | null)?.last4)) ? str((j.test as {last4?: unknown}).last4) : '', stages: parseStages(j.stages)};
+    testLast4: /^\d{4}$/.test(str((j.test as {last4?: unknown} | null)?.last4)) ? str((j.test as {last4?: unknown}).last4) : '', stages: parseStages(j.stages), replies: parseReplies(j.replies)};
+}
+const reply = (r: Record<string, unknown>): TextReply => ({id: num(r.id), at: str(r.at, 40), last4: /^\d{4}$/.test(str(r.last4)) ? str(r.last4) : '', person: str(r.person, 80), kind: str(r.kind, 12),
+  words: str(r.words, 600), holiday: str(r.holiday, 80), site: str(r.site, 160), choice: r.choice === 'closed' || r.choice === 'normal' ? r.choice : '', result: str(r.result, 300),
+  confirm: r.confirm === 'sent' || r.confirm === 'failed' ? r.confirm : '', handledAt: str(r.handled_at, 40), handledBy: str(r.handled_by, 80)});
+/** The reply list as the server gives it. Null (no reply reading on this server yet) keeps the screen exactly as it was. */
+export function parseReplies(v: unknown): TextReplies | null {
+  const j = v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  const s = j?.settings && typeof j.settings === 'object' ? j.settings as Record<string, unknown> : null;
+  if (!j || !s || typeof s.enabled !== 'boolean') return null;
+  return {on: s.enabled, onAt: str(s.on_at, 40), onBy: str(s.on_by, 80), lastAt: str(s.last_event_at, 40), proven: s.enabled && !!str(s.proven_at, 40), wordless: s.enabled && !!str(s.wordless_at, 40) && !str(s.proven_at, 40),
+    open: list(j.open).map(reply).filter(r => r.id > 0), done: list(j.done).map(reply).filter(r => r.id > 0)};
+}
+const WHO = (r: TextReply) => r.person ? `${r.person}${r.last4 ? ` \u00b7 ends ${r.last4}` : ''}` : r.last4 ? `Number ending ${r.last4}` : 'A number';
+const DID: Record<string, string> = {answer: 'Saved', stop: 'Taken off the list', start: 'Asked to be texted again', late: 'Too late', unclear: 'Could not be read', multi: 'More than one site',
+  unknown: 'No open holiday question', wordless: 'Arrived without its words', refused: 'Not saved', pending: 'COS did not finish reading it'};
+/** A reply as the screen prints it: who, what they wrote, what COS did, and where. */
+export function replyLines(r: TextReply): {who: string; words: string; did: string; where: string} {
+  const did = r.kind === 'answer' ? `Saved: ${r.choice === 'closed' ? 'Closed, 24-hour monitoring' : 'No change'}${r.confirm === 'sent' ? '. COS texted back what it saved' : r.confirm === 'failed' ? '. The text back did not go' : ''}`
+    : DID[r.kind] ?? 'Needs a look';
+  return {who: WHO(r), words: r.words, did: r.kind === 'answer' || !r.result ? did + '.' : r.result.startsWith(did) ? r.result : `${did}. ${r.result}`, where: [r.holiday, r.site].filter(Boolean).join(' \u00b7 ')};
+}
+/** The one line under the Replies heading: what reply reading is doing right now, said plainly. */
+export function repliesStatus(r: TextReplies): {tone: 'ok' | 'warn' | 'off'; text: string} {
+  if (!r.on) return {tone: 'off', text: 'Reply reading is off. COS does not see what customers text back, so add anyone who asks to stop by hand.'};
+  if (r.wordless) return {tone: 'warn', text: 'Dialpad is sending replies without their words. Make the Dialpad key with Message content export ticked, save it on COS, then turn reply reading off and on.'};
+  if (!r.proven) return {tone: 'warn', text: 'Reply reading is on, but no reply has arrived yet. Until one does, customers are not told they can answer by text. Run a practice and answer its text with 1.'};
+  return {tone: 'ok', text: 'Reply reading is on. A customer asked about one site can reply 1 (closed) or 2 (no change) by the last day to answer: COS saves it and texts back what it saved. STOP takes the person off the list. Anything else waits here for you. COS reads only replies to the office line, from numbers it has texted.'};
 }
 function parseStages(v: unknown): TextSetup['stages'] {
   const s = v && typeof v === 'object' ? v as Record<string, unknown> : null;
