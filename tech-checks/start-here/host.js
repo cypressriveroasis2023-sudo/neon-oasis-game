@@ -182,6 +182,13 @@ function panelFor(s) {
   panel.setAttribute('aria-label', 'Tech Check');
   const head = node('div', '', 'sh-head');
   head.append(node('p', 'TECH CHECK', 'sh-kicker'), node('h2', isPhoneSurface() ? 'What do you need to do?' : 'Equipment in and out', 'sh-title'));
+  // An IT tech's phone opens on COS and comes here from its Tech Check button; this is the way back (James, 23 Dec 2026).
+  if (s.role === 'it' && isPhoneSurface()) {
+    const cos = node('button', 'COS', 'sh-cos'); cos.type = 'button'; cos.dataset.shCos = ''; cos.prepend(cosIcon('map'));
+    cos.setAttribute('aria-label', 'Back to COS');
+    cos.onclick = () => click('#cosITDailyHost [data-cos-it-view="fleet"]');
+    head.append(cos);
+  }
   panel.append(head);
   const list = node('div', '', 'sh-list sh-tiles'); panel.append(list);
   if (isPhoneSurface()) return phonePanel(s, panel, list);
@@ -421,7 +428,7 @@ function sync() {
   paintWaiting(); void readServiceWaiting();
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=big-tiles-20261217', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=it-cos-20261223', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);
