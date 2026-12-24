@@ -296,14 +296,10 @@ function sheet(titleText) {
   return {d, body, done: () => { d.close(); }};
 }
 
-async function checkInChoice(s) {
-  const {body, done} = sheet('Check a unit in');
-  const waiting = node('small', 'Checking how many are waiting…');
-  body.append(job('bringBack', 'A Service tech brought it back', 'Swap, pick-up or unused return', () => { done(); click('[data-cos-ticketfree-returns]'); }),
-    waiting,
-    job('checkIn', 'A unit IT handed over is coming back', 'Close out that handoff', () => { done(); startJob({kind: 'return'}); }));
-  try { const d = await ticketfreeClient(s.c).read(); waiting.textContent = d.pending_count ? d.pending_count + ' brought back and waiting for you' : 'Nothing brought back is waiting right now'; }
-  catch { waiting.textContent = ''; }
+// One door for a unit that came back (James, 24 Dec 2026: an easy flow back and forth). IT sees what Service sent back; a unit
+// that is not on that list is found from there by its handoff, so nobody has to know which kind of return it is before starting.
+function checkInChoice() {
+  if (!click('[data-cos-ticketfree-returns]')) startJob({kind: 'return'});
 }
 
 // ---- Where is a unit? Reads what COS already has; writes nothing.
@@ -428,7 +424,7 @@ function sync() {
   paintWaiting(); void readServiceWaiting();
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=it-cos-20261223', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=one-tap-20261224', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

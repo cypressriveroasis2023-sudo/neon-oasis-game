@@ -1,6 +1,19 @@
 // Transfer custody is separate from placement, health and permanent truck stock.
 export const TRANSFER_STATEMENT = 'I physically checked the equipment listed in this transfer. My entries and photos accurately record what I handed over, received or returned.';
 export const INTAKE_CHECKS = Object.freeze(['physical_condition_ok','accessories_ok','batteries_ok','sd_cards_ok','electronics_ok','power_functions_ok']);
+// One set of words for a unit coming back, here and in the returns tool (ticketfree-returns/model.js; a test holds the two together).
+export const INTAKE_QUESTIONS = Object.freeze({
+  physical_condition_ok:'Does the unit look OK? No damage?',
+  accessories_ok:'Are the mounts and accessories all there?',
+  batteries_ok:'Are the batteries OK?',
+  sd_cards_ok:'Are the SD cards OK?',
+  electronics_ok:'Do the camera and electronics work?',
+  power_functions_ok:'Does it power on and run?',
+});
+export const INTAKE_HINTS = Object.freeze({
+  batteries_ok:'No batteries with this unit? Tap Pass.',
+  sd_cards_ok:'No SD cards in this unit? Tap Pass.',
+});
 export const isPhoneSurface = (windowObject = window) => windowObject.matchMedia('(max-width: 900px)').matches;
 export const exactString = value => typeof value === 'string' ? value.trim() : '';
 export const TRANSFER_PURPOSES = Object.freeze({truck_replenishment:'Truck replenishment',installation:'Installation'});
