@@ -183,3 +183,17 @@
 .hcal-plist li.now em{color:#8ec5ff}
 .hcal-plist li.now span{color:inherit}
 @media (max-width:560px){#root#root .hcal .hcal-top{flex-wrap:wrap}#root#root .hcal .hcal-top-actions{width:100%}#root#root .hcal .hcal-top-actions button{flex:1 1 0}}
+
+/* Practice progress (24 Dec 2026): what the last press did, right under the buttons, and a moving bar while COS works
+   or waits for Watchful and the cameras. Blue is "working", never a status of a unit. */
+.hcal-prog{margin-top:12px;padding:11px 13px;border-radius:12px;border:1px solid rgba(74,134,255,.45);background:rgba(74,134,255,.08);display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45}
+.hcal-prog b{font-weight:700;overflow-wrap:anywhere}
+.hcal-prog span{color:var(--hc-mute)}
+.hcal-prog small{color:var(--hc-mute);font-size:12.5px}
+.hcal-prog[data-state=bad]{border-color:rgba(208,26,0,.55);background:rgba(208,26,0,.12)}
+.hcal-bar{display:block;height:6px;border-radius:999px;background:rgba(74,134,255,.2);overflow:hidden}
+.hcal-bar i{display:block;height:100%;width:38%;border-radius:999px;background:linear-gradient(90deg,#4d86e8,#8ec5ff);animation:hcal-slide 1.3s ease-in-out infinite}
+@keyframes hcal-slide{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
+.hcal-plist li.now i{animation:hcal-pulse 1.4s ease-in-out infinite}
+@keyframes hcal-pulse{0%,100%{box-shadow:0 0 0 3px rgba(74,134,255,.25)}50%{box-shadow:0 0 0 7px rgba(74,134,255,.05)}}
+@media (prefers-reduced-motion:reduce){.hcal-bar i{animation:none;width:100%;opacity:.6}.hcal-plist li.now i{animation:none}}
