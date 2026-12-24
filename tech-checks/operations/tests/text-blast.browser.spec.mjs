@@ -191,6 +191,7 @@ test('people from the Stages call list sit beside Watchful\u2019s, each tagged, 
   const {app,state}=await mount(page,{more,over:{stages:{people:193,sites:87,at:'2026-12-23T15:40:00Z'}}});
   const tool=app.getByRole('region',{name:'Text customers',exact:true});
   await expect(tool.locator('[data-section="sites"] .ord-note').last()).toHaveText('The people come from each site\u2019s Watchful contacts and its Stages call list (193 people at 87 sites, cell numbers only, loaded Wed 9:40 AM). Up to 25 sites a send.');
+  await expect(tool.locator('.ord-quiet').last()).toHaveText('COS keeps the Stages call list (names and cell numbers) so it can text those people. It keeps no message text, and a send is logged only as who sent which standard message, to a number\u2019s last four digits, and when.');
   await tool.getByRole('button',{name:'Tech on the way',exact:true}).click();
   await tool.getByLabel('Find a site').fill('test yard');
   await tool.getByRole('button',{name:'Test Yard',exact:true}).click();
@@ -213,6 +214,7 @@ test('with no Stages list on COS the screen claims none, and an empty site says 
   const {app}=await mount(page);
   const tool=app.getByRole('region',{name:'Text customers',exact:true});
   await expect(tool.locator('[data-section="sites"] .ord-note').last()).toHaveText('The people come from each site\u2019s Watchful contacts. Up to 25 sites a send.');
+  await expect(tool.locator('.ord-quiet').last()).toHaveText('COS keeps no phone number and no message text: only who sent which standard message, to a number\u2019s last four digits, and when.');
   await tool.getByLabel('Find a site').fill('empty');
   await tool.getByRole('button',{name:'Empty Lot',exact:true}).click();
   await expect(tool.locator(`[data-site="${U(4)}"] .ord-note`)).toHaveText('Nobody is on file for this site, in Watchful or in Stages.');
