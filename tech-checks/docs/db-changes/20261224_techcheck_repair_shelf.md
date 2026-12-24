@@ -1,6 +1,6 @@
 # 2026-12-24 — IT can put a repaired unit back on the shelf
 
-Status: **NOT APPLIED.** Prepared with PR (step 2 of the Tech Check flow work); needs James's go.
+Status: **APPLIED** 24 Dec 2026 ~19:35 UTC (migration `techcheck_repair_done_v1`), on James's 'a' (1:33 PM CT). Screens: #1015.
 
 Project: Tech Check `goqrnolcvqnirjmzaeyk`
 SQL: `tech-checks/database-maintenance/techcheck-repair-done-v1.sql`

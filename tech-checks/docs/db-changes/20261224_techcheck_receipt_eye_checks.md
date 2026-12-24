@@ -1,6 +1,6 @@
 # 2026-12-24 — On a receipt, Service answers what eyes can see
 
-Status: **NOT APPLIED.** Prepared with PR (step 2 of the Tech Check flow work); needs James's go.
+Status: **APPLIED** 24 Dec 2026 ~19:35 UTC (migration `techcheck_receipt_eye_checks_v1`), on James's 'a' (1:33 PM CT). Screens: #1015.
 
 Project: Tech Check `goqrnolcvqnirjmzaeyk`
 SQL: `tech-checks/database-maintenance/techcheck-receipt-eye-checks-v1.sql`
