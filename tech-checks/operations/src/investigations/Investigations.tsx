@@ -6,7 +6,7 @@ import {Evidence, FootageSoFar} from './Evidence';
 import {SaveFile, fileName} from './saveFile';
 import {linkedCase,forgetLinkedCase} from './link';
 import {cosTime} from '../cosTime';
-import {caseSteps,shortPeriod,centralParts,counts,elapsed,workingSince,filterCases,filters,formProblem,glance,groupGaps,matchSites,quickPick,quicks,requestsFor,sitesWindow,typedUnit,type Filter,type Site,type StartForm} from './caseTools';
+import {caseSteps,compiledPoster,shortPeriod,centralParts,counts,elapsed,workingSince,filterCases,filters,formProblem,glance,groupGaps,matchSites,quickPick,quicks,requestsFor,sitesWindow,typedUnit,type Filter,type Site,type StartForm} from './caseTools';
 import {investigationsCSS} from './style';
 
 export type InvestigationHost={panel:HTMLElement;tab:HTMLButtonElement;leave:()=>void;notify:(message:string)=>void;
@@ -127,14 +127,25 @@ function Glance({item}:{item:Investigation}){
   return <dl className="iv-glance" aria-label="At a glance">{cells.map(([n,l])=><div key={l} className={n?undefined:'zero'}><dt>{n}</dt><dd>{l}</dd></div>)}</dl>;
 }
 
-function CompiledVideo({url}:{url:string}){
+// The compiled report plays filling the screen. An iPhone only offers its own full-screen player.
+function fillScreen(video:HTMLVideoElement){
+  try{
+    const doc=video.ownerDocument as Document & {webkitFullscreenElement?:Element};
+    if(doc.fullscreenElement || doc.webkitFullscreenElement) return;
+    const v=video as HTMLVideoElement & {webkitEnterFullscreen?:()=>void};
+    if(v.requestFullscreen) void v.requestFullscreen().catch(()=>v.webkitEnterFullscreen?.());
+    else v.webkitEnterFullscreen?.();
+  }catch{/* stays in the page */}
+}
+
+function CompiledVideo({url,poster}:{url:string;poster?:string}){
   const video=useRef<HTMLVideoElement>(null);
   const [initial]=useState(url);
   const [failed,setFailed]=useState(false);
   return <section className="iv-card iv-compiled" aria-label="Compiled video report">
     <h3>Watch compiled report</h3>
     <p className="iv-quiet">Start here for the assembled evidence. Review the timeline below for individual clips, stills and any gaps.</p>
-    <video ref={video} src={initial} controls playsInline preload="none" onError={()=>setFailed(true)} onPlay={e=>{const node=e.currentTarget;node.closest('.iv-body')?.querySelectorAll('video').forEach(other=>{if(other!==node)other.pause();});}} aria-label="Compiled report video"/>
+    <video ref={video} src={initial} poster={poster} controls playsInline preload="none" onError={()=>setFailed(true)} onPlay={e=>{const node=e.currentTarget;node.closest('.iv-body')?.querySelectorAll('video').forEach(other=>{if(other!==node)other.pause();});fillScreen(node);}} aria-label="Compiled report video"/>
     {failed && <p role="alert" className="iv-warning">Playback unavailable. Open the video file above or retry with the latest private link.</p>}
     <button type="button" className="iv-btn" onClick={()=>{const v=video.current;if(!v)return;if(v.src!==url||v.error)v.src=url;setFailed(false);v.play().catch(()=>setFailed(true));}}>Play compiled report</button>
   </section>;
@@ -181,7 +192,7 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
       </details>}
       {item.email && <details className="iv-fold"><summary>Private request & notes</summary><div className="iv-note">{displayText(item.email)}</div></details>}
     </section>
-    {file?.video && <CompiledVideo url={file.video}/>}
+    {file?.video && <CompiledVideo url={file.video} poster={compiledPoster(item.evidence)}/>}
     {!past && item.status!=='ready' && <Review {...props}/>}
     <Findings item={item}/>
     {hasMedia && <div ref={evidence} className="iv-anchor">{soFar?<FootageSoFar item={item} working={working}/>:<Evidence item={item}/>}</div>}

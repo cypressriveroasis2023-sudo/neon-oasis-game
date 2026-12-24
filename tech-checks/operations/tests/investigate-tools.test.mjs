@@ -155,3 +155,10 @@ test('a case shows where it is on the way to a decision, and its window in short
   assert.equal(shortPeriod({begin:at('2026-10-06T03:00:00Z'),end:at('2026-10-06T11:00:00Z')}),'Mon, Oct 5 · 10:00 PM – Tue, Oct 6 · 6:00 AM CT');
   assert.equal(shortPeriod({}),'');
 });
+
+test('the compiled report shows the first key moment before it plays',async()=>{
+  const {compiledPoster}=await import('../src/investigations/caseTools.ts');
+  assert.equal(compiledPoster([{at:'2026-10-06T10:00:00Z',still:'a'},{at:'2026-10-06T11:00:00Z',key:true,still:'c'},{at:'2026-10-06T10:30:00Z',key:true,still:'b'}]),'b');
+  assert.equal(compiledPoster([{at:'2026-10-06T10:30:00Z',still:'b'},{at:'2026-10-06T10:00:00Z',still:'a'},{at:'2026-10-06T09:00:00Z'}]),'a');
+  assert.equal(compiledPoster([]),undefined); assert.equal(compiledPoster(undefined),undefined);
+});

@@ -6,6 +6,7 @@ import {openTicketfreeReturns} from '../ticketfree-returns/host.js';
 import {deviceDraft, transferJpeg} from '../transfers/client.js';
 import {isPhoneSurface} from '../transfers/model.js';
 import {createDailySignoff, newSignature, signatureJpeg, hasSignatureInk} from '../service-signoff-ui.js';
+import {cosIcon} from '../cos-look/icons.js';
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 const button = (text, run, cls = 'tm-big') => { const b = node('button', text, cls); b.type = 'button'; b.addEventListener('click', run); return b; };
@@ -253,7 +254,7 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
   function photoStep(state, label, onNext) {
     const input = node('input'); input.type = 'file'; input.accept = 'image/*'; input.setAttribute('capture', 'environment'); input.className = 'tm-file';
     input.setAttribute('aria-label', label);
-    const take = node('label', '', 'tm-big tm-photo'); take.append(node('span', state.photos.length ? '📷 Take another photo' : '📷 Take photo'), input);
+    const take = node('label', '', 'tm-big tm-photo' + (state.photos.length ? ' tm-photo-took' : '')); take.append(cosIcon('photo'), node('span', state.photos.length ? 'Take another photo' : 'Take the photo'), input);
     input.addEventListener('change', async () => {
       if (busy) return; busy = true; tell('Saving the photo…');
       try {
@@ -359,7 +360,7 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
         body.append(node('p', 'Show the unit number in the photo.', 'tm-note'));
         const input = node('input'); input.type = 'file'; input.accept = 'image/*'; input.setAttribute('capture', 'environment'); input.className = 'tm-file';
         input.setAttribute('aria-label', 'Photo of ' + a.type + ' ' + a.tag);
-        const take = node('label', '', 'tm-big tm-photo'); take.append(node('span', 'Take the photo'), input);
+        const take = node('label', '', 'tm-big tm-photo'); take.append(cosIcon('photo'), node('span', 'Take the photo'), input);
         input.addEventListener('change', async () => {
           if (busy || !input.files.length) return; busy = true; tell('Saving the photo…');
           try {
@@ -600,7 +601,7 @@ function sync() {
   if (!target) return;
   if (!mounted?.isConnected || mounted.parentElement !== target) {
     mounted?.remove();
-    mounted = button('🚚 My truck', () => { closePanel?.(); closePanel = openMyTruck(s.c, {onChange: () => { lastCount = 0; void count(); }}); }, 'tm-launch');
+    mounted = button('My truck', () => { closePanel?.(); closePanel = openMyTruck(s.c, {onChange: () => { lastCount = 0; void count(); }}); }, 'tm-launch');
     mounted.dataset.cosMyTruck = '';
     mounted.addEventListener('techcheck:truck-task', e => {
       if (!['give', 'take', 'add', 'count'].includes(e.detail) || scope()?.id !== s.id) return;
@@ -620,13 +621,13 @@ async function count() {
     const due = await truckClient(s.c).countState().then(t => t.needed, () => false);
     if (b.dataset.cosTruckCount !== (due ? 'due' : 'no')) { b.dataset.cosTruckCount = due ? 'due' : 'no'; window.dispatchEvent(new CustomEvent('techcheck:truck-count', {detail: {actor: s.id, due}})); }
     const waiting = d.coming.length + d.fromIt.length, short = d.kinds.filter(k => k.have < k.required).length;
-    b.textContent = '🚚 My truck' + (due ? ' — count your truck' : waiting ? ' — ' + waiting + ' to sign for' : short ? ' — short ' + short : '');
+    b.textContent = 'My truck' + (due ? ' — count your truck' : waiting ? ' — ' + waiting + ' to sign for' : short ? ' — short ' + short : '');
     b.classList.toggle('tm-launch-alert', waiting > 0 || due);
   } catch { /* the button still opens; the screen shows the error */ }
   finally { counting = false; }
 }
 if (typeof document !== 'undefined') {
-  const css = node('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=truck-count-v1', import.meta.url).href; document.head.append(css);
+  const css = node('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=one-tap-20261224', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => { lastCount = 0; schedule(); });

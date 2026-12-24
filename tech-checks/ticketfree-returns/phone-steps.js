@@ -1,5 +1,5 @@
 import {itemName,itemReason,reasonLabel} from './batch-model.js?v=simple-20261020';
-import {INTAKE_CHECKS} from './model.js?v=multi-20261020';
+import {INTAKE_CHECKS,INTAKE_QUESTIONS,INTAKE_HINTS} from './model.js?v=one-tap-20261224';
 
 export const phoneReturnView=()=>window.matchMedia('(max-width: 900px)').matches;
 
@@ -40,7 +40,7 @@ export function serviceReturnSteps(root,{draft,data,mode,render,choose,goHome,ap
  const set=step=>{tell('');draft.phoneStep=step;render();};
  const step=items.length?(draft.phoneStep||'review'):'start';
  const selectNext=()=>choose(mode==='swap'&&!draft.pendingUsedKey?'used':'returned');
- const back=fn=>action(root,'Back',fn);
+ const back=fn=>{const b=action(root,'Back',fn);b.classList.add('cos-return-back');return b;};
  if(step==='start'){
   showTitle(root,mode==='swap'&&!used?'Which unit did you install?':'Which unit are you bringing back?',context);
   action(root,mode==='swap'&&!used?'Choose from my truck':'Choose equipment',selectNext,true);
@@ -126,13 +126,17 @@ export function intakeSteps(root,{draft,name,save,render,appendNotes,appendPhoto
   text(root,'p',[destination,draft.photos.length+' photo(s)',draft.notes].filter(Boolean).join(' · '));
   action(root,'Complete IT check-in',submit,true);
  }else{
+  // One tap per check, in the same words as the handoff desk: the question is the heading, Pass or Problem answers it and goes on.
   const [,label]=INTAKE_CHECKS[index-1];
-  showTitle(root,'Did this check pass?',name+' · '+label);
-  for(const [choice,result] of [['Pass / not applicable',true],['Issue found',false]]){
-   const b=action(root,choice,()=>{draft.checks[key]=result;if(!result&&draft.disposition==='ready')draft.disposition='';next();});
+  showTitle(root,INTAKE_QUESTIONS[key]||label,name+' · check '+index+' of '+INTAKE_CHECKS.length);
+  const two=document.createElement('div');two.className='cos-return-two';two.setAttribute('role','group');two.setAttribute('aria-label',INTAKE_QUESTIONS[key]||label);root.append(two);
+  for(const [choice,result] of [['Pass',true],['Problem',false]]){
+   const b=action(two,choice,()=>{draft.checks[key]=result;if(!result&&draft.disposition==='ready')draft.disposition='';next();});
+   b.classList.add(result?'cos-return-yes':'cos-return-no');
    if(typeof draft.checks[key]==='boolean')b.setAttribute('aria-pressed',String(draft.checks[key]===result));
   }
+  if(INTAKE_HINTS[key])text(root,'small',INTAKE_HINTS[key]).className='cos-return-hint';
  }
- if(index>0)action(root,'Back',()=>go(keys[index-1]));
+ if(index>0)action(root,'Back',()=>go(keys[index-1])).classList.add('cos-return-back');
  root.append(reset());
 }

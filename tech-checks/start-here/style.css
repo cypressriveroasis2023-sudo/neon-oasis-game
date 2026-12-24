@@ -313,3 +313,17 @@ html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos,.sh
 html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos,.sh-head>button.sh-cos{display:inline-flex!important;align-items:center!important;gap:7px!important}
 html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos .cl-ico,.sh-head>button.sh-cos .cl-ico{width:18px!important;height:18px!important;min-width:0!important;background:none!important;box-shadow:none!important;border:0!important;padding:0!important}
 html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos .cl-ico svg,.sh-head>button.sh-cos .cl-ico svg{width:16px!important;height:16px!important;stroke:#fff!important}
+
+/* Service phone home (24 Dec 2026, James: easy for the techs): the tiles are the home, so the top is one slim line (who is
+   signed in, Refresh, Sign Out) and all four tiles are on the first screen. Only for a one-role account on a phone while the
+   tiles are showing; the Owner keeps the role tabs, and Offline still says so. Nothing is removed from the page. */
+@media (max-width:900px){
+  html body #appView.singleRoleView:has(>#view-svc:not(.hidden) [data-cos-start-here])>.mobileTop{padding:8px 12px!important;margin:0 0 10px!important}
+  html body #appView.singleRoleView:has(>#view-svc:not(.hidden) [data-cos-start-here])>.mobileTop>:is(.hero,.techStatusRow,.tabs.mainRoleTabs){display:none!important}
+  html body #appView.singleRoleView:has(>#view-svc:not(.hidden) [data-cos-start-here])>.mobileTop>.accountbar{display:flex!important;align-items:center!important;justify-content:space-between!important;flex-wrap:nowrap!important;gap:8px!important;margin:0!important;padding:0!important;background:none!important;border:0!important;box-shadow:none!important}
+  html body #appView.singleRoleView:has(>#view-svc:not(.hidden) [data-cos-start-here])>.mobileTop>.accountbar>div:first-child{flex:1 1 auto!important;min-width:0!important;padding:0!important;display:flex!important;align-items:center!important;gap:8px!important;flex-wrap:wrap!important}
+  html body:not(.offlineMode) #appView.singleRoleView:has(>#view-svc:not(.hidden) [data-cos-start-here])>.mobileTop #syncStatus{display:none!important}
+  html body #appView.singleRoleView:has(>#view-svc:not(.hidden) [data-cos-start-here])>.mobileTop>.accountbar>.accountActions{flex:0 0 auto!important;flex-wrap:nowrap!important;margin:0!important;gap:6px!important}
+  html body #appView.singleRoleView:has(>#view-svc:not(.hidden) [data-cos-start-here])>.mobileTop>.accountbar .accountActions button{min-height:40px!important;padding:6px 12px!important}
+}
+
