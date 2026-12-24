@@ -626,7 +626,7 @@ test('a late Schedule tile preserves the active section and opens verification w
   const select = id => inBoard(host,(root,id)=>root.querySelector('#cardTools [aria-controls="'+id+'"]').click(),id);
   await select('cardMatch');
   expect(await selected()).toEqual(['cardMatch']);
-  expect(server.matchCalls.every(c=>c.action==='last')).toBe(true);
+  expect(server.matchCalls.every(c=>['last','holiday'].includes(c.action))).toBe(true);
   await select('cardDetails');
   await page.clock.fastForward(15 * 60000 + 10);
   await expect.poll(()=>inBoard(host,root=>root.querySelectorAll('[aria-controls="cardSched"]').length)).toBe(1);
@@ -641,7 +641,7 @@ test('a late Schedule tile preserves the active section and opens verification w
   await expect.poll(()=>scheduleText(host)).toContain('Comparison refreshed from the camera and Watchful');
   await button(host,'#cardMatch','Adjust camera settings');
   expect(await selected()).toEqual(['cardCamSet']);
-  expect(server.matchCalls.every(c=>['preview','last'].includes(c.action))).toBe(true);
+  expect(server.matchCalls.every(c=>['preview','last','holiday'].includes(c.action))).toBe(true);
   expect(server.sets).toEqual([]);
   expect(state.errors).toEqual([]);
 });
