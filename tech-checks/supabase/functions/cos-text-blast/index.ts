@@ -24,8 +24,8 @@
 // loaded from Becklar's Stages Site Contacts report: cell numbers only), read here by cos_text_stages_people_v1.
 // The only calls out are GETs to Watchful, GET /api/v2/numbers and POST /api/v2/sms at Dialpad.
 import { signIn } from '../cos-sd-check/watchful.ts';
-import { allowed, CAMPAIGN_FROM, campaignPeople, campaignSites, campaignText, e164, finalText, MAX_TEXTS, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem,
-  type CampaignSite, type CampaignState, type Profile, type Source } from './rules.ts';
+import { allowed, CAMPAIGN_FROM, campaignPeople, campaignSites, campaignText, practiceText, e164, finalText, MAX_TEXTS, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem,
+  type CampaignSite, type CampaignSiteResult, type CampaignState, type Profile, type Source } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ADMIN = 'https://api.admin.watchful.cloud/', TENANT = 'fa90f66b-5a94-4dbd-a26e-ff892de0633e', CUSTOMER = '2d635ff8-7d20-40be-a497-be09c7a635ab';
@@ -156,6 +156,21 @@ async function campaign(request: Request, ask: Extract<ReturnType<typeof readReq
       const r = await dialpad('POST', 'sms', '', { from_number: from, to_numbers: [to], text });
       return reply(request, r.ok ? { ok: true, test: { sent: true, last4: to.slice(-4), site: site.label } } : { ok: false, error: `Dialpad answered ${r.status}: ${await said(r)}`.slice(0, 200) });
     } catch { return reply(request, { ok: false, error: 'Dialpad did not answer. The test may still have gone.' }); }
+  }
+  if (ask.practice) {
+    // A practice run: each site's real link goes to the Owner's own test number and to nobody else. No site's people are
+    // read, nothing is claimed or logged, and quiet hours do not apply (it is his own phone, as with a test).
+    const to = await testNumber();
+    if (!to) return reply(request, { ok: false, error: 'No test number is set on COS.' }, 409);
+    const sites: CampaignSiteResult[] = [];
+    for (const site of ask.sites) {
+      try {
+        const r = await dialpad('POST', 'sms', '', { from_number: from, to_numbers: [to], text: practiceText(ask.kind, ask.holiday, ask.answerBy, site) });
+        if (!r.ok) return reply(request, { ok: false, error: `Dialpad answered ${r.status}: ${await said(r)}`.slice(0, 200) });
+      } catch { return reply(request, { ok: false, error: 'Dialpad did not answer. The practice text may still have gone.' }); }
+      sites.push({ id: site.id, label: site.label, unread: false, people: 1, texted: 1, off: 0, failed: 0, waiting: 0 });
+    }
+    return reply(request, { ok: true, quiet: false, practice: true, sent: sites.length, sites });
   }
   if (quiet()) return reply(request, { ok: true, quiet: true, sent: 0, sites: [] });
   const pad = await numbers();

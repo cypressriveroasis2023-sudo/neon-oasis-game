@@ -70,10 +70,12 @@
     main.appendChild(el('h1',{text:'Holiday camera monitoring'}));
     main.appendChild(el('div',{'class':'site',text:'Site: '+r.site}));
     if(r.test)main.appendChild(el('div',{'class':'msg bad',role:'note',text:'TEST LINK: this page works like the real one, but nothing you send here is saved.'}));
+    if(r.practice)main.appendChild(el('div',{'class':'msg bad',role:'note',text:'PRACTICE RUN: this is the Cameras Onsite test site. Your answer is saved and switches the lab unit only. Pick Closed to see the cameras switch, or No change.'}));
     if(r.over){main.appendChild(el('p',{text:'This holiday has passed. Thank you.'}));return;}
     main.appendChild(el('p',{text:'Pick one option for your site. Please choose by '+day(h.answer_by)+'. Times are your site\u2019s local time, and your normal schedule comes back on its own after the holiday.'}));
     if(r.answer){main.appendChild(el('p',{'class':'prev',text:'Your current answer: '+r.answer.text+'. You can change it below.'}));}
     var opts=[['normal','No change','Keep your normal schedule'],['closed','Closed for '+h.name,'24-hour monitoring '+when(h.start)+' through '+when(h.end)],['custom','Different days or times','Pick when you close and when you are back to work']];
+    if(r.practice)opts.pop();   // a practice runs on its own short clock
     var buttons={};
     var times=el('div',{'class':'times'},[
       el('label',{'for':'from',text:'We close'}),el('input',{id:'from',type:'datetime-local',value:h.start.slice(0,16)}),

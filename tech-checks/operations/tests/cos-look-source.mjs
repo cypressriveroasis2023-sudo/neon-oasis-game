@@ -60,7 +60,7 @@ export function beforeCosLookSource(name,source){
    ["      <MoreBack active={active} navigate={navigate} show={!fleetOnly&&!dailyOnly}/>\n",""],
    // Holiday calendar (20 Dec 2026, James: "an area with a calendar where we can set holidays through out the year"): its import, its description and the one line that draws it.
    ["import HolidayCalendar from './HolidayCalendar';\n",""],
-   ["  Holidays:'Holidays through the year: customer emails after your OK, then Watchful and the cameras by themselves.',\n",""],
+   ["  Holidays:'Holidays through the year: customer texts or emails after your OK, then Watchful and the cameras by themselves.',\n",""],
    ["        :active==='Holidays'?<HolidayCalendar owner={session?.role==='Owner'}/>\n",""],
    // Needs you (23 Dec 2026, James: "let's do all upgrades", one list of everything waiting on him): its import, its description and the one line that draws it.
    ["import NeedsYouDesk from './NeedsYouDesk';\n",""],

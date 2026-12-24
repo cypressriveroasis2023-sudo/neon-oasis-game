@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays, chicagoToUtcMs, chicagoDay, defaultsFor, labelFor, whenText, windowText, checkHoliday, stepsFor } from './rules.ts';
+import { applyHeld, chicagoLocal, practiceName, practiceSteps, practiceTimes } from './rules.ts';
 
 test('Central time: winter is UTC-6, summer is UTC-5', () => {
   assert.equal(new Date(chicagoToUtcMs('2026-12-24T18:00:00')).toISOString(), '2026-12-25T00:00:00.000Z');
@@ -204,4 +205,62 @@ test('after a text run: texted sites are done, sites with nobody to text get the
   assert.deepEqual(none.done, []);
   assert.deepEqual(none.email, ['No link']);
   assert.equal(none.wait.length, 6);
+});
+
+test('a practice run: its dates are minutes from now, in Central time, and its name is its own', () => {
+  const now = Date.parse('2026-12-24T06:05:20Z');           // Thu Dec 24, 12:05 AM Central
+  assert.equal(chicagoLocal(now), '2026-12-24T00:05:00');
+  assert.deepEqual(practiceTimes(now), { holiday_date: '2026-12-24', send_on: '2026-12-24', reminder_on: '2026-12-24', answer_by: '2026-12-24',
+    start_local: '2026-12-24T00:35:00', end_local: '2026-12-24T01:20:00' });
+  assert.equal(practiceName(now), 'Practice Dec 24, 12:05 AM');
+  assert.equal(labelFor(practiceName(now), '2026-12-24'), 'practice_dec_24_12_05_am_2026');
+  // Late evening: the window runs past midnight and summer time is handled.
+  const late = Date.parse('2027-07-05T04:50:00Z');           // Sun Jul 4, 11:50 PM Central (CDT)
+  assert.equal(practiceTimes(late).start_local, '2027-07-05T00:20:00');
+  assert.equal(practiceTimes(late).answer_by, '2027-07-04');
+  assert.equal(chicagoToUtcMs(practiceTimes(late).start_local), late + 30 * 60_000);
+  assert.equal(practiceName(Date.parse('2026-12-24T19:00:00Z')), 'Practice Dec 24, 1:00 PM');
+});
+
+test('a practice run: text, answer, Watchful, cameras on, cameras back, reports, closed, in about an hour and a half', () => {
+  const t0 = Date.parse('2026-12-24T06:05:00Z'), M = 60_000;
+  const tm = practiceTimes(t0), first = chicagoToUtcMs(tm.start_local), last = chicagoToUtcMs(tm.end_local);
+  const base = { label: 'practice_x', name: 'Practice', ...tm, status: 'planned', legacy: false, cameras_on: true, practice: true, channel: 'text',
+    prepared_at: 'x', notified_ready_at: null, approved_at: null, sent_at: null, reminded_at: null, snapshot_at: null, apply_report_at: null, restore_report_at: null };
+  // Made but never started: no ready notice, no text; closed a day later.
+  assert.deepEqual(stepsFor(base, t0 + 5 * M, first, last, 0), []);
+  assert.deepEqual(stepsFor(base, last + 25 * 3600_000, first, last, 0), ['done']);
+  const ok = { ...base, status: 'approved', approved_at: 'x' };
+  assert.deepEqual(stepsFor(ok, t0 + 1 * M, first, last, 0), ['send'], 'a text that failed at the tap is tried again');
+  const sent = { ...ok, sent_at: new Date(t0).toISOString() };
+  assert.deepEqual(stepsFor(sent, t0 + 4 * M, first, last, 0), ['digest', 'snapshot'], 'the normal Watchful schedule is saved at once');
+  assert.deepEqual(stepsFor(sent, t0 + 14 * M, first, last, 0), ['remind', 'digest', 'snapshot'], 'no answer in 10 minutes: the reminder text');
+  const snap = { ...sent, snapshot_at: 'x' };
+  // Answered Closed: Watchful and the cameras from the next step on (the writer itself waits for start minus 30 min).
+  assert.deepEqual(stepsFor(snap, t0 + 6 * M, first, last, 1), ['digest', 'watchful', 'cameras']);
+  assert.deepEqual(stepsFor(snap, first + 2 * M, first, last, 1), ['digest', 'watchful', 'cameras', 'report_apply']);
+  const on = { ...snap, apply_report_at: 'x' };
+  assert.deepEqual(stepsFor(on, last + 5 * M, first, last, 1), ['digest', 'cameras'], 'after the end only the cameras, to put them back');
+  assert.deepEqual(stepsFor(on, last + 20 * M, first, last, 1, false), ['digest', 'cameras'], 'not back yet: no final report yet');
+  assert.deepEqual(stepsFor(on, last + 20 * M, first, last, 1, true), ['digest', 'cameras', 'report_restore']);
+  assert.deepEqual(stepsFor(on, last + 50 * M, first, last, 1, false), ['digest', 'cameras', 'report_restore'], 'after 45 minutes the report goes and says what is not back');
+  const rep = { ...on, restore_report_at: 'x' };
+  assert.deepEqual(stepsFor(rep, last + 50 * M, first, last, 1, false), ['digest', 'cameras'], 'a camera still on 24/7 keeps the practice open so it is put back');
+  assert.deepEqual(stepsFor(rep, last + 50 * M, first, last, 1, true), ['digest', 'cameras', 'done']);
+  assert.ok(stepsFor(rep, last + 13 * 3600_000, first, last, 1, false).includes('done'), 'closed after 12 hours whatever happened');
+  // Never answered: nothing to switch, closed soon after the end.
+  assert.deepEqual(stepsFor(snap, last + 20 * M, first, last, 0, true), ['digest', 'done']);
+  // An ordinary holiday is untouched by any of this.
+  assert.deepEqual(practiceSteps({ ...base, prepared_at: null }, t0, first, last, 0), ['prepare']);
+  assert.deepEqual(stepsFor({ ...sent, practice: false }, t0 + 4 * M, first, last, 0), ['remind', 'digest'], 'the same dates without the practice mark follow the ordinary rules');
+});
+
+test('the apply phase is left out while a closed site is in its last half hour', () => {
+  const end = Date.parse('2027-05-31T12:00:00Z'), M = 60_000;
+  assert.equal(applyHeld([end], end - 31 * M), false);
+  assert.equal(applyHeld([end], end - 30 * M), true);
+  assert.equal(applyHeld([end], end - 1 * M), true);
+  assert.equal(applyHeld([end], end), false, 'after the end the writer no longer applies anyway');
+  assert.equal(applyHeld([end + 3 * 3600_000, end], end - 10 * M), true, 'any one site is enough');
+  assert.equal(applyHeld([], end), false);
 });
