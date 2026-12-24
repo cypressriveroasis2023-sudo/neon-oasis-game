@@ -19,12 +19,22 @@
 //             called again with the same request until every site is done; nobody is texted twice.
 //   test      one text of the message to the Owner's own test number (kept in Tech Check, read by cos_text_test_number_v1), so he can see
 //             what a customer would get. The request cannot name a number. Not counted, not kept.
-// COS keeps no message text. Sends and the off-the-list list keep a number only as a keyed hash plus its last four
+//   replies / reply_done / replies_on / replies_off   reading what customers text back (James, 24 Dec 2026: "you can get
+//             it to work with cos so that it reads it and then updates the schedules on cameras and accounts when they
+//             reply on or before the due date"). replies_on makes a Dialpad webhook and an incoming-SMS subscription
+//             that post to this function's /inbound path, signed with a secret kept in the vault.
+//   /inbound  (no sign-in: Dialpad's signature is the key) one incoming text. A reply of 1 or 2 from a person the
+//             Holiday calendar texted about ONE site, on or before the last day to answer, is saved through the answer
+//             page's own save (holiday-cal answer_save), and one text goes back saying what COS understood. STOP takes
+//             the number off the list. Everything else is kept for the Owner to read.
+// COS keeps no words of what it sends. It keeps the words of a reply for 30 days. Sends and the off-the-list list keep a number only as a keyed hash plus its last four
 // digits. The one place customer numbers are kept is the Stages call list (Tech Check app_private.text_stages_contacts,
 // loaded from Becklar's Stages Site Contacts report: cell numbers only), read here by cos_text_stages_people_v1.
-// The only calls out are GETs to Watchful, GET /api/v2/numbers and POST /api/v2/sms at Dialpad.
+// The only calls out are GETs to Watchful; at Dialpad GET /api/v2/numbers, POST /api/v2/sms, and making or removing its
+// own webhook and SMS subscription; and holiday-cal's answer_save.
 import { signIn } from '../cos-sd-check/watchful.ts';
 import { allowed, CAMPAIGN_FROM, campaignPeople, campaignSites, campaignText, practiceText, e164, finalText, MAX_TEXTS, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem,
+  confirmText, dialpadId, lineTarget, planReply, readAsks, readSmsEvent, verifyEvent,
   type CampaignSite, type CampaignSiteResult, type CampaignState, type Profile, type Source } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -99,12 +109,15 @@ async function sites(): Promise<{ id: string; name: string }[]> {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Dialpad, fenced: GET numbers and POST sms only. */
-async function dialpad(method: 'GET' | 'POST', path: 'numbers' | 'sms', query = '', body?: unknown): Promise<Response> {
+/** Dialpad, fenced: GET numbers, POST sms, and making or removing COS's own webhook and incoming-SMS subscription. */
+const DIALPAD_PATHS = /^(GET numbers|POST sms|POST webhooks|DELETE webhooks\/\d{1,24}|POST subscriptions\/sms|DELETE subscriptions\/sms\/\d{1,24})$/;
+async function dialpad(method: 'GET' | 'POST' | 'DELETE', path: string, query = '', body?: unknown): Promise<Response> {
   const key = dialpadKey();
   if (!key) throw new Error('no key');
+  if (!DIALPAD_PATHS.test(method + ' ' + path)) throw new Error('blocked path');
+  // A body given as a string is sent as written: Dialpad's ids are longer than a JavaScript number holds exactly.
   return await fetch(DIALPAD + path + query, { method, redirect: 'error', signal: AbortSignal.timeout(20000),
-    headers: { Authorization: 'Bearer ' + key, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    headers: { Authorization: 'Bearer ' + key, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined });
 }
 async function numbers(): Promise<{ ready: boolean; numbers: { number: string; label: string }[]; error?: string }> {
   if (!dialpadKey()) return { ready: false, numbers: [], error: 'The Dialpad key is not on COS yet (Tech Check secret DIALPAD_API_KEY).' };
@@ -147,6 +160,12 @@ const CAMPAIGN_MS = 60_000;
  *  claimed is never texted twice, and what is left is reported as waiting. */
 async function campaign(request: Request, ask: Extract<ReturnType<typeof readRequest>, { action: 'campaign' }>): Promise<Response> {
   const from = e164(Deno.env.get('COS_TEXT_FROM') ?? '') ?? CAMPAIGN_FROM;
+  // Reply reading. A customer is told they can answer by text only once a reply has arrived WITH its words (proven);
+  // a practice, on the Owner's own phone, says so as soon as reply reading is on, which is how it gets proven.
+  const rs = ask.label ? await rpc('cos_text_reply_settings_v1', {}).catch(() => null) : null;
+  const replyOn = rs?.enabled === true, replyProven = replyOn && !!rs?.proven_at;
+  const asked = (person: { hash: string; number: string; name?: string }, sites: { label: string }[], practice: boolean) => !ask.label ? null
+    : rpc('cos_text_reply_asks_v1', { p_rows: sites.map((s) => ({ hash: person.hash, last4: person.number.slice(-4), name: person.name ?? '', label: ask.label, site: s.label, sites: sites.length, practice })) }).catch(() => null);
   if (ask.test) {
     // One text of the first site's form to the Owner's own test number. Its link is a test link: it saves nothing.
     const to = await testNumber();
@@ -165,7 +184,9 @@ async function campaign(request: Request, ask: Extract<ReturnType<typeof readReq
     const sites: CampaignSiteResult[] = [];
     for (const site of ask.sites) {
       try {
-        const r = await dialpad('POST', 'sms', '', { from_number: from, to_numbers: [to], text: practiceText(ask.kind, ask.holiday, ask.answerBy, site) });
+        // Who was asked is written first, so a reply that comes back within the second is still matched.
+        if (replyOn) await asked({ hash: await hashOf(to), number: to, name: 'Practice (your phone)' }, [site], true);
+        const r = await dialpad('POST', 'sms', '', { from_number: from, to_numbers: [to], text: practiceText(ask.kind, ask.holiday, ask.answerBy, site, replyOn) });
         if (!r.ok) return reply(request, { ok: false, error: `Dialpad answered ${r.status}: ${await said(r)}`.slice(0, 200) });
       } catch { return reply(request, { ok: false, error: 'Dialpad did not answer. The practice text may still have gone.' }); }
       sites.push({ id: site.id, label: site.label, unread: false, people: 1, texted: 1, off: 0, failed: 0, waiting: 0 });
@@ -195,7 +216,10 @@ async function campaign(request: Request, ask: Extract<ReturnType<typeof readReq
     const finish = (state: string, error: string | null) => rpc('cos_text_finish_v1', { p_request: ask.request, p_hash: q.person.hash, p_state: state, p_error: error }).catch(() => null);
     try {
       // One text per person: to_numbers always holds one number, so nobody lands in a group text.
-      const r = await dialpad('POST', 'sms', '', { from_number: from, to_numbers: [q.person.number], text: campaignText(ask.kind, ask.holiday, ask.answerBy, q.sites) });
+      // Who was asked is written before the text goes (a reply can come back within the second). A person with one
+      // site may answer by text; a person with several gets the links only, and a reply from them goes to the Owner.
+      if (replyOn) await asked(q.person, q.sites, false);
+      const r = await dialpad('POST', 'sms', '', { from_number: from, to_numbers: [q.person.number], text: campaignText(ask.kind, ask.holiday, ask.answerBy, q.sites, replyProven && q.sites.length === 1) });
       if (r.ok) { row.state = 'sent'; sent += 1; await finish('sent', null); }
       else {
         const error = `Dialpad answered ${r.status}: ${await said(r)}`.slice(0, 200);
@@ -211,7 +235,118 @@ async function campaign(request: Request, ask: Extract<ReturnType<typeof readReq
   return reply(request, { ok: true, quiet: false, sent, stopped: stopped || undefined, sites: campaignSites(ask.sites, people, done) });
 }
 
+const campaignLine = () => e164(Deno.env.get('COS_TEXT_FROM') ?? '') ?? CAMPAIGN_FROM;
+const REPLY_ACTOR = '00000000-0000-4000-8000-0000000c05cb';   // a text reply, for the off-the-list record (no person pressed anything)
+const ack = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+
+/** Saves a text answer the way the answer page does: through holiday-cal's own answer_save, so every rule there holds
+ *  (the holiday is still scheduled, the site is still on its list, Watchful is told at once). */
+async function saveAnswer(token: string, choice: 'closed' | 'normal', last4: string): Promise<{ ok: true; saved: string } | { ok: false; error: string }> {
+  try {
+    const r = await fetch(URL_ + '/functions/v1/holiday-cal', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: ANON || SERVICE }, signal: AbortSignal.timeout(30000),
+      body: JSON.stringify({ action: 'answer_save', t: token, choice, name: `Text reply (number ending ${last4})`, note: 'Answered by text' }) });
+    const j = await r.json().catch(() => null);
+    return r.ok && j?.ok === true && j.test !== true ? { ok: true, saved: String(j.saved ?? '').slice(0, 200) } : { ok: false, error: String(j?.error ?? `The holiday calendar answered ${r.status}.`).slice(0, 200) };
+  } catch { return { ok: false, error: 'The holiday calendar did not answer. The reply was not saved.' }; }
+}
+
+/** One incoming text from Dialpad. Nothing is done unless Dialpad's signature is right and reply reading is on. */
+async function inbound(request: Request): Promise<Response> {
+  if (request.method !== 'POST') return ack({ error: 'Use POST.' }, 405);
+  if (!URL_ || !SERVICE) return ack({ error: 'unavailable' }, 503);
+  let raw = '';
+  try { raw = (await request.text()).trim(); } catch { return ack({ error: 'unread' }, 400); }
+  if (!raw || raw.length > 20000) return ack({ error: 'unread' }, 400);
+  if (raw.startsWith('"')) { try { raw = String(JSON.parse(raw)); } catch { /* as sent */ } }
+  let secret = '';
+  try { const v = await rpc('cos_text_reply_secret_v1', {}); secret = typeof v === 'string' ? v : ''; } catch { return ack({ error: 'unavailable' }, 503); }
+  if (!secret) return ack({ error: 'Reply reading is not set up.' }, 503);
+  const event = readSmsEvent(await verifyEvent(raw, secret));
+  if (!event) return ack({ error: 'Not signed by Dialpad, or not a text.' }, 401);
+  // Only a reply sent to the line the holiday texts go from is read. A text to anyone else's Dialpad line is none of
+  // COS's business: it is dropped here, unread and unsaved.
+  if (event.direction !== 'inbound' || !event.from || !event.lines.includes(campaignLine())) return ack({ ok: true, ignored: true });
+  const settings = await rpc('cos_text_reply_settings_v1', {}).catch(() => null);
+  if (settings?.enabled !== true) return ack({ ok: true, ignored: true });
+  const hash = await hashOf(event.from), last4 = event.from.slice(-4);
+  let id: unknown;
+  try { id = await rpc('cos_text_reply_claim_v1', { p_event: event.id, p_hash: hash, p_last4: last4, p_line4: event.to ? event.to.slice(-4) : null, p_body: event.text }); } catch { return ack({ error: 'unavailable' }, 503); }
+  if (typeof id !== 'number') return ack({ ok: true, seen: true });   // Dialpad sent it before, or one number is flooding
+  const finish = (kind: string, a: { person: string; label: string; site: string } | null, choice: string | null, result: string) =>
+    rpc('cos_text_reply_finish_v1', { p_id: id, p_kind: kind, p_person: a?.person ?? '', p_label: a?.label ?? '', p_site: a?.site ?? '', p_choice: choice ?? '', p_result: result }).catch(() => null);
+  try {
+    if (event.text == null) {
+      await finish('wordless', null, null, 'Dialpad sent this reply without its words. Make the Dialpad key with Message content export, then turn reply reading off and on.');
+      return ack({ ok: true });
+    }
+    const plan = planReply(event.text, readAsks(await rpc('cos_text_reply_open_v1', { p_hash: hash })));
+    if (plan.kind === 'stop') {
+      const off = await rpc('cos_text_optout_set_v1', { p_hash: hash, p_last4: last4, p_label: plan.ask?.person ? `${plan.ask.person} \u00b7 ${plan.ask.site}`.slice(0, 120) : 'Replied STOP', p_reason: 'Replied STOP by text', p_on: true, p_actor: REPLY_ACTOR, p_name: 'Text reply' }).catch(() => null);
+      await finish(off?.ok ? 'stop' : 'refused', plan.ask, null, off?.ok ? plan.result : 'Asked to stop, but COS could not save it. Take this number off the list by hand.');
+    } else if (plan.kind !== 'answer') await finish(plan.kind, plan.ask, null, plan.result);
+    else {
+      const saved = await saveAnswer(plan.ask.token, plan.choice, last4);
+      if (!saved.ok) await finish('refused', plan.ask, plan.choice, `Not saved: ${saved.error}`);
+      else {
+        await finish('answer', plan.ask, plan.choice, saved.saved);
+        // One text back, so the person sees what COS understood. Never to a number that is off the list.
+        const off = await rpc('cos_text_optouts_v1', {}).then((l) => Array.isArray(l) && l.some((o) => o?.hash === hash), () => true);
+        if (!off) {
+          const line = campaignLine();
+          const sent = await dialpad('POST', 'sms', '', { from_number: line, to_numbers: [event.from], text: confirmText({ site: plan.ask.site, holiday: plan.ask.holiday, answerBy: plan.ask.answerBy }, plan.choice, saved.saved) }).then((r) => r.ok, () => false);
+          await rpc('cos_text_reply_confirm_v1', { p_id: id, p_confirm: sent ? 'sent' : 'failed' }).catch(() => null);
+        }
+      }
+    }
+  } catch { await finish('refused', null, null, 'COS could not finish reading this reply. Read it and handle it by hand.'); }
+  return ack({ ok: true });
+}
+
+/** Removes the webhook and subscription COS made at Dialpad, if any. A failure is not fatal: a later turn-on replaces them. */
+async function dropHook(settings: { webhook_id?: unknown; subscription_id?: unknown } | null): Promise<void> {
+  const sub = typeof settings?.subscription_id === 'string' && /^\d{1,24}$/.test(settings.subscription_id) ? settings.subscription_id : '';
+  const hook = typeof settings?.webhook_id === 'string' && /^\d{1,24}$/.test(settings.webhook_id) ? settings.webhook_id : '';
+  if (sub) await dialpad('DELETE', 'subscriptions/sms/' + sub).then((r) => r.body?.cancel(), () => null);
+  if (hook) await dialpad('DELETE', 'webhooks/' + hook).then((r) => r.body?.cancel(), () => null);
+}
+/** Turns reply reading on: a new signing secret, a webhook at Dialpad that posts to /inbound, and a subscription to incoming texts. */
+async function repliesOn(name: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!dialpadKey()) return { ok: false, error: 'The Dialpad key is not on COS yet.' };
+  if (!URL_.startsWith('https://')) return { ok: false, error: 'COS has no public address for Dialpad to post to.' };
+  await dropHook(await rpc('cos_text_reply_settings_v1', {}).catch(() => null));
+  const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const hook = await dialpad('POST', 'webhooks', '', { hook_url: URL_ + '/functions/v1/cos-text-blast/inbound', secret });
+  if (!hook.ok) return { ok: false, error: `Dialpad answered ${hook.status} when asked for the webhook: ${await said(hook)}`.slice(0, 220) };
+  const hookId = dialpadId(await hook.text());
+  if (!hookId) return { ok: false, error: 'Dialpad made the webhook but did not say its id.' };
+  // Ask Dialpad for the office line's incoming texts only, when it says who that line belongs to. Either way /inbound
+  // drops a text that was not sent to that line.
+  let target: { type: string; id: string } | null = null;
+  try {
+    for (let page = 0, cursor = ''; page < 6 && !target; page += 1) {
+      const r = await dialpad('GET', 'numbers', '?limit=200' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (!r.ok) break;
+      const text = await r.text();
+      target = lineTarget(text, campaignLine());
+      cursor = /"cursor"\s*:\s*"([^"]{1,400})"/.exec(text)?.[1] ?? '';
+      if (!cursor) break;
+    }
+  } catch { /* the whole company's texts, filtered at /inbound */ }
+  const sub = await dialpad('POST', 'subscriptions/sms', '', `{"direction":"inbound","enabled":true,"endpoint_id":${hookId}${target ? `,"target_type":"${target.type}","target_id":${target.id}` : ''}}`);
+  const subBody = sub.ok ? await sub.text() : '', subId = dialpadId(subBody);
+  if (!sub.ok || !subId) {
+    const why = sub.ok ? 'did not say the subscription\u2019s id' : `answered ${sub.status}: ${await said(sub)}`;
+    await dropHook({ webhook_id: hookId });
+    return { ok: false, error: `Dialpad ${why}. Reply reading is still off.`.slice(0, 220) };
+  }
+  const set = await rpc('cos_text_reply_settings_set_v1', { p_enabled: true, p_webhook: hookId, p_subscription: subId, p_secret: secret, p_name: name }).catch(() => null);
+  if (set?.ok !== true) { await dropHook({ webhook_id: hookId, subscription_id: subId }); return { ok: false, error: 'COS could not save the setting. Reply reading is still off.' }; }
+  return { ok: true };
+}
+
 Deno.serve(async (request) => {
+  // Dialpad's incoming-text events: no sign-in, the signature is the key.
+  if (new URL(request.url).pathname.replace(/\/+$/, '').endsWith('/inbound')) return await inbound(request);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
   if (request.method !== 'POST') return reply(request, { error: 'Use POST.' }, 405);
   if (!URL_ || !SERVICE) return reply(request, { error: 'Texting is unavailable.' }, 503);
@@ -242,8 +377,25 @@ Deno.serve(async (request) => {
       const [pad, list, off, recent, mine, stages] = await Promise.all([
         numbers(), sites().then((s) => ({ sites: s }), (e) => ({ error: String((e as Error).message).slice(0, 120) })),
         rpc('cos_text_optouts_v1', {}), rpc('cos_text_recent_v1', {}), testNumber(), rpc('cos_text_stages_summary_v1', {}).catch(() => null)]);
+      // What customers texted back (null until the reply tables exist: the screen then shows nothing about replies).
+      const replies = await rpc('cos_text_replies_v1', {}).catch(() => null);
       return reply(request, { ok: true, dialpad: pad, sites: 'sites' in list ? list.sites : null, sitesError: 'error' in list ? list.error : undefined,
-        templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS }, test: mine ? { last4: mine.slice(-4) } : null, stages });
+        templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS }, test: mine ? { last4: mine.slice(-4) } : null, stages, replies });
+    }
+
+    if (ask.action === 'replies') return reply(request, { ok: true, replies: await rpc('cos_text_replies_v1', {}) });
+    if (ask.action === 'reply_done') {
+      const done = await rpc('cos_text_reply_handle_v1', { p_id: ask.id, p_name: who.p_name });
+      return reply(request, { ok: true, done: done === true, replies: await rpc('cos_text_replies_v1', {}) });
+    }
+    if (ask.action === 'replies_on') {
+      const on = await repliesOn(who.p_name);
+      return on.ok ? reply(request, { ok: true, replies: await rpc('cos_text_replies_v1', {}) }) : reply(request, { error: on.error }, 409);
+    }
+    if (ask.action === 'replies_off') {
+      await dropHook(await rpc('cos_text_reply_settings_v1', {}).catch(() => null));
+      const set = await rpc('cos_text_reply_settings_set_v1', { p_enabled: false, p_webhook: null, p_subscription: null, p_secret: null, p_name: who.p_name });
+      return set?.ok === true ? reply(request, { ok: true, replies: await rpc('cos_text_replies_v1', {}) }) : reply(request, { error: 'That could not be saved.' }, 409);
     }
 
     if (ask.action === 'contacts') {

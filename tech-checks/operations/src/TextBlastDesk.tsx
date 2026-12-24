@@ -2,16 +2,17 @@
 // message (holiday, unit down, tech on the way), and send through Dialpad. People who asked off the list are skipped."
 // Three steps on one screen: the message, the sites and their people (read as each site is picked, from Watchful and
 // from the Stages call list COS keeps), then the send, which takes two taps. One text per person, never a group text.
-// People off the list cannot be ticked. COS keeps no message text. Phone: one column. Desk: two columns.
+// People off the list cannot be ticked. COS keeps no words of what it sends. Replies (24 Dec): what customers texted
+// back, the ones waiting for the Owner first; turning reply reading on or off takes two taps. Phone: one column. Desk: two columns.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './ownerReportDesk.css';
 import './textBlastDesk.css';
 import {cosTime} from './cosTime';
-import {readTextPeople, readTextSetup, sendTestText, sendTexts, setTextOptout} from './textBlastDesk';
-import {MAX_SITES, TEXT_MAX, finalText, findSites, resultLine, sendPlan, stateWords, textProblem, textable, type Picked, type TextPerson, type TextResult, type TextSetup} from './textBlast';
+import {readTextPeople, readTextSetup, sendTestText, sendTexts, setTextOptout, textReplies} from './textBlastDesk';
+import {MAX_SITES, TEXT_MAX, finalText, findSites, repliesStatus, replyLines, resultLine, sendPlan, stateWords, textProblem, textable, type Picked, type TextPerson, type TextReplies, type TextResult, type TextSetup} from './textBlast';
 
-export type TextReads = {setup: typeof readTextSetup; people: typeof readTextPeople; send: typeof sendTexts; optout: typeof setTextOptout; test: typeof sendTestText};
-const REAL: TextReads = {setup: readTextSetup, people: readTextPeople, send: sendTexts, optout: setTextOptout, test: sendTestText};
+export type TextReads = {setup: typeof readTextSetup; people: typeof readTextPeople; send: typeof sendTexts; optout: typeof setTextOptout; test: typeof sendTestText; replies?: typeof textReplies};
+const REAL: TextReads = {setup: readTextSetup, people: readTextPeople, send: sendTexts, optout: setTextOptout, test: sendTestText, replies: textReplies};
 const newId = () => crypto.randomUUID();
 
 export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; reads?: TextReads}) {
@@ -33,6 +34,9 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
   const [offSay, setOffSay] = useState('');
   const [testing, setTesting] = useState(false);
   const [testSay, setTestSay] = useState<{tone: 'ok' | 'bad'; text: string} | null>(null);
+  const [replyArm, setReplyArm] = useState(false);
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [replySay, setReplySay] = useState('');
   const request = useRef(newId());   // one id per message and list: a retry after a lost answer cannot text anyone twice
 
   const load = useCallback(async () => {
@@ -98,6 +102,18 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
     changed();
     return true;
   };
+  // Replies: turning reply reading on or off takes two taps; Done only says the Owner has read one.
+  const replyAct = async (action: 'replies_on' | 'replies_off' | 'reply_done', id?: number) => {
+    if (!reads.replies || replyBusy) return;
+    if (action !== 'reply_done' && !replyArm) { setReplyArm(true); return; }
+    setReplyBusy(true); setReplySay('');
+    const r = await reads.replies(action, id);
+    setReplyBusy(false); setReplyArm(false);
+    if (!r.ok) { setReplySay(r.error); return; }
+    setSetup(s => s ? {...s, replies: r.data} : s);
+    if (action === 'replies_on') setReplySay('Reply reading is on. Send yourself a practice text and answer it to prove it.');
+    if (action === 'replies_off') setReplySay('Reply reading is off.');
+  };
   const addOff = async () => { if (await setOff({on: true, phone: offNumber, label: 'Typed in'})) { setOffNumber(''); setOffSay('Off the list.'); } };
 
   if (!owner) return <section className='ord' aria-label='Text customers'><p className='ord-quiet' role='status'>Text customers is for the owner sign-in.</p></section>;
@@ -109,6 +125,7 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
         <h2>{!setup && !problem ? 'Reading Dialpad and Watchful\u2026' : plan.texts ? `${plan.texts} ${plan.texts === 1 ? 'person' : 'people'} at ${plan.sites} ${plan.sites === 1 ? 'site' : 'sites'}` : 'Text customers'}</h2>
         {setup && <p>{setup.dialpad.ready ? `Dialpad is connected. ${setup.recent.today} of ${setup.recent.cap} texts used today.` : setup.dialpad.error}</p>}
         {setup?.quiet && <p className='ord-problem'>Texts go out 8 AM to 9 PM Central only.</p>}
+        {setup?.replies && setup.replies.open.length > 0 && <p className='ord-problem tbd-waiting'>{setup.replies.open.length} {setup.replies.open.length === 1 ? 'reply needs' : 'replies need'} you. They are under Replies below.</p>}
         {setup?.sitesError && <p className='ord-problem'>Watchful sites could not be read: {setup.sitesError}</p>}
         {problem && <p className='ord-problem' role='alert'>{problem}</p>}
       </div>
@@ -159,9 +176,11 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
         {results && <ul className='ord-lines tbd-results'>{results.map((r, i) => <li key={i} className={r.state === 'sent' ? '' : 'ord-bad'}><b>{r.name || 'No name'}{r.last4 ? ` \u00b7 ends ${r.last4}` : ''}</b><span>{r.siteName}{r.siteName ? ' \u00b7 ' : ''}{stateWords(r.state)}{r.error ? `: ${r.error}` : ''}</span></li>)}</ul>}
       </li>
 
+      {setup.replies && <RepliesCard replies={setup.replies} armed={replyArm} busy={replyBusy} say={replySay} act={(a, id) => void replyAct(a, id)}/>}
+
       <li className='ord-card' data-section='off'>
         <h3>Off the list <span className='tbd-n'>{setup.optouts.length}</span></h3>
-        <p className='ord-note'>These people are never texted from COS. COS cannot read replies, so add anyone who asks to stop.</p>
+        <p className='ord-note'>{setup.replies?.on ? 'These people are never texted from COS. A person who replies STOP is added here by COS; add anyone who asks another way.' : 'These people are never texted from COS. COS cannot read replies, so add anyone who asks to stop.'}</p>
         <div className='tbd-add'><input type='tel' value={offNumber} aria-label='Number to take off the list' placeholder='Phone number' onChange={e => setOffNumber(e.target.value)}/>
           <button type='button' className='secondary' disabled={offNumber.replace(/\D/g, '').length < 10} onClick={() => void addOff()}>Take off the list</button></div>
         {offSay && <p className='ord-note' role='status'>{offSay}</p>}
@@ -176,7 +195,32 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
           <span>{cosTime(s.at, '')} {'\u00b7'} {s.sites} {s.sites === 1 ? 'site' : 'sites'}{s.by ? ` \u00b7 ${s.by}` : ''}</span></li>)}</ul> : <p className='ord-note'>Nothing has been sent from COS yet.</p>}
       </li>
     </ul>}
+    {setup?.replies?.on && <p className='ord-quiet tbd-keeps'>While reply reading is on, COS keeps the words of each reply for 30 days, with the number{'\u2019'}s last four digits, so you can read the ones it could not handle.</p>}
     <p className='ord-quiet'>{setup?.stages ? 'COS keeps the Stages call list (names and cell numbers) so it can text those people. It keeps no message text, and a send is logged only as who sent which standard message, to a number\u2019s last four digits, and when.'
       : 'COS keeps no phone number and no message text: only who sent which standard message, to a number\u2019s last four digits, and when.'}</p>
   </section>;
+}
+
+/** What customers texted back. The ones COS could not handle are first, each with what they wrote and why it waits. */
+function RepliesCard({replies, armed, busy, say, act}: {replies: TextReplies; armed: boolean; busy: boolean; say: string; act: (a: 'replies_on' | 'replies_off' | 'reply_done', id?: number) => void}) {
+  const status = repliesStatus(replies), turn = replies.on ? 'replies_off' : 'replies_on';
+  return <li className='ord-card tbd-replies' data-section='replies' data-on={replies.on || undefined}>
+    <h3>Replies {replies.open.length > 0 && <span className='tbd-n tbd-n-hot'>{replies.open.length}</span>}</h3>
+    <p className='tbd-rstatus' data-tone={status.tone} role='status'>{status.text}</p>
+    {replies.on && <p className='ord-note'>{replies.lastAt ? `Last reply ${cosTime(replies.lastAt, 'earlier')}.` : 'No reply has arrived yet.'}{replies.onAt ? ` On since ${cosTime(replies.onAt, 'earlier')}${replies.onBy ? `, by ${replies.onBy}` : ''}.` : ''}</p>}
+    {replies.open.length > 0 && <ul className='tbd-rlist' aria-label='Replies that need you'>{replies.open.map(r => { const l = replyLines(r); return <li key={r.id} data-kind={r.kind}>
+      <div className='tbd-rhead'><b>{l.who}</b><small>{cosTime(r.at, '')}</small></div>
+      {l.words ? <q className='tbd-rwords'>{l.words}</q> : <span className='tbd-rwords tbd-rnone'>No words arrived.</span>}
+      <p className='tbd-rdid'>{l.did}</p>
+      {l.where && <p className='ord-note'>{l.where}</p>}
+      <button type='button' className='secondary' disabled={busy} onClick={() => act('reply_done', r.id)} aria-label={`Done with the reply from ${l.who}`}>Done</button>
+    </li>; })}</ul>}
+    {replies.on && !replies.open.length && <p className='ord-note'>No reply is waiting for you.</p>}
+    {replies.done.length > 0 && <details className='tbd-rdone'><summary>Handled, last 30 days ({replies.done.length})</summary>
+      <ul className='ord-lines'>{replies.done.map(r => { const l = replyLines(r); return <li key={r.id}><b>{l.who}{l.words ? `: \u201c${l.words}\u201d` : ''}</b>
+        <span>{l.did}{l.where ? ` ${l.where}.` : ''} {cosTime(r.at, '')}{r.handledBy ? ` \u00b7 read by ${r.handledBy}` : ''}</span></li>; })}</ul></details>}
+    <div className='tbd-acts'><button type='button' className='secondary tbd-rturn' data-armed={armed || undefined} disabled={busy} onClick={() => act(turn)}>
+      {busy ? 'Working\u2026' : armed ? (replies.on ? 'Tap again to turn it off' : 'Tap again to turn it on') : replies.on ? 'Turn reply reading off' : 'Turn reply reading on'}</button></div>
+    {say && <p className='ord-note' role='status'>{say}</p>}
+  </li>;
 }

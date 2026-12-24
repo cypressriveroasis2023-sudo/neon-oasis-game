@@ -9,7 +9,7 @@ const H=(o)=>({label:'mlk_day_2027',name:'Martin Luther King Jr. Day',holiday_da
   counts:{sites:84,sent:0,left_out:5,answered:0,waiting:84,closed:0,normal:0,own_times:0},...o});
 const C=(o)=>({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',title:'Synthetic gate case',revision:2,status:'needs_input',stage:'Waiting',progress:40,created_at:'2026-12-23T10:00:00Z',updated_at:'2026-12-23T11:00:00Z',question:'Which gate?',...o});
 
-async function mount(page,{role='owner',cases=[C({}),C({id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',title:'Synthetic yard case',status:'ready',question:undefined})],holidays=[H({})],fix={contract:'COS_FIX_LIST_V1',mhelpHolds:[{productId:'5',unitNumber:'SYNTHETIC 900',category:'Spotter',placement:'FIELD',customer:'Synthetic'}],recent:[]},casesStatus=200,ownerOnly=true,desk={jobs:[{id:'j1',tech_id:'t',tech:'Synthetic IT',title:'Spotter 900 recorder',problem:'',do_today:'x',unit:'',status:'open',created_at:'2026-12-22T15:00:00Z',closed_at:null,last:null,today:null,missed:false,carried:true,helpOpen:{id:'r1',day:'2026-12-23',result:'not_done',did:'d',left_text:'l',need_manager:true,need_text:'The recorder password',help_answered_at:null,help_answer:null}}],pos:[]}}={}) {
+async function mount(page,{replies=undefined,role='owner',cases=[C({}),C({id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',title:'Synthetic yard case',status:'ready',question:undefined})],holidays=[H({})],fix={contract:'COS_FIX_LIST_V1',mhelpHolds:[{productId:'5',unitNumber:'SYNTHETIC 900',category:'Spotter',placement:'FIELD',customer:'Synthetic'}],recent:[]},casesStatus=200,ownerOnly=true,desk={jobs:[{id:'j1',tech_id:'t',tech:'Synthetic IT',title:'Spotter 900 recorder',problem:'',do_today:'x',unit:'',status:'open',created_at:'2026-12-22T15:00:00Z',closed_at:null,last:null,today:null,missed:false,carried:true,helpOpen:{id:'r1',day:'2026-12-23',result:'not_done',did:'d',left_text:'l',need_manager:true,need_text:'The recorder password',help_answered_at:null,help_answer:null}}],pos:[]}}={}) {
   const state={errors:[],writes:[]};
   page.on('pageerror',error=>state.errors.push(error.message));
   await page.route('**/*',async route=>{
@@ -19,6 +19,12 @@ async function mount(page,{role='owner',cases=[C({}),C({id:'bbbbbbbb-bbbb-4bbb-8
     const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, content-type'};
     if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
     const fn=url.pathname.split('/functions/v1/')[1]||'';
+    if(fn==='cos-text-blast'){
+      const body=request.postDataJSON();
+      if(body.action==='setup')return route.fulfill({status:503,headers,json:{error:'Synthetic: not read'}});   // the Text customers screen opening: a read
+      if(body.action!=='replies'){state.writes.push(fn+':'+body.action);return route.fulfill({status:400,headers,json:{error:'Synthetic writes prohibited'}});}
+      return replies===undefined?route.fulfill({status:400,headers,json:{error:'The request could not be read.'}}):replies===null?route.fulfill({status:503,headers,json:{error:'down'}}):route.fulfill({headers,json:{ok:true,replies}});
+    }
     if(['holiday-cal','cos-investigations','cos-fix-list','cos-work-desk'].includes(fn)){
       const body=request.postDataJSON();
       // This screen only reads. Any other action is a failure of the test.
@@ -86,4 +92,29 @@ test('an IT sign-in gets no list',async({page})=>{
   await page.waitForLoadState('networkidle');
   await expect(app.locator('.nyd-card')).toHaveCount(0);
   expect(state.writes).toEqual([]);
+});
+
+test('a text reply COS could not handle is a card that opens Text customers',async({page},info)=>{
+  const fx=await import('./fixtures/text-blast-fixtures.mjs');
+  const {app,state}=await mount(page,{replies:fx.replies(),cases:[],holidays:[],fix:{contract:'COS_FIX_LIST_V1',mhelpHolds:[],recent:[]},desk:{jobs:[],pos:[]}});
+  const list=app.getByRole('region',{name:'Needs you'});
+  await expect(list.getByRole('heading',{level:2})).toHaveText('2 things need you');
+  const cards=list.locator('.nyd-card[data-kind="reply"]');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0)).toContainText('Text reply from Ana Synthetic \u00b7 ends 0101');
+  await expect(cards.nth(0)).toContainText('\u201cWe close at noon Friday\u201d \u00b7 Memorial Day \u00b7 Sample Landing');
+  await expect(cards.nth(0).locator('.nyd-todo')).toContainText('Read it in Text customers, Replies, then tap Done.');
+  await fits(app);
+  await page.screenshot({path:info.outputPath('needs-you-replies.png'),fullPage:true});
+  await cards.nth(0).getByRole('button',{name:/Open Text customers/}).click();
+  await expect(app.getByRole('region',{name:'Text customers',exact:true})).toBeVisible();
+  expect(state.writes).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
+test('reply reading that could not be read is named; a server without it is not',async({page})=>{
+  const down=await mount(page,{replies:null,cases:[],holidays:[],fix:{contract:'COS_FIX_LIST_V1',mhelpHolds:[],recent:[]},desk:{jobs:[],pos:[]}});
+  await expect(down.app.getByRole('region',{name:'Needs you'}).getByRole('alert')).toContainText('Text replies');
+  const none=await mount(page,{cases:[],holidays:[],fix:{contract:'COS_FIX_LIST_V1',mhelpHolds:[],recent:[]},desk:{jobs:[],pos:[]}});
+  await expect(none.app.getByRole('region',{name:'Needs you'}).getByRole('alert')).not.toContainText('Text replies');
 });

@@ -112,11 +112,14 @@ export const answerLink = (token: string) => `${ANSWER_PAGE}?t=${encodeURICompon
 
 /** The one text a person gets: the answer link of their site, or of each of their sites. A link is followed by a
  *  space, never a full stop, so a phone opens the right page. The opt-out line is always on the end. */
-export function campaignText(kind: CampaignKind, holiday: string, answerBy: string, sites: { label: string; token: string }[]): string {
+export function campaignText(kind: CampaignKind, holiday: string, answerBy: string, sites: { label: string; token: string }[], reply = false): string {
   const what = plain(holiday) || 'holiday', by = dayWords(answerBy), due = by ? ` by ${by}` : '';
   const tail = ` No answer means no change. Questions: ${OFFICE}.` + STOP;
   if (sites.length === 1) {
     const name = plain(sites[0].label) || 'your site';
+    // With reply reading on, a person with one site can answer by texting back. The link stays, for other times.
+    if (reply) return (kind === 'reminder' ? `Cameras Onsite reminder: we still need your ${what} camera monitoring choice for ${name}${due}. `
+      : `Cameras Onsite: please choose ${what} camera monitoring for ${name}${due}. `) + REPLY_HOW + ' For other times: ' + answerLink(sites[0].token) + tail;
     return (kind === 'reminder' ? `Cameras Onsite reminder: we still need your ${what} camera monitoring choice for ${name}${due}: `
       : `Cameras Onsite: please choose ${what} camera monitoring for ${name}${due}: `) + answerLink(sites[0].token) + tail;
   }
@@ -146,8 +149,8 @@ export function campaignPeople<P extends { number: string; hash: string }>(sites
 /** A practice run (James Martin, 24 Dec 2026: a practice "on you only": one test site, his phone, the lab unit). The
  *  same words a customer would get, marked PRACTICE, with the site's real link so the answer drives the whole loop. */
 export const PRACTICE_SITES = 2;
-export const practiceText = (kind: CampaignKind, holiday: string, answerBy: string, site: { label: string; token: string }) =>
-  ('PRACTICE. ' + campaignText(kind, holiday, answerBy, [site])).slice(0, CAMPAIGN_TEXT_MAX);
+export const practiceText = (kind: CampaignKind, holiday: string, answerBy: string, site: { label: string; token: string }, reply = false) =>
+  ('PRACTICE. ' + campaignText(kind, holiday, answerBy, [site], reply)).slice(0, CAMPAIGN_TEXT_MAX);
 export type CampaignState = 'sent' | 'unknown' | 'already' | 'failed' | 'off' | 'wait';
 export type CampaignSiteResult = { id: string; label: string; unread: boolean; people: number; texted: number; off: number; failed: number; waiting: number };
 /** What happened at each site. texted counts a text that went, may have gone, or went in an earlier run of this send. */
@@ -160,7 +163,11 @@ export function campaignSites(sites: CampaignSite[], people: Map<string, unknown
 
 export type Pick = { site: string; hashes: string[] };
 export type Ask =
-  | { action: 'campaign'; kind: CampaignKind; holiday: string; answerBy: string; request: string; by: string; test: boolean; practice: boolean; sites: CampaignSite[] }
+  | { action: 'campaign'; kind: CampaignKind; holiday: string; answerBy: string; request: string; by: string; test: boolean; practice: boolean; sites: CampaignSite[]; label: string }
+  | { action: 'replies' }
+  | { action: 'reply_done'; id: number }
+  | { action: 'replies_on' }
+  | { action: 'replies_off' }
   | { action: 'setup' }
   | { action: 'contacts'; sites: string[] }
   | { action: 'send'; request: string; from: string; template: TemplateKey; text: string; picks: Pick[] }
@@ -188,8 +195,12 @@ export function readRequest(body: unknown): Ask | null {
     // A practice run texts the Owner's own test number only, with each site's real link: never a test link, never both.
     const practice = b.practice === true;
     if (practice && (b.test === true || sites.length > PRACTICE_SITES || sites.some((s) => s.token.startsWith('test-')))) return null;
-    return { action: 'campaign', kind, holiday, answerBy, request: b.request.toLowerCase(), by: line(b.by, 80), test: b.test === true, practice, sites };
+    // The holiday's own label, so a text back can be matched to it. Without one nobody is told they can reply.
+    const label = typeof b.label === 'string' && /^[a-z0-9_]{3,60}$/.test(b.label) ? b.label : '';
+    return { action: 'campaign', kind, holiday, answerBy, request: b.request.toLowerCase(), by: line(b.by, 80), test: b.test === true, practice, sites, label };
   }
+  if (b.action === 'replies' || b.action === 'replies_on' || b.action === 'replies_off') return { action: b.action };
+  if (b.action === 'reply_done') return typeof b.id === 'number' && Number.isSafeInteger(b.id) && b.id > 0 ? { action: 'reply_done', id: b.id } : null;
   if (b.action === 'contacts') {
     const sites = Array.isArray(b.sites) ? [...new Set(b.sites.filter((s): s is string => typeof s === 'string' && UUID.test(s)))] : [];
     return sites.length && sites.length <= MAX_SITES ? { action: 'contacts', sites } : null;
@@ -231,4 +242,114 @@ export function sendingNumbers(items: any[]): { number: string; label: string }[
     out.push({ number, label: `${pretty(number)} (${kind === 'user' ? 'a person\u2019s line' : kind === 'callcenter' ? 'call center' : kind})` });
   }
   return out.sort((a, b) => a.number.localeCompare(b.number)).slice(0, 60);
+}
+
+// ---- Text replies (James Martin, 24 Dec 2026: "you can get it to work with cos so that it reads it and then updates
+// the schedules on cameras and accounts when they reply on or before the due date"). Pure: what a reply says, whether it
+// is in time, what Dialpad's event holds, and whether Dialpad really sent it.
+
+/** How a person with one site answers by text. The same two choices the answer page saves without asking for times. */
+export const REPLY_HOW = 'Reply 1 if you will be CLOSED (24-hour monitoring) or 2 for NO CHANGE.';
+export type ReplyMeaning = 'closed' | 'normal' | 'stop' | 'start' | 'unclear';
+const STOP_WORDS = new Set(['stop', 'stopall', 'stop all', 'unsubscribe', 'cancel', 'end', 'quit', 'remove', 'remove me', 'opt out', 'optout', 'wrong number']);
+const CLOSED_WORDS = new Set(['1', 'one', 'closed', 'close', 'we are closed', 'were closed', 'we will be closed', 'well be closed', 'closed 1', '1 closed', 'option 1']);
+const NORMAL_WORDS = new Set(['2', 'two', 'no change', 'nochange', 'open', 'we are open', 'were open', 'we will be open', 'well be open', 'normal', 'no change 2', '2 no change', 'option 2']);
+/** What a reply means. Only a whole message that is one of the known answers counts: "1 but only Friday" is unclear and
+ *  goes to the Owner, because a wrong guess would switch a site's cameras. */
+export function readReply(text: string): ReplyMeaning {
+  let t = String(text ?? '').toLowerCase().replace(/[\u2018\u2019']/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return 'unclear';
+  if (STOP_WORDS.has(t) || /^stop\b/.test(t) || /\b(take me off|remove me|do not text|dont text|stop texting)\b/.test(t)) return 'stop';
+  if (t === 'start' || t === 'unstop' || t === 'subscribe') return 'start';
+  t = t.replace(/ (thanks|thank you|thx|please|pls)$/, '').replace(/^(hi|hello) /, '');
+  if (CLOSED_WORDS.has(t)) return 'closed';
+  if (NORMAL_WORDS.has(t)) return 'normal';
+  return 'unclear';
+}
+
+/** The Central calendar day of a moment, as YYYY-MM-DD. */
+export const centralDay = (now: Date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+/** True once the last day to answer has passed in Central time. A reply on that day is still in time. */
+export const replyLate = (answerBy: string, now: Date = new Date()) => !/^\d{4}-\d{2}-\d{2}$/.test(answerBy) || centralDay(now) > answerBy;
+
+export type ReplyAsk = { label: string; holiday: string; site: string; person: string; sites: number; practice: boolean; answerBy: string; token: string };
+// deno-lint-ignore no-explicit-any
+export function readAsks(j: any): ReplyAsk[] {
+  const out: ReplyAsk[] = [];
+  for (const a of Array.isArray(j) ? j : []) {
+    if (!a || typeof a.label !== 'string' || typeof a.site !== 'string' || typeof a.token !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/.test(a.token) || a.token.startsWith('test-')) continue;
+    if (out.some((o) => o.label === a.label && o.site === a.site)) continue;
+    out.push({ label: a.label, holiday: line(a.holiday, 60), site: a.site.slice(0, 200), person: line(a.person, 60), sites: Number.isInteger(a.sites) && a.sites > 0 ? a.sites : 1,
+      practice: a.practice === true, answerBy: typeof a.answer_by === 'string' ? a.answer_by.slice(0, 10) : '', token: a.token });
+  }
+  return out;
+}
+export type ReplyPlan =
+  | { kind: 'stop' | 'start' | 'unknown' | 'multi' | 'late' | 'unclear'; ask: ReplyAsk | null; result: string }
+  | { kind: 'answer'; ask: ReplyAsk; choice: 'closed' | 'normal' };
+/** What COS does with one reply. It saves an answer only when the words are one of the known answers, the number was
+ *  asked about exactly one site of one open holiday, and the last day to answer has not passed. */
+export function planReply(text: string, asks: ReplyAsk[], now: Date = new Date()): ReplyPlan {
+  const meaning = readReply(text), one = asks.length === 1 && asks[0].sites === 1 ? asks[0] : null;
+  if (meaning === 'stop') return { kind: 'stop', ask: one, result: 'Taken off the list. COS will not text this number again.' };
+  if (meaning === 'start') return { kind: 'start', ask: one, result: 'Asked to be texted again. Put the number back on the list if that is right.' };
+  if (!asks.length) return { kind: 'unknown', ask: null, result: 'COS has texted this number, but not about a holiday that is still open.' };
+  if (!one) return { kind: 'multi', ask: null, result: 'This person has more than one site, so COS cannot tell which one the reply is for. Use each site\u2019s link, or call.' };
+  if (meaning === 'unclear') return { kind: 'unclear', ask: one, result: 'COS could not read this as 1 (closed) or 2 (no change).' };
+  if (replyLate(one.answerBy, now)) return { kind: 'late', ask: one, result: `Came after the last day to answer (${dayWords(one.answerBy)}). Nothing was changed.` };
+  return { kind: 'answer', ask: one, choice: meaning };
+}
+
+/** The text COS sends back after it saves an answer, so the person sees what COS understood and how to change it. */
+export function confirmText(ask: { site: string; holiday: string; answerBy: string }, choice: 'closed' | 'normal', saved: string): string {
+  const name = plain(ask.site) || 'your site', by = dayWords(ask.answerBy), other = choice === 'closed' ? 'Reply 2 for no change' : 'Reply 1 if you will be closed';
+  const got = choice === 'closed' ? `${name} is set to CLOSED for ${plain(ask.holiday) || 'the holiday'}: ${plain(saved).replace(/\.$/, '')}.` : `${name} stays on its normal schedule for ${plain(ask.holiday) || 'the holiday'}.`;
+  return `Cameras Onsite: got it. ${got} ${other}${by ? ' by ' + by : ''}. Questions: ${OFFICE}.`.slice(0, 480);
+}
+
+export type SmsEvent = { id: string; direction: string; from: string | null; to: string | null; /** every line the text was sent to */ lines: string[]; text: string | null };
+/** One Dialpad SMS event. The words are there only when the key the subscription was made with may export message content. */
+// deno-lint-ignore no-explicit-any
+export function readSmsEvent(p: any): SmsEvent | null {
+  if (!p || typeof p !== 'object') return null;
+  const id = typeof p.id === 'number' || typeof p.id === 'string' ? String(p.id).slice(0, 40) : '';
+  if (!id || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  const to = Array.isArray(p.to_number) ? p.to_number[0] : p.to_number;
+  const words = typeof p.text === 'string' ? p.text : typeof p.text_content === 'string' ? p.text_content : null;
+  const lines = (Array.isArray(p.to_number) ? p.to_number : [p.to_number]).map((n: unknown) => typeof n === 'string' ? e164(n) : null).filter((n: string | null): n is string => !!n).slice(0, 10);
+  return { id, direction: String(p.direction ?? ''), from: typeof p.from_number === 'string' ? e164(p.from_number) : null, to: typeof to === 'string' ? e164(to) : null, lines,
+    text: words == null ? null : words.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 600) };
+}
+
+const b64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), (c) => c.charCodeAt(0));
+/** A Dialpad event is a JWT signed HS256 with the secret COS gave Dialpad. Returns what it holds, or null when the
+ *  signature is not ours (anyone can reach the address; only Dialpad can sign). */
+export async function verifyEvent(token: string, secret: string): Promise<Record<string, unknown> | null> {
+  try {
+    const parts = String(token ?? '').trim().split('.');
+    if (parts.length !== 3 || !secret || parts.some((x) => !/^[A-Za-z0-9_-]+$/.test(x))) return null;
+    const head = JSON.parse(new TextDecoder().decode(b64url(parts[0])));
+    if (head?.alg !== 'HS256') return null;
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    if (!await crypto.subtle.verify('HMAC', key, b64url(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1]))) return null;
+    const body = JSON.parse(new TextDecoder().decode(b64url(parts[1])));
+    return body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+  } catch { return null; }
+}
+/** The id Dialpad gave something it made, read from the answer's text so a long number is not rounded. */
+export const dialpadId = (body: string): string =>
+  /"id"\s*:\s*"?(\d{1,24})"?/.exec(String(body ?? '').replace(/"(webhook|websocket|signature)"\s*:\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, ''))?.[1] ?? '';
+
+/** Who a Dialpad number belongs to, read from the raw text of Dialpad's number list (its ids are longer than a
+ *  JavaScript number holds, so they are never parsed). Used to ask Dialpad for the office line's texts only. */
+export function lineTarget(body: string, number: string): { type: string; id: string } | null {
+  if (typeof body !== 'string' || !/^\+1\d{10}$/.test(number)) return null;
+  const at = body.search(new RegExp('"number"\\s*:\\s*"\\' + number + '"'));
+  if (at < 0) return null;
+  // The item is a flat object: walk out to its braces.
+  const open = body.lastIndexOf('{', at), close = body.indexOf('}', at);
+  if (open < 0 || close < 0) return null;
+  const item = body.slice(open, close + 1);
+  const type = /"target_type"\s*:\s*"(user|office|department|callcenter|staff|room)"/.exec(item)?.[1], id = /"target_id"\s*:\s*"?(\d{1,24})"?/.exec(item)?.[1];
+  return type && id ? { type, id } : null;
 }

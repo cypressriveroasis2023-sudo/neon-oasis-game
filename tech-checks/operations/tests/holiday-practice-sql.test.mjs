@@ -7,6 +7,7 @@ import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 
 const sql = readFileSync(new URL('../../docs/db-changes/20261224_holiday_practice.sql', import.meta.url), 'utf8');
+const sql058 = readFileSync(new URL('../../docs/db-changes/20261224_holiday_practice_site_058.sql', import.meta.url), 'utf8');
 
 test('the practice record installs, leaves real holidays real and finds only the test site', async () => {
   const db = new PGlite();
@@ -33,4 +34,18 @@ test('the practice record installs, leaves real holidays real and finds only the
   site = (await one('select public.holiday_practice_site_v1() as s')).s;
   assert.equal(site.watchful_project_id, '22222222-2222-4333-8444-555555555555');
   assert.equal(site.time_zone, 'America/Chicago');
+  // The later record moves the practice to Solar Spotter 058 and its own test site, again by exact name only.
+  await db.exec(`insert into app_private.sched_watchful values ('33333333-2222-4333-8444-555555555555', 'Solar Spotter Test ', 'America/Chicago')`);
+  await db.exec(sql058);
+  await db.exec(sql058);
+  site = (await one('select public.holiday_practice_site_v1() as s')).s;
+  assert.equal(site.site, 'Solar Spotter 058 Test');
+  assert.equal(site.unit, 'SOLARSPOTTER 058');
+  assert.equal(site.watchful_project_id, null, 'the other Solar Spotter test site is not it');
+  await db.exec(`insert into app_private.sched_watchful values ('44444444-2222-4333-8444-555555555555', 'Solar Spotter 058 Test', 'America/Chicago')`);
+  site = (await one('select public.holiday_practice_site_v1() as s')).s;
+  assert.equal(site.watchful_project_id, '44444444-2222-4333-8444-555555555555');
+  assert.deepEqual(await one(`select has_function_privilege('anon', 'public.holiday_practice_site_v1()', 'execute') as anon,
+    has_function_privilege('authenticated', 'public.holiday_practice_site_v1()', 'execute') as auth, has_function_privilege('service_role', 'public.holiday_practice_site_v1()', 'execute') as svc`),
+    {anon: false, auth: false, svc: true});
 });
