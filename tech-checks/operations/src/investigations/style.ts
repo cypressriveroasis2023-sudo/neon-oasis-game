@@ -116,7 +116,7 @@ select.iv-input{appearance:auto}
 .iv-compiled video{width:100%;max-height:65vh;aspect-ratio:16/9;object-fit:contain;background:#000;border:1px solid #43516a;border-radius:8px}
 .iv-compiled .iv-btn{justify-self:start}
 /* 24 Dec 2026: the Investigate area in the COS look. Small labels are the robot lettering; a case's status is its edge colour. */
-.iv-eyebrow,.iv-state,.iv-chip,.iv-steps span,.iv-glance dd,.iv-jump em,.iv-fields label,.iv-intake label{font-family:var(--cos-mono,ui-monospace,monospace)}
+.iv-eyebrow,.iv-state,.iv-chip,.iv-steps span,.iv-glance dd,.iv-fields label,.iv-intake label{font-family:var(--cos-mono,ui-monospace,monospace)}
 .iv-eyebrow{font-size:11px;letter-spacing:.2em;color:#9db8e6}
 .iv-main a.iv-btn,.iv-main .iv-btn{font-family:var(--cos-mono,ui-monospace,monospace);letter-spacing:.01em}
 .iv-state{text-transform:uppercase;letter-spacing:.1em;font-size:11.5px;padding:4px 9px 4px 8px;border-radius:999px;border:1px solid currentColor;background:color-mix(in srgb,currentColor 12%,transparent)}
@@ -136,12 +136,10 @@ select.iv-input{appearance:auto}
 .iv-chip b{font:760 22px/1 var(--display);letter-spacing:0;color:#f4f6fa}
 .iv-chip.on{box-shadow:0 0 0 1px #7fb0ff66,0 8px 22px -10px #4a86ff}
 .iv-chip:nth-child(2):not(.on) b{color:#ffca75}.iv-chip:nth-child(3):not(.on) b{color:#90c8ff}
-.iv-jump{display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:10px 14px;border-radius:14px;border:1px solid #2b4672;background:linear-gradient(180deg,#0f2342,#0a1830);color:inherit;font:inherit;text-align:left;cursor:pointer}
-.iv-jump b{font:780 26px/1 var(--display);min-width:1.4ch;text-align:center;color:#f4f6fa}
-.iv-jump b.hot{color:#ffca75;text-shadow:0 0 18px #ffca7588}
-.iv-jump span{flex:1;font-weight:650}
-.iv-jump em{font-style:normal;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#9db8e6;white-space:nowrap}
-@media(min-width:900px){.iv-jump{display:none}}
+.iv-new{width:100%;min-height:54px;font-size:16px}
+.iv-close{display:none;min-height:36px;padding:4px 0}
+@media(max-width:899px){.iv-layout>.iv-cases{order:1}.iv-layout>.iv-new{order:0}.iv-layout>.iv-intake{order:2}.iv-intake.closed{display:none}.iv-layout>.iv-intake:not(.closed){order:0}.iv-close{display:inline-block}}
+@media(min-width:900px){.iv-new{display:none}}
 .iv-cases{scroll-margin-top:12px}
 .iv-steps{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0;margin:16px 0 4px}
 .iv-main .iv-steps{margin-top:16px}
