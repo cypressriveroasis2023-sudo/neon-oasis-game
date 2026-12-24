@@ -37,6 +37,9 @@ import { avcSize, hevcSize } from './sps.ts';
 import { reconPicture, reconWall } from './recon.ts';
 import { avigilonRun, avigilonSnap, avigilonWallAll } from './avigilon.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
+// Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
+// (24 Dec 2026: the camera puller saved Spotter 261 with 6-hour pieces and refused Spotter 315 for a step back in time).
+import { pullClip as deskPull, toMp4 as deskMp4 } from '../cos-camera-desk/clip.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -151,7 +154,20 @@ async function takeWith(db: any, t: Target, u: string, p: string, route: Route =
    Now each piece is pulled in its own call of this function and saved as soon as it is done; the cron call only hands the
    pieces out, one at a time (a camera plays back one session, and the video comes over the unit's cellular router). */
 const PIECE_S = 10, PIECES = 3, DROPS_BUDGET_MS = 100_000;
-type Drop = { id: number; camera_device_id: number; unit_key: string; camera: string; host: string; port: number; dropped_at: string; piece: number; pw?: number };
+type Drop = { id: number; camera_device_id: number; unit_key: string; camera: string; host: string; port: number; dropped_at: string; piece: number; pw?: number; ch?: number };
+/* A recorder (ALI-NR…, the Spotter NR040F) has no /media/record1: asked for it, it answers 401, which read as "refused COS's
+   password" on every Spotter drop from 18 to 24 Dec 2026 while the same login gave live pictures (James, 24 Dec 2026: "the user and
+   password are working ... i just logged in to it 196"). A recorder plays back one channel by its replay address, as the nightly
+   SD check and the Camera Desk already do: /c<channel>/b<begin>/e<end>/replay/. The channel is the one the Wall shows. */
+const replayOf = (d: Drop, t: number) => d.ch ? { path: '/c' + d.ch + '/b' + t + '/e' + (t + PIECE_S) + '/replay/', at: 0 } : { path: '/media/record1', at: t };
+/* A recorder piece's length as the MP4 plays it: the Camera Desk writer turns a frame gap over 2 s or a step back into the
+   usual frame gap; the length counts the gaps the same way, plus the last frame. */
+const frameSpan = (aus: { ts: number }[]) => {
+  const all = aus.slice(1).map((a, i) => a.ts - aus[i].ts), ok = (g: number) => g > 0 && g <= 180000;
+  const gaps = all.filter(ok).sort((x, y) => x - y), usual = gaps.length ? gaps[gaps.length >> 1] : 3600;
+  return Math.round((all.reduce((n, g) => n + (ok(g) ? g : usual), usual) / 90000) * 10) / 10;
+};
+const channelOf = (snap: string | null | undefined) => Math.min(32, Math.max(1, Number((/\/c(\d+)\//.exec(snap ?? '') ?? [])[1]) || 1));
 /* One piece of the recording from 35 s to 5 s before the camera dropped (the last seconds are often not written before
    power goes): piece 1 is 35 to 25 s before, piece 2 25 to 15 s, piece 3 15 to 5 s. */
 async function pullPiece(db: any, d: Drop, c: Cred) {
@@ -160,7 +176,9 @@ async function pullPiece(db: any, d: Drop, c: Cred) {
   const order = [first, ...all.map((_, i) => i).filter(i => i !== first)];
   let last = '';
   for (const k of order) {
-    const r = await pullClip(d.host, rtspPort(d.port), '/media/record1', t, PIECE_S, c.username, all[k], false, 30_000);
+    const rp = replayOf(d, t);
+    const r: any = d.ch ? await deskPull(d.host, rtspPort(d.port), rp.path, t, PIECE_S, c.username, all[k], false, 30_000, true, 8000)
+      : await pullClip(d.host, rtspPort(d.port), rp.path, rp.at, PIECE_S, c.username, all[k], false, 30_000);
     if (!r.aus.length || !r.sps || !r.pps || (r.hevc && !r.vps)) {
       last = r.stopReason;
       if (isAuth(last)) continue;
@@ -169,17 +187,20 @@ async function pullPiece(db: any, d: Drop, c: Cred) {
       return { id: d.id, piece: d.piece, state: 'failed', error: plain(last) };
     }
     const [w, h] = (r.hevc ? hevcSize(r.sps) : avcSize(r.sps)) ?? [r.width, r.height];
-    const seconds = Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
-    const mp4 = toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
+    const mp4: Uint8Array | Blob = d.ch ? deskMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null, !!r.avcExtensions)
+      : toMp4(r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
+    // after deskMp4: it drops recorder metadata frames and leaves each frame's fixed time in place
+    const seconds = d.ch ? frameSpan(r.aus) : Math.round(((r.aus[r.aus.length - 1].ts - r.aus[0].ts) / 90000) * 10) / 10;
     r.aus.length = 0;
+    const size = mp4 instanceof Blob ? mp4.size : mp4.length;
     const safe = (v: string) => String(v).replace(/[^A-Za-z0-9_.-]+/g, '_');
     const path = `drops/${safe(d.unit_key)}/${safe(d.camera)}/before_${t0 + BEFORE_S}_p${d.piece}.mp4`;
-    const { error } = await db.storage.from(CLIPS).upload(path, new Blob([mp4], { type: 'video/mp4' }), { contentType: 'video/mp4', upsert: true });
+    const { error } = await db.storage.from(CLIPS).upload(path, mp4 instanceof Blob ? mp4 : new Blob([mp4 as BlobPart], { type: 'video/mp4' }), { contentType: 'video/mp4', upsert: true });
     if (error) return { id: d.id, piece: d.piece, state: 'failed', error: 'save: ' + error.message };
     // also in the Camera Desk's saved clips for that unit
-    await db.from('incident_review_clips').insert({ camera_device_id: d.camera_device_id, camera: d.camera, begin_unix: t, seconds, path, bytes: mp4.length,
+    await db.from('incident_review_clips').insert({ camera_device_id: d.camera_device_id, camera: d.camera, begin_unix: t, seconds, path, bytes: size,
       case_label: 'before-offline' }).then(() => {}, () => {});
-    return { id: d.id, piece: d.piece, state: 'piece', error: null, path, bytes: mp4.length, seconds, pw: k };
+    return { id: d.id, piece: d.piece, state: 'piece', error: null, path, bytes: size, seconds, pw: k };
   }
   return { id: d.id, piece: d.piece, state: 'failed', error: plain(last || 'no picture') };
 }
@@ -189,7 +210,8 @@ function dropOf(v: any): Drop | null {
   const d = v as Drop;
   return Number.isSafeInteger(d.id) && d.id > 0 && Number.isSafeInteger(d.camera_device_id) && typeof d.unit_key === 'string' && typeof d.camera === 'string'
     && typeof d.host === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(d.host) && Number.isInteger(d.port) && d.port > 0 && d.port < 65536
-    && Number.isInteger(d.piece) && d.piece >= 1 && d.piece <= PIECES && typeof d.dropped_at === 'string' && isFinite(Date.parse(d.dropped_at)) ? d : null;
+    && Number.isInteger(d.piece) && d.piece >= 1 && d.piece <= PIECES && typeof d.dropped_at === 'string' && isFinite(Date.parse(d.dropped_at))
+    && (d.ch == null || (Number.isInteger(d.ch) && d.ch >= 1 && d.ch <= 32)) ? d : null;
 }
 async function runDrops(db: any, n: number, secret: string) {
   const started = Date.now();
@@ -197,6 +219,11 @@ async function runDrops(db: any, n: number, secret: string) {
   const out: unknown[] = [];
   for (const d0 of (data ?? []) as Drop[]) {     // one camera at a time
     let d: Drop = { ...d0 }, state = 'waiting', got = 0;
+    const { data: dev } = await db.from('camera_devices').select('device_model').eq('id', d0.camera_device_id).maybeSingle();
+    if (/^ALI-NR/i.test(String(dev?.device_model ?? ''))) {
+      const { data: tg } = await db.rpc('cos_wall_targets_v1', { p_limit: 1, p_camera: d0.camera_device_id });
+      d.ch = channelOf((tg ?? [])[0]?.snap_path);
+    }
     while (d.piece <= PIECES && Date.now() - started < DROPS_BUDGET_MS) {
       const r = await fetch(URL_ + '/functions/v1/cos-camera-wall', { method: 'POST', signal: AbortSignal.timeout(50_000),
         headers: { 'Content-Type': 'application/json', 'x-region': 'us-east-1', 'x-camera-cron-secret': secret },

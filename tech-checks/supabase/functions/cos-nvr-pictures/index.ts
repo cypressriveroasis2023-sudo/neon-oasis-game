@@ -13,6 +13,7 @@ import { pullClip, toMp4 } from '../cos-camera-wall/live.ts';
 import { avcSize, hevcSize } from '../cos-camera-wall/sps.ts';
 import { type Job, pictureId, picturePath, plain, isAuth, rotate, streams } from './nvr.ts';
 
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -102,7 +103,11 @@ Deno.serve(async request => {
     const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: secret });
     if (valid !== true) return reply({ error: 'Forbidden' }, 403);
     if (body.action === 'rotate') {
-      try { const r = await rotate(db, capture); return reply(r, r.ok ? 200 : 502); } catch { return reply({ error: 'The recorder pictures failed.' }, 503); }
+      // answered at once: the database sends its timed requests in groups and holds the next group until the slowest of
+      // this one answers (seen 24 Dec 2026), so this run must not keep the holiday and firmware jobs waiting
+      const work = rotate(db, capture).then(r => console.log(JSON.stringify(r)), e => console.error('recorder pictures failed: ' + String(e?.message || e)));
+      EdgeRuntime.waitUntil(work);
+      return reply({ ok: true, started: true }, 202);
     }
     if (body.action === 'probe' && camera(body)) return one(body.recorder, body.channel);
     return reply({ error: 'Invalid request' }, 400);

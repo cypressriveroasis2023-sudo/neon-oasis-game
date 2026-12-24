@@ -1,4 +1,6 @@
--- Tech Check (goqrnolcvqnirjmzaeyk). NOT APPLIED until James's go.
+-- Tech Check (goqrnolcvqnirjmzaeyk). Applied 24 Dec 2026 ~22:55 UTC (migration cos_nvr_channel_pictures_v1) on James's
+-- "Test one, then the rest" (4:54 PM CT), all but the job at the end. Function cos-nvr-pictures v1 deployed right after.
+-- Test, SPOTTER 264 (not on a holiday schedule): cameras 2, 3 and 4 each gave a picture (59, 62 and 79 KB), 22:55-22:57 UTC.
 -- James, 24 Dec 2026, 4:00 PM CT: "i want the nvr units to show all 4 cameras like the other do on cos in the camera
 -- card when opend up."
 -- A recorder (ALI-NR*) is one row in camera_devices, so the video wall keeps one picture for it: its camera 1. This keeps
@@ -149,7 +151,7 @@ grant execute on function public.cos_nvr_target_v1(bigint, integer), public.cos_
 --     url:='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-nvr-pictures?forceFunctionRegion=us-east-1',
 --     headers:=jsonb_build_object('Content-Type','application/json','x-region','us-east-1',
 --       'x-camera-cron-secret',(select decrypted_secret from vault.decrypted_secrets where name='camera_health_cron_secret')),
---     body:='{"action":"rotate"}'::jsonb, timeout_milliseconds:=60000);
+--     body:='{"action":"rotate"}'::jsonb, timeout_milliseconds:=10000);
 -- $job$);
 
 -- Rollback (the card then shows camera 1 only, as before):
