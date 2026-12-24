@@ -36,6 +36,10 @@ export function beforeCosLookSource(name,source){
    // COS on a tech's phone (23 Dec 2026, James: "i want cos to show up on victors account like mine minus the
    // owner app controls"): the capability filter on the phone navigation, and the hard-coded IT phone bar it
    // takes the place of. Reverted first, so the Ask Vision pair below still matches its exact string.
+   // An IT sign-in wears the Owner's shell (23 Dec 2026, James on Victor's phone: "Why doesn't it look like mine"):
+   // its own marker class for the phone bar's layout, and the same More button on the phone bar.
+   ["+(dailyOnly?' cos-it-shell':'')+(active==='Fleet Dashboard'","+(active==='Fleet Dashboard'"],
+   ["className={(!fleetOnly||dailyOnly)&&(menu||selectedArea==='Operations')?'cos-approved-selected':''} onClick={openMenu}>{(!fleetOnly||dailyOnly)&&<ApprovedCosIcon name='more'/>}<span>{fleetOnly&&!dailyOnly?'Menu':'More'}</span>","className={!fleetOnly&&!dailyOnly&&(menu||selectedArea==='Operations')?'cos-approved-selected':''} onClick={openMenu}>{!fleetOnly&&!dailyOnly&&<ApprovedCosIcon name='more'/>}<span>{fleetOnly||dailyOnly?'Menu':'More'}</span>"],
    [" canOpen={workspace=>canOpenWorkspace(session,workspace)&&(!fleetOnly||fleetWorkspaces.includes(workspace))}",""],
    ["import {can,canOpenWorkspace} from './cosCapabilities';\n","import {can} from './cosCapabilities';\n"],
    ["{fleetOnly&&!dailyOnly?[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'IT overview',workspace:'IT Dashboard'},{label:'Tech Checks',workspace:'Tech Check'}].filter(area=>fleetWorkspaces.includes(area.workspace))","{fleetOnly||dailyOnly?(dailyOnly?[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'Camera Health',workspace:'Camera Health'}]:[{label:'Fleet Dashboard',workspace:'Fleet Dashboard'},{label:'IT overview',workspace:'IT Dashboard'},{label:'Tech Checks',workspace:'Tech Check'}]).filter(area=>!fleetOnly||fleetWorkspaces.includes(area.workspace))"],

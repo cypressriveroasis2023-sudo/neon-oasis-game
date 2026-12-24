@@ -64,6 +64,34 @@ export function siteContacts(j: any): { name: string; phone: string }[] {
   return out;
 }
 
+/** The people the Stages call list keeps for a site (Tech Check cos_text_stages_people_v1), read defensively. */
+// deno-lint-ignore no-explicit-any
+export function stagesContacts(j: any): { name: string; phone: string }[] {
+  const out: { name: string; phone: string }[] = [];
+  for (const r of Array.isArray(j) ? j : []) {
+    const name = clean(String(r?.name ?? '')).slice(0, 60), phone = clean(String(r?.number ?? '')).slice(0, 30);
+    if (phone) out.push({ name, phone });
+    if (out.length === CONTACTS_PER_SITE) break;
+  }
+  return out;
+}
+export type Source = 'Watchful' | 'Stages';
+/** One list for a site: Watchful's people first, then the Stages people whose number Watchful does not already list.
+ *  A person with no number a text can reach is kept (the screen says so), with number ''. */
+export function mergeContacts(watchful: { name: string; phone: string }[], stages: { name: string; phone: string }[]): { name: string; number: string; source: Source }[] {
+  const out: { name: string; number: string; source: Source }[] = [];
+  const add = (rows: { name: string; phone: string }[], source: Source) => {
+    for (const c of rows) {
+      const number = e164(c.phone) ?? '';
+      if (number && out.some((p) => p.number === number)) continue;
+      if (!number && source === 'Stages') continue;
+      out.push({ name: c.name, number, source });
+    }
+  };
+  add(watchful, 'Watchful'); add(stages, 'Stages');
+  return out;
+}
+
 export type Pick = { site: string; hashes: string[] };
 export type Ask =
   | { action: 'setup' }

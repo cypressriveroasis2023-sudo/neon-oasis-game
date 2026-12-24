@@ -84,3 +84,45 @@ test('the test number record keeps one number, shaped as a US number, away from 
   assert.equal((await one('select public.cos_text_test_number_set_v1(null, null) as ok')).ok, true);
   assert.equal((await one('select public.cos_text_test_number_v1() as n')).n, null);
 });
+
+test('the Stages call list record: browsers locked out, loaded all or nothing, read back by site', async () => {
+  const record = readFileSync(new URL('../../docs/db-changes/20261223_text_stages_contacts.sql', import.meta.url), 'utf8');
+  assert.doesNotMatch(record, /\+1[2-9]\d{9}/, 'no phone number is written in the record');
+  const db = new PGlite();
+  await db.exec('create role anon; create role authenticated; create role service_role; create schema app_private;');
+  await db.exec(record);
+  await db.exec(record);   // running it twice changes nothing
+  const one = async (q, p = []) => (await db.query(q, p)).rows[0];
+  const r = await one(`select c.relrowsecurity as rls, (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
+    has_table_privilege('anon', c.oid, 'select') as anon, has_table_privilege('authenticated', c.oid, 'select') as auth from pg_class c where c.oid = 'app_private.text_stages_contacts'::regclass`);
+  assert.deepEqual(r, {rls: true, policies: 0, anon: false, auth: false});
+  for (const f of ['cos_text_stages_people_v1(text)', 'cos_text_stages_summary_v1()', 'cos_text_stages_load_v1(jsonb,text)']) {
+    const g = await one(`select has_function_privilege('anon', 'public.${f}', 'execute') as anon, has_function_privilege('authenticated', 'public.${f}', 'execute') as auth, has_function_privilege('service_role', 'public.${f}', 'execute') as svc`);
+    assert.deepEqual(g, {anon: false, auth: false, svc: true}, f);
+  }
+  const load = async rows => (await one('select public.cos_text_stages_load_v1($1::jsonb, $2) as r', [JSON.stringify(rows), ' Synthetic Owner '])).r;
+  const row = (site, number, name = 'Cy  Sample') => ({site: U(site), account: 'EYE00001', account_name: 'Sample Landing (W)', name, number});
+  assert.deepEqual((await one('select public.cos_text_stages_summary_v1() as r')).r, {people: 0, sites: 0, at: null});
+  assert.deepEqual((await one('select public.cos_text_stages_people_v1($1) as r', [U(1)])).r, []);
+
+  const first = await load([row(1, '+17135550101'), row(1, '+17135550102', 'Dee Sample'), row(2, '+17135550101'), row(1, '+17135550101', 'Listed twice')]);
+  assert.deepEqual([first.ok, first.people, first.sites], [true, 3, 2], 'a number listed twice at a site is kept once');
+  const {createHash} = await import('node:crypto');
+  assert.equal(first.check, createHash('md5').update([`${U(1)}:+17135550101`, `${U(1)}:+17135550102`, `${U(2)}:+17135550101`].join(',')).digest('hex'), 'the check proves what arrived without reading it back');
+  assert.deepEqual((await one('select public.cos_text_stages_people_v1($1) as r', [U(1).toUpperCase()])).r.map(p => [p.name, p.number, p.account]),
+    [['Cy Sample', '+17135550101', 'Sample Landing (W)'], ['Dee Sample', '+17135550102', 'Sample Landing (W)']]);
+  const sum = (await one('select public.cos_text_stages_summary_v1() as r')).r;
+  assert.deepEqual([sum.people, sum.sites, typeof sum.at], [3, 2, 'string']);
+
+  // One bad row and the list on file stays exactly as it was.
+  for (const bad of [[row(1, '+17135550103'), {...row(1, '7135550104')}], [{...row(1, '+17135550103'), site: 'nope'}], [{...row(1, '+17135550103'), account: ''}], [], 'x', [5]]) {
+    const res = await load(bad);
+    assert.equal(res.ok, false, JSON.stringify(bad).slice(0, 60));
+  }
+  assert.equal((await one('select public.cos_text_stages_summary_v1() as r')).r.people, 3);
+  // A new load replaces the whole list.
+  const second = await load([row(3, '+18325550104')]);
+  assert.deepEqual([second.ok, second.people, second.sites], [true, 1, 1]);
+  assert.deepEqual((await one('select public.cos_text_stages_people_v1($1) as r', [U(1)])).r, []);
+  assert.equal((await one('select loaded_by from app_private.text_stages_contacts')).loaded_by, 'Synthetic Owner');
+});

@@ -55,8 +55,8 @@ test('the More search has no operational reader, storage, timer, or HTML injecti
  assert.match(source('OperationsAreas.tsx'),/search.current\?\.focus\(\)/);
 });
 test('the separate mobile More button uses the approved selection style',()=>{
- assert.match(source('App.tsx'),/className=\{!fleetOnly&&!dailyOnly&&\(menu\|\|selectedArea==='Operations'\)\?'cos-approved-selected':''\}/);
+ assert.match(source('App.tsx'),/className=\{\(!fleetOnly\|\|dailyOnly\)&&\(menu\|\|selectedArea==='Operations'\)\?'cos-approved-selected':''\}/);
 });
 test('Owner mobile More keeps the approved selection class',()=>{
- assert.match(source('App.tsx'),/className=\{!fleetOnly&&!dailyOnly&&\(menu\|\|selectedArea==='Operations'\)\?'cos-approved-selected':''\}/);
+ assert.match(source('App.tsx'),/className=\{\(!fleetOnly\|\|dailyOnly\)&&\(menu\|\|selectedArea==='Operations'\)\?'cos-approved-selected':''\}/);
 });

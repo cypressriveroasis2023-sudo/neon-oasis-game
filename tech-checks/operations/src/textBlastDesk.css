@@ -46,3 +46,6 @@ html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-
 .tbd-test button{min-height:46px;border-radius:12px;font-weight:700;justify-self:start}
 .tbd-test-say[data-tone=ok]{color:#7fe0a8}.tbd-test-say[data-tone=bad]{color:#ff9aa0}
 @media (max-width:899px){.tbd-test button{justify-self:stretch}}
+
+/* Where a person came from: Watchful's contacts or the Stages call list. A quiet tag, never a status colour. */
+.tbd .tbd-src{font-style:normal;font:600 10px/1 var(--cos-mono,ui-monospace,Menlo,Consolas,monospace);letter-spacing:.08em;text-transform:uppercase;margin-left:8px;padding:3px 6px;border-radius:999px;border:1px solid rgba(127,176,255,.35);color:#cfe0ff;white-space:nowrap}
