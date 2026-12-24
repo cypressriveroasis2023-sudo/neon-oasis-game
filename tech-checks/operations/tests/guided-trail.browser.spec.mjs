@@ -31,6 +31,11 @@ test('IT: Check a unit OUT for an install, one step per screen, to signed and se
  await expect(step(page)).toHaveText(/Step 1 of \d+/);
  await expect(page.locator('.tc-guide-name')).toHaveText('What is this unit for?');
  await expect(page.getByLabel('Receiving Service technician')).toBeHidden();
+ // the question gets the top of the screen: the job's name is one small line with Save and exit beside it
+ const desk=await page.locator('.tc-transfer').boundingBox(),title=await page.locator('.tc-transfer>h1').boundingBox(),leave=await page.getByRole('button',{name:'Save and exit',exact:true}).boundingBox(),card=await page.locator('.tc-guide').boundingBox();
+ await expect(page.locator('.tc-transfer>h1')).toHaveText('Check Out / Hand Off');
+ expect(title.height).toBeLessThan(40);expect(Math.abs((leave.y+leave.height/2)-(title.y+title.height/2))).toBeLessThan(24);
+ expect(leave.x).toBeGreaterThan(title.x+title.width-4);expect(card.y-desk.y).toBeLessThan(90);
  await page.getByRole('button',{name:'Installation',exact:true}).click();
  await next(page).click();await next(page).click();await expect(said(page)).toContainText('Answer this question');
  await page.getByRole('button',{name:'Synthetic Service',exact:true}).click();await next(page).click();
