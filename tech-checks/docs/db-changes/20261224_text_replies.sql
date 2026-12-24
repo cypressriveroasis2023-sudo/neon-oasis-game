@@ -1,4 +1,6 @@
--- Text replies: COS reads what customers text back. STATUS: NOT APPLIED (waits for James's go).
+-- Text replies: COS reads what customers text back. STATUS: APPLIED 24 Dec 2026 ~18:08 UTC (12:08 PM CT) on James's "a", migration `cos_text_replies_v1`.
+-- Checked after: reply reading off, three tables RLS on with no policy, ten functions service_role only, a rolled-back
+-- round trip stored and replaced the vault secret (one row), nothing left behind.
 -- Tech Check project (goqrnolcvqnirjmzaeyk).
 --
 -- James Martin, 24 Dec 2026, 10:27 AM CT: "i sent a test text to myself and replied back."; 10:36 AM: "you can get it
