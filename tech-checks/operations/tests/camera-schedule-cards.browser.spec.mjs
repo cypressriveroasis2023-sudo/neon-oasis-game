@@ -78,12 +78,12 @@ const meta = {
   clips: ['Sound and light', 'Voice clips on the camera', false, false],
 };
 
-async function fixture(page, {comparison = false, it = false, variedAudio = false, unavailable = []} = {}) {
+async function fixture(page, {comparison = false, it = false, variedAudio = false, unavailable = [], holiday = null} = {}) {
   const {app, state} = await mountFleet(page, it, {cameraStatus: report, advancingClock: true});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   const server = {cam: cameraPages(variedAudio), reads: 0, sets: [], writes: 0, mode: 'verified', matchCalls: [], matches: false,
-    sdReads: 0, sdQueue: [], sdCompleted: [], undo: null, lastHistory: null, recent: [], unavailable, checked: false, saveGate: null};
+    sdReads: 0, sdQueue: [], sdCompleted: [], undo: null, lastHistory: null, recent: [], unavailable, checked: false, saveGate: null, holiday};
   const reply = (route, json, status = 200) => route.fulfill({status, headers: cors, json});
   await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => route.request().method() === 'OPTIONS'
     ? route.fulfill({status: 204, headers: cors}) : reply(route, {cameras: [
@@ -127,6 +127,7 @@ async function fixture(page, {comparison = false, it = false, variedAudio = fals
   await page.route(/\/functions\/v1\/cos-match-watchful(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const body = route.request().postDataJSON(); server.matchCalls.push(clone(body));
+    if (body.action === 'holiday') return reply(route, {ok: true, unit: body.unit, holiday: clone(server.holiday), checked_at: checkedTime});
     if (body.action === 'last') return reply(route, {ok: true, live: true, last: clone(server.lastHistory), start_over: server.lastStartOver === true, running: false});
     server.checked = true;
     if (body.action === 'apply' && server.watchfulDown > 0) {
@@ -842,4 +843,48 @@ test('reopening the card after a press that did not finish still offers Start ov
   await button(host, '#cardMatch', 'Start over');
   await expect.poll(() => goldButtons(host)).toEqual(['Match Watchful']);
   expect(state.errors).toEqual([]);
+});
+
+// James, 24 Dec 2026: "if the camera im looking at is in the middle of a holiday scheudle then there should be an area on
+// the camera card when opened to see it". Runs at the phone and both desktop widths.
+const holidayOn = {label: 'christmas_newyear_2026', name: 'Christmas and New Year', practice: false, state: 'on', hand: false,
+  site: 'Fixture yard', watchful: 'Fixture monitoring site', choice: 'closed_both_holidays', choice_text: 'Closed for Christmas and New Year',
+  answered_at: '2026-12-18T15:40:00Z', answered_by: 'google_form',
+  windows: [{name: 'Christmas', start: '2026-12-24T00:00:00', end: '2026-12-26T07:00:00', start_at: '2026-12-24T06:00:00.000Z', end_at: '2026-12-26T13:00:00.000Z', now: true, done: false},
+    {name: 'New Year', start: '2026-12-31T18:00:00', end: '2027-01-02T07:00:00', start_at: '2027-01-01T00:00:00.000Z', end_at: '2027-01-02T13:00:00.000Z', now: false, done: false}],
+  current: 0, next: 1, others: 0,
+  cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', recorder: false, channel: 0, on: true, verified: true, checked_at: '2026-12-24T18:07:06Z', back_at: null, error: null, last: null}],
+  normal: weekdays.map(d => `${d} 00:00–06:00, 18:00–24:00`), watchful_entries: [{name: 'COS Holiday - Christmas', start: '2026-12-24T00:00:00', end: '2026-12-26T07:00:00'}],
+  paused: true, hold_note: 'On the Christmas and New Year holiday schedule (24 hours, the customer is closed) until Sat, Dec 26, 7:00 AM. Match leaves these cameras alone so the site stays covered. They go back to Watchful\'s normal hours by themselves.'};
+const holidayText = host => inBoard(host, root => { const el = root.querySelector('#cardHoliday'); return el && !el.hidden ? el.textContent : ''; });
+
+test('a unit on its holiday schedule shows a Holiday schedule area on the card, and Match says it leaves it alone', async ({page}) => {
+  const {host, state, server} = await fixture(page, {holiday: holidayOn});
+  await expect.poll(() => holidayText(host)).toContain('On the Christmas and New Year holiday schedule');
+  const text = await holidayText(host);
+  for (const words of ['Holiday schedule', '24 hours now', 'Customer: Closed for Christmas and New Year · Fixture yard',
+    'Goes back to its normal hours Sat, Dec 26, 7:00 AM', 'Christmas', 'New Year', 'Now', 'Next', 'SPOTTER 002 / Cam 1', '24 hours · checked',
+    'Match Watchful leaves these cameras alone', 'Open the Holiday calendar'])
+    expect(text, words).toContain(words);
+  // Visible on opening the card: above the card's tools, inside the card and the screen at this width.
+  const placed = await inBoard(host, root => {
+    const el = root.querySelector('#cardHoliday'), tools = root.querySelector('#cardTools'), r = el.getBoundingClientRect(), card = root.querySelector('#panel').getBoundingClientRect();
+    return {above: r.bottom <= tools.getBoundingClientRect().top + 1, inside: r.left >= card.left - 1 && r.right <= card.right + 1 && r.right <= innerWidth + 1, wide: r.width > 200};
+  });
+  expect(placed).toEqual({above: true, inside: true, wide: true});
+  await inBoard(host, root => root.querySelector('[aria-controls="cardMatch"]')?.click());
+  await expect.poll(() => matchText(host)).toContain('Match leaves these cameras alone so the site stays covered');
+  if (process.env.SHOT_DIR) {
+    const clip = await inBoard(host, root => { const el = root.querySelector('#cardHoliday'); el.scrollIntoView({block: 'start'});
+      const r = el.getBoundingClientRect(), y = Math.max(0, r.y); return {x: Math.max(0, r.x), y, width: r.width, height: Math.min(r.height, innerHeight - y)}; });
+    await page.screenshot({path: `${process.env.SHOT_DIR}/holiday-card-${page.viewportSize().width}.png`, clip});
+  }
+  expect(server.matchCalls.filter(c => c.action === 'holiday').length).toBeGreaterThan(0);
+  expect(state.errors).toEqual([]);
+});
+
+test('a unit with no holiday going on shows no Holiday schedule area', async ({page}) => {
+  const {host, server} = await fixture(page);
+  await expect.poll(() => server.matchCalls.filter(c => c.action === 'holiday').length).toBeGreaterThan(0);
+  expect(await holidayText(host)).toBe('');
 });
