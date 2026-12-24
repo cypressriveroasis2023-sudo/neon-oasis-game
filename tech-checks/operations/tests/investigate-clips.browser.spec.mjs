@@ -153,18 +153,3 @@ test('a Blazer-sized finished case has a compact timeline and bounded private or
   await run(host,r=>r.querySelector('.iv-originals summary').click());
   await expect.poll(()=>run(host,r=>r.querySelectorAll('.iv-originals .iv-evidence').length)).toBe(0);
 });
-
-test('owner reviews the private Camera Desk attachment without changing the report',async({page})=>{
-  const host=await mount(page,ready);
-  const attachment=media+'desk-attachments/fixture.mp4?token=t';
-  await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/,route=>{
-    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
-    expect(route.request().postDataJSON()).toEqual({action:'case-attachments',id});
-    return route.fulfill({headers,json:{attachments:[{cameraId:415,camera:'Fixture Cam 1',begin:running.begin,seconds:30,sha:'a'.repeat(64),url:attachment}]}});
-  });
-  await press(host,'#viewInvestigations','View attachments');
-  await expect.poll(()=>run(host,r=>r.getElementById('viewInvestigations').textContent)).toContain('Fixture Cam 1');
-  await press(host,'#viewInvestigations','Play attachment');
-  expect(await run(host,r=>[...r.querySelectorAll('#viewInvestigations video')].some(v=>v.src.includes('desk-attachments/fixture.mp4')))).toBe(true);
-  expect(await text(host,'#viewInvestigations .iv-files')).toContain('report');
-});

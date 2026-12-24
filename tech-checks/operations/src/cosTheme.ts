@@ -24,9 +24,8 @@ export const COS_THEME_VARS = [
   '--cos-card:radial-gradient(130% 90% at 0% 0%,#12284a 0%,#0a1b33 60%,#061022 100%)',
   '--cos-card-flat:#0a1b33',
   '--cos-card-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28)',
-  '--cos-gold-button:linear-gradient(180deg,#3266c2 0%,#2455ad 55%,#173f8f 100%)',
+  '--cos-gold-button:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%)',
   '--cos-gold-button-ink:#ffffff',
-  '--cos-action-fill:#2455ad',
   '--cos-radius:16px',
 ].join(';');
 

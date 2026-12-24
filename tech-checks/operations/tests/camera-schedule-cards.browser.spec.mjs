@@ -467,10 +467,9 @@ test('the comparison shows all missing weekdays without text overlap and refresh
   await button(host, '#cardMatch', 'Match Watchful');
   await expect.poll(() => server.matchCalls.filter(c => c.action === 'apply').length).toBe(1);
   await expect.poll(() => server.sdReads).toBeGreaterThan(reads);
-  // Wait for the positive, verified comparison rather than an old gap's rounded label.
-  // A request counter increments before its response has rendered on a slow phone.
-  await expect.poll(() => inBoard(host, root => root.querySelector('#cardSched').textContent)).toMatch(/Matches|Covers Watchful/);
-  await expect.poll(() => inBoard(host, root => root.querySelector('#cardSched').textContent)).toContain('Comparison refreshed from the camera and Watchful');
+  await expect.poll(() => inBoard(host, root => root.querySelector('#cardSched').textContent)).not.toContain('73 h');
+  expect(await inBoard(host, root => root.querySelector('#cardSched').textContent)).toMatch(/Matches|Covers Watchful/);
+  expect(await inBoard(host, root => root.querySelector('#cardSched').textContent)).toContain('Comparison refreshed from the camera and Watchful');
   if (info.project.name === 'mobile-390') {
     await inBoard(host, root => root.getElementById('cardMatch').scrollIntoView({block: 'start'}));
     await page.screenshot({path: info.outputPath('verified-match-and-comparison.png')});

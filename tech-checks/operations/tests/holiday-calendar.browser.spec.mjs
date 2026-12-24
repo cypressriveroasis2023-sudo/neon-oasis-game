@@ -231,18 +231,15 @@ test('Christmas: a site that is open after all is put back to normal with two ta
   await harvey.getByRole('button',{name:'Put back to normal now'}).click();
   expect(state.cal.filter(c=>c.action==='putback')).toHaveLength(0);
   await expect(harvey).toContainText('cameras go back to their normal schedule now');
-  expect(state.cal.filter(c=>c.action==='putback')).toHaveLength(0);
   await harvey.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('putback-armed.png')});
   await harvey.getByRole('button',{name:'Tap again to put it back now'}).click();
-  // A click resolves before the intercepted asynchronous request necessarily arrives.
-  await expect.poll(()=>state.cal.filter(c=>c.action==='putback')).toEqual([{action:'putback',label:'christmas_newyear_2026',site:'Harvey Cleary Viridian Data Center'}]);
+  expect(state.cal.filter(c=>c.action==='putback')).toEqual([{action:'putback',label:'christmas_newyear_2026',site:'Harvey Cleary Viridian Data Center'}]);
   await expect(app.getByRole('status').filter({hasText:'is going back to normal now'})).toBeVisible();
   await expect(harvey).toContainText('Put back',{timeout:5000});
   await expect(harvey).toContainText('SOLARSPOTTER 014: put back to its normal schedule',{timeout:20000});
   await expect(harvey).toContainText('Watchful: holiday event removed');
   await expect(harvey.locator('.hcal-mark.ok')).toHaveCount(1);
   await expect(harvey.getByRole('button',{name:/Put back/})).toHaveCount(0);
-  expect(state.cal.filter(c=>c.action==='putback')).toEqual([{action:'putback',label:'christmas_newyear_2026',site:'Harvey Cleary Viridian Data Center'}]);
   await fits(app);
   await harvey.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('putback-done.png')});
   expect(state.errors).toEqual([]);

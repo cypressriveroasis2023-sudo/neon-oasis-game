@@ -10,7 +10,7 @@ html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-
 html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board .cos-approved-fleet-tools>summary *{color:inherit!important}
 
 /* Main buttons: gold. */
-html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board :is(.cos-fleet-refresh,.cos-camera-status-read>button):not(:disabled){background:var(--cos-gold-button) var(--cos-action-fill)!important;color:#ffffff!important;border:1px solid rgba(140,180,255,.5)!important;border-radius:12px!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board :is(.cos-fleet-refresh,.cos-camera-status-read>button):not(:disabled){background:var(--cos-gold-button) #2a5fc4!important;color:#ffffff!important;border:1px solid rgba(140,180,255,.5)!important;border-radius:12px!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
 
 /* Second buttons: outlined champagne. */
 html:not([data-theme='light']) #root#root .cos-fleet-board.cos-fleet-board :is(.cos-fleet-map-jump,.cos-todo-card button,.cos-equipment-actions button){background:transparent var(--cos-card-flat)!important;background-color:var(--cos-card-flat)!important;border:1px solid var(--cos-lux-soft)!important;color:var(--cos-ink)!important;border-radius:12px!important;box-shadow:none!important;text-decoration:none!important}

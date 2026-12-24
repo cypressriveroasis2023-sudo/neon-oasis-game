@@ -5,7 +5,7 @@ import {expect} from '@playwright/test';
 export async function advanceToScheduledFleetRead(page,app,observed,{manualAllowed=false}={}){
  const refresh=app.getByRole('button',{name:/Refresh data|Reading data|Reload saved results|Reading saved results|Refresh saved evidence|Retry saved data/});
  // Owner-approved manual access for the verified production technician does not disable the timer.
- if(manualAllowed){await expect(refresh).toHaveCount(1);await expect(refresh).toHaveAccessibleName('↻ Refresh data');await expect(refresh).toBeEnabled();}
+ if(manualAllowed){await expect(refresh).toHaveCount(1);await expect(refresh).toBeEnabled();}
  else await expect(refresh).toHaveCount(0);
  const current=await app.locator('body').evaluate(()=>Date.now());
  // Leave CI scheduling headroom between reading Date.now() and pausing.

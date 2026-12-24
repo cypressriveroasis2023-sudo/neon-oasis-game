@@ -36,7 +36,6 @@ import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
 import {footageAddress, footageCustomer, footageSource, footageSuggestions, footageUnitKey, footageUnitMatches} from '../footageSearch';
 import {makeDesk} from './boardDesk';
-import {makeDeskQueue} from './deskQueue';
 import {FW_CSS, makeFirmware} from './boardFirmware';
 import {CAMERA_EVIDENCE_CSS, RECHECK_CSS, camState, portKey, recheckLine} from './boardRecheck';
 import {mergePulses,pulseUnit} from '../cameraPulse';
@@ -96,7 +95,7 @@ const DESK_CSS = `
 .desk .dk-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:6px 0 10px}
 .desk .dk-row label{display:flex;flex-direction:column;gap:3px;font-size:12px;opacity:.85}
 .desk .dk-row input,.desk .dk-row select{font:inherit;font-size:15px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#061022;color:inherit;color-scheme:dark}
-.desk .dk-go{text-decoration:none;display:inline-block;padding:10px 16px;border-radius:10px;border:0;background:var(--cos-gold-button,#2455ad);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-weight:700;cursor:pointer}
+.desk .dk-go{text-decoration:none;display:inline-block;padding:10px 16px;border-radius:10px;border:0;background:var(--cos-gold-button,#7fb0ff);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-weight:700;cursor:pointer}
 .desk .dk-go.alt{background:transparent;color:inherit;border:1px solid rgba(255,255,255,.22);font-weight:600}
 .desk .dk-go:disabled{opacity:.5;cursor:default}
 .desk .dk-bar{position:relative;height:26px;border-radius:6px;background:rgba(255,255,255,.05);overflow:hidden;margin:4px 0 2px;cursor:pointer}
@@ -163,7 +162,7 @@ const WALL_CSS = `
 .wbigin{width:min(1100px,100%);max-height:100%;overflow:auto;background:var(--cos-card,#0a1b33);border-radius:16px;padding:14px}
 .wbighead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}
 .wbighead b{display:block;font-size:17px}.wbighead small{opacity:.75}
-.wbig .dk-go{text-decoration:none;display:inline-block;padding:10px 16px;border-radius:10px;border:0;background:var(--cos-gold-button,#2455ad);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-weight:700;cursor:pointer}
+.wbig .dk-go{text-decoration:none;display:inline-block;padding:10px 16px;border-radius:10px;border:0;background:var(--cos-gold-button,#7fb0ff);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-weight:700;cursor:pointer}
 .wbig .dk-go.alt{background:transparent;color:inherit;border:1px solid rgba(255,255,255,.22);font-weight:600}
 .wbig .dk-msg{margin:6px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.05)}
 .wbig .links{display:flex;gap:8px;flex-wrap:wrap}
@@ -614,7 +613,7 @@ const RESPONSIVE_BOARD_CSS = `
 #inventoryNote[data-tone="warn"]{color:#ffd489}
 #inventoryNote[data-tone="checked"]{color:#7fe2bc}
 #inventoryBar button{border:1px solid #526179;border-radius:9px;min-height:42px;padding:7px 12px;font:inherit;cursor:pointer}
-#inventoryBar #forceInventory{background:var(--cos-gold-button,#2455ad);color:var(--cos-gold-button-ink,#ffffff);border-color:rgba(140,180,255,.5);font-weight:800}
+#inventoryBar #forceInventory{background:var(--cos-gold-button,#7fb0ff);color:var(--cos-gold-button-ink,#ffffff);border-color:rgba(140,180,255,.5);font-weight:800}
 #inventoryBar #inventoryReview{color:#ffda90;background:#252331;border-color:#86683a}
 #inventoryBar button:disabled{opacity:.65;cursor:wait}
 #inventoryBar button:focus-visible{outline:2px solid white;outline-offset:2px}
@@ -670,11 +669,6 @@ const RESPONSIVE_BOARD_CSS = `
 .cosb.wide:not(.tv) .top .tab{white-space:nowrap;min-width:0}
 .cosb.wide:not(.tv) .top .topbtns{display:inline-flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;align-self:center;padding-left:12px;border-left:1px solid var(--cos-lux-soft,#2b3a4e)}
 .cosb.wide:not(.tv) .top .topbtns .tvgo,.cosb.wide:not(.tv) .top .topbtns #fwActivity{padding:7px 12px;font-size:13px}
-/* Allow the complete list and map to retain their readable minimum whenever
-   the approved inventory row and wrapped toolbar consume vertical space.
-   At normal desktop height the board still fits one screen; only the board
-   scrolls if the contents no longer fit, independent of the outer viewport. */
-.cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(290px,1fr)}
 @media (max-height:560px){
   .cosb.wide:not(.tv) #viewBoard{overflow-y:auto;grid-template-rows:auto auto minmax(320px,1fr)}
 }
@@ -2859,21 +2853,7 @@ function powerBox(v){
    recordings on its SD card, and recorded video. One request at a time, since a camera plays back one session.
    The desk keeps its own element per unit, so a board refresh does not wipe a search or a clip being watched. */
 const DESK = new Map();
-const DESK_QUEUE = hooks?.desk ? makeDeskQueue(hooks.desk,()=>S.can===true) : null;
-const deskJobsButton=h('button',{class:'refresh dk-job-launch',type:'button',hidden:true,onclick:()=>{
-  const jobs=DESK_QUEUE?.jobs||[], job=jobs.find(j=>j.state==='Working'||j.state==='Queued')||jobs.at(-1);
-  if(!job||S.can!==true)return;
-  const hits=Object.values(S.vmap||{}).filter(v=>v.k===job.unit&&!v.mhOnly&&v.u?.s==='v');
-  if(hits.length!==1){toast('The unit card is no longer available. Open Camera Desk on another unit to see the queue.');return;}
-  openUnit(hits[0].id);showCardSection('cardDesk');DESK.get(job.unit)?.openDownloads();
-}},'Downloads');
-root.querySelector('.topbtns')?.prepend(deskJobsButton);
-const unDesk=DESK_QUEUE?.subscribe(()=>{
-  const jobs=DESK_QUEUE.jobs;deskJobsButton.hidden=!jobs.length||S.can!==true;
-  const active=jobs.filter(j=>j.state==='Working'||j.state==='Queued').length;
-  deskJobsButton.textContent=active?'Downloads · '+active+' active':'Downloads · '+jobs.length;
-});
-cleanups.push(()=>{ unDesk?.();for (const desk of DESK.values()) desk.destroy(); DESK.clear(); DESK_QUEUE?.destroy(); });
+cleanups.push(()=>{ for (const desk of DESK.values()) desk.destroy(); DESK.clear(); });
 /* Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Drawn by boardCamSet.ts; the settings
    are read and saved through the camset hook, and the area editors share a fresh picture of the selected camera. */
 let CAMSET=null;
@@ -2965,7 +2945,7 @@ function deskBox(v){
   if(!hooks || !hooks.desk || S.can!==true || !v.u || v.u.s!=="v" || v.mhOnly) return null;
   let desk = DESK.get(v.k);
   if(!desk){
-    desk = makeDesk({h, desk:hooks.desk, unit:v.k, save:deskSaveButton, can:()=>S.can===true, queue:DESK_QUEUE, health:()=>SD.rep, readHealth:loadSd, isOwner:()=>INV.owner});
+    desk = makeDesk({h, desk:hooks.desk, unit:v.k, save:deskSaveButton, can:()=>S.can===true});
     DESK.set(v.k,desk);
   }
   return desk.el;
@@ -6489,7 +6469,7 @@ function drawMotion(){
   box.replaceChildren(...kids);
 }
 /* Whether this person may make a hand fix right now, and the reason when not. */
-function setEdit(state){ const entered=!S.can && state?.can===true; if(S.can && state?.can!==true){ for(const desk of DESK.values())desk.destroy(); DESK.clear(); DESK_QUEUE?.reset(); resetPulse(); checkGeneration++; portRequest++; rechecks.clear(); S.cc=null; S.ccRun=null; } S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(entered) void loadLatestPulse(); setupFirmware(); if(S.meta) render(); }
+function setEdit(state){ const entered=!S.can && state?.can===true; if(S.can && state?.can!==true){ resetPulse(); checkGeneration++; portRequest++; rechecks.clear(); S.cc=null; S.ccRun=null; } S.can = !!(state && state.can===true); S.canWhy = (state && state.why) || ""; if(entered) void loadLatestPulse(); setupFirmware(); if(S.meta) render(); }
 function destroy(){ footReset(); for(const c of FT.mine) if(c.file && c.url) try{ URL.revokeObjectURL(c.url); }catch(_){} for(const fn of cleanups.splice(0)){ try{ fn(); }catch(_){} } clearTimeout(toastTimer); clearTimeout(announceTimer); clearTimeout(savedTimer); cancelAnimationFrame(M.raf); root.replaceChildren(); }
 /* "leaveCams": the side menu went back to Fleet. Only the Cameras tab gives way; any other tab (Manager, Punch list) stays. */
 const showView = vw => {
