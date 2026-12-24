@@ -79,9 +79,3 @@
  .cos-ticketfree-section h2{line-height:1.16;margin:8px 0 18px;overflow-wrap:anywhere}
  .cos-ticketfree-section small,.cos-ticketfree-section li{overflow-wrap:anywhere}
 }
-
-/* ---- Robot lettering (James, 23 Dec 2026: "make the rest of the program letters match the robot looking letters").
-   The Vision page's and the intro's own lettering: small labels in the monospace, capitals, spaced wide; plain
-   buttons in the monospace as written; headings, tiles and sentences stay as they were. Only the typeface and
-   spacing change, never the words. ---- */
-.cos-simple-brand{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
