@@ -148,3 +148,126 @@ test('a practice run: the real link, marked PRACTICE, and a request that could r
   const three = [0, 1, 2].map((i) => ({ id: ID.slice(0, -1) + i, label: 'S' + i, token: T }));
   assert.equal(ask({ practice: true, sites: three }), null, 'a practice is one or two sites, never a list');
 });
+
+// ---- Text replies (24 Dec 2026)
+import { ANSWER_PAGE, campaignText, lineTarget, practiceText, REPLY_HOW, centralDay, confirmText, dialpadId, planReply, readAsks, readReply, readSmsEvent, replyLate, verifyEvent } from './rules.ts';
+const T = 'AbCdEfGhIjKlMnOpQrStUvWxYz012345';
+
+const ask = (over = {}) => ({ label: 'memorial_day_2027', holiday: 'Memorial Day', site: 'ACE Spring', person: 'Pat Lee', sites: 1, practice: false, answerBy: '2027-05-26', token: T, ...over });
+
+test('a reply is read only when the whole message is one of the known answers', () => {
+  for (const t of ['1', ' 1 ', '1.', 'Closed', 'CLOSED!', 'we are closed', "We're closed", 'option 1', '1 thanks', 'Hi 1']) assert.equal(readReply(t), 'closed', t);
+  for (const t of ['2', 'no change', 'No Change.', 'open', "we're open", 'normal', '2 thank you']) assert.equal(readReply(t), 'normal', t);
+  for (const t of ['STOP', 'stop', 'Stop texting me', 'unsubscribe', 'please take me off this list', 'wrong number', 'STOPALL', 'cancel']) assert.equal(readReply(t), 'stop', t);
+  assert.equal(readReply('START'), 'start');
+  // Anything COS would have to guess at goes to the Owner, never to the cameras.
+  for (const t of ['', '1 but only Friday', 'closed Thursday open Friday', 'yes', 'ok', '12', 'call me', 'who is this', '1 2', 'not closed']) assert.equal(readReply(t), 'unclear', t);
+});
+
+test('an answer is saved only for one site of one open holiday, on or before the last day to answer', () => {
+  const noon = new Date('2027-05-26T17:00:00Z');   // 26 May, noon Central: the last day itself is still in time
+  assert.deepEqual(planReply('1', [ask()], noon), { kind: 'answer', ask: ask(), choice: 'closed' });
+  assert.deepEqual(planReply('No change', [ask()], noon), { kind: 'answer', ask: ask(), choice: 'normal' });
+  assert.equal(planReply('1', [ask()], new Date('2027-05-27T04:59:00Z')).kind, 'answer', '11:59 PM Central on the last day');
+  assert.equal(planReply('1', [ask()], new Date('2027-05-27T05:01:00Z')).kind, 'late', 'a minute into the next Central day');
+  assert.equal(planReply('1', [], noon).kind, 'unknown', 'a number COS did not text');
+  assert.equal(planReply('1', [ask(), ask({ site: 'ACE Tomball' })], noon).kind, 'multi', 'two sites: which one?');
+  assert.equal(planReply('1', [ask({ sites: 3 })], noon).kind, 'multi', 'their text listed three sites');
+  assert.equal(planReply('1', [ask(), ask({ label: 'july_4_2027' })], noon).kind, 'multi', 'two holidays open at once');
+  const odd = planReply('we close at noon friday', [ask()], noon);
+  assert.equal(odd.kind, 'unclear'); assert.equal(odd.ask.site, 'ACE Spring', 'the Owner is told who and which site');
+  // STOP is honoured from anyone, asked or not, late or not.
+  assert.equal(planReply('STOP', [], noon).kind, 'stop');
+  assert.equal(planReply('stop', [ask(), ask({ site: 'B' })], new Date('2027-06-30T12:00:00Z')).kind, 'stop');
+  assert.equal(replyLate('', noon), true, 'no date is never "in time"');
+  assert.equal(centralDay(new Date('2027-01-01T05:59:00Z')), '2026-12-31');
+});
+
+test('only well-formed asks are used, one per holiday and site, and the token never has to be a test link', () => {
+  const rows = readAsks([{ label: 'a_b_c', holiday: 'A', site: 'S', person: 'P', sites: 1, practice: true, answer_by: '2027-05-26', token: T },
+    { label: 'a_b_c', holiday: 'A', site: 'S', token: T }, { label: 'x_y_z', site: 'S', token: 'short' }, { label: 'x_y_z', site: 'S', token: 'test-' + T }, null, 'junk']);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0], { label: 'a_b_c', holiday: 'A', site: 'S', person: 'P', sites: 1, practice: true, answerBy: '2027-05-26', token: T });
+  assert.deepEqual(readAsks(null), []);
+});
+
+test('a person with one site is told how to answer by text; several sites and the old wording are unchanged', () => {
+  const one = campaignText('form', 'Memorial Day', '2027-05-26', [{ label: 'ACE Spring', token: T }], true);
+  assert.equal(one, `Cameras Onsite: please choose Memorial Day camera monitoring for ACE Spring by Wed May 26. ${REPLY_HOW} For other times: ${ANSWER_PAGE}?t=${T} No answer means no change. Questions: (281) 517-7600. Reply STOP to opt out.`);
+  assert.match(campaignText('reminder', 'Memorial Day', '2027-05-26', [{ label: 'ACE Spring', token: T }], true), /^Cameras Onsite reminder: we still need your Memorial Day camera monitoring choice for ACE Spring by Wed May 26\. Reply 1 if you will be CLOSED/);
+  assert.ok(!/[^\x20-\x7e]/.test(one), 'plain keyboard characters only');
+  // The reply line adds no piece: a holiday text was three pieces before it (153 characters a piece) and still is.
+  const long = [{ label: 'Arcosa Aggregate - Conroe North', token: T }];
+  assert.equal(Math.ceil(campaignText('reminder', 'Memorial Day', '2027-05-26', long, true).length / 153), Math.ceil(campaignText('reminder', 'Memorial Day', '2027-05-26', long).length / 153));
+  assert.ok(campaignText('reminder', 'Memorial Day', '2027-05-26', long, true).length <= 459);
+  // Without reply reading the words are exactly what they were.
+  assert.equal(campaignText('form', 'Memorial Day', '2027-05-26', [{ label: 'ACE Spring', token: T }]), campaignText('form', 'Memorial Day', '2027-05-26', [{ label: 'ACE Spring', token: T }], false));
+  assert.ok(!campaignText('form', 'Memorial Day', '2027-05-26', [{ label: 'ACE Spring', token: T }]).includes('Reply 1'));
+  // Several sites: links only, whatever the setting, because a bare "1" could not say which site.
+  const two = [{ label: 'ACE Spring', token: T }, { label: 'ACE Tomball', token: T.replace('A', 'B') }];
+  assert.equal(campaignText('form', 'Memorial Day', '2027-05-26', two, true), campaignText('form', 'Memorial Day', '2027-05-26', two));
+  assert.match(practiceText('form', 'Practice', '2026-12-24', { label: 'Solar Spotter 058 Test', token: T }, true), /^PRACTICE\. Cameras Onsite: .* Reply 1 if you will be CLOSED/);
+});
+
+test('the text back says what COS understood and how to change it', () => {
+  const a = { site: 'ACE Spring', holiday: 'Memorial Day', answerBy: '2027-05-26' };
+  assert.equal(confirmText(a, 'closed', '24-hour monitoring from Fri May 28, 6:00 PM through Tue Jun 1, 7:00 AM.'),
+    'Cameras Onsite: got it. ACE Spring is set to CLOSED for Memorial Day: 24-hour monitoring from Fri May 28, 6:00 PM through Tue Jun 1, 7:00 AM. Reply 2 for no change by Wed May 26. Questions: (281) 517-7600.');
+  assert.equal(confirmText(a, 'normal', 'No change: your site keeps its normal schedule.'),
+    'Cameras Onsite: got it. ACE Spring stays on its normal schedule for Memorial Day. Reply 1 if you will be closed by Wed May 26. Questions: (281) 517-7600.');
+  assert.ok(!/[^\x20-\x7e]/.test(confirmText({ site: 'Caf\u00e9 \u2013 North', holiday: 'Memorial Day', answerBy: '' }, 'closed', 'x')));
+});
+
+const sign = async (payload, secret, alg = 'HS256') => {
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'), body = enc({ alg, typ: 'JWT' }) + '.' + enc(payload);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return body + '.' + Buffer.from(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body))).toString('base64url');
+};
+test('only an event Dialpad signed with the shared secret is believed', async () => {
+  const secret = 'a'.repeat(64), event = { id: 6611389444997120, direction: 'inbound', from_number: '+18325550142', to_number: ['+12815177600'], text: ' 1 ' };
+  const jwt = await sign(event, secret);
+  assert.deepEqual(readSmsEvent(await verifyEvent(jwt, secret)), { id: '6611389444997120', direction: 'inbound', from: '+18325550142', to: '+12815177600', lines: ['+12815177600'], text: '1' });
+  assert.equal(await verifyEvent(jwt, 'b'.repeat(64)), null, 'another secret');
+  assert.equal(await verifyEvent(jwt.slice(0, -3) + 'AAA', secret), null, 'a changed signature');
+  const [h, , sig] = jwt.split('.');
+  assert.equal(await verifyEvent(h + '.' + Buffer.from(JSON.stringify({ ...event, text: 'STOP' })).toString('base64url') + '.' + sig, secret), null, 'changed words');
+  assert.equal(await verifyEvent(await sign(event, secret, 'none'), secret), null, 'an unsigned-style header');
+  assert.equal(await verifyEvent(JSON.stringify(event), secret), null, 'plain JSON is not a signed event');
+  assert.equal(await verifyEvent(jwt, ''), null);
+  assert.equal(readSmsEvent(null), null);
+});
+
+test('an event without words is told apart from an empty one, and ids are never rounded', () => {
+  assert.equal(readSmsEvent({ id: '5095632026419200', direction: 'inbound', from_number: '+18325550142', to_number: '+12815177600' }).text, null, 'no words: the key lacks content export');
+  assert.equal(readSmsEvent({ id: 1, direction: 'inbound', from_number: '+18325550142', to_number: [], text_content: 'two' }).text, 'two');
+  assert.equal(readSmsEvent({ id: 1, direction: 'inbound', from_number: 'short', to_number: [] }).from, null);
+  assert.equal(readSmsEvent({ direction: 'inbound' }), null);
+  assert.equal(dialpadId('{"hook_url":"https://x","id":"99999999999999999999","signature":{"algo":"HS256","type":"jwt"}}'), '99999999999999999999');
+  assert.equal(dialpadId('{"direction":"inbound","enabled":true,"webhook":{"hook_url":"https://x","id":"6183653394612224","signature":{"algo":"HS256","secret":"s","type":"jwt"}},"id":"5620703441190912"}'), '5620703441190912', 'the subscription, not the webhook inside it');
+  assert.equal(dialpadId('{"error":"no"}'), '');
+});
+
+test('the new Owner actions are read strictly, and a campaign carries the holiday label or none', () => {
+  assert.deepEqual(readRequest({ action: 'replies' }), { action: 'replies' });
+  assert.deepEqual(readRequest({ action: 'replies_on' }), { action: 'replies_on' });
+  assert.deepEqual(readRequest({ action: 'replies_off' }), { action: 'replies_off' });
+  assert.deepEqual(readRequest({ action: 'reply_done', id: 7 }), { action: 'reply_done', id: 7 });
+  for (const id of ['7', 0, -1, 1.5, null]) assert.equal(readRequest({ action: 'reply_done', id }), null);
+  const c = { action: 'campaign', kind: 'form', holiday: 'Memorial Day', answer_by: '2027-05-26', request: '11111111-2222-4333-8444-555555555555', by: '', sites: [{ id: '11111111-2222-4333-8444-555555555555', label: 'ACE Spring', token: T }] };
+  assert.equal(readRequest({ ...c, label: 'memorial_day_2027' }).label, 'memorial_day_2027');
+  assert.equal(readRequest(c).label, '', 'an older caller: nobody is told they can reply');
+  assert.equal(readRequest({ ...c, label: 'Memorial Day!' }).label, '');
+});
+
+test('the office line is found in Dialpad\u2019s number list without ever parsing an id as a number', () => {
+  const list = '{"items":[{"area_code":"832","number":"+18325550101","status":"user","target_id":5000000000000001,"target_type":"user"},' +
+    '{"area_code":"281","company_id":4000000000000009,"number":"+12815177600","office_id":6000000000000002,"status":"office","target_id":61234567890123456789,"target_type":"office"}],"cursor":"abc"}';
+  assert.deepEqual(lineTarget(list, '+12815177600'), { type: 'office', id: '61234567890123456789' });
+  assert.deepEqual(lineTarget(list, '+18325550101'), { type: 'user', id: '5000000000000001' });
+  assert.equal(lineTarget(list, '+17135550100'), null, 'a number Dialpad does not list');
+  assert.equal(lineTarget('{"items":[{"number":"+12815177600","status":"available"}]}', '+12815177600'), null, 'a number that belongs to nobody');
+  assert.equal(lineTarget(list, '2815177600'), null);
+  assert.equal(lineTarget(null, '+12815177600'), null);
+  // A text to several lines is read when the office line is one of them.
+  assert.deepEqual(readSmsEvent({ id: 1, direction: 'inbound', from_number: '+18325550142', to_number: ['+18325550101', '(281) 517-7600', 7] }).lines, ['+18325550101', '+12815177600']);
+});

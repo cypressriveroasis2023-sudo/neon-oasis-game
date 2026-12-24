@@ -177,16 +177,4 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 .panel{background:radial-gradient(900px 520px at 70% -10%,#0b1322 0%,transparent 60%),#000}
 .phead{background:linear-gradient(180deg,#05080f,#000);border-bottom:1px solid rgba(227,38,45,.3)}
 .toast{border-left-color:var(--cos-red)}
-
-/* ---- Robot lettering (James, 23 Dec 2026: "make the rest of the program letters match the robot looking letters").
-   The Vision page's and the intro's own lettering, everywhere on the board: tabs, chips and every small label are
-   the monospace, in capitals, spaced wide; plain buttons are the monospace as written; headings, tiles and
-   sentences keep their own letters.
-   Only the typeface, case and spacing change: no text, so a test that reads textContent sees what it saw. ---- */
-#cosb .tab,#cosb .chip,#cosb .mapchip{font-family:var(--cos-mono);text-transform:uppercase;letter-spacing:.1em}
-#cosb .tab{font-size:11.5px!important;font-weight:650}
-#cosb .chip{font-size:11.5px;font-weight:650}
-.pill,.tag,.cmp .hd,.mgedit h3,.provnote,.screens h3,.pwt span,.pwnight-k,.pwsky span,#cosb:not(.tv) .tile .lab,.mini,.count,.desk .dk-info dt,.sdhero .sdeyebrow,.wst,.sdpill,.dnmode,.dntag,#venBox .vlabel,.ven .vdays b,#mgRestartBox .rscol h5,#cosb .box>h3.bh,#cosb .screens>h3.bh,#cosb .field-total b,#cosb #fwActivity{font-family:var(--cos-mono)}
-.asof{font-family:var(--cos-mono);font-size:12px;letter-spacing:.02em}
-#cosb button:not(:has(:not(svg,svg *))):not(.tab):not(.chip),#cosb a.card-app,#cosb .screens a{font-family:var(--cos-mono);letter-spacing:.01em}
 `;

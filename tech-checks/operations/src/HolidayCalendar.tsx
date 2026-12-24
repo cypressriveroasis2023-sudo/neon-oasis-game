@@ -12,6 +12,7 @@ type Form = {label?: string; name: string; holiday_date: string; start_local: st
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const local16 = (v: string) => v.slice(0, 16);
 
+const clockWords = (ms: number) => Number.isFinite(ms) && ms > 0 ? new Date(ms).toLocaleTimeString('en-US', {timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', second: '2-digit'}) : '';
 export default function HolidayCalendar({owner}: Props) {
   const [list, setList] = useState<Holiday[] | null>(null);
   const [today, setToday] = useState(() => new Date().toISOString().slice(0, 10));
@@ -28,6 +29,11 @@ export default function HolidayCalendar({owner}: Props) {
   const cardBox = useRef<HTMLDivElement | null>(null);
   /** On a phone the holiday sits below the month: bring it into view when a practice is opened. */
   const showCard = () => setTimeout(() => cardBox.current?.scrollIntoView({behavior: 'smooth', block: 'start'}), 60);
+  // Practice progress, shown right under the practice buttons (James, 24 Dec 2026: "there is no pending bar or anything
+  // i can see if its working"): what the last press did, and a moving bar while COS waits for Watchful and the cameras.
+  const [pstat, setPstat] = useState<{text: string; bad?: boolean; at: number} | null>(null);
+  const [watchTill, setWatchTill] = useState(0);
+  const [readAt, setReadAt] = useState(0);
   const said = useRef('');   // what the server said about an approve (texts waiting for 8 AM, the rest going with the next run)
 
   const load = useCallback(async (keep?: string | null) => {
@@ -45,7 +51,7 @@ export default function HolidayCalendar({owner}: Props) {
   useEffect(() => {
     if (!picked) { setDetail(null); return; }
     let live = true;
-    void holidayDetail(picked).then(r => { if (live) setDetail(r.ok ? r.data : null); });
+    void holidayDetail(picked).then(r => { if (live) { setDetail(r.ok ? r.data : null); if (r.ok) setReadAt(Date.now()); } });
     return () => { live = false; };
   }, [picked, list, poll]);
   // While a check or a put-back runs, read the results again every 8 seconds.
@@ -64,9 +70,22 @@ export default function HolidayCalendar({owner}: Props) {
   const practising = !!sel?.practice && sel.status === 'approved';
   useEffect(() => {
     if (!practising) return;
-    const t = setTimeout(() => { void load(picked); setPoll(n => n + 1); }, 15000);
+    // Right after a press the answers are seconds away: read every 5 seconds for a minute and a half, then every 15.
+    const t = setTimeout(() => { void load(picked); setPoll(n => n + 1); }, Date.now() < watchTill ? 5000 : 15000);
     return () => clearTimeout(t);
-  }, [practising, poll, list, picked, load]);
+  }, [practising, poll, list, picked, load, watchTill]);
+  const watching = practising && Date.now() < watchTill;
+  const pressed = async (key: 'approve' | 'step', call: () => Promise<{ok: boolean; error?: string; data?: {note?: unknown; already?: unknown}}>, fallback: string) => {
+    setPstat(null);
+    await run(key, async () => {
+      const r = await call();
+      const words = r.ok && typeof r.data?.note === 'string' ? r.data.note : '';
+      said.current = words;
+      setPstat(r.ok ? {text: words || fallback, at: Date.now()} : {text: r.error ?? 'That did not work.', bad: true, at: Date.now()});
+      if (r.ok) { setWatchTill(r.data?.already === true ? 0 : Date.now() + 90000); setPoll(n => n + 1); }
+      return r;
+    }, () => said.current || fallback);
+  };
   const byDay = useMemo(() => {
     const m = new Map<string, {h: Holiday; main: boolean}[]>();
     for (const h of real) if (h.status !== 'cancelled') for (const d of windowDays(h)) m.set(d, [...(m.get(d) ?? []), {h, main: d === h.holiday_date}]);
@@ -221,15 +240,24 @@ export default function HolidayCalendar({owner}: Props) {
           </ol>}
           {owner && sel.practice && sel.status !== 'done' && sel.status !== 'cancelled' && <div className='hcal-actions'>
             {sel.status !== 'approved' && <button type='button' className='hcal-gold' disabled={!!busy}
-              onClick={() => arm === 'approve' ? void run('approve', async () => { const r = await approveHoliday(sel.label); said.current = r.ok && typeof r.data.note === 'string' ? r.data.note : ''; return r; },
-                () => said.current || 'The practice has started.') : setArm('approve')}>
+              onClick={() => arm === 'approve' ? void pressed('approve', () => approveHoliday(sel.label), 'The practice has started.') : setArm('approve')}>
               {busy === 'approve' ? 'Starting…' : arm === 'approve' ? 'Tap again to text my phone' : 'Start the practice'}</button>}
             {sel.status === 'approved' && <button type='button' className='hcal-gold' disabled={!!busy}
-              onClick={() => void run('step', async () => { const r = await practiceStep(sel.label); said.current = r.ok && typeof r.data.note === 'string' ? r.data.note : ''; if (r.ok) setPoll(n => n + 1); return r; }, () => said.current || 'Done.')}>
+              onClick={() => void pressed('step', () => practiceStep(sel.label), 'Done.')}>
               {busy === 'step' ? 'Running…' : 'Run the next step now'}</button>}
             {sel.status !== 'approved' && <button type='button' className='hcal-danger' disabled={!!busy}
               onClick={() => arm === 'cancel' ? void run('cancel', () => cancelHoliday(sel.label), 'The practice is cancelled. Nothing was sent.') : setArm('cancel')}>{arm === 'cancel' ? 'Tap again to cancel it' : 'Cancel practice'}</button>}
             {sel.status === 'approved' && <p className='hcal-quiet'>COS also runs these steps by itself every 15 minutes. The cameras switch only when their time comes, whatever you press.</p>}
+          </div>}
+          {owner && sel.practice && sel.status !== 'cancelled' && (busy === 'step' || busy === 'approve' || pstat || practising) && <div className='hcal-prog' role='status' aria-live='polite' aria-label='Practice progress'
+            data-state={busy === 'step' || busy === 'approve' ? 'running' : watching ? 'waiting' : pstat?.bad ? 'bad' : 'idle'}>
+            {(busy === 'step' || busy === 'approve' || watching) && <span className='hcal-bar' aria-hidden='true'><i/></span>}
+            {busy === 'step' ? <b>Running the step now. This can take up to 20 seconds.</b>
+              : busy === 'approve' ? <b>Starting the practice and texting your phone.</b>
+              : pstat ? <b>{pstat.text}</b> : null}
+            {!busy && watching && <span>Waiting for Watchful and the cameras to answer. This screen reads again every 5 seconds.</span>}
+            {!busy && pstat && !pstat.bad && !watching && practising && <span>No answer is being waited for. The list above is current.</span>}
+            <small>{pstat && !busy ? `You pressed at ${clockWords(pstat.at)}. ` : ''}{sel.last_tick_at ? `COS last ran its steps at ${clockWords(Date.parse(sel.last_tick_at))}. ` : ''}{readAt ? `Screen last read at ${clockWords(readAt)}.` : ''}</small>
           </div>}
           {owner && !sel.legacy && !sel.practice && <div className='hcal-actions'>
             {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' className='hcal-gold' disabled={!!busy}

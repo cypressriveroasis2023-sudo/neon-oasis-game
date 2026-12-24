@@ -9,9 +9,10 @@ import {dayWords, phaseOf, type Holiday} from './holidayCalModel';
 import type {Investigation} from './investigations/client';
 import type {ManagerSnapshot} from './managerBridge';
 import type {DeskJob, DeskPo} from './workDesk';
+import {replyLines, type TextReply} from './textBlast';
 
 export type NeedTone = 'bad' | 'warn' | 'info';
-export type NeedKind = 'down' | 'help' | 'po' | 'holiday' | 'case' | 'handoff' | 'selftest' | 'report' | 'truck' | 'fix';
+export type NeedKind = 'down' | 'help' | 'po' | 'reply' | 'holiday' | 'case' | 'handoff' | 'selftest' | 'report' | 'truck' | 'fix';
 export type NeedGo = {workspace: string; unitLabel?: string; boardView?: string; label: string};
 export type NeedItem = {id: string; kind: NeedKind; tone: NeedTone; title: string; detail: string; todo: string; go: NeedGo};
 
@@ -40,13 +41,15 @@ export type NeedSources = {
   fixHolds?: number | null;
   /** Jobs and POs (the work desk): tech help requests, PO requests waiting, jobs nobody reported on. */
   desk?: {jobs: DeskJob[]; pos: DeskPo[]} | null;
+  /** Text replies COS could not handle by itself (Text customers > Replies). */
+  replies?: {open: TextReply[]} | null;
 };
 export type NeedList = {items: NeedItem[]; act: number; unread: string[]; headline: string};
 
 /** A board reading older than this is not "now" (the board itself calls a camera reading Unknown after 20 minutes). */
 export const BOARD_FRESH_MS = 20 * 60000;
 const RANK: Record<NeedTone, number> = {bad: 0, warn: 1, info: 2};
-const KIND_ORDER: NeedKind[] = ['down', 'help', 'case', 'po', 'holiday', 'handoff', 'selftest', 'report', 'truck', 'fix'];
+const KIND_ORDER: NeedKind[] = ['down', 'help', 'case', 'po', 'reply', 'holiday', 'handoff', 'selftest', 'report', 'truck', 'fix'];
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const hours = (h: number | null) => h == null ? '' : h >= 48 ? Math.round(h / 24) + ' days' : Math.round(h) + ' h';
 
@@ -79,6 +82,17 @@ export function needList(src: NeedSources, now = Date.now()): NeedList {
     for (const j of src.desk.jobs) if (j.status === 'open' && j.missed) missed.set(j.tech, (missed.get(j.tech) ?? 0) + 1);
     for (const [tech, n] of missed) items.push({id: 'report:' + tech, kind: 'report', tone: 'warn', title: tech + ' did not report on ' + plural(n, 'job') + ' last workday',
       detail: 'The ' + (n === 1 ? 'job is' : 'jobs are') + ' still on the list, marked for today.', todo: 'Ask ' + tech + ' for the report, or take the job off the list.', go});
+  }
+
+  // Text replies: a customer texted back something COS could not act on by itself (not a clear 1 or 2, too late,
+  // more than one site, a number it did not ask). Four by name, the rest as one line.
+  if (src.replies === null) unread.push('Text replies');
+  else if (src.replies) {
+    const go: NeedGo = {workspace: 'Text customers', label: 'Open Text customers'};
+    src.replies.open.slice(0, 4).forEach(r => { const l = replyLines(r); items.push({id: 'reply:' + r.id, kind: 'reply', tone: 'warn', title: 'Text reply from ' + l.who,
+      detail: (l.words ? '\u201c' + text(l.words, 160) + '\u201d' : 'No words arrived') + (l.where ? ' \u00b7 ' + l.where : ''), todo: text(l.did, 220) + ' Read it in Text customers, Replies, then tap Done.', go}); });
+    if (src.replies.open.length > 4) items.push({id: 'reply:more', kind: 'reply', tone: 'warn', title: plural(src.replies.open.length - 4, 'more text reply', 'more text replies') + ' to read',
+      detail: 'Replies COS could not handle by itself.', todo: 'Open Text customers and read them under Replies.', go});
   }
 
   // Investigations: a stopped case waits on him; a finished report waits for his approval.

@@ -137,6 +137,8 @@ export type PracticeRow = {what: string; state: 'done' | 'now' | 'wait'; note: s
 /** 'YYYY-MM-DDTHH:MM:SS' wall time moved by minutes (text only, no time zone involved). */
 export const shiftLocal = (local: string, minutes: number) => new Date(Date.parse(local.slice(0, 19) + 'Z') + minutes * 60_000).toISOString().slice(0, 19);
 /** The practice as a checklist: what has happened, what is happening, what comes next and when. */
+/** " at 12:31 PM" in Central time, or nothing when the time cannot be read. */
+const atWords = (iso: string | null | undefined) => { const ms = Date.parse(String(iso ?? '')); return Number.isFinite(ms) ? ` at ${new Date(ms).toLocaleTimeString('en-US', {timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit'})}` : ''; };
 export function practiceRows(h: Holiday, site: HolidaySite | null): PracticeRow[] {
   const started = h.status === 'approved' || h.status === 'done', a = site?.answer ?? null, cams = site?.cameras ?? null;
   const closed = !!a && a.choice !== 'normal', over = h.status === 'done';
@@ -145,11 +147,11 @@ export function practiceRows(h: Holiday, site: HolidaySite | null): PracticeRow[
     const earlier = rows.every(r => r.state === 'done');
     rows.push({what, state: done ? 'done' : earlier && started && !over ? 'now' : 'wait', note: done || (earlier && started) ? note : waitNote ?? note});
   };
-  add('Text to your phone', !!site?.sent_at, site?.sent_at ? 'Sent. It carries this site’s real answer link.' : started ? 'Going out now.' : 'Goes when you start the practice.');
-  add('Your answer', !!a, a ? a.text : 'Open the link in the text and pick Closed.', 'Then you answer on the link, like a customer.');
+  add('Text to your phone', !!site?.sent_at, site?.sent_at ? `Sent${atWords(site.sent_at)}. It carries this site’s real answer link.` : started ? 'Going out now.' : 'Goes when you start the practice.');
+  add('Your answer', !!a, a ? `${a.text}${atWords(a.at) ? ` Saved${atWords(a.at)}.` : ''}` : 'Open the link in the text and pick Closed.', 'Then you answer on the link, like a customer.');
   if (a && !closed) { rows.push({what: 'Nothing to switch', state: 'done', note: 'You picked No change, so Watchful and the cameras stay as they are.'}); }
   else {
-    add('Watchful', !!site?.watchful, site?.watchful ? `Holiday entry ${site.watchful.action.replace(/_/g, ' ')} on the test site.` : 'COS puts the 24-hour entry on the test site’s Watchful calendar.');
+    add('Watchful', !!site?.watchful, site?.watchful ? `Holiday entry ${site.watchful.action.replace(/_/g, ' ')} on the test site${atWords(site.watchful.at)}.` : 'COS puts the 24-hour entry on the test site’s Watchful calendar.');
     add('Cameras on 24-hour', !!cams && cams.total > 0 && cams.on === cams.total, cams && cams.total ? `${cams.on} of ${cams.total} cameras switched and read back.` : `The lab unit switches from about ${timeWords(shiftLocal(h.start_local, -30))}.`);
     add('Cameras back to normal', !!cams && cams.total > 0 && cams.back === cams.total, cams && cams.total && cams.back ? `${cams.back} of ${cams.total} cameras back on the test site’s normal schedule.` : `COS puts them back from about ${timeWords(shiftLocal(h.end_local, -30))}.`);
     add('Reports in your email', !!h.restore_report_at, h.restore_report_at ? 'Both reports sent to you only.' : h.apply_report_at ? 'The cameras-on report is sent. The back-to-normal report follows.' : 'One when the cameras are on, one when they are back. To you only.');

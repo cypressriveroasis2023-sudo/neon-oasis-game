@@ -81,13 +81,6 @@
 .tm-count-sum h2{margin:0 0 4px;font:800 22px/1.2 system-ui}
 .tm-count-sum p{margin:8px 0 0}
 @media (max-width:360px){.tm-kinds{grid-template-columns:1fr}.tm-stock{flex-direction:column;align-items:stretch}.tm-stock-set{justify-content:space-between}}
-
-/* ---- Robot lettering (James, 23 Dec 2026: "make the rest of the program letters match the robot looking letters").
-   The Vision page's and the intro's own lettering: small labels in the monospace, capitals, spaced wide; plain
-   buttons in the monospace as written; headings, tiles and sentences stay as they were. Only the typeface and
-   spacing change, never the words. ---- */
-.tm-brand,.tm-flag{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-
 /* One look with the handoff desk (24 Dec 2026). The main button is COS blue with white words; red is a line or a glow that
    says "this needs you", never a filled button or card; the photo button carries COS's own camera icon. No rule changes. */
 .tm-go{background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%);border:1px solid #fff;color:#fff;box-shadow:0 12px 26px -12px rgba(74,134,255,.85),inset 0 1px 0 rgba(255,255,255,.45)}
