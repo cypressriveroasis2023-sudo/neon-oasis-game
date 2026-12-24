@@ -9,7 +9,7 @@ const H=(o)=>({label:'memorial_day_2027',name:'Memorial Day',holiday_date:'2027-
   status:'planned',legacy:false,cameras_on:true,prepared_at:null,notified_ready_at:null,approved_by:null,approved_at:null,sent_at:null,reminded_at:null,apply_report_at:null,restore_report_at:null,window_text:'Sun May 30, 6:00 PM through Tue Jun 1, 7:00 AM',notes:null,counts:counts(),...o});
 
 async function mount(page,{holidays,role='owner',legacySites=null,calendarSites=null,approveNote=''}={}) {
-  const state={errors:[],cal:[],camsOn:false,checks:0,putback:{}};
+  const state={errors:[],cal:[],camsOn:false,checks:0,putback:{},stage:0};
   page.on('pageerror',error=>state.errors.push(error.message));
   let list=holidays??[
     H({label:'christmas_newyear_2026',name:'Christmas and New Year',holiday_date:'2026-12-25',start_local:'2026-12-24T18:00:00',end_local:'2027-01-02T07:00:00',send_on:'2026-12-10',reminder_on:'2026-12-18',answer_by:'2026-12-18',status:'approved',legacy:true,sent_at:'x',counts:counts({sites:91,sent:91,answered:43,waiting:48,closed:24,normal:19,own_times:8})}),
@@ -39,12 +39,27 @@ async function mount(page,{holidays,role='owner',legacySites=null,calendarSites=
         const putbacks={};
         for(const [site,n] of Object.entries(state.putback)){putbacks[site]=n===1?{at:'2026-12-20T18:05:00Z',by:'owner@example.com',previous:'closed_christmas',pending:true,mark:'info',lines:[]}
           :{at:'2026-12-20T18:05:00Z',by:'owner@example.com',previous:'closed_christmas',pending:false,mark:'ok',lines:['✅ SOLARSPOTTER 014: put back to its normal schedule','✅ Watchful: holiday event removed, normal schedule']};state.putback[site]=2;}
+        // A practice run: one test site, moved along a step at a time by the test.
+        if(h?.practice){const g=state.stage,P='Helios 012 - COS Shop Test';
+          const site={site:P,status:g>=1?'sent':'ready',contacts:['owner@example.com'],sent_at:g>=1?'2026-12-20T18:01:00Z':null,note:null,units:['HELIOS 012'],texted:g>=1?1:null,
+            answer:g>=2?{choice:'closed',text:'Closed for the holiday window',by:'Synthetic Owner',email:null,at:'2026-12-20T18:04:00Z'}:null,own:null,
+            watchful:g>=2?{action:'added',at:'2026-12-20T18:05:00Z'}:null,cameras:g>=3?{total:3,on:3,back:g>=4?3:0}:null};
+          return route.fulfill({headers,json:{ok:true,holiday:h,sites:[site],cameras:{on:true,some:true,switches:[]},check:null,putbacks:{}}});}
         const shownSites=(h?.legacy?(legacySites??[]):sites).map(x=>state.putback[x.site]?{...x,answer:{...x.answer,choice:'normal',text:'Put back to normal in COS'}}:x);
         return route.fulfill({headers,json:{ok:true,holiday:h,sites:shownSites,cameras,check,putbacks}});}
       if(body.action==='putback'){state.putback[body.site]=1;return route.fulfill({headers,json:{ok:true,units:1}});}
       if(body.action==='cameras'){state.camsOn=body.on;return route.fulfill({headers,json:{ok:true,on:body.on}});}
       if(body.action==='check'){state.checks=1;return route.fulfill({headers,json:{ok:true,started:3}});}
       if(body.action==='save'){list=[...list,H({label:'memorial_day_2027',name:body.name,holiday_date:body.holiday_date,start_local:body.start_local,end_local:body.end_local,send_on:body.send_on,reminder_on:body.reminder_on,answer_by:body.answer_by,channel:body.channel,counts:counts({sites:0,waiting:0,left_out:0})})];return route.fulfill({headers,json:{ok:true,label:'memorial_day_2027'}});}
+      if(body.action==='practice_start'){list=[...list,H({label:'practice_dec_20_12_00_pm_2026',name:'Practice Dec 20, 12:00 PM',practice:true,channel:'text',holiday_date:'2026-12-20',start_local:'2026-12-20T12:30:00',end_local:'2026-12-20T13:15:00',
+        send_on:'2026-12-20',reminder_on:'2026-12-20',answer_by:'2026-12-20',prepared_at:'2026-12-20T18:00:00Z',window_text:'Sun Dec 20, 12:30 PM through Sun Dec 20, 1:15 PM',counts:counts({sites:1,waiting:1,left_out:0})})];
+        return route.fulfill({headers,json:{ok:true,label:'practice_dec_20_12_00_pm_2026',site:'Helios 012 - COS Shop Test',unit:'HELIOS 012'}});}
+      if(body.action==='practice_step'){state.stage+=1;const g=state.stage;
+        list=list.map(h=>h.practice?{...h,apply_report_at:g>=3?'x':null,restore_report_at:g>=4?'x':null,status:g>=5?'done':h.status}:h);
+        return route.fulfill({headers,json:{ok:true,steps:['watchful'],note:'COS set the answer in Watchful. Camera and Watchful answers show here in a minute.'}});}
+      if(body.action==='cancel'){list=list.map(h=>h.label===body.label?{...h,status:'cancelled'}:h);return route.fulfill({headers,json:{ok:true}});}
+      if(body.action==='approve'&&list.find(h=>h.label===body.label)?.practice){state.stage=1;list=list.map(h=>h.label===body.label?{...h,status:'approved',approved_at:'x',sent_at:'2026-12-20T18:01:00Z'}:h);
+        return route.fulfill({headers,json:{ok:true,approved:true,practice:true,sent:1,left:0,note:'The practice text is on its way to your phone. Open its link and pick Closed.'}});}
       if(body.action==='approve'){list=list.map(h=>h.label===body.label?{...h,status:'approved',approved_at:'x'}:h);return route.fulfill({headers,json:{ok:true,approved:true,sends_on:'2026-12-28',...(approveNote?{note:approveNote}:{})}});}
       if(body.action==='test')return route.fulfill({headers,json:{ok:true,sent:1,left:0,text:true}});
       return route.fulfill({status:400,headers,json:{ok:false,error:'not in this test'}});
@@ -233,7 +248,8 @@ test('Christmas: a site that is open after all is put back to normal with two ta
   await expect(harvey).toContainText('cameras go back to their normal schedule now');
   await harvey.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('putback-armed.png')});
   await harvey.getByRole('button',{name:'Tap again to put it back now'}).click();
-  expect(state.cal.filter(c=>c.action==='putback')).toEqual([{action:'putback',label:'christmas_newyear_2026',site:'Harvey Cleary Viridian Data Center'}]);
+  // The press reaches the server a moment after the tap: wait for it instead of reading at once.
+  await expect.poll(()=>state.cal.filter(c=>c.action==='putback')).toEqual([{action:'putback',label:'christmas_newyear_2026',site:'Harvey Cleary Viridian Data Center'}]);
   await expect(app.getByRole('status').filter({hasText:'is going back to normal now'})).toBeVisible();
   await expect(harvey).toContainText('Put back',{timeout:5000});
   await expect(harvey).toContainText('SOLARSPOTTER 014: put back to its normal schedule',{timeout:20000});
@@ -242,5 +258,62 @@ test('Christmas: a site that is open after all is put back to normal with two ta
   await expect(harvey.getByRole('button',{name:/Put back/})).toHaveCount(0);
   await fits(app);
   await harvey.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('putback-done.png')});
+  expect(state.errors).toEqual([]);
+});
+
+test('a practice run: one test site, the Owner\u2019s phone, the lab unit, step by step, and no customer list',async({page},info)=>{
+  const {app,state}=await mount(page);
+  const cal=app.getByRole('region',{name:'Holiday calendar'});
+  await expect(cal.locator('.hcal-list li')).toHaveCount(2);
+  await cal.getByRole('button',{name:'Run a practice'}).click();
+  await expect.poll(()=>state.cal.some(b=>b.action==='practice_start')).toBe(true);
+  const card=cal.locator('.hcal-card').first();
+  await expect(card.locator('.hcal-chip').first()).toHaveText('Practice');
+  await expect(card.getByRole('note',{name:'Practice run'})).toContainText('Helios 012 - COS Shop Test');
+  await expect(card.getByRole('note',{name:'Practice run'})).toContainText('No customer is contacted');
+  const rows=card.locator('.hcal-plist li');
+  await expect(rows).toHaveCount(7);
+  await expect(card.locator('.hcal-plist li.done')).toHaveCount(0);
+  // It is not a holiday: no customer buttons, and nothing has been sent.
+  await expect(card.getByRole('button',{name:'Approve and send'})).toHaveCount(0);
+  await expect(card.getByRole('button',{name:/Send me a test/})).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Change dates'})).toHaveCount(0);
+  await expect(cal.getByRole('button',{name:'Open the practice'})).toBeVisible();
+  expect(state.cal.some(b=>b.action==='approve')).toBe(false);
+  await fits(app);
+  await page.screenshot({path:info.outputPath('practice-ready.png'),fullPage:true});
+  // Two taps start it: the text goes to the Owner's phone.
+  await card.getByRole('button',{name:'Start the practice'}).click();
+  expect(state.cal.some(b=>b.action==='approve')).toBe(false);
+  await card.getByRole('button',{name:'Tap again to text my phone'}).click();
+  await expect(cal.getByRole('status').filter({hasText:'practice text is on its way'})).toBeVisible();
+  await expect(card.locator('.hcal-chip').first()).toHaveText('Practice running');
+  await expect(rows.nth(0)).toHaveClass(/done/);
+  await expect(rows.nth(1)).toHaveClass(/now/);
+  await expect(rows.nth(1)).toContainText('pick Closed');
+  await expect(card.getByRole('button',{name:'Cancel practice'})).toHaveCount(0);
+  // Run the next step now, three times: answered and Watchful, cameras on, cameras back.
+  const step=card.getByRole('button',{name:'Run the next step now'});
+  await step.click();
+  await expect(rows.nth(2)).toHaveClass(/done/);
+  await expect(rows.nth(2)).toContainText('Holiday entry added');
+  await expect(rows.nth(3)).toHaveClass(/now/);
+  await step.click();
+  await expect(rows.nth(3)).toContainText('3 of 3 cameras switched');
+  await expect(rows.nth(4)).toHaveClass(/now/);
+  await card.scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath('practice-running.png'),fullPage:true});
+  await card.screenshot({path:info.outputPath('practice-running-card.png')});
+  await step.click();
+  await expect(rows.nth(4)).toContainText('3 of 3 cameras back');
+  await expect(rows.nth(5)).toHaveClass(/done/);
+  await step.click();
+  await expect(card.locator('.hcal-chip').first()).toHaveText('Practice done');
+  await expect(card.locator('.hcal-plist li.done')).toHaveCount(7);
+  await expect(card.getByRole('button',{name:'Run the next step now'})).toHaveCount(0);
+  // The practice never reached a customer call, and the month still shows only real holidays.
+  expect(state.cal.filter(b=>['save','test','putback','cameras'].includes(b.action))).toEqual([]);
+  await expect(cal.getByRole('button',{name:'Run a practice'})).toBeVisible();
+  await fits(app);
   expect(state.errors).toEqual([]);
 });

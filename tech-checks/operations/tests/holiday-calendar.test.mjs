@@ -88,3 +88,39 @@ test('a holiday on Christmas days, or too soon, cannot be saved; a late add is f
   assert.equal(lateAdd({holiday_date: '2027-01-02', send_on: '2026-12-20'}, '2026-12-20'), true);
   assert.equal(lateAdd(mlk, '2026-12-20'), false);
 });
+
+test('a practice run reads as a checklist: what is done, what is happening now, what comes next', async () => {
+  const {practiceRows, shiftLocal, phaseOf} = await import('../src/holidayCalModel.ts');
+  const h = {label: 'practice_x', name: 'Practice Dec 24, 12:05 AM', practice: true, channel: 'text', holiday_date: '2026-12-24', start_local: '2026-12-24T00:35:00', end_local: '2026-12-24T01:20:00',
+    send_on: '2026-12-24', reminder_on: '2026-12-24', answer_by: '2026-12-24', status: 'planned', legacy: false, cameras_on: true, prepared_at: 'x', notified_ready_at: null, approved_by: null, approved_at: null,
+    sent_at: null, reminded_at: null, apply_report_at: null, restore_report_at: null, window_text: '', notes: null};
+  const site = {site: 'Helios 012 - COS Shop Test', status: 'ready', contacts: [], sent_at: null, note: null, units: ['HELIOS 012'], answer: null, own: null, watchful: null, cameras: null};
+  assert.equal(shiftLocal('2026-12-24T00:20:00', -30), '2026-12-23T23:50:00');
+  assert.deepEqual(phaseOf(h, '2026-12-24').word, 'Practice');
+  assert.match(phaseOf(h, '2026-12-24').next, /No customer is contacted/);
+  // Not started: nothing is done and nothing is "now".
+  const before = practiceRows(h, site);
+  assert.deepEqual(before.map(r => r.what), ['Text to your phone', 'Your answer', 'Watchful', 'Cameras on 24-hour', 'Cameras back to normal', 'Reports in your email', 'Practice closed']);
+  assert.ok(before.every(r => r.state === 'wait'));
+  // Started and texted: the answer is the step in hand.
+  const run = {...h, status: 'approved', sent_at: 'x'}, texted = {...site, status: 'sent', sent_at: 'x'};
+  assert.deepEqual(practiceRows(run, texted).map(r => r.state), ['done', 'now', 'wait', 'wait', 'wait', 'wait', 'wait']);
+  assert.equal(phaseOf(run, '2026-12-24').word, 'Practice running');
+  assert.match(phaseOf(run, '2026-12-24').next, /Thu Dec 24, 12:05 AM .* Thu Dec 24, 12:50 AM/, 'the cameras switch half an hour before each end of the window');
+  // Answered Closed, Watchful set, cameras on: putting them back is next.
+  const closed = {...texted, answer: {choice: 'closed', text: 'Closed for the holiday window', by: null, email: null, at: 'x'}, watchful: {action: 'added', at: 'x'}, cameras: {total: 3, on: 3, back: 0}};
+  const mid = practiceRows({...run, apply_report_at: 'x'}, closed);
+  assert.deepEqual(mid.map(r => r.state), ['done', 'done', 'done', 'done', 'now', 'wait', 'wait']);
+  assert.match(mid[3].note, /3 of 3 cameras switched/);
+  // Two of three cameras on is not "done".
+  assert.equal(practiceRows(run, {...closed, cameras: {total: 3, on: 2, back: 0}})[3].state, 'now');
+  // Finished.
+  const end = practiceRows({...run, status: 'done', apply_report_at: 'x', restore_report_at: 'x'}, {...closed, cameras: {total: 3, on: 3, back: 3}});
+  assert.ok(end.every(r => r.state === 'done'));
+  assert.equal(phaseOf({...run, status: 'done'}, '2026-12-24').word, 'Practice done');
+  // Answered No change: there is nothing to switch, and it says so.
+  const normal = practiceRows(run, {...texted, answer: {choice: 'normal', text: 'No change', by: null, email: null, at: 'x'}});
+  assert.deepEqual(normal.map(r => r.what), ['Text to your phone', 'Your answer', 'Nothing to switch', 'Practice closed']);
+  // An ordinary holiday's words are unchanged.
+  assert.equal(phaseOf({...h, practice: false}, '2026-12-24').word, 'Needs your OK');
+});

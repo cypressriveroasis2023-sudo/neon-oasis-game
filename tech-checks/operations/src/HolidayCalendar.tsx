@@ -4,8 +4,8 @@
 // Desk: the month on the left, the holiday on the right. Phone: the month, then the holiday below it.
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
-import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, prepareHoliday, putBackSite, saveHoliday, setHolidayCameras, testHoliday} from './holidayCal';
-import {addDays, byText, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
+import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, practiceStep, prepareHoliday, putBackSite, saveHoliday, setHolidayCameras, startPractice, testHoliday} from './holidayCal';
+import {addDays, byText, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, practiceRows, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
 
 type Props = {owner: boolean};
 type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string; channel: 'text' | 'email'};
@@ -25,6 +25,9 @@ export default function HolidayCalendar({owner}: Props) {
   const [arm, setArm] = useState('');
   const [find, setFind] = useState('');
   const gen = useRef(0);
+  const cardBox = useRef<HTMLDivElement | null>(null);
+  /** On a phone the holiday sits below the month: bring it into view when a practice is opened. */
+  const showCard = () => setTimeout(() => cardBox.current?.scrollIntoView({behavior: 'smooth', block: 'start'}), 60);
   const said = useRef('');   // what the server said about an approve (texts waiting for 8 AM, the rest going with the next run)
 
   const load = useCallback(async (keep?: string | null) => {
@@ -54,16 +57,25 @@ export default function HolidayCalendar({owner}: Props) {
   }, [checking, poll]);
 
   const holidays = list ?? [];
-  const problem = form ? formProblem(form, holidays, today) : null;
+  // A practice is not a holiday: it never blocks a date and is not drawn on the month.
+  const real = useMemo(() => holidays.filter(h => !h.practice), [holidays]);
+  const problem = form ? formProblem(form, real, today) : null;
   const sel = holidays.find(h => h.label === picked) ?? null;
+  const practising = !!sel?.practice && sel.status === 'approved';
+  useEffect(() => {
+    if (!practising) return;
+    const t = setTimeout(() => { void load(picked); setPoll(n => n + 1); }, 15000);
+    return () => clearTimeout(t);
+  }, [practising, poll, list, picked, load]);
   const byDay = useMemo(() => {
     const m = new Map<string, {h: Holiday; main: boolean}[]>();
-    for (const h of holidays) if (h.status !== 'cancelled') for (const d of windowDays(h)) m.set(d, [...(m.get(d) ?? []), {h, main: d === h.holiday_date}]);
+    for (const h of real) if (h.status !== 'cancelled') for (const d of windowDays(h)) m.set(d, [...(m.get(d) ?? []), {h, main: d === h.holiday_date}]);
     return m;
-  }, [holidays]);
-  const upcoming = holidays.filter(h => h.end_local.slice(0, 10) >= today && h.status !== 'cancelled');
+  }, [real]);
+  const upcoming = holidays.filter(h => h.end_local.slice(0, 10) >= today && h.status !== 'cancelled' && !(h.practice && h.status === 'done'));
+  const openPractice = holidays.find(h => h.practice && h.status !== 'cancelled' && h.status !== 'done') ?? null;
   // A US holiday is offered only when it could be saved: far enough out and not on another holiday's days.
-  const canAdd = (s: {name: string; date: string}) => formProblem({name: s.name, holiday_date: s.date, ...defaultsFor(s.date, today)}, holidays, today) === null;
+  const canAdd = (s: {name: string; date: string}) => formProblem({name: s.name, holiday_date: s.date, ...defaultsFor(s.date, today)}, real, today) === null;
   const suggestions = usHolidays(+today.slice(0, 4)).concat(usHolidays(+today.slice(0, 4) + 1))
     .filter(s => s.date <= addDays(today, 400) && canAdd(s)).slice(0, 4);
 
@@ -73,6 +85,16 @@ export default function HolidayCalendar({owner}: Props) {
     setBusy('');
     setNote(r.ok ? {text: typeof done === 'string' ? done : done()} : {text: r.error ?? 'That did not work.', bad: true});
     await load(picked);
+  };
+  const beginPractice = async () => {
+    if (openPractice) { setForm(null); setPicked(openPractice.label); setNote(null); showCard(); return; }
+    setBusy('practice'); setNote(null); setArm(''); setForm(null);
+    const r = await startPractice();
+    setBusy('');
+    if (!r.ok) { setNote({text: r.error, bad: true}); await load(picked); return; }
+    setNote({text: 'The practice is ready. Nothing has been sent. Press Start the practice when you want the text.'});
+    await load(r.data.label);
+    showCard();
   };
   const openNew = (date?: string, name?: string) => {
     const day = date ?? nextHoliday('Memorial Day', today) ?? addDays(today, 30);
@@ -117,7 +139,10 @@ export default function HolidayCalendar({owner}: Props) {
         <button type='button' aria-label='Next month' onClick={() => setMonth(m => moveMonth(m, 1))}>›</button>
         <button type='button' className='hcal-today' onClick={() => setMonth(today.slice(0, 7))}>Today</button>
       </div>
-      {owner && <button type='button' className='hcal-gold' onClick={() => openNew()}>+ Add a holiday</button>}
+      {owner && <div className='hcal-top-actions'>
+        <button type='button' className='hcal-try' disabled={!!busy} onClick={() => void beginPractice()}>{busy === 'practice' ? 'Setting up…' : openPractice ? 'Open the practice' : 'Run a practice'}</button>
+        <button type='button' className='hcal-gold' onClick={() => openNew()}>+ Add a holiday</button>
+      </div>}
     </div>
     {note && <p className={'hcal-note' + (note.bad ? ' bad' : '')} role={note.bad ? 'alert' : 'status'}>{note.text}</p>}
 
@@ -146,7 +171,7 @@ export default function HolidayCalendar({owner}: Props) {
         {owner && suggestions.length > 0 && <div className='hcal-suggest'><span>Add next:</span>{suggestions.map(s => <button type='button' key={s.name + s.date} onClick={() => openNew(s.date, s.name)}>{s.name} · {dayWords(s.date)}</button>)}</div>}
       </div>
 
-      <div className='hcal-right'>
+      <div className='hcal-right' ref={cardBox}>
         {form ? <form className='hcal-card hcal-form' aria-label={form.label ? 'Change holiday' : 'Add a holiday'} onSubmit={e => { e.preventDefault(); void save(); }}>
           <h3>{form.label ? 'Change ' + form.name : 'Add a holiday'}</h3>
           <label><span>Holiday</span><input value={form.name} maxLength={60} placeholder='Memorial Day' onChange={e => setForm({...form, name: e.target.value})} required/></label>
@@ -180,13 +205,33 @@ export default function HolidayCalendar({owner}: Props) {
             <span className={'hcal-chip ' + shownPhase!.tone}>{shownPhase!.word}</span>
           </div>
           <p className='hcal-next'>{shownPhase!.next}</p>
-          <ol className='hcal-steps'>
+          {sel.practice && <div className='hcal-practice' role='note' aria-label='Practice run'>
+            <b>Practice run</b>
+            <span>Site: {sites[0]?.site ?? 'the Cameras Onsite test site'}{sites[0]?.units.length ? ` · Unit: ${sites[0].units.join(', ')}` : ''}</span>
+            <span>The text goes to your phone only and every email to you only. The Watchful entry and the camera changes are real, on the lab unit and its test site. No customer is contacted.</span>
+            <span>While it runs the lab unit is armed, so movement in front of it alarms to the operators like any armed hour.</span>
+          </div>}
+          {sel.practice ? <ol className='hcal-plist' aria-label='Practice steps'>{practiceRows(sel, sites[0] ?? null).map(r =>
+            <li key={r.what} className={r.state}><i aria-hidden='true'/><div><b>{r.what}</b><span>{r.note}</span></div><em>{r.state === 'done' ? 'Done' : r.state === 'now' ? 'Now' : 'Next'}</em></li>)}</ol>
+          : <ol className='hcal-steps'>
             <li className={sel.sent_at ? 'done' : ''}><b>{byText(sel) ? 'Form text' : 'Form email'}</b><span>{dayWords(sel.send_on)}{sel.sent_at ? ' · sent' : ''}</span></li>
             <li className={sel.reminded_at ? 'done' : ''}><b>Reminder</b><span>{dayWords(sel.reminder_on)}{sel.reminded_at ? ' · sent' : ''}</span></li>
             <li className={today > sel.answer_by ? 'done' : ''}><b>Last day to answer</b><span>{dayWords(sel.answer_by)}</span></li>
             <li className={sel.apply_report_at ? 'done' : ''}><b>24-hour monitoring</b><span>{timeWords(sel.start_local)} to {timeWords(sel.end_local)}</span></li>
-          </ol>
-          {owner && !sel.legacy && <div className='hcal-actions'>
+          </ol>}
+          {owner && sel.practice && sel.status !== 'done' && sel.status !== 'cancelled' && <div className='hcal-actions'>
+            {sel.status !== 'approved' && <button type='button' className='hcal-gold' disabled={!!busy}
+              onClick={() => arm === 'approve' ? void run('approve', async () => { const r = await approveHoliday(sel.label); said.current = r.ok && typeof r.data.note === 'string' ? r.data.note : ''; return r; },
+                () => said.current || 'The practice has started.') : setArm('approve')}>
+              {busy === 'approve' ? 'Starting…' : arm === 'approve' ? 'Tap again to text my phone' : 'Start the practice'}</button>}
+            {sel.status === 'approved' && <button type='button' className='hcal-gold' disabled={!!busy}
+              onClick={() => void run('step', async () => { const r = await practiceStep(sel.label); said.current = r.ok && typeof r.data.note === 'string' ? r.data.note : ''; if (r.ok) setPoll(n => n + 1); return r; }, () => said.current || 'Done.')}>
+              {busy === 'step' ? 'Running…' : 'Run the next step now'}</button>}
+            {sel.status !== 'approved' && <button type='button' className='hcal-danger' disabled={!!busy}
+              onClick={() => arm === 'cancel' ? void run('cancel', () => cancelHoliday(sel.label), 'The practice is cancelled. Nothing was sent.') : setArm('cancel')}>{arm === 'cancel' ? 'Tap again to cancel it' : 'Cancel practice'}</button>}
+            {sel.status === 'approved' && <p className='hcal-quiet'>COS also runs these steps by itself every 15 minutes. The cameras switch only when their time comes, whatever you press.</p>}
+          </div>}
+          {owner && !sel.legacy && !sel.practice && <div className='hcal-actions'>
             {(sel.status === 'planned' || sel.status === 'ready') && <button type='button' className='hcal-gold' disabled={!!busy}
               onClick={() => arm === 'approve' ? void run('approve', async () => { const r = await approveHoliday(sel.label); said.current = r.ok && typeof r.data.note === 'string' ? r.data.note : ''; return r; },
                 () => said.current ? `Approved. ${said.current}` : today >= sel.send_on ? `Approved. The form ${byText(sel) ? 'texts' : 'emails'} are going out now.` : `Approved. The form ${byText(sel) ? 'texts' : 'emails'} go out ${dayWords(sel.send_on)}.`) : setArm('approve')}>

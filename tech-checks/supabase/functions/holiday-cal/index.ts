@@ -23,9 +23,16 @@
 // back to normal now. public.holiday_putback_record_v1 sets its answer to No change (so nothing switches it again), then
 // the camera and recorder writers run phase / mode "putback" live for its units (only cameras switched to 24/7, only if
 // they still hold the 24/7 plan) and the Watchful sync removes its holiday event, even one that has started.
+// Since 24 Dec 2026 (James, asked which trial he wanted: "1" = "Trial on you only"): a PRACTICE run. Owner action
+// "practice_start" puts a holiday marked `practice` on the calendar with one site (the lab unit's own Watchful test
+// site, public.holiday_practice_site_v1), his email and nothing else. Approve texts the form to the Owner's own test
+// number only (cos-text-blast campaign, practice: true), with the real link; his answer then runs the same Watchful
+// and camera writers as a real holiday, on a clock of minutes (rules.ts practiceTimes / practiceSteps). Every email
+// of a practice goes to James alone. "practice_step" (Owner) runs the practice's due steps now instead of waiting
+// for the 15-minute tick. A real holiday never copies a practice's site list and is never blocked by one.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { googleToken } from "./google.ts";
-import { textOutcome, textTargets } from "./rules.ts";
+import { applyHeld, practiceName, practiceTimes, STEP_WORDS, textOutcome, textTargets } from "./rules.ts";
 import { checkHoliday, handLines, handSites, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps,
   checkCalls, camLine, watchLine, worst, missingLine, LEGACY_SWITCHES, type Mark, putbackLine, putbackQuietLine, putbackWatchLine } from "./rules.ts";
 import { formEmail, rawMessage } from "./email.ts";
@@ -54,7 +61,7 @@ async function signedIn(token: string): Promise<Who | null> {
   return ok ? { id: u.id, email: typeof u.email === "string" ? u.email.slice(0, 200) : "", role: p.role } : null;
 }
 
-const HCOLS = "label, channel, name, holiday_date, start_local, end_local, send_on, reminder_on, answer_by, status, legacy, cameras_on, copied_from, prepared_at, notified_ready_at, approved_by, approved_at, sent_at, reminded_at, snapshot_at, apply_report_at, restore_report_at, it_list_at, checked_at, checked_by, check_requests, last_tick_at, last_tick_note, notes, created_by, created_at";
+const HCOLS = "label, channel, practice, name, holiday_date, start_local, end_local, send_on, reminder_on, answer_by, status, legacy, cameras_on, copied_from, prepared_at, notified_ready_at, approved_by, approved_at, sent_at, reminded_at, snapshot_at, apply_report_at, restore_report_at, it_list_at, checked_at, checked_by, check_requests, last_tick_at, last_tick_note, notes, created_by, created_at";
 const token32 = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const words = (s: string) => new Set(String(s ?? "").toLowerCase().replace(/at&t/g, "att").replace(/&/g, " ").replace(/[^a-z0-9 ]+/g, " ").split(/\s+/)
   .filter((w) => w.length >= 3 && !["the", "and", "llc", "inc", "companies", "company", "construction", "const", "project", "site"].includes(w)));
@@ -84,14 +91,48 @@ async function windowsOf(db: any, h: Holiday) {
     if (w?.christmas_start_local) first = Math.min(first, chicagoToUtcMs(w.christmas_start_local));
     if (w?.christmas_end_local) last = Math.max(last, chicagoToUtcMs(w.christmas_end_local));
   }
-  return { first, last, answered: (ans.data ?? []).length, closed: closed.length };
+  // Each closed site's own end (its own times or the holiday's), for the apply hold in its last half hour.
+  const ends = closed.map((a) => chicagoToUtcMs(own.get(a.site_label)?.christmas_end_local || h.end_local));
+  return { first, last, answered: (ans.data ?? []).length, closed: closed.length, ends };
+}
+type Windows = Awaited<ReturnType<typeof windowsOf>>;
+
+/** The lab unit and its Watchful test site (the only site a practice ever has), or why a practice can't run. */
+async function practiceSite(db: any): Promise<{ ok: true; site: string; unit: string; id: string; name: string; tz: string | null } | { ok: false; error: string }> {
+  const { data: p, error } = await db.rpc("holiday_practice_site_v1");
+  if (error || !p || typeof p !== "object") return { ok: false, error: "The practice site could not be read." };
+  if (typeof p.watchful_project_id !== "string" || !/^[0-9a-f-]{36}$/i.test(p.watchful_project_id)) return { ok: false, error: `The practice site "${p.site ?? ""}" is not on Watchful's site list, so a practice can't run.` };
+  const { data: places } = await db.rpc("holiday_cal_unit_places_v1", { p_units: [String(p.unit)] });
+  const place = ((places ?? []) as any[])[0];
+  // The lab unit is only a practice unit while it is in the shop: on a customer's site it is their camera.
+  if (!place || !/^shop$/i.test(String(place.placement ?? ""))) return { ok: false, error: `${p.unit} is not in the shop right now, so a practice can't use it.` };
+  return { ok: true, site: String(p.site), unit: String(p.unit), id: p.watchful_project_id.toLowerCase(), name: String(p.watchful_name ?? p.site), tz: p.time_zone ?? null };
+}
+/** A practice's list: the one test site, James's own email, the lab unit. Never copied from a customer list. */
+async function preparePractice(db: any, h: Holiday) {
+  const ps = await practiceSite(db);
+  if (!ps.ok) return ps;
+  const a = await db.from("holiday_form_sends").upsert([{ holiday_label: h.label, site_label: ps.site, send_to: [JAMES], status: "ready", answer_token: token32(), last_error: null }], { onConflict: "holiday_label,site_label", ignoreDuplicates: true });
+  if (a.error) return { ok: false, error: a.error.message };
+  const b = await db.from("holiday_site_units").insert([{ holiday_label: h.label, site_label: ps.site, unit_key: ps.unit, customer: "Cameras Onsite (practice)", send_status: "Ready" }]);
+  if (b.error && !/duplicate/i.test(b.error.message)) return { ok: false, error: b.error.message };
+  const c = await db.from("holiday_watchful_sites").upsert([{ holiday_label: h.label, site_label: ps.site, watchful_project_id: ps.id, watchful_name: ps.name, watchful_timezone: ps.tz,
+    match_kind: "manual", match_score: 1, confirmed: true, matched_at: new Date().toISOString(), notes: "practice site" }], { onConflict: "holiday_label,site_label", ignoreDuplicates: true });
+  if (c.error) return { ok: false, error: c.error.message };
+  await db.from("holiday_calendar").update({ prepared_at: new Date().toISOString(), copied_from: null, updated_at: new Date().toISOString() }).eq("label", h.label);
+  return { ok: true, from: "practice", sites: 1, units: 1, left: [] as any[] };
 }
 
 /** Builds a holiday's site list from the most recent holiday that was sent. Leaves out: anyone in
  *  holiday_do_not_email (any holiday), whole sites listed there, units now in the shop or at another customer. */
 async function prepare(db: any, h: Holiday) {
-  const { data: last } = await db.from("holiday_form_sends").select("holiday_label, sent_at").eq("status", "sent").neq("holiday_label", h.label)
-    .not("sent_at", "is", null).order("sent_at", { ascending: false }).limit(1);
+  if (h.practice) return await preparePractice(db, h);
+  // A practice's list (one test site) is never the list a real holiday starts from.
+  const { data: pr } = await db.from("holiday_calendar").select("label").eq("practice", true);
+  const practice = ((pr ?? []) as any[]).map((x) => String(x.label)).filter((l) => /^[a-z0-9_]{3,80}$/.test(l));
+  let lastQ = db.from("holiday_form_sends").select("holiday_label, sent_at").eq("status", "sent").neq("holiday_label", h.label).not("sent_at", "is", null);
+  if (practice.length) lastQ = lastQ.not("holiday_label", "in", `(${practice.join(",")})`);
+  const { data: last } = await lastQ.order("sent_at", { ascending: false }).limit(1);
   const src = last?.[0]?.holiday_label;
   if (!src) return { ok: false, error: "No earlier holiday list to start from." };
   const [sendsQ, dneQ, unitsQ, wsQ] = await Promise.all([
@@ -196,7 +237,7 @@ async function sendMail(db: any, h: Holiday, reminder: boolean, started: number,
       return t?.ok === true ? { ok: true, sent: 1, left: 0, text: true, results: [{ site: sites[0].label, sent: true, text: true }] }
         : { ok: false, error: String(t?.error ?? "The test text did not go.").slice(0, 200), sent: 0, left: 0, results };
     }
-    const run = sites.length ? await textCampaign(db, { kind, holiday: h.name, answer_by: h.answer_by, request: await requestId(h.label, kind), by: String(h.approved_by ?? "").slice(0, 80), test: false, sites }) : null;
+    const run = sites.length ? await textCampaign(db, { kind, holiday: h.name, answer_by: h.answer_by, request: await requestId(h.label, kind), by: String(h.approved_by ?? "").slice(0, 80), test: false, ...(h.practice ? { practice: true } : {}), sites }) : null;
     if (run && run.ok !== true) { textFailed = true; textNote = String(run.error ?? "Texting did not answer.").slice(0, 200); }
     else if (run?.quiet) textNote = "Texts go out 8 AM to 9 PM Central. They start at 8 AM.";
     else if (run?.stopped) textNote = run.stopped === "cap" ? "Today's limit of texts is reached. The rest go tomorrow." : String(run.stopped).slice(0, 200);
@@ -277,19 +318,35 @@ async function tick(db: any, started: number) {
   const out: any[] = [];
   for (const h of (data ?? []) as Holiday[]) {
     if (Date.now() - started > BUDGET_MS) { out.push({ label: h.label, note: "out of time; next tick" }); continue; }
-    const w = await windowsOf(db, h);
-    const steps = stepsFor(h, Date.now(), w.first, w.last, w.answered);
-    const did: Record<string, unknown> = {};
-    for (const s of steps) {
-      try { did[s] = await doStep(db, h, s, started); } catch (e) { did[s] = { ok: false, error: String((e as Error)?.message || e).slice(0, 200) }; }
-    }
-    await db.from("holiday_calendar").update({ last_tick_at: new Date().toISOString(), last_tick_note: JSON.stringify(did).slice(0, 1500) }).eq("label", h.label);
-    out.push({ label: h.label, steps, did });
+    out.push(await runSteps(db, h, started));
   }
   return { ok: true, holidays: out };
 }
+/** One holiday's due steps, done now (the tick, and a practice's Run the next step now). */
+async function runSteps(db: any, h0: Holiday, started: number) {
+  const h = { ...h0 };
+  const w = await windowsOf(db, h);
+  let back = false;
+  if (h.practice) {
+    // A practice reads what is really there: the saved Watchful schedule (asked for again until it is), and whether
+    // every camera it switched is confirmed back, so it is not closed with the lab unit still on 24/7.
+    const [snap, base] = await Promise.all([
+      db.from("holiday_watchful_schedules").select("site_label", { count: "exact", head: true }).eq("holiday_label", h.label),
+      db.from("holiday_schedule_baselines").select("applied_at, restored_verified").eq("holiday_label", h.label).not("applied_at", "is", null),
+    ]);
+    h.snapshot_at = snap.count ? (h.snapshot_at ?? new Date().toISOString()) : null;
+    back = !base.error && ((base.data ?? []) as any[]).every((b) => b.restored_verified === true);
+  }
+  const steps = stepsFor(h, Date.now(), w.first, w.last, w.answered, back);
+  const did: Record<string, unknown> = {};
+  for (const s of steps) {
+    try { did[s] = await doStep(db, h, s, started, w); } catch (e) { did[s] = { ok: false, error: String((e as Error)?.message || e).slice(0, 200) }; }
+  }
+  await db.from("holiday_calendar").update({ last_tick_at: new Date().toISOString(), last_tick_note: JSON.stringify(did).slice(0, 1500) }).eq("label", h.label);
+  return { label: h.label, steps, did };
+}
 
-async function doStep(db: any, h: Holiday, s: Step, started: number): Promise<unknown> {
+async function doStep(db: any, h: Holiday, s: Step, started: number, w: Windows | null = null): Promise<unknown> {
   const now = () => new Date().toISOString();
   const call = (fn: string, body: Record<string, unknown>) => db.rpc("holiday_cal_call_v1", { p_fn: fn, p_body: { ...body, requested_by: `holiday calendar tick (${h.label})` } });
   switch (s) {
@@ -335,13 +392,17 @@ async function doStep(db: any, h: Holiday, s: Step, started: number): Promise<un
     }
     case "watchful": return await call("holiday-watchful", { mode: "holiday_sync", label: h.label, live: true, confirm: "WATCHFUL HOLIDAY SYNC" });
     case "snapshot": {
-      const r = await call("holiday-watchful", { mode: "snapshot_schedules", label: h.label });
+      // A practice starts within the hour, when the Watchful writer no longer replaces a saved schedule: ask it to anyway.
+      const r = await call("holiday-watchful", { mode: "snapshot_schedules", label: h.label, ...(h.practice ? { force: true } : {}) });
       if (!r.error) await db.from("holiday_calendar").update({ snapshot_at: now() }).eq("label", h.label);
       return r;
     }
     case "cameras": {
       const res: Record<string, unknown> = {};
+      // In a closed site's last half hour the writers put it back; an apply then would switch it to 24/7 again.
+      const held = applyHeld(w?.ends ?? [], Date.now());
       for (const phase of ["apply", "restore"]) {
+        if (phase === "apply" && held) { res.apply = "left out: a site is in its last half hour, being put back"; continue; }
         res["window_" + phase] = await call("holiday-schedule-window", { holiday_label: h.label, phase, live: true, confirm: `HOLIDAY ${phase.toUpperCase()} ${h.label}` });
         res["nvr_" + phase] = await call("holiday-nvr-window", { label: h.label, mode: phase, live: true, confirm: `NVR HOLIDAY ${phase.toUpperCase()} ${h.label}` });
       }
@@ -350,7 +411,8 @@ async function doStep(db: any, h: Holiday, s: Step, started: number): Promise<un
     case "report_apply": case "report_restore": {
       const kind = s === "report_apply" ? "apply" : "restore";
       const r = await cameraReport(db, h, kind);
-      const m = await gmail(REPORT_TO.slice(0, 1), REPORT_TO.slice(1), r.subject, null, r.text);
+      // A practice's reports go to James alone.
+      const m = h.practice ? await gmail([JAMES], [], "PRACTICE - " + r.subject, null, r.text) : await gmail(REPORT_TO.slice(0, 1), REPORT_TO.slice(1), r.subject, null, r.text);
       if (m.ok) await db.from("holiday_calendar").update(kind === "apply" ? { apply_report_at: now() } : { restore_report_at: now() }).eq("label", h.label);
       return m;
     }
@@ -599,13 +661,14 @@ async function save(db: any, who: Who, b: any) {
   const checked = checkHoliday(b);
   if (!checked.ok) return checked;
   // Two holidays on the same days would both write Watchful and the cameras: refuse it (Christmas included).
-  const { data: others, error: oErr } = await db.from("holiday_calendar").select("label, name, start_local, end_local").neq("status", "cancelled");
+  const { data: others, error: oErr } = await db.from("holiday_calendar").select("label, name, start_local, end_local").neq("status", "cancelled").eq("practice", false);
   if (oErr) return { ok: false, error: oErr.message };
   const clash = ((others ?? []) as any[]).find((o) => o.label !== label && overlaps(o, checked.h));
   if (clash) return { ok: false, error: `Those days overlap ${clash.name} (${clash.start_local.slice(5, 10)} to ${clash.end_local.slice(5, 10)}). Pick other days, or change ${clash.name}.` };
   if (label) {
-    const { data: cur } = await db.from("holiday_calendar").select("label, status, legacy, sent_at").eq("label", label).maybeSingle();
+    const { data: cur } = await db.from("holiday_calendar").select("label, status, legacy, sent_at, practice").eq("label", label).maybeSingle();
     if (!cur) return { ok: false, error: "That holiday is not on the calendar." };
+    if (cur.practice) return { ok: false, error: "A practice sets its own times. Cancel it and start a new one." };
     if (cur.legacy) return { ok: false, error: "Christmas and New Year 2026 is run by its own jobs and can't be changed here." };
     if (cur.sent_at || cur.status === "approved") return { ok: false, error: "The emails are already approved, so the dates are set. Tell me in the chat if they have to change." };
     const { error } = await db.from("holiday_calendar").update({ ...checked.h, notes: typeof b?.notes === "string" ? b.notes.slice(0, 500) : null, updated_at: new Date().toISOString() }).eq("label", label);
@@ -615,6 +678,33 @@ async function save(db: any, who: Who, b: any) {
   for (let i = 2; i < 9; i++) { const { data } = await db.from("holiday_calendar").select("label").eq("label", l).maybeSingle(); if (!data) break; l = `${labelFor(checked.h.name, checked.h.holiday_date)}_${i}`; }
   const { error } = await db.from("holiday_calendar").insert({ label: l, ...checked.h, status: "planned", notes: typeof b?.notes === "string" ? b.notes.slice(0, 500) : null, created_by: who.email });
   return error ? { ok: false, error: error.message } : { ok: true, label: l };
+}
+
+// ------------------------------------------------------------------ practice run
+/** Puts a practice on the calendar: one test site, the Owner's phone, the lab unit. Nothing is sent until Approve. */
+async function startPractice(db: any, who: Who) {
+  const { data: open, error } = await db.from("holiday_calendar").select("label, name").eq("practice", true).not("status", "in", "(cancelled,done)").limit(1);
+  if (error) return { ok: false, error: error.message };
+  if (open?.length) return { ok: false, error: `${open[0].name} is still on the calendar. Finish it or cancel it first.`, label: open[0].label };
+  const ps = await practiceSite(db);
+  if (!ps.ok) return ps;
+  const now = Date.now(), name = practiceName(now), t = practiceTimes(now);
+  let l = labelFor(name, t.holiday_date);
+  for (let i = 2; i < 9; i++) { const { data } = await db.from("holiday_calendar").select("label").eq("label", l).maybeSingle(); if (!data) break; l = `${labelFor(name, t.holiday_date)}_${i}`; }
+  const ins = await db.from("holiday_calendar").insert({ label: l, name, ...t, channel: "text", practice: true, status: "planned", cameras_on: true,
+    notes: `practice run: ${ps.site}, ${ps.unit}, the Owner's own phone`, created_by: who.email }).select(HCOLS).single();
+  if (ins.error || !ins.data) return { ok: false, error: ins.error?.message ?? "The practice could not be saved." };
+  const p = await preparePractice(db, ins.data);
+  if (!p.ok) { await db.from("holiday_calendar").update({ status: "cancelled", notes: `practice not started: ${p.error}`.slice(0, 500) }).eq("label", l); return p; }
+  return { ok: true, label: l, site: ps.site, unit: ps.unit };
+}
+/** Run the next step now: the practice's due steps, without waiting for the 15-minute run. */
+async function practiceStep(db: any, h: Holiday & { last_tick_at?: string | null }, started: number) {
+  if (h.status !== "approved") return { ok: false, error: "Start the practice first." };
+  if (h.last_tick_at && Date.now() - Date.parse(h.last_tick_at) < 20_000) return { ok: true, already: true, note: "COS ran its steps a moment ago. Give it 20 seconds." };
+  const r = await runSteps(db, h, started);
+  const steps = r.steps.filter((x) => x !== "digest");
+  return { ok: true, steps: r.steps, note: steps.length ? `COS ${steps.map((x) => STEP_WORDS[x]).join(", ")}. Camera and Watchful answers show here in a minute.` : "Nothing is due right now." };
 }
 
 // ------------------------------------------------------------------ handler
@@ -645,11 +735,13 @@ Deno.serve(async (req: Request) => {
       const { data: a } = await db.from("holiday_form_answers").select("raw_choice, choice, submitted_at, responder_name").eq("holiday_label", h.label).eq("site_label", s.site_label)
         .in("status", ["recorded", "recorded_watchful_only"]).order("submitted_at", { ascending: false }).limit(1);
       const { data: w } = await db.from("holiday_site_windows").select("christmas_start_local, christmas_end_local").eq("holiday_label", h.label).eq("site_label", s.site_label).maybeSingle();
-      return reply({ ok: true, test, site: s.site_label, holiday: { name: h.name, date: h.holiday_date, start: h.start_local, end: h.end_local, window_text: windowText(h.start_local, h.end_local), answer_by: h.answer_by },
+      return reply({ ok: true, test, practice: h.practice === true, site: s.site_label, holiday: { name: h.name, date: h.holiday_date, start: h.start_local, end: h.end_local, window_text: windowText(h.start_local, h.end_local), answer_by: h.answer_by },
         answer: a?.[0] ? { text: a[0].raw_choice, choice: a[0].choice, at: a[0].submitted_at, own: w?.christmas_start_local ? { start: w.christmas_start_local, end: w.christmas_end_local } : null } : null, over });
     }
     if (over) return reply({ ok: false, error: "This holiday has passed." }, 409);
     const choice = String(b.choice ?? "");
+    // A practice runs on its own short clock, so it takes No change or Closed, not other times.
+    if (!test && h.practice && choice === "custom") return reply({ ok: false, error: "This is a practice run: pick No change or Closed." }, 400);
     if (test) {
       if (!["normal", "closed", "custom"].includes(choice)) return reply({ ok: false, error: "Pick one option." }, 400);
       const own = choice === "custom" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(b.start)) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(b.end))
@@ -708,6 +800,7 @@ Deno.serve(async (req: Request) => {
   }
   if (who.role !== "owner") return reply({ ok: false, error: "Only the Owner can change the holiday calendar." }, 403);
   if (action === "save") return reply(await save(db, who, b));
+  if (action === "practice_start") return reply(await startPractice(db, who));
 
   const label = String(b.label ?? "");
   const { data: h } = await db.from("holiday_calendar").select(HCOLS).eq("label", label).maybeSingle();
@@ -729,7 +822,12 @@ Deno.serve(async (req: Request) => {
     return reply({ ok: true, on });
   }
   if (h.legacy) return reply({ ok: false, error: "Christmas and New Year 2026 is run by its own jobs." }, 400);
+  if (action === "practice_step") {
+    if (!h.practice) return reply({ ok: false, error: "Only a practice run has this button." }, 400);
+    return reply(await practiceStep(db, h, started));
+  }
   if (action === "cancel") {
+    if (h.practice && h.status === "approved") return reply({ ok: false, error: "The practice is running and finishes by itself. To stop it early, open its site and press Put back to normal now." }, 409);
     if (h.sent_at || (await db.from("holiday_form_sends").select("id", { count: "exact", head: true }).eq("holiday_label", label).eq("status", "sent")).count)
       return reply({ ok: false, error: "Customers already have this holiday's email, so it can't be cancelled from here. Tell me in the chat and I'll undo it with them." }, 409);
     await db.from("holiday_calendar").update({ status: "cancelled", updated_at: new Date().toISOString(), notes: `cancelled by ${who.email}` }).eq("label", label);
@@ -748,8 +846,16 @@ Deno.serve(async (req: Request) => {
   if (action === "approve") {
     if (h.status === "approved") return reply({ ok: true, already: true });
     if (!h.prepared_at) { const p = await prepare(db, h); if (!p.ok) return reply(p); }
-    const { data: h2 } = await db.from("holiday_calendar").update({ status: "approved", approved_by: who.email, approved_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    // A practice's clock starts at this tap: monitoring from 30 minutes from now to 75 minutes from now.
+    const { data: h2 } = await db.from("holiday_calendar").update({ status: "approved", approved_by: who.email, approved_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...(h.practice ? practiceTimes() : {}) })
       .eq("label", label).select(HCOLS).single();
+    if (h2?.practice) {
+      // Save the test site's normal Watchful schedule before anything is written (the cameras go back to it).
+      await db.rpc("holiday_cal_call_v1", { p_fn: "holiday-watchful", p_body: { mode: "snapshot_schedules", label, force: true, requested_by: `practice started by ${who.email}` } });
+      const r = await sendMail(db, h2, false, started);
+      return reply({ ok: true, approved: true, practice: true, sent: r.sent, left: r.left, start: h2.start_local, end: h2.end_local,
+        note: r.sent ? "The practice text is on its way to your phone. Open its link and pick Closed." : `The practice text did not go${(r as any).error ? ": " + (r as any).error : ""}. COS tries again with the next step.` });
+    }
     if (chicagoDay() < h2.send_on) return reply({ ok: true, approved: true, sends_on: h2.send_on });
     const r = await sendMail(db, h2, false, started);
     // A text run that could not finish is tried again by the 15-minute run: the holiday is approved either way.

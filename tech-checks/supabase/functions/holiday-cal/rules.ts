@@ -11,6 +11,7 @@ export type Holiday = {
   it_list_at?: string | null;
   channel?: string | null;       // 'email' (as before) or 'text': the form and the reminder go by text message
   approved_by?: string | null;
+  practice?: boolean | null;     // a practice run: one test site, the Owner's phone, the lab unit (James, 24 Dec 2026)
 };
 
 const DAY = 86_400_000;
@@ -105,8 +106,9 @@ export function checkHoliday(v: any, today = chicagoDay()): { ok: true; h: { nam
 export type Step = "prepare" | "notify_ready" | "send" | "remind" | "digest" | "it_list" | "snapshot" | "watchful" | "cameras" | "report_apply" | "report_restore" | "done";
 /** What the 15-minute tick should do for one holiday now. `first` / `last` are the earliest start and latest end
  *  across its sites (their own times included), as instants. Pure, so the order of the whole year can be tested. */
-export function stepsFor(h: Holiday, now: number, first: number, last: number, answered: number): Step[] {
+export function stepsFor(h: Holiday, now: number, first: number, last: number, answered: number, back = false): Step[] {
   if (h.legacy || h.status === "cancelled" || h.status === "done") return [];
+  if (h.practice) return practiceSteps(h, now, first, last, answered, back);
   const today = chicagoDay(now), out: Step[] = [];
   const sendAt = chicagoToUtcMs(h.send_on + "T00:00:00");
   if (!h.prepared_at && now >= sendAt - 2 * DAY) out.push("prepare");
@@ -125,6 +127,60 @@ export function stepsFor(h: Holiday, now: number, first: number, last: number, a
   if ((h.restore_report_at || !h.sent_at) && now >= last + DAY) out.push("done");
   return out;
 }
+
+// ---- A practice run (James Martin, 24 Dec 2026, asked which trial he wanted: "1" = "Trial on you only ... one test
+// site, your phone, the lab unit. You run the whole loop, including the cameras switching and coming back, and no
+// customer hears anything."). It is an ordinary calendar holiday marked `practice`: the same answer page, the same
+// Watchful and camera writers, on a clock of minutes instead of weeks.
+export const PRACTICE_START_MIN = 30, PRACTICE_END_MIN = 75, PRACTICE_REMIND_MIN = 10, PRACTICE_WRAP_MIN = 15;
+/** An instant as Central wall time, 'YYYY-MM-DDTHH:MM:00'. */
+export function chicagoLocal(ms: number): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${pad(+p.hour % 24)}:${p.minute}:00`;
+}
+/** A practice's dates, counted from the moment it is made and again from the moment it is approved: 24-hour
+ *  monitoring from 30 minutes after to 75 minutes after, everything else today. */
+export function practiceTimes(now = Date.now()) {
+  const today = chicagoDay(now);
+  return { holiday_date: today, send_on: today, reminder_on: today, answer_by: today,
+    start_local: chicagoLocal(now + PRACTICE_START_MIN * 60_000), end_local: chicagoLocal(now + PRACTICE_END_MIN * 60_000) };
+}
+/** "Practice Dec 24, 12:15 AM". The time makes each run's name (and so its Watchful event's name) its own. */
+export function practiceName(now = Date.now()): string {
+  const l = chicagoLocal(now), h = +l.slice(11, 13);
+  return `Practice ${MON[+l.slice(5, 7) - 1]} ${+l.slice(8, 10)}, ${h % 12 || 12}:${l.slice(14, 16)} ${h < 12 ? "AM" : "PM"}`;
+}
+/** What the tick (or Run the next step now) does for a practice. No ready notice and no IT list; the Watchful
+ *  schedule is saved as soon as the text has gone; the reports come minutes after each switch, not hours.
+ *  `back`: every camera this practice switched is confirmed back to normal (or none was switched). The practice is
+ *  not closed before that, so a camera that was offline at the end is still put back for the next 12 hours. */
+export function practiceSteps(h: Holiday, now: number, first: number, last: number, answered: number, back = false): Step[] {
+  const out: Step[] = [], MIN = 60_000;
+  if (!h.prepared_at) out.push("prepare");
+  if (h.status !== "approved") { if (now >= last + DAY) out.push("done"); return out; }
+  if (!h.sent_at) { if (now < first) out.push("send"); else out.push("done"); return out; }
+  if (!h.reminded_at && answered === 0 && now >= Date.parse(h.sent_at) + PRACTICE_REMIND_MIN * MIN && now < first) out.push("remind");
+  out.push("digest");
+  if (answered > 0 && now < last) out.push("watchful");
+  if (!h.snapshot_at && now < last + 12 * 3600_000) out.push("snapshot");
+  if (h.cameras_on && answered > 0 && now >= first - 45 * MIN && now < last + 12 * 3600_000) out.push("cameras");
+  if (answered > 0 && !h.apply_report_at && now >= first) out.push("report_apply");
+  const late = now >= last + 12 * 3600_000;
+  if (answered > 0 && !h.restore_report_at && ((back && now >= last + PRACTICE_WRAP_MIN * MIN) || now >= last + 45 * MIN)) out.push("report_restore");
+  if (now >= last + PRACTICE_WRAP_MIN * MIN && (answered === 0 ? back || late : !!h.restore_report_at && (back || late))) out.push("done");
+  return out;
+}
+/** Plain words for what a step did, for the practice screen. */
+export const STEP_WORDS: Record<Step, string> = {
+  prepare: "built the site list", notify_ready: "told you it is ready", send: "sent the form text", remind: "sent the reminder text", digest: "emailed you any new answer",
+  it_list: "emailed IT its list", snapshot: "saved the site's normal Watchful schedule", watchful: "set the answer in Watchful", cameras: "asked the cameras to switch if it is time",
+  report_apply: "emailed you the cameras-on report", report_restore: "emailed you the back-to-normal report", done: "closed the practice" };
+
+/** During a site's last 30 minutes the camera writers put it back to normal. An apply call in that half hour would
+ *  switch it to 24/7 again (the writer takes the site's normal schedule as a camera not yet switched), so the tick
+ *  leaves the apply phase out while any closed site is in its last half hour. `ends` are those sites' end instants. */
+export const applyHeld = (ends: number[], now: number) => ends.some((e) => now >= e - 30 * 60_000 && now < e);
 
 // ---- A holiday that asks by text (channel "text"). cos-text-blast does the texting; these two decide which due
 // sites it is asked about and what each one's result means.
