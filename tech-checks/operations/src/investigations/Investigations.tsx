@@ -5,7 +5,8 @@ import {CustomerReport, customerCopy, period, when} from './Report';
 import {Evidence, FootageSoFar} from './Evidence';
 import {SaveFile, fileName} from './saveFile';
 import {linkedCase,forgetLinkedCase} from './link';
-import {centralParts,counts,elapsed,workingSince,filterCases,filters,formProblem,glance,groupGaps,matchSites,quickPick,quicks,requestsFor,sitesWindow,typedUnit,type Filter,type Site,type StartForm} from './caseTools';
+import {cosTime} from '../cosTime';
+import {caseSteps,compiledPoster,shortPeriod,centralParts,counts,elapsed,workingSince,filterCases,filters,formProblem,glance,groupGaps,matchSites,quickPick,quicks,requestsFor,sitesWindow,typedUnit,type Filter,type Site,type StartForm} from './caseTools';
 import {investigationsCSS} from './style';
 
 export type InvestigationHost={panel:HTMLElement;tab:HTMLButtonElement;leave:()=>void;notify:(message:string)=>void;
@@ -16,13 +17,20 @@ const rank=(c:Investigation)=>attention(c.status)?0:active(c.status)?1:2;
 function Stage({item}:{item:Investigation}){
   return <>
     <span className="iv-row"><span className={'iv-state '+item.status}>{labels[item.status]}</span>
-      <span className="iv-quiet">{when(item.updated_at)}</span></span>
+      <time className="iv-quiet" dateTime={item.updated_at} title={when(item.updated_at)}>{cosTime(item.updated_at,'')}</time></span>
     {item.stage && item.stage!==labels[item.status] && item.status!=='approved' && <span>{displayText(item.stage)}</span>}
     {active(item.status) && <span className="iv-progress"><progress aria-label="Investigation progress" value={item.progress} max="100"/>{Math.round(item.progress)}%</span>}
     {active(item.status) && <span className="iv-quiet">Working for {elapsed(workingSince(item),Date.now()) || 'a moment'}</span>}
     {active(item.status) && /waiting for vision/i.test(item.stage||'') && !!item.evidence?.length &&
       <span className="iv-notice">All footage is saved. Only Vision's write-up is left, so you can watch and save the clips now.</span>}
   </>;
+}
+
+function Steps({item}:{item:Investigation}){
+  const steps=caseSteps(item);
+  if(!steps.length) return null;
+  return <ol className="iv-steps" aria-label="Case progress">{steps.map((s,i)=>
+    <li key={s.label} className={s.state} aria-current={s.state==='now'||s.state==='stopped'?'step':undefined}><i aria-hidden="true">{s.state==='done'?'✓':s.state==='stopped'?'!':i+1}</i><span>{s.label}</span></li>)}</ol>;
 }
 
 type Save = (body:Command)=>void;
@@ -35,7 +43,10 @@ function Review({item,save,busy,disabled,note,setNote}:ReviewProps){
   // A confirmation is for one exact version. Never transfer it to a new draft.
   const confirm=ask?.revision===item.revision ? ask.action : null;
   const text=note.trim();
-  return <section className="iv-card iv-review">
+  const stopped=attention(item.status) && !ready;
+  return <section className={'iv-card iv-review'+(stopped?' iv-answer':'')}>
+    {stopped && <><h3>{item.status==='failed'?'This case stopped':'Vision needs your answer'}</h3>
+      {item.question && <p className="iv-ask">{displayText(item.question)}</p>}</>}
     {ready && <><h3>Owner decision</h3>
       <p className="iv-quiet">Approval saves this version privately. Nothing is sent to customers.</p></>}
     {confirm ? <>
@@ -113,17 +124,28 @@ function Glance({item}:{item:Investigation}){
   const g=glance(item);
   const cells:[number,string][]=[[g.moments,g.moments===1?'key moment':'key moments'],[g.cameras,g.cameras===1?'camera':'cameras'],
     [g.pictures,g.pictures===1?'picture':'pictures'],[g.gapCameras,g.gapCameras===1?'camera with gaps':'cameras with gaps']];
-  return <dl className="iv-glance" aria-label="At a glance">{cells.map(([n,l])=><div key={l}><dt>{n}</dt><dd>{l}</dd></div>)}</dl>;
+  return <dl className="iv-glance" aria-label="At a glance">{cells.map(([n,l])=><div key={l} className={n?undefined:'zero'}><dt>{n}</dt><dd>{l}</dd></div>)}</dl>;
 }
 
-function CompiledVideo({url}:{url:string}){
+// The compiled report plays filling the screen. An iPhone only offers its own full-screen player.
+function fillScreen(video:HTMLVideoElement){
+  try{
+    const doc=video.ownerDocument as Document & {webkitFullscreenElement?:Element};
+    if(doc.fullscreenElement || doc.webkitFullscreenElement) return;
+    const v=video as HTMLVideoElement & {webkitEnterFullscreen?:()=>void};
+    if(v.requestFullscreen) void v.requestFullscreen().catch(()=>v.webkitEnterFullscreen?.());
+    else v.webkitEnterFullscreen?.();
+  }catch{/* stays in the page */}
+}
+
+function CompiledVideo({url,poster}:{url:string;poster?:string}){
   const video=useRef<HTMLVideoElement>(null);
   const [initial]=useState(url);
   const [failed,setFailed]=useState(false);
   return <section className="iv-card iv-compiled" aria-label="Compiled video report">
     <h3>Watch compiled report</h3>
     <p className="iv-quiet">Start here for the assembled evidence. Review the timeline below for individual clips, stills and any gaps.</p>
-    <video ref={video} src={initial} controls playsInline preload="none" onError={()=>setFailed(true)} onPlay={e=>{const node=e.currentTarget;node.closest('.iv-body')?.querySelectorAll('video').forEach(other=>{if(other!==node)other.pause();});}} aria-label="Compiled report video"/>
+    <video ref={video} src={initial} poster={poster} controls playsInline preload="none" onError={()=>setFailed(true)} onPlay={e=>{const node=e.currentTarget;node.closest('.iv-body')?.querySelectorAll('video').forEach(other=>{if(other!==node)other.pause();});fillScreen(node);}} aria-label="Compiled report video"/>
     {failed && <p role="alert" className="iv-warning">Playback unavailable. Open the video file above or retry with the latest private link.</p>}
     <button type="button" className="iv-btn" onClick={()=>{const v=video.current;if(!v)return;if(v.src!==url||v.error)v.src=url;setFailed(false);v.play().catch(()=>setFailed(true));}}>Play compiled report</button>
   </section>;
@@ -132,6 +154,7 @@ function CompiledVideo({url}:{url:string}){
 function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>void}){
   const {item,disabled,past,choose}=props;
   const decision=useRef<HTMLDivElement>(null);
+  const customer=useRef<HTMLDivElement>(null);
   const evidence=useRef<HTMLDivElement>(null);
   const records=[...item.history||[]].filter(h=>h.revision<item.revision).sort((a,b)=>b.revision-a.revision);
   const hasMedia=!!item.evidence?.length;
@@ -139,6 +162,7 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
   const working=active(item.status);
   const keyed=!!item.evidence?.some(e=>e.key || /^\s*Key view\s*·/i.test(e.caption||''));
   const soFar=hasMedia && (working || !keyed);
+  const showCustomer=!!item.report && (past || item.status==='ready' || item.status==='approved');
   const day=item.begin?new Date(item.begin*1000).toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',year:'numeric'}):'';
   const base=[displayText(item.shortSite||item.site?.split(' · ')[0]||item.title||'COS case'),day];
   return <div className="iv-body">
@@ -146,13 +170,15 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
       <div className="iv-eyebrow">Case {item.id.slice(0,8)}{past?' · Previous review · Read only':''}</div>
       <h2>{displayText(item.title) || 'New investigation'}</h2>
       {item.site && item.site!==item.title && <strong>{displayText(item.site)}</strong>}
-      {period(item) && <p className="iv-quiet">{period(item)}</p>}
+      {period(item) && <p className="iv-quiet iv-period" title={period(item)}>{shortPeriod(item) || period(item)}</p>}
+      <Steps item={item}/>
       <div className="iv-list" role="status"><Stage item={item}/></div>
-      {item.question && <p className="iv-warning">{displayText(item.question)}</p>}
+      {item.question && (past || !attention(item.status) || item.status==='ready') && <p className="iv-warning">{displayText(item.question)}</p>}
       {item.status==='approved' && <p className="iv-notice">Approved privately. Nothing was sent.</p>}
       {hasMedia && <Glance item={item}/>}
-      {(hasMedia || (!past && item.status==='ready')) && <div className="iv-links">
+      {(hasMedia || showCustomer || (!past && item.status==='ready')) && <div className="iv-links">
         {hasMedia && <button className="iv-btn" onClick={()=>evidence.current?.scrollIntoView({block:'start'})}>{soFar?'Watch footage so far':'View case footage & timeline'}</button>}
+        {showCustomer && <button className="iv-btn" onClick={()=>customer.current?.scrollIntoView({block:'start'})}>Customer report</button>}
         {!past && item.status==='ready' && <button className="iv-btn" onClick={()=>decision.current?.scrollIntoView({block:'start'})}>Review decision</button>}
       </div>}
       {(file?.pdf || file?.video) && <div className="iv-links iv-files">
@@ -169,12 +195,12 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
       </details>}
       {item.email && <details className="iv-fold"><summary>Private request & notes</summary><div className="iv-note">{displayText(item.email)}</div></details>}
     </section>
-    {file?.video && <CompiledVideo url={file.video}/>}
+    {file?.video && <CompiledVideo url={file.video} poster={compiledPoster(item.evidence)}/>}
     {!past && item.status!=='ready' && <Review {...props}/>}
     <Findings item={item}/>
     {hasMedia && <div ref={evidence} className="iv-anchor">{soFar?<FootageSoFar item={item} working={working}/>:<Evidence item={item}/>}</div>}
     <Sources item={item}/>
-    {item.report && (past || item.status==='ready'||item.status==='approved') && <CustomerReport item={item}/>}
+    {showCustomer && <div ref={customer}><CustomerReport item={item}/></div>}
     {!past && item.status==='ready' && <div className="iv-anchor" ref={decision}><Review {...props}/></div>}
   </div>;
 }
@@ -199,6 +225,8 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
   const blank:StartForm={site:'',first:'',last:'',from:'',to:'',focus:'',unit:''};
   const [form,setForm]=useState<StartForm>(blank);
   const [paste,setPaste]=useState(false);
+  const [newOpen,setNewOpen]=useState(false);
+  const intakeRef=useRef<HTMLElement>(null);
   const [sites,setSites]=useState<Site[]|null>(null);
   const [sitesOff,setSitesOff]=useState(false);
   const [multi,setMulti]=useState(false);
@@ -395,6 +423,7 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
   }
   const setField=(k:keyof StartForm)=>(e:{target:{value:string}})=>setForm(f=>({...f,[k]:e.target.value}));
   const pickSite=(s:Site)=>setForm(f=>({...f,site:s.site,picked:s.site,unit:typedUnit(s,f.site)||(f.unit&&s.units.includes(f.unit)?f.unit:'')}));
+  const listRef=useRef<HTMLElement>(null);
   const pickedSite=form.picked ? sites?.find(s=>s.site===form.picked) : undefined;
   const suggestions=!form.picked && sites ? matchSites(sites,form.site) : [];
   const problem=formProblem({...form,last:multi?form.last:''});
@@ -424,8 +453,11 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
           past={past} choose={v=>select(selected,v)}/>
         : !detailError && <p role="status">Opening case…</p>
       : <div className="iv-layout">
-        <section className="iv-card iv-intake">
+        {cases.length>0 && !newOpen && <button type="button" className="iv-btn primary iv-new" disabled={busy}
+          onClick={()=>{setNewOpen(true);requestAnimationFrame(()=>intakeRef.current?.scrollIntoView({block:'start'}));}}>+ New investigation</button>}
+        <section ref={intakeRef} className={'iv-card iv-intake'+(cases.length>0&&!newOpen?' closed':'')}>
           <div className="iv-row"><h3>New investigation</h3>
+            {cases.length>0 && <button type="button" className="iv-link iv-close" disabled={busy} onClick={()=>setNewOpen(false)}>Close</button>}
             <button type="button" className="iv-btn" disabled={busy} onClick={()=>setPaste(v=>!v)}>{paste?'Fill in the details':'Paste an email instead'}</button></div>
           {paste ? <>
             <label htmlFor="ivRequest">Paste an email or describe an incident</label>
@@ -469,7 +501,7 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
           <p>Vision will investigate in the background. You can leave COS.</p>
           <p className="iv-quiet">Vision checks the queue hourly. COS will notify you when a draft is ready or needs your input. Only you can approve it.</p>
         </section>
-        <section className="iv-list">
+        <section className="iv-list iv-cases" ref={listRef}>
           <h3>Cases</h3>
           {notice && <p className="iv-notice" role="status">{notice}</p>}
           {cases.length>0 && <>
@@ -482,7 +514,7 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
           {cases.length===0 && <div className="iv-card"><strong>No cases yet</strong><p className="iv-quiet">Your first investigation will appear here.</p></div>}
           {cases.length>0 && shown.length===0 && <div className="iv-card"><strong>No case matches</strong><p className="iv-quiet">Try fewer words, or choose All.</p></div>}
           {[...shown].sort((a,b)=>rank(a)-rank(b)||Date.parse(b.updated_at)-Date.parse(a.updated_at)).map(c=>
-            <button className="iv-case" disabled={busy} key={c.id} onClick={()=>select(c.id)}>
+            <button className={'iv-case '+c.status} disabled={busy} key={c.id} onClick={()=>select(c.id)}>
               <span className="iv-eyebrow">Case {c.id.slice(0,8)}</span>
               <strong>{displayText(c.title) || 'New investigation'}</strong><Stage item={c}/>
             </button>)}

@@ -24,13 +24,17 @@
 //
 // Callers: COS Owner and IT on their own sign-in (the card), or the camera cron secret (lab tests).
 // Writes work on every unit unless MATCH_WATCHFUL_LIVE is "off" (then only the lab unit(s) below). Reads work everywhere.
-// Actions: preview {unit} | apply {unit} | undo {run_id} | last {unit}
+// Actions: preview {unit} | apply {unit} | undo {run_id} | last {unit} | holiday {unit} (read only: the unit card's Holiday schedule)
+// Holidays (James, 24 Dec 2026): a camera on its holiday 24-hour plan, or any camera of a unit whose holiday window is
+// running, is left alone by preview, apply and undo (holiday.ts holdFor). The Watchful link is read from every holiday
+// list that is not cancelled (holiday.ts pickLink); one list per unit was required before, and the copied lists stopped it.
 //          lab only: {watchful_project_id} overrides the site (a lab unit is not linked to a Watchful site).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
 import { readSite, signIn } from './watchful.ts';
 import * as M from './match.ts';
+import * as HOL from './holiday.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -160,7 +164,7 @@ Deno.serve(async request => {
   let body: Record<string, unknown> = {};
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const action = String(body.action ?? '');
-  if (!['preview', 'apply', 'undo', 'last'].includes(action)) return reply({ error: 'Unknown action.' }, 400);
+  if (!['preview', 'apply', 'undo', 'last', 'holiday'].includes(action)) return reply({ error: 'Unknown action.' }, 400);
   // Cached cards explicitly promise to leave warnings off. Require the updated button before any change.
   if (action === 'apply' && body.enable_supported_warnings !== true)
     return reply({ error: 'Reload COS before matching. The updated button turns on supported light and sound warnings during armed hours. Nothing was changed.' }, 409);
@@ -176,6 +180,35 @@ Deno.serve(async request => {
     unit = String(undoRun.unit_key);
   }
   if (!unit || unit.length > 60) return reply({ error: 'Pick a valid unit.' }, 400);
+  // ---------- the unit's holiday schedule, from what the holiday writers saved (read only)
+  const holidayOf = async () => {
+    const q = async (p: any) => { const { data, error } = await p; if (error) throw new Error(error.message); return (data ?? []) as any[]; };
+    const links = await q(db.from('holiday_site_units').select('holiday_label, site_label, send_status').eq('unit_key', unit).limit(200));
+    const labels = [...new Set(links.map((l: any) => l.holiday_label).filter(Boolean))];
+    if (!labels.length) return null;
+    const [holidays, choices, plans, devices, events] = await Promise.all([
+      q(db.from('holiday_calendar').select('label, name, status, legacy, practice, start_local, end_local, created_at').in('label', labels)),
+      q(db.from('holiday_schedule_choices').select('holiday_label, site_label, choice, responded_at, response_source').eq('unit_key', unit).in('holiday_label', labels)),
+      q(db.from('holiday_schedule_baselines').select('holiday_label, camera_device_id, channel, rule_path, applied_at, applied_verified, restored_at, restored_verified, last_error').eq('unit_key', unit).in('holiday_label', labels)),
+      q(db.from('camera_devices').select('id, device_name, device_model, activation_state, monitoring_enabled').eq('unit_key', unit)),
+      q(db.from('holiday_schedule_events').select('camera_device_id, action, outcome, detail, observed_at').eq('unit_key', unit)
+        .gte('observed_at', new Date(Date.now() - 3 * 86400_000).toISOString()).order('id', { ascending: false }).limit(80)),
+    ]);
+    const sites = [...new Set([...links.map((l: any) => l.site_label), ...choices.map((c: any) => c.site_label)].filter(Boolean))];
+    const bySite = (t: string, cols: string) => sites.length ? q(db.from(t).select(cols).in('holiday_label', labels).in('site_label', sites)) : Promise.resolve([]);
+    const [windows, bindings, normal, watchfulEvents] = await Promise.all([
+      bySite('holiday_site_windows', 'holiday_label, site_label, christmas_start_local, christmas_end_local, newyear_start_local, newyear_end_local'),
+      bySite('holiday_watchful_sites', 'holiday_label, site_label, watchful_project_id, watchful_name, confirmed'),
+      bySite('holiday_watchful_schedules', 'holiday_label, site_label, armed_by_day, captured_at'),
+      sites.length ? q(db.from('holiday_watchful_events').select('holiday_label, site_label, event_name, start_local, end_local, action, observed_at')
+        .in('holiday_label', labels).in('site_label', sites).eq('live', true).order('id', { ascending: false }).limit(60)) : Promise.resolve([]),
+    ]);
+    return HOL.unitHoliday({ now: Date.now(), unit, links, holidays, choices, windows, bindings, plans, events, devices, normal, watchfulEvents });
+  };
+  if (action === 'holiday') {
+    try { return reply({ ok: true, unit, holiday: await holidayOf(), checked_at: new Date().toISOString() }); }
+    catch { return reply({ error: 'The holiday schedule could not be read just now.' }, 503); }
+  }
   const newest = action === 'preview' ? null : ((await db.rpc('cos_match_watchful_last_v1', { p_unit: unit })).data ?? null);
   const newestAge = newest?.at ? Date.now() - Date.parse(newest.at) : NaN;
   const running = newest?.status === 'running' && !newest.undone_at && newestAge >= 0 && newestAge < BUSY_MS;
@@ -190,16 +223,43 @@ Deno.serve(async request => {
   // One press per unit at a time: two presses writing the same cameras could each undo the other's check.
   if (running) return reply({ error: 'A match is already running on ' + unit + (newest.by ? ', started by ' + String(newest.by).slice(0, 80) : '') + '. Nothing was changed by this press. Give it a minute to finish, then press Start over.', busy: true, retry: true }, 409);
 
+  // A camera on its holiday plan is never touched; while the unit's window runs, none of its cameras is.
+  let hol: ReturnType<typeof HOL.unitHoliday> = null;
+  if (action !== 'last') {
+    try { hol = await holidayOf(); }
+    catch { if (action !== 'preview') return reply({ error: 'COS could not check this unit\'s holiday schedule, so nothing was changed. Press Start over to try again.', retry: true }, 503); }
+  }
+  // A camera left for the holiday is answered without signing in to it. Nothing is saved for it and nothing is written.
+  const heldCam = (cam: any, note: string) => ({ id: Number(cam.id), camera: cam.device_name ?? 'Camera ' + cam.id, result: 'holiday', holiday: true, note,
+    warnings: [], tries: 1, again: false, compare_refreshed: false, checked_at: new Date().toISOString(),
+    pages: { intrusion: { label: PAGE.intrusion.label, result: 'held', note }, outputs: { label: PAGE.outputs.label, result: 'held', note } } });
+  const holidayReply = (list: any[]) => reply({ ok: true, action, unit, live: mayWrite, run_id: null, checked_at: new Date().toISOString(),
+    watchful_checked_at: null, compare_refreshed: false, start_over: false, holiday: hol, nothing_changed: true,
+    compare_note: 'On its holiday schedule: COS left the cameras alone, so the saved comparison was not refreshed.', site: null, cameras: list });
+  if (hol?.paused) {
+    // The whole unit waits while its window runs (the holiday job may be switching a camera this minute).
+    const { data: d0 } = await db.from('camera_devices').select('id, device_name, device_model, activation_state').eq('unit_key', unit).order('device_name');
+    const ids = action === 'undo' && Array.isArray(undoRun?.cameras) ? new Set(undoRun.cameras.map((c: any) => Number(c.id))) : null;
+    const list = (d0 ?? []).filter((c: any) => ids ? ids.has(Number(c.id)) : /^ALI-/i.test(String(c.device_model ?? '')) && !/^ALI-(NR|HR)/i.test(String(c.device_model ?? '')) && c.activation_state !== 'deactivated');
+    if (list.length) return holidayReply(list.map((c: any) => heldCam(c, HOL.holdFor(hol, c.id)!)));
+  }
+
   // ---------- the Watchful site and its schedule (live)
   // These rows link a unit to a project only. Never take times from a holiday, a cached plan or another campaign.
-  const linkedProject = async (): Promise<string | null> => {
-    const { data: links, error } = await db.from('holiday_site_units').select('holiday_label, site_label')
-      .eq('unit_key', unit).limit(2);
-    if (error || links?.length !== 1 || !links[0].site_label || !links[0].holiday_label) return null;
-    const { data: sites, error: siteError } = await db.from('holiday_watchful_sites').select('watchful_project_id, confirmed')
-      .eq('holiday_label', links[0].holiday_label).eq('site_label', links[0].site_label).limit(2);
-    if (siteError || sites?.length !== 1 || sites[0].confirmed !== true) return null;
-    return sites[0].watchful_project_id ?? null;
+  // Every holiday list carries the unit (the Holiday calendar copies the last list for each new holiday), so the link is
+  // read from all of them; cancelled holidays and Removed rows do not count, and the newest list decides (holiday.ts).
+  let linkNote: string | null = null;
+  const linkedProject = async (): Promise<HOL.LinkPick> => {
+    const { data: links, error } = await db.from('holiday_site_units').select('holiday_label, site_label, send_status').eq('unit_key', unit).limit(200);
+    if (error || !links?.length) return { id: null };
+    const labels = [...new Set((links as any[]).map(l => l.holiday_label).filter(Boolean))];
+    const siteNames = [...new Set((links as any[]).map(l => l.site_label).filter(Boolean))];
+    const [{ data: cal, error: calError }, { data: sites, error: siteError }] = await Promise.all([
+      db.from('holiday_calendar').select('label, status, created_at').in('label', labels),
+      db.from('holiday_watchful_sites').select('holiday_label, site_label, watchful_project_id, watchful_name, confirmed').in('holiday_label', labels).in('site_label', siteNames),
+    ]);
+    if (calError || siteError) return { id: null };
+    return HOL.pickLink(links as any[], (cal ?? []) as any[], (sites ?? []) as any[]);
   };
   let armed: M.Armed | null = null, site: any = null, watchfulCheckedAt: string | null = null;
   if (action === 'undo') { armed = undoRun.armed; site = { id: undoRun.watchful_project_id, name: undoRun.watchful_name }; }
@@ -209,9 +269,12 @@ Deno.serve(async request => {
       if (!who.lab || !LAB.has(unit)) return reply({ error: 'A site can only be picked by hand on the lab unit.' }, 400);
       pid = String(body.watchful_project_id);
     } else {
-      pid = await linkedProject();
+      const pick = await linkedProject();
+      if (pick.error === 'two_sites') return reply({ error: 'The newest holiday site list puts this unit on two Watchful sites (' + (pick.sites ?? []).join(', ') + '). Fix the site list on the Holiday calendar before matching. Nothing was changed.', unlinked: true }, 409);
+      pid = pick.id;
+      if (pick.others?.length) linkNote = 'Older holiday site lists name ' + pick.others.join(', ') + '; COS used ' + (pick.name || 'the newest list') + '.';
     }
-    if (!pid) return reply({ error: 'COS could not verify one confirmed Watchful site for this unit. Check the site link before matching.', unlinked: true }, 409);
+    if (!pid) return reply({ error: 'COS could not find this unit on a confirmed Watchful site in any holiday site list. Check the site link on the Holiday calendar before matching.', unlinked: true }, 409);
     const email = Deno.env.get('WATCHFUL_BOT_EMAIL'), pw = Deno.env.get('WATCHFUL_BOT_PASSWORD');
     if (!email || !pw) return reply({ error: 'COS has no Watchful login for reading schedules.' }, 503);
     // A lost answer is asked for once more. A refused sign-in or an answer for the wrong site is never tried again.
@@ -269,6 +332,7 @@ Deno.serve(async request => {
   // the run is saved before any camera is written, and again after each camera
   let run: any = { id: null, unit_key: unit, watchful_project_id: site?.id ?? null, watchful_name: site?.name ?? null, armed, by_user: who.id, by_email: who.email, cameras: [] as any[] };
   const save = async () => { const { data, error } = await db.rpc('cos_match_watchful_save_v1', { p: run }); if (error) throw new Error('could not save the run: ' + error.message); run.id = data; };
+  if (cams.every((c: any) => HOL.holdFor(hol, c.id))) return holidayReply(cams.map((c: any) => heldCam(c, HOL.holdFor(hol, c.id)!)));
   if (action === 'apply') { try { await save(); } catch (e) { return reply({ error: 'COS could not save what the cameras have now, so nothing was changed. Press Start over to try again.', retry: true }, 503); } }
 
   // The comparison card must use fresh observed data, not a second cache from before this check.
@@ -288,6 +352,8 @@ Deno.serve(async request => {
   };
   for (const cam of cams as any[]) {
    let out: any = null;
+   const holdNote = HOL.holdFor(hol, cam.id);
+   if (holdNote) { results.push(heldCam(cam, holdNote)); continue; }
    for (let pass = 1; pass <= 2; pass++) {
     const earlier: any = out;
     out = { id: cam.id, camera: cam.device_name, result: 'read', pages: {}, warnings: [], compare_refreshed: false, tries: pass, again: false };
@@ -495,7 +561,7 @@ Deno.serve(async request => {
           if (name === 'intrusion') nativePlan = current;
           continue;
         }
-        if (!body.watchful_project_id && await linkedProject() !== site.id) {
+        if (!body.watchful_project_id && (await linkedProject()).id !== site.id) {
           pg.result = 'held'; pg.note = 'The Watchful site link changed or could not be verified again. Check this unit before retrying.';
           uncertainWrite = true;
           continue;
@@ -615,5 +681,5 @@ Deno.serve(async request => {
   return reply({ ok: true, action, unit, live: mayWrite, run_id: run.id ?? undoRun?.id ?? null, checked_at: new Date().toISOString(),
     watchful_checked_at: watchfulCheckedAt, compare_refreshed: compareRefreshed, start_over: action !== 'preview' && results.some(r => r.again === true),
     compare_note: compareRefreshed ? null : action === 'undo' ? 'Restored camera readings were checked. Use Verify now to reread Watchful and refresh the full comparison.' : 'The saved comparison could not be fully refreshed. This live result is separate from older comparison readings.',
-    site: site ? { name: site.name, week: M.weekLines(armed!) } : null, cameras: results });
+    site: site ? { name: site.name, week: M.weekLines(armed!) } : null, cameras: results, holiday: hol, link_note: linkNote });
 });

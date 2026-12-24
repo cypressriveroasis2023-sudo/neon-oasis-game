@@ -34,6 +34,7 @@ import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, sta
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
+import {HOLIDAY_CSS, makeHoliday} from './boardHoliday';
 import {footageAddress, footageCustomer, footageSource, footageSuggestions, footageUnitKey, footageUnitMatches} from '../footageSearch';
 import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
@@ -713,7 +714,7 @@ const RESTART_CSS = `
 .cosb.wide #viewManager:has(#mgRestart[data-pending]){grid-template-areas:"restart restart" "now trucks" "checks trucks" "x x" "tools tools"}
 .cosb.wide #mgRestart[data-pending]{grid-area:restart}
 `;
-const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
+const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + HOLIDAY_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -1785,7 +1786,9 @@ function openCount(key){
 }
 
 /* ---------- one unit ---------- */
-function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0; }
+function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0;
+  /* a card opens on the newest saved pictures, not on a list read minutes ago */
+  if(WALL.cams && WALL.at && Date.now()-WALL.at>=60000) void loadWall(); }
 function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); pictures.panel(); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
@@ -2907,8 +2910,16 @@ function camSetBox(v){
 let MATCH=null;
 function matchBox(v){
   if(!hooks || !hooks.match) return null;
-  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>showCardSection('cardCamSet')});
+  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,holiday:v=>HOLIDAY?.get(v),onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>showCardSection('cardCamSet')});
   return MATCH.box(v);
+}
+/* Holiday schedule (James, 24 Dec 2026: "if the camera im looking at is in the middle of a holiday scheudle then there should be
+   an area on the camera card when opened to see it"). Drawn by boardHoliday.ts near the top of the card; read through hooks.holiday. */
+let HOLIDAY=null;
+function holidayArea(v){
+  if(!hooks || !hooks.holiday) return null;
+  if(!HOLIDAY) HOLIDAY=makeHoliday({h, hooks, onScreen:typeof hooks.onScreen==="function" ? w=>hooks.onScreen(w) : null, onRead:v=>MATCH?.refresh?.(v)});
+  return HOLIDAY.area(v);
 }
 /* Firmware activity belongs to the board, independent of the currently open card. */
 let FIRMWARE=null;
@@ -3147,7 +3158,7 @@ function drawPanel(){
     if(summary && summary.parentElement.parentElement===area){ ev.preventDefault(); showCardSection(null); }
   }},boxes);
   const body=[resBox(resFor(v.name,v.k,mm&&mm.rec.label)),evidenceBox(v),
-    h("section",{id:"unitPicture",hidden:true,"aria-label":"Camera picture"}),dg,toolsBar(v,sections,cb),
+    h("section",{id:"unitPicture",hidden:true,"aria-label":"Camera picture"}),dg,holidayArea(v),toolsBar(v,sections,cb),
     !can ? h("p",{class:"note",text:S.canWhy || "Hand fixes are not available right now."}) : null,back,area];
 
   P.className="panel s-"+v.status;
@@ -4716,9 +4727,12 @@ const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*6
 cleanups.push(()=>clearInterval(rtrTick));
 void loadDown(); void loadSd(); void loadWall(); void loadFoot(); void loadMotion();
 // Read the saved wall only. Opening a unit card controls its separate, single-camera timer.
-const wallTick=setInterval(()=>{ if(document.visibilityState==="visible") void loadWall(); }, 15*60000);
+// Every 2 minutes (was 15: with the cameras' own 15-minute rotation a card could show a picture half an hour old
+// while a newer one was already saved; James, 24 Dec 2026). This reads COS's saved list, never a camera.
+const WALL_REREAD_MS=2*60000;
+const wallTick=setInterval(()=>{ if(document.visibilityState==="visible") void loadWall(); }, WALL_REREAD_MS);
 onDoc("visibilitychange",()=>{
-  if(document.visibilityState==="visible" && WALL.at && Date.now()-WALL.at>=15*60000) void loadWall();
+  if(document.visibilityState==="visible" && WALL.at && Date.now()-WALL.at>=WALL_REREAD_MS) void loadWall();
 });
 cleanups.push(()=>clearInterval(wallTick));
 const sdTick=setInterval(()=>{ void loadSd(); }, 15*60000);

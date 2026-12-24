@@ -28,6 +28,7 @@ import {flagMotion, readMotion} from './cameraMotion';
 import {captureSettingsFrame, readWall, snapWall, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
+import {readUnitHoliday} from './unitHoliday';
 import {checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
@@ -468,6 +469,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       camset: {picture: captureSettingsFrame, read: (cameraId: number, options?: Parameters<typeof readCamSettings>[3]) => readCamSettings(cameraId, fetch, undefined, options), save: (cameraId: number, key: string, data: unknown, expected: unknown) => saveCamSetting(cameraId, key, data, fetch, undefined, expected)},
       // Match Watchful (James, 14 Dec 2026): one press sets the unit's cameras' intrusion, light and sound schedules to
       // its Watchful site's armed time. Tech Check cos-match-watchful checks the person and every rule, reads back, keeps undo.
+      // Holiday schedule on the card (James, 24 Dec 2026): read only, Owner and IT; the server checks the person.
+      holiday: (unit: string) => readUnitHoliday(unit),
       match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit)},
       // Confirm once. The server owns the batch even when this component is unmounted.
       firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs, history: firmwareHistory},

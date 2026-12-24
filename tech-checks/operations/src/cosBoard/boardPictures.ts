@@ -90,7 +90,7 @@ export function makeUnitPictures(d:Deps) {
     if(batch) batch.stopped=true;
   }
   let observer:IntersectionObserver|undefined, disposed=false, access=0;
-  let autoTimer:number|undefined, autoId='', autoPaused=false;
+  let autoTimer:number|undefined, autoId='', autoAsked='', autoPaused=false;
   // Recon event labels include site text that can differ from Fleet. Match the full RII
   // number like the Wall, and exclude ambiguous numbers or units without a usable key.
   const keyFor=(kind:string,unit:string)=>{
@@ -303,7 +303,11 @@ export function makeUnitPictures(d:Deps) {
     const target=autoChoice();
     if(target && target.id===autoId && autoTimer!==undefined) return;
     stopAuto();
-    if(!target) return;
+    if(!target){ autoAsked=''; return; }
+    // The first ask for a newly shown camera comes after 5 seconds, later ones every minute.
+    // The server still answers with the saved picture when it is under 45 seconds old.
+    const wait=autoAsked===target.id ? 60000 : 5000;
+    autoAsked=target.id;
     autoId=target.id;
     autoTimer=window.setTimeout(()=>{
       const due=autoId;
@@ -313,7 +317,7 @@ export function makeUnitPictures(d:Deps) {
         void refreshPicture(next.v,next.c,true);
       }
       syncAuto();
-    },60000);
+    },wait);
   }
   document.addEventListener('visibilitychange',syncAuto);
   function openPicture(v:Unit, c:Choice, rows:Choice[]){

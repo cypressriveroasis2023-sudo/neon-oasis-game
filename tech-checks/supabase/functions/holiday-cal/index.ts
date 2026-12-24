@@ -233,11 +233,11 @@ async function sendMail(db: any, h: Holiday, reminder: boolean, started: number,
     const sites = targets.filter((t) => t.id).map((t) => ({ id: t.id, label: t.site, token: t.token }));
     if (testTo) {
       if (!sites.length) return { ok: false, error: "No site on this list has a phone list to text.", sent: 0, left: 0, results };
-      const t = await textCampaign(db, { kind, holiday: h.name, answer_by: h.answer_by, request: await requestId(h.label, "test"), by: "", test: true, sites: sites.slice(0, 1) });
+      const t = await textCampaign(db, { kind, holiday: h.name, label: h.label, answer_by: h.answer_by, request: await requestId(h.label, "test"), by: "", test: true, sites: sites.slice(0, 1) });
       return t?.ok === true ? { ok: true, sent: 1, left: 0, text: true, results: [{ site: sites[0].label, sent: true, text: true }] }
         : { ok: false, error: String(t?.error ?? "The test text did not go.").slice(0, 200), sent: 0, left: 0, results };
     }
-    const run = sites.length ? await textCampaign(db, { kind, holiday: h.name, answer_by: h.answer_by, request: await requestId(h.label, kind), by: String(h.approved_by ?? "").slice(0, 80), test: false, ...(h.practice ? { practice: true } : {}), sites }) : null;
+    const run = sites.length ? await textCampaign(db, { kind, holiday: h.name, label: h.label, answer_by: h.answer_by, request: await requestId(h.label, kind), by: String(h.approved_by ?? "").slice(0, 80), test: false, ...(h.practice ? { practice: true } : {}), sites }) : null;
     if (run && run.ok !== true) { textFailed = true; textNote = String(run.error ?? "Texting did not answer.").slice(0, 200); }
     else if (run?.quiet) textNote = "Texts go out 8 AM to 9 PM Central. They start at 8 AM.";
     else if (run?.stopped) textNote = run.stopped === "cap" ? "Today's limit of texts is reached. The rest go tomorrow." : String(run.stopped).slice(0, 200);

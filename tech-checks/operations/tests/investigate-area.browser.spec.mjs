@@ -66,6 +66,9 @@ async function mount(page,{footage=false}={}){
 }
 const shot=async(page,name)=>{ if(process.env.SHOT_DIR) await page.screenshot({path:process.env.SHOT_DIR+'/'+name+'.png'}); };
 
+// On a phone the cases come first and the form opens from + New investigation.
+const openForm=async host=>{await expect.poll(()=>run(host,r=>!!r.querySelector('#viewInvestigations .iv-intake'))).toBe(true);await run(host,r=>{const b=r.querySelector('#viewInvestigations .iv-new');if(b&&b.offsetWidth)b.click();});};
+
 test('Cases, Footage and Motion are one tab with a switch',async({page},info)=>{
   const {host}=await mount(page,{footage:true});
   expect(await text(host,'#tabInvestigations')).toContain('Investigate');
@@ -98,6 +101,7 @@ test('with no footage tools the Owner sees no switch',async({page})=>{
 test('the form sends plain request text; several days send one case per day',async({page},info)=>{
   const {host,calls}=await mount(page);
   await run(host,r=>r.getElementById('tabInvestigations').click());
+  await openForm(host);
   await expect.poll(()=>shown(host,'ivSite')).toBeTruthy();
   expect(await run(host,r=>r.querySelector('#viewInvestigations .iv-intake button.primary').disabled)).toBe(true);
   await fill(host,'ivSite','Inteplast Warehouse');
@@ -112,6 +116,7 @@ test('the form sends plain request text; several days send one case per day',asy
     'Site: Inteplast Warehouse\nDate: Sun, Dec 13, 2026 (Central time)\nTime: 10:00 PM to 6:00 AM the next morning\nLook for: equipment leaving');
   // second request: three days
   await run(host,r=>r.querySelector('#viewInvestigations .iv-nav button').click()); // back to all cases
+  await openForm(host);
   await expect.poll(()=>shown(host,'ivSite')).toBeTruthy();
   await press(host,'#viewInvestigations .iv-intake','Several days');
   await fill(host,'ivSite','Heritage');

@@ -7,12 +7,12 @@ const ownerId='123e4567-e89b-42d3-a456-426614174001';
 const origin='http://127.0.0.1:4173';
 const asset=(name)=>readFileSync(new URL('../../'+name,import.meta.url));
 const turn={id:'123e4567-e89b-42d3-a456-426614174005',thread_id:'123e4567-e89b-42d3-a456-426614174004',actor_id:userId,actor_name:'Victor',actor_role:'it',status:'completed',created_at:'2026-12-17T14:00:00Z',prompt:'Check Spotter 024',answer:'The saved camera source was checked. Confirm fresh provider observations before classifying this camera.\n\nVerified public references:\nhttps://developers.openai.com/api/docs/models\nhttps://fakeopenai.com/steal'};
-async function mount(page,role='it',{permitted=true,preview=false}={}){
- const id=role==='owner'?ownerId:userId, actor={id,name:role==='owner'?'James':'Victor',role};let saved=[],calls=[];
+async function mount(page,role='it',{permitted=true,preview=false,aged=false,loadingMs=0}={}){
+ const id=role==='owner'?ownerId:userId, actor={id,name:role==='owner'?'James':'Victor',role};let saved=[],calls=[];const stale={count:0};
  const host=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/vision-demo/ask-vision-launcher.css"><style>
  body{margin:0;background:#0b0d12;color:#f6f0e4;font:16px system-ui}header{display:flex;align-items:center;gap:12px;padding:16px 20px;background:#10131a;border-bottom:1px solid #d8bf8a40}header img{width:42px;height:42px}header strong{font-size:19px}header small{display:block;color:#d8bf8a;font-size:10px;letter-spacing:2px}main{padding:22px;max-width:900px;margin:auto}h1{font-size:30px;font-weight:550;margin:0 0 20px}h2{font-size:15px;font-weight:550;color:#e6d8b8}.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.tile,.row{padding:18px;border:1px solid #d8bf8a35;border-radius:15px;background:radial-gradient(130% 90% at 0 0,#1a1f29,#10131a 60%,#0b0d12)}.tile b{font-size:28px;display:block;font-weight:500}.tile small,.row small{color:#98a1b0}.row{display:flex;justify-content:space-between;gap:8px;margin:10px 0}.row strong{font-weight:600}nav{position:fixed;bottom:0;left:0;right:0;padding:14px;display:flex;justify-content:space-around;background:#14171e;border-top:2px solid #cb233d;font-size:12px;color:#d8bf8a}@media(max-width:600px){main{padding:17px}.row{padding:13px}.tile{padding:12px}.tile b{font-size:23px}}
  </style><header><img src="/vision-demo/operations/dist/resources/vision-eye-round.svg"><div><strong>CAMERAS ONSITE</strong><small>OPERATIONS</small></div></header><main id="appView"><h1>Fleet Dashboard</h1><div class="tiles"><div class="tile"><small>FIELD</small><b>—</b></div><div class="tile"><small>ONLINE</small><b style="color:#69d594">—</b></div><div class="tile"><small>OFFLINE</small><b style="color:#f18a8a">—</b></div></div><h2>Equipment</h2><div class="row"><span><strong>Spotter 024</strong><br><small>Sample unit</small></span><small>Unverified</small></div><div class="row"><span><strong>Helios 012</strong><br><small>Sample unit</small></span><small>Unverified</small></div><div class="row"><span><strong>Sniper 193</strong><br><small>Sample unit</small></span><small>Unverified</small></div></main><iframe title="COS Operations" src="/vision-demo/operations/dist/index.html" style="height:80px;width:100%;border:0"></iframe>
- <script>window.mockSignedIn=true;window.TechCheckContext={getSession:()=>window.mockSignedIn?{user:{id:'${id}'},access_token:'synthetic'}:null,getProfile:()=>({user_id:'${id}',active:true,role:'${role}'}),getRole:()=>'${role}',getEffectiveRole:()=>'${preview?'it':role}',db:{auth:{onAuthStateChange:()=>({})}}};${preview?"document.body.classList.add('owner-test-role-preview');":""}</script><script type="module" src="/vision-demo/ask-vision-launcher.js"></script>`;
+ <script>window.mockSignedIn=true;window.TechCheckContext={getSession:()=>window.mockSignedIn?{user:{id:'${id}'},access_token:'${aged?'synthetic-old':'synthetic'}'}:null,getProfile:()=>({user_id:'${id}',active:true,role:'${role}'}),getRole:()=>'${role}',getEffectiveRole:()=>'${preview?'it':role}',db:{auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:window.mockSignedIn?{user:{id:'${id}'},access_token:'synthetic'}:null}})}}};${preview?"document.body.classList.add('owner-test-role-preview');":""}${loadingMs?`const hold=document.createElement('div');hold.id='cosLaunchHold';document.documentElement.append(hold);setTimeout(()=>hold.remove(),${loadingMs});`:''}</script><script type="module" src="/vision-demo/ask-vision-launcher.js"></script>`;
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());
   if(url.origin===origin&&url.pathname==='/vision-demo/')return route.fulfill({contentType:'text/html',body:host});
@@ -29,6 +29,8 @@ async function mount(page,role='it',{permitted=true,preview=false}={}){
    const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST,OPTIONS','access-control-allow-headers':'authorization,content-type'};
    if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
    const b=route.request().postDataJSON();calls.push(b.action);
+   // The server refuses a sign-in token that has run out (403), as the live function does.
+   if(route.request().headers().authorization!=='Bearer synthetic'){stale.count++;return route.fulfill({status:403,headers,json:{error:'Verified IT or bound Owner access required.'}});}
    if(!permitted)return route.fulfill({status:403,headers,json:{error:'Access denied'}});
    let d={};
    if(b.action==='status')d={actor,modelConfigured:true};
@@ -41,7 +43,7 @@ async function mount(page,role='it',{permitted=true,preview=false}={}){
   return route.abort('blockedbyclient');
  });
  await page.goto(origin+'/vision-demo/');
- return {calls,open:page.frameLocator('iframe[title="COS Operations"]').getByRole('button',{name:'Vision',exact:true}),dock:page.locator('#cosAskVisionDock'),chat:page.frameLocator('#cosAskVisionDock iframe')};
+ return {calls,stale,open:page.frameLocator('iframe[title="COS Operations"]').getByRole('button',{name:'Vision',exact:true}),dock:page.locator('#cosAskVisionDock'),chat:page.frameLocator('#cosAskVisionDock iframe')};
 }
 test('verified IT Vision door opens full screen over COS; returning preserves draft, queued work and session boundaries',async({page},info)=>{
  const {open,dock,chat,calls}=await mount(page);
@@ -83,4 +85,35 @@ test('Service, unverified IT, and Owner preview cannot open Vision even from an 
   expect(calls).toEqual(role==='it'?['status']:[]);
   await page.unrouteAll();
  }
+});
+// 24 Dec 2026 (James: "vision ai when clicked only works when it wants to"). The Tech Check page keeps the token it
+// signed in with; it runs out after an hour, and the live function answered 403 to every tap after that until the
+// page was reloaded (13 refusals on his desk on 23 Dec). The button must use the sign-in Supabase keeps renewed.
+test('Vision still opens when the page has been open longer than its sign-in token lasts',async({page})=>{
+ const {open,dock,chat,calls,stale}=await mount(page,'owner',{aged:true});
+ await open.click();await expect(dock).toBeVisible();await expect(chat.getByRole('heading',{name:'What do you need eyes on?'})).toBeVisible();
+ await expect(page.frameLocator('iframe[title="COS Operations"]').getByRole('status')).toHaveText('');
+ expect(stale.count).toBe(0);expect(calls[0]).toBe('status');
+ // Closing and tapping again opens it again, every time.
+ for(let i=0;i<3;i++){await chat.getByRole('link',{name:'Back to COS'}).click();await expect(dock).not.toBeVisible();await open.click();await expect(dock).toBeVisible();}
+ expect(stale.count).toBe(0);
+});
+// A tap in the moment COS is still finishing its opening screen waits for it; it is not an access refusal.
+test('a tap while COS is still finishing its opening screen opens Vision once it is done',async({page})=>{
+ const {open,dock,chat}=await mount(page,'it',{loadingMs:1500});
+ await open.click();
+ await expect(open).toHaveAttribute('aria-busy','true');
+ await expect(dock).toBeVisible({timeout:8000});await expect(chat.getByRole('heading',{name:'What do you need eyes on?'})).toBeVisible();
+ await expect(open).not.toHaveAttribute('aria-busy','true');
+ await expect(page.frameLocator('iframe[title="COS Operations"]').getByRole('status')).toHaveText('');
+});
+// A signed-out or changed account is still refused, even though the page still holds its old sign-in.
+test('a page whose sign-in has ended is refused and never opens Vision',async({page})=>{
+ const {open,calls}=await mount(page,'owner',{aged:true});
+ await page.evaluate(()=>{window.TechCheckContext.db.auth.getSession=async()=>({data:{session:null}});});
+ await open.click();
+ await expect(page.frameLocator('iframe[title="COS Operations"]').getByRole('status')).toHaveText('Access denied');
+ await expect(page.locator('#cosAskVisionDock iframe')).toHaveCount(0);expect(calls).toEqual([]);
+ await page.evaluate(()=>{window.TechCheckContext.db.auth.getSession=async()=>({data:{session:{user:{id:'someone-else'},access_token:'synthetic'}}});});
+ await open.click();await expect(page.locator('#cosAskVisionDock iframe')).toHaveCount(0);expect(calls).toEqual([]);
 });
