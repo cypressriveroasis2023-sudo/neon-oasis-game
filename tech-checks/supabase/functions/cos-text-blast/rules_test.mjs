@@ -85,3 +85,50 @@ test('the Stages call list joins Watchful\u2019s people: Watchful first, one row
   assert.deepEqual(mergeContacts([], stages).map((p) => p.source), ['Stages', 'Stages']);
   assert.deepEqual(mergeContacts([], []), []);
 });
+
+test('a holiday campaign request is a site id, a name and a private token: never a number, a link or the words', async () => {
+  const { readRequest } = await import('./rules.ts');
+  const S = '11111111-1111-4111-8111-111111111111', R = '99999999-9999-4999-8999-999999999999', T = 'abcdefghijklmnopqrstuvwxyzABCDEF';
+  const ok = { action: 'campaign', kind: 'form', holiday: 'Memorial Day', answer_by: '2027-05-26', request: R, by: 'jmartin@camerasonsite.com', sites: [{ id: S.toUpperCase(), label: 'ACE Spring', token: T }, { id: S, label: 'Twice', token: T }] };
+  const a = readRequest(ok);
+  assert.equal(a.action, 'campaign');
+  assert.deepEqual(a.sites, [{ id: S, label: 'ACE Spring', token: T }]);
+  assert.equal(a.test, false);
+  assert.equal(readRequest({ ...ok, kind: 'blast' }), null);
+  assert.equal(readRequest({ ...ok, answer_by: 'soon' }), null);
+  assert.equal(readRequest({ ...ok, sites: [] }), null);
+  assert.equal(readRequest({ ...ok, sites: [{ id: S, label: 'ACE Spring', token: 'https://evil.example/x' }] }), null);
+  assert.equal(readRequest({ ...ok, sites: [{ id: S, label: '', token: T }] }), null);
+  assert.equal(readRequest({ ...ok, test: true, sites: [{ id: S, label: 'ACE Spring', token: 'test-' + T }] }).test, true);
+});
+
+test('the holiday text: one link for one site, a line per site for a person on several, and always the way off', async () => {
+  const { campaignText, ANSWER_PAGE, CAMPAIGN_TEXT_MAX, dayWords } = await import('./rules.ts');
+  const T = 'abcdefghijklmnopqrstuvwxyzABCDEF';
+  assert.equal(dayWords('2027-05-26'), 'Wed May 26');
+  const one = campaignText('form', 'Memorial Day', '2027-05-26', [{ label: 'Arcosa Aggregate \u2013 Conroe North', token: T }]);
+  assert.equal(one, `Cameras Onsite: please choose Memorial Day camera monitoring for Arcosa Aggregate - Conroe North by Wed May 26: ${ANSWER_PAGE}?t=${T} No answer means no change. Questions: (281) 517-7600. Reply STOP to opt out.`);
+  assert.ok(/^[\x20-\x7e]+$/.test(one), 'plain keyboard characters only');
+  assert.match(campaignText('reminder', 'Memorial Day', '2027-05-26', [{ label: 'ACE Spring', token: T }]), /^Cameras Onsite reminder: we still need your Memorial Day camera monitoring choice for ACE Spring by Wed May 26: https/);
+  const two = campaignText('form', 'Memorial Day', '2027-05-26', [{ label: 'Site A', token: T }, { label: 'Site B', token: T + '2' }]);
+  assert.equal(two, `Cameras Onsite: please choose Memorial Day camera monitoring for each of your sites by Wed May 26. Site A: ${ANSWER_PAGE}?t=${T} Site B: ${ANSWER_PAGE}?t=${T}2 No answer means no change. Questions: (281) 517-7600. Reply STOP to opt out.`);
+  // A link is never followed by a full stop, so a phone opens the right page.
+  assert.ok(!/\?t=[A-Za-z0-9_-]+\./.test(one + two));
+  const many = campaignText('form', 'Memorial Day', '2027-05-26', Array.from({ length: 30 }, (_, i) => ({ label: 'A long site name number ' + i, token: T })));
+  assert.ok(many.length <= CAMPAIGN_TEXT_MAX);
+  assert.match(many, /Call us about your other \d+ sites\./);
+  assert.match(many, /Reply STOP to opt out\.$/);
+});
+
+test('one text per person however many due sites list them; what happened is told site by site', async () => {
+  const { campaignPeople, campaignSites } = await import('./rules.ts');
+  const A = { id: 'a', label: 'A', token: 't' }, B = { id: 'b', label: 'B', token: 't' }, C = { id: 'c', label: 'C', token: 't' }, D = { id: 'd', label: 'D', token: 't' };
+  const p = (n) => ({ number: '+1713555' + n, hash: 'h' + n });
+  const people = new Map([['a', [p('0001'), p('0002'), { number: '', hash: '' }]], ['b', [p('0001')]], ['c', []], ['d', null]]);
+  const list = campaignPeople([A, B, C, D], people);
+  assert.deepEqual(list.map((x) => [x.person.hash, x.sites.map((s) => s.id)]), [['h0001', ['a', 'b']], ['h0002', ['a']]]);
+  const sites = campaignSites([A, B, C, D], people, [{ sites: [A, B], state: 'sent' }, { sites: [A], state: 'wait' }]);
+  assert.deepEqual(sites.map((s) => [s.id, s.unread, s.people, s.texted, s.waiting]), [['a', false, 2, 1, 1], ['b', false, 1, 1, 0], ['c', false, 0, 0, 0], ['d', true, 0, 0, 0]]);
+  const off = campaignSites([A], people, [{ sites: [A], state: 'off' }, { sites: [A], state: 'already' }, { sites: [A], state: 'failed' }]);
+  assert.deepEqual([off[0].texted, off[0].off, off[0].failed], [1, 1, 1]);
+});

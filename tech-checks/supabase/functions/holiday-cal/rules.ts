@@ -9,6 +9,8 @@ export type Holiday = {
   prepared_at: string | null; notified_ready_at: string | null; approved_at: string | null; sent_at: string | null;
   reminded_at: string | null; snapshot_at: string | null; apply_report_at: string | null; restore_report_at: string | null;
   it_list_at?: string | null;
+  channel?: string | null;       // 'email' (as before) or 'text': the form and the reminder go by text message
+  approved_by?: string | null;
 };
 
 const DAY = 86_400_000;
@@ -77,7 +79,7 @@ export function overlaps(a: { start_local: string; end_local: string }, b: { sta
   return a.start_local < b.end_local && b.start_local < a.end_local;
 }
 
-export function checkHoliday(v: any, today = chicagoDay()): { ok: true; h: { name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string } } | { ok: false; error: string } {
+export function checkHoliday(v: any, today = chicagoDay()): { ok: true; h: { name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string; channel: "email" | "text" } } | { ok: false; error: string } {
   const name = String(v?.name ?? "").replace(/\s+/g, " ").trim();
   if (name.length < 2 || name.length > 60) return { ok: false, error: "Give the holiday a name (2 to 60 letters)." };
   const day = String(v?.holiday_date ?? "");
@@ -96,7 +98,8 @@ export function checkHoliday(v: any, today = chicagoDay()): { ok: true; h: { nam
   if (answerBy > start.slice(0, 10)) return { ok: false, error: "Answers have to be due before monitoring starts." };
   if (send < today) return { ok: false, error: "The form email date has already passed. Pick today or later." };
   if (start.slice(0, 10) < addDays(today, MIN_NOTICE_DAYS)) return { ok: false, error: `Monitoring has to start at least ${MIN_NOTICE_DAYS} days from today, so customers have time to answer.` };
-  return { ok: true, h: { name, holiday_date: day, start_local: start, end_local: end, send_on: send, reminder_on: reminder, answer_by: answerBy } };
+  // James, 23 Dec 2026: "I wanna do SMS blasts instead of emails for the holidays". A holiday asks by text only when told to.
+  return { ok: true, h: { name, holiday_date: day, start_local: start, end_local: end, send_on: send, reminder_on: reminder, answer_by: answerBy, channel: v?.channel === "text" ? "text" : "email" } };
 }
 
 export type Step = "prepare" | "notify_ready" | "send" | "remind" | "digest" | "it_list" | "snapshot" | "watchful" | "cameras" | "report_apply" | "report_restore" | "done";
@@ -121,6 +124,33 @@ export function stepsFor(h: Holiday, now: number, first: number, last: number, a
   if (h.sent_at && !h.restore_report_at && now >= last + 3 * 3600_000) out.push("report_restore");
   if ((h.restore_report_at || !h.sent_at) && now >= last + DAY) out.push("done");
   return out;
+}
+
+// ---- A holiday that asks by text (channel "text"). cos-text-blast does the texting; these two decide which due
+// sites it is asked about and what each one's result means.
+export type TextTarget = { site: string; id: string | null; token: string };
+/** The due sites as texting sees them. A site not matched to a Watchful site has no phone list, and a second site on
+ *  the same Watchful site could not get its own link by text: both keep id null, so their email goes instead. */
+export function textTargets(due: TextTarget[]): TextTarget[] {
+  const seen = new Set<string>();
+  return due.map((d) => {
+    const id = typeof d.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d.id) ? d.id.toLowerCase() : null;
+    if (!id || seen.has(id)) return { ...d, id: null };
+    seen.add(id); return { ...d, id };
+  });
+}
+export type TextSiteResult = { id: string; unread?: boolean; people?: number; texted?: number; waiting?: number };
+/** After a text run: the sites that are done (at least one person got the text), the sites whose email goes instead
+ *  (nobody there can be texted), and the sites that wait for the next run (not read, not reached yet, or no run). */
+export function textOutcome(targets: TextTarget[], results: TextSiteResult[] | null): { done: { site: string; texted: number }[]; email: string[]; wait: string[] } {
+  const done: { site: string; texted: number }[] = [], email: string[] = [], wait: string[] = [];
+  for (const t of targets) {
+    if (!t.id) { email.push(t.site); continue; }
+    const r = results?.find((x) => String(x?.id ?? "").toLowerCase() === t.id);
+    if (!r || r.unread === true || (r.waiting ?? 0) > 0) { wait.push(t.site); continue; }
+    if ((r.texted ?? 0) > 0) done.push({ site: t.site, texted: Math.floor(r.texted ?? 0) }); else email.push(t.site);
+  }
+  return { done, email, wait };
 }
 
 /** The answer page link for one site. */

@@ -118,6 +118,12 @@
 /* Phone: iPhone date-time boxes have a wide natural width, so they get the whole row and may shrink. */
 #root#root .hcal .hcal-form label{min-width:0}
 #root#root .hcal .hcal-form input{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+/* Ask customers by: two big choices side by side, on a phone too. */
+#root#root .hcal .hcal-form fieldset.hcal-channel{grid-template-columns:1fr 1fr}
+#root#root .hcal .hcal-form fieldset.hcal-channel label{flex-direction:row;align-items:center;gap:10px;min-height:46px;padding:8px 12px;border:1px solid var(--hc-edge);border-radius:10px;cursor:pointer;font-size:15px;color:var(--hc-ink);box-sizing:border-box}
+#root#root .hcal .hcal-form fieldset.hcal-channel label:has(input:checked){border-color:var(--hc-lux);box-shadow:0 0 0 1px var(--hc-lux) inset}
+#root#root .hcal .hcal-form fieldset.hcal-channel input[type=radio]{appearance:auto;-webkit-appearance:radio;width:18px;min-width:18px;max-width:18px;height:18px;padding:0;margin:0;flex:none;border:0;border-radius:50%;background:none;box-shadow:none;accent-color:#4d86e8}
+#root#root .hcal .hcal-form fieldset.hcal-channel p{grid-column:1/-1;margin:0}
 @media (max-width:560px){#root#root .hcal .hcal-form fieldset.hcal-times{grid-template-columns:1fr}#root#root .hcal .hcal-form fieldset{grid-template-columns:1fr 1fr}}
 .hcal-warn{margin:4px 0 0;padding:10px 12px;border-radius:10px;background:rgba(208,26,0,.16);border:1px solid rgba(255,120,100,.45);color:#ffb4a6;font-size:14px}
 .hcal-warn.soft{background:rgba(74,134,255,.12);border-color:rgba(74,134,255,.4);color:#ecd9ae}

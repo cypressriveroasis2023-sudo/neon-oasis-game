@@ -15,6 +15,25 @@ test('US holiday dates', () => {
   assert.equal(y['Labor Day'], '2027-09-06');
   assert.equal(y.Thanksgiving, '2027-11-25');
   assert.equal(nextHoliday('Christmas', '2026-12-26'), '2027-12-25');
+  // James, 23 Dec 2026: "a huge list of all the national holidays". Every federal holiday and the common closing days, in date order.
+  assert.equal(y.Juneteenth, '2027-06-19');
+  assert.equal(y['Columbus Day'], '2027-10-11');
+  assert.equal(y['Veterans Day'], '2027-11-11');
+  assert.equal(y['Day after Thanksgiving'], '2027-11-26');
+  assert.equal(y.Easter, '2027-03-28');
+  const dates = usHolidays(2027).map(h => h.date);
+  assert.equal(dates.length, 16);
+  assert.deepEqual(dates, [...dates].sort());
+});
+
+test('a holiday that asks by text says texts, an email holiday says emails as before', () => {
+  const h = {label: 'x', name: 'Memorial Day', holiday_date: '2027-05-31', start_local: '2027-05-30T18:00:00', end_local: '2027-06-01T07:00:00', send_on: '2027-05-10', reminder_on: '2027-05-24', answer_by: '2027-05-26',
+    status: 'approved', legacy: false, cameras_on: true, prepared_at: 'x', notified_ready_at: null, approved_by: null, approved_at: 'x', sent_at: null, reminded_at: null, apply_report_at: null, restore_report_at: null, window_text: '', notes: null};
+  assert.match(phaseOf({...h, channel: 'text'}, '2027-05-01').next, /^Form texts go out Mon May 10/);
+  assert.match(phaseOf(h, '2027-05-01').next, /^Form emails go out Mon May 10/);
+  assert.equal(phaseOf({...h, channel: 'text', sent_at: 'x'}, '2027-05-12').word, 'Texts sent');
+  assert.equal(phaseOf({...h, sent_at: 'x'}, '2027-05-12').word, 'Emails sent');
+  assert.match(phaseOf({...h, channel: 'text', status: 'planned', prepared_at: null}, '2027-05-01').next, /builds the site list/);
 });
 
 test('standard times and email dates match the server rules', () => {

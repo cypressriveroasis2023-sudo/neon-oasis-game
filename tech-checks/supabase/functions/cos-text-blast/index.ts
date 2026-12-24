@@ -11,6 +11,12 @@
 //             number is not texted twice in ten minutes, never before 8 AM or after 9 PM Central, 40 texts a send and
 //             300 a day at most.
 //   optout    puts a number on the off-the-list list, or takes it off.
+//   campaign  the Holiday calendar's form or reminder by text (James, 23 Dec 2026: "SMS blasts instead of emails for the
+//             holidays ... campaign the same way we're doing emails right now"). Only holiday-cal may call it, with the
+//             camera cron secret: a browser cannot. It gets the due sites (Watchful id, name, private answer token) and
+//             this side texts each person on file ONE text with the answer link of each of their sites, from the office
+//             line. Same guards as a send: off-the-list people skipped, 8 AM to 9 PM Central, 300 a day. It can be
+//             called again with the same request until every site is done; nobody is texted twice.
 //   test      one text of the message to the Owner's own test number (kept in Tech Check, read by cos_text_test_number_v1), so he can see
 //             what a customer would get. The request cannot name a number. Not counted, not kept.
 // COS keeps no message text. Sends and the off-the-list list keep a number only as a keyed hash plus its last four
@@ -18,7 +24,8 @@
 // loaded from Becklar's Stages Site Contacts report: cell numbers only), read here by cos_text_stages_people_v1.
 // The only calls out are GETs to Watchful, GET /api/v2/numbers and POST /api/v2/sms at Dialpad.
 import { signIn } from '../cos-sd-check/watchful.ts';
-import { allowed, e164, finalText, MAX_TEXTS, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem, type Profile, type Source } from './rules.ts';
+import { allowed, CAMPAIGN_FROM, campaignPeople, campaignSites, campaignText, e164, finalText, MAX_TEXTS, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem,
+  type CampaignSite, type CampaignState, type Profile, type Source } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ADMIN = 'https://api.admin.watchful.cloud/', TENANT = 'fa90f66b-5a94-4dbd-a26e-ff892de0633e', CUSTOMER = '2d635ff8-7d20-40be-a497-be09c7a635ab';
@@ -132,6 +139,63 @@ async function peopleAt(site: string): Promise<Person[]> {
   return out;
 }
 
+const said = async (r: Response) => (await r.text().catch(() => '')).replace(/\+?\d[\d\s().-]{8,}\d/g, '[number]').replace(/\s+/g, ' ').slice(0, 140);
+const CAMPAIGN_ACTOR = '00000000-0000-4000-8000-0000000c05ca';   // the Holiday calendar, for the send record (no person pressed Send)
+const CAMPAIGN_MS = 60_000;
+
+/** The Holiday calendar's form or reminder, by text. Safe to call again with the same request: a person already
+ *  claimed is never texted twice, and what is left is reported as waiting. */
+async function campaign(request: Request, ask: Extract<ReturnType<typeof readRequest>, { action: 'campaign' }>): Promise<Response> {
+  const from = e164(Deno.env.get('COS_TEXT_FROM') ?? '') ?? CAMPAIGN_FROM;
+  if (ask.test) {
+    // One text of the first site's form to the Owner's own test number. Its link is a test link: it saves nothing.
+    const to = await testNumber();
+    if (!to) return reply(request, { ok: false, error: 'No test number is set on COS.' }, 409);
+    const site = ask.sites[0], text = campaignText(ask.kind, ask.holiday, ask.answerBy, [{ label: site.label, token: site.token.startsWith('test-') ? site.token : 'test-' + site.token }]);
+    try {
+      const r = await dialpad('POST', 'sms', '', { from_number: from, to_numbers: [to], text });
+      return reply(request, r.ok ? { ok: true, test: { sent: true, last4: to.slice(-4), site: site.label } } : { ok: false, error: `Dialpad answered ${r.status}: ${await said(r)}`.slice(0, 200) });
+    } catch { return reply(request, { ok: false, error: 'Dialpad did not answer. The test may still have gone.' }); }
+  }
+  if (quiet()) return reply(request, { ok: true, quiet: true, sent: 0, sites: [] });
+  const pad = await numbers();
+  if (!pad.ready) return reply(request, { ok: false, error: pad.error || 'Dialpad is not ready.' }, 503);
+  if (!pad.numbers.some((n) => n.number === from)) return reply(request, { ok: false, error: 'The office line is not one of the Dialpad numbers that can text.' }, 503);
+  const started = Date.now();
+  // Everyone on file at each due site, eight sites at a time. A site that cannot be read is tried again next run.
+  const people = new Map<string, Person[] | null>(), todo = [...ask.sites];
+  await Promise.all(Array.from({ length: 8 }, async () => { for (let s = todo.shift(); s; s = todo.shift()) { try { people.set(s.id, await peopleAt(s.id)); } catch { people.set(s.id, null); } } }));
+  // What an earlier run of this same send did to each person, so a text that failed then is not counted as sent now.
+  const before: Record<string, string> = await rpc('cos_text_request_states_v1', { p_request: ask.request }).then((j) => j && typeof j === 'object' ? j : {}, () => ({}));
+  const done: { sites: CampaignSite[]; state: CampaignState }[] = [];
+  let stopped = '', sent = 0;
+  for (const q of campaignPeople(ask.sites, people)) {
+    const row: { sites: CampaignSite[]; state: CampaignState } = { sites: q.sites, state: 'wait' };
+    done.push(row);
+    if (stopped || Date.now() - started > CAMPAIGN_MS) continue;
+    const first = q.sites[0], name = (first.label + (q.sites.length > 1 ? ` +${q.sites.length - 1} more` : '')).slice(0, 160);
+    const claim = await rpc('cos_text_claim_v1', { p_request: ask.request, p_hash: q.person.hash, p_last4: q.person.number.slice(-4), p_site: first.id, p_site_name: name, p_template: 'holiday',
+      p_actor: CAMPAIGN_ACTOR, p_name: ('Holiday calendar' + (ask.by ? ', OK by ' + ask.by : '')).slice(0, 80) });
+    if (claim !== 'new') { row.state = claim === 'off' ? 'off' : claim === 'already' ? (before[q.person.hash] === 'failed' ? 'failed' : 'already') : 'wait'; if (claim === 'cap') stopped = 'cap'; continue; }
+    const finish = (state: string, error: string | null) => rpc('cos_text_finish_v1', { p_request: ask.request, p_hash: q.person.hash, p_state: state, p_error: error }).catch(() => null);
+    try {
+      // One text per person: to_numbers always holds one number, so nobody lands in a group text.
+      const r = await dialpad('POST', 'sms', '', { from_number: from, to_numbers: [q.person.number], text: campaignText(ask.kind, ask.holiday, ask.answerBy, q.sites) });
+      if (r.ok) { row.state = 'sent'; sent += 1; await finish('sent', null); }
+      else {
+        const error = `Dialpad answered ${r.status}: ${await said(r)}`.slice(0, 200);
+        row.state = 'failed'; await finish('failed', error);
+        if (r.status === 401 || r.status === 403 || r.status === 429) stopped = error;   // the rest would fail the same way: left waiting, not claimed
+      }
+    } catch (e) {
+      const timeout = /abort|timeout/i.test(String((e as Error).name) + String((e as Error).message));
+      row.state = timeout ? 'unknown' : 'failed'; await finish(row.state, timeout ? 'Dialpad did not answer in time. It may still have gone.' : 'Dialpad could not be reached.');
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return reply(request, { ok: true, quiet: false, sent, stopped: stopped || undefined, sites: campaignSites(ask.sites, people, done) });
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
   if (request.method !== 'POST') return reply(request, { error: 'Use POST.' }, 405);
@@ -142,6 +206,14 @@ Deno.serve(async (request) => {
   try { body = await request.json(); } catch { return reply(request, { error: 'The request could not be read.' }, 400); }
   const ask = readRequest(body);
   if (!ask) return reply(request, { error: 'The request could not be read.' }, 400);
+  if (ask.action === 'campaign') {
+    // The Holiday calendar's own call. The secret is checked before anything is read or sent.
+    const secret = request.headers.get('x-camera-cron-secret') ?? '';
+    let known = false;
+    try { known = !!secret && secret.length <= 200 && await rpc('verify_camera_health_cron_secret', { candidate: secret }) === true; } catch { return reply(request, { error: 'The caller could not be checked.' }, 503); }
+    if (!known) return reply(request, { error: 'Holiday texts are sent by the Holiday calendar only.' }, 403);
+    try { return await campaign(request, ask); } catch { return reply(request, { error: 'The holiday texts could not finish. Nothing more was sent.' }, 503); }
+  }
   let profile: Profile | null = null;
   try { profile = await profileOf(token); } catch { return reply(request, { error: 'Your sign-in could not be checked.' }, 503); }
   if (!allowed(profile)) return reply(request, { error: 'Texting customers is for the Owner.' }, 403);
