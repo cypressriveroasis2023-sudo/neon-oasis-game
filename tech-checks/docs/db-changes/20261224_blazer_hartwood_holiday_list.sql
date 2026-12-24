@@ -1,0 +1,33 @@
+-- Tech Check (goqrnolcvqnirjmzaeyk), applied by hand 24 Dec 2026 21:18:17 UTC (3:18 PM CT) on James's "Fix the Blazer list".
+-- Data only, holiday_label christmas_newyear_2026. No schema, cron, function or screen change.
+-- Why: the Christmas list for "Blazer Building Southwest - Hartwood at Windstone" (starts 4 PM CT 24 Dec) left out three
+-- Spotters that work there (196, 225, 236) and listed SOLARSPOTTER 008, which is at "Texan Dirt – 35 Acre Tract".
+--
+-- What changed (written from the saved rows; the exact statement that ran is not copied here):
+--   holiday_site_units       688, 689, 690 added: SPOTTER 196, 225, 236, copied from SPOTTER 292 (row 11)
+--   holiday_schedule_choices 123, 124, 125 added: the same three, copied from SPOTTER 292 (row 121), closed_christmas
+--   holiday_site_units       176: SOLARSPOTTER 008 moved from the Blazer site to Texan Dirt
+--   holiday_schedule_choices 118: the same move; closed_christmas changed to closed_both_holidays, the other answer
+--                            fields copied from SOLARSPOTTER 029 (rows 194 and 113)
+--   Rows 118, 123, 124, 125 carry approved_by "James Martin (chat, 2026-12-24 3:18 PM CT: Fix the Blazer list)".
+
+-- Check:
+-- select id, unit_key, site_label from public.holiday_site_units where id in (11,176,194,688,689,690) order by id;
+-- select id, unit_key, site_label, choice from public.holiday_schedule_choices where id in (113,118,121,123,124,125) order by id;
+
+-- Rollback, ONLY before a camera has been switched. Once a camera is on the 24-hour schedule, put back its saved original
+-- first: taking its row away would leave it on 24 hours.
+-- begin;
+-- delete from public.holiday_schedule_choices where id in (123,124,125);
+-- delete from public.holiday_site_units where id in (688,689,690);
+-- update public.holiday_site_units
+--    set site_label='Blazer Building Southwest - Hartwood at Windstone', customer='Blazer Building Southwest - Hartwood at Windstone'
+--  where id=176 and unit_key='SOLARSPOTTER 008';
+-- -- row 118 held the same answer as SPOTTER 292's row 121, which was not changed
+-- update public.holiday_schedule_choices c
+--    set site_label=b.site_label, customer=b.customer, choice=b.choice, response_source=b.response_source,
+--        response_actor=b.response_actor, requested_at=b.requested_at, responded_at=b.responded_at,
+--        approved_at=b.approved_at, approved_by=b.approved_by, notes=b.notes
+--   from public.holiday_schedule_choices b
+--  where c.id=118 and c.unit_key='SOLARSPOTTER 008' and b.id=121 and b.unit_key='SPOTTER 292';
+-- commit;
