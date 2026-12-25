@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reconcileSite, totalsFor} from './coverage.ts';
+import * as CoverageRules from './coverage.ts';
+const {reconcileSite, totalsFor} = CoverageRules.reconcileSite ? CoverageRules : CoverageRules.default;
 const h={label:'christmas_newyear_2026',legacy:true};
 const site={site:'ACE',status:'sent',units:['SPOTTER 232'],answer:{choice:'closed_christmas'}};
 const unit=site.units[0], start='2026-12-24T18:00:00',end='2026-12-26T07:00:00';
