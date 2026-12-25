@@ -330,7 +330,7 @@ test('a practice run: one test site, the Owner\u2019s phone, the lab unit, step 
 
 test('active holiday reconciles all target channels and opens the exact exception',async({page},info)=>{
   const w={start:'2026-12-24T18:00:00',end:'2026-12-26T07:00:00'},at='2026-12-24T23:31:00Z';
-  const evidence=(unit,fail)=>({phase:'active',window:w,watchful:{matched:true,at,reason:'Exact calendar readback'},complete:true,unknown:[],manual:[],targets:[1,2,3,4].map(channel=>({key:unit+':'+channel,unit,name:unit+' · camera '+channel,channel,state:channel===fail?'attention':'verified',reason:channel===fail?'Signal timed out':'Readback saved',verified_at:at,restored_at:null}))});
+  const evidence=(unit,fail)=>({phase:'active',window:w,watchful:{matched:true,at:'2026-12-23T19:26:00Z',reason:'Exact calendar readback'},complete:true,unknown:[],manual:[],targets:[1,2,3,4].map(channel=>({key:unit+':'+channel,unit,name:unit+' · camera '+channel,channel,state:channel===fail?'attention':'verified',reason:channel===fail?'Signal timed out':'Readback saved',verified_at:at,restored_at:null}))});
   const s=(site,unit,fail)=>({site,status:'sent',contacts:[],sent_at:at,note:null,units:[unit],answer:{choice:'closed_christmas',text:'Closed Christmas',by:'Synthetic',at},own:null,watchful:{action:'kept',at},cameras:{total:4,on:4,back:0},coverage:evidence(unit,fail)});
   const legacySites=[s('ACE Spring','SPOTTER 232',0),s('Atlas','SPOTTER 268',3)];
   const coverage={expected:8,verified:7,attention:1,pending:0,restored:0,unknownUnits:0,manualUnits:0,sitesComplete:1,sitesNotComplete:1,source_complete:true};
@@ -338,12 +338,18 @@ test('active holiday reconciles all target channels and opens the exact exceptio
   await app.getByRole('button',{name:/Christmas and New Year/}).first().click();
   const card=app.locator('.hcal-card').first();
   await expect(card.locator('.hcal-coverage')).toContainText('7 + 1 + 0 + 0 = 8 known channels.');
-  await card.locator('.hcal-sites summary').filter({hasText:'ACE Spring'}).click();
-  await expect(card.getByText('✓ CAMERAS CHANGED & VERIFIED')).toBeVisible();
-  await expect(card.getByText('✓ MATCHES WATCHFUL HOLIDAY WINDOW')).toBeVisible();
+  const ace=card.locator('.hcal-sites li').filter({hasText:'ACE Spring'});
+  await ace.locator('summary').click();
+  await expect(ace.getByText('✓ CAMERAS CHANGED & VERIFIED')).toBeVisible();
+  await expect(ace.getByText('✓ MATCHES WATCHFUL HOLIDAY WINDOW')).toBeVisible();
+  await expect(ace.getByText('Watchful read: Wed Dec 23, 1:26 PM')).toBeVisible();
+  await expect(ace.getByText('Camera readback: Thu Dec 24, 5:31 PM CT')).toHaveCount(4);
   await card.getByRole('button',{name:'Atlas · 1 channels need attention'}).click();
-  await expect(card.getByText('VERIFICATION INCOMPLETE')).toBeVisible();
-  await expect(card.getByText('Needs attention · Signal timed out')).toBeVisible();
+  const atlas=card.locator('.hcal-sites li').filter({hasText:'Atlas'});
+  await expect(atlas.getByText('VERIFICATION INCOMPLETE')).toBeVisible();
+  await expect(atlas.getByText('Needs attention · Signal timed out')).toBeVisible();
+  await expect(atlas.locator('details')).toHaveAttribute('open','');
+  await expect(atlas.getByText('✓ CAMERAS CHANGED & VERIFIED')).toHaveCount(0);
   await fits(app);
   await page.screenshot({path:info.outputPath('holiday-verification.png'),fullPage:true});
   expect(state.cal.every(c=>['list','detail'].includes(c.action))).toBe(true);
