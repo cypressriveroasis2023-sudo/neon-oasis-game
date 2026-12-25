@@ -8,7 +8,8 @@ import {runInNewContext} from 'node:vm';
 import {createHash, webcrypto} from 'node:crypto';
 import * as Rules from './match.ts';
 import * as HolRules from './holiday.ts';
-import {reconcileSite, BAD_OUTCOMES} from '../holiday-cal/coverage.ts';
+import * as CoverageRules from '../holiday-cal/coverage.ts';
+const {reconcileSite, BAD_OUTCOMES} = CoverageRules.reconcileSite ? CoverageRules : CoverageRules.default;
 
 const M = Rules.build ? Rules : Rules.default;
 const HOL = HolRules.unitHoliday ? HolRules : HolRules.default;
