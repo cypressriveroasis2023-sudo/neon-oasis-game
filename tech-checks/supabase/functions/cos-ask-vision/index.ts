@@ -4,7 +4,7 @@ import {actorFor, mayView, inputValid, uuid, displayText, COMPANY_RULES, type Ac
 import {readVisionFleetHealth} from 'https://raw.githubusercontent.com/cypressriveroasis2023-sudo/neon-oasis-game/e2601066f715c9fb58aa2f51329121957d4a565f/tech-checks/supabase/functions/onsite-vision-agent/fleetIntelligence.ts';
 import {manualShopInventory} from 'https://raw.githubusercontent.com/cypressriveroasis2023-sudo/neon-oasis-game/bf46828eb260f407f60d1f3b031d8895be987809/tech-checks/supabase/functions/cos-operations-pages/fleetShopProjection.ts';
 import {mhelpRecords, boardViews, boardCounts, countable, routersByUnitName} from './boardCount.ts';
-import {modelConfig,modelCandidates,userContent,requestBody,tokenUsage} from './modelProvider.ts';
+import {modelConfig,modelCandidates,selectTurnConfig,isAdvancedPrompt,checkPaidRequest,MAX_PAID_CALLS_PER_TURN,userContent,requestBody,tokenUsage} from './modelProvider.ts';
 
 // Existing free provider remains the default; image and paid routes require explicit server configuration.
 const url=Deno.env.get('SUPABASE_URL')!;
@@ -149,9 +149,9 @@ async function processTurn(id:string,token:string,actor:Actor){
   const {data:row,error}=await db.from(table).update({status:'running',updated_at:new Date().toISOString(),model}).eq('id',id).eq('actor_id',actor.id).eq('status','queued').select('*').maybeSingle();
   if(error||!row)return;
   try{
-    if(!key)throw Error('MODEL_UNCONFIGURED');
-    const candidates=modelCandidates(config,!!row.image_data);
-    if(!candidates.length)throw Error(row.image_data?'IMAGE_UNAVAILABLE':'MODEL_UNCONFIGURED');
+    const route=selectTurnConfig(config,!!row.image_data,row.prompt);
+    const candidates=modelCandidates(route,!!row.image_data);
+    if(!route.key||!candidates.length)throw Error(isAdvancedPrompt(row.prompt)?'ADVANCED_UNAVAILABLE':row.image_data?'IMAGE_UNAVAILABLE':'MODEL_UNCONFIGURED');
     model=candidates[0];
     const chosen=await db.from(table).update({model,updated_at:new Date().toISOString()}).eq('id',id).eq('status','running');
     if(chosen.error)throw Error('AUDIT_WRITE_FAILED');
@@ -161,7 +161,7 @@ async function processTurn(id:string,token:string,actor:Actor){
     // Chat Completions messages: system, prior turns, then this question.
     const messages:any[]=[{role:'system',content:instructions},...(history||[]).reverse().flatMap((r:any)=>[{role:'user',content:r.prompt},{role:'assistant',content:r.answer}])];
     messages.push({role:'user',content:userContent(row.prompt,row.image_data??null)});
-    let answer='';
+    let answer='',paidCalls=0;
     const deadline=Date.now()+110000;
     for(let round=0;round<4;round++){
       const now=await getActor(token);
@@ -169,17 +169,25 @@ async function processTurn(id:string,token:string,actor:Actor){
       if(Date.now()>=deadline)throw Error('TIMEOUT');
       let out:any,noTools=false;
       for(;;){
-        await record(id,'model_request',{round:round+1,model,provider:config.provider,imageInput:!!row.image_data});
         // The last round, or a retry after a bad tool call, sends no tools: the model must answer from what it has.
         const final=round===3||noTools;
-        const body=requestBody(config.provider,model,messages,tools,final);
-        const res=await fetch(config.endpoint,{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(Math.max(1000,deadline-Date.now()))});
+        const body=requestBody(route.provider,model,messages,tools,final);
+        if(route.provider==='openai'){
+          checkPaidRequest(body);
+          if(paidCalls>=MAX_PAID_CALLS_PER_TURN)throw Error('PAID_BUDGET_LIMIT');
+          const reservation=await db.rpc('cos_ask_vision_reserve_paid_call_v1',{p_turn_id:id,p_call:paidCalls+1,p_daily_limit:route.paidDailyCalls});
+          if(reservation.error)throw Error('PAID_BUDGET_UNAVAILABLE');
+          if(reservation.data!==true)throw Error('PAID_BUDGET_LIMIT');
+          paidCalls++;
+        }
+        await record(id,'model_request',{round:round+1,model,provider:route.provider,imageInput:!!row.image_data});
+        const res=await fetch(route.endpoint,{method:'POST',headers:{Authorization:'Bearer '+route.key,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(Math.max(1000,deadline-Date.now()))});
         out=await res.json();
-        if(!res.ok&&round>0&&!noTools&&String(out?.error?.code||'')==='tool_use_failed'){await record(id,'model_request',{round:round+1,model,outcome:'tool_use_failed_retry_without_tools',status:res.status}).catch(()=>{});noTools=true;continue;}
+        if(!res.ok&&route.provider!=='openai'&&round>0&&!noTools&&String(out?.error?.code||'')==='tool_use_failed'){await record(id,'model_request',{round:round+1,model,outcome:'tool_use_failed_retry_without_tools',status:res.status}).catch(()=>{});noTools=true;continue;}
         if(res.ok){await record(id,'model_request',{round:round+1,model,outcome:'response_received',returnedModel:typeof out.model==='string'?out.model.slice(0,100):model,usage:tokenUsage(out.usage)});break;}
         // The first model call may fall back through the whole chain on ANY failure (no work has run yet).
         // Later rounds never fall back: never replay a successful model turn or a COS tool on another model.
-        if(round!==0||modelIndex+1>=candidates.length){await record(id,'model_request',{round:round+1,model,outcome:'request_failed',status:res.status,code:String(out?.error?.code||out?.error?.type||'')}).catch(()=>{});throw Error('MODEL_REQUEST_FAILED');}
+        if(route.provider==='openai'||round!==0||modelIndex+1>=candidates.length){await record(id,'model_request',{round:round+1,model,outcome:'request_failed',status:res.status,code:String(out?.error?.code||out?.error?.type||'')}).catch(()=>{});throw Error(route.provider==='openai'?'PAID_MODEL_REQUEST_FAILED':'MODEL_REQUEST_FAILED');}
         await record(id,'model_request',{round:1,model,outcome:'model_fallback',status:res.status,code:String(out?.error?.code||out?.error?.type||'')});
         model=candidates[++modelIndex];
         const changed=await db.from(table).update({model,updated_at:new Date().toISOString()}).eq('id',id).eq('status','running');
@@ -210,7 +218,7 @@ async function processTurn(id:string,token:string,actor:Actor){
     await finish(id,'completed',finalAnswer,null);
   }catch(e){
     const code=e instanceof Error?e.message:'UNKNOWN';
-    const failure=code==='IMAGE_UNAVAILABLE'?'Image analysis is not enabled for this model. No screenshot was analyzed. Try a text-only question or ask the COS administrator.':code==='IMAGE_INVALID'?'The screenshot is invalid. No image was analyzed.':code==='MODEL_UNCONFIGURED'?'Vision has no enabled AI model configured. Contact your COS administrator.':code==='ACCESS_REVOKED'?'COS access changed before completion.':code==='TIMEOUT'?'Vision reached the processing limit. Submit again if needed.':'Vision could not finish this request. No successful result is being claimed.';
+    const failure=code==='IMAGE_UNAVAILABLE'?'Image analysis is not enabled for this model. No screenshot was analyzed. Try a text-only question or ask the COS administrator.':code==='IMAGE_INVALID'?'The screenshot is invalid. No image was analyzed.':code==='ADVANCED_UNAVAILABLE'?'Advanced Vision is not currently enabled. Submit a separate ordinary text question to use the standard route.':code==='PAID_BUDGET_LIMIT'?'The credited AI request allowance is exhausted. No automatic provider replay was attempted. If hybrid mode is active, standard text questions still use the free route.':code==='PAID_BUDGET_UNAVAILABLE'?'The credited AI allowance could not be verified. No further AI call was made.':code==='PAID_MODEL_REQUEST_FAILED'?'The credited AI provider did not finish this request. No model replay was attempted; submit a separate ordinary text request to use the standard route.':code==='PAID_INPUT_LIMIT'?'The advanced request is too large. Start a shorter conversation or question; no oversized request was sent.':code==='MODEL_UNCONFIGURED'?'Vision has no enabled AI model configured. Contact your COS administrator.':code==='ACCESS_REVOKED'?'COS access changed before completion.':code==='TIMEOUT'?'Vision reached the processing limit. Submit again if needed.':'Vision could not finish this request. No successful result is being claimed.';
     await finish(id,'failed',null,failure).catch(()=>{});
   }
 }
@@ -233,7 +241,11 @@ Deno.serve(async req=>{
     // Mark interrupted background jobs honestly; never silently repeat model calls.
     const staleQuery=db.from(table).update({status:'failed',failure:'Background processing expired before a verified result.',updated_at:new Date().toISOString()}).in('status',active).lt('updated_at',new Date(Date.now()-10*60000).toISOString());
     const stale=await (actor.role==='owner'?staleQuery:staleQuery.eq('actor_id',actor.id));if(stale.error)throw stale.error;
-    if(b.action==='status')return reply({actor,modelConfigured:!!key&&models.length>0,imageAnalysisConfigured:config.imageModels.length>0,...(actor.role==='owner'?{provider:config.provider,preferredModel:models[0]||null,fallbackModels:models.slice(1),imageModel:config.imageModels[0]||null,publicReferences:false}: {})});
+    if(b.action==='status'){
+      const imageRoute=selectTurnConfig(config,true,'');
+      const advancedRoute=config.mode==='hybrid'?selectTurnConfig(config,false,'/advanced check'):null;
+      return reply({actor,modelConfigured:!!key&&models.length>0,imageAnalysisConfigured:!!imageRoute.key&&imageRoute.imageModels.length>0,advancedConfigured:!!advancedRoute?.key&&!!advancedRoute?.models.length,...(actor.role==='owner'?{provider:config.mode,preferredModel:models[0]||null,fallbackModels:models.slice(1),imageModel:imageRoute.imageModels[0]||null,advancedModel:advancedRoute?.models[0]||null,paidDailyCallLimit:config.paid.paidDailyCalls,publicReferences:false}: {})});
+    }
     if(b.action==='list'){
       let q=db.from(table).select(cols).order('created_at',{ascending:false}).limit(100);
       if(actor.role!=='owner'||b.mine===true)q=q.eq('actor_id',actor.id);
