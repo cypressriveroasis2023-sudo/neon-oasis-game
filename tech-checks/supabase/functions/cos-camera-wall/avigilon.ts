@@ -13,7 +13,8 @@
 import { crypto } from 'jsr:@std/crypto@1';
 
 const DIR = 'avigilon';
-export const AV_PORTS = [1400, 1500, 1600, 1700, 1800, 1900];
+import { AV_PORTS, planAvigilonSnapshotWork } from './avigilonWork.ts';
+export { AV_PORTS } from './avigilonWork.ts';
 const STATE = DIR + '/state.json';
 const SKIP_NOT_CAMERA_H = 24, SKIP_REFUSED_H = 6, SKIP_CLOSED_H = 2, SKIP_SILENT_H = 0.4;   // silent: a camera that was slow once is asked again next run
 const WORKERS = 4;
@@ -83,21 +84,24 @@ export async function avigilonRun(db: any, budgetMs = 100_000) {
   const pws = [Deno.env.get('avigilon_password'), Deno.env.get('avigilon_password_2')].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
   if (!user || !pws.length) return { ok: false, error: 'no stored Avigilon login' };
   const list = await units(db), state = await readState(db), started = Date.now();
-  let i = 0, taken = 0, skipped = 0, failed = 0;
+  const work = planAvigilonSnapshotWork(list as {id:number;public_ip:string}[], state, started);
+  let i = 0, taken = 0, skipped = list.length*AV_PORTS.length-work.reduce((n,w)=>n+w.ports.length,0), failed = 0;
   const worker = async () => {
-    while (i < list.length && Date.now() - started < budgetMs) {
-      const d = list[i++];
-      // the ports of one unit are different cameras, so they are asked at the same time
-      await Promise.all(AV_PORTS.map(async port => {
+    while (i < work.length && Date.now() - started < budgetMs) {
+      const {unit:d,ports}=work[i++];
+      // Oldest due ports first, at most one still request at a time per cellular unit.
+      // Ports not attempted before the budget expires stay due next run.
+      for (const port of ports) {
+        if(Date.now()-started>=budgetMs) break;
         const k = key(d.id, port), s = state[k];
-        if (s?.skip && (s.until ?? 0) > Date.now()) { skipped++; return; }
+        if (s?.skip && (s.until ?? 0) > Date.now()) { skipped++; continue; }
         const r = await grab(d.public_ip, port, user, pws, s);
         state[k] = r.seen;
-        if (!r.jpg) { if (r.seen.skip === 'refused the login') failed++; else skipped++; return; }
+        if (!r.jpg) { if (r.seen.skip === 'refused the login') failed++; else skipped++; continue; }
         const { error } = await db.storage.from('camera-wall').upload(`${DIR}/${k}.jpg`, new Blob([r.jpg], { type: 'image/jpeg' }), { contentType: 'image/jpeg', upsert: true, cacheControl: '60' });
-        if (error) { failed++; return; }
+        if (error) { failed++; continue; }
         taken++;
-      }));
+      }
     }
   };
   await Promise.all(Array.from({ length: WORKERS }, worker));
