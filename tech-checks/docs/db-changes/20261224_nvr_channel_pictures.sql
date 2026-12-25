@@ -1,6 +1,8 @@
 -- Tech Check (goqrnolcvqnirjmzaeyk). Applied 24 Dec 2026 ~22:55 UTC (migration cos_nvr_channel_pictures_v1) on James's
 -- "Test one, then the rest" (4:54 PM CT), all but the job at the end. Function cos-nvr-pictures v1 deployed right after.
 -- Test, SPOTTER 264 (not on a holiday schedule): cameras 2, 3 and 4 each gave a picture (59, 62 and 79 KB), 22:55-22:57 UTC.
+-- 25 Dec 00:05 UTC, migration cos_nvr_batch_v1_materialized: the first five timed runs (6:00-6:04 PM CT) hit the 8 second limit
+-- in cos_nvr_batch_v1 and took nothing; it now takes 0.4 s. The function below is the corrected one.
 -- James, 24 Dec 2026, 4:00 PM CT: "i want the nvr units to show all 4 cameras like the other do on cos in the camera
 -- card when opend up."
 -- A recorder (ALI-NR*) is one row in camera_devices, so the video wall keeps one picture for it: its camera 1. This keeps
@@ -53,16 +55,19 @@ begin
  if not exists (select from app_private.cos_picture_scope s where s.enabled) then return; end if;
  if not pg_try_advisory_xact_lock(923206042) then return; end if;
  return query
- with due as (
+ -- both views are read once, first: joined straight in, the planner ran them again for every row and passed the 8 second limit
+ with targets as materialized (select t.id, t.binding from app_private.cos_pulse_targets t),
+ cams as materialized (
+  select v.recorder, v.channel, v.host, v.port from app_private.nvr_channels v where v.host ~ '^\d{1,3}(\.\d{1,3}){3}$'
+ ), due as (
   select n.recorder, n.host, n.port, array_agg(n.channel order by n.channel) as channels, min(p.tried_at) as oldest,
    bool_or(p.tried_at is null) as fresh
-  from app_private.nvr_channels n
-  join app_private.cos_pulse_targets t on t.id = n.recorder
+  from cams n
+  join targets t on t.id = n.recorder
   left join app_private.cos_pulse_latest x on x.id = t.id and x.binding = t.binding
   left join app_private.nvr_channel_pictures p on p.recorder = n.recorder and p.channel = n.channel
   left join app_private.cos_picture_lease l on l.device = n.recorder and l.port = 0
-  where n.host ~ '^\d{1,3}(\.\d{1,3}){3}$'
-   and not coalesce(x.observed > now() - interval '150 seconds' and x.direct is false and x.star = 'offline' and x.misses = 2, false)
+  where not coalesce(x.observed > now() - interval '150 seconds' and x.direct is false and x.star = 'offline' and x.misses = 2, false)
    and (p.tried_at is null or p.tried_at <= now() - interval '14 minutes 50 seconds')
    and (l.requested is null or l.requested < now() - interval '60 seconds'
      and (l.requested > now() - interval '14 minutes' or l.requested < now() - interval '16 minutes'))
