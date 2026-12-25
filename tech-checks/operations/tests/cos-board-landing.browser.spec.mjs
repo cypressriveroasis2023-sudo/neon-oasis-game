@@ -1223,7 +1223,8 @@ test('a camera issue names the affected camera and offers one real check without
   expect(heads).not.toContain('Troubleshoot');
   expect(card).not.toMatch(/Does it go off at night|Send to IT/);
   expect(await inBoard(host, root => [...root.querySelectorAll('#panel .tools .tool b')].map(b => b.textContent))).toEqual(['Check this unit now']);
-  expect(await inBoard(host, root => root.querySelector('#panel .tools')?.previousElementSibling?.querySelector('h3')?.textContent)).toBe("What's going on");
+  // Since 24 Dec the holiday schedule area (#cardHoliday, hidden unless the unit is in a holiday) sits between the two; nothing else may.
+  expect(await inBoard(host, root => { let box = root.querySelector('#panel .tools')?.previousElementSibling; if (box?.id === 'cardHoliday' && box.hidden) box = box.previousElementSibling; return box?.querySelector('h3')?.textContent; })).toBe("What's going on");
   expect(state.errors).toEqual([]);
 
 });
