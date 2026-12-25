@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1';
 import { handler } from './api.ts';
 import { step } from './process.ts';
+import { nativeShadow } from './nativeReviewService.ts';
 import { gatherSources } from './sources.ts';
 import { acquireArchive, acquireMedia, ensurePlayback, searchRecording, verifyDecoder } from './media.ts';
 
@@ -51,4 +52,4 @@ async function repairPlayback(caseId: string, entryId: string, revision?: number
   const result = await ensurePlayback(db, j.id, entry.path, entry.sha256, j.revision);
   return result && { ...result, revision: j.revision, entryId };
 }
-Deno.serve(handler({ db, run, probe, repairPlayback }));
+Deno.serve(handler({ db, run, probe, repairPlayback, nativeReviewShadow:()=>nativeShadow(db,k=>Deno.env.get(k)) }));

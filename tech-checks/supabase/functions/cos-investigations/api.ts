@@ -72,6 +72,7 @@ function preview(e: View, sampleOffset?: number) {
 type Backend = {
   db: any; run: () => Promise<unknown>; probe: () => Promise<unknown>;
   repairPlayback?: (caseId: string, entryId: string, revision?: number) => Promise<unknown>;
+  nativeReviewShadow?: () => Promise<unknown>;
 };
 async function owner(db: any, token: string) {
   const { data, error } = await db.auth.getUser(token);
@@ -193,7 +194,7 @@ export async function detail(db: any, j: any, archived = false) {
   };
 }
 
-export function handler({ db, run, probe, repairPlayback }: Backend) {
+export function handler({ db, run, probe, repairPlayback, nativeReviewShadow }: Backend) {
   return async function handle(req: Request) {
     const origin = req.headers.get('Origin');
     const headers = new Headers({
@@ -223,11 +224,15 @@ export function handler({ db, run, probe, repairPlayback }: Backend) {
       return bad('Invalid request.');
     }
     try {
-      if (['run', 'probe', 'repairPlayback'].includes(b.action)) {
+      if (['run', 'probe', 'repairPlayback', 'nativeReviewShadow'].includes(b.action)) {
         const candidate = req.headers.get('x-camera-cron-secret');
         if (origin || !candidate || candidate.length > 1024) return bad('Scheduled request required.', 403);
         const { data: ok, error } = await db.rpc('verify_camera_health_cron_secret', { candidate });
         if (error || ok !== true) return bad('Forbidden.', 403);
+        if (b.action === 'nativeReviewShadow') {
+          if (!nativeReviewShadow || Object.keys(b).some(k => k !== 'action')) return bad('Invalid native review request.');
+          return reply(await nativeReviewShadow());
+        }
         if (b.action === 'repairPlayback') {
           if (!repairPlayback || !uuid(b.caseId) || !uuid(b.entryId) ||
             (b.revision !== undefined && (!Number.isSafeInteger(b.revision) || b.revision < 1)) ||
