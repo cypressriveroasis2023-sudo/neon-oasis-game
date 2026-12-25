@@ -269,3 +269,24 @@ test('ambiguous Product IDs are not treated as recovered, and active Fleet statu
  assert.equal(currentBoardAlerts(v,[a],now).down,0);
  assert.equal(currentBoardAlerts(v,[a],now).history[0].status,'Online now');
 });
+
+
+test('Avigilon endpoint and video review are independent, including a recovered port',()=>{
+ const now=Date.parse('2026-12-25T08:30:00Z');
+ const view=downView({mode:'off',down:[{unit:'SNIPER 337',productId:'1898821',since:'2026-12-19T20:00:00Z'}]},now);
+ const row={id:'av-337',name:'Sniper 337',productId:'1898821',status:'down',avigilon:true,place:'field',identityVerified:true,checkedAt:now-60000,lastSeen:Date.parse('2026-12-25T01:45:51Z')};
+ const down=currentBoardAlerts(view,[row],now);
+ assert.equal(down.down,1); assert.equal(down.videoChecks.length,0);
+ assert.equal(down.cards[0].title,'Down now');
+ assert.match(down.cards[0].what,/Recorder endpoint offline; individual video unverified/);
+ assert.match(down.cards[0].what,/Last successful endpoint contact/);
+ assert.match(down.cards[0].what,/Automatic outage email delivery not confirmed/);
+ assert.doesNotMatch(down.cards[0].what,/5 days/);
+ const back=currentBoardAlerts(view,[{...row,status:'up',routerConflict:true}],now);
+ assert.equal(back.down,0); assert.equal(back.videoChecks.length,1);
+ assert.equal(back.videoChecks[0].routerConflict,true); assert.deepEqual(back.recovered,[]);
+ assert.equal(back.history[0].status,'Endpoint reachable — verify video');
+ assert.equal(currentBoardAlerts(view,[{...row,status:'up',place:'shop'}],now).videoChecks.length,0);
+ assert.equal(currentBoardAlerts(view,[{...row,status:'up',identityVerified:false}],now).videoChecks.length,0);
+ assert.equal(currentBoardAlerts(view,[{...row,status:'up'},{...row,id:'duplicate',status:'up'}],now).videoChecks.length,0);
+});

@@ -863,7 +863,7 @@ const ORDER = { down:0, issues:1, unknown:2, up:3, nm:3.5, stand:3.6, shopOnline
 const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pole 72":"Solar Pole", "Solar Skid 144":"Solar Skid" };
 const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
 /* What a unit is called on its pill: a stand says which kind of stand it is. */
-const stateWord = v => v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
+const stateWord = v => v.u?.s==="a" && v.status==="up" ? (v.picUp?"Recent still · verify video":"Reachable · video unverified") : v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
 const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat) && !S.rec?.duplicateIds.has(r.id)) : [];
 
 /* Turn one unit from the app's camera feed into what the board shows. Shop or field, and up or down, are the
@@ -1762,8 +1762,8 @@ function rowEl(v){
   const downish = v.fs==="down" || v.fs==="issues";
   const split=(downish || v.u.pulseAt) && splitReadings(v);
   if(split?.length) sub.push(h("span",{class:"tag",text:v.u.pulseAt ? (split.some(x=>x.star.includes("offline")) ? "Check monitoring · Star4Live offline" : "Check monitoring") : split.some(x=>x.photo) ? "COS picture · Star4Live offline" : "Port answered · Star4Live offline"}));
-  const seen = downish ? h("span",{class:"seen",text:lastSeenLine(v.u.lo, feedNowMs(), v.u.lv)}) : null;
-  const read = downish && v.u.lr ? h("span",{class:"read",text:offlineReadingLine(v.u.lr)}) : null;
+  const seen = downish ? h("span",{class:"seen",text:v.u.s==="a" ? "Last endpoint contact: "+lastSeenDetail(v.u.lo,feedNowMs(),v.u.lv) : lastSeenLine(v.u.lo, feedNowMs(), v.u.lv)}) : null;
+  const read = downish && v.u.lr ? h("span",{class:"read",text:v.u.s==="a" ? "Latest failed endpoint check: "+when(v.u.lr) : offlineReadingLine(v.u.lr)}) : null;
   const pl = !split?.length && planFor(v), plan = pl ? h("span",{class:"plan"},h("b",{text:pl.likely})," "+pl.next) : null;
   return h("button",{class:"row s-"+v.status,type:"button","data-unit-id":v.id,onclick:()=>openUnit(v.id)},
     h("span",{class:"name",text:v.name}),
@@ -1813,6 +1813,7 @@ function steps0(v){
     : ["No fresh reading. Do not treat this as down.","Tap Refresh on the board. If it stays Unknown, check the unit directly."];
   if(v.status==="shopOnline") return ["This unit is online but sits in the shop.","If it is really on a site, use Move to field and set the site.","If it is on the bench, nothing to do."];
   if(v.status==="shop") return ["In the shop. Not counted as down.","When it goes out, use Move to field and set the site."];
+  if(u.s==="a") return ["A network response is not video proof. Verify live views and recording on every camera in Avigilon before marking this unit clear."];
   return ["Nothing to do. All cameras are reporting."];
 }
 /* Victron power for a Helios: one reading, never an average of separate batteries. Older than 45 min draws grey. */
@@ -1859,7 +1860,8 @@ function diagnose(v){
   let cam;
   if(u.s==="a") cam = u.w && v.last ? "Router reports "+v.last+" (InHand) · "+when(u.t)+". COS's own check last read this unit "+when(u.wt)+" and cannot reach it now." : u.t && v.last ? "COS checked this unit's address · "+v.last+" · "+when(u.t) : (u.ip ? "No check on record" : "No IP address saved, so COS has never checked it");
   else cam = (u.pulseAt ? "COS" : u.s==="r" ? "Recon cloud" : "Star4Live")+": "+u.on+" of "+u.n+" online"+(u.off ? ", "+u.off+" offline" : "")+(v.unk ? ", "+v.unk+" no reading" : "");
-  ck.push({k:"Cameras", s: fs==="up"?"ok":fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam+(checked ? " · "+checked : "")});
+  ck.push({k:u.s==="a"?"Recorder / endpoint":"Cameras", s: fs==="up"?(u.s==="a" && v.picUp?"warn":"ok"):fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam+(checked ? " · "+checked : "")});
+  if(u.s==="a") ck.push({k:"Live video and recording",s:"warn",t:"Not verified camera by camera. A reachable address or saved picture does not prove live video, playback or monitoring."});
   const ih = inhandNow(u);
   if(u.rs && u.rs!=="un" && !ih.issue && (!S.rd || ih.r)) ck.push({k:"Router, COS check", s: u.rs==="on"?"ok":"bad", t:(RW[u.rs]||u.rs)+(u.rt ? " · "+when(u.rt) : "")});
   if(ih.provider) ck.push({k:"Connectivity",s:"info",t:ih.provider+" · Tracked separately from InHand"});
@@ -1876,8 +1878,8 @@ function diagnose(v){
   { const sp=speakerOf(v); if(sp) ck.push({k:"IP speaker", s: sp.st==="on" ? "ok" : sp.st==="off" ? "bad" : "unk", t:sp.text}); }
   if(u.pw) ck.push({k:"Battery, Victron", s:u.pw.al && u.pw.q!=="stale" && u.pw.q!=="off" ? (u.pw.al.l===2 ? "bad" : "warn") : (PWQ[u.pw.q]||"unk"), t:powerText(u.pw)+(u.pw.t ? " · "+when(u.pw.t) : "")});
   if(fs==="issues" && !split.length){ const off=offCams(v); if(off.length) ck.unshift({k:checked ? "Offline at last check" : "Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
-  if(fs==="down" || fs==="issues") ck.push({k:"Last seen", s:"info", t:lastSeenDetail(u.lo, feedNowMs(), u.lv)});
-  if((fs==="down" || fs==="issues") && u.lr) ck.push({k:"Last reading", s:"info", t:offlineReadingLine(u.lr)});
+  if(fs==="down" || fs==="issues") ck.push({k:u.s==="a"?"Last endpoint contact":"Last seen", s:"info", t:lastSeenDetail(u.lo, feedNowMs(), u.lv)});
+  if((fs==="down" || fs==="issues") && u.lr) ck.push({k:u.s==="a"?"Latest failed endpoint check":"Last reading", s:"info", t:u.s==="a"?when(u.lr):offlineReadingLine(u.lr)});
   const m = S.mh && S.rec ? S.rec.match[v.id] : null;
   if(S.mh){
     if(!m) ck.push({k:"mHelp", s:"warn", t:(v.identityHold || "No unique A# link.")+" Not counted."});
@@ -1887,6 +1889,8 @@ function diagnose(v){
   let cause;
   if(v.status==="notin") cause="This camera record has no verified mHelp A# link, so it is not counted.";
   else if(v.place==="shop") cause = (fs==="up"||fs==="issues") ? "Online, but filed under shop. If it is really on a site, the placement is what needs fixing." : "In the shop. Nothing to troubleshoot unless it should be on a site.";
+  else if(u.s==="a" && fs==="up") cause=r.off ? "The saved endpoint responds, but InHand reports the router offline. Verify live video with Avigilon; do not close this as recovered." : v.picUp ? "COS received a recent direct still from one camera. Other cameras, live video and recording are not verified." : "The saved endpoint is reachable. Individual camera video, recording and monitoring have not been verified.";
+  else if(u.s==="a" && fs==="down") cause=r.off ? "The saved recorder endpoint and router are not answering. Check power, SIM and signal first. Individual video is unverified." : "The saved recorder endpoint is not answering. Check the recorder and network. Individual video is unverified.";
   else if(u.pulseAt && split.length) cause="Camera contact and monitoring differ. Verify the Star4Live connection and alert delivery.";
   else if(u.pulseAt && fs==="issues") cause="The unit is online. Check the individual cameras marked offline or unverified.";
   else if(split.length) cause="Star4Live still reports a camera offline. Check live video and alert delivery before closing this issue.";
@@ -2003,7 +2007,7 @@ function avRows(v, ip){
   return h("div",{class:"avcams"},head,...now.cams.map(c=>{
     const meta=[c.model, c.firmware ? "Firmware "+c.firmware : "", c.login ? "" : "Refused the stored Avigilon login",
       c.restarted ? "Restarted "+when(c.restarted.at)+(c.restarted.by ? " by "+c.restarted.by : "") : ""].filter(Boolean).join(" · ");
-    return deviceRow("Camera on "+c.port, c.login ? "Online" : "Reachable", meta, camAddr(ip,{p:c.port}), null, "cam",
+    return deviceRow("Camera on "+c.port, "Reachable", [meta,"Login is not video proof"].filter(Boolean).join(" · "), camAddr(ip,{p:c.port}), null, "cam",
       c.login ? resetFlow("a:"+k+":"+c.port, "camera on "+c.port, RESET_GAP_MS, avQuestion(c.port), ()=>hooks.avigilon.restart(v.k, c.port), v) : null);
   }));
 }
@@ -3054,8 +3058,9 @@ function drawPanel(){
   const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : v.identityHold ? " · feed only, not verified" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.pulseAt ? "Offline or unverified" : u.off ? (u.s==="v" ? "Star4Live offline" : "Not online") : "No reading", u.bad.split(";").join(", ")]);
-  if(v.fs==="down" || v.fs==="issues") kv.push(["Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
-  if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push(["Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
+  if(v.fs==="down" || v.fs==="issues") kv.push([u.s==="a"?"Last endpoint contact":"Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
+  if(u.s==="a") kv.push(["Video verification","Not verified camera by camera"]);
+  if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push([u.s==="a"?"Latest failed endpoint check":"Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
   const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
   if(mm) kv.push(["mHelp", (mm.rec.place==="field"?"Field":"Shop")+(mm.rec.cust?" · "+mm.rec.cust:"")+" · A# "+mm.rec.id+(mm.rec.flag==="D"?" · marked DO NOT USE":"")]);
@@ -5649,7 +5654,7 @@ function fleetAlertRows(vs){
     const pid=productId(rec?.id);
     const verified=!!pid && !S.rec?.duplicateIds.has(pid) && (u.mhOnly ? u.place==="shop" : u.u?.pid===pid && S.rec?.claims.get(pid)===1);
     return {id:u.id,name:u.name,site:u.site,place:u.place,status:u.status,productId:pid,identityVerified:verified,
-      countable:countable(u),checkedAt:(u.status==="down" && u.u?.lr ? u.u.lr : u.u?.t || 0)*1000,lastSeen:(u.u?.lo||0)*1000};
+      countable:countable(u),avigilon:u.u?.s==="a",recentStill:!!u.picUp,routerConflict:u.u?.s==="a"&&routerRead(u.u).off,checkedAt:(u.status==="down" && u.u?.lr ? u.u.lr : u.u?.t || 0)*1000,lastSeen:(u.u?.lo||0)*1000};
   });
 }
 function updateDownBadge(vs){
@@ -5672,7 +5677,7 @@ function drawDown(vs = null){
   const cards=current ? current.cards : v.stale ? [] : alignWithBoard(decisions(v,Date.now()),null);
   const downNow=current ? current.down : v.stale ? 0 : c.down, paused=staleWords(v), out=[];
   if(bvs) for(const d of cards){ if(d.group || d.shop) continue; const u=d.unitId ? S.vmap[d.unitId] : one(d.unit), pl=u ? planFor(u) : null; if(pl) d.plan=planLine(pl); }
-  const htext=current ? (current.down ? current.down+" field unit"+(current.down===1?" is":"s are")+" down" : current.issues || current.unknown ? "No confirmed field outage · checks needed" : "No field units down") : v.stale ? "Current Fleet status unavailable" : "Current Fleet not verified · watch only";
+  const htext=current ? (current.down ? current.down+" field unit"+(current.down===1?" is":"s are")+" down" : current.issues || current.unknown || current.videoChecks.length ? "No confirmed field outage · checks needed" : "No field units down") : v.stale ? "Current Fleet status unavailable" : "Current Fleet not verified · watch only";
   out.push(h("div",{class:"dnhead"},
     h("div",{class:"dnmode dn-"+v.mode.tone},h("i"),v.mode.title==="Dry run" ? "Dry run · emails go to valarm@" : "Emails "+v.mode.title.toLowerCase()),
     h("h2",{class:"dnh",text:htext}),
@@ -5680,10 +5685,13 @@ function drawDown(vs = null){
     paused ? h("p",{class:"note",id:"dnPaused",text:paused}) : null,
     h("div",{class:"dnstats"},
       ...(current || !v.stale ? [dnStat(downNow,current ? "down now" : "watch down","down")] : []),
-      ...(current ? [dnStat(current.issues,"camera issues","warn"),dnStat(current.unknown,"unknown","unk")] : []),
+      ...(current ? [dnStat(current.issues,"camera issues","warn"),dnStat(current.unknown,"unknown","unk"),...(current.videoChecks.length?[dnStat(current.videoChecks.length,"Avigilon video checks","warn")]:[])] : []),
       ...(!v.stale ? [dnStat(c.repeat,"watch repeat","warn"),dnStat(c.checking,"watch checking","unk"),dnStat(c.downToday,"watch down today","unk"),dnStat(c.backToday,"watch back today","up")] : [])) ));
   if(cards.length) out.push(h("div",{class:"dncards"},...cards.map(dnCard)));
-  else if(current) out.push(h("div",{class:"dnclear"},h("b",{text:"All clear"}),h("span",{text:"No field unit is currently down, with camera issues or unknown in Fleet."})));
+  else if(current) out.push(h("div",{class:"dnclear"},h("b",{text:current.videoChecks.length?"No confirmed outage · video checks remain":"All clear"}),h("span",{text:"No field unit is currently down, with camera issues or unknown in Fleet."})));
+  if(current && current.videoChecks.length) out.push(dnFold("Avigilon video verification",current.videoChecks.length,
+    "Reachable is not verified video. These are IT checks, not additional outages. Check live views and playback in Avigilon.",
+    current.videoChecks.map(r=>h("div",{class:"dnrow2"},h("b",{text:r.name}),h("span",{text:r.routerConflict?"Router reported offline · priority check":r.recentStill?"Recent direct still · individual video unverified":"Network reachable · individual video unverified"}),h("button",{type:"button",class:"lk",onclick:()=>openUnit(r.id)},"Open unit")))));
   if(current && current.history.length) {
     out.push(dnFold("Prior watch records (not current outages)",current.history.length,
       "These are the email watch's saved checks, not active outages. Only Fleet health is current.",

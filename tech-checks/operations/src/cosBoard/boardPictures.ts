@@ -402,7 +402,7 @@ export function makeUnitPictures(d:Deps) {
     const badge=h('span',{class:'pic-health'});
     const backup=c.kind==='a' && c.row.src==='watchful';
     const id=frameKey(v,c);
-    const msg=issue(v,c) || (backup?'Update checks all cameras on this unit.':c.kind==='r'?'Latest saved event photo.':
+    const msg=issue(v,c) || (backup?'Saved alarm image only, not a live camera check. Its age is not outage duration. Update checks cameras on this unit.':c.kind==='r'?'Latest saved event photo.':
       autoPaused?'Automatic pictures paused. Check your COS sign-in.':autoId===id?'Selected picture updates every 60 seconds.':'');
     const refresh=h('button',{class:'pic-refresh',type:'button',disabled:locked || held.has(id) || loginFailed(c),onclick:()=>void refreshPicture(v,c)},
       running && !batch?'Updating…':c.kind==='r'?'Check for new photo':'Update picture');
@@ -414,6 +414,7 @@ export function makeUnitPictures(d:Deps) {
     slot.hidden=false;
     slot.append(h('div',{class:'pic-head'},h('span',{class:'pic-source',text:c.source}),select),box,
       h('div',{class:'pic-tools'},badge,clock),
+      ...(backup ? [h('p',{class:'note warn',text:'Historical alarm image — not live video or outage duration.'})] : c.kind==='a' ? [h('p',{class:'note',text:'Direct still image only — not proof of recording or all cameras.'})] : []),
       h('div',{class:'pic-choices'},rows.length>1 ? rows.map(o=>tile(v,o,c.key===o.key)):[]),
       h('div',{class:'pic-actions'},refresh,all),
       h('div',{class:'pic-message',role:'status',text:group?'Checking one camera at a time…':running?'Checking for a new picture…':
