@@ -1589,7 +1589,8 @@ async function settingsPictures(page) {
     const id = body.camera_id;
     pictures.requests.push(id);
     if (pictures.fail) return route.fulfill({status: 502, headers, json: {error: 'No picture came back.'}});
-    const takenAt = await page.evaluate(() => new Date().toISOString());
+    // Timestamp the synthetic capture in the requesting document's installed clock, not its parent.
+    const takenAt = await route.request().frame().evaluate(() => new Date().toISOString());
     return route.fulfill({headers, json: {id, takenAt, url: base + id + '.mp4?token=t'}});
   });
   await page.route('**/storage/v1/object/sign/camera-wall/**', route => {
@@ -1712,7 +1713,8 @@ test('Camera settings refresh the selected picture, keep mask drafts and age the
   const select = i => inBoard(host, (root, index) => root.querySelectorAll('#cardCamSet [aria-label="Camera"] .dk-cam')[index].click(), i);
   const toggle = () => inBoard(host, root => root.querySelector('[aria-controls="cardCamSet"]').click());
   const refresh = () => inBoard(host, root => root.querySelector('#cardCamSet .cs-refresh').click());
-  const age = () => inBoard(host, root => root.querySelector('#cardCamSet .cs-age')?.textContent || '');
+  const age = () => inBoard(host, root => root.querySelector('[data-setting="intrusionAreas"] .cs-age')?.textContent || '');
+  const captureTime = () => inBoard(host, root => root.querySelector('[data-setting="intrusionAreas"] .cs-frame-head time')?.textContent || '');
   const frame = () => inBoard(host, root => {
     const img = root.querySelector('[data-setting="intrusionAreas"] .cs-pic img');
     return img?.naturalWidth ? img.src : '';
@@ -1726,6 +1728,10 @@ test('Camera settings refresh the selected picture, keep mask drafts and age the
   });
   await openUnit(host, 'Spotter 002');
   expect(pictures.requests).toEqual([]);
+  // Freeze before the first capture so the timestamp, virtual interval and failed refresh
+  // share one deterministic elapsed time. Resume for the remaining interaction checks.
+  const pauseTime = await inBoard(host, () => Date.now());
+  await page.clock.pauseAt(new Date(pauseTime + 10_000));
   await toggle();
   await expect.poll(canDraw).toBe(true);
   await expect.poll(frame).toMatch(/^blob:/);
@@ -1733,8 +1739,11 @@ test('Camera settings refresh the selected picture, keep mask drafts and age the
   await expect.poll(() => inBoard(host, root => root.querySelector('[data-setting="privacy"] .cs-pic img')?.src)).toBe(first);
   expect(pictures.requests).toEqual([415]);
   expect(pictures.urls).toHaveLength(1);
-  await page.clock.fastForward(12_000);
-  await expect.poll(age).toMatch(/Picture age.*1\d sec/);
+  const firstCaptureTime = await captureTime();
+  expect(firstCaptureTime).toBeTruthy();
+  await expect.poll(age).toBe('Picture age · 0 sec');
+  await page.clock.runFor(12_000);
+  await expect.poll(age).toBe('Picture age · 12 sec');
   if (info.project.name === 'mobile-390') {
     await inBoard(host, root => root.querySelector('#cardCamSet .cs-pic').scrollIntoView({block: 'center'}));
     await page.screenshot({path: test.info().outputPath('settings-picture.png')});
@@ -1747,7 +1756,9 @@ test('Camera settings refresh the selected picture, keep mask drafts and age the
   await expect.poll(failed).toBe(true);
   await expect.poll(canDraw).toBe(false);
   expect(await frame()).toBe(first);
-  expect(await age()).toMatch(/1\d sec/);
+  expect(await captureTime()).toBe(firstCaptureTime);
+  expect(await age()).toBe('Picture age · 12 sec');
+  await page.clock.resume();
   pictures.fail = false;
   await refresh();
   await expect.poll(canDraw).toBe(true);
