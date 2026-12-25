@@ -269,7 +269,7 @@ export function currentBoardAlerts(view, boardRows, nowMs = Date.now()){
     const row=resolve(item.productId);
     if(!row){unverified.push(item.unit); continue;}
     if(row.place==="shop"){shops.push(row.name);continue;}
-    if(row.status==="up" || row.status==="issues"){recovered.push(row.name);continue;}
+    if(row.status==="up" || row.status==="issues"){if(row.avigilon) unverified.push(row.name); else recovered.push(row.name);continue;}
     if(row.status!=="down"){unverified.push(row.name);continue;}
     matchingDown.set(row.id,matchingDown.has(row.id)?null:item);
   }
@@ -283,10 +283,10 @@ export function currentBoardAlerts(view, boardRows, nowMs = Date.now()){
     // Keep old watch information in the history below, not in the current outage age or actions.
     const verifiedAge=Number(row.offlineSince)>0 && Number(row.offlineSince)<=nowMs ? span(Number(row.offlineSince),nowMs) : "";
     const detail=row.checkedAt ? "Fleet checked "+dayClock(row.checkedAt)+". " : "";
-    const lastSeen=row.lastSeen ? " Last confirmed contact "+dayClock(row.lastSeen)+" ("+span(row.lastSeen,nowMs)+" ago)." : "";
+    const lastSeen=row.lastSeen ? (row.avigilon ? " Last successful endpoint contact " : " Last confirmed contact ")+dayClock(row.lastSeen)+" ("+span(row.lastSeen,nowMs)+" ago)." : "";
     return {key:"fleet-"+row.id, unitId:row.id, unit:row.name, site:row.site, tone:"bad",rank:0,
       title:verifiedAge ? "Down "+verifiedAge : "Down now",
-      what:detail+"Current Fleet reading: offline."+lastSeen,
+      what:detail+(row.avigilon ? "Recorder endpoint offline; individual video unverified." : "Current Fleet reading: offline.")+lastSeen+(row.avigilon && (!old || view?.stale || !view?.live) ? " Automatic outage email delivery not confirmed." : ""),
       todo:recentRestart?.todo || "Review the unit and existing mHelp tickets. IT confirms power/connectivity and next action; James schedules any visit.",restart:recentRestart?.line||"",
       to:[],cc:[]};
   });
@@ -296,9 +296,10 @@ export function currentBoardAlerts(view, boardRows, nowMs = Date.now()){
     title:"Unknown — check needed",what:"No verified current health verdict.",todo:"Verify the reading or identity. Do not send an offline notice based on this.",to:[],cc:[]});
   const oldCards=(view?.down||[]).map(item=>{
     const row=resolve(item.productId);
-    const status=!row?"Identity not verified":row.place==="shop"?"In the shop":row.status==="up"?"Online now":row.status==="issues"?"Online with camera issues":row.status==="down"?"Down on Fleet":"Current health unknown";
+    const status=!row?"Identity not verified":row.place==="shop"?"In the shop":row.status==="up"?(row.avigilon?"Endpoint reachable — verify video":"Online now"):row.status==="issues"?"Online with camera issues":row.status==="down"?"Down on Fleet":"Current health unknown";
     return {unit:row?.name||item.unit,unitId:row?.id,status,checked:item.lastCheck,old:item.check,customer:item.customerState ? "Saved email state: "+item.customerState.replaceAll("_"," ")+" (delivery not inferred)" : ""};
   });
-  return {cards:current.sort((a,b)=>a.rank-b.rank||a.unit.localeCompare(b.unit,undefined,{numeric:true})),down:down.length,issues:issues.length,unknown:unknown.length,
+  const videoChecks=boardRows.filter(row=>row.place==="field" && row.status==="up" && row.avigilon===true && !!resolve(row.productId) && resolve(row.productId).id===row.id).sort((a,b)=>Number(!!b.routerConflict)-Number(!!a.routerConflict)||a.name.localeCompare(b.name,undefined,{numeric:true}));
+  return {videoChecks,cards:current.sort((a,b)=>a.rank-b.rank||a.unit.localeCompare(b.unit,undefined,{numeric:true})),down:down.length,issues:issues.length,unknown:unknown.length,
     recovered:[...new Set(recovered)],shops:[...new Set(shops)],unverified:[...new Set(unverified)],history:oldCards};
 }

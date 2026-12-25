@@ -55,7 +55,6 @@
 /* The same, on the IT and Service screens that wear the COS look (its button rule is stronger than the ones above). */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take{align-items:center!important;justify-content:center!important;min-height:84px!important;font-size:20px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take:not(.tc-photo-done){background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%)!important;color:#ffffff!important;border-color:#ffffff!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take:not(.tc-photo-done) .cl-ico{background:rgba(27,20,8,.12)!important;border-color:rgba(27,20,8,.35)!important;color:#050a14!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer button.tc-photo-take.tc-photo-done{min-height:52px!important;font-size:16px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-two button{min-height:60px!important;font-size:18px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer .tc-two button.tc-two-yes[aria-pressed=true]{background:#1f4a31!important;color:#fff!important;border-color:#8be0ad!important}
@@ -75,3 +74,26 @@ html body .tc-transfer form.tc-phone-guide .tc-restart-hidden{display:none!impor
 .tc-transfer form.tc-phone-guide .tc-phone-options button{min-height:55px;text-align:left}
 .tc-transfer form.tc-phone-guide .tc-phone-options [aria-pressed=true]{border-color:#c9d6e6;background:#16233a}
 .tc-transfer form.tc-phone-guide .tc-phone-native-choice.g-on{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;padding:0}
+/* One tap per check on a phone (24 Dec 2026): the question is the step's heading, two big answers under it. */
+.tc-transfer form.tc-phone-guide .tc-check-tiles.g-on{margin:6px 0 14px}
+.tc-transfer .tc-check-hold{margin:0 0 14px;padding:12px 14px;border-left:5px solid #e0a02f;border-radius:8px;background:#33270f;color:#fff;font-weight:600;line-height:1.35}
+.tc-transfer .tc-check-hint{display:block;margin:-10px 0 16px;color:#c9d3e2;font-size:15px}
+.tc-transfer label[data-check]:has(>input[type=checkbox][aria-invalid=true])+.tc-two button{border-color:#ffb3bd!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide label.tc-phone-native-choice.g-on{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;clip-path:inset(50%)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-check-tiles.g-on button{min-height:112px!important;font-size:24px!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide-name.tc-guide-long{font-size:20px!important;line-height:1.3!important;letter-spacing:0!important}
+.tc-transfer .tc-guide-name.tc-guide-long{font-size:20px;line-height:1.3}
+/* One blue button on a screen: the next thing to do. Until the photo is taken that is the camera, so Next waits its turn. */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide:has(button.tc-photo-take.g-on:not(.tc-photo-done)) .tc-guide-moves button.tc-guide-next{background:linear-gradient(180deg,#171c27,#10141c)!important;border-color:rgba(255,255,255,.22)!important;box-shadow:none!important}
+/* Phone, step by step (24 Dec 2026): the question gets the top of the screen. The job's name is one small line with
+   Save and exit beside it, in place of a three-row heading above every step. Nothing is removed from the page. */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer:has(>form.tc-phone-guide)>small:first-child{display:none!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer:has(>form.tc-phone-guide):has(>h1+button){display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;column-gap:10px!important;align-items:center!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer:has(>form.tc-phone-guide):has(>h1+button)>*{grid-column:1/-1}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer:has(>form.tc-phone-guide):has(>h1+button)>h1{grid-column:1!important;margin:0 0 10px!important;font:800 15px/1.3 system-ui,Arial,sans-serif!important;letter-spacing:0!important;color:#9fb6cb!important;overflow-wrap:anywhere}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer:has(>form.tc-phone-guide)>h1+button{grid-column:2!important;justify-self:end!important;width:auto!important;min-height:40px!important;margin:0 0 10px!important;padding:6px 12px!important;font-size:14px!important;border-radius:12px!important}
+
+
+/* Receipt, phone (step 2, 24 Dec 2026): the list step is two tiles like every check. The form's own button stays underneath. */
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide button.tc-phone-native-choice{display:none!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-list-tiles.g-on button{min-height:96px!important;font-size:20px!important;line-height:1.2!important;padding:10px 12px!important}

@@ -1,8 +1,8 @@
 import {ticketfreeClient} from './client.js?v=simple-20261020';
 import {batchDraft,prepareBatch,reasonLabel,savedReturnReason} from './batch-model.js?v=simple-20261020';
-import {servicePicker} from './service-picker.js?v=held-20261215';
+import {servicePicker} from './service-picker.js?v=one-tap-20261224';
 import {phoneReturnView,intakeSteps} from './phone-steps.js';
-import {INTAKE_CHECKS,stateLabel,freshDraft,assertIntake} from './model.js?v=multi-20261020';
+import {INTAKE_CHECKS,INTAKE_QUESTIONS,INTAKE_HINTS,stateLabel,freshDraft,assertIntake} from './model.js?v=one-tap-20261224';
 import {deviceDraft,transferJpeg} from '../transfers/client.js';
 const node=(tag,text='',cls='')=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
 const button=(text,run,cls='')=>{const b=node('button',text,cls);b.type='button';b.addEventListener('click',run);return b;};
@@ -111,9 +111,13 @@ export function openTicketfreeReturns(context,{onSaved=()=>{},startWithUnusedRet
  function appendPhotos(fields) {
   const photos=node('input');photos.type='file';photos.accept='image/*';photos.multiple=true;photos.setAttribute('capture','environment');photos.setAttribute('aria-label','Add equipment photos');
   photos.onchange=async()=>{if(busy)return;busy=true;dialog.inert=true;const rev=generation;try{for(const file of photos.files){if(draft.photos.length>=8)throw new Error('Use no more than eight photos.');const jpeg=await transferJpeg(file);if(!valid()||rev!==generation)return;draft.photos.push(jpeg);}await keep();if(valid()){render();tell('Photos kept in this device draft until submission.');}}catch(e){tell(e.message,true);}finally{busy=false;dialog.inert=false;}};
-  fields.append(labeled(draft.kind==='receive'?'Photos (required — at least one of the unit as it arrived)':'Photos (required — at least one of what you are bringing back)',photos),node('small',draft.photos.length+' photo(s) in this draft'));
+  // One big camera button, as on the handoff desk; the browser's own file box stays underneath and is what takes the photo.
+  photos.classList.add('cos-return-file');
+  const take=button(draft.photos.length?'Take another photo':'Take the photo',()=>{if(!busy&&!photos.disabled)photos.click();},'cos-return-take'+(draft.photos.length?' cos-return-took':''));take.dataset.tcPhoto='';
+  fields.append(labeled(draft.kind==='receive'?'Photos (required — at least one of the unit as it arrived)':'Photos (required — at least one of what you are bringing back)',photos),take,node('small',draft.photos.length+' photo(s) in this draft'));
   if(draft.photos.length)fields.append(button('Clear draft photos',()=>{draft.photos=[];void keep();render();}));
  }
+ function findHandoff() {if(refresh.disabled||busy||draft||!valid())return;dismiss();window.dispatchEvent(new CustomEvent('techcheck:start-job',{detail:{kind:'return'}}));}
  function renderReturns(parent=body) {
   const pending=data.returns.filter(r=>r.state==='waiting_it'),review=data.returns.filter(r=>r.state==='identity_review'),recent=data.returns.filter(r=>!['waiting_it','identity_review'].includes(r.state));
   const s=section(client.role==='service'?'Waiting for IT ('+data.pending_count+')':'',parent);
@@ -122,10 +126,12 @@ export function openTicketfreeReturns(context,{onSaved=()=>{},startWithUnusedRet
    if(client.role==='it'||client.role==='owner'){
     s.append(node('p','If Service just brought a unit back from a site or truck, ask them to save the return in Tech Check. Then refresh this list. If IT previously handed this unit over, look up the original handoff instead.'),
      button('Refresh Service returns',()=>{if(!refresh.disabled&&valid())void load();}),
-     button('Find an earlier IT handoff',()=>{if(refresh.disabled||busy||draft||!valid())return;dismiss();window.dispatchEvent(new CustomEvent('techcheck:start-job',{detail:{kind:'return'}}));}));
+     button('Find an earlier IT handoff',()=>findHandoff()));
    }
   }
   for(const r of pending)s.append(returnCard(r));
+  // The unit in IT's hands is not one of these: go to the handoff it left on, from here.
+  if(pending.length&&(client.role==='it'||client.role==='owner'))s.append(button('Not on this list? Find the handoff',()=>findHandoff(),'cos-return-other'));
   if(review.length){const held=section('Received — Unit ID review ('+review.length+')',parent);for(const r of review)held.append(returnCard(r));}
   if(recent.length){const details=node('details','','cos-simple-details');details.append(node('summary','Recent check-ins'));parent.append(details);for(const r of recent.slice(0,30))details.append(returnCard(r));}
  }
@@ -163,8 +169,8 @@ export function openTicketfreeReturns(context,{onSaved=()=>{},startWithUnusedRet
   const s=section('Check in '+name);s.append(returnCard(r,false));
   const form=node('form'),fields=node('fieldset');fields.disabled=Boolean(draft.request);
   if(draft.request)s.append(node('p','Retry this saved receipt to verify it before starting another check-in.','cos-ticketfree-warning'));
-  for(const [key,label] of INTAKE_CHECKS){const select=choose([['','Choose…'],['true','Pass / not applicable'],['false','Issue found']],typeof draft.checks[key]==='boolean'?String(draft.checks[key]):'',label);
-   select.onchange=()=>{if(select.value==='')delete draft.checks[key];else draft.checks[key]=select.value==='true';void keep();};fields.append(labeled(label,select));}
+  for(const [key,label] of INTAKE_CHECKS){const question=INTAKE_QUESTIONS[key]||label;const select=choose([['','Choose Pass or Problem'],['true','Pass'],['false','Problem']],typeof draft.checks[key]==='boolean'?String(draft.checks[key]):'',question);
+   select.onchange=()=>{if(select.value==='')delete draft.checks[key];else draft.checks[key]=select.value==='true';void keep();};fields.append(labeled(question,select));if(INTAKE_HINTS[key])fields.append(node('small',INTAKE_HINTS[key],'cos-return-hint'));}
   const received=node('input');received.type='checkbox';received.checked=draft.received;received.onchange=()=>{draft.received=received.checked;void keep();};fields.append(labeled('I have physically received and verified this unit.',received));
   const disposition=choose(draft.needsReview?[['review','Received — Unit ID review required']]:[['','Choose inventory destination'],['ready','Ready Shop inventory'],['repair','Needs repair — not available stock']],draft.disposition,'Inventory destination');disposition.onchange=()=>{draft.disposition=disposition.value;void keep();};fields.append(labeled('Inventory destination',disposition));appendNotesPhotos(fields);
   if(!draft.request)form.append(resetButton());
@@ -227,7 +233,7 @@ async function updateCount() {
 }
 function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;sync();});}
 if(typeof document!=='undefined'){
- const css=node('link');css.rel='stylesheet';css.href=new URL('./style.css?v=phone-20261208',import.meta.url).href;document.head.append(css);
+ const css=node('link');css.rel='stylesheet';css.href=new URL('./style.css?v=one-tap-20261224',import.meta.url).href;document.head.append(css);
  new MutationObserver(schedule).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});
  for(const event of ['techcheck:view-changed','techcheck:data-refreshed','pageshow','online'])window.addEventListener(event,schedule);
  document.addEventListener('visibilitychange',()=>{lastCountAt=0;schedule();});

@@ -30,6 +30,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
+from PIL import Image as PILImage
 from reportlab.lib.colors import HexColor
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader
@@ -237,23 +238,107 @@ def process(event, folder, site, work, index):
     return entry
 
 
-def compile_video(work, entries):
-    playlist = []
-    for entry in entries:
-        if "video" not in entry:
+def wrap(text, font, size, width, most):
+    """Break report text into at most `most` lines that fit `width`."""
+    lines, line = [], ""
+    for word in " ".join(text.split()).split(" "):
+        trial = (line + " " + word).strip()
+        if line and pdfmetrics.stringWidth(trial, font, size) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    if line:
+        lines.append(line)
+    if len(lines) > most:
+        lines = lines[:most]
+        lines[-1] = lines[-1].rsplit(" ", 1)[0] + "…"
+    return lines
+
+
+OPENING = 10  # seconds the title and summary stay up before the first evidence
+
+
+def report_card(work, name, site, heading, blocks, seconds, entry=None):
+    """Generate a labeled graphic, never pretend a still or graphic is camera footage.
+
+    blocks: (text, face, color, size, most lines); a block with face None is a gap.
+    """
+    photo = entry["photo"] if entry else None
+    base = "color=c=0x0B111C:s=1280x2000:r=25"
+    inputs = ["-f", "lavfi", "-i", base, "-i", "logo.png"]
+    graph = "[1:v]scale=344:-2[brand];[0:v][brand]overlay=36:16"
+    if photo:
+        inputs += ["-i", str(photo)]
+        graph += ("[branded];[2:v]scale=1192:1100:force_original_aspect_ratio=decrease,setsar=1[still];"
+                  "[branded][still]overlay=(W-w)/2:398+(1100-h)/2")
+    labels = [
+        graph, "drawbox=0:153:iw:3:0xFF313B:t=fill",
+        label(work, "cardsite", site, "w-tw-42", 52, 44, 830),
+        label(work, "cardhead", heading, 44, 210, 54, 1192, "Bold", "F4F6FA"),
+    ]
+    y, n = (1570 if photo else 340), 0
+    for text, face, color, size, most in blocks:
+        if face is None:
+            y += size
             continue
-        entry["videoOffset"] = len(playlist) * 5
-        playlist.append("file " + entry["video"].name)
-    if not playlist:
-        return 0
-    (work / "segments.txt").write_text("\n".join(playlist) + "\n")
+        for line in wrap(text, face, size, 1192, most):
+            if y > 1850:
+                break
+            labels.append(label(work, f"cardline{n}", line, 44, y, size, 1192, face, color))
+            n += 1
+            y += round(size * 1.5)
+        y += 10
+    labels.append(label(work, "cardfoot", "CAMERAS ONSITE  /  ALL TIMES CENTRAL",
+                        44, 1910, 28, 1192, "Bold", "B9C8D9"))
+    call([*FF, *inputs, "-filter_complex", ",".join(labels), "-an", "-sn", "-dn",
+          "-map_metadata", "-1", "-map_chapters", "-1", "-r", "25", "-fps_mode", "cfr",
+          "-frames:v", str(seconds * 25), "-c:v", "libx264", "-threads", "3",
+          "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", name], work)
+    return name
+
+
+def compile_video(work, entries, site, begin, end, report):
+    count = sum("video" in entry for entry in entries)
+    if not count:
+        return 0, 0
+    window = " - ".join(t.strftime("%b %d, %Y  %I:%M %p") for t in (begin, end))
+    # The same allowlisted fields as the PDF: the video is the whole report, not only the clips.
+    opening = [(window, "Body", "E5EDF6", 42, 1), ("", None, "", 30, 0)]
+    for field, heading in (("customer", "Summary"), ("response", "Monitoring response"),
+                           ("findings", "Final findings"), ("coverage", "Recording coverage")):
+        if report.get(field):
+            opening += [(heading, "Bold", "FF5560", 40, 1),
+                        (public(report[field]), "Body", "E5EDF6", 38, 9), ("", None, "", 24, 0)]
+    opening.append((f"{len(entries)} pieces of camera evidence follow, in time order.",
+                    "Body", "B9C8D9", 34, 2))
+    playlist = [report_card(work, "opening.mp4", site, "Investigation report", opening, OPENING)]
+    length = OPENING
+    for index, entry in enumerate(entries):
+        if "video" in entry:
+            entry["videoOffset"] = length
+            playlist.append(entry["video"].name)
+            length += 5
+        else:
+            entry["cardOffset"] = length
+            stamp = entry["when"].strftime("%b %d, %Y").upper() + "  /  " + entry["stamp"]
+            if not entry["verified"]:
+                stamp += "  (est.)"
+            playlist.append(report_card(work, f"still{index}.mp4", site, "Still picture", [
+                (stamp + "  /  " + entry["camera"], "Body", "B9C8D9", 34, 1),
+                (entry["headline"], "Bold", "F4F6FA", 44, 1),
+                (entry["caption"], "Body", "E5EDF6", 36, 3),
+            ], 5, entry))
+            length += 5
+    # End on the last verified evidence, not a synthetic arrival, exit or dispatch.
+    (work / "segments.txt").write_text("\n".join("file " + name for name in playlist) + "\n")
     call([*FF, "-protocol_whitelist", "file", "-f", "concat", "-safe", "1", "-i", "segments.txt",
           "-map", "0:v:0", "-map_metadata", "-1", "-c:v", "copy", "-movflags", "+faststart",
           "video.mp4"], work)
-    times, length = frames(work / "video.mp4", work)
-    require(abs(length - len(playlist) * 5) < .0001 and len(times) == len(playlist) * 125 and
+    times, actual = frames(work / "video.mp4", work)
+    require(abs(actual - length) < .0001 and len(times) == length * 25 and
             all(abs(t - i / 25) < .0001 for i, t in enumerate(times)), "Preview timing mismatch")
-    return len(playlist)
+    return count, length
 
 
 def paragraph(text, size=11.5, line=16.5, face="Body", color=INK, after=8, keep=False):
@@ -284,7 +369,7 @@ def pdf(work, case, site, short, begin, end, report, entries):
         c.drawRightString(571, 762, "Incident report")
         c.setFillColor(HexColor("#c4d1e0"))
         c.setFont("Bold", 9)
-        c.drawRightString(571, 743, "DRAFT    /    OWNER REVIEW")
+        c.drawRightString(571, 743, "CAMERA EVIDENCE  /  TIMELINE")
         c.setFillColor(HexColor("#e22836"))
         c.rect(0, 721, 612, 3, fill=1, stroke=0)
         c.setStrokeColor(HexColor("#d3dbe4"))
@@ -310,6 +395,8 @@ def pdf(work, case, site, short, begin, end, report, entries):
         route = COS_CASE + str(uuid.UUID(case))
         style = ParagraphStyle("playback", fontName="Body", fontSize=10.5, leading=15,
                                textColor=HexColor(MUTED), spaceAfter=15, keepWithNext=True)
+        story.append(paragraph("Open the accompanying MP4 and use the timecodes below.", 10.5, 15,
+                               color=MUTED, after=4, keep=True))
         story.append(Paragraph(
             f'<link href="{route}" color="#12569A"><u><font name="Bold">'
             'Open secure playback in COS</font></u></link>'
@@ -338,6 +425,9 @@ def pdf(work, case, site, short, begin, end, report, entries):
         if "videoOffset" in entry:
             minute, second = divmod(entry["videoOffset"], 60)
             status = f"Video at {minute:02}:{second:02}"
+        elif "cardOffset" in entry:
+            minute, second = divmod(entry["cardOffset"], 60)
+            status = f"Still at {minute:02}:{second:02} in report video"
         else:
             status = entry["skip"]
         img = Image(str(entry["photo"]))
@@ -378,14 +468,14 @@ def render(manifest, logo, output):
         call([*FF, "-f", "webp_pipe", "-i", str(Path(logo).resolve(strict=True)),
               "-frames:v", "1", "-vf", "scale=700:-2", "logo.png"], work)
         entries = [process(e, manifest.parent, short, work, i) for i, e in enumerate(events)]
-        count = compile_video(work, entries)
+        count, duration = compile_video(work, entries, short, begin, end, data["report"])
         pdf(work, case, site, short, begin, end, data["report"], entries)
         result = {
             "case": case, "events": [
                 {k: e[k] for k in ("id", "verified", "seconds", "offset", "previewStart",
-                                   "videoOffset", "stillFrame", "skip") if k in e} for e in entries
+                                   "videoOffset", "cardOffset", "stillFrame", "skip") if k in e} for e in entries
             ],
-            "clips": count, "duration": count * 5,
+            "clips": count, "duration": duration, "timelineVersion": 2,
             "skipped": [{"id": e["id"], "reason": e["skip"]} for e in entries if "skip" in e],
         }
         outputs = [*(e["photo"] for e in entries), work / "report.pdf"]

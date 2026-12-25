@@ -326,7 +326,7 @@ test('a build file with no saved copy and no network is a plain failure, and a b
 test('every other script is still checked with the server on every open, without a forced download', async () => {
   let live = 'version one';
   const h = harness(scopes[1], { fetch: async () => script(live) });
-  const path = 'start-here/host.js?v=it-cos-v1';
+  const path = 'start-here/host.js?v=repair-shelf-20261224';
   assert.equal(await (await h.navigate(path, { mode: 'cors', destination: 'script' })).response.text(), 'version one');
   live = 'version two';
   assert.equal(await (await h.navigate(path, { mode: 'cors', destination: 'script' })).response.text(), 'version two', 'a changed file is taken at once');
@@ -339,7 +339,7 @@ test('every other script is still checked with the server on every open, without
   assert.doesNotMatch(source, /cache:\s*'reload'\s*}\)\);\s*\n\s*if\(response\?\.ok\)/, 'the script path no longer forces a download');
 });
 test('with no network, a script falls back to the copy this device kept', async () => {
-  const path = 'start-here/host.js?v=it-cos-v1';
+  const path = 'start-here/host.js?v=repair-shelf-20261224';
   const h = harness(scopes[1], { saved: [[new URL(path, scopes[1]).href, script('kept copy')]] });
   assert.equal(await (await h.navigate(path, { mode: 'cors', destination: 'script' })).response.text(), 'kept copy');
 });

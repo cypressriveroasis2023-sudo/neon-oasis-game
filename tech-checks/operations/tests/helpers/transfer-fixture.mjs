@@ -19,7 +19,7 @@ export async function mountDesktopTransferForm(page,options={}) {
  if(!size||size.width<=900)await page.setViewportSize({width:1100,height:900});
  return mountTransfers(page,{...options,desktopForm:true});
 }
-export async function mountTransfers(page,{role='it',desktopForm=false,checkoutSimPolicy=false,itActor=IT,serviceActor=SERVICE,seedHandoff=false,handoffPurpose='installation',seedItems=null,legacyHandoff=false,legacyReceiptCounts=[],rollout='ready',readinessDelay=0,placementEvidence=false}={}){
+export async function mountTransfers(page,{role='it',desktopForm=false,checkoutSimPolicy=false,itActor=IT,serviceActor=SERVICE,seedHandoff=false,handoffPurpose='installation',seedItems=null,legacyHandoff=false,legacyReceiptCounts=[],rollout='ready',readinessDelay=0,placementEvidence=false,receiptEyeChecks=true,repairShelf=false}={}){
  const itIdentity=linkedIT.get(itActor);if(!itIdentity)throw Error('Unknown synthetic IT identity');
  const db=new PGlite(),paths=new Map(),calls=[],unexpected=[],errors=[];
  await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;create schema app_private;
@@ -70,6 +70,8 @@ export async function mountTransfers(page,{role='it',desktopForm=false,checkoutS
  // The held placement-review package replaces the same function and is not yet updated for the Service checklist.
  if(!placementEvidence)await db.exec(await readFile(root+'database-maintenance/techcheck-service-receipt-checks-v1.sql','utf8'));
  if(!placementEvidence)await db.exec(await readFile(root+'database-maintenance/techcheck-handoff-clean-checks-v1.sql','utf8'));
+ // 24 Dec 2026: on a receipt Service answers what eyes can see (two answers); the older whole-list receipt is still accepted.
+ if(!placementEvidence&&receiptEyeChecks)await db.exec(await readFile(root+'database-maintenance/techcheck-receipt-eye-checks-v1.sql','utf8'));
  if(placementEvidence){
   for(const file of ['storage.sql','wiring.sql'])await db.exec(await readFile(root+'operations/transfer-placement-review/'+file,'utf8'));
   const {projectTransferPlacement}=await import('../../transfer-placement-review/projectPlacement.mjs');
@@ -85,6 +87,21 @@ export async function mountTransfers(page,{role='it',desktopForm=false,checkoutS
 
 
  if(checkoutSimPolicy)await db.exec(await readFile(root+'database-maintenance/techcheck-checkout-sim-policy-v1.sql','utf8'));
+ // The repair shelf (24 Dec 2026) is its own release: without it the database has no such function and IT sees no repair button.
+ // With it, the stand-in tables get the live column names the two functions read.
+ if(repairShelf){
+  await db.exec(`alter table unit_registry add column unit_key text,add column current_holder_name text,add column current_site text,add column last_event text,add column updated_at timestamptz default now();
+   create table app_private.techcheck_ticketfree_returns_v1(id uuid primary key,service_tech_id uuid,service_tech_name text,returned_key text,family text,unit_tag text,state text,registry_key text,received_at timestamptz,it_tech_id uuid,it_tech_name text,checks jsonb,intake_notes text,revision integer default 1);
+   create function app_private.techcheck_ticketfree_actor_v1() returns public.profiles language plpgsql stable security definer set search_path='' as $f$
+declare p public.profiles%rowtype;
+begin
+ select * into p from public.profiles where user_id=auth.uid() and active and archived_at is null and role::text in ('service','it','owner');
+ if not found then raise exception 'Sign in with an active Service, IT or Owner account.' using errcode='42501';end if;
+ return p;
+end $f$;
+   grant execute on function app_private.techcheck_ticketfree_actor_v1() to authenticated;`);
+  await db.exec(await readFile(root+'database-maintenance/techcheck-repair-done-v1.sql','utf8'));
+ }
  if(rollout==='missing')await db.exec('drop function public.techcheck_transfer_readiness_v1()');
  if(rollout==='disabled')await db.exec('update app_private.techcheck_transfer_settings set enabled=false');
  if(rollout==='reports-held')await db.exec('update app_private.techcheck_transfer_settings set reports_ready=false');
@@ -99,7 +116,7 @@ export async function mountTransfers(page,{role='it',desktopForm=false,checkoutS
  if(name==='cos_verified_fleet_capabilities_v1')return {data:{fleetRead:fixture.role==='it'&&['${IT}','${TEST_IT}'].includes(fixture.actor)}};
  if(fixture.rpcFail)return {error:{message:'Synthetic connection interrupted'}};
  const response=await fetch('/synthetic/rpc',{method:'POST',headers:{'Content-Type':'application/json','x-actor':fixture.actor},body:JSON.stringify({name,args})});const result=await response.json();
- if(['submit_techcheck_transfer_v1','submit_techcheck_transfer_v2','classify_techcheck_transfer_purpose_v1','owner_resolve_techcheck_transfer_v1','sim_drawer_v1'].includes(name)&&fixture.loseResponse&&!result.error){fixture.loseResponse=false;return {error:{message:'Synthetic response lost'}};}return result;
+ if(['submit_techcheck_transfer_v1','submit_techcheck_transfer_v2','classify_techcheck_transfer_purpose_v1','owner_resolve_techcheck_transfer_v1','sim_drawer_v1','techcheck_repair_done_v1'].includes(name)&&fixture.loseResponse&&!result.error){fixture.loseResponse=false;return {error:{message:'Synthetic response lost'}};}return result;
  },storage:{from:bucket=>({upload:async(path,blob)=>{if(fixture.uploadFail)return {error:{statusCode:503}};const r=await fetch('/synthetic/storage?name='+encodeURIComponent(path),{method:'POST',headers:{'x-actor':fixture.actor,'Content-Type':blob.type},body:await blob.arrayBuffer()});return r.ok?{}:{error:{statusCode:r.status}};},createSignedUrl:async path=>({data:{signedUrl:'/synthetic/photo?name='+encodeURIComponent(path)}})})}};
  window.TechCheckContext={db,getRole:()=>fixture.role,getEffectiveRole:()=>fixture.role,getProfile:()=>({full_name:name(),username:name(),user_id:fixture.actor,role:fixture.role,active:true,archived_at:null}),getSession:session};
  window.show=key=>{for(const v of ['it','svc','owner','morning'])document.getElementById('view-'+v).classList.toggle('hidden',key!==v);dispatchEvent(new Event('techcheck:view-changed'));};
@@ -116,7 +133,7 @@ export async function mountTransfers(page,{role='it',desktopForm=false,checkoutS
   const {name,args}=req.postDataJSON();calls.push({name,args});
   if(name==='techcheck_transfer_readiness_v1'&&readinessDelay)await new Promise(resolve=>setTimeout(resolve,readinessDelay));
   if(name==='techcheck_transfer_context_v1'&&rollout==='read-cache-missing')return route.fulfill({json:{error:{code:'PGRST202',message:'Synthetic missing schema cache'}}});
-  if(!['techcheck_checkout_sim_policy_v1','techcheck_transfer_readiness_v1','techcheck_transfer_context_v1','submit_techcheck_transfer_v1','submit_techcheck_transfer_v2','classify_techcheck_transfer_purpose_v1','owner_resolve_techcheck_transfer_v1','sim_drawer_v1'].includes(name)){unexpected.push(name);return route.abort();}
+  if(!['techcheck_checkout_sim_policy_v1','techcheck_transfer_readiness_v1','techcheck_transfer_context_v1','submit_techcheck_transfer_v1','submit_techcheck_transfer_v2','classify_techcheck_transfer_purpose_v1','owner_resolve_techcheck_transfer_v1','sim_drawer_v1','techcheck_repairs_v1','techcheck_repair_done_v1'].includes(name)){unexpected.push(name);return route.abort();}
   try{const rows=await run(req.headers()['x-actor'],`select public.${name}(${Object.keys(args).map((k,i)=>k+'=> $'+(i+1)).join(',')}) result`,Object.values(args));return route.fulfill({json:{data:rows.rows[0].result}});}catch(e){return route.fulfill({json:{error:{message:e.message,code:e.code==='42883'?'PGRST202':e.code}}});}
  }
  if(url.pathname==='/synthetic/storage'){

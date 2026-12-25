@@ -1,17 +1,18 @@
-import type {AvPic, ReconPic, WallCamera, readAvigs, readRecons, snapAvig, snapWall} from '../cameraWall';
+import type {AvPic, NvrCamera, ReconPic, WallCamera, readAvigs, readRecons, snapAvig, snapNvr, snapWall} from '../cameraWall';
 import {makePictureViewer} from './pictureViewer';
 
 type Unit = {id:string; k:string; mhOnly?:boolean; retired?:boolean; identityHold?:string;
   mh?:{rec?:{review?:boolean;flag?:string}}; u:{s:string; pid?:string; x?:boolean}};
 type Choice = {key:string; label:string; at:string; source:string; available:boolean} & (
-  {kind:'v'; row:WallCamera} | {kind:'a'; row:AvPic} | {kind:'r'; row:ReconPic}
+  {kind:'v'; row:WallCamera & {recorder?:number; channel?:number}} | {kind:'a'; row:AvPic} | {kind:'r'; row:ReconPic}
 );
 type Frame = {src:string; at:string};
-type Wall = {cams:WallCamera[]|null; avigs?:AvPic[]; recons?:ReconPic[]; memo?:unknown;
+type Wall = {cams:WallCamera[]|null; nvrs?:NvrCamera[]|null; avigs?:AvPic[]; recons?:ReconPic[]; memo?:unknown;
   rpics?:Map<number,string>; apics?:Map<string,string>};
 type Deps = {
   root:ShadowRoot; state:{vmap?:Record<string,Unit>; openId:string|null; view:string}; wall:Wall;
   api:{snap:(id:number,autoPid?:string)=>ReturnType<typeof snapWall>;
+    nvrsnap?:(recorder:number,channel:number,autoPid?:string)=>ReturnType<typeof snapNvr>;
     avsnap:(device:number,port:number,autoPid?:string)=>ReturnType<typeof snapAvig>;
     avigs:typeof readAvigs; recons:typeof readRecons;
     picture:(url:string)=>Promise<Blob|null>; reconPic:(id:number)=>Promise<Blob|null>};
@@ -118,7 +119,11 @@ export function makeUnitPictures(d:Deps) {
       else if(time(c.at)>time(rows[i].at)) rows[i]=c;
       choices.set(unit,rows);
     };
-    for(const row of wall.cams) if(positive(row.id)) add({kind:'v',row,key:'alibi:'+row.id,label:row.camera,
+    // A recorder is one camera on the Wall (its camera 1). On its card the cameras behind it are listed as Camera 1 to 4.
+    const nvrs=(wall.nvrs||[]).filter(n=>wall.cams?.some(c=>c.id===n.recorder && squash(c.unit)===squash(n.unit)));
+    const recorders=new Set(nvrs.map(n=>n.recorder));
+    for(const row of [...wall.cams,...nvrs]) if(positive(row.id)) add({kind:'v',row,key:'alibi:'+row.id,
+      label:recorders.has(row.id)?'Camera 1':row.camera,
       source:'Video Wall',at:row.takenAt||'',available:!!(row.url||row.lastThumb)});
     for(const row of wall.avigs||[]) if(positive(row.device) && (row.src==='watchful' ? row.port===0 : positive(row.port))){
       add({kind:'a',row,key:avKey(row),label:row.camera,source:row.src==='watchful'?'Watchful alarm':'Video Wall',at:row.at,available:!!row.url});
@@ -129,9 +134,10 @@ export function makeUnitPictures(d:Deps) {
     // A new authorized Wall read can reflect an IT correction. Until then a
     // denied Field claim must never fall back to a less specific manual request.
     for(const [key,row] of held){
-      if(!wall.cams.some(p=>p===row) && !wall.avigs?.some(p=>p===row)) held.delete(key);
+      if(!wall.cams.some(p=>p===row) && !wall.nvrs?.some(p=>p===row) && !wall.avigs?.some(p=>p===row)) held.delete(key);
     }
   }
+  const onlyRow=(id:number)=>[...(wall.cams||[]),...(wall.nvrs||[])].filter(p=>p.id===id).length===1;
   function current(v:Unit,rows:Choice[]) {
     const k=preference(v);
     if(!selected.has(k)){
@@ -289,7 +295,7 @@ export function makeUnitPictures(d:Deps) {
     const c=current(v,choices.get(unitKey(v))||[]);
     if(!c || c.kind==='r' || held.has(frameKey(v,c)) || loginFailed(c)) return;
     if(c.kind==='v'){
-      if(c.row.placement!=='FIELD' || wall.cams.filter(p=>p.id===c.row.id).length!==1) return;
+      if(c.row.placement!=='FIELD' || !onlyRow(c.row.id)) return;
     }else if(c.row.src!=='direct' || !positive(c.row.port) ||
       wall.avigs?.filter(p=>p.device===c.row.device && p.port===c.row.port).length!==1) return;
     return {v,c,id:frameKey(v,c)};
@@ -350,13 +356,15 @@ export function makeUnitPictures(d:Deps) {
   function fieldChoices(v:Unit,rows:Choice[]){
     if(!d.canAuto(v) || !v.u.pid || autoPaused) return [];
     return rows.filter(c=>direct(c) && !loginFailed(c) && !held.has(frameKey(v,c)) &&
-      (c.kind==='v' ? c.row.placement==='FIELD' && wall.cams?.filter(p=>p.id===c.row.id).length===1 :
+      (c.kind==='v' ? c.row.placement==='FIELD' && onlyRow(c.row.id) :
         c.kind==='a' && wall.avigs?.filter(p=>p.device===c.row.device && p.port===c.row.port).length===1));
   }
   function issue(v:Unit,c:Choice){
     if(loginFailed(c)) return 'Camera login failed. Have IT check the saved login before retrying.';
     if(v.identityHold || v.mh?.rec?.review || v.mh?.rec?.flag || held.has(frameKey(v,c)))
       return 'Automatic pictures on hold. Verify the Field assignment and monitoring in COS.';
+    if(c.kind==='v' && c.row.recorder && !c.row.ok && c.row.error)
+      return c.label+' has no new picture: '+c.row.error+'.'+(c.at?' This is its last one.':'');
     if(c.kind==='v' && !c.row.ok && (c.row.error || c.row.triedAt) || c.kind==='a' && c.row.skip)
       return 'Last picture request failed. Check the connection before trying again.';
     return '';
@@ -394,7 +402,7 @@ export function makeUnitPictures(d:Deps) {
     const badge=h('span',{class:'pic-health'});
     const backup=c.kind==='a' && c.row.src==='watchful';
     const id=frameKey(v,c);
-    const msg=issue(v,c) || (backup?'Update checks all cameras on this unit.':c.kind==='r'?'Latest saved event photo.':
+    const msg=issue(v,c) || (backup?'Saved alarm image only, not a live camera check. Its age is not outage duration. Update checks cameras on this unit.':c.kind==='r'?'Latest saved event photo.':
       autoPaused?'Automatic pictures paused. Check your COS sign-in.':autoId===id?'Selected picture updates every 60 seconds.':'');
     const refresh=h('button',{class:'pic-refresh',type:'button',disabled:locked || held.has(id) || loginFailed(c),onclick:()=>void refreshPicture(v,c)},
       running && !batch?'Updating…':c.kind==='r'?'Check for new photo':'Update picture');
@@ -406,6 +414,7 @@ export function makeUnitPictures(d:Deps) {
     slot.hidden=false;
     slot.append(h('div',{class:'pic-head'},h('span',{class:'pic-source',text:c.source}),select),box,
       h('div',{class:'pic-tools'},badge,clock),
+      ...(backup ? [h('p',{class:'note warn',text:'Historical alarm image — not live video or outage duration.'})] : c.kind==='a' ? [h('p',{class:'note',text:'Direct still image only — not proof of recording or all cameras.'})] : []),
       h('div',{class:'pic-choices'},rows.length>1 ? rows.map(o=>tile(v,o,c.key===o.key)):[]),
       h('div',{class:'pic-actions'},refresh,all),
       h('div',{class:'pic-message',role:'status',text:group?'Checking one camera at a time…':running?'Checking for a new picture…':
@@ -463,7 +472,7 @@ export function makeUnitPictures(d:Deps) {
         next={...c,row,at:row.at,source:row.kind==='alarm'?'Recon alarm':'Recon routine photo'};
       } else {
         const pid=automatic?v.u.pid:undefined;
-        const r=await bounded(c.kind==='v' ? api.snap(c.row.id,pid) : api.avsnap(c.row.device,c.row.port,pid));
+        const r=await bounded(c.kind==='v' ? c.row.recorder && api.nvrsnap ? api.nvrsnap(c.row.recorder,c.row.channel!,pid) : api.snap(c.row.id,pid) : api.avsnap(c.row.device,c.row.port,pid));
         if(!live()) return;
         if(!r.ok){
           if(r.denied){ autoPaused=true; stopAuto(); messages.delete(id); return 'stop'; }
@@ -559,6 +568,13 @@ export function makeUnitPictures(d:Deps) {
     }
   },30000);
   return {render,panel,clear,useButton,
+    /** The cameras behind this unit's recorder, for the card's own camera list; empty for every other unit. */
+    behind(v:Unit){
+      const rows=choices.get(unitKey(v))||[];
+      if(!rows.some(c=>c.kind==='v' && c.row.recorder)) return [];
+      return rows.flatMap(c=>c.kind==='v' ? [{key:c.key,label:c.label,at:shown.get(frameKey(v,c))?.at||c.at,ok:c.row.ok,
+        tried:!!c.row.triedAt,error:c.row.error||'',old:overdue(c.at)}] : []);
+    },
     // The Wall relinquishes obsolete blob URLs after a minute. If an old frame
     // is still visible here, take responsibility for releasing it afterwards.
     retains(src:string){

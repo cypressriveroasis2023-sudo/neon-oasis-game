@@ -34,6 +34,7 @@ import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, sta
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
+import {HOLIDAY_CSS, makeHoliday} from './boardHoliday';
 import {footageAddress, footageCustomer, footageSource, footageSuggestions, footageUnitKey, footageUnitMatches} from '../footageSearch';
 import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
@@ -713,7 +714,7 @@ const RESTART_CSS = `
 .cosb.wide #viewManager:has(#mgRestart[data-pending]){grid-template-areas:"restart restart" "now trucks" "checks trucks" "x x" "tools tools"}
 .cosb.wide #mgRestart[data-pending]{grid-area:restart}
 `;
-const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
+const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + HOLIDAY_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -862,7 +863,7 @@ const ORDER = { down:0, issues:1, unknown:2, up:3, nm:3.5, stand:3.6, shopOnline
 const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pole 72":"Solar Pole", "Solar Skid 144":"Solar Skid" };
 const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
 /* What a unit is called on its pill: a stand says which kind of stand it is. */
-const stateWord = v => v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
+const stateWord = v => v.u?.s==="a" && v.status==="up" ? (v.picUp?"Recent still · verify video":"Reachable · video unverified") : v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
 const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat) && !S.rec?.duplicateIds.has(r.id)) : [];
 
 /* Turn one unit from the app's camera feed into what the board shows. Shop or field, and up or down, are the
@@ -1761,8 +1762,8 @@ function rowEl(v){
   const downish = v.fs==="down" || v.fs==="issues";
   const split=(downish || v.u.pulseAt) && splitReadings(v);
   if(split?.length) sub.push(h("span",{class:"tag",text:v.u.pulseAt ? (split.some(x=>x.star.includes("offline")) ? "Check monitoring · Star4Live offline" : "Check monitoring") : split.some(x=>x.photo) ? "COS picture · Star4Live offline" : "Port answered · Star4Live offline"}));
-  const seen = downish ? h("span",{class:"seen",text:lastSeenLine(v.u.lo, feedNowMs(), v.u.lv)}) : null;
-  const read = downish && v.u.lr ? h("span",{class:"read",text:offlineReadingLine(v.u.lr)}) : null;
+  const seen = downish ? h("span",{class:"seen",text:v.u.s==="a" ? "Last endpoint contact: "+lastSeenDetail(v.u.lo,feedNowMs(),v.u.lv) : lastSeenLine(v.u.lo, feedNowMs(), v.u.lv)}) : null;
+  const read = downish && v.u.lr ? h("span",{class:"read",text:v.u.s==="a" ? "Latest failed endpoint check: "+when(v.u.lr) : offlineReadingLine(v.u.lr)}) : null;
   const pl = !split?.length && planFor(v), plan = pl ? h("span",{class:"plan"},h("b",{text:pl.likely})," "+pl.next) : null;
   return h("button",{class:"row s-"+v.status,type:"button","data-unit-id":v.id,onclick:()=>openUnit(v.id)},
     h("span",{class:"name",text:v.name}),
@@ -1787,7 +1788,8 @@ function openCount(key){
 /* ---------- one unit ---------- */
 function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0;
   /* a card opens on the newest saved pictures, not on a list read minutes ago */
-  if(WALL.cams && WALL.at && Date.now()-WALL.at>=60000) void loadWall(); }
+  if(WALL.cams && WALL.at && Date.now()-WALL.at>=60000) void loadWall();
+  else if(WALL.cams && !WALL.nvrs && hasRecorder(S.vmap?.[id]?.k)) void loadNvrs(WALL.readId); }
 function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); pictures.panel(); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
@@ -1811,6 +1813,7 @@ function steps0(v){
     : ["No fresh reading. Do not treat this as down.","Tap Refresh on the board. If it stays Unknown, check the unit directly."];
   if(v.status==="shopOnline") return ["This unit is online but sits in the shop.","If it is really on a site, use Move to field and set the site.","If it is on the bench, nothing to do."];
   if(v.status==="shop") return ["In the shop. Not counted as down.","When it goes out, use Move to field and set the site."];
+  if(u.s==="a") return ["A network response is not video proof. Verify live views and recording on every camera in Avigilon before marking this unit clear."];
   return ["Nothing to do. All cameras are reporting."];
 }
 /* Victron power for a Helios: one reading, never an average of separate batteries. Older than 45 min draws grey. */
@@ -1857,7 +1860,8 @@ function diagnose(v){
   let cam;
   if(u.s==="a") cam = u.w && v.last ? "Router reports "+v.last+" (InHand) · "+when(u.t)+". COS's own check last read this unit "+when(u.wt)+" and cannot reach it now." : u.t && v.last ? "COS checked this unit's address · "+v.last+" · "+when(u.t) : (u.ip ? "No check on record" : "No IP address saved, so COS has never checked it");
   else cam = (u.pulseAt ? "COS" : u.s==="r" ? "Recon cloud" : "Star4Live")+": "+u.on+" of "+u.n+" online"+(u.off ? ", "+u.off+" offline" : "")+(v.unk ? ", "+v.unk+" no reading" : "");
-  ck.push({k:"Cameras", s: fs==="up"?"ok":fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam+(checked ? " · "+checked : "")});
+  ck.push({k:u.s==="a"?"Recorder / endpoint":"Cameras", s: fs==="up"?(u.s==="a" && v.picUp?"warn":"ok"):fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam+(checked ? " · "+checked : "")});
+  if(u.s==="a") ck.push({k:"Live video and recording",s:"warn",t:"Not verified camera by camera. A reachable address or saved picture does not prove live video, playback or monitoring."});
   const ih = inhandNow(u);
   if(u.rs && u.rs!=="un" && !ih.issue && (!S.rd || ih.r)) ck.push({k:"Router, COS check", s: u.rs==="on"?"ok":"bad", t:(RW[u.rs]||u.rs)+(u.rt ? " · "+when(u.rt) : "")});
   if(ih.provider) ck.push({k:"Connectivity",s:"info",t:ih.provider+" · Tracked separately from InHand"});
@@ -1874,8 +1878,8 @@ function diagnose(v){
   { const sp=speakerOf(v); if(sp) ck.push({k:"IP speaker", s: sp.st==="on" ? "ok" : sp.st==="off" ? "bad" : "unk", t:sp.text}); }
   if(u.pw) ck.push({k:"Battery, Victron", s:u.pw.al && u.pw.q!=="stale" && u.pw.q!=="off" ? (u.pw.al.l===2 ? "bad" : "warn") : (PWQ[u.pw.q]||"unk"), t:powerText(u.pw)+(u.pw.t ? " · "+when(u.pw.t) : "")});
   if(fs==="issues" && !split.length){ const off=offCams(v); if(off.length) ck.unshift({k:checked ? "Offline at last check" : "Off now", s:"bad", t:off.map(c=>c.name+(c.since ? " · since "+when(c.since)+" · "+ago(c.since)+" ago" : "")).join(" · ")}); }
-  if(fs==="down" || fs==="issues") ck.push({k:"Last seen", s:"info", t:lastSeenDetail(u.lo, feedNowMs(), u.lv)});
-  if((fs==="down" || fs==="issues") && u.lr) ck.push({k:"Last reading", s:"info", t:offlineReadingLine(u.lr)});
+  if(fs==="down" || fs==="issues") ck.push({k:u.s==="a"?"Last endpoint contact":"Last seen", s:"info", t:lastSeenDetail(u.lo, feedNowMs(), u.lv)});
+  if((fs==="down" || fs==="issues") && u.lr) ck.push({k:u.s==="a"?"Latest failed endpoint check":"Last reading", s:"info", t:u.s==="a"?when(u.lr):offlineReadingLine(u.lr)});
   const m = S.mh && S.rec ? S.rec.match[v.id] : null;
   if(S.mh){
     if(!m) ck.push({k:"mHelp", s:"warn", t:(v.identityHold || "No unique A# link.")+" Not counted."});
@@ -1885,6 +1889,8 @@ function diagnose(v){
   let cause;
   if(v.status==="notin") cause="This camera record has no verified mHelp A# link, so it is not counted.";
   else if(v.place==="shop") cause = (fs==="up"||fs==="issues") ? "Online, but filed under shop. If it is really on a site, the placement is what needs fixing." : "In the shop. Nothing to troubleshoot unless it should be on a site.";
+  else if(u.s==="a" && fs==="up") cause=r.off ? "The saved endpoint responds, but InHand reports the router offline. Verify live video with Avigilon; do not close this as recovered." : v.picUp ? "COS received a recent direct still from one camera. Other cameras, live video and recording are not verified." : "The saved endpoint is reachable. Individual camera video, recording and monitoring have not been verified.";
+  else if(u.s==="a" && fs==="down") cause=r.off ? "The saved recorder endpoint and router are not answering. Check power, SIM and signal first. Individual video is unverified." : "The saved recorder endpoint is not answering. Check the recorder and network. Individual video is unverified.";
   else if(u.pulseAt && split.length) cause="Camera contact and monitoring differ. Verify the Star4Live connection and alert delivery.";
   else if(u.pulseAt && fs==="issues") cause="The unit is online. Check the individual cameras marked offline or unverified.";
   else if(split.length) cause="Star4Live still reports a camera offline. Check live video and alert delivery before closing this issue.";
@@ -1949,8 +1955,19 @@ function camsBox(v){
   return h("div",{class:"box",id:"cameraRows"},h("h3",{text:"Cameras on this unit"}), addr,
     recheckBar(v, list),
     nvr && ip ? h("div",{class:"camaddr ports nvrweb","aria-label":"Recorder links"},...nvrLinks(ip)) : null,
-    v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, v.u.s==="a" && ip ? avRows(v, ip) : null, speakerRow(v, ip),
+    v.u.s==="v" && ip ? allPortsFold(ip) : null, rows, behindRows(v), v.u.s==="a" && ip ? avRows(v, ip) : null, speakerRow(v, ip),
     v.u.t ? h("p",{class:"note",text:"Camera list read "+when(v.u.t)+"."}) : null);
+}
+/* A recorder is one row above; each camera behind it gets a row here from its own last picture. A picture is not Star4Live's
+   Online, so the row never says Online. */
+function behindRows(v){
+  return pictures.behind(v).map(c=>{
+    const good=c.ok && !c.old;
+    return h("div",{class:"cam nvrcam",role:"group","aria-label":c.label},
+      h("div",{class:"device-head"},boldIcon("cam"),h("b",{text:c.label}),
+        h("span",{class:"cst "+(good?"ok":c.tried?"bad":"unk"),text:good?"Picture OK":!c.tried?"No picture yet":c.ok?"Old picture":"No new picture"})),
+      h("p",{class:"device-note",text:[c.ok?"":c.error,c.at?"Last picture "+wallAge(c.at):""].filter(Boolean).join(" · ") || "Behind this unit's recorder"}));
+  });
 }
 function deviceRow(name,status,meta,address,links,icon="cam",extra=null){
   const tone=status==="Online" ? "ok" : status==="Offline" ? "bad" : status==="Reachable" ? "warn" : "unk";
@@ -1990,7 +2007,7 @@ function avRows(v, ip){
   return h("div",{class:"avcams"},head,...now.cams.map(c=>{
     const meta=[c.model, c.firmware ? "Firmware "+c.firmware : "", c.login ? "" : "Refused the stored Avigilon login",
       c.restarted ? "Restarted "+when(c.restarted.at)+(c.restarted.by ? " by "+c.restarted.by : "") : ""].filter(Boolean).join(" · ");
-    return deviceRow("Camera on "+c.port, c.login ? "Online" : "Reachable", meta, camAddr(ip,{p:c.port}), null, "cam",
+    return deviceRow("Camera on "+c.port, "Reachable", [meta,"Login is not video proof"].filter(Boolean).join(" · "), camAddr(ip,{p:c.port}), null, "cam",
       c.login ? resetFlow("a:"+k+":"+c.port, "camera on "+c.port, RESET_GAP_MS, avQuestion(c.port), ()=>hooks.avigilon.restart(v.k, c.port), v) : null);
   }));
 }
@@ -2909,8 +2926,16 @@ function camSetBox(v){
 let MATCH=null;
 function matchBox(v){
   if(!hooks || !hooks.match) return null;
-  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>showCardSection('cardCamSet')});
+  if(!MATCH) MATCH=makeMatch({h, boldPaint, hooks, can:()=>S.can,holiday:v=>HOLIDAY?.get(v),onChecked:cameraSchedulesChecked,onIdle:v=>CAMSET?.invalidate(v),isLocked:v=>CAMSET?.busy(v),adjust:()=>showCardSection('cardCamSet')});
   return MATCH.box(v);
+}
+/* Holiday schedule (James, 24 Dec 2026: "if the camera im looking at is in the middle of a holiday scheudle then there should be
+   an area on the camera card when opened to see it"). Drawn by boardHoliday.ts near the top of the card; read through hooks.holiday. */
+let HOLIDAY=null;
+function holidayArea(v){
+  if(!hooks || !hooks.holiday) return null;
+  if(!HOLIDAY) HOLIDAY=makeHoliday({h, hooks, onScreen:typeof hooks.onScreen==="function" ? w=>hooks.onScreen(w) : null, onRead:v=>MATCH?.refresh?.(v)});
+  return HOLIDAY.area(v);
 }
 /* Firmware activity belongs to the board, independent of the currently open card. */
 let FIRMWARE=null;
@@ -3033,8 +3058,9 @@ function drawPanel(){
   const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : v.identityHold ? " · feed only, not verified" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.pulseAt ? "Offline or unverified" : u.off ? (u.s==="v" ? "Star4Live offline" : "Not online") : "No reading", u.bad.split(";").join(", ")]);
-  if(v.fs==="down" || v.fs==="issues") kv.push(["Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
-  if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push(["Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
+  if(v.fs==="down" || v.fs==="issues") kv.push([u.s==="a"?"Last endpoint contact":"Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
+  if(u.s==="a") kv.push(["Video verification","Not verified camera by camera"]);
+  if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push([u.s==="a"?"Latest failed endpoint check":"Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
   const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
   if(mm) kv.push(["mHelp", (mm.rec.place==="field"?"Field":"Shop")+(mm.rec.cust?" · "+mm.rec.cust:"")+" · A# "+mm.rec.id+(mm.rec.flag==="D"?" · marked DO NOT USE":"")]);
@@ -3149,7 +3175,7 @@ function drawPanel(){
     if(summary && summary.parentElement.parentElement===area){ ev.preventDefault(); showCardSection(null); }
   }},boxes);
   const body=[resBox(resFor(v.name,v.k,mm&&mm.rec.label)),evidenceBox(v),
-    h("section",{id:"unitPicture",hidden:true,"aria-label":"Camera picture"}),dg,toolsBar(v,sections,cb),
+    h("section",{id:"unitPicture",hidden:true,"aria-label":"Camera picture"}),dg,holidayArea(v),toolsBar(v,sections,cb),
     !can ? h("p",{class:"note",text:S.canWhy || "Hand fixes are not available right now."}) : null,back,area];
 
   P.className="panel s-"+v.status;
@@ -4746,7 +4772,7 @@ async function loadWall(){
   const denied=r=>r?.status===401 || r?.status===403;
   function revoke(){
     WALL.readId++;
-    WALL.cams=WALL.avigs=WALL.recons=WALL.drops=WALL.memo=WALL.open=WALL.aopen=null;
+    WALL.cams=WALL.nvrs=WALL.avigs=WALL.recons=WALL.drops=WALL.memo=WALL.open=WALL.aopen=null;
     $("tabWall").hidden=true;
     $("wallBody")?.replaceChildren();
     pictures.clear();
@@ -4765,6 +4791,7 @@ async function loadWall(){
     $("tabWall").hidden=false;
     if(S.meta) render(); else pictures.render();
     // A slow clip or detector lookup must not delay the unit's own camera preview.
+    if(hasRecorder()) void loadNvrs(generation);
     await Promise.all(["drops","recons","avigs"].map(async name=>{
       if(typeof hooks.wall[name]!=="function") return;
       try{
@@ -4781,6 +4808,18 @@ async function loadWall(){
     }));
     if(active() && S.view==="wall") drawWall();
   }catch(_){ /* the tab keeps its last answer */ }
+}
+/* Cameras 2 to 4 behind each recorder (James, 24 Dec 2026: "i want the nvr units to show all 4 cameras like the other do
+   on cos in the camera card when opend up"). Read only when this board has a recorder; the Wall itself is unchanged. */
+const hasRecorder = key => (key ? [S.dev?.[key]] : Object.values(S.dev||{})).some(list=>list?.some(c=>resetKind(c)==="recorder"));
+async function loadNvrs(generation){
+  if(typeof hooks?.wall?.nvrs!=="function") return;
+  try{
+    const r=await hooks.wall.nvrs();
+    if(WALL.closed || generation!==WALL.readId || !r?.ok) return;
+    WALL.nvrs=r.data;
+    if(S.meta) render(); else pictures.render();
+  }catch(_){ /* the card keeps the recorder's own picture */ }
 }
 /* One wall camera with the board's own reading: unit (by key) and that camera's line (by name). */
 /* James, 11 Dec 2026: "This is slow when I click it or any of the options." The wall used to look every camera's unit up
@@ -5615,7 +5654,7 @@ function fleetAlertRows(vs){
     const pid=productId(rec?.id);
     const verified=!!pid && !S.rec?.duplicateIds.has(pid) && (u.mhOnly ? u.place==="shop" : u.u?.pid===pid && S.rec?.claims.get(pid)===1);
     return {id:u.id,name:u.name,site:u.site,place:u.place,status:u.status,productId:pid,identityVerified:verified,
-      countable:countable(u),checkedAt:(u.status==="down" && u.u?.lr ? u.u.lr : u.u?.t || 0)*1000,lastSeen:(u.u?.lo||0)*1000};
+      countable:countable(u),avigilon:u.u?.s==="a",recentStill:!!u.picUp,routerConflict:u.u?.s==="a"&&routerRead(u.u).off,checkedAt:(u.status==="down" && u.u?.lr ? u.u.lr : u.u?.t || 0)*1000,lastSeen:(u.u?.lo||0)*1000};
   });
 }
 function updateDownBadge(vs){
@@ -5638,7 +5677,7 @@ function drawDown(vs = null){
   const cards=current ? current.cards : v.stale ? [] : alignWithBoard(decisions(v,Date.now()),null);
   const downNow=current ? current.down : v.stale ? 0 : c.down, paused=staleWords(v), out=[];
   if(bvs) for(const d of cards){ if(d.group || d.shop) continue; const u=d.unitId ? S.vmap[d.unitId] : one(d.unit), pl=u ? planFor(u) : null; if(pl) d.plan=planLine(pl); }
-  const htext=current ? (current.down ? current.down+" field unit"+(current.down===1?" is":"s are")+" down" : current.issues || current.unknown ? "No confirmed field outage · checks needed" : "No field units down") : v.stale ? "Current Fleet status unavailable" : "Current Fleet not verified · watch only";
+  const htext=current ? (current.down ? current.down+" field unit"+(current.down===1?" is":"s are")+" down" : current.issues || current.unknown || current.videoChecks.length ? "No confirmed field outage · checks needed" : "No field units down") : v.stale ? "Current Fleet status unavailable" : "Current Fleet not verified · watch only";
   out.push(h("div",{class:"dnhead"},
     h("div",{class:"dnmode dn-"+v.mode.tone},h("i"),v.mode.title==="Dry run" ? "Dry run · emails go to valarm@" : "Emails "+v.mode.title.toLowerCase()),
     h("h2",{class:"dnh",text:htext}),
@@ -5646,10 +5685,13 @@ function drawDown(vs = null){
     paused ? h("p",{class:"note",id:"dnPaused",text:paused}) : null,
     h("div",{class:"dnstats"},
       ...(current || !v.stale ? [dnStat(downNow,current ? "down now" : "watch down","down")] : []),
-      ...(current ? [dnStat(current.issues,"camera issues","warn"),dnStat(current.unknown,"unknown","unk")] : []),
+      ...(current ? [dnStat(current.issues,"camera issues","warn"),dnStat(current.unknown,"unknown","unk"),...(current.videoChecks.length?[dnStat(current.videoChecks.length,"Avigilon video checks","warn")]:[])] : []),
       ...(!v.stale ? [dnStat(c.repeat,"watch repeat","warn"),dnStat(c.checking,"watch checking","unk"),dnStat(c.downToday,"watch down today","unk"),dnStat(c.backToday,"watch back today","up")] : [])) ));
   if(cards.length) out.push(h("div",{class:"dncards"},...cards.map(dnCard)));
-  else if(current) out.push(h("div",{class:"dnclear"},h("b",{text:"All clear"}),h("span",{text:"No field unit is currently down, with camera issues or unknown in Fleet."})));
+  else if(current) out.push(h("div",{class:"dnclear"},h("b",{text:current.videoChecks.length?"No confirmed outage · video checks remain":"All clear"}),h("span",{text:"No field unit is currently down, with camera issues or unknown in Fleet."})));
+  if(current && current.videoChecks.length) out.push(dnFold("Avigilon video verification",current.videoChecks.length,
+    "Reachable is not verified video. These are IT checks, not additional outages. Check live views and playback in Avigilon.",
+    current.videoChecks.map(r=>h("div",{class:"dnrow2"},h("b",{text:r.name}),h("span",{text:r.routerConflict?"Router reported offline · priority check":r.recentStill?"Recent direct still · individual video unverified":"Network reachable · individual video unverified"}),h("button",{type:"button",class:"lk",onclick:()=>openUnit(r.id)},"Open unit")))));
   if(current && current.history.length) {
     out.push(dnFold("Prior watch records (not current outages)",current.history.length,
       "These are the email watch's saved checks, not active outages. Only Fleet health is current.",

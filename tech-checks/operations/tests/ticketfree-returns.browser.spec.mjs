@@ -50,7 +50,8 @@ async function chooseReturn(page,name='Spotter 257HDC2',index=0){await page.getB
 async function swap(page){await open(page);await page.getByRole('button',{name:'Swap equipment',exact:true}).click();await chooseUsed(page);await chooseReturn(page);}
 async function pickup(page){await open(page);await page.getByRole('button',{name:'Pick up equipment',exact:true}).click();await chooseReturn(page);}
 async function asIT(page){await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();await page.evaluate(async()=>{setIdentity('it');show('it');await import('/tech-checks/it-daily-host.js');});await page.getByRole('button',{name:/Returned by Service.*Check In/}).click();}
-const checks=['Physical condition','Accessories and mounting','Batteries','SD cards','Camera / electronics','Power functions'];
+// One set of words with the handoff desk: each condition is a plain question, answered Pass or Problem.
+const checks=['Does the unit look OK? No damage?','Are the mounts and accessories all there?','Are the batteries OK?','Are the SD cards OK?','Do the camera and electronics work?','Does it power on and run?'];
 async function intake(page,disposition='ready'){for(const label of checks)await page.getByRole('combobox',{name:label,exact:true}).selectOption('true');await page.getByRole('checkbox',{name:'I have physically received and verified this unit.'}).check();await page.getByRole('combobox',{name:'Inventory destination'}).selectOption(disposition);}
 const writes=()=>returnFixture.calls.filter(c=>c.name==='submit_techcheck_ticketfree_return_batch_v1');
 
@@ -130,7 +131,7 @@ test('unmatched truck equipment goes to IT identity review and never silently be
 
 test('failed inspection remains repair-held and requires an explanation',async({page})=>{
  await setup(page);await pickup(page);await addPhoto(page);await page.getByRole('button',{name:'Save pickup',exact:true}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');await asIT(page);await page.getByRole('button',{name:'Receive & inspect',exact:true}).click();await intake(page);
- await page.getByRole('combobox',{name:'Power functions',exact:true}).selectOption('false');await addPhoto(page);await page.getByRole('button',{name:'Complete IT check-in'}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('must go to repair');await page.getByRole('combobox',{name:'Inventory destination'}).selectOption('repair');await addPhoto(page);await page.getByRole('button',{name:'Complete IT check-in'}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('Describe');await page.getByLabel('Notes',{exact:true}).fill('Power failure');await addPhoto(page);await page.getByRole('button',{name:'Complete IT check-in'}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('Needs repair');
+ await page.getByRole('combobox',{name:checks[5],exact:true}).selectOption('false');await addPhoto(page);await page.getByRole('button',{name:'Complete IT check-in'}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('must go to repair');await page.getByRole('combobox',{name:'Inventory destination'}).selectOption('repair');await addPhoto(page);await page.getByRole('button',{name:'Complete IT check-in'}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('Describe');await page.getByLabel('Notes',{exact:true}).fill('Power failure');await addPhoto(page);await page.getByRole('button',{name:'Complete IT check-in'}).click();await expect(page.locator('.cos-ticketfree-status')).toContainText('Needs repair');
 });
 
 test('lost save response retains original IDs and retries from the simple screen once',async({page})=>{
@@ -217,7 +218,7 @@ test('IT Start over clears intake answers and evidence without altering the queu
  await asIT(page);await page.getByRole('button',{name:'Receive & inspect',exact:true}).click();
  await intake(page);await page.getByRole('textbox',{name:'Notes',exact:true}).fill('Draft only');await addPhoto(page);
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Start over',exact:true}).click();
- await expect(page.getByRole('combobox',{name:'Physical condition'})).toHaveValue('');
+ await expect(page.getByRole('combobox',{name:checks[0],exact:true})).toHaveValue('');
  await expect(page.getByRole('combobox',{name:'Inventory destination'})).toHaveValue('');
  await expect(page.getByRole('textbox',{name:'Notes',exact:true})).toHaveValue('');
  await expect(page.getByText('0 photo(s) in this draft',{exact:true})).toBeVisible();
@@ -300,13 +301,15 @@ test.describe('One question at a time on phones',()=>{
  test('IT intake shows a single condition at a time, sends failures to repair and retains the unit on Back',async({page})=>{
   await reviewedPickup(page);await tap(page,'Save pickup');await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
   await asIT(page);await tap(page,'Receive & inspect');await heading(page,'Have you physically received this unit?');await tap(page,'Yes, I have the unit');
-  for(const label of checks){
-   await heading(page,'Did this check pass?');
-   await expect(page.locator('.cos-ticketfree-section small').first()).toHaveText('Sniper 176 · '+label);
-   await tap(page,label==='Power functions'?'Issue found':'Pass / not applicable');
+  for(const [index,label] of checks.entries()){
+   // the question is the heading, with how many are left; two big answers side by side, and a tap goes on
+   await heading(page,label);
+   await expect(page.locator('.cos-ticketfree-section small').first()).toHaveText('Sniper 176 · check '+(index+1)+' of 6');
+   await expect(page.locator('.cos-return-two').getByRole('button')).toHaveText(['Pass','Problem']);
+   await tap(page,index===5?'Problem':'Pass');
   }
   await expect(page.getByRole('button',{name:'Ready Shop inventory',exact:true})).toHaveCount(0);
-  await tap(page,'Back');await expect(page.getByRole('button',{name:'Issue found'})).toHaveAttribute('aria-pressed','true');await tap(page,'Issue found');
+  await tap(page,'Back');await expect(page.getByRole('button',{name:'Problem',exact:true})).toHaveAttribute('aria-pressed','true');await tap(page,'Problem');
   await tap(page,'Needs repair');await tap(page,'Continue');await expect(page.locator('.cos-ticketfree-status')).toContainText('Describe the problem');
   await page.getByLabel('Notes',{exact:true}).fill('Power failed on the bench');await tap(page,'Continue');await tap(page,'Continue');
   await expect(page.locator('.cos-ticketfree-status')).toContainText('at least one photo');await addPhoto(page);await tap(page,'Continue');await tap(page,'Complete IT check-in');
@@ -337,10 +340,10 @@ test.describe('One question at a time on phones',()=>{
  test('an unmatched unused truck unit stays in identity review after restarting intake',async({page})=>{
   await setup(page);await open(page);await tap(page,'Return unused equipment');await tap(page,'Select Sniper 001');
   await photoAndReview(page);await tap(page,'Save return');await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');
-  await asIT(page);await tap(page,'Receive & inspect');await tap(page,'Yes, I have the unit');await tap(page,'Pass / not applicable');
+  await asIT(page);await tap(page,'Receive & inspect');await tap(page,'Yes, I have the unit');await tap(page,'Pass');
   page.once('dialog',async d=>{expect(d.message()).toContain('Sniper 001');await d.accept()});await tap(page,'Start over');
   await heading(page,'Have you physically received this unit?');await tap(page,'Yes, I have the unit');
-  for(const check of checks)await tap(page,'Pass / not applicable');
+  for(const check of checks){await heading(page,check);await tap(page,'Pass');}
   await expect(page.getByRole('button',{name:'Ready Shop inventory',exact:true})).toHaveCount(0);
   await tap(page,'Unit ID review');await tap(page,'Continue');await addPhoto(page);await tap(page,'Continue');await tap(page,'Complete IT check-in');
   await expect(page.locator('.cos-ticketfree-status')).toContainText('Unit ID review');
@@ -359,4 +362,19 @@ test('empty IT returns explain both paths and open the existing handoff flow wit
  await dialog.getByRole('button',{name:'Find an earlier IT handoff',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>window.openedReturnKind)).toBe('return');
  expect(await page.evaluate(()=>returnFixture.calls.filter(c=>/^(submit|receive)_/.test(c.name)))).toHaveLength(0);
+});
+
+// One door for a unit that came back (24 Dec 2026): IT sees what Service sent back, and a unit that is not on the list is found from there.
+test('IT queue with a return waiting still offers the handoff lookup for a unit that is not on the list',async({page})=>{
+ await page.setViewportSize({width:1024,height:900});
+ await setup(page);await pickup(page);await addPhoto(page);await page.getByRole('button',{name:'Save pickup',exact:true}).click();
+ await expect(page.locator('.cos-ticketfree-status')).toContainText('1 unit(s) sent');await asIT(page);
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByRole('button',{name:'Receive & inspect',exact:true})).toBeVisible();
+ await expect(dialog.getByText('No equipment is waiting for IT check-in.')).toHaveCount(0);
+ await page.evaluate(()=>window.addEventListener('techcheck:start-job',e=>window.openedReturnKind=e.detail.kind,{once:true}));
+ await dialog.getByRole('button',{name:'Not on this list? Find the handoff',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>window.openedReturnKind)).toBe('return');
+ await expect(dialog).toBeHidden();
+ expect(await page.evaluate(()=>returnFixture.calls.filter(c=>/^receive_/.test(c.name)))).toHaveLength(0);
 });

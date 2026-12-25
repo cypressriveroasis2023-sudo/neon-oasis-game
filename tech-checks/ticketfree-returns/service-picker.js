@@ -1,4 +1,5 @@
 import {phoneReturnView,serviceReturnSteps} from './phone-steps.js';
+import {cosIcon} from '../cos-look/icons.js';
 import {selectionKey,itemName,itemReason,reasonLabel,selectItem,cataloguePage} from './batch-model.js?v=simple-20261020';
 const node=(tag,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;};
 const button=(text,fn,cls='')=>{const b=node('button',text,cls);b.type='button';b.onclick=fn;return b;};
@@ -34,8 +35,8 @@ export function servicePicker(root,{data,draft,save,redraw,appendEvidence,append
  }
  if(step==='home'){
   fields.append(node('h2','What are you doing?'));
-  for(const [value,title,description,icon]of [['swap','Swap equipment','Replace a unit at a site','⇄'],['pickup','Pick up equipment','Bring a unit back','↓']]){
-   const b=button('',()=>begin(value),'cos-simple-action');b.setAttribute('aria-label',title);b.append(node('span',icon,'cos-simple-icon'),node('strong',title),node('small',description));fields.append(b);
+  for(const [value,title,description,icon]of [['swap','Swap equipment','Replace a unit at a site','swaps'],['pickup','Pick up equipment','Bring a unit back','bringBack']]){
+   const b=button('',()=>begin(value),'cos-simple-action');b.setAttribute('aria-label',title);b.append(cosIcon(icon,'cl-ico cos-simple-ico'),node('strong',title),node('small',description));fields.append(b);
   }
   fields.append(button('Return unused equipment',()=>begin('truck_return'),'cos-simple-unused'));
   if(draft.items.length)fields.append(button('Continue selected equipment',()=>{draft.simpleStep='form';render();}));
@@ -109,7 +110,7 @@ export function servicePicker(root,{data,draft,save,redraw,appendEvidence,append
    const pair=node('div','','cos-simple-pair'),reason=item?itemReason(item):mode;
    if(reason==='swap'){
     const key=item?.usedKey||(!item?draft.pendingUsedKey:''),used=data.truck.find(t=>key&&t.equipment_key===key);
-    pair.append(selection('I installed from my truck',used,'used',item),node('div','⇅','cos-simple-arrow'));
+    pair.append(selection('I installed from my truck',used,'used',item),(()=>{const arrow=node('div','','cos-simple-arrow');arrow.append(cosIcon('swaps','cl-ico cos-simple-ico-small'));return arrow;})());
    }
    pair.append(selection('I am bringing back',item,'returned',item));
    if(reason==='swap'){

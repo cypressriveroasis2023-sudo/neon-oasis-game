@@ -23,7 +23,7 @@ const avig = (device, unit, number, port) => ({
   url:storage+'avigilon/'+device+'-'+port+'.jpg?token=fixture',
 });
 
-async function setup(page, {alibi=false, denied=false, mismatch=false, recon=false, backup=false, degraded=false, four=false, automatic=''}={}) {
+async function setup(page, {alibi=false, denied=false, mismatch=false, recon=false, backup=false, degraded=false, four=false, outage=false, automatic=''}={}) {
   const unit = recon ? 'RII010' : alibi ? 'HELIOS 012' : 'CAMV 013';
   const shop=automatic==='shop', held=automatic==='held';
   const rows = [{
@@ -33,6 +33,7 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
   }];
   // Auto-refresh is allowed only for an exact, eligible Field link. Keep the
   // legacy fixture unchanged so manual actions still have independent coverage.
+  if(outage){ Object.assign(rows[0],{state:'RED',online:0,offline:1,down:[{name:'Avigilon check',status:'offline'}],directCheck:{status:'offline',at:fresh,confirmed:true}}); rows[0].cameraList[0].status='offline'; }
   const options={};
   if (automatic) {
     const record=rows[0], n=shop?0:1;
@@ -73,7 +74,7 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
     first.at=new Date(Date.parse(fresh)-4*3600000).toISOString();
     second.url=null;
   }
-  const alarm = {...first,src:'watchful',port:0,url:storage+'watchful/901-abcdef01-1-'+Date.parse(fresh)/1000+'.jpg?token=fixture'};
+  const alarm = {...first,at:outage?new Date(Date.parse(fresh)-5*86400000).toISOString():fresh,src:'watchful',port:0,url:storage+'watchful/901-abcdef01-1-'+Date.parse(fresh)/1000+'.jpg?token=fixture'};
   const detector = {id:701,device:'A1',name:'Detector 1',unit:'RII010 - Fixture yard',kind:'routine',at:fresh};
   server.recons=[{...detector,device:'B1',unit:'RII0100 - Fixture yard',id:700},detector];
   const camera = {
@@ -134,7 +135,7 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
   await expect.poll(()=>inBoard(host,root=>!!root.querySelector('#tiles .t-up'))).toBe(true);
   if (automatic) await expect(host).toHaveAttribute('data-cos-board','official');
   // Since 19 Dec a unit in review with the same A# keeps its camera reading, so a held Helios reads Up (still in review).
-  await click(host,shop?'#shoprow .mini':'#tiles .t-up');
+  await click(host,shop?'#shoprow .mini':outage?'#tiles .t-down':'#tiles .t-up');
   await expect.poll(()=>inBoard(host,root=>root.querySelector('#list .row .name')?.textContent)).toBe(recon?'RII-010':alibi?'Helios 012':'CAM V 013');
   await inBoard(host,root=>root.querySelector('#list .row').scrollIntoView({block:'center'}));
   return {host,server,state};
@@ -489,11 +490,15 @@ test('Watchful backup refresh uses port zero and selects the exact returned dire
   await expect.poll(()=>width(host,picture)).toBe(160);
   const source=()=>inBoard(host,root=>root.querySelector('#unitPicture .pic-source').textContent);
   expect(await source()).toMatch(/watchful alarm/i);
+  expect(await inBoard(host,root=>root.querySelector("#unitPicture").textContent)).toContain("Historical alarm image — not live video or outage duration.");
+  expect(await inBoard(host,root=>root.querySelector("#panel .phead .pill").textContent)).toContain("video unverified");
+  expect(await inBoard(host,root=>root.querySelector("#panel .diag").textContent)).toContain("Live video and recording");
   expect(server.shots).toEqual([]);
   await click(host,refresh);
   await expect.poll(()=>width(host,picture)).toBe(224);
   expect(server.shots).toEqual([{action:'avsnap',device:901,port:0}]);
   expect(await source()).toMatch(/video wall/i);
+  expect(await inBoard(host,root=>root.querySelector("#unitPicture").textContent)).toContain("Direct still image only — not proof of recording or all cameras.");
   expect(await inBoard(host,root=>root.querySelector('#unitPicture select').selectedOptions[0].text)).toBe('Camera 2');
   await click(host,'#panel .close');
   await expect.poll(()=>width(host,preview)).toBe(224);
@@ -536,4 +541,18 @@ test('CAM V pictures explain a Field hold and never retry it as a manual request
   expect(server.shots).toEqual([{action:'avsnap',device:901,port:1400,auto:true,pid:'2000012'}]);
   expect(await width(host,picture)).toBe(160);
   expect(state.errors).toEqual([]);
+});
+
+
+test('confirmed Avigilon outage keeps five-day alarm age separate from the endpoint check',async ({page})=>{
+ const {host,server}=await setup(page,{backup:true,outage:true});
+ await click(host,'#list .row');
+ await expect.poll(()=>width(host,picture)).toBe(160);
+ expect(await age(host)).toContain('5 d ago');
+ const txt=await inBoard(host,root=>root.querySelector('#panel').textContent);
+ expect(txt).toContain('Historical alarm image — not live video or outage duration.');
+ expect(txt).toContain('Last endpoint contact');
+ expect(txt).toContain('Latest failed endpoint check');
+ expect(txt).toContain('Individual video is unverified');
+ expect(server.shots).toEqual([]);
 });
