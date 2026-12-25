@@ -19,10 +19,10 @@ export function parseWall(v: any): WallCamera[] | null {
       lastThumb: pic(c.lastThumb), lastThumbAt: s(c.lastThumbAt, 40)}] : []);
 }
 
-async function call(body: Record<string, unknown>, fetcher: typeof fetch, token?: string | null) {
+async function call(body: Record<string, unknown>, fetcher: typeof fetch, token?: string | null, address = URL_) {
   const access = token === undefined ? await readParentAccessToken() : token;
   if (!access) return {status: 401, json: null as any};
-  const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'});
+  const response = await fetcher(address, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'});
   return {status: response.status, json: await response.json().catch(() => null)};
 }
 
@@ -38,24 +38,27 @@ export async function readWall(fetcher: typeof fetch = fetch, token?: string | n
 type PictureResult = {ok: true; url: string; takenAt: string} | {ok: false; error: string; skipped?: boolean; unverified?: boolean; denied?: boolean; uncertain?: boolean};
 
 // Manual calls retain their existing body. A timed capture must target one camera on a verified A#.
-async function pictureCall(body: Record<string, number | string>, fetcher: typeof fetch, token?: string | null, autoPid?: string) {
-  if (autoPid === undefined) return call(body, fetcher, token);
+async function pictureCall(body: Record<string, number | string>, fetcher: typeof fetch, token?: string | null, autoPid?: string, address = URL_) {
+  if (autoPid === undefined) return call(body, fetcher, token, address);
   if (!/^[1-9][0-9]{0,14}$/.test(autoPid) || body.port === 0) return {status: 409, json: null};
   const signal = AbortSignal.timeout(38000);
-  return call({...body, auto: true, pid: autoPid}, (url, init) => fetcher(url, {...init, signal}), token);
+  return call({...body, auto: true, pid: autoPid}, (url, init) => fetcher(url, {...init, signal}), token, address);
 }
 
 /** A fresh picture now (takes a few seconds; the camera gives one live session). */
 export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, token?: string | null, autoPid?: string): Promise<PictureResult> {
+  return snapAt({action: 'snap', camera_id: cameraId}, cameraId, '', URL_, fetcher, token, autoPid);
+}
+async function snapAt(body: Record<string, number | string>, id: number, folder: string, address: string, fetcher: typeof fetch, token?: string | null, autoPid?: string): Promise<PictureResult> {
   try {
-    const r = await pictureCall({action: 'snap', camera_id: cameraId}, fetcher, token, autoPid);
+    const r = await pictureCall(body, fetcher, token, autoPid, address);
     if (autoPid !== undefined && r.status === 409) return {ok:false, skipped:true, unverified:true, error:'Field camera not verified.'};
     if (autoPid !== undefined && r.status === 204) return {ok: false, skipped: true, error: ''};
     if (r.status === 401 || r.status === 403) return {ok: false, denied: true, error: 'Check your COS sign-in and camera access.'};
     const url = pic(r.json?.url);
     if (r.status === 200 && url) {
       const takenAt = s(r.json?.takenAt, 40);
-      if (r.json.id !== cameraId || new URL(url).pathname !== '/storage/v1/object/sign/camera-wall/' + cameraId + '.mp4')
+      if (r.json.id !== id || new URL(url).pathname !== '/storage/v1/object/sign/camera-wall/' + folder + id + '.mp4')
         return {ok: false, error: 'The picture did not match this camera.'};
       if (!takenAt || !/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:?\d{2})$/.test(takenAt) || !Number.isFinite(Date.parse(takenAt)))
         return {ok: false, error: 'The picture time could not be verified.'};
@@ -63,6 +66,32 @@ export async function snapWall(cameraId: number, fetcher: typeof fetch = fetch, 
     }
     return {ok: false, error: s(r.json?.error) || 'No picture came back (HTTP ' + r.status + ').'};
   } catch { return {ok: false, uncertain:true, error: 'The video wall could not be reached.'}; }
+}
+
+/* Cameras 2 to 4 behind a recorder (James, 24 Dec 2026: "i want the nvr units to show all 4 cameras like the other do on
+   cos in the camera card when opend up"). COS lists a recorder as one device, so the wall keeps its camera 1; Tech Check's
+   cos-nvr-pictures keeps the others, for the unit card only. id = 1,000,000 + recorder x 100 + channel, as on the Camera Desk. */
+const NVR_URL = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-nvr-pictures?forceFunctionRegion=us-east-1';
+export type NvrCamera = WallCamera & {recorder: number; channel: number};
+export const nvrPictureId = (recorder: number, channel: number) => 1_000_000 + recorder * 100 + channel;
+const nvrChannel = (recorder: unknown, channel: unknown) => Number.isSafeInteger(recorder) && (recorder as number) > 0 && [2, 3, 4].includes(channel as number);
+export async function readNvrs(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: NvrCamera[]} | {ok: false; status: number}> {
+  try {
+    const r = await call({action: 'read'}, fetcher, token, NVR_URL);
+    if (r.status !== 200) return {ok: false, status: r.status};
+    const rows = parseWall(r.json);
+    if (!rows) return {ok: false, status: 502};
+    const raw = new Map((r.json.cameras as any[]).map(c => [c?.id, c]));
+    return {ok: true, data: rows.flatMap(row => {
+      const {recorder, channel} = raw.get(row.id) || {};
+      return nvrChannel(recorder, channel) && row.id === nvrPictureId(recorder, channel) ? [{...row, recorder, channel}] : [];
+    })};
+  } catch { return {ok: false, status: 0}; }
+}
+/** A fresh picture now from one camera behind a recorder: the same answer and checks as snapWall. */
+export async function snapNvr(recorder: number, channel: number, fetcher: typeof fetch = fetch, token?: string | null, autoPid?: string): Promise<PictureResult> {
+  if (!nvrChannel(recorder, channel)) return {ok: false, error: 'Choose a camera on this recorder.'};
+  return snapAt({action: 'snap', recorder, channel}, nvrPictureId(recorder, channel), 'nvr/', NVR_URL, fetcher, token, autoPid);
 }
 
 // Masking must read the bytes belonging to this capture. The server replaces <id>.mp4 in place,
