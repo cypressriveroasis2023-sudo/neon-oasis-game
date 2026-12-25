@@ -198,13 +198,31 @@ export async function loadReconPicture(eventId: number, fetcher: typeof fetch = 
    snapshot of the camera like all the others on the video wall"). Each camera of each Sniper and CAM V, a still picture the
    server takes with the stored Avigilon login; read only at the camera. */
 export type AvPic = {device: number; unit: string; port: number; camera: string; at: string; url: string | null; skip: string | null; src: 'direct' | 'watchful'};
-export async function readAvigs(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: AvPic[]} | {ok: false; status: number}> {
+export type AvCandidateEvidence={port:number;status:string;lastAttemptAt:string|null;lastSavedAt:string|null;savedStillWithin30Minutes:boolean};
+export type AvUnitCoverage={productId:string;device:number;unit:string;candidates:AvCandidateEvidence[];savedStillWithin30Minutes:boolean;everSavedStill:boolean};
+export type AvCoverage={checkedAt:string;units:AvUnitCoverage[]};
+export function parseAvCoverage(value:any):AvCoverage|null {
+  if(!value?.ok||value.candidatePortsOnly!==true||value.liveVideoVerified!==false||value.recordingVerified!==false||
+    !Number.isFinite(Date.parse(value.checkedAt))||!Array.isArray(value.units))return null;
+  const units:AvUnitCoverage[]=value.units.flatMap((u:any)=>{
+    if(!Number.isSafeInteger(u?.device)||u.device<=0||!/^\d+$/.test(String(u?.productId??''))||typeof u.unit!=='string'||!Array.isArray(u.candidates))return [];
+    const candidates=u.candidates.flatMap((c:any)=>{
+      if(![1400,1500,1600,1700,1800,1900].includes(c?.port)||typeof c.status!=='string')return [];
+      const stamp=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v))?v:null;
+      return [{port:c.port,status:c.status.slice(0,40),lastAttemptAt:stamp(c.lastAttemptAt),lastSavedAt:stamp(c.lastSavedAt),savedStillWithin30Minutes:c.savedStillWithin30Minutes===true}];
+    });
+    if(candidates.length!==6||new Set(candidates.map((c:AvCandidateEvidence)=>c.port)).size!==6)return [];
+    return [{productId:String(u.productId),device:u.device,unit:u.unit.slice(0,80),candidates,savedStillWithin30Minutes:u.savedStillWithin30Minutes===true,everSavedStill:u.everSavedStill===true}];
+  });
+  return {checkedAt:value.checkedAt,units:units.slice(0,500)};
+}
+export async function readAvigs(fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true; data: AvPic[];coverage:AvCoverage|null} | {ok: false; status: number}> {
   try {
     const r = await call({action: 'avigs'}, fetcher, token);
     if (r.status !== 200 || !Array.isArray(r.json?.avigs)) return {ok: false, status: r.status};
     const data = (r.json.avigs as any[]).flatMap((x): AvPic[] => Number.isInteger(x?.device) && Number.isInteger(x?.port) && typeof x?.unit === 'string'
       ? [{device: x.device, unit: x.unit.slice(0, 80), port: x.port, camera: s(x.camera, 40) || 'Camera', at: s(x.at, 40) || '', url: pic(x.url), skip: s(x.skip, 40), src: x.src === 'watchful' ? 'watchful' : 'direct'}] : []).slice(0, 600);
-    return {ok: true, data};
+    return {ok: true, data,coverage:parseAvCoverage(r.json.coverage)};
   } catch { return {ok: false, status: 0}; }
 }
 
