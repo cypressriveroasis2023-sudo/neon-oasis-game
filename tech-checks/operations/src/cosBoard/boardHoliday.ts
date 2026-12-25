@@ -110,9 +110,12 @@ export function makeHoliday(dep){
     const w = holidayWords(x);
     d.el.hidden = false;
     d.el.className = 'box hol' + (w.tone ? ' t-' + w.tone : '');
+    const cv=x.coverage;
+    const VERIFIED=cv?.complete && cv.targets.length>0 && cv.targets.every(t=>t.state==='verified') && !cv.unknown.length && !cv.manual.length;
+    if(x.state==='on' && !VERIFIED){w.title='Holiday schedule needs verification';w.tag={text:'Readback incomplete',tone:'warn'};}
+    if((x.state==='back'||x.state==='between') && !(cv?.complete && cv.targets.length>0 && cv.targets.every(t=>t.state==='restored') && !cv.unknown.length && !cv.manual.length)){w.title='Normal schedule needs verification';w.tag={text:'Restoration unverified',tone:'warn'};}
     const kids = [h('h3', {text: 'Holiday schedule'}),
       h('div', {class: 'hol-head'}, h('span', {class: 'hol-title', text: w.title}), w.tag ? h('span', {class: 'hol-tag ' + (w.tag.tone || ''), text: w.tag.text}) : null)];
-    const cv=x.coverage;
     if(cv){
       const count=cv.targets.filter(t=>t.state==='verified').length;
       const good=cv.complete && cv.targets.length && count===cv.targets.length && !cv.unknown.length && !cv.manual.length;
@@ -131,8 +134,8 @@ export function makeHoliday(dep){
       h('li', {class: i === x.current ? 'now' : win.done ? 'done' : null},
         h('span', {class: 'w-name', text: win.name}), h('span', {class: 'w-when', text: holWhen(win.startAt) + ' – ' + holWhen(win.endAt)}),
         h('span', {class: 'hol-tag ' + (i === x.current ? 'on' : ''), text: i === x.current ? 'Now' : win.done ? 'Done' : i === x.next ? 'Next' : 'Later'})))));
-    if(x.cameras.length) kids.push(h('ul', {class: 'hol-cams', 'aria-label': 'Cameras on this holiday'}, ...x.cameras.map(c => {
-      const s = holidayCamera(c, x.state);
+    if(!cv && x.cameras.length) kids.push(h('ul', {class: 'hol-cams', 'aria-label': 'Cameras on this holiday'}, ...x.cameras.map(c => {
+      const s = holidayCamera(c, x.state); if(s.tone==='on') s.tone='off';
       return h('li', null, h('span', {class: 'c-name', text: c.name}), h('span', {class: 'c-state ' + s.tone, text: s.text}), s.why ? h('span', {class: 'c-why', text: s.why}) : null);
     })));
     if(x.others) kids.push(h('p', {class: 'hol-note', text: x.others + ' other camera' + (x.others === 1 ? '' : 's') + ' on this unit keep their normal hours.'}));

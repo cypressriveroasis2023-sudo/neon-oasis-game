@@ -8,7 +8,7 @@ const counts=(o={})=>({sites:84,sent:0,left_out:5,answered:0,waiting:84,closed:0
 const H=(o)=>({label:'memorial_day_2027',name:'Memorial Day',holiday_date:'2027-05-31',start_local:'2027-05-30T18:00:00',end_local:'2027-06-01T07:00:00',send_on:'2027-05-10',reminder_on:'2027-05-24',answer_by:'2027-05-26',
   status:'planned',legacy:false,cameras_on:true,prepared_at:null,notified_ready_at:null,approved_by:null,approved_at:null,sent_at:null,reminded_at:null,apply_report_at:null,restore_report_at:null,window_text:'Sun May 30, 6:00 PM through Tue Jun 1, 7:00 AM',notes:null,counts:counts(),...o});
 
-async function mount(page,{holidays,role='owner',legacySites=null,calendarSites=null,approveNote=''}={}) {
+async function mount(page,{holidays,role='owner',legacySites=null,calendarSites=null,coverage=null,approveNote=''}={}) {
   const state={errors:[],cal:[],camsOn:false,checks:0,putback:{},stage:0};
   page.on('pageerror',error=>state.errors.push(error.message));
   let list=holidays??[
@@ -46,7 +46,7 @@ async function mount(page,{holidays,role='owner',legacySites=null,calendarSites=
             watchful:g>=2?{action:'added',at:'2026-12-20T18:05:00Z'}:null,cameras:g>=3?{total:3,on:3,back:g>=4?3:0}:null};
           return route.fulfill({headers,json:{ok:true,holiday:h,sites:[site],cameras:{on:true,some:true,switches:[]},check:null,putbacks:{}}});}
         const shownSites=(h?.legacy?(legacySites??[]):sites).map(x=>state.putback[x.site]?{...x,answer:{...x.answer,choice:'normal',text:'Put back to normal in COS'}}:x);
-        return route.fulfill({headers,json:{ok:true,holiday:h,sites:shownSites,cameras,check,putbacks}});}
+        return route.fulfill({headers,json:{ok:true,holiday:h,sites:shownSites,cameras,check,putbacks,coverage}});}
       if(body.action==='putback'){state.putback[body.site]=1;return route.fulfill({headers,json:{ok:true,units:1}});}
       if(body.action==='cameras'){state.camsOn=body.on;return route.fulfill({headers,json:{ok:true,on:body.on}});}
       if(body.action==='check'){state.checks=1;return route.fulfill({headers,json:{ok:true,started:3}});}
@@ -325,5 +325,27 @@ test('a practice run: one test site, the Owner\u2019s phone, the lab unit, step 
   expect(state.cal.filter(b=>['save','test','putback','cameras'].includes(b.action))).toEqual([]);
   await expect(cal.getByRole('button',{name:'Run a practice'})).toBeVisible();
   await fits(app);
+  expect(state.errors).toEqual([]);
+});
+
+test('active holiday reconciles all target channels and opens the exact exception',async({page},info)=>{
+  const w={start:'2026-12-24T18:00:00',end:'2026-12-26T07:00:00'},at='2026-12-24T23:31:00Z';
+  const evidence=(unit,fail)=>({phase:'active',window:w,watchful:{matched:true,at,reason:'Exact calendar readback'},complete:true,unknown:[],manual:[],targets:[1,2,3,4].map(channel=>({key:unit+':'+channel,unit,name:unit+' · camera '+channel,channel,state:channel===fail?'attention':'verified',reason:channel===fail?'Signal timed out':'Readback saved',verified_at:at,restored_at:null}))});
+  const s=(site,unit,fail)=>({site,status:'sent',contacts:[],sent_at:at,note:null,units:[unit],answer:{choice:'closed_christmas',text:'Closed Christmas',by:'Synthetic',at},own:null,watchful:{action:'kept',at},cameras:{total:4,on:4,back:0},coverage:evidence(unit,fail)});
+  const legacySites=[s('ACE Spring','SPOTTER 232',0),s('Atlas','SPOTTER 268',3)];
+  const coverage={expected:8,verified:7,attention:1,pending:0,restored:0,unknownUnits:0,manualUnits:0,sitesComplete:1,sitesNotComplete:1,source_complete:true};
+  const {app,state}=await mount(page,{legacySites,coverage});
+  await app.getByRole('button',{name:/Christmas and New Year/}).first().click();
+  const card=app.locator('.hcal-card').first();
+  await expect(card.locator('.hcal-coverage')).toContainText('7 + 1 + 0 + 0 = 8 known channels.');
+  await card.locator('.hcal-sites summary').filter({hasText:'ACE Spring'}).click();
+  await expect(card.getByText('✓ CAMERAS CHANGED & VERIFIED')).toBeVisible();
+  await expect(card.getByText('✓ MATCHES WATCHFUL HOLIDAY WINDOW')).toBeVisible();
+  await card.getByRole('button',{name:'Atlas · 1 channels need attention'}).click();
+  await expect(card.getByText('VERIFICATION INCOMPLETE')).toBeVisible();
+  await expect(card.getByText('Needs attention · Signal timed out')).toBeVisible();
+  await fits(app);
+  await page.screenshot({path:info.outputPath('holiday-verification.png'),fullPage:true});
+  expect(state.cal.every(c=>['list','detail'].includes(c.action))).toBe(true);
   expect(state.errors).toEqual([]);
 });

@@ -11,7 +11,8 @@ const key = (id: unknown, ch: number) => String(id) + ":" + ch;
 const activeRecord = (d: Row) => d.activation_state === "active" && d.monitoring_enabled === true && !d.do_not_use;
 const recorder = (d: Row) => /^ALI-NR/i.test(String(d.device_model ?? ""));
 const direct = (d: Row) => d.source === "vigilant_control_center" && d.device_type === "IPC";
-const badOutcomes = new Set(["held","failed","unreachable","login_failed","login_skipped","not_verified","written_NOT_verified","not_reached","not_attempted","login_wait","login_gave_up"]);
+export const BAD_OUTCOMES = ["held","failed","unreachable","login_failed","login_skipped","not_verified","written_NOT_verified","not_reached","not_attempted","login_wait","login_gave_up"];
+const badOutcomes = new Set(BAD_OUTCOMES);
 const channelOfEvent = (e: Row) => {const m = /^channel (\d+)(?:[:;]|\b)/i.exec(String(e.detail ?? "")); return m ? Number(m[1]) : null;};
 
 export function reconcileSite(h: Row, site: Row, own: Row | null, data: {plans: Row[]; devices: Row[]; roster: Row[]; watchful: Row[]; events: Row[]; bindings: Row[]; complete: boolean; duplicateUnits: Set<string>; now: number}) {
@@ -19,6 +20,7 @@ export function reconcileSite(h: Row, site: Row, own: Row | null, data: {plans: 
   if (!choice || choice === "normal" || site.status === "removed") return null;
   const wins = windowsFor(h, choice, own).map(w => ({...w, s: centralMs(w.start), e: centralMs(w.end)})).filter(w=>Number.isFinite(w.s) && w.e>w.s);
   const now = data.now;
+  const approvedAt = Math.max(0, ...[site.answer?.at, own?.created_at, h.approved_at].map(when).filter(Number.isFinite));
   const current = wins.find(w=>now>=w.s-30*60000 && now<w.e);
   const prior = [...wins].reverse().find(w=>w.e<=now);
   const future = wins.find(w=>w.s-30*60000>now);
@@ -64,10 +66,10 @@ export function reconcileSite(h: Row, site: Row, own: Row | null, data: {plans: 
     for(const [k,{d,ch,p}] of candidates) {
       if(seen.has(k)) {unknown.push({unit,reason:"Duplicate camera/channel identity."});continue;} seen.add(k);
       const a=when(p?.applied_at), r=when(p?.restored_at), earlier=w ? w.s-30*60000 : Infinity;
-      const activeProof=!!p && p.applied_verified===true && a>=earlier && a<w!.e && (!Number.isFinite(r)||r<a) && a<=now;
+      const activeProof=!!w && !!p && p.applied_verified===true && a>=Math.max(earlier,approvedAt) && a<w!.e && (!Number.isFinite(r)||r<a) && a<=now;
       const restoreProof=!!p && p.restored_verified===true && !!w && Number.isFinite(r) && r>=w.e && r>=a && r<=now;
       const failure = data.events.find(e=>Number(e.camera_device_id)===Number(d.id) && e.unit_key===unit && (ch===0 || channelOfEvent(e)===ch || channelOfEvent(e)===null) && badOutcomes.has(e.outcome) && when(e.observed_at)>Math.max(Number.isFinite(a)?a:0, Number.isFinite(r)?r:0,earlier) && when(e.observed_at)<=now);
-      let state:TargetState="attention", reason="No saved exact schedule readback for this holiday window.";
+      let state:TargetState="attention", reason="No saved 24/7 schedule readback since the current approved window.";
       if(phase==="future") {state="pending";reason="Approved window has not started.";}
       else if(failure) reason=String(failure.detail || failure.outcome).slice(0,180);
       else if(phase==="ended" && restoreProof && data.complete){state="restored";reason="Normal schedule readback saved after window ended.";}
