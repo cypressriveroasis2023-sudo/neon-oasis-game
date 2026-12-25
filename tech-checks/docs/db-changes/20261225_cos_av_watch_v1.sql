@@ -84,7 +84,7 @@ revoke all on function app_private.cos_av_notice_v1(bigint,text) from public,ano
 create or replace function app_private.cos_av_watch_collect_v1(p_device bigint default null)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare g app_private.cos_av_watch_gate_v1%rowtype; r record; e record; t timestamptz:=now(); pic timestamptz;
- fresh boolean; answered boolean; down boolean; event_type text; start_at timestamptz; eid bigint; changes int:=0; baseline boolean;
+ fresh boolean; answered boolean; down boolean; event_type text; start_at timestamptz; eid bigint; changes int:=0; baseline boolean; eligible int:=0; exact_answered int:=0; exact_down int:=0; unknown_count int:=0;
 begin
  select * into g from app_private.cos_av_watch_gate_v1 where singleton;
  if g.mode not in ('shadow','active') then return jsonb_build_object('ok',true,'disabled',true); end if;
@@ -99,6 +99,10 @@ begin
   answered:=fresh and r.overall_status='online';
   down:=fresh and r.overall_status='offline' and r.confirmed_outage is true and r.first_failed_at is not null and r.first_failed_at<=r.checked_at
     and (r.identity_since is null or r.first_failed_at>=r.identity_since);
+  eligible:=eligible+1;
+  if answered then exact_answered:=exact_answered+1;
+  elsif down then exact_down:=exact_down+1;
+  else unknown_count:=unknown_count+1; end if;
   -- Only exact, dated endpoint recovery can close an outage. Ack/read_at is unrelated.
   for e in update app_private.cos_av_watch_events_v1 set resolved_at=r.last_recovered_at,resolution='endpoint_recovered_video_unverified'
     where kind='endpoint_outage' and product_id=r.product_id and device_id=r.id and revision=r.revision
@@ -148,7 +152,9 @@ begin
   end if;
  end loop;
  if p_device is null then update app_private.cos_av_watch_gate_v1 set last_sweep_at=t where singleton; end if;
- return jsonb_build_object('ok',true,'newEventsOrRecoveries',changes,'mode',g.mode);
+ return jsonb_build_object('ok',true,'newEventsOrRecoveries',changes,'mode',g.mode,
+  'eligible',eligible,'exactAnswered',exact_answered,'exactDown',exact_down,'unknown',unknown_count,
+  'coverageEmpty',p_device is null and eligible=0);
 end $$;
 revoke all on function app_private.cos_av_watch_collect_v1(bigint) from public,anon,authenticated;
 
@@ -165,10 +171,12 @@ begin
  if av and exists(select from app_private.cos_av_watch_gate_v1 where singleton and mode='active') then
   begin
    perform app_private.cos_av_watch_collect_v1(new.camera_device_id);
+   return new;
   exception when others then
-   raise warning 'Avigilon notification collection failed; independent sweep required.';
+   -- Preserve the existing transition notice if the new collector errors; the independent
+   -- sweep must make the durable episode whole again. Do not fail the health write.
+   raise warning 'Avigilon notification collection failed; using legacy transition fallback; independent sweep required.';
   end;
-  return new;
  end if;
  if src='vigilant_control_center' and prof not in ('sniper','camv') then return new; end if;
  notify_down:=new.overall_status in ('offline','degraded') and newf>=2 and oldf<2;

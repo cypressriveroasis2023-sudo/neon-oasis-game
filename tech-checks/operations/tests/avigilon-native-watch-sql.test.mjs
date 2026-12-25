@@ -10,7 +10,11 @@ await db.exec(readFileSync(new URL('../../docs/db-changes/20261225_cos_av_watch_
 const q=async(s)=>(await db.query(s)).rows;
 const count=async(s)=>Number((await q(s))[0].n);
 await db.exec("update app_private.cos_av_watch_gate_v1 set mode='shadow'");
-await q("select app_private.cos_av_watch_collect_v1(null)");
+const initialSweep=(await q("select app_private.cos_av_watch_collect_v1(null) as result"))[0].result;
+assert.equal(initialSweep.eligible,3);
+assert.equal(initialSweep.exactAnswered,3);
+assert.equal(initialSweep.unknown,0);
+assert.equal(initialSweep.coverageEmpty,false);
 assert.equal(await count("select count(*) n from app_private.cos_av_watch_events_v1 where kind='snapshot_evidence_gap'"),3);
 assert.equal(await count("select count(*) n from public.app_notifications"),0);
 await db.exec("update app_private.cos_av_watch_gate_v1 set mode='active',activated_at=now()-interval '1 hour'");
@@ -37,6 +41,17 @@ await q("select app_private.cos_av_watch_collect_v1(null)");
 assert.equal(await count("select count(*) n from public.app_notifications"),10);
 assert.equal(await count("select count(*) n from app_private.cos_av_watch_events_v1 where kind='endpoint_unknown' and resolved_at is null"),2);
 assert.equal(await count("select count(*) n from app_private.cos_av_watch_notices_v1 v join public.app_notifications n on n.id=v.app_notification_id"),10);
+// A collector failure must not suppress the legacy outage transition or roll back health.
+await change(2,'online','null',false);
+const beforeFallback=await count("select count(*) n from public.app_notifications");
+await db.exec("create or replace function app_private.cos_av_notice_v1(p_event bigint,p_kind text) returns void language plpgsql as $$ begin raise exception 'synthetic notice failure'; end $$");
+await change(2,'offline',"now()-interval '1 second'",true);
+assert.equal(await count("select count(*) n from public.camera_health_current where camera_device_id=2 and overall_status='offline'"),1);
+assert.equal(await count("select count(*) n from public.app_notifications"),beforeFallback+2);
+await db.exec("update app_private.cos_mhelp_field_list set placement='SHOP'");
+const emptySweep=(await q("select app_private.cos_av_watch_collect_v1(null) as result"))[0].result;
+assert.equal(emptySweep.eligible,0);
+assert.equal(emptySweep.coverageEmpty,true);
 console.log('PASS: exact Field scope; non-confirmed/stale/mismatched/Shop excluded; owner+IT notification dedup; recovery distinct; next outage; shadow baseline and unknown separate');
 await db.close();
 
