@@ -35,7 +35,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pullClip, toMp4 } from './live.ts';
 import { avcSize, hevcSize } from './sps.ts';
 import { reconPicture, reconWall } from './recon.ts';
-import { avigilonRun, avigilonSnap, avigilonWallAll } from './avigilon.ts';
+import { avigilonRun, avigilonSnap, avigilonWallAll, avigilonCoverage } from './avigilon.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
 // Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
 // (24 Dec 2026: the camera puller saved Spotter 261 with 6-hour pieces and refused Spotter 315 for a step back in time).
@@ -281,9 +281,15 @@ Deno.serve(async request => {
     // read-only Recon picture list (for checks); never reaches a camera
     if (action === 'recons') return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) });
     if (action === 'recon_pic') { const pic = await reconPicture(db, Number(body.event_id)).catch(() => null); return reply({ ok: !!pic, bytes: pic?.length ?? 0 }); }
-    if (action === 'avigilon') return reply(await avigilonRun(db));
+    if (action === 'avigilon') {
+      try {const result=await avigilonRun(db);return reply(result,result.ok?200:503);}
+      catch {return reply({ok:false,error:'Avigilon snapshot run failed.'},503);}
+    }
+    if (action === 'avcoverage') {
+      try{return reply(await avigilonCoverage(db));}catch{return reply({ok:false,error:'Avigilon snapshot coverage unavailable.'},503);}
+    }
     if (action === 'watchful') return reply(await watchfulRun(db));
-    if (action === 'avigs') return reply({ avigs: (await avigilonWallAll(db, watchfulWall)).map(p => ({ ...p, url: !!p.url })) });
+    if (action === 'avigs') return reply({ avigs: (await avigilonWallAll(db, watchfulWall)).map(p => ({ ...p, url: !!p.url })), coverage: await avigilonCoverage(db).catch(()=>null) });
     const c0 = await cred(); if (!c0) return reply({ ok: false, error: 'no stored camera login' }, 503);
     if (action === 'rotate') {
       try {
@@ -373,8 +379,11 @@ Deno.serve(async request => {
     try { return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) }); }
     catch { return reply({ error: 'The Recon pictures are unavailable right now.' }, 503); }
   }
+  if (action === 'avcoverage') {
+    try{return reply(await avigilonCoverage(db));}catch{return reply({ok:false,error:'Avigilon snapshot coverage unavailable.'},503);}
+  }
   if (action === 'avigs') {
-    try { return reply({ avigs: await avigilonWallAll(db, watchfulWall) }); }
+    try { return reply({ avigs: await avigilonWallAll(db, watchfulWall), coverage: await avigilonCoverage(db).catch(()=>null) }); }
     catch { return reply({ error: 'The Avigilon pictures are unavailable right now.' }, 503); }
   }
   if (action === 'avsnap') {

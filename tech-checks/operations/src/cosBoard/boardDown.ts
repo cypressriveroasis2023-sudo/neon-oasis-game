@@ -255,6 +255,24 @@ export function headline(view, cards){
  *  is the only permitted join to a uniquely linked Fleet row; historical data never supplies current health.
  *  This does not change watch state, monitoring, recovery history or email delivery.
  */
+/** Exact product join to the authorized backend's candidate-port evidence. Never count candidates as cameras. */
+export function avigilonEvidence(product,coverage,nowMs=Date.now()){
+  const stamp=Date.parse(coverage?.checkedAt||"");
+  if(!product||!Number.isFinite(stamp)||stamp>nowMs||nowMs-stamp>35*60000)return null;
+  const rows=coverage.units?.filter(r=>String(r.productId)===String(product))||[];
+  if(rows.length!==1)return null;
+  const row=rows[0], candidates=row.candidates||[];
+  if(candidates.length!==6||new Set(candidates.map(c=>c.port)).size!==6)return null;
+  const saved=candidates.map(c=>Date.parse(c.lastSavedAt||"")).filter(t=>Number.isFinite(t)&&t<=nowMs);
+  const newest=saved.length?Math.max(...saved):0;
+  const recent=newest>0&&nowMs-newest<=30*60000;
+  const counts={};
+  const labels={"no answer":"timed out/no answer","closed":"closed","refused the login":"login refused","unsupported response":"unsupported response","temporary response":"temporary response","save failed":"save failed","never attempted":"not yet attempted","attempted without saved still":"no saved still","unknown response":"unknown"};
+  for(const c of candidates)if(labels[c.status])counts[labels[c.status]]=(counts[labels[c.status]]||0)+1;
+  const outcomes=Object.entries(counts).map(([k,n])=>n+" "+k).join(", ");
+  return {needsCheck:!recent,detail:(recent?"Recent direct JPEG saved":newest?"Last direct JPEG "+span(newest,nowMs)+" ago":"No direct JPEG saved for current binding")+
+    (outcomes?" · Probe candidates: "+outcomes:"")+" · live views and playback unverified."};
+}
 export function currentBoardAlerts(view, boardRows, nowMs = Date.now()){
   if(!Array.isArray(boardRows)) return null;
   const byId=new Map();
@@ -299,7 +317,7 @@ export function currentBoardAlerts(view, boardRows, nowMs = Date.now()){
     const status=!row?"Identity not verified":row.place==="shop"?"In the shop":row.status==="up"?(row.avigilon?"Endpoint reachable — verify video":"Online now"):row.status==="issues"?"Online with camera issues":row.status==="down"?"Down on Fleet":"Current health unknown";
     return {unit:row?.name||item.unit,unitId:row?.id,status,checked:item.lastCheck,old:item.check,customer:item.customerState ? "Saved email state: "+item.customerState.replaceAll("_"," ")+" (delivery not inferred)" : ""};
   });
-  const videoChecks=boardRows.filter(row=>row.place==="field" && row.status==="up" && row.avigilon===true && !!resolve(row.productId) && resolve(row.productId).id===row.id).sort((a,b)=>Number(!!b.routerConflict)-Number(!!a.routerConflict)||a.name.localeCompare(b.name,undefined,{numeric:true}));
+  const videoChecks=boardRows.filter(row=>row.place==="field" && row.status==="up" && row.avigilon===true && !!resolve(row.productId) && resolve(row.productId).id===row.id).sort((a,b)=>Number(!!b.routerConflict)-Number(!!a.routerConflict)||Number(!!b.videoEvidence?.needsCheck)-Number(!!a.videoEvidence?.needsCheck)||a.name.localeCompare(b.name,undefined,{numeric:true}));
   return {videoChecks,cards:current.sort((a,b)=>a.rank-b.rank||a.unit.localeCompare(b.unit,undefined,{numeric:true})),down:down.length,issues:issues.length,unknown:unknown.length,
     recovered:[...new Set(recovered)],shops:[...new Set(shops)],unverified:[...new Set(unverified)],history:oldCards};
 }

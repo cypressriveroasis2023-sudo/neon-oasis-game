@@ -30,7 +30,7 @@ import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardFix';
 import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
-import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords, currentBoardAlerts} from './boardDown';
+import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords, currentBoardAlerts, avigilonEvidence} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
@@ -4772,7 +4772,7 @@ async function loadWall(){
   const denied=r=>r?.status===401 || r?.status===403;
   function revoke(){
     WALL.readId++;
-    WALL.cams=WALL.nvrs=WALL.avigs=WALL.recons=WALL.drops=WALL.memo=WALL.open=WALL.aopen=null;
+    WALL.cams=WALL.nvrs=WALL.avigs=WALL.avcoverage=WALL.recons=WALL.drops=WALL.memo=WALL.open=WALL.aopen=null;
     $("tabWall").hidden=true;
     $("wallBody")?.replaceChildren();
     pictures.clear();
@@ -4800,6 +4800,7 @@ async function loadWall(){
         if(denied(result)){ revoke(); return; }
         if(!result?.ok) return;
         WALL[name]=result.data;
+        if(name==="avigs")WALL.avcoverage=result.coverage||null;
         if(name==="drops") refreshCardTool("cardDrops",dropBox);
         // A new Avigilon picture can turn a unit with one missed check back to Up (avigPictureUp).
         else if(name==="avigs" && S.meta) render();
@@ -5654,7 +5655,7 @@ function fleetAlertRows(vs){
     const pid=productId(rec?.id);
     const verified=!!pid && !S.rec?.duplicateIds.has(pid) && (u.mhOnly ? u.place==="shop" : u.u?.pid===pid && S.rec?.claims.get(pid)===1);
     return {id:u.id,name:u.name,site:u.site,place:u.place,status:u.status,productId:pid,identityVerified:verified,
-      countable:countable(u),avigilon:u.u?.s==="a",recentStill:!!u.picUp,routerConflict:u.u?.s==="a"&&routerRead(u.u).off,checkedAt:(u.status==="down" && u.u?.lr ? u.u.lr : u.u?.t || 0)*1000,lastSeen:(u.u?.lo||0)*1000};
+      countable:countable(u),avigilon:u.u?.s==="a",recentStill:!!u.picUp,videoEvidence:verified&&u.u?.s==="a"?avigilonEvidence(pid,WALL.avcoverage):null,routerConflict:u.u?.s==="a"&&routerRead(u.u).off,checkedAt:(u.status==="down" && u.u?.lr ? u.u.lr : u.u?.t || 0)*1000,lastSeen:(u.u?.lo||0)*1000};
   });
 }
 function updateDownBadge(vs){
@@ -5691,7 +5692,7 @@ function drawDown(vs = null){
   else if(current) out.push(h("div",{class:"dnclear"},h("b",{text:current.videoChecks.length?"No confirmed outage · video checks remain":"All clear"}),h("span",{text:"No field unit is currently down, with camera issues or unknown in Fleet."})));
   if(current && current.videoChecks.length) out.push(dnFold("Avigilon video verification",current.videoChecks.length,
     "Reachable is not verified video. These are IT checks, not additional outages. Check live views and playback in Avigilon.",
-    current.videoChecks.map(r=>h("div",{class:"dnrow2"},h("b",{text:r.name}),h("span",{text:r.routerConflict?"Router reported offline · priority check":r.recentStill?"Recent direct still · individual video unverified":"Network reachable · individual video unverified"}),h("button",{type:"button",class:"lk",onclick:()=>openUnit(r.id)},"Open unit")))));
+    current.videoChecks.map(r=>h("div",{class:"dnrow2"},h("b",{text:r.name}),h("span",{text:r.routerConflict?"Router reported offline · priority check"+(r.videoEvidence?" · "+r.videoEvidence.detail:""):r.videoEvidence?.detail||(r.recentStill?"Recent direct still · individual video unverified":"Network reachable · individual video unverified")}),h("button",{type:"button",class:"lk",onclick:()=>openUnit(r.id)},"Open unit")))));
   if(current && current.history.length) {
     out.push(dnFold("Prior watch records (not current outages)",current.history.length,
       "These are the email watch's saved checks, not active outages. Only Fleet health is current.",
