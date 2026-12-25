@@ -16,6 +16,7 @@ export const HOLIDAY_CSS = `
 .hol .hol-tag.on{background:rgba(46,204,113,.18);color:#5fdc93}.hol .hol-tag.warn{background:rgba(242,193,78,.18);color:#f2c14e}.hol .hol-tag.bad{background:rgba(231,76,60,.2);color:#ff8a7d}
 .hol .hol-line{margin:3px 0;font-size:14px;line-height:1.45}
 .hol .hol-line b{color:#ffffff}
+.hol .hol-evidence{display:flex;flex-direction:column;gap:5px;border:1px solid rgba(242,193,78,.5);color:#f2c14e;padding:10px;border-radius:10px;margin:8px 0}.hol .hol-evidence.good{border-color:#5fdc93;color:#9ff0ab}.hol .hol-evidence strong{font-weight:900;font-size:14px}.hol .hol-evidence span,.hol .hol-evidence p,.hol .hol-evidence small{color:inherit;overflow-wrap:anywhere}
 .hol .hol-note{margin:3px 0;font-size:13px;opacity:.82;line-height:1.4}
 .hol .hol-wins,.hol .hol-cams{list-style:none;margin:8px 0 4px;padding:0;display:grid;gap:4px}
 .hol .hol-wins li,.hol .hol-cams li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.04);font-size:14px}
@@ -75,7 +76,7 @@ export function holidayWords(x){
 }
 /* One camera's line. */
 export function holidayCamera(c, state){
-  if(c.on) return {text: '24 hours' + (c.checkedAt ? ' · checked ' + holClock(c.checkedAt) : '') + (c.verified === false ? ' · not read back' : ''), tone: 'on', why: c.verified === false ? 'The camera did not read back the 24-hour plan.' : null};
+  if(c.on) return {text: '24 hours' + (c.checkedAt ? ' · checked ' + holClock(c.checkedAt) : '') + (c.verified === false ? ' · not read back' : ''), tone: c.verified === true ? 'on' : 'off', why: c.verified === false ? 'The camera did not read back the 24-hour plan.' : null};
   if(c.backAt) return {text: 'Normal hours · back ' + holClock(c.backAt), tone: '', why: null};
   const why = c.error || (c.last && !/verified|already_in_place/.test(c.last.outcome) ? c.last.detail || c.last.outcome : null);
   return {text: state === 'due' || state === 'starting' ? 'Not switched yet' : 'Normal hours', tone: state === 'due' ? 'off' : '', why: state === 'due' ? why : null};
@@ -111,6 +112,20 @@ export function makeHoliday(dep){
     d.el.className = 'box hol' + (w.tone ? ' t-' + w.tone : '');
     const kids = [h('h3', {text: 'Holiday schedule'}),
       h('div', {class: 'hol-head'}, h('span', {class: 'hol-title', text: w.title}), w.tag ? h('span', {class: 'hol-tag ' + (w.tag.tone || ''), text: w.tag.text}) : null)];
+    const cv=x.coverage;
+    if(cv){
+      const count=cv.targets.filter(t=>t.state==='verified').length;
+      const good=cv.complete && cv.targets.length && count===cv.targets.length && !cv.unknown.length && !cv.manual.length;
+      kids.push(h('div',{class:'hol-evidence '+(good?'good':'warn')},
+        h('strong',{text:good?'✓ CAMERAS CHANGED & VERIFIED':cv.phase==='ended'?'RESTORATION STATUS':cv.phase==='future'?'SCHEDULED · NOT STARTED':'VERIFICATION INCOMPLETE'}),
+        h('span',{text:count+' of '+cv.targets.length+' known channels verified matching'}),
+        h('strong',{text:cv.watchful.matched?'✓ MATCHES WATCHFUL HOLIDAY WINDOW':'WATCHFUL MATCH NOT VERIFIED'}),
+        h('span',{text:cv.watchful.at?'Watchful read: '+holWhen(cv.watchful.at):cv.watchful.reason}),
+        ...cv.targets.map(t=>h('p',{class:'hol-line',text:t.name+' · '+t.state+' · '+t.reason+(t.verified_at?' · Camera readback '+holWhen(t.verified_at):'')+(t.restored_at?' · Restoration '+holWhen(t.restored_at):'')})),
+        ...cv.unknown.map(u=>h('p',{class:'hol-line',text:u.unit+' · '+u.reason})),
+        ...cv.manual.map(u=>h('p',{class:'hol-line',text:u+' · IT sets by hand; camera readback unverified'})),
+        h('small',{text:'Saved schedule evidence, not live video or playback.'})));
+    }else kids.push(h('div',{class:'hol-evidence warn'},h('strong',{text:'EXACT WINDOW MATCH NOT VERIFIED'}),h('small',{text:'Saved plan rows alone do not prove the current holiday window.'})));
     for(const l of w.lines) kids.push(h('p', {class: l.note ? 'hol-note' : 'hol-line'}, l.b ? h('b', {text: l.b}) : null, l.text));
     if(x.windows.length) kids.push(h('ul', {class: 'hol-wins', 'aria-label': 'Holiday windows'}, ...x.windows.map((win, i) =>
       h('li', {class: i === x.current ? 'now' : win.done ? 'done' : null},

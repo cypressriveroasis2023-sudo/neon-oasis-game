@@ -13,7 +13,11 @@ export type Holiday = {
   practice?: boolean | null; // a practice run: one test site, the Owner's phone, the lab unit (James, 24 Dec 2026)
   last_tick_at?: string | null;
 };
+export type HolidayCoverageTarget = {key:string; unit:string; name:string; channel:number; state:'verified'|'attention'|'pending'|'restored'; reason:string; verified_at:string|null; restored_at:string|null};
+export type HolidayCoverage = {phase:'active'|'ended'|'future'|'unknown'; window:{start:string;end:string}|null; watchful:{matched:boolean;at:string|null;reason:string};targets:HolidayCoverageTarget[];unknown:{unit:string;reason:string}[];manual:string[];complete:boolean};
+export type HolidayCoverageTotals = {expected:number;verified:number;attention:number;pending:number;restored:number;unknownUnits:number;manualUnits:number;sitesComplete:number;sitesNotComplete:number;source_complete:boolean};
 export type HolidaySite = {
+  coverage?: HolidayCoverage | null;
   site: string; status: string; contacts: string[]; sent_at: string | null; note: string | null; units: string[];
   answer: {choice: string; text: string; by: string | null; email: string | null; at: string} | null;
   own: {start?: string; end?: string; christmas?: (string | null)[]; newyear?: (string | null)[]} | null;
@@ -30,7 +34,7 @@ export type HolidayCheck = {at: string; by: string | null; pending: boolean; run
   totals: Record<CheckMark, number>; sites: Record<string, {mark: CheckMark; lines: string[]}>; other: string[]};
 /** A site put back to normal now (James, 21 Dec 2026): who, when, and what the cameras, recorders and Watchful answered. */
 export type HolidayPutback = {at: string; by: string; previous: string | null; pending: boolean; mark: CheckMark; lines: string[]};
-export type HolidayDetail = {holiday: Holiday; sites: HolidaySite[]; cameras?: HolidayCameras; check?: HolidayCheck | null; putbacks?: Record<string, HolidayPutback>};
+export type HolidayDetail = {coverage?: HolidayCoverageTotals; holiday: Holiday; sites: HolidaySite[]; cameras?: HolidayCameras; check?: HolidayCheck | null; putbacks?: Record<string, HolidayPutback>};
 /** A site can be put back while its answer closes it and the holiday has not ended yet (its own times included). */
 export const canPutBack = (s: HolidaySite, h: Holiday, today: string) => !!s.answer && s.answer.choice !== 'normal' && s.status !== 'removed'
   && h.status !== 'cancelled' && h.status !== 'done' && today <= h.end_local.slice(0, 10);

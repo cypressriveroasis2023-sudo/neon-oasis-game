@@ -36,6 +36,7 @@ import { applyHeld, practiceName, practiceTimes, STEP_WORDS, textOutcome, textTa
 import { checkHoliday, handLines, handSites, chicagoDay, chicagoToUtcMs, defaultsFor, EMAIL_RE, labelFor, stepsFor, windowText, whenText, type Holiday, type Step, overlaps,
   checkCalls, camLine, watchLine, worst, missingLine, LEGACY_SWITCHES, type Mark, putbackLine, putbackQuietLine, putbackWatchLine } from "./rules.ts";
 import { formEmail, rawMessage } from "./email.ts";
+import { reconcileSite, totalsFor } from "./coverage.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL") ?? "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const JAMES = "jmartin@camerasonsite.com";
@@ -470,9 +471,40 @@ async function detail(db: any, label: string) {
       watchful: ev ? { action: ev.action, at: ev.observed_at } : null,
       cameras: base.length ? { total: base.length, on: base.filter((b) => b.applied_verified).length, back: base.filter((b) => b.restored_verified).length } : null };
   });
+  // Exact channel evidence is read separately from the old aggregate counters. Only read APIs are used.
+  // Page each source: PostgREST's default row cap must not silently turn an incomplete roster green.
+  let coverageComplete = ![sQ,aQ,wQ,uQ].some(q=>q.error) && (uQ.data ?? []).length < 1000;
+  const page = async (query: (from:number,to:number)=>any) => {
+    const rows:any[]=[];
+    for(let from=0;from<20000;from+=500){
+      const q=await query(from,from+499);
+      if(q.error){coverageComplete=false;break;}
+      rows.push(...(q.data??[])); if((q.data??[]).length<500)return rows;
+    }
+    coverageComplete=false;return rows;
+  };
+  const units=[...new Set<string>(sites.flatMap(s=>s.units))];
+  const unitSites=new Map<string,Set<string>>();
+  for(const s of sites)for(const u of s.units){const set=unitSites.get(u)??new Set<string>();set.add(s.site);unitSites.set(u,set);}
+  const duplicateUnits=new Set([...unitSites].filter(([,ss])=>ss.size>1).map(([u])=>u));
+  const [plans,devices,roster,watchful,bindings,runs] = await Promise.all([
+    page((f,t)=>db.from("holiday_schedule_baselines").select("id,unit_key,camera_device_id,channel,rule_path,applied_at,applied_verified,restored_at,restored_verified,last_error").eq("holiday_label",label).order("id").range(f,t)),
+    units.length?page((f,t)=>db.from("camera_devices").select("id,unit_key,device_name,device_type,device_model,source,activation_state,monitoring_enabled,do_not_use").in("unit_key",units).order("id").range(f,t)):Promise.resolve([]),
+    units.length?page((f,t)=>db.rpc("cos_nvr_read_v1").select("recorder,channel,unit_key,placement").in("unit_key",units).order("recorder").order("channel").range(f,t)):Promise.resolve([]),
+    page((f,t)=>db.from("holiday_watchful_events").select("id,run_id,site_label,action,observed_at,choice,watchful_project_id,start_local,end_local").eq("holiday_label",label).eq("live",true).order("id",{ascending:false}).range(f,t)),
+    page((f,t)=>db.from("holiday_watchful_sites").select("site_label,watchful_project_id,confirmed").eq("holiday_label",label).order("site_label").range(f,t)),
+    page((f,t)=>db.from("holiday_schedule_runs").select("id").eq("holiday_label",label).eq("mode","live").gte("started_at",new Date(Date.now()-21*86400000).toISOString()).order("id",{ascending:false}).range(f,t)),
+  ]);
+  const events:any[]=[];
+  for(let i=0;i<runs.length;i+=100){
+    const ids=runs.slice(i,i+100).map(r=>r.id);
+    events.push(...await page((f,t)=>db.from("holiday_schedule_events").select("id,unit_key,camera_device_id,action,outcome,detail,observed_at").in("run_id",ids).order("id",{ascending:false}).range(f,t)));
+  }
+  events.sort((a,b)=>b.id-a.id);
+  const covered=sites.map(s=>({...s,coverage:reconcileSite(h,s,((wQ.data??[]) as any[]).find(x=>x.site_label===s.site)??null,{plans,devices,roster,watchful,bindings,events,complete:coverageComplete,duplicateUnits,now:Date.now()})}));
   const answers = new Map(((aQ.data ?? []) as any[]).map((a) => [a.site_label, a.choice]));
   const jobs = h.legacy ? await legacyJobs(db, null) : null;
-  return { ok: true, holiday: { ...h, window_text: windowText(h.start_local, h.end_local) }, sites,
+  return { ok: true, holiday: { ...h, window_text: windowText(h.start_local, h.end_local) }, sites: covered, coverage: {...totalsFor(covered), source_complete: coverageComplete},
     cameras: h.legacy
       ? { on: !!jobs?.length && jobs.every((j: any) => j.active), some: !!jobs?.some((j: any) => j.active), switches: LEGACY_SWITCHES }
       : { on: h.cameras_on !== false, some: h.cameras_on !== false, switches: [

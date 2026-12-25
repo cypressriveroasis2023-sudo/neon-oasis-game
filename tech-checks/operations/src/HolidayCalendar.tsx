@@ -5,9 +5,27 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
 import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, practiceStep, prepareHoliday, putBackSite, saveHoliday, setHolidayCameras, startPractice, testHoliday} from './holidayCal';
-import {addDays, byText, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, practiceRows, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail} from './holidayCalModel';
+import {addDays, byText, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, practiceRows, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail, type HolidayCoverage} from './holidayCalModel';
 
 type Props = {owner: boolean};
+function CoverageSite({c}:{c:HolidayCoverage}) {
+  const verified=c.targets.filter(t=>t.state==='verified').length;
+  const restored=c.targets.filter(t=>t.state==='restored').length;
+  const good=c.complete && c.targets.length>0 && verified===c.targets.length && !c.unknown.length && !c.manual.length;
+  const back=c.complete && c.targets.length>0 && restored===c.targets.length && !c.unknown.length && !c.manual.length;
+  return <div className={'hcal-evidence '+(good||back?'good':'warn')}>
+    <strong>{good?'✓ CAMERAS CHANGED & VERIFIED':back?'✓ NORMAL SCHEDULE RESTORED':c.phase==='future'?'SCHEDULED · NOT STARTED':'VERIFICATION INCOMPLETE'}</strong>
+    <b>{verified} of {c.targets.length} known channels verified matching</b>
+    {c.window && <span>Approved window: {timeWords(c.window.start)} to {timeWords(c.window.end)} CT</span>}
+    <strong>{c.watchful.matched?'✓ MATCHES WATCHFUL HOLIDAY WINDOW':'WATCHFUL MATCH NOT VERIFIED'}</strong>
+    <span>{c.watchful.at?'Watchful read: '+centralWords(c.watchful.at):c.watchful.reason}</span>
+    {!c.complete&&<span>Some evidence sources did not answer; completion cannot be confirmed.</span>}
+    {c.targets.map(t=><div className="hcal-target" key={t.key}><b>{t.name}</b><span>{t.state==='verified'?'✓ Verified matching':t.state==='restored'?'✓ Restored':t.state==='pending'?'Pending':'Needs attention'} · {t.reason}</span>{t.verified_at&&<small>Camera readback: {centralWords(t.verified_at)} CT</small>}{t.restored_at&&<small>Restoration readback: {centralWords(t.restored_at)} CT</small>}</div>)}
+    {c.unknown.map((u,i)=><div className="hcal-target" key={u.unit+i}><b>{u.unit}</b><span>{u.reason}</span></div>)}
+    {c.manual.map(u=><div className="hcal-target" key={u}><b>{u}</b><span>IT sets by hand. Camera-side readback not verified here.</span></div>)}
+    <small>Saved schedule readback only, not a live video or playback check.</small>
+  </div>;
+}
 type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string; channel: 'text' | 'email'};
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const local16 = (v: string) => v.slice(0, 16);
@@ -136,6 +154,7 @@ export default function HolidayCalendar({owner}: Props) {
   const phase = sel ? phaseOf(sel, today) : null;
   const sites = (detail?.holiday.label === sel?.label ? detail?.sites : null) ?? [];
   const cams = detail?.holiday.label === sel?.label ? detail?.cameras : undefined;
+  const coverage = detail?.holiday.label === sel?.label ? detail?.coverage : undefined;
   const check = detail?.holiday.label === sel?.label ? detail?.check ?? null : null;
   const problems = check && !check.pending ? sites.filter(s => check.sites[s.site]?.mark === 'bad' || check.sites[s.site]?.mark === 'warn') : [];
   const live = sel && sel.status !== 'cancelled' && sel.status !== 'done';
@@ -295,6 +314,21 @@ export default function HolidayCalendar({owner}: Props) {
               {check.sites[s.site].lines.filter(l => !l.startsWith('✅')).map(l => <span key={l}>{l}</span>)}</li>)}</ul>}
             {!check.pending && check.other.length > 0 && <ul className='hcal-problems'><li><strong>Not on any site's list</strong>{check.other.map(l => <span key={l}>{l}</span>)}</li></ul>}
           </div>}
+          {coverage ? <div className="hcal-evidence hcal-coverage">
+            <strong>HOLIDAY SCHEDULE VERIFICATION</strong>
+            <b>{coverage.verified} of {coverage.expected} known target channels verified matching</b>
+            <div className="hcal-tiles">
+              <div><b>{coverage.verified}</b><span>Verified matching</span></div>
+              <div className="gold"><b>{coverage.attention}</b><span>Needs attention</span></div>
+              <div><b>{coverage.pending}</b><span>Not started</span></div>
+              <div><b>{coverage.restored}</b><span>Restored</span></div>
+            </div>
+            <small>{coverage.verified} + {coverage.attention} + {coverage.pending} + {coverage.restored} = {coverage.expected} known channels. Restoration is separate from active matching.</small>
+            <span>{coverage.sitesComplete} sites complete · {coverage.sitesNotComplete} sites not confirmed complete</span>
+            {!!(coverage.unknownUnits||coverage.manualUnits||!coverage.source_complete)&&<b className="hcal-evidence-warn">{coverage.unknownUnits} units with unknown/held roster · {coverage.manualUnits} manual units. {coverage.source_complete?'Full coverage not yet confirmed.':'Read incomplete; totals may be partial.'}</b>}
+            {sites.filter(s=>s.coverage && (!s.coverage.complete || s.coverage.unknown.length || s.coverage.manual.length || s.coverage.targets.some(t=>t.state==='attention'))).map(s=><button type="button" className="hcal-cover-link" key={s.site} onClick={()=>{setFind(s.site);requestAnimationFrame(()=>{const e=document.getElementById('hcal-site-'+sites.indexOf(s));if(e instanceof HTMLDetailsElement){e.open=true;e.scrollIntoView({block:'nearest'});}});}}>{s.site} · {s.coverage!.targets.filter(t=>t.state==='attention').length} channels need attention</button>)}
+            <small>These are saved schedule confirmations, not live video or recording health.</small>
+          </div> : live && <div className="hcal-evidence warn"><strong>HOLIDAY SCHEDULE VERIFICATION NOT AVAILABLE</strong><span>Current response has no exact channel evidence; aggregate counts alone cannot confirm completion.</span></div>}
           {sel.counts && <div className='hcal-tiles'>
             <div><b>{sel.counts.sites}</b><span>Sites</span></div>
             <div><b>{sel.counts.answered}</b><span>Answered</span></div>
@@ -306,7 +340,7 @@ export default function HolidayCalendar({owner}: Props) {
           {sites.length > 0 && <>
             <div className='hcal-sites-head'><h4>Sites</h4><input type='search' placeholder='Find a site, unit or contact' value={find} onChange={e => setFind(e.target.value)} aria-label='Find a site'/></div>
             <ul className='hcal-sites'>{shown.map(s => <li key={s.site} className={'st-' + choiceWords(s).toLowerCase().replace(/\s+/g, '-')}>
-              <details><summary>{(() => { const m = markOf(s.site); return m && <i className={'hcal-mark ' + m} aria-label={m === 'bad' ? 'Problem' : m === 'warn' ? 'Watch' : m === 'ok' ? 'Good' : m === 'later' ? 'At its own time or by hand' : 'Nothing to do'}/>; })()}<strong>{s.site}</strong><span className='hcal-ans'>{putbacks[s.site] ? 'Put back' : choiceWords(s)}</span></summary>
+              <details id={'hcal-site-'+sites.indexOf(s)}><summary>{(() => { const m = markOf(s.site); return m && <i className={'hcal-mark ' + m} aria-label={m === 'bad' ? 'Problem' : m === 'warn' ? 'Watch' : m === 'ok' ? 'Good' : m === 'later' ? 'At its own time or by hand' : 'Nothing to do'}/>; })()}<strong>{s.site}</strong><span className='hcal-ans'>{putbacks[s.site] ? 'Put back' : choiceWords(s)}</span></summary>
                 <div className='hcal-site-more'>
                   {s.answer && <p><b>Answer:</b> {s.answer.text}{s.answer.by ? ` · ${s.answer.by}` : ''}</p>}
                   {s.own?.start && <p><b>Their times:</b> {timeWords(s.own.start)} to {timeWords(s.own.end!)}</p>}
@@ -314,7 +348,7 @@ export default function HolidayCalendar({owner}: Props) {
                   {typeof s.texted === 'number' && s.texted > 0 && <p><b>Texted:</b> {s.texted} {s.texted === 1 ? 'person' : 'people'} on this site{'\u2019'}s phone list</p>}
                   {s.contacts.length > 0 && <p><b>Emails:</b> {s.contacts.join(', ')}</p>}
                   {s.watchful && <p><b>Watchful:</b> {s.watchful.action.replace(/_/g, ' ')}</p>}
-                  {s.cameras && <p><b>Cameras:</b> {s.cameras.on} of {s.cameras.total} on 24/7 · {s.cameras.back} back to normal</p>}
+                  {s.coverage ? <CoverageSite c={s.coverage}/> : s.cameras && <p><b>Saved plan rows:</b> {s.cameras.on} of {s.cameras.total} marked applied · {s.cameras.back} marked restored (exact window match unverified)</p>}
                   {s.note && <p className='hcal-quiet'>{s.note}</p>}
                   {check && !check.pending && check.sites[s.site] && <div className='hcal-site-check'><b>Check {centralWords(check.at)}</b>{check.sites[s.site].lines.map(l => <span key={l}>{l}</span>)}</div>}
                   {putbacks[s.site] && <div className='hcal-site-check hcal-putback' role='status'><b>Put back to normal {centralWords(putbacks[s.site].at)} · {putbacks[s.site].by}</b>

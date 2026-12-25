@@ -4,6 +4,7 @@
 // the customer's answer, the site's window, each camera's 24-hour plan and the normal hours it goes back to.
 // Owner and IT only; the server checks the person.
 import {readParentAccessToken} from './cosPowerAlarms';
+import type {HolidayCoverage} from './holidayCalModel';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-match-watchful?forceFunctionRegion=us-east-1';
 
@@ -11,7 +12,7 @@ export type HolidayState = 'on' | 'starting' | 'due' | 'ending' | 'late' | 'soon
 export type HolidayWindow = {name: string; start: string; end: string; startAt: string; endAt: string; now: boolean; done: boolean};
 export type HolidayCamera = {id: number; name: string; recorder: boolean; on: boolean; verified: boolean | null; checkedAt: string | null;
   backAt: string | null; error: string | null; last: {action: string; outcome: string; detail: string | null; at: string | null} | null};
-export type UnitHoliday = {label: string; name: string; practice: boolean; state: HolidayState; hand: boolean; site: string | null; watchful: string | null;
+export type UnitHoliday = {coverage?: HolidayCoverage | null; label: string; name: string; practice: boolean; state: HolidayState; hand: boolean; site: string | null; watchful: string | null;
   choice: string | null; choiceText: string | null; answeredAt: string | null; answeredBy: string | null;
   windows: HolidayWindow[]; current: number | null; next: number | null; cameras: HolidayCamera[]; others: number;
   normal: string[] | null; entries: {name: string; start: string; end: string}[]; paused: boolean; holdNote: string | null};
@@ -26,6 +27,7 @@ export function parseHoliday(v: any): UnitHoliday | null {
   const windows = v.windows.slice(0, 4).filter((w: any) => w && typeof w.start_at === 'string' && typeof w.end_at === 'string')
     .map((w: any) => ({name: str(w.name, 80) || 'Holiday', start: str(w.start, 19) || '', end: str(w.end, 19) || '', startAt: w.start_at, endAt: w.end_at, now: w.now === true, done: w.done === true}));
   return {
+    coverage: v.coverage && Array.isArray(v.coverage.targets) && Array.isArray(v.coverage.unknown) && Array.isArray(v.coverage.manual) && v.coverage.watchful ? v.coverage as HolidayCoverage : null,
     label: str(v.label, 80) || '', name: str(v.name, 80) || 'Holiday', practice: v.practice === true, state: v.state, hand: v.hand === true,
     site: str(v.site, 160), watchful: str(v.watchful, 160), choice: str(v.choice, 40), choiceText: str(v.choice_text, 80),
     answeredAt: str(v.answered_at, 40), answeredBy: str(v.answered_by, 40),
