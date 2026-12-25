@@ -25,9 +25,10 @@ import {readPortChecks, recheckUnit} from './cameraRecheck';
 import {listAvigilon, restartAvigilon, restartCamera} from './cameraRestart';
 import {readSdCards, sdLinkTarget} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
-import {captureSettingsFrame, readWall, snapWall, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
+import {captureSettingsFrame, readWall, readNvrs, snapWall, snapNvr, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
+import {readUnitHoliday} from './unitHoliday';
 import {checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
@@ -468,12 +469,16 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       camset: {picture: captureSettingsFrame, read: (cameraId: number, options?: Parameters<typeof readCamSettings>[3]) => readCamSettings(cameraId, fetch, undefined, options), save: (cameraId: number, key: string, data: unknown, expected: unknown) => saveCamSetting(cameraId, key, data, fetch, undefined, expected)},
       // Match Watchful (James, 14 Dec 2026): one press sets the unit's cameras' intrusion, light and sound schedules to
       // its Watchful site's armed time. Tech Check cos-match-watchful checks the person and every rule, reads back, keeps undo.
+      // Holiday schedule on the card (James, 24 Dec 2026): read only, Owner and IT; the server checks the person.
+      holiday: (unit: string) => readUnitHoliday(unit),
       match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit)},
       // Confirm once. The server owns the batch even when this component is unmounted.
       firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs, history: firmwareHistory},
       motion: {read: (hours: number) => readMotion(hours), flag: (cameraId: number, begin: number, on: boolean, note?: string | null) => flagMotion(cameraId, begin, on, note)},
       // Video wall (James, 11 Dec 2026): each Alibi camera's last picture; a new one on tap. Owner and IT only.
-      wall: {read: () => readWall(), snap: (cameraId: number, autoPid?: string) => snapWall(cameraId, undefined, undefined, autoPid), avsnap: (device: number, port: number, autoPid?: string) => snapAvig(device, port, undefined, undefined, autoPid), drops: () => readDrops(), thumb: (cameraId: number, takenAt: string, jpeg: Blob) => saveWallThumb(cameraId, takenAt, jpeg), picture: (url: string) => loadWallPicture(url), recons: () => readRecons(), reconPic: (id: number) => loadReconPicture(id), avigs: () => readAvigs()},
+      wall: {read: () => readWall(), snap: (cameraId: number, autoPid?: string) => snapWall(cameraId, undefined, undefined, autoPid), avsnap: (device: number, port: number, autoPid?: string) => snapAvig(device, port, undefined, undefined, autoPid), drops: () => readDrops(), thumb: (cameraId: number, takenAt: string, jpeg: Blob) => saveWallThumb(cameraId, takenAt, jpeg), picture: (url: string) => loadWallPicture(url), recons: () => readRecons(), reconPic: (id: number) => loadReconPicture(id), avigs: () => readAvigs(),
+        // Cameras 2 to 4 behind a recorder, for its unit card (James, 24 Dec 2026).
+        nvrs: () => readNvrs(), nvrsnap: (recorder: number, channel: number, autoPid?: string) => snapNvr(recorder, channel, undefined, undefined, autoPid)},
       loadRouterTrend: (unit: string) => readRouterTrend(unit),
       // The one command COS sends to InHand: restart this unit's router (Owner and IT; the server checks every rule).
       onRouterRestart: (unit: string) => restartRouter(unit),

@@ -16,6 +16,7 @@ const button=(page,name)=>page.getByRole('button',{name,exact:true});
 const next=page=>button(page,'Next').click();
 const title=page=>page.locator('.tc-guide-name');
 const error=page=>page.locator('[data-transfer-submit-error]');
+const stepNumber=text=>Number(/Step (\d+) of/.exec(text||'')?.[1]);
 const receiptRows=async()=> (await f.db.query("select snapshot from app_private.techcheck_transfer_events where kind='receipt'")).rows;
 
 async function stockUnit(page,{currentPolicy=false}={}){
@@ -35,28 +36,37 @@ async function openReceipt(page,purpose='truck_replenishment'){
   f=await mountTransfers(page,{role:'service',seedHandoff:true,handoffPurpose:purpose});
   await expect(page.getByText('Equipment received from IT').first()).toBeVisible();
   await button(page,'Verify equipment received').click();
-  await expect(title(page)).toHaveText('Did you receive this unit as listed?');
+  await expect(title(page)).toHaveText('Did you get everything IT sent?');
 }
+// One tap: everything IT sent is here, and the next step comes by itself. The form's own tick is what is saved.
 async function asListed(page){
-  await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();
-  await next(page);
+  const at=stepNumber(await page.locator('.tc-guide-count').textContent());
+  await expect(page.locator('.tc-list-tiles.g-on').getByRole('button')).toHaveText(['Yes, all here','Something is different or missing']);
+  await expect(button(page,'Next')).toBeHidden();
+  await button(page,'Yes, all here').click();
+  await expect(page.locator('.tc-guide-count')).toHaveText(new RegExp('^Step '+(at+1)+' of '));
+  await expect(page.locator('[data-transfer-field="receivedAsListed"]')).toBeChecked();
 }
 async function serviceChecks(page,{firstProblem=false,checkBlank=false}={}){
   const picks=page.locator('select[data-service-check]');
   const total=await picks.count();
-  expect(total).toBeGreaterThan(3);
+  // what eyes can see: the right unit and no damage. IT's bench list is IT's own.
+  expect(total).toBe(2);
+  await expect(page.getByText(/Monitoring Center|plugged into 120V/)).toHaveCount(0);
   await expect(picks.first().locator('option')).toHaveText(['Choose Pass or Problem','Pass','Problem']);
   for(let i=0;i<total;i++){
-    await expect(title(page)).toHaveText('How did this check go?');
+    // the check's own question is the heading; a tap on Pass or Problem answers it and the next step comes by itself
+    await expect(title(page)).toHaveText(/\?$/);await expect(title(page)).not.toHaveText('How did this check go?');
+    const at=stepNumber(await page.locator('.tc-guide-count').textContent());
     const pass=button(page,'Pass'),problem=button(page,'Problem');
     await expect(pass).toHaveCount(1);await expect(problem).toHaveCount(1);
+    await expect(button(page,'Next')).toBeHidden();
     if(i===0&&checkBlank){
-      await next(page);await expect(error(page)).toContainText('Answer this question');
       await expect(button(page,'Sign & confirm received')).toBeHidden();
       expect(await receiptRows()).toHaveLength(0);
     }
     const answer=i===0&&firstProblem?problem:pass;
-    await answer.click();await expect(answer).toHaveAttribute('aria-pressed','true');await next(page);
+    await answer.click();await expect(page.locator('.tc-guide-count')).toHaveText(new RegExp('^Step '+(at+1)+' of '));
   }
 }
 async function takePhoto(page){
@@ -97,13 +107,19 @@ test('page 1 (IT): every step on the sheet works as written',async({page})=>{
   await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('N/A');await next(page);
   const total=await page.locator('[data-check]').count();expect(total).toBeGreaterThan(3);
   for(let i=0;i<total;i++){
-    await expect(title(page)).toHaveText('Does this check pass?');
-    const control=page.locator('[data-check]:visible input');await expect(control).toHaveCount(1);
+    // the check's own question is the heading; Pass answers it and the next step comes by itself
+    await expect(title(page)).toHaveText(/\?$/);await expect(title(page)).not.toHaveText('Does this check pass?');
+    const at=stepNumber(await page.locator('.tc-guide-count').textContent());
+    const tiles=page.locator('.tc-check-tiles.g-on');await expect(tiles.getByRole('button')).toHaveText(['Pass','Not yet']);
+    await expect(button(page,'Next')).toBeHidden();
     if(i===0){
-      await next(page);await expect(error(page)).toContainText('Confirm this check');
+      // a check that does not pass cannot be skipped: Not yet stays on it, and nothing is saved as a handoff
+      await tiles.getByRole('button',{name:'Not yet',exact:true}).click();
+      await expect(page.locator('.tc-check-hold:visible')).toContainText('Fix it first');
+      await expect(button(page,'Next')).toBeHidden();await expect(page.locator('.tc-guide-count')).toHaveText(new RegExp('^Step '+at+' of '));
       expect((await f.db.query('select * from app_private.techcheck_transfers')).rows).toHaveLength(0);
     }
-    await control.check();await next(page);
+    await tiles.getByRole('button',{name:'Pass',exact:true}).click();await expect(page.locator('.tc-guide-count')).toHaveText(new RegExp('^Step '+(at+1)+' of '));
   }
   await takePhoto(page);await note(page,'Need semitry sim.');
   await confirmNote(page,'Your note says something is still needed');

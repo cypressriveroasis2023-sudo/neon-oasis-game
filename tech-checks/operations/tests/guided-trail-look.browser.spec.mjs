@@ -31,6 +31,33 @@ test('start screen on the real Service home: full width, COS look',async({page})
  if(process.env.SH_SHOTS)await page.screenshot({path:process.env.SH_SHOTS+'/real-service-home.png',fullPage:true});
 });
 
+// Service phone home (24 Dec 2026): the tiles are the home. A one-role account (the app marks #appView.singleRoleView for
+// anyone who is not the Owner) gets one slim line on top, so all four tiles are on the first screen without scrolling.
+test('Service phone home: one slim line on top and all four tiles on the first screen',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await mountServiceBasics(page);
+ await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
+ const panel=page.locator('[data-cos-start-here]');await expect(panel).toBeVisible();
+ const top=page.locator('#appView>.mobileTop');
+ // the Owner (several role tabs) keeps the full top
+ const full=(await top.boundingBox()).height;
+ await expect(top.locator('.hero')).toBeVisible();
+ // a Service tech: the app marks the one-role view
+ await page.evaluate(()=>document.getElementById('appView').classList.add('singleRoleView'));
+ await expect(top.locator('.hero')).toBeHidden();await expect(top.locator('.tabs.mainRoleTabs')).toBeHidden();
+ await expect(top.locator('#syncStatus')).toBeHidden();
+ await expect(top.locator('#whoName')).toBeVisible();
+ for(const name of ['Refresh','Sign Out']){const b=top.getByRole('button',{name,exact:true});await expect(b).toBeVisible();expect((await b.boundingBox()).x+(await b.boundingBox()).width).toBeLessThanOrEqual(390);}
+ const slim=(await top.boundingBox()).height;expect(slim).toBeLessThan(80);expect(slim).toBeLessThan(full/2);
+ const tiles=await panel.locator('.sh-tile').evaluateAll(bs=>bs.map(b=>Math.round(b.getBoundingClientRect().bottom)));
+ expect(tiles).toHaveLength(4);for(const bottom of tiles)expect(bottom).toBeLessThanOrEqual(844);
+ // Offline is never hidden: the line says so
+ await page.evaluate(()=>document.body.classList.add('offlineMode'));
+ await expect(top.locator('#syncStatus')).toBeVisible();
+ await page.evaluate(()=>document.body.classList.remove('offlineMode'));
+ if(process.env.SH_SHOTS)await page.screenshot({path:process.env.SH_SHOTS+'/real-service-home-slim.png'});
+});
+
 // IT phone home with the real company theme (which forces every button red): COS look, COS icons, no emoji, no red.
 test('IT phone home: every button has its COS icon, none red, no emoji',async({page})=>{
  const {mountTransfers}=await import('./helpers/transfer-fixture.mjs');

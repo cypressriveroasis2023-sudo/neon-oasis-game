@@ -38,6 +38,7 @@ export const BOLD_ICONS: Record<string, string> = {
   network: SVG('<rect x="8" y="3" width="8" height="6" rx="1.5"/><rect x="2" y="16" width="7" height="5" rx="1"/><rect x="15" y="16" width="7" height="5" rx="1"/><path d="M12 9v3M5.5 16v-4h13v4"/>'),
   copy: SVG('<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1"/>'),
   sliders: SVG('<path d="M3 6h10m4 0h4M3 12h4m4 0h10M3 18h10m4 0h4"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/>'),
+  holiday: SVG('<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m12 11.6 1.15 2.3 2.55.37-1.85 1.8.44 2.53L12 17.4l-2.29 1.2.44-2.53-1.85-1.8 2.55-.37z"/>'),
   chip: SVG('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>'),
 };
 
@@ -58,6 +59,7 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Firmware/, '#91a8ff', 'chip'],
   [/^Offline clips/, '#ff7a3d', 'clip'],
   [/^Camera Desk/, '#f2c14e', 'desk'],
+  [/^Holiday schedule/, '#c084fc', 'holiday'],
   [/^(Schedule|Watchful)/, '#a78bfa', 'cal'],
   [/^Before it went offline/, '#ff7a3d', 'hist'],
   /* box headers across the board's tabs (James, 11 Dec 2026: "make it all look the same") */

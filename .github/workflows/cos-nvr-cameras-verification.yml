@@ -1,0 +1,43 @@
+name: Verify NVR unit cards show four cameras
+on:
+  pull_request:
+    paths:
+      - 'tech-checks/operations/src/cameraWall.ts'
+      - 'tech-checks/operations/src/cosBoard/boardPictures.ts'
+      - 'tech-checks/operations/tests/nvr-*'
+      - 'tech-checks/supabase/functions/cos-nvr-pictures/**'
+      - 'tech-checks/docs/db-changes/20261224_nvr_channel_pictures.sql'
+      - '.github/workflows/cos-nvr-cameras-verification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nvr-cameras:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tech-checks/operations
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tech-checks/operations/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: node --import tsx --test tests/nvr-pictures.test.mjs tests/camera-wall.test.mjs tests/wall-rotation.test.mjs
+      - run: npm run build
+      - name: Verify the committed frontend artifact
+        run: node ../../.github/scripts/verify-cos-build-artifact.mjs
+      - run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Verify NVR and other camera cards on phone and desktop
+        run: npm run test:browser -- tests/nvr-cameras.browser.spec.mjs tests/unit-wall-pictures.browser.spec.mjs tests/camera-restart.browser.spec.mjs --workers=2 --retries=0
+      - name: Preserve pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nvr-cameras-verification
+          path: tech-checks/operations/test-results
+          if-no-files-found: ignore

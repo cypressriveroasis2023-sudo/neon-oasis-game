@@ -1,4 +1,6 @@
 // Each step uses the transfer form's original controls and validation.
+// The list step of a receipt, while its one answer is on the screen.
+const LIST_QUESTION = 'Did you get everything IT sent?';
 export function markPhoneSteps(form, draft) {
   const titles = new Map();
   const groups = new Map();
@@ -14,8 +16,10 @@ export function markPhoneSteps(form, draft) {
       const index = Number(node.dataset.itemIndex);
       const prefix = 'u' + index + '-';
       node.dataset.gf = 'u' + index;
+      // The list step: with the one answer on screen it asks about the list; once a difference is being written up it asks what came.
+      const listTitle = node.querySelector('[data-transfer-field="receivedAsListed"]') ? LIST_QUESTION : 'Did you receive this unit as listed?';
       let last = 'receipt';
-      let lastTitle = 'Did you receive this unit as listed?';
+      let lastTitle = listTitle;
       for (const child of node.children) {
         if (child.tagName === 'LEGEND') continue;
         const set = (key, title) => { last = key; lastTitle = title; tag(child, prefix + key, title); };
@@ -24,7 +28,7 @@ export function markPhoneSteps(form, draft) {
             const check = row.querySelector('[data-service-check]');
             if (check) {
               last = 'check-' + check.dataset.serviceCheck;
-              lastTitle = 'How did this check go?';
+              lastTitle = caption(row) || 'How did this check go?';
               tag(row, prefix + last, lastTitle);
             } else if (row.classList.contains('tc-two')) tag(row, prefix + last, lastTitle);
             else row.hidden = true;
@@ -35,27 +39,28 @@ export function markPhoneSteps(form, draft) {
         if (child.matches('label:has([data-transfer-photo]),.tc-photo-take,.tc-evidence:not(.tc-original-evidence),[data-photo-note]')) {
           set('photo', 'Can you photograph this unit?'); continue;
         }
+        if (child.matches('[data-check-hint]')) { tag(child, prefix + last, lastTitle); continue; }
         if (draft.kind==='return' && !child.dataset.check && !child.classList.contains('tc-two')) {
           if(child.tagName==='PRE')set('receipt','Is this the unit you are checking in?');
           else child.hidden=true;
           continue;
         }
         if (child.matches('[data-check-caption]')) { child.hidden = true; continue; }
-        if (child.dataset.check) { set('check-' + child.dataset.check, draft.kind === 'checkout' ? 'Does this check pass?' : 'How did this check go?'); continue; }
+        if (child.dataset.check) { set('check-' + child.dataset.check, caption(child) || (draft.kind === 'checkout' ? 'Does this check pass?' : 'How did this check go?')); continue; }
         if (child.matches('[data-optional-stock-sim]')) { set('partsText','Are any extra parts included?'); continue; }
         if (child.matches('[data-phone-sim]')) { set('simText', 'Which SIM goes with this unit?'); continue; }
         if (child.matches('[data-battery-note]')) { set('batteryText', 'How many batteries go with this unit?'); continue; }
         const field = child.querySelector('[data-transfer-field]')?.dataset.transferField;
         if (field) {
-          const label = {family:'Which type of unit did you receive?',unit_tag:'What is the unit number?',simIncluded:'Does a SIM go with this swap?',simText:'Which SIM goes with this unit?',batteryConfiguration:'Which battery setup goes with this unit?',batteryText:'How many batteries go with this unit?',partsText:'Are any extra parts included?',receivedAsListed:'Did you receive this unit as listed?'}[field];
+          const label = {family:'Which type of unit did you receive?',unit_tag:'What is the unit number?',simIncluded:'Does a SIM go with this swap?',simText:'Which SIM goes with this unit?',batteryConfiguration:'Which battery setup goes with this unit?',batteryText:'How many batteries go with this unit?',partsText:'Are any extra parts included?',receivedAsListed:listTitle}[field];
           set(field === 'receivedAsListed' ? 'receipt' : field, label || caption(child));
           continue;
         }
-        if (child.classList.contains('tc-original-evidence') || child.matches('pre,[data-receipt-choice]')) { set('receipt','Did you receive this unit as listed?'); continue; }
+        if (child.classList.contains('tc-original-evidence') || child.matches('pre,[data-receipt-choice]')) { set('receipt',listTitle); continue; }
         if (child.matches('[data-missing-choice]')) { set('missing','Is the unit missing?'); continue; }
         if (child.matches('button[data-remove-unit]')) { child.hidden = true; continue; }
         if (child.tagName === 'SMALL' || child.classList.contains('tc-two') || child.tagName === 'LABEL') tag(child, prefix + last, lastTitle);
-        else tag(child, prefix + 'receipt', 'Did you receive this unit as listed?');
+        else tag(child, prefix + 'receipt', listTitle);
       }
       continue;
     }
@@ -157,6 +162,71 @@ export function createPhoneGuide({form,draft,transfer,needsPhoto,actorName,simRu
     label.after(choices);label.classList.add('tc-phone-native-choice');
   }
 
+  // James, 24 Dec 2026: an easy flow back and forth. A check shows its own question as the heading and two big answers;
+  // a tap answers it and goes on by itself. The form's own tick or Pass / Problem control stays underneath and is what is saved.
+  const goOnFrom = key => setTimeout(() => {
+    const f = form.isConnected ? form : document.querySelector('.tc-transfer form.tc-phone-guide');
+    const on = f?.querySelector('.tc-check-tiles.g-on');
+    if (on?.dataset.g === key && on.querySelector('.tc-goes-on[aria-pressed="true"]')) f.querySelector('.tc-guide-moves .tc-guide-next')?.click();
+  }, 260);
+  for (const native of form.querySelectorAll('label[data-check][data-g],.tc-service-checks label[data-g]:has([data-service-check])')) {
+    const key = native.dataset.g, control = native.querySelector('input[type=checkbox],select');
+    if (!control) continue;
+    let tiles = native.nextElementSibling?.classList.contains('tc-two') ? native.nextElementSibling : null;
+    if (tiles) {
+      // Service's receipt and IT's check-in already have Pass / Problem: either answer goes on (a Problem is written up on the note step).
+      for (const b of tiles.querySelectorAll('button')) { b.classList.add('tc-goes-on'); b.addEventListener('click', () => { if (!locked() && control.value !== '') goOnFrom(key); }); }
+    } else {
+      // IT's check-out tick: Pass goes on; Not yet stays here, because a unit cannot be handed over with a check that fails.
+      const match = /^u(\d+)-check-(.+)$/.exec(key), item = match ? draft.items[Number(match[1])] : null;
+      let answered = control.checked || item?.checks?.[match[2]] === false;
+      tiles = make('div','','tc-two');
+      const hold = make('p','Fix it first. Your answers are saved on this phone. Come back and tap Pass when it is right.','tc-check-hold');
+      hold.dataset.g = key;
+      const sync = () => {
+        yes.setAttribute('aria-pressed',String(control.checked));
+        no.setAttribute('aria-pressed',String(answered && !control.checked));
+        hold.hidden = !(answered && !control.checked);
+      };
+      const answer = value => {
+        if (locked()) return;
+        answered = true; control.checked = value; control.removeAttribute('aria-invalid');
+        control.dispatchEvent(new Event('change',{bubbles:true})); sync();
+        if (value) { form.querySelector('[data-transfer-submit-error]')?.remove(); goOnFrom(key); }
+      };
+      const yes = action('Pass',() => answer(true),true), no = action('Not yet',() => answer(false),true);
+      yes.classList.add('tc-two-yes','tc-goes-on'); no.classList.add('tc-two-no');
+      control.addEventListener('change',sync);
+      tiles.append(yes,no); native.after(tiles); tiles.after(hold); sync();
+    }
+    tiles.dataset.g = key; tiles.classList.add('tc-check-tiles');
+    tiles.setAttribute('role','group'); tiles.setAttribute('aria-label',titles.get(key) || 'Answer');
+    native.classList.add('tc-phone-native-choice'); control.tabIndex = -1;
+  }
+
+  // The list step is one tap too: everything IT sent is here, or something is different (which opens the boxes, as before).
+  // The form's own tick and button stay underneath; the tick is what is saved.
+  for (const native of form.querySelectorAll('label[data-g]:has([data-transfer-field="receivedAsListed"])')) {
+    const key = native.dataset.g, control = native.querySelector('input[type=checkbox]');
+    const other = native.nextElementSibling?.tagName === 'BUTTON' ? native.nextElementSibling : null;
+    if (!control || !other) continue;
+    const tiles = make('div','','tc-two');
+    const sync = () => yes.setAttribute('aria-pressed',String(control.checked));
+    const yes = action('Yes, all here',() => {
+      if (locked()) return;
+      control.checked = true; control.removeAttribute('aria-invalid');
+      control.dispatchEvent(new Event('change',{bubbles:true})); sync();
+      form.querySelector('[data-transfer-submit-error]')?.remove(); goOnFrom(key);
+    },true);
+    const no = action(other.textContent,() => { if (!locked()) other.click(); },true);
+    yes.classList.add('tc-two-yes','tc-goes-on'); no.classList.add('tc-two-no');
+    control.addEventListener('change',sync);
+    tiles.append(yes,no); other.after(tiles); sync();
+    tiles.dataset.g = key; tiles.classList.add('tc-check-tiles','tc-list-tiles');
+    tiles.setAttribute('role','group'); tiles.setAttribute('aria-label',titles.get(key) || LIST_QUESTION);
+    native.classList.add('tc-phone-native-choice'); other.classList.add('tc-phone-native-choice'); control.tabIndex = -1;
+  }
+
   function labelFor(item) {
     const sent = transfer?.manifest.find(entry => entry.equipment_key === item.equipment_key);
     return (sent?.family || item.family || '') + ' ' + (sent?.unit_tag || item.unit_tag || item.equipment_key);
@@ -172,7 +242,10 @@ export function createPhoneGuide({form,draft,transfer,needsPhoto,actorName,simRu
     signoff.hidden = !['signature','confirm'].includes(key);
     count.textContent = 'Step '+(position+1)+' of '+keys.length;
     heading.textContent = titles.get(key);
-    context.textContent = key === 'units' && draft.items.length ? 'Selected: '+draft.items.map(labelFor).join(', ') : item ? labelFor(item) : '';
+    heading.classList.toggle('tc-guide-long',heading.textContent.length > 64);
+    const checkKeys = unitMatch && /-check-/.test(key) ? keys.filter(k => k.startsWith('u'+unitMatch[1]+'-check-')) : [];
+    const checkAt = checkKeys.length > 1 ? ' · check '+(checkKeys.indexOf(key)+1)+' of '+checkKeys.length : '';
+    context.textContent = key === 'units' && draft.items.length ? 'Selected: '+draft.items.map(labelFor).join(', ') : item ? labelFor(item)+checkAt : '';
     context.hidden = !context.textContent;
     if(key==='confirm'){
       review.replaceChildren(make('p',[purposeLabel,technicianName].filter(Boolean).join(' · ')));
@@ -192,15 +265,17 @@ export function createPhoneGuide({form,draft,transfer,needsPhoto,actorName,simRu
       if(list.children.length)review.append(list);
     }
     previous.hidden = position === 0;
-    forward.hidden = key === 'confirm';
+    // A check is answered by its tile, which goes on by itself; Next is only there to walk forward again through a check already answered.
+    const tiles = form.querySelector('.tc-check-tiles[data-g="'+key+'"]');
+    forward.hidden = key === 'confirm' || Boolean(tiles && !tiles.querySelector('.tc-goes-on[aria-pressed="true"]'));
   }
   function errorFor(key) {
     if (locked()) return ['Wait for the current save to finish.'];
     const field = form.querySelector('[data-g="'+key+'"]');
     const controls = [...form.querySelectorAll('[data-g="'+key+'"] input,[data-g="'+key+'"] select,[data-g="'+key+'"] textarea')];
     const invalid = controls.find(control => control.willValidate && !control.checkValidity());
-    if(invalid?.dataset.transferField==='receivedAsListed')return ['Confirm this unit matches, or choose Something is different or missing.',invalid];
-    if (invalid) return [invalid.type === 'checkbox' ? 'Confirm this check before continuing. If the unit fails, leave the draft open until the issue is resolved.' : 'Answer this question before continuing.',invalid];
+    if(invalid?.dataset.transferField==='receivedAsListed')return ['Tap Yes, all here. If something is not the same, tap Something is different or missing.',invalid];
+    if (invalid) return [invalid.type === 'checkbox' ? (form.querySelector('.tc-check-tiles[data-g="'+key+'"]') ? 'Tap Pass when this check passes. If it does not pass, fix it first: your answers are saved.' : 'Confirm this check before continuing. If the unit fails, leave the draft open until the issue is resolved.') : 'Answer this question before continuing.',invalid];
     if(key==='note-ready' && draft.noteReady!==true) return ['Correct the note or confirm that the equipment is ready.',field?.querySelector('input')];
     if(key==='notes'&&draft.kind==='receipt'&&draft.items.some(i=>!i.missing&&Object.values(i.checks||{}).includes(false))&&!draft.notes?.trim())return ['Describe the problem before continuing.',field?.querySelector('textarea')];
     if (key === 'units' && !draft.items.length) return ['Choose an available unit.',form.querySelector('[aria-label="Select equipment"]')];

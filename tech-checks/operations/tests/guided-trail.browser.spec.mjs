@@ -9,6 +9,15 @@ const startHere=page=>page.addScriptTag({type:'module',url:'/tech-checks/start-h
 const step=page=>page.locator('.tc-guide-count');
 const next=page=>page.getByRole('button',{name:'Next',exact:true});
 const said=page=>page.locator('[data-transfer-submit-error]');
+// One tap per check: the question is the heading, a tap on Pass answers it and the next step comes by itself (no Next to press).
+async function passChecks(page,count){
+ for(let i=0;i<count;i++){
+  const at=Number(/Step (\d+) of/.exec(await step(page).textContent())[1]);
+  const pass=page.locator('.tc-check-tiles.g-on').getByRole('button',{name:'Pass',exact:true});await expect(pass).toHaveCount(1);
+  await expect(next(page)).toBeHidden();
+  await pass.click();await expect(step(page)).toHaveText(new RegExp('^Step '+(at+1)+' of '));
+ }
+}
 async function phoneSign(page,name){await page.getByRole('radio',{name:'Type signature',exact:true}).check();await page.getByRole('textbox',{name:'Type your full name',exact:true}).fill(name);await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Ready to submit?');await page.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true}).check();}
 
 test('IT: Check a unit OUT for an install, one step per screen, to signed and sent',async({page})=>{
@@ -22,6 +31,11 @@ test('IT: Check a unit OUT for an install, one step per screen, to signed and se
  await expect(step(page)).toHaveText(/Step 1 of \d+/);
  await expect(page.locator('.tc-guide-name')).toHaveText('What is this unit for?');
  await expect(page.getByLabel('Receiving Service technician')).toBeHidden();
+ // the question gets the top of the screen: the job's name is one small line with Save and exit beside it
+ const desk=await page.locator('.tc-transfer').boundingBox(),title=await page.locator('.tc-transfer>h1').boundingBox(),leave=await page.getByRole('button',{name:'Save and exit',exact:true}).boundingBox(),card=await page.locator('.tc-guide').boundingBox();
+ await expect(page.locator('.tc-transfer>h1')).toHaveText('Check Out / Hand Off');
+ expect(title.height).toBeLessThan(40);expect(Math.abs((leave.y+leave.height/2)-(title.y+title.height/2))).toBeLessThan(24);
+ expect(leave.x).toBeGreaterThan(title.x+title.width-4);expect(card.y-desk.y).toBeLessThan(90);
  await page.getByRole('button',{name:'Installation',exact:true}).click();
  await next(page).click();await next(page).click();await expect(said(page)).toContainText('Answer this question');
  await page.getByRole('button',{name:'Synthetic Service',exact:true}).click();await next(page).click();
@@ -32,9 +46,24 @@ test('IT: Check a unit OUT for an install, one step per screen, to signed and se
  await page.getByLabel('Batteries / battery boxes on this unit 1',{exact:true}).fill('2');await next(page).click();
  await page.getByLabel('Additional parts (one per line: name | quantity) 1',{exact:true}).fill('SD card | 1');await next(page).click();
  const checks=await page.locator('[data-check]').count();expect(checks).toBeGreaterThan(1);
- for(let i=0;i<checks;i++){
-  const check=page.locator('[data-check]:visible input');await expect(check).toHaveCount(1);await check.check();await next(page).click();
- }
+ // the check's own question is the heading, with how many are left; there is no box to tick and no Next to hunt for
+ await expect(page.locator('.tc-guide-name')).toContainText('power on correctly?');
+ await expect(page.locator('.tc-phone-context')).toHaveText('Sniper 001 · check 1 of '+checks);
+ const tiles=page.locator('.tc-check-tiles.g-on');
+ await expect(tiles.getByRole('button')).toHaveText(['Pass','Not yet']);await expect(next(page)).toBeHidden();
+ // Not yet keeps the tech on this check and says what to do; nothing is lost
+ const first=await step(page).textContent();
+ await tiles.getByRole('button',{name:'Not yet',exact:true}).click();
+ await expect(tiles.getByRole('button',{name:'Not yet',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('.tc-check-hold:visible')).toContainText('Fix it first');
+ await page.waitForTimeout(500);await expect(step(page)).toHaveText(first);await expect(next(page)).toBeHidden();
+ await snap(page,'it-check-not-yet');
+ await passChecks(page,checks);
+ // going back to a check already answered offers Next, and Pass is still lit
+ await page.getByRole('button',{name:'Back',exact:true}).click();
+ await expect(page.locator('.tc-check-tiles.g-on').getByRole('button',{name:'Pass',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('.tc-phone-context')).toHaveText('Sniper 001 · check '+checks+' of '+checks);
+ await next(page).click();
  await next(page).click();await expect(said(page)).toContainText('Take the required photo');
  await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img')).toBeVisible();
  await next(page).click();await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Can you sign for this work?');
@@ -60,7 +89,7 @@ test('IT: truck stock skips SIM and restarting a selected unit preserves the oth
  await expect(page.getByRole('button',{name:'Show everything on one page'})).toHaveCount(0);
  await next(page).click();
  const checks=await page.locator('fieldset[data-gf="u0"] [data-check]').count();
- for(let i=0;i<checks;i++){await page.locator('[data-check]:visible input').check();await next(page).click();}
+ await passChecks(page,checks);
  await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img').first()).toBeVisible();await next(page).click();
  await expect(page.locator('.tc-phone-context')).toHaveText('Sniper 001');
  await page.getByRole('button',{name:'Start over',exact:true}).click();await expect(page.getByRole('heading',{name:'Start over on Sniper 001?'})).toBeVisible();
@@ -86,7 +115,7 @@ test('Service can find a newly assigned handoff from an empty receipt screen', a
  // Make the fixture's signed checkout available to the technician after the empty read.
  await f.db.query('update app_private.techcheck_transfers set service_actor=$1 where id=$2',[SERVICE,f.handoff.transfer_id]);
  await page.getByRole('button',{name:'Check for new handoffs',exact:true}).click();
- await expect(page.locator('.tc-guide-name')).toHaveText('Did you receive this unit as listed?');
+ await expect(page.locator('.tc-guide-name')).toHaveText('Did you get everything IT sent?');
  await expect(page.locator('.tc-expected').first()).toContainText('Sniper 001');
  expect((await f.db.query('select state from app_private.techcheck_transfers where id=$1',[f.handoff.transfer_id])).rows[0].state).toBe('awaiting_service');
 });
@@ -103,16 +132,22 @@ test('Service: Sign for a unit IT gave me, step by step; an install then leads s
  await expect(panel.locator('[data-sh-tile="get"]')).toContainText('1 waiting for you to sign');
  await snap(page,'svc-start');
  await panel.getByRole('button',{name:/Receive a unit/}).click();
- await expect(step(page)).toHaveText(/Step 1 of \d+/);
- await expect(page.locator('.tc-guide-name')).toHaveText('Did you receive this unit as listed?');
- await next(page).click();await expect(said(page)).toContainText('Confirm');
+ // an install is seven steps for Service: the list, two things to look at, the photo, a note, the signature and a last look
+ await expect(step(page)).toHaveText('Step 1 of 7');
+ await expect(page.locator('.tc-guide-name')).toHaveText('Did you get everything IT sent?');
  await expect(page.locator('.tc-expected').first()).toContainText('00123456789012345670');
- await page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}).check();await next(page).click();
- const checks=await page.locator('select[data-service-check]').count();expect(checks).toBeGreaterThan(1);
- for(let i=0;i<checks;i++){
-  const pass=page.getByRole('button',{name:'Pass',exact:true});await expect(pass).toHaveCount(1);
-  await pass.click();await expect(pass).toHaveAttribute('aria-pressed','true');await next(page).click();
- }
+ const list=page.locator('.tc-list-tiles.g-on');
+ await expect(list.getByRole('button')).toHaveText(['Yes, all here','Something is different or missing']);
+ await expect(next(page)).toBeHidden();await expect(page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true})).not.toBeChecked();
+ await list.getByRole('button',{name:'Yes, all here',exact:true}).click();
+ await expect(step(page)).toHaveText('Step 2 of 7');
+ // what eyes can see, in the words a tech already knows from a truck-to-truck move; IT's bench list is not asked again
+ await expect(page.locator('select[data-service-check]')).toHaveCount(2);
+ await expect(page.locator('.tc-guide-name')).toHaveText('Does the unit say Sniper 001?');
+ await expect(page.locator('.tc-check-tiles.g-on').getByRole('button')).toHaveText(['Pass','Problem']);
+ await passChecks(page,1);await expect(page.locator('.tc-guide-name')).toHaveText('Is it free of damage?');await passChecks(page,1);
+ await expect(page.getByText(/Monitoring Center|plugged into 120V/)).toHaveCount(0);
+ await expect(page.locator('.tc-guide-name')).toHaveText('Can you photograph this unit?');
  await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img').last()).toBeVisible();
  await next(page).click();await next(page).click();await phoneSign(page,'Synthetic Service');
  await page.getByRole('button',{name:'Sign & verify received equipment'}).click();
@@ -124,6 +159,7 @@ test('Service: Sign for a unit IT gave me, step by step; an install then leads s
  // the saved receipt carries IT's own list, battery count included, and records no difference
  const saved=(await f.db.query("select snapshot from app_private.techcheck_transfer_events where kind='receipt'")).rows[0].snapshot;
  expect(saved.actual[0]).toMatchObject({family:'Sniper',unit_tag:'001',sims:['00123456789012345670'],battery_count:2});expect(saved.differences||[]).toHaveLength(0);
+ expect(saved.checks['sniper:001']).toEqual({number_matches:true,no_damage:true});
  expect(f.errors).toEqual([]);
 });
 
@@ -174,15 +210,16 @@ test('Service cannot cancel, and a signed-for handoff has no Cancel',async({page
 test('install receipt: Something is different opens blank boxes, and Receive as listed goes back to the one tick',async({page})=>{
  await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true});
  await page.getByRole('button',{name:'Verify equipment received',exact:true}).click();
- const tick=page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true});
- await expect(tick).toBeVisible();await expect(page.getByLabel('Equipment photo 1',{exact:true})).toHaveCount(1);
+ const tick=page.getByRole('checkbox',{name:'I received this equipment as listed',exact:true}),yes=page.getByRole('button',{name:'Yes, all here',exact:true});
+ await expect(yes).toBeVisible();await expect(tick).toHaveCount(1);await expect(page.getByLabel('Equipment photo 1',{exact:true})).toHaveCount(1);
  await page.getByRole('button',{name:'Something is different or missing',exact:true}).click();
- await expect(tick).toHaveCount(0);
+ await expect(tick).toHaveCount(0);await expect(yes).toHaveCount(0);
  for(const name of ['Unit number 1','Exact SIM numbers (one per line; blank only when none) 1','Batteries / battery boxes on this unit 1','Additional parts (one per line: name | quantity) 1'])await expect(page.getByLabel(name,{exact:true})).toHaveValue('');
  await next(page).click();await expect(page.getByLabel('I did not receive this item',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Back',exact:true}).click();await page.getByRole('button',{name:'Receive this equipment as listed',exact:true}).click();
- await expect(tick).toBeVisible();await expect(tick).not.toBeChecked();
- await next(page).click();await expect(said(page)).toContainText('Confirm');
+ await expect(yes).toBeVisible();await expect(yes).toHaveAttribute('aria-pressed','false');await expect(tick).not.toBeChecked();
+ // nothing goes on until the list is answered
+ await expect(next(page)).toBeHidden();
  expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('awaiting_service');
 });
 
@@ -201,7 +238,7 @@ for(const withSim of [false,true])test('phone swap '+(withSim?'with':'without')+
  }else await expect(sim).toHaveCount(0);
  await page.getByLabel('Batteries / battery boxes on this unit 1').fill('2');await next(page).click();await next(page).click();
  const count=await page.locator('[data-check]').count();expect(count).toBeGreaterThan(1);
- for(let i=0;i<count;i++){await page.locator('[data-check]:visible input').check();await next(page).click();}
+ await passChecks(page,count);
  await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img')).toBeVisible();
  await next(page).click();await next(page).click();await phoneSign(page,'Synthetic IT');
  if(!withSim)await page.evaluate(()=>{fixture.loseResponse=true;});
@@ -231,7 +268,10 @@ test('IT inspects a returned truck unit one check at a time and signs the intake
  await page.getByRole('button',{name:'Check In / Return',exact:true}).click();await page.getByRole('button',{name:/Synthetic Service.*Sniper 001/}).click();
  await expect(page.locator('.tc-guide-name')).toHaveText('Is this the unit you are checking in?');await next(page).click();
  const count=await page.locator('[data-check]').count();expect(count).toBeGreaterThan(1);
- for(let i=0;i<count;i++){const pass=page.getByRole('button',{name:'Pass',exact:true});await expect(pass).toHaveCount(1);await pass.click();await next(page).click();}
+ // each condition is a plain question with the same two answers Service has
+ await expect(page.locator('.tc-guide-name')).toHaveText('Does the unit look OK? No damage?');
+ await expect(page.locator('.tc-check-tiles.g-on').getByRole('button')).toHaveText(['Pass','Problem']);
+ await passChecks(page,count);
  await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img')).toBeVisible();await next(page).click();
  await next(page).click();await phoneSign(page,'Synthetic IT');await page.getByRole('button',{name:'Sign & record return',exact:true}).click();
  await expect.poll(async()=>(await f.db.query("select count(*)::int n from app_private.techcheck_transfer_events where kind='return'")).rows[0].n).toBe(1);
