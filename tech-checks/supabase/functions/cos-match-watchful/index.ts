@@ -209,12 +209,15 @@ Deno.serve(async request => {
     if(action!=="holiday" || !answer || !answer.site) return answer;
     try {
       const label=answer.label, site=answer.site;
+      // Defer query construction as well as execution so a synchronous builder failure
+      // cannot leave another evidence query's rejected promise unobserved.
+      const evidence = (build: () => any) => Promise.resolve().then(() => q(build()));
       const [p,d,r,w,ev]=await Promise.all([
-        q(db.from("holiday_schedule_baselines").select("id,unit_key,camera_device_id,channel,rule_path,applied_at,applied_verified,restored_at,restored_verified,last_error").eq("holiday_label",label).eq("unit_key",unit)),
-        q(db.from("camera_devices").select("id,unit_key,device_name,device_type,device_model,source,activation_state,monitoring_enabled,do_not_use").eq("unit_key",unit)),
-        q(db.rpc("cos_nvr_read_v1").select("recorder,channel,unit_key,placement").eq("unit_key",unit)),
-        q(db.from("holiday_watchful_events").select("id,run_id,site_label,action,observed_at,choice,watchful_project_id,start_local,end_local").eq("holiday_label",label).eq("site_label",site).eq("live",true).order("id",{ascending:false}).limit(100)),
-        q(db.from("holiday_schedule_events").select("id,unit_key,camera_device_id,action,outcome,detail,observed_at,holiday_schedule_runs!inner(holiday_label,mode)").eq("holiday_schedule_runs.holiday_label",label).eq("holiday_schedule_runs.mode","live").eq("unit_key",unit).in("outcome",BAD_OUTCOMES).gte("observed_at",new Date(Date.now()-21*86400000).toISOString()).order("id",{ascending:false}).limit(1000)),
+        evidence(() => db.from("holiday_schedule_baselines").select("id,unit_key,camera_device_id,channel,rule_path,applied_at,applied_verified,restored_at,restored_verified,last_error").eq("holiday_label",label).eq("unit_key",unit)),
+        evidence(() => db.from("camera_devices").select("id,unit_key,device_name,device_type,device_model,source,activation_state,monitoring_enabled,do_not_use").eq("unit_key",unit)),
+        evidence(() => db.rpc("cos_nvr_read_v1").select("recorder,channel,unit_key,placement").eq("unit_key",unit)),
+        evidence(() => db.from("holiday_watchful_events").select("id,run_id,site_label,action,observed_at,choice,watchful_project_id,start_local,end_local").eq("holiday_label",label).eq("site_label",site).eq("live",true).order("id",{ascending:false}).limit(100)),
+        evidence(() => db.from("holiday_schedule_events").select("id,unit_key,camera_device_id,action,outcome,detail,observed_at,holiday_schedule_runs!inner(holiday_label,mode)").eq("holiday_schedule_runs.holiday_label",label).eq("holiday_schedule_runs.mode","live").eq("unit_key",unit).in("outcome",BAD_OUTCOMES).gte("observed_at",new Date(Date.now()-21*86400000).toISOString()).order("id",{ascending:false}).limit(1000)),
       ]);
       const complete=[p,d,r,ev].every(a=>a.length<1000)&&(w.length<100 || w[0]?.run_id!==w[w.length-1]?.run_id);
       const same=links.filter(l=>l.holiday_label===label && l.send_status!=="removed");
