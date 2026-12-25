@@ -8,6 +8,7 @@ import {runInNewContext} from 'node:vm';
 import {createHash, webcrypto} from 'node:crypto';
 import * as Rules from './match.ts';
 import * as HolRules from './holiday.ts';
+import {reconcileSite, BAD_OUTCOMES} from '../holiday-cal/coverage.ts';
 
 const M = Rules.build ? Rules : Rules.default;
 const HOL = HolRules.unitHoliday ? HolRules : HolRules.default;
@@ -64,14 +65,30 @@ function harness(options = {}) {
             : table === 'holiday_site_units' ? (options.links || [LINK])
             : table === 'holiday_watchful_sites' ? (options.bindings || [BINDING])
             : copy((options.tables || {})[table] || []);
-          rows = rows.filter(r => filters.every(([k, v, op]) => op === 'in' ? v.includes(r[k]) : r[k] === v));
+          const valueOf = (r, k) => k.split('.').reduce((o, p) => o?.[p], r);
+          rows = rows.filter(r => filters.every(([k, v, op]) => op === 'in' ? v.includes(valueOf(r, k)) : valueOf(r, k) === v));
           return Promise.resolve({data: rows, error: null}).then(resolve, reject);
         },
       };
       return chain;
     },
-    async rpc(name, args) {
+    rpc(name, args) {
       state.calls.push({name, args: copy(args)}); state.events.push('rpc:' + name);
+      if (name === 'cos_nvr_read_v1') {
+        // PostgREST RPC is a lazy, filterable builder, not an already-started Promise.
+        if (options.rosterBuilderFailure) throw new Error('simulated roster builder failure');
+        const filters = [];
+        const chain = {
+          select: () => chain,
+          eq: (key, value) => {filters.push([key, value]); return chain;},
+          then(resolve, reject) {
+            const result = options.rosterReadFailure ? Promise.reject(new Error('simulated roster read failure'))
+              : Promise.resolve({data: copy(options.nvrRoster || []).filter(r=>filters.every(([k,v])=>r[k]===v)),error:null});
+            return result.then(resolve,reject);
+          },
+        };
+        return chain;
+      }
       if (options.rpcFailure?.(name, args, state)) return {data: null, error: {message: 'simulated persistence failure'}};
       if (name === 'verify_camera_health_cron_secret') return {data: args.candidate === 'test-cron'};
       if (name === 'cos_wall_targets_v1') return {data: options.noTarget ? [] : [{host: '203.0.113.12', port: 1400,
@@ -119,7 +136,7 @@ function harness(options = {}) {
     Deno: {env: {get: k => ({SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'fixture-service', SUPABASE_ANON_KEY: 'fixture-anon', MATCH_WATCHFUL_LIVE: options.liveOff ? 'off' : 'on', MATCH_WATCHFUL_RETRY_MS: '0', MATCH_WATCHFUL_BUDGET_MS: options.budgetMs === undefined ? undefined : String(options.budgetMs), WATCHFUL_BOT_EMAIL: 'fixture@example.test', WATCHFUL_BOT_PASSWORD: 'fixture-password'})[k]}, serve: fn => {state.handler = fn;}},
     createClient: () => db,
     crypto: {getRandomValues: webcrypto.getRandomValues.bind(webcrypto), subtle: {digest: async (alg, data) => {const b = createHash(alg.toLowerCase()).update(data).digest(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);}}},
-    CAM_PORTS: [80, 1400, 1500, 1600, 1700], LOGIN: L + 'Login', M, HOL,
+    CAM_PORTS: [80, 1400, 1500, 1600, 1700], LOGIN: L + 'Login', M, HOL, reconcileSite, BAD_OUTCOMES,
     login: async (f, host, port, u, p) => {state.events.push('camera:signIn'); return {f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p};},
     get: async (s, path) => {const res = await s.f(s.base + path, {method: 'GET'}); return {http: res.status, json: await res.json().catch(() => null)};},
     signIn: async () => {state.events.push('watchful:signIn'); return 'fixture-token';},
@@ -1114,11 +1131,51 @@ test('a unit in its holiday window is left alone: no camera sign-in, no write, n
 });
 
 test('the holiday action reads the unit\'s holiday schedule for the card, read only', async () => {
-  const h = harness({tables: runningNow()});
+  const tables=runningNow();
+  tables.holiday_watchful_events=[{id:1,run_id:'live-fixture',holiday_label:'fixture',site_label:LINK.site_label,action:'kept',choice:'closed',watchful_project_id:SITE,live:true,start_local:'2020-01-01T00:00:00',end_local:'2099-01-01T00:00:00',observed_at:new Date().toISOString()}];
+  const h = harness({tables,cameras:[{...CAM,source:'vigilant_control_center',device_type:'IPC',monitoring_enabled:true}]});
   const r = await h.call({action: 'holiday', unit: 'HELIOS 012'});
   assert.equal(r.status, 200); assert.equal(r.body.holiday.state, 'on'); assert.equal(r.body.holiday.cameras[0].on, true);
+  assert.equal(r.body.holiday.coverage.complete,true);
+  assert.equal(r.body.holiday.coverage.watchful.matched,true);
+  assert.equal(r.body.holiday.coverage.targets.length,1);
+  assert.equal(r.body.holiday.coverage.targets[0].state,'verified');
+  assert.deepEqual(h.state.calls.map(c=>c.name),['cos_nvr_read_v1']);
+  assert.equal(h.state.puts.length,0); assert.equal(h.state.runs.size,0);
   assert.equal(h.state.events.includes('watchful:signIn'), false); assert.equal(h.state.events.includes('camera:signIn'), false);
   const none = await harness().call({action: 'holiday', unit: 'HELIOS 012'});
   assert.equal(none.status, 200); assert.equal(none.body.holiday, null);
   assert.equal((await harness({role: 'service'}).call({action: 'holiday', unit: 'HELIOS 012'})).status, 403);
+});
+
+test('holiday card retains base read-only answer if optional roster builder or read fails', async () => {
+  for(const options of [{rosterBuilderFailure:true},{rosterReadFailure:true}]){
+    const h=harness({tables:runningNow(),...options});
+    const r=await h.call({action:'holiday',unit:'HELIOS 012'});
+    assert.equal(r.status,200);
+    assert.equal(r.body.holiday.state,'on');
+    assert.equal(r.body.holiday.coverage,null);
+    assert.equal(h.state.puts.length,0);assert.equal(h.state.runs.size,0);
+    assert.equal(h.state.events.includes('camera:signIn'),false);
+  }
+});
+
+test('holiday card includes exact recorder roster channels and newer channel exception',async()=>{
+  const tables=runningNow();
+  const d={...CAM,device_type:'NVR',device_model:'ALI-NR040F-1',monitoring_enabled:true};
+  const plan=ch=>({...onPlan,unit_key:CAM.unit_key,channel:ch,rule_path:'/LAPI/V1.0/Channels/'+ch+'/Smart/IntrusionDetection/WeekPlan'});
+  tables.holiday_schedule_baselines=[plan(1),plan(2)];
+  tables.holiday_watchful_events=[{id:1,run_id:'live-fixture',holiday_label:'fixture',site_label:LINK.site_label,action:'kept',choice:'closed',watchful_project_id:SITE,live:true,start_local:'2020-01-01T00:00:00',end_local:'2099-01-01T00:00:00',observed_at:new Date().toISOString()}];
+  tables.holiday_schedule_events=[{id:1,unit_key:CAM.unit_key,camera_device_id:CAM.id,action:'nvr_apply',outcome:'held',detail:'channel 2: changed since original',observed_at:new Date().toISOString(),holiday_schedule_runs:{holiday_label:'fixture',mode:'live'}}];
+  const nvrRoster=[2,3].map(channel=>({recorder:CAM.id,channel,unit_key:CAM.unit_key,placement:'FIELD'}));
+  const h=harness({tables,cameras:[d],nvrRoster});
+  const r=await h.call({action:'holiday',unit:CAM.unit_key});
+  assert.equal(r.status,200);
+  const c=r.body.holiday.coverage;
+  assert.equal(c.targets.length,3);
+  assert.equal(c.targets.find(t=>t.channel===1).state,'verified');
+  assert.equal(c.targets.find(t=>t.channel===2).state,'attention');
+  assert.match(c.targets.find(t=>t.channel===2).reason,/changed since original/);
+  assert.equal(c.targets.find(t=>t.channel===3).state,'attention');
+  assert.equal(h.state.puts.length,0);assert.equal(h.state.runs.size,0);
 });
