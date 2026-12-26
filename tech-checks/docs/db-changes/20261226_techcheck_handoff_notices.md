@@ -1,6 +1,6 @@
 # Tech Check: tell the tech when a unit is sent to them (26 Dec 2026)
 
-Status: **NOT APPLIED.** Waits for James's go.
+Status: **LIVE 26 Dec ~17:20 UTC** (James 11:14 AM CT: "B"). Migration `techcheck_handoff_notices_v1` (the file above, sha256 `7bd0c8c9…`), edge function `techcheck-handoff-notify` v1 deployed from this folder (index.ts + rules.ts, verify_jwt off), cron job **67** `techcheck-handoff-notify` `* * * * *`. Checked: wrong secret 403, right secret 200 with nothing due; a transfer moved to awaiting_service inside a rolled-back transaction made the notice "Teddy sent you Solar Spotter 039. Open Tech Check and tap Receive a unit to check it and sign." and closed it when moved back; 0 notices left after. At go-live only Teddy had a phone set up for notifications and no tech had a number saved.
 
 James Martin, 26 Dec 2026, 10:50 AM CT: "C" = a notification in the app at once, and a text from the office line if
 nobody opens Tech Check within 15 minutes.
