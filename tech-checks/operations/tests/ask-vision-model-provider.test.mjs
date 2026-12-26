@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as providerModule from '../../supabase/functions/cos-ask-vision/modelProvider.ts';
-const {modelConfig,modelCandidates,selectTurnConfig,isAdvancedPrompt,checkPaidRequest,paidDailyCalls,MAX_PAID_CALLS_PER_TURN,userContent,requestBody,tokenUsage,GROQ_VISION}=providerModule.default??providerModule;
+const {modelConfig,modelCandidates,selectTurnConfig,isAdvancedPrompt,checkPaidRequest,paidDailyCalls,MAX_PAID_CALLS_PER_TURN,userContent,requestBody,tokenUsage,GROQ_VISION,creditPilotConfig,CREDIT_PILOT_END}=providerModule.default??providerModule;
 import {readFileSync} from 'node:fs';
 const env=values=>name=>values[name];
 const screenshot='data:image/png;base64,AAAA';
@@ -63,7 +63,7 @@ async function simulate(envValues,image,reply,options={}){
  const actor={id:'synthetic',role:'owner'};
  const row={thread_id:'synthetic',created_at:'2026-12-24',prompt:options.prompt??'Read test screenshot and check SS001',image_data:image};
  const db={rpc:async(name,args)=>{assert.equal(name,'cos_ask_vision_reserve_paid_call_v1');reservations.push(args);order.push('reserve');return options.reserve?.(reservations.length)??{data:true,error:null}},from:()=>{let writing=false;const q={update(x){writing=true;writes.push(x);return q},select(){return q},eq(){return q},lt(){return q},order(){return q},limit(){return Promise.resolve({data:options.history??[]})},maybeSingle(){return Promise.resolve({data:options.noQueued?null:row})},then(resolve){resolve({data:null,error:null})}};return q}};
- const vars={db,config,models:config.models,key:config.key,modelCandidates,selectTurnConfig,isAdvancedPrompt,checkPaidRequest,MAX_PAID_CALLS_PER_TURN,userContent,requestBody,tokenUsage,table:'turns',COMPANY_RULES:'Synthetic test',tools,record:async(_id,k,d)=>audit.push({k,d}),finish:async(...a)=>finishes.push(a),getActor:async()=>actor,displayText:s=>s,runTool:async(name,args)=>{assert.equal(name,'board_status');return {confirmed:'unit is online'}},fetch:async(url,opt)=>{order.push('fetch');calls.push({url,body:JSON.parse(opt.body)});return reply(calls.length)},AbortSignal,Date,Error};
+ const vars={db,config,activeModelConfig:async()=>options.activeModelConfig?.()??config,models:config.models,key:config.key,modelCandidates,selectTurnConfig,isAdvancedPrompt,checkPaidRequest,MAX_PAID_CALLS_PER_TURN,userContent,requestBody,tokenUsage,table:'turns',COMPANY_RULES:'Synthetic test',tools,record:async(_id,k,d)=>audit.push({k,d}),finish:async(...a)=>finishes.push(a),getActor:async()=>actor,displayText:s=>s,runTool:async(name,args)=>{assert.equal(name,'board_status');return {confirmed:'unit is online'}},fetch:async(url,opt)=>{order.push('fetch');calls.push({url,body:JSON.parse(opt.body)});return reply(calls.length)},AbortSignal,Date,Error};
  const run=vm.runInNewContext(stripTypeScriptTypes(process,{mode:'transform'})+'\nprocessTurn',vars);
  await run('turn','synthetic-token',actor);return {calls,audit,finishes,writes,reservations,order};
 }
@@ -152,4 +152,39 @@ test('a rejected second credited tool round is counted and never retried or swit
 test('no queued turn is an immediate no-call result even with full credit configuration',async()=>{
  const r=await simulate(enabledHybrid,screenshot,()=>{throw Error('unexpected fetch')},{noQueued:true});
  assert.equal(r.calls.length,0);assert.equal(r.reservations.length,0);assert.equal(r.finishes.length,0);
+});
+
+test('database pilot expires, fails closed, never overrides explicit env flags or free text',()=>{
+ const base={GROQ_API_KEY:'free',OPENAI_API_KEY:'credited'};
+ const now=Date.parse('2026-12-26T00:00:00Z');
+ const enabled={enabled:true,expires_at:CREDIT_PILOT_END};
+ const c=creditPilotConfig(env(base),enabled,now);
+ assert.equal(c.mode,'hybrid');
+ assert.equal(selectTurnConfig(c,false,'routine check').provider,'groq');
+ assert.equal(selectTurnConfig(c,true,'inspect').imageModels[0],'gpt-5.6-terra');
+ assert.equal(selectTurnConfig(c,false,'/advanced check').paidDailyCalls,6);
+ for(const row of [null,{enabled:false,expires_at:CREDIT_PILOT_END},{enabled:'true',expires_at:CREDIT_PILOT_END},{enabled:true,expires_at:'invalid'},{enabled:true,expires_at:'2027-01-03T00:00:00Z'}])assert.equal(creditPilotConfig(env(base),row,now).mode,'groq');
+ assert.equal(creditPilotConfig(env(base),enabled,Date.parse(CREDIT_PILOT_END)).mode,'groq');
+ assert.equal(creditPilotConfig(env({...base,COS_ASK_VISION_PAID_ENABLED:'false'}),enabled,now).mode,'groq');
+ assert.equal(creditPilotConfig(env({GROQ_API_KEY:'free'}),enabled,now).paid.key,'');
+});
+test('actual worker rechecks credited policy before each reservation and stops on revoke',async()=>{
+ const base={GROQ_API_KEY:'free',OPENAI_API_KEY:'credited'};
+ const enabled=creditPilotConfig(env(base),{enabled:true,expires_at:CREDIT_PILOT_END},Date.parse('2026-12-26T00:00:00Z'));
+ const disabled=modelConfig(env(base));let reads=0;
+ const r=await simulate(base,screenshot,n=>{throw Error('unexpected fetch')},{activeModelConfig:()=>++reads===1?enabled:disabled});
+ assert.equal(r.calls.length,0);assert.equal(r.reservations.length,0);assert.equal(r.finishes[0][1],'failed');assert.match(r.finishes[0][3],/allowance could not be verified/);
+});
+test('database pilot routes only requested images and advanced text; ordinary stays free without config read',async()=>{
+ const base={GROQ_API_KEY:'free',OPENAI_API_KEY:'credited'};
+ const enabled=creditPilotConfig(env(base),{enabled:true,expires_at:CREDIT_PILOT_END},Date.parse('2026-12-26T00:00:00Z'));
+ for (const [image,prompt] of [[screenshot,'inspect'],[null,'/advanced check']]){
+  let reads=0;
+  const r=await simulate(base,image,()=>response({content:'Synthetic result'},'gpt-5.6-terra'),{prompt,activeModelConfig:()=>{reads++;return enabled}});
+  assert.equal(reads,2);assert.equal(r.calls.length,1);assert.equal(r.reservations[0].p_daily_limit,6);
+  assert.equal(r.calls[0].body.model,'gpt-5.6-terra');assert.equal(r.finishes[0][1],'completed');
+ }
+ let reads=0;
+ const r=await simulate(base,null,()=>response({content:'Ordinary result'}),{prompt:'routine',activeModelConfig:()=>{reads++;return enabled}});
+ assert.equal(reads,0);assert.equal(r.reservations.length,0);assert.equal(r.calls[0].url,'https://api.groq.com/openai/v1/chat/completions');
 });

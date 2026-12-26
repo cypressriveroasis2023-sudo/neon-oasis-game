@@ -81,3 +81,27 @@ export function tokenUsage(value:any){
   }
   return result;
 }
+
+// The time-limited credit pilot is a non-secret operational setting, not an auth
+// mechanism. Its one read-only database row is inaccessible to browser roles.
+// Existing explicit environment settings always take precedence; a missing,
+// malformed, disabled or expired row never enables the credited route.
+export const CREDIT_PILOT_END='2027-01-02T00:00:00.000Z';
+const pilotFlags:Record<string,string>={
+  COS_ASK_VISION_PROVIDER:'hybrid',
+  COS_ASK_VISION_PAID_ENABLED:'true',
+  COS_ASK_VISION_OPENAI_MODEL:'gpt-5.6-terra',
+  COS_ASK_VISION_PAID_DAILY_CALLS:'6',
+  COS_ASK_VISION_HYBRID_IMAGES:'true',
+  COS_ASK_VISION_HYBRID_ADVANCED:'true'
+};
+export function hasExplicitProviderConfig(env:GetEnv){
+  return Object.keys(pilotFlags).some(name=>env(name)!==undefined);
+}
+export function creditPilotConfig(env:GetEnv,row:unknown,now=Date.now()){
+  if(hasExplicitProviderConfig(env))return modelConfig(env);
+  const p=row as {enabled?:unknown;expires_at?:unknown}|null;
+  const expiry=typeof p?.expires_at==='string'?Date.parse(p.expires_at):NaN;
+  if(p?.enabled!==true||!Number.isFinite(expiry)||!Number.isFinite(now)||expiry<=now||expiry>Date.parse(CREDIT_PILOT_END))return modelConfig(env);
+  return modelConfig(name=>pilotFlags[name]??env(name));
+}
