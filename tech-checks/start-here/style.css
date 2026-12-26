@@ -341,3 +341,21 @@ html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos .cl
 .sh-sheet button.sh-fix:focus-visible{outline:3px solid #7fb0ff;outline-offset:2px}
 .sh-sheet .sh-repair .sh-live{color:#8be0ad;font-weight:800}
 .sh-sheet .sh-fixed-head{margin:18px 0 0;font:800 15px/1.3 system-ui,Arial,sans-serif;color:#9fb6cb}
+
+/* Phone alerts (26 Dec 2026): a notification when a unit is sent to you, a text if you miss it. Blue buttons, red never filled. */
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="flag"]){--sh-tone:#7fb0ff}
+.sh-sheet .sh-alert-part{display:grid;gap:10px;margin-top:14px;padding:14px;border-radius:16px;border:1px solid rgba(74,134,255,.28);background:linear-gradient(180deg,#12284a,#0a1b33)}
+.sh-sheet .sh-alert-part h3{margin:0;font:850 18px/1.25 system-ui,Arial,sans-serif;color:#fff}
+.sh-sheet .sh-alert-part .sh-note{margin:0}
+.sh-sheet .sh-alert-part[data-on="yes"] .sh-note{color:#8be0ad;font-weight:800}
+.sh-sheet .sh-alert-form{display:grid;gap:10px}
+.sh-sheet .sh-alert-form label{display:grid;gap:6px;font:800 16px/1.3 system-ui;color:#dfe6f2}
+.sh-sheet .sh-alert-form input{display:block;width:100%;min-height:62px;padding:12px 14px;border-radius:14px;border:1px solid rgba(74,134,255,.34);background:#0b0e14;color:#f1f4f8;font:700 21px/1.3 system-ui;box-sizing:border-box}
+.sh-sheet .sh-alert-form input:focus{outline:3px solid #7fb0ff;outline-offset:1px}
+.sh-sheet button.sh-go{min-height:62px;width:100%;border-radius:16px;border:1px solid rgba(255,255,255,.28);background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font:850 19px/1.2 system-ui;cursor:pointer}
+.sh-sheet button.sh-go:disabled{opacity:.6;cursor:default}
+.sh-sheet button.sh-go:focus-visible,.sh-sheet button.sh-link:focus-visible{outline:3px solid #7fb0ff;outline-offset:2px}
+.sh-sheet button.sh-link{justify-self:start;min-height:44px;padding:8px 4px;border:0;background:none;color:#9fc2ff;font:800 16px/1.2 system-ui;text-decoration:underline;cursor:pointer}
+.sh-sheet .sh-msg{margin:0;min-height:1.3em;color:#dfe6f2;font:700 16px/1.35 system-ui}
+.sh-sheet .sh-msg:empty{display:none}
+.sh-sheet .sh-alert-form[hidden],.sh-sheet .sh-alert-part [hidden]{display:none!important}
