@@ -6,7 +6,7 @@ import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {VrmUnit} from '../../supabase/functions/cos-operations-pages/vrm';
 import type {SafeVrmPower} from '../../supabase/functions/cos-operations-pages/vrmSafePower';
-import {consoleExtras, consoleReading, readingClock, signed, solarBars, STATE_LABEL, tempText, type ConsoleExtras, type ConsoleReading} from './heliosConsole';
+import {consoleCharge, consoleExtras, consoleFirmware, consoleReading, readingClock, signed, solarBars, STATE_LABEL, tempText, type ConsoleCharge, type ConsoleExtras, type ConsoleFirmware, type ConsoleReading} from './heliosConsole';
 import {tonightHeadline, type HistoryPoint, type Tonight, type WithoutSun} from './vrmHistory';
 import type {HeliosExtra, Mppt} from './vrmMppt';
 import type {VictronPlacement} from './victronAttention';
@@ -26,6 +26,7 @@ const ICON = {
   battery: 'M7 6.5h10v14H7zM10 4h4v2.5h-4zM9.5 10h5M9.5 13.5h5M9.5 17h5',
   loads: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM7.5 10.5h9M8 14h1.5M11.2 14h1.6M14.5 14H16',
   moon: 'M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2Z',
+  fill: 'M6.5 7.5h10v9h-10zM16.5 10.5h2v3h-2M12.6 9l-2.2 3.4h2.9l-2 3.1',
   inverter: 'M4.5 6.5h15v11h-15zM7.5 13.5c1-2.6 2-2.6 3 0s2 2.6 3 0M15.5 10.5h1.5M15.5 13.5h1.5M8 17.5V20M16 17.5V20',
   plug: 'M9 3.5v4M15 3.5v4M6.5 7.5h11v3.5a5.5 5.5 0 0 1-11 0zM12 16.5v4',
   days: 'M5 6.5h14v13H5zM5 10.5h14M9 4v4M15 4v4M9 14.5h2M13 14.5h2',
@@ -46,7 +47,7 @@ const arc = (r: number, from: number, to: number) => {
   return 'M' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' A' + r + ' ' + r + ' 0 ' + (Math.abs(to - from) > 180 ? 1 : 0) + ' ' + (to > from ? 1 : 0) + ' ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
 };
 
-function Brief({r, placement, now}: {r: ConsoleReading; placement: VictronPlacement; now: number}) {
+function Brief({r, charge, placement, now}: {r: ConsoleReading; charge: ConsoleCharge | null; placement: VictronPlacement; now: number}) {
   const pct = r.soc === null ? 0 : Math.max(0, Math.min(100, r.soc));
   // Both side arcs fill upward from the bottom, the way Victron's do.
   const left = arc(SIDE, 180 - SPAN, 180 - SPAN + 2 * SPAN * r.solarShare), right = arc(SIDE, SPAN, SPAN - 2 * SPAN * r.loadShare);
@@ -71,11 +72,12 @@ function Brief({r, placement, now}: {r: ConsoleReading; placement: VictronPlacem
     </svg>
     <p className={'hc-state hc-state-' + r.state}><b>{STATE_LABEL[r.state]}</b>
       <span>{r.story || (r.state === 'old' ? (placement === 'shop' ? 'In the shop and not powered. Not counted as down.' : 'Nothing current from this unit.') + (r.lastSeen ? ' Last connected ' + readingClock(r.lastSeen, now) + '.' : '')
-        : r.state === 'none' ? 'Victron has not sent a battery reading for this unit yet.' : r.state === 'unavailable' ? 'This installation was not in the latest fleet sync.' : '')}</span></p>
+        : r.state === 'none' ? 'Victron has not sent a battery reading for this unit yet.' : r.state === 'unavailable' ? 'This installation was not in the latest fleet sync.' : '')}</span>
+      {charge?.line && <span className={'hc-fullby hc-charge-' + charge.tone}>{charge.line}</span>}</p>
   </div>;
 }
 
-function Overview({r, x, bars, tonight, reserve, now}: {r: ConsoleReading; x: ConsoleExtras | null; bars: ReturnType<typeof solarBars>; tonight?: Tonight | null; reserve?: WithoutSun | null; now: number}) {
+function Overview({r, x, charge, bars, tonight, reserve, now}: {r: ConsoleReading; x: ConsoleExtras | null; charge: ConsoleCharge | null; bars: ReturnType<typeof solarBars>; tonight?: Tonight | null; reserve?: WithoutSun | null; now: number}) {
   const peak = Math.max(1, ...bars.map(b => b.watts ?? 0)), any = bars.some(b => b.watts !== null);
   const night = tonight ? (tonight.verdict === 'low' ? 'Will run low' : tonight.verdict === 'tight' ? 'Tight' : tonight.verdict === 'charging' ? 'Holding' : 'OK') : null;
   const pct = r.soc === null ? 0 : Math.max(0, Math.min(100, r.soc));
@@ -129,7 +131,14 @@ function Overview({r, x, bars, tonight, reserve, now}: {r: ConsoleReading; x: Co
       <p className='hc-big'>{r.loadW === null ? '--' : Math.round(Math.abs(r.loadW))}<small>W</small></p>
       <p className='hc-sub'>cameras, router, speaker</p>
     </article>
-    {x && <div className='hc-cos' role='group' aria-label='COS estimates'>{estimates}</div>}
+    {x && <div className={'hc-cos' + (charge ? ' hc-cos-three' : '')} role='group' aria-label='COS estimates'>
+      {charge && <article className={'hc-card hc-charge hc-charge-' + charge.tone} aria-label='Full charge'>
+        <h4><Icon name='fill'/>Full charge</h4>
+        <p className='hc-mid'>{charge.head}</p>
+        <p className='hc-sub'>{charge.sub}</p>
+      </article>}
+      {estimates}
+    </div>}
   </div>;
 }
 
@@ -144,11 +153,17 @@ function Alerts({r, notices, now}: {r: ConsoleReading; notices: ConsoleNotice[];
   return <ul className='hc-alerts' aria-label='Current alerts'>{items.map(item => <li key={item.key} className={'hc-alert-' + item.level}><Icon name='warn'/><div><b>{item.title}</b><span>{item.line}</span></div></li>)}</ul>;
 }
 
-function Details({r, unit, placement, health, now}: {r: ConsoleReading; unit: VrmUnit; placement: VictronPlacement; health?: string; now: number}) {
+function Details({r, unit, placement, health, firmware, now}: {r: ConsoleReading; unit: VrmUnit; placement: VictronPlacement; health?: string; firmware: ConsoleFirmware[]; now: number}) {
   return <div className='hc-details'>
     <h4>Reporting on this unit</h4>
     {r.sources.length ? <ul className='hc-rows'>{r.sources.map(s => <li key={s.key} className={s.fresh ? '' : 'is-old'}><Icon name='device'/><div><b>{s.label}</b><span>{s.line}</span></div><em>{(s.fresh ? '' : 'old · ') + readingClock(s.observedAt, now)}</em></li>)}</ul>
       : <p className='hc-empty'>Nothing has reported for this unit yet.</p>}
+    {firmware.length > 0 && <>
+      <h4>Firmware</h4>
+      <ul className='hc-rows hc-firmware' aria-label='Firmware'>{firmware.map(f => <li key={f.key} className={f.behind ? 'is-behind' : ''}><Icon name='device'/><div><b>{f.label}</b>
+        <span>{f.note}</span></div><em>{f.version}</em></li>)}</ul>
+      <p className='hc-note'>Updates are done in VRM: Device list, then Firmware update at the bottom. Victron's advice is to leave a working unit alone unless there is a problem.</p>
+    </>}
     <h4>Unit</h4>
     <dl className='hc-facts'>
       <div><dt>Placement</dt><dd>{placement === 'field' ? 'Field (mHelp)' : placement === 'shop' ? 'Shop (mHelp)' : 'Not known'}</dd></div>
@@ -157,7 +172,7 @@ function Details({r, unit, placement, health, now}: {r: ConsoleReading; unit: Vr
       <div><dt>VRM installation</dt><dd>{unit.installationId}</dd></div>
     </dl>
     <a className='hc-link' href={unit.portalUrl} target='_blank' rel='noopener noreferrer'><Icon name='open'/>Open {unit.name} in VRM</a>
-    <p className='hc-foot'>COS shows saved Victron readings and changes nothing on the unit. Settings stay in VRM.</p>
+    <p className='hc-foot'>COS shows saved Victron readings and changes nothing on the unit. Settings and firmware updates stay in VRM.</p>
   </div>;
 }
 
@@ -189,6 +204,7 @@ export default function HeliosConsole({unit, rows, now, points, mppt, extra, pla
     return () => { document.removeEventListener('keydown', key); root.style.overflow = overflow; if (before?.isConnected) before.focus(); };
   }, []);
   const r = consoleReading(unit, rows, now, points, mppt);
+  const charge = consoleCharge(points, now, r.fresh);
   // Victron's own alarm is listed once, even when the page's Needs attention list repeats it.
   const count = r.alarms.length + notices.filter(n => n.kind !== 'alarm' || !r.alarms.length).length;
   const light = document.documentElement.getAttribute('data-theme') === 'light';
@@ -206,10 +222,10 @@ export default function HeliosConsole({unit, rows, now, points, mppt, extra, pla
         </div>
       </header>
       <div className='hc-stage' role='tabpanel' aria-label={TABS.find(t => t.key === tab)!.label}>
-        {tab === 'brief' && <Brief r={r} placement={placement} now={now}/>}
-        {tab === 'overview' && <Overview r={r} x={consoleExtras(extra, now)} bars={solarBars(points, now)} tonight={tonight} reserve={reserve} now={now}/>}
+        {tab === 'brief' && <Brief r={r} charge={charge} placement={placement} now={now}/>}
+        {tab === 'overview' && <Overview r={r} x={consoleExtras(extra, now)} charge={charge} bars={solarBars(points, now)} tonight={tonight} reserve={reserve} now={now}/>}
         {tab === 'alerts' && <Alerts r={r} notices={notices} now={now}/>}
-        {tab === 'details' && <Details r={r} unit={unit} placement={placement} health={health} now={now}/>}
+        {tab === 'details' && <Details r={r} unit={unit} placement={placement} health={health} firmware={consoleFirmware(extra)} now={now}/>}
         {tab === 'brief' && tonight && r.fresh && <p className='hc-tonight-line'><Icon name='moon'/>{tonightHeadline(tonight)}</p>}
       </div>
       <nav className='hc-tabs' role='tablist' aria-label='Console views'>{TABS.map(t =>

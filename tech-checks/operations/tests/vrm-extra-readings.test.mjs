@@ -107,7 +107,7 @@ test('read: one row per Helios read, in the shape the server check and the page 
   const safe = safeVrmExtras(answer).units, page = parseExtras({extras: safe});
   assert.deepEqual(safe.map(u => u.installationId), [7001, 7002, 7004]);
   assert.deepEqual(page.get(7002), {checkedAt: two.checkedAt, hasInverter: true, batteryTemp: 21.4, batteryTempAt: two.batteryTempAt,
-    inverterState: 9, inverterMode: 3, inverterAt: two.inverterAt, systemState: null, systemStateAt: null, acLoad: 120.5, acLoadAt: two.acLoadAt});
+    inverterState: 9, inverterMode: 3, inverterAt: two.inverterAt, systemState: null, systemStateAt: null, acLoad: 120.5, acLoadAt: two.acLoadAt, devices: []});
   assert.ok(Math.abs(two.acLoadAt - Date.now() / 1000) < 120);
 });
 
