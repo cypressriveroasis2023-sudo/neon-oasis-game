@@ -1,0 +1,125 @@
+// The Helios unit console: what one Helios shows when its tile is opened on the Victron page.
+// Pure and read-only. Every number is a saved Victron reading COS already has; a reading older than the
+// page's 45-minute cutoff is never drawn as current, and nothing is estimated to fill a blank.
+import type {SafeVrmPower} from '../../supabase/functions/cos-operations-pages/vrmSafePower';
+import type {VrmUnit} from '../../supabase/functions/cos-operations-pages/vrm';
+import type {PowerMetric, PowerObservation} from '../../supabase/functions/cos-operations-pages/vrmPower';
+import {chargeReadings, dashboardPowerFor, lastConnected, primaryCharge, readingIsFresh, selectReading, victronAlarms, type VictronAlarm} from './vrmReadOnlyModel';
+import type {HistoryPoint} from './vrmHistory';
+import {mpptFresh, solarDays, type Mppt} from './vrmMppt';
+
+export type ConsoleState = 'charging' | 'discharging' | 'idle' | 'full' | 'old' | 'none' | 'unavailable';
+export type ConsoleTone = 'good' | 'fair' | 'low' | 'stale';
+export type ConsoleSource = {key: string; label: string; line: string; observedAt: string; fresh: boolean};
+export type ConsoleReading = {
+  state: ConsoleState; tone: ConsoleTone; fresh: boolean;
+  /** Battery %, also when it is an old reading (then `fresh` is false and the ring is grey). */
+  soc: number | null;
+  /** Current readings only: null means "not reported now" and is drawn as a dash. */
+  volts: number | null; amps: number | null; battW: number | null; solarW: number | null; loadW: number | null;
+  /** How full to draw the two side arcs, 0..1, against this unit's own recent peak. */
+  solarShare: number; loadShare: number;
+  /** When the newest reading was taken, and when the unit last sent Victron anything. */
+  readAt: string | undefined; lastSeen: string | undefined;
+  /** kWh the solar charger counted today (null when the charger cannot say). */
+  madeToday: number | null; panelVolts: number | null;
+  alarms: VictronAlarm[]; error: boolean; sources: ConsoleSource[];
+  /** One plain sentence about where the power is going. Empty when it cannot be said from current readings. */
+  story: string;
+};
+
+export const STATE_LABEL: Record<ConsoleState, string> = {
+  charging: 'Charging', discharging: 'Discharging', idle: 'Idle', full: 'Full', old: 'Old reading', none: 'No reading', unavailable: 'Unavailable',
+};
+const round = (v: number, places: number) => { const k = 10 ** places; return Math.round(v * k) / k; };
+const w = (v: number) => Math.round(Math.abs(v)) + ' W';
+
+/** Signed number the way Victron prints it: a real minus sign in front of a drain. */
+export function signed(v: number | null, places = 0): string {
+  if (v === null) return '--';
+  const r = round(v, places), text = Math.abs(r).toFixed(places);
+  return (r < 0 ? '\u2212' : '') + text;
+}
+
+const SOURCE_NAME: Record<PowerObservation['source'], string> = {system: 'System', battery: 'Battery monitor', solarcharger: 'Solar charger'};
+const ORDER: PowerMetric[] = ['battery_soc', 'battery_voltage', 'battery_current', 'battery_power', 'solar_power', 'load_power'];
+const one = (m: PowerObservation) => m.unit === '%' ? Math.round(m.value) + '%' : m.unit === 'V' ? m.value.toFixed(2) + ' V'
+  : m.unit === 'A' ? signed(m.value, 1) + ' A' : (m.metric === 'solar_power' ? 'solar ' : m.metric === 'load_power' ? 'loads ' : '') + signed(m.value) + ' W';
+
+/** Each thing that reports on this unit (the system, a battery monitor, a solar charger) with its own newest readings. */
+export function consoleSources(row: SafeVrmPower | undefined, now: number): ConsoleSource[] {
+  const groups = new Map<string, PowerObservation[]>();
+  for (const m of row?.measurements ?? []) {
+    if (m.unit === 'state') continue;
+    const key = m.source + ':' + m.instance;
+    groups.set(key, [...(groups.get(key) ?? []), m]);
+  }
+  const rank = (key: string) => key.startsWith('system') ? 0 : key.startsWith('battery') ? 1 : 2;
+  return [...groups].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0], undefined, {numeric: true})).map(([key, list]) => {
+    const newest = list.reduce((a, b) => Date.parse(b.observedAt) > Date.parse(a.observedAt) ? b : a);
+    const latest = ORDER.flatMap(metric => { const of = list.filter(m => m.metric === metric).sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt))[0]; return of ? [of] : []; });
+    const source = list[0].source;
+    return {key, label: SOURCE_NAME[source] + (source === 'system' ? '' : ' ' + list[0].instance), line: latest.map(one).join(' \u00b7 '), observedAt: newest.observedAt, fresh: readingIsFresh(newest, now)};
+  });
+}
+
+/** Loads over the saved history: solar in minus battery in, when both were read. */
+const loadsOf = (points: readonly HistoryPoint[]) => points.flatMap(p => p[2] !== null && p[3] !== null && p[2] - p[3] > 0 ? [p[2] - p[3]] : []);
+const top = (values: number[]) => { const s = [...values].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * 0.95))] : 0; };
+
+export function consoleReading(unit: VrmUnit, rows: SafeVrmPower[], now: number, points?: readonly HistoryPoint[] | null, mppt?: Mppt | null): ConsoleReading {
+  const row = dashboardPowerFor(unit, rows);
+  const error = Boolean(row?.errorCode);
+  const soc = primaryCharge(chargeReadings(row, now), now);
+  const fresh = Boolean(soc && readingIsFresh(soc, now)) && !error && unit.available !== false;
+  // A current reading of one metric, or nothing: an old watt figure is not drawn beside a current battery.
+  const live = (metric: PowerMetric) => { const r = selectReading(row, metric, now); return r && !error && unit.available !== false && readingIsFresh(r, now) ? r.value : null; };
+  const volts = live('battery_voltage'), amps = live('battery_current'), battW = live('battery_power'), solarW = live('solar_power'), loadW = live('load_power');
+  const flow = battW ?? (amps !== null && volts !== null ? amps * volts : null);
+  const state: ConsoleState = unit.available === false ? 'unavailable' : !soc ? 'none' : !fresh ? 'old'
+    : soc.value >= 99.5 && (flow === null || Math.abs(flow) < 10) ? 'full'
+    : flow === null ? 'idle' : flow >= 3 ? 'charging' : flow <= -3 ? 'discharging' : 'idle';
+  const alarms = victronAlarms(row, now), worst = Math.max(0, ...alarms.map(a => a.level));
+  let tone: ConsoleTone = !soc || !fresh ? 'stale' : soc.value < 20 ? 'low' : soc.value < 50 ? 'fair' : 'good';
+  if (worst === 2 && tone !== 'stale') tone = 'low'; else if (worst === 1 && tone === 'good') tone = 'fair';
+  const history = points ?? [];
+  const m = mpptFresh(mppt, now) ? mppt : null, days = mppt ? solarDays(mppt, now) : null;
+  const solarPeak = Math.max(100, ...history.map(p => p[2] ?? 0), mppt?.peakToday ?? 0, mppt?.peakYesterday ?? 0);
+  const loadPeak = Math.max(60, top(loadsOf(history)) * 1.25, loadW !== null ? Math.abs(loadW) : 0);
+  const share = (v: number | null, peak: number) => v === null || v <= 0 ? 0 : Math.max(0.02, Math.min(1, v / peak));
+  const times = (row?.measurements ?? []).map(x => Date.parse(x.observedAt)).filter(Number.isFinite);
+  const story = !fresh || flow === null ? '' : solarW === null ? 'Solar is not reported right now.'
+    : state === 'full' ? (solarW > 5 ? 'Battery full. The sun is covering the ' + (loadW !== null ? w(loadW) + ' ' : '') + 'load.' : 'Battery full.')
+    : state === 'charging' ? 'The sun is covering the ' + (loadW !== null ? w(loadW) + ' ' : '') + 'load and putting ' + w(flow) + ' into the battery.'
+    : state === 'discharging' ? (solarW > 5 ? 'Not enough sun: the battery is making up ' + w(flow) + '.' : 'Running on battery: ' + w(flow) + ' out, no sun.')
+    : 'Sun and load are about even.';
+  return {
+    state, tone, fresh, soc: soc ? soc.value : null, volts, amps, battW, solarW, loadW,
+    solarShare: share(solarW, solarPeak), loadShare: share(loadW === null ? null : Math.abs(loadW), loadPeak),
+    readAt: times.length ? new Date(Math.max(...times)).toISOString() : undefined, lastSeen: lastConnected(unit, row),
+    madeToday: days?.today ?? null, panelVolts: m?.panelVolts ?? null,
+    alarms, error, sources: consoleSources(row, now), story,
+  };
+}
+
+export type SolarBar = {from: number; watts: number | null};
+/** Average solar watts for each of the last 24 clock hours, oldest first. An hour with no reading stays blank. */
+export function solarBars(points: readonly HistoryPoint[] | null | undefined, now: number): SolarBar[] {
+  const end = new Date(now); end.setMinutes(0, 0, 0);
+  const last = end.getTime() / 1000 + 3600;
+  return Array.from({length: 24}, (_, i) => {
+    const from = last - (24 - i) * 3600;
+    const inside = (points ?? []).flatMap(p => p[2] !== null && p[0] >= from && p[0] < from + 3600 ? [p[2]] : []);
+    return {from, watts: inside.length ? Math.round(inside.reduce((a, b) => a + b, 0) / inside.length) : null};
+  });
+}
+
+/** "9:11 PM" for today, "Dec 3" for an older day. Central time is the browser's own on COS devices. */
+export function readingClock(value: string | undefined, now: number): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return new Date(now).toDateString() === date.toDateString()
+    ? date.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})
+    : date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'});
+}

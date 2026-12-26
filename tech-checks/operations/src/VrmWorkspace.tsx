@@ -15,6 +15,7 @@ import VrmTechGuide from './VrmTechGuide';
 import VrmNightReport, { nightLevel } from './VrmNightReport';
 import { nightReport } from './vrmNightReport';
 import VrmHistoryChart from './VrmHistoryChart';
+import HeliosConsole from './HeliosConsole';
 
 type FleetSync = ReturnType<typeof readVrmFleetConfig>['sync'];
 type SelectionHint = { initialUnit?:number; initialInstallationId?:number };
@@ -78,6 +79,8 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  // The unit console (HeliosConsole) opens over the page when a unit is tapped. Null = closed.
+  const [consoleId, setConsoleId] = useState<number|null>(null);
   // Field or Shop per mHelp, read once. Until it loads (or if it fails) every unit stays "Placement unknown" and nothing is flagged.
   const [savedInventory, setInventory] = useState<{unitNumber?: string}[] | null>(null);
   // The saved list does not hold every Helios, so mHelp's own current list fills in the ones it lacks.
@@ -142,7 +145,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     let active = true;
     const clear = () => {
       valid.current = false; request.current += 1; running.current = false;
-      latestUnits.current = []; setUnits([]); setPower({rows:[],invalid:false}); setSelected(null); setSync(null); setLoaded(false); setLoading(false); setPrivateInvalidated(true);
+      latestUnits.current = []; setUnits([]); setPower({rows:[],invalid:false}); setSelected(null); setConsoleId(null); setSync(null); setLoaded(false); setLoading(false); setPrivateInvalidated(true);
       setError('Your session changed. Reload COS Operations to verify the current account.');
     };
     const parentMessage = (event:MessageEvent) => { if (event.origin === location.origin && event.source === window.parent && event.data?.type === 'COS_OPERATIONS_HIDE_PRIVATE_EVIDENCE') clear(); };
@@ -177,6 +180,8 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     // This effect handles only an incoming navigation target.
   }, [initialUnit,initialInstallationId]);
   const select = (installationId:number) => { setSelected(installationId); onSelectInstallation?.(installationId); };
+  // Tapping a unit selects it as before and opens its console.
+  const openUnit = (installationId:number) => { select(installationId); setConsoleId(installationId); };
   // Field or Shop per mHelp. Shop units go last: a unit in the shop that is not powered is normal, not down.
   const place = new Map(units.map(item => [item.installationId, heliosPlacement(item.name, inventory)]));
   const inShop = (item: {installationId: number}) => place.get(item.installationId) === 'shop';
@@ -258,7 +263,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     {units.length > 0 && <ul className='vrm-fleet-summary' aria-label='Fleet power summary'>{summary.map(item => <li key={item.label} className={'vrm-tone-'+item.key}><strong>{item.value}</strong><span>{item.label}</span></li>)}</ul>}
     {units.length > 0 && placed > 0 && <section className={'vrm-attention' + (attention.length ? '' : ' vrm-attention-clear')} aria-label='Needs attention'>
       <h3>{attention.length ? 'Needs attention · Field units' : 'No Field power issues'}</h3>
-      {attention.length > 0 && <ul>{attention.map((item, index) => <li key={item.installationId + ':' + item.kind + ':' + index}><button type='button' className={'vrm-attn-'+item.kind} onClick={() => select(item.installationId)}><strong>{item.name}</strong><span>{item.line}</span></button></li>)}</ul>}
+      {attention.length > 0 && <ul>{attention.map((item, index) => <li key={item.installationId + ':' + item.kind + ':' + index}><button type='button' className={'vrm-attn-'+item.kind} onClick={() => openUnit(item.installationId)}><strong>{item.name}</strong><span>{item.line}</span></button></li>)}</ul>}
     </section>}
     {reserve.length > 0 && fleetFull !== null && <section className='vrm-sun' aria-label='Without sun'>
       <div className='vrm-sun-head'>
@@ -298,7 +303,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
       </div>}
       {skyStrip.length > 0 && <p className='vrm-sky-caption'>Full-sun hours forecast where the Field units are, and about what the panels should make. A unit uses about {fleetUsed !== null ? (fleetUsed / 1000).toFixed(1) : '0.8'} kWh a day.{spells.length ? ' ' + spells.length + (spells.length === 1 ? ' unit' : ' units') + ' could run low in the coming gray days (see Needs attention).' : ''}</p>}
       <ul className='vrm-sun-grid' aria-label='Days on battery from now, Field units'>{reserve.map(r => <li key={r.installationId} className={'vrm-sun-' + (r.fromNow < 1.5 ? 'low' : r.fromNow < 2.5 ? 'mid' : 'ok')}>
-        <button type='button' onClick={() => select(r.installationId)} aria-label={r.name + ': ' + r.fromNow.toFixed(1) + ' days on battery from now'}>
+        <button type='button' onClick={() => openUnit(r.installationId)} aria-label={r.name + ': ' + r.fromNow.toFixed(1) + ' days on battery from now'}>
           <span className='vrm-sun-name' aria-hidden='true'>{r.name.replace(/^HELIOS\s+/i, '')}</span>
           <strong aria-hidden='true'>{r.fromNow.toFixed(1)}<small>d</small></strong>
           <span className='vrm-sun-bar' aria-hidden='true'><i style={{width: Math.min(100, r.fromNow / Math.max(r.full, 0.1) * 100) + '%'}}/></span>
@@ -308,7 +313,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     </section>}
     {deploys.length > 0 && <section className='vrm-deploy' aria-label='Just set up'>
       <h3>Just set up · first two days</h3>
-      {deploys.map(d => <button type='button' key={d.installationId} className={'vrm-deploy-unit' + (d.failed.length ? ' vrm-deploy-fail' : d.done ? ' vrm-deploy-done' : '')} onClick={() => select(d.installationId)}>
+      {deploys.map(d => <button type='button' key={d.installationId} className={'vrm-deploy-unit' + (d.failed.length ? ' vrm-deploy-fail' : d.done ? ' vrm-deploy-done' : '')} onClick={() => openUnit(d.installationId)}>
         <p className='vrm-deploy-head'><strong>{d.name}</strong><span>on since {shortDate(new Date(d.since * 1000).toISOString(), now)}{d.done ? ' · all checks passed' : d.failed.length ? ' · ' + d.failed.length + ' to fix' : ''}</span></p>
         <ul>{d.checks.map(c => <li key={c.label} className={'vrm-deploy-' + c.state}><i aria-hidden='true'>{c.state === 'ok' ? '✓' : c.state === 'fail' ? '✕' : '…'}</i>{c.label}{c.note && <em> · {c.note}</em>}</li>)}</ul>
       </button>)}
@@ -320,7 +325,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     {units.length > 0 && <nav className='tabs vrm-unit-grid' aria-label='Helios installations'>{ordered.map(item => <Fragment key={item.installationId}>
       {placed > 0 && ordered[0]?.installationId === item.installationId && !inShop(item) && <p className='vrm-shop-divider vrm-field-divider'><b>In the field · {ordered.length - shopUnits.length}</b></p>}
       {shopUnits[0]?.installationId === item.installationId && <p className='vrm-shop-divider'><b>In the shop · {shopUnits.length}</b><span>Not powered is normal here. These are not counted as down.{shopOn.length > 0 ? ' Powered up now: ' + shopOn.map(u => u.name).join(', ') + '. If one is at a site, move it to Field in mHelp so its alerts switch on.' : ''}</span></p>}
-      <button className={(selected === item.installationId ? 'selected' : 'secondary') + ' vrm-tone-' + tiles.get(item.installationId)!.tone + (shopOff(item) ? ' vrm-shop-off' : '')} aria-pressed={selected === item.installationId} onClick={() => select(item.installationId)}>
+      <button className={(selected === item.installationId ? 'selected' : 'secondary') + ' vrm-tone-' + tiles.get(item.installationId)!.tone + (shopOff(item) ? ' vrm-shop-off' : '')} aria-pressed={selected === item.installationId} onClick={() => openUnit(item.installationId)}>
       <span className='vrm-tile-head'><strong>{item.name}</strong>{placed === 0 && heliosPlacement(item.name, inventory) !== 'unknown' && <em aria-hidden='true' className={'vrm-place vrm-place-'+heliosPlacement(item.name, inventory)}>{placementLabel(heliosPlacement(item.name, inventory))}</em>}</span>{(nameCounts.get(item.name) ?? 0) > 1 && <small>Installation {item.installationId}</small>}<small className={item.available === false ? 'vrm-tile-status' : 'vrm-sr-only'}>{item.available === false ? 'Unavailable in latest sync' : item.embedUrl ? 'Dashboard enabled' : 'Read-only power'}</small>
       {(() => { const tile = tiles.get(item.installationId)!; const lastReading = tile.soc ? 'Last reading ' + shortDate(tile.soc.observedAt, now) : 'No reading yet';
         if (shopOff(item)) return <span className='vrm-tile-reading' aria-hidden='true' title='In the shop and not powered. Not counted as down.'>
@@ -414,6 +419,16 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     })()}
     <p className='vrm-note'>{enabled} embedded dashboards · {units.length-enabled} COS read-only power views. New installations appear automatically after discovery. Installation names and portal links come from the saved fleet; battery and solar readings come from Victron.</p>
     </>}
+    {(() => {
+      const at = consoleId === null ? -1 : ordered.findIndex(item => item.installationId === consoleId);
+      if (at < 0) return null;
+      const open = ordered[at], id = open.installationId;
+      return <HeliosConsole key={id} unit={open} rows={power.rows} now={now} points={history?.get(id)} mppt={mppt?.get(id)} placement={place.get(id) ?? 'unknown'}
+        tonight={tonight.get(id)} reserve={withoutSun(history?.get(id), now)} health={(h => h ? healthReadout(h) : undefined)(unitHealth(id))}
+        notices={attentionAll.filter(item => item.installationId === id && item.name === open.name && item.kind !== 'monitors').map(item => ({kind: item.kind, line: item.line}))}
+        index={at} total={ordered.length} onPrev={at > 0 ? () => openUnit(ordered[at - 1].installationId) : undefined}
+        onNext={at < ordered.length - 1 ? () => openUnit(ordered[at + 1].installationId) : undefined} onClose={() => setConsoleId(null)}/>;
+    })()}
     <details className='vrm-help'><summary>Dashboard help &amp; reporting</summary><p>Battery, solar, and load readings are supplied by Victron. Additional measurements depend on the equipment reporting from this installation. Use its VRM portal for history, alarms, and detailed charts. Tile colors: green 50% and up, amber 20–49%, red under 20%, grey when the reading is older than 45 minutes or missing. Units mHelp says are in the shop sit at the bottom; one that is not powered says Not powered and is not counted as down.</p><p>Readings update at this unit’s configured VRM reporting interval. Check the dashboard’s last-update time before treating a reading as current. Reload view reloads the selected dashboard. {canDiscover ? 'Refresh fleet asks the server to discover installations now.' : 'Reload saved fleet reads the current saved installations. Fleet discovery and sharing settings remain with your Owner.'} This visible workspace checks the saved fleet every minute; automatic discovery runs separately every 15 minutes when configured.</p><p>For history, alarms, trends, and installation settings, use Open in VRM with your Victron account. COS displays existing approved Victron embeds or its own read-only power view. New installations do not need public sharing for the COS view. Neither view changes equipment settings.</p></details>
   </section>;
 }
