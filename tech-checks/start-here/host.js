@@ -9,6 +9,7 @@ import {wsClient} from '../watchful-setup/client.js';
 import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
+import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -139,6 +140,8 @@ function phonePanel(s, panel, list) {
     if (s.role === 'service' || document.querySelector('#cosITDailyHost [data-cos-watchful-setup]')) {
       choices.push(['install', 'Camera tests', 'Start or resume a test', () => watchful('')]);
     }
+    // Phone alerts (James, 26 Dec 2026: a notification when a unit is sent to you, a text if you miss it).
+    choices.push(['flag', 'Phone alerts', 'Get told when a unit is sent to you', () => void phoneAlerts({context: s.c, sheet})]);
     // My work (James, 23 Dec 2026: IT jobs on the phone and PO requests). Its own page on the same sign-in.
     choices.push(['ticket', 'My work', s.role === 'it' ? 'Today\u2019s jobs and PO requests' : 'Ask for a PO, see your PO numbers', () => window.location.assign('./my-work.html')]);
     openChoices('More Tech Check tools', choices);
@@ -203,6 +206,7 @@ function panelFor(s) {
       tile('in', 'checkIn', 'Check a unit in', 'Accept a truck or site return to the shop', () => checkInChoice(s), 'sh-wide sh-in'),
       tile('waiting', 'signFor', 'Waiting on Service', 'Sent, not signed yet', () => waitingOnService(s)),
       tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
+      tile('alerts', 'flag', 'Phone alerts', 'Get told when a unit is sent to you', () => void phoneAlerts({context: s.c, sheet})),
     );
   } else {
     list.append(
@@ -214,6 +218,7 @@ function panelFor(s) {
       tile('truck', 'truck', 'My truck', 'Add, return, or hand off equipment', () => click('[data-cos-my-truck]')),
       tile('tests', 'install', 'Camera tests', 'Start or resume a test', () => watchful('')),
       tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
+      tile('alerts', 'flag', 'Phone alerts', 'Get told when a unit is sent to you', () => void phoneAlerts({context: s.c, sheet})),
     );
   }
   return panel;
@@ -454,15 +459,18 @@ function sync() {
   const desk = at.first?.querySelector('.tc-transfer');
   mounted.hidden = desk && phone ? desk.dataset.tcScreen !== 'home' : Boolean((at.first || at.before.parentElement).querySelector('.tc-transfer form'));
   paintWaiting(); void readServiceWaiting();
+  // The tech has the home on screen: what waits for them counts as seen, so no text follows (at most every 30 s).
+  if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=repair-shelf-20261224', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=alerts-20261226', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   window.matchMedia('(max-width: 900px)').addEventListener('change', schedule);
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
+  for (const e of ['techcheck:data-refreshed', 'techcheck:handoffs-read', 'pageshow']) window.addEventListener(e, noticeSeenAgain);
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow']) window.addEventListener(e, schedule);
   for (const e of ['techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => void readServiceWaiting(true));
   for (const e of ['techcheck:data-refreshed', 'pageshow', 'techcheck:ticketfree-return-saved', 'techcheck:handoffs-read']) window.addEventListener(e, () => void readRepairs('event'));
