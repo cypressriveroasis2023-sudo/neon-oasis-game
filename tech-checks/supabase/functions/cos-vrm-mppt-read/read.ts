@@ -58,3 +58,40 @@ export function safeVrmHealth(value: unknown): {units: VrmHealthUnit[]} {
   });
   return {units};
 }
+
+/**
+ * Battery temperature, inverter / charger state and AC loads per Helios (what Victron's console shows besides
+ * the solar charger). Times are epoch seconds. Same rule: anything odd fails the extra, never a guess.
+ */
+export type VrmExtraUnit = {
+  installationId: number; checkedAt: number; hasInverter: boolean;
+  batteryTemp: number | null; batteryTempAt: number | null;
+  inverterState: number | null; inverterMode: number | null; inverterAt: number | null;
+  systemState: number | null; systemStateAt: number | null;
+  acLoad: number | null; acLoadAt: number | null;
+};
+export function safeVrmExtras(value: unknown, now = Date.now()): {units: VrmExtraUnit[]} {
+  const v = value as {units?: unknown};
+  if (!v || typeof v !== 'object' || !Array.isArray(v.units) || v.units.length > 200) throw Error('Extras unavailable');
+  const seen = new Set<number>(), late = now / 1000 + 300;
+  const whole = (n: number | null | undefined) => n === null || n !== undefined && Number.isSafeInteger(n);
+  const units = v.units.map((u: any): VrmExtraUnit => {
+    if (!u || !Number.isSafeInteger(u.installationId) || u.installationId < 1 || seen.has(u.installationId) || typeof u.name !== 'string' || !/^HELIOS\s+\d{1,3}$/i.test(u.name)
+      || typeof u.hasInverter !== 'boolean' || !Number.isSafeInteger(u.checkedAt) || u.checkedAt < 946684800 || u.checkedAt > late) throw Error('Extras inconsistent');
+    seen.add(u.installationId);
+    const at = (x: unknown) => num(x, 946684800, late);
+    const batteryTemp = num(u.batteryTemp, -60, 120), batteryTempAt = at(u.batteryTempAt);
+    const inverterState = num(u.inverterState, 0, 600), inverterMode = num(u.inverterMode, 0, 10), inverterAt = at(u.inverterAt);
+    const systemState = num(u.systemState, 0, 600), systemStateAt = at(u.systemStateAt);
+    const acLoad = num(u.acLoad, -300000, 300000), acLoadAt = at(u.acLoadAt);
+    // A value always comes with its time, and a state or mode is a whole number.
+    if (![batteryTempAt, inverterAt, systemStateAt, acLoadAt, inverterState, inverterMode, systemState].every(whole) || batteryTemp === undefined || acLoad === undefined
+      || (batteryTemp === null) !== (batteryTempAt === null) || (inverterState === null) !== (inverterAt === null)
+      || (systemState === null) !== (systemStateAt === null) || (acLoad === null) !== (acLoadAt === null)
+      || inverterState === null && inverterMode !== null) throw Error('Extras reading invalid');
+    return {installationId: u.installationId, checkedAt: u.checkedAt, hasInverter: u.hasInverter, batteryTemp, batteryTempAt: batteryTempAt as number | null,
+      inverterState: inverterState as number | null, inverterMode: inverterMode as number | null, inverterAt: inverterAt as number | null,
+      systemState: systemState as number | null, systemStateAt: systemStateAt as number | null, acLoad, acLoadAt: acLoadAt as number | null};
+  });
+  return {units};
+}

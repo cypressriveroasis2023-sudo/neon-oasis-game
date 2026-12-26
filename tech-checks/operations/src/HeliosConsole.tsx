@@ -6,9 +6,9 @@ import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {VrmUnit} from '../../supabase/functions/cos-operations-pages/vrm';
 import type {SafeVrmPower} from '../../supabase/functions/cos-operations-pages/vrmSafePower';
-import {consoleReading, readingClock, signed, solarBars, STATE_LABEL, type ConsoleReading} from './heliosConsole';
+import {consoleExtras, consoleReading, readingClock, signed, solarBars, STATE_LABEL, tempText, type ConsoleExtras, type ConsoleReading} from './heliosConsole';
 import {tonightHeadline, type HistoryPoint, type Tonight, type WithoutSun} from './vrmHistory';
-import type {Mppt} from './vrmMppt';
+import type {HeliosExtra, Mppt} from './vrmMppt';
 import type {VictronPlacement} from './victronAttention';
 import './heliosConsole.css';
 
@@ -26,6 +26,8 @@ const ICON = {
   battery: 'M7 6.5h10v14H7zM10 4h4v2.5h-4zM9.5 10h5M9.5 13.5h5M9.5 17h5',
   loads: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM7.5 10.5h9M8 14h1.5M11.2 14h1.6M14.5 14H16',
   moon: 'M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2Z',
+  inverter: 'M4.5 6.5h15v11h-15zM7.5 13.5c1-2.6 2-2.6 3 0s2 2.6 3 0M15.5 10.5h1.5M15.5 13.5h1.5M8 17.5V20M16 17.5V20',
+  plug: 'M9 3.5v4M15 3.5v4M6.5 7.5h11v3.5a5.5 5.5 0 0 1-11 0zM12 16.5v4',
   days: 'M5 6.5h14v13H5zM5 10.5h14M9 4v4M15 4v4M9 14.5h2M13 14.5h2',
   check: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM8 12.3l2.8 2.8L16.2 9.4',
   warn: 'M12 4 2.8 19.5h18.4L12 4ZM12 10v4.5M12 17.2v.3',
@@ -73,21 +75,13 @@ function Brief({r, placement, now}: {r: ConsoleReading; placement: VictronPlacem
   </div>;
 }
 
-function Overview({r, bars, tonight, reserve, now}: {r: ConsoleReading; bars: ReturnType<typeof solarBars>; tonight?: Tonight | null; reserve?: WithoutSun | null; now: number}) {
+function Overview({r, x, bars, tonight, reserve, now}: {r: ConsoleReading; x: ConsoleExtras | null; bars: ReturnType<typeof solarBars>; tonight?: Tonight | null; reserve?: WithoutSun | null; now: number}) {
   const peak = Math.max(1, ...bars.map(b => b.watts ?? 0)), any = bars.some(b => b.watts !== null);
   const night = tonight ? (tonight.verdict === 'low' ? 'Will run low' : tonight.verdict === 'tight' ? 'Tight' : tonight.verdict === 'charging' ? 'Holding' : 'OK') : null;
   const pct = r.soc === null ? 0 : Math.max(0, Math.min(100, r.soc));
-  return <div className='hc-overview'>
-    <article className='hc-card hc-solar' aria-label='Solar yield'>
-      <h4><Icon name='sun'/>Solar yield</h4>
-      <p className='hc-big'>{r.solarW === null ? '--' : Math.round(r.solarW)}<small>W</small></p>
-      <p className='hc-sub'>{r.madeToday !== null ? 'Today ' + r.madeToday.toFixed(2) + ' kWh' : r.panelVolts !== null ? 'Panels ' + Math.round(r.panelVolts) + ' V' : ' '}</p>
-      <div className='hc-bars' role='img' aria-label={any ? 'Solar by hour over the last 24 hours, peak ' + peak + ' watts' : 'No saved solar history yet'}>
-        {bars.map(b => <i key={b.from} className={b.watts === null ? 'is-blank' : ''} style={{height: b.watts === null ? '2px' : Math.max(3, b.watts / peak * 100) + '%'}}/>)}
-      </div>
-      <p className='hc-axis'><span>24 h ago</span><span>now</span></p>
-    </article>
-    <i className={'hc-pipe hc-pipe-in' + (r.solarW !== null && r.solarW > 5 ? ' is-flowing' : '')} aria-hidden='true'><b/></i>
+  // COS's own two estimates. Beside the battery until the server sends Victron's inverter and AC readings;
+  // from then on those two take Victron's places and the estimates sit in a row underneath.
+  const estimates = <>
     <article className={'hc-card hc-night' + (tonight ? ' hc-night-' + tonight.verdict : '')} aria-label='Tonight'>
       <h4><Icon name='moon'/>Tonight</h4>
       <p className='hc-mid'>{night ?? '--'}</p>
@@ -99,10 +93,34 @@ function Overview({r, bars, tonight, reserve, now}: {r: ConsoleReading; bars: Re
       <p className='hc-mid'>{reserve ? reserve.fromNow.toFixed(1) : '--'}{reserve && <small>days</small>}</p>
       <p className='hc-sub'>{reserve ? 'at ' + reserve.watts + ' W, from now' : 'needs a night of readings'}</p>
     </article>
+  </>;
+  return <div className={'hc-overview' + (x ? ' hc-overview-full' : '')}>
+    <article className='hc-card hc-solar' aria-label='Solar yield'>
+      <h4><Icon name='sun'/>Solar yield</h4>
+      <p className='hc-big'>{r.solarW === null ? '--' : Math.round(r.solarW)}<small>W</small></p>
+      <p className='hc-sub'>{r.madeToday !== null ? 'Today ' + r.madeToday.toFixed(2) + ' kWh' : r.panelVolts !== null ? 'Panels ' + Math.round(r.panelVolts) + ' V' : ' '}</p>
+      <div className='hc-bars' role='img' aria-label={any ? 'Solar by hour over the last 24 hours, peak ' + peak + ' watts' : 'No saved solar history yet'}>
+        {bars.map(b => <i key={b.from} className={b.watts === null ? 'is-blank' : ''} style={{height: b.watts === null ? '2px' : Math.max(3, b.watts / peak * 100) + '%'}}/>)}
+      </div>
+      <p className='hc-axis'><span>24 h ago</span><span>now</span></p>
+    </article>
+    <i className={'hc-pipe hc-pipe-in' + (r.solarW !== null && r.solarW > 5 ? ' is-flowing' : '')} aria-hidden='true'><b/></i>
+    {x ? <>
+      <article className={'hc-card hc-inverter' + (x.inverter.on ? ' is-on' : '')} aria-label='Inverter / charger'>
+        <h4><Icon name='inverter'/>Inverter / charger</h4>
+        <p className='hc-mid'>{x.inverter.label}</p>
+        <p className='hc-sub'>{x.inverter.sub}</p>
+      </article>
+      <article className='hc-card hc-ac' aria-label='AC loads'>
+        <h4><Icon name='plug'/>AC loads</h4>
+        <p className='hc-mid'>{x.acW === null ? '--' : Math.abs(x.acW)}<small>W</small></p>
+        <p className='hc-sub'>{x.acSub}</p>
+      </article>
+    </> : estimates}
     <article className={'hc-card hc-battery hc-tone-' + r.tone} aria-label='Battery' style={{['--hc-fill' as string]: pct + '%'}}>
       <h4><Icon name='battery'/>Battery</h4>
       <p className='hc-big'>{r.soc === null ? '--' : Math.round(r.soc)}<small>%</small></p>
-      <p className='hc-sub hc-battery-state'>{STATE_LABEL[r.state]}</p>
+      <p className='hc-sub hc-battery-state'>{STATE_LABEL[r.state]}{x && x.tempC !== null && r.fresh && <span className='hc-temp' aria-label={'Battery temperature ' + tempText(x.tempC)}>{tempText(x.tempC)}</span>}</p>
       <p className='hc-trio'><span>{r.volts === null ? '--' : r.volts.toFixed(2)}<small>V</small></span><span>{signed(r.amps, 1)}<small>A</small></span><span>{signed(r.battW)}<small>W</small></span></p>
     </article>
     <i className={'hc-pipe hc-pipe-out' + (r.loadW !== null && Math.abs(r.loadW) > 2 ? ' is-flowing' : '')} aria-hidden='true'><b/></i>
@@ -111,6 +129,7 @@ function Overview({r, bars, tonight, reserve, now}: {r: ConsoleReading; bars: Re
       <p className='hc-big'>{r.loadW === null ? '--' : Math.round(Math.abs(r.loadW))}<small>W</small></p>
       <p className='hc-sub'>cameras, router, speaker</p>
     </article>
+    {x && <div className='hc-cos' role='group' aria-label='COS estimates'>{estimates}</div>}
   </div>;
 }
 
@@ -142,8 +161,10 @@ function Details({r, unit, placement, health, now}: {r: ConsoleReading; unit: Vr
   </div>;
 }
 
-export default function HeliosConsole({unit, rows, now, points, mppt, placement, tonight, reserve, health, notices, index, total, onPrev, onNext, onClose}: {
-  unit: VrmUnit; rows: SafeVrmPower[]; now: number; points?: HistoryPoint[] | null; mppt?: Mppt | null; placement: VictronPlacement;
+export default function HeliosConsole({unit, rows, now, points, mppt, extra, placement, tonight, reserve, health, notices, index, total, onPrev, onNext, onClose}: {
+  unit: VrmUnit; rows: SafeVrmPower[]; now: number; points?: HistoryPoint[] | null; mppt?: Mppt | null;
+  /** Battery temperature, inverter / charger and AC loads. Undefined until the server sends them; null = this unit not read. */
+  extra?: HeliosExtra | null; placement: VictronPlacement;
   tonight?: Tonight | null; reserve?: WithoutSun | null; health?: string; notices: ConsoleNotice[];
   index: number; total: number; onPrev?: () => void; onNext?: () => void; onClose: () => void;
 }) {
@@ -186,7 +207,7 @@ export default function HeliosConsole({unit, rows, now, points, mppt, placement,
       </header>
       <div className='hc-stage' role='tabpanel' aria-label={TABS.find(t => t.key === tab)!.label}>
         {tab === 'brief' && <Brief r={r} placement={placement} now={now}/>}
-        {tab === 'overview' && <Overview r={r} bars={solarBars(points, now)} tonight={tonight} reserve={reserve} now={now}/>}
+        {tab === 'overview' && <Overview r={r} x={consoleExtras(extra, now)} bars={solarBars(points, now)} tonight={tonight} reserve={reserve} now={now}/>}
         {tab === 'alerts' && <Alerts r={r} notices={notices} now={now}/>}
         {tab === 'details' && <Details r={r} unit={unit} placement={placement} health={health} now={now}/>}
         {tab === 'brief' && tonight && r.fresh && <p className='hc-tonight-line'><Icon name='moon'/>{tonightHeadline(tonight)}</p>}

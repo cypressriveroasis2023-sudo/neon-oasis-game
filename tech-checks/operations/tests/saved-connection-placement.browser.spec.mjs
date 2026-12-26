@@ -27,6 +27,10 @@ test('fresh connection survives inactive inventory; refresh and aging never chan
  await expect(frame.locator('.camera-health-native')).toContainText('Last reported service result: ONLINE');
  await frame.getByRole('button',{name:'Reload saved results',exact:true}).click();await expect(frame.locator('.camera-unit-state')).toHaveText('IP / PORT ONLINE');
  await page.screenshot({path:testInfo.outputPath('saved-online-placement-conflict.png')});
- await page.clock.fastForward(16*60*1000);await expect(frame.locator('.camera-unit-state')).toHaveText('IP / PORT UNKNOWN');
+ // Hold the page's clock still for the jump: a jump made while it is running is sometimes lost (the page stays at 18:00,
+ // where ONLINE is right). The check that the page really is 16 minutes on keeps a lost jump from reading as an app fault.
+ await page.clock.pauseAt(new Date(now+60*1000));await page.clock.fastForward(16*60*1000);
+ expect(await page.frames()[1].evaluate(()=>Date.now())).toBeGreaterThanOrEqual(now+16*60*1000);await page.clock.resume();
+ await expect(frame.locator('.camera-unit-state')).toHaveText('IP / PORT UNKNOWN');
  await expect(frame.locator('.camera-health-native')).toContainText('Last reported service result: ONLINE');expect(writes).toHaveLength(0);expect(row.activationState).toBe('deactivated');expect(row.serviceEvidence.observedAt).toBe(fresh);
 });

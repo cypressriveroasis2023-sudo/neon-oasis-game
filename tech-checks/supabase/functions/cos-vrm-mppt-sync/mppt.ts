@@ -1,4 +1,5 @@
-// cos-vrm-mppt-sync: extra solar-charger (MPPT) readings for Helios units. Read-only at Victron.
+// cos-vrm-mppt-sync: extra solar-charger (MPPT) readings for Helios units, plus battery temperature,
+// inverter / charger state and AC loads from the same answer. Read-only at Victron.
 //
 // Deliberately separate from cos-vrm-fleet-sync. That sync and its database step accept only a fixed set of
 // readings and reject anything else, so new readings are collected here and saved in their own tables.
@@ -48,6 +49,62 @@ export function parseMpptRecords(records: unknown, installationId: number, now =
   return {rows: [...found.values()].sort((a, b) => a.instance - b.instance || a.path.localeCompare(b.path)).slice(0, 60), paths: [...names].sort()};
 }
 
+/**
+ * Readings the Victron console shows that are not the solar charger's: battery temperature, the
+ * inverter / charger's state and AC loads. They come out of the same Victron answer the charger readings do,
+ * so no extra request is made. Kept by service and path, with sane bounds; anything else is listed by name only.
+ */
+const TEMP = {min: -60, max: 120}, WATTS = {min: -100000, max: 100000}, STATE = {min: 0, max: 600}, MODE = {min: 0, max: 10};
+const INVERTER = {'/State': STATE, '/Mode': MODE, '/Ac/Out/L1/P': WATTS};
+export const EXTRA_PATHS: Record<string, Record<string, {min: number; max: number}>> = {
+  system: {'/Dc/Battery/Temperature': TEMP, '/SystemState/State': STATE,
+    '/Ac/Consumption/L1/Power': WATTS, '/Ac/Consumption/L2/Power': WATTS, '/Ac/Consumption/L3/Power': WATTS},
+  battery: {'/Dc/0/Temperature': TEMP},
+  vebus: INVERTER, inverter: INVERTER, multi: INVERTER,
+};
+/** Services whose path names are listed (names only), so a reading can be added later on evidence. */
+export const EXTRA_NAME_SERVICES = ['system', 'battery', 'vebus', 'inverter', 'multi', 'temperature'];
+export const EXTRA_SERVICE_AGE_MS = 2 * 86400000;
+export type ExtraRow = {installationId: number; service: string; instance: number; path: string; value: number; observedAt: string};
+export type ExtraUnit = {rows: ExtraRow[]; services: string[]; paths: {service: string; path: string}[]};
+const SERVICE_NAME = /^[a-z]{2,24}$/;
+
+/**
+ * Newest value per service, instance and kept path; which kinds of device reported in the last two days
+ * (Victron keeps a removed device's last values, so an old entry does not count as a device on the unit);
+ * and the path names the listed services publish.
+ */
+export function parseExtraRecords(records: unknown, installationId: number, now = Date.now()): ExtraUnit {
+  if (!Array.isArray(records) || records.length > PAGE_SIZE * MAX_PAGES) throw Error('invalid_response');
+  const found = new Map<string, ExtraRow>(), services = new Set<string>(), names = new Map<string, {service: string; path: string}>();
+  for (const candidate of records) {
+    if (!candidate || typeof candidate !== 'object') continue;
+    const r = candidate as Record<string, unknown>;
+    const service = typeof r.dbusServiceType === 'string' ? r.dbusServiceType : '';
+    if (r.idSite !== installationId || !SERVICE_NAME.test(service)) continue;
+    if (!Number.isSafeInteger(r.instance) || Number(r.instance) < 0 || Number(r.instance) > 1000) continue;
+    const stamp = Number(r.timestamp) * 1000, timed = Number.isFinite(stamp) && stamp >= Date.UTC(2000, 0, 1) && stamp <= now + 300000;
+    if (timed && now - stamp <= EXTRA_SERVICE_AGE_MS && services.size < 30) services.add(service);
+    const path = typeof r.dbusPath === 'string' ? r.dbusPath : '';
+    if (!PATH_NAME.test(path)) continue;
+    if (EXTRA_NAME_SERVICES.includes(service) && names.size < 200) names.set(service + ' ' + path, {service, path});
+    const bounds = Object.hasOwn(EXTRA_PATHS, service) && Object.hasOwn(EXTRA_PATHS[service], path) ? EXTRA_PATHS[service][path] : null;
+    if (!bounds || !timed) continue;
+    if (typeof r.rawValue !== 'number' && typeof r.rawValue !== 'string' || r.rawValue === '' || typeof r.rawValue === 'string' && !/^-?\d+(?:\.\d+)?$/.test(r.rawValue)) continue;
+    const value = Number(r.rawValue);
+    if (!Number.isFinite(value) || value < bounds.min || value > bounds.max) continue;
+    const row: ExtraRow = {installationId, service, instance: Number(r.instance), path, value, observedAt: new Date(stamp).toISOString()};
+    const key = service + '|' + row.instance + '|' + path, prior = found.get(key);
+    if (!prior || Date.parse(prior.observedAt) < stamp) found.set(key, row);
+  }
+  const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+  return {
+    rows: [...found.values()].sort((a, b) => order(a.service, b.service) || a.instance - b.instance || order(a.path, b.path)).slice(0, 60),
+    services: [...services].sort(),
+    paths: [...names.values()].sort((a, b) => order(a.service, b.service) || order(a.path, b.path)),
+  };
+}
+
 async function diagnosticPage(id: number, page: number, token: string, fetcher: typeof fetch): Promise<{records: unknown[]; total: number}> {
   const response = await fetcher(API + '/installations/' + id + '/diagnostics?count=' + PAGE_SIZE + '&page=' + page,
     {method: 'GET', headers: {'X-Authorization': 'Token ' + token, Accept: 'application/json'}, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8500)});
@@ -68,7 +125,7 @@ async function diagnosticPage(id: number, page: number, token: string, fetcher: 
   return {records, total: Number(data.num_records)};
 }
 
-/** One installation's charger readings. Throws 'access' | 'rate_limit' | 'provider' | 'invalid_response'. */
+/** One installation's charger readings, and the extra readings from the same answer. Throws 'access' | 'rate_limit' | 'provider' | 'invalid_response'. */
 export async function readInstallationMppt(id: number, token: string, fetcher: typeof fetch = fetch, now = Date.now()) {
   const all: unknown[] = []; let total = 0;
   for (let page = 1; page <= MAX_PAGES; page++) {
@@ -79,7 +136,7 @@ export async function readInstallationMppt(id: number, token: string, fetcher: t
     if (!data.records.length) throw Error('invalid_response');
   }
   if (all.length < total) throw Error('invalid_response');
-  return parseMpptRecords(all, id, now);
+  return {...parseMpptRecords(all, id, now), extra: parseExtraRecords(all, id, now)};
 }
 
 type Options = {
@@ -113,12 +170,15 @@ export function createMpptSyncHandler(options: Options) {
       if (!targets || targets.ready !== true) return reply({ok: true, state: 'skipped', units: 0, rows: 0});
       const ids = Array.isArray(targets.ids) ? targets.ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0).slice(0, MPPT_MAX_UNITS) : [];
       const rows: MpptRow[] = [], paths = new Set<string>(), start = clock();
+      const extraRows: ExtraRow[] = [], extraUnits: {installationId: number; services: string[]}[] = [], extraPaths = new Map<string, {service: string; path: string}>();
       let units = 0, stopped: string | null = null;
       for (const [index, id] of ids.entries()) {
         if (clock() - start > MPPT_BUDGET_MS) { stopped = 'budget'; break; }
         try {
           const one = await readInstallationMppt(id, token, fetcher, clock());
           rows.push(...one.rows); for (const p of one.paths) if (paths.size < 150) paths.add(p);
+          extraRows.push(...one.extra.rows); extraUnits.push({installationId: id, services: one.extra.services});
+          for (const p of one.extra.paths) if (extraPaths.size < 400) extraPaths.set(p.service + ' ' + p.path, p);
           units++;
         } catch (error) {
           const code = error instanceof Error ? error.message : '';
@@ -128,6 +188,9 @@ export function createMpptSyncHandler(options: Options) {
         if (index < ids.length - 1) await wait(MPPT_GAP_MS);
       }
       const saved = rows.length || paths.size ? await rpc('cos_vrm_mppt_save', {p_rows: rows.slice(0, 2000), p_paths: [...paths].sort()}) : 0;
+      // Battery temperature, inverter / charger state and AC loads: an extra. If it cannot be saved (or its
+      // database step is not there yet) the charger readings above are already saved and the run is still good.
+      if (extraUnits.length) try { await rpc('cos_vrm_extra_save', {p_rows: extraRows.slice(0, 2000), p_units: extraUnits, p_paths: [...extraPaths.values()]}); } catch { /* an extra */ }
       // Scheduled callers receive counts only: no names, readings, account details or credentials.
       return reply({ok: !stopped, state: stopped ?? 'current', units, rows: typeof saved === 'number' ? saved : 0}, stopped && stopped !== 'budget' ? 503 : 200);
     } catch { return reply({error: 'MPPT sync unavailable'}, 503); }
