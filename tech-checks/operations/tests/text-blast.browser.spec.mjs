@@ -7,7 +7,7 @@ const origin='http://127.0.0.1:4173';
 const owner={authorized:true,legacyOwner:true,role:'Owner',name:'Synthetic Owner',productionOwnerUserId:'11111111-1111-4111-8111-111111111111',features:{fleetAccess:true,unitTracker:true,vrmRead:true,fleetPlacementEdit:false,fieldLocationVerification:false}};
 
 async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true,more={}}={}){
-  const state={errors:[],calls:[],other:[],off:new Set([H('b')]),replies:over.replies?structuredClone(over.replies):null};
+  const state={errors:[],calls:[],staff:[],other:[],off:new Set([H('b')]),replies:over.replies?structuredClone(over.replies):null};
   page.on('pageerror',error=>state.errors.push(error.message));
   await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());
@@ -15,6 +15,13 @@ async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true
     if(url.origin===origin)return route.continue();
     const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'GET, POST, OPTIONS','access-control-allow-headers':'authorization, content-type'};
     if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
+    if(url.pathname.endsWith('/functions/v1/cos-staff-text')){
+      const b=request.postDataJSON();state.staff.push(b);
+      const data={ok:true,ready:true,quiet:false,recipients:[{key:'sample_tech',name:'Sample Technician',last4:'0123'}],recent:[]};
+      if(b.action==='setup')return route.fulfill({headers,json:data});
+      if(b.action==='send')return route.fulfill({headers,json:{...data,result:{state:'unknown'},recent:[{id:b.request,name:'Sample Technician',last4:'0123',kind:b.kind,reference:b.reference,state:'unknown',at:'2026-12-23T16:00:00Z'}]}});
+      return route.abort('blockedbyclient');
+    }
     if(url.pathname.endsWith('/functions/v1/cos-text-blast')){
       const b=request.postDataJSON();state.calls.push(b);
       if(request.headers().authorization!=='Bearer synthetic-test-only')return route.fulfill({status:401,headers,json:{error:'Sign in to COS to continue.'}});
@@ -314,4 +321,25 @@ test('a server without reply reading shows no Replies section at all',async({pag
   await expect(tool.locator('[data-section="replies"]')).toHaveCount(0);
   await expect(tool.locator('[data-section="off"] .ord-note').first()).toHaveText('These people are never texted from COS. COS cannot read replies, so add anyone who asks to stop.');
   expect(state.calls.map(c=>c.action)).toEqual(['setup']);
+});
+
+test('staff reminder uses separate owner-only route, shows preview, requires confirmation and holds ambiguous delivery',async({page})=>{
+ const {app,state}=await mount(page);
+ const panel=app.getByRole('region',{name:'Staff reminders'});
+ expect(state.staff).toHaveLength(0);
+ await panel.getByRole('button',{name:'Open staff reminders'}).click();
+ await panel.getByLabel('Assigned technician').selectOption('sample_tech');
+ await panel.getByLabel('Record type').selectOption('swap');
+ await panel.getByLabel('Record number').fill('23456');
+ await panel.getByLabel('What needs to be completed').fill('Add equipment plate photos');
+ await expect(panel.getByLabel('Staff text preview')).toContainText('Swap job 23456');
+ await panel.getByRole('button',{name:'Send staff reminder'}).click();
+ expect(state.staff.filter(c=>c.action==='send')).toHaveLength(0);
+ await panel.getByRole('button',{name:'Confirm text to Sample Technician'}).click();
+ await expect(panel.locator('.tbd-say')).toHaveText('Uncertain — do not resend');
+ await expect(panel.getByRole('button',{name:'Send staff reminder'})).toBeDisabled();
+ expect(state.staff.filter(c=>c.action==='send')).toHaveLength(1);
+ expect(state.calls.filter(c=>c.action==='send')).toHaveLength(0);
+ await fits(app);
+ expect(state.errors).toEqual([]);
 });
