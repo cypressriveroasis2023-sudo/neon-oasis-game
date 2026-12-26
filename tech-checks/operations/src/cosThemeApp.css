@@ -190,3 +190,6 @@ html:not([data-theme='light']) #root#root .operations-shell.cos-it-shell .compan
 html:not([data-theme='light']) #root#root .operations-shell button[aria-busy='true']:is(.cos-approved-vision,.company-sidebar-actions>button){cursor:progress}
 html:not([data-theme='light']) #root#root .operations-shell button[aria-busy='true']:is(.cos-approved-vision,.company-sidebar-actions>button) svg{animation:cos-vision-opening .9s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){html:not([data-theme='light']) #root#root .operations-shell button[aria-busy='true']:is(.cos-approved-vision,.company-sidebar-actions>button) svg{animation:none;opacity:.5}}
+
+/* The connection badge fits its own words on a phone: its 120px limit let the text run out of the green pill (26 Dec 2026). */
+@media (max-width:700px){html:not([data-theme='light']) #root#root .operations-shell.operations-shell .company-connection{max-width:none}}

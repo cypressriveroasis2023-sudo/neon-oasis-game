@@ -667,6 +667,7 @@ const RESPONSIVE_BOARD_CSS = `
 .cosb.wide:not(.roomy):not(.tv) #list .row .read{grid-row:3}
 .cosb.wide:not(.roomy):not(.tv) .panel{width:min(440px,46vw)}
 .cosb.wide:not(.tv) .top .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}
+.cosb.wide:not(.tv) .top .tabs{flex:1 1 0;min-width:min(520px,100%)}
 .cosb.wide:not(.tv) .top .tab{white-space:nowrap;min-width:0}
 .cosb.wide:not(.tv) .top .topbtns{display:inline-flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;align-self:center;padding-left:12px;border-left:1px solid var(--cos-lux-soft,#2b3a4e)}
 .cosb.wide:not(.tv) .top .topbtns .tvgo,.cosb.wide:not(.tv) .top .topbtns #fwActivity{padding:7px 12px;font-size:13px}

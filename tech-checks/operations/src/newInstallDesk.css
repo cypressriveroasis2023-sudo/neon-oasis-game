@@ -30,3 +30,5 @@ html:not([data-theme='light']) #root#root .operations-shell .ord.nid textarea::p
 html:not([data-theme='light']) #root#root .operations-shell .ord.nid input::placeholder{color:#9aa6b8!important;opacity:1}
 html:not([data-theme='light']) #root#root .operations-shell .ord .nid-go:not(:disabled),
 html:not([data-theme='light']) #root#root .operations-shell .ord .nid-pick{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(140,180,255,.5)!important}
+/* The file button is a label, so the small-label lettering reached it. */
+html:not([data-theme='light']) #root#root .operations-shell .ord .nid-pick{font-family:inherit!important;letter-spacing:normal!important;text-transform:none!important}
