@@ -1,0 +1,50 @@
+export type StaffKind = 'service'|'swap'|'equipment'|'po'|'receipt';
+export const labels: Record<StaffKind,string> = {service:'Service job',swap:'Swap job',equipment:'Equipment',po:'PO',receipt:'Receipt'};
+export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const phone = /^\+1[2-9][0-9]{2}[2-9][0-9]{6}$/;
+export const OFFICE = '+12815177600';
+export function hasOfficeNumber(items:unknown):boolean {
+  return Array.isArray(items) && items.some(item => {
+    if (!item || typeof item !== 'object' || !['office','department','callcenter','user'].includes(String(item.target_type ?? ''))) return false;
+    const raw=String(item.number ?? '').trim();
+    if (!/^\+?[0-9(). -]+$/.test(raw)) return false;
+    const digits=raw.replace(/\D/g,'');
+    return (digits.length===10?'+1'+digits:'+'+digits)===OFFICE;
+  });
+}
+export const quiet = (now = new Date()) => {const hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',hourCycle:'h23'}).format(now));return hour<8||hour>=21;};
+export type StaffAsk = {action:'setup'}|{action:'send';request:string;staff:string;kind:StaffKind;reference:string;need:string};
+export function readStaffAsk(body: unknown): StaffAsk|null {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const a=body as Record<string,unknown>;
+  if (a.action==='setup' && Object.keys(a).length===1) return {action:'setup'};
+  if (a.action!=='send' || Object.keys(a).some(k=>!['action','request','staff','kind','reference','need'].includes(k)) ||
+      typeof a.request!=='string'||!uuid.test(a.request)||typeof a.staff!=='string'||!/^[a-z][a-z0-9_-]{1,39}$/.test(a.staff)||
+      typeof a.kind!=='string'||!Object.hasOwn(labels,a.kind)||typeof a.reference!=='string'||typeof a.need!=='string') return null;
+  const ref=a.reference.trim().toUpperCase(), need=a.need.trim().replace(/\s+/g,' ');
+  if(!/^[A-Z0-9#._-]{1,32}$/.test(ref)||need.length<5||need.length>180||
+      /https?:|www\.|[\x00-\x1f\x7f]|\b(?:password|passcode|api key|credit card)\b/i.test(a.need))return null;
+  return {action:'send',request:a.request,staff:a.staff,kind:a.kind as StaffKind,reference:ref,need};
+}
+export const message = (a:Extract<StaffAsk,{action:'send'}>) =>
+  `COS operations reminder: ${labels[a.kind]} ${a.reference}. ${a.need} Please update the record when complete. Thank you.`;
+export type StaffState = 'sent'|'failed'|'unknown'|'already'|'off'|'cap'|'quiet'|'unverified_recipient'|'forbidden'|'invalid';
+export type StaffDeps = {
+  target:(staff:string)=>Promise<unknown>; hash:(p:string)=>Promise<string>;
+  claim:(a:Extract<StaffAsk,{action:'send'}>,p:string,h:string)=>Promise<unknown>;
+  finish:(id:string,state:'sent'|'failed'|'unknown')=>Promise<unknown>;
+  senderReady:()=>Promise<boolean>; send:(phone:string,text:string)=>Promise<Response>;
+  isQuiet:()=>boolean;
+};
+export async function sendStaff(a:Extract<StaffAsk,{action:'send'}>, d:StaffDeps):Promise<{state:StaffState}> {
+  if(d.isQuiet())return {state:'quiet'};
+  const p=await d.target(a.staff);
+  if(typeof p!=='string'||!phone.test(p))return {state:'unverified_recipient'};
+  if(!await d.senderReady())return {state:'failed'}; // no claim/no send if office line unavailable
+  const hash=await d.hash(p), claim=await d.claim(a,p,hash);
+  if(claim!=='new')return {state:['already','off','cap','quiet','unverified_recipient','forbidden','invalid'].includes(String(claim))?claim as StaffState:'failed'};
+  let state:'sent'|'failed'|'unknown';
+  try {const r=await d.send(p,message(a));state=r.ok?'sent':r.status>=500||r.status===408||r.status===429?'unknown':'failed';} catch {state='unknown';}
+  try {if(await d.finish(a.request,state)!==true) return {state:'unknown'};}catch{return {state:'unknown'};}
+  return {state};
+}

@@ -1,0 +1,53 @@
+// Owner-only internal reminders using the same existing Dialpad office-line credentials.
+// No customer contact lookups, arbitrary number inputs, incoming replies, or holiday writes.
+import {readStaffAsk, sendStaff, OFFICE, quiet, hasOfficeNumber} from './rules.ts';
+const URL_=Deno.env.get('SUPABASE_URL')??'', SERVICE=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??'', ANON=Deno.env.get('SUPABASE_ANON_KEY')??'';
+const KEY=()=> (Deno.env.get('DIALPAD_API_KEY')??'').trim();
+const ORIGIN='https://cypressriveroasis2023-sudo.github.io';
+const baseHeaders=(request:Request)=>{const h=new Headers({'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+  if(request.headers.get('Origin')===ORIGIN){h.set('Access-Control-Allow-Origin',ORIGIN);h.set('Access-Control-Allow-Headers','authorization, content-type');h.set('Access-Control-Allow-Methods','POST, OPTIONS');h.set('Vary','Origin');}return h;};
+async function rpc(name:string,args:Record<string,unknown>){
+  const r=await fetch(URL_+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:SERVICE,Authorization:'Bearer '+SERVICE,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(15000)});
+  if(!r.ok)throw Error('Staff reminder read or write failed');return r.json();
+}
+async function owner(token:string):Promise<string|null>{
+  const r=await fetch(URL_+'/auth/v1/user',{headers:{apikey:ANON||SERVICE,Authorization:'Bearer '+token},signal:AbortSignal.timeout(10000)});
+  if(!r.ok)return null;
+  const j=await r.json(); if(typeof j?.id!=='string'||!/^[0-9a-f-]{36}$/i.test(j.id))return null;
+  return await rpc('cos_staff_text_owner_v1',{p_actor:j.id})===true?j.id:null;
+}
+async function hashOf(p:string){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode('cos-text:'+SERVICE),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(p)))].map(b=>b.toString(16).padStart(2,'0')).join('');}
+async function dialpad(method:'GET'|'POST',path:'numbers'|'sms',query='',body?:unknown){
+  if(!KEY()||!(method==='GET'&&path==='numbers'||method==='POST'&&path==='sms'))throw Error('Dialpad unavailable');
+  return fetch('https://dialpad.com/api/v2/'+path+query,{method,redirect:'error',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+KEY(),Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+}
+async function officeReady(){
+  if(!KEY())return false;let cursor='';
+  for(let i=0;i<6;i++){const r=await dialpad('GET','numbers','?limit=200'+(cursor?'&cursor='+encodeURIComponent(cursor):''));if(!r.ok)return false;
+    const j=await r.json();if(hasOfficeNumber(j?.items))return true;
+    cursor=typeof j?.cursor==='string'?j.cursor:'';if(!cursor)break;}
+  return false;
+}
+Deno.serve(async request=>{
+  const headers=baseHeaders(request), reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
+  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
+  if(request.method!=='POST')return reply({error:'Use POST.'},405);
+  if(!URL_||!SERVICE)return reply({error:'Staff reminders unavailable.'},503);
+  const token=(request.headers.get('Authorization')??'').replace(/^Bearer\s+/i,'').trim();
+  if(!token||token.length>8192)return reply({error:'Sign in to COS.'},401);
+  try{
+    const actor=await owner(token);if(!actor)return reply({error:'Staff reminders are for the Owner.'},403);
+    const a=readStaffAsk(await request.json().catch(()=>null));if(!a)return reply({error:'Invalid staff reminder.'},400);
+    const setup=()=>rpc('cos_staff_text_setup_v1',{p_actor:actor});
+    if(a.action==='setup'){const [data,ready]=await Promise.all([setup(),officeReady().catch(()=>false)]);return data?reply({ok:true,...data,ready,quiet:quiet()}):reply({error:'Staff roster unavailable.'},503);}
+    const result=await sendStaff(a,{
+      target:staff=>rpc('cos_staff_text_target_v1',{p_actor:actor,p_staff:staff}),
+      hash:hashOf,claim:(a,p,h)=>rpc('cos_staff_text_claim_v1',{p_actor:actor,p_request:a.request,p_staff:a.staff,p_kind:a.kind,p_reference:a.reference,p_phone:p,p_hash:h}),
+      finish:(id,state)=>rpc('cos_staff_text_finish_v1',{p_actor:actor,p_request:id,p_state:state}),
+      senderReady:()=>officeReady().catch(()=>false),
+      send:(p,text)=>dialpad('POST','sms','',{from_number:OFFICE,to_numbers:[p],text}),
+      isQuiet:quiet});
+    return reply({ok:true,result,...await setup().catch(()=>({recent:null}))});
+  }catch{return reply({error:'No send confirmed. Check the staff audit before retrying.'},503);}
+});

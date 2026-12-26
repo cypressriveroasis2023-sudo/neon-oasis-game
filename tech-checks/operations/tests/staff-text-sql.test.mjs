@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
+const sql=readFileSync(new URL('../../docs/db-changes/20261226_staff_text_reminders.sql',import.meta.url),'utf8');
+const U=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'), H='a'.repeat(64), phone='+17135550123';
+test('production migration compiles and synthetic clock validates role, exact target, limits and audit',async()=>{
+  const db=new PGlite();
+  await db.exec("create role anon; create role authenticated; create role service_role; create schema app_private; create table public.profiles(user_id uuid,role text,active boolean,archived_at timestamptz); create table app_private.text_optouts(phone_hash text);");
+  await db.exec(sql); await db.exec(sql);
+  for(const f of ['cos_staff_text_owner_v1(uuid)','cos_staff_text_setup_v1(uuid)','cos_staff_text_target_v1(uuid,text)','cos_staff_text_claim_v1(uuid,uuid,text,text,text,text,text)','cos_staff_text_finish_v1(uuid,uuid,text)']){
+    const x=(await db.query(`select has_function_privilege('anon','public.${f}','execute') as a, has_function_privilege('authenticated','public.${f}','execute') as b, has_function_privilege('service_role','public.${f}','execute') as c`)).rows[0];
+    assert.deepEqual(x,{a:false,b:false,c:true});
+  }
+  const one=async(q,p=[])=>Object.values((await db.query(q,p)).rows[0])[0];
+  for(const t of ['staff_text_recipients','staff_text_sends'])assert.equal(await one(`select relrowsecurity and not has_table_privilege('authenticated','app_private.${t}','select') from pg_class where oid='app_private.${t}'::regclass`),true);
+  await db.exec(sql.replaceAll("now() at time zone 'America/Chicago'","timestamp '2026-12-26 16:00:00'"));
+  await db.query("insert into public.profiles values($1,'owner',true,null),($2,'it',true,null),($3,'owner',false,null)",[U(1),U(2),U(3)]);
+  await db.query("insert into app_private.staff_text_recipients(staff_key,name,phone,active) values('test_tech','Synthetic Tech',$1,true),('disabled','Disabled Tech','+17135550124',false)",[phone]);
+  const claim=(id,ref='12345',actor=1,p=phone,staff='test_tech',kind='swap')=>one('select public.cos_staff_text_claim_v1($1,$2,$3,$4,$5,$6,$7)',[U(actor),U(id),staff,kind,ref,p,H]);
+  assert.equal(await claim(1,'12345',2),'forbidden');assert.equal(await claim(1,'12345',3),'forbidden');
+  assert.equal(await claim(1,'12345',1,'+17135550199'),'unverified_recipient');
+  assert.equal(await claim(1,'12345',1,'+17135550124','disabled'),'unverified_recipient');
+  assert.equal(await claim(1,'12345',1,phone,'test_tech','customer'),'invalid');
+  await db.query('insert into app_private.text_optouts values($1)',[H]);
+  assert.equal(await claim(1),'off');
+  await db.exec('delete from app_private.text_optouts');
+  assert.equal(await claim(1),'new');assert.equal(await claim(1),'already');assert.equal(await claim(2),'already');
+  assert.equal(await one("select public.cos_staff_text_finish_v1($1,$2,'unknown')",[U(2),U(1)]),false);
+  assert.equal(await one("select public.cos_staff_text_finish_v1($1,$2,'unknown')",[U(1),U(1)]),true);
+  assert.equal(await one("select public.cos_staff_text_finish_v1($1,$2,'sent')",[U(1),U(1)]),false);
+  assert.equal(await claim(3),'already');
+  for(let i=2;i<=8;i++)assert.equal(await claim(i,String(i)),'new');
+  assert.equal(await claim(9,'9'),'cap');
+  const data=await one('select public.cos_staff_text_setup_v1($1)',[U(1)]);
+  assert.deepEqual(data.recipients,[{key:'test_tech',name:'Synthetic Tech',last4:'0123'}]);assert.equal(data.recent.length,8);
+  assert.doesNotMatch(JSON.stringify(data),/17135550123|\bactor\b|\bphone\b/);
+  assert.equal(await one('select public.cos_staff_text_setup_v1($1)',[U(2)]),null);
+  assert.equal(await one('select public.cos_staff_text_target_v1($1,$2)',[U(2),'test_tech']),null);
+  await db.close();
+});
