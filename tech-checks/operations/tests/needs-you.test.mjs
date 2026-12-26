@@ -121,3 +121,11 @@ test('text replies COS could not handle wait on the list, four by name and the r
   assert.deepEqual(needList(all({replies: undefined}), now).unread, []);
   assert.deepEqual(needList(all({replies: {open: []}}), now).items, []);
 });
+
+test('a hand placement mHelp disagrees with is asked once, and an uncounted truck shows after a day', () => {
+  const withHand = needList(all({board: board({handDiffers: [{name: 'SPOTTER 900', hand: 'Shop', mhelp: 'Field'}]})}), now);
+  assert.equal(withHand.items[0].title, 'Is SPOTTER 900 in the Shop or the Field?'); assert.equal(withHand.items[0].go.unitLabel, 'SPOTTER 900');
+  const truck = o => ({id: 'x', name: 'Sam Service', active: true, countedAt: null, ...o}), restart = (hours, o) => manager({restart: {openedAt: new Date(now - hours * 3600000).toISOString(), openedBy: 'x', trucks: [truck(o)]}});
+  assert.equal(needList(all({manager: restart(30)}), now).items[0].title, 'Sam Service has not counted the truck');
+  for (const m of [restart(5), restart(30, {countedAt: 'x'}), restart(30, {active: false})]) assert.equal(needList(all({manager: m}), now).items.length, 0);
+});

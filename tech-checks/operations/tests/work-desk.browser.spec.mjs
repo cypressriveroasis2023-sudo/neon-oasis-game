@@ -9,7 +9,7 @@ const J=(o)=>({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',tech_id:T1,tech:'Synthe
 const R=(o)=>({id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',day:'2026-12-23',result:'not_done',did:'Drive is failing',left_text:'Swap the drive',need_manager:true,need_text:'A PO for a drive',help_answered_at:null,help_answer:null,...o});
 const P=(o)=>({id:'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',who:'Synthetic Service',vendor:'Home Depot',what:'2x 10 ft conduit for SPOTTER 900',amount_limit:150,unit:'SPOTTER 900',status:'asked',po_number:null,decided_at:null,decision_note:null,created_at:'2026-12-23T15:00:00Z',line:'',...o});
 
-async function mount(page,{role='owner',jobs,pos}={}) {
+async function mount(page,{role='owner',jobs,pos,inMhelp}={}) {
   const state={errors:[],calls:[],
     jobs:jobs??[J({today:R({}),helpOpen:R({})}),J({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',title:'Helios 900 zone',missed:true,unit:''}),J({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',tech_id:T2,tech:'Other IT',title:'Ranger 900 login',carried:false})],
     pos:pos??[P({}),P({id:'cccccccc-cccc-4ccc-8ccc-ccccccccccc2',who:'Synthetic IT',vendor:'AutoZone',status:'approved',po_number:11399,line:'PO #11399 \u2013 Synthetic IT \u2013 AutoZone \u2013 up to $150.00 \u2013 2x 10 ft conduit for SPOTTER 900'})]};
@@ -22,7 +22,7 @@ async function mount(page,{role='owner',jobs,pos}={}) {
     if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
     if(url.pathname.endsWith('/functions/v1/cos-work-desk')){
       const b=request.postDataJSON();state.calls.push(b);
-      if(b.action==='jobs')return route.fulfill({headers,json:{ok:true,today:'2026-12-23',role:'owner',name:'Synthetic Owner',jobs:state.jobs,techs:[{id:T2,name:'Other IT'},{id:T1,name:'Synthetic IT'}]}});
+      if(b.action==='jobs')return route.fulfill({headers,json:{ok:true,today:'2026-12-23',role:'owner',name:'Synthetic Owner',jobs:state.jobs,techs:[{id:T2,name:'Other IT'},{id:T1,name:'Synthetic IT'}],...(inMhelp?{inMhelp}:{})}});
       if(b.action==='pos')return route.fulfill({headers,json:{ok:true,role:'owner',name:'Synthetic Owner',pos:state.pos}});
       if(b.action==='job_save'){state.jobs=[...state.jobs,J({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9',tech_id:b.tech_id,tech:b.tech_id===T1?'Synthetic IT':'Other IT',title:b.title,problem:b.problem,do_today:b.do_today,unit:b.unit,carried:false})];return route.fulfill({headers,json:{ok:true,id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9'}});}
       if(b.action==='help_answer'){state.jobs=state.jobs.map(j=>j.helpOpen?.id===b.report_id?{...j,helpOpen:null,today:{...j.today,help_answered_at:'x',help_answer:b.answer}}:j);return route.fulfill({headers,json:{ok:true}});}
@@ -118,4 +118,13 @@ test('a PO request is approved in two taps and the number is shown; declining ne
   expect(writes(state)).toEqual([{action:'po_decide',id:'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',approve:true,note:''},{action:'po_decide',id:'cccccccc-cccc-4ccc-8ccc-ccccccccccc3',approve:false,note:'We have SD cards in the shop'}]);
   await expect(desk.getByText('No PO requests waiting.')).toBeVisible();
   expect(state.errors).toEqual([]);
+});
+
+test('a job COS opened says so, and a down unit already ticketed in mHelp is listed without a job',async({page},info)=>{
+  const {app}=await mount(page,{jobs:[J({title:'RANGER 900 is down',unit:'RANGER 900',auto:true,carried:false,problem:'Down since Dec 23, 1:33 AM at Synthetic Site. The router is offline too: no power or no cell signal at the unit.',do_today:'Open the unit in COS and tap Check this unit now.',auto_note:'No open mHelp ticket when COS opened this.'})],pos:[],inMhelp:[{unit:'SNIPER 900',customer:'Synthetic Customer',ticket:'#77 (Service)',since:null}]});
+  await expect(app.getByText('Opened by COS')).toBeVisible();
+  await expect(app.getByText('No open mHelp ticket when COS opened this.')).toBeVisible();
+  await expect(app.getByRole('region',{name:'Down units with an mHelp ticket'})).toContainText('SNIPER 900');
+  await fits(app);
+  if(process.env.SHOT_DIR)await page.screenshot({path:`${process.env.SHOT_DIR}/jobs-${info.project.name}.png`});
 });

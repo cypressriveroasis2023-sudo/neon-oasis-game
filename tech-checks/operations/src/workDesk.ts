@@ -6,10 +6,10 @@ import {readParentAccessToken} from './cosPowerAlarms';
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-work-desk';
 export type Answer<T> = {ok: true; data: T} | {ok: false; error: string; status: number};
 export type DeskReport = {id: string; day: string; result: 'done' | 'not_done'; did: string; left_text: string; need_manager: boolean; need_text: string; help_answered_at: string | null; help_answer: string | null};
-export type DeskJob = {id: string; tech_id: string; tech: string; title: string; problem: string; do_today: string; unit: string; status: 'open' | 'done' | 'cancelled'; created_at: string; closed_at: string | null;
+export type DeskJob = {id: string; tech_id: string; tech: string; title: string; problem: string; do_today: string; unit: string; status: 'open' | 'done' | 'cancelled'; created_at: string; closed_at: string | null; auto?: boolean; auto_note?: string | null;
   last: DeskReport | null; today: DeskReport | null; missed: boolean; carried: boolean; helpOpen: DeskReport | null};
 export type DeskPo = {id: string; who: string; vendor: string; what: string; amount_limit: number; unit: string; status: 'asked' | 'approved' | 'declined' | 'cancelled'; po_number: number | null; decided_at: string | null; decision_note: string | null; created_at: string; line: string};
-export type DeskJobs = {today: string; role: string; jobs: DeskJob[]; techs: {id: string; name: string}[]};
+export type DeskJobs = {today: string; role: string; jobs: DeskJob[]; techs: {id: string; name: string}[]; inMhelp?: {unit: string; customer: string | null; ticket: string; since: string | null}[]};
 
 async function call<T>(body: Record<string, unknown>, fetcher: typeof fetch = fetch, token?: string | null): Promise<Answer<T>> {
   try {

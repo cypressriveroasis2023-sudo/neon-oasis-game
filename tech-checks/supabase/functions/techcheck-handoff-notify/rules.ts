@@ -40,8 +40,8 @@ export function groupPushes(pushes: Push[]): Array<{ recipient: string; ids: str
       kind: first.kind,
       allowed: list.some(p => p.allowed),
       targets: first.targets,
-      title: many ? list.length + ' units are waiting for you' : clean(first.title, 120),
-      body: many ? clean(list.map(p => p.title).join('. ') + '. Open Tech Check to check them and sign.', 400) : clean(first.body, 400),
+      title: many ? list.length + (list.every(p => ['handoff', 'return', 'move'].includes(p.kind)) ? ' units are waiting for you' : ' things are waiting for you') : clean(first.title, 120),
+      body: many ? clean(list.map(p => p.title).join('. ') + (list.every(p => ['handoff', 'return', 'move'].includes(p.kind)) ? '. Open Tech Check to check them and sign.' : '. Open Tech Check.'), 400) : clean(first.body, 400),
     };
   });
 }
@@ -51,7 +51,7 @@ export function pushPayload(g: { ids: string[]; title: string; body: string; kin
   return JSON.stringify({
     title: clean(g.title, 120) || 'Tech Check',
     body: clean(g.body, 400),
-    url: g.kind === 'return' ? './?techCheck=1' : './',
+    url: g.kind === 'return' ? './?techCheck=1' : g.kind === 'job' ? './my-work.html' : './',
     kind: 'techcheck_handoff',
     assignment_id: 'handoff-' + g.ids[0],
     badge_count: String(Math.max(1, waiting)),

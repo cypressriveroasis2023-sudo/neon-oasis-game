@@ -12,12 +12,13 @@ import type {DeskJob, DeskPo} from './workDesk';
 import {replyLines, type TextReply} from './textBlast';
 
 export type NeedTone = 'bad' | 'warn' | 'info';
-export type NeedKind = 'down' | 'help' | 'po' | 'reply' | 'holiday' | 'case' | 'handoff' | 'selftest' | 'report' | 'truck' | 'fix';
+export type NeedKind = 'down' | 'help' | 'po' | 'reply' | 'holiday' | 'case' | 'handoff' | 'selftest' | 'report' | 'truck' | 'fix' | 'place' | 'count';
 export type NeedGo = {workspace: string; unitLabel?: string; boardView?: string; label: string};
 export type NeedItem = {id: string; kind: NeedKind; tone: NeedTone; title: string; detail: string; todo: string; go: NeedGo};
 
 /** What the Fleet board last drew. Memory only: it is gone on a reload, and then the list says so. */
-export type BoardCount = {at: number; official: boolean; down: number; issues: number; unknown: number; up: number; downUnits: {name: string; site: string; /** When it last answered (ms), 0 if never seen. */ seen?: number; /** The board's own likely cause. */ why?: string}[]};
+export type BoardCount = {at: number; official: boolean; down: number; issues: number; unknown: number; up: number; downUnits: {name: string; site: string; /** When it last answered (ms), 0 if never seen. */ seen?: number; /** The board's own likely cause. */ why?: string}[];
+  /** Units whose Field or Shop was set by hand and mHelp says otherwise. */ handDiffers?: {name: string; hand: string; mhelp: string}[]};
 let board: BoardCount | null = null;
 const text = (v: unknown, max = 90) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, max) : '';
 const seenAt = (v: unknown, now: number) => typeof v === 'number' && Number.isFinite(v) && v > 1e12 && v <= now + 60000 ? Math.round(v) : 0;
@@ -27,7 +28,8 @@ export function noteBoardCount(value: unknown, now = Date.now()): void {
   const v = value as Record<string, unknown>;
   const units = Array.isArray(v.downUnits) ? v.downUnits.slice(0, 400).filter(u => u && typeof u === 'object')
     .map(u => ({name: text((u as any).name, 60), site: text((u as any).site, 90), seen: seenAt((u as any).seen, now), why: text((u as any).why, 160)})).filter(u => u.name) : [];
-  board = {at: now, official: v.official === true, down: whole(v.down), issues: whole(v.issues), unknown: whole(v.unknown), up: whole(v.up), downUnits: units};
+  const differs = Array.isArray(v.handDiffers) ? v.handDiffers.slice(0, 60).filter(u => u && typeof u === 'object').map(u => ({name: text((u as any).name, 60), hand: text((u as any).hand, 10), mhelp: text((u as any).mhelp, 10)})).filter(u => u.name && u.hand && u.mhelp) : [];
+  board = {at: now, official: v.official === true, down: whole(v.down), issues: whole(v.issues), unknown: whole(v.unknown), up: whole(v.up), downUnits: units, ...(differs.length ? {handDiffers: differs} : {})};
 }
 export const boardCount = (): BoardCount | null => board;
 export const forgetBoardCount = (): void => { board = null; };
@@ -49,7 +51,7 @@ export type NeedList = {items: NeedItem[]; act: number; unread: string[]; headli
 /** A board reading older than this is not "now" (the board itself calls a camera reading Unknown after 20 minutes). */
 export const BOARD_FRESH_MS = 20 * 60000;
 const RANK: Record<NeedTone, number> = {bad: 0, warn: 1, info: 2};
-const KIND_ORDER: NeedKind[] = ['down', 'help', 'case', 'po', 'reply', 'holiday', 'handoff', 'selftest', 'report', 'truck', 'fix'];
+const KIND_ORDER: NeedKind[] = ['down', 'help', 'case', 'po', 'reply', 'place', 'count', 'holiday', 'handoff', 'selftest', 'report', 'truck', 'fix'];
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const hours = (h: number | null) => h == null ? '' : h >= 48 ? Math.round(h / 24) + ' days' : Math.round(h) + ' h';
 
@@ -69,6 +71,11 @@ export function needList(src: NeedSources, now = Date.now()): NeedList {
     if (b.down > b.downUnits.length) items.push({id: 'down:count', kind: 'down', tone: 'bad', title: plural(b.down - b.downUnits.length, 'more unit') + ' down on the board',
       detail: 'Counted by the Fleet board.', todo: 'Open the Fleet board and tap Down.', go: {workspace: 'Fleet Dashboard', label: 'Open the Fleet board'}});
   }
+
+  // Field or Shop set by hand, and mHelp says otherwise. COS follows mHelp by itself once the two have agreed, so what is
+  // left here is a real question (James, 26 Dec 2026).
+  if (b && now - b.at <= BOARD_FRESH_MS) (b.handDiffers ?? []).slice(0, 6).forEach(u => items.push({id: 'place:' + u.name, kind: 'place', tone: 'warn', title: 'Is ' + u.name + ' in the ' + u.hand + ' or the ' + u.mhelp + '?',
+    detail: 'Set to ' + u.hand + ' by hand in COS. mHelp says ' + u.mhelp + '.', todo: 'Open the unit and clear the hand entry if mHelp is right, or fix it in mHelp.', go: {workspace: 'Fleet Dashboard', label: 'Open the unit', unitLabel: u.name}}));
 
   // Jobs and POs: a tech asked for his help, a PO request waits for his approval, a job went a workday with no report.
   if (src.desk === null) unread.push('Jobs and POs');
@@ -131,6 +138,10 @@ export function needList(src: NeedSources, now = Date.now()): NeedList {
       if (s && s.failed > 0) items.push({id: 'selftest', kind: 'selftest', tone: 'bad', title: 'Last night\u2019s handoff self-test failed',
         detail: plural(s.failed, 'step') + ' failed of ' + (s.passed + s.failed) + (s.fails[0] ? ' · first: ' + s.fails[0].step : ''), todo: 'Open the Manager view, Handoff check. Handoffs may be refusing techs.', go});
     }
+    // A truck still not counted a day after the restart. COS reminds the tech each workday morning by itself.
+    const rs = m.restart;
+    if (rs && now - Date.parse(rs.openedAt ?? '') > 86400000) for (const t of rs.trucks) if (t.active && !t.countedAt) items.push({id: 'count:' + t.id, kind: 'count', tone: 'warn', title: t.name + ' has not counted the truck',
+      detail: 'COS reminds ' + t.name.split(' ')[0] + ' every workday morning until it is done.', todo: 'If it stays open, call ' + t.name.split(' ')[0] + '.', go});
     const real = m.techs.filter(t => !t.test);
     const noCheck = real.filter(t => !t.inspection.done);
     if (noCheck.length) items.push({id: 'truck:inspection', kind: 'truck', tone: 'info', title: plural(noCheck.length, 'truck') + ' with no morning check today',

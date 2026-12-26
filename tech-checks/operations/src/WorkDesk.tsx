@@ -71,11 +71,13 @@ export default function WorkDesk({owner}: {owner: boolean}) {
         {j.missed && <span className='wd-tag wd-t-missed'>No report last workday</span>}
         {j.today && <span className='wd-tag wd-t-sent'>Reported today</span>}
         {!j.today && j.carried && !j.missed && <span className='wd-tag'>Carried over</span>}
+        {j.auto && <span className='wd-tag'>Opened by COS</span>}
         {j.unit && <span className='wd-tag'>{j.unit}</span>}
       </div>
       <h4>{j.title}</h4>
       <dl>
         {j.problem && <><dt>The problem</dt><dd>{j.problem}</dd></>}
+        {j.auto_note && <><dt>mHelp</dt><dd>{j.auto_note}</dd></>}
         <dt>Do this today</dt><dd>{j.do_today}</dd>
         {shown ? <><dt>{j.today ? 'Today' : 'Last report'} · {dayWords(shown.day)}</dt><dd>{shown.did}{shown.left_text ? '\nLeft: ' + shown.left_text : ''}</dd></> : <><dt>Reports</dt><dd>None yet.</dd></>}
         {shown?.help_answer && <><dt>You answered</dt><dd>{shown.help_answer}</dd></>}
@@ -108,12 +110,15 @@ export default function WorkDesk({owner}: {owner: boolean}) {
         {problem && <p className='wd-quiet'>{problem}</p>}
         <div className='wd-row'><button type='submit' className='wd-gold' disabled={!!problem || busy !== ''}>{busy === 'save' ? 'Saving…' : 'Put it on the list'}</button><button type='button' className='secondary' onClick={() => setForm(null)}>Cancel</button></div>
       </form>}
+      {(jobs?.inMhelp?.length ?? 0) > 0 && <section className='wd-tech' aria-label='Down units with an mHelp ticket'>
+        <h3>Already in mHelp<small>COS opened no job for these</small></h3>
+        <ul className='wd-done'>{jobs!.inMhelp!.map(u => <li key={u.unit}><b>{u.unit}</b>{u.customer ? ' · ' + u.customer : ''} · ticket {u.ticket}</li>)}</ul></section>}
       {jobs === null ? <p className='wd-quiet' role='status'>Reading the job lists…</p> : !groups.length ? <p className='wd-quiet'>No jobs yet. Add one and it shows on the tech’s phone under My work.</p>
         : groups.map(g => <section key={g.tech} className='wd-tech' aria-label={g.tech + ' jobs'}>
           <h3>{g.tech}<small>{g.open.length} open{g.help ? ' · ' + g.help + ' need you' : ''}{g.missed ? ' · ' + g.missed + ' not reported' : ''}</small></h3>
           {g.open.length ? <ul className='wd-list'>{g.open.map(jobCard)}</ul> : <p className='wd-quiet'>Nothing open.</p>}
           {g.closed.length > 0 && <details className='wd-fold'><summary>Finished or taken off, last 14 days ({g.closed.length})</summary>
-            <ul className='wd-done'>{g.closed.map(j => <li key={j.id}><b>{j.title}</b> · {j.status === 'done' ? 'Done' : 'Taken off'}{j.last ? ' · ' + j.last.did : ''}</li>)}</ul></details>}
+            <ul className='wd-done'>{g.closed.map(j => <li key={j.id}><b>{j.title}</b> · {j.status === 'done' ? 'Done' : 'Taken off'}{j.last ? ' · ' + j.last.did : ''}{j.auto_note ? ' · ' + j.auto_note : ''}</li>)}</ul></details>}
         </section>)}
     </div>}
 

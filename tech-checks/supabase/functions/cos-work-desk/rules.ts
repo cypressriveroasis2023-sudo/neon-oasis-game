@@ -9,7 +9,7 @@
 
 export const BOX_MAX = 1000;
 export type Role = "owner" | "it" | "service";
-export type Job = { id: string; tech_id: string; title: string; problem: string; do_today: string; unit: string; status: "open" | "done" | "cancelled"; created_at: string; closed_at: string | null };
+export type Job = { id: string; tech_id: string; title: string; problem: string; do_today: string; unit: string; status: "open" | "done" | "cancelled"; created_at: string; closed_at: string | null; auto?: boolean; auto_note?: string | null };
 export type Report = { id: string; job_id: string; day: string; by_id: string; result: "done" | "not_done"; did: string; left_text: string; need_manager: boolean; need_text: string;
   help_answered_at: string | null; help_answer: string | null; created_at: string };
 

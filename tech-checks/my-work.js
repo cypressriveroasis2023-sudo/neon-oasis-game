@@ -81,10 +81,13 @@ function jobCard(job) {
   if (sent) tags.append(el('span', {class: 'tag sent', text: job.today.result === 'done' ? 'Done today' : 'Reported today'}));
   if (!sent && job.missed) tags.append(el('span', {class: 'tag missed', text: 'No report last workday'}));
   if (!sent && job.carried) tags.append(el('span', {class: 'tag carried', text: 'Carried over'}));
+  if (job.auto) tags.append(el('span', {class: 'tag', text: 'Opened by COS'}));
   if (job.unit) tags.append(el('span', {class: 'tag', text: job.unit}));
   const facts = el('dl');
   const fact = (k, v) => { if (v) facts.append(el('dt', {text: k}), el('dd', {text: v})); };
   fact('The problem', job.problem);
+  fact('mHelp', job.status === 'open' ? job.auto_note : '');
+  if (job.status !== 'open') fact('COS', job.auto_note);
   if (job.last && !sent) fact('Last report \u00b7 ' + dayWords(job.last.day), [job.last.did, job.last.left_text && 'Left: ' + job.last.left_text].filter(Boolean).join('\n'));
   fact('Do this today', job.do_today);
   const answered = [job.today, job.last].find(r => r && r.help_answer);

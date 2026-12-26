@@ -3,7 +3,7 @@
 import { centralDay, checkJob, checkPo, checkReport, isId, poLine, viewJob, type Job, type Report, type Role } from "./rules.ts";
 
 export type Who = { id: string; role: Role; name: string };
-const JOB = "id, tech_id, title, problem, do_today, unit, status, created_at, closed_at";
+const JOB = "id, tech_id, title, problem, do_today, unit, status, created_at, closed_at, auto, auto_note";
 const REP = "id, job_id, day, by_id, result, did, left_text, need_manager, need_text, help_answered_at, help_answer, created_at";
 const PO = "id, asked_by, vendor, what, amount_limit, unit, status, po_number, decided_at, decision_note, created_at";
 const fail = (error: string, status = 400) => ({ status, body: { ok: false, error } });
@@ -30,7 +30,10 @@ async function jobs(db: Db, who: Who, now: number) {
   const who_ = await names(db);
   const views = (js ?? []).map((j: Job) => ({ ...viewJob(j, (rs ?? []) as Report[], today), tech: who_.get(j.tech_id)?.name ?? "Tech" }));
   const techs = who.role === "owner" ? [...who_.entries()].filter(([, p]) => p.role === "it" && p.active).map(([id, p]) => ({ id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name)) : [];
-  return good({ today, role: who.role, name: who.name, jobs: views, techs });
+  // Down units COS left alone because mHelp already has an open ticket (cos-down-jobs). Best effort.
+  // deno-lint-ignore no-explicit-any
+  const inMhelp = who.role === "owner" ? await Promise.resolve(db.rpc("cos_down_jobs_mhelp_v1")).then((r: any) => Array.isArray(r?.data) ? r.data : [], () => []) : [];
+  return good({ today, role: who.role, name: who.name, jobs: views, techs, inMhelp });
 }
 
 async function pos(db: Db, who: Who, now: number) {
