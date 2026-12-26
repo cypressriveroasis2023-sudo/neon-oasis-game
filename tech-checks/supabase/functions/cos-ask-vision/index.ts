@@ -4,13 +4,21 @@ import {actorFor, mayView, inputValid, uuid, displayText, COMPANY_RULES, type Ac
 import {readVisionFleetHealth} from 'https://raw.githubusercontent.com/cypressriveroasis2023-sudo/neon-oasis-game/e2601066f715c9fb58aa2f51329121957d4a565f/tech-checks/supabase/functions/onsite-vision-agent/fleetIntelligence.ts';
 import {manualShopInventory} from 'https://raw.githubusercontent.com/cypressriveroasis2023-sudo/neon-oasis-game/bf46828eb260f407f60d1f3b031d8895be987809/tech-checks/supabase/functions/cos-operations-pages/fleetShopProjection.ts';
 import {mhelpRecords, boardViews, boardCounts, countable, routersByUnitName} from './boardCount.ts';
-import {modelConfig,modelCandidates,selectTurnConfig,isAdvancedPrompt,checkPaidRequest,MAX_PAID_CALLS_PER_TURN,userContent,requestBody,tokenUsage} from './modelProvider.ts';
+import {modelConfig,modelCandidates,selectTurnConfig,isAdvancedPrompt,checkPaidRequest,MAX_PAID_CALLS_PER_TURN,userContent,requestBody,tokenUsage,hasExplicitProviderConfig,creditPilotConfig} from './modelProvider.ts';
 
 // Existing free provider remains the default; image and paid routes require explicit server configuration.
 const url=Deno.env.get('SUPABASE_URL')!;
 const db=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
 const config=modelConfig(name=>Deno.env.get(name));
-const {models,key}=config;
+const {models}=config;
+const env=(name:string)=>Deno.env.get(name);
+async function activeModelConfig(){
+  if(hasExplicitProviderConfig(env))return modelConfig(env);
+  try{
+    const {data,error}=await db.from('cos_ask_vision_credit_pilot').select('enabled,expires_at').eq('singleton',true).maybeSingle();
+    return creditPilotConfig(env,error?null:data);
+  }catch{return creditPilotConfig(env,null);}
+}
 const table='cos_ask_vision_turns', events='cos_ask_vision_events';
 const cols='id,request_id,thread_id,actor_id,actor_name,actor_role,prompt,status,answer,failure,model,created_at,updated_at';
 const active=['queued','running'];
@@ -149,7 +157,7 @@ async function processTurn(id:string,token:string,actor:Actor){
   const {data:row,error}=await db.from(table).update({status:'running',updated_at:new Date().toISOString(),model}).eq('id',id).eq('actor_id',actor.id).eq('status','queued').select('*').maybeSingle();
   if(error||!row)return;
   try{
-    const route=selectTurnConfig(config,!!row.image_data,row.prompt);
+    const route=selectTurnConfig(row.image_data||isAdvancedPrompt(row.prompt)?await activeModelConfig():config,!!row.image_data,row.prompt);
     const candidates=modelCandidates(route,!!row.image_data);
     if(!route.key||!candidates.length)throw Error(isAdvancedPrompt(row.prompt)?'ADVANCED_UNAVAILABLE':row.image_data?'IMAGE_UNAVAILABLE':'MODEL_UNCONFIGURED');
     model=candidates[0];
@@ -173,6 +181,10 @@ async function processTurn(id:string,token:string,actor:Actor){
         const final=round===3||noTools;
         const body=requestBody(route.provider,model,messages,tools,final);
         if(route.provider==='openai'){
+          // Read back the server-side allowance immediately before every credited
+          // attempt; a revoked/expired/unreadable policy cannot continue a turn.
+          const current=selectTurnConfig(await activeModelConfig(),!!row.image_data,row.prompt);
+          if(current.provider!=='openai'||!current.key||!modelCandidates(current,!!row.image_data).includes(model)||current.paidDailyCalls!==route.paidDailyCalls)throw Error('PAID_BUDGET_UNAVAILABLE');
           checkPaidRequest(body);
           if(paidCalls>=MAX_PAID_CALLS_PER_TURN)throw Error('PAID_BUDGET_LIMIT');
           const reservation=await db.rpc('cos_ask_vision_reserve_paid_call_v1',{p_turn_id:id,p_call:paidCalls+1,p_daily_limit:route.paidDailyCalls});
@@ -242,9 +254,11 @@ Deno.serve(async req=>{
     const staleQuery=db.from(table).update({status:'failed',failure:'Background processing expired before a verified result.',updated_at:new Date().toISOString()}).in('status',active).lt('updated_at',new Date(Date.now()-10*60000).toISOString());
     const stale=await (actor.role==='owner'?staleQuery:staleQuery.eq('actor_id',actor.id));if(stale.error)throw stale.error;
     if(b.action==='status'){
-      const imageRoute=selectTurnConfig(config,true,'');
-      const advancedRoute=config.mode==='hybrid'?selectTurnConfig(config,false,'/advanced check'):null;
-      return reply({actor,modelConfigured:!!key&&models.length>0,imageAnalysisConfigured:!!imageRoute.key&&imageRoute.imageModels.length>0,advancedConfigured:!!advancedRoute?.key&&!!advancedRoute?.models.length,...(actor.role==='owner'?{provider:config.mode,preferredModel:models[0]||null,fallbackModels:models.slice(1),imageModel:imageRoute.imageModels[0]||null,advancedModel:advancedRoute?.models[0]||null,paidDailyCallLimit:config.paid.paidDailyCalls,publicReferences:false}: {})});
+      const current=await activeModelConfig();
+      const {models,key}=current;
+      const imageRoute=selectTurnConfig(current,true,'');
+      const advancedRoute=current.mode==='hybrid'?selectTurnConfig(current,false,'/advanced check'):null;
+      return reply({actor,modelConfigured:!!key&&models.length>0,imageAnalysisConfigured:!!imageRoute.key&&imageRoute.imageModels.length>0,advancedConfigured:!!advancedRoute?.key&&!!advancedRoute?.models.length,...(actor.role==='owner'?{provider:current.mode,preferredModel:models[0]||null,fallbackModels:models.slice(1),imageModel:imageRoute.imageModels[0]||null,advancedModel:advancedRoute?.models[0]||null,paidDailyCallLimit:current.paid.paidDailyCalls,publicReferences:false}: {})});
     }
     if(b.action==='list'){
       let q=db.from(table).select(cols).order('created_at',{ascending:false}).limit(100);
