@@ -63,7 +63,7 @@ export const EXTRA_PATHS: Record<string, Record<string, {min: number; max: numbe
   vebus: INVERTER, inverter: INVERTER, multi: INVERTER,
 };
 /** Services whose path names are listed (names only), so a reading can be added later on evidence. */
-export const EXTRA_NAME_SERVICES = ['system', 'battery', 'vebus', 'inverter', 'multi', 'temperature'];
+export const EXTRA_NAME_SERVICES = ['system', 'battery', 'vebus', 'inverter', 'multi', 'temperature', 'bms', 'platform'];
 export const EXTRA_SERVICE_AGE_MS = 2 * 86400000;
 export type ExtraRow = {installationId: number; service: string; instance: number; path: string; value: number; observedAt: string};
 export type ExtraUnit = {rows: ExtraRow[]; services: string[]; paths: {service: string; path: string}[]};
@@ -105,6 +105,50 @@ export function parseExtraRecords(records: unknown, installationId: number, now 
   };
 }
 
+/**
+ * Firmware each device on the unit runs, as Victron prints it. Read only: COS never updates a device.
+ * Text is kept only when it is a short plain word (a version like "v3.55" or a number); anything else is dropped.
+ */
+export const FIRMWARE_PATHS: Record<string, string> = {
+  solarcharger: '/FirmwareVersion', battery: '/FirmwareVersion', bms: '/FirmwareVersion',
+  vebus: '/FirmwareVersion', inverter: '/FirmwareVersion', multi: '/FirmwareVersion',
+  platform: '/Firmware/Installed/Version',
+};
+export type FirmwareRow = {installationId: number; service: string; instance: number; version: string; product: string | null; observedAt: string};
+const PLAIN = /^[0-9A-Za-z][0-9A-Za-z .~_+-]{0,23}$/;
+const plain = (value: unknown): string | null => {
+  const text = typeof value === 'number' && Number.isFinite(value) ? String(value) : typeof value === 'string' ? value.trim() : '';
+  return PLAIN.test(text) ? text : null;
+};
+/** Victron's own printed version when it reads like one ("v1.64"); otherwise the raw value as it is. Never decoded by guess. */
+export function firmwareText(raw: unknown, formatted: unknown): string | null {
+  const shown = plain(formatted), value = plain(raw);
+  return shown && /^v?\d+(\.\d+)+/i.test(shown) ? shown : value ?? shown;
+}
+export function parseFirmwareRecords(records: unknown, installationId: number, now = Date.now()): FirmwareRow[] {
+  if (!Array.isArray(records) || records.length > PAGE_SIZE * MAX_PAGES) throw Error('invalid_response');
+  const found = new Map<string, FirmwareRow & {stamp: number}>(), products = new Map<string, string>(), heard = new Set<string>();
+  for (const candidate of records) {
+    if (!candidate || typeof candidate !== 'object') continue;
+    const r = candidate as Record<string, unknown>;
+    const service = typeof r.dbusServiceType === 'string' ? r.dbusServiceType : '';
+    if (r.idSite !== installationId || !Object.hasOwn(FIRMWARE_PATHS, service)) continue;
+    if (!Number.isSafeInteger(r.instance) || Number(r.instance) < 0 || Number(r.instance) > 1000) continue;
+    const key = service + '|' + r.instance, stamp = Number(r.timestamp) * 1000;
+    if (!Number.isFinite(stamp) || stamp < Date.UTC(2000, 0, 1) || stamp > now + 300000) continue;
+    if (now - stamp <= EXTRA_SERVICE_AGE_MS) heard.add(key);
+    if (r.dbusPath === '/ProductId') { const id = plain(r.rawValue); if (id) products.set(key, id); continue; }
+    if (r.dbusPath !== FIRMWARE_PATHS[service]) continue;
+    const version = firmwareText(r.rawValue, r.formattedValue), prior = found.get(key);
+    if (!version || prior && prior.stamp >= stamp) continue;
+    found.set(key, {installationId, service, instance: Number(r.instance), version, product: null, observedAt: new Date(stamp).toISOString(), stamp});
+  }
+  // Victron stamps a version once, when the hub starts, so an old stamp is normal. A device is left out only
+  // when nothing at all has come from it in two days: it may be gone, and its version is not shown as current.
+  return [...found.entries()].filter(([key]) => heard.has(key)).map(([key, {stamp: _stamp, ...row}]) => ({...row, product: products.get(key) ?? null}))
+    .sort((a, b) => (a.service < b.service ? -1 : a.service > b.service ? 1 : 0) || a.instance - b.instance).slice(0, 20);
+}
+
 async function diagnosticPage(id: number, page: number, token: string, fetcher: typeof fetch): Promise<{records: unknown[]; total: number}> {
   const response = await fetcher(API + '/installations/' + id + '/diagnostics?count=' + PAGE_SIZE + '&page=' + page,
     {method: 'GET', headers: {'X-Authorization': 'Token ' + token, Accept: 'application/json'}, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8500)});
@@ -136,7 +180,7 @@ export async function readInstallationMppt(id: number, token: string, fetcher: t
     if (!data.records.length) throw Error('invalid_response');
   }
   if (all.length < total) throw Error('invalid_response');
-  return {...parseMpptRecords(all, id, now), extra: parseExtraRecords(all, id, now)};
+  return {...parseMpptRecords(all, id, now), extra: parseExtraRecords(all, id, now), firmware: parseFirmwareRecords(all, id, now)};
 }
 
 type Options = {
@@ -170,6 +214,7 @@ export function createMpptSyncHandler(options: Options) {
       if (!targets || targets.ready !== true) return reply({ok: true, state: 'skipped', units: 0, rows: 0});
       const ids = Array.isArray(targets.ids) ? targets.ids.filter((id): id is number => Number.isSafeInteger(id) && id > 0).slice(0, MPPT_MAX_UNITS) : [];
       const rows: MpptRow[] = [], paths = new Set<string>(), start = clock();
+      const firmware: FirmwareRow[] = [];
       const extraRows: ExtraRow[] = [], extraUnits: {installationId: number; services: string[]}[] = [], extraPaths = new Map<string, {service: string; path: string}>();
       let units = 0, stopped: string | null = null;
       for (const [index, id] of ids.entries()) {
@@ -177,6 +222,7 @@ export function createMpptSyncHandler(options: Options) {
         try {
           const one = await readInstallationMppt(id, token, fetcher, clock());
           rows.push(...one.rows); for (const p of one.paths) if (paths.size < 150) paths.add(p);
+          firmware.push(...one.firmware);
           extraRows.push(...one.extra.rows); extraUnits.push({installationId: id, services: one.extra.services});
           for (const p of one.extra.paths) if (extraPaths.size < 400) extraPaths.set(p.service + ' ' + p.path, p);
           units++;
@@ -191,6 +237,8 @@ export function createMpptSyncHandler(options: Options) {
       // Battery temperature, inverter / charger state and AC loads: an extra. If it cannot be saved (or its
       // database step is not there yet) the charger readings above are already saved and the run is still good.
       if (extraUnits.length) try { await rpc('cos_vrm_extra_save', {p_rows: extraRows.slice(0, 2000), p_units: extraUnits, p_paths: [...extraPaths.values()]}); } catch { /* an extra */ }
+      // The firmware each device runs: another extra, saved the same forgiving way.
+      if (firmware.length) try { await rpc('cos_vrm_firmware_save', {p_rows: firmware.slice(0, 1000)}); } catch { /* an extra */ }
       // Scheduled callers receive counts only: no names, readings, account details or credentials.
       return reply({ok: !stopped, state: stopped ?? 'current', units, rows: typeof saved === 'number' ? saved : 0}, stopped && stopped !== 'budget' ? 503 : 200);
     } catch { return reply({error: 'MPPT sync unavailable'}, 503); }

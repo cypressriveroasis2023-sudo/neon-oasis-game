@@ -381,3 +381,68 @@ export function healthTrend(nights: readonly [string, number][] | null | undefin
   const changeWh = firstWeek.length >= 5 ? capacityWh - mid(firstWeek) : null;
   return {capacityWh, health: Math.round(capacityWh / DD3_BATTERY_WH * 100) / 100, nights: recent.length, changeWh, series};
 }
+
+/**
+ * "Full by": when the sun will have the battery full, from the readings the page already has.
+ *
+ * What is still needed is the energy to the top (WH_PER_POINT per 1%), counted from the real charge, so a system
+ * number that has run ahead (systemLead) still shows the time it takes to catch up. What comes in is what goes into
+ * the battery now, carried forward along the day's sun: strongest at midday, nothing at either end. The sun's hours
+ * are the unit's own (when its panel made power yesterday), so they follow the season and the site. It is an
+ * estimate for the sky as it is now; clouds later will move it.
+ */
+export const FULL_SUN_W = 15;            // the panel is "making power" at or above this
+export const FULL_GAIN_W = 10;           // under this into the battery, it is not gaining
+export const FULL_DONE_WH = 30;          // about one point: full
+export const FULL_TOPPING_W = 60;        // at the top but still taking this much: topping off, not done
+export const FULL_SUN_PAD_S = 40 * 60;   // the panel starts making power about this long after sunrise (and stops before sunset)
+export type FullBy =
+  | {kind: 'full'}
+  | {kind: 'topping'}                                               // reads full and is still taking a good charge
+  | {kind: 'eta'; at: number; hours: number; needWh: number}        // at = epoch seconds
+  | {kind: 'short'; reach: number; needWh: number}                  // will not fill today; reach = % by sundown
+  | {kind: 'flat'; needWh: number}                                  // daytime and not gaining
+  | {kind: 'early'; needWh: number}                                 // the sun is barely up: too early to say
+  | {kind: 'night'; needWh: number};                                // charges again after sunrise
+/** Seconds after local midnight. */
+const secondsOfDay = (s: number) => { const d = new Date(s * 1000); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); };
+/** The unit's own sun hours [rise, set] in seconds of day: yesterday's first and last reading with the panel making
+ * power, widened a little at each end to where the sun really came up and went down. */
+export function sunWindow(points: readonly HistoryPoint[], now: number): [number, number] {
+  const today = new Date(now), start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() / 1000;
+  const lit = points.filter(p => p[0] >= start - 86400 && p[0] < start && (p[2] ?? 0) >= FULL_SUN_W).map(p => secondsOfDay(p[0]));
+  if (lit.length >= 8) { const rise = Math.min(...lit), set = Math.max(...lit); if (set - rise >= 6 * 3600) return [rise - FULL_SUN_PAD_S, set + FULL_SUN_PAD_S]; }
+  const light = (24 - darkHours(today)) * 3600;     // no usable yesterday: the season's hours around midday
+  return [12.25 * 3600 - light / 2, 12.25 * 3600 + light / 2];
+}
+export function fullBy(points: readonly HistoryPoint[] | null | undefined, now: number): FullBy | null {
+  if (!points?.length) return null;
+  const nowS = now / 1000, read = points.filter(p => p[1] !== null && p[0] <= nowS + 300), last = read[read.length - 1];
+  if (!last || nowS - last[0] > 45 * 60) return null;
+  const needWh = Math.max(0, 100 - (last[1] as number) + systemLead(points, now)) * WH_PER_POINT;
+  const lately = read.filter(p => p[0] >= nowS - 35 * 60 && p[3] !== null).map(p => p[3] as number);
+  // At the top by the numbers. A battery still taking a good charge there is finishing, not finished.
+  if (needWh < FULL_DONE_WH) return {kind: lately.length && lately.reduce((a, b) => a + b, 0) / lately.length >= FULL_TOPPING_W ? 'topping' : 'full'};
+  const [rise, set] = sunWindow(points, now), tod = secondsOfDay(nowS), span = set - rise;
+  const phase = (t: number) => t <= rise || t >= set ? 0 : Math.sin(Math.PI * (t - rise) / span);
+  if (tod <= rise || tod >= set - 20 * 60) return {kind: 'night', needWh: Math.round(needWh)};
+  const recent = read.filter(p => p[0] >= nowS - 35 * 60 && p[3] !== null);
+  if (!recent.length) return null;
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const into = mean(recent.map(p => p[3] as number)), sun = recent.filter(p => p[2] !== null).map(p => p[2] as number);
+  const morning = tod < rise + span / 2;
+  // The first stretch after sunrise says nothing yet about the day.
+  if (morning && phase(tod) < 0.3) return {kind: 'early', needWh: Math.round(needWh)};
+  if (into < FULL_GAIN_W) return {kind: 'flat', needWh: Math.round(needWh)};
+  // What the panel is making now, carried along the sun, less what the unit itself uses.
+  const load = sun.length ? Math.max(0, mean(sun) - into) : 0, top = (into + load) / Math.max(phase(tod), 0.05);
+  const seen = Math.max(0, ...points.filter(p => p[0] >= nowS - 48 * 3600).map(p => p[3] ?? 0));
+  const cap = Math.min(600, Math.max(150, seen * 1.15, into));      // never more than this battery has been seen to take
+  let got = 0;
+  for (let t = tod, step = 300; t < set; t += step) {
+    got += Math.max(0, Math.min(cap, top * phase(t + step / 2) - load)) * step / 3600;
+    if (got >= needWh) { const hours = (t + step - tod) / 3600; return {kind: 'eta', at: Math.round(nowS + hours * 3600), hours: Math.round(hours * 10) / 10, needWh: Math.round(needWh)}; }
+  }
+  const real = (last[1] as number) - systemLead(points, now);
+  return {kind: 'short', reach: Math.max(0, Math.min(99, Math.round(real + got / WH_PER_POINT))), needWh: Math.round(needWh)};
+}

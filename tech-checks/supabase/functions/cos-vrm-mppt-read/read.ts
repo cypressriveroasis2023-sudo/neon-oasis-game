@@ -69,7 +69,10 @@ export type VrmExtraUnit = {
   inverterState: number | null; inverterMode: number | null; inverterAt: number | null;
   systemState: number | null; systemStateAt: number | null;
   acLoad: number | null; acLoadAt: number | null;
+  /** Firmware per device, as Victron prints it. `common` = what most Helios devices of the same kind and model run. */
+  devices: {service: string; instance: number; version: string; common: string | null; at: number}[];
 };
+const VERSION_TEXT = /^[0-9A-Za-z][0-9A-Za-z .~_+-]{0,23}$/;
 export function safeVrmExtras(value: unknown, now = Date.now()): {units: VrmExtraUnit[]} {
   const v = value as {units?: unknown};
   if (!v || typeof v !== 'object' || !Array.isArray(v.units) || v.units.length > 200) throw Error('Extras unavailable');
@@ -89,7 +92,16 @@ export function safeVrmExtras(value: unknown, now = Date.now()): {units: VrmExtr
       || (batteryTemp === null) !== (batteryTempAt === null) || (inverterState === null) !== (inverterAt === null)
       || (systemState === null) !== (systemStateAt === null) || (acLoad === null) !== (acLoadAt === null)
       || inverterState === null && inverterMode !== null) throw Error('Extras reading invalid');
-    return {installationId: u.installationId, checkedAt: u.checkedAt, hasInverter: u.hasInverter, batteryTemp, batteryTempAt: batteryTempAt as number | null,
+    // Older database answers carry no device list: that is an empty list, not an error.
+    const list = u.devices === undefined ? [] : u.devices;
+    if (!Array.isArray(list) || list.length > 20) throw Error('Extras devices invalid');
+    const devices = list.map((d: any) => {
+      if (!d || typeof d.service !== 'string' || !/^[a-z]{2,24}$/.test(d.service) || !Number.isSafeInteger(d.instance) || d.instance < 0 || d.instance > 1000
+        || typeof d.version !== 'string' || !VERSION_TEXT.test(d.version) || d.common !== null && (typeof d.common !== 'string' || !VERSION_TEXT.test(d.common))
+        || !Number.isSafeInteger(d.at) || d.at < 946684800 || d.at > late) throw Error('Extras device invalid');
+      return {service: d.service, instance: d.instance, version: d.version, common: d.common as string | null, at: d.at};
+    });
+    return {installationId: u.installationId, checkedAt: u.checkedAt, hasInverter: u.hasInverter, devices, batteryTemp, batteryTempAt: batteryTempAt as number | null,
       inverterState: inverterState as number | null, inverterMode: inverterMode as number | null, inverterAt: inverterAt as number | null,
       systemState: systemState as number | null, systemStateAt: systemStateAt as number | null, acLoad, acLoadAt: acLoadAt as number | null};
   });

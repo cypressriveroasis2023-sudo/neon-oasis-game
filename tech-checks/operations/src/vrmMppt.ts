@@ -70,7 +70,11 @@ export type HeliosExtra = {
   inverterState: number | null; inverterMode: number | null; inverterAt: number | null;
   systemState: number | null; systemStateAt: number | null;
   acLoad: number | null; acLoadAt: number | null;
+  /** Firmware per device, as Victron prints it. `common` = what most Helios devices of the same kind and model run. */
+  devices: HeliosDevice[];
 };
+export type HeliosDevice = {service: string; instance: number; version: string; common: string | null; at: number};
+const VERSION_TEXT = /^[0-9A-Za-z][0-9A-Za-z .~_+-]{0,23}$/;
 /** The `extras` part of the same answer. Null when the server does not send it yet or anything in it is odd. */
 export function parseExtras(body: unknown, now = Date.now()): Map<number, HeliosExtra> | null {
   const list = (body as {extras?: unknown} | null)?.extras;
@@ -87,7 +91,15 @@ export function parseExtras(body: unknown, now = Date.now()): Map<number, Helios
       acLoad: num(u.acLoad, -300000, 300000), acLoadAt: num(u.acLoadAt, 946684800, late)};
     if (typeof checkedAt !== 'number' || !pair(e.batteryTemp, e.batteryTempAt) || !pair(e.inverterState, e.inverterAt) || !pair(e.systemState, e.systemStateAt)
       || !pair(e.acLoad, e.acLoadAt) || e.inverterMode === undefined || e.inverterState === null && e.inverterMode !== null) return null;
-    out.set(u.installationId as number, {checkedAt, hasInverter: u.hasInverter, ...e} as HeliosExtra);
+    const list = u.devices === undefined ? [] : u.devices, devices: HeliosDevice[] = [];
+    if (!Array.isArray(list) || list.length > 20) return null;
+    for (const raw of list) {
+      const d = raw as Record<string, unknown> | null, at = d ? num(d.at, 946684800, late) : undefined;
+      if (!d || typeof d.service !== 'string' || !/^[a-z]{2,24}$/.test(d.service) || !Number.isSafeInteger(d.instance) || (d.instance as number) < 0 || (d.instance as number) > 1000
+        || typeof d.version !== 'string' || !VERSION_TEXT.test(d.version) || d.common !== null && (typeof d.common !== 'string' || !VERSION_TEXT.test(d.common)) || typeof at !== 'number') return null;
+      devices.push({service: d.service, instance: d.instance as number, version: d.version, common: d.common as string | null, at});
+    }
+    out.set(u.installationId as number, {checkedAt, hasInverter: u.hasInverter, ...e, devices} as HeliosExtra);
   }
   return out;
 }
