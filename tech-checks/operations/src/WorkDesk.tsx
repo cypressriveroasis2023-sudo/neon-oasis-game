@@ -5,7 +5,7 @@
 // Owner only. Phone: one column, big buttons. Desk: two columns.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import './workDesk.css';
-import {answerDeskHelp, cancelDeskJob, dayWords, decideDeskPo, jobProblem, jobsByTech, money, readDeskJobs, readDeskPos, saveDeskJob, type DeskJob, type DeskJobs, type DeskPo} from './workDesk';
+import {answerDeskHelp, cancelDeskJob, closeDeskJob, reopenDeskJob, sendBackDeskJob, dayWords, decideDeskPo, jobProblem, jobsByTech, money, readDeskJobs, readDeskPos, saveDeskJob, type DeskJob, type DeskJobs, type DeskPo} from './workDesk';
 
 type Tab = 'jobs' | 'pos';
 type Form = {tech_id: string; title: string; unit: string; problem: string; do_today: string};
@@ -26,6 +26,8 @@ export default function WorkDesk({owner}: {owner: boolean}) {
   const [arm, setArm] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [backs, setBacks] = useState<Record<string, string>>({});
+  const [reopening, setReopening] = useState('');
   const [declining, setDeclining] = useState('');
   const gen = useRef(0);
 
@@ -63,11 +65,13 @@ export default function WorkDesk({owner}: {owner: boolean}) {
   const problem = form ? jobProblem(form) : null;
 
   const jobCard = (j: DeskJob) => {
-    const tone = j.helpOpen ? 'help' : j.missed ? 'missed' : j.today ? 'sent' : '';
+    const tone = j.helpOpen || j.needs_owner_at ? 'help' : j.missed ? 'missed' : j.today ? 'sent' : '';
     const shown = j.today ?? j.last;
     return <li key={j.id} className={'wd-card wd-' + tone} data-job={j.id}>
       <div className='wd-tags'>
         {j.helpOpen && <span className='wd-tag wd-t-help'>Needs your help</span>}
+        {j.needs_owner_at && <span className='wd-tag wd-t-help'>COS needs you</span>}
+        {j.ready && !j.needs_owner_at && <span className='wd-tag wd-t-sent'>COS is checking</span>}
         {j.missed && <span className='wd-tag wd-t-missed'>No report last workday</span>}
         {j.today && <span className='wd-tag wd-t-sent'>Reported today</span>}
         {!j.today && j.carried && !j.missed && <span className='wd-tag'>Carried over</span>}
@@ -79,7 +83,8 @@ export default function WorkDesk({owner}: {owner: boolean}) {
         {j.problem && <><dt>The problem</dt><dd>{j.problem}</dd></>}
         {j.auto_note && <><dt>mHelp</dt><dd>{j.auto_note}</dd></>}
         <dt>Do this today</dt><dd>{j.do_today}</dd>
-        {shown ? <><dt>{j.today ? 'Today' : 'Last report'} · {dayWords(shown.day)}</dt><dd>{shown.did}{shown.left_text ? '\nLeft: ' + shown.left_text : ''}</dd></> : <><dt>Reports</dt><dd>None yet.</dd></>}
+        {shown ? <><dt>{j.today ? 'Today' : 'Last report'} · {dayWords(shown.day)}</dt><dd>{shown.found_text ? 'Wrong: ' + shown.found_text + '\n' : ''}{shown.did}{shown.left_text ? '\nLeft: ' + shown.left_text : ''}</dd></> : <><dt>Reports</dt><dd>None yet.</dd></>}
+        {j.sent_back_note && <><dt>{j.sent_back_by_cos ? 'COS sent it back' : 'You sent it back'}</dt><dd>{j.sent_back_note}</dd></>}
         {shown?.help_answer && <><dt>You answered</dt><dd>{shown.help_answer}</dd></>}
       </dl>
       {j.helpOpen && <div className='wd-help'>
@@ -87,7 +92,13 @@ export default function WorkDesk({owner}: {owner: boolean}) {
         <label className='wd-box'><span>Your answer to {j.tech}</span><textarea rows={3} maxLength={MAX} value={answers[j.helpOpen.id] ?? ''} onChange={e => setAnswers(a => ({...a, [j.helpOpen!.id]: e.target.value}))}/></label>
         <button type='button' disabled={busy !== '' || (answers[j.helpOpen.id] ?? '').trim().length < 2} onClick={() => void act('help:' + j.helpOpen!.id, () => answerDeskHelp(j.helpOpen!.id, answers[j.helpOpen!.id] ?? ''), 'Answer sent. ' + j.tech + ' sees it on the job.')}>{busy === 'help:' + j.helpOpen.id ? 'Sending…' : 'Send my answer'}</button>
       </div>}
-      {twoTap('cancel:' + j.id, 'Take off the list', () => void act('cancel:' + j.id, () => cancelDeskJob(j.id), 'Taken off ' + j.tech + '\u2019s list.'))}
+      {j.needs_owner_at && <div className='wd-help'>
+        <p><b>{j.needs_owner_why}</b></p>
+        {twoTap('close:' + j.id, 'Close this job', () => void act('close:' + j.id, () => closeDeskJob(j.id), 'Closed.'), 'wd-gold')}
+        <label className='wd-box'><span>Or say what still has to be done</span><textarea rows={2} maxLength={MAX} value={backs[j.id] ?? ''} onChange={e => setBacks(b => ({...b, [j.id]: e.target.value}))}/></label>
+        <button type='button' className='secondary' disabled={busy !== '' || (backs[j.id] ?? '').trim().length < 3} onClick={() => void act('back:' + j.id, () => sendBackDeskJob(j.id, backs[j.id] ?? ''), 'Sent back to ' + j.tech + '.')}>Send it back</button>
+      </div>}
+      {!j.needs_owner_at && twoTap('cancel:' + j.id, 'Take off the list', () => void act('cancel:' + j.id, () => cancelDeskJob(j.id), 'Taken off ' + j.tech + '\u2019s list.'))}
     </li>;
   };
 
@@ -118,7 +129,10 @@ export default function WorkDesk({owner}: {owner: boolean}) {
           <h3>{g.tech}<small>{g.open.length} open{g.help ? ' · ' + g.help + ' need you' : ''}{g.missed ? ' · ' + g.missed + ' not reported' : ''}</small></h3>
           {g.open.length ? <ul className='wd-list'>{g.open.map(jobCard)}</ul> : <p className='wd-quiet'>Nothing open.</p>}
           {g.closed.length > 0 && <details className='wd-fold'><summary>Finished or taken off, last 14 days ({g.closed.length})</summary>
-            <ul className='wd-done'>{g.closed.map(j => <li key={j.id}><b>{j.title}</b> · {j.status === 'done' ? 'Done' : 'Taken off'}{j.last ? ' · ' + j.last.did : ''}{j.auto_note ? ' · ' + j.auto_note : ''}</li>)}</ul></details>}
+            <ul className='wd-done'>{g.closed.map(j => <li key={j.id}><b>{j.title}</b> · {j.status === 'done' ? 'Done' : 'Taken off'}{j.last ? ' · ' + (j.last.found_text ? j.last.found_text + '. ' : '') + j.last.did : ''}{j.review_note ? ' · ' + j.review_note : j.auto_note ? ' · ' + j.auto_note : ''}
+              {j.status === 'done' && (reopening === j.id ? <div className='wd-help'><label className='wd-box'><span>What still has to be done</span><textarea rows={2} maxLength={MAX} value={backs[j.id] ?? ''} onChange={e => setBacks(b => ({...b, [j.id]: e.target.value}))}/></label>
+                <button type='button' disabled={busy !== '' || (backs[j.id] ?? '').trim().length < 3} onClick={() => void act('open:' + j.id, () => reopenDeskJob(j.id, backs[j.id] ?? ''), 'Opened again. It is back on ' + j.tech + '\u2019s list.').then(ok => { if (ok) setReopening(''); })}>Put it back on the list</button></div>
+                : <div className='wd-row'><button type='button' className='secondary' onClick={() => setReopening(j.id)}>Open again</button></div>)}</li>)}</ul></details>}
         </section>)}
     </div>}
 

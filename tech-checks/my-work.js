@@ -38,7 +38,7 @@ async function load(first = false) {
 }
 
 // ------------------------------------------------------------------ jobs
-const draftOf = id => S.drafts[id] ??= {result: '', did: '', left_text: '', need_manager: null, need_text: ''};
+const draftOf = id => S.drafts[id] ??= {result: '', found_text: '', did: '', left_text: '', need_manager: null, need_text: ''};
 function box(label, value, onInput, placeholder) {
   const count = el('span', {class: 'count', text: value.length + ' / ' + MAX});
   const area = el('textarea', {maxlength: MAX, placeholder, 'aria-label': label, oninput: e => { onInput(e.target.value); count.textContent = e.target.value.length + ' / ' + MAX; }});
@@ -51,7 +51,9 @@ function reportForm(job) {
     const pick = (cls, text, on, set) => el('button', {type: 'button', class: 'big ' + cls, 'aria-pressed': String(on), text, onclick: () => { set(); say(''); paint(); }});
     const kids = [el('div', {class: 'two', role: 'group', 'aria-label': 'Is this job done?'}, pick('yes', 'Done', d.result === 'done', () => d.result = 'done'), pick('no', 'Not done', d.result === 'not_done', () => d.result = 'not_done'))];
     if (d.result) {
-      kids.push(box('What I did today and what happened', d.did, v => d.did = v, 'What you checked, changed or found'));
+      const done = d.result === 'done';
+      if (done) kids.push(box('What was wrong', d.found_text, v => d.found_text = v, 'Example: battery was dead'));
+      kids.push(box(done ? 'What I did to fix it' : 'What I did today and what happened', d.did, v => d.did = v, done ? 'Example: replaced the battery and checked every camera' : 'What you checked, changed or found'));
       if (d.result === 'not_done') kids.push(box('What is left', d.left_text, v => d.left_text = v, 'What still has to happen'));
       kids.push(el('label', {text: 'Do you need a manager\u2019s help?'}),
         el('div', {class: 'two', role: 'group', 'aria-label': 'Do you need a manager\u2019s help?'}, pick('no', 'Yes, I need help', d.need_manager === true, () => d.need_manager = true), pick('yes', 'No, I have it', d.need_manager === false, () => d.need_manager = false)));
@@ -68,31 +70,33 @@ async function send(job) {
   if (d.need_manager === null) { say('Tap Yes or No on manager help.', 'bad'); return; }
   S.busy = true; say('');
   try {
-    const r = await api({action: 'job_report', job_id: job.id, result: d.result, did: d.did, left_text: d.left_text, need_manager: d.need_manager, need_text: d.need_text});
+    const r = await api({action: 'job_report', job_id: job.id, result: d.result, found_text: d.result === 'done' ? d.found_text : '', did: d.did, left_text: d.left_text, need_manager: d.need_manager, need_text: d.need_text});
     delete S.drafts[job.id]; S.open = null;
-    say(r.closed ? 'Sent. This job is finished.' : 'Sent. This job stays on your list for the next workday.', 'good');
+    say(r.review ? 'Sent. COS checks the cameras, then closes the job.' : 'Sent. This job stays on your list for the next workday.', 'good');
     await load();
   } catch (e) { say(e.message, 'bad'); }
   S.busy = false; draw();
 }
 function jobCard(job) {
-  const sent = !!job.today, cls = sent ? 'sent' : job.missed ? 'missed' : job.carried ? 'carried' : '';
+  const sent = !!job.ready || (!!job.today && !(job.status === 'open' && job.today.result === 'done')), cls = sent ? 'sent' : job.missed ? 'missed' : job.carried ? 'carried' : '';
   const tags = el('div', {class: 'tags'});
-  if (sent) tags.append(el('span', {class: 'tag sent', text: job.today.result === 'done' ? 'Done today' : 'Reported today'}));
+  if (sent) tags.append(el('span', {class: 'tag sent', text: job.ready ? 'COS is checking' : job.today?.result === 'done' ? 'Done today' : 'Reported today'}));
   if (!sent && job.missed) tags.append(el('span', {class: 'tag missed', text: 'No report last workday'}));
   if (!sent && job.carried) tags.append(el('span', {class: 'tag carried', text: 'Carried over'}));
   if (job.auto) tags.append(el('span', {class: 'tag', text: 'Opened by COS'}));
+  if (job.status === 'open' && !sent && job.back_at) tags.append(el('span', {class: 'tag carried', text: 'Unit is back up: write your notes'}));
   if (job.unit) tags.append(el('span', {class: 'tag', text: job.unit}));
   const facts = el('dl');
   const fact = (k, v) => { if (v) facts.append(el('dt', {text: k}), el('dd', {text: v})); };
   fact('The problem', job.problem);
   fact('mHelp', job.status === 'open' ? job.auto_note : '');
-  if (job.status !== 'open') fact('COS', job.auto_note);
+  if (job.status !== 'open') fact('COS', job.review_note || job.auto_note);
   if (job.last && !sent) fact('Last report \u00b7 ' + dayWords(job.last.day), [job.last.did, job.last.left_text && 'Left: ' + job.last.left_text].filter(Boolean).join('\n'));
   fact('Do this today', job.do_today);
+  if (job.status === 'open' && job.sent_back_note && !job.ready) fact(job.sent_back_by_cos ? 'COS sent it back' : 'James sent it back', job.sent_back_note);
   const answered = [job.today, job.last].find(r => r && r.help_answer);
   if (answered) fact('James answered', answered.help_answer);
-  if (sent) fact('What you sent', [job.today.did, job.today.left_text && 'Left: ' + job.today.left_text, job.today.need_manager && 'Asked James: ' + job.today.need_text].filter(Boolean).join('\n'));
+  if (sent && job.today) fact('What you sent', [job.today.found_text && 'Wrong: ' + job.today.found_text, job.today.did, job.today.left_text && 'Left: ' + job.today.left_text, job.today.need_manager && 'Asked James: ' + job.today.need_text].filter(Boolean).join('\n'));
   const card = el('article', {class: 'card ' + cls, 'data-job': job.id}, tags, el('h3', {text: job.title}), facts);
   if (job.status === 'open') {
     if (S.open === job.id) card.append(reportForm(job));
@@ -101,7 +105,7 @@ function jobCard(job) {
   return card;
 }
 function drawJobs() {
-  const open = S.jobs.filter(j => j.status === 'open'), todo = open.filter(j => !j.today), sent = S.jobs.filter(j => j.today);
+  const open = S.jobs.filter(j => j.status === 'open'), todo = open.filter(j => (!j.today || (j.today.result === 'done' && !j.ready)) && !j.ready), sent = S.jobs.filter(j => !todo.includes(j) && (j.today || (j.status === 'open' && j.ready)));
   const rank = j => (j.missed ? 0 : j.carried ? 1 : 2);
   todo.sort((a, b) => rank(a) - rank(b) || a.created_at.localeCompare(b.created_at));
   const head = todo.length ? todo.length + (todo.length === 1 ? ' job to report on today' : ' jobs to report on today') : open.length ? 'Every job is reported for today' : 'No jobs on your list';
@@ -152,7 +156,7 @@ function drawPos() {
 function draw() {
   const jobsTab = $('tabJobs'), posTab = $('tabPos'), service = S.role === 'service';
   jobsTab.hidden = service;
-  const todo = S.jobs.filter(j => j.status === 'open' && !j.today).length, got = S.pos.filter(p => p.status === 'approved' && Date.now() - Date.parse(p.decided_at || 0) < 86400000).length;
+  const todo = S.jobs.filter(j => j.status === 'open' && !j.ready && (!j.today || j.today.result === 'done')).length, got = S.pos.filter(p => p.status === 'approved' && Date.now() - Date.parse(p.decided_at || 0) < 86400000).length;
   jobsTab.replaceChildren('My jobs', ...(todo ? [el('b', {text: todo})] : []));
   posTab.replaceChildren('POs', ...(got ? [el('b', {text: got})] : []));
   jobsTab.setAttribute('aria-pressed', String(S.tab === 'jobs')); posTab.setAttribute('aria-pressed', String(S.tab === 'pos'));

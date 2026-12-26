@@ -83,10 +83,13 @@ export function needList(src: NeedSources, now = Date.now()): NeedList {
     const go: NeedGo = {workspace: 'Work Desk', label: 'Open Jobs and POs'};
     for (const j of src.desk.jobs) if (j.status === 'open' && j.helpOpen) items.push({id: 'help:' + j.helpOpen.id, kind: 'help', tone: 'bad', title: j.tech + ' needs your help',
       detail: j.title + ' \u00b7 ' + text(j.helpOpen.need_text, 200), todo: 'Open Jobs and POs and send your answer.', go});
+    // COS closes the jobs itself; he is asked only when COS cannot settle one.
+    for (const j of src.desk.jobs) if (j.status === 'open' && j.needs_owner_at && !j.helpOpen) items.push({id: 'close:' + j.id, kind: 'help', tone: 'warn', title: j.title + ': COS needs you',
+      detail: text(j.needs_owner_why, 300), todo: 'Open Jobs and POs, then close it or send it back.', go});
     for (const p of src.desk.pos) if (p.status === 'asked') items.push({id: 'po:' + p.id, kind: 'po', tone: 'warn', title: p.who + ' asks for a PO',
       detail: p.vendor + ' \u00b7 up to $' + p.amount_limit.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' \u00b7 ' + text(p.what, 160), todo: 'Open Jobs and POs, PO requests, and approve or decline.', go});
     const missed = new Map<string, number>();
-    for (const j of src.desk.jobs) if (j.status === 'open' && j.missed) missed.set(j.tech, (missed.get(j.tech) ?? 0) + 1);
+    for (const j of src.desk.jobs) if (j.status === 'open' && j.missed && !j.needs_owner_at) missed.set(j.tech, (missed.get(j.tech) ?? 0) + 1);
     for (const [tech, n] of missed) items.push({id: 'report:' + tech, kind: 'report', tone: 'warn', title: tech + ' did not report on ' + plural(n, 'job') + ' last workday',
       detail: 'The ' + (n === 1 ? 'job is' : 'jobs are') + ' still on the list, marked for today.', todo: 'Ask ' + tech + ' for the report, or take the job off the list.', go});
   }

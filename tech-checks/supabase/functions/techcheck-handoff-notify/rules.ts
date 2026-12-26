@@ -51,7 +51,7 @@ export function pushPayload(g: { ids: string[]; title: string; body: string; kin
   return JSON.stringify({
     title: clean(g.title, 120) || 'Tech Check',
     body: clean(g.body, 400),
-    url: g.kind === 'return' ? './?techCheck=1' : g.kind === 'job' ? './my-work.html' : './',
+    url: g.kind === 'return' ? './?techCheck=1' : g.kind === 'job' || g.kind === 'notes' ? './my-work.html' : './',
     kind: 'techcheck_handoff',
     assignment_id: 'handoff-' + g.ids[0],
     badge_count: String(Math.max(1, waiting)),
@@ -69,5 +69,5 @@ export function textBody(list: Text[]): string {
   const who = clean(list[0]?.first, 30);
   const lines = list.slice(0, 4).map(t => clean(t.body, 220));
   const more = list.length > 4 ? ' And ' + (list.length - 4) + ' more.' : '';
-  return clean('COS Tech Check: ' + (who ? who + ', ' : '') + lines.join(' ') + more + ' ' + APP_LINK, 1200);
+  return clean('COS Tech Check: ' + (who ? who + ', ' : '') + lines.join(' ') + more + ' ' + APP_LINK + (list.every(t => t.kind === 'notes') ? 'my-work.html' : ''), 1200);
 }

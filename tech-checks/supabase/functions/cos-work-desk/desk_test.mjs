@@ -64,12 +64,13 @@ test('a job needs a tech, a title and what to do; boxes stop at 1000 characters'
 
 test('a report: Done or Not done, what happened, what is left, and manager help with its reason', () => {
   assert.match(checkReport({}).error, /Done or Not done/);
-  assert.match(checkReport({ result: 'done', did: '' }).error, /what you did/);
+  assert.match(checkReport({ result: 'done', found_text: 'Fixed it, all good', did: 'Replaced the cable' }).error, /what was wrong/);
+  assert.match(checkReport({ result: 'done', found_text: 'Cut cable', did: 'Done' }).error, /what you did/);
   assert.match(checkReport({ result: 'not_done', did: 'Went on site' }).error, /what is left/);
   assert.match(checkReport({ result: 'not_done', did: 'Went on site', left_text: 'Needs a new cable', need_manager: true }).error, /need from James/);
-  assert.deepEqual(checkReport({ result: 'done', did: 'Replaced the cable', left_text: 'ignored', need_text: 'ignored' }).report, { result: 'done', did: 'Replaced the cable', left_text: '', need_manager: false, need_text: '' });
-  assert.equal(checkReport({ result: 'done', did: 'y'.repeat(BOX_MAX) }).ok, true);
-  assert.match(checkReport({ result: 'done', did: 'y'.repeat(BOX_MAX + 1) }).error, /1000 characters/);
+  assert.deepEqual(checkReport({ result: 'done', found_text: 'Cut cable', did: 'Replaced the cable', left_text: 'ignored', need_text: 'ignored' }).report, { result: 'done', found_text: 'Cut cable', did: 'Replaced the cable', left_text: '', need_manager: false, need_text: '' });
+  assert.equal(checkReport({ result: 'done', found_text: 'Cut cable', did: 'new cable ' + 'y'.repeat(BOX_MAX - 10) }).ok, true);
+  assert.match(checkReport({ result: 'done', found_text: 'Cut cable', did: 'y'.repeat(BOX_MAX + 1) }).error, /1000 characters/);
 });
 
 test('carryover: an unfinished job stays, a missed workday shows, a done job leaves the to-do list', () => {
@@ -108,7 +109,7 @@ test('handler: the Owner assigns, the tech reports, the job carries over and the
   assert.equal(made.status, 200);
   const id = made.body.id;
   // Only its own tech (or the Owner) reports on it; Service has no jobs at all.
-  assert.equal((await handle(db, IT2, { action: 'job_report', job_id: id, result: 'done', did: 'Fixed it' }, WED)).status, 403);
+  assert.equal((await handle(db, IT2, { action: 'job_report', job_id: id, result: 'done', found_text: 'Failed drive', did: 'Swapped the drive' }, WED)).status, 403);
   assert.equal((await handle(db, SVC, { action: 'jobs' }, WED)).status, 403);
   assert.deepEqual((await handle(db, IT2, { action: 'jobs' }, WED)).body.jobs, []);
   const first = await handle(db, IT, { action: 'job_report', job_id: id, result: 'not_done', did: 'Drive is failing', left_text: 'Swap the drive', need_manager: true, need_text: 'A PO for a drive' }, WED);
@@ -125,10 +126,26 @@ test('handler: the Owner assigns, the tech reports, the job carries over and the
   // Nothing reported Thursday: Monday morning the job is marked as missed. Done closes it and it leaves the to-do list.
   mine = (await handle(db, IT, { action: 'jobs' }, MON)).body.jobs;
   assert.deepEqual([mine[0].missed, mine[0].helpOpen], [true, null]);
-  assert.deepEqual((await handle(db, IT, { action: 'job_report', job_id: id, result: 'done', did: 'Drive swapped, playback works' }, MON)).body, { ok: true, day: '2026-12-28', closed: true });
-  assert.equal((await handle(db, IT, { action: 'job_report', job_id: id, result: 'done', did: 'again' }, MON)).status, 409);
+  assert.deepEqual((await handle(db, IT, { action: 'job_report', job_id: id, result: 'done', found_text: 'Failed drive in the recorder', did: 'Drive swapped, playback works' }, MON)).body, { ok: true, day: '2026-12-28', closed: false, review: true });
+  // Done waits for the check: a tech cannot close it, and James can still send it back or close it himself.
+  const view = async t => (await handle(db, OWNER, { action: 'jobs' }, t)).body.jobs.find(j => j.id === id);
+  assert.deepEqual([(await view(MON)).status, (await view(MON)).ready, (await view(MON)).missed], ['open', true, false]);
+  assert.equal((await handle(db, IT, { action: 'job_close', id }, MON)).status, 403);
+  assert.equal((await handle(db, OWNER, { action: 'job_send_back', id, note: '' }, MON)).status, 400);
+  assert.equal((await handle(db, OWNER, { action: 'job_send_back', id, note: 'Check camera 2 as well' }, MON + 60000)).status, 200);
+  assert.deepEqual([(await view(MON + 60000)).ready, (await view(MON + 60000)).sent_back_note], [false, 'Check camera 2 as well']);
+  await handle(db, IT, { action: 'job_report', job_id: id, result: 'done', found_text: 'Loose cable', did: 'Reseated the cable on 2' }, MON + 120000);
+  assert.equal((await view(MON + 120000)).ready, true);
+  assert.equal((await handle(db, OWNER, { action: 'job_close', id }, MON + 180000)).status, 200);
+  assert.equal((await handle(db, IT, { action: 'job_report', job_id: id, result: 'done', found_text: 'Failed drive', did: 'Swapped the drive' }, MON + 180000)).status, 409);
   assert.equal(db.t.cos_it_jobs[0].status, 'done');
   assert.equal((await handle(db, OWNER, { action: 'job_cancel', id }, MON)).status, 409);
+  // Opened again: it waits for a new report, not the old one.
+  assert.equal((await handle(db, IT, { action: 'job_reopen', id, note: 'Still off' }, MON + 240000)).status, 403);
+  assert.equal((await handle(db, OWNER, { action: 'job_reopen', id, note: '' }, MON + 240000)).status, 400);
+  assert.equal((await handle(db, OWNER, { action: 'job_reopen', id, note: 'Camera 2 dropped again' }, MON + 240000)).status, 200);
+  assert.deepEqual([(await view(MON + 240000)).status, (await view(MON + 240000)).ready, (await view(MON + 240000)).closed_at], ['open', false, null]);
+  assert.equal((await handle(db, OWNER, { action: 'job_reopen', id, note: 'again' }, MON + 240000)).status, 409);
 });
 
 test('handler: a second report the same day replaces the first and keeps an answer unless the ask changed', async () => {

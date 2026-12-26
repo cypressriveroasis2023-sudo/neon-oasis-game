@@ -26,6 +26,9 @@ async function mount(page,{role='owner',jobs,pos,inMhelp}={}) {
       if(b.action==='pos')return route.fulfill({headers,json:{ok:true,role:'owner',name:'Synthetic Owner',pos:state.pos}});
       if(b.action==='job_save'){state.jobs=[...state.jobs,J({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9',tech_id:b.tech_id,tech:b.tech_id===T1?'Synthetic IT':'Other IT',title:b.title,problem:b.problem,do_today:b.do_today,unit:b.unit,carried:false})];return route.fulfill({headers,json:{ok:true,id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9'}});}
       if(b.action==='help_answer'){state.jobs=state.jobs.map(j=>j.helpOpen?.id===b.report_id?{...j,helpOpen:null,today:{...j.today,help_answered_at:'x',help_answer:b.answer}}:j);return route.fulfill({headers,json:{ok:true}});}
+      if(b.action==='job_reopen'){state.jobs=state.jobs.map(j=>j.id===b.id?{...j,status:'open',ready:false,closed_at:null,review_note:null,sent_back_note:b.note}:j);return route.fulfill({headers,json:{ok:true}});}
+      if(b.action==='job_close'){state.jobs=state.jobs.map(j=>j.id===b.id?{...j,status:'done',ready:false,needs_owner_at:null,closed_at:'2026-12-23T16:00:00Z'}:j);return route.fulfill({headers,json:{ok:true}});}
+      if(b.action==='job_send_back'){state.jobs=state.jobs.map(j=>j.id===b.id?{...j,ready:false,sent_back_note:b.note}:j);return route.fulfill({headers,json:{ok:true}});}
       if(b.action==='job_cancel'){state.jobs=state.jobs.map(j=>j.id===b.id?{...j,status:'cancelled',closed_at:'2026-12-23T16:00:00Z'}:j);return route.fulfill({headers,json:{ok:true}});}
       if(b.action==='po_decide'){state.pos=state.pos.map(p=>p.id===b.id?{...p,status:b.approve?'approved':'declined',po_number:b.approve?11400:null,decision_note:b.note||null,line:'PO #11400 \u2013 Synthetic Service \u2013 Home Depot \u2013 up to $150.00 \u2013 2x 10 ft conduit for SPOTTER 900'}:p);return route.fulfill({headers,json:{ok:true,status:b.approve?'approved':'declined',po_number:b.approve?11400:null}});}
       return route.fulfill({status:400,headers,json:{ok:false,error:'not in this test'}});
@@ -127,4 +130,28 @@ test('a job COS opened says so, and a down unit already ticketed in mHelp is lis
   await expect(app.getByRole('region',{name:'Down units with an mHelp ticket'})).toContainText('SNIPER 900');
   await fits(app);
   if(process.env.SHOT_DIR)await page.screenshot({path:`${process.env.SHOT_DIR}/jobs-${info.project.name}.png`});
+});
+
+test('COS asks him only when it cannot settle a job; a job it closed says why and can be opened again',async({page},info)=>{
+  const said=R({result:'done',found_text:'Battery was dead',did:'Swapped the battery',left_text:'',need_manager:false,need_text:''}),id=n=>'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa'+n;
+  const {app,state}=await mount(page,{pos:[],jobs:[
+    J({title:'RANGER 900 is down',unit:'RANGER 900',problem:'',carried:false,auto:true,ready:true,today:said,needs_owner_at:'2026-12-23T18:00:00Z',needs_owner_why:'Synthetic has reported this done twice. COS still shows 1 of 2 cameras off.'}),
+    J({id:id(2),title:'SPOTTER 901 is down',unit:'SPOTTER 901',carried:false,ready:true,today:said}),
+    J({id:id(3),title:'HELIOS 902 is down',unit:'HELIOS 902',status:'done',closed_at:'2026-12-23T17:00:00Z',last:said,auto_closed:true,review_note:'Closed by COS: the notes are complete, and all 3 cameras have been online since Dec 23, 10:55 AM.'})]});
+  await expect(app.getByText('COS needs you',{exact:true})).toHaveCount(1);
+  await expect(app.getByText('COS is checking')).toHaveCount(1);
+  await expect(app.getByText('COS still shows 1 of 2 cameras off.')).toBeVisible();
+  await expect(app.getByRole('button',{name:'Close this job'})).toHaveCount(1);
+  await app.getByText('Finished or taken off, last 14 days').click();
+  await expect(app.getByText('all 3 cameras have been online since')).toBeVisible();
+  await fits(app);
+  if(process.env.SHOT_DIR){await app.locator('.wd-tech').first().evaluate(e=>e.scrollIntoView({block:'start'}));await page.screenshot({path:`${process.env.SHOT_DIR}/review-${info.project.name}.png`});}
+  await app.getByRole('button',{name:'Open again'}).click();
+  await app.getByLabel('What still has to be done').last().fill('Camera 3 is blurry');
+  await app.getByRole('button',{name:'Put it back on the list'}).click();
+  await expect(app.getByText('Opened again.')).toBeVisible();
+  await app.getByRole('button',{name:'Close this job'}).click();
+  await app.getByRole('button',{name:'Tap again to confirm'}).click();
+  await expect(app.getByText('Closed.',{exact:true})).toBeVisible();
+  expect(writes(state).map(c=>c.action)).toEqual(['job_reopen','job_close']);
 });

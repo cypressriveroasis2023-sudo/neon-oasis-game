@@ -3,8 +3,8 @@
 import { centralDay, checkJob, checkPo, checkReport, isId, poLine, viewJob, type Job, type Report, type Role } from "./rules.ts";
 
 export type Who = { id: string; role: Role; name: string };
-const JOB = "id, tech_id, title, problem, do_today, unit, status, created_at, closed_at, auto, auto_note";
-const REP = "id, job_id, day, by_id, result, did, left_text, need_manager, need_text, help_answered_at, help_answer, created_at";
+const JOB = "id, tech_id, title, problem, do_today, unit, status, created_at, closed_at, auto, auto_note, back_at, sent_back_at, sent_back_note, sent_back_by_cos, auto_closed, review_note, needs_owner_at, needs_owner_why";
+const REP = "id, job_id, day, by_id, result, found_text, did, left_text, need_manager, need_text, help_answered_at, help_answer, created_at";
 const PO = "id, asked_by, vendor, what, amount_limit, unit, status, po_number, decided_at, decision_note, created_at";
 const fail = (error: string, status = 400) => ({ status, body: { ok: false, error } });
 const good = (body: Record<string, unknown> = {}) => ({ status: 200, body: { ok: true, ...body } });
@@ -96,11 +96,8 @@ export async function handle(db: Db, who: Who, b: Record<string, unknown>, now =
     const row = { job_id: job.id, day, by_id: who.id, ...c.report, created_at: new Date(now).toISOString(), ...(newAsk || !before ? { help_answered_at: null, help_answered_by: null, help_answer: null } : {}) };
     const { error } = await db.from("cos_it_job_reports").upsert(row, { onConflict: "job_id,day" });
     if (error) return fail("The report was not saved. Try again.", 503);
-    if (c.report.result === "done") {
-      const { error: e2 } = await db.from("cos_it_jobs").update({ status: "done", closed_at: new Date(now).toISOString(), closed_by: who.id }).eq("id", job.id).eq("status", "open");
-      if (e2) return fail("The report is saved, but the job could not be closed. Tap Done again.", 503);
-    }
-    return good({ day, closed: c.report.result === "done" });
+    // Done does not close the job here: COS checks the notes and the cameras first (cos-job-review-v1.sql).
+    return good({ day, closed: false, review: c.report.result === "done" });
   }
   if (who.role !== "owner") return fail("Only the Owner can change the job list.", 403);
   if (action === "job_save") {
@@ -119,6 +116,18 @@ export async function handle(db: Db, who: Who, b: Record<string, unknown>, now =
     if (!isId(b.id)) return fail("Pick a job.");
     const { data, error } = await db.from("cos_it_jobs").update({ status: "cancelled", closed_at: new Date(now).toISOString(), closed_by: who.id }).eq("id", b.id).eq("status", "open").select("id");
     return error ? fail("That did not save. Try again.", 503) : data?.length ? good() : fail("Only an open job can be taken off the list.", 409);
+  }
+  if (action === "job_close" || action === "job_send_back" || action === "job_reopen") {
+    if (!isId(b.id)) return fail("Pick a job.");
+    const note = typeof b.note === "string" ? b.note.trim().slice(0, 1000) : "", at = new Date(now).toISOString();
+    if (action !== "job_close" && note.length < 3) return fail("Say what still has to be done.");
+    const answered = { needs_owner_at: null, needs_owner_why: null };
+    const back = { ...answered, sent_back_at: at, sent_back_note: note, sent_back_by_cos: false, cos_send_backs: 0, reminders: 0 };
+    // Opened again: it waits for a new report, so COS does not close it on the old one.
+    const change = action === "job_close" ? { ...answered, status: "done", closed_at: at, closed_by: who.id, auto_closed: false }
+      : action === "job_send_back" ? back : { ...back, status: "open", closed_at: null, closed_by: null, auto_closed: false, review_note: null };
+    const { data, error } = await db.from("cos_it_jobs").update(change).eq("id", b.id).eq("status", action === "job_reopen" ? "done" : "open").select("id");
+    return error ? fail("That did not save. Try again.", 503) : data?.length ? good() : fail(action === "job_reopen" ? "Only a finished job can be opened again." : "That job is already closed.", 409);
   }
   if (action === "help_answer") {
     if (!isId(b.report_id)) return fail("Pick a help request.");

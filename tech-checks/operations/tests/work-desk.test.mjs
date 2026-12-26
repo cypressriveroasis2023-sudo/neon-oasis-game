@@ -49,7 +49,7 @@ test('Jobs and POs is a More tool with its own address; techs reach My work from
   const host = read('../../start-here/host.js'), page = read('../../my-work.html'), script = read('../../my-work.js'), index = read('../../index.html');
   assert.equal(host.split("window.location.assign('./my-work.html')").length - 1, 1);
   assert.match(index, /start-here\/host\.js\?v=alerts-20261226/);
-  assert.match(page, /<script src="\.\/my-work\.js\?v=work-20261223" defer><\/script>/);
+  assert.match(page, /<script src="\.\/my-work\.js\?v=notes-20261226" defer><\/script>/);
   // The tech page keeps nothing in the browser and talks to the one function only.
   assert.doesNotMatch(script, /localStorage|sessionStorage|indexedDB|document\.cookie/);
   assert.deepEqual([...script.matchAll(/functions\/v1\/([a-z-]+)/g)].map(m => m[1]), ['cos-work-desk']);

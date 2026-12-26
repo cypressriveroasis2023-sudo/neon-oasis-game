@@ -1,4 +1,4 @@
--- COS opens the IT job for a down unit and closes it when the unit is back; and reminds a Service tech to count their
+-- COS opens the IT job for a down unit and says when the unit is back (cos-job-review-v1.sql reads the notes and closes it); and reminds a Service tech to count their
 -- truck (James, 26 Dec 2026: "But couldn't cos do it for me?", "Do it all"). Tech Check (goqrnolcvqnirjmzaeyk).
 -- Down = what the Board calls down: a Field unit whose every camera is off by a current reading. A camera COS simply
 -- cannot get in to is not down. mHelp tickets are looked at first (the function cos-down-jobs hands them in): a unit
@@ -8,6 +8,11 @@ set local lock_timeout='2s';
 alter table public.cos_it_jobs add column if not exists auto boolean not null default false;
 alter table public.cos_it_jobs add column if not exists auto_note text check (auto_note is null or char_length(auto_note)<=300);
 
+-- back_at: COS saw the unit back up. sent_back_*: the notes were read and more is needed (by COS or James).
+alter table public.cos_it_jobs add column if not exists back_at timestamptz;
+alter table public.cos_it_jobs add column if not exists sent_back_at timestamptz;
+alter table public.cos_it_jobs add column if not exists sent_back_note text check (sent_back_note is null or char_length(sent_back_note)<=1000);
+
 create table if not exists app_private.down_job_units(
  id uuid primary key default gen_random_uuid(), unit_key text not null, product_id text, customer text,
  down_since timestamptz, opened_at timestamptz not null default now(), job_id uuid references public.cos_it_jobs(id) on delete set null,
@@ -15,25 +20,30 @@ create table if not exists app_private.down_job_units(
 create unique index if not exists down_job_units_open on app_private.down_job_units(unit_key) where closed_at is null;
 alter table app_private.down_job_units enable row level security;
 
--- Every Field unit with a current reading: 'down' (every camera off), 'up' (at least one camera answering), else 'unknown'.
-create or replace function app_private.cos_field_units_v1() returns table(unit_key text,product_id text,customer text,state text)
+-- One row per camera (Reconeyez left out). s: 'up', 'down' or 'unknown' by a current reading. sure: online by the system that
+-- watches it, not only an open port, which can be the router's; a job is closed on this one.
+create or replace function app_private.cos_camera_state_v1() returns table(id bigint,unit_key text,product_id text,customer text,placement text,s text,sure boolean)
 language sql stable security definer set search_path='' as $$
- with cam as (
-  select d.unit_key, p.customer, coalesce(l.mhelp_product_id,d.mhelp_product_id) pid,
+  select d.id,d.unit_key,coalesce(l.mhelp_product_id,d.mhelp_product_id),p.customer,p.placement,
    case when d.source='vigilant_control_center' then
      case when pl.observed is null or pl.observed<now()-interval '10 minutes' then 'unknown'
       when pl.direct is true or pl.star='online' then 'up' when pl.direct is false and pl.star='offline' then 'down' else 'unknown' end
     when h.checked_at is null or h.checked_at<now()-interval '45 minutes' then 'unknown'
-    when h.overall_status='online' then 'up' when h.overall_status='offline' and h.confirmed_outage then 'down' else 'unknown' end s
+    when h.overall_status='online' then 'up' when h.overall_status='offline' and h.confirmed_outage then 'down' else 'unknown' end,
+   case when d.source='vigilant_control_center' then coalesce(pl.observed>=now()-interval '10 minutes' and pl.star='online',false)
+    else coalesce(h.checked_at>=now()-interval '45 minutes' and h.overall_status='online',false) end
   from public.camera_devices d
   left join app_private.cos_mhelp_unit_link l on upper(l.unit_key)=upper(d.unit_key)
   left join app_private.cos_pulse_latest pl on pl.id=d.id
   left join public.camera_health_current h on h.camera_device_id=d.id
   cross join lateral app_private.cos_camera_place_v1(d.id) p
-  where d.activation_state='active' and d.unit_key is not null and d.do_not_use is not true and p.placement='FIELD'
-   and d.source<>'reconeyez')
- select unit_key,max(pid),max(customer),case when bool_or(s='up') then 'up' when bool_and(s='down') then 'down' else 'unknown' end
- from cam group by unit_key
+  where d.activation_state='active' and d.unit_key is not null and d.do_not_use is not true and d.source<>'reconeyez'
+$$;
+-- Every Field unit with a current reading: 'down' (every camera off), 'up' (at least one camera answering), else 'unknown'.
+create or replace function app_private.cos_field_units_v1() returns table(unit_key text,product_id text,customer text,state text)
+language sql stable security definer set search_path='' as $$
+ select unit_key,max(product_id),max(customer),case when bool_or(s='up') then 'up' when bool_and(s='down') then 'down' else 'unknown' end
+ from app_private.cos_camera_state_v1() where placement='FIELD' group by unit_key
 $$;
 
 -- What the function needs to look up: units down two hours or more.
@@ -53,15 +63,15 @@ begin
  perform pg_advisory_xact_lock(hashtextextended('cos_down_jobs',0));
  if jsonb_typeof(p_tickets) is distinct from 'object' then raise exception 'Tickets are missing' using errcode='22023'; end if;
  select user_id into own from public.profiles where role::text='owner' and active and archived_at is null order by created_at limit 1;
- -- Back: up for an hour. A unit that left the field closes too.
+ -- Back: up for an hour, or it left the field. The job stays open until the notes are in (cos-job-review-v1.sql).
  for r in select * from app_private.down_job_units where closed_at is null loop
   select f.state into u from app_private.cos_field_units_v1() f where f.unit_key=r.unit_key;
   if not found or u.state='up' then
    if r.back_since is null then update app_private.down_job_units set back_since=now() where id=r.id;
    elsif r.back_since<=now()-interval '1 hour' then
-    update public.cos_it_jobs set status='done',closed_at=now(),auto_note=case when u.state='up'
-      then 'Back online '||to_char(r.back_since at time zone 'America/Chicago','Mon FMDD, FMHH12:MI AM')||'. COS closed this job.'
-      else 'The unit left the field. COS closed this job.' end where id=r.job_id and status='open' and auto;
+    update public.cos_it_jobs set back_at=r.back_since,auto_note=case when u.state='up'
+      then 'Back online '||to_char(r.back_since at time zone 'America/Chicago','Mon FMDD, FMHH12:MI AM')||'.'
+      else 'The unit left the field.' end where id=r.job_id and status='open' and auto;
     update app_private.techcheck_notices set closed_at=now() where kind='job' and ref_id=r.job_id and closed_at is null;
     update app_private.down_job_units set closed_at=now() where id=r.id; closed:=closed+1;
    end if;
@@ -77,13 +87,21 @@ begin
   if r.id is null then
    insert into app_private.down_job_units(unit_key,product_id,customer,down_since,ticket) values(u.unit_key,u.product_id,u.customer,u.since,tk) returning * into r;
   else update app_private.down_job_units set ticket=tk where id=r.id; end if;
+  -- Down again before the last job was closed: the same job carries on.
+  if r.job_id is null then
+   select id into jid from public.cos_it_jobs where auto and status='open' and unit=left(u.unit_key,80) order by created_at desc limit 1;
+   if jid is not null then
+    update public.cos_it_jobs set back_at=null,auto_note='Went down again '||to_char(u.since at time zone 'America/Chicago','Mon FMDD, FMHH12:MI AM')||'.' where id=jid;
+    update app_private.down_job_units set job_id=jid where id=r.id; continue;
+   end if;
+  end if;
   if r.job_id is not null then
    select * into j from public.cos_it_jobs where id=r.job_id;
    if j.status='open' then
     update public.cos_it_jobs set auto_note=case when tk is not null then 'mHelp ticket '||tk||' is open for this unit.' else auto_note end where id=j.id;
     continue;
    end if;
-   -- Taken off by the Owner: it stays off for this outage. Marked done but still down two hours later: it comes back.
+   -- Taken off by the Owner: it stays off for this outage. Closed but still down two hours later: it comes back.
    if j.status='cancelled' or j.closed_at>now()-interval '2 hours' then continue; end if;
   end if;
   if tk is not null then held:=held+1; continue; end if;
@@ -146,10 +164,10 @@ end $$;
 drop trigger if exists truck_count_done_v1 on app_private.truck_restart_trucks;
 create trigger truck_count_done_v1 after insert or update of counted_at on app_private.truck_restart_trucks for each row execute function app_private.truck_count_done_v1();
 
-revoke all on function app_private.cos_field_units_v1(),app_private.truck_count_remind_v1(timestamptz),app_private.truck_count_done_v1() from public,anon,authenticated;
+revoke all on function app_private.cos_camera_state_v1(),app_private.cos_field_units_v1(),app_private.truck_count_remind_v1(timestamptz),app_private.truck_count_done_v1() from public,anon,authenticated;
 revoke all on function public.cos_down_jobs_due_v1(),public.cos_down_jobs_apply_v1(jsonb),public.cos_down_jobs_mhelp_v1() from public,anon,authenticated;
 grant execute on function public.cos_down_jobs_due_v1(),public.cos_down_jobs_apply_v1(jsonb),public.cos_down_jobs_mhelp_v1() to service_role;
 commit;
 -- Rollback: unschedule cos-down-jobs and truck-count-remind; delete from app_private.techcheck_notices where kind in ('count','job');
 --  put the kind check back to ('handoff','return','move'); drop trigger truck_count_done_v1 on app_private.truck_restart_trucks;
---  drop the seven functions above; drop table app_private.down_job_units; the two cos_it_jobs columns can stay.
+--  drop the eight functions above; drop table app_private.down_job_units; the two cos_it_jobs columns can stay.

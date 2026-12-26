@@ -24,8 +24,8 @@ async function mount(page,{role='it',jobs=[J({}),J({id:'aaaaaaaa-aaaa-4aaa-8aaa-
     if(b.action==='jobs')return role==='service'?route.fulfill({status:403,headers,json:{ok:false,error:'IT jobs are for the Owner and IT.'}}):route.fulfill({headers,json:{ok:true,today:'2026-12-23',role,name:'Synthetic Tech',jobs:state.jobs,techs:[]}});
     if(b.action==='job_report'){
       if(b.did.length<3)return route.fulfill({status:400,headers,json:{ok:false,error:'Say what you did today and what happened.'}});
-      state.jobs=state.jobs.map(j=>j.id===b.job_id?{...j,status:b.result==='done'?'done':'open',today:{id:'r1',job_id:j.id,day:'2026-12-23',result:b.result,did:b.did,left_text:b.left_text,need_manager:b.need_manager,need_text:b.need_text,help_answered_at:null,help_answer:null}}:j);
-      return route.fulfill({headers,json:{ok:true,day:'2026-12-23',closed:b.result==='done'}});}
+      state.jobs=state.jobs.map(j=>j.id===b.job_id?{...j,ready:b.result==='done',today:{id:'r1',job_id:j.id,day:'2026-12-23',result:b.result,found_text:b.found_text,did:b.did,left_text:b.left_text,need_manager:b.need_manager,need_text:b.need_text,help_answered_at:null,help_answer:null}}:j);
+      return route.fulfill({headers,json:{ok:true,day:'2026-12-23',closed:false,review:b.result==='done'}});}
     if(b.action==='po_ask'){
       if(!/^\d+(\.\d{1,2})?$/.test(String(b.amount_limit)))return route.fulfill({status:400,headers,json:{ok:false,error:'Give the most it will cost, in dollars.'}});
       state.pos=[{id:'p1',asked_by:'u',vendor:b.vendor,what:b.what,amount_limit:Number(b.amount_limit),unit:b.unit,status:'asked',po_number:null,decided_at:null,decision_note:null,created_at:'2026-12-23T15:00:00Z',who:'Synthetic Tech'},...state.pos];
@@ -67,25 +67,29 @@ test('a tech reports Not done with a help request, and the job stays on the list
   await page.screenshot({path:info.outputPath('my-work-report.png'),fullPage:true});
   await first.getByRole('button',{name:'Send my report'}).click();
   await expect(page.getByRole('status').filter({hasText:'stays on your list'})).toBeVisible();
-  expect(state.calls.filter(c=>c.action==='job_report')).toEqual([{action:'job_report',job_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',result:'not_done',did:'Swapped the drive, recorder still refuses the login',left_text:'Reset the recorder password',need_manager:true,need_text:'The recorder password'}]);
+  expect(state.calls.filter(c=>c.action==='job_report')).toEqual([{action:'job_report',job_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',result:'not_done',found_text:'',did:'Swapped the drive, recorder still refuses the login',left_text:'Reset the recorder password',need_manager:true,need_text:'The recorder password'}]);
   await expect(page.getByRole('heading',{level:1})).toHaveText('1 job to report on today');
   await expect(page.locator('[data-job]').last()).toContainText('Reported today');
   await expect(page.locator('[data-job]').last()).toContainText('Asked James: The recorder password');
   expect(state.errors).toEqual([]);
 });
 
-test('Done closes a job in two taps and a note',async({page})=>{
+test('Done asks what was wrong and what fixed it, and COS checks before it closes',async({page},info)=>{
   const state=await mount(page,{jobs:[J({last:null,carried:false})]});
   const card=page.locator('[data-job]').first();
   await card.getByRole('button',{name:'Report on this job'}).click();
   await card.getByRole('button',{name:'Done',exact:true}).click();
   await expect(card.getByLabel('What is left')).toHaveCount(0);
-  await card.getByLabel('What I did today and what happened').fill('Replaced the drive, playback works');
+  await card.getByLabel('What was wrong').fill('Recorder drive failed');
+  await card.getByLabel('What I did to fix it').fill('Replaced the drive, playback works');
   await card.getByRole('button',{name:'No, I have it'}).click();
+  await fits(page);
+  if(process.env.SHOT_DIR)await page.screenshot({path:`${process.env.SHOT_DIR}/notes-${info.project.name}.png`,fullPage:true});
   await card.getByRole('button',{name:'Send my report'}).click();
-  await expect(page.getByRole('status').filter({hasText:'This job is finished.'})).toBeVisible();
-  await expect(page.getByRole('heading',{level:1})).toHaveText('No jobs on your list');
-  expect(state.calls.find(c=>c.action==='job_report').need_manager).toBe(false);
+  await expect(page.getByRole('status').filter({hasText:'COS checks the cameras, then closes the job.'})).toBeVisible();
+  await expect(page.getByRole('heading',{level:1})).toHaveText('Every job is reported for today');
+  await expect(page.getByText('COS is checking')).toBeVisible();
+  expect(state.calls.find(c=>c.action==='job_report')).toMatchObject({found_text:'Recorder drive failed',need_manager:false});
   expect(state.errors).toEqual([]);
 });
 

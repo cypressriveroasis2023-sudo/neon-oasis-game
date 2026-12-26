@@ -9,8 +9,9 @@
 
 export const BOX_MAX = 1000;
 export type Role = "owner" | "it" | "service";
-export type Job = { id: string; tech_id: string; title: string; problem: string; do_today: string; unit: string; status: "open" | "done" | "cancelled"; created_at: string; closed_at: string | null; auto?: boolean; auto_note?: string | null };
-export type Report = { id: string; job_id: string; day: string; by_id: string; result: "done" | "not_done"; did: string; left_text: string; need_manager: boolean; need_text: string;
+export type Job = { id: string; tech_id: string; title: string; problem: string; do_today: string; unit: string; status: "open" | "done" | "cancelled"; created_at: string; closed_at: string | null; auto?: boolean; auto_note?: string | null;
+  back_at?: string | null; sent_back_at?: string | null; sent_back_note?: string | null; sent_back_by_cos?: boolean; auto_closed?: boolean; review_note?: string | null; needs_owner_at?: string | null; needs_owner_why?: string | null };
+export type Report = { id: string; job_id: string; day: string; by_id: string; result: "done" | "not_done"; found_text?: string; did: string; left_text: string; need_manager: boolean; need_text: string;
   help_answered_at: string | null; help_answer: string | null; created_at: string };
 
 const clean = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim().slice(0, max + 1) : "";
@@ -46,20 +47,27 @@ export function checkJob(b: Record<string, unknown>): { ok: true; job: JobInput 
   return { ok: true, job: { tech_id: b.tech_id, title, problem, do_today, unit } };
 }
 
-export type ReportInput = { result: "done" | "not_done"; did: string; left_text: string; need_manager: boolean; need_text: string };
+/** A box says something when at least two of its words are more than "fixed it, all good" (app_private.job_says_v1 is the same rule). */
+const FILLER = new Set("fixed fix done good ok okay all it its is are was now works working work the unit camera cameras cam cams up back online on job complete completed finished everything and to of in my we an at for fine great again yes no na none nothing issue problem resolved".split(" "));
+export const says = (t: string) => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !FILLER.has(w))).size >= 2;
+
+export type ReportInput = { result: "done" | "not_done"; found_text: string; did: string; left_text: string; need_manager: boolean; need_text: string };
 export function checkReport(b: Record<string, unknown>): { ok: true; report: ReportInput } | { ok: false; error: string } {
   const result = b.result === "done" ? "done" : b.result === "not_done" ? "not_done" : null;
-  const did = clean(b.did, BOX_MAX), left_text = clean(b.left_text, BOX_MAX), need_text = clean(b.need_text, BOX_MAX), need_manager = b.need_manager === true;
+  const found_text = clean(b.found_text, BOX_MAX), did = clean(b.did, BOX_MAX), left_text = clean(b.left_text, BOX_MAX), need_text = clean(b.need_text, BOX_MAX), need_manager = b.need_manager === true;
   if (!result) return { ok: false, error: "Tap Done or Not done." };
-  if ([did, left_text, need_text].some((t) => t.length > BOX_MAX)) return { ok: false, error: `Each box takes up to ${BOX_MAX} characters.` };
+  if ([found_text, did, left_text, need_text].some((t) => t.length > BOX_MAX)) return { ok: false, error: `Each box takes up to ${BOX_MAX} characters.` };
+  // COS closes the job on these notes, so Done needs both, in words.
+  if (result === "done" && !says(found_text)) return { ok: false, error: "Say what was wrong, in a few words. Example: battery was dead." };
+  if (result === "done" && !says(did)) return { ok: false, error: "Say what you did to fix it, in a few words. Example: replaced the battery and checked every camera." };
   if (did.length < 3) return { ok: false, error: "Say what you did today and what happened." };
   if (result === "not_done" && left_text.length < 3) return { ok: false, error: "Say what is left." };
   if (need_manager && need_text.length < 3) return { ok: false, error: "Say what you need from James." };
   // A finished job has nothing left; a "no" on manager help carries no request.
-  return { ok: true, report: { result, did, left_text: result === "done" ? "" : left_text, need_manager, need_text: need_manager ? need_text : "" } };
+  return { ok: true, report: { result, found_text, did, left_text: result === "done" ? "" : left_text, need_manager, need_text: need_manager ? need_text : "" } };
 }
 
-export type JobView = Job & { last: Report | null; today: Report | null; missed: boolean; helpOpen: Report | null; carried: boolean };
+export type JobView = Job & { last: Report | null; today: Report | null; missed: boolean; helpOpen: Report | null; carried: boolean; ready: boolean };
 /**
  * One job as a screen draws it. `last` is the newest report (the sheet's "Last report"), `today` the report made today,
  * `missed` says the job was open the workday before and its tech sent no report for it, `helpOpen` is a request for
@@ -70,9 +78,11 @@ export function viewJob(job: Job, reports: Report[], today: string): JobView {
   const last = mine[0] ?? null, todays = mine.find((r) => r.day === today) ?? null;
   const began = centralDayOf(job.created_at);
   const before = workdayBefore(today);
-  const missed = job.status === "open" && began <= before && !mine.some((r) => r.day >= before);
+  // Ready: the tech says it is done, on a report newer than any send-back. COS checks it and closes it (cos-job-review-v1.sql).
+  const ready = job.status === "open" && last?.result === "done" && Date.parse(last.created_at) > (Date.parse(job.sent_back_at ?? "") || 0);
+  const missed = !ready && job.status === "open" && began <= before && !mine.some((r) => r.day >= before);
   const helpOpen = mine.find((r) => r.need_manager && !r.help_answered_at) ?? null;
-  return { ...job, last, today: todays, missed, helpOpen: job.status === "cancelled" ? null : helpOpen, carried: began < today };
+  return { ...job, last, today: todays, missed, ready, helpOpen: job.status === "cancelled" ? null : helpOpen, carried: began < today };
 }
 const centralDayOf = (iso: string) => centralDay(Date.parse(iso));
 
@@ -80,7 +90,7 @@ const centralDayOf = (iso: string) => centralDay(Date.parse(iso));
 export function techList(views: JobView[]): { todo: JobView[]; reported: JobView[] } {
   const open = views.filter((v) => v.status === "open");
   const order = (a: JobView, b: JobView) => Number(b.missed) - Number(a.missed) || Number(b.carried) - Number(a.carried) || a.created_at.localeCompare(b.created_at);
-  return { todo: open.filter((v) => !v.today).sort(order), reported: views.filter((v) => v.today).sort(order) };
+  return { todo: open.filter((v) => !v.today && !v.ready).sort(order), reported: views.filter((v) => v.today).sort(order) };
 }
 
 // ---------------------------------------------------------------- purchase orders

@@ -5,8 +5,8 @@ import {readParentAccessToken} from './cosPowerAlarms';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-work-desk';
 export type Answer<T> = {ok: true; data: T} | {ok: false; error: string; status: number};
-export type DeskReport = {id: string; day: string; result: 'done' | 'not_done'; did: string; left_text: string; need_manager: boolean; need_text: string; help_answered_at: string | null; help_answer: string | null};
-export type DeskJob = {id: string; tech_id: string; tech: string; title: string; problem: string; do_today: string; unit: string; status: 'open' | 'done' | 'cancelled'; created_at: string; closed_at: string | null; auto?: boolean; auto_note?: string | null;
+export type DeskReport = {id: string; day: string; result: 'done' | 'not_done'; found_text?: string; did: string; left_text: string; need_manager: boolean; need_text: string; help_answered_at: string | null; help_answer: string | null};
+export type DeskJob = {id: string; tech_id: string; tech: string; title: string; problem: string; do_today: string; unit: string; status: 'open' | 'done' | 'cancelled'; created_at: string; closed_at: string | null; auto?: boolean; auto_note?: string | null; back_at?: string | null; sent_back_at?: string | null; sent_back_note?: string | null; sent_back_by_cos?: boolean; auto_closed?: boolean; review_note?: string | null; needs_owner_at?: string | null; needs_owner_why?: string | null; ready?: boolean;
   last: DeskReport | null; today: DeskReport | null; missed: boolean; carried: boolean; helpOpen: DeskReport | null};
 export type DeskPo = {id: string; who: string; vendor: string; what: string; amount_limit: number; unit: string; status: 'asked' | 'approved' | 'declined' | 'cancelled'; po_number: number | null; decided_at: string | null; decision_note: string | null; created_at: string; line: string};
 export type DeskJobs = {today: string; role: string; jobs: DeskJob[]; techs: {id: string; name: string}[]; inMhelp?: {unit: string; customer: string | null; ticket: string; since: string | null}[]};
@@ -25,6 +25,9 @@ export const readDeskJobs = (f?: typeof fetch, t?: string | null) => call<DeskJo
 export const readDeskPos = (f?: typeof fetch, t?: string | null) => call<{role: string; pos: DeskPo[]}>({action: 'pos'}, f, t);
 export const saveDeskJob = (job: {id?: string; tech_id: string; title: string; problem: string; do_today: string; unit: string}) => call<{id: string}>({action: 'job_save', ...job});
 export const cancelDeskJob = (id: string) => call<{}>({action: 'job_cancel', id});
+export const closeDeskJob = (id: string) => call<{}>({action: 'job_close', id});
+export const sendBackDeskJob = (id: string, note: string) => call<{}>({action: 'job_send_back', id, note});
+export const reopenDeskJob = (id: string, note: string) => call<{}>({action: 'job_reopen', id, note});
 export const answerDeskHelp = (report_id: string, answer: string) => call<{}>({action: 'help_answer', report_id, answer});
 export const decideDeskPo = (id: string, approve: boolean, note = '') => call<{status: string; po_number: number | null}>({action: 'po_decide', id, approve, note});
 
@@ -40,7 +43,7 @@ export const money = (n: number) => '$' + n.toLocaleString('en-US', {minimumFrac
 export const dayWords = (day: string) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', {timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric'});
 /** Jobs by tech, the tech with something waiting on the Owner first; inside a tech, help first, then missed, then the rest. */
 export function jobsByTech(jobs: DeskJob[]): {tech: string; open: DeskJob[]; closed: DeskJob[]; help: number; missed: number}[] {
-  const rank = (j: DeskJob) => j.helpOpen ? 0 : j.missed ? 1 : j.today ? 3 : 2;
+  const rank = (j: DeskJob) => j.helpOpen || j.needs_owner_at ? 0 : j.missed ? 1 : j.today ? 3 : 2;
   const groups = new Map<string, DeskJob[]>();
   for (const j of jobs) groups.set(j.tech, [...(groups.get(j.tech) ?? []), j]);
   return [...groups.entries()].map(([tech, list]) => {

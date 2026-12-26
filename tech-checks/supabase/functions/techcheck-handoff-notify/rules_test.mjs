@@ -50,3 +50,10 @@ test('one text per phone, with the tech name, the plain words and the Tech Check
   assert.equal(g[0].text, 'COS Tech Check: Josh, Teddy sent you Sniper 001. Open Tech Check and tap Receive a unit to check it and sign. Alonzo is giving you Ranger 008. ' + APP_LINK);
   assert.ok(textBody(Array.from({ length: 6 }, () => ({ id: a, kind: 'return', recipient: teddy, body: 'x.', first: 'Teddy', phone: '+12815550100' }))).includes('And 2 more.'));
 });
+
+test('a notes reminder opens My work, by notification and by text', () => {
+  assert.equal(JSON.parse(pushPayload({ ids: ['x'], title: 'Your job notes are missing', body: 'b', kind: 'notes' }, 1)).url, './my-work.html');
+  const notes = { id: 'x', recipient: 'y', first: 'Ada', phone: '+12815550100', kind: 'notes', body: 'Notes are missing.' };
+  assert.match(textBody([notes]), /tech-checks\/my-work\.html$/);
+  assert.match(textBody([notes, { ...notes, kind: 'handoff' }]), /tech-checks\/$/);
+});

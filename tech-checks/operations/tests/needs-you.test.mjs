@@ -97,6 +97,9 @@ test('tech help requests, PO requests and unreported jobs come from Jobs and POs
   assert.equal(list.items[1].detail, 'Home Depot \u00b7 up to $150.00 \u00b7 2x conduit');
   assert.equal(list.items[2].title, 'Synthetic IT did not report on 2 jobs last workday');
   for (const item of list.items) assert.equal(item.go.workspace, 'Work Desk');
+  // A finished job is COS's to close. Only one it cannot settle is a card.
+  const mine = needList(all({desk: {jobs: [job({id: 'j5', ready: true}), job({id: 'j6', ready: true, needs_owner_at: '2026-12-23T15:00:00Z', needs_owner_why: 'This job names no unit.'})], pos: []}}), now);
+  assert.deepEqual(mine.items.map(i => [i.id, i.detail]), [['close:j6', 'This job names no unit.']]);
   // Not read is named; not there yet (before the function is deployed) is neither a card nor a failed read.
   assert.deepEqual(needList(all({desk: null}), now).unread, ['Jobs and POs']);
   assert.deepEqual(needList(all({desk: undefined}), now).unread, []);
