@@ -361,7 +361,9 @@ export function makeUnitPictures(d:Deps) {
   }
   function issue(v:Unit,c:Choice){
     if(loginFailed(c)) return 'Camera login failed. Have IT check the saved login before retrying.';
-    if(v.identityHold || v.mh?.rec?.review || v.mh?.rec?.flag || held.has(frameKey(v,c)))
+    // Since 26 Dec the picture rotation takes a held unit's cameras too (cos_picture_targets), so an mHelp hold only
+    // explains a picture that is actually old; a current one gets no hold note.
+    if(held.has(frameKey(v,c)) || (v.identityHold || v.mh?.rec?.review || v.mh?.rec?.flag) && overdue(c.at))
       return 'Automatic pictures on hold. Verify the Field assignment and monitoring in COS.';
     if(c.kind==='v' && c.row.recorder && !c.row.ok && c.row.error)
       return c.label+' has no new picture: '+c.row.error+'.'+(c.at?' This is its last one.':'');
