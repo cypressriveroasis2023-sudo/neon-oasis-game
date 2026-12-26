@@ -855,6 +855,10 @@ const holidayOn = {label: 'christmas_newyear_2026', name: 'Christmas and New Yea
   current: 0, next: 1, others: 0,
   cameras: [{id: 415, name: 'SPOTTER 002 / Cam 1', recorder: false, channel: 0, on: true, verified: true, checked_at: '2026-12-24T18:07:06Z', back_at: null, error: null, last: null}],
   normal: weekdays.map(d => `${d} 00:00–06:00, 18:00–24:00`), watchful_entries: [{name: 'COS Holiday - Christmas', start: '2026-12-24T00:00:00', end: '2026-12-26T07:00:00'}],
+  coverage:{phase:'active',window:{start:'2026-12-24T00:00:00',end:'2026-12-26T07:00:00'},
+    watchful:{matched:true,at:'2026-12-23T19:26:00Z',reason:'Exact armed calendar entry read'},
+    complete:true,unknown:[],manual:[],targets:[{key:'415:0',unit:'SPOTTER 002',name:'SPOTTER 002 / Cam 1',channel:0,
+      state:'verified',reason:'Saved camera readback and exact approved Watchful window match.',verified_at:'2026-12-24T18:07:06Z',restored_at:null}]},
   paused: true, hold_note: 'On the Christmas and New Year holiday schedule (24 hours, the customer is closed) until Sat, Dec 26, 7:00 AM. Match leaves these cameras alone so the site stays covered. They go back to Watchful\'s normal hours by themselves.'};
 const holidayText = host => inBoard(host, root => { const el = root.querySelector('#cardHoliday'); return el && !el.hidden ? el.textContent : ''; });
 
@@ -863,7 +867,8 @@ test('a unit on its holiday schedule shows a Holiday schedule area on the card, 
   await expect.poll(() => holidayText(host)).toContain('On the Christmas and New Year holiday schedule');
   const text = await holidayText(host);
   for (const words of ['Holiday schedule', '24 hours now', 'Customer: Closed for Christmas and New Year · Fixture yard',
-    'Goes back to its normal hours Sat, Dec 26, 7:00 AM', 'Christmas', 'New Year', 'Now', 'Next', 'SPOTTER 002 / Cam 1', '24 hours · checked',
+    'Goes back to its normal hours Sat, Dec 26, 7:00 AM', 'Christmas', 'New Year', 'Now', 'Next', 'SPOTTER 002 / Cam 1', '1 of 1 known channels verified matching', '✓ CAMERAS CHANGED & VERIFIED', '✓ MATCHES WATCHFUL HOLIDAY WINDOW',
+    'Camera readback Thu, Dec 24, 12:07 PM', 'Watchful read: Wed, Dec 23, 1:26 PM',
     'Match Watchful leaves these cameras alone', 'Open the Holiday calendar'])
     expect(text, words).toContain(words);
   // Visible on opening the card: above the card's tools, inside the card and the screen at this width.
@@ -872,6 +877,11 @@ test('a unit on its holiday schedule shows a Holiday schedule area on the card, 
     return {above: r.bottom <= tools.getBoundingClientRect().top + 1, inside: r.left >= card.left - 1 && r.right <= card.right + 1 && r.right <= innerWidth + 1, wide: r.width > 200};
   });
   expect(placed).toEqual({above: true, inside: true, wide: true});
+  const evidence = await inBoard(host, root=>{const e=root.querySelector('#cardHoliday .hol-evidence');return {green:e.classList.contains('good'),headings:[...e.querySelectorAll('strong')].map(x=>x.textContent)};});
+  expect(evidence).toEqual({green:true,headings:['✓ CAMERAS CHANGED & VERIFIED','✓ MATCHES WATCHFUL HOLIDAY WINDOW']});
+  await inBoard(host, root=>root.querySelector('#cardHoliday .hol-more > summary')?.click());
+  const details=await inBoard(host,root=>{const e=root.querySelector('#cardHoliday .hol-more');return {open:e.open,text:e.textContent};});
+  expect(details.open).toBe(true);expect(details.text).toContain('On the Watchful calendar: Christmas');
   await inBoard(host, root => root.querySelector('[aria-controls="cardMatch"]')?.click());
   await expect.poll(() => matchText(host)).toContain('Match leaves these cameras alone so the site stays covered');
   if (process.env.SHOT_DIR) {
@@ -880,7 +890,28 @@ test('a unit on its holiday schedule shows a Holiday schedule area on the card, 
     await page.screenshot({path: `${process.env.SHOT_DIR}/holiday-card-${page.viewportSize().width}.png`, clip});
   }
   expect(server.matchCalls.filter(c => c.action === 'holiday').length).toBeGreaterThan(0);
+  expect(server.matchCalls.some(c => c.action==='apply'||c.action==='undo')).toBe(false);
+  expect(server.writes).toBe(0);
   expect(state.errors).toEqual([]);
+});
+
+for (const [label,coverage,headline] of [
+  ['absent',null,'EXACT WINDOW MATCH NOT VERIFIED'],
+  ['incomplete',{...holidayOn.coverage,targets:holidayOn.coverage.targets.map(t=>({...t,state:'attention',reason:'Latest camera readback failed'}))},'VERIFICATION INCOMPLETE'],
+]) test('a holiday with '+label+' exact evidence never presents an all-clear',async({page})=>{
+  const {host,state,server}=await fixture(page,{holiday:{...holidayOn,coverage}});
+  await expect.poll(()=>holidayText(host)).toContain('Holiday schedule needs verification');
+  const text=await holidayText(host);
+  expect(text).toContain(headline);
+  expect(text).toContain('Readback incomplete');
+  expect(text).not.toContain('CAMERAS CHANGED & VERIFIED');
+  expect(text).not.toContain('24 hours now');
+  const tone=await inBoard(host,root=>root.querySelector('#cardHoliday .hol-evidence')?.className);
+  expect(tone).toContain('warn');expect(tone).not.toContain('good');
+  await inBoard(host,root=>root.querySelector('[aria-controls="cardMatch"]')?.click());
+  await expect.poll(()=>matchText(host)).toContain('Match leaves these cameras alone so the site stays covered');
+  expect(server.matchCalls.some(c=>c.action==='apply'||c.action==='undo')).toBe(false);
+  expect(server.writes).toBe(0);expect(state.errors).toEqual([]);
 });
 
 test('a unit with no holiday going on shows no Holiday schedule area', async ({page}) => {

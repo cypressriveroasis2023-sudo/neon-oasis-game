@@ -35,6 +35,7 @@ import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
 import { readSite, signIn } from './watchful.ts';
 import * as M from './match.ts';
 import * as HOL from './holiday.ts';
+import {reconcileSite,BAD_OUTCOMES} from "../holiday-cal/coverage.ts";
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -187,7 +188,7 @@ Deno.serve(async request => {
     const labels = [...new Set(links.map((l: any) => l.holiday_label).filter(Boolean))];
     if (!labels.length) return null;
     const [holidays, choices, plans, devices, events] = await Promise.all([
-      q(db.from('holiday_calendar').select('label, name, status, legacy, practice, start_local, end_local, created_at').in('label', labels)),
+      q(db.from('holiday_calendar').select('label, name, status, legacy, practice, start_local, end_local, created_at, approved_at').in('label', labels)),
       q(db.from('holiday_schedule_choices').select('holiday_label, site_label, choice, responded_at, response_source').eq('unit_key', unit).in('holiday_label', labels)),
       q(db.from('holiday_schedule_baselines').select('holiday_label, camera_device_id, channel, rule_path, applied_at, applied_verified, restored_at, restored_verified, last_error').eq('unit_key', unit).in('holiday_label', labels)),
       q(db.from('camera_devices').select('id, device_name, device_model, activation_state, monitoring_enabled').eq('unit_key', unit)),
@@ -197,13 +198,35 @@ Deno.serve(async request => {
     const sites = [...new Set([...links.map((l: any) => l.site_label), ...choices.map((c: any) => c.site_label)].filter(Boolean))];
     const bySite = (t: string, cols: string) => sites.length ? q(db.from(t).select(cols).in('holiday_label', labels).in('site_label', sites)) : Promise.resolve([]);
     const [windows, bindings, normal, watchfulEvents] = await Promise.all([
-      bySite('holiday_site_windows', 'holiday_label, site_label, christmas_start_local, christmas_end_local, newyear_start_local, newyear_end_local'),
+      bySite('holiday_site_windows', 'holiday_label, site_label, christmas_start_local, christmas_end_local, newyear_start_local, newyear_end_local, created_at'),
       bySite('holiday_watchful_sites', 'holiday_label, site_label, watchful_project_id, watchful_name, confirmed'),
       bySite('holiday_watchful_schedules', 'holiday_label, site_label, armed_by_day, captured_at'),
       sites.length ? q(db.from('holiday_watchful_events').select('holiday_label, site_label, event_name, start_local, end_local, action, observed_at')
         .in('holiday_label', labels).in('site_label', sites).eq('live', true).order('id', { ascending: false }).limit(60)) : Promise.resolve([]),
     ]);
-    return HOL.unitHoliday({ now: Date.now(), unit, links, holidays, choices, windows, bindings, plans, events, devices, normal, watchfulEvents });
+    const answer=HOL.unitHoliday({ now: Date.now(), unit, links, holidays, choices, windows, bindings, plans, events, devices, normal, watchfulEvents });
+    // Display-only evidence. Do not change what the existing holiday write guard uses.
+    if(action!=="holiday" || !answer || !answer.site) return answer;
+    try {
+      const label=answer.label, site=answer.site;
+      // Defer query construction as well as execution so a synchronous builder failure
+      // cannot leave another evidence query's rejected promise unobserved.
+      const evidence = (build: () => any) => Promise.resolve().then(() => q(build()));
+      const [p,d,r,w,ev]=await Promise.all([
+        evidence(() => db.from("holiday_schedule_baselines").select("id,unit_key,camera_device_id,channel,rule_path,applied_at,applied_verified,restored_at,restored_verified,last_error").eq("holiday_label",label).eq("unit_key",unit)),
+        evidence(() => db.from("camera_devices").select("id,unit_key,device_name,device_type,device_model,source,activation_state,monitoring_enabled,do_not_use").eq("unit_key",unit)),
+        evidence(() => db.rpc("cos_nvr_read_v1").select("recorder,channel,unit_key,placement").eq("unit_key",unit)),
+        evidence(() => db.from("holiday_watchful_events").select("id,run_id,site_label,action,observed_at,choice,watchful_project_id,start_local,end_local").eq("holiday_label",label).eq("site_label",site).eq("live",true).order("id",{ascending:false}).limit(100)),
+        evidence(() => db.from("holiday_schedule_events").select("id,unit_key,camera_device_id,action,outcome,detail,observed_at,holiday_schedule_runs!inner(holiday_label,mode)").eq("holiday_schedule_runs.holiday_label",label).eq("holiday_schedule_runs.mode","live").eq("unit_key",unit).in("outcome",BAD_OUTCOMES).gte("observed_at",new Date(Date.now()-21*86400000).toISOString()).order("id",{ascending:false}).limit(1000)),
+      ]);
+      const complete=[p,d,r,ev].every(a=>a.length<1000)&&(w.length<100 || w[0]?.run_id!==w[w.length-1]?.run_id);
+      const same=links.filter(l=>l.holiday_label===label && l.send_status!=="removed");
+      const duplicateUnits=new Set<string>(new Set(same.map(l=>l.site_label)).size>1?[unit]:[]);
+      const h=holidays.find(h=>h.label===label);
+      const sw=windows.find(w=>w.holiday_label===label&&w.site_label===site);
+      const coverage=h?reconcileSite(h,{site,units:[unit],answer:{choice:answer.choice,at:answer.answered_at}},sw??null,{plans:p,devices:d,roster:r,watchful:w,bindings:bindings.filter(b=>b.holiday_label===label),events:ev,complete,duplicateUnits,now:Date.now()}):null;
+      return {...answer,coverage};
+    } catch {return {...answer,coverage:null};}
   };
   if (action === 'holiday') {
     try { return reply({ ok: true, unit, holiday: await holidayOf(), checked_at: new Date().toISOString() }); }

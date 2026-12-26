@@ -197,3 +197,6 @@
 .hcal-plist li.now i{animation:hcal-pulse 1.4s ease-in-out infinite}
 @keyframes hcal-pulse{0%,100%{box-shadow:0 0 0 3px rgba(74,134,255,.25)}50%{box-shadow:0 0 0 7px rgba(74,134,255,.05)}}
 @media (prefers-reduced-motion:reduce){.hcal-bar i{animation:none;width:100%;opacity:.6}.hcal-plist li.now i{animation:none}}
+
+/* Exact schedule evidence, separate from site/customer response counts. */
+.hcal-evidence{display:flex;flex-direction:column;gap:8px;margin:12px 0;padding:13px;border:1px solid rgba(242,193,78,.55);border-radius:12px;background:rgba(242,193,78,.07);overflow-wrap:anywhere;font-size:14px}.hcal-evidence.good{border-color:#7fdc8f;background:rgba(127,220,143,.08)}.hcal-evidence strong{font-weight:900;letter-spacing:.025em;color:#f2c14e;font-size:15px}.hcal-evidence.good strong{color:#9ff0ab}.hcal-coverage{border-color:var(--hc-edge);background:rgba(255,255,255,.035)}.hcal-coverage>strong{color:inherit}.hcal-coverage .hcal-tiles{margin:0}.hcal-evidence small{font-size:12px;color:var(--hc-mute)}.hcal-target{display:flex;flex-direction:column;gap:4px;padding:8px;border-top:1px solid var(--hc-edge)}.hcal-evidence-warn{color:#f2c14e}.hcal-cover-link{font:inherit;text-align:left;min-height:40px;cursor:pointer;color:#f2c14e;background:transparent;border:1px solid rgba(242,193,78,.3);padding:8px;border-radius:8px}
