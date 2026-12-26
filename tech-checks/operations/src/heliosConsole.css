@@ -1,0 +1,132 @@
+/* The Helios unit console. Self-contained: it is drawn outside #root, so every colour it needs is set here.
+   COS theme: dark blue, blue accent, white headings; COS red is a glow only (never a filled card or button,
+   so it cannot be read as Down). Battery colours are the tile's own: green, amber, red, grey when old. */
+.hc-root{--hc-bg:#061022;--hc-card:#0d213f;--hc-card-2:#12284a;--hc-stage:#030b17;--hc-line:rgba(74,134,255,.34);--hc-hair:rgba(255,255,255,.08);
+  --hc-lux:#7fb0ff;--hc-ink:#f1f4f8;--hc-mute:#98a6ba;--hc-red:#e3262d;--hc-track:#16305a;
+  --hc-good:#52d8a2;--hc-fair:#ecbb62;--hc-low:#f25d70;--hc-stale:#7b8ba0;
+  position:fixed;inset:0;z-index:5000;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:rgba(2,8,18,.74);
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);color:var(--hc-ink);font-family:inherit;font-size:14px;line-height:1.35}
+.hc-root.hc-light{--hc-bg:#f4f8fc;--hc-card:#ffffff;--hc-card-2:#eaf1f9;--hc-stage:#e6eef7;--hc-line:#b9cbe0;--hc-hair:rgba(10,30,60,.1);
+  --hc-lux:#1f56b8;--hc-ink:#12243a;--hc-mute:#4a5f78;--hc-track:#cfdcec;--hc-good:#12936a;--hc-fair:#a8700c;--hc-low:#d23a4f;--hc-stale:#667085;background:rgba(20,36,58,.5)}
+.hc-root *{box-sizing:border-box}
+.hc-root :is(header,nav,[role=tabpanel]){margin:0!important;max-width:none}
+.hc-console{display:flex;flex-direction:column;width:min(940px,100%);max-height:100%;border:1px solid var(--hc-line);border-radius:18px;overflow:hidden;outline:0;
+  background:radial-gradient(130% 90% at 0% 0%,var(--hc-card-2) 0%,var(--hc-bg) 62%);box-shadow:0 24px 70px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.05)}
+.hc-root button{font:inherit;color:inherit;margin:0;cursor:pointer;-webkit-tap-highlight-color:transparent;text-transform:none;letter-spacing:0;text-shadow:none}
+.hc-root button:disabled{opacity:.35;cursor:default}
+.hc-root :is(button,a):focus-visible{outline:2px solid var(--hc-lux);outline-offset:2px}
+.hc-ico{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.hc-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Header: unit, where it is, how fresh the reading is, step to the next unit, close. */
+.hc-head{display:flex;align-items:center;gap:14px;padding:14px 16px 13px 20px;border-bottom:1px solid rgba(227,38,45,.5);box-shadow:0 1px 14px -2px rgba(227,38,45,.45)}
+.hc-title{min-width:0;flex:1}.hc-eyebrow{display:block;font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--hc-lux)}
+.hc-title h3{margin:3px 0 0;font-size:21px;font-weight:650;letter-spacing:.04em;color:var(--hc-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc-when{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;color:var(--hc-mute);white-space:nowrap}.hc-when .is-old{color:var(--hc-fair)}
+.hc-place{font-style:normal;font-size:11px;font-weight:700;letter-spacing:.06em;padding:3px 8px;border-radius:20px;border:1px solid var(--hc-line);color:var(--hc-lux)}
+.hc-place-field{color:var(--hc-good);border-color:color-mix(in srgb,var(--hc-good) 45%,transparent)}
+.hc-steps{display:flex;align-items:center;gap:6px;flex:none}.hc-steps span{font-size:12px;color:var(--hc-mute);min-width:44px;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hc-steps button{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:12px;border:1px solid var(--hc-line);background:var(--hc-card);font-size:17px}
+.hc-steps .hc-close{margin-left:6px;border-radius:50%}
+
+/* Stage: the console's own dark screen. */
+.hc-stage{flex:1;min-height:392px;overflow:auto;padding:18px 20px;background:var(--hc-stage);display:flex;flex-direction:column;justify-content:center}
+.hc-brief{display:flex;flex-direction:column;align-items:center;gap:6px}
+.hc-dial{display:block;width:100%;max-width:660px;height:auto;--hc-tone:var(--hc-stale)}
+.hc-tone-good{--hc-tone:var(--hc-good)}.hc-tone-fair{--hc-tone:var(--hc-fair)}.hc-tone-low{--hc-tone:var(--hc-low)}.hc-tone-stale{--hc-tone:var(--hc-stale)}
+.hc-dial path,.hc-dial circle{fill:none;stroke-linecap:round}
+.hc-ring-track{stroke:var(--hc-track);stroke-width:9}.hc-ring-fill{stroke:var(--hc-tone);stroke-width:9;filter:drop-shadow(0 0 5px color-mix(in srgb,var(--hc-tone) 55%,transparent))}
+.hc-arc-track{stroke:var(--hc-track);stroke-width:5}.hc-arc-fill{stroke-width:5}.hc-arc-solar{stroke:var(--hc-fair)}.hc-arc-load{stroke:var(--hc-lux)}
+.hc-dial text{fill:var(--hc-ink);font-family:inherit}
+.hc-dial-label{font-size:13px;fill:var(--hc-mute)!important;letter-spacing:.04em}
+.hc-dial-soc{font-size:50px;font-weight:300;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.hc-dial-unit{font-size:.48em;fill:var(--hc-mute);font-weight:400}
+.hc-dial-under{font-size:14px;fill:var(--hc-mute)!important;font-variant-numeric:tabular-nums}
+.hc-dial-side{font-size:25px;font-weight:300;font-variant-numeric:tabular-nums}
+.hc-dial-side-label{font-size:10.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;fill:var(--hc-mute)!important}
+.hc-state{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:4px 10px;max-width:620px;margin:2px 0 0;text-align:center;font-size:13.5px;color:var(--hc-mute)}
+.hc-state b{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px;border-radius:20px;border:1px solid var(--hc-line);color:var(--hc-lux)}
+.hc-state-charging b,.hc-state-full b{color:var(--hc-good);border-color:color-mix(in srgb,var(--hc-good) 45%,transparent)}
+.hc-state-discharging b{color:var(--hc-ink)}.hc-state-old b,.hc-state-none b,.hc-state-unavailable b{color:var(--hc-stale);border-color:var(--hc-hair)}
+.hc-tonight-line{display:flex;align-items:center;justify-content:center;gap:7px;margin:12px auto 0;padding-top:12px;border-top:1px solid var(--hc-hair);width:min(100%,560px);font-size:13px;color:var(--hc-mute);text-align:center}
+
+/* Overview: solar on the left, battery in the middle, loads on the right, as on Victron's console. */
+.hc-overview{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1.25fr) 20px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);row-gap:10px;width:100%;max-width:860px;margin:auto;
+  grid-template-areas:'solar . night . days' 'solar in battery out loads'}
+.hc-card{position:relative;min-width:0;margin:0;padding:12px 13px;border:1px solid var(--hc-hair);border-radius:12px;background:var(--hc-card);overflow:hidden}
+.hc-card h4{display:flex;align-items:center;gap:6px;margin:0;font-size:12px;font-weight:600;color:var(--hc-mute);white-space:nowrap}
+.hc-card p{margin:0}
+.hc-big{margin-top:4px!important;font-size:38px;font-weight:300;line-height:1.05;color:var(--hc-ink);font-variant-numeric:tabular-nums}
+.hc-mid{margin-top:5px!important;font-size:22px;font-weight:400;line-height:1.1;color:var(--hc-ink);font-variant-numeric:tabular-nums}
+.hc-big small,.hc-mid small,.hc-trio small{margin-left:3px;font-size:.45em;font-weight:500;color:var(--hc-mute)}.hc-mid small{font-size:.55em}
+.hc-sub{margin-top:3px!important;font-size:11.5px;color:var(--hc-mute);min-height:1.35em;overflow-wrap:anywhere}
+.hc-solar{grid-area:solar;display:flex;flex-direction:column;border-color:color-mix(in srgb,var(--hc-lux) 55%,transparent)}
+.hc-night{grid-area:night}.hc-days{grid-area:days}.hc-battery{grid-area:battery}.hc-loads{grid-area:loads}
+.hc-night-low .hc-mid{color:var(--hc-low)}.hc-night-tight .hc-mid{color:var(--hc-fair)}.hc-night-ok .hc-mid,.hc-night-charging .hc-mid{color:var(--hc-good)}
+.hc-bars{flex:1;display:flex;align-items:flex-end;gap:2px;min-height:86px;margin-top:10px}
+.hc-bars i{flex:1;min-width:0;border-radius:2px 2px 0 0;background:var(--hc-lux)}.hc-bars i.is-blank{background:var(--hc-track)}
+.hc-axis{display:flex;justify-content:space-between;margin-top:5px!important;font-size:10px;color:var(--hc-mute)}
+.hc-battery{--hc-tone:var(--hc-stale);min-height:150px;border-color:color-mix(in srgb,var(--hc-tone) 60%,transparent)}
+.hc-battery.hc-tone-good{--hc-tone:var(--hc-good)}.hc-battery.hc-tone-fair{--hc-tone:var(--hc-fair)}.hc-battery.hc-tone-low{--hc-tone:var(--hc-low)}
+.hc-battery::before{content:'';position:absolute;left:0;right:0;bottom:0;height:var(--hc-fill,0%);background:color-mix(in srgb,var(--hc-tone) 24%,transparent);border-top:1px solid color-mix(in srgb,var(--hc-tone) 55%,transparent);pointer-events:none}
+.hc-battery>*{position:relative}.hc-battery-state{color:var(--hc-ink)!important;font-size:12.5px!important}
+.hc-trio{display:flex;justify-content:space-between;gap:6px;margin-top:14px!important;font-size:17px;font-weight:400;color:var(--hc-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hc-trio small{font-size:.62em}
+.hc-pipe{position:relative;align-self:center;height:2px;background:var(--hc-track)}.hc-pipe-in{grid-area:in}.hc-pipe-out{grid-area:out}
+.hc-pipe b{position:absolute;top:-3px;left:0;width:8px;height:8px;border-radius:50%;background:var(--hc-lux);opacity:0}
+.hc-pipe.is-flowing{background:color-mix(in srgb,var(--hc-lux) 55%,var(--hc-track))}.hc-pipe.is-flowing b{opacity:1;animation:hc-run 1.6s linear infinite}
+@keyframes hc-run{from{left:-4px}to{left:calc(100% - 4px)}}
+@media(prefers-reduced-motion:reduce){.hc-pipe.is-flowing b{animation:none;left:calc(50% - 4px)}}
+
+/* Alerts. */
+.hc-alerts{list-style:none;margin:0;padding:0;display:grid;gap:8px;align-self:stretch;align-content:start;flex:1}
+.hc-alerts li,.hc-alerts-none{display:flex;align-items:flex-start;gap:12px;padding:13px 14px;border:1px solid var(--hc-hair);border-radius:12px;background:var(--hc-card)}
+.hc-alerts-none{align-self:stretch;flex:1;align-items:flex-start;background:transparent;border:0;padding:8px 6px}
+.hc-alerts .hc-ico,.hc-alerts-none .hc-ico{font-size:26px;margin-top:1px}.hc-alerts-none .hc-ico{font-size:34px;color:var(--hc-good)}.hc-alerts-unknown .hc-ico{color:var(--hc-stale)}
+.hc-alerts b,.hc-alerts-none b{display:block;font-size:15px;font-weight:600;color:var(--hc-ink)}.hc-alerts-none b{font-size:19px;font-weight:400}
+.hc-alerts span,.hc-alerts-none span{display:block;margin-top:2px;font-size:12px;color:var(--hc-mute)}
+.hc-alert-bad{border-color:color-mix(in srgb,var(--hc-low) 55%,transparent)!important}.hc-alert-bad .hc-ico{color:var(--hc-low)}
+.hc-alert-warn{border-color:color-mix(in srgb,var(--hc-fair) 50%,transparent)!important}.hc-alert-warn .hc-ico{color:var(--hc-fair)}
+
+/* Details. */
+.hc-details{align-self:stretch;flex:1;width:100%;max-width:760px;margin:0 auto}
+.hc-details h4{margin:0 0 7px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--hc-lux)}.hc-details h4:not(:first-child){margin-top:16px}
+.hc-rows{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.hc-rows li{display:flex;align-items:center;gap:12px;padding:10px 13px;border:1px solid var(--hc-hair);border-radius:12px;background:var(--hc-card)}
+.hc-rows .hc-ico{font-size:21px;color:var(--hc-lux)}.hc-rows div{flex:1;min-width:0}.hc-rows b{display:block;font-size:14px;font-weight:600}
+.hc-rows span{display:block;margin-top:1px;font-size:12px;color:var(--hc-mute);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.hc-rows em{flex:none;font-style:normal;font-size:11.5px;color:var(--hc-mute);white-space:nowrap}.hc-rows .is-old em{color:var(--hc-fair)}.hc-rows .is-old .hc-ico{color:var(--hc-stale)}
+.hc-empty{margin:0;font-size:13px;color:var(--hc-mute)}
+.hc-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0}
+.hc-facts div{min-width:0;padding:10px 12px;border:1px solid var(--hc-hair);border-radius:12px;background:var(--hc-card)}
+.hc-facts dt{font-size:11px;color:var(--hc-mute)}.hc-facts dd{margin:3px 0 0;font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
+.hc-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:14px;padding:10px 16px;border-radius:12px;border:1px solid rgba(140,180,255,.5);
+  background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff!important;font-size:13.5px;font-weight:600;text-decoration:none}
+.hc-foot{margin:10px 0 0;font-size:11.5px;color:var(--hc-mute)}
+
+/* Tabs along the bottom, as on the Victron console. The picked one is white with a red glow line. */
+.hc-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--hc-hair);background:var(--hc-bg)}
+.hc-tabs button{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:60px;padding:9px 4px 8px;border:0!important;border-radius:0;background:transparent!important;box-shadow:none!important;font-size:12px;font-weight:500;color:var(--hc-mute)}
+.hc-tab-ico{position:relative;display:grid;font-size:21px}
+.hc-tab-ico b{position:absolute;top:-5px;right:-12px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--hc-fair);color:#1b1304;font-size:10.5px;font-weight:700;line-height:17px;text-align:center}
+.hc-tabs button.is-on{color:var(--hc-ink)}.hc-tabs button.is-on .hc-ico{color:var(--hc-lux)}
+.hc-tabs button.is-on::before{content:'';position:absolute;top:-1px;left:22%;right:22%;height:2px;border-radius:2px;background:var(--hc-red);box-shadow:0 0 12px 1px rgba(227,38,45,.75)}
+
+/* Phone: the console is the whole screen. */
+@media(max-width:700px){
+  .hc-root{padding:0;place-items:stretch}
+  .hc-console{width:100%;height:100%;max-height:none;border:0;border-radius:0;padding-top:env(safe-area-inset-top)}
+  .hc-head{flex-wrap:wrap;gap:6px 10px;padding:10px 10px 10px 14px}
+  .hc-title{flex:1 1 auto}.hc-title h3{font-size:19px}
+  .hc-when{order:3;flex:1 1 100%}
+  .hc-steps span{min-width:38px}.hc-steps .hc-close{margin-left:2px}
+  .hc-stage{min-height:0;padding:14px 10px}
+  .hc-dial{max-width:none}
+  .hc-overview{grid-template-columns:minmax(0,1fr) 9px minmax(0,1.2fr) 9px minmax(0,1fr);row-gap:8px}
+  .hc-card{padding:9px 8px;border-radius:10px}.hc-card h4{font-size:10.5px;gap:4px}
+  .hc-big{font-size:29px}.hc-mid{font-size:17px}.hc-sub{font-size:10.5px}.hc-trio{font-size:12.5px;gap:2px;margin-top:10px!important}
+  .hc-battery{min-height:158px}.hc-bars{min-height:110px;gap:1px}.hc-axis{font-size:9px}
+  .hc-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hc-link{display:flex;justify-content:center}
+  .hc-tabs{padding-bottom:env(safe-area-inset-bottom)}
+}
