@@ -22,6 +22,14 @@ async function dialpad(method:'GET'|'POST',path:'numbers'|'sms',query='',body?:u
   if(!KEY()||!(method==='GET'&&path==='numbers'||method==='POST'&&path==='sms'))throw Error('Dialpad unavailable');
   return fetch('https://dialpad.com/api/v2/'+path+query,{method,redirect:'error',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+KEY(),Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
 }
+async function replyReady(){
+  if(Deno.env.get('COS_STAFF_REPLIES_ENABLED')!=='true'||(Deno.env.get('COS_TEXT_FROM')||OFFICE).trim()!==OFFICE)return false;
+  const [s,staff]=await Promise.all([rpc('cos_text_reply_settings_v1',{}).catch(()=>null),rpc('cos_staff_reply_status_v1',{}).catch(()=>null)]);
+  if(s?.enabled!==true||typeof s.proven_at!=='string'||!Number.isFinite(Date.parse(s.proven_at))||!staff)return false;
+  const providerProof=Date.parse(s.proven_at),staffProof=typeof staff.proven_at==='string'?Date.parse(staff.proven_at):0;
+  const wordless=[s.wordless_at,staff.wordless_at].filter(x=>typeof x==='string').map(x=>Date.parse(x));
+  return wordless.every(t=>Number.isFinite(t)&&t<=Math.max(providerProof,staffProof));
+}
 async function officeReady(){
   if(!KEY())return false;let cursor='';
   for(let i=0;i<6;i++){const r=await dialpad('GET','numbers','?limit=200'+(cursor?'&cursor='+encodeURIComponent(cursor):''));if(!r.ok)return false;
@@ -40,12 +48,14 @@ Deno.serve(async request=>{
     const actor=await owner(token);if(!actor)return reply({error:'Staff reminders are for the Owner.'},403);
     const a=readStaffAsk(await request.json().catch(()=>null));if(!a)return reply({error:'Invalid staff reminder.'},400);
     const setup=()=>rpc('cos_staff_text_setup_v1',{p_actor:actor});
-    if(a.action==='setup'){const [data,ready]=await Promise.all([setup(),officeReady().catch(()=>false)]);return data?reply({ok:true,...data,ready,quiet:quiet()}):reply({error:'Staff roster unavailable.'},503);}
+    if(a.action==='setup'){const [data,officeReadyNow,replyReadyNow]=await Promise.all([setup(),officeReady().catch(()=>false),replyReady()]);return data?reply({ok:true,...data,ready:officeReadyNow&&replyReadyNow,officeReady:officeReadyNow,replyReady:replyReadyNow,quiet:quiet()}):reply({error:'Staff roster unavailable.'},503);}
+    if(a.action==='inbox'){const data=await rpc('cos_staff_reply_inbox_v1',{p_actor:actor});return data?reply({ok:true,...data}):reply({error:'Staff inbox unavailable.'},503);}
+    if(a.action==='handled'){const done=await rpc('cos_staff_reply_handled_v1',{p_actor:actor,p_event:a.event});return reply({ok:true,handled:done===true});}
     const result=await sendStaff(a,{
       target:staff=>rpc('cos_staff_text_target_v1',{p_actor:actor,p_staff:staff}),
-      hash:hashOf,claim:(a,p,h)=>rpc('cos_staff_text_claim_v1',{p_actor:actor,p_request:a.request,p_staff:a.staff,p_kind:a.kind,p_reference:a.reference,p_phone:p,p_hash:h}),
+      hash:hashOf,claim:(a,p,h)=>rpc('cos_staff_text_claim_v2',{p_actor:actor,p_request:a.request,p_staff:a.staff,p_kind:a.kind,p_reference:a.reference,p_phone:p,p_hash:h}),
       finish:(id,state)=>rpc('cos_staff_text_finish_v1',{p_actor:actor,p_request:id,p_state:state}),
-      senderReady:()=>officeReady().catch(()=>false),
+      senderReady:async()=>await replyReady()&&await officeReady().catch(()=>false),
       send:(p,text)=>dialpad('POST','sms','',{from_number:OFFICE,to_numbers:[p],text}),
       isQuiet:quiet});
     return reply({ok:true,result,...await setup().catch(()=>({recent:null}))});

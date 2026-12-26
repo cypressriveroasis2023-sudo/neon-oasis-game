@@ -1,3 +1,4 @@
+import {replyPrefix} from './replies.ts';
 export type StaffKind = 'service'|'swap'|'equipment'|'po'|'receipt';
 export const labels: Record<StaffKind,string> = {service:'Service job',swap:'Swap job',equipment:'Equipment',po:'PO',receipt:'Receipt'};
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,11 +14,12 @@ export function hasOfficeNumber(items:unknown):boolean {
   });
 }
 export const quiet = (now = new Date()) => {const hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',hourCycle:'h23'}).format(now));return hour<8||hour>=21;};
-export type StaffAsk = {action:'setup'}|{action:'send';request:string;staff:string;kind:StaffKind;reference:string;need:string};
+export type StaffAsk = {action:'setup'}|{action:'inbox'}|{action:'handled';event:string}|{action:'send';request:string;staff:string;kind:StaffKind;reference:string;need:string};
 export function readStaffAsk(body: unknown): StaffAsk|null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const a=body as Record<string,unknown>;
-  if (a.action==='setup' && Object.keys(a).length===1) return {action:'setup'};
+  if ((a.action==='setup'||a.action==='inbox') && Object.keys(a).length===1) return {action:a.action};
+  if(a.action==='handled'&&Object.keys(a).length===2&&typeof a.event==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(a.event))return {action:'handled',event:a.event};
   if (a.action!=='send' || Object.keys(a).some(k=>!['action','request','staff','kind','reference','need'].includes(k)) ||
       typeof a.request!=='string'||!uuid.test(a.request)||typeof a.staff!=='string'||!/^[a-z][a-z0-9_-]{1,39}$/.test(a.staff)||
       typeof a.kind!=='string'||!Object.hasOwn(labels,a.kind)||typeof a.reference!=='string'||typeof a.need!=='string') return null;
@@ -27,7 +29,7 @@ export function readStaffAsk(body: unknown): StaffAsk|null {
   return {action:'send',request:a.request,staff:a.staff,kind:a.kind as StaffKind,reference:ref,need};
 }
 export const message = (a:Extract<StaffAsk,{action:'send'}>) =>
-  `COS operations reminder: ${labels[a.kind]} ${a.reference}. ${a.need} Please update the record when complete. Thank you.`;
+  `COS operations reminder: ${labels[a.kind]} ${a.reference}. ${a.need} Please update the record when complete. Reply with ${replyPrefix(a.request)} and your update. Thank you.`;
 export type StaffState = 'sent'|'failed'|'unknown'|'already'|'off'|'cap'|'quiet'|'unverified_recipient'|'forbidden'|'invalid';
 export type StaffDeps = {
   target:(staff:string)=>Promise<unknown>; hash:(p:string)=>Promise<string>;

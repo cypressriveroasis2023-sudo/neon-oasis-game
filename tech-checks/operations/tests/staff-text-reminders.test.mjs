@@ -7,7 +7,7 @@ test('staff requests cannot address arbitrary numbers, customer records or sensi
   assert.deepEqual(readStaffAsk(a),a);
   assert.deepEqual(readStaffAsk({action:'setup'}),{action:'setup'});
   for(const bad of [{...a,phone:'+17135550123'},{...a,kind:'customer'},{...a,need:'Password is abc'},{...a,need:'Open https://example.com'},{...a,reference:'two records'},{...a,staff:'ANY'},{...a,request:'bad'},{action:'setup',phone:'123'}])assert.equal(readStaffAsk(bad),null);
-  assert.equal(message(a),'COS operations reminder: Swap job 23456. Add equipment plate photos Please update the record when complete. Thank you.');
+  assert.equal(message(a),'COS operations reminder: Swap job 23456. Add equipment plate photos Please update the record when complete. Reply with COS-R-000000000000 and your update. Thank you.');
   assert.equal(quiet(new Date('2026-12-26T13:59:59Z')),true);
   assert.equal(quiet(new Date('2026-12-26T14:00:00Z')),false);
   assert.equal(quiet(new Date('2026-12-27T03:00:00Z')),true);
