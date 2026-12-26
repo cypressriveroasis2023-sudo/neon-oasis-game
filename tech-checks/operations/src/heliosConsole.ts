@@ -6,7 +6,7 @@ import type {VrmUnit} from '../../supabase/functions/cos-operations-pages/vrm';
 import type {PowerMetric, PowerObservation} from '../../supabase/functions/cos-operations-pages/vrmPower';
 import {chargeReadings, dashboardPowerFor, lastConnected, primaryCharge, readingIsFresh, selectReading, victronAlarms, type VictronAlarm} from './vrmReadOnlyModel';
 import type {HistoryPoint} from './vrmHistory';
-import {mpptFresh, solarDays, type Mppt} from './vrmMppt';
+import {MPPT_FRESH_S, mpptFresh, solarDays, type HeliosExtra, type Mppt} from './vrmMppt';
 
 export type ConsoleState = 'charging' | 'discharging' | 'idle' | 'full' | 'old' | 'none' | 'unavailable';
 export type ConsoleTone = 'good' | 'fair' | 'low' | 'stale';
@@ -101,6 +101,47 @@ export function consoleReading(unit: VrmUnit, rows: SafeVrmPower[], now: number,
     alarms, error, sources: consoleSources(row, now), story,
   };
 }
+
+// Victron's own state numbers, in its own words. A number not listed is shown as its number, never guessed.
+const INVERTER_STATE: Record<number, string> = {0: 'Off', 1: 'Low power', 2: 'Fault', 3: 'Bulk', 4: 'Absorption', 5: 'Float', 6: 'Storage', 7: 'Equalize',
+  8: 'Passthru', 9: 'Inverting', 10: 'Power assist', 11: 'Power supply', 244: 'Sustain', 252: 'External control'};
+const INVERTER_MODE: Record<number, string> = {1: 'Charger only', 2: 'Inverter only', 3: 'On', 4: 'Off'};
+/** How long a "what reports on this unit" read stays good for saying a unit has no inverter. */
+export const EXTRA_KNOWN_S = 7 * 86400;
+
+export type ConsoleExtras = {
+  /** Battery temperature in °C, only from a current reading. */
+  tempC: number | null;
+  /** The Inverter / charger card: Victron's word for its state, or why there is none. `on` = something to show. */
+  inverter: {label: string; sub: string; on: boolean};
+  /** The AC loads card: watts from a current reading, and one line under it. */
+  acW: number | null; acSub: string;
+};
+/**
+ * Battery temperature, inverter / charger and AC loads for the console.
+ * `undefined` = the server does not send these yet (the console keeps its older layout);
+ * `null` = it does, but this unit has not been read.
+ */
+export function consoleExtras(extra: HeliosExtra | null | undefined, now: number): ConsoleExtras | null {
+  if (extra === undefined) return null;
+  const fresh = (at: number | null) => at !== null && now / 1000 - at <= MPPT_FRESH_S;
+  if (extra === null) return {tempC: null, inverter: {label: '--', sub: 'Not read yet', on: false}, acW: null, acSub: 'Not read yet'};
+  const known = now / 1000 - extra.checkedAt <= EXTRA_KNOWN_S, none = known && !extra.hasInverter;
+  const state = extra.hasInverter && extra.inverterState !== null && fresh(extra.inverterAt) ? extra.inverterState : null;
+  const inverter = state !== null
+    ? {label: INVERTER_STATE[state] ?? 'State ' + state, on: true,
+      sub: extra.inverterMode !== null && INVERTER_MODE[extra.inverterMode] ? 'Switch: ' + INVERTER_MODE[extra.inverterMode] : 'Reporting now'}
+    // No inverter on the unit: Victron's console still prints its system state there, which reads "Off".
+    : none ? {label: extra.systemState === 0 && fresh(extra.systemStateAt) ? 'Off' : 'None', sub: 'No inverter on this unit', on: false}
+    : {label: '--', sub: known ? 'Not reported right now' : 'Not read lately', on: false};
+  const acW = extra.acLoad !== null && fresh(extra.acLoadAt) ? Math.round(extra.acLoad) : null;
+  return {
+    tempC: extra.batteryTemp !== null && fresh(extra.batteryTempAt) ? extra.batteryTemp : null,
+    inverter, acW, acSub: acW !== null ? 'AC power in use' : none ? 'No AC power on this unit' : known ? 'Not reported right now' : 'Not read lately',
+  };
+}
+/** "14 °C · 57 °F": Victron's own unit first, then the one the crew reads. */
+export const tempText = (c: number) => Math.round(c) + ' \u00b0C \u00b7 ' + Math.round(c * 9 / 5 + 32) + ' \u00b0F';
 
 export type SolarBar = {from: number; watts: number | null};
 /** Average solar watts for each of the last 24 clock hours, oldest first. An hour with no reading stays blank. */

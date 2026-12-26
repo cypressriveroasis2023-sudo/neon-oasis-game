@@ -8,7 +8,7 @@ import VrmReadOnlyDashboard from './VrmReadOnlyDashboard';
 import { readDashboardPower, shortDate, unitTileSummary } from './vrmReadOnlyModel';
 import { heliosPlacement, placementLabel, victronFleetView, victronNeedsAttention, withMhelpPlacement } from './victronAttention';
 import { canonicalCameraUnit } from './fieldCameraHealth';
-import { mpptLine, readVrmExtras, type HealthNights, type MhelpPlace, type Mppt } from './vrmMppt';
+import { mpptLine, readVrmExtras, type HealthNights, type HeliosExtra, type MhelpPlace, type Mppt } from './vrmMppt';
 import { cloudyWarning, darkSpell, fleetSky, harvestWh, heliosSpots, outlookLine, readSunForecast, sayDay, sunOutlook, type SunDay } from './vrmWeather';
 import { dayPeak, historyFlags, isNightForecastTime, nightLoad, last24h, overnightLow, withoutSun, DD3_BATTERY_WH, batteryFadeLine, batteryHealth, healthLabel, healthReadout, healthTrend, HEALTH_WARN, readVrmHistory, solarVsYesterday, systemLead, tonightBasis, tonightForecast, tonightHeadline, tonightSteps, type HistoryPoint, type Tonight } from './vrmHistory';
 import VrmTechGuide from './VrmTechGuide';
@@ -102,6 +102,8 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
   // Saved Victron history by installation, read separately and best-effort. Absent = no history shown.
   const [history, setHistory] = useState<Map<number, HistoryPoint[]> | null>(null);
   const [mppt, setMppt] = useState<Map<number, Mppt> | null>(null);
+  // Battery temperature, inverter / charger and AC loads for the unit console. Null until the server sends them.
+  const [extras, setExtras] = useState<Map<number, HeliosExtra> | null>(null);
   const mounted = useRef(false);
   const running = useRef(false);
   const request = useRef(0);
@@ -161,10 +163,10 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
       setInventory(items ? items.filter((item): item is {unitNumber?: string} => Boolean(item) && typeof item === 'object') : null);
     }).catch(() => { if (active) setInventory(null); });
     const readHistory = () => { void readVrmHistory().then(units => { if (active && units) setHistory(new Map(units.map(u => [u.installationId, u.points]))); }); };
-    const readMppt = () => { void readVrmExtras().then(extra => { if (!active) return; if (extra.mppt) setMppt(extra.mppt); /* An empty placement answer keeps the last list. */ if (extra.places?.length) setPlaces(extra.places); if (extra.health) setHealthNights(extra.health); }); };
+    const readMppt = () => { void readVrmExtras().then(extra => { if (!active) return; if (extra.mppt) setMppt(extra.mppt); /* An empty placement answer keeps the last list. */ if (extra.places?.length) setPlaces(extra.places); if (extra.health) setHealthNights(extra.health); if (extra.extras) setExtras(extra.extras); }); };
     readHistory(); readMppt();
     const historyTimer = window.setInterval(() => { if (workspaceVisible()) { readHistory(); readMppt(); } }, 15 * 60_000);
-    const dropHistory = () => { setHistory(null); setMppt(null); setPlaces(null); };
+    const dropHistory = () => { setHistory(null); setMppt(null); setPlaces(null); setExtras(null); };
     window.addEventListener('cos-private-data-invalidated', dropHistory);
     const timer = window.setInterval(() => {
       setNow(Date.now());
@@ -423,7 +425,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
       const at = consoleId === null ? -1 : ordered.findIndex(item => item.installationId === consoleId);
       if (at < 0) return null;
       const open = ordered[at], id = open.installationId;
-      return <HeliosConsole key={id} unit={open} rows={power.rows} now={now} points={history?.get(id)} mppt={mppt?.get(id)} placement={place.get(id) ?? 'unknown'}
+      return <HeliosConsole key={id} unit={open} rows={power.rows} now={now} points={history?.get(id)} mppt={mppt?.get(id)} extra={extras ? extras.get(id) ?? null : undefined} placement={place.get(id) ?? 'unknown'}
         tonight={tonight.get(id)} reserve={withoutSun(history?.get(id), now)} health={(h => h ? healthReadout(h) : undefined)(unitHealth(id))}
         notices={attentionAll.filter(item => item.installationId === id && item.name === open.name && item.kind !== 'monitors').map(item => ({kind: item.kind, line: item.line}))}
         index={at} total={ordered.length} onPrev={at > 0 ? () => openUnit(ordered[at - 1].installationId) : undefined}

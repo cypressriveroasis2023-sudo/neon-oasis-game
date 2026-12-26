@@ -63,7 +63,35 @@ export function parseHealth(body: unknown): HealthNights | null {
   }
   return out;
 }
-export async function readVrmExtras(fetcher: typeof fetch = fetch, token?: string | null): Promise<{mppt: Map<number, Mppt> | null; places: MhelpPlace[] | null; health?: HealthNights | null}> {
+/** Battery temperature, inverter / charger state and AC loads for one Helios. Times are epoch seconds. */
+export type HeliosExtra = {
+  checkedAt: number; hasInverter: boolean;
+  batteryTemp: number | null; batteryTempAt: number | null;
+  inverterState: number | null; inverterMode: number | null; inverterAt: number | null;
+  systemState: number | null; systemStateAt: number | null;
+  acLoad: number | null; acLoadAt: number | null;
+};
+/** The `extras` part of the same answer. Null when the server does not send it yet or anything in it is odd. */
+export function parseExtras(body: unknown, now = Date.now()): Map<number, HeliosExtra> | null {
+  const list = (body as {extras?: unknown} | null)?.extras;
+  if (!Array.isArray(list) || list.length > 200) return null;
+  const out = new Map<number, HeliosExtra>(), late = now / 1000 + 300;
+  const pair = (value: number | null | undefined, at: number | null | undefined) => value !== undefined && at !== undefined && (value === null) === (at === null);
+  for (const raw of list) {
+    const u = raw as Record<string, unknown> | null;
+    if (!u || !Number.isSafeInteger(u.installationId) || (u.installationId as number) < 1 || out.has(u.installationId as number) || typeof u.hasInverter !== 'boolean') return null;
+    const checkedAt = num(u.checkedAt, 946684800, late);
+    const e = {batteryTemp: num(u.batteryTemp, -60, 120), batteryTempAt: num(u.batteryTempAt, 946684800, late),
+      inverterState: num(u.inverterState, 0, 600), inverterMode: num(u.inverterMode, 0, 10), inverterAt: num(u.inverterAt, 946684800, late),
+      systemState: num(u.systemState, 0, 600), systemStateAt: num(u.systemStateAt, 946684800, late),
+      acLoad: num(u.acLoad, -300000, 300000), acLoadAt: num(u.acLoadAt, 946684800, late)};
+    if (typeof checkedAt !== 'number' || !pair(e.batteryTemp, e.batteryTempAt) || !pair(e.inverterState, e.inverterAt) || !pair(e.systemState, e.systemStateAt)
+      || !pair(e.acLoad, e.acLoadAt) || e.inverterMode === undefined || e.inverterState === null && e.inverterMode !== null) return null;
+    out.set(u.installationId as number, {checkedAt, hasInverter: u.hasInverter, ...e} as HeliosExtra);
+  }
+  return out;
+}
+export async function readVrmExtras(fetcher: typeof fetch = fetch, token?: string | null): Promise<{mppt: Map<number, Mppt> | null; places: MhelpPlace[] | null; health?: HealthNights | null; extras?: Map<number, HeliosExtra> | null}> {
   try {
     const access = token === undefined ? await readParentAccessToken() : token;
     if (!access) return {mppt: null, places: null};
@@ -71,7 +99,7 @@ export async function readVrmExtras(fetcher: typeof fetch = fetch, token?: strin
       body: JSON.stringify({action: 'read'}), cache: 'no-store'});
     if (!response.ok) return {mppt: null, places: null};
     const body = await response.json();
-    return {mppt: parseMppt(body), places: parsePlacements(body), health: parseHealth(body)};
+    return {mppt: parseMppt(body), places: parsePlacements(body), health: parseHealth(body), extras: parseExtras(body)};
   } catch { return {mppt: null, places: null}; }
 }
 export async function readVrmMppt(fetcher: typeof fetch = fetch, token?: string | null): Promise<Map<number, Mppt> | null> {

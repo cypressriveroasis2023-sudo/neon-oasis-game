@@ -37,7 +37,7 @@ function history(item, endSoc) {
   return {installationId: item.installationId, name: item.name, points: points.map(p => [p[0], Math.max(0, Math.min(100, Math.round((p[1] + shift) * 10) / 10)), p[2], p[3]])};
 }
 
-async function mount(page) {
+async function mount(page, {extras} = {}) {
   const requests = [], json = (route, body, status = 200) => route.fulfill({status, contentType: 'application/json', headers: {'access-control-allow-origin': origin, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'authorization, content-type'}, body: JSON.stringify(body)});
   await page.route('**/*', async route => {
     const url = route.request().url();
@@ -49,6 +49,8 @@ async function mount(page) {
     if (url === mpptUrl) return json(route, {
       units: [{installationId: 3100001, observedAt: Math.floor(NOW / 1000) - 60, yieldToday: 0.62, yieldYesterday: 1.1, peakToday: 310, peakYesterday: 330, panelVolts: 38, errorCode: 0}],
       placements: [{name: 'HELIOS 001', placement: 'FIELD', zip: '77301'}, {name: 'HELIOS 002', placement: 'SHOP', zip: null}, {name: 'HELIOS 003', placement: 'FIELD', zip: '77301'}, {name: 'HELIOS 004', placement: 'FIELD', zip: '77301'}],
+      // Battery temperature, inverter / charger and AC loads: only once the server sends them.
+      ...(extras ? {extras} : {}),
     });
     const request = route.request().postDataJSON(); requests.push(request);
     if (request.method !== 'GET') throw Error('Unexpected write in a read-only test');
@@ -143,4 +145,49 @@ test('No alerts is only said on a current reading, a Victron alarm is listed onc
   await page.keyboard.press('Escape');
   await expect(low).toHaveCount(0);
   await expect(tile(frame, 'HELIOS 003')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('With Victron\'s extra readings: battery temperature, Inverter / charger and AC loads take Victron\'s places', async ({page}, testInfo) => {
+  const S = Math.floor(NOW / 1000), base = {checkedAt: S - 120, batteryTemp: null, batteryTempAt: null, inverterState: null, inverterMode: null, inverterAt: null, systemState: null, systemStateAt: null, acLoad: null, acLoadAt: null};
+  const {frame, requests} = await mount(page, {extras: [
+    // HELIOS 001: no inverter, as Victron's own console shows a Helios. HELIOS 003: an inverter / charger running an AC load.
+    {...base, installationId: 3100001, hasInverter: false, batteryTemp: 14, batteryTempAt: S - 60, systemState: 0, systemStateAt: S - 60},
+    {...base, installationId: 3100003, hasInverter: true, batteryTemp: 21.4, batteryTempAt: S - 60, inverterState: 9, inverterMode: 3, inverterAt: S - 60, acLoad: 120.4, acLoadAt: S - 60},
+  ]});
+  await tile(frame, 'HELIOS 001').click();
+  let box = frame.getByRole('dialog', {name: 'HELIOS 001 power console'});
+  await box.getByRole('tab', {name: 'Overview'}).click();
+  await expect(box.getByRole('article', {name: 'Battery'})).toContainText('14 \u00b0C \u00b7 57 \u00b0F');
+  const inverter = box.getByRole('article', {name: 'Inverter / charger'}), ac = box.getByRole('article', {name: 'AC loads'});
+  await expect(inverter).toContainText('Off'); await expect(inverter).toContainText('No inverter on this unit');
+  await expect(ac).toContainText('--W'); await expect(ac).toContainText('No AC power on this unit');
+  // COS's own two estimates are still there, in a row underneath.
+  const estimates = box.getByRole('group', {name: 'COS estimates'});
+  await expect(estimates.getByRole('article', {name: 'Tonight'})).toBeVisible(); await expect(estimates.getByRole('article', {name: 'Without sun'})).toBeVisible();
+  // Victron's order: Solar on the left, Inverter / charger above the battery, AC loads above DC loads.
+  const at = async name => box.getByRole('article', {name}).evaluate(el => { const r = el.getBoundingClientRect(); return {x: r.left, y: r.top, b: r.bottom}; });
+  const [inv, acAt, batt, dc, night] = [await at('Inverter / charger'), await at('AC loads'), await at('Battery'), await at('DC loads'), await at('Tonight')];
+  expect(Math.abs(inv.x - batt.x)).toBeLessThan(2); expect(inv.b).toBeLessThanOrEqual(batt.y);
+  expect(Math.abs(acAt.x - dc.x)).toBeLessThan(2); expect(acAt.b).toBeLessThanOrEqual(dc.y); expect(night.y).toBeGreaterThanOrEqual(batt.b);
+  const squeezed = await box.locator('.hc-card').evaluateAll(cards => cards.filter(card => card.scrollWidth > card.clientWidth + 1).length);
+  expect(squeezed).toBe(0);
+  const fit = await box.evaluate(el => { const r = el.getBoundingClientRect(); return {right: r.right, bottom: r.bottom, w: innerWidth, h: innerHeight, wide: document.documentElement.scrollWidth}; });
+  expect(fit.right).toBeLessThanOrEqual(fit.w); expect(fit.bottom).toBeLessThanOrEqual(fit.h); expect(fit.wide).toBeLessThanOrEqual(fit.w);
+  await shot(page, testInfo, 'extras-none');
+
+  // The next unit: an inverter / charger that is running.
+  await box.getByRole('button', {name: 'Next unit in console'}).click();
+  box = frame.getByRole('dialog', {name: 'HELIOS 003 power console'});
+  await box.getByRole('tab', {name: 'Overview'}).click();
+  await expect(box.getByRole('article', {name: 'Inverter / charger'})).toContainText('Inverting'); await expect(box.getByRole('article', {name: 'Inverter / charger'})).toContainText('Switch: On');
+  await expect(box.getByRole('article', {name: 'AC loads'})).toContainText('120W'); await expect(box.getByRole('article', {name: 'Battery'})).toContainText('21 \u00b0C \u00b7 71 \u00b0F');
+  await shot(page, testInfo, 'extras-inverter');
+
+  // A unit the reader has not read yet says so instead of showing a made-up "Off".
+  await box.getByRole('button', {name: 'Next unit in console'}).click();
+  box = frame.getByRole('dialog', {name: 'HELIOS 004 power console'});
+  await box.getByRole('tab', {name: 'Overview'}).click();
+  await expect(box.getByRole('article', {name: 'Inverter / charger'})).toContainText('Not read yet');
+  await expect(box.getByRole('article', {name: 'Battery'})).not.toContainText('\u00b0C');
+  expect(requests.every(r => r.method === 'GET')).toBeTruthy();
 });
