@@ -127,7 +127,7 @@ export function firmwareText(raw: unknown, formatted: unknown): string | null {
 }
 export function parseFirmwareRecords(records: unknown, installationId: number, now = Date.now()): FirmwareRow[] {
   if (!Array.isArray(records) || records.length > PAGE_SIZE * MAX_PAGES) throw Error('invalid_response');
-  const found = new Map<string, FirmwareRow & {stamp: number}>(), products = new Map<string, string>();
+  const found = new Map<string, FirmwareRow & {stamp: number}>(), products = new Map<string, string>(), heard = new Set<string>();
   for (const candidate of records) {
     if (!candidate || typeof candidate !== 'object') continue;
     const r = candidate as Record<string, unknown>;
@@ -135,15 +135,17 @@ export function parseFirmwareRecords(records: unknown, installationId: number, n
     if (r.idSite !== installationId || !Object.hasOwn(FIRMWARE_PATHS, service)) continue;
     if (!Number.isSafeInteger(r.instance) || Number(r.instance) < 0 || Number(r.instance) > 1000) continue;
     const key = service + '|' + r.instance, stamp = Number(r.timestamp) * 1000;
+    if (!Number.isFinite(stamp) || stamp < Date.UTC(2000, 0, 1) || stamp > now + 300000) continue;
+    if (now - stamp <= EXTRA_SERVICE_AGE_MS) heard.add(key);
     if (r.dbusPath === '/ProductId') { const id = plain(r.rawValue); if (id) products.set(key, id); continue; }
     if (r.dbusPath !== FIRMWARE_PATHS[service]) continue;
-    // A device that has not reported in two days may be gone; its old version is not shown as current.
-    if (!Number.isFinite(stamp) || stamp > now + 300000 || now - stamp > EXTRA_SERVICE_AGE_MS) continue;
     const version = firmwareText(r.rawValue, r.formattedValue), prior = found.get(key);
     if (!version || prior && prior.stamp >= stamp) continue;
     found.set(key, {installationId, service, instance: Number(r.instance), version, product: null, observedAt: new Date(stamp).toISOString(), stamp});
   }
-  return [...found.entries()].map(([key, {stamp: _stamp, ...row}]) => ({...row, product: products.get(key) ?? null}))
+  // Victron stamps a version once, when the hub starts, so an old stamp is normal. A device is left out only
+  // when nothing at all has come from it in two days: it may be gone, and its version is not shown as current.
+  return [...found.entries()].filter(([key]) => heard.has(key)).map(([key, {stamp: _stamp, ...row}]) => ({...row, product: products.get(key) ?? null}))
     .sort((a, b) => (a.service < b.service ? -1 : a.service > b.service ? 1 : 0) || a.instance - b.instance).slice(0, 20);
 }
 

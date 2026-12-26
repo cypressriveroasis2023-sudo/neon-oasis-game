@@ -107,6 +107,18 @@ test('firmware: Victron\'s printed version when it reads like one, else the raw 
   assert.deepEqual(Object.keys(rows[0]).sort(), ['installationId', 'instance', 'observedAt', 'product', 'service', 'version']);
 });
 
+test('firmware: an old stamp on the version is normal; the device is left out only when nothing comes from it', () => {
+  // As live on 26 Dec 2026: the version is stamped when the hub starts, while readings keep arriving.
+  const old = {timestamp: T - 40 * 86400}, rows = parseFirmwareRecords([
+    rec('solarcharger', '/FirmwareVersion', 372, {instance: 277, formattedValue: 'v1.74', ...old}), rec('solarcharger', '/ProductId', 41056, {instance: 277, ...old}),
+    rec('solarcharger', '/Pv/V', 68.4, {instance: 277}),
+    rec('battery', '/FirmwareVersion', 1043, {instance: 278, formattedValue: 'v4.13', ...old}), rec('battery', '/Soc', 80, {instance: 278, timestamp: T - 3 * 86400}),
+    rec('battery', '/Soc', 80, {instance: 512}),                                     // reporting, with no version
+  ], 7001, NOW);
+  assert.deepEqual(rows.map(r => [r.service, r.instance, r.version, r.product, r.observedAt]),
+    [['solarcharger', 277, 'v1.74', '41056', new Date(old.timestamp * 1000).toISOString()]]);
+});
+
 async function database() {
   const db = new PGlite();
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;

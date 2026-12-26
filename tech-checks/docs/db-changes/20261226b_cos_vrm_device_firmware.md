@@ -4,7 +4,13 @@ James, 26 Dec 10:52 AM CT: "What about firmware updates and other settings. How 
 will take to charge up the batteries?" He chose A (10:56 AM): a "Full by" line on each unit and each device's
 firmware version on Details, both read only; firmware updates stay a step in VRM.
 
-**Status: a PR. SQL NOT applied, functions NOT redeployed, not merged. Each live step needs James's go.**
+**Status: server side LIVE 26 Dec 2026 on James's "A" (12:09 PM CT): migration `cos_vrm_device_firmware_v1`, then both
+functions redeployed as pinned loaders. The screen merges after #1031 and when its own `verify` passes.**
+
+**Found on the first live read (18:22 UTC) and fixed the same day:** only HELIOS 012 and 020 came back, because the reader
+dropped a version whose own stamp was over two days old. Victron stamps a version once, when the hub starts. A device is now
+left out only when nothing at all has come from it in two days. The hub's own version is not in Victron's feed
+(`platform` carries only `/Firmware/Installed/ImageType`), so no hub line shows.
 It sits on top of #1031 (battery temperature, Inverter / charger, AC loads), whose SQL and functions are live.
 
 ## 1. Full by (screen only)
