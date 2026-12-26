@@ -61,6 +61,6 @@ test('Jobs and POs is a More tool with its own address; techs reach My work from
   const fn = read('../../supabase/functions/cos-work-desk/desk.ts') + read('../../supabase/functions/cos-work-desk/index.ts');
   assert.deepEqual([...new Set([...fn.matchAll(/\.from\("([a-z_]+)"\)/g)].map(m => m[1]))].sort(), ['cos_it_job_reports', 'cos_it_jobs', 'cos_po_requests', 'profiles']);
   assert.deepEqual([...new Set([...fn.matchAll(/\.from\("profiles"\)\.(\w+)/g)].map(m => m[1]))], ['select']);
-  assert.deepEqual([...fn.matchAll(/\.rpc\("([a-z0-9_]+)"/g)].map(m => m[1]), ['cos_po_decide_v1']);
+  assert.deepEqual([...fn.matchAll(/\.rpc\("([a-z0-9_]+)"/g)].map(m => m[1]), ['cos_down_jobs_mhelp_v1', 'cos_po_decide_v1']);
   assert.doesNotMatch(fn, /gmail|googleapis|smtp|ramp\.com|net\.http_post/i);
 });
