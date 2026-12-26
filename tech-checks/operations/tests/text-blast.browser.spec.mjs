@@ -7,7 +7,7 @@ const origin='http://127.0.0.1:4173';
 const owner={authorized:true,legacyOwner:true,role:'Owner',name:'Synthetic Owner',productionOwnerUserId:'11111111-1111-4111-8111-111111111111',features:{fleetAccess:true,unitTracker:true,vrmRead:true,fleetPlacementEdit:false,fieldLocationVerification:false}};
 
 async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true,more={}}={}){
-  const state={errors:[],calls:[],staff:[],other:[],off:new Set([H('b')]),replies:over.replies?structuredClone(over.replies):null};
+  const state={errors:[],calls:[],staff:[],staffReplies:[],other:[],off:new Set([H('b')]),replies:over.replies?structuredClone(over.replies):null};
   page.on('pageerror',error=>state.errors.push(error.message));
   await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());
@@ -17,8 +17,10 @@ async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true
     if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
     if(url.pathname.endsWith('/functions/v1/cos-staff-text')){
       const b=request.postDataJSON();state.staff.push(b);
-      const data={ok:true,ready:true,quiet:false,recipients:[{key:'sample_tech',name:'Sample Technician',last4:'0123'}],recent:[]};
+      const data={ok:true,ready:true,officeReady:true,replyReady:true,quiet:false,recipients:[{key:'sample_tech',name:'Sample Technician',last4:'0123'}],recent:[]};
       if(b.action==='setup')return route.fulfill({headers,json:data});
+      if(b.action==='inbox')return route.fulfill({headers,json:{ok:true,replies:state.staffReplies}});
+      if(b.action==='handled'){const row=state.staffReplies.find(r=>r.id===b.event);if(row)row.handled_at='2026-12-23T17:00:00Z';return route.fulfill({headers,json:{ok:true,handled:!!row}});}
       if(b.action==='send')return route.fulfill({headers,json:{...data,result:{state:'unknown'},recent:[{id:b.request,name:'Sample Technician',last4:'0123',kind:b.kind,reference:b.reference,state:'unknown',at:'2026-12-23T16:00:00Z'}]}});
       return route.abort('blockedbyclient');
     }
@@ -342,4 +344,15 @@ test('staff reminder uses separate owner-only route, shows preview, requires con
  expect(state.calls.filter(c=>c.action==='send')).toHaveLength(0);
  await fits(app);
  expect(state.errors).toEqual([]);
+});
+
+test('staff reply is private evidence; exact matched record and unmatched replies stay distinct',async({page})=>{
+ const {app,state}=await mount(page);
+ state.staffReplies=[{id:'sample-reply-1',name:'Sample Technician',last4:'0123',kind:'swap',reference:'23456',state:'threaded',body:'Added plate photos',received_at:'2026-12-23T16:00:00Z',handled_at:null},{id:'sample-reply-2',name:'Sample Technician',last4:'0123',kind:null,reference:null,state:'unthreaded',body:'Done',received_at:'2026-12-23T16:01:00Z',handled_at:null}];
+ const panel=app.getByRole('region',{name:'Staff reminders'});await panel.getByRole('button',{name:'Open staff reminders'}).click();
+ const row=panel.locator('.staff-text-audit li').filter({hasText:'Added plate photos'});
+ await expect(row).toContainText('Swap job 23456');await expect(panel.locator('.staff-text-audit li').filter({hasText:'Unthreaded'})).toContainText('Needs exact record review');
+ await row.getByRole('button',{name:'Mark reviewed'}).click();await expect(row).toContainText('Reviewed');
+ expect(state.staff.filter(c=>c.action==='handled')).toEqual([{action:'handled',event:'sample-reply-1'}]);expect(state.calls.filter(c=>c.action==='send')).toEqual([]);
+ await fits(app);expect(state.errors).toEqual([]);
 });
