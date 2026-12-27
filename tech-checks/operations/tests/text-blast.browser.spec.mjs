@@ -7,7 +7,7 @@ const origin='http://127.0.0.1:4173';
 const owner={authorized:true,legacyOwner:true,role:'Owner',name:'Synthetic Owner',productionOwnerUserId:'11111111-1111-4111-8111-111111111111',features:{fleetAccess:true,unitTracker:true,vrmRead:true,fleetPlacementEdit:false,fieldLocationVerification:false}};
 
 async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true,more={}}={}){
-  const state={errors:[],calls:[],staff:[],staffReplies:[],other:[],off:new Set([H('b')]),replies:over.replies?structuredClone(over.replies):null};
+  const state={errors:[],calls:[],staff:[],staffReplies:[],staffEnrolled:over.staffEnrolled??false,other:[],off:new Set([H('b')]),replies:over.replies?structuredClone(over.replies):null};
   page.on('pageerror',error=>state.errors.push(error.message));
   await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());
@@ -17,10 +17,14 @@ async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true
     if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
     if(url.pathname.endsWith('/functions/v1/cos-staff-text')){
       const b=request.postDataJSON();state.staff.push(b);
-      const data={ok:true,ready:true,officeReady:true,replyReady:true,quiet:false,recipients:[{key:'sample_tech',name:'Sample Technician',last4:'0123'}],recent:[]};
+      const data={ok:true,ready:!over.staffTestMode,officeReady:true,replyReady:true,testMode:!!over.staffTestMode,testReady:!!over.staffTestMode,intakeEnabled:!!over.staffIntake,intakeReady:!!over.staffIntake,quiet:false,recipients:[{key:'sample_tech',name:'Sample Technician',last4:'0123',...(over.staffIntake?{enrolled:state.staffEnrolled}:{})}],recent:[]};
       if(b.action==='setup')return route.fulfill({headers,json:data});
       if(b.action==='inbox')return route.fulfill({headers,json:{ok:true,replies:state.staffReplies}});
+      if(b.action==='enroll'){state.staffEnrolled=true;return route.fulfill({headers,json:{ok:true,enrolled:true}});}
+      if(b.action==='review_case'){const row=state.staffReplies.find(r=>r.id===b.event);if(row){row.reviews??=[];row.reviews.unshift({id:row.reviews.length+1,actor:'11111111-1111-4111-8111-111111111111',created_at:'2026-12-23T17:00:00Z',status:b.status,record_kind:b.kind,record_ref:b.reference,note:b.note});}return route.fulfill({headers,json:{ok:true,saved:!!row}});}
+
       if(b.action==='handled'){const row=state.staffReplies.find(r=>r.id===b.event);if(row)row.handled_at='2026-12-23T17:00:00Z';return route.fulfill({headers,json:{ok:true,handled:!!row}});}
+      if(b.action==='test_welcome')return route.fulfill({headers,json:{...data,result:{state:'sent'}}});
       if(b.action==='send')return route.fulfill({headers,json:{...data,result:{state:'unknown'},recent:[{id:b.request,name:'Sample Technician',last4:'0123',kind:b.kind,reference:b.reference,state:'unknown',at:'2026-12-23T16:00:00Z'}]}});
       return route.abort('blockedbyclient');
     }
@@ -348,11 +352,38 @@ test('staff reminder uses separate owner-only route, shows preview, requires con
 
 test('staff reply is private evidence; exact matched record and unmatched replies stay distinct',async({page})=>{
  const {app,state}=await mount(page);
- state.staffReplies=[{id:'sample-reply-1',name:'Sample Technician',last4:'0123',kind:'swap',reference:'23456',state:'threaded',body:'Added plate photos',received_at:'2026-12-23T16:00:00Z',handled_at:null},{id:'sample-reply-2',name:'Sample Technician',last4:'0123',kind:null,reference:null,state:'unthreaded',body:'Done',received_at:'2026-12-23T16:01:00Z',handled_at:null}];
+ state.staffReplies=[{id:'sample-reply-1',name:'Sample Technician',last4:'0123',kind:'swap',reference:'23456',state:'threaded',body:'Added plate photos',received_at:'2026-12-23T16:00:00Z',handled_at:null},{id:'sample-reply-2',name:'Sample Technician',last4:'0123',kind:null,reference:null,state:'unthreaded',body:'Done',received_at:'2026-12-23T16:01:00Z',handled_at:null},{id:'sample-new-1',name:'Sample Technician',last4:'0123',kind:null,reference:null,state:'new_request',body:'Need a PO',received_at:'2026-12-23T16:02:00Z',handled_at:null},{id:'sample-new-2',name:'Sample Technician',last4:'0123',kind:null,reference:null,state:'new_request',body:'DONE',received_at:'2026-12-23T16:03:00Z',handled_at:null}];
  const panel=app.getByRole('region',{name:'Staff reminders'});await panel.getByRole('button',{name:'Open staff reminders'}).click();
  const row=panel.locator('.staff-text-audit li').filter({hasText:'Added plate photos'});
- await expect(row).toContainText('Swap job 23456');await expect(panel.locator('.staff-text-audit li').filter({hasText:'Unthreaded'})).toContainText('Needs exact record review');
+ await expect(row).toContainText('Swap job 23456');await expect(panel.locator('.staff-text-audit li').filter({hasText:'Unthreaded'})).toContainText('Needs exact record review');await expect(panel.locator('.staff-text-audit li').filter({hasText:'Need a PO'})).toContainText('New unlinked request');await expect(panel.locator('.staff-text-audit li').filter({hasText:'Staff-reported DONE'})).toContainText('context not verified');
  await row.getByRole('button',{name:'Mark reviewed'}).click();await expect(row).toContainText('Reviewed');
  expect(state.staff.filter(c=>c.action==='handled')).toEqual([{action:'handled',event:'sample-reply-1'}]);expect(state.calls.filter(c=>c.action==='send')).toEqual([]);
  await fits(app);expect(state.errors).toEqual([]);
+});
+
+test('private intake enrollment sends no text and unlinked PO question needs a reviewed disposition',async({page})=>{
+ const {app,state}=await mount(page,{over:{staffIntake:true,staffEnrolled:false}});
+ state.staffReplies=[{id:'fresh-po',name:'Sample Technician',last4:'0123',kind:null,reference:null,state:'new_request',body:'Need a PO for parts',received_at:'2026-12-23T16:02:00Z',handled_at:null,reviews:[]}];
+ const panel=app.getByRole('region',{name:'Staff reminders'});await panel.getByRole('button',{name:'Open staff reminders'}).click();await panel.getByLabel('Assigned technician').selectOption('sample_tech');
+ await panel.getByRole('button',{name:'Verify staff intake enrollment'}).click();expect(state.staff.filter(c=>c.action==='enroll')).toEqual([]);
+ await panel.getByRole('button',{name:'Confirm enrollment for Sample Technician · ends 0123'}).click();await expect(panel.locator('.tbd-say')).toContainText('No text sent');
+ expect(state.staff.filter(c=>c.action==='enroll')).toEqual([{action:'enroll',staff:'sample_tech'}]);
+ const row=panel.locator('.staff-text-audit li').filter({hasText:'Need a PO for parts'});await expect(row).toContainText('New unlinked request');await expect(row.getByRole('button',{name:'Mark reviewed'})).toBeDisabled();
+ await row.getByRole('button',{name:'Add reviewed disposition'}).click();await row.getByLabel('Review status').selectOption('blocked');await row.getByLabel('Verified record type').selectOption('po');await row.getByLabel('Verified record reference').fill('PO123');await row.getByLabel('Verified action or blocker').fill('Awaiting verified vendor quote');
+ await row.getByRole('button',{name:'Save reviewed disposition'}).click();await expect(row).toContainText('Awaiting verified vendor quote');await expect(row).toContainText('Blocked · PO PO123');
+ await row.getByRole('button',{name:'Mark reviewed'}).click();await expect(row).toContainText('Reviewed');
+ expect(state.staff.filter(c=>c.action==='review_case')).toHaveLength(1);expect(state.staff.find(c=>c.action==='review_case')).toMatchObject({event:'fresh-po',status:'blocked',kind:'po',reference:'PO123',note:'Awaiting verified vendor quote'});
+ expect(state.staff.filter(c=>c.action==='send')).toEqual([]);expect(state.calls.filter(c=>c.action==='send')).toEqual([]);expect(state.errors).toEqual([]);
+ await fits(app);
+});
+
+test('owner-only test welcome requires a separate confirmation and keeps ordinary staff send disabled',async({page})=>{
+ const {app,state}=await mount(page,{over:{staffIntake:true,staffEnrolled:true,staffTestMode:true}});
+ const panel=app.getByRole('region',{name:'Staff reminders'});await panel.getByRole('button',{name:'Open staff reminders'}).click();
+ await expect(panel.getByLabel('Owner test welcome preview')).toContainText('Cameras Onsite Support Contact: TEST ONLY.');
+ await expect(panel.getByRole('button',{name:'Send staff reminder'})).toBeDisabled();
+ await panel.getByRole('button',{name:'Send owner-only test welcome'}).click();expect(state.staff.filter(c=>c.action==='test_welcome')).toEqual([]);
+ await panel.getByRole('button',{name:'Confirm owner-only test welcome'}).click();await expect(panel.locator('.tbd-say')).toHaveText('Accepted by Dialpad');
+ const calls=state.staff.filter(c=>c.action==='test_welcome');expect(calls).toHaveLength(1);expect(Object.keys(calls[0]).sort()).toEqual(['action','request']);expect(state.staff.filter(c=>c.action==='send')).toEqual([]);expect(state.calls.filter(c=>c.action==='send')).toEqual([]);expect(state.errors).toEqual([]);
+ await fits(app);
 });
