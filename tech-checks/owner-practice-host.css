@@ -1,0 +1,18 @@
+.cos-owner-practice{width:min(680px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #aa3240;border-radius:15px;background:#10151d;color:#f7f3ea;box-shadow:0 18px 50px #000a;overscroll-behavior:contain;overflow:auto;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.cos-owner-practice::backdrop{background:#000b}
+.cos-owner-practice .practice-header{padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #70313a}
+.cos-owner-practice h2{font-size:1.25rem;margin:0}
+.cos-owner-practice .practice-warning{color:#f4c66b;background:#43212a;padding:12px 16px;font-weight:700;margin:0;font-size:.9rem}
+.cos-owner-practice .practice-body{padding:16px}
+.cos-owner-practice .practice-body small{color:#f4c66b;font-weight:700;overflow-wrap:anywhere}
+.cos-owner-practice .practice-body h3{font-size:1.3rem;margin:10px 0}
+.cos-owner-practice .practice-check,.cos-owner-practice .practice-value{background:#212a37;padding:10px;border-radius:8px;display:flex;align-items:flex-start;gap:11px;margin:8px 0;color:white;font-size:1rem;line-height:1.35}
+.cos-owner-practice .practice-value{flex-direction:column}
+.cos-owner-practice input[type=checkbox]{width:22px;height:22px;flex:0 0 22px;accent-color:#c92f43}
+.cos-owner-practice input:not([type=checkbox]){background:#10151d;color:white;border:1px solid #8496a7;border-radius:6px;padding:8px;max-width:100%;font-size:1rem}
+.cos-owner-practice button{padding:12px;border:1px solid #8496a7;background:#263444;color:#fff;border-radius:8px;min-height:44px;font-weight:700;white-space:normal;cursor:pointer}
+.cos-owner-practice .practice-primary{background:#a62638;border-color:#c84859;width:100%;margin-top:8px}
+.cos-owner-practice .practice-error{color:#ff9e9f;font-weight:700}
+.cos-owner-practice .practice-error:empty{display:none}
+
+.cos-owner-practice .practice-logo{width:min(190px,100%);height:auto;display:block;margin-bottom:8px}
