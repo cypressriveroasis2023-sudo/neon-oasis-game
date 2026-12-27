@@ -42,6 +42,9 @@ const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABAS
 const ADMIN = 'https://api.admin.watchful.cloud/', TENANT = 'fa90f66b-5a94-4dbd-a26e-ff892de0633e', CUSTOMER = '2d635ff8-7d20-40be-a497-be09c7a635ab';
 const DIALPAD = 'https://dialpad.com/api/v2/';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io']);
+const ownerPilotMode = () => Deno.env.get('COS_STAFF_OWNER_TEST_ENABLED') === 'true';
+const PILOT_MARK = 'COS OWNER-ONLY PILOT: ';
+const pilotConfig = (s: {on_by?:unknown} | null) => typeof s?.on_by==='string' && s.on_by.startsWith(PILOT_MARK);
 const dialpadKey = () => (Deno.env.get('DIALPAD_API_KEY') ?? '').trim();
 let lastTest = 0;
 
@@ -111,7 +114,7 @@ async function sites(): Promise<{ id: string; name: string }[]> {
 }
 
 /** Dialpad, fenced: GET numbers, POST sms, and making or removing COS's own webhook and incoming-SMS subscription. */
-const DIALPAD_PATHS = /^(GET numbers|POST sms|POST webhooks|DELETE webhooks\/\d{1,24}|POST subscriptions\/sms|DELETE subscriptions\/sms\/\d{1,24})$/;
+const DIALPAD_PATHS = /^(GET numbers|GET webhooks|POST sms|POST webhooks|DELETE webhooks\/\d{1,24}|POST subscriptions\/sms|DELETE subscriptions\/sms\/\d{1,24})$/;
 async function dialpad(method: 'GET' | 'POST' | 'DELETE', path: string, query = '', body?: unknown): Promise<Response> {
   const key = dialpadKey();
   if (!key) throw new Error('no key');
@@ -164,7 +167,7 @@ async function campaign(request: Request, ask: Extract<ReturnType<typeof readReq
   // Reply reading. A customer is told they can answer by text only once a reply has arrived WITH its words (proven);
   // a practice, on the Owner's own phone, says so as soon as reply reading is on, which is how it gets proven.
   const rs = ask.label ? await rpc('cos_text_reply_settings_v1', {}).catch(() => null) : null;
-  const replyOn = rs?.enabled === true, replyProven = replyOn && !!rs?.proven_at;
+  const replyOn = !ownerPilotMode() && !pilotConfig(rs) && rs?.enabled === true, replyProven = replyOn && !!rs?.proven_at;
   const asked = (person: { hash: string; number: string; name?: string }, sites: { label: string }[], practice: boolean) => !ask.label ? null
     : rpc('cos_text_reply_asks_v1', { p_rows: sites.map((s) => ({ hash: person.hash, last4: person.number.slice(-4), name: person.name ?? '', label: ask.label, site: s.label, sites: sites.length, practice })) }).catch(() => null);
   if (ask.test) {
@@ -272,11 +275,20 @@ async function inbound(request: Request): Promise<Response> {
   if (settings?.enabled !== true) return ack({ ok: true, ignored: true });
   // A separate feature flag keeps existing customer behavior unchanged until reviewed staff intake is deployed.
   const staffEnabled=Deno.env.get('COS_STAFF_REPLIES_ENABLED')==='true'&&campaignLine()===CAMPAIGN_FROM;
+  // Commissioning may temporarily turn on the provider subscription, which must not turn on customer processing.
+  // Ignore other numbers before hashing/claiming or reading a customer reply. An unknown owner enrollment is held.
+  const pilot=ownerPilotMode()||pilotConfig(settings);
+  if(pilot){
+    if(!pilotConfig(settings)||!ownerPilotMode()||!staffEnabled||Deno.env.get('COS_STAFF_INTAKE_ENABLED')!=='true')return ack({error:'unavailable'},503);
+    const target=await testNumber();
+    if(!target)return ack({error:'unavailable'},503);
+    if(event.from!==target)return ack({ok:true,ignored:true});
+  }
   if(staffEnabled&&(typeof verified?.id==='number'&&!Number.isSafeInteger(verified.id)||String(verified?.id??'')!==event.id||Array.isArray(verified?.to_number)&&verified.to_number.length!==1))return ack({error:'unavailable'},503);
   const staff = await routeStaffReply(event,campaignLine(),staffEnabled,hashOf,
     args=>rpc(Deno.env.get('COS_STAFF_INTAKE_ENABLED')==='true'?'cos_staff_reply_claim_v2':'cos_staff_reply_claim_v1',args));
   if(staff==='staff')return ack({ok:true});
-  if(staff==='unavailable')return ack({error:'unavailable'},503);
+  if(staff==='unavailable'||pilot)return ack({error:'unavailable'},503);
   const hash = await hashOf(event.from), last4 = event.from.slice(-4);
   let id: unknown;
   try { id = await rpc('cos_text_reply_claim_v1', { p_event: event.id, p_hash: hash, p_last4: last4, p_line4: event.to ? event.to.slice(-4) : null, p_body: event.text }); } catch { return ack({ error: 'unavailable' }, 503); }
@@ -318,29 +330,68 @@ async function dropHook(settings: { webhook_id?: unknown; subscription_id?: unkn
   if (sub) await dialpad('DELETE', 'subscriptions/sms/' + sub).then((r) => r.body?.cancel(), () => null);
   if (hook) await dialpad('DELETE', 'webhooks/' + hook).then((r) => r.body?.cancel(), () => null);
 }
-/** Turns reply reading on: a new signing secret, a webhook at Dialpad that posts to /inbound, and a subscription to incoming texts. */
-async function repliesOn(name: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!dialpadKey()) return { ok: false, error: 'The Dialpad key is not on COS yet.' };
-  if (!URL_.startsWith('https://')) return { ok: false, error: 'COS has no public address for Dialpad to post to.' };
-  await dropHook(await rpc('cos_text_reply_settings_v1', {}).catch(() => null));
-  const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const hook = await dialpad('POST', 'webhooks', '', { hook_url: URL_ + '/functions/v1/cos-text-blast/inbound', secret });
-  if (!hook.ok) return { ok: false, error: `Dialpad answered ${hook.status} when asked for the webhook: ${await said(hook)}`.slice(0, 220) };
-  const hookId = dialpadId(await hook.text());
-  if (!hookId) return { ok: false, error: 'Dialpad made the webhook but did not say its id.' };
-  // Ask Dialpad for the office line's incoming texts only, when it says who that line belongs to. Either way /inbound
-  // drops a text that was not sent to that line.
-  let target: { type: string; id: string } | null = null;
+/** Locate the exact Dialpad office-line target; never substitute the company-wide target in owner-only mode. */
+async function replyLineTarget():Promise<{type:string;id:string}|null>{
   try {
-    for (let page = 0, cursor = ''; page < 6 && !target; page += 1) {
-      const r = await dialpad('GET', 'numbers', '?limit=200' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      if (!r.ok) break;
-      const text = await r.text();
-      target = lineTarget(text, campaignLine());
-      cursor = /"cursor"\s*:\s*"([^"]{1,400})"/.exec(text)?.[1] ?? '';
-      if (!cursor) break;
+    for(let page=0,cursor='';page<6;page+=1){
+      const r=await dialpad('GET','numbers','?limit=200'+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+      if(!r.ok)break;
+      const text=await r.text(),target=lineTarget(text,campaignLine());
+      if(target)return target;
+      cursor=/"cursor"\s*:\s*"([^"]{1,400})"/.exec(text)?.[1]??'';
+      if(!cursor)break;
     }
-  } catch { /* the whole company's texts, filtered at /inbound */ }
+  }catch{}
+  return null;
+}
+/** Read-only complete discovery of existing COS callback; fail closed on incomplete or ambiguous provider listing. */
+async function noExistingReplyHook():Promise<boolean>{
+  try{
+    const expected=URL_+'/functions/v1/cos-text-blast/inbound';
+    for(let page=0,cursor='';page<6;page+=1){
+      const r=await dialpad('GET','webhooks',cursor?'?cursor='+encodeURIComponent(cursor):'');
+      if(!r.ok)return false;
+      const data=await r.json();
+      if(!data||!(Array.isArray(data.items)||data.items===null))return false;
+      for(const hook of data.items??[]){
+        if(typeof hook?.hook_url!=='string')return false;
+        if(hook.hook_url.replace(/\/+$/,'')===expected.replace(/\/+$/,''))return false;
+      }
+      if(data.cursor===null||data.cursor==='')return true;
+      if(typeof data.cursor!=='string'||data.cursor===cursor)return false;
+      cursor=data.cursor;
+    }
+  }catch{}
+  return false;
+}
+/** Existing reply setup; owner-only commissioning refuses an existing subscription or a company-wide fallback. */
+async function repliesOn(name:string,actor:string):Promise<{ok:true}|{ok:false;error:string}>{
+  if(!dialpadKey())return {ok:false,error:'The Dialpad key is not on COS yet.'};
+  if(!URL_.startsWith('https://'))return {ok:false,error:'COS has no public address for Dialpad to post to.'};
+  const settings=await rpc('cos_text_reply_settings_v1',{}).catch(()=>null);
+  const pilot=ownerPilotMode();
+  let target:{type:string;id:string}|null=null;
+  if(pilot){
+    if(Deno.env.get('COS_STAFF_REPLIES_ENABLED')!=='true'||Deno.env.get('COS_STAFF_INTAKE_ENABLED')!=='true'||campaignLine()!==CAMPAIGN_FROM)
+      return {ok:false,error:'Owner-only commissioning flags and exact office line are required.'};
+    if(settings?.enabled!==false||settings.webhook_id!=null||settings.subscription_id!=null)
+      return {ok:false,error:'Existing reply configuration cannot be changed by this pilot.'};
+    const number=await testNumber();
+    if(!number||await rpc('cos_staff_owner_test_ready_v1',{p_actor:actor,p_phone:number,p_hash:await hashOf(number)}).catch(()=>false)!==true)
+      return {ok:false,error:'Only the independently verified and enrolled owner test number may commission replies.'};
+    target=await replyLineTarget();
+    if(!target)return {ok:false,error:'Exact Dialpad office-line target could not be verified. No subscription created.'};
+    if(!await noExistingReplyHook())return {ok:false,error:'Existing COS webhook or incomplete provider discovery. No new subscription created.'};
+  }else {
+    if(pilotConfig(settings))return {ok:false,error:'Turn off the prior Owner test subscription before enabling normal customer replies.'};
+    await dropHook(settings);
+  }
+  const secret=[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const hook=await dialpad('POST','webhooks','',{hook_url:URL_+'/functions/v1/cos-text-blast/inbound',secret});
+  if(!hook.ok)return {ok:false,error:`Dialpad answered ${hook.status} when asked for the webhook: ${await said(hook)}`.slice(0,220)};
+  const hookId=dialpadId(await hook.text());
+  if(!hookId)return {ok:false,error:'Dialpad made the webhook but did not say its id. Review provider configuration before retrying.'};
+  if(!pilot)target=await replyLineTarget();
   const sub = await dialpad('POST', 'subscriptions/sms', '', `{"direction":"inbound","enabled":true,"endpoint_id":${hookId}${target ? `,"target_type":"${target.type}","target_id":${target.id}` : ''}}`);
   const subBody = sub.ok ? await sub.text() : '', subId = dialpadId(subBody);
   if (!sub.ok || !subId) {
@@ -348,7 +399,7 @@ async function repliesOn(name: string): Promise<{ ok: true } | { ok: false; erro
     await dropHook({ webhook_id: hookId });
     return { ok: false, error: `Dialpad ${why}. Reply reading is still off.`.slice(0, 220) };
   }
-  const set = await rpc('cos_text_reply_settings_set_v1', { p_enabled: true, p_webhook: hookId, p_subscription: subId, p_secret: secret, p_name: name }).catch(() => null);
+  const set = await rpc('cos_text_reply_settings_set_v1', { p_enabled: true, p_webhook: hookId, p_subscription: subId, p_secret: secret, p_name: pilot ? (PILOT_MARK+name).slice(0,80) : name }).catch(() => null);
   if (set?.ok !== true) { await dropHook({ webhook_id: hookId, subscription_id: subId }); return { ok: false, error: 'COS could not save the setting. Reply reading is still off.' }; }
   return { ok: true };
 }
@@ -398,7 +449,7 @@ Deno.serve(async (request) => {
       return reply(request, { ok: true, done: done === true, replies: await rpc('cos_text_replies_v1', {}) });
     }
     if (ask.action === 'replies_on') {
-      const on = await repliesOn(who.p_name);
+      const on = await repliesOn(who.p_name,who.p_actor);
       return on.ok ? reply(request, { ok: true, replies: await rpc('cos_text_replies_v1', {}) }) : reply(request, { error: on.error }, 409);
     }
     if (ask.action === 'replies_off') {
