@@ -31,7 +31,14 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const viewAsTag='      <script src="./view-as/session.js?v=view-as-20261223"></script>\n';
   assert.equal(html.split(viewAsTag).length-1,1);
   assert.ok(html.indexOf('supabase-js@2')<html.indexOf(viewAsTag)&&html.indexOf(viewAsTag)<html.indexOf('./app.js?v='));
-  const originalHost=html.replace(fastTag,'').replace(viewAsTag,'').replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=one-tap-20261224"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
+  // Reviewed isolated Owner practice extension: exactly one stylesheet and module, after the normal Owner transfer host.
+  // The unchanged historical baseline still rejects any alteration to existing scripts.
+  const ownerPracticeTag='    <script type="module" src="./owner-practice-host.js?v=owner-practice-20261227"></script>\n';
+  const ownerPracticeStyle='    <link rel="stylesheet" href="./owner-practice-host.css?v=owner-practice-20261227">\n';
+  assert.equal(html.split(ownerPracticeTag).length-1,1);
+  assert.equal(html.split(ownerPracticeStyle).length-1,1);
+  assert.ok(html.indexOf(ownerHostTag)<html.indexOf(ownerPracticeStyle)&&html.indexOf(ownerPracticeStyle)<html.indexOf(ownerPracticeTag));
+  const originalHost=html.replace(ownerPracticeTag,'').replace(ownerPracticeStyle,'').replace(fastTag,'').replace(viewAsTag,'').replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=one-tap-20261224"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
   assert.equal(html.split('verified-it-fleet-host.js?v=sd-report-links-20261221').length-1,1);
