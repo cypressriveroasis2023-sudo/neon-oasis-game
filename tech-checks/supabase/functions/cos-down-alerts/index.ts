@@ -57,5 +57,12 @@ Deno.serve(async request => {
     const r = await db.rpc('cos_restarts_recent_v1', { p_hours: 48 });
     if (!r.error && Array.isArray(r.data) && data && typeof data === 'object') (data as Record<string, unknown>).restarts = r.data;
   } catch { /* alerts without restarts */ }
+  // The legacy customer mailer may be off. Read the independent exact-field coverage guard.
+  // No access changes, writes, customer messages or status overrides.
+  try {
+    const r = await db.rpc('cos_field_coverage_v1');
+    const scan = await db.rpc('cos_field_coverage_scan_status_v1');
+    (data as Record<string, unknown>).coverage = !r.error && r.data?.contract === 'COS_FIELD_COVERAGE_V1' ? {...r.data,scan:!scan.error?scan.data:null} : null;
+  } catch { (data as Record<string, unknown>).coverage = null; }
   return reply(request, data);
 });

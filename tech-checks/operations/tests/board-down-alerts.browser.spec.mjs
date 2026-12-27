@@ -136,3 +136,23 @@ test('paused watch cannot resurrect old outages: exact Product IDs bridge HDC2 n
  expect(text).not.toContain('Customer emailed (dry run)');
  expect(state.errors).toEqual([]);
 });
+
+test('independent field coverage exposes a provider-negative technical-null recorder even with the email watch off', async ({page}, info) => {
+ const pid='1981842';
+ const unitRows=[unit('SPOTTER 222',{productId:pid,state:'UNKNOWN',online:0,offline:0,unknown:1,cameraList:[{name:'Spotter 222 / Cam 1',status:'unknown',atSite:true}]})];
+ const records=[{productId:pid,recordId:'mhelp_product:'+pid,unitNumber:'Spotter 222 HDC2',category:'Spotter HDC2',placement:'FIELD',customer:'Atlas',uploadLifecycle:'UNFLAGGED',binding:{state:'linked',reason:null}}];
+ const uploadInventory={contract:'COS_MHELP_UPLOAD_INVENTORY_V1',source:'mhelpdesk_api',countBasis:'mhelp_product_records_not_unique_physical_units',receivedAt:fresh,lastApiReadAt:fresh,sourceSha256:'a'.repeat(64),records,summary:{totalRecords:1,fieldRecords:1,shopRecords:0,unflaggedFieldRecords:1,doNotUseRecords:0,missingRecords:0}};
+ const {app}=await mountFleet(page,info.project.name.toLowerCase().includes('mobile'),{cameraStatus:{...report,units:unitRows,counts:countUnits(unitRows)},field:{...field,uploadInventory},skipInitialFieldCount:true,advancingClock:true});
+ const headers={'access-control-allow-origin':'*','access-control-allow-headers':'content-type,authorization','access-control-allow-methods':'POST,OPTIONS'};
+ const coverage={contract:'COS_FIELD_COVERAGE_V1',at:t(0),total:1,scan:{state:'ok',checked_at:t(0),open:[{pid,state:'provider_offline_no_recent_picture',first_seen:t(60)}]},counts:{provider_offline_no_recent_picture:1},exceptions:[{mhelp_product_id:pid,unit_number:'Spotter 222',customer:'Atlas',state:'provider_offline_no_recent_picture',active:1,provider_without_recent_frame:1,latest_provider:t(0),latest_picture:t(2880),latest_router:t(0),router_status:'online',affected_details:[{id:82,name:'Spotter 222 recorder',provider:'offline',provider_at:t(0),pulse_at:t(0),direct:null,picture_at:t(2880),picture_ok:false}]}]};
+ await page.route('**/functions/v1/cos-down-alerts',r=>r.fulfill({status:r.request().method()==='OPTIONS'?204:200,headers,...(r.request().method()==='OPTIONS'?{}:{json:{...answer,mode:'off',down:[],coverage}})}));
+ const host=app.locator('.cos-board-host');
+ await expect(host).toBeVisible();
+ await page.clock.fastForward(125000);
+ await expect.poll(()=>inBoard(host,root=>root.getElementById('tabDown').textContent)).toBe('Alerts 1');
+ await inBoard(host,root=>root.getElementById('tabDown').click());
+ await expect.poll(()=>inBoard(host,root=>root.getElementById('dnBody').textContent)).toContain('Camera coverage at risk');
+ const details=await inBoard(host,root=>root.getElementById('dnBody').textContent);
+ for(const line of ['Spotter 222 · A# 1981842','Provider reports offline; no fresh picture','Router online','Field coverage · 1 need verification','Emails off','Background guard checked','Direct inconclusive','First observed exception']) expect(details).toContain(line);
+ expect(details).not.toContain('All clear');
+});
