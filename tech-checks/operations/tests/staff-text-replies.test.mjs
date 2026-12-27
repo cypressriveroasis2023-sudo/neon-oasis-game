@@ -24,7 +24,7 @@ test('signed Dialpad event and exact staff reference are accepted only by thread
  assert.equal(await routeStaffReply({...event,lines:[OFFICE,'+17135550124']},OFFICE,true,async()=>assert.fail(),()=>assert.fail()),'unavailable');
  assert.equal(await routeStaffReply(event,OFFICE,false,async()=>assert.fail(),()=>assert.fail()),'customer');
  assert.equal(claimed,1);
- for(const state of ['unthreaded','ambiguous','wordless','stop_requested','duplicate','cap'])assert.equal(await routeStaffReply(event,OFFICE,true,async()=>H,async()=>state),'staff');
+ for(const state of ['unthreaded','ambiguous','wordless','stop_requested','duplicate','cap','new_request','dual_role'])assert.equal(await routeStaffReply(event,OFFICE,true,async()=>H,async()=>state),'staff');
  assert.equal(await routeStaffReply(event,OFFICE,true,async()=>H,async()=> 'not_staff'),'customer');
  assert.equal(await routeStaffReply(event,OFFICE,true,async()=>H,async()=>{throw Error('database')}),'unavailable');
 });

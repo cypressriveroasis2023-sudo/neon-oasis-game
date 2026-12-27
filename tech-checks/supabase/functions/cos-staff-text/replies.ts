@@ -14,7 +14,7 @@ export async function routeStaffReply(event:StaffEvent,office:string,enabled:boo
  try{
   const state=await claim({p_event:event.id,p_phone:event.from,p_hash:await hash(event.from),p_body:event.text,p_refs:readReplyRefs(event.text),p_stop:stopRequested(event.text)});
   if(state==='not_staff')return 'customer';
-  if(['threaded','unthreaded','ambiguous','wordless','stop_requested','duplicate','cap'].includes(String(state)))return 'staff';
+  if(['threaded','unthreaded','ambiguous','wordless','stop_requested','duplicate','cap','new_request','dual_role'].includes(String(state)))return 'staff';
   return 'unavailable';
  }catch{return 'unavailable';}
 }

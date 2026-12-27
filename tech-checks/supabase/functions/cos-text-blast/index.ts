@@ -274,7 +274,7 @@ async function inbound(request: Request): Promise<Response> {
   const staffEnabled=Deno.env.get('COS_STAFF_REPLIES_ENABLED')==='true'&&campaignLine()===CAMPAIGN_FROM;
   if(staffEnabled&&(typeof verified?.id==='number'&&!Number.isSafeInteger(verified.id)||String(verified?.id??'')!==event.id||Array.isArray(verified?.to_number)&&verified.to_number.length!==1))return ack({error:'unavailable'},503);
   const staff = await routeStaffReply(event,campaignLine(),staffEnabled,hashOf,
-    args=>rpc('cos_staff_reply_claim_v1',args));
+    args=>rpc(Deno.env.get('COS_STAFF_INTAKE_ENABLED')==='true'?'cos_staff_reply_claim_v2':'cos_staff_reply_claim_v1',args));
   if(staff==='staff')return ack({ok:true});
   if(staff==='unavailable')return ack({error:'unavailable'},503);
   const hash = await hashOf(event.from), last4 = event.from.slice(-4);
