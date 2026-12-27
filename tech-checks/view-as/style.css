@@ -10,7 +10,7 @@ html.cos-view-as-open,html.cos-view-as-open body{overflow:hidden!important}
 .cos-view-as-who>span{font:800 12px/1 system-ui,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#7fb0ff;white-space:nowrap}
 .cos-view-as-picks{display:flex;gap:6px;padding:4px;border-radius:16px;background:#0a0d12;border:1px solid #2a3240}
 .cos-view-as .cos-view-as-pick{appearance:none;min-width:76px;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid transparent;background:transparent;color:#c3cad6;font:800 17px/1 system-ui,Arial,sans-serif;cursor:pointer}
-.cos-view-as .cos-view-as-pick[aria-pressed="true"]{color:#14110a;background:#dcc186 linear-gradient(180deg,#4d86e8,#c9a866);border-color:#f3e3bd;box-shadow:0 6px 16px -8px #7fb0ff}
+.cos-view-as .cos-view-as-pick[aria-pressed="true"]{color:#fff;background:#2a5fc4 linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);border-color:rgba(140,180,255,.6);box-shadow:0 6px 16px -8px #7fb0ff}
 .cos-view-as .cos-view-as-back{appearance:none;min-height:48px;padding:0 16px;border-radius:14px;border:1px solid rgba(74,134,255,.55);background:#141922;color:#f3e3bd;font:800 16px/1 system-ui,Arial,sans-serif;cursor:pointer;white-space:nowrap}
 .cos-view-as :is(.cos-view-as-pick,.cos-view-as-back):focus-visible{outline:3px solid #92caff;outline-offset:2px}
 .cos-view-as-line{grid-column:1/-1;margin:0;font:650 14px/1.35 system-ui,Arial,sans-serif;color:#a9b1bf;min-height:19px}

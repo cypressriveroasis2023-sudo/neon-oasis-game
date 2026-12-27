@@ -7,6 +7,8 @@ export function noteOpenedFromMore(workspace: string): void { openedFromMore = w
 
 export function MoreBack({active, navigate, show}: {active: string; navigate: (workspace: string) => void; show: boolean}) {
   useEffect(() => { if (openedFromMore && openedFromMore !== active) openedFromMore = ''; }, [active]);
+  // The page's own tile beside its title (cosThemeMore.css): every tool opened from More showed More's three lines.
+  useEffect(() => { document.documentElement.dataset.cosTool = active; return () => { delete document.documentElement.dataset.cosTool; }; }, [active]);
   if (!show || !openedFromMore || openedFromMore !== active) return null;
   const back = () => { openedFromMore = ''; navigate('Operations'); };
   return <nav className='cos-more-back' aria-label='Back to More'>

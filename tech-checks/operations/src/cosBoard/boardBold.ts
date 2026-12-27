@@ -558,7 +558,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb:not(.wide):not(.mid):not(.tv) #kpi :is(.field-total,.mini)::before{display:none}
 #cosb:not(.wide):not(.mid):not(.tv) #kpi .tile::before{width:28px;height:28px;border-radius:9px;right:9px;top:9px;bottom:auto}
 #cosb:not(.wide):not(.mid):not(.tv) #kpi .tile::after{display:none}
-#cosb #tvTiles .tile::before{width:44px;height:44px;border-radius:14px;right:16px;bottom:16px}
+#cosb #tvTiles .tile::before{width:clamp(28px,4.2vh,64px);height:clamp(28px,4.2vh,64px);border-radius:10px;right:10px;top:9px;bottom:auto}
 #cosb #kpi .tile .lab::before{display:none}
 /* list counts and page headings: icon tile in front */
 #cosb :is(#count,#camCount,#punchCount,#actCount,#actNote):not(:empty){display:flex;align-items:center;gap:10px}

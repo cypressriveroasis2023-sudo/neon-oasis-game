@@ -5,7 +5,7 @@
 #root#root .operations-shell .cos-view-as-switch-pills{display:flex;gap:6px;padding:4px;border-radius:16px;background:#0a0d12;border:1px solid #2a3240;justify-self:start;max-width:100%}
 #root#root .operations-shell .cos-view-as-switch .cos-view-as-switch-pills button{appearance:none;min-width:72px;min-height:48px;padding:0 16px;margin:0;border-radius:12px;border:1px solid transparent !important;
   background:transparent !important;box-shadow:none !important;color:#c3cad6 !important;font:800 17px/1 system-ui,Arial,sans-serif;text-transform:none;letter-spacing:0;cursor:pointer}
-#root#root .operations-shell .cos-view-as-switch .cos-view-as-switch-pills button[aria-pressed='true']{color:#14110a !important;background:#dcc186 linear-gradient(180deg,#4d86e8,#c9a866) !important;border-color:#f3e3bd !important;box-shadow:0 6px 16px -8px #7fb0ff !important}
+#root#root .operations-shell .cos-view-as-switch .cos-view-as-switch-pills button[aria-pressed='true']{color:#fff !important;background:#2a5fc4 linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f) !important;border-color:rgba(140,180,255,.6) !important;box-shadow:0 6px 16px -8px #7fb0ff !important}
 #root#root .operations-shell .cos-view-as-switch .cos-view-as-switch-pills button[aria-busy='true']{opacity:.7}
 #root#root .operations-shell .cos-view-as-switch .cos-view-as-switch-pills button:focus-visible{outline:3px solid #92caff;outline-offset:2px}
 #root#root .operations-shell .cos-view-as-switch small{grid-column:1/-1;font:600 13.5px/1.35 system-ui,Arial,sans-serif;color:#a9b1bf}
