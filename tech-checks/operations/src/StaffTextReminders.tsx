@@ -12,7 +12,7 @@ type Audit=Receipt&{id:string;name:string;last4:string;kind:Kind;reference:strin
 const reviewLabels={needs_review:'Needs review',verified_action:'Verified action',blocked:'Blocked',not_actionable:'No action needed'} as const;
 type ReviewState=keyof typeof reviewLabels;
 type CaseNote={id:number;actor:string;created_at:string;status:ReviewState;record_kind:Kind|null;record_ref:string|null;note:string};
-type Setup={ready:boolean;officeReady?:boolean;replyReady?:boolean;intakeEnabled?:boolean;intakeReady?:boolean;quiet:boolean;recipients:Person[];recent:Audit[]};
+type Setup={ready:boolean;officeReady?:boolean;replyReady?:boolean;intakeEnabled?:boolean;intakeReady?:boolean;testMode?:boolean;testReady?:boolean;quiet:boolean;recipients:Person[];recent:Audit[]};
 type StaffReply={id:string;name:string;last4:string;kind:Kind|null;reference:string|null;state:string;body:string|null;received_at:string;handled_at:string|null;handled_by?:string|null;reviews?:CaseNote[];ask?:Receipt&{id:string;kind:Kind;reference:string;state:string;at:string}|null};
 const replyStates=new Set(['threaded','unthreaded','ambiguous','wordless','stop_requested','new_request','dual_role']);
 function parseInbox(data:unknown):StaffReply[]|null{
@@ -24,6 +24,7 @@ const validRef=(s:string)=>/^[A-Z0-9#._-]{1,32}$/.test(s.trim().toUpperCase());
 const validNeed=(s:string)=>s.trim().length>=5&&s.trim().length<=180&&!/https?:|www\.|[\x00-\x1f\x7f]|\b(?:password|passcode|api key|credit card|bank account)\b/i.test(s);
 const labels:Record<string,string>={sent:'Accepted by Dialpad',failed:'Not confirmed sent',unknown:'Uncertain — do not resend',already:'Reminder already recorded today',off:'Recipient opted out',cap:'Daily limit reached',quiet:'Outside texting hours',unverified_recipient:'Recipient not verified',forbidden:'Owner access needed',invalid:'Invalid request',sending:'Pending/uncertain — do not resend'};
 const message=(kind:Kind,ref:string,need:string,id:string)=>`Cameras Onsite Support Contact: ${kinds[kind]} ${ref.trim().toUpperCase()}. ${need.trim().replace(/\s+/g,' ')} Please update the record when complete. Reply with COS-R-${id.replaceAll('-','').slice(0,12).toUpperCase()} and your update. Thank you.`;
+const testWelcome=(id:string)=>`Cameras Onsite Support Contact: TEST ONLY. Please save and pin this conversation, then reply DONE. Text a synthetic PO request (vendor, amount, purpose) and synthetic ticket question (ticket, unit/stand, work notes). For test ticket follow-up include COS-R-${id.replaceAll('-','').slice(0,12).toUpperCase()}. No real job, PO or purchase will be changed; pictures belong in mHelp.`;
 async function call(body:Record<string,unknown>) {
   const token=await readParentAccessToken();
   if(!token)throw Error('Sign in to COS first.');
@@ -34,8 +35,8 @@ async function call(body:Record<string,unknown>) {
 }
 export default function StaffTextReminders(){
   const [open,setOpen]=useState(false),[setup,setSetup]=useState<Setup|null>(null),[staff,setStaff]=useState(''),[kind,setKind]=useState<Kind>('service'),[ref,setRef]=useState(''),[need,setNeed]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[armed,setArmed]=useState(false),[done,setDone]=useState(false);
-  const request=useRef(crypto.randomUUID()), reviewRequest=useRef(crypto.randomUUID()), sending=useRef(false);
-  const [enrollArm,setEnrollArm]=useState(false);
+  const request=useRef(crypto.randomUUID()), ownerWelcomeRequest=useRef(crypto.randomUUID()), reviewRequest=useRef(crypto.randomUUID()), sending=useRef(false);
+  const [enrollArm,setEnrollArm]=useState(false),[testArm,setTestArm]=useState(false),[testDone,setTestDone]=useState(false);
   const [reviewId,setReviewId]=useState(''),[caseState,setCaseState]=useState<ReviewState>('needs_review'),[caseKind,setCaseKind]=useState<Kind|''>(''),[caseRef,setCaseRef]=useState(''),[caseNote,setCaseNote]=useState('');
   const [inbox,setInbox]=useState<StaffReply[]|null>(null),[inboxBusy,setInboxBusy]=useState(false),[inboxStatus,setInboxStatus]=useState('');
   const loadInbox=async()=>{setInboxBusy(true);setInboxStatus('');try{const r=await call({action:'inbox'});const parsed=parseInbox(r.replies);if(!parsed)throw Error('Staff inbox unavailable.');setInbox(parsed);}catch(e){setInboxStatus((e as Error).message);}finally{setInboxBusy(false);}};
@@ -45,10 +46,11 @@ export default function StaffTextReminders(){
   const markHandled=async(id:string)=>{setInboxBusy(true);setInboxStatus('');try{const r=await call({action:'handled',event:id});if(!r.handled)throw Error('Not marked reviewed; read the inbox again.');await loadInbox();}catch(e){setInboxStatus((e as Error).message);}finally{setInboxBusy(false);}};
   const changed=()=>{setArmed(false);setEnrollArm(false);setStatus('');setDone(false);request.current=crypto.randomUUID();};
   const load=async()=>{setBusy(true);setStatus('');try{const s=await call({action:'setup'});if(!Array.isArray(s.recipients)||!Array.isArray(s.recent))throw Error('Staff roster could not be verified.');setSetup(s);}catch(e){setSetup(null);setStatus((e as Error).message);}finally{setBusy(false);}};
-  const toggle=()=>{setOpen(v=>!v);if(!open&&!setup)void load();if(!open)void loadInbox();setArmed(false);setEnrollArm(false);};
+  const toggle=()=>{setOpen(v=>!v);if(!open&&!setup)void load();if(!open)void loadInbox();setArmed(false);setEnrollArm(false);setTestArm(false);};
   const person=setup?.recipients.find(p=>p.key===staff);
   const enroll=async()=>{if(!person||busy||person.enrolled)return;if(!enrollArm){setEnrollArm(true);return;}setEnrollArm(false);setBusy(true);setStatus('');try{const r=await call({action:'enroll',staff:person.key});if(!r.enrolled)throw Error('Enrollment not verified.');await load();setStatus('Verified staff intake enrollment saved. No text sent.');}catch(e){setStatus((e as Error).message);}finally{setBusy(false);}};
   const can=!!(setup?.ready&&!setup.quiet&&person&&(!setup.intakeEnabled||person.enrolled===true)&&validRef(ref)&&validNeed(need)&&!busy&&!done);
+  const sendOwnerWelcome=async()=>{if(!setup?.testMode||!setup.testReady||setup.quiet||testDone||busy||sending.current)return;if(!testArm){setTestArm(true);return;}sending.current=true;setTestArm(false);setTestDone(true);setBusy(true);setStatus('');try{const r=await call({action:'test_welcome',request:ownerWelcomeRequest.current});setStatus(labels[String(r.result?.state)]||'No test send confirmed.');if(Array.isArray(r.recent))setSetup(s=>s?{...s,recent:r.recent}:s);}catch(e){setStatus((e as Error).message+' Check the audit before retrying.');}finally{sending.current=false;setBusy(false);}};
   const send=async()=>{if(!can||sending.current)return;if(!armed){setArmed(true);return;}sending.current=true;setBusy(true);setStatus('');setArmed(false);setDone(true);
     try{const r=await call({action:'send',request:request.current,staff,kind,reference:ref,need});setStatus(labels[String(r.result?.state)]||'No send confirmed; review the audit.');if(Array.isArray(r.recent))setSetup(s=>s?{...s,recent:r.recent}:s);}
     catch(e){setStatus((e as Error).message+' Check the audit before retrying.');}
@@ -60,10 +62,12 @@ export default function StaffTextReminders(){
       <div role='status' className='ord-note'>{setup?setup.ready?setup.quiet?'Outside texting hours (8 AM–9 PM Central).':'Dialpad office line and reply access verified.': setup.officeReady?'Staff reply access not verified; sending is disabled.':'Dialpad office line unavailable.':busy?'Reading staff roster…':'Staff roster unavailable.'}</div>
       <button type='button' className='secondary' disabled={busy} onClick={()=>void load()}>Read staff roster again</button>
       {setup&&<>
+      {setup.testMode&&<div className='ord-card'><h4>Owner-only commissioning</h4><p className='ord-note'>Normal staff sending is disabled. Test uses only the privately verified owner test number; all other staff must remain inactive. No real ticket or purchase is changed.</p>{setup.testReady?<p className='tbd-preview' aria-label='Owner test welcome preview'>{testWelcome(ownerWelcomeRequest.current)}</p>:<p className='ord-problem'>Owner test number, enrollment, subscription or office line not verified. Test sending is disabled.</p>}<button type='button' className='secondary' disabled={!setup.testReady||setup.quiet||busy||testDone} onClick={()=>void sendOwnerWelcome()}>{testArm?'Confirm owner-only test welcome':'Send owner-only test welcome'}</button></div>}
+
       <label className='tbd-field'>Assigned technician<select aria-label='Assigned technician' value={staff} disabled={busy} onChange={e=>{setStaff(e.target.value);changed();}}><option value=''>Choose one staff member</option>{setup.recipients.map(p=><option key={p.key} value={p.key}>{p.name} · ends {p.last4}{p.enrolled===false?' · not enrolled':''}</option>)}</select></label>
       {setup.recipients.length===0&&<p className='ord-problem'>No verified staff recipients. Sending is disabled.</p>}
       {person?.enrolled===false&&<div className='ord-card'><p className='ord-note'>Enroll only after verifying this person's assigned phone. Enrollment stores a private match for incoming texts and does not send anything.</p><button type='button' className='secondary' disabled={busy} onClick={()=>void enroll()}>{enrollArm?`Confirm enrollment for ${person.name} · ends ${person.last4}`:'Verify staff intake enrollment'}</button></div>}
-      <p className='ord-note'>{setup.intakeReady?'New staff questions can reach this private inbox; they still need review.':setup.intakeEnabled?'New intake enabled but content not verified; do not invite staff yet.':'New unlinked intake is not active.'}</p>
+      <p className='ord-note'>{setup.testMode?'Owner-only test mode; do not invite other staff.':setup.intakeReady?'New staff questions can reach this private inbox; they still need review.':setup.intakeEnabled?'New intake enabled but content not verified; do not invite staff yet.':'New unlinked intake is not active.'}</p>
 
       <label className='tbd-field'>Record type<select aria-label='Record type' value={kind} disabled={busy} onChange={e=>{setKind(e.target.value as Kind);changed();}}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       <label className='tbd-field'>Record number<input type='search' inputMode='text' aria-label='Record number' value={ref} maxLength={32} disabled={busy} placeholder='e.g. 23159 or A#123456' onChange={e=>{setRef(e.target.value);changed();}}/></label>

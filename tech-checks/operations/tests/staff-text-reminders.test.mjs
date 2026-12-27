@@ -7,7 +7,7 @@ test('staff requests cannot address arbitrary numbers, customer records or sensi
   assert.deepEqual(readStaffAsk(a),a);
   assert.deepEqual(readStaffAsk({action:'setup'}),{action:'setup'});
   assert.deepEqual(readStaffAsk({action:'enroll',staff:'test_tech'}),{action:'enroll',staff:'test_tech'});
-  assert.equal(readStaffAsk({action:'enroll',staff:'test_tech',phone:'+17135550123'}),null);
+  assert.equal(readStaffAsk({action:'enroll',staff:'test_tech',phone:'+17135550123'}),null);assert.deepEqual(readStaffAsk({action:'test_welcome',request:a.request}),{action:'test_welcome',request:a.request});assert.equal(readStaffAsk({action:'test_welcome',request:a.request,phone:'+17135550123'}),null);
   for(const bad of [{...a,phone:'+17135550123'},{...a,kind:'customer'},{...a,need:'Password is abc'},{...a,need:'Open https://example.com'},{...a,reference:'two records'},{...a,staff:'ANY'},{...a,request:'bad'},{action:'setup',phone:'123'}])assert.equal(readStaffAsk(bad),null);
   assert.equal(message(a),'Cameras Onsite Support Contact: Swap job 23456. Add equipment plate photos Please update the record when complete. Reply with COS-R-000000000000 and your update. Thank you.');
   assert.equal(quiet(new Date('2026-12-26T13:59:59Z')),true);

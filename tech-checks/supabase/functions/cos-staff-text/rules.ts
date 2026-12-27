@@ -15,10 +15,11 @@ export function hasOfficeNumber(items:unknown):boolean {
 }
 export const quiet = (now = new Date()) => {const hour=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',hourCycle:'h23'}).format(now));return hour<8||hour>=21;};
 export type CaseStatus='needs_review'|'verified_action'|'blocked'|'not_actionable';
-export type StaffAsk = {action:'setup'}|{action:'inbox'}|{action:'handled';event:string}|{action:'enroll';staff:string}|{action:'review_case';request:string;event:string;status:CaseStatus;kind:StaffKind|null;reference:string|null;note:string}|{action:'send';request:string;staff:string;kind:StaffKind;reference:string;need:string};
+export type StaffAsk = {action:'setup'}|{action:'test_welcome';request:string}|{action:'inbox'}|{action:'handled';event:string}|{action:'enroll';staff:string}|{action:'review_case';request:string;event:string;status:CaseStatus;kind:StaffKind|null;reference:string|null;note:string}|{action:'send';request:string;staff:string;kind:StaffKind;reference:string;need:string};
 export function readStaffAsk(body: unknown): StaffAsk|null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const a=body as Record<string,unknown>;
+  if(a.action==='test_welcome'&&Object.keys(a).length===2&&typeof a.request==='string'&&uuid.test(a.request))return {action:'test_welcome',request:a.request};
   if ((a.action==='setup'||a.action==='inbox') && Object.keys(a).length===1) return {action:a.action};
   if(a.action==='handled'&&Object.keys(a).length===2&&typeof a.event==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(a.event))return {action:'handled',event:a.event};
   if(a.action==='enroll'&&Object.keys(a).length===2&&typeof a.staff==='string'&&/^[a-z][a-z0-9_-]{1,39}$/.test(a.staff))return {action:'enroll',staff:a.staff};
@@ -39,6 +40,7 @@ export function readStaffAsk(body: unknown): StaffAsk|null {
 }
 export const message = (a:Extract<StaffAsk,{action:'send'}>) =>
   `Cameras Onsite Support Contact: ${labels[a.kind]} ${a.reference}. ${a.need} Please update the record when complete. Reply with ${replyPrefix(a.request)} and your update. Thank you.`;
+export const testWelcome=(id:string)=>`Cameras Onsite Support Contact: TEST ONLY. Please save and pin this conversation, then reply DONE. Text a synthetic PO request (vendor, amount, purpose) and synthetic ticket question (ticket, unit/stand, work notes). For test ticket follow-up include ${replyPrefix(id)}. No real job, PO or purchase will be changed; pictures belong in mHelp.`;
 export type StaffState = 'sent'|'failed'|'unknown'|'already'|'off'|'cap'|'quiet'|'unverified_recipient'|'forbidden'|'invalid';
 export type StaffDeps = {
   target:(staff:string)=>Promise<unknown>; hash:(p:string)=>Promise<string>;
@@ -55,7 +57,7 @@ export async function providerReceipt(r:Response):Promise<string|null>{
  const ids=[...new Set([...raw.matchAll(/"(?:message_id|id)"\s*:\s*(?:"([A-Za-z0-9_-]{1,80})"|(\d{1,24})(?=\s*[,}]))/g)].map(m=>m[1]??m[2]))];return ids.length===1?ids[0]:null;
  }catch{return null;}finally{reader.releaseLock();}
 }
-export async function sendStaff(a:Extract<StaffAsk,{action:'send'}>, d:StaffDeps):Promise<{state:StaffState}> {
+export async function sendStaff(a:Extract<StaffAsk,{action:'send'}>, d:StaffDeps,body=message(a)):Promise<{state:StaffState}> {
   if(d.isQuiet())return {state:'quiet'};
   const p=await d.target(a.staff);
   if(typeof p!=='string'||!phone.test(p))return {state:'unverified_recipient'};
@@ -63,7 +65,7 @@ export async function sendStaff(a:Extract<StaffAsk,{action:'send'}>, d:StaffDeps
   const hash=await d.hash(p), claim=await d.claim(a,p,hash);
   if(claim!=='new')return {state:['already','off','cap','quiet','unverified_recipient','forbidden','invalid'].includes(String(claim))?claim as StaffState:'failed'};
   let state:'sent'|'failed'|'unknown',receipt:{http:number|null;providerId:string|null}={http:null,providerId:null};
-  try {const r=await d.send(p,message(a));state=r.ok?'sent':r.status>=500||r.status===408||r.status===429?'unknown':'failed';receipt={http:r.status,providerId:await providerReceipt(r)};} catch {state='unknown';}
+  try {const r=await d.send(p,body);state=r.ok?'sent':r.status>=500||r.status===408||r.status===429?'unknown':'failed';receipt={http:r.status,providerId:await providerReceipt(r)};} catch {state='unknown';}
   try {if(await d.finish(a.request,state,receipt)!==true) return {state:'unknown'};}catch{return {state:'unknown'};}
   return {state};
 }
