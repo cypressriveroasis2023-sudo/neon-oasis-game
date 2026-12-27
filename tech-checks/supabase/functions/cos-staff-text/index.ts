@@ -25,7 +25,7 @@ async function dialpad(method:'GET'|'POST',path:'numbers'|'sms',query='',body?:u
 async function replyReady(){
   if(Deno.env.get('COS_STAFF_REPLIES_ENABLED')!=='true'||(Deno.env.get('COS_TEXT_FROM')||OFFICE).trim()!==OFFICE)return false;
   const [s,staff]=await Promise.all([rpc('cos_text_reply_settings_v1',{}).catch(()=>null),rpc('cos_staff_reply_status_v1',{}).catch(()=>null)]);
-  if(s?.enabled!==true||!staff)return false;
+  if(s?.enabled!==true||!staff||typeof s.on_by==='string'&&s.on_by.startsWith('COS OWNER-ONLY PILOT: '))return false;
   const providerProof=typeof s.proven_at==='string'&&Number.isFinite(Date.parse(s.proven_at))?Date.parse(s.proven_at):0,staffProof=typeof staff.proven_at==='string'&&Number.isFinite(Date.parse(staff.proven_at))?Date.parse(staff.proven_at):0;
   const activated=typeof s.on_at==='string'?Date.parse(s.on_at):NaN;
   if(!Number.isFinite(activated)||Math.max(providerProof,staffProof)<activated)return false;
@@ -54,7 +54,7 @@ Deno.serve(async request=>{
     const ownerTestReady=async()=>{
       if(!testMode||!intakeEnabled||Deno.env.get('COS_STAFF_REPLIES_ENABLED')!=='true'||(Deno.env.get('COS_TEXT_FROM')||OFFICE).trim()!==OFFICE)return false;
       const [target,settings,line]=await Promise.all([rpc('cos_text_test_number_v1',{}).catch(()=>null),rpc('cos_text_reply_settings_v1',{}).catch(()=>null),officeReady().catch(()=>false)]);
-      if(typeof target!=='string'||!phone.test(target)||settings?.enabled!==true||typeof settings?.on_at!=='string'||!Number.isFinite(Date.parse(settings.on_at))||!line)return false;
+      if(typeof target!=='string'||!phone.test(target)||settings?.enabled!==true||typeof settings?.on_by!=='string'||!settings.on_by.startsWith('COS OWNER-ONLY PILOT: ')||typeof settings?.on_at!=='string'||!Number.isFinite(Date.parse(settings.on_at))||!line)return false;
       return await rpc('cos_staff_owner_test_ready_v1',{p_actor:actor,p_phone:target,p_hash:await hashOf(target)}).catch(()=>false)===true;
     };
 
