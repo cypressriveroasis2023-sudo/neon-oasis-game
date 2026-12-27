@@ -1,5 +1,6 @@
 // Owner-only internal reminders using the same existing Dialpad office-line credentials.
 // No customer contact lookups, arbitrary number inputs, incoming replies, or holiday writes.
+import {ownerPilotConfig} from './pilot-config.ts';
 import {readStaffAsk, sendStaff, OFFICE, quiet, hasOfficeNumber,phone,message,testWelcome} from './rules.ts';
 const URL_=Deno.env.get('SUPABASE_URL')??'', SERVICE=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??'', ANON=Deno.env.get('SUPABASE_ANON_KEY')??'';
 const KEY=()=> (Deno.env.get('DIALPAD_API_KEY')??'').trim();
@@ -49,10 +50,12 @@ Deno.serve(async request=>{
   try{
     const actor=await owner(token);if(!actor)return reply({error:'Staff reminders are for the Owner.'},403);
     const a=readStaffAsk(await request.json().catch(()=>null));if(!a)return reply({error:'Invalid staff reminder.'},400);
-    const intakeEnabled=Deno.env.get('COS_STAFF_INTAKE_ENABLED')==='true';
-    const testMode=Deno.env.get('COS_STAFF_OWNER_TEST_ENABLED')==='true';
+    const pilot=await ownerPilotConfig(k=>Deno.env.get(k),()=>rpc('cos_staff_owner_pilot_config_v1',{}));
+    const intakeEnabled=pilot.db||Deno.env.get('COS_STAFF_INTAKE_ENABLED')==='true';
+    const testMode=pilot.active;
     const ownerTestReady=async()=>{
-      if(!testMode||!intakeEnabled||Deno.env.get('COS_STAFF_REPLIES_ENABLED')!=='true'||(Deno.env.get('COS_TEXT_FROM')||OFFICE).trim()!==OFFICE)return false;
+      if(!testMode||!intakeEnabled||(!pilot.db&&Deno.env.get('COS_STAFF_REPLIES_ENABLED')!=='true')||(Deno.env.get('COS_TEXT_FROM')||OFFICE).trim()!==OFFICE)return false;
+      if(pilot.db&&await rpc('cos_staff_owner_pilot_config_v1',{}).catch(()=>false)!==true)return false;
       const [target,settings,line]=await Promise.all([rpc('cos_text_test_number_v1',{}).catch(()=>null),rpc('cos_text_reply_settings_v1',{}).catch(()=>null),officeReady().catch(()=>false)]);
       if(typeof target!=='string'||!phone.test(target)||settings?.enabled!==true||typeof settings?.on_by!=='string'||!settings.on_by.startsWith('COS OWNER-ONLY PILOT: ')||typeof settings?.on_at!=='string'||!Number.isFinite(Date.parse(settings.on_at))||!line)return false;
       return await rpc('cos_staff_owner_test_ready_v1',{p_actor:actor,p_phone:target,p_hash:await hashOf(target)}).catch(()=>false)===true;
@@ -60,7 +63,7 @@ Deno.serve(async request=>{
 
     const setup=()=>rpc('cos_staff_text_setup_v3',{p_actor:actor});
     if(a.action==='setup'){const [data,officeReadyNow,replyReadyNow,testReady]=await Promise.all([setup(),officeReady().catch(()=>false),replyReady(),ownerTestReady()]);return data?reply({ok:true,...data,ready:!testMode&&officeReadyNow&&replyReadyNow,officeReady:officeReadyNow,replyReady:replyReadyNow,intakeEnabled,intakeReady:!testMode&&intakeEnabled&&replyReadyNow,testMode,testReady,quiet:quiet()}):reply({error:'Staff roster unavailable.'},503);}
-    if(a.action==='enroll'){const target=await rpc('cos_staff_text_target_v1',{p_actor:actor,p_staff:a.staff});if(typeof target!=='string'||!phone.test(target))return reply({error:'Current staff recipient not verified.'},409);const enrolled=await rpc('cos_staff_enroll_v1',{p_actor:actor,p_staff:a.staff,p_phone:target,p_hash:await hashOf(target)});return reply({ok:true,enrolled:enrolled===true});}
+    if(a.action==='enroll'){if(testMode&&a.staff!=='owner_test')return reply({error:'Only the owner test recipient may enroll during commissioning.'},409);const target=await rpc('cos_staff_text_target_v1',{p_actor:actor,p_staff:a.staff});if(typeof target!=='string'||!phone.test(target))return reply({error:'Current staff recipient not verified.'},409);const enrolled=await rpc('cos_staff_enroll_v1',{p_actor:actor,p_staff:a.staff,p_phone:target,p_hash:await hashOf(target)});return reply({ok:true,enrolled:enrolled===true});}
     if(a.action==='inbox'){const data=await rpc('cos_staff_reply_inbox_v2',{p_actor:actor});return data?reply({ok:true,...data}):reply({error:'Staff inbox unavailable.'},503);}
     if(a.action==='review_case'){const saved=await rpc('cos_staff_case_review_v1',{p_actor:actor,p_request:a.request,p_event:a.event,p_status:a.status,p_kind:a.kind,p_ref:a.reference,p_note:a.note});return reply({ok:true,saved:saved===true});}
     if(a.action==='handled'){const done=await rpc(intakeEnabled?'cos_staff_reply_handled_v2':'cos_staff_reply_handled_v1',{p_actor:actor,p_event:a.event});return reply({ok:true,handled:done===true});}

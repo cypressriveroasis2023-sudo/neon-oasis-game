@@ -32,6 +32,7 @@
 // loaded from Becklar's Stages Site Contacts report: cell numbers only), read here by cos_text_stages_people_v1.
 // The only calls out are GETs to Watchful; at Dialpad GET /api/v2/numbers, POST /api/v2/sms, and making or removing its
 // own webhook and SMS subscription; and holiday-cal's answer_save.
+import {ownerPilotConfig} from '../cos-staff-text/pilot-config.ts';
 import {routeStaffReply} from '../cos-staff-text/replies.ts';
 import { signIn } from '../cos-sd-check/watchful.ts';
 import { allowed, CAMPAIGN_FROM, campaignPeople, campaignSites, campaignText, practiceText, e164, finalText, MAX_TEXTS, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem,
@@ -42,7 +43,7 @@ const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABAS
 const ADMIN = 'https://api.admin.watchful.cloud/', TENANT = 'fa90f66b-5a94-4dbd-a26e-ff892de0633e', CUSTOMER = '2d635ff8-7d20-40be-a497-be09c7a635ab';
 const DIALPAD = 'https://dialpad.com/api/v2/';
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io']);
-const ownerPilotMode = () => Deno.env.get('COS_STAFF_OWNER_TEST_ENABLED') === 'true';
+const ownerPilotMode = () => ownerPilotConfig(k=>Deno.env.get(k),()=>rpc('cos_staff_owner_pilot_config_v1',{}));
 const PILOT_MARK = 'COS OWNER-ONLY PILOT: ';
 const pilotConfig = (s: {on_by?:unknown} | null) => typeof s?.on_by==='string' && s.on_by.startsWith(PILOT_MARK);
 const dialpadKey = () => (Deno.env.get('DIALPAD_API_KEY') ?? '').trim();
@@ -167,7 +168,8 @@ async function campaign(request: Request, ask: Extract<ReturnType<typeof readReq
   // Reply reading. A customer is told they can answer by text only once a reply has arrived WITH its words (proven);
   // a practice, on the Owner's own phone, says so as soon as reply reading is on, which is how it gets proven.
   const rs = ask.label ? await rpc('cos_text_reply_settings_v1', {}).catch(() => null) : null;
-  const replyOn = !ownerPilotMode() && !pilotConfig(rs) && rs?.enabled === true, replyProven = replyOn && !!rs?.proven_at;
+  const pilotState=rs?.enabled===true ? await ownerPilotMode().catch(()=>null):null;
+  const replyOn = !!pilotState && !pilotState.active && !pilotConfig(rs) && rs?.enabled === true, replyProven = replyOn && !!rs?.proven_at;
   const asked = (person: { hash: string; number: string; name?: string }, sites: { label: string }[], practice: boolean) => !ask.label ? null
     : rpc('cos_text_reply_asks_v1', { p_rows: sites.map((s) => ({ hash: person.hash, last4: person.number.slice(-4), name: person.name ?? '', label: ask.label, site: s.label, sites: sites.length, practice })) }).catch(() => null);
   if (ask.test) {
@@ -274,19 +276,22 @@ async function inbound(request: Request): Promise<Response> {
   const settings = await rpc('cos_text_reply_settings_v1', {}).catch(() => null);
   if (settings?.enabled !== true) return ack({ ok: true, ignored: true });
   // A separate feature flag keeps existing customer behavior unchanged until reviewed staff intake is deployed.
-  const staffEnabled=Deno.env.get('COS_STAFF_REPLIES_ENABLED')==='true'&&campaignLine()===CAMPAIGN_FROM;
+  const pilotState=await ownerPilotMode().catch(()=>null);
+  if(!pilotState)return ack({error:'unavailable'},503);
+  const staffEnabled=(pilotState.db||Deno.env.get('COS_STAFF_REPLIES_ENABLED')==='true')&&campaignLine()===CAMPAIGN_FROM;
+  const intakeEnabled=pilotState.db||Deno.env.get('COS_STAFF_INTAKE_ENABLED')==='true';
   // Commissioning may temporarily turn on the provider subscription, which must not turn on customer processing.
   // Ignore other numbers before hashing/claiming or reading a customer reply. An unknown owner enrollment is held.
-  const pilot=ownerPilotMode()||pilotConfig(settings);
+  const pilot=pilotState.active||pilotConfig(settings);
   if(pilot){
-    if(!pilotConfig(settings)||!ownerPilotMode()||!staffEnabled||Deno.env.get('COS_STAFF_INTAKE_ENABLED')!=='true')return ack({error:'unavailable'},503);
+    if(!pilotConfig(settings)||!pilotState.active||!staffEnabled||!intakeEnabled)return ack({error:'unavailable'},503);
     const target=await testNumber();
     if(!target)return ack({error:'unavailable'},503);
     if(event.from!==target)return ack({ok:true,ignored:true});
   }
   if(staffEnabled&&(typeof verified?.id==='number'&&!Number.isSafeInteger(verified.id)||String(verified?.id??'')!==event.id||Array.isArray(verified?.to_number)&&verified.to_number.length!==1))return ack({error:'unavailable'},503);
   const staff = await routeStaffReply(event,campaignLine(),staffEnabled,hashOf,
-    args=>rpc(Deno.env.get('COS_STAFF_INTAKE_ENABLED')==='true'?'cos_staff_reply_claim_v2':'cos_staff_reply_claim_v1',args));
+    args=>rpc(intakeEnabled?'cos_staff_reply_claim_v2':'cos_staff_reply_claim_v1',args));
   if(staff==='staff')return ack({ok:true});
   if(staff==='unavailable'||pilot)return ack({error:'unavailable'},503);
   const hash = await hashOf(event.from), last4 = event.from.slice(-4);
@@ -369,10 +374,12 @@ async function repliesOn(name:string,actor:string):Promise<{ok:true}|{ok:false;e
   if(!dialpadKey())return {ok:false,error:'The Dialpad key is not on COS yet.'};
   if(!URL_.startsWith('https://'))return {ok:false,error:'COS has no public address for Dialpad to post to.'};
   const settings=await rpc('cos_text_reply_settings_v1',{}).catch(()=>null);
-  const pilot=ownerPilotMode();
+  const pilotState=await ownerPilotMode().catch(()=>null);
+  if(!pilotState)return {ok:false,error:'Owner-only configuration could not be verified. No subscription changed.'};
+  const pilot=pilotState.active;
   let target:{type:string;id:string}|null=null;
   if(pilot){
-    if(Deno.env.get('COS_STAFF_REPLIES_ENABLED')!=='true'||Deno.env.get('COS_STAFF_INTAKE_ENABLED')!=='true'||campaignLine()!==CAMPAIGN_FROM)
+    if((!pilotState.db&&(Deno.env.get('COS_STAFF_REPLIES_ENABLED')!=='true'||Deno.env.get('COS_STAFF_INTAKE_ENABLED')!=='true'))||campaignLine()!==CAMPAIGN_FROM)
       return {ok:false,error:'Owner-only commissioning flags and exact office line are required.'};
     if(settings?.enabled!==false||settings.webhook_id!=null||settings.subscription_id!=null)
       return {ok:false,error:'Existing reply configuration cannot be changed by this pilot.'};
