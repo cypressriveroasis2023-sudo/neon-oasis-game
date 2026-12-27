@@ -9,7 +9,7 @@ function sign(p,k=secret){const h=Buffer.from(JSON.stringify({alg:'HS256',typ:'J
 const data=x=>new Response(JSON.stringify(x),{headers:{'Content-Type':'application/json'}});
 test('actual signed inbound and setup route: fresh exact owner-only subscription and no customer processing',async()=>{
  const priorFetch=globalThis.fetch,priorDeno=globalThis.Deno;
- let handler,events=[],settings={enabled:false,webhook_id:null,subscription_id:null},claim='new_request',enrolled=true,target=true,hooks=[],providerDiscovery=true;
+ let handler,events=[],settings={enabled:false,webhook_id:null,subscription_id:null},claim='new_request',enrolled=true,target=true,hooks=[],providerDiscovery=true,dbPilot=false;
  globalThis.Deno={env:{get:k=>vars[k]},serve:h=>{handler=h}};
  globalThis.fetch=async(url,opts={})=>{
   const u=new URL(url),name=u.pathname.split('/').at(-1),body=opts.body?JSON.parse(opts.body):null;
@@ -25,6 +25,7 @@ test('actual signed inbound and setup route: fresh exact owner-only subscription
   if(u.pathname==='/auth/v1/user')return data({id:actor});
   if(u.pathname==='/rest/v1/profiles')return data([{user_id:actor,full_name:'Fixture Owner',role:'owner',active:true,archived_at:null}]);
   switch(name){
+   case'cos_staff_owner_pilot_config_v1':return data(dbPilot);
    case'cos_text_reply_secret_v1':return data(secret);
    case'cos_text_reply_settings_v1':return data(settings);
    case'cos_text_test_number_v1':return data(owner);
@@ -55,10 +56,14 @@ test('actual signed inbound and setup route: fresh exact owner-only subscription
   events=[];claim='not_staff';assert.equal((await handler(inbound(payload))).status,503);assert.equal(events.some(e=>e.name==='cos_text_reply_claim_v1'),false);
   events=[];vars.COS_STAFF_OWNER_TEST_ENABLED='false';assert.equal((await handler(inbound({...payload,from_number:other}))).status,503);assert.equal(events.some(e=>e.name.includes('claim')),false);events=[];assert.equal((await handler(request())).status,409);assert.equal(providerWrites().length,0);vars.COS_STAFF_OWNER_TEST_ENABLED='true';
   events=[];vars.COS_STAFF_INTAKE_ENABLED='false';assert.equal((await handler(inbound(payload))).status,503);assert.equal(events.some(e=>e.name.includes('claim')),false);
+  delete vars.COS_STAFF_INTAKE_ENABLED;delete vars.COS_STAFF_REPLIES_ENABLED;delete vars.COS_STAFF_OWNER_TEST_ENABLED;
+  dbPilot=true;claim='new_request';events=[];assert.equal((await handler(inbound(payload))).status,200);assert.equal(events.filter(e=>e.name==='cos_staff_reply_claim_v2').length,1);
+  events=[];assert.equal((await handler(inbound({...payload,from_number:other,text:'1'}))).status,200);assert.equal(events.some(e=>e.name.includes('claim')),false);
+  dbPilot=false;events=[];assert.equal((await handler(inbound(payload))).status,503);assert.equal(events.some(e=>e.name.includes('claim')),false);
  }finally{globalThis.fetch=priorFetch;globalThis.Deno=priorDeno;}
 });
 test('owner pilot leaves customer campaign reply claims and advertisements disabled',()=>{
  const source=readFileSync(new URL('../../supabase/functions/cos-text-blast/index.ts',import.meta.url),'utf8');
- assert.match(source,/const replyOn = !ownerPilotMode\(\) && !pilotConfig\(rs\) && rs\?\.enabled === true/);
+ assert.match(source,/const replyOn = !!pilotState && !pilotState.active && !pilotConfig\(rs\) && rs\?\.enabled === true/);
  assert.match(source,/if \(replyOn\) await asked/);
 });

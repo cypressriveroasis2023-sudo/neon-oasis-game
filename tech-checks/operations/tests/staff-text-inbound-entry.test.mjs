@@ -9,7 +9,7 @@ test('actual existing signed inbound route isolates staff replies from holiday a
  const vars={SUPABASE_URL:'https://mock-supabase.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic-service',SUPABASE_ANON_KEY:'synthetic-anon'};
  globalThis.Deno={env:{get:k=>k==='COS_STAFF_REPLIES_ENABLED'?enabled:k==='COS_STAFF_INTAKE_ENABLED'?intake:vars[k]},serve:h=>{handler=h}};
  const json=x=>new Response(JSON.stringify(x),{headers:{'Content-Type':'application/json'}});
- globalThis.fetch=async (url,opts={})=>{const u=new URL(url);assert.equal(u.origin,vars.SUPABASE_URL);const name=u.pathname.split('/').at(-1);calls.push({name,body:opts.body?JSON.parse(opts.body):null});switch(name){case'cos_text_reply_secret_v1':return json(secret);case'cos_text_reply_settings_v1':return json({enabled:true});case'cos_staff_reply_claim_v1':case'cos_staff_reply_claim_v2':return json(claim);case'cos_text_reply_claim_v1':return json(null);default:assert.fail('unexpected request '+name)}};
+ globalThis.fetch=async (url,opts={})=>{const u=new URL(url);assert.equal(u.origin,vars.SUPABASE_URL);const name=u.pathname.split('/').at(-1);calls.push({name,body:opts.body?JSON.parse(opts.body):null});switch(name){case'cos_staff_owner_pilot_config_v1':return json(false);case'cos_text_reply_secret_v1':return json(secret);case'cos_text_reply_settings_v1':return json({enabled:true});case'cos_staff_reply_claim_v1':case'cos_staff_reply_claim_v2':return json(claim);case'cos_text_reply_claim_v1':return json(null);default:assert.fail('unexpected request '+name)}};
  try{
   await import('../../supabase/functions/cos-text-blast/index.ts');assert.equal(typeof handler,'function');
   const req=token=>new Request(vars.SUPABASE_URL+'/functions/v1/cos-text-blast/inbound',{method:'POST',body:token});
