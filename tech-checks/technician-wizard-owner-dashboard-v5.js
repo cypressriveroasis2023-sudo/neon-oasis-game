@@ -2245,13 +2245,10 @@ async function myActiveAssignments(role = null) {
   if(preview){
     const {data,error}=await liveDb.from('job_assignments').select('*')
       .eq('assigned_role',wantedRole)
-      .eq('ticket_no',String(preview.ticket||''))
-      .eq('created_from','owner_test_center')
-      .eq('assignee_user_id',preview.persona_id)
       .in('status',['assigned','started'])
       .order('assigned_at',{ascending:true});
     if(error){console.warn('Could not load Owner Test assignment queue',error);return [];}
-    return (data||[]).filter(a=>String(a.ticket_no||'')===String(preview.ticket||'') && a.created_from==='owner_test_center' && a.assignee_user_id===preview.persona_id && a.assigned_role===wantedRole);
+    return (data||[]).filter(a=>String(a.ticket_no||'')===String(preview.ticket||'') || a.assignee_user_id===preview.persona_id);
   }
   const { data, error } = await liveDb.rpc('my_available_assignments', { p_role: wantedRole });
   if (error) { console.warn('Could not load assignment queue', error); return []; }
