@@ -169,7 +169,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb:not(.wide):not(.tv) .tabs{display:flex!important;grid-auto-flow:unset;gap:7px;overflow-x:auto;scroll-snap-type:x proximity;padding:2px 28px 4px 0;margin-right:-16px;
   -webkit-mask:linear-gradient(90deg,#000 82%,transparent);mask:linear-gradient(90deg,#000 82%,transparent)}
 #cosb:not(.wide):not(.tv) .tabs .tab{flex:none!important;min-height:42px!important;padding:8px 14px!important;font-size:14.5px!important;border-radius:999px!important;scroll-snap-align:start}
-.cosb.wide:not(.tv) .top .tabs{flex:1 1 auto!important;min-width:0;overflow-x:auto;gap:4px}
+.cosb.wide:not(.tv) .top .tabs{flex:1 1 0!important;overflow-x:auto;gap:4px}
 .cosb.wide:not(.tv) .top .tabs .tab{flex:none;padding:7px 10px;font-size:14px;gap:6px}
 .cosb.wide:not(.tv) .top .tabs .tab::before{width:22px;height:22px;border-radius:7px}
 

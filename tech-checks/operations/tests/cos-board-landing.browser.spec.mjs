@@ -2432,3 +2432,18 @@ for(const it of [false,true]) test('dated SD report link opens the exact recordi
   await expect.poll(()=>inBoard(host,r=>r.querySelector('#sdBody .sdeyebrow')?.textContent||'')).toContain('Oct 5, 2026');
   expect(state.errors).toEqual([]);
 });
+
+test('on a desk the board buttons sit beside the tabs, even when the tabs take two rows', async ({page}, info) => {
+  test.skip(info.project.name !== 'desktop-1440', 'The one-row header is the desk layout.');
+  const {host} = await phoneBoard(page, placed);
+  for (const width of [1366, 1417, 1920]) {
+    await page.setViewportSize({width, height: 760});
+    // Every tab a signed-in Owner has: together they are wider than the row at laptop widths.
+    await expect.poll(() => inBoard(host, root => {
+      if (!root.getElementById('cosb').classList.contains('wide')) return 'not wide';
+      root.querySelectorAll('.tabs .tab').forEach(tab => {tab.hidden = false;});
+      const tabs = root.querySelector('.tabs').getBoundingClientRect(), buttons = root.querySelector('.topbtns').getBoundingClientRect();
+      return buttons.top < tabs.bottom && buttons.left >= tabs.right ? 'beside' : `below: ${buttons.top} ${tabs.bottom}`;
+    }), {message: `at ${width}`}).toBe('beside');
+  }
+});
