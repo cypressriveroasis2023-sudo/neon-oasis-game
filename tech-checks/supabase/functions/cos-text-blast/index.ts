@@ -32,6 +32,7 @@
 // loaded from Becklar's Stages Site Contacts report: cell numbers only), read here by cos_text_stages_people_v1.
 // The only calls out are GETs to Watchful; at Dialpad GET /api/v2/numbers, POST /api/v2/sms, and making or removing its
 // own webhook and SMS subscription; and holiday-cal's answer_save.
+import {routeStaffReply} from '../cos-staff-text/replies.ts';
 import { signIn } from '../cos-sd-check/watchful.ts';
 import { allowed, CAMPAIGN_FROM, campaignPeople, campaignSites, campaignText, practiceText, e164, finalText, MAX_TEXTS, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem,
   confirmText, dialpadId, lineTarget, planReply, readAsks, readSmsEvent, verifyEvent,
@@ -261,13 +262,21 @@ async function inbound(request: Request): Promise<Response> {
   let secret = '';
   try { const v = await rpc('cos_text_reply_secret_v1', {}); secret = typeof v === 'string' ? v : ''; } catch { return ack({ error: 'unavailable' }, 503); }
   if (!secret) return ack({ error: 'Reply reading is not set up.' }, 503);
-  const event = readSmsEvent(await verifyEvent(raw, secret));
+  const verified = await verifyEvent(raw, secret);
+  const event = readSmsEvent(verified);
   if (!event) return ack({ error: 'Not signed by Dialpad, or not a text.' }, 401);
   // Only a reply sent to the line the holiday texts go from is read. A text to anyone else's Dialpad line is none of
   // COS's business: it is dropped here, unread and unsaved.
   if (event.direction !== 'inbound' || !event.from || !event.lines.includes(campaignLine())) return ack({ ok: true, ignored: true });
   const settings = await rpc('cos_text_reply_settings_v1', {}).catch(() => null);
   if (settings?.enabled !== true) return ack({ ok: true, ignored: true });
+  // A separate feature flag keeps existing customer behavior unchanged until reviewed staff intake is deployed.
+  const staffEnabled=Deno.env.get('COS_STAFF_REPLIES_ENABLED')==='true'&&campaignLine()===CAMPAIGN_FROM;
+  if(staffEnabled&&(typeof verified?.id==='number'&&!Number.isSafeInteger(verified.id)||String(verified?.id??'')!==event.id||Array.isArray(verified?.to_number)&&verified.to_number.length!==1))return ack({error:'unavailable'},503);
+  const staff = await routeStaffReply(event,campaignLine(),staffEnabled,hashOf,
+    args=>rpc(Deno.env.get('COS_STAFF_INTAKE_ENABLED')==='true'?'cos_staff_reply_claim_v2':'cos_staff_reply_claim_v1',args));
+  if(staff==='staff')return ack({ok:true});
+  if(staff==='unavailable')return ack({error:'unavailable'},503);
   const hash = await hashOf(event.from), last4 = event.from.slice(-4);
   let id: unknown;
   try { id = await rpc('cos_text_reply_claim_v1', { p_event: event.id, p_hash: hash, p_last4: last4, p_line4: event.to ? event.to.slice(-4) : null, p_body: event.text }); } catch { return ack({ error: 'unavailable' }, 503); }

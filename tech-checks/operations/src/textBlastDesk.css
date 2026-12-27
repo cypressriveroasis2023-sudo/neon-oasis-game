@@ -73,3 +73,6 @@ html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-
 .tbd-waiting{font-weight:700}
 @media (min-width:900px){.tbd-rlist{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:899px){.tbd-rlist button,.tbd-rturn{justify-self:stretch;width:100%}}
+
+/* Separate team reminders; the customer picker stays unchanged. */
+.staff-text-panel{margin:0 0 12px;min-width:0}.staff-text-body{display:grid;gap:12px;max-width:680px}.staff-text-panel button.secondary{min-height:44px;align-self:start}.staff-text-audit li{overflow-wrap:anywhere}.staff-text-panel h4{margin:0;font-size:16px}.staff-text-body select,.staff-text-body input,.staff-text-body textarea{width:100%;min-width:0;box-sizing:border-box}

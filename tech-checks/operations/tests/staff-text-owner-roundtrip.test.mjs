@@ -1,0 +1,21 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';import {readFileSync} from 'node:fs';
+const read=n=>readFileSync(new URL('../../docs/db-changes/'+n,import.meta.url),'utf8'),U=n=>String(n).padStart(8,'0')+'-1234-4000-8000-000000000001',P='+17135550123',Q='+17135550124',H='a'.repeat(64);
+test('owner-only fixed welcome admission requires verified owner private number, exact enrollment and no active staff',async()=>{
+ const db=new PGlite();await db.exec("create role anon;create role authenticated;create role service_role;create schema app_private;create table public.profiles(user_id uuid,role text,active boolean,archived_at timestamptz);create table app_private.text_replies(event_id text);create table app_private.text_reply_asks(phone_hash text,asked_at timestamptz default now());");
+ await db.exec(read('20261223_text_blast.sql'));await db.exec(read('20261223_text_test_number.sql'));await db.exec(read('20261226_staff_text_reminders.sql').replaceAll("now() at time zone 'America/Chicago'","timestamp '2026-12-26 16:00:00'"));await db.exec(read('20261226_staff_text_replies.sql'));await db.exec(read('20261226_staff_text_intake.sql'));await db.exec(read('20261226_staff_text_intake_audit.sql'));const sql=read('20261226_staff_owner_roundtrip.sql');await db.exec(sql);await db.exec(sql);
+ await db.query("insert into public.profiles values($1,'owner',true,null),($2,'it',true,null)",[U(1),U(2)]);
+ await db.query("insert into app_private.staff_text_recipients(staff_key,name,phone,active) values('owner_test','Synthetic Owner Test',$1,true),('tech_a','Synthetic Staff',$2,true)",[P,Q]);
+ const one=async(q,p=[])=>Object.values((await db.query(q,p)).rows[0])[0];
+ const ready=(actor=1,p=P,h=H)=>one('select public.cos_staff_owner_test_ready_v1($1,$2,$3)',[U(actor),p,h]);
+ assert.equal(await ready(),false);assert.equal(await one('select public.cos_text_test_number_set_v1($1,$2)',[P,'Synthetic Owner']),true);
+ assert.equal(await one('select public.cos_staff_enroll_v1($1,$2,$3,$4)',[U(1),'owner_test',P,H]),true);
+ assert.equal(await ready(),false);await db.exec("update app_private.staff_text_recipients set active=false where staff_key='tech_a'");assert.equal(await ready(),true);assert.equal(await ready(2),false);assert.equal(await ready(1,Q),false);assert.equal(await ready(1,P,'b'.repeat(64)),false);
+ const code=U(20).replaceAll('-','').slice(0,12).toUpperCase(),body='Cameras Onsite Support Contact: TEST ONLY. Reply DONE. Synthetic follow-up COS-R-'+code+'.';
+ const claim=(actor,p,hash,msg)=>one('select public.cos_staff_owner_test_claim_v1($1,$2,$3,$4,$5)',[U(actor),U(20),p,hash,msg]);
+ assert.equal(await claim(2,P,H,body),'forbidden');assert.equal(await claim(1,Q,H,body),'unverified_recipient');assert.equal(await claim(1,P,H,'Normal welcome'),'invalid');assert.equal(await claim(1,P,H,body),'new');assert.equal(await claim(1,P,H,body),'already');
+ const r=await one('select public.cos_staff_text_setup_v3($1)',[U(1)]);assert.equal(r.recent[0].reference,'TEST-ONLY');assert.equal(r.recent[0].asked_body,body);assert.doesNotMatch(JSON.stringify(r),/17135550123|sender_hash/);
+ await db.query('select public.cos_text_optout_set_v1($1,$2,$3,$4,$5,$6,$7)',[H,'0123','Synthetic','STOP',true,U(1),'Synthetic Owner']);assert.equal(await ready(),false);
+ for(const f of ['cos_staff_owner_test_ready_v1(uuid,text,text)','cos_staff_owner_test_claim_v1(uuid,uuid,text,text,text)'])assert.equal(await one(`select not has_function_privilege('authenticated','public.${f}','execute') and has_function_privilege('service_role','public.${f}','execute')`),true);
+ await db.close();
+});
