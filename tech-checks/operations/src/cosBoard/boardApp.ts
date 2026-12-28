@@ -3248,7 +3248,7 @@ function locBox(v){
     : pin.kind==="r" ? "Pin is from the mHelp address and is approximate."
     : "Pin is from the mHelp address. It marks the address, not the unit's exact spot.";
   const box=h("div",{class:"box"},h("h3",{text:"Where it is"}),
-    h("p",{style:"margin:0 0 6px;font-size:16px;font-weight:650",text: addr || (v.site ? v.site : "No address on record")}),
+    h("p",{style:"margin-bottom:6px;font-size:16px;font-weight:650;overflow-wrap:anywhere",text: addr || (v.site ? v.site : "No address on record")}),
     h("p",{class:"note",text:says}),
     h("div",{class:"links",style:"margin-top:8px"},
       dest ? h("a",{class:"lk",href:"https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(dest),target:"_blank",rel:"noopener noreferrer"},"Directions") : null,
