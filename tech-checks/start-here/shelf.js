@@ -75,7 +75,7 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
   }
   function unitBox(u) {
     const card = node('div', '', 'sh-shelf-unit'), img = node('img'); card.dataset.shShelf = u.key;
-    img.alt = ''; img.hidden = true; client.photo(u.photo).then(url => { if (url) { img.src = url; img.hidden = false; } }, () => {});
+    img.alt = ''; img.hidden = true; img.onerror = () => { img.hidden = true; }; client.photo(u.photo).then(url => { if (url) { img.src = url; img.hidden = false; } }, () => {});
     const words = node('div', '', 'sh-shelf-words'); words.append(node('strong', u.type + ' ' + u.tag), node('span', 'Ready', 'sh-shelf-ready'), node('small', 'Tested by ' + u.tested_by + ' \u00b7 ' + day(u.tested_at)));
     const face = node('div', '', 'sh-shelf-face'), acts = node('div', '', 'sh-shelf-acts'); face.append(img, words);
     acts.append(press('Transfer', () => who(card, u), 'sh-shelf-go'), press('Take off', () => off(card, u), 'sh-shelf-alt')); card.append(face, acts);
