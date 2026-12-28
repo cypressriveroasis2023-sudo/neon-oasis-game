@@ -8,13 +8,16 @@ const start = page => page.addScriptTag({type: 'module', url: '/tech-checks/star
 const box = page => page.getByRole('dialog');
 async function shelve(page, tag = '001', type = 'Sniper') {
   await page.locator('[data-sh-tile="shelf"]').click();
-  await box(page).getByRole('button', {name: 'Test a unit and shelve it'}).click();
+  await box(page).getByRole('button', {name: 'Add a ' + type}).click();
   await box(page).getByLabel('Find a unit to test').fill(tag);
   await box(page).getByRole('button', {name: type + ' ' + tag, exact: true}).click();
 }
 test('IT tests a unit once, shelves it, and one tap plus a name sends it to the tech', async ({page}) => {
   f = await mountTransfers(page, {role: 'it', shelfStock: true}); await start(page);
   await expect(page.locator('[data-sh-tile="shelf"]')).toContainText('0 ready · short on Sniper, Ranger, Spotter, Solar Spotter');
+  await page.locator('[data-sh-tile="shelf"]').click(); await expect(box(page).locator('[data-sh-kind]')).toHaveCount(4); await expect(box(page).locator('[data-sh-kind="Sniper"]')).toContainText('0 of 2');
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-empty.png'});
+  await box(page).getByRole('button', {name: 'Close'}).click();
   await shelve(page);
   const put = box(page).getByRole('button', {name: 'Put it on the shelf'}), tests = box(page).locator('[data-field]');
   await expect(put).toBeDisabled(); expect(await tests.count()).toBe(7);
@@ -22,14 +25,15 @@ test('IT tests a unit once, shelves it, and one tap plus a name sends it to the 
   if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-test.png'});
   // Closed half way: it goes on where it was.
   await page.waitForTimeout(200); await box(page).getByRole('button', {name: 'Close'}).click();
-  await page.locator('[data-sh-tile="shelf"]').click(); await box(page).getByRole('button', {name: 'Test a unit and shelve it'}).click();
+  await page.locator('[data-sh-tile="shelf"]').click(); await box(page).getByRole('button', {name: 'Add a Sniper'}).click();
   await box(page).getByRole('button', {name: 'Go on with Sniper 001'}).click();
   await expect(box(page).locator('[data-field][aria-pressed="true"]')).toHaveCount(2);
   for (let i = 2; i < 7; i++) await tests.nth(i).click();
   await expect(put).toBeDisabled(); await box(page).getByLabel('Photo of Sniper 001').setInputFiles(png); await expect(put).toBeEnabled();
   await put.click(); await expect(box(page)).toContainText('Sniper 001 is on the shelf, ready to hand out.');
+  const sniper = box(page).locator('[data-sh-kind="Sniper"]'); await expect(sniper).toContainText('1 of 2'); await expect(sniper).toContainText('Sniper 001'); await expect(sniper.locator('.sh-shelf-empty')).toHaveCount(1);
   if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-list.png'});
-  await box(page).getByRole('button', {name: 'Transfer to tech'}).click();
+  await box(page).getByRole('button', {name: 'Transfer', exact: true}).click();
   if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-who.png'});
   await box(page).getByRole('button', {name: 'Synthetic Service', exact: true}).click();
   await expect(box(page)).toContainText('Sniper 001 is on its way to Synthetic Service.');
@@ -39,7 +43,7 @@ test('IT tests a unit once, shelves it, and one tap plus a name sends it to the 
   // Cancelled: it is back on the shelf, and can be sent again without testing it again.
   await f.db.exec("update app_private.techcheck_transfers set state='cancelled'; delete from app_private.techcheck_transfer_reservations");
   await box(page).getByRole('button', {name: 'Close'}).click(); await page.locator('[data-sh-tile="shelf"]').click();
-  await box(page).getByRole('button', {name: 'Transfer to tech'}).click(); await box(page).getByRole('button', {name: 'Other Service', exact: true}).click();
+  await box(page).getByRole('button', {name: 'Transfer', exact: true}).click(); await box(page).getByRole('button', {name: 'Other Service', exact: true}).click();
   await expect(box(page)).toContainText('on its way to Other Service');
   expect((await f.db.query("select count(*)::int n from app_private.techcheck_transfers where state='awaiting_service'")).rows[0].n).toBe(1);
   expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
@@ -58,4 +62,27 @@ test('the database keeps Service out, untested units off, and a unit that went o
   expect(await n()).toBe(1);
   await f.db.exec(`insert into app_private.techcheck_transfers(id,it_actor,service_actor,it_name,service_name,manifest,state,purpose,purpose_revision) values (gen_random_uuid(),'${OWNER}','${SERVICE}','O','S','[{"equipment_key":"sniper:001"}]','returned_review','truck_replenishment',1)`);
   expect(await n()).toBe(0);
+});
+
+test('IT takes a unit off its shelf in two taps, and No keeps it', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: true}); await f.db.exec(`insert into app_private.shelf_stock(id,equipment_key,family,unit_tag,checks,photo,tested_by,tested_by_name) values (gen_random_uuid(),'sniper:001','Sniper','001','{}','p','${OWNER}','O')`);
+  await start(page); await page.locator('[data-sh-tile="shelf"]').click();
+  const unit = box(page).locator('[data-sh-shelf="sniper:001"]');
+  await unit.getByRole('button', {name: 'Take off'}).click(); await unit.getByRole('button', {name: 'No, keep it'}).click(); await expect(unit).toContainText('Sniper 001');
+  await unit.getByRole('button', {name: 'Take off'}).click(); await unit.getByRole('button', {name: 'Yes, take it off'}).click();
+  await expect(box(page)).toContainText('Sniper 001 is off the shelf.'); await expect(box(page).locator('[data-sh-shelf]')).toHaveCount(0);
+  expect((await f.db.query('select count(*)::int n from app_private.shelf_stock where removed_at is not null')).rows[0].n).toBe(1);
+  await box(page).getByRole('button', {name: 'Add a Sniper'}).click(); await expect(box(page).getByRole('button', {name: 'Sniper 001', exact: true})).toBeVisible();
+});
+
+test('a shelf unit can go to a job: the install handoff opens with it already in, and it stays Ready until sent', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: true}); await f.db.exec(`insert into app_private.shelf_stock(id,equipment_key,family,unit_tag,checks,photo,tested_by,tested_by_name) values (gen_random_uuid(),'sniper:001','Sniper','001','{}','p','${OWNER}','O')`);
+  await start(page); await page.locator('[data-sh-tile="shelf"]').click();
+  await expect(box(page).locator('[data-sh-shelf="sniper:001"]')).toContainText('Ready');
+  await box(page).getByRole('button', {name: 'Transfer', exact: true}).click(); await box(page).getByRole('button', {name: 'New install'}).click();
+  const form = page.getByRole('form', {name: 'Equipment transfer form'}); await expect(form).toBeVisible();
+  await expect(form.getByLabel('What is this equipment for?')).toHaveValue('installation'); await expect(form).toContainText('Sniper 001');
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-job.png'});
+  expect((await f.db.query('select count(*)::int n from app_private.shelf_stock where removed_at is null and transfer_id is null')).rows[0].n).toBe(1);
+  expect(f.errors).toEqual([]);
 });
