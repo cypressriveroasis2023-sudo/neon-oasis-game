@@ -10,7 +10,7 @@ import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
-import {dayState, todayPlan, todayCard, paintToday, walkthrough} from './today.js?v=walkthrough-20261227';
+import {dayState, todayPlan, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=day-steps-20261227';
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -196,6 +196,34 @@ function explainDay() {
   walkthrough(sheet, next ? () => startStep(next.key) : null);
 }
 const firstName = s => String(s.c?.getProfile?.()?.full_name || '').trim().split(/\s+/)[0] || '';
+// The step screen (James, 27 Dec 2026: "way better ... more obvious step by step ... simple day to day"). It opens by itself
+// whenever the Service home is on screen and a daily check is left, so each check leads to the next; Not now puts it away
+// until tomorrow (this phone), and the card's Next button brings it back. When the last check is done in this visit it says
+// so once. Browser tests do not get it unless they ask (window.__COS_DAY_STEPS__), like the opening intro.
+let dayLast = null;
+const laterKey = s => 'cos.daySteps.later.' + (s.id || '') + '.' + new Date().toLocaleDateString('en-CA', {timeZone: 'America/Chicago'});
+function showSteps(s, plan = todayPlan(dayState())) {
+  if (!plan.known || (!plan.next && !plan.allDone)) return;
+  stepScreen(plan, {start: startStep, firstName: firstName(s), later: () => { if (!plan.allDone) try { localStorage.setItem(laterKey(s), '1'); } catch {} }});
+}
+function autoSteps(s, plan) {
+  if (!plan.known) return;
+  const was = dayLast; dayLast = plan;
+  if (navigator.webdriver && !window.__COS_DAY_STEPS__) return;
+  // A step screen already up follows the day: it moves to the next step, or to Done, as soon as the home says so.
+  const up = document.querySelector('[data-sh-day]');
+  if (up) {
+    if (up.dataset.shDay === (plan.allDone ? 'done' : plan.next?.key)) return;
+    if (plan.allDone) { if (was && !was.allDone) showSteps(s, plan); else up.remove(); } else if (plan.next) showSteps(s, plan);
+    return;
+  }
+  if (document.querySelector('dialog[open]')) return;
+  const home = document.querySelector('#wlSvcHome');
+  if (!home || !home.getClientRects().length) return;
+  if (plan.allDone) { if (was && !was.allDone) showSteps(s, plan); return; }
+  try { if (localStorage.getItem(laterKey(s))) return; } catch {}
+  showSteps(s, plan);
+}
 
 function panelFor(s) {
   const panel = node('section', '', 'sh-panel sh-board'); panel.dataset.cosStartHere = ''; panel.dataset.shRole = s.role;
@@ -210,7 +238,7 @@ function panelFor(s) {
     head.append(cos);
   }
   panel.append(head);
-  if (s.role === 'service') panel.append(todayCard({start: startStep, explain: explainDay}));
+  if (s.role === 'service') panel.append(todayCard({start: startStep, explain: explainDay, open: () => showSteps(s)}));
   const list = node('div', '', 'sh-list sh-tiles'); panel.append(list);
   if (isPhoneSurface()) return phonePanel(s, panel, list);
   if (s.role === 'it') {
@@ -263,7 +291,7 @@ function paintWaiting() {
     paintRepairs(s);
   } else {
     const today = mounted.querySelector('[data-sh-today]');
-    if (today) paintToday(today, todayPlan(dayState()), firstName(s));
+    if (today) { const plan = todayPlan(dayState()); paintToday(today, plan, firstName(s)); autoSteps(s, plan); }
     paintCount();
     const sign = launchNumber('#wlSvcHome [data-cos-my-truck]', /(\d+) to sign for/), short = launchNumber('#wlSvcHome [data-cos-my-truck]', /short (\d+)/);
     setWaiting(mounted, 'truck', sign, sign ? sign + ' ready to go on' : short ? 'Short ' + short + (short === 1 ? ' unit' : ' units') : '');
@@ -479,7 +507,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=walkthrough-20261227', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=day-steps-20261227', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

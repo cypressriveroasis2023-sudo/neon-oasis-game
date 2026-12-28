@@ -1,82 +1,92 @@
 import {test, expect} from '@playwright/test';
 import {mountServiceBasics} from './helpers/service-basics-fixture.mjs';
 
-// James, 27 Dec 2026: "a walk through so when a tech logs in you explain exactly what they need to do. Daily inventory
-// checks and truck and trailer inspections". The guide reads the Service home's own status and presses its screens.
-const open = async page => {
+// James, 27 Dec 2026: "a walk through so when a tech logs in you explain exactly what they need to do", then "way better ...
+// more obvious step by step ... simple day to day". One full step screen at a time, opening by itself from the home.
+const open = async (page, steps = true) => {
+  if (steps) await page.addInitScript(() => { window.__COS_DAY_STEPS__ = true; });
   await mountServiceBasics(page);
   await page.addScriptTag({type:'module',url:'/tech-checks/start-here/host.js'});
-  const card = page.locator('[data-sh-today]');
-  await expect(card).toBeVisible();
-  return card;
+  await expect(page.locator('[data-sh-today]')).toBeAttached();
 };
-
-test('a Service tech signs in to their day: two checks, what to do, and one Start button', async ({page}) => {
-  const card = await open(page);
-  await expect(card.getByRole('heading',{name:'Before you leave the shop'})).toBeVisible();
-  await expect(card.locator('.sh-today-step')).toHaveCount(2);
-  await expect(card.locator('[data-step="inspect"] .sh-today-state')).toHaveText('To do');
-  await expect(card.locator('[data-step="inventory"] .sh-today-state')).toHaveText('To do');
-  // The next check says plainly what to do; the one after it waits its turn.
-  await expect(card.locator('[data-step="inspect"] .sh-today-help')).toContainText('Any No means stop');
-  await expect(card.locator('[data-step="inventory"] .sh-today-help')).toHaveCount(0);
-  // The big tiles stay as they were.
-  if ((page.viewportSize()?.width||0) <= 900) await expect(page.locator('[data-sh-phone] .sh-tiles button:visible')).toHaveCount(4);
-  await card.getByRole('button',{name:'Start: Inspect your truck and trailer'}).click();
-  await expect(page.locator('#wlInspection [data-wl-vehicle="own"]')).toBeVisible();
-});
-
-test('How it works walks through the day a page at a time and ends on the next check', async ({page}) => {
-  const card = await open(page);
-  await expect(card.locator('[data-step="inspect"] .sh-today-state')).toHaveText('To do');
-  await card.getByRole('button',{name:'How it works'}).click();
-  const sheet = page.getByRole('dialog');
-  await expect(sheet.locator('.sh-walk-count')).toHaveText('1 of 4');
-  await expect(sheet.getByRole('heading',{name:'Your day in Tech Check'})).toBeVisible();
-  await expect(sheet.getByRole('button',{name:'Back'})).toHaveCount(0);
-  await sheet.getByRole('button',{name:'Next'}).click();
-  await expect(sheet.getByRole('heading',{name:'Check 1: Inspect your truck and trailer'})).toBeVisible();
-  await sheet.getByRole('button',{name:'Next'}).click();
-  await expect(sheet.getByRole('heading',{name:'Check 2: Count your truck stock'})).toBeVisible();
-  await sheet.getByRole('button',{name:'Back'}).click();
-  await expect(sheet.locator('.sh-walk-count')).toHaveText('2 of 4');
-  await sheet.getByRole('button',{name:'Next'}).click();
-  await sheet.getByRole('button',{name:'Next'}).click();
-  await expect(sheet.getByRole('heading',{name:'During the day'})).toBeVisible();
-  await sheet.getByRole('button',{name:'Start my checks'}).click();
-  await expect(sheet).toHaveCount(0);
-  await expect(page.locator('#wlInspection [data-wl-vehicle="own"]')).toBeVisible();
-});
-
-test('after the inspection the guide moves to the stock count, and says done when both are done', async ({page}) => {
-  test.setTimeout(60000);
-  const card = await open(page);
-  await card.getByRole('button',{name:'Start: Inspect your truck and trailer'}).click();
+const screen = page => page.locator('[data-sh-day]');
+const inspect = async page => {
   await page.locator('#wlInspection [data-wl-vehicle="own"]').click();
   for(let i=0;i<8;i++) await page.locator('#wlInspection [data-wl-answer="pass"]').click();
   await page.locator('[data-wl-trailer="no"]').click();
   await page.locator('[data-wl-submit-inspection]').click();
   await expect(page.locator('#wlSvcTruckInventory')).toBeVisible();
-  await page.locator('#wlSvcTruckInventory [data-wl-home]:visible').first().click();
-  await expect(card.locator('[data-step="inspect"] .sh-today-state')).toHaveText('Done');
-  await expect(card.getByRole('button',{name:'Start: Count your truck stock'})).toBeVisible();
-  await card.getByRole('button',{name:'Start: Count your truck stock'}).click();
-  await expect(page.locator('#wlSvcTruckInventory')).toBeVisible();
-  // Both done (as the home marks them): one quiet line, no Start.
-  await page.locator('#wlSvcTruckInventory [data-wl-home]:visible').first().click();
-  await expect(card.locator('[data-step="inspect"] .sh-today-state')).toHaveText('Done');
-  await page.evaluate(() => { for (const b of document.querySelectorAll('#wlSvcHome [data-wl-svc="inspect"], #wlSvcHome [data-wl-service-truck-inventory]')) b.classList.add('complete'); });
-  await expect(card).toContainText('Daily checks done today. You are ready for jobs.');
-  await expect(card.locator('.sh-today-go')).toHaveCount(0);
-  // a computer keeps the one line; a phone hides it so the four tiles fit (How it works is in More tools)
-  if ((page.viewportSize()?.width||0) > 900) await expect(card.getByRole('button',{name:'How it works'})).toBeVisible();
-  else await expect(card).toBeHidden();
+};
+
+test('signing in opens step 1 by itself: one thing to do, one big button', async ({page}) => {
+  await open(page);
+  const s = screen(page);
+  await expect(s).toBeVisible();
+  await expect(s.locator('.sh-day-kicker')).toContainText('Step 1 of 2');
+  await expect(s.getByRole('heading',{name:'Inspect your truck'})).toBeVisible();
+  await expect(s.locator('.sh-day-lines li')).toHaveCount(3);
+  await expect(s.locator('.sh-day-dot.sh-now')).toHaveCount(1);
+  // The button fills the width of the step and is the one thing to press.
+  const go = s.getByRole('button',{name:'Start inspection'});
+  await expect(go).toBeFocused();
+  await go.click();
+  await expect(s).toHaveCount(0);
+  await expect(page.locator('#wlInspection [data-wl-vehicle="own"]')).toBeVisible();
 });
 
-test('the guide is also in More tools', async ({page}) => {
-  test.skip((page.viewportSize()?.width||0) > 900, 'More tools is the phone home');
+test('finishing a check brings the next step, then the day is done', async ({page}) => {
+  test.setTimeout(60000);
   await open(page);
-  await page.getByRole('button',{name:/More tools/}).click();
-  await page.getByRole('dialog').getByRole('button',{name:/How Tech Check works/}).click();
-  await expect(page.getByRole('dialog').getByRole('heading',{name:'Your day in Tech Check'})).toBeVisible();
+  await screen(page).getByRole('button',{name:'Start inspection'}).click();
+  await inspect(page);
+  // The stock count opened by itself; back home, step 2 is waiting.
+  await page.locator('#wlSvcTruckInventory [data-wl-home]:visible').first().click();
+  await expect(screen(page).locator('.sh-day-kicker')).toHaveText('Step 2 of 2');
+  await expect(screen(page).getByRole('heading',{name:'Count your truck stock'})).toBeVisible();
+  await expect(screen(page).locator('.sh-day-dot.sh-done')).toHaveCount(1);
+  await screen(page).getByRole('button',{name:'Start count'}).click();
+  await expect(page.locator('#wlSvcTruckInventory')).toBeVisible();
+  await page.locator('#wlSvcTruckInventory [data-wl-home]:visible').first().click();
+  // Both done (as the home marks them): one last screen says so, once.
+  await page.evaluate(() => { for (const b of document.querySelectorAll('#wlSvcHome [data-wl-svc="inspect"], #wlSvcHome [data-wl-service-truck-inventory]')) b.classList.add('complete'); });
+  await expect(screen(page)).toHaveAttribute('data-sh-day','done');
+  await expect(screen(page).getByRole('heading',{name:'You are ready for jobs'})).toBeVisible();
+  await screen(page).getByRole('button',{name:'Go to my home'}).click();
+  await expect(screen(page)).toHaveCount(0);
+  await expect(page.locator('[data-sh-today]')).toContainText('Daily checks done today');
+});
+
+test('Not now puts it away; the card shows where you are and brings it back', async ({page}) => {
+  await open(page);
+  await screen(page).getByRole('button',{name:'Not now'}).click();
+  await expect(screen(page)).toHaveCount(0);
+  const card = page.locator('[data-sh-today]');
+  await expect(card).toContainText('0 of 2 done');
+  await expect(card.locator('.sh-today-step.sh-now')).toHaveAttribute('data-step','inspect');
+  // Redraws of the home do not bring it back by themselves after Not now.
+  await page.evaluate(() => document.querySelector('#wlSvcHome').append(document.createElement('span')));
+  await page.waitForTimeout(400);
+  await expect(screen(page)).toHaveCount(0);
+  await card.getByRole('button',{name:'Next: Inspect your truck'}).click();
+  await expect(screen(page).getByRole('heading',{name:'Inspect your truck'})).toBeVisible();
+});
+
+test('How it works walks through the day a page at a time', async ({page}) => {
+  await open(page);
+  await screen(page).getByRole('button',{name:'Not now'}).click();
+  await page.locator('[data-sh-today]').getByRole('button',{name:'How it works'}).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.locator('.sh-walk-count')).toHaveText('1 of 4');
+  for (const t of ['Check 1: Inspect your truck and trailer','Check 2: Count your truck stock','During the day']) {
+    await sheet.getByRole('button',{name:'Next'}).click();
+    await expect(sheet.getByRole('heading',{name:t})).toBeVisible();
+  }
+  await sheet.getByRole('button',{name:'Start my checks'}).click();
+  await expect(page.locator('#wlInspection [data-wl-vehicle="own"]')).toBeVisible();
+});
+
+test('the step screen stays out of the way of other tests unless asked for', async ({page}) => {
+  await open(page, false);
+  await page.waitForTimeout(500);
+  await expect(screen(page)).toHaveCount(0);
 });
