@@ -10,7 +10,7 @@ import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
-import {dayState, todayPlan, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=day-steps-20261227';
+import {dayState, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=day-steps-it-20261227';
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -134,7 +134,8 @@ function phonePanel(s, panel, list) {
       ['whereIs', 'Find a unit', 'Search handoffs, returns and setup', () => whereIs(s)]];
     if (s.role === 'service') choices.push(['truck', 'My truck stock and history', 'Review units and earlier moves', () => click(forRole('[data-cos-my-truck]'))],
       ['truckCheck', 'How Tech Check works', 'Your daily checks, step by step', () => explainDay()]);
-    if (s.role === 'it') choices.push(['signFor', 'Waiting on Service', 'Who still needs to sign', () => waitingOnService(s)],
+    if (s.role === 'it') choices.push(['checkIn', 'How Tech Check works', 'Your day, step by step', () => explainDay()],
+      ['signFor', 'Waiting on Service', 'Who still needs to sign', () => waitingOnService(s)],
       ['map', 'Fleet map & troubleshooting', 'The board, the map and camera fixes', () => click('#cosITDailyHost [data-cos-it-view="fleet"]')]);
     // Only once the database answers for it (the repair shelf is its own release).
     if (s.role === 'it' && repairRead?.actor === s.id && repairRead.available) choices.splice(2, 0, ['warning', 'Units in repair',
@@ -149,7 +150,7 @@ function phonePanel(s, panel, list) {
     openChoices('More Tech Check tools', choices);
   }, 'sh-more'));
   if (s.role === 'it') {
-    const back = link('bringBack', 'Back to Tech Check', () => { delete panel.dataset.shRecords; panel.querySelector('[data-sh-tile="waiting"]')?.focus(); });
+    const back = link('bringBack', 'Back to Tech Check', () => { delete panel.dataset.shRecords; panel.querySelector('[data-sh-tile="waiting"]')?.focus(); paintWaiting(); });
     back.className = 'sh-records-back'; panel.append(back);
   }
   return panel;
@@ -188,13 +189,32 @@ async function completed(s) {
 
 // The Service day guide (James, 27 Dec 2026): what to do after signing in, and Start on the next check.
 function startStep(key) {
+  if (ITSTEP[key]) return ITSTEP[key]();
   if (key === 'count') return document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dispatchEvent(new CustomEvent('techcheck:truck-task', {detail: 'count'}));
   click('#wlSvcHome ' + (key === 'inspect' ? '[data-wl-svc="inspect"]' : '[data-wl-service-truck-inventory]'));
 }
 function explainDay() {
-  const next = todayPlan(dayState()).next;
-  walkthrough(sheet, next ? () => startStep(next.key) : null);
+  const s = scope(), plan = planFor(s);
+  walkthrough(sheet, plan.next ? () => startStep(plan.next.key) : null, plan.copy);
 }
+// IT's day (James, 27 Dec 2026: "for both IT and service so they know exactly what to do"): returns to check in, handoffs to
+// follow up, today's jobs. Opening handoffs or jobs counts them as looked at for today on this phone.
+const centralDay = () => new Date().toLocaleDateString('en-CA', {timeZone: 'America/Chicago'});
+const seenKey = (s, step) => 'cos.itDay.' + step + '.' + (s?.id || '') + '.' + centralDay();
+const seen = (s, step) => { try { return !!localStorage.getItem(seenKey(s, step)); } catch { return false; } };
+const markSeen = step => { try { localStorage.setItem(seenKey(scope(), step), '1'); } catch {} };
+const ITSTEP = {
+  returns: () => checkInChoice(),
+  handoffs: () => { markSeen('handoffs'); const t = mounted?.querySelector('[data-sh-tile="waiting"]'); if (t) t.click(); else waitingOnService(scope()); },
+  jobs: () => { markSeen('jobs'); window.location.assign('./my-work.html'); }
+};
+function itCounts(s) {
+  const c = handoffCounts?.role === 'it' && handoffCounts.actor === s.id ? handoffCounts : null;
+  const launch = document.querySelector('#cosITDailyHost [data-cos-ticketfree-returns]');
+  return {returns: launchNumber('#cosITDailyHost [data-cos-ticketfree-returns]', /\((\d+)\)/), awaiting: c?.awaiting || 0, review: c?.review || 0,
+    handoffsSeen: seen(s, 'handoffs'), jobsSeen: seen(s, 'jobs'), known: !!(c && launch)};
+}
+const planFor = s => s?.role === 'it' ? itPlan(itCounts(s)) : todayPlan(dayState());
 const firstName = s => String(s.c?.getProfile?.()?.full_name || '').trim().split(/\s+/)[0] || '';
 // The step screen (James, 27 Dec 2026: "way better ... more obvious step by step ... simple day to day"). It opens by itself
 // whenever the Service home is on screen and a daily check is left, so each check leads to the next; Not now puts it away
@@ -202,7 +222,7 @@ const firstName = s => String(s.c?.getProfile?.()?.full_name || '').trim().split
 // so once. Browser tests do not get it unless they ask (window.__COS_DAY_STEPS__), like the opening intro.
 let dayLast = null;
 const laterKey = s => 'cos.daySteps.later.' + (s.id || '') + '.' + new Date().toLocaleDateString('en-CA', {timeZone: 'America/Chicago'});
-function showSteps(s, plan = todayPlan(dayState())) {
+function showSteps(s, plan = planFor(s)) {
   if (!plan.known || (!plan.next && !plan.allDone)) return;
   stepScreen(plan, {start: startStep, firstName: firstName(s), later: () => { if (!plan.allDone) try { localStorage.setItem(laterKey(s), '1'); } catch {} }});
 }
@@ -218,8 +238,9 @@ function autoSteps(s, plan) {
     return;
   }
   if (document.querySelector('dialog[open]')) return;
-  const home = document.querySelector('#wlSvcHome');
-  if (!home || !home.getClientRects().length) return;
+  // Only while this home is what the tech sees (an IT phone that shows COS full screen is not on it).
+  if (document.body.classList.contains('cos-it-board-full') || !mounted || mounted.hidden || 'shRecords' in mounted.dataset || !mounted.getClientRects().length) return;
+  if (s.role === 'service' && !document.querySelector('#wlSvcHome')?.getClientRects().length) return;
   if (plan.allDone) { if (was && !was.allDone) showSteps(s, plan); return; }
   try { if (localStorage.getItem(laterKey(s))) return; } catch {}
   showSteps(s, plan);
@@ -238,7 +259,7 @@ function panelFor(s) {
     head.append(cos);
   }
   panel.append(head);
-  if (s.role === 'service') panel.append(todayCard({start: startStep, explain: explainDay, open: () => showSteps(s)}));
+  panel.append(todayCard({start: startStep, explain: explainDay, open: () => showSteps(s), label: s.role === 'it' ? IT_COPY.heading : undefined}));
   const list = node('div', '', 'sh-list sh-tiles'); panel.append(list);
   if (isPhoneSurface()) return phonePanel(s, panel, list);
   if (s.role === 'it') {
@@ -289,6 +310,8 @@ function paintWaiting() {
     const n = c ? c.awaiting + c.review : 0;
     setWaiting(mounted, 'waiting', n, !c ? '' : n ? [c.awaiting ? c.awaiting + ' not signed yet' : '', c.review ? c.review + ' to review' : ''].filter(Boolean).join(' · ') : 'Nothing waiting');
     paintRepairs(s);
+    const today = mounted.querySelector('[data-sh-today]');
+    if (today) { const plan = planFor(s); paintToday(today, plan, firstName(s)); autoSteps(s, plan); }
   } else {
     const today = mounted.querySelector('[data-sh-today]');
     if (today) { const plan = todayPlan(dayState()); paintToday(today, plan, firstName(s)); autoSteps(s, plan); }
@@ -507,7 +530,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=day-steps-20261227', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=day-steps-it-20261227', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

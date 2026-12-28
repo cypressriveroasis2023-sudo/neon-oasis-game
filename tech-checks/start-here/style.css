@@ -361,29 +361,29 @@ html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos .cl
 .sh-sheet .sh-alert-form[hidden],.sh-sheet .sh-alert-part [hidden]{display:none!important}
 
 /* ---- Service day guide: "Before you leave the shop" (James, 27 Dec 2026: a walk through when a tech logs in). */
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today{margin:0 0 14px;padding:14px;border:1px solid rgba(74,134,255,.42);border-left:4px solid #e3262d;border-radius:16px;background:linear-gradient(180deg,#12284a 0%,#0a1b33 100%);color:#f1f4f8}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today.sh-today-done{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-left-color:#2fd3a6}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-hi{margin:0;color:#7fb0ff;font:700 13px/1.2 system-ui}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today h3{margin:2px 0 10px;font:800 21px/1.2 system-ui;color:#fff;text-transform:none;letter-spacing:0}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-steps{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step{display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:10px;padding:10px;border-radius:12px;background:rgba(6,16,34,.6);border:1px solid rgba(74,134,255,.18)}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-num{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#2a5fc4;color:#fff;font:800 16px/1 system-ui}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-num .cl-ico{width:20px;height:20px}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-done .sh-today-num{background:#1d7a5f}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-done .sh-today-title{color:#a9b1bf}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-title{font:700 16px/1.25 system-ui;color:#f1f4f8}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-state{font:700 13px/1 system-ui;color:#a9b1bf}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-todo .sh-today-state{color:#ffb4b6}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-done .sh-today-state{color:#6ee7c3}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-help{grid-column:1/-1;margin:4px 0 0;padding:0 0 0 20px;display:grid;gap:5px;color:#dce3ee;font:500 15px/1.4 system-ui}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-row{display:flex;gap:8px;flex-wrap:wrap}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today button{margin:0!important;text-transform:none!important;letter-spacing:0!important;font-family:system-ui!important;box-shadow:none!important}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today .sh-today-go{flex:1 1 220px;min-height:56px!important;padding:12px 16px!important;border:0!important;border-radius:14px!important;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f)!important;color:#fff!important;font-weight:800!important;font-size:18px!important}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today .sh-today-how{min-height:56px!important;padding:12px 16px!important;border:1px solid rgba(127,176,255,.5)!important;border-radius:14px!important;background:transparent!important;color:#cfe0ff!important;font-weight:700!important;font-size:16px!important}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today.sh-today-done .sh-today-how{min-height:40px!important;padding:8px 12px!important;font-size:14px!important}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-line{display:flex;align-items:center;gap:8px;margin:0;font:700 15px/1.3 system-ui;color:#f1f4f8}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-ok{width:26px;height:26px;color:#6ee7c3;flex:none}
-@media (max-width:640px){html body #appView #view-svc #wlSvcHome .sh-panel .sh-today h3{font-size:19px}html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-help{font-size:14px}}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today{margin:0 0 14px;padding:14px;border:1px solid rgba(74,134,255,.42);border-left:4px solid #e3262d;border-radius:16px;background:linear-gradient(180deg,#12284a 0%,#0a1b33 100%);color:#f1f4f8}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today.sh-today-done{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-left-color:#2fd3a6}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-hi{margin:0;color:#7fb0ff;font:700 13px/1.2 system-ui}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today h3{margin:2px 0 10px;font:800 21px/1.2 system-ui;color:#fff;text-transform:none;letter-spacing:0}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-steps{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step{display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:10px;padding:10px;border-radius:12px;background:rgba(6,16,34,.6);border:1px solid rgba(74,134,255,.18)}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-num{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#2a5fc4;color:#fff;font:800 16px/1 system-ui}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-num .cl-ico{width:20px;height:20px}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-done .sh-today-num{background:#1d7a5f}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-done .sh-today-title{color:#a9b1bf}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-title{font:700 16px/1.25 system-ui;color:#f1f4f8}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-state{font:700 13px/1 system-ui;color:#a9b1bf}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-todo .sh-today-state{color:#ffb4b6}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-done .sh-today-state{color:#6ee7c3}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-help{grid-column:1/-1;margin:4px 0 0;padding:0 0 0 20px;display:grid;gap:5px;color:#dce3ee;font:500 15px/1.4 system-ui}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-row{display:flex;gap:8px;flex-wrap:wrap}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today button{margin:0!important;text-transform:none!important;letter-spacing:0!important;font-family:system-ui!important;box-shadow:none!important}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today .sh-today-go{flex:1 1 220px;min-height:56px!important;padding:12px 16px!important;border:0!important;border-radius:14px!important;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f)!important;color:#fff!important;font-weight:800!important;font-size:18px!important}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today .sh-today-how{min-height:56px!important;padding:12px 16px!important;border:1px solid rgba(127,176,255,.5)!important;border-radius:14px!important;background:transparent!important;color:#cfe0ff!important;font-weight:700!important;font-size:16px!important}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today.sh-today-done .sh-today-how{min-height:40px!important;padding:8px 12px!important;font-size:14px!important}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-line{display:flex;align-items:center;gap:8px;margin:0;font:700 15px/1.3 system-ui;color:#f1f4f8}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-ok{width:26px;height:26px;color:#6ee7c3;flex:none}
+@media (max-width:640px){html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today h3{font-size:19px}html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-help{font-size:14px}}
 .sh-sheet .sh-walk{padding:8px 2px}
 .sh-sheet .sh-walk-count{color:#7fb0ff;font:700 13px/1 system-ui}
 .sh-sheet .sh-walk h3{display:flex;align-items:center;gap:12px;margin:10px 0 14px;font:800 22px/1.25 system-ui;color:#fff;outline:none}
@@ -393,21 +393,21 @@ html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-ok{width:26px;height
 .sh-sheet .sh-walk-nav button{min-height:56px;padding:12px 18px;border-radius:14px;font:800 17px/1 system-ui;cursor:pointer}
 .sh-sheet .sh-walk-back{border:1px solid rgba(127,176,255,.5);background:transparent;color:#cfe0ff}
 .sh-sheet .sh-walk-next{flex:1;border:0;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today :is(.sh-today-go,.sh-today-how){display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:10px!important}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today :is(.sh-today-go,.sh-today-how) .cl-ico{width:24px!important;height:24px!important;flex:none;background:none!important;box-shadow:none!important;border:0!important;padding:0!important}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today :is(.sh-today-go,.sh-today-how) .cl-ico svg{width:24px!important;height:24px!important}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today :is(.sh-today-go,.sh-today-how){display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:10px!important}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today :is(.sh-today-go,.sh-today-how) .cl-ico{width:24px!important;height:24px!important;flex:none;background:none!important;box-shadow:none!important;border:0!important;padding:0!important}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today :is(.sh-today-go,.sh-today-how) .cl-ico svg{width:24px!important;height:24px!important}
 /* On a phone, once both checks are done the guide steps aside so all four tiles fit (the Start my day tile says Done today,
    and How it works stays in More tools). */
 html body #appView .sh-panel[data-sh-phone] .sh-today.sh-today-done{display:none!important}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today p{max-width:none!important;margin:0!important;padding:0!important;text-align:left!important}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today .sh-today-hi{color:#7fb0ff!important;font:700 14px/1.2 system-ui!important}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today p{max-width:none!important;margin:0!important;padding:0!important;text-align:left!important}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today .sh-today-hi{color:#7fb0ff!important;font:700 14px/1.2 system-ui!important}
 
 /* ---- Day steps (27 Dec 2026, second pass: "way better, more obvious step by step, simple day to day"). */
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 10px}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-head h3{margin:0}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-count{font:700 14px/1 system-ui;color:#7fb0ff;white-space:nowrap}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-now{border-color:#4d86e8;box-shadow:0 0 0 2px rgba(77,134,232,.35)}
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-todo:not(.sh-now) .sh-today-title{color:#a9b1bf}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 10px}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-head h3{margin:0}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-count{font:700 14px/1 system-ui;color:#7fb0ff;white-space:nowrap}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-now{border-color:#4d86e8;box-shadow:0 0 0 2px rgba(77,134,232,.35)}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-todo:not(.sh-now) .sh-today-title{color:#a9b1bf}
 
 body .sh-day{position:fixed;inset:0;z-index:8000;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));background:rgba(3,8,18,.94);overflow:auto}
 body .sh-day-inner{width:100%;max-width:460px;min-height:min(100%,640px);display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:22px 18px 18px;border-radius:22px;background:linear-gradient(180deg,#12284a 0%,#0a1b33 70%,#061022 100%);border:1px solid rgba(74,134,255,.42);box-shadow:0 0 0 1px rgba(227,38,45,.25),0 24px 60px rgba(0,0,0,.55);color:#f1f4f8;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
@@ -433,4 +433,4 @@ body .sh-day[data-sh-day="done"] .sh-day-ico{background:radial-gradient(circle a
 @media (max-width:640px){body .sh-day{padding:0;align-items:stretch}body .sh-day-inner{max-width:none;min-height:100%;border-radius:0;border:0;padding:max(20px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom))}}
 @media (prefers-reduced-motion:no-preference){body .sh-day-inner{animation:shDayIn .22s ease-out}@keyframes shDayIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}}
 /* The done tick: a white check drawn in the green circle (no icon tile). */
-html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-done .sh-today-num::after,body .sh-day-dot.sh-done .sh-day-n::after{content:"";width:8px;height:15px;border:solid #fff;border-width:0 3.5px 3.5px 0;transform:translateY(-2px) rotate(45deg)}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-done .sh-today-num::after,body .sh-day-dot.sh-done .sh-day-n::after{content:"";width:8px;height:15px;border:solid #fff;border-width:0 3.5px 3.5px 0;transform:translateY(-2px) rotate(45deg)}
