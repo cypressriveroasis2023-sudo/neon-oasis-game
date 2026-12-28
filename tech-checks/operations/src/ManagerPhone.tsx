@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState, type CSSProperties} from 'react';
 import {openLegacy} from './api';
-import {readManager, type ManagerSnapshot, type ManagerTech} from './managerBridge';
+import {readManager, shelfTally, type ManagerSnapshot, type ManagerTech} from './managerBridge';
 import CosIcon from './CosIcon';
 import type {CosIconName} from './cosIcons';
 import ViewAsSwitch from './ViewAsSwitch';
@@ -25,7 +25,7 @@ function truckSummary(tech: ManagerTech) {
 // The colour lights the tile; it is never a status. A tile that is not named here is a truck or a handoff.
 const looks: Record<string, [CosIconName, string]> = {
   'Needs attention': ['warning', '#ff9b50'], 'Trucks & stock': ['truck', '#7fb0ff'], 'Truck inventory': ['inventory', '#7d8bff'],
-  'Assign a check': ['ticket', '#4f9dff'], 'Completed': ['signFor', '#2fd3a6'],
+  'Shelf stock': ['inventory', '#2fd3a6'], 'Assign a check': ['ticket', '#4f9dff'], 'Completed': ['signFor', '#2fd3a6'],
   'Truck and field conflicts': ['flag', '#ff9b50'], 'Other checks needing attention': ['warning', '#f3d48a'],
   'Completed checks': ['signFor', '#2fd3a6'], 'Received handoffs': ['checkIn', '#2fd3a6'], 'Check history': ['ticket', '#7d8bff'],
   'Stock settings & records': ['inventory', '#7d8bff'], 'Checks & workspaces': ['ticket', '#4f9dff'], 'Team & accounts': ['person', '#b18cff'],
@@ -57,6 +57,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
   const unready = techs?.filter(tech => !tech.ready);
   const open = snapshot?.exchanges?.filter(x => ['awaiting_service', 'discrepancy'].includes(x.state));
   const restartTrucks = snapshot?.restart?.trucks.filter(t => t.active);
+  const shelf = snapshot?.shelf ? shelfTally(snapshot.shelf) : null;
   const tile = (label: string, action: () => void, note?: string) => <Tile key={label} label={label} note={note} action={action}/>;
   const board = (section: string) => () => openDetail(section);
   const legacy = (route: string) => () => openLegacy(route);
@@ -71,6 +72,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
       {tile('Needs attention', () => setMenu('attention'), [unready?.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : '', open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : ''].filter(Boolean).join(' · ') || undefined)}
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
       {restartTrucks && restartTrucks.length > 0 && tile('Truck inventory', board('restart'), restartTrucks.filter(t => t.countedAt).length + ' of ' + restartTrucks.length + ' counted since the fresh start')}
+      {shelf && tile('Shelf stock', board('shelf'), shelf.ready + ' ready' + (shelf.short.length ? ' · short on ' + shelf.short.map(k => k.type).join(', ') : ''))}
       {tile('Assign a check', legacy('assign'))}
       {tile('Completed', () => setMenu('completed'))}
       <button type="button" className="manager-phone-back manager-phone-more" style={{'--tone': '#aab3c5'} as CSSProperties} onClick={() => setMenu('tools')}><CosIcon name="whereIs"/><span>More manager tools</span></button>

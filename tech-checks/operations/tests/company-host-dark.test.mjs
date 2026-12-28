@@ -50,7 +50,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
     .filter(tag=>html.includes(tag));
   assert.equal(dailyHostTags.length,1);
   assert.equal(html.split(dailyHostTags[0]).length-1,1);
-  assert.equal(html.split('operations-host.js?v=truck-restart-20261223').length-1,1);
+  assert.equal(html.split('operations-host.js?v=shelf-20261228').length-1,1);
   // Reviewed, isolated Ask Vision launcher. Reverse exactly its single module tag; the historical script hash stays pinned.
   const askVisionTag='<script type="module" src="./ask-vision-launcher.js?v=live-token-20261224"></script>';
   assert.equal(html.split(askVisionTag).length-1,1);
@@ -58,7 +58,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const scripts=[...originalHost.replace(askVisionTag,'').replace(dailyHostTags[0],'').replace('<script type="module" src="./it-ticket-instructions-host.js?v=service-ticket-instructions-20261010"></script>','').replace('<script type="module" src="./verified-it-fleet-host.js?v=sd-report-links-20261221"></script>','').replace('production-assignments-host.js?v=operations-assigned-prep-20261006','production-assignments-host.js?v=operations-v100-phase2-20261004').replace('<script src="./cos-launch-hold.js?v=20261211"></script>\n','').replace('<link rel="stylesheet" href="./cos-eye-branding.css?v=20261018-cos-centered">\n<script defer src="./cos-eye-branding.js?v=20261018-cos-centered"></script>\n','').matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/gi)].map(match=>match[0]);
   assert.equal(scripts.length,8);
   // Baseline main 9af5916e: includes full inline bodies and external module URLs.
-  const baselineScripts=scripts.join('\n').replace('app.js?v=hino-truck-20261211','app.js?v=owner-single-paint-20260929d').replace('operations-host.js?v=truck-restart-20261223','operations-host.js?v=operations-v100-phase2-20261004');
+  const baselineScripts=scripts.join('\n').replace('app.js?v=hino-truck-20261211','app.js?v=owner-single-paint-20260929d').replace('operations-host.js?v=shelf-20261228','operations-host.js?v=operations-v100-phase2-20261004');
   assert.equal(createHash('sha256').update(baselineScripts).digest('hex'),'3794b35dcb29cf38aeacc107c543259c5b53ccde8e454e4b3aa294463319682d');
 });
 test('dark host selects dark browser chrome before blocking styles and preserves state ownership',()=>{
