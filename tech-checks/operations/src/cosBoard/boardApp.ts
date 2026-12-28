@@ -39,7 +39,7 @@ import {footageAddress, footageCustomer, footageSource, footageSuggestions, foot
 import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
 import {CAMERA_EVIDENCE_CSS, RECHECK_CSS, camState, portKey, recheckLine} from './boardRecheck';
-import {mergePulses,pulseUnit} from '../cameraPulse';
+import {mergePulses,pulseUnit,pulseEndpointConflicts} from '../cameraPulse';
 /* Last two-vote Up time per camera, for the short-gap hold in pulseUnit (kept while this board is open). */
 const PULSE_LAST_UP=new Map<number,number>();
 import {cameraEvidence,checkedUnit,matchingCheck,portIndex,withPortIds} from './cameraEvidence';
@@ -874,7 +874,7 @@ const ORDER = { down:0, issues:1, unknown:2, up:3, nm:3.5, stand:3.6, shopOnline
 const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pole 72":"Solar Pole", "Solar Skid 144":"Solar Skid" };
 const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
 /* What a unit is called on its pill: a stand says which kind of stand it is. */
-const stateWord = v => v.u?.s==="a" && v.status==="up" ? (v.picUp?"Recent still · verify video":"Reachable · video unverified") : v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
+const stateWord = v => v.endpointHold ? "Swap / identity pending" : v.u?.s==="a" && v.status==="up" ? (v.picUp?"Recent still · verify video":"Reachable · video unverified") : v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
 const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat) && !S.rec?.duplicateIds.has(r.id)) : [];
 
 /* Turn one unit from the app's camera feed into what the board shows. Shop or field, and up or down, are the
@@ -936,9 +936,12 @@ function allViews(){
     S.dev[u.k]=checked;
   }
   const vs = S.units.map(view), rec = reconcile(vs, S.mh); S.rec = rec;
+  const endpointHolds=pulseEndpointConflicts(S.units,S.dev);
+  // Never reuse a cached pulse after the endpoint is visibly claimed by a different unit.
+  for(const [id,p] of pulses) if(endpointHolds.has(p.unit)){ pulses.delete(id); PULSE_LAST_UP.delete(id); }
   for(const [id,entry] of rechecks){
     const i=vs.findIndex(v=>v.id===id), v=vs[i], list=S.dev[v?.k]||[];
-    if(!v || entry.pid!==v.u.pid || entry.ip!==v.u.ip || !matchingCheck(v.k,list,entry.read,v.u.t,Date.now())){
+    if(!v || endpointHolds.has(v.k) || entry.pid!==v.u.pid || entry.ip!==v.u.ip || !matchingCheck(v.k,list,entry.read,v.u.t,Date.now())){
       rechecks.delete(id); continue;
     }
     const m=rec.match[id]?.rec;
@@ -962,7 +965,7 @@ function allViews(){
     }
     for(let i=0;i<vs.length;i++){
       const v=vs[i], m=rec.match[v.id]?.rec;
-      if(!m || m.review || m.flag || m.place!=="field" || m.id!==v.u.pid || notMonitored(m) || rec.claims.get(m.id)!==1) continue;
+      if(endpointHolds.has(v.k) || !m || m.review || m.flag || m.place!=="field" || m.id!==v.u.pid || notMonitored(m) || rec.claims.get(m.id)!==1) continue;
       const next=pulseUnit(v.u,S.dev[v.k]||[],pulses,now,frames,PULSE_LAST_UP);
       if(!next) continue;
       if(S.dev===S.feedCameras) S.dev={...S.feedCameras};
@@ -996,6 +999,10 @@ function allViews(){
     }
     for(const r of rec.mhOnly) vs.push(pseudo(r));
     for(const r of S.mh.shopSupport||[]) if(!rec.duplicateIds.has(r.id)) vs.push(pseudo(r,true));
+  }
+  for(const v of vs) if(endpointHolds.has(v.k) && v.place==="field" && v.status!=="notin" && !v.u.x){
+    v.endpointHold=true; v.fs=v.status="unknown"; v.side="";
+    v.why="Another unit claims the same camera IP and port. Verify the actual unit and camera serials against mHelp, VCC and InHand; pictures and direct checks are held until the identity is resolved.";
   }
   const map={}; for(const v of vs) map[v.id]=v; S.vmap=map;
   return vs;
@@ -1813,6 +1820,7 @@ function steps(v){
   return pre.concat(steps0(v));
 }
 function steps0(v){
+  if(v.endpointHold) return ["Verify the installed unit and camera serials against mHelp, VCC and InHand.", "Resolve the shared camera endpoint before refreshing pictures or closing a ticket."];
   if(splitReadings(v).length) return ["Confirm the affected camera in Star4Live.","Open Cameras and tap Recheck cameras. Confirm live video and alerts before closing the issue."];
   const u=v.u, {on:routerOn, off:routerOff}=routerRead(u);
   if(v.status==="down") return [(routerOn ? "The router answers, so the unit likely has signal. Look at camera or recorder power and cabling." : routerOff ? "The router is not answering either. Check site power, then the SIM and signal." : u.rr ? "Start from the diagnosis above." : "COS has no router reading for this unit. Start with site power."),"Check mHelp for an open job on this unit before sending anyone.","When it is fixed or moved, update it here with Fix it."];
@@ -1898,7 +1906,8 @@ function diagnose(v){
       ck.push(cur!==m.rec.place ? {k:"Shop or field", s:"warn", t:"mHelp says "+m.rec.place+". "+SRC(v)+" says "+cur+"."} : {k:"Shop or field", s:"ok", t:"mHelp and "+SRC(v)+" agree: "+m.rec.place}); }
   }
   let cause;
-  if(v.status==="notin") cause="This camera record has no verified mHelp A# link, so it is not counted.";
+  if(v.endpointHold) cause=v.why;
+  else if(v.status==="notin") cause="This camera record has no verified mHelp A# link, so it is not counted.";
   else if(v.place==="shop") cause = (fs==="up"||fs==="issues") ? "Online, but filed under shop. If it is really on a site, the placement is what needs fixing." : "In the shop. Nothing to troubleshoot unless it should be on a site.";
   else if(u.s==="a" && fs==="up") cause=r.off ? "The saved endpoint responds, but InHand reports the router offline. Verify live video with Avigilon; do not close this as recovered." : v.picUp ? "COS received a recent direct still from one camera. Other cameras, live video and recording are not verified." : "The saved endpoint is reachable. Individual camera video, recording and monitoring have not been verified.";
   else if(u.s==="a" && fs==="down") cause=r.off ? "The saved recorder endpoint and router are not answering. Check power, SIM and signal first. Individual video is unverified." : "The saved recorder endpoint is not answering. Check the recorder and network. Individual video is unverified.";
@@ -2270,7 +2279,7 @@ async function loadLatestPulse(){
   }catch{ /* The original saved feed remains available. */ }
 }
 function quickUnit(v){
-  return !!(pulseReady && S.can && !v.mhOnly && !v.u.x && !v.identityHold && !v.mh?.rec?.review &&
+  return !!(pulseReady && S.can && !v.mhOnly && !v.u.x && !v.identityHold && !v.endpointHold && !v.mh?.rec?.review &&
     !v.mh?.rec?.flag && v.place==="field" && checkPid(v) && v.u.s==="v" && v.mh?.rec?.place==="field" &&
     !notMonitored(v.mh.rec) && S.dev[v.k]?.some(c=>!c.type));
 }
@@ -2283,7 +2292,11 @@ async function refreshOne(v){
     if(WALL.closed || generation!==checkGeneration) return;
     const current=S.vmap[v.id];
     if(!current || !quickUnit(current) || v.u.pid!==current.u.pid || v.ip!==current.ip) throw Error("The assignment changed. Refresh again.");
-    if(rows===null){ S.busy=false; return checkNow(current); }
+    if(rows===null){
+      for(const [id,p] of pulses) if(p.unit===v.k && p.pid===v.u.pid){ pulses.delete(id); PULSE_LAST_UP.delete(id); }
+      rechecks.delete(v.id);
+      throw Error("No verified direct camera link for this A#. Check the swap, IP and camera serials in mHelp, VCC and InHand.");
+    }
     const fresh=mergePulses(new Map(),rows,Date.now());
     if(!fresh.size || [...fresh.values()].some(r=>r.unit!==v.k || r.pid!==v.u.pid || r.ip!==v.ip))
       throw Error("The returned cameras could not be verified.");
@@ -2309,7 +2322,7 @@ function cameraReading(v,c){
     const status=c.st===1?"Online":c.st===0?"Offline":r.misses===1?"Checking":"Unverified";
     const star=r.star==="unknown"?"Star4Live unconfirmed":"Star4Live "+r.star;
     const direct=[r.direct===true?"Direct connection answered":r.direct===false?"No direct response":"Direct check unavailable",
-      r.frameAt && "COS picture · "+when(Date.parse(r.frameAt)/1000)].filter(Boolean);
+      r.frameAt && "Fresh COS picture (video confirmed) · "+when(Date.parse(r.frameAt)/1000)].filter(Boolean);
     const summary=r.votes+" of 3 passed · "+when(Date.parse(r.at)/1000);
     return {status,star,direct,summary,split:r.star!=="online" && r.votes>0,photo:!!r.frameAt,
       note:[summary,...direct,star,r.misses===1 && "Awaiting a second check"].filter(Boolean).join(" · ")};
@@ -2332,7 +2345,7 @@ function cameraReading(v,c){
   return base;
 }
 function splitReadings(v){
-  if(v?.u?.s!=="v" || (!["down","issues"].includes(v.status) && !v.u.pulseAt) || v.place!=="field") return [];
+  if(v?.endpointHold || v?.u?.s!=="v" || (!["down","issues"].includes(v.status) && !v.u.pulseAt) || v.place!=="field") return [];
   return (S.dev?.[v.k]||[]).filter(c=>(c.pulse || c.st===0) && !c.type).map(c=>({...cameraReading(v,c),name:c.name})).filter(x=>x.split);
 }
 function evidenceBox(v){
@@ -2341,7 +2354,7 @@ function evidenceBox(v){
   return h("section",{id:"cameraEvidence",role:"status","aria-label":"Camera and monitoring status"},
     h("strong",{text:"Check monitoring"}),
     split.map(x=>h("div",null,h("b",{text:x.name+(x.summary ? " · "+x.status+" · "+x.summary : "")}),h("span",{class:"direct",text:x.direct.join(" · ")}),h("span",{class:"provider",text:x.star}))),
-    h("small",{text:v.u.pulseAt ? "Camera contact does not confirm alerts or recording. Verify monitoring separately." : "Open Cameras and tap Recheck cameras to check both connections."}));
+    h("small",{text:v.u.pulseAt ? "Fresh COS pictures confirm video. A port response alone does not. Monitoring and recording playback are not verified by these checks." : "Open Cameras and tap Recheck cameras to check both connections."}));
 }
 async function loadCamChecks(){
   void loadLatestPulse();
@@ -2485,7 +2498,7 @@ const toolNames=new Intl.Collator("en",{sensitivity:"base"});
 function toolsBar(v, sections, result){
   const checking = S.chk && S.chk.unit===v.id && S.chk.state==="run";
   const quick=quickUnit(v), enabled=pulseReady && S.can && v.place==="field" && !!checkPid(v) && !v.identityHold && !v.mh?.rec?.review && !v.mh?.rec?.flag;
-  const unavailable = !hooks || typeof hooks.onCheckUnit!=="function" ? "This check is not available in this view."
+  const unavailable = v.endpointHold ? "Swap / identity pending. Resolve the shared camera endpoint." : !hooks || typeof hooks.onCheckUnit!=="function" ? "This check is not available in this view."
     : !checkPid(v) ? "No verified mHelp A# is available for this check."
     : v.place!=="field" ? "Live connection check is for Field equipment." : "";
   const tiles=sections.map(({label,box,notice,href})=>{
@@ -4723,11 +4736,22 @@ $("tabActivity").addEventListener("click",()=>setView("activity"));
 /* Tech checks are their own screen in COS. The tab goes there. */
 if(hooks && typeof hooks.onTechCheck==="function") $("tabTech").addEventListener("click",()=>hooks.onTechCheck(MG.on===true || MG.state!=="failed")); else $("tabTech").hidden = true;
 const WALL = { cams:null, drops:null, at:0, f:"field", q:"", open:null, aopen:null, busy:false, msg:"", io:null, readId:0, closed:false };
+let lastCapturePulseRead=0;
 const pictures=makeUnitPictures({root,state:S,wall:WALL,api:hooks?.wall,h,squash:s=>squash(s),riiNo:s=>riiNo(s),when,
-  canAuto:v=>S.can===true && !!S.mh && !v.identityHold && !!checkPid(v) && v.place==="field" && v.mh?.rec?.place==="field" &&
+  canAuto:v=>S.can===true && !!S.mh && !v.identityHold && !v.endpointHold && !!checkPid(v) && v.place==="field" && v.mh?.rec?.place==="field" &&
     !v.mh.rec.review && !v.mh.rec.flag && !notMonitored(v.mh.rec),
   idle:()=>!S.busy && !S.form && !S.section && !WALL.busy && S.ccRun?.state!=="run",
-  get:wallGet,fallback:wallFallback,slot:wallSlot,reload:loadWall,drawWall,onCapture:()=>{ if(!WALL.closed) render(); }});
+  get:wallGet,fallback:wallFallback,slot:wallSlot,reload:loadWall,drawWall,onCapture:()=>{
+    if(WALL.closed) return;
+    render();
+    // A saved picture may complete before the next browser pulse refresh.
+    // Read the server's already-saved exact binding/connection proof immediately;
+    // this is a database read only, never another cellular camera check.
+    if(Date.now()-lastCapturePulseRead>=3000){
+      lastCapturePulseRead=Date.now();
+      void loadLatestPulse();
+    }
+  }});
 cleanups.push(()=>{
   WALL.closed=true; checkGeneration++; portRequest++; rechecks.clear(); pictures.destroy(); clearTimeout(WALL.warmT); clearTimeout(WALL.allT);
   WALL.io?.disconnect(); wallHotReset();

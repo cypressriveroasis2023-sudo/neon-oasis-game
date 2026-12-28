@@ -8,6 +8,26 @@ export type Pulse={id:number,name?:string,socket?:number,unit:string,pid:string,
 type Answer=Pulse & {votes:number,st:0|1|null};
 type Camera=BoardCamera & {pulse?:Answer};
 export type PulseMap=Map<number,Pulse>;
+/** Cross-unit socket collisions are a swap/identity hold, not a video reading.
+ * Include shop rows: the replacement often still belongs to the shop until mHelp catches up.
+ * A shared IP alone does not imply a collision if the camera ports are distinct.
+ */
+export function pulseEndpointConflicts(units:readonly BoardUnit[],lists:Record<string,readonly BoardCamera[]>){
+  const owners=new Map<string,Set<string>>(), held=new Set<string>();
+  for(const u of units){
+    if(u.s!=='v'||u.x||!u.pid||!u.ip) continue;
+    for(const c of lists[u.k]||[]){
+      if((c.type && c.type!=='In the shop, not at the site')||!c.p) continue;
+      const key=u.ip+'|'+c.p;
+      const set=owners.get(key)||new Set<string>();
+      set.add(u.k);
+      owners.set(key,set);
+    }
+  }
+  for(const set of owners.values()) if(set.size>1) for(const unit of set) held.add(unit);
+  return held;
+}
+
 const ms=(s?:string|null)=>Date.parse(s||'')||0;
 const current=(s:string|null,now:number,ttl:number)=>ms(s)>0 && ms(s)<=now+5000 && now-ms(s)<ttl;
 

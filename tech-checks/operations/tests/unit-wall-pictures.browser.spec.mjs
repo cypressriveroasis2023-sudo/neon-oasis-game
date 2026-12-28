@@ -556,3 +556,26 @@ test('confirmed Avigilon outage keeps five-day alarm age separate from the endpo
  expect(txt).toContain('Individual video is unverified');
  expect(server.shots).toEqual([]);
 });
+
+mediaTest('successful Alibi picture immediately refreshes saved direct evidence without starting a second camera check',async({page})=>{
+  const {host,server,state}=await setup(page,{automatic:'field',alibi:true});
+  const reads=[];
+  await page.route(/\/functions\/v1\/cos-camera-pulse(\?|$)/,async route=>{
+    if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers:cors});
+    const req=route.request().postDataJSON();
+    reads.push({action:req.action,shots:server.shots.length});
+    const at=await page.evaluate(()=>new Date().toISOString());
+    return route.fulfill({headers:cors,json:{ok:true,rows:server.shots.length?[{
+      id:415,unit:'HELIOS 012',pid:'2000012',ip:'203.0.113.12',port:1400,at,direct:true,star:'offline',frameAt:at,misses:0
+    }]:[]}});
+  });
+  await click(host,'#list .row');
+  await expect.poll(()=>width(host,picture)).toBe(160);
+  await click(host,refresh);
+  await expect.poll(()=>width(host,picture),{timeout:15000}).toBe(640);
+  await expect.poll(()=>reads.some(r=>r.action==='read'&&r.shots===1)).toBe(true);
+  expect(reads.every(r=>r.action==='read')).toBe(true);
+  expect(server.shots).toHaveLength(1);
+  await expect.poll(()=>inBoard(host,r=>r.querySelector('#cameraEvidence')?.textContent||'')).toMatch(/Fresh COS picture \(video confirmed\).*Star4Live offline/i);
+  expect(state.errors).toEqual([]);
+});

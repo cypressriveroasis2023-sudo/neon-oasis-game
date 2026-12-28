@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mergePulses,pulseAnswer,pulseUnit,readPulse,FRAME_TTL,PULSE_TTL} from '../src/cameraPulse.ts';
+import {mergePulses,pulseAnswer,pulseUnit,pulseEndpointConflicts,readPulse,FRAME_TTL,PULSE_TTL} from '../src/cameraPulse.ts';
 import * as edgeHelper from '../../supabase/functions/cos-camera-pulse/renewal.ts';
 // tsx loads Deno files outside this ESM package through its CommonJS bridge.
 const {frameClaimSeconds,noAnswer}=edgeHelper.default ?? edgeHelper;
@@ -106,4 +106,26 @@ test('a site router saying nothing is at the camera address is a miss; a fault o
     assert.equal(noAnswer(new Error(text)),true,text);
   for(const text of ['Network is unreachable (os error 101)','Too many open files (os error 24)','Permission denied','operation canceled',''])
     assert.equal(noAnswer(new Error(text)),false,text);
+});
+
+test('swap collision includes replacement still in shop and excludes unrelated ports',()=>{
+  const old={...unit,k:"SS059",pid:"59"}, replacement={...unit,k:"SS052",pid:"52",pl:"shop"};
+  assert.deepEqual([...pulseEndpointConflicts([old,replacement],{SS059:[cam],SS052:[{...cam,deviceId:82,type:"In the shop, not at the site"}]})].sort(),["SS052","SS059"]);
+  assert.equal(pulseEndpointConflicts([old,replacement],{SS059:[cam],SS052:[{...cam,deviceId:82,p:1500}]}).size,0);
+  assert.equal(pulseEndpointConflicts([old,{...replacement,ip:"203.0.113.12"}],{SS059:[cam],SS052:[cam]}).size,0);
+});
+test('direct and exact newly captured picture prove video with monitoring offline; stale or failed picture cannot',()=>{
+  const directOnly={...row,frameAt:null,star:"offline"};
+  assert.equal(pulseAnswer(directOnly,now).st,null);
+  assert.equal(pulseAnswer(directOnly,now,iso()).st,1);
+  assert.equal(pulseAnswer(directOnly,now,iso(-10)).st,null);
+  assert.equal(pulseAnswer({...directOnly,at:iso(-PULSE_TTL)},now,iso()),null);
+});
+test('partial exact camera recovery updates only that known camera and cannot make the full unit green',()=>{
+  const second={...cam,deviceId:82,p:1500,name:"Test 2",st:0};
+  const result=pulseUnit({...unit,n:2,off:2},[cam,second],map(row),now);
+  assert.equal(result.unit.vd,"issues");
+  assert.equal(result.unit.on,1);
+  assert.equal(result.unit.off,1);
+  assert.equal(result.cameras[1].pulse,undefined);
 });
