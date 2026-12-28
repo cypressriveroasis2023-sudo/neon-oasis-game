@@ -652,7 +652,7 @@ test('Shelf stock: the owner sees what is ready and what is short, and each butt
     await expect(tile).toContainText('3 ready · short on Ranger, Spotter, Solar Spotter');
     if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/mgr-home-' + page.viewportSize().width + '.png'});
     await tile.click();
-  }
+  } else await record(host, 'shelf');
   await expect.poll(() => textOf(host, 'mgShelf')).toContain('3 units ready on the shelf.');
   expect(await textOf(host, 'mgShelf')).toContain('IT needs to get ready: 2 Ranger, 2 Spotter, 1 Solar Spotter.');
   expect(await inBoard(host, root => [...root.querySelectorAll('#mgShelfBox .shcol')].map(c => [c.querySelector('h4').textContent.replace('+ Add', ''), c.querySelectorAll('.shunit').length, c.querySelectorAll('.shempty').length]))).toEqual([
