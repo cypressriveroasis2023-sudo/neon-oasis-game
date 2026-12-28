@@ -43,3 +43,11 @@ test('each step screen says three short lines and one button', async () => {
     assert.ok(t.title && t.go && t.icon);
   }
 });
+
+test('what IT sent is signed for before anything else, and only while the day is not done', () => {
+  let p = todayPlan({inspect: 'done', inventory: 'todo', count: true, sign: 2});
+  assert.deepEqual(p.steps.map(s => s.key), ['sign', 'count', 'inspect', 'inventory']); assert.equal(p.next.key, 'sign');
+  p = todayPlan({inspect: 'done', inventory: 'todo', count: true, sign: 0}); assert.equal(p.next.key, 'count');
+  p = todayPlan({inspect: 'todo', inventory: 'todo', count: false, sign: 'unknown'}); assert.equal(p.next, null); assert.equal(p.known, false);
+  p = todayPlan({inspect: 'done', inventory: 'done', count: false, sign: 1}); assert.equal(p.allDone, true);
+});

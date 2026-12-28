@@ -12,24 +12,29 @@ export function countDue(root = document) {
 }
 
 // done / todo / unknown for each daily check, from the Service home the app draws (#wlSvcHome).
-export function dayState(root = document) {
+// `sign`: how many units IT sent are not signed for yet (a number, or 'unknown' until the handoffs were read).
+export function dayState(root = document, sign = 0) {
   const pill = sel => root.querySelector('#wlSvcHome ' + sel);
   const of = b => !b ? 'unknown' : b.classList.contains('complete') ? 'done' : /Checking/i.test(b.textContent) ? 'unknown' : 'todo';
   return {
     inspect: of(pill('[data-wl-svc="inspect"]')),
     inventory: of(pill('[data-wl-service-truck-inventory]')),
-    count: countDue(root)
+    count: countDue(root),
+    sign
   };
 }
 
 // The day as steps, in the order they are done. `next` is the first step not done; null when all are done or not known yet.
 export function todayPlan(state) {
-  const steps = [];
+  const steps = [], left = state.count === true || state.inspect !== 'done' || state.inventory !== 'done';
+  // What IT sent is signed for first: a unit that is not signed for cannot be counted or checked (James, 28 Dec 2026: Josh sent
+  // his whole check three times and was refused each time over two units he had not signed for).
+  if (left && Number(state.sign) > 0) steps.push({key: 'sign', title: 'Sign for what IT sent', status: 'todo'});
   if (state.count === true) steps.push({key: 'count', title: 'Count your truck (one time)', status: 'todo'});
   steps.push({key: 'inspect', title: 'Inspect your truck and trailer', status: state.inspect});
   steps.push({key: 'inventory', title: 'Check your truck', status: state.inventory});
   // The truck count comes first, so nothing is offered until it is known whether one is due (28 Dec 2026).
-  const counted = state.count !== 'unknown', known = counted && steps.every(s => s.status !== 'unknown');
+  const counted = state.count !== 'unknown' && !(left && state.sign === 'unknown'), known = counted && steps.every(s => s.status !== 'unknown');
   // The next step is only offered once every step before it is known (a check still loading could be the one to do first).
   let next = null;
   if (counted) for (const s of steps) { if (s.status === 'unknown') break; if (s.status === 'todo') { next = s; break; } }
@@ -38,6 +43,8 @@ export function todayPlan(state) {
 
 // What each step says, in as few words as possible: a title, three short lines, one button.
 export const STEP_TEXT = {
+  sign: {icon: 'signFor', title: 'Sign for what IT sent', go: 'Receive a unit',
+    lines: ['Get each unit in your hands.', 'Check its number and look for damage.', 'Sign. Then it is on your truck.']},
   count: {icon: 'inventory', title: 'Count your truck', once: true, go: 'Start count',
     lines: ['List every unit on your truck.', 'Take a photo of each one.', 'You only do this once.']},
   inspect: {icon: 'truckCheck', title: 'Inspect your truck', go: 'Start inspection',
@@ -70,6 +77,7 @@ export const SERVICE_COPY = {
   heading: 'Before you leave the shop', doneLine: 'Daily checks done today. You are ready for jobs.',
   doneKicker: 'All done for today', doneTitle: 'You are ready for jobs',
   doneLines: ['Your truck is inspected and counted.', 'When IT sends you a unit, your phone tells you.', 'Tap Receive a unit to check it and sign.'],
+  notYet: 'Do not leave the shop until every step is done.',
   dotsLabel: 'Your checks today', pages: WALKTHROUGH, startLabel: 'Start my checks'
 };
 
@@ -165,6 +173,7 @@ export function paintToday(card, plan, firstName = '') {
   }
   row.append(howButton(card));
   card.append(head, list, row);
+  if (copy.notYet) card.append(node('p', copy.notYet, 'sh-not-yet'));
 }
 
 // The step screen: the whole phone, one thing to do. A row of numbered dots on top (done ones ticked), the step's icon,
@@ -198,6 +207,7 @@ export function stepScreen(plan, {start, later, firstName = ''}) {
   const btn = node('button', go, 'sh-day-go'); btn.type = 'button';
   btn.onclick = () => { close(); if (!plan.allDone) start(plan.next.key); else later(); };
   inner.append(dots, node('p', kicker, 'sh-day-kicker'), big, h, ul, btn);
+  if (!plan.allDone && copy.notYet) inner.append(node('p', copy.notYet, 'sh-not-yet'));
   if (!plan.allDone) { const l = node('button', 'Not now', 'sh-day-later'); l.type = 'button'; l.onclick = () => { close(); later(); }; inner.append(l); }
   box.append(inner); document.body.append(box);
   btn.focus({preventScroll: true});
