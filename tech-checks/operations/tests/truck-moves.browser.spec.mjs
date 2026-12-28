@@ -228,6 +228,17 @@ const countUnit = async (page, type, number, shown = number) => {
 };
 const snap = async (page, name) => { await page.getByLabel('Photo of ' + name).setInputFiles(photo); await expect(page.locator('.tm-status')).toHaveText(name + ' is in your count.'); };
 
+test('a newer Sniper: the start of its number is a tap, because the number pad has no dash', async ({page}) => {
+  await setup(page, {count: true, units: emptyTruck}); await open(page);
+  await page.getByRole('button', {name: 'Start the count'}).click(); await page.getByRole('button', {name: 'Add a unit'}).click(); await page.getByRole('button', {name: 'Sniper', exact: true}).click();
+  const number = page.getByLabel('Sniper number'), two = page.getByRole('button', {name: 'It starts with 2-'}), four = page.getByRole('button', {name: 'It starts with 4-'}), next = page.getByRole('button', {name: 'Next', exact: true});
+  await two.click(); await expect(number).toHaveValue('2-'); await expect(next).toBeDisabled(); await expect(two).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.type('344'); await expect(number).toHaveValue('2-344'); await expect(next).toBeEnabled();
+  await four.click(); await expect(number).toHaveValue('4-344'); await four.click(); await expect(number).toHaveValue('344'); await two.click();
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/sniper-count.png'});
+  await next.click(); await expect(page.getByText('Is Sniper 2-344 right?')).toBeVisible();
+});
+
 test('a truck that needs its count says so first; the count is five steps and every unit needs its own photo', async ({page}) => {
   await setup(page, {count: true, units: emptyTruck});
   await open(page);

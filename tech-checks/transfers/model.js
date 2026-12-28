@@ -22,6 +22,8 @@ export const INTAKE_HINTS = Object.freeze({
   sd_cards_ok:'No SD cards in this unit? Tap Pass.',
 });
 export const isPhoneSurface = (windowObject = window) => windowObject.matchMedia('(max-width: 900px)').matches;
+// Sniper 2- and Sniper 4- are the newer Snipers. The checks are a Sniper's; only "both cameras" is not always true of them.
+export const checkWords = (tag, text) => /^[24]-/.test(tag || '') ? text.replace('both Avigilon bullet cameras', 'every camera').replace('both bullet cameras', 'every camera') : text;
 export const exactString = value => typeof value === 'string' ? value.trim() : '';
 export const TRANSFER_PURPOSES = Object.freeze({truck_replenishment:'Truck replenishment',installation:'Installation'});
 export const transferPurposeLabel = purpose => TRANSFER_PURPOSES[purpose] || 'Purpose needs IT / Owner confirmation';

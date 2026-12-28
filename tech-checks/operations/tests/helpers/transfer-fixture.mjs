@@ -19,7 +19,7 @@ export async function mountDesktopTransferForm(page,options={}) {
  if(!size||size.width<=900)await page.setViewportSize({width:1100,height:900});
  return mountTransfers(page,{...options,desktopForm:true});
 }
-export async function mountTransfers(page,{role='it',desktopForm=false,checkoutSimPolicy=false,itActor=IT,serviceActor=SERVICE,seedHandoff=false,handoffPurpose='installation',seedItems=null,legacyHandoff=false,legacyReceiptCounts=[],rollout='ready',readinessDelay=0,placementEvidence=false,receiptEyeChecks=true,repairShelf=false,shelfStock=false,handoffNotices=false}={}){
+export async function mountTransfers(page,{role='it',desktopForm=false,newSnipers=false,checkoutSimPolicy=false,itActor=IT,serviceActor=SERVICE,seedHandoff=false,handoffPurpose='installation',seedItems=null,legacyHandoff=false,legacyReceiptCounts=[],rollout='ready',readinessDelay=0,placementEvidence=false,receiptEyeChecks=true,repairShelf=false,shelfStock=false,handoffNotices=false}={}){
  const itIdentity=linkedIT.get(itActor);if(!itIdentity)throw Error('Unknown synthetic IT identity');
  const db=new PGlite(),paths=new Map(),calls=[],unexpected=[],errors=[];
  await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;create schema app_private;
@@ -103,6 +103,11 @@ end $f$;
   await db.exec(await readFile(root+'database-maintenance/techcheck-repair-done-v1.sql','utf8'));
  }
   if(shelfStock)await db.exec(await readFile(root+'database-maintenance/techcheck-shelf-stock-v1.sql','utf8'));
+ // The newer Snipers, filed the way the live equipment list files them, beside a regular Sniper with the same number.
+ if(newSnipers){
+  await db.exec("insert into equipment_master values('sniper_2:344','344','Sniper 2','Sniper 2','Sniper','Sniper 2 344','shop',now()),('mhelp:2303201','101','Sniper 4','Sniper 4','Sniper','Sniper 4-101','shop',now()),('sniper:101','101','Sniper','Sniper','Sniper','Sniper 101','shop',now())");
+  await db.exec(await readFile(root+'database-maintenance/techcheck-sniper-2-4-v1.sql','utf8'));
+ }
  // Handoff notices (26 Dec 2026) are their own release: without them the home's "seen" call finds no function and says nothing.
  if(handoffNotices){
   await db.exec(`create table auth.users(id uuid primary key);insert into auth.users select user_id from profiles;

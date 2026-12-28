@@ -1,0 +1,44 @@
+// The newest version by itself (James, 28 Dec 2026: the shelf was live since 1 PM and Victor's phone, left open since the morning,
+// never showed it). When someone comes back to the app after a minute or more away, this asks which version is published and, when
+// this page is older, loads it again. Never while something is open or half typed, and never twice for the
+// same version.
+const KEY = 'cos.fresh.at', AWAY = 60000;
+// Module scripts only: they stay in the page as they were loaded; icons and small helpers may be changed or taken out by it.
+const tags = html => [...html.matchAll(/<script\b[^>]*type="module"[^>]*\bsrc="(\.\/[^"]+\?v=[^"]+)"/g)].map(m => m[1]);
+/** Is a published file missing from what this page loaded? */
+export const older = (published, loaded) => { const have = new Set(loaded), want = tags(published); return want.length > 0 && want.some(file => !have.has(file)); };
+const appFile = html => /src="[^"]*?(assets\/index-[\w-]+\.js)"/.exec(html)?.[1] || '';
+// Typed and not saved: a changed box in the page, or in a board drawn in its own root inside it.
+function typed(root) {
+  if (!root) return false;
+  for (const el of root.querySelectorAll('input:not([type=search]):not([type=hidden]),textarea')) if (el.getClientRects().length && (el.type === 'checkbox' || el.type === 'radio' ? el.checked !== el.defaultChecked : el.value !== el.defaultValue)) return true;
+  return [...root.querySelectorAll('*')].some(el => el.shadowRoot && typed(el.shadowRoot));
+}
+export function busy(doc) {
+  if (doc.querySelector('dialog[open],.tc-transfer form,.cos-return-file,html.cos-view-as-open') || typed(doc)) return true;
+  return [...doc.querySelectorAll('iframe')].some(f => { try { return Boolean(f.contentDocument && (f.contentDocument.querySelector('dialog[open]') || typed(f.contentDocument))); } catch { return false; } });
+}
+const read = async path => { const r = await fetch(path, {cache: 'no-cache'}); if (!r.ok) throw new Error('not read'); return r.text(); };
+export async function check(reload = () => location.reload()) {
+  if (!navigator.onLine || window.self !== window.top || busy(document)) return;
+  try {
+    const loaded = [...document.querySelectorAll('script[src]')].map(n => n.getAttribute('src')), page = await read(new URL('./index.html', import.meta.url));
+    let old = older(page, loaded), version = tags(page).join(' ');
+    const frame = document.querySelector('#cosOperationsFrame,#cosITDailyFrame');
+    if (!old && frame) {
+      const now = appFile(await read(new URL('./operations/dist/index.html', import.meta.url))), have = [...(frame.contentDocument?.scripts || [])].map(s => s.src).find(s => /assets\/index-/.test(s)) || '';
+      old = Boolean(now && have && !have.endsWith(now)); version += ' ' + now;
+    }
+    if (!old || document.visibilityState !== 'visible' || busy(document)) return;
+    if (sessionStorage.getItem(KEY) === version) return;
+    sessionStorage.setItem(KEY, version); reload();
+  } catch { /* no signal: the page stays as it is and is asked again next time */ }
+}
+if (typeof document !== 'undefined') {
+  let left = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { left = Date.now(); return; }
+    if (left && Date.now() - left >= AWAY) void check();
+    left = 0;
+  });
+}

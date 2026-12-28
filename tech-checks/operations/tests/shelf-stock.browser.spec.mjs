@@ -86,3 +86,22 @@ test('a shelf unit can go to a job: the install handoff opens with it already in
   expect((await f.db.query('select count(*)::int n from app_private.shelf_stock where removed_at is null and transfer_id is null')).rows[0].n).toBe(1);
   expect(f.errors).toEqual([]);
 });
+
+test('Sniper 2- and Sniper 4- units go on the shelf as Snipers, and never pass for the regular one with the same number', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: true, newSnipers: true}); await start(page);
+  await page.locator('[data-sh-tile="shelf"]').click(); await box(page).getByRole('button', {name: 'Add a Sniper'}).click();
+  await expect(box(page).locator('.sh-shelf-hits button')).toHaveText(['Sniper 001', 'Sniper 2-344', 'Sniper 4-101', 'Sniper 101']);
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/sniper-pick.png'});
+  await box(page).getByLabel('Find a unit to test').fill('2-344'); await box(page).getByRole('button', {name: 'Sniper 2-344', exact: true}).click();
+  await expect(box(page)).toContainText('Is video / recording from every camera working on Sniper 2-344?'); await expect(box(page)).not.toContainText('both bullet');
+  const tests = box(page).locator('[data-field]'); for (let i = 0; i < await tests.count(); i++) await tests.nth(i).click();
+  await box(page).getByLabel('Photo of Sniper 2-344').setInputFiles(png); await box(page).getByRole('button', {name: 'Put it on the shelf'}).click();
+  await expect(box(page).locator('[data-sh-kind="Sniper"]')).toContainText('1 of 2'); await expect(box(page).locator('[data-sh-shelf="sniper_2:344"]')).toContainText('Sniper 2-344');
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/sniper-on-shelf.png'});
+  await box(page).getByRole('button', {name: 'Transfer', exact: true}).click(); await box(page).getByRole('button', {name: 'Synthetic Service', exact: true}).click();
+  await expect(box(page)).toContainText('Sniper 2-344 is on its way to Synthetic Service.');
+  const m = (await f.db.query('select manifest m from app_private.techcheck_transfers')).rows[0].m[0]; expect([m.equipment_key, m.family, m.unit_tag]).toEqual(['sniper_2:344', 'Sniper', '2-344']);
+  // The equipment list itself is as it was: the camera checks read it.
+  expect((await f.db.query("select canonical_family c, unit_tag t from equipment_master where equipment_key='sniper_2:344'")).rows[0]).toEqual({c: 'Sniper 2', t: '344'});
+  expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
+});

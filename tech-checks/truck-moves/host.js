@@ -335,10 +335,21 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
         const input = node('input'); input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'off'; input.maxLength = 40; input.value = a.tag || ''; input.className = 'tm-number';
         input.placeholder = 'Like 012'; input.setAttribute('aria-label', a.type + ' number');
         const next = button('Next', () => check(), 'tm-big tm-go');
-        const gate = () => { next.disabled = !input.value.trim(); };
+        const gate = () => { next.disabled = !input.value.trim() || /^[24]-$/.test(input.value.trim()); };
         input.addEventListener('input', () => { a.tag = input.value; a.problem = ''; gate(); });
         input.addEventListener('keydown', e => { if (e.key === 'Enter' && input.value.trim()) { e.preventDefault(); void check(); } });
         body.append(node('p', 'Read it off the unit itself, not from memory.', 'tm-note'), input);
+        if (a.type === 'Sniper') {
+          // Sniper 2-344 and Sniper 4-101 are the newer Snipers; the number pad has no dash, so the start of the number is a tap.
+          const newer = node('div', '', 'tm-kinds'), plain = () => input.value.trim().replace(/^[24]-/, '');
+          const paint = () => { for (const b of newer.children) b.setAttribute('aria-pressed', String(input.value.trim().startsWith(b.dataset.start))); };
+          for (const start of ['2-', '4-']) {
+            const b = button('It starts with ' + start, () => { a.tag = input.value = (input.value.trim().startsWith(start) ? '' : start) + plain(); a.problem = ''; gate(); paint(); input.focus(); }, 'tm-small');
+            b.dataset.start = start; newer.append(b);
+          }
+          input.addEventListener('input', paint); paint();
+          body.append(node('p', 'Newer Sniper? Tap how its number starts.', 'tm-note'), newer);
+        }
         if (a.problem) body.append(node('p', a.problem, 'tm-card tm-alert'));
         body.append(next); gate();
         if (!isPhoneSurface()) input.focus();
@@ -647,7 +658,7 @@ async function count() {
   } finally { counting = false; }
 }
 if (typeof document !== 'undefined') {
-  const css = node('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=one-tap-20261224', import.meta.url).href; document.head.append(css);
+  const css = node('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sniper-2-4-20261228', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => { lastCount = 0; schedule(); });

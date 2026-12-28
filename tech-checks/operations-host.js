@@ -375,14 +375,14 @@ function managerRestart(data, paths) {
         now:{ units:rows(now.units, 40).map(unit).filter(u => u.type && u.tag), sims:sims(now.sims), stock:stock(now.stock) } };
     }).filter(t => t.id && t.name) };
 }
-// IT's shelf (James, 28 Dec 2026): what is tested and ready, what is short. Read only here; IT adds and takes off in Tech Check.
+// IT's shelf (James, 28 Dec 2026): what is tested and ready, what is short. Only read here; the box's buttons open the shelf itself (start-here/owner-shelf.js).
 function managerShelf(data, paths) {
   if (!Array.isArray(data.ready) || !Array.isArray(data.techs)) return null;
   return { want:Math.max(1, Math.min(50, data.techs.length)),
     units:data.ready.slice(0, 200).filter(row => row && MANAGER_TRUCK_TYPES.includes(row.type)).map(row => {
       const photo = typeof row.photo === 'string' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{64}\.jpg$/i.test(row.photo) ? row.photo : '';
       if (photo) paths.add(photo);
-      return { type:row.type, tag:managerText(row.tag, 40), by:managerText(row.tested_by, 80) || 'IT', at:managerTime(row.tested_at), photo };
+      return { key:managerText(row.key, 120), type:row.type, tag:managerText(row.tag, 40), by:managerText(row.tested_by, 80) || 'IT', at:managerTime(row.tested_at), photo };
     }).filter(row => row.tag) };
 }
 async function managerRead() {

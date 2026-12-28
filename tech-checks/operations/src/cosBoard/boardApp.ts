@@ -748,6 +748,7 @@ const RESTART_CSS = `
 #mgShelfBox .shunit{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 #mgShelfBox .shunit b{font-size:16px}#mgShelfBox .shunit small{display:block;font-size:13px;color:var(--tx2);overflow-wrap:anywhere}
 #mgShelfBox .shunit .mgshot{flex:none;width:64px;min-width:0;margin:0;padding:0;overflow:hidden}#mgShelfBox .shunit .mgshot img{width:64px;height:64px;object-fit:cover;border-radius:8px}#mgShelfBox .shunit .mgshot span{display:none}
+#mgShelfBox h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#mgShelfBox .shadd,#mgShelfBox .shgo{border:0;border-radius:10px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font-family:inherit;font-size:15px;font-weight:800;padding:10px 14px;min-height:44px;cursor:pointer}#mgShelfBox .shadd{margin-left:auto}#mgShelfBox .shacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#mgShelfBox .shacts button{min-height:44px;margin:0}
 #mgShelfBox .shempty{margin-top:8px;padding:12px;border:2px dashed rgba(127,176,255,.4);border-radius:10px;text-align:center;color:var(--tx2);font-size:14px}
 `;
 const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + HOLIDAY_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
@@ -4007,17 +4008,25 @@ function rsShot(path,label,sig,part="restart"){ const s=MG.shots[path];
     MGK.photo(path).then(url=>{ MG.shots[path]={ url:url, at:Date.now() }; },()=>{ MG.shots[path]={ failed:true }; }).then(()=>{ if(S.view==="manager") mgDraw(part); }); }
   return h("span",{class:"mgshot wait",text: s && s.failed ? label+" not available" : "Loading…"});
 }
-/* IT's shelf: tested units ready to hand out, one column per kind, a dashed line for each one still wanted. Read only here. */
+/* IT's shelf: tested units ready to hand out, one column per kind, a dashed line for each one still wanted.
+   Its buttons open IT's own shelf over the page (same tests, photo and rules), and the box reads again when something changed. */
+function mgShelfOpen(ask){
+  MG.shelfSay="";
+  MGK.shelf(ask,()=>mgLoad(true)).then(ok=>{ if(!ok){ MG.shelfSay="The shelf did not open. Close COS, open it again, and try once more."; if(S.view==="manager") mgDraw(); } });
+}
 function mgShelf(d){
   if(!d.shelf) return null;
+  const can=typeof MGK.shelf==="function", go=(text,label,ask,cls)=>can ? h("button",{class:cls||"lk",type:"button","aria-label":label,onclick:()=>mgShelfOpen(ask)},text) : null;
   const t=shelfTally(d.shelf);
   return h("div",{class:"box",id:"mgShelfBox"},h("h3",{text:"Shelf stock"}),
     h("p",{class:"big",text:!t.ready ? "Nothing is on the shelf." : mgPlural(t.ready,"unit")+" ready on the shelf."+(t.short.length ? "" : " Every kind is stocked.")}),
     t.short.length ? h("p",{class:"shshort",text:"IT needs to get ready: "+t.short.map(k=>k.short+" "+k.type).join(", ")+"."}) : null,
-    h("div",{class:"shcols"},...t.kinds.map(k=>h("div",{class:"shcol","data-shelf":k.type},h("h4",null,k.type+" ",h("span",{class:k.short ? "low" : "full",text:k.units.length+" of "+d.shelf.want})),
-      ...k.units.map(u=>h("div",{class:"shunit"},u.photo ? rsShot(u.photo,rsName(u),false,"shelf") : null,h("div",null,h("b",{text:rsName(u)}),h("small",{text:"Ready · tested by "+u.by+(u.at ? " "+mgWhen(u.at) : "")})))),
+    h("div",{class:"shcols"},...t.kinds.map(k=>h("div",{class:"shcol","data-shelf":k.type},h("h4",null,k.type+" ",h("span",{class:k.short ? "low" : "full",text:k.units.length+" of "+d.shelf.want}),go("+ Add","Add a "+k.type,{add:k.type},"shadd")),
+      ...k.units.map(u=>h("div",{class:"shunit"},u.photo ? rsShot(u.photo,rsName(u),false,"shelf") : null,h("div",null,h("b",{text:rsName(u)}),h("small",{text:"Ready · tested by "+u.by+(u.at ? " "+mgWhen(u.at) : "")}),
+        can && u.key ? h("div",{class:"shacts"},go("Transfer","Transfer "+rsName(u),{unit:u.key,act:"transfer"},"shgo"),go("Take off","Take "+rsName(u)+" off the shelf",{unit:u.key,act:"off"})) : null))),
       ...Array.from({length:k.short},()=>h("div",{class:"shempty",text:"Empty"}))))),
-    h("p",{class:"note",text:"Tested units IT can hand to a tech. The goal is "+d.shelf.want+" of each kind, one per Service truck. IT adds, transfers and takes off in Tech Check."}));
+    h("p",{class:"note",text:"Tested units IT can hand to a tech. The goal is "+d.shelf.want+" of each kind, one per Service truck."+(can ? " You and IT can both add, transfer and take off." : " IT adds, transfers and takes off in Tech Check.")}),
+    MG.shelfSay ? h("p",{role:"alert",class:"shshort",text:MG.shelfSay}) : null);
 }
 function mgRestart(d){
   const r=d.restart; if(!r || !r.trucks.length) return null;

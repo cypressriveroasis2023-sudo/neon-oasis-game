@@ -3,7 +3,7 @@
 import './auth-mobile-host.js?v=20261016';
 import './ticketfree-returns/host.js';
 import './service-transfer-host.js?v=named-handoffs-v1';
-import './truck-moves/host.js?v=count-first-20261228';
+import './truck-moves/host.js?v=sniper-2-4-20261228';
 import './service-daily-report-host.js?v=count-first-20261228';
 export const SERVICE_BASICS_ONLY = true;
 window.COS_SERVICE_BASICS_ONLY = SERVICE_BASICS_ONLY;
