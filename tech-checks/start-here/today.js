@@ -26,7 +26,7 @@ export function todayPlan(state) {
   // The next step is only offered once every step before it is known (a check still loading could be the one to do first).
   let next = null;
   for (const s of steps) { if (s.status === 'unknown') break; if (s.status === 'todo') { next = s; break; } }
-  return {steps, known, next, allDone: known && !next};
+  return {steps, known, next, allDone: known && !next, text: STEP_TEXT, copy: SERVICE_COPY};
 }
 
 // What each step says, in as few words as possible: a title, three short lines, one button.
@@ -58,11 +58,65 @@ export const WALKTHROUGH = [
     'Stuck? Tap More tools, then How Tech Check works, to see this again.']}
 ];
 
+// The words around the steps for each role: the card's heading, the done line and screen, and the walkthrough.
+export const SERVICE_COPY = {
+  heading: 'Before you leave the shop', doneLine: 'Daily checks done today. You are ready for jobs.',
+  doneKicker: 'All done for today', doneTitle: 'You are ready for jobs',
+  doneLines: ['Your truck is inspected and counted.', 'When IT sends you a unit, your phone tells you.', 'Tap Receive a unit to check it and sign.'],
+  dotsLabel: 'Your checks today', pages: WALKTHROUGH, startLabel: 'Start my checks'
+};
+
+// IT (James, 27 Dec 2026: "I want it to be for both IT and service so they know exactly what to do"). IT's day is what is
+// waiting on them: units Service brought back, handoffs to follow up, and today's jobs. A step is done when nothing waits
+// there (returns), when it was opened today with something in it (handoffs), or when it was opened today (jobs).
+const plural = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+export function itText({returns = 0, awaiting = 0, review = 0} = {}) {
+  return {
+    returns: {icon: 'checkIn', title: 'Check in returns', go: 'Check in now',
+      lines: [returns ? plural(returns, 'unit') + ' came back from Service.' : 'Nothing came back yet.',
+        'Check each one: Pass or Needs repair.', 'Take the photos it asks for, then save.']},
+    handoffs: {icon: 'signFor', title: 'Check your handoffs', go: 'Open my handoffs',
+      lines: [awaiting ? awaiting + ' not signed by Service yet.' : 'Every handoff is signed.',
+        review ? review + ' signed with a difference.' : 'No differences to look at.', 'Wrong tech? Open it and cancel it.']},
+    jobs: {icon: 'ticket', title: 'Open today\u2019s jobs', go: 'Open my jobs',
+      lines: ['See your jobs for today.', 'Tap Done or Not done on each one.', 'Need help? Tap Need manager help.']}
+  };
+}
+export const IT_WALKTHROUGH = [
+  {icon: 'checkIn', title: 'Your day in Tech Check', lines: ['You keep units moving between the shop and Service. Each day:',
+    '1. Check in what Service brought back.', '2. Check your handoffs.', '3. Open today\u2019s jobs.']},
+  {icon: 'outToTech', title: 'Sending a unit to a tech', lines: ['Tap Check out a unit (on a computer: Send to a Service tech).',
+    'Pick the unit, who gets it and what it is for.', 'Answer each check: Pass or Not yet. Not yet means fix it first.',
+    'Take the photo and sign. The tech\u2019s phone tells them.']},
+  {icon: 'checkIn', title: 'When a unit comes back', lines: ['Your phone tells you. Tap Check in a return.',
+    'Answer each check: Pass or Needs repair.', 'Pass puts it back on the shelf. Needs repair goes to Units in repair.',
+    'Fixed one? More tools, Units in repair, put it back.']},
+  {icon: 'signFor', title: 'Your handoffs', lines: ['Tap My handoffs to see what you sent.', 'Not signed yet: the tech signs on their phone.',
+    'Sent to the wrong tech? Open it and tap Cancel this handoff.', 'Stuck? More tools, How Tech Check works.']}
+];
+export const IT_COPY = {
+  heading: 'Start of your day', doneLine: 'All caught up. New returns show up here.',
+  doneKicker: 'All caught up', doneTitle: 'Nothing is waiting on you',
+  doneLines: ['Returns are checked in.', 'Your phone tells you when one comes back.', 'Tap Check out a unit to send one out.'],
+  dotsLabel: 'Your steps today', pages: IT_WALKTHROUGH, startLabel: 'Start my steps'
+};
+// `known` is false until the handoff and return counts have been read.
+export function itPlan({returns = 0, awaiting = 0, review = 0, handoffsSeen = false, jobsSeen = false, known = false} = {}) {
+  const text = itText({returns, awaiting, review});
+  const steps = [
+    {key: 'returns', title: text.returns.title, status: !known ? 'unknown' : returns ? 'todo' : 'done'},
+    {key: 'handoffs', title: text.handoffs.title, status: !known ? 'unknown' : (!(awaiting + review) || handoffsSeen) ? 'done' : 'todo'},
+    {key: 'jobs', title: text.jobs.title, status: jobsSeen ? 'done' : 'todo'}
+  ];
+  const next = known ? steps.find(s => s.status === 'todo') || null : null;
+  return {steps, known, next, allDone: known && !next, text, copy: IT_COPY};
+}
+
 // The card at the top of the Service home: a one-line progress strip and one Continue button. `start(key)` opens a step,
 // `open()` shows the step screen, `explain()` opens the walkthrough.
-export function todayCard({start, explain, open}) {
+export function todayCard({start, explain, open, label = SERVICE_COPY.heading}) {
   const card = node('section', '', 'sh-today'); card.dataset.shToday = '';
-  card.setAttribute('aria-label', 'Before you leave the shop');
+  card.setAttribute('aria-label', label);
   return Object.assign(card, {shStart: start, shExplain: explain, shOpen: open});
 }
 
@@ -71,33 +125,34 @@ const howButton = card => { const b = node('button', '', 'sh-today-how'); b.type
 
 // Draw the card for this plan. Changes the page only when the plan changed (the home redraws on every change it sees).
 export function paintToday(card, plan, firstName = '') {
-  const sig = JSON.stringify([plan.steps.map(s => s.key + s.status), firstName]);
+  const text = plan.text || STEP_TEXT, copy = plan.copy || SERVICE_COPY;
+  const sig = JSON.stringify([plan.steps.map(s => s.key + s.status), firstName, copy.heading, plan.next && text[plan.next.key].title]);
   if (card.dataset.shSig === sig) return;
   card.dataset.shSig = sig;
   card.classList.toggle('sh-today-done', plan.allDone);
   card.replaceChildren();
   if (plan.allDone) {
     const line = node('p', '', 'sh-today-line');
-    line.append(cosIcon('signFor', 'cl-ico sh-today-ok'), node('span', 'Daily checks done today. You are ready for jobs.'));
+    line.append(cosIcon('signFor', 'cl-ico sh-today-ok'), node('span', copy.doneLine));
     card.append(line, howButton(card));
     return;
   }
   const head = node('div', '', 'sh-today-head');
   const done = plan.steps.filter(s => s.status === 'done').length;
-  head.append(node('h3', 'Before you leave the shop'), node('span', done + ' of ' + plan.steps.length + ' done', 'sh-today-count'));
+  head.append(node('h3', copy.heading), node('span', done + ' of ' + plan.steps.length + ' done', 'sh-today-count'));
   const list = node('ol', '', 'sh-today-steps');
   plan.steps.forEach((s, i) => {
     const li = node('li', '', 'sh-today-step sh-' + s.status); li.dataset.step = s.key;
     if (plan.next?.key === s.key) li.classList.add('sh-now');
     const num = node('span', s.status === 'done' ? '' : String(i + 1), 'sh-today-num');
     if (s.status === 'done') num.setAttribute('aria-label', 'Done');
-    li.append(num, node('span', STEP_TEXT[s.key].title, 'sh-today-title'), node('span', STATUS_WORD[s.status], 'sh-today-state'));
+    li.append(num, node('span', text[s.key].title, 'sh-today-title'), node('span', STATUS_WORD[s.status], 'sh-today-state'));
     list.append(li);
   });
   const row = node('div', '', 'sh-today-row');
   if (plan.next) {
     const go = node('button', '', 'sh-today-go'); go.type = 'button'; go.dataset.shTodayGo = plan.next.key;
-    go.append(cosIcon(STEP_TEXT[plan.next.key].icon, 'cl-ico'), node('span', 'Next: ' + STEP_TEXT[plan.next.key].title));
+    go.append(cosIcon(text[plan.next.key].icon, 'cl-ico'), node('span', 'Next: ' + text[plan.next.key].title));
     go.onclick = () => card.shOpen();
     row.append(go);
   }
@@ -109,23 +164,23 @@ export function paintToday(card, plan, firstName = '') {
 // its name, three short lines and one big button. `start(key)` opens the check; `later()` closes the screen for now.
 export function stepScreen(plan, {start, later, firstName = ''}) {
   document.querySelector('[data-sh-day]')?.remove();
+  const text = plan.text || STEP_TEXT, copy = plan.copy || SERVICE_COPY;
   const box = node('div', '', 'sh-day'); box.dataset.shDay = plan.allDone ? 'done' : plan.next.key;
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
   const inner = node('div', '', 'sh-day-inner');
-  const dots = node('ol', '', 'sh-day-dots'); dots.setAttribute('aria-label', 'Your checks today');
+  const dots = node('ol', '', 'sh-day-dots'); dots.setAttribute('aria-label', copy.dotsLabel);
   plan.steps.forEach((s, i) => {
     const d = node('li', '', 'sh-day-dot sh-' + s.status + (plan.next?.key === s.key ? ' sh-now' : ''));
     const n = node('span', s.status === 'done' ? '' : String(i + 1), 'sh-day-n'); if (s.status === 'done') n.setAttribute('aria-label', 'Done');
-    d.append(n, node('span', STEP_TEXT[s.key].title, 'sh-day-dl')); dots.append(d);
+    d.append(n, node('span', text[s.key].title, 'sh-day-dl')); dots.append(d);
   });
   const close = () => box.remove();
   let title, lines, go, icon, kicker;
   if (plan.allDone) {
-    kicker = 'All done for today'; icon = 'signFor'; title = 'You are ready for jobs';
-    lines = ['Your truck is inspected and counted.', 'When IT sends you a unit, your phone tells you.', 'Tap Receive a unit to check it and sign.'];
+    kicker = copy.doneKicker; icon = 'signFor'; title = copy.doneTitle; lines = copy.doneLines;
     go = 'Go to my home';
   } else {
-    const t = STEP_TEXT[plan.next.key], at = plan.steps.indexOf(plan.next) + 1;
+    const t = text[plan.next.key], at = plan.steps.indexOf(plan.next) + 1;
     kicker = t.once ? 'One time only' : 'Step ' + at + ' of ' + plan.steps.length;
     if (at === 1 && firstName && !t.once) kicker = 'Hi ' + firstName + '. ' + kicker;
     icon = t.icon; title = t.title; lines = t.lines; go = t.go;
@@ -143,7 +198,8 @@ export function stepScreen(plan, {start, later, firstName = ''}) {
 }
 
 // The walkthrough sheet, a page at a time. `sheet` is the home's own dialog maker. `startNext` is null when nothing is left.
-export function walkthrough(sheet, startNext) {
+export function walkthrough(sheet, startNext, copy = SERVICE_COPY) {
+  const WALKTHROUGH = copy.pages;
   const {body, done} = sheet('How Tech Check works');
   let page = 0;
   const draw = () => {
@@ -156,7 +212,7 @@ export function walkthrough(sheet, startNext) {
     const nav = node('div', '', 'sh-walk-nav');
     if (page > 0) { const b = node('button', 'Back', 'sh-walk-back'); b.type = 'button'; b.onclick = () => { page--; draw(); }; nav.append(b); }
     const last = page === WALKTHROUGH.length - 1;
-    const n = node('button', !last ? 'Next' : startNext ? 'Start my checks' : 'Got it', 'sh-walk-next'); n.type = 'button';
+    const n = node('button', !last ? 'Next' : startNext ? copy.startLabel : 'Got it', 'sh-walk-next'); n.type = 'button';
     n.onclick = () => { if (!last) { page++; draw(); } else { done(); startNext?.(); } };
     nav.append(n);
     box.append(h, ul, nav); body.append(box);
