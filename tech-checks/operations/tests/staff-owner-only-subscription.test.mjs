@@ -9,14 +9,14 @@ function sign(p,k=secret){const h=Buffer.from(JSON.stringify({alg:'HS256',typ:'J
 const data=x=>new Response(JSON.stringify(x),{headers:{'Content-Type':'application/json'}});
 test('actual signed inbound and setup route: fresh exact owner-only subscription and no customer processing',async()=>{
  const priorFetch=globalThis.fetch,priorDeno=globalThis.Deno;
- let handler,events=[],settings={enabled:false,webhook_id:null,subscription_id:null},claim='new_request',enrolled=true,target=true,hooks=[],providerDiscovery=true,dbPilot=false;
+ let handler,events=[],settings={enabled:false,webhook_id:null,subscription_id:null},claim='new_request',enrolled=true,target=true,hooks=[],providerDiscovery=true,dbPilot=false,listEnvelope=null,providerStatus=403;
  globalThis.Deno={env:{get:k=>vars[k]},serve:h=>{handler=h}};
  globalThis.fetch=async(url,opts={})=>{
   const u=new URL(url),name=u.pathname.split('/').at(-1),body=opts.body?JSON.parse(opts.body):null;
   events.push({origin:u.origin,name,path:u.pathname,method:opts.method||'GET',body});
   if(u.origin==='https://dialpad.com'){
    if(u.pathname==='/api/v2/numbers')return data({items:target?[{number:office,target_type:'office',target_id:'123'}]:[],cursor:null});
-   if(u.pathname==='/api/v2/webhooks'&&opts.method==='GET')return providerDiscovery?data({items:hooks,cursor:null}):new Response('',{status:403});
+   if(u.pathname==='/api/v2/webhooks'&&opts.method==='GET')return providerDiscovery?data(listEnvelope??{items:hooks,cursor:null}):new Response('private provider details',{status:providerStatus});
    if(u.pathname==='/api/v2/webhooks'&&opts.method==='POST')return data({id:91});
    if(u.pathname==='/api/v2/subscriptions/sms'&&opts.method==='POST')return data({id:92});
    assert.fail('unexpected provider path '+u.pathname);
@@ -46,9 +46,12 @@ test('actual signed inbound and setup route: fresh exact owner-only subscription
   settings={enabled:true,webhook_id:'existing',subscription_id:'existing'};assert.equal((await handler(request())).status,409);assert.equal(providerWrites().length,0);
   settings={enabled:false,webhook_id:null,subscription_id:null};enrolled=false;events=[];assert.equal((await handler(request())).status,409);assert.equal(providerWrites().length,0);
   enrolled=true;target=false;events=[];assert.equal((await handler(request())).status,409);assert.equal(providerWrites().length,0);
-  target=true;hooks=[{hook_url:vars.SUPABASE_URL+'/functions/v1/cos-text-blast/inbound'}];events=[];assert.equal((await handler(request())).status,409);assert.equal(providerWrites().length,0);
-  hooks=[];providerDiscovery=false;events=[];assert.equal((await handler(request())).status,409);assert.equal(providerWrites().length,0);
-  providerDiscovery=true;events=[];assert.equal((await handler(request())).status,200);assert.equal(providerWrites().length,2);
+  target=true;hooks=[{hook_url:vars.SUPABASE_URL+'/functions/v1/cos-text-blast/inbound'}];events=[];let failure=await handler(request());assert.equal(failure.status,409);assert.match((await failure.json()).error,/existing exact COS callback/i);assert.equal(providerWrites().length,0);
+  hooks=[];providerDiscovery=false;events=[];failure=await handler(request());assert.equal(failure.status,409);let diagnostic=(await failure.json()).error;assert.match(diagnostic,/HTTP 403/);assert.doesNotMatch(diagnostic,/private provider details/);assert.equal(providerWrites().length,0);
+  providerDiscovery=true;listEnvelope={items:[]};events=[];failure=await handler(request());assert.equal(failure.status,409);assert.match((await failure.json()).error,/pagination terminator/);assert.equal(providerWrites().length,0);
+  listEnvelope={items:[{hook_url:null,signature:{secret:'sensitive-fixture'}}],cursor:null};events=[];failure=await handler(request());assert.equal(failure.status,409);diagnostic=(await failure.json()).error;assert.match(diagnostic,/unidentifiable callback/);assert.doesNotMatch(diagnostic,/sensitive-fixture/);assert.equal(providerWrites().length,0);
+  listEnvelope={items:[],cursor:'same-private-cursor'};events=[];failure=await handler(request());assert.equal(failure.status,409);diagnostic=(await failure.json()).error;assert.match(diagnostic,/repeated a pagination cursor/);assert.doesNotMatch(diagnostic,/same-private-cursor/);assert.equal(providerWrites().length,0);
+  listEnvelope=null;events=[];assert.equal((await handler(request())).status,200);assert.equal(providerWrites().length,2);
   const sub=providerWrites().find(e=>e.path.endsWith('/subscriptions/sms'));assert.equal(sub.body.direction,'inbound');assert.equal(sub.body.target_type,'office');assert.equal(sub.body.target_id,123);assert.match(settings.on_by,/^COS OWNER-ONLY PILOT: /);
   assert.equal((await handler(inbound(payload,'wrong-secret'))).status,401);
   events=[];assert.equal((await handler(inbound({...payload,from_number:other,text:'1'}))).status,200);assert.equal(events.some(e=>e.name.includes('claim')),false);
