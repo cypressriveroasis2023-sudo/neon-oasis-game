@@ -47,7 +47,7 @@ test('Jobs and POs is a More tool with its own address; techs reach My work from
   assert.equal(workspaceHash({workspace: 'Work Desk', jobId: '', detail: false}), '#work-desk');
   assert.equal(readWorkspaceRoute('#work-desk').workspace, 'Work Desk');
   const host = read('../../start-here/host.js'), page = read('../../my-work.html'), script = read('../../my-work.js'), index = read('../../index.html');
-  assert.equal(host.split("window.location.assign('./my-work.html')").length - 1, 1);
+  assert.equal(host.split("window.location.assign('./my-work.html')").length - 1, 2); // More tools, and IT's day steps (#1051)
   assert.match(index, /start-here\/host\.js\?v=shelf-20261228/);
   assert.match(page, /<script src="\.\/my-work\.js\?v=work-20261223" defer><\/script>/);
   // The tech page keeps nothing in the browser and talks to the one function only.

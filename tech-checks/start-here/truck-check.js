@@ -12,22 +12,26 @@ const clean = v => String(v ?? '').trim().toLowerCase();
 const bare = v => clean(v).replace(/^0+(?=.)/, '');
 
 // ---- 1. The truck count first
-export function syncCountFirst(card, due, start) {
+// `sign`: {n, go}: units IT sent that are not signed for yet. They come before the count.
+export function syncCountFirst(card, due, start, sign = null) {
   if (!card) return;
-  const shown = card.querySelector(':scope > [data-sh-count-first]');
+  const mode = sign?.n > 0 ? 'sign' : 'count';
+  let shown = card.querySelector(':scope > [data-sh-count-first]');
   // Only over the check itself: not while it loads, not over "do the inspection first".
   const save = card.querySelector('[data-wl-save-truck-inventory]');
   if (due === true && save) {
     if (!('shCountGate' in card.dataset)) card.dataset.shCountGate = '';
-    if (shown) return;
+    if (shown?.dataset.shCountFirst === mode) return;
+    shown?.remove();
     const typed = [...card.querySelectorAll('[data-wl-truck-unit-entry], [data-wl-truck-sim-entry]')].some(i => i.value.trim());
-    const box = node('section', '', 'sh-first'); box.dataset.shCountFirst = ''; box.dataset.shVisible = '';
-    const ico = node('div', '', 'sh-first-ico'); ico.append(cosIcon('inventory', 'cl-ico'));
-    const title = node('h2', 'Count your truck first'); title.id = 'sh-first-title'; box.setAttribute('aria-labelledby', title.id);
+    const box = node('section', '', 'sh-first'); box.dataset.shCountFirst = mode; box.dataset.shVisible = '';
+    const ico = node('div', '', 'sh-first-ico'); ico.append(cosIcon(mode === 'sign' ? 'signFor' : 'inventory', 'cl-ico'));
+    const title = node('h2', mode === 'sign' ? 'Sign for what IT sent first' : 'Count your truck first'); title.id = 'sh-first-title'; box.setAttribute('aria-labelledby', title.id);
     const list = node('ul');
-    for (const t of ['List every unit on your truck, one photo each.', 'IT does not have to send them to you.',
+    for (const t of mode === 'sign' ? [sign.n === 1 ? 'One unit is waiting for your signature.' : sign.n + ' units are waiting for your signature.', 'Check each one and sign.', 'Then you count your truck.'] : ['List every unit on your truck, one photo each.', 'IT does not have to send them to you.',
       typed ? 'What you typed here is saved. Then you come right back.' : 'Then you come right back here.']) list.append(node('li', t));
-    box.append(node('p', 'One time only', 'sh-first-kicker'), ico, title, list, press('Start count', start, 'sh-first-go'));
+    box.append(node('p', mode === 'sign' ? 'Do this first' : 'One time only', 'sh-first-kicker'), ico, title, list,
+      mode === 'sign' ? press('Receive a unit', sign.go, 'sh-first-go') : press('Start count', start, 'sh-first-go'));
     const home = card.querySelector(':scope > [data-wl-home]');
     if (home) home.after(box); else card.prepend(box);
     return;
@@ -127,7 +131,9 @@ const STOCK = [['recon_battery_qty', 'Recon batteries', 25], ['agm_12v_110ah_qty
 const simClean = v => String(v || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
 // What still has to be fixed before Yes, in plain words.
 export function sameProblems(state) {
-  const out = state.units.filter(u => !u.tag).map(u => 'No ' + u.type + ' on your truck. Ask IT to send you one, then tap Receive a unit.');
+  const sent = state.toSign || [];
+  const out = sent.map(u => 'IT sent you ' + u.type + ' ' + u.tag + '. Sign for it first.');
+  out.push(...state.units.filter(u => !u.tag && !sent.some(x => x.type === u.type)).map(u => 'No ' + u.type + ' on your truck. Ask IT to send you one, then tap Receive a unit.'));
   const sims = state.sims.map(simClean);
   if (sims.some(v => v.length < 8 || v.length > 24)) out.push('Type the number on all three SIM cards.');
   else if (new Set(sims).size < 3) out.push('The same SIM number is there twice.');
@@ -174,7 +180,7 @@ export function sameTruck({read, send, act, done}) {
       const left = sameProblems(state);
       simSum.textContent = 'SIM cards: ' + (state.sims.every(v => simClean(v)) ? state.sims.map(v => simClean(v).slice(-4)).join(', ') : 'type the numbers') + ' · Change';
       stockSum.textContent = 'Batteries: ' + STOCK.map(([k]) => Number.isFinite(state.stock[k]) ? state.stock[k] : '?').join(', ') + ' · Change';
-      problems.replaceChildren(...left.map(t => node('p', t))); problems.hidden = !left.length; go.disabled = left.length > 0;
+      problems.replaceChildren(...left.map(t => node('p', t)), ...(state.toSign?.length ? [press('Sign for it now', act.sign, 'sh-note-go')] : [])); problems.hidden = !left.length; go.disabled = left.length > 0;
     }
     const swap = press('No, a unit changed', () => { swap.hidden = true; more.hidden = false; }, 'sh-same-no');
     const more = node('div', '', 'sh-same-more'); more.hidden = true;
