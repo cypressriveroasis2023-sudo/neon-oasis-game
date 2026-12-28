@@ -148,3 +148,7 @@ body.cos-operations-host,#cosOperationsMount,#cosOperationsFrame{max-width:100%;
   #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-controls {display:flex;gap:.65rem}
   #view-owner #ownerJobAssignments .manager-assign-active .manager-assign-controls button {flex:1}
 }
+
+/* The Tech Check live badge floats over the page, so over the COS app it covered the unit card's tiles (James, 28 Dec 2026).
+   COS shows its own read times. OFFLINE still shows: that one means this device has no connection. */
+body:is(.cos-operations-host,.cos-it-board-full)>.wl-tech-live-status:not(.offline){display:none!important}
