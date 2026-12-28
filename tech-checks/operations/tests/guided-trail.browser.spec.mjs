@@ -163,6 +163,35 @@ test('Service: Sign for a unit IT gave me, step by step; an install then leads s
  expect(f.errors).toEqual([]);
 });
 
+// Alonzo, 28 Dec 2026: "Can you sign for this work?" had nothing to sign on. The receipt sits in the same card as the truck
+// stock count, and the count's one-question-at-a-time rule hid the receipt's signature too. The count is always there on a phone.
+test('Service: the signature and the last tick show on a receipt while the truck stock count is on the same card',async({page})=>{
+ await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{role:'service',seedHandoff:true});
+ await page.evaluate(async()=>{const home=document.createElement('div');home.id='wlSvcHome';home.innerHTML='<div class="wl-service-action-list"><button data-wl-service-truck-inventory>Truck Inventory</button></div>';document.getElementById('view-svc').prepend(home);
+  const {createDailySignoff,newSignature}=await import('/tech-checks/service-signoff-ui.js');
+  const card=document.getElementById('wlSvcTruckInventory'),evidence=document.createElement('section');evidence.className='cos-daily-evidence';evidence.dataset.reportId='count';
+  evidence.innerHTML='<fieldset><input type="file" multiple aria-label="Extra photos"></fieldset>';evidence.append(createDailySignoff({state:newSignature(),actorName:'Synthetic Service',onChange(){},isBusy:()=>false}));
+  const save=document.createElement('button');save.dataset.wlSaveTruckInventory='';save.textContent='Complete & Send to Ops Manager';card.append(evidence,save);});
+ await startHere(page);
+ await expect(page.locator('#wlSvcTruckInventory[data-sh-daily]')).toBeAttached();
+ await page.locator('[data-cos-start-here]').getByRole('button',{name:/Receive a unit/}).click();
+ await page.locator('.tc-list-tiles.g-on').getByRole('button',{name:'Yes, all here',exact:true}).click();
+ await expect(step(page)).toHaveText('Step 2 of 7');await passChecks(page,2);
+ await page.getByLabel('Equipment photo 1',{exact:true}).setInputFiles(photo);await expect(page.locator('.tc-evidence img').last()).toBeVisible();
+ await next(page).click();await next(page).click();
+ await expect(page.locator('.tc-guide-name')).toHaveText('Can you sign for this work?');
+ const form=page.locator('form.tc-phone-guide'),pad=form.locator('.cos-signature-canvas');
+ await expect(pad).toBeVisible();await expect(form.getByRole('radio',{name:'Type signature',exact:true})).toBeVisible();
+ await snap(page,'svc-sign');
+ await pad.scrollIntoViewIfNeeded();const box=await pad.boundingBox();await page.mouse.move(box.x+30,box.y+90);await page.mouse.down();await page.mouse.move(box.x+150,box.y+50,{steps:6});await page.mouse.move(box.x+240,box.y+120,{steps:6});await page.mouse.up();
+ await next(page).click();await expect(page.locator('.tc-guide-name')).toHaveText('Ready to submit?');
+ await form.getByRole('checkbox',{name:'I confirm this report is accurate',exact:true}).check();
+ await page.getByRole('button',{name:'Sign & verify received equipment'}).click();
+ await expect(page.getByText('Received by Service',{exact:true}).first()).toBeVisible();
+ expect((await f.db.query('select state from app_private.techcheck_transfers')).rows[0].state).toBe('accepted');
+ expect(f.errors).toEqual([]);
+});
+
 test('Where is a unit? shows the last step of a handed-over unit',async({page})=>{
  await page.setViewportSize({width:390,height:844});f=await mountTransfers(page,{seedHandoff:true});await startHere(page);
  await page.getByRole('button',{name:'More tools'}).click();

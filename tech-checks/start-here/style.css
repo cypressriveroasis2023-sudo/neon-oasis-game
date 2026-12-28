@@ -104,7 +104,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-
   html body #appView #wlSvcTruckInventory[data-sh-daily]:not([data-sh-receiving]) > :not([data-sh-visible]):not(.cos-daily-evidence):not(.sh-daily-nav):not([data-wl-home]):not([data-wl-truck-save-status]),
   html body #appView #wlSvcTruckInventory[data-sh-daily] :is(.wl-truck-unit-grid,.wl-truck-stock-grid,.cos-daily-evidence) > :not([data-sh-visible]):not([data-sh-daily-head]),
   html body #appView #wlSvcTruckInventory[data-sh-daily] .cos-daily-evidence > fieldset[data-sh-visible]:not([data-sh-leaf]) > :not([data-sh-visible]),
-  html body #appView #wlSvcTruckInventory[data-sh-daily] .cos-daily-signoff > :not([data-sh-visible]),
+  html body #appView #wlSvcTruckInventory[data-sh-daily] .cos-daily-evidence .cos-daily-signoff > :not([data-sh-visible]),
   html body #appView #wlSvcTruckInventory[data-sh-daily] .sh-daily-nav [hidden] {display:none!important}
   #wlSvcTruckInventory[data-sh-daily] {display:flex;flex-direction:column}
   #wlSvcTruckInventory[data-sh-daily] .cos-daily-evidence {display:contents}
