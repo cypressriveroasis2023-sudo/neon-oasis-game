@@ -1,5 +1,5 @@
 -- Manager handoff check: a unit already installed in a swap is not "on the truck without a handoff" (28 Dec 2026).
--- Tech Check goqrnolcvqnirjmzaeyk. NOT APPLIED until James's go.
+-- Tech Check goqrnolcvqnirjmzaeyk. APPLIED 28 Dec 2026 ~19:55 UTC as migration techcheck_handoff_gaps_used_units_v1 (James: "a").
 -- Why: Alonzo Parker installed Solar Spotter 52 in a swap at 12:59 PM CT. The truck slot keeps the number with status
 -- used_restock_due until the replacement is signed for, so the Manager tab and the nightly self-test step "Manager handoff
 -- check stays clear" read a false alarm, and the nightly run would alert the Owner and IT.
