@@ -299,7 +299,9 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
       body.append(node('p', tally.counted.units.length ? 'On your truck:' : 'No camera units on your truck.'), tags,
         node('p', 'To change it, use Receive a unit or Move or return a unit.', 'tm-note'));
     } else body.append(node('p', 'There is no truck count to do right now.'));
-    body.append(button('Back to Tech Check', close, 'tm-small'));
+    // Opened from the daily check (it asks for this count first): the big button goes on with it.
+    if (!tally?.needed && document.querySelector('#wlSvcTruckInventory [data-wl-save-truck-inventory]')?.closest('#wlSvcTruckInventory').getClientRects().length) body.append(button('Go on with today\u2019s check', close, 'tm-big tm-go'));
+    else body.append(button('Back to Tech Check', close, 'tm-small'));
   }
   function startCount(saved) {
     const slot = 'count';
@@ -451,6 +453,8 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
         if (c.signature.method === 'drawn' && !c.signature.blob) c.signature.blob = await signatureJpeg(c.signature);
         tally = await client.countSubmit({id: c.id, units: c.units, sims: c.sims.map(simClean).filter(Boolean),
           stock: Object.fromEntries(STOCK.map(([key]) => [key, c.stock[key]])), note: c.note.trim(), signature: c.signature});
+        // Today's daily check fills in what was just counted (service-daily-report-host).
+        window.dispatchEvent(new CustomEvent('techcheck:truck-counted', {detail: {actor: client.actor}}));
         await removeDraft(slot);
         return client.read();
       });
@@ -588,6 +592,10 @@ export function openMyTruck(context, {onChange = () => {}, initialTask = ''} = {
 
 // ------------------------------------------------------------- the big button on the Service home
 let mounted = null, owner = '', closePanel = null, scheduled = false, counting = false, lastCount = 0;
+// The last answer for this tech. The app draws the Service home twice at sign-in and again on every refresh, and each time
+// this button is new. It has to say the same thing at once: on 28 Dec 2026 the new one said nothing for a minute, so
+// "Count my truck" was gone, the day started with the inspection, and neither tech was asked to count.
+let known = null;
 const scope = () => {
   const c = window.TechCheckContext, p = c?.getProfile?.(), id = c?.getSession()?.user?.id;
   if (!id || p?.user_id !== id || p.active !== true || p.archived_at || c.getRole?.() !== 'service' || document.getElementById('appView')?.classList.contains('hidden')) return null;
@@ -595,7 +603,7 @@ const scope = () => {
 };
 function sync() {
   const s = scope(), identity = s ? s.id : '';
-  if (owner !== identity) { closePanel?.(); closePanel = null; mounted?.remove(); mounted = null; owner = identity; lastCount = 0; }
+  if (owner !== identity) { closePanel?.(); closePanel = null; mounted?.remove(); mounted = null; owner = identity; lastCount = 0; known = null; }
   if (!s) return;
   const target = document.querySelector('#wlSvcHome .wl-service-action-list');
   if (!target) return;
@@ -609,22 +617,34 @@ function sync() {
       closePanel = openMyTruck(s.c, {initialTask:e.detail,onChange:() => { lastCount = 0; void count(); }});
     });
     target.prepend(mounted);
+    paintLaunch();
   }
   void count();
 }
+// What the button says, from the last answer. data-cos-truck-count is what the home and the daily check read: due / no,
+// and nothing at all until the first answer (so nobody is sent to the wrong first step while it is still being read).
+function paintLaunch() {
+  const b = mounted;
+  if (!b?.isConnected || known?.id !== owner) return;
+  const {due, waiting, short} = known, text = 'My truck' + (due ? ' — count your truck' : waiting ? ' — ' + waiting + ' to sign for' : short ? ' — short ' + short : '');
+  if (b.textContent !== text) b.textContent = text;
+  b.classList.toggle('tm-launch-alert', waiting > 0 || due);
+  if (b.dataset.cosTruckCount !== (due ? 'due' : 'no')) { b.dataset.cosTruckCount = due ? 'due' : 'no'; window.dispatchEvent(new CustomEvent('techcheck:truck-count', {detail: {actor: owner, due}})); }
+}
 async function count() {
-  const s = scope(), b = mounted;
-  if (!s || !b?.isConnected || counting || Date.now() - lastCount < 60000 || document.hidden) return;
+  const s = scope();
+  if (!s || !mounted?.isConnected || counting || Date.now() - lastCount < 60000 || document.hidden) return;
   counting = true; lastCount = Date.now();
   try {
-    const d = await truckClient(s.c).read();
-    const due = await truckClient(s.c).countState().then(t => t.needed, () => false);
-    if (b.dataset.cosTruckCount !== (due ? 'due' : 'no')) { b.dataset.cosTruckCount = due ? 'due' : 'no'; window.dispatchEvent(new CustomEvent('techcheck:truck-count', {detail: {actor: s.id, due}})); }
-    const waiting = d.coming.length + d.fromIt.length, short = d.kinds.filter(k => k.have < k.required).length;
-    b.textContent = 'My truck' + (due ? ' — count your truck' : waiting ? ' — ' + waiting + ' to sign for' : short ? ' — short ' + short : '');
-    b.classList.toggle('tm-launch-alert', waiting > 0 || due);
-  } catch { /* the button still opens; the screen shows the error */ }
-  finally { counting = false; }
+    const client = truckClient(s.c);
+    const [d, t] = await Promise.all([client.read().catch(() => null), client.countState().catch(() => null)]);
+    if (scope()?.id !== s.id || owner !== s.id) return;
+    const before = known?.id === s.id ? known : {due: false, waiting: 0, short: 0};
+    known = {id: s.id, due: t ? t.needed : before.due,
+      waiting: d ? d.coming.length + d.fromIt.length : before.waiting, short: d ? d.kinds.filter(k => k.have < k.required).length : before.short};
+    if (!t || !d) lastCount = Date.now() - 45000;                 // a read that failed is tried again in 15 seconds, not 60
+    paintLaunch();
+  } finally { counting = false; }
 }
 if (typeof document !== 'undefined') {
   const css = node('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=one-tap-20261224', import.meta.url).href; document.head.append(css);

@@ -2,7 +2,7 @@
 // does it (handoff desk, returns, My truck, Watchful setup), step by step. Nothing here writes anything:
 // every save goes through those screens and the server checks it again.
 import {transferClient} from '../transfers/client.js';
-import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=hino-truck-v1';
+import {syncDailyGuide, syncInspectionQuestion} from './daily-guide.js?v=count-first-20261228';
 import {canRecordReceipt,isPhoneSurface} from '../transfers/model.js';
 import {ticketfreeClient} from '../ticketfree-returns/client.js';
 import {wsClient} from '../watchful-setup/client.js';
@@ -10,7 +10,8 @@ import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
-import {dayState, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=day-steps-it-20261227';
+import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=count-first-20261228';
+import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=count-first-20261228';
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -73,6 +74,15 @@ function placeFor(role) {
   return host?.querySelector('.tc-transfer') ? {first: host} : null;
 }
 
+// Service phone: the receipt desk alone, out of the card it shares with the daily truck check.
+function openReceipt(s) {
+  if (!click('#wlSvcHome [data-wl-service-truck-inventory]')) return;
+  // The legacy button may authorize asynchronously before its inventory card exists.
+  phoneReceipt = {actor:s.id, card:null, desk:null};
+  sync();
+}
+const truckJob = task => document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dispatchEvent(new CustomEvent('techcheck:truck-task', {detail: task}));
+
 // A phone starts with three jobs. The other tools stay accessible after a deliberate choice.
 function phonePanel(s, panel, list) {
   panel.dataset.shPhone = '';
@@ -82,12 +92,6 @@ function phonePanel(s, panel, list) {
     for (const [icon, label, detail, select] of choices) {
       body.append(job(icon, label, detail, () => { done(); select(); }));
     }
-  };
-  const openReceipt = () => {
-    if (!click(forRole('[data-wl-service-truck-inventory]'))) return;
-    // The legacy button may authorize asynchronously before its inventory card exists.
-    phoneReceipt = {actor:s.id, card:null, desk:null};
-    sync();
   };
   if (s.role === 'it') {
     list.append(
@@ -105,7 +109,7 @@ function phonePanel(s, panel, list) {
       const status = selector => document.querySelector(forRole(selector))?.querySelector('small')?.textContent || '';
       openChoices('Which daily check?', [
         ['truckCheck', 'Truck and trailer inspection', status('[data-wl-svc="inspect"]'), () => click(forRole('[data-wl-svc="inspect"]'))],
-        ['inventory', 'Truck inventory and photos', status('[data-wl-service-truck-inventory]'), () => click(forRole('[data-wl-service-truck-inventory]'))]
+        ['inventory', 'Truck check', status('[data-wl-service-truck-inventory]'), () => click(forRole('[data-wl-service-truck-inventory]'))]
       ]);
     };
     const truckTask = task => document.querySelector(forRole('[data-cos-my-truck]'))?.dispatchEvent(
@@ -119,7 +123,7 @@ function phonePanel(s, panel, list) {
     ]);
     list.append(
       tile('day', 'truckCheck', 'Start my day', 'Inspect and check truck stock', dailyChoice),
-      tile('get', 'signFor', 'Receive a unit', 'Check and sign for equipment from IT', openReceipt),
+      tile('get', 'signFor', 'Receive a unit', 'Check and sign for equipment from IT', () => openReceipt(s)),
       tile('truck', 'handOver', 'Move or return a unit', 'Another truck or back to IT', moveChoice)
     );
   }
@@ -190,7 +194,7 @@ async function completed(s) {
 // The Service day guide (James, 27 Dec 2026): what to do after signing in, and Start on the next check.
 function startStep(key) {
   if (ITSTEP[key]) return ITSTEP[key]();
-  if (key === 'count') return document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dispatchEvent(new CustomEvent('techcheck:truck-task', {detail: 'count'}));
+  if (key === 'count') return truckJob('count');
   click('#wlSvcHome ' + (key === 'inspect' ? '[data-wl-svc="inspect"]' : '[data-wl-service-truck-inventory]'));
 }
 function explainDay() {
@@ -291,14 +295,46 @@ function panelFor(s) {
 let handoffCounts = null, serviceRead = 0, serviceReading = false;
 // My truck says when this tech's truck count is due (the 23 Dec 2026 restart); the home then leads with it.
 // The My truck button carries the answer (it is read with this tech's own sign-in), so a home drawn later still sees it.
-if (typeof window !== 'undefined') window.addEventListener('techcheck:truck-count', () => paintWaiting());
+if (typeof window !== 'undefined') window.addEventListener('techcheck:truck-count', () => { paintWaiting(); sync(); });
 function paintCount() {
-  const list = mounted.querySelector('.sh-tiles'), due = document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dataset.cosTruckCount === 'due', shown = list?.querySelector('[data-sh-tile="count"]');
+  const list = mounted.querySelector('.sh-tiles'), due = countDue() === true, shown = list?.querySelector('[data-sh-tile="count"]');
   if (!list || due === Boolean(shown)) return;
   if (!due) return shown.remove();
-  list.prepend(tile('count', 'inventory', 'Count my truck', 'Fresh start: list what is on your truck', () =>
-    document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dispatchEvent(new CustomEvent('techcheck:truck-task', {detail: 'count'})), 'sh-wide sh-hot'));
+  list.prepend(tile('count', 'inventory', 'Count my truck', 'Fresh start: list what is on your truck', () => truckJob('count'), 'sh-wide sh-hot'));
 }
+// For a check already on screen: the last answer stands while the app swaps the home (and its My truck button) for a new one.
+let lastDue = false;
+const countDueNow = () => { const due = countDue(), b = document.querySelector('#wlSvcHome [data-cos-my-truck]'); if (b && due !== 'unknown') lastDue = due; return lastDue; };
+// The daily truck check: is each unit typed there on this tech's truck list? Read when the check opens and when something
+// may have changed (a receipt signed, a unit taken); at most every 20 seconds while they type.
+let truckRead = null;
+async function readTruckList(force) {
+  const s = scope(); if (!s || s.role !== 'service') return null;
+  if (!force && truckRead?.actor === s.id && Date.now() - truckRead.at < 20000) return truckRead;
+  const [truck, transfers] = await Promise.all([truckClient(s.c).read(), transferClient(s.c).read().then(d => d.transfers, () => [])]);
+  if (scope()?.id !== s.id) return null;
+  return truckRead = {actor: s.id, at: Date.now(), truck, toSign: transfers.filter(canRecordReceipt).flatMap(t => (t.manifest || []).map(i => ({type: i.family, tag: i.unit_tag, from: t.it_name})))};
+}
+const unitCheck = unitWatch({read: readTruckList, act: {
+  sign: () => { const s = scope(); if (!s) return; if (isPhoneSurface()) openReceipt(s); else startJob({kind: 'receipt'}); },
+  take: () => truckJob('take')
+}});
+const sameCheck = sameTruck({
+  read: async () => { const {data, error} = await scope().c.db.rpc('truck_same_state_v1'); if (error) throw error; return data; },
+  send: async ({id, units, sims, stock}) => {
+    const {data, error} = await scope().c.db.rpc('truck_same_today_v1', {p_report: id, p_units: units, p_sims: sims, p_stock: stock});
+    if (error) throw new Error(error.message || 'That did not save. Check your signal and tap Yes again.'); return data;
+  },
+  act: {
+    sign: () => { const s = scope(); if (!s) return; if (isPhoneSurface()) openReceipt(s); else startJob({kind: 'receipt'}); },
+    take: () => truckJob('take'), back: () => click('#wlSvcHome [data-cos-ticketfree-returns]')
+  },
+  done: saved => {
+    void scope()?.c.db.functions?.invoke?.('service-daily-delivery', {body: {report_id: saved.id}})?.catch?.(() => {});
+    click('#wlSvcTruckInventory [data-wl-home]'); window.dispatchEvent(new CustomEvent('techcheck:data-refreshed'));
+  }
+});
+if (typeof window !== 'undefined') window.addEventListener('techcheck:handoffs-read', () => sameCheck.refresh());
 if (typeof window !== 'undefined') window.addEventListener('techcheck:handoffs-read', e => { handoffCounts = e.detail || null; paintWaiting(); });
 const launchNumber = (sel, pattern) => { const m = [...document.querySelectorAll(sel)].map(b => b.textContent.match(pattern)).find(Boolean); return m ? Number(m[1]) : 0; };
 function paintWaiting() {
@@ -489,6 +525,22 @@ function whereIs(s) {
   setTimeout(() => input.focus(), 50);
 }
 
+// The app's own "Loading" and "could not load" screens in the daily check card have no way back and do not say that nothing
+// is lost. Both get a Service Home button; on a slow signal the loading screen says so after a few seconds.
+function loadingHelp(card) {
+  const load = card.querySelector(':scope > .wl-tech-load');
+  if (!load) return;
+  if (!card.querySelector(':scope > [data-wl-home]')) {
+    const home = node('button', '← SERVICE HOME', 'wl-back'); home.type = 'button'; home.dataset.wlHome = 'svc';
+    card.prepend(home);
+  }
+  if (load.dataset.shHelp) return;
+  load.dataset.shHelp = '1';
+  const say = text => { const p = node('p', text, 'sh-load-note'); p.setAttribute('role', 'status'); load.after(p); };
+  if (load.querySelector('.wl-tech-load-error')) say('Check your signal, then tap Retry. Your answers and photos are saved on this phone.');
+  else setTimeout(() => { if (load.isConnected) say('Slow signal. Still trying. Your answers and photos are saved on this phone.'); }, 4000);
+}
+
 function sync() {
   const s = scope(), phone = isPhoneSurface(), identity = s ? s.id + ':' + s.role + ':' + phone : '';
   syncInspectionQuestion(document.getElementById('wlInspection'), s?.role === 'service' && phone);
@@ -513,9 +565,16 @@ function sync() {
       back.onclick = clearPhoneReceipt;
       card.prepend(back);
     }
+    if (card) {
+      loadingHelp(card);
+      // A one-time truck count that is due comes before the daily check (28 Dec 2026).
+      syncCountFirst(card, countDueNow(), () => startStep('count'));
+      sameCheck.attach(card, countDueNow());
+      unitCheck.attach(card);
+    }
     if (phone) syncDailyGuide(card);
   }
-  if (owner !== identity) { mounted?.remove(); mounted = null; owner = identity; document.querySelectorAll('.sh-sheet[open]').forEach(d => d.close()); }
+  if (owner !== identity) { mounted?.remove(); mounted = null; owner = identity; lastDue = false; truckRead = null; document.querySelectorAll('.sh-sheet[open]').forEach(d => d.close()); }
   if (!s) return;
   const at = placeFor(s.role);
   if (!at) { mounted?.remove(); mounted = null; return; }
@@ -530,7 +589,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sign-pad-20261228', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=count-first-20261228', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);
@@ -539,6 +598,7 @@ if (typeof document !== 'undefined') {
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:data-refreshed', 'techcheck:handoffs-read', 'pageshow']) window.addEventListener(e, noticeSeenAgain);
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow']) window.addEventListener(e, schedule);
+  for (const e of ['techcheck:handoffs-read', 'techcheck:truck-count', 'techcheck:data-refreshed']) window.addEventListener(e, () => void unitCheck.check(true));
   for (const e of ['techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => void readServiceWaiting(true));
   for (const e of ['techcheck:data-refreshed', 'pageshow', 'techcheck:ticketfree-return-saved', 'techcheck:handoffs-read']) window.addEventListener(e, () => void readRepairs('event'));
   document.addEventListener('visibilitychange', () => void readServiceWaiting(true));

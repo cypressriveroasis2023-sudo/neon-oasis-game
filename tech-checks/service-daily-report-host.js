@@ -98,11 +98,27 @@ function valueSnapshot() {
   return {units,sims,stock};
 }
 function restoreValues(card) {
-  const v=draft?.values;
-  if(!v)return;
-  for(const el of card.querySelectorAll('[data-wl-truck-unit-entry]'))if(v.units[el.dataset.wlTruckUnitEntry]!==undefined)el.value=v.units[el.dataset.wlTruckUnitEntry];
-  for(const el of card.querySelectorAll('[data-wl-truck-sim-entry]'))if(v.sims[el.dataset.wlTruckSimEntry]!==undefined)el.value=v.sims[el.dataset.wlTruckSimEntry];
-  for(const [name,[id]] of Object.entries(counts))if(v.stock[name]!==undefined)document.getElementById(id).value=v.stock[name];
+  const v=draft?.values,counted=draft?.counted===true;
+  if(!v){if(counted){delete draft.counted;save().catch(()=>{});}return;}
+  // Right after the one-time truck count, a box the tech had not filled in yet takes what was just counted (the app has drawn
+  // it); what they typed themselves stays. Every other time the draft is exactly what they left.
+  const put=(el,value,empty)=>{if(value!==undefined&&!(counted&&empty))el.value=value;};
+  for(const el of card.querySelectorAll('[data-wl-truck-unit-entry]')){const value=v.units[el.dataset.wlTruckUnitEntry];put(el,value,!value);}
+  for(const el of card.querySelectorAll('[data-wl-truck-sim-entry]')){const value=v.sims[el.dataset.wlTruckSimEntry];put(el,value,!value);}
+  for(const [name,[id]] of Object.entries(counts)){const value=v.stock[name];put(document.getElementById(id),value,!Number(value));}
+  for(const el of card.querySelectorAll('[data-wl-truck-unit-entry],[data-wl-truck-sim-entry]'))paintEntry(el);
+  if(counted){delete draft.counted;draft.values=valueSnapshot();save().catch(()=>{});}
+}
+// The app turns a box green only while someone types in it. A number put back from this device is just as entered, so it says
+// so too (28 Dec 2026: the box stayed red over a saved number, and a tech added a digit to it to make it go green).
+function paintEntry(field) {
+  const entry=field.closest('[data-wl-truck-entry-card]');if(!entry)return;
+  const unit=field.dataset.wlTruckUnitEntry!==undefined,value=field.value.trim(),complete=value.length>0;
+  entry.classList.toggle('complete',complete);entry.classList.toggle('missing',!complete);
+  const confirm=entry.querySelector('.wl-truck-confirm-data');
+  if(confirm){confirm.checked=complete;if(unit)confirm.dataset.unitTag=value;else confirm.dataset.simNumber=value;}
+  const label=entry.querySelector('small');
+  if(label)label.textContent=complete?(unit?'UNIT NUMBER ENTERED':'SIM NUMBER ENTERED'):(unit?'ENTER THE UNIT NUMBER ON YOUR TRUCK':'ENTER THE EXACT SIM CARD NUMBER');
 }
 async function jpeg(file) {
   if(!file || file.size>25*1024*1024)throw new Error('Choose a photo smaller than 25 MB.');
@@ -216,7 +232,7 @@ async function homeStatus(id) {
     const reports=await rpc('service_daily_report_status_v1',{});
     if(actor()!==id || !text.isConnected)return;
     text.textContent=deliveryCopy(reports?.[0]);
-    if(!reports?.length){const button=home.querySelector('[data-wl-service-truck-inventory]');button?.classList.remove('complete');const small=button?.querySelector('small');if(small)small.textContent='Inventory & photos required';}
+    if(!reports?.length){const button=home.querySelector('[data-wl-service-truck-inventory]');button?.classList.remove('complete');const small=button?.querySelector('small');if(small)small.textContent='Truck check required';}
   }catch{if(actor()===id && text.isConnected)text.textContent='Daily report status unavailable. Reconnect to verify completion.';}
 }
 async function sync() {
@@ -235,6 +251,8 @@ async function sync() {
 function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;sync();});}
 new MutationObserver(schedule).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});
 for(const event of ['techcheck:view-changed','techcheck:data-refreshed','pageshow','online'])window.addEventListener(event,schedule);
+// The one-time truck count was just saved (truck-moves): the next time this check is drawn it starts from those numbers.
+window.addEventListener('techcheck:truck-counted',event=>{if(draft&&actor()&&event.detail?.actor===actor()){draft.counted=true;save().catch(()=>{});}});
 // Capture before the protected delegated handlers, so this is one transaction.
 document.addEventListener('input',event=>{
   if(!actor() || busy || !draft || !event.target.closest('#wlSvcTruckInventory') || event.target.type==='file')return;
