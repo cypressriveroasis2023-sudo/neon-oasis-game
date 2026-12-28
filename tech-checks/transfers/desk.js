@@ -267,6 +267,17 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
   }catch(error){message(error.message,true);}
  }
  function chooseReturns(guided=false){reset();heading('Check In / Return','Choose a handoff accepted by Service. Returns remain held for inventory review or repair.');root.append(button('Back',()=>home(),true));const rows=data.transfers.filter(t=>t.state==='accepted');if(!rows.length)root.append(element('p','No accepted handoffs are available for return.'));for(const t of rows)root.append(button(t.service_name+' · '+t.manifest.map(i=>i.family+' '+i.unit_tag).join(', '),()=>start('return',t,{guided})));}
+ // From the shelf page, for a job: the unit and its purpose are already picked. An unfinished handoff of another kind is kept, never mixed.
+ function addShelfUnit({unit,intent}){
+  const e=data.equipment.find(i=>i.equipment_key===unit);
+  if(!equipmentEligible(e)){home(e?equipmentHold(e):'That unit is not free in the shop any more.');return false;}
+  if(draft.items.some(i=>i.equipment_key===unit))return true;
+  if(draft.items.length&&checkoutIntent()!==intent){home('You have an unfinished handoff. Open Check out a unit and finish it first, then send '+e.family+' '+e.unit_tag+'.');return false;}
+  draft.checkoutIntent=simPolicy?intent:undefined;draft.purpose=transferPurposeForIntent(intent);
+  const plan=installationBatteryPlan(e.workflow_type||e.family);
+  draft.items.push({placement_evidence:e.placement_evidence,equipment_key:e.equipment_key,family:e.family,unit_tag:e.unit_tag,workflow_type:e.workflow_type,simText:'',batteryText:plan.count===0?'0':'',batteryConfiguration:plan.configuration,partsText:'',checks:{},missing:false});
+  return true;
+ }
  async function start(kind,transfer=null,opts={}){
   if(busy)return;const turn=++revision;storageKey=client.actor+':'+kind+':'+(transfer?.id||'new');
   try{await draftWrites;const saved=await deviceDraft(storageKey);guard();if(turn!==revision)return;
@@ -283,6 +294,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
    if(!draft.request){
     if(opts.guided===true&&!draft.desktopGuide)draft.guided=true;
     if(opts.guided===true&&kind==='checkout'&&hasTransferPurpose(opts.purpose)&&!draft.items.length&&!draft.purpose)draft.purpose=opts.purpose;
+    if(opts.unit&&kind==='checkout'&&!addShelfUnit(opts))return;
     syncGuideLayout();
    }
    await persist();render(transfer);
@@ -563,7 +575,7 @@ export function mountTransferDesk(root,context,{role='it',onUnavailable=null}={}
  let pendingJob=null;
  function runJob(job){
   if(!current())return;if(!data){pendingJob=job;return;}pendingJob=null;
-  if(role==='it'&&job.kind==='checkout')return void start('checkout',null,{guided:true,purpose:job.purpose});
+  if(role==='it'&&job.kind==='checkout')return void start('checkout',null,{guided:true,purpose:job.purpose,unit:job.unit,intent:job.intent});
   if(role==='it'&&job.kind==='return')return chooseReturns(true);
   if(role==='service'&&job.kind==='receipt'){
    const waiting=data.transfers.filter(canRecordReceipt);

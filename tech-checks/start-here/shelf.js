@@ -32,6 +32,7 @@ export function shelfClient(context) {
   };
   return {
     actor, read: () => rpc('shelf_v1'), remove: id => rpc('shelf_remove_v1', {p_id: id}),
+    photo: async path => (await context.db.storage.from(BUCKET).createSignedUrl(path, 3600)).data?.signedUrl || '',
     put: async (id, key, checks, blob) => rpc('shelf_put_v1', {p_id: id, p_key: key, p_checks: checks, p_photo: await upload(id, blob)}),
     async send(unit, tech, request) {
       let id = unit.id, photo = unit.photo;
@@ -46,8 +47,8 @@ export function shelfClient(context) {
   };
 }
 
-export async function shelfStock({context, sheet, changed = () => {}}) {
-  const {body, d} = sheet('Shelf stock'), client = shelfClient(context), draftKey = 'shelf:test:' + client.actor;
+export async function shelfStock({context, sheet, changed = () => {}, job = () => {}}) {
+  const {body, d, done} = sheet('Shelf stock'), client = shelfClient(context), draftKey = 'shelf:test:' + client.actor;
   d.classList.add('sh-shelf');
   let data = null;
   const say = text => { const p = node('p', text, 'sh-shelf-said'); p.setAttribute('role', 'status'); body.prepend(p); d.scrollTop = 0; body.scrollTop = 0; };
@@ -56,19 +57,34 @@ export async function shelfStock({context, sheet, changed = () => {}}) {
     try { data = await client.read(); } catch (e) { body.replaceChildren(node('p', e.message, 'sh-note'), press('Try again', () => void load(), 'sh-shelf-go')); return; }
     list(note);
   }
+  // The shelf itself (James, 28 Dec 2026: "a shelf page that actually shows Victor his shelf", add to it and take from it):
+  // one shelf per kind, a box for every unit on it, an empty box for every one still wanted.
   function list(note) {
-    body.replaceChildren();
-    const short = shelfShort(data.ready, data.techs);
-    if (short.length) { const box = node('div', '', 'sh-shelf-short'); box.append(node('strong', 'Get these ready'), ...short.map(k => node('p', k.type + ': ' + k.have + ' on the shelf, keep ' + k.want))); body.append(box); }
-    body.append(press('Test a unit and shelve it', () => void pick(), data.ready.length ? 'sh-shelf-alt' : 'sh-shelf-go'));
-    if (!data.ready.length) body.append(node('p', 'Nothing is on the shelf yet.', 'sh-note'));
-    for (const u of data.ready) {
-      const card = node('section', '', 'sh-shelf-unit'); card.dataset.shShelf = u.key;
-      const send = press('Transfer to tech', () => who(card, u), 'sh-shelf-go');
-      card.append(node('h3', u.type + ' ' + u.tag), node('small', 'Tested by ' + u.tested_by + ' \u00b7 ' + day(u.tested_at)), send);
-      body.append(card);
-    }
+    const want = Math.max(1, data.techs.length), total = data.ready.length;
+    const top = node('p', total === 1 ? '1 unit on the shelf' : total + ' units on the shelf', 'sh-shelf-total');
+    const rows = KINDS.map(type => {
+      const on = data.ready.filter(r => r.type === type), row = node('section', '', 'sh-shelf-row'), head = node('div', '', 'sh-shelf-head'), units = node('div', '', 'sh-shelf-units');
+      row.dataset.shKind = type; row.setAttribute('aria-label', type + ' shelf');
+      const count = node('span', on.length + ' of ' + want, 'sh-shelf-count'); count.dataset.full = String(on.length >= want);
+      head.append(node('h3', type), count, press('+ Add', () => void pick(type), 'sh-shelf-add')); head.lastChild.setAttribute('aria-label', 'Add a ' + type);
+      units.append(...on.map(unitBox), ...Array.from({length: Math.max(0, want - on.length)}, () => node('div', 'Empty', 'sh-shelf-empty')));
+      row.append(head, units); return row;
+    });
+    body.replaceChildren(top, ...rows);
     if (note) say(note);
+  }
+  function unitBox(u) {
+    const card = node('div', '', 'sh-shelf-unit'), img = node('img'); card.dataset.shShelf = u.key;
+    img.alt = ''; img.hidden = true; img.onerror = () => { img.hidden = true; }; client.photo(u.photo).then(url => { if (url) { img.src = url; img.hidden = false; } }, () => {});
+    const words = node('div', '', 'sh-shelf-words'); words.append(node('strong', u.type + ' ' + u.tag), node('span', 'Ready', 'sh-shelf-ready'), node('small', 'Tested by ' + u.tested_by + ' \u00b7 ' + day(u.tested_at)));
+    const face = node('div', '', 'sh-shelf-face'), acts = node('div', '', 'sh-shelf-acts'); face.append(img, words);
+    acts.append(press('Transfer', () => who(card, u), 'sh-shelf-go'), press('Take off', () => off(card, u), 'sh-shelf-alt')); card.append(face, acts);
+    return card;
+  }
+  function off(card, u) {
+    const name = u.type + ' ' + u.tag, said = node('p', '', 'sh-note'); said.setAttribute('role', 'status');
+    const yes = press('Yes, take it off', async () => { yes.disabled = true; said.textContent = 'Saving\u2026'; try { data = await client.remove(u.id); changed(); list(name + ' is off the shelf.'); } catch (e) { said.textContent = e.message; yes.disabled = false; } }, 'sh-shelf-go');
+    card.replaceChildren(node('strong', 'Take ' + name + ' off the shelf?'), node('p', 'To put it back later, test it again.', 'sh-note'), yes, said, press('No, keep it', () => list(), 'sh-shelf-alt'));
   }
   function who(card, u) {
     const name = u.type + ' ' + u.tag, request = crypto.randomUUID(), said = node('p', '', 'sh-note'); said.setAttribute('role', 'status');
@@ -77,26 +93,27 @@ export async function shelfStock({context, sheet, changed = () => {}}) {
       try { data = await client.send(u, t.id, request); changed(); list(name + ' is on its way to ' + t.name + '. They get it from the shelf and tap Receive.'); }
       catch (e) { said.textContent = e.message; for (const b of all) b.disabled = false; }
     }, 'sh-shelf-go'));
-    const off = press('Take it off the shelf', async () => { off.disabled = true; try { data = await client.remove(u.id); changed(); list(name + ' is off the shelf.'); } catch (e) { said.textContent = e.message; off.disabled = false; } }, 'sh-shelf-alt');
-    card.replaceChildren(node('h3', name), node('p', 'Who gets it?', 'sh-now'), ...all, said, off, press('Back', () => list(), 'sh-shelf-alt'));
+    card.replaceChildren(node('strong', name), node('p', 'For their truck. Who gets it?', 'sh-now'), ...all, said, node('p', 'Going to a job instead?', 'sh-now'),
+      press('New install', () => { done(); job(u.key, 'installation'); }, 'sh-shelf-alt'), press('Swap at a site', () => { done(); job(u.key, 'swap'); }, 'sh-shelf-alt'), press('Back', () => list(), 'sh-shelf-alt'));
   }
-  async function pick() {
+  async function pick(type) {
     const saved = await deviceDraft(draftKey).catch(() => null);
     body.replaceChildren(node('p', 'Reading the shop units\u2026', 'sh-note'));
     let units;
-    try { units = (await transferClient(context).read()).equipment.filter(e => KINDS.includes(e.family) && equipmentEligible(e) && !data.ready.some(r => r.key === e.equipment_key)); }
+    try { units = (await transferClient(context).read()).equipment.filter(e => e.family === type && equipmentEligible(e) && !data.ready.some(r => r.key === e.equipment_key)); }
     catch (e) { list(e.message); return; }
     const find = node('input', '', 'sh-input'); find.type = 'search'; find.placeholder = 'Unit number, like 322'; find.setAttribute('aria-label', 'Find a unit to test');
     const hits = node('div', '', 'sh-shelf-hits');
     const paint = () => {
-      const q = find.value.trim(), found = q ? units.filter(u => matchesEquipment(u, q)).slice(0, 8) : [];
-      hits.replaceChildren(...found.map(u => press(u.family + ' ' + u.unit_tag, () => run(u), 'sh-shelf-alt')), ...(q && !found.length ? [node('p', 'No free shop unit with that number.', 'sh-note')] : []));
+      const q = find.value.trim(), found = q ? units.filter(u => matchesEquipment(u, q)) : units;
+      hits.replaceChildren(...found.map(u => press(u.family + ' ' + u.unit_tag, () => run(u), 'sh-shelf-alt')), ...(found.length ? [] : [node('p', q ? 'No free ' + type + ' in the shop with that number.' : 'No free ' + type + ' in the shop.', 'sh-note')]));
     };
     find.oninput = paint;
-    body.replaceChildren(node('h3', 'Which unit are you testing?'), find, hits);
+    body.replaceChildren(node('h3', 'Which ' + type + ' are you adding?'), node('p', 'Free in the shop now. You test it next, then it goes on the shelf.', 'sh-note'));
     const again = saved && units.find(u => u.equipment_key === saved.key);
+    units.sort((a, b) => String(a.unit_tag).localeCompare(String(b.unit_tag), 'en', {numeric: true}));
     if (again) body.append(press('Go on with ' + again.family + ' ' + again.unit_tag, () => run(again, saved), 'sh-shelf-go'));
-    body.append(press('Back', () => list(), 'sh-shelf-alt'));
+    body.append(find, hits, press('Back', () => list(), 'sh-shelf-alt')); paint(); d.scrollTop = 0; body.scrollTop = 0;
   }
   // Every tap is kept on this phone, so closing the app loses nothing.
   function run(u, saved) {
