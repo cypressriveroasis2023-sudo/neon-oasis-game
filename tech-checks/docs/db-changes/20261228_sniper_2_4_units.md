@@ -1,6 +1,6 @@
 # Sniper 2- and Sniper 4- units in Tech Check (28 Dec 2026)
 
-**Status: NOT APPLIED.** SQL `tech-checks/database-maintenance/techcheck-sniper-2-4-v1.sql`, migration name `techcheck_sniper_2_4_v1`.
+**Status: LIVE on Tech Check since 28 Dec ~22:30 UTC (4:30 PM CT), on James's "Yes" (4:29 PM CT).** Checked after: nightly walk 82 of 82, 12 units free, 16 `equipment_master` rows unchanged. SQL `tech-checks/database-maintenance/techcheck-sniper-2-4-v1.sql`, migration name `techcheck_sniper_2_4_v1`.
 
 James, 3:51 PM CT: "Need to add sniper two- and sniper four- ... they would be considered snipers."
 

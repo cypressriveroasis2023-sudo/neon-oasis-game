@@ -177,7 +177,7 @@ test('a return needs at least one photo from Service, and IT needs one at check-
  expect(await page.evaluate(()=>returnFixture.calls.filter(c=>c.name.startsWith('receive_')).length)).toBe(0);
  await addPhoto(page);await page.getByRole('button',{name:'Complete IT check-in'}).click();
  await expect(page.locator('.cos-ticketfree-status')).not.toContainText('Take at least one photo');
- expect(await page.evaluate(()=>returnFixture.calls.filter(c=>c.name.startsWith('receive_')).length)).toBe(1);
+ await expect.poll(()=>page.evaluate(()=>returnFixture.calls.filter(c=>c.name.startsWith('receive_')).length)).toBe(1);
 });
 
 test('IT check-in card names a unit the way the picker did, and falls back to family and number',async({page})=>{
