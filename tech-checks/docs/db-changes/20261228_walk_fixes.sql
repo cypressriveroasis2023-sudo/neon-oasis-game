@@ -1,6 +1,6 @@
 -- The whole-day walk (James, 28 Dec 2026: "do the walk through extensively so we can stop these issues up front ... truck
 -- inspections, trailer inspections, inventory inspections and replenishment ... they cannot just leave if the issues persist").
--- Tech Check goqrnolcvqnirjmzaeyk. NOT APPLIED until James's go.
+-- Tech Check goqrnolcvqnirjmzaeyk. APPLIED 28 Dec 2026 18:54 UTC as migration techcheck_walk_fixes_v1 (James: "Yes"); self-test 82 of 82.
 -- 1. service_departure_readiness_v1: the NEWEST inspection of the day decides. Before, one pass in the morning still cleared
 --    a tech whose later inspection (a trailer added, the Hino truck) failed. A later replace must keep that line.
 -- 2. close_stale_service_truck_restock_requests_v1: a restock request still waiting for the old unit's check-in closes too
