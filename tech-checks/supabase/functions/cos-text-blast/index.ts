@@ -37,7 +37,7 @@ import {routeStaffReply} from '../cos-staff-text/replies.ts';
 import { signIn } from '../cos-sd-check/watchful.ts';
 import { allowed, CAMPAIGN_FROM, campaignPeople, campaignSites, campaignText, practiceText, e164, finalText, MAX_TEXTS, mergeContacts, pretty, quiet, readRequest, sendingNumbers, siteContacts, stagesContacts, TEMPLATES, textProblem,
   confirmText, dialpadId, lineTarget, planReply, readAsks, readSmsEvent, verifyEvent,
-  type CampaignSite, type CampaignSiteResult, type CampaignState, type Profile, type Source } from './rules.ts';
+  providerListDiagnostic, type CampaignSite, type CampaignSiteResult, type CampaignState, type Profile, type Source } from './rules.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ADMIN = 'https://api.admin.watchful.cloud/', TENANT = 'fa90f66b-5a94-4dbd-a26e-ff892de0633e', CUSTOMER = '2d635ff8-7d20-40be-a497-be09c7a635ab';
@@ -115,7 +115,7 @@ async function sites(): Promise<{ id: string; name: string }[]> {
 }
 
 /** Dialpad, fenced: GET numbers, POST sms, and making or removing COS's own webhook and incoming-SMS subscription. */
-const DIALPAD_PATHS = /^(GET numbers|GET webhooks|POST sms|POST webhooks|DELETE webhooks\/\d{1,24}|POST subscriptions\/sms|DELETE subscriptions\/sms\/\d{1,24})$/;
+const DIALPAD_PATHS = /^(GET numbers|GET webhooks|GET subscriptions\/sms|POST sms|POST webhooks|DELETE webhooks\/\d{1,24}|POST subscriptions\/sms|DELETE subscriptions\/sms\/\d{1,24})$/;
 async function dialpad(method: 'GET' | 'POST' | 'DELETE', path: string, query = '', body?: unknown): Promise<Response> {
   const key = dialpadKey();
   if (!key) throw new Error('no key');
@@ -457,6 +457,18 @@ Deno.serve(async (request) => {
         templates: TEMPLATES, optouts: off, recent, quiet: quiet(), limits: { texts: MAX_TEXTS }, test: mine ? { last4: mine.slice(-4) } : null, stages, replies });
     }
 
+    // Diagnostic only: no commissioning, no database writes, and no send or provider mutation.
+    if (ask.action === 'reply_provider_diagnostic') {
+      if (!dialpadKey()) return reply(request, { error: 'Dialpad is not configured.' }, 503);
+      const expected = URL_ + '/functions/v1/cos-text-blast/inbound';
+      const target = campaignLine() === CAMPAIGN_FROM ? await replyLineTarget() : null;
+      const get = (path: 'webhooks' | 'subscriptions/sms', query: string) => dialpad('GET', path, query);
+      const [webhooks, subscriptions] = await Promise.all([
+        providerListDiagnostic(get, 'webhooks', expected, null),
+        providerListDiagnostic(get, 'subscriptions/sms', expected, target)
+      ]);
+      return reply(request, { ok: true, diagnosticOnly: true, exactOfficeTargetVerified: !!target, webhooks, subscriptions });
+    }
     if (ask.action === 'replies') return reply(request, { ok: true, replies: await rpc('cos_text_replies_v1', {}) });
     if (ask.action === 'reply_done') {
       const done = await rpc('cos_text_reply_handle_v1', { p_id: ask.id, p_name: who.p_name });

@@ -271,3 +271,51 @@ test('the office line is found in Dialpad\u2019s number list without ever parsin
   // A text to several lines is read when the office line is one of them.
   assert.deepEqual(readSmsEvent({ id: 1, direction: 'inbound', from_number: '+18325550142', to_number: ['+18325550101', '(281) 517-7600', 7] }).lines, ['+18325550101', '+12815177600']);
 });
+
+import { providerListShape, providerListDiagnostic } from './rules.ts';
+test('provider diagnostic request rejects parameters and leaves owner authorization unchanged', () => {
+  assert.deepEqual(readRequest({ action: 'reply_provider_diagnostic' }), { action: 'reply_provider_diagnostic' });
+  assert.equal(readRequest({ action: 'reply_provider_diagnostic', path: 'sms' }), null);
+  assert.equal(allowed({ id: U(1), name: 'O', role: 'owner', active: true }), true);
+  assert.equal(allowed({ id: U(1), name: 'T', role: 'tech', active: true }), false);
+});
+test('provider diagnostic records omission without claiming empty inventory', () => {
+  const report = providerListShape({}, 'webhooks', 'https://example.invalid/inbound', null);
+  assert.equal(report.shape.items, 'absent');
+  assert.equal(report.cursorState, 'absent');
+  assert.equal(report.lists[0].count, null);
+});
+test('provider diagnostic never exposes provider values or arbitrary key names', () => {
+  const raw={items:[{hook_url:'https://example.invalid/inbound/',secret:'VERY_PRIVATE'},{hook_url:'https://private.invalid/AA'},{hook_url:null}],cursor:'CURSOR_PRIV', error:'ERR_PRIV', PRIVATE_KEY:'PRIVATE_VAL'};
+  const report=providerListShape(raw,'webhooks','https://example.invalid/inbound',null);
+  assert.equal(report.lists[0].exactMatches,1);
+  assert.equal(report.lists[0].unidentifiable,1);
+  assert.equal(report.otherKeyCount,1);
+  assert.equal(report.cursorState,'nonempty');
+  assert.doesNotMatch(JSON.stringify(report), /VERY_PRIVATE|private.invalid|example.invalid|CURSOR_PRIV|ERR_PRIV|PRIVATE_KEY|PRIVATE_VAL/);
+});
+test('provider subscription target IDs compare exactly, unsafe numeric IDs remain unknown', () => {
+  const report=providerListShape({items:[{target_type:'office',target_id:'12345678901234567890'},{target_type:'office',target_id:12345678901234567890},{target_type:'office',target_id:456},{target_type:'user',target_id:'12345678901234567890'}],cursor:null},'subscriptions','',{type:'office',id:'12345678901234567890'});
+  assert.deepEqual(report.lists[0],{key:'items',count:4,exactMatches:1,unidentifiable:1});
+  assert.doesNotMatch(JSON.stringify(report),/12345678901234567890|456/);
+});
+test('provider diagnostic traverses bounded GET pages and preserves explicit versus missing termination', async () => {
+  let calls=[];
+  const get=async(path,query)=>{calls.push([path,query]);return Response.json(calls.length===1?{items:[],cursor:'CURSOR_PRIVATE'}:{items:[],cursor:null})};
+  const report=await providerListDiagnostic(get,'webhooks','',null);
+  assert.deepEqual(calls,[['webhooks',''],['webhooks','?cursor=CURSOR_PRIVATE']]);
+  assert.equal(report.stop,'explicit_end');
+  assert.doesNotMatch(JSON.stringify(report),/CURSOR_PRIVATE/);
+  assert.equal((await providerListDiagnostic(async()=>Response.json({}), 'subscriptions/sms','',null)).stop,'missing_cursor');
+  assert.equal((await providerListDiagnostic(async()=>Response.json({items:[],cursor:'next'}),'webhooks','',null)).stop,'repeated_cursor');
+  let n=0;
+  assert.equal((await providerListDiagnostic(async()=>Response.json({items:[],cursor:String(++n)}),'webhooks','',null)).stop,'page_limit');
+  assert.equal(n,6);
+});
+test('provider diagnostic fails safely on errors without returning details', async () => {
+  const error=await providerListDiagnostic(async()=>Response.json({message:'PRIVATE_DETAIL',PRIVATE_KEY:'secret'},{status:403}),'subscriptions/sms','',null);
+  assert.equal(error.stop,'http_error');assert.equal(error.pages[0].status,403);
+  assert.doesNotMatch(JSON.stringify(error),/PRIVATE_DETAIL|PRIVATE_KEY|secret/);
+  assert.equal((await providerListDiagnostic(async()=>new Response('SENSITIVE_RAW'),'webhooks','',null)).stop,'not_json');
+  assert.equal((await providerListDiagnostic(async()=>{throw Error('SENSITIVE_EXCEPTION')},'webhooks','',null)).stop,'request_failed');
+});

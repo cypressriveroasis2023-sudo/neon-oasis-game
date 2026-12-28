@@ -167,6 +167,7 @@ export type Ask =
   | { action: 'replies' }
   | { action: 'reply_done'; id: number }
   | { action: 'replies_on' }
+  | { action: 'reply_provider_diagnostic' }
   | { action: 'replies_off' }
   | { action: 'setup' }
   | { action: 'contacts'; sites: string[] }
@@ -199,6 +200,7 @@ export function readRequest(body: unknown): Ask | null {
     const label = typeof b.label === 'string' && /^[a-z0-9_]{3,60}$/.test(b.label) ? b.label : '';
     return { action: 'campaign', kind, holiday, answerBy, request: b.request.toLowerCase(), by: line(b.by, 80), test: b.test === true, practice, sites, label };
   }
+  if (b.action === 'reply_provider_diagnostic') return Object.keys(b).length === 1 ? { action: b.action } : null;
   if (b.action === 'replies' || b.action === 'replies_on' || b.action === 'replies_off') return { action: b.action };
   if (b.action === 'reply_done') return typeof b.id === 'number' && Number.isSafeInteger(b.id) && b.id > 0 ? { action: 'reply_done', id: b.id } : null;
   if (b.action === 'contacts') {
@@ -352,4 +354,67 @@ export function lineTarget(body: string, number: string): { type: string; id: st
   const item = body.slice(open, close + 1);
   const type = /"target_type"\s*:\s*"(user|office|department|callcenter|staff|room)"/.exec(item)?.[1], id = /"target_id"\s*:\s*"?(\d{1,24})"?/.exec(item)?.[1];
   return type && id ? { type, id } : null;
+}
+
+/** Owner-only diagnostic: return fixed field names, types, counts and identity-match counts only.
+ * Never return provider values, arbitrary keys, IDs, URLs, event content, cursor text or errors. */
+type DiagnosticTarget = { type: string; id: string } | null;
+type DiagnosticList = 'webhooks' | 'subscriptions';
+const diagnosticKeys = ['items', 'cursor', 'webhooks', 'subscriptions', 'results', 'data', 'error', 'message', 'status', 'count', 'total'] as const;
+const diagnosticType = (v: unknown): string => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+const diagnosticRecord = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
+export function providerListShape(value: unknown, kind: DiagnosticList, expected: string, target: DiagnosticTarget) {
+  const record = diagnosticRecord(value);
+  const shape = Object.fromEntries(diagnosticKeys.map(k => [k, record && Object.hasOwn(record, k) ? diagnosticType(record[k]) : 'absent']));
+  const lists = (['items', 'webhooks', 'subscriptions', 'results', 'data'] as const).map(k => ({
+    key: k, rows: record && Array.isArray(record[k]) ? record[k] as unknown[] : null
+  }));
+  // Array at root is reported for diagnosis too, never treated as an accepted list.
+  const counts = [...lists, { key: 'root', rows: Array.isArray(value) ? value : null }].map(({key, rows}) => {
+    if (!rows) return { key, count: null, exactMatches: null, unidentifiable: null };
+    let exactMatches = 0, unidentifiable = 0;
+    for (const row of rows) {
+      const r = diagnosticRecord(row);
+      if (kind === 'webhooks') {
+        if (!r || typeof r.hook_url !== 'string' || !r.hook_url.trim()) unidentifiable++;
+        else if (r.hook_url.replace(/\/+$/, '') === expected.replace(/\/+$/, '')) exactMatches++;
+      } else {
+        const id = typeof r?.target_id === 'string' && /^\d{1,24}$/.test(r.target_id) ? r.target_id :
+          typeof r?.target_id === 'number' && Number.isSafeInteger(r.target_id) && r.target_id > 0 ? String(r.target_id) : null;
+        if (!target || !r || typeof r.target_type !== 'string' || !id) unidentifiable++;
+        else if (r.target_type === target.type && id === target.id) exactMatches++;
+      }
+    }
+    return { key, count: rows.length, exactMatches, unidentifiable };
+  });
+  return { rootType: diagnosticType(value), shape, otherKeyCount: record ? Object.keys(record).filter(k => !diagnosticKeys.some(known => known === k)).length : null,
+    cursorState: record && typeof record.cursor === 'string' ? (record.cursor === '' ? 'empty' : 'nonempty') : shape.cursor, lists: counts };
+}
+export async function providerListDiagnostic(get: (path: 'webhooks' | 'subscriptions/sms', query: string) => Promise<Response>,
+  path: 'webhooks' | 'subscriptions/sms', expected: string, target: DiagnosticTarget) {
+  const pages: Array<{ status: number; summary?: ReturnType<typeof providerListShape> }> = [];
+  const seen = new Set<string>();
+  let cursor = '';
+  const finish = (stop: string) => ({ pages, stop });
+  try {
+    for (let page=0; page<6; page++) {
+      const response = await get(path, cursor ? '?cursor=' + encodeURIComponent(cursor) : '');
+      const result: typeof pages[number] = { status: response.status };
+      pages.push(result);
+      let value: unknown;
+      try { value = await response.json(); } catch { return finish('not_json'); }
+      result.summary = providerListShape(value, path === 'webhooks' ? 'webhooks' : 'subscriptions', expected, target);
+      if (!response.ok) return finish('http_error');
+      const r = diagnosticRecord(value);
+      if (!r) return finish('unexpected_root');
+      if (r.cursor === null || r.cursor === '') return finish('explicit_end');
+      if (!Object.hasOwn(r, 'cursor')) return finish('missing_cursor');
+      if (typeof r.cursor !== 'string' || r.cursor.length > 400) return finish('invalid_cursor');
+      if (seen.has(r.cursor) || r.cursor === cursor) return finish('repeated_cursor');
+      seen.add(r.cursor);
+      cursor = r.cursor;
+    }
+    return finish('page_limit');
+  } catch { return finish('request_failed'); }
 }
