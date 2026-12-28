@@ -19,7 +19,7 @@ export async function mountDesktopTransferForm(page,options={}) {
  if(!size||size.width<=900)await page.setViewportSize({width:1100,height:900});
  return mountTransfers(page,{...options,desktopForm:true});
 }
-export async function mountTransfers(page,{role='it',desktopForm=false,checkoutSimPolicy=false,itActor=IT,serviceActor=SERVICE,seedHandoff=false,handoffPurpose='installation',seedItems=null,legacyHandoff=false,legacyReceiptCounts=[],rollout='ready',readinessDelay=0,placementEvidence=false,receiptEyeChecks=true,repairShelf=false,handoffNotices=false}={}){
+export async function mountTransfers(page,{role='it',desktopForm=false,checkoutSimPolicy=false,itActor=IT,serviceActor=SERVICE,seedHandoff=false,handoffPurpose='installation',seedItems=null,legacyHandoff=false,legacyReceiptCounts=[],rollout='ready',readinessDelay=0,placementEvidence=false,receiptEyeChecks=true,repairShelf=false,shelfStock=false,handoffNotices=false}={}){
  const itIdentity=linkedIT.get(itActor);if(!itIdentity)throw Error('Unknown synthetic IT identity');
  const db=new PGlite(),paths=new Map(),calls=[],unexpected=[],errors=[];
  await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;create schema app_private;
@@ -102,6 +102,7 @@ end $f$;
    grant execute on function app_private.techcheck_ticketfree_actor_v1() to authenticated;`);
   await db.exec(await readFile(root+'database-maintenance/techcheck-repair-done-v1.sql','utf8'));
  }
+  if(shelfStock)await db.exec(await readFile(root+'database-maintenance/techcheck-shelf-stock-v1.sql','utf8'));
  // Handoff notices (26 Dec 2026) are their own release: without them the home's "seen" call finds no function and says nothing.
  if(handoffNotices){
   await db.exec(`create table auth.users(id uuid primary key);insert into auth.users select user_id from profiles;
@@ -145,7 +146,7 @@ end $f$;
   const {name,args}=req.postDataJSON();calls.push({name,args});
   if(name==='techcheck_transfer_readiness_v1'&&readinessDelay)await new Promise(resolve=>setTimeout(resolve,readinessDelay));
   if(name==='techcheck_transfer_context_v1'&&rollout==='read-cache-missing')return route.fulfill({json:{error:{code:'PGRST202',message:'Synthetic missing schema cache'}}});
-  if(!['techcheck_checkout_sim_policy_v1','techcheck_transfer_readiness_v1','techcheck_transfer_context_v1','submit_techcheck_transfer_v1','submit_techcheck_transfer_v2','classify_techcheck_transfer_purpose_v1','owner_resolve_techcheck_transfer_v1','sim_drawer_v1','techcheck_repairs_v1','techcheck_repair_done_v1','techcheck_notice_seen_v1','techcheck_my_phone_v1','techcheck_my_phone_set_v1'].includes(name)){unexpected.push(name);return route.abort();}
+  if(!['techcheck_checkout_sim_policy_v1','techcheck_transfer_readiness_v1','techcheck_transfer_context_v1','submit_techcheck_transfer_v1','submit_techcheck_transfer_v2','classify_techcheck_transfer_purpose_v1','owner_resolve_techcheck_transfer_v1','sim_drawer_v1','techcheck_repairs_v1','techcheck_repair_done_v1','techcheck_notice_seen_v1','techcheck_my_phone_v1','techcheck_my_phone_set_v1','shelf_v1','shelf_put_v1','shelf_send_v1','shelf_remove_v1'].includes(name)){unexpected.push(name);return route.abort();}
   try{const rows=await run(req.headers()['x-actor'],`select public.${name}(${Object.keys(args).map((k,i)=>k+'=> $'+(i+1)).join(',')}) result`,Object.values(args));return route.fulfill({json:{data:rows.rows[0].result}});}catch(e){return route.fulfill({json:{error:{message:e.message,code:e.code==='42883'?'PGRST202':e.code}}});}
  }
  if(url.pathname==='/synthetic/storage'){

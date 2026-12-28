@@ -9,6 +9,7 @@ import {wsClient} from '../watchful-setup/client.js';
 import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
+import {shelfClient, shelfStock, shelfShort} from './shelf.js?v=shelf-20261228';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
 import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=count-first-20261228';
 import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=count-first-20261228';
@@ -364,7 +365,7 @@ function paintWaiting() {
   }
 }
 // IT: units waiting on a repair (James, 24 Dec 2026: a unit checked in with a Problem had no way back to the shelf).
-// Read when the home is drawn and after a check-in or a unit put back; no number, and no button, until the database answers.
+// Shelf stock is read with it. Read when the home is drawn and after a check-in or a unit put back; no number, and no button, until the database answers.
 let repairRead = null, repairAt = 0;
 const openRepairs = s => void repairShelf({context: s.c, sheet, changed: () => void readRepairs('now')});
 // No argument: only when this home has not read yet. 'event': something may have changed, at most every 15 seconds. 'now': a unit was just put back.
@@ -387,6 +388,22 @@ function paintRepairs(s) {
   if (on && !have) list.querySelector('[data-sh-tile="where"]')?.before(tile('repairs', 'warning', 'Units in repair', 'Fixed one? Put it back on the shelf', () => openRepairs(s)));
   if (!on && have) have.remove();
   if (on) setWaiting(mounted, 'repairs', n, n ? n + ' waiting to be fixed' : 'Nothing waiting on a repair');
+}
+// IT's shelf (James, 28 Dec 2026): its tile is there once the database answers for it.
+let shelfRead = null;
+const openShelf = s => void shelfStock({context: s.c, sheet, changed: () => { void readShelf(true); window.dispatchEvent(new CustomEvent('techcheck:data-refreshed')); }});
+async function readShelf(force = false) {
+  const s = scope(); if (!s || s.role !== 'it' || !mounted || shelfRead?.reading) return;
+  if (shelfRead?.actor === s.id && !force) return paintShelf(s);
+  shelfRead = {actor: s.id, data: shelfRead?.actor === s.id ? shelfRead.data : null, reading: true};
+  try { shelfRead = {actor: s.id, data: await shelfClient(s.c).read()}; } catch (e) { shelfRead = {actor: s.id, data: e.missing ? null : shelfRead.data}; }
+  if (scope()?.id === s.id) paintShelf(s);
+}
+function paintShelf(s) {
+  const list = mounted?.querySelector('.sh-tiles'); if (!list || shelfRead?.actor !== s.id || !shelfRead.data) return;
+  if (!list.querySelector('[data-sh-tile="shelf"]')) list.prepend(tile('shelf', 'inventory', 'Shelf stock', 'Tested units, ready to hand out', () => openShelf(s), 'sh-wide'));
+  const {ready, techs} = shelfRead.data, short = shelfShort(ready, techs);
+  setWaiting(mounted, 'shelf', 0, ready.length + ' ready' + (short.length ? ' \u00b7 short on ' + short.map(k => k.type).join(', ') : ''));
 }
 // The Service home has no handoff list open, so its number is read here (their own handoffs only, at most once a minute).
 async function readServiceWaiting(force = false) {
@@ -586,10 +603,11 @@ function sync() {
   mounted.hidden = desk && phone ? desk.dataset.tcScreen !== 'home' : Boolean((at.first || at.before.parentElement).querySelector('.tc-transfer form'));
   paintWaiting(); void readServiceWaiting();
   // The tech has the home on screen: what waits for them counts as seen, so no text follows (at most every 30 s).
+  if (s.role === 'it') void readShelf();
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=count-first-20261228', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=shelf-20261228', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);
