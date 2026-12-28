@@ -2,7 +2,7 @@ import type {AvPic, NvrCamera, ReconPic, WallCamera, readAvigs, readRecons, snap
 import {makePictureViewer} from './pictureViewer';
 
 type Unit = {id:string; k:string; mhOnly?:boolean; retired?:boolean; identityHold?:string;
-  mh?:{rec?:{review?:boolean;flag?:string}}; u:{s:string; pid?:string; x?:boolean}};
+  endpointHold?:boolean; mh?:{rec?:{review?:boolean;flag?:string}}; u:{s:string; pid?:string; x?:boolean}};
 type Choice = {key:string; label:string; at:string; source:string; available:boolean} & (
   {kind:'v'; row:WallCamera & {recorder?:number; channel?:number}} | {kind:'a'; row:AvPic} | {kind:'r'; row:ReconPic}
 );
@@ -101,7 +101,7 @@ export function makeUnitPictures(d:Deps) {
   const unitKey=(v:Unit)=>keyFor(v.u.s,v.k);
   const preference=(v:Unit)=>'cos.card.camera.'+unitKey(v)+':'+(v.u.pid||'');
   const frameKey=(v:Unit,c:Choice)=>preference(v)+'/'+c.key;
-  const eligible=(v:Unit)=>v && !v.mhOnly && !v.retired && !v.u.x && ['a','v','r'].includes(v.u.s);
+  const eligible=(v:Unit)=>v && !v.mhOnly && !v.retired && !v.u.x && !v.endpointHold && ['a','v','r'].includes(v.u.s);
   function index() {
     choices.clear();
     if(!wall.cams) return;
@@ -379,6 +379,12 @@ export function makeUnitPictures(d:Deps) {
     if(!slot) return;
     slot.replaceChildren();
     slot.hidden=true;
+    if(v && v.endpointHold){
+      slot.hidden=false;
+      if(viewer.isOpen()) viewer.close();
+      slot.append(h('p',{class:'pic-message',role:'status',text:'Pictures on hold: another unit claims this camera endpoint. Confirm the swap and camera serials first.'}));
+      return;
+    }
     if(!wall.cams || !v || !eligible(v)) return;
     const rows=choices.get(unitKey(v))||[], c=current(v,rows);
     const job=preference(v), running=busy.has(job), locked=busy.size>0 || !!batch;

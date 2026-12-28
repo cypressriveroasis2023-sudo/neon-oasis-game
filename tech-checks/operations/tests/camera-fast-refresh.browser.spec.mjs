@@ -61,7 +61,7 @@ async function openCard(page, it = false) {
   const {app, state} = await mountFleet(page, it, {
     field: {...field, uploadInventory}, cameraStatus: report(), advancingClock: true, skipInitialFieldCount: true,
   });
-  const server = {reads: 0, checks: [], saved: [], pending: null};
+  const server = {reads: 0, checks: [], saved: [], pending: null, rejectIdentity: false};
   await page.route(/\/functions\/v1\/cos-camera-pulse(\?|$)/, async route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     const req = route.request().postDataJSON();
@@ -71,6 +71,7 @@ async function openCard(page, it = false) {
     }
     server.checks.push({method: route.request().method(), body: req});
     if (server.pending) await server.pending;
+    if (server.rejectIdentity) return route.fulfill({headers,status:409,json:{error:"No verified direct camera link for this A#."}});
     return route.fulfill({headers, json: {ok: true, rows: rows()}});
   });
   // No picture or port read can accidentally supply the two direct signals in this test.
@@ -148,5 +149,37 @@ test('IT keeps newer camera responses when a background read returns an older ou
   expect(await statuses(host)).toEqual(['Online', 'Online']);
   expect(await warning(host)).toMatch(/Star4Live offline/i);
   expect(server.checks).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('missing verified direct target is actionable, with no unverified fallback', async ({page}) => {
+  const {host,server,state}=await openCard(page);
+  server.rejectIdentity=true;
+  await inside(host, root => root.getElementById('unitRefresh').click());
+  await expect.poll(() => inside(host, root => root.querySelector('#panel')?.textContent)).toMatch(/No verified direct camera link.*Check the swap.*camera serials/i);
+  expect(await counts(host)).toEqual(down);
+  expect(server.checks).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('swap conflict holds field status and fresh picture controls even when replacement is in shop', async ({page}) => {
+  const feed=report(), replacement='HELIOS 052', pid='9100052';
+  const original=feed.units[0];
+  feed.units.push({...original,unit:replacement,productId:pid,placement:'SHOP',onlineInShop:true,
+    state:'GREEN',online:2,offline:0,deviceIds:['42001','42002'],
+    cameraList:cameras.map(({name,port})=>({name:name.replace(unit,replacement),port,atSite:false,status:'online'})),down:[]});
+  feed.counts=countUnits(feed.units);
+  const inventory={...uploadInventory,records:[...uploadInventory.records,
+    {...uploadInventory.records[0],productId:pid,recordId:'mhelp_product:'+pid,unitNumber:replacement,placement:'SHOP'}],
+    summary:{...uploadInventory.summary,totalRecords:2,shopRecords:1}};
+  const {app,state}=await mountFleet(page,false,{field:{...field,uploadInventory:inventory},cameraStatus:feed,advancingClock:true,skipInitialFieldCount:true});
+  const host=app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(()=>counts(host)).toEqual({up:0,issues:0,down:0,unknown:1});
+  await inside(host,root=>root.querySelector('#tiles .t-unknown').click());
+  await expect.poll(()=>inside(host,r=>r.querySelector('#list .row .pill')?.textContent)).toMatch(/Swap \/ identity pending/i);
+  await inside(host,r=>r.querySelector('#list .row').click());
+  await expect.poll(()=>inside(host,r=>r.getElementById('panel')?.textContent)).toMatch(/another unit claims the same camera IP and port/i);
+  expect(await inside(host,r=>r.querySelector('#panel .tools .tool')?.disabled)).toBe(true);
   expect(state.errors).toEqual([]);
 });
