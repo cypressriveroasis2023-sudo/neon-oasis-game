@@ -195,3 +195,32 @@ test('Cameras and Web ports open below the grid with readable status, copy and d
   expect(await ports('#cardPorts')).toEqual(expected);
   expect(state.errors).toEqual([]);
 });
+
+// James, 28 Dec 2026: "I can't see the addresses here". The address ran under the section's coloured bar.
+test('Where it is shows the whole address clear of the coloured bar', async ({page},info)=>{
+  const address='11201 Clay Rd, Houston, TX 77041-5578';
+  const rows=seed.map(r=>r.unit==='HELIOS 001'?{...r,address}:r);
+  const {app}=await mountFleet(page,false,{cameraStatus:reportOf(rows),skipInitialFieldCount:true});
+  const host=app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await expect.poll(()=>inBoard(host,root=>root.querySelectorAll('#tiles .tile').length)).toBe(4);
+  await inBoard(host,root=>{
+    root.querySelector('#tiles .t-up').click();
+    [...root.querySelectorAll('#list .row')].find(x=>x.querySelector('.name').textContent==='Helios 001').click();
+    root.querySelector('[aria-controls="cardLocation"]').click();
+  });
+  const seen=await inBoard(host,root=>{
+    const box=root.getElementById('cardLocation'), edge=box.getBoundingClientRect();
+    return {open:box.open,parts:[...box.children].filter(x=>x.tagName!=='SUMMARY').map(x=>{
+      const range=document.createRange();range.selectNodeContents(x);const r=range.getBoundingClientRect();
+      return {text:x.textContent,left:r.left-edge.left,right:edge.right-r.right};
+    })};
+  });
+  assert.equal(seen.open,true);
+  assert.equal(seen.parts[0].text,address);
+  for(const part of seen.parts) assert(part.left>=12 && part.right>=0,JSON.stringify(part));
+  if(process.env.SHOT_DIR){
+    await inBoard(host,root=>root.getElementById('cardLocation').scrollIntoView({block:'center'}));
+    await page.screenshot({path:process.env.SHOT_DIR+'/address-'+info.project.name+'.png'});
+  }
+});
