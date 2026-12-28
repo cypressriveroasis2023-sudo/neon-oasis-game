@@ -136,3 +136,35 @@ test('paused watch cannot resurrect old outages: exact Product IDs bridge HDC2 n
  expect(text).not.toContain('Customer emailed (dry run)');
  expect(state.errors).toEqual([]);
 });
+
+test('Fleet down card says what COS has already done: customer emailed, restart, or nothing yet', async ({page}) => {
+  // Solar Spotter 050 reads Down on the board: its one camera is offline.
+  const downRows = [unit('SOLAR SPOTTER 050', {state: 'RED', online: 0, offline: 1, cameraList: [{name: 'SOLAR SPOTTER 050 / Cam 1', status: 'offline', atSite: true}]}), unit('SOLAR SPOTTER 002'), unit('SPOTTER 307')];
+  const {app} = await mountFleet(page, false, {cameraStatus: {...report, units: downRows, counts: countUnits(downRows)}, advancingClock: true});
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const withActions = {...answer,
+    restarts: [{kind: 'router', unit: 'SOLARSPOTTER 050', what: 'Router', at: t(40), sent: true, answer: 'sent', by: 'it@camerasonsite.com'}],
+    actions: {emails: [{kind: 'customer_email', product: '', unit: 'Solar Spotter 050', at: t(20), to: 1, by: 'jmartin'}], tickets: [], ticketsKnown: true, ticketChecked: {}}};
+  await page.route('**/functions/v1/cos-down-alerts', r => r.request().method() === 'OPTIONS' ? r.fulfill({status: 204, headers: cors}) : r.fulfill({status: 200, headers: cors, json: withActions}));
+  await page.route('**/functions/v1/cos-alert-mail', r => r.abort());
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await page.clock.fastForward(125000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabDown').hidden), {timeout: 15000}).toBe(true);
+  const chips = () => inBoard(host, root => [...root.querySelectorAll('#list .row')].filter(r => /SOLAR SPOTTER 050|Solar Spotter 050/i.test(r.querySelector('.name')?.textContent || ''))
+    .flatMap(r => [...r.querySelectorAll('.done .dchip')].map(c => c.className.replace('dchip ', '') + '|' + c.textContent)));
+  await expect.poll(chips, {timeout: 15000}).toHaveLength(2);
+  const got = await chips();
+  expect(got[0]).toMatch(/^d-done\|Customer emailed .+ · by jmartin$/);
+  expect(got[1]).toMatch(/^d-done\|Router restarted from COS .+ · by it$/);
+  if (process.env.SHOT_DIR) await inBoard(host, root => root.querySelector('#list .row.s-down')?.scrollIntoView({block: 'center'}));
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/done-row-' + test.info().project.name + '.png'});
+  // The opened card lists the same things under What's going on.
+  await inBoard(host, root => [...root.querySelectorAll('#list .row')].find(r => /050/.test(r.querySelector('.name')?.textContent || '')).click());
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('.diag .donebox li')].map(l => l.textContent))).toHaveLength(2);
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('.diag .donebox')?.scrollIntoView({block: 'center'}));
+    await page.screenshot({path: process.env.SHOT_DIR + '/done-card-' + test.info().project.name + '.png'}); }
+  // A down unit with nothing logged says so in plain words.
+  const none = await inBoard(host, root => [...root.querySelectorAll('#list .row')].flatMap(r => [...r.querySelectorAll('.done .d-none')].map(c => c.textContent)));
+  for (const line of none) expect(line).toMatch(/^Nothing logged yet: no customer email/);
+});

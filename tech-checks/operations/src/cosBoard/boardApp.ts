@@ -31,6 +31,7 @@ import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardFix';
 import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
+import {parseActions, unitDone} from './boardActions';
 import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords, currentBoardAlerts, avigilonEvidence} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
@@ -763,6 +764,16 @@ style.textContent += `
 #mgBack,#mgHome {min-height:44px;margin:.4rem 0 .7rem}
 .row .plan{grid-column:1/-1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:13px;line-height:1.4;color:var(--tx2);margin-top:4px;padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.045);border-left:3px solid var(--cos-lux,#d8b46a)}
 .row .plan b{color:var(--tx);font-weight:650}
+.row .done{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;min-width:0}
+.row .dchip{font-size:12px;line-height:1.3;padding:3px 8px;border-radius:999px;white-space:normal;overflow-wrap:anywhere;border:1px solid rgba(255,255,255,.14);color:var(--tx2);background:rgba(255,255,255,.04)}
+.row .dchip.d-done{color:#bfeacb;border-color:rgba(76,201,122,.45);background:rgba(76,201,122,.10)}
+.row .dchip.d-open{color:#ffe2a8;border-color:rgba(237,194,123,.55);background:rgba(237,194,123,.12)}
+.row .dchip.d-none{color:var(--tx2);border-style:dashed}
+.diag .donebox{margin:8px 0 10px;padding:8px 11px;border-radius:10px;background:rgba(255,255,255,.04);border-left:3px solid var(--cos-lux,#7fb0ff)}
+.diag .donebox b{display:block;font-size:12px;color:var(--tx2);margin-bottom:3px}
+.diag .donebox ul{margin:0;padding-left:18px}
+.diag .donebox li{font-size:13.5px;line-height:1.45;color:var(--tx)}
+.diag .donebox li.d-open{color:#ffe2a8}.diag .donebox li.d-done{color:#bfeacb}.diag .donebox li.d-none{color:var(--tx2)}
 #cosb.wide .row .plan,#cosb.mid .row .plan{margin-top:1px;padding:0 0 0 8px;background:none;border-radius:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 .dnplan{margin:6px 0 0;font-size:13px;line-height:1.4;color:var(--tx2);padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.045);border-left:3px solid var(--cos-lux,#d8b46a)}
 @media ${MANAGER_PHONE_MEDIA} {
@@ -1785,6 +1796,17 @@ function planFor(v){
   return downPlan({router: r.off ? "off" : r.on ? "on" : "", lowBattery: lowBattery(v.u.pw) ? v.u.pw.b : null,
     nightDrops: rd && typeof rd.nightDrops==="number" ? rd.nightDrops : 0, siteMatesDown: mates});
 }
+/* What COS has already done for a down field unit (James, 28 Dec 2026): customer emailed, service call open in mHelp,
+   restarted from COS. Empty until the Owner / IT read of cos-down-alerts answers. See boardActions.ts. */
+function doneFor(v){
+  if(!v || TV.on || v.place!=="field" || !(v.fs==="down" || v.fs==="issues") || !DN.actions) return [];
+  return unitDone({actions:DN.actions, restarts:DN.view?.restarts || [], pid:productId(v.u.pid), unit:v.name, since:(v.u.lo||0)*1000,
+    now:Date.now(), fmt:t=>when(t/1000)});
+}
+function doneRow(v){
+  const d=doneFor(v); if(!d.length) return null;
+  return h("span",{class:"done"},...d.map(x=>h("span",{class:"dchip d-"+x.tone,text:x.text})));
+}
 function rowEl(v){
   const sub=[h("span",{class:"pill",text:stateWord(v)})];
   sub.push(v.place==="field" ? (v.site||"No site on record") : (v.site||(v.retired?"Retired":"Shop")));
@@ -1806,7 +1828,7 @@ function rowEl(v){
     h("span",{class:"name",text:v.name}),
     h("span",{class:"side"}, v.side, h("small",{text: v.side ? "online" : v.type})),
     h("span",{class:"sub"}, S.filter==="identity" && v.inventoryIssue ? "A# "+v.u.pid+" · "+v.inventoryIssue+" · " : "",sub),
-    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read, plan);
+    savedIpRow(v), import.meta.env.DEV ? valarmRow(v.u.valarm) : null, seen, read, doneRow(v), plan);
 }
 /* A count is a direct link to those rows, not an on/off toggle. Searches narrow the
    rows but not the tiles, so a count opens the full matching set for the current family. */
@@ -1959,7 +1981,9 @@ function fold(box, title, line, id=box?.id){
    the steps join the diagnosis instead of a separate box further down. */
 function diagBox(v, todo){ const d=diagnose(v);
   const st = todo ? todo.filter(t=>t && !/^Nothing to do\b/.test(t)) : [];
+  const done=doneFor(v);
   return h("div",{class:"box diag"},h("h3",{text:"What's going on"}),h("p",{class:"cause",text:d.cause}),
+    done.length ? h("div",{class:"donebox"},h("b",{text:"Done so far"}),h("ul",null,done.map(x=>h("li",{class:"d-"+x.tone,text:x.text})))) : null,
     st.length ? h("div",{class:"todo"},h("b",{text:"What to do"}),h("ol",{class:"steps"},st.map(t=>h("li",{text:t})))) : null,
     h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}),
       c.review && v.place==="field" && (!c.review.item || c.review.item.placement==="FIELD") ? routerReviewButton(c.review,true) : null)]))); }
@@ -5736,7 +5760,7 @@ function schedBox(v){
   boldPaint(el,"Schedule",sum);
   return el;
 }
-const DN = { view:null, at:0, more:false, desk:null, disposed:false };
+const DN = { view:null, at:0, more:false, desk:null, disposed:false, actions:null, actKey:"" };
 cleanups.push(()=>{ DN.disposed=true; DN.desk?.dispose(); });
 async function loadDown(){
   if(!hooks || typeof hooks.loadDown!=="function") return;
@@ -5746,6 +5770,10 @@ async function loadDown(){
     if(!r || r.ok!==true){ if(r && (r.status===401 || r.status===403)) $("tabDown").hidden = true;
       if($("tabDown").hidden){ DN.desk?.dispose(); DN.desk=null; DN.view=null; } if(S.view==="down") drawDown(); return; }
     DN.view = downView(r.data, Date.now()); DN.at = Date.now();
+    /* What COS has already done for each unit (28 Dec 2026): redraw the board's cards only when it changed. */
+    DN.actions = parseActions(r.data && r.data.actions);
+    const actKey = DN.actions ? JSON.stringify([DN.actions, DN.view.restarts]) : "";
+    if(actKey !== DN.actKey){ DN.actKey = actKey; if(S.meta && S.vmap && S.view!=="down") render(); if(S.openId) drawPanel(); }
     const t=$("tabDown"); t.hidden=false;
     updateDownBadge(S.meta && S.vmap ? allViews() : null);
     if(hooks.alertMail && DN.view.mode.tone==="dry"){
