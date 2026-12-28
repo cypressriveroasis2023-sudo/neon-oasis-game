@@ -491,7 +491,9 @@ body .sh-shelf button.sh-shelf-add{margin-left:auto;width:auto;min-height:48px;p
 body .sh-shelf-units{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:10px}
 body .sh-shelf-units .sh-shelf-unit{align-content:start;padding:12px;background:#12284a}body .sh-shelf-unit img{flex:none;width:76px;height:76px;object-fit:cover;border-radius:10px}body .sh-shelf-unit img[hidden]{display:none}
 body .sh-shelf-words{display:grid;gap:4px}body .sh-shelf-unit strong{font:800 20px/1.2 system-ui;color:#fff}
-body .sh-shelf-empty{display:grid;place-items:center;min-height:58px;border:2px dashed rgba(127,176,255,.45);border-radius:14px;font:600 16px/1 system-ui;color:#b9c9e6}
+body .sh-shelf-open{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:8px}
+body .sh-shelf button.sh-shelf-spot{min-width:0;min-height:48px;padding:0;border:2px dashed rgba(127,176,255,.5);border-radius:12px;background:transparent;font:700 17px/1 system-ui;color:#b9c9e6;letter-spacing:0}
+body .sh-shelf-low,body .sh-shelf-hint{margin:0;font:600 16px/1.35 system-ui;color:#b9c9e6}body .sh-shelf-low{color:#edc27b}body .sh-shelf-also{grid-column:1/-1;margin-top:8px}
 body .sh-shelf .sh-shelf-hits{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
 @media (min-width:900px){body .sh-sheet.sh-shelf{width:min(980px,calc(100vw - 48px))}}
 body .sh-shelf-face{display:flex;gap:12px;align-items:center}body .sh-shelf-acts{display:grid;grid-template-columns:3fr 2fr;gap:8px}body .sh-shelf .sh-shelf-acts button{min-height:50px;font-size:17px;padding:8px 10px}

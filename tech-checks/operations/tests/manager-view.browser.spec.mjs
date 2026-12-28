@@ -655,11 +655,12 @@ test('Shelf stock: the owner sees what is ready and what is short, and each butt
   } else await record(host, 'shelf');
   await expect.poll(() => textOf(host, 'mgShelf')).toContain('3 units ready on the shelf.');
   expect(await textOf(host, 'mgShelf')).toContain('IT needs to get ready: 2 Ranger, 2 Spotter, 1 Solar Spotter.');
-  expect(await inBoard(host, root => [...root.querySelectorAll('#mgShelfBox .shcol')].map(c => [c.querySelector('h4').textContent.replace('+ Add', ''), c.querySelectorAll('.shunit').length, c.querySelectorAll('.shempty').length]))).toEqual([
-    ['Sniper 2 of 2', 2, 0], ['Ranger 0 of 2', 0, 2], ['Spotter 0 of 2', 0, 2], ['Solar Spotter 1 of 2', 1, 1]]);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#mgShelfBox .shcol')].map(c => [c.querySelector('h4').textContent.replace('+ Add', ''), c.querySelectorAll('.shunit').length, c.querySelectorAll('.shspot').length]))).toEqual([
+    ['Sniper 2 of 20', 2, 18], ['Ranger 0 of 20', 0, 20], ['Spotter 0 of 20', 0, 20], ['Solar Spotter 1 of 20', 1, 19]]);
   await expect.poll(() => page.evaluate(() => window.fixture.photos.map(p => p.path))).toContain(photo);
-  expect(await inBoard(host, root => [...root.querySelectorAll('#mgShelfBox button')].map(b => b.getAttribute('aria-label')))).toEqual(['Add a Sniper', 'Transfer Sniper 101', 'Take Sniper 101 off the shelf',
+  expect(await inBoard(host, root => [...root.querySelectorAll('#mgShelfBox button:not(.shspot)')].map(b => b.getAttribute('aria-label')))).toEqual(['Add a Sniper', 'Transfer Sniper 101', 'Take Sniper 101 off the shelf',
     'Transfer Sniper 102', 'Take Sniper 102 off the shelf', 'Add a Ranger', 'Add a Spotter', 'Add a Solar Spotter', 'Transfer Solar Spotter 013', 'Take Solar Spotter 013 off the shelf']);
+  expect(await inBoard(host, root => root.querySelector('#mgShelfBox [data-shelf="Ranger"] .shspot').getAttribute('aria-label'))).toBe('Open Ranger spot 1, add a unit');
   if (process.env.SHOT_DIR) { await inBoard(host, root => root.getElementById('mgShelfBox').scrollIntoView({block: 'center'})); await page.waitForTimeout(400); await page.screenshot({path: process.env.SHOT_DIR + '/mgr-shelf-' + page.viewportSize().width + '.png'}); }
   // The page around the board opens the shelf (owner-shelf.browser.spec.mjs); here it only has to be asked for the right thing, and heard.
   await page.evaluate(() => { window.asked = []; window.shelfAnswer = true; addEventListener('message', e => { if (e.data?.type !== 'COS_SHELF_OPEN') return; asked.push(e.data); if (window.shelfAnswer) { e.source.postMessage({type: 'COS_SHELF_OPENED', ok: true}, '*'); window.cosSource = e.source; } }); });
