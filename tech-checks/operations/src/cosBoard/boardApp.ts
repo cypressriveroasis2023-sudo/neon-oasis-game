@@ -5662,7 +5662,13 @@ function fleetAlertRows(vs){
 function updateDownBadge(vs){
   const v=DN.view,t=$("tabDown"); if(!v||!t||t.hidden) return;
   const current=currentBoardAlerts(v,fleetAlertRows(vs));
-  const n=current ? current.down : (v.stale ? null : v.counts.down+v.repeat.filter(r=>!v.down.some(d=>d.key===r.key)).length);
+  // Count distinct exact field rows needing attention, not just the old watch's down count.
+  const coverage=v.coverage && Date.now()-v.coverage.at<=5*60000 ? v.coverage:null;
+  const rows=fleetAlertRows(vs)||[];
+  const pids=new Set(rows.filter(r=>r.place==="field" && ["down","issues","unknown"].includes(r.status) && r.countable!==false && r.productId).map(r=>r.productId));
+  const unlinked=rows.filter(r=>r.place==="field" && ["down","issues","unknown"].includes(r.status) && r.countable!==false && !r.productId).length;
+  if(coverage) for(const r of coverage.exceptions) pids.add(r.pid);
+  const n=coverage ? pids.size+unlinked : current ? current.down : (v.stale ? null : v.counts.down+v.repeat.filter(r=>!v.down.some(d=>d.key===r.key)).length);
   t.textContent=n ? "Alerts "+n : "Alerts";
   t.classList.toggle("alert",Boolean(n));
 }
@@ -5689,8 +5695,30 @@ function drawDown(vs = null){
       ...(current || !v.stale ? [dnStat(downNow,current ? "down now" : "watch down","down")] : []),
       ...(current ? [dnStat(current.issues,"camera issues","warn"),dnStat(current.unknown,"unknown","unk"),...(current.videoChecks.length?[dnStat(current.videoChecks.length,"Avigilon video checks","warn")]:[])] : []),
       ...(!v.stale ? [dnStat(c.repeat,"watch repeat","warn"),dnStat(c.checking,"watch checking","unk"),dnStat(c.downToday,"watch down today","unk"),dnStat(c.backToday,"watch back today","up")] : [])) ));
+  const coverage=v.coverage && Date.now()-v.coverage.at<=5*60000 ? v.coverage:null;
+  if(!coverage) out.push(h("div",{class:"dnhead t-warn"},h("h3",{text:"Independent coverage check unavailable"}),h("p",{class:"dnwhat",text:"Do not assume all field cameras are covered. The legacy automatic email watch may be off."})));
+  else {
+    const all=fleetAlertRows(bvs)||[];
+    out.push(h("div",{class:"dnhead"},h("h2",{class:"dnh",text:"Field coverage · "+coverage.exceptions.length+" need verification"}),
+      h("p",{class:"note",text:coverage.total+" eligible field records checked at "+dnWhen(coverage.at)+". Separate evidence and identity exceptions; not an additional outage count."}),
+      h("p",{class:"note",text:coverage.scanOk?"Background guard checked "+dnWhen(coverage.scanAt):"Background guard not verified. This screen read is not continuous alert delivery."})));
+    for(const r of coverage.exceptions){
+      const matches=all.filter(x=>x.productId===r.pid && x.identityVerified && x.place==="field");
+      const open=matches.length===1 && r.state!=="identity_or_link_hold" ? h("button",{class:"dnopen",type:"button",onclick:()=>openUnit(matches[0].id)},"Open") : null;
+      out.push(h("article",{class:"dncard t-"+r.tone},
+        h("div",{class:"dntop"},h("span",{class:"dntag",text:r.title}),open),h("h3",{text:r.unit+" · A# "+r.pid}),
+        h("p",{class:"dnsite",text:r.site}),h("p",{class:"dnwhat",text:(r.active? r.affected+" affected / "+r.active+" active camera records. ":"No active camera record. ")+
+          (r.firstSeen?"First observed exception "+dnWhen(r.firstSeen)+". ":"")+(r.at?"Provider read "+dnWhen(r.at)+". ":"")+(r.picture?"Latest still among linked records "+dnWhen(r.picture)+". ":"No saved still. ")+
+          (r.routerAt&&Date.now()-r.routerAt<20*60000?"Router "+r.router+" "+dnWhen(r.routerAt)+". ":"")}),
+        r.details?.length ? h("div",{class:"dnlist"},...r.details.map(d=>h("div",{class:"dnrow2"},
+          h("b",{text:d.name}),h("span",{text:(d.provider?"Provider "+d.provider+" "+dnWhen(d.providerAt)+". ":"")+
+            (d.pulseAt?"Direct "+d.direct+" "+dnWhen(d.pulseAt)+". ":"")+
+            (d.pictureAt?"Saved still "+dnWhen(d.pictureAt)+(d.pictureOk?". ":"; latest refresh failed. "):"No stored still. ")})))) : null,
+        h("p",{class:"dntodo"},h("b",{text:"Do: "}),r.todo)));
+    }
+  }
   if(cards.length) out.push(h("div",{class:"dncards"},...cards.map(dnCard)));
-  else if(current) out.push(h("div",{class:"dnclear"},h("b",{text:current.videoChecks.length?"No confirmed outage · video checks remain":"All clear"}),h("span",{text:"No field unit is currently down, with camera issues or unknown in Fleet."})));
+  else if(current) out.push(h("div",{class:"dnclear"},h("b",{text:current.videoChecks.length||!coverage||coverage.exceptions.length?"No confirmed Fleet outage · checks remain":"No current Fleet exception"}),h("span",{text:"This is not a guarantee of live video or recording coverage."})));
   if(current && current.videoChecks.length) out.push(dnFold("Avigilon video verification",current.videoChecks.length,
     "Reachable is not verified video. These are IT checks, not additional outages. Check live views and playback in Avigilon.",
     current.videoChecks.map(r=>h("div",{class:"dnrow2"},h("b",{text:r.name}),h("span",{text:r.routerConflict?"Router reported offline · priority check"+(r.videoEvidence?" · "+r.videoEvidence.detail:""):r.videoEvidence?.detail||(r.recentStill?"Recent direct still · individual video unverified":"Network reachable · individual video unverified")}),h("button",{type:"button",class:"lk",onclick:()=>openUnit(r.id)},"Open unit")))));

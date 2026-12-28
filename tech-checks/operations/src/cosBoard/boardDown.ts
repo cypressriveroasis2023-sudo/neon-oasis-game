@@ -59,6 +59,50 @@ export function checkWords(result){
 
 const KIND = {down: "Down", back: "Back online", internal_down: "Down (to IT)", internal_back: "Back online (to IT)", internal_note: "Held note"};
 
+// A coverage exception is not automatically a confirmed camera outage.
+const COVERAGE_WORDS = {
+  roster_stale: ["Inventory feed stale", "Refresh the mHelp roster; no current health claim."],
+  identity_or_link_hold: ["Identity / link needs verification", "Verify the exact A# and camera binding. Do not change a name-only match."],
+  no_active_camera_feed: ["No active camera feed — urgent", "IT must verify field placement, correct identity and restore monitoring."],
+  confirmed_all_repeated_miss: ["Repeated camera endpoint failures", "Provider offline and repeat direct misses. Verify site power and camera operation."],
+  confirmed_partial_repeated_miss: ["Some camera endpoints failed repeatedly", "Verify the affected camera channels, not the whole unit."],
+  provider_offline_no_recent_picture: ["Camera coverage at risk — urgent", "Provider reports offline; no fresh picture. IT must verify access and actual live video."],
+  provider_disagreement_picture_available: ["Provider disagrees with camera picture", "A recent picture exists. Verify monitoring provider connection; do not call this a video outage."],
+  evidence_stale: ["Monitoring evidence stale — urgent", "Verify direct camera access and provider status. No definite outage inferred."],
+  recon_provider_offline: ["Recon provider reports offline", "IT must verify the individual detector or bridge; do not mark the entire unit offline."],
+  recon_evidence_stale: ["Recon evidence stale", "Verify the detector or bridge in Recon. No outage inferred from missing data."]
+};
+export function fieldCoverage(data, nowMs=Date.now()){
+  if(!data || data.contract!=="COS_FIELD_COVERAGE_V1" || !Array.isArray(data.exceptions) ||
+    !Number.isSafeInteger(data.total) || data.total<1 || !ms(data.at) || ms(data.at)>nowMs+60000 || nowMs-ms(data.at)>5*60000) return null;
+  const counts=data.counts;
+  if(!counts || Object.values(counts).some(n=>!Number.isSafeInteger(n)||n<0) ||
+    Object.values(counts).reduce((a,b)=>a+b,0)!==data.total) return null;
+  const byPid=new Map();
+  for(const r of data.exceptions){
+    const pid=alertProductId(r.mhelp_product_id), words=COVERAGE_WORDS[r.state];
+    if(!pid || !words || byPid.has(pid)) return null;
+    byPid.set(pid,{pid,unit:str(r.unit_number),site:str(r.customer),state:r.state,title:words[0],todo:words[1],
+      at:ms(r.latest_provider),picture:ms(r.latest_picture),pulse:ms(r.latest_pulse),router: str(r.router_status),routerAt:ms(r.latest_router),
+      active:Number(r.active)||0, affected:Math.max(Number(r.pulse_confirmed)||0,Number(r.provider_without_recent_frame)||0,Number(r.recon_offline)||0),
+      details:r.state==="identity_or_link_hold"?[]:rows(r.affected_details).filter(x=>Number.isSafeInteger(x.id)&&x.id>0).map(x=>({
+        name:str(x.name)||"Camera record "+x.id,provider:str(x.provider),providerAt:ms(x.provider_at),pictureAt:ms(x.picture_at),pictureOk:x.picture_ok===true,direct:x.direct===true?"answered":x.direct===false?"missed":"inconclusive",
+        pulseAt:ms(x.pulse_at),health:str(x.health),healthAt:ms(x.health_at)
+      })),
+      tone: ["provider_disagreement_picture_available","identity_or_link_hold"].includes(r.state)?"warn":"bad"});
+  }
+  if(byPid.size!==data.total-(counts.no_exception_from_this_guard||0))return null;
+  const exceptions=[...byPid.values()].sort((a,b)=>Number(b.tone==="bad")-Number(a.tone==="bad")||a.unit.localeCompare(b.unit,undefined,{numeric:true}));
+  const scanAt=ms(data.scan?.checked_at);
+  const scanOk=data.scan?.state==="ok" && scanAt>0 && scanAt<=nowMs+60000 && nowMs-scanAt<=10*60000;
+  const scanRows=rows(data.scan?.open);
+  for(const r of exceptions){
+    const found=scanRows.filter(x=>x.pid===r.pid&&x.state===r.state);
+    if(found.length===1&&ms(found[0].first_seen)<=nowMs)r.firstSeen=ms(found[0].first_seen);
+  }
+  return {at:ms(data.at),total:data.total,exceptions,scanAt,scanOk};
+}
+
 /** The whole tab. `data` is cos-down-alerts' answer; `nowMs` is the board's clock. */
 export function downView(data, nowMs = Date.now()){
   const d = data && typeof data === "object" ? data : {};
@@ -95,7 +139,7 @@ export function downView(data, nowMs = Date.now()){
   const newest = Math.max(0, ...down.map(u => u.lastCheck || 0));
   const stale = mode === "off" || (newest > 0 && nowMs - newest > WATCH_STALE_MS) ? {since: newest, off: mode === "off"} : null;
   return {
-    at: ms(d.at), mode: modeWords(mode), live, stale,
+    at: ms(d.at), mode: modeWords(mode), live, stale, coverage: fieldCoverage(d.coverage,nowMs),
     counts: {down: down.length, checking: checking.length, standing: standing.length, repeat: repeat.length,
       downToday: Number(today.down) || 0, backToday: Number(today.back) || 0, emailsToday: Number(today.emails) || 0},
     down, checking, standing, repeat, recent, emails: sent, restarts,

@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
+import {fieldCoverage} from '../src/cosBoard/boardDown.ts';
+const now=Date.parse('2026-12-27T15:30:00Z');
+const iso=new Date(now).toISOString();
+const row={mhelp_product_id:'1981842',unit_number:'Spotter 222',customer:'Atlas',state:'provider_offline_no_recent_picture',active:1,provider_without_recent_frame:1,latest_provider:iso,latest_picture:'2026-12-25T13:40:00Z',router_status:'online',latest_router:iso};
+const payload={contract:'COS_FIELD_COVERAGE_V1',at:iso,total:2,counts:{provider_offline_no_recent_picture:1,no_exception_from_this_guard:1},exceptions:[row]};
+test('stale or ambiguous coverage cannot be reported clear',()=>{
+  assert.equal(fieldCoverage({...payload,at:'2026-12-27T15:00:00Z'},now),null);
+  assert.equal(fieldCoverage({...payload,total:3},now),null);
+  assert.equal(fieldCoverage({...payload,exceptions:[row,row]},now),null);
+  assert.equal(fieldCoverage({...payload,exceptions:[{...row,mhelp_product_id:''}]},now),null);
+  const v=fieldCoverage(payload,now);
+  assert.equal(v.exceptions[0].pid,'1981842');
+  assert.match(v.exceptions[0].title,/urgent/i);
+  assert.doesNotMatch(v.exceptions[0].title,/confirmed outage/i);
+});
+test('native guard SQL detects Spotter technical null, missing feed, confirmed misses, held identity, and actual photo evidence without touching source records',async()=>{
+ const db=new PGlite();
+ try {
+ await db.exec(`
+ create schema app_private;
+ create role anon;create role authenticated;create role service_role;
+ create table app_private.cos_mhelp_field_list(mhelp_product_id text,unit_number text,customer text,category text,hold_reason text,refreshed_at timestamptz,placement text,lifecycle text);
+ create table app_private.cos_mhelp_unit_link(mhelp_product_id text,unit_key text);
+ create table public.camera_devices(id bigint,device_name text,unit_key text,mhelp_product_id text,source text,activation_state text,monitoring_enabled bool,do_not_use bool,source_status text,source_last_seen_at timestamptz,last_online_at timestamptz,source_metadata jsonb);
+ create table public.camera_health_current(camera_device_id bigint,overall_status text,checked_at timestamptz,confirmed_outage bool);
+ create table app_private.cos_pulse_targets(id bigint,pid text,binding text);
+ create table app_private.cos_pulse_latest(id bigint,binding text,observed timestamptz,direct bool,star text,misses int);
+ create table app_private.camera_wall(camera_device_id bigint,taken_at timestamptz,tried_at timestamptz,ok bool);
+ create table public.camera_unit_routers(unit_key text,reported_status text,status_observed_at timestamptz);
+ insert into app_private.cos_mhelp_field_list select i::text,'Unit '||i,'Site','Spotter',case when i=5 then 'Review' end,now(),case when i=6 then 'SHOP' else 'FIELD' end,'UNFLAGGED' from generate_series(1,7) i;
+ insert into app_private.cos_mhelp_unit_link select i::text,'U'||i from generate_series(1,7) i;
+ insert into camera_devices select i,'Camera '||i,'U'||i,i::text,'vigilant_control_center',case when i=2 then 'deactivated' else 'active' end,true,false,case when i=7 then 'online' else 'offline' end,now(),now()-interval '2 days','{"identityStatus":"verified"}' from generate_series(1,7) i;
+ insert into app_private.cos_pulse_targets select i,i::text,'correct' from generate_series(1,7)i;
+ insert into app_private.cos_pulse_latest values(1,'correct',now(),null,'offline',0),(3,'correct',now(),false,'offline',2),(4,'correct',now(),true,'offline',0),(7,'correct',now(),true,'online',0);
+ insert into app_private.camera_wall values(1,now()-interval '2 days',now(),false),(3,now()-interval '2 days',now(),false),(4,now(),now(),true),(7,now(),now(),true);
+ insert into public.camera_unit_routers values('U1','online',now());
+ `);
+ await db.exec(readFileSync(new URL('../../database-maintenance/cos-field-coverage-v1.sql',import.meta.url),'utf8'));
+ const {rows}=await db.query('select public.cos_field_coverage_v1() c');
+ const c=rows[0].c;
+ assert.equal(c.total,6);
+ assert.deepEqual(Object.fromEntries(c.exceptions.map(x=>[x.mhelp_product_id,x.state])),{'1':'provider_offline_no_recent_picture','2':'no_active_camera_feed','3':'confirmed_all_repeated_miss','4':'provider_disagreement_picture_available','5':'identity_or_link_hold'});
+ assert.equal(c.counts.no_exception_from_this_guard,1);
+ assert.equal((await db.query("select has_function_privilege('anon','public.cos_field_coverage_v1()','execute') as a,has_function_privilege('authenticated','public.cos_field_coverage_v1()','execute') b,has_function_privilege('service_role','public.cos_field_coverage_v1()','execute') c")).rows[0].a,false);
+ assert.equal((await db.query("select has_function_privilege('service_role','public.cos_field_coverage_v1()','execute') a")).rows[0].a,true);
+ await db.query('select public.cos_field_coverage_scan_v1()');
+ await db.query('select public.cos_field_coverage_scan_v1()');
+ assert.equal((await db.query('select count(*)::int n from app_private.cos_field_coverage_incidents where cleared_at is null')).rows[0].n,5);
+ await db.exec("update public.camera_devices set source_status='online',last_online_at=now() where id=1");
+ await db.query('select public.cos_field_coverage_scan_v1()');
+ assert.equal((await db.query("select count(*)::int n from app_private.cos_field_coverage_incidents where product_id='1' and cleared_at is not null")).rows[0].n,1);
+ await db.exec("update app_private.cos_mhelp_field_list set refreshed_at=now()-interval '2 days'");
+ const degraded=(await db.query('select public.cos_field_coverage_scan_v1() c')).rows[0].c;
+ assert.equal(degraded.degraded,true);
+ assert.equal((await db.query('select count(*)::int n from app_private.cos_field_coverage_incidents where cleared_at is null')).rows[0].n,4);
+ }finally{await db.close()}
+});
