@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 const html=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
 const css=readFileSync(new URL('../../company-host-theme.css',import.meta.url),'utf8');
 test('dark host preserves script bodies and URLs except reviewed extensions and integration cache versions',()=>{
-  assert.equal(html.split('service-basics-host.js?v=one-tap-20261224').length-1,1);
+  assert.equal(html.split('service-basics-host.js?v=count-first-20261228').length-1,1);
   assert.equal(html.split('service-basics-host.css?v=20261016e').length-1,1);
   assert.equal(html.split('app.js?v=hino-truck-20261211').length-1,1);
   const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=view-as-20261223"></script>';
@@ -15,7 +15,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
-  const startHereTag='    <script type="module" src="./start-here/host.js?v=sign-pad-20261228"></script>\n';
+  const startHereTag='    <script type="module" src="./start-here/host.js?v=count-first-20261228"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   // Reviewed extension: the COS robot opening intro (James, 17 Dec 2026).
   const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261218c"></script>\n';
@@ -38,7 +38,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(html.split(ownerPracticeTag).length-1,1);
   assert.equal(html.split(ownerPracticeStyle).length-1,1);
   assert.ok(html.indexOf(ownerHostTag)<html.indexOf(ownerPracticeStyle)&&html.indexOf(ownerPracticeStyle)<html.indexOf(ownerPracticeTag));
-  const originalHost=html.replace(ownerPracticeTag,'').replace(ownerPracticeStyle,'').replace(fastTag,'').replace(viewAsTag,'').replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=one-tap-20261224"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
+  const originalHost=html.replace(ownerPracticeTag,'').replace(ownerPracticeStyle,'').replace(fastTag,'').replace(viewAsTag,'').replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=count-first-20261228"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
   assert.equal(html.split('verified-it-fleet-host.js?v=sd-report-links-20261221').length-1,1);

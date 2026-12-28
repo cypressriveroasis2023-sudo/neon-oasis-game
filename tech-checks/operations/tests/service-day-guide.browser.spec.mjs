@@ -42,9 +42,9 @@ test('finishing a check brings the next step, then the day is done', async ({pag
   // The stock count opened by itself; back home, step 2 is waiting.
   await page.locator('#wlSvcTruckInventory [data-wl-home]:visible').first().click();
   await expect(screen(page).locator('.sh-day-kicker')).toHaveText('Step 2 of 2');
-  await expect(screen(page).getByRole('heading',{name:'Count your truck stock'})).toBeVisible();
+  await expect(screen(page).getByRole('heading',{name:'Check your truck'})).toBeVisible();
   await expect(screen(page).locator('.sh-day-dot.sh-done')).toHaveCount(1);
-  await screen(page).getByRole('button',{name:'Start count'}).click();
+  await screen(page).getByRole('button',{name:'Show my truck'}).click();
   await expect(page.locator('#wlSvcTruckInventory')).toBeVisible();
   await page.locator('#wlSvcTruckInventory [data-wl-home]:visible').first().click();
   // Both done (as the home marks them): one last screen says so, once.
@@ -77,7 +77,7 @@ test('How it works walks through the day a page at a time', async ({page}) => {
   await page.locator('[data-sh-today]').getByRole('button',{name:'How it works'}).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.locator('.sh-walk-count')).toHaveText('1 of 4');
-  for (const t of ['Check 1: Inspect your truck and trailer','Check 2: Count your truck stock','During the day']) {
+  for (const t of ['Check 1: Inspect your truck and trailer','Check 2: Check your truck','During the day']) {
     await sheet.getByRole('button',{name:'Next'}).click();
     await expect(sheet.getByRole('heading',{name:t})).toBeVisible();
   }

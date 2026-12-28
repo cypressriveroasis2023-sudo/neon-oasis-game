@@ -5,6 +5,12 @@ import {cosIcon} from '../cos-look/icons.js';
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 
+// Is the one-time truck count due? true / false from the My truck button, 'unknown' until its first answer. No button, no count.
+export function countDue(root = document) {
+  const b = root.querySelector('#wlSvcHome [data-cos-my-truck]');
+  return !b ? false : b.dataset.cosTruckCount === 'due' ? true : b.dataset.cosTruckCount ? false : 'unknown';
+}
+
 // done / todo / unknown for each daily check, from the Service home the app draws (#wlSvcHome).
 export function dayState(root = document) {
   const pill = sel => root.querySelector('#wlSvcHome ' + sel);
@@ -12,20 +18,21 @@ export function dayState(root = document) {
   return {
     inspect: of(pill('[data-wl-svc="inspect"]')),
     inventory: of(pill('[data-wl-service-truck-inventory]')),
-    count: pill('[data-cos-my-truck]')?.dataset.cosTruckCount === 'due'
+    count: countDue(root)
   };
 }
 
 // The day as steps, in the order they are done. `next` is the first step not done; null when all are done or not known yet.
 export function todayPlan(state) {
   const steps = [];
-  if (state.count) steps.push({key: 'count', title: 'Count your truck (one time)', status: 'todo'});
+  if (state.count === true) steps.push({key: 'count', title: 'Count your truck (one time)', status: 'todo'});
   steps.push({key: 'inspect', title: 'Inspect your truck and trailer', status: state.inspect});
-  steps.push({key: 'inventory', title: 'Count your truck stock', status: state.inventory});
-  const known = steps.every(s => s.status !== 'unknown');
+  steps.push({key: 'inventory', title: 'Check your truck', status: state.inventory});
+  // The truck count comes first, so nothing is offered until it is known whether one is due (28 Dec 2026).
+  const counted = state.count !== 'unknown', known = counted && steps.every(s => s.status !== 'unknown');
   // The next step is only offered once every step before it is known (a check still loading could be the one to do first).
   let next = null;
-  for (const s of steps) { if (s.status === 'unknown') break; if (s.status === 'todo') { next = s; break; } }
+  if (counted) for (const s of steps) { if (s.status === 'unknown') break; if (s.status === 'todo') { next = s; break; } }
   return {steps, known, next, allDone: known && !next, text: STEP_TEXT, copy: SERVICE_COPY};
 }
 
@@ -35,24 +42,24 @@ export const STEP_TEXT = {
     lines: ['List every unit on your truck.', 'Take a photo of each one.', 'You only do this once.']},
   inspect: {icon: 'truckCheck', title: 'Inspect your truck', go: 'Start inspection',
     lines: ['Walk around your truck and trailer.', 'Tap Yes or No for each check.', 'Something wrong? Stop and fix it first.']},
-  inventory: {icon: 'inventory', title: 'Count your truck stock', go: 'Start count',
-    lines: ['Type each unit number on your truck.', 'Take the photos it asks for.', 'Count SIM cards and batteries, then sign.']}
+  inventory: {icon: 'inventory', title: 'Check your truck', go: 'Show my truck',
+    lines: ['Look at the list of what is on your truck.', 'All there? Tap Yes, same truck.', 'Something changed? Tap No and pick what.']}
 };
 // Kept for the walkthrough's longer pages.
 export const STEP_HELP = {
   count: STEP_TEXT.count.lines,
   inspect: ['Tap My truck, or Hino truck if you are taking the Hino.', 'Walk around it and answer each question Yes or No: fuel, tires, lights, mirrors, leaks, tools, cargo.',
     'Pulling a trailer? Say Yes and answer the trailer questions too.', 'Any No means stop. Fix it, then tap Yes. Cannot fix it? Tap Call Operations on that screen.'],
-  inventory: ['It opens by itself when the inspection is done.', 'Type each unit number on your truck and take the photos it asks for.',
-    'Type the number on each SIM card, then count your batteries. It tells you if you are short.', 'Short on something? Get it from IT before you leave. Then sign your name and tap Complete.']
+  inventory: ['It opens by itself when the inspection is done.', 'It shows the units, SIM cards and batteries on your truck. All there? Tap Yes, same truck.',
+    'A unit changed? Tap No and pick what happened. A new unit needs a photo; the ones that stayed do not.', 'Short on something? Get it from IT before you leave.']
 };
 
 // The walkthrough: one page at a time, Back and Next, and Start on the last page when something is left today.
 export const WALKTHROUGH = [
   {icon: 'truckCheck', title: 'Your day in Tech Check', lines: ['Every work day, before you leave the shop, you do 2 checks on your phone:',
-    '1. Inspect your truck and trailer.', '2. Count your truck stock.', 'Then you are ready for jobs.']},
+    '1. Inspect your truck and trailer.', '2. Check your truck.', 'Then you are ready for jobs.']},
   {icon: 'truckCheck', title: 'Check 1: Inspect your truck and trailer', lines: STEP_HELP.inspect},
-  {icon: 'inventory', title: 'Check 2: Count your truck stock', lines: STEP_HELP.inventory},
+  {icon: 'inventory', title: 'Check 2: Check your truck', lines: STEP_HELP.inventory},
   {icon: 'signFor', title: 'During the day', lines: ['IT sends you a unit: your phone tells you. Tap Receive a unit, check it and sign.',
     'Giving a unit to another tech, or bringing one back to IT: tap Move or return a unit.',
     'Stuck? Tap More tools, then How Tech Check works, to see this again.']}

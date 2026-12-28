@@ -2,6 +2,9 @@
 // photos, signature and final submission remain owned by service-daily-report-host.
 export function syncDailyGuide(card) {
   const evidence = card?.querySelector('.cos-daily-evidence');
+  // The app draws "Loading", an error or "inspection first" into this same card. Without the questions the one-at-a-time rule
+  // has to be off, or it hides those words too and the phone shows a blank page (28 Dec 2026: "phone froze up").
+  if (card && !evidence && 'shDaily' in card.dataset) delete card.dataset.shDaily;
   if (!evidence || evidence.querySelector('[data-sh-daily-head]')) return;
   const steps = [];
   const add = (title, controls, validate) => {
@@ -51,7 +54,9 @@ export function syncDailyGuide(card) {
   const confirm = sign.querySelector('input[type=checkbox]').closest('label');
   const signControls = [...sign.children].filter(part => part !== confirm && part !== sign.lastElementChild);
   add('Can you sign your daily check?', signControls);
-  add('Ready to complete your daily check?', [confirm, sign.lastElementChild, submit]);
+  // Units that are not on the truck list yet, above the last tick (start-here/truck-check.js).
+  const fixes = card.querySelector(':scope > [data-sh-unit-fixes]');
+  add('Ready to complete your daily check?', [confirm, sign.lastElementChild, ...(fixes ? [fixes] : []), submit]);
   const head = document.createElement('section');
   head.dataset.shDailyHead = '';
   const count = document.createElement('small');
@@ -66,8 +71,13 @@ export function syncDailyGuide(card) {
   const active = new Set();
   const key = 'cos:daily-position:' + card.dataset.dailyEvidenceKey;
   const draftId = evidence.dataset.reportId;
-  let index = 0;
-  try { const saved = JSON.parse(sessionStorage.getItem(key)); if (saved?.draftId === draftId && Number.isInteger(saved.index) && saved.index >= 0 && saved.index < steps.length) index = saved.index; } catch {}
+  let index = 0, kept = false;
+  try { const saved = JSON.parse(localStorage.getItem(key) || sessionStorage.getItem(key)); if (saved?.draftId === draftId && Number.isInteger(saved.index) && saved.index >= 0 && saved.index < steps.length) { index = saved.index; kept = true; } } catch {}
+  // The app was closed and opened again: go on at the first question that still needs something, not back at question 1.
+  if (!kept && evidence.querySelector('img:not([hidden])[src]')) {
+    const left = steps.findIndex(s => s.validate?.());
+    index = left < 0 ? steps.length - 2 : left;
+  }
   function render(focus) {
     for (const el of active) delete el.dataset.shVisible;
     active.clear();
@@ -88,7 +98,7 @@ export function syncDailyGuide(card) {
       if (error) { feedback.textContent = error; return; }
     }
     index += delta;
-    try { sessionStorage.setItem(key, JSON.stringify({draftId,index})); } catch {}
+    try { localStorage.setItem(key, JSON.stringify({draftId,index})); } catch {}
     render(true);
   };
   next.onclick = () => move(1); back.onclick = () => move(-1);
