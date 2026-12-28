@@ -466,6 +466,19 @@ html body #appView #wlSvcTruckInventory .sh-load-note{margin:14px 4px!important;
 html body #appView #wlSvcTruckInventory .sh-same-edit input{min-height:50px!important;width:100%!important;box-sizing:border-box;border-radius:12px!important;border:1px solid #5b86c9!important;background:#061022!important;color:#fff!important;font:700 18px system-ui!important;padding:0 12px!important}
 html body #appView #wlSvcTruckInventory .sh-same-no{width:100%!important;min-height:56px!important;border-radius:16px!important;border:1px solid rgba(127,176,255,.5)!important;background:#12284a!important;color:#fff!important;font:700 18px/1.2 system-ui!important;text-transform:none!important}
 html body #appView #wlSvcTruckInventory .sh-first-go:disabled{opacity:.45}
+/* Shelf stock (28 Dec 2026) */
+body .sh-shelf .sh-body{display:grid;gap:12px}body .sh-shelf h3{margin:0;font:800 22px/1.2 system-ui;color:#fff}
+body .sh-shelf-unit,body .sh-shelf-short{display:grid;gap:10px;padding:16px;border-radius:16px;background:#0a1b33;border:1px solid rgba(74,134,255,.35)}body .sh-shelf-unit small{font:600 15px/1.3 system-ui;color:#b9c9e6}
+body .sh-shelf-short{border-left:5px solid #e3262d}body .sh-shelf-short strong{font:800 18px/1.2 system-ui;color:#fff}body .sh-shelf-short p,body .sh-shelf-said{margin:0;font:600 17px/1.35 system-ui;color:#e6ebf3}
+body .sh-shelf-said{padding:14px;border-radius:14px;background:#0d3b2a;border:1px solid #2f9c69}
+body .sh-shelf button.sh-shelf-go,body .sh-shelf button.sh-shelf-alt,body .sh-shelf button.sh-shelf-test,body .sh-shelf-photo{width:100%;min-height:58px;box-sizing:border-box;border-radius:14px;font:800 18px/1.25 system-ui;color:#fff;text-transform:none;letter-spacing:0;cursor:pointer;padding:12px 16px}
+body .sh-shelf button.sh-shelf-go{border:0;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f)}body .sh-shelf button:disabled{opacity:.45}
+body .sh-shelf button.sh-shelf-alt,body .sh-shelf button.sh-shelf-test,body .sh-shelf-photo{border:1px solid rgba(127,176,255,.5);background:#12284a;font-weight:700}
+body .sh-shelf button.sh-shelf-test,body .sh-shelf-photo{text-align:left;position:relative;padding-left:54px;font:600 17px/1.35 system-ui}
+body .sh-shelf button.sh-shelf-test::before,body .sh-shelf-photo::before{content:"";position:absolute;left:14px;top:50%;width:26px;height:26px;margin-top:-14px;border:2px solid #7fb0ff;border-radius:8px;box-sizing:border-box}
+body .sh-shelf button.sh-shelf-test[aria-pressed=true],body .sh-shelf-photo.sh-on{background:#0d3b2a;border-color:#2f9c69}body .sh-shelf button.sh-shelf-test[aria-pressed=true]::before,body .sh-shelf-photo.sh-on::before{background:#2f9c69;border-color:#72e8aa}
+body .sh-shelf button.sh-shelf-test[aria-pressed=true]::after,body .sh-shelf-photo.sh-on::after{content:"";position:absolute;left:23px;top:50%;width:7px;height:13px;margin-top:-10px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+body .sh-shelf-photo{display:flex;align-items:center}body .sh-shelf-photo input{position:absolute;inset:0;opacity:0;width:100%;height:100%}body .sh-shelf-hits{display:grid;gap:8px}
 
 /* Nobody leaves with a check open (James, 28 Dec 2026). */
 html body #appView .sh-not-yet,.sh-day .sh-not-yet{margin:4px 0 0!important;padding:10px 12px!important;border-left:4px solid #e3262d;border-radius:8px;background:rgba(227,38,45,.12)!important;color:#fff!important;font:700 16px/1.35 system-ui!important;text-align:left!important}
