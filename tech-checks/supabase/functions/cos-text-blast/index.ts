@@ -349,25 +349,31 @@ async function replyLineTarget():Promise<{type:string;id:string}|null>{
   }catch{}
   return null;
 }
-/** Read-only complete discovery of existing COS callback; fail closed on incomplete or ambiguous provider listing. */
-async function noExistingReplyHook():Promise<boolean>{
+/** Read-only complete discovery; preserve fail-closed behavior and expose only safe reason codes. */
+type ReplyHookDiscovery = {ok:true}|{ok:false;reason:string};
+async function noExistingReplyHook():Promise<ReplyHookDiscovery>{
   try{
     const expected=URL_+'/functions/v1/cos-text-blast/inbound';
+    const seen=new Set<string>();
     for(let page=0,cursor='';page<6;page+=1){
       const r=await dialpad('GET','webhooks',cursor?'?cursor='+encodeURIComponent(cursor):'');
-      if(!r.ok)return false;
-      const data=await r.json();
-      if(!data||!(Array.isArray(data.items)||data.items===null))return false;
-      for(const hook of data.items??[]){
-        if(typeof hook?.hook_url!=='string')return false;
-        if(hook.hook_url.replace(/\/+$/,'')===expected.replace(/\/+$/,''))return false;
+      if(!r.ok)return {ok:false,reason:'Dialpad webhook list returned HTTP '+r.status};
+      let data:unknown;
+      try{data=await r.json()}catch{return {ok:false,reason:'Dialpad webhook list was not JSON'}}
+      if(!data||typeof data!=='object'||Array.isArray(data))return {ok:false,reason:'Dialpad webhook list has an invalid envelope'};
+      const d=data as {items?:unknown;cursor?:unknown};
+      if(!(Array.isArray(d.items)||d.items===null))return {ok:false,reason:'Dialpad webhook list has no valid items field'};
+      for(const hook of d.items??[]){
+        if(!hook||typeof hook!=='object'||typeof hook.hook_url!=='string'||!hook.hook_url.trim())return {ok:false,reason:'Dialpad webhook list contains an unidentifiable callback'};
+        if(hook.hook_url.replace(/\/+$/,'')===expected.replace(/\/+$/,''))return {ok:false,reason:'An existing exact COS callback was found'};
       }
-      if(data.cursor===null||data.cursor==='')return true;
-      if(typeof data.cursor!=='string'||data.cursor===cursor)return false;
-      cursor=data.cursor;
+      if(d.cursor===null||d.cursor==='')return {ok:true};
+      if(typeof d.cursor!=='string')return {ok:false,reason:'Dialpad webhook list is missing a valid pagination terminator'};
+      if(seen.has(d.cursor)||d.cursor===cursor)return {ok:false,reason:'Dialpad webhook list repeated a pagination cursor'};
+      seen.add(d.cursor);cursor=d.cursor;
     }
-  }catch{}
-  return false;
+    return {ok:false,reason:'Dialpad webhook listing exceeded the safe page limit'};
+  }catch{return {ok:false,reason:'Dialpad webhook list request failed'}}
 }
 /** Existing reply setup; owner-only commissioning refuses an existing subscription or a company-wide fallback. */
 async function repliesOn(name:string,actor:string):Promise<{ok:true}|{ok:false;error:string}>{
@@ -388,7 +394,8 @@ async function repliesOn(name:string,actor:string):Promise<{ok:true}|{ok:false;e
       return {ok:false,error:'Only the independently verified and enrolled owner test number may commission replies.'};
     target=await replyLineTarget();
     if(!target)return {ok:false,error:'Exact Dialpad office-line target could not be verified. No subscription created.'};
-    if(!await noExistingReplyHook())return {ok:false,error:'Existing COS webhook or incomplete provider discovery. No new subscription created.'};
+    const discovery=await noExistingReplyHook();
+    if(!discovery.ok)return {ok:false,error:discovery.reason+'. No new subscription created.'};
   }else {
     if(pilotConfig(settings))return {ok:false,error:'Turn off the prior Owner test subscription before enabling normal customer replies.'};
     await dropHook(settings);
