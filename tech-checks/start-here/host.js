@@ -10,8 +10,8 @@ import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
-import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=count-first-20261228';
-import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=count-first-20261228';
+import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=sign-first-20261228';
+import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=sign-first-20261228';
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -195,6 +195,7 @@ async function completed(s) {
 function startStep(key) {
   if (ITSTEP[key]) return ITSTEP[key]();
   if (key === 'count') return truckJob('count');
+  if (key === 'sign') return signNow();
   click('#wlSvcHome ' + (key === 'inspect' ? '[data-wl-svc="inspect"]' : '[data-wl-service-truck-inventory]'));
 }
 function explainDay() {
@@ -218,7 +219,10 @@ function itCounts(s) {
   return {returns: launchNumber('#cosITDailyHost [data-cos-ticketfree-returns]', /\((\d+)\)/), awaiting: c?.awaiting || 0, review: c?.review || 0,
     handoffsSeen: seen(s, 'handoffs'), jobsSeen: seen(s, 'jobs'), known: !!(c && launch)};
 }
-const planFor = s => s?.role === 'it' ? itPlan(itCounts(s)) : todayPlan(dayState());
+// Units IT sent that this tech has not signed for. 'unknown' until the first answer; a read that failed does not hold the day up.
+const toSignCount = s => handoffCounts?.role === 'service' && handoffCounts.actor === s?.id ? handoffCounts.toSign || 0 : serviceAnswered === s?.id ? 0 : 'unknown';
+const signNow = () => { const s = scope(); if (!s) return; if (isPhoneSurface()) openReceipt(s); else if (click('#wlSvcHome [data-wl-service-truck-inventory]')) whenMounted('[data-techcheck-service-transfers]', () => startJob({kind: 'receipt'})); };
+const planFor = s => s?.role === 'it' ? itPlan(itCounts(s)) : todayPlan(dayState(document, toSignCount(s)));
 const firstName = s => String(s.c?.getProfile?.()?.full_name || '').trim().split(/\s+/)[0] || '';
 // The step screen (James, 27 Dec 2026: "way better ... more obvious step by step ... simple day to day"). It opens by itself
 // whenever the Service home is on screen and a daily check is left, so each check leads to the next; Not now puts it away
@@ -228,7 +232,7 @@ let dayLast = null;
 const laterKey = s => 'cos.daySteps.later.' + (s.id || '') + '.' + new Date().toLocaleDateString('en-CA', {timeZone: 'America/Chicago'});
 function showSteps(s, plan = planFor(s)) {
   if (!plan.known || (!plan.next && !plan.allDone)) return;
-  stepScreen(plan, {start: startStep, firstName: firstName(s), later: () => { if (!plan.allDone) try { localStorage.setItem(laterKey(s), '1'); } catch {} }});
+  stepScreen(plan, {start: startStep, firstName: firstName(s), later: () => { if (!plan.allDone) try { localStorage.setItem(laterKey(s), String(Date.now())); } catch {} }});
 }
 function autoSteps(s, plan) {
   if (!plan.known) return;
@@ -246,7 +250,8 @@ function autoSteps(s, plan) {
   if (document.body.classList.contains('cos-it-board-full') || !mounted || mounted.hidden || 'shRecords' in mounted.dataset || !mounted.getClientRects().length) return;
   if (s.role === 'service' && !document.querySelector('#wlSvcHome')?.getClientRects().length) return;
   if (plan.allDone) { if (was && !was.allDone) showSteps(s, plan); return; }
-  try { if (localStorage.getItem(laterKey(s))) return; } catch {}
+  // IT: away until tomorrow. Service: 15 minutes, because nobody leaves with a check open (James, 28 Dec 2026).
+  try { const at = localStorage.getItem(laterKey(s)); if (at && (s.role === 'it' || Date.now() - Number(at) < 15 * 60000)) return; } catch {}
   showSteps(s, plan);
 }
 
@@ -292,7 +297,7 @@ function panelFor(s) {
 }
 
 // ---- Numbers on the tiles. Each comes from a read that already exists; a failed read shows no number.
-let handoffCounts = null, serviceRead = 0, serviceReading = false;
+let handoffCounts = null, serviceRead = 0, serviceReading = false, serviceAnswered = '';
 // My truck says when this tech's truck count is due (the 23 Dec 2026 restart); the home then leads with it.
 // The My truck button carries the answer (it is read with this tech's own sign-in), so a home drawn later still sees it.
 if (typeof window !== 'undefined') window.addEventListener('techcheck:truck-count', () => { paintWaiting(); sync(); });
@@ -320,7 +325,10 @@ const unitCheck = unitWatch({read: readTruckList, act: {
   take: () => truckJob('take')
 }});
 const sameCheck = sameTruck({
-  read: async () => { const {data, error} = await scope().c.db.rpc('truck_same_state_v1'); if (error) throw error; return data; },
+  read: async () => {
+    const [{data, error}, list] = await Promise.all([scope().c.db.rpc('truck_same_state_v1'), readTruckList(true).catch(() => null)]);
+    if (error) throw error; return data && {...data, toSign: list?.toSign || []};
+  },
   send: async ({id, units, sims, stock}) => {
     const {data, error} = await scope().c.db.rpc('truck_same_today_v1', {p_report: id, p_units: units, p_sims: sims, p_stock: stock});
     if (error) throw new Error(error.message || 'That did not save. Check your signal and tap Yes again.'); return data;
@@ -350,7 +358,7 @@ function paintWaiting() {
     if (today) { const plan = planFor(s); paintToday(today, plan, firstName(s)); autoSteps(s, plan); }
   } else {
     const today = mounted.querySelector('[data-sh-today]');
-    if (today) { const plan = todayPlan(dayState()); paintToday(today, plan, firstName(s)); autoSteps(s, plan); }
+    if (today) { const plan = planFor(s); paintToday(today, plan, firstName(s)); autoSteps(s, plan); }
     paintCount();
     const sign = launchNumber('#wlSvcHome [data-cos-my-truck]', /(\d+) to sign for/), short = launchNumber('#wlSvcHome [data-cos-my-truck]', /short (\d+)/);
     setWaiting(mounted, 'truck', sign, sign ? sign + ' ready to go on' : short ? 'Short ' + short + (short === 1 ? ' unit' : ' units') : '');
@@ -397,7 +405,7 @@ async function readServiceWaiting(force = false) {
     if (scope()?.id !== s.id) return;
     handoffCounts = {role: 'service', actor: s.id, toSign: d.transfers.filter(canRecordReceipt).length, review: d.transfers.filter(t => t.state === 'discrepancy').length, awaiting: 0};
   } catch { if (handoffCounts?.actor !== s.id) handoffCounts = null; }
-  finally { serviceReading = false; paintWaiting(); }
+  finally { serviceReading = false; serviceAnswered = s.id; paintWaiting(); sync(); }
 }
 
 // IT: what Service has not signed for yet, and what came back with a difference. Reads only.
@@ -568,7 +576,7 @@ function sync() {
     if (card) {
       loadingHelp(card);
       // A one-time truck count that is due comes before the daily check (28 Dec 2026).
-      syncCountFirst(card, countDueNow(), () => startStep('count'));
+      { const n = toSignCount(s); syncCountFirst(card, countDueNow(), () => startStep('count'), {n: Number(n) || 0, go: signNow}); }
       sameCheck.attach(card, countDueNow());
       unitCheck.attach(card);
     }
@@ -589,7 +597,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=count-first-20261228', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sign-first-20261228', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);
@@ -602,5 +610,6 @@ if (typeof document !== 'undefined') {
   for (const e of ['techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => void readServiceWaiting(true));
   for (const e of ['techcheck:data-refreshed', 'pageshow', 'techcheck:ticketfree-return-saved', 'techcheck:handoffs-read']) window.addEventListener(e, () => void readRepairs('event'));
   document.addEventListener('visibilitychange', () => void readServiceWaiting(true));
+  setInterval(() => { if (!document.hidden && scope()?.role === 'service') paintWaiting(); }, 60000);   // Not now runs out
   schedule();
 }

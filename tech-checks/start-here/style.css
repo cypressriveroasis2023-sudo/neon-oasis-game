@@ -466,3 +466,6 @@ html body #appView #wlSvcTruckInventory .sh-load-note{margin:14px 4px!important;
 html body #appView #wlSvcTruckInventory .sh-same-edit input{min-height:50px!important;width:100%!important;box-sizing:border-box;border-radius:12px!important;border:1px solid #5b86c9!important;background:#061022!important;color:#fff!important;font:700 18px system-ui!important;padding:0 12px!important}
 html body #appView #wlSvcTruckInventory .sh-same-no{width:100%!important;min-height:56px!important;border-radius:16px!important;border:1px solid rgba(127,176,255,.5)!important;background:#12284a!important;color:#fff!important;font:700 18px/1.2 system-ui!important;text-transform:none!important}
 html body #appView #wlSvcTruckInventory .sh-first-go:disabled{opacity:.45}
+
+/* Nobody leaves with a check open (James, 28 Dec 2026). */
+html body #appView .sh-not-yet,.sh-day .sh-not-yet{margin:4px 0 0!important;padding:10px 12px!important;border-left:4px solid #e3262d;border-radius:8px;background:rgba(227,38,45,.12)!important;color:#fff!important;font:700 16px/1.35 system-ui!important;text-align:left!important}
