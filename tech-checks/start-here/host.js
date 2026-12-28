@@ -10,6 +10,7 @@ import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
+import {dayState, todayPlan, todayCard, paintToday, walkthrough} from './today.js?v=walkthrough-20261227';
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -131,7 +132,8 @@ function phonePanel(s, panel, list) {
   list.append(tile('more', 'whereIs', 'More tools', 'Completed, find a unit', () => {
     const choices = [['signFor', 'Completed', 'Everything you finished', () => void completed(s)],
       ['whereIs', 'Find a unit', 'Search handoffs, returns and setup', () => whereIs(s)]];
-    if (s.role === 'service') choices.push(['truck', 'My truck stock and history', 'Review units and earlier moves', () => click(forRole('[data-cos-my-truck]'))]);
+    if (s.role === 'service') choices.push(['truck', 'My truck stock and history', 'Review units and earlier moves', () => click(forRole('[data-cos-my-truck]'))],
+      ['truckCheck', 'How Tech Check works', 'Your daily checks, step by step', () => explainDay()]);
     if (s.role === 'it') choices.push(['signFor', 'Waiting on Service', 'Who still needs to sign', () => waitingOnService(s)],
       ['map', 'Fleet map & troubleshooting', 'The board, the map and camera fixes', () => click('#cosITDailyHost [data-cos-it-view="fleet"]')]);
     // Only once the database answers for it (the repair shelf is its own release).
@@ -184,6 +186,17 @@ async function completed(s) {
   else if (!entries.length) body.append(node('p', 'No completed checks in the current records.', 'sh-note'));
 }
 
+// The Service day guide (James, 27 Dec 2026): what to do after signing in, and Start on the next check.
+function startStep(key) {
+  if (key === 'count') return document.querySelector('#wlSvcHome [data-cos-my-truck]')?.dispatchEvent(new CustomEvent('techcheck:truck-task', {detail: 'count'}));
+  click('#wlSvcHome ' + (key === 'inspect' ? '[data-wl-svc="inspect"]' : '[data-wl-service-truck-inventory]'));
+}
+function explainDay() {
+  const next = todayPlan(dayState()).next;
+  walkthrough(sheet, next ? () => startStep(next.key) : null);
+}
+const firstName = s => String(s.c?.getProfile?.()?.full_name || '').trim().split(/\s+/)[0] || '';
+
 function panelFor(s) {
   const panel = node('section', '', 'sh-panel sh-board'); panel.dataset.cosStartHere = ''; panel.dataset.shRole = s.role;
   panel.setAttribute('aria-label', 'Tech Check');
@@ -197,6 +210,7 @@ function panelFor(s) {
     head.append(cos);
   }
   panel.append(head);
+  if (s.role === 'service') panel.append(todayCard({start: startStep, explain: explainDay}));
   const list = node('div', '', 'sh-list sh-tiles'); panel.append(list);
   if (isPhoneSurface()) return phonePanel(s, panel, list);
   if (s.role === 'it') {
@@ -248,6 +262,8 @@ function paintWaiting() {
     setWaiting(mounted, 'waiting', n, !c ? '' : n ? [c.awaiting ? c.awaiting + ' not signed yet' : '', c.review ? c.review + ' to review' : ''].filter(Boolean).join(' · ') : 'Nothing waiting');
     paintRepairs(s);
   } else {
+    const today = mounted.querySelector('[data-sh-today]');
+    if (today) paintToday(today, todayPlan(dayState()), firstName(s));
     paintCount();
     const sign = launchNumber('#wlSvcHome [data-cos-my-truck]', /(\d+) to sign for/), short = launchNumber('#wlSvcHome [data-cos-my-truck]', /short (\d+)/);
     setWaiting(mounted, 'truck', sign, sign ? sign + ' ready to go on' : short ? 'Short ' + short + (short === 1 ? ' unit' : ' units') : '');
@@ -463,7 +479,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=alerts-20261226', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=walkthrough-20261227', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

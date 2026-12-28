@@ -49,6 +49,13 @@ test('Service phone home: one slim line on top and all four tiles on the first s
  await expect(top.locator('#whoName')).toBeVisible();
  for(const name of ['Refresh','Sign Out']){const b=top.getByRole('button',{name,exact:true});await expect(b).toBeVisible();expect((await b.boundingBox()).x+(await b.boundingBox()).width).toBeLessThanOrEqual(390);}
  const slim=(await top.boundingBox()).height;expect(slim).toBeLessThan(80);expect(slim).toBeLessThan(full/2);
+ // Before the daily checks (James, 27 Dec 2026: a walk through when a tech logs in) the guide is the first thing on the screen;
+ // once both checks are done it is one line and all four tiles are on the first screen.
+ const guide=panel.locator('[data-sh-today]');
+ await expect(guide.getByRole('button',{name:/Start: Inspect your truck and trailer/})).toBeVisible();
+ expect((await guide.boundingBox()).y).toBeLessThan((await panel.locator('.sh-tile').first().boundingBox()).y);
+ await page.evaluate(()=>{for(const b of document.querySelectorAll('#wlSvcHome [data-wl-svc="inspect"], #wlSvcHome [data-wl-service-truck-inventory]'))b.classList.add('complete');});
+ await expect(guide).toContainText('Daily checks done today');
  const tiles=await panel.locator('.sh-tile').evaluateAll(bs=>bs.map(b=>Math.round(b.getBoundingClientRect().bottom)));
  expect(tiles).toHaveLength(4);for(const bottom of tiles)expect(bottom).toBeLessThanOrEqual(844);
  // Offline is never hidden: the line says so
