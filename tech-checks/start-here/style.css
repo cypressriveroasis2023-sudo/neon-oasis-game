@@ -401,3 +401,36 @@ html body #appView #view-svc #wlSvcHome .sh-panel .sh-today :is(.sh-today-go,.sh
 html body #appView .sh-panel[data-sh-phone] .sh-today.sh-today-done{display:none!important}
 html body #appView #view-svc #wlSvcHome .sh-panel .sh-today p{max-width:none!important;margin:0!important;padding:0!important;text-align:left!important}
 html body #appView #view-svc #wlSvcHome .sh-panel .sh-today .sh-today-hi{color:#7fb0ff!important;font:700 14px/1.2 system-ui!important}
+
+/* ---- Day steps (27 Dec 2026, second pass: "way better, more obvious step by step, simple day to day"). */
+html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 10px}
+html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-head h3{margin:0}
+html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-count{font:700 14px/1 system-ui;color:#7fb0ff;white-space:nowrap}
+html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-now{border-color:#4d86e8;box-shadow:0 0 0 2px rgba(77,134,232,.35)}
+html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-todo:not(.sh-now) .sh-today-title{color:#a9b1bf}
+
+body .sh-day{position:fixed;inset:0;z-index:8000;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));background:rgba(3,8,18,.94);overflow:auto}
+body .sh-day-inner{width:100%;max-width:460px;min-height:min(100%,640px);display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:22px 18px 18px;border-radius:22px;background:linear-gradient(180deg,#12284a 0%,#0a1b33 70%,#061022 100%);border:1px solid rgba(74,134,255,.42);box-shadow:0 0 0 1px rgba(227,38,45,.25),0 24px 60px rgba(0,0,0,.55);color:#f1f4f8;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+body .sh-day-dots{list-style:none;margin:0;padding:0;display:flex;gap:8px;width:100%;justify-content:center}
+body .sh-day-dot{flex:1 1 0;max-width:150px;display:flex;flex-direction:column;align-items:center;gap:6px}
+body .sh-day-n{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:rgba(127,176,255,.14);border:2px solid rgba(127,176,255,.35);color:#cfe0ff;font:800 17px/1 system-ui}
+body .sh-day-n .cl-ico{width:22px;height:22px;background:none!important;box-shadow:none!important}
+body .sh-day-dot.sh-now .sh-day-n{background:#2a5fc4;border-color:#7fb0ff;color:#fff;box-shadow:0 0 0 4px rgba(77,134,232,.3)}
+body .sh-day-dot.sh-done .sh-day-n{background:#1d7a5f;border-color:#6ee7c3;color:#fff}
+body .sh-day-dl{font:600 12px/1.2 system-ui;color:#a9b1bf}
+body .sh-day-dot.sh-now .sh-day-dl{color:#fff}
+body .sh-day-kicker{margin:10px 0 0;font:800 15px/1.2 system-ui;color:#7fb0ff;letter-spacing:.02em}
+body .sh-day-ico{display:grid;place-items:center;width:112px;height:112px;border-radius:30px;background:radial-gradient(circle at 50% 40%,rgba(77,134,232,.45),rgba(42,95,196,.18) 60%,transparent 72%);margin:4px 0}
+body .sh-day-ico .cl-ico{width:84px!important;height:84px!important}
+body .sh-day-ico .cl-ico svg{width:52px!important;height:52px!important}
+body .sh-day-title{margin:0;font:800 30px/1.15 system-ui;color:#fff}
+body .sh-day-lines{list-style:none;margin:0;padding:0;display:grid;gap:10px;width:100%;text-align:left}
+body .sh-day-lines li{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:rgba(6,16,34,.6);border:1px solid rgba(74,134,255,.18);font:600 18px/1.35 system-ui;color:#e6ebf3}
+body .sh-day-lines li::before{content:"";flex:none;width:10px;height:10px;margin-top:7px;border-radius:50%;background:#e3262d;box-shadow:0 0 8px rgba(227,38,45,.7)}
+body .sh-day .sh-day-go{margin-top:auto!important;width:100%!important;min-height:68px!important;border:0!important;border-radius:18px!important;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f)!important;color:#fff!important;font:800 22px/1 system-ui!important;text-transform:none!important;letter-spacing:0!important;cursor:pointer;box-shadow:0 8px 24px rgba(42,95,196,.45)!important}
+body .sh-day .sh-day-later{border:0!important;background:none!important;color:#a9b1bf!important;font:600 16px/1 system-ui!important;text-transform:none!important;padding:10px 16px!important;min-height:44px;cursor:pointer;text-decoration:underline}
+body .sh-day[data-sh-day="done"] .sh-day-ico{background:radial-gradient(circle at 50% 40%,rgba(47,211,166,.45),rgba(29,122,95,.2) 60%,transparent 72%)}
+@media (max-width:640px){body .sh-day{padding:0;align-items:stretch}body .sh-day-inner{max-width:none;min-height:100%;border-radius:0;border:0;padding:max(20px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom))}}
+@media (prefers-reduced-motion:no-preference){body .sh-day-inner{animation:shDayIn .22s ease-out}@keyframes shDayIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}}
+/* The done tick: a white check drawn in the green circle (no icon tile). */
+html body #appView #view-svc #wlSvcHome .sh-panel .sh-today-step.sh-done .sh-today-num::after,body .sh-day-dot.sh-done .sh-day-n::after{content:"";width:8px;height:15px;border:solid #fff;border-width:0 3.5px 3.5px 0;transform:translateY(-2px) rotate(45deg)}

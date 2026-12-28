@@ -33,3 +33,13 @@ test('every step has plain help, and the walkthrough says the same words', () =>
   const words = JSON.stringify([STEP_HELP, WALKTHROUGH]);
   assert.doesNotMatch(words, /\p{Extended_Pictographic}/u);
 });
+
+test('each step screen says three short lines and one button', async () => {
+  const {STEP_TEXT} = await import('../../start-here/today.js');
+  for (const key of ['count', 'inspect', 'inventory']) {
+    const t = STEP_TEXT[key];
+    assert.equal(t.lines.length, 3);
+    for (const line of t.lines) assert.ok(line.length <= 45, key + ': ' + line);
+    assert.ok(t.title && t.go && t.icon);
+  }
+});
