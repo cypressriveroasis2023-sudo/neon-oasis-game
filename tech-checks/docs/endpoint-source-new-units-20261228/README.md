@@ -1,6 +1,6 @@
 # A unit new in mHelp no longer stops the Sniper and CAM V checks
 
-**Prepared 28 Dec 2026, not deployed; waits for James's go.** Operations (`tughscoxralhofrckvxy`), `cos-sheets-placement-publish`, `/endpoint-source` only.
+**Live 28 Dec 2026 15:44 UTC as v30, loader pinned to `de373945004a9357e4889a242f216ed93727d2d5` (James's go).** The 15:45 UTC sweep published 35 of 45. Operations (`tughscoxralhofrckvxy`), `cos-sheets-placement-publish`, `/endpoint-source` only.
 
 ## Why
 Helios 021 to 030 (2351454, 2351455, 2351457 to 2351464) were added in mHelpDesk between 14:58 and 15:09 UTC. They are not on the 2027 tracker (UNIT OVERVIEW and MHELP MATCH INDEX end at row 926, 925 units; mHelp has 935). The tracker reader refuses the whole census when one Product ID is missing, so from the 15:15 UTC sweep on it answered 503 ("Protected 2027 Product-ID/IP evidence is unavailable or changed") and all 45 Snipers / CAM Vs were held: published 0.
