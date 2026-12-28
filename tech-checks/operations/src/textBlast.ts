@@ -136,3 +136,41 @@ export function resultLine(rows: TextResult[]): string {
   if (unsure) parts.push(`${unsure} not known`);
   return parts.join(', ') + '.';
 }
+
+/** The diagnostic is never shown as raw JSON. Select fixed labels and bounded numeric counts only. */
+const diagnosticFields = ['items','cursor','webhooks','subscriptions','results','data','error','message','status','count','total'] as const;
+const diagnosticTypes = ['absent','array','null','object','string','boolean','number','undefined'] as const;
+const diagnosticLists = ['items','webhooks','subscriptions','results','data','root'] as const;
+const diagnosticStops: Record<string,string> = {explicit_end:'Explicit end of list',missing_cursor:'Cursor absent; list not proven complete',invalid_cursor:'Invalid cursor',repeated_cursor:'Repeated cursor',page_limit:'Page limit reached',http_error:'Provider refused request',not_json:'Not JSON',unexpected_root:'Unexpected envelope',request_failed:'Request failed'};
+const diagnosticObject = (v:unknown):Record<string,unknown>|null => v && typeof v==='object' && !Array.isArray(v) ? v as Record<string,unknown> : null;
+const diagnosticCount=(v:unknown): v is number|null => v===null || typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=1_000_000;
+const listed = (choices: readonly string[], v:unknown):v is string => typeof v==='string'&&choices.includes(v);
+export function providerDiagnosticLines(value: unknown):string[]|null {
+  const r=diagnosticObject(value);
+  if (!r || r.ok!==true || r.diagnosticOnly!==true || typeof r.exactOfficeTargetVerified!=='boolean') return null;
+  const lines=[r.exactOfficeTargetVerified?'Office line target: verified':'Office line target: not verified'];
+  for (const [key,label] of [['webhooks','Webhooks'],['subscriptions','SMS subscriptions']] as const) {
+    const list=diagnosticObject(r[key]);
+    if(!list||typeof list.stop!=='string'||!Object.hasOwn(diagnosticStops,list.stop)||!Array.isArray(list.pages)||list.pages.length>6)return null;
+    lines.push(label+': '+diagnosticStops[list.stop]);
+    for(const [i,raw] of list.pages.entries()){
+      const page=diagnosticObject(raw);
+      if(!page||typeof page.status!=='number'||!Number.isInteger(page.status)||page.status<100||page.status>599)return null;
+      lines.push('Page '+(i+1)+' · HTTP '+page.status);
+      if(page.summary===undefined)continue;
+      const x=diagnosticObject(page.summary), shape=diagnosticObject(x?.shape);
+      if(!x||!shape||!listed(diagnosticTypes,x.rootType)||!listed([...diagnosticTypes,'empty','nonempty'],x.cursorState)||!diagnosticCount(x.otherKeyCount)||!Array.isArray(x.lists)||x.lists.length!==diagnosticLists.length)return null;
+      if(diagnosticFields.some(k=>!listed(diagnosticTypes,shape[k])))return null;
+      lines.push('Envelope: '+x.rootType+'; cursor: '+x.cursorState+'; other fields: '+(x.otherKeyCount??'unknown'));
+      lines.push(diagnosticFields.map(k=>k+'='+shape[k]).join(' · '));
+      for(const [j,rawList] of x.lists.entries()){
+        const row=diagnosticObject(rawList);
+        if(!row||row.key!==diagnosticLists[j]||!diagnosticCount(row.count)||!diagnosticCount(row.exactMatches)||!diagnosticCount(row.unidentifiable))return null;
+        if(row.count===null){if(row.exactMatches!==null||row.unidentifiable!==null)return null;continue;}
+        if(row.exactMatches===null||row.unidentifiable===null||row.exactMatches+row.unidentifiable>row.count)return null;
+        lines.push(row.key+': '+row.count+' rows; '+row.exactMatches+' exact matches; '+row.unidentifiable+' unidentifiable');
+      }
+    }
+  }
+  return lines;
+}
