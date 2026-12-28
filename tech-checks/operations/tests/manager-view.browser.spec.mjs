@@ -635,3 +635,27 @@ test('with no truck restart on record the Manager tab has no Truck inventory', a
   await expect.poll(() => textOf(host, 'mgTrucks')).toContain('Avery Fixture');
   expect(await textOf(host, 'mgRestart')).toBe('');
 });
+
+test('Shelf stock: the owner sees what IT has ready and what is short, and can change nothing', async ({page}) => {
+  const fixture = {manager: manager()}, photo = AVERY + '/' + LINE + '/' + 'ef'.repeat(32) + '.jpg';
+  const unit = (type, tag, p = '') => ({id: LINE, key: type + tag, type, tag, tested_by: 'Victor Fixture', tested_at: '2026-10-06T15:00:00Z', photo: p, direct: false});
+  fixture.manager.shelf = {techs: [{id: AVERY, name: 'Avery Fixture'}, {id: RILEY, name: 'Riley Fixture'}], ready: [unit('Sniper', '101', photo), unit('Sniper', '102'), unit('Solar Spotter', '013'), unit('Helios', '001')]};
+  const {frame, host, errors} = await mount(page, fixture);
+  await expect.poll(() => seen(host, 'tabManager')).toBe(true);
+  await inBoard(host, root => root.getElementById('tabManager').click());
+  if (await phoneManager(frame)) {
+    const tile = frame.getByRole('button', {name: /^Shelf stock/});
+    await expect(tile).toContainText('3 ready · short on Ranger, Spotter, Solar Spotter');
+    if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/mgr-home-' + page.viewportSize().width + '.png'});
+    await tile.click();
+  }
+  await expect.poll(() => textOf(host, 'mgShelf')).toContain('3 units ready on the shelf.');
+  expect(await textOf(host, 'mgShelf')).toContain('IT needs to get ready: 2 Ranger, 2 Spotter, 1 Solar Spotter.');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#mgShelfBox .shcol')].map(c => [c.querySelector('h4').textContent, c.querySelectorAll('.shunit').length, c.querySelectorAll('.shempty').length]))).toEqual([
+    ['Sniper 2 of 2', 2, 0], ['Ranger 0 of 2', 0, 2], ['Spotter 0 of 2', 0, 2], ['Solar Spotter 1 of 2', 1, 1]]);
+  await expect.poll(() => page.evaluate(() => window.fixture.photos.map(p => p.path))).toContain(photo);
+  expect(await inBoard(host, root => root.querySelectorAll('#mgShelfBox button').length)).toBe(0);
+  if (process.env.SHOT_DIR) { await page.waitForTimeout(400); await page.screenshot({path: process.env.SHOT_DIR + '/mgr-shelf-' + page.viewportSize().width + '.png'}); }
+  expect((await page.evaluate(() => window.fixture.rpc.map(call => call.name))).filter(name => /shelf_(put|send|remove)/.test(name))).toEqual([]);
+  expect(errors).toEqual([]);
+});
