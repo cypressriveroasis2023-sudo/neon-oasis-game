@@ -1,7 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {openWorkspace} from './navigation-helper.mjs';
 import {now} from './fleet-dashboard-fixtures.mjs';
-import {AVERY, RILEY, manager, mount, inBoard, seen, textOf, press, fill, rpcCalls, openManager, phoneManager} from './manager-view-fixtures.mjs';
+import {AVERY, RILEY, manager, mount, inBoard, seen, textOf, press, fill, rpcCalls, openManager, phoneManager, record} from './manager-view-fixtures.mjs';
 
 test('the owner gets a Manager tab instead of a tech check, and Tech Check opens it', async ({page}) => {
   const {frame, host, errors} = await mount(page);
@@ -36,6 +36,7 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   await expect(frame.getByRole('button', {name: /^IT check in \/ out/})).toHaveCount(0);
 
   // Cameras: the Board tab's own numbers, and the down unit by name.
+  await record(host, 'cameras');
   await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#mgNow .mgnum')].map(item => item.innerText.replace(/\s+/g, ' ').trim()))).toEqual(['1 Down', '1 Camera issues', '1 Unknown', '1 Up']);
   expect(await inBoard(host, root => [...root.querySelectorAll('#mgNow .mgdown .chip')].map(chip => chip.textContent))).toEqual(['Spotter 002']);
 
@@ -106,6 +107,7 @@ test('a truck is changed from the manager view, saved in the same shape as the t
     return;
   }
   await openManager(frame, host);
+  await record(host, 'trucks');
   await press(host, '#mgTrucks .mgtruck:nth-child(2)', 'Add or remove');
   await expect.poll(() => seen(host, 'mgEdit')).toBe(true);
   expect(await inBoard(host, root => root.getElementById('mgEdit').querySelector('.who').textContent)).toBe('Change Riley Fixture’s truck');
@@ -248,9 +250,9 @@ test('an owner the database turns away is told so on the Manager tab and offered
   }
   await frame.getByRole('button', {name: /^Open the manager view/}).click();
   await expect.poll(() => seen(host, 'viewManager')).toBe(true);
-  await expect.poll(() => textOf(host, 'mgChecks')).toContain('Trucks and inspections could not be read just now.');
-  expect(await inBoard(host, root => [...root.querySelectorAll('#mgChecks button')].map(button => button.textContent))).toEqual(['Try again', 'Open the older truck screen']);
-  await press(host, '#mgChecks', 'Open the older truck screen');
+  await expect.poll(() => textOf(host, 'mgToday')).toContain('Trucks and inspections could not be read just now.');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#mgToday button')].map(button => button.textContent))).toEqual(['Try again', 'Open the older truck screen']);
+  await press(host, '#mgToday', 'Open the older truck screen');
   await expect.poll(() => page.evaluate(() => window.fixture.routes)).toEqual(['team']);
 });
 
@@ -589,6 +591,8 @@ test('Truck inventory: each truck before the restart, what its tech counted and 
   await expect.poll(() => seen(host, 'tabManager')).toBe(true);
   await inBoard(host, root => root.getElementById('tabManager').click());
   if (await phoneManager(frame)) {
+    await frame.getByRole('button', {name: 'More manager tools'}).click();
+    await frame.getByRole('button', {name: /^Stock settings & records/}).click();
     const tile = frame.getByRole('button', {name: /^Truck inventory/});
     await expect(tile).toContainText('1 of 2 counted since the fresh start');
     await tile.click();
@@ -657,5 +661,40 @@ test('Shelf stock: the owner sees what IT has ready and what is short, and can c
   expect(await inBoard(host, root => root.querySelectorAll('#mgShelfBox button').length)).toBe(0);
   if (process.env.SHOT_DIR) { await page.waitForTimeout(400); await page.screenshot({path: process.env.SHOT_DIR + '/mgr-shelf-' + page.viewportSize().width + '.png'}); }
   expect((await page.evaluate(() => window.fixture.rpc.map(call => call.name))).filter(name => /shelf_(put|send|remove)/.test(name))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('the manager opens on what needs him: one list, the same on the phone and the desk, and the rest one press away', async ({page}) => {
+  const fixture = {manager: manager()};
+  fixture.manager.shelf = {techs: [{id: AVERY, name: 'Avery Fixture'}, {id: RILEY, name: 'Riley Fixture'}], ready: []};
+  const {frame, host, errors} = await mount(page, fixture);
+  await expect.poll(() => seen(host, 'tabManager')).toBe(true);
+  await inBoard(host, root => root.getElementById('tabManager').click());
+  const phone = await phoneManager(frame);
+  const titles = () => phone ? frame.locator('.manager-need h3').allTextContents() : inBoard(host, root => [...root.querySelectorAll('#mgToday .mt-row h4')].map(e => e.textContent));
+  await expect.poll(titles).toEqual(['1 unit is down', '1 truck is not ready', 'Riley Fixture has not signed for 1 unit', 'The shelf is empty']);
+  if (phone) {
+    await expect(frame.getByRole('heading', {name: '4 things need you'})).toBeVisible();
+    // A list that could not be read is named; nothing is called clear.
+    await expect(frame.locator('.manager-today')).toContainText('Could not read:');
+    expect(await frame.locator('body').evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await frame.getByRole('button', {name: 'Open the shelf'}).click();
+    await expect.poll(() => seen(host, 'mgShelf')).toBe(true);
+    expect(await seen(host, 'mgToday')).toBe(false);
+  } else {
+    expect(await inBoard(host, root => root.querySelector('#mgToday h2').textContent)).toBe('4 things need you');
+    await expect.poll(() => textOf(host, 'mgToday')).toContain('Could not read:');
+    expect(await inBoard(host, root => [...root.querySelectorAll('#mgToday .mt-truck h4')].map(e => e.textContent))).toEqual(['Riley Fixture', 'Avery Fixture']);
+    const boxes = ['mgTrucks', 'mgChecks', 'mgShelf', 'mgX', 'mgGap', 'mgSim', 'mgStd', 'mgVen', 'mgRestart', 'mgNow', 'mgTools'];
+    const open = async () => { const out = []; for (const id of boxes) if (await seen(host, id)) out.push(id); return out; };
+    expect(await open()).toEqual([]);
+    await record(host, 'handoffs'); expect(await open()).toEqual(['mgX']);
+    await press(host, '#mgToday', 'Open the shelf'); expect(await open()).toEqual(['mgShelf']);
+    await inBoard(host, root => root.querySelector('#mgToday [data-rec="shelf"]').click()); expect(await open()).toEqual([]);
+    expect(await inBoard(host, root => { const v = root.getElementById('viewManager'); return v.scrollWidth - v.clientWidth; })).toBeLessThanOrEqual(1);
+    // A down unit opens its own card.
+    await inBoard(host, root => root.querySelector('#mgToday .mt-unit').click());
+    await expect.poll(() => inBoard(host, root => root.textContent.includes('Check this unit now'))).toBe(true);
+  }
   expect(errors).toEqual([]);
 });

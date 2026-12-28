@@ -1,6 +1,10 @@
 import {useEffect, useRef, useState, type CSSProperties} from 'react';
 import {openLegacy} from './api';
-import {readManager, shelfTally, type ManagerSnapshot, type ManagerTech} from './managerBridge';
+import {readManager, requestBoardView, shelfTally, type ManagerSnapshot, type ManagerTech} from './managerBridge';
+import {managerToday, type TodayGo} from './managerToday';
+import {readNeedSources} from './needSources';
+import type {NeedSources} from './needsYou';
+import {workspaceHash} from './workspaceNavigation';
 import CosIcon from './CosIcon';
 import type {CosIconName} from './cosIcons';
 import ViewAsSwitch from './ViewAsSwitch';
@@ -52,6 +56,15 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
       reason => { if (current) setError(reason instanceof Error ? reason.message : 'Truck records could not be read.'); });
     return () => { current = false; };
   }, [attempt]);
+  // The rest of what needs him (down units, investigations, POs, holidays, text replies, the Fix list) is read beside the trucks.
+  const [needs, setNeeds] = useState<NeedSources | null>(null);
+  useEffect(() => {
+    let current = true;
+    const load = () => void readNeedSources().then(n => { if (current) { setNeeds(n); if (n.manager) setSnapshot(n.manager); } }, () => undefined);
+    load();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') load(); }, 5 * 60000);
+    return () => { current = false; window.clearInterval(timer); };
+  }, [attempt]);
   useEffect(() => { heading.current?.focus({preventScroll: true}); }, [menu]);
   const techs = snapshot?.techs.filter(tech => !tech.test);
   const unready = techs?.filter(tech => !tech.ready);
@@ -60,22 +73,43 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
   const shelf = snapshot?.shelf ? shelfTally(snapshot.shelf) : null;
   const tile = (label: string, action: () => void, note?: string) => <Tile key={label} label={label} note={note} action={action}/>;
   const board = (section: string) => () => openDetail(section);
+  const fleet = (unitLabel?: string) => { window.location.hash = workspaceHash({workspace: 'Fleet Dashboard', jobId: '', detail: false, ...(unitLabel ? {unitLabel} : {})}); };
+  const go = (to: TodayGo) => () => {
+    if (to.unit) fleet(to.unit);
+    else if (to.section) { if (to.section === 'trucks') setMenu('trucks'); else openDetail(to.section); }
+    else if (to.view) { requestBoardView(to.view); fleet(); }
+    else if (to.workspace) window.location.hash = workspaceHash({workspace: to.workspace, jobId: '', detail: false});
+  };
+  const today = snapshot || needs ? managerToday({...(needs ?? {board: null}), manager: snapshot ?? needs?.manager}) : null;
+  const reading = !needs && !error;
   const legacy = (route: string) => () => openLegacy(route);
   const back: Menu = menu === 'followup' ? 'records' : menu === 'testTrucks' ? 'teamTools' : ['records','workTools','teamTools'].includes(menu) ? 'tools' : 'home';
   const truckTile = (tech: ManagerTech) => <Tile key={tech.id} label={tech.name} note={truckSummary(tech)} action={board('truck/' + tech.id)}/>;
   return <section className="manager-phone" aria-label="Manager Tech Check">
-    {menu === 'home' && <ViewAsSwitch/>}
     {menu !== 'home' && <button type="button" className="manager-phone-back" onClick={() => setMenu(back)}>‹ Back</button>}
     <p className="manager-phone-kicker">Tech Check · Manager</p>
-    <h2 ref={heading} tabIndex={-1}>{labels[menu]}</h2>
+    <h2 ref={heading} tabIndex={-1}>{menu === 'home' ? today && (today.act || !reading) ? today.headline : error || 'Reading what needs you…' : labels[menu]}</h2>
     {menu === 'home' && <>
+      <div className="manager-today" role="region" aria-label="What needs you">
+        {today?.rows.map(row => <article key={row.id} className={'manager-need is-' + row.tone} data-need={row.id}>
+          <h3>{row.title}</h3>
+          {row.detail && <p>{row.detail}</p>}
+          {row.units && row.units.length > 0 && <div className="manager-need-units">{row.units.map(u => <button type="button" key={u.name} onClick={go({unit: u.name})}><b>{u.name}</b>{u.site && <span>{u.site}</span>}</button>)}</div>}
+          <p className="manager-need-do">{row.todo}</p>
+          <button type="button" className="manager-need-go" onClick={go(row.go)}>{row.button}</button>
+        </article>)}
+        {today && !today.rows.length && !reading && !today.unread.length && <p role="status">Everything was read. Nothing is waiting on you.</p>}
+        {reading && <p role="status">Still reading the rest…</p>}
+        {!reading && today && today.unread.length > 0 && <p role="status">Could not read: {today.unread.join('; ')}. Anything waiting there is not on this list.</p>}
+      </div>
+      <h3 className="manager-today-more">Open a tool</h3>
       {tile('Needs attention', () => setMenu('attention'), [unready?.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : '', open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : ''].filter(Boolean).join(' · ') || undefined)}
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
-      {restartTrucks && restartTrucks.length > 0 && tile('Truck inventory', board('restart'), restartTrucks.filter(t => t.countedAt).length + ' of ' + restartTrucks.length + ' counted since the fresh start')}
       {shelf && tile('Shelf stock', board('shelf'), shelf.ready + ' ready' + (shelf.short.length ? ' · short on ' + shelf.short.map(k => k.type).join(', ') : ''))}
       {tile('Assign a check', legacy('assign'))}
       {tile('Completed', () => setMenu('completed'))}
       <button type="button" className="manager-phone-back manager-phone-more" style={{'--tone': '#aab3c5'} as CSSProperties} onClick={() => setMenu('tools')}><CosIcon name="whereIs"/><span>More manager tools</span></button>
+      <ViewAsSwitch/>
     </>}
     {menu === 'attention' && <>
       {unready?.map(truckTile)}
@@ -107,6 +141,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
       {tile('Test trucks', () => setMenu('testTrucks'))}{tile('Owner test center', legacy('testcenter'))}
     </>}
     {menu === 'records' && <>
+      {restartTrucks && restartTrucks.length > 0 && tile('Truck inventory', board('restart'), restartTrucks.filter(t => t.countedAt).length + ' of ' + restartTrucks.length + ' counted since the fresh start')}
       {tile('Truck standards & transfers', board('standard'))}{tile('SIM drawer', board('sim'))}
       {tile('Checked equipment', legacy('units'))}{tile('Handoffs & follow-up', () => setMenu('followup'))}
     </>}

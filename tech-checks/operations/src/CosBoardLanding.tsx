@@ -43,6 +43,7 @@ import {customerGoogleReady, customerPreview, customerRecent, customerSend} from
 import {readCheckNowPlan, followCheckNow, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
 import {loadBoardFonts} from './cosBoard/boardFonts';
 import {vendorAccount, vendorAccountSet, vendorCameras, vendorCheck, vendorClose, vendorForm, vendorOpen, vendorPreview, vendorRecent, vendorSend, vendorTemplates, verifyVendorGmail} from './vendorRequest';
+import {readNeedSources} from './needSources';
 import {addSims, managerHost, managerKnown, managerPhoto, markSim, requireSims, readManager, rememberManager, removeTruckExtra, saveTruck, setTruckStandard, takeBoardView, type TruckKit, type TruckType} from './managerBridge';
 
 /**
@@ -518,6 +519,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         read: (fresh: boolean) => readManager(fresh, true),
         save: (techId: string, kit: TruckKit) => saveTruck(techId, kit),
         photo: (path: string) => managerPhoto(path),
+        needs: () => readNeedSources(),
         simAdd: (numbers: string[], carrier: string, note: string) => addSims(numbers, carrier, note),
         simMark: (sim: string, status: 'in_drawer' | 'bad' | 'deactivated' | 'removed', note: string) => markSim(sim, status, note),
         simRequire: (on: boolean) => requireSims(on),

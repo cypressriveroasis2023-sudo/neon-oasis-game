@@ -36,3 +36,17 @@
 #root#root .operations-shell .manager-phone .manager-phone-more .cos-ico svg{width:30px;height:30px}
 #root#root .operations-shell .manager-phone .manager-phone-back:not(.manager-phone-more){min-height:48px;border-radius:14px;border-color:rgba(74,134,255,.5) !important;color:#f3e3bd !important;font-weight:800}
 @media (max-width:340px){#root#root .operations-shell .manager-phone .manager-phone-tile{min-height:160px}#root#root .operations-shell .manager-phone .cos-ico{width:62px;height:62px}}
+
+/* What needs him comes first (James, 28 Dec 2026), one card per thing; the tools are under it. The edge is the status. */
+#root#root .operations-shell .manager-today{display:grid;gap:12px}
+#root#root .operations-shell .manager-today-more{margin:10px 0 0;font:850 1.2rem/1.2 system-ui,Arial,sans-serif;color:#f6f7fa}
+#root#root .operations-shell .manager-need{--ed:#7fb0ff;display:grid;gap:8px;padding:14px;border-radius:16px;border:1px solid rgba(74,134,255,.35);border-left:6px solid var(--ed);background:#0a1b33}
+#root#root .operations-shell .manager-need.is-bad{--ed:#fb4f63}#root#root .operations-shell .manager-need.is-warn{--ed:#fbbf24}
+#root#root .operations-shell .manager-need h3{margin:0;font:850 1.22rem/1.22 system-ui,Arial,sans-serif;letter-spacing:0;text-transform:none;color:#fff}
+#root#root .operations-shell .manager-need p{margin:0;font-size:1rem;line-height:1.4;color:#e6ebf3;overflow-wrap:anywhere}#root#root .operations-shell .manager-need .manager-need-do{font-size:.95rem;color:#b9c9e6}
+#root#root .operations-shell .manager-need-units{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#root#root .operations-shell .manager-need-units button{display:block;width:100%;min-height:52px;padding:10px 12px;border:1px solid rgba(251,79,99,.45) !important;border-radius:12px;background:#061022 !important;box-shadow:none !important;color:#fff !important;text-align:left}
+#root#root .operations-shell .manager-need-units b{display:block;font-size:1rem;color:#fff !important}#root#root .operations-shell .manager-need-units span{display:block;font-size:.85rem;line-height:1.35;font-weight:500;color:#b9c9e6 !important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#root#root .operations-shell .manager-need .manager-need-go{width:100%;min-height:50px;border:0 !important;border-radius:12px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f) !important;color:#fff !important;font:800 1.05rem/1.2 system-ui,Arial,sans-serif;text-transform:none}
+/* The heading takes focus by itself so a reader starts there; it is not something to press, so it draws no box. */
+#root#root .operations-shell .manager-phone h2[tabindex="-1"]:focus{outline:none !important}
