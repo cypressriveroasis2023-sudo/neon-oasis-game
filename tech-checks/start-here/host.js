@@ -9,10 +9,12 @@ import {wsClient} from '../watchful-setup/client.js';
 import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
-import {shelfClient, shelfStock, shelfShort} from './shelf.js?v=shelf-page-20261228';
+import {shelfClient, shelfStock, shelfShort} from './shelf.js?v=owner-shelf-20261228';
+import {sheet} from './sheet.js?v=owner-shelf-20261228';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
 import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=sign-first-20261228';
 import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=sign-first-20261228';
+import '../app-fresh.js?v=20261228'; // a page left open since before an update loads the new version when someone comes back to it
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -448,17 +450,6 @@ async function waitingOnService(s) {
   } catch (e) { body.replaceChildren(node('p', e.message || 'Handoffs could not be read. Close this and try again.', 'sh-note')); }
 }
 
-function sheet(titleText) {
-  const d = node('dialog', '', 'sh-sheet');
-  const bar = node('div', '', 'sh-bar'), close = node('button', '✕', 'sh-close'); close.type = 'button'; close.setAttribute('aria-label', 'Close');
-  close.onclick = () => { d.close(); d.remove(); };
-  bar.append(node('h2', titleText), close);
-  const body = node('div', '', 'sh-body');
-  d.append(bar, body); d.addEventListener('click', e => e.stopPropagation()); d.addEventListener('close', () => d.remove());
-  document.body.append(d); d.showModal();
-  return {d, body, done: () => { d.close(); }};
-}
-
 // One door for a unit that came back (James, 24 Dec 2026: an easy flow back and forth). IT sees what Service sent back; a unit
 // that is not on that list is found from there by its handoff, so nobody has to know which kind of return it is before starting.
 function checkInChoice() {
@@ -615,7 +606,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=shelf-page-20261228', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=owner-shelf-20261228', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

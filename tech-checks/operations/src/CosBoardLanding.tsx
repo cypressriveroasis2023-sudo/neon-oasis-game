@@ -1,3 +1,4 @@
+import {openShelf, type ShelfAsk} from './shelfDoor';
 import {readPulse} from "./cameraPulse";
 import {noteBoardCount} from './needsYou';
 import {valarmByProduct} from './valarmPreview';
@@ -520,6 +521,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         save: (techId: string, kit: TruckKit) => saveTruck(techId, kit),
         photo: (path: string) => managerPhoto(path),
         needs: () => readNeedSources(),
+        shelf: (ask: ShelfAsk, changed: () => void) => openShelf(ask, changed),
         simAdd: (numbers: string[], carrier: string, note: string) => addSims(numbers, carrier, note),
         simMark: (sim: string, status: 'in_drawer' | 'bad' | 'deactivated' | 'removed', note: string) => markSim(sim, status, note),
         simRequire: (on: boolean) => requireSims(on),

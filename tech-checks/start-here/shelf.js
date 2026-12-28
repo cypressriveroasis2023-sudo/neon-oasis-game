@@ -2,6 +2,7 @@
 // who, done. The tech takes it off the shelf and signs. The database decides (database-maintenance/techcheck-shelf-stock-v1.sql).
 import '../tech-check-rules.js';
 import {transferClient, transferJpeg, deviceDraft} from '../transfers/client.js';
+import {checkWords} from '../transfers/model.js';
 import {matchesEquipment, equipmentEligible} from '../transfers/equipment-search.js';
 
 export const KINDS = ['Sniper', 'Ranger', 'Spotter', 'Solar Spotter'];
@@ -14,7 +15,7 @@ export function shelfShort(ready, techs) { return KINDS.map(type => ({type, have
 export function shelfTests(unit) {
   return window.TechCheckRules.itChecklist({equipment_type: unit.workflow_type, purpose: 'BACKUP', unit_tag: unit.unit_tag, required_battery_count: 0}, 1)
     .filter(s => s.kind === 'bool' && !SKIP.includes(s.field))
-    .map(s => ({field: s.field, label: unit.workflow_type === 'Ranger' && s.field === 'functions_ok' ? 'Do the camera, MPPT, router and all required functions work correctly?' : s.label.replaceAll('{UNIT}', unit.unit_tag).replaceAll('2026 Unit Tracker', '2027 Unit Tracker')}));
+    .map(s => ({field: s.field, label: unit.workflow_type === 'Ranger' && s.field === 'functions_ok' ? 'Do the camera, MPPT, router and all required functions work correctly?' : checkWords(unit.unit_tag, s.label).replaceAll('{UNIT}', unit.unit_tag).replaceAll('2026 Unit Tracker', '2027 Unit Tracker')}));
 }
 export function shelfClient(context) {
   const actor = context.getSession()?.user?.id;
@@ -47,9 +48,10 @@ export function shelfClient(context) {
   };
 }
 
-export async function shelfStock({context, sheet, changed = () => {}, job = () => {}}) {
+// `start`: open straight at one thing: {add: 'Sniper'}, or {unit: its key, act: 'transfer' | 'off'}.
+export async function shelfStock({context, sheet, changed = () => {}, job = () => {}, start = null, closed = () => {}}) {
   const {body, d, done} = sheet('Shelf stock'), client = shelfClient(context), draftKey = 'shelf:test:' + client.actor;
-  d.classList.add('sh-shelf');
+  d.classList.add('sh-shelf'); d.addEventListener('close', () => closed());
   let data = null;
   const say = text => { const p = node('p', text, 'sh-shelf-said'); p.setAttribute('role', 'status'); body.prepend(p); d.scrollTop = 0; body.scrollTop = 0; };
   async function load(note) {
@@ -102,7 +104,7 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
     let units;
     try { units = (await transferClient(context).read()).equipment.filter(e => e.family === type && equipmentEligible(e) && !data.ready.some(r => r.key === e.equipment_key)); }
     catch (e) { list(e.message); return; }
-    const find = node('input', '', 'sh-input'); find.type = 'search'; find.placeholder = 'Unit number, like 322'; find.setAttribute('aria-label', 'Find a unit to test');
+    const find = node('input', '', 'sh-input'); find.type = 'search'; find.placeholder = type === 'Sniper' ? 'Unit number, like 322 or 2-344' : 'Unit number, like 322'; find.setAttribute('aria-label', 'Find a unit to test');
     const hits = node('div', '', 'sh-shelf-hits');
     const paint = () => {
       const q = find.value.trim(), found = q ? units.filter(u => matchesEquipment(u, q)) : units;
@@ -136,4 +138,9 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
     body.replaceChildren(node('h3', 'Test ' + name), node('p', 'Tap each one that passes. If one does not, fix it first.', 'sh-note'), ...rows, photo, go, said, press('Back', () => list(), 'sh-shelf-alt')); paint(); d.scrollTop = 0; body.scrollTop = 0;
   }
   await load();
+  if (!data || !start) return;
+  if (KINDS.includes(start.add)) return void pick(start.add);
+  const u = data.ready.find(r => r.key === start.unit), card = u && [...body.querySelectorAll('[data-sh-shelf]')].find(n => n.dataset.shShelf === u.key);
+  if (card) { (start.act === 'off' ? off : who)(card, u); card.scrollIntoView({block: 'center'}); }
+  else if (start.unit) say('That unit is not on the shelf any more.');
 }

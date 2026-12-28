@@ -17,6 +17,7 @@
 .tm-stop{background:#2a1d10;border-color:#d58a3b;color:#ffd7a8}
 .tm-pick{text-align:left;font-size:22px}
 .tm-small{min-height:48px;padding:8px 14px;border-radius:10px;border:1px solid #627a90;background:#1b2b3e;color:#f2f6fb;font:700 16px/1.2 system-ui;cursor:pointer}
+.tm-small[aria-pressed=true]{background:#2a5fc4;border-color:#7fb0ff;color:#fff}
 .tm-back{background:transparent}
 .tm-card{border:1px solid #36485e;border-radius:14px;padding:14px;margin:14px 0;background:#152233}
 .tm-card h2{margin:0 0 6px;font:800 21px/1.25 system-ui}

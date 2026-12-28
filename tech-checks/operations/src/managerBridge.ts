@@ -40,7 +40,7 @@ export type ManagerSnapshot = {
   shelf: ManagerShelf | null;
 };
 export const shelfKinds = ['Sniper', 'Ranger', 'Spotter', 'Solar Spotter'] as const;
-export type ManagerShelfUnit = {type: string; tag: string; by: string; at: string | null; photo: string};
+export type ManagerShelfUnit = {key: string; type: string; tag: string; by: string; at: string | null; photo: string};
 /** `want` is how many of each kind should be ready: one per Service truck. */
 export type ManagerShelf = {want: number; units: ManagerShelfUnit[]};
 /** The truck restart: what each truck held before it was cleared, what its tech counted, and what it holds now. */
@@ -227,7 +227,7 @@ function parseRestart(value: unknown): ManagerRestart | null {
 
 function parseShelf(value: unknown): ManagerShelf | null {
   if (!record(value) || !Array.isArray(value.units)) return null;
-  return {want: Math.max(1, Math.min(50, count(value.want))), units: list(value.units, 200).filter(record).map(row => ({type: text(row.type, 30), tag: text(row.tag, 40), by: text(row.by, 80), at: time(row.at),
+  return {want: Math.max(1, Math.min(50, count(value.want))), units: list(value.units, 200).filter(record).map(row => ({key: text(row.key, 120), type: text(row.type, 30), tag: text(row.tag, 40), by: text(row.by, 80), at: time(row.at),
     photo: typeof row.photo === 'string' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{64}\.jpg$/i.test(row.photo) ? row.photo : ''})).filter(u => u.tag && (shelfKinds as readonly string[]).includes(u.type))};
 }
 /** Ready units that count toward the goal, never more than the goal for a kind. */
