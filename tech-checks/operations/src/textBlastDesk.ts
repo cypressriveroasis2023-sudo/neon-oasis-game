@@ -2,7 +2,7 @@
 // the Owner only. A send names a site and a person, never a phone number; the server reads the number from Watchful
 // or from the Stages call list it keeps.
 import {readParentAccessToken} from './cosPowerAlarms';
-import {parseOptouts, parsePeople, parseRecent, parseReplies, parseResults, parseSetup, type TextOptout, type TextPerson, type TextReplies, type TextResult, type TextSetup} from './textBlast';
+import {parseOptouts, parsePeople, parseRecent, parseReplies, parseResults, parseSetup, providerDiagnosticLines, type TextOptout, type TextPerson, type TextReplies, type TextResult, type TextSetup} from './textBlast';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-text-blast';
 export type TextAnswer<T> = {ok: true; data: T} | {ok: false; error: string; status: number};
@@ -49,4 +49,12 @@ export async function textReplies(action: 'replies' | 'replies_on' | 'replies_of
   if (!r.ok) return r;
   const data = parseReplies((r.data as {replies?: unknown}).replies);
   return data ? {ok: true, data} : {ok: false, error: 'The replies came back in a shape COS does not know.', status: 200};
+}
+
+/** Owner-only read. Discard unverified response values, including provider error strings. */
+export async function readProviderDiagnostic():Promise<TextAnswer<string[]>> {
+  const r=await call({action:'reply_provider_diagnostic'}, 135000);
+  if(!r.ok)return {ok:false,error:r.status===401||r.status===403?'Owner sign-in is required.':'Provider diagnostic could not be read.',status:r.status};
+  const lines=providerDiagnosticLines(r.data);
+  return lines?{ok:true,data:lines}:{ok:false,error:'Provider diagnostic returned an unrecognized result.',status:200};
 }

@@ -112,3 +112,17 @@ test('the reply list: null where the server has no reply reading, and each reply
   // Turned off: nothing claims to be proven.
   assert.equal(parseReplies(fx.replies({settings: {enabled: false}})).proven, false);
 });
+
+test('provider diagnostic shows only fixed structural fields and safe numeric counts', async()=>{
+ const {providerDiagnosticLines}=await import('../src/textBlast.ts');
+ const {providerListShape}=await import('../../supabase/functions/cos-text-blast/rules.ts');
+ const raw={items:[],secret:'PRIVATE',cursor:null};
+ const result={ok:true,diagnosticOnly:true,exactOfficeTargetVerified:false,webhooks:{stop:'explicit_end',pages:[{status:200,summary:providerListShape(raw,'webhooks','',null)}]},subscriptions:{stop:'missing_cursor',pages:[{status:200,summary:providerListShape({},'subscriptions','',null)}]}};
+ const lines=providerDiagnosticLines(result);
+ assert.ok(lines.some(l=>l.includes('items=array')));
+ assert.ok(lines.some(l=>l.includes('Cursor absent; list not proven complete')));
+ assert.doesNotMatch(lines.join(' '),/PRIVATE|secret/);
+ assert.equal(providerDiagnosticLines({...result,diagnosticOnly:false}),null);
+ assert.equal(providerDiagnosticLines({...result,webhooks:{...result.webhooks,stop:'PRIVATE_URL'}}),null);
+ const malformed=structuredClone(result);malformed.webhooks.pages[0].summary.shape.items='https://private.invalid';assert.equal(providerDiagnosticLines(malformed),null);
+});

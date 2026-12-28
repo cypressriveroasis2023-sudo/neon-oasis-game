@@ -9,11 +9,11 @@ import './ownerReportDesk.css';
 import './textBlastDesk.css';
 import StaffTextReminders from './StaffTextReminders';
 import {cosTime} from './cosTime';
-import {readTextPeople, readTextSetup, sendTestText, sendTexts, setTextOptout, textReplies} from './textBlastDesk';
+import {readTextPeople, readTextSetup, sendTestText, sendTexts, setTextOptout, textReplies, readProviderDiagnostic} from './textBlastDesk';
 import {MAX_SITES, TEXT_MAX, finalText, findSites, repliesStatus, replyLines, resultLine, sendPlan, stateWords, textProblem, textable, type Picked, type TextPerson, type TextReplies, type TextResult, type TextSetup} from './textBlast';
 
-export type TextReads = {setup: typeof readTextSetup; people: typeof readTextPeople; send: typeof sendTexts; optout: typeof setTextOptout; test: typeof sendTestText; replies?: typeof textReplies};
-const REAL: TextReads = {setup: readTextSetup, people: readTextPeople, send: sendTexts, optout: setTextOptout, test: sendTestText, replies: textReplies};
+export type TextReads = {setup: typeof readTextSetup; people: typeof readTextPeople; send: typeof sendTexts; optout: typeof setTextOptout; test: typeof sendTestText; replies?: typeof textReplies; diagnostic?: typeof readProviderDiagnostic};
+const REAL: TextReads = {setup: readTextSetup, people: readTextPeople, send: sendTexts, optout: setTextOptout, test: sendTestText, replies: textReplies, diagnostic: readProviderDiagnostic};
 const newId = () => crypto.randomUUID();
 
 export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; reads?: TextReads}) {
@@ -38,6 +38,9 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
   const [replyArm, setReplyArm] = useState(false);
   const [replyBusy, setReplyBusy] = useState(false);
   const [replySay, setReplySay] = useState('');
+  const [diagnosticBusy,setDiagnosticBusy]=useState(false);
+  const [diagnosticResult,setDiagnosticResult]=useState<string[]|null>(null);
+  const [diagnosticProblem,setDiagnosticProblem]=useState('');
   const request = useRef(newId());   // one id per message and list: a retry after a lost answer cannot text anyone twice
 
   const load = useCallback(async () => {
@@ -115,6 +118,16 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
     if (action === 'replies_on') setReplySay('Reply reading is on. Send yourself a practice text and answer it to prove it.');
     if (action === 'replies_off') setReplySay('Reply reading is off.');
   };
+  const diagnose=async()=>{
+    if(!owner||!reads.diagnostic||diagnosticBusy)return;
+    setDiagnosticBusy(true);setDiagnosticResult(null);setDiagnosticProblem('');
+    try{
+      const r=await reads.diagnostic();
+      if(r.ok)setDiagnosticResult(r.data);
+      else setDiagnosticProblem('Read failed. No texting settings were changed.');
+    }catch{setDiagnosticProblem('Read failed. No texting settings were changed.');}
+    finally{setDiagnosticBusy(false);}
+  };
   const addOff = async () => { if (await setOff({on: true, phone: offNumber, label: 'Typed in'})) { setOffNumber(''); setOffSay('Off the list.'); } };
 
   if (!owner) return <section className='ord' aria-label='Text customers'><p className='ord-quiet' role='status'>Text customers is for the owner sign-in.</p></section>;
@@ -134,6 +147,13 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
     </header>
 
     <StaffTextReminders/>
+    {reads.diagnostic && <section className='ord-card' aria-label='Dialpad provider diagnostic'>
+      <h3>Dialpad reply diagnostic</h3>
+      <p className='ord-note'>Read-only: checks callback and SMS subscription lists. Does not send texts, enable replies, or change any settings.</p>
+      <button type='button' className='secondary' disabled={diagnosticBusy} onClick={()=>void diagnose()}>{diagnosticBusy?'Reading provider lists…':'Check Dialpad reply connection'}</button>
+      {diagnosticProblem&&<p className='ord-problem' role='alert'>{diagnosticProblem}</p>}
+      {diagnosticResult&&<details open><summary>Read-only result (not proof of messaging)</summary><ul className='ord-lines'>{diagnosticResult.map((line,i)=><li key={i}>{line}</li>)}</ul></details>}
+    </section>}
     {setup && <ul className='ord-list'>
       <li className='ord-card' data-section='message'>
         <h3>1. The message</h3>

@@ -32,6 +32,7 @@ async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true
       const b=request.postDataJSON();state.calls.push(b);
       if(request.headers().authorization!=='Bearer synthetic-test-only')return route.fulfill({status:401,headers,json:{error:'Sign in to COS to continue.'}});
       const optouts=()=>[...state.off].map(h=>({hash:h,last4:h===H('b')?'0102':h===H('d')?'0104':'0142',label:h===H('b')?'Ray Example \u00b7 Sample Landing':'Typed in',reason:'Asked to be taken off',by:'Synthetic Owner',at:'2026-12-20T16:00:00Z'}));
+      if(b.action==='reply_provider_diagnostic')return route.fulfill({status:over.diagnosticStatus??200,headers,json:over.diagnosticAnswer??{ok:true,diagnosticOnly:true,exactOfficeTargetVerified:false,webhooks:{stop:'missing_cursor',pages:[]},subscriptions:{stop:'http_error',pages:[{status:403}]}}});
       if(b.action==='setup')return route.fulfill({headers,json:setup({optouts:optouts(),...over})});
       if(b.action==='contacts'){const all={...people(),...more},out={};for(const s of b.sites)if(all[s])out[s]=all[s].map(p=>({...p,off:!!p.hash&&state.off.has(p.hash)}));return route.fulfill({headers,json:{ok:true,contacts:out}});}
       if(b.action==='optout'){const h=b.hash||H('f');b.on?state.off.add(h):state.off.delete(h);return route.fulfill({headers,json:{ok:true,hash:h,off:b.on,optouts:optouts()}});}
@@ -386,4 +387,29 @@ test('owner-only test welcome requires a separate confirmation and keeps ordinar
  await panel.getByRole('button',{name:'Confirm owner-only test welcome'}).click();await expect(panel.locator('.tbd-say')).toHaveText('Accepted by Dialpad');
  const calls=state.staff.filter(c=>c.action==='test_welcome');expect(calls).toHaveLength(1);expect(Object.keys(calls[0]).sort()).toEqual(['action','request']);expect(state.staff.filter(c=>c.action==='send')).toEqual([]);expect(state.calls.filter(c=>c.action==='send')).toEqual([]);expect(state.errors).toEqual([]);
  await fits(app);
+});
+
+test('owner provider diagnostic is explicit, read-only, and reports incomplete lists without enabling or sending',async({page})=>{
+ const {app,state}=await mount(page);
+ const region=app.getByRole('region',{name:'Dialpad provider diagnostic'});
+ await expect(region).toContainText('Does not send texts');
+ expect(state.calls.filter(c=>c.action==='reply_provider_diagnostic')).toHaveLength(0);
+ await region.getByRole('button',{name:'Check Dialpad reply connection'}).click();
+ await expect(region).toContainText('Cursor absent; list not proven complete');
+ await expect(region).toContainText('HTTP 403');
+ expect(state.calls.filter(c=>c.action!=='setup')).toEqual([{action:'reply_provider_diagnostic'}]);
+ expect(state.staff).toHaveLength(0);
+});
+test('owner provider diagnostic fails closed on unrecognized provider response',async({page})=>{
+ const {app,state}=await mount(page,{over:{diagnosticAnswer:{ok:true,diagnosticOnly:false,secret:'PRIVATE_PROVIDER_RESPONSE'}}});
+ const region=app.getByRole('region',{name:'Dialpad provider diagnostic'});
+ await region.getByRole('button',{name:'Check Dialpad reply connection'}).click();
+ await expect(region.getByRole('alert')).toContainText('Read failed');
+ await expect(region).not.toContainText('PRIVATE_PROVIDER_RESPONSE');
+ expect(state.calls.filter(c=>c.action!=='setup')).toEqual([{action:'reply_provider_diagnostic'}]);
+});
+test('IT cannot invoke or see provider diagnostic',async({page})=>{
+ const {app,state}=await mount(page,{role:'it',expectRegion:false});
+ await expect(app.getByRole('region',{name:'Dialpad provider diagnostic'})).toHaveCount(0);
+ expect(state.calls).toEqual([]);
 });
