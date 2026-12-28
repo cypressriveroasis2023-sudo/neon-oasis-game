@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mergePulses,pulseAnswer,pulseUnit,readPulse,FRAME_TTL,PULSE_TTL} from '../src/cameraPulse.ts';
 import * as edgeHelper from '../../supabase/functions/cos-camera-pulse/renewal.ts';
 // tsx loads Deno files outside this ESM package through its CommonJS bridge.
-const {frameClaimSeconds}=edgeHelper.default ?? edgeHelper;
+const {frameClaimSeconds,noAnswer}=edgeHelper.default ?? edgeHelper;
 const now=Date.parse('2026-12-18T16:30:00Z');
 const iso=(offset=0)=>new Date(now+offset).toISOString();
 const row={id:81,unit:'TEST 121',pid:'121',ip:'203.0.113.11',port:1400,at:iso(),direct:true,frameAt:iso(),star:'offline',misses:0};
@@ -99,4 +99,11 @@ test('no direct answer and the board\'s Star4Live offline reads Down, not Unknow
   assert.equal(pulseUnit(fresh,[{...cam,st:1}],map(off),now).unit.vd,'unknown');
   // The pulse's own Star4Live answer keeps the two-miss rule.
   assert.equal(pulseUnit(fresh,[{...cam,st:0}],map({...off,star:'offline'}),now).unit.vd,'unknown');
+});
+
+test('a site router saying nothing is at the camera address is a miss; a fault on the COS side is not',()=>{
+  for(const text of ['Connection refused (os error 111)','Connection timed out (os error 110)','No route to host (os error 113)','Host is unreachable'])
+    assert.equal(noAnswer(new Error(text)),true,text);
+  for(const text of ['Network is unreachable (os error 101)','Too many open files (os error 24)','Permission denied','operation canceled',''])
+    assert.equal(noAnswer(new Error(text)),false,text);
 });

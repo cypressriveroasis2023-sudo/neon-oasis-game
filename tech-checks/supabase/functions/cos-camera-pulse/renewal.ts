@@ -9,3 +9,10 @@ export function frameClaimSeconds(prior: string | null, manual: boolean, now: nu
   if (!Number.isFinite(taken) || taken > now) return 270;
   return now - taken < 165_000 ? null : 165;
 }
+
+// James, 28 Dec 2026 (Spotter 222: "If it's firm it's down"): "No route to host" is the site's router answering that
+// nothing is there at the camera's address, so it is a miss like a refusal or a timeout. "Network is unreachable" is
+// COS's own side and is still never a miss. Down still needs two misses in a row and Star4Live offline.
+export function noAnswer(error: unknown): boolean {
+  return /connection refused|timed out|no route to host|host is unreachable/i.test(String(error));
+}

@@ -2,7 +2,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { crypto } from 'jsr:@std/crypto@1';
 import { publicHost, starBySerial, starQuery, unitKey } from '../cos-camera-recheck/recheck.ts';
-import { frameClaimSeconds } from './renewal.ts';
+import { frameClaimSeconds, noAnswer } from './renewal.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -98,7 +98,9 @@ async function direct(t:Target):Promise<boolean|null> {
     })]);
   } catch(e) {
     // Never turn an internal execution or routing failure into evidence of an outage.
-    return ac.signal.aborted || /connection refused|timed out/i.test(String(e)) ? false : null;
+    if(ac.signal.aborted || noAnswer(e)) return false;
+    console.warn('pulse check not classified',t.id,String((e as Error)?.name||'Error').slice(0,40));
+    return null;
   } finally { clearTimeout(timer); }
 }
 // James, 18 Dec 2026 ("Fix it all"): signing in to Star4Live every minute came back with no complete list on about
