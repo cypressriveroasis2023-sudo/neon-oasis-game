@@ -157,6 +157,8 @@ export async function mount(page, fixture = {manager: manager()}, feed = report)
 export const inBoard = (host, fn, value) => host.evaluate((element, [source, input]) => (0, eval)('(' + source + ')')(element.cosBoardRoot, input), [fn.toString(), value]);
 export const seen = (host, id) => inBoard(host, (root, key) => { const node = root.getElementById(key); return Boolean(node) && !node.hidden && node.getClientRects().length > 0; }, id);
 export const textOf = (host, id) => inBoard(host, (root, key) => root.getElementById(key)?.textContent ?? null, id);
+/** The Manager tab opens on what needs him; every other box is one press away under Records and tools. */
+export const record = (host, key) => inBoard(host, (root, wanted) => { const b = root.querySelector('#mgToday [data-rec="' + wanted + '"]'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); }, key);
 export const press = async (host, scope, label) => expect(await inBoard(host, (root, [inside, wanted]) => {
   const button = [...root.querySelectorAll(inside + ' button, ' + inside + ' a')].find(item => item.textContent.trim() === wanted && !item.disabled);
   button?.click(); return Boolean(button);

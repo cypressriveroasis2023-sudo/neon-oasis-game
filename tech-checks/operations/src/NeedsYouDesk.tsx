@@ -4,31 +4,13 @@
 // Phone: one column of big cards. Desk: two columns.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import './needsYouDesk.css';
-import {listHolidays} from './holidayCal';
-import {readCases} from './investigations/client';
-import {ManagerError, readManager, requestBoardView} from './managerBridge';
-import {readFixList} from './fixList';
-import {readDesk} from './workDesk';
-import {textReplies} from './textBlastDesk';
+import {readNeedSources} from './needSources';
+import {requestBoardView} from './managerBridge';
 import {workspaceHash} from './workspaceNavigation';
 import {boardCount, needList, type NeedGo, type NeedItem, type NeedList, type NeedSources} from './needsYou';
 
 const TONE_WORD: Record<NeedItem['tone'], string> = {bad: 'Now', warn: 'Today', info: 'Good to know'};
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', {timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit'});
-
-/** Every read at once; one that fails is null (named on the screen), one this sign-in is not offered is undefined. */
-export async function readNeedSources(): Promise<NeedSources> {
-  const [holidays, cases, manager, fix, desk, replies] = await Promise.all([
-    listHolidays().then(r => r.ok ? r.data : null, () => null),
-    readCases({action: 'list'}).then(list => list, () => null),
-    readManager().then(s => s, (e: unknown) => e instanceof ManagerError && e.gone ? undefined : null),
-    readFixList().then(r => r.holds ? r.holds.length : null, () => null),
-    readDesk().catch(() => null),
-    // Text replies: a server without reply reading answers 400 to the question, which means "not offered", not "unread".
-    textReplies('replies').then(r => r.ok ? {open: r.data.open} : r.status === 400 || r.status === 404 ? undefined : null, () => null),
-  ]);
-  return {board: boardCount(), holidays, cases, manager, fixHolds: fix, desk, replies};
-}
 
 export default function NeedsYouDesk({owner, navigate, read = readNeedSources}: {owner: boolean; navigate: (workspace: string) => void; read?: () => Promise<NeedSources>}) {
   const [list, setList] = useState<NeedList | null>(null);
