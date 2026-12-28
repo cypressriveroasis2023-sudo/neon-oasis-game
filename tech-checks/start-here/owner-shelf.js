@@ -1,8 +1,8 @@
 // The Owner's own shelf (James, 28 Dec 2026: "Will I be able to add the shelf units myself? For my owner board?"). The Shelf stock
 // box in his manager view asks for it (COS_SHELF_OPEN); this opens IT's own shelf over the page: same tests, same photo, same
 // rules, with his name as the tester. When something changed, the box is told (COS_SHELF_CHANGED) and reads again.
-import {sheet} from './sheet.js?v=owner-shelf-20261228';
-import {shelfStock} from './shelf.js?v=owner-shelf-20261228';
+import {sheet} from './sheet.js?v=shelf-spots-20261228';
+import {shelfStock} from './shelf.js?v=shelf-spots-20261228';
 
 const context = () => window.TechCheckContext;
 const owner = () => {
@@ -14,7 +14,7 @@ const owner = () => {
 const open = () => Boolean(document.querySelector('dialog.sh-shelf[open]'));
 function ensureStyle() {
   if (document.querySelector('link[href*="start-here/style.css"]')) return;
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=owner-shelf-20261228', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=shelf-spots-20261228', import.meta.url).href; document.head.append(css);
 }
 // New install or Swap at a site is an ordinary handoff: the Owner's own handoff page opens with the unit in it.
 function startJob(unit, intent) {

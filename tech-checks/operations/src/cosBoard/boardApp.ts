@@ -17,7 +17,7 @@ import {makeScheduleView, SCHEDULE_CSS} from './boardSchedules';
 import {scheduleDuration} from './scheduleTimes';
 import {makeUnitPictures} from './boardPictures';
 import {managerStockPhone} from './managerStockPhone';
-import {MANAGER_PHONE_MEDIA, shelfTally} from '../managerBridge';
+import {MANAGER_PHONE_MEDIA, shelfRoom, shelfTally} from '../managerBridge';
 import {managerToday} from '../managerToday';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
@@ -750,7 +750,7 @@ const RESTART_CSS = `
 #mgShelfBox .shunit b{font-size:16px}#mgShelfBox .shunit small{display:block;font-size:13px;color:var(--tx2);overflow-wrap:anywhere}
 #mgShelfBox .shunit .mgshot{flex:none;width:64px;min-width:0;margin:0;padding:0;overflow:hidden}#mgShelfBox .shunit .mgshot img{width:64px;height:64px;object-fit:cover;border-radius:8px}#mgShelfBox .shunit .mgshot span{display:none}
 #mgShelfBox h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#mgShelfBox .shadd,#mgShelfBox .shgo{border:0;border-radius:10px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font-family:inherit;font-size:15px;font-weight:800;padding:10px 14px;min-height:44px;cursor:pointer}#mgShelfBox .shadd{margin-left:auto}#mgShelfBox .shacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#mgShelfBox .shacts button{min-height:44px;margin:0}
-#mgShelfBox .shempty{margin-top:8px;padding:12px;border:2px dashed rgba(127,176,255,.4);border-radius:10px;text-align:center;color:var(--tx2);font-size:14px}
+#mgShelfBox .shhint{margin:10px 0 6px;font-size:14px;color:var(--tx2)}#mgShelfBox .shopen{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px}#mgShelfBox .shspot{display:grid;place-items:center;box-sizing:border-box;width:100%;min-width:0;min-height:44px;margin:0;padding:0;border:2px dashed rgba(127,176,255,.45);border-radius:10px;background:transparent;color:var(--tx2);font-family:inherit;font-size:15px;font-weight:700}#mgShelfBox button.shspot{cursor:pointer}
 `;
 const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + HOLIDAY_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
@@ -4032,7 +4032,7 @@ function rsShot(path,label,sig,part="restart"){ const s=MG.shots[path];
     MGK.photo(path).then(url=>{ MG.shots[path]={ url:url, at:Date.now() }; },()=>{ MG.shots[path]={ failed:true }; }).then(()=>{ if(S.view==="manager") mgDraw(part); }); }
   return h("span",{class:"mgshot wait",text: s && s.failed ? label+" not available" : "Loading…"});
 }
-/* IT's shelf: tested units ready to hand out, one column per kind, a dashed line for each one still wanted.
+/* IT's shelf: tested units ready to hand out, one column per kind, then its open spots by number (a tap adds a unit).
    Its buttons open IT's own shelf over the page (same tests, photo and rules), and the box reads again when something changed. */
 function mgShelfOpen(ask){
   MG.shelfSay="";
@@ -4045,11 +4045,12 @@ function mgShelf(d){
   return h("div",{class:"box",id:"mgShelfBox"},h("h3",{text:"Shelf stock"}),
     h("p",{class:"big",text:!t.ready ? "Nothing is on the shelf." : mgPlural(t.ready,"unit")+" ready on the shelf."+(t.short.length ? "" : " Every kind is stocked.")}),
     t.short.length ? h("p",{class:"shshort",text:"IT needs to get ready: "+t.short.map(k=>k.short+" "+k.type).join(", ")+"."}) : null,
-    h("div",{class:"shcols"},...t.kinds.map(k=>h("div",{class:"shcol","data-shelf":k.type},h("h4",null,k.type+" ",h("span",{class:k.short ? "low" : "full",text:k.units.length+" of "+d.shelf.want}),go("+ Add","Add a "+k.type,{add:k.type},"shadd")),
+    h("div",{class:"shcols"},...t.kinds.map(k=>h("div",{class:"shcol","data-shelf":k.type},h("h4",null,k.type+" ",h("span",{class:k.short ? "low" : "full",text:k.units.length+" of "+shelfRoom(k.units.length)}),go("+ Add","Add a "+k.type,{add:k.type},"shadd")),
       ...k.units.map(u=>h("div",{class:"shunit"},u.photo ? rsShot(u.photo,rsName(u),false,"shelf") : null,h("div",null,h("b",{text:rsName(u)}),h("small",{text:"Ready · tested by "+u.by+(u.at ? " "+mgWhen(u.at) : "")}),
         can && u.key ? h("div",{class:"shacts"},go("Transfer","Transfer "+rsName(u),{unit:u.key,act:"transfer"},"shgo"),go("Take off","Take "+rsName(u)+" off the shelf",{unit:u.key,act:"off"})) : null))),
-      ...Array.from({length:k.short},()=>h("div",{class:"shempty",text:"Empty"}))))),
-    h("p",{class:"note",text:"Tested units IT can hand to a tech. The goal is "+d.shelf.want+" of each kind, one per Service truck."+(can ? " You and IT can both add, transfer and take off." : " IT adds, transfers and takes off in Tech Check.")}),
+      h("p",{class:"shhint",text:can ? "Open spots. Tap one to add." : "Open spots"}),
+      h("div",{class:"shopen"},...Array.from({length:shelfRoom(k.units.length)-k.units.length},(_,i)=>{ const n=k.units.length+i+1; return go(String(n),"Open "+k.type+" spot "+n+", add a unit",{add:k.type},"shspot") || h("span",{class:"shspot",text:String(n)}); }))))),
+    h("p",{class:"note",text:"Tested units IT can hand to a tech. Keep at least "+d.shelf.want+" of each kind. There is room for 20 or more."+(can ? " You and IT can both add, transfer and take off." : " IT adds, transfers and takes off in Tech Check.")}),
     MG.shelfSay ? h("p",{role:"alert",class:"shshort",text:MG.shelfSay}) : null);
 }
 function mgRestart(d){

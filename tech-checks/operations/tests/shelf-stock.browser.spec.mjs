@@ -15,7 +15,11 @@ async function shelve(page, tag = '001', type = 'Sniper') {
 test('IT tests a unit once, shelves it, and one tap plus a name sends it to the tech', async ({page}) => {
   f = await mountTransfers(page, {role: 'it', shelfStock: true}); await start(page);
   await expect(page.locator('[data-sh-tile="shelf"]')).toContainText('0 ready · short on Sniper, Ranger, Spotter, Solar Spotter');
-  await page.locator('[data-sh-tile="shelf"]').click(); await expect(box(page).locator('[data-sh-kind]')).toHaveCount(4); await expect(box(page).locator('[data-sh-kind="Sniper"]')).toContainText('0 of 2');
+  await page.locator('[data-sh-tile="shelf"]').click(); await expect(box(page).locator('[data-sh-kind]')).toHaveCount(4); await expect(box(page).locator('[data-sh-kind="Sniper"]')).toContainText('0 of 20');
+  // James, 28 Dec 2026: at least 2 of each, and 20 open spots for each. An open spot is a way in.
+  await expect(box(page).locator('[data-sh-kind="Ranger"]')).toContainText('Add 2 more to have at least 2.'); await expect(box(page).locator('.sh-shelf-spot')).toHaveCount(80);
+  await box(page).getByRole('button', {name: 'Open Ranger spot 20, add a unit'}).click(); await expect(box(page)).toContainText('Which Ranger are you adding?'); await box(page).getByRole('button', {name: 'Back'}).click();
+  expect(await box(page).evaluate(d => d.scrollWidth <= d.clientWidth + 1)).toBe(true);
   if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-empty.png'});
   await box(page).getByRole('button', {name: 'Close'}).click();
   await shelve(page);
@@ -31,7 +35,7 @@ test('IT tests a unit once, shelves it, and one tap plus a name sends it to the 
   for (let i = 2; i < 7; i++) await tests.nth(i).click();
   await expect(put).toBeDisabled(); await box(page).getByLabel('Photo of Sniper 001').setInputFiles(png); await expect(put).toBeEnabled();
   await put.click(); await expect(box(page)).toContainText('Sniper 001 is on the shelf, ready to hand out.');
-  const sniper = box(page).locator('[data-sh-kind="Sniper"]'); await expect(sniper).toContainText('1 of 2'); await expect(sniper).toContainText('Sniper 001'); await expect(sniper.locator('.sh-shelf-empty')).toHaveCount(1);
+  const sniper = box(page).locator('[data-sh-kind="Sniper"]'); await expect(sniper).toContainText('1 of 20'); await expect(sniper).toContainText('Sniper 001'); await expect(sniper.locator('.sh-shelf-spot')).toHaveCount(19); await expect(box(page).getByRole('button', {name: 'Add another Sniper'})).toBeVisible();
   if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-list.png'});
   await box(page).getByRole('button', {name: 'Transfer', exact: true}).click();
   if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-who.png'});
@@ -96,7 +100,7 @@ test('Sniper 2- and Sniper 4- units go on the shelf as Snipers, and never pass f
   await expect(box(page)).toContainText('Is video / recording from every camera working on Sniper 2-344?'); await expect(box(page)).not.toContainText('both bullet');
   const tests = box(page).locator('[data-field]'); for (let i = 0; i < await tests.count(); i++) await tests.nth(i).click();
   await box(page).getByLabel('Photo of Sniper 2-344').setInputFiles(png); await box(page).getByRole('button', {name: 'Put it on the shelf'}).click();
-  await expect(box(page).locator('[data-sh-kind="Sniper"]')).toContainText('1 of 2'); await expect(box(page).locator('[data-sh-shelf="sniper_2:344"]')).toContainText('Sniper 2-344');
+  await expect(box(page).locator('[data-sh-kind="Sniper"]')).toContainText('1 of 20'); await expect(box(page).locator('[data-sh-shelf="sniper_2:344"]')).toContainText('Sniper 2-344');
   if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/sniper-on-shelf.png'});
   await box(page).getByRole('button', {name: 'Transfer', exact: true}).click(); await box(page).getByRole('button', {name: 'Synthetic Service', exact: true}).click();
   await expect(box(page)).toContainText('Sniper 2-344 is on its way to Synthetic Service.');
@@ -104,4 +108,22 @@ test('Sniper 2- and Sniper 4- units go on the shelf as Snipers, and never pass f
   // The equipment list itself is as it was: the camera checks read it.
   expect((await f.db.query("select canonical_family c, unit_tag t from equipment_master where equipment_key='sniper_2:344'")).rows[0]).toEqual({c: 'Sniper 2', t: '344'});
   expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
+});
+
+test('a full shelf keeps growing: twenty units still leave five open spots', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: true}); await start(page);
+  const rule = await page.evaluate(async () => { const m = await import('/tech-checks/start-here/shelf.js'); return [[0, 1, 19, 20, 23, 25].map(m.shelfRoom), [0, 1, 2, 3].map(n => m.shelfWant(Array(n)))]; });
+  expect(rule).toEqual([[20, 20, 20, 25, 25, 30], [2, 2, 2, 3]]);
+});
+// James, 28 Dec 2026, photo of a unit labelled HD253: "it's a solar/110 unit. How do I add this here?" It was only on the Spotter list.
+test('a hybrid is on the Solar Spotter list too, and HD253 finds it from any list', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: true}); await start(page);
+  await f.db.exec("insert into equipment_master values('mhelp:253','253','Spotter HD','Spotter','Spotter','Spotter 253 - SOLAR COMPATIBLE','shop',now()),('spotter:096','096','Spotter','Spotter','Spotter','Spotter 096','shop',now())");
+  await page.locator('[data-sh-tile="shelf"]').click(); await box(page).getByRole('button', {name: 'Add a Solar Spotter'}).click();
+  await expect(box(page)).toContainText('Hybrids, solar or 110. They go on the Spotter shelf:');
+  await expect(box(page).getByRole('button', {name: 'Spotter 253', exact: true})).toBeVisible(); await expect(box(page).getByRole('button', {name: 'Spotter 096', exact: true})).toHaveCount(0);
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-hybrid-' + page.viewportSize().width + '.png'});
+  await box(page).getByRole('button', {name: 'Back'}).click(); await box(page).getByRole('button', {name: 'Add a Ranger'}).click();
+  await box(page).getByLabel('Find a unit to test').fill('HD253'); await expect(box(page)).toContainText('Same number, another kind:');
+  await box(page).getByRole('button', {name: 'Spotter 253', exact: true}).click(); await expect(box(page)).toContainText('Test Spotter 253');
 });

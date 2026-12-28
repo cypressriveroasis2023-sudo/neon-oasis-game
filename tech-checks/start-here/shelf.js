@@ -10,8 +10,11 @@ const BUCKET = 'techcheck-transfer-evidence', SKIP = ['delivery_batteries_charge
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 const press = (text, run, cls) => { const b = node('button', text, cls); b.type = 'button'; b.onclick = run; return b; };
 const day = t => new Date(t).toLocaleDateString('en-US', {timeZone: 'America/Chicago', month: 'short', day: 'numeric'});
-// One ready unit of each kind per truck is the goal: a swap never waits on a test.
-export function shelfShort(ready, techs) { return KINDS.map(type => ({type, have: ready.filter(r => r.type === type).length, want: Math.max(1, techs.length)})).filter(k => k.have < k.want); }
+// At least two ready units of each kind (more with more trucks), and room for twenty (James, 28 Dec 2026). Past twenty it keeps five open.
+export const LEAST = 2, SPOTS = 20;
+export const shelfWant = techs => Math.max(LEAST, techs.length);
+export const shelfRoom = have => Math.max(SPOTS, have + 5 - have % 5);
+export function shelfShort(ready, techs) { return KINDS.map(type => ({type, have: ready.filter(r => r.type === type).length, want: shelfWant(techs)})).filter(k => k.have < k.want); }
 export function shelfTests(unit) {
   return window.TechCheckRules.itChecklist({equipment_type: unit.workflow_type, purpose: 'BACKUP', unit_tag: unit.unit_tag, required_battery_count: 0}, 1)
     .filter(s => s.kind === 'bool' && !SKIP.includes(s.field))
@@ -60,24 +63,25 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
     list(note);
   }
   // The shelf itself (James, 28 Dec 2026: "a shelf page that actually shows Victor his shelf", add to it and take from it):
-  // one shelf per kind, a box for every unit on it, an empty box for every one still wanted.
-  function list(note) {
-    const want = Math.max(1, data.techs.length), total = data.ready.length;
+  // one shelf per kind, a box for every unit on it, then its open spots by number. A tap on an open spot adds a unit.
+  function list(note, more) {
+    const want = shelfWant(data.techs), total = data.ready.length;
     const top = node('p', total === 1 ? '1 unit on the shelf' : total + ' units on the shelf', 'sh-shelf-total');
     const rows = KINDS.map(type => {
       const on = data.ready.filter(r => r.type === type), row = node('section', '', 'sh-shelf-row'), head = node('div', '', 'sh-shelf-head'), units = node('div', '', 'sh-shelf-units');
       row.dataset.shKind = type; row.setAttribute('aria-label', type + ' shelf');
-      const count = node('span', on.length + ' of ' + want, 'sh-shelf-count'); count.dataset.full = String(on.length >= want);
+      const room = shelfRoom(on.length), count = node('span', on.length + ' of ' + room, 'sh-shelf-count'), open = node('div', '', 'sh-shelf-open'); count.dataset.full = String(on.length >= want);
       head.append(node('h3', type), count, press('+ Add', () => void pick(type), 'sh-shelf-add')); head.lastChild.setAttribute('aria-label', 'Add a ' + type);
-      units.append(...on.map(unitBox), ...Array.from({length: Math.max(0, want - on.length)}, () => node('div', 'Empty', 'sh-shelf-empty')));
-      row.append(head, units); return row;
+      units.append(...on.map(unitBox));
+      open.append(...Array.from({length: room - on.length}, (_, i) => { const n = on.length + i + 1, b = press(String(n), () => void pick(type), 'sh-shelf-spot'); b.setAttribute('aria-label', 'Open ' + type + ' spot ' + n + ', add a unit'); return b; }));
+      row.append(head, ...(on.length < want ? [node('p', 'Add ' + (want - on.length) + ' more to have at least ' + want + '.', 'sh-shelf-low')] : []), ...(on.length ? [units] : []), node('p', 'Open spots. Tap one to add a ' + type + '.', 'sh-shelf-hint'), open); return row;
     });
-    body.replaceChildren(top, ...rows);
+    body.replaceChildren(...(more ? [press('Add another ' + more, () => void pick(more), 'sh-shelf-go')] : []), top, ...rows);
     if (note) say(note);
   }
   function unitBox(u) {
     const card = node('div', '', 'sh-shelf-unit'), img = node('img'); card.dataset.shShelf = u.key;
-    img.alt = ''; img.hidden = true; img.onerror = () => { img.hidden = true; }; client.photo(u.photo).then(url => { if (url) { img.src = url; img.hidden = false; } }, () => {});
+    img.alt = ''; img.loading = 'lazy'; img.hidden = true; img.onerror = () => { img.hidden = true; }; client.photo(u.photo).then(url => { if (url) { img.src = url; img.hidden = false; } }, () => {});
     const words = node('div', '', 'sh-shelf-words'); words.append(node('strong', u.type + ' ' + u.tag), node('span', 'Ready', 'sh-shelf-ready'), node('small', 'Tested by ' + u.tested_by + ' \u00b7 ' + day(u.tested_at)));
     const face = node('div', '', 'sh-shelf-face'), acts = node('div', '', 'sh-shelf-acts'); face.append(img, words);
     acts.append(press('Transfer', () => who(card, u), 'sh-shelf-go'), press('Take off', () => off(card, u), 'sh-shelf-alt')); card.append(face, acts);
@@ -101,19 +105,27 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
   async function pick(type) {
     const saved = await deviceDraft(draftKey).catch(() => null);
     body.replaceChildren(node('p', 'Reading the shop units\u2026', 'sh-note'));
-    let units;
-    try { units = (await transferClient(context).read()).equipment.filter(e => e.family === type && equipmentEligible(e) && !data.ready.some(r => r.key === e.equipment_key)); }
+    // A hybrid (label HD253, "Spotter 253 - SOLAR COMPATIBLE") runs on solar or 110. Its record is a Spotter, so it is offered under
+    // Solar Spotter too, and a number typed on the wrong list still finds its unit (James, 28 Dec 2026).
+    let units, others, hybrids;
+    try {
+      const free = (await transferClient(context).read()).equipment.filter(e => KINDS.includes(e.family) && equipmentEligible(e) && !data.ready.some(r => r.key === e.equipment_key));
+      units = free.filter(e => e.family === type); others = free.filter(e => e.family !== type);
+      hybrids = type === 'Solar Spotter' ? others.filter(e => e.family === 'Spotter' && /\bsolar\b/i.test(e.unit_name || '')) : [];
+    }
     catch (e) { list(e.message); return; }
     const find = node('input', '', 'sh-input'); find.type = 'search'; find.placeholder = type === 'Sniper' ? 'Unit number, like 322 or 2-344' : 'Unit number, like 322'; find.setAttribute('aria-label', 'Find a unit to test');
     const hits = node('div', '', 'sh-shelf-hits');
     const paint = () => {
-      const q = find.value.trim(), found = q ? units.filter(u => matchesEquipment(u, q)) : units;
-      hits.replaceChildren(...found.map(u => press(u.family + ' ' + u.unit_tag, () => run(u), 'sh-shelf-alt')), ...(found.length ? [] : [node('p', q ? 'No free ' + type + ' in the shop with that number.' : 'No free ' + type + ' in the shop.', 'sh-note')]));
+      const q = find.value.trim().replace(/^hd[\s-]*(?=\d)/i, ''), found = q ? units.filter(u => matchesEquipment(u, q)) : units;
+      const also = q ? (/\d/.test(q) ? others.filter(u => matchesEquipment(u, q)) : []) : hybrids;
+      hits.replaceChildren(...found.map(u => press(u.family + ' ' + u.unit_tag, () => run(u), 'sh-shelf-alt')), ...(found.length || also.length ? [] : [node('p', q ? 'No free ' + type + ' in the shop with that number.' : 'No free ' + type + ' in the shop.', 'sh-note')]),
+        ...(also.length ? [node('p', q ? 'Same number, another kind:' : 'Hybrids, solar or 110. They go on the Spotter shelf:', 'sh-shelf-hint sh-shelf-also'), ...also.map(u => press(u.family + ' ' + u.unit_tag, () => run(u), 'sh-shelf-alt'))] : []));
     };
     find.oninput = paint;
     body.replaceChildren(node('h3', 'Which ' + type + ' are you adding?'), node('p', 'Free in the shop now. You test it next, then it goes on the shelf.', 'sh-note'));
-    const again = saved && units.find(u => u.equipment_key === saved.key);
-    units.sort((a, b) => String(a.unit_tag).localeCompare(String(b.unit_tag), 'en', {numeric: true}));
+    const again = saved && [...units, ...hybrids].find(u => u.equipment_key === saved.key);
+    for (const l of [units, others, hybrids]) l.sort((a, b) => String(a.unit_tag).localeCompare(String(b.unit_tag), 'en', {numeric: true}));
     if (again) body.append(press('Go on with ' + again.family + ' ' + again.unit_tag, () => run(again, saved), 'sh-shelf-go'));
     body.append(find, hits, press('Back', () => list(), 'sh-shelf-alt')); paint(); d.scrollTop = 0; body.scrollTop = 0;
   }
@@ -123,7 +135,7 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
     const keep = () => void deviceDraft(draftKey, s).catch(() => {}), said = node('p', '', 'sh-note'); said.setAttribute('role', 'status');
     const go = press('Put it on the shelf', async () => {
       go.disabled = true; said.textContent = 'Saving\u2026';
-      try { data = await client.put(s.id, s.key, s.checks, s.photo); await deviceDraft(draftKey, null, true).catch(() => {}); changed(); list(name + ' is on the shelf, ready to hand out.'); }
+      try { data = await client.put(s.id, s.key, s.checks, s.photo); await deviceDraft(draftKey, null, true).catch(() => {}); changed(); list(name + ' is on the shelf, ready to hand out.', u.family); }
       catch (e) { said.textContent = e.message; paint(); }
     }, 'sh-shelf-go');
     const rows = tests.map(t => { const b = press(t.label, () => { s.checks[t.field] = !s.checks[t.field]; keep(); paint(); }, 'sh-shelf-test'); b.dataset.field = t.field; return b; });

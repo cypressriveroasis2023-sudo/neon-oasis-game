@@ -227,9 +227,11 @@ function parseRestart(value: unknown): ManagerRestart | null {
 
 function parseShelf(value: unknown): ManagerShelf | null {
   if (!record(value) || !Array.isArray(value.units)) return null;
-  return {want: Math.max(1, Math.min(50, count(value.want))), units: list(value.units, 200).filter(record).map(row => ({key: text(row.key, 120), type: text(row.type, 30), tag: text(row.tag, 40), by: text(row.by, 80), at: time(row.at),
+  return {want: Math.max(2, Math.min(50, count(value.want))), units: list(value.units, 200).filter(record).map(row => ({key: text(row.key, 120), type: text(row.type, 30), tag: text(row.tag, 40), by: text(row.by, 80), at: time(row.at),
     photo: typeof row.photo === 'string' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{64}\.jpg$/i.test(row.photo) ? row.photo : ''})).filter(u => u.tag && (shelfKinds as readonly string[]).includes(u.type))};
 }
+/** Room on the shelf for one kind: twenty, and always some open past that (the same rule as start-here/shelf.js). */
+export const shelfRoom = (have: number) => Math.max(20, have + 5 - have % 5);
 /** Ready units that count toward the goal, never more than the goal for a kind. */
 export function shelfTally(shelf: ManagerShelf) {
   const kinds = shelfKinds.map(type => { const units = shelf.units.filter(u => u.type === type); return {type, units, short: Math.max(0, shelf.want - units.length)}; });
