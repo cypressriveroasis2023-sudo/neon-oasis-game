@@ -281,6 +281,8 @@ if (IT_DAILY_ONLY) {
     else if(data?.type==='COS_OPERATIONS_NAVIGATE' && data.route==='it' && current()) {phoneBoard=false;deskHandoff=true;clearFrame();root.replaceChildren();void open(value,++revision);window.scrollTo?.(0,0);}
     // Only Camera Health and sign-out leave this page; 'it' only switches the view inside it.
   });
+  // IT's Shelf tab on its COS opens a New install or Swap on IT's own desk (start-here/owner-shelf.js asks for it).
+  window.addEventListener('cos:it-open-desk',()=>{const value=scope();if(!value||!root)return;phoneBoard=false;deskHandoff=true;clearFrame();root.replaceChildren();void open(value,++revision);window.scrollTo?.(0,0);});
   let scheduled=false;
   new MutationObserver(()=>{if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;present();});}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style']});
   for(const name of ['techcheck:view-changed','pageshow','popstate','hashchange'])window.addEventListener(name,present);

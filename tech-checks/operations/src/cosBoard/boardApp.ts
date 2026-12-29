@@ -3837,6 +3837,18 @@ function mgLoad(fresh){
 }
 /* What the Owner is looking at, drawn again: the Manager tab, or the Shelf tab (its own area since 29 Dec 2026). */
 function mgSeen(part){ if(S.view==="manager") mgDraw(part); else if(S.view==="shelf" && (!part || part==="shelf")) shDraw(); }
+/* IT's own Shelf tab (James, 29 Dec 2026: "Is it set up on victors log in also?"). An IT sign-in has no manager read, so the
+   Tech Check page around this app reads the shelf alone (hooks.shelfOnly). The Owner's shelf still comes with his manager read. */
+const SHK = hooks && hooks.shelfOnly && typeof hooks.shelfOnly.read==="function" ? hooks.shelfOnly : null;
+const SH = { data:null, at:0, state:"idle" };
+const shOwn = () => Boolean(MG.on && MG.data && MG.data.shelf);
+const shData = () => shOwn() ? MG.data : (SH.data && SH.data.shelf ? SH.data : null);
+function shLoad(fresh){
+  if(!SHK || SH.state==="loading" || shOwn()) return;
+  SH.state="loading"; if(S.view==="shelf") shDraw();
+  SHK.read(!!fresh).then(d=>{ SH.data=d; SH.at=Date.now(); },()=>{}).then(()=>{ SH.state="ready"; shShow(); if(S.view==="shelf") shDraw(); });
+}
+const shReload = () => shOwn() ? mgLoad(true) : shLoad(true);
 function mgStart(){
   $("tabManager").addEventListener("click",()=>{
     if (matchMedia(MANAGER_PHONE_MEDIA).matches && hooks.onTechCheck) { hooks.onTechCheck(true); return; }
@@ -3845,8 +3857,9 @@ function mgStart(){
     for (const panel of $("viewManager").children) panel.hidden = panel.id === "mgBack";
     setView("manager");
   });
-  if(!MGK) return;
   $("tabShelf").addEventListener("click",()=>setView("shelf"));
+  shLoad(false);
+  if(!MGK) return;
   if(detail || hooks.startView==="manager" || (typeof MGK.wasKnown==="function" && MGK.wasKnown())) mgShow(true);
   mgLoad(false);
 }
@@ -4182,14 +4195,14 @@ const rsSims = list => list.length ? mgPlural(list.length,"SIM card")+": ending 
 function rsShot(path,label,sig,part="restart"){ const s=MG.shots[path];
   if(s && s.url && Date.now()-s.at<240000) return h("a",{class:"mgshot"+(sig?" sig":""),href:s.url,target:"_blank",rel:"noopener noreferrer"},h("img",{src:s.url,alt:label,loading:"lazy"}),h("span",{text:label}));
   if(!s || s.url){ MG.shots[path]={ wait:true };
-    MGK.photo(path).then(url=>{ MG.shots[path]={ url:url, at:Date.now() }; },()=>{ MG.shots[path]={ failed:true }; }).then(()=>mgSeen(part)); }
+    (part==="shelf" && !shOwn() && SHK ? SHK.photo : MGK.photo)(path).then(url=>{ MG.shots[path]={ url:url, at:Date.now() }; },()=>{ MG.shots[path]={ failed:true }; }).then(()=>mgSeen(part)); }
   return h("span",{class:"mgshot wait",text: s && s.failed ? label+" not available" : "Loading…"});
 }
 /* IT's shelf: tested units ready to hand out, one column per kind, then its open spots by number (a tap adds a unit).
    Its buttons open IT's own shelf over the page (same tests, photo and rules), and the box reads again when something changed. */
 function mgShelfOpen(ask){
   MG.shelfSay="";
-  MGK.shelf(ask,()=>mgLoad(true)).then(ok=>{ if(!ok){ MG.shelfSay="The shelf did not open. Close COS, open it again, and try once more."; mgSeen(); } });
+  (shOwn() ? MGK.shelf : SHK.open)(ask,()=>shReload()).then(ok=>{ if(!ok){ MG.shelfSay="The shelf did not open. Close COS, open it again, and try once more."; mgSeen(); } });
 }
 /* The shop's own rack, top to bottom, as its tape labels read (James's photo, 29 Dec 2026): Spotters, Solar Spotters, Snipers.
    The Rangers stand on the floor under it. Each kind is one row, its units standing on the beam. */
@@ -4197,7 +4210,7 @@ const SHRACK=["Spotter","Solar Spotter","Sniper","Ranger"];
 const shRack=kinds=>[...kinds].sort((a,b)=>SHRACK.indexOf(a.type)-SHRACK.indexOf(b.type));
 function mgShelf(d){
   if(!d.shelf) return null;
-  const can=typeof MGK.shelf==="function", go=(text,label,ask,cls)=>can ? h("button",{class:cls||"lk",type:"button","aria-label":label,onclick:()=>mgShelfOpen(ask)},text) : null;
+  const can=shOwn() ? typeof MGK.shelf==="function" : Boolean(SHK && typeof SHK.open==="function"), go=(text,label,ask,cls)=>can ? h("button",{class:cls||"lk",type:"button","aria-label":label,onclick:()=>mgShelfOpen(ask)},text) : null;
   const t=shelfTally(d.shelf);
   return h("div",{class:"box",id:"mgShelfBox"},h("h3",{text:"Shelf stock"}),
     h("p",{class:"big",text:!t.ready ? "Nothing is on the shelf." : mgPlural(t.ready,"unit")+" ready on the shelf."+(t.short.length ? "" : " Every kind is stocked.")}),
@@ -4209,13 +4222,14 @@ function mgShelf(d){
         can && u.key ? h("div",{class:"shacts"},go("Fixed. Test it","Fixed. Test "+rsName(u),{unit:u.key,act:"test"},"shgo"),go("Change","Change what "+rsName(u)+" needs",{unit:u.key,act:"needs"})) : null))))) : null,
       h("p",{class:"shhint",text:can ? "Open spots. Tap one to add." : "Open spots"}),
       h("div",{class:"shopen"},...Array.from({length:shelfRoom(k.units.length)-k.units.length},(_,i)=>{ const n=k.units.length+i+1; return go(String(n),"Open "+k.type+" spot "+n+", add a unit",{add:k.type},"shspot") || h("span",{class:"shspot",text:String(n)}); }))))),
-    h("p",{class:"note",text:"Tested units IT can hand to a tech. Keep at least "+d.shelf.want+" of each kind. There is room for 20 or more."+(can ? " You and IT can both add, transfer and take off." : " IT adds, transfers and takes off in Tech Check.")}),
+    h("p",{class:"note",text:"Tested units IT can hand to a tech. Keep at least "+d.shelf.want+" of each kind. There is room for 20 or more."+(!can ? " IT adds, transfers and takes off in Tech Check." : shOwn() ? " You and IT can both add, transfer and take off." : " You can add, transfer and take off here or in Tech Check.")}),
     MG.shelfSay ? h("p",{role:"alert",class:"shshort",text:MG.shelfSay}) : null);
 }
 /* The Shelf tab (James, 29 Dec 2026: "i would like to make a shelf area on cos"): the shelf, how many of each kind, and what
-   went to the techs today. It comes with the Manager view's own read, so only the Owner sign-in has it. */
-function shShow(){ const on=Boolean(MG.on && MG.data && MG.data.shelf); $("tabShelf").hidden=!on; if(!on && S.view==="shelf") setView("board"); }
-function shOpen(){ $("mgShelf").replaceChildren(); shDraw(); if(MG.state!=="loading" && Date.now()-MG.at>60000 && !MG.edit && !MG.busy) mgLoad(true); }
+   went to the techs today. The Owner's comes with his Manager read; an IT sign-in reads the shelf alone (shLoad). */
+function shShow(){ const on=Boolean(shData()); $("tabShelf").hidden=!on; if(!on && S.view==="shelf") setView("board"); }
+function shOpen(){ $("mgShelf").replaceChildren(); shDraw();
+  if(shOwn()){ if(MG.state!=="loading" && Date.now()-MG.at>60000 && !MG.edit && !MG.busy) mgLoad(true); } else if(Date.now()-SH.at>60000) shLoad(true); }
 function shSent(d){
   if(!d.exchanges) return h("p",{role:"status",text:"The handoff log could not be read."});
   const dayOf=iso=>iso ? new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date(iso)) : "";
@@ -4224,13 +4238,14 @@ function shSent(d){
     h("span",{class:x.state==="accepted" ? "ok" : "low",text:x.state==="accepted" ? "Signed for" : "Not signed yet"})))) : h("p",{class:"note",text:"Nothing has gone to a tech today."});
 }
 function shDraw(){
-  const d=MG.data, box=$("shelfBody"); if(!d || !d.shelf) return;
+  const d=shData(), box=$("shelfBody"); if(!d) return;
+  const own=shOwn(), at=own ? MG.at : SH.at, busy=own ? MG.state==="loading" : SH.state==="loading";
   const t=shelfTally(d.shelf), jump=k=>{ const at=box.querySelector('[data-shelf="'+k+'"]'); if(at) at.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth"}); };
   box.replaceChildren(
     h("div",{class:"shkinds",role:"group","aria-label":"How many of each are ready"},...shRack(t.kinds).map(k=>h("button",{type:"button",class:"shkind"+(k.short ? " low" : " full"),onclick:()=>jump(k.type)},h("b",{text:String(k.units.length)}),h("span",{text:k.type}),h("small",{text:(k.short ? "Need "+k.short+" more" : "Stocked")+(k.waiting.length ? " · "+k.waiting.length+" not ready" : "")})))),
     mgShelf(d),
     h("div",{class:"box",id:"shSentBox"},h("h3",{text:"Sent to techs today"}),shSent(d)),
-    h("p",{class:"note shread"},"Read at "+mgClock(new Date(MG.at).toISOString())+". ",h("button",{class:"lk",type:"button",disabled:MG.state==="loading",onclick:()=>mgLoad(true)},MG.state==="loading" ? "Reading…" : "Read again")));
+    h("p",{class:"note shread"},"Read at "+mgClock(new Date(at).toISOString())+". ",h("button",{class:"lk",type:"button",disabled:busy,onclick:()=>shReload()},busy ? "Reading…" : "Read again")));
 }
 function mgRestart(d){
   const r=d.restart; if(!r || !r.trucks.length) return null;
@@ -5072,7 +5087,7 @@ cleanups.push(()=>clearInterval(wallTick));
 const sdTick=setInterval(()=>{ void loadSd(); }, 15*60000);
 cleanups.push(()=>clearInterval(sdTick));
 const dnTick=setInterval(()=>{ void loadDown(); }, 2*60000);
-const shTick=setInterval(()=>{ if(S.view==="shelf" && document.visibilityState==="visible" && !MG.edit && !MG.busy) mgLoad(true); }, 2*60000);
+const shTick=setInterval(()=>{ if(S.view==="shelf" && document.visibilityState==="visible" && !MG.edit && !MG.busy) shReload(); }, 2*60000);
 cleanups.push(()=>clearInterval(dnTick)); cleanups.push(()=>clearInterval(shTick));
 
 /* ---------- Down alerts (James, 6 Dec 2026: "I want something to be able to use this info on COS") ----------
