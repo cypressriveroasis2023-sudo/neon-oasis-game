@@ -2,7 +2,8 @@
 // info on COS"). Read only. Answers what the down-unit email watch (cos-down-unit-email) knows right now: units down,
 // units waiting on a second check, units that keep dropping, and every email sent in the last 48 hours with who it was
 // meant for and where it went, and (17 Dec 2026) every restart sent from COS in the last 48 hours. COS Owner and IT only,
-// checked against their own sign-in. Nothing is written.
+// checked against their own sign-in. Nothing is written. (28 Dec 2026) `actions`: customer emails sent and open mHelp
+// service tickets, so a down card can say what has already been done.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
@@ -36,6 +37,29 @@ async function ownerOrIt(token: string): Promise<boolean> {
   return !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it');
 }
 
+const ROSTER = 'https://tughscoxralhofrckvxy.supabase.co/functions/v1/cos-down-unit-roster';
+// deno-lint-ignore no-explicit-any
+type Db = any;
+/** mHelp service tickets still open for a unit, from the Operations ticket census (read through the down-unit roster, the
+ *  same way the card's Email the customer reads it). mHelp statuses: New, Open, Closed, Withdrawn; a type ending COMPLETE
+ *  is done work, never open. `checked` is when the census last read that unit's own ticket list. Nothing is written. */
+async function openTickets(db: Db): Promise<Record<string, unknown>> {
+  const secret = await db.rpc('cos_vendor_log_secret_v1', {});
+  if (secret.error || !secret.data) return {};
+  const r = await fetch(ROSTER, { method: 'POST', signal: AbortSignal.timeout(8000),
+    headers: { 'Content-Type': 'application/json', 'x-camera-cron-secret': String(secret.data) }, body: JSON.stringify({ action: 'roster' }) });
+  if (!r.ok) return {};
+  const j = await r.json();
+  if (!j || j.fresh !== true || !Array.isArray(j.tickets)) return {};
+  const open = j.tickets.filter((t: Record<string, unknown>) => t && typeof t.equipmentId === 'string'
+    && !/^(closed|withdrawn)$/i.test(String(t.status || '').trim()) && !/COMPLETE/i.test(String(t.type || '')))
+    .slice(0, 400).map((t: Record<string, unknown>) => ({ product: t.equipmentId, number: String(t.number || '').slice(0, 20),
+      status: String(t.status || '').slice(0, 40), type: String(t.type || '').slice(0, 80), created: t.created || null, scheduled: t.scheduled || null }));
+  const checked: Record<string, string> = {};
+  if (j.ticketChecked && typeof j.ticketChecked === 'object') for (const [k, v] of Object.entries(j.ticketChecked)) if (typeof v === 'string') checked[k] = v;
+  return { tickets: open, ticketsKnown: j.ticketsKnown === true, ticketChecked: checked };
+}
+
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(request) });
   if (request.method !== 'POST') return reply(request, { error: 'Use POST.' }, 405);
@@ -57,5 +81,16 @@ Deno.serve(async request => {
     const r = await db.rpc('cos_restarts_recent_v1', { p_hours: 48 });
     if (!r.error && Array.isArray(r.data) && data && typeof data === 'object') (data as Record<string, unknown>).restarts = r.data;
   } catch { /* alerts without restarts */ }
+  // What COS has already done for each unit (James, 28 Dec 2026: "put on these cards that we emailed the customer or there is
+  // an active service call for them etc… that way we know what we have done"). Extras: a part that cannot be read is left out.
+  if (data && typeof data === 'object') {
+    const actions: Record<string, unknown> = {};
+    try {
+      const r = await db.rpc('cos_unit_actions_v1', { p_days: 14 });
+      if (!r.error && Array.isArray(r.data)) actions.emails = r.data;
+    } catch { /* no email list */ }
+    try { Object.assign(actions, await openTickets(db)); } catch { /* no ticket list */ }
+    (data as Record<string, unknown>).actions = actions;
+  }
   return reply(request, data);
 });
