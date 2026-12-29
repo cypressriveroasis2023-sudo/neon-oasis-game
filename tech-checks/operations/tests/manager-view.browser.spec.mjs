@@ -663,25 +663,48 @@ test('Shelf stock: the owner sees what is ready and what is short, and each butt
     await expect(tile).toContainText('3 ready · short on Ranger, Spotter, Solar Spotter');
     if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/mgr-home-' + page.viewportSize().width + '.png'});
     await tile.click();
-  } else await record(host, 'shelf');
-  await expect.poll(() => textOf(host, 'mgShelf')).toContain('3 units ready on the shelf.');
-  expect(await textOf(host, 'mgShelf')).toContain('IT needs to get ready: 2 Ranger, 2 Spotter, 1 Solar Spotter.');
+  } else { await press(host, '#mgToday', 'Open the shelf'); await expect.poll(() => seen(host, 'viewShelf')).toBe(true); }
+  await expect.poll(() => textOf(host, 'mgShelfBox')).toContain('3 units ready on the shelf.');
+  expect(await textOf(host, 'mgShelfBox')).toContain('IT needs to get ready: 2 Ranger, 2 Spotter, 1 Solar Spotter.');
   expect(await inBoard(host, root => [...root.querySelectorAll('#mgShelfBox .shcol')].map(c => [c.querySelector('h4').textContent.replace('+ Add', ''), c.querySelectorAll('.shunit').length, c.querySelectorAll('.shspot').length]))).toEqual([
-    ['Sniper 2 of 20', 2, 18], ['Ranger 0 of 20', 0, 20], ['Spotter 0 of 20', 0, 20], ['Solar Spotter 1 of 20', 1, 19]]);
+    ['Spotter 0 of 20', 0, 20], ['Solar Spotter 1 of 20', 1, 19], ['Sniper 2 of 20', 2, 18], ['Ranger 0 of 20', 0, 20]]);
   await expect.poll(() => page.evaluate(() => window.fixture.photos.map(p => p.path))).toContain(photo);
-  expect(await inBoard(host, root => [...root.querySelectorAll('#mgShelfBox button:not(.shspot)')].map(b => b.getAttribute('aria-label')))).toEqual(['Add a Sniper', 'Transfer Sniper 101', 'Take Sniper 101 off the shelf',
-    'Transfer Sniper 102', 'Take Sniper 102 off the shelf', 'Add a Ranger', 'Add a Spotter', 'Add a Solar Spotter', 'Transfer Solar Spotter 013', 'Take Solar Spotter 013 off the shelf']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#mgShelfBox button:not(.shspot)')].map(b => b.getAttribute('aria-label')))).toEqual(['Add a Spotter', 'Add a Solar Spotter', 'Transfer Solar Spotter 013', 'Take Solar Spotter 013 off the shelf',
+    'Add a Sniper', 'Transfer Sniper 101', 'Take Sniper 101 off the shelf', 'Transfer Sniper 102', 'Take Sniper 102 off the shelf', 'Add a Ranger']);
   expect(await inBoard(host, root => root.querySelector('#mgShelfBox [data-shelf="Ranger"] .shspot').getAttribute('aria-label'))).toBe('Open Ranger spot 1, add a unit');
   if (process.env.SHOT_DIR) { await inBoard(host, root => root.getElementById('mgShelfBox').scrollIntoView({block: 'center'})); await page.waitForTimeout(400); await page.screenshot({path: process.env.SHOT_DIR + '/mgr-shelf-' + page.viewportSize().width + '.png'}); }
   // The page around the board opens the shelf (owner-shelf.browser.spec.mjs); here it only has to be asked for the right thing, and heard.
   await page.evaluate(() => { window.asked = []; window.shelfAnswer = true; addEventListener('message', e => { if (e.data?.type !== 'COS_SHELF_OPEN') return; asked.push(e.data); if (window.shelfAnswer) { e.source.postMessage({type: 'COS_SHELF_OPENED', ok: true}, '*'); window.cosSource = e.source; } }); });
-  const press = label => inBoard(host, (root, l) => root.querySelector('#mgShelfBox button[aria-label="' + l + '"]').click(), label);
-  await press('Transfer Sniper 102'); await press('Add a Ranger');
+  const ask = label => inBoard(host, (root, l) => root.querySelector('#mgShelfBox button[aria-label="' + l + '"]').click(), label);
+  await ask('Transfer Sniper 102'); await ask('Add a Ranger');
   await expect.poll(() => page.evaluate(() => window.asked)).toEqual([{unit: 'Sniper102', act: 'transfer', type: 'COS_SHELF_OPEN'}, {add: 'Ranger', type: 'COS_SHELF_OPEN'}]);
   const reads = () => page.evaluate(() => window.fixture.rpc.filter(c => c.name === 'shelf_v1').length), before = await reads();
   await page.evaluate(() => window.cosSource.postMessage({type: 'COS_SHELF_CHANGED'}, '*')); await expect.poll(reads).toBeGreaterThan(before);
-  await page.evaluate(() => { window.shelfAnswer = false; }); await expect.poll(() => inBoard(host, root => Boolean(root.querySelector('#mgShelfBox button')))).toBe(true); await press('Add a Spotter'); await expect.poll(() => textOf(host, 'mgShelf')).toContain('The shelf did not open.');
+  await page.evaluate(() => { window.shelfAnswer = false; }); await expect.poll(() => inBoard(host, root => Boolean(root.querySelector('#mgShelfBox button')))).toBe(true); await ask('Add a Spotter'); await expect.poll(() => textOf(host, 'mgShelfBox')).toContain('The shelf did not open.');
   expect((await page.evaluate(() => window.fixture.rpc.map(call => call.name))).filter(name => /shelf_(put|send|remove)/.test(name))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+// James, 29 Dec 2026: "i would like to make a shelf area on cos".
+test('the shelf has its own tab: how many of each, the shelf itself, and what went to the techs today', async ({page}) => {
+  const fixture = {manager: manager()}, unit = (type, tag) => ({id: LINE, key: type + tag, type, tag, tested_by: 'Victor Fixture', tested_at: '2026-10-06T15:00:00Z', photo: '', direct: false});
+  fixture.manager.shelf = {techs: [{id: AVERY, name: 'Avery Fixture'}, {id: RILEY, name: 'Riley Fixture'}], ready: [unit('Ranger', '016'), unit('Sniper', '101'), unit('Sniper', '102')]};
+  const sent = fixture.manager.context.transfers[0], at = new Date(now - 3600000).toISOString(), old = new Date(now - 3 * 864e5).toISOString();
+  const gone = (id, family, unit_tag, state, when) => ({...sent, id, state, service_name: 'Riley Fixture', manifest: [{family, unit_tag}], events: [{kind: 'checkout', actor_name: 'Victor Fixture', signed_at: when, photos: [], snapshot: {}}]});
+  fixture.manager.context.transfers = [gone('11111111-1111-4111-8111-111111111111', 'Ranger', '025', 'accepted', at), gone('22222222-2222-4222-8222-222222222222', 'Spotter', '252', 'awaiting_service', at), gone('33333333-3333-4333-8333-333333333333', 'Sniper', '900', 'accepted', old)];
+  const {host, errors} = await mount(page, fixture);
+  await expect.poll(() => seen(host, 'tabShelf')).toBe(true);
+  await inBoard(host, root => root.getElementById('tabShelf').click());
+  await expect.poll(() => seen(host, 'mgShelfBox')).toBe(true);
+  expect(await inBoard(host, root => root.getElementById('tabShelf').getAttribute('aria-selected'))).toBe('true');
+  expect(await inBoard(host, root => [...root.querySelectorAll('.shkind')].map(b => [...b.children].map(c => c.textContent)))).toEqual([['0', 'Spotter', 'Need 2 more'], ['0', 'Solar Spotter', 'Need 2 more'], ['2', 'Sniper', 'Stocked'], ['1', 'Ranger', 'Need 1 more']]);
+  expect(await inBoard(host, root => [...root.querySelectorAll('.shrow')].map(r => [r.querySelector('b').textContent, r.querySelector('span:last-child').textContent]))).toEqual([['Ranger 025', 'Signed for'], ['Spotter 252', 'Not signed yet']]);
+  expect(await inBoard(host, root => root.querySelectorAll('[id="mgShelfBox"]').length)).toBe(1);
+  expect(await inBoard(host, root => { const v = root.getElementById('viewShelf'); return v.scrollWidth - v.clientWidth; })).toBeLessThanOrEqual(1);
+  if (process.env.SHOT_DIR) { await page.waitForTimeout(400); await page.screenshot({path: process.env.SHOT_DIR + '/shelf-tab-' + page.viewportSize().width + '.png'}); }
+  const reads = () => page.evaluate(() => window.fixture.rpc.filter(c => c.name === 'shelf_v1').length), before = await reads();
+  await press(host, '#shelfBody', 'Read again'); await expect.poll(reads).toBeGreaterThan(before);
+  await inBoard(host, root => root.getElementById('tabBoard').click()); expect(await seen(host, 'viewShelf')).toBe(false);
   expect(errors).toEqual([]);
 });
 
@@ -710,8 +733,8 @@ test('the manager opens on what needs him: one list, the same on the phone and t
     const open = async () => { const out = []; for (const id of boxes) if (await seen(host, id)) out.push(id); return out; };
     expect(await open()).toEqual([]);
     await record(host, 'handoffs'); expect(await open()).toEqual(['mgX']);
-    await press(host, '#mgToday', 'Open the shelf'); expect(await open()).toEqual(['mgShelf']);
-    await inBoard(host, root => root.querySelector('#mgToday [data-rec="shelf"]').click()); expect(await open()).toEqual([]);
+    await press(host, '#mgToday', 'Open the shelf'); expect(await seen(host, 'viewShelf')).toBe(true); expect(await open()).toEqual([]);
+    await inBoard(host, root => root.getElementById('tabManager').click()); expect(await open()).toEqual(['mgX']);
     expect(await inBoard(host, root => { const v = root.getElementById('viewManager'); return v.scrollWidth - v.clientWidth; })).toBeLessThanOrEqual(1);
     // A down unit opens its own card.
     await inBoard(host, root => root.querySelector('#mgToday .mt-unit').click());
