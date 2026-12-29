@@ -1,0 +1,14 @@
+{
+  "record": "Accepted baseline of the ACTIVE cos-operations-pages deployment, taken read-only from the platform's function list (version and archive digest only).",
+  "why": "Deployed on 2026-12-29 18:38 UTC by the workflow 'Deploy recorded cos-operations-pages patch' (run 52587565478, main 1b236d1e) with tracker-labels-v176, on James's 'Fix it to where it's never going to have an issue' of 2026-12-29 12:20 PM CT. The only change from v176 is productTcpRuntime.ts. The platform had raised v176 to v178 with no deploy.",
+  "slug": "cos-operations-pages",
+  "version": 179,
+  "deployedAtUtc": "2026-12-29T18:38:14Z",
+  "retrievedAtUtc": "2026-12-29T18:45:00Z",
+  "ezbr_sha256": "139bf60f4352a9ca29302aa26bb52f7af9318dc706cf9ea29fa39c497be1f400",
+  "entrypoint": "source/cos-operations-pages/serve.ts (import map deno.json)",
+  "files": [],
+  "filesNote": "Empty on purpose: the platform's body endpoint returns no file list for this function (the drift run reports 'file-level source verification: unavailable'), so no file digest was taken. If the body endpoint starts returning files, the check will report them as not in the record: then retrieve and record them here by hand.",
+  "notReviewed": "This record says what is deployed. The source is the v175 source (see ../deployed-cos-operations-pages-v175/manifest.json) plus .github/function-patches/cos-operations-pages/tracker-labels-v176.json.",
+  "mustNeverAutoUpdateTheseDigests": true
+}

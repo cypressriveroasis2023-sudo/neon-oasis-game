@@ -28,6 +28,8 @@ on:
           - rollback-routers-without-addresses-to-v169
           - new-units-v175
           - rollback-new-units-to-v175
+          - tracker-labels-v176
+          - rollback-tracker-labels-to-v176
           - camera-routes-only-v16
           - rollback-to-v16-entry
           - troubleshoot-route-v17
@@ -93,6 +95,12 @@ jobs:
       - name: Pin the new units rollback file
         if: inputs.patch == 'rollback-new-units-to-v175'
         run: printf '%s  %s\n' 'abc4fec576bbb14e7e36858aa2e479a1cf6a3e0b14cb8512934897c9ea167188' '.github/function-patches/cos-operations-pages/rollback-new-units-to-v175.json' | sha256sum -c -
+      - name: Pin the tracker labels patch file
+        if: inputs.patch == 'tracker-labels-v176'
+        run: printf '%s  %s\n' '5bd4318d435320b3ad02f7a1c598a99ea2679a54af24009821662f5e392f394f' '.github/function-patches/cos-operations-pages/tracker-labels-v176.json' | sha256sum -c -
+      - name: Pin the tracker labels rollback file
+        if: inputs.patch == 'rollback-tracker-labels-to-v176'
+        run: printf '%s  %s\n' 'b3d8de171927e97d514908419120dbb646e672a8b998fc8be5603956033564c2' '.github/function-patches/cos-operations-pages/rollback-tracker-labels-to-v176.json' | sha256sum -c -
       - name: Pin the unit camera route patch file
         if: inputs.patch == 'camera-routes-only-v16'
         run: printf '%s  %s\n' 'd2a9bd1525d6ed45004f41c60dfd8ee80a0fe840a6db5cebd702349c1eff9215' '.github/function-patches/cos-unit-camera-status/camera-routes-only-v16.json' | sha256sum -c -
