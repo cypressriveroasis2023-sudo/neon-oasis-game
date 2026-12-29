@@ -13,7 +13,7 @@ const DAY = 864e5;
 export type ActEmail = {kind: string; product: string; unit: string; at: number; to: number | null; by: string};
 export type ActTicket = {product: string; number: string; status: string; type: string; created: number; scheduled: number};
 /** A customer's approval to service a 110 V unit, recorded against one mHelp work order (cos_customer_approvals_v1). */
-export type ActApproval = {id: number; wo: string; unit: string; contact: string; on: string; how: string; note: string; by: string; at: number};
+export type ActApproval = {id: number; wo: string; unit: string; contact: string; on: string; how: string; note: string; by: string; at: number; /** When the unit last answered before the outage it was given for (ms), 0 = not known. */ since: number};
 export type Actions = {emails: ActEmail[]; tickets: ActTicket[]; checked: Record<string, number>; ticketsRead: boolean; ticketsKnown: boolean;
   approvals: ActApproval[]; approvalsRead: boolean};
 export const HOW_WORD: Record<string, string> = {email: "by email", call: "by phone call", text: "by text", in_person: "in person"};
@@ -32,7 +32,7 @@ export function parseActions(raw: Raw): Actions | null {
   const ticketsRead = Array.isArray(raw.tickets);
   const approvals = (Array.isArray(raw.approvals) ? raw.approvals : []).map((a: Raw): ActApproval => ({id: Number(a?.id) || 0,
     wo: str(a?.workOrder).replace(/^#/, ""), unit: str(a?.unit), contact: str(a?.contact), on: /^\d{4}-\d{2}-\d{2}$/.test(str(a?.on)) ? str(a?.on) : "",
-    how: str(a?.how), note: str(a?.note), by: str(a?.by), at: ms(a?.at)})).filter((a: ActApproval) => a.id > 0 && /^\d{3,10}$/.test(a.wo) && a.contact && a.on);
+    how: str(a?.how), note: str(a?.note), by: str(a?.by), at: ms(a?.at), since: ms(a?.since)})).filter((a: ActApproval) => a.id > 0 && /^\d{3,10}$/.test(a.wo) && a.contact && a.on);
   return {emails, tickets, checked, ticketsRead, ticketsKnown: raw.ticketsKnown === true, approvals, approvalsRead: Array.isArray(raw.approvals)};
 }
 
@@ -58,7 +58,9 @@ export function unitDone({actions, restarts = [], pid, unit, since = 0, now = Da
     if (t.scheduled) bits.push("scheduled " + fmt(t.scheduled));
     else if (t.created) bits.push("opened " + fmt(t.created));
     out.push({k: "ticket", tone: "open", text: bits.join(" · "), wo: t.number});
-    const ok = approvalFor(actions, t.number);
+    const ok = approvalFor(actions, t.number, since), old = ok ? null : priorApproval(actions, t.number, since);
+    if (old) out.push({k: "approval-old", tone: "warn", wo: t.number, id: old.id,
+      text: "Approval on WO #" + t.number + " from " + shortDay(old.on) + " was for an earlier outage. It does not cover this one."});
     if (ok) out.push({k: "approved", tone: "done", wo: t.number, id: ok.id,
       text: "Customer approved WO #" + t.number + " · " + ok.contact + " · " + shortDay(ok.on) + " " + (HOW_WORD[ok.how] || "") + (ok.by ? " · recorded by " + ok.by : "")});
   }
@@ -86,10 +88,27 @@ export function unitDone({actions, restarts = [], pid, unit, since = 0, now = Da
 }
 
 /** The newest standing approval recorded for this exact work order, or null. */
-export function approvalFor(actions: Actions | null, wo: unknown): ActApproval | null {
+export function approvalFor(actions: Actions | null, wo: unknown, since = 0): ActApproval | null {
+  return approvalsOn(actions, wo).find(a => forOutage(a, since)) || null;
+}
+/** An approval recorded for this work order before the current outage began: shown, never counted. */
+export function priorApproval(actions: Actions | null, wo: unknown, since = 0): ActApproval | null {
+  return approvalsOn(actions, wo).find(a => !forOutage(a, since)) || null;
+}
+function approvalsOn(actions: Actions | null, wo: unknown) {
   const n = str(wo).replace(/^#/, "");
-  if (!actions || !/^\d{3,10}$/.test(n)) return null;
-  return actions.approvals.filter(a => a.wo === n).sort((a, b) => b.at - a.at)[0] || null;
+  if (!actions || !/^\d{3,10}$/.test(n)) return [];
+  return actions.approvals.filter(a => a.wo === n).sort((a, b) => b.at - a.at);
+}
+// James, 28 Dec 8:15 PM CT: "The approval record must be tied to the exact work order and current outage, not a prior
+// customer approval." It counts only when it was recorded, and dated, after this outage began (when the unit last answered),
+// and when it was given for this outage. With no outage start known (the unit never answered), the work order decides.
+const OUTAGE_SLACK = 10 * 60e3;
+function forOutage(a: ActApproval, since: number) {
+  if (!since) return true;
+  if (a.at && a.at < since) return false;
+  if (a.since && Math.abs(a.since - since) > OUTAGE_SLACK) return false;
+  return !a.on || a.on >= new Date(since).toLocaleDateString("en-CA", {timeZone: "America/Chicago"});
 }
 /** "2026-12-28" -> "Dec 28". */
 export function shortDay(day: string) {

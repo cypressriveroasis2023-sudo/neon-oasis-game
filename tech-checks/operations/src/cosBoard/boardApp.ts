@@ -32,7 +32,7 @@ import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardFix';
 import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
-import {parseActions, unitDone, approvalFor, shortDay, HOW_WORD, ticketKind} from './boardActions';
+import {parseActions, unitDone, approvalFor, priorApproval, shortDay, HOW_WORD, ticketKind} from './boardActions';
 import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords, currentBoardAlerts, avigilonEvidence} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
@@ -784,15 +784,17 @@ style.textContent += `
 .row .dchip{font-size:12px;line-height:1.3;padding:3px 8px;border-radius:999px;white-space:normal;overflow-wrap:anywhere;border:1px solid rgba(255,255,255,.14);color:var(--tx2);background:rgba(255,255,255,.04)}
 .row .dchip.d-done{color:#bfeacb;border-color:rgba(76,201,122,.45);background:rgba(76,201,122,.10)}
 .row .dchip.d-open{color:#ffe2a8;border-color:rgba(237,194,123,.55);background:rgba(237,194,123,.12)}
+.row .dchip.d-warn{color:#ffc9a8;border-color:rgba(240,140,80,.55);background:rgba(240,140,80,.12)}
 .row .dchip.d-none{color:var(--tx2);border-style:dashed}
 .diag .donebox{margin:8px 0 10px;padding:8px 11px;border-radius:10px;background:rgba(255,255,255,.04);border-left:3px solid var(--cos-lux,#7fb0ff)}
 .diag .donebox b{display:block;font-size:12px;color:var(--tx2);margin-bottom:3px}
 .diag .donebox ul{margin:0;padding-left:18px}
 .diag .donebox li{font-size:13.5px;line-height:1.45;color:var(--tx)}
-.diag .donebox li.d-open{color:#ffe2a8}.diag .donebox li.d-done{color:#bfeacb}.diag .donebox li.d-none{color:var(--tx2)}
+.diag .donebox li.d-open{color:#ffe2a8}.diag .donebox li.d-done{color:#bfeacb}.diag .donebox li.d-none{color:var(--tx2)}.diag .donebox li.d-warn{color:#ffc9a8}
 .diag .apbox{margin:8px 0 10px;padding:10px 12px;border-radius:10px;background:rgba(237,194,123,.07);border:1px solid rgba(237,194,123,.32)}
 .diag .apbox>b{display:block;font-size:13px;color:#f3d79f;margin-bottom:4px}
 .diag .apbox p{margin:0 0 8px;font-size:13px;line-height:1.45;color:var(--tx2)}
+.diag .apbox p.apold{color:#ffc9a8}.diag .apbox .apnote{display:block;margin:4px 0 2px;font-size:12px;color:var(--tx2)}
 .diag .apbox .apok{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;margin:0 0 8px;font-size:13.5px;color:#bfeacb}
 .diag .apbox .apok small{display:block;color:var(--tx2);font-size:12px;margin-top:2px;white-space:pre-wrap}
 .diag .apbox label{display:block;font-size:12px;color:var(--tx2);margin:8px 0 3px}
@@ -2020,7 +2022,9 @@ function approvalBox(v){
   if(APR.unit!==v.name) Object.assign(APR,{unit:v.name, open:false, wo:"", contact:"", on:"", how:"", note:"", busy:false, msg:"", tone:"", undo:0, why:""});
   const pid=productId(v.u.pid), tickets=pid ? DN.actions.tickets.filter(t=>t.product===pid && /^\d{3,10}$/.test(t.number)) : [];
   const redraw=()=>{ if(S.openId) drawPanel(); };
-  const have=tickets.map(t=>approvalFor(DN.actions,t.number)).filter(Boolean);
+  const since=(v.u.lo||0)*1000;
+  const have=tickets.map(t=>approvalFor(DN.actions,t.number,since)).filter(Boolean);
+  const prior=tickets.map(t=>have.some(a=>a.wo===t.number) ? null : priorApproval(DN.actions,t.number,since)).filter(Boolean);
   const kids=[h("b",{text:"Customer approval"})];
   for(const a of have){
     const taking=APR.undo===a.id;
@@ -2037,16 +2041,17 @@ function approvalBox(v){
           redraw(); }},"Take it back"),
         h("button",{type:"button",class:"lk",onclick:()=>{ APR.undo=0; redraw(); }},"Keep it")));
   }
+  for(const a of prior) kids.push(h("p",{class:"apold",text:"An approval on WO #"+a.wo+" from "+shortDay(a.on)+" ("+a.contact+") was for an earlier outage. It does not cover this one: get the customer's approval again."}));
   if(!tickets.length){
     kids.push(h("p",{text:"110 V unit: no tech goes until the customer approves. Open a service call in mHelp first; the approval is recorded against its work order number."}));
   } else if(!APR.open){
     if(!have.length) kids.push(h("p",{text:"110 V unit: no tech goes until the customer approves the service call. Record their approval here once you have it."}));
-    if(tickets.some(t=>!approvalFor(DN.actions,t.number)))
+    if(tickets.some(t=>!approvalFor(DN.actions,t.number,since)))
       kids.push(h("div",{class:"aprow"},h("button",{type:"button",class:"cmgo",onclick:()=>{ APR.open=true; APR.msg="";
-        if(!APR.wo){ const free=tickets.find(t=>!approvalFor(DN.actions,t.number)); APR.wo=free ? free.number : tickets[0].number; }
+        if(!APR.wo){ const free=tickets.find(t=>!approvalFor(DN.actions,t.number,since)); APR.wo=free ? free.number : tickets[0].number; }
         if(!APR.on) APR.on=centralDay(Date.now()); redraw(); }},"Record customer approval")));
   } else {
-    const today=centralDay(Date.now()), oldest=centralDay(Date.now()-30*864e5);
+    const today=centralDay(Date.now()), month=centralDay(Date.now()-30*864e5), began=since ? centralDay(since) : "", oldest=began>month ? began : month;
     kids.push(
       h("label",null,"Work order"),
       tickets.length===1 ? h("p",{text:"WO #"+tickets[0].number+" · "+ticketKind(tickets[0].type)})
@@ -2056,6 +2061,7 @@ function approvalBox(v){
       h("input",{class:"tin",type:"text",maxlength:"120",autocomplete:"off","aria-label":"Who approved it",placeholder:"Customer's name",value:APR.contact,oninput:e=>{ APR.contact=e.target.value; aprQuiet(e); }}),
       h("label",null,"Date they approved"),
       h("input",{class:"tin",type:"date",min:oldest,max:today,"aria-label":"Date they approved",value:APR.on,onchange:e=>{ APR.on=e.target.value; aprQuiet(e); }}),
+      since ? h("small",{class:"apnote",text:"For this outage only: down since about "+when(since/1000)+". An approval from before then does not count."}) : null,
       h("label",null,"How"),
       h("div",{class:"aphow",role:"group","aria-label":"How they approved"},...[["email","Email"],["call","Call"],["text","Text"],["in_person","In person"]].map(([k,t])=>
         h("button",{type:"button","aria-pressed":String(APR.how===k),onclick:()=>{ APR.how=k; redraw(); }},t))),
@@ -2068,8 +2074,9 @@ function approvalBox(v){
           if(APR.contact.trim().length<2 || !APR.on || !APR.how || APR.note.trim().length<5){
             APR.msg=APR.contact.trim().length<2 ? "Give the name of who approved it." : !APR.how ? "Pick how they approved it." : !APR.on ? "Give the date." : "Paste the email line or write the call note.";
             APR.tone="bad"; redraw(); return; }
+          if(began && APR.on<began){ APR.msg="That date is before this outage started. Get the customer's approval for this outage."; APR.tone="bad"; redraw(); return; }
           APR.busy=true; APR.msg=""; redraw();
-          const r=await hooks.approval.save({workOrder:wo, unit:v.name, contact:APR.contact, on:APR.on, how:APR.how, note:APR.note});
+          const r=await hooks.approval.save({workOrder:wo, unit:v.name, contact:APR.contact, on:APR.on, how:APR.how, note:APR.note, since});
           APR.busy=false;
           if(r.ok){ Object.assign(APR,{open:false, contact:"", note:"", how:"", wo:"", msg:"Saved. The board will show it cleared for a tech.", tone:"good"}); await loadDown(); }
           else { APR.msg=r.error; APR.tone="bad"; }

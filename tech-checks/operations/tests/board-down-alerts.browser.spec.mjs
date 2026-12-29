@@ -208,7 +208,7 @@ test('110 V card: record the customer approval against the work order; solar car
     await page.screenshot({path: process.env.SHOT_DIR + '/approval-form-' + test.info().project.name + '.png'}); }
   await inBoard(host, root => [...root.querySelectorAll('.diag .apbox button')].find(b => /Save approval/.test(b.textContent)).click());
   await expect.poll(() => sent && sent.workOrder).toBe('4001');
-  expect(sent).toMatchObject({action: 'approve', unit: 'Spotter 307', contact: 'Sample Contact', how: 'call'});
+  expect(sent).toMatchObject({action: 'approve', unit: 'Spotter 307', contact: 'Sample Contact', how: 'call', since: 0});
   expect(sent.on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   await expect.poll(() => inBoard(host, root => root.querySelector('.diag .apbox .apok')?.textContent || ''), {timeout: 10000}).toMatch(/Approved WO #4001 · Sample Contact · \w{3} \d+ by phone call/);
   await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('.diag .donebox li')].map(l => l.textContent).join('|'))).toMatch(/Customer approved WO #4001/);

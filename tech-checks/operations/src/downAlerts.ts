@@ -19,7 +19,7 @@ export async function readDownAlerts(fetcher: typeof fetch = fetch, token?: stri
 }
 
 /** A 110 V customer's approval to service a unit, recorded against one mHelp work order (28 Dec 2026). Owner and IT. */
-export type ApprovalInput = {workOrder: string; unit: string; contact: string; on: string; how: 'email' | 'call' | 'text' | 'in_person'; note: string};
+export type ApprovalInput = {workOrder: string; unit: string; contact: string; on: string; how: 'email' | 'call' | 'text' | 'in_person'; note: string; /** When the unit last answered before this outage (ms), 0 if never. */ since: number};
 export type ApprovalResult = {ok: true} | {ok: false; error: string};
 async function send(body: Record<string, unknown>, fetcher: typeof fetch, token?: string | null): Promise<ApprovalResult> {
   try {

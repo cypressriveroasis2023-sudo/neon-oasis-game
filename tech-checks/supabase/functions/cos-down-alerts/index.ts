@@ -82,8 +82,8 @@ Deno.serve(async request => {
     const a = readApproval(body);
     if (!a.ok) return reply(request, { error: a.why }, 400);
     const r = await db.rpc('cos_customer_approval_save_v1', { p_work_order: a.row.wo, p_unit: a.row.unit || null, p_contact: a.row.contact,
-      p_on: a.row.on, p_how: a.row.how, p_note: a.row.note, p_actor: who.id, p_actor_name: who.name });
-    if (r.error) return reply(request, { error: /30 days/.test(r.error.message || '') ? 'The approval date must be today or in the last 30 days.' : 'The approval could not be saved.' }, r.error.code === '22023' ? 400 : 503);
+      p_on: a.row.on, p_how: a.row.how, p_note: a.row.note, p_actor: who.id, p_actor_name: who.name, p_outage_since: a.since });
+    if (r.error) return reply(request, { error: r.error.code === '22023' ? String(r.error.message || 'The approval could not be saved.').slice(0, 200) : 'The approval could not be saved.' }, r.error.code === '22023' ? 400 : 503);
     return reply(request, { saved: r.data });
   }
   if (action === 'unapprove') {

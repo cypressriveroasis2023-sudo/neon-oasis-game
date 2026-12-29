@@ -19,7 +19,7 @@ test('the approval record installs, locks out browsers and checks every approval
   const r = await one(`select c.relrowsecurity as rls, (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies,
     has_table_privilege('anon', c.oid, 'select') as anon, has_table_privilege('authenticated', c.oid, 'select') as auth from pg_class c where c.oid = 'app_private.customer_approvals'::regclass`);
   assert.deepEqual(r, {rls: true, policies: 0, anon: false, auth: false});
-  for (const f of ['cos_customer_approval_save_v1(text,text,text,date,text,text,uuid,text)', 'cos_customer_approvals_v1(integer)', 'cos_customer_approval_withdraw_v1(bigint,uuid,text,text)']) {
+  for (const f of ['cos_customer_approval_save_v1(text,text,text,date,text,text,uuid,text,timestamptz)', 'cos_customer_approvals_v1(integer)', 'cos_customer_approval_withdraw_v1(bigint,uuid,text,text)']) {
     const g = await one(`select has_function_privilege('anon', 'public.${f}', 'execute') as anon, has_function_privilege('authenticated', 'public.${f}', 'execute') as auth, has_function_privilege('service_role', 'public.${f}', 'execute') as svc`);
     assert.deepEqual(g, {anon: false, auth: false, svc: true}, f);
   }
@@ -33,9 +33,18 @@ test('the approval record installs, locks out browsers and checks every approval
   await assert.rejects(save('23172', today, 'fax'), /check/i);
   await assert.rejects(save('23172', today, 'call', 'ok'), /check/i, 'a supporting note is needed');
   await assert.rejects(save('23172', today, 'call', 'Called at 9:10, approved.', ' '), /check/i, 'a contact is needed');
+  // Tied to the current outage: kept with the approval, and its date may not be before that outage began.
+  const forOutage = (on, since) => db.query('select public.cos_customer_approval_save_v1($1,$2,$3,$4::date,$5,$6,$7,$8,$9::timestamptz) as r',
+    ['23173', 'SPOTTER 900', 'Sample Contact', on, 'call', 'Called at 9:10, approved.', U(1), 'Synthetic Manager', since]);
+  const yesterday = (await one(`select ((now() at time zone 'America/Chicago')::date - 1)::text as d`)).d;
+  await assert.rejects(forOutage(yesterday, new Date().toISOString()), /before this outage/, 'a prior approval does not cover this outage');
+  await assert.rejects(forOutage(today, new Date(Date.now() + 36e5).toISOString()), /future/);
+  const b = (await forOutage(today, new Date(Date.now() - 36e5).toISOString())).rows[0].r;
+  assert.ok(b.since, 'the outage is kept with the approval');
+  await one('select public.cos_customer_approval_withdraw_v1($1,$2,$3,$4) as r', [b.id, U(1), 'Synthetic Manager', 'Test only']);
   assert.equal((await one('select jsonb_array_length(public.cos_customer_approvals_v1(30)) as n')).n, 1);
   assert.equal((await one('select public.cos_customer_approval_withdraw_v1($1,$2,$3,$4) as r', [a.id, U(1), 'Synthetic Manager', 'Recorded on the wrong order'])).r, true);
   assert.equal((await one('select public.cos_customer_approval_withdraw_v1($1,$2,$3,$4) as r', [a.id, U(1), 'Synthetic Manager', 'Again'])).r, false);
   assert.equal((await one('select jsonb_array_length(public.cos_customer_approvals_v1(30)) as n')).n, 0, 'a withdrawn approval is not listed');
-  assert.equal((await one('select count(*)::int as n from app_private.customer_approvals')).n, 1, 'but it is kept');
+  assert.equal((await one('select count(*)::int as n from app_private.customer_approvals')).n, 2, 'but it is kept');
 });

@@ -76,3 +76,21 @@ test('a customer approval shows only under the work order it was recorded for', 
   assert.equal(a.wo, '4001'); assert.equal(a.id, 7);
   assert.equal(approvalFor(acts, '#4001').id, 7); assert.equal(approvalFor(acts, '4002'), null);
 });
+
+test('an approval counts only for the outage it was given for, never a prior one', () => {
+  const at = Date.parse('2026-12-20T15:10:00Z');
+  const acts = parseActions({emails: [], tickets: [{product: '1001', number: '4001', status: 'Open', type: '*SERVICE CALL*'}], ticketChecked: {},
+    approvals: [{id: 9, workOrder: '4001', contact: 'Sample Contact', on: '2026-12-20', how: 'email', note: 'Yes, send a tech.', at: new Date(at).toISOString(), since: '2026-12-20T13:00:00Z'}]});
+  // Same outage (down since 20 Dec 7 AM CT): it counts.
+  assert.equal(approvalFor(acts, '4001', Date.parse('2026-12-20T13:00:00Z')).id, 9);
+  // The unit came back and went down again on 28 Dec: the 20 Dec approval does not cover it, and the card says so.
+  const now = Date.parse('2026-12-28T14:00:00Z');
+  assert.equal(approvalFor(acts, '4001', now), null);
+  const lines = unitDone({actions: acts, pid: '1001', unit: 'SPOTTER 222', since: now, fmt: () => 'then'});
+  assert.equal(lines.some(l => l.k === 'approved'), false);
+  assert.match(lines.find(l => l.k === 'approval-old').text, /from Dec 20 was for an earlier outage\. It does not cover this one/);
+  // Recorded after the outage began but given for a different outage start: not counted either.
+  const other = parseActions({emails: [], tickets: [], ticketChecked: {}, approvals: [{id: 10, workOrder: '4001', contact: 'Sample Contact', on: '2026-12-28',
+    how: 'call', note: 'Called, approved.', at: '2026-12-28T16:00:00Z', since: '2026-12-27T13:00:00Z'}]});
+  assert.equal(approvalFor(other, '4001', now), null);
+});
