@@ -1,4 +1,4 @@
-import {openShelf, type ShelfAsk} from './shelfDoor';
+import {openShelf, readShelfOnly, shelfPhoto, type ShelfAsk} from './shelfDoor';
 import {readPulse} from "./cameraPulse";
 import {noteBoardCount} from './needsYou';
 import {valarmByProduct} from './valarmPreview';
@@ -531,6 +531,12 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         open: (route: string) => openLegacy(route),
         known: (shown: boolean) => rememberManager(shown),
         wasKnown: () => managerKnown(),
+      } : undefined,
+      // IT's Shelf tab (James, 29 Dec 2026): the Tech Check page reads the shelf alone for an IT sign-in, and opens IT's own shelf.
+      shelfOnly: managerHost() ? {
+        read: (fresh: boolean) => readShelfOnly(fresh),
+        photo: (path: string) => shelfPhoto(path),
+        open: (ask: ShelfAsk, changed: () => void) => openShelf(ask, changed),
       } : undefined,
       // Tech Check sends the owner here to the manager view, and Boards sends anyone here to the TV board.
       // Camera Health in the side menu opens the board's Cameras tab (James, 3 Dec 2026).

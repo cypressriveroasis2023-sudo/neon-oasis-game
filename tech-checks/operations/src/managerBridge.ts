@@ -42,7 +42,9 @@ export type ManagerSnapshot = {
 export const shelfKinds = ['Sniper', 'Ranger', 'Spotter', 'Solar Spotter'] as const;
 export type ManagerShelfUnit = {key: string; type: string; tag: string; by: string; at: string | null; photo: string};
 /** `want` is how many of each kind should be ready: one per Service truck. */
-export type ManagerShelf = {want: number; units: ManagerShelfUnit[]};
+export type ManagerShelfWait = {key: string; type: string; tag: string; needs: string; by: string; at: string | null};
+/** `waiting`: on the rack but still needing something; never counted as ready. Null when that list is not kept yet. */
+export type ManagerShelf = {want: number; units: ManagerShelfUnit[]; waiting: ManagerShelfWait[] | null};
 /** The truck restart: what each truck held before it was cleared, what its tech counted, and what it holds now. */
 export type RestartUnit = {type: string; tag: string; extra: boolean; mhelp: '' | 'SHOP' | 'FIELD'};
 export type RestartCounted = RestartUnit & {known: boolean; photo: string};
@@ -228,13 +230,14 @@ function parseRestart(value: unknown): ManagerRestart | null {
 function parseShelf(value: unknown): ManagerShelf | null {
   if (!record(value) || !Array.isArray(value.units)) return null;
   return {want: Math.max(2, Math.min(50, count(value.want))), units: list(value.units, 200).filter(record).map(row => ({key: text(row.key, 120), type: text(row.type, 30), tag: text(row.tag, 40), by: text(row.by, 80), at: time(row.at),
-    photo: typeof row.photo === 'string' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{64}\.jpg$/i.test(row.photo) ? row.photo : ''})).filter(u => u.tag && (shelfKinds as readonly string[]).includes(u.type))};
+    photo: typeof row.photo === 'string' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{64}\.jpg$/i.test(row.photo) ? row.photo : ''})).filter(u => u.tag && (shelfKinds as readonly string[]).includes(u.type)),
+    waiting: !Array.isArray(value.waiting) ? null : list(value.waiting, 200).filter(record).map(row => ({key: text(row.key, 120), type: text(row.type, 30), tag: text(row.tag, 40), needs: text(row.needs, 600), by: text(row.by, 80), at: time(row.at)})).filter(u => u.tag && (shelfKinds as readonly string[]).includes(u.type))};
 }
 /** Room on the shelf for one kind: twenty, and always some open past that (the same rule as start-here/shelf.js). */
 export const shelfRoom = (have: number) => Math.max(20, have + 5 - have % 5);
 /** Ready units that count toward the goal, never more than the goal for a kind. */
 export function shelfTally(shelf: ManagerShelf) {
-  const kinds = shelfKinds.map(type => { const units = shelf.units.filter(u => u.type === type); return {type, units, short: Math.max(0, shelf.want - units.length)}; });
+  const kinds = shelfKinds.map(type => { const units = shelf.units.filter(u => u.type === type); return {type, units, waiting: (shelf.waiting || []).filter(u => u.type === type), short: Math.max(0, shelf.want - units.length)}; });
   return {kinds, ready: shelf.units.length, short: kinds.filter(k => k.short > 0)};
 }
 

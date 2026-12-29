@@ -133,7 +133,7 @@ const TABS: Array<[string, string, string]> = [
   ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabSched', 'cal', '#a78bfa'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#9aa7bd'],
   ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#7d8bff'],
   // 13 Dec 2026 (James's screenshot: the Footage tab had an empty icon tile)
-  ['tabInvestigations', 'search', '#58dbc0'], ['tabFoot', 'desk', '#f2c14e'], ['tabMotion', 'eye', '#ff8a5c'],
+  ['tabShelf', 'shop', '#7fb0ff'], ['tabInvestigations', 'search', '#58dbc0'], ['tabFoot', 'desk', '#f2c14e'], ['tabMotion', 'eye', '#ff8a5c'],
 ];
 const TAB_CSS = TABS.map(([id, icon, c]) => `#${id}{--tone:${c};--ic:${MASK(icon)};--icu:${ICON_URL(icon)}}`).join('\n');
 /* Counts and page headings: each gets its icon tile. Status counts keep their status colour (--c). */
