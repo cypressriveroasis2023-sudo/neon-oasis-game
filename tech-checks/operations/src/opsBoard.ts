@@ -16,11 +16,18 @@ export const OPS_COLUMNS: {key: OpsColumn; label: string; empty: string}[] = [
   {key: 'done', label: 'Complete', empty: 'Nothing finished yet today.'},
 ];
 export type OpsCard = {id: string; col: OpsColumn; title: string; owner: string; next: string; when: string;
-  /** The person must decide it: only these reach the manager. */ you: boolean; late: boolean; go: TodayGo};
+  /** The person must decide it: only these reach the manager. */ you: boolean; late: boolean; go: TodayGo;
+  /** Read from a source older than it should be: shown, never trusted as current. */ stale?: boolean;
+  /** Where the column came from the clock, not from mHelp's own status. */ unverified?: boolean};
 /** What COS has done for one down unit (boardActions.unitDone), keyed by `k`: ticket, email, restart, noticket, none. */
 export type OpsDone = {k: string; tone: string; text: string}[];
 export type OpsSources = NeedSources & {schedule?: Schedule | null; done?: Record<string, OpsDone>};
-export type OpsBoard = {cards: OpsCard[]; cols: Record<OpsColumn, OpsCard[]>; you: number; late: number; unread: string[]};
+export type OpsBoard = {cards: OpsCard[]; cols: Record<OpsColumn, OpsCard[]>; you: number; late: number; unread: string[]; stale: string[]};
+/** mHelp's own ticket status, once the schedule carries it (draft #1075). Anything else is not known. */
+type TicketStatus = 'ready_ops' | 'ready_billing' | 'closed' | 'cancelled' | 'open' | 'other' | 'unverified';
+/** The saved mHelp schedule is read every 10 minutes; past this it is old. */
+export const SCHEDULE_FRESH_MS = 30 * 60000;
+const ticketNo = (text: string) => (text.match(/#(\d{3,})/) || [])[1] || '';
 
 const CT = 'America/Chicago';
 const clock = (t: number) => new Date(t).toLocaleTimeString('en-US', {timeZone: CT, hour: 'numeric', minute: '2-digit'});
@@ -31,27 +38,48 @@ const waited = (h: number | null) => h == null ? '' : h >= 48 ? Math.round(h / 2
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 
 export function opsBoard(src: OpsSources, now = Date.now()): OpsBoard {
-  const cards: OpsCard[] = [], unread: string[] = [], today = dayOf(now);
+  const cards: OpsCard[] = [], unread: string[] = [], stale: string[] = [], today = dayOf(now);
   const add = (c: Omit<OpsCard, 'late'> & {late?: boolean}) => cards.push({late: false, ...c});
 
-  // Today's mHelp jobs: the tech on each, from the schedule COS saves from mHelpDesk.
+  // Down units with an open service call, by ticket number: the job card carries the unit, so one problem is one card.
+  const downByTicket = new Map<string, string>();
+  for (const u of src.board?.downUnits ?? []) { const t = (src.done?.[u.name] ?? []).find(d => d.k === 'ticket'); const n = t ? ticketNo(t.text) : ''; if (n) downByTicket.set(n, u.name); }
+  const merged = new Set<string>();
+
+  // Today's mHelp jobs. The column comes from mHelp's own ticket status where the schedule carries it; where it does not,
+  // the clock places the card and the card says so. A past appointment is never taken as finished.
   if (src.schedule === null) unread.push('Today\u2019s mHelp schedule');
-  else if (src.schedule) for (const j of src.schedule.jobs) {
-    if (j.stage === 'withdrawn') continue;
-    const tech = j.tech || 'No tech assigned', what = [j.job, j.what].filter(Boolean).join(': ') || 'Job';
-    const title = j.site + (j.ticket ? ' \u00b7 #' + j.ticket : ''), go: TodayGo = {view: 'board'};
-    if (j.stage === 'done') add({id: 'job:' + j.id, col: 'done', title, owner: tech, next: what, when: 'Marked done in mHelp', you: false, go});
-    else if (j.stage === 'return') add({id: 'job:' + j.id, col: 'waiting', title, owner: tech, next: 'Return trip needed: ' + what, when: 'Book the return in mHelp', you: false, go});
-    else if (!j.tech) add({id: 'job:' + j.id, col: 'ready', title, owner: 'Dispatch', next: 'Give this job a tech in mHelp: ' + what, when: j.allDay ? 'Today' : 'Starts ' + clock(j.start), you: false, late: !j.allDay && j.start < now, go});
-    else if (!j.allDay && j.end < now) add({id: 'job:' + j.id, col: 'doing', title, owner: tech, next: 'Past its end time and not marked done: ' + first(tech) + ' marks it done in mHelp', when: 'Ended ' + clock(j.end), you: false, late: true, go});
-    else if (!j.allDay && j.start <= now) add({id: 'job:' + j.id, col: 'doing', title, owner: tech, next: what, when: 'Until ' + clock(j.end), you: false, go});
-    else add({id: 'job:' + j.id, col: 'ready', title, owner: tech, next: what, when: j.allDay ? 'Today' : 'Starts ' + clock(j.start), you: false, go});
+  else if (src.schedule) {
+    const old = !src.schedule.readAt || now - src.schedule.readAt > SCHEDULE_FRESH_MS;
+    if (old) stale.push('mHelp schedule' + (src.schedule.readAt ? ', last read ' + clock(src.schedule.readAt) : ', never read'));
+    const seen = new Set<string>();
+    for (const j of src.schedule.jobs) {
+      const status = ((j as {ticketStatus?: TicketStatus}).ticketStatus ?? 'unverified') as TicketStatus;
+      if (j.stage === 'withdrawn' || status === 'cancelled') continue;
+      // Two appointments on one work order are one card.
+      const key = j.ticket ? 'wo:' + j.ticket : 'job:' + j.id;
+      if (seen.has(key)) continue; seen.add(key);
+      const unit = j.ticket ? downByTicket.get(j.ticket) : undefined;
+      if (unit) merged.add(unit);
+      const tech = j.tech || 'No tech assigned', what = [j.job, j.what].filter(Boolean).join(': ') || 'Job';
+      const title = (unit ? unit + ' \u00b7 ' : '') + j.site + (j.ticket ? ' \u00b7 WO #' + j.ticket : ''), go: TodayGo = unit ? {unit} : {view: 'board'};
+      const base = {id: key, title, go, stale: old};
+      if (status === 'closed') add({...base, col: 'done', owner: tech, next: 'Closed in mHelp', when: 'Closed', you: false});
+      else if (status === 'ready_billing') add({...base, col: 'waiting', owner: 'Billing', next: 'Ready for billing in mHelp', when: 'Bill it', you: false});
+      else if (status === 'ready_ops') add({...base, col: 'waiting', owner: 'You', next: 'Ready for Ops review in mHelp: ' + what, when: 'Review it in mHelp', you: true});
+      else if (j.stage === 'return') add({...base, col: 'waiting', owner: tech, next: 'Return trip needed: ' + what, when: 'Book the return in mHelp', you: false});
+      else if (!j.tech) add({...base, col: 'ready', owner: 'Dispatch', next: 'Give this job a tech in mHelp: ' + what, when: j.allDay ? 'Today' : 'Starts ' + clock(j.start), you: false, late: !j.allDay && j.start < now});
+      else if (status !== 'open' && j.stage === 'done') add({...base, col: 'doing', owner: tech, next: 'mHelp\u2019s job type says complete; the ticket status was not read, so it is not counted as finished: ' + what, when: 'Check it in mHelp', you: false, unverified: true});
+      else if (!j.allDay && j.start <= now) add({...base, col: 'doing', owner: tech, next: (j.end < now ? 'Past its end time and not closed: ' : '') + what, when: (j.end < now ? 'Ended ' : 'Until ') + clock(j.end), you: false, late: j.end < now, unverified: status !== 'open'});
+      else add({...base, col: 'ready', owner: tech, next: what, when: j.allDay ? 'Today' : 'Starts ' + clock(j.start), you: false});
+    }
   }
 
   // Down units: the board's own list. What COS already did decides the column.
   const b = src.board;
   if (!b) unread.push('Fleet board (open it once so its count is current)');
   else for (const u of b.downUnits) {
+    if (merged.has(u.name)) continue;
     const done = src.done?.[u.name] ?? [], ticket = done.find(d => d.k === 'ticket'), mail = done.find(d => d.k === 'email' && d.tone === 'done');
     const go: TodayGo = {unit: u.name}, title = u.name + ' is down', site = u.site ? u.site + '. ' : '';
     if (ticket) add({id: 'down:' + u.name, col: 'doing', title, owner: 'Service', next: site + ticket.text, when: 'Down since ' + (u.seen ? clock(u.seen) : 'unknown'), you: false, go});
@@ -124,5 +152,5 @@ export function opsBoard(src: OpsSources, now = Date.now()): OpsBoard {
   // Late first, then the manager's own decisions, then in the order the sources gave.
   const rank = (c: OpsCard) => (c.late ? 0 : 2) + (c.you ? 0 : 1);
   for (const c of [...cards].sort((a, c2) => rank(a) - rank(c2))) cols[c.col].push(c);
-  return {cards, cols, you: cards.filter(c => c.you).length, late: cards.filter(c => c.late && c.col !== 'done').length, unread};
+  return {cards, cols, you: cards.filter(c => c.you).length, late: cards.filter(c => c.late && c.col !== 'done').length, unread, stale};
 }

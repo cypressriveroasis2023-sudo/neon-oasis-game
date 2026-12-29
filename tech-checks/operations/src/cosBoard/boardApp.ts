@@ -746,7 +746,7 @@ const RESTART_CSS = `
 #mgToday .mt-opscard:hover{background:#12284a}#mgToday .mt-opscard.c-done{--oc:var(--up);opacity:.85}#mgToday .mt-opscard.late{--oc:var(--down)}#mgToday .mt-opscard.you{--oc:var(--warn)}
 #mgToday .mt-opscard b{display:block;font-size:15px;line-height:1.3;overflow-wrap:anywhere}#mgToday .mt-opscard .o-next{display:block;margin-top:4px;font-size:13.5px;line-height:1.35;color:#dbe6ff;overflow-wrap:anywhere}
 #mgToday .mt-opscard .o-meta{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;font-size:12.5px;color:var(--tx2)}#mgToday .mt-opscard .o-who{font-weight:750;color:#fff}
-#mgToday .mt-opscard .o-tag{padding:1px 7px;border-radius:999px;font-weight:750;font-size:11.5px}#mgToday .mt-opscard .o-late{background:rgba(227,38,45,.22);color:#ffb3b8}#mgToday .mt-opscard .o-you{background:rgba(237,194,123,.2);color:#edc27b}
+#mgToday .mt-opscard .o-tag{padding:1px 7px;border-radius:999px;font-weight:750;font-size:11.5px}#mgToday .mt-opscard .o-late{background:rgba(227,38,45,.22);color:#ffb3b8}#mgToday .mt-opscard .o-you{background:rgba(237,194,123,.2);color:#edc27b}#mgToday .mt-opscard .o-unv,#mgToday .mt-opscard .o-old{background:rgba(127,176,255,.16);color:#bcd3ff}
 #mgToday .mt-opsempty{margin:4px 2px 8px;font-size:13.5px;color:var(--tx2)}#mgToday .mt-opsmore{margin:2px;font:700 13.5px/1.2 system-ui,Arial,sans-serif;color:#7fb0ff;background:none;border:0;cursor:pointer;padding:4px 0}
 .cosb:not(.wide) #mgToday .mt-opstabs{display:flex}.cosb:not(.wide) #mgToday .mt-opscols{grid-template-columns:minmax(0,1fr)}.cosb:not(.wide) #mgToday .mt-opscol:not(.on){display:none}
 #mgToday .mt-unread{padding:10px 14px;border-radius:12px;border:1px dashed var(--warn);color:var(--warn);font-size:14px}
@@ -3801,7 +3801,8 @@ function mgOps(ops, reading){
   const card=c=>h("button",{type:"button",class:"mt-opscard c-"+c.col+(c.late && c.col!=="done" ? " late" : "")+(c.you ? " you" : ""),"data-ops":c.id,onclick:()=>mgGo(c.go)},
     h("b",{text:c.title}),h("span",{class:"o-next",text:c.next}),
     h("span",{class:"o-meta"},h("span",{class:"o-who",text:c.owner}),h("span",{text:c.when}),
-      c.late && c.col!=="done" ? h("span",{class:"o-tag o-late",text:"Late"}) : null,c.you ? h("span",{class:"o-tag o-you",text:"Needs you"}) : null));
+      c.late && c.col!=="done" ? h("span",{class:"o-tag o-late",text:"Late"}) : null,c.you ? h("span",{class:"o-tag o-you",text:"Needs you"}) : null,
+      c.unverified ? h("span",{class:"o-tag o-unv",text:"Not confirmed in mHelp"}) : null,c.stale ? h("span",{class:"o-tag o-old",text:"Old reading"}) : null));
   if(!MG.opsCol) MG.opsCol="ready";
   const total=ops.cards.length, sub=[total ? mgPlural(total,"item")+" today" : (reading ? "Reading…" : "No work found today"), ops.late ? ops.late+" late" : "", ops.you ? ops.you+" need you" : ""].filter(Boolean).join(" · ");
   return h("section",{class:"mt-ops","aria-label":"Operations board"},
@@ -3811,6 +3812,7 @@ function mgOps(ops, reading){
       return h("div",{class:"mt-opscol"+(MG.opsCol===k.key ? " on" : ""),"data-col":k.key},h("h4",null,k.label,h("span",{text:String(list.length)})),
         ...shown.map(card),!list.length ? h("p",{class:"mt-opsempty",text:k.empty}) : null,
         list.length>6 ? h("button",{type:"button",class:"mt-opsmore",onclick:()=>{ MG.opsAll=open ? "" : k.key; mgTodayDraw(MG.data); }},open ? "Show fewer" : "Show all "+list.length) : null); })),
+    ops.stale.length ? h("p",{class:"mt-unread",text:"Old reading: "+ops.stale.join("; ")+". Cards from it may be out of date."}) : null,
     ops.unread.length && !reading ? h("p",{class:"mt-unread",text:"Could not read: "+ops.unread.join("; ")+". Work there is not on this board."}) : null);
 }
 function mgTodayDraw(d){

@@ -11,18 +11,42 @@ const job = (id, extra) => ({id, start: NOW + H, end: NOW + 2 * H, allDay: false
 const board = units => ({at: NOW, official: true, down: units.length, issues: 0, unknown: 0, up: 9, downUnits: units});
 const col = (b, id) => b.cards.find(c => c.id === id)?.col;
 
-test('mHelp jobs go by their time and stage', () => {
+test('mHelp jobs: the clock places them only as unconfirmed, and a past appointment is never finished', () => {
   const b = opsBoard({board: board([]), schedule: {day: '2026-12-28', readAt: NOW, lastAttemptAt: NOW, lastReason: null, jobs: [
     job('1'), job('2', {start: NOW - H, end: NOW + H}), job('3', {stage: 'done'}), job('4', {stage: 'return'}), job('5', {start: NOW - 3 * H, end: NOW - H}),
     job('6', {tech: null}), job('7', {stage: 'withdrawn'})]}}, NOW);
-  assert.equal(col(b, 'job:1'), 'ready');
-  assert.equal(col(b, 'job:2'), 'doing');
-  assert.equal(col(b, 'job:3'), 'done');
-  assert.equal(col(b, 'job:4'), 'waiting');
-  assert.equal(col(b, 'job:5'), 'doing');
-  assert.equal(b.cards.find(c => c.id === 'job:5').late, true);
-  assert.equal(b.cards.find(c => c.id === 'job:6').owner, 'Dispatch');
-  assert.equal(col(b, 'job:7'), undefined);
+  assert.equal(col(b, 'wo:1001'), 'ready');
+  assert.equal(col(b, 'wo:1002'), 'doing');
+  assert.equal(b.cards.find(c => c.id === 'wo:1002').unverified, true);
+  assert.equal(col(b, 'wo:1003'), 'doing', 'a COMPLETE job type without a read status is not Complete');
+  assert.equal(col(b, 'wo:1004'), 'waiting');
+  assert.equal(b.cards.find(c => c.id === 'wo:1005').late, true);
+  assert.equal(b.cards.find(c => c.id === 'wo:1006').owner, 'Dispatch');
+  assert.equal(col(b, 'wo:1007'), undefined);
+  assert.equal(b.cols.done.length, 0);
+});
+test('mHelp ticket status decides the column when the schedule carries it', () => {
+  const b = opsBoard({board: board([]), schedule: {day: '2026-12-28', readAt: NOW, lastAttemptAt: NOW, lastReason: null, jobs: [
+    job('1', {ticketStatus: 'ready_ops'}), job('2', {ticketStatus: 'ready_billing'}), job('3', {ticketStatus: 'closed'}), job('4', {ticketStatus: 'cancelled'}),
+    job('5', {start: NOW - H, end: NOW + H, ticketStatus: 'open'})]}}, NOW);
+  const c = id => b.cards.find(x => x.id === id);
+  assert.equal(c('wo:1001').col, 'waiting'); assert.equal(c('wo:1001').you, true);
+  assert.equal(c('wo:1002').owner, 'Billing'); assert.equal(c('wo:1002').you, false);
+  assert.equal(c('wo:1003').col, 'done');
+  assert.equal(c('wo:1004'), undefined);
+  assert.equal(c('wo:1005').col, 'doing'); assert.equal(c('wo:1005').unverified, false);
+});
+test('one work order is one card, and a down unit with that service call joins it', () => {
+  const b = opsBoard({board: board([{name: 'Sniper 9', site: 'Yard', seen: NOW - H}]), done: {'Sniper 9': [{k: 'ticket', tone: 'open', text: 'Service call #1001 open in mHelp'}]},
+    schedule: {day: '2026-12-28', readAt: NOW, lastAttemptAt: NOW, lastReason: null, jobs: [job('1'), job('1b', {ticket: '1001', start: NOW + 2 * H, end: NOW + 3 * H})]}}, NOW);
+  assert.equal(b.cards.length, 1);
+  assert.match(b.cards[0].title, /^Sniper 9 · Yard 1 · WO #1001$/);
+  assert.deepEqual(b.cards[0].go, {unit: 'Sniper 9'});
+});
+test('an old schedule is named and its cards are marked', () => {
+  const b = opsBoard({board: board([]), schedule: {day: '2026-12-28', readAt: NOW - 2 * H, lastAttemptAt: NOW, lastReason: null, jobs: [job('1')]}}, NOW);
+  assert.equal(b.stale.length, 1);
+  assert.equal(b.cards[0].stale, true);
 });
 test('a down unit goes by what COS already did for it', () => {
   const b = opsBoard({board: board([{name: 'Sniper 9', site: 'Yard', seen: NOW - 5 * H, why: 'Router off too: power or SIM'}, {name: 'Spotter 8', site: '', seen: NOW - H}, {name: 'Ranger 7', site: '', seen: 0}]),
@@ -61,6 +85,7 @@ test('a source that could not be read is named, never taken as no work', () => {
   const b = opsBoard({board: null, schedule: null, desk: null, manager: null, cases: null, replies: null}, NOW);
   assert.equal(b.cards.length, 0);
   assert.equal(b.unread.length, 6);
+  assert.equal(b.stale.length, 0);
 });
 test('late cards come first in their column', () => {
   const b = opsBoard({board: board([{name: 'A 1', site: '', seen: NOW - H}, {name: 'B 2', site: '', seen: NOW - 6 * H}])}, NOW);
