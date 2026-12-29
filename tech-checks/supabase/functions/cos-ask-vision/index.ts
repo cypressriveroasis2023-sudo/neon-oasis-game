@@ -1,4 +1,5 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import './claude.ts';
 import {createClient} from 'npm:@supabase/supabase-js@2.120.1';
 import {actorFor, mayView, inputValid, uuid, displayText, COMPANY_RULES, type Actor} from 'https://raw.githubusercontent.com/cypressriveroasis2023-sudo/neon-oasis-game/e2601066f715c9fb58aa2f51329121957d4a565f/tech-checks/supabase/functions/cos-ask-vision/policy.ts';
 import {readVisionFleetHealth} from 'https://raw.githubusercontent.com/cypressriveroasis2023-sudo/neon-oasis-game/e2601066f715c9fb58aa2f51329121957d4a565f/tech-checks/supabase/functions/onsite-vision-agent/fleetIntelligence.ts';
@@ -71,6 +72,13 @@ const opsRead=async(token:string,fn:string,path:string,ms:number)=>{
   if(!response.ok){await response.body?.cancel().catch(()=>{});throw Error('source unavailable');}
   return await response.json();
 };
+// The same minute-by-minute readings the open Board applies on top of the camera feed. Read only.
+async function readPulses(token:string){
+  const response=await fetch(url+'/functions/v1/cos-camera-pulse',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action:'read'}),signal:AbortSignal.timeout(14000),cache:'no-store'});
+  if(!response.ok){await response.body?.cancel().catch(()=>{});throw Error('source unavailable');}
+  const data=await response.json();
+  return Array.isArray(data?.rows)?data.rows:null;
+}
 // Last time each unit was connected, in the Board's order: the provider's last-online time (VCC or Star4Live),
 // otherwise COS's own last successful check. Never the time the feed was read.
 async function lastSeenByUnit(keys:string[]){
@@ -88,7 +96,9 @@ async function lastSeenByUnit(keys:string[]){
   return out;
 }
 async function readBoardStatus(token:string,filter:string,unit:string){
-  const [feedRead,mapRead,routerRead]=await Promise.allSettled([opsRead(token,'cos-unit-camera-status','/api/unit-camera-status',25000),opsRead(token,'cos-operations-pages','/api/field-map',45000),opsRead(token,'cos-operations-pages','/api/routers',25000)]);
+  // The mHelp list decides Field or Shop, so one slow or failed read gets a second try.
+  const fieldMap=()=>opsRead(token,'cos-operations-pages','/api/field-map',35000).catch(()=>opsRead(token,'cos-operations-pages','/api/field-map',30000));
+  const [feedRead,mapRead,routerRead,pulseRead]=await Promise.allSettled([opsRead(token,'cos-unit-camera-status','/api/unit-camera-status',25000),fieldMap(),opsRead(token,'cos-operations-pages','/api/routers',25000),readPulses(token)]);
   if(feedRead.status!=='fulfilled')throw Error('Board camera feed unavailable');
   const report:any=feedRead.value;
   const feed:any[]=Array.isArray(report?.units)?report.units:[];
@@ -98,7 +108,7 @@ async function readBoardStatus(token:string,filter:string,unit:string){
   }
   // The Board lets a unit's one InHand router speak for a Sniper or CAM V whose own COS check has gone quiet.
   const routers=routerRead.status==='fulfilled'&&Array.isArray(routerRead.value?.items)?routersByUnitName(routerRead.value.items):null;
-  const views=boardViews(feed,mh,Date.now(),routers);
+  const views=boardViews(feed,mh,Date.now(),routers,pulseRead.status==='fulfilled'?pulseRead.value:null);
   const counts=boardCounts(views);
   const want=filter==='down'?['down']:filter==='issues'?['issues']:filter==='unknown'?['unknown']:['down','issues','unknown'];
   const key=squash(unit);
