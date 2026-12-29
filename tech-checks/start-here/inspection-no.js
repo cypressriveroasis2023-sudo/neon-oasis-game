@@ -26,15 +26,18 @@ async function flush() {
   } catch {} finally { sending = false; }
 }
 
-window.addEventListener('click', e => {
-  const answer = e.target.closest?.('#wlInspection [data-wl-answer]');
-  if (!answer) return;
-  const item = document.querySelector('#wlInspection .qtext')?.textContent.trim(), who = window.TechCheckContext?.getSession?.()?.user?.id;
-  if (!item || !who) return;
-  const s = state(), no = answer.dataset.wlAnswer === 'fail', mark = who + '|' + item;
-  if (no === s.no.includes(mark)) return; // the same answer again, or a plain YES
-  s.no = no ? [...s.no, mark] : s.no.filter(m => m !== mark);
-  s.queue.push({who, item, no}); keep(); flush();
-}, true);
-window.addEventListener('online', flush);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) flush(); });
+// Unit tests load the home without a page.
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('click', e => {
+    const answer = e.target.closest?.('#wlInspection [data-wl-answer]');
+    if (!answer) return;
+    const item = document.querySelector('#wlInspection .qtext')?.textContent.trim(), who = window.TechCheckContext?.getSession?.()?.user?.id;
+    if (!item || !who) return;
+    const s = state(), no = answer.dataset.wlAnswer === 'fail', mark = who + '|' + item;
+    if (no === s.no.includes(mark)) return; // the same answer again, or a plain YES
+    s.no = no ? [...s.no, mark] : s.no.filter(m => m !== mark);
+    s.queue.push({who, item, no}); keep(); flush();
+  }, true);
+  window.addEventListener('online', flush);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) flush(); });
+}
