@@ -19,6 +19,7 @@ import {makeUnitPictures} from './boardPictures';
 import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA, shelfRoom, shelfTally} from '../managerBridge';
 import {managerToday} from '../managerToday';
+import {opsBoard, OPS_COLUMNS, powerOf} from '../opsBoard';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
@@ -733,6 +734,21 @@ const RESTART_CSS = `
 #mgToday .mt-row.wide{flex-direction:column;align-items:stretch;gap:12px}#mgToday .mt-row.wide>.lk{align-self:flex-start}
 #mgToday .mt-unit{display:block;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,107,122,.4);background:#061022;color:#fff;text-align:left;font:inherit;cursor:pointer;min-width:0}
 #mgToday .mt-unit b{display:block;font-size:15.5px}#mgToday .mt-unit span{display:block;font-size:13px;line-height:1.35;color:var(--tx2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The Operations board (28 Dec 2026): every piece of work today, four columns, one owner, one next step, one time each. */
+#mgToday .mt-ops{margin:6px 0 18px}#mgToday .mt-ops>header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;margin:6px 0 10px}
+#mgToday .mt-ops>header h3{margin:0;font:800 19px/1.2 system-ui,Arial,sans-serif;color:#fff}#mgToday .mt-ops>header p{font-size:14px;color:var(--tx2)}
+#mgToday .mt-opstabs{display:none;gap:6px;margin:0 0 10px;overflow-x:auto}#mgToday .mt-opstabs button{flex:none;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:#0a1b33;color:#fff;font:700 14px/1 system-ui,Arial,sans-serif;cursor:pointer}
+#mgToday .mt-opstabs button[aria-pressed="true"]{background:#2a5fc4;border-color:#4d86e8}
+#mgToday .mt-opscols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+#mgToday .mt-opscol{min-width:0;padding:10px;border-radius:14px;border:1px solid var(--line);background:#061022}
+#mgToday .mt-opscol>h4{display:flex;justify-content:space-between;gap:8px;margin:2px 2px 10px;font-size:16px;color:#fff}#mgToday .mt-opscol>h4 span{color:var(--tx2);font-weight:700}
+#mgToday .mt-opscard{display:block;width:100%;margin:0 0 8px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);border-left:5px solid var(--oc,#4a86ff);background:#0a1b33;color:#fff;text-align:left;font:inherit;cursor:pointer}
+#mgToday .mt-opscard:hover{background:#12284a}#mgToday .mt-opscard.c-done{--oc:var(--up);opacity:.85}#mgToday .mt-opscard.late{--oc:var(--down)}#mgToday .mt-opscard.you{--oc:var(--warn)}
+#mgToday .mt-opscard b{display:block;font-size:15px;line-height:1.3;overflow-wrap:anywhere}#mgToday .mt-opscard .o-next{display:block;margin-top:4px;font-size:13.5px;line-height:1.35;color:#dbe6ff;overflow-wrap:anywhere}
+#mgToday .mt-opscard .o-meta{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;font-size:12.5px;color:var(--tx2)}#mgToday .mt-opscard .o-who{font-weight:750;color:#fff}
+#mgToday .mt-opscard .o-tag{padding:1px 7px;border-radius:999px;font-weight:750;font-size:11.5px}#mgToday .mt-opscard .o-late{background:rgba(227,38,45,.22);color:#ffb3b8}#mgToday .mt-opscard .o-you{background:rgba(237,194,123,.2);color:#edc27b}#mgToday .mt-opscard .o-cust{background:rgba(237,194,123,.16);color:#f3d79f}#mgToday .mt-opscard .o-unv,#mgToday .mt-opscard .o-old{background:rgba(127,176,255,.16);color:#bcd3ff}
+#mgToday .mt-opsempty{margin:4px 2px 8px;font-size:13.5px;color:var(--tx2)}#mgToday .mt-opsmore{margin:2px;font:700 13.5px/1.2 system-ui,Arial,sans-serif;color:#7fb0ff;background:none;border:0;cursor:pointer;padding:4px 0}
+.cosb:not(.wide) #mgToday .mt-opstabs{display:flex}.cosb:not(.wide) #mgToday .mt-opscols{grid-template-columns:minmax(0,1fr)}.cosb:not(.wide) #mgToday .mt-opscol:not(.on){display:none}
 #mgToday .mt-unread{padding:10px 14px;border-radius:12px;border:1px dashed var(--warn);color:var(--warn);font-size:14px}
 #mgToday .mt-truck{margin:0 0 10px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);border-top:4px solid var(--up);background:#0a1b33}#mgToday .mt-truck.bad{border-top-color:var(--down)}
 #mgToday .mt-who{display:flex;align-items:center;justify-content:space-between;gap:10px}#mgToday .mt-who h4{font-size:19px;color:#fff}
@@ -912,6 +928,9 @@ const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pol
 const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
 /* What a unit is called on its pill: a stand says which kind of stand it is. */
 const stateWord = v => v.u?.s==="a" && v.status==="up" ? (v.picUp?"Recent still · verify video":"Reachable · video unverified") : v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
+const siteKey = s => String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+/** 110 V or solar for a down unit, from mHelp's stands at the same site (opsBoard.powerOf; same test as the down-unit emails). */
+function powerFor(v){ const k=siteKey(v.site), cats=k ? fieldStands().filter(r=>siteKey(r.cust)===k).map(r=>r.cat) : []; return powerOf(v.name, cats); }
 const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat) && !S.rec?.duplicateIds.has(r.id)) : [];
 
 /* Turn one unit from the app's camera feed into what the board shows. Shop or field, and up or down, are the
@@ -1107,7 +1126,7 @@ function render(){
      and the list it sits over must never disagree. The TV board has no chips. */
   const inFamily = (v:any) => S.fam === "all" || v.fam === S.fam;
   /* Needs you (James, 23 Dec 2026): the board hands its own all-family count and down list to the owner's list, so the two cannot disagree. Memory only. */
-  if(hooks.onCount){ try{ const all=countsOf(vs); hooks.onCount({official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up, downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", seen:(v.u&&v.u.lo ? v.u.lo*1000 : 0), why}; })}); }catch(_){} }
+  if(hooks.onCount){ try{ const all=countsOf(vs); hooks.onCount({official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up, downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", seen:(v.u&&v.u.lo ? v.u.lo*1000 : 0), why, power:powerFor(v)}; })}); }catch(_){} }
   if(TV.on){ drawTv(vs, countsOf(vs)); return; }
   const health = (v:any) => v.place==="field" && (!v.mhOnly || (v.fam!=="Other" && !v.nm));
   const wholeField = S.mh ? [
@@ -3780,12 +3799,33 @@ function mgNeeds(fresh){
   if(!MGK || typeof MGK.needs!=="function" || MG.needBusy || detail || (!fresh && Date.now()-MG.needAt<300000)) return;
   MG.needBusy=true; MGK.needs().then(n=>{ MG.need=n; MG.needAt=Date.now(); },()=>{}).then(()=>{ MG.needBusy=false; if(S.view==="manager" && !detail && MG.data) mgTodayDraw(MG.data); });
 }
+/* The Operations board: every piece of work today in four columns. Six cards a column, then "Show all". */
+function mgOps(ops, reading){
+  const card=c=>h("button",{type:"button",class:"mt-opscard c-"+c.col+(c.late && c.col!=="done" ? " late" : "")+(c.you ? " you" : ""),"data-ops":c.id,onclick:()=>mgGo(c.go)},
+    h("b",{text:c.title}),h("span",{class:"o-next",text:c.next}),
+    h("span",{class:"o-meta"},h("span",{class:"o-who",text:c.owner}),h("span",{text:c.when}),
+      c.late && c.col!=="done" ? h("span",{class:"o-tag o-late",text:"Late"}) : null,c.you ? h("span",{class:"o-tag o-you",text:"Needs you"}) : null,
+      c.tag ? h("span",{class:"o-tag o-cust",text:c.tag}) : null,c.unverified ? h("span",{class:"o-tag o-unv",text:"Not confirmed in mHelp"}) : null,c.stale ? h("span",{class:"o-tag o-old",text:"Old reading"}) : null));
+  if(!MG.opsCol) MG.opsCol="ready";
+  const total=ops.cards.length, sub=[total ? mgPlural(total,"item")+" today" : (reading ? "Reading…" : "No work found today"), ops.late ? ops.late+" late" : "", ops.you ? ops.you+" need you" : ""].filter(Boolean).join(" · ");
+  return h("section",{class:"mt-ops","aria-label":"Operations board"},
+    h("header",null,h("h3",{text:"Operations board"}),h("p",{text:sub})),
+    h("div",{class:"mt-opstabs",role:"group","aria-label":"Column"},...OPS_COLUMNS.map(k=>h("button",{type:"button","aria-pressed":String(MG.opsCol===k.key),onclick:()=>{ MG.opsCol=k.key; mgTodayDraw(MG.data); }},k.label+" "+ops.cols[k.key].length))),
+    h("div",{class:"mt-opscols"},...OPS_COLUMNS.map(k=>{ const list=ops.cols[k.key], open=MG.opsAll===k.key, shown=open ? list : list.slice(0,6);
+      return h("div",{class:"mt-opscol"+(MG.opsCol===k.key ? " on" : ""),"data-col":k.key},h("h4",null,k.label,h("span",{text:String(list.length)})),
+        ...shown.map(card),!list.length ? h("p",{class:"mt-opsempty",text:k.empty}) : null,
+        list.length>6 ? h("button",{type:"button",class:"mt-opsmore",onclick:()=>{ MG.opsAll=open ? "" : k.key; mgTodayDraw(MG.data); }},open ? "Show fewer" : "Show all "+list.length) : null); })),
+    ops.stale.length ? h("p",{class:"mt-unread",text:"Old reading: "+ops.stale.join("; ")+". Cards from it may be out of date."}) : null,
+    ops.unread.length && !reading ? h("p",{class:"mt-unread",text:"Could not read: "+ops.unread.join("; ")+". Work there is not on this board."}) : null);
+}
 function mgTodayDraw(d){
   if(!d || detail) return;
   const vs=S.meta ? allViews() : null, all=vs && countsOf(vs), n=MG.need;
   const board=all && {at:Date.now(), official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up,
-    downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", why}; })};
+    downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", why, seen:(v.u && v.u.lo ? v.u.lo*1000 : 0), power:powerFor(v)}; })};
   const t=managerToday({...(n||{}), board:board||null, manager:d}, Date.now(), SD.rep ? sdTally(sdNow()).need : undefined);
+  const done={}; if(vs) for(const v of vs) if(countable(v) && v.status==="down"){ const x=doneFor(v); if(x.length) done[v.name]=x; }
+  const ops=opsBoard({...(n||{}), board:board||null, manager:d, done}, Date.now());
   const reading=(typeof MGK.needs==="function" && !n) || !S.meta;
   const line={trucks:"Change what a truck carries", checks:"Today, item by item", shelf:d.shelf ? shelfTally(d.shelf).ready+" ready" : "", handoffs:d.exchanges ? mgPlural(d.exchanges.length,"handoff")+" on record" : "",
     gaps:d.gaps && d.gaps.selftest ? (d.gaps.selftest.failed ? "Self-test failed" : "Self-test passed") : "", sims:d.sims ? d.sims.cards.filter(c=>c.status==="in_drawer").length+" in the drawer" : "", standard:"How many each truck carries",
@@ -3796,6 +3836,7 @@ function mgTodayDraw(d){
         h("p",{text:(MG.err ? MG.err+" " : "")+(MG.at ? "Read "+fmtClock.format(new Date(MG.at))+"." : "")+(reading ? " Still reading the rest…" : "")})),
       h("button",{class:"lk",type:"button",disabled:MG.state==="loading",onclick:()=>{ mgLoad(true); mgNeeds(true); }},MG.state==="loading" ? "Reading…" : "Read again")),
     h("div",{class:"mt-tiles"},...t.tiles.map(x=>h("button",{class:"mt-tile t-"+x.tone,type:"button","data-tile":x.key,onclick:()=>mgGo(x.go)},h("b",{text:x.value}),h("span",{text:x.label})))),
+    mgOps(ops, reading),
     h("div",{class:"mt-cols"},
       h("section",{class:"mt-need","aria-label":"What needs you"},h("h3",{text:"What needs you"}),
         ...t.rows.map(x=>h("article",{class:"mt-row t-"+x.tone+(x.units ? " wide" : ""),"data-need":x.id},h("div",{class:"mt-main"},h("h4",{text:x.title}),
@@ -3808,6 +3849,11 @@ function mgTodayDraw(d){
         ...t.trucks.map(k=>h("article",{class:"mt-truck "+(k.ready ? "ok" : "bad"),"data-truck":k.id},h("div",{class:"mt-who"},h("h4",{text:k.name}),h("span",{class:"pill "+(k.ready ? "s-up" : "s-down"),text:k.ready ? "Ready" : "Not ready"})),
           h("dl",null,...k.facts.flatMap(f=>[h("dt",{class:"f-"+f.tone,text:f.label}),h("dd",{text:f.text})])))),
         !t.trucks.length ? h("p",{class:"note",text:"No service tech is set up."}) : null)),
+    h("section",{class:"mt-need","aria-label":"Today's MHelp work orders"},h("h3",{text:"Today's MHelp work orders"}),h("p",{class:"note",text:t.workOrders.note}),
+      ...t.workOrders.rows.map(w=>h("article",{class:"mt-row t-"+(w.tone==="ok"?"info":w.tone),"data-wo":w.ticket||""},h("div",{class:"mt-main"},
+        h("h4",{text:(w.ticket?"WO #"+w.ticket:"Unlinked appointment")+" · "+w.site}),
+        h("p",{class:"mt-detail",text:w.job+" · "+w.tech+" · "+w.time}),h("p",{class:"mt-detail"},h("b",{text:w.status})),
+        h("p",{class:"mt-todo",text:w.next}),w.equipment.length?h("p",{class:"mt-todo",text:"Truck records: "+w.equipment.join(", ")}):null)))),
     h("nav",{class:"mt-recs","aria-label":"Records and tools"},h("h3",{text:"Records and tools"}),h("div",null,...MGREC.filter(([,key])=>(key!=="restart" || d.restart) && (key!=="shelf" || d.shelf)).map(([id,key,label])=>
       h("button",{type:"button","aria-expanded":String(MG.rec===key),"aria-controls":id,"data-rec":key,onclick:()=>mgRec(key)},h("b",{text:label}),h("small",{text:line[key]||"Could not be read"}))))));
   mgNeeds(false);
