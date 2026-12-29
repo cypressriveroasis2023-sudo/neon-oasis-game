@@ -440,3 +440,33 @@ test('IT can cancel, queue a single camera and see an unexpected readback held f
   expect(await bar(host, activity(2))).not.toBe('100');
   expect(state.errors).toEqual([]);
 });
+
+test('Stopped updates show one row per unit with Restart that needs two taps', async ({page}) => {
+  const {host, state, jobs, text, press, openCard} = await firmwareBoard(page);
+  const restarts = [];
+  await page.route(/\/functions\/v1\/cos-camera-restart(\?|$)/, route => {
+    const headers = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    restarts.push(route.request().postDataJSON());
+    return route.fulfill({headers, json: {ok: true, message: 'Restart sent.'}});
+  });
+  const at = new Date(now).toISOString();
+  for (const [id, stateName, note] of [[1, 'failed', "The update file failed the camera's check."], [2, 'held', 'Not started.']]) jobs.push({
+    id: 'job-' + id, batch: 'b', unit, camera_id: id, camera: camera(id).camera, model, serial: camera(id).serial, version, latest,
+    observed: null, state: stateName, percent: null, note, created_at: at, updated_at: at, started_at: null, finished_at: at, requested_by: 'Fixture Owner',
+  });
+  await openCard();
+  await press('#panel .close');
+  await press('#tabCams');
+  await press('#fwActivity');
+  await expect.poll(() => text('#fwJobs .fw-unit')).toContain('1 camera did not update · 1 camera on hold');
+  expect(await host.evaluate(el => el.cosBoardRoot.querySelectorAll('#fwJobs .fw-unit').length)).toBe(1);
+  expect(await fits(host, '#fwJobs')).toBe(true);
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/' + test.info().project.name + '-units.png'});
+  await press('#fwJobs [data-job="job-1"] button', 'Restart');
+  expect(restarts).toEqual([]);
+  await press('#fwJobs [data-job="job-1"] button', 'Restart now');
+  await expect.poll(() => text('#fwJobs [data-job="job-1"]')).toContain('Restart sent.');
+  expect(restarts).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});

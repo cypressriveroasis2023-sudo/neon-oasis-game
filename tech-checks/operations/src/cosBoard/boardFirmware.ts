@@ -2,6 +2,7 @@
 // The signed-in board observes durable firmware jobs. A card can check and submit one confirmed batch.
 // Closing a card, changing views or losing a tab never drives, cancels or repeats a camera command.
 import {firmwareOfferMode} from '../cameraFirmware';
+import {resetQuestion} from './boardRestart';
 
 export const FW_CSS = `
 .fw .fw-body{display:flex;flex-direction:column;gap:12px}
@@ -51,7 +52,14 @@ export const FW_CSS = `
 .fw .fw-how{font-size:13px;opacity:.8}
 .fw .fw-how summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
 .fw .fw-how p{margin:4px 0;line-height:1.45}
-@media (max-width:560px){ .fw .fw-actions>button{flex:1 1 100%} .fw .fw-grid{grid-template-columns:1fr} .fw .fw-head-t{font-size:15px} }
+.fw .fw-units{display:grid;gap:10px}
+.fw .fw-unit{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.035);border:1px solid var(--cos-hair,rgba(255,255,255,.08))}
+.fw .fw-unit.bad{border-color:rgba(231,76,60,.4)}
+.fw .fw-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)}
+.fw .fw-row>div{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.fw .fw-row p{margin:0}
+.fw .fw-row .fw-sure{flex:1 1 100%}
+@media (max-width:560px){ .fw .fw-row>button{flex:1 1 100%} .fw .fw-actions>button{flex:1 1 100%} .fw .fw-grid{grid-template-columns:1fr} .fw .fw-head-t{font-size:15px} }
 .fw .fw-cam,.fw .fw-sure{min-width:0;overflow-wrap:anywhere}
 .fw .fw-cam-h{flex-wrap:wrap}
 .fw .fw-vs{grid-template-columns:auto minmax(0,1fr)}
@@ -296,10 +304,51 @@ export function makeFirmware(dep){
     else if(more) kids.push(button('Load older updates',()=>loadHistory(true),{id:'fwMore'}));
     render(kids);
   }
+  // Restart one camera from here. Two taps; the server checks the person, the serial, the wait and any update.
+  const restarts=new Map();
+  function restart(j){
+    if(typeof dep.hooks.camRestart!=='function' || !j.camera_id) return null;
+    const id=j.camera_id, got=restarts.get(id), name=j.unit+' '+fwName(j.camera);
+    const set=next=>{ if(next) restarts.set(id,next); else restarts.delete(id); drawActivity(); };
+    if(got?.step==='busy') return button('Sending…',null,{disabled:true});
+    if(got?.step==='ask') return h('div',{class:'fw-sure',role:'group'},h('p',{text:resetQuestion(name)}),h('div',{class:'fw-actions'},
+      button('Restart now',()=>{ set({step:'busy'});
+        Promise.resolve(dep.hooks.camRestart(id,j.unit)).then(
+          r=>set({step:'done',ok:!!r?.ok,msg:r?.message||'The restart was not sent.'}),
+          ()=>set({step:'done',ok:false,msg:'The restart was not sent. Check your connection and try again.'})); },{class:'fw-go'}),
+      button('Cancel',()=>set(null))));
+    return [got?.step==='done' ? message(got.msg,got.ok?'ok':'err') : null,
+      got?.ok ? null : button('Restart',()=>set({step:'ask'}),{'aria-label':'Restart '+name})];
+  }
+  const plural=(n,word)=>n+' '+word+(n===1?'':'s');
+  // One row per unit, worst first, with its cameras underneath.
+  function unitRows(list){
+    const units=new Map();
+    for(const j of list){ if(!units.has(j.unit)) units.set(j.unit,[]); units.get(j.unit).push(j); }
+    return [...units].map(([unit,cams])=>{
+      cams.sort((a,b)=>String(a.camera).localeCompare(String(b.camera)));
+      const bad=cams.filter(j=>j.state!=='held').length, waiting=cams.length-bad;
+      const text=[bad?plural(bad,'camera')+' did not update':'',waiting?plural(waiting,'camera')+' on hold':''].filter(Boolean).join(' · ');
+      return {bad,el:h('div',{class:'fw-unit'+(bad?' bad':''),'data-unit':unit},
+        h('div',{class:'fw-cam-h'},h('b',{text:unit}),h('span',{class:'fw-tag '+(bad?'bad':'warn'),text})),
+        h('div',{class:'fw-actions'},button('Check and update',()=>{modal.close();dep.open(unit);},{class:'fw-go'})),
+        ...cams.map(j=>h('div',{class:'fw-row','data-job':j.id},
+          h('div',null,h('p',null,h('b',{text:fwName(j.camera)+' · '+fwWord(j).text})),j.note?h('p',{class:'fw-note',text:j.note}):null,
+            h('p',{class:'fw-last',text:stamp(j.finished_at)}),requester(j.requested_by)),
+          restart(j))))};
+    }).sort((a,b)=>(b.bad>0)-(a.bad>0)).map(x=>x.el);
+  }
+  // Only the newest request per camera still needs anyone.
+  function openIssues(){
+    const newest=new Map();
+    for(const j of jobs) if(!newest.has(j.camera_id)) newest.set(j.camera_id,j);
+    return [...newest.values()].filter(j=>attention.has(j.state));
+  }
   function drawActivity(){
     if(!allowed()) return;
-    const active=jobs.filter(fwBusy).sort(queueOrder), issues=jobs.filter(j=>attention.has(j.state)), done=jobs.filter(j=>j.state==='done');
-    const status=error?'Check status':active.length?active.length+' pending':issues.length?issues.length+' to review':'';
+    const active=jobs.filter(fwBusy).sort(queueOrder), issues=openIssues(), done=jobs.filter(j=>j.state==='done');
+    const units=new Set(issues.map(j=>j.unit)).size;
+    const status=error?'Check status':active.length?active.length+' pending':units?plural(units,'unit')+' to check':'';
     badge.className=error?'warn':active.length?'run':issues.length?'warn':'';
     badge.setAttribute('aria-label','Firmware activity'+(status?', '+status:''));
     badge.replaceChildren('Firmware',...(status?[h('span',{text:status})]:[]));
@@ -317,7 +366,8 @@ export function makeFirmware(dep){
     }
     kids.push(h('p',{class:'fw-note',text:cellularRule+' Updates continue when you leave COS.'}));
     if(issues.length || done.length) kids.push(h('p',{class:'fw-last',text:'Up to 100 results from the last 7 days. See Full history for older requests.'}));
-    for(const [label,group] of [['Pending',active],['Needs attention',issues],['Completed',done]]){
+    if(issues.length) kids.push(h('strong',{text:'Needs attention · '+plural(units,'unit')}),h('div',{class:'fw-units'},...unitRows(issues)));
+    for(const [label,group] of [['Pending',active],['Completed',done]]){
       if(!group.length) continue;
       kids.push(h('strong',{text:label+' · '+group.length}),h('div',{class:'fw-grid'},...group.map(j=>tile(j,openUnit(j),true))));
     }
