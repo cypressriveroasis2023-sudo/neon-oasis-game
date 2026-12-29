@@ -16,6 +16,7 @@ import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, s
 import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=sign-first-20261228';
 import '../app-fresh.js?v=20261228'; // a page left open since before an update loads the new version when someone comes back to it
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
+import './inspection-no.js?v=inspection-no-20261229';
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
 function job(icon, title, sub, fn, cls = '') {
