@@ -6,6 +6,7 @@ import './owner-accounts-host.js?v=says-why-20261223';
 import './view-as/host.js?v=view-as-20261223';
 // The Owner's Shelf stock buttons open IT's own shelf over his page (James, 28 Dec 2026).
 import './start-here/owner-shelf.js?v=shelf-it-20261229';
+import './start-here/owner-alerts.js?v=owner-alerts-20261229';
 let mounted=null,dispose=null,identity='',pageFor=null,queued=false;
 const scope=()=>{
  const c=window.TechCheckContext,id=c?.getSession()?.user?.id,p=c?.getProfile?.();
