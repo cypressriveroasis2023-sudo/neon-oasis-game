@@ -113,6 +113,17 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 .unitlk{all:unset;cursor:pointer;color:var(--cos-lux-strong);font-size:13.5px;text-decoration:underline;text-underline-offset:3px}
 .unitlk:focus-visible{outline:2px solid var(--cos-lux);outline-offset:2px}
 @media(max-width:700px){.camrow{grid-template-columns:minmax(0,1fr) auto}.camrow .camaddr{grid-column:1/-1}}
+.sitehead{display:flex;flex-direction:column;gap:2px;margin:2px 0 12px}.sitehead b{font-size:18px;color:#fff}.sitehead span{font-size:13px;color:var(--tx2)}
+.sitegrid{display:grid;grid-template-columns:1fr;gap:10px}
+#cosb.wide .sitegrid,#cosb.mid .sitegrid{grid-template-columns:repeat(auto-fill,minmax(360px,1fr));align-items:start}
+.sitecard{border:1px solid var(--cos-lux-faint);border-left:4px solid var(--unk);border-radius:12px;background:var(--cos-card);padding:12px 14px}
+.sitecard.w-down{border-left-color:var(--down)}.sitecard.w-issues{border-left-color:var(--warn)}.sitecard.w-up{border-left-color:var(--up)}
+.sitetop{display:flex;align-items:flex-start;gap:10px}.sitettl{flex:1;min-width:0}.sitettl b{display:block;color:#fff;font-size:15px;line-height:1.3;overflow-wrap:anywhere}.sitettl small{display:block;color:var(--tx2);font-size:12px;margin-top:2px}
+.sitedot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:5px;background:var(--unk)}.sitedot.bad{background:var(--down)}.sitedot.warn{background:var(--warn)}.sitedot.ok{background:var(--up)}
+.sitesince{margin:8px 0 0;font-size:13px;color:#ffb4b4}
+.siteus{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.siteu{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;padding:7px 8px;border-radius:9px;border:1px solid transparent;background:rgba(255,255,255,.03);color:inherit;font:inherit;cursor:pointer}
+.siteu:hover,.siteu:focus-visible{border-color:var(--cos-lux-faint)}.siteu .sun{min-width:0}.siteu .sun b{display:block;font-size:14px;color:#fff}.siteu .sun small{display:block;font-size:12px;color:var(--tx2);overflow-wrap:anywhere}.siteu .sun small.sdone{color:#bfeacb}
 /* The card's camera lines: the address, its inside address and Copy sit on one spaced line (3 Dec 2026). */
 #cosb #panel .cam div span.camaddr,#cosb #panel .cam div span.camlinks{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px}
 #cosb #panel .cam div span.camaddr small{color:var(--cos-mute);font-size:12.5px}
