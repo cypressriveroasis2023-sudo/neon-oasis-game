@@ -13,14 +13,17 @@
  * No credential, token or raw provider body leaves this handler or reaches a log. Phone numbers, emails and
  * contact lines are cut from the "what they are doing" note before it is saved, because it goes on a wall TV.
  */
+import {normalizeStatusId, projectStatusLabels} from '../cos-mhelp-ticket-census/project.ts';
+
 const NATIVE='https://tughscoxralhofrckvxy.supabase.co';
 const AUTH='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/camera-mhelp-readiness';
 const API='https://connect.mhelpdesk.com/api/v1.0';
 export const SCHEDULE_CONTRACT='cos-mhelp-schedule-v1';
 export const MAX_JOBS=60;
 type Row=Record<string,unknown>;
+export type TicketStatus='ready_ops'|'ready_billing'|'closed'|'cancelled'|'open'|'other'|'unverified';
 export type Job={id:string;start:string;end:string;allDay:boolean;tech:string|null;team:string|null;site:string;customer:string|null;
- job:string;stage:'scheduled'|'done'|'return'|'withdrawn';what:string|null;place:string|null;ticket:string|null};
+ job:string;stage:'scheduled'|'done'|'return'|'withdrawn';what:string|null;place:string|null;ticket:string|null;ticketStatus:TicketStatus};
 export type ScheduleOptions={
  env:(name:string)=>string|undefined;
  fetch:typeof fetch;
@@ -124,8 +127,19 @@ export function whatOf(subjectRest:string,summary:string):string|null{
  out=out.charAt(0).toUpperCase()+out.slice(1);
  return clip(out,110);
 }
+/** Use the provider's exact status dictionary, not the appointment or job type. Never promote missing evidence. */
+export function ticketStatus(label:unknown):TicketStatus{
+ if(typeof label!=='string')return 'unverified';
+ const t=label.trim().replace(/\s+/g,' ').toLowerCase();
+ if(['ready for op review','ready for ops review','ready for operations review','ready for ops notes'].includes(t))return 'ready_ops';
+ if(t==='ready for billing')return 'ready_billing';
+ if(t==='closed'||t==='invoiced')return 'closed';
+ if(['cancelled','canceled','voided','void'].includes(t))return 'cancelled';
+ if(['open','new','in progress','scheduled'].includes(t))return 'open';
+ return t?'other':'unverified';
+}
 /** One saved job from an appointment and the ticket behind it. Null for anything that should not show. */
-export function projectJob(appointment:unknown,ticket:unknown,names:{team:Record<string,string>;customer:Record<string,string>}):Job|null{
+export function projectJob(appointment:unknown,ticket:unknown,names:{team:Record<string,string>;customer:Record<string,string>},statuses:ReadonlyMap<string,string>=new Map()):Job|null{
  if(!row(appointment)||appointment.isDeleted===true||appointment.isHidden===true)return null;
  const aid=id(appointment.id),start=typeof appointment.startUTC==='string'?Date.parse(appointment.startUTC):NaN,end=typeof appointment.endUTC==='string'?Date.parse(appointment.endUTC):NaN;
  if(!aid||!Number.isFinite(start)||!Number.isFinite(end)||end<start||end-start>7*86400000)return null;
@@ -135,12 +149,14 @@ export function projectJob(appointment:unknown,ticket:unknown,names:{team:Record
  const team=id(appointment.teamId),customerId=id(t.customerId);
  const kind=t.typeName?jobKind(t.typeName):{job:'Job',stage:'scheduled' as const};
  const status=id(t.statusId);
+ const statusKey=normalizeStatusId(t.statusId), authoritative=statusKey!==null?statuses.get(statusKey):undefined;
+ const actual=ticketStatus(authoritative);
  const stage:Job['stage']=status==='4'?'withdrawn':status==='3'?'done':kind.stage;
  const customer=customerId?names.customer[customerId]||null:null;
  const site=clip(cleanName(sitePart.replace(/\*+/g,' ').replace(/\s+/g,' ').trim())||(customer?cleanName(customer):'')||'Job',90);
  return {id:aid,start:new Date(start).toISOString(),end:new Date(end).toISOString(),allDay:appointment.isAllDay===true,
   tech:team?techName(names.team[team]):null,team,site,customer:customer&&cleanName(customer)&&cleanName(customer).toLowerCase()!==site.toLowerCase()?clip(cleanName(customer),80):null,
-  job:kind.job,stage,what:whatOf(rest.join(' '),summary),place:cityOf(summary)||cityOf(plain(appointment.description,2000)),ticket:id(t.ticketNumber)};
+  job:kind.job,stage,what:whatOf(rest.join(' '),summary),place:cityOf(summary)||cityOf(plain(appointment.description,2000)),ticket:id(t.ticketNumber),ticketStatus:actual};
 }
 
 /* ---------- The handler ---------- */
@@ -183,7 +199,10 @@ export function createSchedule(options:ScheduleOptions){
   for(const customer of [...new Set([...tickets.values()].map(t=>id(t.customerId)).filter(Boolean) as string[])].filter(c=>!saved.customer[c])){
    try{const c=await get(prefix+'/customers/'+customer,{Fields:'customerId,name'});const name=row(c)?plain(c.name,200):'';if(name&&id(c.customerId)===customer){saved.customer[customer]=name;fresh.push({kind:'customer',id:customer,name});}}catch{/* site name still shows */}
   }
-  const jobs=appointments.map(a=>projectJob(a,tickets.get(id(a.ticketId)||'')||null,saved)).filter(Boolean) as Job[];
+  // One shared-budget GET for the status dictionary, never per appointment. A failed dictionary leaves status unverified.
+  let statuses:ReadonlyMap<string,string>=new Map();
+  if(tickets.size){try{statuses=new Map(projectStatusLabels(await get(prefix+'/ticketstatus')).map(r=>[r.statusId,r.label]));}catch{/* never fall back to a guessed customer-defined status ID */}}
+  const jobs=appointments.map(a=>projectJob(a,tickets.get(id(a.ticketId)||'')||null,saved,statuses)).filter(Boolean) as Job[];
   jobs.sort((a,b)=>a.start.localeCompare(b.start)||(a.tech||'~').localeCompare(b.tech||'~'));
   try{await options.rpc('cos_mhelp_schedule_save',{p_day:day.day,p_jobs:jobs,p_names:fresh.map(n=>({kind:n.kind,id:n.id,name:n.name}))});}
   catch{return fail('store_unavailable');}

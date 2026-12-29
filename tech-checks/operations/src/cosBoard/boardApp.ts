@@ -19,6 +19,7 @@ import {makeUnitPictures} from './boardPictures';
 import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA, shelfRoom, shelfTally} from '../managerBridge';
 import {managerToday} from '../managerToday';
+import {opsBoard, OPS_COLUMNS, powerOf} from '../opsBoard';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
@@ -32,7 +33,7 @@ import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from '
 import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardFix';
 import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
 import {sitesOf, siteCountLine, sitesTally, siteMatches, NO_SITE, type Site, type SiteUnit} from './boardSites';
-import {parseActions, unitDone} from './boardActions';
+import {parseActions, unitDone, approvalFor, priorApproval, shortDay, HOW_WORD, ticketKind} from './boardActions';
 import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords, currentBoardAlerts, avigilonEvidence} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
@@ -734,6 +735,21 @@ const RESTART_CSS = `
 #mgToday .mt-row.wide{flex-direction:column;align-items:stretch;gap:12px}#mgToday .mt-row.wide>.lk{align-self:flex-start}
 #mgToday .mt-unit{display:block;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,107,122,.4);background:#061022;color:#fff;text-align:left;font:inherit;cursor:pointer;min-width:0}
 #mgToday .mt-unit b{display:block;font-size:15.5px}#mgToday .mt-unit span{display:block;font-size:13px;line-height:1.35;color:var(--tx2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The Operations board (28 Dec 2026): every piece of work today, four columns, one owner, one next step, one time each. */
+#mgToday .mt-ops{margin:6px 0 18px}#mgToday .mt-ops>header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;margin:6px 0 10px}
+#mgToday .mt-ops>header h3{margin:0;font:800 19px/1.2 system-ui,Arial,sans-serif;color:#fff}#mgToday .mt-ops>header p{font-size:14px;color:var(--tx2)}
+#mgToday .mt-opstabs{display:none;gap:6px;margin:0 0 10px;overflow-x:auto}#mgToday .mt-opstabs button{flex:none;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:#0a1b33;color:#fff;font:700 14px/1 system-ui,Arial,sans-serif;cursor:pointer}
+#mgToday .mt-opstabs button[aria-pressed="true"]{background:#2a5fc4;border-color:#4d86e8}
+#mgToday .mt-opscols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+#mgToday .mt-opscol{min-width:0;padding:10px;border-radius:14px;border:1px solid var(--line);background:#061022}
+#mgToday .mt-opscol>h4{display:flex;justify-content:space-between;gap:8px;margin:2px 2px 10px;font-size:16px;color:#fff}#mgToday .mt-opscol>h4 span{color:var(--tx2);font-weight:700}
+#mgToday .mt-opscard{display:block;width:100%;margin:0 0 8px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);border-left:5px solid var(--oc,#4a86ff);background:#0a1b33;color:#fff;text-align:left;font:inherit;cursor:pointer}
+#mgToday .mt-opscard:hover{background:#12284a}#mgToday .mt-opscard.c-done{--oc:var(--up);opacity:.85}#mgToday .mt-opscard.late{--oc:var(--down)}#mgToday .mt-opscard.you{--oc:var(--warn)}
+#mgToday .mt-opscard b{display:block;font-size:15px;line-height:1.3;overflow-wrap:anywhere}#mgToday .mt-opscard .o-next{display:block;margin-top:4px;font-size:13.5px;line-height:1.35;color:#dbe6ff;overflow-wrap:anywhere}
+#mgToday .mt-opscard .o-meta{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;font-size:12.5px;color:var(--tx2)}#mgToday .mt-opscard .o-who{font-weight:750;color:#fff}
+#mgToday .mt-opscard .o-tag{padding:1px 7px;border-radius:999px;font-weight:750;font-size:11.5px}#mgToday .mt-opscard .o-late{background:rgba(227,38,45,.22);color:#ffb3b8}#mgToday .mt-opscard .o-you{background:rgba(237,194,123,.2);color:#edc27b}#mgToday .mt-opscard .o-cust{background:rgba(237,194,123,.16);color:#f3d79f}#mgToday .mt-opscard .o-unv,#mgToday .mt-opscard .o-old{background:rgba(127,176,255,.16);color:#bcd3ff}
+#mgToday .mt-opsempty{margin:4px 2px 8px;font-size:13.5px;color:var(--tx2)}#mgToday .mt-opsmore{margin:2px;font:700 13.5px/1.2 system-ui,Arial,sans-serif;color:#7fb0ff;background:none;border:0;cursor:pointer;padding:4px 0}
+.cosb:not(.wide) #mgToday .mt-opstabs{display:flex}.cosb:not(.wide) #mgToday .mt-opscols{grid-template-columns:minmax(0,1fr)}.cosb:not(.wide) #mgToday .mt-opscol:not(.on){display:none}
 #mgToday .mt-unread{padding:10px 14px;border-radius:12px;border:1px dashed var(--warn);color:var(--warn);font-size:14px}
 #mgToday .mt-truck{margin:0 0 10px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);border-top:4px solid var(--up);background:#0a1b33}#mgToday .mt-truck.bad{border-top-color:var(--down)}
 #mgToday .mt-who{display:flex;align-items:center;justify-content:space-between;gap:10px}#mgToday .mt-who h4{font-size:19px;color:#fff}
@@ -769,12 +785,26 @@ style.textContent += `
 .row .dchip{font-size:12px;line-height:1.3;padding:3px 8px;border-radius:999px;white-space:normal;overflow-wrap:anywhere;border:1px solid rgba(255,255,255,.14);color:var(--tx2);background:rgba(255,255,255,.04)}
 .row .dchip.d-done{color:#bfeacb;border-color:rgba(76,201,122,.45);background:rgba(76,201,122,.10)}
 .row .dchip.d-open{color:#ffe2a8;border-color:rgba(237,194,123,.55);background:rgba(237,194,123,.12)}
+.row .dchip.d-warn{color:#ffc9a8;border-color:rgba(240,140,80,.55);background:rgba(240,140,80,.12)}
 .row .dchip.d-none{color:var(--tx2);border-style:dashed}
 .diag .donebox{margin:8px 0 10px;padding:8px 11px;border-radius:10px;background:rgba(255,255,255,.04);border-left:3px solid var(--cos-lux,#7fb0ff)}
 .diag .donebox b{display:block;font-size:12px;color:var(--tx2);margin-bottom:3px}
 .diag .donebox ul{margin:0;padding-left:18px}
 .diag .donebox li{font-size:13.5px;line-height:1.45;color:var(--tx)}
-.diag .donebox li.d-open{color:#ffe2a8}.diag .donebox li.d-done{color:#bfeacb}.diag .donebox li.d-none{color:var(--tx2)}
+.diag .donebox li.d-open{color:#ffe2a8}.diag .donebox li.d-done{color:#bfeacb}.diag .donebox li.d-none{color:var(--tx2)}.diag .donebox li.d-warn{color:#ffc9a8}
+.diag .apbox{margin:8px 0 10px;padding:10px 12px;border-radius:10px;background:rgba(237,194,123,.07);border:1px solid rgba(237,194,123,.32)}
+.diag .apbox>b{display:block;font-size:13px;color:#f3d79f;margin-bottom:4px}
+.diag .apbox p{margin:0 0 8px;font-size:13px;line-height:1.45;color:var(--tx2)}
+.diag .apbox p.apold{color:#ffc9a8}.diag .apbox .apnote{display:block;margin:4px 0 2px;font-size:12px;color:var(--tx2)}
+.diag .apbox .apok{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;margin:0 0 8px;font-size:13.5px;color:#bfeacb}
+.diag .apbox .apok small{display:block;color:var(--tx2);font-size:12px;margin-top:2px;white-space:pre-wrap}
+.diag .apbox label{display:block;font-size:12px;color:var(--tx2);margin:8px 0 3px}
+.diag .apbox .tin{width:100%;box-sizing:border-box}
+.diag .apbox .aphow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.diag .apbox .aphow button{min-height:38px;border-radius:9px;border:1px solid rgba(127,176,255,.35);background:rgba(255,255,255,.04);color:var(--tx);font-weight:650}
+.diag .apbox .aphow button[aria-pressed="true"]{background:var(--cos-gold-button,#2a5fc4);color:#fff;border-color:transparent}
+.diag .apbox .aprow{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.diag .apbox .apmsg{margin-top:6px;font-size:13px}.diag .apbox .apmsg.bad{color:#ffb3b8}.diag .apbox .apmsg.good{color:#bfeacb}
 #cosb.wide .row .plan,#cosb.mid .row .plan{margin-top:1px;padding:0 0 0 8px;background:none;border-radius:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 .dnplan{margin:6px 0 0;font-size:13px;line-height:1.4;color:var(--tx2);padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.045);border-left:3px solid var(--cos-lux,#d8b46a)}
 @media ${MANAGER_PHONE_MEDIA} {
@@ -913,6 +943,9 @@ const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pol
 const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
 /* What a unit is called on its pill: a stand says which kind of stand it is. */
 const stateWord = v => v.u?.s==="a" && v.status==="up" ? (v.picUp?"Recent still · verify video":"Reachable · video unverified") : v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
+const siteKey = s => String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+/** 110 V or solar for a down unit, from mHelp's stands at the same site (opsBoard.powerOf; same test as the down-unit emails). */
+function powerFor(v){ const k=siteKey(v.site), cats=k ? fieldStands().filter(r=>siteKey(r.cust)===k).map(r=>r.cat) : []; return powerOf(v.name, cats); }
 const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat) && !S.rec?.duplicateIds.has(r.id)) : [];
 
 /* Turn one unit from the app's camera feed into what the board shows. Shop or field, and up or down, are the
@@ -1108,7 +1141,7 @@ function render(){
      and the list it sits over must never disagree. The TV board has no chips. */
   const inFamily = (v:any) => S.fam === "all" || v.fam === S.fam;
   /* Needs you (James, 23 Dec 2026): the board hands its own all-family count and down list to the owner's list, so the two cannot disagree. Memory only. */
-  if(hooks.onCount){ try{ const all=countsOf(vs); hooks.onCount({official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up, downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", seen:(v.u&&v.u.lo ? v.u.lo*1000 : 0), why}; })}); }catch(_){} }
+  if(hooks.onCount){ try{ const all=countsOf(vs); hooks.onCount({official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up, downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", seen:(v.u&&v.u.lo ? v.u.lo*1000 : 0), why, power:powerFor(v)}; })}); }catch(_){} }
   if(TV.on){ drawTv(vs, countsOf(vs)); return; }
   const health = (v:any) => v.place==="field" && (!v.mhOnly || (v.fam!=="Other" && !v.nm));
   const wholeField = S.mh ? [
@@ -1979,6 +2012,82 @@ function fold(box, title, line, id=box?.id){
   for(const k of [...box.childNodes]) if(k!==h3) d.append(k);
   return d;
 }
+/* Customer approval (James, 28 Dec 2026 7:51 PM CT): a 110 V unit is serviced only with the customer's OK, recorded here
+   against the exact mHelp work order with who approved it, the date, how, and the supporting email line or call note.
+   Owner and IT (the server checks). Solar units need no approval, so the box is not shown for them. */
+const APR = { unit:"", open:false, wo:"", contact:"", on:"", how:"", note:"", busy:false, msg:"", tone:"", undo:0, why:"" };
+function aprQuiet(e){ if(APR.tone==='bad'){ APR.msg=''; e.target.closest('.apbox')?.querySelector('.apmsg')?.remove(); } }
+function centralDay(t){ return new Date(t).toLocaleDateString("en-CA",{timeZone:"America/Chicago"}); }
+function approvalBox(v){
+  if(!hooks || !hooks.approval || !DN.actions || TV.on || v.place!=="field" || !(v.fs==="down" || v.fs==="issues")) return null;
+  if(powerFor(v)==="solar") return null;
+  if(APR.unit!==v.name) Object.assign(APR,{unit:v.name, open:false, wo:"", contact:"", on:"", how:"", note:"", busy:false, msg:"", tone:"", undo:0, why:""});
+  const pid=productId(v.u.pid), tickets=pid ? DN.actions.tickets.filter(t=>t.product===pid && /^\d{3,10}$/.test(t.number)) : [];
+  const redraw=()=>{ if(S.openId) drawPanel(); };
+  const since=(v.u.lo||0)*1000;
+  const have=tickets.map(t=>approvalFor(DN.actions,t.number,since)).filter(Boolean);
+  const prior=tickets.map(t=>have.some(a=>a.wo===t.number) ? null : priorApproval(DN.actions,t.number,since)).filter(Boolean);
+  const kids=[h("b",{text:"Customer approval"})];
+  for(const a of have){
+    const taking=APR.undo===a.id;
+    kids.push(h("div",{class:"apok"},h("div",null,"Approved WO #"+a.wo+" · "+a.contact+" · "+shortDay(a.on)+" "+(HOW_WORD[a.how]||""),
+      h("small",{text:a.note+(a.by ? "\nRecorded by "+a.by : "")})),
+      taking ? null : h("button",{type:"button",class:"lk",onclick:()=>{ APR.undo=a.id; APR.why=""; redraw(); }},"Take back")));
+    if(taking) kids.push(h("label",null,"Why is it being taken back?"),
+      h("input",{class:"tin",type:"text",maxlength:"300","aria-label":"Why it is being taken back",value:APR.why,oninput:e=>{ APR.why=e.target.value; }}),
+      h("div",{class:"aprow"},
+        h("button",{type:"button",class:"cmgo",disabled:APR.busy,onclick:async()=>{
+          APR.busy=true; APR.msg=""; redraw();
+          const r=await hooks.approval.withdraw(a.id, APR.why);
+          APR.busy=false; if(r.ok){ APR.undo=0; APR.msg="Taken back."; APR.tone="good"; await loadDown(); } else { APR.msg=r.error; APR.tone="bad"; }
+          redraw(); }},"Take it back"),
+        h("button",{type:"button",class:"lk",onclick:()=>{ APR.undo=0; redraw(); }},"Keep it")));
+  }
+  for(const a of prior) kids.push(h("p",{class:"apold",text:"An approval on WO #"+a.wo+" from "+shortDay(a.on)+" ("+a.contact+") was for an earlier outage. It does not cover this one: get the customer's approval again."}));
+  if(!tickets.length){
+    kids.push(h("p",{text:"110 V unit: no tech goes until the customer approves. Open a service call in mHelp first; the approval is recorded against its work order number."}));
+  } else if(!APR.open){
+    if(!have.length) kids.push(h("p",{text:"110 V unit: no tech goes until the customer approves the service call. Record their approval here once you have it."}));
+    if(tickets.some(t=>!approvalFor(DN.actions,t.number,since)))
+      kids.push(h("div",{class:"aprow"},h("button",{type:"button",class:"cmgo",onclick:()=>{ APR.open=true; APR.msg="";
+        if(!APR.wo){ const free=tickets.find(t=>!approvalFor(DN.actions,t.number,since)); APR.wo=free ? free.number : tickets[0].number; }
+        if(!APR.on) APR.on=centralDay(Date.now()); redraw(); }},"Record customer approval")));
+  } else {
+    const today=centralDay(Date.now()), month=centralDay(Date.now()-30*864e5), began=since ? centralDay(since) : "", oldest=began>month ? began : month;
+    kids.push(
+      h("label",null,"Work order"),
+      tickets.length===1 ? h("p",{text:"WO #"+tickets[0].number+" · "+ticketKind(tickets[0].type)})
+        : h("select",{class:"tin","aria-label":"Work order",onchange:e=>{ APR.wo=e.target.value; }},
+            ...tickets.map(t=>h("option",{value:t.number,selected:APR.wo===t.number},"WO #"+t.number+" · "+ticketKind(t.type)))),
+      h("label",null,"Who approved it"),
+      h("input",{class:"tin",type:"text",maxlength:"120",autocomplete:"off","aria-label":"Who approved it",placeholder:"Customer's name",value:APR.contact,oninput:e=>{ APR.contact=e.target.value; aprQuiet(e); }}),
+      h("label",null,"Date they approved"),
+      h("input",{class:"tin",type:"date",min:oldest,max:today,"aria-label":"Date they approved",value:APR.on,onchange:e=>{ APR.on=e.target.value; aprQuiet(e); }}),
+      since ? h("small",{class:"apnote",text:"For this outage only: down since about "+when(since/1000)+". An approval from before then does not count."}) : null,
+      h("label",null,"How"),
+      h("div",{class:"aphow",role:"group","aria-label":"How they approved"},...[["email","Email"],["call","Call"],["text","Text"],["in_person","In person"]].map(([k,t])=>
+        h("button",{type:"button","aria-pressed":String(APR.how===k),onclick:()=>{ APR.how=k; redraw(); }},t))),
+      h("label",null,APR.how==="call" ? "Call note" : APR.how==="email" ? "The email line" : "Note"),
+      h("textarea",{class:"tin",rows:"3",maxlength:"1000","aria-label":"Supporting note",
+        placeholder:APR.how==="call" ? "Who you spoke to, when, and what they said" : "Paste the customer's words, or say what they said",oninput:e=>{ APR.note=e.target.value; aprQuiet(e); }},APR.note),
+      h("div",{class:"aprow"},
+        h("button",{type:"button",class:"cmgo",disabled:APR.busy,onclick:async()=>{
+          const wo=tickets.length===1 ? tickets[0].number : APR.wo;
+          if(APR.contact.trim().length<2 || !APR.on || !APR.how || APR.note.trim().length<5){
+            APR.msg=APR.contact.trim().length<2 ? "Give the name of who approved it." : !APR.how ? "Pick how they approved it." : !APR.on ? "Give the date." : "Paste the email line or write the call note.";
+            APR.tone="bad"; redraw(); return; }
+          if(began && APR.on<began){ APR.msg="That date is before this outage started. Get the customer's approval for this outage."; APR.tone="bad"; redraw(); return; }
+          APR.busy=true; APR.msg=""; redraw();
+          const r=await hooks.approval.save({workOrder:wo, unit:v.name, contact:APR.contact, on:APR.on, how:APR.how, note:APR.note, since});
+          APR.busy=false;
+          if(r.ok){ Object.assign(APR,{open:false, contact:"", note:"", how:"", wo:"", msg:"Saved. The board will show it cleared for a tech.", tone:"good"}); await loadDown(); }
+          else { APR.msg=r.error; APR.tone="bad"; }
+          redraw(); }},APR.busy ? "Saving…" : "Save approval"),
+        h("button",{type:"button",class:"lk",onclick:()=>{ APR.open=false; APR.msg=""; redraw(); }},"Cancel")));
+  }
+  if(APR.msg) kids.push(h("p",{class:"apmsg "+APR.tone,role:"status",text:APR.msg}));
+  return h("div",{class:"apbox"},...kids);
+}
 /* James, 28 Nov: "I don't want to have to look for things." The answer and what to do now sit together at the top;
    the steps join the diagnosis instead of a separate box further down. */
 function diagBox(v, todo){ const d=diagnose(v);
@@ -1986,6 +2095,7 @@ function diagBox(v, todo){ const d=diagnose(v);
   const done=doneFor(v);
   return h("div",{class:"box diag"},h("h3",{text:"What's going on"}),h("p",{class:"cause",text:d.cause}),
     done.length ? h("div",{class:"donebox"},h("b",{text:"Done so far"}),h("ul",null,done.map(x=>h("li",{class:"d-"+x.tone,text:x.text})))) : null,
+    approvalBox(v),
     st.length ? h("div",{class:"todo"},h("b",{text:"What to do"}),h("ol",{class:"steps"},st.map(t=>h("li",{text:t})))) : null,
     h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}),
       c.review && v.place==="field" && (!c.review.item || c.review.item.placement==="FIELD") ? routerReviewButton(c.review,true) : null)]))); }
@@ -3782,12 +3892,33 @@ function mgNeeds(fresh){
   if(!MGK || typeof MGK.needs!=="function" || MG.needBusy || detail || (!fresh && Date.now()-MG.needAt<300000)) return;
   MG.needBusy=true; MGK.needs().then(n=>{ MG.need=n; MG.needAt=Date.now(); },()=>{}).then(()=>{ MG.needBusy=false; if(S.view==="manager" && !detail && MG.data) mgTodayDraw(MG.data); });
 }
+/* The Operations board: every piece of work today in four columns. Six cards a column, then "Show all". */
+function mgOps(ops, reading){
+  const card=c=>h("button",{type:"button",class:"mt-opscard c-"+c.col+(c.late && c.col!=="done" ? " late" : "")+(c.you ? " you" : ""),"data-ops":c.id,onclick:()=>mgGo(c.go)},
+    h("b",{text:c.title}),h("span",{class:"o-next",text:c.next}),
+    h("span",{class:"o-meta"},h("span",{class:"o-who",text:c.owner}),h("span",{text:c.when}),
+      c.late && c.col!=="done" ? h("span",{class:"o-tag o-late",text:"Late"}) : null,c.you ? h("span",{class:"o-tag o-you",text:"Needs you"}) : null,
+      c.tag ? h("span",{class:"o-tag o-cust",text:c.tag}) : null,c.unverified ? h("span",{class:"o-tag o-unv",text:"Not confirmed in mHelp"}) : null,c.stale ? h("span",{class:"o-tag o-old",text:"Old reading"}) : null));
+  if(!MG.opsCol) MG.opsCol="ready";
+  const total=ops.cards.length, sub=[total ? mgPlural(total,"item")+" today" : (reading ? "Reading…" : "No work found today"), ops.late ? ops.late+" late" : "", ops.you ? ops.you+" need you" : ""].filter(Boolean).join(" · ");
+  return h("section",{class:"mt-ops","aria-label":"Operations board"},
+    h("header",null,h("h3",{text:"Operations board"}),h("p",{text:sub})),
+    h("div",{class:"mt-opstabs",role:"group","aria-label":"Column"},...OPS_COLUMNS.map(k=>h("button",{type:"button","aria-pressed":String(MG.opsCol===k.key),onclick:()=>{ MG.opsCol=k.key; mgTodayDraw(MG.data); }},k.label+" "+ops.cols[k.key].length))),
+    h("div",{class:"mt-opscols"},...OPS_COLUMNS.map(k=>{ const list=ops.cols[k.key], open=MG.opsAll===k.key, shown=open ? list : list.slice(0,6);
+      return h("div",{class:"mt-opscol"+(MG.opsCol===k.key ? " on" : ""),"data-col":k.key},h("h4",null,k.label,h("span",{text:String(list.length)})),
+        ...shown.map(card),!list.length ? h("p",{class:"mt-opsempty",text:k.empty}) : null,
+        list.length>6 ? h("button",{type:"button",class:"mt-opsmore",onclick:()=>{ MG.opsAll=open ? "" : k.key; mgTodayDraw(MG.data); }},open ? "Show fewer" : "Show all "+list.length) : null); })),
+    ops.stale.length ? h("p",{class:"mt-unread",text:"Old reading: "+ops.stale.join("; ")+". Cards from it may be out of date."}) : null,
+    ops.unread.length && !reading ? h("p",{class:"mt-unread",text:"Could not read: "+ops.unread.join("; ")+". Work there is not on this board."}) : null);
+}
 function mgTodayDraw(d){
   if(!d || detail) return;
   const vs=S.meta ? allViews() : null, all=vs && countsOf(vs), n=MG.need;
   const board=all && {at:Date.now(), official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up,
-    downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", why}; })};
+    downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", why, seen:(v.u && v.u.lo ? v.u.lo*1000 : 0), power:powerFor(v)}; })};
   const t=managerToday({...(n||{}), board:board||null, manager:d}, Date.now(), SD.rep ? sdTally(sdNow()).need : undefined);
+  const done={}; if(vs) for(const v of vs) if(countable(v) && v.status==="down"){ const x=doneFor(v); if(x.length) done[v.name]=x; }
+  const ops=opsBoard({...(n||{}), board:board||null, manager:d, done}, Date.now());
   const reading=(typeof MGK.needs==="function" && !n) || !S.meta;
   const line={trucks:"Change what a truck carries", checks:"Today, item by item", shelf:d.shelf ? shelfTally(d.shelf).ready+" ready" : "", handoffs:d.exchanges ? mgPlural(d.exchanges.length,"handoff")+" on record" : "",
     gaps:d.gaps && d.gaps.selftest ? (d.gaps.selftest.failed ? "Self-test failed" : "Self-test passed") : "", sims:d.sims ? d.sims.cards.filter(c=>c.status==="in_drawer").length+" in the drawer" : "", standard:"How many each truck carries",
@@ -3798,6 +3929,7 @@ function mgTodayDraw(d){
         h("p",{text:(MG.err ? MG.err+" " : "")+(MG.at ? "Read "+fmtClock.format(new Date(MG.at))+"." : "")+(reading ? " Still reading the rest…" : "")})),
       h("button",{class:"lk",type:"button",disabled:MG.state==="loading",onclick:()=>{ mgLoad(true); mgNeeds(true); }},MG.state==="loading" ? "Reading…" : "Read again")),
     h("div",{class:"mt-tiles"},...t.tiles.map(x=>h("button",{class:"mt-tile t-"+x.tone,type:"button","data-tile":x.key,onclick:()=>mgGo(x.go)},h("b",{text:x.value}),h("span",{text:x.label})))),
+    mgOps(ops, reading),
     h("div",{class:"mt-cols"},
       h("section",{class:"mt-need","aria-label":"What needs you"},h("h3",{text:"What needs you"}),
         ...t.rows.map(x=>h("article",{class:"mt-row t-"+x.tone+(x.units ? " wide" : ""),"data-need":x.id},h("div",{class:"mt-main"},h("h4",{text:x.title}),
@@ -3810,6 +3942,11 @@ function mgTodayDraw(d){
         ...t.trucks.map(k=>h("article",{class:"mt-truck "+(k.ready ? "ok" : "bad"),"data-truck":k.id},h("div",{class:"mt-who"},h("h4",{text:k.name}),h("span",{class:"pill "+(k.ready ? "s-up" : "s-down"),text:k.ready ? "Ready" : "Not ready"})),
           h("dl",null,...k.facts.flatMap(f=>[h("dt",{class:"f-"+f.tone,text:f.label}),h("dd",{text:f.text})])))),
         !t.trucks.length ? h("p",{class:"note",text:"No service tech is set up."}) : null)),
+    h("section",{class:"mt-need","aria-label":"Today's MHelp work orders"},h("h3",{text:"Today's MHelp work orders"}),h("p",{class:"note",text:t.workOrders.note}),
+      ...t.workOrders.rows.map(w=>h("article",{class:"mt-row t-"+(w.tone==="ok"?"info":w.tone),"data-wo":w.ticket||""},h("div",{class:"mt-main"},
+        h("h4",{text:(w.ticket?"WO #"+w.ticket:"Unlinked appointment")+" · "+w.site}),
+        h("p",{class:"mt-detail",text:w.job+" · "+w.tech+" · "+w.time}),h("p",{class:"mt-detail"},h("b",{text:w.status})),
+        h("p",{class:"mt-todo",text:w.next}),w.equipment.length?h("p",{class:"mt-todo",text:"Truck records: "+w.equipment.join(", ")}):null)))),
     h("nav",{class:"mt-recs","aria-label":"Records and tools"},h("h3",{text:"Records and tools"}),h("div",null,...MGREC.filter(([,key])=>(key!=="restart" || d.restart) && (key!=="shelf" || d.shelf)).map(([id,key,label])=>
       h("button",{type:"button","aria-expanded":String(MG.rec===key),"aria-controls":id,"data-rec":key,onclick:()=>mgRec(key)},h("b",{text:label}),h("small",{text:line[key]||"Could not be read"}))))));
   mgNeeds(false);

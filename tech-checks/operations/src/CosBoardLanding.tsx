@@ -34,7 +34,7 @@ import {checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from './c
 import {detectStill, loadDetector} from './footageDetect';
 import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, deskFetchClip, deskInfo, deskLook, deskAlarms, deskRequests, deskSearch, unixToCentral} from './cameraDesk';
 import {alertMail} from './alerts/client';
-import {readDownAlerts} from './downAlerts';
+import {readDownAlerts, saveApproval, withdrawApproval} from './downAlerts';
 import {forceInventory} from './inventoryCheck';
 import {askInventory, askFreshReading, linkTrackerUnits, logContinue, readFixList, readTrackerUnits, releaseHold} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
@@ -461,6 +461,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       },
       // Down alerts (James, 6 Dec): what the down-unit email watch knows now. Owner and IT only.
       loadDown: () => readDownAlerts(),
+      approval: {save: saveApproval, withdraw: withdrawApproval},
       // Needs you (James, 23 Dec 2026): the board's own count, kept in memory for the owner's list. Nothing is sent.
       onCount: (count: unknown) => noteBoardCount(count),
       alertMail,

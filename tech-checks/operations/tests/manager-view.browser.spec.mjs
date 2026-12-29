@@ -14,7 +14,7 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   await openWorkspace(frame, 'Tech Check');
   if (await phoneManager(frame)) {
     const phone = frame.getByRole('region', {name:'Manager Tech Check'});
-    await expect(phone.locator('.manager-phone-tile b')).toHaveText(['Needs attention','Trucks & stock','Assign a check','Completed']);
+    await expect(phone.locator('.manager-phone-tile b')).toHaveText(['Operations board','Needs attention','Trucks & stock','Assign a check','Completed']);
     await expect(phone).toContainText('1 of 2 ready');
     await phone.getByRole('button', {name:/Trucks & stock/}).click();
     await phone.getByRole('button', {name:/Avery Fixture/}).click();
@@ -22,7 +22,14 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
     expect(await textOf(host, 'mgTrucks')).not.toContain('Riley Fixture');
     expect(await seen(host, 'mgSim')).toBe(false);
     await inBoard(host, root => root.getElementById('mgBack').click());
-    await expect(phone.locator('.manager-phone-tile b')).toHaveCount(4);
+    await expect(phone.locator('.manager-phone-tile b')).toHaveCount(5);
+    // The Operations board: today's work in four columns, one at a time on the phone.
+    await phone.getByRole('button', {name:/Operations board/}).click();
+    const ops = frame.getByRole('region', {name:'Operations board'});
+    await expect(ops.getByRole('button', {name:/^Ready/})).toHaveAttribute('aria-pressed','true');
+    await ops.getByRole('button', {name:/^Complete/}).click();
+    await expect(ops.locator('[data-ops^="truck:"]').filter({hasText:'Avery Fixture'})).toContainText('Ready to leave the shop');
+    if (process.env.SHOT_DIR) { await ops.getByRole('button', {name:/^Ready/}).click(); await page.screenshot({path: process.env.SHOT_DIR + '/ops-phone.png'}); }
     expect(await rpcCalls(page, 'owner_save_service_truck_inventory_batch_v1')).toEqual([]);
     return;
   }
@@ -34,6 +41,10 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   await expect.poll(() => seen(host, 'viewManager')).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabManager').getAttribute('aria-selected'))).toBe('true');
   await expect(frame.getByRole('button', {name: /^IT check in \/ out/})).toHaveCount(0);
+  // The Operations board sits under the tiles: four columns, each card with one owner, one next step and one time.
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#mgToday .mt-opscol>h4')].map(x => x.firstChild.textContent))).toEqual(['Ready', 'In progress', 'Waiting on something', 'Complete']);
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#mgToday .mt-opscol[data-col="done"] [data-ops^="truck:"] .o-who')].map(x => x.textContent))).toContain('Avery Fixture');
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#mgToday .mt-ops').scrollIntoView()); await page.screenshot({path: process.env.SHOT_DIR + '/ops-desk-' + page.viewportSize().width + '.png'}); }
 
   // Cameras: the Board tab's own numbers, and the down unit by name.
   await record(host, 'cameras');
@@ -556,7 +567,7 @@ test.describe('Manager phone stock navigation', () => {
     expect(await inBoard(host,root=>root.querySelector('#mgSim textarea').value)).toBe('89012600000000000044');
     await tapStock(host,'‹ Back');
     await tapStock(host,'‹ Tech Check');
-    await expect(frame.locator('.manager-phone-tile b')).toHaveText(['Needs attention','Trucks & stock','Assign a check','Completed']);
+    await expect(frame.locator('.manager-phone-tile b')).toHaveText(['Operations board','Needs attention','Trucks & stock','Assign a check','Completed']);
     expect(await rpcCalls(page,'sim_drawer_add_v1')).toEqual([]);
     await frame.getByRole('button',{name:'More manager tools'}).click();
     await frame.getByRole('button',{name:/^Stock settings & records/}).click();
@@ -707,4 +718,26 @@ test('the manager opens on what needs him: one list, the same on the phone and t
     await expect.poll(() => inBoard(host, root => root.textContent.includes('Check this unit now'))).toBe(true);
   }
   expect(errors).toEqual([]);
+});
+
+test('Manager uses exact MHelp work order statuses on phone and desktop without a second jobs database', async ({page})=>{
+  const start = new Date(now-3600000).toISOString(), end = new Date(now+3600000).toISOString();
+  const job = {id:'9001', start, end, allDay:false, tech:'Avery Fixture', site:'Fixture customer',customer:null,job:'Service call',stage:'scheduled',what:null,place:null,ticket:'7101',ticketStatus:'ready_ops'};
+  const schedule={contract:'cos-mhelp-schedule-v1',day:'2026-10-06',readAt:new Date(now).toISOString(),lastAttemptAt:new Date(now).toISOString(),lastReason:null,jobs:[job,{...job,id:'9002'},{...job,id:'9003',ticket:'7102',stage:'done',ticketStatus:'ready_billing'},{...job,id:'9004',ticket:'7103',stage:'done',ticketStatus:undefined}]};
+  const {frame,host}=await mount(page,{manager:manager(),schedule});
+  await expect.poll(()=>seen(host,'tabManager')).toBe(true);
+  await inBoard(host,root=>root.getElementById('tabManager').click());
+  if(await phoneManager(frame)){
+    const region=frame.getByRole('region',{name:"Today's MHelp work orders"});
+    await expect(region.locator('[data-wo="7101"]')).toHaveCount(1);
+    await expect(region.locator('[data-wo="7101"]')).toContainText('Ready for Ops review');
+    await expect(region.locator('[data-wo="7102"]')).toContainText('Ready for Billing');
+    await expect(region.locator('[data-wo="7103"]')).toContainText('Status unverified');
+  }else{
+    await expect.poll(()=>inBoard(host,root=>[...root.querySelectorAll('#mgToday [data-wo]')].map(w=>w.textContent))).toHaveLength(3);
+    for(const [wo,status] of [['7101','Ready for Ops review'],['7102','Ready for Billing'],['7103','Status unverified']]) {
+      await expect.poll(()=>inBoard(host,(root,id)=>root.querySelector('[data-wo="'+id+'"]')?.textContent,wo)).toContain(status);
+    }
+  }
+  expect((await page.evaluate(()=>window.fixture.rpc.map(call=>call.name))).filter(name=>/set|save|remove|add|mark|submit/.test(name))).toEqual([]);
 });

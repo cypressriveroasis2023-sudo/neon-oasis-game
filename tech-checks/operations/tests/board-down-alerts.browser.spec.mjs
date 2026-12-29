@@ -168,3 +168,50 @@ test('Fleet down card says what COS has already done: customer emailed, restart,
   const none = await inBoard(host, root => [...root.querySelectorAll('#list .row')].flatMap(r => [...r.querySelectorAll('.done .d-none')].map(c => c.textContent)));
   for (const line of none) expect(line).toMatch(/^Nothing logged yet: no customer email/);
 });
+
+test('110 V card: record the customer approval against the work order; solar cards have no approval box', async ({page}) => {
+  const downRows = [unit('SOLAR SPOTTER 050', {state: 'RED', online: 0, offline: 1, cameraList: [{name: 'SOLAR SPOTTER 050 / Cam 1', status: 'offline', atSite: true}]}),
+    unit('SPOTTER 307', {productId: '1001', state: 'RED', online: 0, offline: 1, cameraList: [{name: 'SPOTTER 307 / Cam 1', status: 'offline', atSite: true}]})];
+  const {app} = await mountFleet(page, false, {cameraStatus: {...report, units: downRows, counts: countUnits(downRows)}, advancingClock: true});
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const ticket = {product: '1001', number: '4001', status: 'Open', type: '*SERVICE CALL*', created: t(60), scheduled: null};
+  let approvals = [], sent = null;
+  await page.route('**/functions/v1/cos-down-alerts', async r => {
+    if (r.request().method() === 'OPTIONS') return r.fulfill({status: 204, headers: cors});
+    const body = r.request().postDataJSON();
+    if (body.action === 'approve') { sent = body; approvals = [{id: 7, workOrder: body.workOrder, unit: body.unit, contact: body.contact, on: body.on, how: body.how, note: body.note, by: 'Synthetic Manager', at: t(0)}];
+      return r.fulfill({status: 200, headers: cors, json: {saved: approvals[0]}}); }
+    return r.fulfill({status: 200, headers: cors, json: {...answer, actions: {emails: [], tickets: [ticket], ticketsKnown: true, ticketChecked: {'1001': t(5)}, approvals}}});
+  });
+  await page.route('**/functions/v1/cos-alert-mail', r => r.abort());
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await page.clock.fastForward(125000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabDown').hidden), {timeout: 15000}).toBe(true);
+  const open = name => inBoard(host, (root, n) => [...root.querySelectorAll('#list .row')].find(r => new RegExp(n, 'i').test(r.querySelector('.name')?.textContent || ''))?.click(), name);
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#list .row .name')].map(n => n.textContent).join('|')), {timeout: 15000}).toMatch(/307/);
+  await open('050');
+  await expect.poll(() => inBoard(host, root => !!root.querySelector('.diag'))).toBe(true);
+  expect(await inBoard(host, root => !!root.querySelector('.diag .apbox'))).toBe(false);
+  await open('307');
+  await expect.poll(() => inBoard(host, root => root.querySelector('.diag .apbox')?.textContent || ''), {timeout: 10000}).toMatch(/no tech goes until the customer approves/);
+  await inBoard(host, root => [...root.querySelectorAll('.diag .apbox button')].find(b => /Record customer approval/.test(b.textContent)).click());
+  // Saving without the details names what is missing, and sends nothing.
+  await inBoard(host, root => [...root.querySelectorAll('.diag .apbox button')].find(b => /Save approval/.test(b.textContent)).click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('.diag .apbox .apmsg')?.textContent || '')).toMatch(/name of who approved/);
+  expect(sent).toBe(null);
+  await inBoard(host, root => { const set = (sel, v) => { const e = root.querySelector(sel); e.value = v; e.dispatchEvent(new Event('input', {bubbles: true})); };
+    set('.diag .apbox input[aria-label="Who approved it"]', 'Sample Contact');
+    [...root.querySelectorAll('.diag .apbox .aphow button')].find(b => b.textContent === 'Call').click(); });
+  await inBoard(host, root => { const e = root.querySelector('.diag .apbox textarea'); e.value = 'Spoke with Sample Contact at 9:10 AM, approved the service call.'; e.dispatchEvent(new Event('input', {bubbles: true})); });
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('.diag .apbox')?.scrollIntoView({block: 'center'}));
+    await page.screenshot({path: process.env.SHOT_DIR + '/approval-form-' + test.info().project.name + '.png'}); }
+  await inBoard(host, root => [...root.querySelectorAll('.diag .apbox button')].find(b => /Save approval/.test(b.textContent)).click());
+  await expect.poll(() => sent && sent.workOrder).toBe('4001');
+  expect(sent).toMatchObject({action: 'approve', unit: 'Spotter 307', contact: 'Sample Contact', how: 'call', since: 0});
+  expect(sent.on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await expect.poll(() => inBoard(host, root => root.querySelector('.diag .apbox .apok')?.textContent || ''), {timeout: 10000}).toMatch(/Approved WO #4001 · Sample Contact · \w{3} \d+ by phone call/);
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('.diag .donebox li')].map(l => l.textContent).join('|'))).toMatch(/Customer approved WO #4001/);
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('.diag .apbox')?.scrollIntoView({block: 'center'}));
+    await page.screenshot({path: process.env.SHOT_DIR + '/approval-saved-' + test.info().project.name + '.png'}); }
+});

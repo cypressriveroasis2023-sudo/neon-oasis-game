@@ -1,6 +1,7 @@
 // The manager's first screen (James Martin, 28 Dec 2026: "this should have the best view. should show everything i need to
 // look at and everything needing my attention"). One list for the desk (the board's Manager tab) and the phone (ManagerPhone),
 // so the two always say the same. Pure: it reads nothing. The facts come from needsYou.ts and the Manager snapshot.
+import {managerWorkOrders, type WorkOrders} from './managerWorkOrders';
 import {needList, type NeedItem, type NeedSources} from './needsYou';
 import {shelfTally, type ManagerSnapshot, type ManagerTech} from './managerBridge';
 
@@ -12,7 +13,7 @@ export type TodayRow = {id: string; tone: TodayTone; title: string; detail: stri
 export type TodayTile = {key: string; value: string; label: string; tone: 'bad' | 'warn' | 'ok' | 'none'; go: TodayGo};
 export type TodayFact = {tone: 'ok' | 'bad' | 'warn' | 'none'; label: string; text: string};
 export type TodayTruck = {id: string; name: string; ready: boolean; facts: TodayFact[]};
-export type Today = {headline: string; act: number; rows: TodayRow[]; tiles: TodayTile[]; trucks: TodayTruck[]; unread: string[]};
+export type Today = {headline: string; act: number; rows: TodayRow[]; tiles: TodayTile[]; trucks: TodayTruck[]; unread: string[]; workOrders: WorkOrders};
 
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const isTest = (name: string) => /^test\b/i.test(name.trim());
@@ -102,6 +103,8 @@ export function managerToday(src: NeedSources, now = Date.now(), sd?: number | n
   const said = (i: NeedItem) => i.kind === 'down' || i.kind === 'truck' || i.id.startsWith('late:') && Boolean(m?.exchanges);
   rows.push(...merged(list.items.filter(i => !said(i)), goFor));
   rows.sort((a, c) => RANK[a.tone] - RANK[c.tone]);
-  const act = rows.filter(r => r.tone !== 'info').length;
-  return {act, rows, tiles, trucks, unread: list.unread, headline: act ? plural(act, 'thing needs', 'things need') + ' you' : list.unread.length ? 'Nothing found, but not everything could be read' : 'Nothing needs you right now'};
+  const workOrders=managerWorkOrders(src.schedule,m,now);
+  if(src.schedule!==undefined&&!workOrders.fresh)list.unread.push('MHelp work order schedule');
+  const act = rows.filter(r => r.tone !== 'info').length+workOrders.rows.filter(w=>w.tone==='warn'||w.tone==='bad').length;
+  return {act, rows, tiles, trucks, workOrders, unread: list.unread, headline: act ? plural(act, 'thing needs', 'things need') + ' you' : list.unread.length ? 'Nothing found, but not everything could be read' : 'Nothing needs you right now'};
 }
