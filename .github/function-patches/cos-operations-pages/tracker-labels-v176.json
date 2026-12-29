@@ -1,0 +1,83 @@
+{
+  "description": "Same as new-units-v175 plus: MHELP MATCH INDEX column H (a description of where the rows came from) is made the same on every row of the downloaded copy before the reader sees it, so a row given its own label no longer stops the saved Fleet board (it did three times on 28 and 29 Dec). Only productTcpRuntime.ts changes. Requires live v176 (archive b63a7966).",
+  "authorization": "Preparation only. Deploying needs the owner's go. This file does not deploy anything.",
+  "releaseStatus": "PREPARATION_ONLY",
+  "slug": "cos-operations-pages",
+  "projectRef": "tughscoxralhofrckvxy",
+  "sourceRecord": "tech-checks/docs/cos-operations-pages-v173-live/serve.ts",
+  "sourceDir": "tech-checks/docs/vision-native-preview-20261107/source",
+  "sourceCommit": "b5b188229346182d9a4e29da42415a1b9d3b9d53",
+  "deployedFileNames": {
+    "deno.json": "cos-operations-pages/deno.json",
+    "productCheckSource.ts": "cos-operations-pages/productCheckSource.ts",
+    "productTcpRuntime.ts": "cos-operations-pages/productTcpRuntime.ts",
+    "productVerifyNow.ts": "cos-operations-pages/productVerifyNow.ts",
+    "savedFleetBoard.mjs": "cos-operations-pages/savedFleetBoard.mjs",
+    "serve.ts": "cos-operations-pages/serve.ts",
+    "trackerEndpointProducer.mjs": "cos-operations-pages/trackerEndpointProducer.mjs",
+    "trackerEndpointRead.mjs": "cos-operations-pages/trackerEndpointRead.mjs"
+  },
+  "entrypointPath": "cos-operations-pages/serve.ts",
+  "importMapPath": "cos-operations-pages/deno.json",
+  "verifyJwt": false,
+  "requireLiveBeforeDeploy": {
+    "status": "ACTIVE",
+    "ezbr_sha256": "b63a7966836b03d8b72fba376c0b8cf0d49ca635bf593e4fc43a1ec6492bcfe7"
+  },
+  "sourceOverrides": {
+    "serve.ts": "tech-checks/docs/cos-operations-pages-v173-live/serve.ts",
+    "savedFleetBoard.mjs": "tech-checks/docs/cos-operations-pages-v168-entry/savedFleetBoard.mjs"
+  },
+  "edits": [
+    {
+      "file": "productTcpRuntime.ts",
+      "occurrences": 1,
+      "needle": "return await read2027ProductIpsFromGoogle({ ...options.googleSheets, fetch: requestFetch, candidate, absentProductIds, expectedMhelpSourceSha256: sourceSha256, now: options.now });",
+      "replacement": "return await readTrackerHoldingNewUnits(requestFetch, candidate, signal, (sheetFetch, units) => read2027ProductIpsFromGoogle({ ...options.googleSheets, fetch: sheetFetch, candidate: units, absentProductIds, expectedMhelpSourceSha256: sourceSha256, now: options.now }));"
+    },
+    {
+      "file": "productTcpRuntime.ts",
+      "occurrences": 1,
+      "needle": "function existingNativeProductSourceContext(options) {",
+      "replacement": "// 28 Dec 2026: Helios 021 to 030 were added in mHelpDesk before the 2027 tracker, and the\n// reader refuses the whole census when one Product ID is missing, so the saved Fleet board\n// stopped for the day. A unit on neither tracker tab is now held by itself (no IP, one\n// review reason). Same rule as endpoint-source-new-units-20261228. Any other tracker\n// problem still refuses the whole read.\nvar NOT_ON_TRACKER = \"not_on_2027_tracker\", MAX_NEW_UNITS = 100;\nfunction isNewUnitRow(raw) {\n  return raw.sourceRow === null && raw.publicIp === null && Array.isArray(raw.reviewReasons) && raw.reviewReasons.length === 1 && raw.reviewReasons[0] === NOT_ON_TRACKER;\n}\nfunction unitsNotOnTracker(candidate, valueRanges) {\n  if (!Array.isArray(valueRanges) || valueRanges.length !== 7) return null;\n  const overview = valueRanges[1]?.values, index = valueRanges[3]?.values;\n  if (!Array.isArray(overview) || !Array.isArray(index) || overview[0]?.[0] !== \"MHELP EQUIPMENT ID\" || index[0]?.[1] !== \"MHELP EQUIPMENT ID\") return null;\n  const on = new Set([...overview.slice(1).map((r) => r?.[0]), ...index.slice(1).map((r) => r?.[1])]);\n  const missing = candidate.filter((r) => !on.has(r.productId));\n  return missing.length && missing.length <= MAX_NEW_UNITS && missing.length < candidate.length / 2 ? missing : null;\n}\nasync function readTrackerHoldingNewUnits(requestFetch, candidate, signal, read) {\n  // The second read is answered from what the first one downloaded.\n  const saved = new Map();\n  const keep = async (input, init) => {\n    const key = (init?.method || \"GET\") + \" \" + String(input);\n    if (!saved.has(key)) {\n      const response = await requestFetch(input, init);\n      if (!response.ok) return response;\n      saved.set(key, { text: await response.text(), status: response.status });\n    }\n    const s = saved.get(key);\n    return new Response(s.text, { status: s.status, headers: { \"content-type\": \"application/json\" } });\n  };\n  try {\n    return await read(keep, candidate);\n  } catch (error) {\n    if (signal.aborted || !Array.isArray(candidate)) throw error;\n    let missing = null;\n    for (const [key, s] of saved) {\n      if (!key.includes(\"/values:batchGet?\")) continue;\n      try { missing = unitsNotOnTracker(candidate, JSON.parse(s.text).valueRanges); } catch { /* not the census */ }\n      if (missing) break;\n    }\n    if (!missing) throw error;\n    const ids = new Set(missing.map((r) => r.productId));\n    const tracker = await read(keep, candidate.filter((r) => !ids.has(r.productId)));\n    console.warn(\"Fleet board: units not on the 2027 tracker are held, the rest are read\", JSON.stringify({ count: missing.length, units: missing.slice(0, 20).map((r) => String(r.unitNumber).slice(0, 60)) }));\n    return { ...tracker, records: [...tracker.records, ...missing.map((r) => ({ productId: r.productId, recordId: \"mhelp_product:\" + r.productId, placement: r.placement, publicIp: null, reviewReasons: [NOT_ON_TRACKER], sourceRow: null }))] };\n  }\n}\nfunction existingNativeProductSourceContext(options) {"
+    },
+    {
+      "file": "productTcpRuntime.ts",
+      "occurrences": 2,
+      "needle": "if (!Number.isSafeInteger(raw.sourceRow) || raw.sourceRow < 2",
+      "replacement": "if (!(isNewUnitRow(raw) && !mismatch)) if (!Number.isSafeInteger(raw.sourceRow) || raw.sourceRow < 2"
+    },
+    {
+      "file": "productTcpRuntime.ts",
+      "occurrences": 1,
+      "needle": "async function readTrackerHoldingNewUnits(requestFetch, candidate, signal, read) {",
+      "replacement": "// 29 Dec 2026 (James: \"Fix it to where it's never going to have an issue\"): MHELP MATCH\n// INDEX column H (MHELP SOURCE EXPORT) is a description of where the rows came from. The\n// tracker reader refuses the whole tracker unless every row carries one and the same\n// label, so an edit that gave a few rows their own label (28 and 29 Dec, three times)\n// stopped the saved Fleet board and every Sniper / CAM V check. The downloaded copy now\n// has column H made the same on every row before the reader sees it: the label most rows\n// carry (a valid one), on every row that has a unit, and nothing on a row with no unit.\n// Product IDs, names, customers, placements and IPs are read and checked as before.\nconst TRACKER_ROW_LABEL=/^MHelpDesk pull accepted (20[0-9]{2})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):([0-5][0-9]) CT$/;\nfunction isTrackerRowLabel(v){\n if(typeof v!=='string'||v!==v.trim())return false;\n if(/^ServiceItem_List_[0-9]{14}\\.csv$/.test(v))return true;\n const m=TRACKER_ROW_LABEL.exec(v);if(!m)return false;\n const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));\n return d.getUTCFullYear()===+m[1]&&d.getUTCMonth()===+m[2]-1&&d.getUTCDate()===+m[3];\n}\nconst trackerRowFilled=r=>Array.isArray(r)&&r.some(v=>typeof v==='string'&&v.trim());\n/** valueRanges: [info, ids, placement, indexIds(A:B), indexDetails(D:E), exports(H), ips].\n * Returns {valueRanges, changed, labels} or null when this is not the census or no row has a valid label. */\nfunction evenTrackerLabels(valueRanges){\n if(!Array.isArray(valueRanges)||valueRanges.length!==7)return null;\n const a=valueRanges[3]?.values,d=valueRanges[4]?.values,h=valueRanges[5]?.values;\n if(!Array.isArray(a)||!Array.isArray(h)||a[0]?.[1]!=='MHELP EQUIPMENT ID'||h[0]?.[0]!=='MHELP SOURCE EXPORT')return null;\n const dd=Array.isArray(d)?d:[];\n const count=new Map();\n for(let i=1;i<h.length;i++){const v=h[i]?.[0];if(isTrackerRowLabel(v)&&(trackerRowFilled(a[i])||trackerRowFilled(dd[i])))count.set(v,(count.get(v)||0)+1);}\n if(!count.size)return null;\n let label=null,best=0;for(const [v,n] of count)if(n>best){label=v;best=n;}\n const out=[h[0]];let changed=0;const seen=new Set();\n const n=Math.max(h.length,a.length,dd.length);\n for(let i=1;i<n;i++){\n  const unit=trackerRowFilled(a[i])||trackerRowFilled(dd[i]),was=h[i]?.[0];\n  if(typeof was==='string'&&was!==label&&was.trim())seen.add(was.slice(0,80));\n  const want=unit?[label]:[];\n  if((was??'')!==(want[0]??''))changed++;\n  out.push(want);\n }\n while(out.length>1&&!out[out.length-1].length)out.pop();\n if(!changed)return {valueRanges,changed:0,label,labels:[]};\n const copy=valueRanges.slice();copy[5]={...valueRanges[5],values:out};\n return {valueRanges:copy,changed,label,labels:[...seen].slice(0,10)};\n}\n/** Rewrites a values:batchGet answer's text; anything else comes back unchanged. */\nfunction evenTrackerText(text,where){\n let body;try{body=JSON.parse(text);}catch{return text;}\n const r=evenTrackerLabels(body?.valueRanges);\n if(!r||!r.changed)return text;\n console.warn(where+': MHELP MATCH INDEX column H made the same on every row',JSON.stringify({rows:r.changed,kept:r.label,other:r.labels}));\n return JSON.stringify({...body,valueRanges:r.valueRanges});\n}\nasync function readTrackerHoldingNewUnits(requestFetch, candidate, signal, read) {"
+    },
+    {
+      "file": "productTcpRuntime.ts",
+      "occurrences": 1,
+      "needle": "      saved.set(key, { text: await response.text(), status: response.status });",
+      "replacement": "      const text = await response.text();\n      saved.set(key, { text: String(input).includes(\"/values:batchGet?\") ? evenTrackerText(text, \"Fleet board\") : text, status: response.status });"
+    }
+  ],
+  "expectedBefore": {
+    "deno.json": "c9c2133a7e174b1092ba12c48275ffebf3f904562cb057072fb01f359e9ca1be",
+    "productCheckSource.ts": "1f3fecc56b7752f7052735a19048e30dc82b5fb57e4cc96077f92015079f62f7",
+    "productTcpRuntime.ts": "0bfa306792b2989cbd63108c01ea84bb0c5db564d24e469f7942691004e44e5e",
+    "productVerifyNow.ts": "e7f3f02c633fe12a66646cdc4c005f813577f716b282234202011cd9b9ab9e92",
+    "savedFleetBoard.mjs": "f93b82b3c9aee80bb7921617fb1cca50ad72758dcd0a86d29e578cc796f2957a",
+    "serve.ts": "559d73fbd35673c1b0b747b8c6b4d30eacba4c2a86375a50f84aa9d08a80c25d",
+    "trackerEndpointProducer.mjs": "8bf105fccfbd89729ced6763ca4f7e5572a98b7563bec37628b43ada52ee362c",
+    "trackerEndpointRead.mjs": "593e3b46bfbf300906dac021917b556de8fe76c7104e4a9a2b27a5019347f420"
+  },
+  "expectedAfter": {
+    "deno.json": "c9c2133a7e174b1092ba12c48275ffebf3f904562cb057072fb01f359e9ca1be",
+    "productCheckSource.ts": "1f3fecc56b7752f7052735a19048e30dc82b5fb57e4cc96077f92015079f62f7",
+    "productTcpRuntime.ts": "f02e83fe757983f83980ec5499567afb66d18be853f7680a0904e20efda05264",
+    "productVerifyNow.ts": "e7f3f02c633fe12a66646cdc4c005f813577f716b282234202011cd9b9ab9e92",
+    "savedFleetBoard.mjs": "f93b82b3c9aee80bb7921617fb1cca50ad72758dcd0a86d29e578cc796f2957a",
+    "serve.ts": "559d73fbd35673c1b0b747b8c6b4d30eacba4c2a86375a50f84aa9d08a80c25d",
+    "trackerEndpointProducer.mjs": "8bf105fccfbd89729ced6763ca4f7e5572a98b7563bec37628b43ada52ee362c",
+    "trackerEndpointRead.mjs": "593e3b46bfbf300906dac021917b556de8fe76c7104e4a9a2b27a5019347f420"
+  }
+}
