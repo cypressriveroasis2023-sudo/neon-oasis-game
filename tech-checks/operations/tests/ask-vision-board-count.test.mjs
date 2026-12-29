@@ -133,13 +133,25 @@ test('the Board links a unit to mHelp by its A# only, never by name (#909)', () 
   // Two feed units claiming one A#: both held.
   views = boardViews([feedUnit('RANGER 007', 'RED', 'FIELD', {productId: '2271868'}), feedUnit('RANGER 017', 'RED', 'FIELD', {productId: '2271868'})], mh, NOW);
   assert.deepEqual(views.filter(v => !v.mhOnly).map(v => v.status), ['notin', 'notin']);
-  // An mHelp row marked missing or under review reads Unknown, not Down.
+  // An mHelp row marked missing reads Unknown. One only "to review" still counts when the same A# matches.
   const flagged = mhelpRecords({records: [{...rec('2271868', 'RANGER 007', 'RANGER', 'FIELD'), uploadLifecycle: 'MISSING'},
     {...rec('2285299', 'RANGER 015', 'RANGER', 'FIELD'), binding: {state: 'held', reason: 'identity_conflict'}}]});
   views = boardViews([feedUnit('RANGER 007', 'RED', 'FIELD', {productId: '2271868'}), feedUnit('RANGER 015', 'RED', 'FIELD', {productId: '2285299'})], flagged, NOW);
-  assert.deepEqual(views.map(v => [v.status, v.held]), [['unknown', 'Marked missing in mHelp.'], ['unknown', 'Conflicting unit records']]);
+  assert.deepEqual(views.map(v => [v.status, v.held]), [['unknown', 'Marked missing in mHelp.'], ['down', undefined]]);
   // A shop stand is listed in the shop and never counted as up, down or unknown.
   views = boardViews([], mhelpRecords({records: [rec('1000003', 'Solar Stand 4', 'Solar Stand 72', 'SHOP')]}), NOW);
   assert.equal(views[0].status, 'shop');
   assert.deepEqual(boardCounts(views), {up: 0, down: 0, camera_issues: 0, unknown: 0});
+});
+
+test('the camera readings copy is word for word the Board\'s, and a two-vote Up clears a stale Down', () => {
+  const block = copy.split('// BEGIN cameraPulse copy\n')[1].split('// END cameraPulse copy')[0];
+  const source = readFileSync(new URL('../src/cameraPulse.ts', here), 'utf8');
+  for (const start of ['export function mergePulses(', 'export function pulseAnswer(', 'export function pulseUnit(']) assert.ok(block.includes(body(source, start)), start);
+  const unit = feedUnit('RANGER 007', 'RED', 'FIELD', {productId: '2271868', publicIp: '10.0.0.2', cameras: 1, offline: 1,
+    cameraList: [{name: 'A', status: 'offline', port: 1500}], deviceIds: [7]});
+  const row = {id: 7, unit: 'RANGER 007', pid: '2271868', ip: '10.0.0.2', port: 1500, at: new Date(NOW - 30000).toISOString(), direct: true, star: 'online', frameAt: null, misses: 0};
+  const status = rows => boardViews([unit], mhelpRecords(upload), NOW, null, rows).find(v => v.k === 'RANGER 007').status;
+  assert.equal(status(null), 'down');
+  assert.equal(status([row]), 'up');
 });
