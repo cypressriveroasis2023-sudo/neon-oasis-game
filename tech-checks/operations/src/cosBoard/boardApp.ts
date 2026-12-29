@@ -32,7 +32,7 @@ import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardFix';
 import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
-import {parseActions, unitDone} from './boardActions';
+import {parseActions, unitDone, approvalFor, shortDay, HOW_WORD, ticketKind} from './boardActions';
 import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords, currentBoardAlerts, avigilonEvidence} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
@@ -790,6 +790,18 @@ style.textContent += `
 .diag .donebox ul{margin:0;padding-left:18px}
 .diag .donebox li{font-size:13.5px;line-height:1.45;color:var(--tx)}
 .diag .donebox li.d-open{color:#ffe2a8}.diag .donebox li.d-done{color:#bfeacb}.diag .donebox li.d-none{color:var(--tx2)}
+.diag .apbox{margin:8px 0 10px;padding:10px 12px;border-radius:10px;background:rgba(237,194,123,.07);border:1px solid rgba(237,194,123,.32)}
+.diag .apbox>b{display:block;font-size:13px;color:#f3d79f;margin-bottom:4px}
+.diag .apbox p{margin:0 0 8px;font-size:13px;line-height:1.45;color:var(--tx2)}
+.diag .apbox .apok{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;margin:0 0 8px;font-size:13.5px;color:#bfeacb}
+.diag .apbox .apok small{display:block;color:var(--tx2);font-size:12px;margin-top:2px;white-space:pre-wrap}
+.diag .apbox label{display:block;font-size:12px;color:var(--tx2);margin:8px 0 3px}
+.diag .apbox .tin{width:100%;box-sizing:border-box}
+.diag .apbox .aphow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.diag .apbox .aphow button{min-height:38px;border-radius:9px;border:1px solid rgba(127,176,255,.35);background:rgba(255,255,255,.04);color:var(--tx);font-weight:650}
+.diag .apbox .aphow button[aria-pressed="true"]{background:var(--cos-gold-button,#2a5fc4);color:#fff;border-color:transparent}
+.diag .apbox .aprow{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.diag .apbox .apmsg{margin-top:6px;font-size:13px}.diag .apbox .apmsg.bad{color:#ffb3b8}.diag .apbox .apmsg.good{color:#bfeacb}
 #cosb.wide .row .plan,#cosb.mid .row .plan{margin-top:1px;padding:0 0 0 8px;background:none;border-radius:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 .dnplan{margin:6px 0 0;font-size:13px;line-height:1.4;color:var(--tx2);padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.045);border-left:3px solid var(--cos-lux,#d8b46a)}
 @media ${MANAGER_PHONE_MEDIA} {
@@ -1996,6 +2008,77 @@ function fold(box, title, line, id=box?.id){
   for(const k of [...box.childNodes]) if(k!==h3) d.append(k);
   return d;
 }
+/* Customer approval (James, 28 Dec 2026 7:51 PM CT): a 110 V unit is serviced only with the customer's OK, recorded here
+   against the exact mHelp work order with who approved it, the date, how, and the supporting email line or call note.
+   Owner and IT (the server checks). Solar units need no approval, so the box is not shown for them. */
+const APR = { unit:"", open:false, wo:"", contact:"", on:"", how:"", note:"", busy:false, msg:"", tone:"", undo:0, why:"" };
+function aprQuiet(e){ if(APR.tone==='bad'){ APR.msg=''; e.target.closest('.apbox')?.querySelector('.apmsg')?.remove(); } }
+function centralDay(t){ return new Date(t).toLocaleDateString("en-CA",{timeZone:"America/Chicago"}); }
+function approvalBox(v){
+  if(!hooks || !hooks.approval || !DN.actions || TV.on || v.place!=="field" || !(v.fs==="down" || v.fs==="issues")) return null;
+  if(powerFor(v)==="solar") return null;
+  if(APR.unit!==v.name) Object.assign(APR,{unit:v.name, open:false, wo:"", contact:"", on:"", how:"", note:"", busy:false, msg:"", tone:"", undo:0, why:""});
+  const pid=productId(v.u.pid), tickets=pid ? DN.actions.tickets.filter(t=>t.product===pid && /^\d{3,10}$/.test(t.number)) : [];
+  const redraw=()=>{ if(S.openId) drawPanel(); };
+  const have=tickets.map(t=>approvalFor(DN.actions,t.number)).filter(Boolean);
+  const kids=[h("b",{text:"Customer approval"})];
+  for(const a of have){
+    const taking=APR.undo===a.id;
+    kids.push(h("div",{class:"apok"},h("div",null,"Approved WO #"+a.wo+" · "+a.contact+" · "+shortDay(a.on)+" "+(HOW_WORD[a.how]||""),
+      h("small",{text:a.note+(a.by ? "\nRecorded by "+a.by : "")})),
+      taking ? null : h("button",{type:"button",class:"lk",onclick:()=>{ APR.undo=a.id; APR.why=""; redraw(); }},"Take back")));
+    if(taking) kids.push(h("label",null,"Why is it being taken back?"),
+      h("input",{class:"tin",type:"text",maxlength:"300","aria-label":"Why it is being taken back",value:APR.why,oninput:e=>{ APR.why=e.target.value; }}),
+      h("div",{class:"aprow"},
+        h("button",{type:"button",class:"cmgo",disabled:APR.busy,onclick:async()=>{
+          APR.busy=true; APR.msg=""; redraw();
+          const r=await hooks.approval.withdraw(a.id, APR.why);
+          APR.busy=false; if(r.ok){ APR.undo=0; APR.msg="Taken back."; APR.tone="good"; await loadDown(); } else { APR.msg=r.error; APR.tone="bad"; }
+          redraw(); }},"Take it back"),
+        h("button",{type:"button",class:"lk",onclick:()=>{ APR.undo=0; redraw(); }},"Keep it")));
+  }
+  if(!tickets.length){
+    kids.push(h("p",{text:"110 V unit: no tech goes until the customer approves. Open a service call in mHelp first; the approval is recorded against its work order number."}));
+  } else if(!APR.open){
+    if(!have.length) kids.push(h("p",{text:"110 V unit: no tech goes until the customer approves the service call. Record their approval here once you have it."}));
+    if(tickets.some(t=>!approvalFor(DN.actions,t.number)))
+      kids.push(h("div",{class:"aprow"},h("button",{type:"button",class:"cmgo",onclick:()=>{ APR.open=true; APR.msg="";
+        if(!APR.wo){ const free=tickets.find(t=>!approvalFor(DN.actions,t.number)); APR.wo=free ? free.number : tickets[0].number; }
+        if(!APR.on) APR.on=centralDay(Date.now()); redraw(); }},"Record customer approval")));
+  } else {
+    const today=centralDay(Date.now()), oldest=centralDay(Date.now()-30*864e5);
+    kids.push(
+      h("label",null,"Work order"),
+      tickets.length===1 ? h("p",{text:"WO #"+tickets[0].number+" · "+ticketKind(tickets[0].type)})
+        : h("select",{class:"tin","aria-label":"Work order",onchange:e=>{ APR.wo=e.target.value; }},
+            ...tickets.map(t=>h("option",{value:t.number,selected:APR.wo===t.number},"WO #"+t.number+" · "+ticketKind(t.type)))),
+      h("label",null,"Who approved it"),
+      h("input",{class:"tin",type:"text",maxlength:"120",autocomplete:"off","aria-label":"Who approved it",placeholder:"Customer's name",value:APR.contact,oninput:e=>{ APR.contact=e.target.value; aprQuiet(e); }}),
+      h("label",null,"Date they approved"),
+      h("input",{class:"tin",type:"date",min:oldest,max:today,"aria-label":"Date they approved",value:APR.on,onchange:e=>{ APR.on=e.target.value; aprQuiet(e); }}),
+      h("label",null,"How"),
+      h("div",{class:"aphow",role:"group","aria-label":"How they approved"},...[["email","Email"],["call","Call"],["text","Text"],["in_person","In person"]].map(([k,t])=>
+        h("button",{type:"button","aria-pressed":String(APR.how===k),onclick:()=>{ APR.how=k; redraw(); }},t))),
+      h("label",null,APR.how==="call" ? "Call note" : APR.how==="email" ? "The email line" : "Note"),
+      h("textarea",{class:"tin",rows:"3",maxlength:"1000","aria-label":"Supporting note",
+        placeholder:APR.how==="call" ? "Who you spoke to, when, and what they said" : "Paste the customer's words, or say what they said",oninput:e=>{ APR.note=e.target.value; aprQuiet(e); }},APR.note),
+      h("div",{class:"aprow"},
+        h("button",{type:"button",class:"cmgo",disabled:APR.busy,onclick:async()=>{
+          const wo=tickets.length===1 ? tickets[0].number : APR.wo;
+          if(APR.contact.trim().length<2 || !APR.on || !APR.how || APR.note.trim().length<5){
+            APR.msg=APR.contact.trim().length<2 ? "Give the name of who approved it." : !APR.how ? "Pick how they approved it." : !APR.on ? "Give the date." : "Paste the email line or write the call note.";
+            APR.tone="bad"; redraw(); return; }
+          APR.busy=true; APR.msg=""; redraw();
+          const r=await hooks.approval.save({workOrder:wo, unit:v.name, contact:APR.contact, on:APR.on, how:APR.how, note:APR.note});
+          APR.busy=false;
+          if(r.ok){ Object.assign(APR,{open:false, contact:"", note:"", how:"", wo:"", msg:"Saved. The board will show it cleared for a tech.", tone:"good"}); await loadDown(); }
+          else { APR.msg=r.error; APR.tone="bad"; }
+          redraw(); }},APR.busy ? "Saving…" : "Save approval"),
+        h("button",{type:"button",class:"lk",onclick:()=>{ APR.open=false; APR.msg=""; redraw(); }},"Cancel")));
+  }
+  if(APR.msg) kids.push(h("p",{class:"apmsg "+APR.tone,role:"status",text:APR.msg}));
+  return h("div",{class:"apbox"},...kids);
+}
 /* James, 28 Nov: "I don't want to have to look for things." The answer and what to do now sit together at the top;
    the steps join the diagnosis instead of a separate box further down. */
 function diagBox(v, todo){ const d=diagnose(v);
@@ -2003,6 +2086,7 @@ function diagBox(v, todo){ const d=diagnose(v);
   const done=doneFor(v);
   return h("div",{class:"box diag"},h("h3",{text:"What's going on"}),h("p",{class:"cause",text:d.cause}),
     done.length ? h("div",{class:"donebox"},h("b",{text:"Done so far"}),h("ul",null,done.map(x=>h("li",{class:"d-"+x.tone,text:x.text})))) : null,
+    approvalBox(v),
     st.length ? h("div",{class:"todo"},h("b",{text:"What to do"}),h("ol",{class:"steps"},st.map(t=>h("li",{text:t})))) : null,
     h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}),
       c.review && v.place==="field" && (!c.review.item || c.review.item.placement==="FIELD") ? routerReviewButton(c.review,true) : null)]))); }

@@ -3,8 +3,11 @@
 // units waiting on a second check, units that keep dropping, and every email sent in the last 48 hours with who it was
 // meant for and where it went, and (17 Dec 2026) every restart sent from COS in the last 48 hours. COS Owner and IT only,
 // checked against their own sign-in. Nothing is written. (28 Dec 2026) `actions`: customer emails sent and open mHelp
-// service tickets, so a down card can say what has already been done.
+// service tickets, so a down card can say what has already been done. (28 Dec 2026, 7:51 PM) `approve` / `unapprove`: a
+// 110 V customer's approval to service a unit, recorded against the exact mHelp work order with the contact, the date and the
+// supporting email or call note (James: "That will let me manage dispatch without guessing"). The only writes here.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { clean, readApproval } from './approval.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -24,17 +27,18 @@ function headers(request: Request): Headers {
 }
 const reply = (request: Request, body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: headers(request) });
 
-/** Owner and IT only, active, not archived. Same check as cos-helios-speaker-check. */
-async function ownerOrIt(token: string): Promise<boolean> {
+/** Owner and IT only, active, not archived. Same check as cos-helios-speaker-check. Answers who, or null. */
+async function ownerOrIt(token: string): Promise<{ id: string; name: string } | null> {
   const user = await fetch(URL_ + '/auth/v1/user', { headers: { apikey: ANON || SERVICE, Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(10000) });
-  if (!user.ok) return false;
+  if (!user.ok) return null;
   const u = await user.json();
-  if (!u || typeof u.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(u.id)) return false;
-  const rows = await fetch(URL_ + '/rest/v1/profiles?select=user_id,role,active,archived_at&user_id=eq.' + u.id + '&limit=1',
+  if (!u || typeof u.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(u.id)) return null;
+  const rows = await fetch(URL_ + '/rest/v1/profiles?select=user_id,role,active,archived_at,full_name,username&user_id=eq.' + u.id + '&limit=1',
     { headers: { apikey: SERVICE, Authorization: 'Bearer ' + SERVICE }, signal: AbortSignal.timeout(10000) });
-  if (!rows.ok) return false;
+  if (!rows.ok) return null;
   const list = await rows.json(), p = Array.isArray(list) ? list[0] : null;
-  return !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it');
+  if (!p || p.user_id !== u.id || p.archived_at || p.active !== true || (p.role !== 'owner' && p.role !== 'it')) return null;
+  return { id: u.id, name: String(p.full_name || p.username || '').slice(0, 120) };
 }
 
 const ROSTER = 'https://tughscoxralhofrckvxy.supabase.co/functions/v1/cos-down-unit-roster';
@@ -66,13 +70,30 @@ Deno.serve(async request => {
   if (!URL_ || !SERVICE) return reply(request, { error: 'Down alerts are unavailable.' }, 503);
   let body: Record<string, unknown> = {};
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* checked below */ }
-  if (body.action !== 'read') return reply(request, { error: 'The request could not be read.' }, 400);
+  const action = body.action;
+  if (action !== 'read' && action !== 'approve' && action !== 'unapprove') return reply(request, { error: 'The request could not be read.' }, 400);
   const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || token.length > 8192) return reply(request, { error: 'Sign in to COS to continue.' }, 401);
-  let ok = false;
-  try { ok = await ownerOrIt(token); } catch { return reply(request, { error: 'Your sign-in could not be checked.' }, 503); }
-  if (!ok) return reply(request, { error: 'Down alerts are for COS Owner and IT accounts.' }, 403);
+  let who: { id: string; name: string } | null = null;
+  try { who = await ownerOrIt(token); } catch { return reply(request, { error: 'Your sign-in could not be checked.' }, 503); }
+  if (!who) return reply(request, { error: 'Down alerts are for COS Owner and IT accounts.' }, 403);
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
+  if (action === 'approve') {
+    const a = readApproval(body);
+    if (!a.ok) return reply(request, { error: a.why }, 400);
+    const r = await db.rpc('cos_customer_approval_save_v1', { p_work_order: a.row.wo, p_unit: a.row.unit || null, p_contact: a.row.contact,
+      p_on: a.row.on, p_how: a.row.how, p_note: a.row.note, p_actor: who.id, p_actor_name: who.name });
+    if (r.error) return reply(request, { error: /30 days/.test(r.error.message || '') ? 'The approval date must be today or in the last 30 days.' : 'The approval could not be saved.' }, r.error.code === '22023' ? 400 : 503);
+    return reply(request, { saved: r.data });
+  }
+  if (action === 'unapprove') {
+    const id = Number(body.id), why = clean(body.reason, 300);
+    if (!Number.isSafeInteger(id) || id < 1) return reply(request, { error: 'The approval could not be found.' }, 400);
+    if (why.length < 3) return reply(request, { error: 'Say why it is being taken back.' }, 400);
+    const r = await db.rpc('cos_customer_approval_withdraw_v1', { p_id: id, p_actor: who.id, p_actor_name: who.name, p_reason: why });
+    if (r.error) return reply(request, { error: 'The approval could not be taken back.' }, 503);
+    return reply(request, { withdrawn: r.data === true });
+  }
   const { data, error } = await db.rpc('cos_down_alerts_board_v1');
   if (error || !data) return reply(request, { error: 'Down alerts are unavailable right now.' }, 503);
   // Restarts sent from COS in the last 48 hours (James, 17 Dec 2026: "A then b"): cameras, recorders, Snipers and routers.
@@ -90,6 +111,10 @@ Deno.serve(async request => {
       if (!r.error && Array.isArray(r.data)) actions.emails = r.data;
     } catch { /* no email list */ }
     try { Object.assign(actions, await openTickets(db)); } catch { /* no ticket list */ }
+    try {
+      const r = await db.rpc('cos_customer_approvals_v1', { p_days: 30 });
+      if (!r.error && Array.isArray(r.data)) actions.approvals = r.data;
+    } catch { /* no approval list */ }
     (data as Record<string, unknown>).actions = actions;
   }
   return reply(request, data);

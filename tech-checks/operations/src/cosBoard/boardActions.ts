@@ -12,7 +12,11 @@ const DAY = 864e5;
 /** The `actions` part of the cos-down-alerts answer, cleaned. null when the server sent none (older function). */
 export type ActEmail = {kind: string; product: string; unit: string; at: number; to: number | null; by: string};
 export type ActTicket = {product: string; number: string; status: string; type: string; created: number; scheduled: number};
-export type Actions = {emails: ActEmail[]; tickets: ActTicket[]; checked: Record<string, number>; ticketsRead: boolean; ticketsKnown: boolean};
+/** A customer's approval to service a 110 V unit, recorded against one mHelp work order (cos_customer_approvals_v1). */
+export type ActApproval = {id: number; wo: string; unit: string; contact: string; on: string; how: string; note: string; by: string; at: number};
+export type Actions = {emails: ActEmail[]; tickets: ActTicket[]; checked: Record<string, number>; ticketsRead: boolean; ticketsKnown: boolean;
+  approvals: ActApproval[]; approvalsRead: boolean};
+export const HOW_WORD: Record<string, string> = {email: "by email", call: "by phone call", text: "by text", in_person: "in person"};
 // deno-lint-ignore no-explicit-any
 type Raw = any;
 export function parseActions(raw: Raw): Actions | null {
@@ -26,7 +30,10 @@ export function parseActions(raw: Raw): Actions | null {
   const checked: Record<string, number> = {};
   if (raw.ticketChecked && typeof raw.ticketChecked === "object") for (const [k, v] of Object.entries(raw.ticketChecked)) { const p = pidOf(k), t = ms(v); if (p && t) checked[p] = t; }
   const ticketsRead = Array.isArray(raw.tickets);
-  return {emails, tickets, checked, ticketsRead, ticketsKnown: raw.ticketsKnown === true};
+  const approvals = (Array.isArray(raw.approvals) ? raw.approvals : []).map((a: Raw): ActApproval => ({id: Number(a?.id) || 0,
+    wo: str(a?.workOrder).replace(/^#/, ""), unit: str(a?.unit), contact: str(a?.contact), on: /^\d{4}-\d{2}-\d{2}$/.test(str(a?.on)) ? str(a?.on) : "",
+    how: str(a?.how), note: str(a?.note), by: str(a?.by), at: ms(a?.at)})).filter((a: ActApproval) => a.id > 0 && /^\d{3,10}$/.test(a.wo) && a.contact && a.on);
+  return {emails, tickets, checked, ticketsRead, ticketsKnown: raw.ticketsKnown === true, approvals, approvalsRead: Array.isArray(raw.approvals)};
 }
 
 /** "*SERVICE CALL*" → "Service call". */
@@ -43,14 +50,17 @@ type Restart = {kind?: string; unit?: string; at: number; sent?: boolean; by?: s
 type Opts = {actions: Actions | null; restarts?: Restart[]; pid?: string; unit?: string; since?: number; now?: number; fmt?: (t: number) => string};
 export function unitDone({actions, restarts = [], pid, unit, since = 0, now = Date.now(), fmt = (t: number) => new Date(t).toISOString()}: Opts) {
   if (!actions) return [];
-  const p = pidOf(pid), k = squashUnit(unit), out: {k: string; tone: string; text: string}[] = [];
+  const p = pidOf(pid), k = squashUnit(unit), out: {k: string; tone: string; text: string; wo?: string; id?: number}[] = [];
   const mine = (e: ActEmail) => (p && e.product === p) || (!e.product && k && squashUnit(e.unit) === k);
   const tickets = p ? actions.tickets.filter(t => t.product === p).sort((a, b) => b.created - a.created) : [];
   for (const t of tickets.slice(0, 2)) {
     const bits = [ticketKind(t.type) + (t.number ? " #" + t.number : "") + " " + (t.status ? t.status.toLowerCase() : "open") + " in mHelp"];
     if (t.scheduled) bits.push("scheduled " + fmt(t.scheduled));
     else if (t.created) bits.push("opened " + fmt(t.created));
-    out.push({k: "ticket", tone: "open", text: bits.join(" · ")});
+    out.push({k: "ticket", tone: "open", text: bits.join(" · "), wo: t.number});
+    const ok = approvalFor(actions, t.number);
+    if (ok) out.push({k: "approved", tone: "done", wo: t.number, id: ok.id,
+      text: "Customer approved WO #" + t.number + " · " + ok.contact + " · " + shortDay(ok.on) + " " + (HOW_WORD[ok.how] || "") + (ok.by ? " · recorded by " + ok.by : "")});
   }
   const mails = actions.emails.filter(mine).sort((a, b) => b.at - a.at);
   const recent = mails.filter(e => now - e.at <= 14 * DAY);
@@ -73,4 +83,16 @@ export function unitDone({actions, restarts = [], pid, unit, since = 0, now = Da
     out.unshift({k: "none", tone: "none", text: "Nothing logged yet: no " + parts.join(", no ") + " from COS"});
   }
   return out;
+}
+
+/** The newest standing approval recorded for this exact work order, or null. */
+export function approvalFor(actions: Actions | null, wo: unknown): ActApproval | null {
+  const n = str(wo).replace(/^#/, "");
+  if (!actions || !/^\d{3,10}$/.test(n)) return null;
+  return actions.approvals.filter(a => a.wo === n).sort((a, b) => b.at - a.at)[0] || null;
+}
+/** "2026-12-28" -> "Dec 28". */
+export function shortDay(day: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1] + " " + Number(m[3]) : day;
 }

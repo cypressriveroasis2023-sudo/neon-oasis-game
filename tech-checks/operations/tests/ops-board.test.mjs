@@ -138,3 +138,17 @@ test('a 110 V unit joined to today\u2019s work order holds the job until the cus
   assert.equal(b.cards.find(c => c.id === 'wo:4002').col, 'ready', 'solar goes ahead');
   assert.equal(b.cards.filter(c => c.id.startsWith('down:')).length, 0);
 });
+
+test('a recorded customer approval on the exact work order releases the hold', () => {
+  const ticket = {k: 'ticket', tone: 'open', text: 'Service call #4001 open in mHelp', wo: '4001'};
+  const ok = {k: 'approved', tone: 'done', wo: '4001', text: 'Customer approved WO #4001 \u00b7 Sample Contact \u00b7 Dec 28 by email'};
+  const other = {k: 'approved', tone: 'done', wo: '9999', text: 'Customer approved WO #9999'};
+  const b = opsBoard({board: board([{name: 'SPOTTER 222', site: 'Yard', seen: NOW - H, power: '110'}, {name: 'SPOTTER 223', site: 'Yard', seen: NOW - H, power: '110'}]),
+    done: {'SPOTTER 222': [ticket, ok], 'SPOTTER 223': [{...ticket, text: 'Service call #4002 open in mHelp', wo: '4002'}, other]}}, NOW);
+  const yes = b.cards.find(c => c.id === 'down:SPOTTER 222'), no = b.cards.find(c => c.id === 'down:SPOTTER 223');
+  assert.equal(yes.col, 'doing'); assert.equal(yes.tag, undefined); assert.match(yes.next, /Sample Contact.*Put it on a route/);
+  assert.equal(no.col, 'waiting', 'an approval on another work order does not count'); assert.match(no.next, /Customer approval/);
+  const wo = opsBoard({board: board([{name: 'SPOTTER 222', site: 'Yard', seen: NOW - H, power: '110'}]), done: {'SPOTTER 222': [ticket, ok]},
+    schedule: {day: '2026-12-28', readAt: NOW, lastAttemptAt: NOW, lastReason: null, jobs: [job('a', {ticket: '4001', ticketStatus: 'open'})]}}, NOW);
+  assert.equal(wo.cards.find(c => c.id === 'wo:4001').col, 'ready', 'the approved job goes ahead');
+});

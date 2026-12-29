@@ -1,7 +1,7 @@
 // What COS has already done for a down unit (James, 28 Dec 2026): pure lines from the cos-down-alerts answer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseActions, unitDone, ticketKind} from '../src/cosBoard/boardActions.ts';
+import {parseActions, unitDone, ticketKind, approvalFor} from '../src/cosBoard/boardActions.ts';
 
 const NOW = Date.parse('2026-12-28T23:00:00Z');
 const fmt = t => new Date(t).toISOString().slice(5, 16);
@@ -62,4 +62,17 @@ test('no actions answer means no lines (never claims nothing was done)', () => {
   assert.deepEqual(unitDone({actions: null, pid: '1', unit: 'X'}), []);
   assert.equal(ticketKind('*SERVICE CALL*'), 'Service call');
   assert.equal(ticketKind(''), 'Ticket');
+});
+
+test('a customer approval shows only under the work order it was recorded for', async () => {
+  const parse = parseActions, done = unitDone;
+  const acts = parse({emails: [], tickets: [{product: '1001', number: '4001', status: 'Open', type: '*SERVICE CALL*'}], ticketChecked: {},
+    approvals: [{id: 7, workOrder: '4001', unit: 'SPOTTER 222', contact: 'Sample Contact', on: '2026-12-28', how: 'call', note: 'Called 9:10, approved.', by: 'Synthetic Manager', at: '2026-12-28T15:10:00Z'},
+      {id: 8, workOrder: 'bad', contact: 'x', on: '2026-12-28'}]});
+  assert.equal(acts.approvals.length, 1, 'a malformed approval is dropped');
+  const lines = done({actions: acts, pid: '1001', unit: 'SPOTTER 222', fmt: () => 'then'});
+  const a = lines.find(l => l.k === 'approved');
+  assert.match(a.text, /Customer approved WO #4001 · Sample Contact · Dec 28 by phone call · recorded by Synthetic Manager/);
+  assert.equal(a.wo, '4001'); assert.equal(a.id, 7);
+  assert.equal(approvalFor(acts, '#4001').id, 7); assert.equal(approvalFor(acts, '4002'), null);
 });
