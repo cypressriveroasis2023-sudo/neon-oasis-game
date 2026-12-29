@@ -6,6 +6,7 @@
 // service tickets, so a down card can say what has already been done. (28 Dec 2026, 7:51 PM) `approve` / `unapprove`: a
 // 110 V customer's approval to service a unit, recorded against the exact mHelp work order with the contact, the date and the
 // supporting email or call note (James: "That will let me manage dispatch without guessing"). The only writes here.
+// (29 Dec 2026) `updown {unit, days}`: when each of a unit's cameras went up and down (app_private.camera_updown, read only).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { clean, readApproval } from './approval.ts';
 
@@ -71,7 +72,7 @@ Deno.serve(async request => {
   let body: Record<string, unknown> = {};
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* checked below */ }
   const action = body.action;
-  if (action !== 'read' && action !== 'approve' && action !== 'unapprove') return reply(request, { error: 'The request could not be read.' }, 400);
+  if (action !== 'read' && action !== 'approve' && action !== 'unapprove' && action !== 'updown') return reply(request, { error: 'The request could not be read.' }, 400);
   const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || token.length > 8192) return reply(request, { error: 'Sign in to COS to continue.' }, 401);
   let who: { id: string; name: string } | null = null;
@@ -85,6 +86,13 @@ Deno.serve(async request => {
       p_on: a.row.on, p_how: a.row.how, p_note: a.row.note, p_actor: who.id, p_actor_name: who.name, p_outage_since: a.since });
     if (r.error) return reply(request, { error: r.error.code === '22023' ? String(r.error.message || 'The approval could not be saved.').slice(0, 200) : 'The approval could not be saved.' }, r.error.code === '22023' ? 400 : 503);
     return reply(request, { saved: r.data });
+  }
+  if (action === 'updown') {
+    const unit = clean(body.unit, 80), days = Number(body.days);
+    if (!/[A-Za-z0-9]/.test(unit)) return reply(request, { error: 'Say which unit.' }, 400);
+    const r = await db.rpc('cos_camera_updown_v1', { p_unit: unit, p_days: Number.isInteger(days) && days >= 1 && days <= 120 ? days : 30 });
+    if (r.error) return reply(request, { error: r.error.code === 'PGRST202' ? 'Up and down history is not set up yet.' : 'The history could not be read.' }, r.error.code === 'PGRST202' ? 404 : 503);
+    return reply(request, { updown: r.data });
   }
   if (action === 'unapprove') {
     const id = Number(body.id), why = clean(body.reason, 300);
