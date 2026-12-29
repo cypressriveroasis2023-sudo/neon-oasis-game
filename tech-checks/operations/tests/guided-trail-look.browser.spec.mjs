@@ -135,3 +135,18 @@ test('IT phone: the board\'s Tech Check tab opens Check out / Check in',async({p
   await expect(page.getByRole('button',{name:'Check out / check in',exact:true})).toHaveAttribute('aria-pressed','true');
  }finally{await f.close();}
 });
+
+// IT's Shelf tab on its COS (James, 29 Dec 2026): New install or Swap from the shelf asks this page for IT's own desk.
+test('IT phone: a job started from the Shelf tab on COS brings up Check out / Check in',async({page})=>{
+ const {mountTransfers}=await import('./helpers/transfer-fixture.mjs');
+ await page.setViewportSize({width:390,height:844});
+ const f=await mountTransfers(page);
+ try{
+  await page.getByRole('button',{name:'Fleet map & troubleshooting',exact:true}).click();
+  await expect(page.locator('#cosITDailyFrame')).toBeAttached();
+  await page.evaluate(()=>dispatchEvent(new CustomEvent('cos:it-open-desk')));
+  await expect(page.getByRole('button',{name:'Check Out / Hand Off',exact:true})).toBeVisible();
+  await expect(page.locator('#cosITDailyFrame')).toHaveCount(0);
+  await expect(page.locator('#cosITDailyHost .tc-transfer')).toBeAttached();
+ }finally{await f.close();}
+});

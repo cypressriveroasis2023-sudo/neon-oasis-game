@@ -708,6 +708,39 @@ test('the shelf has its own tab: how many of each, the shelf itself, and what we
   expect(errors).toEqual([]);
 });
 
+// James, 29 Dec 2026: "Is it set up on victors log in also? That way he has the same thing I do for the shelf?" An IT sign-in has no
+// manager read; the page around COS (start-here/owner-shelf.js, tested in owner-shelf.browser.spec) reads the shelf alone. Here the page
+// refuses the manager read and answers the shelf read, the way it does for Victor.
+test('an IT sign-in gets the same Shelf tab from a shelf read of its own, with no Manager tab', async ({page}) => {
+  const unit = (type, tag) => ({key: type + tag, type, tag, by: 'Victor Fixture', at: '2026-10-06T15:00:00Z', photo: ''});
+  await page.addInitScript(([units, day]) => {
+    window.shelfReads = 0; window.asked = [];
+    addEventListener('message', e => {
+      const d = e.data;
+      if (d?.type === 'COS_MANAGER_REQUEST') { e.stopImmediatePropagation(); return; }
+      if (d?.type === 'COS_SHELF_REQUEST' && d.kind === 'read') { shelfReads++; e.source.postMessage({type: 'COS_SHELF_RESPONSE', requestId: d.requestId, snapshot: {day, at: new Date().toISOString(), techs: [], it: [], exchanges: [],
+        shelf: {want: 2, units, waiting: [{key: 'mhelp:253', type: 'Spotter', tag: '253', needs: 'SD card: cameras 1 and 3', by: 'Victor Fixture', at: null}]}}}, '*'); }
+      if (d?.type === 'COS_SHELF_OPEN') { asked.push(d); e.source.postMessage({type: 'COS_SHELF_OPENED', ok: true}, '*'); }
+    }, true);
+  }, [[unit('Ranger', '016'), unit('Spotter', '245')], new Date(now).toLocaleDateString('en-CA', {timeZone: 'America/Chicago'})]);
+  const {host, errors} = await mount(page);
+  await expect.poll(() => seen(host, 'tabShelf'), {timeout: 15000}).toBe(true);
+  expect(await seen(host, 'tabManager')).toBe(false);
+  await inBoard(host, root => root.getElementById('tabShelf').click());
+  await expect.poll(() => seen(host, 'mgShelfBox')).toBe(true);
+  expect(await inBoard(host, root => [...root.querySelectorAll('.shkind')].map(b => [...b.children].map(c => c.textContent)))).toEqual([['1', 'Spotter', 'Need 1 more · 1 not ready'], ['0', 'Solar Spotter', 'Need 2 more'], ['0', 'Sniper', 'Need 2 more'], ['1', 'Ranger', 'Need 1 more']]);
+  expect(await textOf(host, 'mgShelfBox')).toContain('You can add, transfer and take off here or in Tech Check.');
+  expect(await textOf(host, 'shSentBox')).toContain('Nothing has gone to a tech today.');
+  expect(await inBoard(host, root => { const v = root.getElementById('viewShelf'); return v.scrollWidth - v.clientWidth; })).toBeLessThanOrEqual(1);
+  if (process.env.SHOT_DIR) { await page.waitForTimeout(400); await page.screenshot({path: process.env.SHOT_DIR + '/it-shelf-tab-' + page.viewportSize().width + '.png'}); }
+  await inBoard(host, root => root.querySelector('button[aria-label="Add a Sniper"]').click());
+  await inBoard(host, root => root.querySelector('button[aria-label="Transfer Ranger 016"]').click());
+  await expect.poll(() => page.evaluate(() => window.asked)).toEqual([{add: 'Sniper', type: 'COS_SHELF_OPEN'}, {unit: 'Ranger016', act: 'transfer', type: 'COS_SHELF_OPEN'}]);
+  const before = await page.evaluate(() => window.shelfReads);
+  await press(host, '#shelfBody', 'Read again'); await expect.poll(() => page.evaluate(() => window.shelfReads)).toBeGreaterThan(before);
+  expect(errors).toEqual([]);
+});
+
 test('the Shelf tab lists what is not ready yet and what it needs, without counting it', async ({page}) => {
   const fixture = {manager: manager()};
   fixture.manager.shelf = {techs: [{id: AVERY, name: 'Avery Fixture'}, {id: RILEY, name: 'Riley Fixture'}], ready: [], waiting: [
