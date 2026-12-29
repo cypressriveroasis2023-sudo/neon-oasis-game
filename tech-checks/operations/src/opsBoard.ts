@@ -57,8 +57,11 @@ export function opsBoard(src: OpsSources, now = Date.now()): OpsBoard {
   const add = (c: Omit<OpsCard, 'late'> & {late?: boolean}) => cards.push({late: false, ...c});
 
   // Down units with an open service call, by ticket number: the job card carries the unit, so one problem is one card.
-  const downByTicket = new Map<string, string>();
-  for (const u of src.board?.downUnits ?? []) { const t = (src.done?.[u.name] ?? []).find(d => d.k === 'ticket'); const n = t ? ticketNo(t.text) : ''; if (n) downByTicket.set(n, u.name); }
+  const downByTicket = new Map<string, {name: string; power?: Power}>();
+  for (const u of src.board?.downUnits ?? []) { const t = (src.done?.[u.name] ?? []).find(d => d.k === 'ticket'); const n = t ? ticketNo(t.text) : ''; if (n) downByTicket.set(n, {name: u.name, power: u.power}); }
+  // Vision, 28 Dec 7:29 PM: an open service ticket is NOT the customer's authorization. COS has no record of that approval yet,
+  // so a 110 V unit stays Waiting on customer authorization until one exists. Four hours down asks for a follow-up, never a dispatch.
+  const HOLD = 'Do not send the tech until the customer\u2019s approval is recorded.';
   const merged = new Set<string>();
 
   // Today's mHelp jobs. The column comes from mHelp's own ticket status where the schedule carries it; where it does not,
@@ -74,14 +77,16 @@ export function opsBoard(src: OpsSources, now = Date.now()): OpsBoard {
       // Two appointments on one work order are one card.
       const key = j.ticket ? 'wo:' + j.ticket : 'job:' + j.id;
       if (seen.has(key)) continue; seen.add(key);
-      const unit = j.ticket ? downByTicket.get(j.ticket) : undefined;
+      const hit = j.ticket ? downByTicket.get(j.ticket) : undefined, unit = hit?.name;
       if (unit) merged.add(unit);
+      const mains = Boolean(hit) && (hit!.power ?? powerOf(unit!)) !== 'solar';
       const tech = j.tech || 'No tech assigned', what = [j.job, j.what].filter(Boolean).join(': ') || 'Job';
       const title = (unit ? unit + ' \u00b7 ' : '') + j.site + (j.ticket ? ' \u00b7 WO #' + j.ticket : ''), go: TodayGo = unit ? {unit} : {view: 'board'};
       const base = {id: key, title, go, stale: old};
       if (status === 'closed') add({...base, col: 'done', owner: tech, next: 'Closed in mHelp', when: 'Closed', you: false});
       else if (status === 'ready_billing') add({...base, col: 'waiting', owner: 'Billing', next: 'Ready for billing in mHelp', when: 'Bill it', you: false});
       else if (status === 'ready_ops') add({...base, col: 'waiting', owner: 'You', next: 'Ready for Ops review in mHelp: ' + what, when: 'Review it in mHelp', you: true});
+      else if (mains) add({...base, col: 'waiting', owner: 'Customer', tag: CUSTOMER_OK, next: '110 V unit, service call open: ' + what + '. ' + HOLD, when: j.allDay ? 'Today' : 'Booked ' + clock(j.start), you: false})
       else if (j.stage === 'return') add({...base, col: 'waiting', owner: tech, next: 'Return trip needed: ' + what, when: 'Book the return in mHelp', you: false});
       else if (!j.tech) add({...base, col: 'ready', owner: 'Dispatch', next: 'Give this job a tech in mHelp: ' + what, when: j.allDay ? 'Today' : 'Starts ' + clock(j.start), you: false, late: !j.allDay && j.start < now});
       else if (status !== 'open' && j.stage === 'done') add({...base, col: 'doing', owner: tech, next: 'mHelp\u2019s job type says complete; the ticket status was not read, so it is not counted as finished: ' + what, when: 'Check it in mHelp', you: false, unverified: true});
@@ -100,9 +105,12 @@ export function opsBoard(src: OpsSources, now = Date.now()): OpsBoard {
     const when = 'Down since ' + (u.seen ? clock(u.seen) : 'unknown'), long = Boolean(u.seen && now - u.seen > 4 * 36e5);
     const power = u.power ?? powerOf(u.name), mains = power !== 'solar', unsure = power === 'unsure' ? ' (the site has 110 V and solar stands: check which)' : '';
     const why = u.why ? u.why.replace(/[.\s]*$/, '. ') : '';
-    if (ticket) add({id, col: 'doing', title, owner: 'Service', next: site + ticket.text + (mains ? '. 110 V unit: the customer\u2019s OK must be on the ticket.' : ''), when, you: false, go});
+    const follow = long ? ' Down over 4 hours: follow up with the customer.' : '';
+    if (ticket && !mains) add({id, col: 'doing', title, owner: 'Service', next: site + ticket.text, when, you: false, go});
+    else if (ticket) add({id, col: 'waiting', title, owner: 'Customer', tag: CUSTOMER_OK,
+      next: site + ticket.text + '. 110 V unit' + unsure + ': an open service call is not the customer\u2019s approval. ' + HOLD + follow, when, you: false, late: long, go});
     else if (mains && mail) add({id, col: 'waiting', title, owner: 'Customer', tag: CUSTOMER_OK,
-      next: site + mail.text + '. 110 V unit' + unsure + ': the customer checks the plug and outlet. If it stays down, get their OK to service it in writing, then put it on a route.', when, you: false, late: long, go});
+      next: site + mail.text + '. 110 V unit' + unsure + ': the customer checks the plug and outlet. If it stays down, get their approval in writing, then put it on a route.' + follow, when, you: false, late: long, go});
     else if (mains) add({id, col: 'ready', title, owner: 'IT',
       next: site + '110 V unit' + unsure + '. ' + why + 'Check the router, IP and cameras from COS, then ask the customer to check the plug and outlet. No tech until the customer authorizes the service call.', when, you: false, late: long, go});
     else if (mail) add({id, col: 'waiting', title, owner: 'IT', next: site + mail.text + '. Solar unit: no service call yet. Put it on a route if it stays down (no customer OK needed).', when, you: false, late: long, go});

@@ -49,7 +49,7 @@ test('an old schedule is named and its cards are marked', () => {
   assert.equal(b.cards[0].stale, true);
 });
 test('a down unit goes by what COS already did for it', () => {
-  const b = opsBoard({board: board([{name: 'Sniper 9', site: 'Yard', seen: NOW - 5 * H, why: 'Router off too: power or SIM'}, {name: 'Spotter 8', site: '', seen: NOW - H}, {name: 'Ranger 7', site: '', seen: 0}]),
+  const b = opsBoard({board: board([{name: 'Sniper 9', site: 'Yard', seen: NOW - 5 * H, why: 'Router off too: power or SIM'}, {name: 'Spotter 8', site: '', seen: NOW - H, power: 'solar'}, {name: 'Ranger 7', site: '', seen: 0}]),
     done: {'Spotter 8': [{k: 'ticket', tone: 'open', text: 'Service call #23172 open in mHelp'}], 'Ranger 7': [{k: 'email', tone: 'done', text: 'Customer emailed 9:52 AM'}]}}, NOW);
   const sniper = b.cards.find(c => c.id === 'down:Sniper 9');
   assert.equal(sniper.col, 'ready'); assert.equal(sniper.owner, 'IT'); assert.equal(sniper.late, true); assert.match(sniper.next, /power or SIM/);
@@ -111,8 +111,11 @@ test('110 V units wait for the customer\u2019s authorization; solar units go onc
   assert.match(card('SOLARSPOTTER 049').next, /no customer OK needed/);
   assert.equal(card('SOLARSPOTTER 049').tag, undefined);
   assert.match(card('CAMV 013').next, /110 V and solar stands/, 'not sure counts as 110 V');
-  assert.equal(card('SPOTTER 250').col, 'doing');
-  assert.match(card('SPOTTER 250').next, /OK must be on the ticket/);
+  assert.equal(card('SPOTTER 250').col, 'waiting', 'an open ticket is not the customer\u2019s approval');
+  assert.equal(card('SPOTTER 250').tag, 'Waiting on customer authorization');
+  assert.match(card('SPOTTER 250').next, /not the customer\u2019s approval/);
+  assert.match(card('SPOTTER 222').next, /follow up with the customer/, '4 hours asks for a follow-up');
+  assert.doesNotMatch(card('SPOTTER 222').next, /dispatch|route now/i);
 });
 
 test('power comes from the unit and the stands at its site', async () => {
@@ -124,4 +127,14 @@ test('power comes from the unit and the stands at its site', async () => {
   assert.equal(powerOf('SPOTTER 222', ['Solar Stand 72']), 'solar');
   assert.equal(powerOf('SPOTTER 222', ['Stand', 'Solar Pole 72']), 'unsure');
   assert.equal(powerOf('CAMV 013', ['Stand']), '110');
+});
+
+test('a 110 V unit joined to today\u2019s work order holds the job until the customer approves', () => {
+  const b = opsBoard({board: board([{name: 'SPOTTER 222', site: 'Yard', seen: NOW - H, power: '110'}, {name: 'HELIOS 017', site: 'Field', seen: NOW - H, power: 'solar'}]),
+    done: {'SPOTTER 222': [{k: 'ticket', tone: 'open', text: 'Service call #4001 open in mHelp'}], 'HELIOS 017': [{k: 'ticket', tone: 'open', text: 'Service call #4002 open in mHelp'}]},
+    schedule: {day: '2026-12-28', readAt: NOW, lastAttemptAt: NOW, lastReason: null, jobs: [job('a', {ticket: '4001', ticketStatus: 'open'}), job('b', {ticket: '4002', ticketStatus: 'open'})]}}, NOW);
+  const wo = b.cards.find(c => c.id === 'wo:4001');
+  assert.equal(wo.col, 'waiting'); assert.equal(wo.tag, 'Waiting on customer authorization'); assert.match(wo.next, /Do not send the tech/);
+  assert.equal(b.cards.find(c => c.id === 'wo:4002').col, 'ready', 'solar goes ahead');
+  assert.equal(b.cards.filter(c => c.id.startsWith('down:')).length, 0);
 });
