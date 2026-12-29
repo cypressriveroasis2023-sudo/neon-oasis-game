@@ -91,3 +91,37 @@ test('late cards come first in their column', () => {
   const b = opsBoard({board: board([{name: 'A 1', site: '', seen: NOW - H}, {name: 'B 2', site: '', seen: NOW - 6 * H}])}, NOW);
   assert.deepEqual(b.cols.ready.map(c => c.id), ['down:B 2', 'down:A 1']);
 });
+
+test('110 V units wait for the customer\u2019s authorization; solar units go once IT has checked them', () => {
+  const mod = {email: [{k: 'email', tone: 'done', text: 'Customer emailed 9:10 AM'}]};
+  const b = opsBoard({board: board([
+    {name: 'Sniper 2-344', site: 'Yard A', seen: NOW - H, power: '110'},
+    {name: 'SPOTTER 222', site: 'Yard B', seen: NOW - 6 * H, power: '110'},
+    {name: 'SOLARSPOTTER 049', site: 'Yard C', seen: NOW - H, power: 'solar'},
+    {name: 'CAMV 013', site: 'Yard D', seen: NOW - H, power: 'unsure'},
+    {name: 'SPOTTER 250', site: 'Yard E', seen: NOW - H, power: '110'}]),
+    done: {'SPOTTER 222': mod.email, 'SPOTTER 250': [{k: 'ticket', tone: 'warn', text: 'Service call open #12345'}]}}, NOW);
+  const card = id => b.cards.find(c => c.id === 'down:' + id);
+  assert.equal(card('Sniper 2-344').col, 'ready');
+  assert.match(card('Sniper 2-344').next, /No tech until the customer authorizes/);
+  assert.equal(card('SPOTTER 222').col, 'waiting');
+  assert.equal(card('SPOTTER 222').owner, 'Customer');
+  assert.equal(card('SPOTTER 222').tag, 'Waiting on customer authorization');
+  assert.equal(card('SPOTTER 222').late, true, 'down over 4 hours');
+  assert.match(card('SOLARSPOTTER 049').next, /no customer OK needed/);
+  assert.equal(card('SOLARSPOTTER 049').tag, undefined);
+  assert.match(card('CAMV 013').next, /110 V and solar stands/, 'not sure counts as 110 V');
+  assert.equal(card('SPOTTER 250').col, 'doing');
+  assert.match(card('SPOTTER 250').next, /OK must be on the ticket/);
+});
+
+test('power comes from the unit and the stands at its site', async () => {
+  const {powerOf} = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
+  assert.equal(powerOf('HELIOS 017'), 'solar');
+  assert.equal(powerOf('SOLARSPOTTER 049', ['Stand']), 'solar');
+  assert.equal(powerOf('RANGER 007'), 'solar');
+  assert.equal(powerOf('Sniper 2-344'), '110');
+  assert.equal(powerOf('SPOTTER 222', ['Solar Stand 72']), 'solar');
+  assert.equal(powerOf('SPOTTER 222', ['Stand', 'Solar Pole 72']), 'unsure');
+  assert.equal(powerOf('CAMV 013', ['Stand']), '110');
+});

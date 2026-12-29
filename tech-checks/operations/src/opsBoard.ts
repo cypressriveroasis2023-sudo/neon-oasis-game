@@ -18,7 +18,8 @@ export const OPS_COLUMNS: {key: OpsColumn; label: string; empty: string}[] = [
 export type OpsCard = {id: string; col: OpsColumn; title: string; owner: string; next: string; when: string;
   /** The person must decide it: only these reach the manager. */ you: boolean; late: boolean; go: TodayGo;
   /** Read from a source older than it should be: shown, never trusted as current. */ stale?: boolean;
-  /** Where the column came from the clock, not from mHelp's own status. */ unverified?: boolean};
+  /** Where the column came from the clock, not from mHelp's own status. */ unverified?: boolean;
+  /** One short state shown as a tag, e.g. "Waiting on customer authorization". */ tag?: string};
 /** What COS has done for one down unit (boardActions.unitDone), keyed by `k`: ticket, email, restart, noticket, none. */
 export type OpsDone = {k: string; tone: string; text: string}[];
 export type OpsSources = NeedSources & {schedule?: Schedule | null; done?: Record<string, OpsDone>};
@@ -27,6 +28,20 @@ export type OpsBoard = {cards: OpsCard[]; cols: Record<OpsColumn, OpsCard[]>; yo
 type TicketStatus = 'ready_ops' | 'ready_billing' | 'closed' | 'cancelled' | 'open' | 'other' | 'unverified';
 /** The saved mHelp schedule is read every 10 minutes; past this it is old. */
 export const SCHEDULE_FRESH_MS = 30 * 60000;
+/** How a down unit is powered, for the 110 V rule (Vision, 28 Dec 2026, from the company's practice): a 110 V unit needs the
+ * customer's authorization before a tech is sent; a solar unit is sent once IT has checked it. Same test as the down-unit
+ * emails (cos-down-unit-email/rules.ts classify): only a Sniper, CAM V or plain Spotter can be on mains, and the stands
+ * mHelp lists at the same site decide. Not sure counts as 110 V, the careful way. */
+export type Power = '110' | 'solar' | 'unsure';
+export function powerOf(name: string, standsAtSite: string[] = []): Power {
+  const n = name.toUpperCase().replace(/\s+/g, ' ');
+  if (!/^(SNIPER|CAM ?-?V|SPOTTER|SS HYBRID)/.test(n) || /^SOLAR/.test(n)) return 'solar';
+  const solar = standsAtSite.filter(c => /solar/i.test(c)).length, mains = standsAtSite.filter(c => !/solar/i.test(c)).length;
+  if (mains && solar) return 'unsure';
+  if (solar) return 'solar';
+  return '110';
+}
+export const CUSTOMER_OK = 'Waiting on customer authorization';
 const ticketNo = (text: string) => (text.match(/#(\d{3,})/) || [])[1] || '';
 
 const CT = 'America/Chicago';
@@ -81,11 +96,17 @@ export function opsBoard(src: OpsSources, now = Date.now()): OpsBoard {
   else for (const u of b.downUnits) {
     if (merged.has(u.name)) continue;
     const done = src.done?.[u.name] ?? [], ticket = done.find(d => d.k === 'ticket'), mail = done.find(d => d.k === 'email' && d.tone === 'done');
-    const go: TodayGo = {unit: u.name}, title = u.name + ' is down', site = u.site ? u.site + '. ' : '';
-    if (ticket) add({id: 'down:' + u.name, col: 'doing', title, owner: 'Service', next: site + ticket.text, when: 'Down since ' + (u.seen ? clock(u.seen) : 'unknown'), you: false, go});
-    else if (mail) add({id: 'down:' + u.name, col: 'waiting', title, owner: 'IT', next: site + mail.text + '. No service call yet: open one in mHelp if it stays down.', when: 'Down since ' + (u.seen ? clock(u.seen) : 'unknown'), you: false, go});
-    else add({id: 'down:' + u.name, col: 'ready', title, owner: 'IT', next: site + (u.why ? u.why.replace(/[.\s]*$/, '.') : 'Check it from COS, then send a tech.'), when: 'Down since ' + (u.seen ? clock(u.seen) : 'unknown'), you: false,
-      late: Boolean(u.seen && now - u.seen > 4 * 36e5), go});
+    const go: TodayGo = {unit: u.name}, title = u.name + ' is down', site = u.site ? u.site + '. ' : '', id = 'down:' + u.name;
+    const when = 'Down since ' + (u.seen ? clock(u.seen) : 'unknown'), long = Boolean(u.seen && now - u.seen > 4 * 36e5);
+    const power = u.power ?? powerOf(u.name), mains = power !== 'solar', unsure = power === 'unsure' ? ' (the site has 110 V and solar stands: check which)' : '';
+    const why = u.why ? u.why.replace(/[.\s]*$/, '. ') : '';
+    if (ticket) add({id, col: 'doing', title, owner: 'Service', next: site + ticket.text + (mains ? '. 110 V unit: the customer\u2019s OK must be on the ticket.' : ''), when, you: false, go});
+    else if (mains && mail) add({id, col: 'waiting', title, owner: 'Customer', tag: CUSTOMER_OK,
+      next: site + mail.text + '. 110 V unit' + unsure + ': the customer checks the plug and outlet. If it stays down, get their OK to service it in writing, then put it on a route.', when, you: false, late: long, go});
+    else if (mains) add({id, col: 'ready', title, owner: 'IT',
+      next: site + '110 V unit' + unsure + '. ' + why + 'Check the router, IP and cameras from COS, then ask the customer to check the plug and outlet. No tech until the customer authorizes the service call.', when, you: false, late: long, go});
+    else if (mail) add({id, col: 'waiting', title, owner: 'IT', next: site + mail.text + '. Solar unit: no service call yet. Put it on a route if it stays down (no customer OK needed).', when, you: false, late: long, go});
+    else add({id, col: 'ready', title, owner: 'IT', next: site + 'Solar unit. ' + why + 'Check the router, IP and cameras from COS. If it is still down, put it on a route: no customer OK needed.', when, you: false, late: long, go});
   }
 
   // Jobs and POs (the work desk).

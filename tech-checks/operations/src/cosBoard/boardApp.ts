@@ -19,7 +19,7 @@ import {makeUnitPictures} from './boardPictures';
 import {managerStockPhone} from './managerStockPhone';
 import {MANAGER_PHONE_MEDIA, shelfRoom, shelfTally} from '../managerBridge';
 import {managerToday} from '../managerToday';
-import {opsBoard, OPS_COLUMNS} from '../opsBoard';
+import {opsBoard, OPS_COLUMNS, powerOf} from '../opsBoard';
 import {BOARD_CSS} from './boardStyle';
 import {CARD_CSS} from './boardCard';
 import {COS_BOARD_THEME_CSS} from '../cosTheme';
@@ -746,7 +746,7 @@ const RESTART_CSS = `
 #mgToday .mt-opscard:hover{background:#12284a}#mgToday .mt-opscard.c-done{--oc:var(--up);opacity:.85}#mgToday .mt-opscard.late{--oc:var(--down)}#mgToday .mt-opscard.you{--oc:var(--warn)}
 #mgToday .mt-opscard b{display:block;font-size:15px;line-height:1.3;overflow-wrap:anywhere}#mgToday .mt-opscard .o-next{display:block;margin-top:4px;font-size:13.5px;line-height:1.35;color:#dbe6ff;overflow-wrap:anywhere}
 #mgToday .mt-opscard .o-meta{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;font-size:12.5px;color:var(--tx2)}#mgToday .mt-opscard .o-who{font-weight:750;color:#fff}
-#mgToday .mt-opscard .o-tag{padding:1px 7px;border-radius:999px;font-weight:750;font-size:11.5px}#mgToday .mt-opscard .o-late{background:rgba(227,38,45,.22);color:#ffb3b8}#mgToday .mt-opscard .o-you{background:rgba(237,194,123,.2);color:#edc27b}#mgToday .mt-opscard .o-unv,#mgToday .mt-opscard .o-old{background:rgba(127,176,255,.16);color:#bcd3ff}
+#mgToday .mt-opscard .o-tag{padding:1px 7px;border-radius:999px;font-weight:750;font-size:11.5px}#mgToday .mt-opscard .o-late{background:rgba(227,38,45,.22);color:#ffb3b8}#mgToday .mt-opscard .o-you{background:rgba(237,194,123,.2);color:#edc27b}#mgToday .mt-opscard .o-cust{background:rgba(237,194,123,.16);color:#f3d79f}#mgToday .mt-opscard .o-unv,#mgToday .mt-opscard .o-old{background:rgba(127,176,255,.16);color:#bcd3ff}
 #mgToday .mt-opsempty{margin:4px 2px 8px;font-size:13.5px;color:var(--tx2)}#mgToday .mt-opsmore{margin:2px;font:700 13.5px/1.2 system-ui,Arial,sans-serif;color:#7fb0ff;background:none;border:0;cursor:pointer;padding:4px 0}
 .cosb:not(.wide) #mgToday .mt-opstabs{display:flex}.cosb:not(.wide) #mgToday .mt-opscols{grid-template-columns:minmax(0,1fr)}.cosb:not(.wide) #mgToday .mt-opscol:not(.on){display:none}
 #mgToday .mt-unread{padding:10px 14px;border-radius:12px;border:1px dashed var(--warn);color:var(--warn);font-size:14px}
@@ -928,6 +928,9 @@ const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pol
 const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
 /* What a unit is called on its pill: a stand says which kind of stand it is. */
 const stateWord = v => v.u?.s==="a" && v.status==="up" ? (v.picUp?"Recent still · verify video":"Reachable · video unverified") : v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
+const siteKey = s => String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+/** 110 V or solar for a down unit, from mHelp's stands at the same site (opsBoard.powerOf; same test as the down-unit emails). */
+function powerFor(v){ const k=siteKey(v.site), cats=k ? fieldStands().filter(r=>siteKey(r.cust)===k).map(r=>r.cat) : []; return powerOf(v.name, cats); }
 const fieldStands = () => S.mh ? (S.mh.fieldSupport || []).filter(r => r.place==="field" && isStandCat(r.cat) && !S.rec?.duplicateIds.has(r.id)) : [];
 
 /* Turn one unit from the app's camera feed into what the board shows. Shop or field, and up or down, are the
@@ -1123,7 +1126,7 @@ function render(){
      and the list it sits over must never disagree. The TV board has no chips. */
   const inFamily = (v:any) => S.fam === "all" || v.fam === S.fam;
   /* Needs you (James, 23 Dec 2026): the board hands its own all-family count and down list to the owner's list, so the two cannot disagree. Memory only. */
-  if(hooks.onCount){ try{ const all=countsOf(vs); hooks.onCount({official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up, downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", seen:(v.u&&v.u.lo ? v.u.lo*1000 : 0), why}; })}); }catch(_){} }
+  if(hooks.onCount){ try{ const all=countsOf(vs); hooks.onCount({official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up, downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", seen:(v.u&&v.u.lo ? v.u.lo*1000 : 0), why, power:powerFor(v)}; })}); }catch(_){} }
   if(TV.on){ drawTv(vs, countsOf(vs)); return; }
   const health = (v:any) => v.place==="field" && (!v.mhOnly || (v.fam!=="Other" && !v.nm));
   const wholeField = S.mh ? [
@@ -3802,7 +3805,7 @@ function mgOps(ops, reading){
     h("b",{text:c.title}),h("span",{class:"o-next",text:c.next}),
     h("span",{class:"o-meta"},h("span",{class:"o-who",text:c.owner}),h("span",{text:c.when}),
       c.late && c.col!=="done" ? h("span",{class:"o-tag o-late",text:"Late"}) : null,c.you ? h("span",{class:"o-tag o-you",text:"Needs you"}) : null,
-      c.unverified ? h("span",{class:"o-tag o-unv",text:"Not confirmed in mHelp"}) : null,c.stale ? h("span",{class:"o-tag o-old",text:"Old reading"}) : null));
+      c.tag ? h("span",{class:"o-tag o-cust",text:c.tag}) : null,c.unverified ? h("span",{class:"o-tag o-unv",text:"Not confirmed in mHelp"}) : null,c.stale ? h("span",{class:"o-tag o-old",text:"Old reading"}) : null));
   if(!MG.opsCol) MG.opsCol="ready";
   const total=ops.cards.length, sub=[total ? mgPlural(total,"item")+" today" : (reading ? "Reading…" : "No work found today"), ops.late ? ops.late+" late" : "", ops.you ? ops.you+" need you" : ""].filter(Boolean).join(" · ");
   return h("section",{class:"mt-ops","aria-label":"Operations board"},
@@ -3819,7 +3822,7 @@ function mgTodayDraw(d){
   if(!d || detail) return;
   const vs=S.meta ? allViews() : null, all=vs && countsOf(vs), n=MG.need;
   const board=all && {at:Date.now(), official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up,
-    downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", why, seen:(v.u && v.u.lo ? v.u.lo*1000 : 0)}; })};
+    downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", why, seen:(v.u && v.u.lo ? v.u.lo*1000 : 0), power:powerFor(v)}; })};
   const t=managerToday({...(n||{}), board:board||null, manager:d}, Date.now(), SD.rep ? sdTally(sdNow()).need : undefined);
   const done={}; if(vs) for(const v of vs) if(countable(v) && v.status==="down"){ const x=doneFor(v); if(x.length) done[v.name]=x; }
   const ops=opsBoard({...(n||{}), board:board||null, manager:d, done}, Date.now());

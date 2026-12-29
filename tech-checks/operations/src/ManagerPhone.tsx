@@ -120,7 +120,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
       {!ops && <p role="status">Reading today’s work…</p>}
       {ops?.cols[opsCol].map(c => <button type="button" key={c.id} data-ops={c.id} className={'manager-ops-card c-' + c.col + (c.late && c.col !== 'done' ? ' late' : '') + (c.you ? ' you' : '')} onClick={go(c.go)}>
         <b>{c.title}</b><span className="o-next">{c.next}</span>
-        <span className="o-meta"><span className="o-who">{c.owner}</span><span>{c.when}</span>{c.late && c.col !== 'done' && <span className="o-tag o-late">Late</span>}{c.you && <span className="o-tag o-you">Needs you</span>}{c.unverified && <span className="o-tag o-unv">Not confirmed in mHelp</span>}{c.stale && <span className="o-tag o-old">Old reading</span>}</span>
+        <span className="o-meta"><span className="o-who">{c.owner}</span><span>{c.when}</span>{c.late && c.col !== 'done' && <span className="o-tag o-late">Late</span>}{c.you && <span className="o-tag o-you">Needs you</span>}{c.tag && <span className="o-tag o-cust">{c.tag}</span>}{c.unverified && <span className="o-tag o-unv">Not confirmed in mHelp</span>}{c.stale && <span className="o-tag o-old">Old reading</span>}</span>
       </button>)}
       {ops && !ops.cols[opsCol].length && <p role="status">{OPS_COLUMNS.find(k => k.key === opsCol)?.empty}</p>}
       {ops && ops.stale.length > 0 && <p role="status">Old reading: {ops.stale.join('; ')}. Cards from it may be out of date.</p>}

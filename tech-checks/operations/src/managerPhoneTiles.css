@@ -64,4 +64,5 @@
 #root#root .operations-shell .manager-phone .manager-ops-card,#root#root .operations-shell .manager-phone .manager-ops-tabs button{border-color:rgba(74,134,255,.35) !important;box-shadow:none !important}
 #root#root .operations-shell .manager-phone .manager-ops-card{border-left:6px solid var(--oc) !important}
 #root#root .operations-shell .manager-phone .manager-ops-tabs button[aria-pressed="true"]{border-color:#4d86e8 !important}
+#root#root .operations-shell .manager-phone .o-cust{background:rgba(237,194,123,.16)!important;color:#f3d79f!important}
 #root#root .operations-shell .manager-phone .o-unv,#root#root .operations-shell .manager-phone .o-old{background:rgba(127,176,255,.16);color:#bcd3ff}
