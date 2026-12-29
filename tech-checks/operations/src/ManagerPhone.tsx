@@ -116,10 +116,10 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
         </article>)}
       </section>
       <h3 className="manager-today-more">Open a tool</h3>
+      {shelf && tile('Shelf stock', board('shelf'), shelf.ready + ' ready' + (shelf.short.length ? ' · short on ' + shelf.short.map(k => k.type).join(', ') : ''))}
       {tile('Operations board', () => setMenu('ops'), ops ? [ops.cards.length + (ops.cards.length === 1 ? ' item' : ' items') + ' today', ops.late ? ops.late + ' late' : '', ops.you ? ops.you + ' need you' : ''].filter(Boolean).join(' · ') : undefined)}
       {tile('Needs attention', () => setMenu('attention'), [unready?.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : '', open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : ''].filter(Boolean).join(' · ') || undefined)}
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
-      {shelf && tile('Shelf stock', board('shelf'), shelf.ready + ' ready' + (shelf.short.length ? ' · short on ' + shelf.short.map(k => k.type).join(', ') : ''))}
       {tile('Assign a check', legacy('assign'))}
       {tile('Completed', () => setMenu('completed'))}
       <button type="button" className="manager-phone-back manager-phone-more" style={{'--tone': '#aab3c5'} as CSSProperties} onClick={() => setMenu('tools')}><CosIcon name="whereIs"/><span>More manager tools</span></button>
