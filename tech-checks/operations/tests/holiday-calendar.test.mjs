@@ -124,3 +124,22 @@ test('a practice run reads as a checklist: what is done, what is happening now, 
   // An ordinary holiday's words are unchanged.
   assert.equal(phaseOf({...h, practice: false}, '2026-12-24').word, 'Needs your OK');
 });
+
+test('verification tiles list every camera by group and red bars say why', async () => {
+  const {coverRows, coverWhy} = await import('../src/holidayCalModel.ts');
+  const t = (unit, channel, state) => ({key: unit + ':' + channel, unit, name: unit + ' Cam ' + channel, channel, state, reason: state, verified_at: '2026-12-24T23:31:00Z', restored_at: state === 'restored' ? '2026-12-29T16:07:00Z' : null});
+  const cov = (targets, extra = {}) => ({phase: 'ended', window: null, watchful: {matched: true, at: null, reason: ''}, targets, unknown: [], manual: [], complete: true, ...extra});
+  const sites = [
+    {site: 'Zeta', coverage: cov([t('SS013', 2, 'restored'), t('SS013', 1, 'attention')])},
+    {site: 'Alpha', coverage: cov([t('SP185', 1, 'restored')], {manual: ['SNIPER 200'], unknown: [{unit: 'RII010', reason: 'Not on the list'}]})},
+    {site: 'No data'},
+  ];
+  const r = coverRows(sites);
+  assert.deepEqual(r.restored.map(x => x.site + ' ' + x.name), ['Alpha SP185 Cam 1', 'Zeta SS013 Cam 2']);
+  assert.equal(r.restored[0].at, '2026-12-29T16:07:00Z');
+  assert.equal(r.attention.length, 1);
+  assert.deepEqual(r.hand.map(x => x.name), ['RII010', 'SNIPER 200']);
+  assert.deepEqual(coverWhy(sites[0].coverage), {words: '1 channel needs attention', red: true});
+  assert.deepEqual(coverWhy(sites[1].coverage), {words: "Not confirmed: 1 unit IT sets by hand, not read back · 1 unit not on COS's camera list", red: false});
+  assert.equal(coverWhy(cov([], {complete: false})).words, "Not confirmed: no camera on COS's list for this site · a source did not answer");
+});
