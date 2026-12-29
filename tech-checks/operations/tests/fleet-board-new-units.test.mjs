@@ -84,6 +84,20 @@ test('28 Dec: today a new unit stops the board; with the fix only that unit is h
   assert.match(r.warned[0], /Helios 021/);
 });
 
+test("the saved board's own check accepts the answer with a held Field unit", async () => {
+  // The live board keeps its reader private; take that block out of the file as it is.
+  const board = readFileSync(join(repo, patch.sourceOverrides['savedFleetBoard.mjs']), 'utf8');
+  assert.equal(sha(board), patch.expectedBefore['savedFleetBoard.mjs']);
+  const from = board.indexOf('var EXACT_PRODUCT_CONNECTION_CONTRACT'), to = board.indexOf('var sourceReview', from);
+  assert.ok(from > 0 && to > from);
+  const evidence = board.slice(board.indexOf('var CAMERA_FRESH_MS'), board.indexOf('var CAMERA_FRESH_MS') + 1200).match(/function cameraTimestamp[\s\S]*?\n}\n/)[0];
+  const names = [...new Set(board.slice(from, to).match(/\bobject\d*\b/g))];
+  const read = new Function('CAMERA_FRESH_MS', ...names, evidence + board.slice(from, to) + 'return readExactProductConnections;')(20 * 60e3, ...names.map(() => v => !!v && typeof v === 'object' && !Array.isArray(v)));
+  const r = await ask(after, {mhelp: [...base, shop, field]});
+  assert.ok(read(r.board, HASH, ['11', '12', '91'], Date.now()));
+  assert.ok(!read({...r.board, items: r.board.items.slice(0, 2)}, HASH, ['11', '12', '91'], Date.now()), 'a missing Field unit is refused');
+});
+
 test('any other tracker problem still refuses the whole read', async () => {
   const mhelp = [...base, shop];
   for (const bad of [
