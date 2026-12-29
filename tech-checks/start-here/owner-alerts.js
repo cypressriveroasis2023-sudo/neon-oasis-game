@@ -9,7 +9,7 @@ async function offer(tries = 0) {
   const c = window.TechCheckContext, n = window.TechCheckNotifications;
   const owner = c?.getRole?.() === 'owner' && !document.getElementById('appView')?.classList.contains('hidden');
   if (!owner || !n) { if (tries < 60) setTimeout(() => void offer(tries + 1), 1000); return; }
-  if (window.top !== window || !phone() || later()) return;
+  if (window.top !== window || navigator.webdriver || !phone() || later()) return;
   if (/iPhone|iPad|iPod/i.test(navigator.userAgent) && !installed()) return;
   const state = await n.pushAlertState();
   if (!state.supported || state.permission === 'denied') return;
