@@ -3,6 +3,7 @@ import {openLegacy} from './api';
 import {readManager, requestBoardView, shelfTally, type ManagerSnapshot, type ManagerTech} from './managerBridge';
 import {managerToday, type TodayGo} from './managerToday';
 import {readNeedSources} from './needSources';
+import {opsBoard, OPS_COLUMNS, type OpsColumn} from './opsBoard';
 import type {NeedSources} from './needsYou';
 import {workspaceHash} from './workspaceNavigation';
 import CosIcon from './CosIcon';
@@ -11,9 +12,9 @@ import ViewAsSwitch from './ViewAsSwitch';
 import './managerPhone.css';
 import './managerPhoneTiles.css';
 
-type Menu = 'home' | 'attention' | 'trucks' | 'completed' | 'tools' | 'records' | 'followup' | 'workTools' | 'teamTools' | 'testTrucks';
+type Menu = 'home' | 'ops' | 'attention' | 'trucks' | 'completed' | 'tools' | 'records' | 'followup' | 'workTools' | 'teamTools' | 'testTrucks';
 const labels: Record<Menu, string> = {
-  home: 'What do you need to do?', attention: 'What needs attention?', trucks: 'Which truck?',
+  home: 'What do you need to do?', ops: 'Operations board', attention: 'What needs attention?', trucks: 'Which truck?',
   completed: 'What do you want to review?', tools: 'Which tool?', records: 'Which records?', followup: 'What do you want to follow up?', testTrucks: 'Which test truck?', workTools: 'Which check or workspace?', teamTools: 'Which team tool?',
 };
 function truckSummary(tech: ManagerTech) {
@@ -28,7 +29,7 @@ function truckSummary(tech: ManagerTech) {
 // One icon and one colour per job, the way the IT and Service homes do it (James, 23 Dec 2026: one look for everyone).
 // The colour lights the tile; it is never a status. A tile that is not named here is a truck or a handoff.
 const looks: Record<string, [CosIconName, string]> = {
-  'Needs attention': ['warning', '#ff9b50'], 'Trucks & stock': ['truck', '#7fb0ff'], 'Truck inventory': ['inventory', '#7d8bff'],
+  'Operations board': ['ticket', '#4f9dff'], 'Needs attention': ['warning', '#ff9b50'], 'Trucks & stock': ['truck', '#7fb0ff'], 'Truck inventory': ['inventory', '#7d8bff'],
   'Shelf stock': ['inventory', '#2fd3a6'], 'Assign a check': ['ticket', '#4f9dff'], 'Completed': ['signFor', '#2fd3a6'],
   'Truck and field conflicts': ['flag', '#ff9b50'], 'Other checks needing attention': ['warning', '#f3d48a'],
   'Completed checks': ['signFor', '#2fd3a6'], 'Received handoffs': ['checkIn', '#2fd3a6'], 'Check history': ['ticket', '#7d8bff'],
@@ -57,7 +58,8 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
     return () => { current = false; };
   }, [attempt]);
   // The rest of what needs him (down units, investigations, POs, holidays, text replies, the Fix list) is read beside the trucks.
-  const [needs, setNeeds] = useState<NeedSources | null>(null);
+  const [needs, setNeeds] = useState<Awaited<ReturnType<typeof readNeedSources>> | null>(null);
+  const [opsCol, setOpsCol] = useState<OpsColumn>('ready');
   useEffect(() => {
     let current = true;
     const load = () => void readNeedSources().then(n => { if (current) { setNeeds(n); if (n.manager) setSnapshot(n.manager); } }, () => undefined);
@@ -82,6 +84,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
   };
   const today = snapshot || needs ? managerToday({...(needs ?? {board: null}), manager: snapshot ?? needs?.manager}) : null;
   const reading = !needs && !error;
+  const ops = needs ? opsBoard({...needs, manager: snapshot ?? needs.manager}) : null;
   const legacy = (route: string) => () => openLegacy(route);
   const back: Menu = menu === 'followup' ? 'records' : menu === 'testTrucks' ? 'teamTools' : ['records','workTools','teamTools'].includes(menu) ? 'tools' : 'home';
   const truckTile = (tech: ManagerTech) => <Tile key={tech.id} label={tech.name} note={truckSummary(tech)} action={board('truck/' + tech.id)}/>;
@@ -102,7 +105,18 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
         {reading && <p role="status">Still reading the rest…</p>}
         {!reading && today && today.unread.length > 0 && <p role="status">Could not read: {today.unread.join('; ')}. Anything waiting there is not on this list.</p>}
       </div>
+      <section className="manager-workorders" aria-label="Today's MHelp work orders">
+        <h3>Today's MHelp work orders</h3>
+        <p>{today?.workOrders.note ?? 'Reading MHelp schedule…'}</p>
+        {today?.workOrders.rows.map(w=><article className={'manager-need is-'+(w.tone==='ok'?'info':w.tone)} key={w.key} data-wo={w.ticket??''}>
+          <h3>{w.ticket ? 'WO #'+w.ticket : 'Unlinked appointment'} · {w.site}</h3>
+          <p>{w.job} · {w.tech} · {w.time}</p><p><b>{w.status}</b></p>
+          <p className="manager-need-do">{w.next}</p>
+          {w.equipment.length>0&&<p>Truck records: {w.equipment.join(', ')}</p>}
+        </article>)}
+      </section>
       <h3 className="manager-today-more">Open a tool</h3>
+      {tile('Operations board', () => setMenu('ops'), ops ? [ops.cards.length + (ops.cards.length === 1 ? ' item' : ' items') + ' today', ops.late ? ops.late + ' late' : '', ops.you ? ops.you + ' need you' : ''].filter(Boolean).join(' · ') : undefined)}
       {tile('Needs attention', () => setMenu('attention'), [unready?.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : '', open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : ''].filter(Boolean).join(' · ') || undefined)}
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
       {shelf && tile('Shelf stock', board('shelf'), shelf.ready + ' ready' + (shelf.short.length ? ' · short on ' + shelf.short.map(k => k.type).join(', ') : ''))}
@@ -111,6 +125,17 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
       <button type="button" className="manager-phone-back manager-phone-more" style={{'--tone': '#aab3c5'} as CSSProperties} onClick={() => setMenu('tools')}><CosIcon name="whereIs"/><span>More manager tools</span></button>
       <ViewAsSwitch/>
     </>}
+    {menu === 'ops' && <div className="manager-ops" role="region" aria-label="Operations board">
+      <div className="manager-ops-tabs" role="group" aria-label="Column">{OPS_COLUMNS.map(k => <button type="button" key={k.key} aria-pressed={opsCol === k.key} onClick={() => setOpsCol(k.key)}>{k.label} {ops ? ops.cols[k.key].length : ''}</button>)}</div>
+      {!ops && <p role="status">Reading today’s work…</p>}
+      {ops?.cols[opsCol].map(c => <button type="button" key={c.id} data-ops={c.id} className={'manager-ops-card c-' + c.col + (c.late && c.col !== 'done' ? ' late' : '') + (c.you ? ' you' : '')} onClick={go(c.go)}>
+        <b>{c.title}</b><span className="o-next">{c.next}</span>
+        <span className="o-meta"><span className="o-who">{c.owner}</span><span>{c.when}</span>{c.late && c.col !== 'done' && <span className="o-tag o-late">Late</span>}{c.you && <span className="o-tag o-you">Needs you</span>}{c.tag && <span className="o-tag o-cust">{c.tag}</span>}{c.unverified && <span className="o-tag o-unv">Not confirmed in mHelp</span>}{c.stale && <span className="o-tag o-old">Old reading</span>}</span>
+      </button>)}
+      {ops && !ops.cols[opsCol].length && <p role="status">{OPS_COLUMNS.find(k => k.key === opsCol)?.empty}</p>}
+      {ops && ops.stale.length > 0 && <p role="status">Old reading: {ops.stale.join('; ')}. Cards from it may be out of date.</p>}
+      {ops && ops.unread.length > 0 && <p role="status">Could not read: {ops.unread.join('; ')}. Work there is not on this board.</p>}
+    </div>}
     {menu === 'attention' && <>
       {unready?.map(truckTile)}
       {open?.map(x => <Tile key={x.id} label={x.items.join(', ') || 'Equipment handoff'} note={x.state === 'discrepancy' ? 'Differences to review' : 'Waiting for ' + x.to} action={board('handoff/' + x.id)} kind="handoff"/>)}
