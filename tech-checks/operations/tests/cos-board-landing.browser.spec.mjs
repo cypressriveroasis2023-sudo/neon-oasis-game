@@ -107,7 +107,7 @@ test('Fleet opens on the board, counted by the shared count', async ({page}, inf
   await expect.poll(() => tiles(host)).toEqual({Down: '1', 'Camera Issues': '1', Unknown: '1', Up: '1'});
   expect(await minis(host)).toEqual(['1in the shop', '0online in shop']);
   // The board's five tabs, as on the board itself.
-  expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Map', 'Cameras', 'Tech check', 'Punch list', 'Changes']);
+  expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(tab => !tab.hidden).map(tab => tab.textContent))).toEqual(['Board', 'Sites', 'Map', 'Cameras', 'Tech check', 'Punch list', 'Changes']);
   // The board is the Fleet screen at every width. Nothing of the older screen is on it: not its view, not its
   // row of tabs, not its jump button, and no button to bring any of them back.
   const board = app.locator('.cos-board-landing');
@@ -1512,6 +1512,29 @@ test('the Cameras tab lists every field camera with its address and port, and th
   expect(state.errors).toEqual([]);
 });
 
+test('the Sites tab groups units by location, down sites first, and opens a unit card', async ({page}) => {
+  const cams = [
+    unit('SPOTTER 210', {state: 'GREEN', cameras: 2, site: 'Quiet yard'}),
+    unit('SPOTTER 211', {state: 'RED', online: 0, offline: 1, site: 'Atlas yard', cameraList: [{name: 'SPOTTER 211 / Cam 1', status: 'offline', atSite: true}]}),
+    unit('SPOTTER 212', {state: 'GREEN', cameras: 2, site: 'Atlas yard'}),
+  ];
+  const {host, state} = await phoneBoard(page, cams);
+  await inBoard(host, root => root.getElementById('tabSites').click());
+  await expect.poll(() => inBoard(host, root => root.getElementById('siteList').textContent)).toContain('Atlas yard');
+  const titles = () => inBoard(host, root => [...root.querySelectorAll('#siteList .sitettl b')].map(b => b.textContent));
+  expect((await titles())[0]).toBe('Atlas yard');
+  expect(await inBoard(host, root => root.querySelector('#siteList .sitecard').textContent)).toContain('Spotter 212');
+  await inBoard(host, root => [...root.querySelectorAll('#siteChips .chip')].find(chip => chip.textContent.startsWith('All sites')).click());
+  await expect.poll(titles).toContain('Quiet yard');
+  if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/sites-${test.info().project.name}.png`, fullPage: false});
+  await inBoard(host, root => root.getElementById('siteQ').value = 'quiet');
+  await inBoard(host, root => root.getElementById('siteQ').dispatchEvent(new Event('input')));
+  await expect.poll(titles).toEqual(['Quiet yard']);
+  await inBoard(host, root => root.querySelector('#siteList .siteu').click());
+  await expect.poll(() => panel(host)).toContain('Spotter 210');
+  expect(state.errors).toEqual([]);
+});
+
 // Camera Desk (James, 11 Dec 2026): find recordings, pull a clip and read a camera's own info from the unit card.
 test('the Camera Desk finds recordings, pulls a clip and reads camera info for an Owner', async ({page}, info) => {
   const {host, state} = await phoneBoard(page);
@@ -2259,7 +2282,7 @@ test('look pictures: every tab', async ({page}, info) => {
   await page.clock.fastForward(15 * 60000 + 5000);
   for (const id of ['tabWall', 'tabDown', 'tabSd']) await inBoard(host, (root, t) => root.getElementById(t).click(), id);
   await page.waitForTimeout(800);
-  for (const id of ['tabBoard', 'tabMap', 'tabCams', 'tabDown', 'tabWall', 'tabSd', 'tabTech', 'tabManager', 'tabPunch', 'tabActivity']) {
+  for (const id of ['tabBoard', 'tabSites', 'tabMap', 'tabCams', 'tabDown', 'tabWall', 'tabSd', 'tabTech', 'tabManager', 'tabPunch', 'tabActivity']) {
     const shown = await inBoard(host, (root, t) => { const b = root.getElementById(t); if (!b || b.hidden) return false; b.click(); return true; }, id);
     if (!shown) continue;
     await page.waitForTimeout(500);

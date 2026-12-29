@@ -11,7 +11,7 @@ test('the board carries no fleet data and reads nothing itself', () => {
   // This repository is public. Unit names, customers, addresses and IPs reach the board from the signed-in feed only.
   const files = readdirSync(new URL('../src/cosBoard/', import.meta.url), {recursive: true}).map(name => String(name).replace(/\\/g, '/')).sort();
   assert.deepEqual(files, [
-    'boardActions.ts', 'boardApp.ts', 'boardBold.ts', 'boardCamSet.ts', 'boardCard.ts', 'boardData.ts', 'boardDesk.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFirmware.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardHoliday.ts', 'boardMap.json', 'boardMatch.ts', 'boardPictures.ts', 'boardPlan.ts', 'boardPower.ts', 'boardRecheck.ts', 'boardRestart.ts', 'boardSchedules.ts', 'boardStyle.ts', 'boardTrackers.ts', 'boardTrouble.ts', 'cameraEvidence.ts', 'deskCoverage.ts',
+    'boardActions.ts', 'boardApp.ts', 'boardBold.ts', 'boardCamSet.ts', 'boardCard.ts', 'boardData.ts', 'boardDesk.ts', 'boardDown.ts', 'boardEdit.ts', 'boardFirmware.ts', 'boardFix.ts', 'boardFleetFocus.ts', 'boardFonts.ts', 'boardHoliday.ts', 'boardMap.json', 'boardMatch.ts', 'boardPictures.ts', 'boardPlan.ts', 'boardPower.ts', 'boardRecheck.ts', 'boardRestart.ts', 'boardSchedules.ts', 'boardSites.ts', 'boardStyle.ts', 'boardTrackers.ts', 'boardTrouble.ts', 'cameraEvidence.ts', 'deskCoverage.ts',
     'fonts', 'fonts/OFL.txt', 'fonts/inter-latin-wght-normal.woff2', 'fonts/inter-tight-latin-wght-normal.woff2',
     'managerStockPhone.ts', 'pictureViewer.ts', 'scheduleTimes.ts', 'settingsPanel.ts',
   ]);
