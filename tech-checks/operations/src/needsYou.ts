@@ -9,6 +9,7 @@ import {dayWords, phaseOf, type Holiday} from './holidayCalModel';
 import type {Investigation} from './investigations/client';
 import type {ManagerSnapshot} from './managerBridge';
 import type {DeskJob, DeskPo} from './workDesk';
+import type {Schedule} from './mhelpSchedule';
 import {replyLines, type TextReply} from './textBlast';
 
 export type NeedTone = 'bad' | 'warn' | 'info';
@@ -26,7 +27,7 @@ export function noteBoardCount(value: unknown, now = Date.now()): void {
   if (!value || typeof value !== 'object') return;
   const v = value as Record<string, unknown>;
   const units = Array.isArray(v.downUnits) ? v.downUnits.slice(0, 400).filter(u => u && typeof u === 'object')
-    .map(u => ({name: text((u as any).name, 60), site: text((u as any).site, 90), seen: seenAt((u as any).seen, now), why: text((u as any).why, 160), power: (['solar', '110', 'unsure'] as const).find(k => k === (u as any).power)})).filter(u => u.name) : [];
+    .map(u => ({name: text((u as any).name, 60), site: text((u as any).site, 90), seen: seenAt((u as any).seen, now), why: text((u as any).why, 160), ...(['solar', '110', 'unsure'].includes((u as any).power) ? {power: (u as any).power as 'solar' | '110' | 'unsure'} : {})})).filter(u => u.name) : [];
   board = {at: now, official: v.official === true, down: whole(v.down), issues: whole(v.issues), unknown: whole(v.unknown), up: whole(v.up), downUnits: units};
 }
 export const boardCount = (): BoardCount | null => board;
@@ -34,6 +35,8 @@ export const forgetBoardCount = (): void => { board = null; };
 
 export type NeedSources = {
   board: BoardCount | null;
+  /** Cached appointment + authoritative ticket status, independent of field completion. */
+  schedule?: Schedule | null;
   /** null = could not be read; undefined = not offered to this sign-in. */
   holidays?: {today: string; holidays: Holiday[]} | null;
   cases?: Investigation[] | null;

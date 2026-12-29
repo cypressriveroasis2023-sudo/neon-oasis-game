@@ -39,7 +39,7 @@ test('one job from an appointment and its ticket; deleted and hidden never show'
   const a = {id: 9, startUTC: '2026-12-03T15:00:00+00:00', endUTC: '2026-12-03T16:00:00+00:00', teamId: 674685, ticketId: 5, isDeleted: false, isHidden: false, isAllDay: false, subject: 'x', description: ''};
   const t = {ticketId: 5, ticketNumber: 23069, subject: 'Vantage Parkway E.', summary: 'Address: 15330 Vantage Parkway E., Houston, Tx 77032\n\nSniper 2 347 is offline again', typeName: '*SERVICE CALL SCHEDULED*', statusId: 2, customerId: 37123019};
   assert.deepEqual(projectJob(a, t, names), {id: '9', start: '2026-12-03T15:00:00.000Z', end: '2026-12-03T16:00:00.000Z', allDay: false, tech: 'Nick Marin', team: '674685',
-    site: 'Vantage Parkway E.', customer: 'Vantage Owners', job: 'Service call', stage: 'scheduled', what: 'Sniper 2 347 is offline again', place: 'Houston', ticket: '23069'});
+    site: 'Vantage Parkway E.', customer: 'Vantage Owners', job: 'Service call', stage: 'scheduled', what: 'Sniper 2 347 is offline again', place: 'Houston', ticket: '23069', ticketStatus: 'unverified'});
   assert.equal(projectJob({...a, isDeleted: true}, t, names), null);
   assert.equal(projectJob({...a, isHidden: true}, t, names), null);
   assert.equal(projectJob(a, {...t, statusId: 3}, names).stage, 'done');
@@ -58,6 +58,7 @@ test('a refresh reads only with the cron secret, only GETs at mHelpDesk, and sav
         {id: 2, startUTC: '2026-12-03T13:00:00+00:00', endUTC: '2026-12-03T14:00:00+00:00', teamId: 7, ticketId: 6, isDeleted: true, isHidden: false}]});
       if (path.endsWith('/Tickets/5')) return Response.json({ticketId: 5, portalId: 123, subject: 'CityZen', summary: 'Gate camera down', typeName: '*SERVICE CALL SCHEDULED*', statusId: 2, customerId: 44});
       if (path.endsWith('/teams/7')) return Response.json({teamId: 7, name: 'Marin, Nick'});
+      if (path.endsWith('/ticketstatus')) return Response.json([{statusId:2,displayText:'Ready for OP Review',statusText:'Open'}]);
       if (path.endsWith('/customers/44')) return Response.json({customerId: 44, name: 'CityZen Properties LLC'});
       return new Response('', {status: 404});
     },
@@ -70,14 +71,25 @@ test('a refresh reads only with the cron secret, only GETs at mHelpDesk, and sav
   const r = await post('{"action":"refresh"}');
   assert.equal(r.status, 200);
   assert.ok(seen.every(([m]) => m === 'GET'));
-  assert.deepEqual(seen.map(s => s[1].split('?')[0]), ['/portal/123/Appointments', '/portal/123/Tickets/5', '/portal/123/teams/7', '/portal/123/customers/44']);
+  assert.deepEqual(seen.map(s => s[1].split('?')[0]), ['/portal/123/Appointments', '/portal/123/Tickets/5', '/portal/123/teams/7', '/portal/123/customers/44', '/portal/123/ticketstatus']);
   const [name, body] = saved.at(-1);
   assert.equal(name, 'cos_mhelp_schedule_save');
   assert.equal(body.p_day, '2026-12-03');
   assert.equal(body.p_jobs.length, 1);
   assert.equal(body.p_jobs[0].tech, 'Nick Marin');
   assert.equal(body.p_jobs[0].customer, 'CityZen Properties LLC');
+  assert.equal(body.p_jobs[0].ticketStatus, 'ready_ops');
   assert.equal(body.p_names.length, 2);
   assert.equal((await post('{"action":"describe"}')).status, 400);
   assert.equal((await post('{"action":"read"}', {})).status, 401);
+});
+
+test('actual status dictionary and type are independent: billing is not closed, no fallback from numeric ID', () => {
+  const a={id:9,startUTC:'2026-12-03T15:00:00Z',endUTC:'2026-12-03T16:00:00Z',ticketId:5};
+  const t={ticketId:5,ticketNumber:23069,typeName:'*SERVICE CALL COMPLETE*',statusId:88};
+  const names={team:{},customer:{}};
+  assert.equal(projectJob(a,t,names,new Map([['88','Ready for Billing']])).ticketStatus,'ready_billing');
+  assert.equal(projectJob(a,t,names,new Map([['88','Ready for OP Review']])).ticketStatus,'ready_ops');
+  assert.equal(projectJob(a,t,names).ticketStatus,'unverified');
+  assert.equal(projectJob(a,{...t,statusId:3},names).ticketStatus,'unverified');
 });
