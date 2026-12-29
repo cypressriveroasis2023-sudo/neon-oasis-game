@@ -1,7 +1,8 @@
 # Shelf: the "Not ready yet" list (29 Dec 2026)
 
 Project: Tech Check `goqrnolcvqnirjmzaeyk`. File: `tech-checks/database-maintenance/techcheck-shelf-waiting-v1.sql`.
-Status: NOT APPLIED. Waits for James's go.
+Status: LIVE 29 Dec 2026, about 10:40 AM CT, on James's "A" (10:30 AM CT). Migration `techcheck_shelf_waiting_v1`, before the
+screens (#1083). The migration also ran a trial as the Owner on Spotter 253 (listed, then taken off) and rolled that trial back.
 
 - New `app_private.shelf_waiting`: what a unit on the rack still needs, who said so and when. RLS on, no policy.
 - New `app_private.shelf_waiting_v1()`: the units still waiting (in the shop, free, not tested or sent since).
