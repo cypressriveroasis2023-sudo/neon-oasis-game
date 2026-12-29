@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {mountTransfers, SERVICE, OWNER} from './helpers/transfer-fixture.mjs';
+import {mountTransfers, SERVICE, OWNER, IT} from './helpers/transfer-fixture.mjs';
 // James, 28 Dec 2026: tested first, then on the shelf, then "Transfer to tech" is all IT does. The screens run on the real SQL.
 let f; test.afterEach(async () => { await f?.close(); f = null; });
 test.beforeEach(async ({page}) => { await page.setViewportSize({width: 390, height: 844}); });
@@ -126,6 +126,24 @@ test('a hybrid is on the Solar Spotter list too, and HD253 finds it from any lis
   await box(page).getByRole('button', {name: 'Back'}).click(); await box(page).getByRole('button', {name: 'Add a Ranger'}).click();
   await box(page).getByLabel('Find a unit to test').fill('HD253'); await expect(box(page)).toContainText('Same number, another kind:');
   await box(page).getByRole('button', {name: 'Spotter 253', exact: true}).click(); await expect(box(page)).toContainText('Test Spotter 253');
+});
+
+// James, 29 Dec 2026, photo of SS059: "I can't add this unit to solar spotter shelf. I don't want this to be a problem". A unit a tech
+// sent back and IT has not checked in is not free in the shop; the Add list says so and sends IT to the check-in.
+test('a unit sent back but not checked in is listed as Check it in first, and the button opens the check-in', async ({page}) => {
+  const ret = (tag, state, name) => ({id: crypto.randomUUID(), service_tech_id: SERVICE, service_tech_name: name, returned_key: 'solar_spotter:' + tag, family: 'Solar Spotter', unit_tag: tag, state});
+  f = await mountTransfers(page, {role: 'it', shelfStock: true, returnsContext: {version: 1, actor_id: IT, role: 'it', truck: [], equipment: [], pending_count: 1,
+    returns: [ret('59', 'waiting_it', 'Alonzo Parker'), ret('12', 'received', 'Alonzo Parker'), {...ret('7', 'waiting_it', 'Josh'), family: 'Sniper'}]}}); await start(page);
+  await page.evaluate(() => { const b = document.createElement('button'); b.dataset.cosTicketfreeReturns = ''; b.textContent = 'Check in returns (1)'; b.onclick = () => { window.checkedIn = (window.checkedIn || 0) + 1; }; document.body.append(b); });
+  await page.locator('[data-sh-tile="shelf"]').click(); await box(page).getByRole('button', {name: 'Add a Solar Spotter'}).click();
+  await expect(box(page)).toContainText('Sent back, not checked in yet. Check it in first, then it can go on the shelf:');
+  await expect(box(page).locator('[data-sh-checkin]')).toHaveText(['Solar Spotter 59 \u00b7 from Alonzo Parker \u00b7 Check it in first']);
+  await box(page).getByLabel('Find a unit to test').fill('059'); await expect(box(page).locator('[data-sh-checkin]')).toHaveCount(1);
+  await box(page).getByLabel('Find a unit to test').fill('12'); await expect(box(page).locator('[data-sh-checkin]')).toHaveCount(0);
+  await box(page).getByLabel('Find a unit to test').fill('');
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-checkin-' + page.viewportSize().width + '.png'});
+  await box(page).locator('[data-sh-checkin]').click();
+  await expect.poll(() => page.evaluate(() => window.checkedIn)).toBe(1); await expect(box(page)).toHaveCount(0);
 });
 
 // James, 28 Dec 2026 ("A"): ask if it charges from solar, and do not ask IT the same checks again for a new install or a swap.

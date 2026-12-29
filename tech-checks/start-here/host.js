@@ -9,7 +9,7 @@ import {wsClient} from '../watchful-setup/client.js';
 import {truckClient} from '../truck-moves/client.js?v=truck-count-v1';
 import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
-import {shelfClient, shelfStock, shelfShort} from './shelf.js?v=shelf-wait-20261229';
+import {shelfClient, shelfStock, shelfShort} from './shelf.js?v=shelf-checkin-20261229';
 import {sheet} from './sheet.js?v=shelf-wait-20261229';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
 import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=sign-first-20261228';
@@ -402,7 +402,7 @@ function paintRepairs(s) {
 }
 // IT's shelf (James, 28 Dec 2026): its tile is there once the database answers for it.
 let shelfRead = null;
-const openShelf = s => void shelfStock({context: s.c, sheet, job: (unit, intent) => startJob({kind: 'checkout', unit, intent}), changed: () => { void readShelf(true); window.dispatchEvent(new CustomEvent('techcheck:data-refreshed')); }});
+const openShelf = s => void shelfStock({context: s.c, sheet, checkIn: () => click('[data-cos-ticketfree-returns]'), job: (unit, intent) => startJob({kind: 'checkout', unit, intent}), changed: () => { void readShelf(true); window.dispatchEvent(new CustomEvent('techcheck:data-refreshed')); }});
 async function readShelf(force = false) {
   const s = scope(); if (!s || s.role !== 'it' || !mounted || shelfRead?.reading) return;
   if (shelfRead?.actor === s.id && !force) return paintShelf(s);
@@ -607,7 +607,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=shelf-wait-20261229', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=shelf-checkin-20261229', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

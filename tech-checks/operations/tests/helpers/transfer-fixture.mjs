@@ -19,7 +19,7 @@ export async function mountDesktopTransferForm(page,options={}) {
  if(!size||size.width<=900)await page.setViewportSize({width:1100,height:900});
  return mountTransfers(page,{...options,desktopForm:true});
 }
-export async function mountTransfers(page,{role='it',desktopForm=false,newSnipers=false,checkoutSimPolicy=false,itActor=IT,serviceActor=SERVICE,seedHandoff=false,handoffPurpose='installation',seedItems=null,legacyHandoff=false,legacyReceiptCounts=[],rollout='ready',readinessDelay=0,placementEvidence=false,receiptEyeChecks=true,repairShelf=false,shelfStock=false,handoffNotices=false}={}){
+export async function mountTransfers(page,{role='it',desktopForm=false,newSnipers=false,checkoutSimPolicy=false,itActor=IT,serviceActor=SERVICE,seedHandoff=false,handoffPurpose='installation',seedItems=null,legacyHandoff=false,legacyReceiptCounts=[],rollout='ready',readinessDelay=0,placementEvidence=false,receiptEyeChecks=true,repairShelf=false,shelfStock=false,handoffNotices=false,returnsContext=null}={}){
  const itIdentity=linkedIT.get(itActor);if(!itIdentity)throw Error('Unknown synthetic IT identity');
  const db=new PGlite(),paths=new Map(),calls=[],unexpected=[],errors=[];
  await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;create schema storage;create schema app_private;
@@ -158,6 +158,8 @@ end $f$;
   const {name,args}=req.postDataJSON();calls.push({name,args});
   if(name==='techcheck_transfer_readiness_v1'&&readinessDelay)await new Promise(resolve=>setTimeout(resolve,readinessDelay));
   if(name==='techcheck_transfer_context_v1'&&rollout==='read-cache-missing')return route.fulfill({json:{error:{code:'PGRST202',message:'Synthetic missing schema cache'}}});
+  // The shelf asks for returns not checked in yet (29 Dec 2026); a test that wants some answers this call itself.
+  if(name==='techcheck_ticketfree_context_v1')return route.fulfill({json:returnsContext?{data:returnsContext}:{error:{code:'PGRST202',message:'Not in this fixture'}}});
   if(!['techcheck_checkout_sim_policy_v1','techcheck_transfer_readiness_v1','techcheck_transfer_context_v1','submit_techcheck_transfer_v1','submit_techcheck_transfer_v2','classify_techcheck_transfer_purpose_v1','owner_resolve_techcheck_transfer_v1','sim_drawer_v1','techcheck_repairs_v1','techcheck_repair_done_v1','techcheck_notice_seen_v1','techcheck_my_phone_v1','techcheck_my_phone_set_v1','shelf_v1','shelf_put_v1','shelf_send_v1','shelf_remove_v1','shelf_wait_v1','shelf_wait_done_v1'].includes(name)){unexpected.push(name);return route.abort();}
   try{const rows=await run(req.headers()['x-actor'],`select public.${name}(${Object.keys(args).map((k,i)=>k+'=> $'+(i+1)).join(',')}) result`,Object.values(args));return route.fulfill({json:{data:rows.rows[0].result}});}catch(e){return route.fulfill({json:{error:{message:e.message,code:e.code==='42883'?'PGRST202':e.code}}});}
  }
