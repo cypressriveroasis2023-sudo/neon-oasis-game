@@ -50,9 +50,13 @@
 // plan (or already its original). Writes are read back.
 
 // v12 (2026-12-29): the 24-hour switch stops 30 min before a window ends (due.ts), so it never overlaps the put-back.
+// v13 (2026-12-29, James: "A"): once a site's holiday is over, a restore or put-back goes to the Watchful schedule COS
+//   read this morning (wfsource.ts, public.holiday_watchful_now_v1); during the holiday the saved copy stays. Each result
+//   carries restore_source "daily" or "saved".
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { applyDue, restoreDue } from "./due.ts";
+import { useDaily, sourceOf } from "./wfsource.ts";
 
 const DEFAULT_LABEL = "christmas_newyear_2026";
 const LOGIN = "/LAPI/V1.0/System/Security/Login";
@@ -300,6 +304,10 @@ Deno.serve(async (req: Request) => {
     }
     const { data: ss } = await db.from("holiday_watchful_schedules").select("site_label, armed_by_day").eq("holiday_label", LABEL);
     for (const x of (ss ?? []) as any[]) wfSched.set(String(x.site_label), x);
+    // 2026-12-29 (James: "A"): a site whose holiday is over goes back to the Watchful schedule COS read this morning.
+    // No answer (the database piece not there yet, or an error) keeps the saved copy for every site.
+    const { data: daily } = await db.rpc("holiday_watchful_now_v1", { p_label: LABEL });
+    useDaily(wfSched, daily as any, Date.now());
   }
   function watchfulTarget(unitKey: string, original: any): { plan: any; site: string } {
     const sites = unitSites.get(String(unitKey).toUpperCase()) ?? [];
@@ -488,7 +496,7 @@ Deno.serve(async (req: Request) => {
           if (String(ci?.SerialNumber ?? "").trim() !== String(r.baseline_payload?.camera_serial ?? "").trim()) throw new Hold(`channel ${r.channel} now has camera ${ci?.SerialNumber}, original was saved for ${r.baseline_payload?.camera_serial}`);
           const holiday = allDay(original);
           let target = holiday;
-          if (phase.kind === "restore") { const w = watchfulTarget(r.unit_key, original); target = w.plan; out.restore_to = `Watchful schedule of ${w.site}`; }
+          if (phase.kind === "restore") { const w = watchfulTarget(r.unit_key, original); target = w.plan; out.restore_to = `Watchful schedule of ${w.site}`; out.restore_source = sourceOf(wfSched.get(w.site)); }
           const other = phase.kind === "apply" ? original : holiday;
           let wfNormal: any = null; // v7: the site's Watchful schedule also counts as normal before an apply
           if (phase.kind === "apply") { try { wfNormal = watchfulTarget(r.unit_key, original).plan; } catch { wfNormal = null; } }
