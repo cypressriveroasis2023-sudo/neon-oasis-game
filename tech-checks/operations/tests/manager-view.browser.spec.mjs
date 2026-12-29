@@ -660,6 +660,7 @@ test('Shelf stock: the owner sees what is ready and what is short, and each butt
   await inBoard(host, root => root.getElementById('tabManager').click());
   if (await phoneManager(frame)) {
     const tile = frame.getByRole('button', {name: /^Shelf stock/});
+    await expect(frame.locator('.manager-phone-tile b').first()).toHaveText('Shelf stock');
     await expect(tile).toContainText('3 ready · short on Ranger, Spotter, Solar Spotter');
     if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/mgr-home-' + page.viewportSize().width + '.png'});
     await tile.click();
@@ -694,6 +695,10 @@ test('the shelf has its own tab: how many of each, the shelf itself, and what we
   fixture.manager.context.transfers = [gone('11111111-1111-4111-8111-111111111111', 'Ranger', '025', 'accepted', at), gone('22222222-2222-4222-8222-222222222222', 'Spotter', '252', 'awaiting_service', at), gone('33333333-3333-4333-8333-333333333333', 'Sniper', '900', 'accepted', old)];
   const {host, errors} = await mount(page, fixture);
   await expect.poll(() => seen(host, 'tabShelf')).toBe(true);
+  // James, 29 Dec 2026 3:35 PM: "why can't I see my shelf on my phone app". It sat off the right edge of the phone's tab row; now it
+  // comes right after Board and is fully on a 390-wide screen.
+  expect(await inBoard(host, root => [...root.querySelectorAll('.tab')].filter(t => !t.hidden).slice(0, 2).map(t => t.textContent))).toEqual(['Board', 'Shelf']);
+  expect(await inBoard(host, root => root.getElementById('tabShelf').getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize().width);
   await inBoard(host, root => root.getElementById('tabShelf').click());
   await expect.poll(() => seen(host, 'mgShelfBox')).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabShelf').getAttribute('aria-selected'))).toBe('true');
