@@ -17,6 +17,7 @@ import {googleMailbox, mailbox, webClient} from '../cos-vendor-request/mailbox.t
 import {prepare, message, valid} from '../cos-alert-mail/mail.mjs';
 // @ts-ignore plain JS module shared with cos-alert-mail
 import {itAuth, deliver} from '../cos-alert-mail/google.mjs';
+import {judgeReplies, ownWords, plainText, type Reply} from './replyJudge.ts';
 
 const ORIGINS = new Set(['https://cypressriveroasis2023-sudo.github.io']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,24 +67,31 @@ export async function plan(o: {roster: Roster; product: string; config: unknown;
 }
 
 /** Reads the customer's recent replies in the connected Gmail. Any opt-out wording blocks the send. */
-export async function checkReplies(addresses: string[], auth: Record<string, string>, request: typeof fetch): Promise<{ok: boolean; hits: string[]; error?: string}> {
-  const hits: string[] = [];
+export async function checkReplies(addresses: string[], auth: Record<string, string>, request: typeof fetch,
+  judge?: (replies: Reply[]) => Promise<string[] | null>): Promise<{ok: boolean; hits: string[]; judged?: boolean; error?: string}> {
+  const hits: string[] = [], replies: Reply[] = [];
   for (const a of addresses.slice(0, 8)) {
     const q = encodeURIComponent('from:' + a + ' newer_than:2y');
     const r = await request('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=15&q=' + q, {headers: auth, redirect: 'error', signal: AbortSignal.timeout(15000)});
     if (!r.ok) { await r.body?.cancel().catch(() => {}); return {ok: false, hits, error: r.status === 403 ? 'read_not_allowed' : 'gmail_' + r.status}; }
     const list = await r.json().catch(() => ({}));
     for (const m of (Array.isArray(list.messages) ? list.messages : []).slice(0, 15)) {
-      const g = await request('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent(String(m.id)) + '?format=metadata&metadataHeaders=Subject',
+      const g = await request('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent(String(m.id)) + '?format=full',
         {headers: auth, redirect: 'error', signal: AbortSignal.timeout(15000)});
       if (!g.ok) { await g.body?.cancel().catch(() => {}); return {ok: false, hits, error: g.status === 403 ? 'read_not_allowed' : 'gmail_' + g.status}; }
       const msg = await g.json().catch(() => ({}));
       const subject = (msg.payload?.headers || []).find((x: any) => String(x.name).toLowerCase() === 'subject')?.value || '';
       const hit = optOutHit(subject + ' ' + String(msg.snippet || ''));
       if (hit) hits.push(a + ' wrote "' + hit + '"');
+      else if (judge && replies.length < 40) {
+        const text = ownWords(plainText(msg.payload) || String(msg.snippet || ''));
+        if (text) replies.push({from: a, text: clean(subject).slice(0, 200) + '\n' + text});
+      }
     }
   }
-  return {ok: true, hits};
+  if (!judge || hits.length) return {ok: true, hits};
+  const found = await judge(replies);
+  return {ok: true, hits: found || [], judged: found !== null};
 }
 
 /** A one-use Google code from the card's popup (Owner only): send and read access for his own Gmail, used once. */
@@ -166,12 +174,21 @@ export function createCustomerDownHandler({admin, userClient, env, fetch: reques
     }
     if (!auth) return reply({ok: false, error: 'COS cannot send from IT@ or your Gmail right now (Google connection). Nothing was sent.'}, 409);
     if (asJames) p.mail = asOwner(p.mail);
-    const rc = await checkReplies(p.replies.addresses, auth, request).catch(() => ({ok: false, hits: [] as string[], error: 'gmail_unavailable'}));
+    // Claude also reads the replies while cos_ai_switch 'reply_check' is on.
+    let judge: ((r: Reply[]) => Promise<string[] | null>) | undefined;
+    try {
+      const {data} = await admin.from('cos_ai_switch').select('enabled').eq('feature', 'reply_check').maybeSingle();
+      const key = env('ANTHROPIC_API_KEY');
+      if (data?.enabled === true && key) judge = r => judgeReplies(r, key, request);
+    } catch { /* the word list still checks */ }
+    const unjudged = 'Claude could not read the replies, so only common opt-out wording was checked.';
+    const rc: {ok: boolean; hits: string[]; judged?: boolean; error?: string} = await checkReplies(p.replies.addresses, auth, request, judge).catch(() => ({ok: false, hits: [] as string[], error: 'gmail_unavailable'}));
     p.replies.checked = rc.ok;
     if (!rc.ok) p.blocked = rc.error === 'read_not_allowed'
       ? 'COS is not allowed to read the Gmail replies, so it cannot check whether this customer asked to be taken off. Nothing will be sent.'
       : 'COS could not check this customer\'s replies in Gmail right now. Nothing will be sent. Try again in a minute.';
-    else if (rc.hits.length) p.blocked = 'Not sent: a reply asks not to be emailed (' + rc.hits.join('; ') + '). Fix the contact in mHelp first.';
+    if (rc.ok && rc.judged === false) p.warnings.push(unjudged);
+    if (rc.ok && rc.hits.length) p.blocked = 'Not sent: a reply asks not to be emailed (' + rc.hits.join('; ') + '). Fix the contact in mHelp first.';
     // The saved Google sign-in may only send. The Owner can let COS read his replies for this one send from a Google popup.
     const google = !rc.ok && rc.error === 'read_not_allowed' && asJames && webClient(env) ? {client: webClient(env), email: SENDER} : null;
     // Send must match exactly what was previewed: same unit, recipients and text.
@@ -180,7 +197,7 @@ export function createCustomerDownHandler({admin, userClient, env, fetch: reques
     if (google && typeof body.code === 'string') {
       const once = await codeAuth(env, body.code, origin, SENDER, request).catch(() => null);
       if (!once) return reply({ok: false, error: 'Google did not allow COS to read your replies for this send. Nothing was sent.'}, 409);
-      const again = await checkReplies(p.replies.addresses, once, request).catch(() => ({ok: false, hits: [] as string[], error: 'gmail_unavailable'}));
+      const again: {ok: boolean; hits: string[]; judged?: boolean} = await checkReplies(p.replies.addresses, once, request, judge).catch(() => ({ok: false, hits: [] as string[], error: 'gmail_unavailable'}));
       if (!again.ok) return reply({ok: false, state: 'blocked', error: 'COS still could not read your replies. Nothing was sent.'}, 409);
       if (again.hits.length) return reply({ok: false, state: 'blocked', error: 'Not sent: a reply asks not to be emailed (' + again.hits.join('; ') + '). Fix the contact in mHelp first.'}, 409);
       p.blocked = null; p.replies.checked = true; auth = once;

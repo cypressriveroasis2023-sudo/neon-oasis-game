@@ -53,3 +53,17 @@ test('sent as the Owner: his signature once, IT@ copied', async () => {
   assert.equal(m.body.split('James Martin').length - 1, 1);
   assert.match(m.body, /Our monitoring team found Sniper 321 offline/);
 });
+
+test('Claude catches an opt-out the word list misses, and can only add a block', async () => {
+  const body = Buffer.from('Please quit sending me these.\n\nOn Mon, IT wrote:\n> unsubscribe').toString('base64url');
+  const gmail = async url => new Response(JSON.stringify(String(url).includes('/messages?') ? {messages:[{id:'a'}]}
+    : {snippet:'Please quit sending me these.', payload:{headers:[], mimeType:'text/plain', body:{data:body}}}), {status:200});
+  const {judgeReplies} = await import('./replyJudge.ts');
+  let sent = '';
+  const claude = async (_url, o) => { sent = o.body; return new Response(JSON.stringify({stop_reason:'end_turn', content:[{type:'text', text:'{"flag":[{"n":1,"why":"asks to stop"}]}'}]})); };
+  const r = await checkReplies(['pat@acme.com'], {}, gmail, x => judgeReplies(x, 'k', claude));
+  assert.deepEqual(r.hits, ['pat@acme.com: asks to stop']);
+  assert.doesNotMatch(sent, /unsubscribe/);
+  const down = await checkReplies(['pat@acme.com'], {}, gmail, x => judgeReplies(x, 'k', async () => new Response('{}', {status:500})));
+  assert.deepEqual([down.ok, down.hits.length, down.judged], [true, 0, false]);
+});
