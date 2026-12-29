@@ -2,7 +2,7 @@
 // who, done. The tech takes it off the shelf and signs. The database decides (database-maintenance/techcheck-shelf-stock-v1.sql).
 import '../tech-check-rules.js';
 import {transferClient, transferJpeg, deviceDraft} from '../transfers/client.js';
-import {checkWords} from '../transfers/model.js';
+import {checkWords, withSolarCheck, runsOnSolar} from '../transfers/model.js';
 import {matchesEquipment, equipmentEligible} from '../transfers/equipment-search.js';
 
 export const KINDS = ['Sniper', 'Ranger', 'Spotter', 'Solar Spotter'];
@@ -16,8 +16,8 @@ export const shelfWant = techs => Math.max(LEAST, techs.length);
 export const shelfRoom = have => Math.max(SPOTS, have + 5 - have % 5);
 export function shelfShort(ready, techs) { return KINDS.map(type => ({type, have: ready.filter(r => r.type === type).length, want: shelfWant(techs)})).filter(k => k.have < k.want); }
 export function shelfTests(unit) {
-  return window.TechCheckRules.itChecklist({equipment_type: unit.workflow_type, purpose: 'BACKUP', unit_tag: unit.unit_tag, required_battery_count: 0}, 1)
-    .filter(s => s.kind === 'bool' && !SKIP.includes(s.field))
+  return withSolarCheck(window.TechCheckRules.itChecklist({equipment_type: unit.workflow_type, purpose: 'BACKUP', unit_tag: unit.unit_tag, required_battery_count: 0}, 1)
+    .filter(s => s.kind === 'bool' && !SKIP.includes(s.field)), unit)
     .map(s => ({field: s.field, label: unit.workflow_type === 'Ranger' && s.field === 'functions_ok' ? 'Do the camera, MPPT, router and all required functions work correctly?' : checkWords(unit.unit_tag, s.label).replaceAll('{UNIT}', unit.unit_tag).replaceAll('2026 Unit Tracker', '2027 Unit Tracker')}));
 }
 export function shelfClient(context) {
@@ -111,7 +111,7 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
     try {
       const free = (await transferClient(context).read()).equipment.filter(e => KINDS.includes(e.family) && equipmentEligible(e) && !data.ready.some(r => r.key === e.equipment_key));
       units = free.filter(e => e.family === type); others = free.filter(e => e.family !== type);
-      hybrids = type === 'Solar Spotter' ? others.filter(e => e.family === 'Spotter' && /\bsolar\b/i.test(e.unit_name || '')) : [];
+      hybrids = type === 'Solar Spotter' ? others.filter(e => runsOnSolar(e)) : [];
     }
     catch (e) { list(e.message); return; }
     const find = node('input', '', 'sh-input'); find.type = 'search'; find.placeholder = type === 'Sniper' ? 'Unit number, like 322 or 2-344' : 'Unit number, like 322'; find.setAttribute('aria-label', 'Find a unit to test');

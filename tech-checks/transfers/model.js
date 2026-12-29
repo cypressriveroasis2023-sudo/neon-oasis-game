@@ -24,6 +24,14 @@ export const INTAKE_HINTS = Object.freeze({
 export const isPhoneSurface = (windowObject = window) => windowObject.matchMedia('(max-width: 900px)').matches;
 // Sniper 2- and Sniper 4- are the newer Snipers. The checks are a Sniper's; only "both cameras" is not always true of them.
 export const checkWords = (tag, text) => /^[24]-/.test(tag || '') ? text.replace('both Avigilon bullet cameras', 'every camera').replace('both bullet cameras', 'every camera') : text;
+// A Solar Spotter, or a hybrid (a Spotter whose mHelp name says solar, like HD253), has to charge from solar (James, 28 Dec 2026).
+// The database asks the same of the shelf: app_private.techcheck_runs_on_solar_v1.
+export const runsOnSolar = unit => unit?.family === 'Solar Spotter' || (unit?.family === 'Spotter' && /\bsolar\b/i.test(unit.unit_name || ''));
+export const withSolarCheck = (steps, unit) => {
+  if (!runsOnSolar(unit)) return steps;
+  const at = steps.findIndex(s => s.field === 'power_ok') + 1;
+  return [...steps.slice(0, at), {kind:'bool', field:'solar_charging_ok', label:'Does ' + unit.family + ' ' + unit.unit_tag + ' charge from solar?'}, ...steps.slice(at)];
+};
 export const exactString = value => typeof value === 'string' ? value.trim() : '';
 export const TRANSFER_PURPOSES = Object.freeze({truck_replenishment:'Truck replenishment',installation:'Installation'});
 export const transferPurposeLabel = purpose => TRANSFER_PURPOSES[purpose] || 'Purpose needs IT / Owner confirmation';

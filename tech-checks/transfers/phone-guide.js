@@ -45,6 +45,12 @@ export function markPhoneSteps(form, draft) {
           else child.hidden=true;
           continue;
         }
+        // Tested on the shelf already: said once, above the first question that is still left for this unit.
+        if (child.matches('[data-shelf-done]')) {
+          let next = child.nextElementSibling; while (next && !next.dataset.check) next = next.nextElementSibling;
+          if (next) tag(child, prefix + 'check-' + next.dataset.check, caption(next)); else child.hidden = true;
+          continue;
+        }
         if (child.matches('[data-check-caption]')) { child.hidden = true; continue; }
         if (child.dataset.check) { set('check-' + child.dataset.check, caption(child) || (draft.kind === 'checkout' ? 'Does this check pass?' : 'How did this check go?')); continue; }
         if (child.matches('[data-optional-stock-sim]')) { set('partsText','Are any extra parts included?'); continue; }
@@ -258,6 +264,7 @@ export function createPhoneGuide({form,draft,transfer,needsPhoto,actorName,simRu
           if(numbers.length)details.push('SIM ending '+numbers.map(n=>n.slice(-6)).join(', '));
           else if(draft.kind==='checkout')details.push('No SIM');
           if(draft.purpose==='installation'&&unit.batteryText!=='')details.push('Batteries: '+unit.batteryText);
+          if(unit.shelf&&draft.kind==='checkout')details.push('Tested on the shelf by '+unit.shelf.by);
           if(Object.values(unit.checks||{}).includes(false))details.push('Problem reported');
         }
         list.append(make('li',details.join(' · ')));
