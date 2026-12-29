@@ -36,8 +36,9 @@ Deno.serve(async req => {
   try {
     const sender = mailbox(OWNER_ID, { email: SENDER, name: 'James Martin', owner: true })!;
     const auth = await googleMailbox(sender, null, null, env, fetch);
+    const part = (type: string, body: string) => ['--cos-morning', 'Content-Type: ' + type + '; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(body).replace(/.{76}/g, '$&\r\n')];
     const mail = ['To: ' + SENDER, 'From: COS <' + SENDER + '>', 'Subject: ' + prefix + m.title, 'MIME-Version: 1.0',
-      'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(m.text).replace(/.{76}/g, '$&\r\n')].join('\r\n');
+      'Content-Type: multipart/alternative; boundary="cos-morning"', '', ...part('text/plain', m.text), ...part('text/html', m.html), '--cos-morning--', ''].join('\r\n');
     const sent = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', redirect: 'error',
       headers: { ...auth, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20000),
       body: JSON.stringify({ raw: b64(mail).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }) });
@@ -63,5 +64,5 @@ Deno.serve(async req => {
     }
   }
   if (!test) await db.rpc('cos_morning_summary_finish_v1', { p_day: day, p_email: email, p_pushed: pushed });
-  return json({ ok: email === 'sent', email, pushed, devices: targets.length, down: data.down.length, older: data.older.length });
+  return json({ ok: email === 'sent', email, pushed, devices: targets.length, units: data.units.length, shop: data.shop });
 });
