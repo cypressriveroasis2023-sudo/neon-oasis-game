@@ -127,3 +127,79 @@ test('a hybrid is on the Solar Spotter list too, and HD253 finds it from any lis
   await box(page).getByLabel('Find a unit to test').fill('HD253'); await expect(box(page)).toContainText('Same number, another kind:');
   await box(page).getByRole('button', {name: 'Spotter 253', exact: true}).click(); await expect(box(page)).toContainText('Test Spotter 253');
 });
+
+// James, 28 Dec 2026 ("A"): ask if it charges from solar, and do not ask IT the same checks again for a new install or a swap.
+async function shelfIt(page, type, name) {
+  await box(page).getByRole('button', {name: 'Add a ' + type}).click(); await box(page).getByRole('button', {name, exact: true}).click();
+  const tests = box(page).locator('[data-field]'), n = await tests.count(); for (let i = 0; i < n; i++) await tests.nth(i).click();
+  await box(page).getByLabel('Photo of ' + name).setInputFiles(png); await box(page).getByRole('button', {name: 'Put it on the shelf'}).click();
+  await expect(box(page)).toContainText(name + ' is on the shelf, ready to hand out.'); return n;
+}
+test('Solar Spotters and hybrids have to charge from solar; a plain Spotter is not asked', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: true}); await start(page);
+  await f.db.exec("insert into equipment_master values('mhelp:253','253','Spotter HD','Spotter','Spotter','Spotter 253 - SOLAR COMPATIBLE','shop',now()),('spotter:096','096','Spotter','Spotter','Spotter','Spotter 096','shop',now())");
+  await page.locator('[data-sh-tile="shelf"]').click();
+  for (const [type, name, asked] of [['Solar Spotter', 'Solar Spotter 039', 1], ['Solar Spotter', 'Spotter 253', 1], ['Spotter', 'Spotter 253', 1], ['Spotter', 'Spotter 096', 0]]) {
+    await box(page).getByRole('button', {name: 'Add a ' + type}).click(); await box(page).getByRole('button', {name, exact: true}).click();
+    await expect(box(page).getByRole('button', {name: 'Does ' + name + ' charge from solar?'})).toHaveCount(asked);
+    if (process.env.SHOT_DIR && name === 'Spotter 253') await page.screenshot({path: process.env.SHOT_DIR + '/solar-question.png'});
+    await box(page).getByRole('button', {name: 'Back'}).click();
+  }
+  expect(await shelfIt(page, 'Solar Spotter', 'Spotter 253')).toBe(11);
+  // The database asks too, whatever screen is used.
+  const row = (await f.db.query("select checks, photo from app_private.shelf_stock")).rows[0]; expect(row.checks.solar_charging_ok).toBe(true);
+  const {solar_charging_ok, ...rest} = row.checks;
+  const put = async (key, checks) => { await f.db.exec('reset role'); await f.db.query("select set_config('test.actor',$1,false)", [OWNER]); await f.db.exec('set role authenticated'); try { await f.db.query("select public.shelf_put_v1(gen_random_uuid(),$1,$2,'x')", [key, checks]); } finally { await f.db.exec('reset role'); } };
+  await expect(put('mhelp:253', rest)).rejects.toThrow(/charges from solar first/);
+  await expect(put('spotter:096', rest)).rejects.toThrow(/Take a photo/);
+  expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
+});
+for (const [where, size] of [['phone', {width: 390, height: 844}], ['desk', {width: 1440, height: 900}]]) for (const job of ['New install', 'Swap at a site'])
+test(job + ' from the shelf on a ' + where + ': the shelf test and photo go with it, only the job questions are asked', async ({page}) => {
+  await page.setViewportSize(size); f = await mountTransfers(page, {role: 'it', desktopForm: where === 'desk', shelfStock: true, checkoutSimPolicy: true}); await start(page);
+  if (where === 'phone') await page.locator('[data-sh-tile="shelf"]').click();
+  else await page.evaluate(async () => { const [{shelfStock}, {sheet}] = await Promise.all([import('/tech-checks/start-here/shelf.js'), import('/tech-checks/start-here/sheet.js')]); void shelfStock({context: window.TechCheckContext, sheet, job: (unit, intent) => dispatchEvent(new CustomEvent('techcheck:start-job', {detail: {kind: 'checkout', unit, intent}}))}); });
+  expect(await shelfIt(page, 'Solar Spotter', 'Solar Spotter 039')).toBe(8);
+  await box(page).getByRole('button', {name: 'Transfer', exact: true}).click(); await box(page).getByRole('button', {name: job}).click();
+  const form = page.getByRole('form', {name: 'Equipment transfer form'}); await expect(form).toBeVisible();
+  await expect(form.locator('[data-check]')).toHaveCount(3); await expect(form.locator('[data-transfer-photo]')).toHaveCount(0);
+  await expect(form.locator('[data-shelf-done]')).toContainText('Tested on the shelf');
+  const swap = job !== 'New install', seen = []; let shot = false;
+  for (let i = 0; i < 25; i++) {
+    const title = (await form.locator('.tc-guide-name').textContent()).trim(); if (seen.at(-1) !== title) seen.push(title);
+    if (i === 0) expect(title).not.toBe('What is this unit for?'); // already said on the shelf page
+    const on = s => form.locator(s).filter({visible: true});
+    if (process.env.SHOT_DIR && !shot && await on('[data-shelf-done]').count()) { shot = true; await page.screenshot({path: process.env.SHOT_DIR + '/shelf-job-' + where + '-' + (swap ? 'swap' : 'install') + '.png'}); }
+    if (await on('.tc-check-tiles').count()) { await on('.tc-check-tiles button:text-is("Pass")').click(); await expect(form.locator('.tc-guide-name')).not.toHaveText(title); continue; }
+    if (await on('[data-check] input').count()) for (const c of await on('[data-check] input').all()) await c.check();
+    const who = form.getByLabel('Receiving Service technician'); if (await form.locator('.g-on:has(select[aria-label="Receiving Service technician"])').count()) await who.selectOption(SERVICE, {force: true});
+    const sim = form.locator('.g-on [data-transfer-field="simIncluded"],.g-on[data-transfer-field="simIncluded"]'); if (await sim.count() && await sim.inputValue() === '') { await sim.selectOption('yes', {force: true}); continue; }
+    if (await on('[data-transfer-field="simText"]').count()) await on('[data-transfer-field="simText"]').fill('8901000000000000001');
+    if (await on('[data-transfer-field="batteryConfiguration"]').count()) await on('[data-transfer-field="batteryConfiguration"]').selectOption({index: 1});
+    const pack = form.locator('.tc-phone-options.g-on button').first(); if (await pack.count() && !await form.locator('.tc-phone-options.g-on button[aria-pressed="true"]').count()) { await pack.click(); await page.waitForTimeout(350); continue; }
+    const battery = on('[data-transfer-field="batteryText"]'); if (await battery.count() && await battery.inputValue() === '') await battery.fill('4');
+    const typed = page.getByRole('radio', {name: 'Type signature', exact: true});
+    if (await typed.isVisible()) { await typed.check(); await page.getByRole('textbox', {name: 'Type your full name', exact: true}).fill(await page.evaluate(() => window.TechCheckContext.getProfile().full_name)); }
+    if (await on('button[type=submit]').count()) break;
+    await on('.tc-guide-moves .tc-guide-next').click(); await page.waitForTimeout(60);
+  }
+  if (where === 'phone' && process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-job-review-' + (swap ? 'swap' : 'install') + '.png'});
+  expect(seen.filter(t => /charge from solar|power on|photograph/.test(t))).toEqual([]);
+  await page.getByRole('checkbox', {name: 'I confirm this report is accurate', exact: true}).check(); await form.locator('button[type=submit]').click();
+  await expect.poll(async () => (await f.db.query("select count(*)::int n from app_private.techcheck_transfers where state='awaiting_service'")).rows[0].n).toBe(1);
+  const sent = (await f.db.query("select snapshot->'checks'->'solar_spotter:039' c, photos p, snapshot->>'purpose' u from app_private.techcheck_transfer_events where kind='checkout'")).rows[0];
+  for (const field of ['power_ok', 'solar_charging_ok', 'delivery_sim_ok', 'delivery_recording_ok', 'safe_ok', 'delivery_monitoring_ok', 'delivery_ticket_count_ok', 'delivery_customer_email_app_ok']) expect(sent.c[field], field).toBe(true);
+  expect(sent.p.filter(x => x.kind === 'unit')).toHaveLength(1); expect(sent.u).toBe('installation');
+  if (where === 'phone') console.log(job, JSON.stringify(seen));
+  expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
+});
+test('a job left half done asks everything again once the unit is taken off the shelf', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: true, checkoutSimPolicy: true}); await start(page);
+  await page.locator('[data-sh-tile="shelf"]').click(); await shelfIt(page, 'Solar Spotter', 'Solar Spotter 039');
+  await box(page).getByRole('button', {name: 'Transfer', exact: true}).click(); await box(page).getByRole('button', {name: 'New install'}).click();
+  const form = page.getByRole('form', {name: 'Equipment transfer form'}); await expect(form.locator('[data-check]')).toHaveCount(3);
+  await page.getByRole('button', {name: 'Save and exit'}).click(); await expect(form).toHaveCount(0);
+  await f.db.exec("update app_private.shelf_stock set removed_at=now()");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('techcheck:start-job', {detail: {kind: 'checkout'}})));
+  await expect(form.locator('[data-check]')).toHaveCount(11); await expect(form.locator('[data-transfer-photo]')).toHaveCount(1); await expect(form.locator('[data-shelf-done]')).toHaveCount(0);
+});

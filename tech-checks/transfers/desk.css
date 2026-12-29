@@ -97,3 +97,6 @@ html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer:has(>form.
 /* Receipt, phone (step 2, 24 Dec 2026): the list step is two tiles like every check. The form's own button stays underneath. */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide button.tc-phone-native-choice{display:none!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-phone-guide .tc-list-tiles.g-on button{min-height:96px!important;font-size:20px!important;line-height:1.2!important;padding:10px 12px!important}
+/* A unit from the shelf: its test is done, only the job questions are left (28 Dec 2026). */
+.tc-transfer .tc-shelf-done{margin:10px 0;padding:12px 14px;border:1px solid rgba(114,232,170,.45);border-radius:14px;background:#0f2a24}
+.tc-transfer .tc-shelf-done strong{display:block;color:#72e8aa;font-size:17px}.tc-transfer .tc-shelf-done p{margin:4px 0 0;color:#dfe9f7}
