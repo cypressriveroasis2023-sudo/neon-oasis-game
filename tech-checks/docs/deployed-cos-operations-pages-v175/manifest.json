@@ -1,0 +1,14 @@
+{
+  "record": "Accepted baseline of the ACTIVE cos-operations-pages deployment, taken read-only from the platform's function list (version and archive digest only).",
+  "why": "The nightly 'Deployed function drift' check failed from 24 Dec 2026 on the version number alone (record 174, live 175). The archive digest and the deploy time are the ones recorded for v174: nothing was deployed. The platform raised the number of every Operations function compared by one between 23 and 24 Dec; the cause is not visible from here. James approved the new record on 2026-12-28.",
+  "slug": "cos-operations-pages",
+  "version": 175,
+  "deployedAtUtc": "2026-12-02T13:10:10Z",
+  "retrievedAtUtc": "2026-12-29T03:36:00Z",
+  "ezbr_sha256": "dad48cbb1d774c7e5eacb95cd336f505b1de6d391fb08e016bbce6d2d5664a91",
+  "entrypoint": "source/cos-operations-pages/serve.ts (import map deno.json)",
+  "files": [],
+  "filesNote": "Empty on purpose: the platform's body endpoint returns no file list for this function (the drift run reports 'file-level source verification: unavailable'), so no file digest was taken. If the body endpoint starts returning files, the check will report them as not in the record: then retrieve and record them here by hand.",
+  "notReviewed": "This record says what is deployed, not that it was reviewed. The live source files were read on 2026-12-29 and are kept byte for byte: serve.ts in ../cos-operations-pages-v173-live/, savedFleetBoard.mjs in ../cos-operations-pages-v168-entry/, the rest in ../vision-native-preview-20261107/source/. Their digests are expectedBefore in .github/function-patches/cos-operations-pages/new-units-v175.json.",
+  "mustNeverAutoUpdateTheseDigests": true
+}
