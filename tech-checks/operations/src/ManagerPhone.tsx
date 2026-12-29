@@ -102,6 +102,16 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
         {reading && <p role="status">Still reading the rest…</p>}
         {!reading && today && today.unread.length > 0 && <p role="status">Could not read: {today.unread.join('; ')}. Anything waiting there is not on this list.</p>}
       </div>
+      <section className="manager-workorders" aria-label="Today's MHelp work orders">
+        <h3>Today's MHelp work orders</h3>
+        <p>{today?.workOrders.note ?? 'Reading MHelp schedule…'}</p>
+        {today?.workOrders.rows.map(w=><article className={'manager-need is-'+(w.tone==='ok'?'info':w.tone)} key={w.key} data-wo={w.ticket??''}>
+          <h3>{w.ticket ? 'WO #'+w.ticket : 'Unlinked appointment'} · {w.site}</h3>
+          <p>{w.job} · {w.tech} · {w.time}</p><p><b>{w.status}</b></p>
+          <p className="manager-need-do">{w.next}</p>
+          {w.equipment.length>0&&<p>Truck records: {w.equipment.join(', ')}</p>}
+        </article>)}
+      </section>
       <h3 className="manager-today-more">Open a tool</h3>
       {tile('Needs attention', () => setMenu('attention'), [unready?.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : '', open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : ''].filter(Boolean).join(' · ') || undefined)}
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}

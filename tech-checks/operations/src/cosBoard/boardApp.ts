@@ -3808,6 +3808,11 @@ function mgTodayDraw(d){
         ...t.trucks.map(k=>h("article",{class:"mt-truck "+(k.ready ? "ok" : "bad"),"data-truck":k.id},h("div",{class:"mt-who"},h("h4",{text:k.name}),h("span",{class:"pill "+(k.ready ? "s-up" : "s-down"),text:k.ready ? "Ready" : "Not ready"})),
           h("dl",null,...k.facts.flatMap(f=>[h("dt",{class:"f-"+f.tone,text:f.label}),h("dd",{text:f.text})])))),
         !t.trucks.length ? h("p",{class:"note",text:"No service tech is set up."}) : null)),
+    h("section",{class:"mt-need","aria-label":"Today's MHelp work orders"},h("h3",{text:"Today's MHelp work orders"}),h("p",{class:"note",text:t.workOrders.note}),
+      ...t.workOrders.rows.map(w=>h("article",{class:"mt-row t-"+(w.tone==="ok"?"info":w.tone),"data-wo":w.ticket||""},h("div",{class:"mt-main"},
+        h("h4",{text:(w.ticket?"WO #"+w.ticket:"Unlinked appointment")+" · "+w.site}),
+        h("p",{class:"mt-detail",text:w.job+" · "+w.tech+" · "+w.time}),h("p",{class:"mt-detail"},h("b",{text:w.status})),
+        h("p",{class:"mt-todo",text:w.next}),w.equipment.length?h("p",{class:"mt-todo",text:"Truck records: "+w.equipment.join(", ")}):null)))),
     h("nav",{class:"mt-recs","aria-label":"Records and tools"},h("h3",{text:"Records and tools"}),h("div",null,...MGREC.filter(([,key])=>(key!=="restart" || d.restart) && (key!=="shelf" || d.shelf)).map(([id,key,label])=>
       h("button",{type:"button","aria-expanded":String(MG.rec===key),"aria-controls":id,"data-rec":key,onclick:()=>mgRec(key)},h("b",{text:label}),h("small",{text:line[key]||"Could not be read"}))))));
   mgNeeds(false);

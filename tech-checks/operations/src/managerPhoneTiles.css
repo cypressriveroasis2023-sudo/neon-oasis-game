@@ -38,7 +38,7 @@
 @media (max-width:340px){#root#root .operations-shell .manager-phone .manager-phone-tile{min-height:160px}#root#root .operations-shell .manager-phone .cos-ico{width:62px;height:62px}}
 
 /* What needs him comes first (James, 28 Dec 2026), one card per thing; the tools are under it. The edge is the status. */
-#root#root .operations-shell .manager-today{display:grid;gap:12px}
+#root#root .operations-shell :is(.manager-today,.manager-workorders){display:grid;gap:12px}
 #root#root .operations-shell .manager-today-more{margin:10px 0 0;font:850 1.2rem/1.2 system-ui,Arial,sans-serif;color:#f6f7fa}
 #root#root .operations-shell .manager-need{--ed:#7fb0ff;display:grid;gap:8px;padding:14px;border-radius:16px;border:1px solid rgba(74,134,255,.35);border-left:6px solid var(--ed);background:#0a1b33}
 #root#root .operations-shell .manager-need.is-bad{--ed:#fb4f63}#root#root .operations-shell .manager-need.is-warn{--ed:#fbbf24}
