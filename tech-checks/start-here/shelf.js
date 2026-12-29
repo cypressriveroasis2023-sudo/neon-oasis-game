@@ -4,6 +4,7 @@ import '../tech-check-rules.js';
 import {transferClient, transferJpeg, deviceDraft} from '../transfers/client.js';
 import {checkWords, withSolarCheck, runsOnSolar} from '../transfers/model.js';
 import {matchesEquipment, equipmentEligible} from '../transfers/equipment-search.js';
+import {ticketfreeClient} from '../ticketfree-returns/client.js';
 
 export const KINDS = ['Sniper', 'Ranger', 'Spotter', 'Solar Spotter'];
 const BUCKET = 'techcheck-transfer-evidence', SKIP = ['delivery_batteries_charged_ok', 'helios_battery_box_installed_ok', 'helios_battery_120v_charged_ok'];
@@ -56,7 +57,16 @@ export function shelfClient(context) {
 }
 
 // `start`: open straight at one thing: {add: 'Sniper'}, or {unit: its key, act: 'transfer' | 'off'}.
-export async function shelfStock({context, sheet, changed = () => {}, job = () => {}, start = null, closed = () => {}}) {
+// A unit a tech sent back that IT has not checked in yet is still logged to that tech, so it is not free in the shop and the
+// shelf cannot take it. Listed under its kind as "Check it in first" instead of just not being there (James, 29 Dec 2026, Solar
+// Spotter 059: "I can't add this unit to solar spotter shelf. I don't want this to be a problem").
+export function shelfAwaiting(returns, type) {
+  return (Array.isArray(returns) ? returns : []).filter(r => r && ['waiting_it', 'identity_review'].includes(r.state) && r.family === type && r.unit_tag != null)
+    .map(r => ({type, tag: String(r.unit_tag), from: String(r.service_tech_name || '').trim(), review: r.state === 'identity_review', key: r.returned_key || ''}))
+    .sort((a, b) => a.tag.localeCompare(b.tag, 'en', {numeric: true}));
+}
+const sameTag = (tag, q) => String(tag).replace(/^0+(?=\d)/, '') === String(q).replace(/^0+(?=\d)/, '');
+export async function shelfStock({context, sheet, changed = () => {}, job = () => {}, start = null, closed = () => {}, checkIn = null}) {
   const {body, d, done} = sheet('Shelf stock'), client = shelfClient(context), draftKey = 'shelf:test:' + client.actor;
   d.classList.add('sh-shelf'); d.addEventListener('close', () => closed());
   let data = null;
@@ -140,11 +150,12 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
     body.replaceChildren(node('p', 'Reading the shop units\u2026', 'sh-note'));
     // A hybrid (label HD253, "Spotter 253 - SOLAR COMPATIBLE") runs on solar or 110. Its record is a Spotter, so it is offered under
     // Solar Spotter too, and a number typed on the wrong list still finds its unit (James, 28 Dec 2026).
-    let units, others, hybrids;
+    let units, others, hybrids, back = [];
     try {
       const free = (await transferClient(context).read()).equipment.filter(e => KINDS.includes(e.family) && equipmentEligible(e) && !data.ready.some(r => r.key === e.equipment_key));
       units = free.filter(e => e.family === type); others = free.filter(e => e.family !== type);
       hybrids = type === 'Solar Spotter' ? others.filter(e => runsOnSolar(e)) : [];
+      back = shelfAwaiting((await ticketfreeClient(context).read().catch(() => ({returns: []}))).returns, type);
     }
     catch (e) { list(e.message); return; }
     const find = node('input', '', 'sh-input'); find.type = 'search'; find.placeholder = type === 'Sniper' ? 'Unit number, like 322 or 2-344' : 'Unit number, like 322'; find.setAttribute('aria-label', 'Find a unit to test');
@@ -153,7 +164,17 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
       const q = find.value.trim().replace(/^hd[\s-]*(?=\d)/i, ''), found = q ? units.filter(u => matchesEquipment(u, q)) : units;
       const also = q ? (/\d/.test(q) ? others.filter(u => matchesEquipment(u, q)) : []) : hybrids;
       hits.replaceChildren(...found.map(u => press(u.family + ' ' + u.unit_tag, () => run(u), 'sh-shelf-alt')), ...(found.length || also.length ? [] : [node('p', q ? 'No free ' + type + ' in the shop with that number.' : 'No free ' + type + ' in the shop.', 'sh-note')]),
-        ...(also.length ? [node('p', q ? 'Same number, another kind:' : 'Hybrids, solar or 110. They go on the Spotter shelf:', 'sh-shelf-hint sh-shelf-also'), ...also.map(u => press(u.family + ' ' + u.unit_tag, () => run(u), 'sh-shelf-alt'))] : []));
+        ...(also.length ? [node('p', q ? 'Same number, another kind:' : 'Hybrids, solar or 110. They go on the Spotter shelf:', 'sh-shelf-hint sh-shelf-also'), ...also.map(u => press(u.family + ' ' + u.unit_tag, () => run(u), 'sh-shelf-alt'))] : []),
+        ...waitingIn(q));
+    };
+    // Sent back by a tech, not checked in yet: one row each, and a way to the check-in (IT's own screen), or who does it.
+    const waitingIn = q => {
+      const rows = (q ? back.filter(w => /\d/.test(q) && sameTag(w.tag, q.replace(/\D/g, ''))) : back);
+      if (!rows.length) return [];
+      return [node('p', 'Sent back, not checked in yet. Check it in first, then it can go on the shelf:', 'sh-shelf-hint sh-shelf-back'),
+        ...rows.map(w => { const b = press(w.type + ' ' + w.tag + (w.from ? ' \u00b7 from ' + w.from : '') + ' \u00b7 Check it in first', () => {
+          if (checkIn) { done(); checkIn(w); } else say(w.type + ' ' + w.tag + ' is waiting for IT to check it in: Tech Check, Check in a return.'); }, 'sh-shelf-alt sh-shelf-checkin');
+          b.dataset.shCheckin = w.type + w.tag; return b; })];
     };
     find.oninput = paint;
     body.replaceChildren(node('h3', 'Which ' + type + ' are you adding?'), node('p', 'Free in the shop now. You test it next, then it goes on the shelf.', 'sh-note'));
