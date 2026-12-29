@@ -49,8 +49,10 @@
 // its original (or is already 24/7); restore only if it still holds the 24/7
 // plan (or already its original). Writes are read back.
 
+// v12 (2026-12-29): the 24-hour switch stops 30 min before a window ends (due.ts), so it never overlaps the put-back.
 import { crypto } from "jsr:@std/crypto@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { applyDue, restoreDue } from "./due.ts";
 
 const DEFAULT_LABEL = "christmas_newyear_2026";
 const LOGIN = "/LAPI/V1.0/System/Security/Login";
@@ -369,7 +371,7 @@ Deno.serve(async (req: Request) => {
       units = units.filter((u) => win.has(u));
       if (live) units = units.filter((u) => {
         const e = win.get(u)!; const now = Date.now();
-        const due = changedMind.has(u) || (phase.kind === "apply" ? (now >= centralMs(e.start) - 30 * 60_000 && now < centralMs(e.end)) : now >= centralMs(e.end) - 30 * 60_000);
+        const due = changedMind.has(u) || (phase.kind === "apply" ? applyDue(now, centralMs(e.start), centralMs(e.end)) : restoreDue(now, centralMs(e.end)));
         if (!due) notYet.push({ unit: u, site: e.site, at: phase.kind === "apply" ? e.start : e.end, kind: phase.kind });
         return due;
       });
@@ -392,7 +394,7 @@ Deno.serve(async (req: Request) => {
         units = units.filter((u) => extUnit.has(u));
         if (live) units = units.filter((u) => {
           const e = extUnit.get(u)!; const now = Date.now();
-          const due = phase.kind === "apply" ? (now >= at(e.start!) - 30 * 60_000 && now < at(e.end)) : now >= at(e.end) - 30 * 60_000;
+          const due = phase.kind === "apply" ? applyDue(now, at(e.start!), at(e.end)) : restoreDue(now, at(e.end));
           if (!due) notYet.push({ unit: u, site: e.site, at: phase.kind === "apply" ? e.start! : e.end, kind: phase.kind });
           return due;
         });
