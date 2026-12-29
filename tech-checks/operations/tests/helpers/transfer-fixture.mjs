@@ -108,6 +108,8 @@ end $f$;
   await db.exec("insert into equipment_master values('sniper_2:344','344','Sniper 2','Sniper 2','Sniper','Sniper 2 344','shop',now()),('mhelp:2303201','101','Sniper 4','Sniper 4','Sniper','Sniper 4-101','shop',now()),('sniper:101','101','Sniper','Sniper','Sniper','Sniper 101','shop',now())");
   await db.exec(await readFile(root+'database-maintenance/techcheck-sniper-2-4-v1.sql','utf8'));
  }
+ // The solar question and the shelf's answers for a job (28 Dec 2026). 'before': the database as it was without them.
+ if(shelfStock&&shelfStock!=='before')await db.exec(await readFile(root+'database-maintenance/techcheck-shelf-solar-once-v1.sql','utf8'));
  // Handoff notices (26 Dec 2026) are their own release: without them the home's "seen" call finds no function and says nothing.
  if(handoffNotices){
   await db.exec(`create table auth.users(id uuid primary key);insert into auth.users select user_id from profiles;
