@@ -1,7 +1,7 @@
 // The Owner's shelf buttons (James, 28 Dec 2026). The Shelf stock box asks the Tech Check page around this app
 // (start-here/owner-shelf.js) to open IT's own shelf over it. That page answers whether it opened; an older copy of it, or this
 // app opened on its own, does not answer, and the box says so instead of doing nothing.
-export type ShelfAsk = {add?: string; unit?: string; act?: 'transfer' | 'off'};
+export type ShelfAsk = {add?: string; unit?: string; act?: 'transfer' | 'off' | 'test' | 'needs'};
 
 let stop: (() => void) | null = null;
 export function openShelf(ask: ShelfAsk, changed: () => void, wait = 2500): Promise<boolean> {

@@ -776,6 +776,7 @@ const RESTART_CSS = `
 .shread{margin:14px 0}
 /* a phone keeps every open spot, on one row that slides sideways, so the next shelf is not a long scroll away */
 .cosb:not(.wide):not(.mid) #mgShelfBox .shopen{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:50px;overflow-x:auto;padding-bottom:6px}
+#mgShelfBox .shwaits{margin-top:12px}#mgShelfBox .shwaits h5{margin:0 0 8px;font-size:15px;color:var(--warn)}#mgShelfBox .shwait{border:2px dashed rgba(237,194,123,.55);background:#0a1b33}#mgShelfBox .shneeds{display:block;margin:2px 0;font-size:15px;font-weight:700;color:var(--warn);overflow-wrap:anywhere}
 #mgShelfBox .shhint{margin:10px 0 6px;font-size:14px;color:var(--tx2)}#mgShelfBox .shopen{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px}#mgShelfBox .shspot{display:grid;place-items:center;box-sizing:border-box;width:100%;min-width:0;min-height:44px;margin:0;padding:0;border:2px dashed rgba(127,176,255,.45);border-radius:10px;background:transparent;color:var(--tx2);font-family:inherit;font-size:15px;font-weight:700}#mgShelfBox button.shspot{cursor:pointer}
 `;
 const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + HOLIDAY_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
@@ -4204,6 +4205,8 @@ function mgShelf(d){
     h("div",{class:"shcols"},...shRack(t.kinds).map(k=>h("div",{class:"shcol","data-shelf":k.type},h("h4",null,k.type+" ",h("span",{class:k.short ? "low" : "full",text:k.units.length+" of "+shelfRoom(k.units.length)}),go("+ Add","Add a "+k.type,{add:k.type},"shadd")),
       h("div",{class:"shrowunits"},...(k.units.length ? [] : [h("p",{class:"shnone",text:"None ready"})]),...k.units.map(u=>h("div",{class:"shunit"},u.photo ? rsShot(u.photo,rsName(u),false,"shelf") : null,h("div",null,h("b",{text:rsName(u)}),h("small",{text:"Ready · tested by "+u.by+(u.at ? " "+mgWhen(u.at) : "")}),
         can && u.key ? h("div",{class:"shacts"},go("Transfer","Transfer "+rsName(u),{unit:u.key,act:"transfer"},"shgo"),go("Take off","Take "+rsName(u)+" off the shelf",{unit:u.key,act:"off"})) : null)))),
+      k.waiting.length ? h("div",{class:"shwaits"},h("h5",{text:"Not ready yet"}),h("div",{class:"shrowunits"},...k.waiting.map(u=>h("div",{class:"shunit shwait"},h("div",null,h("b",{text:rsName(u)}),h("span",{class:"shneeds",text:"Needs "+u.needs}),h("small",{text:u.by+(u.at ? " · "+mgWhen(u.at) : "")}),
+        can && u.key ? h("div",{class:"shacts"},go("Fixed. Test it","Fixed. Test "+rsName(u),{unit:u.key,act:"test"},"shgo"),go("Change","Change what "+rsName(u)+" needs",{unit:u.key,act:"needs"})) : null))))) : null,
       h("p",{class:"shhint",text:can ? "Open spots. Tap one to add." : "Open spots"}),
       h("div",{class:"shopen"},...Array.from({length:shelfRoom(k.units.length)-k.units.length},(_,i)=>{ const n=k.units.length+i+1; return go(String(n),"Open "+k.type+" spot "+n+", add a unit",{add:k.type},"shspot") || h("span",{class:"shspot",text:String(n)}); }))))),
     h("p",{class:"note",text:"Tested units IT can hand to a tech. Keep at least "+d.shelf.want+" of each kind. There is room for 20 or more."+(can ? " You and IT can both add, transfer and take off." : " IT adds, transfers and takes off in Tech Check.")}),
@@ -4224,7 +4227,7 @@ function shDraw(){
   const d=MG.data, box=$("shelfBody"); if(!d || !d.shelf) return;
   const t=shelfTally(d.shelf), jump=k=>{ const at=box.querySelector('[data-shelf="'+k+'"]'); if(at) at.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth"}); };
   box.replaceChildren(
-    h("div",{class:"shkinds",role:"group","aria-label":"How many of each are ready"},...shRack(t.kinds).map(k=>h("button",{type:"button",class:"shkind"+(k.short ? " low" : " full"),onclick:()=>jump(k.type)},h("b",{text:String(k.units.length)}),h("span",{text:k.type}),h("small",{text:k.short ? "Need "+k.short+" more" : "Stocked"})))),
+    h("div",{class:"shkinds",role:"group","aria-label":"How many of each are ready"},...shRack(t.kinds).map(k=>h("button",{type:"button",class:"shkind"+(k.short ? " low" : " full"),onclick:()=>jump(k.type)},h("b",{text:String(k.units.length)}),h("span",{text:k.type}),h("small",{text:(k.short ? "Need "+k.short+" more" : "Stocked")+(k.waiting.length ? " · "+k.waiting.length+" not ready" : "")})))),
     mgShelf(d),
     h("div",{class:"box",id:"shSentBox"},h("h3",{text:"Sent to techs today"}),shSent(d)),
     h("p",{class:"note shread"},"Read at "+mgClock(new Date(MG.at).toISOString())+". ",h("button",{class:"lk",type:"button",disabled:MG.state==="loading",onclick:()=>mgLoad(true)},MG.state==="loading" ? "Reading…" : "Read again")));
