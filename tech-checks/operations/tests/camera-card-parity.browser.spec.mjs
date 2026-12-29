@@ -55,7 +55,7 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
    assert.deepEqual(await actions(),[...(desk?[['Camera Desk',false],['Camera settings',false]]:[]),
      ['Cameras',false],['Details',false],['Email a vendor',false],...(mailable?[['Email customer',false]]:[]),['Firmware',false],['Fix record',false],
      ...(desk?[['Match Watchful',false]]:[]),['Other apps',false],...(label.startsWith('Helios')?[['Power',false]]:[]),
-     ['Router',true],...(label==='Spotter 002'?[['Web ports',false]]:[]),['Where it is',false]]);
+     ['Router',true],['Up and down',false],...(label==='Spotter 002'?[['Web ports',false]]:[]),['Where it is',false]]);
    assert.equal(await inBoard(host,root=>root.querySelector('.t-ck').disabled),!canCheck);
    await inBoard(host,root=>root.querySelector('[aria-controls="cameraRows"]').click());
    assert((await inBoard(host,root=>root.getElementById('cameraRows').textContent)).includes(seen));
@@ -98,7 +98,7 @@ test('every unit tool has one tile, opens alone, and returns to the same tile',a
   expect(start.ids).toEqual(start.boxes);
   expect(new Set(start.ids).size).toBe(start.ids.length);
   expect(start.labels).toEqual(['Camera Desk','Camera settings','Cameras','Details','Email a vendor','Firmware','Fix record',
-    'Match Watchful','Other apps','Power','Router','Star4Live','VCC','Where it is']);
+    'Match Watchful','Other apps','Power','Router','Star4Live','Up and down','VCC','Where it is']);
   expect(start.visual).toEqual(start.labels);
   expect(start).toMatchObject({active:[],visible:[],open:[],fits:true,external:['Star4Live','VCC']});
   if(process.env.SHOT_DIR){
