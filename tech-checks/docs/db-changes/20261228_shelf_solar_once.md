@@ -1,7 +1,7 @@
 # Shelf: the solar question, and one test for a job (28 Dec 2026)
 
 Project: Tech Check `goqrnolcvqnirjmzaeyk`. File: `tech-checks/database-maintenance/techcheck-shelf-solar-once-v1.sql`.
-Status: NOT APPLIED. Waits for James's go. Screens first, then this SQL.
+Status: LIVE 28 Dec 2026, about 9:30 PM CT, on James's "Yes" (9:25 PM CT). Migration `techcheck_shelf_solar_once_v1`, after the screens (#1074).
 
 - New `app_private.techcheck_runs_on_solar_v1(family, name)`: a Solar Spotter, or a Spotter whose mHelp name says solar.
 - `public.shelf_put_v1` (anchored edit): such a unit also needs `solar_charging_ok`. A later replace must keep that line.
