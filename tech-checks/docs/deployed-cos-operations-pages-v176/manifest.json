@@ -1,0 +1,14 @@
+{
+  "record": "Accepted baseline of the ACTIVE cos-operations-pages deployment, taken read-only from the platform's function list (version and archive digest only).",
+  "why": "Deployed on 2026-12-29 by the workflow 'Deploy recorded cos-operations-pages patch' (run 52518722358, main 0c2e075f) with new-units-v175, on James's go of 2026-12-28 10:53 PM CT. The only change from v175 is productTcpRuntime.ts.",
+  "slug": "cos-operations-pages",
+  "version": 176,
+  "deployedAtUtc": "2026-12-29T12:17:37Z",
+  "retrievedAtUtc": "2026-12-29T12:25:36Z",
+  "ezbr_sha256": "b63a7966836b03d8b72fba376c0b8cf0d49ca635bf593e4fc43a1ec6492bcfe7",
+  "entrypoint": "source/cos-operations-pages/serve.ts (import map deno.json)",
+  "files": [],
+  "filesNote": "Empty on purpose: the platform's body endpoint returns no file list for this function (the drift run reports 'file-level source verification: unavailable'), so no file digest was taken. If the body endpoint starts returning files, the check will report them as not in the record: then retrieve and record them here by hand.",
+  "notReviewed": "This record says what is deployed. The source is the v175 source (see ../deployed-cos-operations-pages-v175/manifest.json) plus .github/function-patches/cos-operations-pages/new-units-v175.json.",
+  "mustNeverAutoUpdateTheseDigests": true
+}
