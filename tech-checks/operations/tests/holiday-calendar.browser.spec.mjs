@@ -338,13 +338,24 @@ test('active holiday reconciles all target channels and opens the exact exceptio
   await app.getByRole('button',{name:/Christmas and New Year/}).first().click();
   const card=app.locator('.hcal-card').first();
   await expect(card.locator('.hcal-coverage')).toContainText('7 + 1 + 0 + 0 = 8 known channels.');
+  // The tiles open every camera in their group; the problem list is open first.
+  const tiles=card.getByRole('group',{name:'Schedule counts'});
+  await expect(tiles.getByRole('button',{name:/Needs attention/})).toHaveAttribute('aria-pressed','true');
+  await expect(card.locator('ul[aria-label="Needs attention"] > li')).toHaveCount(1);
+  await expect(card.locator('ul[aria-label="Needs attention"] > li')).toContainText(['SPOTTER 268 · camera 3']);
+  await tiles.getByRole('button',{name:/Verified matching/}).click();
+  await expect(card.locator('ul[aria-label="Verified matching"] > li')).toHaveCount(7);
+  await expect(card.locator('ul[aria-label="Verified matching"] > li').first()).toContainText('Thu Dec 24, 5:31 PM CT');
+  await card.locator('.hcal-coverage').screenshot({path:info.outputPath('schedule-tiles.png')});
+  await tiles.getByRole('button',{name:/Verified matching/}).click();
+  await expect(card.locator('ul[aria-label="Verified matching"]')).toHaveCount(0);
   const ace=card.locator('.hcal-sites li').filter({hasText:'ACE Spring'});
   await ace.locator('summary').click();
   await expect(ace.getByText('✓ CAMERAS CHANGED & VERIFIED')).toBeVisible();
   await expect(ace.getByText('✓ MATCHES WATCHFUL HOLIDAY WINDOW')).toBeVisible();
   await expect(ace.getByText('Watchful read: Wed Dec 23, 1:26 PM')).toBeVisible();
   await expect(ace.getByText('Camera readback: Thu Dec 24, 5:31 PM CT')).toHaveCount(4);
-  await card.getByRole('button',{name:'Atlas · 1 channels need attention'}).click();
+  await card.getByRole('button',{name:'Atlas · 1 channel needs attention'}).click();
   const atlas=card.locator('.hcal-sites li').filter({hasText:'Atlas'});
   await expect(atlas.getByText('VERIFICATION INCOMPLETE')).toBeVisible();
   await expect(atlas.getByText('Needs attention · Signal timed out')).toBeVisible();

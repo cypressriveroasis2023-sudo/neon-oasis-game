@@ -200,3 +200,16 @@
 
 /* Exact schedule evidence, separate from site/customer response counts. */
 .hcal-evidence{display:flex;flex-direction:column;gap:8px;margin:12px 0;padding:13px;border:1px solid rgba(242,193,78,.55);border-radius:12px;background:rgba(242,193,78,.07);overflow-wrap:anywhere;font-size:14px}.hcal-evidence.good{border-color:#7fdc8f;background:rgba(127,220,143,.08)}.hcal-evidence strong{font-weight:900;letter-spacing:.025em;color:#f2c14e;font-size:15px}.hcal-evidence.good strong{color:#9ff0ab}.hcal-coverage{border-color:var(--hc-edge);background:rgba(255,255,255,.035)}.hcal-coverage>strong{color:inherit}.hcal-coverage .hcal-tiles{margin:0}.hcal-evidence small{font-size:12px;color:var(--hc-mute)}.hcal-target{display:flex;flex-direction:column;gap:4px;padding:8px;border-top:1px solid var(--hc-edge)}.hcal-evidence-warn{color:#f2c14e}.hcal-cover-link{font:inherit;text-align:left;min-height:40px;cursor:pointer;color:#f2c14e;background:transparent;border:1px solid rgba(242,193,78,.3);padding:8px;border-radius:8px}
+/* Verification tiles open their camera lists (29 Dec 2026). The app paints plain buttons red, so these are pinned. */
+#root#root .hcal .hcal-cover-tiles{grid-template-columns:repeat(5,minmax(0,1fr))}
+#root#root .hcal .hcal-cover-tiles button{font:inherit;color:var(--hc-ink)!important;background:#141820!important;border:1px solid var(--hc-edge)!important;border-radius:12px!important;padding:8px 4px!important;text-align:center;display:flex;flex-direction:column;gap:2px;cursor:pointer;min-height:56px;box-shadow:none;text-transform:none;letter-spacing:normal}
+#root#root .hcal .hcal-cover-tiles button[aria-pressed="true"]{border-color:#7fb0ff!important;background:#1b2b45!important}
+#root#root .hcal .hcal-cover-tiles button.gold b{color:#e6c977!important}
+.hcal-cover-list{display:flex;flex-direction:column;gap:6px;border:1px solid var(--hc-edge);border-radius:12px;padding:10px}
+.hcal-cover-list ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.hcal-cover-list li{display:flex;flex-direction:column;gap:2px;padding:7px 0;border-top:1px solid var(--hc-edge)}
+.hcal-cover-list li span{font-size:13px;color:var(--hc-mute)}.hcal-cover-list li small{font-size:12px;color:var(--hc-mute)}
+#root#root .hcal .hcal-cover-more{font:inherit;align-self:flex-start;color:#7fb0ff!important;background:transparent!important;border:1px solid rgba(127,176,255,.4)!important;border-radius:8px;padding:6px 10px;min-height:40px;box-shadow:none}
+#root#root .hcal .hcal-cover-link{background:rgba(242,193,78,.06)!important;color:#f2c14e!important;border:1px solid rgba(242,193,78,.4)!important;border-radius:8px!important;justify-content:flex-start!important;font-weight:600!important}
+#root#root .hcal .hcal-cover-link.red{background:rgba(255,138,120,.1)!important;color:#ff8a78!important;border-color:rgba(255,138,120,.55)!important}
+@media (max-width:620px){#root#root .hcal .hcal-cover-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}

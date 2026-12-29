@@ -5,7 +5,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './holidayCalendar.css';
 import {approveHoliday, cancelHoliday, checkHolidayNow, holidayDetail, listHolidays, practiceStep, prepareHoliday, putBackSite, saveHoliday, setHolidayCameras, startPractice, testHoliday} from './holidayCal';
-import {addDays, byText, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, practiceRows, timeWords, usHolidays, windowDays, type Holiday, type HolidayDetail, type HolidayCoverage} from './holidayCalModel';
+import {addDays, byText, canPutBack, choiceWords, dayWords, defaultsFor, formProblem, lateAdd, centralWords, checkWords, monthGrid, monthWords, moveMonth, nextHoliday, phaseOf, practiceRows, timeWords, usHolidays, windowDays, COVER_GROUPS, coverRows, coverWhy, type CoverGroup, type Holiday, type HolidayDetail, type HolidayCoverage} from './holidayCalModel';
 
 type Props = {owner: boolean};
 function CoverageSite({c}:{c:HolidayCoverage}) {
@@ -25,6 +25,28 @@ function CoverageSite({c}:{c:HolidayCoverage}) {
     {c.manual.map(u=><div className="hcal-target" key={u}><b>{u}</b><span>IT sets by hand. Camera-side readback not verified here.</span></div>)}
     <small>Saved schedule readback only, not a live video or playback check.</small>
   </div>;
+}
+/** Five count tiles; each opens every camera in that group across all sites. Problems open first. */
+function CoverTiles({sites,totals}:{sites:import('./holidayCalModel').HolidaySite[]; totals:import('./holidayCalModel').HolidayCoverageTotals}) {
+  const rows=useMemo(()=>coverRows(sites),[sites]);
+  const [open,setOpen]=useState<CoverGroup|null>(()=>rows.attention.length?'attention':null);
+  const [all,setAll]=useState(false);
+  const count=(k:CoverGroup)=>k==='hand'?rows.hand.length:k==='attention'?totals.attention:k==='verified'?totals.verified:k==='pending'?totals.pending:totals.restored;
+  const list=open?rows[open]:[];
+  const label=open?COVER_GROUPS.find(g=>g.key===open)!.label:'';
+  return <>
+    <div className="hcal-tiles hcal-cover-tiles" role="group" aria-label="Schedule counts">
+      {COVER_GROUPS.map(g=><button type="button" key={g.key} className={g.key==='attention'&&count(g.key)?'gold':''} aria-pressed={open===g.key}
+        onClick={()=>{setOpen(open===g.key?null:g.key);setAll(false);}}><b>{count(g.key)}</b><span>{g.label}</span></button>)}
+    </div>
+    {open ? <div className="hcal-cover-list">
+      <b>{label} · {list.length} {list.length===1?'camera':'cameras'}</b>
+      {list.length ? <ul aria-label={label}>{(all?list:list.slice(0,40)).map(r=><li key={r.key}>
+        <strong>{r.name}</strong><span>{r.site}</span><small>{r.reason}{r.at?' · '+centralWords(r.at)+' CT':''}</small></li>)}</ul>
+        : <span>No cameras in this group.</span>}
+      {!all && list.length>40 && <button type="button" className="hcal-cover-more" onClick={()=>setAll(true)}>Show all {list.length}</button>}
+    </div> : <small>Tap a count to see every camera in it.</small>}
+  </>;
 }
 type Form = {label?: string; name: string; holiday_date: string; start_local: string; end_local: string; send_on: string; reminder_on: string; answer_by: string; channel: 'text' | 'email'};
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -317,16 +339,11 @@ export default function HolidayCalendar({owner}: Props) {
           {coverage ? <div className="hcal-evidence hcal-coverage">
             <strong>HOLIDAY SCHEDULE VERIFICATION</strong>
             <b>{coverage.verified} of {coverage.expected} known target channels verified matching</b>
-            <div className="hcal-tiles">
-              <div><b>{coverage.verified}</b><span>Verified matching</span></div>
-              <div className="gold"><b>{coverage.attention}</b><span>Needs attention</span></div>
-              <div><b>{coverage.pending}</b><span>Not started</span></div>
-              <div><b>{coverage.restored}</b><span>Restored</span></div>
-            </div>
+            <CoverTiles key={sel.label} sites={sites} totals={coverage}/>
             <small>{coverage.verified} + {coverage.attention} + {coverage.pending} + {coverage.restored} = {coverage.expected} known channels. Restoration is separate from active matching.</small>
             <span>{coverage.sitesComplete} sites complete · {coverage.sitesNotComplete} sites not confirmed complete</span>
             {!!(coverage.unknownUnits||coverage.manualUnits||!coverage.source_complete)&&<b className="hcal-evidence-warn">{coverage.unknownUnits} units with unknown/held roster · {coverage.manualUnits} manual units. {coverage.source_complete?'Full coverage not yet confirmed.':'Read incomplete; totals may be partial.'}</b>}
-            {sites.filter(s=>s.coverage && (!s.coverage.complete || s.coverage.unknown.length || s.coverage.manual.length || s.coverage.targets.some(t=>t.state==='attention'))).map(s=><button type="button" className="hcal-cover-link" key={s.site} onClick={()=>{setFind(s.site);requestAnimationFrame(()=>{const e=document.getElementById('hcal-site-'+sites.indexOf(s));if(e instanceof HTMLDetailsElement){e.open=true;e.scrollIntoView({block:'nearest'});}});}}>{s.site} · {s.coverage!.targets.filter(t=>t.state==='attention').length} channels need attention</button>)}
+            {sites.filter(s=>s.coverage && (!s.coverage.complete || s.coverage.unknown.length || s.coverage.manual.length || s.coverage.targets.some(t=>t.state==='attention'))).map(s=>{const why=coverWhy(s.coverage!);return <button type="button" className={'hcal-cover-link'+(why.red?' red':'')} key={s.site} onClick={()=>{setFind(s.site);requestAnimationFrame(()=>{const e=document.getElementById('hcal-site-'+sites.indexOf(s));if(e instanceof HTMLDetailsElement){e.open=true;e.scrollIntoView({block:'nearest'});}});}}>{s.site} · {why.words}</button>;})}
             <small>These are saved schedule confirmations, not live video or recording health.</small>
           </div> : live && <div className="hcal-evidence warn"><strong>HOLIDAY SCHEDULE VERIFICATION NOT AVAILABLE</strong><span>Current response has no exact channel evidence; aggregate counts alone cannot confirm completion.</span></div>}
           {sel.counts && <div className='hcal-tiles'>

@@ -203,3 +203,35 @@ export function formProblem(f: FormLike, all: Pick<Holiday, 'label' | 'name' | '
 }
 /** True when a holiday is added too late for the 3-week form email: it then goes as soon as James approves. */
 export const lateAdd = (f: Pick<FormLike, 'holiday_date' | 'send_on'>, today: string) => f.send_on === today && addDays(f.holiday_date, -21) < today;
+
+/** The verification tiles open a list of every camera in that group across all sites (James, 24 Dec 2026: "the full
+ *  list of changed cameras"; built 29 Dec on the #1024 evidence). "hand" is units IT sets by hand or COS can't read. */
+export type CoverGroup = 'attention' | 'verified' | 'pending' | 'restored' | 'hand';
+export type CoverRow = {key: string; site: string; name: string; reason: string; at: string | null};
+export const COVER_GROUPS: {key: CoverGroup; label: string}[] = [
+  {key: 'attention', label: 'Needs attention'}, {key: 'verified', label: 'Verified matching'},
+  {key: 'pending', label: 'Not started'}, {key: 'restored', label: 'Restored'}, {key: 'hand', label: 'By hand or unknown'}];
+export function coverRows(sites: HolidaySite[]): Record<CoverGroup, CoverRow[]> {
+  const out: Record<CoverGroup, CoverRow[]> = {attention: [], verified: [], pending: [], restored: [], hand: []};
+  for (const s of sites) {
+    const c = s.coverage; if (!c) continue;
+    for (const t of c.targets) out[t.state]?.push({key: s.site + '|' + t.key, site: s.site, name: t.name, reason: t.reason,
+      at: t.state === 'restored' ? t.restored_at : t.verified_at});
+    c.manual.forEach(u => out.hand.push({key: s.site + '|m|' + u, site: s.site, name: u, reason: 'IT sets by hand. Not read back here.', at: null}));
+    c.unknown.forEach((u, i) => out.hand.push({key: s.site + '|u|' + u.unit + i, site: s.site, name: u.unit, reason: u.reason, at: null}));
+  }
+  const byName = (a: CoverRow, b: CoverRow) => a.site.localeCompare(b.site) || a.name.localeCompare(b.name);
+  (Object.keys(out) as CoverGroup[]).forEach(k => out[k].sort(byName));
+  return out;
+}
+/** Why a site is not confirmed complete, in plain words (a bar that said "0 channels need attention" read as a false alarm). */
+export function coverWhy(c: HolidayCoverage): {words: string; red: boolean} {
+  const n = c.targets.filter(t => t.state === 'attention').length;
+  if (n) return {words: `${n} ${n === 1 ? 'channel needs' : 'channels need'} attention`, red: true};
+  const why: string[] = [];
+  if (c.manual.length) why.push(`${c.manual.length} ${c.manual.length === 1 ? 'unit' : 'units'} IT sets by hand, not read back`);
+  if (c.unknown.length) why.push(`${c.unknown.length} ${c.unknown.length === 1 ? 'unit' : 'units'} not on COS's camera list`);
+  if (!c.targets.length && !c.manual.length && !c.unknown.length) why.push("no camera on COS's list for this site");
+  if (!c.complete) why.push('a source did not answer');
+  return {words: 'Not confirmed: ' + (why.join(' · ') || 'check the site'), red: false};
+}
