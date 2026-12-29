@@ -14,7 +14,7 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   await openWorkspace(frame, 'Tech Check');
   if (await phoneManager(frame)) {
     const phone = frame.getByRole('region', {name:'Manager Tech Check'});
-    await expect(phone.locator('.manager-phone-tile b')).toHaveText(['Needs attention','Trucks & stock','Assign a check','Completed']);
+    await expect(phone.locator('.manager-phone-tile b')).toHaveText(['Operations board','Needs attention','Trucks & stock','Assign a check','Completed']);
     await expect(phone).toContainText('1 of 2 ready');
     await phone.getByRole('button', {name:/Trucks & stock/}).click();
     await phone.getByRole('button', {name:/Avery Fixture/}).click();
@@ -22,7 +22,14 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
     expect(await textOf(host, 'mgTrucks')).not.toContain('Riley Fixture');
     expect(await seen(host, 'mgSim')).toBe(false);
     await inBoard(host, root => root.getElementById('mgBack').click());
-    await expect(phone.locator('.manager-phone-tile b')).toHaveCount(4);
+    await expect(phone.locator('.manager-phone-tile b')).toHaveCount(5);
+    // The Operations board: today's work in four columns, one at a time on the phone.
+    await phone.getByRole('button', {name:/Operations board/}).click();
+    const ops = frame.getByRole('region', {name:'Operations board'});
+    await expect(ops.getByRole('button', {name:/^Ready/})).toHaveAttribute('aria-pressed','true');
+    await ops.getByRole('button', {name:/^Complete/}).click();
+    await expect(ops.locator('[data-ops^="truck:"]').filter({hasText:'Avery Fixture'})).toContainText('Ready to leave the shop');
+    if (process.env.SHOT_DIR) { await ops.getByRole('button', {name:/^Ready/}).click(); await page.screenshot({path: process.env.SHOT_DIR + '/ops-phone.png'}); }
     expect(await rpcCalls(page, 'owner_save_service_truck_inventory_batch_v1')).toEqual([]);
     return;
   }
@@ -34,6 +41,10 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   await expect.poll(() => seen(host, 'viewManager')).toBe(true);
   expect(await inBoard(host, root => root.getElementById('tabManager').getAttribute('aria-selected'))).toBe('true');
   await expect(frame.getByRole('button', {name: /^IT check in \/ out/})).toHaveCount(0);
+  // The Operations board sits under the tiles: four columns, each card with one owner, one next step and one time.
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#mgToday .mt-opscol>h4')].map(x => x.firstChild.textContent))).toEqual(['Ready', 'In progress', 'Waiting on something', 'Complete']);
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#mgToday .mt-opscol[data-col="done"] [data-ops^="truck:"] .o-who')].map(x => x.textContent))).toContain('Avery Fixture');
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#mgToday .mt-ops').scrollIntoView()); await page.screenshot({path: process.env.SHOT_DIR + '/ops-desk-' + page.viewportSize().width + '.png'}); }
 
   // Cameras: the Board tab's own numbers, and the down unit by name.
   await record(host, 'cameras');
@@ -556,7 +567,7 @@ test.describe('Manager phone stock navigation', () => {
     expect(await inBoard(host,root=>root.querySelector('#mgSim textarea').value)).toBe('89012600000000000044');
     await tapStock(host,'‹ Back');
     await tapStock(host,'‹ Tech Check');
-    await expect(frame.locator('.manager-phone-tile b')).toHaveText(['Needs attention','Trucks & stock','Assign a check','Completed']);
+    await expect(frame.locator('.manager-phone-tile b')).toHaveText(['Operations board','Needs attention','Trucks & stock','Assign a check','Completed']);
     expect(await rpcCalls(page,'sim_drawer_add_v1')).toEqual([]);
     await frame.getByRole('button',{name:'More manager tools'}).click();
     await frame.getByRole('button',{name:/^Stock settings & records/}).click();

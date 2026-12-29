@@ -6,10 +6,11 @@ import {readFixList} from './fixList';
 import {readDesk} from './workDesk';
 import {textReplies} from './textBlastDesk';
 import {boardCount, type NeedSources} from './needsYou';
+import {readSchedule, type Schedule} from './mhelpSchedule';
 
 /** Every read at once; one that fails is null (named on the screen), one this sign-in is not offered is undefined. */
-export async function readNeedSources(): Promise<NeedSources> {
-  const [holidays, cases, manager, fix, desk, replies] = await Promise.all([
+export async function readNeedSources(): Promise<NeedSources & {schedule?: Schedule | null}> {
+  const [holidays, cases, manager, fix, desk, replies, schedule] = await Promise.all([
     listHolidays().then(r => r.ok ? r.data : null, () => null),
     readCases({action: 'list'}).then(list => list, () => null),
     readManager().then(s => s, (e: unknown) => e instanceof ManagerError && e.gone ? undefined : null),
@@ -17,6 +18,8 @@ export async function readNeedSources(): Promise<NeedSources> {
     readDesk().catch(() => null),
     // Text replies: a server without reply reading answers 400 to the question, which means "not offered", not "unread".
     textReplies('replies').then(r => r.ok ? {open: r.data.open} : r.status === 400 || r.status === 404 ? undefined : null, () => null),
+    // Today's mHelp jobs, for the Operations board. A schedule that cannot be read is named there, never taken as "no jobs".
+    readSchedule().catch(() => null),
   ]);
-  return {board: boardCount(), holidays, cases, manager, fixHolds: fix, desk, replies};
+  return {board: boardCount(), holidays, cases, manager, fixHolds: fix, desk, replies, schedule};
 }

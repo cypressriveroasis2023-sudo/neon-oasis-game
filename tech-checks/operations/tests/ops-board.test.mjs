@@ -1,0 +1,68 @@
+// The Operations board (28 Dec 2026): every piece of work today in four columns. Synthetic facts only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+const out = await build({entryPoints: [new URL('../src/opsBoard.ts', import.meta.url).pathname], bundle: true, format: 'esm', write: false, platform: 'neutral', logLevel: 'silent'});
+const {opsBoard} = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
+const NOW = Date.parse('2026-12-28T16:00:00Z'); // 10:00 AM Central
+const H = 36e5;
+const tech = (id, name, extra = {}) => ({id, name, test: false, ready: true, inspection: {done: true, at: '2026-12-28T13:30:00Z', truck: true, trailer: 'not_taking'}, stockCheck: {state: 'done', at: null}, units: [], sims: [], stock: [], ...extra});
+const job = (id, extra) => ({id, start: NOW + H, end: NOW + 2 * H, allDay: false, tech: 'Riley Fixture', site: 'Yard ' + id, customer: null, job: 'Service', stage: 'scheduled', what: 'Swap camera', place: null, ticket: '100' + id, ...extra});
+const board = units => ({at: NOW, official: true, down: units.length, issues: 0, unknown: 0, up: 9, downUnits: units});
+const col = (b, id) => b.cards.find(c => c.id === id)?.col;
+
+test('mHelp jobs go by their time and stage', () => {
+  const b = opsBoard({board: board([]), schedule: {day: '2026-12-28', readAt: NOW, lastAttemptAt: NOW, lastReason: null, jobs: [
+    job('1'), job('2', {start: NOW - H, end: NOW + H}), job('3', {stage: 'done'}), job('4', {stage: 'return'}), job('5', {start: NOW - 3 * H, end: NOW - H}),
+    job('6', {tech: null}), job('7', {stage: 'withdrawn'})]}}, NOW);
+  assert.equal(col(b, 'job:1'), 'ready');
+  assert.equal(col(b, 'job:2'), 'doing');
+  assert.equal(col(b, 'job:3'), 'done');
+  assert.equal(col(b, 'job:4'), 'waiting');
+  assert.equal(col(b, 'job:5'), 'doing');
+  assert.equal(b.cards.find(c => c.id === 'job:5').late, true);
+  assert.equal(b.cards.find(c => c.id === 'job:6').owner, 'Dispatch');
+  assert.equal(col(b, 'job:7'), undefined);
+});
+test('a down unit goes by what COS already did for it', () => {
+  const b = opsBoard({board: board([{name: 'Sniper 9', site: 'Yard', seen: NOW - 5 * H, why: 'Router off too: power or SIM'}, {name: 'Spotter 8', site: '', seen: NOW - H}, {name: 'Ranger 7', site: '', seen: 0}]),
+    done: {'Spotter 8': [{k: 'ticket', tone: 'open', text: 'Service call #23172 open in mHelp'}], 'Ranger 7': [{k: 'email', tone: 'done', text: 'Customer emailed 9:52 AM'}]}}, NOW);
+  const sniper = b.cards.find(c => c.id === 'down:Sniper 9');
+  assert.equal(sniper.col, 'ready'); assert.equal(sniper.owner, 'IT'); assert.equal(sniper.late, true); assert.match(sniper.next, /power or SIM/);
+  assert.equal(col(b, 'down:Spotter 8'), 'doing');
+  assert.equal(b.cards.find(c => c.id === 'down:Spotter 8').owner, 'Service');
+  assert.equal(col(b, 'down:Ranger 7'), 'waiting');
+});
+test('only decisions are marked for the manager', () => {
+  const b = opsBoard({board: board([]), desk: {jobs: [
+    {id: 'j1', tech: 'Victor Fixture', title: 'Fix SS 3', unit: '', status: 'open', helpOpen: {need_text: 'Which router?'}, today: null, missed: false, do_today: 'Swap it'},
+    {id: 'j2', tech: 'Victor Fixture', title: 'Fix SS 4', unit: '', status: 'open', helpOpen: null, today: null, missed: false, do_today: 'Swap it'}],
+    pos: [{id: 'p1', who: 'Victor Fixture', vendor: 'Home Depot', what: 'Cable', amount_limit: 40, status: 'asked'}]},
+    cases: [{id: 'c1', title: 'Theft', status: 'needs_input', question: 'Which gate?'}, {id: 'c2', title: 'Box', status: 'running', stage: 'Pulling clips', progress: 40}]}, NOW);
+  assert.deepEqual(b.cards.filter(c => c.you).map(c => c.id).sort(), ['case:c1', 'desk:j1', 'po:p1']);
+  assert.equal(b.you, 3);
+  assert.equal(col(b, 'desk:j2'), 'ready');
+  assert.equal(b.cards.find(c => c.id === 'case:c2').owner, 'COS');
+});
+test('trucks and handoffs; test accounts never appear', () => {
+  const m = {techs: [tech('a', 'Avery Fixture'), tech('r', 'Riley Fixture', {ready: false, inspection: {done: false, at: null, truck: false, trailer: 'not_done'}}), tech('t', 'Test Service', {test: true, ready: false})],
+    exchanges: [{id: 'x1', state: 'awaiting_service', from: 'IT', to: 'Riley Fixture', at: new Date(NOW - 3 * H).toISOString(), items: ['Sniper 332']}, {id: 'x2', state: 'awaiting_service', from: 'IT', to: 'Test Service', at: null, items: ['Sniper 1']}],
+    gaps: {late: [], returns: [{unit: 'Spotter 250', from: 'Riley Fixture', hours: 30}], noHandoff: [], selftest: null}};
+  const b = opsBoard({board: board([]), manager: m}, NOW);
+  assert.equal(col(b, 'truck:a'), 'done');
+  assert.equal(col(b, 'truck:r'), 'ready');
+  assert.equal(col(b, 'truck:t'), undefined);
+  assert.equal(col(b, 'hand:x1'), 'waiting');
+  assert.equal(b.cards.find(c => c.id === 'hand:x1').late, true);
+  assert.equal(col(b, 'hand:x2'), undefined);
+  assert.equal(col(b, 'ret:Spotter 250'), 'ready');
+});
+test('a source that could not be read is named, never taken as no work', () => {
+  const b = opsBoard({board: null, schedule: null, desk: null, manager: null, cases: null, replies: null}, NOW);
+  assert.equal(b.cards.length, 0);
+  assert.equal(b.unread.length, 6);
+});
+test('late cards come first in their column', () => {
+  const b = opsBoard({board: board([{name: 'A 1', site: '', seen: NOW - H}, {name: 'B 2', site: '', seen: NOW - 6 * H}])}, NOW);
+  assert.deepEqual(b.cols.ready.map(c => c.id), ['down:B 2', 'down:A 1']);
+});
