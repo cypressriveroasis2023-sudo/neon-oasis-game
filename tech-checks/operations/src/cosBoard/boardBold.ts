@@ -129,7 +129,7 @@ const TILE = (size: number, radius: number) => `content:"";flex:none;display:inl
   background:var(--icu) center/60% no-repeat,linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
   box-shadow:0 5px 14px -4px color-mix(in srgb,var(--tone) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.45);-webkit-mask:none;mask:none;opacity:1`;
 const TABS: Array<[string, string, string]> = [
-  ['tabBoard', 'board', '#7fb0ff'], ['tabMap', 'map', '#b18cff'], ['tabCams', 'cam', '#4f9dff'], ['tabDown', 'bell', '#ff9b50'],
+  ['tabBoard', 'board', '#7fb0ff'], ['tabSites', 'pin', '#34d399'], ['tabMap', 'map', '#b18cff'], ['tabCams', 'cam', '#4f9dff'], ['tabDown', 'bell', '#ff9b50'],
   ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabSched', 'cal', '#a78bfa'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#9aa7bd'],
   ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#7d8bff'],
   // 13 Dec 2026 (James's screenshot: the Footage tab had an empty icon tile)
