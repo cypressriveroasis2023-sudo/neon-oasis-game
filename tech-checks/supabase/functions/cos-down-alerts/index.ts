@@ -116,6 +116,11 @@ Deno.serve(async request => {
       if (!r.error && Array.isArray(r.data)) actions.approvals = r.data;
     } catch { /* no approval list */ }
     (data as Record<string, unknown>).actions = actions;
+    // Up / down history per camera (29 Dec 2026, James: "Yes"; cos_outage_history_v1). An extra: left out if it cannot be read.
+    try {
+      const r = await db.rpc('cos_outage_history_v1', { p_days: 30 });
+      if (!r.error && r.data && typeof r.data === 'object') (data as Record<string, unknown>).history = r.data;
+    } catch { /* alerts without history */ }
   }
   return reply(request, data);
 });

@@ -17,6 +17,9 @@ export type SiteUnit = {
   /** What COS has already done, one short line each. */
   done?: string[];
   pin?: boolean;
+  /** Drops in the last 7 days from COS's up / down history, and the history's one line ("" when none was read). */
+  drops7?: number;
+  history?: string;
 };
 export type Site = {
   key: string; name: string; units: SiteUnit[]; stands: number;
@@ -27,6 +30,8 @@ export type Site = {
   downSince: number;
   /** A unit on this site the map can show, or "". */
   pinId: string;
+  /** A unit here dropped 3 or more times in the last 7 days. */
+  repeat: boolean;
 };
 
 export const NO_SITE = 'No site on record';
@@ -39,13 +44,14 @@ export function sitesOf(units: SiteUnit[]): Site[] {
     if (!u || !u.id) continue;
     const name = String(u.site || '').trim() || NO_SITE, key = siteKey(name) || NO_SITE;
     let s = by.get(key);
-    if (!s) { s = { key, name, units: [], stands: 0, counts: { down: 0, issues: 0, unknown: 0, up: 0, nm: 0 }, worst: 'nm', downSince: 0, pinId: '' }; by.set(key, s); }
+    if (!s) { s = { key, name, units: [], stands: 0, counts: { down: 0, issues: 0, unknown: 0, up: 0, nm: 0 }, worst: 'nm', downSince: 0, pinId: '', repeat: false }; by.set(key, s); }
     if (u.status === 'stand') { s.stands++; continue; }
     const st = u.status in RANK ? u.status as Site['worst'] : 'unknown';
     s.units.push(u); s.counts[st]++;
     if (RANK[st] < RANK[s.worst]) s.worst = st;
     if (st === 'down' && u.lo && (!s.downSince || u.lo < s.downSince)) s.downSince = u.lo;
     if (!s.pinId && u.pin) s.pinId = u.id;
+    if ((u.drops7 || 0) >= 3) s.repeat = true;
   }
   const out = [...by.values()].filter(s => s.units.length);
   for (const s of out) s.units.sort((a, b) => (RANK[a.status] ?? 2) - (RANK[b.status] ?? 2) || a.name.localeCompare(b.name, undefined, { numeric: true }));

@@ -34,6 +34,7 @@ import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardF
 import {trackerLinks, trackerOutcome, trackerNeedSteps, reconProblems} from './boardTrackers';
 import {sitesOf, siteCountLine, sitesTally, siteMatches, NO_SITE, type Site, type SiteUnit} from './boardSites';
 import {parseActions, unitDone, approvalFor, priorApproval, shortDay, HOW_WORD, ticketKind} from './boardActions';
+import {parseHistory, unitHistory, historyLine, span, squashUnit as squashHist} from './boardHistory';
 import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, staleWords, currentBoardAlerts, avigilonEvidence} from './boardDown';
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
@@ -2012,6 +2013,32 @@ function fold(box, title, line, id=box?.id){
   for(const k of [...box.childNodes]) if(k!==h3) d.append(k);
   return d;
 }
+/* Up / down history (James, 28 Dec 2026: "when they are up and down"; 29 Dec 6:32 AM: "Yes"). COS's own record of each
+   camera's firm drops, from cos_outage_history_v1 through cos-down-alerts. Owner and IT only (the server checks); nothing
+   shows until it answers. A drop is counted only on a firm reading, never on a missing one. */
+function histFor(v){
+  if(!DN.hist || !v || v.place!=="field" || v.stand || v.nm) return null;
+  const list = DN.hist.byUnit.get(squashHist(v.name)) || DN.hist.byUnit.get(squashHist(v.k)) || [];
+  return unitHistory(list, Date.now());
+}
+function histSince(){
+  const t = DN.hist && DN.hist.since; if(!t) return "";
+  return Date.now()-t < (DN.hist.days||30)*864e5 ? "Recorded since "+when(t/1000)+"." : "";
+}
+function upDownBox(v){
+  const hx = histFor(v); if(!hx) return null;
+  const rows = hx.drops.slice(0,12).map(d=>{
+    const len = span(d.up-d.down);
+    const from = (d.before ? "Down before COS started recording, seen " : "Down ")+when(d.down/1000);
+    const to = d.open ? "still down ("+len+" so far)" : d.lost ? "no reading after "+when(d.up/1000)+" (not confirmed back up)" : "back up "+when(d.up/1000)+" · "+len;
+    return h("li",{class:"ud-row"+(d.open?" open":"")},h("b",{text:from}),h("span",{text:to}),d.cameras>1 ? h("small",{text:d.cameras+" camera outages together"}) : null);
+  });
+  const box = h("div",{class:"box",id:"cardUpDown"},h("h3",{text:"Up / down history"}),
+    hx.repeat ? h("p",{class:"ud-flag",text:"Keeps dropping: "+hx.drops7+" drops in 7 days. Look at power, the router or the cable before the next visit."}) : null,
+    rows.length ? h("ul",{class:"ud-list"},...rows) : h("p",{class:"note",text:"No drops recorded in the last 30 days."}),
+    h("p",{class:"note",text:[histSince(),"A drop counts only when COS is sure: two missed checks in a row with Star4Live offline (Sniper / CAM V: a confirmed outage). A missing reading is never a drop. Down starts at the last minute COS saw the camera answer."].filter(Boolean).join(" ")}));
+  return fold(box,"Up / down history",historyLine(hx),"cardUpDown");
+}
 /* Customer approval (James, 28 Dec 2026 7:51 PM CT): a 110 V unit is serviced only with the customer's OK, recorded here
    against the exact mHelp work order with who approved it, the date, how, and the supporting email line or call note.
    Owner and IT (the server checks). Solar units need no approval, so the box is not shown for them. */
@@ -3332,6 +3359,7 @@ function drawPanel(){
     {label:"Watchful Health",box:health},
     {label:"Details",box:fold(details,"Details",[v.place==="field" ? "Field" : "Shop",v.site,mm ? "A# "+mm.rec.id : ""].filter(Boolean).join(" · "),"cardDetails")},
     {label:"Set by hand",box:hx.length ? fold(histBox(v),"Set by hand",hx.length+" change"+(hx.length===1?"":"s")+(hx[0]?.by ? " · latest by "+hx[0].by : ""),"cardHistory") : null},
+    {label:"Up / down history",box:upDownBox(v),notice:histFor(v)?.repeat ? "Keeps dropping" : null},
     {label:"Web ports",box:u.s==="v" && v.ip && IPV4.test(v.ip)
       ? fold(h("div",{class:"box",id:"cardPorts"},webPorts(v.ip)),"Web ports",v.ip) : null}
   ].filter(s=>s.box || s.unavailable);
@@ -5902,7 +5930,7 @@ function schedBox(v){
   boldPaint(el,"Schedule",sum);
   return el;
 }
-const DN = { view:null, at:0, more:false, desk:null, disposed:false, actions:null, actKey:"" };
+const DN = { view:null, at:0, more:false, desk:null, disposed:false, actions:null, actKey:"", hist:null };
 cleanups.push(()=>{ DN.disposed=true; DN.desk?.dispose(); });
 async function loadDown(){
   if(!hooks || typeof hooks.loadDown!=="function") return;
@@ -5914,7 +5942,10 @@ async function loadDown(){
     DN.view = downView(r.data, Date.now()); DN.at = Date.now();
     /* What COS has already done for each unit (28 Dec 2026): redraw the board's cards only when it changed. */
     DN.actions = parseActions(r.data && r.data.actions);
-    const actKey = DN.actions ? JSON.stringify([DN.actions, DN.view.restarts]) : "";
+    /* Up / down history (29 Dec 2026): redraw only when it changed. */
+    const hraw = r.data && r.data.history;
+    DN.hist = parseHistory(hraw);
+    const actKey = (DN.actions ? JSON.stringify([DN.actions, DN.view.restarts]) : "")+"|"+(hraw ? JSON.stringify(hraw.outages||[]) : "");
     if(actKey !== DN.actKey){ DN.actKey = actKey; if(S.meta && S.vmap && S.view!=="down") render(); if(S.openId) drawPanel(); }
     const t=$("tabDown"); t.hidden=false;
     updateDownBadge(S.meta && S.vmap ? allViews() : null);
@@ -6043,7 +6074,7 @@ function camItems(){
    All in one?"; chose A: Sites first). One card per location, from the board's own units and states, so a site never
    says something the board does not: a missing or old reading stays No reading, a router online is never a camera up,
    and "down since" is the unit's last real answer. */
-const SITE_F = [["need","Needs attention"],["all","All sites"]];
+const SITE_F = [["need","Needs attention"],["drops","Keeps dropping"],["all","All sites"]];
 const SITE_DOT = {down:"bad",issues:"warn",unknown:"unk",up:"ok",nm:"unk"};
 const SITE_WORD = {down:"Down",issues:"Camera issues",unknown:"No reading",up:"Up",nm:"Not monitored"};
 function siteRows(){
@@ -6052,7 +6083,9 @@ function siteRows(){
     let done = []; try{ done = doneFor(v).map(d=>d.text); }catch(_){}
     let pin = false; try{ pin = !!pinOf(v); }catch(_){}
     const status = v.stand ? "stand" : v.nm ? "nm" : (v.fs || v.status || "unknown");
-    return {id:v.id, name:v.name, site:v.site||"", status, side:v.side||"", lo:(v.u && v.u.lo ? v.u.lo*1000 : 0), router:r, done, pin};
+    let hx = null; try{ hx = histFor(v); }catch(_){}
+    return {id:v.id, name:v.name, site:v.site||"", status, side:v.side||"", lo:(v.u && v.u.lo ? v.u.lo*1000 : 0), router:r, done, pin,
+      drops7:hx ? hx.drops7 : 0, history:hx && hx.drops30 ? historyLine(hx) : ""};
   });
 }
 function drawSites(){
@@ -6063,22 +6096,25 @@ function drawSites(){
     h("b",{text: t.down ? t.down+" site"+(t.down===1?"":"s")+" with a unit down" : "No site has a unit down"}),
     h("span",{text:[t.issues ? t.issues+" with camera issues" : "", t.unknown ? t.unknown+" with no reading" : "", t.allUp+" all up", t.sites+" sites in the field"].filter(Boolean).join(" · ")})));
   const need = s => s.worst!=="up" && s.worst!=="nm";
-  $("siteChips").replaceChildren(...SITE_F.map(([k,label])=>h("button",{class:"chip",type:"button","aria-pressed":String(f===k),onclick:()=>{ S.siteF=k; drawSites(); }},label+" "+(k==="need" ? all.filter(need).length : all.length))));
-  const rows = all.filter(s=>(f==="all" || need(s)) && siteMatches(s,q));
-  $("siteCount").textContent = rows.length+" site"+(rows.length===1?"":"s")+(f==="need"?" need attention":"")+(q.trim()?" · matching “"+q.trim()+"”":"");
-  $("siteList").replaceChildren(...(rows.length ? rows.slice(0,300).map(siteCard) : [h("div",{class:"empty",text: f==="need" && !q.trim() ? "Every site's units are up." : "Nothing matches."})]));
+  const keep = s => f==="all" || (f==="drops" ? s.repeat : need(s));
+  $("siteChips").replaceChildren(...SITE_F.filter(([k])=>k!=="drops" || DN.hist).map(([k,label])=>h("button",{class:"chip",type:"button","aria-pressed":String(f===k),onclick:()=>{ S.siteF=k; drawSites(); }},label+" "+(k==="need" ? all.filter(need).length : k==="drops" ? all.filter(s=>s.repeat).length : all.length))));
+  const rows = all.filter(s=>keep(s) && siteMatches(s,q));
+  $("siteCount").textContent = rows.length+" site"+(rows.length===1?"":"s")+(f==="need"?" need attention":f==="drops"?" with a unit that keeps dropping":"")+(q.trim()?" · matching “"+q.trim()+"”":"");
+  $("siteList").replaceChildren(...(rows.length ? rows.slice(0,300).map(siteCard) : [h("div",{class:"empty",text: f==="need" && !q.trim() ? "Every site's units are up." : f==="drops" && !q.trim() ? "No unit dropped 3 or more times in the last 7 days." : "Nothing matches."})]));
   $("siteNote").textContent = "Each site shows the same reading as the board"+(S.devAt ? " (camera list read "+when(S.devAt)+")" : "")+". A missing or old reading shows No reading, never Down. A router online does not prove the cameras work. Tap a unit to open its card.";
 }
 function siteCard(s){
   const head = h("div",{class:"sitetop"},
     h("span",{class:"sitedot "+SITE_DOT[s.worst]}),
     h("div",{class:"sitettl"},h("b",{text:s.name}),h("small",{text:siteCountLine(s)})),
+    s.repeat ? h("span",{class:"siterep",text:"Keeps dropping"}) : null,
     s.pinId ? h("button",{class:"lk",type:"button",onclick:()=>{ const v=S.vmap && S.vmap[s.pinId]; if(v) showOnMap(v); }},"Map") : null);
   const since = s.worst==="down" ? h("p",{class:"sitesince",text: s.downSince ? "Down since about "+when(s.downSince/1000)+" (last answer)" : "Down; no answer on record"}) : null;
   const units = s.units.map(u=>h("button",{class:"siteu s-"+u.status,type:"button",onclick:()=>openUnit(u.id)},
     h("span",{class:"sitedot "+(SITE_DOT[u.status]||"unk")}),
     h("span",{class:"sun"},h("b",{text:u.name}),
       h("small",{text:[SITE_WORD[u.status]||"No reading", u.side ? u.side.replace("/"," of ")+" cameras answering" : "", u.router==="on" ? "router up" : u.router==="off" ? "router down" : "", (u.status==="down"||u.status==="issues") && u.lo ? "last answer "+when(u.lo/1000) : ""].filter(Boolean).join(" · ")}),
+      u.history ? h("small",{class:"shist"+((u.drops7||0)>=3?" rep":""),text:u.history}) : null,
       ...(u.done||[]).slice(0,2).map(d=>h("small",{class:"sdone",text:d})))));
   return h("div",{class:"sitecard w-"+s.worst+(s.name===NO_SITE?" nosite":"")},head,since,h("div",{class:"siteus"},...units));
 }

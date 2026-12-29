@@ -123,7 +123,10 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 .sitesince{margin:8px 0 0;font-size:13px;color:#ffb4b4}
 .siteus{display:flex;flex-direction:column;gap:4px;margin-top:8px}
 .siteu{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;padding:7px 8px;border-radius:9px;border:1px solid transparent;background:rgba(255,255,255,.03);color:inherit;font:inherit;cursor:pointer}
-.siteu:hover,.siteu:focus-visible{border-color:var(--cos-lux-faint)}.siteu .sun{min-width:0}.siteu .sun b{display:block;font-size:14px;color:#fff}.siteu .sun small{display:block;font-size:12px;color:var(--tx2);overflow-wrap:anywhere}.siteu .sun small.sdone{color:#bfeacb}
+.siteu:hover,.siteu:focus-visible{border-color:var(--cos-lux-faint)}.siteu .sun{min-width:0}.siteu .sun b{display:block;font-size:14px;color:#fff}.siteu .sun small{display:block;font-size:12px;color:var(--tx2);overflow-wrap:anywhere}.siteu .sun small.sdone{color:#bfeacb}.siteu .sun small.shist{color:#c9d6ea}.siteu .sun small.shist.rep{color:#ffd28a}
+.siterep{flex:none;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(237,194,123,.16);color:#ffd28a;border:1px solid rgba(237,194,123,.45)}
+.ud-flag{margin:0 0 10px;padding:8px 10px;border-radius:8px;background:rgba(237,194,123,.12);border:1px solid rgba(237,194,123,.4);color:#ffd28a;font-size:13px}
+.ud-list{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:6px}.ud-row{display:grid;gap:2px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07)}.ud-row b{font-size:13px;color:#fff}.ud-row span{font-size:13px;color:var(--tx2)}.ud-row small{font-size:12px;color:var(--tx2)}.ud-row.open{border-color:rgba(227,38,45,.5)}.ud-row.open span{color:#ffb4b4}
 /* The card's camera lines: the address, its inside address and Copy sit on one spaced line (3 Dec 2026). */
 #cosb #panel .cam div span.camaddr,#cosb #panel .cam div span.camlinks{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px}
 #cosb #panel .cam div span.camaddr small{color:var(--cos-mute);font-size:12.5px}

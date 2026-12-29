@@ -215,3 +215,38 @@ test('110 V card: record the customer approval against the work order; solar car
   if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('.diag .apbox')?.scrollIntoView({block: 'center'}));
     await page.screenshot({path: process.env.SHOT_DIR + '/approval-saved-' + test.info().project.name + '.png'}); }
 });
+
+test('Up / down history: the card lists each drop, Sites flags a unit that keeps dropping', async ({page}) => {
+  const downRows = [unit('SOLAR SPOTTER 050', {state: 'RED', online: 0, offline: 1, cameraList: [{name: 'SOLAR SPOTTER 050 / Cam 1', status: 'offline', atSite: true}]}), unit('SOLAR SPOTTER 002'), unit('SPOTTER 307')];
+  const {app} = await mountFleet(page, false, {cameraStatus: {...report, units: downRows, counts: countUnits(downRows)}, advancingClock: true});
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const o = (unit, down, up, how = up ? 'back_up' : null) => ({unit, camera: 1, name: unit, source: 'camera', down: t(down), seen: t(down - 2), up: up === null ? null : t(up), how, before: false});
+  const history = {since: t(60 * 24 * 40), at: t(0), days: 30, outages: [o('SOLARSPOTTER 050', 841, null), o('SOLARSPOTTER 050', 60 * 24 * 2, 60 * 24 * 2 - 90),
+    o('SOLARSPOTTER 050', 60 * 24 * 4, 60 * 24 * 4 - 30), o('SOLARSPOTTER 002', 60 * 24 * 10, 60 * 24 * 10 - 20)]};
+  await page.route('**/functions/v1/cos-down-alerts', r => r.request().method() === 'OPTIONS' ? r.fulfill({status: 204, headers: cors})
+    : r.fulfill({status: 200, headers: cors, json: {...answer, actions: {emails: [], tickets: [], ticketsKnown: true, ticketChecked: {}}, history}}));
+  await page.route('**/functions/v1/cos-alert-mail', r => r.abort());
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await page.clock.fastForward(125000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabDown').hidden), {timeout: 15000}).toBe(true);
+  await inBoard(host, root => [...root.querySelectorAll('#list .row')].find(r => /050/.test(r.querySelector('.name')?.textContent || '')).click());
+  const tile = () => inBoard(host, root => [...root.querySelectorAll('button')].find(b => /^Up \/ down history/.test(b.textContent || ''))?.textContent || '');
+  await expect.poll(tile, {timeout: 15000}).toMatch(/Keeps dropping/);
+  await inBoard(host, root => [...root.querySelectorAll('button')].find(b => /^Up \/ down history/.test(b.textContent || '')).click());
+  const rows = () => inBoard(host, root => [...root.querySelectorAll('#cardUpDown .ud-row')].map(r => r.textContent));
+  await expect.poll(rows).toHaveLength(3);
+  const got = await rows();
+  expect(got[0]).toMatch(/still down/);
+  expect(got[1]).toMatch(/back up .+ · 1 h 30 min/);
+  expect(await inBoard(host, root => root.querySelector('#cardUpDown .ud-flag')?.textContent || '')).toMatch(/^Keeps dropping: 3 drops in 7 days/);
+  expect(await inBoard(host, root => root.querySelector('#cardUpDown summary .fl')?.textContent || '')).toMatch(/^3 drops in 7 days · 3 in 30 days · down 16 h( \d+ min)? in all$/);
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('#cardUpDown')?.scrollIntoView({block: 'center'}));
+    await page.screenshot({path: process.env.SHOT_DIR + '/updown-card-' + test.info().project.name + '.png'}); }
+  // Sites: the site is flagged, the unit row carries its history line, and Keeps dropping lists it.
+  await inBoard(host, root => root.querySelector('.panel .close')?.click());
+  await inBoard(host, root => root.getElementById('tabSites').click());
+  await inBoard(host, root => [...root.querySelectorAll('#siteChips .chip')].find(c => /^Keeps dropping/.test(c.textContent)).click());
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#siteList .sitecard')].map(c => c.querySelector('.siterep')?.textContent + '|' + [...c.querySelectorAll('.shist')].map(s => s.textContent).join(',')))).toEqual([expect.stringMatching(/^Keeps dropping\|3 drops in 7 days · 3 in 30 days · down 16 h( \d+ min)? in all,1 drop in 30 days · down 20 min in all$/)]);
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/updown-sites-' + test.info().project.name + '.png'});
+});
