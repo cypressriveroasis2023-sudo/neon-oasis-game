@@ -383,6 +383,11 @@ function managerShelf(data, paths) {
       const photo = typeof row.photo === 'string' && /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f]{64}\.jpg$/i.test(row.photo) ? row.photo : '';
       if (photo) paths.add(photo);
       return { key:managerText(row.key, 120), type:row.type, tag:managerText(row.tag, 40), by:managerText(row.tested_by, 80) || 'IT', at:managerTime(row.tested_at), photo };
+    }).filter(row => row.tag),
+    // On the rack but still needs something (29 Dec 2026). Null until the database keeps that list.
+    waiting:!Array.isArray(data.waiting) ? null : data.waiting.slice(0, 200).filter(row => row && MANAGER_TRUCK_TYPES.includes(row.type)).map(row => {
+      const needs = (Array.isArray(row.needs) ? row.needs : []).map(n => managerText(n, 40)).filter(n => n && n !== 'Something else'), note = managerText(row.note, 200);
+      return { key:managerText(row.key, 120), type:row.type, tag:managerText(row.tag, 40), needs:needs.length ? needs.join(', ') + (note ? ': ' + note : '') : note || 'something else', by:managerText(row.by, 80) || 'IT', at:managerTime(row.at) };
     }).filter(row => row.tag) };
 }
 async function managerRead() {

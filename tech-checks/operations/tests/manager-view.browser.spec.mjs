@@ -708,6 +708,23 @@ test('the shelf has its own tab: how many of each, the shelf itself, and what we
   expect(errors).toEqual([]);
 });
 
+test('the Shelf tab lists what is not ready yet and what it needs, without counting it', async ({page}) => {
+  const fixture = {manager: manager()};
+  fixture.manager.shelf = {techs: [{id: AVERY, name: 'Avery Fixture'}, {id: RILEY, name: 'Riley Fixture'}], ready: [], waiting: [
+    {id: LINE, key: 'mhelp:253', type: 'Spotter', tag: '253', needs: ['SD card'], note: 'cameras 1 and 3', by: 'Victor Fixture', at: '2026-10-06T15:00:00Z'},
+    {id: LINE, key: 'h1', type: 'Helios', tag: '001', needs: ['Battery'], note: '', by: 'Victor Fixture', at: '2026-10-06T15:00:00Z'}]};
+  const {host, errors} = await mount(page, fixture);
+  await expect.poll(() => seen(host, 'tabShelf')).toBe(true); await inBoard(host, root => root.getElementById('tabShelf').click());
+  await expect.poll(() => textOf(host, 'mgShelfBox')).toContain('Nothing is on the shelf.');
+  expect(await inBoard(host, root => [...root.querySelectorAll('.shwait')].map(c => [c.closest('.shcol').dataset.shelf, c.querySelector('b').textContent, c.querySelector('.shneeds').textContent]))).toEqual([['Spotter', 'Spotter 253', 'Needs SD card: cameras 1 and 3']]);
+  expect(await inBoard(host, root => root.querySelector('.shkind small').textContent)).toBe('Need 2 more · 1 not ready');
+  expect(await inBoard(host, root => { const v = root.getElementById('viewShelf'); return v.scrollWidth - v.clientWidth; })).toBeLessThanOrEqual(1);
+  await page.evaluate(() => { window.asked = []; addEventListener('message', e => { if (e.data?.type === 'COS_SHELF_OPEN') { asked.push(e.data); e.source.postMessage({type: 'COS_SHELF_OPENED', ok: true}, '*'); } }); });
+  await inBoard(host, root => root.querySelector('button[aria-label="Fixed. Test Spotter 253"]').click());
+  await expect.poll(() => page.evaluate(() => window.asked)).toEqual([{unit: 'mhelp:253', act: 'test', type: 'COS_SHELF_OPEN'}]);
+  expect(errors).toEqual([]);
+});
+
 test('the manager opens on what needs him: one list, the same on the phone and the desk, and the rest one press away', async ({page}) => {
   const fixture = {manager: manager()};
   fixture.manager.shelf = {techs: [{id: AVERY, name: 'Avery Fixture'}, {id: RILEY, name: 'Riley Fixture'}], ready: []};

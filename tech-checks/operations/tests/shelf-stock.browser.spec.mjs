@@ -203,3 +203,46 @@ test('a job left half done asks everything again once the unit is taken off the 
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('techcheck:start-job', {detail: {kind: 'checkout'}})));
   await expect(form.locator('[data-check]')).toHaveCount(11); await expect(form.locator('[data-transfer-photo]')).toHaveCount(1); await expect(form.locator('[data-shelf-done]')).toHaveCount(0);
 });
+
+// James, 29 Dec 2026, from the tape on his rack: HD253 "Cams 1, 3 need SD cards". A unit that still needs something is listed, never counted.
+test('a unit that is not ready says what it needs, and leaves the list once it is fixed and tested', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: true}); await start(page);
+  await f.db.exec("insert into equipment_master values('mhelp:253','253','Spotter HD','Spotter','Spotter','Spotter 253 - SOLAR COMPATIBLE','shop',now())");
+  await page.locator('[data-sh-tile="shelf"]').click(); await box(page).getByRole('button', {name: 'Add a Spotter'}).click();
+  await box(page).getByRole('button', {name: 'Spotter 253', exact: true}).click(); await box(page).getByRole('button', {name: 'Not ready yet? Say what it needs'}).click();
+  const save = box(page).getByRole('button', {name: 'Save', exact: true}), more = box(page).getByLabel('Say more about what Spotter 253 needs');
+  await expect(save).toBeDisabled(); await box(page).getByRole('button', {name: 'Something else'}).click(); await expect(save).toBeDisabled(); await box(page).getByRole('button', {name: 'Something else'}).click();
+  await box(page).getByRole('button', {name: 'SD card', exact: true}).click(); await more.fill('cameras 1 and 3');
+  expect(await box(page).evaluate(d => d.scrollWidth <= d.clientWidth + 1)).toBe(true);
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/wait-needs.png'});
+  await save.click(); await expect(box(page)).toContainText('Spotter 253 is on the Not ready yet list.');
+  const row = box(page).locator('[data-sh-kind="Spotter"]'), wait = box(page).locator('[data-sh-wait="mhelp:253"]');
+  await expect(row).toContainText('0 of 20'); await expect(row).toContainText('Add 2 more'); await expect(wait).toContainText('Needs SD card: cameras 1 and 3'); await expect(wait).toContainText('Synthetic IT');
+  if (process.env.SHOT_DIR) { await wait.scrollIntoViewIfNeeded(); await page.screenshot({path: process.env.SHOT_DIR + '/wait-list.png'}); }
+  await wait.getByRole('button', {name: 'Change what Spotter 253 needs'}).click(); await expect(more).toHaveValue('cameras 1 and 3'); await expect(box(page).getByRole('button', {name: 'SD card', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await more.fill('camera 3'); await save.click(); await expect(wait).toContainText('Needs SD card: camera 3'); await expect(box(page).locator('[data-sh-wait]')).toHaveCount(1);
+  await wait.getByRole('button', {name: 'Fixed. Test Spotter 253'}).click(); await expect(box(page)).toContainText('It needed SD card: camera 3');
+  const tests = box(page).locator('[data-field]'), n = await tests.count(); for (let i = 0; i < n; i++) await tests.nth(i).click();
+  await box(page).getByLabel('Photo of Spotter 253').setInputFiles(png); await box(page).getByRole('button', {name: 'Put it on the shelf'}).click();
+  await expect(row).toContainText('1 of 20'); await expect(box(page).locator('[data-sh-wait]')).toHaveCount(0);
+  // Something breaks on a ready one: it stops being ready. Then off the list altogether.
+  await row.getByRole('button', {name: 'Take off'}).click(); await row.getByRole('button', {name: 'It needs something fixed'}).click();
+  await box(page).getByRole('button', {name: 'Battery', exact: true}).click(); await save.click(); await expect(row).toContainText('0 of 20'); await expect(wait).toContainText('Needs Battery');
+  await wait.getByRole('button', {name: 'Change what Spotter 253 needs'}).click(); await box(page).getByRole('button', {name: 'Take it off this list'}).click(); await expect(box(page)).toContainText('is off the Not ready yet list'); await expect(wait).toHaveCount(0);
+  expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
+});
+test('the not-ready list keeps Service out, wants a reason, and forgets a unit that went out', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: true});
+  const as = async (who, sql) => { await f.db.exec('reset role'); await f.db.query("select set_config('test.actor',$1,false)", [who]); await f.db.exec('set role authenticated'); try { return (await f.db.query(sql)).rows; } finally { await f.db.exec('reset role'); } };
+  await expect(as(SERVICE, `select public.shelf_wait_v1('sniper:001','["Battery"]','')`)).rejects.toThrow(/Only IT/);
+  await expect(as(OWNER, `select public.shelf_wait_v1('sniper:001','[]',' ')`)).rejects.toThrow(/Tap what it needs/);
+  await expect(as(OWNER, 'select * from app_private.shelf_waiting')).rejects.toThrow(/permission denied/);
+  const r = (await as(OWNER, `select public.shelf_wait_v1('sniper:001','["Modem or router"]','2-port') s`))[0].s; expect(r.waiting.map(w => [w.tag, w.needs, w.note])).toEqual([['001', ['Modem or router'], '2-port']]);
+  await f.db.exec(`insert into app_private.techcheck_transfers(id,it_actor,service_actor,it_name,service_name,manifest,state,purpose,purpose_revision,created_at) values (gen_random_uuid(),'${OWNER}','${SERVICE}','O','S','[{"equipment_key":"sniper:001"}]','returned_review','truck_replenishment',1,now()+interval '1 minute')`);
+  expect((await as(OWNER, 'select public.shelf_v1() s'))[0].s.waiting).toEqual([]);
+});
+test('before the database keeps that list, the shelf is as it was', async ({page}) => {
+  f = await mountTransfers(page, {role: 'it', shelfStock: 'nolist'}); await start(page);
+  await page.locator('[data-sh-tile="shelf"]').click(); await box(page).getByRole('button', {name: 'Add a Sniper'}).click(); await box(page).getByRole('button', {name: 'Sniper 001', exact: true}).click();
+  await expect(box(page)).toContainText('Test Sniper 001'); await expect(box(page).getByRole('button', {name: /Not ready yet/})).toHaveCount(0);
+});

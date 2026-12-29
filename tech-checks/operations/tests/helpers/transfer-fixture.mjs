@@ -110,6 +110,11 @@ end $f$;
  }
  // The solar question and the shelf's answers for a job (28 Dec 2026). 'before': the database as it was without them.
  if(shelfStock&&shelfStock!=='before')await db.exec(await readFile(root+'database-maintenance/techcheck-shelf-solar-once-v1.sql','utf8'));
+ // What a unit on the rack still needs (29 Dec 2026). 'nolist': the database before that list.
+ if(shelfStock===true){
+  if(!newSnipers)await db.exec('create view app_private.techcheck_units as select * from public.equipment_master');
+  await db.exec(await readFile(root+'database-maintenance/techcheck-shelf-waiting-v1.sql','utf8'));
+ }
  // Handoff notices (26 Dec 2026) are their own release: without them the home's "seen" call finds no function and says nothing.
  if(handoffNotices){
   await db.exec(`create table auth.users(id uuid primary key);insert into auth.users select user_id from profiles;
@@ -153,7 +158,7 @@ end $f$;
   const {name,args}=req.postDataJSON();calls.push({name,args});
   if(name==='techcheck_transfer_readiness_v1'&&readinessDelay)await new Promise(resolve=>setTimeout(resolve,readinessDelay));
   if(name==='techcheck_transfer_context_v1'&&rollout==='read-cache-missing')return route.fulfill({json:{error:{code:'PGRST202',message:'Synthetic missing schema cache'}}});
-  if(!['techcheck_checkout_sim_policy_v1','techcheck_transfer_readiness_v1','techcheck_transfer_context_v1','submit_techcheck_transfer_v1','submit_techcheck_transfer_v2','classify_techcheck_transfer_purpose_v1','owner_resolve_techcheck_transfer_v1','sim_drawer_v1','techcheck_repairs_v1','techcheck_repair_done_v1','techcheck_notice_seen_v1','techcheck_my_phone_v1','techcheck_my_phone_set_v1','shelf_v1','shelf_put_v1','shelf_send_v1','shelf_remove_v1'].includes(name)){unexpected.push(name);return route.abort();}
+  if(!['techcheck_checkout_sim_policy_v1','techcheck_transfer_readiness_v1','techcheck_transfer_context_v1','submit_techcheck_transfer_v1','submit_techcheck_transfer_v2','classify_techcheck_transfer_purpose_v1','owner_resolve_techcheck_transfer_v1','sim_drawer_v1','techcheck_repairs_v1','techcheck_repair_done_v1','techcheck_notice_seen_v1','techcheck_my_phone_v1','techcheck_my_phone_set_v1','shelf_v1','shelf_put_v1','shelf_send_v1','shelf_remove_v1','shelf_wait_v1','shelf_wait_done_v1'].includes(name)){unexpected.push(name);return route.abort();}
   try{const rows=await run(req.headers()['x-actor'],`select public.${name}(${Object.keys(args).map((k,i)=>k+'=> $'+(i+1)).join(',')}) result`,Object.values(args));return route.fulfill({json:{data:rows.rows[0].result}});}catch(e){return route.fulfill({json:{error:{message:e.message,code:e.code==='42883'?'PGRST202':e.code}}});}
  }
  if(url.pathname==='/synthetic/storage'){
