@@ -35,5 +35,12 @@ insert into public.camera_devices values(10,'active','8.8.8.8');
     await db.exec(modify);assert.equal((await select()).length,0,modify);
     await db.exec(restore);assert.equal((await select()).length,1,restore);
   }
+  const unit=async u=>(await db.query('select * from public.cos_av_wep_unit_v1($1)',[u])).rows;
+  const one=await unit('synthetic-unit');assert.equal(one.length,1);assert.deepEqual([one[0].product_id,Number(one[0].camera_device_id),Number(one[0].connection_revision)],['1234',10,1]);
+  assert.equal((await unit('OTHER UNIT')).length,0);assert.equal((await unit('')).length,0);
+  await db.exec("insert into app_private.cos_av_watch_field_v1 values('5678',12,1,'Synthetic Unit','9.9.9.9',now())");
+  assert.equal((await unit('SYNTHETIC UNIT')).length,0,'two rows for one unit is never a guess');
+  const ug=(await db.query("select has_function_privilege('authenticated','public.cos_av_wep_unit_v1(text)','EXECUTE') as auth,has_function_privilege('service_role','public.cos_av_wep_unit_v1(text)','EXECUTE') as service")).rows[0];
+  assert.deepEqual(ug,{auth:false,service:true});
  }finally{await db.close();}
 });

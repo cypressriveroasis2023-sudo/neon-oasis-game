@@ -1,4 +1,4 @@
--- DRAFT: exact single-recorder WEP target lookup. No recorder traffic or data mutations.
+-- Exact single-recorder WEP target lookup (and unit-name helper). No recorder traffic or data mutations. Read only.
 -- Apply only after review and before the gated preflight action is released.
 create or replace function public.cos_av_wep_target_v1(p_product_id text,p_camera_device_id bigint,p_connection_revision bigint)
 returns table(product_id text,device_id bigint,revision bigint,unit_key text,host_ip text,endpoint_port integer,endpoint_checked_at timestamptz,inhand_checked_at timestamptz)
@@ -24,3 +24,18 @@ language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.cos_av_wep_target_v1(text,bigint,bigint) from public,anon,authenticated;
 grant execute on function public.cos_av_wep_target_v1(text,bigint,bigint) to service_role;
+
+-- The card asks by unit name; this gives the exact key the target lookup above needs, or nothing.
+-- Exactly one current Field Avigilon row for the unit (letters and digits compared), never a guess.
+create or replace function public.cos_av_wep_unit_v1(p_unit text)
+returns table(product_id text,camera_device_id bigint,connection_revision bigint)
+language sql stable security definer set search_path='' as $$
+ with m as (
+  select f.product_id,f.id,f.revision from app_private.cos_av_watch_field_v1 f
+  where length(coalesce(p_unit,''))between 3 and 40
+    and upper(regexp_replace(f.unit_key,'[^A-Za-z0-9]','','g'))=upper(regexp_replace(p_unit,'[^A-Za-z0-9]','','g')))
+ select product_id,id,revision from m where (select count(*) from m)=1;
+$$;
+revoke all on function public.cos_av_wep_unit_v1(text) from public,anon,authenticated;
+grant execute on function public.cos_av_wep_unit_v1(text) to service_role;
+-- Rollback: drop function if exists public.cos_av_wep_unit_v1(text); drop function if exists public.cos_av_wep_target_v1(text,bigint,bigint);

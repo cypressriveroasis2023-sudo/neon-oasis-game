@@ -1,0 +1,126 @@
+// @ts-nocheck
+/* Recorder video on the unit card, through the Avigilon Web Endpoint (James, 30 Dec 2026: "A" = build it into COS for
+   Sniper 166 only). Each camera: its state, how far back it has recorded, a picture now, 6 seconds of live video and a
+   recorded clip from a chosen time; and the recorder's events of the last 24 hours. It draws only. The reads go through
+   hooks.wep (Tech Check cos-camera-wall, action "wep": sign in, read, sign out, over the recorder's COS-signed certificate).
+   Nothing is read until the section is opened, one request at a time (the recorder is on a cellular line), and the
+   pictures and clips live only on this phone. Nothing here changes a recorder, a camera or monitoring. */
+import {wepCardUnit} from '../avigilonWep';
+
+export const WEP_CSS = `
+.wep .wep-note{margin:2px 0 8px;font-size:13px;opacity:.82;line-height:1.4}
+.wep .wep-cam{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);margin-bottom:10px}
+.wep .wep-top{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.wep .wep-name{font-weight:800;color:#ffffff}
+.wep .wep-state{font-size:12px;font-weight:800;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.08);color:#c9d3e0}
+.wep .wep-state.ok{background:rgba(46,204,113,.18);color:#5fdc93}.wep .wep-state.bad{background:rgba(231,76,60,.2);color:#ff8a7d}
+.wep .wep-rec{font-size:13px;opacity:.85;margin:3px 0 8px}
+.wep .wep-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.wep .wep-row button{min-height:40px;padding:8px 14px;border-radius:10px;border:1px solid rgba(74,134,255,.45);background:rgba(74,134,255,.14);color:#ffffff;font:inherit;font-weight:700;cursor:pointer}
+.wep .wep-row button:disabled{opacity:.5;cursor:default}
+.wep .wep-row input,.wep .wep-row select{min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid #3d5c85;background:#0a1b33;color:#ffffff;font:inherit}
+.wep .wep-out{margin-top:8px}
+.wep .wep-out img,.wep .wep-out video{display:block;width:100%;max-height:60vh;border-radius:10px;background:#000;object-fit:contain}
+.wep .wep-cap{font-size:12.5px;opacity:.78;margin-top:4px}
+.wep .wep-msg{font-size:13.5px;color:#f2c14e;margin-top:6px}
+.wep .wep-ev{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:3px}
+.wep .wep-ev li{font-size:13.5px;font-variant-numeric:tabular-nums}
+@media (max-width:560px){ .wep .wep-row button{flex:1 1 40%} .wep .wep-row input{flex:1 1 100%} }
+`;
+
+const TZ = 'America/Chicago';
+const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-US', {timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}); };
+const day = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-US', {timeZone: TZ, month: 'short', day: 'numeric'}); };
+/* The value for a datetime-local box, one hour back, in the phone's own clock (the box reads and writes local time). */
+const localHourAgo = () => { const d = new Date(Date.now() - 3600e3); d.setSeconds(0, 0); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+
+/* The words for one camera. Pure (tested in avigilon-wep-card.test.mjs). */
+export function wepCamWords(c, now = Date.now()){
+  const ok = c.state === 'CONNECTED' && c.active;
+  const state = ok ? 'Connected' : c.state ? c.state.charAt(0) + c.state.slice(1).toLowerCase().replace(/_/g, ' ') : 'Not known';
+  const to = Date.parse(c.recordedTo || ''), recent = Number.isFinite(to) && now - to < 30 * 60000;
+  const rec = !c.recordedFrom ? 'No recording found in the last 30 days.'
+    : 'Recorded from ' + day(c.recordedFrom) + (recent ? ' to now' : ' to ' + when(c.recordedTo)) + (c.motion?.length ? ' · motion ' + c.motion.length + ' times in 24 h' : '');
+  return {ok, state, rec, recent};
+}
+
+export function makeWep(dep){
+  const {h, boldPaint, hooks} = dep;
+  const S = {unit: '', cams: null, events: null, busy: '', media: new Map(), msg: new Map(), at: new Map(), len: new Map()};
+  let redraw = null;
+  const draw = () => redraw?.();
+  const reset = unit => { for (const m of S.media.values()) if (m?.url) URL.revokeObjectURL(m.url); Object.assign(S, {unit, cams: null, events: null, busy: '', media: new Map(), msg: new Map()}); };
+  async function loadCams(force){
+    if (S.busy || (S.cams && !force)) return;
+    S.busy = 'cams'; draw();
+    S.cams = await hooks.wep.cameras(S.unit).catch(() => ({ok: false, message: 'No connection.'}));
+    S.busy = ''; draw();
+  }
+  async function media(cam, op){
+    if (S.busy) return;
+    S.busy = op + ':' + cam.id; S.msg.delete(cam.id); draw();
+    const extra = op === 'clip' ? {at: new Date(S.at.get(cam.id) || localHourAgo()).toISOString(), seconds: Number(S.len.get(cam.id) || 10)} : {};
+    const r = await hooks.wep.media(S.unit, op, cam.id, extra).catch(() => ({ok: false, message: 'No connection.'}));
+    const old = S.media.get(cam.id); if (old?.url) URL.revokeObjectURL(old.url);
+    if (r.ok) S.media.set(cam.id, {...r, op}); else { S.media.delete(cam.id); S.msg.set(cam.id, r.message); }
+    S.busy = ''; draw();
+  }
+  async function events(){
+    if (S.busy) return;
+    S.busy = 'events'; draw();
+    S.events = await hooks.wep.events(S.unit).catch(() => ({ok: false, message: 'No connection.'}));
+    S.busy = ''; draw();
+  }
+  function camBlock(c){
+    const w = wepCamWords(c), m = S.media.get(c.id), busy = S.busy.endsWith(':' + c.id), any = !!S.busy;
+    const btn = (op, label, doing) => h('button', {type: 'button', disabled: any, 'aria-busy': String(S.busy === op + ':' + c.id), onclick: () => void media(c, op)}, S.busy === op + ':' + c.id ? doing : label);
+    let out = null;
+    if (m) {
+      const cap = m.op === 'snapshot' ? 'Picture at ' + when(m.meta.at) : m.op === 'live' ? 'Live, about 6 seconds, at ' + when(m.meta.at)
+        : 'Recorded ' + when(m.meta.at) + (m.meta.seconds ? ', ' + m.meta.seconds + ' s' : '');
+      out = h('div', {class: 'wep-out'},
+        m.type.startsWith('image/') ? h('img', {src: m.url, alt: c.name + ' picture'}) : h('video', {src: m.url, controls: true, muted: true, playsinline: true, autoplay: true}),
+        h('div', {class: 'wep-cap', text: cap}),
+        m.meta.singlePicture ? h('div', {class: 'wep-msg', text: 'Only one picture came back for that time, not a moving clip. Try another time or a longer length.'}) : null);
+    }
+    return h('div', {class: 'wep-cam'},
+      h('div', {class: 'wep-top'}, h('span', {class: 'wep-name', text: c.name}), h('span', {class: 'wep-state ' + (w.ok ? 'ok' : 'bad'), text: w.state})),
+      h('div', {class: 'wep-rec', text: w.rec}),
+      h('div', {class: 'wep-row'}, btn('snapshot', 'Picture now', 'Getting picture…'), btn('live', 'Live video', 'Getting live video…')),
+      h('div', {class: 'wep-row'},
+        h('input', {type: 'datetime-local', 'aria-label': 'Recorded time for ' + c.name, value: S.at.get(c.id) || localHourAgo(), onchange: e => S.at.set(c.id, e.target.value)}),
+        h('select', {'aria-label': 'Clip length', onchange: e => S.len.set(c.id, e.target.value)},
+          ...[5, 10, 30].map(n => h('option', {value: String(n), selected: String(S.len.get(c.id) || 10) === String(n)}, n + ' s'))),
+        btn('clip', 'Play recorded', 'Getting clip…')),
+      S.msg.get(c.id) ? h('div', {class: 'wep-msg', text: S.msg.get(c.id)}) : null,
+      busy ? h('div', {class: 'wep-cap', text: 'Asking the recorder over its cellular line. This can take up to 30 seconds.'}) : null,
+      out);
+  }
+  return {
+    box(v, onRedraw){
+      if (!hooks?.wep || !wepCardUnit(v.k)) return null;
+      redraw = onRedraw;
+      if (S.unit !== v.k) reset(v.k);
+      const a = S.cams;
+      let line = 'Open to read the recorder', body = [];
+      if (S.busy === 'cams') { line = 'Reading…'; body = [h('p', {class: 'wep-note', text: 'Signing in to the recorder and listing its cameras…'})]; }
+      else if (!a) body = [h('p', {class: 'wep-note', text: 'COS reads this recorder only when you open this section.'})];
+      else if (!a.ok) { line = 'Could not be read'; body = [h('p', {class: 'wep-msg', text: a.message}), h('div', {class: 'wep-row'}, h('button', {type: 'button', onclick: () => void loadCams(true)}, 'Try again'))]; }
+      else {
+        const up = a.cameras.filter(c => wepCamWords(c).ok).length;
+        line = up + ' of ' + a.cameras.length + ' cameras connected' + (a.recorder && a.recorder !== 'GOOD' ? ' · recorder ' + a.recorder.toLowerCase() : '');
+        const ev = S.events;
+        body = [h('p', {class: 'wep-note', text: 'Straight from the recorder over its secured connection, read at ' + when(a.at) + '. Pictures and clips stay on this phone.'}),
+          ...a.cameras.map(camBlock),
+          h('div', {class: 'wep-row'},
+            h('button', {type: 'button', disabled: !!S.busy, onclick: () => void events()}, S.busy === 'events' ? 'Reading events…' : 'Events, last 24 hours'),
+            h('button', {type: 'button', disabled: !!S.busy, onclick: () => void loadCams(true)}, 'Read again')),
+          ev ? (ev.ok ? (ev.events.length ? h('ul', {class: 'wep-ev'}, ...ev.events.slice(0, 30).map(e => h('li', {text: when(e.at) + ' · ' + e.camera + ' · ' + e.kind}))) : h('p', {class: 'wep-note', text: 'No events in the last 24 hours.'})) : h('p', {class: 'wep-msg', text: ev.message})) : null];
+      }
+      const sum = h('summary', null, h('span', {class: 'ft', text: 'Recorder video'}), h('span', {class: 'fl', text: line}));
+      const el = h('details', {class: 'box fold wep', id: 'cardWep', ontoggle: e => { if (e.target.open && !S.cams) void loadCams(false); }}, sum, ...body);
+      boldPaint(el, 'Recorder video', sum);
+      return el;
+    }
+  };
+}
