@@ -5,6 +5,7 @@
 // action 'smart': changes ONE thing on ONE camera: main stream (ID 0) SmartEncodeMode to the given mode (0 off, 1 basic,
 //   2 advanced); everything else on the page is sent back as read. Answers the page before (the caller saves it in
 //   app_private.rec_encode_changes before any change), PUTs, reads back.
+// action 'fps': changes ONE thing on ONE camera: main stream (ID 0) FrameRate to the given value; nothing else.
 // action 'restore': PUTs the given saved page (body.restore) back exactly. Refuses recorders. Only the stream page, record search and sign-in.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { login, get, dig, SEARCH, LOGIN } from './camera.ts';
@@ -102,7 +103,7 @@ Deno.serve(async req => {
       const cut = r.aus.findIndex(a => (a.ts - r.aus[0].ts) / 90000 > 8);
       const mp4 = toMp4(cut > 0 ? r.aus.slice(0, cut) : r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
       if (body.save !== false) out.drive = await driveSave(mp4, String(body.label || 'clip') + '.mp4', String(body.folder || 'Retention test'));
-    } else if (action === 'smart' || action === 'restore') {
+    } else if (action === 'smart' || action === 'fps' || action === 'restore') {
       const before = (await get(s, PAGE)).json?.Data;
       if (!before?.VideoStreamInfos) throw new Error('stream page did not answer');
       out.before = before;
@@ -113,6 +114,12 @@ Deno.serve(async req => {
         const main = want.VideoStreamInfos.find((v: any) => v?.ID === 0)?.VideoEncodeInfo;
         if (!main || !('SmartEncodeMode' in main)) throw new Error('this camera has no Smart Encoding setting');
         main.SmartEncodeMode = mode;
+      } else if (action === 'fps') {
+        const fps = Number(body.fps); if (![10, 12, 15, 20, 25, 30].includes(fps)) throw new Error('fps must be 10, 12, 15, 20, 25 or 30');
+        want = structuredClone(before);
+        const main = want.VideoStreamInfos.find((v: any) => v?.ID === 0)?.VideoEncodeInfo;
+        if (!main || !('FrameRate' in main)) throw new Error('this camera has no frame rate setting');
+        main.FrameRate = fps;
       } else {
         want = body.restore;
         if (!want?.VideoStreamInfos) throw new Error('no saved page to put back');
