@@ -38,7 +38,8 @@ import { reconPicture, reconWall } from './recon.ts';
 import { avigilonRun, avigilonSnap, avigilonWallAll, avigilonCoverage } from './avigilon.ts';
 import { wepReadiness } from './wepAuthorization.ts';
 import { parseWepPilotKey, resolveWepTarget, wepPreflightReceipt } from './wepPilot.ts';
-import { wepTrustOrBuiltIn, wepHttpClient } from './wepTls.ts';
+import { wepTrustAll, wepHttpClient } from './wepTls.ts';
+import { readCsr, makeCa, importCaKey, signRecorder } from './wepCert.ts';
 import { WEP_OPS, wepCreds, wepPilotUnit, wepRun, type WepOp } from './wepClient.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
 // Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
@@ -66,7 +67,7 @@ function headers(request: Request): Headers {
   }
   return h;
 }
-async function ownerOrIt(token: string): Promise<boolean> {
+async function ownerOrIt(token: string): Promise<string | false> {
   const user = await fetch(URL_ + '/auth/v1/user', { headers: { apikey: ANON || SERVICE, Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(10000) });
   if (!user.ok) return false;
   const u = await user.json();
@@ -75,7 +76,16 @@ async function ownerOrIt(token: string): Promise<boolean> {
     { headers: { apikey: SERVICE, Authorization: 'Bearer ' + SERVICE }, signal: AbortSignal.timeout(10000) });
   if (!rows.ok) return false;
   const list = await rows.json(), p = Array.isArray(list) ? list[0] : null;
-  return !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it');
+  return !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it') ? String(p.user_id) : false;
+}
+
+/* A fetch client for a recorder's Web Endpoint that trusts only the COS WEP certificates (built in, and the CA kept on the
+   server for recorders COS signs itself). Null when none can be used. */
+async function wepClientFor(db: any): Promise<unknown | null> {
+  let extra: string[] = [];
+  try { const { data } = await db.rpc('cos_wep_ca_v1'); extra = Array.isArray(data) ? data.map((r: any) => String(r.cert_pem ?? '')) : []; } catch { extra = []; }
+  const { trust } = await wepTrustAll(n => Deno.env.get(n), extra);
+  return wepHttpClient(trust, Deno as unknown as { createHttpClient?: (o: { caCerts: string[] }) => unknown });
 }
 
 // video port: 554 behind a low web port (80 on most Rangers, 81 on recorders), else the web port + 54 (1454 ...)
@@ -343,7 +353,7 @@ Deno.serve(async request => {
 
   const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || token.length > 8192) return reply({ error: 'Sign in to COS to continue.' }, 401);
-  let ok = false;
+  let ok: string | false = false;
   try { ok = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
   if (!ok) return reply({ error: 'The video wall is for COS Owner and IT accounts.' }, 403);
   if (action === 'wep_status') {
@@ -360,15 +370,71 @@ Deno.serve(async request => {
     catch {return reply({error:'Exact WEP target lookup unavailable.'},503);}
   }
 
+  if (action === 'wep_cert') {
+    // Recorder certificate on the unit card (James, 30 Dec 2026: "Yes"). Owner and IT only (checked above).
+    // info: the address COS has confirmed and whether the unit is set up; sign: COS signs the recorder's own request
+    // for that address; check: COS reaches the recorder over strict TLS and, if it answers, switches Recorder video on.
+    // Nothing here signs in to a recorder or changes one; the person installs the certificate in the recorder's admin page.
+    const step = String(body.step ?? ''), asked = String(body.unit ?? '').slice(0, 40);
+    if (!['info', 'sign', 'check'].includes(step) || asked.length < 3) return reply({ ok: false, error: 'Unknown request.' }, 400);
+    let target: Awaited<ReturnType<typeof resolveWepTarget>> = null, product = '';
+    try {
+      const { data: row, error } = await db.rpc('cos_av_wep_unit_v1', { p_unit: asked });
+      const key = !error && Array.isArray(row) && row.length === 1 ? parseWepPilotKey(row[0]) : null;
+      product = key ? String(row[0].product_id) : '';
+      target = key ? await resolveWepTarget(db, key) : null;
+    } catch { return reply({ ok: false, error: 'COS could not look up this recorder.' }, 503); }
+    if (!target) return reply({ ok: false, error: 'COS has no current, confirmed address for this recorder. It must be online, with its router and camera check agreeing on one address.' }, 409);
+    const unitKey = target.unitKey, ip = target.host;
+    if (step === 'info') {
+      const { data: st } = await db.rpc('cos_wep_unit_state_v1', { p_unit: unitKey });
+      return reply({ ok: true, unit: unitKey, ip, adminUrl: 'https://' + ip, on: !!(st?.on) || !!wepPilotUnit(unitKey), issued: st?.issued ?? null });
+    }
+    if (step === 'sign') {
+      let csr;
+      try { csr = await readCsr(String(body.csr ?? '')); } catch (e) { return reply({ ok: false, error: String((e as Error).message) }, 400); }
+      try {
+        let cas = await db.rpc('cos_wep_ca_v1');
+        if (!cas.error && (!Array.isArray(cas.data) || !cas.data.length)) {
+          const made = await makeCa();
+          await db.rpc('cos_wep_ca_save_v1', { p_cert: made.certPem, p_key: made.keyB64, p_fp: made.fingerprint, p_by: ok });
+          cas = await db.rpc('cos_wep_ca_v1');
+        }
+        const ca = Array.isArray(cas.data) ? cas.data[cas.data.length - 1] : null;
+        const { data: keyB64 } = await db.rpc('cos_wep_ca_key_v1');
+        if (!ca?.cert_pem || typeof keyB64 !== 'string') return reply({ ok: false, error: 'COS could not open its signing key.' }, 503);
+        const out = await signRecorder({ csr, ip, caPem: ca.cert_pem, caKey: await importCaKey(keyB64) });
+        await db.rpc('cos_wep_cert_log_v1', { p_unit: unitKey, p_product: product, p_ip: ip, p_serial: out.serial, p_fp: out.fingerprint,
+          p_not_after: out.notAfter, p_ca_fp: ca.fingerprint, p_by: ok });
+        return reply({ ok: true, unit: unitKey, ip, certPem: out.certPem, caPem: ca.cert_pem, notAfter: out.notAfter,
+          fileName: unitKey.replace(/[^A-Za-z0-9]+/g, '-') + '-COS-certificate.crt' });
+      } catch { return reply({ ok: false, error: 'COS could not sign this request.' }, 503); }
+    }
+    const client = await wepClientFor(db);
+    if (!client) return reply({ ok: false, error: 'COS cannot check the recorder\'s certificate yet.' }, 503);
+    try {
+      const r = await fetch('https://' + ip + '/mt/api/rest/v1/health', { redirect: 'error', cache: 'no-store', client, signal: AbortSignal.timeout(20000) } as RequestInit);
+      const t = (await r.text()).slice(0, 200);
+      if (!r.ok) return reply({ ok: false, error: 'The recorder answered over its new certificate but its video service said ' + r.status + '.' });
+      await db.rpc('cos_wep_unit_enable_v1', { p_unit: unitKey, p_product: product, p_ip: ip, p_by: ok });
+      return reply({ ok: true, unit: unitKey, health: /GOOD/i.test(t) ? 'GOOD' : t.replace(/[^A-Za-z _-]/g, '').slice(0, 40) });
+    } catch (e) {
+      const m = String((e as Error)?.message || e);
+      return reply({ ok: false, error: /certificate|tls|handshake|UnknownIssuer|CaUsedAsEndEntity|NotValidForName/i.test(m)
+        ? 'The recorder is still showing its old certificate. Upload the COS certificate in its Certificates page, turn it on, then check again.'
+        : 'The recorder did not answer. It may be offline or busy restarting its web service; try again in a minute.' });
+    }
+  }
+
   if (action === 'wep') {
     // Avigilon Web Endpoint on the unit card: pilot recorders only (wepClient.ts WEP_PILOT_UNITS), read only.
     // Video goes straight back to the phone; nothing is stored. TLS trusts only the COS WEP CA.
-    const unit = wepPilotUnit(body.unit), op = String(body.op ?? '') as WepOp;
+    let unit = wepPilotUnit(body.unit); const op = String(body.op ?? '') as WepOp;
+    if (!unit) { try { const { data } = await db.rpc('cos_wep_unit_on_v1', { p_unit: String(body.unit ?? '').slice(0, 40) }); unit = typeof data === 'string' && data ? data : null; } catch { unit = null; } }
     if (!unit) return reply({ ok: false, error: 'This unit is not set up for the Avigilon Web Endpoint yet.' }, 404);
     if (!(WEP_OPS as readonly string[]).includes(op)) return reply({ ok: false, error: 'Unknown request.' }, 400);
-    const { trust, reason } = await wepTrustOrBuiltIn(n => Deno.env.get(n));
-    const client = wepHttpClient(trust, Deno as unknown as { createHttpClient?: (o: { caCerts: string[] }) => unknown });
-    if (!client) return reply({ ok: false, error: 'COS cannot check the recorder\'s certificate yet. ' + reason }, 503);
+    const client = await wepClientFor(db);
+    if (!client) return reply({ ok: false, error: 'COS cannot check the recorder\'s certificate yet.' }, 503);
     const creds = wepCreds(n => Deno.env.get(n));
     if (!creds) return reply({ ok: false, error: 'The Avigilon Web Endpoint sign-in is not set up on COS.' }, 503);
     let target: Awaited<ReturnType<typeof resolveWepTarget>> = null;
