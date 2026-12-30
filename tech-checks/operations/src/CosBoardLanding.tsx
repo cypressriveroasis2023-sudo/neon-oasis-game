@@ -46,6 +46,7 @@ import {readCheckNowPlan, followCheckNow, checkNowFailureIsQuiet, type CheckNowP
 import {loadBoardFonts} from './cosBoard/boardFonts';
 import {vendorAccount, vendorAccountSet, vendorCameras, vendorCheck, vendorClose, vendorForm, vendorOpen, vendorPreview, vendorRecent, vendorSend, vendorTemplates, verifyVendorGmail} from './vendorRequest';
 import {readNeedSources} from './needSources';
+import {openTechText, type TechTextOpen} from './techText';
 import {addSims, managerHost, managerKnown, managerPhoto, markSim, requireSims, readManager, rememberManager, removeTruckExtra, saveTruck, setTruckStandard, takeBoardView, type TruckKit, type TruckType} from './managerBridge';
 
 /**
@@ -544,6 +545,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         photo: (path: string) => shelfPhoto(path),
         open: (ask: ShelfAsk, changed: () => void) => openShelf(ask, changed),
       } : undefined,
+      // Text a tech (James, 30 Dec 2026). The server lets only the Owner and IT send.
+      techText: managerHost() ? (o: TechTextOpen) => openTechText(o) : undefined,
       // Tech Check sends the owner here to the manager view, and Boards sends anyone here to the TV board.
       // Camera Health in the side menu opens the board's Cameras tab (James, 3 Dec 2026).
       startView: /^#camera-health\b/.test(window.location.hash) ? 'cams' : sdLinkTarget(window.location.search) ? 'sd' : takeBoardView(),

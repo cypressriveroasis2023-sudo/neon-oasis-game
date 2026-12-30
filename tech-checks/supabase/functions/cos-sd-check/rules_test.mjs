@@ -55,12 +55,11 @@ test('recorder verdicts: the worst camera channel decides', () => {
   assert.equal(judgeRecorder({...full, placement: 'SHOP', chans: [{n: 1, rec: 0}]}).verdict, 'grey');
 });
 
-test('the email preserves short retention as information, not dispatch', () => {
+test('the email says how many devices keep two weeks, as information, not dispatch', () => {
   const m = mailFor({day: '2026-12-11', counts: {red: 0, amber: 0, green: 3, grey: 0, underWeek: 2}, cameras: []}, ['a@b.co']);
-  assert.match(m.body, /2 otherwise normal entries are flagged for short retention/);
-  assert.doesNotMatch(mailFor({day: '2026-12-11', counts: {green: 1}, cameras: []}, ['a@b.co']).body, /flagged for short retention/);
+  assert.match(m.body, /TWO WEEKS OF VIDEO\nNo days-of-video readings last night\./);
+  assert.doesNotMatch(m.subject, /card problem[^s]/);
 });
-
 
 test('both formats lead with action, preserve exact camera claims, and keep retention separate', () => {
   const common = {unit: 'Unit <A>', camera: 'Cam 4 & Aux', placement: 'FIELD', customer: 'A & <B>', reason: 'No <video> found'};
@@ -78,7 +77,7 @@ test('both formats lead with action, preserve exact camera claims, and keep rete
   assert.match(m.body,/No camera settings were changed/);
   assert.match(m.body,/Central Station|CENTRAL STATION/);
   assert.doesNotMatch(m.body,/WATCHFUL|Becklar/i);
-  assert.ok(m.body.indexOf('CARD OR RECORDING PROBLEMS') < m.body.indexOf('VIDEO RETENTION'));
+  assert.ok(m.body.indexOf('CARD OR RECORDING PROBLEMS') < m.body.indexOf('TWO WEEKS OF VIDEO'));
   assert.match(m.html,/Cam 4 &amp; Aux: No &lt;video&gt; found/);
   assert.match(m.html,/A &amp; &lt;B&gt;/);
   assert.doesNotMatch(m.html,/<video>/);

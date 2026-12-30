@@ -221,3 +221,44 @@ test('Copy for mHelp: site, address, problem, what COS tried and what to bring; 
   assert.match(t2, /\nBring: A spare SD card/);
   assert.doesNotMatch(t + t2, /\b\d{1,3}(\.\d{1,3}){3}\b/);
 });
+
+/* 30 Dec 2026 (James: "I definitely need at least 2 weeks of footage for all these cameras and NVR units"). */
+test('two weeks of video: the tab and the morning email use the same rule', async () => {
+  const server = await import('../../supabase/functions/cos-sd-check/rules.ts');
+  const {keepKind, keepReport, keepVisitText, KEEP_DAYS, KEEP_WAIT_DAYS, KEEP_FULL_SHARE, KEEP_SMALL_MB} = await import('../src/sdReport.ts');
+  assert.deepEqual([KEEP_DAYS, KEEP_WAIT_DAYS, KEEP_FULL_SHARE, KEEP_SMALL_MB], [server.KEEP_DAYS, server.KEEP_WAIT_DAYS, server.KEEP_FULL_SHARE, server.KEEP_SMALL_MB]);
+  const now = Date.parse('2026-12-31T12:00:00Z'), day = 864e5;
+  for (const placement of ['FIELD', 'SHOP']) for (const daysHeld of [null, 0, 3.4, 13.9, 14, 30])
+    for (const recorder of [false, true]) for (const totalMb of [null, 118 * 1024, 238 * 1024]) for (const freeMb of [null, 1000, 120 * 1024])
+      for (const lowered of [null, -1, 2, 20, 22]) {
+        const c = {placement, daysHeld, recorder, totalMb, freeMb, loweredAt: lowered == null ? null : new Date(now - lowered * day).toISOString()};
+        assert.equal(keepKind(c, now), server.keepKind(c, now), JSON.stringify(c));
+      }
+  const row = (unit, cam, extra) => ({id: Math.random(), unit, camera: unit + ' / Cam ' + cam, placement: 'FIELD', customer: 'Site', verdict: 'green', reason: 'r', todo: null,
+    recordedS: 86400, motion: null, weekOld: null, totalMb: 238 * 1024, freeMb: 30 * 1024, recorder: false, at: null, daysHeld: 20, cause: null, found: null, nights: null,
+    storageUnread: false, fix: null, loweredAt: null, videoOk: null, videoAt: null, ...extra});
+  const rows = [
+    row('HELIOS 005', 1, {daysHeld: 4.2, totalMb: 118 * 1024, freeMb: 17 * 1024}),                                   // small full card: send a tech
+    row('SPOTTER 274', 1, {recorder: true, daysHeld: 6.1, totalMb: 1900 * 1024, freeMb: null, loweredAt: '2026-12-30T17:40:00Z'}),  // lowered today
+    row('SPOTTER 261', 1, {recorder: true, daysHeld: 5, totalMb: 931 * 1024, freeMb: 0}),                            // COS can still lower
+    row('SPOTTER 283', 1, {recorder: true, daysHeld: 5.6, totalMb: 931 * 1024, freeMb: 667 * 1024}),                // recorder drive still filling
+    row('SPOTTER 202', 1, {daysHeld: 3, freeMb: 150 * 1024}),                                                         // still filling
+    row('SOLARSPOTTER 044', 1, {daysHeld: 9, loweredAt: '2026-12-01T00:00:00Z'}),                                     // lowered a month ago, still short
+    row('RANGER 001', 1, {daysHeld: 21}), row('SHOP 9', 1, {placement: 'SHOP', daysHeld: 1})];
+  const both = [keepReport(rows, now), server.keepReport(rows, now)];
+  for (const r of both) {
+    assert.deepEqual(r.counts, {ok: 1, climbing: 1, filling: 2, card: 2, lower: 1});
+    assert.equal(r.measured, 7);
+    assert.deepEqual(r.units.map(u => u.unit + ':' + u.kind), ['HELIOS 005:card', 'SOLARSPOTTER 044:card', 'SPOTTER 261:lower', 'SPOTTER 274:climbing', 'SPOTTER 202:filling', 'SPOTTER 283:filling']);
+    assert.equal(r.readyBy, '2027-01-13');
+  }
+  const text = keepVisitText(both[0].units[0], {site: 'Yard', address: '1 Main St'});
+  assert.match(text, /Bigger SD card visit: HELIOS 005/); assert.match(text, /Cam 1 keeps 4\.2 days on a 118 GB card/); assert.match(text, /1 x 512 GB microSD card\./);
+  assert.doesNotMatch(text, /\d+\.\d+\.\d+\.\d+/);
+  const mail = server.mailFor({day: '2026-12-30', counts: {}, cameras: rows}, ['a@b.co'], null, now);
+  assert.match(mail.body, /TWO WEEKS OF VIDEO\n1 of 7 measured field devices keep 14 days or more\. 1 climbing after COS lowered their data \(should show 14 days by about Jan 13\)\./);
+  assert.match(mail.body, /Needs a bigger card \(send a tech\):\n  • HELIOS 005 \| Site: HELIOS 005 \/ Cam 1 keeps 4\.2 days on a 118 GB card/);
+  assert.match(mail.body, /COS can still lower:\n  • SPOTTER 261 \| Site: Recorder SPOTTER 261 \/ Cam 1 keeps 5 days/);
+  assert.match(mail.html, /Two weeks of video/);
+  assert.doesNotMatch(mail.body, /VIDEO RETENTION/);
+});

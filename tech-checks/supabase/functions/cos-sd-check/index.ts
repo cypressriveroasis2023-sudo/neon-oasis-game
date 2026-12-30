@@ -81,6 +81,17 @@ async function withFollowups(db: any, data: any) {
   } catch { return { ...data, followups: false }; }
 }
 
+/** 30 Dec 2026 (two weeks of video): when COS last lowered each device's data (cos_sd_lowered_v1, from
+ *  app_private.rec_encode_changes). Best effort: a failed read leaves every device "not lowered". */
+async function withLowered(db: any, data: any) {
+  try {
+    const { data: l, error } = await db.rpc('cos_sd_lowered_v1');
+    if (error || !l || typeof l !== 'object') return data;
+    return { ...data, cameras: (data.cameras ?? []).map((x: any) => {
+      const at = l[String(x.id)]; return { ...x, loweredAt: typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : null }; }) };
+  } catch { return data; }
+}
+
 const centralHour = (ms: number) => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' }).format(new Date(ms)));
 
 /** v31: is it recording? Every camera on the device (every recorder channel) must list video between b and e (epoch s).
@@ -365,7 +376,7 @@ Deno.serve(async request => {
         const gone = (Array.isArray(old) ? old : []).filter((p: unknown) => typeof p === 'string' && p.startsWith('drops/')).slice(0, 1000);
         if (gone.length) await db.storage.from('incident-review').remove(gone);
       } catch { /* cleanup is best effort */ }
-      const daily=await report(db,day).then(r=>withFollowups(db,r)).catch(()=>null);
+      const daily=await report(db,day).then(r=>withFollowups(db,r)).then(r=>withLowered(db,r)).catch(()=>null);
       if (!daily) return reply({ ok: false, error: 'report_failed' }, 502);
       if (daily.mailed && body.force !== true) return reply({ ok: true, day, already: true });
       if (!(daily.cameras ?? []).length) return reply({ ok: false, day, error: 'nothing_checked' }, 409);
@@ -397,7 +408,7 @@ Deno.serve(async request => {
   if (body.day !== undefined && (!askedDay || !Number.isFinite(Date.parse(askedDay)) ||
       new Date(Date.parse(askedDay)).toISOString().slice(0,10)!==askedDay || askedDay>=centralDay(Date.now())))
     return reply({error:'Use a completed Central recording day.'},400);
-  const data=await report(db,askedDay??centralDay(Date.now(),-1)).then(r=>withFollowups(db,r)).catch(()=>null);
+  const data=await report(db,askedDay??centralDay(Date.now(),-1)).then(r=>withFollowups(db,r)).then(r=>withLowered(db,r)).catch(()=>null);
   if (!data) return reply({ error: 'The SD card report is unavailable right now.' }, 503);
   const { data: sched } = await db.rpc('cos_sched_report_v1');
   return reply({ ...(data as any), schedule: sched ?? null });

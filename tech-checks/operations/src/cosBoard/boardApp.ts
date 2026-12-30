@@ -50,7 +50,7 @@ const PULSE_LAST_UP=new Map<number,number>();
 import {cameraEvidence,checkedUnit,matchingCheck,portIndex,withPortIds} from './cameraEvidence';
 import {RESET_CSS, RESET_GAP_MS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
 import {sdLatestDay, sdLinkTarget} from '../sdCards';
-import {SD_GROUPS, SD_GROUP_KEY, SD_RANK, SD_WORDS, buildSdPdf, sdDayHours, sdWarnings, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHoursText, sdIssueHeadline, sdIssues, sdNightsText, sdReportFileName, sdRows, sdUnits, sdVisitText, shortCam} from '../sdReport';
+import {SD_GROUPS, SD_GROUP_KEY, SD_RANK, SD_WORDS, buildSdPdf, sdDayHours, sdWarnings, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHoursText, sdIssueHeadline, sdIssues, sdNightsText, sdReportFileName, sdRows, sdUnits, sdVisitText, shortCam, keepReport, keepLine, keepVisitText, KEEP_WORDS, KEEP_ORDER} from '../sdReport';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -311,6 +311,26 @@ const SD_CSS = `
 #sdBody .sdlisthead h3{margin:0;font-size:17px;font-weight:600;color:#c9d2e0}#sdBody .sdlisthead h3 b{color:#fff}
 #sdBody .sdall{font:inherit;font-weight:700;font-size:13px;padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:var(--cos-lux,#7fb0ff);cursor:pointer}
 #sdBody #sdCards{margin-top:18px}
+/* Two weeks of video (30 Dec 2026). */
+#sdBody .sdkeep{margin:14px 0 4px;padding:14px 14px 12px;border-radius:16px;background:#121823;border:1px solid rgba(255,255,255,.1)}
+#sdBody .sdkeep h3{margin:0 0 2px;font-size:17px;color:#fff}
+#sdBody .sdkeep .sdkeepsub{margin:0 0 10px;font-size:13.5px;line-height:1.45;color:#aeb8c8}#sdBody .sdkeep .sdkeepsub b{color:#fff}
+#sdBody .sdkeeptiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+@media (max-width:760px){#sdBody .sdkeeptiles{grid-template-columns:repeat(2,minmax(0,1fr))}#sdBody .sdkeeptile.k-ok{grid-column:1/-1}}
+#sdBody .sdkeeptile{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:10px 12px;border-radius:13px;border:1px solid rgba(255,255,255,.12);background:#171e2b;color:#dfe5ee;font:inherit;text-align:left;cursor:pointer}
+#sdBody .sdkeeptile b{font-size:26px;line-height:1;font-weight:900;color:var(--kv)}
+#sdBody .sdkeeptile span{font-size:13px;font-weight:750;line-height:1.25}
+#sdBody .sdkeeptile[aria-pressed="true"]{border-color:var(--kv);background:color-mix(in srgb,var(--kv) 16%,#171e2b)}
+#sdBody .sdkeeptile[disabled]{cursor:default;opacity:.55}#sdBody .sdkeeptile.k-ok[disabled]{opacity:1;background:rgba(63,210,127,.07);border-color:rgba(63,210,127,.3)}
+#sdBody .k-card{--kv:#ff6b70}#sdBody .k-lower{--kv:#ffb52e}#sdBody .k-climbing{--kv:#7fb0ff}#sdBody .k-filling{--kv:#b9c3d3}#sdBody .k-ok{--kv:#3fd27f}
+#sdBody .sdkeeplist{display:grid;grid-template-columns:1fr;gap:8px;margin:12px 0 0}
+@media (min-width:900px){#sdBody .sdkeeplist{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#sdBody .sdkeepunit{padding:10px 12px;border-radius:12px;background:#171e2b;border-left:3px solid var(--kv)}
+#sdBody .sdkeepunit .sdkhead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+#sdBody .sdkeepunit .sdkhead b{font-size:15.5px;color:#fff}#sdBody .sdkeepunit .sdkhead small{display:block;font-size:12.5px;color:#9aa7bd}
+#sdBody .sdkeepunit ul{margin:6px 0 0;padding-left:18px;font-size:13.5px;line-height:1.45;color:#e3e8f0}
+#sdBody .sdkeepunit .sdknext{margin:6px 0 0;font-size:13px;line-height:1.4;color:#c4cddb}
+#sdBody .sdkeepunit .sdcopy{margin:8px 0 0;min-height:40px}
 /* 17 Dec 2026 (James: a Helios report button, an all-but-Helios one, "fix the way that tab looks"): three group buttons,
    the report button under the answer, jobs as slim rows with a bright number block, and quiet units folded to one line.
    #sdBody in front so these beat the bold look's own SD rules, which come later in the sheet. */
@@ -731,6 +751,7 @@ const RESTART_CSS = `
 #mgToday{padding-top:14px}
 #mgToday h2,#mgToday h3,#mgToday h4,#mgToday p{margin:0}
 #mgToday .mt-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 20px;border-radius:18px;border:1px solid var(--line);background:linear-gradient(120deg,rgba(47,211,166,.16),transparent 60%),#0a1b33}
+#mgToday .mt-heroacts{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
 #mgToday .mt-hero.act{background:linear-gradient(120deg,rgba(227,38,45,.24),transparent 60%),#0a1b33}
 #mgToday .mt-hero h2{font-size:clamp(24px,3.2vw,34px);line-height:1.1;font-weight:850;color:#fff}#mgToday .mt-hero p{margin-top:6px;color:var(--tx2);font-size:14px}
 #mgToday .mt-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0}
@@ -779,7 +800,8 @@ const RESTART_CSS = `
 #mgShelfBox .shunit{display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px;background:#12284a}
 #mgShelfBox .shunit b{font-size:16px}#mgShelfBox .shunit small{display:block;font-size:13px;color:var(--tx2);overflow-wrap:anywhere}
 #mgShelfBox .shunit .mgshot{flex:none;width:64px;min-width:0;margin:0;padding:0;overflow:hidden}#mgShelfBox .shunit .mgshot img{width:64px;height:64px;object-fit:cover;border-radius:8px}#mgShelfBox .shunit .mgshot span{display:none}
-#mgShelfBox h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#mgShelfBox .shadd,#mgShelfBox .shgo{border:0;border-radius:10px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font-family:inherit;font-size:15px;font-weight:800;padding:10px 14px;min-height:44px;cursor:pointer}#mgShelfBox .shadd{margin-left:auto}#mgShelfBox .shacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#mgShelfBox .shacts button{min-height:44px;margin:0}
+#mgShelfBox h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#mgShelfBox .shadd,#mgShelfBox .shgo{border:0;border-radius:10px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font-family:inherit;font-size:15px;font-weight:800;padding:10px 14px;min-height:44px;cursor:pointer}#mgShelfBox .shadd{margin-left:auto}
+#shText .shacts{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}#shText .shgo{border:0;border-radius:10px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font-family:inherit;font-size:15px;font-weight:800;padding:10px 14px;min-height:44px;cursor:pointer}#shText .lk{min-height:44px}#mgShelfBox .shacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#mgShelfBox .shacts button{min-height:44px;margin:0}
 .shkinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
 .shkind{display:grid;gap:2px;justify-items:start;text-align:left;min-height:88px;padding:12px;border:1px solid var(--line);border-left:5px solid var(--up);border-radius:14px;background:linear-gradient(160deg,#12284a,#0a1b33);color:#fff;font-family:inherit;cursor:pointer}
 .shkind.low{border-left-color:var(--warn)}.shkind b{font-size:30px;line-height:1.1}.shkind span{font-size:16px;font-weight:700}.shkind small{font-size:14px;color:var(--up)}.shkind.low small{color:var(--warn)}
@@ -3125,7 +3147,7 @@ let CAMSET=null;
 cleanups.push(()=>CAMSET?.destroy());
 const SCHED_CHECKS=new Map();
 /* g: which units the SD tab reports on (Helios / all but Helios / everything), kept on this device (James, 17 Dec 2026) */
-const SD = { rep:null, day:hooks.startView==="sd" && hooks.startSdDay!=="latest" ? hooks.startSdDay : null, history:null, historyFailed:false, historyGen:0, openOnLoad:hooks.startView==="sd", refreshFailed:false, f:"red", q:"", g:"all", open:new Set(), logo:null, logoAsked:false, cardsOpen:false, readGeneration:0, made:null, sched:null, schedErr:null, schedBusy:null };
+const SD = { rep:null, day:hooks.startView==="sd" && hooks.startSdDay!=="latest" ? hooks.startSdDay : null, history:null, historyFailed:false, historyGen:0, openOnLoad:hooks.startView==="sd", refreshFailed:false, f:"red", q:"", g:"all", open:new Set(), logo:null, logoAsked:false, cardsOpen:false, readGeneration:0, made:null, sched:null, schedErr:null, schedBusy:null, keep:undefined };
 try{ if(!SD.openOnLoad) SD.g=sdGroupOf(localStorage.getItem(SD_GROUP_KEY)); if(SD.g!=="all") SD.f="all"; }catch(_){}
 /* A first report can arrive after the unit opens. Only rebuild the whole menu if
    availability changes. Otherwise update just that section, leaving editors intact. */
@@ -4025,7 +4047,8 @@ function mgTodayDraw(d){
   $("mgToday").replaceChildren(
     h("header",{class:"mt-hero"+(t.act ? " act" : "")},h("div",{role:"status"},h("h2",{text:t.act || !reading ? t.headline : "Reading what needs you…"}),
         h("p",{text:(MG.err ? MG.err+" " : "")+(MG.at ? "Read "+fmtClock.format(new Date(MG.at))+"." : "")+(reading ? " Still reading the rest…" : "")})),
-      h("button",{class:"lk",type:"button",disabled:MG.state==="loading",onclick:()=>{ mgLoad(true); mgNeeds(true); }},MG.state==="loading" ? "Reading…" : "Read again")),
+      h("div",{class:"mt-heroacts"},TT ? h("button",{class:"lk",type:"button",id:"mgText",onclick:()=>TT({})},"Text a tech") : null,
+        h("button",{class:"lk",type:"button",disabled:MG.state==="loading",onclick:()=>{ mgLoad(true); mgNeeds(true); }},MG.state==="loading" ? "Reading…" : "Read again"))),
     h("div",{class:"mt-tiles"},...t.tiles.map(x=>h("button",{class:"mt-tile t-"+x.tone,type:"button","data-tile":x.key,onclick:()=>mgGo(x.go)},h("b",{text:x.value}),h("span",{text:x.label})))),
     mgOps(ops, reading),
     h("div",{class:"mt-cols"},
@@ -4308,6 +4331,20 @@ function shSent(d){
   return rows.length ? h("div",{class:"shsent"},...rows.map(x=>h("div",{class:"shrow"},h("b",{text:x.items.join(", ")||"Equipment"}),h("span",{text:"to "+x.to+" · "+mgClock(went(x))}),
     h("span",{class:x.state==="accepted" ? "ok" : "low",text:x.state==="accepted" ? "Signed for" : "Not signed yet"})))) : h("p",{class:"note",text:"Nothing has gone to a tech today."});
 }
+/* Text a tech (James, 30 Dec 2026: "He needs to get texted when ever we need to do it and we need to be able to text the techs also").
+   The sheet lives outside the board (src/techText.ts); the server lets only the Owner and IT send. */
+const TT = hooks && typeof hooks.techText==="function" ? hooks.techText : null;
+function ttShelfWords(d){ const short=shelfTally(d.shelf).kinds.filter(k=>k.short).map(k=>k.type+"s ("+k.units.length+" of "+(k.units.length+k.short)+")");
+  return short.length ? "The shelf needs "+short.join(", ")+". Please test some onto the shelf today (Tech Check, Shelf stock, + Add). Pick any that are free in the shop." : ""; }
+function ttBox(d){
+  if(!TT) return null;
+  const words=ttShelfWords(d);
+  return h("div",{class:"box ttbox",id:"shText"},h("h3",{text:"Text a tech"}),
+    h("p",{class:"note",text:words ? "The shelf is short. Send IT a text so they test units today." : "Send any tech a text from the office line."}),
+    h("div",{class:"shacts"},
+      words ? h("button",{class:"shgo",type:"button",onclick:()=>TT({toUsername:"Victor",text:words,title:"Text Victor about the shelf"})},"Text Victor about the shelf") : null,
+      h("button",{class:words ? "lk" : "shgo",type:"button",onclick:()=>TT({})},"Text a tech")));
+}
 function shDraw(){
   const d=shData(), box=$("shelfBody"); if(!d) return;
   const own=shOwn(), at=own ? MG.at : SH.at, busy=own ? MG.state==="loading" : SH.state==="loading";
@@ -4315,6 +4352,7 @@ function shDraw(){
   box.replaceChildren(
     h("div",{class:"shkinds",role:"group","aria-label":"How many of each are ready"},...shRack(t.kinds).map(k=>h("button",{type:"button",class:"shkind"+(k.short ? " low" : " full"),onclick:()=>jump(k.type)},h("b",{text:String(k.units.length)}),h("span",{text:k.type}),h("small",{text:(k.short ? "Need "+k.short+" more" : "Stocked")+(k.waiting.length ? " · "+k.waiting.length+" not ready" : "")})))),
     mgShelf(d),
+    ttBox(d),
     h("div",{class:"box",id:"shSentBox"},h("h3",{text:"Sent to techs today"}),shSent(d)),
     h("p",{class:"note shread"},"Read at "+mgClock(new Date(at).toISOString())+". ",h("button",{class:"lk",type:"button",disabled:busy,onclick:()=>shReload()},busy ? "Reading…" : "Read again")));
 }
@@ -6004,6 +6042,39 @@ function drawSd(){
     return {site:(v.site || (rec && rec.site) || null), address:((v.u && v.u.ta) || (rec && rec.addr) || (v.u && v.u.ad) || null)}; };
   const visitCopy=u=>h("button",{class:"sdpdf sdcopy",type:"button",onclick:()=>{ const text=sdVisitText(u,placeOf(u.unit),plainOf(u));
     try{ navigator.clipboard.writeText(text).then(()=>toast("Copied. Paste it into the mHelp ticket.",5000),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy for mHelp");
+  /* Two weeks of video (James, 30 Dec 2026: "I definitely need at least 2 weeks of footage ... send a tech to fix it.
+     Unless you can do it"). Each field device's days against 14: what COS did, what is still growing, who goes out. */
+  const keepDate=iso=>{ const t=Date.parse(iso||""); return isFinite(t) ? new Date(t).toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"America/Chicago"}) : ""; };
+  const keepBox=()=>{
+    if(sdIsHistorical()) return null;
+    const now=Date.now(), kr=keepReport(mine, now); if(!kr.measured) return null;
+    const k=kr.counts;
+    if(SD.keep===undefined) SD.keep = k.card ? "card" : k.lower ? "lower" : null;
+    const tile=kind=>h("button",{class:"sdkeeptile k-"+kind,type:"button","aria-pressed":String(SD.keep===kind),disabled:kind==="ok"||!k[kind] ? true : null,
+      onclick:()=>{ SD.keep = SD.keep===kind ? null : kind; drawSd(); }},h("b",{text:String(k[kind])}),h("span",{text:KEEP_WORDS[kind]}));
+    const units=SD.keep && SD.keep!=="ok" ? kr.units.filter(u=>u.kind===SD.keep) : [];
+    const next=u=>{
+      if(u.kind==="card") return "Send a tech with a 512 GB card for each camera listed. Save any footage the customer needs first.";
+      if(u.kind==="lower") return "COS can lower this one's data from the office (Smart Encoding, 15 fps, a lower cap).";
+      if(u.kind==="climbing"){ const at=u.rows.map(x=>Date.parse(x.loweredAt||"")).filter(isFinite); const last=at.length ? Math.max(...at) : NaN;
+        return isFinite(last) ? "COS lowered its data on "+keepDate(new Date(last).toISOString())+". It should show 14 days by about "+keepDate(new Date(last+14*864e5).toISOString())+"." : "COS lowered its data. The days climb as old footage rolls off."; }
+      if(u.kind==="filling") return "The card is not full yet, so the days grow by themselves.";
+      return "";
+    };
+    const unitCard=u=>h("div",{class:"sdkeepunit k-"+u.kind},
+      h("div",{class:"sdkhead"},h("div",null,h("b",{text:u.unit}),h("small",{text:u.customer||""})),
+        h("button",{class:"sdopen",type:"button",onclick:ev=>{ ev.preventDefault(); openByName(u.unit,true); }},"Open unit")),
+      h("ul",null,...u.rows.map(x=>h("li",{text:keepLine(u.unit,x)}))),
+      h("p",{class:"sdknext",text:next(u)}),
+      u.kind==="card" ? h("button",{class:"sdpdf sdcopy",type:"button",onclick:()=>{ const text=keepVisitText(u,placeOf(u.unit));
+        try{ navigator.clipboard.writeText(text).then(()=>toast("Copied. Paste it into the mHelp ticket.",5000),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy for mHelp") : null);
+    return h("section",{class:"sdkeep","aria-label":"Two weeks of video"},
+      h("h3",null,"Two weeks of video"),
+      h("p",{class:"sdkeepsub"},h("b",{text:k.ok+" of "+kr.measured}),
+        " measured field devices keep 14 days or more."+(kr.readyBy ? " The ones COS lowered should show 14 days by about "+keepDate(kr.readyBy+"T18:00:00Z")+"." : "")),
+      h("div",{class:"sdkeeptiles",role:"group","aria-label":"Days of video"},...KEEP_ORDER.map(tile)),
+      units.length ? h("div",{class:"sdkeeplist"},...units.map(unitCard)) : null);
+  };
   const issueCard=u=>{
     const c=u.cos, physical=c && c.state==="physical";
     const tone = u.kind==="card" ? (physical ? "red" : "amber") : u.kind==="access" ? "login" : "grey";
@@ -6037,6 +6108,7 @@ function drawSd(){
       h("p",{class:"sdmeta",text:["COS reads storage and recording lists. A live picture does not verify recorded playback.", Number.isFinite(Date.parse(r.checkedAt)) ? "Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "",
         SD.g==="all" && c.underWeek ? c.underWeek+" with estimated retention under a week." : "",
         r.mailed ? "A report for this day was emailed." : ""].filter(Boolean).join(" ")})),
+    keepBox(),
     h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+(issueList ? issueList.length : list.length+allIssues.length)+" "+(SD.g==="helios"?"Helios ":"")+"unit"+((issueList ? issueList.length : list.length+allIssues.length)===1?"":"s")),
       SD.f!=="all" ? h("button",{class:"sdall",type:"button",onclick:()=>{ SD.f="all"; drawSd(); }},"Show every unit") : null),
     /* James, 17 Dec 2026: "what does 15 of 24 hrs mean?" One line says what the ring is. */

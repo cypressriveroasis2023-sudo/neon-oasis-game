@@ -1,3 +1,4 @@
+import {openTechText} from './techText';
 import {useEffect, useRef, useState, type CSSProperties} from 'react';
 import {openLegacy} from './api';
 import {readManager, requestBoardView, shelfTally, type ManagerSnapshot, type ManagerTech} from './managerBridge';
@@ -39,7 +40,7 @@ const looks: Record<string, [CosIconName, string]> = {
   'Truck & team readiness': ['truckCheck', '#2fd3a6'], 'Technician accounts': ['person', '#b18cff'], 'Test trucks': ['truck', '#aab3c5'],
   'Owner test center': ['flag', '#aab3c5'], 'Truck standards & transfers': ['swaps', '#7fb0ff'], 'SIM drawer': ['link', '#22c3e6'],
   'Checked equipment': ['inventory', '#7d8bff'], 'Handoffs & follow-up': ['handOver', '#22c3e6'], 'Handoff checks': ['signFor', '#2fd3a6'],
-  'Handoff history': ['ticket', '#7d8bff'], 'Vendor follow-up': ['upload', '#b18cff'], 'Camera status': ['photo', '#4f9dff'],
+  'Text a tech': ['person', '#f3d48a'], 'Handoff history': ['ticket', '#7d8bff'], 'Vendor follow-up': ['upload', '#b18cff'], 'Camera status': ['photo', '#4f9dff'],
 };
 function Tile({label, note, action, kind}: {label: string; note?: string; action: () => void; kind?: 'truck' | 'handoff'}) {
   const [icon, tone] = looks[label] ?? (kind === 'handoff' ? ['handOver', '#22c3e6'] : ['truck', '#7fb0ff']);
@@ -117,6 +118,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
       </section>
       <h3 className="manager-today-more">Open a tool</h3>
       {shelf && tile('Shelf stock', board('shelf'), shelf.ready + ' ready' + (shelf.short.length ? ' · short on ' + shelf.short.map(k => k.type).join(', ') : ''))}
+      {tile('Text a tech', () => openTechText(), 'From the office line, to any tech\'s phone')}
       {tile('Operations board', () => setMenu('ops'), ops ? [ops.cards.length + (ops.cards.length === 1 ? ' item' : ' items') + ' today', ops.late ? ops.late + ' late' : '', ops.you ? ops.you + ' need you' : ''].filter(Boolean).join(' · ') : undefined)}
       {tile('Needs attention', () => setMenu('attention'), [unready?.length ? unready.length + (unready.length === 1 ? ' truck needs review' : ' trucks need review') : '', open?.length ? open.length + (open.length === 1 ? ' open handoff' : ' open handoffs') : ''].filter(Boolean).join(' · ') || undefined)}
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
