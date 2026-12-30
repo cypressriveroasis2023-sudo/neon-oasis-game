@@ -11,7 +11,7 @@ export type Row = Site & { state: 'bad' | 'ask' | 'ok' | 'off'; code: string; pr
 const clean = (v: unknown, max = 160) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, max) : '';
 /** mHelp site names carry notes ("*Need extension Ladder*", "GATE CODE 1234"): a gate code must never reach a screen or a key. */
 export function siteName(customer: string): string {
-  return clean(customer, 300).replace(/\*[^*]*\*?/g, ' ').replace(/[-\u2013(\s]*\bGATE\b[^:]*(?=:|$)/gi, '').replace(/\bNEED (EXTEN\w*|LADDER)[^:]*/gi, '')
+  return clean(customer, 300).replace(/\*[^*]*\*?/g, ' ').replace(/[-\u2013(\s]*\bGATE\s*(CODE|#|\d)[^:]*(?=:|$)/gi, '').replace(/\bNEED (EXTEN\w*|LADDER)[^:]*/gi, '')
     .replace(/\s+/g, ' ').replace(/\s+:/g, ':').trim();
 }
 export const siteKey = (name: string) => siteName(name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -37,7 +37,7 @@ export function fieldSites(rows: FieldRow[]): Site[] {
   for (const r of rows) {
     const name = siteName(r.customer), key = siteKey(r.customer);
     if (!key) continue;
-    const s = by.get(key) ?? { key, name, address: clean(r.address).replace(/\s*-?\s*GATE\b.*$/i, ''), units: [] };
+    const s = by.get(key) ?? { key, name, address: clean(r.address).replace(/\s*-?\s*GATE\s*(CODE|#|\d).*$/i, ''), units: [] };
     const unit = clean(r.unit, 80).replace(/\s*[-(]?\s*\(?SOLAR COMPATIBLE\)?/i, '').replace(/\s+/g, ' ').trim();
     if (unit && !s.units.includes(unit)) s.units.push(unit);
     by.set(key, s);
@@ -83,6 +83,7 @@ export function judge(site: Site, choice: Choice | undefined, m: { site: WSite |
   if (!detail) return row('ask', 'unread', 'Watchful did not answer for this site', 'COS reads it again at the next check.');
   if (detail.armedMinutes === 0) return row('bad', 'no_hours', 'On Auto with no armed hours', 'Set the monitoring hours in Watchful.');
   if (!detail.companies.length) return row('bad', 'no_company', 'No monitoring company set in Watchful', 'Ask Becklar to connect the site.');
+  if (!detail.account) return row('ask', 'no_account', 'On Auto, but no Becklar account number in Watchful', 'Ask Becklar if alarms from this site reach their operators.');
   return row('ok', 'ok', '', '');
 }
 export const needsLog = (w: WSite) => w.devices < 1 || !['auto', 'armed'].includes(w.profile.toLowerCase());

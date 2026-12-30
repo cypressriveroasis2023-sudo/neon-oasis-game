@@ -77,3 +77,16 @@ insert into app_private.site_watch_choices(site_key,status,reason,set_by) values
  ('duke construction rock creek phase ii','monitored','Signed contract Dec 14 2026: 6 PM to 6 AM Monday to Saturday, 24 hours Sunday.','From email, 30 Dec 2026'),
  ('tx morrow construction holzworth phase ii apts','monitored','James, Dec 30 2026: cancelled by mistake, Victor is adding it back.','James Martin'),
  ('legion builders 5222 texas street','monitored','Install job 23136, December 2026.','From email, 30 Dec 2026');
+-- Pairs read by hand 30 Dec 2026: the address or name differs too much between mHelp and Watchful to match by itself.
+insert into app_private.site_watch_choices(site_key,status,reason,project,set_by) values
+ ('emj triangle construction services heb aledo tx 824 40750 01','monitored','','6f9279ac-0ba0-44ae-ac60-b60e9f564e82','Paired by hand, 30 Dec 2026'),
+ ('fidelis realty burlington','monitored','','7c2c1b1d-3852-433e-8e89-2c673f2a6480','Paired by hand, 30 Dec 2026'),
+ ('och bsc si vantage lp 15370 vantage pkwy w','monitored','','e4707ac6-6898-4db2-9f60-c16c762a74dc','Paired by hand, 30 Dec 2026'),
+ ('och bsc si vantage lp vantage parkway e','monitored','','4b9273f9-274f-4f18-989c-908d2befa353','Paired by hand, 30 Dec 2026'),
+ ('roraima llc springsdale dr','monitored','','8b242950-3a68-4f10-990e-1e4f8b8f6065','Paired by hand, 30 Dec 2026'),
+ ('rosenberger construction inteplast warehouse','monitored','','745ca536-54bf-4527-8d1c-8d3d3b04fb7a','Paired by hand, 30 Dec 2026'),
+ ('sbs construction south main houston project','monitored','','d1908b37-637f-4baf-a661-73488c9994fb','Paired by hand, 30 Dec 2026'),
+ ('sky builders 1001 i 35 kyle tx','monitored','','9a985490-4d05-4e55-846d-a6834b85c2b3','Paired by hand, 30 Dec 2026'),
+ ('sky builders williamson rd','monitored','','5dfea6c7-8330-43b7-997d-336416650a0d','Paired by hand, 30 Dec 2026'),
+ ('the urban companies spring stuebner business park','monitored','','0195e0f7-2035-4e3b-9a97-5cd333b1117f','Paired by hand, 30 Dec 2026');
+update app_private.site_watch_choices set project='01a2aa5b-1a5f-798a-8ce8-9342c3756fb6' where site_key='legion builders 5222 texas street';

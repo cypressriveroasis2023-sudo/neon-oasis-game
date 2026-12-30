@@ -4,12 +4,13 @@ import { canSet, fieldSites, judge, lastChange, matchSite, readRequest, siteKey,
 const now = Date.parse('2026-12-30T16:00:00Z');
 const S = (name, address, units = ['Spotter 900']) => ({ key: siteKey(name), name, address, units });
 const W = (name, address, o = {}) => ({ id: name, name, address, profile: 'Auto', devices: 4, disarmedUntil: null, ...o });
-const D = { companies: ['Synthetic Monitoring'], armedMinutes: 5000, account: null };
+const D = { companies: ['Synthetic Monitoring'], armedMinutes: 5000, account: 'EYE0' };
 const as = (site, all, choice, change = null, detail = D) => judge(site, choice, matchSite(site, all, choice?.project), detail, change, now);
 
 test('gate codes and ladder notes never reach a name or key, and one site is one row', () => {
   assert.equal(siteName('Synthetic Rise, LLC. - GATE CODE 1234: Rise Loop'), 'Synthetic Rise, LLC.: Rise Loop');
   assert.equal(siteName('AT&T: Presidio Square Blvd *Need extension Ladder for sniper 325*'), 'AT&T: Presidio Square Blvd');
+  assert.equal(siteName('Synthetic: North Gate Water Plant #2'), 'Synthetic: North Gate Water Plant #2');
   assert.equal(siteName('AT&T: Charles Rd. NEED EXTENTION LADDER'), 'AT&T: Charles Rd.');
   const list = fieldSites([{ customer: 'A: B', address: '3609 Clinton Dr, Houston, Tx, 77020 - GATE 99#', unit: 'Spotter 285 - SOLAR COMPATIBLE' }, { customer: 'A:  B', address: '', unit: 'Spotter 180' }]);
   assert.equal(list.length, 1);
@@ -40,6 +41,7 @@ test('each way a site goes unwatched is its own problem', () => {
   assert.equal(as(s, [W('X', a, { disarmedUntil: '2026-12-30T17:00:00Z' })]).state, 'ok');
   assert.equal(as(s, [W('X', a)], undefined, null, { ...D, armedMinutes: 0 }).code, 'no_hours');
   assert.equal(as(s, [W('X', a)], undefined, null, { ...D, companies: [] }).code, 'no_company');
+  assert.equal(as(s, [W('X', a)], undefined, null, { ...D, account: null }).code, 'no_account');
   assert.equal(as(s, [W('X', a)], undefined, null, null).state, 'ask', 'an unread site is never called good');
 });
 test('missing: monitored is a problem, unknown is a question, not monitored is quiet', () => {

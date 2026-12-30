@@ -13,7 +13,7 @@ test('site watch installs, locks out browsers, keeps how long a problem has last
   const one = async (q, p = []) => Object.values((await db.query(q, p)).rows[0])[0];
   const input = await one('select public.cos_site_watch_inputs_v1()');
   assert.deepEqual(input.field.map(f => f.unit), ['Spotter 900']);
-  assert.equal(input.choices.length, 7);
+  assert.equal(input.choices.length, 17);
   assert.equal((await one('select public.cos_site_watch_read_v1()')).okAt, null);
   const row = (key, code, state) => ({key, code, state, problem: 'p', todo: 't'});
   const save = rows => one('select public.cos_site_watch_save_v1($1,$2)', [JSON.stringify(rows), '{"bad":1}']);
