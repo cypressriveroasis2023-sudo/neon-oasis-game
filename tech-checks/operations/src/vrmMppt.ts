@@ -64,6 +64,7 @@ export function parseHealth(body: unknown): HealthNights | null {
   return out;
 }
 /** Battery temperature, inverter / charger state and AC loads for one Helios. Times are epoch seconds. */
+import {parseBatteryDiagnostics, type BatteryDiagnostic} from '../../supabase/functions/_shared/vrmBatteryDiagnostics';
 export type HeliosExtra = {
   checkedAt: number; hasInverter: boolean;
   batteryTemp: number | null; batteryTempAt: number | null;
@@ -72,6 +73,7 @@ export type HeliosExtra = {
   acLoad: number | null; acLoadAt: number | null;
   /** Firmware per device, as Victron prints it. `common` = what most Helios devices of the same kind and model run. */
   devices: HeliosDevice[];
+  batteryDiagnostics?: BatteryDiagnostic[];
 };
 export type HeliosDevice = {service: string; instance: number; version: string; common: string | null; at: number};
 const VERSION_TEXT = /^[0-9A-Za-z][0-9A-Za-z .~_+-]{0,23}$/;
@@ -99,7 +101,9 @@ export function parseExtras(body: unknown, now = Date.now()): Map<number, Helios
         || typeof d.version !== 'string' || !VERSION_TEXT.test(d.version) || d.common !== null && (typeof d.common !== 'string' || !VERSION_TEXT.test(d.common)) || typeof at !== 'number') return null;
       devices.push({service: d.service, instance: d.instance as number, version: d.version, common: d.common as string | null, at});
     }
-    out.set(u.installationId as number, {checkedAt, hasInverter: u.hasInverter, ...e, devices} as HeliosExtra);
+    let diagnostics:BatteryDiagnostic[]|undefined;
+    try { diagnostics=parseBatteryDiagnostics(u.batteryDiagnostics,now); } catch { return null; }
+    out.set(u.installationId as number, {checkedAt, hasInverter: u.hasInverter, ...e, devices, ...(diagnostics?{batteryDiagnostics:diagnostics}:{})} as HeliosExtra);
   }
   return out;
 }

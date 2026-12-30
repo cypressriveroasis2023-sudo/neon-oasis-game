@@ -167,7 +167,10 @@ test('the board is the Fleet screen, and the older screen only stands in when th
   const css = read('../src/sourceAttention.css');
   // Fleet hands the board what it needs, why a unit asked for from another screen could not be opened, and a way to
   // read the mHelp list again (Refresh, or an old copy on an open phone; James, 28 Nov).
-  assert.ok(fleet.includes(' onFeed={setCameraUnits} notice={selectionNotice} unitAsked={boardAsk.n?boardAsk:null} refreshInventory={durableFleet?(background?:boolean)=>api.post(\'/api/fleet-saved-board/refresh\',{}).then(()=>background?void window.setTimeout(()=>void cameras.refresh(),35000):cameras.refresh()):()=>readMap(true)}/>}'));
+  // The exact-ID Victron route has its own result notice. The original name/id route still uses the existing notice and request, and refresh is unchanged.
+  assert.ok(fleet.includes(" onFeed={setCameraUnits} onVrmCardOpened={onVrmCardOpened} notice={initialInstallationId?"));
+  assert.ok(fleet.includes(":selectionNotice} unitAsked={initialInstallationId?{installationId:initialInstallationId,n:initialInstallationId}:boardAsk.n?boardAsk:null}"));
+  assert.ok(fleet.includes(" refreshInventory={durableFleet?(background?:boolean)=>api.post('/api/fleet-saved-board/refresh',{}).then(()=>background?void window.setTimeout(()=>void cameras.refresh(),35000):cameras.refresh()):()=>readMap(true)}/>}"));
   // A unit asked for from another screen opens on the board's own card, not the older details drawer (James, 25 Nov).
   assert.ok(fleet.includes('if(boardShownHere()&&(matches.length===1||initialUnitLabel)){'));
   assert.match(board, /\{notice && <p className='cos-board-notice' role='status'>\{notice\}<\/p>\}\s*<Suspense /);

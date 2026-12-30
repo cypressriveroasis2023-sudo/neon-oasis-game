@@ -1,4 +1,5 @@
 // MPPT summary for Helios units: the pure part, kept separate so it can be tested without Deno.
+import {parseBatteryDiagnostics, type BatteryDiagnostic} from '../_shared/vrmBatteryDiagnostics.ts';
 export type VrmMpptUnit = {
   installationId: number; name: string; observedAt: number | null;
   yieldToday: number | null; yieldYesterday: number | null; peakToday: number | null; peakYesterday: number | null;
@@ -71,6 +72,7 @@ export type VrmExtraUnit = {
   acLoad: number | null; acLoadAt: number | null;
   /** Firmware per device, as Victron prints it. `common` = what most Helios devices of the same kind and model run. */
   devices: {service: string; instance: number; version: string; common: string | null; at: number}[];
+  batteryDiagnostics?: BatteryDiagnostic[];
 };
 const VERSION_TEXT = /^[0-9A-Za-z][0-9A-Za-z .~_+-]{0,23}$/;
 export function safeVrmExtras(value: unknown, now = Date.now()): {units: VrmExtraUnit[]} {
@@ -101,7 +103,8 @@ export function safeVrmExtras(value: unknown, now = Date.now()): {units: VrmExtr
         || !Number.isSafeInteger(d.at) || d.at < 946684800 || d.at > late) throw Error('Extras device invalid');
       return {service: d.service, instance: d.instance, version: d.version, common: d.common as string | null, at: d.at};
     });
-    return {installationId: u.installationId, checkedAt: u.checkedAt, hasInverter: u.hasInverter, devices, batteryTemp, batteryTempAt: batteryTempAt as number | null,
+    const diagnostics=parseBatteryDiagnostics(u.batteryDiagnostics,now);
+    return {installationId: u.installationId, checkedAt: u.checkedAt, hasInverter: u.hasInverter, devices, ...(diagnostics?{batteryDiagnostics:diagnostics}:{}), batteryTemp, batteryTempAt: batteryTempAt as number | null,
       inverterState: inverterState as number | null, inverterMode: inverterMode as number | null, inverterAt: inverterAt as number | null,
       systemState: systemState as number | null, systemStateAt: systemStateAt as number | null, acLoad, acLoadAt: acLoadAt as number | null};
   });

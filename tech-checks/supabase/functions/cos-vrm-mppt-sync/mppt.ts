@@ -6,6 +6,7 @@
 // Nothing the Victron page already uses is read differently or written by this function.
 //
 // It keeps numbers only: a path name Victron publishes for the charger, a numeric value and Victron's timestamp.
+import {BATTERY_DIAGNOSTIC_PATHS, diagnosticSpec, diagnosticValueValid} from '../_shared/vrmBatteryDiagnostics.ts';
 const API = 'https://vrmapi.victronenergy.com/v2';
 const MAX_BYTES = 2 * 1024 * 1024, PAGE_SIZE = 500, MAX_PAGES = 4;
 export const MPPT_MAX_UNITS = 100, MPPT_BUDGET_MS = 100_000, MPPT_GAP_MS = 350;
@@ -59,7 +60,8 @@ const INVERTER = {'/State': STATE, '/Mode': MODE, '/Ac/Out/L1/P': WATTS};
 export const EXTRA_PATHS: Record<string, Record<string, {min: number; max: number}>> = {
   system: {'/Dc/Battery/Temperature': TEMP, '/SystemState/State': STATE,
     '/Ac/Consumption/L1/Power': WATTS, '/Ac/Consumption/L2/Power': WATTS, '/Ac/Consumption/L3/Power': WATTS},
-  battery: {'/Dc/0/Temperature': TEMP},
+  battery: {'/Dc/0/Temperature': TEMP, ...Object.fromEntries(Object.entries(BATTERY_DIAGNOSTIC_PATHS).filter(([key])=>key.startsWith('battery ')).map(([key,spec])=>[key.slice(8),spec]))},
+  bms: Object.fromEntries(Object.entries(BATTERY_DIAGNOSTIC_PATHS).filter(([key])=>key.startsWith('bms ')).map(([key,spec])=>[key.slice(4),spec])),
   vebus: INVERTER, inverter: INVERTER, multi: INVERTER,
 };
 /** Services whose path names are listed (names only), so a reading can be added later on evidence. */
@@ -92,7 +94,7 @@ export function parseExtraRecords(records: unknown, installationId: number, now 
     if (!bounds || !timed) continue;
     if (typeof r.rawValue !== 'number' && typeof r.rawValue !== 'string' || r.rawValue === '' || typeof r.rawValue === 'string' && !/^-?\d+(?:\.\d+)?$/.test(r.rawValue)) continue;
     const value = Number(r.rawValue);
-    if (!Number.isFinite(value) || value < bounds.min || value > bounds.max) continue;
+    if (!Number.isFinite(value) || value < bounds.min || value > bounds.max || (diagnosticSpec(service,path) && !diagnosticValueValid(service,path,value))) continue;
     const row: ExtraRow = {installationId, service, instance: Number(r.instance), path, value, observedAt: new Date(stamp).toISOString()};
     const key = service + '|' + row.instance + '|' + path, prior = found.get(key);
     if (!prior || Date.parse(prior.observedAt) < stamp) found.set(key, row);
