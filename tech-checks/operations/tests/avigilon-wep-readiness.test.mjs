@@ -15,6 +15,8 @@ const load=(s,deps,globals={})=>{
 };
 const helper=load(source,()=>{throw Error('Unexpected helper import')});
 const {WEP_SECRET_NAMES,wepAuthorizationParts,wepConfigurationPresence}=helper;
+const pilotSource=read('../../supabase/functions/cos-camera-wall/wepPilot.ts');
+const pilot=load(pilotSource,()=>{throw Error('Unexpected pilot import')});
 test('WEP preparation uses vendor documented SHA-256 and Unix seconds with no runtime dependency',async()=>{
   const timestampSeconds=1700000000;
   const input={nonce:'synthetic-test-nonce',key:'synthetic-key-only',integrationId:'synthetic-integration',timestampSeconds};
@@ -71,4 +73,65 @@ test('actual camera-wall status action respects existing Owner/IT authentication
   failEnv=true;const failure=await request({Authorization:'Bearer synthetic-session'});assert.equal(failure.status,503);assert.deepEqual(await failure.json(),{error:'Avigilon WEP configuration status is unavailable.'});
   assert.ok(authCalls.every(url=>url.startsWith('https://synthetic.example/auth/v1/user')||url.startsWith('https://synthetic.example/rest/v1/profiles?')));
   assert.deepEqual(rpcCalls,['verify_camera_health_cron_secret']);
+});
+
+test('WEP exact target boundary rejects caller addresses, stale evidence and identity drift',async()=>{
+ const {parseWepPilotKey,resolveWepTarget,wepPreflightReceipt,publicIpv4}=pilot,now=Date.now();
+ const key=parseWepPilotKey({product_id:'1234',camera_device_id:10,connection_revision:1,host:'127.0.0.1'});
+ assert.deepEqual(key,{productId:'1234',deviceId:10,revision:1});
+ assert.equal(parseWepPilotKey({product_id:'1234',camera_device_id:10,connection_revision:-1}),null);
+ assert.equal(parseWepPilotKey({product_id:'1234',camera_device_id:'10',connection_revision:1}),null);
+ assert.equal(parseWepPilotKey({product_id:'1234;select',camera_device_id:10,connection_revision:1}),null);
+ const row={product_id:'1234',device_id:10,revision:1,unit_key:'SYNTHETIC UNIT',host_ip:'8.8.8.8',endpoint_port:443,endpoint_checked_at:new Date(now-1000).toISOString(),inhand_checked_at:new Date(now-1000).toISOString()};
+ const db=rows=>({rpc:async(name,args)=>{assert.equal(name,'cos_av_wep_target_v1');assert.deepEqual(args,{p_product_id:'1234',p_camera_device_id:10,p_connection_revision:1});return {data:rows};}});
+ const found=await resolveWepTarget(db([row]),key,now);assert.ok(found);const receipt=wepPreflightReceipt(found);
+ assert.equal(receipt.eligible,true);assert.equal(receipt.tlsVerified,false);assert.equal(receipt.authenticationVerified,false);assert.equal(receipt.recordedPlaybackVerified,false);assert.equal(receipt.pilotEnabled,false);
+ assert.equal(JSON.stringify(receipt).includes(row.host_ip),false);
+ for(const invalid of [['127.0.0.1','169.254.169.254','192.168.1.1','100.64.1.1','8.8.8.8:443','8.8.8.8/path','008.8.8.8','https://8.8.8.8','192.0.2.1','203.0.113.9','224.0.0.1']]){
+  for(const host_ip of invalid){assert.equal(publicIpv4(host_ip),false);assert.equal(await resolveWepTarget(db([{...row,host_ip}]),key,now),null);}
+ }
+ for(const modified of [{product_id:'other'},{device_id:11},{revision:2},{endpoint_port:8443},{endpoint_checked_at:new Date(now-36*60*1000).toISOString()},{inhand_checked_at:new Date(now+1).toISOString()}]){
+  assert.equal(await resolveWepTarget(db([{...row,...modified}]),key,now),null);
+ }
+ assert.equal(await resolveWepTarget(db([row,row]),key,now),null);
+ assert.equal(await resolveWepTarget(db([]),key,now),null);
+ assert.equal(wepPreflightReceipt(null).eligible,false);
+ await assert.rejects(resolveWepTarget({rpc:async()=>({error:'failure'})},key,now),/lookup unavailable/);
+});
+test('WEP TLS boundary uses HTTPS, no auth, no redirect, bounded landing read and no false video proof',async()=>{
+ const key={productId:'1234',deviceId:10,revision:1},at=new Date(Date.now()-1000).toISOString();
+ const target=await pilot.resolveWepTarget({rpc:async()=>({data:[{product_id:key.productId,device_id:key.deviceId,revision:key.revision,unit_key:'SYNTHETIC UNIT',host_ip:'8.8.8.8',endpoint_port:443,endpoint_checked_at:at,inhand_checked_at:at}]})},key);
+ assert.ok(target);assert.ok(Object.isFrozen(target));
+ let calls=0;
+ const mock=async(url,init)=>{calls++;assert.equal(String(url),'https://8.8.8.8/');assert.equal(init.method,'GET');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');assert.ok(init.signal instanceof AbortSignal);assert.equal(new Headers(init.headers).has('authorization'),false);return new Response('<title>Avigilon Control Center Web Endpoint</title>',{headers:{'content-type':'text/html'}});};
+ assert.deepEqual(await pilot.probeWepLanding(target,mock),{tlsVerified:true,wepLandingRecognized:true,reason:'Recognized HTTPS WEP landing page; login and video not verified.'});
+ const failure=await pilot.probeWepLanding(target,async()=>{calls++;throw Error('certificate internal diagnostic');});
+ assert.deepEqual(failure,{tlsVerified:false,wepLandingRecognized:false,reason:'Trusted HTTPS request failed.'});
+ assert.equal((await pilot.probeWepLanding({...target,host:'127.0.0.1'},mock)).tlsVerified,false);
+ assert.equal((await pilot.probeWepLanding({...target,inhandCheckedAt:'2020-01-01T00:00:00Z'},mock)).tlsVerified,false);
+ assert.equal((await pilot.probeWepLanding({...target},mock)).tlsVerified,false); // unissued clone
+ assert.equal(calls,2);
+ let canceled=false;
+ const large=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('x'.repeat(17000)));},cancel(){canceled=true;}});
+ assert.equal((await pilot.probeWepLanding(target,async()=>new Response(large,{headers:{'content-type':'text/html'}}))).wepLandingRecognized,false);
+ assert.equal(canceled,true);
+});
+test('actual COS preflight route requires Owner/IT and exact identity, returns no target address, performs no TLS or field traffic',async()=>{
+ let served,role='owner',rpcCalls=[],authCalls=[];
+ const id='11111111-1111-1111-1111-111111111111';
+ const env={SUPABASE_URL:'https://synthetic.example',SUPABASE_SERVICE_ROLE_KEY:'synthetic-service-role'};
+ const row={product_id:'1234',device_id:10,revision:1,unit_key:'SYNTHETIC UNIT',host_ip:'8.8.8.8',endpoint_port:443,endpoint_checked_at:new Date(Date.now()-1000).toISOString(),inhand_checked_at:new Date(Date.now()-1000).toISOString()};
+ const db={rpc:async(name,args)=>{rpcCalls.push({name,args});if(name==='verify_camera_health_cron_secret')return {data:true};assert.equal(name,'cos_av_wep_target_v1');return {data:[row]};}};
+ const Deno={env:{get:k=>env[k]},serve:handler=>served=handler};
+ const fetch=async url=>{authCalls.push(String(url));if(String(url)==='https://synthetic.example/auth/v1/user')return Response.json({id});if(String(url).startsWith('https://synthetic.example/rest/v1/profiles?'))return Response.json([{user_id:id,role,active:true,archived_at:null}]);throw Error('Unexpected network/field I/O');};
+ load(index,name=>name.includes('wepAuthorization')?helper:name.includes('wepPilot')?pilot:name.startsWith('npm:')?{createClient:()=>db}:{},{Deno,fetch});
+ const body={action:'wep_preflight',product_id:'1234',camera_device_id:10,connection_revision:1,host:'127.0.0.1'};
+ const request=async(headers,payload=body)=>served(new Request('https://synthetic.example/functions/v1/cos-camera-wall',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(payload)}));
+ assert.equal((await request({})).status,401);assert.equal(rpcCalls.length,0);
+ role='service';assert.equal((await request({Authorization:'Bearer synthetic-session'})).status,403);assert.equal(rpcCalls.length,0);
+ role='owner';assert.equal((await request({Authorization:'Bearer synthetic-session'},{action:'wep_preflight',host:'127.0.0.1'})).status,400);assert.equal(rpcCalls.length,0);
+ const owner=await request({Authorization:'Bearer synthetic-session'});assert.equal(owner.status,200);const receipt=await owner.json();assert.equal(receipt.eligible,true);assert.equal(receipt.tlsVerified,false);assert.equal(receipt.pilotEnabled,false);assert.equal(JSON.stringify(receipt).includes(row.host_ip),false);
+ assert.deepEqual(rpcCalls,[{name:'cos_av_wep_target_v1',args:{p_product_id:'1234',p_camera_device_id:10,p_connection_revision:1}}]);
+ assert.equal((await request({'x-camera-cron-secret':'synthetic-cron'})).status,403);assert.equal(rpcCalls.length,2);
+ assert.ok(authCalls.every(url=>url.startsWith('https://synthetic.example/auth/v1/user')||url.startsWith('https://synthetic.example/rest/v1/profiles?')));
 });
