@@ -23,10 +23,15 @@ Deno.serve(async req => {
   if (!config.vapid_public || !config.vapid_private || !config.vapid_subject) return json({ ok: true, alerts: alerts.length, pushed: 0, note: 'push not configured; in-app only' });
   webpush.setVapidDetails(config.vapid_subject, config.vapid_public, config.vapid_private);
 
-  const { data: targets } = await db.rpc('cos_router_alert_push_targets_v1');
+  // His own saved devices, as the morning summary does: cos_router_alert_push_targets_v1 leaves out anyone whose
+  // notification_preferences.browser_notifications is false, which his is. An alert with no recipients goes to nobody.
+  const people = [...new Set(alerts.flatMap(a => a.recipients || []))];
+  const { data: targets } = people.length
+    ? await db.from('push_subscriptions').select('user_id,endpoint,p256dh,auth,sub_id:id').eq('enabled', true).in('user_id', people)
+    : { data: [] };
   let pushed = 0, failed = 0;
   for (const alert of alerts) {
-    for (const t of targetsFor(alert, (targets || []) as Array<{ user_id: string; endpoint: string; p256dh: string; auth: string; sub_id: string }>)) {
+    for (const t of targetsFor({ ...alert, recipients: alert.recipients || [] }, (targets || []) as Array<{ user_id: string; endpoint: string; p256dh: string; auth: string; sub_id: string }>)) {
       try {
         await webpush.sendNotification({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } }, pushPayload(alert, alerts.length), { TTL: 3600 });
         pushed += 1;
