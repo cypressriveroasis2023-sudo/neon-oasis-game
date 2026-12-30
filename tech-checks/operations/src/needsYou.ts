@@ -11,11 +11,12 @@ import type {ManagerSnapshot} from './managerBridge';
 import type {DeskJob, DeskPo} from './workDesk';
 import type {Schedule} from './mhelpSchedule';
 import {replyLines, type TextReply} from './textBlast';
+import {WATCH_FRESH_MS, watchWhen, type SiteWatch} from './siteWatch';
 
 export type NeedTone = 'bad' | 'warn' | 'info';
-export type NeedKind = 'down' | 'help' | 'po' | 'reply' | 'holiday' | 'case' | 'handoff' | 'selftest' | 'report' | 'truck' | 'fix';
+export type NeedKind = 'down' | 'watch' | 'help' | 'po' | 'reply' | 'holiday' | 'case' | 'handoff' | 'selftest' | 'report' | 'truck' | 'fix';
 export type NeedGo = {workspace: string; unitLabel?: string; boardView?: string; label: string};
-export type NeedItem = {id: string; kind: NeedKind; tone: NeedTone; title: string; detail: string; todo: string; go: NeedGo};
+export type NeedItem = {id: string; kind: NeedKind; tone: NeedTone; title: string; detail: string; todo: string; go: NeedGo; /** A site only the Owner can mark monitored or not. */ watch?: {key: string; name: string; ask: boolean}};
 
 /** What the Fleet board last drew. Memory only: it is gone on a reload, and then the list says so. */
 export type BoardCount = {at: number; official: boolean; down: number; issues: number; unknown: number; up: number; downUnits: {name: string; site: string; /** When it last answered (ms), 0 if never seen. */ seen?: number; /** The board's own likely cause. */ why?: string; /** 110 V or solar, from the stands at its site (opsBoard.powerOf). */ power?: 'solar' | '110' | 'unsure'}[]};
@@ -46,13 +47,15 @@ export type NeedSources = {
   desk?: {jobs: DeskJob[]; pos: DeskPo[]} | null;
   /** Text replies COS could not handle by itself (Text customers > Replies). */
   replies?: {open: TextReply[]} | null;
+  /** Field sites nobody is watching (cos-site-watch). */
+  watch?: SiteWatch | null;
 };
 export type NeedList = {items: NeedItem[]; act: number; unread: string[]; headline: string};
 
 /** A board reading older than this is not "now" (the board itself calls a camera reading Unknown after 20 minutes). */
 export const BOARD_FRESH_MS = 20 * 60000;
 const RANK: Record<NeedTone, number> = {bad: 0, warn: 1, info: 2};
-const KIND_ORDER: NeedKind[] = ['down', 'help', 'case', 'po', 'reply', 'holiday', 'handoff', 'selftest', 'report', 'truck', 'fix'];
+const KIND_ORDER: NeedKind[] = ['watch', 'down', 'help', 'case', 'po', 'reply', 'holiday', 'handoff', 'selftest', 'report', 'truck', 'fix'];
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const hours = (h: number | null) => h == null ? '' : h >= 48 ? Math.round(h / 24) + ' days' : Math.round(h) + ' h';
 
@@ -71,6 +74,16 @@ export function needList(src: NeedSources, now = Date.now()): NeedList {
     // The board counted a down unit this list was not given by name: say the number, never drop it.
     if (b.down > b.downUnits.length) items.push({id: 'down:count', kind: 'down', tone: 'bad', title: plural(b.down - b.downUnits.length, 'more unit') + ' down on the board',
       detail: 'Counted by the Fleet board.', todo: 'Open the Fleet board and tap Down.', go: {workspace: 'Fleet Dashboard', label: 'Open the Fleet board'}});
+  }
+
+  // Sites nobody is watching: each one is named, never folded into a count.
+  if (src.watch === null) unread.push('Site monitoring check');
+  else if (src.watch) {
+    if (now - src.watch.okAt > WATCH_FRESH_MS) unread.push('Site monitoring check (last good check is over 20 hours old)');
+    for (const w of src.watch.sites) if (w.state === 'bad' || w.state === 'ask') items.push({id: 'watch:' + w.key, kind: 'watch', tone: w.state === 'bad' ? 'bad' : 'warn',
+      title: w.state === 'bad' ? 'Nobody is watching ' + w.name : 'Is this site watched? ' + w.name,
+      detail: [w.problem, watchWhen(w, now), w.units.slice(0, 8).join(', ')].filter(Boolean).join(' \u00b7 '), todo: w.todo, go: {workspace: 'Fleet Dashboard', label: 'Open the Fleet board'},
+      watch: {key: w.key, name: w.name, ask: w.state === 'ask' && w.code === 'missing'}});
   }
 
   // Jobs and POs: a tech asked for his help, a PO request waits for his approval, a job went a workday with no report.

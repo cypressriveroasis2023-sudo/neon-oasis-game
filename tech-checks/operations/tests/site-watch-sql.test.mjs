@@ -1,0 +1,35 @@
+// The site watch SQL record (docs/db-changes/20261230_site_watch.sql) on a blank PostgreSQL, synthetic rows only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {PGlite} from '@electric-sql/pglite';
+const sql = readFileSync(new URL('../../docs/db-changes/20261230_site_watch.sql', import.meta.url), 'utf8');
+test('site watch installs, locks out browsers, keeps how long a problem has lasted and takes the Owner\'s word', async () => {
+  const db = new PGlite();
+  await db.exec(`create role anon; create role authenticated; create role service_role; create schema app_private;
+    create table app_private.cos_mhelp_field_list(unit_number text, placement text, category text, customer text, source_address text, refreshed_at timestamptz);
+    insert into app_private.cos_mhelp_field_list values ('Spotter 900','FIELD','Spotter','A: B','1 Elm',now()),('Solar Stand 9','FIELD','Solar Stand 72','A: B','1 Elm',now()),('Spotter 901','SHOP','Spotter','C','',now());`);
+  await db.exec(sql);
+  const one = async (q, p = []) => Object.values((await db.query(q, p)).rows[0])[0];
+  const input = await one('select public.cos_site_watch_inputs_v1()');
+  assert.deepEqual(input.field.map(f => f.unit), ['Spotter 900']);
+  assert.equal(input.choices.length, 17);
+  assert.equal((await one('select public.cos_site_watch_read_v1()')).okAt, null);
+  const row = (key, code, state) => ({key, code, state, problem: 'p', todo: 't'});
+  const save = rows => one('select public.cos_site_watch_save_v1($1,$2)', [JSON.stringify(rows), '{"bad":1}']);
+  await save([row('a b', 'testmode', 'bad'), row('gone', 'ok', 'ok')]);
+  await db.exec(`update app_private.site_watch_now set first_seen=now()-interval '3 days'`);
+  await save([row('a b', 'testmode', 'bad'), row('new', 'missing', 'ask')]);
+  let read = await one('select public.cos_site_watch_read_v1()');
+  assert.deepEqual(read.sites.map(s => s.key), ['a b', 'new']);
+  assert.ok(Date.now() - Date.parse(read.sites[0].since) > 2 * 864e5);
+  await db.query(`select public.cos_site_watch_failed_v1('down')`);
+  read = await one('select public.cos_site_watch_read_v1()');
+  assert.equal(read.error, 'down'); assert.ok(read.okAt); assert.equal(read.sites.length, 2);
+  assert.equal(await one(`select public.cos_site_watch_set_v1('nope','monitored','','x')`), false);
+  assert.equal(await one(`select public.cos_site_watch_set_v1('new','not_monitored','No contract','x')`), true);
+  assert.equal((await one('select public.cos_site_watch_read_v1()')).sites[1].state, 'off');
+  await assert.rejects(save([]));
+  for (const role of ['anon', 'authenticated']) assert.equal(await one(`select has_function_privilege('${role}','public.cos_site_watch_read_v1()','execute')`), false);
+  assert.equal(await one(`select count(*)::int from pg_class where relname like 'site_watch%' and relkind='r' and not relrowsecurity`), 0);
+});

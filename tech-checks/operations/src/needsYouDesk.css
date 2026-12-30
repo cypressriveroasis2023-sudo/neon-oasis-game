@@ -26,6 +26,12 @@
 .nyd-todo b{color:var(--ny-lux)}
 /* Button colours come from the COS theme: its main button for a card that needs him, its quiet button for good-to-know. */
 .nyd-go{align-self:stretch;margin-top:8px;min-height:48px;border-radius:12px;font-weight:700;font-size:16px}
+/* The Owner's word on a site (30 Dec 2026). */
+.nyd-word,.nyd-word form{display:flex;flex-direction:column;gap:8px}
+.nyd-word label{display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.4}
+.nyd-word input{min-height:48px;border-radius:12px;border:1px solid #5b86c9;background:#0a1220;color:var(--ny-ink);padding:0 12px;font-size:16px;width:100%;box-sizing:border-box}
+.nyd-no{min-height:48px;border-radius:12px;font-weight:600;font-size:16px;margin-top:8px}
+.nyd-word p{margin:0;color:var(--ny-warn);font-size:14px}
 @media (min-width:900px){
   .nyd-list{grid-template-columns:repeat(2,minmax(0,1fr))}
   .nyd-go{align-self:flex-start;padding:0 22px}
