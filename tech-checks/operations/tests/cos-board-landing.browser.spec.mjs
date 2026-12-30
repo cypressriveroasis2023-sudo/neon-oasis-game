@@ -1535,6 +1535,47 @@ test('the Sites tab groups units by location, down sites first, and opens a unit
   expect(state.errors).toEqual([]);
 });
 
+// Pictures on the Sites tab (James, 29 Dec 2026: "Yes sites tab"; "It needs to be prefect"): each unit shows its cameras'
+// last pictures from the Wall, the camera number, the picture's age, and a down camera ringed red.
+test('the Sites tab shows each unit\'s last camera pictures with camera number, age and state', async ({page}, info) => {
+  const cams = [
+    unit('SPOTTER 211', {state: 'RED', online: 0, offline: 1, site: 'Atlas yard', cameraList: [{name: 'SPOTTER 211 / Cam 1', status: 'offline', atSite: true}]}),
+    unit('SPOTTER 212', {state: 'GREEN', cameras: 2, online: 2, site: 'Atlas yard', cameraList: [1, 2].map(n => ({name: 'SPOTTER 212 / Cam ' + n, status: 'online', atSite: true}))}),
+    unit('SPOTTER 213', {state: 'GREEN', cameras: 6, online: 6, site: 'Quiet yard', cameraList: [1, 2, 3, 4, 5, 6].map(n => ({name: 'SPOTTER 213 / Cam ' + n, status: 'online', atSite: true}))}),
+  ];
+  const {host, state} = await phoneBoard(page, cams);
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const base = 'https://goqrnolcvqnirjmzaeyk.supabase.co/storage/v1/object/sign/camera-wall/';
+  const row = (id, u, n, takenAt) => ({id, unit: u, camera: u + ' / Cam ' + n, placement: 'FIELD', customer: 'Fixture', takenAt, ok: true, url: base + id + '.mp4?token=t', thumb: base + 'thumbs/' + id + '.jpg?token=t'});
+  const now = '2026-10-06T17:00:00Z', old = '2026-10-06T08:00:00Z';
+  const wall = [row(11, 'SPOTTER 211', 1, old), row(21, 'SPOTTER 212', 1, now), row(22, 'SPOTTER 212', 2, now), ...[1, 2, 3, 4, 5, 6].map(n => row(30 + n, 'SPOTTER 213', n, now))];
+  const jpeg = (await import('node:fs')).readFileSync(new URL('./fixtures/site-pic.jpg', import.meta.url));
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers: cors})
+    : route.fulfill({status: 200, headers: cors, json: route.request().postDataJSON().action === 'read' || !route.request().postDataJSON().action ? {cameras: wall} : {}}));
+  await page.route('**/storage/v1/object/sign/camera-wall/thumbs/**', route => route.fulfill({status: 200, body: jpeg, headers: {...cors, 'content-type': 'image/jpeg'}}));
+  await page.route('**/storage/v1/object/sign/camera-wall/*.mp4*', route => route.fulfill({status: 404}));
+  await inBoard(host, root => root.getElementById('tabWall').click());
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabWall').hidden), {timeout: 15000}).toBe(true);
+  await inBoard(host, root => root.getElementById('tabSites').click());
+  await inBoard(host, root => [...root.querySelectorAll('#siteChips .chip')].find(chip => chip.textContent.startsWith('All sites')).click());
+  const unitPics = name => inBoard(host, (root, wanted) => { const u = [...root.querySelectorAll('#siteList .siteu')].find(b => b.querySelector('.sun b').textContent === wanted);
+    return u ? [...u.querySelectorAll('.sitepics > *')].map(t => t.classList.contains('sitemore') ? t.textContent : [t.className.replace('wpic sitepic ', ''), t.querySelector('.sitecam')?.textContent, !!t.querySelector('.wage')].join('|')) : null; }, name);
+  await expect.poll(() => unitPics('Spotter 211')).toEqual(['p-down|Cam 1|true']);
+  expect(await unitPics('Spotter 212')).toEqual(['p-up|Cam 1|true', 'p-up|Cam 2|true']);
+  // six cameras: four pictures, then how many more are on the unit card
+  expect(await unitPics('Spotter 213')).toEqual(['p-up|Cam 1|true', 'p-up|Cam 2|true', 'p-up|Cam 3|true', 'p-up|Cam 4|true', '+2on the card']);
+  // an old picture is marked old, so a down camera's last picture never passes for a live one
+  expect(await inBoard(host, root => [...root.querySelectorAll('#siteList .sitepic.p-down .wage')].every(w => w.classList.contains('old')))).toBe(true);
+  // the pictures arrive as images
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#siteList .sitepic img')].filter(i => i.complete && i.naturalWidth > 0).length), {timeout: 15000}).toBeGreaterThanOrEqual(7);
+  expect(await inBoard(host, root => root.getElementById('siteNote').textContent)).toContain('how old it is');
+  if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/sites-pictures-${info.project.name}.png`, fullPage: false});
+  // a tap on the pictures opens that unit's card
+  await inBoard(host, root => [...root.querySelectorAll('#siteList .siteu')].find(b => b.querySelector('.sun b').textContent === 'Spotter 212').querySelector('.sitepic').click());
+  await expect.poll(() => panel(host)).toContain('Spotter 212');
+  expect(state.errors).toEqual([]);
+});
+
 // Camera Desk (James, 11 Dec 2026): find recordings, pull a clip and read a camera's own info from the unit card.
 test('the Camera Desk finds recordings, pulls a clip and reads camera info for an Owner', async ({page}, info) => {
   const {host, state} = await phoneBoard(page);

@@ -161,6 +161,16 @@ const WALL_CSS = `
 .wage{position:absolute;bottom:6px;right:6px;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(0,0,0,.65);color:#fff}
 .wfail{position:absolute;bottom:6px;left:6px;padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(150,30,30,.85);color:#fff}
 .wage.old{background:#f5b33a;color:#050a14;font-weight:700}
+.sitepics{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;margin-top:8px}
+.sitepic{border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px rgba(127,176,255,.18),0 4px 12px rgba(0,0,0,.35)}
+.sitepic.p-down{box-shadow:0 0 0 2px #e5484d,0 4px 12px rgba(229,72,77,.25)}.sitepic.p-unknown{box-shadow:0 0 0 2px #5b6474}
+.sitepic.p-down img{filter:grayscale(.55) brightness(.8)}
+.sitepic .wage{font-size:10px;bottom:4px;right:4px;padding:1px 6px}
+.sitecam{position:absolute;top:4px;left:4px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:800;background:rgba(5,7,10,.72);color:#fff}
+.p-down .sitecam{background:#e5484d}
+.sitemore{display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:16/9;border-radius:8px;font-size:15px;font-weight:800;color:#fff;background:rgba(127,176,255,.1);box-shadow:0 0 0 1px rgba(127,176,255,.18)}
+.sitemore small{font-size:10px;font-weight:600;color:#c9d6ea}
+.siteu .sun{flex:1}
 .wcap{padding:7px 9px}.wcap b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wcap small{display:block;font-size:11px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .allports{margin:8px 0 4px}.allports>summary{cursor:pointer;font-weight:600;padding:8px 0;color:var(--cos-lux,#7fb0ff);list-style:revert}.allports .camaddr{margin-top:6px}
@@ -6132,7 +6142,34 @@ function drawSites(){
   const rows = all.filter(s=>(f==="all" || need(s)) && siteMatches(s,q));
   $("siteCount").textContent = rows.length+" site"+(rows.length===1?"":"s")+(f==="need"?" need attention":"")+(q.trim()?" · matching “"+q.trim()+"”":"");
   $("siteList").replaceChildren(...(rows.length ? rows.slice(0,300).map(siteCard) : [h("div",{class:"empty",text: f==="need" && !q.trim() ? "Every site's units are up." : "Nothing matches."})]));
-  $("siteNote").textContent = "Each site shows the same reading as the board"+(S.devAt ? " (camera list read "+when(S.devAt)+")" : "")+". A missing or old reading shows No reading, never Down. A router online does not prove the cameras work. Tap a unit to open its card.";
+  if(WALL.cams) wallLazy($("siteList"));
+  $("siteNote").textContent = (WALL.cams ? "Pictures are the last ones COS took of each camera; the time on each says how old it is. " : "")+"Each site shows the same reading as the board"+(S.devAt ? " (camera list read "+when(S.devAt)+")" : "")+". A missing or old reading shows No reading, never Down. A router online does not prove the cameras work. Tap a unit to open its card.";
+}
+/* Pictures on the Sites tab (James, 29 Dec 2026: "Yes sites tab"). Each unit on a site card shows the last picture of its
+   cameras: the same pictures the Wall already keeps, so nothing new is asked of a camera. Each picture shows how old it is;
+   an old one is marked, so a down camera's last picture is never mistaken for a live one. Owner and IT only (the Wall read). */
+const SITE_PICS = 4;
+const sitePicAge = at => at ? h("span",{class:"wage"+(wallOld(at)?" old":""),text:wallAge(at)}) : null;
+/* The camera's number for the corner badge: "SPOTTER 002 / Cam 1" -> 1, "Camera 3" -> 3; a name with no number shows none. */
+const siteCamNo = x => { const t=String(x||""); const m=t.match(/cam(?:era)?\s*-?\s*0*(\d+)/i) || t.match(/_0*(\d+)\s*$/); return m ? m[1] : ""; };
+const siteBadge = name => { const n=siteCamNo(name); return n ? h("span",{class:"sitecam",text:"Cam "+n}) : null; };
+function sitePics(id){
+  const v=S.vmap && S.vmap[id]; if(!v || !WALL.cams) return null;
+  const k=squash(v.k), tiles=[];
+  const byName=(a,b)=>String(a.camera||a.name||"").localeCompare(String(b.camera||b.name||""),undefined,{numeric:true});
+  // a unit's own state colours its pictures when the camera has none of its own (Snipers, CAM Vs and Recons are read per unit)
+  const unitSt = v.fs==="down" || v.status==="down" ? "down" : v.status==="up" || v.fs==="up" ? "up" : v.status==="issues" ? "up" : "unknown";
+  const av=avigFor(v), rc=riiNo(v.k)||riiNo(v.name) ? reconFor(v) : null;
+  if(av) for(const p of [...av].sort(byName)) tiles.push(h("span",{class:"wpic sitepic p-"+unitSt},avigImg(p),siteBadge(p.camera),sitePicAge(p.at)));
+  else if(rc) for(const p of [...rc].sort(byName)) tiles.push(h("span",{class:"wpic sitepic p-"+unitSt},reconImg(p),p.name ? h("span",{class:"sitecam",text:p.name}) : null,sitePicAge(p.at)));
+  else for(const c of [...WALL.cams,...(WALL.nvrs||[])].filter(c=>squash(c.unit)===k && (c.url||c.lastThumb)).sort(byName)){
+    const st=wallState(c).st;
+    tiles.push(h("span",{class:"wpic sitepic p-"+st,title:c.camera+" · "+WALL_WORD[st]+(c.takenAt ? " · picture "+wallAge(c.takenAt) : "")},...wallFace(c,false),siteBadge(c.camera)));
+  }
+  if(!tiles.length) return null;
+  const more=tiles.length-SITE_PICS;
+  return h("span",{class:"sitepics","aria-label":"Last pictures from "+v.name},...tiles.slice(0,SITE_PICS),
+    more>0 ? h("span",{class:"sitemore"},h("b",{text:"+"+more}),h("small",{text:"on the card"})) : null);
 }
 function siteCard(s){
   const head = h("div",{class:"sitetop"},
@@ -6144,7 +6181,8 @@ function siteCard(s){
     h("span",{class:"sitedot "+(SITE_DOT[u.status]||"unk")}),
     h("span",{class:"sun"},h("b",{text:u.name}),
       h("small",{text:[SITE_WORD[u.status]||"No reading", u.side ? u.side.replace("/"," of ")+" cameras answering" : "", u.router==="on" ? "router up" : u.router==="off" ? "router down" : "", (u.status==="down"||u.status==="issues") && u.lo ? "last answer "+when(u.lo/1000) : ""].filter(Boolean).join(" · ")}),
-      ...(u.done||[]).slice(0,2).map(d=>h("small",{class:"sdone",text:d})))));
+      ...(u.done||[]).slice(0,2).map(d=>h("small",{class:"sdone",text:d})),
+      sitePics(u.id))));
   return h("div",{class:"sitecard w-"+s.worst+(s.name===NO_SITE?" nosite":"")},head,since,h("div",{class:"siteus"},...units));
 }
 function drawCams(){
