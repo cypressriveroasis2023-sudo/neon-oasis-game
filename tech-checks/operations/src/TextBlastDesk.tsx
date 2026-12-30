@@ -8,6 +8,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import './ownerReportDesk.css';
 import './textBlastDesk.css';
 import StaffTextReminders from './StaffTextReminders';
+import TechTextCard from './TechTextCard';
 import {cosTime} from './cosTime';
 import {readTextPeople, readTextSetup, sendTestText, sendTexts, setTextOptout, textReplies} from './textBlastDesk';
 import {MAX_SITES, TEXT_MAX, finalText, findSites, repliesStatus, replyLines, resultLine, sendPlan, stateWords, textProblem, textable, type Picked, type TextPerson, type TextReplies, type TextResult, type TextSetup} from './textBlast';
@@ -133,6 +134,7 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
       <button type='button' className='secondary ord-refresh' onClick={() => void load()}>Read again</button>
     </header>
 
+    <TechTextCard/>
     <StaffTextReminders/>
     {setup && <ul className='ord-list'>
       <li className='ord-card' data-section='message'>
