@@ -88,6 +88,28 @@ export type SdCos = {state: 'physical' | 'working' | 'fixed'; text: string; at: 
 export const SD_PHYSICAL = 'Somebody needs to physically look at this unit.';
 export type SdIssueUnit = {unit: string; customer: string | null; kind: SdKind; nights: number | null; rows: SdRow[]; scheduled: SdScheduled | null; cos: SdCos};
 export type SdIssues = {card: SdIssueUnit[]; access: SdIssueUnit[]; power: SdIssueUnit[]; later: SdIssueUnit[]; fixed: SdIssueUnit[]; passed: number; fresh: number; known: boolean; physical: number};
+/* "Copy for mHelp" (James, 30 Dec 2026 8:09 AM: "A"): everything a person needs to book the visit in mHelp by hand,
+   as plain text. COS never writes to mHelp. No IP addresses or passwords go in it. */
+export function sdVisitText(u: SdIssueUnit, place: {site?: string | null; address?: string | null}, plain: string): string {
+  const cams = u.rows.filter(x => !x.recorder).map(x => shortCam(u.unit, x.camera));
+  const recorder = u.rows.some(x => x.recorder);
+  const nights = u.nights && u.nights > 1 ? ' (' + u.nights + ' nights in a row)' : u.nights === 1 ? ' (new last night)' : '';
+  const why = u.cos && u.cos.state === 'physical' && u.cos.text ? u.cos.text : '';
+  const site = place.site || u.customer || '';
+  const bring = recorder
+    ? 'Check the recorder\'s power and hard drive; bring a spare drive if you have one.'
+    : 'A spare SD card (same size or larger) and a spare camera cable.';
+  return [
+    'SD card visit: ' + u.unit,
+    site ? 'Site: ' + site : '',
+    'Address: ' + (place.address || 'not on record in COS'),
+    'Problem: ' + plain + nights,
+    why ? 'COS tried: ' + why : '',
+    cams.length ? 'Cameras: ' + cams.join(', ') : recorder ? 'Device: recorder' : '',
+    'Bring: ' + bring,
+    'From COS SD check, ' + SD_PHYSICAL,
+  ].filter(Boolean).join('\n');
+}
 export function sdCos(rows: Array<{fix?: SdRow['fix']}>): SdCos {
   const p = rows.find(x => x.fix?.state === 'physical')?.fix;
   if (p) return {state: 'physical', text: p.why || '', at: p.at};

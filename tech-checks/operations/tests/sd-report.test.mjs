@@ -2,7 +2,7 @@
 // report, "recorded, but no video comes out" from the Video Wall's last picture, and the PDF made on the phone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildSdPdf, sdWarnings, sdDayHours, sdHoursText, inSdGroup, isHelios, sdGroupCameras, sdGroupOf, sdHeadline, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../src/sdReport.ts';
+import {buildSdPdf, sdWarnings, sdDayHours, sdHoursText, inSdGroup, isHelios, sdGroupCameras, sdGroupOf, sdHeadline, sdReportFileName, sdRows, sdTally, sdUnits, sdVisitText, shortCam} from '../src/sdReport.ts';
 
 const NOW = Date.parse('2026-12-17T14:00:00Z');
 const cam = (id, unit, camera, verdict, extra = {}) => ({id, unit, camera, placement: 'FIELD', customer: 'Fixture site', verdict, reason: verdict === 'green' ? '24 h recorded · 238 GB card' : 'Fixture reason',
@@ -199,4 +199,25 @@ test('COS fixed it: the same rule on the tab and in the email; a visit comes fir
   assert.deepEqual(i.fixed.map(u => u.unit), ['SOLARSPOTTER 009']);
   assert.equal(i.physical, 1);
   assert.equal(sdIssueHeadline(i).sub, '1 need someone on site · 1 fixed by COS · 1 new last night');
+});
+
+test('Copy for mHelp: site, address, problem, what COS tried and what to bring; never an IP', () => {
+  const u = {unit: 'SPOTTER 292', customer: 'Blazer Building', kind: 'card', nights: 2, scheduled: null,
+    cos: {state: 'physical', text: 'COS restarted the recorder at 7:04 AM, but it is still not recording (0 of 4 cameras recording).', at: null},
+    rows: [{recorder: true, camera: 'SPOTTER 292 NVR', verdict: 'red'}]};
+  const t = sdVisitText(u, {site: 'Blazer Building Southwest Hartwood at Windstone', address: '19777 Clay Rd, Katy TX 77449'}, 'The recorder saved no video yesterday.');
+  assert.equal(t.split('\n')[0], 'SD card visit: SPOTTER 292');
+  assert.match(t, /\nSite: Blazer Building Southwest Hartwood at Windstone\n/);
+  assert.match(t, /\nAddress: 19777 Clay Rd, Katy TX 77449\n/);
+  assert.match(t, /\nProblem: The recorder saved no video yesterday\. \(2 nights in a row\)\n/);
+  assert.match(t, /\nCOS tried: COS restarted the recorder at 7:04 AM/);
+  assert.match(t, /\nDevice: recorder\n/);
+  assert.match(t, /\nBring: Check the recorder's power and hard drive/);
+  const cam = {...u, unit: 'SPOTTER 260', customer: null, nights: 1, rows: [{recorder: false, camera: 'SPOTTER 260 Cam 2', verdict: 'amber'}]};
+  const t2 = sdVisitText(cam, {}, 'The camera recorded only 9 of 24 hours yesterday.');
+  assert.match(t2, /\nAddress: not on record in COS\n/);
+  assert.match(t2, /\(new last night\)/);
+  assert.match(t2, /\nCameras: Cam 2\n/);
+  assert.match(t2, /\nBring: A spare SD card/);
+  assert.doesNotMatch(t + t2, /\b\d{1,3}(\.\d{1,3}){3}\b/);
 });

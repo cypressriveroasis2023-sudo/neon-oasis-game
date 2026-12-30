@@ -50,7 +50,7 @@ const PULSE_LAST_UP=new Map<number,number>();
 import {cameraEvidence,checkedUnit,matchingCheck,portIndex,withPortIds} from './cameraEvidence';
 import {RESET_CSS, RESET_GAP_MS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
 import {sdLatestDay, sdLinkTarget} from '../sdCards';
-import {SD_GROUPS, SD_GROUP_KEY, SD_RANK, SD_WORDS, buildSdPdf, sdDayHours, sdWarnings, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHoursText, sdIssueHeadline, sdIssues, sdNightsText, sdReportFileName, sdRows, sdUnits, shortCam} from '../sdReport';
+import {SD_GROUPS, SD_GROUP_KEY, SD_RANK, SD_WORDS, buildSdPdf, sdDayHours, sdWarnings, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHoursText, sdIssueHeadline, sdIssues, sdNightsText, sdReportFileName, sdRows, sdUnits, sdVisitText, shortCam} from '../sdReport';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -329,6 +329,7 @@ const SD_CSS = `
 #sdBody .sdgroup[aria-pressed="true"]{border-color:var(--cos-lux,#7fb0ff);background:linear-gradient(160deg,rgba(74,134,255,.26),rgba(74,134,255,.07));box-shadow:inset 0 0 0 1px var(--cos-lux,#7fb0ff)}
 #sdBody .sdgroup[aria-pressed="true"] b{color:var(--cos-lux-strong,#ffffff)}
 #sdBody .sdreport{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0 0}
+#sdBody .sdunit .sdcopy{display:flex;width:auto;max-width:100%;margin:12px 16px 4px}
 #sdBody .sdpdf{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:10px 18px;border:0;border-radius:13px;background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f));color:var(--cos-gold-button-ink,#fff);font:inherit;font-size:15.5px;font-weight:850;cursor:pointer;box-shadow:0 10px 22px -14px rgba(74,134,255,.9)}
 #sdBody .sdpdf .fi{--tone:#050a14;width:24px;height:24px;border-radius:8px;background:rgba(27,20,8,.14);box-shadow:none;color:#050a14}
 #sdBody .sdreport small{flex:1 1 240px;font-size:12px;line-height:1.4;color:#8e9aad}
@@ -5995,6 +5996,14 @@ function drawSd(){
   const head2=(u,nightsOn=true)=>h("div",{class:"sdhead"},h("div",{class:"sdname"},h("b",{text:u.unit}),h("small",{text:u.customer||""})),
     h("div",{class:"sdhright"},nightsOn && iss.known && u.nights!=null ? h("span",{class:"sdnights"+(u.nights===1 ? " new" : ""),text:sdNightsText(u.nights)}) : null,
       h("button",{class:"sdopen",type:"button",onclick:ev=>{ ev.preventDefault(); openByName(u.unit,true); }},"Open unit")));
+  /* Copy for mHelp: the unit, its site and address from the board's own record, the problem and what COS tried. */
+  const placeOf=unit=>{ const want=squash(unit); if(!want || !S.vmap) return {};
+    const hits=Object.values(S.vmap).filter(v=>[v.k, v.name, v.mh && v.mh.rec && v.mh.rec.label, v.rec && v.rec.label].some(x=>x && squash(x)===want));
+    if(hits.length!==1) return {};
+    const v=hits[0], rec=recOf(v);
+    return {site:(v.site || (rec && rec.site) || null), address:((v.u && v.u.ta) || (rec && rec.addr) || (v.u && v.u.ad) || null)}; };
+  const visitCopy=u=>h("button",{class:"sdpdf sdcopy",type:"button",onclick:()=>{ const text=sdVisitText(u,placeOf(u.unit),plainOf(u));
+    try{ navigator.clipboard.writeText(text).then(()=>toast("Copied. Paste it into the mHelp ticket.",5000),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy for mHelp");
   const issueCard=u=>{
     const c=u.cos, physical=c && c.state==="physical";
     const tone = u.kind==="card" ? (physical ? "red" : "amber") : u.kind==="access" ? "login" : "grey";
@@ -6002,6 +6011,7 @@ function drawSd(){
       head2(u),
       h("p",{class:"sdplain",text:plainOf(u)}),
       cosBox(u), kindNote(u),
+      physical ? visitCopy(u) : null,
       u.kind==="card" && (!c || physical) ? schedBox(u) : null,
       details(u, u.kind==="power" ? u.rows.slice(0,1) : u.rows));
   };

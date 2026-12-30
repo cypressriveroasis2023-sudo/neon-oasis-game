@@ -132,6 +132,20 @@ test('COS fixes what it can by itself; what it cannot says somebody needs to phy
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdplain').textContent)).toBe('The recorder saved no video yesterday.');
   expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit.sdvisit [data-sched]').length)).toBe(2);     // Tech scheduled on visits only
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit:nth-child(3) [data-sched]'))).toBe(null);
+  // Copy for mHelp only on the visits; it copies plain text for a ticket, never an IP address
+  expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit.sdvisit .sdcopy').length)).toBe(2);
+  expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit:not(.sdvisit) .sdcopy').length)).toBe(0);
+  const copied = await host.evaluate(el => { const w = el.ownerDocument.defaultView; w.__copied = null;
+    Object.defineProperty(w.navigator, 'clipboard', {configurable: true, value: {writeText: t => { w.__copied = t; return Promise.resolve(); }}});
+    return true; });
+  expect(copied).toBe(true);
+  await inBoard(host, root => root.querySelector('#sdBody .sdunit.sdvisit .sdcopy').click());
+  await expect.poll(() => host.evaluate(el => el.ownerDocument.defaultView.__copied)).toContain('SD card visit: SPOTTER 292');
+  const text = await host.evaluate(el => el.ownerDocument.defaultView.__copied);
+  expect(text).toContain('Problem: The recorder saved no video yesterday.');
+  expect(text).toContain('COS tried: COS restarted the recorder at 7:04 AM');
+  expect(text).toMatch(/\nAddress: /);
+  expect(text).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/);
   // the details are folded, and say Recorder, not "HD"
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdmorecams').open)).toBe(false);
   expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdmorecams .sdline b').textContent)).toBe('Recorder');
