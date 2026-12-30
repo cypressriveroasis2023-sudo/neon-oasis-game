@@ -32,8 +32,12 @@ retention_backup row>}`.
 - **SPOTTER 274 recorder** (camera_devices 263): action `recorder`, one sign-in try; each channel's main streams (normal and
   event) VBR, SmartEncodeMode 2, 15 fps, 2048. All 4 channels confirmed by a second read; a picture was saved at 11:59 AM
   after the change. Old pages: `retention_backup` rows, channel 1-4.
-- **12 more recorders read and saved** (`retention_backup`, 4 channels each): SPOTTER 028, 189, 196, 211, 220, 225, 260,
-  296, 302, 304, 306, SOLARSPOTTER 285. **Not changed yet**: auto mode stopped the change and it waits for James's yes.
+- **12 more recorders** (James 12:09 PM CT: "yes"): SPOTTER 028, 189, 196, 211, 220, 225, 260, 296, 302, 304, 306,
+  SOLARSPOTTER 285. Old pages saved first (`retention_backup`), then action `recorder` on each, one sign-in try each:
+  every channel answered Succeed; a second read (`cos-rec-encode-20261212` dry) is saved with each `retention_apply` row
+  (`after`). 10 hold the full recipe. SPOTTER 028 (was VBR 6144, 30 fps) now VBR 2048, 15 fps, smart encoding stays off;
+  SPOTTER 260 (was CBR 4096, 25 fps) now VBR 2048, 15 fps, smart encoding 1 (basic): their recorders kept their own
+  smart-encoding value.
 - Not reached: SPOTTER 261 and 268 (timed out, as on 13 Dec); SPOTTER 221's recorder sits at .24, not .19, so both
   functions refuse it.
 
