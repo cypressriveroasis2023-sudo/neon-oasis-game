@@ -55,12 +55,19 @@ export async function probeUnit(ips: string[], cfg: Config, probe: Deps['probe']
 
 export async function runOnce(d: Deps) {
   const now = d.now(), at = iso(now);
-  const loaded = await d.load();
+  const raw = await d.load();
+  const loaded = {...raw, units: raw.units.map(u => ({...u, checks: [...u.checks]}))};
   const cfg = readConfig(loaded.config);
   const log: LogRow[] = [];
   const L = (unit_key: string | null, product_id: string | null, kind: LogRow['kind'], decision: string, detail: Record<string, unknown> = {}) =>
     log.push({unit_key, product_id, kind, decision, detail, mode: cfg.mode, at: iso(d.now())});
-  if (cfg.mode === 'off') return {mode: 'off', sent: 0};
+  const itFirst = cfg.mode === 'it_first';
+  const cutover = ms(cfg.it_first_since);
+  if (cfg.mode === 'off' || (itFirst && (!Number.isFinite(cutover) || cutover > now.getTime()))) return {mode: 'off', sent: 0};
+  if (itFirst) for (const u of loaded.units) {
+    if (u.state === 'pending' && !(ms(u.pending_since) >= cutover))
+      Object.assign(u, {state: 'up', pending_since: null, checks: []});
+  }
 
   // Inputs must be current, or nothing is decided this run.
   let roster: Roster, tc: TcUnit[];
@@ -96,7 +103,26 @@ export async function runOnce(d: Deps) {
     const m = customerDownMail(downFacts(o, st, tk), o.route, cfg);
     return '\n--- The customer email that is held (would go to ' + m.to.join(', ') + (m.cc.length ? '; Cc ' + m.cc.join(', ') : '') + ') ---\nSubject: ' + m.subject + '\n\n' + m.body;
   };
+  function itNotice(o: Outage, st: UnitState, tk: TicketState): Mail {
+    const ticket = !tk.known ? 'mHelp ticket status is unverified. Check mHelp before creating a service ticket.'
+      : tk.open.length ? 'Use the existing mHelp ticket(s) ' + tk.open.map(t => '#' + t.number).join(', ') + '; do not open a duplicate.'
+      : 'No open mHelp ticket was found. Please create a service ticket and reply with the ticket number.';
+    const contact = o.cls === '110' ? 'Reply with the verified customer contact name and email for this exact site, plus any findings.'
+      : 'Internal investigation only. No customer contact requested; confirm the power type if unclear.';
+    const draft = internalDownMail({...downFacts(o, st, tk), contactName: null}, 'COS OFFLINE',
+      [ticket, contact, 'No customer email was sent.'].join('\n'));
+    return {...draft, to: [IT], bcc: [JAMES], subject: '[COS OFFLINE] ' + (o.label + ' | ' + o.facts.site).replace(/[\r\n]+/g, ' ')};
+  }
+  function queueItNotice(o: Outage, st: UnitState, tk: TicketState) {
+    if (!tk.known && now.getTime() - ms(o.confirmed_at) < 60 * 60000) {
+      o.customer_state = 'waiting_ticket';
+      return;
+    }
+    o.customer_state = 'not_customer';
+    jobs.push({outage: o, kind: 'internal_down', customer: false, mail: itNotice(o, st, tk)});
+  }
   function customerStep(o: Outage, st: UnitState, tk: TicketState) {
+    if (itFirst) return;
     if (tk.known && tk.hold) {
       if (o.customer_state !== 'held_ticket') {
         o.customer_state = 'held_ticket';
@@ -212,14 +238,15 @@ export async function runOnce(d: Deps) {
         st.checks.push(c);
         // Both checks failed: one outage, one email per recipient group.
         const k = classes.get(i.productId) || {cls: 'ambiguous' as Cls, why: 'not classified'};
-        const route = routeFor(k.cls, i.customer, contacts.get(i.customerId)?.emails || [], cfg);
+        const route: Route = itFirst ? {group: 'internal', to: [IT], cc: [], bcc: [JAMES], label: 'COS OFFLINE'} : routeFor(k.cls, i.customer, contacts.get(i.customerId)?.emails || [], cfg);
         // Same unit + same first failed check = same outage id, so a run that dies before saving can never make a second outage.
         const o: Outage = {id: key + '@' + st.pending_since, unit_key: key, product_id: i.productId, label: i.label, started_at: st.pending_since!, confirmed_at: c.at,
           cls: k.cls, why: k.why, route, customer_state: route.group === 'customer' ? 'held_hours' : 'not_customer', internal_sent: false, closed_at: null,
           back_state: 'none', facts: factsOf(i, tcu)};
         outages.set(o.id, o); st.state = 'down'; st.outage_id = o.id;
         L(key, i.productId, 'decision', 'confirmed_down', {class: k.cls, why: k.why, route: route.label, checks: st.checks});
-        if (route.group === 'internal') {
+        if (itFirst) queueItNotice(o, st, tk);
+        else if (route.group === 'internal') {
           jobs.push({outage: o, kind: 'internal_down', customer: false, mail: {...internalDownMail(downFacts(o, st, tk), route.label,
             route.label.startsWith('NO CUSTOMER EMAIL') ? 'No customer email on file. Customer was not emailed.' : 'Customer was not emailed (' + (k.cls === 'solar' ? 'solar' : 'ambiguous') + ').'),
             to: route.to, cc: route.cc, bcc: route.bcc}});
@@ -234,8 +261,8 @@ export async function runOnce(d: Deps) {
           o.closed_at = c.at; st.state = 'up'; st.outage_id = null; st.checks = []; st.pending_since = null;
           L(key, i.productId, 'decision', 'back_online', {outage: o.id});
           const backAt = new Date(c.at), site = o.facts.site;
-          if (o.internal_sent) jobs.push({outage: o, kind: 'internal_back', customer: false, mail: {...internalBackMail({unit: o.label, site, at: backAt, since: new Date(o.started_at)}, o.route.label), to: [IT], bcc: [JAMES]}});
-          if (o.customer_state === 'sent') {
+          if (!itFirst && o.internal_sent) jobs.push({outage: o, kind: 'internal_back', customer: false, mail: {...internalBackMail({unit: o.label, site, at: backAt, since: new Date(o.started_at)}, o.route.label), to: [IT], bcc: [JAMES]}});
+          if (!itFirst && o.customer_state === 'sent') {
             if (inCustomerWindow(now, cfg)) jobs.push({outage: o, kind: 'back', customer: true, mail: customerBackMail({unit: o.label, site, at: backAt}, o.route)});
             else o.back_state = 'pending_window';
           } else o.back_state = 'not_needed';
@@ -245,7 +272,9 @@ export async function runOnce(d: Deps) {
         // re-check, so it goes now if nothing holds it any more.
         if (c.outcome === 'no_answer' && o.route.group === 'customer' && o.customer_state !== 'sent') customerStep(o, st, tk);
         // An internal email that failed to send is tried again (the claim never lets one go twice).
-        if (c.outcome === 'no_answer' && o.route.group === 'internal' && !o.internal_sent)
+        if (itFirst && c.outcome === 'no_answer' && !o.internal_sent && ms(o.started_at) >= cutover && o.route.label === 'COS OFFLINE')
+          queueItNotice(o, st, tk);
+        else if (!itFirst && c.outcome === 'no_answer' && o.route.group === 'internal' && !o.internal_sent)
           jobs.push({outage: o, kind: 'internal_down', customer: false, mail: {...internalDownMail(downFacts(o, st, tk), o.route.label, 'Customer was not emailed.'), to: o.route.to, cc: o.route.cc, bcc: o.route.bcc}});
         break;
       }
@@ -253,7 +282,7 @@ export async function runOnce(d: Deps) {
   }
 
   // Back-online customer emails that waited for the window.
-  for (const o of outages.values()) if (o.back_state === 'pending_window' && o.closed_at && inCustomerWindow(now, cfg))
+  for (const o of outages.values()) if (!itFirst && o.back_state === 'pending_window' && o.closed_at && inCustomerWindow(now, cfg))
     jobs.push({outage: o, kind: 'back', customer: true, mail: customerBackMail({unit: o.label, site: o.facts.site, at: new Date(o.closed_at)}, o.route)});
 
   // Background reachability checks, oldest first.
@@ -280,7 +309,11 @@ export async function runOnce(d: Deps) {
 
   let sent = 0;
   for (const j of send) {
-    const mail = forMode(j.mail, cfg.mode);
+    // Positive allowlist at the send boundary. Legacy customer, recovery and cap messages cannot leave in this mode.
+    if (itFirst && (j.kind !== 'internal_down' || j.customer || !(ms(j.outage.started_at) >= cutover) ||
+      j.mail.to.length !== 1 || j.mail.to[0] !== IT || j.mail.cc.length !== 0 ||
+      j.mail.bcc.length !== 1 || j.mail.bcc[0] !== JAMES)) continue;
+    const mail = itFirst ? j.mail : forMode(j.mail, cfg.mode);
     const kind = j.kind === 'internal_note' ? 'internal_note:' + j.outage.customer_state : j.kind;
     let claimed = false;
     try { claimed = await d.claim(j.outage.id, kind, cfg.mode, mail, j.mail); } catch { claimed = false; }

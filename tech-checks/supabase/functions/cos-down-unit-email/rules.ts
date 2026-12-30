@@ -9,12 +9,13 @@ export const IT = 'IT@camerasonsite.com';
 export const JAMES = SENDER; // jmartin@camerasonsite.com
 /** James, Sun 6 Dec 2026: dry-run copies go to valarm@, not his own inbox. */
 export const DRY_RUN_TO = 'valarm@camerasonsite.com';
-export type Mode = 'off' | 'dry_run' | 'live';
+export type Mode = 'off' | 'dry_run' | 'live' | 'it_first';
 export type Cls = 'solar' | '110' | '110_presumed' | 'ambiguous';
 export type ProbeOutcome = 'answered' | 'no_answer' | 'error';
 
 export type Config = {
   mode: Mode;
+  it_first_since: string | null;
   recheck_minutes: number;        // the second check, this many minutes after the first
   fresh_minutes: number;          // a Tech Check camera reading older than this is not "offline"
   cloud_seen_days: number;        // a unit the cloud has not reached in this many days is Unknown, never down
@@ -32,7 +33,7 @@ export type Config = {
   class_overrides: Record<string, Cls>;
 };
 export const DEFAULT_CONFIG: Config = {
-  mode: 'off', recheck_minutes: 5, fresh_minutes: 45, cloud_seen_days: 7, baseline_per_run: 20, baseline_every_hours: 6,
+  mode: 'off', it_first_since: null, recheck_minutes: 5, fresh_minutes: 45, cloud_seen_days: 7, baseline_per_run: 20, baseline_every_hours: 6,
   ports: [443, 80], refused_counts_as_answer: true, ticket_hold_days: 7, ticket_unknown_policy: 'hold',
   max_customer_per_run: 10, window_start_hour: 7, window_end_hour: 19, office_phone: null, att_contact: null, class_overrides: {},
 };
@@ -43,14 +44,15 @@ export const EMAIL = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 /** Bad or missing values fall back to the safe defaults; an unknown mode is 'off'. */
 export function readConfig(raw: Record<string, unknown> | null | undefined): Config {
   const r = raw || {};
-  const mode = (['off', 'dry_run', 'live'] as const).includes(r.mode as Mode) ? r.mode as Mode : 'off';
+  const start = typeof r.it_first_since === 'string' && /^\d{4}-\d{2}-\d{2}T.*Z$/.test(r.it_first_since) && Number.isFinite(Date.parse(r.it_first_since)) ? r.it_first_since : null;
+  const mode = r.mode === 'it_first' && !start ? 'off' : (['off', 'dry_run', 'live', 'it_first'] as const).includes(r.mode as Mode) ? r.mode as Mode : 'off';
   const ports = Array.isArray(r.ports) ? r.ports.map(Number).filter(p => Number.isInteger(p) && p > 0 && p < 65536).slice(0, 3) : [];
   const overrides: Record<string, Cls> = {};
   if (r.class_overrides && typeof r.class_overrides === 'object') for (const [k, v] of Object.entries(r.class_overrides as Record<string, unknown>)) if (CLASSES.has(v as Cls)) overrides[k.toUpperCase()] = v as Cls;
   const phone = typeof r.office_phone === 'string' && /^[0-9 ()+.-]{7,24}$/.test(r.office_phone.trim()) ? r.office_phone.trim() : null;
   const att = typeof r.att_contact === 'string' && EMAIL.test(r.att_contact.trim()) ? r.att_contact.trim() : null;
   return {
-    mode, recheck_minutes: int(r.recheck_minutes, 5, 2, 60), fresh_minutes: int(r.fresh_minutes, 45, 5, 180),
+    mode, it_first_since: start, recheck_minutes: int(r.recheck_minutes, 5, 2, 60), fresh_minutes: int(r.fresh_minutes, 45, 5, 180),
     cloud_seen_days: int(r.cloud_seen_days, 7, 1, 60), baseline_per_run: int(r.baseline_per_run, 20, 0, 100),
     baseline_every_hours: int(r.baseline_every_hours, 6, 1, 72), ports: ports.length ? ports : [443, 80],
     refused_counts_as_answer: r.refused_counts_as_answer !== false, ticket_hold_days: int(r.ticket_hold_days, 7, 1, 30),
