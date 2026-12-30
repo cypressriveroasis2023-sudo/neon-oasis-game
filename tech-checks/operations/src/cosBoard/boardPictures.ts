@@ -22,6 +22,7 @@ type Deps = {
   slot:(kind:string, job:()=>Promise<Frame|null>, key:string)=>Promise<Frame|null>;
   reload:()=>Promise<void>; drawWall:()=>void; onCapture?:()=>void; onEvidence?:()=>void;
   canAuto:(v:Unit)=>boolean; idle:()=>boolean;
+  recorder?:(v:Unit)=>{pics:{name:string;url:string;at:string}[]; busy:boolean; refresh:()=>void}|null;
 };
 
 const names=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
@@ -394,6 +395,18 @@ export function makeUnitPictures(d:Deps) {
     return {total,current,failed:failedCount,old,missing,unverified:current<total,
       detail:[failedCount&&failedCount+' failed',old&&old+' overdue',missing&&missing+' without a confirmed current picture'].filter(Boolean).join(', ')};
   }
+  /* Straight from the recorder over its COS certificate (Recorder video): the card's current picture when it has one. */
+  let recPick='';
+  function recorderPicture(v:Unit,rec:NonNullable<ReturnType<NonNullable<Deps['recorder']>>>){
+    const p=rec.pics.find(x=>x.name===recPick) || rec.pics[0];
+    const frame=h('div',{class:'pic-frame'},h('img',{src:p.url,alt:p.name+' picture'}));
+    return [h('div',{class:'pic-head'},h('span',{class:'pic-source',text:'Recorder'}),h('strong',{text:p.name})),frame,
+      h('div',{class:'pic-tools'},h('span',{class:'pic-health','data-health':'Current'},'Current'),h('span',{class:'pic-time',text:age(p.at)})),
+      h('p',{class:'note',text:'Straight from the recorder over its secured connection. Kept only on this device.'}),
+      h('div',{class:'pic-choices'},rec.pics.length>1 ? rec.pics.map(x=>h('button',{type:'button',class:'pic-choice','aria-pressed':String(x===p),title:x.name,
+        onclick:()=>{ recPick=x.name; panel(); }},h('span',{class:'pic-mini'},h('img',{src:x.url,alt:''})),h('span',{class:'pic-label',text:x.name.replace(/^.*?\b(cam(era)?\s*\d+).*$/i,'$1')}))) : []),
+      h('div',{class:'pic-actions'},h('button',{class:'pic-refresh',type:'button',disabled:rec.busy,onclick:()=>rec.refresh()},rec.busy?'Updating…':'Update picture'))];
+  }
   function panel(){
     syncAuto();
     const slot=root.getElementById('unitPicture'), v=state.openId && state.vmap?.[state.openId];
@@ -403,6 +416,8 @@ export function makeUnitPictures(d:Deps) {
     slot.replaceChildren();
     slot.hidden=true;
     d.onEvidence?.();
+    const rec=v ? d.recorder?.(v) : null;
+    if(v && rec && rec.pics.length){ slot.hidden=false; slot.append(...recorderPicture(v,rec)); return; }
     if(!wall.cams || !v || !eligible(v)) return;
     const rows=choices.get(unitKey(v))||[], c=current(v,rows);
     const job=preference(v), running=busy.has(job), locked=busy.size>0 || !!batch;

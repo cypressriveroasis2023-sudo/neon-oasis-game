@@ -59,26 +59,38 @@ export function wepCamWords(c, now = Date.now()){
   return {ok, state, rec, recent};
 }
 
+const norm = k => String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 export function makeWep(dep){
   const {h, boldPaint, hooks} = dep;
-  const S = {unit: '', cams: null, events: null, busy: '', media: new Map(), msg: new Map(), at: new Map(), len: new Map()};
+  const S = {unit: '', cams: null, events: null, busy: '', tried: false, media: new Map(), pics: new Map(), msg: new Map(), at: new Map(), len: new Map()};
   const C = {info: null, signed: null, msg: '', ok: '', copied: false};
   let redraw = null;
   const draw = () => redraw?.();
-  const reset = unit => { for (const m of S.media.values()) if (m?.url) URL.revokeObjectURL(m.url); Object.assign(S, {unit, cams: null, events: null, busy: '', media: new Map(), msg: new Map()}); Object.assign(C, {info: null, signed: null, msg: '', ok: '', copied: false}); };
+  const reset = unit => { const urls = new Set([...S.media.values(), ...S.pics.values()].map(m => m?.url).filter(Boolean)); for (const u of urls) URL.revokeObjectURL(u); Object.assign(S, {unit, cams: null, events: null, busy: '', tried: false, media: new Map(), pics: new Map(), msg: new Map()}); Object.assign(C, {info: null, signed: null, msg: '', ok: '', copied: false}); };
   async function loadCams(force){
     if (S.busy || (S.cams && !force)) return;
     S.busy = 'cams'; draw();
-    S.cams = await hooks.wep.cameras(S.unit).catch(() => ({ok: false, message: 'No connection.'}));
+    const unit = S.unit;
+    S.cams = await hooks.wep.cameras(unit).catch(() => ({ok: false, message: 'No connection.'}));
     S.busy = ''; draw();
+    if (S.cams?.ok && S.unit === unit) await pictures(unit);
+  }
+  /* One fresh picture of each connected camera, one at a time (James, 30 Dec 2026: the card's current picture). */
+  async function pictures(unit){
+    for (const c of S.cams?.ok ? S.cams.cameras : []) {
+      if (S.unit !== unit || !wepCamWords(c).ok) continue;
+      if (S.busy) return;
+      await media(c, 'snapshot');
+    }
   }
   async function media(cam, op){
     if (S.busy) return;
     S.busy = op + ':' + cam.id; S.msg.delete(cam.id); draw();
     const extra = op === 'clip' ? {at: new Date(S.at.get(cam.id) || localHourAgo()).toISOString(), seconds: Number(S.len.get(cam.id) || 10)} : {};
     const r = await hooks.wep.media(S.unit, op, cam.id, extra).catch(() => ({ok: false, message: 'No connection.'}));
-    const old = S.media.get(cam.id); if (old?.url) URL.revokeObjectURL(old.url);
-    if (r.ok) S.media.set(cam.id, {...r, op}); else { S.media.delete(cam.id); S.msg.set(cam.id, r.message); }
+    const old = S.media.get(cam.id);
+    if (r.ok) { if (old?.url && old.op !== 'snapshot') URL.revokeObjectURL(old.url); S.media.set(cam.id, {...r, op}); if (op === 'snapshot') { const p = S.pics.get(cam.id); if (p?.url && p.url !== r.url) URL.revokeObjectURL(p.url); S.pics.set(cam.id, {name: cam.name, url: r.url, at: r.meta.at || new Date().toISOString()}); } }
+    else S.msg.set(cam.id, r.message);
     S.busy = ''; draw();
   }
   async function events(){
@@ -167,15 +179,28 @@ export function makeWep(dep){
       busy ? h('div', {class: 'wep-cap', text: 'Asking the recorder over its cellular line. This can take up to 30 seconds.'}) : null,
       out);
   }
+  const same = k => !!S.unit && norm(S.unit) === norm(k);
   return {
+    /* What the recorder itself proved for this unit, from the read on this card; null when it has not answered. */
+    proof(k){
+      if (!same(k) || !S.cams?.ok) return null;
+      const cams = S.cams.cameras, ok = cams.filter(c => wepCamWords(c).ok);
+      return {up: ok.length, total: cams.length, rec: cams.length > 0 && cams.every(c => wepCamWords(c).recent), at: S.cams.at};
+    },
+    /* Fresh pictures straight from the recorder, for the card's picture. */
+    recorder(k){
+      if (!same(k) || !S.cams?.ok) return null;
+      return {pics: [...S.pics.values()], busy: !!S.busy, refresh: () => void pictures(S.unit).then(draw)};
+    },
     box(v, onRedraw){
       if (!hooks?.wep || !wepCardOn(v)) return null;
       redraw = onRedraw;
       if (S.unit !== v.k) reset(v.k);
+      if (!S.cams && !S.busy && !S.tried) { S.tried = true; queueMicrotask(() => void loadCams(false)); }
       const a = S.cams;
       let line = 'Open to read the recorder', body = [];
       if (S.busy === 'cams') { line = 'Reading…'; body = [h('p', {class: 'wep-note', text: 'Signing in to the recorder and listing its cameras…'})]; }
-      else if (!a) body = [h('p', {class: 'wep-note', text: 'COS reads this recorder only when you open this section.'})];
+      else if (!a) body = [h('p', {class: 'wep-note', text: 'COS reads the recorder when the card opens.'})];
       else if (!a.ok && a.notSetUp) { line = C.ok ? 'Set up' : 'Not set up yet'; if (!C.info && !S.busy) queueMicrotask(() => void certInfo()); body = setupBody(); }
       else if (!a.ok) { line = 'Could not be read'; body = [h('p', {class: 'wep-msg', text: a.message}), h('div', {class: 'wep-row'}, h('button', {type: 'button', onclick: () => void loadCams(true)}, 'Try again'))]; }
       else {
