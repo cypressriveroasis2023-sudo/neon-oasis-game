@@ -112,7 +112,9 @@ grant execute on function public.cos_sd_autofix_read_v1(date) to service_role;
 --       headers:=jsonb_build_object('Content-Type','application/json','x-region','us-east-1','x-camera-cron-secret',
 --         (select decrypted_secret from vault.decrypted_secrets where name='camera_health_cron_secret')),
 --       body:='{"action":"autofix"}'::jsonb, timeout_milliseconds:=150000)
---     where extract(hour from now() at time zone 'America/Chicago') between 5 and 10;$cmd$);
+--     where extract(hour from now() at time zone 'America/Chicago') between 5 and 10
+--       and (now() at time zone 'America/Chicago')::date >= date '2026-12-31';$cmd$);
+-- APPLIED 30 Dec 2026 ~15:00 UTC: SQL as migration cos_sd_autofix_v1, cron as job 74 with the date line above (release day was skipped), job 43 altered.
 -- The morning email moves from 6:59 to 7:50 AM Central, so it carries what COS fixed (job 43):
 --   select cron.alter_job(43, schedule := '50 12,13 * * *', command := $cmd$
 --     select net.http_post(url:='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-sd-check',
