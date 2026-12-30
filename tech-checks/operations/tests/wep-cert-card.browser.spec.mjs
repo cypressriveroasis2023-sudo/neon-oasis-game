@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 // Recorder certificate on a Sniper's card (James, 30 Dec 2026: "Yes"): a recorder that is not set up shows five steps,
 // the request file is read on the phone and sent as text, the certificate comes back to save, and Check turns the
 // recorder's video on. Synthetic answers only: mountFleet blocks every other outside request.
@@ -63,5 +64,39 @@ test('a Sniper that is not set up walks through the five steps and turns Recorde
   await expect.poll(text).toContain('193 - Camera 1');
   expect(await text()).toContain('1 of 1 cameras connected');
   expect(calls.map(c => c.step || c.op)).toEqual(expect.arrayContaining(['cameras', 'info', 'sign', 'check']));
+  expect(state.errors).toEqual([]);
+});
+
+test('a set-up Sniper shows the recorder picture and counts the recorder as proof', async ({page}) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus: report});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const jpeg = readFileSync(new URL('./fixtures/site-pic.jpg', import.meta.url));
+  const calls = [];
+  await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const b = route.request().postDataJSON(); calls.push(b);
+    if (b.action === 'wep' && b.op === 'cameras') return route.fulfill({status: 200, headers: cors, json: {ok: true, at: new Date().toISOString(), recorder: 'GOOD',
+      cameras: ['1', '2'].map(n => ({id: 'Cam' + n, name: '193 - Camera ' + n, state: 'CONNECTED', active: true, model: 'M', recordedFrom: fresh, recordedTo: new Date().toISOString(), motion: []}))}});
+    if (b.action === 'wep' && b.op === 'snapshot') return route.fulfill({status: 200, headers: {...cors, 'content-type': 'image/jpeg', 'x-wep': JSON.stringify({camera: b.camera, at: new Date().toISOString()}), 'access-control-expose-headers': 'x-wep'}, body: jpeg});
+    return route.fulfill({status: 403, headers: cors, json: {error: 'fixture'}});
+  });
+  const opened = await inBoard(host, root => {
+    for (const kind of ['up', 'issues', 'unknown', 'down']) {
+      root.querySelector('#tiles .t-' + kind)?.click();
+      const row = [...root.querySelectorAll('#list .row')].find(item => /Sniper 193/i.test(item.querySelector('.name')?.textContent || ''));
+      if (row) { row.click(); return true; }
+    }
+    return false;
+  });
+  expect(opened).toBe(true);
+  const pic = () => inBoard(host, root => { const s = root.querySelector('#unitPicture'); return s && !s.hidden ? s.textContent : ''; });
+  await expect.poll(pic).toContain('Recorder');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#unitPicture .pic-choice').length)).toBe(2);
+  expect(await inBoard(host, root => root.querySelector('#unitPicture .pic-frame img')?.getAttribute('src') || '')).toMatch(/^blob:/);
+  const card = () => inBoard(host, root => root.getElementById('sheet')?.textContent || '');
+  await expect.poll(card).toContain('2 of 2 cameras connected, recording now');
+  expect(await card()).toContain('all 2 cameras are connected and recording');
+  expect(calls.filter(c => c.op === 'snapshot').map(c => c.camera)).toEqual(['Cam1', 'Cam2']);
   expect(state.errors).toEqual([]);
 });

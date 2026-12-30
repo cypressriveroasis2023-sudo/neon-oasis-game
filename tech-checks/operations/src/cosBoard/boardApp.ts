@@ -2019,11 +2019,14 @@ function diagnose(v){
   const checked=offline && u.s==="v" && u.t ? when(u.t) : "";
   const firmware=offline && FIRMWARE?.providerNote(v);
   const split=splitReadings(v);
+  const wp=u.s==="a" ? WEP?.proof(v.k) : null;
   let cam;
   if(u.s==="a") cam = u.w && v.last ? "Router reports "+v.last+" (InHand) · "+when(u.t)+". COS's own check last read this unit "+when(u.wt)+" and cannot reach it now." : u.t && v.last ? "COS checked this unit's address · "+v.last+" · "+when(u.t) : (u.ip ? "No check on record" : "No IP address saved, so COS has never checked it");
   else cam = (u.pulseAt ? "COS" : u.s==="r" ? "Recon cloud" : "Star4Live")+": "+u.on+" of "+u.n+" online"+(u.off ? ", "+u.off+" offline" : "")+(v.unk ? ", "+v.unk+" no reading" : "");
   ck.push({k:u.s==="a"?"Recorder / endpoint":"Cameras", s: fs==="up"?(u.s==="a" && v.picUp?"warn":"ok"):fs==="issues"?"warn":fs==="down"?"bad":"unk", t:cam+(checked ? " · "+checked : "")});
-  if(u.s==="a") ck.push({k:"Live video and recording",s:"warn",t:"Not verified camera by camera. A reachable address or saved picture does not prove live video, playback or monitoring."});
+  if(u.s==="a") ck.push(wp ? {k:"Live video and recording, recorder", s:wp.total && wp.up===wp.total && wp.rec ? "ok" : wp.up ? "warn" : "bad",
+      t:wp.up+" of "+wp.total+" cameras connected"+(wp.rec ? ", recording now" : ", recording not current")+" · the recorder answered over its secured connection · "+when(secOf(wp.at))}
+    : {k:"Live video and recording",s:"warn",t:"Not verified camera by camera. A reachable address or saved picture does not prove live video, playback or monitoring."});
   const ih = inhandNow(u);
   if(u.rs && u.rs!=="un" && !ih.issue && (!S.rd || ih.r)) ck.push({k:"Router, COS check", s: u.rs==="on"?"ok":"bad", t:(RW[u.rs]||u.rs)+(u.rt ? " · "+when(u.rt) : "")});
   if(ih.provider) ck.push({k:"Connectivity",s:"info",t:ih.provider+" · Tracked separately from InHand"});
@@ -2051,6 +2054,8 @@ function diagnose(v){
   let cause;
   if(v.status==="notin") cause="This camera record has no verified mHelp A# link, so it is not counted.";
   else if(v.place==="shop") cause = (fs==="up"||fs==="issues") ? "Online, but filed under shop. If it is really on a site, the placement is what needs fixing." : "In the shop. Nothing to troubleshoot unless it should be on a site.";
+  else if(u.s==="a" && fs==="up" && wp && wp.total && wp.up===wp.total && wp.rec) cause="The recorder answers over its secured connection: all "+wp.total+" cameras are connected and recording.";
+  else if(u.s==="a" && fs==="up" && wp && wp.up<wp.total) cause="The recorder answers, but only "+wp.up+" of "+wp.total+" cameras are connected. Check the camera"+(wp.total-wp.up===1?"":"s")+" it shows as not connected in Recorder video.";
   else if(u.s==="a" && fs==="up") cause=r.off ? "The saved endpoint responds, but InHand reports the router offline. Verify live video with Avigilon; do not close this as recovered." : v.picUp ? "COS received a recent direct still from one camera. Other cameras, live video and recording are not verified." : "The saved endpoint is reachable. Individual camera video, recording and monitoring have not been verified.";
   else if(u.s==="a" && fs==="down") cause=r.off ? "The saved recorder endpoint and router are not answering. Check power, SIM and signal first. Individual video is unverified." : "The saved recorder endpoint is not answering. Check the recorder and network. Individual video is unverified.";
   else if(u.pulseAt && split.length) cause="Camera contact and monitoring differ. Verify the Star4Live connection and alert delivery.";
@@ -3342,7 +3347,7 @@ function drawPanel(){
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.pulseAt ? "Offline or unverified" : u.off ? (u.s==="v" ? "Star4Live offline" : "Not online") : "No reading", u.bad.split(";").join(", ")]);
   if(v.fs==="down" || v.fs==="issues") kv.push([u.s==="a"?"Last endpoint contact":"Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
-  if(u.s==="a") kv.push(["Video verification","Not verified camera by camera"]);
+  if(u.s==="a"){ const wp=WEP?.proof(v.k); kv.push(["Video verification", wp ? wp.up+" of "+wp.total+" cameras connected on the recorder"+(wp.rec ? ", recording now" : "") : "Not verified camera by camera"]); }
   if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push([u.s==="a"?"Latest failed endpoint check":"Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
   const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
@@ -5152,7 +5157,7 @@ const pictures=makeUnitPictures({root,state:S,wall:WALL,api:hooks?.wall,h,squash
   canAuto:v=>S.can===true && !!S.mh && !v.identityHold && !!checkPid(v) && v.place==="field" && v.mh?.rec?.place==="field" &&
     !v.mh.rec.review && !v.mh.rec.flag && !notMonitored(v.mh.rec),
   idle:()=>!S.busy && !S.form && !S.section && !WALL.busy && S.ccRun?.state!=="run",
-  get:wallGet,fallback:wallFallback,slot:wallSlot,reload:loadWall,drawWall,onEvidence:updatePictureEvidence,onCapture:()=>{ if(!WALL.closed) render(); }});
+  get:wallGet,fallback:wallFallback,slot:wallSlot,reload:loadWall,drawWall,onEvidence:updatePictureEvidence,recorder:v=>WEP?.recorder(v.k)||null,onCapture:()=>{ if(!WALL.closed) render(); }});
 cleanups.push(()=>{
   WALL.closed=true; checkGeneration++; portRequest++; rechecks.clear(); pictures.destroy(); clearTimeout(WALL.warmT); clearTimeout(WALL.allT);
   WALL.io?.disconnect(); wallHotReset();
