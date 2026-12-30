@@ -9,20 +9,17 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(html.split('service-basics-host.js?v=sniper-2-4-20261228').length-1,1);
   assert.equal(html.split('service-basics-host.css?v=20261016e').length-1,1);
   assert.equal(html.split('app.js?v=hino-truck-20261211').length-1,1);
-  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=shelf-checkin-20261229"></script>';
+  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=shelf-came-20261229"></script>';
   assert.equal(html.split(ownerHostTag).length-1,1);
   // Reviewed extension: the Watchful setup check (James's install checklist spec, PR #603).
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
-  const startHereTag='    <script type="module" src="./start-here/host.js?v=inspection-no-20261229"></script>\n';
+  const startHereTag='    <script type="module" src="./start-here/host.js?v=shelf-came-20261229"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   // Reviewed extension: the COS robot opening intro (James, 17 Dec 2026).
   const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261218c"></script>\n';
   assert.equal(html.split(introTag).length-1,1);
-  // Reviewed extension: the robotic "Vision" voice for the opening intro (James, 17 Dec 2026).
-  const voiceTag='      <script src="./cos-intro/voice.js?v=vision-voice-20261217"></script>\n';
-  assert.equal(html.split(voiceTag).length-1,1);
   // Reviewed extension: COS load probe (James, 18 Dec 2026): notes this page's busy spells for More > Load timing. It asks for nothing.
   const fastTag='    <script async src="./cos-load-probe.js?v=20261218"></script>\n';
   assert.equal(html.split(fastTag).length-1,1);
@@ -38,7 +35,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(html.split(ownerPracticeTag).length-1,1);
   assert.equal(html.split(ownerPracticeStyle).length-1,1);
   assert.ok(html.indexOf(ownerHostTag)<html.indexOf(ownerPracticeStyle)&&html.indexOf(ownerPracticeStyle)<html.indexOf(ownerPracticeTag));
-  const originalHost=html.replace(ownerPracticeTag,'').replace(ownerPracticeStyle,'').replace(fastTag,'').replace(viewAsTag,'').replace(introTag,'').replace(voiceTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=sniper-2-4-20261228"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
+  const originalHost=html.replace(ownerPracticeTag,'').replace(ownerPracticeStyle,'').replace(fastTag,'').replace(viewAsTag,'').replace(introTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=sniper-2-4-20261228"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
   assert.equal(html.split('verified-it-fleet-host.js?v=sd-report-links-20261221').length-1,1);

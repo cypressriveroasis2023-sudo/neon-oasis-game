@@ -65,15 +65,26 @@ export function shelfAwaiting(returns, type) {
     .map(r => ({type, tag: String(r.unit_tag), from: String(r.service_tech_name || '').trim(), review: r.state === 'identity_review', key: r.returned_key || ''}))
     .sort((a, b) => a.tag.localeCompare(b.tag, 'en', {numeric: true}));
 }
+// A unit a tech sent back with a problem note (James, 29 Dec 2026, Solar Spotter 59: Alonzo wrote "Cameras did not upgrade in a
+// field, even after swapping SIM card"; it was checked in and tested onto the shelf a minute later and the note was never shown).
+// The newest checked-in return of that unit in the last 30 days, when its note says more than "good".
+const PLAIN = /^(good|ok|okay|fine|works|working|none|n\/?a|no issues?|all good|good to go)[.! ]*$/i;
+export function shelfReturnNote(returns, key, now = Date.now()) {
+  const r = (Array.isArray(returns) ? returns : []).filter(x => x && x.returned_key === key && x.state === 'checked_in' && x.received_at && now - Date.parse(x.received_at) < 30 * 864e5)
+    .sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at))[0];
+  const note = String(r?.notes || '').trim();
+  return note.length > 2 && !PLAIN.test(note) ? {note, from: String(r.service_tech_name || '').trim(), at: r.received_at} : null;
+}
 const sameTag = (tag, q) => String(tag).replace(/^0+(?=\d)/, '') === String(q).replace(/^0+(?=\d)/, '');
 export async function shelfStock({context, sheet, changed = () => {}, job = () => {}, start = null, closed = () => {}, checkIn = null}) {
   const {body, d, done} = sheet('Shelf stock'), client = shelfClient(context), draftKey = 'shelf:test:' + client.actor;
   d.classList.add('sh-shelf'); d.addEventListener('close', () => closed());
-  let data = null;
+  let data = null, came = [];
+  const cameWords = r => (r.from ? 'Sent back by ' + r.from + ' ' : 'Sent back ') + day(r.at) + ': \u201c' + r.note + '\u201d';
   const say = text => { const p = node('p', text, 'sh-shelf-said'); p.setAttribute('role', 'status'); body.prepend(p); d.scrollTop = 0; body.scrollTop = 0; };
   async function load(note) {
     body.replaceChildren(node('p', 'Reading the shelf\u2026', 'sh-note'));
-    try { data = await client.read(); } catch (e) { body.replaceChildren(node('p', e.message, 'sh-note'), press('Try again', () => void load(), 'sh-shelf-go')); return; }
+    try { [data, came] = await Promise.all([client.read(), ticketfreeClient(context).read().then(c => c.returns || [], () => [])]); } catch (e) { body.replaceChildren(node('p', e.message, 'sh-note'), press('Try again', () => void load(), 'sh-shelf-go')); return; }
     list(note);
   }
   // The shelf itself (James, 28 Dec 2026: "a shelf page that actually shows Victor his shelf", add to it and take from it):
@@ -97,6 +108,8 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
     const card = node('div', '', 'sh-shelf-unit'), img = node('img'); card.dataset.shShelf = u.key;
     img.alt = ''; img.loading = 'lazy'; img.hidden = true; img.onerror = () => { img.hidden = true; }; client.photo(u.photo).then(url => { if (url) { img.src = url; img.hidden = false; } }, () => {});
     const words = node('div', '', 'sh-shelf-words'); words.append(node('strong', u.type + ' ' + u.tag), node('span', 'Ready', 'sh-shelf-ready'), node('small', 'Tested by ' + u.tested_by + ' \u00b7 ' + day(u.tested_at)));
+    // Whoever hands it out sees why it came back, if it was tested after that.
+    const back = shelfReturnNote(came, u.key); if (back && Date.parse(u.tested_at) >= Date.parse(back.at)) words.append(node('small', cameWords(back), 'sh-shelf-came'));
     const face = node('div', '', 'sh-shelf-face'), acts = node('div', '', 'sh-shelf-acts'); face.append(img, words);
     acts.append(press('Transfer', () => who(card, u), 'sh-shelf-go'), press('Take off', () => off(card, u), 'sh-shelf-alt')); card.append(face, acts);
     return card;
@@ -155,7 +168,7 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
       const free = (await transferClient(context).read()).equipment.filter(e => KINDS.includes(e.family) && equipmentEligible(e) && !data.ready.some(r => r.key === e.equipment_key));
       units = free.filter(e => e.family === type); others = free.filter(e => e.family !== type);
       hybrids = type === 'Solar Spotter' ? others.filter(e => runsOnSolar(e)) : [];
-      back = shelfAwaiting((await ticketfreeClient(context).read().catch(() => ({returns: []}))).returns, type);
+      came = (await ticketfreeClient(context).read().catch(() => ({returns: came}))).returns || came; back = shelfAwaiting(came, type);
     }
     catch (e) { list(e.message); return; }
     const find = node('input', '', 'sh-input'); find.type = 'search'; find.placeholder = type === 'Sniper' ? 'Unit number, like 322 or 2-344' : 'Unit number, like 322'; find.setAttribute('aria-label', 'Find a unit to test');
@@ -193,16 +206,19 @@ export async function shelfStock({context, sheet, changed = () => {}, job = () =
       catch (e) { said.textContent = e.message; paint(); }
     }, 'sh-shelf-go');
     const rows = tests.map(t => { const b = press(t.label, () => { s.checks[t.field] = !s.checks[t.field]; keep(); paint(); }, 'sh-shelf-test'); b.dataset.field = t.field; return b; });
+    // Came back with a problem: say so first, and it goes on the shelf only once IT says it is fixed (or it waits on Not ready yet).
+    const back = shelfReturnNote(came, u.equipment_key), fix = back && press('I fixed this and tested it again', () => { s.fixed = !s.fixed; keep(); paint(); }, 'sh-shelf-test sh-shelf-fixed');
     const input = node('input'); input.type = 'file'; input.accept = 'image/*'; input.setAttribute('capture', 'environment'); input.setAttribute('aria-label', 'Photo of ' + name);
     const photo = node('label', '', 'sh-shelf-photo'), words = node('span'); photo.append(words, input);
     input.onchange = async () => { if (!input.files[0]) return; words.textContent = 'Saving the photo\u2026'; try { s.photo = await transferJpeg(input.files[0]); keep(); } catch (e) { said.textContent = e.message; } paint(); };
     function paint() {
-      for (const b of rows) b.setAttribute('aria-pressed', String(s.checks[b.dataset.field] === true));
+      for (const b of rows) b.setAttribute('aria-pressed', String(s.checks[b.dataset.field] === true)); if (fix) fix.setAttribute('aria-pressed', String(s.fixed === true));
       words.textContent = s.photo ? 'Photo taken. Tap to take it again' : 'Take a photo of the unit'; photo.classList.toggle('sh-on', Boolean(s.photo));
-      go.disabled = !s.photo || tests.some(t => s.checks[t.field] !== true);
+      go.disabled = !s.photo || tests.some(t => s.checks[t.field] !== true) || Boolean(fix && s.fixed !== true);
     }
     const w = waiting().find(x => x.key === u.equipment_key), not = Array.isArray(data.waiting) ? [press('Not ready yet? Say what it needs', () => need(u, () => run(u, s), w), 'sh-shelf-alt')] : [];
-    body.replaceChildren(node('h3', 'Test ' + name), ...(w ? [node('p', 'It needed ' + needsText(w), 'sh-shelf-low')] : []), node('p', 'Tap each one that passes. If one does not, fix it first.', 'sh-note'), ...rows, photo, go, said, ...not, press('Back', () => list(), 'sh-shelf-alt')); paint(); d.scrollTop = 0; body.scrollTop = 0;
+    const came_ = back ? [node('p', cameWords(back), 'sh-shelf-came sh-shelf-came-top'), node('p', 'Fix that first. Not fixed yet? Put it on Not ready yet below.', 'sh-note')] : [];
+    body.replaceChildren(node('h3', 'Test ' + name), ...came_, ...(w ? [node('p', 'It needed ' + needsText(w), 'sh-shelf-low')] : []), node('p', 'Tap each one that passes. If one does not, fix it first.', 'sh-note'), ...rows, photo, ...(fix ? [fix] : []), go, said, ...not, press('Back', () => list(), 'sh-shelf-alt')); paint(); d.scrollTop = 0; body.scrollTop = 0;
   }
   await load();
   if (!data || !start) return;
