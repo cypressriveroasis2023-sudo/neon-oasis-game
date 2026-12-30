@@ -264,3 +264,28 @@ test('before the database keeps that list, the shelf is as it was', async ({page
   await page.locator('[data-sh-tile="shelf"]').click(); await box(page).getByRole('button', {name: 'Add a Sniper'}).click(); await box(page).getByRole('button', {name: 'Sniper 001', exact: true}).click();
   await expect(box(page)).toContainText('Test Sniper 001'); await expect(box(page).getByRole('button', {name: /Not ready yet/})).toHaveCount(0);
 });
+
+// James, 29 Dec 2026: Solar Spotter 59 came back with "Cameras did not upgrade in a field, even after swapping SIM card", was
+// checked in and tested onto the shelf a minute later, and the note was never shown. Now the test says it first, and the unit
+// goes on the shelf only once IT taps that it is fixed; whoever hands it out sees the note on its card.
+test('a unit sent back with a problem note shows it, and needs "I fixed this" before it goes on the shelf', async ({page}) => {
+  const at = new Date(Date.now() - 864e5).toISOString(), ret = (key, notes) => ({id: crypto.randomUUID(), service_tech_id: SERVICE, service_tech_name: 'Alonzo Parker', returned_key: key, family: 'Sniper', unit_tag: key.split(':')[1], state: 'checked_in', received_at: at, notes});
+  f = await mountTransfers(page, {role: 'it', shelfStock: true, returnsContext: {version: 1, actor_id: IT, role: 'it', truck: [], equipment: [], pending_count: 0,
+    returns: [ret('sniper:001', 'Cameras did not upgrade in a field, even after swapping SIM card'), ret('sniper:101', 'Good')]}}); await start(page);
+  await shelve(page);
+  await expect(box(page).locator('.sh-shelf-came-top')).toContainText('Sent back by Alonzo Parker');
+  await expect(box(page).locator('.sh-shelf-came-top')).toContainText('\u201cCameras did not upgrade in a field, even after swapping SIM card\u201d');
+  const put = box(page).getByRole('button', {name: 'Put it on the shelf'}), tests = box(page).locator('[data-field]');
+  for (let i = 0; i < await tests.count(); i++) await tests.nth(i).click();
+  await box(page).getByLabel('Photo of Sniper 001').setInputFiles(png); await expect(put).toBeDisabled();
+  if (process.env.SHOT_DIR) { await box(page).locator('.sh-shelf-came-top').scrollIntoViewIfNeeded(); await page.screenshot({path: process.env.SHOT_DIR + '/shelf-came-top-' + page.viewportSize().width + '.png'}); await put.scrollIntoViewIfNeeded(); }
+  if (process.env.SHOT_DIR) await page.screenshot({path: process.env.SHOT_DIR + '/shelf-came-' + page.viewportSize().width + '.png'});
+  await box(page).getByRole('button', {name: 'I fixed this and tested it again'}).click(); await expect(put).toBeEnabled();
+  await put.click(); await expect(box(page)).toContainText('Sniper 001 is on the shelf, ready to hand out.');
+  await expect(box(page).locator('[data-sh-shelf="sniper:001"] .sh-shelf-came')).toContainText('Cameras did not upgrade');
+  // A plain "Good" asks nothing more, and a return over 30 days old is not brought up again.
+  const rule = await page.evaluate(async ([a, b]) => { const m = await import('/tech-checks/start-here/shelf.js'); return [m.shelfReturnNote([a], 'sniper:101'), m.shelfReturnNote([b], 'sniper:001')]; },
+    [ret('sniper:101', 'Good.'), {...ret('sniper:001', 'Dead battery'), received_at: new Date(Date.now() - 40 * 864e5).toISOString()}]);
+  expect(rule).toEqual([null, null]);
+  expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
+});
