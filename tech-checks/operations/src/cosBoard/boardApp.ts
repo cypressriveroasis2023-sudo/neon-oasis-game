@@ -1016,6 +1016,27 @@ function avigPictureUp(v, now){
   v.fs="up"; v.side=""; v.picUp=newest; if(v.status==="unknown") v.status="up";
   v.why="The connection check missed once, but COS took a picture from this unit at "+when(Math.round(newest/1000))+", so its camera is working.";
 }
+/* James, 29 Dec 2026 ("A and b"): Spotter 268 read Up all day because its recorder answers the camera check (one device,
+   "1 of 1"), while the cameras behind it had sent COS no video since morning. A recorder answering is not proof its
+   cameras work, so a field recorder unit that reads Up becomes Camera issues when every camera COS reads through it
+   (channels 2 to 4, cos-nvr-pictures) was tried in the last REC_TRIED_MS, failed each time, and has given no picture for
+   REC_NO_VIDEO_MS. Never Down, never on a missing or old reading: no rows, a try too old, or one picture = no change. */
+const REC_NO_VIDEO_MS=60*60000, REC_TRIED_MS=45*60000;
+function recorderNoVideo(v, now){
+  if(v.place!=="field" || v.fs!=="up" || !Array.isArray(WALL.nvrs) || !WALL.nvrs.length) return;
+  const k=squash(v.k), rows=WALL.nvrs.filter(c=>squash(c.unit)===k);
+  if(!rows.length) return;
+  let last=0;
+  for(const c of rows){
+    const tried=Date.parse(c.triedAt||""), taken=Date.parse(c.takenAt||"");
+    if(c.ok || !Number.isFinite(tried) || now-tried>REC_TRIED_MS) return;
+    if(Number.isFinite(taken)){ if(now-taken<REC_NO_VIDEO_MS) return; last=Math.max(last,taken); }
+  }
+  v.fs="issues"; if(v.status==="up") v.status="issues";
+  v.recNoVideo={cams:rows.length, last};
+  v.why="The recorder answers, but its cameras have sent COS no video"+(last ? " since "+when(Math.round(last/1000)) : "")
+    +". Press Reset recorder on this card; if the cameras still send nothing, send a tech.";
+}
 function allViews(){
   // Always start from the untouched feed. A new provider pass retires the temporary recheck.
   S.dev=S.feedCameras;
@@ -1069,6 +1090,7 @@ function allViews(){
      reads Up when COS itself took a picture from one of its cameras in the last AVIG_PICTURE_MS. A unit really down sends
      no picture, and its second miss in a row (or a confirmed outage) is Down, which this never touches. */
   for(const v of vs) avigPictureUp(v, Date.now());
+  for(const v of vs) recorderNoVideo(v, Date.now());
   if(S.mh){
     for(const v of vs){ const m=rec.match[v.id];
       if(m){ v.mh=m; v.counted=true;
@@ -1920,6 +1942,7 @@ function steps0(v){
   if(splitReadings(v).length) return ["Confirm the affected camera in Star4Live.","Open Cameras and tap Recheck cameras. Confirm live video and alerts before closing the issue."];
   const u=v.u, {on:routerOn, off:routerOff}=routerRead(u);
   if(v.status==="down") return [(routerOn ? "The router answers, so the unit likely has signal. Look at camera or recorder power and cabling." : routerOff ? "The router is not answering either. Check site power, then the SIM and signal." : u.rr ? "Start from the diagnosis above." : "COS has no router reading for this unit. Start with site power."),"Check mHelp for an open job on this unit before sending anyone.","When it is fixed or moved, update it here with Fix it."];
+  if(v.status==="issues" && v.recNoVideo) return ["The recorder answers, but no camera behind it is sending video. Press Reset recorder in Cameras on this unit.","If the cameras still send nothing after the restart, send a tech to check the cameras' power and cables at the recorder.","Check mHelp for an open job on this unit before sending anyone."];
   if(v.status==="issues") return ["Some cameras are off, listed above. The unit itself is reachable.","Check power and cabling on just those cameras.","When it is fixed, tap Refresh on the board to confirm."];
   if(v.status==="unknown") return v.u.s==="a" && !v.u.ip
     ? ["COS has no IP address for this unit, so it cannot be checked at all. That is why it shows Unknown and not Down.",
@@ -6167,6 +6190,8 @@ function siteRecorder(id){
 function siteSide(u){
   if(!u.side) return "";
   const r=siteRecorder(u.id), m=String(u.side).match(/^(\d+)\/(\d+)$/);
+  const nv=S.vmap && S.vmap[u.id] && S.vmap[u.id].recNoVideo;
+  if(r && m && m[2]==="1" && nv) return "recorder answering · its cameras send no video";
   if(r && m && m[2]==="1") return (m[1]==="1" ? "recorder answering" : "recorder not answering")+" · "+r.cams+" cameras on it";
   return u.side.replace("/"," of ")+" cameras answering";
 }
