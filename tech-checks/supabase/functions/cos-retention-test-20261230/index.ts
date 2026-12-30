@@ -76,11 +76,48 @@ async function driveSave(mp4: Uint8Array, fileName: string, folder: string) {
   const f = await driveApi(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
   return { id: f.id as string, link: (f.webViewLink as string) || 'https://drive.google.com/file/d/' + f.id + '/view' };
 }
+// action 'recipe' (James 11:54 AM CT "yes lets go"): for each {id, host, port, cap}, ONE PUT of the main stream with
+// SmartEncodeMode 2, FrameRate no higher than 15 and BitRate no higher than cap; nothing else on the page changes, and a
+// value already lower is left. Cameras one after another (never two at once), read back after each. Answers before/sent/after
+// per camera for app_private.rec_encode_changes.
+async function recipeBatch(db: any, items: any[]) {
+  const { data: cred } = await db.rpc('get_camera_playback_secrets'); const c0 = Array.isArray(cred) ? cred[0] : cred;
+  const passes = [c0.password, ...(c0.alt_passwords ?? [])].filter((x: string, k: number, a: string[]) => !!x && a.indexOf(x) === k);
+  const out: any[] = [];
+  for (const it of (Array.isArray(items) ? items : []).slice(0, 12)) {
+    const r: any = { id: Number(it.id) };
+    try {
+      const { data: dev } = await db.from('camera_devices').select('id, unit_key, device_name, public_ip, source_metadata').eq('id', r.id).single();
+      if (!dev || dev.source_metadata?.localIp === '192.168.10.19') throw new Error('not an SD camera');
+      const host = String(dev.public_ip ?? ''), web = Number(it.port), cap = Number(it.cap);
+      if (!host || host !== String(it.host) || !PORTS.includes(web) || !(cap >= 1024 && cap <= 8192)) throw new Error('bad item');
+      Object.assign(r, { unit: dev.unit_key, camera: dev.device_name });
+      const { s } = await session(host, web, c0.username, passes);
+      const before = (await get(s, PAGE)).json?.Data;
+      if (!before?.VideoStreamInfos) throw new Error('stream page did not answer');
+      const want = structuredClone(before);
+      const main = want.VideoStreamInfos.find((v: any) => v?.ID === 0)?.VideoEncodeInfo;
+      if (!main) throw new Error('no main stream');
+      if ('SmartEncodeMode' in main) main.SmartEncodeMode = 2;
+      if (Number(main.FrameRate) > 15) main.FrameRate = 15;
+      if (Number(main.BitRate) > cap) main.BitRate = cap;
+      r.before = before; r.sent = want;
+      if (JSON.stringify(want) === JSON.stringify(before)) { r.same = true; out.push(r); continue; }
+      r.put = await put(s, PAGE, want);
+      r.after = (await get(s, PAGE)).json?.Data;
+      const am = r.after?.VideoStreamInfos?.find((v: any) => v?.ID === 0)?.VideoEncodeInfo;
+      r.ok = !!am && am.FrameRate === main.FrameRate && am.BitRate === main.BitRate && (!('SmartEncodeMode' in main) || am.SmartEncodeMode === 2);
+    } catch (e) { r.error = String((e as Error)?.message || e).slice(0, 200); }
+    out.push(r);
+  }
+  return { results: out };
+}
 Deno.serve(async req => {
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
   const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: req.headers.get('x-camera-cron-secret') ?? '' });
   if (valid !== true) return new Response('forbidden', { status: 403 });
   const body = await req.json().catch(() => ({}));
+  if (body.action === 'recipe') return Response.json(await recipeBatch(db, body.items));
   const id = Number(body.id), action = String(body.action ?? '');
   const { data: dev } = await db.from('camera_devices').select('id, unit_key, device_name, public_ip, source_metadata').eq('id', id).single();
   if (!dev || dev.source_metadata?.localIp === '192.168.10.19') return Response.json({ error: 'not an SD camera' }, { status: 400 });
