@@ -499,3 +499,5 @@ body .sh-shelf .sh-shelf-hits{grid-template-columns:repeat(auto-fill,minmax(150p
 body .sh-shelf-face{display:flex;gap:12px;align-items:center}body .sh-shelf-acts{display:grid;grid-template-columns:3fr 2fr;gap:8px}body .sh-shelf .sh-shelf-acts button{min-height:50px;font-size:17px;padding:8px 10px}
 body .sh-shelf-ready{font:800 15px/1.2 system-ui;color:#72e8aa}
 body .sh-shelf .sh-shelf-wait{background:#0a1b33;border:2px dashed rgba(237,194,123,.55);padding:12px}body .sh-shelf h4.sh-shelf-waith{margin:4px 0 0;font:800 17px/1.2 system-ui;color:#edc27b}body .sh-shelf-wait .sh-shelf-low{overflow-wrap:anywhere}
+/* A unit sent back with a problem note: the note on its shelf card and at the top of its test (29 Dec 2026). */
+body .sh-shelf .sh-shelf-came{display:block;margin-top:4px;color:#edc27b;font:600 14px/1.35 system-ui;overflow-wrap:anywhere}body .sh-shelf p.sh-shelf-came-top{margin:0;padding:12px 14px;border:2px solid #edc27b;border-radius:12px;background:#0a1b33;font-size:16px}body .sh-shelf .sh-shelf-fixed{border-color:#edc27b}

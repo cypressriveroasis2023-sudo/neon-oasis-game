@@ -5,7 +5,7 @@ import './owner-accounts-host.js?v=says-why-20261223';
 // View as IT / Service: the real tech screens over the manager's own page (James, 23 Dec 2026).
 import './view-as/host.js?v=view-as-20261223';
 // The Owner's Shelf stock buttons open IT's own shelf over his page (James, 28 Dec 2026).
-import './start-here/owner-shelf.js?v=shelf-checkin-20261229';
+import './start-here/owner-shelf.js?v=shelf-came-20261229';
 import './start-here/owner-alerts.js?v=owner-alerts-20261229';
 let mounted=null,dispose=null,identity='',pageFor=null,queued=false;
 const scope=()=>{
