@@ -40,6 +40,7 @@ import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
 import {HOLIDAY_CSS, makeHoliday} from './boardHoliday';
 import {UPDOWN_CSS, makeUpdown} from './boardUpdown';
+import {WEP_CSS, makeWep} from './boardWep';
 import {footageAddress, footageCustomer, footageSource, footageSuggestions, footageUnitKey, footageUnitMatches} from '../footageSearch';
 import {makeDesk} from './boardDesk';
 import {FW_CSS, makeFirmware} from './boardFirmware';
@@ -813,7 +814,7 @@ const RESTART_CSS = `
 #mgShelfBox .shwaits{margin-top:12px}#mgShelfBox .shwaits h5{margin:0 0 8px;font-size:15px;color:var(--warn)}#mgShelfBox .shwait{border:2px dashed rgba(237,194,123,.55);background:#0a1b33}#mgShelfBox .shneeds{display:block;margin:2px 0;font-size:15px;font-weight:700;color:var(--warn);overflow-wrap:anywhere}
 #mgShelfBox .shhint{margin:10px 0 6px;font-size:14px;color:var(--tx2)}#mgShelfBox .shopen{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px}#mgShelfBox .shspot{display:grid;place-items:center;box-sizing:border-box;width:100%;min-width:0;min-height:44px;margin:0;padding:0;border:2px dashed rgba(127,176,255,.45);border-radius:10px;background:transparent;color:var(--tx2);font-family:inherit;font-size:15px;font-weight:700}#mgShelfBox button.shspot{cursor:pointer}
 `;
-const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + HOLIDAY_CSS + UPDOWN_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
+const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + HOLIDAY_CSS + UPDOWN_CSS + WEP_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -3212,6 +3213,13 @@ function updownBox(v){
   if(!UPDOWN) UPDOWN=makeUpdown({h, boldPaint, hooks});
   return UPDOWN.box(v, ()=>{ if(S.openId && S.vmap?.[S.openId]?.k===v.k) drawPanel(); });
 }
+/* Recorder video through the Avigilon Web Endpoint (James, 30 Dec 2026: "A", Sniper 166 first). Read through hooks.wep. */
+let WEP=null;
+function wepBox(v){
+  if(!hooks || !hooks.wep) return null;
+  if(!WEP) WEP=makeWep({h, boldPaint, hooks});
+  return WEP.box(v, ()=>{ if(S.openId && S.vmap?.[S.openId]?.k===v.k) drawPanel(); });
+}
 /* Firmware activity belongs to the board, independent of the currently open card. */
 let FIRMWARE=null;
 function setupFirmware(){
@@ -3428,6 +3436,7 @@ function drawPanel(){
     {label:"Power",box:v.type==="Helios" ? fold(powerBox(v),"Power",pLine,"cardPower") : null,
       notice:lowBattery(pw) ? "Low battery" : pw?.al ? "Check alarm" : null},
     {label:"Up and down",box:updownBox(v)},
+    {label:"Recorder video",box:wepBox(v)},
     {label:"Where it is",box:fold(locBox(v),"Where it is",where,"cardLocation")},
     {label:"Email a vendor",box:fold(vendorBox(v,mm),"Email a vendor","Cancel a SIM · Eyeforce account")},
     {label:"Email customer",box:custDown(v) ? fold(custBox(v),"Email the customer","Standard offline email to the contact on file") : null},

@@ -36,6 +36,10 @@ import { pullClip, toMp4 } from './live.ts';
 import { avcSize, hevcSize } from './sps.ts';
 import { reconPicture, reconWall } from './recon.ts';
 import { avigilonRun, avigilonSnap, avigilonWallAll, avigilonCoverage } from './avigilon.ts';
+import { wepReadiness } from './wepAuthorization.ts';
+import { parseWepPilotKey, resolveWepTarget, wepPreflightReceipt } from './wepPilot.ts';
+import { wepTrustOrBuiltIn, wepHttpClient } from './wepTls.ts';
+import { WEP_OPS, wepCreds, wepPilotUnit, wepRun, type WepOp } from './wepClient.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
 // Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
 // (24 Dec 2026: the camera puller saved Spotter 261 with 6-hour pieces and refused Spotter 315 for a step back in time).
@@ -57,6 +61,7 @@ function headers(request: Request): Headers {
     h.set('Access-Control-Allow-Origin', origin);
     h.set('Access-Control-Allow-Headers', 'authorization, content-type');
     h.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    h.set('Access-Control-Expose-Headers', 'x-wep');
     h.set('Vary', 'Origin');
   }
   return h;
@@ -278,6 +283,8 @@ Deno.serve(async request => {
   if (secret) {
     const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: secret });
     if (valid !== true) return reply({ error: 'Forbidden' }, 403);
+    // Credential presence is for the existing Owner/IT user gate, never the cron path.
+    if (action === 'wep_status' || action === 'wep_preflight' || action === 'wep') return reply({ error: 'Sign in to COS as Owner or IT to check configuration.' }, 403);
     // read-only Recon picture list (for checks); never reaches a camera
     if (action === 'recons') return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) });
     if (action === 'recon_pic') { const pic = await reconPicture(db, Number(body.event_id)).catch(() => null); return reply({ ok: !!pic, bytes: pic?.length ?? 0 }); }
@@ -339,6 +346,47 @@ Deno.serve(async request => {
   let ok = false;
   try { ok = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
   if (!ok) return reply({ error: 'The video wall is for COS Owner and IT accounts.' }, 403);
+  if (action === 'wep_status') {
+    // Presence flags only. No key, nonce, generated token, recorder login or field request.
+    try { return reply(wepReadiness(name=>Deno.env.get(name))); }
+    catch { return reply({ error: 'Avigilon WEP configuration status is unavailable.' },503); }
+  }
+
+  if (action === 'wep_preflight') {
+    const key=parseWepPilotKey(body);
+    if(!key) return reply({error:'Exact product, device, and connection revision are required.'},400);
+    // Metadata only: no field endpoint, credential or TLS request. No address returned.
+    try {return reply(wepPreflightReceipt(await resolveWepTarget(db,key)));}
+    catch {return reply({error:'Exact WEP target lookup unavailable.'},503);}
+  }
+
+  if (action === 'wep') {
+    // Avigilon Web Endpoint on the unit card: pilot recorders only (wepClient.ts WEP_PILOT_UNITS), read only.
+    // Video goes straight back to the phone; nothing is stored. TLS trusts only the COS WEP CA.
+    const unit = wepPilotUnit(body.unit), op = String(body.op ?? '') as WepOp;
+    if (!unit) return reply({ ok: false, error: 'This unit is not set up for the Avigilon Web Endpoint yet.' }, 404);
+    if (!(WEP_OPS as readonly string[]).includes(op)) return reply({ ok: false, error: 'Unknown request.' }, 400);
+    const { trust, reason } = await wepTrustOrBuiltIn(n => Deno.env.get(n));
+    const client = wepHttpClient(trust, Deno as unknown as { createHttpClient?: (o: { caCerts: string[] }) => unknown });
+    if (!client) return reply({ ok: false, error: 'COS cannot check the recorder\'s certificate yet. ' + reason }, 503);
+    const creds = wepCreds(n => Deno.env.get(n));
+    if (!creds) return reply({ ok: false, error: 'The Avigilon Web Endpoint sign-in is not set up on COS.' }, 503);
+    let target: Awaited<ReturnType<typeof resolveWepTarget>> = null;
+    try {
+      const { data: row, error } = await db.rpc('cos_av_wep_unit_v1', { p_unit: unit });
+      const key = !error && Array.isArray(row) && row.length === 1 ? parseWepPilotKey(row[0]) : null;
+      target = key ? await resolveWepTarget(db, key) : null;
+    } catch { return reply({ ok: false, error: 'COS could not look up this recorder.' }, 503); }
+    if (!target) return reply({ ok: false, error: 'COS has no current, confirmed address for this recorder. It may be offline.' }, 409);
+    try {
+      const r = await wepRun(op, { camera: body.camera, at: body.at, seconds: body.seconds }, { host: target.host, client, fetch }, creds);
+      if (r.media) {
+        const h = headers(request); h.set('Content-Type', r.media.type); h.set('x-wep', JSON.stringify({ ok: true, ...r.media.meta }));
+        return new Response(r.media.bytes, { status: 200, headers: h });
+      }
+      return reply(r.json ?? { ok: false }, r.status);
+    } catch { return reply({ ok: false, error: 'The recorder did not answer in time.' }, 504); }
+  }
 
   if (action === 'read') {
     const { data, error } = await db.rpc('cos_wall_read_v1');

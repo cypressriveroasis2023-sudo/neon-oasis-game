@@ -30,6 +30,7 @@ import {captureSettingsFrame, readWall, readNvrs, snapWall, snapNvr, snapAvig, r
 import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
 import {readUnitHoliday} from './unitHoliday';
+import {wepCameras, wepEvents, wepMedia} from './avigilonWep';
 import {readUnitUpdown} from './unitUpdown';
 import {checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
@@ -481,6 +482,9 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       holiday: (unit: string) => readUnitHoliday(unit),
       // Up and down history on the card (James, 28 Dec 2026, chose A: Sites, then up/down history). Read only, Owner and IT.
       updown: (unit: string) => readUnitUpdown(unit),
+      // Recorder video through the Avigilon Web Endpoint (James, 30 Dec 2026: "A", Sniper 166 first). Owner and IT; read only.
+      wep: {cameras: (unit: string) => wepCameras(unit), events: (unit: string) => wepEvents(unit),
+        media: (unit: string, op: 'snapshot' | 'live' | 'clip', camera: string, extra?: {at?: string; seconds?: number}) => wepMedia(unit, op, camera, extra)},
       match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit)},
       // Confirm once. The server owns the batch even when this component is unmounted.
       firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs, history: firmwareHistory},
