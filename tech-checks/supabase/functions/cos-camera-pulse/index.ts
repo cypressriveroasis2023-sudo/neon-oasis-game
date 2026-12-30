@@ -84,6 +84,12 @@ async function rpc(name:string, args:Record<string,unknown>) {
   if(error) throw Error('Unavailable');
   return data;
 }
+// The read is normally under a second, but about once an hour it waits on the database until the 8 s limit (30 Dec 2026).
+// One more try after a short pause keeps that minute's reading instead of failing it.
+async function readPulse(pid:string|null) {
+  try { return await rpc('cos_pulse_read_v1',{p_pid:pid}); }
+  catch { await new Promise(done=>setTimeout(done,1500)); return await rpc('cos_pulse_read_v1',{p_pid:pid}); }
+}
 const claim=(scope:string,seconds:number)=>rpc('cos_pulse_claim_v1',{p_scope:scope,p_seconds:seconds});
 
 // One bare connection to an inventory-defined camera socket. No login or video.
@@ -193,7 +199,7 @@ Deno.serve(async request=>{
       if(!token || token.length>8192) return reply(request,{error:'Sign in to COS.'},401);
       if(!['check','read'].includes(action) || !await ownerOrIt(token)) return reply(request,{error:'Owner or IT only.'},403);
     }
-    if(action==='read') return reply(request,{ok:true,rows:await rpc('cos_pulse_read_v1',{p_pid:null})});
+    if(action==='read') return reply(request,{ok:true,rows:await readPulse(null)});
     const unit=action==='check'?unitKey(body.unit):null;
     const pid=action==='check'?String(body.pid||''):null;
     if(action==='check' && (!unit || !pid || !/^\d{1,16}$/.test(pid))) return reply(request,{error:'Choose a verified unit.'},400);
@@ -203,12 +209,12 @@ Deno.serve(async request=>{
       return reply(request,{error:'A check just started. Try again in a few seconds.'},429);
     const result=await measure(targets,unit,secret,token);
     if(!unit) return reply(request,{ok:true,targets:targets.length,...result});
-    let rows=await rpc('cos_pulse_read_v1',{p_pid:pid});
+    let rows=await readPulse(pid);
     if(rows.some((r:any)=>r.misses===1)){
       await new Promise(done=>setTimeout(done,5100));
       const retry=await rpc('cos_pulse_targets_v1',{p_pid:pid,p_unit:unit}) as Target[];
       if(retry.length) await measure(retry,unit,secret,token);
-      rows=await rpc('cos_pulse_read_v1',{p_pid:pid});
+      rows=await readPulse(pid);
     }
     return reply(request,{ok:true,rows,...result});
   }catch{return reply(request,{error:'Could not verify this reading. Try again.'},503)}
