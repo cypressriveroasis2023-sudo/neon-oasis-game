@@ -46,12 +46,13 @@ export function wepPreflightReceipt(target:WepTarget|null) {
 // Future explicit one-recorder TLS proof, not called by the status or metadata preflight action.
 // Official ACC7.14 ES appliances expose WEP on 443; landing page itself is documented.
 // The standard fetch TLS verifier MUST remain enabled. Redirects denied and body bounded.
-export async function probeWepLanding(target:WepTarget,transport:typeof fetch=fetch) {
+// `client` may only come from wepHttpClient (wepTls.ts): it narrows trust to the pinned WEP certificate.
+export async function probeWepLanding(target:WepTarget,transport:typeof fetch=fetch,client?:unknown) {
   if(!target||!issuedTargets.has(target)||!publicIpv4(target.host)||target.port!==443||!fresh(target.endpointCheckedAt,Date.now())||!fresh(target.inhandCheckedAt,Date.now()))
     return {tlsVerified:false,wepLandingRecognized:false,reason:'Target not current and exact.'};
   const origin=new URL('https://'+target.host+'/');
   let response:Response;
-  try{response=await transport(origin,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),headers:{accept:'text/html'}});}
+  try{response=await transport(origin,{method:'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),headers:{accept:'text/html'},...(client?{client}:{})} as RequestInit);}
   catch{return {tlsVerified:false,wepLandingRecognized:false,reason:'Trusted HTTPS request failed.'};}
   if(response.redirected||(response.url&&new URL(response.url).origin!==origin.origin)){
     await response.body?.cancel().catch(()=>{});

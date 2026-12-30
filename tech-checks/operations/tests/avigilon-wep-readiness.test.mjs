@@ -135,3 +135,30 @@ test('actual COS preflight route requires Owner/IT and exact identity, returns n
  assert.equal((await request({'x-camera-cron-secret':'synthetic-cron'})).status,403);assert.equal(rpcCalls.length,2);
  assert.ok(authCalls.every(url=>url.startsWith('https://synthetic.example/auth/v1/user')||url.startsWith('https://synthetic.example/rest/v1/profiles?')));
 });
+
+const tlsSource=read('../../supabase/functions/cos-camera-wall/wepTls.ts');
+const tls=load(tlsSource,()=>{throw Error('Unexpected TLS import')});
+const fakeDer=Buffer.from([0x30,0x82,0x01,0x00,...Array(32).fill(7)]).toString('base64');
+const fakePem='-----BEGIN CERTIFICATE-----\n'+fakeDer+'\n-----END CERTIFICATE-----\n';
+const fp=createHash('sha256').update(Buffer.from(fakeDer,'base64')).digest('hex');
+test('WEP trust reads certificates only, honours the pin and never offers a bypass',async()=>{
+  const N=tls.WEP_TRUST_NAMES;
+  assert.equal((await tls.wepTrust(()=>undefined)).trust,null);
+  assert.equal((await tls.wepTrust(n=>n===N.pem?fakePem+'-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----':undefined)).trust,null);
+  assert.equal((await tls.wepTrust(n=>n===N.pem?'-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----':undefined)).trust,null);
+  assert.equal((await tls.wepTrust(n=>({[N.pem]:fakePem,[N.sha256]:'00'.repeat(32)})[n])).trust,null);
+  const ok=await tls.wepTrust(n=>({[N.pem]:fakePem,[N.sha256]:fp.toUpperCase().match(/../g).join(':')})[n]);
+  assert.deepEqual([...ok.trust.fingerprints],[fp]);
+  let seen;const client=tls.wepHttpClient(ok.trust,{createHttpClient:o=>{seen=o;return {c:1};}});
+  assert.deepEqual(client,{c:1});assert.deepEqual(Object.keys(seen),['caCerts']);assert.equal(seen.caCerts.length,1);
+  assert.equal(tls.wepHttpClient(null,{createHttpClient:()=>({})}),null);
+  assert.equal(tls.wepHttpClient(ok.trust,{}),null);
+  for(const s of [tlsSource,pilotSource]) assert.doesNotMatch(s,/unsafelyIgnoreCertificateErrors|rejectUnauthorized|NODE_TLS_REJECT|insecure\s*:/i);
+});
+test('WEP landing probe passes only the pinned client and keeps redirects refused',async()=>{
+  let init;const transport=async(_u,i)=>{init=i;throw Error('certificate rejected');};
+  // An unissued target is refused before any request; the client is never used without an issued target.
+  const r=await pilot.probeWepLanding({productId:'1',deviceId:1,revision:1,unitKey:'X',host:'8.8.8.8',port:443,endpointCheckedAt:new Date().toISOString(),inhandCheckedAt:new Date().toISOString()},transport,{c:1});
+  assert.equal(r.tlsVerified,false);assert.equal(init,undefined);
+  assert.match(pilotSource,/redirect:'error'/);assert.match(pilotSource,/\.\.\.\(client\?\{client\}:\{\}\)/);
+});
