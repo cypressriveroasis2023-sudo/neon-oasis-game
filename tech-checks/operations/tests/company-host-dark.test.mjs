@@ -18,8 +18,12 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const startHereTag='    <script type="module" src="./start-here/host.js?v=shelf-came-20261229"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   // Reviewed extension: the COS robot opening intro (James, 17 Dec 2026).
-  const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261218c"></script>\n';
+  const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-20261229"></script>\n';
   assert.equal(html.split(introTag).length-1,1);
+  // Reviewed extension: keeps the page black until the intro is up, so the older splash never flashes first (James, 29 Dec 2026).
+  const earlyTag='    <script src="./cos-intro/early.js?v=black-start-20261229"></script>\n';
+  assert.equal(html.split(earlyTag).length-1,1);
+  assert.ok(html.indexOf(earlyTag)<html.indexOf('rel="stylesheet"'));
   // Reviewed extension: COS load probe (James, 18 Dec 2026): notes this page's busy spells for More > Load timing. It asks for nothing.
   const fastTag='    <script async src="./cos-load-probe.js?v=20261218"></script>\n';
   assert.equal(html.split(fastTag).length-1,1);
@@ -35,7 +39,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(html.split(ownerPracticeTag).length-1,1);
   assert.equal(html.split(ownerPracticeStyle).length-1,1);
   assert.ok(html.indexOf(ownerHostTag)<html.indexOf(ownerPracticeStyle)&&html.indexOf(ownerPracticeStyle)<html.indexOf(ownerPracticeTag));
-  const originalHost=html.replace(ownerPracticeTag,'').replace(ownerPracticeStyle,'').replace(fastTag,'').replace(viewAsTag,'').replace(introTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=sniper-2-4-20261228"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
+  const originalHost=html.replace(ownerPracticeTag,'').replace(ownerPracticeStyle,'').replace(fastTag,'').replace(viewAsTag,'').replace(introTag,'').replace(earlyTag,'').replace(watchfulTag,'').replace(startHereTag,'').replace(ownerHostTag,'').replace('<script type="module" src="./service-basics-host.js?v=sniper-2-4-20261228"></script>','').replace('  <link rel="stylesheet" href="./service-basics-host.css?v=20261016e">\n','');
   assert.equal(html.split('production-assignments-host.js?v=operations-assigned-prep-20261006').length-1,1);
   assert.equal(html.split('cos-eye-branding.js?v=20261018-cos-centered').length-1,1);
   assert.equal(html.split('verified-it-fleet-host.js?v=sd-report-links-20261221').length-1,1);
