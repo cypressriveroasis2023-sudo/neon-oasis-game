@@ -110,6 +110,65 @@ export function sdVisitText(u: SdIssueUnit, place: {site?: string | null; addres
     'From COS SD check, ' + SD_PHYSICAL,
   ].filter(Boolean).join('\n');
 }
+/* Two weeks of video (James, 30 Dec 2026: "I definitely need at least 2 weeks of footage for all these cameras and NVR
+   units"). cos-sd-check rules.ts keepKind / keepReport are the same rule; a test holds the two together.
+   ok = 14 days or more; climbing = COS lowered its data in the last 16 days; filling = the card is not full yet;
+   card = a full card that cannot get there (128 GB or smaller, or still short 16 days after COS lowered it): send a tech;
+   lower = full and COS has not lowered its data yet. */
+export type KeepKind = 'ok' | 'climbing' | 'filling' | 'card' | 'lower';
+export const KEEP_DAYS = 14, KEEP_WAIT_DAYS = 16, KEEP_FULL_SHARE = 0.2, KEEP_SMALL_MB = 130 * 1024;
+export type KeepRow = {placement?: string | null; daysHeld?: number | null; freeMb?: number | null; totalMb?: number | null; recorder?: boolean; loweredAt?: string | null};
+export function keepKind(x: KeepRow, now: number): KeepKind | null {
+  if (x.placement !== 'FIELD' || typeof x.daysHeld !== 'number' || !(x.daysHeld > 0)) return null;
+  if (x.daysHeld >= KEEP_DAYS) return 'ok';
+  const at = Date.parse(x.loweredAt ?? ''), since = Number.isFinite(at) ? (now - at) / 864e5 : null;
+  if (since != null && since >= 0 && since < KEEP_WAIT_DAYS) return 'climbing';
+  const full = !x.recorder && typeof x.totalMb === 'number' && x.totalMb > 0 && typeof x.freeMb === 'number' ? x.freeMb / x.totalMb <= KEEP_FULL_SHARE : null;
+  if (full === false) return 'filling';
+  if (since != null && since >= 0) return 'card';
+  if (!x.recorder && typeof x.totalMb === 'number' && x.totalMb > 0 && x.totalMb <= KEEP_SMALL_MB) return 'card';
+  return 'lower';
+}
+export const KEEP_ORDER: KeepKind[] = ['card', 'lower', 'climbing', 'filling', 'ok'];
+export const KEEP_WORDS: Record<KeepKind, string> = {card: 'Needs a bigger card', lower: 'COS can still lower', climbing: 'Lowered, climbing to 14 days', filling: 'Still filling the card', ok: '14 days or more'};
+export type KeepUnit = {unit: string; customer: string | null; kind: KeepKind; rows: SdRow[]};
+export function keepReport(rows: SdRow[], now: number) {
+  const counts: Record<KeepKind, number> = {ok: 0, climbing: 0, filling: 0, card: 0, lower: 0};
+  const units = new Map<string, KeepUnit>();
+  let ready = 0;
+  for (const x of rows) {
+    const k = keepKind(x, now); if (!k) continue;
+    counts[k]++;
+    if (k === 'climbing') ready = Math.max(ready, Date.parse(x.loweredAt!) + KEEP_DAYS * 864e5);
+    if (k === 'ok') continue;
+    const u = units.get(x.unit) ?? {unit: x.unit, customer: x.customer ?? null, kind: k, rows: []};
+    if (KEEP_ORDER.indexOf(k) < KEEP_ORDER.indexOf(u.kind)) u.kind = k;
+    u.rows.push(x); units.set(x.unit, u);
+  }
+  const list = [...units.values()].map(u => ({...u, rows: u.rows.filter(x => keepKind(x, now) === u.kind)}))
+    .sort((a, b) => KEEP_ORDER.indexOf(a.kind) - KEEP_ORDER.indexOf(b.kind) || a.unit.localeCompare(b.unit, 'en', {numeric: true}));
+  const measured = Object.values(counts).reduce((a, b) => a + b, 0);
+  return {counts, measured, units: list, readyBy: ready ? new Date(ready).toISOString().slice(0, 10) : null};
+}
+export const keepGb = (mb: number | null | undefined) => typeof mb === 'number' && mb > 0 ? Math.round(mb / 1024) + ' GB' : '';
+/** One device's line: "Cam 2 keeps 4.2 days on a 118 GB card". */
+export const keepLine = (unit: string, x: SdRow) => (x.recorder ? 'Recorder' : shortCam(unit, x.camera)) + ' keeps ' + x.daysHeld + ' day' + (x.daysHeld === 1 ? '' : 's')
+  + (x.totalMb && !x.recorder ? ' on a ' + keepGb(x.totalMb) + ' card' : '');
+/* Copy for mHelp for a bigger card: unit, site, address, what each camera keeps, what to bring. No IPs or passwords. */
+export function keepVisitText(u: KeepUnit, place: {site?: string | null; address?: string | null}): string {
+  const cams = u.rows.filter(x => !x.recorder);
+  const recorder = u.rows.some(x => x.recorder);
+  return [
+    'Bigger SD card visit: ' + u.unit,
+    (place.site || u.customer) ? 'Site: ' + (place.site || u.customer) : '',
+    'Address: ' + (place.address || 'not on record in COS'),
+    'Problem: keeps less than 14 days of video. ' + u.rows.map(x => keepLine(u.unit, x)).join('; ') + '.',
+    u.rows.some(x => x.loweredAt) ? 'COS already lowered the data, and it is still short.' : '',
+    'Bring: ' + (cams.length ? cams.length + ' x 512 GB microSD card' + (cams.length === 1 ? '' : 's') + (recorder ? ', and a larger hard drive for the recorder' : '') : 'a larger hard drive for the recorder') + '.',
+    'Save any footage the customer needs before swapping the card.',
+    'From the COS SD check: Two weeks of video.',
+  ].filter(Boolean).join('\n');
+}
 export function sdCos(rows: Array<{fix?: SdRow['fix']}>): SdCos {
   const p = rows.find(x => x.fix?.state === 'physical')?.fix;
   if (p) return {state: 'physical', text: p.why || '', at: p.at};
