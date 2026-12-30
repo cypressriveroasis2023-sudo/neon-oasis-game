@@ -128,15 +128,22 @@ export function judgeRecorder(r: RecRow): { verdict: 'red' | 'amber' | 'green' |
   return { verdict: v, reason: why };
 }
 
-type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null; daysHeld?: number | null; recorder?: boolean; found?: string | null; cause?: string | null; recordedS?: number | null; nights?: number | null }>;
+type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null; daysHeld?: number | null; recorder?: boolean; found?: string | null; cause?: string | null; recordedS?: number | null; nights?: number | null; fix?: SdFix | null }>;
   scheduled?: { unit: string; until: string; note?: string | null; by?: string | null }[]; followups?: boolean };
 
 /* What kind of problem a row is (29 Dec 2026, James: "It's showing issues all the time"). Only 'card' counts as an SD
    card or recording problem; power and offline are the Board's, 'access' is COS not being able to read the camera.
    The COS board's src/sdReport.ts sdKind is the same rule; a test in the board holds the two together. */
-export type SdKind = 'card' | 'access' | 'power' | 'ok';
+export type SdKind = 'card' | 'access' | 'power' | 'fixed' | 'ok';
+/** What COS did about it this morning (cos_sd_autofix_read_v1, 30 Dec 2026). 'fixed' takes a card or access problem out of
+ *  the count; 'physical' means somebody needs to physically look at the unit; anything else is still being worked on. */
+export type SdFix = { state?: string; note?: string | null; why?: string | null; restartedAt?: string | null; at?: string | null };
 export const SD_POWER_CAUSES = ['power', 'battery', 'unitcams', 'flickerunit'];
-export function sdKind(x: { verdict: string; cause?: string | null; recordedS?: number | null }): SdKind {
+export function sdKind(x: { verdict: string; cause?: string | null; recordedS?: number | null; fix?: SdFix | null }): SdKind {
+  const k = baseKind(x);
+  return (k === 'card' || k === 'access') && x.fix?.state === 'fixed' ? 'fixed' : k;
+}
+function baseKind(x: { verdict: string; cause?: string | null; recordedS?: number | null }): SdKind {
   if (x.verdict === 'green' || x.verdict === 'grey') return 'ok';
   if (x.verdict === 'offline') return 'power';
   if (x.verdict === 'login') return 'access';
@@ -146,7 +153,10 @@ export function sdKind(x: { verdict: string; cause?: string | null; recordedS?: 
   if (x.recordedS == null) return 'access';
   return 'card';
 }
-const KIND_RANK: Record<SdKind, number> = { card: 0, access: 1, power: 2, ok: 3 };
+const KIND_RANK: Record<SdKind, number> = { card: 0, access: 1, power: 2, fixed: 3, ok: 4 };
+/** A unit somebody needs to physically look at: COS tried what it can and it did not work. */
+export const physicalOf = (rows: Array<{ fix?: SdFix | null }>) => rows.find(x => x.fix?.state === 'physical')?.fix ?? null;
+export const workingOf = (rows: Array<{ fix?: SdFix | null }>) => rows.find(x => x.fix && !['fixed', 'physical', 'skipped'].includes(String(x.fix.state)))?.fix ?? null;
 /** One line per unit: its worst kind, its longest run of nights, and whether it is Tech scheduled. */
 export function sdUnitsByKind(rep: Report) {
   const sched = new Map((rep.scheduled ?? []).map(x => [x.unit, x]));
@@ -162,7 +172,8 @@ export function sdUnitsByKind(rep: Report) {
   }
   for (const u of by.values()) u.rows = u.rows.filter(x => sdKind(x) === u.kind);
   return [...by.values()].filter(u => u.kind !== 'ok')
-    .sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || (a.nights ?? 99) - (b.nights ?? 99) || a.unit.localeCompare(b.unit, 'en', { numeric: true }));
+    .sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || Number(!physicalOf(a.rows)) - Number(!physicalOf(b.rows))
+      || (a.nights ?? 99) - (b.nights ?? 99) || a.unit.localeCompare(b.unit, 'en', { numeric: true }));
 }
 export const nightsText = (n: number | null | undefined) => n == null ? '' : n <= 1 ? 'New last night' : n >= 61 ? 'Over 60 nights in a row' : n + ' nights in a row';
 /** The morning email. Grouped by unit so a service call reads as one stop. */
@@ -209,12 +220,15 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
      Board's; COS-could-not-read units say how many nights COS has tried; Tech scheduled units wait for their date. */
   const all = sdUnitsByKind(rep);
   const card = all.filter(u => u.kind === 'card' && !u.scheduled), later = all.filter(u => u.kind === 'card' && u.scheduled);
-  const access = all.filter(u => u.kind === 'access'), power = all.filter(u => u.kind === 'power');
+  const access = all.filter(u => u.kind === 'access'), power = all.filter(u => u.kind === 'power'), fixed = all.filter(u => u.kind === 'fixed');
   const fresh = card.filter(u => u.nights === 1).length;
   const known = rep.followups === true;
   const plural = (n: number, one: string, many: string) => n + ' ' + (n === 1 ? one : many);
   const cardLabel = card.length ? plural(card.length, 'unit has', 'units have') + ' a card or recording problem' + (known && card.length ? ' (' + fresh + ' new last night)' : '') : 'No card or recording problems';
-  const accessTodo = (u: typeof all[number]) => (u.nights ?? 0) >= 3
+  /* v31 (30 Dec 2026): what COS did this morning, before anyone looks. */
+  const cosLine = (u: typeof all[number]) => { const p = physicalOf(u.rows), w = workingOf(u.rows);
+    return p ? 'Somebody needs to physically look at this unit. ' + (p.why ?? '') : w ? 'COS is working on it: ' + (w.note ?? 'checking it now.') : ''; };
+  const accessTodo = (u: typeof all[number]) => cosLine(u) ? cosLine(u) : (u.nights ?? 0) >= 3
     ? 'COS has tried ' + u.nights + ' nights. IT: open the camera\'s web page, Storage: check the SD card is in and the COS account may read it.'
     : 'COS tries again tonight.';
   const longWhen = when + ', ' + rep.day.slice(0, 4);
@@ -236,12 +250,15 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
   const titleFor = (u: typeof all[number]) => u.unit + (u.customer ? ' | ' + u.customer : '') + (known && u.nights != null ? ' | ' + nightsText(u.nights) : '');
   const short1 = (u: typeof all[number]) => titleFor(u) + ': ' + (u.rows[0]?.reason ?? '');
   const overview = [cardLabel, plural(access.length, 'unit', 'units') + ' COS could not read', plural(power.length, 'unit', 'units') + ' off power or offline (not a card problem, see the Board)',
+    ...(fixed.length ? [plural(fixed.length, 'unit', 'units') + ' fixed by COS this morning'] : []),
     ...(later.length ? [plural(later.length, 'unit', 'units') + ' Tech scheduled'] : [])];
   type Section = { key: string; title: string; summary: string; color: string; units: typeof all; full: boolean; next: (u: typeof all[number]) => string[] };
   const sections: Section[] = [
-    { key: 'card', title: 'Card or recording problems', summary: 'No recording, missing hours with power on, a card warning, or recorded with no picture. Confirm playback before dispatch.', color: '#ff6767', units: card, full: true, next: u => nextSteps(u.rows) },
+    { key: 'card', title: 'Card or recording problems', summary: 'No recording, missing hours with power on, a card warning, or recorded with no picture. COS tries to fix each one itself first.', color: '#ff6767', units: card, full: true, next: u => cosLine(u) ? [cosLine(u)] : nextSteps(u.rows) },
     { key: 'access', title: 'COS could not read', summary: 'COS could not read storage or recordings, so these are unknown, not failed.', color: '#f9ce7e', units: access, full: false, next: u => [accessTodo(u)] },
     { key: 'power', title: 'Not a card problem', summary: 'The unit lost power or is offline, so nothing could record. Follow these on the Board.', color: '#9aa7bd', units: power, full: false, next: () => [] },
+    ...(fixed.length ? [{ key: 'fixed', title: 'Fixed by COS this morning', summary: 'COS checked or restarted these and they are recording again. It checks them again tonight.', color: '#3fd27f', units: fixed, full: false,
+      next: (u: typeof all[number]) => [String(u.rows.find(x => x.fix?.note)?.fix?.note ?? '')].filter(Boolean) }] : []),
     ...(later.length ? [{ key: 'later', title: 'Tech scheduled', summary: 'Marked in COS. Left out of the count until the date shown.', color: '#7fb0ff', units: later, full: false,
       next: (u: typeof all[number]) => ['Tech scheduled until ' + u.scheduled!.until + (u.scheduled!.note ? ' · ' + u.scheduled!.note : '')] }] : []),
   ];
@@ -249,7 +266,7 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
     'CAMERAS ONSITE', 'Daily recording & storage check', longWhen + ' (Central)', '', ...overview, health, '',
     ...sections.flatMap(({ key, title, summary, units, full, next }) => [title.toUpperCase(), summary,
       ...(units.length ? units.flatMap(u => full
-        ? [titleFor(u), ...u.rows.map(x => '  • ' + line(x)), ...next(u).map(t => '  Next: ' + t), '']
+        ? [titleFor(u), ...u.rows.map(x => '  • ' + line(x)), ...next(u).map(t => '  ' + (/^(COS |Somebody)/.test(t) ? '' : 'Next: ') + t), '']
         : ['  • ' + short1(u), ...next(u).map(t => '    ' + t)]) : ['None listed.']),
       ...(key === 'card' && units.length ? [NO_VISIT] : []), '']),
     'VIDEO RETENTION', retention, ...short.slice(0, 40).map(x => '  • ' + x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'),
@@ -276,7 +293,7 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
       units.length ? (full ? units.map(u => '<div style="margin:0 0 10px;padding:12px;background:#22242c;border-left:3px solid '+color+'">'+
         '<p style="margin:0;font-size:15px;font-weight:bold;color:#fff;overflow-wrap:anywhere">'+h(titleFor(u))+'</p>'+
         list(u.rows.map(x => info(line(x)))) +
-        next(u).map(t => mutedLine('Next: '+t)).join('')+'</div>').join('')
+        next(u).map(t => /^Somebody needs/.test(t) ? '<p style="margin:8px 0 4px;color:#ff8a8a;font-weight:bold;font-size:15px">'+h(t)+'</p>' : mutedLine((/^COS /.test(t) ? '' : 'Next: ')+t)).join('')+'</div>').join('')
         : list(units.map(u => info(short1(u) + (next(u).length ? ' · ' + next(u).join(' ') : ''))))) +
         (key === 'card' ? mutedLine(NO_VISIT) : '') : mutedLine('None listed.'), color)).join('')+
     deck('Video retention', retention, short.length ? list(short.slice(0, 40).map(x => info(x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'))) + (short.length > 40 ? mutedLine('See COS for the rest.') : '') : '', '#e3b75f')+

@@ -563,6 +563,31 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 .sdkind{padding:10px 16px;margin:0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;color:#c6cfdc}
 .sdheadsub{margin-top:-4px}
 #sdBody .sdunit .sdmeta.sdmore{margin:0;padding:10px 16px 14px;font-size:12.5px;color:#9fb0c8}
+/* 30 Dec 2026: COS fixes it by itself; the card says what COS did, and a visit is the loud one */
+#sdBody .sdunit .sdplain{margin:0;padding:12px 16px 4px;font-size:15.5px;line-height:1.4;color:#fff;font-weight:650}
+#sdBody .sdcos{margin:10px 16px 12px;padding:12px 14px;border-radius:12px;display:flex;flex-direction:column;gap:4px;font-size:13.5px;line-height:1.4;color:#d6deea}
+#sdBody .sdcos b{font-size:15px;color:#fff}
+#sdBody .sdcos.physical{background:linear-gradient(180deg,rgba(227,38,45,.28),rgba(227,38,45,.14));border:1px solid rgba(255,103,103,.7)}
+#sdBody .sdcos.physical b{color:#ffb4b4;font-size:16.5px}
+#sdBody .sdcos.working{background:rgba(127,176,255,.12);border:1px solid rgba(127,176,255,.45)}
+#sdBody .sdcos.working b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:#7fb0ff;margin-right:8px;vertical-align:1px;animation:sdpulse 1.6s ease-in-out infinite}
+#sdBody .sdcos.wait{background:rgba(255,255,255,.05);border:1px dashed rgba(255,255,255,.18)}
+#sdBody .sdcos.fixed{background:rgba(63,210,127,.12);border:1px solid rgba(63,210,127,.5)}
+#sdBody .sdcos.fixed b{color:#8ff0b6}
+@keyframes sdpulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){#sdBody .sdcos.working b::before{animation:none}}
+#sdBody .sdunit.sdvisit{box-shadow:0 0 0 1px rgba(255,103,103,.55),0 8px 30px rgba(227,38,45,.18)}
+#sdBody .sdmorecams{border-top:1px solid rgba(255,255,255,.06)}
+#sdBody .sdmorecams>summary{cursor:pointer;list-style:none;padding:11px 16px;font-size:13px;font-weight:800;color:#9fb0c8}
+#sdBody .sdmorecams>summary::-webkit-details-marker{display:none}
+#sdBody .sdmorecams>summary::after{content:" ▾";color:#7fb0ff}
+#sdBody .sdmorecams[open]>summary::after{content:" ▴"}
+#sdBody details.sdkey{margin:2px 0 10px}
+#sdBody details.sdkey>summary{cursor:pointer;list-style:none;font-size:12.5px;color:#9fb0c8;font-weight:700}
+#sdBody details.sdkey>summary::-webkit-details-marker{display:none}
+#sdBody details.sdkey p{margin:6px 0 0;font-size:12.5px;color:#9fb0c8}
+.sdstat.sdsoft.sd-green b{color:#3fd27f}
+
 .sdokdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#3fd27f;margin-left:10px;vertical-align:middle;box-shadow:0 0 12px #3fd27f}
 
 

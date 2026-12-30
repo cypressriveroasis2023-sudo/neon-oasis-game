@@ -16,6 +16,7 @@
 //
 // Switch: function secret CAMERA_RESTART_OFF=yes turns it off everywhere.
 // Test path: the scheduler secret with {"lab": true} may restart a camera on the shop lab unit only (rules.ts LAB_UNITS).
+// Automatic path (30 Dec 2026): the scheduler secret with {"auto": true}, only for a device cos-sd-check marked restart_due.
 // Runs from us-east-1 (the client asks for it), like the other camera functions: the routers refuse some regions.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { get, login, put, type Session } from './camera.ts';
@@ -82,7 +83,16 @@ Deno.serve(async request => {
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
 
   let who: Who;
-  if (ask.lab) {
+  if (ask.auto) {
+    // 30 Dec 2026 (James: "you trigger it to fix all that stuff"): the SD check's automatic fix, with the scheduler secret,
+    // and only for a device it has just marked to restart for last night's recording problem (public.cos_sd_autofix_may_restart_v1).
+    // Every check below still applies.
+    let valid = false, marked = false;
+    try { valid = (await db.rpc('verify_camera_health_cron_secret', { candidate: request.headers.get('x-camera-cron-secret') })).data === true; } catch { /* refused below */ }
+    if (valid) try { marked = (await db.rpc('cos_sd_autofix_may_restart_v1', { p_camera: ask.cameraId })).data === true; } catch { /* refused below */ }
+    if (!valid || !marked) return no('Forbidden', 403);
+    who = { id: '', email: 'COS automatic fix (SD check)' };
+  } else if (ask.lab) {
     let valid = false;
     try { valid = (await db.rpc('verify_camera_health_cron_secret', { candidate: request.headers.get('x-camera-cron-secret') })).data === true; } catch { /* refused below */ }
     if (!valid || !LAB_UNITS.has(ask.unit)) return no('Forbidden', 403);

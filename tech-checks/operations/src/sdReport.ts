@@ -65,9 +65,14 @@ export function sdTally(cameras: SdRow[]): SdTally {
    picture. A unit that lost power or is offline is the Board's ("power"); a camera COS could not read is unknown, not
    failed ("access"). The tab counts units, not cameras, says how many nights in a row, and leaves a unit marked Tech
    scheduled out until its date. cos-sd-check rules.ts sdKind is the same rule (a test holds the two together). */
-export type SdKind = 'card' | 'access' | 'power' | 'ok';
+export type SdKind = 'card' | 'access' | 'power' | 'fixed' | 'ok';
 export const SD_POWER_CAUSES = ['power', 'battery', 'unitcams', 'flickerunit'];
-export function sdKind(x: {verdict: string; cause?: string | null; recordedS?: number | null}): SdKind {
+/* 30 Dec 2026: a card or access problem COS fixed by itself this morning is 'fixed' and leaves the count. */
+export function sdKind(x: {verdict: string; cause?: string | null; recordedS?: number | null; fix?: {state?: string} | null}): SdKind {
+  const k = sdBaseKind(x);
+  return (k === 'card' || k === 'access') && x.fix?.state === 'fixed' ? 'fixed' : k;
+}
+function sdBaseKind(x: {verdict: string; cause?: string | null; recordedS?: number | null}): SdKind {
   if (x.verdict === 'green' || x.verdict === 'grey') return 'ok';
   if (x.verdict === 'offline') return 'power';
   if (x.verdict === 'login') return 'access';
@@ -77,9 +82,20 @@ export function sdKind(x: {verdict: string; cause?: string | null; recordedS?: n
   if (x.recordedS == null) return 'access';
   return 'card';
 }
-const KIND_RANK: Record<SdKind, number> = {card: 0, access: 1, power: 2, ok: 3};
-export type SdIssueUnit = {unit: string; customer: string | null; kind: SdKind; nights: number | null; rows: SdRow[]; scheduled: SdScheduled | null};
-export type SdIssues = {card: SdIssueUnit[]; access: SdIssueUnit[]; power: SdIssueUnit[]; later: SdIssueUnit[]; passed: number; fresh: number; known: boolean};
+const KIND_RANK: Record<SdKind, number> = {card: 0, access: 1, power: 2, fixed: 3, ok: 4};
+/* What COS did for the unit: 'physical' when any camera needs a person, else 'working' while COS is on it, else 'fixed'. */
+export type SdCos = {state: 'physical' | 'working' | 'fixed'; text: string; at: string | null} | null;
+export const SD_PHYSICAL = 'Somebody needs to physically look at this unit.';
+export type SdIssueUnit = {unit: string; customer: string | null; kind: SdKind; nights: number | null; rows: SdRow[]; scheduled: SdScheduled | null; cos: SdCos};
+export type SdIssues = {card: SdIssueUnit[]; access: SdIssueUnit[]; power: SdIssueUnit[]; later: SdIssueUnit[]; fixed: SdIssueUnit[]; passed: number; fresh: number; known: boolean; physical: number};
+export function sdCos(rows: Array<{fix?: SdRow['fix']}>): SdCos {
+  const p = rows.find(x => x.fix?.state === 'physical')?.fix;
+  if (p) return {state: 'physical', text: p.why || '', at: p.at};
+  const w = rows.find(x => x.fix && !['fixed', 'physical', 'skipped'].includes(x.fix.state))?.fix;
+  if (w) return {state: 'working', text: w.note || (w.state === 'restarting' ? 'COS restarted it and is checking it again.' : 'COS is checking it now.'), at: w.at};
+  const f = rows.find(x => x.fix?.state === 'fixed')?.fix;
+  return f ? {state: 'fixed', text: f.note || 'COS fixed it.', at: f.at} : null;
+}
 /* Field units only. A unit takes its worst kind; its rows are the cameras of that kind; nights is the longest run. */
 export function sdIssues(rows: SdRow[], report: {scheduled?: SdScheduled[]; followups?: boolean} | null, today: string): SdIssues {
   const sched = new Map((report?.scheduled || []).filter(x => x.until >= today).map(x => [x.unit, x]));
@@ -88,30 +104,34 @@ export function sdIssues(rows: SdRow[], report: {scheduled?: SdScheduled[]; foll
     if (x.placement !== 'FIELD') continue;
     const k = sdKind(x);
     let u = by.get(x.unit);
-    if (!u) { u = {unit: x.unit, customer: x.customer, kind: k, nights: null, rows: [], all: [], scheduled: sched.get(x.unit) || null}; by.set(x.unit, u); }
+    if (!u) { u = {unit: x.unit, customer: x.customer, kind: k, nights: null, rows: [], all: [], scheduled: sched.get(x.unit) || null, cos: null}; by.set(x.unit, u); }
     u.all.push(x);
     if (KIND_RANK[k] < KIND_RANK[u.kind]) u.kind = k;
     if (!u.customer && x.customer) u.customer = x.customer;
   }
-  const out: SdIssues = {card: [], access: [], power: [], later: [], passed: 0, fresh: 0, known: report?.followups === true};
+  const out: SdIssues = {card: [], access: [], power: [], later: [], fixed: [], passed: 0, fresh: 0, known: report?.followups === true, physical: 0};
   for (const u of by.values()) {
     if (u.kind === 'ok') { out.passed += 1; continue; }
     u.rows = u.all.filter(x => sdKind(x) === u.kind);
     for (const x of u.rows) if (typeof x.nights === 'number') u.nights = Math.max(u.nights ?? 0, x.nights);
+    u.cos = sdCos(u.rows);
     const {all: _all, ...unit} = u;
     if (u.kind === 'card' && u.scheduled) out.later.push(unit);
     else out[u.kind].push(unit);
   }
-  const order = (a: SdIssueUnit, b: SdIssueUnit) => (a.nights ?? 99) - (b.nights ?? 99) || natural.compare(a.unit, b.unit);
-  for (const list of [out.card, out.access, out.power, out.later]) list.sort(order);
+  const visit = (u: SdIssueUnit) => u.cos?.state === 'physical' ? 0 : 1;
+  const order = (a: SdIssueUnit, b: SdIssueUnit) => visit(a) - visit(b) || (a.nights ?? 99) - (b.nights ?? 99) || natural.compare(a.unit, b.unit);
+  for (const list of [out.card, out.access, out.power, out.later, out.fixed]) list.sort(order);
   out.fresh = out.card.filter(u => u.nights === 1).length;
+  out.physical = [...out.card, ...out.access].filter(u => u.cos?.state === 'physical').length;
   return out;
 }
 export const sdNightsText = (n: number | null | undefined) => n == null ? '' : n <= 1 ? 'New last night' : n >= 61 ? 'Over 60 nights' : n + ' nights in a row';
 /* The one sentence at the top, the same on the tab, in the file and on the manager's screens. */
 export function sdIssueHeadline(i: SdIssues): {count: string; rest: string; ok: boolean; sub: string} {
   const n = i.card.length;
-  const sub = [i.known && n ? i.fresh + ' new last night' : '', i.later.length ? i.later.length + ' Tech scheduled' : ''].filter(Boolean).join(' · ');
+  const sub = [i.physical ? i.physical + ' need someone on site' : '', i.fixed.length ? i.fixed.length + ' fixed by COS' : '',
+    i.known && n && i.fresh ? i.fresh + ' new last night' : '', i.later.length ? i.later.length + ' Tech scheduled' : ''].filter(Boolean).join(' · ');
   if (!n) return {count: '', rest: 'No card or recording problems', ok: true, sub};
   return {count: String(n), rest: n === 1 ? ' unit has a card or recording problem' : ' units have a card or recording problem', ok: false, sub};
 }
@@ -272,8 +292,8 @@ export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached,
   for (const warning of sdWarnings(report, now, cached, historical)) { text(warning, M, y, 9.5, true, RED); y += 13; }
   if (head.sub) { text(head.sub + '.', M, y, 9.5, false, MUTE); y += 13; }
   text((checked ? 'Last read ' + checked + '. ' : '') + 'COS checked recording lists. Playback was not tested.', M, y, 8.5, false, MUTE); y += 14;
-  const tiles: [string, number, boolean][] = [['CARD PROBLEMS', issues.card.length, true], ['NEW LAST NIGHT', issues.known ? issues.fresh : 0, true], ['COULD NOT READ', issues.access.length, false],
-    ['NOT A CARD PROBLEM', issues.power.length, false], ['TECH SCHEDULED', issues.later.length, false], ['UNITS PASSED', issues.passed, false]];
+  const tiles: [string, number, boolean][] = [['CARD PROBLEMS', issues.card.length, true], ['NEED SOMEONE ON SITE', issues.physical, true], ['FIXED BY COS', issues.fixed.length, false],
+    ['COULD NOT READ', issues.access.length, false], ['NOT A CARD PROBLEM', issues.power.length, false], ['UNITS PASSED', issues.passed, false]];
   const tw = (INNER - 5 * 6) / 6;
   tiles.forEach(([label, n, bad], i) => {
     const x = M + i * (tw + 6), hot = bad && n > 0;
@@ -290,6 +310,11 @@ export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached,
     text(fit(u.unit + (u.customer ? '  ·  ' + u.customer : ''), INNER - 120, 10.5, true), M, y + 3, 10.5, true, INK);
     if (issues.known && u.nights != null) text(sdNightsText(u.nights).toUpperCase(), PAGE_W - M, y + 3, 8.5, true, u.nights === 1 ? RED : MUTE, 'r');
     y += 14;
+    /* 30 Dec 2026: what COS did this morning comes first; a visit is in red */
+    if (u.cos && u.cos.state !== 'fixed') {
+      const ls = wrap((u.cos.state === 'physical' ? SD_PHYSICAL + ' ' : 'COS is working on it: ') + u.cos.text, INNER - 10, 9, true);
+      room(ls.length * 11 + 2); for (const l of ls) { text(l, M, y + 1, 9, true, u.cos.state === 'physical' ? RED : INK); y += 11; }
+    }
     const told = new Set<string>();
     for (const x of u.rows) {
       const why = wrap(shortCam(u.unit, x.camera) + ': ' + (x.reason || ''), INNER - 10, 9, false);
@@ -313,8 +338,9 @@ export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached,
     }
     y += 8;
   };
+  brief('FIXED BY COS THIS MORNING', issues.fixed, u => u.cos ? u.cos.text : 'Recording again.');
   brief('TECH SCHEDULED', issues.later, u => 'until ' + u.scheduled!.until + (u.scheduled!.note ? ' · ' + u.scheduled!.note : ''));
-  brief('COS COULD NOT READ', issues.access, u => (u.nights ?? 0) >= 3 ? 'COS has tried ' + u.nights + ' nights. IT: check the camera\'s Storage page and the COS account.' : (u.rows[0]?.reason || 'Unknown'));
+  brief('COS COULD NOT READ', issues.access, u => u.cos && u.cos.state !== 'fixed' ? (u.cos.state === 'physical' ? SD_PHYSICAL + ' ' : 'COS is working on it: ') + u.cos.text : (u.nights ?? 0) >= 3 ? 'COS has tried ' + u.nights + ' nights. IT: check the camera\'s Storage page and the COS account.' : (u.rows[0]?.reason || 'Unknown'));
   brief('NOT A CARD PROBLEM: POWER OR OFFLINE', issues.power, u => u.rows[0]?.reason || 'Lost power or offline');
 
   /* every camera, unit by unit */
