@@ -49,3 +49,41 @@ This draft does NOT implement WEP login, connect to recorders, request media, mo
 - James generated the CSR on the appliance, Claude signed it (`Sniper166-WEP.crt`, SHA-256 `05:3E:A8:4F:4B:68:A9:9F:C5:63:BF:7B:EB:3A:72:1F:BD:25:FA:7D:93:99:19:8A:D3:02:7F:FB:44:72:64:E9`, SAN IP 38.246.195.68, CA:FALSE, to 2029-04-03), James uploaded and enabled it. The default "Avigilon Edge Appliance" certificate is still on the appliance, switched off (rollback = switch it back on).
 - COS check (one-off, retired to 410 after, v4): the recorder now presents exactly that certificate; default trust refuses it (UnknownIssuer, as expected); **trusting only the COS WEP CA, full validation on: HTTP 200, text/html, title "Avigilon"** (the ES management page at `/`; not the WEP landing marker, so the WEP landing path is still to be found from the partner reference).
 - Watchful (read in James's browser, nothing changed): Sniper 166 is an Avigilon NVR device whose two cameras are added as **Avigilon (ONVIF)** cameras, source email; health green, both cameras "Monitoring is enabled", snapshots current after the switch. Watchful does not use the appliance's web certificate. Becklar not checked from COS.
+
+## Routes found without the partner guide (30 Dec, ~1:45 PM CT)
+
+Sonny has not answered. The routes below come from three public sources that agree with each
+other, checked against Sniper 166 itself where no sign-in is needed:
+
+- Avigilon's own "Web Endpoint API Playground v1" Swagger file, as published in the public repo
+  `josiah-nelson/UnityTools` (`ACCswagger 2.json`, base path `/mt/api/rest/v1`).
+- `skeeeon/avigilon-cli` (Go) and the PyPI package `accapi` (Python). Both turn TLS checking off;
+  COS does not copy that.
+
+Checked live on Sniper 166 with the COS WEP CA, full validation, no sign-in (one-off probe, now a
+410 stub):
+
+| Route | Answer |
+| --- | --- |
+| `GET /mt/api/rest/v1/health` | 200 `GOOD` |
+| `GET /mt/api/rest/v1/wep-capabilities` | 200, WEP **24.17.0**, ACC 7.14.32.8; includes `LOGIN`, `MEDIA`, `TIMELINE`, `UTILITY_HEALTH`, `WEBHOOK_EVENTS`, `EVENT_QUERY_SERVER` |
+
+Routes the pilot will use (all read only):
+
+| Need | Route |
+| --- | --- |
+| Sign in | `POST /login` JSON `{username, password, clientName, authorizationToken}` → `result.session` |
+| Sign out | `POST /logout` JSON `{session}` |
+| Cameras and their health | `GET /cameras?verbosity=LOW` (header `x-avg-session`) |
+| Snapshot | `GET /media?cameraId=…&format=jpeg&t=live` |
+| Live video | `GET /media?cameraId=…&format=fmp4&t=live&range=PT5S` (short clip, never a held stream) |
+| Recorded playback | `GET /timeline?cameraIds=…&scope=…` to find recordings, then `GET /media?…&format=fmp4&t=<ISO time>&range=PT5S` |
+| Events | `GET /events/search?queryType=TIME_RANGE&from=…&limit=…` |
+
+Not used, ever: every PUT/POST/DELETE except login/logout (camera settings, PTZ, reboot, PoE,
+recording schedules, webhooks, firmware).
+
+**Still needed before the pilot:** an ACC user account on Sniper 166's recorder. The WEP nonce and
+key say which integration is calling; ACC still wants its own user name and password. A viewer
+account (live, playback, no setup rights) is enough. It goes in Edge Function secrets as
+`AVIGILON_WEP_ACC_USER` / `AVIGILON_WEP_ACC_PASSWORD`, never in code, chat or logs.
