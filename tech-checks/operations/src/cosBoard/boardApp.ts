@@ -5987,7 +5987,7 @@ function drawSd(){
     if(c && c.state==="physical") return h("div",{class:"sdcos physical",role:"status"},h("b",{text:"Somebody needs to physically look at this unit."}),c.text ? h("span",{text:c.text}) : null);
     if(c && c.state==="working") return h("div",{class:"sdcos working",role:"status"},h("b",{text:"COS is working on it."}),h("span",{text:c.text}));
     if(sdIsHistorical() || !iss.known) return null;
-    return h("div",{class:"sdcos wait"},h("b",{text:"COS will work on it this morning."}),h("span",{text:"From 6:00 AM it checks again, and restarts it after 7:00 if it is still not recording."}));
+    return h("div",{class:"sdcos wait"},h("b",{text:"COS will work on it this morning."}),h("span",{text:"At 5:00 AM it checks again, and restarts it at 7:00 if it is still not recording."}));
   };
   const details=(u,rows)=>{ const told=new Set();
     return h("details",{class:"sdmorecams",open:SD.open.has("d:"+u.unit),ontoggle:ev=>{ ev.currentTarget.open ? SD.open.add("d:"+u.unit) : SD.open.delete("d:"+u.unit); }},

@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test autofix_test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { afterRestart, decide, listed, PHYSICAL, seedRows } from './autofix.ts';
+import { afterRestart, decide, dueNow, FIRST_HOUR, listed, PHYSICAL, seedRows } from './autofix.ts';
 import { mailFor, sdKind } from './rules.ts';
 
 const row = (o = {}) => ({ id: 1, day: '2026-12-29', unit_key: 'SPOTTER 292', camera_device_id: 123, kind: 'recorder', problem: 'none', nights: 3, state: 'new', restarted_at: null, tries: 0, ...o });
@@ -86,4 +86,20 @@ test('the morning email says what COS fixed and which units need a visit', () =>
   assert.match(m.body, new RegExp(PHYSICAL.replace('.', '\\.') + ' COS restarted the recorder'));
   assert.ok(m.body.indexOf('SPOTTER 292') < m.body.indexOf('SPOTTER 260'));      // the visit first
   assert.match(m.html, /color:#ff8a8a;font-weight:bold[^>]*>Somebody needs to physically look/);
+});
+
+test('5 AM first look: one look per camera before 7, no restart, says it needs a visit if 7:00 does not fix it', () => {
+  assert.equal(FIRST_HOUR, 5);
+  assert.equal(dueNow({ checked_at: null }, 5), true);
+  assert.equal(dueNow({ checked_at: '2026-12-31T11:01:00Z' }, 5), false);
+  assert.equal(dueNow({ checked_at: '2026-12-31T11:01:00Z' }, 6), false);
+  assert.equal(dueNow({ checked_at: '2026-12-31T11:01:00Z' }, 7), true);
+  const f = { id: 1, day: '2026-12-30', unit_key: 'SPOTTER 292', camera_device_id: 9, kind: 'recorder', problem: 'none', nights: 1, state: 'new', restarted_at: null, tries: 0, checked_at: null };
+  const at5 = Date.parse('2026-12-31T11:01:00Z');
+  const s = decide(f, { reached: true, recording: false, live: 1, total: 4 }, at5, 5);
+  assert.equal(s.state, 'new');
+  assert.equal(s.restart, undefined);
+  assert.match(s.note, /^Not recording at 5:01 AM \(1 of 4 cameras recording\)\. COS restarts it at 7:00 AM; if that does not fix it, it needs a visit\.$/);
+  assert.equal(decide(f, { reached: true, recording: true }, at5, 5).state, 'fixed');
+  assert.equal(decide({ ...f, problem: 'partial', nights: 4 }, { reached: true, recording: true }, at5, 5).state, 'physical');
 });

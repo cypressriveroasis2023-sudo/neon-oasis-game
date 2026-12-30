@@ -26,7 +26,7 @@ import { readSchedules, signIn } from './watchful.ts';
 import { assertIdentity } from './evidence.ts';
 import { inspect, recordingDay, safeFailure, segments } from './collector.ts';
 import { channels } from './evidence.ts';
-import { afterRestart, decide, FIRST_HOUR, LAST_HOUR, listed, seedRows, type FixRow, type Look } from './autofix.ts';
+import { afterRestart, decide, dueNow, FIRST_HOUR, LAST_HOUR, listed, seedRows, type FixRow, type Look } from './autofix.ts';
 import { reportFor, type Target } from './report.ts';
 import { centralDay, dayWindow, mailFor, rawEmail } from './rules.ts';
 import type { SdMail } from './rules.ts';
@@ -265,8 +265,8 @@ Deno.serve(async request => {
     }
     if (action === 'autofix') {
       // v31 (30 Dec 2026, James: "you trigger it to fix all that stuff"): COS works on last night's card and recording
-      // problems by itself, 6:00 to 10:59 AM Central. Read again, restart once through cos-camera-restart (from 7:00),
-      // read again; then fixed, or "Somebody needs to physically look at this unit" with why.
+      // problems by itself, 5:00 to 10:59 AM Central. One look at 5:00 (restarts nothing), restart once through
+      // cos-camera-restart (from 7:00), read again; then fixed, or "Somebody needs to physically look at this unit" with why.
       const hour = centralHour(Date.now());
       if (body.force !== true && (hour < FIRST_HOUR || hour > LAST_HOUR)) return reply({ ok: true, idle: true, hour });
       let rep: any;
@@ -277,7 +277,8 @@ Deno.serve(async request => {
       if (seeded.error) return reply({ ok: false, error: 'seed_failed' }, 502);
       const open = await db.rpc('cos_sd_autofix_open_v1', { p_day: day, p_limit: 30 });
       if (open.error || !Array.isArray(open.data)) return reply({ ok: false, error: 'open_failed' }, 502);
-      if (!open.data.length) return reply({ ok: true, day, seeded: seeded.data ?? 0, worked: 0 });
+      const due = (open.data as FixRow[]).filter(f => dueNow(f, hour));
+      if (!due.length) return reply({ ok: true, day, seeded: seeded.data ?? 0, worked: 0, waiting: open.data.length });
       let all: Target[];
       try { all = await roster(db, day); } catch { return reply({ ok: false, error: 'targets_failed' }, 502); }
       const byId = new Map(all.map(t => [t.camera_device_id, t]));
@@ -289,7 +290,7 @@ Deno.serve(async request => {
       const hints = new Map(((hintRows ?? []) as any[]).map(h => [Number(h.camera_device_id), Number(h.password_index)]));
       const recPass = (id: number) => { const k = hints.get(id) ?? 0; return k === 0 ? c0.password : ((c0.alt_passwords ?? [])[k - 1] ?? c0.password); };
       const started = Date.now(), done: Record<string, number> = {}, busy = new Set<string>();
-      const pending = [...open.data as FixRow[]];
+      const pending = [...due];
       const set = async (f: FixRow, st: { state: string; note?: string; why?: string }, restarted = false, answer: string | null = null) => {
         await db.rpc('cos_sd_autofix_set_v1', { p_id: f.id, p_state: st.state, p_note: st.note ?? null, p_why: st.why ?? null, p_restarted: restarted, p_answer: answer });
         done[st.state] = (done[st.state] ?? 0) + 1;

@@ -8,16 +8,22 @@ export type FixKind = 'camera' | 'recorder';
 export type Problem = 'none' | 'partial' | 'access';
 export type FixRow = {
   id: number; day: string; unit_key: string; camera_device_id: number; kind: FixKind; problem: Problem;
-  nights: number | null; state: string; restarted_at: string | null; tries: number;
+  nights: number | null; state: string; restarted_at: string | null; tries: number; checked_at?: string | null;
 };
 /** What COS saw at the device just now. `recording` is true only when every camera on it (every recorder channel)
  *  listed video in the window; `total` / `live` say how many. `refused` = the camera turned COS's login away. */
 export type Look = { reached: boolean; refused?: boolean; recording?: boolean; live?: number; total?: number; error?: string };
 export type Step = { state: 'new' | 'restart_due' | 'restarting' | 'fixed' | 'physical'; note?: string; why?: string; restart?: boolean };
 
-/** Restarts only in the daytime, when most sites are off monitoring (from 7:00 AM Central); rechecks from 6:00. */
+/** Restarts only in the daytime, when most sites are off monitoring (from 7:00 AM Central). A first look, which restarts
+ *  nothing, starts at 5:00 (James, 30 Dec 7:57 AM: "B"), so the likely visits are known before the techs leave. */
 export const RESTART_FROM_HOUR = 7;
-export const FIRST_HOUR = 6, LAST_HOUR = 10;
+export const FIRST_HOUR = 5, LAST_HOUR = 10;
+
+/** Before 7:00 each camera gets one look only; from 7:00 every open one is worked every run. */
+export function dueNow(f: Pick<FixRow, 'checked_at'>, hour: number) {
+  return hour >= RESTART_FROM_HOUR || !f.checked_at;
+}
 /** How long a device is off after a restart before COS looks again. */
 export const WAIT_MS: Record<FixKind, number> = { camera: 6 * 60_000, recorder: 10 * 60_000 };
 /** A device that has not answered by then after a restart is treated as not coming back by itself. */
@@ -74,7 +80,7 @@ export function decide(f: FixRow, l: Look, now: number, hour: number): Step {
     if (f.problem === 'partial') return { state: 'fixed', note: 'Recording now (checked ' + clock(now) + '). It lost part of yesterday; COS checks again tonight.' };
     return { state: 'fixed', note: (f.problem === 'access' ? 'COS got in this morning and it is recording' : 'It is recording again') + ' (checked ' + clock(now) + '). COS checks the whole day again tonight.' };
   }
-  if (hour < RESTART_FROM_HOUR) return { state: 'new', note: 'Not recording' + some(l) + '. COS restarts it after 7:00 AM.' };
+  if (hour < RESTART_FROM_HOUR) return { state: 'new', note: 'Not recording at ' + clock(now) + some(l) + '. COS restarts it at 7:00 AM; if that does not fix it, it needs a visit.' };
   return { state: 'restart_due', restart: true };
 }
 

@@ -2,7 +2,7 @@
 -- to fix all that stuff ... and then if it can't fix ... put on there: Somebody needs to physically look at this unit.
 -- And A"). Tech Check (goqrnolcvqnirjmzaeyk). NOT APPLIED until James's go.
 --
--- After the nightly SD check, cos-sd-check action `autofix` (cron, 6:00 to 10:59 AM Central) takes each card or recording
+-- After the nightly SD check, cos-sd-check action `autofix` (cron, 5:00 to 10:59 AM Central; one look at 5:00 that restarts nothing) takes each card or recording
 -- problem of the last completed day and:
 --   1. reads the device's recording list for the last 30 minutes (recording now?)
 --   2. if it is not recording, restarts that camera or recorder ONCE through cos-camera-restart (from 7:00 AM Central,
@@ -105,14 +105,14 @@ grant execute on function public.cos_sd_autofix_may_restart_v1(bigint) to servic
 grant execute on function public.cos_sd_autofix_read_v1(date) to service_role;
 
 -- ---------- Cron, after the SQL and both functions are live (also on his go) ----------
--- The fix runs every 10 minutes from 6:00 to 10:59 AM Central (the function checks the Central hour itself; restarts
+-- The fix runs every 10 minutes from 5:00 to 10:59 AM Central (10-16 UTC covers both CST and CDT) (the function checks the Central hour itself; restarts
 -- only from 7:00). Minutes 1, 11, 21, 41, 51 share only light jobs (10, 16, 71); no minute is free.
---   select cron.schedule('cos-sd-autofix', '1,11,21,41,51 11-16 * * *', $cmd$
+--   select cron.schedule('cos-sd-autofix', '1,11,21,41,51 10-16 * * *', $cmd$
 --     select net.http_post(url:='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-sd-check',
 --       headers:=jsonb_build_object('Content-Type','application/json','x-region','us-east-1','x-camera-cron-secret',
 --         (select decrypted_secret from vault.decrypted_secrets where name='camera_health_cron_secret')),
 --       body:='{"action":"autofix"}'::jsonb, timeout_milliseconds:=150000)
---     where extract(hour from now() at time zone 'America/Chicago') between 6 and 10;$cmd$);
+--     where extract(hour from now() at time zone 'America/Chicago') between 5 and 10;$cmd$);
 -- The morning email moves from 6:59 to 7:50 AM Central, so it carries what COS fixed (job 43):
 --   select cron.alter_job(43, schedule := '50 12,13 * * *', command := $cmd$
 --     select net.http_post(url:='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-sd-check',
