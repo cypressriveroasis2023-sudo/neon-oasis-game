@@ -19,6 +19,7 @@
 //   cron (x-camera-cron-secret) {action:'watchful'} -> read every Watchful site's arming schedule (read only in Watchful)
 //   cron (x-camera-cron-secret) {action:'email'} -> once a day, email the report (SD cards + schedule gaps) to James and IT@
 //   COS Owner / IT on their own sign-in {action:'read', day?} -> the report for the board's SD cards tab
+//   COS Owner / IT on their own sign-in {action:'schedule', unit, until|null, note?} -> mark a unit Tech scheduled (v30)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { get, guarded, login, INFO, PLAN, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
 import { readSchedules, signIn } from './watchful.ts';
@@ -49,16 +50,29 @@ function headers(request: Request): Headers {
   }
   return h;
 }
-async function ownerOrIt(token: string): Promise<boolean> {
+async function ownerOrIt(token: string): Promise<{id: string; name: string} | null> {
   const user = await fetch(URL_ + '/auth/v1/user', { headers: { apikey: ANON || SERVICE, Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(10000) });
-  if (!user.ok) return false;
+  if (!user.ok) return null;
   const u = await user.json();
-  if (!u || typeof u.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(u.id)) return false;
-  const rows = await fetch(URL_ + '/rest/v1/profiles?select=user_id,role,active,archived_at&user_id=eq.' + u.id + '&limit=1',
+  if (!u || typeof u.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(u.id)) return null;
+  const rows = await fetch(URL_ + '/rest/v1/profiles?select=user_id,role,active,archived_at,full_name,username&user_id=eq.' + u.id + '&limit=1',
     { headers: { apikey: SERVICE, Authorization: 'Bearer ' + SERVICE }, signal: AbortSignal.timeout(10000) });
-  if (!rows.ok) return false;
+  if (!rows.ok) return null;
   const list = await rows.json(), p = Array.isArray(list) ? list[0] : null;
-  return !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it');
+  const ok = !!p && p.user_id === u.id && !p.archived_at && p.active === true && (p.role === 'owner' || p.role === 'it');
+  return ok ? { id: u.id, name: String(p.full_name || p.username || 'COS').slice(0, 120) } : null;
+}
+/** v30 (29 Dec 2026): nights in a row and Tech scheduled units (cos_sd_followups_v1). Best effort: a failed read leaves the
+ *  report as it was, and the tab then shows no nights and no Tech scheduled marks. */
+async function withFollowups(db: any, data: any) {
+  try {
+    const { data: f, error } = await db.rpc('cos_sd_followups_v1', { p_day: data.day });
+    if (error || !f || typeof f !== 'object') return { ...data, followups: false };
+    const nights = f.nights && typeof f.nights === 'object' ? f.nights : {};
+    return { ...data, followups: true,
+      cameras: (data.cameras ?? []).map((x: any) => ({ ...x, nights: Number.isInteger(nights[String(x.id)]) ? nights[String(x.id)] : null })),
+      scheduled: Array.isArray(f.scheduled) ? f.scheduled : [] };
+  } catch { return { ...data, followups: false }; }
 }
 
 // v16. Never contact a held, invalid or private endpoint.
@@ -261,7 +275,7 @@ Deno.serve(async request => {
         const gone = (Array.isArray(old) ? old : []).filter((p: unknown) => typeof p === 'string' && p.startsWith('drops/')).slice(0, 1000);
         if (gone.length) await db.storage.from('incident-review').remove(gone);
       } catch { /* cleanup is best effort */ }
-      const daily=await report(db,day).catch(()=>null);
+      const daily=await report(db,day).then(r=>withFollowups(db,r)).catch(()=>null);
       if (!daily) return reply({ ok: false, error: 'report_failed' }, 502);
       if (daily.mailed && body.force !== true) return reply({ ok: true, day, already: true });
       if (!(daily.cameras ?? []).length) return reply({ ok: false, day, error: 'nothing_checked' }, 409);
@@ -274,16 +288,26 @@ Deno.serve(async request => {
     return reply({ error: 'Invalid request' }, 400);
   }
 
-  if (action !== 'read') return reply({ error: 'The request could not be read.' }, 400);
+  if (action !== 'read' && action !== 'schedule') return reply({ error: 'The request could not be read.' }, 400);
   const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token || token.length > 8192) return reply({ error: 'Sign in to COS to continue.' }, 401);
-  let ok = false;
-  try { ok = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
-  if (!ok) return reply({ error: 'The SD card report is for COS Owner and IT accounts.' }, 403);
+  let who: {id: string; name: string} | null = null;
+  try { who = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
+  if (!who) return reply({ error: 'The SD card report is for COS Owner and IT accounts.' }, 403);
+  if (action === 'schedule') {
+    // "Tech scheduled" (29 Dec 2026): Owner or IT marks a unit until a date, or clears it. Nothing at the camera.
+    const unit = typeof body.unit === 'string' ? body.unit.trim().slice(0, 80) : '';
+    const until = body.until === null ? null : typeof body.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.until) ? body.until : undefined;
+    if (!unit || until === undefined) return reply({ error: 'Pick a unit and a date.' }, 400);
+    const note = typeof body.note === 'string' ? body.note.slice(0, 300) : null;
+    const { data: saved, error } = await db.rpc('cos_sd_schedule_set_v1', { p_unit: unit, p_until: until, p_note: note, p_by: who.id, p_name: who.name });
+    if (error) return reply({ error: /60 days|today/.test(error.message) ? 'Pick a date from today to 60 days out.' : 'It could not be saved. Try again.' }, 400);
+    return reply(saved);
+  }
   if (body.day !== undefined && (!askedDay || !Number.isFinite(Date.parse(askedDay)) ||
       new Date(Date.parse(askedDay)).toISOString().slice(0,10)!==askedDay || askedDay>=centralDay(Date.now())))
     return reply({error:'Use a completed Central recording day.'},400);
-  const data=await report(db,askedDay??centralDay(Date.now(),-1)).catch(()=>null);
+  const data=await report(db,askedDay??centralDay(Date.now(),-1)).then(r=>withFollowups(db,r)).catch(()=>null);
   if (!data) return reply({ error: 'The SD card report is unavailable right now.' }, 503);
   const { data: sched } = await db.rpc('cos_sched_report_v1');
   return reply({ ...(data as any), schedule: sched ?? null });

@@ -1,0 +1,101 @@
+// SD cards tab, option A (James, 29 Dec 2026: "It's showing issues all the time"): only card or recording problems count,
+// by unit; power / offline and units COS could not read are quiet lines; each problem says how many nights in a row;
+// "Tech scheduled" puts a unit aside until a date. Data shaped like the live report of Dec 28.
+import {test, expect} from '@playwright/test';
+import {mountFleet, fresh} from './fleet-dashboard-fixtures.mjs';
+import {now} from './fixtures/camera-evidence-fixtures.mjs';
+import {countUnits} from '../shared/starUnitStatus.ts';
+
+const row = name => ({unit: name, placement: 'FIELD', site: 'Fixture yard', siteNamePending: false, state: 'GREEN', cameras: 1, online: 1, offline: 0, unknown: 0, down: [],
+  onlineInShop: false, publicIp: null, observedAt: fresh, cameraList: [{name: name + ' / Cam 1', status: 'online', atSite: true}], source: 'star4live'});
+const boardUnits = [row('HELIOS 001'), row('SPOTTER 002')];
+const cameraStatus = {contract: 'COS_STAR_UNIT_STATUS_V1', units: boardUnits, counts: countUnits(boardUnits),
+  feed: {provider: 'star4live', syncedAt: fresh, status: 'ok', enabled: true, fresh: true, ageMs: 1000},
+  handEditsRead: true, otherSourcesRead: true, canEdit: true, refreshedAt: fresh, source: 'Star4Live'};
+const inBoard = (host, fn, value) => host.evaluate((element, [source, input]) => (0, eval)('(' + source + ')')(element.cosBoardRoot, input), [fn.toString(), value]);
+const central = ms => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Chicago'}).format(new Date(ms));
+const T = now, DAY = central(T - 864e5), SOON = central(T + 2 * 864e5);
+const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+
+let id = 0;
+const cam = (unit, n, verdict, reason, recordedS, extra = {}) => ({id: ++id, unit, camera: unit + ' / Cam ' + n, placement: 'FIELD', customer: 'Fixture customer', verdict, reason, recordedS,
+  motion: 0, weekOld: true, totalMb: 243712, freeMb: 700, at: new Date(now - 3 * 3600e3).toISOString(), daysHeld: 9.5, ...extra});
+const cameras = () => {
+  id = 0;
+  const out = [
+    ...[1, 2, 3].map(n => cam('SOLARSPOTTER 009', n, 'red', 'Card is in but nothing was recorded', 0, {nights: 1, todo: 'Check recording is on, then format the card.'})),
+    cam('SOLARSPOTTER 009', 4, 'green', '24 h recorded · 238 GB card', 86400),
+    ...[1, 2, 3, 4].map(n => cam('SPOTTER 292', n, 'red', 'No recordings on the recorder drive', 0, {recorder: true, nights: 3, todo: 'Check the recorder drive.'})),
+    cam('SPOTTER 260', 2, 'amber', 'Only 15 h of 24 h recorded', 54000, {cause: 'somecams', nights: 19, found: 'Cam 2 and Cam 3 stopped while the others kept recording.', todo: 'Check the cables to Cam 2 and Cam 3.'}),
+    cam('HELIOS 020', 1, 'amber', 'Only 18 h of 24 h recorded', 64800, {cause: 'camera', nights: 5, todo: 'Swap the card.'}),
+    ...['SPOTTER 263', 'SPOTTER 265', 'SS HYBRID 298', 'SOLARSPOTTER 028'].map(u => cam(u, 1, 'login', 'Signed in, but the card page would not answer', null, {nights: 9, totalMb: null, freeMb: null})),
+    cam('RANGER 008', 1, 'login', 'Connection interrupted', null, {nights: 19, totalMb: null, freeMb: null}),
+    ...['RANGER 007', 'SPOTTER 222'].map(u => cam(u, 1, 'offline', 'Offline since Dec 25. Star4Live shows it offline too.', null, {nights: u === 'RANGER 007' ? 19 : 4, totalMb: null, freeMb: null, todo: 'Check power and the router at the site.'})),
+    ...['HELIOS 012', 'HELIOS 017', 'SOLARSPOTTER 018', 'SOLARSPOTTER 049', 'SOLARSPOTTER 052', 'SPOTTER 202'].flatMap(u => [1, 2, 3].map(n =>
+      cam(u, n, 'amber', 'Only 16 h of 24 h recorded', 57600, {cause: 'power', nights: 2, found: 'The router was off too: the unit lost power overnight.', todo: 'Check the battery and solar panel.'}))),
+    cam('SOLARSPOTTER 040', 1, 'amber', 'Only 23 h of 24 h recorded', 83000, {cause: 'cos', found: 'COS restarted the camera at 2:10 AM.'}),
+  ];
+  for (let u = 100; u < 240; u++) for (const n of [1, 2]) out.push(cam('SPOTTER ' + u, n, 'green', '24 h recorded · 238 GB card', 86400));
+  for (let u = 1; u < 12; u++) out.push(cam('HELIOS 0' + String(u + 30), 1, 'grey', 'In the shop. Not checked.', null, {placement: 'SHOP', totalMb: null, freeMb: null}));
+  return out;
+};
+
+test('the SD tab counts only card problems, by unit, says nights in a row, and puts a unit aside with Tech scheduled', async ({page}, info) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus, advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const scheduled = [], posts = [];
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const body = route.request().postDataJSON();
+    posts.push(body);
+    if (body.action === 'schedule') {
+      if (body.until) scheduled.push({unit: body.unit, until: body.until, note: body.note || null, by: 'James Martin', at: new Date(T).toISOString()});
+      else scheduled.splice(scheduled.findIndex(s => s.unit === body.unit), 1);
+      return route.fulfill({status: 200, headers: cors, json: {ok: true}});
+    }
+    return route.fulfill({status: 200, headers: cors, json: {day: DAY, checkedAt: new Date(T - 2 * 3600e3).toISOString(), mailed: true,
+      counts: {red: 7, offline: 2, login: 5, amber: 21, green: 281, grey: 11, notChecked: 0, underWeek: 0}, cameras: cameras(), followups: true, scheduled: [...scheduled],
+      schedule: null, cards: null}});
+  });
+  await page.clock.fastForward(15 * 60000 + 5000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
+  // 4 units with a card or recording problem, not 35 cameras
+  expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 4');
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdhero h2')?.textContent)).toBe('4 units have a card or recording problem');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdacts .sdstat')].map(b => b.querySelector('span').textContent + ' ' + b.querySelector('b').textContent)))
+    .toEqual(['Card or recording problems 4', 'COS could not read 5', 'Not a card problem 8']);
+  // newest first, each with its nights
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdunit')].map(u => u.querySelector('.sdname b').textContent + ' · ' + u.querySelector('.sdnights').textContent)))
+    .toEqual(['SOLARSPOTTER 009 · New last night', 'SPOTTER 292 · 3 nights in a row', 'HELIOS 020 · 5 nights in a row', 'SPOTTER 260 · 19 nights in a row']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdnights').classList.contains('new'))).toBe(true);
+  // nothing runs off the side
+  expect(await inBoard(host, root => { const b = root.getElementById('sdBody'); return [...b.querySelectorAll('.sdgroup,.sdpdf,.sdstat,.sdunit,.sdsched')].every(e => e.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1); })).toBe(true);
+  const shot = name => process.env.SHOT_DIR ? page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-' + name + '.png', fullPage: false}) : null;
+  await shot('sd-1-top');
+  // Tech scheduled: Spotter 292 waits until Thursday, then the count is 3
+  await inBoard(host, root => root.querySelector('#sdBody [data-sched="SPOTTER 292"]').click());
+  await inBoard(host, (root, date) => { const row = root.querySelector('#sdBody .sdsched.open'); row.querySelector('input[type=text]').value = 'Victor Thursday'; row.querySelector('input[type=date]').value = date; }, SOON);
+  await inBoard(host, root => root.querySelector('#sdBody .sdsched.open').scrollIntoView({block: 'center'}));
+  await shot('sd-2-scheduling');
+  await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdsched.open button')].find(b => b.textContent === 'Save').click());
+  await expect.poll(() => inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 3');
+  expect(posts.find(p => p.action === 'schedule')).toMatchObject({unit: 'SPOTTER 292', until: SOON, note: 'Victor Thursday'});
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdhero h2').textContent)).toBe('3 units have a card or recording problem');
+  await inBoard(host, root => root.querySelector('#sdBody .sdstat[data-k="later"]').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdunit .sdsched.on')?.textContent || '')).toContain('Tech scheduled until');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdsched.on').textContent)).toContain('Victor Thursday');
+  await shot('sd-3-scheduled');
+  // power / offline: one line each, the first camera only
+  await inBoard(host, root => root.querySelector('#sdBody .sdstat[data-k="power"]').click());
+  expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBe(8);
+  await shot('sd-4-not-card');
+  await inBoard(host, root => root.querySelector('#sdBody .sdstat[data-k="access"]').click());
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdkind').textContent)).toMatch(/^COS has tried 9 nights. IT: open the camera/);
+  // back in the count
+  await inBoard(host, root => root.querySelector('#sdBody .sdstat[data-k="later"]').click());
+  await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdsched.on button')].find(b => b.textContent === 'Put it back in the count').click());
+  await expect.poll(() => inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 4');
+  expect(state.errors).toEqual([]);
+});

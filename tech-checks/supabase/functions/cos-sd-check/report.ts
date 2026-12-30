@@ -70,12 +70,22 @@ function review(t:Target,x:any,length:number,now:number) {
       'Check the router link, camera port and playback permissions. Retry after reconnection.',fresh&&t.provider==='online'?'login':'amber');
   }
   const s=x.recordedS;
+  /* v30 (29 Dec 2026): the card page would not answer, the recording list did. Judged on the recordings alone. */
+  if (!recorder && x.sdNum==null && /^Storage /.test(String(x.error??'')) && Number.isInteger(s) && s>=0 && s<=length) {
+    const assessed=judge({day_s:length,reached:true,recorded_s:s,storage_unread:true});
+    const core={...base,reached:true,unverified:false,recordedS:s,weekOld:x.weekOld,motion:x.motion,segments:x.segments,cause:x.cause??null};
+    const code=String(x.error).match(/code \d+/)?.[0];
+    const todo=assessed.verdict==='red' ? 'Open the camera\'s web page, check the SD card is in and recording is on. '+preserve
+      : assessed.verdict==='amber' ? 'Test playback across the gap. COS could not read the card page'+(code?' ('+code+')':'')+'.'
+      : null;
+    return {...core,reason:assessed.reason,verdict:assessed.verdict,underWeek:false,found:null,todo,storageUnread:true};
+  }
   if (!Number.isInteger(s)||s<0||s>length||x.sdNum==null||
       (x.sdNum>0&&(x.sdStatus==null||(x.sdStatus===3&&!(x.totalMb>0))))) {
     return issue('Storage or recording data incomplete.','Verify capacity and status on the device, then check playback.');
   }
   const core={...base,reached:true,unverified:false,recordedS:s,daysHeld:x.daysHeld,oldestAt:x.oldestAt,
-    freeMb:x.freeMb,totalMb:x.totalMb,sdNum:x.sdNum,sdStatus:x.sdStatus,weekOld:x.weekOld,motion:x.motion,segments:x.segments};
+    freeMb:x.freeMb,totalMb:x.totalMb,sdNum:x.sdNum,sdStatus:x.sdStatus,weekOld:x.weekOld,motion:x.motion,segments:x.segments,cause:x.cause??null};
   // Old collector versions treated failed pages as empty. Never dispatch based on those zeros.
   if (!t.audit && (!s||!x.sdNum)) return {...issue('Earlier check could not prove '+(!s?'zero footage':'the storage location')+'. '+(x.reason?.match(/^Cam [0-9, ]+/)?.[0]??''),
     'Verify the device and play this time before requesting service. The next automatic check validates each response.'),recordedS:s||null,unverified:!s};

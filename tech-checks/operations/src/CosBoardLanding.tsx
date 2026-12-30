@@ -24,7 +24,7 @@ import {readRouterDetails, readRouterTrend, restartRouter} from './routerDetails
 import {readSpeakers} from './heliosSpeakers';
 import {readPortChecks, recheckUnit} from './cameraRecheck';
 import {listAvigilon, restartAvigilon, restartCamera} from './cameraRestart';
-import {readSdCards, sdLinkTarget} from './sdCards';
+import {readSdCards, scheduleSdUnit, sdLinkTarget} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
 import {captureSettingsFrame, readWall, readNvrs, snapWall, snapNvr, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
@@ -468,6 +468,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       alertMail,
       // SD cards (James, 11 Dec 2026): the overnight SD card check. Owner and IT only.
       loadSd: (day?: string) => readSdCards(undefined, undefined, day),
+      sdSchedule: (unit: string, until: string | null, note: string) => scheduleSdUnit(unit, until, note),
       // Camera settings (James, 13 Dec 2026: "ALL" the camera's settings in its card). Tech Check cos-camera-settings
       // reads them live and saves one page at a time (checked, read back, logged); the camera login stays on the server.
       camset: {picture: captureSettingsFrame, read: (cameraId: number, options?: Parameters<typeof readCamSettings>[3]) => readCamSettings(cameraId, fetch, undefined, options), save: (cameraId: number, key: string, data: unknown, expected: unknown) => saveCamSetting(cameraId, key, data, fetch, undefined, expected)},

@@ -31,7 +31,7 @@ test('the email groups a unit into one stop', () => {
   const m = mailFor({day: '2026-12-10', counts: {red: 1, amber: 0, green: 3, grey: 0, notChecked: 0}, cameras: [
     {unit: 'SOLARSPOTTER 030', camera: 'SS030_1', placement: 'FIELD', customer: 'Clark', verdict: 'red', reason: 'No recordings listed for this day'},
     {unit: 'SOLARSPOTTER 030', camera: 'SS030_2', placement: 'FIELD', customer: 'Clark', verdict: 'red', reason: 'No SD card found in the camera'}]}, ['a@b.co']);
-  assert.match(m.subject, /^Cameras Onsite SD Report \| Thu, Dec 10 \| 1 service review$/);
+  assert.match(m.subject, /^Cameras Onsite SD Report \| Thu, Dec 10 \| 1 card problem$/);
   assert.equal((m.body.match(/SOLARSPOTTER 030/g) || []).length, 1);
 });
 
@@ -72,13 +72,13 @@ test('both formats lead with action, preserve exact camera claims, and keep rete
   ]}, ['owner@example.com'], {counts:{gap:1,match:2,extra:0,unlinked:3},cameras:[
     {unit:'Unit Two', camera:'Cam 4', site:'A & <B>', verdict:'gap',gapMin:90,gaps:['Tue 5–6:30 p.m.']},
   ]});
-  assert.match(m.subject,/1 service review$/);
-  assert.match(m.body,/1 unit needs service review/);
+  assert.match(m.subject,/1 card problem$/);
+  assert.match(m.body,/1 unit has a card or recording problem/);
   assert.match(m.body,/Cam 4 & Aux: No <video> found/);
   assert.match(m.body,/No camera settings were changed/);
   assert.match(m.body,/Central Station|CENTRAL STATION/);
   assert.doesNotMatch(m.body,/WATCHFUL|Becklar/i);
-  assert.ok(m.body.indexOf('SERVICE REVIEW FIRST') < m.body.indexOf('VIDEO RETENTION'));
+  assert.ok(m.body.indexOf('CARD OR RECORDING PROBLEMS') < m.body.indexOf('VIDEO RETENTION'));
   assert.match(m.html,/Cam 4 &amp; Aux: No &lt;video&gt; found/);
   assert.match(m.html,/A &amp; &lt;B&gt;/);
   assert.doesNotMatch(m.html,/<video>/);
@@ -122,7 +122,7 @@ test('the email says what COS found and gives its fix as the next step', () => {
   const { mailFor } = R.judge ? R : R.default;
   const rep = { day: '2026-12-16', counts: { red: 0, amber: 1, green: 0, grey: 0, offline: 0, login: 0 },
     cameras: [{ unit: 'SPOTTER 196', camera: 'Spotter 196HD', placement: 'FIELD', customer: 'Blazer', verdict: 'amber',
-      reason: 'Cam 1 only 17 h of 24 h (recorder)', todo: 'Check the power at the site.', recorder: true,
+      reason: 'Cam 1 only 17 h of 24 h (recorder)', todo: 'Check the power at the site.', recorder: true, recordedS: 61200,
       found: "The unit's router was off too (10:00 AM to 5:00 PM), so the whole unit lost power, not just the cameras." }] };
   const m = mailFor(rep, ['x@y.z']);
   assert.match(m.body, /COS found: The unit's router was off too \(10:00 AM to 5:00 PM\)/);
@@ -143,4 +143,31 @@ test('plain and HTML report links identify the recording day and carry no creden
   assert.match(m.body,/fleetDashboard=1&sdReport=2026-12-20/);
   assert.match(m.html,/fleetDashboard=1&amp;sdReport=2026-12-20/);
   assert.match(m.html,/>Open SD report<\/a>/);
+});
+
+test('v30: only card problems count; power, offline and unreadable units are listed apart, one line per unit', () => {
+  const { mailFor, sdKind } = R.judge ? R : R.default;
+  const f = (unit, verdict, extra = {}) => ({ unit, camera: unit + ' Cam 1', placement: 'FIELD', customer: 'Site ' + unit, verdict, reason: 'why ' + unit, recordedS: 40000, ...extra });
+  const rep = { day: '2026-12-28', followups: true, counts: { field: 9, green: 1 }, scheduled: [{ unit: 'SS 009', until: '2027-01-05', note: 'Victor Tue' }],
+    cameras: [
+      f('SPOTTER 292', 'red', { recordedS: 0, nights: 1 }), f('SPOTTER 260', 'amber', { cause: 'somecams', nights: 6 }),
+      f('SS 009', 'red', { recordedS: 0, nights: 1 }),
+      f('HELIOS 012', 'amber', { cause: 'power', nights: 1 }), f('HELIOS 012', 'amber', { cause: 'power', nights: 1, camera: 'H2' }),
+      f('SS023.1', 'amber', { cause: 'unitcams', nights: 13 }), f('RANGER 007', 'offline', { recordedS: null, nights: 19 }),
+      f('SPOTTER 263', 'login', { recordedS: null, nights: 9 }), f('SS 052', 'amber', { cause: 'cos' }),
+      f('GOOD', 'green', { recordedS: 86400 })] };
+  const m = mailFor(rep, ['a@b.co']);
+  assert.match(m.subject, /\| 2 card problems \(1 new\)$/);
+  assert.match(m.body, /2 units have a card or recording problem \(1 new last night\)/);
+  assert.match(m.body, /1 unit COS could not read/);
+  assert.match(m.body, /3 units off power or offline/);
+  assert.match(m.body, /SPOTTER 260 \| Site SPOTTER 260 \| 6 nights in a row/);
+  assert.match(m.body, /SPOTTER 292 \| Site SPOTTER 292 \| New last night/);
+  assert.match(m.body, /COS has tried 9 nights\. IT: open the camera's web page/);
+  assert.match(m.body, /Tech scheduled until 2027-01-05 · Victor Tue/);
+  assert.equal((m.body.match(/• HELIOS 012 \|/g) || []).length, 1);
+  assert.doesNotMatch(m.body, /SS 052/);
+  assert.equal(sdKind({ verdict: 'amber', cause: 'battery', recordedS: 1 }), 'power');
+  assert.equal(sdKind({ verdict: 'amber', cause: 'card', recordedS: 1 }), 'card');
+  assert.equal(sdKind({ verdict: 'amber', recordedS: null }), 'access');
 });

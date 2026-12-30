@@ -3,7 +3,7 @@
 // one answer into Helios / all but Helios / everything, and writes the report as a PDF on the phone itself (red and
 // black COS sheet look). Nothing is kept in COS: the file goes to the phone's share sheet or downloads.
 // Pure: no DOM, no network. The board draws from sdTally / sdUnits; buildSdPdf returns the file's bytes.
-import type {SdCamera, SdReport, SdVerdict} from './sdCards';
+import type {SdCamera, SdReport, SdScheduled, SdVerdict} from './sdCards';
 
 export type SdGroup = 'all' | 'helios' | 'rest';
 export const SD_GROUP_KEY = 'cos-sd-group';
@@ -60,6 +60,62 @@ export function sdTally(cameras: SdRow[]): SdTally {
   t.units = units.size; t.need = t.red + t.novideo + t.login + t.offline + t.amber; t.eligible = t.need + t.green;
   return t;
 }
+/* ---------- What counts (James, 29 Dec 2026: "the sd card tab ... is showing issues all the time"; chose A) ----------
+   Only a card or recording problem counts: no recording, missing hours with power on, a card warning, recorded with no
+   picture. A unit that lost power or is offline is the Board's ("power"); a camera COS could not read is unknown, not
+   failed ("access"). The tab counts units, not cameras, says how many nights in a row, and leaves a unit marked Tech
+   scheduled out until its date. cos-sd-check rules.ts sdKind is the same rule (a test holds the two together). */
+export type SdKind = 'card' | 'access' | 'power' | 'ok';
+export const SD_POWER_CAUSES = ['power', 'battery', 'unitcams', 'flickerunit'];
+export function sdKind(x: {verdict: string; cause?: string | null; recordedS?: number | null}): SdKind {
+  if (x.verdict === 'green' || x.verdict === 'grey') return 'ok';
+  if (x.verdict === 'offline') return 'power';
+  if (x.verdict === 'login') return 'access';
+  if (x.verdict === 'red' || x.verdict === 'novideo') return 'card';
+  if (x.cause === 'cos') return 'ok';
+  if (x.cause && SD_POWER_CAUSES.includes(x.cause)) return 'power';
+  if (x.recordedS == null) return 'access';
+  return 'card';
+}
+const KIND_RANK: Record<SdKind, number> = {card: 0, access: 1, power: 2, ok: 3};
+export type SdIssueUnit = {unit: string; customer: string | null; kind: SdKind; nights: number | null; rows: SdRow[]; scheduled: SdScheduled | null};
+export type SdIssues = {card: SdIssueUnit[]; access: SdIssueUnit[]; power: SdIssueUnit[]; later: SdIssueUnit[]; passed: number; fresh: number; known: boolean};
+/* Field units only. A unit takes its worst kind; its rows are the cameras of that kind; nights is the longest run. */
+export function sdIssues(rows: SdRow[], report: {scheduled?: SdScheduled[]; followups?: boolean} | null, today: string): SdIssues {
+  const sched = new Map((report?.scheduled || []).filter(x => x.until >= today).map(x => [x.unit, x]));
+  const by = new Map<string, SdIssueUnit & {all: SdRow[]}>();
+  for (const x of rows) {
+    if (x.placement !== 'FIELD') continue;
+    const k = sdKind(x);
+    let u = by.get(x.unit);
+    if (!u) { u = {unit: x.unit, customer: x.customer, kind: k, nights: null, rows: [], all: [], scheduled: sched.get(x.unit) || null}; by.set(x.unit, u); }
+    u.all.push(x);
+    if (KIND_RANK[k] < KIND_RANK[u.kind]) u.kind = k;
+    if (!u.customer && x.customer) u.customer = x.customer;
+  }
+  const out: SdIssues = {card: [], access: [], power: [], later: [], passed: 0, fresh: 0, known: report?.followups === true};
+  for (const u of by.values()) {
+    if (u.kind === 'ok') { out.passed += 1; continue; }
+    u.rows = u.all.filter(x => sdKind(x) === u.kind);
+    for (const x of u.rows) if (typeof x.nights === 'number') u.nights = Math.max(u.nights ?? 0, x.nights);
+    const {all: _all, ...unit} = u;
+    if (u.kind === 'card' && u.scheduled) out.later.push(unit);
+    else out[u.kind].push(unit);
+  }
+  const order = (a: SdIssueUnit, b: SdIssueUnit) => (a.nights ?? 99) - (b.nights ?? 99) || natural.compare(a.unit, b.unit);
+  for (const list of [out.card, out.access, out.power, out.later]) list.sort(order);
+  out.fresh = out.card.filter(u => u.nights === 1).length;
+  return out;
+}
+export const sdNightsText = (n: number | null | undefined) => n == null ? '' : n <= 1 ? 'New last night' : n >= 61 ? 'Over 60 nights' : n + ' nights in a row';
+/* The one sentence at the top, the same on the tab, in the file and on the manager's screens. */
+export function sdIssueHeadline(i: SdIssues): {count: string; rest: string; ok: boolean; sub: string} {
+  const n = i.card.length;
+  const sub = [i.known && n ? i.fresh + ' new last night' : '', i.later.length ? i.later.length + ' Tech scheduled' : ''].filter(Boolean).join(' · ');
+  if (!n) return {count: '', rest: 'No card or recording problems', ok: true, sub};
+  return {count: String(n), rest: n === 1 ? ' unit has a card or recording problem' : ' units have a card or recording problem', ok: false, sub};
+}
+
 /* The order jobs are done in: verify missing storage or recordings first, then picture issues, the login, getting it online, then the ones to look at. */
 export const SD_RANK: Record<SdMark, number> = {red: 0, novideo: 1, login: 2, offline: 3, amber: 4, green: 5, grey: 6};
 export const SD_JOBS: SdMark[] = ['red', 'novideo', 'login', 'offline', 'amber'];
@@ -210,14 +266,15 @@ export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached,
   const section = (label: string) => { room(54); rect(M, y, INNER, 18, BLACK); rect(M, y, 5, 18, RED); text(label, M + 13, y + 12.5, 9, true, WHITE); y += 26; };
 
   newPage(true);
-  /* the answer */
-  const head = sdHeadline(tally, group);
-  text(head.count + head.rest + '.', M, y + 4, 15, true, INK); y += 20;
+  /* the answer (29 Dec 2026: only card or recording problems count, one line per unit) */
+  const issues = sdIssues(cameras, report, centralDate.format(now)), head = sdIssueHeadline(issues);
+  text(head.count + head.rest + '.', M, y + 4, 15, true, head.ok ? INK : RED); y += 20;
   for (const warning of sdWarnings(report, now, cached, historical)) { text(warning, M, y, 9.5, true, RED); y += 13; }
-  text('For review: ' + tally.need + '. Recording duration unknown: ' + tally.unverified + '. Units: ' + tally.units + '.', M, y, 9.5, false, MUTE); y += 13;
+  if (head.sub) { text(head.sub + '.', M, y, 9.5, false, MUTE); y += 13; }
   text((checked ? 'Last read ' + checked + '. ' : '') + 'COS checked recording lists. Playback was not tested.', M, y, 8.5, false, MUTE); y += 14;
-  const tiles: [string, number, boolean][] = [['PASSED', tally.green, false], ['PRIORITY', tally.red, true], ['NO PICTURE', tally.novideo, true], ['ACCESS', tally.login, true], ['OFFLINE', tally.offline, true], ['REVIEW', tally.amber, true], ['EXCLUDED', tally.grey, false]];
-  const tw = (INNER - 6 * 6) / 7;
+  const tiles: [string, number, boolean][] = [['CARD PROBLEMS', issues.card.length, true], ['NEW LAST NIGHT', issues.known ? issues.fresh : 0, true], ['COULD NOT READ', issues.access.length, false],
+    ['NOT A CARD PROBLEM', issues.power.length, false], ['TECH SCHEDULED', issues.later.length, false], ['UNITS PASSED', issues.passed, false]];
+  const tw = (INNER - 5 * 6) / 6;
   tiles.forEach(([label, n, bad], i) => {
     const x = M + i * (tw + 6), hot = bad && n > 0;
     rect(x, y, tw, 46, WASH); rect(x, y, tw, 3, hot ? RED : BLACK);
@@ -225,27 +282,40 @@ export function buildSdPdf({report, group, logo, wall, now = Date.now(), cached,
   });
   y += 62;
 
-  /* what needs someone, with what to do */
-  const problems = cameras.filter(x => SD_RANK[x.verdict] <= SD_RANK.amber).sort((a, b) => SD_RANK[a.verdict] - SD_RANK[b.verdict] || natural.compare(a.unit, b.unit) || natural.compare(a.camera, b.camera));
-  section('NEEDS SOMEONE (' + problems.length + ')');
-  if (!problems.length) { text('No issues listed for these rows.', M, y + 2, 10, false, INK); y += 18; }
-  let lastTold = '';
-  for (const x of problems) {
-    /* one unit, one instruction: the same "what to do" is printed once for a unit, not under each of its cameras */
-    const told = x.unit + '|' + (x.todo || ''), fresh = !!x.todo && told !== lastTold; lastTold = told;
-    const todo = fresh ? wrap('What to do: ' + x.todo, INNER - 10, 8.5, false) : [];
-    const why = wrap(x.reason || '', INNER - 10, 9, false);
-    const found = x.found ? wrap('COS found: ' + x.found, INNER - 10, 8.5, false) : [];
-    room(16 + (x.customer ? 11 : 0) + why.length * 11 + found.length * 10.5 + todo.length * 10.5 + 8);
-    text(fit(x.unit + '  ·  ' + shortCam(x.unit, x.camera), INNER - 110, 10.5, true), M, y + 3, 10.5, true, INK);
-    text(SD_WORDS[x.verdict].toUpperCase(), PAGE_W - M, y + 3, 8.5, true, RED, 'r'); y += 13;
-    if (x.customer) { text(fit(x.customer, INNER - 10, 8.5, false), M, y + 1, 8.5, false, MUTE); y += 11; }
-    for (const l of why) { text(l, M, y + 1, 9, false, INK); y += 11; }
-    for (const l of found) { text(l, M, y + 1, 8.5, false, INK); y += 10.5; }
-    for (const l of todo) { text(l, M, y + 1, 8.5, false, MUTE); y += 10.5; }
+  /* card or recording problems, unit by unit, with what to do */
+  section('CARD OR RECORDING PROBLEMS (' + issues.card.length + ' UNIT' + (issues.card.length === 1 ? '' : 'S') + ')');
+  if (!issues.card.length) { text('No card or recording problems for these units.', M, y + 2, 10, false, INK); y += 18; }
+  for (const u of issues.card) {
+    room(30);
+    text(fit(u.unit + (u.customer ? '  ·  ' + u.customer : ''), INNER - 120, 10.5, true), M, y + 3, 10.5, true, INK);
+    if (issues.known && u.nights != null) text(sdNightsText(u.nights).toUpperCase(), PAGE_W - M, y + 3, 8.5, true, u.nights === 1 ? RED : MUTE, 'r');
+    y += 14;
+    const told = new Set<string>();
+    for (const x of u.rows) {
+      const why = wrap(shortCam(u.unit, x.camera) + ': ' + (x.reason || ''), INNER - 10, 9, false);
+      const found = x.found ? wrap('COS found: ' + x.found, INNER - 10, 8.5, false) : [];
+      const todo = x.todo && !told.has(x.todo) ? wrap('What to do: ' + x.todo, INNER - 10, 8.5, false) : []; if (x.todo) told.add(x.todo);
+      room(why.length * 11 + found.length * 10.5 + todo.length * 10.5 + 4);
+      for (const l of why) { text(l, M, y + 1, 9, false, INK); y += 11; }
+      for (const l of found) { text(l, M, y + 1, 8.5, false, INK); y += 10.5; }
+      for (const l of todo) { text(l, M, y + 1, 8.5, false, MUTE); y += 10.5; }
+    }
     rect(M, y + 2, INNER, 0.6, HAIR); y += 9;
   }
-  y += 8;
+  y += 6;
+  /* the rest, one line a unit: not counted as card problems */
+  const brief = (label: string, list: SdIssueUnit[], line: (u: SdIssueUnit) => string) => {
+    if (!list.length) return;
+    section(label + ' (' + list.length + ')');
+    for (const u of list) {
+      const ls = wrap(u.unit + (u.customer ? ' · ' + u.customer : '') + (issues.known && u.nights != null ? ' · ' + sdNightsText(u.nights) : '') + ': ' + line(u), INNER - 10, 8.8, false);
+      room(ls.length * 10.5 + 4); for (const l of ls) { text(l, M, y + 1, 8.8, false, INK); y += 10.5; }
+    }
+    y += 8;
+  };
+  brief('TECH SCHEDULED', issues.later, u => 'until ' + u.scheduled!.until + (u.scheduled!.note ? ' · ' + u.scheduled!.note : ''));
+  brief('COS COULD NOT READ', issues.access, u => (u.nights ?? 0) >= 3 ? 'COS has tried ' + u.nights + ' nights. IT: check the camera\'s Storage page and the COS account.' : (u.rows[0]?.reason || 'Unknown'));
+  brief('NOT A CARD PROBLEM: POWER OR OFFLINE', issues.power, u => u.rows[0]?.reason || 'Lost power or offline');
 
   /* every camera, unit by unit */
   const cols: [string, number, 'l' | 'r'][] = [['UNIT', 78, 'l'], ['CAMERA', 100, 'l'], ['SITE', 112, 'l'], ['RECORDED', 44, 'r'], ['CARD', 44, 'r'], ['FREE', 42, 'r'], ['KEEPS', 34, 'r'], ['PHOTO', 32, 'r'], ['STATUS', 54, 'r']];

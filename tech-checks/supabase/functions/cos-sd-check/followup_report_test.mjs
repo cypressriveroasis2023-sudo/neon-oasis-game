@@ -28,3 +28,11 @@ test('do not promise retries on refused logins',()=>{
   assert.equal(row.verdict,'login');
   assert.doesNotMatch(row.reason,/Eligible/);
 });
+test('v30: a camera whose card page would not answer is judged on its recordings, and its cause is kept', () => {
+  const ok = get({...base, recordedS: 86400, sdNum: null, sdStatus: null, totalMb: null, error: 'Storage unreadable (code 60003)'});
+  assert.equal(ok.verdict, 'green'); assert.equal(ok.storageUnread, true); assert.match(ok.reason, /card details not readable/);
+  const none = get({...base, recordedS: 0, sdNum: null, sdStatus: null, totalMb: null, error: 'Storage unreadable (code 60003)'});
+  assert.equal(none.verdict, 'red'); assert.match(none.todo, /SD card is in/);
+  const short = get({...base, recordedS: 40000, cause: 'power'});
+  assert.equal(short.verdict, 'amber'); assert.equal(short.cause, 'power');
+});
