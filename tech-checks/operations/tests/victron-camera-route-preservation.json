@@ -1,0 +1,67 @@
+{
+  "contract": "COS_VICTRON_CAMERA_ROUTE_PRESERVATION_V1",
+  "baseCommit": "75eadb9fe1ac38e085f8f6b29c637e17fc95a0e6",
+  "files": [
+    {
+      "path": "App.tsx",
+      "baselineBlob": "a8ec1d1fa5711cb6e27c62f161bb5661f5a80bc7",
+      "candidateBlob": "bdaee687f3e7c831786c562afd74bb0482bf39f4",
+      "replacements": [
+        {
+          "from": "        :(active==='Fleet Dashboard'||active==='Camera Health'&&(!route.diagnostics||dailyOnly))?<ViewErrorBoundary key={active} fallback={(retry, reference) => <FleetDisplayRecovery retry={retry} reference={reference} session={session!}/>}><FleetDashboard session={session!} navigate={navigate} openMhelpConnection={guardCurrent(()=>{navigate('Unit Tracker');setTrackerConnectionOpen(true);})} initialView={active==='Camera Health'?'fleet':'map'} entryRevision={fleetEntryRevision} openAdvancedDiagnostics={!fleetOnly&&!dailyOnly?guardCurrent(()=>setRouteLocation({workspace:'Camera Health',jobId:'',detail:false,diagnostics:true,...(route.unitId?{unitId:route.unitId}:{})})):undefined} createTicket={undefined} initialUnitId={route.unitId} initialUnitLabel={route.unitLabel} onSelectUnit={guardCurrent(unitId=>setRouteLocation({workspace:active==='Camera Health'?'Camera Health':'Fleet Dashboard',jobId:'',detail:false,...(unitId?{unitId}:{})},true,history.state))} show={show} openUnitHealth={openUnitHealth} historyReadEnabled={can(session,'equipment.history')} locationWritesEnabled={!fleetOnly&&!dailyOnly&&session?.features?.fieldLocationVerification===true} ownerManagementEnabled={!fleetOnly&&!dailyOnly} ownerCensusEnabled={!fleetOnly&&!dailyOnly&&ownerCensusSessionAllowed(session)} registerEquipment={guardCurrent(name=>{setRegisterUnitName(name);navigate('Equipment');})}/></ViewErrorBoundary>\n",
+          "to": "        :(active==='Fleet Dashboard'||active==='Camera Health'&&(!route.diagnostics||dailyOnly))?<ViewErrorBoundary key={active} fallback={(retry, reference) => <FleetDisplayRecovery retry={retry} reference={reference} session={session!}/>}><FleetDashboard session={session!} navigate={navigate} openMhelpConnection={guardCurrent(()=>{navigate('Unit Tracker');setTrackerConnectionOpen(true);})} initialView={active==='Camera Health'?'fleet':'map'} entryRevision={fleetEntryRevision} openAdvancedDiagnostics={!fleetOnly&&!dailyOnly?guardCurrent(()=>setRouteLocation({workspace:'Camera Health',jobId:'',detail:false,diagnostics:true,...(route.unitId?{unitId:route.unitId}:{})})):undefined} createTicket={undefined} initialUnitId={route.unitId} initialUnitLabel={route.unitLabel} initialInstallationId={route.installationId} onSelectUnit={guardCurrent(unitId=>setRouteLocation({workspace:active==='Camera Health'?'Camera Health':'Fleet Dashboard',jobId:'',detail:false,...(unitId?{unitId}:{})},true,history.state))} show={show} openUnitHealth={openUnitHealth} historyReadEnabled={can(session,'equipment.history')} locationWritesEnabled={!fleetOnly&&!dailyOnly&&session?.features?.fieldLocationVerification===true} ownerManagementEnabled={!fleetOnly&&!dailyOnly} ownerCensusEnabled={!fleetOnly&&!dailyOnly&&ownerCensusSessionAllowed(session)} registerEquipment={guardCurrent(name=>{setRegisterUnitName(name);navigate('Equipment');})}/></ViewErrorBoundary>\n",
+          "count": 1
+        },
+        {
+          "from": "        :active==='Victron VRM'?<VrmWorkspace canDiscover={!fleetOnly} initialUnit={heliosUnit} initialInstallationId={route.installationId} onSelectInstallation={guardCurrent(installationId=>setRouteLocation({workspace:'Victron VRM',jobId:'',detail:false,installationId},true))}/>\n",
+          "to": "        :active==='Victron VRM'?<VrmWorkspace canDiscover={!fleetOnly} initialUnit={heliosUnit} initialInstallationId={route.installationId} onSelectInstallation={guardCurrent(installationId=>setRouteLocation({workspace:'Victron VRM',jobId:'',detail:false,installationId},true))} onOpenCamera={guardCurrent(installationId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,installationId}))}/>\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "FleetDashboard.tsx",
+      "baselineBlob": "c37183af52942a18ea3e476354e3d041e08670d1",
+      "candidateBlob": "a4366d4611970d7f9a333dd6f884423937af76ab",
+      "replacements": [
+        {
+          "from": "type Props={countsOnly?:boolean;openMhelpConnection?:()=>void;entryRevision?:number;openAdvancedDiagnostics?:()=>void;initialView?:'map'|'fleet';session:Record<string,any>;navigate:(name:string)=>void;initialUnitId?:string;initialUnitLabel?:string;onSelectUnit:(id:string)=>void;openUnitHealth:(id:string)=>void;show:(message:string)=>void;historyReadEnabled:boolean;locationWritesEnabled:boolean;ownerManagementEnabled:boolean;ownerCensusEnabled:boolean;registerEquipment:(name:string)=>void;createTicket?:(type:'SERVICE'|'PICKUP'|'DELIVERY'|'SWAP',unitId:string)=>void};\n",
+          "to": "type Props={countsOnly?:boolean;openMhelpConnection?:()=>void;entryRevision?:number;openAdvancedDiagnostics?:()=>void;initialView?:'map'|'fleet';session:Record<string,any>;navigate:(name:string)=>void;initialUnitId?:string;initialUnitLabel?:string;initialInstallationId?:number;onSelectUnit:(id:string)=>void;openUnitHealth:(id:string)=>void;show:(message:string)=>void;historyReadEnabled:boolean;locationWritesEnabled:boolean;ownerManagementEnabled:boolean;ownerCensusEnabled:boolean;registerEquipment:(name:string)=>void;createTicket?:(type:'SERVICE'|'PICKUP'|'DELIVERY'|'SWAP',unitId:string)=>void};\n",
+          "count": 1
+        },
+        {
+          "from": "function FleetDashboardLive({countsOnly=false,readingKey,initialPresentation,openMhelpConnection,entryRevision=0,initialView='map',openAdvancedDiagnostics,session,navigate,initialUnitId='',initialUnitLabel='',onSelectUnit,openUnitHealth,show,historyReadEnabled,locationWritesEnabled,ownerManagementEnabled,ownerCensusEnabled,registerEquipment,createTicket}:Props & {readingKey:string|null;initialPresentation:SavedFleetPresentation|null}){\n",
+          "to": "function FleetDashboardLive({countsOnly=false,readingKey,initialPresentation,openMhelpConnection,entryRevision=0,initialView='map',openAdvancedDiagnostics,session,navigate,initialUnitId='',initialUnitLabel='',initialInstallationId,onSelectUnit,openUnitHealth,show,historyReadEnabled,locationWritesEnabled,ownerManagementEnabled,ownerCensusEnabled,registerEquipment,createTicket}:Props & {readingKey:string|null;initialPresentation:SavedFleetPresentation|null}){\n",
+          "count": 1
+        },
+        {
+          "from": " const [boardAsk,setBoardAsk]=useState<{name:string;n:number}>({name:'',n:0});\n",
+          "to": " const [boardAsk,setBoardAsk]=useState<{name:string;n:number}>({name:'',n:0});\n const [vrmCardResult,setVrmCardResult]=useState<{id:number;opened:boolean}|null>(null);\n const onVrmCardOpened=useCallback((id:number,opened:boolean)=>setVrmCardResult(old=>old?.id===id&&old.opened===opened?old:{id,opened}),[]);\n useEffect(()=>{if(!initialInstallationId)setVrmCardResult(null);},[initialInstallationId]);\n",
+          "count": 1
+        },
+        {
+          "from": "  {(view==='map'||view==='fleet')&&<PhoneFleetBoard feed={cameraUnits} recorderRows={cameras.data?.rows} now={snapshotNow} fieldMap={map||undefined} routers={routers?.items} upload={effectiveUpload} addresses={mhelpAddresses} onFeed={setCameraUnits} notice={selectionNotice} unitAsked={boardAsk.n?boardAsk:null} refreshInventory={durableFleet?(background?:boolean)=>api.post('/api/fleet-saved-board/refresh',{}).then(()=>background?void window.setTimeout(()=>void cameras.refresh(),35000):cameras.refresh()):()=>readMap(true)}/>}\n",
+          "to": "  {(view==='map'||view==='fleet')&&<PhoneFleetBoard feed={cameraUnits} recorderRows={cameras.data?.rows} now={snapshotNow} fieldMap={map||undefined} routers={routers?.items} upload={effectiveUpload} addresses={mhelpAddresses} onFeed={setCameraUnits} onVrmCardOpened={onVrmCardOpened} notice={initialInstallationId?(vrmCardResult?.id===initialInstallationId?(vrmCardResult.opened?'':'No unique, verified equipment link to this Victron installation. Return to Power for its read-only console.'): 'Looking for the verified camera card. If the link is unavailable, return to Power for the power console.'):selectionNotice} unitAsked={initialInstallationId?{installationId:initialInstallationId,n:initialInstallationId}:boardAsk.n?boardAsk:null} refreshInventory={durableFleet?(background?:boolean)=>api.post('/api/fleet-saved-board/refresh',{}).then(()=>background?void window.setTimeout(()=>void cameras.refresh(),35000):cameras.refresh()):()=>readMap(true)}/>}\n",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "workspaceNavigation.ts",
+      "baselineBlob": "e47b6d1c02a4f6b080c4272e6e7bb9efc54df305",
+      "candidateBlob": "323787bd7e91c8320cf604a8bdb94895433e35d1",
+      "replacements": [
+        {
+          "from": "  const installationContext = workspace==='Victron VRM'&&!params.get('job')&&Number.isSafeInteger(installationId)?{installationId}:{};\n",
+          "to": "  const installationContext = ['Victron VRM','Fleet Dashboard'].includes(workspace)&&!unitId&&!unitLabel&&!params.get('job')&&Number.isSafeInteger(installationId)?{installationId}:{};\n",
+          "count": 1
+        },
+        {
+          "from": "  if(route.workspace==='Victron VRM'&&!route.jobId&&Number.isSafeInteger(route.installationId)&&(route.installationId??0)>0)params.set('installationId',String(route.installationId));\n",
+          "to": "  if(['Victron VRM','Fleet Dashboard'].includes(route.workspace)&&!route.unitId&&!route.unitLabel&&!route.jobId&&Number.isSafeInteger(route.installationId)&&(route.installationId??0)>0)params.set('installationId',String(route.installationId));\n",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

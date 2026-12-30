@@ -23,7 +23,9 @@ const fleet = {
 
 test('Victron power matches a Helios by exact number and never averages batteries', () => {
   const power = boardPowerByUnit(fleet, now);
-  assert.deepEqual(boardPowerFor(power, 'Helios 001'), {b: 86, w: 380, v: 26.3, t: Math.round(Date.parse(at(2)) / 1000), q: 'good', ls: Math.round(Date.parse(at(2)) / 1000)});
+  const {installationId,unitName,sources,meters,...oldFields}=boardPowerFor(power, 'Helios 001');
+  assert.equal(installationId,1);assert.equal(unitName,'HELIOS 001');assert.equal(sources[0].value,86.4);assert.equal(meters.find(m=>m.label==='Solar input').value,380);
+  assert.deepEqual(oldFields, {b: 86, w: 380, v: 26.3, t: Math.round(Date.parse(at(2)) / 1000), q: 'good', ls: Math.round(Date.parse(at(2)) / 1000)});
   assert.equal(boardPowerFor(power, 'HELIOS 002').b, 15);
   assert.equal(boardPowerFor(power, 'HELIOS 002').q, 'low');
   // A 50-minute-old reading is not called current (cutoff 45).
@@ -83,4 +85,16 @@ test('a stale Victron fold line never prints a battery percent or solar watts', 
   assert.match(powerFoldLine({q: 'off', b: 40, w: 12, ls: stale.ls}, now), /^Victron: not in the latest sync · last connected /);
   assert.equal(powerFoldLine({q: 'good', b: 80, w: 100}, now), 'Battery 80% · 100 W solar');
   assert.equal(powerFoldLine(null), 'No Victron reading');
+});
+
+
+test('system 10% versus a secondary 100%, conditional charge duration and independently timed meters',()=>{
+ const response={items:[item(12,'HELIOS 012')],power:[{installationId:12,name:'HELIOS 012',lastAttemptAt:at(1),errorCode:null,measurements:[
+ m('battery_soc',10,'%',at(2)),m('battery_soc',10,'%',at(2),'battery',512),m('battery_soc',100,'%',at(2),'battery',278),m('solar_power',260,'W',at(1)),m('battery_power',234,'W',at(2)),m('battery_power',233,'W',at(2),'battery',278)]}]};
+ const p=boardPowerFor(boardPowerByUnit(response,now),'Helios 012');
+ assert.equal(p.b,10);assert.equal(p.difference,90);assert.equal(p.sources.length,3);assert.equal(p.sources.filter(s=>s.primary).length,1);
+ assert.ok(Math.abs(p.eta.to100-10.6615)<.001);assert.ok(Math.abs(p.eta.to50-4.73846)<.001);assert.equal(p.eta.net,234);
+ assert.equal(p.meters.find(m=>m.label==='Net battery power').value,234);
+ response.power[0].measurements[4].observedAt=at(15);assert.equal(boardPowerFor(boardPowerByUnit(response,now),'Helios 012').eta,undefined);
+ response.power[0].measurements[2].observedAt=at(50);assert.equal(boardPowerFor(boardPowerByUnit(response,now),'Helios 012').difference,undefined);
 });

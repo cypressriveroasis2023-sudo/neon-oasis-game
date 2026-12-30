@@ -10,6 +10,8 @@ import {parseExtras} from '../src/vrmMppt.ts';
 import {consoleExtras, tempText} from '../src/heliosConsole.ts';
 
 const migration = readFileSync(new URL('../db/20261226_cos_vrm_extra_readings.sql', import.meta.url), 'utf8');
+const diagnosticMigration = readFileSync(new URL('../db/20261229_cos_vrm_battery_diagnostics.sql', import.meta.url), 'utf8');
+const firmwareMigration = readFileSync(new URL('../db/20261226b_cos_vrm_device_firmware.sql', import.meta.url), 'utf8');
 const NOW = Date.parse('2026-12-26T15:00:00Z'), T = NOW / 1000 - 60;
 // Every credential, installation and reading here is synthetic. No real database or network is touched.
 const SECRET = 'a'.repeat(64);
@@ -131,7 +133,7 @@ test('only the service role may call the functions or read the tables', async ()
 });
 
 test('the database keeps exactly the readings the function sends', () => {
-  const known = migration.match(/known constant text\[\] := array\[([^\]]+)\]/)[1].split(',').map(s => s.trim().replace(/^'|'$/g, ''));
+  const known = diagnosticMigration.match(/known constant text\[\] := array\[([^\]]+)\]/)[1].split(',').map(s => s.trim().replace(/^'|'$/g, ''));
   const sent = Object.entries(EXTRA_PATHS).flatMap(([service, paths]) => Object.keys(paths).map(path => service + ' ' + path));
   assert.deepEqual(known.sort(), sent.sort());
 });
@@ -224,4 +226,31 @@ test('console: says what a unit really reports, and why when it does not', () =>
     {tempC: null, inverter: {label: '--', sub: 'Not read lately', on: false}, acW: null, acSub: 'Not read lately'});
   assert.equal(tempText(14), '14 \u00b0C \u00b7 57 \u00b0F');
   assert.equal(tempText(-5.4), '-5 \u00b0C \u00b7 22 \u00b0F');
+});
+
+
+test('battery module and cell readings are exact-source, bounded, preserved through additive migration and read APIs',async()=>{
+  const parsed=parseExtraRecords([
+    rec('battery','/System/NrOfModulesOnline',1,{instance:512}),rec('battery','/System/NrOfModulesOffline',1,{instance:512}),
+    rec('battery','/System/NrOfModulesOnline',1.5,{instance:513}),rec('bms','/System/MinCellVoltage',3.556,{instance:512}),
+    rec('bms','/System/MaxCellVoltage',3.565,{instance:512}),rec('bms','/System/MaxCellVoltage',7,{instance:513}),
+    rec('battery','/History/DeepestDischarge',-101.9,{instance:278}),rec('battery','/History/TimeSinceLastFullCharge',100001,{instance:278})
+  ],7001,NOW);
+  assert.equal(parsed.rows.length,6);
+  const db=await database();
+  try {
+    await db.exec(firmwareMigration);await db.exec(diagnosticMigration);
+    const rows=parsed.rows.map(r=>({...r,observedAt:ago(1)}));
+    const kept=await call(db,'cos_vrm_extra_save',[[...rows,row('battery','/System/NrOfModulesOnline',1.5),row('bms','/System/MinCellVoltage',7)], [{installationId:7001,services:['battery','bms']}],[]]);
+    assert.equal(kept,6);
+    const result=await call(db,'cos_vrm_extra_read',[]);
+    const safe=safeVrmExtras(result).units;
+    const diagnostics=parseExtras({extras:safe}).get(7001).batteryDiagnostics;
+    assert.equal(diagnostics.length,6);
+    assert.equal(diagnostics.find(d=>d.path==='/System/NrOfModulesOffline').value,1);
+    assert.equal(diagnostics.find(d=>d.path==='/System/MinCellVoltage').value,3.556);
+    assert.equal(diagnostics.find(d=>d.path==='/History/DeepestDischarge').instance,278);
+    await db.exec('begin;set local role authenticated');await assert.rejects(db.query('select public.cos_vrm_extra_read()'),/permission denied/);await db.exec('rollback');
+    assert.throws(()=>safeVrmExtras({units:[{...result.units[0],batteryDiagnostics:[{...diagnostics[0],value:999999999}]}]}),/diagnostic invalid/i);
+  } finally { await db.close(); }
 });

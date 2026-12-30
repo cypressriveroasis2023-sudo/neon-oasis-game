@@ -5,8 +5,26 @@ const manifest=JSON.parse(readFileSync(new URL('./cos-look-preservation.json',im
 assert.equal(manifest.contract,'COS_LOOK_PRESERVATION_V1');
 assert.deepEqual(manifest.files.map(file=>file.path),['App.tsx','FleetDashboard.tsx']);
 const blob=source=>{const bytes=Buffer.from(source);return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');};
+// Reverse the reviewed Dec 29 Victron exact-ID camera route before the existing pinned layout/baseline checks.
+const victron=JSON.parse(readFileSync(new URL('./victron-camera-route-preservation.json',import.meta.url),'utf8'));
+assert.equal(victron.contract,'COS_VICTRON_CAMERA_ROUTE_PRESERVATION_V1');
+assert.deepEqual(victron.files.map(f=>f.path),['App.tsx','FleetDashboard.tsx','workspaceNavigation.ts']);
+function beforeVictronCameraRoute(name,source){
+ const file=victron.files.find(f=>f.path===name);
+ if(!file)return source;
+ assert.equal(blob(source),file.candidateBlob,name+': exact reviewed Victron camera route candidate');
+ for(const edit of [...file.replacements].reverse()){
+  assert.ok(edit.from&&edit.to&&edit.from!==edit.to,name+': explicit Victron reversal');
+  assert.equal(edit.count,1,name+': one reviewed Victron block');
+  assert.equal(source.split(edit.to).length-1,edit.count,name+': exact Victron route block');
+  source=source.replace(edit.to,edit.from);
+ }
+ assert.equal(blob(source),file.baselineBlob,name+': unchanged pre-Victron source');
+ return source;
+}
 /** Restore the reviewed COS-look edits (28 Nov 2026) to the bytes before them. Unlisted files pass through. */
 export function beforeCosLookSource(name,source){
+ source=beforeVictronCameraRoute(name,source);
  const file=manifest.files.find(item=>item.path===name);
  if(!file)return source;
  if(name==='FleetDashboard.tsx'){

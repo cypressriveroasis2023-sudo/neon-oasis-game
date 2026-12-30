@@ -36,7 +36,7 @@ export function readWorkspaceRoute(hash:string=location.hash):WorkspaceRoute {
   const unitLabel=params.get('unitLabel');
   const installation = params.get('installationId');
   const installationId = installation && /^[1-9]\d*$/.test(installation) ? Number(installation) : NaN;
-  const installationContext = workspace==='Victron VRM'&&!params.get('job')&&Number.isSafeInteger(installationId)?{installationId}:{};
+  const installationContext = ['Victron VRM','Fleet Dashboard'].includes(workspace)&&!unitId&&!unitLabel&&!params.get('job')&&Number.isSafeInteger(installationId)?{installationId}:{};
   const labelContext=workspace==='Fleet Dashboard'&&!unitId&&unitLabel&&unitLabel.length<=120&&!/[\u0000-\u001f]/.test(unitLabel)?{unitLabel}:{};
   const unitContext=(!params.get('job')&&['Fleet Dashboard','Camera Health','Unit Tracker'].includes(workspace)&&isTicketUnitId(unitId))?{unitId}:{};
   if(isRetiredBusinessWorkspace(workspace)) return {workspace:'Today',jobId:'',detail:false};
@@ -49,7 +49,7 @@ export function workspaceHash(route:WorkspaceRoute) {
   const params = new URLSearchParams();
   if(route.jobId)params.set('job',route.jobId);
   if(route.workspace==='Camera Health'&&route.diagnostics)params.set('diagnostics','1');
-  if(route.workspace==='Victron VRM'&&!route.jobId&&Number.isSafeInteger(route.installationId)&&(route.installationId??0)>0)params.set('installationId',String(route.installationId));
+  if(['Victron VRM','Fleet Dashboard'].includes(route.workspace)&&!route.unitId&&!route.unitLabel&&!route.jobId&&Number.isSafeInteger(route.installationId)&&(route.installationId??0)>0)params.set('installationId',String(route.installationId));
   if(!route.jobId&&['Fleet Dashboard','Camera Health','Unit Tracker'].includes(route.workspace)&&isTicketUnitId(route.unitId))params.set('unit',route.unitId);
   if(route.workspace==='Fleet Dashboard'&&!route.unitId&&route.unitLabel&&route.unitLabel.length<=120&&!/[\u0000-\u001f]/.test(route.unitLabel))params.set('unitLabel',route.unitLabel);
   if(route.workspace==='Today'&&route.detail&&route.jobId)params.set('detail','1');

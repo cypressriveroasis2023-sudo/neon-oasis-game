@@ -1,0 +1,13 @@
+# Victron battery diagnostics and Fleet camera card (2026-12-29)
+
+Read-only change. No camera settings, router settings, equipment placements, VRM configuration or monitoring schedules are modified. The new Power-to-Fleet route uses the exact saved VRM installation ID, with a unique Helios match and an exact unheld mHelp Product ID link. Unmatched or ambiguous records do not open a guessed camera card. The Power console remains available.
+
+The camera card reports Victron system SOC and every individual monitor independently, with reading timestamps and freshness; it never averages the readings. A current disagreement >10 points is flagged in either direction. The provider's battery-monitor instance is shown because a model such as SmartShunt cannot reliably be inferred from its number. Module-count records from the same instance identify a BMS reading; missing diagnostic values remain explicitly unreported. The charge estimate uses a fresh system SOC and positive net system battery power from the same instance within ten minutes, and the fixed DD3 2,772 Wh nameplate capacity. It is an idealized sustained-rate duration to 50% and 100%, not a solar forecast or guarantee, and is unreliable with unavailable modules or capacity mismatch.
+
+## Database and Edge Function rollout (not performed by this PR)
+
+1. Verify the current Ops Supabase migration/version and confirm the previous `20261226` extra readings and `20261226b` firmware functions exist.
+2. Apply reviewed `tech-checks/operations/db/20261229_cos_vrm_battery_diagnostics.sql`. No new table or role grant: it replaces two existing service-role-only RPC definitions while retaining their prior fields, limits, ACLs and behavior and adding bounded numeric readings already present in the provider diagnostic response.
+3. Deploy the pinned versions of `cos-vrm-mppt-read` and `cos-vrm-mppt-sync` from the same reviewed commit. Existing VRM diagnostic fetch cadence and request count are unchanged. Do not trigger a fleet-wide extra sync solely to verify; wait for the normal saved read.
+4. Read back an authorized Helios installation (e.g. 012), verify exact service/instance/timestamp and compare module counts/cell values to VRM. A missing path is not zero. The frontend remains compatible with the old read response, which explicitly says diagnostics are not reported.
+5. Confirm Owner and authorized IT can read; denied roles cannot. Confirm no write to VRM and no camera or equipment changes. If reverting, restore the two prior RPC definitions and redeploy the earlier read/sync functions; retained diagnostic rows can remain private and are not returned by the earlier reader.

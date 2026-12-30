@@ -66,7 +66,7 @@ function TileIcon({name}: {name: keyof typeof TILE_ICONS}) {
   return <svg className='vrm-ico' viewBox='0 0 24 24' aria-hidden='true' focusable='false'><path d={TILE_ICONS[name]}/></svg>;
 }
 
-export default function VrmWorkspace({initialUnit,initialInstallationId,onSelectInstallation,canDiscover=true}:{canDiscover?:boolean;initialUnit?:number;initialInstallationId?:number;onSelectInstallation?:(installationId:number)=>void}) {
+export default function VrmWorkspace({initialUnit,initialInstallationId,onSelectInstallation,onOpenCamera,canDiscover=true}:{canDiscover?:boolean;initialUnit?:number;initialInstallationId?:number;onSelectInstallation?:(installationId:number)=>void;onOpenCamera?:(installationId:number)=>void}) {
   const [privateInvalidated, setPrivateInvalidated] = useState(false);
   const valid = useRef(true);
   const [power, setPower] = useState<ReturnType<typeof readDashboardPower>>({rows:[],invalid:false});
@@ -183,7 +183,18 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
   }, [initialUnit,initialInstallationId]);
   const select = (installationId:number) => { setSelected(installationId); onSelectInstallation?.(installationId); };
   // Tapping a unit selects it as before and opens its console.
-  const openUnit = (installationId:number) => { select(installationId); setConsoleId(installationId); };
+  const openConsole = (installationId:number) => { select(installationId); setConsoleId(installationId); };
+  // Only a unique Helios label in both saved rosters is a candidate; Fleet still verifies the exact A# before opening.
+  const cameraCandidate = (installationId:number) => {
+    const item = units.find(u => u.installationId === installationId);
+    const key = item && canonicalCameraUnit(item.name);
+    return Boolean(key?.startsWith('HELIOS|') && units.filter(u => canonicalCameraUnit(u.name) === key).length === 1
+      && inventory?.filter(u => typeof u.unitNumber==='string' && canonicalCameraUnit(u.unitNumber) === key).length === 1);
+  };
+  const openUnit = (installationId:number) => {
+    if (onOpenCamera && cameraCandidate(installationId)) { select(installationId); onOpenCamera(installationId); }
+    else openConsole(installationId);
+  };
   // Field or Shop per mHelp. Shop units go last: a unit in the shop that is not powered is normal, not down.
   const place = new Map(units.map(item => [item.installationId, heliosPlacement(item.name, inventory)]));
   const inShop = (item: {installationId: number}) => place.get(item.installationId) === 'shop';
@@ -323,6 +334,7 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     {night && <VrmNightReport report={night}/>}
     {units.length > 0 && <VrmTechGuide/>}
     {!loaded && loading && <p role='status'>Loading your Victron installations…</p>}
+    {units.length > 0 && <p className='vrm-note'>Tap a uniquely matched Helios to open its Fleet camera card. If no saved equipment match is available, its read-only power console opens instead.</p>}
     {loaded && units.length === 0 && <div className='vrm-awaiting' role='status'><h3>No installations in the saved fleet</h3><p>{canDiscover ? 'Refresh the fleet to check the connected Victron account.' : 'No saved installations are available. Ask an Owner to check the fleet sync.'} No installation IDs or dashboards are assumed.</p></div>}
     {units.length > 0 && <nav className='tabs vrm-unit-grid' aria-label='Helios installations'>{ordered.map(item => <Fragment key={item.installationId}>
       {placed > 0 && ordered[0]?.installationId === item.installationId && !inShop(item) && <p className='vrm-shop-divider vrm-field-divider'><b>In the field · {ordered.length - shopUnits.length}</b></p>}
@@ -353,6 +365,8 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
     {unit && <>
     <div className='vrm-dashboard-heading'><div className='vrm-selected-unit'><span className='vrm-eyebrow'>SELECTED INSTALLATION</span><h3>{unit.name}</h3><span className='vrm-access-status'>{unit.available === false ? 'Unavailable in the latest fleet sync' : unit.embedUrl ? 'Read-only dashboard' : 'Read-only power dashboard'}</span></div>
       <div className='vrm-view-actions' aria-label='Dashboard controls'>
+        {onOpenCamera && cameraCandidate(unit.installationId) && <button className='secondary' onClick={() => onOpenCamera(unit.installationId)}>Open camera card</button>}
+        <button className='secondary' onClick={() => openConsole(unit.installationId)}>Power console</button>
         <div className='vrm-step-controls'><button className='secondary' aria-label='Previous Helios unit' disabled={index <= 0} onClick={() => select(ordered[index - 1].installationId)}>←</button><span>{index + 1} / {units.length}</span><button className='secondary' aria-label='Next Helios unit' disabled={index >= ordered.length - 1} onClick={() => select(ordered[index + 1].installationId)}>→</button></div>
         {unit.embedUrl && <><button className='secondary' onClick={() => setRevision(value => value + 1)}>Reload view</button><button className='secondary' aria-expanded={expanded} aria-controls='vrm-dashboard' onClick={() => setExpanded(value => !value)}>{expanded ? 'Compact view' : 'Expand dashboard'}</button></>}
         <a className='operations-reference-link' href={unit.portalUrl} target='_blank' rel='noopener noreferrer'>Open {unit.name} in VRM ↗</a>
@@ -428,8 +442,8 @@ export default function VrmWorkspace({initialUnit,initialInstallationId,onSelect
       return <HeliosConsole key={id} unit={open} rows={power.rows} now={now} points={history?.get(id)} mppt={mppt?.get(id)} extra={extras ? extras.get(id) ?? null : undefined} placement={place.get(id) ?? 'unknown'}
         tonight={tonight.get(id)} reserve={withoutSun(history?.get(id), now)} health={(h => h ? healthReadout(h) : undefined)(unitHealth(id))}
         notices={attentionAll.filter(item => item.installationId === id && item.name === open.name && item.kind !== 'monitors').map(item => ({kind: item.kind, line: item.line}))}
-        index={at} total={ordered.length} onPrev={at > 0 ? () => openUnit(ordered[at - 1].installationId) : undefined}
-        onNext={at < ordered.length - 1 ? () => openUnit(ordered[at + 1].installationId) : undefined} onClose={() => setConsoleId(null)}/>;
+        index={at} total={ordered.length} onPrev={at > 0 ? () => openConsole(ordered[at - 1].installationId) : undefined}
+        onNext={at < ordered.length - 1 ? () => openConsole(ordered[at + 1].installationId) : undefined} onClose={() => setConsoleId(null)}/>;
     })()}
     <details className='vrm-help'><summary>Dashboard help &amp; reporting</summary><p>Battery, solar, and load readings are supplied by Victron. Additional measurements depend on the equipment reporting from this installation. Use its VRM portal for history, alarms, and detailed charts. Tile colors: green 50% and up, amber 20–49%, red under 20%, grey when the reading is older than 45 minutes or missing. Units mHelp says are in the shop sit at the bottom; one that is not powered says Not powered and is not counted as down.</p><p>Readings update at this unit’s configured VRM reporting interval. Check the dashboard’s last-update time before treating a reading as current. Reload view reloads the selected dashboard. {canDiscover ? 'Refresh fleet asks the server to discover installations now.' : 'Reload saved fleet reads the current saved installations. Fleet discovery and sharing settings remain with your Owner.'} This visible workspace checks the saved fleet every minute; automatic discovery runs separately every 15 minutes when configured.</p><p>For history, alarms, trends, and installation settings, use Open in VRM with your Victron account. COS displays existing approved Victron embeds or its own read-only power view. New installations do not need public sharing for the COS view. Neither view changes equipment settings.</p></details>
   </section>;

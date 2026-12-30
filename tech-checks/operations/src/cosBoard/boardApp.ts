@@ -27,7 +27,7 @@ import {chicagoDay} from '../dailyBoardData';
 import {CAMERA_CARD_PARITY_CSS, FLEET_FOCUS_CSS} from './boardFleetFocus';
 import {indexRouters, routerCurrent, signalWord, milesBetween, unitKeyOf, trendWords, powerHint} from '../routerDetails';
 import {diagnoseRouter, otherProvider, requestRouterCheck} from '../routerCheck';
-import {batteryHealthText, powerFoldLine} from './boardPower';
+import {batteryHealthText, powerFoldLine, batteryDiagnosticText, chargeDuration} from './boardPower';
 import {SPEAKER_FRESH_MS, SPEAKER_PORT} from '../heliosSpeakers';
 import {lastSeenDetail, lastSeenLine, offCameraSince, offlineReadingLine} from './boardData';
 import {fixItems, stillThere, punchTasks, punchAction, splitSite} from './boardFix';
@@ -3071,14 +3071,28 @@ function drawMhPanel(v){
       histBox(v)));
 }
 function powerBox(v){
-  const p=v.u.pw, go = hooks && typeof hooks.onScreen==="function" ? h("button",{class:"lk",type:"button",onclick:()=>hooks.onScreen("Victron VRM")},"Open Victron Power") : null;
+  const p=v.u.pw, go = hooks && typeof hooks.onScreen==="function" ? h("button",{class:"lk",type:"button",onclick:()=>hooks.onScreen("Victron VRM",p?.installationId)},"Open Victron Power") : null;
   if(!p) return h("div",{class:"box"},h("h3",{text:"Power"}),h("p",{class:"note",text:S.meta ? "No Victron installation matches this Helios number, or the Victron reading has not loaded yet." : "Loading the Victron reading…"}),go?h("div",{class:"links"},go):null);
   const fill = h("b"); fill.style.width = (p.b!==null ? Math.max(0,Math.min(100,p.b)) : 0)+"%"; const bar = h("span",{class:"pwbar"},fill);
   const tiles = h("div",{class:"pwtiles"},
-    h("div",{class:"pwt q-"+p.q},h("span",{text:"Battery"}),h("b",{text:p.b!==null ? p.b+"%" : "—"}),bar),
+    h("div",{class:"pwt q-"+p.q},h("span",{text:p.q==="stale"||p.q==="off"?"Last battery reading":"Battery"}),h("b",{text:p.b!==null ? p.b+"%" : "—"}),bar),
     h("div",{class:"pwt"},h("span",{text:"Solar"}),h("b",{text:p.w!==null ? p.w+" W" : "—"})),
     h("div",{class:"pwt"},h("span",{text:"Voltage"}),h("b",{text:p.v!==null ? p.v+" V" : "—"})),
     h("div",{class:"pwt fl-"+(p.f ? p.f.s : "none")},h("span",{text:"Right now"}),h("b",{text:p.f && p.q!=="stale" ? (p.f.s==="charging" ? "↑ Charging" : p.f.s==="draining" ? "↓ Draining" : "Idle") : "—"}),p.f && p.f.s!=="idle" && p.f.w!==null ? h("small",{text:Math.abs(p.f.w)+" W"}) : null));
+  const current = p.q!=="off" && p.q!=="stale";
+  const sourceName = s=>s.source==="system"?"Victron system SOC":s.label||"Battery monitor #"+s.instance;
+  const timestamp = (s, fresh)=>when(s)+(fresh?" · Current":" · Last saved (not current)");
+  const sources=h("div",{class:"box"},h("h3",{text:"Battery charge sources"}),
+    ...(p.sources||[]).map(s=>h("p",{class:"pwsky"},h("span",{text:sourceName(s)+" · "}),h("b",{text:s.value+"%"+(s.primary?" · COS reference":"")}),h("small",{text:timestamp(s.at,s.fresh)}))),
+    p.sources?.length?h("p",{class:"note",text:"System and individual battery monitors (BMS / SmartShunt) are kept separate. Monitor numbers are Victron device instances; hardware model is not assumed."}):h("p",{class:"note",text:"No battery charge sources reported."}),
+    p.difference?h("p",{class:"pwalarm l1",text:"Battery monitors disagree by "+Math.round(p.difference)+" percentage points. Do not average these or use a high secondary reading to declare the battery full."}):null);
+  const meters=h("div",{class:"box"},h("h3",{text:"Power readings"}),...(p.meters||[]).map(m=>h("p",{class:"pwsky"},h("span",{text:m.label+" · "}),h("b",{text:Math.round(m.value*10)/10+" "+m.unit}),h("small",{text:m.source+" #"+m.instance+" · "+timestamp(m.at,m.fresh)}))),
+    p.temp?h("p",{class:"pwsky"},h("span",{text:"Battery temperature · "}),h("b",{text:p.temp.value+" °C"}),h("small",{text:timestamp(p.temp.at,current&&Date.now()-p.temp.at*1000<=45*60*1000)})):null);
+  const eta=h("div",{class:"box"},h("h3",{text:"Estimated charging time"}),p.eta&&current?h("div",null,
+    h("p",{class:"pwsky"},h("span",{text:"To 50% · "}),h("b",{text:chargeDuration(p.eta.to50)})),h("p",{class:"pwsky"},h("span",{text:"To 100% · "}),h("b",{text:chargeDuration(p.eta.to100)})),
+    h("p",{class:"note",text:"At sustained "+Math.round(p.eta.net)+" W net charge, using the rated 2.77 kWh DD3 bank. Actual time may be longer as sunlight drops or charging tapers; unavailable modules or an incorrect capacity make this estimate unreliable. Reading: "+when(p.eta.at)+"."})):h("p",{class:"note",text:current&&p.sources?.some(s=>s.source==="system"&&s.fresh&&s.value===100)?"System reports 100%. Check the separate monitors and diagnostics for disagreement.":"Not available: requires fresh system SOC and positive net system charge from the same measurement window."}));
+  const diagnostics=h("div",{class:"box"},h("h3",{text:"Battery diagnostics"}),...(p.diagnostics||[]).map(d=>h("p",{class:"pwsky"+(d.path==="/System/NrOfModulesOffline"&&d.value>0?" flag":"")},h("b",{text:batteryDiagnosticText(d)}),h("small",{text:timestamp(d.at,current&&Date.now()-d.at*1000<=45*60*1000)}))),
+    !p.diagnostics?.length?h("p",{class:"note",text:"Battery module counts, cell voltages and charge history are not reported in this saved Victron reading."}):null);
   const last = p.ls ? " Last connected to Victron "+when(p.ls)+"." : "";
   const note = p.q==="off" ? "This installation was not in the latest Victron sync."+last : p.q==="stale" ? "No reading in the last 45 minutes, so it is not called current."+last : p.q==="none" ? "Victron has no battery reading for this unit."+last : "Victron reading"+(p.t ? " · "+when(p.t) : "")+". Cameras come from Star4Live; power comes from Victron. A low battery is not the same as a camera being down.";
   const alarm = p.al && p.q!=="stale" && p.q!=="off" ? h("p",{class:"pwalarm l"+p.al.l,text:"⚠ Victron "+(p.al.l===2 ? "alarm" : "warning")+": "+p.al.k+". Victron raised this itself, so check the battery and charge controller."}) : null;
@@ -3094,7 +3108,7 @@ function powerBox(v){
     p.ds ? h("small",{text:"("+p.ds.f.toFixed(1)+" from full)"}) : null,
     h("span",{text:(p.ds ? " · " : "")+"Battery health "}), h("b",{text:batteryHealthText(p.bh)}),
     p.bh && p.bh.w ? h("small",{text:"Wearing out · plan a replacement"}) : null);
-  return h("div",{class:"box pwbox"},h("h3",{text:"Power"}),alarm,tn,tiles,hist,reserve,sky,panels,h("p",{class:"note",text:note}),go?h("div",{class:"links"},go):null);
+  return h("div",{class:"box pwbox"},h("h3",{text:"Power"}),alarm,tn,tiles,sources,meters,eta,diagnostics,hist,reserve,sky,panels,h("p",{class:"note",text:note}),go?h("div",{class:"links"},go):null);
 }
 /* ---------- Camera Desk (James, 11 Dec 2026) ----------
    "make a tool that will help you get into the camera, read info on the interface that i ask for, and pull video
@@ -6363,6 +6377,17 @@ function openByName(name, stay = false){
   openUnit(hits[0].id);
   return true;
 }
+/* A VRM route is not a generic name search. The exact saved installation and a unique, unheld A# must agree. */
+function openByVrmInstallation(id){
+  if(!S.meta || !S.vmap || !S.mh?.complete) return false;
+  const hits=Object.values(S.vmap).filter(v=>!v.mhOnly && v.u?.pw?.installationId===id);
+  if(hits.length!==1) return false;
+  const v=hits[0], rec=v.mh?.rec;
+  if(!v.counted || !rec || rec.id!==v.u.pid || rec.flag || rec.review || v.identityHold || v.retired || v.u.x || v.type!=="Helios" || squash(rec.label)!==squash(v.u.pw.unitName)) return false;
+  if(S.view!=="board") setView("board");
+  openUnit(v.id); // Keep the camera overview visible. Power remains a single tap in the menu.
+  return true;
+}
 /* Footage requests (James, 12 Dec 2026: "I get requests for footage from time to time I would like to have an area where I
    can investigate on COS make my job easy"). One place for a customer's request: pick the unit, the day and the times,
    COS asks every camera on that unit what it recorded, then pulls the clips you choose under the request's name. Each
@@ -7072,5 +7097,5 @@ const showView = vw => {
     return;
   }
   if(vw==="manager" && MGK && !MG.on) mgShow(true); if(vw==="leaveCams"){ if(S.view==="cams") setView("board"); return; } if(VIEWS[vw] && S.view!==vw) setView(vw); };
-return { update, setEdit, setVcc, setMorning, setSwaps, setReports, setSchedule, destroy, root, setTurn: tvTurn, openByName, showView };
+return { update, setEdit, setVcc, setMorning, setSwaps, setReports, setSchedule, destroy, root, setTurn: tvTurn, openByName, openByVrmInstallation, showView };
 }

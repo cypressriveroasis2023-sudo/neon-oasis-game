@@ -77,11 +77,26 @@ async function mount(page, {extras, first = {soc: 45, volts: 22.2, amps: -1.5, w
   return {frame, requests};
 }
 const tile = (frame, name) => frame.getByRole('navigation', {name: 'Helios installations'}).getByRole('button', {name: new RegExp('^' + name + ' ')});
+// Primary tiles now open the verified camera card when the unit has a saved equipment match.
+// The existing read-only console is available explicitly for the selected installation.
+async function openConsole(frame,name){
+  const nav=frame.getByRole('navigation',{name:'Helios installations'});
+  await expect(tile(frame,name)).toBeVisible();
+  for(let index=0;index<10;index++){
+    const order=await nav.getByRole('button').evaluateAll(buttons=>buttons.map(b=>({name:b.querySelector('strong')?.textContent,selected:b.getAttribute('aria-pressed')==='true'})));
+    const selected=order.findIndex(b=>b.selected),wanted=order.findIndex(b=>b.name===name);
+    if(selected===wanted)break;
+    if(selected<0||wanted<0)throw Error('Missing fixture installation');
+    await frame.getByRole('button',{name:wanted>selected?'Next Helios unit':'Previous Helios unit',exact:true}).click();
+  }
+  await expect(tile(frame,name)).toHaveAttribute('aria-pressed','true');
+  await frame.getByRole('button',{name:'Power console',exact:true}).click();
+}
 const shot = async (page, testInfo, name) => { if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/helios-console-${name}-${testInfo.project.name}.png`}); };
 
-test('Tapping a unit opens its console with the battery, solar and loads, and it fits the screen', async ({page}, testInfo) => {
+test('Power console opens with the battery, solar and loads, and it fits the screen', async ({page}, testInfo) => {
   const {frame, requests} = await mount(page);
-  await tile(frame, 'HELIOS 001').click();
+  await openConsole(frame, 'HELIOS 001');
   const box = frame.getByRole('dialog', {name: 'HELIOS 001 power console'});
   await expect(box).toBeVisible();
   await expect(box.getByRole('tab', {name: 'Brief'})).toHaveAttribute('aria-selected', 'true');
@@ -120,7 +135,7 @@ test('Tapping a unit opens its console with the battery, solar and loads, and it
 test('No alerts is only said on a current reading, a Victron alarm is listed once, and the arrows step through units', async ({page}, testInfo) => {
   const {frame} = await mount(page);
   // Field units come first on the page and Shop units last: 001, 003, 004, then 002.
-  await tile(frame, 'HELIOS 004').click();
+  await openConsole(frame, 'HELIOS 004');
   const fine = frame.getByRole('dialog', {name: 'HELIOS 004 power console'});
   await fine.getByRole('tab', {name: 'Alerts'}).click();
   await expect(fine.getByText('No current alerts', {exact: true})).toBeVisible();
@@ -160,7 +175,7 @@ test('With Victron\'s extra readings: battery temperature, Inverter / charger an
       {service: 'solarcharger', instance: 279, version: 'v1.64', common: 'v1.64', at: S - 60}]},
     {...base, installationId: 3100003, hasInverter: true, batteryTemp: 21.4, batteryTempAt: S - 60, inverterState: 9, inverterMode: 3, inverterAt: S - 60, acLoad: 120.4, acLoadAt: S - 60},
   ]});
-  await tile(frame, 'HELIOS 001').click();
+  await openConsole(frame, 'HELIOS 001');
   let box = frame.getByRole('dialog', {name: 'HELIOS 001 power console'});
   await box.getByRole('tab', {name: 'Overview'}).click();
   await expect(box.getByRole('article', {name: 'Battery'})).toContainText('14 \u00b0C \u00b7 57 \u00b0F');
@@ -214,7 +229,7 @@ test('With Victron\'s extra readings: battery temperature, Inverter / charger an
 test('In the morning the console says when the sun will have the battery full', async ({page}, testInfo) => {
   clock = MORNING;
   const {frame, requests} = await mount(page, {extras: [], first: {soc: 86, volts: 25.4, amps: 5.2, watts: 132, solar: 165, load: 33}});
-  await tile(frame, 'HELIOS 001').click();
+  await openConsole(frame, 'HELIOS 001');
   const box = frame.getByRole('dialog', {name: 'HELIOS 001 power console'});
   // Brief: one plain line under the dial, to the quarter hour, and it says it is for the sun as it is now.
   await expect(box.locator('.hc-fullby')).toHaveText(/^Full by about (1[01]:(00|15|30|45)\s?AM|12:(00|15)\s?PM) at this sun\.$/);   // the made-up battery really fills near 11:30

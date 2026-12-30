@@ -17,7 +17,7 @@ import {boardPowerByUnit, type BoardPower} from './cosBoard/boardPower';
 import {heliosSpots, readSunForecast, sunOutlook, type OutlookDay, type SunDay} from './vrmWeather';
 import {getVrmFleet} from './vrmFleetApi';
 import {readVrmHistory, type HistoryPoint} from './vrmHistory';
-import {readVrmExtras, type MhelpPlace, type Mppt} from './vrmMppt';
+import {readVrmExtras, type MhelpPlace, type Mppt, type HeliosExtra} from './vrmMppt';
 import {readSchedule, type Schedule} from './mhelpSchedule';
 import {withMhelpPlacement} from './victronAttention';
 import {readRouterDetails, readRouterTrend, restartRouter} from './routerDetails';
@@ -74,13 +74,14 @@ export type CosBoardLandingProps = {
   /** Called when the board was opened ahead of the camera feed and the feed then could not be read. */
   onNone?: () => void;
   /** A unit another COS screen asked for. The board opens its own card for it; n changes on every new ask. */
-  unitAsked?: {name: string; n: number} | null;
+  unitAsked?: {name?: string; installationId?: number; n: number} | null;
+  onVrmCardOpened?: (id:number,opened:boolean)=>void;
   /** Reads the mHelp inventory (the Fleet map) again. Refresh calls it, and so does the board when the copy it holds
    *  is old, so a phone left open never keeps an old mHelp list after mHelp has been read again (James, 28 Nov). */
   refreshInventory?: (background?: boolean) => unknown;
 };
 
-type Board = {update(data: unknown): void; setSchedule(schedule: Schedule | null): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; showView(view: string): void; openByName(name: string): boolean};
+type Board = {update(data: unknown): void; setSchedule(schedule: Schedule | null): void; setEdit(state: BoardEditState): void; setVcc(moves: unknown): void; setMorning(list: unknown): void; setSwaps(list: unknown): void; setReports(list: unknown): void; destroy(): void; root: ShadowRoot; showView(view: string): void; openByName(name: string): boolean; openByVrmInstallation(id: number): boolean};
 type Report = {
   contract?: string; units?: UnitCameraStatus[]; canEdit?: boolean; handEditsRead?: boolean;
   recorded?: {pinned?: boolean; pinNote?: string | null};
@@ -107,7 +108,7 @@ function checked(value: unknown): Reading {
  * holds and is counted by the shared count's own unit list, so its tiles are a
  * split of the Fleet headline and never a second count.
  */
-export default function CosBoardLanding({feed, recorderRows, now, fieldMap, routers, upload, addresses, onFeed, onReady, onNone, unitAsked = null, refreshInventory}: CosBoardLandingProps) {
+export default function CosBoardLanding({feed, recorderRows, now, fieldMap, routers, upload, addresses, onFeed, onReady, onNone, unitAsked = null, onVrmCardOpened, refreshInventory}: CosBoardLandingProps) {
   const [investigationHost, setInvestigationHost] = useState<InvestigationHost | null>(null);
   const [investigationOpen, setInvestigationOpen] = useState(false);
   const receipt = useRef<unknown>(null);
@@ -153,17 +154,18 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   const [history, setHistory] = useState<Map<number, HistoryPoint[]> | null>(null);
   const [healthNights, setHealthNights] = useState<ReadonlyMap<number, [string, number][]> | null>(null);
   const [mppt, setMppt] = useState<Map<number, Mppt> | null>(null);
+  const [powerExtras,setPowerExtras] = useState<Map<number, HeliosExtra> | null>(null);
   // mHelp's own Field/Shop for any Helios the saved equipment list does not hold (so its site gets a forecast too).
   const [places, setPlaces] = useState<MhelpPlace[] | null>(null);
   useEffect(() => {
     let live = true;
     const read = () => {
       void readVrmHistory().then(units => { if (live && units) setHistory(new Map(units.map(u => [u.installationId, u.points]))); });
-      void readVrmExtras().then(extra => { if (!live) return; if (extra.mppt) setMppt(extra.mppt); if (extra.places?.length) setPlaces(extra.places); if (extra.health) setHealthNights(extra.health); });
+      void readVrmExtras().then(extra => { if (!live) return; if (extra.mppt) setMppt(extra.mppt); if (extra.places?.length) setPlaces(extra.places); if (extra.health) setHealthNights(extra.health); if (extra.extras) setPowerExtras(extra.extras); });
     };
     read();
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') read(); }, 15 * 60 * 1000);
-    const drop = () => { setHistory(null); setMppt(null); setPlaces(null); setHealthNights(null); };
+    const drop = () => { setHistory(null); setMppt(null); setPlaces(null); setHealthNights(null); setPowerExtras(null); };
     window.addEventListener('cos-private-data-invalidated', drop);
     return () => { live = false; window.clearInterval(timer); window.removeEventListener('cos-private-data-invalidated', drop); };
   }, []);
@@ -200,7 +202,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
     if (sky) for (const [key, days] of sky) { const o = sunOutlook(days, now); if (o.length) out.set(key, o); }
     return out;
   }, [sky, now]);
-  const power = useMemo<Map<string, BoardPower> | null>(() => vrm ? boardPowerByUnit(vrm.data, Math.max(vrm.at, now), history, weather, mppt, healthNights) : null, [vrm, now, history, weather, mppt, healthNights]);
+  const power = useMemo<Map<string, BoardPower> | null>(() => vrm ? boardPowerByUnit(vrm.data, Math.max(vrm.at, now), history, weather, mppt, healthNights, powerExtras) : null, [vrm, now, history, weather, mppt, healthNights, powerExtras]);
   const data = useMemo(() => {
     if (!feed) return null;
     const clock = cameraFeedClock(feed, now);
@@ -518,7 +520,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         open: () => vendorOpen(),
         close: (id: string, note: string, eye: string) => vendorClose(id, note, eye),
       } : undefined,
-      onScreen: (workspace: string) => { window.location.hash = workspaceHash({workspace, jobId: '', detail: false}); },
+      onScreen: (workspace: string, installationId?:number) => { window.location.hash = workspaceHash({workspace, jobId: '', detail: false, installationId}); },
       // The owner's manager view. The signed-in Tech Check app around this frame reads the trucks, inspections and
       // handoffs; the board only draws them. A sign-in with no manager view never gets an answer, and never a tab.
       manager: managerHost() ? {
@@ -580,6 +582,15 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
   useEffect(() => { board.current?.setSchedule(schedule); }, [schedule]);
   // "Take me to the unit in COS" lands on the board's own unit card, not the older Fleet details drawer.
   useEffect(() => { if (unitAsked?.name) board.current?.openByName(unitAsked.name); }, [unitAsked?.n]);
+  const vrmOpened = useRef<number | null>(null);
+  useEffect(() => {
+    if (!unitAsked?.installationId) { vrmOpened.current = null; return; }
+    if (vrmOpened.current === unitAsked.installationId || !data || !power) return;
+    if (board.current?.openByVrmInstallation(unitAsked.installationId)) {
+      vrmOpened.current = unitAsked.installationId;
+      onVrmCardOpened?.(unitAsked.installationId,true);
+    } else if(data.mhelp?.complete) onVrmCardOpened?.(unitAsked.installationId,false);
+  }, [data, power, unitAsked?.installationId]);
   // COS has a bar across the bottom of a phone. Tell the board how much room it takes, so its messages sit above it.
   useEffect(() => {
     const element = host.current, bar = document.querySelector('.operations-bottom-nav');
