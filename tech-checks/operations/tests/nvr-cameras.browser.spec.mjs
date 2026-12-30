@@ -138,3 +138,29 @@ test('the Sites tab calls a recorder a recorder with its four cameras, numbered 
   expect(await inBoard(host, root => [...root.querySelectorAll('#siteList .siteu')].find(b => b.querySelector('.sun b').textContent === 'Solar Spotter 901')?.querySelector('.sun small').textContent)).toContain('4 of 4 cameras answering');
   expect(state.errors).toEqual([]);
 });
+
+// James, 29 Dec 2026 ("A and b"): a recorder that answers while every camera behind it sends no video is Camera issues,
+// not Up, and its card says to press Reset recorder; one camera still sending keeps it Up.
+const deadRow = channel => nvrRow(channel, {ok: false, error: 'this camera stopped sending video', takenAt: old, triedAt: fresh});
+const siteRow = host => inBoard(host, root => { const u = [...root.querySelectorAll('#siteList .siteu')].find(b => b.querySelector('.sun b').textContent === 'Spotter 900');
+  return u ? {cls: u.className, line: u.querySelector('.sun small').textContent} : null; });
+async function toSites(host) {
+  await inBoard(host, root => root.querySelector('#panel .close, #panel [aria-label="Close"]')?.click());
+  await inBoard(host, root => root.getElementById('tabSites').click());
+  await inBoard(host, root => [...root.querySelectorAll('#siteChips .chip')].find(chip => chip.textContent.startsWith('All sites')).click());
+}
+test('a recorder whose cameras all send no video reads Camera issues and says to reset it', async ({page}) => {
+  const {host, state} = await open(page, 'SPOTTER 900', {nvrs: [deadRow(2), deadRow(3), deadRow(4)]});
+  await expect.poll(() => inBoard(host, root => root.getElementById('panel').textContent)).toContain('Press Reset recorder');
+  await toSites(host);
+  await expect.poll(() => siteRow(host)).toEqual({cls: expect.stringContaining('s-issues'), line: expect.stringContaining('recorder answering · its cameras send no video')});
+  expect(state.errors).toEqual([]);
+});
+test('one camera still sending video keeps the recorder unit Up', async ({page}) => {
+  const {host, state} = await open(page, 'SPOTTER 900', {nvrs: [deadRow(2), nvrRow(3), deadRow(4)]});
+  await expect.poll(() => tiles(host)).toHaveLength(4);
+  expect(await inBoard(host, root => root.getElementById('panel').textContent)).not.toContain('Press Reset recorder');
+  await toSites(host);
+  await expect.poll(() => siteRow(host)).toEqual({cls: expect.stringContaining('s-up'), line: expect.stringContaining('4 cameras on it')});
+  expect(state.errors).toEqual([]);
+});
