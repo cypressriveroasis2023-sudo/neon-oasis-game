@@ -79,7 +79,7 @@ function paint(canvas: HTMLCanvasElement, image: HTMLImageElement, pose: EyePose
 
 type EyeHandle = {
   host: HTMLElement; canvas: HTMLCanvasElement; motion: EyeMotion;
-  visible: boolean; active: boolean; image?: HTMLImageElement;
+  visible: boolean; active: boolean; animate: boolean; image?: HTMLImageElement;
   resize: ResizeObserver; destroyed: boolean;
 };
 const handles = new Set<EyeHandle>();
@@ -148,7 +148,7 @@ function sync() {
   const staticView = printing || !!preference?.matches;
   const now = visualTime();
   for (const eye of handles) {
-    const active = eye.visible && !document.hidden && !staticView;
+    const active = eye.animate && eye.visible && !document.hidden && !staticView;
     if (active && !eye.active) {
       // Resume from the visible pose; do not fast-forward an offscreen eye.
       eye.motion.origin = { ...eye.motion.position }; eye.motion.target = { ...eye.motion.position };
@@ -176,10 +176,10 @@ function startObservers() {
 }
 
 /** One shared scheduler and decoded atlas; no operational reads or actions. */
-export function mountRobotEye(host: HTMLElement, canvas: HTMLCanvasElement): () => void {
+export function mountRobotEye(host: HTMLElement, canvas: HTMLCanvasElement, animate = true): () => void {
   startObservers();
   const resize = new ResizeObserver(() => resizeCanvas());
-  const eye: EyeHandle = { host, canvas, motion: createEyeMotion(visualTime()), visible: false, active: false, resize, destroyed: false };
+  const eye: EyeHandle = { host, canvas, motion: createEyeMotion(visualTime()), visible: false, active: false, animate, resize, destroyed: false };
   function resizeCanvas() {
     const size = Math.max(32, Math.min(512, Math.round((host.getBoundingClientRect().width || 72) * Math.min(2, window.devicePixelRatio || 1))));
     const height = host.dataset.companyLogo === 'full' ? Math.round(size * 530 / 1490) : size;

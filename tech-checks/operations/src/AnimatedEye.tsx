@@ -8,7 +8,11 @@ export default function AnimatedEye({ variant = 'header', full = false }: { vari
   const ref = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (ref.current && canvasRef.current) return mountRobotEye(ref.current, canvasRef.current);
+    if (ref.current && canvasRef.current) {
+      // A sticky desktop navigation surface should never be repainted by the
+      // decorative eye scheduler. Other brand/AI slots retain the moving eye.
+      return mountRobotEye(ref.current, canvasRef.current, !ref.current.closest('.operations-sidebar'));
+    }
   }, [full]);
   return (
     <span ref={ref}
