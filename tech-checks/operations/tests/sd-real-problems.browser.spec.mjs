@@ -163,3 +163,58 @@ test('COS fixes what it can by itself; what it cannot says somebody needs to phy
   await shot('fix-3-fixed');
   expect(state.errors).toEqual([]);
 });
+
+// 30 Dec 2026 (James: "I definitely need at least 2 weeks of footage for all these cameras and NVR units ... send a tech
+// to fix it. Unless you can do it"): one box says how many keep 14 days, what COS lowered, and who needs a bigger card.
+test('Two weeks of video: counts, the units behind each, and Copy for mHelp for a bigger card', async ({page}, info) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus, advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const GB = 1024, lowered = new Date(T - 30 * 60000).toISOString();
+  const keepCams = () => {
+    const out = cameras().map(x => ({...x, daysHeld: x.placement === 'FIELD' ? 20 : null}));
+    let n = 5000;
+    const add = (unit, c, extra) => out.push({...cam(unit, c, 'green', '24 h recorded', 86400), id: ++n, daysHeld: 20, ...extra});
+    add('HELIOS 005', 1, {daysHeld: 4.2, totalMb: 118 * GB, freeMb: 17 * GB});
+    for (const c of [1, 2, 3, 4]) add('SOLARSPOTTER 053', c, {daysHeld: 6, totalMb: 118 * GB, freeMb: 16 * GB});
+    for (const c of [1, 2, 3, 4]) add('SPOTTER 274', c, {recorder: true, daysHeld: 6.1, totalMb: 1900 * GB, freeMb: null, loweredAt: lowered});
+    for (const c of [1, 2]) add('SOLARSPOTTER 044', c, {daysHeld: 8, loweredAt: lowered});
+    add('SPOTTER 261', 1, {recorder: true, daysHeld: 5, totalMb: 1900 * GB, freeMb: null});
+    for (const x of out) if (x.unit === 'SPOTTER 202') Object.assign(x, {daysHeld: 3, freeMb: 150 * GB});
+    return out;
+  };
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    return route.fulfill({status: 200, headers: cors, json: {day: DAY, checkedAt: new Date(T - 2 * 3600e3).toISOString(), mailed: true,
+      counts: {red: 7, offline: 2, login: 5, amber: 21, green: 281, grey: 11, notChecked: 0, underWeek: 0}, cameras: keepCams(), followups: true, scheduled: [], schedule: null, cards: null}});
+  });
+  await page.clock.fastForward(15 * 60000 + 5000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  await expect.poll(() => inBoard(host, root => !!root.querySelector('#sdBody .sdkeep'))).toBe(true);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdkeeptile')].map(b => b.querySelector('span').textContent + ' ' + b.querySelector('b').textContent)))
+    .toEqual(['Needs a bigger card 5', 'COS can still lower 1', 'Lowered, climbing to 14 days 6', 'Still filling the card 5', '14 days or more 311']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdkeepsub').textContent)).toMatch(/^311 of 328 measured field devices keep 14 days or more\. The ones COS lowered should show 14 days by about /);
+  // opens on the units that need a tech, each camera with its days and card
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdkeepunit')].map(u => u.querySelector('.sdkhead b').textContent))).toEqual(['HELIOS 005', 'SOLARSPOTTER 053']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdkeepunit li').textContent)).toBe('Cam 1 keeps 4.2 days on a 118 GB card');
+  await host.evaluate(el => { const w = el.ownerDocument.defaultView; w.__copied = null;
+    Object.defineProperty(w.navigator, 'clipboard', {configurable: true, value: {writeText: t => { w.__copied = t; return Promise.resolve(); }}}); });
+  await inBoard(host, root => root.querySelectorAll('#sdBody .sdkeepunit .sdcopy')[1].click());
+  await expect.poll(() => host.evaluate(el => el.ownerDocument.defaultView.__copied)).toContain('Bigger SD card visit: SOLARSPOTTER 053');
+  const text = await host.evaluate(el => el.ownerDocument.defaultView.__copied);
+  expect(text).toContain('Bring: 4 x 512 GB microSD cards.');
+  expect(text).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/);
+  expect(await inBoard(host, root => { const b = root.getElementById('sdBody'); return [...b.querySelectorAll('.sdkeep,.sdkeeptile,.sdkeepunit,.sdcopy')].every(e => e.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1); })).toBe(true);
+  const shot = name => process.env.SHOT_DIR ? page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-' + name + '.png'}) : null;
+  await inBoard(host, root => root.querySelector('#sdBody .sdkeep').scrollIntoView({block: 'start'}));
+  await shot('keep-1-card');
+  // the lowered ones say when COS lowered them and when they should get there
+  await inBoard(host, root => root.querySelector('#sdBody .sdkeeptile.k-climbing').click());
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdkeepunit .sdkhead b')].map(b => b.textContent))).toEqual(['SOLARSPOTTER 044', 'SPOTTER 274']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdkeepunit .sdknext').textContent)).toMatch(/^COS lowered its data on .+\. It should show 14 days by about .+\.$/);
+  expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdkeepunit .sdcopy').length)).toBe(0);
+  await inBoard(host, root => root.querySelector('#sdBody .sdkeep').scrollIntoView({block: 'start'}));
+  await shot('keep-2-climbing');
+  expect(state.errors).toEqual([]);
+});

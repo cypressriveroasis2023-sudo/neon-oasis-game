@@ -128,7 +128,7 @@ export function judgeRecorder(r: RecRow): { verdict: 'red' | 'amber' | 'green' |
   return { verdict: v, reason: why };
 }
 
-type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null; daysHeld?: number | null; recorder?: boolean; found?: string | null; cause?: string | null; recordedS?: number | null; nights?: number | null; fix?: SdFix | null }>;
+type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null; daysHeld?: number | null; recorder?: boolean; found?: string | null; cause?: string | null; recordedS?: number | null; nights?: number | null; fix?: SdFix | null; loweredAt?: string | null; freeMb?: number | null; totalMb?: number | null }>;
   scheduled?: { unit: string; until: string; note?: string | null; by?: string | null }[]; followups?: boolean };
 
 /* What kind of problem a row is (29 Dec 2026, James: "It's showing issues all the time"). Only 'card' counts as an SD
@@ -175,6 +175,50 @@ export function sdUnitsByKind(rep: Report) {
     .sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || Number(!physicalOf(a.rows)) - Number(!physicalOf(b.rows))
       || (a.nights ?? 99) - (b.nights ?? 99) || a.unit.localeCompare(b.unit, 'en', { numeric: true }));
 }
+/* Two weeks of video (James, 30 Dec 2026: "I definitely need at least 2 weeks of footage for all these cameras and NVR
+   units"). What each field device's days of video mean, from last night's sampled oldest recording, how full the card is,
+   and whether COS lowered its data (app_private.rec_encode_changes, cos_sd_lowered_v1). The COS board's src/sdReport.ts
+   keepKind is the same rule; a test in the board holds the two together.
+     ok        14 days or more
+     climbing  COS lowered its data in the last 16 days; the old footage needs ~14 days to roll off before it shows
+     filling   the camera's card is not full yet, so the days still grow by themselves
+     card      a full card that cannot get there: 128 GB or smaller, or still short 16 days after COS lowered it. Send a tech
+     lower     full and COS has not lowered its data yet (COS can do it from the office) */
+export type KeepKind = 'ok' | 'climbing' | 'filling' | 'card' | 'lower';
+export const KEEP_DAYS = 14, KEEP_WAIT_DAYS = 16, KEEP_FULL_SHARE = 0.2, KEEP_SMALL_MB = 130 * 1024;
+export type KeepRow = { placement?: string | null; daysHeld?: number | null; freeMb?: number | null; totalMb?: number | null; recorder?: boolean; loweredAt?: string | null };
+export function keepKind(x: KeepRow, now: number): KeepKind | null {
+  if (x.placement !== 'FIELD' || typeof x.daysHeld !== 'number' || !(x.daysHeld > 0)) return null;
+  if (x.daysHeld >= KEEP_DAYS) return 'ok';
+  const at = Date.parse(x.loweredAt ?? ''), since = Number.isFinite(at) ? (now - at) / 864e5 : null;
+  if (since != null && since >= 0 && since < KEEP_WAIT_DAYS) return 'climbing';
+  const full = !x.recorder && typeof x.totalMb === 'number' && x.totalMb > 0 && typeof x.freeMb === 'number' ? x.freeMb / x.totalMb <= KEEP_FULL_SHARE : null;
+  if (full === false) return 'filling';
+  if (since != null && since >= 0) return 'card';
+  if (!x.recorder && typeof x.totalMb === 'number' && x.totalMb > 0 && x.totalMb <= KEEP_SMALL_MB) return 'card';
+  return 'lower';
+}
+export const KEEP_ORDER: KeepKind[] = ['card', 'lower', 'climbing', 'filling', 'ok'];
+/** Counts and the units behind each kind (a unit takes its worst camera), and the day the newest lowering should show 14 days. */
+export function keepReport<T extends KeepRow & { unit: string; camera: string; customer?: string | null }>(rows: T[], now: number) {
+  const counts: Record<KeepKind, number> = { ok: 0, climbing: 0, filling: 0, card: 0, lower: 0 };
+  const units = new Map<string, { unit: string; customer: string | null; kind: KeepKind; rows: T[] }>();
+  let ready = 0;
+  for (const x of rows) {
+    const k = keepKind(x, now); if (!k) continue;
+    counts[k]++;
+    if (k === 'climbing') ready = Math.max(ready, Date.parse(x.loweredAt!) + KEEP_DAYS * 864e5);
+    if (k === 'ok') continue;
+    const u = units.get(x.unit) ?? { unit: x.unit, customer: x.customer ?? null, kind: k, rows: [] as T[] };
+    if (KEEP_ORDER.indexOf(k) < KEEP_ORDER.indexOf(u.kind)) u.kind = k;
+    u.rows.push(x); units.set(x.unit, u);
+  }
+  const list = [...units.values()].map(u => ({ ...u, rows: u.rows.filter(x => keepKind(x, now) === u.kind) }))
+    .sort((a, b) => KEEP_ORDER.indexOf(a.kind) - KEEP_ORDER.indexOf(b.kind) || a.unit.localeCompare(b.unit, 'en', { numeric: true }));
+  const measured = Object.values(counts).reduce((a, b) => a + b, 0);
+  return { counts, measured, units: list, readyBy: ready ? new Date(ready).toISOString().slice(0, 10) : null };
+}
+export const keepGb = (mb: number | null | undefined) => typeof mb === 'number' && mb > 0 ? Math.round(mb / 1024) + ' GB' : '';
 export const nightsText = (n: number | null | undefined) => n == null ? '' : n <= 1 ? 'New last night' : n >= 61 ? 'Over 60 nights in a row' : n + ' nights in a row';
 /** The morning email. Grouped by unit so a service call reads as one stop. */
 /** The schedule check's part of the morning email: Watchful armed but the camera not detecting, per camera. */
@@ -212,7 +256,7 @@ const guidance = (verdict: string, todo?: string | null): string => {
 };
 const headingStyle = 'margin:0 0 5px;font-size:20px;line-height:26px;color:#fff';
 const muted = 'color:#c7ccd4;font-size:14px;line-height:21px';
-export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail {
+export function mailFor(rep: Report, to: string[], sched: Sched = null, now = Date.now()): SdMail {
   const c = rep.counts;
   const reportLink = BOARD + encodeURIComponent(rep.day);
   const when = new Date(rep.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -234,9 +278,18 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
   const longWhen = when + ', ' + rep.day.slice(0, 4);
   const health = (c.field ?? 0) + ' field devices · ' + (c.green || 0) + ' passed · ' + (c.unverified || 0) + ' unverified · ' + (c.grey || 0) + ' outside field totals' +
     (c.notChecked ? ' · ' + c.notChecked + ' not checked' : '');
-  const kept = rep.cameras.filter(x => x.placement === 'FIELD' && typeof x.daysHeld === 'number' && x.daysHeld > 0);
-  const short = kept.filter(x => x.daysHeld! < 7).sort((a, b) => a.daysHeld! - b.daysHeld!);
-  const retention = 'Estimated from sampled recording times. ' + (kept.length ? short.length + ' of ' + kept.length + ' measured entries showed less than 7 days.' : 'No retention measurements available.') + (c.underWeek ? ' ' + c.underWeek + ' otherwise normal entries are flagged for short retention.' : '') + (short.length || c.underWeek ? ' Preserve needed footage before it rolls off.' : '');
+  /* 30 Dec 2026: the two-week goal. Each field device's days against 14, what is being done, and who goes out. */
+  const keep = keepReport(rep.cameras, now), kc = keep.counts;
+  const readyText = keep.readyBy ? new Date(keep.readyBy + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '';
+  const twoWeeks = keep.measured ? [kc.ok + ' of ' + keep.measured + ' measured field devices keep 14 days or more.',
+    kc.climbing ? kc.climbing + ' climbing after COS lowered their data' + (readyText ? ' (should show 14 days by about ' + readyText + ')' : '') + '.' : '',
+    kc.filling ? kc.filling + ' still filling their card.' : '',
+    kc.card ? kc.card + ' need a bigger card: send a tech.' : '',
+    kc.lower ? kc.lower + ' COS can still lower from the office.' : ''].filter(Boolean).join(' ') : 'No days-of-video readings last night.';
+  const camDays = (x: Report['cameras'][number]) => (x.recorder ? 'Recorder ' : '') + x.camera + ' keeps ' + x.daysHeld + ' days' + (x.totalMb && !x.recorder ? ' on a ' + keepGb(x.totalMb) + ' card' : '');
+  const cardUnits = keep.units.filter(u => u.kind === 'card'), lowerUnits = keep.units.filter(u => u.kind === 'lower');
+  const keepTitle = (u: typeof cardUnits[number]) => u.unit + (u.customer ? ' | ' + u.customer : '');
+  const CARD_NEXT = 'Send a tech with a 512 GB card for each camera listed (Copy for mHelp on the SD tab). Save needed footage before swapping.';
   const gaps = (sched?.cameras ?? []).filter(x => x.verdict === 'gap');
   const work = (n: number, label: string) => n + ' ' + label + (n === 1 ? '' : 's');
   const gapHeading = gaps.length ? work(gaps.length, 'camera schedule gap') : 'No schedule gaps listed';
@@ -269,8 +322,10 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
         ? [titleFor(u), ...u.rows.map(x => '  • ' + line(x)), ...next(u).map(t => '  ' + (/^(COS |Somebody)/.test(t) ? '' : 'Next: ') + t), '']
         : ['  • ' + short1(u), ...next(u).map(t => '    ' + t)]) : ['None listed.']),
       ...(key === 'card' && units.length ? [NO_VISIT] : []), '']),
-    'VIDEO RETENTION', retention, ...short.slice(0, 40).map(x => '  • ' + x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'),
-    ...(short.length > 40 ? ['See COS for the rest.'] : []), '',
+    'TWO WEEKS OF VIDEO', twoWeeks,
+    ...(cardUnits.length ? ['Needs a bigger card (send a tech):', ...cardUnits.slice(0, 30).flatMap(u => ['  • ' + keepTitle(u) + ': ' + u.rows.map(camDays).join('; ')]), '  ' + CARD_NEXT] : []),
+    ...(lowerUnits.length ? ['COS can still lower:', ...lowerUnits.slice(0, 30).map(u => '  • ' + keepTitle(u) + ': ' + u.rows.map(camDays).join('; '))] : []),
+    ...(keep.units.length > 60 ? ['See COS for the rest.'] : []), '',
     ...(sched?.counts ? ['CENTRAL STATION SCHEDULE', gapHeading, gapSummary, ...gaps.map(gapText), ''] : []),
     'Open the dated COS SD report:', reportLink, evidenceNote
   ].join('\n');
@@ -296,7 +351,11 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
         next(u).map(t => /^Somebody needs/.test(t) ? '<p style="margin:8px 0 4px;color:#ff8a8a;font-weight:bold;font-size:15px">'+h(t)+'</p>' : mutedLine((/^COS /.test(t) ? '' : 'Next: ')+t)).join('')+'</div>').join('')
         : list(units.map(u => info(short1(u) + (next(u).length ? ' · ' + next(u).join(' ') : ''))))) +
         (key === 'card' ? mutedLine(NO_VISIT) : '') : mutedLine('None listed.'), color)).join('')+
-    deck('Video retention', retention, short.length ? list(short.slice(0, 40).map(x => info(x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'))) + (short.length > 40 ? mutedLine('See COS for the rest.') : '') : '', '#e3b75f')+
+    deck('Two weeks of video', twoWeeks,
+      (cardUnits.length ? '<p style="margin:8px 0 4px;color:#ff8a8a;font-weight:bold;font-size:15px">Needs a bigger card: send a tech</p>' +
+        list(cardUnits.slice(0, 30).map(u => info(keepTitle(u) + ': ' + u.rows.map(camDays).join('; ')))) + mutedLine(CARD_NEXT) : '') +
+      (lowerUnits.length ? '<p style="margin:8px 0 4px;color:#f9ce7e;font-weight:bold;font-size:15px">COS can still lower</p>' +
+        list(lowerUnits.slice(0, 30).map(u => info(keepTitle(u) + ': ' + u.rows.map(camDays).join('; ')))) : ''), '#e3b75f')+
     (sched?.counts ? deck('Central Station schedule', gapHeading + ' · ' + gapSummary, list(gaps.map(x => info(gapText(x)))), '#e3b75f') : '')+
     '<tr><td style="padding:22px 18px;color:#fff"><a href="'+h(reportLink)+'" style="display:inline-block;padding:12px 16px;background:#f7c76b;color:#191511;font-weight:bold;text-decoration:none;border-radius:6px">Open SD report</a>'+
     mutedLine('Sign in to COS as Owner or IT to see this recording day.')+mutedLine(evidenceNote)+'</td></tr></table></td></tr></table></body></html>';
