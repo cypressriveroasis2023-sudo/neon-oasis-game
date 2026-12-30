@@ -2042,9 +2042,23 @@ function diagnose(v){
       : "The unit is reachable. Some cameras are off. Check their power and cabling."; }
   else if(fs==="up") cause = ih.issue && !ih.provider ? "All cameras are reporting. Check the router link."
     : r.off ? "Cameras are reporting. The router check fails, which usually means the router address on record is out of date."
-    : speakerOf(v)?.st==="off" ? "All cameras are reporting. The IP speaker is not answering on port "+SPEAKER_PORT+": check its power (24 V) and the port 1700 forward." : ih.st==="on" || (!S.rd && u.rr==="on") ? "Nothing wrong. All cameras are reporting." : "All cameras are reporting.";
+    : speakerOf(v)?.st==="off" ? "All cameras are reporting. The IP speaker is not answering on port "+SPEAKER_PORT+": check its power (24 V) and the port 1700 forward." : "All cameras are reporting.";
   else cause = v.why || "No fresh reading. Do not treat this as down.";
+  // Connection counts stay unchanged; a failed or old saved still is not a camera outage.
+  if(fs==="up" && u.s==="v" && v.status!=="notin"){
+    const picture=pictures.summary(v);
+    if(picture?.unverified) cause="VIDEO UNVERIFIED: "+picture.current+" of "+picture.total+" current pictures ("+picture.detail+"). "+cause+" Verify live views, recording and monitoring separately.";
+    else if(picture) cause+=" Recent pictures are available. Verify live views, recording and monitoring separately.";
+  }
   return { cause, ck };
+}
+function updatePictureEvidence(){
+  const v=S.openId && S.vmap?.[S.openId], badge=$("panel").querySelector("#pictureEvidenceBadge"), cause=$("panel").querySelector(".diag .cause");
+  if(!v || !badge || !cause) return;
+  if(v.u.s!=="v" || v.fs!=="up" || v.status==="notin") { badge.hidden=true; return; }
+  badge.hidden=!pictures.summary(v)?.unverified;
+  const next=diagnose(v).cause;
+  if(cause.textContent!==next) cause.textContent=next;
 }
 /* Use the same header for simple sections and tools with their own controls. */
 function fold(box, title, line, id=box?.id){
@@ -3404,7 +3418,7 @@ function drawPanel(){
     !can ? h("p",{class:"note",text:S.canWhy || "Hand fixes are not available right now."}) : null,back,area];
 
   P.className="panel s-"+v.status;
-  P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),h("div",{class:"pbody"},body));
+  P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("span",{id:"pictureEvidenceBadge",class:"pill s-issues",hidden:true,text:"VIDEO UNVERIFIED"}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),h("div",{class:"pbody"},body));
   pictures.panel();
   showCardSection(boxes.some(box=>box.id===S.section) ? S.section : null,false);
 }
@@ -5076,7 +5090,7 @@ const pictures=makeUnitPictures({root,state:S,wall:WALL,api:hooks?.wall,h,squash
   canAuto:v=>S.can===true && !!S.mh && !v.identityHold && !!checkPid(v) && v.place==="field" && v.mh?.rec?.place==="field" &&
     !v.mh.rec.review && !v.mh.rec.flag && !notMonitored(v.mh.rec),
   idle:()=>!S.busy && !S.form && !S.section && !WALL.busy && S.ccRun?.state!=="run",
-  get:wallGet,fallback:wallFallback,slot:wallSlot,reload:loadWall,drawWall,onCapture:()=>{ if(!WALL.closed) render(); }});
+  get:wallGet,fallback:wallFallback,slot:wallSlot,reload:loadWall,drawWall,onEvidence:updatePictureEvidence,onCapture:()=>{ if(!WALL.closed) render(); }});
 cleanups.push(()=>{
   WALL.closed=true; checkGeneration++; portRequest++; rechecks.clear(); pictures.destroy(); clearTimeout(WALL.warmT); clearTimeout(WALL.allT);
   WALL.io?.disconnect(); wallHotReset();
