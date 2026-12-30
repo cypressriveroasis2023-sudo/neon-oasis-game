@@ -87,3 +87,14 @@ recording schedules, webhooks, firmware).
 key say which integration is calling; ACC still wants its own user name and password. A viewer
 account (live, playback, no setup rights) is enough. It goes in Edge Function secrets as
 `AVIGILON_WEP_ACC_USER` / `AVIGILON_WEP_ACC_PASSWORD`, never in code, chat or logs.
+
+## First sign-in try (30 Dec, ~1:45 PM CT)
+
+James chose the existing Avigilon account (`avigilon_username`, `avigilon_password`, `avigilon_password_2`).
+The recorder answered the sign-in with 400 before it checked any password: the authorization token
+was over its 128-character limit. A shape check (lengths and character types only, never values)
+shows `AVIGILON_WEP_USER_NONCE` and `AVIGILON_WEP_USER_KEY` are each 84 characters with a colon and
+a space in them, so each holds a label or both values, not the bare value. No password attempt was
+used, nothing else was sent. `wepConfigurationPresence` now reports `nonceClean` / `keyClean` and
+is not `configured` until both are bare values (no colon, no space, 48 characters or fewer).
+Next: James re-saves each secret with the bare value only, then the same read-only pilot runs again.

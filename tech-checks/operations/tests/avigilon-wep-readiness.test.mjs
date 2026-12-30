@@ -31,9 +31,9 @@ test('WEP preparation uses vendor documented SHA-256 and Unix seconds with no ru
 test('WEP configuration presence returns only safe booleans and missing credentials remain fail closed',async()=>{
   const names=WEP_SECRET_NAMES;
   const env={[names.nonce]:'synthetic-nonce',[names.key]:'synthetic-key'};
-  assert.deepEqual(wepConfigurationPresence(name=>env[name]),{configured:true,noncePresent:true,keyPresent:true,integrationIdPresent:false});
-  assert.deepEqual(wepConfigurationPresence(()=>undefined),{configured:false,noncePresent:false,keyPresent:false,integrationIdPresent:false});
-  assert.deepEqual(wepConfigurationPresence(name=>name===names.nonce?'synthetic-nonce':undefined),{configured:false,noncePresent:true,keyPresent:false,integrationIdPresent:false});
+  assert.deepEqual(wepConfigurationPresence(name=>env[name]),{configured:true,noncePresent:true,keyPresent:true,nonceClean:true,keyClean:true,integrationIdPresent:false});
+  assert.deepEqual(wepConfigurationPresence(()=>undefined),{configured:false,noncePresent:false,keyPresent:false,nonceClean:false,keyClean:false,integrationIdPresent:false});
+  assert.deepEqual(wepConfigurationPresence(name=>name===names.nonce?'synthetic-nonce':undefined),{configured:false,noncePresent:true,keyPresent:false,nonceClean:true,keyClean:false,integrationIdPresent:false});
   for(const input of [{nonce:'',key:'test-key'},{nonce:'bad:field',key:'test-key'},{nonce:'valid',key:' '},{nonce:'valid',key:'test-key',timestampSeconds:NaN},{nonce:'valid',key:'test-key',integrationId:'bad:field'}]){
     await assert.rejects(wepAuthorizationParts(input),{message:'Invalid WEP authorization configuration.'});
   }
@@ -67,7 +67,7 @@ test('actual camera-wall status action respects existing Owner/IT authentication
   assert.deepEqual(rpcCalls,['verify_camera_health_cron_secret']);
   const owner=await request({Authorization:'Bearer synthetic-session'});assert.equal(owner.status,200);
   const receipt=await owner.json();
-  assert.deepEqual(receipt,{ok:true,configured:true,noncePresent:true,keyPresent:true,integrationIdPresent:false,authenticationVerified:false,channelInventoryVerified:false,liveVideoVerified:false,recordedPlaybackVerified:false,pilotEnabled:false,scope:'Configuration presence only; partner reference and exact trusted pilot endpoint required.'});
+  assert.deepEqual(receipt,{ok:true,configured:true,noncePresent:true,keyPresent:true,nonceClean:true,keyClean:true,integrationIdPresent:false,authenticationVerified:false,channelInventoryVerified:false,liveVideoVerified:false,recordedPlaybackVerified:false,pilotEnabled:false,scope:'Configuration presence only; partner reference and exact trusted pilot endpoint required.'});
   assert.equal(JSON.stringify(receipt).includes('synthetic-secret'),false);
   role='it';assert.equal((await request({Authorization:'Bearer synthetic-session'})).status,200);
   failEnv=true;const failure=await request({Authorization:'Bearer synthetic-session'});assert.equal(failure.status,503);assert.deepEqual(await failure.json(),{error:'Avigilon WEP configuration status is unavailable.'});
@@ -161,4 +161,11 @@ test('WEP landing probe passes only the pinned client and keeps redirects refuse
   const r=await pilot.probeWepLanding({productId:'1',deviceId:1,revision:1,unitKey:'X',host:'8.8.8.8',port:443,endpointCheckedAt:new Date().toISOString(),inhandCheckedAt:new Date().toISOString()},transport,{c:1});
   assert.equal(r.tlsVerified,false);assert.equal(init,undefined);
   assert.match(pilotSource,/redirect:'error'/);assert.match(pilotSource,/\.\.\.\(client\?\{client\}:\{\}\)/);
+});
+
+test('a pasted label or two values in one secret is not configured, and the value is never echoed',()=>{
+  const bad='User Nonce: synthabc User Key: synthdef';
+  const r=wepConfigurationPresence(n=>n===WEP_SECRET_NAMES.nonce||n===WEP_SECRET_NAMES.key?bad:undefined);
+  assert.equal(r.configured,false);assert.equal(r.nonceClean,false);assert.equal(r.keyClean,false);
+  assert.ok(!JSON.stringify(r).includes('synth'));
 });

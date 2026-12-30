@@ -9,9 +9,13 @@ export const WEP_SECRET_NAMES = Object.freeze({
 });
 export function wepConfigurationPresence(readEnv: (name: string)=>string|undefined) {
   const present = (name: string) => {const value=readEnv(name);return typeof value==='string'&&!!value.trim();};
+  // A pasted label or a second value ("User Nonce: ...") has a colon or a space; the token would
+  // be malformed and the recorder refuses it. Report the shape problem, never the value.
+  const clean = (name: string) => {const value=(readEnv(name)??'').trim();return !!value&&!/[:\s]/.test(value)&&value.length<=48;};
   const noncePresent = present(WEP_SECRET_NAMES.nonce);
   const keyPresent = present(WEP_SECRET_NAMES.key);
-  return {configured: noncePresent && keyPresent, noncePresent, keyPresent, integrationIdPresent: present(WEP_SECRET_NAMES.integrationId)};
+  const nonceClean = clean(WEP_SECRET_NAMES.nonce), keyClean = clean(WEP_SECRET_NAMES.key);
+  return {configured: noncePresent && keyPresent && nonceClean && keyClean, noncePresent, keyPresent, nonceClean, keyClean, integrationIdPresent: present(WEP_SECRET_NAMES.integrationId)};
 }
 /**
  * Vendor documented SHA-256, not HMAC: hash UTF-8 bytes of Unix seconds followed by userKey.
