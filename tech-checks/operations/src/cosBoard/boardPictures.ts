@@ -2,7 +2,7 @@ import type {AvPic, NvrCamera, ReconPic, WallCamera, readAvigs, readRecons, snap
 import {makePictureViewer} from './pictureViewer';
 
 type Unit = {id:string; k:string; mhOnly?:boolean; retired?:boolean; identityHold?:string;
-  mh?:{rec?:{review?:boolean;flag?:string}}; u:{s:string; pid?:string; x?:boolean}};
+  mh?:{rec?:{review?:boolean;flag?:string}}; u:{s:string; pid?:string; x?:boolean; n?:number}};
 type Choice = {key:string; label:string; at:string; source:string; available:boolean} & (
   {kind:'v'; row:WallCamera & {recorder?:number; channel?:number}} | {kind:'a'; row:AvPic} | {kind:'r'; row:ReconPic}
 );
@@ -20,7 +20,7 @@ type Deps = {
   squash:(s:string)=>string; riiNo:(s:string)=>string; when:(sec:number)=>string;
   get:(c:WallCamera)=>Promise<string|null>; fallback:(c:WallCamera)=>Promise<Frame|null>;
   slot:(kind:string, job:()=>Promise<Frame|null>, key:string)=>Promise<Frame|null>;
-  reload:()=>Promise<void>; drawWall:()=>void; onCapture?:()=>void;
+  reload:()=>Promise<void>; drawWall:()=>void; onCapture?:()=>void; onEvidence?:()=>void;
   canAuto:(v:Unit)=>boolean; idle:()=>boolean;
 };
 
@@ -77,7 +77,7 @@ export function makeUnitPictures(d:Deps) {
   const messages=new Map<string,string>(), busy=new Set<string>();
   const viewer=makePictureViewer(root,d.when);
   const before=new Map<string,Frame>(), owned=new Set<string>();
-  const failed=new Map<string,number>(), held=new Map<string,Choice['row']>();
+  const failed=new Map<string,number>(), unreadable=new Map<string,string>(), held=new Map<string,Choice['row']>();
   let openJob='', batch:{job:string;done:number;total:number;stopped:boolean}|null=null;
   let result='';
   function release(frame?:Frame){
@@ -252,14 +252,16 @@ export function makeUnitPictures(d:Deps) {
     }
     void obtain(v,c).then(frame=>{
       if(!box.isConnected) return;
-      if(frame) show(frame);
+      if(frame) { unreadable.delete(id); show(frame); }
       else {
+        if(c.available) unreadable.set(id,c.at);
         mark(last,c.available);
         if(!last){
           if(small && !badge) box.remove();
           else { box.textContent=small?'—':c.available?'Picture unavailable':'No saved picture'; clock.textContent=''; }
         }
       }
+      if(state.openId===v.id) d.onEvidence?.();
     });
   }
   function list(){
@@ -360,16 +362,37 @@ export function makeUnitPictures(d:Deps) {
         c.kind==='a' && wall.avigs?.filter(p=>p.device===c.row.device && p.port===c.row.port).length===1));
   }
   function issue(v:Unit,c:Choice){
+    const id=frameKey(v,c);
     if(loginFailed(c)) return 'Camera login failed. Have IT check the saved login before retrying.';
-    // Since 26 Dec the picture rotation takes a held unit's cameras too (cos_picture_targets), so an mHelp hold only
-    // explains a picture that is actually old; a current one gets no hold note.
-    if(held.has(frameKey(v,c)) || (v.identityHold || v.mh?.rec?.review || v.mh?.rec?.flag) && overdue(c.at))
-      return 'Automatic pictures on hold. Verify the Field assignment and monitoring in COS.';
+    // A local eligibility check (including mHelp review) is not evidence that the scheduled
+    // picture rotation was held. Only an explicit server refusal sets `held`.
+    if(held.has(id)) return 'Automatic picture request on hold: the server did not verify this Field camera. Verify the Field assignment and monitoring in COS.';
     if(c.kind==='v' && c.row.recorder && !c.row.ok && c.row.error)
       return c.label+' has no new picture: '+c.row.error+'.'+(c.at?' This is its last one.':'');
     if(c.kind==='v' && !c.row.ok && (c.row.error || c.row.triedAt) || c.kind==='a' && c.row.skip)
-      return 'Last picture request failed. Check the connection before trying again.';
+      return c.kind==='v' && /stopped sending video/i.test(c.row.error||'') ? 'Last picture request failed: the camera stopped sending video. Check live video before trying again.' : 'Last picture request failed. Check the connection before trying again.';
+    if(direct(c) && overdue(c.at) && (v.identityHold || v.mh?.rec?.review || v.mh?.rec?.flag))
+      return 'Last saved picture is overdue. Card auto-refresh needs a verified Field assignment. Scheduled capture status is unknown.';
     return '';
+  }
+  // A recent decoded still is separate from network reachability, recording and monitoring.
+  // Count only the exact indexed Alibi camera choices. Missing sources never imply an outage.
+  function summary(v:Unit){
+    if(!eligible(v) || v.u.s!=='v' || !wall.cams) return null;
+    const rows=(choices.get(unitKey(v))||[]).filter(c=>c.kind==='v');
+    const total=Math.max(rows.length,Number.isSafeInteger(v.u.n) && (v.u.n||0)>0 ? v.u.n! : 0);
+    if(!total) return null;
+    let current=0, failedCount=0, old=0;
+    for(const c of rows){
+      const id=frameKey(v,c), frame=shown.get(id);
+      const status=statusFor(c,frame,failed.has(id) || unreadable.get(id)===c.at);
+      if(status==='Failed') failedCount++;
+      else if(status==='Current') current++;
+      else if(status==='Overdue' || overdue(c.at) && !!c.at) old++;
+    }
+    const missing=total-current-failedCount-old;
+    return {total,current,failed:failedCount,old,missing,unverified:current<total,
+      detail:[failedCount&&failedCount+' failed',old&&old+' overdue',missing&&missing+' without a confirmed current picture'].filter(Boolean).join(', ')};
   }
   function panel(){
     syncAuto();
@@ -379,6 +402,7 @@ export function makeUnitPictures(d:Deps) {
     if(!slot) return;
     slot.replaceChildren();
     slot.hidden=true;
+    d.onEvidence?.();
     if(!wall.cams || !v || !eligible(v)) return;
     const rows=choices.get(unitKey(v))||[], c=current(v,rows);
     const job=preference(v), running=busy.has(job), locked=busy.size>0 || !!batch;
@@ -526,8 +550,8 @@ export function makeUnitPictures(d:Deps) {
         Object.assign(now.row,next.row);
       }
       wall.memo=null;
-      failed.delete(id);
-      failed.delete(frameKey(v,next));
+      failed.delete(id); unreadable.delete(id);
+      failed.delete(frameKey(v,next)); unreadable.delete(frameKey(v,next));
       messages.delete(id);
       messages.delete(frameKey(v,next));
       if(state.view==='wall') d.drawWall();
@@ -550,7 +574,7 @@ export function makeUnitPictures(d:Deps) {
   function clear(){
     resetReview();
     for(const src of owned) URL.revokeObjectURL(src);
-    owned.clear(); failed.clear(); held.clear(); batch=null; openJob='';
+    owned.clear(); failed.clear(); unreadable.clear(); held.clear(); batch=null; openJob='';
     access++; shown.clear(); loading.clear(); messages.clear(); busy.clear(); selected.clear();
     render();
   }
@@ -568,8 +592,9 @@ export function makeUnitPictures(d:Deps) {
     for(const node of root.querySelectorAll<HTMLElement>('#unitPicture .pic-health[data-health="Current"]')){
       if(overdue(node.dataset.capture||'')){node.dataset.health='Overdue';node.textContent='Overdue';}
     }
+    d.onEvidence?.();
   },30000);
-  return {render,panel,clear,useButton,
+  return {render,panel,clear,useButton,summary,
     /** The cameras behind this unit's recorder, for the card's own camera list; empty for every other unit. */
     behind(v:Unit){
       const rows=choices.get(unitKey(v))||[];

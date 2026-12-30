@@ -23,14 +23,16 @@ const avig = (device, unit, number, port) => ({
   url:storage+'avigilon/'+device+'-'+port+'.jpg?token=fixture',
 });
 
-async function setup(page, {alibi=false, denied=false, mismatch=false, recon=false, backup=false, degraded=false, four=false, outage=false, automatic=''}={}) {
-  const unit = recon ? 'RII010' : alibi ? 'HELIOS 012' : 'CAMV 013';
+async function setup(page, {alibi=false, denied=false, mismatch=false, recon=false, backup=false, degraded=false, four=false, outage=false, automatic='', spotter=''}={}) {
+  if(spotter) alibi=true;
+  const unit = spotter ? 'SOLAR SPOTTER 052' : recon ? 'RII010' : alibi ? 'HELIOS 012' : 'CAMV 013';
   const shop=automatic==='shop', held=automatic==='held';
   const rows = [{
     unit, productId:'2000012', placement:'FIELD', site:'Fixture yard', siteNamePending:false, state:'GREEN',
     publicIp:'203.0.113.12', cameras:1, online:1, offline:0, unknown:0, down:[], onlineInShop:false, observedAt:fresh,
     cameraList:[{name:unit+' / Cam 1',status:'online',atSite:true}], source:recon?'reconeyez':alibi?'star4live':'ip_check',
   }];
+  if(spotter) Object.assign(rows[0],{site:'Shaw Business Park', cameras:4,online:4,cameraList:[1,2,3,4].map((n)=>({name:unit+' / Cam '+n,status:'online',atSite:true,port:1300+n*100}))});
   // Auto-refresh is allowed only for an exact, eligible Field link. Keep the
   // legacy fixture unchanged so manual actions still have independent coverage.
   if(outage){ Object.assign(rows[0],{state:'RED',online:0,offline:1,down:[{name:'Avigilon check',status:'offline'}],directCheck:{status:'offline',at:fresh,confirmed:true}}); rows[0].cameraList[0].status='offline'; }
@@ -46,7 +48,7 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
       countBasis:'mhelp_product_records_not_unique_physical_units',sourceSha256:'b'.repeat(64),
       receivedAt:fresh,lastApiReadAt:fresh,
       records:[{productId:record.productId,recordId:'mhelp_product:'+record.productId,
-        placement:record.placement,unitNumber:unit,customer:record.site,category:alibi?'Helios':'CAM-V',
+        placement:record.placement,unitNumber:unit,customer:record.site,category:spotter?'Solar Spotter':alibi?'Helios':'CAM-V',
         uploadLifecycle:'UNFLAGGED',binding:held?{state:'held',reason:'identity_conflict'}:{state:'linked',reason:null}}],
       summary:{totalRecords:1,fieldRecords:n,shopRecords:1-n,unflaggedFieldRecords:n,doNotUseRecords:0,missingRecords:0},
     }};
@@ -78,16 +80,18 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
   const detector = {id:701,device:'A1',name:'Detector 1',unit:'RII010 - Fixture yard',kind:'routine',at:fresh};
   server.recons=[{...detector,device:'B1',unit:'RII0100 - Fixture yard',id:700},detector];
   const camera = {
-    id:415, unit:'HELIOS 012', camera:'HELIOS 012 / Cam 1', placement:shop?'SHOP':'FIELD', takenAt:fresh, ok:true,
+    id:415, unit, camera:unit+' / Cam 1', placement:shop?'SHOP':'FIELD', takenAt:fresh, ok:true,
     url:storage+'415.mp4?token=fixture', thumb:storage+'thumbs/415-'+Date.parse(fresh)/1000+'.jpg?token=fixture',
   };
+  const oldAt=new Date(Date.parse(fresh)-4*3600000).toISOString();
+  const alibiRows=spotter?[0,1,2,3].map(i=>({...camera,id:415+i,camera:unit+' / Cam '+(i+1),takenAt:spotter==='fresh'?fresh:oldAt,ok:spotter!=='failed',error:spotter==='failed'?'camera stopped sending video':null,triedAt:spotter==='failed'?fresh:null})): [camera];
   await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, async route => {
     if (route.request().method()==='OPTIONS') return route.fulfill({status:204,headers:cors});
     const req = route.request().postDataJSON();
     const reply = (json,status=200) => route.fulfill({headers:cors,json,status});
     server.reads.push(req.action);
     if (denied) return reply({error:'Access denied.'},403);
-    if (req.action==='read') return reply({cameras:alibi?[camera]:[]});
+    if (req.action==='read') return reply({cameras:alibi?alibiRows:[]});
     if (req.action==='avigs') {
       if(four) return reply({avigs:[other,second,first,avig(901,'CAM V 013',4,1700),avig(901,'CAM V 013',3,1600)]});
       if (alibi||mismatch||recon) return reply({avigs:[other]});
@@ -110,8 +114,9 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
     if (server.fail || (req.action==='avsnap' && server.failPort===req.port)) return reply({error:'Camera did not respond.'},502);
     const at = await page.evaluate(()=>new Date().toISOString());
     if (req.action==='snap') {
-      Object.assign(camera,{takenAt:at,thumb:null});
-      return reply({id:camera.id,url:camera.url,takenAt:at});
+      const target=alibiRows.find(c=>c.id===req.camera_id)||camera;
+      Object.assign(target,{takenAt:at,thumb:null,ok:true,error:null,triedAt:at});
+      return reply({id:target.id,url:target.url,takenAt:at});
     }
     const target=req.port===first.port ? first : second;
     target.at=at;
@@ -136,7 +141,7 @@ async function setup(page, {alibi=false, denied=false, mismatch=false, recon=fal
   if (automatic) await expect(host).toHaveAttribute('data-cos-board','official');
   // Since 19 Dec a unit in review with the same A# keeps its camera reading, so a held Helios reads Up (still in review).
   await click(host,shop?'#shoprow .mini':outage?'#tiles .t-down':'#tiles .t-up');
-  await expect.poll(()=>inBoard(host,root=>root.querySelector('#list .row .name')?.textContent)).toBe(recon?'RII-010':alibi?'Helios 012':'CAM V 013');
+  await expect.poll(()=>inBoard(host,root=>root.querySelector('#list .row .name')?.textContent)).toBe(spotter?'Solar Spotter 052':recon?'RII-010':alibi?'Helios 012':'CAM V 013');
   await inBoard(host,root=>root.querySelector('#list .row').scrollIntoView({block:'center'}));
   return {host,server,state};
 }
@@ -555,4 +560,74 @@ test('confirmed Avigilon outage keeps five-day alarm age separate from the endpo
  expect(txt).toContain('Latest failed endpoint check');
  expect(txt).toContain('Individual video is unverified');
  expect(server.shots).toEqual([]);
+});
+
+
+const videoEvidence = host => inBoard(host,root=>({
+  connection:root.querySelector('#panel .phead .pill')?.textContent,
+  unverified:!root.querySelector('#pictureEvidenceBadge')?.hidden,
+  cause:root.querySelector('#panel .diag .cause')?.textContent||'',
+  message:root.querySelector('#unitPicture .pic-message')?.textContent||'',
+  cameras:[...root.querySelectorAll('#unitPicture .pic-choice .pic-health')].map(s=>s.textContent.trim()),
+  fits:root.querySelector('#panel .phead')?.scrollWidth<=root.querySelector('#panel .phead')?.clientWidth+1,
+}));
+
+test('SS052 four connected cameras with failed stale pictures say VIDEO UNVERIFIED, not an invented capture hold',async({page})=>{
+  const {host,server,state}=await setup(page,{spotter:'failed',automatic:'held'});
+  await click(host,'#list .row');
+  await expect.poll(async()=> (await videoEvidence(host)).cameras).toEqual(['Failed','Failed','Failed','Failed']);
+  const e=await videoEvidence(host);
+  expect(e.connection).toMatch(/up|online/i); expect(e.unverified).toBe(true);
+  expect(e.cause).toContain('VIDEO UNVERIFIED: 0 of 4 current pictures (4 failed)');
+  expect(e.cause).toContain('All cameras are reporting'); expect(e.cause).not.toContain('Nothing wrong');
+  expect(e.message).toContain('camera stopped sending video'); expect(e.message).not.toMatch(/on hold/i);
+  expect(e.fits).toBe(true); expect(server.shots).toEqual([]); expect(state.errors).toEqual([]);
+});
+
+test('SS052 fresh decoded pictures remove the warning but do not prove recording or monitoring',async({page})=>{
+  const {host,state}=await setup(page,{spotter:'fresh',automatic:'held'});
+  await click(host,'#list .row');
+  await expect.poll(async()=> (await videoEvidence(host)).cameras).toEqual(['Current','Current','Current','Current']);
+  await expect.poll(async()=> (await videoEvidence(host)).unverified).toBe(false);
+  const e=await videoEvidence(host);
+  expect(e.cause).toContain('Recent pictures are available'); expect(e.cause).toContain('recording and monitoring separately');
+  expect(e.cause).not.toContain('Nothing wrong'); expect(e.fits).toBe(true); expect(state.errors).toEqual([]);
+});
+
+test('SS052 overdue pictures on reviewed inventory do not claim the scheduled worker is on hold',async({page})=>{
+  const {host,server,state}=await setup(page,{spotter:'stale',automatic:'held'});
+  await click(host,'#list .row');
+  await expect.poll(async()=> (await videoEvidence(host)).cameras).toEqual(['Overdue','Overdue','Overdue','Overdue']);
+  const e=await videoEvidence(host);
+  expect(e.unverified).toBe(true); expect(e.cause).toContain('4 overdue');
+  expect(e.message).toContain('Scheduled capture status is unknown'); expect(e.message).not.toMatch(/on hold/i);
+  expect(server.shots).toEqual([]); expect(state.errors).toEqual([]);
+});
+
+test('SS052 overdue pictures and explicit automatic server refusal retain real hold and do not retry manually',async({page})=>{
+  const {host,server,state}=await setup(page,{spotter:'stale',automatic:'field'});
+  server.unverified=true;
+  await click(host,'#list .row');
+  await expect.poll(async()=> (await videoEvidence(host)).cameras).toEqual(['Overdue','Overdue','Overdue','Overdue']);
+  await page.clock.fastForward(61000);
+  await expect.poll(async()=> (await videoEvidence(host)).message).toContain('server did not verify this Field camera');
+  expect((await videoEvidence(host)).unverified).toBe(true);
+  expect(await inBoard(host,(root,s)=>root.querySelector(s).disabled,refresh)).toBe(true);
+  await page.clock.fastForward(125000);
+  expect(server.shots).toEqual([{action:'snap',camera_id:415,auto:true,pid:'2000012'}]);
+  expect(state.errors).toEqual([]);
+});
+
+
+mediaTest('SS052 manual new still updates the picture count without changing its four connected cameras',async({page})=>{
+  const {host,server,state}=await setup(page,{spotter:'failed',automatic:'held'});
+  await click(host,'#list .row');
+  await expect.poll(async()=> (await videoEvidence(host)).cameras).toEqual(['Failed','Failed','Failed','Failed']);
+  await page.clock.fastForward(5000);
+  await click(host,refresh);
+  await expect.poll(async()=> (await videoEvidence(host)).cameras).toEqual(['Current','Failed','Failed','Failed']);
+  const e=await videoEvidence(host);
+  expect(e.unverified).toBe(true); expect(e.cause).toContain('1 of 4 current pictures (3 failed)');
+  expect(e.connection).toMatch(/up|online/i); expect(server.shots).toEqual([{action:'snap',camera_id:415}]);
+  expect(state.errors).toEqual([]);
 });
