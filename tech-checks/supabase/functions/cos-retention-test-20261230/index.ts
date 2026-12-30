@@ -112,12 +112,64 @@ async function recipeBatch(db: any, items: any[]) {
   }
   return { results: out };
 }
+// action 'recorder' (James 11:54 AM CT): on ONE recorder (port 81, ONE sign-in try with its known password, so it can never
+// lock), for each camera channel: the main recording streams (ID 0, normal and event) get VBR, SmartEncodeMode 2, FrameRate
+// no higher than 15 and BitRate no higher than 2048; sub stream and everything else unchanged. Read back per channel.
+// With body.restore ({channel: page}) it PUTs those saved pages back exactly instead.
+const REC_LOGIN = '/LAPI/V1.0/System/Security/Login';
+const REC_PAGE = /^\/LAPI\/V1\.0\/Channels\/\d{1,2}\/Media\/Video\/Streams\/DetailInfos$/;
+const REC_CHANNELS = '/LAPI/V1.0/Channels/System/DeviceInfos';
+function recLimited(host: string): typeof fetch {
+  const real = globalThis.fetch;
+  return ((input: any, init?: RequestInit) => {
+    const u = new URL(typeof input === 'string' ? input : input.url), m = String(init?.method ?? 'GET').toUpperCase();
+    const ok = u.protocol === 'http:' && u.hostname === host && u.port === '81' && ((m === 'PUT' && (u.pathname === REC_LOGIN || REC_PAGE.test(u.pathname))) ||
+      (m === 'GET' && (u.pathname === REC_CHANNELS || REC_PAGE.test(u.pathname))));
+    return ok ? real(input, init) : Promise.reject(new Error(`blocked: ${m} ${u.pathname}`));
+  }) as typeof fetch;
+}
+async function recorderRecipe(db: any, id: number, restore: any) {
+  const out: any = { id, channels: [] };
+  try {
+    const { data: dev } = await db.from('camera_devices').select('id, unit_key, public_ip, source_metadata').eq('id', id).single();
+    if (!dev || !String(dev.source_metadata?.localIp ?? '').endsWith('.19')) throw new Error('not a recorder');
+    out.unit = dev.unit_key;
+    const { data: cred } = await db.rpc('get_camera_playback_secrets'); const c0 = Array.isArray(cred) ? cred[0] : cred;
+    const { data: hint } = await db.from('camera_login_hints').select('password_index').eq('camera_device_id', id).maybeSingle();
+    const k = hint?.password_index ?? 0, pass = k === 0 ? c0.password : ((c0.alt_passwords ?? [])[k - 1] ?? c0.password);
+    const s: any = await login(recLimited(dev.public_ip), dev.public_ip, 81, c0.username, pass);
+    const chs = ((await get(s, REC_CHANNELS)).json?.Data?.DeviceInfos ?? []) as any[];
+    for (const n of chs.filter(c => String(c?.SerialNumber ?? '').trim()).map(c => Number(c.ID))) {
+      const path = `/LAPI/V1.0/Channels/${n}/Media/Video/Streams/DetailInfos`;
+      const before = (await get(s, path)).json?.Data;
+      const row: any = { channel: n, before };
+      if (!before?.VideoStreamInfos) { row.error = 'page did not answer'; out.channels.push(row); continue; }
+      let want: any;
+      if (restore) { want = restore[String(n)]; if (!want) { row.skipped = 'no saved page'; out.channels.push(row); continue; } }
+      else {
+        want = structuredClone(before);
+        for (const v of want.VideoStreamInfos) {
+          const e = v?.VideoEncodeInfo; if (v?.ID !== 0 || !e) continue;
+          e.BitRateType = 1;
+          if ('SmartEncodeMode' in e) e.SmartEncodeMode = 2;
+          if (Number(e.FrameRate) > 15) e.FrameRate = 15;
+          if (Number(e.BitRate) > 2048) e.BitRate = 2048;
+        }
+      }
+      row.sent = want; row.put = await put(s, path, want);
+      row.after = (await get(s, path)).json?.Data;
+      out.channels.push(row);
+    }
+  } catch (e) { out.error = String((e as Error)?.message || e).slice(0, 200); }
+  return out;
+}
 Deno.serve(async req => {
   const db = createClient(URL_, SERVICE, { auth: { persistSession: false } });
   const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: req.headers.get('x-camera-cron-secret') ?? '' });
   if (valid !== true) return new Response('forbidden', { status: 403 });
   const body = await req.json().catch(() => ({}));
   if (body.action === 'recipe') return Response.json(await recipeBatch(db, body.items));
+  if (body.action === 'recorder') return Response.json(await recorderRecipe(db, Number(body.id), body.restore ?? null));
   const id = Number(body.id), action = String(body.action ?? '');
   const { data: dev } = await db.from('camera_devices').select('id, unit_key, device_name, public_ip, source_metadata').eq('id', id).single();
   if (!dev || dev.source_metadata?.localIp === '192.168.10.19') return Response.json({ error: 'not an SD camera' }, { status: 400 });
