@@ -119,3 +119,36 @@ attempts), and signed out each time (logout 200).
 Without `quality=high` the clips come back at 384x216.
 Nothing changed on the recorder, the cameras, Watchful or COS monitoring.
 Pilot files are in the private `camera-wall` bucket under `wep-pilot-20261230/` (signed links expire after 2 hours).
+
+## Recorder video on the unit card (built 30 Dec, a PR, not live)
+
+James 2:10 PM CT: "A" = build the WEP connection into COS for Sniper 166 only.
+
+- **Server** `cos-camera-wall` action `wep {unit, op, camera?, at?, seconds?}`, Owner/IT sign-in only (the cron secret is refused).
+  `wepClient.ts`: `WEP_PILOT_UNITS = ['SNIPER 166']`; ops `cameras` (list, state, 30-day recording range, motion in 24 h,
+  recorder health), `snapshot` (JPEG), `live` (stream read 6 s then cut), `clip` (recorded, 3-30 s, `quality=high`, a time
+  at least 30 s ago and within 30 days), `events` (24 h, needs the server id). The target comes from the new
+  `public.cos_av_wep_unit_v1(unit)` + `cos_av_wep_target_v1` (exact current Field row, fresh InHand IP match, port 443 up).
+  Sign-in: one try per saved password, on to the next only after a plain refusal. Camera ids must be in the recorder's own
+  list from the same session. Login/logout are the only POSTs; nothing else writes. Media goes straight back to the phone.
+- **Card** `boardWep.ts` section **Recorder video** (only for Sniper 166; reads nothing until opened): per camera Picture
+  now, Live video, Play recorded (time + 5/10/30 s), and Events, last 24 hours. Hook `wep` in `CosBoardLanding.tsx`,
+  client `src/avigilonWep.ts`.
+- **Needs before it works live:** apply `20261230_cos_av_wep_target_v1.sql`; secret `AVIGILON_WEP_TRUST_PEM` =
+  `tech-checks/docs/wep/cos-wep-ca.crt` (public); deploy `cos-camera-wall` as a loader pinned to this PR's head.
+- Tests: `avigilon-wep-client.test.mjs` (8), `avigilon-wep-card.test.mjs` (3), `avigilon-wep-target-sql.test.mjs`
+  (+ unit helper), full unit suite 7270, 0 failed. `operations/dist` rebuilt, artifact check passes.
+
+## COS doing the recorder certificates itself (James 2:19 PM CT: "A")
+
+Read only, from the recorder's own admin page script (a public static file, fetched with full TLS validation):
+the ES appliance's management API is on the same address.
+- `POST /api/system/auth/login {username, password}` → token used as header `X-Jwt-Token`; `POST /api/system/auth/logout`.
+  The admin account the page changes passwords for is `administrator`.
+- `GET /api/system/certs` (list), `GET /api/system/certs?type=&name=` (details),
+  `POST /api/system/certs` (JSON; the CSR form has country, state, locality, organization, unit, common name, key size),
+  `POST /api/system/certs/upload?type=&name=` (the certificate file), `DELETE /api/system/certs?type=&name=` (never used by COS).
+Not yet known: the exact CSR and enable bodies and what they return; checked on one recorder before anything is built.
+Needs: the appliance `administrator` password as an Edge Function secret (typed by James in the dashboard).
+The COS WEP CA key is still only in the Claude workspace; the plan moves signing into Supabase with a new CA made there
+(the key never leaves the server) and re-signs Sniper 166 with it.
