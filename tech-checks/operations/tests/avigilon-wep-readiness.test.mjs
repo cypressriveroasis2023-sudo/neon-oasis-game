@@ -155,6 +155,18 @@ test('WEP trust reads certificates only, honours the pin and never offers a bypa
   assert.equal(tls.wepHttpClient(ok.trust,{}),null);
   for(const s of [tlsSource,pilotSource]) assert.doesNotMatch(s,/unsafelyIgnoreCertificateErrors|rejectUnauthorized|NODE_TLS_REJECT|insecure\s*:/i);
 });
+test('WEP built-in trust is the public COS CA, pinned, and a secret still takes its place',async()=>{
+  assert.doesNotMatch(tlsSource,/PRIVATE KEY-----/);
+  const pemDer=Buffer.from(tls.COS_WEP_CA_PEM.replace(/-----[^-]+-----|\s/g,''),'base64');
+  assert.equal(createHash('sha256').update(pemDer).digest('hex'),tls.COS_WEP_CA_SHA256);
+  assert.equal(tls.COS_WEP_CA_SHA256,'7ae4eb90bf4d7085c5b07d6f7e7f71f943d6881d1d42165ea09b5d46c2c49e95');
+  const b=await tls.wepTrustOrBuiltIn(()=>undefined);
+  assert.deepEqual([...b.trust.fingerprints],[tls.COS_WEP_CA_SHA256]);assert.equal(b.reason,'Built-in COS WEP certificate.');
+  const N=tls.WEP_TRUST_NAMES;
+  const s=await tls.wepTrustOrBuiltIn(n=>n===N.pem?fakePem:undefined);
+  assert.deepEqual([...s.trust.fingerprints],[fp]);
+  assert.equal((await tls.wepTrustOrBuiltIn(n=>({[N.pem]:fakePem,[N.sha256]:'00'.repeat(32)})[n])).trust,null);
+});
 test('WEP landing probe passes only the pinned client and keeps redirects refused',async()=>{
   let init;const transport=async(_u,i)=>{init=i;throw Error('certificate rejected');};
   // An unissued target is refused before any request; the client is never used without an issued target.

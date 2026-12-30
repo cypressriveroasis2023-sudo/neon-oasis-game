@@ -38,7 +38,7 @@ import { reconPicture, reconWall } from './recon.ts';
 import { avigilonRun, avigilonSnap, avigilonWallAll, avigilonCoverage } from './avigilon.ts';
 import { wepReadiness } from './wepAuthorization.ts';
 import { parseWepPilotKey, resolveWepTarget, wepPreflightReceipt } from './wepPilot.ts';
-import { wepTrust, wepHttpClient } from './wepTls.ts';
+import { wepTrustOrBuiltIn, wepHttpClient } from './wepTls.ts';
 import { WEP_OPS, wepCreds, wepPilotUnit, wepRun, type WepOp } from './wepClient.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
 // Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
@@ -366,7 +366,7 @@ Deno.serve(async request => {
     const unit = wepPilotUnit(body.unit), op = String(body.op ?? '') as WepOp;
     if (!unit) return reply({ ok: false, error: 'This unit is not set up for the Avigilon Web Endpoint yet.' }, 404);
     if (!(WEP_OPS as readonly string[]).includes(op)) return reply({ ok: false, error: 'Unknown request.' }, 400);
-    const { trust, reason } = await wepTrust(n => Deno.env.get(n));
+    const { trust, reason } = await wepTrustOrBuiltIn(n => Deno.env.get(n));
     const client = wepHttpClient(trust, Deno as unknown as { createHttpClient?: (o: { caCerts: string[] }) => unknown });
     if (!client) return reply({ ok: false, error: 'COS cannot check the recorder\'s certificate yet. ' + reason }, 503);
     const creds = wepCreds(n => Deno.env.get(n));

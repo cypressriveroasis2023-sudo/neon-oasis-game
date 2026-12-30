@@ -39,3 +39,30 @@ export function wepHttpClient(trust: WepTrust | null, deno: ClientFactory): unkn
   if (!trust?.pems.length || typeof deno?.createHttpClient !== 'function') return null;
   return deno.createHttpClient({ caCerts: [...trust.pems] });
 }
+
+// Built-in trust (James, 30 Dec 2026: "A", after Supabase paused saving secrets from the chat). The COS WEP Internal CA
+// certificate is PUBLIC (tech-checks/docs/wep/cos-wep-ca.crt; its private key is never in the repo), so it is kept here
+// and pinned by its own SHA-256. Validation is unchanged: only recorders whose certificate this CA signed, for the exact
+// address COS dials, are accepted. A secret AVIGILON_WEP_TRUST_PEM, when set, still takes its place.
+export const COS_WEP_CA_SHA256 = '7ae4eb90bf4d7085c5b07d6f7e7f71f943d6881d1d42165ea09b5d46c2c49e95';
+export const COS_WEP_CA_PEM = `-----BEGIN CERTIFICATE-----
+MIIB8jCCAZigAwIBAgIUf/VVkRBgdwNDErYb2SJla8UNxx0wCgYIKoZIzj0EAwIw
+RTEcMBoGA1UEAwwTQ09TIFdFUCBJbnRlcm5hbCBDQTEXMBUGA1UECgwOQ2FtZXJh
+cyBPbnNpdGUxDDAKBgNVBAsMA0NPUzAeFw0yNjEyMzAxOTA3NDhaFw0zNjEyMjcx
+OTA3NDhaMEUxHDAaBgNVBAMME0NPUyBXRVAgSW50ZXJuYWwgQ0ExFzAVBgNVBAoM
+DkNhbWVyYXMgT25zaXRlMQwwCgYDVQQLDANDT1MwWTATBgcqhkjOPQIBBggqhkjO
+PQMBBwNCAATu+AcGXZy8gjAZcT8HZRbNrQse0/YqN5tusE1pG2HZ7BlD6YGZgZ7j
+0jkPHUiOaHgxTroL77oovJPTYGPtxiWho2YwZDAdBgNVHQ4EFgQUqUU5raz9HAQG
+7U0nPgMhldYr6DUwHwYDVR0jBBgwFoAUqUU5raz9HAQG7U0nPgMhldYr6DUwEgYD
+VR0TAQH/BAgwBgEB/wIBADAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwIDSAAw
+RQIgd0mnn3uX2XuGVeQHUJRKMCm/pAgZWHeMElwvbDdAJRwCIQCzZXZW2mcb1tmn
+Xnuxwlnvo3EKSFCkePXEKugIpCQx9w==
+-----END CERTIFICATE-----
+`;
+/** The configured trust when a secret is set; otherwise the built-in COS CA, checked against its pin. */
+export async function wepTrustOrBuiltIn(readEnv: (name: string) => string | undefined): Promise<{ trust: WepTrust | null; reason: string }> {
+  const raw = readEnv(WEP_TRUST_NAMES.pem);
+  if (typeof raw === 'string' && raw.trim()) return wepTrust(readEnv);
+  const r = await wepTrust(n => n === WEP_TRUST_NAMES.pem ? COS_WEP_CA_PEM : n === WEP_TRUST_NAMES.sha256 ? COS_WEP_CA_SHA256 : undefined);
+  return r.trust ? { trust: r.trust, reason: 'Built-in COS WEP certificate.' } : r;
+}
