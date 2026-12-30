@@ -36,6 +36,7 @@ import { pullClip, toMp4 } from './live.ts';
 import { avcSize, hevcSize } from './sps.ts';
 import { reconPicture, reconWall } from './recon.ts';
 import { avigilonRun, avigilonSnap, avigilonWallAll, avigilonCoverage } from './avigilon.ts';
+import { wepReadiness } from './wepAuthorization.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
 // Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
 // (24 Dec 2026: the camera puller saved Spotter 261 with 6-hour pieces and refused Spotter 315 for a step back in time).
@@ -278,6 +279,8 @@ Deno.serve(async request => {
   if (secret) {
     const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: secret });
     if (valid !== true) return reply({ error: 'Forbidden' }, 403);
+    // Credential presence is for the existing Owner/IT user gate, never the cron path.
+    if (action === 'wep_status') return reply({ error: 'Sign in to COS as Owner or IT to check configuration.' }, 403);
     // read-only Recon picture list (for checks); never reaches a camera
     if (action === 'recons') return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) });
     if (action === 'recon_pic') { const pic = await reconPicture(db, Number(body.event_id)).catch(() => null); return reply({ ok: !!pic, bytes: pic?.length ?? 0 }); }
@@ -339,6 +342,11 @@ Deno.serve(async request => {
   let ok = false;
   try { ok = await ownerOrIt(token); } catch { return reply({ error: 'Your sign-in could not be checked.' }, 503); }
   if (!ok) return reply({ error: 'The video wall is for COS Owner and IT accounts.' }, 403);
+  if (action === 'wep_status') {
+    // Presence flags only. No key, nonce, generated token, recorder login or field request.
+    try { return reply(wepReadiness(name=>Deno.env.get(name))); }
+    catch { return reply({ error: 'Avigilon WEP configuration status is unavailable.' },503); }
+  }
 
   if (action === 'read') {
     const { data, error } = await db.rpc('cos_wall_read_v1');
