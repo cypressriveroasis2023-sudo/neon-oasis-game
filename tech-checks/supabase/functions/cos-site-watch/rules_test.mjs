@@ -29,6 +29,10 @@ test('same street matches; a tie is asked, never guessed; test sites never count
   assert.equal(as(S('OCH: Vantage', '15330 Vantage Parkway, Houston'), two).code, 'unsure');
   assert.equal(matchSite(S('Shop', '9949 West Sam Houston Pkwy'), [W('Spotter Test Site', '9949 West Sam Houston Parkway North')]).site, null);
 });
+test('a customer warehouse is a customer; the COS warehouse is not', () => {
+  assert.equal(matchSite(S('Synthetic: Yard Warehouse', '7255 Neuhaus St'), [W('Yard Warehouse', '7255 Neuhaus Avenue')]).site.name, 'Yard Warehouse');
+  assert.equal(matchSite(S('Synthetic: Onsite Warehouse', '9949 West Sam Houston Pkwy'), [W('Cameras Onsite Warehouse', '9949 West Sam Houston Parkway North')]).site, null);
+});
 test('each way a site goes unwatched is its own problem', () => {
   const s = S('Synthetic: High School', '100 Willy Ln, Huffman, TX'), a = '100 Willy Road';
   assert.equal(as(s, [W('X', a)]).state, 'ok');

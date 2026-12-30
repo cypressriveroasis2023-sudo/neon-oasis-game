@@ -30,7 +30,7 @@ const names = (v: string) => new Set(words(v).filter(w => w.length > 1 && !COMMO
 export function overlap(a: string, b: string): number { const x = names(a), y = names(b); let n = 0; for (const w of x) if (y.has(w)) n++; return n; }
 
 /** COS's own test and shop sites in Watchful. They are never a customer nobody is watching. */
-export const testSite = (s: WSite) => /\btest\b|\bshop\b|warehouse$/i.test(s.name) && !/clifton/i.test(s.name) || /^9949 west sam houston/i.test(s.address);
+export const testSite = (s: WSite) => /\btest\b|\bshop\b/i.test(s.name) && !/clifton/i.test(s.name) || /^9949 west sam houston/i.test(s.address);
 
 export function fieldSites(rows: FieldRow[]): Site[] {
   const by = new Map<string, Site>();

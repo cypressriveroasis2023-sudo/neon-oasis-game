@@ -9,7 +9,7 @@ const H=(o)=>({label:'mlk_day_2027',name:'Martin Luther King Jr. Day',holiday_da
   counts:{sites:84,sent:0,left_out:5,answered:0,waiting:84,closed:0,normal:0,own_times:0},...o});
 const C=(o)=>({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',title:'Synthetic gate case',revision:2,status:'needs_input',stage:'Waiting',progress:40,created_at:'2026-12-23T10:00:00Z',updated_at:'2026-12-23T11:00:00Z',question:'Which gate?',...o});
 
-async function mount(page,{replies=undefined,role='owner',cases=[C({}),C({id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',title:'Synthetic yard case',status:'ready',question:undefined})],holidays=[H({})],fix={contract:'COS_FIX_LIST_V1',mhelpHolds:[{productId:'5',unitNumber:'SYNTHETIC 900',category:'Spotter',placement:'FIELD',customer:'Synthetic'}],recent:[]},casesStatus=200,ownerOnly=true,desk={jobs:[{id:'j1',tech_id:'t',tech:'Synthetic IT',title:'Spotter 900 recorder',problem:'',do_today:'x',unit:'',status:'open',created_at:'2026-12-22T15:00:00Z',closed_at:null,last:null,today:null,missed:false,carried:true,helpOpen:{id:'r1',day:'2026-12-23',result:'not_done',did:'d',left_text:'l',need_manager:true,need_text:'The recorder password',help_answered_at:null,help_answer:null}}],pos:[]}}={}) {
+async function mount(page,{watch=undefined,replies=undefined,role='owner',cases=[C({}),C({id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',title:'Synthetic yard case',status:'ready',question:undefined})],holidays=[H({})],fix={contract:'COS_FIX_LIST_V1',mhelpHolds:[{productId:'5',unitNumber:'SYNTHETIC 900',category:'Spotter',placement:'FIELD',customer:'Synthetic'}],recent:[]},casesStatus=200,ownerOnly=true,desk={jobs:[{id:'j1',tech_id:'t',tech:'Synthetic IT',title:'Spotter 900 recorder',problem:'',do_today:'x',unit:'',status:'open',created_at:'2026-12-22T15:00:00Z',closed_at:null,last:null,today:null,missed:false,carried:true,helpOpen:{id:'r1',day:'2026-12-23',result:'not_done',did:'d',left_text:'l',need_manager:true,need_text:'The recorder password',help_answered_at:null,help_answer:null}}],pos:[]}}={}) {
   const state={errors:[],writes:[]};
   page.on('pageerror',error=>state.errors.push(error.message));
   await page.route('**/*',async route=>{
@@ -19,6 +19,12 @@ async function mount(page,{replies=undefined,role='owner',cases=[C({}),C({id:'bb
     const headers={'access-control-allow-origin':origin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, content-type'};
     if(request.method()==='OPTIONS')return route.fulfill({status:204,headers});
     const fn=url.pathname.split('/functions/v1/')[1]||'';
+    if(fn==='cos-site-watch'){
+      const body=request.postDataJSON();
+      if(!watch)return route.fulfill({status:404,headers,json:{error:'not there'}});
+      if(body.action==='set'){state.writes.push(fn+':'+body.key+':'+body.status+':'+body.reason);watch.sites=watch.sites.map(s=>s.key===body.key?{...s,state:'off'}:s);}
+      return route.fulfill({headers,json:{ok:true,canSet:true,...watch}});
+    }
     if(fn==='cos-text-blast'){
       const body=request.postDataJSON();
       if(body.action==='setup')return route.fulfill({status:503,headers,json:{error:'Synthetic: not read'}});   // the Text customers screen opening: a read
@@ -117,4 +123,24 @@ test('reply reading that could not be read is named; a server without it is not'
   await expect(down.app.getByRole('region',{name:'Needs you'}).getByRole('alert')).toContainText('Text replies');
   const none=await mount(page,{cases:[],holidays:[],fix:{contract:'COS_FIX_LIST_V1',mhelpHolds:[],recent:[]},desk:{jobs:[],pos:[]}});
   await expect(none.app.getByRole('region',{name:'Needs you'}).getByRole('alert')).not.toContainText('Text replies');
+});
+
+test('a site nobody is watching comes first, and the Owner can say it is not monitored, with a reason',async({page},info)=>{
+  const S=o=>({name:'Synthetic High School',units:['Spotter 900'],state:'bad',code:'testmode',problem:'In Watchful but in Test',todo:'Finish the test and put the site back on Auto in Watchful.',reason:'',changedBy:'Synthetic Tech',changedAt:'2026-12-09T18:42:00Z',since:'2026-12-23T12:00:00Z',...o});
+  const {app,state}=await mount(page,{watch:{okAt:'2026-12-23T14:00:00Z',sites:[S({key:'a'}),S({key:'b',name:'Synthetic Yard',state:'ask',code:'missing',problem:'Not in Watchful',todo:'Is this site monitored?',changedAt:null,changedBy:''}),S({key:'c',state:'ok'})]}});
+  const cards=app.locator('.nyd-card[data-kind=watch]');
+  await expect(cards).toHaveCount(2);
+  await expect(app.locator('.nyd-card').first()).toContainText('Nobody is watching Synthetic High School');
+  await expect(cards.nth(0)).toContainText('Since Dec 9 (13 days), changed by Synthetic Tech');
+  await expect(cards.nth(1).getByRole('button',{name:'Yes, it should be monitored'})).toBeVisible();
+  await cards.nth(1).getByRole('button',{name:'Not monitored…'}).click();
+  const save=cards.nth(1).getByRole('button',{name:'Save: not monitored'});
+  await expect(save).toBeDisabled();
+  await cards.nth(1).getByRole('textbox').fill('Customer paused it, Synthetic');
+  await fits(app);
+  if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/watch-'+info.project.name+'.png'});
+  await save.click();
+  await expect(cards).toHaveCount(1);
+  expect(state.writes).toEqual(['cos-site-watch:b:not_monitored:Customer paused it, Synthetic']);
+  expect(state.errors).toEqual([]);
 });
