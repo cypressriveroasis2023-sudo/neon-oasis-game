@@ -1576,6 +1576,41 @@ test('the Sites tab shows each unit\'s last camera pictures with camera number, 
   expect(state.errors).toEqual([]);
 });
 
+// Sites tab on a desk (James, 29 Dec 2026, photo of his monitor: "Layout on the desktop sucks"): cards of very
+// different heights pack down their columns with no holes, worst first, and the search and chips sit on one line.
+test('the Sites tab packs its cards on a desk with no holes beside short cards', async ({page}, info) => {
+  test.skip(info.project.name === 'mobile-390', 'desk layout');
+  const cams = [];
+  const sites = [['Golf Cars Superstore', 1, 0], ['Golf Cars Kingwood', 1, 1], ['E Crockett St', 1, 0], ['Vantage Parkway', 1, 0], ['Richmond Ave', 1, 1],
+    ['CLMC 1068 Rosa Rd', 1, 1], ['Enchanted Rock Atlas', 1, 6], ['Rock Creek Phase 1', 1, 1], ['Quiet yard', 0, 3], ['Park yard', 0, 1], ['Mill yard', 0, 2]];
+  let n = 300;
+  for (const [site, down, up] of sites) {
+    for (let i = 0; i < down; i++) { const name = 'SPOTTER ' + (n++); cams.push(unit(name, {state: 'RED', online: 0, offline: 1, site, cameraList: [{name: name + ' / Cam 1', status: 'offline', atSite: true}]})); }
+    for (let i = 0; i < up; i++) { const name = 'SPOTTER ' + (n++); cams.push(unit(name, {state: 'GREEN', cameras: 2, online: 2, site, cameraList: [1, 2].map(c => ({name: name + ' / Cam ' + c, status: 'online', atSite: true}))})); }
+  }
+  const {host, state} = await phoneBoard(page, cams);
+  await inBoard(host, root => root.getElementById('tabSites').click());
+  await inBoard(host, root => [...root.querySelectorAll('#siteChips .chip')].find(chip => chip.textContent.startsWith('All sites')).click());
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#siteList .sitecard').length)).toBe(sites.length);
+  // no card has empty room under the one above it in its column (a hole is more than the gap between cards)
+  const holes = await inBoard(host, root => {
+    const cards = [...root.querySelectorAll('#siteList .sitecard')].map(c => c.getBoundingClientRect());
+    let worst = 0;
+    for (const c of cards) {
+      const above = cards.filter(o => o !== c && o.bottom <= c.top + 1 && o.left < c.right - 4 && o.right > c.left + 4);
+      if (above.length) worst = Math.max(worst, c.top - Math.max(...above.map(o => o.bottom)));
+    }
+    return worst;
+  });
+  expect(holes).toBeLessThanOrEqual(16);
+  // more than one column on a desk
+  expect(await inBoard(host, root => new Set([...root.querySelectorAll('#siteList .sitecard')].map(c => Math.round(c.getBoundingClientRect().left))).size)).toBeGreaterThan(1);
+  // the search box and the chips share one line
+  expect(await inBoard(host, root => { const q = root.getElementById('siteQ').getBoundingClientRect(), c = root.getElementById('siteChips').getBoundingClientRect(); return Math.abs(q.top - c.top) < q.height; })).toBe(true);
+  if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/sites-desk-${info.project.name}.png`, fullPage: false});
+  expect(state.errors).toEqual([]);
+});
+
 // Camera Desk (James, 11 Dec 2026): find recordings, pull a clip and read a camera's own info from the unit card.
 test('the Camera Desk finds recordings, pulls a clip and reads camera info for an Owner', async ({page}, info) => {
   const {host, state} = await phoneBoard(page);

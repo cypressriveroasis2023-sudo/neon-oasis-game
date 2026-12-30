@@ -6153,6 +6153,23 @@ const sitePicAge = at => at ? h("span",{class:"wage"+(wallOld(at)?" old":""),tex
 /* The camera's number for the corner badge: "SPOTTER 002 / Cam 1" -> 1, "Camera 3" -> 3; a name with no number shows none. */
 const siteCamNo = x => { const t=String(x||""); const m=t.match(/cam(?:era)?\s*-?\s*0*(\d+)/i) || t.match(/_0*(\d+)\s*$/); return m ? m[1] : ""; };
 const siteBadge = name => { const n=siteCamNo(name); return n ? h("span",{class:"sitecam",text:"Cam "+n}) : null; };
+/* A Spotter recorder is ONE device to the camera checks (it answers for all of its cameras), so the board reads it
+   "1 of 1". On the Sites tab say what it is (James, 29 Dec 2026: "1 of 1 when there is 4 cameras"): the recorder and
+   how many cameras are on it, counted from the recorder pictures COS keeps (camera 1 plus channels 2 to 4). The board's
+   own counts are not changed. */
+function siteRecorder(id){
+  const v=S.vmap && S.vmap[id]; if(!v || !WALL.nvrs || !WALL.nvrs.length) return null;
+  const k=squash(v.k), chans=new Set(WALL.nvrs.filter(c=>squash(c.unit)===k).map(c=>c.channel));
+  if(!chans.size) return null;
+  const recs=new Set(WALL.nvrs.filter(c=>squash(c.unit)===k).map(c=>c.recorder));
+  return {recs, cams: 1+chans.size};
+}
+function siteSide(u){
+  if(!u.side) return "";
+  const r=siteRecorder(u.id), m=String(u.side).match(/^(\d+)\/(\d+)$/);
+  if(r && m && m[2]==="1") return (m[1]==="1" ? "recorder answering" : "recorder not answering")+" · "+r.cams+" cameras on it";
+  return u.side.replace("/"," of ")+" cameras answering";
+}
 function sitePics(id){
   const v=S.vmap && S.vmap[id]; if(!v || !WALL.cams) return null;
   const k=squash(v.k), tiles=[];
@@ -6162,9 +6179,16 @@ function sitePics(id){
   const av=avigFor(v), rc=riiNo(v.k)||riiNo(v.name) ? reconFor(v) : null;
   if(av) for(const p of [...av].sort(byName)) tiles.push(h("span",{class:"wpic sitepic p-"+unitSt},avigImg(p),siteBadge(p.camera),sitePicAge(p.at)));
   else if(rc) for(const p of [...rc].sort(byName)) tiles.push(h("span",{class:"wpic sitepic p-"+unitSt},reconImg(p),p.name ? h("span",{class:"sitecam",text:p.name}) : null,sitePicAge(p.at)));
-  else for(const c of [...WALL.cams,...(WALL.nvrs||[])].filter(c=>squash(c.unit)===k && (c.url||c.lastThumb)).sort(byName)){
-    const st=wallState(c).st;
-    tiles.push(h("span",{class:"wpic sitepic p-"+st,title:c.camera+" · "+WALL_WORD[st]+(c.takenAt ? " · picture "+wallAge(c.takenAt) : "")},...wallFace(c,false),siteBadge(c.camera)));
+  else {
+    // a recorder's own row is its camera 1; its other cameras carry their channel (2 to 4)
+    const rec=siteRecorder(id), chOf=c=>c.channel || (rec && rec.recs.has(c.id) ? 1 : 0);
+    const list=[...WALL.cams,...(WALL.nvrs||[])].filter(c=>squash(c.unit)===k && (c.url||c.lastThumb));
+    list.sort((a,b)=>rec ? (chOf(a)||9)-(chOf(b)||9) || byName(a,b) : byName(a,b));
+    for(const c of list){
+      const st=wallState(c).st, ch=chOf(c);
+      tiles.push(h("span",{class:"wpic sitepic p-"+st,title:c.camera+" · "+WALL_WORD[st]+(c.takenAt ? " · picture "+wallAge(c.takenAt) : "")},...wallFace(c,false),
+        ch ? h("span",{class:"sitecam",text:"Cam "+ch}) : siteBadge(c.camera)));
+    }
   }
   if(!tiles.length) return null;
   const more=tiles.length-SITE_PICS;
@@ -6180,7 +6204,7 @@ function siteCard(s){
   const units = s.units.map(u=>h("button",{class:"siteu s-"+u.status,type:"button",onclick:()=>openUnit(u.id)},
     h("span",{class:"sitedot "+(SITE_DOT[u.status]||"unk")}),
     h("span",{class:"sun"},h("b",{text:u.name}),
-      h("small",{text:[SITE_WORD[u.status]||"No reading", u.side ? u.side.replace("/"," of ")+" cameras answering" : "", u.router==="on" ? "router up" : u.router==="off" ? "router down" : "", (u.status==="down"||u.status==="issues") && u.lo ? "last answer "+when(u.lo/1000) : ""].filter(Boolean).join(" · ")}),
+      h("small",{text:[SITE_WORD[u.status]||"No reading", siteSide(u), u.router==="on" ? "router up" : u.router==="off" ? "router down" : "", (u.status==="down"||u.status==="issues") && u.lo ? "last answer "+when(u.lo/1000) : ""].filter(Boolean).join(" · ")}),
       ...(u.done||[]).slice(0,2).map(d=>h("small",{class:"sdone",text:d})),
       sitePics(u.id))));
   return h("div",{class:"sitecard w-"+s.worst+(s.name===NO_SITE?" nosite":"")},head,since,h("div",{class:"siteus"},...units));

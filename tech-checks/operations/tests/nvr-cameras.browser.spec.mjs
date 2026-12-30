@@ -121,3 +121,20 @@ test('with the new function missing, the NVR card is the one it was', async ({pa
   expect(await rows(host)).toEqual([['SPOTTER 900 / NVR', 'Online']]);
   expect(state.errors).toEqual([]);
 });
+
+// Sites tab (James, 29 Dec 2026: "Also shows in these NVR cameras, 1 of 1 when there is 4 cameras"): a recorder unit's line
+// says it is a recorder with four cameras, and its pictures read Cam 1 to Cam 4 in order (camera 1 is the recorder's own).
+test('the Sites tab calls a recorder a recorder with its four cameras, numbered 1 to 4', async ({page}) => {
+  const {host, state} = await open(page, 'SPOTTER 900', {nvrs: [nvrRow(3), nvrRow(2), nvrRow(4)]});
+  await expect.poll(() => tiles(host)).toHaveLength(4);
+  await inBoard(host, root => root.querySelector('#panel .close, #panel [aria-label="Close"]')?.click());
+  await inBoard(host, root => root.getElementById('tabSites').click());
+  await inBoard(host, root => [...root.querySelectorAll('#siteChips .chip')].find(chip => chip.textContent.startsWith('All sites')).click());
+  const unitRow = () => inBoard(host, root => { const u = [...root.querySelectorAll('#siteList .siteu')].find(b => b.querySelector('.sun b').textContent === 'Spotter 900');
+    return u ? {line: u.querySelector('.sun small').textContent, cams: [...u.querySelectorAll('.sitepic .sitecam')].map(b => b.textContent)} : null; });
+  await expect.poll(unitRow).toEqual({line: expect.stringContaining('recorder answering · 4 cameras on it'), cams: ['Cam 1', 'Cam 2', 'Cam 3', 'Cam 4']});
+  expect((await unitRow()).line).not.toContain('1 of 1');
+  // a unit with four cameras of its own keeps its count
+  expect(await inBoard(host, root => [...root.querySelectorAll('#siteList .siteu')].find(b => b.querySelector('.sun b').textContent === 'Solar Spotter 901')?.querySelector('.sun small').textContent)).toContain('4 of 4 cameras answering');
+  expect(state.errors).toEqual([]);
+});
